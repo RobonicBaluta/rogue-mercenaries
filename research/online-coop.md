@@ -14,6 +14,67 @@ credit banking. The current playtest covers five possible starting maps and
 three regular arenas. The scope, hardware checks and remaining gameplay
 differences are tracked in the [online co-op roadmap](../ROADMAP.md).
 
+## Real bosses online (2026-12-09)
+
+The user's picks on the Online: What's Next workshop: real bosses first (q-bosses), each loading its own stage on both PCs
+(N1 "own"); a boss the guest's PC does not see moving within 15 s turns into that arena's champion fight, both logs saying
+so. Gate: adapter.json `online_more_enemies` with `campaign_arenas` (public packages leave it off).
+
+What was checked statically:
+
+- **The announcement.** Event 6 (sender `0x007880A0`, receiver `0x0078FD40`) is class-generic: the guest makes the class
+  from its DTI id and sets the look byte back (`0x0084DBF0`). The mod refused every class whose vtable slot `+0x1BC` was not
+  uEm10's look initializer `0x0085DAE0`, which refused every boss (and the Executioner and Chainsaw Majini of the champion
+  fights): the developer boss probe could never have shown its boss on the guest. All eight boss classes keep uEnemy's
+  slot, a bare `ret` at `0x00A75400`; they now go with their look as constructed (re5-engine-map.md "Online announcement").
+- **The stages.** Every boss stage (103, 304, 108, 308, 309, 511, 508, 506) is a campaign key `online_maps` carries
+  (`IsCampaign`, one wire byte), so B10's campaign replay loads it on both PCs with its maps.json preload (the boss class and
+  archives; UpdatePreloads), plus the fallback Big Man (uEm13, a Majini kind: uEm10's look initializer).
+- **Per boss** (`adapters/re5/src/online_bosses.h`): online are the Uroboros (103: the host releases its brain as solo's
+  WakeUroboros), the U-8 (304: its catch-kill turned into a plain attack, TameBossKills), Popokarimu (108: no script of the
+  mod's) and Uroboros Mkono (308: the game's fight from its trigger; holds let go, ReleaseBossHolds). None of the four has
+  phases. Not yet: Uroboros Aheri (511, solo's fight is DriveAheri's core and slime script), Jill (309, DriveBossTuning),
+  Uroboros Wesker (508, tuning and drill holds) and the finale Wesker (506, phases with six classes); their arenas stay
+  champion fights by planning (RunControllerOptions::boss_stages), so a Long run fights Mkono at 8 and a Marathon a
+  champion at 12.
+
+Needs a two-PC session: the boss on the guest's PC (its look, its moves following the host's), each boss's own fight
+through to its death, the death sequences (solo's falls and dives are not run online: the arena ends when the host counts
+it), the 15 s fallback, and the route from arena 3 to the boss stage.
+
+## The Next Level (2026-12-10)
+
+The Online: The Next Level workshop's picks (N4 "repair", N5 "press", T5 "ingame", T6 "desk"; bosses "next") and the 9 Dec
+tester logs (lobbies 243748783644814, 243750444682252, 243754637611098; SUPER HOT is the user's PC, Grindin their Deck).
+
+- **Jill online.** The host runs DriveBossTuning/DriveBossFlinch on OnlineBossUnit; the guest's hits are known by
+  attackerIsPlayer, her targets come from the arena's actors, and the guest sets SetNoRescue on its copy. After a death both
+  PCs run solo's fall and flag clearing (DeadBoss). Aheri, Uroboros Wesker and Wesker stay champion fights (reasons in
+  online_bosses.h kBosses), so a Long run's arena 8 is Mkono or Jill and a Marathon's 12 a champion.
+- **The lobby the mod reads.** online_sessions::CurrentLobby read the lobby id at +0x131E8 of the game's network facade
+  ([0x01249C1C], vtable 0x00F5F8B8), where it is always 0: no Rogue lobby value (RogueMercenariesWear, the names) ever
+  crossed, every pick line said `published ""` and every session ended `partner not known`. +0x131E8 belongs to the Steam
+  session manager at facade+0x38 (vtable 0x010A5B88): the create coroutine 0x0040E580 reads it there, and net_probe and
+  director.cpp already read that object at +0x0C and +0x13190. CurrentLobby now reads it (both vtables checked) and falls
+  back to the lobby this PC created or entered. Not yet seen: whether the guest's manager holds the id.
+- **The Rogue hello.** Each Rogue lobby sends a custom message of the mod's kind 15 once a second ("RML1", protocol 21, the
+  member slot, the version, 32 bytes); the host's start waits for the partner's, and none within 6 s of joining refuses them
+  (NO ROGUE MOD). A PC that could not send its own hello (no live session) stands aside. adapter.json
+  `"online_lobby_check": false` turns it off. Removing a member from RE5's lobby (0x00411BE0) is not done: needs Ghidra.
+- **Rejoin is not invite-only.** RE5's search lists only lobbies with a public seat (0x0040EC72), and no call of the game's
+  invites a Steam friend without the overlay (InviteUserToLobby's address and a listener for the lobby-invite message not
+  found). The rejoin lobby keeps a public seat and a build value carrying the run's id (online_rejoin::RejoinTag), which only
+  the partner's search asks for; vanilla RE5 may still list it, as HOST PUBLIC.
+- **Starts.** The host's copy of each bag wins; a refused write is tried once more with the closest bag the game takes
+  (online_start_repair::SettleBag), a bag changed after its acknowledgement (Krauser's bow filling to 35) is set back once,
+  and the guest's readback carries its set-backs in the inventory codec's bytes 13-15. Gunslinger Chris + Shotgun Licence and
+  Leon (Darkside Chronicles, Jacket) + Matilda need the gun in hand swapped online, so they start with their own Mercenaries
+  grid.
+- **Drops.** Each PC's copy of the other player holds that costume's own loadout, and online arenas set no drop rules, so
+  the game dropped ammo for the costume's guns (a HUNK skin in Chris S.T.A.R.S.'s slot got magnum rounds all run).
+  DriveOnlineDrops gives every online arena the own-ammo rule (online_drops::OwnAmmo). The partner's copy still holds the
+  costume's guns.
+
 ## 0.3.2d host map selection
 
 In **Rogue Mercenaries → Online Co-op**, **Host Arena** selects Public Assembly or The Mines

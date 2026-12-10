@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -53,6 +54,30 @@ struct WeaponFilter {
 constexpr int kSpecialSlots = 3;
 constexpr int kFormSlots = 7;
 
+/// How a skill fills (the Character Skills workshop, 2026-12-10: "some skills should be kill based, some should be very
+/// long but get charged with kills"). Empty or "time": the clock, cooldown_seconds after each use (every special until
+/// then). "long": the same clock, each of the player's kills taking seconds_per_kill off it. The counted kinds hold
+/// charges (RunState::SpecialUse::charges): "kills" fills with `kills` kills, a melee kill counting two; "style" with
+/// `kills` kills of one `style` ("melee" or "headshot"); "stock" holds up to `stock` charges, one more each `kills` kills;
+/// "streak" with `kills` kills in a row, each within window_seconds of the one before; "hurt" with the damage the player
+/// takes, hurt_share of their health. Only the player's own kills count (R3). A counted skill starts the run empty, a timed
+/// one ready; either keeps its charge from one arena to the next (R4).
+struct SkillCharge {
+    std::string kind;
+    int kills = 0;
+    int stock = 1;
+    double seconds_per_kill = 0.0;
+    double window_seconds = 0.0;
+    double hurt_share = 0.0;
+    std::string style;
+    /// A kind with charges (kills, style, stock, streak, hurt); the clock's kinds (time, long) have none.
+    [[nodiscard]] bool Counted() const {
+        return kind == "kills" || kind == "style" || kind == "stock" || kind == "streak" || kind == "hurt";
+    }
+    /// The charges it holds at most.
+    [[nodiscard]] int Most() const { return kind == "stock" ? std::max(1, stock) : 1; }
+};
+
 /// A build's special move, used with a button combo during an arena (the adapter reads the
 /// input and performs it; the core keeps its cooldown and availability).
 struct SkinSpecial {
@@ -68,14 +93,48 @@ struct SkinSpecial {
     double power = 0.0;            // dash: metres; dual_smg, burst: damage per enemy (per pulse)
     double duration_seconds = 0.0; // dash, burst: invulnerability; dual_smg: burst length
     std::string text;              // what it does, one line: the SKINS screen's moves (2026-11-30); empty: none shown
+    /// A transformation's move: the chain of the form's attacks it needs first (the arm dance, a finisher at CHAIN x3: the
+    /// Uroboros Wesker Oomph workshop, 2026-12-10, "chain finishers"); 0 none. The adapter keeps the chain.
+    int needs_chain = 0;
+    SkillCharge charge;            // how it fills (the clock unless a skill says otherwise)
     [[nodiscard]] bool Any() const { return !kind.empty(); }
+};
+
+/// The character skills (configs/skills.json; the Character Skills workshop, 2026-12-10): one skill per character on
+/// LB+RB from the run's start, a skin's own special moving to LB+R3. Every switch is in the file (the user's idea: "Make it
+/// easy to rollback for each character independently"): `enabled` for all of them, each character's own, and each skin's.
+struct SkillEntry {
+    std::string character;
+    bool enabled = true;
+    /// The skin's own special (on LB+RB already, or a trait's that takes it at the run's start) is this character's skill:
+    /// Claire's Biker Charge and Krauser's Mutated Arm, as today. Else `skill` is.
+    bool own_special = false;
+    SkinSpecial skill;
+    /// Each skin's switch (false: that skin plays without the skill); a skin not listed has it.
+    StringMap<bool> skins;
+};
+struct SkillsConfig {
+    bool enabled = false;  // the file's own switch; off (or no file): no character has a skill of its own
+    /// The shop's skill upgrades (R7): level 1 makes it charge `faster` sooner (a quarter: its clock, kills or damage
+    /// times 0.75), level 2 makes it `harder` stronger (half again: its damage, heal, length or shots); each level's price.
+    double faster = 0.25;
+    double harder = 0.5;
+    std::array<std::int64_t, 2> prices{2500, 5000};
+    std::vector<SkillEntry> characters;
+    [[nodiscard]] const SkillEntry* Of(std::string_view character) const {
+        for (const SkillEntry& e : characters) {
+            if (e.character == character) return &e;
+        }
+        return nullptr;
+    }
 };
 
 /// One of a transformation's own moves (the user, 2026-11-30: "while wesker is in uroboros form the buttons don't change
 /// names and you don't have stuff to do ... the LB combo option with the face buttons when he's in uroboros form for
 /// extra attacks"): on the special button `slot` (0..kFormSlots-1) while transformed, with its own recharge. Kinds:
-/// "lash", "javelin", "slam", "tornado", "surge", "eruption", and "end" (the transformation ends now: its
-/// duration_seconds the end's own length, each whole second left before it back as a kill stack).
+/// "lash", "javelin", "slam", "tornado", "surge", "eruption", "arm_dance" and "leap" (the boss's own, the Uroboros Wesker
+/// Oomph workshop, 2026-12-10), and "end" (the transformation ends now: its duration_seconds the end's own length, each
+/// whole second left before it back as a kill stack).
 struct FormMove {
     int slot = 0;
     SkinSpecial move;
@@ -102,12 +161,28 @@ struct CharmTransform {
     /// The transformation spends the stacks it needs (the virus is its price; 2026-11-30), and none are gained while it
     /// lasts.
     bool spends_stacks = false;
+    /// Kills feed it (the Uroboros Wesker Oomph workshop, 2026-12-10, "kills feed it"): each kill while it lasts adds
+    /// kill_seconds, until its end begins, up to longest_seconds from its start (0: no longest but its own length).
+    double kill_seconds = 0.0;
+    double longest_seconds = 0.0;
+    /// Its hits grow with the arena as the enemies' toughness does (the economy ladder's toughness_per_arena from its
+    /// growth_from_arena: RunController::FormDamageScale), and hit big ones (bosses, champions, elites, heavies) this
+    /// much more (0.5: half as hard again). The same workshop, "both".
+    bool damage_grows = false;
+    double big_damage = 0.0;
     [[nodiscard]] bool Any() const { return special.Any(); }
     [[nodiscard]] const FormMove* MoveOn(int button) const {
         for (const FormMove& m : moves) {
             if (m.slot == button) return &m;
         }
         return nullptr;
+    }
+    /// Its end's own length (the "end" move's duration_seconds; 0 without one): kills add nothing once it has begun.
+    [[nodiscard]] double EndingSeconds() const {
+        for (const FormMove& m : moves) {
+            if (m.move.kind == "end") return m.move.duration_seconds;
+        }
+        return 0.0;
     }
 };
 
@@ -195,6 +270,9 @@ struct SkinBuild {
     /// reaches its cap in that many gains (each adds cap / gains), in place of melee_kill_stats.
     StringMap<StringMap<int>> melee_kill_gains_by_length;
     double heal_mult = 1.0;          // healing items heal this much
+    /// A supply crate's take lasts this much of supply_crates.take_seconds (Sheva's Scavenger: 0.5, twice as fast; the Ammo
+    /// on Bosses workshop, 2026-12-10).
+    double supply_take_mult = 1.0;
     /// A heal of at least this fraction of max health (spray, mixed herbs; 0 = never) also makes
     /// the player invulnerable and stronger for a while.
     double heal_buff_fraction = 0.0;
@@ -335,7 +413,11 @@ struct SkinBuild {
     bool bow_laser = false;
     SkinSpecial special;
     SkinSpecial special_2;  // a second special on its own button (Wesker's burst)
-    std::string special_charm;  // the charm whose special `special` is (ApplyCharmSpecial): usable while it is carried
+    std::string special_charm;  // the charm whose special is on special_charm_slot (ApplyCharmSpecial): usable while it is carried
+    int special_charm_slot = 0;
+    /// The button of the character's skill (configs/skills.json, ApplySkills): its charge's kinds, the shop's upgrades and
+    /// the HUD's line are this one's; -1: no skill (a skin switched off, or skills off).
+    int skill_slot = -1;
     [[nodiscard]] const SkinSpecial& Special(int slot) const {
         static const SkinSpecial kNone;
         return slot == 0 ? special : slot == 1 ? special_2 : kNone;
@@ -424,8 +506,13 @@ CharacterDef ApplySkin(const CharacterDef& def, const SkinDef& skin);
 /// Being): category damage, melee damage and rarity shift add; health, heals, supplies and stack
 /// sizes multiply; filters, conversions and flags join. Name, icon, specials and weapons stay.
 void ApplyPerkBuild(SkinBuild& build, const SkinBuild& perk);
-/// A build without a special takes the first of its charms' (special_charm names that charm).
+/// A build without a special takes the first of its charms' (special_charm names that charm) on its first free button
+/// (special_charm_slot: LB+R3 when the character's skill has LB+RB; Ada's Grapple Gun with her Assassin's Mark).
 void ApplyCharmSpecial(SkinBuild& build);
+/// configs/skills.json on the characters' skins (the content loader, once): each skin whose switches are on gets its
+/// character's skill on LB+RB (skill_slot 0), its own special moving to LB+R3 (R2 "both"); an own_special entry marks the
+/// skin's LB+RB special as the skill. Problems (no free button, an unknown character or skin) go to `errors`.
+void ApplySkills(std::vector<CharacterDef>& characters, const SkillsConfig& skills, std::vector<std::string>& errors);
 /// A page the MOD screen may open in the browser: a Nexus Mods page, or a thread of the RE5 modding forum (Sherry's mod is
 /// there, 2026-11-30). Nothing else.
 bool AllowedModPage(std::string_view url);

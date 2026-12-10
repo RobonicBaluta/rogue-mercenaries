@@ -169,19 +169,32 @@ TEST_CASE("CONTINUE RUN's wait at the menus (a co-op lobby) is never left by the
 
 // ---- 2. The run's end (37dc9f7) ------------------------------------------------------------------------------------------
 
+namespace {
+// The mod's own match flag, the generation, and the game's match object (updating, its countdown's state, the phase).
+RunOverSeen RunSeen(bool inMatch, int generation, bool timerRecent = false, int timerState = -1, int mercPhase = -1) {
+    RunOverSeen s;
+    s.inMatch = inMatch;
+    s.generation = generation;
+    s.timerRecent = timerRecent;
+    s.timerState = timerState;
+    s.mercPhase = mercPhase;
+    return s;
+}
+}  // namespace
+
 TEST_CASE("A run's end the game does not take is asked again three times, then the match leaves at 25 s", "[safety-nets]") {
     RunOverWatch w = WatchRunOver(7, 100.0);
-    CHECK_FALSE(StepRunOver(w, true, 7, 105.0).askAgain);
-    CHECK(StepRunOver(w, true, 7, 106.0).askAgain);
-    CHECK(StepRunOver(w, true, 7, 111.0).askAgain);
-    CHECK(StepRunOver(w, true, 7, 116.0).askAgain);
-    CHECK_FALSE(StepRunOver(w, true, 7, 121.0).askAgain);
-    CHECK_FALSE(StepRunOver(w, true, 7, 124.9).leave);
-    const RunOverStep leave = StepRunOver(w, true, 7, 125.0);
+    CHECK_FALSE(StepRunOver(w, RunSeen(true, 7), 105.0).askAgain);
+    CHECK(StepRunOver(w, RunSeen(true, 7), 106.0).askAgain);
+    CHECK(StepRunOver(w, RunSeen(true, 7), 111.0).askAgain);
+    CHECK(StepRunOver(w, RunSeen(true, 7), 116.0).askAgain);
+    CHECK_FALSE(StepRunOver(w, RunSeen(true, 7), 121.0).askAgain);
+    CHECK_FALSE(StepRunOver(w, RunSeen(true, 7), 124.9).leave);
+    const RunOverStep leave = StepRunOver(w, RunSeen(true, 7), 125.0);
     CHECK(leave.leave);
     CHECK(leave.waited == Catch::Approx(25.0));
-    CHECK_FALSE(StepRunOver(w, true, 7, 130.0).leave);
-    const RunOverStep ended = StepRunOver(w, false, 7, 131.0);
+    CHECK_FALSE(StepRunOver(w, RunSeen(true, 7), 130.0).leave);
+    const RunOverStep ended = StepRunOver(w, RunSeen(false, 7), 131.0);
     CHECK(ended.ended);
     CHECK(ended.lateEnd);
     CHECK_FALSE(w.active);
@@ -189,10 +202,39 @@ TEST_CASE("A run's end the game does not take is asked again three times, then t
 
 TEST_CASE("A run's end the game takes at once needs no rescue", "[safety-nets]") {
     RunOverWatch w = WatchRunOver(3, 0.0);
-    const RunOverStep step = StepRunOver(w, true, 4, 1.0);  // another match: over
+    const RunOverStep step = StepRunOver(w, RunSeen(true, 4), 1.0);  // another match: over
     CHECK(step.ended);
     CHECK_FALSE(step.lateEnd);
-    CHECK_FALSE(StepRunOver(w, true, 4, 30.0).leave);  // not watching any more
+    CHECK_FALSE(StepRunOver(w, RunSeen(true, 4), 30.0).leave);  // not watching any more
+}
+
+TEST_CASE("A run's end whose countdown is at 0 is watched while the game's match object still runs (the boulder, 2026-12-09)",
+          "[safety-nets]") {
+    // The tester's Uroboros Wesker: FINISH, the countdown forced to 0 (the mod's "match ended" at once), the time-up sent and
+    // dropped for a player "in death" (state 1, phase 1); the match ran on behind the Volcano's boulder camera until Alt+F4.
+    RunOverWatch w = WatchRunOver(5, 0.0);
+    CHECK_FALSE(StepRunOver(w, RunSeen(false, 5, true, 1, 1), 0.1).ended);
+    CHECK(w.active);
+    CHECK_FALSE(StepRunOver(w, RunSeen(false, 5, true, 1, 1), 5.9).askAgain);
+    CHECK(StepRunOver(w, RunSeen(false, 5, true, 1, 1), 6.0).askAgain);
+    CHECK(StepRunOver(w, RunSeen(false, 5, true, 1, 1), 11.0).askAgain);
+    CHECK(StepRunOver(w, RunSeen(false, 5, true, 1, 1), 16.0).askAgain);
+    CHECK(StepRunOver(w, RunSeen(false, 5, true, 1, 1), 25.0).leave);
+    const RunOverStep ended = StepRunOver(w, RunSeen(false, 5), 27.0);  // the match object gone: at the menus
+    CHECK(ended.ended);
+    CHECK(ended.lateEnd);
+}
+
+TEST_CASE("A run's end the game took (phase 2) is not asked again while its results come", "[safety-nets]") {
+    RunOverWatch w = WatchRunOver(9, 0.0);
+    CHECK_FALSE(StepRunOver(w, RunSeen(false, 9, true, 1, 2), 6.0).askAgain);
+    CHECK_FALSE(StepRunOver(w, RunSeen(false, 9, true, 1, 3), 6.5).askAgain);
+    const RunOverStep ended = StepRunOver(w, RunSeen(false, 9), 6.8);
+    CHECK(ended.ended);
+    CHECK_FALSE(ended.lateEnd);
+    CHECK(TimeUpTaken(true, 1, 2));
+    CHECK_FALSE(TimeUpTaken(true, 1, 1));
+    CHECK_FALSE(TimeUpTaken(false, 1, 2));
 }
 
 // ---- 3. A match left mid-arena (e8a36e3, 1101a18) ---------------------------------------------------------------------------

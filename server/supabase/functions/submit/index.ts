@@ -1,7 +1,10 @@
 // A run's record arrives: POST {id, secret, receipt}. The checks on arrival (../_shared/receipt.ts) decide whether it goes on
-// its board; one daily a player a day, the first to arrive.
+// its board; one daily a player a day, the first to arrive. A run on the board then pays its BOUNTY (../_shared/season.ts
+// payRun, the Season Shop): the 201 answer carries `bounty` {amount, status, why, contracts}; a failure there is logged and
+// never fails the submit (old clients ignore the field).
 import { adminClient, credentials, hashSecret, reply } from "../_shared/http.ts";
 import { type Receipt, refusal, utcDay, weekOf } from "../_shared/receipt.ts";
+import { type Bounty, payRun } from "../_shared/season.ts";
 
 const db = adminClient();
 
@@ -11,7 +14,7 @@ Deno.serve(async (req) => {
   if (typeof body !== "object" || body === null) return reply(400, { ok: false, reason: "not JSON" });
   const who = credentials(body);
   if (!who) return reply(400, { ok: false, reason: "bad ID or secret" });
-  const { data: player, error } = await db.from("players").select("secret_hash, blocked").eq("id", who.id).maybeSingle();
+  const { data: player, error } = await db.from("players").select("secret_hash, blocked, steam_id").eq("id", who.id).maybeSingle();
   if (error) return reply(500, { ok: false, reason: "the board is not answering" });
   if (!player) return reply(404, { ok: false, reason: "register first" });
   if (player.secret_hash !== (await hashSecret(who.secret))) return reply(403, { ok: false, reason: "not this player's secret" });
@@ -45,11 +48,16 @@ Deno.serve(async (req) => {
     version: r.version,
     receipt: r,
   };
-  const { data, error: e } = await db.from("runs").insert(row).select("id").single();
+  const { data, error: e } = await db.from("runs").insert(row).select("id, board, day, total, ranked, online, players, created_at").single();
   if (e) {
     // 23505: this run, or a daily of that day, is on the board already.
     if (e.code === "23505") return reply(409, { ok: false, reason: r.board === "daily" ? "today's daily is posted already" : "posted already" });
     return reply(500, { ok: false, reason: "the run was not saved" });
   }
-  return reply(201, { ok: true, id: data.id });
+  const bounty: Bounty = await payRun(db, { id: who.id, steam_id: player.steam_id ?? null, blocked: player.blocked }, data, r)
+    .catch((err) => {
+      console.error("submit: bounty", err);
+      return { amount: 0, status: "none", why: "the season is not answering", contracts: [] } as Bounty;
+    });
+  return reply(201, { ok: true, id: data.id, bounty });
 });

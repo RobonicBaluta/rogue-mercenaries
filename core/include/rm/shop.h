@@ -14,7 +14,9 @@ namespace rm {
 
 struct EconomyConfig;
 
-enum class ShopOfferKind { Heal, RerollToken, WeaponUpgrade, Weapon, Perk, Item, Refine };
+// SkillUpgrade (the Character Skills workshop's R7, 2026-12-10): the character's skill one level up (target_level: its
+// level before), added by the run controller (not GenerateShopOffers) while the skill has a level to go.
+enum class ShopOfferKind { Heal, RerollToken, WeaponUpgrade, Weapon, Perk, Item, Refine, SkillUpgrade };
 std::string_view ShopOfferKindName(ShopOfferKind k);
 
 struct ShopOffer {

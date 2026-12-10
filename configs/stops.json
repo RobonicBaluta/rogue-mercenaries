@@ -165,6 +165,21 @@
         {"label": "Burn it", "win": {"naira": 1000, "items": [[263, 1]], "text": "It burns. 1,000 Naira and an incendiary grenade."}},
         {"label": "Leave it", "win": {"text": "You leave it sleeping."}}
       ]
+    },
+    {
+      "id": "chela", "kind": "FIGHT", "title": "Chela's Dream", "after_bosses": 1,
+      "scene": "Chela swears this place was in a dream. Sixty seconds in The Mines, nothing but Reapers. Falling ends the run.",
+      "choices": [
+        {"label": "Live the dream - 60 seconds, 3 Reapers at once",
+         "win": {"next": {"fight": "swarm", "swarm_class": "uEm34", "swarm_alive": 3, "time_limit": 60, "kill_naira_mult": 8, "map": 1},
+                 "text": "Survive 60 seconds. When a Reaper dies another drops in, and each one you kill pays about 1,500."},
+         "fight_win": {"naira": 12000, "text": "You wake up in one piece. 12,000 Naira, and the Reapers paid their share."}},
+        {"label": "Half the dream - 30 seconds, 2 at once",
+         "win": {"next": {"fight": "swarm", "swarm_class": "uEm34", "swarm_alive": 2, "time_limit": 30, "kill_naira_mult": 4, "map": 1},
+                 "text": "Survive 30 seconds. Each Reaper you kill pays about 750."},
+         "fight_win": {"naira": 6000, "text": "Half a dream, half the pay. 6,000 Naira."}},
+        {"label": "Wake up", "win": {"text": "You shake it off. Nothing happens."}}
+      ]
     }
   ]
 }

@@ -152,14 +152,14 @@ public:
     // even after the owner's native inventory has already accepted the purchase.
     std::optional<online_inventory::Inventory> GuestPurchaseGrid(std::uint32_t request,
                                                                 const online_intermission::Row& row,
-                                                                bool& doesNotFit) {
+                                                                bool& doesNotFit, const char** why = nullptr) {
         if (failed_ || ctx_.host || !request || request < ownRequest_) return std::nullopt;
         if (request == ownRequest_) return ownGrid_;
         const auto grid = ReadOwn();
         if (!grid) return std::nullopt;
         // Only the owner knows about hidden records and the game's stack limit.
         // Check those before the host can debit the shared wallet.
-        if (!MakeTarget(true, *grid, rm::ItemGrant{row.gameItem, row.quantity, "shop"})) {
+        if (!MakeTarget(true, *grid, rm::ItemGrant{row.gameItem, row.quantity, "shop"}, why)) {
             doesNotFit = true;
             return std::nullopt;
         }
@@ -167,6 +167,21 @@ public:
         ownGrid_ = grid;
         return grid;
     }
+
+    // A stop's vote or pick (2026-12-09, the Online: What's Next workshop, q-stops "next"): the grid it is sent with, kept as
+    // the base of what the stop delivers to this player (no fit check: the host plans each item against it, and what does
+    // not fit goes to the team box or the shared Naira). Retries keep the same base.
+    std::optional<online_inventory::Inventory> GuestGrid(std::uint32_t request) {
+        if (failed_ || ctx_.host || !request || request < ownRequest_) return std::nullopt;
+        if (request == ownRequest_) return ownGrid_;
+        const auto grid = ReadOwn();
+        if (!grid) return std::nullopt;
+        ownRequest_ = request;
+        ownGrid_ = grid;
+        return grid;
+    }
+    // This machine's own grid now (the host's ammo for its own guns from a stop).
+    std::optional<online_inventory::Inventory> OwnGrid() { return ReadOwn(); }
 
     bool CanPurchase(int seat, const online_intermission::Action& action, const rm::ItemGrant& expected) {
         if (failed_ || !ctx_.host || !Live() || seat < 0 || seat > 1 || deliveries_[seat] ||
@@ -285,32 +300,43 @@ private:
             !Guard(this, ctx_.epoch, 3, ctx_.generation, player)) return std::nullopt;
         return view.cells;
     }
+    // `why` (when given) names the check that refused, for the log: every refusal reads "no room" to the player, and on
+    // 2026-12-09 (lobby 243750444682252) the guest's Flash Rounds were refused from the team box nine times, with cells
+    // free by the log's own count, and nothing said which check it was.
     std::optional<online_inventory::Inventory> MakeTarget(bool localOwner, const online_inventory::Inventory& grid,
-                                                         const rm::ItemGrant& item) {
+                                                         const rm::ItemGrant& item, const char** why = nullptr) {
+        const auto no = [why](const char* reason) -> std::optional<online_inventory::Inventory> {
+            if (why) *why = reason;
+            return std::nullopt;
+        };
         if (item.game_item <= 0 || item.game_item > 0xffff ||
-            item.count <= 0 || item.count > online_inventory::kMaxCount) return std::nullopt;
+            item.count <= 0 || item.count > online_inventory::kMaxCount) return no("its id or count is out of range");
         const auto id = static_cast<std::uint32_t>(item.game_item);
         const auto record = ItemRecord(id);
-        if (RecordItemId(id) != id || !OnlineDeliverableRecord(record, id)) return std::nullopt;  // M11b B5: content guns too
+        if (RecordItemId(id) != id || !OnlineDeliverableRecord(record, id))  // M11b B5: content guns too
+            return no("the game's record of the item cannot be given online");
         OnlineInventoryLocalView view;
         if (localOwner) {
-            if (!ReadOnlineInventoryLocal(engine::LocalPlayer(), view) || view.cells != grid) return std::nullopt;
+            if (!ReadOnlineInventoryLocal(engine::LocalPlayer(), view)) return no("the inventory could not be read");
+            if (view.cells != grid) return no("the inventory changed while it was read");
         } else view = ProvisionalOnlineGuestView(grid);
         OnlineStartingGridRules rules{&view, 0, 0};
         const auto target = online_stage::PlanRewardGrid(grid, {item}, OnlineStartingItemCapacity, &rules,
                                                         localOwner ? CanCreateOnlineRewardItem : nullptr);
-        if (!target || target->overflowCounts.front() != 0) return std::nullopt;
+        if (!target) return no("the reward planner found no place (a capacity or creation rule)");
+        if (target->overflowCounts.front() != 0) return no("no free cell or stack takes all of it");
         OnlineInventoryRulesContext itemRules{&view};
         const auto plan = online_inventory::PlanInventory(grid, target->target, true, true, OnlineInventoryLocalRule, &itemRules);
-        if (!plan.ok()) return std::nullopt;
+        if (!plan.ok()) return no("the inventory change could not be planned (a cell rule)");
         if (localOwner) {
             for (std::size_t i = 0; i < plan.count; ++i) {
                 const auto& op = plan.operations[i];
                 if (op.kind == online_inventory::OperationKind::Update &&
-                    (view.maxima[op.cell] < 0 || op.desired.count > view.maxima[op.cell])) return std::nullopt;
+                    (view.maxima[op.cell] < 0 || op.desired.count > view.maxima[op.cell])) return no("a stack would go over its size");
                 if (op.kind == online_inventory::OperationKind::Create) {
                     for (std::size_t j = 0; j < view.allRecords.size(); ++j)
-                        if (view.allRecords[j] && view.allIds[j] == op.desired.item) return std::nullopt;
+                        if (view.allRecords[j] && view.allIds[j] == op.desired.item)
+                            return no("a new cell is needed but the game already holds a record of that item");
                 }
             }
         }

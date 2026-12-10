@@ -68,11 +68,15 @@ RunController::RunController(std::shared_ptr<const Content> content, Profile pro
       bosses_(options.bosses),
       champions_(options.champions),
       boss_champion_(options.boss_champion ? std::make_shared<const EconomyConfig::Champions::Class>(*options.boss_champion) : nullptr),
+      boss_stages_(options.boss_stages),
       elites_(options.elites),
       break_ins_(options.break_ins),
       named_guns_(options.named_guns),
       online_run_(options.online) {
     if (content_ == nullptr) throw std::invalid_argument("RunController requires loaded content");
+    // "?" stops online (2026-12-09, the Online: What's Next workshop, q-stops "next"): only the stops whose every choice
+    // works between two machines.
+    if (online_run_) online_stops_ = std::make_shared<const StopsConfig>(OnlineStops(*content_, content_->stops(), &stops_left_out_));
     // Challenges added after a profile was written, or met by an older build, unlock on load.
     if (!EvaluateCharacterUnlocks().empty()) (void)SaveProfile("character_unlocks");
 }
@@ -181,6 +185,7 @@ struct PauseShift {
     void Use(SpecialUse& u) const {
         Ahead(u.ready_at);
         Ahead(u.active_until);
+        if (u.last_kill_at >= 0.0) Since(u.last_kill_at);  // a streak skill's window
     }
     void Mission(MissionState& m) const {
         if (m.ends > from) {
@@ -209,7 +214,9 @@ void RunController::PauseClocks(double now, double seconds) {
         p.Ahead(run_.damage_buff_until);
         p.Ahead(run_.transformed_until);
         p.Ahead(run_.stacks_held_until);
+        if (run_.transform_started_at >= 0.0) p.Since(run_.transform_started_at);  // its longest counts play, not the pause
         p.Ahead(run_.no_reaction_until);
+        p.Ahead(run_.execute_until);  // Assassin's Mark
         for (SpecialUse& u : run_.specials) p.Use(u);
         p.Use(run_.transform_use);
         p.Use(run_.transform_attack_use);
@@ -598,18 +605,20 @@ RunMap RunController::EndlessMap(int layers, Rng& rng) const {
     RunMapPlan plan;
     plan.layers = layers;
     if (bosses_) {
-        for (int a = every; a < layers; a += every) plan.earlier_bosses[a] = EndlessBossesAt(a);
-        plan.bosses = EndlessBossesAt(layers);
+        // Online, only the bosses made to work there (RunControllerOptions::boss_stages): a turn with none is a regular arena.
+        for (int a = every; a < layers; a += every) plan.earlier_bosses[a] = AllowedBosses(EndlessBossesAt(a));
+        plan.bosses = AllowedBosses(EndlessBossesAt(layers));
     }
     return GenerateRunMap(*content_, rng, MapPool(), first_arena_, plan);
 }
 
 std::vector<int> RunController::MapPool() const {
-    if (bosses_ && !run_.style) return arena_pool_;  // a style run has no boss arenas
+    const bool bosses = bosses_ && !run_.style;  // a style run has no boss arenas
     std::vector<int> pool;
     for (const int key : arena_pool_) {
         const MapDef* map = content_->FindMapByStage(key);
-        if (map == nullptr || !map->boss) pool.push_back(key);
+        // Online, only the bosses made to work there (boss_stages, 2026-12-09): a layer left without one is no boss layer.
+        if (map == nullptr || !map->boss || (bosses && BossAllowed(key))) pool.push_back(key);
     }
     return pool;
 }
@@ -642,7 +651,7 @@ void RunController::ExtendEndless() {
     PlanRunRosters(*content_, rosters, run_.run_map);
     Rng breakIns = Rng::Derive(run_.seed, streams::kBreakIn);
     if (break_ins_) PlanBreakIns(*content_, breakIns, run_.run_map, AscensionBreakIns());
-    if (!online_run_ && !run_.style) MarkStops(*content_, content_->stops(), run_.seed, run_.run_map, static_cast<std::size_t>(from));
+    if (!run_.style) MarkStops(*content_, Stops(), run_.seed, run_.run_map, static_cast<std::size_t>(from), StopsUntil());
     Event e = MakeEvent(EventType::PerkTriggered);
     e.Add("source", "ladder").Add("trigger", "endless_grown").Add("arenas", to);
     Emit(std::move(e));
@@ -766,6 +775,20 @@ void RunController::AddRefineReward(bool sure) {
     choice.rarity = choice.weapon.rarity;
     choice.target_instance_id = target->instance_id;
     run_.reward_offer.back() = std::move(choice);  // in place of the last choice: the offer keeps its size
+}
+
+void RunController::AddSkillOffer() {
+    const SkillsConfig& skills = content_->skills();
+    const int slot = run_.character.build.skill_slot;
+    if (!skills.enabled || slot < 0 || slot >= kSpecialSlots || !run_.character.build.Special(slot).Any()) return;
+    const int level = run_.specials[static_cast<std::size_t>(slot)].level;
+    if (level >= static_cast<int>(skills.prices.size())) return;
+    ShopOffer o;
+    o.kind = ShopOfferKind::SkillUpgrade;
+    o.target_level = level;
+    o.price = skills.prices[static_cast<std::size_t>(level)];
+    o.rarity = level == 0 ? Rarity::Rare : Rarity::Epic;
+    run_.shop_offers.push_back(std::move(o));
 }
 
 void RunController::AddRefineOffer() {
@@ -1416,9 +1439,11 @@ Status RunController::StartRunWith(std::string_view op, std::string_view charact
         plan.layers = run_.arena_count;
         if (bosses_) {
             // A daily run: every tier's bosses, easy and hard, and no finale: the same map for everyone.
-            const bool finale = daily == nullptr && FinalePossible(*length);
+            const bool finale = daily == nullptr && FinalePossible(*length) && BossAllowed(eco.ladder.finale.boss);
+            // Online, only the bosses made to work there (RunControllerOptions::boss_stages, 2026-12-09): a length whose
+            // choices are all left out has a regular arena there, its champion fight with champions.
             const auto choices = [&](const EconomyConfig::Ladder::Length& tier) {
-                return daily != nullptr ? DailyBossChoices(tier) : BossChoices(tier);
+                return AllowedBosses(daily != nullptr ? DailyBossChoices(tier) : BossChoices(tier));
             };
             plan.layers += finale ? 1 : 0;
             for (const auto* tier : eco.ladder.BossTiers(length->id)) {
@@ -1443,8 +1468,9 @@ Status RunController::StartRunWith(std::string_view op, std::string_view charact
     PlanRunRosters(*content_, rosters, run_.run_map);
     Rng breakIns = Rng::Derive(seed, streams::kBreakIn);
     if (break_ins_) PlanBreakIns(*content_, breakIns, run_.run_map, AscensionBreakIns());
-    // "?" stops (rm/stops.h): offline, never in a style run (the user's answers: online later, style "no").
-    if (!online_run_ && !style) MarkStops(*content_, content_->stops(), seed, run_.run_map);
+    // "?" stops (rm/stops.h): never in a style run (the user's answers: style "no"); online since 2026-12-09 (the Online:
+    // What's Next workshop, q-stops "next"), from its own pool and never on its last layer.
+    if (!style) MarkStops(*content_, Stops(), seed, run_.run_map, 1, StopsUntil());
     last_summary_.reset();
     ++profile_.next_run_number;
     ++profile_.stats.runs_started;
@@ -1874,13 +1900,14 @@ Status RunController::BeginArena(double now) {
     // What a "?" stop put on this arena (rm/stops.h): taken now, kept on its metrics.
     StopArenaMods stopMods = std::exchange(run_.stop_next, StopArenaMods{});
     const bool ambush = stopMods.fight == "ambush";
+    const bool swarm = stopMods.fight == "swarm";  // only its class, so many at once, on its time (Chela's Dream)
     int budget = route->enemy_budget + ladder.budget_per_arena * ladder.Steps(run_.arena_index);
     if (together) budget = std::max(1, static_cast<int>(std::lround(static_cast<double>(budget) * coop.enemy_mult)));
     budget = std::max(1, static_cast<int>(std::lround(static_cast<double>(budget) * stopMods.enemy_mult * (stopMods.easier ? 0.75 : 1.0))));
     // Ascension's Crowded: more enemies an arena.
     const AscensionMods& asc = Ascension();
     budget = std::max(1, static_cast<int>(std::lround(static_cast<double>(budget) * asc.budget_mult)));
-    if (ambush) budget = 100000;  // the ambush ends on its time, whatever is left (as a style stage)
+    if (ambush || swarm) budget = 100000;  // the ambush and the swarm end on their time, whatever is left (as a style stage)
     // A style stage (EconomyConfig::Style) ends on its time: its budget only has to outlast it (the director's spawns go on
     // until then), its par by its length and its threat level.
     const EconomyConfig::Style& styleRules = content_->economy().style;
@@ -1899,7 +1926,9 @@ Status RunController::BeginArena(double now) {
         m.style_gauge_at = now;
     }
     if (ambush) m.time_limit = stopMods.time_limit > 0.0 ? stopMods.time_limit : 90.0;
+    if (swarm) m.time_limit = stopMods.time_limit > 0.0 ? stopMods.time_limit : 60.0;
     m.stop = stopMods;
+    bool swarmSet = false;  // the director took the swarm (its class is on this map)
     run_.arenas.push_back(std::move(m));
     // Its supply drop, and a boss's gift from a choice remembered (the soldier you helped).
     const MapDef* arenaMap = content_->FindMapByStage(map_stage_);
@@ -1908,13 +1937,13 @@ Status RunController::BeginArena(double now) {
         if (!caps_.Has(cap::kInventory)) return;
         for (const auto& [item, count] : stopMods.supply_drop) run_.item_grants.push_back(ItemGrant{item, count, "stop"});
         if (!bossArena) return;
-        for (const StopGift& gift : content_->stops().gifts) {
+        for (const StopGift& gift : Stops().gifts) {
             if (run_.stop_flags.count(gift.flag) == 0) continue;
             for (const auto& [item, count] : gift.items) run_.item_grants.push_back(ItemGrant{item, count, "stop_gift"});
         }
     });
     if (bossArena) {
-        for (const StopGift& gift : content_->stops().gifts) {
+        for (const StopGift& gift : Stops().gifts) {
             if (run_.stop_flags.erase(gift.flag) == 0) continue;
             StopRequest r;
             r.kind = "notice";
@@ -1958,6 +1987,7 @@ Status RunController::BeginArena(double now) {
     champion_adds_used_ = 0;
     champion_adds_.clear();
     enraged_add_.reset();
+    boss_fell_back_ = false;
     enraged_adds_used_ = 0;
     std::string guests;
     std::string breakIn;
@@ -2009,9 +2039,9 @@ Status RunController::BeginArena(double now) {
             const auto layer = static_cast<std::size_t>(run_.map_layer);
             const auto nodeIndex = static_cast<std::size_t>(run_.map_node);
             // Online where a boss would be (MarkChampions); offline a route champion (MarkRouteChampions).
-            const bool championNode = stopMods.fight == "champion" ||
-                                      (((!bosses_ && champions_) || (bosses_ && content_->economy().champions.route_chance > 0.0)) &&
-                                       layer < layers.size() && nodeIndex < layers[layer].size() && layers[layer][nodeIndex].champion);
+            const bool championNode = !swarm && (stopMods.fight == "champion" ||
+                                      ((champions_ || (bosses_ && content_->economy().champions.route_chance > 0.0)) &&
+                                       layer < layers.size() && nodeIndex < layers[layer].size() && layers[layer][nodeIndex].champion));
             if (championNode && !arena.boss) {
                 if (const auto* champion = ChampionFor(arena)) {
                     MapBoss boss;
@@ -2038,7 +2068,7 @@ Status RunController::BeginArena(double now) {
             // A stop's hunter (Hunted) into a boss arena: it comes with the boss, an elite, as one of his adds (the arena still
             // clears on the boss; the user, 2026-12-04: "the threat should also spawn with the boss and I'd say, make him an elite").
             std::optional<Director::AddSpec> hunter;
-            if (const std::optional<MapEnemy> big = map_stage_ == PlannedMapKey() ? PlannedBreakIn() : std::nullopt;
+            if (const std::optional<MapEnemy> big = map_stage_ == PlannedMapKey() && !swarm ? PlannedBreakIn() : std::nullopt;
                 big && (!arena.boss || (stopMods.break_in_start && stopMods.break_in_class == big->unit_class))) {
                 const auto& classes = content_->economy().champions.classes;
                 const auto named = std::find_if(classes.begin(), classes.end(), [&](const auto& c) { return c.unit_class == big->unit_class; });
@@ -2071,12 +2101,44 @@ Status RunController::BeginArena(double now) {
                 }
             }
             if (run_.style) threat.timed_seconds = styleRules.seconds;  // specials and the big one by its time
+            // A swarm (Chela's Dream): its class alone, as a regular enemy (not a special waiting its turn), `swarm_alive` at
+            // once (two players: more, as every arena), its one-an-arena cap lifted, no threat level holding it back, no
+            // elites; a dead one is replaced until the time is up. Not a boss map's (the loader names a map for it).
+            if (swarm && !arena.boss) {
+                std::vector<MapEnemy> only;
+                for (MapEnemy e : arena.roster) {
+                    if (e.unit_class != stopMods.swarm_class) continue;
+                    e.special = false;
+                    e.weight = std::max(1.0, e.weight);
+                    e.max_alive = 0;
+                    e.home = -1;
+                    only.push_back(std::move(e));
+                    break;
+                }
+                if (!only.empty()) {
+                    swarmSet = true;
+                    arena.roster = std::move(only);
+                    const int alive = together ? std::clamp(static_cast<int>(std::lround(stopMods.swarm_alive * coop.alive_mult)), 1, 40)
+                                               : stopMods.swarm_alive;
+                    arena.max_alive = alive;
+                    threat.max_alive = alive;
+                    threat.level = 0;
+                    threat.table.max_per_arena.erase(stopMods.swarm_class);
+                    threat.elite_chance = 0.0;
+                    threat.break_in.reset();
+                    threat.timed_seconds = run_.arenas.back().time_limit;
+                }
+            }
             director_.emplace(arena, budget, route->difficulty_tier, streams_->director.Next(), threat);
             if (hunter) director_->AddWave({*hunter}, now);
             director_->PickChests(content_->economy().chests.per_arena + run_.character.build.extra_chests);
             run_.arenas.back().budget = director_->budget();  // a boss arena: the boss alone
         }
     }
+
+    // A swarm whose class this map doesn't have (its stage never loaded, a boss's map): a timed fight of the map's own roster,
+    // its prize kept, but no swarm's kill pay for the map's plain enemies.
+    if (swarm && !swarmSet) run_.arenas.back().stop.kill_naira_mult = 1.0;
 
     Event e = MakeEvent(EventType::ArenaStarted);
     e.Add("route", route->id).Add("tier", route->difficulty_tier).Add("budget", run_.arenas.back().budget)
@@ -2093,6 +2155,8 @@ Status RunController::BeginArena(double now) {
         e.Add("stop_enemy_mult", stopMods.enemy_mult).Add("stop_naira_mult", stopMods.kill_naira_mult).Add("stop_easier", stopMods.easier)
             .Add("stop_partner", stopMods.partner).Add("stop_contract", stopMods.contract).Add("stop_fight", stopMods.fight)
             .Add("stop_time_limit", run_.arenas.back().time_limit);
+        if (swarmSet) e.Add("stop_swarm", stopMods.swarm_class).Add("stop_swarm_alive", director_->map().max_alive);
+        if (swarm && !swarmSet) e.Add("stop_swarm_missing", stopMods.swarm_class);
     }
     Emit(std::move(e));
     return Status::Success();
@@ -2595,6 +2659,7 @@ KillOutcome RunController::OnEnemyKilled(const KillEvent& kill, std::vector<Heal
                 ++a.melee_kills;
             }
             ApplyBuildKill(kill, out);
+            ChargeSkillsOnKill(kill);
             // The build's kill-chain items (Mr. Death): the arena's chain reaching a step pays it.
             for (const SkinBuild::ChainItem& ci : run_.character.build.chain_items) {
                 if (a.chain != ci.at || !caps_.Has(cap::kInventory)) continue;
@@ -2607,8 +2672,12 @@ KillOutcome RunController::OnEnemyKilled(const KillEvent& kill, std::vector<Heal
             if (const double refund = run_.character.build.special_refund_per_kill; refund > 0.0 && run_.character.build.special.Any()) {
                 run_.specials[0].ready_at -= refund;
             }
-            // Overcharge (Piers): every `every` kills charge the next gun hit.
-            if (const auto& oc = run_.character.build.overcharge; oc.every > 0 && !run_.overcharged && ++run_.overcharge_kills >= oc.every) {
+            // Overcharge (Piers): every `every` kills charge the next gun hit; not while his skill holds the bolts (its stock
+            // fills with the kills instead and the button fires them).
+            const bool boltsOnButton = run_.character.build.skill_slot >= 0 &&
+                                       run_.character.build.Special(run_.character.build.skill_slot).kind == "overcharge";
+            if (const auto& oc = run_.character.build.overcharge;
+                oc.every > 0 && !boltsOnButton && !run_.overcharged && ++run_.overcharge_kills >= oc.every) {
                 run_.overcharge_kills = 0;
                 run_.overcharged = true;
                 Event oe = MakeEvent(EventType::PerkTriggered);
@@ -2646,6 +2715,9 @@ KillOutcome RunController::OnEnemyKilled(const KillEvent& kill, std::vector<Heal
                     out.refill_rounds = named->reload_on_kill;
                 }
             }
+            // Kills feed the transformation (the Uroboros Wesker Oomph workshop, 2026-12-10): its seconds, or a mirrored one's
+            // held window (an online guest's form, on the host).
+            FeedTransformation(kill.now, 1);
             // A carried charm's kill stacks (the Uroboros Virus): one more, up to its most; none while a transformation
             // that spends them lasts (the virus is in use, 2026-11-30).
             int most = 0;
@@ -2844,6 +2916,8 @@ void RunController::OnPlayerDamaged(const DamageEvent& damage) {
         }
     }
     a.hp_max_seen = std::max(a.hp_max_seen, damage.hp_max);
+    // A hurt skill fills with the share of health lost (G-Virus Surge).
+    if (damage.amount > 0.0 && damage.hp_max > 0.0) ChargeSkillsOnHurt(damage.amount / damage.hp_max, damage.now);
     if (damage.amount > 0.0 && run_.charm_stacks > 0) {
         const auto charms = CarriedCharmDefs();
         if (std::any_of(charms.begin(), charms.end(), [](const CharmDef* c) { return c->stacks_end_on_hit; })) {
@@ -3169,8 +3243,50 @@ int RunController::ChampionPhases() const {
     return Champion() != nullptr ? static_cast<int>(content_->economy().champions.add_at.size()) + 1 : 0;
 }
 
+bool RunController::BossAllowed(int map_key) const {
+    return boss_stages_.empty() || std::find(boss_stages_.begin(), boss_stages_.end(), map_key) != boss_stages_.end();
+}
+
+std::vector<int> RunController::AllowedBosses(std::vector<int> keys) const {
+    keys.erase(std::remove_if(keys.begin(), keys.end(), [this](int key) { return !BossAllowed(key); }), keys.end());
+    return keys;
+}
+
+Status RunController::BossToChampion(std::string_view champion_class, std::vector<MapEnemy> adds, double now) {
+    constexpr std::string_view op = "boss_to_champion";
+    if (!run_.active || run_.phase != Phase::ArenaActive) return Fail(op, ErrorCode::WrongPhase, "no arena running");
+    if (!director_ || !director_->map().boss || champion_ != nullptr || boss_fell_back_)
+        return Fail(op, ErrorCode::InvalidEncounter, "no boss of its own in this arena");
+    const auto& classes = content_->economy().champions.classes;
+    const auto found = std::find_if(classes.begin(), classes.end(), [&](const auto& c) { return c.unit_class == champion_class; });
+    if (found == classes.end()) return Fail(op, ErrorCode::InvalidArgument, "no such champion class");
+    // Its health as BeginArena gives a champion fight's: its own times hp_mult and the arena's champion multiplier, at most
+    // 32000 once the director's boss multiplier (co-op's) is on it.
+    const double mult = std::max(0.1, director_->boss_hp_mult());
+    MapBoss boss;
+    boss.unit_class = found->unit_class;
+    boss.name = found->name;
+    boss.hp = std::clamp(static_cast<int>(std::lround(found->hp * content_->economy().champions.hp_mult * ChampionHpMult())), 1,
+                         std::max(1, static_cast<int>(32000.0 / mult)));
+    const std::string was = director_->map().boss->unit_class;
+    if (!director_->ReplaceBoss(boss)) return Fail(op, ErrorCode::InvalidEncounter, "the boss's arena has gone on");
+    champion_ = &*found;
+    champion_adds_used_ = 0;
+    champion_adds_.clear();
+    for (MapEnemy& e : adds) {
+        if (!e.special && e.weight > 0.0 && e.unit_class != found->unit_class) champion_adds_.push_back(std::move(e));
+    }
+    std::stable_sort(champion_adds_.begin(), champion_adds_.end(), [](const MapEnemy& a, const MapEnemy& b) { return a.weight > b.weight; });
+    enraged_add_.reset();
+    boss_fell_back_ = true;
+    Event e = MakeEvent(EventType::BossPhase);
+    e.Add("boss", was).Add("champion", true).Add("fell_back_to", found->unit_class).Add("hp", director_->BossHp()).Add("now", now);
+    Emit(std::move(e));
+    return Status::Success();
+}
+
 void RunController::MarkChampions(std::size_t from_layer) {
-    if (bosses_ || !champions_) return;
+    if (!champions_) return;
     const EconomyConfig& eco = content_->economy();
     const EconomyConfig::Ladder& ladder = eco.ladder;
     // The arenas (1-based) where a boss would be: the ladder's boss arenas up to the run's length, or endless every
@@ -3199,7 +3315,8 @@ const EconomyConfig::Champions::Class* RunController::ChampionFor(const MapDef& 
 
 void RunController::MarkRouteChampions(std::uint64_t seed) {
     const EconomyConfig::Champions& c = content_->economy().champions;
-    if (!bosses_ || c.route_chance <= 0.0 || run_.style) return;  // a style run fights no champions
+    // Not with champions (online: where a boss would be and none is fought, MarkChampions; offline's route champions stay off).
+    if (!bosses_ || champions_ || c.route_chance <= 0.0 || run_.style) return;  // a style run fights no champions
     Rng rng = Rng::Derive(seed, streams::kChampionRoute);
     auto& layers = run_.run_map.layers;
     bool last = false;  // the layer before held one
@@ -3223,7 +3340,7 @@ void RunController::MarkRouteChampions(std::uint64_t seed) {
 }
 
 bool RunController::RouteChampionNow() const {
-    if (!bosses_ || content_->economy().champions.route_chance <= 0.0 || run_.style) return false;
+    if (!bosses_ || champions_ || content_->economy().champions.route_chance <= 0.0 || run_.style) return false;
     const auto& layers = run_.run_map.layers;
     const auto layer = static_cast<std::size_t>(run_.map_layer);
     const auto node = static_cast<std::size_t>(run_.map_node);
@@ -3272,6 +3389,7 @@ Result<ArenaResult> RunController::CompleteArena(double now, ArenaEnd end) {
     ArenaMetrics& a = *CurrentArena();
     const RouteDef& route = *Route();
     const EconomyConfig& eco = content_->economy();
+    ForEachSeat([&](int) { EndTransformation(now); });  // a form ends with its arena, its seconds with it
     a.end_time = now;
     a.completed = true;
     const double elapsed = std::max(0.0, now - a.start_time);
@@ -3405,7 +3523,8 @@ Result<ArenaResult> RunController::CompleteArena(double now, ArenaEnd end) {
     result.style_added = a.style_added;
     if (const MapDef* map = content_->FindMapByStage(map_stage_)) {
         result.arena_name = map->name;
-        result.boss = map->boss.has_value();
+        // A boss arena whose boss became its champion fight (BossToChampion) beat no boss.
+        result.boss = map->boss.has_value() && !boss_fell_back_;
         // A boss left standing is not beaten, nor one the director could never make (DirectorGiveUp).
         if (result.boss && !cut && a.written_off == 0) RecordBossBeaten(map_stage_);
     }
@@ -3422,7 +3541,7 @@ Result<ArenaResult> RunController::CompleteArena(double now, ArenaEnd end) {
     // Endless: its last arena (a boss) cleared, the map reaches boss_every arenas further.
     if (EndlessRun() && run_.arena_index >= run_.arena_count) ExtendEndless();
     // A stop's fight keeps the stop's name on its result.
-    const StopDef* fightStop = a.stop.fight_stop.empty() ? nullptr : content_->stops().Find(a.stop.fight_stop);
+    const StopDef* fightStop = a.stop.fight_stop.empty() ? nullptr : Stops().Find(a.stop.fight_stop);
     if (fightStop != nullptr) result.stop_title = fightStop->title;
     run_.results.push_back(result);
     if (!cut) RecordAscensionWin();  // Ascension: a climbing run's winning arena opens the next level (not one cut short)
@@ -3697,6 +3816,7 @@ void RunController::EnterShop() {
     run_.shop_offers = GenerateShopOffers(streams_->shop, MakeOfferContext(route != nullptr ? route->rarity_bonus : 0.0),
                                           run_.weapons, run_.reroll_tokens, [this] { return NextInstanceId(); });
     AddRefineOffer();
+    AddSkillOffer();
     DiscountShop();
     run_.free_shop_rerolls = run_.character.build.free_shop_rerolls;
     run_.shop_restocks = 0;
@@ -3845,7 +3965,191 @@ SpecialState RunController::Special(double now, int slot) const {
         s.stacks_needed = c->TransformStacks();
         s.ready = TransformReady(now);
     }
+    // The character's skill and its charge (the Character Skills workshop, 2026-12-10): a counted kind is ready with a charge.
+    const SkinBuild& b = run_.character.build;
+    const bool own = slot < kSpecialSlots && &sp == &b.Special(slot);
+    s.skill = own && slot == b.skill_slot;
+    s.level = s.skill ? use.level : 0;
+    if (s.skill && s.level >= 1 && use.cooldown <= 0.0 && !sp.charge.Counted()) s.cooldown_total *= 1.0 - content_->skills().faster;
+    s.charge = own ? sp.charge.kind : std::string();
+    if (own && sp.charge.Counted()) {
+        const SkillCharge& c = sp.charge;
+        const double need = SkillNeed(sp, s.level);
+        double fill = use.fill;
+        if (c.kind == "streak") {
+            s.chain_left = use.last_kill_at >= 0.0 ? std::max(0.0, c.window_seconds - (now - use.last_kill_at)) : 0.0;
+            if (s.chain_left <= 0.0) fill = 0.0;  // the run broke: it starts again from the next kill
+        }
+        s.charges = use.charges;
+        s.charges_max = c.Most();
+        s.fill_count = static_cast<int>(std::floor(fill + 1e-9));
+        s.fill_need = c.kind == "hurt" ? 0 : static_cast<int>(std::lround(need));
+        s.fill = use.charges >= s.charges_max ? 1.0 : need > 0.0 ? std::clamp(fill / need, 0.0, 1.0) : 0.0;
+        s.ready = s.ready && use.charges >= 1;
+    } else {
+        s.fill = s.active ? 0.0 : s.cooldown_total > 0.0 ? std::clamp(1.0 - s.cooldown_left / s.cooldown_total, 0.0, 1.0) : 1.0;
+    }
+    // The line under its ring (R8).
+    char line[48] = "";
+    if (s.stacks_needed > 0) {
+        std::snprintf(line, sizeof(line), "%d / %d", s.stacks, s.stacks_needed);
+    } else if (s.charges_max > 0) {
+        const SkillCharge& c = sp.charge;
+        if (c.kind == "stock") std::snprintf(line, sizeof(line), "%d of %d", s.charges, s.charges_max);
+        else if (s.charges >= 1) std::snprintf(line, sizeof(line), "Ready");
+        else if (c.kind == "kills") std::snprintf(line, sizeof(line), "%d / %d kills", s.fill_count, s.fill_need);
+        else if (c.kind == "style") std::snprintf(line, sizeof(line), "%d / %d %s", s.fill_count, s.fill_need, c.style == "melee" ? "melee" : "headshots");
+        else if (c.kind == "streak") std::snprintf(line, sizeof(line), "%d / %d in a row", s.fill_count, s.fill_need);
+        else if (c.kind == "hurt") std::snprintf(line, sizeof(line), "%d%%", static_cast<int>(std::floor(s.fill * 100.0)));
+    } else if (s.arenas_left > 0) {
+        std::snprintf(line, sizeof(line), "%d arena%s", s.arenas_left, s.arenas_left == 1 ? "" : "s");
+    } else if (!s.active && s.cooldown_left > 0.0) {
+        std::snprintf(line, sizeof(line), "%d s", static_cast<int>(std::ceil(s.cooldown_left)));
+    } else if (s.ready) {
+        std::snprintf(line, sizeof(line), "Ready");
+    }
+    s.line = line;
     return s;
+}
+
+int RunController::SkillLevel() const {
+    const int slot = SkillSlot();
+    return slot >= 0 && slot < kSpecialSlots ? run_.specials[static_cast<std::size_t>(slot)].level : 0;
+}
+
+double RunController::SkillPower(int slot) const {
+    if (!run_.active || slot < 0 || slot != run_.character.build.skill_slot || slot >= kSpecialSlots) return 1.0;
+    return run_.specials[static_cast<std::size_t>(slot)].level >= 2 ? 1.0 + content_->skills().harder : 1.0;
+}
+
+double RunController::SkillNeed(const SkinSpecial& sp, int level) const {
+    const SkillCharge& c = sp.charge;
+    const double faster = level >= 1 ? 1.0 - content_->skills().faster : 1.0;
+    if (c.kind == "hurt") return c.hurt_share * faster;
+    const int kills = std::max(1, c.kills);
+    double need = std::round(kills * faster);
+    if (faster < 1.0 && kills >= 2) need = std::min(need, static_cast<double>(kills - 1));  // at least one kill less (2 -> 1)
+    return std::max(1.0, need);
+}
+
+void RunController::ChargeSkillsOnKill(const KillEvent& kill) {
+    const SkinBuild& b = run_.character.build;
+    const bool melee = kill.was_melee.value_or(false);
+    for (int slot = 0; slot < kSpecialSlots; ++slot) {
+        const SkinSpecial& sp = b.Special(slot);
+        const SkillCharge& c = sp.charge;
+        if (!sp.Any() || c.kind.empty() || c.kind == "time" || c.kind == "hurt") continue;
+        SpecialUse& use = run_.specials[static_cast<std::size_t>(slot)];
+        if (c.kind == "long") {
+            // Each kill brings its clock that many seconds nearer (never before its move is over).
+            if (c.seconds_per_kill > 0.0 && use.ready_at > kill.now) {
+                use.ready_at = std::max({kill.now, use.active_until, use.ready_at - c.seconds_per_kill});
+            }
+            continue;
+        }
+        if (use.charges >= c.Most()) continue;  // full: kills wait for its use
+        const int level = slot == b.skill_slot ? use.level : 0;
+        const double need = SkillNeed(sp, level);
+        if (c.kind == "streak") {
+            const bool keeps = use.last_kill_at >= 0.0 && kill.now - use.last_kill_at <= c.window_seconds;
+            use.fill = keeps ? use.fill + 1.0 : 1.0;
+            use.last_kill_at = kill.now;
+        } else if (c.kind == "kills") {
+            use.fill += melee ? 2.0 : 1.0;  // a melee kill counts as two
+        } else if (c.kind == "stock") {
+            use.fill += 1.0;
+        } else if (c.kind == "style") {
+            if (c.style == "melee" ? melee : kill.headshot) use.fill += 1.0;
+        }
+        int gained = 0;
+        while (use.fill + 1e-9 >= need && use.charges < c.Most()) {
+            use.fill -= need;
+            ++use.charges;
+            ++gained;
+        }
+        if (use.charges >= c.Most() || c.kind == "streak") use.fill = gained ? 0.0 : use.fill;
+        if (gained > 0 && c.kind == "streak") use.last_kill_at = -1.0;
+        if (gained > 0) {
+            Event e = MakeEvent(EventType::PerkTriggered);
+            e.Add("source", "skill").Add("trigger", "charged").Add("kind", sp.kind).Add("charge", c.kind).Add("slot", slot)
+                .Add("charges", use.charges).Add("now", kill.now);
+            Emit(std::move(e));
+        }
+    }
+}
+
+void RunController::ChargeSkillsOnHurt(double share, double now) {
+    const SkinBuild& b = run_.character.build;
+    for (int slot = 0; slot < kSpecialSlots; ++slot) {
+        const SkinSpecial& sp = b.Special(slot);
+        if (!sp.Any() || sp.charge.kind != "hurt") continue;
+        SpecialUse& use = run_.specials[static_cast<std::size_t>(slot)];
+        if (use.charges >= 1) continue;
+        use.fill += std::max(0.0, share);
+        const double need = SkillNeed(sp, slot == b.skill_slot ? use.level : 0);
+        if (use.fill + 1e-9 < need) continue;
+        use.fill = 0.0;
+        use.charges = 1;
+        Event e = MakeEvent(EventType::PerkTriggered);
+        e.Add("source", "skill").Add("trigger", "charged").Add("kind", sp.kind).Add("charge", "hurt").Add("slot", slot).Add("now", now);
+        Emit(std::move(e));
+    }
+}
+
+void RunController::ApplySkillEffects(const SkinSpecial& sp, double now, double power) {
+    if (sp.kind == "lucky_break") {
+        // His next shots crit for three times their damage (the workshop's "critical for triple damage").
+        constexpr double kLuckyBreakMult = 3.0;
+        GrantSureCrits(std::max(1, static_cast<int>(std::lround(sp.power * power))), kLuckyBreakMult);
+    } else if (sp.kind == "assassin_mark") {
+        run_.execute_until = std::max(run_.execute_until, now + sp.duration_seconds * power);
+        run_.execute_below = sp.power > 0.0 ? std::min(sp.power, 1.0) : 0.5;
+    } else if (sp.kind == "g_surge") {
+        // Untouchable, not even a flinch, for its seconds (half again at level 2); the heal is the adapter's (to full).
+        run_.invulnerable_until = std::max(run_.invulnerable_until, now + sp.duration_seconds * power);
+        run_.no_reaction_until = std::max(run_.no_reaction_until, now + sp.duration_seconds * power);
+    }
+}
+
+void RunController::MirrorSkill(double now, int charges, double fraction, int level, double long_left, bool pending) {
+    const int slot = SkillSlot();
+    if (slot < 0 || slot >= kSpecialSlots) return;
+    const SkinSpecial& sp = run_.character.build.Special(slot);
+    SpecialUse& use = run_.specials[static_cast<std::size_t>(slot)];
+    use.level = std::clamp(level, 0, 2);
+    if (pending) return;  // a use of its own still on its way to the host: its charges stay this machine's
+    if (sp.charge.Counted()) {
+        double fill = std::clamp(fraction, 0.0, 1.0) * SkillNeed(sp, use.level);
+        // Counted in kills, whole: the heartbeat's byte (of 255) brings 5 of 8 back as 4.988.
+        if (sp.charge.kind != "hurt") fill = std::round(fill);
+        if (sp.charge.kind == "streak" && fill > use.fill + 1e-9) use.last_kill_at = now;
+        use.charges = std::clamp(charges, 0, sp.charge.Most());
+        use.fill = fill;
+    } else if (sp.charge.kind == "long" && now >= use.active_until) {
+        use.ready_at = now + std::max(0.0, long_left);  // the host's clock for it, its kills taken off
+    }
+}
+
+bool RunController::HostUsesSkill(double now) {
+    const int slot = SkillSlot();
+    if (slot < 0 || slot >= kSpecialSlots) return false;
+    const SkinSpecial& sp = run_.character.build.Special(slot);
+    SpecialUse& use = run_.specials[static_cast<std::size_t>(slot)];
+    if (sp.charge.Counted()) {
+        if (use.charges < 1) return false;
+        --use.charges;
+    } else {
+        use.cooldown = sp.cooldown_seconds * (use.level >= 1 ? 1.0 - content_->skills().faster : 1.0);
+        use.active_until = now;
+        use.ready_at = now + use.cooldown;
+    }
+    ++use.uses;
+    use.used_arena = run_.arena_index;
+    ApplySkillEffects(sp, now, SkillPower(slot));
+    Event e = MakeEvent(EventType::PerkTriggered);
+    e.Add("source", "skill").Add("trigger", "partner_use").Add("kind", sp.kind).Add("slot", slot).Add("charges", use.charges).Add("now", now);
+    Emit(std::move(e));
+    return true;
 }
 
 const RunState::SpecialUse& RunController::UseOf(double now, int slot) const {
@@ -3876,8 +4180,8 @@ Status RunController::UseSpecial(double now, double cooldown_scale, int slot, do
         return Fail(op, ErrorCode::NotEligible, sp.name + " needs " + std::to_string(charm->TransformStacks()) + " stacks, has " +
                                                     std::to_string(run_.charm_stacks));
     }
-    if (slot == 0 && &sp == &run_.character.build.special && !run_.character.build.special_charm.empty() &&
-        !CharmCarried(run_.character.build.special_charm)) {
+    if (slot == run_.character.build.special_charm_slot && slot < kSpecialSlots && &sp == &run_.character.build.Special(slot) &&
+        !run_.character.build.special_charm.empty() && !CharmCarried(run_.character.build.special_charm)) {
         return Fail(op, ErrorCode::NotEligible, sp.name + " needs its charm in the grid");
     }
     if (run_.phase != Phase::ArenaActive) return Fail(op, ErrorCode::WrongPhase, "phase is " + std::string(PhaseName(run_.phase)));
@@ -3885,6 +4189,7 @@ Status RunController::UseSpecial(double now, double cooldown_scale, int slot, do
     if (state.active) return Fail(op, ErrorCode::NotEligible, sp.name + " still plays");
     if (!transform && state.cooldown_left > 0.0) return Fail(op, ErrorCode::NotEligible, sp.name + " is cooling down");
     if (state.arenas_left > 0) return Fail(op, ErrorCode::NotEligible, sp.name + " is used up for this arena");
+    if (state.charges_max > 0 && state.charges < 1) return Fail(op, ErrorCode::NotEligible, sp.name + " is not charged (" + state.line + ")");
     if (!(cooldown_scale > 0.0) || cooldown_scale > 100.0) return Fail(op, ErrorCode::InvalidArgument, "cooldown scale out of range");
     if (!(busy_seconds >= 0.0) || busy_seconds > 60.0) return Fail(op, ErrorCode::InvalidArgument, "busy seconds out of range");
     if (sp.kind == "end") {
@@ -3893,7 +4198,13 @@ Status RunController::UseSpecial(double now, double cooldown_scale, int slot, do
         const double left = run_.transformed_until - now;
         const double ending = std::max(0.0, sp.duration_seconds);
         if (!Transformed(now) || left <= ending) return Fail(op, ErrorCode::NotEligible, "the transformation is already ending");
-        const int back = static_cast<int>(std::floor(left - ending));
+        // Only its own seconds come back, not those its kills added (CharmTransform::kill_seconds): kill seconds were never
+        // virus, and with them a fed form could give back every stack and turn again at once.
+        double own = left;
+        if (charm != nullptr && run_.transform_started_at >= 0.0) {
+            own = std::min(left, run_.transform_started_at + charm->transform.special.duration_seconds - now);
+        }
+        const int back = static_cast<int>(std::floor(std::max(0.0, own - ending)));
         const int most = charm != nullptr ? std::max(charm->kill_stack_max, charm->TransformStacks()) : 0;
         const int before = run_.charm_stacks;
         run_.charm_stacks = std::clamp(run_.charm_stacks + back, 0, std::max(most, run_.charm_stacks));
@@ -3907,16 +4218,22 @@ Status RunController::UseSpecial(double now, double cooldown_scale, int slot, do
         Emit(std::move(e));
         return Status::Success();
     }
-    use.cooldown = sp.cooldown_seconds * cooldown_scale;
+    // The skill's first shop upgrade: its clock a quarter shorter (a counted kind's need is, SkillNeed).
+    const bool skill = slot < kSpecialSlots && slot == run_.character.build.skill_slot && &sp == &run_.character.build.Special(slot);
+    const double faster = skill && use.level >= 1 && !sp.charge.Counted() ? 1.0 - content_->skills().faster : 1.0;
+    use.cooldown = sp.cooldown_seconds * cooldown_scale * faster;
     use.active_until = now + busy_seconds;
     use.ready_at = use.active_until + use.cooldown;
     use.used_arena = run_.arena_index;
     ++use.uses;
+    if (state.charges_max > 0) --use.charges;  // a counted kind spends a charge (a full stock fills again from here)
+    if (skill) ApplySkillEffects(sp, now, SkillPower(slot));
     int spent = 0;
     if (transform) {
         // Untouchable while it lasts; its moves once its scene is over; its cooldown from its end. A transformation that
         // spends its stacks takes them now (the virus is its price).
         run_.transformed_until = now + sp.duration_seconds;
+        run_.transform_started_at = now;
         use.active_until = 0.0;
         use.ready_at = run_.transformed_until + use.cooldown;
         run_.invulnerable_until = std::max(run_.invulnerable_until, run_.transformed_until);
@@ -3947,6 +4264,8 @@ Status RunController::UseSpecial(double now, double cooldown_scale, int slot, do
     e.Add("source", "build").Add("trigger", "special").Add("kind", sp.kind).Add("slot", slot).Add("uses", use.uses)
         .Add("arena", run_.arena_index).Add("cooldown", use.cooldown).Add("now", now);
     if (busy_seconds > 0.0) e.Add("busy", busy_seconds);
+    if (state.charges_max > 0) e.Add("charges", use.charges);
+    if (skill) e.Add("skill", true).Add("level", use.level);
     if (transform) e.Add("stacks", run_.charm_stacks).Add("spent", spent).Add("until", run_.transformed_until);
     Emit(std::move(e));
     return Status::Success();
@@ -4002,6 +4321,7 @@ Status RunController::RerollShop() {
     run_.shop_offers = GenerateShopOffers(streams_->shop, MakeOfferContext(route != nullptr ? route->rarity_bonus : 0.0),
                                           run_.weapons, run_.reroll_tokens, [this] { return NextInstanceId(); });
     AddRefineOffer();
+    AddSkillOffer();
     DiscountShop();
     ++run_.shop_generation;
     Event e = MakeEvent(EventType::ShopEntered);
@@ -4070,6 +4390,17 @@ Status RunController::Purchase(std::size_t index, std::optional<HealRequest>* ow
             break;
         case ShopOfferKind::Perk: grant = GrantPerk(offer.perk_id, "shop", CursePolicy::Exclude, false); break;
         case ShopOfferKind::Refine: grant = ApplyRefine(offer.target_instance_id, offer.weapon, "shop"); break;
+        case ShopOfferKind::SkillUpgrade: {
+            const int slot = run_.character.build.skill_slot;
+            if (slot < 0 || slot >= kSpecialSlots) {
+                grant = Status::Error(ErrorCode::NotEligible, "no skill to upgrade");
+            } else if (run_.specials[static_cast<std::size_t>(slot)].level != offer.target_level) {
+                grant = Status::Error(ErrorCode::GrantFailed, "the skill's level changed since the offer was made");
+            } else {
+                ++run_.specials[static_cast<std::size_t>(slot)].level;
+            }
+            break;
+        }
         case ShopOfferKind::Item: {
             const EquipmentDef* def = content_->loadouts().FindEquipment(offer.item_id);
             grant = GrantItem(offer.item_id, def != nullptr ? def->bundle : 1, "shop");  // the same bundle a reward gives
@@ -4235,7 +4566,17 @@ Status RunController::ChooseRoute(std::size_t index, double now) {
     }
     if (node != nullptr && node->stop) {
         // A "?" stop: its scene and choices now, no arena yet (a fight's arena comes with its choice).
-        const StopDef* stop = DrawStop(content_->stops(), run_.seed, run_.map_layer, run_.stops_met);
+        // Boss layers behind this one (a stop's after_bosses: Chela's Dream comes after the first boss).
+        int bossesPassed = 0;
+        for (int l = 0; l < run_.map_layer && static_cast<std::size_t>(l) < run_.run_map.layers.size(); ++l) {
+            const auto& nodes = run_.run_map.layers[static_cast<std::size_t>(l)];
+            if (std::any_of(nodes.begin(), nodes.end(), [&](const RunMapNode& n) {
+                    const MapDef* m = content_->FindMapByStage(n.map_key);
+                    return m != nullptr && m->boss.has_value();
+                }))
+                ++bossesPassed;
+        }
+        const StopDef* stop = DrawStop(Stops(), run_.seed, run_.map_layer, run_.stops_met, bossesPassed);
         if (stop != nullptr) {
             run_.stop_id = stop->id;
             run_.stops_met.push_back(stop->id);
@@ -4264,7 +4605,15 @@ Status RunController::ChooseRoute(std::size_t index, double now) {
 
 const StopDef* RunController::CurrentStop() const {
     if (!run_.active || run_.phase != Phase::Stop || run_.stop_id.empty()) return nullptr;
-    return content_->stops().Find(run_.stop_id);
+    return Stops().Find(run_.stop_id);
+}
+
+const StopsConfig& RunController::Stops() const { return online_stops_ != nullptr ? *online_stops_ : content_->stops(); }
+
+std::size_t RunController::StopsUntil() const {
+    // Online, never the last layer: a stop there would end the run at the stop, where an online run ends after an arena.
+    if (!online_run_ || run_.run_map.layers.empty()) return static_cast<std::size_t>(-1);
+    return run_.run_map.layers.size() - 1;
 }
 
 bool RunController::StopChoiceOpen(std::size_t index, bool has_item) const {
@@ -4313,6 +4662,17 @@ Status RunController::ChooseStop(std::size_t index, bool has_item, double now) {
         ApplyStopOutcome(outcome, "stop");
         run_.stop_next.fight_stop = stop->id;
         run_.stop_next.fight_choice = static_cast<int>(index);
+        // A fight on a named map (Chela's Dream: The Mines): the node takes it, with its own roster (no guests) and no big one
+        // breaking in; the adapter loads the node's map (PlannedMapKey).
+        if (outcome.next.map >= 0 && static_cast<std::size_t>(run_.map_layer) < run_.run_map.layers.size()) {
+            auto& nodes = run_.run_map.layers[static_cast<std::size_t>(run_.map_layer)];
+            if (static_cast<std::size_t>(run_.map_node) < nodes.size()) {
+                RunMapNode& node = nodes[static_cast<std::size_t>(run_.map_node)];
+                node.map_key = outcome.next.map;
+                node.guests.clear();
+                node.break_in.clear();
+            }
+        }
         run_.stop_id.clear();
         run_.route_chosen = true;
         run_.phase = Phase::RouteSelection;
@@ -4412,6 +4772,9 @@ void RunController::ApplyStopOutcome(const StopOutcome& o, std::string_view sour
     if (!o.next.fight.empty()) {
         n.fight = o.next.fight;
         n.time_limit = o.next.time_limit;
+        n.swarm_class = o.next.swarm_class;
+        n.swarm_alive = o.next.swarm_alive;
+        n.map = o.next.map;
     }
     ForEachSeat([&](int) {
         if (o.heal > 0.0) run_.heal_requests.push_back(HealRequest{o.heal, std::string(source)});
@@ -4431,7 +4794,7 @@ void RunController::ApplyStopOutcome(const StopOutcome& o, std::string_view sour
         std::string curse = o.curse;
         if (curse == "random") {
             std::vector<std::string> pool;
-            for (const std::string& id : content_->stops().curses) {
+            for (const std::string& id : Stops().curses) {
                 const PerkDef* def = content_->FindPerk(id);
                 if (def != nullptr && CheckPerk(*def, MakeGateInput(CursePolicy::Only)) == PerkGate::Eligible) pool.push_back(id);
             }
@@ -4452,6 +4815,7 @@ std::vector<std::string> RunController::RunOnlyPerks(Rarity at_least) const {
     in.ignore_unlock = true;
     for (const PerkDef& p : content_->perks()) {
         if (!p.run_only || RarityIndex(p.rarity) < RarityIndex(at_least)) continue;
+        if (online_run_ && !PerkWorksOnline(p)) continue;  // online: only the perks that work between two machines
         if (CheckPerk(p, in) == PerkGate::Eligible) out.push_back(p.id);
     }
     return out;
@@ -4504,7 +4868,9 @@ void RunController::BuildStopPick(const StopOutcome& o) {
         } else if (const auto r = ParseRarity(o.gun)) {
             rarity = *r;
         }
-        if (o.named_gun) {
+        // Named guns only where the run has them (online: off until the wire carries them; there The Locked Case offers
+        // Legendary guns, as below).
+        if (o.named_gun && named_guns_) {
             std::vector<const NamedWeaponDef*> named;
             for (const NamedWeaponDef& n : content_->named_weapons()) {
                 // Not one the run holds, nor (unless it comes beside its base gun) one of a base the run holds.
@@ -4584,7 +4950,9 @@ void RunController::OfferElementSwap() {
     }
     Rng rng = Rng::Derive(run_.seed, "stop_element_" + std::to_string(run_.map_layer));
     std::vector<Element> offer;
-    while (offer.size() < 3 && !pool.empty()) {
+    // Online two (and a random one), as the online element screen shows them (online_intermission::kRandomElement).
+    const std::size_t want = online_run_ ? 2 : 3;
+    while (offer.size() < want && !pool.empty()) {
         const std::size_t k = rng.Index(pool.size());
         offer.push_back(pool[k]);
         pool.erase(pool.begin() + static_cast<std::ptrdiff_t>(k));
@@ -4968,20 +5336,69 @@ void RunController::SetCarriedCharms(std::vector<std::string> ids) {
     run_.carried_charms = std::move(ids);
 }
 
-Status RunController::MirrorOnlineArena(int arena, bool active) {
+Status RunController::MirrorOnlineArena(int arena, bool active, double now) {
     constexpr std::string_view op = "mirror_online_arena";
     if (!run_.active) return Fail(op, ErrorCode::NoActiveRun, "no active run");
     if (store_ != nullptr) return Fail(op, ErrorCode::NotEligible, "only an online shadow run mirrors the host's arena");
     if (arena < 1) return Fail(op, ErrorCode::InvalidArgument, "arena " + std::to_string(arena));
+    // Its arena over (or another begun): a transformation ends with it, as CompleteArena's does.
+    if (now >= 0.0 && std::isfinite(now) && (!active || arena != run_.arena_index)) EndTransformation(now);
     run_.arena_index = arena;
     run_.phase = active ? Phase::ArenaActive : Phase::RouteSelection;
     return Status::Success();
 }
 
-void RunController::MirrorTransformation(int stacks, double until) {
+void RunController::EndTransformation(double now) {
+    if (run_.transformed_until > now) {
+        // Its own untouchability goes with it; its cooldown runs from now.
+        if (run_.invulnerable_until <= run_.transformed_until + 1e-9) run_.invulnerable_until = std::min(run_.invulnerable_until, now);
+        run_.transform_use.ready_at = std::min(run_.transform_use.ready_at, now + run_.transform_use.cooldown);
+        run_.transformed_until = now;
+    }
+    run_.stacks_held_until = std::min(run_.stacks_held_until, now);
+    run_.transform_started_at = -1.0;
+}
+
+void RunController::MirrorTransformation(int stacks, double until, double started) {
     if (!run_.active) return;
     run_.charm_stacks = std::clamp(stacks, 0, 1000);
     run_.stacks_held_until = until;
+    if (started >= 0.0) run_.transform_started_at = started;
+}
+
+double RunController::FeedTransformation(double now, int kills) {
+    const CharmDef* c = TransformCharm();
+    if (c == nullptr || kills <= 0 || !(c->transform.kill_seconds > 0.0) || run_.transform_started_at < 0.0) return 0.0;
+    const CharmTransform& t = c->transform;
+    const bool own = Transformed(now);
+    const bool mirrored = !own && run_.active && now < run_.stacks_held_until;
+    if (!own && !mirrored) return 0.0;
+    double& until = own ? run_.transformed_until : run_.stacks_held_until;
+    // Nothing once its end has begun (END IT's, or its last seconds: the adapter plays the mass folding in then).
+    if (until - now <= t.EndingSeconds() + 1e-9) return 0.0;
+    const double longest = std::max(t.longest_seconds, t.special.duration_seconds);
+    const double room = run_.transform_started_at + longest - until;
+    const double added = std::clamp(kills * t.kill_seconds, 0.0, std::max(0.0, room));
+    if (added <= 0.0) return 0.0;
+    const double before = until;
+    until += added;
+    if (own) {
+        // Still untouchable to its new end, its cooldown from it.
+        if (run_.invulnerable_until >= before - 1e-9) run_.invulnerable_until = std::max(run_.invulnerable_until, until);
+        run_.transform_use.ready_at = until + run_.transform_use.cooldown;
+    }
+    Event e = MakeEvent(EventType::PerkTriggered, EventLevel::Debug);
+    e.Add("source", "charm").Add("trigger", "transform_fed").Add("kills", kills).Add("added", added).Add("left", until - now)
+        .Add("mirrored", mirrored).Add("now", now);
+    Emit(std::move(e));
+    return added;
+}
+
+double RunController::FormDamageScale() const {
+    const CharmDef* c = TransformCharm();
+    if (c == nullptr || !c->transform.damage_grows) return 1.0;
+    const EconomyConfig& eco = content_->economy();
+    return 1.0 + eco.ladder.toughness_per_arena * eco.ladder.Steps(run_.arena_index);
 }
 
 void RunController::MirrorCharmStacks(int stacks) {
@@ -5010,11 +5427,13 @@ bool RunController::BreaksGrabs() const {
     return std::any_of(charms.begin(), charms.end(), [](const CharmDef* c) { return c->breaks_grabs; });
 }
 
-void RunController::GrantSureCrits(int count) {
+void RunController::GrantSureCrits(int count, double mult) {
     if (!run_.active || count <= 0) return;
     run_.sure_crits = std::min(run_.sure_crits + count, 20);
+    if (mult > 0.0) run_.sure_crit_mult = std::max(run_.sure_crit_mult, mult);
     Event e = MakeEvent(EventType::PerkTriggered);
     e.Add("source", "build").Add("trigger", "sure_crits").Add("count", count).Add("left", run_.sure_crits);
+    if (mult > 0.0) e.Add("mult", mult);
     Emit(std::move(e));
 }
 

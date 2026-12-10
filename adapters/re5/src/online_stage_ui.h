@@ -92,6 +92,11 @@ public:
             nativemenu::MapNode node;
             node.stage = road[i].stage;
             node.name = road[i].stage >= 0 ? online_maps::Name(road[i].stage) : "Arena " + std::to_string(i + 1);
+            // A layer passed with no arena of its own is a "?" stop (2026-12-09: online stops count as their layer's arena).
+            if (road[i].stage < 0 && i + 1 < road.size()) {
+                node.stop = true;
+                node.name = "?";
+            }
             node.tier = 1;
             node.state = i + 1 == road.size() ? State::Here : State::Done;
             node.rating = road[i].rating;
@@ -106,6 +111,7 @@ public:
             node.tier = 1;
             node.state = State::Choice;
             node.item = static_cast<int>(i);
+            node.stop = view.rows[i].catalogId == online_intermission::kStopRouteId;  // a "?" stop on both machines' maps
             screen.items[i].stage = node.stage;
             choices.push_back(std::move(node));
         }
@@ -194,6 +200,7 @@ public:
         if (phase_ == Phase::Hidden || phase_ == Phase::Failed || !intermissionView_.has_value()) return false;
         const auto p = intermissionView_->phase;
         return p == online_intermission::Phase::Route || p == online_intermission::Phase::Waiting ||
+               p == online_intermission::Phase::Stop || p == online_intermission::Phase::Pick ||
                (chosen && p == online_intermission::Phase::Chosen);
     }
     bool AtSessionEnd() const {
@@ -254,6 +261,15 @@ public:
         intermissionPending_.reset();
         if (store) organizer_.BoxSettled(false, false, "Your inventory changed. Select the item again.");
         else organizer_.SaleSettled(false, "Your inventory changed. Select the item again.");
+        return true;
+    }
+    // A stop's vote or pick the game thread could not send (the grid could not be read, the choice's item is not held).
+    bool DeclineUnsentStop(std::uint32_t request) {
+        std::lock_guard lock(mutex_);
+        if (!intermissionPending_ || (intermissionPending_->kind != online_intermission::Kind::VoteStop &&
+                                      intermissionPending_->kind != online_intermission::Kind::PickStop) ||
+            intermissionPending_->request != request) return false;
+        intermissionPending_.reset();
         return true;
     }
     // A Take the game thread could not send (the entry is gone, it does not fit, the grid could not be read): withdrawn.
@@ -598,6 +614,7 @@ private:
                 // M11b B5: an upgrade or a refine of one of your guns, done in the host's run (Shop B's UPGRADES tab).
                 item.key = "offer/upgrade/" + std::to_string(row.choice);
                 item.icon = "star";
+                const bool skill = row.catalogId == online_intermission::kSkillUpgradeId;  // the character skill's (2026-12-10)
                 item.gameItem = row.gameItem;  // its gun's picture, the star in its corner (the Shop Upgrade workshop)
                 item.category = "UPGRADES";
                 for (char& c : item.label) c = static_cast<char>(c >= 'a' && c <= 'z' ? c - 'a' + 'A' : c);
@@ -605,7 +622,7 @@ private:
                     for (char& c : name) c = static_cast<char>(c >= 'a' && c <= 'z' ? c - 'a' + 'A' : c);
                     item.label = name;
                     item.level = level;
-                    item.help = row.detail + "\nMore rounds, faster reload and fire, as levels allow.";
+                    item.help = skill ? row.detail : row.detail + "\nMore rounds, faster reload and fire, as levels allow.";
                     const auto to = row.title.rfind(" to Lv ");
                     if (upgradeLines_ && row.gameItem && to != std::string::npos) {
                         item.sections = upgradeLines_(row.gameItem, std::atoi(row.title.c_str() + to + 7), view.epoch);
@@ -658,6 +675,12 @@ private:
         }
         switch (view.phase) {
             case online_intermission::Phase::Shop: BuildShop(screen, view); return;
+            case online_intermission::Phase::Stop: BuildStop(screen, view); return;
+            case online_intermission::Phase::Pick:
+                if (view.count && view.rows[0].kind == online_intermission::Kind::ChooseElement) BuildShop(screen, view);
+                else BuildPick(screen, view);
+                screen.stopReveal = StopRevealOf(view);
+                return;
             case online_intermission::Phase::Route: screen = intermission::ArenaVote(true, screen.owner); break;
             case online_intermission::Phase::Waiting: screen.panel = nativemenu::Panel::Waiting; screen.header = "WAITING FOR PARTNER"; break;
             case online_intermission::Phase::Chosen: screen.panel = nativemenu::Panel::Waiting; screen.header = "NEXT ARENA SELECTED"; break;
@@ -685,6 +708,88 @@ private:
         }
         if (intermissionRefused_) screen.empty_help = "The host could not accept that choice. Please try again.";
         else if (!view.status.empty()) screen.empty_help = view.status;
+        screen.stopReveal = StopRevealOf(view);
+    }
+
+    // ---- "?" stops online (2026-12-09, the Online: What's Next workshop, q-stops "next", N3 "vote") -----------------------
+    // The stop's screen as solo's (MatchStop): its title, scene and choices from this player's own content (the same on both
+    // machines: stops.json is a gameplay file), each choice's odds and cost, and who voted for it.
+    const rm::StopDef* ViewStop(const online_intermission::View& view) const {
+        if (!content_ || !view.stop.index) return nullptr;
+        const auto& stops = content_->stops().stops;
+        return view.stop.index <= stops.size() ? &stops[view.stop.index - 1u] : nullptr;
+    }
+    int LocalSeat(const online_intermission::View& view) const {
+        return view.owner.size() > 1 && view.owner[0] == 'P' && view.owner[1] == '2' ? 1 : 0;
+    }
+    void BuildStop(nativemenu::Screen& screen, const online_intermission::View& view) const {
+        screen.panel = nativemenu::Panel::Reward;
+        screen.owner = view.owner;
+        screen.money = view.supplies;
+        const rm::StopDef* stop = ViewStop(view);
+        screen.header = stop ? Upper(stop->title) : std::string("?");
+        if (!road_.empty()) screen.stage = road_.back().stage;
+        screen.stopScene.id = static_cast<std::uint32_t>((epoch_ * 2654435761u) ^ (view.stop.index * 40503u)) | 1u;
+        const int local = LocalSeat(view);
+        for (std::size_t i = 0; i < view.count; ++i) {
+            const auto& row = view.rows[i];
+            const rm::StopChoice* c = stop && row.choice < stop->choices.size() ? &stop->choices[row.choice] : nullptr;
+            screen.stopScene.chances.push_back(c ? static_cast<float>(c->chance) : 1.0f);
+            nativemenu::Item item;
+            item.label = Upper(c ? c->label : row.title);
+            item.key = "stop/" + std::to_string(view.stop.index) + "/" + std::to_string(row.choice);
+            item.locked = !row.enabled || intermissionPending_.has_value();
+            item.detail = Upper(row.detail);
+            for (int seat = 0; seat < 2; ++seat) {
+                if (view.stop.votes[static_cast<std::size_t>(seat)] == row.choice + 1)
+                    item.detail += std::string(item.detail.empty() ? "" : "   ") + (seat == local ? "YOUR VOTE" : "P" + std::to_string(seat + 1) + " VOTED");
+            }
+            if (intermissionPending_ && intermissionPending_->kind == row.kind && intermissionPending_->choice == row.choice) item.detail = "VOTE SENT";
+            item.help = (stop ? stop->scene : view.status) + (row.detail.empty() ? std::string() : "\n" + row.detail);
+            if (intermissionRefused_ && !view.status.empty()) item.help = view.status;
+            item.icon = c && !c->win.next.fight.empty() ? "explosion" : row.price ? "supplies" : c && c->chance < 1.0 ? "star" : "flag";
+            screen.items.push_back(std::move(item));
+        }
+        screen.empty_help = stop ? stop->scene : view.status;
+        if (!view.status.empty()) screen.empty_help += "\n" + view.status;
+    }
+    // The seat's own pick after the stop.
+    void BuildPick(nativemenu::Screen& screen, const online_intermission::View& view) const {
+        screen.panel = nativemenu::Panel::Reward;
+        screen.owner = view.owner;
+        screen.money = view.supplies;
+        screen.header = "YOUR PICK";
+        for (std::size_t i = 0; i < view.count; ++i) {
+            const auto& row = view.rows[i];
+            nativemenu::Item item;
+            item.label = Upper(row.title);
+            item.detail = row.quantity > 1 ? "x" + std::to_string(row.quantity) : row.price ? std::to_string(row.price) + " NAIRA" : std::string();
+            item.help = row.detail;
+            item.key = "stoppick/" + std::to_string(row.choice);
+            item.locked = !row.enabled || intermissionPending_.has_value();
+            if (intermissionPending_ && intermissionPending_->kind == row.kind && intermissionPending_->choice == row.choice) item.detail = "CONFIRMING";
+            screen.items.push_back(std::move(item));
+        }
+        screen.empty_help = view.status;
+    }
+    // The settled stop's reveal over the screens after it (a gamble's needle, LUCKY or NO LUCK, then what came of it).
+    nativemenu::StopReveal StopRevealOf(const online_intermission::View& view) const {
+        nativemenu::StopReveal r;
+        const rm::StopDef* stop = ViewStop(view);
+        if (!stop || !view.stop.chosen || view.stop.chosen > stop->choices.size()) return r;
+        const rm::StopChoice& c = stop->choices[view.stop.chosen - 1u];
+        const bool won = (view.stop.flags & online_intermission::kStopWon) != 0;
+        r.id = static_cast<std::uint32_t>((epoch_ * 2246822519u) ^ (view.stop.serial * 3266489917u)) | 1u;
+        r.label = Upper(c.label);
+        r.text = (won ? c.win.text : c.lose.text);
+        if (view.stop.flags & online_intermission::kStopDrawn) r.text = "Split vote, drawn at random. " + r.text;
+        r.chance = static_cast<float>(c.chance);
+        r.won = won;
+        return r;
+    }
+    static std::string Upper(std::string s) {
+        for (char& ch : s) ch = static_cast<char>(ch >= 'a' && ch <= 'z' ? ch - 32 : ch);
+        return s;
     }
     std::vector<Played> road_;
     mutable std::mutex mutex_;

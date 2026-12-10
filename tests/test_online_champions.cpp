@@ -96,7 +96,7 @@ TEST_CASE("The heartbeat carries a champion fight's champion for both players' b
     m.snapshot.hud = hud;
     aw::Packet packet{};
     REQUIRE(aw::Encode(m, packet));
-    CHECK(packet.size() == 380);  // 244 until the statuses (2026-11-30), 308 until his look, 316 until the guest's arrows, 320 until its rounds back, 340 until the elites
+    CHECK(packet.size() == 388);  // 244 until the statuses (2026-11-30), 308 until his look, 316 until the guest's arrows, 320 until its rounds back, 340 until the elites, 380 until the skills
     CHECK(packet[aw::kChampionAt] == 1);
     aw::Message copy;
     REQUIRE(aw::Decode(packet.data(), packet.size(), copy));
@@ -217,7 +217,7 @@ TEST_CASE("The heartbeat carries the enemies the host's elements hold for the gu
     m.snapshot.hud = hud;
     aw::Packet packet{};
     REQUIRE(aw::Encode(m, packet));
-    CHECK(packet.size() == 380);
+    CHECK(packet.size() == 388);
     CHECK(packet[aw::kStatusAt] == 1);
     CHECK(packet[aw::kStatusAt + 1] == 3);
     aw::Message copy;
@@ -261,7 +261,7 @@ TEST_CASE("The online boss probe: its boss is arena 4's champion on any map, at 
     const auto loaded = Content::LoadFromDirectory(test::ConfigDir());
     REQUIRE(loaded.ok());
     const auto& content = loaded.content;
-    // The developer's probe (adapter settings kDeveloperBossProbe): Wesker's Hangar.
+    // A developer's probe (adapter.json "online_boss_probe": 506): Wesker's Hangar.
     const MapDef* hangar = content->FindMapByStage(506);
     REQUIRE(hangar != nullptr);
     REQUIRE(hangar->boss);

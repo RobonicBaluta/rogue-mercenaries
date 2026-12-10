@@ -10,10 +10,12 @@
 // session, generation and local-player identity before every operation. Engine
 // failures may leave a partial update: abort the transaction and do not retry or
 // acknowledge success. Read back and compare all nine cells before completing it.
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <vector>
 
 #include "online_inventory_codec.h"
 
@@ -145,6 +147,47 @@ inline InventoryPlan PlanInventory(const Inventory& current, const Inventory& ta
         plan.operations[plan.count++] = {OperationKind::Create, static_cast<std::uint8_t>(i), Cell{}, target[i]};
     }
     return plan;
+}
+
+// A create the game's creation helper could turn into an addition to a record of its item that is already there: it adds
+// to one with room (2026-12-06, S.T.A.R.S. Barry: `0209 could not be made in cell 4 ... the item's own record sits in cell
+// 2`) and makes a new record beside a full one (offline, GiveItem: `item 0202 x40 -> 33 stacked, 1 new slot(s)`). So a
+// create is safe where every record of its item the plan keeps is a grid cell at its slot's size by the time the creates
+// run (clears and updates first, as PlanInventory orders them), and no record of it sits outside the nine cells (the knife's
+// and the hands' cells, the game's own), where no plan reaches. 2026-12-09 (three online starts, FDBW): the apply refused
+// every create of an item another cell kept, so PlanInventory's "a stack topped to its size, the rest its own cell"
+// (Sheva's 150 VZ61 rounds and Close Support's 60: `seat 1 C0:0202x60 C2:0202x150`) never applied.
+struct CreateMergeRisk {
+    std::uint16_t item = 0;
+    std::uint8_t createCell = 0;  // the create's cell
+    int otherCell = -1;           // the kept record's grid cell; -1: a record of the item outside the nine cells
+    std::uint16_t count = 0;      // that stack's count when the create runs
+    int size = 0;                 // its slot's size (the record's own maximum; below 1 unknown)
+};
+// `sizes`: each cell's record maximum, as the game's record says. `hidden`: the items of the records outside the grid.
+inline std::optional<CreateMergeRisk> FindCreateMergeRisk(const InventoryPlan& plan, const Inventory& current,
+                                                          const std::array<int, kCells>& sizes,
+                                                          const std::vector<std::uint16_t>& hidden) {
+    Inventory state = current;  // after the clears and updates
+    for (std::size_t i = 0; i < plan.count; ++i) {
+        const auto& op = plan.operations[i];
+        if (op.cell >= kCells) continue;
+        if (op.kind == OperationKind::Clear) state[op.cell] = {};
+        else if (op.kind == OperationKind::Update) state[op.cell] = op.desired;
+    }
+    for (std::size_t i = 0; i < plan.count; ++i) {
+        const auto& op = plan.operations[i];
+        if (op.kind != OperationKind::Create) continue;
+        const std::uint16_t item = op.desired.item;
+        if (std::find(hidden.begin(), hidden.end(), item) != hidden.end()) return CreateMergeRisk{item, op.cell, -1, 0, 0};
+        for (std::size_t c = 0; c < kCells; ++c) {
+            // Only the records there before the plan: the creates' own cells are PlanInventory's (its rule's sizes).
+            if (c == op.cell || current[c].item != item || state[c].item != item) continue;
+            if (sizes[c] < 1 || state[c].count < sizes[c])
+                return CreateMergeRisk{item, op.cell, static_cast<int>(c), state[c].count, sizes[c]};
+        }
+    }
+    return std::nullopt;
 }
 
 }  // namespace rmre5::online_inventory

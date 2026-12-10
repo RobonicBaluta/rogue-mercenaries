@@ -312,6 +312,13 @@ public:
     [[nodiscard]] int adds_waiting() const { return static_cast<int>(adds_queued_.size() + adds_pending_.size()); }
     /// The boss's health in this arena (its MapBoss hp times the arena's boss_hp_mult; 0 without one).
     [[nodiscard]] int BossHp() const;
+    /// The arena's boss health multiplier (ArenaThreat::boss_hp_mult).
+    [[nodiscard]] double boss_hp_mult() const { return threat_.boss_hp_mult; }
+    /// Another boss in the boss's place (online, 2026-12-09: a boss the other machine never saw becomes its arena's
+    /// champion fight): its spawn, out or asked for, is forgotten without a death (the adapter removes the unit), and the
+    /// next tick asks for `boss` at a map point (no story spot, no wait, no phases). False without a boss, once one of the
+    /// budget died, or for a boss without a class or health.
+    bool ReplaceBoss(MapBoss boss);
     /// One of our units cannot reach the player (behind a door, on a ledge): it gets another
     /// point, within reach of the player when one is known and one `accept` takes (when given),
     /// and its own point is not used again this arena. Empty: no such point (nothing changes),

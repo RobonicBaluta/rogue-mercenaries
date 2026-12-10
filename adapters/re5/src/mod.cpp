@@ -58,6 +58,8 @@
 #include "majini_loads.h"
 #include "build_weapons.h"
 #include "online_character_pick.h"
+#include "online_drops.h"
+#include "supply_crates.h"
 #include "u8_grenade.h"
 #include "intermission_item_icons.h"
 #include "intermission_screens.h"
@@ -94,6 +96,9 @@
 #include "online_identity.h"
 #include "online_inventory_journal.h"
 #include "online_inventory_plan.h"
+#include "online_inventory_apply.h"
+#include "online_start_items.h"
+#include "online_start_repair.h"
 #include "online_stage_startup.h"
 #include "online_stage_netprobe.h"
 #include "online_enemy_list.h"
@@ -108,9 +113,13 @@
 #include "online_survivors.h"
 #include "online_map_rematch.h"
 #include "online_lobby_screen.h"
+#include "online_lobby_gate.h"
 #include "online_stage_ui_host.h"
 #include "autopilot.h"
 #include "native_menu.h"
+#include "name_look.h"
+#include "name_look_draw.h"
+#include "season_menus.h"
 #include "match_ui.h"
 #include "intermission_panel.h"
 #include "intermission_view.h"
@@ -160,6 +169,10 @@
 #include "value_rows.h"
 #include "hold_press.h"
 #include "run_card.h"
+#include "send_logs_net.h"
+#include "test_checks.h"
+#include "test_guide.h"
+#include "test_proof.h"
 
 namespace rmre5 {
 void DriveRogueLobby(std::uintptr_t menu);  // the Rogue lobby's screens, near DrawOnlineLobby
@@ -477,7 +490,21 @@ std::string ExportDiagnosticBundle();
 std::string ExportDiagnosticBundle(const std::filesystem::path& zip, const std::vector<std::filesystem::path>& extra);
 std::string ExportBugReport(bool openFolder);  // MAKE A BUG REPORT (S4), below
 void UnitPosition(std::uintptr_t unit, float out[3]);  // below
-bool MoveMe(int seat, const char* from);  // MOVE ME (the RUN card, the STUCK? card), below
+// MOVE ME (the RUN card, the STUCK? card), below: `onMap` the map whose points it uses (nullptr: the current one), `movedTo`
+// where it put the player.
+bool MoveMe(int seat, const char* from, const rm::MapDef* onMap = nullptr, float* movedTo = nullptr);
+// Test builds (send_logs_drive.inc, below; the user's picks in the Online: What's Next workshop, 2026-12-09): their rows and
+// screens in the Rogue menus. Model's Build, Decide and Press pass through these first.
+void TestBuildScreen(nativemenu::ScreenId id, nativemenu::Screen& screen);
+bool TestBuildDecide(nativemenu::ScreenId id, int& index, nativemenu::Decision& d, const std::function<nativemenu::Screen()>& build);
+bool TestBuildPress(nativemenu::ScreenId id, const std::string& button, int& index, nativemenu::Decision& d,
+                    const std::function<nativemenu::Screen()>& build);
+// The RUN card and the STUCK? card online (the Online: What's Next workshop, 2026-12-09, N2 "agree"): online_run_card.inc.
+bool OnlineRunCardOn();
+nativemenu::Screen OnlineRunCardScreen();
+nativemenu::Decision OnlineRunCardDecide(int index);
+bool OnlineRunCardSaveBeforeNext(double now);  // SAVE AND LEAVE's save before the next arena on one map
+const char* OnlineRunCardLeaving();             // SAVE AND LEAVE agreed: the stop's reason (nullptr: not leaving)
 
 void DisableMod(const char* where, const char* what) {
     if (!g->disabled.exchange(true)) {
@@ -629,13 +656,15 @@ struct GridCell {
 // Jill). A run loads only 0x0125's model archive, not one for 0x010C, so the next stage could not
 // make "010C" and left the gun in the storage. Records are compared by their record id and the gun
 // is made again as 0x0125.
-constexpr std::uint32_t kItemGrenadeLauncher = 0x010C;
-constexpr std::uint32_t kItemLauncherExplosive = 0x0125;
-bool IsLauncherRoundsItem(std::uint32_t id) { return (id >= 0x0125 && id <= 0x0127) || (id >= 0x0139 && id <= 0x013B); }
+// The rules live in online_start_items.h, where the online start's tests read them too (N4 "repair", 2026-12-10).
+constexpr std::uint32_t kItemGrenadeLauncher = start_items::kGrenadeLauncher;
+constexpr std::uint32_t kItemLauncherExplosive = start_items::kLauncherExplosive;
+static_assert(start_items::kKnife == re5::addr::kItemKnife && start_items::kUnarmed == re5::addr::kItemUnarmed);
+bool IsLauncherRoundsItem(std::uint32_t id) { return start_items::IsLauncherRounds(id); }
 // The id an inventory record of this item carries.
-std::uint32_t RecordItemId(std::uint32_t id) { return IsLauncherRoundsItem(id) ? kItemGrenadeLauncher : id; }
+std::uint32_t RecordItemId(std::uint32_t id) { return start_items::RecordItemId(id); }
 // The item to create for a record id.
-std::uint32_t MakeItemId(std::uint32_t id) { return id == kItemGrenadeLauncher ? kItemLauncherExplosive : id; }
+std::uint32_t MakeItemId(std::uint32_t id) { return start_items::MakeItemId(id); }
 // A slot record's item, as RecordItemId.
 std::uint32_t SlotItemId(std::uintptr_t slot) { return RecordItemId(ReadOr<std::uint32_t>(slot + re5::off::kSlotItemId, 0)); }
 
@@ -1178,7 +1207,7 @@ void DriveWeaponLevels(double now) {
 }
 
 // Every character's knife: 0x0101, Excella's 0x010E, Wesker's 0x0123, the others' 0x0124.
-bool IsKnifeItem(std::uint32_t id) { return id == re5::addr::kItemKnife || id == 0x010E || id == 0x0123 || id == 0x0124; }
+bool IsKnifeItem(std::uint32_t id) { return start_items::IsKnife(id); }
 
 // The last item that went to the run's storage, for the shop's and rewards' header line.
 std::string g_stashNote;
@@ -1216,12 +1245,7 @@ bool GridFull() {
 
 // The weapon (weapons.json) an item or inventory record is: by record id, so the grenade
 // launcher's 0x010C record is the "grenade_launcher" of game item 0x0125.
-const rm::WeaponBaseDef* WeaponForItem(std::uint32_t id) {
-    for (const rm::WeaponBaseDef& w : g->content->weapons()) {
-        if (w.game_item >= 0 && RecordItemId(static_cast<std::uint32_t>(w.game_item)) == RecordItemId(id)) return &w;
-    }
-    return nullptr;
-}
+const rm::WeaponBaseDef* WeaponForItem(std::uint32_t id) { return start_items::WeaponFor(*g->content, id); }
 
 // Name of an inventory item for the game font: the run's weapons and catalog first.
 const rm::CharmDef* GridCharm(std::uint32_t id) {
@@ -2767,6 +2791,23 @@ void ScanModSkins() {
                 }
                 found[s.id] = std::move(redirects);
                 installed.insert(s.id);
+            } else if (s.mod->portrait && s.mod->portrait->entry.empty()) {
+                // Not installed: the outfit's picture still shows wherever the menus name it (Browse Hosts and the Lobby,
+                // Refined, 2026-12-10, the user: "make sure that the portraits are used"), the one shipped in configs\portraits.
+                std::string wantTail = LowerAscii(s.mod->portrait->file);
+                std::replace(wantTail.begin(), wantTail.end(), '/', '\\');
+                const std::string fileName = wantTail.substr(wantTail.find_last_of('\\') == std::string::npos ? 0 : wantTail.find_last_of('\\') + 1);
+                const std::filesystem::path shipped = g->paths.configDir / L"portraits" / std::filesystem::path(fileName);
+                std::error_code there;
+                if (std::filesystem::is_regular_file(shipped, there)) {
+                    portraits::ModPortrait pic;
+                    pic.file = shipped;
+                    if (s.mod->portrait->crop.size() == 4) {
+                        for (int k = 0; k < 4; ++k) pic.crop[static_cast<std::size_t>(k)] = s.mod->portrait->crop[static_cast<std::size_t>(k)];
+                    }
+                    portraits::SetModPortrait(portraitSlot, std::move(pic));
+                    g_modPortraits[s.id] = portraitSlot;
+                }
             }
             g_modMissing[s.id] = missing.empty() ? std::string() : missing.substr(1);
             g_modInGame[s.id] = missing.empty() && inGame;
@@ -3361,6 +3402,7 @@ PlayerRow PlayerRowOf(rm::RunController& run, int player) {
 }
 
 OnlinePick OnlinePartnerPick();  // below, with the online startup
+online_lobby_gate::Verdict OnlineLobbyGateVerdict();  // the host's check of its lobby partner (online_lobby_gate.inc)
 std::vector<std::string> WornSkinsHere();
 std::string g_partnerSkinWorn;  // the online partner's skin among WornSkins' (its files read here too), "" none
 
@@ -3568,6 +3610,15 @@ void UpdateModRedirects() {
         key += (key.empty() ? "" : ",") + skin;
         redirects.insert(redirects.end(), it->second.begin(), it->second.end());
         wearing.push_back(skin);
+    }
+    // The online partner's mod skin known only once their arena had loaded (online_character_pick.h LateLook): this arena shows
+    // them in the costume slot's own look here, the next ones in theirs.
+    static LateLook lateLook;
+    const bool partnerWorn = !g_partnerSkinWorn.empty() && std::find(wearing.begin(), wearing.end(), g_partnerSkinWorn) != wearing.end();
+    if (lateLook.Observe(g->matchGeneration, g->match.inMatch, partnerWorn, Now())) {
+        RM_LOGW("online lobby: the partner's %s was known only after this arena loaded (no pick came through the Steam lobby): "
+                "this machine shows them in costume slot %lld's own look until the next arena",
+                g_partnerSkinWorn.c_str(), static_cast<long long>(SkinCostume(*g->content, g_partnerSkinWorn)));
     }
     key += effects.empty() ? "" : "|effects";
     // The arena's track in the Mercenaries theme's place (music.h).
@@ -3909,12 +3960,19 @@ std::string ReportLine(std::int64_t run) {
     return it == g_boards.reports.end() ? std::string() : it->second;
 }
 
+#include "season_drive.inc"
+
 // Each tick: the answers that came, then the next name or record to send (from the menus only, never in a match).
 void DriveBoards(double now) {
     if (!g_boards.loaded) return;
     using rm::leaderboard::Answer;
     bool refresh = false;
     for (boardnet::Answer& a : boardnet::TakeAnswers()) {
+        // The season's calls (season_drive.inc).
+        if (SeasonTakes(a, now)) {
+            refresh = true;
+            continue;
+        }
         // A board's page.
         bool board = false;
         for (std::size_t i = 0; i < g_boards.boardCalls.size(); ++i) {
@@ -4042,6 +4100,10 @@ void DriveBoards(double now) {
                 g_boards.landing.call = PostLanding();
             }
         }
+        // What the run paid in BOUNTY (the season's; submit's 201 answer says).
+        if (answer == Answer::Done) {
+            if (const auto paid = rm::ParseReceipt(g_boards.record)) SeasonRunPaid(paid->run_id, a.body, now);
+        }
         g->run->DropFromOutbox(g_boards.record);
         RM_LOGI("leaderboards: run %s %s (%s, %.1f s); %zu record(s) waiting", RecordRunId(g_boards.record).c_str(), what, why.c_str(),
                 a.seconds, g->run->profile().leaderboard_outbox.size());
@@ -4160,6 +4222,7 @@ rm::StringSet OwnedAlbums() {
     } else if (g->run) {
         for (const std::string& id : g->run->profile().unlocked_albums) owned.insert(id);
     }
+    AddSeasonAlbums(owned);  // a season's album (the Season Shop) is the wallet's, not the profile's
     return owned;
 }
 
@@ -4215,12 +4278,19 @@ nativemenu::Item MusicSettingsRow() {
 }
 
 // The SHOP's rows: guns and perks (meta_menus.h), then the albums.
-std::vector<nativemenu::Item> ShopRows(const rm::RunController& run) {
+std::vector<nativemenu::Item> ShopRows(const rm::RunController& run, seasonmenus::ShopParts* season = nullptr, std::size_t* first = nullptr) {
     auto items = metamenus::ShopItems(run.content(), run.profile(), Plain);
     const std::string current = musicplayer::Current();
     const std::string tasting = current.rfind("taste:", 0) == 0 ? current.substr(6) : std::string();
     auto albums = metamenus::AlbumShopItems(g->albums, OwnedAlbums(), run.profile().credits.balance(), tasting, Plain);
     items.insert(items.end(), std::make_move_iterator(albums.begin()), std::make_move_iterator(albums.end()));
+    // The Season Shop's SEASON and WARDROBE tabs (season_drive.inc), BOUNTY's and not Credits'; none without a season.
+    if (g_season.catalogue) {
+        seasonmenus::ShopParts parts = SeasonShopParts();
+        if (first != nullptr) *first = items.size();
+        items.insert(items.end(), parts.items.begin(), parts.items.end());
+        if (season != nullptr) *season = std::move(parts);
+    }
     return items;
 }
 
@@ -5203,6 +5273,80 @@ bool ArmOnlineContinue(const rm::RunController& run, const rm::OnlineRunCheckpoi
 void DropOnlineContinue() {
     g->onlineContinue.reset();
     online_sessions::SetHostContinue(0);
+    online_sessions::SetHostRejoin(0);    // nor is it a rejoin's lobby or search (online_rejoin.inc)
+    online_sessions::SetRejoinSearch(0);
+}
+
+// HOST PUBLIC (ONLINE CO-OP's row, and Browse Hosts' empty list since 2026-12-10): the public host handed to RE5's flow
+// (nullptr), else why not.
+const char* BeginPublicHost() {
+    g->onlineMenuMode = 3;
+    if (!autopilot::OnlineFlowAvailable() || !online_sessions::RogueDiscoveryAvailable()) return "PUBLIC LOBBY UNAVAILABLE";
+    online_sessions::ClearPrivateHostIntent();
+    host::ArmEarlyOnlineGate(autopilot::OnlineHostStage());
+    autopilot::SetOnlineMercenariesRole(0);
+    RM_LOGI("online menu: public host handed into RE5's Duo lobby flow");
+    return nullptr;
+}
+
+// MODEL MISSING (Browse Hosts and the Lobby, Refined, 2026-12-10, L3 "fallback"): a mod outfit whose mod this PC lacks: the
+// line that says so, and what this PC shows instead (the costume slot's own outfit: its name and bust). nullopt: nothing missing.
+struct MissingModel {
+    std::string line;      // "HUNK (RE2 Remake) needs its mod on this PC"
+    std::string seenName;  // "Chris Redfield (S.T.A.R.S.)"
+    int seenPortrait = -1;
+};
+std::optional<MissingModel> MissingModelOf(const rm::CharacterDef& c, const rm::SkinDef& skin) {
+    if (!skin.mod || !ModMissing(skin.id)) return std::nullopt;
+    MissingModel m;
+    m.line = Plain(c.name) + (c.skins.size() > 1 ? " (" + Plain(skin.name) + ")" : std::string()) + " needs its mod on this PC";
+    const std::int64_t costume = skin.costume_index >= 0 ? skin.costume_index : c.costume_index;
+    const OnlinePick seen = LobbyPickForCostume(*g->content, costume);
+    if (const rm::CharacterDef* sc = g->content->FindCharacter(seen.character)) {
+        const rm::SkinDef* ss = rm::FindSkin(*sc, seen.skin);
+        m.seenName = Plain(sc->name) + (ss != nullptr && sc->skins.size() > 1 ? " (" + Plain(ss->name) + ")" : std::string());
+    }
+    m.seenPortrait = costume >= 0 ? static_cast<int>(costume) : -1;
+    return m;
+}
+
+// Perk ids ("id,id,...", as the lobbies carry them) as the lobby cards show them; an id this content lacks is left out.
+std::vector<nativemenu::LobbyPerk> PerkCards(const std::string& ids) {
+    std::vector<nativemenu::LobbyPerk> out;
+    std::size_t at = 0;
+    while (at < ids.size() && out.size() < 6) {
+        const std::size_t comma = ids.find(',', at);
+        const std::string id = ids.substr(at, comma == std::string::npos ? std::string::npos : comma - at);
+        if (const rm::PerkDef* perk = id.empty() ? nullptr : g->content->FindPerk(id)) {
+            const std::string rarity(rm::RarityName(perk->rarity));
+            out.push_back({Plain(perk->name), perk->icon, Upper(rarity), RarityColour(rarity)});
+        }
+        if (comma == std::string::npos) break;
+        at = comma + 1;
+    }
+    return out;
+}
+
+// A listed host's pick as this machine shows it (Browse Hosts as the workshop drew it, 2026-12-10): the character and outfit by
+// name, its bust (a mod outfit's own picture, shipped or installed), MODEL MISSING with what this PC shows instead, the host's
+// perks. g->mutex held.
+online_lobby::HostLook HostLookOf(const std::string& wear, const std::string& perks, const std::string& season = {}) {
+    online_lobby::HostLook look;
+    look.look = SeasonLookOfWire(season);  // the host's Season Shop look (the lobby's RogueMercenariesLook)
+    const auto pick = ParseWear(wear);
+    const rm::CharacterDef* c = pick ? g->content->FindCharacter(pick->character) : nullptr;
+    const rm::SkinDef* skin = c != nullptr ? rm::FindSkin(*c, pick->skin) : nullptr;
+    if (skin != nullptr) {
+        look.character = Plain(c->name);
+        if (c->skins.size() > 1) look.skin = Plain(skin->name);
+        look.portrait = BoardPortrait(pick->character, pick->skin);
+        if (const auto gap = MissingModelOf(*c, *skin)) {
+            look.missing = gap->line;
+            if (!gap->seenName.empty()) look.seenAs = "You'll see " + gap->seenName;
+        }
+    }
+    look.perks = PerkCards(perks);
+    return look;
 }
 
 // The Rogue lobby and a saved run (M11b B9): none; this lobby goes on with this player's saved run (a guest arms it when
@@ -5256,6 +5400,8 @@ LobbyContinue OnlineLobbyContinue(const rm::RunController& run, bool host) {
     g_lobbyContinueWhy.clear();
     return LobbyContinue::Continuing;
 }
+
+#include "online_rejoin.inc"  // one-press rejoin after a stop or a drop (N5 "press"): CONTINUE ONLINE RUN by itself
 
 // RUN LENGTH's ASCENSION row (the user's Ascension Workshop, answered 2026-12-07: "A row on RUN LENGTH": left and right change
 // it, the box lists what's on, it starts at your highest): on top once a level is open (Uroboros Wesker beaten). Its box: the
@@ -5992,6 +6138,12 @@ nativemenu::Screen RunResultsScreen(rm::RunController& run) {
     StartLanding(s);
     if (auto landing = LandingFor(s)) screen.runEnd.landing = std::move(*landing);
     else screen.runEnd.badges.push_back(BoardsChip(s));
+    // The Season Shop (flex-runend): the name in its look, and what the run paid once the boards took it.
+    if (g_season.catalogue && g_boards.loaded && !g_boards.unlocked) {
+        screen.runEnd.name = Plain(g_boards.who.name);
+        screen.runEnd.look = g_season.own;
+        screen.runEnd.bounty = SeasonPayLine(s.run_id);
+    }
     // What the run opened: the ladder's unlocks and the characters and outfits whose challenge it met.
     constexpr std::uint32_t kGold = 0xFFF08A24u;
     if (s.ascension > 0) {
@@ -6242,11 +6394,13 @@ private:
         }
         const auto left = 86400 - static_cast<long long>(std::time(nullptr)) % 86400;
         in.dailyNote = "Resets in " + std::to_string(left / 3600) + "h " + std::to_string((left / 60) % 60) + "m";
-        return boardmenus::BoardScreen(run.content(), in, Plain, BoardPortrait);
+        auto parts = boardmenus::BoardScreen(run.content(), in, Plain, BoardPortrait);
+        DressBoards(parts);  // the Season Shop: the players' looks, the SEASON and LIFETIME boards (season_drive.inc)
+        return parts;
     }
 
     // MOD SETTINGS' value rows (value_rows.h): `step` -1 (left) or +1 (right, A), each going round. SNIPER AIM 0, MENU TEXT
-    // 1, LEADERBOARDS 2 (the unlocked package never sends: it stays), TOP RIGHT TEXT 5; any other row: Stay.
+    // 1, LEADERBOARDS 2 (the unlocked package never sends: it stays), TOP RIGHT TEXT 5, HIT SHAKE 6; any other row: Stay.
     nativemenu::Decision StepModSetting(int index, int step) {
         nativemenu::Decision d;
         if (index == 2) {
@@ -6271,6 +6425,9 @@ private:
         } else if (index == 5) {
             g->settings.topRightText = valuerows::Step(toprighttext::Clamp(g->settings.topRightText), step, 3);
             RM_LOGI("top right text: %s (MOD SETTINGS)", toprighttext::Key(g->settings.topRightText));
+        } else if (index == 6) {
+            g->settings.hitShake = !g->settings.hitShake;
+            RM_LOGI("hit shake: %s (MOD SETTINGS)", g->settings.hitShake ? "on" : "off");
         } else {
             return d;
         }
@@ -6435,6 +6592,7 @@ private:
     }
 
     nativemenu::Screen RunCardScreen(rm::RunController& run) {
+        if (IsOnlineMercenaries()) return OnlineRunCardScreen();  // online: asks the partner (online_run_card.inc, 2026-12-09)
         nativemenu::Screen screen;
         const auto& s = run.state();
         screen.header = "RUN   ARENA " + std::to_string(s.arena_index) + (run.EndlessRun() ? std::string() : " OF " + std::to_string(s.arena_count));
@@ -6480,6 +6638,7 @@ private:
     }
 
     nativemenu::Decision RunCardDecide(rm::RunController& run, int index) {
+        if (IsOnlineMercenaries()) return OnlineRunCardDecide(index);
         nativemenu::Decision d;
         const bool active = run.phase() == rm::Phase::ArenaActive && !IsOnlineMercenaries();
         if (index < 0 || index == kRunCardBack) {
@@ -6580,6 +6739,7 @@ private:
         rm::RunController& run = *g->run;
         nativemenu::Decision d;
         if (id == ScreenId::Characters && SplitPickPress(button, index, d)) return d;  // both players' CHARACTERS
+        if (TestBuildPress(id, button, index, d, [&] { return BuildLocked(id); })) return d;  // test builds' (send_logs_drive.inc)
         if (button == "VIEW") {
             // The View button (the keyboard's M): the MUSIC screen from any Rogue screen, and away again (the user's Music
             // Menu answer, 2026-12-08: "the dedicated button").
@@ -6641,11 +6801,23 @@ private:
                 // Left and right on a value row (value_rows.h, the user's pick of 2026-12-09).
                 if (button == "LEFT" || button == "RIGHT") d = StepModSetting(index, button == "LEFT" ? -1 : 1);
                 break;
+            case ScreenId::SteamLink:
+                // Y: a new code (the last one lasts ten minutes).
+                if (button == "Y" && g_season.state && !g_season.state->linked) {
+                    AskSteamLink(Now());
+                    d.outcome = Outcome::Refresh;
+                }
+                break;
             case ScreenId::CreditShop: {
-                if (button != "Y") break;
                 const auto items = ShopRows(run);
                 if (index < 0 || index >= static_cast<int>(items.size())) break;
                 const std::string& key = items[static_cast<std::size_t>(index)].key;
+                // The SEASON and WARDROBE rows: Y tries it on, X gives it (season_drive.inc).
+                if (const std::string item = seasonmenus::ItemOfKey(key); !item.empty() && (button == "X" || button == "Y")) {
+                    d = SeasonPress(button, key, item);
+                    break;
+                }
+                if (button != "Y") break;
                 const rm::music::Album* album = key.rfind("album/", 0) == 0 ? g->albums.Find(key.substr(6)) : nullptr;
                 if (album == nullptr) break;
                 TasteNext(album->id);
@@ -6768,6 +6940,7 @@ private:
         if (id == ScreenId::Characters && seatOfScreen < 0 && SplitPickOn()) return SplitPickScreen(*g->run);
         MenuPlayerScope menuPlayer(id);
         nativemenu::Screen screen = BuildLocked(id);
+        TestBuildScreen(id, screen);  // test builds' rows and screens (send_logs_drive.inc)
         AttachRefineReveal(id, screen);
         if (g->coopPlayers == 2 && (id == ScreenId::Characters || id == ScreenId::Skins || id == ScreenId::Perks || id == ScreenId::PerkList)) {
             screen.header = "PLAYER " + std::to_string(g->menuPlayer + 1) + "   " + screen.header;
@@ -7088,11 +7261,22 @@ private:
                                                 {toprighttext::Value(toprighttext::kAlways), toprighttext::Value(toprighttext::kMenusOnly),
                                                  toprighttext::Value(toprighttext::kHidden)},
                                                 toprighttext::Clamp(g->settings.topRightText), "badge", false));
+                // His Uroboros form's big hits (the Uroboros Wesker Oomph workshop, 2026-12-10, "an off switch in MOD SETTINGS").
+                screen.items.push_back(valueRow("HIT SHAKE",
+                                                g->settings.hitShake ? "Uroboros Wesker's big hits shake the camera\nand flash where they land."
+                                                                     : "No camera shake or flash on Uroboros Wesker's hits.",
+                                                {"ON", "OFF"}, g->settings.hitShake ? 0 : 1, "explosion", false));
                 // Enhanced Movement, when something of it is there (plugin_mods.h): whether it runs, or the one thing to do.
                 if (const pluginmods::Status em = EmStatus(); em.show) {
                     Item item{"ENHANCED MOVEMENT   " + em.value, em.help, false, 0, "boot"};
                     if (em.problem) item.detail = "!";
                     screen.items.push_back(std::move(item));
+                }
+                // The Season Shop: the tag a supporter writes on Ko-fi, and the Steam link (one wallet for a PC and a Deck).
+                if (g_season.catalogue) {
+                    if (!g_season.state) AskSeason(Now());
+                    screen.items.push_back(seasonmenus::TagRow(g_season.state ? &*g_season.state : nullptr, SeasonBlocked()));
+                    screen.items.push_back(seasonmenus::SteamLinkRow(g_season.state ? &*g_season.state : nullptr));
                 }
                 // S4 (Smaller Improvements, 2026-12-09): the logs and settings in one ZIP, its folder opened.
                 screen.items.push_back(Item{"MAKE A BUG REPORT",
@@ -7100,11 +7284,21 @@ private:
                                             false, 0, "flag"});
                 screen.items.push_back(Item{"BACK", "Return to the Rogue Mercenaries menu.", false, 0, ""});
             }); break;
+            case ScreenId::SteamLink: OwnFrame([&] {
+                // MOD SETTINGS' STEAM LINK (the Season Shop): the QR code and the address of Steam's own sign-in page.
+                screen.header = "STEAM LINK";
+                screen.motion = "steam link";
+                screen.steamLink = SteamLinkCardNow();
+                Item open{"OPEN", "Opens the link's page in this PC's browser.", screen.steamLink->url.empty(), 0, ""};
+                open.key = "season/link-open";
+                screen.items.push_back(std::move(open));
+            }); break;
             case ScreenId::Leaderboards: OwnFrame([&] {
                 // One board at a time (LB RB), the period on Y, a character on X; the answers fill it in as they come.
                 screen.header = "LEADERBOARDS";
                 screen.motion = "leaderboards";
                 AskBoards(Now());
+                AskSeasonBoards(Now());
                 auto parts = BoardsParts(run);
                 screen.items = std::move(parts.items);
                 screen.board = parts.table;
@@ -7141,6 +7335,7 @@ private:
                 in.hideBest = g_boards.hideBest;
                 in.report = ReportLine;
                 auto parts = boardmenus::RunCards(run.content(), in, Plain, BoardPortrait);
+                DressRunCards(parts, g_boards.openPlayer);  // the player's look, LIFETIME BOUNTY and seasons (season_drive.inc)
                 screen.items = std::move(parts.items);
                 screen.boardRuns = parts.runs;
                 screen.focus = "run/" + g_boards.openPlayer;
@@ -7176,12 +7371,13 @@ private:
                                        online_sessions::GetStatus().hookInstalled && autopilot::OnlineFlowAvailable();
                 const bool publicAvailable = available && online_sessions::RogueDiscoveryAvailable();
                 // M11b B9 (2026-11-30, the user: "a way to continue playing the same run together after someone dropped"):
-                // a run kept to go on together comes first. Its host opens a private party on the saved arena and invites;
-                // its partner accepts that invite. Each goes on as the character, items and run it had.
+                // a run kept to go on together comes first. Each goes on as the character, items and run it had. Since N5
+                // "press" (the Online: The Next Level workshop, 2026-12-10) its host opens the saved run's own lobby and its
+                // partner's game finds it (online_rejoin.inc), as both games do by themselves after a stop.
                 if (const auto* saved = run.OnlineContinue()) {
                     const auto part = ReadSavedOnlineRun(*saved);
-                    Item go{"CONTINUE ONLINE RUN", saved->host ? "Host your saved run again as a private party\nand invite your partner. Both go on as you were."
-                                                              : "Accept your host's Steam invitation to go on\nwith your saved run, as you were.",
+                    Item go{"CONTINUE ONLINE RUN", saved->host ? "Host your saved run again. Your partner's game\nfinds it and rejoins with one press."
+                                                              : "Find your host's lobby of your saved run and\nrejoin it with one press (up to 5 minutes).",
                             !available || !part, 0, "flag"};
                     go.key = "online:continue";
                     if (part) go.detail = "ARENA " + std::to_string(part->arena);
@@ -7192,7 +7388,7 @@ private:
                     if (before && before->arena != part->arena) {
                         go.detail = "ARENA " + std::to_string(std::min(before->arena, part->arena)) + " OR " +
                                     std::to_string(std::max(before->arena, part->arena));
-                        go.help = "Accept your host's Steam invitation to go on\nat the arena your host's save is at.";
+                        go.help = "Find your host's lobby of your saved run and go\non at the arena your host's save is at.";
                     }
                     if (part && saved->host) go.stage = part->stage;
                     screen.items.push_back(std::move(go));
@@ -7270,7 +7466,10 @@ private:
                 lobby.title = (part ? "ARENA " + std::to_string(part->arena) : std::string("FIRST ARENA")) + "   " +
                               (map ? Upper(online_maps::Name(*map)) : std::string("THE HOST'S CHOICE"));
                 if (map) lobby.stage = *map;
-                if (host) lobby.chips.push_back(online_sessions::RoguePrivateLobbyId() != 0 ? "PRIVATE LOBBY   INVITE ONLY" : "PUBLIC LOBBY");
+                // N5 "press": a rejoin's lobby is listed to its partner's search alone (online_rejoin.inc).
+                const bool rejoinHost = host && online_sessions::HostRejoin() != 0;
+                if (host) lobby.chips.push_back(rejoinHost ? "REJOIN LOBBY   FOR YOUR PARTNER" :
+                                                online_sessions::RoguePrivateLobbyId() != 0 ? "PRIVATE LOBBY   INVITE ONLY" : "PUBLIC LOBBY");
                 lobby.chips.push_back(host && partner < 0 ? "1 OF 2 PLAYERS" : "2 OF 2 PLAYERS");
                 if (host) lobby.chips.push_back("YOU HOST");
                 if (part) lobby.chips.push_back("SAVED RUN   ARENA " + std::to_string(part->arena));
@@ -7283,9 +7482,12 @@ private:
                 {
                     nativemenu::LobbyCard you;
                     you.who = host ? "YOU   HOST" : "YOU";
+                    // L1 "the name is the title" (2026-12-10): the Steam name; one the menus' fonts can't draw is the seat's.
+                    you.name = online_lobby::ShowableName(SteamName(), host ? "HOST" : "PARTNER");
                     you.mine = true;
                     you.ready = ready;
                     you.state = ready ? "READY" : "CHOOSING";
+                    you.look = g_season.own;  // the Season Shop's look (flex-lobby)
                     const auto characters = run.Characters();
                     if (g->selectedCharacter >= 0 && g->selectedCharacter < static_cast<int>(characters.size())) {
                         const auto& c = characters[static_cast<std::size_t>(g->selectedCharacter)];
@@ -7308,6 +7510,7 @@ private:
                 {
                     nativemenu::LobbyCard other;
                     other.who = host ? "PARTNER" : "HOST";
+                    other.name = online_lobby::ShowableName(sendlogs::DecodeName(online_sessions::PartnerName()), host ? "PARTNER" : "HOST");
                     // The other player's pick as RE5's lobby holds it for their seat (each pick is worn as it is made and sent
                     // again once both are here: WearLobbyPick); 2026-11-30, the user: "on the deck I couldn't see the selected
                     // character from the host": the guest's HOST card had no character at all.
@@ -7326,12 +7529,36 @@ private:
                             if (skin != nullptr && c->skins.size() > 1) card.skin = Plain(skin->name);
                             card.portrait = BoardPortrait(pick.character, pick.skin);
                             if (card.portrait < 0) card.portrait = costume;
+                            // L3 "fallback" (2026-12-10): a mod outfit this PC lacks shows the slot's own model; the portrait is
+                            // that one, MODEL MISSING says whose mod is missing (L4: only the player who lacks it is told).
+                            if (const auto gap = skin != nullptr ? MissingModelOf(*c, *skin) : std::nullopt) {
+                                card.portrait = gap->seenPortrait >= 0 ? gap->seenPortrait : costume;
+                                card.missing = gap->line;
+                                if (!gap->seenName.empty()) card.seenAs = "Shown as " + gap->seenName;
+                                static std::string loggedGap;
+                                if (loggedGap != gap->line) {
+                                    loggedGap = gap->line;
+                                    RM_LOGI("online lobby: MODEL MISSING on the partner's card: %s (%s)", gap->line.c_str(),
+                                            card.seenAs.c_str());
+                                }
+                            }
                         }
+                        // Their perks (q-perks) and the ping between the two (q-ping), as their game published them.
+                        card.perks = PerkCards(online_sessions::PartnerPerks());
+                        card.ping = online_sessions::PartnerPing();
+                        card.look = g_season.partner;  // their Season Shop look, as their game published it (flex-lobby)
                     };
+                    // The partner check (online_lobby_gate.h, 2026-12-10, the 9 Dec tester logs: a player without the mod was
+                    // started with): a partner who said no Rogue hello is refused, and the card says so.
+                    const auto gate = host ? OnlineLobbyGateVerdict() : online_lobby_gate::Verdict::NoPartner;
                     if (!host) {
                         other.state = "HOSTING";
                         showPick(other);
                         other.footnote = "The host starts the arena once you are both ready.";
+                    } else if (partner >= 0 && gate == online_lobby_gate::Verdict::Refused) {
+                        other.state = "NO ROGUE MOD";
+                        other.footnote = "This player has no Rogue Mercenaries (or an older one): the arena will not start with "
+                                         "them. LEAVE and host again to free the seat.";
                     } else if (partner == 2) {
                         other.state = "READY";
                         other.ready = true;
@@ -7342,16 +7569,36 @@ private:
                         showPick(other);
                         other.footnote = "Your partner is choosing a character and perks.";
                     } else {
-                        other.state = "NOT HERE YET";
-                        other.footnote = invite ? "RB opens Steam to invite a friend." : "Your partner can join with Browse Hosts or Quick Join.";
+                        // q-seat: the empty seat, how long it has waited and how the lobby is listed.
+                        other.empty = true;
+                        other.name.clear();
+                        static std::uint64_t waitLobby = 0;
+                        static double waitFrom = 0.0;
+                        if (const std::uint64_t id = online_sessions::CurrentLobbyId(); id != waitLobby || waitFrom <= 0.0) {
+                            waitLobby = id;
+                            waitFrom = Now();
+                        }
+                        const int waited = std::max(0, static_cast<int>(Now() - waitFrom));
+                        char clock[32];
+                        std::snprintf(clock, sizeof(clock), "WAITING   %d:%02d", waited / 60, waited % 60);
+                        other.waited = clock;
+                        other.listing = rejoinHost ? "FOR YOUR PARTNER ONLY" : invite || online_sessions::RoguePrivateLobbyId() != 0 ? "INVITE ONLY"
+                                                                                                                            : "LISTED WORLDWIDE";
+                        other.footnote = invite ? "RB opens Steam to invite a friend." :
+                                         rejoinHost ? "Their game finds this lobby and rejoins with one press." :
+                                                      "Your partner can join with Browse Hosts or Quick Join.";
                     }
                     lobby.cards.push_back(std::move(other));
                 }
                 lobby.note = !ready ? "The arena starts when both are ready" : host && partner == 2 ? "Starting the arena" : "Waiting for your partner";
+                if (host && partner >= 0 && OnlineLobbyGateVerdict() == online_lobby_gate::Verdict::Refused)
+                    lobby.note = "Refused: your partner has no Rogue Mercenaries";
+                else if (host && ready && partner == 2 && OnlineLobbyGateVerdict() == online_lobby_gate::Verdict::Checking)
+                    lobby.note = "Checking your partner's Rogue Mercenaries";
                 if (going == LobbyContinue::Mismatch)
                     lobby.note = g_lobbyContinueWhy.rfind("the host goes on at arena", 0) == 0
                                      ? "Your saved run and your host's are at different arenas: LEAVE"
-                                 : g->onlineContinue ? "This lobby is not your saved run: LEAVE, then accept your host's invitation"
+                                 : g->onlineContinue ? "This lobby is not your saved run: LEAVE, then CONTINUE ONLINE RUN finds your host's"
                                                      : "The host goes on with a saved run that is not yours: LEAVE to choose again";
                 Item arena{map ? "ARENA   " + Upper(online_maps::Name(*map)) : std::string("ARENA   THE HOST'S CHOICE"),
                            host ? "The arena you host. It is chosen in Online Co-op\nbefore the lobby opens." : "The host's starting arena.",
@@ -7394,7 +7641,8 @@ private:
                     partnerHelp = "Your partner is choosing a character and perks.";
                 } else {
                     partnerLabel += "NOT HERE YET";
-                    partnerHelp = "Your partner can join with Browse Hosts or Quick Join.";
+                    partnerHelp = rejoinHost ? "Their game finds this lobby and rejoins with one press." :
+                                               "Your partner can join with Browse Hosts or Quick Join.";
                 }
                 Item partnerRow{partnerLabel, partnerHelp, !invite, 0, invite ? "radio" : "person"};
                 partnerRow.key = "lobby/partner";
@@ -7833,7 +8081,8 @@ private:
                     item.label = Upper(Plain(o.title));
                     // Shop B (2026-11-29): a tile per offer under its category, an upgrade's levels on their own line.
                     item.category = intermission::ShopCategory(o.kind, item.icon);
-                    if (std::string name, level; o.kind == "upgrade" && intermission::SplitUpgradeTitle(Plain(o.title), name, level)) {
+                    if (std::string name, level;
+                        (o.kind == "upgrade" || o.kind == "skill") && intermission::SplitUpgradeTitle(Plain(o.title), name, level)) {
                         item.label = Upper(name);
                         item.level = level;
                     }
@@ -8368,7 +8617,11 @@ private:
                 screen.header = "SHOP";
                 screen.money = profile.credits.balance();
                 screen.credits = true;
-                screen.items = ShopRows(run);
+                seasonmenus::ShopParts season;
+                std::size_t first = 0;
+                screen.items = ShopRows(run, &season, &first);
+                screen.season = SeasonShopCard(season, first, screen.items.size());
+                if (screen.season) AskSeason(Now());  // the balance once a minute while the SHOP is open
                 screen.empty_help = "Nothing is sold for Credits in this install.";
             }); break;
             case ScreenId::Music: OwnFrame([&] {
@@ -8425,6 +8678,11 @@ private:
                 // use their content"): configs/credits.json, then the supported mods, then the thanks.
                 screen.header = "CREDITS";
                 screen.items = metamenus::CreditsItems(run.content(), LoadCreditsFile(), Plain);
+                // SUPPORTERS (the Season Shop's vip-rules "thanks": a name and its metal, nothing sold), after the rest.
+                AskSupporters(Now());
+                auto supporters = seasonmenus::SupporterItems(g_season.supporters, g_season.catalogue ? &*g_season.catalogue : nullptr,
+                                                              screen.items.size(), Plain);
+                screen.items.insert(screen.items.end(), std::make_move_iterator(supporters.begin()), std::make_move_iterator(supporters.end()));
             }); break;
         }
         return screen;
@@ -8433,6 +8691,8 @@ private:
     nativemenu::Decision DecideLocked(ScreenId id, int index) {
         rm::RunController& run = *g->run;
         nativemenu::Decision d;
+        // Test builds' rows and screens (send_logs_drive.inc); the rows after theirs keep their indices here.
+        if (TestBuildDecide(id, index, d, [&] { return BuildLocked(id); })) return d;
         auto purchase = [&](rm::UnlockKind kind, const std::string& unlockId, std::int64_t cost) {
             if (run.profile().credits.balance() < cost) {
                 d.outcome = Outcome::Denied;
@@ -8442,6 +8702,12 @@ private:
             Report(receipt.ok() ? rm::Status::Success() : receipt.status(), ("menu unlock " + unlockId).c_str());
             d.outcome = receipt.ok() ? Outcome::Refresh : Outcome::Denied;
         };
+        if (metamenus::MusicBack(id, index)) {
+            // B on MUSIC or an album's songs: back (over the SHOP between arenas the screens ask; metamenus::MusicBack).
+            RM_LOGI("music: B on screen %d: back", static_cast<int>(id));
+            d.outcome = Outcome::Back;
+            return d;
+        }
         switch (id) {
             case ScreenId::Main: {
                 // CONTINUE RUN comes first while a run can go on; the other rows follow it (MainRows).
@@ -8575,42 +8841,16 @@ private:
                         d.next = ScreenId::OnlineStatus;
                         break;
                     }
-                    if (saved->host) {
-                        // The host's private party on the saved arena, its lobby naming the run (its partner's checks it).
-                        g->onlineMenuMode = 4;
-                        if (!autopilot::OnlineFlowAvailable() || !online_sessions::ArmPrivateHost()) {
-                            DropOnlineContinue();
-                            g->onlineMenuMessage = "PRIVATE PARTY UNAVAILABLE";
-                            d.outcome = Outcome::Push;
-                            d.next = ScreenId::OnlineStatus;
-                            break;
-                        }
-                        autopilot::SetOnlineHostStage(part->stage);
-                        if (part->arenas >= 0) online_sessions::SetHostRunArenas(part->arenas);
-                        online_sessions::SetHostContinue(saved->first_epoch, part->arena);  // its partner goes on at this arena
-                        host::ArmEarlyOnlineGate(part->stage);
-                        autopilot::SetOnlineMercenariesRole(0);
-                        RM_LOGI("online resume: CONTINUE ONLINE RUN hosts the saved run %llu at arena %d on %s",
-                                static_cast<unsigned long long>(saved->first_epoch), part->arena, online_maps::Name(part->stage));
-                    } else {
-                        // The partner joins by the host's invitation, as JOIN FRIEND'S INVITE.
-                        host::CancelEarlyOnlineGate();
-                        if (!autopilot::OnlineInviteFlowAvailable()) {
-                            DropOnlineContinue();
-                            g->onlineMenuMode = 0;
-                            g->onlineMenuMessage = "STEAM INVITES UNAVAILABLE";
-                            d.outcome = Outcome::Push;
-                            d.next = ScreenId::OnlineStatus;
-                            break;
-                        }
-                        g->onlineMenuMode = 6;
-                        g->onlineMenuMessage = "STEAM INVITE";
-                        online_sessions::ClearPrivateHostIntent();
-                        online_sessions::SetHostContinue(0);
-                        autopilot::SetOnlineMercenariesRole(1);
-                        autopilot::SetOnlineGuestMode(false, true);
-                        RM_LOGI("online resume: CONTINUE ONLINE RUN waits for the host's invitation to the saved run %llu",
-                                static_cast<unsigned long long>(saved->first_epoch));
+                    // N5 "press" (2026-12-10): the host's lobby of the saved run, its build value the run's own, or the
+                    // partner's search for it (online_rejoin.inc), the same entry the landing after a stop starts by itself. So a
+                    // game that closed and came back meets the other: the host here, the partner's game still looking; or the
+                    // partner here, the host's lobby still open.
+                    if (const char* why = BeginOnlineRejoin(*saved, *part, false)) {
+                        DropOnlineContinue();
+                        g->onlineMenuMessage = why;
+                        d.outcome = Outcome::Push;
+                        d.next = ScreenId::OnlineStatus;
+                        break;
                     }
                     d.outcome = Outcome::StartNativeMercenaries;
                     break;
@@ -8657,16 +8897,11 @@ private:
                     break;
                 }
                 if (row == 2) {
-                    g->onlineMenuMode = 3;
-                    if (!autopilot::OnlineFlowAvailable() || !online_sessions::RogueDiscoveryAvailable()) {
-                        g->onlineMenuMessage = "PUBLIC LOBBY UNAVAILABLE";
+                    if (const char* why = BeginPublicHost()) {
+                        g->onlineMenuMessage = why;
                         d.outcome = Outcome::Push;
                         d.next = ScreenId::OnlineStatus;
                     } else {
-                        online_sessions::ClearPrivateHostIntent();
-                        host::ArmEarlyOnlineGate(autopilot::OnlineHostStage());
-                        autopilot::SetOnlineMercenariesRole(0);
-                        RM_LOGI("online menu: public host handed into RE5's Duo lobby flow");
                         d.outcome = Outcome::StartNativeMercenaries;
                     }
                     break;
@@ -8785,16 +9020,38 @@ private:
                 break;
             }
             case ScreenId::ModSettings: {
-                // After MUSIC and TOP RIGHT TEXT: ENHANCED MOVEMENT's line when it shows (it only tells), MAKE A BUG
-                // REPORT, then BACK.
-                const int emRow = EmStatus().show ? 6 : -1;
-                const int reportRow = emRow >= 0 ? 7 : 6;
+                // After MUSIC, TOP RIGHT TEXT and HIT SHAKE: ENHANCED MOVEMENT's line when it shows (it only tells), the
+                // Season Shop's SEASON TAG and STEAM LINK, MAKE A BUG REPORT, then BACK.
+                const int emRow = EmStatus().show ? 7 : -1;
+                const int seasonRow = g_season.catalogue ? (emRow >= 0 ? 8 : 7) : -1;  // SEASON TAG, then STEAM LINK
+                const int reportRow = (emRow >= 0 ? 8 : 7) + (seasonRow >= 0 ? 2 : 0);
                 if (index < 0 || index == reportRow + 1) {
                     d.outcome = Outcome::Back;
                     break;
                 }
                 if (index == emRow) {
                     d.outcome = Outcome::Denied;
+                    break;
+                }
+                if (seasonRow >= 0 && index == seasonRow) {
+                    // The tag to the clipboard (a supporter writes it in their Ko-fi message).
+                    if (!g_season.state || g_season.state->tag.empty() || !CopyToClipboard(g_season.state->tag)) {
+                        d.outcome = Outcome::Denied;
+                        break;
+                    }
+                    g->toasts.Push("Season tag " + g_season.state->tag + " copied");
+                    RM_LOGI("season: the tag copied to the clipboard (MOD SETTINGS)");
+                    d.outcome = Outcome::Stay;
+                    break;
+                }
+                if (seasonRow >= 0 && index == seasonRow + 1) {
+                    if (!g_season.state || g_season.state->linked || !SeasonBlocked().empty()) {
+                        d.outcome = Outcome::Denied;
+                        break;
+                    }
+                    AskSteamLink(Now());
+                    d.outcome = Outcome::Push;
+                    d.next = ScreenId::SteamLink;
                     break;
                 }
                 if (index == reportRow) {
@@ -8820,6 +9077,26 @@ private:
                     break;
                 }
                 d = StepModSetting(index, 1);  // a value row: A steps on (value_rows.h)
+                break;
+            }
+            case ScreenId::SteamLink: {
+                if (index < 0) {
+                    d.outcome = Outcome::Back;
+                    break;
+                }
+                // A: Steam's page in this PC's browser (the server's https address only).
+                const std::string url = g_season.link ? g_season.link->url : std::string();
+                const bool plain = !url.empty() && std::all_of(url.begin(), url.end(), [](char ch) { return ch > ' ' && ch < 0x7F; });
+                if (g_season.state && g_season.state->linked) {
+                    d.outcome = Outcome::Back;
+                } else if (url.rfind("https://", 0) != 0 || !plain) {
+                    d.outcome = Outcome::Denied;
+                } else {
+                    const std::wstring wide(url.begin(), url.end());
+                    const auto result = reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", wide.c_str(), nullptr, nullptr, SW_SHOWNORMAL));
+                    RM_LOGI("season: the Steam link's page opened in the browser (%s)", result > 32 ? "ok" : "failed");
+                    d.outcome = Outcome::Stay;
+                }
                 break;
             }
             case ScreenId::WhichPlayer: {
@@ -9498,7 +9775,12 @@ private:
                 if (index < 0 || index >= static_cast<int>(parts.items.size())) break;
                 const std::string& key = parts.items[static_cast<std::size_t>(index)].key;
                 const int tab = boardmenus::TabOfKey(key);
-                if (tab < 0 || tab >= static_cast<int>(g_boards.tabs.size())) break;
+                if (tab >= static_cast<int>(g_boards.tabs.size())) {
+                    // The season's boards: a placeholder asks again; a row has no run to open.
+                    if (key.find('/', 3) == std::string::npos && SeasonBoardAgain(tab)) d.outcome = Outcome::Refresh;
+                    break;
+                }
+                if (tab < 0) break;
                 const auto slash = key.find('/', 3);
                 if (slash == std::string::npos) {
                     if (g_boards.boardCalls[static_cast<std::size_t>(tab)] == 0) {
@@ -9572,6 +9854,11 @@ private:
                 const auto items = ShopRows(run);
                 if (index < 0 || index >= static_cast<int>(items.size())) break;
                 const std::string& key = items[static_cast<std::size_t>(index)].key;
+                // The SEASON tab buys with BOUNTY on the server; the WARDROBE wears (season_drive.inc).
+                if (const std::string item = seasonmenus::ItemOfKey(key); !item.empty()) {
+                    d = SeasonDecide(key, item);
+                    break;
+                }
                 if (key.rfind("weapon/", 0) == 0) {
                     const std::string weaponId = key.substr(7);
                     const rm::WeaponBaseDef* weapon = run.content().FindWeapon(weaponId);
@@ -10480,20 +10767,8 @@ int GiveItem(const char* source, std::int64_t gameItem, int count, bool second =
 
 // Ammo item for a weapon category (dev itemnames: 0x0201 handgun, 0x0202 machine gun and SMG,
 // 0x0203 shells, 0x0204 rifle, 0x0209 magnum).
-std::uint32_t AmmoItemFor(rm::WeaponCategory category) {
-    switch (category) {
-        case rm::WeaponCategory::Shotgun: return 0x0203;
-        case rm::WeaponCategory::Smg:
-        case rm::WeaponCategory::MachineGun: return 0x0202;
-        case rm::WeaponCategory::Rifle: return 0x0204;
-        case rm::WeaponCategory::Magnum: return 0x0209;
-        case rm::WeaponCategory::Launcher: return 0x0206;  // the grenade launcher's explosive rounds
-        case rm::WeaponCategory::Bow:  // no ammo item (the game's item table: WP0F BOW +0x1C 0x0200)
-        case rm::WeaponCategory::Melee:
-        case rm::WeaponCategory::Flamethrower: return 0;  // none
-        default: return re5::addr::kItemHandgunAmmo;
-    }
-}
+std::uint32_t AmmoItemFor(rm::WeaponCategory category) { return start_items::AmmoFor(category); }
+static_assert(re5::addr::kItemHandgunAmmo == 0x0201);  // start_items::AmmoFor's handgun ammo
 
 std::uint32_t PartnerAmmoSwap(std::uint32_t id);  // with the partner, below
 
@@ -10569,7 +10844,7 @@ void ClearSlot(std::uintptr_t slot) {
 bool TakeOutOfHand(std::uintptr_t player, std::uintptr_t slot, int cell);
 
 bool KeepStartingInventoryItem(std::uint32_t item, bool equipped, std::uint32_t weapon, std::uint32_t ammo) {
-    return equipped || item == re5::addr::kItemUnarmed || IsKnifeItem(item) || item == ammo || item == weapon;
+    return start_items::KeepStarting(item, equipped, weapon, ammo);
 }
 
 // Every run starts with the pistol only: the character's own Mercenaries loadout is cut down
@@ -11194,6 +11469,8 @@ void UpdateBowLaser() {
     RM_LOGI("bow laser: the longbow's laser sight %s (its record's mbLaserSight %d -> %d)", want ? "on" : "as the game has it", now, to);
 }
 
+bool OnlineStartHoldsOwnGrid();  // below
+
 // Each player in turn (ForEachSeatTurn): this seat's bow and arrows; seat 0's turn also decides the record's flag for the
 // match and marks the bows of players who are no seat (a computer partner) to never run out.
 void DriveArrows(double now) {
@@ -11234,6 +11511,9 @@ void DriveArrows(double now) {
             }
         }
     }
+    // The online start still compares this machine's grid with the one both acknowledged: its bow waits (a fresh bow's
+    // arrows went on mid-check and stopped the start, 2026-12-09). Nothing is consumed or heard yet, so nothing is lost.
+    if (online && OnlineStartHoldsOwnGrid()) return;
     int owed = run.ConsumeArrows();
     if (online && !g->onlineWave.isHost) {
         // The guest's own: earned on the host (HearGuestArrows).
@@ -11783,7 +12063,7 @@ void LiftFromLastPoint(const char* why) {
         const auto player = engine::LocalPlayer();
         const auto hp = player ? engine::ReadHp(player) : std::nullopt;
         if (hp && LiftFromLastPointDue(hp->hp) && engine::WriteHp(player, kLiftedHealth)) {
-            RM_LOGI("stage change: player %d at their last point of health, lifted to %d so the game takes its time-up (%s)",
+            RM_LOGI("time-up: player %d at their last point of health, lifted to %d so the game takes its time-up (%s)",
                     g_adapterSeat + 1, kLiftedHealth, why);
         }
         if (!player || !hp) return;
@@ -11794,7 +12074,7 @@ void LiftFromLastPoint(const char* why) {
             SafeStore<std::uint32_t>(player + re5::off::kPlayerActionFlags, WithoutDeathMark(action, re5::off::kPlayerDeathMark));
         if ((more & re5::off::kPlayerDeathMark) != 0)
             SafeStore<std::uint32_t>(player + re5::off::kPlayerDeathFlags2, WithoutDeathMark(more, re5::off::kPlayerDeathMark));
-        RM_LOGI("stage change: player %d alive (health %d) but still marked as dying (flags %08X %08X): the marks cleared so the "
+        RM_LOGI("time-up: player %d alive (health %d) but still marked as dying (flags %08X %08X): the marks cleared so the "
                 "game takes its time-up (%s); its in-death test now says %d",
                 g_adapterSeat + 1, hp->hp, action, more, why, engine::PlayerInDeath(player));
     });
@@ -12722,7 +13002,14 @@ bool HandleToggleKey() {
     if (matchui::IsOpen()) return g->runCardOpen;
     if (g->match.inMatch) {
         if (IsOnlineMercenaries()) {
-            g->toasts.Push("Online, pause for the game's menu: the RUN card is for runs on this PC");
+            // The RUN card online (the Online: What's Next workshop, 2026-12-09): while an online arena runs.
+            if (OnlineRunCardOn()) {
+                g->runCardRequested = true;
+                g->runCardSeat = -1;
+                RM_LOGI("F7: the RUN card online");
+            } else {
+                g->toasts.Push("Online, the RUN card opens while an arena runs");
+            }
         } else if (run.HasActiveRun() && run.phase() == rm::Phase::ArenaActive) {
             g->runCardRequested = true;
             g->runCardSeat = run.SeatCount() > 1 ? KeyboardSeat() : -1;
@@ -12761,16 +13048,27 @@ void LeaveMatch(const char* why, const char* reason) {
 // is banked already: its end screen comes on the menu). The times are safety_nets.h's (StepRunOver); each is a rescue.
 safetynets::RunOverWatch g_runOverWatch;
 
+// The run is over and its last match still runs (the game has not ended it yet): its dead boss stays in its fall
+// (DriveBossFall) and the area's camera zones stay off.
+bool RunEndWaits() { return g_runOverWatch.active; }
+
 void WatchRunOverMatch(double now) {
-    const safetynets::RunOverStep step = safetynets::StepRunOver(g_runOverWatch, g->match.inMatch, g->matchGeneration, now);
+    // The mod's own match flag is false from the countdown's 0 on: the game's match object says whether the match still runs.
+    const MercTimerView timer = ReadMercTimer();
+    const auto gw = GameWorkPtr();
+    const int phase = gw ? ReadOr<std::int32_t>(gw + re5::off::kGameWorkMercPhase, -1) : -1;
+    safetynets::RunOverSeen seen;
+    seen.inMatch = g->match.inMatch;
+    seen.generation = g->matchGeneration;
+    seen.timerRecent = timer.recent;
+    seen.timerState = timer.state;
+    seen.mercPhase = phase;
+    const safetynets::RunOverStep step = safetynets::StepRunOver(g_runOverWatch, seen, now);
     if (step.ended) {
         if (step.lateEnd) RM_LOGI("run over: the match ended %.0f s after its end was asked", step.waited);
         return;
     }
     if (step.askAgain) {
-        const MercTimerView timer = ReadMercTimer();
-        const auto gw = GameWorkPtr();
-        const int phase = gw ? ReadOr<std::int32_t>(gw + re5::off::kGameWorkMercPhase, -1) : -1;
         const bool resend = safetynets::ResendTimeUp(timer.recent, timer.state, phase);
         Rescue(safetynets::Net::RunOver, now,
                Fmt("the match still runs %.0f s after its end was asked (countdown %.1f, state %d, phase %d; %s); %s (%d of %d)",
@@ -13009,8 +13307,10 @@ void WatchOnlinePlayers(double now) {
     if (wave.isHost) {
         std::snprintf(link, sizeof(link), "the guest's readiness %s", arena.peerReady ? "heard" : "NOT HEARD");
     } else {
-        std::snprintf(link, sizeof(link), "the host's heartbeat %.1f s old%s", std::max(0.0, now - wave.hudReceivedAt),
-                      arena.snapshotStale ? " (stale)" : "");
+        // None comes before the arena is under way (2026-12-09: "1847.0 s old" was the time since the clock's zero).
+        if (wave.hudReceivedAt <= 0.0) std::snprintf(link, sizeof(link), "no host heartbeat yet%s", arena.snapshotStale ? " (stale)" : "");
+        else std::snprintf(link, sizeof(link), "the host's heartbeat %.1f s old%s", std::max(0.0, now - wave.hudReceivedAt),
+                           arena.snapshotStale ? " (stale)" : "");
     }
     const std::uintptr_t local = engine::LocalPlayer();
     const engine::PlayersSnapshot players = engine::ReadPlayers();
@@ -13553,6 +13853,7 @@ constexpr std::int16_t kEm40HeadLife = 375;  // HEAD_LIFE 175 + 200
 // A dead boss's fall (kScriptedFalls, BossFallStep), a boss's scripted kills turned into a plain attack (kScriptedKills) and
 // its holds that end in a kill let go after kHoldRelease (kLethalHolds): boss_holds.h (moved 2026-12-09 so the tests run them).
 std::uintptr_t g_fallDone = 0;
+std::uintptr_t OnlineBossUnit();  // the host's online boss (online_boss_runtime.inc, 2026-12-09): solo's rules act on it too
 
 bool ReleaseHold(std::uintptr_t grabber, const BossHold& h) {
     const auto ids = engine::ActionIdsOf(grabber, h.escape);
@@ -13570,6 +13871,8 @@ void ReleaseBossHolds(double now) {
     if (g->run->HasActiveRun()) {
         if (g->boss.unit) units.push_back(g->boss.unit);
         units.insert(units.end(), g_bossAddUnits.begin(), g_bossAddUnits.end());
+    } else if (const std::uintptr_t online = OnlineBossUnit()) {
+        units.push_back(online);
     }
     std::map<std::uintptr_t, Held> still;
     for (const std::uintptr_t unit : units) {
@@ -13611,8 +13914,8 @@ void ReleaseBossHolds(double now) {
 }
 
 void TameBossKills() {
-    const std::uintptr_t unit = g->boss.unit;
-    if (!unit || !g->run->HasActiveRun()) return;
+    const std::uintptr_t unit = g->run->HasActiveRun() ? g->boss.unit : OnlineBossUnit();
+    if (!unit) return;
     static std::uintptr_t lastUnit = 0;
     static std::string lastAction;
     const std::string action = engine::CurrentActionName(unit);
@@ -13685,7 +13988,22 @@ void WatchEventCamera(double now) {
 
 void DriveBossFall(double now) {
     const std::uintptr_t unit = g->boss.fallen;
-    if (!g->boss.dead || !unit || !g->match.inMatch) return;
+    if (!g->boss.dead || !unit) return;
+    if (!g->match.inMatch) {
+        // The run's end waits for its match (the countdown at 0 counts it ended for the mod): the boss stays in its fall
+        // while the game still lists it.
+        const bool waits = RunEndWaits();
+        bool listed = false;
+        if (waits) {
+            for (const auto& e : engine::ReadEnemyStates()) listed = listed || e.object == unit;
+        }
+        if (!BossFallKept(false, waits, listed)) return;
+        static std::uintptr_t loggedUnit = 0;
+        if (loggedUnit != unit) {
+            loggedUnit = unit;
+            RM_LOGI("boss fall: %s kept in its fall while the run's end waits for its match", engine::ClassName(unit).c_str());
+        }
+    }
     const std::string cls = engine::ClassName(unit);
     const ScriptedFall* fall = FindScriptedFall(cls);
     if (unit == g_fallDone) {
@@ -14339,9 +14657,14 @@ void WatchUnit(double now) {
     w.since = now;
 }
 
+void WakeUroborosUnit(std::uintptr_t unit);
 void WakeUroboros() {
-    const std::uintptr_t unit = g->boss.unit;
-    if (!unit || g->boss.dead || engine::ClassName(unit) != "uEm40") return;
+    if (!g->boss.dead) WakeUroborosUnit(g->boss.unit);
+}
+
+// Solo's boss, or the host's online one (online_boss_runtime.inc, 2026-12-09).
+void WakeUroborosUnit(std::uintptr_t unit) {
+    if (!unit || engine::ClassName(unit) != "uEm40") return;
     if (!engine::Caps().bossBrain) {
         static bool warned = false;
         if (!warned) RM_LOGW("boss: uEm40's brain cannot be released (signature check failed); it will only walk");
@@ -14428,8 +14751,8 @@ director::SpawnSpec NativeDirectorSpawn(const rm::SpawnRequest& request, std::sp
     return spec;
 }
 
-// M11b B7 (2026-11-29): the classes the host's online director may spawn. The Town Majini (uEm10) is the one verified on two
-// machines; with adapter.json "online_more_enemies" every regular class of the online maps' rosters joins it (each Duo stage
+// M11b B7 (2026-11-29): the classes the host's online director may spawn. The Town Majini (uEm10) always; with Settings::
+// onlineMoreEnemies (on for every host since 2026-12-09) every regular class of the online maps' rosters joins it (each Duo stage
 // loads its own; a class whose archive is not in memory when asked for is dropped from that arena, OnlineSpawnableClass).
 // The maps an online run's routes go to (2026-12-06, "Campaign arenas online"): the Duo stages, then the campaign areas
 // whose enemies the online director spawns (online_maps::RoutePool), unless adapter.json campaign_arenas is false or the
@@ -14468,8 +14791,11 @@ std::optional<rm::EconomyConfig::Champions::Class> OnlineBossChampion() {
 
 // A class the director asked for that this arena can make: allowed, and (past the Town Majini) its archive in memory.
 // The boss probe's boss too, once its archive is in memory (its preload loads it with every online stage).
+bool OnlineBossClass(const std::string& cls);  // online_boss_runtime.inc
 bool OnlineSpawnableClass(const std::string& cls) {
     if (cls == "uEm10") return true;
+    // Real bosses online (2026-12-09): a planned boss and the champion fight it falls back to, once in memory.
+    if (OnlineBossClass(cls)) return !resources::Available() || resources::ArchiveLoaded(cls.c_str());
     if (const auto boss = OnlineBossChampion(); boss && cls == boss->unit_class)
         return !resources::Available() || resources::ArchiveLoaded(cls.c_str());
     if (!g->settings.onlineMoreEnemies) return false;
@@ -14511,11 +14837,21 @@ nativemenu::VoteDraw OnlineVoteDrawFor(int stage) {
     return g_onlineVoteDraw.draw;
 }
 
+// The character skills (2026-12-10; with the specials, below): Sheva's marks, and the guest's skill both ways online.
+bool SkillMarked(std::uintptr_t enemy, double now);
+std::optional<netprobe::ArenaSkills> HostGuestSkills(online_run::HostSession& session, double now);
+std::string HostAppliesGuestSkill(online_run::HostSession& session, const online_specials::Action& use, double now);
+void GuestMirrorsSkill(rm::RunController& shadow, const netprobe::ArenaSkills& s, double now);
+void ForgetPartnerHeals();
+
+#include "online_boss_runtime.inc"
 #include "online_arena_runtime.inc"
 #include "online_stage_engine_startup.inc"
 #include "online_stage_engine_combat.inc"
 #include "online_stage_intermission.inc"
 #include "online_stage_engine_runtime.inc"
+#include "send_logs_drive.inc"
+#include "online_run_card.inc"
 
 // M11b B3 (2026-11-28, the user: "making sure the online mode works the same way as the offline one"): online, the host's
 // damage hook runs for both players' hits (the guest's arrive with local=0 and the host's health is the one that counts), so
@@ -14551,6 +14887,7 @@ std::optional<double> OnlineHostOutgoing(const OutgoingHit& hit) {
     // M11b B6: the target's statuses, as a solo hit sees them (a frozen one shatters, a poisoned one takes Toxic's bonus).
     ctx.target_frozen = FrozenNow(hit.enemy, ctx.now);
     ctx.target_poisoned = PoisonedNow(hit.enemy, ctx.now);
+    ctx.target_marked = SkillMarked(hit.enemy, ctx.now);  // Sheva's Scout's Mark, whoever marked it
     const auto result = session->Outgoing(seat, ctx);
     if (!result) return std::nullopt;
     // Its gun's elements and legendary effects: applied here, on the host's enemies, for either player (DriveElements).
@@ -14683,6 +15020,13 @@ online_run::HostSession* OnlineHostSpecialsSession() {
     return session && session->active() ? session : nullptr;
 }
 
+// The online start still checks this machine's own grid (online_startup::HoldsOwnGrid): the guest's shadow run is made at
+// GuestWaiting, before the host's Active, so whatever it drives that writes the grid waits for this.
+bool OnlineStartHoldsOwnGrid() {
+    if (!OnlineArenaOwnsMatch() || !g_onlineStageStartup || !g_onlineStageStartup->bridge) return false;
+    return online_startup::HoldsOwnGrid(g_onlineStageStartup->bridge->phase(), g->onlineWave.displayPhase);
+}
+
 struct OnlineGuestSpecials {
     std::uint64_t run = 0;  // the online run's first arena epoch
     std::unique_ptr<rm::RunController> shadow;
@@ -14693,6 +15037,7 @@ struct OnlineGuestSpecials {
     int lastStacks = -1;
     bool warned = false;
     wesker::Look lastLook{};  // the look last sent (2026-11-30)
+    std::int64_t lastKills = -1;  // the host's count of this seat's kills this arena, as last heard (its form fed by the new ones)
 };
 OnlineGuestSpecials g_onlineGuest;
 online_specials::Move g_specialsMove = online_specials::Move::Other;  // the use being played (StartSpecial)
@@ -14980,7 +15325,7 @@ void DriveDirector(double now) {
     if (!g->match.inMatch) {
         g->directorUnits.clear();
         g_directorMissingSince.clear();
-        g->boss = {};
+        if (!RunEndWaits()) g->boss = {};  // the run's last match still ending: its dead boss stays in its fall (DriveBossFall)
         g_bossAddUnits.clear();
         g_addFalls.clear();
         g_deadBossAdds.clear();
@@ -15597,9 +15942,9 @@ void DriveArena(double now) {
 
 // MOVE ME (the RUN card and the STUCK? card; Smaller Improvements S1/S2): the player to the map's nearest spawn point with no
 // enemy within 6 m (runcard::SafePoint; none clear: the one farthest from them). `seat` -1: the local player. Whether they moved.
-bool MoveMe(int seat, const char* from) {
+bool MoveMe(int seat, const char* from, const rm::MapDef* onMap, float* movedTo) {
     const std::uintptr_t unit = seat > 0 ? engine::HumanPlayerInSlot(seat) : engine::LocalPlayer();
-    const rm::MapDef* map = CurrentMap();
+    const rm::MapDef* map = onMap != nullptr ? onMap : CurrentMap();
     if (!unit || map == nullptr || map->points.empty()) {
         RM_LOGW("move me (%s): %s", from, !unit ? "no player" : "no spawn points on this map");
         return false;
@@ -15621,6 +15966,7 @@ bool MoveMe(int seat, const char* from) {
     const auto& to = map->points[static_cast<std::size_t>(pick)];
     const float dest[3] = {static_cast<float>(to[0]), static_cast<float>(to[1]), static_cast<float>(to[2])};
     const int copies = engine::WarpUnit(unit, dest);
+    if (movedTo != nullptr) std::copy(std::begin(dest), std::end(dest), movedTo);
     RM_LOGI("move me (%s): player %d from %.0f %.0f %.0f to point %d at %.0f %.0f %.0f on %s (%zu enemies, %d copies)", from,
             std::max(seat, 0) + 1, at[0], at[1], at[2], pick, dest[0], dest[1], dest[2], map->id.c_str(), enemies.size(), copies);
     return copies > 0;
@@ -15827,14 +16173,45 @@ void DriveOnlineWear(double now) {
     static double next = 0.0;
     if (now < next) return;
     next = now + 0.5;
-    std::string wear;
+    std::string wear, perks;
     const auto characters = g->run->Characters();
     if (g->selectedCharacter >= 0 && g->selectedCharacter < static_cast<int>(characters.size())) {
         const auto& c = characters[static_cast<std::size_t>(g->selectedCharacter)];
         if (const rm::SkinAvailability* skin = SelectedSkin(c)) wear = WearText(c.id, skin->id);
+        // The perks go with the pick (the partner's card, a host's Browse Hosts preview; 2026-12-10, q-perks).
+        for (rm::PerkCategory category : kSlotCategories) {
+            if (const rm::PerkDef* perk = g->run->EquippedPerk(c.id, category)) perks += (perks.empty() ? "" : ",") + perk->id;
+        }
     }
-    online_sessions::DriveWear(wear, g->onlineMenuMode >= 1 && g->onlineMenuMode <= 6);
+    const bool active = g->onlineMenuMode >= 1 && g->onlineMenuMode <= 6;
+    online_sessions::DriveWear(wear, perks, active);
+    // The players' Steam names, the lobby cards' titles (L1 "the name is the title"; every build, test builds' logs read them too).
+    online_sessions::DriveNames(sendlogs::EncodeName(SteamName()), active);
 }
+
+// Browse Hosts' empty list (q-empty, 2026-12-10): its HOST PUBLIC left the search; once ONLINE CO-OP is back (in 30 s), the
+// same as that menu's HOST PUBLIC row.
+void DriveHostPublicNext(double now) {
+    static double wantedAt = -1.0;
+    if (autopilot::TakeHostPublicRequest()) wantedAt = now;
+    if (wantedAt < 0.0) return;
+    if (now - wantedAt > 30.0) {
+        wantedAt = -1.0;
+        RM_LOGW("online lobby: HOST PUBLIC not started: ONLINE CO-OP did not come back in 30 s");
+        return;
+    }
+    if (!nativemenu::IsShowing(nativemenu::ScreenId::OnlineCoop) || !nativemenu::MenuAtInput() ||
+        autopilot::OnlineEntryStatus() != autopilot::OnlineEntryPhase::Idle || g->match.inMatch)
+        return;
+    wantedAt = -1.0;
+    if (const char* why = BeginPublicHost()) {
+        g->toasts.Push(std::string("Host Public not started: ") + why);
+        return;
+    }
+    nativemenu::RequestStartNativeMercenaries();
+}
+
+#include "online_lobby_gate.inc"
 
 // Campaign areas online (2026-12-06): the campaign area this machine's online session loads next or plays now (-1: none):
 // the route's destination once its replay is armed, the loaded online stage in a match, else the first match's (a saved run
@@ -15864,6 +16241,7 @@ int OnlineCampaignArea() {
 // and the armed stage's roster with its enemies (a class or weapon the stage does not use
 // itself loads too): the run map node's, with its planned guests (M3.3), when the stage is the
 // node's. Outside runs nothing extra loads.
+const char* SkillArchiveForRun();  // a character skill's borrowed list (Josh's Maximum Straight), with the specials below
 void UpdatePreloads() {
     if (!resources::Available()) return;
     // Online loadouts are decided after both clients have joined, but their
@@ -15877,6 +16255,7 @@ void UpdatePreloads() {
     if (breakIn) guests.push_back(breakIn->unit_class + " (to break in)");
     const char* bossArchive = runLoads ? BossArchiveForRun() : nullptr;
     const char* partnerClass = runLoads ? PartnerClassForRun() : nullptr;
+    const char* skillArchive = runLoads ? SkillArchiveForRun() : nullptr;
     // Online, the partner's Midnight Wesker: his moves' archive and his Uroboros's here too, for this machine's copy of him.
     const bool partnerTurns = runLoads && PartnerPlaysTurningSkin();
     const bool uroboros = runLoads && (UroborosFormPossible() || partnerTurns);
@@ -15894,6 +16273,7 @@ void UpdatePreloads() {
     static std::vector<std::string> lastGuests;
     static const char* lastBoss = nullptr;
     static const char* lastPartner = nullptr;
+    static const char* lastSkill = nullptr;
     static bool lastEffects = false;
     static int lastEdits = -1;
     // The mod's own effects with a run's loads, once built and redirected (UpdateModRedirects).
@@ -15911,7 +16291,8 @@ void UpdatePreloads() {
     static std::vector<std::string> lastBeside;
     static std::vector<std::string> lastLooks;
     if (runLoads == lastRun && onlineLoads == lastOnline && CurrentMapKey() == lastStage && guests == lastGuests && bossArchive == lastBoss &&
-        partnerClass == lastPartner && effects == lastEffects && mapeditor::Serial() == lastEdits && uroboros == lastUroboros &&
+        partnerClass == lastPartner && skillArchive == lastSkill && effects == lastEffects && mapeditor::Serial() == lastEdits &&
+        uroboros == lastUroboros &&
         partnerTurns == lastPartnerTurns && bossProbe == lastProbe && onlineCampaign == lastOnlineCampaign && besideArchives == lastBeside &&
         lookArchives == lastLooks) {
         return;
@@ -15930,6 +16311,7 @@ void UpdatePreloads() {
     lastGuests = guests;
     lastBoss = bossArchive;
     lastPartner = partnerClass;
+    lastSkill = skillArchive;
     resources::Extras extras;
     std::vector<std::string> layouts;  // the campaign area's ladders (world::SetStageLayouts)
     if (runLoads) {
@@ -16034,6 +16416,12 @@ void UpdatePreloads() {
             extras.enemyArchives = map->preload;
             layouts = map->layouts;
             if (map->boss) extras.enemyClasses.push_back(map->boss->unit_class);
+            // Real bosses online (2026-12-09): the champion fight a boss arena falls back to, on both machines.
+            if (map->boss && onlineLoads && online_bosses::SupportedOnline(map->stage)) {
+                extras.enemyClasses.push_back(std::string(online_bosses::kFallbackChampion));
+                RM_LOGI("online boss: stage %d loads the %s and its fallback champion %s", map->stage, map->boss->name.c_str(),
+                        std::string(online_bosses::kFallbackChampion).c_str());
+            }
             auto addClass = [&](const std::string& name) {
                 if (std::find(extras.enemyClasses.begin(), extras.enemyClasses.end(), name) == extras.enemyClasses.end()) {
                     extras.enemyClasses.push_back(name);
@@ -16086,6 +16474,8 @@ void UpdatePreloads() {
         if (!guestLine.empty()) RM_LOGI("resources: stage %d brings the run's guests:%s", CurrentMapKey(), guestLine.c_str());
     }
     if (effects) extras.enemyArchives.push_back(rm::fx::kEffectsArchive);
+    // A character skill's borrowed list (Josh's Maximum Straight: Reunion Josh's archive, about 9 MB; 2026-12-10).
+    if (skillArchive != nullptr) extras.enemyArchives.push_back(skillArchive);
     for (const std::string& archive : besideArchives) extras.enemyArchives.push_back(archive);
     if (!besideArchives.empty()) RM_LOGI("resources: %zu unique(s) beside their base guns load their own archives", besideArchives.size());
     for (const std::string& archive : lookArchives) extras.enemyArchives.push_back(archive);
@@ -16246,6 +16636,8 @@ int NearestSeat(const float pos[3]) {
     return best;
 }
 
+bool SupplyCrateBroken(std::uintptr_t unit, const float pos[3], double now);  // below: a supply crate's statue broke
+
 void OpenChests(double now) {
     rm::RunController& run = *g->run;
     SuppressMercAddTime((run.HasActiveRun() && g->match.inMatch) || OnlineArenaOwnsMatch());
@@ -16266,8 +16658,10 @@ void OpenChests(double now) {
     const int pickups = TakeTimeBonusPickups();
     for (int i = 0; i < pickups; ++i) {
         float pos[3] = {};
-        const bool located = TakeTimeBonusPosition(pos);
+        std::uintptr_t opened = 0;
+        const bool located = TakeTimeBonusPosition(pos, &opened);
         if (run.phase() != rm::Phase::ArenaActive) break;
+        if (located && SupplyCrateBroken(opened, pos, now)) continue;  // the Ammo on Bosses workshop: its take starts
         // M10: the chest is the nearest player's (their items, their gun refined).
         SeatTurn turn(located && run.SeatCount() > 1 ? NearestSeat(pos) : 0);
         const auto chest = run.OpenChest(now, EquippedWeaponBaseId());
@@ -16700,12 +17094,21 @@ void PatchJillTables(const rm::MapBoss* boss) {
     }
 }
 
+// The player a boss fights in `seat`: solo's (HumanPlayerInSlot), or for the host's online boss (the rest of the bosses
+// online, 2026-12-10) the online arena's own binding of both players, since the other PC's character is no local player and
+// HumanPlayerInSlot need not list it.
+std::uintptr_t BossFightPlayer(std::uintptr_t unit, int seat) {
+    if (unit && unit == OnlineBossUnit() && g_onlineStageCombat.started && seat >= 0 && seat < 2)
+        return g_onlineStageCombat.context.actors[static_cast<std::size_t>(seat)].object;
+    return engine::HumanPlayerInSlot(seat);
+}
+
 // The nearest standing human player to `unit` and the distance (engine units).
 std::uintptr_t NearestStanding(std::uintptr_t unit, float& distance) {
     std::uintptr_t nearest = 0;
     float best = 1.0e30f;
     for (int seat = 0; seat < 2; ++seat) {
-        const auto p = engine::HumanPlayerInSlot(seat);
+        const auto p = BossFightPlayer(unit, seat);
         const auto hp = p ? engine::ReadHp(p) : std::nullopt;
         if (!hp || hp->hp <= 0) continue;
         float d = 0.0f;
@@ -16897,7 +17300,7 @@ void DriveJill(const rm::MapBoss& boss, std::uintptr_t unit, const std::string& 
     if (dodge > 0.0) {
         bool aimed = false;
         for (int seat = 0; seat < 2 && !aimed; ++seat) {
-            const auto p = engine::HumanPlayerInSlot(seat);
+            const auto p = BossFightPlayer(unit, seat);
             if (!p || engine::CurrentActionName(p).find("weapon_ready") == std::string::npos) continue;
             float fx = 0.0f, fz = 0.0f;
             if (!PlayerFacing(p, fx, fz)) continue;
@@ -16927,8 +17330,10 @@ void DriveJill(const rm::MapBoss& boss, std::uintptr_t unit, const std::string& 
 
 void DriveBossFlinch(double now) {
     BossFlinch& f = g_bossFlinch;
-    const std::uintptr_t unit = g->boss.unit;
-    if (!unit || g->boss.dead || !g->match.inMatch || BossIsDown(unit)) {
+    // The host's online boss flinches as solo's (2026-12-10: Jill; OnlineBossUnit is none once it is dead).
+    const std::uintptr_t online = g->boss.unit ? 0 : OnlineBossUnit();
+    const std::uintptr_t unit = online ? online : g->boss.unit;
+    if (!unit || (!online && g->boss.dead) || !g->match.inMatch || BossIsDown(unit)) {
         if (!unit) f = {};
         return;
     }
@@ -16974,9 +17379,12 @@ void DriveBossTuning(double now) {
     const bool arena = g->match.inMatch && g->run->HasActiveRun() && g->run->phase() == rm::Phase::ArenaActive && map != nullptr &&
                        map->boss.has_value();
     const rm::MapBoss* boss = arena ? &*map->boss : nullptr;
+    std::uintptr_t unit = g->boss.unit;
+    // The host's online boss is tuned as solo's (the rest of the bosses online, 2026-12-10: Jill), until its death or its
+    // arena's fallback to a champion fight lets it go (OnlineTunedBoss).
+    if (boss == nullptr) boss = OnlineTunedBoss(unit);
     PatchJillTables(boss != nullptr && boss->unit_class == "uEm84" && !boss->tuning.empty() ? boss : nullptr);
     SetBossBodyShare(boss != nullptr && boss->unit_class == "uEm82" ? static_cast<float>(boss->Tuning("body_damage", 1.0)) : 1.0f);
-    const std::uintptr_t unit = g->boss.unit;
     BossTuning& t = g_bossTuning;
     if (!boss || !unit || boss->tuning.empty()) {
         if (t.armoured) SetActionArmor(0);
@@ -17204,6 +17612,7 @@ std::optional<PanelReading> ReadPanel(double now) {
         // A champion fight (the user's pick for online runs until bosses are seen there): its bar, and its name once.
         data.champion = state->champion;
         if (state->champion) {
+            NoteOnlineBossBar(*state->champion);  // real bosses online (2026-12-09): the boss named, its fallback logged
             static int named = -2;  // the arena's match generation it was named in
             const auto& classes = g->content->economy().champions.classes;
             if (named != g->onlineWave.generation && state->champion->kind < classes.size()) {
@@ -17372,6 +17781,7 @@ void DrawCompactIntel(const std::vector<InfoCell>& cells, combathud::Strip strip
 }
 
 #include "hud_modules.inc"
+#include "test_guide.inc"  // tester builds' strip, the shop's TESTS tab and the proofs (the Online: The Next Level workshop, T5, T6)
 
 void DrawInfoPanel(double now) {
     if (matchui::IsOpen() || matchui::PauseMenuOpen() || overlay::IsFocused() || mapeditor::Open() || !PreparePanelStats()) return;
@@ -17500,6 +17910,7 @@ void DrawInfoPanel(double now) {
 }
 
 // The move in progress.
+struct SkillChain;  // a character skill's chain of the character's own melee motions (below)
 struct SpecialMove {
     std::string kind;  // empty: none
     std::string move;  // a dash special's move: "dash" or "lunge"
@@ -17514,6 +17925,7 @@ struct SpecialMove {
     int damage = 0;
     int hits = 0;
     int pulses = 0;
+    int coverAfter = 0;     // Josh's covering fire (Backup) paused by another of his moves (his skill): its damage, again after
     bool borrowed = false;  // a boss's own moves play it (dual_smg: the shots land during the sweep)
     double seconds = 0.0;   // dual_smg: how long it fires without them
     std::set<std::uintptr_t> staggered;  // dual_smg: enemies its shots have staggered
@@ -17521,6 +17933,12 @@ struct SpecialMove {
     bool twinWanted = false;  // dual_smg: they come once the hold runs (or the sweep fires without it)
     double nextTwinShot = 0.0;
     int twinShots = 0;
+    // A character skill's chain (the Character Skills workshop, 2026-12-10): its blows landed so far and, without its motions,
+    // when each lands; what they did, for the log.
+    const SkillChain* chain = nullptr;
+    std::size_t landed = 0;
+    std::vector<double> landAt;
+    std::string results;
 };
 SpecialMove g_move;
 
@@ -17681,6 +18099,26 @@ void AddFloorRing(const float at[3], double now, float radius, ImU32 colour) {
     r.colour = colour;
     g_floorRings.push_back(r);
 }
+// A flash where one of his Uroboros form's hits lands (the Uroboros Wesker Oomph workshop, 2026-12-10, "shake and flash": "a
+// white-orange flash where it lands"): a white core in an orange glow at the enemy's chest, its size the world's (`radius`
+// engine units), gone in kHitFlashSeconds; drawn in every view as the rings are (DrawFloorRings). Off with MOD SETTINGS' HIT
+// SHAKE.
+constexpr double kHitFlashSeconds = 0.16;
+constexpr std::size_t kHitFlashMost = 12;
+struct HitFlash {
+    float at[3] = {};
+    double born = 0.0;
+    float radius = 90.0f;
+};
+std::vector<HitFlash> g_hitFlashes;
+void AddHitFlash(const float at[3], double now, float radius) {
+    if (g_hitFlashes.size() >= kHitFlashMost) g_hitFlashes.erase(g_hitFlashes.begin());
+    HitFlash f;
+    for (int k = 0; k < 3; ++k) f.at[k] = at[k];
+    f.born = now;
+    f.radius = radius;
+    g_hitFlashes.push_back(f);
+}
 
 constexpr double kSmgPulse = 0.15;
 constexpr double kTwinShotEvery = 0.08;  // the twin guns' fire rate (the boss's: every 3 frames)
@@ -17697,7 +18135,22 @@ void EndSpecialMove(const char* why) {
             g_move.staggered.empty() ? "" : (", " + std::to_string(g_move.staggered.size()) + " staggered").c_str(),
             g_move.twinGuns ? (", " + std::to_string(g_move.twinShots) + " twin gun shots").c_str() : "");
     if (g_move.twinGuns) DisarmTwinGuns("the sweep is over");
+    // Josh's Backup without Sheva is covering fire for the arena (online always): his skill (Maximum Straight) pauses it and
+    // it fires again once the punch is over. The arena's end, a transformation or no player end it.
+    const std::string_view reason(why);
+    const bool replaced = reason == "replaced";
+    const bool lasting = reason != "arena over" && reason != "no player" && reason != "transformed";
+    const int cover = !lasting ? 0 : g_move.kind == "backup" ? (replaced ? g_move.damage : 0) : g_move.coverAfter;
     g_move = {};
+    if (cover > 0 && replaced) {
+        g_move.coverAfter = cover;  // the move that replaces it carries it
+    } else if (cover > 0) {
+        g_move.kind = "backup";
+        g_move.damage = cover;
+        g_move.until = 1.0e12;
+        g_move.nextPulse = 0.0;
+        RM_LOGI("special: backup's covering fire again");
+    }
 }
 
 // Enemies in front of the player within range (cone: cos of the half angle; -1 = all around).
@@ -17905,6 +18358,8 @@ std::string StrikeEnemy(std::uintptr_t enemy, int damage, int reaction, double n
     ++g_move.hits;
     g_specialVictims[enemy] = now;
     if (g_specialsSide == SpecialsSide::OnlineHost) g_onlineSpecialCredit[enemy] = {SpecialsRun().ActiveSeat(), now};
+    // Split screen: its death (seen after the seats' turns) is the player whose move it was, for their kill-charged skill too.
+    else if (!SpecialsOnline() && g->run->SeatCount() > 1) g_victimSeat[enemy] = {SpecialsRun().ActiveSeat(), now};
     const auto hp = engine::ReadHp(enemy);
     if (!hp || hp->hp <= 0) return "killed";
     if (reaction < 0) return "hit";
@@ -18601,6 +19056,303 @@ void DriveEmptyAmmo(double now) {
     });
 }
 
+// ---- Supply crates (the Ammo on Bosses workshop, 2026-12-10; supply_crates.h) ------------------------------------------------
+// The user's ask: "A way to get ammo, like reloading a weapon when you have no ammo on bosses or something". Their answers: a
+// player whose every gun is dry (none of their rounds in the case either) in a boss arena, or in any arena with the Supply Line
+// perk, gets a supply crate wait_seconds later: a time statue (a run's chest) at a free chest spot of the arena's map a walk
+// away, marked on their screen with its distance. Breaking it starts the take: standing still take_seconds (Sheva's Scavenger:
+// half) gives the rounds of one of their guns, drawn at random, by its class (economy.json supply_crates.rounds, Scavenger's
+// amounts); a step away, a hit or going down cancels it, nothing given, and the crate stands again where it was. One crate a
+// player at a time, again whenever they are dry. The screen stays quiet: the crate's marker and the take's bar, nothing when you
+// run dry. Solo and split screen: an online match leaves them out (each PC's grid takes guarded deliveries, the chests are the
+// host's, and Aheri's rounds and Scavenger's trickle are solo too).
+struct SupplyCrate {
+    int seat = 0;                  // whose crate it is (the marker is on their screen)
+    std::array<double, 3> spot{};  // its chest spot
+    std::uintptr_t unit = 0;       // the statue standing; 0 while broken or not placed yet
+    double placeAt = 0.0;          // when it stands (again); 0 while it stands or is being taken
+    int failures = 0;              // places in a row that made nothing (the first is logged; given up after kSupplyTries)
+    bool stood = false;            // it has stood once (its marker shows from then on)
+    bool taking = false;
+    int taker = 0;                 // the seat taking it
+    supply::Take take;
+};
+struct SupplyCrates {
+    std::uint64_t key = ~0ull;  // the match and arena they are for
+    int generation = -1;        // the match their statues stand in
+    std::vector<SupplyCrate> crates;
+    std::array<double, 4> drySince{-1.0, -1.0, -1.0, -1.0};
+    double pausedAt = -1.0;
+    bool noSpotLogged = false;
+    std::array<bool, 4> fullLogged{};  // "dry with a full grid", once an arena a player
+    int onlineLogged = -1;  // the online match the "left out" line was logged for
+};
+SupplyCrates g_supply;
+constexpr int kSupplyTries = 5;
+
+double SupplyRoll() {
+    static std::mt19937 rng(static_cast<unsigned>(GetTickCount64()));
+    return std::uniform_real_distribution<double>(0.0, 1.0)(rng);
+}
+
+// The crates go (a new arena, the arena over, online): the statues still standing in this match are taken away.
+void ClearSupplyCrates(const char* why) {
+    g_supply.drySince.fill(-1.0);
+    g_supply.pausedAt = -1.0;
+    if (g_supply.crates.empty()) return;
+    int retired = 0;
+    for (const SupplyCrate& c : g_supply.crates) {
+        if (!c.unit || !g->match.inMatch || g_supply.generation != g->matchGeneration) continue;
+        const float pos[3] = {static_cast<float>(c.spot[0]), static_cast<float>(c.spot[1]), static_cast<float>(c.spot[2])};
+        if (world::RetireChest(c.unit, pos)) ++retired;
+    }
+    RM_LOGI("supply: %zu crate(s) gone (%s); %d statue(s) taken away", g_supply.crates.size(), why, retired);
+    g_supply.crates.clear();
+}
+
+// This turn's player: dry, and no gun of theirs never runs out (a unique's or the build's infinite ammo, a curse's).
+// `room`: a grid cell is free for the rounds (dry, none of their rounds are in it to stack on).
+bool SupplyDry(bool* room = nullptr) {
+    if (CurseInfinite()) return false;
+    std::vector<supply::Cell> cells;
+    const auto grid = ReadGrid();
+    if (room) *room = std::any_of(grid.begin(), grid.end(), [](const GridCell& c) { return c.record == 0; });
+    for (const GridCell& c : grid) {
+        if (!c.record) continue;
+        if (supply::IsGun(c.id) && AmmoItemForGun(c.id) != 0 && InfiniteForRecord(c.record)) return false;
+        cells.push_back({c.id, c.count});
+    }
+    return supply::IsDry(cells, [](std::uint32_t id) { return AmmoItemForGun(id); });
+}
+
+// The take's end: the rounds of one of the taker's guns (each kind of rounds once, as Aheri's), drawn at random, by its class,
+// into the grid or the run's storage.
+void GiveSupplyCrate(int seat) {
+    const auto& cfg = g->content->economy().supply_crates;
+    SeatTurn turn(seat);
+    std::vector<supply::Gun> guns;
+    for (const GridCell& c : ReadGrid()) {
+        if (!c.record || !supply::IsGun(c.id)) continue;
+        const std::uint32_t ammo = AmmoItemForGun(c.id);
+        if (ammo == 0 || std::any_of(guns.begin(), guns.end(), [&](const supply::Gun& g2) { return g2.ammo == ammo; })) continue;
+        const rm::WeaponBaseDef* w = WeaponForItem(c.id);
+        // The grenade launcher's record (0x010C) may name no gun of the content: its rounds are the launcher's.
+        const std::string category = w != nullptr ? std::string(rm::WeaponCategoryName(w->category))
+                                     : RecordItemId(c.id) == kItemGrenadeLauncher || IsLauncherRoundsItem(c.id) ? "launcher" : "";
+        guns.push_back({ammo, category});
+    }
+    const auto gift = supply::PickGift(guns, cfg.rounds, SupplyRoll());
+    if (!gift) {
+        RM_LOGW("supply: seat %d took a crate, but carries no gun the crates have rounds for (%zu kinds of rounds)", seat, guns.size());
+        return;
+    }
+    const int inGrid = std::max(0, GiveItem("supply crate", gift->ammo, gift->count));
+    const int stored = inGrid < gift->count ? KeepInRunStash(gift->ammo, gift->count - inGrid, "did not fit") : 0;
+    RM_LOGI("supply: seat %d took a crate: %d of %04X (%s, one of %zu kinds carried; %d in the grid, %d to the storage)", seat,
+            gift->count, static_cast<unsigned>(gift->ammo), gift->category.c_str(), guns.size(), inGrid, stored);
+    if (inGrid > 0) g->toasts.Push("+" + std::to_string(inGrid) + " " + GridItemName(gift->ammo));
+    if (stored > 0) g->toasts.Push("+" + std::to_string(stored) + " " + GridItemName(gift->ammo) + " to the storage");
+}
+
+// A time statue broke (OpenChests): a supply crate's starts its take, its owner's, with them within reach; broken with
+// them farther (a shot, or the split screen's partner), it stands again a moment later. False: no crate's (a run chest).
+// The owner alone: a partner who took it would leave its owner dry, and a new crate would come for them after each.
+bool SupplyCrateBroken(std::uintptr_t unit, const float pos[3], double now) {
+    const auto& cfg = g->content->economy().supply_crates;
+    for (SupplyCrate& c : g_supply.crates) {
+        const supply::Point at = {pos[0], pos[1], pos[2]};
+        if (!(unit != 0 && c.unit == unit) && supply::Distance(at, c.spot) > 20.0) continue;
+        c.unit = 0;
+        const int taker = c.seat;
+        const std::uintptr_t player = engine::HumanPlayerInSlot(taker);
+        const auto hp = player ? engine::ReadHp(player) : std::nullopt;
+        float p[3] = {};
+        if (player) UnitPosition(player, p);
+        const double reach = supply::Distance({p[0], p[1], p[2]}, c.spot);
+        if (!player || !hp || hp->hp <= 0 || reach > cfg.reach) {
+            c.taking = false;
+            c.placeAt = now + 2.5;
+            RM_LOGI("supply: seat %d's crate broke with them %.0f m away (a shot, the partner); it stands again", c.seat, reach / 100.0);
+            return true;
+        }
+        double mult = 1.0;
+        {
+            SeatTurn turn(taker);
+            mult = g->run->state().character.build.supply_take_mult;
+        }
+        c.taking = true;
+        c.taker = taker;
+        c.placeAt = 0.0;
+        c.take = {now, supply::TakeSeconds(cfg.take_seconds, mult), {p[0], p[1], p[2]}, hp->hp};
+        RM_LOGI("supply: seat %d breaks their crate: stand still %.2f s", taker, c.take.seconds);
+        return true;
+    }
+    return false;
+}
+
+void DriveSupplyCrates(double now) {
+    rm::RunController& run = *g->run;
+    const auto& cfg = g->content->economy().supply_crates;
+    if (OnlineArenaOwnsMatch() || IsOnlineMercenaries()) {
+        ClearSupplyCrates("an online match");
+        g_supply.key = ~0ull;
+        if (cfg.enabled && g->match.inMatch && g_supply.onlineLogged != g->matchGeneration) {
+            g_supply.onlineLogged = g->matchGeneration;
+            RM_LOGI("supply crates: an online match: left out (solo and split screen only)");
+        }
+        return;
+    }
+    const rm::Director* director = run.director();
+    const bool arena = cfg.enabled && world::Available() && g->match.inMatch && run.HasActiveRun() &&
+                       run.phase() == rm::Phase::ArenaActive && director != nullptr;
+    const std::uint64_t key =
+        arena ? (static_cast<std::uint64_t>(g->matchGeneration) << 8) | static_cast<std::uint64_t>(run.state().arena_index) : ~0ull;
+    if (key != g_supply.key) {
+        ClearSupplyCrates(arena ? "a new arena" : "the arena is over");
+        g_supply.key = key;
+        g_supply.generation = g->matchGeneration;
+        g_supply.noSpotLogged = false;
+        g_supply.fullLogged.fill(false);
+        if (arena) {
+            const bool boss = director->map().boss.has_value();
+            int lines = 0;
+            ForEachSeatTurn([&] { lines += run.HasPerkEffect(rm::EffectKind::SupplyCratesEverywhere) ? 1 : 0; });
+            if (boss || lines > 0) {
+                RM_LOGI("supply crates: arena %d: %s%s", run.state().arena_index, boss ? "a boss arena" : "",
+                        lines > 0 ? (boss ? ", Supply Line" : "Supply Line") : "");
+            }
+        }
+    }
+    if (!arena) return;
+    // The game's pause stops the clocks: the take, the waits.
+    if (GamePaused()) {
+        if (g_supply.pausedAt < 0.0) g_supply.pausedAt = now;
+        return;
+    }
+    if (g_supply.pausedAt >= 0.0) {
+        const double paused = now - g_supply.pausedAt;
+        g_supply.pausedAt = -1.0;
+        for (SupplyCrate& c : g_supply.crates) {
+            if (c.taking) c.take.started += paused;
+            if (c.placeAt > 0.0) c.placeAt += paused;
+        }
+        for (double& d : g_supply.drySince) {
+            if (d >= 0.0) d += paused;
+        }
+    }
+    const bool boss = director->map().boss.has_value();
+    // Each player: dry long enough with no crate of theirs, a crate drops at a free chest spot a walk away.
+    ForEachSeatTurn([&] {
+        const int seat = std::clamp(g_adapterSeat, 0, 3);
+        double& since = g_supply.drySince[static_cast<std::size_t>(seat)];
+        const bool here = supply::CratesHere(cfg.enabled, boss, run.HasPerkEffect(rm::EffectKind::SupplyCratesEverywhere), false);
+        const bool has = std::any_of(g_supply.crates.begin(), g_supply.crates.end(), [&](const SupplyCrate& c) { return c.seat == seat; });
+        const std::uintptr_t player = engine::LocalPlayer();
+        const auto hp = player ? engine::ReadHp(player) : std::nullopt;
+        bool room = false;
+        if (!here || has || !player || !hp || hp->hp <= 0 || !SupplyDry(&room)) {
+            since = -1.0;
+            return;
+        }
+        if (!room) {  // the rounds would only go to the storage, crate after crate
+            since = -1.0;
+            if (!g_supply.fullLogged[static_cast<std::size_t>(seat)]) {
+                g_supply.fullLogged[static_cast<std::size_t>(seat)] = true;
+                RM_LOGI("supply: seat %d is dry with a full grid: no crate until a cell is free", seat);
+            }
+            return;
+        }
+        if (since < 0.0) {
+            since = now;
+            return;
+        }
+        if (now - since < cfg.wait_seconds) return;
+        since = -1.0;
+        float at[3] = {};
+        UnitPosition(player, at);
+        const auto& spots = director->map().chests;
+        std::vector<bool> taken(spots.size(), false);
+        for (std::size_t i = 0; i < spots.size(); ++i) {
+            for (const auto& chest : director->chests()) taken[i] = taken[i] || supply::Distance(spots[i], chest) < 1.0;
+            for (const SupplyCrate& c : g_supply.crates) taken[i] = taken[i] || supply::Distance(spots[i], c.spot) < 1.0;
+        }
+        const supply::Point from = {at[0], at[1], at[2]};
+        const auto pick = supply::PickSpot(spots, taken, from, cfg.min_distance, cfg.max_distance, SupplyRoll());
+        if (!pick) {
+            if (!g_supply.noSpotLogged) {
+                g_supply.noSpotLogged = true;
+                RM_LOGW("supply: seat %d is dry, but no chest spot of the map is free (%zu spots, %zu chests)", seat, spots.size(),
+                        director->chests().size());
+            }
+            return;
+        }
+        SupplyCrate crate;
+        crate.seat = seat;
+        crate.spot = spots[*pick];
+        crate.placeAt = now;
+        g_supply.crates.push_back(crate);
+        RM_LOGI("supply: seat %d is dry; a crate at chest spot %zu of %zu, %.0f m away", seat, *pick, spots.size(),
+                supply::Distance(from, crate.spot) / 100.0);
+    });
+    // The crates that are to stand (new, or back after a cancelled take); one that never stands is given up (the player gets
+    // another, at a spot drawn again).
+    for (auto it = g_supply.crates.begin(); it != g_supply.crates.end();) {
+        SupplyCrate& c = *it;
+        if (c.unit || c.taking || c.placeAt <= 0.0 || now < c.placeAt) {
+            ++it;
+            continue;
+        }
+        const float pos[3] = {static_cast<float>(c.spot[0]), static_cast<float>(c.spot[1]), static_cast<float>(c.spot[2])};
+        c.unit = world::PlaceChest(pos, 30);
+        if (c.unit) {
+            c.placeAt = 0.0;
+            c.failures = 0;
+            c.stood = true;
+            RM_LOGI("supply: seat %d's crate stands at %.0f %.0f %.0f -> %08X", c.seat, pos[0], pos[1], pos[2], static_cast<unsigned>(c.unit));
+            ++it;
+            continue;
+        }
+        if (++c.failures >= kSupplyTries) {
+            RM_LOGW("supply: seat %d's crate never stood at %.0f %.0f %.0f (%d tries); given up", c.seat, pos[0], pos[1], pos[2], c.failures);
+            it = g_supply.crates.erase(it);
+            continue;
+        }
+        c.placeAt = now + 2.5;
+        if (c.failures == 1) RM_LOGW("supply: seat %d's crate was not placed at %.0f %.0f %.0f; trying again", c.seat, pos[0], pos[1], pos[2]);
+        ++it;
+    }
+    // The takes: standing still to the end gives the rounds; a step away, a hit or going down puts the crate back.
+    for (auto it = g_supply.crates.begin(); it != g_supply.crates.end();) {
+        SupplyCrate& c = *it;
+        if (!c.taking) {
+            ++it;
+            continue;
+        }
+        const std::uintptr_t player = engine::HumanPlayerInSlot(c.taker);
+        const auto hp = player ? engine::ReadHp(player) : std::nullopt;
+        float p[3] = {};
+        if (player) UnitPosition(player, p);
+        const int health = hp ? hp->hp : 0;
+        const supply::Step step = supply::StepTake(c.take, now, {p[0], p[1], p[2]}, health, cfg.still_radius);
+        if (step == supply::Step::Running) {
+            c.take.hp = health;  // a heal meanwhile is the new mark
+            ++it;
+            continue;
+        }
+        if (step == supply::Step::Done) {
+            const int taker = c.taker;
+            it = g_supply.crates.erase(it);
+            GiveSupplyCrate(taker);
+            continue;
+        }
+        c.taking = false;
+        c.placeAt = now + 2.5;
+        RM_LOGI("supply: seat %d's take cancelled (%s) after %.1f s; the crate stands again", c.taker, supply::StepName(step),
+                now - c.take.started);
+        ++it;
+    }
+}
+
 // The starting guns a supply perk's gun of their kind replaced (g_startGunSwaps): once the new gun is in the grid
 // the hands take it, and the old one goes once it is out of them (the game hangs when a record it holds goes).
 // Given up after 20 s (the new gun never came: no room, not loaded).
@@ -19017,15 +19769,22 @@ online_specials::Move SpecialsMoveOf(const std::string& kind) {
     if (kind == "tornado") return Move::Tornado;
     if (kind == "surge") return Move::Surge;
     if (kind == "eruption") return Move::Eruption;
+    if (kind == "arm_dance") return Move::ArmDance;
+    if (kind == "leap") return Move::Leap;
     if (kind == "dual_smg") return Move::Smg;
     if (kind == "backup") return Move::Cover;
     if (kind == "arm_sweep") return Move::ArmSweep;
+    if (kind == "haymaker" || kind == "sweep_flip" || kind == "cobra_chain" || kind == "max_straight" || kind == "disco_spin" ||
+        kind == "scout_mark" || kind == "demolition" || kind == "field_surgery" || kind == "lucky_break" || kind == "assassin_mark" ||
+        kind == "umbrella_strike" || kind == "overcharge" || kind == "g_surge") {
+        return Move::Skill;  // the character skills (2026-12-10)
+    }
     return Move::Other;
 }
 const char* SpecialsMoveName(online_specials::Move move) {
     static const char* const kNames[] = {"special", "dash", "lunge", "burst", "flip", "dodge", "transformation", "strike", "smg", "cover",
                                          "big heal", "end it", "lash", "javelin", "slam", "tornado", "surge", "eruption", "arm sweep",
-                                         "vampiric heal"};
+                                         "vampiric heal", "arm dance", "leap", "skill"};
     const auto i = static_cast<std::size_t>(move);
     return i < std::size(kNames) ? kNames[i] : "special";
 }
@@ -19082,6 +19841,18 @@ std::string QueueOnlineSpecialHit(std::uintptr_t enemy, int damage, int reaction
 }
 
 void VampiricHit(std::uintptr_t attacker, double taken);  // with the elites, below
+
+// Thrown (the Uroboros Wesker Oomph workshop, 2026-12-10, "thrown": "every move throws the enemies it kills: 5 to 10 m from a
+// slam or eruption, along the line from a javelin, and 20 m and more from the arm dance"): a body his form's hit killed flies
+// away from him (ThrowBody, with his moves below), and a big one it did not kill is knocked down (a Majini's blow-away;
+// another class, which has no tested reaction, held kUroKnockdownHold).
+struct ThrowReach {
+    float least, most;  // metres
+};
+constexpr ThrowReach kThrowNear{5.0f, 10.0f}, kThrowDance{20.0f, 26.0f};
+constexpr double kUroKnockdownHold = 0.7;
+void ThrowBody(std::uintptr_t enemy, const float from[3], ThrowReach reach, double now);  // below
+bool BigFormTarget(std::uintptr_t enemy);                                                // below
 
 // The host's: the charms in the guest's grid that the online run plays (seat 1's kill stacks), then the guest's next
 // uses, each once: its hits on the host's own enemies (a killing one blown away first), seat 1's credit for the kills.
@@ -19147,7 +19918,19 @@ void ApplyGuestSpecials(online_run::HostSession& session, double now) {
                 continue;
             }
             const int reaction = OnlineSpecialReaction(hit.reaction);
-            if (!lethal && reaction >= 0 && engine::StartAction(*unit, reaction, ReactionClass(reaction))) ++reacted;
+            const bool reacts = !lethal && reaction >= 0 && engine::StartAction(*unit, reaction, ReactionClass(reaction));
+            if (reacts) ++reacted;
+            // His Uroboros form's (the Uroboros Wesker Oomph workshop, 2026-12-10): its kills thrown from where the guest stands
+            // (the arm dance's 20 m and more), its big ones that live and have no reaction knocked down (held).
+            if (online_specials::FormMove(use.move)) {
+                if (lethal) {
+                    float from[3] = {};
+                    if (const auto guest = combat.context.actors[1].object) UnitPosition(guest, from);
+                    ThrowBody(*unit, from, use.move == online_specials::Move::ArmDance ? kThrowDance : kThrowNear, now);
+                } else if (!reacts && BigFormTarget(*unit)) {
+                    HoldStill(*unit, now + kUroKnockdownHold, "the guest's Uroboros knockdown");
+                }
+            }
             g_onlineSpecialCredit[*unit] = {1, now};
             if (use.move == online_specials::Move::ArmSweep) g_meleeSpecialVictims[*unit] = now;  // Krauser's arrows back
             combat.personal[1].Damage(std::min(damage, hp->hp), now);
@@ -19169,9 +19952,10 @@ void ApplyGuestSpecials(online_run::HostSession& session, double now) {
             session.WithSeatRun(1, [&](rm::RunController& run) {
                 const rm::CharmDef* c = run.TransformCharm();
                 const rm::FormMove* end = c ? c->transform.MoveOn(2) : nullptr;
-                const double length = use.move == online_specials::Move::End ? (end ? end->move.duration_seconds : 0.0)
-                                                                             : (c ? c->transform.special.duration_seconds : 0.0);
-                run.MirrorTransformation(use.stacks, now + length);
+                const bool starts = use.move == online_specials::Move::Transform;
+                const double length = !starts ? (end ? end->move.duration_seconds : 0.0) : (c ? c->transform.special.duration_seconds : 0.0);
+                // A transformation's start: the seat's kills feed its held window as they feed the guest's form (2026-12-10).
+                run.MirrorTransformation(use.stacks, now + length, starts ? now : -1.0);
             });
             results += " stacks " + std::to_string(use.stacks);
         }
@@ -19187,6 +19971,8 @@ void ApplyGuestSpecials(online_run::HostSession& session, double now) {
             const auto healed = session.Healed(1, heal);
             results = healed && healed->high_tier ? " its window opens" : " no window (not a big heal here)";
         }
+        // The guest's character skill (2026-12-10): its charge spent on its seat, and what it does here.
+        if (use.move == online_specials::Move::Skill && use.stacks == 1) results += HostAppliesGuestSkill(session, use, now);
         // Those its hits threw or staggered (2026-11-30: "the burst doesn't do anything": the host's log says what reacted).
         if (reacted) results = " " + std::to_string(reacted) + " reacting;" + results;
         netprobe::GuestSpecialApplied(epoch, use.revision);
@@ -19218,7 +20004,7 @@ void DriveOnlineSpecials(double now) {
     const bool was = shadow->phase() == rm::Phase::ArenaActive;
     const int number = std::max(1, g->onlineWave.arenaNumber);
     if (active != was || shadow->state().arena_index != number) {
-        const auto mirrored = shadow->MirrorOnlineArena(number, active);
+        const auto mirrored = shadow->MirrorOnlineArena(number, active, now);  // a form ends with its arena
         if (active != was) {
             RM_LOGI("online specials: the guest's arena %d %s%s", number, active ? "on: its specials ready" : "over",
                     mirrored.ok() ? "" : (" (" + mirrored.message + ")").c_str());
@@ -19229,6 +20015,21 @@ void DriveOnlineSpecials(double now) {
         gs.out.Reset(arena.snapshot.epoch);
         gs.waitingSince = -1.0;
         gs.warned = false;
+        ForgetPartnerHeals();  // a new arena: the host's Field Surgery count starts again from 0
+    }
+    // Kills feed his form (the Uroboros Wesker Oomph workshop, 2026-12-10, "kills feed it"): the kills the host credits this
+    // seat (its count for the arena), each new one half a second more on the shadow's transformation.
+    {
+        const auto kills = static_cast<std::int64_t>(hud->seats[1].creditedKills);
+        if (gs.lastKills >= 0 && kills > gs.lastKills) {
+            const double added = shadow->FeedTransformation(now, static_cast<int>(std::min<std::int64_t>(kills - gs.lastKills, 50)));
+            static int told = 0;
+            if (added > 0.0 && told++ < 20) {
+                RM_LOGI("online specials: %lld new kills of this seat feed Uroboros %.1f s (%.1f s left)", static_cast<long long>(kills - gs.lastKills),
+                        added, shadow->TransformedLeft(now));
+            }
+        }
+        gs.lastKills = kills;
     }
     if (hud->specials) {
         const int stacks = hud->specials->stacks[1];
@@ -19240,6 +20041,7 @@ void DriveOnlineSpecials(double now) {
         }
         const auto waiting = gs.out.count;
         gs.out.Acknowledged(hud->specials->guestAck);
+        if (hud->skills) GuestMirrorsSkill(*shadow, *hud->skills, now);  // the character skill as the host counts it
         if (gs.out.count < waiting) {
             static int told = 0;
             if (told++ < 40) RM_LOGI("online specials: the host applied up to use %u after %.2f s", hud->specials->guestAck,
@@ -19261,6 +20063,7 @@ void DriveOnlineSpecials(double now) {
             const std::size_t fresh = gs.out.sealed;  // the uses from here on go out for the first time
             auto message = gs.out.Build(carried);
             message.look = look;
+            OnlineGuestBossSight(message.bossSeen, message.bossId);  // real bosses online: what this PC sees of the boss
             if (netprobe::SendSpecials(message)) {
                 gs.lastSent = now;
                 gs.lastLook = look;
@@ -19604,6 +20407,7 @@ double StreamMultiplier(std::uintptr_t enemy, double now) {
     }
     ctx.target_frozen = StatusActive(enemy, now, &ElementStatus::frozenUntil);
     ctx.target_poisoned = PoisonedNow(enemy, now);
+    ctx.target_marked = SkillMarked(enemy, now);  // Sheva's Scout's Mark
     return g->run->ComputeOutgoingMultiplier(ctx).multiplier;  // its procs: the stream's elements below
 }
 
@@ -20890,6 +21694,7 @@ struct EliteState {
     std::uint16_t netId = 0;     // its network id (read when registered; a copy's is the heartbeat's)
     std::uint8_t health255 = 0;  // a copy: its health as the host last read it (255ths) ...
     std::uint8_t armor255 = 0;   // ... and an armored one's armor left
+    double markedAt = 0.0;       // when it was marked (its death's line says how long it lived: the 9 Dec tester logs)
 };
 std::map<std::uintptr_t, EliteState> g_elites;
 
@@ -20947,6 +21752,7 @@ std::array<float, 3> TintRgb(const std::string& kind) {
     if (kind == "elite_regenerating") return {0.7f, 1.35f, 0.72f};
     if (kind == "elite_vampiric") return {1.35f, 0.55f, 0.8f};
     if (kind == "elite_volatile") return {1.4f, 0.68f, 0.45f};
+    if (kind == "marked") return {1.55f, 1.25f, 0.45f};  // Sheva's Scout's Mark (2026-12-10): gold
     return {1.0f, 1.0f, 1.0f};
 }
 
@@ -21013,6 +21819,10 @@ void DriveEnemyTints(double now) {
         if (!on || e.hp <= 0) continue;
         std::string kind;
         const auto st = g_elementStatus.find(e.object);
+        if (SkillMarked(e.object, now)) {  // Sheva's Scout's Mark over anything else while it lasts (this PC's marks)
+            want[e.object] = "marked";
+            continue;
+        }
         if (hud) {
             const auto it = remote.find(static_cast<std::uint16_t>(ReadOr<std::uint32_t>(e.object + 0xD80, 0) & 0xFFFFu));
             if (it != remote.end()) {
@@ -21073,9 +21883,13 @@ void RegisterElite(std::uintptr_t unit, const std::string& element, double now, 
     st.nextShock = now + el.shock_every * 0.5;
     st.lastHurt = now;
     st.remote = remote;
+    st.markedAt = now;
     st.netId = static_cast<std::uint16_t>(ReadOr<std::uint32_t>(unit + 0xD80, 0) & 0xFFFFu);
+    // A copy's `health` is the host's share from the heartbeat (255ths), as its tag shows it (online_elites::ShownHealth).
+    if (remote) st.health255 = static_cast<std::uint8_t>(std::clamp(health, 0, 255));
     UnitPosition(unit, st.at);
     const char* side = remote ? ", the host's (its copy here)" : "";
+    const std::string healthText = remote ? std::to_string(health) + "/255 of the host's" : std::to_string(health);
     if (IsEliteAffix(element)) {
         // A mini-boss: its affix, its size (uCoord's scale; a copy's too, so both machines show it alike), its armor from the
         // health it will have (a copy's armor is the host's, from the heartbeat).
@@ -21097,9 +21911,9 @@ void RegisterElite(std::uintptr_t unit, const std::string& element, double now, 
         }
         g_elites[unit] = st;
         g->toasts.Push(std::string("MINI-BOSS: ") + AffixTitle(element) + ", " + AffixHint(element) + (el.key ? ". A key on its kill." : "."));
-        RM_LOGI("elites: %s %08X is a mini-boss (%s)%s, health %d, scale %.2f (its own %.2f), armor %.0f, enemy %u", engine::ClassName(unit).c_str(),
-                static_cast<unsigned>(unit), element.c_str(), side, health, sane ? own[0] * el.scale : -1.0, sane ? own[0] : -1.0, st.armorMax,
-                static_cast<unsigned>(st.netId));
+        RM_LOGI("elites: %s %08X is a mini-boss (%s)%s, health %s, scale %.2f (its own %.2f), armor %.0f, enemy %u", engine::ClassName(unit).c_str(),
+                static_cast<unsigned>(unit), element.c_str(), side, healthText.c_str(), sane ? own[0] * el.scale : -1.0, sane ? own[0] : -1.0,
+                st.armorMax, static_cast<unsigned>(st.netId));
         return;
     }
     st.element = element;
@@ -21411,7 +22225,17 @@ void DriveElites(double now) {
                 e.nextCloudTick = now + 0.5;
             }
             if (hp && (e.element == "toxic" || e.element == "explosive")) PlayEliteLook(e.element, unit);  // its warning
-            RM_LOGI("elites: the %s elite %08X is dead", e.affix.empty() ? e.element.c_str() : e.affix.c_str(), static_cast<unsigned>(unit));
+            // How long it lived, where it last stood and its last action (the 9 Dec tester logs: a regenerating mini-boss died
+            // 2.3 s after it was made with no hit logged on either PC, so its death's cause could not be read).
+            float atNow[3] = {e.at[0], e.at[1], e.at[2]};
+            if (hp) UnitPosition(unit, atNow);
+            const std::string whose = e.remote ? "its copy here; the host's health last heard " + std::to_string(e.health255) + "/255"
+                                               : std::string("this machine's own");
+            const std::string action = hp ? engine::CurrentActionName(unit) : std::string("(no unit)");
+            RM_LOGI("elites: the %s elite %08X is dead (%s), %.1f s after it was marked, at %.0f %.0f %.0f (last standing %.0f %.0f %.0f), "
+                    "health %d/%d, action %s",
+                    e.affix.empty() ? e.element.c_str() : e.affix.c_str(), static_cast<unsigned>(unit), whose.c_str(), now - e.markedAt,
+                    atNow[0], atNow[1], atNow[2], e.at[0], e.at[1], e.at[2], hp ? hp->hp : -1, hp ? hp->max : -1, action.c_str());
         }
         if (e.element == "explosive" && !e.blasted && now - e.diedAt >= el.blast_delay) {
             e.blasted = true;
@@ -21492,7 +22316,8 @@ void DriveGuestElites(double now) {
         if (unit == here.end()) continue;  // not here yet
         auto it = g_elites.find(unit->second);
         if (it == g_elites.end()) {
-            RegisterElite(unit->second, std::string(online_elites::NameOf(h.kind)), now, 0, true);
+            // The host's share as its health (the 9 Dec tester logs had a literal 0 here: "health 0" for every copy).
+            RegisterElite(unit->second, std::string(online_elites::NameOf(h.kind)), now, h.health, true);
             it = g_elites.find(unit->second);
             if (it == g_elites.end()) continue;
         }
@@ -22174,30 +22999,25 @@ Partner g_partner;
 // Josh's backup (the user, 2026-11-11: "while the partner is out it should give you your ammo and not
 // your partners weapons ammo"): the game drops ammo for the partner's guns too. While the partner the
 // mod added is in this match, ammo none of the player's guns takes is picked up as ammo for the gun
-// in hand (else for the first gun in the grid that takes any). 0: kept as it is.
+// in hand (else for the first gun in the grid that takes any). Online too (2026-12-10): there the game
+// drops for the guns its copy of the other player holds, their costume's own loadout and not the run's
+// (online_drops.h; DriveOnlineDrops sets the rule for each online arena). 0: kept as it is.
 std::uint32_t PartnerAmmoSwap(std::uint32_t id) {
-    if (!g_partner.unit || g_partner.generation != g->matchGeneration || !g->match.inMatch) return 0;
+    const bool partnerOut = g_partner.unit && g_partner.generation == g->matchGeneration && g->match.inMatch;
+    if (!partnerOut && !OnlineArenaOwnsMatch()) return 0;
     static constexpr std::uint32_t kLauncherRounds[] = {0x0206, 0x0207, 0x0208, 0x020E, 0x020F, 0x0210};
-    std::set<std::uint32_t> own;
-    std::uint32_t first = 0;
+    std::vector<std::uint32_t> takes;  // each gun's ammo, in grid order
     for (const GridCell& c : ReadGrid()) {
         if (!c.record || ItemStackMax(c.id) != 0) continue;  // guns only
-        std::vector<std::uint32_t> takes;
         if (c.id == kItemGrenadeLauncher) {
-            takes.assign(std::begin(kLauncherRounds), std::end(kLauncherRounds));  // any round it can load
+            takes.insert(takes.end(), std::begin(kLauncherRounds), std::end(kLauncherRounds));  // any round it can load
         } else if (c.id != 0x010D) {  // the rocket launcher takes none
             if (const rm::WeaponBaseDef* w = WeaponForItem(c.id)) {
                 if (const std::uint32_t a = AmmoItemFor(w->category)) takes.push_back(a);
             }
         }
-        for (const std::uint32_t a : takes) {
-            own.insert(a);
-            if (first == 0) first = a;
-        }
     }
-    if (own.empty() || own.count(id)) return 0;
-    const std::uint32_t held = HeldAmmoItem();
-    return held != 0 && own.count(held) ? held : first;
+    return online_drops::OwnAmmo(id, takes, HeldAmmoItem());
 }
 
 constexpr double kPartnerPlaceAfter = 0.5;  // seconds: his setup puts him at the slot's own start first
@@ -22606,6 +23426,9 @@ void DriveStops(double now) {
 // that reached the game for the backup Sheva (or a stage's own partner) left the screen on her for good. Each tick of a
 // run's match: a computer player down, the player standing, a viewport on the fallen one's camera: the death camera's marks
 // cleared and the player's own camera handed back. What the screen held is logged once a match.
+// Online (2026-12-09 tester logs: a Chainsaw Majini's head cut on the host's Wesker left both PCs on his camera for the
+// rest of the arena): the partner's player (control 2) as well, should a death event still reach the game for it
+// (hooks_combat.cpp DeathEventDetour holds them back now).
 void DriveFallenPartnerCamera() {
     static int match = -1;
     static int fixes = 0;  // this match's
@@ -22613,7 +23436,8 @@ void DriveFallenPartnerCamera() {
         match = g->matchGeneration;
         fixes = 0;
     }
-    if (!g->match.inMatch || !g->run->HasActiveRun() || !engine::Caps().partnerCamera) return;
+    const bool online = g->match.inMatch && OnlineArenaOwnsMatch();
+    if (!g->match.inMatch || !(g->run->HasActiveRun() || online) || !engine::Caps().partnerCamera) return;
     const auto local = engine::LocalPlayer();
     const auto mine = local ? engine::ReadHp(local) : std::nullopt;
     const auto dead = [](std::uintptr_t player, int hp) {
@@ -22624,7 +23448,7 @@ void DriveFallenPartnerCamera() {
     const auto cameras = ReadOr<std::uintptr_t>(re5::addr::kSCameraInstance, 0);
     if (!ownCamera || !cameras) return;
     for (const auto& p : engine::ReadPlayers().players) {
-        if (!p.object || p.object == local || p.control != 1 || !dead(p.object, p.hp.hp)) continue;
+        if (!p.object || p.object == local || !(p.control == 1 || (online && p.control == 2)) || !dead(p.object, p.hp.hp)) continue;
         const std::uintptr_t hers = ReadOr<std::uintptr_t>(p.object + re5::off::kPlayerCamera, 0);
         if (!hers || hers == ownCamera) continue;
         int shown = 0;
@@ -22637,9 +23461,9 @@ void DriveFallenPartnerCamera() {
         const auto app = ReadOr<std::uintptr_t>(re5::addr::kGameRoot, 0);
         // The first time a match, and once more if the game keeps putting it back (a second later at 60 frames a second).
         if (++fixes == 1 || fixes == 60) {
-            RM_LOGI("partner: %d viewport(s) on the fallen %s's camera %08X (number %d, %s; death camera %d for player %d, app flags %08X, "
+            RM_LOGI("partner: %d viewport(s) on the fallen %s%s's camera %08X (number %d, %s; death camera %d for player %d, app flags %08X, "
                     "event word %08X); the player's camera %08X back (%d time(s) this match)",
-                    shown, engine::ClassName(p.object).c_str(), static_cast<unsigned>(hers), p.number,
+                    shown, p.control == 2 ? "online partner " : "", engine::ClassName(p.object).c_str(), static_cast<unsigned>(hers), p.number,
                     engine::CurrentActionName(p.object).c_str(), deathCamera,
                     ReadOr<std::int32_t>(cameras + re5::off::kSCameraDeathPlayer, -1),
                     app ? ReadOr<std::uint32_t>(app + re5::off::kAppFlags, 0) : 0u,
@@ -22701,7 +23525,98 @@ struct BossStep {
     int fx = -1;                 // Uroboros: the boss's own effect for the action (effect\efl\em\em82\em82NN) as it begins
     int fx2 = -1;                // ... and a second one
     float until = 1.0f;          // the share of the motion at which the step ends (the lash cut once the mass is back)
+    bool armNml = false;         // Uroboros: `arm` is in the arm's own list em8c_nml (kUroArmNml), not em8c_atk (the leap's)
 };
+
+// ---- The character skills' chains (configs/skills.json; the Character Skills workshop, 2026-12-10) -----------------------
+// Chris's One-Two Haymaker, Jill's Sweep and Flip, RE4 Wesker's Cobra Chain, Josh's Maximum Straight and Excella's Disco Spin:
+// the character's own melee motions (their action list, in memory with them) played in a row under the hold, as the
+// borrowed boss moves are (StartBossMove). The motion ids are 0x09 + the list's number (the community's move lists, kept
+// in research/re5-modding-tools.md's notes); each blow lands where its limb reaches furthest from the hips, read off the
+// motions offline (scratch script reach.py over the stick-figure reader scripts/motion_sheet.py): Chris's Straight 0x12 at
+// 25 percent, Hook 0x0A 23, Haymaker 0x0F 57; Jill's Sweep Kick 0x0C 45, Flip Kick 0x0D 22; Wesker's Cobra Strike 0x12 24,
+// Jaguar Kick 0x11 28, Panther Fang 0x0A 30; Josh's Maximum Straight 0x16 26 (Reunion Josh's list, uPl04JoshCos2.arc,
+// loaded with a Josh run; his own list is Chris's, so without it Chris's straight); Excella's Disco Spin 0x0E 48. The first
+// blows are cut once they have landed, so the chain flows.
+constexpr const char* kChrisAction = "pawn\\pl\\pl00\\motion\\pl00action";        // Chris's, and Josh's own (the same moves)
+constexpr const char* kJillAction = "pawn\\pl\\pl01\\motion\\pl02action";
+constexpr const char* kWeskerAction = "pawn\\pl\\pl00\\motion\\pl03action";
+constexpr const char* kJoshReunionAction = "pawn\\pl\\pl00\\motion\\pl04action";  // in uPl04JoshCos2.arc
+constexpr const char* kExcellaAction = "pawn\\pl\\pl01\\motion\\pl05action";
+constexpr const char* kJoshReunionArchive = "uPl04JoshCos2";
+struct SkillStrike {
+    float reach;          // how far ahead it reaches (cm)
+    float cone;           // the cos of its half angle ahead; -1 all around
+    int most;             // enemies at most, the nearest first
+    int reaction;         // a Majini it does not kill (re5::off::kEm10Dmg*); a boss none (R5: full damage, no reaction)
+    float share;          // of the skill's power
+    float behind = 0.0f;  // also anyone this close, whichever side (the haymaker's swing)
+};
+struct SkillChain {
+    const char* kind;            // the special's kind and the move's name (BossSteps, wesker::Move)
+    const char* archive;         // a borrowed list's archive (loaded with the run); nullptr: the character's own list
+    std::vector<BossStep> steps;
+    std::vector<SkillStrike> strikes;  // one a step
+    std::vector<float> frames;         // each motion's frames (read offline): its length before it plays, and without it
+};
+const std::vector<SkillChain>& SkillChains() {
+    constexpr int kHead = re5::off::kEm10DmgHead, kFly = re5::off::kEm10DmgFlyoff;
+    static const std::vector<SkillChain> chains = {
+        {"haymaker", nullptr,
+         {{0x12, 1.4f, kChrisAction, -1, 0, 0.25f, -1, -1, 0.55f}, {0x0A, 1.4f, kChrisAction, -1, 0, 0.23f, -1, -1, 0.55f},
+          {0x0F, 1.3f, kChrisAction, -1, 0, 0.57f}},
+         {{260.0f, 0.7f, 2, kHead, 0.5f}, {260.0f, 0.7f, 2, kHead, 0.5f}, {300.0f, 0.5f, 4, kFly, 1.0f, 150.0f}},
+         {110.0f, 86.0f, 155.0f}},
+        {"sweep_flip", nullptr,
+         {{0x0C, 1.3f, kJillAction, -1, 0, 0.45f, -1, -1, 0.75f}, {0x0D, 1.3f, kJillAction, -1, 0, 0.22f, -1, -1, 0.9f}},
+         {{300.0f, 0.5f, 4, kFly, 0.6f}, {260.0f, 0.7f, 1, kFly, 1.0f}},
+         {111.0f, 164.0f}},
+        {"cobra_chain", nullptr,
+         {{0x12, 1.4f, kWeskerAction, -1, 0, 0.24f, -1, -1, 0.55f}, {0x11, 1.4f, kWeskerAction, -1, 0, 0.28f, -1, -1, 0.6f},
+          {0x0A, 1.4f, kWeskerAction, -1, 0, 0.30f}},
+         {{260.0f, 0.7f, 2, kHead, 0.6f}, {260.0f, 0.7f, 2, kHead, 0.6f}, {280.0f, 0.6f, 3, kFly, 1.0f}},
+         {104.0f, 106.0f, 96.0f}},
+        {"max_straight", kJoshReunionArchive, {{0x16, 1.2f, kJoshReunionAction, -1, 0, 0.26f}}, {{320.0f, 0.6f, 3, kFly, 1.0f}}, {120.0f}},
+        {"max_straight_own", nullptr, {{0x12, 1.2f, kChrisAction, -1, 0, 0.25f}}, {{320.0f, 0.6f, 3, kFly, 1.0f}}, {110.0f}},
+        {"disco_spin", nullptr, {{0x0E, 1.3f, kExcellaAction, -1, 0, 0.48f}}, {{300.0f, -1.0f, 8, kFly, 1.0f}}, {141.0f}},
+    };
+    return chains;
+}
+const SkillChain* SkillChainOf(std::string_view kind) {
+    for (const SkillChain& c : SkillChains()) {
+        if (kind == c.kind) return &c;
+    }
+    return nullptr;
+}
+// The archive a skin's skill chain borrows its list from (nullptr: the character's own, or no chain).
+const char* SkillChainArchiveOf(const rm::SkinBuild& b) {
+    if (b.skill_slot < 0) return nullptr;
+    const SkillChain* c = SkillChainOf(b.Special(b.skill_slot).kind);
+    return c != nullptr ? c->archive : nullptr;
+}
+// For the preloads (UpdatePreloads): the run's skin's (before it starts, the skin picked) or the online partner's (this PC
+// plays the partner's chain on its copy of them).
+const char* SkillArchiveForRun() {
+    rm::RunController& run = *g->run;
+    if (run.HasActiveRun()) {
+        if (const char* a = SkillChainArchiveOf(run.state().character.build)) return a;
+    } else if (const rm::SkinDef* chosen = StartingSkinDef(run)) {
+        if (const char* a = SkillChainArchiveOf(chosen->build)) return a;
+    }
+    if (!g->content || !((g->onlineMenuMode >= 1 && g->onlineMenuMode <= 6) || OnlineArenaOwnsMatch())) return nullptr;
+    const OnlinePick pick = OnlinePartnerPick();
+    const rm::CharacterDef* c = pick.skin.empty() ? nullptr : g->content->FindCharacter(pick.character);
+    const rm::SkinDef* skin = c != nullptr ? rm::FindSkin(*c, pick.skin) : nullptr;
+    return skin != nullptr ? SkillChainArchiveOf(skin->build) : nullptr;
+}
+// Its length as played: each motion to its cut, at its rate.
+double SkillChainSeconds(const SkillChain& c) {
+    double t = 0.0;
+    for (std::size_t i = 0; i < c.steps.size() && i < c.frames.size(); ++i) {
+        t += c.frames[i] * std::min(1.0f, c.steps[i].until) / 60.0 / c.steps[i].speed;
+    }
+    return t;
+}
 // Uroboros Wesker's own parts (uEm82.arc, uEm8c.arc; research/re5-engine-map.md "Uroboros Wesker on the player"): his
 // body (em8200: Wesker's rig without the right arm, its bone 237 at that shoulder), his arm (em8c00, the mass the boss
 // attaches to his root as a unit of its own, uEm8c) and their motion lists. The boss's actions play them in pairs (their
@@ -22714,6 +23629,7 @@ constexpr const char* kUroArchiveArm = "uEm8c";
 constexpr const char* kUroBodyModel = "pawn\\em\\em82\\model\\em8200";
 constexpr const char* kUroArmModel = "pawn\\em\\em8c\\model\\em8c00";
 constexpr const char* kUroBodyAtk = "pawn\\em\\em82\\motion\\em82atk";
+constexpr const char* kUroBodyNml = "pawn\\em\\em82\\motion\\em82nml";  // his own moves: the jump and its landing (the leap)
 constexpr const char* kUroArmAtk = "pawn\\em\\em8c\\motion\\em8c_atk";
 constexpr const char* kUroArmNml = "pawn\\em\\em8c\\motion\\em8c_nml";
 constexpr int kUroArmWait = 0x00;
@@ -22775,6 +23691,20 @@ const std::vector<BossStep>* BossSteps(const std::string& move) {
     static const std::vector<BossStep> eruption = {{0x01, 1.8f, kUroBodyAtk, 0x01, 0, 0.0f, 0x0A},
                                                    {0x07, 1.8f, kUroBodyAtk, 0x0B, 0, 0.45f, 0x33}};
     static const std::vector<BossStep> javelin = {{0x00, 2.2f, kUroBodyAtk, 0x00, 0, 0.55f, 0x26, 0x3D}};
+    // The Uroboros Wesker Oomph workshop (2026-12-10). The arm dance (the boss's ArmDancing, research/re5-engine-map.md
+    // "Uroboros Wesker's other attacks"; its stick figures): the opening, the mass reared back and whipped down far ahead
+    // (0x11 + 0x3D, the floor reached about 72 percent in, cut at 85), the full circular swing (0x14 + 0x40, behind him at
+    // 60 percent), the overhead chop (0x15 + 0x41, down ahead at 78 percent); three hits, about 2.6 s. Its finish (0x17, the
+    // mass pulled back in) is left to his stance.
+    static const std::vector<BossStep> armDance = {{0x11, 2.4f, kUroBodyAtk, 0x3D, 0, 0.72f, -1, -1, 0.85f},
+                                                   {0x14, 2.0f, kUroBodyAtk, 0x40, 0, 0.60f},
+                                                   {0x15, 1.4f, kUroBodyAtk, 0x41, 0, 0.78f}};
+    // The leap: the boss's long jump (em82nml 0x14, its root carrying him 12 m ahead and 1.7 m up, then down past his floor:
+    // cut at 58 percent, about 9.5 m on, back at his height) with the arm's jump (em8c_nml 0x02), then his landing (0x09 with
+    // the arm's 0x04; the boss's landing dust em8241 at his feet), where it lands. The game carries him along the root as it
+    // did the lash's 0.8 m (his logs, 2026-12-09); the mod stops him at the first wall (StepLeap).
+    static const std::vector<BossStep> leap = {{0x14, 1.3f, kUroBodyNml, 0x02, 0, 0.0f, -1, -1, 0.58f, true},
+                                               {0x09, 1.5f, kUroBodyNml, 0x04, 0, 0.08f, 0x41, -1, 0.80f, true}};
     static const std::vector<BossStep> transformPlain = {{0x72, 1.4f}, {0x73, 1.5f}, {0x75, 1.3f}};
     static const std::vector<BossStep> revertPlain = {{0x77, 1.6f}, {0x75, 1.4f}};
     static const std::vector<BossStep> strike = {{0xC8, 1.8f}};
@@ -22789,6 +23719,8 @@ const std::vector<BossStep>* BossSteps(const std::string& move) {
     if (move == "uroboros_tornado") return &tornado;
     if (move == "uroboros_surge") return &surge;
     if (move == "uroboros_eruption") return &eruption;
+    if (move == "uroboros_arm_dance") return &armDance;
+    if (move == "uroboros_leap") return &leap;
     if (move == "transform_plain") return &transformPlain;
     if (move == "uroboros_revert_plain") return &revertPlain;
     if (move == "uroboros_strike") return &strike;
@@ -22797,6 +23729,7 @@ const std::vector<BossStep>* BossSteps(const std::string& move) {
     if (move == "dash") return &dash;
     if (move == "lunge") return &knee;
     if (move == "burst") return &kick;
+    if (const SkillChain* chain = SkillChainOf(move)) return &chain->steps;  // the character skills' chains
     return nullptr;
 }
 // The step of the sweep during which her shots land (dual_smg).
@@ -22842,7 +23775,9 @@ const char* BossArchiveForRun() {
     if (source == nullptr || (!active && chosen == nullptr)) return nullptr;
     const rm::SkinBuild& build = active ? run.state().character.build : chosen->build;
     for (int slot = 0; slot < 2; ++slot) {
-        if (BossSteps(build.Special(slot).kind) != nullptr) return source->archive;
+        // A character skill's chain plays the character's own blows (SkillArchiveForRun loads Josh's): no boss for it.
+        const std::string& kind = build.Special(slot).kind;
+        if (SkillChainOf(kind) == nullptr && BossSteps(kind) != nullptr) return source->archive;
     }
     // Before the run (its first stage loads first) the character's trait may bring it (Krauser's Mutated Arm, 2026-11-30: his
     // first arenas had no thrust, "uEm80 not loaded").
@@ -22889,7 +23824,9 @@ void EndBossMove(std::uintptr_t local, const char* why) {
 bool StartBossMove(std::uintptr_t local, const std::string& move, double now) {
     const std::vector<BossStep>* steps = BossSteps(move);
     const BossMotionSource* source = BossSourceFor(SpecialsRun().state().character_id);
-    if (steps == nullptr || source == nullptr || !local) return false;
+    // A character skill's chain plays the character's own list (or one its run loads): no boss source needed.
+    const SkillChain* chain = SkillChainOf(move);
+    if (steps == nullptr || (source == nullptr && chain == nullptr) || !local) return false;
     auto refuse = [&](const std::string& why) {
         static std::map<std::string, int> said;
         if (said[move + why]++ < 2) RM_LOGI("special: no boss move for %s (%s)", move.c_str(), why.c_str());
@@ -22903,8 +23840,8 @@ bool StartBossMove(std::uintptr_t local, const std::string& move, double now) {
         formChanges = formChanges || s.form != 0;
         // Each step's list (the boss's, or Uroboros Wesker's body's), bound once.
         const char* path = s.list != nullptr ? s.list : source->list;
-        const char* archive = s.list != nullptr ? kUroArchiveBody : source->archive;
-        if (resources::Available() && !resources::ArchiveLoaded(archive)) return refuse(std::string(archive) + " not loaded");
+        const char* archive = chain != nullptr ? chain->archive : s.list != nullptr ? kUroArchiveBody : source->archive;
+        if (archive != nullptr && resources::Available() && !resources::ArchiveLoaded(archive)) return refuse(std::string(archive) + " not loaded");
         const std::uintptr_t list = engine::LoadedMotionList(path);
         if (!list) return refuse(std::string(path) + " not in memory");
         const int slot = engine::BindMotionList(local, list);
@@ -22923,7 +23860,8 @@ bool StartBossMove(std::uintptr_t local, const std::string& move, double now) {
         }
         // Uroboros Wesker's own motions (s.list) also animate his arm's bones (7..9, 24..39), which his body leaves to the
         // arm unit (41 of 60 on em8200, the user's run 2026-11-24 18:03: every strike and his end were refused).
-        if (share < kBossMotionMinFit && !formChanges && s.list == nullptr) {
+        // A skill's chain is checked too: Josh's Maximum Straight is Reunion Josh's motion on his own model.
+        if (share < kBossMotionMinFit && !formChanges && (s.list == nullptr || chain != nullptr)) {
             return refuse("motion " + std::to_string(s.index) + " does not fit the model");
         }
     }
@@ -23112,25 +24050,27 @@ void DeniedNotice(double now, const std::string& what, const rm::SpecialState& s
     else if (state.stacks_needed > 0 && state.stacks < state.stacks_needed)
         why = "   VIRUS " + std::to_string(state.stacks) + "/" + std::to_string(state.stacks_needed);
     else if (state.active) why = "   STILL PLAYING";
+    else if (state.charges_max > 0 && state.charges < 1) why = "   " + Upper(state.line);  // a skill's charge: "7 / 10 KILLS"
     else if (state.cooldown_left > 0.0) why = "   READY IN " + std::to_string(static_cast<int>(std::ceil(state.cooldown_left))) + " S";
     g->notice = what + why;
     g->noticeUntil = now + 1.5;
     g_specialDeniedUntil = now + 1.0;
 }
 
-void StartDashMove(double now, const rm::SkinSpecial& sp, std::uintptr_t local, const char* source) {
+// `slot`: the button it is on (LB+R3 when a character skill took LB+RB: Piers's Overcharge).
+void StartDashMove(double now, const rm::SkinSpecial& sp, std::uintptr_t local, int slot, const char* source) {
     rm::RunController& run = SpecialsRun();
     const float dashDistance = static_cast<float>(sp.power > 0.0 ? sp.power : 5.0) * 100.0f;
     const DashPlan plan = PlanDash(local, dashDistance);
     const double busy = plan.move == "lunge" ? kLungeBusy : kDashBusy;
-    const rm::Status used = run.UseSpecial(now, plan.move == "lunge" ? kLungeCooldown : 1.0, 0, busy);
+    const rm::Status used = run.UseSpecial(now, plan.move == "lunge" ? kLungeCooldown : 1.0, slot, busy);
     if (!used.ok()) {
-        DeniedNotice(now, Upper(plan.move), run.Special(now, 0));
+        DeniedNotice(now, Upper(plan.move), run.Special(now, slot));
         return;
     }
     g_specialsMove = plan.move == "lunge" ? online_specials::Move::Lunge : online_specials::Move::Dash;
     EndSpecialMove("replaced");
-    BeginBusy(0, false, plan.move, now, busy, false);
+    BeginBusy(slot, false, plan.move, now, busy, false);
     g_move.kind = sp.kind;
     g_move.move = plan.move;
     g_move.start = now;
@@ -23219,7 +24159,8 @@ void StartCharge(double now, const rm::SkinSpecial& sp, std::uintptr_t local, in
         g_move.origin[k] = origin[k];
         g_move.end[k] = end[k];
     }
-    const int damage = static_cast<int>(sp.power > 0.0 ? sp.power : 300.0);
+    // Claire's Biker Charge is her character skill (skills.json own_special): the shop's second level hits harder.
+    const int damage = static_cast<int>(std::lround((sp.power > 0.0 ? sp.power : 300.0) * run.SkillPower(slot)));
     const bool burns = run.state().character.build.special_burns && !SpecialsOnline();
     std::string results;
     int struck = 0;
@@ -23415,8 +24356,13 @@ constexpr float kUroJavelinReach = 1500.0f;  // the javelin: a line far ahead (w
 constexpr float kUroJavelinCos = 0.9f;       // 26 degrees either side
 // Weight when a hit lands (the user, 2026-11-24: "some attacks feel like it lacks oomph"): every enemy it reaches held
 // in its pose a moment (HoldStill) and his own motion and the arm's nearly stopped a shorter one (a hit-stop), the hand
-// grenade's blast look on the first ones a slam, javelin or blast reaches, and the pad's rumble.
-constexpr double kUroEnemyStop = 0.14, kUroSelfStop = 0.08;
+// grenade's blast look on the first ones a slam, javelin or blast reaches, and the pad's rumble. The Uroboros Wesker Oomph
+// workshop (2026-12-10, "shake and flash"): the freeze 0.2 s, the blast look on everyone reached, a flash where each hit
+// lands and the camera shaken on the big ones, harder the more they reach (UroborosImpact).
+constexpr double kUroEnemyStop = 0.2, kUroSelfStop = 0.08;
+constexpr float kUroShakeBase = 7.0f, kUroShakeEach = 2.5f, kUroShakeMost = 26.0f;  // engine units (cm) of the view's shake
+constexpr double kUroShakeSeconds = 0.33;
+
 constexpr float kUroSelfStopSpeed = 0.05f;
 constexpr const char* kUroBlastLook = "effect\\efl\\wp\\wp0a\\wp0a01|effect\\efl\\wp\\wp0a\\wp0a00|effect\\efl\\core\\cr0012";
 
@@ -23486,12 +24432,144 @@ void UroborosBurst(std::uintptr_t enemy, float scale) {
         if (engine::StartEffect(path.c_str(), enemy, -1, scale) != 0) break;
     }
 }
+// The view of the active seat's player shaken (areacams::Shake): its own half of a split screen.
+void ShakeView(float strength) {
+    const auto views = engine::ReadCameraViews();
+    if (views.empty()) return;
+    const auto seat = static_cast<std::size_t>(std::max(0, SpecialsRun().ActiveSeat()));
+    areacams::Shake(views[std::min(seat, views.size() - 1)].camera, strength, kUroShakeSeconds);
+}
+
+// `big` (the slam, the javelin, the eruption, the arm dance, the leap's landing, his blast): the camera shakes, harder the
+// more it reached; every hit flashes where it lands on each enemy (MOD SETTINGS' HIT SHAKE turns both off).
 void UroborosImpact(const std::vector<std::uintptr_t>& struck, bool blast, double now, float burst = 0.5f) {
     for (const std::uintptr_t enemy : struck) HoldStill(enemy, now + kUroEnemyStop, "Uroboros's hit");
     if (!struck.empty()) g_uroStop.until = std::max(g_uroStop.until, now + kUroSelfStop);
-    // A burst on every enemy it reached: full size on the first three of a big hit, smaller on the rest.
-    for (std::size_t k = 0; k < struck.size(); ++k) UroborosBurst(struck[k], blast && k < 3 ? 1.0f : burst);
+    // The blast look on everyone it reached: full size on a big hit's, smaller on a small one's.
+    for (const std::uintptr_t enemy : struck) UroborosBurst(enemy, blast ? 1.0f : burst);
+    if (g->settings.hitShake) {
+        for (std::size_t k = 0; k < struck.size() && k < kHitFlashMost; ++k) {
+            float at[3];
+            UnitPosition(struck[k], at);
+            at[1] += 110.0f;  // its chest
+            AddHitFlash(at, now, blast ? 130.0f : 90.0f);
+        }
+        if (blast) ShakeView(std::min(kUroShakeMost, kUroShakeBase + kUroShakeEach * static_cast<float>(struck.size())));
+    }
     Rumble(PadUserOfSeat(g->run->ActiveSeat()), blast ? 1.0f : (struck.empty() ? 0.35f : 0.7f), blast ? 0.35 : 0.2, now);
+}
+
+// ---- Thrown bodies (the Uroboros Wesker Oomph workshop, 2026-12-10, "thrown") ------------------------------------------------
+// A body his form's hit killed flies from him along the floor's clear line (ClearDistance from where it stood: a wall ends
+// it short, a floor must be under its end) on an arc, its position written every tick to the copies the unit keeps of it
+// (engine::PositionCopies, found once), while the game plays its death. A unit gone from the enemy list is never written
+// again. The host's (and solo's) alone: online the host owns the enemies, and a guest's kills are thrown there
+// (ApplyGuestSpecials).
+struct ThrownBody {
+    std::uintptr_t unit = 0;
+    std::vector<std::size_t> copies;
+    float from[3] = {}, to[3] = {};
+    double start = 0.0, seconds = 0.5;
+    float height = 100.0f;
+    int generation = -1;
+};
+std::vector<ThrownBody> g_thrown;
+
+void ThrowBody(std::uintptr_t enemy, const float from[3], ThrowReach reach, double now) {
+    // Never a boss: its death is the arena's end (its scene, the run's end), not a body to move.
+    if (g_specialsSide == SpecialsSide::OnlineGuest || !enemy || enemy == g->boss.unit) return;
+    float at[3];
+    UnitPosition(enemy, at);
+    float dx = at[0] - from[0], dz = at[2] - from[2];
+    float len = std::sqrt(dx * dx + dz * dz);
+    if (len < 1.0f) {
+        dx = 0.0f;
+        dz = 1.0f;
+        len = 1.0f;
+    }
+    dx /= len;
+    dz /= len;
+    static std::minstd_rand rng(static_cast<unsigned>(GetTickCount()));
+    const float share = static_cast<float>(rng() % 1000) / 1000.0f;
+    const float want = (reach.least + (reach.most - reach.least) * share) * 100.0f;
+    float end[3];
+    std::string why;
+    const float d = ClearDistance(at, dx, dz, want, end, why);
+    static int told = 0;
+    if (d < 100.0f) {
+        if (told++ < 20) RM_LOGI("uroboros: %s not thrown (%s)", engine::ClassName(enemy).c_str(), why.c_str());
+        return;
+    }
+    ThrownBody b;
+    b.copies = engine::PositionCopies(enemy);
+    if (b.copies.empty()) {
+        if (told++ < 20) RM_LOGI("uroboros: %s not thrown (no copies of its position)", engine::ClassName(enemy).c_str());
+        return;
+    }
+    b.unit = enemy;
+    for (int k = 0; k < 3; ++k) {
+        b.from[k] = at[k];
+        b.to[k] = end[k];
+    }
+    b.start = now;
+    b.seconds = 0.3 + d / 4000.0;  // 40 m a second, a little hang first
+    b.height = 80.0f + d * 0.06f;
+    b.generation = g->matchGeneration;
+    std::erase_if(g_thrown, [enemy](const ThrownBody& t) { return t.unit == enemy; });
+    g_thrown.push_back(std::move(b));
+    if (told++ < 20) RM_LOGI("uroboros: %s thrown %.1f m of %.1f (%s)", engine::ClassName(enemy).c_str(), d / 100.0f, want / 100.0f, why.c_str());
+}
+
+void StepThrownBodies(double now) {
+    if (g_thrown.empty()) return;
+    if (!g->match.inMatch) {
+        g_thrown.clear();
+        return;
+    }
+    std::set<std::uintptr_t> present;
+    for (const engine::EnemyState& e : engine::ReadEnemyStates()) present.insert(e.object);
+    for (auto it = g_thrown.begin(); it != g_thrown.end();) {
+        if (it->generation != g->matchGeneration || !present.count(it->unit)) {
+            it = g_thrown.erase(it);
+            continue;
+        }
+        const float t = static_cast<float>(std::clamp((now - it->start) / it->seconds, 0.0, 1.0));
+        float pos[3];
+        for (int k = 0; k < 3; ++k) pos[k] = it->from[k] + (it->to[k] - it->from[k]) * t;
+        pos[1] += 4.0f * it->height * t * (1.0f - t);
+        engine::WritePositionCopies(it->unit, it->copies, pos);
+        if (t >= 1.0f) it = g_thrown.erase(it);
+        else ++it;
+    }
+}
+
+// A big one (the form's hits on it are worth CharmTransform::big_damage more): a boss or champion, an elite, or a heavy
+// (as much health as the style's big_hp: a Big Man, a Chainsaw, an Executioner, a Giant).
+bool BigFormTarget(std::uintptr_t enemy) {
+    if (enemy == g->boss.unit || IsEliteUnit(enemy)) return true;
+    const auto hp = engine::ReadHp(enemy);
+    return hp && hp->max >= g->content->economy().style.big_hp;
+}
+
+// One of his form's hits on `enemy`, struck from `from`: worth more on a big one (CharmTransform::big_damage), its body thrown
+// `reach` away from him if it kills, a big one that lives knocked down (a Majini blown away by the reaction, another class
+// held). StrikeEnemy's result.
+std::string FormHit(std::uintptr_t enemy, int damage, double now, const float from[3], ThrowReach reach) {
+    const rm::CharmDef* charm = SpecialsRun().TransformCharm();
+    const bool big = BigFormTarget(enemy);
+    if (big && charm != nullptr && charm->transform.big_damage > 0.0) {
+        damage = static_cast<int>(std::lround(damage * (1.0 + charm->transform.big_damage)));
+    }
+    // A killing blow blows it away first, as the host's does (StrikeEnemy): its death flies with the throw, not a second on.
+    if (g_specialsSide == SpecialsSide::Local) {
+        if (const auto before = engine::ReadHp(enemy); before && before->hp > 0 && damage >= before->hp) {
+            engine::StartAction(enemy, re5::off::kEm10DmgFlyoff, ReactionClass(re5::off::kEm10DmgFlyoff));
+        }
+    }
+    const std::string result = StrikeEnemy(enemy, damage, re5::off::kEm10DmgFlyoff, now);
+    if (result == "killed") ThrowBody(enemy, from, reach, now);
+    else if (big && result == "hit (no reaction)") HoldStill(enemy, now + kUroKnockdownHold, "Uroboros's knockdown");
+    return big ? result + " (big " + std::to_string(damage) + ")" : result;
 }
 
 // The javelin travels: it reaches each enemy in its line kUroJavelinSpeed after it is thrown, hitting it then with a burst,
@@ -23502,6 +24580,7 @@ struct UroDelayedHit {
     std::uintptr_t enemy = 0;
     int damage = 0;
     int generation = -1;
+    float from[3] = {};  // where he threw it (its kills are thrown on along the line)
 };
 std::vector<UroDelayedHit> g_uroDelayed;
 void StepUroborosDelayed(double now) {
@@ -23519,13 +24598,14 @@ void StepUroborosDelayed(double now) {
         }
         const auto hp = engine::ReadHp(it->enemy);
         if (hp && hp->hp > 0) {
-            results += " " + StrikeEnemy(it->enemy, it->damage, re5::off::kEm10DmgFlyoff, now);
+            g_specialsMove = online_specials::Move::Javelin;  // an online guest's hits are the javelin's
+            results += " " + FormHit(it->enemy, it->damage, now, it->from, kThrowNear);
             struck.push_back(it->enemy);
         }
         it = g_uroDelayed.erase(it);
     }
     if (!struck.empty()) {
-        UroborosImpact(struck, false, now, 0.8f);
+        UroborosImpact(struck, true, now, 0.8f);
         RM_LOGI("uroboros: the javelin reaches%s", results.c_str());
     }
 }
@@ -23874,16 +24954,20 @@ void BossStepBegins(std::uintptr_t local, const BossStep& s, double now) {
     if (s.form < 0) ShedUroboros(local, "its end");
     UroborosEffect(s.fx);
     UroborosEffect(s.fx2);
-    if (s.arm >= 0 && g_uro.worn && g_uro.armAtk >= 0 && engine::PropAttachedTo(g_uro.arm, local)) {
+    const int armList = s.armNml ? g_uro.armNml : g_uro.armAtk;
+    if (s.arm >= 0 && g_uro.worn && armList >= 0 && engine::PropAttachedTo(g_uro.arm, local)) {
         static int refused = 0;
-        if (!engine::PlayLayerMotion(g_uro.arm, g_uro.armAtk, s.arm, kUroArmBlend, s.speed, false) && refused++ < 3) {
-            RM_LOGW("uroboros: the arm's motion %02X was refused", s.arm);
+        if (!engine::PlayLayerMotion(g_uro.arm, armList, s.arm, kUroArmBlend, s.speed, false) && refused++ < 3) {
+            RM_LOGW("uroboros: the arm's motion %02X (%s) was refused", s.arm, s.armNml ? "em8c_nml" : "em8c_atk");
         }
     }
 }
 
 // Its blast: everyone within `radius` on his floor is thrown, `power` each (-1: the transformation's own).
 void UroborosBlast(std::uintptr_t local, double now, int power = -1, float radius = kUroBlastRadius) {
+    // An online guest's blast hits go to the host as an eruption's (its kills thrown, its big ones knocked down there), never
+    // as a second transformation: the scene's blast comes seconds after the transformation's use was sent.
+    g_specialsMove = online_specials::Move::Eruption;
     float at[3];
     UnitPosition(local, at);
     const int hit = power > 0 ? power : g_uro.power;
@@ -23892,7 +24976,7 @@ void UroborosBlast(std::uintptr_t local, double now, int power = -1, float radiu
     for (const auto& [enemy, d] : EnemiesAround(local, radius, -1.0f, 0.0f, 1.0f)) {
         (void)d;
         if (std::fabs(ReadOr<float>(enemy + re5::off::kUnitPosition + 4, 0.0f) - at[1]) > kMaxStep) continue;
-        results += " " + StrikeEnemy(enemy, hit, re5::off::kEm10DmgFlyoff, now);
+        results += " " + FormHit(enemy, hit, now, at, kThrowNear);
         struck.push_back(enemy);
     }
     UroborosImpact(struck, true, now);
@@ -23923,10 +25007,10 @@ void UroborosStrikeLands(std::uintptr_t local, const std::string& what, double n
         const float dx = e[0] - at[0], dz = e[2] - at[2];
         if (!around && d > kUroStrikeAround && (d < 1.0f || (dx * fx + dz * fz) / d < cone)) continue;
         if (javelin) {
-            g_uroDelayed.push_back({now + d / kUroJavelinSpeed, enemy, damage, g->matchGeneration});
+            g_uroDelayed.push_back({now + d / kUroJavelinSpeed, enemy, damage, g->matchGeneration, {at[0], at[1], at[2]}});
             results += " " + engine::ClassName(enemy) + " in " + std::to_string(static_cast<int>(d / 100.0f)) + " m";
         } else {
-            results += " " + StrikeEnemy(enemy, damage, re5::off::kEm10DmgFlyoff, now);
+            results += " " + FormHit(enemy, damage, now, at, kThrowNear);
             hit.push_back(enemy);
         }
         if (++struck >= kUroStrikeMost) break;
@@ -23936,15 +25020,118 @@ void UroborosStrikeLands(std::uintptr_t local, const std::string& what, double n
     RM_LOGI("uroboros: the %s lands (%d):%s", what.c_str(), damage, results.empty() ? " nobody in reach" : results.c_str());
 }
 
+// The arm dance's hits (the Uroboros Wesker Oomph workshop, 2026-12-10), one a step: the whip far ahead (10 m, 41 degrees
+// either side, and anyone within 2.5 m), the swing all around (7 m, 0.8 of its power), the chop ahead (9 m, 60 degrees, 1.5
+// times). Each throws what it kills 20 m and more, a big hit's weight (the shake), the boss's floor hit (em823E) on the arm.
+struct ArmDanceHit {
+    float reach, cone, around;
+    double share;
+    const char* name;
+};
+constexpr ArmDanceHit kArmDanceHits[] = {{1000.0f, 0.75f, 250.0f, 1.0, "whip"}, {700.0f, -1.0f, 700.0f, 0.8, "swing"},
+                                         {900.0f, 0.5f, 300.0f, 1.5, "chop"}};
+constexpr int kArmDanceMost = 10;
+void ArmDanceLands(std::uintptr_t local, std::size_t step, double now) {
+    if (step >= std::size(kArmDanceHits)) return;
+    const ArmDanceHit& h = kArmDanceHits[step];
+    float at[3];
+    UnitPosition(local, at);
+    float fx = 0.0f, fz = 1.0f;
+    PlayerFacing(local, fx, fz);
+    const int damage = static_cast<int>(std::lround((g_uro.strikePower > 0 ? g_uro.strikePower : 1600) * h.share));
+    std::string results;
+    std::vector<std::uintptr_t> struck;
+    for (const auto& [enemy, d] : EnemiesAround(local, h.reach, -1.0f, 0.0f, 1.0f)) {
+        float e[3];
+        UnitPosition(enemy, e);
+        if (std::fabs(e[1] - at[1]) > kMaxStep) continue;
+        const float dx = e[0] - at[0], dz = e[2] - at[2];
+        if (h.cone > -1.0f && d > h.around && (d < 1.0f || (dx * fx + dz * fz) / d < h.cone)) continue;
+        results += " " + FormHit(enemy, damage, now, at, kThrowDance);
+        struck.push_back(enemy);
+        if (static_cast<int>(struck.size()) >= kArmDanceMost) break;
+    }
+    UroborosEffect(0x3E);
+    UroborosImpact(struck, true, now, 0.8f);
+    RM_LOGI("uroboros: the arm dance's %s (%d):%s", h.name, damage, results.empty() ? " nobody in reach" : results.c_str());
+}
+
+// The leap (the same workshop): its line from where it began, which way and how far is clear (ClearDistance at his chest,
+// with a floor at its end); the game carries him along the jump's root, and StepLeap holds him at its end should it carry
+// him further (a wall, a ledge). It lands on everyone within kUroLeapRadius of where he comes down, thrown.
+constexpr float kUroLeapReach = 950.0f;   // the jump's own carry at its cut (em82nml 0x14's root at 58 percent)
+constexpr float kUroLeapLeast = 200.0f;   // less room than this ahead: no leap
+constexpr float kUroLeapRadius = 450.0f;
+struct LeapLine {
+    bool on = false;
+    float from[3] = {};
+    float dx = 0.0f, dz = 1.0f;
+    float reach = 0.0f;
+    double until = 0.0;
+    int held = 0;  // ticks it held him at its end
+};
+LeapLine g_leap;
+void StepLeap(std::uintptr_t local, double now) {
+    if (!g_leap.on) return;
+    if (g_boss.move != "uroboros_leap" || now > g_leap.until) {
+        if (g_leap.held) RM_LOGI("uroboros: the leap held at its clear end %d ticks", g_leap.held);
+        g_leap = {};
+        return;
+    }
+    float p[3];
+    UnitPosition(local, p);
+    const float along = (p[0] - g_leap.from[0]) * g_leap.dx + (p[2] - g_leap.from[2]) * g_leap.dz;
+    if (along <= g_leap.reach) return;
+    const float to[3] = {g_leap.from[0] + g_leap.dx * g_leap.reach, p[1], g_leap.from[2] + g_leap.dz * g_leap.reach};
+    engine::WarpUnit(local, to);
+    ++g_leap.held;
+}
+void LeapLands(std::uintptr_t local, double now) {
+    float at[3];
+    UnitPosition(local, at);
+    // Down on the floor where he lands (the jump's root ends a little under his height).
+    float floorY = 0.0f;
+    if (FloorAt(at[0], at[1], at[2], floorY) && std::fabs(floorY - at[1]) > 10.0f) {
+        const float to[3] = {at[0], floorY, at[2]};
+        engine::WarpUnit(local, to);
+        at[1] = floorY;
+    }
+    const float travelled = Horizontal(g_leap.from, at);
+    const int damage = g_uro.strikePower > 0 ? g_uro.strikePower : 1500;
+    std::string results;
+    std::vector<std::uintptr_t> struck;
+    for (const auto& [enemy, d] : EnemiesAround(local, kUroLeapRadius, -1.0f, 0.0f, 1.0f)) {
+        (void)d;
+        if (std::fabs(ReadOr<float>(enemy + re5::off::kUnitPosition + 4, 0.0f) - at[1]) > kMaxStep) continue;
+        results += " " + FormHit(enemy, damage, now, at, kThrowNear);
+        struck.push_back(enemy);
+        if (static_cast<int>(struck.size()) >= kUroStrikeMost) break;
+    }
+    UroborosImpact(struck, true, now, 0.8f);
+    RM_LOGI("uroboros: the leap lands %.1f m on (%d):%s", travelled / 100.0f, damage, results.empty() ? " nobody in reach" : results.c_str());
+}
+
+bool SkillChainLands(std::uintptr_t local, double now);  // a character skill's blow (below)
 void BossStepLands(std::uintptr_t local, const BossStep& s, double now) {
     (void)s;
+    if (local != 0 && SkillChainLands(local, now)) return;
     if (local != 0 && g_boss.move == kMutatedArmMove) {
         MutatedArmLands(local, now);
         return;
     }
     if (local == 0 || local != g_uro.player || g_uro.landing.empty()) return;
+    // The arm dance lands once a step; its landing stays until its last.
+    if (g_uro.landing == "arm_dance") {
+        ArmDanceLands(local, g_boss.step, now);
+        if (g_boss.step + 1 >= g_boss.steps.size()) g_uro.landing.clear();
+        return;
+    }
     const std::string what = g_uro.landing;
     g_uro.landing.clear();
+    if (what == "leap") {
+        LeapLands(local, now);
+        return;
+    }
     if (what == "blast") {
         if (!g_uro.blasted) {
             g_uro.blasted = true;
@@ -23962,12 +25149,19 @@ void BossStepLands(std::uintptr_t local, const BossStep& s, double now) {
 // ---- Midnight Wesker's rework: his Uroboros moves (2026-11-30) --------------------------------------------------------------
 // The user: "while wesker is in uroboros form the buttons don't change names and you don't have stuff to do ... the LB combo
 // option with the face buttons when he's in uroboros form for extra attacks well made and refined", then "A and end it early
-// stays". Hold LB: A the lash, X the javelin, B the ground slam, Y the tornado; RB the surge, R3 the eruption, L3 END IT.
+// stays". Hold LB: A the lash, X the javelin, B the ground slam, Y the tornado; RB the surge, R3 the eruption, L3 END IT. The
+// Uroboros Wesker Oomph workshop (2026-12-10): Y the arm dance once a chain reaches x3, RB the leap; the tornado and the
+// surge no longer in the configs (their code stays for a config that has them).
 bool IsFormMoveKind(const std::string& kind) {
-    return kind == "lash" || kind == "javelin" || kind == "slam" || kind == "tornado" || kind == "surge" || kind == "eruption" || kind == "end";
+    return kind == "lash" || kind == "javelin" || kind == "slam" || kind == "tornado" || kind == "surge" || kind == "eruption" ||
+           kind == "arm_dance" || kind == "leap" || kind == "end";
 }
 // How long each plays: its motions' frames at the rates BossSteps plays them (the recharge waits for the end).
 double FormMoveSeconds(const std::string& kind) {
+    if (kind == "arm_dance") {
+        return wesker::MotionSeconds(194, 2.4, 0.85) + wesker::MotionSeconds(92, 2.0) + wesker::MotionSeconds(57, 1.4);
+    }
+    if (kind == "leap") return wesker::MotionSeconds(76, 1.3, 0.58) + wesker::MotionSeconds(68, 1.5, 0.80);
     if (kind == "lash") return wesker::MotionSeconds(319, 2.2, 0.70);
     if (kind == "javelin") return wesker::MotionSeconds(296, 2.2);
     if (kind == "slam") return wesker::MotionSeconds(340, 3.3) + wesker::MotionSeconds(231, 3.0);
@@ -24089,6 +25283,31 @@ void StartFormMove(double now, const rm::SkinSpecial& sp, std::uintptr_t local, 
     }
     // Not during his scene or his end.
     if (local == g_uro.player && (g_uro.scene || g_uro.revertAt > 0.0 || g_boss.move == "transform" || g_boss.move == "transform_plain")) return;
+    // A finisher waits for its chain (the arm dance at x3, the Uroboros Wesker Oomph workshop, 2026-12-10): no use spent.
+    if (sp.needs_chain > 0 && !g_chain.Ready(now, sp.needs_chain)) {
+        g->notice = Upper(Plain(sp.name)) + "   CHAIN x" + std::to_string(sp.needs_chain) + " FIRST";
+        g->noticeUntil = now + 1.2;
+        static int told = 0;
+        if (told++ < 10) RM_LOGI("uroboros: the %s waits for a chain of %d (now %d) [%s]", sp.kind.c_str(), sp.needs_chain, g_chain.Live(now), source);
+        return;
+    }
+    // The leap needs room ahead where he aims (no use spent without it).
+    const float aim = AimYaw(local);
+    float leapEnd[3] = {};
+    float leapReach = 0.0f;
+    std::string leapWhy;
+    if (sp.kind == "leap") {
+        float from[3];
+        UnitPosition(local, from);
+        leapReach = ClearDistance(from, std::sin(aim), std::cos(aim), kUroLeapReach, leapEnd, leapWhy);
+        if (leapReach < kUroLeapLeast) {
+            g->notice = "LEAP   NO ROOM";
+            g->noticeUntil = now + 1.0;
+            static int told = 0;
+            if (told++ < 10) RM_LOGI("uroboros: no leap, %.1f m clear ahead (%s) [%s]", leapReach / 100.0f, leapWhy.c_str(), source);
+            return;
+        }
+    }
     const double busy = FormMoveSeconds(sp.kind);
     const rm::Status used = run.UseSpecial(now, 1.0, slot, busy);
     if (!used.ok()) {
@@ -24099,8 +25318,10 @@ void StartFormMove(double now, const rm::SkinSpecial& sp, std::uintptr_t local, 
     const double mult = g_chain.Start(now, surge);
     const int chain = g_chain.Shown(now);
     BeginBusy(slot, true, sp.kind, now, busy, true);
-    g_uro.strikePower = static_cast<int>(std::lround((sp.power > 0.0 ? sp.power : 700.0) * mult));
-    g_uro.strikeYaw = AimYaw(local);
+    // Its power, the chain's share in it, grown with the arena (the same workshop: "grows 5% an arena from arena 5").
+    const double grown = run.FormDamageScale();
+    g_uro.strikePower = static_cast<int>(std::lround((sp.power > 0.0 ? sp.power : 700.0) * mult * grown));
+    g_uro.strikeYaw = aim;
     g_uro.strikeStart = now;
     g_uro.sweeps = 0;
     engine::TurnTo(local, g_uro.strikeYaw, 0);
@@ -24114,17 +25335,32 @@ void StartFormMove(double now, const rm::SkinSpecial& sp, std::uintptr_t local, 
     }
     const std::string move = "uroboros_" + sp.kind;
     const bool worn = g_uro.worn && local == g_uro.player;
+    if (sp.kind == "leap") {
+        g_leap = {};
+        UnitPosition(local, g_leap.from);
+        g_leap.dx = std::sin(aim);
+        g_leap.dz = std::cos(aim);
+        g_leap.reach = leapReach;
+        g_leap.until = now + busy + 0.5;
+    }
     if (worn && StartBossMove(local, move, now)) {
         g_uro.strike = move;
         g_uro.landing = sp.kind == "tornado" ? "" : sp.kind;
         g_uro.strikeUntil = now + busy + 0.6;
-        RM_LOGI("uroboros: the %s (%d, chain %d, x%.2f) [%s]", sp.kind.c_str(), g_uro.strikePower, std::max(chain, 1), mult, source);
+        g_leap.on = sp.kind == "leap";
+        RM_LOGI("uroboros: the %s (%d, chain %d, x%.2f, the arena's x%.2f%s%s) [%s]", sp.kind.c_str(), g_uro.strikePower, std::max(chain, 1),
+                mult, grown, sp.kind == "leap" ? ", clear " : "", sp.kind == "leap" ? (Fmt("%.1f m: ", leapReach / 100.0f) + leapWhy).c_str() : "",
+                source);
         return;
     }
-    // Without his body (its parts not in memory) or the move refused: it lands at once.
+    // Without his body (its parts not in memory) or the move refused: it lands at once (the leap where he stands, the arm
+    // dance's three hits together).
     if (sp.kind == "eruption") UroborosBlast(local, now, g_uro.strikePower, kUroBlastRadius);
     else if (sp.kind == "tornado") TornadoSweep(local, now, true);
-    else UroborosStrikeLands(local, sp.kind, now);
+    else if (sp.kind == "leap") LeapLands(local, now);
+    else if (sp.kind == "arm_dance") {
+        for (std::size_t step = 0; step < std::size(kArmDanceHits); ++step) ArmDanceLands(local, step, now);
+    } else UroborosStrikeLands(local, sp.kind, now);
     RM_LOGI("uroboros: the %s lands at once (%s) [%s]", sp.kind.c_str(), worn ? "its move was refused" : "not in his body", source);
 }
 
@@ -24146,7 +25382,9 @@ void StartTransformation(double now, const rm::SkinSpecial& sp, std::uintptr_t l
     g_uro.start = now;
     g_uro.sceneUntil = now + scene;
     g_uro.scene = scene > 0.0;
-    g_uro.power = static_cast<int>(sp.power > 0.0 ? sp.power : 600.0);
+    g_uro.power = static_cast<int>(std::lround((sp.power > 0.0 ? sp.power : 600.0) * run.FormDamageScale()));
+    // His line as he turns (the Uroboros Wesker Oomph workshop, 2026-12-10, "his voice").
+    const bool voiced = stylevoice::UroborosLine(false);
     g_chain = {};
     g_kept = {};
     // M11b B6: an online guest's scene holds the host's enemies too (its own hold below only stills what it sees); the
@@ -24176,10 +25414,10 @@ void StartTransformation(double now, const rm::SkinSpecial& sp, std::uintptr_t l
     const bool moved = StartBossMove(local, parts ? "transform" : "transform_plain", now);
     g->notice = "UROBOROS";
     g->noticeUntil = now + 2.5;
-    RM_LOGI("uroboros: %s transforms at %d stacks for %.1f s [%s]: its scene %.1f s, %d enemies held, %s, %s, the camera %s",
+    RM_LOGI("uroboros: %s transforms at %d stacks for %.1f s [%s]: its scene %.1f s, %d enemies held, %s, %s, the camera %s, %s",
             engine::ClassName(local).c_str(), stacks, run.TransformedLeft(now), source, scene, held,
             parts ? "his Uroboros body and arm ready" : "no Uroboros parts in memory", moved ? "the kneel" : "no boss move",
-            engine::Caps().sceneCamera ? "turns around him" : "the game's (no view hook)");
+            engine::Caps().sceneCamera ? "turns around him" : "the game's (no view hook)", voiced ? "his line" : "no line (its sound not loaded)");
 }
 
 void StepTransformation(double now) {
@@ -24223,6 +25461,7 @@ void StepTransformation(double now) {
     }
     StepSelfStop(now);
     StepFormSweeps(local, now);
+    StepLeap(local, now);
     // Its end, still untouchable: the mass folds in and he is himself again as he rises.
     if (g_uro.revertAt <= 0.0 && !g_uro.scene && run.TransformedLeft(now) <= kUroRevertSeconds) {
         g_uro.revertAt = now;
@@ -24233,7 +25472,9 @@ void StepTransformation(double now) {
         if (!moved && worn) ShedUroboros(local, "its end, no boss move");
         g->notice = "UROBOROS ENDS";
         g->noticeUntil = now + 1.5;
-        RM_LOGI("uroboros: the virus leaves him (%s)", moved ? (worn ? "the mass folds in, he rises" : "his stagger and recovery") : "no boss move");
+        const bool voiced = stylevoice::UroborosLine(true);  // his line as it ends (its own end, or END IT's)
+        RM_LOGI("uroboros: the virus leaves him (%s)%s", moved ? (worn ? "the mass folds in, he rises" : "his stagger and recovery") : "no boss move",
+                voiced ? ", his line" : "");
     }
     if (g_uro.revertAt > 0.0 && now - g_uro.revertAt > kUroRevertLongest && g_boss.move.rfind("uroboros_revert", 0) == 0) {
         EndBossMove(local, "its time");
@@ -24357,8 +25598,9 @@ void BeginPartnerStep(PartnerLookState& p, double now) {
     const BossStep& s = p.steps[p.step];
     UroborosEffect(p.form, s.fx);
     UroborosEffect(p.form, s.fx2);
-    if (s.arm >= 0 && p.form.worn && p.form.armAtk >= 0 && engine::PropAttachedTo(p.form.arm, p.unit)) {
-        engine::PlayLayerMotion(p.form.arm, p.form.armAtk, s.arm, kUroArmBlend, s.speed, false);
+    const int armList = s.armNml ? p.form.armNml : p.form.armAtk;
+    if (s.arm >= 0 && p.form.worn && armList >= 0 && engine::PropAttachedTo(p.form.arm, p.unit)) {
+        engine::PlayLayerMotion(p.form.arm, armList, s.arm, kUroArmBlend, s.speed, false);
     }
     if (!engine::PlayMotion(p.unit, p.slots[p.step], s.index, kBossMotionBlend, s.speed)) {
         static int told = 0;
@@ -24446,7 +25688,11 @@ void StepPartnerLook(double now) {
             p.form.player = unit;
             const bool on = WearUroboros(p.form, unit, now);
             RM_LOGI("partner look: Uroboros on the copy %s", on ? "(its body and arm)" : "REFUSED (see the line before)");
+            if (p.seen) stylevoice::UroborosLine(false);  // his line as he turns, on this screen too
         }
+        // His line as it ends (the Uroboros Wesker Oomph workshop, 2026-12-10, "his voice"), heard here as there.
+        stylevoice::EnsureLoaded(g->paths.modDir);
+        if (p.seen && (heard->form & wesker::kFormEnding) && !(p.last.form & wesker::kFormEnding)) stylevoice::UroborosLine(true);
         if (c.shed && p.form.worn) {
             ShedUroboros(p.form, unit, "the partner is himself again");
             p.form = UroborosForm{};
@@ -24785,6 +26031,511 @@ void StartPerfectDodge(double now, const rm::SkinSpecial& sp, std::uintptr_t loc
             attacker ? crits : 0, source);
 }
 
+// ---- The character skills (configs/skills.json; the Character Skills workshop, 2026-12-10) ----------------------------------
+// One skill each on LB+RB (R1), from the run's start (R6), charged by the player's own kills, the clock, a style of kill, a
+// streak or the damage taken (rm::SkillCharge: the core counts, R3), carried from arena to arena (R4); on a boss full damage
+// and no reaction (R5). The core spends the charge and does what lives in the run (Lucky Break's crits, Assassin's Mark's
+// window, G-Virus Surge's untouchable); here the moves and what they do in the world. A skin's own special moved to LB+R3
+// (R2). Online the guest's use goes to the host as Move::Skill (its charge spent there on its seat, Field Surgery's heal of
+// the host's player with it); the host sends the guest's count back in the heartbeat (ArenaSkills) and its own heals of
+// the guest there too.
+constexpr float kSkillFaceRange = 450.0f;    // a chain turns him to the nearest enemy ahead this close
+constexpr float kScoutMarkRange = 2500.0f;   // Scout's Mark: the nearest enemies within 25 m
+constexpr float kDemolitionRadius = 500.0f;  // Barry's charge: all within 5 m
+constexpr float kUmbrellaReach = 1000.0f;    // HUNK's strike: the spot up to 10 m where he aims
+constexpr float kUmbrellaRadius = 400.0f;    // each of its blasts 4 m
+constexpr float kUmbrellaSpread = 180.0f;    // the second and third land this far to each side
+constexpr double kUmbrellaEvery = 0.3;       // seconds between them
+constexpr float kSkillBoltRange = 3000.0f, kSkillBoltWidth = 100.0f;  // Piers's bolt without his build's own numbers
+constexpr ImU32 kSkillMarkRing = IM_COL32(255, 196, 64, 235);
+constexpr ImU32 kSkillBlastRing = IM_COL32(224, 65, 44, 235);
+
+bool IsSkillKind(const std::string& kind) {
+    return SkillChainOf(kind) != nullptr || kind == "scout_mark" || kind == "demolition" || kind == "field_surgery" ||
+           kind == "lucky_break" || kind == "assassin_mark" || kind == "umbrella_strike" || kind == "overcharge" || kind == "g_surge";
+}
+
+// Sheva's marks: enemy -> until. Any player's hit on a marked enemy crits (rm::HitContext::target_marked); they show gold.
+std::map<std::uintptr_t, double> g_skillMarks;
+int g_skillMarksGeneration = -1;
+bool SkillMarked(std::uintptr_t enemy, double now) {
+    if (g_skillMarksGeneration != g->matchGeneration || enemy == 0) return false;
+    const auto it = g_skillMarks.find(enemy);
+    return it != g_skillMarks.end() && now < it->second;
+}
+// Marks of the dead and the expired go (4 times a second): the game may put a new enemy at a dead one's address.
+void PruneSkillMarks(double now) {
+    static double prunedAt = -1.0;
+    if (g_skillMarks.empty() || (now - prunedAt >= 0.0 && now - prunedAt < 0.25)) return;
+    prunedAt = now;
+    std::set<std::uintptr_t> alive;
+    for (const engine::EnemyState& e : engine::ReadEnemyStates())
+        if (e.hp > 0) alive.insert(e.object);
+    std::erase_if(g_skillMarks, [&](const auto& m) { return now >= m.second || !alive.count(m.first); });
+}
+int MarkNearest(std::uintptr_t around, int count, double until) {
+    if (g_skillMarksGeneration != g->matchGeneration) {
+        g_skillMarks.clear();
+        g_skillMarksGeneration = g->matchGeneration;
+    }
+    auto in = EnemiesAround(around, kScoutMarkRange, -1.0f, 0.0f, 1.0f);
+    std::sort(in.begin(), in.end(), [](const auto& a, const auto& b) { return a.second < b.second; });
+    int marked = 0;
+    for (const auto& [enemy, d] : in) {
+        (void)d;
+        if (marked >= count) break;
+        double& mark = g_skillMarks[enemy];
+        mark = std::max(mark, until);
+        ++marked;
+    }
+    return marked;
+}
+
+// The delayed blasts: Barry's charge, HUNK's three. Each rings the floor every half second until it goes off.
+struct SkillBlast {
+    float at[3] = {};
+    double when = 0.0, nextPulse = 0.0;
+    int damage = 0;
+    float radius = 0.0f;
+    int seat = 0;
+    int generation = -1;
+    const char* what = "";
+};
+std::vector<SkillBlast> g_skillBlasts;
+
+void LandSkillBlast(const SkillBlast& b, double now) {
+    const online_specials::Move before = g_specialsMove;
+    g_specialsMove = online_specials::Move::Skill;  // an online guest's hits are its skill's
+    const bool shown = RealBlast(b.at, b.seat, b.what, now);
+    AddFloorRing(b.at, now, b.radius, kSkillBlastRing);
+    std::string results;
+    for (const engine::EnemyState& e : engine::ReadEnemyStates()) {
+        if (e.hp <= 0) continue;
+        float at[3];
+        UnitPosition(e.object, at);
+        const float dx = at[0] - b.at[0], dz = at[2] - b.at[2];
+        if (std::sqrt(dx * dx + dz * dz) > b.radius || std::fabs(at[1] - b.at[1]) > kMaxStep) continue;
+        const bool boss = e.object == g->boss.unit;
+        results += " " + StrikeEnemy(e.object, b.damage, boss ? -1 : re5::off::kEm10DmgFlyoff, now);
+    }
+    g_specialsMove = before;
+    Rumble(PadUserOfSeat(b.seat), 0.7f, 0.25, now);
+    RM_LOGI("skill: %s goes off (%d each, %.0f m, %s):%s", b.what, b.damage, b.radius / 100.0f, shown ? "its explosion" : "no explosion",
+            results.empty() ? " nobody in reach" : results.c_str());
+}
+
+// Each seat's turn: its blasts that are due (their kills that seat's), the others' wait.
+void StepSkillBlasts(double now, int seat) {
+    for (auto it = g_skillBlasts.begin(); it != g_skillBlasts.end();) {
+        SkillBlast& b = *it;
+        if (b.generation != g->matchGeneration) {
+            it = g_skillBlasts.erase(it);
+            continue;
+        }
+        if (b.seat != seat) {
+            ++it;
+            continue;
+        }
+        if (now < b.when) {
+            if (now >= b.nextPulse) {
+                b.nextPulse = now + 0.5;
+                AddFloorRing(b.at, now, b.radius, kSkillMarkRing);
+            }
+            ++it;
+            continue;
+        }
+        const SkillBlast due = b;
+        it = g_skillBlasts.erase(it);
+        LandSkillBlast(due, now);
+    }
+}
+
+// One blow of a chain: the enemies in its reach, the nearest first.
+void LandSkillStrike(std::uintptr_t local, std::size_t index, double now) {
+    const SkillChain* chain = g_move.chain;
+    if (chain == nullptr || index >= chain->strikes.size() || index < g_move.landed) return;
+    g_move.landed = index + 1;
+    const SkillStrike& k = chain->strikes[index];
+    const int damage = std::max(1, static_cast<int>(std::lround(g_move.damage * k.share)));
+    float at[3];
+    UnitPosition(local, at);
+    float fx = 0.0f, fz = 1.0f;
+    PlayerFacing(local, fx, fz);
+    auto in = EnemiesAround(local, std::max(k.reach, k.behind), -1.0f, 0.0f, 1.0f);
+    std::sort(in.begin(), in.end(), [](const auto& a, const auto& b) { return a.second < b.second; });
+    const online_specials::Move before = g_specialsMove;
+    g_specialsMove = online_specials::Move::Skill;
+    int struck = 0;
+    std::string results;
+    for (const auto& [enemy, d] : in) {
+        float e[3];
+        UnitPosition(enemy, e);
+        if (std::fabs(e[1] - at[1]) > kMaxStep) continue;
+        const float dx = e[0] - at[0], dz = e[2] - at[2];
+        const bool ahead = d <= k.reach && (k.cone <= -1.0f || d < 1.0f || (dx * fx + dz * fz) / d >= k.cone);
+        if (!ahead && !(k.behind > 0.0f && d <= k.behind)) continue;
+        const bool boss = enemy == g->boss.unit;
+        results += " " + StrikeEnemy(enemy, damage, boss ? -1 : k.reaction, now);
+        if (++struck >= k.most) break;
+    }
+    g_specialsMove = before;
+    if (struck > 0) Rumble(PadUserOfSeat(SpecialsRun().ActiveSeat()), index + 1 == chain->strikes.size() ? 0.6f : 0.35f, 0.12, now);
+    g_move.results += " [" + std::to_string(index + 1) + "]" + (results.empty() ? std::string(" nobody") : results);
+}
+
+// BossStepLands: a chain's blow lands at its frame.
+bool SkillChainLands(std::uintptr_t local, double now) {
+    if (g_move.chain == nullptr || g_boss.move != g_move.chain->kind) return false;
+    LandSkillStrike(local, g_boss.step, now);
+    return true;
+}
+
+// Each tick of a chain (StepSpecial): with its motions BossStepLands lands each blow and it ends with them; without them the
+// blows land on the clock.
+void StepSkillChain(double now, std::uintptr_t local) {
+    const SkillChain& c = *g_move.chain;
+    if (g_move.borrowed) {
+        if (g_boss.move == c.kind && now - g_move.start <= kBossMoveLimit) return;
+    } else {
+        while (g_move.landed < g_move.landAt.size() && now >= g_move.landAt[g_move.landed]) LandSkillStrike(local, g_move.landed, now);
+        if (g_move.landed < c.strikes.size() && now < g_move.until) return;
+    }
+    RM_LOGI("skill: %s over, %zu of %zu blows:%s", c.kind, g_move.landed, c.strikes.size(), g_move.results.c_str());
+    EndSpecialMove(g_move.landed >= c.strikes.size() ? "done" : "cut short");
+}
+
+// Online, the guest's use goes to the host as it starts (before any of its hits, which join it): its charge spent there,
+// Field Surgery's heal of the host's player with it.
+// An online guest's skill is used only while its use can go to the host (at most kActions wait): otherwise the charge would
+// be spent here and given back by the host's next heartbeat, a free use.
+bool GuestSkillCanSend(double now, const rm::SkinSpecial& sp) {
+    if (g_specialsSide != SpecialsSide::OnlineGuest || g_onlineGuest.out.count < online_specials::kActions) return true;
+    g->notice = Upper(Plain(sp.name)) + "   WAITING FOR THE HOST";
+    g->noticeUntil = now + 1.5;
+    static int told = 0;
+    if (told++ < 6) RM_LOGW("skill: %s held back: %u uses already wait for the host", sp.kind.c_str(), static_cast<unsigned>(g_onlineGuest.out.count));
+    return false;
+}
+
+void QueueGuestSkillUse(const std::string& kind, int healPercent, double now) {
+    if (g_specialsSide != SpecialsSide::OnlineGuest) return;
+    if (auto* use = g_onlineGuest.out.Open(online_specials::Move::Skill)) {
+        use->stacks = 1;
+        use->heal = static_cast<std::uint16_t>(std::clamp(healPercent, 0, static_cast<int>(online_specials::kMaxSkillHeal)));
+        if (g_onlineGuest.waitingSince < 0.0) g_onlineGuest.waitingSince = now;
+    } else {
+        RM_LOGW("skill: %s not sent to the host (it has not answered the last uses)", kind.c_str());
+    }
+}
+
+// A chain: he turns to the nearest enemy ahead, then his own blows play one after the other.
+void StartSkillChain(double now, const rm::SkinSpecial& sp, std::uintptr_t local, int slot, const char* source) {
+    rm::RunController& run = SpecialsRun();
+    const SkillChain* chain = SkillChainOf(sp.kind);
+    if (chain == nullptr) return;
+    // Josh's Maximum Straight needs Reunion Josh's list (loaded with a Josh run): without it, Chris's straight from his own.
+    const SkillChain* own = SkillChainOf(std::string(chain->kind) + "_own");
+    if (own != nullptr && chain->archive != nullptr && resources::Available() && !resources::ArchiveLoaded(chain->archive)) chain = own;
+    const double busy = SkillChainSeconds(*chain);
+    if (!GuestSkillCanSend(now, sp)) return;
+    const rm::Status used = run.UseSpecial(now, 1.0, slot, busy);
+    if (!used.ok()) {
+        DeniedNotice(now, Upper(Plain(sp.name)), run.Special(now, slot));
+        return;
+    }
+    QueueGuestSkillUse(sp.kind, 0, now);
+    EndSpecialMove("replaced");
+    BeginBusy(slot, false, sp.kind, now, busy, false);
+    float fx = 0.0f, fz = 1.0f;
+    PlayerFacing(local, fx, fz);
+    std::uintptr_t target = 0;
+    float nearest = kSkillFaceRange + 1.0f;
+    for (const auto& [enemy, d] : EnemiesAround(local, kSkillFaceRange, 0.0f, fx, fz)) {
+        if (d < nearest) {
+            nearest = d;
+            target = enemy;
+        }
+    }
+    if (target) {
+        float at[3];
+        UnitPosition(target, at);
+        FacePoint(local, at);
+    }
+    g_move.kind = sp.kind;
+    g_move.start = now;
+    g_move.until = now + kBossMoveLimit;
+    g_move.damage = std::max(1, static_cast<int>(std::lround(std::max(1.0, sp.power) * run.SkillPower(slot))));
+    for (int k = 0; k < 3; ++k) g_move.origin[k] = ReadOr<float>(local + re5::off::kUnitPosition + k * 4, 0.0f);
+    PlayerFacing(local, g_move.dirX, g_move.dirZ);
+    g_move.chain = chain;
+    g_move.move = chain->kind;
+    g_move.borrowed = StartBossMove(local, chain->kind, now);
+    if (!g_move.borrowed && own != nullptr && chain != own) {
+        chain = own;
+        g_move.chain = chain;
+        g_move.move = chain->kind;
+        g_move.borrowed = StartBossMove(local, chain->kind, now);
+    }
+    if (!g_move.borrowed) {
+        // Without its motions (see the boss move's line) the blows land on the clock, as they would have.
+        double t = now;
+        for (std::size_t i = 0; i < chain->steps.size() && i < chain->frames.size(); ++i) {
+            const BossStep& st = chain->steps[i];
+            const double seconds = chain->frames[i] / 60.0 / st.speed;
+            g_move.landAt.push_back(t + seconds * st.lands);
+            t += seconds * std::min(1.0f, st.until);
+        }
+        g_move.until = t + 0.1;
+    }
+    g->notice = Upper(Plain(sp.name));
+    g->noticeUntil = now + 1.5;
+    RM_LOGI("skill: %s (%s), %d a full blow, %s; facing %s [%s]", sp.kind.c_str(), chain->kind, g_move.damage,
+            g_move.borrowed ? "its motions playing" : "no motions, the blows on the clock", target ? engine::ClassName(target).c_str() : "nobody near",
+            source);
+}
+
+// Field Surgery's and G-Virus Surge's heal of a player here: `share` of their health (1: full), their burns and chills gone.
+int SkillHeal(std::uintptr_t unit, double share) {
+    const auto hp = unit ? engine::ReadHp(unit) : std::nullopt;
+    if (!hp || hp->hp <= 0 || hp->max <= 0) return 0;
+    const int wanted = std::min(hp->max, hp->hp + std::max(1, static_cast<int>(std::lround(hp->max * share))));
+    return engine::WriteHp(unit, wanted) ? wanted - hp->hp : 0;
+}
+// Every player's burns and chills (Field Surgery heals both), or only `onlySeat`'s (G-Virus Surge: her own).
+void ClearPlayerAilments(int onlySeat = -1) {
+    for (std::size_t seat = 0; seat < g_playerElements.size(); ++seat) {
+        if (onlySeat >= 0 && static_cast<int>(seat) != onlySeat) continue;
+        g_playerElements[seat].burnUntil = -1.0;
+        g_playerElements[seat].chillUntil = -1.0;
+    }
+}
+
+// Online, the host's Field Surgery's heals of the guest (the heartbeat's ArenaSkills: counted on, the last one's percent).
+// The count starts again with each arena (its epoch), so a heal at the arena's first moment reaches the guest too, and none
+// of the last arena's comes again.
+struct SkillPartnerHeal {
+    std::uint8_t serial = 0, percent = 0;  // the host's, sent
+    std::uint64_t epoch = 0;               // the host's: the arena the count is of
+    std::uint8_t seen = 0;                 // the guest's, the last applied
+};
+SkillPartnerHeal g_skillPartnerHeal;
+void ForgetPartnerHeals() { g_skillPartnerHeal.seen = 0; }
+std::uint64_t HostHealEpoch() { return g_onlineStageStartup ? g_onlineStageStartup->epoch : 0; }
+
+// Piers's bolt on the button: along where he aims, through everyone on its line.
+int FireSkillBolt(std::uintptr_t local, int damage, double now, std::string& results) {
+    const rm::SkinBuild& b = SpecialsRun().state().character.build;
+    const float range = b.overcharge.range_m > 0.0 ? static_cast<float>(b.overcharge.range_m * 100.0) : kSkillBoltRange;
+    const float width = b.overcharge.width_m > 0.0 ? static_cast<float>(b.overcharge.width_m * 100.0) : kSkillBoltWidth;
+    float from[3];
+    UnitPosition(local, from);
+    const float yaw = AimYaw(local);
+    const float ux = std::sin(yaw), uz = std::cos(yaw);
+    const online_specials::Move before = g_specialsMove;
+    g_specialsMove = online_specials::Move::Skill;
+    int struck = 0;
+    for (const engine::EnemyState& e : engine::ReadEnemyStates()) {
+        if (e.hp <= 0) continue;
+        float at[3];
+        UnitPosition(e.object, at);
+        const float ex = at[0] - from[0], ez = at[2] - from[2];
+        const float along = ex * ux + ez * uz;
+        if (along < 0.0f || along > range || std::fabs(ex * uz - ez * ux) > width || std::fabs(at[1] - from[1]) > kMaxStep * 2.0f) continue;
+        const bool boss = e.object == g->boss.unit;
+        results += " " + StrikeEnemy(e.object, damage, boss ? -1 : re5::off::kEm10DmgYoroke, now);
+        AddArc(0, e.object, now, 0.45);
+        ++struck;
+    }
+    g_specialsMove = before;
+    return struck;
+}
+
+// The skills that are no chain: what each does as it is used (the core has spent its charge and done its part).
+void StartSkillEffect(double now, const rm::SkinSpecial& sp, std::uintptr_t local, int slot, const char* source) {
+    rm::RunController& run = SpecialsRun();
+    if (!GuestSkillCanSend(now, sp)) return;
+    const rm::Status used = run.UseSpecial(now, 1.0, slot);
+    if (!used.ok()) {
+        DeniedNotice(now, Upper(Plain(sp.name)), run.Special(now, slot));
+        return;
+    }
+    const double power = run.SkillPower(slot);
+    const int seat = run.ActiveSeat();
+    std::string notice = Upper(Plain(sp.name));
+    std::string detail;
+    // Field Surgery's share of health, for her, her partner here and (online) the partner's PC.
+    const double share = std::clamp((sp.power > 0.0 ? sp.power : 0.4) * power, 0.0, 1.0);
+    const int healPercent = sp.kind == "field_surgery" ? std::clamp(static_cast<int>(std::lround(share * 100.0)), 1, 100) : 0;
+    // The use goes out first, so the hits it makes now (Piers's bolt) ride in it.
+    QueueGuestSkillUse(sp.kind, healPercent, now);
+    if (sp.kind == "scout_mark") {
+        // The nearest `power` (more at level 2) for duration_seconds: every hit on them crits.
+        const int count = std::max(1, static_cast<int>(std::lround(std::max(1.0, sp.power) * power)));
+        const double seconds = sp.duration_seconds > 0.0 ? sp.duration_seconds : 10.0;
+        const int marked = MarkNearest(local, count, now + seconds);
+        float at[3];
+        UnitPosition(local, at);
+        AddFloorRing(at, now, 300.0f, kSkillMarkRing);
+        notice += "   " + std::to_string(marked) + " MARKED";
+        detail = std::to_string(marked) + " of " + std::to_string(count) + " marked for " + std::to_string(static_cast<int>(seconds)) + " s";
+    } else if (sp.kind == "demolition") {
+        SkillBlast b;
+        UnitPosition(local, b.at);
+        b.when = now + (sp.duration_seconds > 0.0 ? sp.duration_seconds : 3.0);
+        b.nextPulse = now;
+        b.damage = std::max(1, static_cast<int>(std::lround(std::max(1.0, sp.power) * power)));
+        b.radius = kDemolitionRadius;
+        b.seat = seat;
+        b.generation = g->matchGeneration;
+        b.what = "Demolition Charge";
+        g_skillBlasts.push_back(b);
+        detail = "a charge at his feet, " + std::to_string(b.damage) + " in 5 m";
+    } else if (sp.kind == "umbrella_strike") {
+        // The spot where he aims, up to kUmbrellaReach (short of a wall); three blasts there after duration_seconds.
+        float from[3], spot[3];
+        UnitPosition(local, from);
+        const float yaw = AimYaw(local);
+        const float ux = std::sin(yaw), uz = std::cos(yaw);
+        std::string why;
+        const float reach = ClearDistance(from, ux, uz, kUmbrellaReach, spot, why);
+        if (reach <= 1.0f) {
+            for (int k = 0; k < 3; ++k) spot[k] = from[k];
+        }
+        const double delay = sp.duration_seconds > 0.0 ? sp.duration_seconds : 2.0;
+        const int damage = std::max(1, static_cast<int>(std::lround(std::max(1.0, sp.power) * power)));
+        for (int n = 0; n < 3; ++n) {
+            SkillBlast b;
+            const float side = n == 0 ? 0.0f : n == 1 ? kUmbrellaSpread : -kUmbrellaSpread;
+            b.at[0] = spot[0] + uz * side;
+            b.at[1] = spot[1];
+            b.at[2] = spot[2] - ux * side;
+            b.when = now + delay + n * kUmbrellaEvery;
+            b.nextPulse = n == 0 ? now : b.when;  // the first rings the spot until they come
+            b.damage = damage;
+            b.radius = kUmbrellaRadius;
+            b.seat = seat;
+            b.generation = g->matchGeneration;
+            b.what = "Umbrella Strike";
+            g_skillBlasts.push_back(b);
+        }
+        detail = "three blasts " + std::to_string(static_cast<int>(reach / 100.0f)) + " m ahead (" + why + "), " + std::to_string(damage) + " each";
+    } else if (sp.kind == "overcharge") {
+        const int damage = std::max(1, static_cast<int>(std::lround(std::max(1.0, sp.power) * power)));
+        std::string results;
+        const int struck = FireSkillBolt(local, damage, now, results);
+        Rumble(PadUserOfSeat(seat), 0.5f, 0.15, now);
+        notice += struck > 0 ? "   " + std::to_string(struck) + " HIT" : std::string("   NOBODY IN LINE");
+        detail = std::to_string(damage) + " each:" + (results.empty() ? std::string(" nobody") : results);
+    } else if (sp.kind == "field_surgery") {
+        // Her and her partner (the other player: here on a split screen, the other PC's online) by power of their health.
+        const int self = SkillHeal(local, share);
+        int partner = 0;
+        if (!SpecialsOnline() && run.SeatCount() > 1) {
+            for (int other = 0; other < 2; ++other) {
+                const auto unit = engine::HumanPlayerInSlot(other);
+                if (unit && unit != local) partner += SkillHeal(unit, share);
+            }
+        }
+        if (g_specialsSide == SpecialsSide::OnlineHost) {
+            if (g_skillPartnerHeal.epoch != HostHealEpoch()) {
+                g_skillPartnerHeal.epoch = HostHealEpoch();
+                g_skillPartnerHeal.serial = 0;
+            }
+            ++g_skillPartnerHeal.serial;
+            if (g_skillPartnerHeal.serial == 0) g_skillPartnerHeal.serial = 1;  // 0 is "none yet"
+            g_skillPartnerHeal.percent = static_cast<std::uint8_t>(healPercent);
+        }
+        ClearPlayerAilments();
+        notice += "   +" + std::to_string(healPercent) + "%";
+        detail = "she +" + std::to_string(self) + (SpecialsOnline() ? ", the partner's on their PC" : ", partner +" + std::to_string(partner)) +
+                 ", burns and chills cleared";
+    } else if (sp.kind == "g_surge") {
+        const int healed = SkillHeal(local, 1.0);
+        ClearPlayerAilments(seat);
+        notice += "   UNTOUCHABLE";
+        detail = "+" + std::to_string(healed) + ", untouchable " + std::to_string(sp.duration_seconds * power) + " s";
+    } else if (sp.kind == "lucky_break") {
+        notice += "   " + std::to_string(run.SureCrits()) + " SHOTS x3";
+        detail = std::to_string(run.SureCrits()) + " sure crits";
+    } else if (sp.kind == "assassin_mark") {
+        notice += "   " + std::to_string(static_cast<int>(std::lround(sp.duration_seconds * power))) + " S";
+        detail = "shots kill under " + std::to_string(static_cast<int>(std::lround((sp.power > 0.0 ? sp.power : 0.5) * 100.0))) + "% health";
+    }
+    g->notice = notice;
+    g->noticeUntil = now + 1.8;
+    RM_LOGI("skill: %s used (level %d, x%.2f): %s [%s]", sp.kind.c_str(), run.SkillLevel(), power, detail.c_str(), source);
+}
+
+// The host: the guest's use of its skill (Move::Skill with stacks 1) on its seat, and what it does on the host's side.
+std::string HostAppliesGuestSkill(online_run::HostSession& session, const online_specials::Action& use, double now) {
+    std::string kind;
+    bool spent = false;
+    int marks = 0;
+    double seconds = 0.0;
+    session.WithSeatRun(1, [&](rm::RunController& run) {
+        const int slot = run.SkillSlot();
+        if (slot < 0) return;
+        const rm::SkinSpecial& sp = run.state().character.build.Special(slot);
+        kind = sp.kind;
+        spent = run.HostUsesSkill(now);
+        marks = std::max(1, static_cast<int>(std::lround(std::max(1.0, sp.power) * run.SkillPower(slot))));
+        seconds = sp.duration_seconds > 0.0 ? sp.duration_seconds : 10.0;
+    });
+    std::string out = " skill " + (kind.empty() ? std::string("none") : kind) + (spent ? "" : " (nothing to spend here)");
+    if (kind == "scout_mark") {
+        // The marks the host's hits read (OnlineHostOutgoing): the nearest around the guest's player here.
+        const auto guest = g_onlineStageCombat.context.actors[1].object;
+        if (guest) out += ", " + std::to_string(MarkNearest(guest, marks, now + seconds)) + " marked";
+    }
+    if (use.heal > 0) {
+        const int healed = SkillHeal(engine::LocalPlayer(), use.heal / 100.0);
+        ClearPlayerAilments();
+        out += ", this player +" + std::to_string(healed);
+        g->notice = "FIELD SURGERY   +" + std::to_string(use.heal) + "%";
+        g->noticeUntil = now + 1.8;
+    }
+    return out;
+}
+
+// The host's heartbeat: the guest's skill as its seat counts it, and the host's own heals of the guest.
+std::optional<netprobe::ArenaSkills> HostGuestSkills(online_run::HostSession& session, double now) {
+    netprobe::ArenaSkills s;
+    const std::uint8_t heals = g_skillPartnerHeal.epoch == HostHealEpoch() ? g_skillPartnerHeal.serial : 0;  // this arena's
+    bool any = heals != 0;
+    session.WithSeatRun(1, [&](rm::RunController& run) {
+        const int slot = run.SkillSlot();
+        if (slot < 0) return;
+        const rm::SpecialState st = run.Special(now, slot);
+        any = true;
+        s.charges = static_cast<std::uint8_t>(std::clamp(st.charges, 0, 9));
+        s.fill = static_cast<std::uint8_t>(std::clamp(static_cast<int>(std::lround(st.fill * 255.0)), 0, 255));
+        s.level = static_cast<std::uint8_t>(std::clamp(st.level, 0, 2));
+        if (st.charge == "long") s.longLeft = static_cast<std::uint8_t>(std::clamp(static_cast<int>(std::ceil(st.cooldown_left)), 0, 255));
+    });
+    s.healSerial = heals;
+    s.healPercent = heals ? std::max<std::uint8_t>(1, g_skillPartnerHeal.percent) : 0;
+    if (!any) return std::nullopt;
+    return s;
+}
+
+// The guest: its skill as the host counts it, and the host's Field Surgery on this player.
+void GuestMirrorsSkill(rm::RunController& shadow, const netprobe::ArenaSkills& s, double now) {
+    bool pending = false;
+    for (std::size_t i = 0; i < g_onlineGuest.out.count; ++i) {
+        const auto& a = g_onlineGuest.out.waiting[i];
+        if (a.move == online_specials::Move::Skill && a.stacks == 1) pending = true;
+    }
+    shadow.MirrorSkill(now, s.charges, s.fill / 255.0, s.level, s.longLeft, pending);
+    SkillPartnerHeal& h = g_skillPartnerHeal;
+    if (s.healSerial == h.seen) return;  // the arena's count (0 at its start, ForgetPartnerHeals)
+    h.seen = s.healSerial;
+    const int healed = SkillHeal(engine::LocalPlayer(), s.healPercent / 100.0);
+    ClearPlayerAilments();
+    g->notice = "FIELD SURGERY   +" + std::to_string(s.healPercent) + "%";
+    g->noticeUntil = now + 1.8;
+    RM_LOGI("skill: the host's Field Surgery heals this player +%d (%d%%), burns and chills cleared", healed, s.healPercent);
+}
+
 void StartSpecial(double now, int slot, const char* source) {
     rm::RunController& run = SpecialsRun();
     const rm::SpecialState state = run.Special(now, slot);
@@ -24820,7 +26571,7 @@ void StartSpecial(double now, int slot, const char* source) {
         return;
     }
     if (sp.kind == "dash") {
-        StartDashMove(now, sp, local, source);
+        StartDashMove(now, sp, local, slot, source);
         return;
     }
     if (sp.kind == "charge") {
@@ -24837,6 +26588,15 @@ void StartSpecial(double now, int slot, const char* source) {
     }
     if (sp.kind == "perfect_dodge") {
         StartPerfectDodge(now, sp, local, slot, source);
+        return;
+    }
+    // The character skills (configs/skills.json): a chain of the character's own blows, or what the skill does at once.
+    if (SkillChainOf(sp.kind) != nullptr) {
+        StartSkillChain(now, sp, local, slot, source);
+        return;
+    }
+    if (IsSkillKind(sp.kind)) {
+        StartSkillEffect(now, sp, local, slot, source);
         return;
     }
     const rm::Status used = run.UseSpecial(now, 1.0, slot);
@@ -24864,7 +26624,8 @@ void StartSpecial(double now, int slot, const char* source) {
         // Krauser's Mutated Arm (2026-11-30, the user: "make some nice animation, something that can be used, and make a lot of
         // damage, and get arrows from the kills"): the boss Wesker's lunging arm thrust; its strike lands at 45 percent of it
         // (MutatedArmLands) and the move ends the special. Without it: his forward dodge and the strike at once (StepSpecial).
-        g_move.damage = static_cast<int>(sp.power > 0.0 ? sp.power : 2500.0);
+        // His character skill (skills.json own_special): the shop's second level hits harder.
+        g_move.damage = static_cast<int>(std::lround((sp.power > 0.0 ? sp.power : 2500.0) * run.SkillPower(slot)));
         g_move.seconds = sp.duration_seconds > 0.0 ? sp.duration_seconds : 0.3;
         g_mutatedArmPower = g_move.damage;
         g_mutatedArmLanded = false;
@@ -24916,6 +26677,10 @@ void StepSpecial(double now) {
     const auto local = engine::LocalPlayer();
     if (!local) {
         EndSpecialMove("no player");
+        return;
+    }
+    if (g_move.chain != nullptr) {
+        StepSkillChain(now, local);
         return;
     }
     if (g_move.kind == "dash") {
@@ -25344,6 +27109,7 @@ void DriveSpecial(double now) {
     const bool arena = run.HasActiveRun() && run.phase() == rm::Phase::ArenaActive && g->match.inMatch;
     const rm::SkinBuild& build = run.state().character.build;
     std::vector<OwnedInput> owned;
+    AddOnlineRunCardInputs(owned);  // the partner's agree card online: its A and B while it shows (2026-12-09)
     if (arena) {
         for (int slot = 0; slot < rm::kFormSlots; ++slot) {
             if (SpecialButtonLive(run, now, slot)) owned.push_back(OwnedFor(slot));
@@ -25351,6 +27117,7 @@ void DriveSpecial(double now) {
     }
     // The map editor's L3 + R3 (the game never sees them together in a match).
     if (g->match.inMatch && mapeditor::PadCombo() != 0) owned.push_back(OwnedInput{-1, mapeditor::PadCombo(), 0});
+    AddTestGuideInputs(owned);  // tester builds: the guide strip's LB+Y and LB+X while it names a step (test_guide.inc)
     if (run.ActiveSeat() == 0) {
         SetOwnedInputs(owned);
         if (run.SeatCount() < 2 || SpecialsOnline()) {  // online the other seat is the other machine's
@@ -25367,12 +27134,14 @@ void DriveSpecial(double now) {
     StepBossMove(now);
     StepTransformation(now);
     StepUroborosDelayed(now);
+    StepThrownBodies(now);
     StepRumble(now);
     WatchU8();
     DriveU8Grenade(now);
     if (!arena) {
         EndBossMove(engine::LocalPlayer(), "arena over");
         EndSpecialMove("arena over");
+        std::erase_if(g_skillBlasts, [&](const SkillBlast& b) { return b.seat == run.ActiveSeat(); });
         g_specialVictims.clear();
         g_meleeSpecialVictims.clear();
         g_victimSeat.clear();
@@ -25412,10 +27181,13 @@ void DriveSpecial(double now) {
         EndSpecialMove(("interrupted: " + blocked).c_str());
     }
     StepSpecial(now);
+    StepSkillBlasts(now, run.ActiveSeat());
+    PruneSkillMarks(now);
     StepBusy(now, arena);
     TickMovesCard(run, now, arena);
-    // A dash special's ring shows the move the button would make (checked 10 times a second).
-    const rm::SkinSpecial& sp = build.special;
+    // A dash special's ring shows the move the button would make (checked 10 times a second); on LB+R3 when a character
+    // skill took LB+RB (Piers).
+    const rm::SkinSpecial& sp = build.special.kind == "dash" ? build.special : build.special_2;
     if (sp.kind == "dash" && g_move.kind.empty() && now - g_armedAt >= 0.1) {
         g_armedAt = now;
         if (const auto local = engine::LocalPlayer()) {
@@ -25487,13 +27259,19 @@ void DrawSpecialWidget(int slot, int count) {
     ImVec2 c(ox + (62.0f + 70.0f * static_cast<float>(slot)) * ts * base, oy + (622.0f - 22.0f * (ts - 1.0f) + g_drawShiftY) * base);
     if (laidOut) {
         const float rowWidth = 100.0f * static_cast<float>(count) + 4.0f * static_cast<float>(count - 1);
-        const hudlayout::Point at = hudlayout::Place(lay, rowWidth * sc, (lay.labels ? 114.0f : 76.0f) * sc);
+        // A character skill's line under its ring (R8) takes a row more.
+        const float skillLine = run.SkillSlot() >= 0 ? 16.0f : 0.0f;
+        const hudlayout::Point at = hudlayout::Place(lay, rowWidth * sc, ((lay.labels ? 114.0f : 76.0f) + skillLine) * sc);
         c = ImVec2(ox + (at.x + (50.0f + 104.0f * static_cast<float>(slot)) * sc) * base, oy + (at.y + 38.0f * sc) * base);
     }
     const float k = base * sc;
     const float r = 38.0f * k;
     ImDrawList* list = ImGui::GetBackgroundDrawList();
-    const bool acting = st.active || (slot == 1 ? now < g_burstUntil : slot == 0 && !g_move.kind.empty() && g_move.kind != "dash");
+    // The move in progress shows on its own button's ring: the first's, or the second's when it is that one's special (Josh's
+    // covering fire on LB+R3 once his skill took LB+RB).
+    const bool secondMove = count > 1 && !g_move.kind.empty() && g_move.kind == run.ActiveSpecial(now, 1).kind;
+    const bool moving = !g_move.kind.empty() && g_move.kind != "dash";
+    const bool acting = st.active || (slot == 1 ? now < g_burstUntil || (moving && secondMove) : slot == 0 && moving && !secondMove);
     // Gold only when a press works now: not while another of his moves plays (2026-11-30).
     const bool ready = st.ready && (g_busy.slot < 0 || g_busy.slot == slot);
     const bool virus = st.stacks_needed > 0;  // a transformation's ring: the virus it needs
@@ -25514,8 +27292,10 @@ void DrawSpecialWidget(int slot, int count) {
     }
     // The dark sweep: its recharge left, or the virus it still needs (it shrinks as kills fill it).
     float fraction = 0.0f;
+    const bool counted = st.charges_max > 0;  // a character skill charged by kills, a style, a stock, a streak or the hurt
     if (st.cooldown_left > 0.0 && st.cooldown_total > 0.0 && !acting) fraction = static_cast<float>(std::min(1.0, st.cooldown_left / st.cooldown_total));
     else if (virus && !ready && st.stacks < st.stacks_needed) fraction = 1.0f - static_cast<float>(st.stacks) / static_cast<float>(st.stacks_needed);
+    else if (counted && st.charges < 1 && !acting) fraction = 1.0f - static_cast<float>(st.fill);  // it shrinks as it fills
     if (fraction > 0.0f) {
         const float a0 = -IM_PI * 0.5f;
         list->PathLineTo(c);
@@ -25538,11 +27318,23 @@ void DrawSpecialWidget(int slot, int count) {
     if (acting) middle = "ACTIVE";
     else if (st.arenas_left > 0) middle = st.arenas_left == 1 ? "NEXT ARENA" : std::to_string(st.arenas_left) + " ARENAS";
     else if (virus && !ready) middle = std::to_string(st.stacks);
+    else if (counted && st.charges < 1 && st.charge == "hurt") middle = std::to_string(static_cast<int>(std::floor(st.fill * 100.0)));
+    else if (counted && st.charges < 1) middle = std::to_string(std::max(0, st.fill_need - st.fill_count));  // kills to go
     else if (st.cooldown_left > 0.0) middle = std::to_string(static_cast<int>(std::ceil(st.cooldown_left)));
     if (!middle.empty()) {
         const bool word = middle.size() > 3;
         const float size = (word ? 13.0f : 28.0f) * k;
         centred(word ? arenalook::Body(size) : arenalook::Display(size), middle, size, c.y - size * 0.55f, arenalook::kPaper);
+    }
+    // A stock's charges as pips over the ring (Barry's two charges, Piers's three bolts).
+    if (counted && st.charges_max > 1) {
+        const float pip = 4.0f * k, step = 12.0f * k;
+        const float left = c.x - step * static_cast<float>(st.charges_max - 1) * 0.5f;
+        for (int n = 0; n < st.charges_max; ++n) {
+            const ImVec2 at(left + step * static_cast<float>(n), c.y - r - 8.0f * k);
+            if (n < st.charges) list->AddCircleFilled(at, pip, HudFade(arenalook::kGold, op), 12);
+            else list->AddCircle(at, pip, HudFade(arenalook::kMuted, op), 12, std::max(1.0f, k));
+        }
     }
     // Krauser's arrows, above his first ring (skins round 1): red when none are left.
     if (slot == 0) {
@@ -25552,7 +27344,16 @@ void DrawSpecialWidget(int slot, int count) {
             centred(arenalook::Body(size), text, size, c.y - r - 18.0f * k, arrows->first > 0 ? arenalook::kPaper : arenalook::kRed);
         }
     }
-    if (!labels) return;
+    // A character skill's line (R8): "7 / 10 kills", "44 s", "2 of 3", "64%", "Ready".
+    auto skillLine = [&](float y) {
+        if (!st.skill || st.line.empty()) return;
+        const float size = 12.0f * k;
+        centred(arenalook::Body(size), Upper(st.line), size, y, ready ? arenalook::kGold : arenalook::kPaper);
+    };
+    if (!labels) {
+        skillLine(c.y + r + 4.0f * k);
+        return;
+    }
     const float nameSize = 14.0f * k, pad = 6.0f * k, slant = 6.0f * k;
     ImFont* body = arenalook::Body(nameSize);
     const float nameWidth = arenalook::Width(body, nameSize, name.c_str());
@@ -25563,6 +27364,7 @@ void DrawSpecialWidget(int slot, int count) {
     arenalook::CentredIn(list, body, nameSize, chip, ready ? arenalook::kInk : arenalook::kPaper, name.c_str(), op);
     const float bindSize = 12.0f * k;
     centred(arenalook::Body(bindSize), SpecialBindingText(slot), bindSize, chip.bottom + 2.0f * k, arenalook::kMuted);
+    skillLine(chip.bottom + 4.0f * k + bindSize);
 }
 
 // The equipped gun's card (M8, user playtest 2026-11-03: no way to tell a weapon's stats): its
@@ -25880,6 +27682,7 @@ void HoldSeatSpecials(const PauseHold& p, SpecialMove& move, SpecialBusy& busy, 
         p.Since(move.until);
         p.Since(move.nextPulse);
         p.Since(move.nextTwinShot);
+        for (double& t : move.landAt) p.Since(t);
     }
     if (busy.slot >= 0) {
         p.Since(busy.since);
@@ -25919,6 +27722,8 @@ void HoldSpecialsThroughPause(double now, double seconds) {
     }
     if (g_uroStop.on) p.Since(g_uroStop.until);
     for (UroDelayedHit& d : g_uroDelayed) p.Since(d.at);
+    if (g_leap.on) p.Ahead(g_leap.until);           // his leap keeps its stop at the wall
+    for (ThrownBody& b : g_thrown) p.Since(b.start);  // a body in the air waits in it
     for (auto& [unit, held] : g_held) p.Ahead(held.until);
     for (auto& [enemy, st] : g_elementStatus) {
         p.Ahead(st.burnUntil);
@@ -25932,6 +27737,12 @@ void HoldSpecialsThroughPause(double now, double seconds) {
         p.Since(st.lastStackAt);
     }
     for (auto& [enemy, at] : g_specialVictims) p.Since(at);
+    // The character skills' (2026-12-10): the blasts on their way, Sheva's marks.
+    for (SkillBlast& b : g_skillBlasts) {
+        p.Since(b.when);
+        p.Since(b.nextPulse);
+    }
+    for (auto& [enemy, until] : g_skillMarks) p.Ahead(until);
 }
 
 // M10: whose pad is whose, read in the split-screen lobby: player 2 joins with START on their pad,
@@ -26221,8 +28032,11 @@ bool DrawRogueMenus() {
 
 // His Uroboros form's own HUD (2026-11-30, the user: "while wesker is in uroboros form the buttons don't change names"): the
 // time it has left; its four attacks laid out as the face buttons sit (Y on top, X left, B right, A below), each named, its
-// glyph on its rim, its recharge on it; the surge, eruption and END IT on RB, R3 and L3 beside; the chain over them. With LB
+// glyph on its rim, its recharge on it; the leap, eruption and END IT on RB, R3 and L3 beside; the chain over them. With LB
 // held they rise.
+// Slimmer (the Uroboros Wesker Oomph workshop, 2026-12-10, "the form's HUD shows less"): the time alone (out of the 40 s his
+// kills can stretch it to, each kill's half second popping beside it) and the chain; the moves only while LB is held. The
+// arm dance (Y) is locked until CHAIN x3, and once the chain reaches it its prompt shows without LB.
 void DrawFormHud(double now) {
     rm::RunController& run = SpecialsRun();
     const rm::CharmDef* charm = run.TransformCharm();
@@ -26251,6 +28065,8 @@ void DrawFormHud(double now) {
     const int seat = run.ActiveSeat();
     const unsigned short pad = seat == 0 ? RawXInputButtons() : RawXInputButtonsOf(PadUserOfSeat(seat));
     const bool lb = (pad & XInputBit("LB")) != 0;
+    // A player on the keyboard alone (no pad of theirs connected) has no LB to hold: the moves always show for them.
+    const bool showMoves = lb || (seat == KeyboardSeat() && !XInputConnected(PadUserOfSeat(seat)));
     const float rise = lb ? 1.08f : 1.0f;
     const float pulse = 0.6f + 0.4f * static_cast<float>(std::sin(now * 4.0));
     const ImU32 red = arenalook::kRed, grey = arenalook::Fade(arenalook::kMuted, 0.8f), green = arenalook::kGreen;
@@ -26277,10 +28093,27 @@ void DrawFormHud(double now) {
         list->AddRect(a, b, HudFade(arenalook::kRowLine, op), 0.0f, 0, std::max(1.0f, 1.2f * k));
         text(key, size, centre, arenalook::kMuted);
     };
-    // The time it has left.
+    // The time it has left, out of the most his kills can stretch it to; a kill's seconds pop beside it.
     {
-        const double total = std::max(0.1, charm->transform.special.duration_seconds);
+        const rm::CharmTransform& t = charm->transform;
         const double left = run.TransformedLeft(now);
+        const double total = std::max({0.1, t.special.duration_seconds, t.longest_seconds, left});
+        // Each seat's own (couch co-op draws two), begun again with each transformation (its start), so a new form's
+        // seconds never pop as kills'.
+        struct Pop {
+            double started = -2.0, lastLeft = 0.0, gained = 0.0, gainedAt = -10.0;
+        };
+        static std::array<Pop, 4> pops;
+        Pop& pop = pops[static_cast<std::size_t>(std::clamp(seat, 0, 3))];
+        if (const double started = run.state().transform_started_at; started != pop.started) {
+            pop = Pop{};
+            pop.started = started;
+        } else if (left > pop.lastLeft + 0.2) {  // grew: kills
+            pop.gained = (now - pop.gainedAt < 0.8 ? pop.gained : 0.0) + (left - pop.lastLeft);
+            pop.gainedAt = now;
+        }
+        pop.lastLeft = left;
+        const double gained = pop.gained, gainedAt = pop.gainedAt;
         const ImVec2 c = P(56.0f, 92.0f);
         const float r = 46.0f * k;
         list->AddCircleFilled(c, r, HudFade(panel, op), 48);
@@ -26294,13 +28127,24 @@ void DrawFormHud(double now) {
         text(std::to_string(static_cast<int>(std::ceil(left))), 32.0f * k, ImVec2(c.x, c.y - 5.0f * k), cream, true);
         text("SECONDS", 10.0f * k, ImVec2(c.x, c.y + 18.0f * k), red);
         text("UROBOROS", 16.0f * k, ImVec2(c.x, c.y + r + 11.0f * k), cream, true);
+        if (const double since = now - gainedAt; since >= 0.0 && since < 0.8 && gained > 0.0) {
+            char add[16];
+            std::snprintf(add, sizeof(add), "+%.1f", gained);
+            const float lift = static_cast<float>(since / 0.8) * 14.0f;
+            text(add, 18.0f * k, ImVec2(c.x + r * 0.95f, c.y - r * 0.75f - lift * k), green, true);
+        }
     }
+    // The arm dance's chain (its needs_chain): locked on its ring below, its prompt shown once the chain is there.
+    const rm::SkinSpecial& finisher = run.ActiveSpecial(now, 6);
+    const bool finisherLocked = finisher.needs_chain > 0 && !g_chain.Ready(now, finisher.needs_chain);
+    const bool finisherReady = finisher.needs_chain > 0 && !finisherLocked && run.Special(now, 6).ready && g_busy.slot < 0;
     // A move's ring: its icon, its recharge, its state's colour, its button (a face glyph on its rim, or its combo under it).
     const auto ringOf = [&](int slot, ImVec2 c, float r, float iconHalf, const std::string& button, int labelSide) {
         const rm::SpecialState st = run.Special(now, slot);
         if (st.kind.empty()) return;
         const bool acting = st.active;
-        const bool ready = st.ready && g_busy.slot < 0;
+        const bool locked = slot == 6 && finisherLocked;
+        const bool ready = st.ready && g_busy.slot < 0 && !locked;
         r *= rise;
         list->AddCircleFilled(c, r, HudFade(panel, op), 40);
         if (device) {
@@ -26321,7 +28165,7 @@ void DrawFormHud(double now) {
         }
         const ImU32 edge = acting ? green : ready ? ((red & 0x00FFFFFFu) | (static_cast<ImU32>(255.0f * pulse) << 24)) : grey;
         list->AddCircle(c, r, HudFade(edge, op), 40, (ready || acting ? 3.0f : 2.0f) * k);
-        const std::string name = Upper(Plain(st.name));
+        const std::string name = locked ? "CHAIN x" + std::to_string(finisher.needs_chain) : Upper(Plain(st.name));
         if (labelSide >= 0) {
             const float glyph = (lb ? 20.0f : 16.0f) * k;
             DrawPadButton(list, font, ImVec2(c.x + r * 0.45f, c.y + r * 0.45f), glyph, button);
@@ -26338,16 +28182,41 @@ void DrawFormHud(double now) {
             keyCap(slot, ImVec2(c.x, c.y + r + 17.0f * k + glyph + 9.0f * k), 11.0f * k);  // its key under the combo
         }
     };
-    ringOf(6, P(238.0f, 36.0f), 26.0f * k, 17.0f, "Y", 0);
-    ringOf(4, P(182.0f, 92.0f), 26.0f * k, 17.0f, "X", 1);
-    ringOf(5, P(294.0f, 92.0f), 26.0f * k, 17.0f, "B", 1);
-    ringOf(3, P(238.0f, 148.0f), 26.0f * k, 17.0f, "A", 1);
-    ringOf(0, P(362.0f, 80.0f), 18.0f * k, 12.0f, "RB", -1);
-    ringOf(1, P(410.0f, 80.0f), 18.0f * k, 12.0f, "R3", -1);
-    ringOf(2, P(458.0f, 80.0f), 18.0f * k, 12.0f, "L3", -1);
+    if (showMoves) {
+        ringOf(6, P(238.0f, 36.0f), 26.0f * k, 17.0f, "Y", 0);
+        ringOf(4, P(182.0f, 92.0f), 26.0f * k, 17.0f, "X", 1);
+        ringOf(5, P(294.0f, 92.0f), 26.0f * k, 17.0f, "B", 1);
+        ringOf(3, P(238.0f, 148.0f), 26.0f * k, 17.0f, "A", 1);
+        ringOf(0, P(362.0f, 80.0f), 18.0f * k, 12.0f, "RB", -1);
+        ringOf(1, P(410.0f, 80.0f), 18.0f * k, 12.0f, "R3", -1);
+        ringOf(2, P(458.0f, 80.0f), 18.0f * k, 12.0f, "L3", -1);
+    } else {
+        // Without LB: where the moves are (LB, or the keys 1-4 and Q, X, C on the keyboard).
+        const float glyph = 16.0f * k;
+        const ImVec2 at = P(126.0f, 140.0f);
+        const float w = DrawPadButton(list, font, at, glyph, "LB");
+        text("MOVES", 13.0f * k, ImVec2(at.x + w + 26.0f * k, at.y + glyph * 0.5f), arenalook::kMuted);
+    }
+    // The finisher's prompt once the chain reaches it, LB held or not.
+    if (finisherReady) {
+        const std::vector<std::string>& pads = SpecialPad(6);
+        const float glyph = 18.0f * k;
+        const std::string what = Upper(Plain(finisher.name));
+        ImFont* name = arenalook::Display(22.0f * k);
+        const float tw = name->CalcTextSizeA(22.0f * k, FLT_MAX, 0.0f, what.c_str()).x;
+        const float pw = DrawPadCombo(list, font, ImVec2(0.0f, 0.0f), glyph, pads, false);
+        const float gap = 10.0f * k, total = pw + gap + tw;
+        const ImVec2 mid = showMoves ? P(238.0f, -46.0f) : P(220.0f, 92.0f);
+        const ImVec2 a(mid.x - total * 0.5f - 10.0f * k, mid.y - 17.0f * k), b(mid.x + total * 0.5f + 10.0f * k, mid.y + 17.0f * k);
+        list->AddRectFilled(a, b, HudFade(panel, op));
+        list->AddRect(a, b, HudFade((red & 0x00FFFFFFu) | (static_cast<ImU32>(255.0f * pulse) << 24), op), 0.0f, 0, 2.5f * k);
+        DrawPadCombo(list, font, ImVec2(mid.x - total * 0.5f, mid.y - glyph * 0.5f), glyph, pads, true);
+        text(what, 22.0f * k, ImVec2(mid.x - total * 0.5f + pw + gap + tw * 0.5f, mid.y), red, true);
+    }
     if (const int chain = g_chain.Shown(now); chain >= 2) {
         const int extra = static_cast<int>(std::lround((wesker::Chain::Multiplier(chain) - 1.0) * 100.0));
-        text("CHAIN x" + std::to_string(chain) + "   +" + std::to_string(extra) + "%", 22.0f * k, P(238.0f, -16.0f), red, true);
+        text("CHAIN x" + std::to_string(chain) + "   +" + std::to_string(extra) + "%", 22.0f * k,
+             showMoves ? P(238.0f, -16.0f) : P(220.0f, finisherReady ? 56.0f : 92.0f), red, true);
     }
 }
 
@@ -26370,8 +28239,10 @@ void DrawMovesCard() {
                                  {1, "BURST", "Knocks down everyone close."},
                                  {2, "UROBOROS", "At 30 virus. Kills fill it, a hit clears it."}};
     static const Row kForm[] = {{3, "LASH", "7.5 m ahead, and anyone close."}, {4, "JAVELIN", "15 m in a line."},
-                                {5, "GROUND SLAM", "6.5 m all around."},           {6, "TORNADO", "Five sweeps all around."},
-                                {0, "SURGE", "Dragged 6 m through them."},        {1, "ERUPTION", "Everyone within 6 m thrown."},
+                                {5, "GROUND SLAM", "6.5 m all around."},
+                                {6, "ARM DANCE", "At CHAIN x3. Throws them 20 m."},
+                                {0, "LEAP", "9 m where he aims, onto them."},
+                                {1, "ERUPTION", "Everyone within 6 m thrown."},
                                 {2, "END IT", "Himself now, seconds back as virus."}};
     const Row* rows = g_movesCard.form ? kForm : kHuman;
     const std::size_t count = g_movesCard.form ? std::size(kForm) : std::size(kHuman);
@@ -26440,9 +28311,11 @@ void DrawMovesCard() {
 }
 
 void TickMovesCard(rm::RunController& run, double now, bool arena) {
-    if (!arena || run.ActiveSeat() != 0) return;
+    if (!arena) return;
     const rm::CharmDef* c = run.TransformCharm();
     if (c == nullptr || c->transform.moves.empty()) return;
+    stylevoice::EnsureLoaded(g->paths.modDir);  // his form's lines ready before he first turns (couch player 2's too)
+    if (run.ActiveSeat() != 0) return;
     const std::uint64_t id = run.state().seed + 1;
     if (g_movesCard.run != id) g_movesCard = MovesCard{id};
     if (!g_movesCard.shownRun) {
@@ -26494,11 +28367,16 @@ void UpdateMatchStatus() {
     // The tester's element screen is opened in the fight (the user, 2026-11-22: "special menu instantly
     // closes itself": this rule closed it the next frame).
     if (!matchui::IsOpen()) g->elementPickOpen = g->runCardOpen = false;
-    // The pause screen's ROGUE: RUN row: a local run's arena (an online run's arena is the host's).
-    matchui::SetPauseRunRow(run.HasActiveRun() && phase == rm::Phase::ArenaActive && g->match.inMatch && !IsOnlineMercenaries());
+    // The pause screen's ROGUE: RUN row: a local run's arena, or an online one while it runs (online_run_card.inc, 2026-12-09).
+    matchui::SetPauseRunRow((run.HasActiveRun() && phase == rm::Phase::ArenaActive && g->match.inMatch && !IsOnlineMercenaries()) ||
+                            OnlineRunCardOn());
     // The RUN card (S1) is opened in the fight too.
     const bool elementPick = (g->elementPickOpen || g->runCardOpen) && phase == rm::Phase::ArenaActive;
-    if (!g_onlineStageUiHost.SuppressNormalUi() && matchui::IsOpen() &&
+    // Online the RUN card stays while its arena runs (this machine has no run: the host's session holds it) and goes as the
+    // arena ends, before the results' screen wants the stack.
+    const bool onlineCard = g->runCardOpen && IsOnlineMercenaries() && matchui::IsOpen();
+    if (onlineCard && !OnlineRunCardOn()) matchui::Close();
+    if (!onlineCard && !g_onlineStageUiHost.SuppressNormalUi() && matchui::IsOpen() &&
         (!run.HasActiveRun() || (!between && !elementPick) || !g->match.inMatch)) matchui::Close();
     matchui::Hud hud;
     int counter = -1;
@@ -26581,7 +28459,11 @@ void UpdateMatchStatus() {
                         hud.right += "   " + Upper(Plural(intel->keys, "key"));
                 }
             }
-        } else hud.notice = wave.displayPhase == 2 ? "ARENA CLEARED" : "PREPARING ARENA";
+        } else {
+            hud.notice = wave.displayPhase == 2 ? "ARENA CLEARED" : "PREPARING ARENA";
+            // END THIS ARENA online (2026-12-09): "ARENA ENDED   NO CLEAR BONUS" for its 4 s.
+            if (wave.displayPhase == 2 && Now() < wave.pickupNoticeUntil) hud.notice = wave.pickupNotice;
+        }
     }
     hud.split = run.HasActiveRun() && run.SeatCount() > 1 && g->match.inMatch;
     // One view with the HUD's strip: the game's own ARENA text only when the layout keeps it (hud_layout.h gameline).
@@ -26601,10 +28483,15 @@ void SettleFinishedRun() {
         // A completed run lets the match end (the game's own time-up path, once); a death is
         // ended by the game itself.
         if (phase == rm::Phase::RunComplete && g->match.inMatch && !g->arenaEndRequested) {
+            // As a stage change does (StartStageTransition): a player still marked dying (Uroboros Wesker's drill grab, cut
+            // short by his fall) is "in death" to the game's end handler, which drops the time-up for good (a tester,
+            // 2026-12-09: after FINISH "it just shows the rock" until Alt+F4).
+            LiftFromLastPoint("the run's end");
             RequestMercMatchEnd();
             g->arenaEndRequested = true;
             g_runOverWatch = safetynets::WatchRunOver(g->matchGeneration, Now());  // WatchRunOverMatch: if the game does not take it
-            RM_LOGI("run over (%s): requested mercenaries time-up to end the match", std::string(rm::PhaseName(phase)).c_str());
+            RM_LOGI("run over (%s): requested mercenaries time-up to end the match (%s)", std::string(rm::PhaseName(phase)).c_str(),
+                    EndHandlerView().c_str());
         }
         const auto summary = run.EndRun();
         if (summary.ok()) {
@@ -29560,17 +31447,27 @@ private:
             // are off: this should never come) is none.
             if (IsRealBlastGrenade(hit.attacker)) return 0.0f;
             if (BossIsDown(hit.enemy)) return 0.0f;  // down for its next phase (MapBoss phases)
-            if (hit.enemy == g->boss.unit) {
+            // The host's online boss takes solo's hit rules too (the rest of the bosses online, 2026-12-10: Jill's). There the
+            // hook takes both players' hits, the other PC's with local 0 (OnlineHostOutgoing), so a player's hit is either
+            // player's and its gun the attacker's own.
+            const bool onlineBoss = hit.enemy == OnlineBossUnit();
+            if (hit.enemy == g->boss.unit || onlineBoss) {
+                const bool byPlayer = onlineBoss ? hit.attackerIsPlayer : hit.attackerIsLocal;
                 bool launcher = false;
-                if (hit.attackerIsLocal && !engine::InMeleeAction(hit.attacker)) {
-                    SeatTurn turn(SeatTurn::OfUnit(hit.attacker));
-                    const auto base = EquippedWeaponBaseId();
+                if (byPlayer && !engine::InMeleeAction(hit.attacker)) {
+                    std::optional<std::string> base;
+                    if (onlineBoss) {
+                        base = EquippedWeaponBaseIdOf(hit.attacker);
+                    } else {
+                        SeatTurn turn(SeatTurn::OfUnit(hit.attacker));
+                        base = EquippedWeaponBaseId();
+                    }
                     const rm::WeaponBaseDef* w = base ? g->content->FindWeapon(*base) : nullptr;
                     launcher = w != nullptr && w->category == rm::WeaponCategory::Launcher;
                 }
-                const bool explosive = !hit.attackerIsLocal || launcher;
+                const bool explosive = !byPlayer || launcher;
                 g_bossLastHit = {Now(), explosive};
-                const rm::MapDef* map = CurrentMap();
+                const rm::MapDef* map = onlineBoss ? OnlineBossMap() : CurrentMap();
                 if (explosive && map && map->boss) explosiveShare = map->boss->Tuning("explosive_damage", 1.0);
                 // The boss Jill: an explosion breaks even an armoured attack; a gun's hits after the first in one animation
                 // take less and less, her aimed fire's in full (DriveJill).
@@ -29591,10 +31488,11 @@ private:
                 }
             }
         }
-        // Online (M11b B3): the host takes each player hit's attacker's run multiplier.
+        // Online (M11b B3): the host takes each player hit's attacker's run multiplier, and its online boss's share (Jill's
+        // explosions and repeat hits, above; 1 for any other enemy).
         if (OnlineArenaOwnsMatch()) {
             std::lock_guard lock(g->mutex);
-            if (const auto online = OnlineHostOutgoing(hit)) return static_cast<float>(*online);
+            if (const auto online = OnlineHostOutgoing(hit)) return static_cast<float>(*online * explosiveShare);
         }
         if (!hit.attackerIsLocal) {  // grenades, bombs and barrels: a Mine Layer's bombs hit harder (MineHit), a pouch's grenades (GrenadeHit)
             std::lock_guard lock(g->mutex);
@@ -29619,6 +31517,7 @@ private:
         ctx.target_is_boss = hit.enemy != 0 && hit.enemy == g->boss.unit;
         ctx.target_frozen = StatusActive(hit.enemy, ctx.now, &ElementStatus::frozenUntil);
         ctx.target_poisoned = PoisonedNow(hit.enemy, ctx.now);
+        ctx.target_marked = SkillMarked(hit.enemy, ctx.now);  // Sheva's Scout's Mark
         if (const std::uintptr_t slot = EquippedGunSlot(); slot && !*ctx.is_melee) {
             ctx.magazine_left = ReadOr<std::int32_t>(slot + re5::off::kSlotCount, -1);
         }
@@ -29972,6 +31871,10 @@ private:
             if (g->run->HasActiveRun() && g->run->phase() == rm::Phase::ArenaActive && !IsOnlineMercenaries()) {
                 g->runCardRequested = true;
                 g->runCardSeat = g->run->SeatCount() > 1 ? seat : -1;
+            } else if (OnlineRunCardOn()) {
+                g->runCardRequested = true;  // the RUN card online (2026-12-09)
+                g->runCardSeat = -1;
+                RM_LOGI("online run card: opened from the pause screen's ROGUE: RUN row");
             }
         }
         if (g_toggleAsked.exchange(false) && HandleToggleKey()) {
@@ -29979,11 +31882,13 @@ private:
             matchui::Close();
         }
         if (g->runCardRequested) {
-            // The RUN card (S1): over a paused world, the player who asked for it alone on a split screen.
+            // The RUN card (S1): over a paused world, the player who asked for it alone on a split screen; online over the
+            // world going on (online has no pause, 2026-12-09).
             g->runCardRequested = false;
             if (!matchui::IsOpen()) {
                 g->runCardOpen = true;
-                matchui::Open(nativemenu::ScreenId::RunCard, matchui::Presentation::PauseWorld, g->runCardSeat);
+                matchui::Open(nativemenu::ScreenId::RunCard,
+                              IsOnlineMercenaries() ? matchui::Presentation::LiveWorld : matchui::Presentation::PauseWorld, g->runCardSeat);
             }
         }
         if (const char* why = std::exchange(g->leaveMatchWhy, nullptr)) LeaveMatch(why, std::exchange(g->leaveMatchReason, nullptr));
@@ -30058,6 +31963,7 @@ private:
         }
         DriveOnlineStage(now);
         WatchOnlinePlayers(now);
+        { ProfileScope p("tick:TickOnlineRunCard"); TickOnlineRunCard(now); }  // the RUN card and STUCK? online (2026-12-09)
         if (g->onlineTestAutoPending) {
             if (now >= g->onlineTestAutoDeadline) {
                 g->onlineTestAutoPending = false;
@@ -30099,6 +32005,8 @@ private:
         }
         nativemenu::OnGameTick();
         autopilot::OnGameTick();
+        { ProfileScope p("tick:DriveOnlineRejoin"); DriveOnlineRejoin(now); }  // N5 "press": back to the saved run by itself
+        DriveHostPublicNext(now);  // Browse Hosts' empty list: its HOST PUBLIC (2026-12-10)
         if (g->settings.uiDemo) {
             DriveUiDemo(now);
         } else {
@@ -30135,6 +32043,7 @@ private:
         { ProfileScope p("tick:DriveHeadBursts"); DriveHeadBursts(now); }
         { ProfileScope p("tick:DriveFlashPouch"); DriveFlashPouch(now); }
         { ProfileScope p("tick:DriveEmptyAmmo"); DriveEmptyAmmo(now); }
+        { ProfileScope p("tick:DriveSupplyCrates"); DriveSupplyCrates(now); }
         { ProfileScope p("tick:SettleStartingGunSwaps"); SettleStartingGunSwaps(now); }
         { ProfileScope p("tick:OpenChests"); OpenChests(now); }
         // M10: player 1's pad is the mod's primary one; each player's own turn below.
@@ -30144,6 +32053,7 @@ private:
         { ProfileScope p("tick:StepPartnerLook"); StepPartnerLook(now); }  // his Uroboros and moves on the copy (2026-11-30)
         { ProfileScope p("tick:DriveOnlineMenuLock"); DriveOnlineMenuLock(); }  // the player still under online Rogue screens
         OnlineBossProbeWatch(now);  // M11b B8 probe (developer): both machines log the probe's boss
+        WatchOnlineBoss(now);       // real bosses online (2026-12-09): the guest's PC looks at the arena's boss
         { ProfileScope playersScope("tick:players");
         ForEachSeatTurn([&] {
             ApplyHeals();
@@ -30246,9 +32156,11 @@ private:
             launching = firstLaunch;
         }
         { ProfileScope p("tick:DriveOnlineWear"); DriveOnlineWear(now); }
+        { ProfileScope p("tick:DriveOnlineLobbyGate"); DriveOnlineLobbyGate(now); }  // a joiner without the mod (2026-12-10)
         { ProfileScope p("tick:UpdateModRedirects"); UpdateModRedirects(); }
         { ProfileScope p("tick:TraceTwinShots"); TraceTwinShots(now); }
         { ProfileScope p("tick:DrivePartner"); DrivePartner(now); }
+        { ProfileScope p("tick:DriveOnlineDrops"); DriveOnlineDrops(); }
         { ProfileScope p("tick:DriveFallenPartnerCamera"); DriveFallenPartnerCamera(); }
         { ProfileScope p("tick:DriveStops"); DriveStops(now); }
         { ProfileScope p("tick:DriveMissions"); DriveMissions(now); }
@@ -30258,7 +32170,8 @@ private:
         // cameras are off (user playtest 2026-11-08, the Volcano).
         // Online too, on a campaign area (2026-12-06).
         const bool onlineCampaign = OnlineCampaignMap() != nullptr;
-        areacams::SetRunWantsOff((g->run->HasActiveRun() && CurrentMapKey() >= kFirstCampaignStage) || onlineCampaign);
+        // Also while the run's end waits for its match: the Volcano's boulder camera took the screen there (a tester, 2026-12-09).
+        areacams::SetRunWantsOff(((g->run->HasActiveRun() || RunEndWaits()) && CurrentMapKey() >= kFirstCampaignStage) || onlineCampaign);
         {
             // From the moment a run's start is armed until that run is over (a start the autopilot
             // gave up on lets go after 90 s): stage 100's story checks are off (stage_fixes.h). Online, while the online
@@ -30319,6 +32232,9 @@ private:
         autopilot::SetSaveGuard(g_devSaveGuard || now - runMatchSeenAt < kSaveGuardAfterMatch);
         LogProfile(now);
         DriveBoards(now);  // the online leaderboards' answers and the next record to send
+        DriveSeason(now);  // the season's looks, the Steam link's wait, the look in the lobby
+        DriveSendLogs(now);  // test builds: the online session watched, the logs sent from the menus (send_logs_drive.inc)
+        DriveTestGuide(now);  // test builds: the proofs, the guide's strip and the shop's TESTS tab (test_guide.inc)
         const bool onlineHold = BindOnlineDeathPair();
         SetCoopDeathHold(onlineHold || (g->run->HasActiveRun() && g->run->SeatCount() > 1));
         if (!onlineHold) SetOnlineDeathPair(0, -1, 0, -1, false);
@@ -30528,7 +32444,8 @@ void DrawHud(const rm::RunSnapshot& s) {
         if (g_onlineStopReturn && !g_onlineStopReturn->ending) {  // M11b A6
             const bool kept = g_onlineStageStartup && g_onlineStageStartup->continuationQueued && !g_onlineStageStartup->confirmedWipe;
             const int left = std::max(1, static_cast<int>(std::ceil(g_onlineStopReturn->at - Now())));
-            tag.cardLines.push_back((kept ? std::string("The run is saved: CONTINUE ONLINE RUN picks it up. ") : std::string("The run is banked. ")) +
+            // N5 "press": a kept run is hosted again or looked for by itself once ONLINE CO-OP opens (online_rejoin.inc).
+            tag.cardLines.push_back((kept ? KeptRunStopLine() : std::string("The run is banked. ")) +
                                     "Back to the online menu in " + std::to_string(left) + " s.");
         }
     } else if (OnlineArenaOwnsMatch()) {
@@ -30904,8 +32821,10 @@ void DrawOnlineTest() {
     // The probe goes to the guest with the host's lobby (RogueMercenariesBossProbe), so set both before hosting.
     ImGui::Separator();
     ImGui::TextWrapped("Tests, set on the HOST before HOST PUBLIC or PRIVATE PARTY (until the game closes; the guest needs nothing):");
-    if (ImGui::Checkbox("More enemy types and champion fights (B7)", &g->settings.onlineMoreEnemies))
+    if (ImGui::Checkbox("More enemy types (B7, on by default)", &g->settings.onlineMoreEnemies))
         RM_LOGI("online test: more enemy types %s from the panel", g->settings.onlineMoreEnemies ? "on" : "off");
+    if (ImGui::Checkbox("Bosses and champion fights (B8)", &g->settings.onlineBosses))
+        RM_LOGI("online test: bosses and champion fights %s from the panel", g->settings.onlineBosses ? "on" : "off");
     {
         const rm::MapDef* chosen = g->content && g->settings.onlineBossProbe >= 0 ? g->content->FindMapByStage(g->settings.onlineBossProbe) : nullptr;
         const std::string shown = g->settings.onlineBossProbe < 0 ? std::string("off")
@@ -31309,6 +33228,7 @@ void ModInit(const Paths& paths, const Settings& settings) {
     // The online leaderboards (rm/receipt.h): the version on each record; the unlocked package's never post.
     g->run->SetReceiptContext(rm::ReceiptContext{kModVersion, settings.everythingUnlocked});
     LoadBoardsIdentity(paths, settings);  // who the player is on the boards (leaderboard.json)
+    LoadSeason(paths);                    // the season's catalogue and the last balance seen (season.json)
     if (const auto& pending = g->run->profile().online_run) {
         g_onlineProfileWrites.push_back({pending->first_epoch, {}, 0, {}, false});
         ServiceOnlineProfileWrites(Now());
@@ -31517,44 +33437,48 @@ void DrawElementArcsIn(const engine::CameraView& cam, float x0, float y0, float 
 // when the camera sees it, else on a ring round the screen's middle in its direction.
 constexpr int kMarkLastEnemies = 2;
 constexpr double kMarkLastQuiet = 8.0;
-void DrawLastEnemyMarkersIn(const engine::CameraView& cam, float x0, float y0, float width, float height,
-                            const std::vector<std::uintptr_t>& units) {
+// A point marked as the last enemies are (and the supply crates, in gold): `at` is the point over the thing, its distance
+// from `from` (on the ground) in its chip after `prefix`.
+struct PointMarker {
+    std::array<float, 3> at{};
+    ImU32 colour = 0;
+    const char* prefix = "";
+};
+void DrawPointMarkersIn(const engine::CameraView& cam, float x0, float y0, float width, float height,
+                        const std::vector<PointMarker>& marks, const float from[3]) {
     const rm::screenfx::Mat4 viewProj =
         rm::screenfx::Multiply(rm::screenfx::LookAtRH(cam.eye, cam.target, cam.up),
                                rm::screenfx::PerspectiveFovRH(cam.fov, cam.aspect, cam.nearPlane, cam.farPlane));
     ImDrawList* list = ImGui::GetBackgroundDrawList();
     const float fx = cam.target[0] - cam.eye[0], fz = cam.target[2] - cam.eye[2];
     const float facing = std::atan2(fx, fz);
-    const auto player = engine::LocalPlayer();
-    float at[3] = {cam.eye[0], cam.eye[1], cam.eye[2]};
-    if (player) UnitPosition(player, at);
+    const float at[3] = {from[0], from[1], from[2]};
     // The menus' look (U6, the Smaller Improvements workshop, 2026-12-09): the danger red's pointer framed in ink, the
     // distance in Barlow on a dark slanted chip framed in red, sized by MENU TEXT.
     const float px = arenalook::DisplayScale() * arenatags::TextScale(matchui::MenuTextSize());
     const float smallPx = arenatags::kTagSmall * px, slant = arenatags::kTagSlant * px;  // (`small` is a Windows macro)
     ImFont* body = arenalook::Body(smallPx);
-    const auto chip = [&](arenatags::Box b, const char* text) {
+    const auto chip = [&](arenatags::Box b, const char* text, ImU32 colour) {
         b = arenatags::KeepInside(b, x0 + 2.0f, y0 + 2.0f, x0 + width - 2.0f, y0 + height - 2.0f);
         arenalook::Slab(list, b, arenalook::kPanel, slant);
-        arenalook::SlabFrame(list, b, arenalook::kRed, slant, std::max(1.0f, 1.2f * px));
+        arenalook::SlabFrame(list, b, colour, slant, std::max(1.0f, 1.2f * px));
         arenalook::CentredIn(list, body, smallPx, b, arenalook::kPaper, text);
     };
-    for (const std::uintptr_t unit : units) {
-        float e[3];
-        UnitPosition(unit, e);
+    for (const PointMarker& mark : marks) {
+        const float* e = mark.at.data();
         const float meters = std::sqrt((e[0] - at[0]) * (e[0] - at[0]) + (e[2] - at[2]) * (e[2] - at[2])) / 100.0f;
-        char label[16];
-        std::snprintf(label, sizeof(label), "%.0f M", meters);
+        char label[40];
+        std::snprintf(label, sizeof(label), "%s%.0f M", mark.prefix, meters);
         const float textWidth = arenalook::Width(body, smallPx, label);
-        float head[3] = {e[0], e[1] + 200.0f, e[2]};
+        const float head[3] = {e[0], e[1], e[2]};
         const auto p = rm::screenfx::Project(viewProj, head, width, height);
         if (p && p->x >= 20.0f && p->x <= width - 20.0f && p->y >= 20.0f && p->y <= height - 20.0f) {
             const arenatags::Marker m = arenatags::MakeMarker(x0 + p->x, y0 + p->y, textWidth, px);
             const float edge = 2.0f * px;
             list->AddTriangleFilled({m.tipX - m.half - edge, m.tipY - m.tall - edge}, {m.tipX + m.half + edge, m.tipY - m.tall - edge},
                                     {m.tipX, m.tipY + edge}, arenalook::kInk);
-            list->AddTriangleFilled({m.tipX - m.half, m.tipY - m.tall}, {m.tipX + m.half, m.tipY - m.tall}, {m.tipX, m.tipY}, arenalook::kRed);
-            chip(m.chip, label);
+            list->AddTriangleFilled({m.tipX - m.half, m.tipY - m.tall}, {m.tipX + m.half, m.tipY - m.tall}, {m.tipX, m.tipY}, mark.colour);
+            chip(m.chip, label, mark.colour);
             continue;
         }
         // Off screen: an arrow on a ring round the middle, pointing its way (the angle from the camera's facing).
@@ -31567,11 +33491,90 @@ void DrawLastEnemyMarkersIn(const engine::CameraView& cam, float x0, float y0, f
         const ImVec2 side(-sy * wide, sx * wide), sideOut(-sy * (wide + edge), sx * (wide + edge));
         list->AddTriangleFilled({tip.x + sx * edge, tip.y + sy * edge}, {c.x + sideOut.x - sx * edge, c.y + sideOut.y - sy * edge},
                                 {c.x - sideOut.x - sx * edge, c.y - sideOut.y - sy * edge}, arenalook::kInk);
-        list->AddTriangleFilled(tip, {c.x + side.x, c.y + side.y}, {c.x - side.x, c.y - side.y}, arenalook::kRed);
+        list->AddTriangleFilled(tip, {c.x + side.x, c.y + side.y}, {c.x - side.x, c.y - side.y}, mark.colour);
         // Its distance behind the arrow, toward the middle.
         const float w = textWidth + 2.0f * arenatags::kTagPadX * px + slant, h = smallPx + 2.0f * arenatags::kTagPadY * px;
         const float cx = c.x - sx * (wide + w * 0.5f + 4.0f * px), cy = c.y - sy * (wide + h * 0.5f + 4.0f * px);
-        chip({cx - w * 0.5f, cy - h * 0.5f, cx + w * 0.5f, cy + h * 0.5f}, label);
+        chip({cx - w * 0.5f, cy - h * 0.5f, cx + w * 0.5f, cy + h * 0.5f}, label, mark.colour);
+    }
+}
+
+void DrawLastEnemyMarkersIn(const engine::CameraView& cam, float x0, float y0, float width, float height,
+                            const std::vector<std::uintptr_t>& units) {
+    std::vector<PointMarker> marks;
+    for (const std::uintptr_t unit : units) {
+        float e[3];
+        UnitPosition(unit, e);
+        marks.push_back({{e[0], e[1] + 200.0f, e[2]}, arenalook::kRed, ""});
+    }
+    const auto player = engine::LocalPlayer();
+    float at[3] = {cam.eye[0], cam.eye[1], cam.eye[2]};
+    if (player) UnitPosition(player, at);
+    DrawPointMarkersIn(cam, x0, y0, width, height, marks, at);
+}
+
+// The take's bar (the user's "quiet" screen: nothing when you run dry, this while you take a crate): SUPPLY over a gold bar,
+// below the middle of the taker's view.
+void DrawSupplyTakeIn(float x0, float y0, float width, float height, float share) {
+    ImDrawList* list = ImGui::GetBackgroundDrawList();
+    const float px = arenalook::DisplayScale() * arenatags::TextScale(matchui::MenuTextSize());
+    const float titlePx = arenatags::kTagTitle * px, slant = arenatags::kTagSlant * px;
+    const float padX = arenatags::kTagPadX * px, padY = arenatags::kTagPadY * px, gap = arenatags::kBarGap * px;
+    ImFont* font = arenalook::Display(titlePx);
+    const char* title = "SUPPLY";
+    const float barW = 2.0f * arenatags::kBarWidth * px, barH = arenatags::kBarHeight * px;
+    const float slabW = std::max(arenalook::Width(font, titlePx, title), barW) + 2.0f * padX + slant;
+    const float slabH = padY + titlePx + gap + barH + 2.0f * padY;
+    const float cx = x0 + width * 0.5f, top = y0 + height * 0.68f;
+    const arenatags::Box slab{cx - slabW * 0.5f, top, cx + slabW * 0.5f, top + slabH};
+    arenalook::Slab(list, slab, arenalook::kPanel, slant);
+    arenalook::SlabFrame(list, slab, arenalook::kGold, slant, std::max(1.0f, 1.5f * px));
+    const arenatags::Box words{slab.left, top + padY, slab.right, top + padY + titlePx};
+    arenalook::CentredIn(list, font, titlePx, words, arenalook::kGold, title);
+    const arenatags::Box bar{cx - barW * 0.5f, words.bottom + gap, cx + barW * 0.5f, words.bottom + gap + barH};
+    arenalook::Bar(list, bar, share, arenalook::kGold);
+}
+
+// The supply crates on screen: each player's own crate marked in gold with its distance ("SUPPLY 14 M"), as the last enemies
+// are; the take's bar on the taker's. A split screen's views are the players in their order on screen: player 1's the top
+// half (the weapon cards' own rule, g_drawShiftY), player 2's below it.
+void DrawSupplyCrates() {
+    if (g_supply.crates.empty() || !g->match.inMatch) return;
+    const double now = g_supply.pausedAt >= 0.0 ? g_supply.pausedAt : Now();  // the take's clock stops with the game's pause
+    const auto views = engine::ReadCameraViews();
+    const ImVec2 display = ImGui::GetIO().DisplaySize;
+    ImDrawList* list = ImGui::GetBackgroundDrawList();
+    for (const engine::CameraView& cam : views) {
+        const bool region = cam.region[2] > cam.region[0] && cam.region[3] > cam.region[1];
+        const float x0 = region ? static_cast<float>(cam.region[0]) : 0.0f;
+        const float y0 = region ? static_cast<float>(cam.region[1]) : 0.0f;
+        const float w = region ? static_cast<float>(cam.region[2] - cam.region[0]) : display.x;
+        const float h = region ? static_cast<float>(cam.region[3] - cam.region[1]) : display.y;
+        if (views.size() > 1 && !region) continue;
+        int seat = 0;
+        if (views.size() > 1) {
+            for (const engine::CameraView& other : views) {
+                if (&other == &cam || !(other.region[2] > other.region[0] && other.region[3] > other.region[1])) continue;
+                const bool before = other.region[1] < cam.region[1] || (other.region[1] == cam.region[1] && other.region[0] < cam.region[0]);
+                if (before) ++seat;
+            }
+        }
+        const std::uintptr_t player = engine::HumanPlayerInSlot(seat);
+        float from[3] = {cam.eye[0], cam.eye[1], cam.eye[2]};
+        if (player) UnitPosition(player, from);
+        std::vector<PointMarker> marks;
+        const SupplyCrate* taking = nullptr;
+        for (const SupplyCrate& c : g_supply.crates) {
+            if (c.taking && c.taker == seat) taking = &c;
+            if (c.seat != seat || c.taking || !c.stood) continue;
+            marks.push_back({{static_cast<float>(c.spot[0]), static_cast<float>(c.spot[1]) + 150.0f, static_cast<float>(c.spot[2])},
+                             arenalook::kGold, "SUPPLY "});
+        }
+        if (marks.empty() && taking == nullptr) continue;
+        list->PushClipRect(ImVec2(x0, y0), ImVec2(x0 + w, y0 + h), true);
+        if (!marks.empty()) DrawPointMarkersIn(cam, x0, y0, w, h, marks, from);
+        if (taking != nullptr) DrawSupplyTakeIn(x0, y0, w, h, static_cast<float>(supply::TakeShare(taking->take, now)));
+        list->PopClipRect();
     }
 }
 
@@ -31603,7 +33606,7 @@ void DrawMiniBossTagsIn(const engine::CameraView& cam, float x0, float y0, float
         const char* title = AffixTitle(e.affix);
         ImFont* nameFont = arenalook::Display(arenatags::kTagTitle * px);
         // A copy's health and armor are the host's, as its heartbeat last said (M11b B6).
-        const float health = e.remote ? e.health255 / 255.0f : std::clamp(static_cast<float>(hp->hp) / static_cast<float>(hp->max), 0.0f, 1.0f);
+        const float health = online_elites::ShownHealth(e.remote, hp->hp, hp->max, e.health255);
         const float armorShare = e.remote ? e.armor255 / 255.0f : e.armorMax > 0.0 ? static_cast<float>(e.armorLeft / e.armorMax) : 0.0f;
         const bool armored = e.affix == "armored" && armorShare > 0.0f;
         // Kept inside the view (a tag near its edge slides in whole).
@@ -31689,6 +33692,49 @@ void DrawLastEnemyMarkers() {
     if (loggedGeneration != g->matchGeneration) {
         loggedGeneration = g->matchGeneration;
         RM_LOGI("last enemies: %zu marked (%d left%s)", units.size(), remaining, OnlineArenaOwnsMatch() ? ", online" : "");
+    }
+}
+
+// The hits' flashes (AddHitFlash): each a white core in an orange glow, swelling a little as it fades, sized as the world
+// shows its radius at that distance; in every view.
+void DrawHitFlashes() {
+    if (g_hitFlashes.empty()) return;
+    const double now = Now();
+    std::erase_if(g_hitFlashes, [now](const HitFlash& f) { return now >= f.born + kHitFlashSeconds; });
+    if (g_hitFlashes.empty() || !g->match.inMatch || !g->settings.hitShake) {
+        g_hitFlashes.clear();
+        return;
+    }
+    const auto views = engine::ReadCameraViews();
+    if (views.empty()) return;
+    const ImVec2 display = ImGui::GetIO().DisplaySize;
+    ImDrawList* list = ImGui::GetBackgroundDrawList();
+    for (const engine::CameraView& cam : views) {
+        const bool region = cam.region[2] > cam.region[0] && cam.region[3] > cam.region[1];
+        const float x0 = region ? static_cast<float>(cam.region[0]) : 0.0f;
+        const float y0 = region ? static_cast<float>(cam.region[1]) : 0.0f;
+        const float w = region ? static_cast<float>(cam.region[2] - cam.region[0]) : display.x;
+        const float h = region ? static_cast<float>(cam.region[3] - cam.region[1]) : display.y;
+        if (views.size() > 1 && !region) continue;
+        const rm::screenfx::Mat4 viewProj =
+            rm::screenfx::Multiply(rm::screenfx::LookAtRH(cam.eye, cam.target, cam.up),
+                                   rm::screenfx::PerspectiveFovRH(cam.fov, cam.aspect, cam.nearPlane, cam.farPlane));
+        list->PushClipRect(ImVec2(x0, y0), ImVec2(x0 + w, y0 + h), true);
+        for (const HitFlash& f : g_hitFlashes) {
+            const float t = static_cast<float>((now - f.born) / kHitFlashSeconds);
+            const auto centre = rm::screenfx::Project(viewProj, f.at, w, h);
+            const float edge[3] = {f.at[0], f.at[1] + f.radius, f.at[2]};
+            const auto top = rm::screenfx::Project(viewProj, edge, w, h);
+            if (!centre || !top) continue;
+            const float r = std::clamp(std::fabs(centre->y - top->y), 6.0f, h * 0.35f) * (0.8f + 0.5f * t);
+            const float fade = 1.0f - t;
+            const ImVec2 c(centre->x + x0, centre->y + y0);
+            const auto alpha = [](float a) { return static_cast<ImU32>(std::clamp(a, 0.0f, 1.0f) * 255.0f); };
+            list->AddCircleFilled(c, r, IM_COL32(255, 120, 30, alpha(0.30f * fade)), 32);
+            list->AddCircleFilled(c, r * 0.62f, IM_COL32(255, 170, 70, alpha(0.55f * fade)), 28);
+            list->AddCircleFilled(c, r * 0.30f, IM_COL32(255, 245, 225, alpha(0.95f * fade)), 20);
+        }
+        list->PopClipRect();
     }
 }
 
@@ -31879,6 +33925,7 @@ struct RogueLobbyState {
     unsigned lastKeys = 0; // the keyboard's R, F and E last frame (the same)
 };
 RogueLobbyState g_rogueLobby;
+int g_lobbyHeardPartner = -2;  // the partner's state as the lobby's sounds last heard it (-2: a new lobby); game thread
 
 // This player's pick goes on its seat in RE5's lobby as the lobby opens and whenever it changes, not only at READY, so the
 // partner's card shows it (2026-11-30, the user: "on the deck I couldn't see the selected character from the host"); the
@@ -31911,6 +33958,7 @@ void DriveRogueLobby(std::uintptr_t menu) {
         if (g_rogueLobby.stack.empty()) {
             g_rogueLobby.stack.push_back(LobbyLevel{});
             g_rogueLobby.latch = true;
+            g_lobbyHeardPartner = -2;
             RM_LOGI("online lobby: the Rogue lobby is up (host %d)", autopilot::OnlineEntryIsHost() ? 1 : 0);
         }
         level = g_rogueLobby.stack.back();
@@ -31919,8 +33967,28 @@ void DriveRogueLobby(std::uintptr_t menu) {
         pointerBack = std::exchange(g_rogueLobby.pointerBack, false);
     }
     WearLobbyPick();
+    // q-sound (2026-12-10): the host hears its partner come into the lobby and get ready (the menus' decide sound).
+    {
+        int& heard = g_lobbyHeardPartner;
+        const int partner = autopilot::OnlineEntryIsHost() ? autopilot::RogueLobbyPartnerState() : -2;
+        if (heard != -2 && partner != heard && ((heard < 0 && partner >= 0) || (partner == 2 && heard != 2))) {
+            nativemenu::Sound(nativemenu::SoundKind::Decide, menu);
+            RM_LOGI("online lobby: the partner %s (a sound)", partner == 2 ? "is ready" : "came in");
+        }
+        heard = partner;
+    }
     // The model takes g->mutex; the lobby's own lock is never held with it.
     nativemenu::Screen screen = g_menuModel.Build(level.id);
+    // N5 "press" (2026-12-10): a rejoin's lobby goes READY by itself once, its own READY as Y presses it (online_rejoin.inc):
+    // the saved run's character and perks are locked anyway, and the partner's A on REJOIN was the one press.
+    if (level.id == ScreenId::OnlineLobby && RejoinReadyDue()) {
+        for (int i = 0; i < static_cast<int>(screen.items.size()); ++i) {
+            if (screen.items[static_cast<std::size_t>(i)].key != "lobby/ready") continue;
+            if (g_menuModel.Decide(level.id, i).outcome == Outcome::Refresh) nativemenu::Sound(nativemenu::SoundKind::Decide, menu);
+            screen = g_menuModel.Build(level.id);
+            break;
+        }
+    }
     const int n = static_cast<int>(screen.items.size());
     if (level.fresh) {
         if (const int at = intermissionnav::FocusIndex(screen); at > 0) level.cursor = at;
@@ -32105,23 +34173,22 @@ bool DrawOnlineLobby() {
         return false;
     }
     int mode;
+    std::optional<online_rejoin::Card> rejoin;  // N5 "press": the rejoin's card while its entry runs (online_rejoin.inc)
     {
         std::lock_guard lock(g->mutex);
         mode = g->onlineMenuMode;
+        rejoin = RejoinCardNow(Now());
     }
     auto browser = autopilot::GetOnlineBrowser();
+    // Each listed host's pick as this PC shows it (its character and outfit, bust, MODEL MISSING, perks), and the joined host's.
+    online_lobby::HostLooks looks;
     {
-        // M11b C3: each listed host's pick by name, with its bust (a mod outfit's own picture when it is installed here).
         std::lock_guard lock(g->mutex);
         for (int i = 0; i < std::min(browser.count, online_lobby::kMaxRows) && g->content; ++i) {
-            auto& row = browser.rows[static_cast<std::size_t>(i)];
-            const auto pick = ParseWear(row.wear);
-            const rm::CharacterDef* c = pick ? g->content->FindCharacter(pick->character) : nullptr;
-            const rm::SkinDef* skin = c != nullptr ? rm::FindSkin(*c, pick->skin) : nullptr;
-            if (skin == nullptr) continue;
-            row.who = Plain(c->name) + (c->skins.size() > 1 ? " (" + Plain(skin->name) + ")" : std::string());
-            row.portrait = BoardPortrait(pick->character, pick->skin);
+            const auto& row = browser.rows[static_cast<std::size_t>(i)];
+            looks.rows[static_cast<std::size_t>(i)] = HostLookOf(row.wear, row.perks, row.look);
         }
+        if (g->content && browser.joining.name[0] != 0) looks.joining = HostLookOf(browser.joining.wear, browser.joining.perks, browser.joining.look);
     }
     nativemenu::Screen lobbyScreen;
     int lobbyCursor = 0;
@@ -32129,10 +34196,14 @@ bool DrawOnlineLobby() {
     auto screen = rogueLobby ? lobbyScreen :
         online_lobby::LobbyScreen(phase, mode, autopilot::OnlineEntryIsHost(), autopilot::OnlineHostStage(),
                                   autopilot::OnlineRematchStage(), browser, online_sessions::InviteProgress(),
-                                  online_sessions::HostLobbyStage().value_or(-1));
+                                  online_sessions::HostLobbyStage().value_or(-1), rejoin ? &*rejoin : nullptr, &looks);
     // A map change's loading card plays the route vote's draw first (the user's pick C "Slant Split", 2026-11-30).
     if (screen.loading && autopilot::OnlineRematchStage() >= 0) screen.draw = OnlineVoteDrawFor(autopilot::OnlineRematchStage());
-    const bool hosts = !rogueLobby && screen.panel == nativemenu::Panel::Menu;
+    // Browse Hosts' rows (B1): shown best connection first (B4), so the cursor's row is its place in that order.
+    const bool hosts = !rogueLobby && screen.browse && !screen.browse->hosts.empty() && screen.browse->step < 0 &&
+                       screen.browse->countdown.empty();
+    const auto order = online_lobby::DisplayOrder(browser.rows, browser.state == online_lobby::State::Browsing ? browser.count : 0);
+    const int shownCursor = online_lobby::DisplayPosition(order, browser.cursor);
     const bool browsing = phase == OnlineEntryPhase::Connecting && (mode == 1 || mode == 2) &&
                           browser.state == online_lobby::State::Browsing;
     if (lastPhase != phase || listRevision != browser.revision) offset = 0;
@@ -32147,17 +34218,22 @@ bool DrawOnlineLobby() {
     } else if (mouse.rightPresses && phase != OnlineEntryPhase::Starting && phase != OnlineEntryPhase::Returning) {
         if (browsing) autopilot::SubmitBrowserPointer({browser.revision, online_lobby::PointerAction::Back});
         else autopilot::CancelOnlineEntry();
-    } else if (mouse.valid && mouse.wheelSteps && hosts && browser.count > 0) {
-        const int row = std::clamp(browser.cursor - mouse.wheelSteps, 0, browser.count - 1);
-        autopilot::SubmitBrowserPointer({browser.revision, online_lobby::PointerAction::Focus, row});
+    } else if (mouse.valid && mouse.wheelSteps && hosts && !order.empty()) {
+        const int at = std::clamp(shownCursor - mouse.wheelSteps, 0, static_cast<int>(order.size()) - 1);
+        autopilot::SubmitBrowserPointer({browser.revision, online_lobby::PointerAction::Focus, order[static_cast<std::size_t>(at)]});
     } else if (mouse.valid && displayed && phase == lastPhase && (!browsing || listRevision == browser.revision)) {
         const int row = matchui::MenuHit(*displayed, screen, mouse.x, mouse.y);
         if (row >= 0 && (mouse.leftPresses || mouse.moved)) {
             const auto& key = screen.items[row].key;
-            if (hosts) autopilot::SubmitBrowserPointer({browser.revision, mouse.leftPresses ? online_lobby::PointerAction::Choose :
-                                                                                             online_lobby::PointerAction::Focus, row});
-            else if (mouse.leftPresses) {
+            if (hosts && key.rfind("host/", 0) == 0) {
+                // A host's row (or its preview's JOIN): its native row.
+                const int native = std::atoi(key.c_str() + 5);
+                autopilot::SubmitBrowserPointer({browser.revision, mouse.leftPresses ? online_lobby::PointerAction::Choose :
+                                                                                       online_lobby::PointerAction::Focus, native});
+            } else if (mouse.leftPresses) {
                 if (key == "refresh") autopilot::SubmitBrowserPointer({browser.revision, online_lobby::PointerAction::Refresh});
+                else if (key == "hostpublic") autopilot::RequestHostPublic();
+                else if (key == "rejoin") autopilot::SubmitBrowserPointer({browser.revision, online_lobby::PointerAction::Choose, 0});
                 else if (key == "friends" || key == "invite") autopilot::RequestPartyOverlay();
                 else if (key == "back") autopilot::CancelOnlineEntry();
             }
@@ -32166,7 +34242,7 @@ bool DrawOnlineLobby() {
     const auto* viewport = ImGui::GetMainViewport();
     ImGui::GetBackgroundDrawList()->AddRectFilled(viewport->Pos, ImVec2(viewport->Pos.x + viewport->Size.x,
                                                  viewport->Pos.y + viewport->Size.y), IM_COL32(8, 10, 9, 255));
-    displayed = matchui::MenuView(screen, hosts ? browser.cursor : rogueLobby ? lobbyCursor : 0, offset, false, matchui::MenuTextSize());
+    displayed = matchui::MenuView(screen, hosts ? shownCursor : rogueLobby ? lobbyCursor : 0, offset, false, matchui::MenuTextSize());
     if (phase != OnlineEntryPhase::Starting && phase != OnlineEntryPhase::Returning) displayed->backAction = "Cancel";
     matchui::ObserveDevice(-2, true);
     matchui::ApplyControlHints(*displayed);  // pad glyphs or keyboard keys, as the player uses now (2026-11-29)
@@ -32284,7 +34360,9 @@ void DrawUnguarded() {
     std::lock_guard lock(g->mutex);
     { ProfileScope p("draw:DrawElementArcs"); DrawElementArcs(); }
     { ProfileScope p("draw:DrawFloorRings"); DrawFloorRings(); }
+    { ProfileScope p("draw:DrawHitFlashes"); DrawHitFlashes(); }
     { ProfileScope p("draw:DrawLastEnemyMarkers"); DrawLastEnemyMarkers(); }
+    { ProfileScope p("draw:DrawSupplyCrates"); DrawSupplyCrates(); }
     { ProfileScope p("draw:DrawMiniBossTags"); DrawMiniBossTags(); }
     mapeditor::Draw({g->run.get(), CurrentMapKey(), g->match.inMatch});
     { ProfileScope p("draw:DrawSplitHud"); DrawSplitHud(); }
@@ -32292,6 +34370,8 @@ void DrawUnguarded() {
     { ProfileScope p("draw:DrawMovesCard"); WithSpecialsRun([] { DrawMovesCard(); }); }
     { ProfileScope p("draw:DrawInfoPanel"); DrawInfoPanel(Now()); }
     DrawStuckOffer(Now());  // S2
+    DrawOnlineRunCards(Now());  // online: the partner's agree card, STUCK? and the asker's wait (2026-12-09)
+    DrawTestGuide(Now());       // test builds: the guide's strip at the top (test_guide.inc)
     if (g->run->SeatCount() > 1) {
         ForEachSeatTurn([] {  // M10: each player's card on their half
             g_drawShiftY = g->run->ActiveSeat() == 0 ? -kSplitHalfLines : 0.0f;

@@ -12,6 +12,7 @@
 #include "online_reward_codec.h"
 #include "online_selection_codec.h"
 #include "online_intermission_messages.h"
+#include "online_run_card.h"
 
 namespace rmre5::netprobe {
 
@@ -56,6 +57,9 @@ struct ArenaExchangeStatus {
     std::uint8_t peerSlot = 0xFF;
     bool localReady = false; // local resource claim sent recently
     bool peerReady = false;  // peer resource claim received recently
+    // The peer said "not ready" recently: it withdrew on purpose (its own stop), not a silence. 2026-12-09, the guest
+    // stopped its start and the host, seeing only `peerReady` false, said "timed out".
+    bool peerWithdrew = false;
     bool hasSnapshot = false;
     bool snapshotStale = false;
     ArenaSnapshot snapshot{};
@@ -94,10 +98,31 @@ struct GuestSpecials {
     std::uint8_t carried = 0;
     std::uint32_t applied = 0;
     wesker::Look look{};  // how the guest's player looks (2026-11-30)
+    std::uint8_t bossSeen = 0;  // what the guest's PC sees of the arena's boss and its network id (2026-12-09, online_bosses)
+    std::uint16_t bossId = 0;
     std::optional<online_specials::Action> next;
 };
 std::optional<GuestSpecials> TakeGuestSpecials(std::uint64_t epoch);
 bool GuestSpecialApplied(std::uint64_t epoch, std::uint32_t use);
+
+// The RUN card and the STUCK? card online (the Online: What's Next workshop, 2026-12-09, N2 "agree"): each machine sends
+// its side about three times a second while an arena runs or its results show (the host its view of the team's question,
+// the guest its asks and answers; online_run_card.h, "RMK1"), bound as the chest messages are. The partner's newest, peeked
+// on the game thread (an older or repeated one changes nothing).
+bool SendRunCard(const online_runcard::Message& message);
+std::optional<online_runcard::Message> LatestRunCard(std::uint64_t epoch);
+
+// The Rogue lobby's hello (online_lobby_gate.h, 2026-12-10, the 9 Dec tester logs: a player without the mod took a
+// host's seat and was started with): each machine sends its own about once a second while its Rogue lobby is up (false:
+// no live session or no receiver to send with); the partner's last one, `at` its GetTickCount (0: none since forgotten).
+bool SendLobbyHello(const std::string& modVersion);
+struct LobbyHelloHeard {
+    std::uint32_t at = 0;
+    std::uint8_t slot = 0xFF;
+    std::string modVersion;
+};
+LobbyHelloHeard LatestLobbyHello();
+void ForgetLobbyHello();
 
 bool SendChestState(const online_chest::State& state);
 bool SendChestRequest(const online_chest::Request& request);
@@ -138,7 +163,8 @@ struct InventoryExchangeStatus {
 bool ArmInventoryExchange(std::uint64_t epoch);
 // First the guest sends its own observed inventory. The host validates it on
 // its game thread before resolving; ACKs and payloads are retransmittable.
-bool BeginInventorySnapshot(const online_inventory::Inventory& inventory); // guest
+// `notes`: what the guest set back before its readback (the start's repair, online_start_repair.h).
+bool BeginInventorySnapshot(const online_inventory::Inventory& inventory, const online_inventory::CellNotes& notes = {}); // guest
 bool SendInventorySnapshot(); // guest retries until snapshot acknowledged
 std::optional<online_inventory::Message> PendingInventorySnapshot(); // host peek
 bool ResolveInventorySnapshot(std::uint32_t revision, bool accepted); // host

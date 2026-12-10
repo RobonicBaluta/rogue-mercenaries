@@ -519,7 +519,7 @@ void SetDropRules(const DropRules& rules) {
     RM_LOGI("world: drops: %s%s%s%s", rules.all >= 0 ? ("every one item " + std::to_string(rules.all)).c_str() : "the game's own",
             rules.heldAmmo != nullptr ? ", ammo and recovery items as ammo for the gun in hand" : "",
             swaps.empty() ? "" : (", swaps" + swaps).c_str(),
-            rules.ownAmmo != nullptr ? ", while a partner is out ammo no gun of the player's takes as theirs" : "");
+            rules.ownAmmo != nullptr ? ", while a partner is out or online ammo no gun of the player's takes as theirs" : "");
 }
 
 void SetSurvey(bool on) { g_survey = on; }

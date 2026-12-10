@@ -91,7 +91,7 @@ inline const char* WeaponIconFor(const rm::WeaponBaseDef& w) {
 // The shop's tab for an offer (Shop B, 2026-11-29): guns, their upgrades, ammunition, healing, the rest of the gear.
 inline std::string ShopCategory(const std::string& kind, const std::string& icon) {
     if (kind == "weapon") return "GUNS";
-    if (kind == "upgrade" || kind == "refine") return "UPGRADES";
+    if (kind == "upgrade" || kind == "refine" || kind == "skill") return "UPGRADES";  // skill: the character skill's (2026-12-10)
     if (kind == "heal") return "HEALING";
     if (kind == "perk") return "PERKS";
     if (kind == "item") {
@@ -188,6 +188,15 @@ inline const char* OfferIcon(const rm::Content* content, const std::string& kind
     if (kind == "heal") return "heal";
     if (kind == "perk") return "medal";
     if (kind == "upgrade" || kind == "refine") return "star";
+    if (kind == "skill") {
+        // The character skill's upgrade (2026-12-10): its id is the skill's own icon.
+        static const char* const kSkillIcons[] = {"fist", "crosshair", "boot", "explosion", "medkit", "tornado", "star", "rocket",
+                                                  "bolt", "syringe", "dash", "shield", "fire", "flash", "skull", "shockwave"};
+        for (const char* icon : kSkillIcons) {
+            if (id == icon) return icon;
+        }
+        return "star";
+    }
     if (kind == "reroll") return "badge";
     return "";
 }

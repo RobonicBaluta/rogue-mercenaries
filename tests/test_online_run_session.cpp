@@ -1223,7 +1223,7 @@ TEST_CASE("online host sandbox plays a real two-seat Rogue arena without changin
     REQUIRE(host.SnapshotForSeat(1, 1.0));
     CHECK(host.SnapshotForSeat(0, 1.0)->character_id == "chris");
     CHECK(host.SnapshotForSeat(1, 1.0)->character_id == "sheva");
-    CHECK(host.remaining() == 40);  // shipped first route: 20 x 2.0 co-op
+    CHECK(host.remaining() == 50);  // shipped first route: 20 x 2.5 co-op
     CHECK_FALSE(host.FinishArena(2.0).ok());
 
     const std::vector<PlayerSpot> players{{0, {0.0, 0.0, 0.0}}, {1, {200.0, 0.0, 0.0}}};
@@ -1252,7 +1252,7 @@ TEST_CASE("online host sandbox plays a real two-seat Rogue arena without changin
             ++total;
         }
     }
-    CHECK(total == 40);
+    CHECK(total == 50);
     CHECK(host.remaining() == 0);
     auto result = host.FinishArena(201.0);
     REQUIRE(result.ok());
@@ -1260,7 +1260,7 @@ TEST_CASE("online host sandbox plays a real two-seat Rogue arena without changin
     CHECK_FALSE(host.FinishArena(202.0).ok());
     REQUIRE(host.SnapshotForSeat(0, 201.0)->last_result);
     REQUIRE(host.SnapshotForSeat(1, 201.0)->last_result);
-    CHECK(host.SnapshotForSeat(0, 201.0)->last_result->kills == 40);
+    CHECK(host.SnapshotForSeat(0, 201.0)->last_result->kills == 50);
     CHECK_FALSE(host.ResultsReady(0));
     CHECK_FALSE(host.ApplyCommand({0, 2, CommandKind::ResultsReady, 0}).status.ok());
     const auto first = host.ApplyCommand({0, 1, CommandKind::ResultsReady, 0});
@@ -1389,7 +1389,7 @@ TEST_CASE("online host sandbox rejects invalid setup and stale spawn reports", "
     REQUIRE(host.SpawnFailed(requests.front().ticket));
     CHECK_FALSE(host.Spawned(requests.front().ticket));
     CHECK_FALSE(host.SpawnFailed(requests.front().ticket));
-    CHECK(host.remaining() == 40);
+    CHECK(host.remaining() == 50);
     HostSession unsupported(loaded.content, {}, Capabilities::All());
     REQUIRE(unsupported.AllowOnlyClasses({"no-such-enemy"}).ok());
     CHECK_FALSE(unsupported.Start({"chris", ""}, {"sheva", ""}, 1, 0, 0.0).ok());
@@ -1475,7 +1475,7 @@ TEST_CASE("online stage components cooperate across a simulated bound session", 
         // HostSession alone does not implement that gate.
         CHECK(sender.Pending());
         CHECK(sender.Acknowledged() == 0);
-        CHECK(host.remaining() == 40);
+        CHECK(host.remaining() == 50);
         CHECK(current != target);
         CHECK(SerializeProfile(original) == savedProfile);
     }
@@ -1490,7 +1490,7 @@ TEST_CASE("online stage components cooperate across a simulated bound session", 
         REQUIRE(sender.Begin(target));
         CHECK(sender.Pending()->revision == 2);
         CHECK(receiver.Inspect(TransmitInventory(*sender.Pending())) == inv::Decision::New);
-        CHECK(host.remaining() == 40);
+        CHECK(host.remaining() == 50);
         CHECK(SerializeProfile(original) == savedProfile);
     }
     SECTION("one accepted loadout, thirty tracked kills and per-seat rewards") {
@@ -1536,7 +1536,7 @@ TEST_CASE("online stage components cooperate across a simulated bound session", 
                 update.resourcesReady = true;
                 update.senderChallenge = 101;
                 update.recipientChallenge = 202;
-                update.snapshot = {300, ++sequence, 40, static_cast<std::uint32_t>(host.remaining()),
+                update.snapshot = {300, ++sequence, 50, static_cast<std::uint32_t>(host.remaining()),
                                    host.remaining() ? rmre5::netprobe::ArenaPhase::Active : rmre5::netprobe::ArenaPhase::Cleared};
                 aw::Packet bytes{};
                 REQUIRE(aw::Encode(update, bytes));
@@ -1547,7 +1547,7 @@ TEST_CASE("online stage components cooperate across a simulated bound session", 
                 CHECK_FALSE(guestProgress.Accept(received));
             }
         }
-        CHECK(deaths == 40);
+        CHECK(deaths == 50);
         CHECK(host.remaining() == 0);
         CHECK(guestProgress.lastSnapshot.remaining == 0);
         REQUIRE(host.FinishArena(201.0).ok());

@@ -1,0 +1,190 @@
+#pragma once
+
+// Test builds (the user's picks in the Online: What's Next workshop, 2026-12-09): T1 "beta", closed-beta packages turn on
+// bosses and champion fights for the host's online runs (more enemy types too until 2026-12-09, now on for every host;
+// ONLINE CO-OP's TEST BUILD row switches them off;
+// the guest gets the host's choice from the lobby), and T4 "card", ONLINE CO-OP's TESTS: this version's online checks from
+// configs/tests.json (the Rogue Desk writes it at packaging), each marked WORKED, DIDN'T or NOT TRIED; the marks are kept by
+// version and check in their own file and go with the tester's next logs (send_logs.h Meta::tests). No game code here.
+
+#include <map>
+#include <optional>
+#include <set>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include <nlohmann/json.hpp>
+
+namespace rmre5::testbuild {
+
+/// Test-build behaviour (the four rows, the notice, the logs sent by themselves): adapter.json "test_build", or the developer's
+/// own config (developer_mode; the user's PC has it).
+inline bool On(bool testBuild, bool developerMode) { return testBuild || developerMode; }
+
+/// The host's online runs' real bosses and champion fights (Settings::onlineBosses, read live): adapter.json's own, or a test
+/// build with its TEST BUILD row ON. adapter.json's value itself is never changed. More enemy types are on for every host
+/// since 2026-12-09 (Settings::onlineMoreEnemies), whatever the row says.
+inline bool Bosses(bool configured, bool testBuild, bool rowOn) { return configured || (testBuild && rowOn); }
+
+/// adapter.json's own bosses: "online_bosses" when it has one; else an explicit "online_more_enemies" true, which brought
+/// bosses and champion fights before more enemy types were on for everyone (2026-12-09); else off.
+inline bool BossesConfigured(std::optional<bool> onlineBosses, std::optional<bool> onlineMoreEnemies) {
+    return onlineBosses.value_or(onlineMoreEnemies.value_or(false));
+}
+
+inline constexpr char kRowLabel[] = "TEST BUILD";
+inline constexpr char kRowHelp[] = "Closed beta: your hosted runs have bosses and champion\nfights. Your partner gets your choice.";
+/// The lobby's chip, on the guest's card when its host's TEST BUILD is ON (and on the host's own).
+inline constexpr char kLobbyChip[] = "TEST BUILD \xC2\xB7 BOSSES \xC2\xB7 MORE ENEMIES";
+/// The first time's card (T3: "a notice the first time"), before anything is sent: the page's "TEST BUILD ·" its header, the
+/// rest its words. ">" for the page's "›", which the menus' fonts (Latin-1's glyphs) don't have.
+inline constexpr char kNoticeHeader[] = "TEST BUILD";
+inline constexpr char kNotice[] =
+    "Your online sessions' logs and crashes go to the mod's\ndeveloper: the logs, your settings, the run's save and\n"
+    "your Steam name. MOD SETTINGS > SEND LOGS turns it off.";
+
+}  // namespace rmre5::testbuild
+
+namespace rmre5::testchecks {
+
+struct Check {
+    std::string id;     // "online-bosses#1": its card on the desk and its number there
+    std::string card;   // "online-bosses"
+    std::string label;  // the row: "WESKER AT ARENA 4"
+    std::string text;   // the help: what to do and what you should see
+    // The test guide's (the Online: The Next Level workshop, T5 "ingame"; test_guide.h), from desk/check_guide.json through
+    // tests-config, each optional: when the guide shows the check, the key its proof is logged under, whether it needs the
+    // tester's eyes (only those are asked on the strip and in the shop), and the strip's short words.
+    std::string moment;
+    std::string proof;
+    bool eyes = false;
+    std::string step;
+};
+
+struct Sheet {
+    std::string version;  // the package's ("0.3.7b"); the marks are kept by it
+    std::vector<Check> checks;
+};
+
+/// configs/tests.json: {"version": "...", "checks": [{"id", "card", "label", "text"}]}, each check with the guide's optional
+/// "moment", "proof", "eyes" and "step" (T5 "ingame"). A check needs its id and label; a
+/// repeated id counts once (its first). Anything else (no file, not JSON): no checks, and `error` says why.
+inline Sheet ParseSheet(std::string_view text, std::string* error = nullptr) {
+    Sheet sheet;
+    const nlohmann::json json = nlohmann::json::parse(text.begin(), text.end(), nullptr, false);
+    if (!json.is_object()) {
+        if (error) *error = "not a JSON object";
+        return sheet;
+    }
+    if (json.contains("version") && json["version"].is_string()) sheet.version = json["version"].get<std::string>();
+    const auto checks = json.find("checks");
+    if (checks == json.end() || !checks->is_array()) {
+        if (error) *error = "no checks list";
+        return sheet;
+    }
+    std::set<std::string> seen;
+    int skipped = 0;
+    for (const auto& c : *checks) {
+        const auto field = [&](const char* key) {
+            return c.is_object() && c.contains(key) && c[key].is_string() ? c[key].get<std::string>() : std::string();
+        };
+        Check check{field("id"), field("card"), field("label"), field("text")};
+        check.moment = field("moment");
+        check.proof = field("proof");
+        check.eyes = c.is_object() && c.contains("eyes") && c["eyes"].is_boolean() && c["eyes"].get<bool>();
+        check.step = field("step");
+        if (check.id.empty() || check.label.empty() || !seen.insert(check.id).second) {
+            ++skipped;
+            continue;
+        }
+        sheet.checks.push_back(std::move(check));
+    }
+    if (error && skipped > 0) *error = std::to_string(skipped) + " check(s) without an id or a label, or repeated";
+    return sheet;
+}
+
+enum class Mark { NotTried, Worked, Didnt };
+
+inline const char* Key(Mark m) {
+    switch (m) {
+        case Mark::Worked: return "worked";
+        case Mark::Didnt: return "didnt";
+        default: return "not_tried";
+    }
+}
+inline const char* Word(Mark m) {
+    switch (m) {
+        case Mark::Worked: return "WORKED";
+        case Mark::Didnt: return "DIDN'T";
+        default: return "NOT TRIED";
+    }
+}
+inline Mark FromKey(std::string_view key) {
+    if (key == "worked") return Mark::Worked;
+    if (key == "didnt") return Mark::Didnt;
+    return Mark::NotTried;
+}
+/// The TESTS screen's buttons (the user's T4: "testers mark each WORKED, DIDN'T or NOT TRIED"): A worked, X didn't, Y not tried.
+inline std::optional<Mark> MarkForButton(std::string_view button) {
+    if (button == "A") return Mark::Worked;
+    if (button == "X") return Mark::Didnt;
+    if (button == "Y") return Mark::NotTried;
+    return std::nullopt;
+}
+
+/// The marks by version, then check id (test_marks.json: {"0.3.7b": {"online-bosses#1": "worked"}}); NOT TRIED is not kept.
+using Marks = std::map<std::string, std::map<std::string, Mark>>;
+
+inline Marks ParseMarks(std::string_view text) {
+    Marks marks;
+    const nlohmann::json json = nlohmann::json::parse(text.begin(), text.end(), nullptr, false);
+    if (!json.is_object()) return marks;
+    for (const auto& [version, ids] : json.items()) {
+        if (!ids.is_object()) continue;
+        for (const auto& [id, key] : ids.items()) {
+            if (!key.is_string()) continue;
+            const Mark m = FromKey(key.get<std::string>());
+            if (m != Mark::NotTried) marks[version][id] = m;
+        }
+    }
+    return marks;
+}
+inline nlohmann::json MarksJson(const Marks& marks) {
+    nlohmann::json json = nlohmann::json::object();
+    for (const auto& [version, ids] : marks) {
+        for (const auto& [id, m] : ids) json[version][id] = Key(m);
+    }
+    return json;
+}
+inline Mark MarkOf(const Marks& marks, const std::string& version, const std::string& id) {
+    const auto v = marks.find(version);
+    if (v == marks.end()) return Mark::NotTried;
+    const auto m = v->second.find(id);
+    return m == v->second.end() ? Mark::NotTried : m->second;
+}
+/// Sets one; true when it changed.
+inline bool SetMark(Marks& marks, const std::string& version, const std::string& id, Mark m) {
+    if (MarkOf(marks, version, id) == m) return false;
+    if (m == Mark::NotTried) {
+        marks[version].erase(id);
+        if (marks[version].empty()) marks.erase(version);
+    } else {
+        marks[version][id] = m;
+    }
+    return true;
+}
+/// The upload's "tests": every check of this sheet with its mark (NOT TRIED when unmarked), in the sheet's order.
+inline nlohmann::json UploadTests(const Sheet& sheet, const Marks& marks) {
+    nlohmann::json tests = nlohmann::json::array();
+    for (const Check& c : sheet.checks) tests.push_back({{"id", c.id}, {"mark", Key(MarkOf(marks, sheet.version, c.id))}});
+    return tests;
+}
+/// How many of the sheet's checks are marked (WORKED or DIDN'T).
+inline int MarkedCount(const Sheet& sheet, const Marks& marks) {
+    int n = 0;
+    for (const Check& c : sheet.checks) n += MarkOf(marks, sheet.version, c.id) != Mark::NotTried ? 1 : 0;
+    return n;
+}
+
+}  // namespace rmre5::testchecks

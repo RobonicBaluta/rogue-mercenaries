@@ -17,6 +17,7 @@
 #include "memory.h"
 #include "online_handshake_codec.h"
 #include "online_intermission_codec.h"
+#include "online_lobby_gate.h"
 #include "re5_layout.h"
 
 extern "C" void* g_RmNetProbeOriginal = nullptr;
@@ -42,9 +43,13 @@ constexpr std::uint16_t kSelectionProtocol = 7;
 constexpr std::uint16_t kIntermissionProtocol = 8;
 constexpr std::uint16_t kChestProtocol = 9;
 constexpr std::uint16_t kSpecialsProtocol = 10;  // M11b B6: the guest's special uses (online_specials_codec.h)
+constexpr std::uint16_t kRunCardProtocol = online_runcard::kProtocol;  // the RUN card online (online_run_card.h, 2026-12-09)
+constexpr std::uint16_t kLobbyHelloProtocol = online_lobby_gate::kProtocol;  // the Rogue lobby's hello (2026-12-10)
+static_assert(online_lobby_gate::kProtocol == 21 && online_lobby_gate::kPacketSize == 40, "Update the native lobby hello check as well");
+static_assert(online_runcard::kProtocol == 20 && online_runcard::kPacketSize == 80, "Update the native run card packet check as well");
 static_assert(online_chest::Packet{}.size() == 88, "Update the native chest packet check as well");
 static_assert(online_specials::kPacketSize == 384, "Update the native specials packet check as well");
-static_assert(arena_wire::kPacketSize == 380, "Update the native arena packet check as well");
+static_assert(arena_wire::kPacketSize == 388, "Update the native arena packet check as well");
 static_assert(online_reward::kPacketSize == 832, "Update the native reward packet check as well");
 static_assert(online_selection::kPacketSize == 464, "Update the native selection packet check as well");
 static_assert(online_intermission::wire::kPacketSize == 576, "Update the native intermission packet check as well");
@@ -145,9 +150,13 @@ struct IntermissionExchange {
 IntermissionExchange g_intermission;
 online_chest::Exchange g_chests;
 online_specials::Inbox g_specialsIn;  // the host's: the guest's special uses
+online_runcard::Inbox g_runCardIn;    // each machine's: the partner's RUN card side (2026-12-09)
+// The partner's last hello in the Rogue lobby (online_lobby_gate.h, 2026-12-10, the 9 Dec tester logs): when it came
+// (GetTickCount, 0 none) and what it said. g_statusMutex.
+LobbyHelloHeard g_lobbyHello;
 
 void ResetArenaStreamsLocked() {
-    g_inventory = {}; g_reward = {}; g_selection = {}; g_intermission = {}; g_chests = {}; g_specialsIn = {};
+    g_inventory = {}; g_reward = {}; g_selection = {}; g_intermission = {}; g_chests = {}; g_specialsIn = {}; g_runCardIn = {};
 }
 void ResetArenaLocked() { g_arena = {}; ResetArenaStreamsLocked(); }
 
@@ -277,6 +286,20 @@ void ReceiveSpecials(std::uintptr_t manager, const std::uint8_t* bytes, std::uin
     const auto binding = ChestBindingLocked(live, host, GetTickCount());
     online_specials::Message message;
     if (binding && online_specials::Decode(*binding, packet, message)) g_specialsIn.Accept(message);
+}
+
+// The RUN card online (2026-12-09): the partner's side, the host's view on the guest and the guest's asks on the host
+// (the chest messages' binding; the direction must be the partner's).
+void ReceiveRunCard(std::uintptr_t manager, const std::uint8_t* bytes, std::uint32_t size) {
+    online_runcard::Packet packet{};
+    LiveSession live;
+    bool host = false;
+    if (!bytes || size != packet.size() || !SafeCopy(packet.data(), reinterpret_cast<std::uintptr_t>(bytes), size) ||
+        !ReadLiveSession(live) || live.manager != manager || !ReadArenaRole(host)) return;
+    std::lock_guard lock(g_statusMutex);
+    const auto binding = ChestBindingLocked(live, host, GetTickCount());
+    online_runcard::Message message;
+    if (binding && online_runcard::Decode(*binding, packet, message) && message.fromHost != host) (void)g_runCardIn.Accept(message);
 }
 
 void ReceiveIntermission(std::uintptr_t manager, const std::uint8_t* bytes, std::uint32_t size) {
@@ -485,6 +508,27 @@ void ReceiveArena(std::uintptr_t manager, const std::uint8_t* bytes, std::uint32
     }
 }
 
+// A partner's hello in the Rogue lobby (online_lobby_gate.h): kept with the time it came, for the host's check of its
+// partner. One line in the log for each partner's first and for a version that changes.
+void ReceiveLobbyHello(std::uintptr_t manager, const std::uint8_t* bytes, std::uint32_t size) {
+    online_lobby_gate::Packet packet{};
+    if (!bytes || size != packet.size() || !SafeCopy(packet.data(), reinterpret_cast<std::uintptr_t>(bytes), packet.size())) return;
+    online_lobby_gate::Hello hello;
+    if (!online_lobby_gate::Decode(packet.data(), packet.size(), hello)) {
+        RM_LOGW("online lobby: a malformed Rogue hello discarded");
+        return;
+    }
+    LiveSession live;
+    if (!ReadLiveSession(live) || live.manager != manager || hello.slot == live.localMember) return;
+    std::lock_guard lock(g_statusMutex);
+    const bool fresh = !g_lobbyHello.at || g_lobbyHello.slot != hello.slot || g_lobbyHello.modVersion != hello.modVersion;
+    g_lobbyHello.at = GetTickCount();
+    if (!g_lobbyHello.at) g_lobbyHello.at = 1;
+    g_lobbyHello.slot = hello.slot;
+    g_lobbyHello.modVersion = hello.modVersion;
+    if (fresh) RM_LOGI("online lobby: Rogue hello from member slot %u (Rogue Mercenaries %s)", hello.slot, hello.modVersion.c_str());
+}
+
 void ReceiveHandshake(std::uintptr_t manager, const std::uint8_t* bytes, std::uint32_t size) {
     wire::Packet packet{};
     if (!bytes || size != packet.size() || !SafeCopy(packet.data(), reinterpret_cast<std::uintptr_t>(bytes), packet.size())) return;
@@ -589,6 +633,14 @@ void ReceivePing(std::uintptr_t manager, const std::uint8_t* bytes, std::uint32_
         ReceiveSpecials(manager, bytes, size);
         return;
     }
+    if (protocol == kRunCardProtocol) {
+        ReceiveRunCard(manager, bytes, size);
+        return;
+    }
+    if (protocol == kLobbyHelloProtocol) {
+        ReceiveLobbyHello(manager, bytes, size);
+        return;
+    }
     if (size != kPingSize) {
         RM_LOGW("online probe: malformed ping discarded (size=%u)", size);
         return;
@@ -669,6 +721,10 @@ extern "C" __declspec(naked) void RmNetProbeCustomMessageDetour() {
         je check_chest_size
         cmp word ptr [edi + 2], 10
         je check_specials_size
+        cmp word ptr [edi + 2], 20
+        je check_run_card_size
+        cmp word ptr [edi + 2], 21
+        je check_lobby_hello_size
         cmp word ptr [edi + 2], 3
         jne forward_to_game
         cmp dword ptr [esp + 4], 152
@@ -677,7 +733,7 @@ extern "C" __declspec(naked) void RmNetProbeCustomMessageDetour() {
         jne forward_to_game
         jmp consume_probe
     check_arena_size:
-        cmp dword ptr [esp + 4], 380  // 308 until the host player's look, 316 until the guest's arrows, 320 until its rounds back, 340 until the elites (2026-11-30)
+        cmp dword ptr [esp + 4], 388  // 308 until the host player's look, 316 until the guest's arrows, 320 until its rounds back, 340 until the elites (2026-11-30), 380 until the skills (2026-12-10)
         jne forward_to_game
         cmp dword ptr [edi + 4], 32414D52h  // "RMA2": arena readiness/snapshot
         jne forward_to_game
@@ -710,6 +766,18 @@ extern "C" __declspec(naked) void RmNetProbeCustomMessageDetour() {
         cmp dword ptr [esp + 4], 384
         jne forward_to_game
         cmp dword ptr [edi + 4], 31504D52h  // "RMP1": the guest's special uses
+        jne forward_to_game
+        jmp consume_probe
+    check_run_card_size:
+        cmp dword ptr [esp + 4], 80
+        jne forward_to_game
+        cmp dword ptr [edi + 4], 314B4D52h  // "RMK1": the RUN card online (2026-12-09)
+        jne forward_to_game
+        jmp consume_probe
+    check_lobby_hello_size:
+        cmp dword ptr [esp + 4], 40
+        jne forward_to_game
+        cmp dword ptr [edi + 4], 314C4D52h  // "RML1": the Rogue lobby's hello (2026-12-10)
         jne forward_to_game
         jmp consume_probe
     check_intermission_size:
@@ -1115,8 +1183,55 @@ std::optional<GuestSpecials> TakeGuestSpecials(std::uint64_t epoch) {
     out.carried = g_specialsIn.carried;
     out.applied = g_specialsIn.applied;
     out.look = g_specialsIn.latest.look;
+    out.bossSeen = g_specialsIn.latest.bossSeen;
+    out.bossId = g_specialsIn.latest.bossId;
     if (const auto* next = g_specialsIn.Next()) out.next = *next;
     return out;
+}
+
+bool SendRunCard(const online_runcard::Message& message) {
+    LiveSession live;
+    bool host = false;
+    if (!ReadLiveSession(live) || !ReadArenaRole(host) || host != message.fromHost) return false;
+    online_runcard::Packet packet{};
+    {
+        std::lock_guard lock(g_statusMutex);
+        const auto binding = ChestBindingLocked(live, host, GetTickCount());
+        if (!binding || binding->epoch != message.epoch || !online_runcard::Encode(*binding, message, packet)) return false;
+    }
+    using SendFn = void(__thiscall*)(std::uintptr_t, const void*, unsigned, int);
+    reinterpret_cast<SendFn>(live.sendAddress)(live.session, packet.data(), static_cast<unsigned>(packet.size()), -2);
+    return true;
+}
+
+std::optional<online_runcard::Message> LatestRunCard(std::uint64_t epoch) {
+    LiveSession live;
+    bool host = false;
+    if (!epoch || !ReadLiveSession(live) || !ReadArenaRole(host)) return std::nullopt;
+    std::lock_guard lock(g_statusMutex);
+    if (g_runCardIn.epoch != epoch || !g_runCardIn.sequence || g_runCardIn.latest.fromHost == host) return std::nullopt;
+    return g_runCardIn.latest;
+}
+
+bool SendLobbyHello(const std::string& modVersion) {
+    if (!g_RmNetProbeOriginal) return false;  // no receiver: the partner's would never be heard either
+    LiveSession live;
+    if (!ReadLiveSession(live)) return false;
+    online_lobby_gate::Packet packet{};
+    if (!online_lobby_gate::Encode({live.localMember, modVersion}, packet)) return false;
+    using SendFn = void(__thiscall*)(std::uintptr_t, const void*, unsigned, int);
+    reinterpret_cast<SendFn>(live.sendAddress)(live.session, packet.data(), static_cast<unsigned>(packet.size()), -2);
+    return true;
+}
+
+LobbyHelloHeard LatestLobbyHello() {
+    std::lock_guard lock(g_statusMutex);
+    return g_lobbyHello;
+}
+
+void ForgetLobbyHello() {
+    std::lock_guard lock(g_statusMutex);
+    g_lobbyHello = {};
 }
 
 bool GuestSpecialApplied(std::uint64_t epoch, std::uint32_t use) {
@@ -1268,13 +1383,13 @@ SelectionExchangeStatus GetSelectionExchangeStatus() {
     return result;
 }
 
-bool BeginInventorySnapshot(const online_inventory::Inventory& inventory) {
+bool BeginInventorySnapshot(const online_inventory::Inventory& inventory, const online_inventory::CellNotes& notes) {
     LiveSession live;
     bool localHost = false;
     if (!ReadLiveSession(live) || !ReadArenaRole(localHost) || localHost) return false;
     std::lock_guard lock(g_statusMutex);
     return InventoryBoundLocked(live, localHost, GetTickCount()) && g_inventory.snapshotSender &&
-           g_inventory.snapshotSender->Begin(inventory);
+           g_inventory.snapshotSender->Begin(inventory, notes);
 }
 
 bool SendInventorySnapshot() {
@@ -1815,6 +1930,7 @@ ArenaExchangeStatus GetArenaExchangeStatus() {
     result.peerSlot = g_arena.peerSlot;
     result.localReady = Recent(g_arena.localReady, g_arena.localReadyAt, now);
     result.peerReady = Recent(g_arena.peerReady, g_arena.peerReadyAt, now);
+    result.peerWithdrew = !g_arena.peerReady && g_arena.peerReadyAt != 0 && Recent(true, g_arena.peerReadyAt, now);
     const auto& window = localHost ? g_arena.sent : g_arena.received;
     result.hasSnapshot = window.hasSnapshot;
     result.snapshot = window.lastSnapshot;

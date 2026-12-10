@@ -181,11 +181,15 @@ struct View {
     std::shared_ptr<const nativemenu::NameKeys> nameKeys;
     std::shared_ptr<const nativemenu::BoardsWelcome> welcome;
     std::shared_ptr<const nativemenu::MusicShelf> music;  // the MUSIC screen's covers (none: not it)
+    std::shared_ptr<const nativemenu::Browse> browse;     // Browse Hosts (none: not it)
+    std::shared_ptr<const nativemenu::SeasonShop> season;        // the SHOP's SEASON and WARDROBE tabs (none: no season)
+    std::shared_ptr<const nativemenu::SteamLinkCard> steamLink;  // MOD SETTINGS' STEAM LINK (none: not it)
     // The pad's View button (the keyboard's M) opens MUSIC from this screen: its prompt in the footer (the user's Music Menu
     // answer, 2026-12-08: "the View button ... in every Rogue menu's footer").
     bool musicButton = false;
     bool confirm = false;  // nativemenu::Screen::confirm: a confirm card, rows 0 (go on) and 1 (keep)
     bool stats = false;    // nativemenu::Screen::stats: STATISTICS' sections of tiles (every row)
+    std::string chooseWord, xWord, yWord;  // nativemenu::Screen's: the footer's words for A, X and Y (empty: the usual)
     int cursor = 0;
     bool confirmIsB = false;               // the game's confirm is the B button (its own setting): the glyphs swap
     prompts::Input input = prompts::Input::Pad;  // what the player uses now: the prompts are its buttons or keys

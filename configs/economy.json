@@ -200,9 +200,9 @@
     "weapon_chance": 0.12
   },
   "coop": {
-    "_comment": "Local co-op (ROADMAP M10): with two players an arena has enemy_mult times the enemies, alive_mult times as many at once, and a boss boss_hp_mult times the health; a player down comes back in the next arena with revive_health of their health. 2.0 and 1.5 since 2026-12-01 (the user's pick on the Next Plan page, Halfway: the simulator had two players win long runs 99.8 percent of the time against 75 alone at 1.5 and 1.3, and put matching solo near 2.5 and 1.8).",
-    "enemy_mult": 2.0,
-    "alive_mult": 1.5,
+    "_comment": "Local co-op (ROADMAP M10): with two players an arena has enemy_mult times the enemies, alive_mult times as many at once, and a boss boss_hp_mult times the health; a player down comes back in the next arena with revive_health of their health. 2.0 and 1.5 from 2026-12-01 (the user's pick on the Next Plan page, Halfway: the simulator had two players win long runs 99.8 percent of the time against 75 alone at 1.5 and 1.3, and put matching solo near 2.5 and 1.8); 2.5 and 1.8 since 2026-12-10 (the Next Improvements workshop: co-op the rest of the way, as hard as solo).",
+    "enemy_mult": 2.5,
+    "alive_mult": 1.8,
     "boss_hp_mult": 1.6,
     "revive_health": 0.5,
     "max_players": 2
@@ -216,6 +216,25 @@
     ],
     "start": 0,
     "max": 3
+  },
+  "supply_crates": {
+    "_comment": "Supply crates (the Ammo on Bosses workshop, 2026-12-10; adapters/re5/src/supply_crates.h): a player with every gun empty and none of their rounds in the case, in a boss arena (any arena with the Supply Line perk), gets a crate after wait_seconds at a free chest spot between min_distance and max_distance of them (engine units, 100 a metre), marked on their screen. Breaking it with them within reach starts the take: standing still (within still_radius) for take_seconds (Scavenger: half) gives rounds for one of their guns drawn at random, by its class (Scavenger's own amounts); a step away, a hit or going down cancels it and the crate stands again. One crate per player at a time; solo and split screen only.",
+    "enabled": true,
+    "wait_seconds": 2,
+    "take_seconds": 3,
+    "still_radius": 120,
+    "reach": 300,
+    "min_distance": 600,
+    "max_distance": 3000,
+    "rounds": {
+      "handgun": 10,
+      "smg": 30,
+      "machine_gun": 20,
+      "shotgun": 4,
+      "rifle": 3,
+      "magnum": 2,
+      "launcher": 1
+    }
   },
   "enemy_threat": {
     "_comment": "Arena threat (ROADMAP M3.4, written by scripts/write_threats.py). A spawn's threat is the higher of its class's and its weapon's (weapons by uWp class, the arm id 0x701NN's NN; none = no weapon). The first arena is level 1, later arenas their route's tier plus later_arena_bonus, up to max_level. The director fields only spawns at or under the level (a map without any falls back to its mildest), keeps at most max_alive_by_level of them alive, and lets specials in from specials_from_level; the run map puts a map on a node only when it can field enemies at that node's level. class_weight_by_level: a class's weight in the picks at each level (index level - 1), times its roster weight (the dogs grow with the tier).",

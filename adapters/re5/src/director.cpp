@@ -261,9 +261,34 @@ bool PreflightDynamicAnnouncement(std::uintptr_t& manager, int& host) {
     return true;
 }
 
+// Real bosses online (2026-12-09, the Online: What's Next workshop, q-bosses "first", N1 "own"): a class that keeps uEnemy's
+// slot 0x1BC (re5::addr::kFnEnemyNoAppearanceInit, a bare RET: every boss, the Executioner and the Chainsaw Majini) has no
+// look to make. Event 6 sends its +0x1930 as it stands (the base constructor's 0, FUN_00a83f80) and the guest's receiver
+// (0x0078FD40) makes the class by its DTI id and sets that value back through the class-generic setter (FUN_0084dbf0).
+bool PrepareDynamicPlainAppearance(std::uintptr_t unit) {
+    if (!BytesMatch(re5::addr::kFnEnemyNoAppearanceInit, "C3 CC CC CC")) {
+        RM_LOGW("online boss: announcement refused: uEnemy's empty look initializer is not the known code");
+        return false;
+    }
+    std::int32_t look = 0;
+    if (!SafeRead(unit + 0x1930, look)) {
+        RM_LOGW("online boss: announcement refused: unit %08X look unreadable", static_cast<unsigned>(unit));
+        return false;
+    }
+    if (look < 0 || look > 254) {  // the wire's byte; 255 is the unset sentinel
+        RM_LOGW("online boss: announcement refused: unit %08X (%s) look %d is outside the wire's 0..254", static_cast<unsigned>(unit),
+                engine::ClassName(unit).c_str(), look);
+        return false;
+    }
+    RM_LOGI("online boss: unit %08X (%s) keeps uEnemy's empty look initializer; its look %d goes to the other PC as it is",
+            static_cast<unsigned>(unit), engine::ClassName(unit).c_str(), look);
+    return true;
+}
+
 bool PrepareDynamicEm10Appearance(std::uintptr_t unit) {
     const auto table = ReadOr<std::uintptr_t>(unit, 0);
     const auto slot = table ? ReadOr<std::uintptr_t>(table + 0x1BC, 0) : 0;
+    if (slot == re5::addr::kFnEnemyNoAppearanceInit) return PrepareDynamicPlainAppearance(unit);
     if (slot != kEm10InitAppearance) {
         RM_LOGW("online test: appearance initialization refused: unit %08X vtable slot 1BC=%08X, expected %08X",
                 static_cast<unsigned>(unit), static_cast<unsigned>(slot), static_cast<unsigned>(kEm10InitAppearance));

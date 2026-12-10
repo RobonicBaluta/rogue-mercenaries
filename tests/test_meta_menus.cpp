@@ -422,3 +422,17 @@ TEST_CASE("The MUSIC screen: covers switched on and off, locked ones with their 
     CHECK(alone.shelf.tiles[3].afford);
     CHECK(alone.shelf.count == "1 OF 3 ON");
 }
+
+TEST_CASE("B leaves the MUSIC screen and an album's songs, also over the SHOP between arenas", "[menu]") {
+    // A tester, 2026-12-09: "Stuck at the Music section in the shop [after an arena]": the shop's screens ask the model
+    // what B does (match_ui.cpp), and MUSIC answered nothing.
+    using nativemenu::ScreenId;
+    CHECK(metamenus::MusicBack(ScreenId::Music, -1));
+    CHECK(metamenus::MusicBack(ScreenId::Jukebox, -1));  // the songs: back to MUSIC
+    // A on a cover or a song is still the screen's own (on or off, buy, play).
+    CHECK_FALSE(metamenus::MusicBack(ScreenId::Music, 0));
+    CHECK_FALSE(metamenus::MusicBack(ScreenId::Jukebox, 2));
+    // The other screens keep their own answer to B.
+    CHECK_FALSE(metamenus::MusicBack(ScreenId::MatchShop, -1));
+    CHECK_FALSE(metamenus::MusicBack(ScreenId::MatchRewards, -1));
+}

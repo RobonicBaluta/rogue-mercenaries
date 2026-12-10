@@ -71,7 +71,7 @@ TEST_CASE("The host's elites cross in the heartbeat's own block", "[online][onli
     m.snapshot.hud->elites = elites;
     aw::Packet packet{};
     REQUIRE(aw::Encode(m, packet));
-    CHECK(aw::kPacketSize == 380);
+    CHECK(aw::kPacketSize == 388);
     CHECK(packet[aw::kElitesAt] == 1);
     CHECK(packet[aw::kElitesAt + 1] == 2);
     aw::Message copy;
@@ -149,6 +149,33 @@ TEST_CASE("A vampiric mini-boss's hit on the guest crosses as its own use", "[on
     bad.actions[0].holdTenths = 5;
     CHECK_FALSE(sp::Encode(guest, bad, packet));
     bad = m;
-    bad.actions[0].move = static_cast<sp::Move>(static_cast<int>(sp::Move::Vampire) + 1);
+    bad.actions[0].move = static_cast<sp::Move>(static_cast<int>(sp::kLastMove) + 1);
     CHECK_FALSE(sp::Encode(guest, bad, packet));
+}
+
+// The 9 Dec tester logs (lobby 243754637611098): the guest logged "health 0" for each copy of the host's mini-bosses, and
+// a copy keeps the game's 1000 of a plain Majini while the host's has 3000.
+TEST_CASE("A guest's copy of a mini-boss shows the host's health from the heartbeat, never its own", "[online][online_elites]") {
+    // The host's regenerating Majini, full at 3000, then hurt to 2400; the heartbeat carries each as a share.
+    auto m = Heartbeat();
+    ArenaElites elites;
+    elites.count = 1;
+    elites.list[0] = {27, oe::KindOf("regenerating"), oe::Share255(3000, 3000), 0};
+    m.snapshot.hud->elites = elites;
+    aw::Packet packet{};
+    REQUIRE(aw::Encode(m, packet));
+    aw::Message heard;
+    REQUIRE(aw::Decode(packet.data(), packet.size(), heard));
+    REQUIRE(heard.snapshot.hud->elites);
+    const auto full = heard.snapshot.hud->elites->list[0].health;
+    CHECK(full == 255);
+    // The copy here is a plain Majini's 1000 of 1000, or already 0 in the game while the host's lives: the host's share shows.
+    CHECK(oe::ShownHealth(true, 1000, 1000, full) == Catch::Approx(1.0f));
+    CHECK(oe::ShownHealth(true, 0, 1000, full) == Catch::Approx(1.0f));
+    CHECK(oe::ShownHealth(true, 1000, 1000, oe::Share255(2400, 3000)) == Catch::Approx(204.0f / 255.0f));
+    CHECK(oe::ShownHealth(true, 1000, 1000, oe::Share255(1, 3000)) > 0.0f);  // a sliver still shows
+    // This machine's own elite (the host's, or offline): its own health.
+    CHECK(oe::ShownHealth(false, 2400, 3000, 0) == Catch::Approx(0.8f));
+    CHECK(oe::ShownHealth(false, 0, 3000, 255) == 0.0f);
+    CHECK(oe::ShownHealth(false, 10, 0, 255) == 0.0f);
 }

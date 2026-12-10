@@ -179,6 +179,35 @@ inline bool PartnerSkinLoads(const rm::Content& content, const OnlinePick& partn
     return true;
 }
 
+// ---- The partner's mod skin that came after their arena loaded (2026-12-10) ----
+// The user: "Hunk was Chris STARS the first stage". On the 2026-12-09 host the guest's pick never crossed in the lobby, so the
+// host's machine first heard "hunk_re2r" from the arena startup's selection exchange, 4 s after the stage had made the guest
+// from costume slot 2's own Chris S.T.A.R.S. archive; the next arenas loaded with the mod's files. Each match's first look says
+// whether the partner's skin was worn as its stage loaded; a skin worn later in that match's first minute came after the load
+// (later in a match it is the next arena's, set during this one's results, which is in time).
+struct LateLook {
+    static constexpr double kWindowSeconds = 60.0;
+    int generation = -1;
+    double since = 0.0;
+    bool wornAtStart = false;
+    bool told = false;
+
+    // True once a match, the first time the partner's skin is worn in a match that began without it.
+    bool Observe(int matchGeneration, bool inMatch, bool worn, double now) {
+        if (!inMatch) return false;
+        if (matchGeneration != generation) {
+            generation = matchGeneration;
+            since = now;
+            wornAtStart = worn;
+            told = false;
+            return false;
+        }
+        if (!worn || wornAtStart || told || now - since > kWindowSeconds) return false;
+        told = true;
+        return true;
+    }
+};
+
 // What a seat's own profile holds for its character and skin, claimed by its owner like its perks: the run's online
 // gates (CheckCharacter, CheckSkin, a mod skin's files) then accept that pick and nothing else.
 inline void ClaimCharacter(const rm::Content& content, std::string_view character, std::string_view skin, rm::OnlineSeatContext& context) {

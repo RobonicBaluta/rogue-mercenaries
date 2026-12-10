@@ -82,6 +82,15 @@ TEST_CASE("Fallen, a boss that attacks is put back in its fall, at most 20 times
     CHECK_FALSE(RefallDue("cEm80ActShrink", 0));
 }
 
+TEST_CASE("A dead boss stays in its fall while the run's end waits for its match (the boulder, 2026-12-09)", "[softlocks][bosses]") {
+    // After FINISH the countdown is 0 and the mod counts the match ended; the dead Uroboros Wesker was free again and his
+    // drill grab killed the player or left them "in death" (the game then dropped its time-up).
+    CHECK(BossFallKept(true, false, false));
+    CHECK(BossFallKept(false, true, true));
+    CHECK_FALSE(BossFallKept(false, true, false));  // the game no longer lists him: the match's units are going
+    CHECK_FALSE(BossFallKept(false, false, true));  // no run's end waiting: the match is over
+}
+
 TEST_CASE("A dead boss's event flags are cleared while its match lasts and while the stage change waits (4a7210d)",
           "[softlocks][bosses]") {
     CHECK(ClearDeadBossFlagsDue(true, true, true, 0.3, true, false));

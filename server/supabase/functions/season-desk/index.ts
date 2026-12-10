@@ -1,0 +1,22 @@
+// Rogue Desk's Season tab and the Discord bot (server/supabase/SEASON.md "functions/season-desk"): POST {action, ...} with
+// the `apikey` and `x-desk-key` headers; the key is checked as tester-logs does (its SHA-256 in desk_keys). 401 without a
+// known key. Actions: queue, decide, players, wipe, payments, assign, refund, ignore, supporters, discord_claim,
+// discord_unclaim, discord_tiers (../_shared/season.ts deskAction).
+import { adminClient, reply } from "../_shared/http.ts";
+import { deskAction, deskKeyKnown } from "../_shared/season.ts";
+
+const db = adminClient();
+
+Deno.serve(async (req) => {
+  if (req.method !== "POST") return reply(405, { ok: false, error: "POST only" });
+  try {
+    if (!(await deskKeyKnown(db, req.headers.get("x-desk-key")))) return reply(401, { ok: false, error: "not a desk key" });
+    const body = await req.json().catch(() => null);
+    if (typeof body !== "object" || body === null || Array.isArray(body)) return reply(400, { ok: false, error: "not JSON" });
+    const a = await deskAction(db, body as Record<string, unknown>);
+    return reply(a.status, a.body);
+  } catch (e) {
+    console.error("season-desk:", e);
+    return reply(500, { ok: false, error: "the store is not answering" });
+  }
+});

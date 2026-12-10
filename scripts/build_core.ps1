@@ -77,6 +77,9 @@ foreach ($b in $builds) {
         Write-Host "=== [$($b.Name)] stack frames"
         & python -I (Join-Path $repoRoot 'scripts\stack_frames.py') $dll --top 8
         if ($LASTEXITCODE -ne 0) { Stop-Build "[$($b.Name)] a stack frame over budget" $LASTEXITCODE }
+        # Every build's DLL and PDB kept by its PDB's GUID, so a tester's crash dump is read with its own build's names.
+        & python -I (Join-Path $repoRoot 'scripts\crash_read.py') --store $dll
+        if ($LASTEXITCODE -ne 0) { Stop-Build "[$($b.Name)] the build's symbols could not be kept" $LASTEXITCODE }
     }
 }
 

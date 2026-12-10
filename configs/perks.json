@@ -136,7 +136,7 @@
             "name": "Uroboros Virus",
             "game_item": "0x0422",
             "picture": "uroboros_virus.png",
-            "description": "While it is in his grid, every kill adds a stack, up to 30: 1 percent more damage, 0.7 percent less damage taken, 0.3 percent more critical chance and 0.5 percent more speed each. A hit he takes clears them. Midnight Wesker at 30: hold LB and press L3 to turn into Uroboros for 25 seconds, which spends them.",
+            "description": "While it is in his grid, every kill adds a stack, up to 30: 1 percent more damage, 0.7 percent less damage taken, 0.3 percent more critical chance and 0.5 percent more speed each. A hit he takes clears them. Midnight Wesker at 30: hold LB and press L3 to turn into Uroboros for 25 seconds, which spends them; his kills add half a second each, up to 40.",
             "kill_stack_stats": {
               "damage": 0.01,
               "defense": 0.007,
@@ -150,6 +150,10 @@
               "slot": 2,
               "cinematic_seconds": 4.0,
               "spends_stacks": true,
+              "kill_seconds": 0.5,
+              "longest_seconds": 40,
+              "damage_grows": true,
+              "big_damage": 0.5,
               "special": {
                 "kind": "transform",
                 "name": "Uroboros",
@@ -189,21 +193,22 @@
                 },
                 {
                   "slot": 6,
-                  "kind": "tornado",
-                  "name": "Tornado",
+                  "kind": "arm_dance",
+                  "name": "Arm Dance",
                   "icon": "tornado",
-                  "cooldown_seconds": 10,
-                  "power": 600,
-                  "text": "Five sweeps all around."
+                  "cooldown_seconds": 4,
+                  "power": 1600,
+                  "needs_chain": 3,
+                  "text": "At CHAIN x3: whips, sweeps and chops. Throws them far."
                 },
                 {
                   "slot": 0,
-                  "kind": "surge",
-                  "name": "Surge",
+                  "kind": "leap",
+                  "name": "Leap",
                   "icon": "dash",
-                  "cooldown_seconds": 2,
-                  "power": 600,
-                  "text": "Drags him 6 m through enemies."
+                  "cooldown_seconds": 3,
+                  "power": 1500,
+                  "text": "Leaps about 9 m where he aims and lands on them."
                 },
                 {
                   "slot": 1,
@@ -437,7 +442,7 @@
     {
       "id": "sheva_scavenger",
       "name": "Scavenger",
-      "description": "Sheva. A kill may refill a third of her magazine. With all guns dry, rounds trickle back, fewer for big guns.",
+      "description": "Sheva. Kills may refill a third of her magazine. Dry, rounds trickle back. Supply crates take half as long.",
       "category": "style",
       "rarity": "rare",
       "tags": [
@@ -454,6 +459,7 @@
           "chance": 0.3,
           "fraction": 0.34
         },
+        "supply_take_mult": 0.5,
         "empty_ammo_regen": {
           "handgun": [
             6,
@@ -2530,6 +2536,24 @@
       ],
       "run_only": true,
       "icon": "credits"
+    },
+    {
+      "id": "stop_supply_line",
+      "name": "Supply Line",
+      "description": "Run dry in any arena and a supply crate drops for you, as on a boss.",
+      "category": "support",
+      "rarity": "rare",
+      "tags": [
+        "items"
+      ],
+      "max_stacks": 1,
+      "effects": [
+        {
+          "kind": "supply_crates_everywhere"
+        }
+      ],
+      "run_only": true,
+      "icon": "ammo"
     }
   ]
 }

@@ -45,6 +45,8 @@ struct Style : Module { bool clock = true, gauge = true, mult = true; float widt
 struct Mission : Module { float width = 250.0f; bool streak = true; };
 // The Rogue soundtracks (rm/albums.h, the user's pick, 2026-12-07): as an arena begins, the album song it plays and who made it.
 struct NowPlaying : Module { float seconds = 4.0f; };
+// Online: the partner's name as the Season Shop dresses it (flex-hud, 2026-12-10): their plate, colour, badge and title.
+struct Partner : Module {};
 
 struct Layout {
     Strip strip;
@@ -62,6 +64,7 @@ struct Layout {
     Style style;
     Mission mission;
     NowPlaying nowplaying;
+    Partner partner;
 };
 
 inline Layout Defaults() {
@@ -82,6 +85,7 @@ inline Layout Defaults() {
     at(l.style, Anchor::TopCenter, 0, 24);
     at(l.mission, Anchor::TopCenter, 0, 80);
     at(l.nowplaying, Anchor::BottomCenter, 0, 120);
+    at(l.partner, Anchor::BottomRight, 40, 290);
     l.gameline.on = false;  // the strip has the arena
     return l;
 }
@@ -208,9 +212,11 @@ inline Layout Parse(const nlohmann::json& doc, std::vector<std::string>* errors 
         number(*m, "mission", "width", 160.0f, 500.0f, l.mission.width);
     }
     if (const auto* m = common("nowplaying", l.nowplaying, true)) number(*m, "nowplaying", "seconds", 1.0f, 10.0f, l.nowplaying.seconds);
+    common("partner", l.partner, true);
     for (const auto& [key, value] : mods.items()) {
         static const char* const kKnown[] = {"strip", "score", "next", "details", "credits", "rank", "boss",
-                                             "virus", "specials", "weapon", "messages", "gameline", "style", "mission", "nowplaying"};
+                                             "virus", "specials", "weapon", "messages", "gameline", "style", "mission", "nowplaying",
+                                             "partner"};
         if (std::find_if(std::begin(kKnown), std::end(kKnown), [&](const char* k) { return key == k; }) == std::end(kKnown))
             note("hud layout: no module \"" + key + "\"");
         (void)value;

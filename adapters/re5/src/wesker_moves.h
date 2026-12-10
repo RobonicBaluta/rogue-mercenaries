@@ -43,6 +43,13 @@ struct Chain {
     }
     // The count the HUD shows now (0: none, a single attack is no chain).
     [[nodiscard]] int Shown(double now) const { return count >= 2 && (playing || now - endedAt <= kChainShown) ? count : 0; }
+    // A finisher that needs `needed` attacks chained (the arm dance at x3, the Uroboros Wesker Oomph workshop, 2026-12-10,
+    // "chain finishers") may go now: the chain that far and still going (an attack playing, or within the window after).
+    [[nodiscard]] bool Ready(double now, int needed) const {
+        return needed <= 0 || (count >= needed && (playing || now - endedAt <= kChainWindow));
+    }
+    // What the next attack's chain would be (the HUD's finisher prompt): the count on, or 0 once the window has passed.
+    [[nodiscard]] int Live(double now) const { return playing || now - endedAt <= kChainWindow ? count : 0; }
     [[nodiscard]] static double Multiplier(int count) { return count >= 4 ? 1.5 : count == 3 ? 1.3 : count == 2 ? 1.15 : 1.0; }
 };
 
@@ -78,10 +85,14 @@ constexpr std::uint8_t kFormWorn = 1;    // Uroboros's body and arm on him
 constexpr std::uint8_t kFormScene = 2;   // his transformation's scene
 constexpr std::uint8_t kFormEnding = 4;  // its end (the mass folds in)
 constexpr std::uint8_t kFormAll = kFormWorn | kFormScene | kFormEnding;
+// The character skills' chains (the Character Skills workshop, 2026-12-10): each character's own melee motions played in a
+// row (mod.cpp's SkillChains), for every character, not only Wesker.
 enum class Move : std::uint8_t {
     None, Dash, Lunge, Burst, Transform, TransformPlain, Revert, RevertPlain, Strike, Lash, Slam, Javelin, Tornado, Surge, Eruption,
+    ArmDance, Leap,  // the Uroboros Wesker Oomph workshop, 2026-12-10
+    Haymaker, SweepFlip, CobraChain, MaxStraight, MaxStraightOwn, DiscoSpin,
 };
-constexpr std::uint8_t kLastMove = static_cast<std::uint8_t>(Move::Eruption);
+constexpr std::uint8_t kLastMove = static_cast<std::uint8_t>(Move::DiscoSpin);
 struct Look {
     std::uint8_t form = 0;
     Move move = Move::None;
@@ -108,6 +119,14 @@ inline const char* BossMoveName(Move m) {
         case Move::Tornado: return "uroboros_tornado";
         case Move::Surge: return "uroboros_surge";
         case Move::Eruption: return "uroboros_eruption";
+        case Move::ArmDance: return "uroboros_arm_dance";
+        case Move::Leap: return "uroboros_leap";
+        case Move::Haymaker: return "haymaker";
+        case Move::SweepFlip: return "sweep_flip";
+        case Move::CobraChain: return "cobra_chain";
+        case Move::MaxStraight: return "max_straight";
+        case Move::MaxStraightOwn: return "max_straight_own";
+        case Move::DiscoSpin: return "disco_spin";
         case Move::None: break;
     }
     return "";

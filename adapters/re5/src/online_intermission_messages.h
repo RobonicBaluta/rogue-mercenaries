@@ -16,7 +16,10 @@ constexpr std::size_t kStatusLimit = 72;
 constexpr std::size_t kCatalogLimit = 32;
 constexpr std::size_t kOwnerLimit = 40;
 
-enum class Phase : std::uint8_t { Shop = 1, Route, Waiting, Chosen, Finished, Unavailable, BossLimit };
+// Stop and Pick ("?" stops online, 2026-12-09, the Online: What's Next workshop, q-stops "next", N3 "vote"): a stop's choices
+// to vote on (each a VoteStop row), and the seat's own pick after it (PickStop rows, or ChooseElement rows for a gun whose
+// element is chosen again).
+enum class Phase : std::uint8_t { Shop = 1, Route, Waiting, Chosen, Finished, Unavailable, BossLimit, Stop, Pick };
 inline bool EndsSession(Phase phase) {
     return phase == Phase::Finished || phase == Phase::Unavailable || phase == Phase::BossLimit;
 }
@@ -32,10 +35,14 @@ inline bool EndsSession(Phase phase) {
 // keeps it in the box and the owner takes it out of its grid once accepted. Take: the box's entry whose id is `choice`: the
 // host delivers it to the taker's grid as it delivers a purchase (the action carries the grid it is planned against). The
 // box takes ammo, healing items and grenades (online_inventory::ShopConsumable): a gun's upgrades stay with its owner's run.
+// VoteStop (2026-12-09): one vote for the stop's choice `choice` (the voter's grid rides along: the host checks the choice's
+// item there and plans what the stop gives that player against it). PickStop: the seat's own pick `choice` after the stop.
 enum class Kind : std::uint8_t { Purchase = 1, Reroll, LeaveShop, VoteRoute, ReadyForMap, BuyRewardToken, BuyHeal, Upgrade, ChooseElement, Sell,
-                                 Store, Take };
+                                 Store, Take, VoteStop, PickStop };
 // The actions that carry the player's grid (its revision non-zero).
-constexpr bool CarriesGrid(Kind k) { return k == Kind::Purchase || k == Kind::Sell || k == Kind::Store || k == Kind::Take; }
+constexpr bool CarriesGrid(Kind k) {
+    return k == Kind::Purchase || k == Kind::Sell || k == Kind::Store || k == Kind::Take || k == Kind::VoteStop || k == Kind::PickStop;
+}
 // The team box's entries in a view: both seats' views carry the same box.
 constexpr std::size_t kBoxSlots = 16;
 struct BoxEntry {
@@ -66,6 +73,28 @@ struct Row {
     std::uint16_t quantity = 0;
     bool purchased = false;
     bool operator==(const Row&) const = default;
+};
+
+// A "?" stop in a view (2026-12-09): which stop (its index in the content's stops.json list), both votes, and once settled
+// what went and what this seat's machine does once (by `serial`): its share of health back or lost, the item it hands over.
+constexpr std::uint8_t kStopDrawn = 1;  // a split vote, drawn at random
+constexpr std::uint8_t kStopWon = 2;    // the choice's chance came up
+constexpr std::uint8_t kStopAmmoAll = 1, kStopAmmoInHand = 2;
+// A route row's catalog id when its node is a "?" stop (both machines' maps show it).
+constexpr const char* kStopRouteId = "stop";
+// A shop's upgrade row's catalog id when it is the character skill's (2026-12-10): no gun, its own help line.
+constexpr const char* kSkillUpgradeId = "skill";
+struct StopBlock {
+    std::uint8_t index = 0;               // the stop's index plus one (0: no stop)
+    std::array<std::uint8_t, 2> votes{};  // P1's and P2's vote plus one (0: none yet)
+    std::uint8_t chosen = 0;              // the choice that went plus one (0: not settled)
+    std::uint8_t flags = 0;               // kStopDrawn, kStopWon
+    std::uint16_t serial = 0;             // the run's stop serial once settled (its effects happen once per serial)
+    std::uint8_t heal = 0;                // percent of this seat's max health back
+    std::uint8_t hurt = 0;                // percent of this seat's max health lost (never the last point)
+    std::uint8_t ammo = 0;                // kStopAmmoAll / kStopAmmoInHand: ammo for this seat's own guns is on its way
+    std::uint16_t takeItem = 0;           // the item this seat hands over (0: none)
+    bool operator==(const StopBlock&) const = default;
 };
 
 // One of the seat's guns and its SHOP upgrade steps (its run level less one): the owner raises that gun's record by the
@@ -100,6 +129,7 @@ struct View {
     // Once the vote is settled (Chosen): each seat's voted map, P1's then P2's (-1: none), for the loading card's draw (the
     // user's pick C "Slant Split", 2026-11-30).
     std::array<int, 2> voteStages{-1, -1};
+    StopBlock stop;  // the intermission's "?" stop (2026-12-09)
     bool operator==(const View&) const = default;
 };
 

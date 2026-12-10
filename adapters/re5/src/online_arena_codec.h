@@ -70,6 +70,9 @@ struct ArenaSpecials {
 // economy.json's champions), its phase of its phases, and its health on the host.
 // The online boss probe's boss (M11b B8, 2026-12-06) is no class of that list: this kind, named from the guest's probe.
 inline constexpr std::uint8_t kBossChampionKind = 0xFF;
+// Real bosses online (2026-12-09, the Online: What's Next workshop, q-bosses "first", N1 "own"): the arena's own boss, which
+// both machines name from the stage's boss (maps.json); its phase of its phases as solo counts them.
+inline constexpr std::uint8_t kRealBossKind = 0xFE;
 struct ArenaChampion {
     std::uint8_t kind = 0, phase = 0, phases = 0;
     std::uint32_t hp = 0, max = 0;
@@ -139,6 +142,22 @@ inline bool ValidElites(const ArenaElites& s) {
     }
     return true;
 }
+// The character skills (the Character Skills workshop, 2026-12-10): the host counts the guest's kills and the damage it takes, so
+// it sends what the guest's skill holds (RunController::MirrorSkill on the guest's shadow run): its charges, the way to the
+// next (of 255), its shop level and a long clock's seconds left; and its own Field Surgery's heals of the guest, counted on,
+// with the last one's percent.
+struct ArenaSkills {
+    std::uint8_t charges = 0;
+    std::uint8_t fill = 0;          // of 255
+    std::uint8_t level = 0;         // 0..2
+    std::uint8_t longLeft = 0;      // seconds
+    std::uint8_t healSerial = 0;    // counted on (it may wrap)
+    std::uint8_t healPercent = 0;   // 1..100 once there was one
+    bool operator==(const ArenaSkills&) const = default;
+};
+inline bool ValidSkills(const ArenaSkills& s) {
+    return s.level <= 2 && s.charges <= 9 && s.healPercent <= 100 && (s.healSerial == 0 || s.healPercent > 0);
+}
 struct ArenaHud {
     std::int64_t supplies = 0, creditsPending = 0;
     std::int32_t keys = 0;
@@ -160,6 +179,8 @@ struct ArenaHud {
     std::optional<ArenaRounds> guestRounds;
     // 2026-11-30 (M11b B6): the host's live elites (ArenaElites).
     std::optional<ArenaElites> elites;
+    // 2026-12-10: the guest's skill as the host counts it (ArenaSkills).
+    std::optional<ArenaSkills> skills;
     bool operator==(const ArenaHud&) const = default;
 };
 
@@ -168,6 +189,9 @@ struct ArenaClear {
     std::uint32_t seconds = 0, kills = 0, damage = 0;
     std::int64_t supplies = 0, credits = 0;
     std::optional<ArenaClearScore> score;
+    // Ended by END THIS ARENA, both players agreeing (the Online: What's Next workshop, 2026-12-09, N2 "agree"): the kills
+    // pay, no clear part, a C (byte 76 of the result block, which was zero).
+    bool cut = false;
     bool operator==(const ArenaClear&) const = default;
 };
 
@@ -213,7 +237,9 @@ constexpr std::size_t kRoundsAt = kArrowsAt + kArrowsSize;  // 320 until 2026-11
 constexpr std::size_t kRoundsSize = 4 + ArenaRounds::kMax * 4;  // flag, count, 0, 0; each gun's item 2, its total 2
 constexpr std::size_t kElitesAt = kRoundsAt + kRoundsSize;  // 340 until 2026-11-30; then the host's elites (M11b B6):
 constexpr std::size_t kElitesSize = 4 + ArenaElites::kMax * 6;  // flag, count, 0, 0; each enemy 2, kind, health, armor, 0
-constexpr std::size_t kPacketSize = kElitesAt + kElitesSize;
+constexpr std::size_t kSkillsAt = kElitesAt + kElitesSize;  // 380 until 2026-12-10; then the guest's skill (ArenaSkills):
+constexpr std::size_t kSkillsSize = 8;                      // flag, charges, fill, level, long seconds, heal serial, percent, 0
+constexpr std::size_t kPacketSize = kSkillsAt + kSkillsSize;
 static_assert(36 + ArenaIncoming::kLowHp * 4 + 12 == kIncomingSize, "the incoming block's last field ends it");
 constexpr std::uint32_t kMaxEnemies = 1000;
 using Packet = std::array<std::uint8_t, kPacketSize>;
@@ -279,7 +305,7 @@ inline bool Valid(const Message& m) {
                    s.wipe->kills > s.target || s.wipe->credits < 0)) return false;
     if (s.result && (s.phase != ArenaPhase::Cleared || s.result->rating < rm::Rating::S ||
         s.result->rating > rm::Rating::C || s.result->kills > s.target ||
-        s.result->credits < 0 || s.result->supplies < 0)) return false;
+        s.result->credits < 0 || s.result->supplies < 0 || (s.result->cut && s.result->rating != rm::Rating::C))) return false;
     if (s.fallenSeats > 3 || (s.fallenSeats && (s.phase == ArenaPhase::Ready || s.phase == ArenaPhase::Preparing)) ||
         (s.fallenSeats == 3 && s.phase != ArenaPhase::Cleared && (!s.playerDied || s.phase != ArenaPhase::Aborted))) return false;
     if (s.hud) {
@@ -295,6 +321,7 @@ inline bool Valid(const Message& m) {
                            h.champion->phase > h.champion->phases || h.champion->phases > 8)) return false;
         if (h.statuses && !ValidStatuses(*h.statuses)) return false;
         if (h.elites && !ValidElites(*h.elites)) return false;
+        if (h.skills && !ValidSkills(*h.skills)) return false;
         if (h.look && !wesker::Valid(*h.look)) return false;
         if (s.phase != ArenaPhase::Active || h.keys < 0 || h.supplies < 0 || h.creditsPending < 0 ||
             (h.rating && (*h.rating < rm::Rating::S || *h.rating > rm::Rating::C)) ||
@@ -433,6 +460,16 @@ inline bool Encode(const Message& m, Packet& out) {
                 q[4] = e.armor;
             }
         }
+        if (h.skills) {
+            auto* p = out.data() + kSkillsAt;
+            p[0] = 1;
+            p[1] = h.skills->charges;
+            p[2] = h.skills->fill;
+            p[3] = h.skills->level;
+            p[4] = h.skills->longLeft;
+            p[5] = h.skills->healSerial;
+            p[6] = h.skills->healPercent;
+        }
         if (h.look) {
             auto* p = out.data() + kLookAt;
             p[0] = 1;
@@ -473,6 +510,7 @@ inline bool Encode(const Message& m, Packet& out) {
         Write32(out.data() + 64, r.seconds);
         Write32(out.data() + 68, r.kills);
         Write32(out.data() + 72, r.damage);
+        out[76] = r.cut ? 1 : 0;  // END THIS ARENA online (2026-12-09)
         out[92] = 8;
         out[93] = static_cast<std::uint8_t>(1 + static_cast<int>(r.rating));
         if (r.score) {
@@ -599,6 +637,12 @@ inline bool Decode(const std::uint8_t* bytes, std::size_t size, Message& out) {
         } else if (std::any_of(ep, ep + kElitesSize, [](std::uint8_t b) { return b != 0; })) {
             return false;
         }
+        if (const auto* kp = bytes + kSkillsAt; kp[0] == 1 && !kp[7]) {
+            h.skills = ArenaSkills{kp[1], kp[2], kp[3], kp[4], kp[5], kp[6]};
+            if (!ValidSkills(*h.skills)) return false;
+        } else if (std::any_of(kp, kp + kSkillsSize, [](std::uint8_t b) { return b != 0; })) {
+            return false;
+        }
         if (const auto* lp = bytes + kLookAt; lp[0] == 1 && !lp[5] && !lp[6] && !lp[7]) {
             h.look = wesker::Look{lp[1], static_cast<wesker::Move>(lp[2]), lp[3], lp[4]};
             if (!wesker::Valid(*h.look)) return false;
@@ -639,9 +683,11 @@ inline bool Decode(const std::uint8_t* bytes, std::size_t size, Message& out) {
     } else if (bytes[92] == 8) {
         const auto supplies = Read64(bytes + 48), credits = Read64(bytes + 56);
         if (!bytes[93] || supplies > INT64_MAX || credits > INT64_MAX) return false;
-        for (std::size_t i = 76; i < 92; ++i) if (bytes[i]) return false;
+        if (bytes[76] > 1) return false;
+        for (std::size_t i = 77; i < 92; ++i) if (bytes[i]) return false;
         value.snapshot.result = ArenaClear{static_cast<rm::Rating>(bytes[93] - 1), Read32(bytes + 64),
             Read32(bytes + 68), Read32(bytes + 72), static_cast<std::int64_t>(supplies), static_cast<std::int64_t>(credits)};
+        value.snapshot.result->cut = bytes[76] == 1;  // END THIS ARENA online (2026-12-09)
         if (const auto* sp = bytes + kScoreAt; sp[0] == 2) {
             value.snapshot.result->score = ArenaClearScore{Read32(sp + 4), Read32(sp + 8), Read32(sp + 12), Read32(sp + 16),
                                                            Read32(sp + 20), sp[3] != 0};

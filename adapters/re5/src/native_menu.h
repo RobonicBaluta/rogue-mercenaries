@@ -10,6 +10,11 @@
 #include <string>
 #include <vector>
 
+// A name as the Season Shop dresses it (name_look.h): the boards, the lobby, Browse Hosts and the run's end carry one.
+namespace rmre5::namelook {
+struct Look;
+}
+
 namespace rmre5::nativemenu {
 
 // The route vote's draw on an online loading card (2026-11-30, the user's pick C "Slant Split" on the canvas "Split Vote
@@ -65,7 +70,14 @@ enum class ScreenId {
     Confirm,
     // The RUN card (the user's pick in the Smaller Improvements workshop, 2026-12-09, S1): in an arena, from the pause
     // screen or F7: MOVE ME, END THIS ARENA, SAVE AND LEAVE, ABANDON RUN (held), MAKE A BUG REPORT, the run's guns.
-    RunCard
+    RunCard,
+    // Test builds (the user's picks in the Online: What's Next workshop, 2026-12-09): the first time's card above the Rogue menu
+    // (T3: what is sent and where it is switched off), and ONLINE CO-OP's TESTS (T4: this version's checks, each marked).
+    TestBuildNotice,
+    OnlineTests,
+    // The Season Shop's Steam link (the user's answers on the Season Shop and VIP workshop, 2026-12-10): MOD SETTINGS' STEAM
+    // LINK opens it: the link's QR code and address, A opens it in the browser, the screen waits for Steam's answer.
+    SteamLink
 };
 
 // A style stage's boxes (rm/style.h; the user, 2026-12-01: "the better the rank less worst boxes are in the roulette and on
@@ -194,6 +206,10 @@ struct RunEnd {
     std::vector<Chip> badges, unlocks;
     std::string ending, endingIcon;  // how it ended, at the foot
     BoardLanding landing;            // where it landed on its board, in place of the boards' chip (empty: the chip)
+    // The player's name as the Season Shop dresses it (flex-runend) and what the run paid ("+84,200 BOUNTY"; "" none).
+    std::string name;
+    std::shared_ptr<const namelook::Look> look;
+    std::string bounty;
 };
 
 // A SKINS tile's move (the Wesker rework canvas, 2026-11-30: "his moves under the build"): its icon, name, what it does,
@@ -369,6 +385,18 @@ struct LobbyCard {
     int portrait = -1;      // a costume slot's bust
     std::vector<LobbyPerk> perks;
     std::string footnote;
+    // Browse Hosts and the Lobby, Refined (the user's answers, 2026-12-10): the face-off (L2), the player's Steam name as the
+    // big title under the portrait (L1, "the name is the title"), the ping between the two (q-ping, the other's card; -1 none),
+    // MODEL MISSING (L3 "fallback": the portrait is what this PC shows, `missing` says whose mod it lacks; only the player
+    // who lacks the files is told, L4) and the empty seat (q-seat: a silhouette, the time waited, how the lobby is listed).
+    std::string name;
+    int ping = -1;
+    std::string missing;    // "HUNK (RE2 Remake) needs its mod on this PC"
+    std::string seenAs;     // "Shown as Chris (S.T.A.R.S.)"
+    bool empty = false;     // nobody in this seat yet
+    std::string waited;     // "WAITING 2:14"
+    std::string listing;    // "LISTED WORLDWIDE", "INVITE ONLY"
+    std::shared_ptr<const namelook::Look> look;  // the Season Shop's look on the name (none: plain)
 };
 struct Lobby {
     std::string title;               // "FIRST ARENA   PUBLIC ASSEMBLY"
@@ -376,6 +404,35 @@ struct Lobby {
     std::vector<std::string> chips;  // "PRIVATE LOBBY", "2 OF 2 PLAYERS"
     std::vector<LobbyCard> cards;    // none: not the lobby
     std::string note;                // beside the action bar
+};
+
+// Browse Hosts as the workshop drew it (the user's answers, 2026-12-10, https://claude.ai/artifact/YEEgK7j9SRGRuGwFMLBrdk):
+// the hosts' list with the cursor's host previewed beside it (B1 "list"), best connection first (B4), other versions greyed
+// (B5); the search, an empty list (q-empty) and the joining card (q-joining, q-quick) on the same screen. Drawn by the
+// overlay from these: one host per item, in the order shown.
+struct BrowseHost {
+    std::string name;             // the host's Steam name (its row's text)
+    std::string character, skin;  // "HUNK", "RE2 Remake"
+    int portrait = -1;
+    int stage = -1;
+    std::string arena;            // the arena's name
+    std::string run;              // "SHORT   4 ARENAS", "ENDLESS" (empty: not said)
+    int ascension = 0;
+    int savedArena = 0;           // the saved run's arena it goes on at (0: a new run)
+    int ping = -1;
+    std::string blocked;          // greyed: "VERSION 0.3.7d   CAN'T JOIN" (empty: it can be joined)
+    std::string missing;          // MODEL MISSING's line (empty: none)
+    std::string seenAs;           // "You'll see Chris (S.T.A.R.S.)"
+    std::vector<LobbyPerk> perks; // the host's perks (the preview's, B2 "f-perks")
+    std::shared_ptr<const namelook::Look> look;  // the host's Season Shop look (none: plain)
+};
+struct Browse {
+    std::vector<BrowseHost> hosts;  // none: the status below
+    std::string status, statusLine; // "SEARCHING STEAM WORLDWIDE", "NO HOSTS RIGHT NOW" and its line
+    bool searching = false;         // a turning ring with the status
+    // The joining card: hosts[0] big, with the steps CONNECTING, CHECKING ROGUE, LOBBY (`step` lit; -1 not the card).
+    int step = -1;
+    std::string countdown;          // Quick Join's "JOINING IN 2"
 };
 
 // The refined LEADERBOARDS (the user's Leaderboards Refined canvas, 2026-12-02, https://claude.ai/artifact/CxsW5tjQMhMTo6h5wRGF8J,
@@ -411,6 +468,7 @@ struct BoardTable {
         std::string asc;  // its Ascension level ("7"; "-" none)
         bool verified = false, mine = false, gapBefore = false;  // gapBefore: places skipped above it
         int rank = 0;  // its place (1..3 drawn gold)
+        std::shared_ptr<const namelook::Look> look;  // the player's Season Shop look (none: plain)
         // The run under the cursor, previewed: its player, a line, a few numbers and every arena's points.
         std::string title, sub;
         std::vector<Stat> stats;
@@ -444,6 +502,8 @@ struct BoardRun {
     std::string best;         // "Your best: 58,630, 12th"
     std::string report;       // the report's state ("" none): "Press Y again to report this run", "Reported"
     std::string counter;      // "3 OF 11"
+    // The player's look (the Season Shop's flex-profile: their LIFETIME BOUNTY and seasons played go in totals).
+    std::shared_ptr<const namelook::Look> look;
 };
 
 // The name on the boards: a keyboard the D-pad moves on (the first `keys` items are its keys, `columns` to a row; the
@@ -483,6 +543,31 @@ struct SplitPick {
     std::array<Player, 2> players;
     std::vector<std::string> help;  // each tile's help (its full name, then its line), for the card of a cursor on it
     int firstPlayer = 0;  // whose PLAYER row opened it (the cursor the menu's input drives without a second pad)
+};
+
+// The SHOP's SEASON and WARDROBE tabs (the user's answers on the Season Shop and VIP workshop, 2026-12-10): the BOUNTY
+// wallet in place of the Credits while the cursor is on them, each item's price in BOUNTY, and the player's name wearing the
+// cursor's item over its help (qp-tryon; Y: the board row and the HUD name wearing it, larger).
+struct SeasonShop {
+    std::string name;                                            // the player's name on the boards
+    std::int64_t bounty = -1;                                    // the wallet's balance (-1 not known yet)
+    std::string line;                                            // "WINTER SEASON (TEST) - 61 DAYS LEFT"
+    std::vector<std::shared_ptr<const namelook::Look>> looks;    // by item: the name wearing it (none: not a look)
+    std::vector<std::int64_t> prices;                            // by item: its BOUNTY price (-1: none)
+    std::vector<bool> gifts;                                     // by item: X gives it (a set can't be given)
+    bool tryOn = false;                                          // Y: the larger try-on
+    std::string give;                                            // X's word on a SEASON tile ("Give to Kijuju Kid"; "" none)
+};
+
+// MOD SETTINGS' STEAM LINK (ScreenId::SteamLink): the link's address and its QR code, what is happening.
+struct SteamLinkCard {
+    std::string url;               // "" while it is asked for
+    std::string code;              // "7K2QD9XA"
+    std::vector<bool> qr;          // the QR code's modules, row by row
+    int qrSize = 0;
+    std::string state;             // "WAITING FOR STEAM", "LINKED", "THE CODE RAN OUT"
+    std::string line;              // what to do
+    bool linked = false;
 };
 
 enum class Panel { Menu, Results, Reward, Shop, Inventory, Route, Waiting, Count };
@@ -526,6 +611,9 @@ struct Screen {
     std::shared_ptr<const BoardsWelcome> welcome;
     std::shared_ptr<const SplitPick> splitPick;  // split screen's CHARACTERS, both players at once (none: not it)
     std::shared_ptr<const MusicShelf> music;  // the MUSIC screen's covers (none: not it)
+    std::shared_ptr<const Browse> browse;     // Browse Hosts' list, its search and its joining card (none: not it)
+    std::shared_ptr<const SeasonShop> season;        // the SHOP's SEASON and WARDROBE tabs (none: no season)
+    std::shared_ptr<const SteamLinkCard> steamLink;  // MOD SETTINGS' STEAM LINK (none: not it)
     // The menu opens with this screen above this one (the leaderboards' first time, 2026-12-03); -1 none. Main's only.
     int openAbove = -1;
     // A confirm card (ScreenId::Confirm): `header` the question, items[0] going on (its label A's word, its help what is
@@ -533,6 +621,9 @@ struct Screen {
     bool confirm = false;
     // STATISTICS: its items drawn as tiles (Item::tileNumber...), grouped in their sections, the cursor's help under them.
     bool stats = false;
+    // The footer's words for A, X and Y on a screen whose buttons do their own thing (TESTS: "Worked", "Didn't", "Not tried";
+    // Model::Press takes X and Y); empty: the usual ones.
+    std::string chooseWord, xWord, yWord;
 };
 
 enum class Outcome {

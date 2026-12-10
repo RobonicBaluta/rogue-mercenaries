@@ -33,18 +33,44 @@ ONLINE CO-OP (AN EARLY TEST, NOT FINISHED)
   The Mines, Missile Area, Ship Deck, Prison); its routes also go to campaign areas,
   as solo runs do: Civilian Checkpoint, The Bridge, Shanty Town, Drilling Facilities,
   the campaign's Ship Deck, Missile Area 2nd Floor, Engine Room, Caves and Last
-  Platform. Both PCs load the area; each player starts at its entrance.
-  "campaign_arenas": false in the host's adapter.json keeps them out.
-  Not there yet: the basic Majini only and no boss. A run of 4, 8 or 12 arenas is that
-  many regular arenas; ENDLESS goes on until both of you fall. At the end each player
-  banks the Credits they earned.
-  To test more, set "online_more_enemies": true in adapter.json on both PCs: the stages'
-  other enemies come too, four more campaign areas join the routes (the campaign's
-  Village, Ancient Village, Worship Area, Power Station), and arenas 4, 8 and 12
-  (endless: every 4th) are CHAMPION
-  fights, the stage's own heavyweight with a boss bar, calling in Majini as it weakens.
+  Platform, and four more with other enemies than the Majini: the campaign's Village,
+  Ancient Village, Worship Area and Power Station. Both PCs load the area; each player
+  starts at its entrance. "campaign_arenas": false in the host's adapter.json keeps
+  them out.
+  Each stage and area brings its own enemies, as offline: the Majini and their
+  variants, the big ones (Executioner, Chainsaw Majini and the rest), elites.
+  "online_more_enemies": false in the host's adapter.json keeps it to the basic Majini.
+  Not there yet in public packages: bosses. A run of 4, 8 or 12 arenas is that many
+  regular arenas; ENDLESS goes on until both of you fall. At the end each player banks
+  the Credits they earned.
+  Test builds (closed betas), or "online_bosses": true in adapter.json on both PCs,
+  bring real bosses: arena 4 is the Uroboros (later also U-8 or Popokarimu) and arena 8
+  Uroboros Mkono or Jill, fought on both screens with the boss bar; a boss beaten counts
+  for both of you. The other bosses, and arena 12 (endless: every 4th), are CHAMPION
+  fights for now: the stage's own heavyweight with a boss bar, calling in Majini as it
+  weakens.
+  A test build's host can turn the bosses off with TEST BUILD in ONLINE CO-OP.
+  "?" stops come up on the run's map: each of you has one vote for its choices, a split
+  vote is drawn at random, and what a stop gives goes to each of you (Naira once,
+  shared).
+  START's ROGUE: RUN (or F7) opens the RUN card: MOVE ME moves only you; END THIS ARENA
+  (after a minute with no kill) and SAVE AND LEAVE ask your partner, who holds A to
+  agree. STUCK? shows on both screens after 90 s without a kill.
   If one player falls, the other can finish the arena; the next arena brings them back.
+  If the connection drops from arena 2 on, both games go back to ONLINE CO-OP by
+  themselves: the host's game hosts the saved run again, the partner's looks for it for
+  up to 5 minutes and shows REJOIN; A rejoins and the stopped arena starts again.
+  A player without Rogue Mercenaries can't join a Rogue lobby (NO ROGUE MOD).
   If the run stalls, send adapter.log from each PC and say which player hosted.
+
+TEST BUILDS (CLOSED BETAS)
+  A test build sends each online session's logs, and a crash's, to the mod's makers by
+  itself (the logs only, and after a crash its small dump: where each of the game's
+  threads stood, no Windows user name, no leaderboard key), says so the first time,
+  and shows LOGS SENT with a short code: give that code with your report. MOD
+  SETTINGS > SEND LOGS turns it off; SEND LOGS NOW sends them by hand. ONLINE CO-OP >
+  TESTS lists the version's online checks: mark each WORKED, DIDN'T or NOT TRIED, and
+  your marks go with your logs.
 
 THE LADDER
   Your first runs are 4 arenas long and end on a boss. Beating bosses opens harder
@@ -226,6 +252,26 @@ ONLINE LEADERBOARDS
       stick's click on a controller) to look through the scope, and again to leave it.
     - Skins with a special: Q on the keyboard, or LB+RB together on a controller. A
       second special: X, or both sticks pressed together.
+    - Character skills: every character has one skill on LB+RB (Q) from the start of a
+      run. Its ring fills from your own kills, the clock, melee kills, headshots, a quick
+      streak or the damage you take, and the line under the ring says how far it is
+      ("7 / 10 KILLS", "44 S", "2 OF 3"). The charge carries from arena to arena. A
+      skin's own special moves to LB+R3 (X). The shop sells two upgrades for it: the
+      first charges it 25% faster, the second makes it hit 50% harder.
+        Chris: One-Two Haymaker (10 kills). Sheva: Scout's Mark, every hit on the 5
+        nearest enemies crits for 10 s (20 s). Jill (BSAA): Sweep and Flip (12 s). RE4
+        Wesker: Cobra Chain (12 kills). Josh: Maximum Straight (5 melee kills). Barry:
+        Demolition Charge, holds 2 (one per 10 kills). Rebecca: Field Surgery, heals her
+        and her partner 40% and ends burns and chills (100 s, 3 s less a kill). Excella:
+        Disco Spin (4 melee kills). Leon: Lucky Break, 3 kills in a row make his next 6
+        shots crit for triple damage. Ada: Assassin's Mark, 5 headshots for 8 s of
+        shots that kill enemies under half health. HUNK: Umbrella Strike (20 kills).
+        Claire and Krauser keep their specials. Piers: his Overcharge bolt on the
+        button, holds 3 (one per 10 kills). Sherry: G-Virus Surge, fills as she is hurt,
+        heals her to full and keeps her untouchable 4 s.
+      Turning skills off: configs\skills.json. "enabled": false at its top turns them
+      all off; a character's own "enabled": false turns theirs off; a skin set to false
+      under "skins" plays without it. Off, everything is as it was before.
     - Between arenas, choose a reward, visit the SHOP and vote for the NEXT ROUTE.
       ORGANIZE INVENTORY opens your nine-slot grid in solo, couch and online play.
       In solo, ITEM BOX opens RE5's own screen for combining items when available.
@@ -826,6 +872,71 @@ ONLINE LEADERBOARDS
       gives, not 100.
     - New in 0.3.7: the public release of the closed betas 0.3.6a to 0.3.6h (their notes
       here); nothing else changed since 0.3.6h.
+    - New in 0.3.7a: B (Esc on the keyboard, or the right mouse button) goes back from
+      MUSIC and an album's songs over the shop between arenas: before, only M (View on a
+      pad) left them (thanks for the report).
+    - New in 0.3.7a: MrPatriot's cleaner cut of Claire's Ultimate I and II portraits.
+    - New in 0.3.7b (a tester build): online bosses. Arena 4 is the Uroboros (later also
+      U-8 or Popokarimu) and arena 8 Uroboros Mkono, fought by both of you on the boss's
+      own stage, with the boss bar on both screens. The other bosses are still champion
+      fights.
+    - New in 0.3.7b: online "?" stops. Each of you votes on the stop's choices and a
+      split vote is drawn at random; what the stop gives goes to each of you, and its
+      Naira once.
+    - New in 0.3.7b: the RUN card online (START > ROGUE: RUN, or F7): MOVE ME moves only
+      you; END THIS ARENA and SAVE AND LEAVE ask your partner, who holds A to agree.
+      STUCK? shows on both screens.
+    - New in 0.3.7b: the host's TEST BUILD row in ONLINE CO-OP turns the online bosses,
+      more enemy types and champion fights on or off.
+    - New in 0.3.7b: a tester build sends each online session's logs, and a crash's, by
+      itself and shows LOGS SENT with a short code to give with your report; MOD
+      SETTINGS > SEND LOGS turns it off. ONLINE CO-OP > TESTS lists what to try: mark
+      each WORKED, DIDN'T or NOT TRIED.
+    - New in 0.3.7c: after beating Uroboros Wesker, FINISH takes you to the run's end
+      again. It stood on the Volcano's boulder until you closed the game, and the dead
+      Wesker could still grab or kill you after FINISH (thanks for the report).
+    - New in 0.3.7c: the public release of 0.3.7b's online "?" stops and the online RUN
+      card (MOVE ME, END THIS ARENA and SAVE AND LEAVE with your partner's agreement,
+      STUCK? on both screens). Online bosses, the TEST BUILD row, TESTS and the logs
+      sent by themselves stay in tester builds.
+    - New in 0.3.7d (a tester build): an online start that splits an ammo stack in two
+      (Sheva BSAA with Close Support, HUNK RE2R, Wesker Midnight) stopped about 2 s
+      into arena 1 with "Host inventory could not be applied" or "Guest inventory
+      refused". It now begins on both screens.
+    - New in 0.3.7d: when an online start does stop, the message says which side
+      stopped it (the host or the guest) instead of "timed out", and the logs a
+      session sends say who hosted, so both sides' logs are read together.
+    - New in 0.3.7e (a tester build): online starts no longer stop at arena 1 when a bag
+      differs between the two PCs: the host's copy wins and one line says what changed
+      ("Your Longbow: 35 -> 1, as the host has it.").
+    - New in 0.3.7e: when the connection drops from arena 2 on, both games go back to
+      ONLINE CO-OP by themselves and the partner's A rejoins the same run (REJOIN);
+      CONTINUE ONLINE RUN after closing the game does the same.
+    - New in 0.3.7e: BROWSE HOSTS lists each host's arena picture, portrait, name,
+      character and outfit, run, arena and ping, with the highlighted host's perks
+      beside it; QUICK JOIN shows the host it picked for 2 seconds (B leaves). The lobby
+      puts both portraits face to face, counts how long the host has waited, plays a
+      sound when the partner joins and readies, and says MODEL MISSING when the partner
+      wears a mod skin you don't have.
+    - New in 0.3.7e: online, a mod skin (HUNK RE2R and the rest) shows on both screens
+      from arena 1, not as the outfit it is built on, and picked-up ammo is for your own
+      guns, not that outfit's.
+    - New in 0.3.7e: more enemy types online for every host, not only tester builds:
+      Executioners, Chainsaw Majini, the other big ones and elites, and the Village,
+      Ancient Village, Worship Area and Power Station on the routes.
+    - New in 0.3.7e (tester builds): the online bosses add Jill at arena 8 beside
+      Uroboros Mkono.
+    - New in 0.3.7e: online fixes from the testers' logs: the partner's copy of an elite
+      shows its health, not an empty bar; the TEAM BOX gives back what it took (Flash
+      Rounds no longer "There is no room"); an enemy's kill move on one player no longer
+      leaves both screens on that player's camera; a "?" stop right after a clear no
+      longer stops the run; a player without the mod can't join.
+    - New in 0.3.7e: tester builds show a strip at the top of online arenas naming the
+      step to try (hold LB and press Y if it worked, X if it didn't), and the shop's
+      TESTS tab lists the steps just played. MOD SETTINGS > TEST GUIDE turns the strip
+      off.
+    - New in 0.3.7e: Goin' Rogue has eight songs: Open Fire plays in the menus and
+      Confort Shoppe joins Comercial Break in the shops; Patrols Reaper is an arena song.
     - New in 0.3.6b: Ammo Belt really makes every ammo stack half again as high: handgun
       75, machine gun 225, shotgun and rifle 45, magnum and grenade rounds 18. It aimed
       below the game's own stacks and changed nothing; the other perks and skins that

@@ -91,8 +91,107 @@ LONG CALLBACK Vectored(EXCEPTION_POINTERS* info) {
     return EXCEPTION_CONTINUE_SEARCH;
 }
 
+// ---- The crash dump (the Next Improvements workshop, 2026-12-10, T1: "the crash reader first") ----------------------------
+// MiniDumpWriteDump from dbghelp.dll, loaded from System32 when the diagnostics are installed (never inside a crash, where the
+// loader's lock may be held). Written by a thread made at install that waits for the crash (a thread made inside one could
+// wait on the loader's lock the crashing thread holds); it opens the file with kernelbase's CreateFileW, past our own
+// file_redirect detour (which builds strings on a heap the crash may have broken). The crashing thread waits up to 20 s;
+// after that it goes on and leaves the job (static: nothing of it is freed) and the file to the writer.
+// Stacks, registers and the module list only (no heap: nothing of the leaderboards' secret or the player's files beyond what a
+// stack holds); scripts/crash_read.py names its addresses.
+using MiniDumpWriteDumpFn = BOOL(WINAPI*)(HANDLE, DWORD, HANDLE, int, void*, void*, void*);
+using CreateFileWFn = HANDLE(WINAPI*)(LPCWSTR, DWORD, DWORD, LPSECURITY_ATTRIBUTES, DWORD, DWORD, HANDLE);
+MiniDumpWriteDumpFn g_writeDump = nullptr;
+CreateFileWFn g_createFile = nullptr;
+wchar_t g_dumpDir[MAX_PATH] = {};
+std::atomic<int> g_dumps{0};
+HANDLE g_dumpGo = nullptr;    // set by the crashing thread
+HANDLE g_dumpDone = nullptr;  // set by the writer
+
+struct DumpJob {
+    EXCEPTION_POINTERS* info = nullptr;
+    DWORD thread = 0;
+    wchar_t path[MAX_PATH + 64] = {};
+    BOOL opened = FALSE;
+    BOOL ok = FALSE;
+    DWORD error = 0;
+    LONGLONG bytes = 0;
+};
+DumpJob g_job;  // one crash a start: static, so a writer past the 20 s writes nothing freed
+
+// MINIDUMP_EXCEPTION_INFORMATION (dbghelp.h, packed to 4 on x86).
+#pragma pack(push, 4)
+struct DumpException {
+    DWORD ThreadId;
+    EXCEPTION_POINTERS* ExceptionPointers;
+    BOOL ClientPointers;
+};
+#pragma pack(pop)
+
+DWORD WINAPI DumpWriter(LPVOID) {
+    WaitForSingleObject(g_dumpGo, INFINITE);
+    DumpJob& job = g_job;
+    HANDLE file = g_createFile(job.path, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) {
+        job.error = GetLastError();
+    } else {
+        job.opened = TRUE;
+        DumpException ex{job.thread, job.info, FALSE};
+        // MiniDumpNormal | MiniDumpWithUnloadedModules (0x20) | MiniDumpWithThreadInfo (0x1000)
+        constexpr int kType = 0x00000000 | 0x00000020 | 0x00001000;
+        job.ok = g_writeDump(GetCurrentProcess(), GetCurrentProcessId(), file, kType, job.info ? &ex : nullptr, nullptr, nullptr);
+        job.error = job.ok ? 0 : GetLastError();
+        LARGE_INTEGER size{};
+        if (GetFileSizeEx(file, &size)) job.bytes = size.QuadPart;
+        CloseHandle(file);
+        if (!job.ok) DeleteFileW(job.path);
+    }
+    SetEvent(g_dumpDone);
+    return 0;
+}
+
+// Once per start (the first crash says the most): crash-<local time>.dmp in the logs folder, and its name in the log.
+void WriteCrashDump(EXCEPTION_POINTERS* info, const char* why) {
+    if (!g_writeDump || !g_dumpGo || !g_dumpDir[0] || g_dumps.fetch_add(1) != 0) return;
+    SYSTEMTIME t{};
+    GetLocalTime(&t);
+    wchar_t name[64];
+    _snwprintf_s(name, _TRUNCATE, L"crash-%04u%02u%02u-%02u%02u%02u.dmp", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
+    _snwprintf_s(g_job.path, _TRUNCATE, L"%s\\%s", g_dumpDir, name);
+    g_job.info = info;
+    g_job.thread = GetCurrentThreadId();
+    SetEvent(g_dumpGo);
+    const DWORD waited = WaitForSingleObject(g_dumpDone, 20000);
+    char text[64];
+    WideCharToMultiByte(CP_UTF8, 0, name, -1, text, sizeof(text), nullptr, nullptr);
+    if (waited != WAIT_OBJECT_0) {
+        RM_LOGE("crash dump (%s): %s not finished after 20 s (left to its writer)", why, text);
+    } else if (g_job.ok) {
+        RM_LOGE("crash dump (%s) written: %s (%lld KB): scripts/crash_read.py names its addresses", why, text, g_job.bytes / 1024);
+    } else {
+        RM_LOGE("crash dump (%s) failed: %s (%s, error %lu)", why, text, g_job.opened ? "not written" : "the file could not be made",
+                g_job.error);
+    }
+}
+
+// The three newest dumps stay (each start's first crash makes one).
+void PruneCrashDumps(const std::filesystem::path& dir) {
+    std::error_code ec;
+    std::vector<std::filesystem::path> dumps;
+    for (const auto& entry : std::filesystem::directory_iterator(dir, ec)) {
+        const std::wstring file = entry.path().filename().wstring();
+        if (file.rfind(L"crash-", 0) == 0 && entry.path().extension() == L".dmp") dumps.push_back(entry.path());
+    }
+    std::sort(dumps.begin(), dumps.end());  // crash-YYYYMMDD-HHMMSS: by name is by time
+    while (dumps.size() > 3) {
+        std::filesystem::remove(dumps.front(), ec);
+        dumps.erase(dumps.begin());
+    }
+}
+
 LONG WINAPI Unhandled(EXCEPTION_POINTERS* info) {
     Describe(info, "UNHANDLED");
+    WriteCrashDump(info, "unhandled exception");
     return g_previousFilter ? g_previousFilter(info) : EXCEPTION_CONTINUE_SEARCH;
 }
 
@@ -247,6 +346,17 @@ void __cdecl FatalDetour(void* context, const char* format, ...) {
         LogRecentArchives(std::strncmp(text, "inflate", 7) == 0);
     } catch (...) {
     }
+    {
+        // The dump's crashing thread is this one, here: a made-up exception (0xE0000F47, "the game's fatal error") with
+        // this thread's registers, so the reader walks the stack that called the handler.
+        CONTEXT here{};
+        RtlCaptureContext(&here);
+        EXCEPTION_RECORD record{};
+        record.ExceptionCode = 0xE0000F47;
+        record.ExceptionAddress = _ReturnAddress();
+        EXCEPTION_POINTERS pointers{&record, &here};
+        WriteCrashDump(&pointers, "the game's fatal error");
+    }
     g_origFatal(context, "%s", text);
 }
 
@@ -274,10 +384,36 @@ void StartHangWatchdog(bool developer) {
     }
 }
 
-void InstallCrashDiagnostics() {
+void InstallCrashDiagnostics(const std::filesystem::path& dumpDir) {
     AddVectoredExceptionHandler(1, &Vectored);
     g_previousFilter = SetUnhandledExceptionFilter(&Unhandled);
-    RM_LOGI("crash diagnostics installed");
+    wchar_t system[MAX_PATH] = {};
+    const UINT n = GetSystemDirectoryW(system, MAX_PATH);
+    HMODULE dbghelp = n > 0 && n < MAX_PATH - 16 ? LoadLibraryW((std::wstring(system) + L"\\dbghelp.dll").c_str()) : nullptr;
+    g_writeDump = dbghelp ? reinterpret_cast<MiniDumpWriteDumpFn>(GetProcAddress(dbghelp, "MiniDumpWriteDump")) : nullptr;
+    // kernelbase's CreateFileW: file_redirect detours kernel32's (Windows 7 has no kernelbase export of it: kernel32's then).
+    HMODULE base = GetModuleHandleW(L"kernelbase.dll");
+    g_createFile = base ? reinterpret_cast<CreateFileWFn>(GetProcAddress(base, "CreateFileW")) : nullptr;
+    if (!g_createFile) g_createFile = reinterpret_cast<CreateFileWFn>(GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "CreateFileW"));
+    if (!dumpDir.empty() && dumpDir.wstring().size() < MAX_PATH) {
+        wcsncpy_s(g_dumpDir, dumpDir.c_str(), _TRUNCATE);
+        PruneCrashDumps(dumpDir);
+    }
+    const char* off = !g_writeDump ? "OFF: no dbghelp.dll" : !g_dumpDir[0] ? "OFF: no logs folder" : nullptr;
+    if (!off && g_createFile) {
+        g_dumpGo = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        g_dumpDone = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        HANDLE writer = g_dumpGo && g_dumpDone ? CreateThread(nullptr, 64 * 1024, &DumpWriter, nullptr, 0, nullptr) : nullptr;
+        if (writer) {
+            CloseHandle(writer);
+        } else {
+            g_dumpGo = nullptr;  // WriteCrashDump does nothing
+            off = "OFF: no writer thread";
+        }
+    } else if (!off) {
+        off = "OFF: no CreateFileW";
+    }
+    RM_LOGI("crash diagnostics installed (crash dumps %s)", off ? off : "on");
 }
 
 }  // namespace rmre5

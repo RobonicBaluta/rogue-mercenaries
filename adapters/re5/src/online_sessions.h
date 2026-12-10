@@ -55,18 +55,47 @@ int HostLobbyAscension();
 void SetHostContinue(std::uint64_t run, int arena = 0);
 std::optional<std::uint64_t> HostLobbyContinue();
 std::optional<int> HostLobbyContinueArena();
+// One-press rejoin (the Online: The Next Level workshop, N5 "press"; online_rejoin.h): a host going on with run `run` (its
+// first epoch) publishes the run's own build value (online_rejoin::RejoinTag) in place of the plain one, so only its partner's
+// search lists the lobby; and a partner's next searches ask for that value alone. 0: the plain tag, as every other lobby.
+void SetHostRejoin(std::uint64_t run);
+std::uint64_t HostRejoin();
+void SetRejoinSearch(std::uint64_t run);
+std::uint64_t RejoinSearch();
 // M11b B8's probe (2026-11-30): the boss arena (its stage key; -1 none) this player's hosted lobbies publish, and the joined
 // lobby's as its host published it, so the guest loads the probe's boss with its stage too and only the host turns it on.
 void SetHostBossProbe(int stage);
 std::optional<int> HostLobbyBossProbe();
+// Test builds (the user's T1 "beta" in the Online: What's Next workshop, 2026-12-09): whether this player's hosted lobbies
+// have bosses and champion fights (a test build with ONLINE CO-OP's TEST BUILD row ON), and the joined
+// lobby's as its host published it, so the guest's lobby card says so ("Your partner gets your choice").
+void SetHostTestBuild(bool on);
+bool HostLobbyTestBuild();
+// The Steam lobby RE5's session is in (0: none): both machines of one session see the same id (test builds' logs pair the
+// two PCs' uploads by it, send_logs.h).
+std::uint64_t CurrentLobbyId();
+// Test builds' logs (T2): each player's Steam name in its lobby member data (send_logs.h EncodeName), so each upload names the
+// partner. Game thread, about twice a second while the online menus run (`active`); PartnerName is the other's as last read.
+void DriveNames(const std::string& localName, bool active);
+std::string PartnerName();
 Status GetStatus();
 
 // Each player's pick in the lobby (2026-12-06, online_character_pick.h): "character/skin" in the player's Steam lobby member
 // data, the host's in the lobby's own data too (Browse Hosts lists it). Call on the game thread about twice a second while
 // the online menus run (`active`); it also starts Steam's relay network for the ping estimates and publishes this host's
 // place on it. PartnerWear is the other player's as last read ("" not known).
-void DriveWear(const std::string& localWear, bool active);
+// Browse Hosts and the Lobby, Refined (2026-12-10): each player's perks ("id,id,...") go with the pick (member data, a host's in
+// its listing too), and a guest's place on the relay network in its member data; PartnerPerks is the other's as last read,
+// PartnerPing Steam's estimate between the two in ms (-1 not known).
+void DriveWear(const std::string& localWear, const std::string& localPerks, bool active);
 std::string PartnerWear();
+/// The Season Shop's look on this player's name (rm::season::LookWire; "" none): published by DriveWear in the lobby's member
+/// data (a host's in its listing too); the partner's as last read ("" none, or a partner on an older version).
+void SetLocalLook(const std::string& wire);
+std::string LocalLook();
+std::string PartnerLook();
+std::string PartnerPerks();
+int PartnerPing();
 
 // M11b C3: the lobbies the last host search found, with what each host published (online_lobby::Listing). Game thread.
 std::vector<online_lobby::Listing> ListedHosts();

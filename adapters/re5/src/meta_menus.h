@@ -231,6 +231,14 @@ inline std::vector<nativemenu::Item> JukeboxItems(const rm::music::Catalog& cata
 
 inline constexpr const char* kMusicTileKey = "music/";  // a tile's item key: "music/<tile id>"
 
+/// B on the MUSIC screen or an album's songs (`index` -1: the game's cancel key or the mouse's right button): back to the
+/// screen under it (the songs to MUSIC). The title menu closes its own screens, but over the SHOP between arenas the screens
+/// ask the model (match_ui.cpp), and it had no answer for these two: B did nothing there and only View (M) left (a tester,
+/// 2026-12-09, "Stuck at the Music section in the shop [after an arena]").
+inline bool MusicBack(nativemenu::ScreenId id, int index) {
+    return index < 0 && (id == nativemenu::ScreenId::Music || id == nativemenu::ScreenId::Jukebox);
+}
+
 /// Where a song plays with its tile on (`pools`: rm::music::PoolsForSelection with the tile on): MENU, SHOP, BATTLE, BOSS,
 /// then the characters whose runs it joins (`characters`: their names). A boss arena plays the boss songs of the tiles
 /// on, else the battle songs (the Music Overlaps answer "with no boss songs, the battle songs play").

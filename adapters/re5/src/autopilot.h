@@ -103,6 +103,9 @@ void SetRogueLobbyReady();
 /// Unready (2026-11-30): READY taken back while the arena has not started; RE5's own ready (the guest's) or start prompt
 /// (the host's) is then cancelled in the lobby's input (entry::Input). False once RE5 is starting the arena.
 bool TakeBackRogueLobbyReady();
+/// The host's start held while its lobby partner is not known to have Rogue Mercenaries (online_lobby_gate.h, 2026-12-10,
+/// the 9 Dec tester logs): RE5's start is not pressed for them, and a start prompt already up goes back (entry::Input).
+void HoldHostStart(bool hold);
 /// RE5's own value for the partner in the ready lobby (+0x670): -1 none seen, 2 ready.
 int RogueLobbyPartnerState();
 /// The partner seat's costume slot in RE5's ready lobby (game work +0x600 + 4 * that seat; -1 none). It is the partner's
@@ -118,6 +121,10 @@ int WornLobbyCostume();
 online_lobby::Browser GetOnlineBrowser();
 void SubmitBrowserPointer(online_lobby::PointerRequest request);
 void CompleteOnlineBrowser();
+/// Browse Hosts' empty list (q-empty, 2026-12-10): HOST PUBLIC leaves the search; the menus then host a public lobby
+/// (TakeHostPublicRequest, once).
+void RequestHostPublic();
+bool TakeHostPublicRequest();
 /// Menu input bits added to the game's menu input query (kFnMenuInput) on this thread until
 /// replaced. Returns the previous bits so a caller can restore them after one move().
 unsigned InjectMenuBits(unsigned bits);

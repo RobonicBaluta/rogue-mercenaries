@@ -18,7 +18,9 @@ namespace rmre5::online_specials {
 
 constexpr std::size_t kActions = 4;   // uses not yet acknowledged
 constexpr std::size_t kHits = 12;     // per use (a burst or Uroboros's blast reaches a crowd)
-constexpr std::uint16_t kMaxDamage = 5000;
+// A hit's most: Uroboros Wesker's chop on a boss at CHAIN x4 is 1600 x 1.5 x 1.5 x 1.5 = 5400 at arena 1, and his form's
+// hits grow with the arenas (CharmTransform::damage_grows; the Uroboros Wesker Oomph workshop, 2026-12-10): 5000 cut them.
+constexpr std::uint16_t kMaxDamage = 30000;
 constexpr std::size_t kHeader = 48, kActionSize = 12 + kHits * 6;
 constexpr std::size_t kPacketSize = kHeader + kActions * kActionSize;  // 384
 constexpr std::uint8_t kMaxCrits = 20;
@@ -30,8 +32,20 @@ using online_inventory::Binding;
 // 2026-11-30 (Midnight Wesker's rework): the form's own moves, and End (END IT: the stacks its seconds gave back in `stacks`).
 // ArmSweep (Krauser's Mutated Arm, 2026-11-30): its kills are melee kills (his arrows back). Vampire (M11b B6, 2026-11-30):
 // a vampiric mini-boss's hit on the guest, its one hit the mini-boss and the health it took: the host heals it with that.
+// Skill (the Character Skills workshop, 2026-12-10): the guest's character skill (configs/skills.json). The use itself has
+// `stacks` 1: the host spends its charge on the guest's seat (RunController::HostUsesSkill: Lucky Break's crits, Assassin's
+// Mark's window), and with `heal` (Rebecca's Field Surgery) heals its own player that percent of their health. Its hits that
+// come once the use was sent go in more Skill uses with `stacks` 0 (nothing spent again).
+// ArmDance and Leap (the Uroboros Wesker Oomph workshop, 2026-12-10): the form's finisher and its leap.
 enum class Move : std::uint8_t { Other, Dash, Lunge, Burst, Flip, Dodge, Transform, Strike, Smg, Cover, Heal, End, Lash, Javelin, Slam,
-                                 Tornado, Surge, Eruption, ArmSweep, Vampire };
+                                 Tornado, Surge, Eruption, ArmSweep, Vampire, ArmDance, Leap, Skill };
+constexpr Move kLastMove = Move::Skill;
+// The form's moves that hit (the host throws the bodies they kill, and knocks down the big ones that live).
+constexpr bool FormMove(Move m) {
+    return m == Move::Lash || m == Move::Javelin || m == Move::Slam || m == Move::Tornado || m == Move::Surge || m == Move::Eruption ||
+           m == Move::ArmDance || m == Move::Leap;
+}
+constexpr std::uint16_t kMaxSkillHeal = 100;  // Move::Skill's heal: a percent of the partner's health
 constexpr std::uint8_t kHoldAll = 1;   // flags: every arena enemy is held for `holdTenths` (Uroboros's scene)
 constexpr std::uint8_t kHoldHits = 2;  // flags: the hits' enemies are held for `holdTenths` (a perfect dodge; damage may be 0)
 
@@ -49,7 +63,8 @@ struct Action {
     std::uint8_t count = 0;       // hits
     std::uint8_t crits = 0;       // sure crits for the guest's next shots (a perfect dodge's reward)
     std::uint16_t heal = 0;       // Move::Heal: the health the big heal gave (1..65535), else 0
-    std::uint8_t stacks = 0;      // Move::Transform: the guest's stacks once it began; Move::End: once its seconds came back
+    std::uint8_t stacks = 0;      // Move::Transform: the guest's stacks once it began; Move::End: once its seconds came back;
+                                  // Move::Skill: 1 on the use itself
     std::array<Hit, kHits> hits{};
     bool operator==(const Action&) const = default;
 };
@@ -58,6 +73,11 @@ struct Message {
     std::uint32_t revision = 0;  // the message's own, strictly rising
     std::uint8_t carried = 0;    // bit n: the guest's build charm n is in its grid
     wesker::Look look{};         // how the guest's player looks (its form, its borrowed move, its bursts) for the host's copy
+    // Real bosses online (2026-12-09, the Online: What's Next workshop, q-bosses "first", N1 "own"): what the guest's PC sees
+    // of the arena's boss (online_bosses::Seen: 0 none, 1 standing, 2 moving) and that unit's network id (0 with none); the
+    // host's check turns a boss the guest never sees moving into a champion fight. The header's reserved bytes 42-44.
+    std::uint8_t bossSeen = 0;
+    std::uint16_t bossId = 0;
     std::uint8_t count = 0;      // uses, oldest first, their revisions consecutive
     std::array<Action, kActions> actions{};
     bool operator==(const Message&) const = default;
@@ -65,10 +85,13 @@ struct Message {
 
 inline bool Valid(const Action& a) {
     // A heal is that alone: its health, no hits, holds or crits; any other use has no heal.
-    if (a.move == Move::Heal ? (!a.heal || a.count || a.flags || a.holdTenths || a.crits) : a.heal != 0) return false;
-    if (a.stacks && a.move != Move::Transform && a.move != Move::End) return false;
+    // A skill's heal is a percent (Field Surgery's for the partner).
+    if (a.move == Move::Heal ? (!a.heal || a.count || a.flags || a.holdTenths || a.crits)
+                             : a.move == Move::Skill ? a.heal > kMaxSkillHeal : a.heal != 0) return false;
+    if (a.stacks && a.move != Move::Transform && a.move != Move::End && !(a.move == Move::Skill && a.stacks == 1)) return false;
+    if (a.move == Move::Skill && a.heal && a.stacks != 1) return false;  // the heal goes with the use itself
     if (a.move == Move::Vampire && (a.count != 1 || a.flags || a.crits)) return false;  // one hit: the mini-boss, the health
-    if (!a.revision || a.move > Move::Vampire || a.flags > (kHoldAll | kHoldHits) ||
+    if (!a.revision || a.move > kLastMove || a.flags > (kHoldAll | kHoldHits) ||
         (!(a.flags & (kHoldAll | kHoldHits)) && a.holdTenths) || a.count > kHits || a.crits > kMaxCrits) return false;
     for (std::size_t i = 0; i < kHits; ++i) {
         const Hit& h = a.hits[i];
@@ -78,7 +101,8 @@ inline bool Valid(const Action& a) {
     return true;
 }
 inline bool Valid(const Message& m) {
-    if (!m.epoch || !m.revision || m.count > kActions || !wesker::Valid(m.look)) return false;
+    if (!m.epoch || !m.revision || m.count > kActions || !wesker::Valid(m.look) || m.bossSeen > 2 || (m.bossSeen == 0) != (m.bossId == 0))
+        return false;
     for (std::size_t i = 0; i < kActions; ++i) {
         if (i >= m.count) {
             if (!(m.actions[i] == Action{})) return false;
@@ -104,6 +128,8 @@ inline bool Encode(const Binding& b, const Message& m, Packet& p) {
     p[39] = static_cast<std::uint8_t>(m.look.move);
     p[40] = m.look.serial;
     p[41] = m.look.bursts;
+    p[42] = m.bossSeen;  // ... and 42-44 (2026-12-09)
+    online_inventory::Write16(p.data() + 43, m.bossId);
     for (std::size_t i = 0; i < m.count; ++i) {
         const Action& a = m.actions[i];
         auto* q = p.data() + kHeader + i * kActionSize;
@@ -134,6 +160,8 @@ inline bool Decode(const Binding& b, const Packet& p, Message& out) {
     m.count = p[36];
     m.carried = p[37];
     m.look = {p[38], static_cast<wesker::Move>(p[39]), p[40], p[41]};
+    m.bossSeen = p[42];
+    m.bossId = online_inventory::Read16(p.data() + 43);
     if (m.count > kActions) return false;
     for (std::size_t i = 0; i < m.count; ++i) {
         Action& a = m.actions[i];

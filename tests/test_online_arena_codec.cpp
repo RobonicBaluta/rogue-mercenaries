@@ -174,6 +174,31 @@ TEST_CASE("Confirmed online falls survive heartbeats and a same-map replay clear
     REQUIRE(Encode(next, packet));
 }
 
+TEST_CASE("An online execution is held back while the other player stands", "[online][online_falls]") {
+    using namespace rmre5::online_survivors;
+    // 2026-12-09 tester logs: the host's Wesker (number 0) in a Chainsaw Majini's head cut, 0 health, no die action yet;
+    // the guest's HUNK (number 1) standing. Both PCs must hold the event: the host's is its own player, the guest's the peer.
+    ExecutionSide wesker{true, 0, 0, false}, hunk{true, 1, 1000, false};
+    CHECK(HeldExecution(0, wesker, hunk) == 0);   // the host's PC: its own player executed
+    CHECK(HeldExecution(0, hunk, wesker) == 1);   // the guest's PC: the peer executed
+    CHECK(HeldExecution(-1, hunk, wesker) == 1);  // the game's "first one down"
+    // The event can come before the health drops: the side it names still falls while the other stands.
+    ExecutionSide grabbed{true, 0, 340, false};
+    CHECK(HeldExecution(0, grabbed, hunk) == 0);
+    // Both down: the run's wipe, the event goes to the game.
+    ExecutionSide dying{true, 1, 0, false};
+    CHECK(HeldExecution(0, wesker, dying) == -1);
+    CHECK(HeldExecution(-1, wesker, dying) == -1);
+    ExecutionSide marked{true, 1, 200, true};
+    CHECK(HeldExecution(0, wesker, marked) == -1);
+    // A player number outside the pair, or a side not read: the game's.
+    CHECK(HeldExecution(3, wesker, hunk) == -1);
+    CHECK(HeldExecution(0, wesker, ExecutionSide{}) == -1);
+    // Nobody down and no number: nothing to hold.
+    ExecutionSide sheva{true, 0, 1000, false};
+    CHECK(HeldExecution(-1, sheva, hunk) == -1);
+}
+
 TEST_CASE("both seats agree on the native map and the cause of a death", "[online]") {
     auto frame = Preparing();
     frame.snapshot.stage = 1;

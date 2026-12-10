@@ -1,6 +1,7 @@
 #pragma once
 
 #include "board_layout.h"
+#include "browse_layout.h"
 #include "intermission_navigation.h"
 #include "lobby_layout.h"
 #include "match_ui.h"
@@ -46,8 +47,14 @@ inline View MenuView(const nativemenu::Screen& screen, int cursor, int& offset, 
     view.nameKeys = screen.nameKeys;
     view.welcome = screen.welcome;
     view.music = screen.music;
+    view.browse = screen.browse;
+    view.season = screen.season;
+    view.steamLink = screen.steamLink;
     view.confirm = screen.confirm;
     view.stats = screen.stats;
+    view.chooseWord = screen.chooseWord;
+    view.xWord = screen.xWord;
+    view.yWord = screen.yWord;
     for (const auto& item : screen.items) {
         if (!item.category.empty() && std::find(view.categories.begin(), view.categories.end(), item.category) == view.categories.end())
             view.categories.push_back(item.category);
@@ -110,6 +117,14 @@ inline View MenuView(const nativemenu::Screen& screen, int cursor, int& offset, 
     };
     if (view.portraits || view.music || view.splitPick) {
         for (int i = 0; i < view.totalItems; ++i) add(i);  // every tile; the drawer shows the rows from firstListed
+        return view;
+    }
+    if (view.browse) {
+        // Browse Hosts: its rows from firstListed (at most RE5's ten), or the empty list's actions.
+        const auto rows = browselayout::Make(layout).rows;
+        offset = view.browse->hosts.empty() ? 0 : browselayout::FirstRow(offset, cursor, view.totalItems, rows);
+        view.firstListed = offset;
+        for (int i = 0; i < view.totalItems; ++i) add(i);
         return view;
     }
     // The refined LEADERBOARDS: the board shows its cursor's tab, a window of it from firstListed; a run card the cursor's
@@ -180,6 +195,24 @@ inline const ViewRow* MenuRowAt(const View& view, float x, float y) {
         const int item = runmaplayout::ItemAt(runmaplayout::Make(layout, view.map, view.compact), view.map, x, y);
         for (const ViewRow& row : view.rows) {
             if (row.index == item) return &row;
+        }
+        return nullptr;
+    }
+    if (view.browse) {
+        const auto l = browselayout::Make(layout);
+        if (view.browse->step >= 0 || !view.browse->countdown.empty()) return nullptr;  // the joining card: B alone
+        if (view.browse->hosts.empty()) {
+            // The empty list's actions (HOST PUBLIC, SEARCH NOW).
+            const auto actions = LobbyActions(view);
+            const auto status = browselayout::MakeStatus(l, layout, static_cast<int>(actions.size()));
+            for (std::size_t i = 0; i < actions.size() && i < status.actions.size(); ++i) {
+                if (status.actions[i].Contains(x, y)) return actions[i];
+            }
+            return nullptr;
+        }
+        const int at = browselayout::RowAt(l, view.firstListed, view.totalItems, x, y);
+        for (const ViewRow& row : view.rows) {
+            if (at >= 0 ? row.index == at : row.selected && browselayout::MakePreview(l, layout).join.Contains(x, y)) return &row;
         }
         return nullptr;
     }

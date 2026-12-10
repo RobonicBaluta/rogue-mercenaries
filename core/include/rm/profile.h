@@ -55,6 +55,14 @@ struct OnlineArenaEarnings {
     std::int64_t credits = 0;
     std::optional<Rating> rating;  // absent for a verified team wipe during this arena
     bool no_damage = false;
+    // Ended by END THIS ARENA online, both players agreeing (the Online: What's Next workshop, 2026-12-09, N2 "agree"):
+    // the kills pay, no clear part, a C (RunController::CompleteArena's ArenaEnd::Cut). Never with a boss beaten.
+    // Sixth, before `boss`: the guest's GuestEarnings and the tests write it by position.
+    bool cut = false;
+    /// Real bosses online (2026-12-09, the Online: What's Next workshop, q-bosses "first", N1 "own"): the boss arena's stage
+    /// when its own boss was beaten there (not its champion fight), banked as solo's RecordBossBeaten keeps it; -1: none.
+    /// Always set by name (award.boss = ...), never by position.
+    int boss = -1;
     bool operator==(const OnlineArenaEarnings&) const = default;
 };
 

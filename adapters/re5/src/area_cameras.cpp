@@ -8,7 +8,9 @@
 
 #include <MinHook.h>
 
+#include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstdint>
 #include <mutex>
 
@@ -99,7 +101,25 @@ std::uintptr_t g_sceneCamera = 0;
 float g_sceneEye[3] = {}, g_sceneTarget[3] = {};
 std::atomic<int> g_sceneViews{0};
 
+// The shake (Shake): its camera, strength and span on the performance counter's clock.
+std::uintptr_t g_shakeCamera = 0;
+float g_shakeStrength = 0.0f;
+double g_shakeStart = 0.0, g_shakeUntil = 0.0;
+
+double Seconds() {
+    static const double frequency = [] {
+        LARGE_INTEGER f{};
+        QueryPerformanceFrequency(&f);
+        return static_cast<double>(f.QuadPart);
+    }();
+    LARGE_INTEGER c{};
+    QueryPerformanceCounter(&c);
+    return static_cast<double>(c.QuadPart) / frequency;
+}
+
 void* __fastcall ViewDetour(std::uintptr_t camera, void* edx, void* out) {
+    float offset[3] = {};
+    bool shaking = false;
     {
         std::lock_guard lock(g_sceneMutex);
         if (g_sceneCamera != 0 && camera == g_sceneCamera) {
@@ -107,8 +127,41 @@ void* __fastcall ViewDetour(std::uintptr_t camera, void* edx, void* out) {
             SafeWrite(camera + 0x50, g_sceneTarget, sizeof(g_sceneTarget));
             g_sceneViews.fetch_add(1, std::memory_order_relaxed);
         }
+        if (g_shakeCamera != 0 && camera == g_shakeCamera) {
+            const double now = Seconds();
+            if (now < g_shakeUntil) {
+                // Eye and target move together (the picture shakes, its aim does not drift), fading out as a square.
+                const double t = now - g_shakeStart;
+                const float fade = static_cast<float>(1.0 - std::clamp(t / std::max(0.01, g_shakeUntil - g_shakeStart), 0.0, 1.0));
+                const float a = g_shakeStrength * fade * fade;
+                constexpr double kTau = 6.283185307179586;
+                offset[0] = a * static_cast<float>(std::sin(t * kTau * 23.0));
+                offset[1] = a * 0.7f * static_cast<float>(std::sin(t * kTau * 29.0 + 1.3));
+                offset[2] = a * static_cast<float>(std::sin(t * kTau * 19.0 + 2.1));
+                shaking = true;
+            } else {
+                g_shakeCamera = 0;
+            }
+        }
     }
-    return g_origView(camera, edx, out);
+    if (!shaking) return g_origView(camera, edx, out);
+    // The view built from the shaken eye and target, then theirs put back: the camera's controller reads them next frame.
+    float eye[3], target[3];
+    for (int k = 0; k < 3; ++k) {
+        eye[k] = ReadOr<float>(camera + 0x30 + k * 4, 0.0f);
+        target[k] = ReadOr<float>(camera + 0x50 + k * 4, 0.0f);
+    }
+    float shakenEye[3], shakenTarget[3];
+    for (int k = 0; k < 3; ++k) {
+        shakenEye[k] = eye[k] + offset[k];
+        shakenTarget[k] = target[k] + offset[k];
+    }
+    SafeWrite(camera + 0x30, shakenEye, sizeof(shakenEye));
+    SafeWrite(camera + 0x50, shakenTarget, sizeof(shakenTarget));
+    void* result = g_origView(camera, edx, out);
+    SafeWrite(camera + 0x30, eye, sizeof(eye));
+    SafeWrite(camera + 0x50, target, sizeof(target));
+    return result;
 }
 
 bool Queue(std::uintptr_t address, void* detour, void** original, const char* what) {
@@ -171,6 +224,21 @@ void ClearSceneCamera() {
 }
 
 int SceneCameraViews() { return g_sceneViews.load(std::memory_order_relaxed); }
+
+void Shake(std::uintptr_t camera, float strength, double seconds) {
+    if (camera == 0 || !(strength > 0.0f) || !(seconds > 0.0)) return;
+    std::lock_guard lock(g_sceneMutex);
+    const double now = Seconds();
+    // A shake still going keeps its strength left when it is the stronger.
+    if (g_shakeCamera == camera && now < g_shakeUntil) {
+        const double left = 1.0 - std::clamp((now - g_shakeStart) / std::max(0.01, g_shakeUntil - g_shakeStart), 0.0, 1.0);
+        if (g_shakeStrength * left * left >= strength) return;
+    }
+    g_shakeCamera = camera;
+    g_shakeStrength = std::min(strength, 60.0f);
+    g_shakeStart = now;
+    g_shakeUntil = now + std::min(seconds, 1.0);
+}
 
 void SetRunWantsOff(bool off) {
     if (g_runWantsOff.exchange(off) != off && GetMode() == Mode::Auto) {

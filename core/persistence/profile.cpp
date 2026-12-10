@@ -185,10 +185,13 @@ json Body(const Profile& p) {
     if (p.online_run) {
         const auto& cp = *p.online_run;
         json rows = json::array();
-        for (const auto& arena : cp.arenas)
-            rows.push_back({{"target", arena.target}, {"kills", arena.kills}, {"credits", arena.credits},
-                            {"rating", arena.rating ? std::string(RatingName(*arena.rating)) : ""},
-                            {"no_damage", arena.no_damage}});
+        for (const auto& arena : cp.arenas) {
+            json row = {{"target", arena.target}, {"kills", arena.kills}, {"credits", arena.credits},
+                        {"rating", arena.rating ? std::string(RatingName(*arena.rating)) : ""}, {"no_damage", arena.no_damage}};
+            if (arena.boss >= 0) row["boss"] = arena.boss;  // real bosses online (2026-12-09)
+            if (arena.cut) row["cut"] = true;  // END THIS ARENA online (2026-12-09); absent in older saves
+            rows.push_back(std::move(row));
+        }
         j["online_run"] = {{"first_epoch", cp.first_epoch}, {"character", cp.character_id}, {"arenas", std::move(rows)}};
         if (cp.ascension > 0) j["online_run"]["ascension"] = cp.ascension;
         if (!cp.own.empty()) {
@@ -417,6 +420,20 @@ Result<ParsedProfile> ParseV1(const json& doc) {
             a.rating = ParseRating(label);
             if ((!label.empty() && !a.rating) || (!a.rating && a.no_damage)) {
                 err = "invalid online arena rating"; return fail();
+            }
+            // A boss beaten (real bosses online, 2026-12-09): a stage, in a cleared arena.
+            if (const auto boss = row.find("boss"); boss != row.end()) {
+                if (!boss->is_number_integer() || boss->get<std::int64_t>() < 0 || boss->get<std::int64_t>() > 9999 || !a.rating) {
+                    err = "invalid online arena boss"; return fail();
+                }
+                a.boss = static_cast<int>(boss->get<std::int64_t>());
+            }
+            if (const auto cut = row.find("cut"); cut != row.end()) {
+                // END THIS ARENA online (2026-12-09): always a C, never with a boss beaten.
+                if (!cut->is_boolean() || (cut->get<bool>() && (a.rating != Rating::C || a.boss >= 0))) {
+                    err = "invalid online arena cut"; return fail();
+                }
+                a.cut = cut->get<bool>();
             }
             cp.arenas.push_back(a);
         }

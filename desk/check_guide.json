@@ -1,0 +1,30 @@
+{
+  "about": "The test guide's data per check (the Online: The Next Level workshop, T5 \"ingame\" and T6 \"desk\", 2026-12-10). tests-config merges it into configs/tests.json; the cards' checks in desk/roadmap.json stay as they are. moment: when the game's guide shows it (lobby, arena1, arena, boss, run_card, stuck, stop, menus). proof: the key the adapter logs as `test proof: <key> pass|fail <detail>` once it sees the fact. eyes: the check needs a tester's mark (the strip and the shop ask only these). step: the strip's short words ({boss} is the arena's boss).",
+  "checks": {
+    "online-bosses#1": {"moment": "boss", "proof": "boss_stage_both"},
+    "online-bosses#2": {"moment": "boss", "proof": "boss_moves_guest", "eyes": true, "step": "{boss} moves and attacks on both screens"},
+    "online-bosses#3": {"moment": "boss", "proof": "boss_beaten"},
+    "online-bosses#4": {"moment": "boss", "proof": "boss_stays"},
+    "online-bosses#5": {"moment": "boss", "proof": "alt_boss_moves_guest"},
+    "online-bosses#6": {"moment": "boss", "proof": "arena8_boss_moves_guest"},
+    "online-browse-hosts#1": {"moment": "lobby", "proof": "relay_measuring"},
+    "online-work#1": {"moment": "lobby", "proof": "lobby_chip_guest"},
+    "online-work#2": {"moment": "arena", "proof": "more_enemies_guest", "eyes": true, "step": "Other enemies than Majini, none frozen or invisible"},
+    "online-work#3": {"moment": "menus", "proof": "logs_sent"},
+    "online-work#4": {"moment": "menus", "proof": "marks_kept"},
+    "online-work#5": {"moment": "run_card", "proof": "move_me_seen"},
+    "online-work#6": {"moment": "run_card", "proof": "end_arena_agreed"},
+    "online-work#7": {"moment": "run_card", "proof": "end_arena_declined"},
+    "online-work#8": {"moment": "run_card", "proof": "continue_same_arena"},
+    "online-work#9": {"moment": "stuck", "proof": "stuck_card_both"},
+    "online-work#10": {"moment": "arena1", "proof": "arena1_began"},
+    "online-work#11": {"moment": "arena1", "proof": "stop_named_side"},
+    "stops-online#1": {"moment": "stop", "proof": "stop_on_map"},
+    "stops-online#2": {"moment": "stop", "proof": "stop_votes_seen"},
+    "stops-online#3": {"moment": "stop", "proof": "stop_draw_same"},
+    "stops-online#4": {"moment": "stop", "proof": "stop_items_each", "eyes": true, "step": "What the stop gave reached each of you"},
+    "stops-online#5": {"moment": "stop", "proof": "stop_resumed"},
+    "online#1": {"moment": "arena1", "eyes": true, "step": "Arena 1 began with no stop"},
+    "online#6": {"moment": "arena", "eyes": true, "step": "Elites' health tags are full, not empty"}
+  }
+}

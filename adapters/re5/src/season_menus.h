@@ -1,0 +1,395 @@
+#pragma once
+
+// The Season Shop in the Rogue menus (desk card online-shop; the user's answers on the Season Shop and VIP workshop,
+// 2026-12-10, https://claude.ai/artifact/RkMDGXrCAe7ELgMxb55ebY): the SHOP's SEASON tab (the whole catalogue, this week's
+// three contracts above it), its WARDROBE tab (one of each kind worn, the same for every character), the profile card's
+// lines, the supporters in CREDITS and MOD SETTINGS' TAG and STEAM LINK rows. BOUNTY lives on the leaderboards' server
+// (server/supabase/SEASON.md); these build what the menus show from its last answer (rm/season.h).
+
+#include <algorithm>
+#include <array>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "name_look.h"
+#include "native_menu.h"
+#include "rm/season.h"
+
+namespace rmre5::seasonmenus {
+
+inline constexpr const char* kSeasonTab = "SEASON";
+inline constexpr const char* kWardrobeTab = "WARDROBE";
+inline constexpr const char* kItemKey = "season/";     // a SEASON tile: "season/<item>"
+inline constexpr const char* kContractKey = "contract/";
+inline constexpr const char* kWearKey = "wear/";       // a WARDROBE row: "wear/<item>"
+
+using TextFn = std::function<std::string(const std::string&)>;
+inline std::string Same(const std::string& s) { return s; }
+
+/// The item a SEASON or WARDROBE row is of ("" for any other row).
+inline std::string ItemOfKey(const std::string& key) {
+    if (key.rfind(kItemKey, 0) == 0) return key.substr(std::string(kItemKey).size());
+    if (key.rfind(kWearKey, 0) == 0) return key.substr(std::string(kWearKey).size());
+    return {};
+}
+
+/// "1,500,000 BOUNTY".
+inline std::string BountyText(std::int64_t amount) { return rm::season::Amount(amount) + " BOUNTY"; }
+
+/// An item's icon in the SHOP (a badge's own; the others by their kind).
+inline std::string ItemIcon(const rm::season::Item& item) {
+    using rm::season::Kind;
+    switch (item.kind) {
+        case Kind::Badge: return item.icon;
+        case Kind::Plate: return "badge";
+        case Kind::Title: return "medal";
+        case Kind::Colour: return "flash";
+        case Kind::Album: return "star";
+        case Kind::Set: return "crown";
+    }
+    return "star";
+}
+
+/// An item's colour on its row (0xAARRGGBB; 0 the row's own).
+inline std::uint32_t ItemColour(const rm::season::Item& item) {
+    using rm::season::Kind;
+    std::uint32_t rgb = 0;
+    switch (item.kind) {
+        case Kind::Badge: rgb = item.tint; break;
+        case Kind::Colour: rgb = item.color; break;
+        case Kind::Plate: rgb = item.line; break;
+        case Kind::Set: rgb = 0xFFC74D; break;
+        default: break;
+    }
+    return rgb != 0 ? 0xFF000000u | rgb : 0u;
+}
+
+struct ShopInputs {
+    const rm::season::Catalogue* catalogue = nullptr;
+    const rm::season::State* state = nullptr;  // the server's last answer (none: not had one yet)
+    std::string status;                        // why there is none, or "" ("ASKING THE SERVER...")
+    bool fresh = false;                        // the state is this session's (else the last one seen, offline)
+    std::string now;                           // ISO 8601 UTC, for the days left
+    std::string name;                          // the player's name on the boards
+    rm::season::Look tried;                    // Y's try-on: what is tried on over the look worn
+    bool tryOn = false;                        // Y's larger try-on shown
+    std::string partnerName, partnerPlayer;       // X gives the cursor's item to them (qp-gift; "" no partner known)
+    std::string note, noteKey;                 // the last press's outcome and the row it is about
+};
+
+struct ShopParts {
+    std::vector<nativemenu::Item> items;  // the SEASON tab, then the WARDROBE tab
+    std::vector<rm::season::Look> looks;  // by item: the name wearing it (Plain: not a look)
+    std::vector<std::int64_t> prices;     // by item: its price in BOUNTY (-1 none)
+    std::vector<bool> gifts;              // by item: X gives it to the last partner (a set can't be given)
+};
+
+namespace detail {
+
+inline std::string DaysWords(int days) {
+    if (days < 0) return {};
+    if (days == 0) return "today";
+    return days == 1 ? std::string("in 1 day") : "in " + std::to_string(days) + " days";
+}
+
+}  // namespace detail
+
+/// The SEASON tab's rows (this week's contracts, then every item on sale) and the WARDROBE tab's (what is owned, a row
+/// each, its slot's item marked WEARING). With no season known: one row saying why.
+inline ShopParts SeasonShopItems(const ShopInputs& in, const TextFn& plain = Same) {
+    using rm::season::Kind;
+    ShopParts parts;
+    const auto push = [&](nativemenu::Item item, rm::season::Look look = {}, std::int64_t price = -1, bool gift = false) {
+        parts.items.push_back(std::move(item));
+        parts.looks.push_back(std::move(look));
+        parts.prices.push_back(price);
+        parts.gifts.push_back(gift);
+    };
+    const rm::season::State* s = in.state;
+    if (in.catalogue == nullptr || s == nullptr || !s->in_season) {
+        nativemenu::Item item;
+        item.key = "season/none";
+        item.category = kSeasonTab;
+        item.icon = "clock";
+        item.locked = true;
+        if (in.catalogue == nullptr) {
+            item.label = "NO SEASON";
+            item.help = "configs\\season.json is missing or broken in this install.";
+        } else if (s == nullptr) {
+            item.label = in.status.empty() ? "ASKING THE SERVER" : in.status;
+            item.help = "Your BOUNTY and the season's shop are kept on the leaderboards' server.\nThey show here once it answers.";
+        } else {
+            item.label = "BETWEEN SEASONS";
+            item.help = "The next season's shop opens when it starts.\nYour LIFETIME BOUNTY: " + BountyText(s->lifetime) + ".";
+        }
+        push(std::move(item));
+        return parts;
+    }
+    const rm::season::Catalogue& cat = *in.catalogue;
+    const std::string season = rm::season::SeasonLine(*s, in.now);
+    const std::string stale = in.fresh ? std::string() : "\n(Offline: the last balance the server gave.)";
+    const std::string wallet = "You have " + BountyText(s->balance) + "." +
+                               (s->held > 0 ? " " + BountyText(s->held) + " waits for a review." : std::string()) + stale;
+    const auto noteFor = [&](const std::string& key) { return in.noteKey == key && !in.note.empty() ? in.note + "\n" : std::string(); };
+
+    // This week's contracts (src-contracts: "use"): three goals, the same for everyone.
+    const std::string weekEnds = detail::DaysWords(rm::season::DaysLeft(s->week_ends, in.now));
+    for (const rm::season::Goal& goal : s->goals) {
+        nativemenu::Item item;
+        item.key = kContractKey + std::to_string(goal.slot);
+        item.category = kSeasonTab;
+        item.label = "CONTRACT: " + namelook::Caps(plain(goal.text));
+        item.icon = goal.done ? "medal" : "flag";
+        item.detail = goal.done ? "DONE" : rm::season::Amount(std::min(goal.progress, goal.target), true) + " / " + rm::season::Amount(goal.target, true);
+        item.locked = true;
+        item.color = goal.done ? 0xFFA6D46Fu : 0u;
+        item.help = "This week's contract: " + plain(goal.text) + ".\nIt pays " + BountyText(goal.reward) + " once" +
+                    (goal.done ? ": done, paid." : ", the moment a run meets it.") +
+                    (weekEnds.empty() ? std::string() : "\nNew contracts " + weekEnds + ".");
+        push(std::move(item));
+    }
+
+    // Every item on sale, in the server's order (layout "catalogue": the whole season's shop at once).
+    for (const rm::season::ShopRow& row : s->shop) {
+        const rm::season::Item* it = cat.Find(row.item);
+        if (it == nullptr) continue;  // a newer catalogue's item this install can't draw
+        const std::string key = kItemKey + row.item;
+        const bool owned = s->Owns(row.item);
+        nativemenu::Item item;
+        item.key = key;
+        item.category = kSeasonTab;
+        item.label = namelook::Caps(plain(it->name));
+        item.icon = ItemIcon(*it);
+        item.color = ItemColour(*it);
+        item.detail = owned ? "OWNED" : rm::season::Amount(row.price, true);
+        item.locked = owned || row.price > s->balance;
+        std::string help = noteFor(key);
+        help += std::string(rm::season::KindLabel(it->kind)) + (it->about.empty() ? std::string(".") : ": " + plain(it->about));
+        if (it->kind == Kind::Title) help += "\n\"" + plain(it->text) + "\" under your name.";
+        help += "\n" + season + ". Its items never come back once it ends.";
+        if (owned) {
+            help += it->kind == Kind::Set ? "\nYours: its pieces are in the WARDROBE." : "\nYours: wear it from the WARDROBE.";
+        } else {
+            help += "\n" + wallet;
+            if (row.price > s->balance) help += "\nShort by " + BountyText(row.price - s->balance) + ".";
+            if (!s->linked) help += "\nBuying needs your Steam account linked (MOD SETTINGS).";
+        }
+        const bool gift = !in.partnerPlayer.empty() && it->kind != Kind::Set;
+        help += gift ? "\nX: give it to " + plain(in.partnerName) + " (your last partner)." : std::string();
+        item.help = std::move(help);
+        // The try-on: the look worn, what Y tried on over it, then this item.
+        rm::season::Look look = s->look;
+        for (const std::string& tried : {in.tried.plate, in.tried.title, in.tried.badge, in.tried.colour})
+            if (!tried.empty()) look = namelook::Wearing(cat, look, tried);
+        push(std::move(item), namelook::Wearing(cat, look, row.item), owned ? -1 : row.price, gift);
+    }
+
+    // The WARDROBE: what the wallet owns, by slot (one of each worn, the same for every character).
+    bool any = false;
+    for (const Kind slot : {Kind::Plate, Kind::Title, Kind::Badge, Kind::Colour}) {
+        for (const rm::season::Owned& o : s->owned) {
+            const rm::season::Item* it = cat.Find(o.item);
+            if (it == nullptr || it->kind != slot) continue;
+            any = true;
+            const std::string worn = slot == Kind::Plate ? s->look.plate : slot == Kind::Title ? s->look.title : slot == Kind::Badge ? s->look.badge : s->look.colour;
+            const bool wearing = worn == o.item;
+            const std::string key = kWearKey + o.item;
+            nativemenu::Item item;
+            item.key = key;
+            item.category = kWardrobeTab;
+            item.label = namelook::Caps(plain(it->name));
+            item.icon = ItemIcon(*it);
+            item.color = ItemColour(*it);
+            item.detail = wearing ? "WEARING" : rm::season::KindLabel(slot);
+            item.help = noteFor(key) + std::string(rm::season::KindLabel(slot)) +
+                        (o.via == "gift" ? ", a gift." : o.via == "set" ? ", from the summit set." : ".") +
+                        (wearing ? "\nWearing it: press to take it off." : "\nPress to wear it, in place of the one worn now.") +
+                        "\nEveryone sees it: the boards, the lobby, Browse Hosts,\nyour partner's HUD and the run's end.";
+            rm::season::Look look = s->look;
+            if (!wearing) look = namelook::Wearing(cat, look, o.item);
+            push(std::move(item), look);
+        }
+    }
+    if (!any) {
+        nativemenu::Item item;
+        item.key = "wear/none";
+        item.category = kWardrobeTab;
+        item.label = "NOTHING YET";
+        item.icon = "person";
+        item.locked = true;
+        item.help = "What you buy in the SEASON tab is kept here, a row each.\nWear one plate, title, badge and name colour:\nthe same for every character.";
+        push(std::move(item), s->look);
+    }
+    return parts;
+}
+
+/// The profile card's lines (flex-profile; qp-history: a mark for each season played, its summit owned).
+inline std::string LifetimeLine(const rm::season::ProfileCard& p) { return "LIFETIME " + BountyText(p.lifetime); }
+inline std::vector<std::string> SeasonMarks(const rm::season::ProfileCard& p) {
+    std::vector<std::string> marks;
+    for (const rm::season::SeasonEntry& e : p.seasons) {
+        std::string mark = namelook::Caps(e.name);
+        if (e.year > 0) mark += " " + std::to_string(e.year);
+        if (e.summit) mark += "  SUMMIT";
+        marks.push_back(std::move(mark));
+    }
+    return marks;
+}
+
+/// CREDITS' SUPPORTERS (vip-rules "thanks": a name and its metal, nothing sold): a row each, after the rest; `first` the
+/// row number its keys start at ("line/<n>", as CREDITS' other rows).
+inline std::vector<nativemenu::Item> SupporterItems(const std::vector<rm::season::Supporter>& supporters, const rm::season::Catalogue* catalogue,
+                                                    std::size_t first, const TextFn& plain = Same) {
+    std::vector<nativemenu::Item> items;
+    for (const rm::season::Supporter& s : supporters) {
+        nativemenu::Item item;
+        item.key = "line/" + std::to_string(first + items.size());
+        item.label = namelook::Caps(plain(s.name));
+        const rm::season::Tier* tier = catalogue != nullptr ? catalogue->FindTier(s.tier) : nullptr;
+        item.detail = tier != nullptr ? namelook::Caps(tier->name) + " SUPPORTER" : std::string("SUPPORTER");
+        if (tier != nullptr && tier->colors.size() >= 2) item.color = 0xFF000000u | tier->colors[1];
+        item.icon = "medal";
+        item.help = plain(s.name) + " supports Rogue Mercenaries. Thank you.\nSupporting is a thank-you only: it buys nothing in the mod.";
+        items.push_back(std::move(item));
+    }
+    return items;
+}
+
+/// MOD SETTINGS' SEASON TAG row: the tag a supporter writes in their Ko-fi message (vip-link "tag").
+inline nativemenu::Item TagRow(const rm::season::State* s, const std::string& status) {
+    nativemenu::Item item;
+    item.key = "season/tag";
+    item.icon = "badge";
+    const bool known = s != nullptr && !s->tag.empty();
+    item.label = "SEASON TAG   " + (known ? s->tag : std::string("-"));
+    item.locked = !known;
+    item.help = known ? "Your tag on the Season Shop's server. Press to copy it.\nSupporting the mod on Ko-fi? Write it in your message\nand your name gets its metal."
+                      : (status.empty() ? std::string("Given by the leaderboards' server the first time it answers.") : status);
+    if (s != nullptr) item.help += "\nYour BOUNTY: " + BountyText(s->balance) + " this season, " + BountyText(s->lifetime) + " in all.";
+    return item;
+}
+
+/// MOD SETTINGS' STEAM LINK row: one wallet for every PC and Deck with that Steam account (identity "steam").
+inline nativemenu::Item SteamLinkRow(const rm::season::State* s) {
+    nativemenu::Item item;
+    item.key = "season/link";
+    item.icon = "key";
+    const bool linked = s != nullptr && s->linked;
+    item.label = std::string("STEAM LINK   ") + (s == nullptr ? "-" : linked ? "LINKED" : "NOT LINKED");
+    item.locked = s == nullptr || linked;
+    item.help = linked ? "This install's BOUNTY and items are your Steam account's:\nyour other PCs and your Deck share them once linked too."
+                       : "Links your season wallet to your Steam account, so a PC\nand a Deck share one. Buying and gifting need it.\nPress for its QR code and address (Steam's own sign-in).";
+    return item;
+}
+
+namespace detail {
+
+inline std::string Ordinal(std::int64_t n) {
+    const std::int64_t tens = n % 100;
+    const char* suffix = tens >= 11 && tens <= 13 ? "TH" : n % 10 == 1 ? "ST" : n % 10 == 2 ? "ND" : n % 10 == 3 ? "RD" : "TH";
+    return std::to_string(n) + suffix;
+}
+
+}  // namespace detail
+
+/// One of LEADERBOARDS' season boards as last answered.
+struct SeasonBoardInput {
+    const std::vector<rm::season::BoardRow>* rows = nullptr;  // none: not answered yet
+    std::string error;                                        // why it did not load ("" it did, or it is loading)
+};
+
+inline constexpr const char* kSeasonBoardTitle = "SEASON";
+inline constexpr const char* kLifetimeBoardTitle = "LIFETIME";
+
+/// LEADERBOARDS' two season boards after the others (qp-board): this season's top BOUNTY and LIFETIME's, tabs `first` and
+/// `first` + 1; a row each ("lb/<tab>/<player>", as the other boards' rows), BOUNTY in the score column. `look` gives a
+/// row's player's look (none: plain).
+inline void AddSeasonBoards(std::vector<nativemenu::Item>& items, nativemenu::BoardTable& table, int first,
+                            const std::array<SeasonBoardInput, 2>& boards, const rm::season::State* state, const std::string& now,
+                            const std::string& me, const TextFn& plain = Same,
+                            const std::function<std::shared_ptr<const namelook::Look>(const std::string&)>& look = {}) {
+    for (int k = 0; k < 2; ++k) {
+        const SeasonBoardInput& b = boards[static_cast<std::size_t>(k)];
+        const int tabIndex = first + k;
+        const std::string title = k == 0 ? kSeasonBoardTitle : kLifetimeBoardTitle;
+        const std::string key = "lb/" + std::to_string(tabIndex);
+        nativemenu::BoardTable::Tab t;
+        t.title = title;
+        if (k == 0) t.info.push_back(state != nullptr ? rm::season::SeasonLine(*state, now) : std::string("THIS SEASON'S BOUNTY"));
+        else t.info.push_back("EVERY SEASON'S BOUNTY");
+        t.info.push_back("BOUNTY: what the runs on the boards paid");
+        const rm::season::BoardRow* mine = nullptr;
+        if (b.rows != nullptr) {
+            for (const auto& r : *b.rows)
+                if (r.mine || (!me.empty() && r.player == me)) mine = &r;
+            t.count = std::to_string(b.rows->size()) + (b.rows->size() == 1 ? " PLAYER" : " PLAYERS");
+        } else {
+            t.count = b.error.empty() ? "LOADING" : "NO ANSWER";
+            t.status = t.count;
+        }
+        if (mine != nullptr) {
+            t.youTitle = "YOU, " + detail::Ordinal(mine->place);
+            t.youLine = BountyText(mine->amount) + ".";
+        } else if (b.rows != nullptr) {
+            t.youTitle = "YOU";
+            t.youSub = "not on this board";
+            t.youLine = "Every run the boards take pays BOUNTY.";
+        }
+        table.tabs.push_back(std::move(t));
+        const auto placeholder = [&](std::string label, std::string help) {
+            nativemenu::Item item;
+            item.key = key;
+            item.category = title;
+            item.label = std::move(label);
+            item.help = std::move(help);
+            nativemenu::BoardTable::Row row;
+            row.tab = tabIndex;
+            row.entry = false;
+            row.name = item.label;
+            items.push_back(std::move(item));
+            table.rows.push_back(std::move(row));
+        };
+        if (b.rows == nullptr) {
+            if (!b.error.empty()) placeholder("NO ANSWER", "The season's board did not answer (" + b.error + ").\nPress to try again.");
+            else placeholder("LOADING", "Asking the leaderboards.");
+            continue;
+        }
+        if (b.rows->empty()) {
+            placeholder("NO BOUNTY YET", k == 0 ? "No one has earned BOUNTY this season yet: finish a run to be the first."
+                                                : "No one has earned BOUNTY yet: finish a run to be the first.");
+            continue;
+        }
+        std::int64_t last = 0;
+        for (const rm::season::BoardRow& r : *b.rows) {
+            const bool isMine = r.mine || (!me.empty() && r.player == me);
+            nativemenu::Item item;
+            item.key = key + "/" + r.player;
+            item.category = title;
+            item.label = plain(r.name);
+            item.help = plain(r.name) + ": " + BountyText(r.amount) + (k == 0 ? " this season." : " in all seasons.");
+            if (isMine) item.color = 0xFFE8B54Au;
+            items.push_back(std::move(item));
+            nativemenu::BoardTable::Row row;
+            row.tab = tabIndex;
+            row.rank = static_cast<int>(std::min<std::int64_t>(r.place, 1000000));
+            row.place = std::to_string(r.place);
+            row.name = plain(r.name);
+            row.score = rm::season::Amount(r.amount);
+            row.asc = "-";
+            row.mine = isMine;
+            row.gapBefore = last > 0 && r.place > last + 1;
+            last = r.place;
+            row.title = plain(r.name);
+            row.sub = detail::Ordinal(r.place) + (k == 0 ? " THIS SEASON" : " OF ALL TIME");
+            row.stats.push_back({"BOUNTY", BountyText(r.amount)});
+            if (look) row.look = look(r.player);
+            table.rows.push_back(std::move(row));
+            if (isMine) table.canJump = true;
+        }
+    }
+}
+
+}  // namespace rmre5::seasonmenus

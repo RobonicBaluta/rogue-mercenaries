@@ -16,7 +16,9 @@ struct NetProbePort {
     bool SendSelection() { return netprobe::SendSelection(); }
     bool SendSelectionAck() { return netprobe::SendSelectionAcknowledgement(); }
     bool ArmInventory(std::uint64_t e) { return netprobe::ArmInventoryExchange(e); }
-    bool BeginSnapshot(const online_inventory::Inventory& i) { return netprobe::BeginInventorySnapshot(i); }
+    bool BeginSnapshot(const online_inventory::Inventory& i, const online_inventory::CellNotes& notes = {}) {
+        return netprobe::BeginInventorySnapshot(i, notes);
+    }
     auto PendingSnapshot() const { return netprobe::PendingInventorySnapshot(); }
     bool ResolveSnapshot(std::uint32_t r, bool ok) { return netprobe::ResolveInventorySnapshot(r, ok); }
     bool SendSnapshot() { return netprobe::SendInventorySnapshot(); }

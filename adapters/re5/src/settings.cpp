@@ -9,6 +9,7 @@
 #include <fstream>
 
 #include "nlohmann/json.hpp"
+#include "test_checks.h"
 
 namespace rmre5 {
 
@@ -51,11 +52,19 @@ Settings LoadSettings(const Paths& paths, std::string* error) {
                 settings.splitMenuTextSize = std::clamp(json.value("split_menu_text_size", settings.splitMenuTextSize), 0, 2);
                 // Not there (a file from 0.3.6c or before): MENUS ONLY, the default (the workshop "Top Right Text").
                 settings.topRightText = toprighttext::FromKey(json.value("top_right_text", std::string()), settings.topRightText);
+                // Test builds (the Online: What's Next workshop, T1 and T3): ONLINE CO-OP's TEST BUILD row, MOD SETTINGS' SEND LOGS.
+                settings.testBuildOnline = json.value("test_build_online", settings.testBuildOnline);
+                settings.sendLogsAuto = json.value("send_logs", std::string("auto")) != "off";
+                settings.testGuide = json.value("test_guide", settings.testGuide);  // MOD SETTINGS' TEST GUIDE (T5 "ingame")
+                settings.hitShake = json.value("hit_shake", settings.hitShake);     // MOD SETTINGS' HIT SHAKE
             } catch (const std::exception&) {
                 // A broken per-user file leaves adapter.json's values and defaults in place.
             }
         }
     }
+    // T1 "beta": the host's online bosses and champion fights, adapter.json's own value or a test build's TEST BUILD row
+    // (test_checks.h). More enemy types are adapter.json's alone (on unless it says false).
+    settings.onlineBosses = testbuild::Bosses(settings.onlineBossesConfig, settings.TestBuild(), settings.testBuildOnline);
     std::ifstream in(paths.dataDir / L"element_looks.json");
     if (in) {
         try {
@@ -106,6 +115,10 @@ bool SaveMenuSettings(const Paths& paths, const Settings& settings) {
         {"music_rotation", settings.musicRotation},  // older builds read this one
         {"music", settings.music},
         {"top_right_text", toprighttext::Key(settings.topRightText)},
+        {"test_build_online", settings.testBuildOnline},  // ONLINE CO-OP's TEST BUILD (test builds)
+        {"send_logs", settings.sendLogsAuto ? "auto" : "off"},  // MOD SETTINGS' SEND LOGS (test builds)
+        {"test_guide", settings.testGuide},  // MOD SETTINGS' TEST GUIDE (test builds)
+        {"hit_shake", settings.hitShake},    // MOD SETTINGS' HIT SHAKE (his Uroboros form's big hits)
     };
     if (settings.musicOnSaved) json["music_on"] = settings.musicOn;  // the MUSIC screen's tiles on
     out << json.dump(2) << "\n";
@@ -177,12 +190,19 @@ Settings LoadAdapterSettings(const Paths& paths, std::string* error) {
         settings.everythingUnlocked = json.value("everything_unlocked", settings.everythingUnlocked);
         settings.mapEditor = json.value("map_editor", settings.mapEditor);
         settings.onlineMoreEnemies = json.value("online_more_enemies", settings.onlineMoreEnemies);
+        // adapter.json's own (a test build's row may add to it); an explicit online_more_enemies true still brings them.
+        const auto flag = [&](const char* key) {
+            return json.contains(key) && json[key].is_boolean() ? std::optional<bool>(json[key].get<bool>()) : std::nullopt;
+        };
+        settings.onlineBossesConfig = testbuild::BossesConfigured(flag("online_bosses"), flag("online_more_enemies"));
+        settings.testBuild = json.value("test_build", settings.testBuild);  // the closed-beta packages (T1)
         settings.onlineElites = json.value("online_elites", settings.onlineElites);
+        // M11b B8: the probe is on only when adapter.json names it (or the host's F7 panel picks it). Until 2026-12-10 the
+        // developer config probed Wesker by itself; the 9 Dec tester logs (lobby 243754637611098) showed that host's lobby
+        // publishing probe 506 and its run planning Wesker where the bosses go, so a developer's online run did not play
+        // the real online bosses a tester build plays. The Online: The Next Level workshop decided it leaves online runs.
         settings.onlineBossProbe = json.value("online_boss_probe", settings.onlineBossProbe);
-        // M11b B8 (2026-12-06): the developer config probes Wesker by itself, so an ordinary online run hosted there fights
-        // him at arena 4 (the user's two-machine test had the probe off: it needed the F7 panel before hosting). The panel's
-        // "off", or "online_boss_probe": -1, turns it off.
-        if (settings.developerMode && !json.contains("online_boss_probe")) settings.onlineBossProbe = Settings::kDeveloperBossProbe;
+        settings.onlineLobbyCheck = json.value("online_lobby_check", settings.onlineLobbyCheck);
         settings.testCharacter = json.value("test_character", settings.testCharacter);
         settings.infoPanel = json.value("info_panel", settings.infoPanel);
         settings.scopeKey = json.value("scope_key_scancode", settings.scopeKey);

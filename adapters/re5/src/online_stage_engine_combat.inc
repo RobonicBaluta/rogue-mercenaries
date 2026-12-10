@@ -36,6 +36,9 @@ struct OnlineStageCombat {
     double championSpawnedAt = 0.0, championFellAt = -1.0;
     std::uintptr_t championKiller = 0;          // who the hit that felled it named (the scan that counts it later cannot)
     std::optional<rm::KillEvent> championKill;
+    // Real bosses online (2026-12-09, the Online: What's Next workshop, q-bosses "first", N1 "own"): the arena's own boss
+    // (online_boss_runtime.inc), its health, its spawn and the guest's sight of it.
+    OnlineBossFight boss;
     // Elites (M11b B6, 2026-11-30): their tickets (CountDeath pays them as elites, a mini-boss's key with it) and a
     // mini-boss's health, set while it settles as offline's director spawn sets it.
     std::unordered_map<std::uint64_t, std::string> eliteTickets;
@@ -92,6 +95,7 @@ struct OnlineStageCombat {
         std::set<std::uint64_t> live;
         for (const auto& [unit, enemy] : tracker->live()) {
             live.insert(enemy.ticket);
+            if (unit == boss.unit) continue;  // a boss is never moved or finished, as solo's (2026-12-09)
             const auto hp = engine::ReadHp(unit);
             if (!hp || hp->hp <= 0) continue;
             float pos[3];
@@ -290,16 +294,20 @@ struct OnlineStageCombat {
                 snapshot.hud->guestRounds = HostGuestRounds(startup.epoch);
                 // The host's live elites (M11b B6, 2026-11-30): the guest's copies take their looks and threats from it.
                 snapshot.hud->elites = HostElites();
+                // The guest's character skill as its seat counts it, and the host's Field Surgery on the guest (2026-12-10).
+                snapshot.hud->skills = HostGuestSkills(*session, now);
             }
         }
         if (phase == netprobe::ArenaPhase::Cleared && startup.bridge) {
             const auto* session = startup.bridge->Session();
-            const auto* run = session ? session->controller() : nullptr;
-            if (run && !run->state().results.empty() && run->state().results.back().arena == run->state().arena_index) {
-                const auto& r = run->state().results.back();
+            // The arena this session finished, not the run's last result: a "?" stop settled in the intermission has one of
+            // its own, and the wire refuses a clear whose result changes (2026-12-09, lobby 243750444682252).
+            if (const auto* finished = session ? session->FinishedArenaResult() : nullptr) {
+                const auto& r = *finished;
                 snapshot.result = netprobe::ArenaClear{r.rating, static_cast<std::uint32_t>(r.time_seconds),
                     static_cast<std::uint32_t>(r.kills), static_cast<std::uint32_t>(std::ceil(r.damage_taken)),
                     r.supplies_awarded, r.credits_accrued};
+                snapshot.result->cut = r.cut;  // END THIS ARENA online (2026-12-09): the guest's earnings say so too
                 if (r.score > 0) {
                     const auto u32 = [](std::int64_t v) { return static_cast<std::uint32_t>(std::clamp<std::int64_t>(v, 0, UINT32_MAX)); };
                     snapshot.result->score = netprobe::ArenaClearScore{u32(r.score), u32(r.score_par), u32(r.bonus_untouched),
@@ -307,7 +315,36 @@ struct OnlineStageCombat {
                 }
             }
         }
-        return netprobe::PublishArenaSnapshot(snapshot);
+        if (netprobe::PublishArenaSnapshot(snapshot)) return true;
+        LogRefusedFrame(snapshot);
+        return false;
+    }
+
+    // Why a frame did not go, once an epoch and phase: the wire's own checks give no reason (2026-12-09, the stop's result
+    // sent in the clear's place could only be read from the code). The window's last frame against this one.
+    static void LogRefusedFrame(const netprobe::ArenaSnapshot& s) {
+        static std::uint64_t loggedEpoch = 0;
+        static int loggedPhase = -1;
+        if (loggedEpoch == s.epoch && loggedPhase == static_cast<int>(s.phase)) return;
+        loggedEpoch = s.epoch;
+        loggedPhase = static_cast<int>(s.phase);
+        const auto clear = [](const std::optional<netprobe::ArenaClear>& r) {
+            if (!r) return std::string("none");
+            char text[160];
+            std::snprintf(text, sizeof text, "rating %d, %u s, %u kills, %u damage, %lld supplies, %lld credits, score %u%s",
+                          static_cast<int>(r->rating), r->seconds, r->kills, r->damage, static_cast<long long>(r->supplies),
+                          static_cast<long long>(r->credits), r->score ? r->score->score : 0u, r->cut ? ", cut" : "");
+            return std::string(text);
+        };
+        const auto ex = netprobe::GetArenaExchangeStatus();
+        const auto& last = ex.snapshot;
+        RM_LOGW("online combat: frame %u (phase %d, epoch %llu, %u left) not sent: exchange %s, local %s, peer %s; the last sent: %s"
+                "frame %u, phase %d, epoch %llu, %u left; results: last %s, this %s; earned heals: last %u/%u, this %u/%u",
+                s.sequence, static_cast<int>(s.phase), static_cast<unsigned long long>(s.epoch), s.remaining,
+                ex.armed ? "armed" : "not armed", ex.localReady ? "ready" : "not ready", ex.peerReady ? "ready" : "not ready",
+                ex.hasSnapshot ? "" : "(none) ", last.sequence, static_cast<int>(last.phase),
+                static_cast<unsigned long long>(last.epoch), last.remaining, clear(last.result).c_str(), clear(s.result).c_str(),
+                last.earnedHealHp[0], last.earnedHealHp[1], s.earnedHealHp[0], s.earnedHealHp[1]);
     }
 
     void Stop(OnlineExperimentalStartup& startup, const char* reason) {
@@ -485,6 +522,8 @@ struct OnlineStageCombat {
         RescueEnemies(*session, now);
         RetargetFromFallen(now);
         ObserveChampion(*session, now);
+        DriveBoss(startup, *session, now);
+        if (aborted || cleared) return;
         ObserveElites(now);
         if (!tracker->size() && now - lastActivity > 30.0) { Stop(startup, "The director could not spawn an enemy."); return; }
         if (now >= nextSpawn && !waitingForEnemies) {
@@ -493,6 +532,15 @@ struct OnlineStageCombat {
                 const auto* champion = session->Champion();
                 const bool isChampion = request.boss && champion != nullptr && request.unit_class == champion->unit_class && request.hp > 0;
                 const bool isAdd = request.add && !request.boss && request.hp <= 0 && champion != nullptr;
+                // Real bosses online (2026-12-09): the arena's own boss, its health its own; one this PC cannot make turns
+                // its arena into a champion fight at once.
+                const rm::MapBoss* ownBoss = session->Boss();
+                const bool isBoss = request.boss && ownBoss != nullptr && request.unit_class == ownBoss->unit_class && request.hp > 0;
+                if (isBoss && !OnlineSpawnableClass(request.unit_class)) {
+                    session->SpawnFailed(request.ticket);
+                    BossFallBack(startup, *session, now, "its archive is not in memory on the host");
+                    break;
+                }
                 if (g->settings.onlineMoreEnemies && request.unit_class != "uEm10" && !request.boss && !request.add && request.hp <= 0 &&
                     !OnlineSpawnableClass(request.unit_class)) {
                     // M11b B7: an allowed class this arena cannot make (not in memory here): gone from its director.
@@ -502,8 +550,8 @@ struct OnlineStageCombat {
                     continue;
                 }
                 // An elite (M11b B6) is a regular enemy only, as the director makes them.
-                if (!OnlineSpawnableClass(request.unit_class) || (request.boss && !isChampion) || (request.add && !isAdd) ||
-                    (request.hp > 0 && !isChampion) || (!request.elite.empty() && (request.boss || request.add || request.hp > 0))) {
+                if (!OnlineSpawnableClass(request.unit_class) || (request.boss && !isChampion && !isBoss) || (request.add && !isAdd) ||
+                    (request.hp > 0 && !isChampion && !isBoss) || (!request.elite.empty() && (request.boss || request.add || request.hp > 0))) {
                     session->SpawnFailed(request.ticket);
                     Stop(startup, isChampion ? "The champion's class is not in memory on this stage." : "The director requested an unverified enemy variant.");
                     return;
@@ -536,6 +584,13 @@ struct OnlineStageCombat {
                     failure = "The enemy conflicts with a live arena registration.";
                 else if (!session->Spawned(request.ticket))
                     failure = "The director refused the spawn ticket.";
+                if (failure && isBoss && !(unit && tracker->Find(unit))) {
+                    // A boss the other PC never heard of: taken away (no death of its own to watch), its arena a champion fight.
+                    if (unit) engine::DeleteUnit(unit);
+                    session->SpawnFailed(request.ticket);
+                    BossFallBack(startup, *session, now, failure);
+                    break;
+                }
                 if (failure) {
                     // An enemy the other player never heard of goes (the game's own death; it was never counted), so no
                     // screen holds one the other lacks; the director's ticket goes back for another try. One the tracker
@@ -567,6 +622,7 @@ struct OnlineStageCombat {
                     if (want > 0) eliteHealth.push_back({unit, request.ticket, want, now});
                     RegisterElite(unit, request.elite, now, want);
                 }
+                if (isBoss) boss.Spawned(unit, id, request.ticket, request.hp, request.unit_class, ownBoss->name, now);
                 if (isChampion) {
                     championUnit = unit;
                     championTicket = request.ticket;
@@ -579,7 +635,7 @@ struct OnlineStageCombat {
                 RM_LOGI("online combat: spawned ticket=%llu unit=%08X id=%u%s%s%s", static_cast<unsigned long long>(request.ticket),
                         static_cast<unsigned>(unit), static_cast<unsigned>(id),
                         request.unit_class == "uEm10" ? "" : (" " + request.unit_class + " (more enemies)").c_str(),
-                        isChampion ? " (the champion)" : isAdd ? " (the champion's add)" : "",
+                        isChampion ? " (the champion)" : isBoss ? " (the boss)" : isAdd ? " (the champion's add)" : "",
                         request.elite.empty() ? "" : (" (an elite: " + request.elite + ")").c_str());
             }
         }
@@ -604,6 +660,75 @@ struct OnlineStageCombat {
         }
         if (const int adds = session.ObserveChampion(std::max(0, hp->hp), hp->max, now); adds > 0)
             RM_LOGI("online combat: the champion at %d/%d calls %d adds", hp->hp, hp->max, adds);
+    }
+
+    // Real bosses online (2026-12-09, the Online: What's Next workshop, q-bosses "first", N1 "own"): the host's boss as solo's
+    // director spawn keeps it (its health set while it settles; the Uroboros' brain released, its holds and scripted kills
+    // tamed by solo's own rules through OnlineBossUnit), its health for both players' boss bar, and the guest's sight of it:
+    // not seen moving within 15 s, its arena turns into a champion fight (online_bosses::SightCheck).
+    void DriveBoss(OnlineExperimentalStartup& startup, online_run::HostSession& session, double now) {
+        if (!boss.unit || !tracker) return;
+        const auto* enemy = tracker->Find(boss.unit);
+        if (!enemy || enemy->ticket != boss.ticket) {
+            if (!boss.fellBack && !boss.beaten) {
+                boss.beaten = true;
+                RM_LOGI("online boss: host: the %s is beaten %.0f s after its spawn", boss.name.c_str(), now - boss.spawnedAt);
+            }
+            boss.Gone();
+            return;
+        }
+        const auto hp = engine::ReadHp(boss.unit);
+        if (!hp || hp->max <= 0) return;
+        if (hp->hp > 0 && boss.hp > 0 && hp->max != boss.hp && now - boss.spawnedAt < 3.0) {
+            if (engine::SetHealth(boss.unit, boss.hp))
+                RM_LOGI("online boss: host: the %s's health %d/%d -> %d", boss.name.c_str(), hp->hp, hp->max, boss.hp);
+            return;
+        }
+        session.ObserveBoss(std::max(0, hp->hp), hp->max);
+        WakeUroborosUnit(boss.unit);
+        if (boss.sight.verdict() != online_bosses::Verdict::Waiting) return;
+        const auto guest = netprobe::TakeGuestSpecials(startup.epoch);
+        const auto seen = guest && guest->bossSeen <= 2 ? static_cast<online_bosses::Seen>(guest->bossSeen) : online_bosses::Seen::None;
+        const auto verdict = boss.sight.Observe(now, seen, guest ? guest->bossId : 0);
+        if (verdict == online_bosses::Verdict::Seen) {
+            RM_LOGI("online boss: host: the guest's PC sees the %s moving %.1f s after its spawn; the real fight goes on", boss.name.c_str(),
+                    now - boss.spawnedAt);
+        } else if (verdict == online_bosses::Verdict::FallBack) {
+            const std::string why = "the guest's PC did not see it move within " + std::to_string(static_cast<int>(online_bosses::kSightSeconds)) +
+                                    " s; its last report: " + online_bosses::SeenText(boss.sight.last());
+            BossFallBack(startup, session, now, why.c_str());
+        }
+    }
+
+    // The boss's arena as a champion fight (HostSession::FallBackToChampion): its units leave the tracker uncounted and the
+    // game (taken away, no death to watch), the champion comes at the director's next tick, and the log says why.
+    void BossFallBack(OnlineExperimentalStartup& startup, online_run::HostSession& session, double now, const char* why) {
+        const rm::MapBoss* was = session.Boss();
+        const std::string name = was ? was->name : boss.name;
+        std::vector<std::uintptr_t> units;
+        for (const auto& [unit, enemy] : tracker->live()) units.push_back(unit);
+        std::string refused;
+        const auto tickets = session.FallBackToChampion(online_bosses::kFallbackChampion, online_bosses::kFallbackAdd, now, &refused);
+        if (!tickets) {
+            RM_LOGW("online boss: host: the %s could not become a champion fight (%s; %s)", name.c_str(), refused.c_str(), why);
+            Stop(startup, "The boss could not become a champion fight.");
+            return;
+        }
+        int gone = 0;
+        for (const auto unit : units) {
+            const auto* enemy = tracker->Find(unit);
+            if (!enemy || std::find(tickets->begin(), tickets->end(), enemy->ticket) == tickets->end()) continue;
+            const auto copy = *enemy;
+            if (tracker->RetireMissing(copy) && engine::DeleteUnit(unit)) ++gone;
+        }
+        boss.fellBack = true;
+        boss.Gone();
+        const auto* champion = session.Champion();
+        RM_LOGI("online boss: host: the %s turns into this arena's champion fight, the %s, because %s (%d of its units taken away)",
+                name.c_str(), champion ? champion->name.c_str() : "?", why, gone);
+        g->toasts.Push("The boss did not reach your partner: champion fight");
+        nextSpawn = now;
+        lastActivity = now;
     }
 
     // An elite's health (M11b B6): set while it settles (its first updates may still write its own), then left alone.
@@ -704,6 +829,9 @@ struct OnlineStageCombat {
         if (!result.counted || !tracker->Complete(observation)) {
             Stop(startup, "The director could not confirm a kill."); return;
         }
+        // The arena's own boss counted (2026-12-10, the order's NEXT): its arena ends here, and the host keeps it in its fall
+        // and clears its death's story flags while the match lasts (OnlineBossFight::Beaten, DriveOnlineBossFall).
+        if (boss.unit && enemy.ticket == boss.ticket) boss.Beaten(event.now);
         // M11b B6: the kill's procs (a Cryo kill's chill around, a shatter, a blast) from where it fell, its killer's.
         if (decision.seat >= 0 && !result.procs.empty()) QueueProcs(enemy.object, result.procs, decision.seat);
         if (decision.seat >= 0) personal[decision.seat].Kill(event.now);

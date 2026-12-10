@@ -369,7 +369,8 @@ std::vector<ParamRule> EffectRules(EffectKind kind, ConditionKind cond) {
         case EffectKind::ShopDiscount: rules.push_back({"value", true, 0.0, 0.9, true}); break;
         case EffectKind::InfiniteAmmo:
         case EffectKind::BreakInEachArena:
-        case EffectKind::NoCrits: break;
+        case EffectKind::NoCrits:
+        case EffectKind::SupplyCratesEverywhere: break;
     }
     switch (cond) {
         case ConditionKind::TargetHpBelow:
@@ -420,7 +421,7 @@ bool ParseEffect(const Diag& d, const json& obj, EffectDef& effect) {
                   "outgoing_damage_mult, incoming_damage_mult, crit, heal_on_kill, supplies_on_kill, "
                   "supplies_on_arena_clear, cheat_death, item_on_kill, item_on_arena_clear, item_on_start, "
                   "supplies_kill_mult, max_health_mult, infinite_ammo, self_damage_per_shot, supplies_per_damage, "
-                  "break_in_each_arena, no_crits, shop_discount")) {
+                  "break_in_each_arena, no_crits, shop_discount, supply_crates_everywhere")) {
         return false;
     }
 
@@ -608,7 +609,7 @@ void ParsePerks(const Diag& file, const json& doc, std::vector<PerkDef>& out) {
                                    "headshot_refund", "melee_execute_below", "melee_kill_heal", "clear_items", "kill_supplies",
                                    "shop_price_mult", "chain_items", "overcharge", "special", "bow_arrows", "gun_elements",
                                    "chest_keys_exempt", "regen", "knockback", "special_refund_per_kill", "special_burns",
-                                   "special_sure_crits", "bow_laser"});
+                                   "special_sure_crits", "bow_laser", "supply_take_mult"});
                 SkinBuild build;
                 ParseBuild(bd, *b, build);
                 p.build = std::move(build);
@@ -1235,24 +1236,84 @@ std::int64_t ItemIdValue(const json& v) {
 // A transformation's own moves' kinds (FormMove).
 bool KnownFormMove(const std::string& kind) {
     return kind == "lash" || kind == "javelin" || kind == "slam" || kind == "tornado" || kind == "surge" || kind == "eruption" ||
-           kind == "end";
+           kind == "arm_dance" || kind == "leap" || kind == "end";
 }
 
 // `only`: the one kind allowed (a charm's transformation's "transform" and "uroboros_strike"); `form`: a transformation's
 // own move (KnownFormMove); else a build's kinds.
+// A build's special kinds; the Character Skills workshop's skills (2026-12-10) from "haymaker" on.
+constexpr std::string_view kSpecialKinds[] = {"dash", "dual_smg", "backup", "burst", "element_pick", "flip", "perfect_dodge",
+                                              "arm_sweep", "charge", "haymaker", "scout_mark", "sweep_flip", "cobra_chain",
+                                              "max_straight", "demolition", "field_surgery", "disco_spin", "lucky_break",
+                                              "assassin_mark", "umbrella_strike", "overcharge", "g_surge"};
+bool KnownSpecial(const std::string& kind) {
+    return std::find(std::begin(kSpecialKinds), std::end(kSpecialKinds), kind) != std::end(kSpecialKinds);
+}
+
+// A skill's charge (SkillCharge): its kind's own numbers are required, the others refused.
+void ParseCharge(const Diag& d, const json& c, SkillCharge& out) {
+    CheckKeys(d, c, {"kind", "kills", "stock", "seconds_per_kill", "window_seconds", "hurt_share", "style"});
+    GetString(d, c, "kind", out.kind, true);
+    const std::string& k = out.kind;
+    if (k != "time" && k != "long" && k != "kills" && k != "style" && k != "stock" && k != "streak" && k != "hurt") {
+        d.Error("unknown charge kind " + Q(k) + " (time, long, kills, style, stock, streak, hurt)");
+        return;
+    }
+    const bool counted = k == "kills" || k == "style" || k == "stock" || k == "streak";
+    std::int64_t kills = 0;
+    if (GetInt(d, c, "kills", kills, counted)) {
+        if (!counted) d.Error("field 'kills' belongs to the kills, style, stock and streak charges");
+        CheckRange(d, "kills", static_cast<double>(kills), 1, 200);
+        out.kills = static_cast<int>(kills);
+    }
+    std::int64_t stock = 0;
+    if (GetInt(d, c, "stock", stock, k == "stock")) {
+        if (k != "stock") d.Error("field 'stock' belongs to the stock charge");
+        CheckRange(d, "stock", static_cast<double>(stock), 1, 9);
+        out.stock = static_cast<int>(stock);
+    }
+    if (GetNumber(d, c, "seconds_per_kill", out.seconds_per_kill, k == "long")) {
+        if (k != "long") d.Error("field 'seconds_per_kill' belongs to the long charge");
+        CheckRange(d, "seconds_per_kill", out.seconds_per_kill, 0.0, 60.0);
+    }
+    if (GetNumber(d, c, "window_seconds", out.window_seconds, k == "streak")) {
+        if (k != "streak") d.Error("field 'window_seconds' belongs to the streak charge");
+        CheckRange(d, "window_seconds", out.window_seconds, 0.5, 30.0);
+    }
+    if (GetNumber(d, c, "hurt_share", out.hurt_share, k == "hurt")) {
+        if (k != "hurt") d.Error("field 'hurt_share' belongs to the hurt charge");
+        CheckRange(d, "hurt_share", out.hurt_share, 0.05, 5.0);
+    }
+    if (GetString(d, c, "style", out.style, k == "style")) {
+        if (k != "style") d.Error("field 'style' belongs to the style charge");
+        else if (out.style != "melee" && out.style != "headshot") d.Error("style " + Q(out.style) + " (melee, headshot)");
+    }
+}
+
 void ParseSpecial(const Diag& d, const json& sp, SkinSpecial& out, std::string_view only = {}, bool form = false) {
-    CheckKeys(d, sp, {"kind", "name", "icon", "cooldown_seconds", "every_arenas", "power", "duration_seconds", "slot", "text"});
+    CheckKeys(d, sp, {"kind", "name", "icon", "cooldown_seconds", "every_arenas", "power", "duration_seconds", "slot", "text", "needs_chain", "charge"});
     GetString(d, sp, "kind", out.kind, true);
     if (form) {
-        if (!KnownFormMove(out.kind)) d.Error("unknown move kind " + Q(out.kind) + " (lash, javelin, slam, tornado, surge, eruption, end)");
+        if (!KnownFormMove(out.kind)) {
+            d.Error("unknown move kind " + Q(out.kind) + " (lash, javelin, slam, tornado, surge, eruption, arm_dance, leap, end)");
+        }
+        GetIntRange(d, sp, "needs_chain", out.needs_chain, false, 0, 10);
+        if (out.needs_chain > 0 && out.kind == "end") d.Error("an end move needs no chain");
+    } else if (Get(sp, "needs_chain") != nullptr) {
+        d.Error("field 'needs_chain' belongs to a transformation's moves");
     } else if (Get(sp, "slot") != nullptr) {
         d.Error("field 'slot' belongs to a transformation's moves");
     } else if (!only.empty()) {
         if (out.kind != only) d.Error("special kind " + Q(out.kind) + " must be " + Q(std::string(only)) + " here");
-    } else if (!out.kind.empty() && out.kind != "dash" && out.kind != "dual_smg" && out.kind != "backup" && out.kind != "burst" &&
-               out.kind != "element_pick" && out.kind != "flip" && out.kind != "perfect_dodge" && out.kind != "arm_sweep" &&
-               out.kind != "charge") {
-        d.Error("unknown special kind " + Q(out.kind) + " (dash, dual_smg, backup, burst, element_pick, flip, perfect_dodge, arm_sweep, charge)");
+    } else if (!out.kind.empty() && !KnownSpecial(out.kind)) {
+        std::string kinds;
+        for (std::string_view k : kSpecialKinds) kinds += (kinds.empty() ? "" : ", ") + std::string(k);
+        d.Error("unknown special kind " + Q(out.kind) + " (" + kinds + ")");
+    }
+    if (const json* c = Get(sp, "charge")) {
+        if (!c->is_object()) d.Error("field 'charge' must be an object");
+        else if (form || !only.empty()) d.Error("field 'charge' belongs to a build's specials");
+        else ParseCharge(d.Sub(" charge"), *c, out.charge);
     }
     GetString(d, sp, "name", out.name, true);
     if (GetString(d, sp, "icon", out.icon, false) && !IsValidId(out.icon)) d.Error("special icon " + Q(out.icon) + " is not a valid name");
@@ -1276,17 +1337,26 @@ bool KnownRunStat(const std::string& stat) {
 constexpr const char* kRunStatNames = "damage, defense, max_health, crit, move_speed, heal, supplies";
 
 void ParseTransform(const Diag& d, const json& t, CharmTransform& out) {
-    CheckKeys(d, t, {"skin", "stacks", "slot", "special", "cinematic_seconds", "attack", "moves", "spends_stacks"});
+    CheckKeys(d, t, {"skin", "stacks", "slot", "special", "cinematic_seconds", "attack", "moves", "spends_stacks", "kill_seconds",
+                     "longest_seconds", "damage_grows", "big_damage"});
     if (GetString(d, t, "skin", out.skin, true) && !IsValidId(out.skin)) d.Error("transform skin " + Q(out.skin) + " is not a valid id");
     GetIntRange(d, t, "stacks", out.stacks, false, 1, 100);
     GetIntRange(d, t, "slot", out.slot, false, 0, kSpecialSlots - 1);
     GetBool(d, t, "spends_stacks", out.spends_stacks, false);
     if (GetNumber(d, t, "cinematic_seconds", out.cinematic_seconds, false)) CheckRange(d, "cinematic_seconds", out.cinematic_seconds, 0.0, 6.0);
+    // Kills feed it, its hits grow (the Uroboros Wesker Oomph workshop, 2026-12-10).
+    if (GetNumber(d, t, "kill_seconds", out.kill_seconds, false)) CheckRange(d, "kill_seconds", out.kill_seconds, 0.0, 10.0);
+    if (GetNumber(d, t, "longest_seconds", out.longest_seconds, false)) CheckRange(d, "longest_seconds", out.longest_seconds, 0.0, 120.0);
+    GetBool(d, t, "damage_grows", out.damage_grows, false);
+    if (GetNumber(d, t, "big_damage", out.big_damage, false)) CheckRange(d, "big_damage", out.big_damage, 0.0, 5.0);
     if (const json* sp = Get(t, "special"); sp != nullptr && sp->is_object()) {
         ParseSpecial(d.Sub(" special"), *sp, out.special, "transform");
         if (out.special.duration_seconds <= 0.0) d.Error("a transformation needs duration_seconds");
         if (out.cinematic_seconds >= out.special.duration_seconds && out.special.duration_seconds > 0.0) {
             d.Error("cinematic_seconds must be shorter than the transformation");
+        }
+        if (out.longest_seconds > 0.0 && out.longest_seconds < out.special.duration_seconds) {
+            d.Error("longest_seconds must be at least the transformation's own duration_seconds");
         }
     } else {
         d.Error("transform needs a 'special' object");
@@ -1403,6 +1473,7 @@ void ParseBuild(const Diag& d, const json& b, SkinBuild& out) {
                      "free_shop_rerolls", "rarity_shift", "uncapped_upgrades", "starting_weapon",
                      "starting_weapon_rarity", "starting_weapon_level", "starting_items", "starting_supplies", "max_health_mult", "stack_max", "ammo_stack_mult", "extra_weapons",
                      "melee_damage", "melee_kill_stats", "melee_kill_caps", "melee_kill_gains_by_length", "heal_mult", "heal_buff_fraction", "heal_invulnerable_seconds",
+                     "supply_take_mult",
                      "heal_damage_bonus", "heal_damage_seconds", "drops_as", "chest_keys_exempt", "extra_chests", "special",
                      "special_2", "stack_mult", "never_offered", "drops_as_held_ammo", "pickup_as", "break_grabs",
                      "shop_weapon", "shop_weapon_price", "gun_elements", "arena_element", "refine_every_shop",
@@ -1499,6 +1570,9 @@ void ParseBuild(const Diag& d, const json& b, SkinBuild& out) {
         }
     }
     if (GetNumber(d, b, "heal_mult", out.heal_mult, false)) CheckRange(d, "heal_mult", out.heal_mult, 0.1, 10.0);
+    if (GetNumber(d, b, "supply_take_mult", out.supply_take_mult, false)) {
+        CheckRange(d, "supply_take_mult", out.supply_take_mult, 0.1, 10.0);
+    }
     if (GetNumber(d, b, "heal_buff_fraction", out.heal_buff_fraction, false)) CheckRange(d, "heal_buff_fraction", out.heal_buff_fraction, 0.0, 1.0);
     if (GetNumber(d, b, "heal_invulnerable_seconds", out.heal_invulnerable_seconds, false)) {
         CheckRange(d, "heal_invulnerable_seconds", out.heal_invulnerable_seconds, 0.0, 60.0);
@@ -2045,7 +2119,8 @@ bool ReadItemPairs(const Diag& d, const json& obj, std::string_view key, std::ve
 
 void ParseStopMods(const Diag& d, const json& obj, StopArenaMods& m) {
     CheckKeys(d, obj, {"enemy_mult", "kill_naira_mult", "reward_mult", "break_in_start", "easier", "partner", "supply_drop", "contract",
-                       "contract_target", "contract_naira", "contract_reward", "fight", "time_limit"});
+                       "contract_target", "contract_naira", "contract_reward", "fight", "time_limit", "swarm_class", "swarm_alive",
+                       "map"});
     if (GetNumber(d, obj, "enemy_mult", m.enemy_mult, false)) CheckRange(d, "enemy_mult", m.enemy_mult, 0.25, 4.0, false);
     if (GetNumber(d, obj, "kill_naira_mult", m.kill_naira_mult, false)) CheckRange(d, "kill_naira_mult", m.kill_naira_mult, 0.0, 10.0, false);
     if (GetNumber(d, obj, "reward_mult", m.reward_mult, false)) CheckRange(d, "reward_mult", m.reward_mult, 0.5, 5.0, false);
@@ -2061,10 +2136,18 @@ void ParseStopMods(const Diag& d, const json& obj, StopArenaMods& m) {
     if (GetString(d, obj, "contract_reward", m.contract_reward, false) && !ParseRarity(m.contract_reward)) {
         d.Error("field 'contract_reward' must name a rarity");
     }
-    if (GetString(d, obj, "fight", m.fight, false) && m.fight != "ambush" && m.fight != "champion") {
-        d.Error("field 'fight' must be 'ambush' or 'champion'");
+    if (GetString(d, obj, "fight", m.fight, false) && m.fight != "ambush" && m.fight != "champion" && m.fight != "swarm") {
+        d.Error("field 'fight' must be 'ambush', 'champion' or 'swarm'");
     }
     if (GetNumber(d, obj, "time_limit", m.time_limit, false)) CheckRange(d, "time_limit", m.time_limit, 10.0, 600.0, false);
+    GetString(d, obj, "swarm_class", m.swarm_class, false);
+    GetIntRange(d, obj, "swarm_alive", m.swarm_alive, false, 1, 8);
+    GetIntRange(d, obj, "map", m.map, false, 0, 100000);
+    if (m.fight == "swarm" && (m.swarm_class.empty() || m.swarm_alive <= 0 || m.time_limit <= 0.0)) {
+        d.Error("a swarm fight needs 'swarm_class', 'swarm_alive' and 'time_limit'");
+    }
+    if (m.fight != "swarm" && (!m.swarm_class.empty() || m.swarm_alive > 0)) d.Error("'swarm_class' and 'swarm_alive' go with a swarm fight");
+    if (m.map >= 0 && m.fight.empty()) d.Error("field 'map' goes with a fight (the map it is fought on)");
     if (m.contract == "melee" && m.contract_target <= 0) d.Error("a melee contract needs 'contract_target'");
 }
 
@@ -2106,6 +2189,76 @@ void ParseStopOutcome(const Diag& d, const json& obj, StopOutcome& o) {
     }
 }
 
+// ---- skills.json: the characters' skills (rm/characters.h SkillsConfig) ----
+void ParseSkills(const Diag& file, const json& doc, SkillsConfig& out) {
+    if (!doc.is_object()) {
+        file.Error("the document must be an object");
+        return;
+    }
+    CheckKeys(file, doc, {"schema_version", "enabled", "upgrades", "characters"});
+    out.enabled = true;
+    GetBool(file, doc, "enabled", out.enabled, false);
+    if (const json* up = Get(doc, "upgrades")) {
+        const Diag d = file.Sub(" upgrades");
+        if (!up->is_object()) {
+            d.Error("must be an object");
+        } else {
+            CheckKeys(d, *up, {"faster", "harder", "prices"});
+            if (GetNumber(d, *up, "faster", out.faster, false)) CheckRange(d, "faster", out.faster, 0.0, 0.9);
+            if (GetNumber(d, *up, "harder", out.harder, false)) CheckRange(d, "harder", out.harder, 0.0, 5.0);
+            if (const json* prices = Get(*up, "prices")) {
+                if (!prices->is_array() || prices->size() != out.prices.size()) {
+                    d.Error("field 'prices' must list one price for each of the two levels");
+                } else {
+                    for (std::size_t i = 0; i < out.prices.size(); ++i) {
+                        if (!(*prices)[i].is_number_integer() || (*prices)[i].get<std::int64_t>() < 0) d.Error("prices must be whole numbers, 0 or more");
+                        else out.prices[i] = (*prices)[i].get<std::int64_t>();
+                    }
+                }
+            }
+        }
+    }
+    const json* chars = Get(doc, "characters");
+    if (chars == nullptr || !chars->is_array()) {
+        file.Error("field 'characters' must be an array");
+        return;
+    }
+    for (std::size_t i = 0; i < chars->size(); ++i) {
+        const json& c = (*chars)[i];
+        const Diag d = file.Sub(" characters[" + std::to_string(i) + "]");
+        if (!c.is_object()) {
+            d.Error("must be an object");
+            continue;
+        }
+        CheckKeys(d, c, {"character", "enabled", "own_special", "skill", "skins"});
+        SkillEntry e;
+        GetString(d, c, "character", e.character, true);
+        GetBool(d, c, "enabled", e.enabled, false);
+        GetBool(d, c, "own_special", e.own_special, false);
+        if (const json* sk = Get(c, "skill")) {
+            if (e.own_special) d.Error("an own_special entry has no 'skill' of its own");
+            else if (!sk->is_object()) d.Error("field 'skill' must be an object");
+            else ParseSpecial(d.Sub(" skill"), *sk, e.skill);
+            if (!e.own_special && e.skill.kind.empty()) d.Error("its skill needs a kind");
+        } else if (!e.own_special) {
+            d.Error("missing required field 'skill' (or \"own_special\": true)");
+        }
+        if (const json* skins = Get(c, "skins")) {
+            if (!skins->is_object()) {
+                d.Error("field 'skins' must be an object of skin ids and true or false");
+            } else {
+                for (const auto& [id, on] : skins->items()) {
+                    if (!id.empty() && id[0] == '_') continue;
+                    if (!on.is_boolean()) d.Error("skin " + Q(id) + " must be true or false");
+                    else e.skins[id] = on.get<bool>();
+                }
+            }
+        }
+        if (out.Of(e.character) != nullptr) d.Error("character " + Q(e.character) + " is listed twice");
+        out.characters.push_back(std::move(e));
+    }
+}
+
 void ParseStops(const Diag& file, const json& doc, StopsConfig& out) {
     if (!doc.is_object()) {
         file.Error("the document must be an object");
@@ -2137,11 +2290,12 @@ void ParseStops(const Diag& file, const json& doc, StopsConfig& out) {
         StopDef s;
         if (!ReadId(file, e, s.id)) continue;
         const Diag d = file.Sub(": stop " + Q(s.id));
-        CheckKeys(d, e, {"id", "kind", "title", "scene", "weight", "choices"});
+        CheckKeys(d, e, {"id", "kind", "title", "scene", "weight", "after_bosses", "choices"});
         GetString(d, e, "kind", s.kind, true);
         GetString(d, e, "title", s.title, true);
         GetString(d, e, "scene", s.scene, true);
         if (GetNumber(d, e, "weight", s.weight, false)) CheckRange(d, "weight", s.weight, 0.0, 100.0, true);
+        GetIntRange(d, e, "after_bosses", s.after_bosses, false, 0, 3);
         const json* choices = Get(e, "choices");
         if (choices == nullptr || !choices->is_array() || choices->empty() || choices->size() > 3) {
             d.Error("field 'choices' must list one to three choices");
@@ -2772,7 +2926,7 @@ void ParseLoadouts(const Diag& file, const json& doc, LoadoutConfig& out) {
 void ParseEconomy(const Diag& file, const json& doc, EconomyConfig& eco) {
     const Diag d = file.Sub("");
     CheckKeys(d, doc, {"schema_version", "run", "rewards", "weapon_rarity", "upgrades", "supplies",
-                       "credits", "rating", "damage", "shop", "run_map", "chests", "keys", "enemy_threat",
+                       "credits", "rating", "damage", "shop", "run_map", "chests", "keys", "supply_crates", "enemy_threat",
                        "run_rosters", "ladder", "refine", "coop", "enemy_health", "enemy_damage", "elites", "champions", "break_ins",
                        "daily", "style", "ascension", "_comment"});
     if (Get(doc, "ascension") != nullptr) {
@@ -3488,6 +3642,41 @@ void ParseEconomy(const Diag& file, const json& doc, EconomyConfig& eco) {
             if (eco.keys.enabled && eco.keys.classes.empty()) kd.Error("enabled keys need at least one enemy class prefix");
         }
     }
+    if (Get(doc, "supply_crates") != nullptr) {
+        if (const json* s = Section(d, doc, "supply_crates")) {
+            const Diag sd = d.Sub(": supply_crates");
+            auto& sc = eco.supply_crates;
+            CheckKeys(sd, *s, {"_comment", "enabled", "wait_seconds", "take_seconds", "still_radius", "reach", "min_distance",
+                               "max_distance", "rounds"});
+            GetBool(sd, *s, "enabled", sc.enabled, false);
+            const auto num = [&](const char* key, double& v, double lo, double hi) {
+                if (GetNumber(sd, *s, key, v, false)) CheckRange(sd, key, v, lo, hi);
+            };
+            num("wait_seconds", sc.wait_seconds, 0.0, 60.0);
+            num("take_seconds", sc.take_seconds, 0.25, 30.0);
+            num("still_radius", sc.still_radius, 10.0, 1000.0);
+            num("reach", sc.reach, 50.0, 2000.0);
+            num("min_distance", sc.min_distance, 0.0, 20000.0);
+            num("max_distance", sc.max_distance, 0.0, 50000.0);
+            if (sc.max_distance < sc.min_distance) sd.Error("max_distance must be >= min_distance");
+            if (const json* r = Get(*s, "rounds")) {
+                if (!r->is_object()) {
+                    sd.Error("field 'rounds' must be an object of weapon categories");
+                } else {
+                    for (const auto& [category, v] : r->items()) {
+                        if (!ParseWeaponCategory(category)) {
+                            sd.Error("rounds: unknown weapon category " + Q(category));
+                        } else if (!v.is_number_integer() || v.get<std::int64_t>() < 1 || v.get<std::int64_t>() > 999) {
+                            sd.Error("rounds " + Q(category) + " must be a whole number 1..999");
+                        } else {
+                            sc.rounds[category] = static_cast<int>(v.get<std::int64_t>());
+                        }
+                    }
+                }
+            }
+            if (sc.enabled && sc.rounds.empty()) sd.Error("enabled supply crates need rounds for at least one gun class");
+        }
+    }
     if (Get(doc, "chests") != nullptr) {
         if (const json* s = Section(d, doc, "chests")) {
             const Diag sd = d.Sub(": chests");
@@ -3824,6 +4013,11 @@ public:
         if (!src.missions.empty()) {
             if (auto doc = ParseDocument(file("missions.json"), src.missions)) ParseMissions(file("missions.json"), *doc, content->missions_);
         }
+        // skills.json on the characters' skins (each skin's build gets its character's skill), before anything reads them.
+        if (!src.skills.empty()) {
+            if (auto doc = ParseDocument(file("skills.json"), src.skills)) ParseSkills(file("skills.json"), *doc, content->skills_);
+            ApplySkills(content->characters_, content->skills_, errors);
+        }
 
         IndexById(file("perks.json"), content->perks_, content->perk_index_, "perk");
         IndexById(file("weapons.json"), content->weapons_, content->weapon_index_, "weapon");
@@ -3901,6 +4095,20 @@ private:
                         perkOk(d, o->perk, false);
                         perkOk(d, o->curse, true);
                         if (o->curse == "random" && c.stops_.curses.empty()) d.Error("a random curse needs stops.json's 'curses'");
+                        // A fight on a named map: a map of maps.json; a swarm's class in that map's own roster (it loads with
+                        // the stage), or, on the stop's own map, in some map's.
+                        const StopArenaMods& n = o->next;
+                        const MapDef* on = n.map >= 0 ? c.FindMapByStage(n.map) : nullptr;
+                        if (n.map >= 0 && on == nullptr) d.Error("names unknown map (stage " + std::to_string(n.map) + ")");
+                        if (on != nullptr && on->boss) d.Error("names a boss's map (stage " + std::to_string(n.map) + "): a fight is never a boss arena");
+                        if (n.fight == "swarm") {
+                            const auto has = [&](const MapDef& m) {
+                                return std::any_of(m.roster.begin(), m.roster.end(), [&](const MapEnemy& e) { return e.unit_class == n.swarm_class; });
+                            };
+                            if (on != nullptr ? !has(*on) : std::none_of(c.maps_.begin(), c.maps_.end(), has)) {
+                                d.Error("swarm class " + Q(n.swarm_class) + " is in no roster of " + (on ? Q(on->name) : std::string("any map")));
+                            }
+                        }
                     }
                 }
             }
@@ -4028,10 +4236,14 @@ private:
                     d.Error("items_as gives a game item no loadouts.json equipment hands out");
                 }
             }
-            // A special that acts in the fight needs a limit; the tester's element screen (element_pick) is no move.
+            // A special that acts in the fight needs a limit (a cooldown, every_arenas, or a counted charge: kills, a stock,
+            // a streak, the damage taken); the tester's element screen (element_pick) is no move. A long charge is a clock.
             const auto unlimited = [](const SkinSpecial& sp) {
-                return !sp.kind.empty() && sp.kind != "element_pick" && sp.cooldown_seconds <= 0.0 && sp.every_arenas <= 0;
+                return !sp.kind.empty() && sp.kind != "element_pick" && sp.cooldown_seconds <= 0.0 && sp.every_arenas <= 0 &&
+                       !sp.charge.Counted();
             };
+            const auto clockless = [](const SkinSpecial& sp) { return sp.charge.kind == "long" && sp.cooldown_seconds <= 0.0; };
+            if (clockless(b.special) || clockless(b.special_2)) d.Error("a long charge needs its cooldown_seconds");
             if (unlimited(b.special) || unlimited(b.special_2)) {
                 d.Error("special has neither a cooldown nor every_arenas (it could be used without limit)");
             }
@@ -4210,7 +4422,7 @@ const std::vector<ContentFile>& ContentFiles() {
         {"characters.json", &ContentSources::characters, true}, {"routes.json", &ContentSources::routes, true},
         {"economy.json", &ContentSources::economy, true},       {"loadouts.json", &ContentSources::loadouts, false},
         {"maps.json", &ContentSources::maps, false},            {"stops.json", &ContentSources::stops, false},
-        {"missions.json", &ContentSources::missions, false},
+        {"missions.json", &ContentSources::missions, false},    {"skills.json", &ContentSources::skills, false},
     };
     return files;
 }

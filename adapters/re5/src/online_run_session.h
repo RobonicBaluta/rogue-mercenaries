@@ -24,8 +24,10 @@
 #include "rm/routes.h"
 #include "rm/shop.h"
 #include "online_arena_codec.h"
+#include "online_bosses.h"
 #include "online_chest_codec.h"
 #include "online_inventory_codec.h"
+#include "online_stop_vote.h"
 
 namespace rmre5::online_run {
 
@@ -40,12 +42,16 @@ struct Player {
 
 // ChooseElement (2026-11-29, M11b B5): the seat's first gun waiting for its element takes choice 0 or 1 (the two offered)
 // or 2 (a random one), as offline's MatchElement.
-enum class CommandKind { ResultsReady, ChooseReward, Purchase, RerollShop, LeaveShop, VoteRoute, RerollReward, ChooseElement };
+// VoteStop and PickStop ("?" stops online, 2026-12-09, the Online: What's Next workshop, q-stops "next", N3 "vote"): a seat's
+// vote for one of the stop's choices (`holds`: that player holds the item the choice hands over), and its own pick after it.
+enum class CommandKind { ResultsReady, ChooseReward, Purchase, RerollShop, LeaveShop, VoteRoute, RerollReward, ChooseElement, VoteStop,
+                         PickStop };
 struct Command {
     int seat = -1;
     std::uint32_t revision = 0; // starts at one and advances per seat, including refusals
     CommandKind kind = CommandKind::ResultsReady;
     std::size_t choice = 0;    // offer/route index, or zero for an action without an index
+    bool holds = false;        // VoteStop: the voter holds the choice's item
 };
 struct CommandOutcome {
     rm::Status status;
@@ -159,6 +165,22 @@ public:
         return rm::Status::Success();
     }
 
+    // Real bosses online (2026-12-09, the Online: What's Next workshop, q-bosses "first", N1 "own": "Arena 4, 8 or 12 loads
+    // the boss's own stage on both PCs, with its phases, adds and holds as in solo"): the boss arenas the run plans at the
+    // ladder's arenas (endless every boss_every), on these stages only (online_bosses::SupportedStages); a boss arena with
+    // none of them left is a champion fight with SetChampions. Empty: no boss arenas online. Before Start.
+    rm::Status SetBosses(std::vector<int> stages) {
+        if (run_) return rm::Status::Error(rm::ErrorCode::InvalidArgument, "set the online bosses before starting");
+        for (const int stage : stages) {
+            const rm::MapDef* map = content_ ? content_->FindMapByStage(stage) : nullptr;
+            if (!map || !map->boss) return rm::Status::Error(rm::ErrorCode::InvalidArgument, "an online boss stage is no boss arena");
+        }
+        bossStages_ = std::move(stages);
+        return rm::Status::Success();
+    }
+    bool PlaysBosses() const { return !bossStages_.empty(); }
+    bool PlaysBoss(int stage) const { return std::find(bossStages_.begin(), bossStages_.end(), stage) != bossStages_.end(); }
+
     // Elites online (M11b B6, 2026-11-30): RunControllerOptions::elites, so the host's profile (its bosses beaten, the
     // online run's) opens them as offline's does; the adapter's arena plays them on both machines. Before Start.
     rm::Status SetElites(bool on) {
@@ -187,7 +209,8 @@ public:
             return rm::Status::Error(rm::ErrorCode::InvalidArgument, "online run requires a known stage and verified director and kill hooks");
         rm::RunControllerOptions options;
         options.capabilities = capabilities_;
-        options.bosses = false;
+        options.bosses = PlaysBosses();  // SetBosses (2026-12-09): the bosses made to work online, the rest champion fights
+        options.boss_stages = bossStages_;
         options.champions = champions_;
         options.boss_champion = bossChampion_;
         options.elites = elites_;  // SetElites (M11b B6): off until the adapter's arena plays them
@@ -215,14 +238,14 @@ public:
             return rm::Status::Error(rm::ErrorCode::InvalidEncounter, "online arena director was not created");
         if (allowedClasses_) {
             const auto& map = candidate->director()->map();
-            if (map.boss)
+            if (map.boss && !PlaysBoss(stage))
                 return rm::Status::Error(rm::ErrorCode::NotEligible, "boss arenas require separate online verification");
             bool eligible = false;
             for (const auto& enemy : map.roster) {
                 if (!allowedClasses_->count(enemy.unit_class)) candidate->DirectorClassUnavailable(enemy.unit_class);
                 else if (enemy.weight > 0.0) eligible = true;
             }
-            if (!eligible)
+            if (!eligible && !map.boss)
                 return rm::Status::Error(rm::ErrorCode::InvalidEncounter, "stage has no allowed enemy class");
         }
         run_ = std::move(candidate);
@@ -271,12 +294,14 @@ public:
         profile.active_run = std::move(cp);
         rm::RunControllerOptions options;
         options.capabilities = capabilities_;
-        options.bosses = false;
+        options.bosses = PlaysBosses();  // as Start
+        options.boss_stages = bossStages_;
         options.champions = champions_;
         options.boss_champion = bossChampion_;
         options.elites = elites_;  // as Start
         options.break_ins = false;
         options.named_guns = false;
+        options.online = true;  // as Start: its stops are the online pool's, so the same stop comes back (2026-12-09)
         auto candidate = std::make_unique<rm::RunController>(content_, std::move(profile), options);
         for (int seat = 0; seat < 2; ++seat) {
             const auto& context = seatContexts_[static_cast<std::size_t>(seat)];
@@ -292,7 +317,7 @@ public:
         if (loaded >= 0 && stage != loaded)
             return rm::Status::Error(rm::ErrorCode::InvalidArgument, "the saved run goes on at another arena than the loaded one");
         if (stage < 0 || !content_->FindMapByStage(stage) ||
-            (arenaPool_ && std::find(arenaPool_->begin(), arenaPool_->end(), stage) == arenaPool_->end()))
+            (arenaPool_ && std::find(arenaPool_->begin(), arenaPool_->end(), stage) == arenaPool_->end() && !PlaysBoss(stage)))
             return rm::Status::Error(rm::ErrorCode::NotEligible, "the saved run's next arena is not in the online map pool");
         candidate->SetArenaPool(arenaPool_ ? *arenaPool_ : std::vector<int>{stage}, stage);
         candidate->SetMapStage(stage);
@@ -564,6 +589,44 @@ public:
         return run_->ChampionHealth(static_cast<double>(championHealth_.first) / max, now);
     }
 
+    // Real bosses online (SetBosses): the arena's own boss while it runs and is no champion fight (BossFellBack), nullptr
+    // otherwise; its health as the host reads it, for both players' boss bar (CombatHud).
+    const rm::MapBoss* Boss() const {
+        if (!active() || run_->Champion() != nullptr || !run_->director() || !run_->director()->map().boss) return nullptr;
+        return &*run_->director()->map().boss;
+    }
+    bool BossFellBack() const { return run_ && run_->BossFellBack(); }
+    void ObserveBoss(int hp, int max) {
+        if (Boss() != nullptr && max > 0 && hp >= 0) championHealth_ = {std::min(hp, max), max};
+    }
+
+    // A boss the guest's PC does not see moving (online_bosses::SightCheck) or this machine cannot make: its arena goes on as
+    // a champion fight (RunController::BossToChampion) of `champion` with adds of `add` (as the first map's roster holding it
+    // has them). The tickets the boss's arena had live or pending leave the session: the caller has taken their units away.
+    // Empty when refused (`why` says why).
+    std::optional<std::vector<std::uint64_t>> FallBackToChampion(std::string_view champion, std::string_view add, double now,
+                                                                 std::string* why = nullptr) {
+        const auto refuse = [&](std::string text) -> std::optional<std::vector<std::uint64_t>> {
+            if (why) *why = std::move(text);
+            return std::nullopt;
+        };
+        if (Boss() == nullptr || !std::isfinite(now)) return refuse("no boss of its own in this arena");
+        std::vector<rm::MapEnemy> adds;
+        for (const auto& map : content_->maps()) {
+            for (const auto& enemy : map.roster)
+                if (enemy.unit_class == add && enemy.weight > 0.0 && !enemy.special) { adds.push_back(enemy); break; }
+            if (!adds.empty()) break;
+        }
+        const auto status = run_->BossToChampion(champion, std::move(adds), now);
+        if (!status.ok()) return refuse(status.message);
+        std::vector<std::uint64_t> tickets(pending_.begin(), pending_.end());
+        for (const auto& [ticket, id] : live_) tickets.push_back(ticket);
+        pending_.clear();
+        live_.clear();
+        championHealth_ = {};
+        return tickets;
+    }
+
     bool PlayerFell(int seat, double now) {
         if (!active() || seat < 0 || seat > 1 || !std::isfinite(now)) return false;
         rm::SeatScope scope(*run_, seat);
@@ -604,6 +667,12 @@ public:
                     static_cast<std::uint8_t>(std::clamp(run_->ChampionPhase(), 1, 8)), static_cast<std::uint8_t>(std::clamp(run_->ChampionPhases(), 1, 8)),
                     static_cast<std::uint32_t>(championHealth_.first), static_cast<std::uint32_t>(championHealth_.second)};
             }
+        } else if (const auto* boss = Boss(); boss != nullptr && championHealth_.second > 0) {
+            // The arena's own boss (2026-12-09, real bosses online): its kind, which both machines name from the stage.
+            const int phases = std::clamp(static_cast<int>(boss->phases.size()) + 1, 1, 8);
+            const int phase = std::clamp(phases - run_->BossPhasesLeft(), 1, phases);
+            hud.champion = netprobe::ArenaChampion{netprobe::kRealBossKind, static_cast<std::uint8_t>(phase), static_cast<std::uint8_t>(phases),
+                static_cast<std::uint32_t>(championHealth_.first), static_cast<std::uint32_t>(championHealth_.second)};
         }
         // Score climb: the team's score for both players' arena box (2026-11-29).
         if (snapshot.score_enabled) {
@@ -730,12 +799,31 @@ public:
     }
 
     rm::Result<rm::ArenaResult> FinishArena(double now) {
-        if (!active() || !std::isfinite(now) || !run_->IsArenaComplete() || !live_.empty() || !pending_.empty())
+        if (!active() || !std::isfinite(now) || (!cut_ && (!run_->IsArenaComplete() || !live_.empty() || !pending_.empty())))
             return rm::Status::Error(rm::ErrorCode::ArenaNotComplete, "online arena is not complete");
-        auto result = run_->CompleteArena(now);
-        if (result.ok()) lastCompletedAt_ = now;
+        auto result = run_->CompleteArena(now, cut_ ? rm::ArenaEnd::Cut : rm::ArenaEnd::Cleared);
+        if (result.ok()) {
+            lastCompletedAt_ = now;
+            finishedArena_ = result->arena;
+            // A cut arena's enemies left standing are the adapter's to put down; none of them counts any more.
+            if (cut_) {
+                live_.clear();
+                pending_.clear();
+            }
+            cut_ = false;
+        }
         return result;
     }
+
+    // END THIS ARENA online (the Online: What's Next workshop, 2026-12-09, N2 "agree": both players agreed): the arena's
+    // next FinishArena ends it the cut way (rm::ArenaEnd::Cut: the kills pay, no clear bonus or supplies, a C, a boss left
+    // standing not beaten) with its enemies left standing. False when no arena runs.
+    bool CutArena() {
+        if (!active()) return false;
+        cut_ = true;
+        return true;
+    }
+    bool cutting() const { return cut_; }
 
     // The network layer must map the session-bound peer slot to this
     // seat before calling. An exact retry of the most recent command returns
@@ -745,7 +833,8 @@ public:
         if (!run_ || command.seat < 0 || command.seat >= 2 || command.revision == 0 ||
             (command.kind != CommandKind::ResultsReady && command.kind != CommandKind::ChooseReward && command.kind != CommandKind::RerollReward &&
              command.kind != CommandKind::Purchase && command.kind != CommandKind::RerollShop &&
-             command.kind != CommandKind::LeaveShop && command.kind != CommandKind::VoteRoute && command.kind != CommandKind::ChooseElement) ||
+             command.kind != CommandKind::LeaveShop && command.kind != CommandKind::VoteRoute && command.kind != CommandKind::ChooseElement &&
+             command.kind != CommandKind::VoteStop && command.kind != CommandKind::PickStop) ||
             ((command.kind == CommandKind::ResultsReady || command.kind == CommandKind::RerollShop || command.kind == CommandKind::RerollReward ||
               command.kind == CommandKind::LeaveShop) && command.choice != 0) ||
             (command.kind == CommandKind::ChooseElement && command.choice > 2))
@@ -788,6 +877,8 @@ public:
                 case CommandKind::RerollShop: result = run_->RerollShop(); break;
                 case CommandKind::LeaveShop: result = run_->LeaveShop(); break;
                 case CommandKind::VoteRoute: result = RecordRouteVote(command.seat, command.choice); break;
+                case CommandKind::VoteStop: result = RecordStopVote(command.seat, command.choice, command.holds); break;
+                case CommandKind::PickStop: result = PickAtStop(command.seat, command.choice); break;
                 case CommandKind::ChooseElement: {
                     const auto pending = run_->PendingElementChoices();
                     result = pending.empty() ? rm::Status::Error(rm::ErrorCode::NotEligible, "no gun is waiting for its element")
@@ -840,17 +931,20 @@ public:
         if (!std::isfinite(now) || now < lastCompletedAt_ || !pending_.empty() || !live_.empty() ||
             stage < 0 || stage != run_->PlannedMapKey())
             return rm::Status::Error(rm::ErrorCode::InvalidArgument, "next arena does not match the prepared run");
-        if ((arenaPool_ && std::find(arenaPool_->begin(), arenaPool_->end(), stage) == arenaPool_->end()) ||
-            (!arenaPool_ && stage != initialStage_))
+        // A boss arena online (SetBosses) is its own stage, no map of the pool.
+        if (!PlaysBoss(stage) && ((arenaPool_ && std::find(arenaPool_->begin(), arenaPool_->end(), stage) == arenaPool_->end()) ||
+                                  (!arenaPool_ && stage != initialStage_)))
             return rm::Status::Error(rm::ErrorCode::NotEligible, "next arena has not been approved in the map pool");
         for (int seat = 0; seat < 2; ++seat)
-            if (ChestDeliveryPending(seat) || grants_[static_cast<std::size_t>(seat)].lastRevision == UINT32_MAX || PendingGrantsForSeat(seat))
+            if (ChestDeliveryPending(seat) || grants_[static_cast<std::size_t>(seat)].lastRevision == UINT32_MAX || PendingGrantsForSeat(seat) ||
+                StopGrantsPending(seat))
                 return rm::Status::Error(rm::ErrorCode::NotEligible, "owner item grants have not been acknowledged");
         const auto map = run_->ArenaMap(stage);
         if (!map) return rm::Status::Error(rm::ErrorCode::InvalidEncounter, "next arena map is unavailable");
         if (allowedClasses_) {
-            if (map->boss) return rm::Status::Error(rm::ErrorCode::NotEligible, "boss arenas require separate online verification");
-            bool eligible = false;
+            if (map->boss && !PlaysBoss(stage))
+                return rm::Status::Error(rm::ErrorCode::NotEligible, "boss arenas require separate online verification");
+            bool eligible = map->boss.has_value();  // its boss alone (Allowed)
             for (const auto& enemy : map->roster)
                 if (allowedClasses_->count(enemy.unit_class) && enemy.weight > 0.0) eligible = true;
             if (!eligible) return rm::Status::Error(rm::ErrorCode::InvalidEncounter, "stage has no allowed enemy class");
@@ -873,9 +967,116 @@ public:
         openedChests_ = 0;
         routeVotes_.fill(-1);
         resolvedRouteVote_ = -1;
+        stopVote_.Close();
+        lastStop_.reset();
+        finishedArena_ = 0;
+        stopRouteVotes_ = {-1, -1};
         arenaStartedAt_ = now;
         startupCompensated_ = false;
         return rm::Status::Success();
+    }
+
+    // ---- "?" stops online (2026-12-09, the Online: What's Next workshop, q-stops "next", N3 "vote") -------------------------
+    // Every choice at a stop is one vote for both; a split vote is drawn (online_stops::StopVote). The host's session settles
+    // it once with the core's ChooseStop: the shared Naira, Credits and the next arena's changes once for the team; each
+    // seat's perk, curse, items, pick and element its own (the core's seats). What a seat gets as items waits in its own
+    // queue here and goes to its owner one item at a time, as a purchase does (NextStopGrant, AcknowledgeGrants,
+    // DropStopGrant).
+
+    // The settled stop of this intermission: what both screens show and what each machine does once (by `serial`).
+    struct StopRecord {
+        std::string id;
+        int index = -1;           // the stop's index in the run's stops (rm::RunController::Stops)
+        int choice = -1;          // the choice that went
+        std::array<int, 2> votes{-1, -1};
+        bool drawn = false;       // a split vote, drawn at random
+        bool won = true;          // its chance came up (else its other outcome)
+        std::uint32_t serial = 0; // the run's stop_serial after it
+        std::string result;       // the outcome's line
+        double hurt = 0.0;        // each player loses this share of max health on their own machine (never the last point)
+        std::string ammo;         // "ammo_all" / "ammo_in_hand": ammo for each player's own guns (the adapter's, as items)
+        std::int64_t takeItem = -1;  // the item handed over...
+        int giver = -1;              // ... by this seat
+        std::array<double, 2> heal{};                      // each seat's healing (a share of max health)
+        std::array<std::vector<std::string>, 2> gained;     // each seat's perks and curses gained (their names)
+        std::array<std::size_t, 2> items{};                // each seat's items queued
+        std::string split;        // online_stops::Describe of the outcome
+    };
+    const online_stops::StopVote& StopVoteState() const { return stopVote_; }
+    const std::optional<StopRecord>& LastStop() const { return lastStop_; }
+    // The result of the arena this session finished last (FinishArena: its clear or its cut), as the run holds it; null
+    // before FinishArena and from the next arena's start. Not the run's last result: a "?" stop settled after the arena
+    // takes the next arena number and a result of its own (core ChooseStop), and the clear's heartbeats must keep sending
+    // this one (2026-12-09, lobby 243750444682252: the stop's result went out in its place, the wire refused the changed
+    // result and the host stopped the run with "The arena result could not be sent.").
+    const rm::ArenaResult* FinishedArenaResult() const {
+        if (!run_ || finishedArena_ <= 0) return nullptr;
+        const auto& results = run_->state().results;
+        for (auto it = results.rbegin(); it != results.rend(); ++it)
+            if (it->arena == finishedArena_ && it->stop_id.empty()) return &*it;
+        return nullptr;
+    }
+    // The route votes that led to the stop (the stop's screen keeps them for the log and the draw).
+    const std::array<int, 2>& StopRouteVotes() const { return stopRouteVotes_; }
+    // The stop met now, its index in the run's stops (-1: none).
+    int CurrentStopIndex() const {
+        const rm::StopDef* stop = run_ ? run_->CurrentStop() : nullptr;
+        if (!stop) return -1;
+        const auto& stops = run_->Stops().stops;
+        for (std::size_t i = 0; i < stops.size(); ++i)
+            if (&stops[i] == stop) return static_cast<int>(i);
+        return -1;
+    }
+    // A player left mid-vote: the votes go (the same stop and offers come back when the run goes on).
+    void StopVoteAbandoned() { stopVote_.Reset(); }
+    // An item for `seat` from the stop (the adapter's ammo for that player's own guns).
+    bool QueueStopGrant(int seat, rm::ItemGrant grant) {
+        if (!run_ || seat < 0 || seat > 1 || grant.game_item <= 0 || grant.count <= 0 || grant.count > online_inventory::kMaxCount) return false;
+        stopQueue_[static_cast<std::size_t>(seat)].push_back(std::move(grant));
+        return true;
+    }
+    // Items from the stop still to reach `seat` (queued, or one on its way).
+    bool StopGrantsPending(int seat) const {
+        if (seat < 0 || seat > 1) return false;
+        const auto& state = grants_[static_cast<std::size_t>(seat)];
+        return !stopQueue_[static_cast<std::size_t>(seat)].empty() ||
+               (state.pending && !state.pending->items.empty() && StopSource(state.pending->items.front().source));
+    }
+    // The next item from the stop for `seat`, as a batch of one, pending for that seat as a purchase's is (until
+    // AcknowledgeGrants or DropStopGrant). Empty when none waits or a delivery of the seat's is still pending.
+    std::optional<GrantBatch> NextStopGrant(int seat) {
+        if (!run_ || seat < 0 || seat > 1) return std::nullopt;
+        auto& state = grants_[static_cast<std::size_t>(seat)];
+        auto& queue = stopQueue_[static_cast<std::size_t>(seat)];
+        if (state.pending || queue.empty() || state.lastRevision == UINT32_MAX) return std::nullopt;
+        state.pending = GrantBatch{++state.lastRevision, {queue.front()}};
+        state.rewardSettlementEligible = false;
+        queue.erase(queue.begin());
+        return state.pending;
+    }
+    // A stop's item that cannot reach its owner (no room): ammo, healing items and grenades into the team box while it has
+    // room, else (and a gun) paid at what it sells for to the shared Naira; its batch closed. What happened, for the log.
+    std::optional<std::string> DropStopGrant(int seat, std::uint32_t revision) {
+        if (!run_ || seat < 0 || seat > 1 || !revision) return std::nullopt;
+        auto& state = grants_[static_cast<std::size_t>(seat)];
+        if (!state.pending || state.pending->revision != revision || state.pending->items.size() != 1 ||
+            !StopSource(state.pending->items.front().source)) return std::nullopt;
+        const rm::ItemGrant item = state.pending->items.front();
+        std::string went;
+        if (ShopConsumable(item.game_item) && box_.size() + BoxTakesPending() < kBoxSlots) {
+            box_.push_back({NextBoxId(), item.game_item, item.count});
+            went = "the team box";
+        } else {
+            rm::SeatScope scope(*run_, seat);
+            if (!scope.ok()) return std::nullopt;
+            const std::int64_t value = run_->SaleValue(item.game_item, item.count);
+            if (IsGunItem(item.game_item)) (void)run_->DropWeapon(item.game_item, "online_stop_overflow", item.weapon_instance);
+            if (value > 0 && !run_->AdjustSupplies(value, "online_stop_overflow").ok()) return std::nullopt;
+            went = std::to_string(value) + " Naira";
+        }
+        state.lastAcknowledged = revision;
+        state.pending.reset();
+        return went;
     }
 
     // Grants are selected by the core, but have not been applied to game
@@ -1058,6 +1259,9 @@ private:
 
     rm::Status RecordRouteVote(int seat, std::size_t choice) {
         const auto& state = run_->state();
+        // At a stop, and while its picks are made, the route ahead is not voted on yet (its choices are the next layer's).
+        if (state.phase == rm::Phase::Stop || state.stop_pick)
+            return rm::Status::Error(rm::ErrorCode::WrongPhase, "route votes are not open at a stop");
         const bool early = (state.phase == rm::Phase::Shop || state.phase == rm::Phase::RewardSelection) &&
             state.seat_status[static_cast<std::size_t>(seat)].shop_done && !state.route_choices.empty();
         if ((!early && state.phase != rm::Phase::RouteSelection) || state.route_chosen)
@@ -1071,8 +1275,119 @@ private:
         if (resolved < 0) return rm::Status::Success();
         const auto status = run_->ChooseRoute(static_cast<std::size_t>(resolved));
         if (!status.ok()) routeVotes_.fill(-1); // as in the local adapter: vote again if core refuses
-        else resolvedRouteVote_ = resolved;
+        else if (run_->phase() == rm::Phase::Stop) {
+            // A "?" stop (2026-12-09): no travel yet; its vote opens, and the route is voted on again after it.
+            stopRouteVotes_ = routeVotes_;
+            routeVotes_.fill(-1);
+            stopVote_.Open(static_cast<std::uint32_t>(run_->state().stops_met.size()));
+            holds_ = {};
+        } else resolvedRouteVote_ = resolved;
         return status;
+    }
+
+    static bool StopSource(const std::string& source) { return source.rfind("stop", 0) == 0; }
+
+    // A seat's vote at the stop (the active seat is `seat`); both in, the stop is settled once.
+    rm::Status RecordStopVote(int seat, std::size_t choice, bool holds) {
+        const rm::StopDef* stop = run_->CurrentStop();
+        if (run_->phase() != rm::Phase::Stop || !stop)
+            return rm::Status::Error(rm::ErrorCode::WrongPhase, "no stop is open");
+        const auto serial = static_cast<std::uint32_t>(run_->state().stops_met.size());
+        stopVote_.Open(serial);
+        const bool allowed = choice < stop->choices.size() && run_->StopChoiceOpen(choice, holds);
+        const auto refusal = stopVote_.Record(seat, serial, choice > 255 ? 256 : static_cast<int>(choice),
+                                              static_cast<int>(stop->choices.size()), allowed);
+        if (refusal != online_stops::Refusal::None) {
+            const auto code = refusal == online_stops::Refusal::AlreadyVoted || refusal == online_stops::Refusal::Settled ? rm::ErrorCode::AlreadyChosen
+                            : refusal == online_stops::Refusal::NoSuchChoice ? rm::ErrorCode::InvalidIndex
+                            : refusal == online_stops::Refusal::ChoiceClosed ? rm::ErrorCode::NotEligible : rm::ErrorCode::WrongPhase;
+            return rm::Status::Error(code, online_stops::RefusalText(refusal));
+        }
+        holds_[static_cast<std::size_t>(seat)] = holds;
+        const auto resolved = stopVote_.Resolved();
+        if (!resolved) return rm::Status::Success();
+        return SettleStop(*stop, *resolved);
+    }
+
+    rm::Status SettleStop(const rm::StopDef& stop, int resolved) {
+        const rm::StopChoice& choice = stop.choices[static_cast<std::size_t>(resolved)];
+        const int giver = online_stops::Giver(stopVote_.Votes(), resolved, holds_);
+        StopRecord record;
+        record.id = stop.id;
+        record.index = CurrentStopIndex();
+        record.choice = resolved;
+        record.votes = stopVote_.Votes();
+        record.drawn = stopVote_.Drawn();
+        std::array<std::vector<std::string>, 2> before;
+        for (int s = 0; s < 2; ++s) {
+            rm::SeatScope scope(*run_, s);
+            for (const auto& [id, stacks] : run_->state().perks) before[static_cast<std::size_t>(s)].push_back(id);
+        }
+        const auto status = run_->ChooseStop(static_cast<std::size_t>(resolved), choice.needs_item < 0 || giver >= 0);
+        if (!status.ok()) {
+            stopVote_.Unsettle();  // as a route the core refuses: both vote again
+            return status;
+        }
+        const auto& state = run_->state();
+        record.won = state.stop_won;
+        record.serial = state.stop_serial;
+        record.result = state.stop_result;
+        record.split = online_stops::Describe(online_stops::Split(choice, record.won ? choice.win : choice.lose));
+        for (const auto& r : run_->ConsumeStopRequests()) {
+            if (r.kind == "hurt") record.hurt = std::max(record.hurt, r.fraction);
+            else if (r.kind == "ammo_all" || r.kind == "ammo_in_hand") record.ammo = r.kind;
+            else if (r.kind == "take_item") {
+                record.takeItem = r.game_item;
+                record.giver = giver;
+            }
+        }
+        for (int s = 0; s < 2; ++s) {
+            rm::SeatScope scope(*run_, s);
+            if (!scope.ok()) continue;
+            for (const auto& h : run_->ConsumeHealRequests()) record.heal[static_cast<std::size_t>(s)] += h.fraction_of_max;
+            auto& gained = record.gained[static_cast<std::size_t>(s)];
+            for (const auto& [id, stacks] : run_->state().perks) {
+                const auto& had = before[static_cast<std::size_t>(s)];
+                if (std::find(had.begin(), had.end(), id) != had.end()) continue;
+                const auto* def = content_->FindPerk(id);
+                gained.push_back(def ? def->name : id);
+            }
+            record.items[static_cast<std::size_t>(s)] = QueueSeatGrants(s);
+        }
+        lastStop_ = std::move(record);
+        return rm::Status::Success();
+    }
+
+    // The active seat's pick after the stop (its own offer).
+    rm::Status PickAtStop(int seat, std::size_t choice) {
+        if (!run_->state().stop_pick || run_->phase() != rm::Phase::RewardSelection)
+            return rm::Status::Error(rm::ErrorCode::WrongPhase, "no pick after a stop is open");
+        const auto status = run_->ChooseReward(choice);
+        if (status.ok()) {
+            const std::size_t queued = QueueSeatGrants(seat);
+            if (lastStop_) lastStop_->items[static_cast<std::size_t>(seat)] += queued;
+        }
+        return status;
+    }
+
+    // The seat's items the core gave since (a stop's or its pick's) into its stop queue; how many.
+    std::size_t QueueSeatGrants(int seat) {
+        rm::SeatScope scope(*run_, seat);
+        if (!scope.ok()) return 0;
+        std::size_t n = 0;
+        for (auto& grant : run_->ConsumeItemGrants()) {
+            if (grant.game_item <= 0 || grant.count <= 0) continue;
+            if (!StopSource(grant.source)) grant.source = "stop";
+            // One delivery is one stack at most (online_inventory::kMaxCount).
+            while (grant.count > 0) {
+                rm::ItemGrant part = grant;
+                part.count = std::min(grant.count, static_cast<int>(online_inventory::kMaxCount));
+                grant.count -= part.count;
+                stopQueue_[static_cast<std::size_t>(seat)].push_back(std::move(part));
+                ++n;
+            }
+        }
+        return n;
     }
     struct Receipt {
         std::uint32_t revision = 0;
@@ -1126,6 +1441,11 @@ private:
         }
         unpricedKillHeals_[seat].clear();
     }
+    online_stops::StopVote stopVote_;
+    std::optional<StopRecord> lastStop_;
+    std::array<int, 2> stopRouteVotes_{-1, -1};
+    std::array<bool, 2> holds_{};
+    std::array<std::vector<rm::ItemGrant>, 2> stopQueue_;
     std::array<std::vector<std::vector<rm::HealRequest>>, 2> unpricedKillHeals_;
     std::array<std::uint32_t, 2> earnedHealHp_{};
     std::shared_ptr<const rm::Content> content_;
@@ -1158,13 +1478,26 @@ private:
     // A class the director may make: the allowlist's, and the boss champion's (the boss probe: its preload loads it on
     // both machines, and seeing it there is the probe's test).
     bool Allowed(const std::string& cls) const {
-        return !allowedClasses_ || allowedClasses_->count(cls) || (bossChampion_ && cls == bossChampion_->unit_class);
+        return !allowedClasses_ || allowedClasses_->count(cls) || (bossChampion_ && cls == bossChampion_->unit_class) || BossClass(cls);
+    }
+    // Real bosses online (SetBosses): their own classes and the champion fight a boss arena falls back to.
+    std::vector<int> bossStages_;
+    bool BossClass(const std::string& cls) const {
+        if (bossStages_.empty()) return false;
+        if (cls == online_bosses::kFallbackChampion || cls == online_bosses::kFallbackAdd) return true;
+        for (const int stage : bossStages_) {
+            const rm::MapDef* map = content_->FindMapByStage(stage);
+            if (map && map->boss && map->boss->unit_class == cls) return true;
+        }
+        return false;
     }
     bool elites_ = false;  // SetElites
     std::pair<int, int> championHealth_{};  // the champion's health and its most, as the host last read them
     std::array<std::string, 2> observedWeapons_{};
     double arenaStartedAt_ = 0.0;
     double lastCompletedAt_ = 0.0;
+    bool cut_ = false;  // CutArena: the next FinishArena is END THIS ARENA's
+    int finishedArena_ = 0;  // FinishedArenaResult: the run's number of the arena FinishArena ended (0: none since it began)
     int initialStage_ = -1;
     bool startupCompensated_ = false;
     bool directorTicked_ = false;
@@ -1177,11 +1510,12 @@ inline std::optional<std::uint32_t> ResumedArenaBudget(std::shared_ptr<const rm:
                                                        rm::Capabilities caps, std::vector<int> pool,
                                                        const std::vector<std::string>& classes, bool champions,
                                                        std::string_view saved, int loaded, double now, bool elites = false,
-                                                       std::optional<rm::EconomyConfig::Champions::Class> bossChampion = std::nullopt) {
+                                                       std::optional<rm::EconomyConfig::Champions::Class> bossChampion = std::nullopt,
+                                                       std::vector<int> bossStages = {}) {
     HostSession scratch(std::move(content), std::move(profile), std::move(caps));
     if ((!pool.empty() && !scratch.SetArenaPool(std::move(pool)).ok()) || !scratch.AllowOnlyClasses(classes).ok() ||
         !scratch.SetChampions(champions).ok() || !scratch.SetBossChampion(std::move(bossChampion)).ok() ||
-        !scratch.SetElites(elites).ok() || !scratch.Resume(saved, now, loaded).ok() ||
+        !scratch.SetBosses(std::move(bossStages)).ok() || !scratch.SetElites(elites).ok() || !scratch.Resume(saved, now, loaded).ok() ||
         scratch.remaining() <= 0)
         return std::nullopt;
     return static_cast<std::uint32_t>(scratch.remaining());

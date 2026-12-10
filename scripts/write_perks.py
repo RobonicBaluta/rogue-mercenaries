@@ -23,13 +23,19 @@ UROBOROS_VIRUS = {
     'id': 'uroboros_virus', 'name': 'Uroboros Virus', 'game_item': '0x0422', 'picture': 'uroboros_virus.png',
     'description': 'While it is in his grid, every kill adds a stack, up to 30: 1 percent more damage, 0.7 percent less '
                    'damage taken, 0.3 percent more critical chance and 0.5 percent more speed each. A hit he takes clears '
-                   'them. Midnight Wesker at 30: hold LB and press L3 to turn into Uroboros for 25 seconds, which spends them.',
+                   'them. Midnight Wesker at 30: hold LB and press L3 to turn into Uroboros for 25 seconds, which spends them; '
+                   'his kills add half a second each, up to 40.',
     'kill_stack_stats': {'damage': 0.01, 'defense': 0.007, 'crit': 0.003, 'move_speed': 0.005},
     'kill_stack_max': 30, 'stacks_end_on_hit': True,
     # The user, 2026-11-30 ("A and end it early stays"): its own button (hold LB + L3), the virus spent on turning, and
-    # its own moves: hold LB + A, X, B, Y the lash, javelin, ground slam and tornado; RB, R3, L3 surge, erupt, end it.
+    # its own moves: hold LB + A, X, B the lash, javelin and ground slam; R3, L3 erupt, end it. The Uroboros Wesker Oomph
+    # workshop (2026-12-10): the tornado and the surge gone ("select a few animations that actually look good and take back
+    # the ones that don't"), the boss's arm dance on Y once a chain reaches x3 ("chain finishers"), his leap on RB; kills
+    # add half a second each up to 40 s ("kills feed it"); its hits grow 5 percent an arena from arena 5 as the enemies do
+    # and hit bosses, champions, elites and heavies half as hard again ("both").
     'transform': {
         'skin': 'wesker_midnight', 'slot': 2, 'cinematic_seconds': 4.0, 'spends_stacks': True,
+        'kill_seconds': 0.5, 'longest_seconds': 40, 'damage_grows': True, 'big_damage': 0.5,
         'special': {'kind': 'transform', 'name': 'Uroboros', 'icon': 'syringe', 'cooldown_seconds': 0,
                     'duration_seconds': 25, 'power': 1500, 'text': 'Needs 30 virus. Kills fill it, a hit clears it.'},
         'moves': [
@@ -39,10 +45,10 @@ UROBOROS_VIRUS = {
              'text': 'Strikes 15 m in a line.'},
             {'slot': 5, 'kind': 'slam', 'name': 'Ground Slam', 'icon': 'explosion', 'cooldown_seconds': 3, 'power': 1680,
              'text': 'Strikes 6.5 m all around.'},
-            {'slot': 6, 'kind': 'tornado', 'name': 'Tornado', 'icon': 'tornado', 'cooldown_seconds': 10, 'power': 600,
-             'text': 'Five sweeps all around.'},
-            {'slot': 0, 'kind': 'surge', 'name': 'Surge', 'icon': 'dash', 'cooldown_seconds': 2, 'power': 600,
-             'text': 'Drags him 6 m through enemies.'},
+            {'slot': 6, 'kind': 'arm_dance', 'name': 'Arm Dance', 'icon': 'tornado', 'cooldown_seconds': 4, 'power': 1600,
+             'needs_chain': 3, 'text': 'At CHAIN x3: whips, sweeps and chops. Throws them far.'},
+            {'slot': 0, 'kind': 'leap', 'name': 'Leap', 'icon': 'dash', 'cooldown_seconds': 3, 'power': 1500,
+             'text': 'Leaps about 9 m where he aims and lands on them.'},
             {'slot': 1, 'kind': 'eruption', 'name': 'Eruption', 'icon': 'shockwave', 'cooldown_seconds': 8, 'power': 1500,
              'text': 'Throws everyone within 6 m.'},
             {'slot': 2, 'kind': 'end', 'name': 'End It', 'icon': 'syringe', 'duration_seconds': 2.2,
@@ -155,10 +161,11 @@ perks += [
     # get ammo based on the weapon type (the bigger the class the more you have to wait and less ammo you get)").
     # Its pickups-into-ammo rule went (the user, 2026-11-24: "killing enemies refills current weapon (not completely) on
     # chance"): herbs and sprays stay herbs and sprays.
-    perk('sheva_scavenger', 'Scavenger', 'Sheva. A kill may refill a third of her magazine. With all guns dry, '
-         'rounds trickle back, fewer for big guns.', 'style',
+    # Supply crates (the Ammo on Bosses workshop, 2026-12-10, the user's pick A for her): she takes one twice as fast.
+    perk('sheva_scavenger', 'Scavenger', 'Sheva. Kills may refill a third of her magazine. Dry, rounds trickle back. '
+         'Supply crates take half as long.', 'style',
          [], ['sheva'], cost=150, rarity='rare', tags=['items'],
-         build={'kill_refill': {'chance': 0.3, 'fraction': 0.34},
+         build={'kill_refill': {'chance': 0.3, 'fraction': 0.34}, 'supply_take_mult': 0.5,
                 'empty_ammo_regen': {'handgun': [6, 10], 'smg': [8, 30], 'machine_gun': [10, 20], 'shotgun': [12, 4],
                                      'rifle': [15, 3], 'magnum': [18, 2], 'launcher': [25, 1]}}),
     perk('sheva_sharpshooter', 'Sharpshooter', 'Sheva. Rifles hit 35 percent harder, rifle rounds stack twice as high. Machine guns 20 percent less.', 'style',
@@ -820,6 +827,10 @@ stop_perks = [
          [{'kind': 'outgoing_damage_mult', 'value': 0.25}, {'kind': 'max_health_mult', 'value': -0.2}], rarity='epic', tags=['damage']),
     perk('stop_black_card', 'Black Card', 'A Tricell executive card. Everything in the shop costs a quarter less.', 'support',
          [{'kind': 'shop_discount', 'value': 0.25}], rarity='rare', tags=['supplies']),
+    # The Ammo on Bosses workshop (2026-12-10, the user's pick B for "where": "Boss fights for everyone, plus a new run-only
+    # perk you can find that makes it work in every arena"; "it should be rare").
+    perk('stop_supply_line', 'Supply Line', 'Run dry in any arena and a supply crate drops for you, as on a boss.', 'support',
+         [{'kind': 'supply_crates_everywhere'}], rarity='rare', tags=['items']),
 ]
 for sp in stop_perks:
     sp['run_only'] = True
@@ -849,7 +860,7 @@ ICONS = {
     'sherry_regeneration': 'heal', 'sherry_g_virus': 'syringe', 'sherry_dso_agent': 'crosshair', 'sherry_stun_rod': 'bolt',
     'stop_blood_money': 'supplies', 'stop_last_breath': 'second_wind', 'stop_clean_hands': 'supplies', 'stop_hot_streak': 'fire',
     'stop_thick_skin': 'shield', 'stop_brawler': 'fist', 'stop_executioner': 'skull', 'stop_uroboros_strain': 'syringe',
-    'stop_black_card': 'credits', 'curse_frailty': 'skull', 'curse_dull_blades': 'skull', 'curse_dull_shotgun': 'skull',
+    'stop_black_card': 'credits', 'stop_supply_line': 'ammo', 'curse_frailty': 'skull', 'curse_dull_blades': 'skull', 'curse_dull_shotgun': 'skull',
     'curse_dull_smg': 'skull', 'curse_dull_rifle': 'skull', 'curse_dull_magnum': 'skull', 'curse_empty_pockets': 'skull',
     'curse_marked': 'skull', 'curse_shaky_hands': 'skull',
 }

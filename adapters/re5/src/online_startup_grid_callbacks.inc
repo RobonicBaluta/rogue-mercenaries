@@ -1,5 +1,6 @@
 // Included inside rmre5 after online_inventory_game.inc. File-scope includes
-// required: online_stage_startup.h and online_starting_layout.h. These callbacks
+// required: online_stage_startup.h, online_starting_layout.h and
+// online_start_items.h. These callbacks
 // are deliberately inert until a coordinator installs and invokes them. The
 // guard must validate the fresh epoch, actual peer/role, match generation,
 // settled local inventory, and owner before any callback succeeds.
@@ -131,117 +132,41 @@ struct OnlineStartingWeapon {
     }
 };
 
-bool KeepOnlineStartingItem(void* opaque, const online_inventory::Cell& cell) {
-    const auto* rules = static_cast<const OnlineStartingGridRules*>(opaque);
-    return rules && KeepStartingInventoryItem(cell.item, cell.equipped, rules->weapon, rules->ammo);
-}
-
+// How many of an item a new cell takes, by the grid it is laid on (the reward flows' PlanRewardGrid): the start's own rule
+// (online_start_items.h's LayoutCapacity) since the start's repair moved it there (N4 "repair", 2026-12-10).
 std::uint16_t OnlineStartingItemCapacity(void* opaque, std::uint16_t item) {
     const auto* rules = static_cast<const OnlineStartingGridRules*>(opaque);
-    if (!rules || !rules->view || !item || RecordItemId(item) != item) return 0;
-    const auto make = MakeItemId(item);
-    const auto record = ItemRecord(make);
-    if (!record) return 0;
-    if (IsWeaponRecord(record, make)) {
-        // A supply perk's gun (2026-11-29): a new record with its full magazine, not held, so no weapon switch.
-        const int magazine = WeaponForItem(item) ? ReadOr<std::int32_t>(record + 8, 0) : 0;
-        return magazine >= 1 && magazine <= online_inventory::kMaxCount ? static_cast<std::uint16_t>(magazine) : 0;
-    }
-    OnlineInventoryRulesContext ctx{rules->view};
-    const auto rule = OnlineInventoryLocalRule(&ctx, item);
-    return rule && rule->allowed ? rule->maxCount : 0;
+    if (!rules || !rules->view || !g || !g->content) return 0;
+    start_items::LayoutRules layout{&*g->content, &OnlineStartItemFacts(), &rules->view->cells, &rules->view->maxima,
+                                    rules->weapon, rules->ammo};
+    return start_items::LayoutCapacity(&layout, item);
 }
 
-std::optional<online_inventory::Inventory> PlanOnlineStartingSeat(
-    online_run::HostSession& session, int seat, const online_inventory::Inventory& current,
-    const std::optional<online_run::GrantBatch>& grants, const OnlineInventoryLocalView& provisionalView) {
-    // Every refusal says why (2026-11-29: a supply perk's gun refused the Deck's start without a word).
-    const auto refuse = [seat](const char* why, unsigned item = 0) -> std::optional<online_inventory::Inventory> {
-        if (item) RM_LOGW("online startup: seat %d's starting inventory refused: %s (%04X)", seat, why, item);
-        else RM_LOGW("online startup: seat %d's starting inventory refused: %s", seat, why);
-        return std::nullopt;
-    };
-    if (!g || !g->content) return refuse("no content");
-    if (!online_inventory::ValidateInventoryShape(current)) return refuse("its grid is not a valid shape");
-    const auto held = std::find_if(current.begin(), current.end(), [](const auto& cell) { return cell.equipped; });
-    const auto* weapon = held == current.end() ? nullptr : WeaponForItem(held->item);
-    if (!weapon) {
-        RM_LOGW("online startup: seat %d has no supported starting weapon in hand", seat);
-        return std::nullopt;
-    }
-    // Remote actor inventories can lag. The guest checks its own equipped slot
-    // before applying the target and sends a readback before combat can start.
-    if (seat == 0) {
-        const auto owner = OnlineStartupActor(false);
-        if (!owner || !FindRecord(*owner, held->item)) return refuse("the host's gun in hand has no record", held->item);
-    }
-    const auto chosen = session.SetObservedStartingWeapon(seat, weapon->id);
-    if (!chosen.ok()) {
-        RM_LOGW("online startup: seat %d could not adopt %s (%s)", seat, weapon->id.c_str(), chosen.message.c_str());
-        return std::nullopt;
-    }
-    const auto loadout = session.LoadoutForSeat(seat);
-    const auto snapshot = session.SnapshotForSeat(seat, 0.0);
-    if (!loadout || !snapshot || loadout->weapon_id != weapon->id) {
-        RM_LOGW("online startup: seat %d needs a starting weapon replacement", seat);
-        return std::nullopt;
-    }
-    const auto ammo = static_cast<std::uint16_t>(AmmoItemFor(weapon->category));
-    // The run's other guns: a supply perk's (Hand Cannon's M500, Chris's Ithaca, ...) comes among its item grants and is
-    // made a fresh gun below, as offline. Any other one (a perk that changed the starting gun itself) needs the
-    // unverified equip/swap path: refused, and said.
-    for (const auto& item : snapshot->weapons) {
-        if (item.base_id == loadout->weapon_id) continue;
-        const rm::WeaponBaseDef* def = g->content->FindWeapon(item.base_id);
-        const bool granted = def && def->game_item >= 0 && grants &&
-                             std::any_of(grants->items.begin(), grants->items.end(),
-                                         [def](const auto& grant) { return grant.game_item == def->game_item; });
-        if (!granted) {
-            RM_LOGW("online startup: seat %d's starting inventory refused: the run holds %s besides its starting gun %s",
-                    seat, item.base_id.c_str(), loadout->weapon_id.c_str());
-            return std::nullopt;
+// A seat's starting grid (online_start_items.h's PlanStartingSeat, which the tests run for every character and skin), its
+// log lines written here. No grid: the seat cannot start so, and the plan says why.
+start_items::SeatPlan PlanOnlineStartingSeat(online_run::HostSession& session, int seat, const online_inventory::Inventory& current,
+                                             const std::optional<online_run::GrantBatch>& grants,
+                                             const OnlineInventoryLocalView& provisionalView) {
+    start_items::SeatPlan plan;
+    if (!g || !g->content) {
+        plan.why = "no content";
+        plan.log = "seat " + std::to_string(seat) + "'s starting inventory refused: no content";
+    } else {
+        // Remote actor inventories can lag. The guest checks its own equipped slot
+        // before applying the target and sends a readback before combat can start.
+        std::function<bool(std::uint16_t)> heldHasRecord;
+        if (seat == 0) {
+            heldHasRecord = [](std::uint16_t item) {
+                const auto owner = OnlineStartupActor(false);
+                return owner && FindRecord(*owner, item) != 0;
+            };
         }
+        plan = start_items::PlanStartingSeat(*g->content, OnlineStartItemFacts(), session, seat, current, grants,
+                                             provisionalView.cells, provisionalView.maxima, heldHasRecord);
     }
-    std::vector<online_inventory::StartingItem> additions;
-    const char* addWhy = nullptr;
-    unsigned addItem = 0;
-    const auto fail = [&](const char* reason) {
-        addWhy = reason;
-        return false;
-    };
-    auto add = [&](std::int64_t item, int count) {
-        addItem = static_cast<unsigned>(item);
-        if (item < 0 || item > 0xFFFF || count <= 0 || count > online_inventory::kMaxCount) return fail("a starting item's count is out of range");
-        const auto raw = static_cast<std::uint32_t>(item);
-        const auto make = MakeItemId(raw);
-        const auto table = ItemRecord(make);
-        if (RecordItemId(raw) != raw || !table) return fail("a starting item the game has no record for");
-        if (IsWeaponRecord(table, make)) {
-            // A supply perk's gun: one fresh gun with a full magazine (the grant's count is the number of guns: one).
-            const int magazine = WeaponForItem(raw) ? ReadOr<std::int32_t>(table + 8, 0) : 0;
-            if (magazine < 1 || magazine > online_inventory::kMaxCount) return fail("a starting gun the mod does not know");
-            additions.push_back({static_cast<std::uint16_t>(raw), static_cast<std::uint16_t>(magazine), true});
-            RM_LOGI("online startup: seat %d starts with %04X too (a fresh gun, %d rounds)", seat, raw, magazine);
-        } else {
-            additions.push_back({static_cast<std::uint16_t>(raw), static_cast<std::uint16_t>(count)});
-        }
-        if (additions.size() > online_inventory::kCells) return fail("more starting items than cells");
-        return true;
-    };
-    for (const auto& item : loadout->items) {
-        if (item.game_item >= 0 && !add(item.game_item, item.count)) return refuse(addWhy, addItem);
-    }
-    if (grants) {
-        if (!grants->revision) return refuse("its item grants have no revision");
-        for (const auto& item : grants->items) if (!add(item.game_item, item.count)) return refuse(addWhy, addItem);
-    }
-    OnlineStartingGridRules rules{&provisionalView, held->item, ammo};
-    const char* why = nullptr;
-    std::uint16_t whyItem = 0;
-    auto layout = online_inventory::MakeStartingLayout(current, additions, KeepOnlineStartingItem,
-                                                      OnlineStartingItemCapacity, &rules, &why, &whyItem);
-    if (!layout) return refuse(why ? why : "no layout", whyItem);
-    return layout;
+    for (const auto& line : plan.lines) RM_LOGI("online startup: %s", line.c_str());
+    if (!plan.grid) RM_LOGW("online startup: %s", plan.log.c_str());
+    return plan;
 }
 
 // Models guest max stack sizes only as a preliminary proposal using the host's
@@ -293,24 +218,32 @@ void SetOnlineStartingGridCallbacks(online_startup::Callbacks& callbacks, std::u
             return std::nullopt;
         }
         OnlineInventoryLocalView local;
-        if (!ReadOnlineInventoryLocal(player, local) || local.cells != host) {
-            RM_LOGW("online startup: the host's grid changed while the starting inventories were planned");
+        if (!ReadOnlineInventoryLocal(player, local)) {
+            RM_LOGW("online startup: the host's grid could not be read while the starting inventories were planned");
             return std::nullopt;
         }
+        // The start's repair (the Online: The Next Level workshop, N4 "repair", 2026-12-10): a grid that changed since it was
+        // read is planned as it is now, and a seat whose start cannot be laid out starts with its own Mercenaries grid, said
+        // in the log (and to the host's player), instead of the start stopping.
+        if (local.cells != host) RM_LOGW("online start repair: the host's grid changed while the starts were planned; planned as it is now");
         const auto provisionalGuest = ProvisionalOnlineGuestView(guest);
-        const auto hostTarget = PlanOnlineStartingSeat(session, 0, host, hostGrants, local);
-        const auto guestTarget = PlanOnlineStartingSeat(session, 1, guest, guestGrants, provisionalGuest);
-        if (!hostTarget || !guestTarget) return std::nullopt;
-        OnlineInventoryRulesContext localRules{&local};
-        const auto plan = online_inventory::PlanInventory(local.cells, *hostTarget, true, true, OnlineInventoryLocalRule, &localRules);
-        if (!plan.ok()) {
-            RM_LOGW("online startup: host inventory plan refused (code=%d)", static_cast<int>(plan.error));
-            return std::nullopt;
+        const auto hostPlan = PlanOnlineStartingSeat(session, 0, local.cells, hostGrants, local);
+        const auto guestPlan = PlanOnlineStartingSeat(session, 1, guest, guestGrants, provisionalGuest);
+        if (!hostPlan.grid) {
+            RM_LOGW("online start repair: seat 0 starts with its own Mercenaries grid (%s)", hostPlan.why.c_str());
+            g->toasts.Push("Your starting kit could not be laid out (" + hostPlan.why + "): you start with your Mercenaries items.", 8.0);
         }
+        if (!guestPlan.grid) RM_LOGW("online start repair: seat 1 starts with its own Mercenaries grid (%s)", guestPlan.why.c_str());
+        const auto hostTarget = hostPlan.grid.value_or(local.cells);
+        const auto guestTarget = guestPlan.grid.value_or(guest);
+        // The host's own apply checks its plan, its clears and its slots' sizes again, and repairs a refusal there.
+        OnlineInventoryRulesContext localRules{&local};
+        const auto plan = online_inventory::PlanInventory(local.cells, hostTarget, true, true, OnlineInventoryLocalRule, &localRules);
+        if (!plan.ok()) RM_LOGW("online startup: host inventory plan refused (code=%d); its apply repairs it", static_cast<int>(plan.error));
         {  // the start each seat gets, its stacks as big as a slot the game makes now (NewSlotStackMax)
             std::string cells[2];
             for (int s = 0; s < 2; ++s) {
-                const auto& grid = s == 0 ? *hostTarget : *guestTarget;
+                const auto& grid = s == 0 ? hostTarget : guestTarget;
                 for (std::size_t i = 0; i < grid.size(); ++i) {
                     if (!grid[i].item) continue;
                     char one[24];
@@ -322,21 +255,13 @@ void SetOnlineStartingGridCallbacks(online_startup::Callbacks& callbacks, std::u
             RM_LOGI("online startup: the starts: seat 0%s; seat 1%s", cells[0].c_str(), cells[1].c_str());
         }
         if (!guard(guardContext, epoch, 1, generation, player)) return std::nullopt;
-        for (std::size_t i = 0; i < plan.count; ++i) {
-            const auto& op = plan.operations[i];
-            if (op.kind == online_inventory::OperationKind::Clear && !engine::Caps().slotClear) {
-                RM_LOGW("online startup: host inventory plan refused: the native clear is unavailable");
-                return std::nullopt;
-            }
-            if (op.kind == online_inventory::OperationKind::Update &&
-                (local.maxima[op.cell] < 0 || op.desired.count > local.maxima[op.cell])) {
-                RM_LOGW("online startup: host inventory plan refused: cell %u's %04X x%u is over its size %d",
-                        static_cast<unsigned>(op.cell), static_cast<unsigned>(op.desired.item), static_cast<unsigned>(op.desired.count),
-                        local.maxima[op.cell]);
-                return std::nullopt;
-            }
-        }
-        return online_startup::Targets{*hostTarget, *guestTarget};
+        return online_startup::Targets{hostTarget, guestTarget};
+    };
+    callbacks.settleOwn = [=](const online_inventory::Inventory& held,
+                              const online_inventory::Inventory& wanted) -> std::optional<online_inventory::Inventory> {
+        const auto player = engine::LocalPlayer();
+        if (!guard || !player || !guard(guardContext, epoch, 1, generation, player)) return std::nullopt;
+        return SettleOnlineStartingBag(held, wanted);
     };
     callbacks.applyOwn = [=](const online_inventory::Inventory& target, std::uint64_t incomingEpoch,
                               std::uint32_t revision) {

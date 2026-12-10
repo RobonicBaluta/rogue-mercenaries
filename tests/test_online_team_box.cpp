@@ -8,6 +8,7 @@
 #include "../adapters/re5/src/online_intermission_run.h"
 #include "../adapters/re5/src/online_run_session.h"
 #include "../adapters/re5/src/online_shop_organizer.h"
+#include "../adapters/re5/src/online_stage_reward_inventory.h"
 #include "test_support.h"
 
 using namespace rm;
@@ -297,4 +298,51 @@ TEST_CASE("ORGANIZE offers PUT IN TEAM BOX for a picked consumable and lists the
     CHECK(screen.items[static_cast<std::size_t>(organizer.BoxIndex())].key == "box:empty");
     CHECK(screen.items[static_cast<std::size_t>(organizer.BoxIndex())].locked);
     CHECK(organizer.Decide(organizer.BoxIndex()).outcome == nativemenu::Outcome::Denied);
+}
+
+// The 9 Dec tester logs (lobby 243750444682252): the guest put its only Flash Rounds (020F x6) in the box, then its nine Takes
+// of them were refused as "There is no room for it in your inventory." with cells free: the grid's item rule knew only what
+// the grid held and loadouts.json's equipment, and the launcher's other rounds and the herbs are in its values.
+TEST_CASE("What the team box takes from the run's content comes back out: the launcher's Flash Rounds too", "[online][online_box]") {
+    const auto loaded = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(loaded.ok());
+    const LoadoutConfig& loadouts = loaded.content->loadouts();
+    CHECK(im::TeamBoxGivesBack(loadouts, 0x020F));
+    // Every consumable the content names, in its equipment or its values (the box takes each one).
+    int named = 0;
+    for (const auto& item : loadouts.equipment)
+        if (inv::ShopConsumable(item.game_item)) {
+            ++named;
+            CHECK(im::TeamBoxGivesBack(loadouts, static_cast<std::uint16_t>(item.game_item)));
+        }
+    for (const auto& value : loadouts.values)
+        if (inv::ShopConsumable(value.game_item)) {
+            ++named;
+            CHECK(im::TeamBoxGivesBack(loadouts, static_cast<std::uint16_t>(value.game_item)));
+        }
+    CHECK(named >= 20);
+    for (const std::uint16_t id : std::initializer_list<std::uint16_t>{0x0207, 0x0208, 0x020E, 0x0210, 0x0301, 0x0302, 0x0307})
+        CHECK(im::TeamBoxGivesBack(loadouts, id));
+    // Nothing the box refuses: a gun stays with its owner's run, an egg is no consumable of the box's.
+    CHECK_FALSE(im::TeamBoxGivesBack(loadouts, 0x0102));
+    CHECK_FALSE(im::TeamBoxGivesBack(loadouts, 0x0136));
+
+    // The Take as the guest's grid planned it: 0202 x90 back in cell 1, the herb moved to cell 2, cells 3 and 8 free. The
+    // capacity is the rule's for an item the grid does not hold (a new slot's 12 rounds), 0 for an item it does not know.
+    inv::Inventory grid{};
+    grid[0] = {0x0109, 12, 0, 0, true};
+    grid[1] = {0x0202, 90, 0, 0, false};
+    grid[2] = {0x0119, 6, 0, 0, false};
+    grid[4] = {0x0106, 2, 0, 0, false};
+    grid[5] = {0x0304, 1, 0, 0, false};
+    grid[6] = {0x0201, 30, 0, 0, false};
+    grid[7] = {0x0305, 1, 0, 0, false};
+    const auto capacity = [](void* context, std::uint16_t id) -> std::uint16_t {
+        return im::TeamBoxGivesBack(*static_cast<const LoadoutConfig*>(context), id) ? std::uint16_t{12} : std::uint16_t{0};
+    };
+    const auto plan = rmre5::online_stage::PlanRewardGrid(grid, {{0x020F, 6, "team_box"}}, capacity,
+                                                          const_cast<LoadoutConfig*>(&loadouts));
+    REQUIRE(plan);
+    CHECK(plan->target[3] == inv::Cell{0x020F, 6, 0, 0, false});
+    CHECK(plan->overflowCounts == std::vector<int>{0});
 }

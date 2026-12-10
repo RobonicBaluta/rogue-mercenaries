@@ -108,18 +108,41 @@ struct Settings {
     // The map editor (F8 in an arena, MAP EDITOR in the mod menu): adapter.json "map_editor".
     bool mapEditor = false;
     // M11b B7 (2026-11-29): online, the director may spawn every regular class of the online maps' rosters (not only the
-    // Town Majini, the one verified on two machines): adapter.json "online_more_enemies", on the host. Off by default.
-    bool onlineMoreEnemies = false;
+    // Town Majini), and the routes take in the campaign areas whose enemies are other classes. On for every host since
+    // 2026-12-09 (the user saw executioners, the chainsaw Majini and elites online in the test builds: "More enemy types
+    // online by default"); adapter.json "online_more_enemies": false keeps the host's online runs to the Town Majini.
+    bool onlineMoreEnemies = true;
+    // M11b B8: real bosses at the online boss arenas, champion fights where a boss can't fight online yet (Settings::
+    // onlineBosses, read live). Not in public packages until the Bosses online card passes: adapter.json "online_bosses"
+    // (an explicit "online_more_enemies": true, which brought them before 2026-12-09, still does), or a test build's row.
+    bool onlineBosses = false;
+    // Test builds (the user's picks in the Online: What's Next workshop, 2026-12-09, T1 "beta"; test_checks.h): adapter.json
+    // "test_build" (the closed-beta packages; developer_mode counts as one too). There ONLINE CO-OP's TEST BUILD row (kept in
+    // the menu settings, ON by default) gives the host's online runs bosses and champion fights: onlineBosses above is then
+    // adapter.json's own value (onlineBossesConfig, never changed) or that row's ON.
+    bool testBuild = false;
+    bool testBuildOnline = true;
+    bool onlineBossesConfig = false;
+    bool TestBuild() const { return testBuild || developerMode; }
+    // MOD SETTINGS > SEND LOGS (T3 "auto", test builds): AUTO sends every online session's and every crash's logs by
+    // themselves (after the first time's notice); OFF only when SEND LOGS NOW is pressed.
+    bool sendLogsAuto = true;
+    // MOD SETTINGS > TEST GUIDE (the Online: The Next Level workshop, T5 "ingame", test builds): the strip at the top of online
+    // arenas that names the step to look at. ON by default; OFF hides it (the shop's TESTS tab and ONLINE CO-OP > TESTS stay).
+    bool testGuide = true;
     // M11b B6 (2026-11-30): elites and mini-bosses online, once the host's profile opens them (economy.json elites): on by
     // default; adapter.json "online_elites": false keeps them out of the host's online runs.
     bool onlineElites = true;
     // M11b B8, first step (2026-11-29): a boss arena's stage key (506 Wesker, 309 Jill, 103 Uroboros...): its boss loads with
     // every online stage on this machine (set it on both), the host's online test panel can spawn it, and both machines log
     // it every 2 s ("online boss probe:"). adapter.json "online_boss_probe"; -1 (off) by default. Developer use only.
-    // 2026-12-06: with a probe the host's online run fights its boss where the bosses would be (arenas 4, 8, 12), and
-    // developer_mode without the key probes kDeveloperBossProbe (Wesker's Hangar).
-    static constexpr int kDeveloperBossProbe = 506;
+    // 2026-12-06: with a probe the host's online run fights its boss where the bosses would be (arenas 4, 8, 12).
+    // 2026-12-10: developer_mode no longer turns it on by itself (the 9 Dec tester logs): only the key or the F7 panel does.
     int onlineBossProbe = -1;
+    // The host's check of its lobby partner (online_lobby_gate.h, 2026-12-10, the 9 Dec tester logs): its start waits for the
+    // partner's Rogue hello and a partner without one is refused. adapter.json "online_lobby_check": false turns it off, the
+    // way out if the hello is not heard between two PCs that both have the mod.
+    bool onlineLobbyCheck = true;
     // The tester (characters.json tester_only: a Gatling and a rocket launcher that never run out, for
     // trying bosses and maps): listed only with adapter.json "test_character": true.
     bool testCharacter = false;
@@ -175,6 +198,9 @@ struct Settings {
     bool musicOnSaved = false;
     // MOD SETTINGS > TOP RIGHT TEXT (top_right_text.h): toprighttext::kAlways, kMenusOnly (the default) or kHidden.
     int topRightText = toprighttext::kDefault;
+    // MOD SETTINGS > HIT SHAKE (the Uroboros Wesker Oomph workshop, 2026-12-10, "an off switch in MOD SETTINGS"): his Uroboros
+    // form's big hits shake the camera and flash where they land; off, neither.
+    bool hitShake = true;
     // The mod's own effects (rm/effects.h, effects_pack.h): <data>\\generated\\rmEffects.arc built from
     // the game's archives at start and loaded with a run's. Off: the game's own looks only.
     bool customEffects = true;

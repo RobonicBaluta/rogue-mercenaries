@@ -86,7 +86,7 @@ DWORD StartMod() {
         RM_LOGW("%s", settingsError.c_str());
     }
 
-    InstallCrashDiagnostics();
+    InstallCrashDiagnostics(paths.logDir);
     StartHangWatchdog(settings.developerMode);
     if (settings.muteAudio || std::filesystem::exists(paths.dataDir / L"dev_muted.flag")) {
         // Own thread so the mute lands before the intro starts playing.

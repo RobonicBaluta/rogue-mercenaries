@@ -9,6 +9,10 @@ near it (before a word's start, after a word's end), with a 5 ms fade in, a 25 m
 Runs with the Demucs environment (torch, demucs, numpy, soundfile; the model weights download into TORCH_HOME once):
 
     E:\\Tools\\demucs-venv\\Scripts\\python scripts\\wesker_calls\\make_calls.py "<game folder>" build\\style_calls
+
+Names after the folders make only those (the radio lines need no Demucs: any Python with numpy and soundfile):
+
+    python scripts\\wesker_calls\\make_calls.py "<game folder>" build\\style_calls uroboros_transform uroboros_end
 """
 import os
 import sys
@@ -28,6 +32,12 @@ CALLS = [
     ("A", r"bgm\oto\event\s504_ev00.sngw", (118.0, 126.0), 121.94, 122.65, 0.05, "Arrogant even until the end. (Spencer's death)"),
     ("S", r"bgm\oto\event\s507ev9000.sngw", (36.0, 46.0), 43.17, 44.45, 0.10,
      "Uroboros will be released into the atmosphere, ensuring complete global saturation. (the bomber)"),
+    # His Uroboros form's lines (the Uroboros Wesker Oomph workshop, 2026-12-10, "his voice": a line as he transforms and as
+    # it ends; style_voice.cpp's sounds\uroboros\transform.wav and end.wav, packaged from these two). The volcano fight's
+    # radio lines (stage 5 messages 876 and 896), his voice alone.
+    ("uroboros_transform", r"bgm\oto\radio_voice\s508_76_Wesker.sngw", None, 0.0, None, 0.0,
+     "The human race requires judgment. (the volcano fight)"),
+    ("uroboros_end", r"bgm\oto\radio_voice\s508_96_Wesker.sngw", None, 0.0, None, 0.0, "This isn't over! (the volcano fight)"),
 ]
 
 
@@ -73,10 +83,12 @@ def trim(x, rate, floor_db=-45.0):
 
 
 def main():
-    game, out = sys.argv[1], sys.argv[2]
+    game, out, only = sys.argv[1], sys.argv[2], set(sys.argv[3:])
     sound = os.path.join(game, "nativePC_MT", "sound")
     os.makedirs(out, exist_ok=True)
     for letter, rel, window, start, end, search, line in CALLS:
+        if only and letter not in only:
+            continue
         audio, rate = sf.read(os.path.join(sound, rel), dtype="float32", always_2d=True)
         if window is not None:  # a cutscene: its centre channel's window, the voice separated
             if audio.shape[1] != 6:

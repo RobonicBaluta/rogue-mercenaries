@@ -1,3 +1,11 @@
+// "?" stops online (2026-12-09, the Online: What's Next workshop, q-stops "next", N3 "vote"): stops passed since the last
+// arena (each counts as its layer's arena: ContinueOnlineArena adds them), and solo's hand-over (mod.cpp).
+int g_onlineStopArenas = 0;
+int TakeAmmo(std::uint32_t ammo, int want);
+// The test guide sees each view this machine shows (test_guide.inc: the "?" stops' proofs, the Online: The Next Level
+// workshop, T6 "desk").
+void TestGuideSawView(const online_intermission::View& view, bool host);
+
 // The native session remains live after clear. Each device owns its inventory;
 // the existing Rogue HostSession owns the commands, supplies and route result.
 class OnlineStageIntermission {
@@ -7,7 +15,28 @@ public:
                             online_run::HostSession* session, int loadedStage, online_intermission::OwnerHeals& heals,
                             std::uint64_t run)
         : epoch_(epoch), run_(run), local_(local), session_(session), loadedStage_(loadedStage),
-          inventory_(epoch, generation, local, peer, session != nullptr), heals_(heals) {}
+          inventory_(epoch, generation, local, peer, session != nullptr), heals_(heals) {
+        // Stops passed count at the next arena (ContinueOnlineArena), which comes before any intermission after it: one left
+        // here is an ended run's.
+        g_onlineStopArenas = 0;
+        // The online pool's stops left out, said once on each machine (from its own content: the same on both).
+        static bool told = false;
+        if (!told && g && g->content) {
+            told = true;
+            std::vector<std::pair<std::string, std::string>> out;
+            const auto pool = rm::OnlineStops(*g->content, g->content->stops(), &out);
+            RM_LOGI("online stop: %zu of %zu stops can come up online", pool.stops.size(), g->content->stops().stops.size());
+            for (const auto& [id, why] : out) RM_LOGI("online stop: \"%s\" left out online: %s", id.c_str(), why.c_str());
+        }
+    }
+    ~OnlineStageIntermission() {
+        // A player left at the stop (M11b B9): the run goes on later from its last save, before the arena ahead of the stop;
+        // the same stop comes back with the same choices and the same roll (its own streams).
+        if (lastPhase_ == online_intermission::Phase::Stop) {
+            if (session_) session_->StopVoteAbandoned();
+            RM_LOGI("online stop: left at the stop before it was settled; the votes are dropped (a continued run meets it again)");
+        }
+    }
 
     bool Tick(double now, const std::array<bool, 2>& ready) {
         if (!armed_) {
@@ -60,6 +89,7 @@ private:
         std::uint32_t grant = 0;
         std::int64_t price = 0;  // what the shared wallet paid (refunded if the delivery is dropped)
         bool box = false;        // taken out of the team box (back in it if the delivery is dropped)
+        bool stop = false;       // an item from a "?" stop (2026-12-09): no request; a drop goes to the box or the Naira
     };
 
     bool TickHost(double now) {
@@ -67,6 +97,11 @@ private:
             auto& purchase = purchases_[seat];
             if (!purchase) continue;
             const auto state = inventory_.Poll(seat);
+            if (purchase->stop) {
+                if (!ServiceStopDelivery(seat, *purchase, state)) return false;
+                if (state != online_stage::Delivery::Pending) purchase.reset();
+                continue;
+            }
             if (state == online_stage::Delivery::Failed) {
                 // M11b A2: a dropped delivery gives its price back (a take from the team box goes back in it) and the shop goes on.
                 if (!inventory_.TakeDropped(seat) || !(purchase->box ? ReturnToBox(seat, *purchase) : Refund(seat, *purchase))) return false;
@@ -79,6 +114,9 @@ private:
                 purchase.reset();
             }
         }
+        // What a stop gives each player, one item at a time (2026-12-09).
+        for (int seat = 0; seat < 2; ++seat)
+            if (ready_[seat] && !purchases_[seat] && !StartStopDelivery(seat)) return false;
         if (dirty_ && !BuildViews(now)) return false;
         const auto local = g_onlineStageUiHost.ViewModel().PendingIntermissionAction();
         const auto guest = netprobe::LatestIntermissionAction();
@@ -117,11 +155,12 @@ private:
                 return entry.kind == action->kind && entry.choice == action->choice;
             });
             bool doesNotFit = false;
-            const auto grid = row == end ? std::nullopt : inventory_.GuestPurchaseGrid(action->request, *row, doesNotFit);
+            const char* refused = nullptr;
+            const auto grid = row == end ? std::nullopt : inventory_.GuestPurchaseGrid(action->request, *row, doesNotFit, &refused);
             if (!grid) {
                 if (g_onlineStageUiHost.ViewModel().DeclineUnsentPurchase(action->request, doesNotFit)) {
-                    RM_LOGW("online shop: guest request %u not sent (%s); funds unchanged", action->request,
-                            doesNotFit ? "item does not fit" : "inventory or offer unavailable");
+                    RM_LOGW("online shop: guest request %u not sent (%s%s%s); funds unchanged", action->request,
+                            doesNotFit ? "item does not fit" : "inventory or offer unavailable", refused ? ": " : "", refused ? refused : "");
                     g_onlineStageUiHost.RequestRefresh();
                 }
                 return true;
@@ -135,18 +174,33 @@ private:
             const auto end = incoming->box.begin() + incoming->boxCount;
             const auto entry = std::find_if(incoming->box.begin(), end, [&](const auto& e) { return e.id == action->choice; });
             bool doesNotFit = false;
+            const char* refused = nullptr;
             std::optional<online_inventory::Inventory> grid;
             if (entry != end) {
                 online_intermission::Row row;
                 row.gameItem = entry->item;
                 row.quantity = entry->count;
-                grid = inventory_.GuestPurchaseGrid(action->request, row, doesNotFit);
+                grid = inventory_.GuestPurchaseGrid(action->request, row, doesNotFit, &refused);
             }
             if (!grid) {
                 const char* why = entry == end ? "Your partner took it first." : doesNotFit ? "There is no room for it in your inventory."
                                                                                             : "Your inventory could not be read. Try again.";
                 if (g_onlineStageUiHost.ViewModel().DeclineUnsentTake(action->request, why)) {
                     RM_LOGW("online box: guest request %u not sent (%s)", action->request, why);
+                    if (entry != end && refused) {
+                        // Which check said no, and the cells it was planned against (2026-12-09: "no room" with cells free).
+                        std::string cells;
+                        if (const auto own = inventory_.OwnGrid()) {
+                            for (std::size_t i = 0; i < own->size(); ++i) {
+                                char one[24];
+                                std::snprintf(one, sizeof one, " C%u:%04Xx%u", static_cast<unsigned>(i), static_cast<unsigned>((*own)[i].item),
+                                              static_cast<unsigned>((*own)[i].count));
+                                cells += one;
+                            }
+                        } else cells = " (not read)";
+                        RM_LOGW("online box: entry %u (%04X x%u) refused: %s; the grid:%s", static_cast<unsigned>(entry->id),
+                                static_cast<unsigned>(entry->item), static_cast<unsigned>(entry->count), refused, cells.c_str());
+                    }
                     g_onlineStageUiHost.RequestRefresh();
                 }
                 return true;
@@ -154,10 +208,214 @@ private:
             action->inventoryRevision = action->request;
             action->buyerGrid = *grid;
         }
+        if (action->kind == online_intermission::Kind::VoteStop || action->kind == online_intermission::Kind::PickStop) {
+            // A stop's vote or pick (2026-12-09): sent with this grid (the base of what the stop delivers here); a choice
+            // that hands an item over is voted only while this player holds one.
+            const auto grid = inventory_.GuestGrid(action->request);
+            const auto end = incoming->rows.begin() + incoming->count;
+            const auto row = std::find_if(incoming->rows.begin(), end, [&](const auto& r) { return r.kind == action->kind && r.choice == action->choice; });
+            const bool holds = action->kind != online_intermission::Kind::VoteStop || row == end || !row->gameItem ||
+                               (grid && Holds(*grid, row->gameItem));
+            if (!grid || !holds) {
+                if (g_onlineStageUiHost.ViewModel().DeclineUnsentStop(action->request)) {
+                    const std::string why = !grid ? "Your inventory could not be read. Try again." : "You do not hold what that choice hands over.";
+                    RM_LOGW("online stop: my request %u not sent (%s)", action->request, why.c_str());
+                    g->toasts.Push(why);
+                    g_onlineStageUiHost.RequestRefresh();
+                }
+                return true;
+            }
+            action->inventoryRevision = action->request;
+            action->buyerGrid = *grid;
+            if (sentStop_ != action->request) {
+                sentStop_ = action->request;
+                RM_LOGI("online stop: my %s for choice %u \"%s\" sent", action->kind == online_intermission::Kind::VoteStop ? "vote" : "pick",
+                        static_cast<unsigned>(action->choice) + 1, row == end ? "?" : row->title.c_str());
+            }
+        }
         if (TakesFromCell(action->kind) && !OwnCellStillThere(*action)) return true;
         nextSend_ = now + 1.0;
         netprobe::SendIntermissionAction(*action);
         return true;
+    }
+
+    static bool Holds(const online_inventory::Inventory& grid, std::uint16_t item) {
+        return std::any_of(grid.begin(), grid.end(), [&](const auto& c) { return c.item == item && c.count > 0; });
+    }
+
+    // ---- "?" stops online (2026-12-09, the Online: What's Next workshop, q-stops "next", N3 "vote") -----------------------
+
+    // A seat's vote or pick: the host's session takes it (both votes in, the stop settles once).
+    bool ApplyStop(int seat, const online_intermission::Action& action) {
+        using namespace online_intermission;
+        // The row still offered (the partner's vote changes the view's revision, not the choices).
+        const auto& view = views_[seat];
+        const bool offered = view.epoch == action.epoch && action.request > view.acknowledged && view.count <= view.rows.size() &&
+            (view.phase == Phase::Stop || view.phase == Phase::Pick) &&
+            std::any_of(view.rows.begin(), view.rows.begin() + view.count,
+                        [&](const Row& row) { return row.enabled && row.kind == action.kind && row.choice == action.choice; });
+        if (!offered) {
+            Finish(seat, action.request, false, "That choice changed. Select it again.");
+            return true;
+        }
+        const auto* run = session_->controller();
+        const auto* stop = run ? run->CurrentStop() : nullptr;
+        bool holds = false;
+        std::string label;
+        if (action.kind == Kind::VoteStop && stop && action.choice < stop->choices.size()) {
+            const auto& c = stop->choices[action.choice];
+            label = c.label;
+            if (c.needs_item > 0 && c.needs_item <= UINT16_MAX) {
+                holds = seat == 0 ? GridHolds(static_cast<std::uint32_t>(c.needs_item)) : Holds(action.buyerGrid, static_cast<std::uint16_t>(c.needs_item));
+                if (!holds) {
+                    Finish(seat, action.request, false, "You need " + c.needs_item_name + " for that choice.");
+                    return true;
+                }
+            }
+        }
+        if (action.kind == Kind::PickStop)
+            for (std::size_t i = 0; i < views_[seat].count; ++i)
+                if (views_[seat].rows[i].kind == action.kind && views_[seat].rows[i].choice == action.choice) label = views_[seat].rows[i].title;
+        // The guest's grid: the base of what the stop delivers to it (its own GuestGrid keeps the same one).
+        if (seat == 1) {
+            stopGrid_ = action.buyerGrid;
+            stopGridRevision_ = action.inventoryRevision;
+        }
+        const auto revision = session_->NextCommandRevision(seat);
+        if (!revision) return false;
+        const auto settledBefore = session_->LastStop() ? session_->LastStop()->serial : 0u;
+        const auto result = session_->ApplyCommand({seat, *revision, CommandFor(action.kind), action.choice, holds});
+        if (!result.status.ok()) {
+            RM_LOGW("online stop: seat=%d's %s %u refused: %s", seat, action.kind == Kind::VoteStop ? "vote" : "pick",
+                    static_cast<unsigned>(action.choice) + 1, result.status.message.c_str());
+            Finish(seat, action.request, false, result.status.message);
+            return true;
+        }
+        Finish(seat, action.request, true, {});
+        if (action.kind == Kind::PickStop) {
+            RM_LOGI("online stop: seat=%d picks %u \"%s\" (its own)", seat, static_cast<unsigned>(action.choice) + 1, label.c_str());
+            return true;
+        }
+        RM_LOGI("online stop: seat=%d votes choice %u \"%s\"%s", seat, static_cast<unsigned>(action.choice) + 1, label.c_str(),
+                holds ? " (holds its item)" : "");
+        const auto& last = session_->LastStop();
+        if (last && last->serial != settledBefore) Settled(*last);
+        return true;
+    }
+
+    // The stop settled on the host: said in the log, and each player's ammo for their own guns queued (from their grids).
+    void Settled(const online_run::HostSession::StopRecord& s) {
+        const auto* stop = session_->controller()->Stops().Find(s.id);
+        const std::string title = stop ? stop->title : s.id;
+        const std::string label = stop && s.choice >= 0 && static_cast<std::size_t>(s.choice) < stop->choices.size() ? stop->choices[s.choice].label : "?";
+        const double chance = stop && s.choice >= 0 && static_cast<std::size_t>(s.choice) < stop->choices.size() ? stop->choices[s.choice].chance : 1.0;
+        RM_LOGI("online stop: \"%s\" settled: P1 voted %d, P2 voted %d (%s), choice %d \"%s\" goes; %s", title.c_str(), s.votes[0] + 1,
+                s.votes[1] + 1, s.drawn ? "split, drawn at random" : "agreed", s.choice + 1, label.c_str(),
+                chance >= 0.999 ? "sure" : s.won ? "lucky" : "no luck");
+        RM_LOGI("online stop: outcome \"%s\"; %s", s.result.c_str(), s.split.c_str());
+        for (int seat = 0; seat < 2; ++seat) {
+            std::string gained;
+            for (const auto& name : s.gained[static_cast<std::size_t>(seat)]) gained += (gained.empty() ? "" : ", ") + name;
+            if (!gained.empty()) RM_LOGI("online stop: seat=%d gains %s", seat, gained.c_str());
+            if (!s.ammo.empty()) QueueStopAmmo(seat, s.ammo);
+            if (s.items[static_cast<std::size_t>(seat)])
+                RM_LOGI("online stop: seat=%d gets %zu item(s), delivered one at a time", seat, s.items[static_cast<std::size_t>(seat)]);
+        }
+        if (s.takeItem > 0)
+            RM_LOGI("online stop: seat=%d hands over %04X %s", s.giver, static_cast<unsigned>(s.takeItem),
+                    GridItemName(static_cast<std::uint32_t>(s.takeItem)).c_str());
+        dirty_ = true;
+    }
+
+    // Ammo for each gun the seat carries (or the one in its hands), a box each as solo's (the shop's bundle, else ten).
+    void QueueStopAmmo(int seat, const std::string& kind) {
+        const auto grid = seat == 0 ? inventory_.OwnGrid() : (stopGridRevision_ ? std::optional{stopGrid_} : std::nullopt);
+        if (!grid) {
+            RM_LOGW("online stop: seat=%d's grid is unknown; no ammo from the stop", seat);
+            return;
+        }
+        std::vector<std::uint32_t> ammo;
+        for (const auto& cell : *grid) {
+            if (!cell.item || (kind == "ammo_in_hand" && !cell.equipped)) continue;
+            const std::uint32_t a = AmmoItemForGun(cell.item);
+            if (a && std::find(ammo.begin(), ammo.end(), a) == ammo.end()) ammo.push_back(a);
+        }
+        for (const std::uint32_t a : ammo) {
+            int bundle = 10;
+            for (const rm::EquipmentDef& e : g->content->loadouts().equipment)
+                if (e.game_item == static_cast<std::int64_t>(a) && e.bundle > 0) { bundle = e.bundle; break; }
+            if (session_->QueueStopGrant(seat, rm::ItemGrant{static_cast<std::int64_t>(a), bundle, "stop"}))
+                RM_LOGI("online stop: seat=%d gets %d of %04X %s (%s)", seat, bundle, a, GridItemName(a).c_str(), kind.c_str());
+        }
+        if (ammo.empty()) RM_LOGI("online stop: seat=%d: %s, but no gun of theirs takes ammo", seat, kind.c_str());
+    }
+
+    // The seat's next item from the stop on its way (planned against its grid: the host's own now, the guest's as its vote
+    // or pick sent it). One that cannot even start goes to the team box or the Naira at once.
+    bool StartStopDelivery(int seat) {
+        const auto batch = session_->NextStopGrant(seat);
+        if (!batch) return true;
+        online_intermission::Action base{};
+        base.epoch = epoch_;
+        if (seat == 1) {
+            base.inventoryRevision = stopGridRevision_;
+            base.buyerGrid = stopGrid_;
+        }
+        const Purchase delivery{0, batch->revision, 0, false, true};
+        if ((seat == 1 && !stopGridRevision_) || !inventory_.CanPurchase(seat, base, batch->items.front()) ||
+            !inventory_.Begin(seat, base.inventoryRevision, *batch))
+            return DropStop(seat, delivery, "it does not fit");
+        purchases_[seat] = delivery;
+        dirty_ = true;
+        return true;
+    }
+    bool ServiceStopDelivery(int seat, const Purchase& delivery, online_stage::Delivery state) {
+        if (state == online_stage::Delivery::Failed) {
+            if (!inventory_.TakeDropped(seat)) return false;  // the exchange itself was lost
+            return DropStop(seat, delivery, "its delivery was dropped");
+        }
+        if (state == online_stage::Delivery::Confirmed) {
+            if (!session_->AcknowledgeGrants(seat, delivery.grant)) return false;
+            RM_LOGI("online stop: seat=%d's item %u delivered", seat, delivery.grant);
+            testproof::Prove("stop_items_each", true, Fmt("seat %d's item %u from the stop delivered (the host's log)", seat, delivery.grant));
+            dirty_ = true;
+        }
+        return true;
+    }
+    bool DropStop(int seat, const Purchase& delivery, const char* why) {
+        const auto went = session_->DropStopGrant(seat, delivery.grant);
+        if (!went) return false;
+        RM_LOGI("online stop: seat=%d's item %u not delivered (%s): to %s", seat, delivery.grant, why, went->c_str());
+        if (seat == 0) g->toasts.Push("No room: to " + *went);
+        dirty_ = true;
+        return true;
+    }
+
+    // What the settled stop does on this machine, once (by its serial): this player's health back or lost, the item it
+    // hands over; the run's arena numbers count the stop.
+    void ApplyLocalStop(const online_intermission::View& view) {
+        const auto& s = view.stop;
+        ++g_onlineStopArenas;
+        const auto player = engine::LocalPlayer();
+        const auto hp = player ? engine::ReadHp(player) : std::nullopt;
+        if (hp && hp->max > 0 && (s.hurt || s.heal)) {
+            int left = hp->hp;
+            if (s.heal) left = std::min(hp->max, left + static_cast<int>(std::lround(s.heal / 100.0 * hp->max)));
+            if (s.hurt) left = std::max(1, left - static_cast<int>(std::lround(s.hurt / 100.0 * hp->max)));
+            if (left != hp->hp && engine::WriteHp(player, left))
+                RM_LOGI("online stop: health %d -> %d (%s)", hp->hp, left, s.hurt ? "hurt" : "healed");
+        }
+        if (s.takeItem) {
+            const int taken = TakeAmmo(s.takeItem, 1);
+            RM_LOGI("online stop: %04X %s handed over (%d)", static_cast<unsigned>(s.takeItem), GridItemName(s.takeItem).c_str(), taken);
+        }
+        const auto* stop = g->content && s.index <= g->content->stops().stops.size() ? &g->content->stops().stops[s.index - 1u] : nullptr;
+        const auto* choice = stop && s.chosen <= stop->choices.size() ? &stop->choices[s.chosen - 1u] : nullptr;
+        RM_LOGI("online stop: %s settled on choice %u \"%s\" (P1 %u, P2 %u: %s; %s)", session_ ? "host" : "guest",
+                static_cast<unsigned>(s.chosen), choice ? choice->label.c_str() : "?", static_cast<unsigned>(s.votes[0]),
+                static_cast<unsigned>(s.votes[1]), (s.flags & online_intermission::kStopDrawn) ? "split, drawn at random" : "agreed",
+                (s.flags & online_intermission::kStopWon) ? "won" : "lost");
+        if (choice) g->toasts.Push((s.flags & online_intermission::kStopDrawn) ? "Drawn at random: " + choice->label : "Both players chose: " + choice->label);
     }
 
     bool ShowOwnerView(const online_intermission::View& view) {
@@ -165,6 +423,18 @@ private:
         // Capture the pending request before ShowIntermission clears its receipt.
         const auto pending = model.PendingIntermissionAction();
         if (!model.ShowIntermission(epoch_, local_, view)) return false;
+        // "?" stops (2026-12-09): met, said once; settled, done once on this machine.
+        if (view.phase == online_intermission::Phase::Stop && lastPhase_ != online_intermission::Phase::Stop) {
+            const auto* stop = g->content && view.stop.index <= g->content->stops().stops.size() ? &g->content->stops().stops[view.stop.index - 1u] : nullptr;
+            RM_LOGI("online stop: %s meets \"%s\" (%u choices): each choice one vote for both, a split vote drawn", session_ ? "host" : "guest",
+                    stop ? stop->title.c_str() : "?", static_cast<unsigned>(view.count));
+        }
+        lastPhase_ = view.phase;
+        TestGuideSawView(view, session_ != nullptr);
+        if (view.stop.chosen && view.stop.serial != stopApplied_) {
+            stopApplied_ = view.stop.serial;
+            ApplyLocalStop(view);
+        }
         // How the route vote went, once, on both screens (the couch vote's notice).
         if (view.phase == online_intermission::Phase::Chosen && !toldChosen_ && !view.status.empty()) {
             toldChosen_ = true;
@@ -343,6 +613,7 @@ private:
             dirty_ = true;  // the box changed for both players
             return true;
         }
+        if (action.kind == Kind::VoteStop || action.kind == Kind::PickStop) return ApplyStop(seat, action);
         if (!AllowsAction(views_[seat], action, stockSince_[seat])) {
             Finish(seat, action.request, false, "That choice changed. Select it again.");
             return true;
@@ -388,6 +659,12 @@ private:
                         element ? std::string(rm::ElementName(*element)).c_str() : "none",
                         action.choice == kRandomElement ? "random" : "chosen", waiting->evolved ? ", evolved" : "");
                 if (seat == 0 && def) g->toasts.Push(def->name + (action.choice == kRandomElement ? " (random)" : ""));
+            }
+            if (action.kind == Kind::VoteRoute && session_->phase() == rm::Phase::Stop) {
+                // The route vote went to a "?" stop (2026-12-09): no travel; the stop's vote opens on both screens.
+                const auto votes = session_->StopRouteVotes();
+                RM_LOGI("online stop: the route vote went to a \"?\" stop (P1 voted choice %d, P2 choice %d: %s)", votes[0] + 1, votes[1] + 1,
+                        votes[0] == votes[1] ? "agreed" : "split, drawn at random");
             }
             if (action.kind == Kind::VoteRoute && session_->ResolvedRouteVote()) {
                 // Both votes and how they settled (2026-11-30: the user's "host always has last word"; nothing said who chose what).
@@ -445,4 +722,10 @@ private:
     bool toldChosen_ = false;
     std::uint32_t mapRequest_ = 0;
     double nextMapSend_ = 0;
+    // "?" stops (2026-12-09): the guest's grid as its last vote or pick sent it, the stop done here, the last phase shown.
+    online_inventory::Inventory stopGrid_{};
+    std::uint32_t stopGridRevision_ = 0;
+    std::uint16_t stopApplied_ = 0;
+    std::uint32_t sentStop_ = 0;
+    online_intermission::Phase lastPhase_ = online_intermission::Phase::Shop;
 };

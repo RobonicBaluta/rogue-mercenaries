@@ -500,6 +500,8 @@ TEST_CASE("albums: the shipped catalogue is the one set on Rogue Desk", "[music]
     // Comercial Break, Morpholical Ascense and Self-devouring Bio-Weapon added, and albums of Resident Evil 3: Nemesis,
     // Resident Evil and Resident Evil 2, their places, prices and covers set there; shipped in 0.3.6f ("sure"). Each is
     // marked Public on its form: a closed beta has every album either way, a public release those marked (package_release.ps1).
+    // 2026-12-10 (0.3.7e, the user: "also the new music"): Goin' Rogue gained Open Fire (its menu song) and Confort Shoppe (a
+    // second shop song); Patrols Reaper plays in the arenas only.
     std::string error;
     const Catalog c = ParseCatalog(nlohmann::json::parse(rm::test::ReadText(rm::test::ConfigDir() / "music.json")), &error);
     CHECK(error.empty());
@@ -511,7 +513,7 @@ TEST_CASE("albums: the shipped catalogue is the one set on Rogue Desk", "[music]
         std::int64_t price;
         std::size_t songs;
     };
-    const Want want[] = {{"goin-rogue", "Goin' Rogue", "Chelas", 150, 6},
+    const Want want[] = {{"goin-rogue", "Goin' Rogue", "Chelas", 150, 8},
                          {"resident-evil-3-nemesis", "Resident Evil 3: Nemesis", "Saori Maeda, Masami Ueda", 250, 9},
                          {"resident-evil", "Resident Evil", "Masami Ueda", 150, 8},
                          {"resident-evil-2", "Resident Evil 2", "Shusaku Uchiyama, Masami Ueda, Shun Nishigaki", 250, 8}};
@@ -541,8 +543,8 @@ TEST_CASE("albums: the shipped catalogue is the one set on Rogue Desk", "[music]
     const Pools g = pools("goin-rogue");
     CHECK(g.arena == Keys{key("goin-rogue", "patrols-reaper"), key("goin-rogue", "breaking-in"), key("goin-rogue", "granade-burst-tech")});
     CHECK(g.boss == Keys{key("goin-rogue", "morpholical-ascense"), key("goin-rogue", "self-devouring-bio-weapon")});
-    CHECK(g.menu == Keys{key("goin-rogue", "patrols-reaper")});
-    CHECK(g.shop == Keys{key("goin-rogue", "comercial-break")});
+    CHECK(g.menu == Keys{key("goin-rogue", "exodus-1-open-fire")});
+    CHECK(g.shop == Keys{key("goin-rogue", "comercial-break"), key("goin-rogue", "shop-extra-confort-shoppe-vaporwave")});
 
     const char* re3 = "resident-evil-3-nemesis";
     const Pools n = pools(re3);

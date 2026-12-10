@@ -173,6 +173,17 @@ struct SpecialState {
     int arenas_left = 0;         // every_arenas: arenas until it can be used again
     int stacks = 0;              // a transformation's button: the kill stacks it has ...
     int stacks_needed = 0;       // ... and needs
+    // The character's skill (SkinBuild::skill_slot; the Character Skills workshop, 2026-12-10).
+    bool skill = false;
+    std::string charge;          // its charge's kind (SkillCharge::kind; empty: the clock)
+    int charges = 0;             // the counted kinds: the charges it holds ...
+    int charges_max = 0;         // ... and can hold
+    double fill = 0.0;           // the ring: the way to the next charge (0..1), or the clock's
+    int fill_count = 0;          // ... counted (kills, the streak's) ...
+    int fill_need = 0;           // ... of these (the shop's first upgrade lowers it)
+    double chain_left = 0.0;     // a streak's: seconds the next kill has to keep it going
+    int level = 0;               // the shop's upgrades (R7)
+    std::string line;            // the line under its ring (R8): "7 / 10 kills", "44 s", "2 of 3", "64%", "Ready"
 };
 
 struct DamageEvent {
@@ -198,6 +209,8 @@ struct HitContext {
     bool target_frozen = false;
     bool target_poisoned = false;
     bool target_is_boss = false;
+    // Sheva's Scout's Mark (2026-12-10): the target is marked, so the hit is a critical.
+    bool target_marked = false;
     std::optional<int> magazine_left;
 };
 
@@ -316,13 +329,19 @@ struct RunControllerOptions {
     /// are seen on both machines: M11b B8; 2026-11-29, M11b B1: "the run's length chosen online").
     bool bosses = true;
     /// With bosses false: the arenas where a boss would be fought are champion fights (EconomyConfig::Champions, the
-    /// user's pick for online runs until their bosses are seen on both machines).
+    /// user's pick for online runs until their bosses are seen on both machines). With bosses: those where no boss of
+    /// boss_stages is (online, 2026-12-09); offline's route champions are not marked then.
     bool champions = false;
     /// With champions: every champion fight's champion, on any map (the online boss probe, M11b B8, 2026-12-06: a boss
     /// fought where an offline run fights its bosses, through the champion fight's spawn, boss bar and adds, until its own
     /// arena works online). Its hp is a boss's: times the arena's boss multipliers only (not Champions::hp_mult). Unset:
     /// each map's heavyweight (Champions::For).
     std::optional<EconomyConfig::Champions::Class> boss_champion;
+    /// With bosses: the boss arenas this run may fight (maps.json stages; empty: every one). A boss the list leaves out is
+    /// not planned: where it would be fought (its ladder arena, the finale, endless's turn) the run has its other choices,
+    /// and with none left a regular arena, a champion fight with `champions` (online, 2026-12-09, the Online: What's Next
+    /// workshop, q-bosses "first", N1 "own": the bosses not made to work online yet are their arena's champion fight).
+    std::vector<int> boss_stages;
     /// False: no elites, whatever the profile has opened (online, until elites are seen on both machines: M11b B6; the
     /// online combat stops an arena on an elite request).
     bool elites = true;
@@ -467,6 +486,17 @@ public:
     int EnragedBossHealth(double share, double now);
     /// This arena's champion is the run's boss champion (RunControllerOptions::boss_champion), not a map's heavyweight.
     [[nodiscard]] bool BossChampionNow() const { return boss_champion_ && Champion() == boss_champion_.get(); }
+    /// The arena's own boss cannot be fought here (online, 2026-12-09, the Online: What's Next workshop: "a boss the guest's PC
+    /// doesn't see moving within 15 s turns into that arena's champion fight"): the arena becomes a champion fight on the
+    /// same map, its champion the class `champion_class` of EconomyConfig::Champions (its health as a champion fight's at
+    /// this arena), its adds `adds` (the commonest first). The boss's spawn is forgotten without a kill (the adapter
+    /// removes its unit); the arena still clears on one death, and its boss is not beaten. Only while a boss arena of the
+    /// map's own boss runs and nothing of its budget has died.
+    Status BossToChampion(std::string_view champion_class, std::vector<MapEnemy> adds, double now);
+    /// This arena's boss became its champion fight (BossToChampion).
+    [[nodiscard]] bool BossFellBack() const { return boss_fell_back_; }
+    /// A boss arena this run may fight (RunControllerOptions::boss_stages).
+    [[nodiscard]] bool BossAllowed(int map_key) const;
     /// The champion's phase (1 + the add_at shares it fell past) and its phases in all (add_at's count + 1); 0 when no
     /// champion fight runs.
     [[nodiscard]] int ChampionPhase() const;
@@ -728,6 +758,21 @@ public:
     /// The move UseSpecial started on `slot` (`form`: a transformation's move) is over now: its recharge starts.
     void SpecialMoveOver(double now, int slot, bool form);
 
+    // ---- The character skills (configs/skills.json; the Character Skills workshop, 2026-12-10) ----
+    /// The button of the active seat's skill (-1: none) and its shop level (0..2).
+    [[nodiscard]] int SkillSlot() const { return run_.active ? run_.character.build.skill_slot : -1; }
+    [[nodiscard]] int SkillLevel() const;
+    /// How much harder the special on `slot` hits now: 1, or 1 + SkillsConfig::harder once its skill has level 2. The
+    /// adapter scales the move's damage, heal, length or shots by it.
+    [[nodiscard]] double SkillPower(int slot = 0) const;
+    /// An online guest's skill, mirrored from the host's count for its seat (the host counts its kills and the damage
+    /// it takes): charges, the way to the next (`fraction` of what it needs), the shop level and a long clock's seconds
+    /// left. While uses of the guest's own wait for the host (`pending`), its charges and clock stay its own.
+    void MirrorSkill(double now, int charges, double fraction, int level, double long_left, bool pending);
+    /// The host applies an online guest's use of its skill on the guest's seat (the active one): a charge spent, and
+    /// what the skill does in the run (Lucky Break's crits, Assassin's Mark's window). False: nothing to spend.
+    bool HostUsesSkill(double now);
+
     // ---- Charms (CharmDef; the Perk Workshop's picks, 2026-11-24) ----
     /// The adapter's report: the charms (CharmDef ids) the active seat's player carries now.
     void SetCarriedCharms(std::vector<std::string> ids);
@@ -738,11 +783,20 @@ public:
     /// M11b B6 (2026-11-29): a shadow of an online guest's own seat, a run with no profile store that is never ticked:
     /// the arena the host runs is on (`active`, its number `arena`) or over, so the seat's specials can be used; and its
     /// charm stacks are the host's count for that seat (kills and hits count there). NotEligible for a run with a store.
-    Status MirrorOnlineArena(int arena, bool active);
+    /// `now` (>= 0): when its arena ends or another begins, a transformation ends then (as CompleteArena's does).
+    Status MirrorOnlineArena(int arena, bool active, double now = -1.0);
     void MirrorCharmStacks(int stacks);
     /// M11b B6: the active seat's player (an online guest) transformed, or ended it, on its own machine: its stacks are
-    /// `stacks` now and none are gained until `until`.
-    void MirrorTransformation(int stacks, double until);
+    /// `stacks` now and none are gained until `until`. `started` (>= 0): it began then (a transformation, not its end):
+    /// the seat's kills feed the held window as they feed the guest's form (FeedTransformation).
+    void MirrorTransformation(int stacks, double until, double started = -1.0);
+    /// Kills feed the transformation (CharmTransform::kill_seconds, the Uroboros Wesker Oomph workshop, 2026-12-10): `kills`
+    /// more while it lasts and before its end begins add their seconds, up to its longest from its start; a mirrored one
+    /// (an online guest's, on the host) holds the seat's stacks that much longer. The seconds added (0: none).
+    double FeedTransformation(double now, int kills);
+    /// What the transformation's hits are worth this arena (CharmTransform::damage_grows): 1 + the ladder's toughness a step
+    /// from its growth_from_arena on, as the enemies grow; 1 without.
+    [[nodiscard]] double FormDamageScale() const;
     /// A grab is broken at once: the build's own rule, or a carried charm's (at `now`: a transformation's too).
     [[nodiscard]] bool BreaksGrabs() const;
     [[nodiscard]] bool BreaksGrabs(double now) const { return BreaksGrabs() || Transformed(now); }
@@ -765,8 +819,11 @@ public:
     /// attack on the other button while transformed. UseSpecial uses it, and starts the transformation.
     [[nodiscard]] const SkinSpecial& ActiveSpecial(double now, int slot) const;
 
-    /// A perfect dodge's reward (Classic Jill): her next `count` shots crit.
-    void GrantSureCrits(int count);
+    /// A perfect dodge's reward (Classic Jill): her next `count` shots crit; `mult` > 0: they crit for that much
+    /// (Leon's Lucky Break: three times).
+    void GrantSureCrits(int count, double mult = 0.0);
+    /// Ada's Assassin's Mark: until `until` a gun hit kills an enemy (no boss) under `below` of its health.
+    [[nodiscard]] bool Executes(double now) const { return run_.active && now < run_.execute_until; }
     [[nodiscard]] int SureCrits() const { return run_.sure_crits; }
     /// The gun a supply perk gave in place of the starting gun of its kind (SwapStartingWeapon; the
     /// Perk Workshop's "doesn't start with 2 weapons of the same type"): the adapter puts it in the
@@ -835,6 +892,11 @@ public:
     Status ChooseStop(std::size_t index, bool has_item, double now = 0.0);
     /// What the stops asked of the adapter since the last call.
     std::vector<StopRequest> ConsumeStopRequests();
+    /// The stops this run meets: content's, or an online run's own (OnlineStops: the ones whose every choice works between
+    /// two machines; 2026-12-09, the Online: What's Next workshop, q-stops "next").
+    [[nodiscard]] const StopsConfig& Stops() const;
+    /// An online run's stops left out of its pool and why (empty offline).
+    [[nodiscard]] const std::vector<std::pair<std::string, std::string>>& StopsLeftOut() const { return stops_left_out_; }
     /// The current arena's stop changes (rm/stops.h), or null.
     [[nodiscard]] const StopArenaMods* ArenaStopMods() const;
     /// The sum of `field` over the active seat's perks' effects of `kind` (their stacks in): e.g. MaxHealthMult's value.
@@ -1005,6 +1067,9 @@ private:
     std::vector<std::string> ApplyCharacterUnlocks(std::vector<Event>& events);
     /// The active seat's carried charms, as the build defines them.
     [[nodiscard]] std::vector<const CharmDef*> CarriedCharmDefs() const;
+    /// The active seat's transformation (its own, or a mirrored one's held window) over at `now`: its arena ended. Kills
+    /// can stretch it past the arena's last enemy (CharmTransform::kill_seconds), and the next arena must not begin with it.
+    void EndTransformation(double now);
     /// The cooldown record the special button `slot` uses now (ActiveSpecial's).
     [[nodiscard]] const RunState::SpecialUse& UseOf(double now, int slot) const;
     /// A supply perk's gun of the starting gun's kind takes its place, better (StartingGunReplacedBy); the build's own gun of
@@ -1115,6 +1180,17 @@ private:
     bool CreditSupplies(const std::string& tx, std::int64_t amount, std::string_view reason, bool build_mult = true);
     /// A player kill's build effects: a melee-kill stat, a key drop.
     void ApplyBuildKill(const KillEvent& kill, KillOutcome& out);
+    /// The shop's skill upgrade tile (R7) while the seat's skill has a level to go.
+    void AddSkillOffer();
+    /// The active seat's own kill fills its skills' counted charges and shortens a long clock (SkillCharge).
+    void ChargeSkillsOnKill(const KillEvent& kill);
+    /// The damage the active seat's player took fills a hurt charge.
+    void ChargeSkillsOnHurt(double share, double now);
+    /// A skill's charge needed now (kills, or the share of health for hurt), the shop's first upgrade taken off.
+    [[nodiscard]] double SkillNeed(const SkinSpecial& sp, int level) const;
+    /// What a skill does in the run itself as it is used (Lucky Break's crits, Assassin's Mark's window, the heals and
+    /// G-Virus Surge's untouchable), at `power` (SkillPower).
+    void ApplySkillEffects(const SkinSpecial& sp, double now, double power);
     TxResult DebitSupplies(const std::string& tx, std::int64_t amount, std::string_view reason);
     Status GrantPerk(std::string_view perk_id, std::string_view source, CursePolicy curses,
                      bool ignore_unlock);
@@ -1137,6 +1213,8 @@ private:
     void ApplyStopOutcome(const StopOutcome& outcome, std::string_view source);
     [[nodiscard]] std::vector<std::string> RunOnlyPerks(Rarity at_least) const;
     void BuildStopPick(const StopOutcome& outcome);
+    /// MarkStops' `until`: an online run's last layer (no stop there), else none.
+    [[nodiscard]] std::size_t StopsUntil() const;
     void ExtendRewardOffer();
     void OfferElementSwap();
     void ForceBreakIn(RunMapNode& node, int arena);
@@ -1209,6 +1287,12 @@ private:
     bool break_ins_ = true;   // RunControllerOptions::break_ins
     bool named_guns_ = true;  // RunControllerOptions::named_guns
     bool online_run_ = false;  // RunControllerOptions::online
+    std::vector<int> boss_stages_;  // RunControllerOptions::boss_stages
+    bool boss_fell_back_ = false;   // this arena's boss became its champion fight (BossToChampion)
+    /// `keys` without the bosses this run may not fight (BossAllowed), in their order.
+    [[nodiscard]] std::vector<int> AllowedBosses(std::vector<int> keys) const;
+    std::shared_ptr<const StopsConfig> online_stops_;  // an online run's stops (Stops())
+    std::vector<std::pair<std::string, std::string>> stops_left_out_;
     std::int64_t shot_payments_ = 0;  // shots paid in Naira (a stop's curse): their transaction ids
     std::shared_ptr<const EconomyConfig::Champions::Class> boss_champion_;  // RunControllerOptions::boss_champion
     const EconomyConfig::Champions::Class* champion_ = nullptr;  // this arena's champion (a champion fight)
@@ -1221,8 +1305,9 @@ private:
     std::size_t enraged_adds_used_ = 0;
     /// The arena pool the run map draws from: without bosses, its boss maps left out.
     [[nodiscard]] std::vector<int> MapPool() const;
-    /// Without bosses and with champions: the nodes of the layers from `from_layer` on that stand where a boss arena
-    /// would be (the ladder's boss arenas; endless every boss_every) are champion fights, where their map has one.
+    /// With champions: the nodes of the layers from `from_layer` on that stand where a boss arena would be (the ladder's
+    /// boss arenas; endless every boss_every) and hold no boss (without bosses, or with none of boss_stages) are champion
+    /// fights, where their map has one.
     void MarkChampions(std::size_t from_layer);
     /// A map's champion: the run's boss champion (RunControllerOptions::boss_champion) on any map, else its heavyweight.
     [[nodiscard]] const EconomyConfig::Champions::Class* ChampionFor(const MapDef& map) const;

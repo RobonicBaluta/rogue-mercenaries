@@ -85,3 +85,96 @@ Checked with the publishable key: board_view2 answers, and submit answers `{}` w
 - The Steam sign-in that links a player (Steam's OpenID: no key needed; a one-time code in `link_codes`).
 - The daily's draw checked against the day (the server would need the mod's draw, rm/daily.h).
 - The web board for GitHub Pages; moderation's hide and block (the reports wait in `reports`).
+
+## Tester logs (2026-12-09)
+
+The user's Online: What's Next workshop (https://claude.ai/artifact/59QZtjNUr1USYhLZEJFnJW): T2 "upload", T3 "auto", T4 "card".
+The game's test builds upload each online session's logs and each crash's; Rogue Desk reads them.
+
+- `migrations/20261209180000_tester_logs.sql`: `tester_logs` (one row an upload: the short code the tester sees, the install's
+  random ID, Steam name, version, DLL, kind `session|crash|previous|button`, host or guest, partner, the Steam lobby both PCs of
+  a session share, how it ended, arenas, the TESTS marks, size, the file's path), `desk_keys` (only a desk key's SHA-256) and
+  the private bucket `tester-logs` (ZIPs only, 10 MB each). Row-level security on, no policies, `anon` and `authenticated`
+  revoked: only the functions' secret key reads or writes.
+- `functions/_shared/tester_logs.ts`: the checks on arrival (the `x-rm-meta` header: base64 of UTF-8 JSON), the code, the path.
+  `node --test server/supabase/tests/*.ts` runs its tests with the receipt's.
+- `functions/upload-logs`: `POST` the ZIP as the body with `apikey`, `Content-Type: application/zip`, `x-rm-meta`. 201
+  `{code, id}`; 400 a bad meta or not a ZIP; 413 over 10 MB; 429 over 20 in 24 hours for that install; 500 not stored.
+- `functions/tester-logs`: `GET ?since=<ISO>` with `apikey` and `x-desk-key`; 200 `{uploads: [..., url]}` (signed links valid an
+  hour), 401 without a known key. Each call deletes uploads older than 30 days, files first.
+- The desk key: `rm_tester_logs_key.txt` in the Discord bot's folder (../re5modbot); `desk_keys` has its SHA-256 (note
+  "Rogue Desk on desktop-ejb6m8p"). Another PC's desk gets its own key: a random 64-hex file there, its hash inserted.
+
+Up since 2026-12-09 18:50 (both functions verify_jwt off: one takes anonymous uploads with its own checks, the other checks the
+desk key). Checked that day: an upload 201 with code GYCH (a marked smoke test, install 00000000-0000-4000-8000-00000000c0de,
+version `smoke-test`, steam "Smoke Test": it goes with the 30-day sweep), a bad install 400, a body that is not a ZIP 400, the
+read 401 without a key and with a wrong one, 200 with the desk's, the signed link downloading the same ZIP; with the publishable
+key the table and desk_keys answer 401, a file 400 and the bucket's listing nothing.
+
+## Season Shop (2026-12-10)
+
+The user's Season Shop and VIP workshop (https://claude.ai/artifact/RkMDGXrCAe7ELgMxb55ebY, desk card `online-shop`): BOUNTY
+for accepted runs, weekly contracts, a seasonal shop of looks, gifts, the Steam link, Ko-fi supporters and the bot's claims.
+`SEASON.md` is the contract with the game, Rogue Desk and the Discord bot; `configs/season.json` is the one source of the
+catalogue, the rules' numbers, the tiers and the contract pool.
+
+- `scripts/season_sync.py` (stdlib Python): checks season.json (unique ids, known kinds, a whole price on every item on sale
+  and none on a hidden one, a set's grants exist, are hidden and of its season, tiers ascending, seasons in order, the
+  contract pools) and writes `functions/_shared/season_data.ts` and `migrations/20261210150000_season_catalogue.sql`. The
+  same input gives the same bytes. `--check` exits 1 when either file would change (a CRLF checkout's line endings do not
+  count), 2 when season.json is wrong.
+- `migrations/20261210140000_season.sql`: `versions.bounty`, `players.tag` (unique, Crockford), the `steam_id` unique dropped
+  to a plain index; the tables `seasons`, `season_tiers`, `catalogue`, `ledger`, `owned`, `looks`, `payments`,
+  `discord_links`, `wiped_runs` (row-level security on, no policies, anon and authenticated revoked). SQL functions for the
+  functions' secret key only: `season_wallet_of`, `season_wallet_players`, `season_current`, `season_totals`, `season_eur`,
+  `season_tier_for`, `season_wallet_face`, `season_shown`; the steps that must not race, each one transaction with an
+  advisory lock on the wallet(s): `season_buy`, `season_gift`, `season_link` (sets `players.steam_id` and moves the holding
+  wallet), `season_wipe`; `season_start(p_id, p_at)`; the desk's reads `season_desk_queue`, `season_desk_players`,
+  `season_desk_supporters`, `season_discord_tiers`. The public reads `season_looks`, `season_board`, `season_profile`,
+  `season_supporters` are security definer with `search_path = public`, executable by anon.
+- `migrations/20261210150000_season_catalogue.sql` (generated, idempotent): the seasons (a missing one is inserted `test`,
+  starting at the migration; an existing one keeps its start and test mark, only its name, year and end follow), the tiers,
+  every catalogue row (upserted, never deleted: owned rows point at them).
+- `functions/_shared/season.ts`: the pure rules (tags, wallets, pay, ISO week and the FNV-1a draw, contract progress, tiers,
+  the Ko-fi parser, the Steam OpenID URL and checks) and the database steps (`payRun`, `stateOf`, `buy`, `equip`, `gift`,
+  `startLink`, `openSteam`, `finishLink`, `storeKofi`, `deskAction`, `discordClaim`), each taking the admin client.
+- `functions/season` (the game: state, buy, equip, gift, link), `functions/steam-link` (the browser), `functions/kofi` (Ko-fi's
+  webhook), `functions/season-desk` (Rogue Desk and the bot, `x-desk-key`). All four **verify_jwt off**, like the others: the
+  game's calls carry the publishable key (not a JWT), steam-link is opened by a browser with no headers, Ko-fi sends none,
+  and each checks its own proof (the player's secret, the link code, the Ko-fi token, the desk key).
+- `functions/submit`: after the run's insert it calls `payRun` and adds `bounty: {amount, status, why, contracts}` to the 201
+  answer; any error there is logged and answers status `none`, never failing the submit.
+
+Where SEASON.md left a choice:
+- The draw: slot `s` takes entry `fnv1a32("<s>:<week>") mod` its pool's size (the salt first, so the three draws do not move
+  together); slot 2's pool is season.json's bosses, then its lengths; slot 3's is online, daily, style. 2026-W50 is Barry,
+  Uroboros and 6 arenas online.
+- A first daily: no other daily of the wallet with the same `runs.day` has a lower `runs.id`. The day's limit and the review's
+  day count the wallet's `run` rows (paid or held) of the UTC day the run arrived.
+- Multipliers are whole hundredths (2.0 is 200/100, 1.10 is 110/100) in integer maths, then rounded down.
+- Contract progress: arenas as a character and arenas online are counts (12, 6); a boss or a finish is 0 or 1; daily and
+  style are the week's best total (met at 50,000 and 20,000). A contract a holding wallet met is renamed to the Steam
+  wallet's ref on linking, so it is not paid twice.
+- `tier` in `state` is null for a wallet that never gave, and has `id: null` below Bronze (its `eur` and the next tier show).
+
+Going up, in this order:
+1. `python scripts/season_sync.py --check` says up to date.
+2. Apply `migrations/20261210140000_season.sql` (name `season`), then `migrations/20261210150000_season_catalogue.sql` (name
+   `season_catalogue`). Nothing pays yet: every version's `bounty` is false.
+3. Deploy, verify_jwt off: `season`, `steam-link`, `kofi`, `season-desk`, each with its `index.ts` and `_shared/http.ts`,
+   `_shared/season.ts`, `_shared/season_data.ts`. Then redeploy `submit` with `_shared/http.ts`, `_shared/receipt.ts`,
+   `_shared/season.ts`, `_shared/season_data.ts`.
+4. The release steps (SEASON.md "Releasing it"): rerun the sync after any change to season.json and apply what it writes;
+   `update public.versions set bounty = true where version = '<version>'` for the version that ships the shop; at the
+   public release `select public.season_start(1, now())` (it refuses a season that is not `test`); Ko-fi: the page in EUR,
+   its webhook `https://thnvcpqrmradrzxktisc.supabase.co/functions/v1/kofi`, the verification token as the function secret
+   `KOFI_VERIFICATION_TOKEN` (until then the kofi function answers 503 and stores nothing).
+
+Checked 2026-12-10, nothing applied or deployed: `node --test server/supabase/tests/*.ts` (`season.test.ts`: the pure rules;
+`season_db.test.ts`: the database steps against `tests/support/fake_db.ts`, a small stand-in for the supabase-js client);
+`tests/season_sql.mjs` ran every migration of this folder on PGlite (Postgres 17 in WebAssembly, stub Supabase roles) and
+exercised the SQL functions, the grants (anon reads only the four public RPCs) and both migrations applied twice (its header
+says how to run it); `deno check` (Deno 2.9) of all seven functions against the real `npm:@supabase/supabase-js@2` types.
+Not checked: the live project's PostgREST (the `arenas:receipt->arenas` select, upsert with `ignoreDuplicates` answering only
+the new rows, Supabase's own default grants), a real Steam sign-in and Ko-fi delivery, and concurrency (the advisory locks;
+two runs of one wallet arriving at the same instant can both fit under the day's limit, a soft cap by design).

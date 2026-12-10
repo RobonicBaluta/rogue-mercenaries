@@ -12,6 +12,10 @@ enable_testing()
 # use the same runtime flavour.
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
+# Full debug information in every configuration (/Zi; the code is the same): the DLL's PDB names every function, anonymous
+# ones too, with its file and line, for scripts/crash_read.py (a tester's crash dump) and scripts/stack_frames.py.
+set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT "ProgramDatabase")
+
 # Warning policy for project-owned targets (third-party code is compiled separately).
 function(rm_project_warnings target)
     if(MSVC)
@@ -36,6 +40,15 @@ endif()
 # --- third party -----------------------------------------------------------------------------
 add_library(rm_json INTERFACE)
 target_include_directories(rm_json SYSTEM INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/third_party/nlohmann/include)
+
+# The QR Code generator (Nayuki, v1.8.0, MIT; third_party/README.md): the Steam link's QR code (rm/season.h). Vendored
+# unmodified, its own warning level.
+add_library(rm_qrcodegen STATIC third_party/qrcodegen/qrcodegen.cpp)
+target_include_directories(rm_qrcodegen SYSTEM PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/third_party/qrcodegen)
+target_compile_features(rm_qrcodegen PUBLIC cxx_std_17)
+if(MSVC)
+    target_compile_options(rm_qrcodegen PRIVATE /W0 /EHsc)
+endif()
 
 # --- portable core ---------------------------------------------------------------------------
 # Game-independent rules library. Must build for Win32 (linked into the RE5 adapter DLL) and
@@ -76,6 +89,7 @@ add_library(rm_core STATIC
     core/runs/daily.cpp
     core/runs/receipt.cpp
     core/runs/leaderboard.cpp
+    core/runs/season.cpp
     core/runs/style.cpp
     core/runs/stops.cpp
     core/runs/missions.cpp
@@ -88,7 +102,7 @@ add_library(rm_core STATIC
 )
 target_include_directories(rm_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/core/include)
 target_compile_features(rm_core PUBLIC cxx_std_20)
-target_link_libraries(rm_core PRIVATE rm_json)
+target_link_libraries(rm_core PRIVATE rm_json rm_qrcodegen)
 rm_project_warnings(rm_core)
 
 # --- archive readers for the mods folder's downloads (adapters/re5/src/mod_extract.cpp) -------
@@ -164,6 +178,8 @@ if(RM_BUILD_TESTS)
         tests/test_music.cpp
         tests/test_albums.cpp
         tests/test_builds.cpp
+        tests/test_skills.cpp
+        tests/test_skills_online.cpp
         tests/test_supply_gifts.cpp
         tests/test_threat.cpp
         tests/test_rosters.cpp
@@ -182,6 +198,7 @@ if(RM_BUILD_TESTS)
         tests/test_online_sell.cpp
         tests/test_online_team_box.cpp
         tests/test_online_champions.cpp
+        tests/test_online_bosses.cpp
         tests/test_online_campaign.cpp
         tests/test_online_resume.cpp
         tests/test_samurai_edge.cpp
@@ -209,9 +226,11 @@ if(RM_BUILD_TESTS)
         tests/test_intermission_navigation.cpp
         tests/test_screen_coordinates.cpp
         tests/test_online_run_session.cpp
+        tests/test_online_stops.cpp
         tests/test_online_starting_layout.cpp
         tests/test_online_stage_coordinator.cpp
         tests/test_online_stage_startup.cpp
+        tests/test_online_start_repair.cpp
         tests/test_ui_rework.cpp
         tests/test_score.cpp
         tests/test_online_upgrades.cpp
@@ -240,6 +259,8 @@ if(RM_BUILD_TESTS)
         tests/test_meta_menus.cpp
         tests/test_receipts.cpp
         tests/test_leaderboard.cpp
+        tests/test_season.cpp
+        tests/test_season_menus.cpp
         tests/test_board_menus.cpp
         tests/test_kill_credit.cpp
         tests/test_style_call.cpp
@@ -260,6 +281,13 @@ if(RM_BUILD_TESTS)
         tests/test_split_pick.cpp
         tests/test_safety_nets.cpp
         tests/test_softlock_fixes.cpp
+        tests/test_send_logs.cpp
+        tests/test_test_checks.cpp
+        tests/test_online_run_card.cpp
+        tests/test_online_rejoin.cpp
+        tests/test_online_drops.cpp
+        tests/test_supply_crates.cpp
+        tests/test_test_guide.cpp
     )
     target_link_libraries(rm_tests PRIVATE rm_core rm_json rm_catch2)
     if(WIN32)
@@ -272,12 +300,12 @@ if(RM_BUILD_TESTS)
     rm_project_warnings(rm_tests)
 
     set(RM_TEST_OUTPUT_DIR ${CMAKE_CURRENT_BINARY_DIR}/test_output)
-    foreach(tag rng content perks weapons economy shop rewards routes run persistence telemetry characters items director builds threat rosters ladder rarity fx music modfiles safety-nets softlocks)
+    foreach(tag rng content perks weapons economy shop rewards routes run persistence telemetry characters items director builds threat rosters ladder rarity fx music modfiles safety-nets softlocks send-logs test-checks test-guide online_bosses online-run-card online-stops skills)
         add_test(NAME rm_tests.${tag} COMMAND rm_tests "[${tag}]" --reporter compact)
     endforeach()
     # Safety net: any test without one of the tags above still runs.
     add_test(NAME rm_tests.untagged
-        COMMAND rm_tests "~[rng]~[content]~[perks]~[weapons]~[economy]~[shop]~[rewards]~[routes]~[run]~[persistence]~[telemetry]~[zip]~[fx]~[music]~[safety-nets]~[softlocks]"
+        COMMAND rm_tests "~[rng]~[content]~[perks]~[weapons]~[economy]~[shop]~[rewards]~[routes]~[run]~[persistence]~[telemetry]~[zip]~[fx]~[music]~[safety-nets]~[softlocks]~[send-logs]~[test-checks]~[test-guide]~[online_bosses]~[online-run-card]~[online-stops]~[skills]"
                 --allow-running-no-tests --reporter compact)
     # The ZIP tests also leave archives behind for an independent reader (Python zipfile).
     add_test(NAME rm_tests.zip COMMAND rm_tests "[zip]" --reporter compact)

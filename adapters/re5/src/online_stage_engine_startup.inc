@@ -141,8 +141,9 @@ struct OnlineExperimentalStartup {
             const bool pool = autopilot::CanChangeStage() && autopilot::OnlineFlowAvailable();  // the bind's nativeRematch
             const auto resumed = online_run::ResumedArenaBudget(g->content, online_run::OnlineRunProfile(g->run->profile()), localCaps,
                                                                 pool ? OnlineRoutePool() : std::vector<int>{},
-                                                                OnlineEnemyClasses(), g->settings.onlineMoreEnemies || OnlineBossChampion(),
-                                                                going->resume, loadedStage, now, g->settings.onlineElites, OnlineBossChampion());
+                                                                OnlineEnemyClasses(), g->settings.onlineBosses || OnlineBossChampion(),
+                                                                going->resume, loadedStage, now, g->settings.onlineElites, OnlineBossChampion(),
+                                                                OnlineBossStages());
             if (!resumed) {
                 refused = true;
                 message = "Your saved online run could not go on here.";
@@ -173,12 +174,27 @@ struct OnlineExperimentalStartup {
         callbacks.enemyClasses = OnlineEnemyClasses();  // M11b B7
         callbacks.arenaPool = OnlineRoutePool();  // the Duo stages and, since 2026-12-06, the campaign areas that work online
         callbacks.runLength = OnlineRunLengthId(*g->run);  // M11b B1: the host's choice in ONLINE CO-OP, while open
-        // Champion fights at the boss arenas (the user's pick until bosses are seen online) come with the wider classes.
+        // Champion fights at the boss arenas (the user's pick until bosses are seen online) come with the bosses (test builds;
+        // the wider classes are on for every host since 2026-12-09, champion fights not yet).
         // M11b B8 (2026-12-06): with the boss probe on, its boss is every one's champion (the developer config turns the
         // probe on by itself, so an ordinary online run tests it at arena 4).
         callbacks.bossChampion = OnlineBossChampion();
-        callbacks.champions = g->settings.onlineMoreEnemies || callbacks.bossChampion.has_value();
+        callbacks.champions = g->settings.onlineBosses || callbacks.bossChampion.has_value();
         callbacks.elites = g->settings.onlineElites;  // M11b B6: the host's profile opens them, as offline
+        // Real bosses online (2026-12-09, the Online: What's Next workshop, q-bosses "first", N1 "own"): with Settings::onlineBosses
+        // the boss arenas fight the bosses made to work online; the rest stay champion fights (the probe's boss, if on).
+        callbacks.bossStages = OnlineBossStages();
+        if (host && !callbacks.bossStages.empty()) {
+            std::string on, off;
+            for (const auto& b : online_bosses::kBosses) {
+                const rm::MapDef* map = g->content->FindMapByStage(b.stage);
+                if (!map || !map->boss) continue;
+                std::string& list = b.online ? on : off;
+                list += (list.empty() ? "" : ", ") + map->boss->name;
+            }
+            RM_LOGI("online boss: real bosses on (TEST BUILD or adapter.json online_bosses): %s; champion fights for %s", on.c_str(),
+                    off.empty() ? "none" : off.c_str());
+        }
         if (host && callbacks.bossChampion) {
             RM_LOGI("online run: length %s; the boss probe's %s (%s, health %d) where the bosses would be",
                     callbacks.runLength.empty() ? "(the first)" : callbacks.runLength.c_str(), callbacks.bossChampion->name.c_str(),
@@ -190,7 +206,7 @@ struct OnlineExperimentalStartup {
         if (host && callbacks.enemyClasses.size() > 1) {
             std::string list;
             for (const auto& cls : callbacks.enemyClasses) list += " " + cls;
-            RM_LOGI("online combat: more enemies on (adapter.json online_more_enemies):%s", list.c_str());
+            RM_LOGI("online combat: more enemies on (the default; adapter.json online_more_enemies false turns them off):%s", list.c_str());
         }
         callbacks.makeSandboxProfile = [this](const auto& local, const auto& peer, const rm::Capabilities& shared) {
             return OnlineMakeStartupSandbox(local, peer, catalog, shared);
@@ -260,11 +276,24 @@ struct OnlineExperimentalStartup {
             nextHeartbeat = now + 1.0;
         }
         bridge->Tick(now);
+        ReportRepairs();
         if (bridge->phase() == online_startup::Phase::Aborted) AnnounceAbort(bridge->error().c_str());
         else if (bridge->phase() == online_startup::Phase::HostPrepared)
             message = "Both players' inventories are ready.";
         else if (bridge->phase() == online_startup::Phase::GuestWaiting)
             message = "Inventory acknowledged; waiting for the host.";
+    }
+
+    // The start's repairs (the Online: The Next Level workshop, N4 "repair", 2026-12-10): each in this log with its cells, items
+    // and both counts ("Both logs keep the difference, so I still fix its cause"), and a short line for the player whose own
+    // bag changed ("your arrows: 35 -> 30, as the host has them").
+    void ReportRepairs() {
+        if (!bridge || !g) return;
+        for (const auto& repair : bridge->TakeRepairs()) {
+            RM_LOGW("online start repair: %s %s", host ? "host:" : "guest:", online_start_repair::LogText(repair).c_str());
+            const auto line = online_start_repair::PlayerLine(repair, host, [](std::uint16_t id) { return Plain(GridItemName(id)); });
+            if (!line.empty()) g->toasts.Push(line, 8.0);
+        }
     }
 
     // OnlineStageCombat publishes Active after the starting inventories are verified.

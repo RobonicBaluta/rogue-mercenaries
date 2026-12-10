@@ -313,6 +313,14 @@ struct SpecialUse {
     double cooldown = 0.0;
     int used_arena = 0;
     int uses = 0;
+    /// A skill's charge (SkillCharge, the Character Skills workshop 2026-12-10): the counted kinds' charges held, and the
+    /// way to the next one (kills counted, the streak's kills, or the share of health lost); the streak's last kill. They
+    /// carry from arena to arena and are saved with the run.
+    int charges = 0;
+    double fill = 0.0;
+    double last_kill_at = -1.0;
+    /// The shop's skill upgrades bought (R7): 1 charges faster, 2 also hits harder.
+    int level = 0;
 };
 
 /// One player's own part of a run (M10, local co-op, 2026-11-17). RunState's fields of these names
@@ -358,8 +366,12 @@ struct PlayerSeat {
     SpecialUse transform_attack_use{};
     std::array<SpecialUse, kFormSlots> form_uses{};
     double transformed_until = -1.0;
+    double transform_started_at = -1.0;
     double stacks_held_until = -1.0;
     int sure_crits = 0;
+    double sure_crit_mult = 0.0;
+    double execute_until = -1.0;
+    double execute_below = 0.0;
     double no_reaction_until = -1.0;
     int craft_kills = 0;
     int craft_next = 0;
@@ -475,11 +487,19 @@ struct RunState {
     // Its own moves' recharges (CharmTransform::moves), by button.
     std::array<SpecialUse, kFormSlots> form_uses{};
     double transformed_until = -1.0;
+    // When it began (kills feed it up to its longest from then: CharmTransform::longest_seconds); online, a guest's as the
+    // host mirrors it (MirrorTransformation).
+    double transform_started_at = -1.0;
     // No kill stacks until then: the seat's player (an online guest) is transformed on its own machine
     // (RunController::MirrorTransformation).
     double stacks_held_until = -1.0;
     // A perfect dodge's (Classic Jill): the next shots that are sure to crit, and until when a hit has no reaction.
     int sure_crits = 0;
+    // Leon's Lucky Break (2026-12-10): those sure crits' multiplier (0: the economy's own).
+    double sure_crit_mult = 0.0;
+    // Ada's Assassin's Mark (2026-12-10): until then a gun hit on an enemy under execute_below of its health kills it.
+    double execute_until = -1.0;
+    double execute_below = 0.0;
     double no_reaction_until = -1.0;
     // A crafting charm's (CharmDef::craft_every_kills): kills while carried, and the next item of its list.
     int craft_kills = 0;
@@ -551,8 +571,12 @@ inline void SwapSeat(RunState& run, PlayerSeat& seat) {
     swap(run.transform_attack_use, seat.transform_attack_use);
     swap(run.form_uses, seat.form_uses);
     swap(run.transformed_until, seat.transformed_until);
+    swap(run.transform_started_at, seat.transform_started_at);
     swap(run.stacks_held_until, seat.stacks_held_until);
     swap(run.sure_crits, seat.sure_crits);
+    swap(run.sure_crit_mult, seat.sure_crit_mult);
+    swap(run.execute_until, seat.execute_until);
+    swap(run.execute_below, seat.execute_below);
     swap(run.no_reaction_until, seat.no_reaction_until);
     swap(run.craft_kills, seat.craft_kills);
     swap(run.craft_next, seat.craft_next);

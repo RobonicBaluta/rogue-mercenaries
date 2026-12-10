@@ -42,6 +42,14 @@ foreach ($c in @(@{Version=$v}, @{Version=$v;Unlocked=$true}, @{Version=$v;Manua
                  @{Version=$v;Plugin=$true}, @{Version=$v;Plugin=$true;Unlocked=$true})) { & .\scripts\package_release.ps1 @c }
 ```
 
+**A closed beta is a test build** (the user's Online: What's Next workshop, 2026-12-09, T1 "beta" and T3 "auto"): first
+`python tools/bugdesk/bugdesk.py tests-config --version $v` (configs/tests.json: the version's online checks for the game's
+TESTS screen; commit it with the version), then add `TestBuild=$true` to every hashtable above. That package's adapter.json
+gets `"test_build": true`: online bosses, more enemy types and champion fights for the host (the TEST BUILD row turns them
+off), the TESTS row, and each online session's and crash's logs uploaded to the desk's TESTER LOGS view on their own
+(server/supabase/README.md, "Tester logs"). A lettered version the user says goes public is packaged without it, like a
+numbered one; check a zip's adapter.json for the line.
+
 Hashtable splatting is required (positional switches break). Outputs in `dist\`: `RogueMercenaries-<v>.zip` (the
 release, by hand) and `-plugin.zip`, their `-unlocked` twins, and `-installer` zips (the user's own installs, not
 for Nexus). Online co-op tests use `-OnlineTest` instead (one manual zip with `configs\adapter.online-diag.json`).

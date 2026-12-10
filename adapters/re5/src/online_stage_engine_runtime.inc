@@ -134,13 +134,18 @@ void CheckpointOnlineArena(OnlineExperimentalStartup& startup, const netprobe::A
         award = rm::OnlineArenaEarnings{static_cast<int>(startup.budget), static_cast<int>(wipe.kills), wipe.credits, {}, false};
     } else if (startup.host && g_onlineStageCombat.cleared) {
         const auto* session = startup.bridge->Session();
-        const auto* run = session ? session->controller() : nullptr;
-        if (run && !run->state().results.empty() && run->state().results.back().arena == arena) {
-            const auto& result = run->state().results.back();
+        // The arena finished, not the run's last result (a "?" stop settled after it has its own; 2026-12-09).
+        if (const auto* finished = session ? session->FinishedArenaResult() : nullptr; finished && finished->arena == arena) {
+            const auto& result = *finished;
             award = rm::OnlineArenaEarnings{static_cast<int>(startup.budget), result.kills, result.credits_accrued,
                                             result.rating, result.no_damage};
+            award->cut = result.cut;  // END THIS ARENA online (2026-12-09)
+            if (result.boss && !result.cut) award->boss = host::OnlineStageKey();  // real bosses online (2026-12-09): its own boss beaten
         }
-    } else if (!startup.host) award = startup.bridge->GuestEarnings(exchange);
+    } else if (!startup.host) {
+        award = startup.bridge->GuestEarnings(exchange);
+        if (award && award->rating && !award->cut) award->boss = OnlineGuestBossBeaten();  // real bosses online (2026-12-09)
+    }
     if (!award) return;
     OnlineProfileWrite write{startup.firstEpoch, startup.bridge->LocalCharacter(), arena, award, false};
     write.replay = arena == startup.continuedArena;
@@ -177,7 +182,13 @@ void SettleOnlineProfile() {
     if (!complete && !startup.confirmedWipe && startup.continuationQueued) {
         startup.settlementQueued = true;
         RM_LOGI("online resume: the run stopped before its end; kept for CONTINUE ONLINE RUN, not banked");
-        g->toasts.Push("Run saved: CONTINUE ONLINE RUN in ONLINE CO-OP picks it up with your partner.");
+        // N5 "press" (2026-12-10): back in ONLINE CO-OP the host's game hosts the run again and the partner's looks for it,
+        // unless both chose SAVE AND LEAVE (online_rejoin.inc).
+        const bool leaving = OnlineRunCardLeaving() != nullptr;
+        NoteOnlineRunKept(startup.host, startup.firstEpoch, leaving);
+        g->toasts.Push(leaving ? "Run saved: CONTINUE ONLINE RUN in ONLINE CO-OP picks it up with your partner."
+                       : startup.host ? "Run saved: back in ONLINE CO-OP your game hosts it again for your partner."
+                                      : "Run saved: back in ONLINE CO-OP your game looks for your host to rejoin.");
         return;
     }
     g_onlineProfileWrites.push_back({startup.firstEpoch, {}, 0, {}, complete});
@@ -293,9 +304,12 @@ bool OnlineGuestActiveGridMatches(OnlineExperimentalStartup& startup) {
             arena.snapshot.stage == startup.stage && host::OnlineStageKey() == startup.stage &&
             netprobe::GetHandshakeStatus().compatibility == netprobe::Compatibility::Compatible;
     };
+    // N4 "repair" (2026-12-10): a bag that differs now becomes the agreed copy and is said; only an unreadable one stops.
     OnlineInventoryLocalView view;
-    return valid() && OnlineRemoteCachesDisjoint(player) && ReadOnlineInventoryLocal(player, view) &&
-           valid() && startup.bridge->MatchesGuestInventoryAtActivation(view.cells);
+    const bool kept = valid() && OnlineRemoteCachesDisjoint(player) && ReadOnlineInventoryLocal(player, view) &&
+                      valid() && startup.bridge->KeepGuestBagAtActivation(view.cells);
+    startup.ReportRepairs();
+    return kept;
 }
 
 // M11b B9, CONTINUE ONLINE RUN: this player's saved grid and health (its own part of the checkpoint, SaveOnlineContinuation)
@@ -365,7 +379,8 @@ void ContinueOnlineArena(OnlineExperimentalStartup& startup, const netprobe::Are
     wave.combatHud.reset();
     wave.hudSequence = 0;
     wave.pickupNoticeUntil = 0;
-    ++wave.arenaNumber;
+    // A "?" stop passed counts as its layer's arena (2026-12-09, online stops): the run's arena numbers stay the core's.
+    wave.arenaNumber += 1 + std::exchange(g_onlineStopArenas, 0);
     wave.message = "Preparing Rogue arena " + std::to_string(wave.arenaNumber) + ".";
     g->toasts.Push(wave.message);
     RM_LOGI("online continuation: %s entered epoch=%llu budget=%u on %s",
@@ -394,12 +409,12 @@ void SaveOnlineContinuation(OnlineExperimentalStartup& startup, const OnlineMapG
     c.partner = peerDef ? peerDef->name : peer;
     nlohmann::json cells = nlohmann::json::array();
     for (const auto& cell : gear.cells) cells.push_back({cell.item, cell.count, cell.levels0, cell.levels1, cell.equipped});
-    nlohmann::json own = {{"stage", stage}, {"arena", g->onlineWave.arenaNumber + 1}, {"character", startup.bridge->LocalCharacter()},
+    nlohmann::json own = {{"stage", stage}, {"arena", g->onlineWave.arenaNumber + 1 + g_onlineStopArenas}, {"character", startup.bridge->LocalCharacter()},
                           {"skin", startup.bridge->LocalSkin()}, {"partner_character", peer}, {"partner_skin", startup.bridge->PeerSkin()},
                           {"hp", gear.hp}, {"fallen", gear.fallen}, {"equipped", gear.equipped}, {"cells", std::move(cells)},
                           {"maxima", gear.maxima}, {"arenas", online_sessions::HostLobbyRunArenas().value_or(-1)}};
     c.own = own.dump();
-    g_onlineProfileWrites.push_back({startup.firstEpoch, startup.bridge->LocalCharacter(), g->onlineWave.arenaNumber + 1, {}, false, c});
+    g_onlineProfileWrites.push_back({startup.firstEpoch, startup.bridge->LocalCharacter(), g->onlineWave.arenaNumber + 1 + g_onlineStopArenas, {}, false, c});
     startup.continuationQueued = true;
     ServiceOnlineProfileWrites(Now());
 }
@@ -788,6 +803,7 @@ void DriveOnlineStage(double now) {
     if (g_onlineStageUiLost.exchange(false)) { StopOnlineStage("The online results screen was closed unexpectedly."); return; }
     if (!wave.isHost && wave.displayPhase == 2 && g_onlineStageIntermission) {
         if (const auto next = netprobe::AdoptNextArena(startup.epoch)) {
+            (void)OnlineRunCardSaveBeforeNext(now);  // SAVE AND LEAVE's save for this arena, if not made yet (2026-12-09)
             ContinueOnlineArena(startup, *next, now);
             return;
         }
@@ -801,7 +817,7 @@ void DriveOnlineStage(double now) {
                 StopOnlineStage("The host started before the guest inventory was ready."); return;
             }
             if (!OnlineGuestActiveGridMatches(startup)) {
-                StopOnlineStage("The guest inventory changed before the arena started."); return;
+                StopOnlineStage("The guest's inventory could not be read as the arena started; the session changed."); return;
             }
             g_onlineStartupHoldDeadline = 0;
             wave.displayPhase = 1;
@@ -810,8 +826,13 @@ void DriveOnlineStage(double now) {
             startup.Tick(now);
             if (startup.bridge->phase() == online_startup::Phase::Aborted) { StopOnlineStage(startup.message.c_str()); return; }
             if (wave.isHost && startup.bridge->phase() == online_startup::Phase::HostPrepared) {
-                if (!startup.bridge->VerifyPreparedInventory() || !g_onlineStageCombat.Begin(startup, now)) {
-                    StopOnlineStage("The prepared inventory or arena could not be verified."); return;
+                const bool kept = startup.bridge->VerifyPreparedInventory();  // a difference is repaired (N4 "repair")
+                startup.ReportRepairs();
+                if (!kept || !g_onlineStageCombat.Begin(startup, now)) {
+                    StopOnlineStage(startup.bridge->phase() == online_startup::Phase::Aborted
+                                        ? startup.bridge->error().c_str()
+                                        : "The prepared inventory or arena could not be verified.");
+                    return;
                 }
                 g_onlineStartupHoldDeadline = 0;
                 g->toasts.Push("Online Rogue arena started.");
@@ -829,8 +850,9 @@ void DriveOnlineStage(double now) {
         // as a lost connection; stale or wrong-epoch frames remain invalid.
         if (netprobe::FreshGuestHostAbort(exchange, startup.epoch)) {
             wave.displayRemaining = static_cast<int>(exchange.snapshot.remaining);
-            const std::string reason = exchange.snapshot.playerDied ? "Both players fell. The Rogue run is over." :
+            std::string reason = exchange.snapshot.playerDied ? "Both players fell. The Rogue run is over." :
                 "The host ended the Rogue arena (" + std::to_string(wave.displayRemaining) + " enemies remaining).";
+            if (const char* leaving = OnlineRunCardLeaving(); leaving && !exchange.snapshot.playerDied) reason = leaving;  // SAVE AND LEAVE agreed
             StopOnlineStage(reason.c_str());
             return;
         }
@@ -990,6 +1012,8 @@ void DriveOnlineStage(double now) {
                         StopOnlineStage("The previous arena or its living players did not settle after the vote.");
                     return;
                 }
+                // SAVE AND LEAVE (2026-12-09): the run kept for this next arena on both machines, the guest's part first.
+                if (!OnlineRunCardSaveBeforeNext(now)) return;
                 const auto advanced = session->BeginNextArena(stage, now);
                 if (!advanced.ok()) {
                     StopOnlineStage(advanced.message.c_str());

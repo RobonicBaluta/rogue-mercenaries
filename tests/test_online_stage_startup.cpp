@@ -6,6 +6,7 @@
 #include "../adapters/re5/src/online_intermission_run.h"
 #include "../adapters/re5/src/online_map_rematch.h"
 #include "../adapters/re5/src/online_shop_heals.h"
+#include "online_startup_port.h"
 #include "test_support.h"
 
 using namespace rmre5;
@@ -67,9 +68,10 @@ TEST_CASE("The first online wave can use an enemy manager with no allocated list
 }
 
 namespace {
-// The shipped first arena's co-op budget: its route's 20 enemies times economy.json coop.enemy_mult (2.0 since 2026-12-01,
-// the user's Halfway on the Next Plan page; 1.5 before), as FirstCoopBudget reads it (checked below).
-constexpr std::uint32_t kCoopBudget = 40;
+// The shipped first arena's co-op budget: its route's 20 enemies times economy.json coop.enemy_mult (2.5 since 2026-12-10,
+// the Next Improvements workshop's "co-op the rest of the way"; 2.0 from 2026-12-01, 1.5 before), as FirstCoopBudget reads
+// it (checked below).
+constexpr std::uint32_t kCoopBudget = 50;
 
 online_selection::Selection Sel(const char* character, const char* skin) {
     online_selection::Selection s;
@@ -91,6 +93,7 @@ struct FakeWire {
     bool peerAccepted = false, snapshotAccepted = false, commandAccepted = false;
     int selectionSends = 0, commandSends = 0, commandAcks = 0, snapshotSends = 0;
     std::vector<online_inventory::Inventory> snapshotsBegun;
+    std::vector<online_inventory::CellNotes> notesBegun;  // each snapshot's repair notes (N4 "repair")
     explicit FakeWire(bool host) {
         arena.armed = arena.localReady = arena.peerReady = arena.hasSnapshot = true;
         arena.localIsHost = host;
@@ -108,7 +111,12 @@ struct FakeWire {
     bool SendSelection() { ++selectionSends; return true; }
     bool SendSelectionAck() { return true; }
     bool ArmInventory(std::uint64_t e) { inventory.armed = true; inventory.epoch = e; return true; }
-    bool BeginSnapshot(const online_inventory::Inventory& grid) { snapshotsBegun.push_back(grid); inventory.snapshotPending = true; return true; }
+    bool BeginSnapshot(const online_inventory::Inventory& grid, const online_inventory::CellNotes& notes = {}) {
+        snapshotsBegun.push_back(grid);
+        notesBegun.push_back(notes);
+        inventory.snapshotPending = true;
+        return true;
+    }
     auto PendingSnapshot() const { return snapshot; }
     bool ResolveSnapshot(std::uint32_t r, bool yes) { snapshotAccepted = yes; inventory.snapshotAcknowledged = yes ? r : 0; snapshot.reset(); return true; }
     bool SendSnapshot() { ++snapshotSends; return true; }
@@ -227,7 +235,27 @@ TEST_CASE("startup bridge refuses unsupported peers and partial guest inventory 
         CHECK_FALSE(wire.peerAccepted);
         CHECK(applies == 0);
     }
-    SECTION("guest reports a partial local apply and never acknowledges success") {
+    // N4 "repair" (2026-12-10): a guest stops only when its game took no write at all, and says so.
+    SECTION("guest whose game takes no write refuses the command and never acknowledges success") {
+        FakeWire wire(false);
+        wire.peer = Peer(Sel("chris", "chris_bsaa"));
+        Bridge<FakeWire> bridge(wire, TestCallbacks(applies, grantSeen, Apply::Partial));
+        REQUIRE(bridge.Begin(content.content, rm::Capabilities::All(), Sel("sheva", "sheva_bsaa"), 55, kCoopBudget, 0.0));
+        bridge.Tick(0.0);
+        wire.selection.ownAccepted = true;
+        bridge.Tick(1.0);
+        online_inventory::Message command;
+        command.revision = 1;
+        command.inventory[0] = {0x0201, 30};  // the grid read stays empty: nothing was written
+        wire.command = command;
+        bridge.Tick(2.0);
+        CHECK(bridge.phase() == Phase::Aborted);
+        CHECK(bridge.error() == "The guest's game refused every write of its starting inventory (the guest's log says why).");
+        CHECK_FALSE(wire.commandAccepted);
+        CHECK(wire.commandAcks == 1);
+        CHECK(applies == 1);
+    }
+    SECTION("guest whose partial apply left its bag as the host's copy acknowledges it") {
         FakeWire wire(false);
         wire.peer = Peer(Sel("chris", "chris_bsaa"));
         Bridge<FakeWire> bridge(wire, TestCallbacks(applies, grantSeen, Apply::Partial));
@@ -239,10 +267,9 @@ TEST_CASE("startup bridge refuses unsupported peers and partial guest inventory 
         command.revision = 1;
         wire.command = command;
         bridge.Tick(2.0);
-        CHECK(bridge.phase() == Phase::Aborted);
-        CHECK_FALSE(wire.commandAccepted);
-        CHECK(wire.commandAcks == 1);
-        CHECK(applies == 1);
+        CHECK(bridge.phase() == Phase::GuestWaiting);
+        CHECK(wire.commandAccepted);
+        CHECK(bridge.TakeRepairs().empty());  // nothing differs
     }
     SECTION("guest resends a lost acknowledgement without reapplying inventory") {
         FakeWire wire(false);
@@ -285,6 +312,210 @@ TEST_CASE("startup bridge refuses unsupported peers and partial guest inventory 
         bridge.Tick(91.0);
         CHECK(bridge.phase() == Phase::Aborted);
         CHECK(applies == 0);
+    }
+}
+
+// 2026-12-09, FDBW: both sides' stops read "Online startup timed out or the session changed." though the host had logged
+// `guest rejected command revision 1` and the guest had received the host's Aborted; often only one side's logs come.
+TEST_CASE("a stopped start says which side stopped it", "[online][online_startup]") {
+    const auto content = rm::Content::LoadFromDirectory(rm::test::ConfigDir());
+    REQUIRE(content.ok());
+    int applies = 0;
+    bool grantSeen = false;
+    const auto hostAtCommand = [&](FakeWire& wire, Bridge<FakeWire>& bridge) {
+        wire.peer = Peer(Sel("sheva", "sheva_bsaa"));
+        REQUIRE(bridge.Begin(content.content, rm::Capabilities::All(), Sel("chris", "chris_bsaa"), 55, kCoopBudget, 0.0));
+        bridge.Tick(0.0);
+        wire.selection.ownAccepted = true;
+        wire.selection.ownPending = false;
+        online_inventory::Message snapshot;
+        snapshot.revision = 1;
+        wire.snapshot = snapshot;
+        bridge.Tick(1.0);
+        REQUIRE(wire.inventory.commandPending);
+    };
+    const auto guestAtInventory = [&](FakeWire& wire, Bridge<FakeWire>& bridge) {
+        wire.peer = Peer(Sel("chris", "chris_bsaa"));
+        REQUIRE(bridge.Begin(content.content, rm::Capabilities::All(), Sel("sheva", "sheva_bsaa"), 55, kCoopBudget, 0.0));
+        bridge.Tick(0.0);
+        wire.selection.ownAccepted = true;
+        bridge.Tick(1.0);
+        REQUIRE(bridge.phase() == Phase::Inventory);
+    };
+    SECTION("the host, the guest's readiness gone with its stop") {
+        FakeWire wire(true);
+        Bridge<FakeWire> bridge(wire, TestCallbacks(applies, grantSeen));
+        hostAtCommand(wire, bridge);
+        wire.inventory.rejected = true;
+        wire.arena.peerReady = false;
+        bridge.Tick(2.0);
+        CHECK(bridge.phase() == Phase::Aborted);
+        CHECK(bridge.error() == "The guest refused its starting inventory (the guest's log says why).");
+    }
+    SECTION("the host, the refusal alone") {
+        FakeWire wire(true);
+        Bridge<FakeWire> bridge(wire, TestCallbacks(applies, grantSeen));
+        hostAtCommand(wire, bridge);
+        wire.inventory.rejected = true;
+        bridge.Tick(2.0);
+        CHECK(bridge.error() == "The guest refused its starting inventory (the guest's log says why).");
+    }
+    SECTION("the guest, the host's Aborted") {
+        FakeWire wire(false);
+        Bridge<FakeWire> bridge(wire, TestCallbacks(applies, grantSeen));
+        guestAtInventory(wire, bridge);
+        wire.arena.snapshot.phase = netprobe::ArenaPhase::Aborted;
+        bridge.Tick(2.0);
+        CHECK(bridge.phase() == Phase::Aborted);
+        CHECK(bridge.error() == "The host stopped the arena (the host's log says why).");
+    }
+    SECTION("the guest, its grid refused by the host") {
+        FakeWire wire(false);
+        Bridge<FakeWire> bridge(wire, TestCallbacks(applies, grantSeen));
+        guestAtInventory(wire, bridge);
+        wire.inventory.snapshotRejected = true;
+        wire.arena.snapshot.phase = netprobe::ArenaPhase::Aborted;
+        bridge.Tick(2.0);
+        CHECK(bridge.error() == "The host refused this machine's inventory (the host's log says why).");
+    }
+    SECTION("a silent partner still times out") {
+        FakeWire wire(true);
+        Bridge<FakeWire> bridge(wire, TestCallbacks(applies, grantSeen));
+        REQUIRE(bridge.Begin(content.content, rm::Capabilities::All(), Sel("chris", "chris_bsaa"), 55, kCoopBudget, 0.0));
+        bridge.Tick(0.0);
+        bridge.Tick(91.0);
+        CHECK(bridge.error() == "Online startup timed out or the session changed.");
+    }
+    // 2026-12-09, lobby 243748783644814: the guest took its kit, its own grid check stopped it 15 ms later and withdrew its
+    // readiness; the host heard "not ready" 78 ms after and said "timed out".
+    SECTION("the host, the guest's readiness withdrawn after it took its kit") {
+        FakeWire wire(true);
+        Bridge<FakeWire> bridge(wire, TestCallbacks(applies, grantSeen));
+        hostAtCommand(wire, bridge);
+        wire.inventory.acknowledged = 1;
+        wire.arena.peerReady = false;
+        wire.arena.peerWithdrew = true;
+        bridge.Tick(2.0);
+        CHECK(bridge.phase() == Phase::Aborted);
+        CHECK(bridge.error() == "The guest stopped the start (the guest's log says why).");
+    }
+    SECTION("the guest, the host's readiness withdrawn with no Aborted frame") {
+        FakeWire wire(false);
+        Bridge<FakeWire> bridge(wire, TestCallbacks(applies, grantSeen));
+        guestAtInventory(wire, bridge);
+        wire.arena.peerReady = false;
+        wire.arena.peerWithdrew = true;
+        bridge.Tick(2.0);
+        CHECK(bridge.error() == "The host stopped the start (the host's log says why).");
+    }
+    SECTION("a partner gone silent mid-start (no \"not ready\" heard) still reads timed out") {
+        FakeWire wire(true);
+        Bridge<FakeWire> bridge(wire, TestCallbacks(applies, grantSeen));
+        hostAtCommand(wire, bridge);
+        wire.arena.peerReady = false;
+        bridge.Tick(2.0);
+        CHECK(bridge.error() == "Online startup timed out or the session changed.");
+    }
+}
+
+// 2026-12-09, lobby 243748783644814: the guest's Krauser took his kit (the longbow 010F x1), then his shadow run's bow took
+// its 35 arrows (DriveArrows) while the start still compared his grid with the acknowledged one, and the start stopped:
+// "Acknowledged starting inventory changed or could not be verified." Nothing but the start may write the grid until this
+// machine's arena runs (HoldsOwnGrid); the host's specials already waited for HostReady.
+TEST_CASE("the start holds this machine's grid until its arena runs", "[online][online_startup]") {
+    const auto content = rm::Content::LoadFromDirectory(rm::test::ConfigDir());
+    REQUIRE(content.ok());
+    int applies = 0;
+    bool grantSeen = false;
+    FakeWire wire(false);
+    wire.peer = Peer(Sel("chris", "chris_bsaa"));
+    online_inventory::Inventory grid{};
+    bool setBackRefused = false;
+    auto callbacks = TestCallbacks(applies, grantSeen);
+    callbacks.readOwnGrid = [&grid]() -> std::optional<online_inventory::Inventory> { return grid; };
+    callbacks.applyOwn = [&](const online_inventory::Inventory& target, auto, std::uint32_t revision) {
+        ++applies;
+        if (revision != 1 && setBackRefused) return Apply::Refused;
+        grid = target;  // the owner's write, as the game holds it after
+        return Apply::Applied;
+    };
+    Bridge<FakeWire> bridge(wire, std::move(callbacks));
+    CHECK_FALSE(HoldsOwnGrid(bridge.phase(), 0));  // no start yet
+    REQUIRE(bridge.Begin(content.content, rm::Capabilities::All(), Sel("krauser", "krauser_face_paint"), 55, kCoopBudget, 0.0));
+    CHECK(HoldsOwnGrid(bridge.phase(), 0));
+    bridge.Tick(0.0);
+    wire.selection.ownAccepted = true;
+    bridge.Tick(1.0);
+    CHECK(HoldsOwnGrid(bridge.phase(), 0));
+    online_inventory::Message command;
+    command.revision = 1;
+    command.inventory[1].item = 0x010F;  // the longbow, as the host's start gave it: one "round"
+    command.inventory[1].count = 1;
+    wire.command = command;
+    grid = command.inventory;  // applyOwn's write, as the game holds it after
+    bridge.Tick(2.0);
+    REQUIRE(bridge.phase() == Phase::GuestWaiting);
+    // The guest's shadow run is made here, before the host's Active: still held.
+    CHECK(HoldsOwnGrid(bridge.phase(), 0));
+    bridge.Tick(3.0);
+    CHECK(bridge.phase() == Phase::GuestWaiting);  // the grid as acknowledged: the start goes on
+    // What a write while held does (the bow's arrows went on): N4 "repair" (2026-12-10) sets it back to the host's copy,
+    // the start goes on, the player is told, and the guest's readback tells the host what it found.
+    const auto name = [](std::uint16_t id) { return id == 0x010F ? std::string("Longbow") : std::string("?"); };
+    SECTION("a write while held is set back to the host's copy") {
+        grid[1].count = 35;
+        bridge.Tick(4.0);
+        CHECK(bridge.phase() == Phase::GuestWaiting);
+        CHECK(grid == command.inventory);
+        CHECK(applies == 2);
+        const auto repairs = bridge.TakeRepairs();
+        REQUIRE(repairs.size() == 1);
+        CHECK(repairs[0].kind == online_start_repair::Kind::SetBack);
+        CHECK(online_start_repair::PlayerLine(repairs[0], false, name) == "Your Longbow: 35 -> 1, as the host has it.");
+        CHECK(online_start_repair::LogText(repairs[0]) ==
+              "this machine's bag differed from the agreed copy and was set back to it: cell 2 010F: agreed x1, bag x35");
+        wire.inventory.snapshotAcknowledged = 1;
+        bridge.Tick(5.0);
+        REQUIRE(wire.notesBegun.size() == 2);
+        CHECK(wire.notesBegun[1][1] == online_inventory::CellNote{online_inventory::CellNote::kCount, 35});
+        CHECK(bridge.MatchesGuestInventoryAtActivation(command.inventory));
+    }
+    SECTION("a write the game will not set back becomes the agreed copy") {
+        setBackRefused = true;
+        grid[1].count = 35;
+        bridge.Tick(4.0);
+        CHECK(bridge.phase() == Phase::GuestWaiting);
+        const auto repairs = bridge.TakeRepairs();
+        REQUIRE(repairs.size() == 1);
+        CHECK(repairs[0].kind == online_start_repair::Kind::Kept);
+        CHECK(online_start_repair::PlayerLine(repairs[0], false, name) == "Your Longbow: 1 -> 35, as your game took it.");
+        wire.inventory.snapshotAcknowledged = 1;
+        bridge.Tick(5.0);
+        REQUIRE(wire.snapshotsBegun.size() == 2);
+        CHECK(wire.snapshotsBegun[1] == grid);  // the host learns the guest's bag from its readback
+        CHECK(bridge.MatchesGuestInventoryAtActivation(grid));
+    }
+    SECTION("a change seen only as the arena starts becomes the agreed copy") {
+        wire.inventory.snapshotAcknowledged = 1;
+        bridge.Tick(4.0);
+        grid[1].count = 35;
+        wire.arena.snapshot.phase = netprobe::ArenaPhase::Active;
+        CHECK_FALSE(bridge.MatchesGuestInventoryAtActivation(grid));
+        REQUIRE(bridge.KeepGuestBagAtActivation(grid));
+        CHECK(bridge.MatchesGuestInventoryAtActivation(grid));
+        const auto repairs = bridge.TakeRepairs();
+        REQUIRE(repairs.size() == 1);
+        CHECK(online_start_repair::PlayerLine(repairs[0], false, name) == "Your Longbow: 1 -> 35, as your game took it.");
+    }
+    SECTION("once the arena runs the grid is the player's") {
+        wire.arena.snapshot.phase = netprobe::ArenaPhase::Active;
+        CHECK_FALSE(HoldsOwnGrid(bridge.phase(), 1));
+        CHECK_FALSE(HoldsOwnGrid(bridge.phase(), 2));
+        CHECK_FALSE(HoldsOwnGrid(Phase::HostReady, 0));
+        CHECK_FALSE(HoldsOwnGrid(Phase::Aborted, 0));
+        grid[1].count = 35;
+        bridge.Tick(4.0);
+        CHECK(bridge.phase() == Phase::GuestWaiting);
     }
 }
 
@@ -394,7 +625,9 @@ TEST_CASE("startup aborts weapon preparation failures, timeouts and lost invento
     }
 }
 
-TEST_CASE("startup refuses an inventory changed after its acknowledged local write", "[online][online_startup]") {
+// N4 "repair" (2026-12-10): a change after the acknowledged write is set back once, then kept as the agreed copy; only an
+// unreadable grid (the session gone) stops the start.
+TEST_CASE("startup repairs an inventory changed after its acknowledged local write", "[online][online_startup]") {
     const auto content = rm::Content::LoadFromDirectory(rm::test::ConfigDir());
     REQUIRE(content.ok());
     int applies = 0;
@@ -426,7 +659,14 @@ TEST_CASE("startup refuses an inventory changed after its acknowledged local wri
         localGrid[0].item = 5;
         wire.inventory.acknowledged = 1;
         bridge.Tick(2.0);
-        CHECK(bridge.phase() == Phase::Aborted);
+        CHECK(bridge.phase() == Phase::Inventory);
+        CHECK(applies == 2);  // the set-back
+        CHECK(localGrid == online_inventory::Inventory{});
+        const auto repairs = bridge.TakeRepairs();
+        REQUIRE(repairs.size() == 1);
+        CHECK(repairs[0].kind == online_start_repair::Kind::SetBack);
+        REQUIRE(repairs[0].changes.size() == 1);
+        CHECK(repairs[0].changes[0].found.item == 5);
         CHECK_FALSE(bridge.CanSpawn());
     }
     SECTION("host rechecks immediately before publishing Active") {
@@ -447,12 +687,24 @@ TEST_CASE("startup refuses an inventory changed after its acknowledged local wri
         bridge.Tick(2.1);
         REQUIRE(bridge.phase() == Phase::HostPrepared);
         REQUIRE(bridge.VerifyPreparedInventory());
-        localGrid[0].count = 1;
+        localGrid[0] = {0x0201, 7};
+        CHECK(bridge.VerifyPreparedInventory());  // set back
+        CHECK(localGrid == online_inventory::Inventory{});
+        localGrid[0] = {0x0201, 9};
+        CHECK(bridge.VerifyPreparedInventory());  // one set-back a start: this one is kept
+        CHECK(localGrid[0].count == 9);
+        const auto repairs = bridge.TakeRepairs();
+        REQUIRE(repairs.size() == 2);
+        CHECK(repairs[0].kind == online_start_repair::Kind::SetBack);
+        CHECK(repairs[1].kind == online_start_repair::Kind::Kept);
+        CHECK(bridge.phase() == Phase::HostPrepared);
+        guardValid = false;
         CHECK_FALSE(bridge.VerifyPreparedInventory());
         CHECK(bridge.phase() == Phase::Aborted);
+        CHECK(bridge.error() == "The host's inventory could not be read; the session changed.");
         CHECK_FALSE(bridge.CanSpawn());
     }
-    SECTION("host rejects a guest readback changed after its command acknowledgement") {
+    SECTION("host's copy follows a guest readback that differs from it") {
         FakeWire wire(true);
         wire.peer = Peer(Sel("sheva", "sheva_bsaa"));
         Bridge<FakeWire> bridge(wire, callbacks);
@@ -468,11 +720,21 @@ TEST_CASE("startup refuses an inventory changed after its acknowledged local wri
         bridge.Tick(2.0);
         REQUIRE(bridge.phase() == Phase::Inventory);
         snapshot.revision = 2;
-        snapshot.inventory[0].item = 5;
+        snapshot.inventory[0] = {0x0201, 5};
+        snapshot.notes[3] = {online_inventory::CellNote::kItem, 0x0106};  // what the guest set back in cell 4
         wire.snapshot = snapshot;
         bridge.Tick(3.0);
-        CHECK(bridge.phase() == Phase::Aborted);
-        CHECK_FALSE(wire.snapshotAccepted);
+        CHECK(bridge.phase() == Phase::HostPrepared);
+        CHECK(wire.snapshotAccepted);
+        const auto repairs = bridge.TakeRepairs();
+        REQUIRE(repairs.size() == 2);
+        CHECK(repairs[0].kind == online_start_repair::Kind::PartnerSetBack);
+        CHECK(online_start_repair::LogText(repairs[0]) ==
+              "the guest's bag differed from the host's copy and the guest set it back: cell 4: agreed 0000 x0, bag 0106 (its count not sent)");
+        CHECK(repairs[1].kind == online_start_repair::Kind::PartnerKept);
+        CHECK(online_start_repair::LogText(repairs[1]) ==
+              "the guest's bag stays as its game took it; the host's copy follows it: cell 1: agreed 0000 x0, bag 0201 x5");
+        CHECK(online_start_repair::PlayerLine(repairs[1], true, {}).empty());  // the partner's bag: the log only
         CHECK_FALSE(bridge.CanSpawn());
     }
     SECTION("host accepts out-of-order post-apply readback but waits for the command ACK") {
@@ -497,7 +759,7 @@ TEST_CASE("startup refuses an inventory changed after its acknowledged local wri
         CHECK(bridge.phase() == Phase::HostPrepared);
         CHECK_FALSE(bridge.CanSpawn());
     }
-    SECTION("guest stops resending its success when its inventory changes") {
+    SECTION("guest sets a changed inventory back and goes on acknowledging") {
         FakeWire wire(false);
         wire.peer = Peer(Sel("chris", "chris_bsaa"));
         Bridge<FakeWire> bridge(wire, callbacks);
@@ -513,8 +775,9 @@ TEST_CASE("startup refuses an inventory changed after its acknowledged local wri
         const int acks = wire.commandAcks;
         localGrid[0].item = 5;
         bridge.Tick(3.0);
-        CHECK(bridge.phase() == Phase::Aborted);
-        CHECK(wire.commandAcks == acks);
+        CHECK(bridge.phase() == Phase::GuestWaiting);
+        CHECK(localGrid == command.inventory);
+        CHECK(wire.commandAcks > acks);
     }
     SECTION("an expired guard prevents preparation from advancing") {
         FakeWire wire(true);
@@ -556,160 +819,7 @@ TEST_CASE("failed startup binding explicitly aborts a published preparation epoc
     REQUIRE(sent.size() == 1);
 }
 
-namespace {
-// A paired test transport that uses the real selection/inventory codecs and
-// replay-aware sender/receiver state. Delivery happens immediately; packets
-// sent before the peer arms its exchange are dropped, as on the live path.
-struct PairedStartupPort {
-    bool host;
-    PairedStartupPort* peer = nullptr;
-    online_inventory::Binding binding;
-    netprobe::ArenaExchangeStatus arena;
-    std::optional<online_selection::Sender> selectionSender;
-    std::optional<online_selection::Receiver> selectionReceiver;
-    std::optional<online_selection::Message> selectionPending, selectionAck;
-    std::optional<online_inventory::Sender> commandSender, snapshotSender;
-    std::optional<online_inventory::Receiver> commandReceiver, snapshotReceiver;
-    std::optional<online_inventory::Message> commandPending, commandAck, snapshotPending, snapshotAck;
-    bool inventoryArmed = false;
-    bool dropFirstSnapshotAck = false;
-    int droppedSnapshotAcks = 0;
-
-    explicit PairedStartupPort(bool isHost) : host(isHost),
-        binding{static_cast<std::uint8_t>(isHost ? 0 : 1), static_cast<std::uint8_t>(isHost ? 1 : 0),
-                static_cast<std::uint64_t>(isHost ? 101 : 202), static_cast<std::uint64_t>(isHost ? 202 : 101), 55} {
-        arena.armed = arena.localReady = arena.peerReady = arena.hasSnapshot = true;
-        arena.localIsHost = host;
-        arena.localSlot = binding.localSlot;
-        arena.peerSlot = binding.peerSlot;
-        arena.snapshot = {55, 1, kCoopBudget, kCoopBudget, netprobe::ArenaPhase::Preparing};
-    }
-    auto Arena() const { return arena; }
-    netprobe::SelectionExchangeStatus Selection() const {
-        netprobe::SelectionExchangeStatus s;
-        s.armed = selectionSender.has_value(); s.epoch = s.armed ? binding.epoch : 0;
-        if (selectionSender) {
-            s.ownPending = selectionSender->Pending() != nullptr;
-            s.ownAccepted = selectionSender->Accepted(); s.ownRejected = selectionSender->Rejected();
-        }
-        s.peerPending = selectionPending.has_value();
-        if (selectionAck) {
-            s.peerAccepted = selectionAck->type == online_selection::Type::Accepted;
-            s.peerRejected = selectionAck->type == online_selection::Type::Rejected;
-        }
-        return s;
-    }
-    netprobe::InventoryExchangeStatus Inventory() const {
-        netprobe::InventoryExchangeStatus s;
-        s.armed = inventoryArmed; s.localIsHost = host; s.epoch = inventoryArmed ? binding.epoch : 0;
-        if (commandSender) {
-            s.commandPending = commandSender->Pending() != nullptr;
-            s.acknowledged = commandSender->Acknowledged(); s.rejected = commandSender->Rejected();
-            s.settled = commandSender->Settled();
-        } else if (commandAck) {
-            s.acknowledged = commandAck->type == online_inventory::Type::Accepted ? commandAck->revision : 0;
-            s.rejected = commandAck->type == online_inventory::Type::Rejected;
-            s.settled = commandAck->revision;
-        } else s.commandPending = commandPending.has_value();
-        if (snapshotSender) {
-            s.snapshotPending = snapshotSender->Pending() != nullptr;
-            s.snapshotAcknowledged = snapshotSender->Acknowledged(); s.snapshotRejected = snapshotSender->Rejected();
-        } else if (snapshotAck) {
-            s.snapshotAcknowledged = snapshotAck->type == online_inventory::Type::Accepted ? snapshotAck->revision : 0;
-            s.snapshotRejected = snapshotAck->type == online_inventory::Type::Rejected;
-        } else s.snapshotPending = snapshotPending.has_value();
-        return s;
-    }
-    bool ArmSelection(std::uint64_t e) {
-        if (e != binding.epoch || selectionSender) return false;
-        selectionSender.emplace(binding); selectionReceiver.emplace(binding); return true;
-    }
-    bool BeginSelection(const online_selection::Selection& s) { return selectionSender && selectionSender->Begin(s); }
-    auto PendingSelection() const { return selectionPending; }
-    bool ResolveSelection(bool ok) {
-        if (!selectionPending || !selectionReceiver) return false;
-        online_selection::Message ack;
-        if (!selectionReceiver->Commit(*selectionPending, ok) || !selectionReceiver->Acknowledge(*selectionPending, ack)) return false;
-        selectionPending.reset(); selectionAck = ack; return true;
-    }
-    bool SendSelection() { return selectionSender && selectionSender->Pending() && Send(*selectionSender->Pending()); }
-    bool SendSelectionAck() { return selectionAck && Send(*selectionAck); }
-    bool Send(const online_selection::Message& message) {
-        online_selection::Packet packet{}; online_selection::Message decoded;
-        if (!peer || !online_selection::Encode(message, packet) || !online_selection::Decode(packet.data(), packet.size(), decoded)) return false;
-        if (!peer->selectionReceiver) return true;
-        if (decoded.type != online_selection::Type::Selection) {
-            if (peer->selectionSender) peer->selectionSender->OnAck(decoded);
-            return true;
-        }
-        const auto decision = peer->selectionReceiver->Inspect(decoded);
-        if (decision == online_selection::Decision::New && !peer->selectionPending) peer->selectionPending = decoded;
-        else if (decision == online_selection::Decision::Duplicate || decision == online_selection::Decision::Refused) {
-            online_selection::Message ack;
-            if (peer->selectionReceiver->Acknowledge(decoded, ack)) peer->selectionAck = ack;
-        }
-        return true;
-    }
-    bool ArmInventory(std::uint64_t e) {
-        if (e != binding.epoch || inventoryArmed) return false;
-        inventoryArmed = true;
-        if (host) { commandSender.emplace(binding, online_inventory::Type::Command, 0); snapshotReceiver.emplace(binding); }
-        else { snapshotSender.emplace(binding); commandReceiver.emplace(binding, online_inventory::Type::Command, 0); }
-        return true;
-    }
-    bool BeginSnapshot(const online_inventory::Inventory& grid) { return snapshotSender && snapshotSender->Begin(grid); }
-    bool BeginCommand(const online_inventory::Inventory& grid) { return commandSender && commandSender->Begin(grid); }
-    auto PendingSnapshot() const { return snapshotPending; }
-    auto PendingCommand() const { return commandPending; }
-    bool ResolveSnapshot(std::uint32_t revision, bool ok) {
-        if (!snapshotPending || snapshotPending->revision != revision || !snapshotReceiver) return false;
-        online_inventory::Message ack;
-        const bool done = ok ? snapshotReceiver->Commit(*snapshotPending) && snapshotReceiver->Acknowledge(*snapshotPending, ack)
-                             : snapshotReceiver->Reject(*snapshotPending, ack);
-        if (done) { snapshotPending.reset(); snapshotAck = ack; }
-        return done;
-    }
-    bool ResolveCommand(std::uint32_t revision, bool ok) {
-        if (!commandPending || commandPending->revision != revision || !commandReceiver) return false;
-        online_inventory::Message ack;
-        const bool done = ok ? commandReceiver->Commit(*commandPending) && commandReceiver->Acknowledge(*commandPending, ack)
-                             : commandReceiver->Reject(*commandPending, ack);
-        if (done) { commandPending.reset(); commandAck = ack; }
-        return done;
-    }
-    bool SendSnapshot() { return snapshotSender && snapshotSender->Pending() && Send(*snapshotSender->Pending()); }
-    bool SendCommand() { return commandSender && commandSender->Pending() && Send(*commandSender->Pending()); }
-    bool SendSnapshotAck() {
-        if (!snapshotAck) return false;
-        if (dropFirstSnapshotAck && snapshotAck->revision == 1) {
-            dropFirstSnapshotAck = false; ++droppedSnapshotAcks; return true;
-        }
-        return Send(*snapshotAck);
-    }
-    bool SendCommandAck() { return commandAck && Send(*commandAck); }
-    bool Send(const online_inventory::Message& message) {
-        online_inventory::Packet packet{}; online_inventory::Message decoded;
-        if (!peer || !online_inventory::Encode(message, packet) || !online_inventory::Decode(packet.data(), packet.size(), decoded)) return false;
-        if (!peer->inventoryArmed) return true;
-        if (decoded.type == online_inventory::Type::Accepted || decoded.type == online_inventory::Type::Rejected) {
-            auto& sender = decoded.commandAck ? peer->commandSender : peer->snapshotSender;
-            if (sender) sender->OnAck(decoded);
-            return true;
-        }
-        auto& receiver = decoded.type == online_inventory::Type::Snapshot ? peer->snapshotReceiver : peer->commandReceiver;
-        auto& pending = decoded.type == online_inventory::Type::Snapshot ? peer->snapshotPending : peer->commandPending;
-        auto& ack = decoded.type == online_inventory::Type::Snapshot ? peer->snapshotAck : peer->commandAck;
-        if (!receiver) return true;
-        const auto decision = receiver->Inspect(decoded);
-        if (decision == online_inventory::Decision::New && !pending) pending = decoded;
-        else if (decision == online_inventory::Decision::Duplicate || decision == online_inventory::Decision::Refused) {
-            online_inventory::Message response;
-            if (receiver->Acknowledge(decoded, response)) ack = response;
-        }
-        return true;
-    }
-};
-} // namespace
+using rmre5::test::PairedStartupPort;
 
 TEST_CASE("paired online owners carry one run and both inventories through selected arenas", "[online][online_startup][online_continuation]") {
     const auto content = rm::Content::LoadFromDirectory(rm::test::ConfigDir());

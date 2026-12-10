@@ -2,6 +2,7 @@
 // the run map, a stop's choice and its outcome in the layer's place, a pick without the shop after it, a fight on the
 // stop's own map with its prize, the next arena's changes, the run-only perks' gate, and the resume point.
 #include <algorithm>
+#include <array>
 #include <string>
 #include <vector>
 
@@ -265,13 +266,16 @@ TEST_CASE("run-only perks: only a stop grants them; the resume point keeps the s
     }
 }
 
-TEST_CASE("the shipped stops.json loads: fifteen stops of three choices, their perks run-only, their curses curses", "[stops]") {
+TEST_CASE("the shipped stops.json loads: sixteen stops of three choices, their perks run-only, their curses curses", "[stops]") {
     const ContentLoadResult shipped = Content::LoadFromDirectory(test::ConfigDir());
     for (const std::string& e : shipped.errors) UNSCOPED_INFO(e);
     REQUIRE(shipped.ok());
     const StopsConfig& stops = shipped.content->stops();
     CHECK(stops.enabled);
-    REQUIRE(stops.stops.size() == 15);
+    REQUIRE(stops.stops.size() == 16);
+    // Appended, never inserted: the online wire names a stop by its place in the list (online_intermission_run.h).
+    CHECK(stops.stops.front().id == "cache");
+    CHECK(stops.stops.back().id == "chela");
     for (const StopDef& s : stops.stops) {
         INFO(s.id);
         CHECK(s.choices.size() == 3);
@@ -317,4 +321,220 @@ TEST_CASE("the shipped break-ins: each big one has its line after Hunted's choic
         eco["break_ins"] = {{"enabled", false}, {"warnings", {{"chainsaw", "You hear a chainsaw."}}}};
     });
     CHECK_FALSE(Content::LoadFromStrings(bad).ok());
+}
+
+// ---- Chela's Dream: a swarm fight on a named map, after the first boss (the Next Improvements workshop, 2026-12-10: "Chela's
+// dream, which is to survive 60 seconds of an ambush of reapers"; decided: 3 Reapers at once, falling ends the run, after the
+// first boss) ----------------------------------------------------------------------------------------------------------------
+
+namespace {
+
+// "dream": a swarm of uEm34 on stage 5 (where it is in the roster, a special as the Mines' Reaper is), 3 at once for 60 s.
+constexpr const char* kSwarmStops = R"({"schema_version": 1, "enabled": true, "layer_chance": 1.0, "min_gap": 2,
+  "stops": [
+    {"id": "dream", "kind": "FIGHT", "title": "A Dream", "scene": "Reapers.",
+     "choices": [
+       {"label": "Live it", "win": {"next": {"fight": "swarm", "swarm_class": "uEm34", "swarm_alive": 3, "time_limit": 60,
+                                             "kill_naira_mult": 8, "map": 5}, "text": "Survive."},
+        "fight_win": {"naira": 12000, "text": "Awake."}},
+       {"label": "Wake up", "win": {"text": "Nothing."}}]}
+  ]})";
+
+constexpr const char* kSwarmMaps = R"({"schema_version": 1, "maps": [
+  {"id": "plain_map", "name": "Plain Map", "stage": 4, "max_alive": 8, "min_player_distance": 500,
+   "points": [[0, 0, 0], [1000, 0, 0], [0, 0, 1000], [2000, 0, 2000]],
+   "roster": [{"class": "uEm10", "weight": 1}]},
+  {"id": "reaper_map", "name": "Reaper Map", "stage": 5, "max_alive": 8, "min_player_distance": 500,
+   "points": [[0, 0, 0], [1000, 0, 0], [0, 0, 1000], [2000, 0, 2000], [3000, 0, 0], [0, 0, 3000]],
+   "roster": [{"class": "uEm10", "weight": 10}, {"class": "uEm34", "weight": 1, "special": true}]}]})";
+
+// The Reapers' one-an-arena cap, as the shipped economy has it.
+ContentSources SwarmSources(const char* stops) {
+    ContentSources src = test::EditFixture([](nlohmann::json&, nlohmann::json&, nlohmann::json&, nlohmann::json&, nlohmann::json& eco) {
+        eco["run"]["arena_count"] = 6;
+        eco["enemy_threat"] = {{"enabled", true}, {"max_per_arena", {{"uEm34", 1}}}};
+    });
+    src.stops = stops;
+    src.maps = kSwarmMaps;
+    return src;
+}
+
+}  // namespace
+
+TEST_CASE("a stop's after_bosses: never drawn before the run has passed that many boss layers", "[stops]") {
+    StopsConfig config;
+    StopDef early, dream;
+    early.id = "early";
+    dream.id = "dream";
+    dream.after_bosses = 1;
+    config.stops = {early, dream};
+    for (int layer = 1; layer < 40; ++layer) {
+        INFO(layer);
+        const StopDef* before = DrawStop(config, 7, layer, {}, 0);
+        REQUIRE(before != nullptr);
+        CHECK(before->id == "early");
+        // Even with every other stop met, the one for later stays out (the met one comes again).
+        CHECK(DrawStop(config, 7, layer, {"early"}, 0)->id == "early");
+        // One boss behind: it can come, and does when the other was met.
+        CHECK(DrawStop(config, 7, layer, {"early"}, 1)->id == "dream");
+    }
+    // A config of later stops only: nothing to draw before the first boss.
+    StopsConfig later;
+    later.stops = {dream};
+    CHECK(DrawStop(later, 7, 3, {}, 0) == nullptr);
+    CHECK(DrawStop(later, 7, 3, {}, 1) != nullptr);
+}
+
+TEST_CASE("a swarm fight: on its map, its class alone, so many at once past its one-an-arena cap, on its time, its prize", "[stops]") {
+    const auto content = test::Load(SwarmSources(kSwarmStops));
+    test::Harness h(content);  // no map stage yet: arena 1 has no director, its plain kills clear it
+    REQUIRE(h.rc.StartRun("alpha", 7).ok());
+    double t = 0.0;
+    ToRouteChoice(h, t);
+    const int stopRoute = StopChoiceIndex(h.rc);
+    REQUIRE(stopRoute >= 0);
+    REQUIRE(h.rc.ChooseRoute(static_cast<std::size_t>(stopRoute), t).ok());
+    REQUIRE(h.rc.phase() == Phase::Stop);
+    REQUIRE(h.rc.ChooseStop(0, false, t).ok());
+    // The node took the fight's map, with no guests and no big one breaking in: the adapter loads stage 5.
+    CHECK(h.rc.PlannedMapKey() == 5);
+    const RunMapNode& node = h.rc.state().run_map.layers[static_cast<std::size_t>(h.rc.state().map_layer)]
+                                                        [static_cast<std::size_t>(h.rc.state().map_node)];
+    CHECK(node.guests.empty());
+    CHECK(node.break_in.empty());
+    CHECK(h.rc.state().stop_next.fight == "swarm");
+
+    // A save in between keeps the swarm.
+    RunState back;
+    REQUIRE(ParseRunResume(SerializeRunResume(h.rc.state()), back).ok());
+    CHECK(back.stop_next.swarm_class == "uEm34");
+    CHECK(back.stop_next.swarm_alive == 3);
+    CHECK(back.stop_next.map == 5);
+
+    h.rc.SetMapStage(5);
+    REQUIRE(h.rc.BeginArena(t).ok());
+    const Director* d = h.rc.director();
+    REQUIRE(d != nullptr);
+    REQUIRE(d->map().roster.size() == 1);
+    CHECK(d->map().roster[0].unit_class == "uEm34");
+    CHECK_FALSE(d->map().roster[0].special);
+    CHECK(d->map().max_alive == 3);
+    REQUIRE(h.rc.ArenaStopMods() != nullptr);
+    CHECK(h.rc.ArenaStopMods()->kill_naira_mult == Catch::Approx(8.0));
+    REQUIRE(h.rc.ArenaTimeLeft(t + 10.0).has_value());
+    CHECK(*h.rc.ArenaTimeLeft(t + 10.0) == Catch::Approx(50.0));
+
+    // Three at once, Reapers only, though the economy allows one an arena; a dead one is replaced.
+    const std::array<double, 3> far{90000.0, 0.0, 90000.0};
+    std::vector<SpawnRequest> asked;
+    for (int i = 0; i < 20; ++i) {
+        for (SpawnRequest& r : h.rc.DirectorTick(t + 1.0 + i * 0.5, far)) asked.push_back(std::move(r));
+    }
+    REQUIRE(asked.size() == 3);
+    for (std::size_t i = 0; i < asked.size(); ++i) {
+        CHECK(asked[i].unit_class == "uEm34");
+        h.rc.DirectorSpawned(asked[i].ticket, "reaper" + std::to_string(i));
+    }
+    for (int i = 0; i < 10; ++i) CHECK(h.rc.DirectorTick(t + 12.0 + i * 0.5, far).empty());  // three alive: no more
+    KillEvent kill;
+    kill.now = t + 20.0;
+    kill.by_player = true;
+    kill.enemy_id = "reaper0";
+    kill.enemy_class = "uEm34";
+    const KillOutcome paid = h.rc.OnEnemyKilled(kill);
+    CHECK(paid.counted);
+    // A Reaper pays 8 times a kill (Chela's Dream: about 1,500 on the routes after the first boss).
+    CHECK(static_cast<double>(paid.supplies_awarded) >= 7.0 * h.rc.content().economy().supplies.per_kill);
+    std::vector<SpawnRequest> again;
+    for (int i = 0; i < 10 && again.empty(); ++i) again = h.rc.DirectorTick(t + 21.0 + i * 0.5, far);
+    REQUIRE(again.size() == 1);
+    CHECK(again[0].unit_class == "uEm34");
+
+    // Not over before its time; at its time, whatever is left standing, with its prize.
+    CHECK(h.rc.CompleteArena(t + 30.0).code() == ErrorCode::ArenaNotComplete);
+    const std::int64_t before = h.rc.state().supplies.balance();
+    const Result<ArenaResult> done = h.rc.CompleteArena(t + 61.0);
+    REQUIRE(done.ok());
+    CHECK(done->stop_title == "A Dream");
+    CHECK(h.rc.state().supplies.balance() >= before + 12000);
+}
+
+TEST_CASE("the shipped Chela's Dream: after the first boss, on The Mines, 3 Reapers for 60 s or 2 for 30, a way out", "[stops]") {
+    const ContentLoadResult shipped = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(shipped.ok());
+    const StopDef* chela = shipped.content->stops().Find("chela");
+    REQUIRE(chela != nullptr);
+    CHECK(chela->after_bosses == 1);
+    REQUIRE(chela->choices.size() == 3);
+    const StopArenaMods& live = chela->choices[0].win.next;
+    CHECK(live.fight == "swarm");
+    CHECK(live.swarm_class == "uEm34");
+    CHECK(live.swarm_alive == 3);
+    CHECK(live.time_limit == Catch::Approx(60.0));
+    CHECK(live.map == 1);
+    CHECK(chela->choices[0].fight_win.naira == 12000);
+    const StopArenaMods& half = chela->choices[1].win.next;
+    CHECK(half.swarm_alive == 2);
+    CHECK(half.time_limit == Catch::Approx(30.0));
+    CHECK(chela->choices[1].fight_win.naira == 6000);
+    CHECK(chela->choices[2].win.next.fight.empty());  // Wake up
+    // The Mines has the Reapers in its own roster: they load with the stage.
+    const MapDef* mines = shipped.content->FindMapByStage(1);
+    REQUIRE(mines != nullptr);
+    CHECK(std::any_of(mines->roster.begin(), mines->roster.end(), [](const MapEnemy& e) { return e.unit_class == "uEm34"; }));
+}
+
+TEST_CASE("a swarm fight's rules are checked when stops.json loads", "[stops]") {
+    const auto loads = [](const std::string& next) {
+        const std::string stops = R"({"schema_version": 1, "stops": [{"id": "s", "kind": "FIGHT", "title": "S", "scene": "S.",
+          "choices": [{"label": "Go", "win": {"next": )" + next + R"(, "text": "Go."}, "fight_win": {"naira": 1, "text": "Won."}}]}]})";
+        ContentSources src = SwarmSources(kSwarmStops);
+        src.stops = stops;
+        return Content::LoadFromStrings(src).ok();
+    };
+    CHECK(loads(R"({"fight": "swarm", "swarm_class": "uEm34", "swarm_alive": 3, "time_limit": 60, "map": 5})"));
+    CHECK(loads(R"({"fight": "swarm", "swarm_class": "uEm34", "swarm_alive": 3, "time_limit": 60})"));  // on the stop's own map
+    CHECK_FALSE(loads(R"({"fight": "swarm", "swarm_class": "uEm34", "time_limit": 60})"));               // how many at once?
+    CHECK_FALSE(loads(R"({"fight": "swarm", "swarm_class": "uEm34", "swarm_alive": 3})"));               // for how long?
+    CHECK_FALSE(loads(R"({"fight": "swarm", "swarm_class": "uEm34", "swarm_alive": 3, "time_limit": 60, "map": 4})"));  // not in its roster
+    CHECK_FALSE(loads(R"({"fight": "swarm", "swarm_class": "uEm99", "swarm_alive": 3, "time_limit": 60})"));  // in no roster
+    CHECK_FALSE(loads(R"({"fight": "swarm", "swarm_class": "uEm34", "swarm_alive": 3, "time_limit": 60, "map": 77})"));  // no such map
+    CHECK_FALSE(loads(R"({"fight": "ambush", "time_limit": 60, "swarm_alive": 3})"));  // a swarm's fields on another fight
+    CHECK_FALSE(loads(R"({"enemy_mult": 2.0, "map": 5})"));                            // a map with no fight
+    // A fight is never a boss's arena: a map with a boss can't be named.
+    const auto withLair = [](const std::string& next) {
+        ContentSources src = SwarmSources(kSwarmStops);
+        src.maps = R"({"schema_version": 1, "maps": [
+          {"id": "reaper_map", "name": "Reaper Map", "stage": 5, "points": [[0, 0, 0]], "roster": [{"class": "uEm10"}, {"class": "uEm34", "special": true}]},
+          {"id": "lair", "name": "Lair", "stage": 200, "points": [[0, 0, 0]], "roster": [{"class": "uEm34"}],
+           "boss": {"class": "uEm40", "name": "Beast", "hp": 5000}}]})";
+        src.stops = R"({"schema_version": 1, "stops": [{"id": "s", "kind": "FIGHT", "title": "S", "scene": "S.",
+          "choices": [{"label": "Go", "win": {"next": )" + next + R"(, "text": "Go."}, "fight_win": {"naira": 1, "text": "Won."}}]}]})";
+        return Content::LoadFromStrings(src).ok();
+    };
+    CHECK(withLair(R"({"fight": "swarm", "swarm_class": "uEm34", "swarm_alive": 3, "time_limit": 60, "map": 5})"));
+    CHECK_FALSE(withLair(R"({"fight": "swarm", "swarm_class": "uEm34", "swarm_alive": 3, "time_limit": 60, "map": 200})"));
+    CHECK_FALSE(withLair(R"({"fight": "ambush", "time_limit": 60, "map": 200})"));
+}
+
+TEST_CASE("a swarm whose stage never loaded: a timed fight of the map's own enemies, without the swarm's kill pay", "[stops]") {
+    test::Harness h(test::Load(SwarmSources(kSwarmStops)));
+    REQUIRE(h.rc.StartRun("alpha", 7).ok());
+    double t = 0.0;
+    ToRouteChoice(h, t);
+    const int stopRoute = StopChoiceIndex(h.rc);
+    REQUIRE(stopRoute >= 0);
+    REQUIRE(h.rc.ChooseRoute(static_cast<std::size_t>(stopRoute), t).ok());
+    REQUIRE(h.rc.ChooseStop(0, false, t).ok());
+    CHECK(h.rc.PlannedMapKey() == 5);
+    h.rc.SetMapStage(4);  // the game stayed on stage 4, which has no Reapers
+    REQUIRE(h.rc.BeginArena(t).ok());
+    const Director* d = h.rc.director();
+    REQUIRE(d != nullptr);
+    CHECK(d->map().roster.size() == 1);
+    CHECK(d->map().roster[0].unit_class == "uEm10");
+    REQUIRE(h.rc.ArenaStopMods() != nullptr);
+    CHECK(h.rc.ArenaStopMods()->kill_naira_mult == Catch::Approx(1.0));
+    REQUIRE(h.rc.ArenaTimeLeft(t + 10.0).has_value());
+    CHECK(*h.rc.ArenaTimeLeft(t + 10.0) == Catch::Approx(50.0));
 }

@@ -4,7 +4,8 @@ param(
     [switch]$Unlocked,  # the everything-unlocked package: its own progress file, the normal one untouched
     [switch]$Manual,    # no installer: the files as they go in the game folder, copied by hand (Nexus Mods)
     [switch]$Plugin,    # by hand, as another dinput8.dll loader's plugin: plugins\RogueMercenaries.dll
-    [switch]$OnlineTest # manual package for the two-player online Rogue test with diagnostics enabled
+    [switch]$OnlineTest, # manual package for the two-player online Rogue test with diagnostics enabled
+    [switch]$TestBuild   # a closed beta for testers: "test_build": true and configs\tests.json (see below)
 )
 
 # Builds dist\RogueMercenaries-<version>-installer.zip (not released; the user's own installs): Install.bat / Uninstall.bat (the
@@ -54,6 +55,8 @@ $player = Get-Content -LiteralPath (Join-Path $repoRoot 'configs\adapter.json') 
 if ($player.developer_mode) { throw 'configs\adapter.json has developer_mode on; testers get the player config' }
 
 $name = "RogueMercenaries-$Version"
+# A test build's files say so (the user, 2026-12-09: "make a package 0.3.7b-TesterBuild"): RogueMercenaries-0.3.7b-TesterBuild[-unlocked][-plugin].zip; the game's version stays 0.3.7b.
+if ($TestBuild) { $name += '-TesterBuild' }
 if ($OnlineTest) {
     $name += '-online-test'
 } else {
@@ -123,6 +126,18 @@ if ($OnlineTest) {
 } else {
     Copy-Item -LiteralPath (Join-Path $repoRoot 'configs\adapter.json') -Destination (Join-Path $modFiles 'adapter.json')
 }
+# -TestBuild (2026-12-09, the user's Online: What's Next workshop, T1 "beta": closed-beta packages turn on bosses, more enemy
+# types and champion fights online, the TEST BUILD and TESTS rows, and T3 "auto": their logs go to the desk on their own). A
+# lettered version is a closed beta unless the user says it goes public. Its TESTS list is configs\tests.json, written by
+# `python tools/bugdesk/bugdesk.py tests-config --version <v>` before packaging; public packages ship neither.
+if ($TestBuild) {
+    if (-not (Test-Path -LiteralPath (Join-Path $repoRoot 'configs\tests.json'))) { throw 'a test build needs configs\tests.json: run bugdesk.py tests-config first' }
+    $adapterFile = Join-Path $modFiles 'adapter.json'
+    $adapterText = Get-Content -LiteralPath $adapterFile -Raw
+    $marker = '"developer_mode": false,'
+    if (-not $adapterText.Contains($marker)) { throw "adapter.json has no $marker line to flag the package after" }
+    [System.IO.File]::WriteAllText($adapterFile, $adapterText.Replace($marker, $marker + "`r`n  " + '"test_build": true,'), [System.Text.Encoding]::ASCII)
+}
 if ($Unlocked) {
     $adapterFile = Join-Path $modFiles 'adapter.json'
     $adapterText = Get-Content -LiteralPath $adapterFile -Raw
@@ -131,7 +146,7 @@ if ($Unlocked) {
     [System.IO.File]::WriteAllText($adapterFile, $adapterText.Replace($marker, $marker + "`r`n  " + '"everything_unlocked": true,'), [System.Text.Encoding]::ASCII)
 }
 Get-ChildItem -LiteralPath (Join-Path $repoRoot 'configs') -Filter '*.json' -File |
-    Where-Object { $_.Name -notlike 'adapter*.json' } |
+    Where-Object { $_.Name -notlike 'adapter*.json' -and ($TestBuild -or $_.Name -ne 'tests.json') } |
     ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $modFiles 'configs') }
 Get-ChildItem -LiteralPath (Join-Path $repoRoot 'configs\icons') -Filter '*.png' -File |
     ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $modFiles 'configs\icons') }
@@ -167,6 +182,16 @@ foreach ($letter in 'D', 'C', 'B', 'A', 'S') {
     if (-not (Test-Path -LiteralPath $clip)) { throw "build\style_calls\$letter.wav is missing: make them with scripts\wesker_calls\make_calls.py" }
     Copy-Item -LiteralPath $clip -Destination (Join-Path $modFiles 'sounds\style')
 }
+# His Uroboros form's two lines (style_voice.cpp; the Uroboros Wesker Oomph workshop, 2026-12-10, "his voice"), cut the same
+# way: sounds\uroboros\transform.wav and end.wav.
+New-Item -ItemType Directory -Force -Path (Join-Path $modFiles 'sounds\uroboros') | Out-Null
+foreach ($line in 'transform', 'end') {
+    $clip = Join-Path $calls "uroboros_$line.wav"
+    if (-not (Test-Path -LiteralPath $clip)) {
+        throw "build\style_calls\uroboros_$line.wav is missing: make it with scripts\wesker_calls\make_calls.py (uroboros_$line)"
+    }
+    Copy-Item -LiteralPath $clip -Destination (Join-Path (Join-Path $modFiles 'sounds\uroboros') "$line.wav")
+}
 # The Rogue soundtracks (configs\music.json, rm/albums.h; the user, 2026-12-07): each album's songs and cover, made from the
 # composer's masters by scripts\music_pack.py into build\music\<album>\ (the masters are not in the public repository). A
 # closed beta (a lettered version, 0.3.7a) has every album; a public release only those whose composer said yes to public
@@ -193,7 +218,7 @@ foreach ($album in (Get-Content -LiteralPath (Join-Path $repoRoot 'configs\music
 
 # Text files: Windows line endings, the version filled in.
 function Write-Text([string]$text, [string]$dst, [string]$version) {
-    $text = $text.Replace("`r`n", "`n").Replace("`n", "`r`n").Replace('{VERSION}', $version)
+    $text = $text.Replace("`r`n", "`n").Replace("`n", "`r`n").Replace('{VERSION}', $(if ($TestBuild) { "$version (TESTER BUILD)" } else { $version }))
     [System.IO.File]::WriteAllText($dst, $text, [System.Text.Encoding]::ASCII)
 }
 if ($pluginNote) { Write-Text $pluginNote (Join-Path $files 'plugins\README.txt') $Version }
@@ -227,7 +252,9 @@ $saveSteps = @(
     '     files. It is the folder with re5dx9.exe.')
 $keptProgress = @(
     '  Your progress (Credits, unlocks) is kept in %LOCALAPPDATA%\RogueMercenaries, not in the',
-    '  game folder, so it carries over to a new version.')
+    '  game folder, so it carries over to a new version.',
+    '  Fluffy Mod Manager installs this ZIP as it is: put it in its Games\RE5\Mods folder.',
+    '  modinfo.ini is only for Fluffy; copied by hand, it does nothing.')
 if ($Plugin) {
     $install = @('', 'INSTALL (WITH ANOTHER dinput8.dll MOD)',
         '  Only one dinput8.dll can be in the game folder, and two cannot be merged into one. Many',
@@ -310,6 +337,28 @@ if ($Manual) {
     if ($left.Count -gt 0) { throw "the manual README still names the installer: $(($left | ForEach-Object { $_.Value.Trim() }) -join ' | ')" }
 }
 Write-Text $readmeText (Join-Path $docs 'README.txt') $Version
+
+# modinfo.ini at the ZIP's root, for Fluffy Mod Manager (the user, 2026-12-10: "add a modinfo.ini"). Checked
+# with Fluffy 3.084 on a stand-in game folder: it installs the by-hand ZIP as it is, reads key=value lines
+# ("name: value", its readme's form, is ignored), never copies modinfo.ini (nor .txt/.png) from the root into the
+# game, and lists every RE5 mode under Other > Misc. Two packages of one name look the same in its list, so the
+# name carries the version and the kind, in short words: its list cuts a name at about 37 characters and its
+# panel at about 75. ASCII only (it refuses a Unicode modinfo.ini).
+if ($Manual) {
+    $kind = @()
+    if ($TestBuild) { $kind += 'Tester' }
+    if ($OnlineTest) { $kind += 'Online Test' }
+    if ($Plugin) { $kind += 'Plugin' }
+    if ($Unlocked) { $kind += 'Unlocked' }
+    $modName = (@("Rogue Mercenaries $Version") + $kind) -join ' '
+    $about = 'A roguelite mode for The Mercenaries: runs of arenas on a branching map, a boss every fourth, rewards and a shop between arenas, and Credits that unlock characters, skins, perks and guns. Solo, split screen or online (early test).'
+    if ($Plugin) { $about += ' This one runs as a plugin of another mod''s dinput8.dll.' }
+    if ($Unlocked) { $about += ' Everything unlocked, on a progress file of its own.' }
+    # homepage: the mod's Nexus page (the user, 2026-12-10: "OsoLibertoso is the name", mods/1274); Fluffy shows a home button.
+    $modInfo = @("name=$modName", 'version={VERSION}', 'author=OsoLibertoso', "description=$about",
+        'category=!Other > Misc', 'homepage=https://www.nexusmods.com/residentevil5goldedition/mods/1274', '') -join "`n"
+    Write-Text $modInfo (Join-Path $files 'modinfo.ini') $Version
+}
 
 if ($OnlineTest) {
     $onlineTestText = @(
