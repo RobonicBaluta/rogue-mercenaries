@@ -45,9 +45,10 @@ ONLINE CO-OP (AN EARLY TEST, NOT FINISHED)
   the Credits they earned.
   Test builds (closed betas), or "online_bosses": true in adapter.json on both PCs,
   bring real bosses: arena 4 is the Uroboros (later also U-8 or Popokarimu) and arena 8
-  Uroboros Mkono, fought on both screens with the boss bar; a boss beaten counts for
-  both of you. The other bosses, and arena 12 (endless: every 4th), are CHAMPION fights
-  for now: the stage's own heavyweight with a boss bar, calling in Majini as it weakens.
+  Uroboros Mkono or Jill, fought on both screens with the boss bar; a boss beaten counts
+  for both of you. The other bosses, and arena 12 (endless: every 4th), are CHAMPION
+  fights for now: the stage's own heavyweight with a boss bar, calling in Majini as it
+  weakens.
   A test build's host can turn the bosses off with TEST BUILD in ONLINE CO-OP.
   "?" stops come up on the run's map: each of you has one vote for its choices, a split
   vote is drawn at random, and what a stop gives goes to each of you (Naira once,
@@ -56,6 +57,10 @@ ONLINE CO-OP (AN EARLY TEST, NOT FINISHED)
   (after a minute with no kill) and SAVE AND LEAVE ask your partner, who holds A to
   agree. STUCK? shows on both screens after 90 s without a kill.
   If one player falls, the other can finish the arena; the next arena brings them back.
+  If the connection drops from arena 2 on, both games go back to ONLINE CO-OP by
+  themselves: the host's game hosts the saved run again, the partner's looks for it for
+  up to 5 minutes and shows REJOIN; A rejoins and the stopped arena starts again.
+  A player without Rogue Mercenaries can't join a Rogue lobby (NO ROGUE MOD).
   If the run stalls, send adapter.log from each PC and say which player hosted.
 
 TEST BUILDS (CLOSED BETAS)
@@ -880,6 +885,37 @@ ONLINE LEADERBOARDS
     - New in 0.3.7d: when an online start does stop, the message says which side
       stopped it (the host or the guest) instead of "timed out", and the logs a
       session sends say who hosted, so both sides' logs are read together.
+    - New in 0.3.7e (a tester build): online starts no longer stop at arena 1 when a bag
+      differs between the two PCs: the host's copy wins and one line says what changed
+      ("Your Longbow: 35 -> 1, as the host has it.").
+    - New in 0.3.7e: when the connection drops from arena 2 on, both games go back to
+      ONLINE CO-OP by themselves and the partner's A rejoins the same run (REJOIN);
+      CONTINUE ONLINE RUN after closing the game does the same.
+    - New in 0.3.7e: BROWSE HOSTS lists each host's arena picture, portrait, name,
+      character and outfit, run, arena and ping, with the highlighted host's perks
+      beside it; QUICK JOIN shows the host it picked for 2 seconds (B leaves). The lobby
+      puts both portraits face to face, counts how long the host has waited, plays a
+      sound when the partner joins and readies, and says MODEL MISSING when the partner
+      wears a mod skin you don't have.
+    - New in 0.3.7e: online, a mod skin (HUNK RE2R and the rest) shows on both screens
+      from arena 1, not as the outfit it is built on, and picked-up ammo is for your own
+      guns, not that outfit's.
+    - New in 0.3.7e: more enemy types online for every host, not only tester builds:
+      Executioners, Chainsaw Majini, the other big ones and elites, and the Village,
+      Ancient Village, Worship Area and Power Station on the routes.
+    - New in 0.3.7e (tester builds): the online bosses add Jill at arena 8 beside
+      Uroboros Mkono.
+    - New in 0.3.7e: online fixes from the testers' logs: the partner's copy of an elite
+      shows its health, not an empty bar; the TEAM BOX gives back what it took (Flash
+      Rounds no longer "There is no room"); an enemy's kill move on one player no longer
+      leaves both screens on that player's camera; a "?" stop right after a clear no
+      longer stops the run; a player without the mod can't join.
+    - New in 0.3.7e: tester builds show a strip at the top of online arenas naming the
+      step to try (hold LB and press Y if it worked, X if it didn't), and the shop's
+      TESTS tab lists the steps just played. MOD SETTINGS > TEST GUIDE turns the strip
+      off.
+    - New in 0.3.7e: Goin' Rogue has eight songs: Open Fire plays in the menus and
+      Confort Shoppe joins Comercial Break in the shops; Patrols Reaper is an arena song.
     - New in 0.3.6b: Ammo Belt really makes every ammo stack half again as high: handgun
       75, machine gun 225, shotgun and rifle 45, magnum and grenade rounds 18. It aimed
       below the game's own stacks and changed nothing; the other perks and skins that

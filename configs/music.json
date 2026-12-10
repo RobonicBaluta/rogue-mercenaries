@@ -13,12 +13,11 @@
       "public": true,
       "tracks": [
         {
-          "id": "patrols-reaper",
-          "title": "Patrols Reaper",
-          "source": "core/music/Goin' Rogue/Patrols Reaper.mp3",
+          "id": "exodus-1-open-fire",
+          "title": "Open Fire",
+          "source": "core/music/Goin' Rogue/Exodus 1 - Open Fire.mp3",
           "plays": [
-            "menu",
-            "arena"
+            "menu"
           ],
           "plays_from": "desk"
         },
@@ -28,6 +27,24 @@
           "source": "core/music/Goin' Rogue/Comercial Break.mp3",
           "plays": [
             "shop"
+          ],
+          "plays_from": "desk"
+        },
+        {
+          "id": "shop-extra-confort-shoppe-vaporwave",
+          "title": "Confort Shoppe",
+          "source": "core/music/Goin' Rogue/Shop Extra - Confort Shoppe (Vaporwave).mp3",
+          "plays": [
+            "shop"
+          ],
+          "plays_from": "desk"
+        },
+        {
+          "id": "patrols-reaper",
+          "title": "Patrols Reaper",
+          "source": "core/music/Goin' Rogue/Patrols Reaper.mp3",
+          "plays": [
+            "arena"
           ],
           "plays_from": "desk"
         },

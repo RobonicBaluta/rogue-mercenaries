@@ -269,11 +269,16 @@ TEST_CASE("Each guided check has a moment, a proof the adapter writes, and words
                              "adapters/re5/src/online_stage_intermission.inc"})
         sources += ReadText(file);
     // Every check the desk's file guides: a known moment and a proof key the adapter writes, whether or not its card is
-    // still on TESTS.
+    // still on TESTS. A check that needs a tester's eyes may have no proof (online#1 and online#6, 05ac594: the strip asks
+    // them and the tester's mark is all; the desk and the adapter skip a check with none).
     for (auto it = guide["checks"].begin(); it != guide["checks"].end(); ++it) {
         INFO(it.key());
         const auto& g = it.value();
         CHECK(tg::MomentFromKey(g.value("moment", "")) != tg::Moment::None);
+        if (!g.contains("proof")) {
+            CHECK(g.value("eyes", false));
+            continue;
+        }
         CHECK(tg::ValidProofKey(g.value("proof", "")));
         CHECK(sources.find("\"" + g.value("proof", std::string("?")) + "\"") != std::string::npos);
     }
