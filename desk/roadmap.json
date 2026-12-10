@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-10T13:54:15+01:00",
+ "updated": "2026-12-10T15:09:16+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -6198,9 +6198,9 @@
    "area": "characters",
    "priority": "next",
    "rank": 38,
-   "stage": "workshop",
+   "stage": "building",
    "created": "2026-12-10T12:16:23+01:00",
-   "updated": "2026-12-10T13:07:36+01:00",
+   "updated": "2026-12-10T14:46:57+01:00",
    "history": [
     {
      "at": "2026-12-10T12:16:23+01:00",
@@ -6219,14 +6219,60 @@
      "by": "claude",
      "stage": "workshop",
      "text": "Five parts on one page: what the game can build today (the four sources of a skill, each body's own moves, paired moves and the hold), the eight ways a skill can charge (time, kills, long with kills, stock, style kills, streak, hurt, once an arena: use or not), eight rules (R1 one skill or two, R2 skins with a special, R3 co-op kills, R4 between arenas, R5 bosses, R6 when you have it, R7 upgrades, R8 the HUD), three skill options for each of the fifteen characters with a charge menu each, and your ideas. A live roster at the top shows each character's ring in its charge colour"
+    },
+    {
+     "at": "2026-12-10T13:29:51+01:00",
+     "by": "you",
+     "stage": "workshop",
+     "text": "Answered the workshop: sent to Claude to build"
+    },
+    {
+     "at": "2026-12-10T13:30:46+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "All 31 answered: one skill each from the run's start, seven charge kinds (no once-an-arena), carried between arenas, own kills in co-op, full damage on bosses, shop upgrades, one ring; your skill per character; skins switchable one by one, easy to roll back"
+    },
+    {
+     "at": "2026-12-10T13:33:34+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "In its own worktree: the charge system first (seven kinds, carried between arenas, saved with the run, the shop's two upgrade levels), then each character's skill, the ring on the HUD and the partner's view online. Moves checked against the game's own move lists (stick figures), since the real-model preview isn't built yet"
+    },
+    {
+     "at": "2026-12-10T14:02:03+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "The core is done and tested (charges, switches, shop levels, save, crits and marks; 38 of 38 test runs pass). Now the game side: the moves, the effects, the ring's line, the shop tile, then online."
+    },
+    {
+     "at": "2026-12-10T14:22:04+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "The game side is written: each character's skill (the borrowed punches and kicks, marks, blasts, heals, bolts), the ring and its line, the UPGRADES tile in the shops, and online (the guest's skill goes to the host once, its charge comes back in the heartbeat, the partner sees the moves). Now the full build and tests on today's main, a second read, then the PC install."
+    },
+    {
+     "at": "2026-12-10T14:46:57+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Built and tested (both builds, every test; the second read's 12 fixes in): one commit ready. The Uroboros Wesker Oomph build is about to land in the same files, so it goes first; then this lands on top and goes on your PC."
     }
    ],
-   "progress": "Five parts on one page: what the game can build today (the four sources of a skill, each body's own moves, paired moves and the hold), the eight ways a skill can charge (time, kills, long with kills, stock, style kills, streak, hurt, once an arena: use or not), eight rules (R1 one skill or two, R2 skins with a special, R3 co-op kills, R4 between arenas, R5 bosses, R6 when you have it, R7 upgrades, R8 the HUD), three skill options for each of the fifteen characters with a charge menu each, and your ideas. A live roster at the top shows each character's ring in its charge colour",
+   "progress": "Built and tested (both builds, every test; the second read's 12 fixes in): one commit ready. The Uroboros Wesker Oomph build is about to land in the same files, so it goes first; then this lands on top and goes on your PC.",
    "workshop": {
     "url": "https://claude.ai/artifact/GZ9D5zdSXnpHkf1536z2xs",
     "title": "Character Skills"
    },
-   "waiting": ""
+   "waiting": "",
+   "decisions": [
+    "Charge kinds: time, kills, long with kills, stock, style kills, streak and hurt are in; once an arena is not (Josh's Backup stays as it is)",
+    "R1: one skill each, on LB+RB",
+    "R2: both (a skin's own special moves to LB+R3), with your notes: \"maybe no all skins should have skills, lets make check\" and on Jill \"not all skins have to have skills, or maybe unlockables\": each skin's skill is a switch in the config, on or off per skin",
+    "Your idea: \"Make it easy to rollback for each character independently in case we don't want this for certain characters or all of them\": one switch per character and one for all, in the config, no code change to turn one off",
+    "R3: your own kills fill your skill in co-op; R4: it carries over between arenas; R5: full damage on bosses, no reaction; R6: from the run's start; R7: skill upgrades in the shop (two levels: 25% faster charge, then 50% harder); R8: one ring for every kind, with a line saying how",
+    "Chris: One-Two Haymaker (10 kills). Sheva: Scout's Mark (20 s). Jill: Sweep and Flip (12 s). Wesker: Cobra Chain (12 kills), only on RE4 Wesker. Josh: Maximum Straight (5 melee kills). Barry: Demolition Charge (holds 2, one per 10 kills)",
+    "Rebecca: Field Surgery (100 s, -3 s a kill); your question \"is there poison in the game?\": not on players: a toxic elite's cloud hurts only while you stand in it, so it clears what lingers (an incendiary elite's burn, a cryo elite's slow)",
+    "Excella: Disco Spin (4 melee kills). Leon: Lucky Break (3 kills each within 3 s: next 6 shots crit x3). Ada: Assassin's Mark (5 headshots). HUNK: Umbrella Strike (20 kills). Claire: Biker Charge as today (10 s). Krauser: Mutated Arm as today (30 s). Piers: Overcharge on a button (holds 3, one per 10 kills). Sherry: G-Virus Surge (hurt: fills as she loses 50%)"
+   ]
   },
   {
    "id": "co-op-the-rest-of-the-way",
@@ -6295,9 +6341,9 @@
    "area": "bosses",
    "priority": "next",
    "rank": 39,
-   "stage": "workshop",
+   "stage": "testing",
    "created": "2026-12-10T12:16:23+01:00",
-   "updated": "2026-12-10T13:08:38+01:00",
+   "updated": "2026-12-10T15:09:16+01:00",
    "history": [
     {
      "at": "2026-12-10T12:16:23+01:00",
@@ -6328,14 +6374,123 @@
      "by": "claude",
      "stage": "workshop",
      "text": "The workshop is about your Wesker's Uroboros form (the character), with one question on the final boss: how a hit feels (shake, flash, slow motion, thrown or torn apart, his voice) with a playable demo; three new moves from the boss's own animations (arm dance, leap, drill grab), each do/later/leave, and their buttons; how long the form lasts and how hard it hits"
+    },
+    {
+     "at": "2026-12-10T13:34:44+01:00",
+     "by": "you",
+     "stage": "workshop",
+     "text": "Answered the workshop: sent to Claude to build"
+    },
+    {
+     "at": "2026-12-10T13:35:53+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Your Wesker's Uroboros form: heavier hits, enemies thrown, his voice, the arm dance and the leap, fewer moves and a slimmer HUD; the final boss stays as he is"
+    },
+    {
+     "at": "2026-12-10T13:36:06+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading the form's code: its moves, hits, HUD and the partner's copy online"
+    },
+    {
+     "at": "2026-12-10T13:39:16+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Core first: kills add time to the form (+0.5 s, up to 40 s) and its hits grow with the arena and on big enemies"
+    },
+    {
+     "at": "2026-12-10T13:59:57+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Game side done (arm dance, leap, throws, shake and flash, his lines, kills feed the timer, online copies); now the slimmer form HUD, then build and tests"
+    },
+    {
+     "at": "2026-12-10T14:48:24+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Built, tested (37/37, negative controls), the second read's 10 fixes in, installed on the PC (DLL 71A5467B); landing through the gate"
+    },
+    {
+     "at": "2026-12-10T15:09:16+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Built as you decided (60533cd), installed on the PC (test DLL 71A5467B, with the supply crates build under it; perks.json and his two lines in sounds\\uroboros). Hit shake + orange flash + 0.2 s stop on big hits, MOD SETTINGS > HIT SHAKE turns them off. His kills fly (5-10 m, javelin along its line, arm dance 20 m+), never a boss; big ones take half again, a big survivor is knocked down (Majini) or held 0.7 s (no tested reaction for others). His lines as he turns and as it ends. Arm dance on LB+Y only at CHAIN x3; leap on LB+RB (about 9 m, stops at walls). Tornado and surge are gone (they can c",
+     "commit": "60533cd"
     }
    ],
    "waiting": "",
-   "progress": "The workshop is about your Wesker's Uroboros form (the character), with one question on the final boss: how a hit feels (shake, flash, slow motion, thrown or torn apart, his voice) with a playable demo; three new moves from the boss's own animations (arm dance, leap, drill grab), each do/later/leave, and their buttons; how long the form lasts and how hard it hits",
+   "progress": "Built as you decided (60533cd), installed on the PC (test DLL 71A5467B, with the supply crates build under it; perks.json and his two lines in sounds\\uroboros). Hit shake + orange flash + 0.2 s stop on big hits, MOD SETTINGS > HIT SHAKE turns them off. His kills fly (5-10 m, javelin along its line, arm dance 20 m+), never a boss; big ones take half again, a big survivor is knocked down (Majini) or held 0.7 s (no tested reaction for others). His lines as he turns and as it ends. Arm dance on LB+Y only at CHAIN x3; leap on LB+RB (about 9 m, stops at walls). Tornado and surge are gone (they can c",
    "workshop": {
     "url": "https://claude.ai/artifact/TiXH6gDsg72PpVeKSAKAdG",
     "title": "Uroboros Wesker Oomph"
-   }
+   },
+   "decisions": [
+    "How a hit feels: shake and flash. The camera shakes on big hits, harder the more they reach, a flash where they land, a 0.2 s freeze, the blast effect on everyone reached; an off switch in MOD SETTINGS",
+    "Bodies: thrown. Every move throws the enemies it kills; heavies and elites that live are knocked down",
+    "Sound: his voice, a line of Wesker's when he transforms and when he ends it",
+    "New moves: arm dance do, leap do, drill grab leave",
+    "Buttons: chain finishers. At CHAIN x3 or more, Y is the arm dance; the leap goes on RB",
+    "Time: kills feed it, +0.5 s a kill in the form, up to 40 s",
+    "Damage: grows 5% an arena from arena 5 as enemies do, and 50% more on heavies, elites, champions and bosses",
+    "The final boss: leave him",
+    "Your idea: \"select a few animations that actually look good and take back the ones that don't ... he needs to be deliberate, slick with less UI elements and good visual effect. I'd take out the swirld thing ... tentacles don't come out of the floor\". The tornado goes; my reading: the surge goes too (the leap takes RB, no held press), Y waits for the chain, and the form's HUD shows less (the attack"
+   ],
+   "checks": [
+    {
+     "text": "Transform (30 virus, LB+L3): you hear 'The human race requires judgment.'; when it ends (time or END IT) 'This isn't over!'",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "In the form, without LB: only the seconds ring (out of 40) and LB MOVES; hold LB: the seven moves show; Y reads CHAIN x3 and is grey",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Kill in the form: a green +0.5 pops by the ring and the seconds go up; it stops growing 40 s after you turned",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Chain three attacks (lash, javelin, slam, eruption or leap, each within 0.6 s of the last one's end): a pulsing LB+Y ARM DANCE box shows; LB+Y: whip, swing, chop, and the ones it kills fly 20 m or more",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "LB+Y before the chain: ARM DANCE CHAIN x3 FIRST, nothing spent",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "LB+RB: he leaps about 9 m where you aim and lands with dust, hitting those around; facing a wall, he lands at the wall (under 2 m clear: LEAP NO ROOM)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Slam or eruption kills: the bodies fly 5-10 m; the javelin's fly along its line; a Big Man or Executioner hit by them stops for a moment",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Big hits shake the camera (more with more enemies hit) and flash orange where they land; MOD SETTINGS > HIT SHAKE OFF: no shake, no flash",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Pause in the form for a while: the seconds don't run, and after it kills still add time",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Clear an arena while still transformed: the next arena starts with Wesker human (no form HUD, he can be hit)",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "60533cd"
+   ]
   },
   {
    "id": "ammo-when-you-run-dry-on-bosses",
@@ -6855,9 +7010,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 44,
-   "stage": "workshop",
+   "stage": "building",
    "created": "2026-12-10T13:41:45+01:00",
-   "updated": "2026-12-10T13:54:15+01:00",
+   "updated": "2026-12-10T14:54:52+01:00",
    "history": [
     {
      "at": "2026-12-10T13:41:45+01:00",
@@ -6876,14 +7031,67 @@
      "by": "claude",
      "stage": "workshop",
      "text": "22 questions in 5 parts. Currency: its name (Bounty), how a run pays (score 1 to 1), extra pay, the season's end. Cheating: how strict (checks plus your OK on runs over 1M), a daily limit, one wallet per Steam account, what a cheater loses. Shop: season length (3 months), layout, what it sells, the summit's price (15M), whether items return. Where the flex shows. VIP: Nexus's donation rules forbid content for donations, so first how VIP stays within them (my pick: ask Nexus first), then X, tiers, whether a tier lasts, what it gives, keeping VIP out of the season shop, how a payment finds the p"
+    },
+    {
+     "at": "2026-12-10T14:15:45+01:00",
+     "by": "you",
+     "stage": "workshop",
+     "text": "Answered the workshop: sent to Claude to build"
+    },
+    {
+     "at": "2026-12-10T14:17:02+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Season shop paid in BOUNTY held on the server, with checks, your OK on big runs and Steam-linked wallets; VIP as thanks only (metal mark, SUPPORTERS line, Discord role), Ko-fi with the player's tag"
+    },
+    {
+     "at": "2026-12-10T14:17:12+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Mapping the code: the boards' client and server, the menus, the online lobby and HUD names, the desk"
+    },
+    {
+     "at": "2026-12-10T14:23:57+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Server spec written (server/supabase/SEASON.md) and the catalogue (configs/season.json: Season 1 Winter, 18 items, the summit set at 15,000,000); the server code and the desk's Season tab with the Discord roles are being written alongside; I'm on the game's side: the core (season.h) first"
+    },
+    {
+     "at": "2026-12-10T14:54:52+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "The game's side: looks on the boards, lobby, Browse Hosts, HUD and run end; the SHOP's SEASON and WARDROBE tabs; MOD SETTINGS' SEASON TAG and STEAM LINK; CREDITS' supporters. Building it now."
     }
    ],
-   "progress": "22 questions in 5 parts. Currency: its name (Bounty), how a run pays (score 1 to 1), extra pay, the season's end. Cheating: how strict (checks plus your OK on runs over 1M), a daily limit, one wallet per Steam account, what a cheater loses. Shop: season length (3 months), layout, what it sells, the summit's price (15M), whether items return. Where the flex shows. VIP: Nexus's donation rules forbid content for donations, so first how VIP stays within them (my pick: ask Nexus first), then X, tiers, whether a tier lasts, what it gives, keeping VIP out of the season shop, how a payment finds the p",
+   "progress": "The game's side: looks on the boards, lobby, Browse Hosts, HUD and run end; the SHOP's SEASON and WARDROBE tabs; MOD SETTINGS' SEASON TAG and STEAM LINK; CREDITS' supporters. Building it now.",
    "workshop": {
     "url": "https://claude.ai/artifact/RkMDGXrCAe7ELgMxb55ebY",
     "title": "Season Shop and VIP"
    },
-   "waiting": ""
+   "waiting": "",
+   "decisions": [
+    "Currency: BOUNTY, held only on the server (never Credits; Credits stay for unlocks)",
+    "A run pays its board score 1 to 1 (Ascension's raise included)",
+    "Extra pay: the first daily of the UTC day pays double; weekly contracts (three goals a week, 500,000 each); online co-op +10% each; STYLE RUN pays its score. Day streak: later",
+    "Season end: the balance goes back to 0, the season's earnings add to a LIFETIME total that never resets",
+    "Fair play: the boards' checks, plus your OK on the desk for a run over 1,000,000 or a day over 3,000,000; you can wipe and hide a player from the desk",
+    "Daily limit: soft, 2,000,000 a UTC day in full, then runs pay 25%",
+    "One wallet per Steam account: earning and buying need the Steam link; before linking, runs pay into a holding balance that moves over on linking",
+    "A cheater: the season's balance and that season's items go, runs hidden from the boards; past seasons stay; undo on the desk",
+    "Seasons last 3 months, the real seasons (Winter, Spring, Summer, Autumn); Season 1 starts with the version that ships it",
+    "Layout: the whole catalogue on the shelf from day one, cheapest to the summit, tabs by kind (SHOP's SEASON tab, Shop B look)",
+    "Sells now: name plates, titles, badges, name colours, season albums (Chelas). Later: menu themes, box reel skins, gun finishes, stage clear poses, HUD frames",
+    "Summit set: 15,000,000; prices from 150,000 for a badge",
+    "A season's items never come back to the shop; owners keep them, marked with their season",
+    "The look shows now on: the boards, Browse Hosts and the lobby, the partner's HUD name, the run's end and stage clear, a profile card. Later: the web board, the Discord bot's posts",
+    "VIP: Thanks only. Supporters get their tier's metal on their name and a SUPPORTERS line in CREDITS; no packages for money (a tier package stays on the back burner, as the row said: only in the form question 15 allows)",
+    "VIP ladder: X = 5 EUR, five tiers Bronze 5, Silver 10, Gold 15, Platinum 20, Diamond 25; one-time and monthly add up; a tier lasts forever (except a refund or chargeback)",
+    "A tier gives: the metal mark (yes), a CREDITS line (yes), a Discord role in the tier's colour (yes), more Bounty (no), early tester builds (no), a vote on what's next (no)",
+    "VIP kept apart from the season shop: nothing in the shop is for money, and VIP looks are only given by tiers",
+    "Payments: Ko-fi; the player's tag (shown in MOD SETTINGS) in the donation's message finds the wallet; a payment without one shows on the desk to assign by hand",
+    "Quick picks, all now: try an item on before buying; a season board (season earners and LIFETIME); past seasons on the profile; gift an item to your partner",
+    "Your idea: hats on the models, kept on the back burner (nothing for now because of Nexus)"
+   ]
   }
  ],
  "workshops": [
@@ -6891,28 +7099,28 @@
    "url": "https://claude.ai/artifact/RkMDGXrCAe7ELgMxb55ebY",
    "title": "Season Shop and VIP",
    "date": "2026-12-10",
-   "state": "open",
+   "state": "answered",
    "about": "22 questions in 5 parts. Currency: its name (Bounty), how a run pays (score 1 to 1), extra pay, the season's end. Cheating: how strict (checks plus your OK on runs over 1M), a daily limit, one wallet per Steam account, what a cheater loses. Shop: season length (3 months), layout, what it sells, the summit's price (15M), whether items return. Where the flex shows. VIP: Nexus's donation rules forbid content for donations, so first how VIP stays within them (my pick: ask Nexus first), then X, tiers, whether a tier lasts, what it gives, keeping VIP out of the season shop, how a payment finds the player, which site. Plus quick picks and ideas. Store: answers/<id>, ideas/<id>."
   },
   {
    "url": "https://claude.ai/artifact/TiXH6gDsg72PpVeKSAKAdG",
    "title": "Uroboros Wesker Oomph",
    "date": "2026-12-10",
-   "state": "open",
+   "state": "answered",
    "about": "The workshop is about your Wesker's Uroboros form (the character), with one question on the final boss: how a hit feels (shake, flash, slow motion, thrown or torn apart, his voice) with a playable demo; three new moves from the boss's own animations (arm dance, leap, drill grab), each do/later/leave, and their buttons; how long the form lasts and how hard it hits"
   },
   {
    "url": "https://claude.ai/artifact/GZ9D5zdSXnpHkf1536z2xs",
    "title": "Character Skills",
    "date": "2026-12-10",
-   "state": "open",
+   "state": "answered",
    "about": "Five parts on one page: what the game can build today (the four sources of a skill, each body's own moves, paired moves and the hold), the eight ways a skill can charge (time, kills, long with kills, stock, style kills, streak, hurt, once an arena: use or not), eight rules (R1 one skill or two, R2 skins with a special, R3 co-op kills, R4 between arenas, R5 bosses, R6 when you have it, R7 upgrades, R8 the HUD), three skill options for each of the fifteen characters with a charge menu each, and your ideas. A live roster at the top shows each character's ring in its charge colour"
   },
   {
    "url": "https://claude.ai/artifact/W49xGDjuTX3zYnP9LY94dC",
    "title": "Ammo on Bosses",
    "date": "2026-12-10",
-   "state": "open",
+   "state": "answered",
    "about": "Eight questions: how a dry player gets rounds on a boss (A your reload-when-dry, B trickle, C supply crates, D hits pay), how the dry reload plays, which gun, how much, how often, where it works, Sheva's Scavenger, how the screen tells you; quick picks (full magazines at a boss's start, BOSS NEXT shop, a free chest, quarter boxes); your ideas"
   },
   {
