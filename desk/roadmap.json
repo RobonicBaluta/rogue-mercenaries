@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-10T13:08:38+01:00",
+ "updated": "2026-12-10T13:22:56+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -5817,9 +5817,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 30,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-10T11:20:06+01:00",
-   "updated": "2026-12-10T12:48:39+01:00",
+   "updated": "2026-12-10T13:22:56+01:00",
    "history": [
     {
      "at": "2026-12-10T11:20:06+01:00",
@@ -5862,9 +5862,16 @@
      "by": "claude",
      "stage": "building",
      "text": "Built: crash dumps + the reader, the merge gate, four new skills, co-op 2.5/1.8, Chela's Dream. x64 tests all pass, each new check proved by breaking it; now the full build with debug info, then a second read and the install"
+    },
+    {
+     "at": "2026-12-10T13:22:56+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Built and installed on the PC: Chela's Dream (a Reaper swarm after the first boss), co-op as hard as solo (2.5x enemies, 1.8x at once), crash dumps with a reader, the merge gate, four skills for me. The other decided cards wait on the board",
+     "commit": "e4f6338"
     }
    ],
-   "progress": "Built: crash dumps + the reader, the merge gate, four new skills, co-op 2.5/1.8, Chela's Dream. x64 tests all pass, each new check proved by breaking it; now the full build with debug info, then a second read and the install",
+   "progress": "Built and installed on the PC: Chela's Dream (a Reaper swarm after the first boss), co-op as hard as solo (2.5x enemies, 1.8x at once), crash dumps with a reader, the merge gate, four skills for me. The other decided cards wait on the board",
    "workshop": {
     "url": "https://claude.ai/artifact/T2pK4pXhSwLMVtARMZnFfu",
     "title": "Next Improvements"
@@ -5882,6 +5889,31 @@
     "V1: no 1.0, versions stay steps; V2: bosses are the next content after the stops; V3: one headline per version",
     "Stops kept: Chela's Dream (3 Reapers at once, falling ends the run, after the first boss), the Executioner's Promise (12 men), the Signal Flare (45 s), Irving's Loan (+50%), the Quartermaster's Bet (40 a round), Wesker's Test (a flash every 15 s). Cut: the Chainsaw Lullaby, Crossfire",
     "Your idea: \"A way to get ammo, like reloading a weapon when you have no ammo on bosses or something.\""
+   ],
+   "checks": [
+    {
+     "text": "Chela's Dream: a solo run, past arena 4 the first ? is CHELAS DREAM (this PC's test stops.json brings it there); Live the dream = The Mines, 60 s, only Reapers, three at once, about 1,500 a kill, 12,000 at the end",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Before the first boss no ? is ever CHELAS DREAM (the other stops come instead)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Split screen arena 1: ENEMIES starts at 50 (solo 20), more on the field at once",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "adapter.log at the start: 'crash diagnostics installed (crash dumps on)'",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "e4f6338"
    ]
   },
   {
@@ -5892,9 +5924,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 31,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-10T12:16:21+01:00",
-   "updated": "2026-12-10T12:30:07+01:00",
+   "updated": "2026-12-10T13:22:46+01:00",
    "history": [
     {
      "at": "2026-12-10T12:16:21+01:00",
@@ -5913,9 +5945,16 @@
      "by": "claude",
      "stage": "building",
      "text": "Reading the director and the ambush fight to add a Reapers-only survival fight on The Mines"
+    },
+    {
+     "at": "2026-12-10T13:22:46+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Chela's Dream is in: a new swarm fight on The Mines, only Reapers, after the first boss; for this test the PC's stops.json brings it at the first ? after the boss",
+     "commit": "e4f6338"
     }
    ],
-   "progress": "Reading the director and the ambush fight to add a Reapers-only survival fight on The Mines",
+   "progress": "Chela's Dream is in: a new swarm fight on The Mines, only Reapers, after the first boss; for this test the PC's stops.json brings it at the first ? after the boss",
    "decisions": [
     "Live the dream: survive 60 s on The Mines, Reapers only, 3 at once (the one-Reaper cap lifted for this fight); 12,000 Naira + 1,500 a Reaper",
     "Half the dream: 30 s, fewer Reapers (2 at once), half the reward",
@@ -5923,7 +5962,32 @@
     "If you fall: the run ends",
     "Shows up: after the first boss"
    ],
-   "waiting": ""
+   "waiting": "",
+   "checks": [
+    {
+     "text": "A solo run: before the first boss (arena 4) the ? stops are others, never CHELAS DREAM; at the first ? after the boss it is CHELAS DREAM with three choices (Live the dream, Half the dream, Wake up)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Live the dream: The Mines with a 60 s clock, only Reapers, three at once; kill one and another drops in; each kill pays about 1,500 Naira; at 0:00 the arena ends with 12,000 Naira",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Half the dream: 30 s, two Reapers at once, about 750 a kill, 6,000 at the end; Wake up: nothing happens, the run goes on",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Falling in the dream ends the run, as any death",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "e4f6338"
+   ]
   },
   {
    "id": "stop-the-executioner-s-promise",
@@ -6172,9 +6236,9 @@
    "area": "gameplay",
    "priority": "now",
    "rank": 17,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-10T12:16:23+01:00",
-   "updated": "2026-12-10T12:36:09+01:00",
+   "updated": "2026-12-10T13:22:47+01:00",
    "history": [
     {
      "at": "2026-12-10T12:16:23+01:00",
@@ -6193,13 +6257,35 @@
      "by": "claude",
      "stage": "building",
      "text": "economy.json coop: enemy_mult 2.0 -> 2.5 and alive_mult 1.5 -> 1.8, the simulator's numbers for co-op as hard as solo"
+    },
+    {
+     "at": "2026-12-10T13:22:47+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Co-op is now as hard as solo: 2.5 times the enemies, 1.8 times as many at once (was 2 and 1.5)",
+     "commit": "e4f6338"
     }
    ],
-   "progress": "economy.json coop: enemy_mult 2.0 -> 2.5 and alive_mult 1.5 -> 1.8, the simulator's numbers for co-op as hard as solo",
+   "progress": "Co-op is now as hard as solo: 2.5 times the enemies, 1.8 times as many at once (was 2 and 1.5)",
    "decisions": [
     "Co-op enemy numbers and health go the rest of the way to the simulator's numbers"
    ],
-   "waiting": ""
+   "waiting": "",
+   "checks": [
+    {
+     "text": "Split screen (two pads), arena 1: the ENEMIES counter starts at 50 where solo starts at 20, and more are on the field at once than before",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Solo: unchanged (arena 1 still 20)",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "e4f6338"
+   ]
   },
   {
    "id": "uroboros-wesker-gets-oomph",
@@ -6452,9 +6538,9 @@
    "area": "tools",
    "priority": "now",
    "rank": 18,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-10T12:16:25+01:00",
-   "updated": "2026-12-10T12:16:34+01:00",
+   "updated": "2026-12-10T13:22:47+01:00",
    "history": [
     {
      "at": "2026-12-10T12:16:25+01:00",
@@ -6473,14 +6559,36 @@
      "by": "claude",
      "stage": "building",
      "text": "A dump beside the log on a crash, and scripts/crash_read.py to name its addresses"
+    },
+    {
+     "at": "2026-12-10T13:22:47+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "The game writes a crash dump when it crashes, sends it with the crash report and SEND LOGS NOW (names taken out), and I can read it with file and line",
+     "commit": "e4f6338"
     }
    ],
-   "progress": "A dump beside the log on a crash, and scripts/crash_read.py to name its addresses",
+   "progress": "The game writes a crash dump when it crashes, sends it with the crash report and SEND LOGS NOW (names taken out), and I can read it with file and line",
    "decisions": [
     "A small dump beside the log on a crash",
     "A tool names our addresses by file and line and the game's from the Ghidra project, and drafts the desk report"
    ],
-   "waiting": ""
+   "waiting": "",
+   "checks": [
+    {
+     "text": "Start the game: adapter.log has 'crash diagnostics installed (crash dumps on)'; play as usual, nothing changes",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "If the game crashes: the logs folder gets crash-<date>.dmp and adapter.log says 'crash dump (...) written'; send me the SEND LOGS code",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "e4f6338"
+   ]
   },
   {
    "id": "merge-gate-for-desk-chats",
@@ -6490,9 +6598,9 @@
    "area": "tools",
    "priority": "now",
    "rank": 19,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-10T12:16:25+01:00",
-   "updated": "2026-12-10T12:26:13+01:00",
+   "updated": "2026-12-10T13:22:47+01:00",
    "history": [
     {
      "at": "2026-12-10T12:16:25+01:00",
@@ -6511,13 +6619,30 @@
      "by": "claude",
      "stage": "building",
      "text": "Reading how desk chats land their work, to build and test it with what's on main first"
+    },
+    {
+     "at": "2026-12-10T13:22:47+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "The gate is in: a chat's work lands only after it builds and passes every test on main as it is; this build landed through it",
+     "commit": "e4f6338"
     }
    ],
-   "progress": "Reading how desk chats land their work, to build and test it with what's on main first",
+   "progress": "The gate is in: a chat's work lands only after it builds and passes every test on main as it is; this build landed through it",
    "decisions": [
     "A chat's work is built and tested with what's already there before it lands; a failing merge goes back to that chat"
    ],
-   "waiting": ""
+   "waiting": "",
+   "checks": [
+    {
+     "text": "python tools/bugdesk/gate.py status says free and its last landing (e4f6338)",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "e4f6338"
+   ]
   },
   {
    "id": "skills-for-claude",
@@ -6527,9 +6652,9 @@
    "area": "tools",
    "priority": "now",
    "rank": 20,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-10T12:16:26+01:00",
-   "updated": "2026-12-10T12:28:23+01:00",
+   "updated": "2026-12-10T13:22:47+01:00",
    "history": [
     {
      "at": "2026-12-10T12:16:26+01:00",
@@ -6548,9 +6673,16 @@
      "by": "claude",
      "stage": "building",
      "text": "Writing the five skills: a new stop, a new move, the online check, the second read, pictures for pages"
+    },
+    {
+     "at": "2026-12-10T13:22:47+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Four new skills for me (a new ? stop, a new move, the online check, workshop pictures) and the second read before a test build (it caught six bugs in this build)",
+     "commit": "e4f6338"
     }
    ],
-   "progress": "Writing the five skills: a new stop, a new move, the online check, the second read, pictures for pages",
+   "progress": "Four new skills for me (a new ? stop, a new move, the online check, workshop pictures) and the second read before a test build (it caught six bugs in this build)",
    "decisions": [
     "Adding one \"?\" stop",
     "Giving a character a move",
@@ -6558,7 +6690,17 @@
     "A second read before a test build",
     "Pictures for pages"
    ],
-   "waiting": ""
+   "waiting": "",
+   "checks": [
+    {
+     "text": "The next stop card (the Executioner's Promise) is built with re5-new-stop: its report follows the skill's steps",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "e4f6338"
+   ]
   },
   {
    "id": "simulator-for-longer-runs",
