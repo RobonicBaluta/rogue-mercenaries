@@ -10,6 +10,13 @@ want a password, so the desk talks to this small server instead (tools/bugdesk/p
     python tools/pcagent/pcagent.py install ZIP [--package-adapter]   the same install from a zip on this PC
     python tools/pcagent/pcagent.py restore BACKUP    put back what an install replaced (its folder in build/backups/)
 
+The desk also runs this same file on the Steam Deck over Tailscale SSH (pcs.py sends it on stdin each time): there it
+finds the game in Steam's library folders, backs up to ~/rm-backups/before-<v>-<time>/, and answers with --json:
+
+    python3 pcagent.py status --json
+    python3 pcagent.py install-stdin NAME SIZE SHA256 [--package-adapter] [--by WHO] --json   (the zip on stdin)
+    python3 pcagent.py restore BACKUP [--by WHO] --json
+
 An install takes the by-hand package, RogueMercenaries-<v>.zip or -unlocked.zip (dinput8.dll, plugins/,
 RogueMercenaries/). Every file is checked against the package's SHA256SUMS.txt before anything is touched; the game must
 be closed; each file it replaces is copied first to build/backups/pc-before-<v>[-unlocked]-<time>/, whose backup.json
@@ -45,8 +52,11 @@ from pathlib import Path
 HERE = Path(os.path.abspath(__file__)).parent  # not resolve(): it turns G: (a subst drive) into D:\Proyectos
 REPO = HERE.parents[1]
 HOME = Path(os.environ["RM_AGENT_HOME"]) if os.environ.get("RM_AGENT_HOME") else None  # tests: a scratch folder
-WORK = HOME / "pcagent" if HOME else REPO / "build" / "pcagent"
-BACKUPS = HOME / "backups" if HOME else REPO / "build" / "backups"
+WORK = Path(os.environ["RM_AGENT_WORK"]) if os.environ.get("RM_AGENT_WORK") else HOME / "pcagent" if HOME else REPO / "build" / "pcagent"
+BACKUPS = (Path(os.environ["RM_AGENT_BACKUPS"]) if os.environ.get("RM_AGENT_BACKUPS")  # the Deck: ~/rm-backups
+           else HOME / "backups" if HOME else REPO / "build" / "backups")
+WINDOWS = os.name == "nt"
+PREFIX = "pc-before" if WINDOWS else "before"
 STATE = WORK / "state.json"
 PORT = int(os.environ.get("RM_AGENT_PORT", "8766"))
 PROTOCOL = 1
@@ -60,7 +70,7 @@ ROOTS = ("dinput8.dll", "plugins", "RogueMercenaries")
 ADAPTER = "RogueMercenaries/adapter.json"
 SUMS = "RogueMercenaries/SHA256SUMS.txt"
 ADAPTER_FLAGS = ("everything_unlocked", "developer_mode", "test_build", "map_editor", "test_character")
-BACKUP_NAME = re.compile(r"pc-before-[A-Za-z0-9.\-]{1,100}")
+BACKUP_NAME = re.compile(r"(?:pc-)?before-[A-Za-z0-9.\-]{1,100}")
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 RUN_VALUE = "Rogue PC Agent"
 TAILSCALE = r"C:\Program Files\Tailscale\tailscale.exe"
@@ -76,8 +86,18 @@ def now_iso() -> str:
     return dt.datetime.now().astimezone().isoformat(timespec="seconds")
 
 
+LOG_FILE: Path | None = None  # --json runs (the Deck): the log goes to a file, stdout carries only the answer
+
+
 def log(text: str) -> None:
-    print(f"{now_iso()} {text}", flush=True)
+    line = f"{now_iso()} {text}"
+    if LOG_FILE is None:
+        print(line, flush=True)
+        return
+    with contextlib.suppress(OSError):
+        LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
+        with open(LOG_FILE, "a", encoding="utf-8") as fh:
+            fh.write(line + "\n")
 
 
 def sha256_file(path: Path) -> str:
@@ -101,14 +121,18 @@ def find_game() -> Path | None:
         return game if (game / "re5dx9.exe").is_file() else None
     roots: list[Path] = []
     try:
-        import winreg  # noqa: PLC0415 - Windows only
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Valve\Steam") as k:
-            steam = Path(winreg.QueryValueEx(k, "SteamPath")[0])
-        roots.append(steam)
-        vdf = steam / "steamapps" / "libraryfolders.vdf"
-        if vdf.is_file():
-            for m in re.finditer(r'"path"\s+"([^"]+)"', vdf.read_text(encoding="utf-8", errors="replace")):
-                roots.append(Path(m.group(1).replace("\\\\", "\\")))
+        if WINDOWS:
+            import winreg  # noqa: PLC0415 - Windows only
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Valve\Steam") as k:
+                steams = [Path(winreg.QueryValueEx(k, "SteamPath")[0])]
+        else:  # SteamOS / Linux
+            steams = [Path.home() / ".local" / "share" / "Steam", Path.home() / ".steam" / "steam"]
+        for steam in steams:
+            roots.append(steam)
+            vdf = steam / "steamapps" / "libraryfolders.vdf"
+            if vdf.is_file():
+                for m in re.finditer(r'"path"\s+"([^"]+)"', vdf.read_text(encoding="utf-8", errors="replace")):
+                    roots.append(Path(m.group(1).replace("\\\\", "\\")))
     except OSError:
         pass
     games = [r / "steamapps" / "common" / "Resident Evil 5" for r in roots]
@@ -116,14 +140,36 @@ def find_game() -> Path | None:
     return next((g for g in games if (g / "RogueMercenaries").is_dir()), games[0] if games else None)
 
 
-def game_running() -> bool:
+def game_running() -> bool | None:
+    """Whether re5dx9.exe runs; None when it cannot tell (then nothing is installed)."""
+    if not WINDOWS:  # Proton: the game's process carries the exe's name; /proc, so no shell line can match itself
+        try:
+            for proc in Path("/proc").iterdir():
+                if proc.name.isdigit() and proc.name != str(os.getpid()):
+                    with contextlib.suppress(OSError):
+                        if (proc / "comm").read_text().strip().lower() == "re5dx9.exe":
+                            return True
+                        argv0 = (proc / "cmdline").read_bytes().split(b"\0")[0].replace(b"\\", b"/").lower()
+                        if argv0.endswith(b"/re5dx9.exe") or argv0 == b"re5dx9.exe":
+                            return True
+        except OSError:
+            return None
+        return False
     try:
         # bytes: tasklist answers in the console's code page (850 on a Spanish Windows), not UTF-8
-        out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq re5dx9.exe", "/NH"], capture_output=True, timeout=10,
-                             creationflags=NO_WINDOW).stdout or b""
+        r = subprocess.run(["tasklist", "/FI", "IMAGENAME eq re5dx9.exe", "/NH"], capture_output=True, timeout=10,
+                           creationflags=NO_WINDOW)
     except (OSError, subprocess.SubprocessError):
-        return False
-    return b"re5dx9.exe" in out.lower()
+        return None
+    return b"re5dx9.exe" in (r.stdout or b"").lower() if r.returncode == 0 else None
+
+
+def check_closed() -> None:
+    running = game_running()
+    if running is None:
+        raise AgentError(f"could not tell whether Resident Evil 5 runs on {HOST}, so nothing was touched")
+    if running:
+        raise AgentError(f"Resident Evil 5 is running on {HOST}: close it first")
 
 
 _DLL_CACHE: dict[tuple, dict] = {}
@@ -211,7 +257,7 @@ def read_package(z: zipfile.ZipFile, name: str) -> dict:
         raise AgentError(f"{name!r} is not a package's name (RogueMercenaries-<version>.zip or -unlocked.zip)")
     kinds = [k for k in m.group(2).lower().split("-") if k]
     if "plugin" in kinds:
-        raise AgentError("that is the plugin package (for an ASI loader): this PC's game runs the mod as dinput8.dll; "
+        raise AgentError("that is the plugin package (for an ASI loader): this game runs the mod as dinput8.dll; "
                          "install RogueMercenaries-<version>.zip or -unlocked.zip")
     if "installer" in kinds:
         raise AgentError("that is the installer zip (Install.bat): install RogueMercenaries-<version>.zip or -unlocked.zip")
@@ -278,8 +324,7 @@ def install(zip_path: Path, name: str, package_adapter: bool = False, by: str = 
         game = find_game()
         if game is None:
             raise AgentError(f"no Resident Evil 5 found on {HOST}")
-        if game_running():
-            raise AgentError(f"Resident Evil 5 is running on {HOST}: close it first")
+        check_closed()
         try:
             z = zipfile.ZipFile(zip_path)
         except (zipfile.BadZipFile, OSError) as e:
@@ -312,10 +357,10 @@ def install(zip_path: Path, name: str, package_adapter: bool = False, by: str = 
                 log(f"install {name} by {by or 'this PC'}: already there")
                 return result
             stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
-            bdir = BACKUPS / f"pc-before-{label}-{stamp}"
+            bdir = BACKUPS / f"{PREFIX}-{label}-{stamp}"
             n = 2
             while bdir.exists():
-                bdir = BACKUPS / f"pc-before-{label}-{stamp}-{n}"
+                bdir = BACKUPS / f"{PREFIX}-{label}-{stamp}-{n}"
                 n += 1
             replaced = [rel for rel, _, existed in writes if existed]
             new = [rel for rel, _, existed in writes if not existed]
@@ -358,6 +403,36 @@ def install(zip_path: Path, name: str, package_adapter: bool = False, by: str = 
         WORKING.release()
 
 
+def receive(stream, name: str, n: int, want: str) -> Path:
+    """The zip from a stream (the desk's request, or ssh's stdin on the Deck) into WORK/incoming, its SHA-256 checked
+    against the desk's: the caller deletes it."""
+    if not ZIP_NAME.fullmatch(name or ""):
+        raise AgentError(f"{name!r} is not a package's name")
+    if not 0 < n <= MAX_ZIP:
+        raise AgentError("the zip is empty or far bigger than a package")
+    incoming = WORK / "incoming"
+    incoming.mkdir(parents=True, exist_ok=True)
+    part = incoming / f"{name}.{os.getpid()}.{threading.get_ident()}.part"
+    h = hashlib.sha256()
+    try:
+        with open(part, "wb") as out:
+            left = n
+            while left > 0:
+                chunk = stream.read(min(1 << 20, left))
+                if not chunk:
+                    raise AgentError("the zip stopped coming part way")
+                h.update(chunk)
+                out.write(chunk)
+                left -= len(chunk)
+        if want and h.hexdigest() != want.lower():
+            raise AgentError("the zip arrived different from the desk's (SHA-256)")
+    except BaseException:
+        with contextlib.suppress(OSError):
+            part.unlink()
+        raise
+    return part
+
+
 def restore(backup: str, by: str = "") -> dict:
     if not BACKUP_NAME.fullmatch(backup or ""):
         raise AgentError(f"{backup!r} is not an install's backup")
@@ -372,8 +447,7 @@ def restore(backup: str, by: str = "") -> dict:
         game = Path(manifest.get("game") or "")
         if not (game / "re5dx9.exe").is_file():
             raise AgentError(f"the game folder of that install is gone: {game}")
-        if game_running():
-            raise AgentError(f"Resident Evil 5 is running on {HOST}: close it first")
+        check_closed()
         put, removed, left = 0, 0, []
         for rel in manifest.get("replaced") or []:
             with open(bdir.joinpath(*rel.split("/")), "rb") as src:
@@ -534,32 +608,13 @@ def serve() -> None:
 
         def install(self, q: dict, who: str) -> dict:
             """The zip is the body, with its name, SHA-256 and the adapter.json choice in the query."""
-            name = (q.get("name") or [""])[0]
-            want = (q.get("sha256") or [""])[0].lower()
-            if not ZIP_NAME.fullmatch(name):
-                raise AgentError(f"{name!r} is not a package's name")
             try:
                 n = int(self.headers.get("Content-Length") or "")
             except ValueError:
                 raise AgentError("the zip must come with its length") from None
-            if not 0 < n <= MAX_ZIP:
-                raise AgentError("the zip is empty or far bigger than a package")
-            incoming = WORK / "incoming"
-            incoming.mkdir(parents=True, exist_ok=True)
-            part = incoming / f"{name}.{os.getpid()}.{threading.get_ident()}.part"
-            h = hashlib.sha256()
+            name = (q.get("name") or [""])[0]
+            part = receive(self.rfile, name, n, (q.get("sha256") or [""])[0])
             try:
-                with open(part, "wb") as out:
-                    left = n
-                    while left > 0:
-                        chunk = self.rfile.read(min(1 << 20, left))
-                        if not chunk:
-                            raise AgentError("the zip stopped coming part way")
-                        h.update(chunk)
-                        out.write(chunk)
-                        left -= len(chunk)
-                if want and h.hexdigest() != want:
-                    raise AgentError("the zip arrived different from the desk's (SHA-256)")
                 return install(part, name, (q.get("adapter") or [""])[0] == "package", who)
             finally:
                 with contextlib.suppress(OSError):
@@ -653,25 +708,57 @@ def main(argv: list[str]) -> int:
     for stream in (sys.stdout, sys.stderr):
         with contextlib.suppress(AttributeError, ValueError):
             stream.reconfigure(errors="replace")
+    global LOG_FILE
     args = list(argv)
+    as_json, own = "--json" in args, "--package-adapter" in args
+    args = [a for a in args if a not in ("--json", "--package-adapter")]
+    by = "this PC"
+    if "--by" in args:
+        i = args.index("--by")
+        by = (args[i + 1] if i + 1 < len(args) else by)[:80]
+        del args[i:i + 2]
+    if as_json:
+        LOG_FILE = WORK / "pcagent.log"
+
+    def answer(result: dict) -> None:  # with --json: one line, the result and the game as it is now
+        print(json.dumps({"result": result, "status": status()}) if as_json else json.dumps(result, indent=1), flush=True)
+
     try:
         if not args or args[0] == "serve":
             serve()
         elif args[0] == "setup":
             return setup("--undo" in args)
         elif args[0] == "status":
-            print_status()
-        elif args[0] == "install" and len(args) in (2, 3):
+            if as_json:
+                print(json.dumps(status()), flush=True)
+            else:
+                print_status()
+        elif args[0] == "install" and len(args) == 2:
             zip_path = Path(args[1])
-            r = install(zip_path, zip_path.name, "--package-adapter" in args[2:], "this PC")
-            print(json.dumps(r, indent=1))
+            answer(install(zip_path, zip_path.name, own, by))
+        elif args[0] == "install-stdin" and len(args) == 4 and args[2].isdigit():
+            name = args[1]
+            part = receive(sys.stdin.buffer, name, int(args[2]), args[3])
+            try:
+                answer(install(part, name, own, by))
+            finally:
+                with contextlib.suppress(OSError):
+                    part.unlink()
         elif args[0] == "restore" and len(args) == 2:
-            print(json.dumps(restore(args[1], "this PC"), indent=1))
+            answer(restore(args[1], by))
         else:
             print(__doc__)
             return 2
     except AgentError as e:
-        print(f"pcagent: {e}", file=sys.stderr)
+        if as_json:
+            print(json.dumps({"error": str(e)}), flush=True)
+        else:
+            print(f"pcagent: {e}", file=sys.stderr)
+        return 1
+    except Exception as e:  # noqa: BLE001 - with --json the desk shows it instead of a traceback it cannot read
+        if not as_json:
+            raise
+        print(json.dumps({"error": f"{type(e).__name__}: {e}"}), flush=True)
         return 1
     return 0
 
