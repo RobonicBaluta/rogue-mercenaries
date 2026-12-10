@@ -94,6 +94,10 @@ def reset_state() -> None:
 
 reset_state()
 CALLS: list[dict] = []
+BOARD_CALLS: list[dict] = []
+BOARD = {"status": 0, "rows": [{"place": i + 1, "player": f"4f1c2a7e-0000-4000-8000-0000000001{i:02d}", "name": f"P{i + 1}", "amount": 1000 - i * 10, "mine": False}
+                               for i in range(12)] + [{"place": 13, "name": "Zero", "amount": 0}, "not a row"]}
+BOARD["rows"][0]["name"] = "Ann <b>"
 MODE = {"status": 0, "refuse": "", "garbage": False}  # a forced status for every call; an action answered 400; a non-JSON answer
 
 
@@ -119,6 +123,11 @@ class Service(BaseHTTPRequestHandler):
             b = json.loads(self.rfile.read(n) or b"{}")
         except ValueError:
             return self.send(400, {"ok": False, "error": "bad body"})
+        if self.path == "/rest/v1/rpc/season_board":  # the public read: counted apart from the season-desk calls
+            BOARD_CALLS.append({"body": b, "apikey": self.headers.get("apikey"), "key": self.headers.get("x-desk-key"), "ua": self.headers.get("User-Agent")})
+            if BOARD["status"]:
+                return self.send(BOARD["status"], {"message": "boom"})
+            return self.send(200, BOARD["rows"])
         CALLS.append({"path": self.path, "action": b.get("action"), "body": b, "apikey": self.headers.get("apikey"),
                       "key": self.headers.get("x-desk-key"), "ctype": self.headers.get("Content-Type"), "ua": self.headers.get("User-Agent")})
         if self.path != "/functions/v1/season-desk":
@@ -184,6 +193,7 @@ season_doc["tiers"] = season_doc["tiers"] + [{"id": "Bad Id", "name": "x", "eur"
 bugdesk.TESTER_KEY_FILE = BOT / "rm_tester_logs_key.txt"
 bugdesk.LEADERBOARD_H = TMP / "leaderboard.h"
 bugdesk.SEASON_API = f"{SVC_BASE}/functions/v1/season-desk"
+bugdesk.SEASON_BOARD_API = f"{SVC_BASE}/rest/v1/rpc/season_board"
 bugdesk.SEASON_JSON = TMP / "season.json"
 bugdesk.CHATS_DIR = TMP / "chats"
 bugdesk.albums_start = lambda: None  # the real desk converts songs at its start: not this one
@@ -417,6 +427,47 @@ try:
     code, v = call("/api/season")
     check(v["problem"] is None and v["read"], "back up: the problem goes")
 
+    # -- the overview's season, from configs/season.json
+    s = v.get("season") or {}
+    doc_items = [i for i in season_doc.get("items", []) if i.get("season") == s.get("id")]
+    want_sale = sum(1 for i in doc_items if not i.get("hidden") and i.get("kind") != "set" and (i.get("price") or 0) > 0)
+    want_summit = max([i.get("price") or 0 for i in doc_items if i.get("kind") == "set"], default=0) or None
+    check(bool(season_doc.get("seasons")) and s.get("name") == season_doc["seasons"][0]["name"] and s.get("ends", "").endswith("Z")
+          and s.get("on_sale") == want_sale and s.get("summit") == want_summit,
+          f"the season: its name, end, the items on sale (hidden ones and the summit set left out) and the summit's price ({s})")
+    import datetime as _dt
+    at = _dt.datetime(2027, 1, 1, tzinfo=_dt.timezone.utc)
+    two = {"seasons": [{"id": 2, "name": "Spring", "year": 2027, "ends": "2027-06-01T00:00:00Z"}, {"id": 1, "name": "Winter", "ends": "2027-03-01T00:00:00Z"},
+                       {"id": "x", "ends": "2027-02-01T00:00:00Z"}, {"id": 3, "ends": "not a date"}, "nope"],
+           "items": [{"season": 1, "kind": "badge", "price": 5}, {"season": 1, "kind": "set", "price": 99}, {"season": 1, "kind": "title", "hidden": True},
+                     {"season": 2, "kind": "badge", "price": 7}]}
+    n1, n2 = bugdesk.season_now(two, at), bugdesk.season_now(two, _dt.datetime(2027, 4, 1, tzinfo=_dt.timezone.utc))
+    n3 = bugdesk.season_now(two, _dt.datetime(2028, 1, 1, tzinfo=_dt.timezone.utc))
+    check(n1["id"] == 1 and n1["name"] == "Winter" and n1["year"] is None and n1["on_sale"] == 1 and n1["summit"] == 99,
+          f"season_now: the first season still on, bad rows skipped ({n1})")
+    check(n2["id"] == 2 and n2["on_sale"] == 1 and n2["summit"] is None and n3["id"] == 2 and bugdesk.season_now({}, at) is None,
+          "season_now: the next one after an end, the last one when all ended, none without seasons")
+
+    # -- the top earners: the public season_board, the publishable key only, ten rows shown, every earner counted
+    code, bv = call("/api/season/board")
+    bc = BOARD_CALLS[-1] if BOARD_CALLS else {}
+    check(code == 200 and len(BOARD_CALLS) == 1 and bc.get("body") == {"p_kind": "season", "p_limit": 100} and bc.get("apikey") == PUBLISHABLE
+          and bc.get("key") is None and bc.get("ua") == "rm-bugdesk", f"the board: season_board {{p_kind season, p_limit 100}}, apikey only, no desk key ({bc})")
+    check([r["place"] for r in bv["rows"]] == list(range(1, 11)) and bv["rows"][0] == {"place": 1, "name": "Ann <b>", "amount": 1000}
+          and bv["players"] == 12 and bv["earned"] == sum(1000 - i * 10 for i in range(12)) and bv["more"] is False and bv["problem"] is None,
+          f"ten rows shown (place, name, amount only), twelve earners counted, a 0 and a bad row dropped ({bv['players']}, {bv['earned']})")
+    check(KEY not in json.dumps(bv) and "4f1c2a7e" not in json.dumps(bv), "the board gives the page no key and no player ids")
+    call("/api/season/board")
+    check(len(BOARD_CALLS) == 1, "read again within 60 seconds: no call")
+    call("/api/season/board?refresh=1")
+    check(len(BOARD_CALLS) == 2, "Refresh: read now")
+    BOARD["status"] = 500
+    code, bv = call("/api/season/board?refresh=1")
+    check(code == 200 and "500" in (bv["problem"] or "") and len(bv["rows"]) == 10 and bv["read"], f"the board server down: said, the rows kept ({bv['problem']})")
+    BOARD["status"] = 0
+    code, bv = call("/api/season/board?refresh=1")
+    check(bv["problem"] is None, "back up: the problem goes")
+
     # -- configs/season.json missing: the built-in tiers
     bugdesk.SEASON_JSON = TMP / "nope.json"
     code, v = call("/api/season")
@@ -428,8 +479,10 @@ try:
     for want in ('data-sec="season"', 'id="seasoncount"', 'id="sec-season"', "if (h === 'season') return openSeason();",
                  "$('#sec-season').hidden = sec !== 'season';", "if (S.sec === 'season') return loadSeason(true);",
                  "Takes back this season's Bounty and items and hides this season's runs. Past seasons stay.",
-                 "'Waiting for your OK'", "'Players'", "'Payments'", "'Supporters'", "'Pay it'", "'Refuse…'", "'Assign'", "'Refund…'", "'Ignore'",
-                 "Unclaim", "'/api/season/players'", "S.sec === 'season') loadSeason(false); }, 60000)", "repeat(8, minmax(0, 1fr))"):
+                 "'Runs to review'", "'Players'", "'Payments'", "'Supporters'", "'Pay it'", "'Refuse…'", "'Assign'", "'Refund…'", "'Ignore'",
+                 "Unclaim", "'/api/season/players'", "S.sec === 'season') loadSeason(false); }, 60000)", "repeat(8, minmax(0, 1fr))",
+                 "'/api/season/board'", "'Nothing needs you'", "'Top earners'", "'Needs you'", 'data-sv="overview"', 'data-sv="held"',
+                 "seasonView('held')", "seasonView('payments')"):
         check(want in page, f"the page has {want!r}")
     check(page.count('data-sec="') == 8, "eight tabs (the phone's tab bar is eight wide)")
 finally:

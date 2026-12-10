@@ -559,8 +559,48 @@ textarea.plist { min-height: 380px; margin-top: 8px; }
 .btag.tl { color: var(--blue); }
 .btag.tl.crash { color: var(--red); }
 
-/* the Season tab: runs waiting for your OK, players, Ko-fi payments, supporters (the season-desk function) */
+/* the Season tab: an overview (the season, what needs you, the top earners), then runs to review, players, Ko-fi payments
+   and supporters, one view at a time (the season-desk function; the top earners are the public season_board) */
 .sec.season { grid-template-rows: auto minmax(0, 1fr); }
+.sov { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 14px; max-width: 1100px; align-items: start; }
+.sov > .col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.scard { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; min-width: 0; }
+.scard > h3 { display: flex; gap: 10px; align-items: baseline; margin: 0 0 10px; font: 600 12px Bahnschrift, sans-serif; letter-spacing: .14em; text-transform: uppercase; color: var(--gold); }
+.scard > h3 .c { color: var(--faint); letter-spacing: .04em; text-transform: none; font-weight: 400; }
+.shero { background: linear-gradient(140deg, #2b2214 0%, var(--panel) 62%); border-color: #4a3d22; padding: 16px 18px 18px; }
+.shero .kick { font: 600 11.5px Bahnschrift, sans-serif; letter-spacing: .18em; text-transform: uppercase; color: var(--dim); }
+.shero h2 { margin: 3px 0 0; font: 600 30px/1.1 Bahnschrift, sans-serif; letter-spacing: .07em; text-transform: uppercase; color: var(--gold); }
+.shero .ends { margin-top: 5px; color: var(--dim); font-size: 13.5px; }
+.shero .ends b { color: var(--text); font-weight: 600; }
+.sstats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 14px; }
+.sstat { background: rgba(0, 0, 0, .2); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; min-width: 0; }
+.sstat .v { font: 600 19px/1.2 Bahnschrift, sans-serif; color: var(--text); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.sstat .k { font-size: 11.5px; color: var(--faint); letter-spacing: .03em; }
+.sneed { display: flex; flex-direction: column; gap: 8px; }
+.sneed .it { display: flex; gap: 12px; align-items: center; padding: 9px 11px; border-radius: 6px; background: #2a2114; border: 1px solid #5b4a26; }
+.sneed .it .t { flex: 1; min-width: 0; color: var(--dim); font-size: 13px; }
+.sneed .it .t b { display: block; color: var(--text); font: 600 14.5px Bahnschrift, sans-serif; letter-spacing: .02em; }
+.sclear { display: flex; gap: 12px; align-items: flex-start; }
+.sclear .tick { flex: none; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: #252d18; border: 1px solid #3f4a23; color: var(--olive); }
+.sclear .tick svg { width: 16px; height: 16px; }
+.sclear b { display: block; font: 600 15px Bahnschrift, sans-serif; letter-spacing: .02em; color: var(--text); }
+.sclear span { color: var(--dim); font-size: 13px; }
+.stop { list-style: none; margin: 0; padding: 0; }
+.stop li { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 7px 2px; border-bottom: 1px solid #2c251d; }
+.stop li:last-child { border-bottom: 0; }
+.stop .pl { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font: 600 12px Bahnschrift, sans-serif; color: var(--faint); border: 1px solid var(--line); }
+.stop li.p1 .pl { color: #1b1712; background: #d9a520; border-color: #ffe28a; }
+.stop li.p2 .pl { color: #1b1712; background: #b7bec7; border-color: #eef2f6; }
+.stop li.p3 .pl { color: #1b1712; background: #c07a45; border-color: #e6a978; }
+.stop .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stop .am { font: 600 13.5px Bahnschrift, sans-serif; color: var(--gold); font-variant-numeric: tabular-nums; }
+.sempty { border: 1px dashed var(--line); border-radius: 6px; padding: 12px 14px; color: var(--dim); font-size: 13px; max-width: 1100px; }
+.sempty b { display: block; color: var(--text); font: 600 14px Bahnschrift, sans-serif; letter-spacing: .02em; margin-bottom: 2px; }
+.scard .sempty { max-width: none; }
+.srules { margin: 12px 0 0; padding: 0; list-style: none; color: var(--dim); font-size: 12.5px; }
+.srules li { padding: 2px 0 2px 14px; position: relative; }
+.srules li::before { content: ""; position: absolute; left: 2px; top: .7em; width: 5px; height: 5px; border-radius: 50%; background: var(--line); }
+@media (max-width: 900px) { .sov { grid-template-columns: minmax(0, 1fr); } }
 .spart { max-width: 1100px; margin: 0 0 26px; scroll-margin-top: 10px; }
 .spart > h3 { display: flex; gap: 10px; align-items: baseline; margin: 4px 0 8px; font: 600 12px Bahnschrift, sans-serif; letter-spacing: .14em; text-transform: uppercase; color: var(--gold); }
 .spart > h3 .c { color: var(--faint); letter-spacing: .04em; text-transform: none; font-weight: 400; }
@@ -977,7 +1017,7 @@ nav.sections .ico, .ls, .ponly, .mback, .stagetabs, .prow .mv { display: none; }
     <nav class="sections" aria-label="Sections">
       <button type="button" data-sec="bugs" aria-current="true"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="13.5" rx="5" ry="6.5"/><path d="M12 7v13M9.2 4.5 10.6 7M14.8 4.5 13.4 7M7 10.5H3.5M7 14.5H3M7.6 18 4.8 20.5M17 10.5h3.5M17 14.5h4M16.4 18l2.8 2.5"/></svg><span class="l">Bugs</span></button>
       <button type="button" data-sec="testers" aria-current="false" title="Tester logs: what test builds upload on their own (online sessions, crashes); the number is what came since you last looked"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4.5" y="4" width="15" height="17" rx="2"/><path d="M9 4V2.8h6V4M8.5 12.5l2.4 2.4 4.6-4.8"/></svg><span class="l"><span class="lf">Tester logs</span><span class="ls">Testers</span></span><span class="badge" id="testcount"></span></button>
-      <button type="button" data-sec="season" aria-current="false" title="Season: runs waiting for your OK, players, Ko-fi payments and supporters; the number is the runs waiting"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3h8l-1.6 5.2M8 3l1.6 5.2"/><circle cx="12" cy="14.5" r="6.5"/><path d="m12 11.2 1 2 2.2.3-1.6 1.5.4 2.2-2-1-2 1 .4-2.2-1.6-1.5 2.2-.3z"/></svg><span class="l">Season</span><span class="badge" id="seasoncount"></span></button>
+      <button type="button" data-sec="season" aria-current="false" title="Season: the season's standing, runs to review, players, Ko-fi payments and supporters; the number is what needs you (runs to review, payments without a tag)"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3h8l-1.6 5.2M8 3l1.6 5.2"/><circle cx="12" cy="14.5" r="6.5"/><path d="m12 11.2 1 2 2.2.3-1.6 1.5.4 2.2-2-1-2 1 .4-2.2-1.6-1.5 2.2-.3z"/></svg><span class="l">Season</span><span class="badge" id="seasoncount"></span></button>
       <button type="button" data-sec="roadmap" aria-current="false" title="Roadmap: the number is what waits on you"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="9.5" y="4" width="5" height="11" rx="1.5"/><rect x="16" y="4" width="5" height="7" rx="1.5"/></svg><span class="l">Roadmap</span><span class="badge" id="roadcount"></span></button>
       <button type="button" data-sec="guides" aria-current="false"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 5h6a2.5 2.5 0 0 1 2.5 2.5V20a2 2 0 0 0-2-2H3.5zM20.5 5h-6A2.5 2.5 0 0 0 12 7.5V20a2 2 0 0 1 2-2h6.5z"/></svg><span class="l">Guides</span></button>
       <button type="button" data-sec="walkthroughs" aria-current="false" aria-label="Walkthroughs"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 6h10.5M10 12h10.5M10 18h10.5M3.5 6l1.6 1.6L8 4.6M3.5 12l1.6 1.6L8 10.6M3.5 18l1.6 1.6L8 16.6"/></svg><span class="l"><span class="lf">Walkthroughs</span><span class="ls">Walks</span></span></button>
@@ -1032,11 +1072,12 @@ nav.sections .ico, .ls, .ponly, .mback, .stagetabs, .prow .mv { display: none; }
   <section class="sec season" id="sec-season" hidden>
     <div class="bar">
       <span class="label">Season</span>
-      <div class="seg" role="group" aria-label="Go to">
-        <button type="button" data-sj="held"><span class="lf">Waiting for your OK</span><span class="ls">Waiting</span> <span class="c"></span></button>
-        <button type="button" data-sj="players">Players</button>
-        <button type="button" data-sj="payments">Payments <span class="c"></span></button>
-        <button type="button" data-sj="supporters">Supporters <span class="c"></span></button>
+      <div class="seg" role="group" aria-label="Season view">
+        <button type="button" data-sv="overview" aria-pressed="true">Overview</button>
+        <button type="button" data-sv="held" aria-pressed="false" title="Runs over the review limits: they pay only when you OK them"><span class="lf">Runs to review</span><span class="ls">Review</span> <span class="c"></span></button>
+        <button type="button" data-sv="players" aria-pressed="false">Players</button>
+        <button type="button" data-sv="payments" aria-pressed="false">Payments <span class="c"></span></button>
+        <button type="button" data-sv="supporters" aria-pressed="false">Supporters <span class="c"></span></button>
       </div>
       <span class="grow"></span>
       <span class="tread" id="sread"></span>
@@ -4577,10 +4618,14 @@ function testersSec(it) {
 }
 
 // ------------------------------------------------------------------------------------------------ season
-// The Season Shop's desk side (server/supabase/SEASON.md, the season-desk function): the runs the server holds for your OK,
-// the players' wallets, the Ko-fi payments and the supporters. The desk reads them at most every 20 s with the tester
-// logs' desk key (Refresh reads now) and again after every button; this page asks every minute while the tab is open.
-const SN = { data: null, loaded: false, players: null, q: '', searching: false, confirm: null, tags: {} };
+// The Season Shop's desk side (server/supabase/SEASON.md, the season-desk function): the overview (the season from
+// configs/season.json, what needs you, the top earners from the public season_board), then one view at a time: the runs the
+// server holds for your OK, the players' wallets, the Ko-fi payments and the supporters. The desk reads them at most every
+// 20 s with the tester logs' desk key (the top earners every 60 s; Refresh reads now) and again after every button; this
+// page asks every minute while the tab is open.
+const SN = { data: null, board: null, loaded: false, players: null, q: '', searching: false, confirm: null, tags: {}, view: 'overview' };
+const SN_VIEWS = ['overview', 'held', 'players', 'payments', 'supporters'];
+try { const v = localStorage.getItem('rm.seasonview'); if (SN_VIEWS.includes(v)) SN.view = v; } catch { /* per browser only */ }
 const SN_PROBLEM = { nokey: 'No desk key for the Season tab yet', badkey: 'The desk key was refused', down: 'The season service could not be read', setup: 'The season service is not set up' };
 const fmtN = (n) => (Number(n) || 0).toLocaleString('en-US');
 const hms = (sec) => {
@@ -4592,17 +4637,28 @@ const snTier = (id) => ((SN.data && SN.data.tiers) || []).find((t) => t.id === i
 const money = (p) => p.amount == null ? '?' : `${Number(p.amount).toFixed(2)} ${p.currency || ''}`.trim();
 
 async function loadSeason(force) {
-  let j;
-  try {
-    j = await api('/api/season' + (force ? '?refresh=1' : ''));
-  } catch (e) {
-    if (force) toast(e.message, 'err');
+  const q = force ? '?refresh=1' : '';
+  const [j, b] = await Promise.all([api('/api/season' + q).catch((e) => e), api('/api/season/board' + q).catch((e) => ({ rows: [], problem: e.message }))]);
+  SN.board = b;
+  if (j instanceof Error) {
+    if (force) toast(j.message, 'err');
+    if (SN.data && S.sec === 'season') renderSeason();
     return;
   }
   SN.data = j;
   SN.loaded = true;
-  $('#seasoncount').textContent = j.queue.length ? String(j.queue.length) : '';
+  const need = j.queue.length + (j.unassigned || 0);
+  $('#seasoncount').textContent = need ? String(need) : '';
   if (S.sec === 'season') renderSeason();
+}
+
+function seasonView(v) {
+  SN.view = SN_VIEWS.includes(v) ? v : 'overview';
+  try { localStorage.setItem('rm.seasonview', SN.view); } catch { /* per browser only */ }
+  SN.confirm = null;
+  renderSeason();
+  $('#sbody').scrollTop = 0;
+  $(`[data-sv="${SN.view}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });  // the phone's bar scrolls sideways
 }
 
 function openSeason() {
@@ -4673,7 +4729,7 @@ function sPlayer(p) {
       p.blocked ? el('span', { class: 'chip flagbad', text: 'blocked' }) : null),
     el('div', { class: 'sfacts' },
       el('span', {}, 'Balance ', el('b', { text: fmtN(p.balance) })), el('span', {}, 'Earned this season ', el('b', { text: fmtN(p.earned) })),
-      el('span', {}, 'Lifetime ', el('b', { text: fmtN(p.lifetime) })), el('span', {}, 'Waiting for your OK ', el('b', { text: fmtN(p.held) }))),
+      el('span', {}, 'Lifetime ', el('b', { text: fmtN(p.lifetime) })), el('span', {}, 'Held for review ', el('b', { text: fmtN(p.held) }))),
     el('div', { class: 'swallet mono', text: p.wallet }),
     el('div', { class: 'tacts' }, button(undo ? 'Undo wipe…' : 'Wipe this season…', () => snAsk(key), undo ? '' : 'ghost')),
     snConfirm(key, undo ? "Puts back this season's Bounty, items and runs as they were before the wipe."
@@ -4744,45 +4800,111 @@ function sSupporter(s) {
       'Unclaim it', (e) => seasonAct(e.currentTarget, 'Unclaiming…', 'unclaim', { tag: x }, () => toast(`Unclaimed: ${x}.`)))));
 }
 
+const snCount = (n, one, many) => `${fmtN(n)} ${n === 1 ? one : many || one + 's'}`;
+const shortN = (n) => n >= 1e6 ? `${+(n / 1e6).toFixed(n % 1e6 ? 1 : 0)}M` : n >= 1e3 ? `${+(n / 1e3).toFixed(n % 1e3 ? 1 : 0)}K` : String(n);
+const sEmpty = (title, text) => el('div', { class: 'sempty' }, el('b', { text: title }), text);
+
+// The overview: the season (configs/season.json), what needs you (or that nothing does) and the season's top earners.
+function sOverview(d, p) {
+  const s = d.season, r = d.rules || {}, b = SN.board, read = !(p && !d.read);
+  const bOk = !!b && (!!b.read || !b.problem);
+  const open = d.payments.filter((x) => x.status === 'unassigned').length;
+  const left = s ? Math.ceil((Date.parse(s.ends) - Date.now()) / 864e5) : 0;
+  const endDay = s ? new Date(s.ends).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+  const stat = (v, k) => el('div', { class: 'sstat' }, el('div', { class: 'v', text: v }), el('div', { class: 'k', text: k }));
+  const hero = el('section', { class: 'scard shero', 'aria-label': 'The season' },
+    el('div', { class: 'kick', text: s ? `Season ${s.id}` : 'Season' }),
+    el('h2', { text: s ? `${s.name}${s.year ? ` ${s.year}` : ''}` : 'No season named' }),
+    el('div', { class: 'ends' }, !s ? 'configs/season.json names no season.' : left > 0 ? [`Ends ${endDay} · `, el('b', { text: `${snCount(left, 'day')} left` })] : `Ended ${endDay}`),
+    el('div', { class: 'sstats' },
+      stat(bOk ? fmtN(b.earned) : '–', `${snCur()} earned this season`),
+      stat(bOk ? `${fmtN(b.players)}${b.more ? '+' : ''}` : '–', b && b.players === 1 ? 'player earning' : 'players earning'),
+      stat(s ? fmtN(s.on_sale) : '–', s && s.summit ? `items in the shop, summit set ${shortN(s.summit)}` : 'items in the shop')));
+  const needs = [];
+  if (d.queue.length) {
+    const sum = d.queue.reduce((a, x) => a + (Number(x.amount) || 0), 0);
+    needs.push(el('div', { class: 'it' }, el('div', { class: 't' }, el('b', { text: `${snCount(d.queue.length, 'run')} to review` }),
+      `${fmtN(sum)} ${snCur()} waits for Pay it or Refuse.`), button('Review', () => seasonView('held'), 'primary')));
+  }
+  if (open) {
+    needs.push(el('div', { class: 'it' }, el('div', { class: 't' }, el('b', { text: `${snCount(open, 'Ko-fi payment')} without a tag` }),
+      'Write the supporter\'s RM- tag and Assign it.'), button('Tag it', () => seasonView('payments'), 'primary')));
+  }
+  const need = el('section', { class: 'scard' }, el('h3', { text: 'Needs you' }),
+    !read ? sEmpty('Not read yet', 'The season service could not be read: see above.')
+      : needs.length ? el('div', { class: 'sneed' }, needs)
+        : el('div', { class: 'sclear' }, el('span', { class: 'tick', 'aria-hidden': 'true', text: '✓' }),
+          el('div', {}, el('b', { text: 'Nothing needs you' }), el('span', { text: 'Every run paid on its own, and every Ko-fi payment has its tag.' }))),
+    el('ul', { class: 'srules' },
+      el('li', { text: `A run over ${fmtN(r.review_run)} points, or a player's day over ${fmtN(r.review_day)}, does not pay on its own: it waits in Runs to review until you Pay it or Refuse it.` }),
+      el('li', { text: 'A Ko-fi payment whose message has no RM- tag waits in Payments.' })));
+  const top = el('section', { class: 'scard' }, el('h3', {}, 'Top earners', el('span', { class: 'c', text: 'this season' })),
+    !b ? el('div', { class: 'empty spin', text: 'Reading…' })
+      : b.rows.length ? el('ol', { class: 'stop' }, b.rows.map((x) => el('li', { class: x.place <= 3 ? `p${x.place}` : null },
+        el('span', { class: 'pl', text: String(x.place) }), el('span', { class: 'nm', text: x.name }), el('span', { class: 'am', text: fmtN(x.amount) }))))
+        : bOk ? sEmpty('Nobody has earned yet', `The first run that pays ${snCur()} shows here.`) : sEmpty('The standings could not be read', b.problem),
+    b && b.problem && b.rows.length ? el('p', { class: 'hint', text: `The rows read before (${b.problem}).` }) : null);
+  return el('div', { class: 'sov' }, el('div', { class: 'col' }, hero, need), el('div', { class: 'col' }, top));
+}
+
 function renderSeason() {
   const box = $('#sbody'), d = SN.data;
   const act = document.activeElement;
   const focus = act && box.contains(act) && act.dataset ? act.dataset.k : null;
   const sel = focus && typeof act.selectionStart === 'number' ? [act.selectionStart, act.selectionEnd] : null;
+  for (const b of document.querySelectorAll('[data-sv]')) b.setAttribute('aria-pressed', String(b.dataset.sv === SN.view));
   if (!d) return fill(box, el('div', { class: 'empty spin', text: 'Reading the season…' }));
   const counts = { held: d.queue.length, payments: d.unassigned, supporters: d.supporters.length };
-  for (const b of document.querySelectorAll('[data-sj]')) { const c = b.querySelector('.c'); if (c) c.textContent = counts[b.dataset.sj] || ''; }
+  for (const b of document.querySelectorAll('[data-sv]')) {
+    const c = b.querySelector('.c');
+    if (c) c.textContent = counts[b.dataset.sv] || '';
+    b.classList.toggle('hot', (b.dataset.sv === 'held' || b.dataset.sv === 'payments') && !!counts[b.dataset.sv]);
+  }
   $('#sread').textContent = d.read ? `read ${ago(d.read)}` : '';
-  const p = d.problem;
+  const p = d.problem, read = !(p && !d.read);
   const open = d.payments.filter((x) => x.status === 'unassigned'), recent = d.payments.filter((x) => x.status !== 'unassigned').slice(0, 40);
   const r = d.rules || {};
-  const search = el('input', { type: 'search', placeholder: 'A name or a tag (RM-XXXXX)', 'aria-label': 'Search players by name or tag', 'data-k': 'sq', value: SN.q,
-    oninput: (e) => { SN.q = e.target.value; }, onkeydown: (e) => { if (e.key === 'Enter') searchPlayers(); } });
   const keep = box.scrollTop;
+  let body;
+  if (SN.view === 'held') {
+    body = el('section', { class: 'spart', id: 'sp-held' },
+      el('h3', {}, 'Runs to review', el('span', { class: 'c', text: d.queue.length ? plural(d.queue.length, 'run') : '' })),
+      el('p', { class: 'hint', text: `A run over ${fmtN(r.review_run)} points, or a player's day over ${fmtN(r.review_day)}, does not pay on its own: it waits here. Pay it pays what it shows; Refuse pays nothing (the run stays on the board).` }),
+      d.queue.length ? el('div', { class: 'tlist' }, d.queue.map(sHeld))
+        : !read ? sEmpty('Not read yet', 'The season service could not be read: see above.') : sEmpty('No runs to review', 'Every run paid on its own.'));
+  } else if (SN.view === 'players') {
+    const search = el('input', { type: 'search', placeholder: 'A name or a tag (RM-XXXXX)', 'aria-label': 'Search players by name or tag', 'data-k': 'sq', value: SN.q,
+      oninput: (e) => { SN.q = e.target.value; }, onkeydown: (e) => { if (e.key === 'Enter') searchPlayers(); } });
+    body = el('section', { class: 'spart', id: 'sp-players' },
+      el('h3', {}, 'Players'),
+      el('div', { class: 'ssearch' }, search, button(SN.searching ? 'Searching…' : 'Search', () => searchPlayers(), 'primary', SN.searching)),
+      SN.players == null ? el('p', { class: 'hint', text: 'Each wallet with its balance, what it earned this season and in all, its tier and whether it is wiped (30 at most). Wipe takes back one season.' })
+        : SN.players.rows.length ? el('div', { class: 'tlist' }, SN.players.rows.map(sPlayer))
+          : sEmpty('No wallet matches', `Nothing for “${SN.players.q}”: try part of the name, or the whole tag.`));
+  } else if (SN.view === 'payments') {
+    body = el('section', { class: 'spart', id: 'sp-payments' },
+      el('h3', {}, 'Payments', el('span', { class: 'c', text: open.length ? `${open.length} without a tag` : '' })),
+      el('p', { class: 'hint', text: 'Ko-fi payments, newest first. One whose message has no RM- tag waits at the top: write the tag the supporter sees in MOD SETTINGS and Assign it. A tier counts EUR, one-time and monthly together.' }),
+      open.length ? el('div', { class: 'tlist' }, open.map(sPayment))
+        : !read ? sEmpty('Not read yet', 'The season service could not be read: see above.')
+          : sEmpty(recent.length ? 'Every payment has its tag' : 'No Ko-fi payments yet', recent.length ? '' : 'They arrive through the Ko-fi webhook and show here.'),
+      recent.length ? [el('h4', { text: 'Recent' }), el('div', { class: 'tlist' }, recent.map(sPayment))] : null);
+  } else if (SN.view === 'supporters') {
+    const low = ((d.tiers || [])[0] || {}).eur;
+    body = el('section', { class: 'spart', id: 'sp-supporters' },
+      el('h3', {}, 'Supporters', el('span', { class: 'c', text: d.supporters.length ? String(d.supporters.length) : '' })),
+      el('p', { class: 'hint', text: 'Each wallet with a tier: its names and tags, the EUR it adds up to and who claimed it on Discord (/supporter). Unclaim frees a tag for someone else.' }),
+      d.supporters.length ? el('div', { class: 'tlist' }, d.supporters.map(sSupporter))
+        : !read ? sEmpty('Not read yet', 'The season service could not be read: see above.')
+          : sEmpty('No supporters yet', low ? `A wallet gets a tier when its Ko-fi payments add up to ${low} EUR.` : ''));
+  } else {
+    body = sOverview(d, p);
+  }
   fill(box,
     p ? el('div', { class: 'box stuckbox tbanner', role: 'status' }, el('div', { class: 'label', text: SN_PROBLEM[p.kind] || 'The season service' }),
       el('div', { class: 'body', text: p.error }), el('p', { class: 'hint', text: p.fix }),
       d.read ? el('p', { class: 'hint', text: 'The rows below are the ones read before.' }) : null) : null,
-    el('section', { class: 'spart', id: 'sp-held' },
-      el('h3', {}, 'Waiting for your OK', el('span', { class: 'c', text: d.queue.length ? `${d.queue.length} run${d.queue.length === 1 ? '' : 's'}` : '' })),
-      el('p', { class: 'hint', text: `A run over ${fmtN(r.review_run)} points, or a player's day over ${fmtN(r.review_day)}, waits here instead of paying. Pay it pays what it shows; Refuse pays nothing.` }),
-      d.queue.length ? el('div', { class: 'tlist' }, d.queue.map(sHeld))
-        : el('div', { class: 'empty', text: p && !d.read ? 'Nothing read yet.' : 'Nothing waits for your OK: every run paid on its own.' })),
-    el('section', { class: 'spart', id: 'sp-players' },
-      el('h3', {}, 'Players'),
-      el('div', { class: 'ssearch' }, search, button(SN.searching ? 'Searching…' : 'Search', () => searchPlayers(), 'primary', SN.searching)),
-      SN.players == null ? el('p', { class: 'hint', text: 'Search by a name or a tag: each wallet with its balance, what it earned, its tier and whether it is wiped (30 at most).' })
-        : SN.players.rows.length ? el('div', { class: 'tlist' }, SN.players.rows.map(sPlayer))
-          : el('div', { class: 'empty', text: `No wallet matches “${SN.players.q}”.` })),
-    el('section', { class: 'spart', id: 'sp-payments' },
-      el('h3', {}, 'Payments', el('span', { class: 'c', text: open.length ? `${open.length} without a tag` : '' })),
-      el('p', { class: 'hint', text: 'Ko-fi payments, newest first. One whose message has no tag waits here: write the tag the supporter has in MOD SETTINGS and Assign it. A tier counts EUR, one-time and monthly together.' }),
-      open.length ? el('div', { class: 'tlist' }, open.map(sPayment)) : el('div', { class: 'empty', text: 'Every payment has its tag.' }),
-      recent.length ? [el('h4', { text: 'Recent' }), el('div', { class: 'tlist' }, recent.map(sPayment))] : null),
-    el('section', { class: 'spart', id: 'sp-supporters' },
-      el('h3', {}, 'Supporters', el('span', { class: 'c', text: d.supporters.length ? String(d.supporters.length) : '' })),
-      el('p', { class: 'hint', text: 'Each wallet with a tier: its names and tags, the EUR it adds up to and who claimed it on Discord (/supporter). Unclaim frees a tag for someone else.' }),
-      d.supporters.length ? el('div', { class: 'tlist' }, d.supporters.map(sSupporter)) : el('div', { class: 'empty', text: 'No supporters yet.' })));
+    body);
   box.scrollTop = keep;
   if (focus) {
     const n = box.querySelector(`[data-k="${CSS.escape(focus)}"]`);
@@ -4790,7 +4912,7 @@ function renderSeason() {
   }
 }
 
-for (const b of document.querySelectorAll('[data-sj]')) b.addEventListener('click', () => $(`#sp-${b.dataset.sj}`)?.scrollIntoView({ block: 'start', behavior: 'smooth' }));
+for (const b of document.querySelectorAll('[data-sv]')) b.addEventListener('click', () => seasonView(b.dataset.sv));
 
 // ------------------------------------------------------------------------------------------------ the phone layout
 // 820 px wide or less, or a phone on its side (the CSS's @media): one pane at a time. A report, a page, a chat or a card opens full screen,

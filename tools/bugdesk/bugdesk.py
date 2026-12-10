@@ -18,10 +18,11 @@ tested, with desk/check_guide.json's moment, proof key and eyes for each). Each 
 `test proof:` lines the test build writes, and the checks they prove or fail show beside the marks (PROVED BY LOGS with
 the sessions, FAILED IN LOGS with the line; a tester's DIDN'T wins). The desk reads the service at most once a minute
 with its own key (rm_tester_logs_key.txt in the bot's folder).
-The Season tab is the Season Shop's desk side (server/supabase/SEASON.md, the season-desk function, the same key): the runs
-the server holds for your OK (Pay it, Refuse), the players' wallets (search by name or tag; wipe a season, undo it), the
-Ko-fi payments (one without a tag waits for one: Assign, Refund, Ignore) and the supporters with their tier and Discord
-claim (Unclaim). It reads them at most every 20 seconds, and again after every button.
+The Season tab is the Season Shop's desk side (server/supabase/SEASON.md, the season-desk function, the same key): an
+overview (the season from configs/season.json, what needs you, the season's top earners from the public season_board),
+the runs to review (held for your OK: Pay it, Refuse), the players' wallets (search by name or tag; wipe a season, undo
+it), the Ko-fi payments (one without a tag waits for one: Assign, Refund, Ignore) and the supporters with their tier and
+Discord claim (Unclaim). It reads them at most every 20 seconds (the top earners every 60), and again after every button.
 
     python tools/bugdesk/bugdesk.py                     the page, at http://127.0.0.1:8765 (VS Code: Run Task > Bug desk)
     python tools/bugdesk/bugdesk.py list                the posts and where each one stands
@@ -2694,7 +2695,37 @@ def season_config() -> dict:
     num = lambda k, d: rules[k] if isinstance(rules.get(k), (int, float)) and not isinstance(rules.get(k), bool) else d  # noqa: E731
     return {"tiers": tiers or [dict(t, colors=list(t["colors"])) for t in SEASON_TIERS],
             "rules": {"review_run": num("review_run", 1000000), "review_day": num("review_day", 3000000)},
-            "currency": doc.get("currency") if isinstance(doc, dict) and isinstance(doc.get("currency"), str) else "BOUNTY"}
+            "currency": doc.get("currency") if isinstance(doc, dict) and isinstance(doc.get("currency"), str) else "BOUNTY",
+            "season": season_now(doc if isinstance(doc, dict) else {})}
+
+
+def season_now(doc: dict, now: dt.datetime | None = None) -> dict | None:
+    """The season the Season tab's overview names, from configs/season.json: the first whose end is still ahead (else the
+    last to end), with its shop: the items on sale (not hidden, not the summit set) and the summit set's price."""
+    now = now or dt.datetime.now(dt.timezone.utc)
+    seasons = []
+    for s in doc.get("seasons") or []:
+        if not (isinstance(s, dict) and isinstance(s.get("id"), int) and not isinstance(s.get("id"), bool) and isinstance(s.get("ends"), str)):
+            continue
+        try:
+            ends = dt.datetime.fromisoformat(s["ends"].replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        if ends.tzinfo is None:
+            ends = ends.replace(tzinfo=dt.timezone.utc)
+        seasons.append((ends, s))
+    if not seasons:
+        return None
+    seasons.sort(key=lambda x: x[0])
+    ends, s = next((x for x in seasons if x[0] > now), seasons[-1])
+    items = [i for i in doc.get("items") or [] if isinstance(i, dict) and i.get("season") == s["id"]]
+    price = lambda i: i.get("price") if isinstance(i.get("price"), (int, float)) and not isinstance(i.get("price"), bool) else 0  # noqa: E731
+    on_sale = [i for i in items if not i.get("hidden") and i.get("kind") != "set" and price(i) > 0]
+    summit = max((price(i) for i in items if i.get("kind") == "set"), default=0)
+    return {"id": s["id"], "name": one_line(str(s.get("name") or f"Season {s['id']}"), 40),
+            "year": s.get("year") if isinstance(s.get("year"), int) and not isinstance(s.get("year"), bool) else None,
+            "ends": ends.astimezone(dt.timezone.utc).isoformat().replace("+00:00", "Z"), "on_sale": len(on_sale),
+            "summit": summit or None}
 
 
 def _text(v, most: int = 200) -> str:
@@ -2965,6 +2996,71 @@ class SeasonDesk:
 
 
 SEASON = SeasonDesk()
+
+
+SEASON_BOARD_API = ""  # empty: https://<kHost>/rest/v1/rpc/season_board (the desk's test points it at a pretend one)
+SEASON_BOARD_CACHE = 60  # seconds between reads, unless Refresh
+SEASON_BOARD_TOP = 10  # rows the page shows; the read asks for 100 to count the earners
+
+
+class SeasonBoard:
+    """The Season tab's top earners: the public season_board read (the game's own, no desk key), the current season's
+    earned BOUNTY per wallet, blocked players left out. Kept SEASON_BOARD_CACHE seconds; a failed read keeps the rows
+    read before and says why, without touching the rest of the tab."""
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.rows: list[dict] = []
+        self.players = self.earned = 0
+        self.read = self.tried = 0.0
+        self.problem: str | None = None
+
+    @staticmethod
+    def fetch() -> list:
+        try:
+            text = LEADERBOARD_H.read_text(encoding="utf-8")
+        except OSError:
+            text = ""
+        host = re.search(r'kHost\s*=\s*"([^"]+)"', text)
+        key = re.search(r'kPublishableKey\s*=\s*"([^"]+)"', text)
+        if not key or not (host or SEASON_BOARD_API):
+            raise DeskError(f"{repo_rel(LEADERBOARD_H)} does not name the project and its publishable key")
+        url = SEASON_BOARD_API or f"https://{host.group(1)}/rest/v1/rpc/season_board"
+        body = json.dumps({"p_kind": "season", "p_limit": 100}).encode("utf-8")
+        req = urllib.request.Request(url, data=body, method="POST", headers={
+            "apikey": key.group(1), "Content-Type": "application/json", "Accept": "application/json", "User-Agent": "rm-bugdesk"})
+        try:
+            with urllib.request.urlopen(req, timeout=20) as r:
+                data = json.loads(r.read(4 << 20) or b"null")
+        except urllib.error.HTTPError as e:
+            raise DeskError(f"the leaderboards server answered {e.code}") from None
+        except (urllib.error.URLError, OSError) as e:
+            raise DeskError(f"cannot reach the leaderboards server: {getattr(e, 'reason', e)}") from None
+        except ValueError:
+            raise DeskError("the leaderboards server's answer is not JSON") from None
+        if not isinstance(data, list):
+            raise DeskError("the leaderboards server's answer is not a list of rows")
+        return data
+
+    def view(self, refresh: bool = False) -> dict:
+        with self.lock:
+            if refresh or time.time() - self.tried >= SEASON_BOARD_CACHE:
+                self.tried = time.time()
+                try:
+                    rows = []
+                    for r in self.fetch()[:100]:
+                        if isinstance(r, dict) and (amount := _int(r.get("amount"))) > 0:
+                            rows.append({"place": _int(r.get("place")), "name": _text(r.get("name"), 60) or "?", "amount": amount})
+                    self.rows, self.players, self.earned = rows[:SEASON_BOARD_TOP], len(rows), sum(r["amount"] for r in rows)
+                    self.read, self.problem = time.time(), None
+                except DeskError as e:
+                    self.problem = str(e)
+            stamp = lambda t: dt.datetime.fromtimestamp(t).astimezone().isoformat(timespec="seconds") if t else None  # noqa: E731
+            return {"rows": list(self.rows), "players": self.players, "more": self.players >= 100, "earned": self.earned,
+                    "read": stamp(self.read), "problem": self.problem}
+
+
+SEASON_BOARD = SeasonBoard()
 
 
 def iso_local(iso: str) -> str:
@@ -4240,6 +4336,8 @@ def serve(desk: Desk, port: int, open_browser: bool) -> None:
                 self.run(lambda: TESTERS.view(refresh="refresh" in q))
             elif url.path == "/api/season":  # held runs, payments, supporters: read at most every 20 s; ?refresh=1 reads now
                 self.run(lambda: SEASON.view(refresh="refresh" in q))
+            elif url.path == "/api/season/board":  # the season's top earners (public): read at most every 60 s; ?refresh=1 reads now
+                self.run(lambda: SEASON_BOARD.view(refresh="refresh" in q))
             elif url.path in ("/api/albums/cover", "/api/albums/song"):
                 try:
                     path, ctype = music_file(q, "cover" if url.path.endswith("cover") else "song")
