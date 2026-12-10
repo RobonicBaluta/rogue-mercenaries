@@ -80,8 +80,8 @@ test("the tables: bounty off by default, tags checked, a Steam id shared by two 
   const s = await one(`select id, name, year, test, ends_at = '2027-03-01T00:00:00Z' as ends, starts_at <= now() as started from public.seasons`);
   assert.deepEqual(s, { id: 1, name: "Winter", year: 2026, test: true, ends: true, started: true });
   assert.equal((await one(`select id from public.season_current()`)).id, 1);
-  assert.equal((await one(`select count(*)::int n from public.catalogue`)).n, 22);
-  assert.equal((await one(`select count(*)::int n from public.catalogue where hidden`)).n, 3);
+  assert.equal((await one(`select count(*)::int n from public.catalogue`)).n, 30);
+  assert.equal((await one(`select count(*)::int n from public.catalogue where hidden`)).n, 11);  // the summit's 3, achievements' 8
   assert.deepEqual((await one(`select grants from public.catalogue where item = 'w1-summit'`)).grants, ["w1-plate-sun", "w1-badge-crown", "w1-title-summit"]);
 });
 
@@ -302,4 +302,71 @@ test("season_start: clears the test season's rows, items and looks of its items,
   // The catalogue migration again keeps the start and the cleared test mark.
   await db.exec(readFileSync(new URL("20261210150000_season_catalogue.sql", MIGRATIONS), "utf8"));
   assert.deepEqual(await one(`select test, starts_at = '2026-12-20T00:00:00Z' as moved from public.seasons where id = 1`), { test: false, moved: true });
+});
+
+test("achievements (20261210160000): event BOUNTY and achievement looks allowed; rarity; the ACHIEVEMENTS board (server-checked only) as anon", async () => {
+  const ws = "s:" + S, wd = "s:" + D;
+  await db.exec(`
+    insert into public.ledger (wallet, season, kind, amount, ref, status, note) values ('${ws}', 1, 'event', 150000, 'event:ev-kills:${ws}', 'paid', 'winter-2026');
+    insert into public.owned (wallet, item, season, via) values ('${ws}', 'ach-title-champ', 1, 'achievement'), ('${ws}', 'w26-title-winter', 1, 'event');
+    insert into public.ach_claims (wallet, id, tier, points) values ('${ws}', 'car-kills', 3, 45), ('${wd}', 'car-kills', 1, 10), ('${wd}', 'feat-chain', 1, 25);
+    insert into public.ach_earned (wallet, id, times, points) values ('${ws}', 'lad-champ', 2, 100), ('${wd}', 'lad-ten', 1, 25);
+  `);
+  await assert.rejects(q(`insert into public.ledger (wallet, season, kind, amount, ref, status) values ('${ws}', 1, 'gift', 1, 'x:1', 'paid')`), /check/);
+  await assert.rejects(q(`insert into public.owned (wallet, item, season, via) values ('${wd}', 'ach-title-one', 1, 'found')`), /check/);
+  await assert.rejects(q(`insert into public.ach_claims (wallet, id, tier, points) values ('${ws}', 'car-kills', 4, 95)`), /duplicate|unique/);
+  const rarity = await q(`select id, n::int n, players::int players from public.ach_rarity() order by id`);
+  assert.deepEqual(rarity, [
+    { id: "car-kills", n: 2, players: 2 }, { id: "feat-chain", n: 1, players: 2 }, { id: "lad-champ", n: 1, players: 2 },
+    { id: "lad-ten", n: 1, players: 2 },
+  ]);
+  await db.exec(`set role anon`);
+  try {
+    const board = await q(`select place, player, amount::int amount, mine from public.season_board('achievements', '${P}', 10)`);
+    // The server-checked points alone: the PC's claims (45, and 10 + 25) never reach the board or the card others see.
+    assert.deepEqual(board.map((r) => [r.place, r.amount, r.mine]), [[1, 100, false], [2, 25, true]]);
+    assert.equal(board[1].player, P);
+    assert.equal(Number((await one(`select points from public.season_profile('${A}')`)).points), 100);
+    assert.equal(Number((await one(`select points from public.season_profile('${C}')`)).points), 0);
+    await assert.rejects(q(`select * from public.ach_claims`), /permission denied/);
+    await assert.rejects(q(`select * from public.ach_earned`), /permission denied/);
+    await assert.rejects(q(`select * from public.ach_rarity()`), /permission denied/);
+  } finally {
+    await db.exec(`reset role`);
+  }
+  // The season kinds never count points, the achievements kind never BOUNTY.
+  const life = await q(`select amount::int amount from public.season_board('lifetime', null, 100)`);
+  assert.ok(!life.some((r) => r.amount === 100 || r.amount === 25));
+
+  // A Steam link moves the holding wallet's achievements: claims at the higher tier, awards once, the times again.
+  const F = "aaaaaaaa-0000-4000-8000-000000000009", Y = "76561198000000009";
+  const wf = "p:" + F, wy = "s:" + Y;
+  await db.exec(`
+    insert into public.players (id, secret_hash, name, steam_id, tag, updated_at) values ('${F}', 'x', 'Linker', null, 'RM-FFFFF', '2026-12-10');
+    insert into public.ach_claims (wallet, id, tier, points) values ('${wf}', 'car-kills', 2, 20);
+    insert into public.ach_awards (wallet, id, ref) values ('${wf}', 'lad-champ', '2026-12-01'), ('${wf}', 'lad-champ', '2026-12-02');
+    insert into public.ach_earned (wallet, id, times, points) values ('${wf}', 'lad-champ', 2, 100);
+    insert into public.ach_day_top (day, wallet) values ('2026-12-01', '${wf}');
+    insert into public.event_done (wallet, mission) values ('${wf}', 'ev-kills');
+  `);
+  assert.equal((await one(`select public.season_link('${F}', '${Y}') r`)).r.code, "ok");
+  for (const table of ["ach_claims", "ach_awards", "ach_earned", "ach_day_top", "event_done"]) {
+    assert.equal(Number((await one(`select count(*) n from public.${table} where wallet = '${wf}'`)).n), 0, table);
+  }
+  assert.deepEqual(await one(`select tier, points from public.ach_claims where wallet = '${wy}'`), { tier: 2, points: 20 });
+  assert.equal(Number((await one(`select times from public.ach_earned where wallet = '${wy}' and id = 'lad-champ'`)).times), 2);
+  assert.equal(Number((await one(`select count(*) n from public.ach_awards where wallet = '${wy}'`)).n), 2);
+  assert.equal(Number((await one(`select count(*) n from public.event_done where wallet = '${wy}' and mission = 'ev-kills'`)).n), 1);
+  // The first season's start clears its test time's achievements with its items; the claims and the worked-out days stay.
+  await db.exec(`
+    insert into public.ach_checked (what) values ('day:2026-12-09');
+    update public.seasons set test = true where id = 1;
+  `);
+  const started = (await one(`select public.season_start(1, '2026-12-20T00:00:00Z') r`)).r;
+  assert.ok(Number(started.achievements_deleted) >= 2);
+  for (const table of ["ach_awards", "ach_earned", "ach_day_top", "event_done"]) {
+    assert.equal(Number((await one(`select count(*) n from public.${table}`)).n), 0, table);
+  }
+  assert.ok(Number((await one(`select count(*) n from public.ach_claims`)).n) > 0);
+  assert.equal(Number((await one(`select count(*) n from public.ach_checked`)).n), 1);
 });

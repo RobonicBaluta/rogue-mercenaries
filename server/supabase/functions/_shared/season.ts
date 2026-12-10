@@ -5,6 +5,7 @@
 // {status, body}, so the index.ts handlers stay thin. The money-moving steps that must not race (a buy, a gift, the link's
 // wallet move, a wipe) are SQL functions of migration 20261210140000_season.sql, called through rpc.
 import { CONTRACTS, type ContractPool, RULES, type Rules, type Tier, TIERS } from "./season_data.ts";
+import { achievementsPart } from "./achievements.ts";
 
 // ---- Words ---------------------------------------------------------------------------------------------------------
 
@@ -728,7 +729,7 @@ async function giftsToday(db: Admin, wallet: string, now: number): Promise<numbe
 }
 
 /** `state`: everything the game's SEASON screen shows. Answers even without a season (season null, no shop). */
-export async function stateOf(db: Admin, player: PlayerRow, now = Date.now(), random = randomBytes): Promise<Answer> {
+export async function stateOf(db: Admin, player: PlayerRow, now = Date.now(), random = randomBytes, claims: unknown = null): Promise<Answer> {
   const tag = await tagOf(db, player, random);
   const season = await seasonNow(db, now);
   const wallet = walletOf(player);
@@ -752,7 +753,18 @@ export async function stateOf(db: Admin, player: PlayerRow, now = Date.now(), ra
     shop,
     contracts: await contractsOf(db, wallet, ids, now),
     gifts_left: Math.max(0, RULES.gifts_per_day - await giftsToday(db, wallet, now)),
+    achievements: await achievementsOrNull(db, player, ids, claims, now),
   });
+}
+
+/** The achievements part (achievements.ts); null when it fails, so the shop still answers. */
+async function achievementsOrNull(db: Admin, player: PlayerRow, ids: string[], claims: unknown, now: number) {
+  try {
+    return await achievementsPart(db, player, ids, claims, now);
+  } catch (e) {
+    console.error("season: achievements:", e);
+    return null;
+  }
 }
 
 const NO_SEASON = () => no(503, "no season is on");
@@ -904,7 +916,7 @@ export async function finishLink(
 export async function seasonAction(db: Admin, player: PlayerRow, body: Record<string, unknown>, base: string, now = Date.now()): Promise<Answer> {
   switch (body.action) {
     case "state":
-      return await stateOf(db, player, now);
+      return await stateOf(db, player, now, randomBytes, body.claims);
     case "buy":
       return await buy(db, player, body.item, now);
     case "equip":

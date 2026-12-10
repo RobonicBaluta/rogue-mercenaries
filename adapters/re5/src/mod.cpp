@@ -120,6 +120,7 @@
 #include "name_look.h"
 #include "name_look_draw.h"
 #include "season_menus.h"
+#include "achievements_menus.h"
 #include "match_ui.h"
 #include "intermission_panel.h"
 #include "intermission_view.h"
@@ -224,6 +225,8 @@ public:
                 if (field("trigger") == "kill") return;
                 // A supply perk's gun: the first arena's start line says what came (ApplyItemGrants, SupplyStartToast).
                 if (field("trigger") == "unusable_gun" || field("trigger") == "starting_gun" || field("trigger") == "own_gun") return;
+                // An achievement has its own card at the top (DriveAchievements, DrawAchievementCard).
+                if (field("source") == "achievement") return;
                 text = field("source") + " (" + field("trigger") + ")";
                 break;
             case rm::EventType::ArenaStarted: text = "Arena " + std::to_string(event.arena) + " started"; break;
@@ -3961,6 +3964,7 @@ std::string ReportLine(std::int64_t run) {
 }
 
 #include "season_drive.inc"
+#include "achievements_drive.inc"
 
 // Each tick: the answers that came, then the next name or record to send (from the menus only, never in a match).
 void DriveBoards(double now) {
@@ -4299,7 +4303,11 @@ std::vector<nativemenu::Item> ShopRows(const rm::RunController& run, seasonmenus
 std::vector<nativemenu::Item> StatisticsRows(const rm::RunController& run) {
     std::optional<bool> last;
     if (const auto& summary = run.last_summary()) last = summary->completed;
-    return metamenus::StatisticsItems(run.content(), run.profile(), last);
+    std::vector<nativemenu::Item> items = metamenus::StatisticsItems(run.content(), run.profile(), last);
+    // The profile card's ACHIEVEMENTS: the points, how many, the title worn and the three pinned (achievements_menus.h).
+    if (const rm::achievements::Catalogue* cat = run.AchievementCatalogue())
+        for (nativemenu::Item& item : achmenus::ProfileTiles(*cat, run.profile(), g_season.ach)) items.push_back(std::move(item));
+    return items;
 }
 
 std::string PlayingJukeboxTrack() {
@@ -6190,6 +6198,7 @@ nativemenu::Screen RunResultsScreen(rm::RunController& run) {
         if (!FindLook(characters, id, name, unlockedCostume)) continue;
         screen.runEnd.unlocks.push_back({"UNLOCKED   " + Upper(name), "Choose it in CHARACTERS.", "person", 0xFFA6D46Fu});
     }
+    AddAchievementChips(screen.runEnd, run);  // what the run earned (achievements_drive.inc)
     screen.portrait = s.skin_id.empty() ? costume : PortraitOf(s.skin_id, costume);
     // A goes on; Y and X (the footer's) open the run's rows and the boards.
     nativemenu::Item go{"Continue", "", false, 0, "flag"};
@@ -6267,8 +6276,8 @@ void CaptureStartRunInput() {
 }
 
 enum class MainRow {
-    Continue, Start, Daily, Style, Players, PlayerOne, PlayerTwo, Characters, Perks, Shop, MapEditor, OnlineCoop, Statistics, Leaderboards,
-    Settings, Credits
+    Continue, Start, Daily, Style, Players, PlayerOne, PlayerTwo, Characters, Perks, Shop, MapEditor, OnlineCoop, Statistics, Achievements,
+    Leaderboards, Settings, Credits
 };
 std::vector<MainRow> MainRows(rm::RunController& run) {
     std::vector<MainRow> rows;
@@ -6289,6 +6298,7 @@ std::vector<MainRow> MainRows(rm::RunController& run) {
     if (g->settings.mapEditor) rows.push_back(MainRow::MapEditor);
     rows.push_back(MainRow::OnlineCoop);
     rows.push_back(MainRow::Statistics);
+    if (run.AchievementCatalogue()) rows.push_back(MainRow::Achievements);  // its own row under STATISTICS (achievements_menus.h)
     if (g_boards.loaded) rows.push_back(MainRow::Leaderboards);  // the online boards (board_menus.h)
     rows.push_back(MainRow::Settings);
     rows.push_back(MainRow::Credits);  // the people whose work is in the mod
@@ -6801,6 +6811,24 @@ private:
                 // Left and right on a value row (value_rows.h, the user's pick of 2026-12-09).
                 if (button == "LEFT" || button == "RIGHT") d = StepModSetting(index, button == "LEFT" ? -1 : 1);
                 break;
+            case ScreenId::Achievements: {
+                // Y wears the cursor's title or badge (only the player's own menus show it), or takes it off.
+                if (button != "Y" || run.AchievementCatalogue() == nullptr) break;
+                const auto items = AchievementItems(run);
+                if (index < 0 || index >= static_cast<int>(items.size())) break;
+                const std::string& key = items[static_cast<std::size_t>(index)].key;
+                const std::string look = achmenus::LookOfKey(*run.AchievementCatalogue(), run.profile(), key);
+                if (look.empty()) {
+                    d.outcome = Outcome::Denied;
+                    break;
+                }
+                const bool title = look.rfind("title:", 0) == 0;
+                const std::string& worn = title ? run.profile().achievements.title : run.profile().achievements.badge;
+                run.WearAchievementLook(worn == look ? (title ? "title:" : "badge:") : look);
+                d.outcome = Outcome::Refresh;
+                d.focus = key;
+                break;
+            }
             case ScreenId::SteamLink:
                 // Y: a new code (the last one lasts ten minutes).
                 if (button == "Y" && g_season.state && !g_season.state->linked) {
@@ -7180,6 +7208,19 @@ private:
                             screen.items.push_back(Item{"STATISTICS", "Your records: runs, kills, bosses, the best daily and\nstyle runs, and your last run.",
                                                         false, 0, "trophy"});
                             break;
+                        case MainRow::Achievements: {
+                            const rm::achievements::Catalogue& cat = *run.AchievementCatalogue();
+                            Item item{"ACHIEVEMENTS",
+                                      "Career, feats, the ladder, secrets, events and\neach character's five: " +
+                                          std::to_string(rm::achievements::EarnedCount(cat, profile)) + " of " +
+                                          std::to_string(rm::achievements::Total(cat)) + " earned." +
+                                          (run.AchievementsCount() ? std::string() : std::string("\nThe unlocked package earns none.")),
+                                      false, 0, "medal"};
+                            item.key = "main:achievements";
+                            item.detail = achmenus::RowDetail(cat, profile);
+                            screen.items.push_back(std::move(item));
+                            break;
+                        }
                         case MainRow::Leaderboards: {
                             // The notice (the user's pick, 2026-12-02: on by default, with a notice): the first time the
                             // menu opens on this row, its help says what is sent; sending starts once it was shown.
@@ -7918,6 +7959,7 @@ private:
                         in.missionsDone = r.missions_done;
                         in.missionPoints = r.mission_points;
                         screen.stageClear = stageclear::Style(in, clearId);
+                        AddAchievementLines(screen.stageClear, run);
                         screen.header = "STAGE " + std::to_string(r.arena) + " OF " + std::to_string(s.arena_count) + where;
                     } else {
                         stageclear::ArenaInputs in;
@@ -7939,6 +7981,7 @@ private:
                         in.plus = r.plus;
                         in.deaths = r.deaths;
                         screen.stageClear = stageclear::Arena(in, clearId);
+                        AddAchievementLines(screen.stageClear, run);
                         screen.header += where;
                     }
                     static std::uint32_t loggedClear = 0;
@@ -8605,6 +8648,18 @@ private:
                     screen.items.push_back(std::move(item));
                 }
             }); break;
+            case ScreenId::Achievements: OwnFrame([&] {
+                // ACHIEVEMENTS (achievements_menus.h): the SHOP's tiles, a tab each, the cursor's in the strip; A pins one.
+                screen.panel = nativemenu::Panel::Shop;
+                screen.header = "ACHIEVEMENTS";
+                screen.motion = "achievements";
+                if (const rm::achievements::Catalogue* cat = run.AchievementCatalogue())
+                    screen.owner = achmenus::OwnerLine(*cat, profile, g_season.ach, achmenus::WornTitle(*cat, profile));
+                screen.items = AchievementItems(run);
+                screen.chooseWord = "PIN";
+                screen.yWord = "WEAR";
+                screen.empty_help = "No achievements in this install.";
+            }); break;
             case ScreenId::Statistics: OwnFrame([&] {
                 // The records and the last run (the old CREDITS screen's; the user, 2026-12-02: "separate statistics").
                 screen.header = "STATISTICS";
@@ -8751,6 +8806,12 @@ private:
                 if (row == MainRow::Shop || row == MainRow::Statistics) {
                     d.outcome = Outcome::Push;
                     d.next = row == MainRow::Shop ? ScreenId::CreditShop : ScreenId::Statistics;
+                    break;
+                }
+                if (row == MainRow::Achievements) {
+                    OpenAchievements(run);
+                    d.outcome = Outcome::Push;
+                    d.next = ScreenId::Achievements;
                     break;
                 }
                 if (row == MainRow::Leaderboards) {
@@ -9839,6 +9900,21 @@ private:
                 SaveBoardsIdentity();
                 RM_LOGI("leaderboards: the first time's card: %s", key == "welcome/keep" ? "kept the name, sending" : "not sending");
                 d.outcome = Outcome::Back;
+                break;
+            }
+            case ScreenId::Achievements: {
+                // A pins an earned one to the profile card (three at most: a fourth drops the oldest); A on another does nothing.
+                const auto items = AchievementItems(run);
+                if (index < 0 || index >= static_cast<int>(items.size())) break;
+                const std::string& key = items[static_cast<std::size_t>(index)].key;
+                const std::string achId = achmenus::IdOfKey(key);
+                if (achId.empty()) break;
+                if (run.ToggleAchievementPin(achId)) {
+                    d.outcome = Outcome::Refresh;
+                    d.focus = key;
+                } else {
+                    d.outcome = Outcome::Denied;
+                }
                 break;
             }
             case ScreenId::Statistics: {
@@ -15900,6 +15976,10 @@ void DriveArena(double now) {
     if (run.IsArenaComplete() || timeUp || cut) {
         const int reach = run.state().arena_count;
         const int cutArena = run.state().arena_index, standing = run.RemainingEnemies();
+        // Achievements' low-health feat: the player's health share at the clear (alone; split screen leaves it untold).
+        if (run.SeatCount() == 1) {
+            if (const auto hp = engine::ReadHp(engine::LocalPlayer()); hp && hp->max > 0) run.NoteClearHealth(hp->hp, hp->max);
+        }
         const auto result = run.CompleteArena(bossDown ? g->boss.diedAt : now, cut ? rm::ArenaEnd::Cut : rm::ArenaEnd::Cleared);
         if (cut) {
             RM_LOGI("arena %d: ended from the RUN card (END THIS ARENA), %d enemies left standing%s", cutArena, standing,
@@ -17781,6 +17861,7 @@ void DrawCompactIntel(const std::vector<InfoCell>& cells, combathud::Strip strip
 }
 
 #include "hud_modules.inc"
+#include "achievements_card.inc"
 #include "test_guide.inc"  // tester builds' strip, the shop's TESTS tab and the proofs (the Online: The Next Level workshop, T5, T6)
 
 void DrawInfoPanel(double now) {
@@ -31496,6 +31577,7 @@ private:
         }
         if (!hit.attackerIsLocal) {  // grenades, bombs and barrels: a Mine Layer's bombs hit harder (MineHit), a pouch's grenades (GrenadeHit)
             std::lock_guard lock(g->mutex);
+            if (hit.enemy != 0 && hit.enemy == g->boss.unit && g->run) g->run->NoteAchievementBossBlast();  // Sharp: no knife
             const double mult = MineHit(hit) * GrenadeHit(hit) * explosiveShare;
             return static_cast<float>(mult * ArmoredShare(hit.enemy, hit.damage * mult, Now()));
         }
@@ -31515,6 +31597,8 @@ private:
         }
         // The rarity remake: the target's statuses, the boss, the rounds left (Last Word).
         ctx.target_is_boss = hit.enemy != 0 && hit.enemy == g->boss.unit;
+        // Achievements' knife-only boss: a boss hit tells whether it was the knife's (its action's name).
+        if (ctx.target_is_boss) ctx.knife = engine::CurrentActionName(hit.attacker).find("pl_act_knife_attack") != std::string::npos;
         ctx.target_frozen = StatusActive(hit.enemy, ctx.now, &ElementStatus::frozenUntil);
         ctx.target_poisoned = PoisonedNow(hit.enemy, ctx.now);
         ctx.target_marked = SkillMarked(hit.enemy, ctx.now);  // Sheva's Scout's Mark
@@ -32037,6 +32121,7 @@ private:
         { ProfileScope p("tick:ReleaseBossHolds"); ReleaseBossHolds(now); }
         { ProfileScope p("tick:WatchEventCamera"); WatchEventCamera(now); }
         { ProfileScope p("tick:DriveArena"); DriveArena(now); }
+        { ProfileScope p("tick:DriveAchievements"); DriveAchievements(now); }  // the cards of what was earned
         { ProfileScope p("tick:WatchStuck"); WatchStuck(now); }  // S2: the STUCK? card
         { ProfileScope p("tick:DetectEnemyDeaths"); DetectEnemyDeaths(now); }
         { ProfileScope p("tick:DriveZeroHealth"); DriveZeroHealth(now); }
@@ -33229,6 +33314,7 @@ void ModInit(const Paths& paths, const Settings& settings) {
     g->run->SetReceiptContext(rm::ReceiptContext{kModVersion, settings.everythingUnlocked});
     LoadBoardsIdentity(paths, settings);  // who the player is on the boards (leaderboard.json)
     LoadSeason(paths);                    // the season's catalogue and the last balance seen (season.json)
+    LoadAchievements(paths, settings);    // configschievements.json; the first look at an older profile
     if (const auto& pending = g->run->profile().online_run) {
         g_onlineProfileWrites.push_back({pending->first_epoch, {}, 0, {}, false});
         ServiceOnlineProfileWrites(Now());
@@ -34353,6 +34439,7 @@ void DrawUnguarded() {
     DrawMenuStage();
     DrawMenuIcons();
     const bool menuVisible = DrawRogueMenus();
+    DrawAchievementCard(Now());  // over the menus and the fight alike (its own lock)
     DrawLabImgui();    // developer: the UI lab's overlay showcase
     hudnames::OnDraw(overlay::FrameDevice());  // the HUD's names (its own lock)
     gunlooks::OnDraw(overlay::FrameDevice());  // the element guns' pictures and models (its own lock)

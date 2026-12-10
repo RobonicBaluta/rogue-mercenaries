@@ -77,7 +77,10 @@ enum class ScreenId {
     OnlineTests,
     // The Season Shop's Steam link (the user's answers on the Season Shop and VIP workshop, 2026-12-10): MOD SETTINGS' STEAM
     // LINK opens it: the link's QR code and address, A opens it in the browser, the screen waits for Steam's answer.
-    SteamLink
+    SteamLink,
+    // ACHIEVEMENTS (the user's answers on the Achievements workshop, 2026-12-10, achievements_menus.h): its own row under
+    // STATISTICS, the SHOP's tiles a tab each; A pins one to the profile card.
+    Achievements
 };
 
 // A style stage's boxes (rm/style.h; the user, 2026-12-01: "the better the rank less worst boxes are in the roulette and on
@@ -303,6 +306,9 @@ struct Item {
     std::string tileNumber, tileCaption, tileSection;
     // A portrait tile's Ascension badge ("A3": the highest level the character won; empty none), top left on the tile.
     std::string ascension;
+    // A SHOP-like tile's icon drawn in this colour (0xAARRGGBB; 0 white): ACHIEVEMENTS' metals, dark until earned
+    // (achievements_menus.h). Its `badge` ("NEW", "PINNED") then sits in the tile's top left corner.
+    std::uint32_t tint = 0;
 };
 
 // NEXT ROUTE's run map (Route C): every arena of the run by layer, the road taken, the choices now.

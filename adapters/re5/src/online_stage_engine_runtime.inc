@@ -141,10 +141,28 @@ void CheckpointOnlineArena(OnlineExperimentalStartup& startup, const netprobe::A
                                             result.rating, result.no_damage};
             award->cut = result.cut;  // END THIS ARENA online (2026-12-09)
             if (result.boss && !result.cut) award->boss = host::OnlineStageKey();  // real bosses online (2026-12-09): its own boss beaten
+            // Achievements (rm/achievements.h): S+ and this player's own kills (the host's seat 0).
+            award->plus = result.plus;
+            if (const auto* run = session->controller()) {
+                const auto& arenas = run->state().arenas;
+                for (auto it = arenas.rbegin(); it != arenas.rend(); ++it) {
+                    if (it->arena != result.arena) continue;
+                    award->own_kills = it->seat_kills[0];
+                    break;
+                }
+            }
         }
     } else if (!startup.host) {
         award = startup.bridge->GuestEarnings(exchange);
         if (award && award->rating && !award->cut) award->boss = OnlineGuestBossBeaten();  // real bosses online (2026-12-09)
+        // Achievements: S+ from the host's clear, and this player's own kills (seat 1) from the host's last HUD block of this
+        // arena (the clear's snapshot has none; none seen: unknown, the team's count stands in).
+        if (award && exchange.snapshot.result) {
+            award->plus = exchange.snapshot.result->score && exchange.snapshot.result->score->plus;
+            if (exchange.snapshot.hud) award->own_kills = static_cast<int>(exchange.snapshot.hud->seats[1].creditedKills);
+            else if (startup.guestOwnKills >= 0 && startup.guestOwnKillsEpoch == exchange.snapshot.epoch)
+                award->own_kills = startup.guestOwnKills;
+        }
     }
     if (!award) return;
     OnlineProfileWrite write{startup.firstEpoch, startup.bridge->LocalCharacter(), arena, award, false};
@@ -860,6 +878,10 @@ void DriveOnlineStage(double now) {
             StopOnlineStage("Online arena connection was lost."); return;
         }
         wave.displayRemaining = static_cast<int>(exchange.snapshot.remaining);
+        if (exchange.snapshot.hud) {  // achievements: this player's own kills so far (the clear's snapshot has no HUD block)
+            startup.guestOwnKills = static_cast<int>(exchange.snapshot.hud->seats[1].creditedKills);
+            startup.guestOwnKillsEpoch = exchange.snapshot.epoch;
+        }
         if (exchange.snapshot.phase == netprobe::ArenaPhase::Cleared) {
             wave.displayPhase = 2;
             wave.message = "Online Rogue arena cleared.";

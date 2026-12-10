@@ -47,7 +47,15 @@
     {"id": "w1-summit", "season": 1, "kind": "set", "name": "Kijuju Sun", "price": 15000000, "grants": ["w1-plate-sun", "w1-badge-crown", "w1-title-summit"], "about": "The summit set: an animated gold plate, its crown and the title WINTER SUMMIT."},
     {"id": "w1-plate-sun", "season": 1, "kind": "plate", "name": "Kijuju Sun", "hidden": true, "style": "gradient", "colors": ["#7a3d06", "#ffe08a", "#7a3d06"], "line": "#ffc74d", "shine": true, "ink": "#1d0f02"},
     {"id": "w1-badge-crown", "season": 1, "kind": "badge", "name": "Summit Crown", "hidden": true, "icon": "crown", "tint": "#ffc74d", "shine": true},
-    {"id": "w1-title-summit", "season": 1, "kind": "title", "name": "Winter Summit", "hidden": true, "text": "Winter Summit"}
+    {"id": "w1-title-summit", "season": 1, "kind": "title", "name": "Winter Summit", "hidden": true, "text": "Winter Summit"},
+    {"id": "w26-title-winter", "season": 1, "kind": "title", "name": "Winter 2026", "hidden": true, "text": "Winter 2026", "about": "The Winter holidays event (20 December to 6 January): every one of its missions. It never comes back."},
+    {"id": "w26-badge-snow", "season": 1, "kind": "badge", "name": "Winter 2026", "hidden": true, "icon": "snowflake", "tint": "#bfe8ff", "shine": true, "about": "The Winter holidays event (20 December to 6 January): every one of its missions. It never comes back."},
+    {"id": "ach-title-champ", "season": 1, "kind": "title", "name": "Daily Champion", "hidden": true, "text": "Daily Champion", "about": "Achievements: end a day first on the daily board."},
+    {"id": "ach-badge-champ", "season": 1, "kind": "badge", "name": "Daily Champion", "hidden": true, "icon": "crown", "tint": "#9fdce0", "shine": true, "about": "Achievements: end a day first on the daily board."},
+    {"id": "ach-title-season", "season": 1, "kind": "title", "name": "Top Ten", "hidden": true, "text": "Top Ten", "about": "Achievements: end a season in the BOUNTY top 10."},
+    {"id": "ach-title-one", "season": 1, "kind": "title", "name": "Number One", "hidden": true, "text": "Number One", "about": "Achievements: end a season first in BOUNTY."},
+    {"id": "ach-title-first", "season": 1, "kind": "title", "name": "World First", "hidden": true, "text": "World First", "about": "Achievements: the first player to win Ascension 15."},
+    {"id": "ach-title-dev", "season": 1, "kind": "title", "name": "Dev Slayer", "hidden": true, "text": "Dev Slayer", "about": "Achievements: score more than the mod's developer on the same daily."}
   ],
   "contracts": {
     "reward": 500000,

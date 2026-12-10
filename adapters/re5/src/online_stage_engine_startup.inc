@@ -11,6 +11,10 @@ struct OnlineExperimentalStartup {
     std::uint64_t epoch = 0;
     std::uint64_t firstEpoch = 0;
     int checkpointArena = 0;
+    // Achievements, the guest: its own kills this arena from the host's last HUD block (sent while the arena is active
+    // only; the clear's snapshot has none), for the epoch it came with (-1 none seen).
+    int guestOwnKills = -1;
+    std::uint64_t guestOwnKillsEpoch = 0;
     bool settlementQueued = false;
     bool confirmedWipe = false;
     bool continuationQueued = false;  // M11b B9: a map travel recorded where this run goes on from

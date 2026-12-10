@@ -190,10 +190,13 @@ json Body(const Profile& p) {
                         {"rating", arena.rating ? std::string(RatingName(*arena.rating)) : ""}, {"no_damage", arena.no_damage}};
             if (arena.boss >= 0) row["boss"] = arena.boss;  // real bosses online (2026-12-09)
             if (arena.cut) row["cut"] = true;  // END THIS ARENA online (2026-12-09); absent in older saves
+            if (arena.plus) row["plus"] = true;  // achievements (2026-12-10); absent in older saves
+            if (arena.own_kills >= 0) row["own_kills"] = arena.own_kills;
             rows.push_back(std::move(row));
         }
         j["online_run"] = {{"first_epoch", cp.first_epoch}, {"character", cp.character_id}, {"arenas", std::move(rows)}};
         if (cp.ascension > 0) j["online_run"]["ascension"] = cp.ascension;
+        if (cp.ach_counted > 0) j["online_run"]["ach_counted"] = cp.ach_counted;
         if (!cp.own.empty()) {
             j["online_run"]["continue"] = {{"host", cp.host}, {"partner", cp.partner}, {"resume", cp.resume}, {"own", cp.own}};
             if (!cp.previous_own.empty()) j["online_run"]["continue"]["previous_own"] = cp.previous_own;
@@ -218,6 +221,21 @@ json Body(const Profile& p) {
         json won = json::object();
         for (const auto& [id, level] : p.ascension.won) won[id] = level;
         j["ascension"] = {{"open", p.ascension.open}, {"pick", p.ascension.pick}, {"won", std::move(won)}};
+    }
+    // Achievements (rm/achievements.h), written once anything is counted, earned, pinned or worn.
+    if (const AchievementsRecord& a = p.achievements; a != AchievementsRecord{}) {
+        json counters = json::object();
+        for (const auto& [id, n] : a.counters) counters[id] = n;
+        json earned = json::object();
+        for (const auto& [id, mark] : a.earned) {
+            json m = {{"tier", mark.tier}};
+            if (!mark.at.empty()) m["at"] = mark.at;
+            if (mark.times > 0) m["times"] = mark.times;
+            earned[id] = std::move(m);
+        }
+        j["achievements"] = {{"counters", std::move(counters)}, {"earned", std::move(earned)}, {"unseen", SetToJson(a.unseen)},
+                             {"pins", a.pins}, {"title", a.title}, {"badge", a.badge}, {"welcomed", a.welcomed},
+                             {"welcome_count", a.welcome_count}};
     }
     return j;
 }
@@ -435,6 +453,10 @@ Result<ParsedProfile> ParseV1(const json& doc) {
                 }
                 a.cut = cut->get<bool>();
             }
+            if (const auto plus = row.find("plus"); plus != row.end() && plus->is_boolean()) a.plus = plus->get<bool>() && a.rating;
+            if (const auto own = row.find("own_kills"); own != row.end() && own->is_number_integer()) {
+                a.own_kills = static_cast<int>(std::clamp<std::int64_t>(own->get<std::int64_t>(), -1, 100000));
+            }
             cp.arenas.push_back(a);
         }
         if (const auto asc = online->find("ascension"); asc != online->end()) {
@@ -444,6 +466,8 @@ Result<ParsedProfile> ParseV1(const json& doc) {
             }
             cp.ascension = static_cast<int>(asc->get<std::int64_t>());
         }
+        if (const auto counted = online->find("ach_counted"); counted != online->end() && counted->is_number_integer())
+            cp.ach_counted = static_cast<int>(std::clamp<std::int64_t>(counted->get<std::int64_t>(), 0, 100000));
         if (const auto go = online->find("continue"); go != online->end()) {
             const auto host = go->find("host"), partner = go->find("partner"), resume = go->find("resume"), own = go->find("own");
             if (!go->is_object() || host == go->end() || !host->is_boolean() || partner == go->end() || !partner->is_string() ||
@@ -532,6 +556,64 @@ Result<ParsedProfile> ParseV1(const json& doc) {
                 }
                 p.ascension.won[id] = static_cast<int>(level.get<std::int64_t>());
             }
+        }
+    }
+    // Achievements (rm/achievements.h; optional: profiles from before 2026-12-10 have none).
+    if (const auto ach = doc.find("achievements"); ach != doc.end()) {
+        if (!ach->is_object()) {
+            err = "field 'achievements' must be an object";
+            return fail();
+        }
+        AchievementsRecord& a = p.achievements;
+        if (const auto c = ach->find("counters"); c != ach->end()) {
+            if (!c->is_object()) {
+                err = "field 'achievements.counters' must be an object of name: count";
+                return fail();
+            }
+            for (const auto& [id, n] : c->items()) {
+                if (!n.is_number_integer() || n.get<std::int64_t>() < 0) {
+                    err = "field 'achievements.counters' holds a count that is not a whole number from 0";
+                    return fail();
+                }
+                a.counters[id] = n.get<std::int64_t>();
+            }
+        }
+        if (const auto e = ach->find("earned"); e != ach->end()) {
+            if (!e->is_object()) {
+                err = "field 'achievements.earned' must be an object of id: {tier, at}";
+                return fail();
+            }
+            for (const auto& [id, mark] : e->items()) {
+                const auto tier = mark.is_object() ? mark.find("tier") : mark.end();
+                if (!mark.is_object() || tier == mark.end() || !tier->is_number_integer() || tier->get<std::int64_t>() < 1 ||
+                    tier->get<std::int64_t>() > 100) {
+                    err = "field 'achievements.earned' holds an entry without a tier from 1";
+                    return fail();
+                }
+                AchievementMark m;
+                m.tier = static_cast<int>(tier->get<std::int64_t>());
+                if (const auto at = mark.find("at"); at != mark.end() && at->is_string()) m.at = at->get<std::string>();
+                if (const auto times = mark.find("times"); times != mark.end() && times->is_number_integer()) {
+                    m.times = static_cast<int>(std::clamp<std::int64_t>(times->get<std::int64_t>(), 0, 1000000));
+                }
+                a.earned[id] = std::move(m);
+            }
+        }
+        if (!StringSetField(*ach, "unseen", a.unseen, err, false)) return fail();
+        if (const auto pins = ach->find("pins"); pins != ach->end()) {
+            if (!pins->is_array()) {
+                err = "field 'achievements.pins' must be a list of ids";
+                return fail();
+            }
+            for (const auto& pin : *pins) {
+                if (pin.is_string() && a.pins.size() < 3) a.pins.push_back(pin.get<std::string>());
+            }
+        }
+        if (const auto t = ach->find("title"); t != ach->end() && t->is_string()) a.title = t->get<std::string>();
+        if (const auto b = ach->find("badge"); b != ach->end() && b->is_string()) a.badge = b->get<std::string>();
+        if (const auto w = ach->find("welcomed"); w != ach->end() && w->is_boolean()) a.welcomed = w->get<bool>();
+        if (const auto w = ach->find("welcome_count"); w != ach->end() && w->is_number_integer()) {
+            a.welcome_count = static_cast<int>(std::max<std::int64_t>(0, w->get<std::int64_t>()));
         }
     }
     return out;

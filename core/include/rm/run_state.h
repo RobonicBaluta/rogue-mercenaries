@@ -381,6 +381,33 @@ struct PlayerSeat {
     int arrows_owed = 0;
 };
 
+/// What a run's FEATS and SECRETS read (rm/achievements.h; RunController's achievements part), the team's in local co-op.
+/// Not saved with a resume point: a run that went on from one has `resumed` (what came before it is not known).
+struct AchievementTrack {
+    bool hit = false;            // a player took damage
+    bool other_kill = false;     // a kill with a gun that is no handgun, or a blast
+    int handgun_kills = 0;
+    int heals = 0;               // healing items used
+    bool bought = false;         // something bought in the shop
+    bool resumed = false;
+    // The arena now (reset as it begins): the blast going on (its kills, when its first came) and the most one made, and
+    // the hits its boss took (with the knife, with anything else).
+    int blast = 0;
+    double blast_at = -1.0;
+    int best_blast = 0;
+    bool boss_knife_hit = false;
+    bool boss_other_hit = false;
+    double clear_hp = -1.0;      // the player's health share at the clear (NoteClearHealth; -1 not told)
+    void ResetArena() {
+        blast = 0;
+        blast_at = -1.0;
+        best_blast = 0;
+        boss_knife_hit = false;
+        boss_other_hit = false;
+        clear_hp = -1.0;
+    }
+};
+
 /// Complete temporary state of one run. Rebuilt from scratch by StartRun.
 struct RunState {
     bool active = false;
@@ -513,6 +540,7 @@ struct RunState {
     // (RunController::ConsumeArrows).
     int arrows_owed = 0;
     std::string end_reason;
+    AchievementTrack ach;
     // How many times the run went on from a resume point (RunController::ResumeRun). A resume between arenas draws its
     // streams anew by it: what a reroll or the next shop draws after it is never what an earlier one drew.
     int resumes = 0;

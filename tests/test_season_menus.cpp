@@ -265,7 +265,7 @@ TEST_CASE("Season looks resolve to what is drawn: an unknown id drops out, the t
     CHECK(namelook::Wearing(c, summit, "no-such-item") == summit);
 }
 
-TEST_CASE("Season menus: LEADERBOARDS' SEASON and LIFETIME boards after the others", "[season]") {
+TEST_CASE("Season menus: LEADERBOARDS' SEASON, LIFETIME and ACHIEVEMENTS boards after the others", "[season]") {
     std::vector<nativemenu::Item> items(3);  // three rows of the other boards
     nativemenu::BoardTable table;
     table.tabs.resize(4);
@@ -283,9 +283,20 @@ TEST_CASE("Season menus: LEADERBOARDS' SEASON and LIFETIME boards after the othe
     add(1, "p-1", "BSAA_GHOST", 12480330);
     add(2, "p-2", "Kijuju_Kid", 9100000, true);
     add(12, "p-12", "Grindin", 400000);
-    std::array<seasonmenus::SeasonBoardInput, 2> boards;
+    std::vector<rm::season::BoardRow> points;
+    {
+        rm::season::BoardRow r;
+        r.place = 1;
+        r.player = "p-2";
+        r.name = "Kijuju_Kid";
+        r.amount = 1240;
+        r.mine = true;
+        points.push_back(r);
+    }
+    std::array<seasonmenus::SeasonBoardInput, seasonmenus::kSeasonBoards> boards;
     boards[0].rows = &rows;
     boards[1].error = "answer 500";
+    boards[2].rows = &points;
     const State s = StateOf();
     int looked = 0;
     seasonmenus::AddSeasonBoards(items, table, 4, boards, &s, "2026-12-12T12:00:00Z", "", seasonmenus::Same,
@@ -293,7 +304,7 @@ TEST_CASE("Season menus: LEADERBOARDS' SEASON and LIFETIME boards after the othe
                                      ++looked;
                                      return player == "p-1" ? std::make_shared<const namelook::Look>(namelook::Look{true}) : nullptr;
                                  });
-    REQUIRE(table.tabs.size() == 6);
+    REQUIRE(table.tabs.size() == 7);
     CHECK(table.tabs[4].title == "SEASON");
     CHECK(table.tabs[4].count == "3 PLAYERS");
     CHECK(table.tabs[4].youTitle == "YOU, 2ND");
@@ -301,14 +312,14 @@ TEST_CASE("Season menus: LEADERBOARDS' SEASON and LIFETIME boards after the othe
     CHECK(table.tabs[5].title == "LIFETIME");
     CHECK(table.tabs[5].status == "NO ANSWER");
     REQUIRE(items.size() == table.rows.size());
-    REQUIRE(items.size() == 3 + 3 + 1);
+    REQUIRE(items.size() == 3 + 3 + 1 + 1);
     CHECK(items[3].key == "lb/4/p-1");
     CHECK(items[3].category == "SEASON");
     CHECK(table.rows[3].tab == 4);
     CHECK(table.rows[3].score == "12,480,330");
     CHECK(table.rows[3].look != nullptr);
     CHECK(table.rows[4].look == nullptr);
-    CHECK(looked == 3);
+    CHECK(looked == 4);
     CHECK(table.rows[4].mine);
     CHECK(items[4].color == 0xFFE8B54Au);
     CHECK(table.canJump);
@@ -320,17 +331,29 @@ TEST_CASE("Season menus: LEADERBOARDS' SEASON and LIFETIME boards after the othe
     CHECK(items[6].label == "NO ANSWER");
     CHECK_FALSE(table.rows[6].entry);
     CHECK(boardmenus::TabOfKey(items[6].key) == 5);
+    // ACHIEVEMENTS: the server-checked achievements' points, the player's own place on it.
+    CHECK(table.tabs[6].title == "ACHIEVEMENTS");
+    CHECK(table.tabs[6].count == "1 PLAYER");
+    CHECK(table.tabs[6].youTitle == "YOU, 1ST");
+    CHECK(table.tabs[6].youLine == "1,240 POINTS.");
+    CHECK(items[7].key == "lb/6/p-2");
+    CHECK(items[7].category == "ACHIEVEMENTS");
+    CHECK(table.rows[7].score == "1,240");
+    CHECK(table.rows[7].sub == "1ST IN ACHIEVEMENTS");
+    CHECK(table.rows[7].stats.back().label == "POINTS");
 
     // Loading and empty boards.
     std::vector<nativemenu::Item> more;
     nativemenu::BoardTable t2;
     std::vector<rm::season::BoardRow> none;
-    std::array<seasonmenus::SeasonBoardInput, 2> b2;
+    std::array<seasonmenus::SeasonBoardInput, seasonmenus::kSeasonBoards> b2;
     b2[0].rows = &none;
+    b2[2].rows = &none;
     seasonmenus::AddSeasonBoards(more, t2, 0, b2, nullptr, "", "");
-    REQUIRE(more.size() == 2);
+    REQUIRE(more.size() == 3);
     CHECK(more[0].label == "NO BOUNTY YET");
     CHECK(more[1].label == "LOADING");
+    CHECK(more[2].label == "NO POINTS YET");
     CHECK(t2.tabs[0].youTitle == "YOU");
     CHECK(t2.tabs[1].status == "LOADING");
 }

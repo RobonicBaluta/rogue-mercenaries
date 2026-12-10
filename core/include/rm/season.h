@@ -132,7 +132,7 @@ struct ShopRow {
 struct Owned {
     std::string item;
     int season = 0;
-    std::string via;                 // "buy", "gift", "set"
+    std::string via;                 // "buy", "gift", "set", "achievement", "event"
 };
 
 struct State {
@@ -166,7 +166,8 @@ bool ParseState(std::string_view body, State* out, std::string* error);
 // ---- requests ------------------------------------------------------------------------------------------------------
 
 /// {id, secret, action} and the action's own fields.
-std::string StateBody(const leaderboard::Identity& who);
+/// `claims_json`: the achievements the PC counted (rm::achievements::ClaimsJson; "" or "{}" sends none).
+std::string StateBody(const leaderboard::Identity& who, std::string_view claims_json = {});
 std::string BuyBody(const leaderboard::Identity& who, std::string_view item);
 /// `item` "" takes the slot's item off.
 std::string EquipBody(const leaderboard::Identity& who, Kind slot, std::string_view item);
@@ -174,6 +175,8 @@ std::string GiftBody(const leaderboard::Identity& who, std::string_view item, st
 std::string LinkBody(const leaderboard::Identity& who);
 std::string LooksBody(const std::vector<std::string>& players);   // at most 100
 std::string SeasonBoardBody(bool lifetime, std::string_view player, int limit);
+/// `kind`: "season", "lifetime" or "achievements" (the ACHIEVEMENTS board: points, migration 20261210160000).
+std::string SeasonBoardKindBody(std::string_view kind, std::string_view player, int limit);
 std::string ProfileBody(std::string_view player);
 
 // ---- answers -------------------------------------------------------------------------------------------------------
@@ -219,6 +222,7 @@ struct ProfileCard {
     std::string tier;
     std::int64_t runs = 0;
     std::string since;
+    std::int64_t points = 0;  // achievements' points (the server's count; 0 none or an older server)
 };
 std::optional<ProfileCard> ParseProfileCard(std::string_view body);
 

@@ -39,6 +39,14 @@ insert into public.catalogue (item, season, kind, name, price, grants, hidden, s
   ('w1-summit', 1, 'set', 'Kijuju Sun', 15000000, array['w1-plate-sun', 'w1-badge-crown', 'w1-title-summit']::text[], false, 19),
   ('w1-plate-sun', 1, 'plate', 'Kijuju Sun', null, '{}'::text[], true, 20),
   ('w1-badge-crown', 1, 'badge', 'Summit Crown', null, '{}'::text[], true, 21),
-  ('w1-title-summit', 1, 'title', 'Winter Summit', null, '{}'::text[], true, 22)
+  ('w1-title-summit', 1, 'title', 'Winter Summit', null, '{}'::text[], true, 22),
+  ('w26-title-winter', 1, 'title', 'Winter 2026', null, '{}'::text[], true, 23),
+  ('w26-badge-snow', 1, 'badge', 'Winter 2026', null, '{}'::text[], true, 24),
+  ('ach-title-champ', 1, 'title', 'Daily Champion', null, '{}'::text[], true, 25),
+  ('ach-badge-champ', 1, 'badge', 'Daily Champion', null, '{}'::text[], true, 26),
+  ('ach-title-season', 1, 'title', 'Top Ten', null, '{}'::text[], true, 27),
+  ('ach-title-one', 1, 'title', 'Number One', null, '{}'::text[], true, 28),
+  ('ach-title-first', 1, 'title', 'World First', null, '{}'::text[], true, 29),
+  ('ach-title-dev', 1, 'title', 'Dev Slayer', null, '{}'::text[], true, 30)
 on conflict (item) do update set season = excluded.season, kind = excluded.kind, name = excluded.name,
   price = excluded.price, grants = excluded.grants, hidden = excluded.hidden, sort = excluded.sort;

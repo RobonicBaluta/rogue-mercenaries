@@ -63,6 +63,9 @@ struct OnlineArenaEarnings {
     /// when its own boss was beaten there (not its champion fight), banked as solo's RecordBossBeaten keeps it; -1: none.
     /// Always set by name (award.boss = ...), never by position.
     int boss = -1;
+    /// Achievements (2026-12-10): the arena rated S+, and this player's own kills of the team's (-1 unknown). Set by name.
+    bool plus = false;
+    int own_kills = -1;
     bool operator==(const OnlineArenaEarnings&) const = default;
 };
 
@@ -84,6 +87,8 @@ struct OnlineRunCheckpoint {
     /// The `own` before the last one (2026-11-30): a guest saves its part before the host saves its own, so when the host
     /// could not follow to the next map the guest's newest part is one arena ahead; it goes on with this one instead.
     std::string previous_own;
+    /// Achievements (rm/achievements.h): arenas 1..N of this run counted already (a replayed arena never counts again).
+    int ach_counted = 0;
 };
 
 /// A day's daily run (rm/daily.h), as the profile keeps it: who it was, its best score (bonuses in), and how far that
@@ -125,6 +130,27 @@ struct AscensionRecord {
     bool operator==(const AscensionRecord&) const = default;
 };
 
+/// Achievements (rm/achievements.h), as the profile keeps the PC-counted ones: the lifetime counters the other stats do
+/// not hold, each achievement's tier earned and when, the ones not looked at yet (NEW), the three pinned to the profile
+/// card, the looks worn from them (LocalLook ids, "" none) and whether the card about past runs was shown.
+struct AchievementMark {
+    int tier = 0;
+    std::string at;  // when the tier was earned ("2026-12-10" or a full time; "" unknown)
+    int times = 0;   // a server achievement that repeats: how many times (0: once)
+    bool operator==(const AchievementMark&) const = default;
+};
+struct AchievementsRecord {
+    StringMap<std::int64_t> counters;
+    StringMap<AchievementMark> earned;
+    StringSet unseen;
+    std::vector<std::string> pins;
+    std::string title;
+    std::string badge;
+    bool welcomed = false;
+    int welcome_count = 0;  // how many the first evaluation found from past runs (the card's number)
+    bool operator==(const AchievementsRecord&) const = default;
+};
+
 /// Persistent meta-progression; the only state that survives a run. Mod-owned file, never
 /// the game's save.
 struct Profile {
@@ -158,6 +184,8 @@ struct Profile {
     std::vector<std::string> leaderboard_outbox;
     /// Ascension (rm/ascension.h).
     AscensionRecord ascension;
+    /// Achievements (rm/achievements.h).
+    AchievementsRecord achievements;
 
     [[nodiscard]] bool IsRunBanked(std::string_view run_id) const;
     /// That day's daily record; nullptr when it was not played.

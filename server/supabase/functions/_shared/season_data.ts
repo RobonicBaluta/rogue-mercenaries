@@ -133,4 +133,12 @@ export const CATALOGUE: CatalogueItem[] = [
   { item: "w1-plate-sun", season: 1, kind: "plate", name: "Kijuju Sun", price: null, grants: [], hidden: true, sort: 20 },
   { item: "w1-badge-crown", season: 1, kind: "badge", name: "Summit Crown", price: null, grants: [], hidden: true, sort: 21 },
   { item: "w1-title-summit", season: 1, kind: "title", name: "Winter Summit", price: null, grants: [], hidden: true, sort: 22 },
+  { item: "w26-title-winter", season: 1, kind: "title", name: "Winter 2026", price: null, grants: [], hidden: true, sort: 23 },
+  { item: "w26-badge-snow", season: 1, kind: "badge", name: "Winter 2026", price: null, grants: [], hidden: true, sort: 24 },
+  { item: "ach-title-champ", season: 1, kind: "title", name: "Daily Champion", price: null, grants: [], hidden: true, sort: 25 },
+  { item: "ach-badge-champ", season: 1, kind: "badge", name: "Daily Champion", price: null, grants: [], hidden: true, sort: 26 },
+  { item: "ach-title-season", season: 1, kind: "title", name: "Top Ten", price: null, grants: [], hidden: true, sort: 27 },
+  { item: "ach-title-one", season: 1, kind: "title", name: "Number One", price: null, grants: [], hidden: true, sort: 28 },
+  { item: "ach-title-first", season: 1, kind: "title", name: "World First", price: null, grants: [], hidden: true, sort: 29 },
+  { item: "ach-title-dev", season: 1, kind: "title", name: "Dev Slayer", price: null, grants: [], hidden: true, sort: 30 },
 ];

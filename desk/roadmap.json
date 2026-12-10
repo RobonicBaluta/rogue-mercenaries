@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-10T16:00:46+01:00",
+ "updated": "2026-12-10T17:14:44+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -7231,9 +7231,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 45,
-   "stage": "workshop",
+   "stage": "building",
    "created": "2026-12-10T15:46:03+01:00",
-   "updated": "2026-12-10T16:00:46+01:00",
+   "updated": "2026-12-10T17:14:44+01:00",
    "history": [
     {
      "at": "2026-12-10T15:46:03+01:00",
@@ -7252,14 +7252,62 @@
      "by": "claude",
      "stage": "workshop",
      "text": "23 questions in five parts: where the ACHIEVEMENTS screen lives and how it looks (tiles, tier-metal medals, the pop-up), how they count (five tiers, PC vs server checks, the unlocked package, secrets with hints, ladder timing, the character unlocks), what they give (points, WARDROBE titles and Credits), seasonal events (holiday events, the first one, pickups or decorations, rewards, missed events), and the list itself: 58 named achievements to keep, leave for later or cut, plus quick picks and an ideas card"
+    },
+    {
+     "at": "2026-12-10T16:13:46+01:00",
+     "by": "you",
+     "stage": "workshop",
+     "text": "Answered the workshop: sent to Claude to build"
+    },
+    {
+     "at": "2026-12-10T16:14:34+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "All 23 answered, every pick mine except CHARACTERS mastery: now, not later; all 58 achievements kept; no notes or ideas"
+    },
+    {
+     "at": "2026-12-10T16:15:04+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading the code it touches: profile counters, the run's facts, the SHOP's tabs and tiles, the WARDROBE, the HUD, the season server"
+    },
+    {
+     "at": "2026-12-10T17:12:04+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Built end to end (PC counting, cards, menus, STATISTICS, server checks, the ACHIEVEMENTS board); now the full build and tests, then a second read before the test install"
+    },
+    {
+     "at": "2026-12-10T17:14:44+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "x64: 38 of 38 test groups pass; server 84 + 12 SQL tests pass, all nine functions type-check; fixing a Win32-only compile error (windef.h's near macro)"
     }
    ],
-   "progress": "23 questions in five parts: where the ACHIEVEMENTS screen lives and how it looks (tiles, tier-metal medals, the pop-up), how they count (five tiers, PC vs server checks, the unlocked package, secrets with hints, ladder timing, the character unlocks), what they give (points, WARDROBE titles and Credits), seasonal events (holiday events, the first one, pickups or decorations, rewards, missed events), and the list itself: 58 named achievements to keep, leave for later or cut, plus quick picks and an ideas card",
+   "progress": "x64: 38 of 38 test groups pass; server 84 + 12 SQL tests pass, all nine functions type-check; fixing a Win32-only compile error (windef.h's near macro)",
    "workshop": {
     "url": "https://claude.ai/artifact/NWFTUZG91zzd8Yzn3gWv5Z",
     "title": "Achievements"
    },
-   "waiting": ""
+   "waiting": "",
+   "decisions": [
+    "ACHIEVEMENTS is its own row in the Rogue menu under STATISTICS (24 OF 71, NEW after one pops)",
+    "Tabs: CAREER, FEATS, LADDER, SECRETS, EVENTS, and CHARACTERS mastery now too (five for each character: 3 runs, an S+ arena, a boss, a Marathon, 500 kills as them)",
+    "The screen: tiles like the SHOP (Shop B), a strip under them for the one under the cursor",
+    "Medals: the mod's icons cast in bronze, silver, gold, platinum by tier, dark until earned",
+    "Earning one: a small card at the top for 4 s, mid-fight too, clear of the HUD; the stage clear lists it again",
+    "CAREER: five tiers on one row (I and II bronze, III silver, IV gold, V platinum), the next goal shown",
+    "Checks: the PC counts CAREER, FEATS and SECRETS (offline too); the server checks LADDER and EVENTS; only server-checked ones put a mark on your name for others",
+    "The unlocked package shows the list and earns nothing (the boards' rule)",
+    "Secrets: ??? with a one-line hint until earned",
+    "LADDER: earned when the day or season closes (record boards the moment you get there), kept forever, counted each time",
+    "Character and skin unlocks also listed in an UNLOCKS tab; CHARACTERS unchanged",
+    "Points: bronze 10, silver 25, gold 50, platinum 100; total on the profile card and an ACHIEVEMENTS board (server-checked ones)",
+    "Rewards: WARDROBE titles and badges only achievements give, plus Credits for CAREER tiers (100, 250, 500, 1,000, 2,500)",
+    "Seasonal events = holiday events, two weeks each, own missions and reward in EVENTS; first: Winter holidays 20 Dec to 6 Jan, missions only",
+    "Event reward: BOUNTY per mission, all missions give the event's badge and title (WINTER 2026); missed = never comes back",
+    "Quick picks now: rarity (EARNED BY 4%), showcase (pin three), almost there on the stage clear, a sound; later: partner's note, HUD tracker, Discord bot, web board"
+   ]
   }
  ],
  "workshops": [
@@ -7267,7 +7315,7 @@
    "url": "https://claude.ai/artifact/NWFTUZG91zzd8Yzn3gWv5Z",
    "title": "Achievements",
    "date": "2026-12-10",
-   "state": "open",
+   "state": "answered",
    "about": "23 questions in five parts: where the ACHIEVEMENTS screen lives and how it looks (tiles, tier-metal medals, the pop-up), how they count (five tiers, PC vs server checks, the unlocked package, secrets with hints, ladder timing, the character unlocks), what they give (points, WARDROBE titles and Credits), seasonal events (holiday events, the first one, pickups or decorations, rewards, missed events), and the list itself: 58 named achievements to keep, leave for later or cut, plus quick picks and an ideas card"
   },
   {

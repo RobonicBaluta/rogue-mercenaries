@@ -3,12 +3,14 @@
 #include <cstddef>
 #include <cstdint>
 #include <array>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "rm/achievements.h"
 #include "rm/ascension.h"
 #include "rm/capabilities.h"
 #include "rm/content.h"
@@ -202,6 +204,7 @@ struct HitContext {
     std::optional<std::string> weapon_id;  // needs "weapon_id"
     std::optional<std::string> weapon_instance_id;  // which of the run's guns of weapon_id (KillEvent::weapon_instance_id)
     std::optional<bool> is_melee;          // needs "melee_detect"
+    std::optional<bool> knife;             // the hit is the knife's (the adapter's action name); nullopt: a melee hit without a gun
     std::optional<double> player_hp;       // optional; else last value seen in damage events
     std::optional<double> player_hp_max;
     // The rarity remake: the target's statuses (the adapter keeps them), whether it is the
@@ -521,6 +524,42 @@ public:
         if (run_.active) run_developer_ = true;
     }
     [[nodiscard]] bool DeveloperRun() const { return run_developer_; }
+
+    // --- achievements (rm/achievements.h) ------------------------------------------------
+    /// The catalogue (configs/achievements.json). Without one, or with the unlocked package (ReceiptContext::unlocked),
+    /// nothing is counted or earned. Solo and local co-op runs count here, online runs where their earnings are recorded
+    /// (RecordOnlineEarnings, BankOnlineEarnings): an online host's session controller has none.
+    void SetAchievements(std::shared_ptr<const achievements::Catalogue> catalogue) { achievements_ = std::move(catalogue); }
+    [[nodiscard]] const achievements::Catalogue* AchievementCatalogue() const { return achievements_.get(); }
+    [[nodiscard]] bool AchievementsCount() const { return achievements_ != nullptr && !receipt_context_.unlocked; }
+    /// What CAREER counts that the profile has not banked yet (the run going on) and the characters open.
+    [[nodiscard]] achievements::Live AchievementLive() const;
+    /// The ones earned since the last call, in order (the toasts, the stage clear's and the run end's lines).
+    std::vector<achievements::Earned> TakeAchievements();
+    /// The ones earned during the arena that ended last (its stage clear lists them again) and during the run (its end).
+    [[nodiscard]] const std::vector<achievements::Earned>& ArenaAchievements() const { return ach_arena_; }
+    [[nodiscard]] const std::vector<achievements::Earned>& RunAchievements() const { return ach_run_; }
+    /// The player's health at the clear (Last Breath): the adapter tells it just before CompleteArena.
+    void NoteClearHealth(double hp, double hp_max);
+    /// A blast, a barrel or another hit no player's own weapon made landed on the boss (Sharp is the knife's alone).
+    void NoteAchievementBossBlast();
+    /// The hour on the player's clock (Night Shift); tests set their own.
+    void SetClockHour(std::function<int()> hour) { clock_hour_ = std::move(hour); }
+    /// The first look at a profile (AchievementsRecord::welcomed false): seeds the counters its records tell, awards what
+    /// it already has (no toasts) and returns how many (the welcome card's number); -1 when welcomed already or not counting.
+    int WelcomeAchievements();
+    /// The screen was looked at: these are not NEW any more. Saved.
+    void MarkAchievementsSeen(const std::vector<std::string>& ids);
+    /// Pins one to the profile card or takes it off (rm::achievements::TogglePin). Saved.
+    bool ToggleAchievementPin(std::string_view id);
+    /// Wears a look the PC-counted ones give (LocalLook::id; "title:" or "badge:"), or takes the title ("title:") or the
+    /// badge ("badge:") off. False when it is not earned. Saved.
+    bool WearAchievementLook(std::string_view look_id);
+    /// The boards' server's achievements into the profile (rm::achievements::MergeServer); the new ones join the queue.
+    /// Saved when anything changed.
+    void MergeServerAchievements(const std::vector<achievements::ServerEarned>& list);
+    /// Awards what the profile's counts have reached (after something outside a run changed them). Saved when any.
+    void AwardAchievements();
     /// A record the boards are done with (posted, there already, or refused for good; rm/leaderboard.h): out of the
     /// profile's outbox, the profile saved. False when it was not there.
     bool DropFromOutbox(std::string_view record);
@@ -1063,6 +1102,24 @@ public:
 
 private:
     ReceiptContext receipt_context_;  // SetReceiptContext
+    // Achievements (rm/achievements.h; core/runs/run_achievements.cpp): the catalogue, the queue TakeAchievements hands
+    // over, the arena's and the run's, and the clock.
+    std::shared_ptr<const achievements::Catalogue> achievements_;
+    std::vector<achievements::Earned> ach_queue_;
+    std::vector<achievements::Earned> ach_arena_;
+    std::vector<achievements::Earned> ach_run_;
+    bool ach_banked_ = false;  // EndRun banked the run's stats: AchievementLive counts nothing of it as pending
+    std::function<int()> clock_hour_;
+    std::string AchievementTime() const;
+    void CountAchievement(std::string_view counter, std::int64_t n = 1);
+    /// Awards with the run's live counts and these facts; queued (and the arena's and run's lists).
+    void AwardAchievementsNow(const StringSet& feats);
+    void NoteAchievementKill(const KillEvent& kill);
+    void NoteAchievementHit(const HitContext& hit);
+    void AchievementArenaEnd(const ArenaResult& result, const ArenaMetrics& a, const std::string& boss_key, double par_seconds);
+    void AchievementRunEnd(const RunSummary& s);
+    void AchievementOnlineArena(std::string_view character, const OnlineArenaEarnings& award);
+    [[nodiscard]] std::string SeatCharacter(int seat) const;
     bool run_developer_ = false;      // MarkDeveloperRun: this run had developer settings on
     std::vector<std::string> ApplyCharacterUnlocks(std::vector<Event>& events);
     /// The active seat's carried charms, as the build defines them.

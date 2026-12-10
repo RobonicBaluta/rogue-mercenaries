@@ -92,6 +92,9 @@ slot's own salt, so every server and test agrees. Progress comes from the wallet
   is not giftable, or the giver's own wallet; 402 not enough; 429 `gifts_per_day` reached (UTC day).
 - `link` -> 200 `{code, url, expires_at}`: a fresh `link_codes` row (8 characters, 10 minutes) and
   `url` = `https://<host>/functions/v1/steam-link?c=<code>`.
+- `state` also takes `claims: {<achievement id>: tier}` and answers `achievements: {earned: [{id, times, at}], rarity:
+  {<id>: share 0..1}, players, missions: [{id, progress, done}], points} | null` (null when that part fails: the shop
+  still answers). See "Achievements" below.
 
 ## `functions/steam-link` (GET, opened in a browser; no headers)
 
@@ -116,11 +119,14 @@ the highest `tiers[].eur` reached.
 - `season_looks(p_players uuid[])` -> rows `(player uuid, plate text, title text, badge text, colour text, tier text,
   seasons int[], summits int[])`: each player's wallet's look (wiped items read as none), supporter tier id, the
   seasons it earned in and the seasons whose `set` it owns. At most 100 players.
-- `season_board(p_kind text 'season'|'lifetime', p_player uuid, p_limit int)` -> rows `(place int, player uuid, name text,
-  amount bigint, mine boolean)`: wallets ranked by the current season's `earned` (or `lifetime`), each shown by its most
-  recently updated player row's name and id; the top `p_limit` and the asking player's own wallet's row.
+- `season_board(p_kind text 'season'|'lifetime'|'achievements', p_player uuid, p_limit int)` -> rows `(place int, player
+  uuid, name text, amount bigint, mine boolean)`: wallets ranked by the current season's `earned` (or `lifetime`, or
+  their server-checked achievement points, `ach_earned` alone), each shown by its most recently updated player row's name
+  and id; the top `p_limit` and the
+  asking player's own wallet's row.
 - `season_profile(p_player uuid)` -> one row `(name text, tag_shown boolean false, lifetime bigint, earned bigint,
-  seasons jsonb [{id, name, year, earned, summit}], tier text, runs int, since timestamptz)`.
+  seasons jsonb [{id, name, year, earned, summit}], tier text, runs int, since timestamptz, points bigint)`; `points` the
+  server-checked ones alone (others see the card).
 - `season_supporters()` -> rows `(name text, tier text)`: wallets with a tier and at least one public payment, by tier
   then name.
 
@@ -141,9 +147,48 @@ The key is checked as `tester-logs` does (SHA-256 in `desk_keys`). 401 without a
   free it with `discord_unclaim {tag}`).
 - `discord_tiers` -> `{rows: [{discord_user, tier}]}`: every claim with its wallet's tier (null when none).
 
+## Achievements (migration `20261210160000_achievements.sql`, `functions/_shared/achievements.ts`)
+
+The user's answers on the Achievements workshop (2026-12-10, https://claude.ai/artifact/NWFTUZG91zzd8Yzn3gWv5Z). One
+source: `configs/achievements.json`; `python scripts/achievements_sync.py` writes `_shared/achievements_data.ts` (points by
+metal, every PC-counted id's metals by tier, the server's checks, the holiday events).
+
+- The PC counts CAREER, FEATS, SECRETS and CHARACTERS and sends what it has with each `state` ask (`claims`); only known
+  ids at a whole tier count, each kept at the highest tier any of the wallet's PCs sent (`ach_claims`, with its points).
+  They never mark a name and never reach the ACHIEVEMENTS board or the profile card others see (the workshop: "the board
+  can only count the server-checked ones"): only the server's own (below) do, and give WARDROBE items others see. The
+  claims count for rarity and for the player's own total (`state`'s `points`: claims and the server's).
+- The server checks LADDER and its SECRET, lazily on the first `state` ask after a day or season closes (a day an hour
+  after its end, when the receipt stops taking its dailies; up to 7 days late; every row read page by page past
+  PostgREST's 1,000). `ach_checked` marks each done once its work is (a failure part way is worked out again; the awards
+  are kept once each, so nothing is given twice):
+  - a closed day's daily board (best per wallet, a PC and a Deck one place, blocked players out): first `lad-champ`, top 3
+    `lad-podium`, top 10 `lad-ten`, top 100 kept in `ach_day_top`; seven days in a row in it `lad-regular` (each 7th);
+    a better score than the developer's on a daily they played `sec-dev` (the developer's player id:
+    `insert into public.ach_settings (key, value) values ('developer', '<players.id>')`);
+  - a season over (not a test one): its BOUNTY top 10 `lad-season`, first `lad-one` (purchases not counted);
+  - record boards at once, each in the game's own order (board_view2): first on a length's solo board (by score, then
+    arenas, then time; endless runs left out) `lad-class`, on CO-OP (arenas cleared first) `lad-team`, on the style board
+    `lad-show`; the first won run at Ascension 15 `lad-first` (one wallet ever).
+  Each award is a row of `ach_awards` (wallet, id, ref: the day, `season:<id>` or `once`); `ach_earned` counts the times
+  (the repeating ones each time) and its points once. The first time brings the achievement's title and badge (hidden
+  catalogue items, `owned.via = 'achievement'`).
+- Holiday events (`EVENTS`; the first: Winter holidays, 20 Dec to 6 Jan): each mission's progress from the wallet's
+  players' runs inside the window (`kills`, `clean_arenas`, `dailies`, `online_arenas`, `bosses`, `style_score`); one
+  done pays its BOUNTY once (ledger kind `event`, ref `event:<mission>:<wallet>`, into the event's season), up to 7 days
+  after the end (late runs); all done give the event's title and badge (`via = 'event'`). A missed event never comes back.
+- Rarity: `ach_rarity()` (the functions' key only): how many wallets have each id, of how many have any.
+- A Steam link moves the holding wallet's achievements with its ledger and items (the trigger `ach_follow_link` on
+  `players.steam_id`): claims at the higher tier, each award once, the times counted again, the daily tops and the
+  event's missions done (their BOUNTY moved with the ledger: never paid twice).
+- `season_start` of the first season also clears its test time's achievements with its items (`ach_awards`,
+  `ach_earned`, `ach_day_top`, `event_done`); the PC's claims and the days already worked out stay.
+
 ## Releasing it
 
 1. `python scripts/season_sync.py` after any change to `configs/season.json`; apply the migration it writes.
+   `python scripts/achievements_sync.py` after any change to `configs/achievements.json` (its titles and badges are
+   season.json's hidden items); apply `20261210160000_achievements.sql` after the season's two.
 2. `update public.versions set bounty = true where version = '<version>'` for the version that ships it.
 3. At the public release: `select public.season_start(1, now())` (clears the closed beta's Season 1 and starts it).
 4. Ko-fi: the user makes the page (EUR), sets its webhook URL to `https://<host>/functions/v1/kofi` and stores the

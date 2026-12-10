@@ -205,7 +205,11 @@ inline ShopParts SeasonShopItems(const ShopInputs& in, const TextFn& plain = Sam
             item.color = ItemColour(*it);
             item.detail = wearing ? "WEARING" : rm::season::KindLabel(slot);
             item.help = noteFor(key) + std::string(rm::season::KindLabel(slot)) +
-                        (o.via == "gift" ? ", a gift." : o.via == "set" ? ", from the summit set." : ".") +
+                        (o.via == "gift"          ? ", a gift."
+                         : o.via == "set"         ? ", from the summit set."
+                         : o.via == "achievement" ? ", an achievement's: only achievements give it."
+                         : o.via == "event"       ? ", the holiday event's: only its missions give it."
+                                                  : ".") +
                         (wearing ? "\nWearing it: press to take it off." : "\nPress to wear it, in place of the one worn now.") +
                         "\nEveryone sees it: the boards, the lobby, Browse Hosts,\nyour partner's HUD and the run's end.";
             rm::season::Look look = s->look;
@@ -303,24 +307,33 @@ struct SeasonBoardInput {
 
 inline constexpr const char* kSeasonBoardTitle = "SEASON";
 inline constexpr const char* kLifetimeBoardTitle = "LIFETIME";
+inline constexpr const char* kAchievementsBoardTitle = "ACHIEVEMENTS";
+// The season's boards after the others: this season's BOUNTY, every season's, and ACHIEVEMENTS (the points of the
+// server-checked achievements alone: desk card achievements, the user's pick "an ACHIEVEMENTS board"; the workshop: "the
+// board can only count the server-checked ones").
+inline constexpr int kSeasonBoards = 3;
+inline constexpr const char* kSeasonBoardKinds[kSeasonBoards] = {"season", "lifetime", "achievements"};
 
-/// LEADERBOARDS' two season boards after the others (qp-board): this season's top BOUNTY and LIFETIME's, tabs `first` and
-/// `first` + 1; a row each ("lb/<tab>/<player>", as the other boards' rows), BOUNTY in the score column. `look` gives a
-/// row's player's look (none: plain).
+/// LEADERBOARDS' three season boards after the others (qp-board): this season's top BOUNTY, LIFETIME's and ACHIEVEMENTS'
+/// points, tabs `first` to `first` + 2; a row each ("lb/<tab>/<player>", as the other boards' rows), BOUNTY (or POINTS)
+/// in the score column. `look` gives a row's player's look (none: plain).
 inline void AddSeasonBoards(std::vector<nativemenu::Item>& items, nativemenu::BoardTable& table, int first,
-                            const std::array<SeasonBoardInput, 2>& boards, const rm::season::State* state, const std::string& now,
+                            const std::array<SeasonBoardInput, kSeasonBoards>& boards, const rm::season::State* state, const std::string& now,
                             const std::string& me, const TextFn& plain = Same,
                             const std::function<std::shared_ptr<const namelook::Look>(const std::string&)>& look = {}) {
-    for (int k = 0; k < 2; ++k) {
+    for (int k = 0; k < kSeasonBoards; ++k) {
         const SeasonBoardInput& b = boards[static_cast<std::size_t>(k)];
         const int tabIndex = first + k;
-        const std::string title = k == 0 ? kSeasonBoardTitle : kLifetimeBoardTitle;
+        const bool points = k == 2;  // ACHIEVEMENTS: points, not BOUNTY
+        const auto amount = [&](std::int64_t n) { return points ? rm::season::Amount(n) + " POINTS" : BountyText(n); };
+        const std::string title = k == 0 ? kSeasonBoardTitle : k == 1 ? kLifetimeBoardTitle : kAchievementsBoardTitle;
         const std::string key = "lb/" + std::to_string(tabIndex);
         nativemenu::BoardTable::Tab t;
         t.title = title;
         if (k == 0) t.info.push_back(state != nullptr ? rm::season::SeasonLine(*state, now) : std::string("THIS SEASON'S BOUNTY"));
-        else t.info.push_back("EVERY SEASON'S BOUNTY");
-        t.info.push_back("BOUNTY: what the runs on the boards paid");
+        else if (k == 1) t.info.push_back("EVERY SEASON'S BOUNTY");
+        else t.info.push_back("THE SERVER-CHECKED ACHIEVEMENTS' POINTS");
+        t.info.push_back(points ? "POINTS: bronze 10, silver 25, gold 50, platinum 100" : "BOUNTY: what the runs on the boards paid");
         const rm::season::BoardRow* mine = nullptr;
         if (b.rows != nullptr) {
             for (const auto& r : *b.rows)
@@ -332,11 +345,12 @@ inline void AddSeasonBoards(std::vector<nativemenu::Item>& items, nativemenu::Bo
         }
         if (mine != nullptr) {
             t.youTitle = "YOU, " + detail::Ordinal(mine->place);
-            t.youLine = BountyText(mine->amount) + ".";
+            t.youLine = amount(mine->amount) + ".";
         } else if (b.rows != nullptr) {
             t.youTitle = "YOU";
             t.youSub = "not on this board";
-            t.youLine = "Every run the boards take pays BOUNTY.";
+            t.youLine = points ? "LADDER, EVENTS and Beat the Developer count here: the server checks them."
+                               : "Every run the boards take pays BOUNTY.";
         }
         table.tabs.push_back(std::move(t));
         const auto placeholder = [&](std::string label, std::string help) {
@@ -353,13 +367,16 @@ inline void AddSeasonBoards(std::vector<nativemenu::Item>& items, nativemenu::Bo
             table.rows.push_back(std::move(row));
         };
         if (b.rows == nullptr) {
-            if (!b.error.empty()) placeholder("NO ANSWER", "The season's board did not answer (" + b.error + ").\nPress to try again.");
+            if (!b.error.empty()) placeholder("NO ANSWER", "The board did not answer (" + b.error + ").\nPress to try again.");
             else placeholder("LOADING", "Asking the leaderboards.");
             continue;
         }
         if (b.rows->empty()) {
-            placeholder("NO BOUNTY YET", k == 0 ? "No one has earned BOUNTY this season yet: finish a run to be the first."
-                                                : "No one has earned BOUNTY yet: finish a run to be the first.");
+            if (points)
+                placeholder("NO POINTS YET", "No one has a server-checked achievement yet (LADDER, EVENTS): earn one to be the first.");
+            else
+                placeholder("NO BOUNTY YET", k == 0 ? "No one has earned BOUNTY this season yet: finish a run to be the first."
+                                                    : "No one has earned BOUNTY yet: finish a run to be the first.");
             continue;
         }
         std::int64_t last = 0;
@@ -369,7 +386,7 @@ inline void AddSeasonBoards(std::vector<nativemenu::Item>& items, nativemenu::Bo
             item.key = key + "/" + r.player;
             item.category = title;
             item.label = plain(r.name);
-            item.help = plain(r.name) + ": " + BountyText(r.amount) + (k == 0 ? " this season." : " in all seasons.");
+            item.help = plain(r.name) + ": " + amount(r.amount) + (k == 0 ? " this season." : k == 1 ? " in all seasons." : " of achievements.");
             if (isMine) item.color = 0xFFE8B54Au;
             items.push_back(std::move(item));
             nativemenu::BoardTable::Row row;
@@ -383,8 +400,8 @@ inline void AddSeasonBoards(std::vector<nativemenu::Item>& items, nativemenu::Bo
             row.gapBefore = last > 0 && r.place > last + 1;
             last = r.place;
             row.title = plain(r.name);
-            row.sub = detail::Ordinal(r.place) + (k == 0 ? " THIS SEASON" : " OF ALL TIME");
-            row.stats.push_back({"BOUNTY", BountyText(r.amount)});
+            row.sub = detail::Ordinal(r.place) + (k == 0 ? " THIS SEASON" : k == 1 ? " OF ALL TIME" : " IN ACHIEVEMENTS");
+            row.stats.push_back({points ? "POINTS" : "BOUNTY", amount(r.amount)});
             if (look) row.look = look(r.player);
             table.rows.push_back(std::move(row));
             if (isMine) table.canJump = true;

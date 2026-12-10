@@ -337,6 +337,8 @@ void StarBadge(const Canvas& c, const Row& row, float right, float top, float si
     c.Icon("star", right - s * 0.85f, top - s * 0.1f, s, IM_COL32(255, 255, 255, 255));
 }
 
+ImU32 FromArgb(std::uint32_t argb, ImU32 fallback);
+
 // The shop's tile (Shop B): its icon over its name, an upgrade's levels, its price; a shortcut's button in its corner.
 void DrawTile(const Canvas& c, const Layout& layout, const View& v, const ViewRow& row, Rect box) {
     c.Slab(box, row.selected ? kGold : kCell, kTileSlant);
@@ -345,11 +347,21 @@ void DrawTile(const Canvas& c, const Layout& layout, const View& v, const ViewRo
     const ImU32 name = row.selected ? kInk : bought ? kMuted : row.locked ? kShort : LabelColor(row);
     const float h = box.Height(), pad = std::max(4.0f, h * 0.06f);
     const float icon = row.gameItem ? std::min(h * 0.42f, 62.0f) : std::min(h * 0.3f, 44.0f);
-    if (c.ItemOrIcon(row, (box.left + box.right - icon) * 0.5f, box.top + pad * (row.gameItem ? 0.8f : 1.4f), icon,
-                     bought ? IM_COL32(255, 255, 255, 110) : IM_COL32(255, 255, 255, 255),
+    // ACHIEVEMENTS' icons are cast in their metal, dark until earned (row.tint): on the cursor's gold slab a dark one keeps
+    // its colour, so it still reads as not earned.
+    const ImU32 iconTint = bought ? IM_COL32(255, 255, 255, 110) : row.tint ? FromArgb(row.tint, IM_COL32(255, 255, 255, 255)) : IM_COL32(255, 255, 255, 255);
+    if (c.ItemOrIcon(row, (box.left + box.right - icon) * 0.5f, box.top + pad * (row.gameItem ? 0.8f : 1.4f), icon, iconTint,
                      bought ? IM_COL32(255, 255, 255, 110) : IM_COL32(255, 255, 255, 255)) &&
         row.gameItem)
         StarBadge(c, row, (box.left + box.right + icon) * 0.5f, box.top + pad * 0.8f, icon);
+    if (!row.badge.empty()) {
+        // A tile's tag ("NEW", "PINNED") in its top left corner, past the slant.
+        const float size = std::max(9.0f, layout.detailSize * 0.56f);
+        const float w = c.Width(row.badge, size) + 10.0f;
+        const Rect chip{box.left + kTileSlant * 0.5f + 3.0f, box.top + 4.0f, box.left + kTileSlant * 0.5f + 3.0f + w, box.top + 6.0f + size};
+        c.Fill(chip, row.badge == "NEW" ? kGold : kDust);
+        c.Centred(row.badge, chip, size, kInk);
+    }
     const float nameSize = std::max(12.0f, layout.rowSize * 0.68f), small = std::max(11.0f, layout.detailSize * 0.68f);
     const float nameTop = box.top + pad * 1.6f + icon;
     const float priceSize = layout.detailSize * 0.8f;

@@ -80,6 +80,14 @@ Status RunController::RecordOnlineEarnings(std::uint64_t epoch, std::string_view
         cp->arenas.pop_back();
         cp->arenas.insert(cp->arenas.end(), dropped.begin(), dropped.end());
         if (cp->arenas.empty()) cp.reset();
+        return saved;
+    }
+    // Achievements (rm/achievements.h): the arena counts as it is recorded, once (a retry returned above; a replay of an
+    // arena the run counted before, from a save that went on, never counts again); saved again when it counted.
+    if (AchievementsCount() && award.rating && arena > cp->ach_counted) {
+        cp->ach_counted = arena;
+        AchievementOnlineArena(character, award);
+        (void)SaveProfile("achievements");
     }
     return saved;
 }
@@ -230,6 +238,7 @@ Result<RunSummary> RunController::BankOnlineEarnings(std::uint64_t epoch, bool c
         .Add("credits_pending", s.credits_pending).Add("credits_banked", s.credits_banked)
         .Add("credits_balance", profile_.credits.balance());
     Emit(std::move(ended));
+    AwardAchievements();  // achievements: the banked runs, kills, Credits and characters (saved when any)
     return s;
 }
 }  // namespace rm

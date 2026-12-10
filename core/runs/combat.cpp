@@ -95,6 +95,7 @@ OutgoingResult RunController::ComputeOutgoingMultiplier(const HitContext& hit) {
         run_.player_hp_max = *hit.player_hp_max;
     }
     if (!run_.active || run_.phase != Phase::ArenaActive || !streams_) return out;
+    NoteAchievementHit(hit);  // achievements: Sharp (a boss beaten with the knife only)
 
     const EconomyConfig& eco = content_->economy();
     const RouteDef* route = Route();

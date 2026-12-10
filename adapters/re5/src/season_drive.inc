@@ -47,11 +47,13 @@ struct SeasonClient {
     int supportersCall = 0;
     double supportersAt = -1.0e9;
     // The season boards (qp-board: the season's top earners, and LIFETIME): their rows and the calls.
-    std::array<std::vector<rm::season::BoardRow>, 2> boards;
-    std::array<int, 2> boardCalls{0, 0};
-    std::array<double, 2> boardAt{-1.0e9, -1.0e9};
-    std::array<std::string, 2> boardError;
-    std::array<bool, 2> boardLoaded{false, false};
+    std::array<std::vector<rm::season::BoardRow>, seasonmenus::kSeasonBoards> boards;
+    std::array<int, seasonmenus::kSeasonBoards> boardCalls{};
+    std::array<double, seasonmenus::kSeasonBoards> boardAt{-1.0e9, -1.0e9, -1.0e9};
+    std::array<std::string, seasonmenus::kSeasonBoards> boardError;
+    std::array<bool, seasonmenus::kSeasonBoards> boardLoaded{};
+    // Achievements' part of the state (rm::achievements::ServerState): LADDER's and EVENTS', rarity, the server's points.
+    rm::achievements::ServerState ach;
     // What each run paid (submit's answer), by run id: the run's end shows it.
     std::map<std::string, rm::season::RunPay> pays;
     // The partner's look (from the lobby's member data), resolved; the last partner's name and tag (X gives to them).
@@ -112,6 +114,7 @@ void LoadSeason(const Paths& paths) {
         if (player != j.end() && player->is_string() && player->get<std::string>() == g_boards.who.id && j.contains("state") &&
             rm::season::ParseState(j["state"].dump(), &s, &error)) {
             g_season.state = std::move(s);
+            g_season.ach = rm::achievements::ParseServerState(j["state"].dump());  // the last answer's (rarity offline)
         }
     }
     SeasonResolveOwn();
@@ -146,6 +149,17 @@ std::string SeasonBlocked() {
     return {};
 }
 
+// The state answer's achievements part: kept for the screen, and what the server gave folded into the profile (a LADDER
+// one earned shows its card like the PC's).
+void SeasonAchievements(const std::string& body) {
+    rm::achievements::ServerState st = rm::achievements::ParseServerState(body);
+    if (!st.reached) return;
+    if (g && g->run) g->run->MergeServerAchievements(st.earned);
+    RM_LOGI("achievements: the server has %zu, %lld point(s), %zu mission(s), %d player(s)", st.earned.size(),
+            static_cast<long long>(st.points), st.missions.size(), st.players);
+    g_season.ach = std::move(st);
+}
+
 // The player's season from the server: at most once a minute unless `force` (a buy, a run posted, the link's wait).
 void AskSeason(double now, bool force = false) {
     if (g_season.stateCall != 0) return;
@@ -155,7 +169,11 @@ void AskSeason(double now, bool force = false) {
     }
     if (!force && now - g_season.askedAt < 60.0) return;
     g_season.askedAt = now;
-    g_season.stateCall = boardnet::Post(rm::season::kSeasonPath, rm::season::StateBody(g_boards.who));
+    // The achievements the PC counted go with it (the server's points, rarity and ACHIEVEMENTS board count them).
+    std::string claims;
+    if (g && g->run && g->run->AchievementsCount())
+        claims = rm::achievements::ClaimsJson(*g->run->AchievementCatalogue(), g->run->profile());
+    g_season.stateCall = boardnet::Post(rm::season::kSeasonPath, rm::season::StateBody(g_boards.who, claims));
 }
 
 // A buy, an equip or a gift (one at a time).
@@ -211,14 +229,15 @@ void AskSupporters(double now) {
     g_season.supportersCall = boardnet::Post(rm::season::kSupportersPath, "{}");
 }
 
-// The season boards (0 this season, 1 LIFETIME): asked when LEADERBOARDS opens, at most every two minutes.
+// The season boards (0 this season, 1 LIFETIME, 2 ACHIEVEMENTS): asked when LEADERBOARDS opens, at most every two minutes.
 void AskSeasonBoards(double now) {
     if (!g_season.catalogue || !g_boards.loaded) return;
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < seasonmenus::kSeasonBoards; ++i) {
         const auto k = static_cast<std::size_t>(i);
         if (g_season.boardCalls[k] != 0 || now - g_season.boardAt[k] < 120.0) continue;
         g_season.boardAt[k] = now;
-        g_season.boardCalls[k] = boardnet::Post(rm::season::kBoardPath, rm::season::SeasonBoardBody(i == 1, g_boards.who.id, 50));
+        g_season.boardCalls[k] = boardnet::Post(rm::season::kBoardPath,
+                                                rm::season::SeasonBoardKindBody(seasonmenus::kSeasonBoardKinds[i], g_boards.who.id, 50));
     }
 }
 
@@ -260,6 +279,7 @@ bool SeasonTakes(const boardnet::Answer& a, double now) {
             g_season.fresh = true;
             g_season.status.clear();
             SaveSeasonCache(a.body);
+            SeasonAchievements(a.body);
             SeasonResolveOwn();
             if (changed)
                 RM_LOGI("season: %s, balance %s, held %s, %zu owned, %s, tag %s (%.1f s)",
@@ -343,7 +363,7 @@ bool SeasonTakes(const boardnet::Answer& a, double now) {
         if (a.status == 200) g_season.supporters = rm::season::ParseSupporters(a.body);
         return true;
     }
-    for (std::size_t i = 0; i < 2; ++i) {
+    for (std::size_t i = 0; i < g_season.boardCalls.size(); ++i) {
         if (a.id != g_season.boardCalls[i]) continue;
         g_season.boardCalls[i] = 0;
         if (a.status == 200) {
@@ -642,8 +662,8 @@ void DressBoards(boardmenus::BoardScreenParts& parts) {
         if (row.entry) row.look = SeasonLookOf(SeasonPlayerOfKey(parts.items[i].key));
     }
     if (!g_boards.loaded || g_boards.unlocked) return;
-    std::array<seasonmenus::SeasonBoardInput, 2> boards;
-    for (std::size_t k = 0; k < 2; ++k) {
+    std::array<seasonmenus::SeasonBoardInput, seasonmenus::kSeasonBoards> boards;
+    for (std::size_t k = 0; k < boards.size(); ++k) {
         if (g_season.boardLoaded[k]) boards[k].rows = &g_season.boards[k];
         else boards[k].error = g_season.boardError[k];
     }
@@ -655,7 +675,7 @@ void DressBoards(boardmenus::BoardScreenParts& parts) {
 // A season board's placeholder pressed: asked again. False: `tab` is not one of the season's.
 bool SeasonBoardAgain(int tab) {
     const int k = tab - static_cast<int>(g_boards.tabs.size());
-    if (k < 0 || k > 1 || !g_season.catalogue) return false;
+    if (k < 0 || k >= seasonmenus::kSeasonBoards || !g_season.catalogue) return false;
     const auto i = static_cast<std::size_t>(k);
     if (g_season.boardCalls[i] == 0) {
         g_season.boardAt[i] = -1.0e9;
@@ -684,5 +704,6 @@ void DressRunCards(boardmenus::RunCardParts& parts, const std::string& openPlaye
         std::string seasons;
         for (const std::string& m : marks) seasons += (seasons.empty() ? "" : ", ") + m;
         if (!seasons.empty()) run.totals.push_back({"SEASONS", seasons});
+        if (p->points > 0) run.totals.push_back({"ACHIEVEMENTS", rm::season::Amount(p->points) + " POINTS"});
     }
 }

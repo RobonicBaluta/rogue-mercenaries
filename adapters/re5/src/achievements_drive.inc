@@ -1,0 +1,176 @@
+// Achievements in the game (desk card achievements; the user's answers on the Achievements workshop, 2026-12-10,
+// https://claude.ai/artifact/NWFTUZG91zzd8Yzn3gWv5Z). Included by mod.cpp after season_drive.inc: configs\achievements.json
+// loaded at the start (rm/achievements.h), the first look at a profile from before them, the card at the top for each one
+// earned (4 s each, mid-fight too, clear of the HUD; the user's picks "a small card at the top" and "a sound"), and the
+// ACHIEVEMENTS screen's NEW marks for one visit. The card itself is drawn by achievements_card.inc (after the HUD's pens).
+
+struct AchievementCard {
+    rm::achievements::Earned earned;
+    int more = 0;            // a card for the ones after the first five at once: "+N MORE"
+    int welcome = -1;        // the first look's card: how many past runs earned (-1 not it)
+    int times = 0;           // a repeating one's count with this one (the tick reads it; the draw never reads the profile)
+    double shownAt = -1.0;   // when its 4 s began (-1 still waiting)
+};
+
+struct AchievementClient {
+    std::mutex mutex;  // the cards (the game's tick fills and times them, the overlay draws them)
+    std::deque<AchievementCard> cards;
+    rm::StringSet fresh;  // the ACHIEVEMENTS screen's NEW tags this visit (the ones not seen when it opened)
+};
+AchievementClient g_ach;
+
+constexpr double kAchievementCardSeconds = 4.0;
+constexpr std::size_t kAchievementCardsAtOnce = 5;  // more at once: one "+N MORE" card after them
+
+// The game's own menu "decide" sound for a card (it reads the sound manager itself: no menu object needed).
+void AchievementSound() {
+    if (!engine::Caps().playMenu) return;
+    __try {
+        nativemenu::Sound(nativemenu::SoundKind::Decide, 0);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+}
+
+void QueueAchievementCard(AchievementCard card) {
+    std::lock_guard lock(g_ach.mutex);
+    std::size_t waiting = 0;
+    for (const AchievementCard& c : g_ach.cards) waiting += c.shownAt < 0.0 ? 1u : 0u;
+    if (waiting >= kAchievementCardsAtOnce && card.welcome < 0) {
+        // Past five at once (a long run's end, the first look): one card says how many more.
+        if (!g_ach.cards.empty() && g_ach.cards.back().more > 0 && g_ach.cards.back().shownAt < 0.0) {
+            ++g_ach.cards.back().more;
+            return;
+        }
+        AchievementCard more;
+        more.more = 1;
+        g_ach.cards.push_back(std::move(more));
+        return;
+    }
+    g_ach.cards.push_back(std::move(card));
+}
+
+// configs\achievements.json: the playable characters get their five each. The unlocked package lists them and earns none
+// (the user's pick); a profile from before achievements gets its first look (its past runs counted, one card).
+void LoadAchievements(const Paths& paths, const Settings& settings) {
+    std::string text;
+    if (!ReadText(paths.configDir / L"achievements.json", text)) {
+        RM_LOGI("achievements: no configs\\achievements.json in this install; none");
+        return;
+    }
+    std::vector<rm::achievements::CharacterName> names;
+    for (const rm::CharacterDef& c : g->content->characters())
+        if (c.enabled && !c.tester_only) names.push_back({c.id, c.name, c.short_name});
+    std::string error;
+    auto cat = rm::achievements::LoadCatalogue(text, names, &error);
+    if (!cat) {
+        RM_LOGW("achievements: configs\\achievements.json does not read (%s); none this time", error.c_str());
+        return;
+    }
+    const int total = rm::achievements::Total(*cat);
+    g->run->SetAchievements(std::make_shared<const rm::achievements::Catalogue>(std::move(*cat)));
+    if (settings.everythingUnlocked) {
+        RM_LOGI("achievements: %d listed; the unlocked package earns none", total);
+        return;
+    }
+    const int welcome = g->run->WelcomeAchievements();
+    if (welcome >= 0) {
+        RM_LOGI("achievements: the first look: %d earned by the runs before", welcome);
+        AchievementCard card;
+        card.welcome = welcome;
+        QueueAchievementCard(std::move(card));
+    }
+    g->run->AwardAchievements();
+    RM_LOGI("achievements: %d listed, %d earned, %lld point(s)", total,
+            rm::achievements::EarnedCount(*g->run->AchievementCatalogue(), g->run->profile()),
+            static_cast<long long>(rm::achievements::Points(*g->run->AchievementCatalogue(), g->run->profile())));
+}
+
+// Each tick: what the run earned becomes cards, and the cards take their turns (4 s each), the sound with each.
+void DriveAchievements(double now) {
+    if (!g || !g->run) return;
+    for (rm::achievements::Earned& e : g->run->TakeAchievements()) {
+        RM_LOGI("achievement: %s (%s, %s)%s", e.name.c_str(), e.id.c_str(), rm::achievements::MetalName(e.metal),
+                e.credits > 0 ? (", +" + std::to_string(e.credits) + " Credits").c_str() : "");
+        AchievementCard card;
+        if (const auto mark = g->run->profile().achievements.earned.find(e.id); mark != g->run->profile().achievements.earned.end())
+            card.times = mark->second.times;
+        card.earned = std::move(e);
+        QueueAchievementCard(std::move(card));
+    }
+    bool sound = false;
+    {
+        std::lock_guard lock(g_ach.mutex);
+        while (!g_ach.cards.empty() && g_ach.cards.front().shownAt >= 0.0 && now - g_ach.cards.front().shownAt >= kAchievementCardSeconds)
+            g_ach.cards.pop_front();
+        if (!g_ach.cards.empty() && g_ach.cards.front().shownAt < 0.0) {
+            g_ach.cards.front().shownAt = now;
+            sound = true;
+        }
+    }
+    if (sound) AchievementSound();
+}
+
+// The card on screen now (none: false), and how long it has been up.
+bool CurrentAchievementCard(AchievementCard& out, double now, double& age) {
+    std::lock_guard lock(g_ach.mutex);
+    if (g_ach.cards.empty() || g_ach.cards.front().shownAt < 0.0) return false;
+    out = g_ach.cards.front();
+    age = now - out.shownAt;
+    return age >= 0.0 && age < kAchievementCardSeconds;
+}
+
+// The ACHIEVEMENTS screen's tiles now.
+std::vector<nativemenu::Item> AchievementItems(const rm::RunController& run) {
+    achmenus::Inputs in;
+    in.cat = run.AchievementCatalogue();
+    in.profile = &run.profile();
+    in.live = run.AchievementLive();
+    in.server = g_season.ach;
+    in.characters = run.Characters();
+    in.fresh = g_ach.fresh;
+    in.now = SeasonNow();
+    in.unlocked = !run.AchievementsCount();
+    in.plain = Plain;
+    return achmenus::Items(in);
+}
+
+// The stage clear lists what the arena earned again (two at most, "+N MORE" after) and the nearest goal (the user's quick
+// pick "almost there on the stage clear").
+void AddAchievementLines(nativemenu::StageClear& sc, const rm::RunController& run) {
+    using Line = nativemenu::StageClear::Line;
+    const auto& got = run.ArenaAchievements();
+    for (std::size_t i = 0; i < got.size() && i < 2; ++i)
+        sc.did.push_back(Line{"ACHIEVEMENT", Upper(got[i].name), rm::achievements::MetalLabel(got[i].metal), "", -1, -1, false});
+    if (got.size() > 2) sc.did.back().sub += "  +" + std::to_string(got.size() - 2) + " MORE";
+    const rm::achievements::Catalogue* cat = run.AchievementCatalogue();
+    if (cat == nullptr || !run.AchievementsCount()) return;
+    const auto closest = rm::achievements::NearOnes(*cat, run.profile(), run.AchievementLive(), 0.15, 1);
+    if (!closest.empty())
+        sc.did.push_back(Line{"ALMOST THERE", Upper(closest[0].name), rm::achievements::NearText(closest[0]), "", -1, -1, false});
+}
+
+// The run's end: each achievement the run earned as a chip among what it opened (six at most, then one for the rest).
+void AddAchievementChips(nativemenu::RunEnd& end, const rm::RunController& run) {
+    const auto& got = run.RunAchievements();
+    for (std::size_t i = 0; i < got.size() && i < 6; ++i) {
+        const rm::achievements::Earned& e = got[i];
+        const rm::achievements::Catalogue* cat = run.AchievementCatalogue();
+        const rm::achievements::Def* d = cat != nullptr ? cat->Find(e.id) : nullptr;
+        std::string sub = std::string(rm::achievements::MetalLabel(e.metal)) + ", +" +
+                          std::to_string(cat != nullptr ? cat->PointsOf(e.metal) : 0) + " points";
+        if (e.credits > 0) sub += ", +" + rm::season::Amount(e.credits) + " Credits";
+        end.unlocks.push_back({"ACHIEVEMENT   " + Upper(e.name), sub + ".", d != nullptr ? d->icon : std::string("trophy"),
+                               0xFF000000u | rm::achievements::MetalColour(e.metal)});
+    }
+    if (got.size() > 6)
+        end.unlocks.push_back({"+" + std::to_string(got.size() - 6) + " MORE ACHIEVEMENTS", "ACHIEVEMENTS in the Rogue menu.", "trophy", 0xFFE2B23Au});
+}
+
+// ACHIEVEMENTS opened from the main menu: this visit's NEW tags are the ones not seen yet, and they count as seen now (the
+// main row's NEW goes); the server's part is asked again (at most once a minute).
+void OpenAchievements(rm::RunController& run) {
+    g_ach.fresh = run.profile().achievements.unseen;
+    const std::vector<std::string> seen(g_ach.fresh.begin(), g_ach.fresh.end());
+    run.MarkAchievementsSeen(seen);
+    AskSeason(Now());
+}

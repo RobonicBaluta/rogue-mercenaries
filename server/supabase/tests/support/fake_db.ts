@@ -1,6 +1,6 @@
 // A small in-memory stand-in for the supabase-js admin client, enough for functions/_shared/season.ts: from(table) with
 // select / insert / update / upsert / delete, the filters eq, neq, in, is, gt, gte, lt, lte, like, order, limit, range,
-// single, maybeSingle, count with head, `alias:column->key` in a select; unique columns (23505 like Postgres); rpc(name)
+// single, maybeSingle, count with head, `alias:column->key` in a select; unique columns, one or several joined by + (23505 like Postgres); rpc(name)
 // answered by the test's own handlers. Not PostgREST: only what the season code uses.
 
 type Row = Record<string, any>;
@@ -13,11 +13,16 @@ export class FakeDb {
   rpcs: Record<string, (args: Record<string, any>, db: FakeDb) => unknown> = {};
   calls: string[] = [];
   now = "2026-12-10T12:00:00.000Z";
+  maxRows = 1000; // PostgREST's most rows an answer (db-max-rows): a longer read must page with range
   private seq = 1000;
 
   constructor(init: { tables?: Record<string, Row[]>; unique?: Record<string, string[]>; rpcs?: FakeDb["rpcs"] } = {}) {
     for (const [k, v] of Object.entries(init.tables ?? {})) this.tables[k] = v.map((r) => ({ ...r }));
-    this.unique = { ledger: ["id", "ref"], link_codes: ["code"], payments: ["id"], players: ["id", "tag"], discord_links: ["tag", "discord_user"], looks: ["wallet"], ...(init.unique ?? {}) };
+    this.unique = {
+      ledger: ["id", "ref"], link_codes: ["code"], payments: ["id"], players: ["id", "tag"], discord_links: ["tag", "discord_user"], looks: ["wallet"],
+      owned: ["wallet+item"], ach_claims: ["wallet+id"], ach_earned: ["wallet+id"], ach_awards: ["wallet+id+ref"], ach_checked: ["what"],
+      ach_day_top: ["day+wallet"], event_done: ["wallet+mission"], ...(init.unique ?? {}),
+    };
     this.rpcs = init.rpcs ?? {};
   }
 
@@ -47,11 +52,19 @@ export class FakeDb {
   /** Would `row` clash with another row of `table` on a unique column? */
   clash(table: string, row: Row, except?: Row): string | null {
     for (const col of this.unique[table] ?? []) {
-      if (row[col] === undefined || row[col] === null) continue;
-      if (this.rows(table).some((r) => r !== except && r[col] === row[col])) return col;
+      if (!hasKey(row, col)) continue;
+      if (this.rows(table).some((r) => r !== except && sameKey(r, row, col))) return col;
     }
     return null;
   }
+}
+
+// A unique key: one column, or several joined by "+" (a composite primary key such as "wallet+id").
+function hasKey(row: Row, key: string): boolean {
+  return key.split("+").every((c) => row[c] !== undefined && row[c] !== null);
+}
+function sameKey(a: Row, b: Row, key: string): boolean {
+  return key.split("+").every((c) => a[c] === b[c]);
 }
 
 function likeToRegex(pattern: string, flags = ""): RegExp {
@@ -203,6 +216,7 @@ class Query implements PromiseLike<Result> {
     const count = out.length;
     if (this.rng) out = out.slice(this.rng[0], this.rng[1] + 1);
     if (this.lim !== null) out = out.slice(0, this.lim);
+    out = out.slice(0, this.db.maxRows);
     const data = cols === null ? null : out.map((r) => project(r, cols));
     if (this.head) return { data: null, error: null, count };
     if (this.mode === "many") return { data, error: null, count: this.counting ? count : null };
@@ -227,7 +241,7 @@ class Query implements PromiseLike<Result> {
             row.created_at ??= db.now;
           }
           const col = db.clash(this.table, row) ??
-            (db.unique[this.table] ?? []).find((c) => row[c] != null && made.some((m) => m[c] === row[c])) ?? null;
+            (db.unique[this.table] ?? []).find((c) => hasKey(row, c) && made.some((m) => sameKey(m, row, c))) ?? null;
           if (col) return { data: null, error: { code: "23505", message: `duplicate ${this.table}.${col}` } };
           made.push(row);
         }
@@ -237,8 +251,8 @@ class Query implements PromiseLike<Result> {
       case "upsert": {
         const out: Row[] = [];
         for (const p of this.payload) {
-          const key = this.onConflict!;
-          const had = rows.find((r) => r[key] === p[key]);
+          const key = this.onConflict!.split(",").map((c) => c.trim()).join("+");  // "wallet,id": both columns
+          const had = rows.find((r) => sameKey(r, p, key));
           if (had) {
             if (this.ignoreDup) continue;
             Object.assign(had, p);

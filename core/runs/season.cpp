@@ -386,7 +386,14 @@ bool ParseState(std::string_view body, State* out, std::string* error) {
     return true;
 }
 
-std::string StateBody(const leaderboard::Identity& who) { return Base(who, "state"); }
+std::string StateBody(const leaderboard::Identity& who, std::string_view claims_json) {
+    json extra = json::object();
+    if (!claims_json.empty()) {
+        json claims = json::parse(claims_json, nullptr, false);
+        if (claims.is_object() && !claims.empty()) extra["claims"] = std::move(claims);
+    }
+    return Base(who, "state", std::move(extra));
+}
 
 std::string BuyBody(const leaderboard::Identity& who, std::string_view item) {
     return Base(who, "buy", json{{"item", std::string(item)}});
@@ -414,7 +421,11 @@ std::string LooksBody(const std::vector<std::string>& players) {
 }
 
 std::string SeasonBoardBody(bool lifetime, std::string_view player, int limit) {
-    json body{{"p_kind", lifetime ? "lifetime" : "season"}, {"p_limit", limit}};
+    return SeasonBoardKindBody(lifetime ? "lifetime" : "season", player, limit);
+}
+
+std::string SeasonBoardKindBody(std::string_view kind, std::string_view player, int limit) {
+    json body{{"p_kind", std::string(kind)}, {"p_limit", limit}};
     body["p_player"] = player.empty() ? json(nullptr) : json(std::string(player));
     return body.dump();
 }
@@ -515,6 +526,7 @@ std::optional<ProfileCard> ParseProfileCard(std::string_view body) {
     p.tier = Str(j, "tier");
     p.runs = Int(j, "runs");
     p.since = Str(j, "since");
+    p.points = Int(j, "points");
     if (const auto s = j.find("seasons"); s != j.end() && s->is_array())
         for (const json& r : *s) {
             if (!r.is_object()) continue;

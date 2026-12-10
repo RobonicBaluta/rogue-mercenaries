@@ -1004,6 +1004,9 @@ Result<std::string> RunController::ResumeRun() {
     }
     ++r.resumes;
     run_ = std::move(r);
+    run_.ach.resumed = true;  // achievements: what the run did before its resume point is not known (RunState::ach)
+    ach_arena_.clear();
+    ach_run_.clear();
     // Streams for the arena it goes on at: drawn anew (an arena played again rolls anew). Between arenas, by the resume's
     // count too: a reroll, a new stock or the next shop after it never draws what an earlier resume of this arena drew,
     // and no stream of an arena's start ("@N") is drawn twice.
@@ -1418,6 +1421,8 @@ Status RunController::StartRunWith(std::string_view op, std::string_view charact
     fresh.route_chosen = true;  // the first arena uses the starting route
     run_ = std::move(fresh);
     run_developer_ = false;  // MarkDeveloperRun: each run its own
+    ach_arena_.clear();
+    ach_run_.clear();
     streams_.emplace(Streams{
         Rng::Derive(seed, streams::kReward),
         Rng::Derive(seed, streams::kRoute),
@@ -1890,6 +1895,8 @@ Status RunController::BeginArena(double now) {
     }
     if (run_.arena_index >= run_.arena_count) return Fail(op, ErrorCode::WrongPhase, "all arenas already played");
     const RouteDef* route = Route();
+    run_.ach.ResetArena();  // achievements: this arena's blasts, boss hits and health at the clear
+    ach_arena_.clear();
     if (route == nullptr || !route->enabled || route->enemy_budget <= 0) {
         return Fail(op, ErrorCode::InvalidEncounter, "route '" + run_.route_id + "' is not playable");
     }
@@ -2658,6 +2665,7 @@ KillOutcome RunController::OnEnemyKilled(const KillEvent& kill, std::vector<Heal
                 run_.last_melee_time = kill.now;
                 ++a.melee_kills;
             }
+            NoteAchievementKill(kill);  // CAREER's kinds of kill, a blast's kills, handguns only (rm/achievements.h)
             ApplyBuildKill(kill, out);
             ChargeSkillsOnKill(kill);
             // The build's kill-chain items (Mr. Death): the arena's chain reaching a step pays it.
@@ -2886,6 +2894,7 @@ void RunController::OnPlayerDamaged(const DamageEvent& damage) {
     ++a.damage_events;
     if (damage.amount > 0.0) {
         ++a.hits;
+        run_.ach.hit = true;  // achievements: Flawless
         a.damage_taken += damage.amount;
         a.seat_damage_taken[static_cast<std::size_t>(ActiveSeat())] += damage.amount;
         a.seat_last_hit[static_cast<std::size_t>(ActiveSeat())] = damage.now;  // Score climb: the clean streak starts again
@@ -3521,13 +3530,18 @@ Result<ArenaResult> RunController::CompleteArena(double now, ArenaEnd end) {
     result.bonus_done = a.bonus_done;
     result.bonus_points = bonusTimePoints;
     result.style_added = a.style_added;
+    std::string beatenBoss;  // "boss:<class>" when its boss was beaten here (achievements)
     if (const MapDef* map = content_->FindMapByStage(map_stage_)) {
         result.arena_name = map->name;
         // A boss arena whose boss became its champion fight (BossToChampion) beat no boss.
         result.boss = map->boss.has_value() && !boss_fell_back_;
         // A boss left standing is not beaten, nor one the director could never make (DirectorGiveUp).
-        if (result.boss && !cut && a.written_off == 0) RecordBossBeaten(map_stage_);
+        if (result.boss && !cut && a.written_off == 0) {
+            RecordBossBeaten(map_stage_);
+            beatenBoss = "boss:" + map->boss->unit_class;
+        }
     }
+    AchievementArenaEnd(result, a, beatenBoss, route.modifiers.par_time_seconds);
     // The run's last boss beaten after the needs_hard bosses: the finale's arena follows.
     const EconomyConfig::Ladder& ladder = eco.ladder;
     if (const auto* length = ladder.enabled ? ladder.Find(run_.length_id) : nullptr;
@@ -3920,6 +3934,7 @@ HealOutcome RunController::OnPlayerHealed(const HealContext& heal) {
     HealOutcome out;
     out.amount = heal.amount;
     if (!run_.active || heal.amount <= 0.0) return out;
+    ++run_.ach.heals;  // achievements: Iron Will, Field Medic
     const SkinBuild& build = run_.character.build;
     out.amount = heal.amount * build.heal_mult * (1.0 + run_.stats.heal);
     if (build.heal_buff_fraction > 0.0 && heal.hp_max > 0.0 && heal.amount >= build.heal_buff_fraction * heal.hp_max) {
@@ -4419,6 +4434,7 @@ Status RunController::Purchase(std::size_t index, std::optional<HealRequest>* ow
     }
     ++offer.purchases;
     offer.purchased = offer.kind != ShopOfferKind::Item;
+    run_.ach.bought = true;  // achievements: Frugal
     Event e = MakeEvent(EventType::Purchase);
     e.Add("index", index).Add("kind", ShopOfferKindName(offer.kind)).Add("price", offer.price)
         .Add("balance", run_.supplies.balance());
@@ -4656,6 +4672,8 @@ Status RunController::ChooseStop(std::size_t index, bool has_item, double now) {
     e.Add("source", "stop").Add("trigger", "choice").Add("stop", stop->id).Add("choice", index).Add("label", choice.label)
         .Add("chance", choice.chance).Add("won", win).Add("cost", choice.cost_naira).Add("now", now);
     Emit(std::move(e));
+    CountAchievement("stops");  // CAREER's Wanderer
+    AwardAchievementsNow({});
 
     // A fight: the stop's own map becomes its arena (its prize when it is cleared).
     if (!outcome.next.fight.empty()) {
@@ -5884,6 +5902,7 @@ Result<RunSummary> RunController::EndRun() {
             }
         }
         for (const ArenaResult& a : s.arenas) {
+            if (!a.stop_id.empty() || a.cut) continue;  // a "?" stop's result or a cut arena is no arena cleared
             if (a.no_damage) ++profile_.stats.no_damage_arenas;
             if (a.rating == Rating::S) ++profile_.stats.s_rank_arenas;
         }
@@ -5894,6 +5913,11 @@ Result<RunSummary> RunController::EndRun() {
     }
     profile_.active_run.reset();
     s.unlocked = EvaluateCharacterUnlocks();
+    if (r == TxResult::Applied) {  // after the stats are banked and the characters opened (nothing of the run pending)
+        ach_banked_ = true;
+        AchievementRunEnd(s);
+        ach_banked_ = false;
+    }
     s.ladder_unlocks = LadderUnlocksFor(run_.bosses_beaten_new);
     if (run_.ascension_opened > 0) s.ladder_unlocks.push_back({LadderUnlock::Kind::Ascension, std::string(), 0, -1, run_.ascension_opened});
     (void)SaveProfile("end_run");
