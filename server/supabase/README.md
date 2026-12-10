@@ -170,7 +170,14 @@ Going up, in this order:
    its webhook `https://thnvcpqrmradrzxktisc.supabase.co/functions/v1/kofi`, the verification token as the function secret
    `KOFI_VERIFICATION_TOKEN` (until then the kofi function answers 503 and stores nothing).
 
-Checked 2026-12-10, nothing applied or deployed: `node --test server/supabase/tests/*.ts` (`season.test.ts`: the pure rules;
+Live since 2026-12-10 17:10 (steps 1 to 3 and `bounty` on for 0.3.7e): migrations `season` and `season_catalogue` applied,
+the four functions deployed and `submit` v5, each checked byte for byte against e0fc225's files; Season 1 is the closed
+beta's test season (`season_start` not run). Smoke-tested with the publishable key: every function's error answers, the four
+public RPCs (and anon refused on the rest and on the tables), and a throwaway player's `state` (tag, 19 items, 2026-W50's
+contracts), `buy`/`gift` refused before linking, `link` and steam-link's redirect to Steam. Ko-fi still answers 503 (no
+token yet). Not yet seen live: a run paying BOUNTY, a real Steam sign-in, a buy.
+
+Checked before going up, 2026-12-10: `node --test server/supabase/tests/*.ts` (`season.test.ts`: the pure rules;
 `season_db.test.ts`: the database steps against `tests/support/fake_db.ts`, a small stand-in for the supabase-js client);
 `tests/season_sql.mjs` ran every migration of this folder on PGlite (Postgres 17 in WebAssembly, stub Supabase roles) and
 exercised the SQL functions, the grants (anon reads only the four public RPCs) and both migrations applied twice (its header
