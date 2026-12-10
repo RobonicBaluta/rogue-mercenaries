@@ -70,6 +70,9 @@ ZIP_NAME = re.compile(r"RogueMercenaries-(\d+\.\d+\.\d+[a-z]?)((?:-[a-z]+)*)\.zi
 ROOTS = ("dinput8.dll", "plugins", "RogueMercenaries")
 ADAPTER = "RogueMercenaries/adapter.json"
 SUMS = "RogueMercenaries/SHA256SUMS.txt"
+# Root files of a by-hand ZIP that are not the game's: Fluffy Mod Manager's modinfo.ini (package_release.ps1 since
+# d4076b6). Fluffy never copies it into the game folder; an install here leaves it out too.
+SKIPPED = ("modinfo.ini",)
 ADAPTER_FLAGS = ("everything_unlocked", "developer_mode", "test_build", "map_editor", "test_character")
 BACKUP_NAME = re.compile(r"(?:pc-)?before-[A-Za-z0-9.\-]{1,100}")
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
@@ -282,6 +285,8 @@ def read_package(z: zipfile.ZipFile, name: str) -> dict:
             continue
         rel = info.filename.replace("\\", "/")
         parts = rel.split("/")
+        if rel.lower() in SKIPPED:
+            continue
         if (rel.startswith("/") or ":" in rel or any(p in ("", ".", "..") for p in parts) or parts[0] not in ROOTS
                 or (parts[0] == "dinput8.dll") != (len(parts) == 1)):
             raise AgentError(f"{rel!r} is not a file of the by-hand package")
