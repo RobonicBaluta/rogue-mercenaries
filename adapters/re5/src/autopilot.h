@@ -121,6 +121,10 @@ int WornLobbyCostume();
 online_lobby::Browser GetOnlineBrowser();
 void SubmitBrowserPointer(online_lobby::PointerRequest request);
 void CompleteOnlineBrowser();
+/// Browse Hosts' empty list (q-empty, 2026-12-10): HOST PUBLIC leaves the search; the menus then host a public lobby
+/// (TakeHostPublicRequest, once).
+void RequestHostPublic();
+bool TakeHostPublicRequest();
 /// Menu input bits added to the game's menu input query (kFnMenuInput) on this thread until
 /// replaced. Returns the previous bits so a caller can restore them after one move().
 unsigned InjectMenuBits(unsigned bits);

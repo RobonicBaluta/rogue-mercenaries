@@ -84,8 +84,13 @@ Status GetStatus();
 // data, the host's in the lobby's own data too (Browse Hosts lists it). Call on the game thread about twice a second while
 // the online menus run (`active`); it also starts Steam's relay network for the ping estimates and publishes this host's
 // place on it. PartnerWear is the other player's as last read ("" not known).
-void DriveWear(const std::string& localWear, bool active);
+// Browse Hosts and the Lobby, Refined (2026-12-10): each player's perks ("id,id,...") go with the pick (member data, a host's in
+// its listing too), and a guest's place on the relay network in its member data; PartnerPerks is the other's as last read,
+// PartnerPing Steam's estimate between the two in ms (-1 not known).
+void DriveWear(const std::string& localWear, const std::string& localPerks, bool active);
 std::string PartnerWear();
+std::string PartnerPerks();
+int PartnerPing();
 
 // M11b C3: the lobbies the last host search found, with what each host published (online_lobby::Listing). Game thread.
 std::vector<online_lobby::Listing> ListedHosts();

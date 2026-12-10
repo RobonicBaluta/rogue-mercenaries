@@ -26,7 +26,6 @@ struct SendLogsState {
     bool menus = false;       // at the menus (no fight) last tick
     double menusSince = 0.0;
     bool wantFlush = false;   // the outbox goes at the next quiet moment in the menus
-    double nextNames = 0.0;
     bool failureShown = false;  // an automatic upload's failure said once a start (the button's always)
     std::uint64_t chipLobby = 0;  // the lobby whose host's TEST BUILD was logged
 };
@@ -270,10 +269,7 @@ void DriveSendLogs(double now) {
     if (!s.started) StartSendLogs();
     online_sessions::SetHostTestBuild(g->settings.testBuildOnline);  // the hosted lobby says so (the guest's card)
     const bool onlineMenus = g->onlineMenuMode >= 1 && g->onlineMenuMode <= 6;
-    if (now >= s.nextNames) {
-        s.nextNames = now + 0.5;
-        online_sessions::DriveNames(sendlogs::EncodeName(SteamName()), onlineMenus);
-    }
+    // Each player's Steam name in the lobby: DriveOnlineWear, every build (the lobby cards' titles, 2026-12-10).
     // The online session (T3: "every online session"): from its first match to the menus again.
     sendlogs::SessionTick t;
     t.inMatch = InRogueOnlineMatch();

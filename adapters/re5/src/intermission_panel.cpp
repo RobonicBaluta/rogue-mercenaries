@@ -1,6 +1,7 @@
 #include "intermission_panel.h"
 
 #include "board_layout.h"
+#include "browse_layout.h"
 #include "gun_looks.h"
 #include "icons.h"
 #include "imgui.h"
@@ -1125,29 +1126,84 @@ float Chip(const Canvas& c, const std::string& text, float left, float top, floa
     return w;
 }
 
-// A player's card (Lobby B refined): the bust, who and their state, the character and skin, the perks with their
-// rarity, a line at the foot.
-void DrawLobbyCard(const Canvas& c, const Layout& panel, const nativemenu::LobbyCard& card, Rect box, bool compact) {
+// A bust filling `r` (cropped, never stretched); false when it has none.
+bool DrawBust(const Canvas& c, int portrait, Rect r, ImU32 tint = IM_COL32(255, 255, 255, 255)) {
+    if (portrait < 0) return false;
+    const auto p = portraits::Get(overlay::FrameDevice(), portrait);
+    if (!p.texture) return false;
+    const Rect uv = browselayout::CoverUV(static_cast<float>(p.width), static_cast<float>(p.height), r.Width(), r.Height());
+    c.draw->AddImage(static_cast<ImTextureID>(p.texture), c.At(r.left, r.top), c.At(r.right, r.bottom), {uv.left, uv.top},
+                     {uv.right, uv.bottom}, tint);
+    return true;
+}
+
+// An empty seat's silhouette (q-seat): a head and shoulders in the seat's box.
+void DrawSilhouette(const Canvas& c, Rect r, ImU32 color) {
+    const float w = r.Width(), h = r.Height();
+    const float cx = (r.left + r.right) * 0.5f;
+    c.draw->AddCircleFilled(c.At(cx, r.top + h * 0.38f), w * 0.17f * c.scale, color, 32);
+    c.draw->AddRectFilled(c.At(cx - w * 0.3f, r.top + h * 0.62f), c.At(cx + w * 0.3f, r.bottom), color, w * 0.14f * c.scale,
+                          ImDrawFlags_RoundCornersTop);
+}
+
+// The ping's colour: olive under 80 ms, yellow under 150, the accent under 250, rust beyond; muted when not known.
+ImU32 PingColour(int ms) {
+    return ms < 0 ? kMuted : ms < 80 ? kGreen : ms < 150 ? IM_COL32(242, 194, 48, 255) : ms < 250 ? kGold : IM_COL32(226, 65, 44, 255);
+}
+
+// The ping's bars and number (B3 "bars and the number"), at the right of `r`; the width it took.
+float DrawPing(const Canvas& c, int ms, Rect r, float size) {
+    const ImU32 color = PingColour(ms);
+    const std::string text = ms >= 0 ? std::to_string(ms) + " ms" : "-- ms";
+    const float textW = c.Width(text, size) + 2.0f;
+    c.Line(text, {r.right - textW, r.top, r.right, r.bottom}, size, color, true);
+    const float barW = std::max(3.0f, size * 0.22f), gap = std::max(2.0f, barW * 0.5f), h = size * 0.9f;
+    const float barsW = barW * 4.0f + gap * 3.0f;
+    float x = r.right - textW - 8.0f - barsW;
+    const float base = (r.top + r.bottom + h) * 0.5f;
+    const int lit = ms < 0 ? 0 : ms < 80 ? 4 : ms < 150 ? 3 : ms < 250 ? 2 : 1;  // online_lobby::PingBars
+    constexpr float kHeights[4] = {0.3f, 0.55f, 0.78f, 1.0f};
+    for (int k = 0; k < 4; ++k) {
+        c.Fill({x, base - h * kHeights[k], x + barW, base}, k < lit ? color : kRowLine);
+        x += barW + gap;
+    }
+    return textW + 8.0f + barsW;
+}
+
+// A player's card in the face-off (L2, the user's answers 2026-12-10): the portrait big on the card's inner side, facing the
+// other card's, the Steam name as the big title in the strip under it (L1); beside it who and their state, the character and
+// skin, MODEL MISSING when this PC lacks the mod (L3, L4), the ping between the two, the perks and a line at the foot. An
+// empty seat (q-seat) shows a silhouette, WAITING FOR A PARTNER, the time waited and how the lobby is listed.
+void DrawLobbyCard(const Canvas& c, const Layout& panel, const nativemenu::LobbyCard& card, Rect box, bool compact, bool right) {
     c.Slab(box, kRow, kRowSlant);
     c.SlabFrame(box, card.mine ? kGold : kRowLine, kRowSlant, 2.0f);
     const float pad = compact ? 8.0f : 14.0f;
-    const Rect in{box.left + pad, box.top + pad, box.right - pad, box.bottom - pad};
-    const float side = std::min(in.Height(), in.Width() * 0.38f);
-    const Rect bust{in.left, in.top, in.left + side, in.top + side};
-    c.Fill(bust, kCell);
-    bool drawn = false;
-    if (card.portrait >= 0) {
-        if (const auto portrait = portraits::Get(overlay::FrameDevice(), card.portrait); portrait.texture) {
-            const Rect uv = intermissionlayout::SquarePortraitUV(static_cast<float>(portrait.width), static_cast<float>(portrait.height));
-            c.draw->AddImage(static_cast<ImTextureID>(portrait.texture), c.At(bust.left, bust.top), c.At(bust.right, bust.bottom),
-                             {uv.left, uv.top}, {uv.right, uv.bottom});
-            drawn = true;
-        }
-    }
-    if (!drawn) c.Centred("?", bust, side * 0.4f, kRule);
-    c.Frame(bust, kRule);
-    const Rect text{bust.right + pad, in.top, in.right, in.bottom};
+    const Rect in{box.left + pad + kRowSlant * 0.5f, box.top + pad, box.right - pad - kRowSlant * 0.5f, box.bottom - pad};
+    const float nameSize = panel.titleSize * (compact ? 0.62f : 0.8f), nameH = nameSize + 12.0f;
+    const float side = std::max(0.0f, std::min(in.Height() - nameH - 4.0f, in.Width() * 0.5f));
+    const Rect portrait = right ? Rect{in.left, in.top, in.left + side, in.top + side} : Rect{in.right - side, in.top, in.right, in.top + side};
+    const Rect strip{portrait.left, portrait.bottom + 4.0f, portrait.right, portrait.bottom + 4.0f + nameH};
     const float small = panel.detailSize * 0.72f;
+    // The portrait: what this PC shows (L3 "fallback"), or the empty seat's silhouette.
+    c.Fill(portrait, kCell);
+    if (card.empty) {
+        DrawSilhouette(c, portrait, kRowLine);
+    } else if (!DrawBust(c, card.portrait, portrait)) {
+        c.Centred("?", portrait, side * 0.4f, kRule);
+    }
+    if (!card.seenAs.empty()) {
+        const Rect label{portrait.left, portrait.bottom - small - 10.0f, portrait.right, portrait.bottom};
+        c.Fill(label, IM_COL32(20, 13, 8, 215));
+        c.Centred(card.seenAs, label, small, kPaper);
+    }
+    c.Frame(portrait, card.mine ? kGold : kRule);
+    // The name strip: the player's Steam name as the card's title.
+    c.Fill(strip, IM_COL32(20, 13, 8, 230));
+    const std::string name = card.empty ? std::string("WAITING FOR A PARTNER") : card.name;
+    c.Title(name, {strip.left + 10.0f, strip.top, strip.right - 10.0f, strip.bottom}, card.empty ? nameSize * 0.7f : nameSize,
+            card.empty ? kMuted : card.mine ? kGold : kPaper);
+    // The words beside it.
+    const Rect text = right ? Rect{portrait.right + pad, in.top, in.right, in.bottom} : Rect{in.left, in.top, portrait.left - pad, in.bottom};
     const ImU32 stateColor = card.ready ? kGreen : IM_COL32(255, 199, 77, 255);
     float chipLeft = text.right;
     if (!card.state.empty()) {
@@ -1156,7 +1212,17 @@ void DrawLobbyCard(const Canvas& c, const Layout& panel, const nativemenu::Lobby
         Chip(c, card.state, chipLeft, text.top, small, stateColor);
     }
     c.Line(card.who, {text.left, text.top, chipLeft - 6.0f, text.top + small + 8.0f}, small, kMuted);
-    float y = text.top + small + (compact ? 12.0f : 20.0f);
+    float y = text.top + small + (compact ? 12.0f : 18.0f);
+    if (card.empty) {
+        if (!card.listing.empty()) {
+            Chip(c, card.listing, text.left, y, small, kGold);
+            y += small + 16.0f;
+        }
+        if (!card.waited.empty()) {
+            c.Line(card.waited, {text.left, y, text.right, y + panel.detailSize + 2.0f}, panel.detailSize * 0.9f, kPaper);
+            y += panel.detailSize + 8.0f;
+        }
+    }
     if (!card.character.empty()) {
         const float big = panel.rowSize * 1.05f;
         c.Line(card.character, {text.left, y, text.right, y + big + 2.0f}, big, kPaper);
@@ -1165,17 +1231,30 @@ void DrawLobbyCard(const Canvas& c, const Layout& panel, const nativemenu::Lobby
             c.Line(card.skin, {text.left, y, text.right, y + small + 2.0f}, small, kMuted);
             y += small + 4.0f;
         }
-        y += compact ? 4.0f : 12.0f;
+        y += compact ? 4.0f : 8.0f;
+    }
+    if (!card.missing.empty()) {
+        Chip(c, "MODEL MISSING", text.left, y, small, IM_COL32(226, 65, 44, 255));
+        y += small + 14.0f;
+        const float h = c.WrappedHeight(card.missing, small, text.Width());
+        c.Block(card.missing, {text.left, y, text.right, y + h + 2.0f}, small, kShort);
+        y += h + 8.0f;
+    }
+    if (card.ping >= 0) {
+        c.Line("PING", {text.left, y, text.right, y + small + 4.0f}, small, kMuted);
+        DrawPing(c, card.ping, {text.left, y, text.right, y + small + 4.0f}, small);
+        y += small + 12.0f;
     }
     const float footH = card.footnote.empty() ? 0.0f : c.WrappedHeight(card.footnote, small, text.Width());
     const float footTop = in.bottom - footH;
-    const float perkSize = panel.detailSize * 0.8f, icon = perkSize + 4.0f, lineH = icon + (compact ? 3.0f : 8.0f);
+    const float perkSize = panel.detailSize * 0.8f, icon = perkSize + 4.0f, lineH = icon + (compact ? 3.0f : 7.0f);
     for (const nativemenu::LobbyPerk& perk : card.perks) {
         if (y + icon > footTop - 4.0f) break;
         c.Icon(perk.icon, text.left, y, icon, IM_COL32(255, 255, 255, 255));
-        const float rarityW = c.Width(perk.rarity, small) + 2.0f;
-        c.Line(perk.rarity, {text.right - rarityW, y, text.right, y + icon}, small, FromArgb(perk.color, kMuted), true);
-        c.Line(perk.name, {text.left + icon + 8.0f, y, text.right - rarityW - 8.0f, y + icon}, perkSize, kPaper);
+        const float rarityW = text.Width() > 200.0f ? c.Width(perk.rarity, small) + 2.0f : 0.0f;
+        if (rarityW > 0.0f) c.Line(perk.rarity, {text.right - rarityW, y, text.right, y + icon}, small, FromArgb(perk.color, kMuted), true);
+        c.Line(perk.name, {text.left + icon + 8.0f, y, text.right - rarityW - 8.0f, y + icon}, perkSize,
+               rarityW > 0.0f ? kPaper : FromArgb(perk.color, kPaper));
         y += lineH;
     }
     if (footH > 0.0f) c.Block(card.footnote, {text.left, footTop, text.right, in.bottom + 2.0f}, small, kMuted);
@@ -1202,7 +1281,16 @@ void DrawLobby(const Canvas& c, const Layout& panel, const View& v) {
         if (x + c.Width(chip, small) + 18.0f > l.banner.right - pad) break;
         x += Chip(c, chip, x, chipTop, small, kGold) + 8.0f;
     }
-    for (std::size_t i = 0; i < 2 && i < v.lobby.cards.size(); ++i) DrawLobbyCard(c, panel, v.lobby.cards[i], l.cards[i], v.compact);
+    for (std::size_t i = 0; i < 2 && i < v.lobby.cards.size(); ++i) DrawLobbyCard(c, panel, v.lobby.cards[i], l.cards[i], v.compact, i == 1);
+    if (v.lobby.cards.size() == 2) {
+        // The face-off's mark between the two portraits.
+        const float size = panel.detailSize * 0.8f, mid = (l.cards[0].right + l.cards[1].left) * 0.5f;
+        const float w = c.Width("CO-OP", size) + 22.0f, y = l.cards[0].top + l.cards[0].Height() * 0.42f;
+        const Rect mark{mid - w * 0.5f, y - size * 0.5f - 6.0f, mid + w * 0.5f, y + size * 0.5f + 6.0f};
+        c.Slab(mark, IM_COL32(20, 13, 8, 245), kChipSlant);
+        c.SlabFrame(mark, kGold, kChipSlant, 2.0f);
+        c.Centred("CO-OP", mark, size, kGold);
+    }
     // The bar: each action's button and word; one that is done or closed now is dimmed.
     const float word = panel.detailSize * 0.82f;
     for (std::size_t i = 0; i < actions.size(); ++i) {
@@ -4097,6 +4185,292 @@ void DrawStuckCard(const StuckCard& card) {
     c.Fill({foot.left, foot.top, foot.left + (foot.right - foot.left) * std::clamp(card.left, 0.0f, 1.0f), foot.bottom}, Fade(kShort, 0.9f * rise));
 }
 
+// ---- Browse Hosts as the workshop drew it (the user's answers, 2026-12-10) ------------------------------------------------
+// The hosts' rows with the cursor's host previewed (B1 "list"); the search's and the empty list's status (q-empty); the
+// joining card (q-joining, q-quick). browselayout's boxes draw it and take the mouse (intermission_view.h MenuRowAt).
+
+constexpr ImU32 kRust = IM_COL32(226, 65, 44, 255);
+
+// A turning ring centred at (cx, cy).
+void DrawRing(const Canvas& c, float cx, float cy, float radius) {
+    const float turn = static_cast<float>(ImGui::GetTime() * 3.2);
+    const ImVec2 centre = c.At(cx, cy);
+    c.draw->AddCircle(centre, radius * c.scale, kRowLine, 48, 4.0f * c.scale);
+    c.draw->PathArcTo(centre, radius * c.scale, turn, turn + 2.2f, 32);
+    c.draw->PathStroke(kGold, 0, 5.0f * c.scale);
+}
+
+// A host's facts as chips: its run (`withRun`), saved run, Ascension, MODEL MISSING.
+using HostChipList = std::vector<std::pair<std::string, ImU32>>;
+HostChipList HostChips(const nativemenu::BrowseHost& h, bool withRun) {
+    HostChipList chips;
+    if (withRun && !h.run.empty()) chips.push_back({"RUN   " + h.run, kDust});
+    if (h.savedArena > 0) chips.push_back({"SAVED RUN   ARENA " + std::to_string(h.savedArena), kGreen});
+    if (h.ascension > 0) chips.push_back({"ASCENSION " + std::to_string(h.ascension), kGold});
+    if (!h.missing.empty()) chips.push_back({"MODEL MISSING", kRust});
+    return chips;
+}
+float ChipsWidth(const Canvas& c, const HostChipList& chips, float size) {
+    float w = 0.0f;
+    for (const auto& chip : chips) w += c.Width(chip.first, size) + 18.0f + 6.0f;
+    return w;
+}
+// The chips from `left` along `top` while they fit before `right`; where they end.
+float DrawChips(const Canvas& c, const HostChipList& chips, float left, float top, float right, float size) {
+    float x = left;
+    for (const auto& [text, color] : chips) {
+        if (x + c.Width(text, size) + 18.0f > right) break;
+        x += Chip(c, text, x, top, size, color) + 6.0f;
+    }
+    return x;
+}
+float BrowseChips(const Canvas& c, const nativemenu::BrowseHost& h, float left, float top, float right, float size, bool withRun) {
+    return DrawChips(c, HostChips(h, withRun), left, top, right, size);
+}
+
+void DrawBrowseRow(const Canvas& c, const Layout& panel, const ViewRow& row, const nativemenu::BrowseHost& h, Rect box) {
+    const bool on = row.selected, off = !h.blocked.empty();
+    c.Slab(box, on ? IM_COL32(61, 38, 19, 248) : kRow, kRowSlant);
+    c.SlabFrame(box, on ? kGold : kRowLine, kRowSlant, on ? 2.0f : 1.0f);
+    const auto parts = browselayout::MakeRow(box, panel.detailSize, kRowSlant);
+    const ImU32 tint = off ? IM_COL32(110, 104, 98, 255) : IM_COL32(255, 255, 255, 235);
+    if (parts.strip.Width() > 0.0f) {
+        c.Fill(parts.strip, kCell);
+        c.Picture(h.stage, parts.strip, tint);
+    }
+    c.Fill(parts.bust, kCell);
+    if (!DrawBust(c, h.portrait, parts.bust, tint)) c.Centred("?", parts.bust, parts.bust.Height() * 0.4f, kRule);
+    c.Frame(parts.bust, on ? kGold : kRule);
+    const float small = browselayout::Small(panel);
+    Rect t = parts.text;
+    // The ping at the right end, or why the host cannot be joined (B5 "grey"); the words keep left of it.
+    if (off) {
+        const float w = std::min(c.Width(h.blocked, small) + 18.0f, t.Width() * 0.6f + parts.ping.Width());
+        const Rect chip{parts.ping.right - w, (box.top + box.bottom - small) * 0.5f - 4.0f, parts.ping.right,
+                        (box.top + box.bottom + small) * 0.5f + 4.0f};
+        c.Slab(chip, IM_COL32(20, 13, 8, 230), kChipSlant);
+        c.SlabFrame(chip, kRust, kChipSlant);
+        c.Centred(h.blocked, chip, small, kRust);
+        t.right = std::min(t.right, chip.left - 8.0f);
+    } else {
+        DrawPing(c, h.ping, {parts.ping.left - 40.0f, box.top, parts.ping.right, box.bottom}, panel.detailSize * 0.8f);
+    }
+    float y = t.top;
+    c.Line(h.name, {t.left, y, t.right, y + panel.rowSize + 2.0f}, panel.rowSize, off ? kMuted : kPaper);
+    y += panel.rowSize + 3.0f;
+    std::string who = h.character;
+    if (!h.skin.empty()) who += (who.empty() ? "" : "   ") + h.skin;
+    c.Line(who.empty() ? std::string("Character not said") : who, {t.left, y, t.right, y + small + 2.0f}, small, off ? kRule : kMuted);
+    y += small + 5.0f;
+    // The run and the arena, then the chips (f-run, f-saved, f-asc, f-missing: each row); the run's words give way to the
+    // chips down to 40 percent of the line.
+    std::string run = h.run;
+    if (!h.arena.empty()) run += (run.empty() ? "" : "   ") + UpperText(h.arena);
+    const HostChipList chips = off ? HostChipList{} : HostChips(h, false);
+    const float chipSize = small * 0.9f;
+    const float runRoom = chips.empty() ? t.Width() : std::max(t.Width() * 0.4f, t.Width() - ChipsWidth(c, chips, chipSize) - 10.0f);
+    const float runW = std::min(c.Width(run, small) + 2.0f, runRoom);
+    c.Line(run, {t.left, y, t.left + runW, y + small + 4.0f}, small, off ? kRule : kDust);
+    if (!chips.empty()) DrawChips(c, chips, t.left + runW + 10.0f, y - 3.0f, t.right, chipSize);
+}
+
+// The cursor's host, beside the rows: its arena, its bust and name, the facts, the host's perks, A JOIN.
+void DrawBrowsePreview(const Canvas& c, const Layout& panel, const View& v, const nativemenu::BrowseHost& h) {
+    const auto l = browselayout::Make(panel);
+    const auto pv = browselayout::MakePreview(l, panel);
+    c.Fill(l.preview, IM_COL32(15, 9, 5, 220));
+    c.Frame(l.preview, kRule);
+    const bool off = !h.blocked.empty();
+    c.Fill(pv.picture, kCell);
+    c.Picture(h.stage, pv.picture, off ? IM_COL32(120, 114, 108, 255) : IM_COL32(255, 255, 255, 235));
+    const float small = browselayout::Small(panel);
+    if (!h.arena.empty()) {
+        const float w = std::min(c.Width(UpperText(h.arena), panel.detailSize) + 24.0f, pv.picture.Width());
+        const Rect tag{pv.picture.left, pv.picture.bottom - panel.detailSize - 10.0f, pv.picture.left + w, pv.picture.bottom};
+        c.Fill(tag, IM_COL32(20, 13, 8, 225));
+        c.Title(UpperText(h.arena), {tag.left + 12.0f, tag.top, tag.right - 4.0f, tag.bottom}, panel.detailSize, kPaper);
+    }
+    c.Frame(pv.picture, kRule);
+    c.Fill(pv.bust, kCell);
+    if (!DrawBust(c, h.portrait, pv.bust, off ? IM_COL32(120, 114, 108, 255) : IM_COL32(255, 255, 255, 255)))
+        c.Centred("?", pv.bust, pv.bust.Height() * 0.4f, kRule);
+    c.Frame(pv.bust, off ? kRule : kGold);
+    float y = pv.head.top + 2.0f;
+    const float big = panel.titleSize * 0.8f;
+    c.Title(h.name, {pv.head.left, y, pv.head.right, y + big + 4.0f}, big, off ? kMuted : kPaper);
+    y += big + 8.0f;
+    if (!h.character.empty()) {
+        c.Line(h.character, {pv.head.left, y, pv.head.right, y + panel.rowSize + 2.0f}, panel.rowSize, kPaper);
+        y += panel.rowSize + 3.0f;
+    }
+    if (!h.skin.empty()) c.Line(h.skin, {pv.head.left, y, pv.head.right, y + small + 2.0f}, small, kMuted);
+    y = pv.body.top;
+    if (BrowseChips(c, h, pv.body.left, y, pv.body.right, small, true) > pv.body.left) y += small + 16.0f;
+    // MODEL MISSING (f-missing): what this PC shows in its place.
+    if (!h.missing.empty()) {
+        const std::string line = (h.seenAs.empty() ? std::string() : h.seenAs + ": ") + h.missing + ".";
+        const float hgt = c.WrappedHeight(line, small, pv.body.Width());
+        c.Block(line, {pv.body.left, y, pv.body.right, y + hgt + 2.0f}, small, kShort);
+        y += hgt + 10.0f;
+    }
+    if (off) {
+        const std::string why = "Both players need the same Rogue version and gameplay files: this host has another.";
+        const float hgt = c.WrappedHeight(why, small, pv.body.Width());
+        c.Block(why, {pv.body.left, y, pv.body.right, y + hgt + 2.0f}, small, kMuted);
+        y += hgt + 10.0f;
+    }
+    // The host's perks (f-perks: the highlighted host's).
+    c.Line(h.perks.empty() ? "NO PERKS CHOSEN" : "THE HOST'S PERKS", {pv.body.left, y, pv.body.right, y + small + 4.0f}, small, kMuted);
+    y += small + 8.0f;
+    const float perkSize = panel.detailSize * 0.8f, icon = perkSize + 4.0f;
+    for (const nativemenu::LobbyPerk& perk : h.perks) {
+        if (y + icon > pv.body.bottom) break;
+        c.Icon(perk.icon, pv.body.left, y, icon, IM_COL32(255, 255, 255, 255));
+        const float rarityW = c.Width(perk.rarity, small) + 2.0f;
+        c.Line(perk.rarity, {pv.body.right - rarityW, y, pv.body.right, y + icon}, small, FromArgb(perk.color, kMuted), true);
+        c.Line(perk.name, {pv.body.left + icon + 8.0f, y, pv.body.right - rarityW - 8.0f, y + icon}, perkSize, kPaper);
+        y += icon + 6.0f;
+    }
+    // A JOIN <name>, or why not.
+    const Rect join = pv.join;
+    if (off) {
+        c.Slab(join, kRow, kChipSlant);
+        c.SlabFrame(join, kRust, kChipSlant);
+        c.Centred(h.blocked, join, panel.detailSize * 0.85f, kRust);
+        return;
+    }
+    c.Slab(join, kGold, kChipSlant);
+    const float size = join.Height() * 0.55f;
+    float left = join.left + 12.0f + kChipSlant * 0.5f;
+    if (const float w = c.Button(v, "A", left, (join.top + join.bottom - size) * 0.5f, size); w > 0.0f) left += w + 10.0f;
+    c.Line("JOIN " + h.name, {left, join.top, join.right - 10.0f, join.bottom}, panel.detailSize * 0.9f, kInk);
+}
+
+// The joining card: the host big under its arena, and the steps (or Quick Join's count before it joins).
+void DrawJoiningCard(const Canvas& c, const Layout& panel, const nativemenu::Browse& b) {
+    const auto l = browselayout::Make(panel);
+    const auto card = browselayout::MakeCard(l, panel);
+    const nativemenu::BrowseHost& h = b.hosts.front();
+    c.Fill(card.banner, kCell);
+    if (c.Picture(h.stage, card.banner, IM_COL32(255, 255, 255, 200))) {
+        c.draw->AddRectFilledMultiColor(c.At(card.banner.left, card.banner.top), c.At(card.banner.right, card.banner.bottom),
+                                        IM_COL32(14, 9, 5, 235), IM_COL32(14, 9, 5, 40), IM_COL32(14, 9, 5, 40), IM_COL32(14, 9, 5, 235));
+    }
+    c.Frame(card.banner, kRule);
+    const float titleSize = panel.titleSize * 0.78f;
+    if (!h.arena.empty())
+        c.Title("FIRST ARENA   " + UpperText(h.arena), {card.banner.left + 20.0f, card.banner.top + 14.0f, card.banner.right - 20.0f,
+                                                        card.banner.top + 18.0f + titleSize}, titleSize, kPaper);
+    c.Fill(card.bust, kCell);
+    if (!DrawBust(c, h.portrait, card.bust)) c.Centred("?", card.bust, card.bust.Height() * 0.4f, kRule);
+    c.Frame(card.bust, kGold, 2.0f);
+    const float small = browselayout::Small(panel);
+    float y = card.text.top;
+    c.Line(b.countdown.empty() ? "JOINING" : "QUICK JOIN PICKED THE BEST CONNECTION", {card.text.left, y, card.text.right, y + small + 4.0f},
+           small, kMuted);
+    y += small + 8.0f;
+    const float big = panel.titleSize * 1.15f;
+    c.Title(h.name, {card.text.left, y, card.text.right, y + big + 4.0f}, big, kGold);
+    y += big + 10.0f;
+    std::string who = h.character;
+    if (!h.skin.empty()) who += (who.empty() ? "" : "   ") + h.skin;
+    if (!who.empty()) {
+        c.Line(who, {card.text.left, y, card.text.right, y + panel.rowSize + 2.0f}, panel.rowSize, kPaper);
+        y += panel.rowSize + 10.0f;
+    }
+    if (BrowseChips(c, h, card.text.left, y, card.text.right, small, true) > card.text.left) y += small + 16.0f;
+    if (h.ping >= 0) {
+        c.Line("PING", {card.text.left, y, card.text.right, y + panel.detailSize + 4.0f}, small, kMuted);
+        DrawPing(c, h.ping, {card.text.left, y, card.text.left + 200.0f, y + panel.detailSize + 4.0f}, panel.detailSize * 0.85f);
+        y += panel.detailSize + 12.0f;
+    }
+    if (!h.missing.empty()) {
+        const std::string line = (h.seenAs.empty() ? std::string() : h.seenAs + ": ") + h.missing + ".";
+        c.Block(line, {card.text.left, y, card.text.right, y + c.WrappedHeight(line, small, card.text.Width()) + 2.0f}, small, kShort);
+    }
+    if (!b.countdown.empty()) {
+        // q-quick: the pick shows a moment, B cancels.
+        c.Slab(card.steps, kGold, kChipSlant);
+        c.Centred(b.countdown, card.steps, panel.rowSize, kInk);
+        return;
+    }
+    // q-joining: CONNECTING, CHECKING ROGUE, LOBBY; the step under way turns.
+    static const char* const kSteps[3] = {"CONNECTING", "CHECKING ROGUE", "LOBBY"};
+    for (int i = 0; i < 3; ++i) {
+        const Rect r = card.Step(i, 3);
+        const bool done = i < b.step, now = i == b.step;
+        c.Slab(r, now ? IM_COL32(61, 38, 19, 250) : kRow, kChipSlant);
+        c.SlabFrame(r, done ? kGreen : now ? kGold : kRowLine, kChipSlant, now ? 2.0f : 1.0f);
+        float left = r.left + 18.0f;
+        if (now) {
+            DrawRing(c, left + 9.0f, (r.top + r.bottom) * 0.5f, 9.0f);
+            left += 28.0f;
+        } else if (done) {
+            const float cy = (r.top + r.bottom) * 0.5f;
+            c.draw->AddLine(c.At(left, cy), c.At(left + 6.0f, cy + 6.0f), kGreen, 3.0f * c.scale);
+            c.draw->AddLine(c.At(left + 6.0f, cy + 6.0f), c.At(left + 18.0f, cy - 7.0f), kGreen, 3.0f * c.scale);
+            left += 28.0f;
+        }
+        c.Line(kSteps[i], {left, r.top, r.right - 10.0f, r.bottom}, panel.detailSize * 0.9f, done ? kGreen : now ? kPaper : kMuted);
+    }
+}
+
+// Browse Hosts' screen; its footer.
+void DrawBrowse(const Canvas& c, const Layout& panel, const View& v, const ViewRow* selected) {
+    const nativemenu::Browse& b = *v.browse;
+    std::vector<Prompt> keys;
+    if (!b.hosts.empty() && (b.step >= 0 || !b.countdown.empty())) {
+        DrawJoiningCard(c, panel, b);
+        AddPrompt(keys, v, "B", "Cancel");
+    } else if (!b.hosts.empty()) {
+        const auto l = browselayout::Make(panel);
+        int ordinal = 0;
+        for (const ViewRow& row : v.rows) {
+            if (row.index < v.firstListed || row.index >= v.firstListed + l.rows) continue;
+            if (row.index < 0 || row.index >= static_cast<int>(b.hosts.size())) continue;
+            DrawBrowseRow(c, panel, row, b.hosts[static_cast<std::size_t>(row.index)], l.Row(ordinal++));
+        }
+        // More rows than fit: the scroll bar.
+        if (v.totalItems > l.rows) {
+            const float shown = l.Row(l.rows - 1).bottom - l.list.top, unit = shown / static_cast<float>(v.totalItems);
+            const float x = l.list.right + 4.0f, y = l.list.top + static_cast<float>(v.firstListed) * unit;
+            c.Fill({x, l.list.top, x + 3.0f, l.list.top + shown}, kRule);
+            c.Fill({x, y, x + 3.0f, y + static_cast<float>(l.rows) * unit}, kGold);
+        }
+        if (selected && selected->index >= 0 && selected->index < static_cast<int>(b.hosts.size()))
+            DrawBrowsePreview(c, panel, v, b.hosts[static_cast<std::size_t>(selected->index)]);
+        keys = FooterPrompts(v, selected);
+    } else {
+        // The search, or nobody to join yet (q-empty).
+        const auto actions = LobbyActions(v);
+        const auto l = browselayout::Make(panel);
+        const auto st = browselayout::MakeStatus(l, panel, static_cast<int>(actions.size()));
+        if (b.searching) DrawRing(c, (st.title.left + st.title.right) * 0.5f, st.title.top - 46.0f, 30.0f);
+        c.Centred(b.status, st.title, panel.titleSize * 1.2f, b.searching ? kPaper : kGold);
+        c.Centred(b.statusLine, st.line, panel.detailSize, kMuted);
+        for (std::size_t i = 0; i < actions.size() && i < st.actions.size(); ++i) {
+            const ViewRow& row = *actions[i];
+            const Rect r = st.actions[i];
+            c.Slab(r, row.selected ? kGold : kRow, kChipSlant);
+            c.SlabFrame(r, row.selected ? kGold : kRowLine, kChipSlant, row.selected ? 2.0f : 1.0f);
+            const float size = r.Height() * 0.55f;
+            float left = r.left + 14.0f + kChipSlant * 0.5f;
+            if (const float w = c.Button(v, row.button, left, (r.top + r.bottom - size) * 0.5f, size); w > 0.0f) left += w + 10.0f;
+            c.Line(row.label, {left, r.top, r.right - 10.0f, r.bottom}, panel.detailSize * 0.9f, row.selected ? kInk : kPaper);
+        }
+        for (const ViewRow* row : actions) {
+            std::string word = row->label;
+            for (std::size_t i = 1; i < word.size(); ++i) word[i] = static_cast<char>(std::tolower(static_cast<unsigned char>(word[i])));
+            AddPrompt(keys, v, row->button, word);
+        }
+        AddPrompt(keys, v, "B", "Back");
+    }
+    Rect footer = panel.footer;
+    footer.right -= kPanelSlant * 1.25f;
+    DrawMessageStrip(c, panel);
+    c.Prompts(keys, footer, panel.detailSize * 0.85f, kMuted);
+}
+
 void DrawIntermissionPanel(const View& v, int seat) {
     const ImVec2 display = ImGui::GetIO().DisplaySize;
     const float k = std::min(display.x / 1280.0f, display.y / 720.0f);
@@ -4180,6 +4554,11 @@ void DrawIntermissionPanel(const View& v, int seat) {
     if (v.loading && v.totalItems == 0) {
         DrawLoading(c, layout, v);
         DrawStopRevealOver(c, layout, v, seat, now, true);  // a stop's fight: its reveal on the fight's loading card
+        c.draw->PopClipRect();
+        return;
+    }
+    if (v.browse) {
+        DrawBrowse(c, layout, v, selected);  // Browse Hosts: its own footer
         c.draw->PopClipRect();
         return;
     }

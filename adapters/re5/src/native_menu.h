@@ -373,6 +373,17 @@ struct LobbyCard {
     int portrait = -1;      // a costume slot's bust
     std::vector<LobbyPerk> perks;
     std::string footnote;
+    // Browse Hosts and the Lobby, Refined (the user's answers, 2026-12-10): the face-off (L2), the player's Steam name as the
+    // big title under the portrait (L1, "the name is the title"), the ping between the two (q-ping, the other's card; -1 none),
+    // MODEL MISSING (L3 "fallback": the portrait is what this PC shows, `missing` says whose mod it lacks; only the player
+    // who lacks the files is told, L4) and the empty seat (q-seat: a silhouette, the time waited, how the lobby is listed).
+    std::string name;
+    int ping = -1;
+    std::string missing;    // "HUNK (RE2 Remake) needs its mod on this PC"
+    std::string seenAs;     // "Shown as Chris (S.T.A.R.S.)"
+    bool empty = false;     // nobody in this seat yet
+    std::string waited;     // "WAITING 2:14"
+    std::string listing;    // "LISTED WORLDWIDE", "INVITE ONLY"
 };
 struct Lobby {
     std::string title;               // "FIRST ARENA   PUBLIC ASSEMBLY"
@@ -380,6 +391,34 @@ struct Lobby {
     std::vector<std::string> chips;  // "PRIVATE LOBBY", "2 OF 2 PLAYERS"
     std::vector<LobbyCard> cards;    // none: not the lobby
     std::string note;                // beside the action bar
+};
+
+// Browse Hosts as the workshop drew it (the user's answers, 2026-12-10, https://claude.ai/artifact/YEEgK7j9SRGRuGwFMLBrdk):
+// the hosts' list with the cursor's host previewed beside it (B1 "list"), best connection first (B4), other versions greyed
+// (B5); the search, an empty list (q-empty) and the joining card (q-joining, q-quick) on the same screen. Drawn by the
+// overlay from these: one host per item, in the order shown.
+struct BrowseHost {
+    std::string name;             // the host's Steam name (its row's text)
+    std::string character, skin;  // "HUNK", "RE2 Remake"
+    int portrait = -1;
+    int stage = -1;
+    std::string arena;            // the arena's name
+    std::string run;              // "SHORT   4 ARENAS", "ENDLESS" (empty: not said)
+    int ascension = 0;
+    int savedArena = 0;           // the saved run's arena it goes on at (0: a new run)
+    int ping = -1;
+    std::string blocked;          // greyed: "VERSION 0.3.7d   CAN'T JOIN" (empty: it can be joined)
+    std::string missing;          // MODEL MISSING's line (empty: none)
+    std::string seenAs;           // "You'll see Chris (S.T.A.R.S.)"
+    std::vector<LobbyPerk> perks; // the host's perks (the preview's, B2 "f-perks")
+};
+struct Browse {
+    std::vector<BrowseHost> hosts;  // none: the status below
+    std::string status, statusLine; // "SEARCHING STEAM WORLDWIDE", "NO HOSTS RIGHT NOW" and its line
+    bool searching = false;         // a turning ring with the status
+    // The joining card: hosts[0] big, with the steps CONNECTING, CHECKING ROGUE, LOBBY (`step` lit; -1 not the card).
+    int step = -1;
+    std::string countdown;          // Quick Join's "JOINING IN 2"
 };
 
 // The refined LEADERBOARDS (the user's Leaderboards Refined canvas, 2026-12-02, https://claude.ai/artifact/CxsW5tjQMhMTo6h5wRGF8J,
@@ -530,6 +569,7 @@ struct Screen {
     std::shared_ptr<const BoardsWelcome> welcome;
     std::shared_ptr<const SplitPick> splitPick;  // split screen's CHARACTERS, both players at once (none: not it)
     std::shared_ptr<const MusicShelf> music;  // the MUSIC screen's covers (none: not it)
+    std::shared_ptr<const Browse> browse;     // Browse Hosts' list, its search and its joining card (none: not it)
     // The menu opens with this screen above this one (the leaderboards' first time, 2026-12-03); -1 none. Main's only.
     int openAbove = -1;
     // A confirm card (ScreenId::Confirm): `header` the question, items[0] going on (its label A's word, its help what is

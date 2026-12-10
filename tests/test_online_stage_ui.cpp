@@ -7,6 +7,7 @@
 #include "../adapters/re5/src/online_lobby_screen.h"
 #include "../adapters/re5/src/intermission_view.h"
 #include "../adapters/re5/src/online_shop_heals.h"
+#include "../adapters/re5/src/online_handshake_codec.h"
 #include "test_support.h"
 
 using namespace rmre5;
@@ -133,16 +134,18 @@ TEST_CASE("The lobby uses the same scaled rows for selection, retry and the vote
     online_lobby::Browser browser;
     browser.state = online_lobby::State::Browsing;
     auto empty = online_lobby::LobbyScreen(Phase::Connecting, 2, false, 0, -1, browser);
-    REQUIRE(empty.items.size() == 1);
-    CHECK(empty.items[0].key == "refresh");
+    REQUIRE(empty.items.size() == 2);  // q-empty (2026-12-10): HOST PUBLIC, SEARCH NOW
+    CHECK(empty.items[0].key == "hostpublic");
+    CHECK(empty.items[1].key == "refresh");
     browser.count = 10;
     browser.cursor = 9;
     const auto list = online_lobby::LobbyScreen(Phase::Connecting, 2, false, 0, -1, browser);
     int offset = 0;
-    const auto view = matchui::MenuView(list, browser.cursor, offset, false, 2);
+    const auto view = matchui::MenuView(list, browser.cursor, offset, false, 2);  // no pings: RE5's own order
     REQUIRE(view.rows.back().selected);
-    const auto rect = intermissionlayout::Make(false, 2, false).Row(browser.cursor - offset, false);
-    CHECK(matchui::MenuHit(view, list, rect.left + 1, rect.top + 1) == 9);
+    const auto rows = browselayout::Make(intermissionlayout::Make(false, 2, false));
+    const auto rect = rows.Row(browser.cursor - view.firstListed);
+    CHECK(matchui::MenuHit(view, list, rect.left + 20, rect.top + 1) == 9);
     const auto reload = online_lobby::LobbyScreen(Phase::WaitingForPartner, 4, true, 0, 1, browser);
     CHECK(reload.items.empty());
     CHECK(reload.panel == nativemenu::Panel::Waiting);
@@ -841,22 +844,272 @@ TEST_CASE("Browse Hosts shows each host's character, arena and ping", "[online][
     browser.rows[0].name = {'S', 'U', 'P', 'E', 'R', ' ', 'H', 'O', 'T'};
     browser.rows[0].stage = 0;
     browser.rows[0].ping = 23;
-    browser.rows[0].who = "HUNK (Mr. Death)";
-    browser.rows[0].portrait = 115;
+    browser.rows[0].arenas = 4;
+    browser.rows[0].ascension = 2;
+    browser.rows[0].savedArena = 3;
     browser.rows[1].name = {'D', 'e', 'c', 'k'};
     browser.rows[1].capacity = 2;
     browser.rows[1].members = 1;
-    const auto screen = LobbyScreen(autopilot::OnlineEntryPhase::Connecting, 2, false, 0, -1, browser);
+    HostLooks looks;
+    looks.rows[0].character = "HUNK";
+    looks.rows[0].skin = "Mr. Death";
+    looks.rows[0].portrait = 115;
+    looks.rows[0].perks.push_back({"Pocket Grenades", "grenade", "RARE", 0xFF3A7BD5});
+    looks.rows[0].missing = "HUNK (Mr. Death) needs its mod on this PC";
+    const auto screen = LobbyScreen(autopilot::OnlineEntryPhase::Connecting, 2, false, 0, -1, browser,
+                                    online_sessions::InviteStatus::Waiting, -1, nullptr, &looks);
+    REQUIRE(screen.browse);
     REQUIRE(screen.items.size() == 2);
+    REQUIRE(screen.browse->hosts.size() == 2);
+    CHECK(screen.owner == "2 HOSTS   BEST PING FIRST");
     CHECK(screen.items[0].label == "SUPER HOT");
-    CHECK(screen.items[0].help.find("HUNK (Mr. Death)") != std::string::npos);
-    CHECK(screen.items[0].help.find(online_maps::Name(0)) != std::string::npos);
-    CHECK(screen.items[0].help.find("ping 23 ms") != std::string::npos);
+    CHECK(screen.items[0].key == "host/0");
     CHECK(screen.items[0].detail == "23 ms");
     CHECK(screen.items[0].stage == 0);
     CHECK(screen.items[0].portrait == 115);
-    // A host whose lobby published nothing: as before.
-    CHECK(screen.items[1].help == "Join this host's Rogue run.");
-    CHECK(screen.items[1].detail == "1 / 2");
-    CHECK(screen.items[1].stage == -1);
+    CHECK_FALSE(screen.items[0].locked);
+    const auto& h = screen.browse->hosts[0];
+    CHECK(h.character == "HUNK");
+    CHECK(h.skin == "Mr. Death");
+    CHECK(h.arena == online_maps::Name(0));
+    CHECK(h.run == "SHORT   4 ARENAS");
+    CHECK(h.ascension == 2);
+    CHECK(h.savedArena == 3);
+    CHECK(h.ping == 23);
+    CHECK(h.missing == "HUNK (Mr. Death) needs its mod on this PC");
+    REQUIRE(h.perks.size() == 1);
+    CHECK(h.perks[0].name == "Pocket Grenades");
+    // A host whose lobby published nothing: its name, no ping, last.
+    CHECK(screen.items[1].key == "host/1");
+    CHECK(screen.browse->hosts[1].name == "Deck");
+    CHECK(screen.browse->hosts[1].ping == -1);
+    CHECK(screen.browse->hosts[1].run.empty());
 }
+
+// Browse Hosts as the workshop drew it (the user's answers, 2026-12-10): B4 best connection first, B5 other versions greyed.
+TEST_CASE("Browse Hosts lists the best connection first and other versions last, greyed", "[online][online_lobby]") {
+    using namespace online_lobby;
+    Browser browser;
+    browser.state = State::Browsing;
+    browser.count = 4;
+    for (int i = 0; i < 4; ++i) browser.rows[static_cast<std::size_t>(i)].name = {static_cast<char>('A' + i)};
+    browser.rows[0].ping = 120;
+    browser.rows[1].ping = 35;
+    browser.rows[2].ping = -1;  // not measured yet
+    browser.rows[3].ping = 10;  // the best ping, but another version
+    browser.rows[3].fit = Fit::OtherVersion;
+    browser.rows[3].version = "0.3.7d";
+    const auto order = DisplayOrder(browser.rows, browser.count);
+    CHECK(order == std::vector<int>{1, 0, 2, 3});
+    CHECK(DisplayPosition(order, 2) == 2);
+    CHECK(DisplayPosition(order, 9) == 0);
+    // Equal pings keep RE5's order.
+    std::array<Row, kMaxRows> same{};
+    same[0].ping = same[1].ping = 40;
+    CHECK(DisplayOrder(same, 2) == std::vector<int>{0, 1});
+    const auto screen = LobbyScreen(autopilot::OnlineEntryPhase::Connecting, 2, false, 0, -1, browser);
+    REQUIRE(screen.items.size() == 4);
+    CHECK(screen.items[0].key == "host/1");
+    CHECK(screen.items[1].key == "host/0");
+    CHECK(screen.items[2].key == "host/2");
+    CHECK(screen.items[3].key == "host/3");
+    CHECK(screen.items[3].locked);
+    CHECK(screen.browse->hosts[3].blocked == "VERSION 0.3.7d   CAN'T JOIN");
+    CHECK(screen.browse->hosts[0].blocked.empty());
+    // RE5's list steps in its own order; the cursor goes the same way through the order shown, wrapping like it.
+    CHECK(StepInOrder(order, 1, 2) == 0);  // down from the first shown: the second shown
+    CHECK(StepInOrder(order, 1, 0) == 3);  // up from the first shown: the last shown
+    CHECK(StepInOrder(order, 3, 0) == 1);  // down from the last shown: the first shown
+    CHECK(StepInOrder(order, 2, 2) == 2);  // no step
+    CHECK(StepInOrder({1, 0}, 1, 0) == 0);
+    CHECK(StepInOrder({1, 0}, 0, 1) == 1);
+    // Quick Join never picks a greyed host; with only greyed hosts it picks none.
+    CHECK(QuickJoinRow(browser.rows, browser.count, false) == 1);
+    std::array<Row, kMaxRows> greyed{};
+    greyed[0].fit = Fit::OtherFiles;
+    greyed[0].ping = 5;
+    CHECK(QuickJoinRow(greyed, 1, false) == -1);
+    greyed[1].ping = -1;
+    CHECK(QuickJoinRow(greyed, 2, false) == 1);  // a joinable host with no ping, once the measuring is over
+}
+
+TEST_CASE("A listed host's build value says whether it can be joined", "[online][online_lobby]") {
+    using namespace online_lobby;
+    const online::Identity mine{"0.3.8", "0.3.8", std::string(64, 'A'), ""};
+    const online::Identity older{"0.3.7d", "0.3.7d", std::string(64, 'B'), ""};
+    const online::Identity files{"0.3.8", "0.3.8", std::string(64, 'C'), ""};
+    const auto tag = netprobe::wire::LobbyCompatibilityTag(mine);
+    REQUIRE_FALSE(tag.empty());
+    CHECK(TagVersion(tag) == "0.3.8");
+    CHECK(TagVersion(netprobe::wire::LobbyCompatibilityTag(older)) == "0.3.7d");
+    CHECK(TagVersion("").empty());
+    CHECK(TagVersion("zz-1").empty());
+    CHECK(TagVersion("302-").empty());  // an odd count of digits
+    CHECK(FitOf(tag, tag) == Fit::Joinable);
+    CHECK(FitOf(netprobe::wire::LobbyCompatibilityTag(older), tag) == Fit::OtherVersion);
+    CHECK(FitOf(netprobe::wire::LobbyCompatibilityTag(files), tag) == Fit::OtherFiles);
+    CHECK(FitOf("", tag) == Fit::Joinable);  // published none: the lobby's own check stands
+    // A rejoin's search asks for its run's own value: the run's lobby is the one to join, a plain one of the same build is not.
+    const auto rejoin = online_rejoin::RejoinTag(tag, 0x1234);
+    CHECK(FitOf(rejoin, rejoin) == Fit::Joinable);
+    CHECK(FitOf(tag, rejoin) == Fit::OtherFiles);
+    CHECK(FitLabel(Fit::OtherVersion, "0.3.7d") == "VERSION 0.3.7d   CAN'T JOIN");
+    CHECK(FitLabel(Fit::OtherVersion, "") == "OTHER VERSION   CAN'T JOIN");
+    CHECK(FitLabel(Fit::OtherFiles, "") == "OTHER FILES   CAN'T JOIN");
+    CHECK(FitLabel(Fit::Joinable, "x").empty());
+}
+
+TEST_CASE("Browse Hosts' ping bars and run lengths", "[online][online_lobby]") {
+    using namespace online_lobby;
+    CHECK(PingBars(-1) == 0);
+    CHECK(PingBars(0) == 4);
+    CHECK(PingBars(79) == 4);
+    CHECK(PingBars(80) == 3);
+    CHECK(PingBars(149) == 3);
+    CHECK(PingBars(150) == 2);
+    CHECK(PingBars(249) == 2);
+    CHECK(PingBars(250) == 1);
+    CHECK(RunLabel(-1).empty());
+    CHECK(RunLabel(0) == "ENDLESS");
+    CHECK(RunLabel(4) == "SHORT   4 ARENAS");
+    CHECK(RunLabel(8) == "8 ARENAS");
+}
+
+TEST_CASE("The lobby shows a Steam name the menus can draw, else the seat's", "[online][online_lobby]") {
+    using online_lobby::ShowableName;
+    CHECK(ShowableName("SUPER HOT", "HOST") == "SUPER HOT");
+    CHECK(ShowableName("  Grindin  ", "PARTNER") == "Grindin");
+    CHECK(ShowableName("J\xC3\xB6hn", "HOST") == "J\xC3\xB6hn");        // Latin-1 letters are in the fonts
+    CHECK(ShowableName("\xE5\x90\x8D\xE5\x89\x8D", "HOST") == "HOST");  // CJK is not
+    CHECK(ShowableName("a\x01" "b", "HOST") == "HOST");                 // a control character
+    CHECK(ShowableName("\xC2\x85", "HOST") == "HOST");                  // a C1 control
+    CHECK(ShowableName("", "PARTNER") == "PARTNER");
+    CHECK(ShowableName("   ", "PARTNER") == "PARTNER");
+    CHECK(ShowableName(std::string(30, 'x'), "HOST") == std::string(24, 'x'));
+    CHECK(ShowableName("\xC3\xA9" + std::string(30, 'x'), "HOST") == "\xC3\xA9" + std::string(23, 'x'));  // counted as one
+}
+
+TEST_CASE("Browse Hosts' empty list hosts a public lobby and counts down the next search", "[online][online_lobby]") {
+    using namespace online_lobby;
+    using Phase = autopilot::OnlineEntryPhase;
+    Browser browser;
+    browser.state = State::Searching;
+    const auto searching = LobbyScreen(Phase::Connecting, 2, false, 0, -1, browser);
+    REQUIRE(searching.browse);
+    CHECK(searching.browse->searching);
+    CHECK(searching.browse->status == "SEARCHING STEAM WORLDWIDE");
+    CHECK(searching.items.empty());
+    browser.state = State::Browsing;
+    browser.searchInMs = 3200;
+    const auto empty = LobbyScreen(Phase::Connecting, 2, false, 0, -1, browser);
+    REQUIRE(empty.browse);
+    CHECK(empty.browse->status == "NO HOSTS RIGHT NOW");
+    CHECK(empty.browse->statusLine == "Searching again in 4 s");
+    REQUIRE(empty.items.size() == 2);
+    CHECK(empty.items[0].button == "A");
+    CHECK(empty.items[1].button == "Y");
+    // Quick Join with only hosts of another version: nobody to join either.
+    browser.count = 1;
+    browser.rows[0].fit = Fit::OtherVersion;
+    const auto quick = LobbyScreen(Phase::Connecting, 1, false, 0, -1, browser);
+    REQUIRE(quick.browse);
+    CHECK(quick.browse->status == "NO HOSTS RIGHT NOW");
+    // Browse shows them, greyed.
+    const auto browse = LobbyScreen(Phase::Connecting, 2, false, 0, -1, browser);
+    REQUIRE(browse.browse);
+    CHECK(browse.browse->hosts.size() == 1);
+    // The empty list's actions take the mouse where they are drawn.
+    int offset = 0;
+    const auto view = matchui::MenuView(empty, 0, offset, false, 0);
+    const auto panel = intermissionlayout::Make(false, 0, false);
+    const auto status = browselayout::MakeStatus(browselayout::Make(panel), panel, 2);
+    REQUIRE(status.actions.size() == 2);
+    CHECK(matchui::MenuHit(view, empty, status.actions[0].left + 30, status.actions[0].top + 5) == 0);
+    CHECK(matchui::MenuHit(view, empty, status.actions[1].left + 30, status.actions[1].top + 5) == 1);
+    CHECK(matchui::MenuHit(view, empty, status.title.left + 5, status.title.top + 5) == -1);
+}
+
+TEST_CASE("Quick Join shows its pick before it joins, and joining shows the steps", "[online][online_lobby]") {
+    using namespace online_lobby;
+    using Phase = autopilot::OnlineEntryPhase;
+    Browser browser;
+    browser.state = State::Browsing;
+    browser.count = 2;
+    browser.rows[0].name = {'A'};
+    browser.rows[1].name = {'S', 'U', 'P', 'E', 'R'};
+    browser.rows[1].ping = 20;
+    const auto measuring = LobbyScreen(Phase::Connecting, 1, false, 0, -1, browser);
+    REQUIRE(measuring.browse);
+    CHECK(measuring.browse->status == "CHECKING CONNECTIONS");
+    browser.quickRow = 1;
+    browser.quickLeftMs = 1500;
+    const auto picked = LobbyScreen(Phase::Connecting, 1, false, 0, -1, browser);
+    REQUIRE(picked.browse);
+    REQUIRE(picked.browse->hosts.size() == 1);
+    CHECK(picked.browse->hosts[0].name == "SUPER");
+    CHECK(picked.browse->countdown == "JOINING IN 2");
+    CHECK(picked.browse->step == -1);
+    int offset = 0;
+    CHECK(matchui::MenuHit(matchui::MenuView(picked, 0, offset, false, 0), picked, 640, 360) == -1);  // B alone
+    // Joining: the host as it was chosen, CONNECTING then CHECKING ROGUE.
+    browser.state = State::Joining;
+    browser.joining = browser.rows[1];
+    browser.nativeState = 10;
+    auto joining = LobbyScreen(Phase::Connecting, 2, false, 0, -1, browser);
+    REQUIRE(joining.browse);
+    CHECK(joining.header == "JOINING HOST");
+    CHECK(joining.browse->step == 0);
+    browser.nativeState = 81;
+    CHECK(LobbyScreen(Phase::Connecting, 2, false, 0, -1, browser).browse->step == 1);
+    // A join whose row is not known: the waiting card, as before.
+    browser.joining = {};
+    joining = LobbyScreen(Phase::Connecting, 2, false, 0, -1, browser);
+    CHECK_FALSE(joining.browse);
+    CHECK(joining.panel == nativemenu::Panel::Waiting);
+}
+
+TEST_CASE("Browse Hosts' rows and preview take the mouse where they are drawn", "[online][online_lobby]") {
+    using namespace online_lobby;
+    for (int size = 0; size <= 2; ++size) {
+        const auto panel = intermissionlayout::Make(false, size, false);
+        const auto l = browselayout::Make(panel);
+        CHECK(l.rows >= 5);
+        CHECK(l.Row(l.rows - 1).bottom <= l.list.bottom + 0.5f);
+        const auto pv = browselayout::MakePreview(l, panel);
+        CHECK(pv.join.bottom <= l.preview.bottom);
+        CHECK(pv.body.top < pv.join.top);
+        const auto card = browselayout::MakeCard(l, panel);
+        CHECK(card.bust.bottom <= card.steps.top);
+        CHECK(card.Step(2, 3).right <= card.steps.right + 0.5f);
+    }
+    CHECK(browselayout::FirstRow(0, 9, 10, 6) == 4);
+    CHECK(browselayout::FirstRow(4, 0, 10, 6) == 0);
+    CHECK(browselayout::FirstRow(9, 9, 10, 6) == 4);
+    CHECK(browselayout::FirstRow(3, 2, 4, 6) == 0);
+    // A wide picture is cropped at both sides, a tall box keeps the picture's top.
+    const auto wide = browselayout::CoverUV(200, 100, 100, 100);
+    CHECK(wide.left == Catch::Approx(0.25f));
+    CHECK(wide.right == Catch::Approx(0.75f));
+    const auto tall = browselayout::CoverUV(100, 100, 200, 100);
+    CHECK(tall.top == Catch::Approx(0.0f));
+    CHECK(tall.bottom == Catch::Approx(0.5f));
+    // Ten hosts, the cursor on the last shown: its row and the preview's JOIN take it.
+    Browser browser;
+    browser.state = State::Browsing;
+    browser.count = 10;
+    for (int i = 0; i < 10; ++i) browser.rows[static_cast<std::size_t>(i)].ping = 10 * (10 - i);  // the last is the best
+    const auto screen = LobbyScreen(autopilot::OnlineEntryPhase::Connecting, 2, false, 0, -1, browser);
+    REQUIRE(screen.items.size() == 10);
+    CHECK(screen.items[0].key == "host/9");
+    int offset = 0;
+    const auto view = matchui::MenuView(screen, 9, offset, false, 0);
+    CHECK(view.firstListed > 0);
+    const auto panel = intermissionlayout::Make(false, 0, false);
+    const auto l = browselayout::Make(panel);
+    const auto r = l.Row(9 - view.firstListed);
+    CHECK(matchui::MenuHit(view, screen, r.left + 30, r.top + 5) == 9);
+    const auto join = browselayout::MakePreview(l, panel).join;
+    CHECK(matchui::MenuHit(view, screen, join.left + 30, join.top + 5) == 9);
+    CHECK(matchui::MenuHit(view, screen, l.preview.left + 30, l.preview.top + 5) == -1);  // the picture: nothing
+}
+

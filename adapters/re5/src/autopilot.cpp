@@ -136,6 +136,17 @@ DWORD g_browserProgressAt = 0; // protected by g_browserMutex
 std::uint64_t g_listSettledAt = 0;
 std::vector<online_lobby::Listing> g_listings;
 std::uint64_t g_listingsAt = 0;
+// Browse Hosts as the workshop drew it (the user's answers, 2026-12-10). Game menu thread only:
+// - the player moved the cursor in this list (until then it stays on the best connection, B4);
+bool g_browseMoved = false;
+// - Quick Join's pick, shown kQuickShowMs before it joins (q-quick): its native row, its name and when it was picked;
+int g_quickRow = -1;
+std::array<char, 32> g_quickName{};
+std::uint64_t g_quickAt = 0;
+// - the host being joined, its row as it was chosen (q-joining).
+online_lobby::Row g_joiningRow;
+// The empty list's A (q-empty: HOST PUBLIC): the entry is cancelled and the menus host a public lobby (TakeHostPublicRequest).
+std::atomic<bool> g_hostPublicWanted{false};
 std::uint64_t g_shownInviteLobby = 0; // game menu thread only
 // M10 local co-op (Plan::mode, costume2, skip_lobby; SetLobby).
 std::atomic<int> g_mode{0};
@@ -832,8 +843,10 @@ void __fastcall Move26Detour(std::uintptr_t self, void*) {
     const bool emptyList = !invited && filtered && before == 3 && nativeCount == 0;
     online_lobby::PointerRequest pointer;
     bool retrySearch;
+    online_lobby::Browser shown;  // the list as the last frame read it (its rows' facts)
     {
         std::lock_guard lock(g_browserMutex);
+        shown = g_browser;
         if (g_browserPointer.Matches(g_browser) && before == 3 && nativeCount == g_browser.count) {
             pointer = g_browserPointer;
             if (pointer.row >= 0 && pointer.row < nativeCount) {
@@ -843,8 +856,27 @@ void __fastcall Move26Detour(std::uintptr_t self, void*) {
             }
         }
         g_browserPointer = {};
-        retrySearch = g_searchRetry.Due(phase == OnlineEntryPhase::Connecting && emptyList && !(buttons & cancel),
-            g_onlineQuick.load(), (buttons & (confirm | refreshButton)) != 0,
+    }
+    // Browse Hosts as the workshop drew it: the rows this machine can join (B5: another version's are greyed), the order shown.
+    const bool quick = g_onlineQuick.load();
+    const bool listKnown = !invited && filtered && before == 3 && shown.state == online_lobby::State::Browsing && shown.count == nativeCount;
+    int joinable = 0;
+    for (int i = 0; listKnown && i < nativeCount; ++i) joinable += shown.rows[static_cast<std::size_t>(i)].fit == online_lobby::Fit::Joinable ? 1 : 0;
+    const auto rowJoinable = [&](int row) {
+        return !listKnown || row < 0 || row >= nativeCount || shown.rows[static_cast<std::size_t>(row)].fit == online_lobby::Fit::Joinable;
+    };
+    const auto order = listKnown ? online_lobby::DisplayOrder(shown.rows, nativeCount) : std::vector<int>{};
+    // Nobody to join (q-empty): the empty list, or Quick Join's list of other versions only. Its A hosts a public lobby, Y (or
+    // SEARCH NOW) searches again, and the search goes again by itself every 5 s.
+    const bool noneToJoin = emptyList || (quick && listKnown && joinable == 0);
+    if (phase == OnlineEntryPhase::Connecting && noneToJoin && (buttons & confirm) && !(buttons & cancel)) {
+        nativemenu::Sound(nativemenu::SoundKind::Decide, self);
+        RequestHostPublic();
+    }
+    {
+        std::lock_guard lock(g_browserMutex);
+        retrySearch = g_searchRetry.Due(phase == OnlineEntryPhase::Connecting && noneToJoin && !(buttons & cancel), true,
+            (buttons & refreshButton) != 0,
             pointer.revision && pointer.action == online_lobby::PointerAction::Refresh, GetTickCount64());
     }
     if (pointer.revision && pointer.action == online_lobby::PointerAction::Back) CancelOnlineEntry();
@@ -866,10 +898,23 @@ void __fastcall Move26Detour(std::uintptr_t self, void*) {
     } else if (invited && before == 3 && phase != OnlineEntryPhase::Failed) {
         if (g_partyOverlayRequested.exchange(false) || (buttons & DecideMask())) OpenSteamPartyOverlay(0);
     } else if (phase != OnlineEntryPhase::Failed && before == 3 && filtered) {
-        if (pointer.revision && online_lobby::CanSelect(before, filtered, nativeCount, pointer.row)) {
-            if (SafeStore<int>(self + re5::off::kMenuCursor, pointer.row) &&
-                pointer.action == online_lobby::PointerAction::Choose) t_injectBits = DecideMask();
-        } else if (g_onlineQuick.load() && online_lobby::CanSelect(before, filtered, nativeCount, 0) && !(buttons & cancel)) {
+        const bool pointed = pointer.revision && online_lobby::CanSelect(before, filtered, nativeCount, pointer.row);
+        if (pointed) {
+            g_browseMoved = true;
+            if (SafeStore<int>(self + re5::off::kMenuCursor, pointer.row) && pointer.action == online_lobby::PointerAction::Choose) {
+                if (rowJoinable(pointer.row)) t_injectBits = DecideMask();
+                else nativemenu::Sound(nativemenu::SoundKind::Deny, self);  // B5: another version's host
+            }
+        } else if (!quick && listKnown && !order.empty() && !g_browseMoved) {
+            // B4: the cursor starts on the best connection, and stays there while the pings come in until the player moves it.
+            SafeStore<int>(self + re5::off::kMenuCursor, order.front());
+        }
+        // A pressed on a greyed row: RE5's own decide is held back below; the menus' deny says why not.
+        if (!quick && listKnown && (buttons & confirm) && !rowJoinable(ReadOr<int>(self + re5::off::kMenuCursor, -1)))
+            nativemenu::Sound(nativemenu::SoundKind::Deny, self);
+        if (pointed) {
+            // the pointer's row, above
+        } else if (quick && online_lobby::CanSelect(before, filtered, nativeCount, 0) && !(buttons & cancel)) {
             // M11b C3: the host with the lowest ping (Steam's estimate), waiting a few seconds while it is still measured.
             online_lobby::Browser rows;
             {
@@ -879,7 +924,15 @@ void __fastcall Move26Detour(std::uintptr_t self, void*) {
             const bool measuring = online_sessions::PingStillMeasuring() && GetTickCount64() - g_listSettledAt < 6000;
             // (The list as the last frame read it: the frame after the search settles has it.)
             const int pick = rows.count == nativeCount ? online_lobby::QuickJoinRow(rows.rows, rows.count, measuring) : -1;
-            if (pick >= 0 && SafeStore<int>(self + re5::off::kMenuCursor, pick)) {
+            // q-quick: the pick shows kQuickShowMs (its card), then joins; another pick (the list changed) starts again.
+            const auto nowMs = GetTickCount64();
+            if (pick < 0) g_quickRow = -1;
+            else if (pick != g_quickRow || rows.rows[static_cast<std::size_t>(pick)].name != g_quickName) {
+                g_quickRow = pick;
+                g_quickName = rows.rows[static_cast<std::size_t>(pick)].name;
+                g_quickAt = nowMs;
+            }
+            if (pick >= 0 && SafeStore<int>(self + re5::off::kMenuCursor, pick) && nowMs - g_quickAt >= online_lobby::kQuickShowMs) {
                 static std::uint64_t loggedAt = 0;
                 if (GetTickCount64() - loggedAt > 3000) {
                     loggedAt = GetTickCount64();
@@ -894,8 +947,11 @@ void __fastcall Move26Detour(std::uintptr_t self, void*) {
     // Also block native mouse selection when compatible filtering failed.
     if ((invalidResults || (invited && before == 3)) && nativeCount != 0) SafeStore<int>(self + 0x190, 0);
     const bool previousInviteJoin = std::exchange(t_queueInviteJoin, invited && before == 10 && substate == 0);
-    const auto previousBlocked = std::exchange(t_blockBrowserButtons, before == 3 ?
-        refreshButton | (emptyList || invited || !filtered || phase != OnlineEntryPhase::Connecting ? confirm : 0u) : 0u);
+    // RE5's own decide: never on an empty list, a greyed row (B5) or Quick Join's list (its pick joins after its card).
+    const bool holdDecide = emptyList || invited || !filtered || phase != OnlineEntryPhase::Connecting || quick ||
+                            !rowJoinable(ReadOr<int>(self + re5::off::kMenuCursor, -1));
+    const auto previousBlocked = std::exchange(t_blockBrowserButtons, before == 3 ? refreshButton | (holdDecide ? confirm : 0u) : 0u);
+    const int cursorBefore = ReadOr<int>(self + re5::off::kMenuCursor, -1);
     g_origMove26(self);
     t_blockBrowserButtons = previousBlocked;
     t_queueInviteJoin = previousInviteJoin;
@@ -923,9 +979,24 @@ void __fastcall Move26Detour(std::uintptr_t self, void*) {
                     l.ping >= 0 ? (std::to_string(l.ping) + " ms").c_str() : online_sessions::PingStillMeasuring() ? "still measured" : "unknown");
         }
     }
+    // B4: RE5's list steps through its own order; the cursor goes the same way through the order shown (best ping first).
+    if (before == 3 && state == 3 && !quick && listKnown && !pointer.revision) {
+        const int cursorAfter = ReadOr<int>(self + re5::off::kMenuCursor, -1);
+        if (cursorAfter != cursorBefore && cursorBefore >= 0) {
+            g_browseMoved = true;
+            const int want = online_lobby::StepInOrder(order, cursorBefore, cursorAfter);
+            if (want != cursorAfter) SafeStore<int>(self + re5::off::kMenuCursor, want);
+        }
+    }
     if (before == 3 && state == 4) {
-        RM_LOGI("online lobby: %s selected filtered row %d", g_onlineQuick.exchange(false) ? "Quick Join" : "Browse",
-                ReadOr<int>(self + re5::off::kMenuCursor, 0) + 1);
+        const int chosen = ReadOr<int>(self + re5::off::kMenuCursor, 0);
+        if (chosen >= 0 && chosen < online_lobby::kMaxRows && listKnown) g_joiningRow = shown.rows[static_cast<std::size_t>(chosen)];
+        RM_LOGI("online lobby: %s selected filtered row %d", g_onlineQuick.exchange(false) ? "Quick Join" : "Browse", chosen + 1);
+    }
+    if (state <= 3 && before <= 3 && state != 3) {
+        // A new search: the cursor goes to the best connection again, Quick Join picks again.
+        g_browseMoved = false;
+        g_quickRow = -1;
     }
     if (state >= 90 && ReadOr<unsigned char>(self + re5::off::kScreenBack, 0)) CancelOnlineEntry();
     if (state >= 90 && ReadOr<unsigned char>(self + 0x3F, 0)) FailOnlineEntry();
@@ -939,6 +1010,16 @@ void __fastcall Move26Detour(std::uintptr_t self, void*) {
         if (!invited && GetTickCount64() - g_listingsAt >= 1000) {
             g_listings = online_sessions::ListedHosts();
             g_listingsAt = GetTickCount64();
+            const auto greyed = std::count_if(g_listings.begin(), g_listings.end(),
+                                              [](const online_lobby::Listing& x) { return x.fit != online_lobby::Fit::Joinable; });
+            static std::size_t loggedHosts = static_cast<std::size_t>(-1);
+            static std::ptrdiff_t loggedGreyed = -1;
+            if (g_listings.size() != loggedHosts || greyed != loggedGreyed) {
+                loggedHosts = g_listings.size();
+                loggedGreyed = greyed;
+                RM_LOGI("online lobby: %u host(s) listed, %d of another version or other files (greyed, CAN'T JOIN)",
+                        static_cast<unsigned>(loggedHosts), static_cast<int>(greyed));
+            }
         }
         for (int i = 0; i < view.count; ++i) {
             const auto address = self + 0x1A0 + 0x30 * i;
@@ -947,16 +1028,28 @@ void __fastcall Move26Detour(std::uintptr_t self, void*) {
             row.capacity = ReadOr<std::uint8_t>(address + 0x23, 0);
             row.members = ReadOr<std::uint8_t>(address + 0x24, 0);
             if (const int l = invited ? -1 : online_lobby::ListingForRow(row.Text(), view.count, g_listings); l >= 0) {
-                const auto& listing = g_listings[static_cast<std::size_t>(l)];
-                row.stage = listing.stage;
-                row.wear = listing.wear;
-                row.ping = listing.ping;
+                row.Take(g_listings[static_cast<std::size_t>(l)]);
+            } else if (!invited && std::any_of(g_listings.begin(), g_listings.end(),
+                                               [](const online_lobby::Listing& x) { return x.fit != online_lobby::Fit::Joinable; })) {
+                // No listing answers for this row (two hosts of one name) while some host is of another version: not joined.
+                row.fit = online_lobby::Fit::OtherFiles;
             }
+        }
+        if (g_onlineQuick.load() && g_quickRow >= 0 && g_quickRow < view.count && view.rows[static_cast<std::size_t>(g_quickRow)].name == g_quickName) {
+            view.quickRow = g_quickRow;
+            const auto since = GetTickCount64() - g_quickAt;
+            view.quickLeftMs = static_cast<int>(since >= online_lobby::kQuickShowMs ? 0 : online_lobby::kQuickShowMs - since);
         }
     } else if (state == 4 || state == 10 || (state >= 80 && state <= 82)) {
         view.state = online_lobby::State::Joining;
+        if (!invited) view.joining = g_joiningRow;
     }
+    view.nativeState = state;
     std::lock_guard lock(g_browserMutex);
+    if (view.state == online_lobby::State::Browsing && g_searchRetry.automaticAt) {
+        const auto nowMs = GetTickCount64();
+        view.searchInMs = g_searchRetry.automaticAt > nowMs ? static_cast<int>(g_searchRetry.automaticAt - nowMs) : 0;
+    }
     if (!g_browserRevision || view.state != g_browser.state || view.count != g_browser.count || view.rows != g_browser.rows)
         ++g_browserRevision;
     view.revision = g_browserRevision;
@@ -1370,6 +1463,12 @@ void SubmitBrowserPointer(online_lobby::PointerRequest request) {
         (!g_browserPointer.Matches(g_browser) || g_browserPointer.action == online_lobby::PointerAction::Focus))
         g_browserPointer = request;
 }
+void RequestHostPublic() {
+    g_hostPublicWanted = true;
+    RM_LOGI("online lobby: HOST PUBLIC from the empty host list");
+    CancelOnlineEntry();
+}
+bool TakeHostPublicRequest() { return g_hostPublicWanted.exchange(false); }
 void CompleteOnlineBrowser() {
     g_onlineBrowserWanted = false;
     g_onlineQuick = false;

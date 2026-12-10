@@ -2787,6 +2787,23 @@ void ScanModSkins() {
                 }
                 found[s.id] = std::move(redirects);
                 installed.insert(s.id);
+            } else if (s.mod->portrait && s.mod->portrait->entry.empty()) {
+                // Not installed: the outfit's picture still shows wherever the menus name it (Browse Hosts and the Lobby,
+                // Refined, 2026-12-10, the user: "make sure that the portraits are used"), the one shipped in configs\portraits.
+                std::string wantTail = LowerAscii(s.mod->portrait->file);
+                std::replace(wantTail.begin(), wantTail.end(), '/', '\\');
+                const std::string fileName = wantTail.substr(wantTail.find_last_of('\\') == std::string::npos ? 0 : wantTail.find_last_of('\\') + 1);
+                const std::filesystem::path shipped = g->paths.configDir / L"portraits" / std::filesystem::path(fileName);
+                std::error_code there;
+                if (std::filesystem::is_regular_file(shipped, there)) {
+                    portraits::ModPortrait pic;
+                    pic.file = shipped;
+                    if (s.mod->portrait->crop.size() == 4) {
+                        for (int k = 0; k < 4; ++k) pic.crop[static_cast<std::size_t>(k)] = s.mod->portrait->crop[static_cast<std::size_t>(k)];
+                    }
+                    portraits::SetModPortrait(portraitSlot, std::move(pic));
+                    g_modPortraits[s.id] = portraitSlot;
+                }
             }
             g_modMissing[s.id] = missing.empty() ? std::string() : missing.substr(1);
             g_modInGame[s.id] = missing.empty() && inGame;
@@ -5237,6 +5254,77 @@ void DropOnlineContinue() {
     online_sessions::SetRejoinSearch(0);
 }
 
+// HOST PUBLIC (ONLINE CO-OP's row, and Browse Hosts' empty list since 2026-12-10): the public host handed to RE5's flow
+// (nullptr), else why not.
+const char* BeginPublicHost() {
+    g->onlineMenuMode = 3;
+    if (!autopilot::OnlineFlowAvailable() || !online_sessions::RogueDiscoveryAvailable()) return "PUBLIC LOBBY UNAVAILABLE";
+    online_sessions::ClearPrivateHostIntent();
+    host::ArmEarlyOnlineGate(autopilot::OnlineHostStage());
+    autopilot::SetOnlineMercenariesRole(0);
+    RM_LOGI("online menu: public host handed into RE5's Duo lobby flow");
+    return nullptr;
+}
+
+// MODEL MISSING (Browse Hosts and the Lobby, Refined, 2026-12-10, L3 "fallback"): a mod outfit whose mod this PC lacks: the
+// line that says so, and what this PC shows instead (the costume slot's own outfit: its name and bust). nullopt: nothing missing.
+struct MissingModel {
+    std::string line;      // "HUNK (RE2 Remake) needs its mod on this PC"
+    std::string seenName;  // "Chris Redfield (S.T.A.R.S.)"
+    int seenPortrait = -1;
+};
+std::optional<MissingModel> MissingModelOf(const rm::CharacterDef& c, const rm::SkinDef& skin) {
+    if (!skin.mod || !ModMissing(skin.id)) return std::nullopt;
+    MissingModel m;
+    m.line = Plain(c.name) + (c.skins.size() > 1 ? " (" + Plain(skin.name) + ")" : std::string()) + " needs its mod on this PC";
+    const std::int64_t costume = skin.costume_index >= 0 ? skin.costume_index : c.costume_index;
+    const OnlinePick seen = LobbyPickForCostume(*g->content, costume);
+    if (const rm::CharacterDef* sc = g->content->FindCharacter(seen.character)) {
+        const rm::SkinDef* ss = rm::FindSkin(*sc, seen.skin);
+        m.seenName = Plain(sc->name) + (ss != nullptr && sc->skins.size() > 1 ? " (" + Plain(ss->name) + ")" : std::string());
+    }
+    m.seenPortrait = costume >= 0 ? static_cast<int>(costume) : -1;
+    return m;
+}
+
+// Perk ids ("id,id,...", as the lobbies carry them) as the lobby cards show them; an id this content lacks is left out.
+std::vector<nativemenu::LobbyPerk> PerkCards(const std::string& ids) {
+    std::vector<nativemenu::LobbyPerk> out;
+    std::size_t at = 0;
+    while (at < ids.size() && out.size() < 6) {
+        const std::size_t comma = ids.find(',', at);
+        const std::string id = ids.substr(at, comma == std::string::npos ? std::string::npos : comma - at);
+        if (const rm::PerkDef* perk = id.empty() ? nullptr : g->content->FindPerk(id)) {
+            const std::string rarity(rm::RarityName(perk->rarity));
+            out.push_back({Plain(perk->name), perk->icon, Upper(rarity), RarityColour(rarity)});
+        }
+        if (comma == std::string::npos) break;
+        at = comma + 1;
+    }
+    return out;
+}
+
+// A listed host's pick as this machine shows it (Browse Hosts as the workshop drew it, 2026-12-10): the character and outfit by
+// name, its bust (a mod outfit's own picture, shipped or installed), MODEL MISSING with what this PC shows instead, the host's
+// perks. g->mutex held.
+online_lobby::HostLook HostLookOf(const std::string& wear, const std::string& perks) {
+    online_lobby::HostLook look;
+    const auto pick = ParseWear(wear);
+    const rm::CharacterDef* c = pick ? g->content->FindCharacter(pick->character) : nullptr;
+    const rm::SkinDef* skin = c != nullptr ? rm::FindSkin(*c, pick->skin) : nullptr;
+    if (skin != nullptr) {
+        look.character = Plain(c->name);
+        if (c->skins.size() > 1) look.skin = Plain(skin->name);
+        look.portrait = BoardPortrait(pick->character, pick->skin);
+        if (const auto gap = MissingModelOf(*c, *skin)) {
+            look.missing = gap->line;
+            if (!gap->seenName.empty()) look.seenAs = "You'll see " + gap->seenName;
+        }
+    }
+    look.perks = PerkCards(perks);
+    return look;
+}
+
 // The Rogue lobby and a saved run (M11b B9): none; this lobby goes on with this player's saved run (a guest arms it when
 // its host's lobby names that run); or they do not match, and READY waits (another team's run, or a new run when this
 // player chose CONTINUE).
@@ -7325,6 +7413,8 @@ private:
                 {
                     nativemenu::LobbyCard you;
                     you.who = host ? "YOU   HOST" : "YOU";
+                    // L1 "the name is the title" (2026-12-10): the Steam name; one the menus' fonts can't draw is the seat's.
+                    you.name = online_lobby::ShowableName(SteamName(), host ? "HOST" : "PARTNER");
                     you.mine = true;
                     you.ready = ready;
                     you.state = ready ? "READY" : "CHOOSING";
@@ -7350,6 +7440,7 @@ private:
                 {
                     nativemenu::LobbyCard other;
                     other.who = host ? "PARTNER" : "HOST";
+                    other.name = online_lobby::ShowableName(sendlogs::DecodeName(online_sessions::PartnerName()), host ? "PARTNER" : "HOST");
                     // The other player's pick as RE5's lobby holds it for their seat (each pick is worn as it is made and sent
                     // again once both are here: WearLobbyPick); 2026-11-30, the user: "on the deck I couldn't see the selected
                     // character from the host": the guest's HOST card had no character at all.
@@ -7368,7 +7459,23 @@ private:
                             if (skin != nullptr && c->skins.size() > 1) card.skin = Plain(skin->name);
                             card.portrait = BoardPortrait(pick.character, pick.skin);
                             if (card.portrait < 0) card.portrait = costume;
+                            // L3 "fallback" (2026-12-10): a mod outfit this PC lacks shows the slot's own model; the portrait is
+                            // that one, MODEL MISSING says whose mod is missing (L4: only the player who lacks it is told).
+                            if (const auto gap = skin != nullptr ? MissingModelOf(*c, *skin) : std::nullopt) {
+                                card.portrait = gap->seenPortrait >= 0 ? gap->seenPortrait : costume;
+                                card.missing = gap->line;
+                                if (!gap->seenName.empty()) card.seenAs = "Shown as " + gap->seenName;
+                                static std::string loggedGap;
+                                if (loggedGap != gap->line) {
+                                    loggedGap = gap->line;
+                                    RM_LOGI("online lobby: MODEL MISSING on the partner's card: %s (%s)", gap->line.c_str(),
+                                            card.seenAs.c_str());
+                                }
+                            }
                         }
+                        // Their perks (q-perks) and the ping between the two (q-ping), as their game published them.
+                        card.perks = PerkCards(online_sessions::PartnerPerks());
+                        card.ping = online_sessions::PartnerPing();
                     };
                     // The partner check (online_lobby_gate.h, 2026-12-10, the 9 Dec tester logs: a player without the mod was
                     // started with): a partner who said no Rogue hello is refused, and the card says so.
@@ -7391,7 +7498,21 @@ private:
                         showPick(other);
                         other.footnote = "Your partner is choosing a character and perks.";
                     } else {
-                        other.state = "NOT HERE YET";
+                        // q-seat: the empty seat, how long it has waited and how the lobby is listed.
+                        other.empty = true;
+                        other.name.clear();
+                        static std::uint64_t waitLobby = 0;
+                        static double waitFrom = 0.0;
+                        if (const std::uint64_t id = online_sessions::CurrentLobbyId(); id != waitLobby || waitFrom <= 0.0) {
+                            waitLobby = id;
+                            waitFrom = Now();
+                        }
+                        const int waited = std::max(0, static_cast<int>(Now() - waitFrom));
+                        char clock[32];
+                        std::snprintf(clock, sizeof(clock), "WAITING   %d:%02d", waited / 60, waited % 60);
+                        other.waited = clock;
+                        other.listing = rejoinHost ? "FOR YOUR PARTNER ONLY" : invite || online_sessions::RoguePrivateLobbyId() != 0 ? "INVITE ONLY"
+                                                                                                                            : "LISTED WORLDWIDE";
                         other.footnote = invite ? "RB opens Steam to invite a friend." :
                                          rejoinHost ? "Their game finds this lobby and rejoins with one press." :
                                                       "Your partner can join with Browse Hosts or Quick Join.";
@@ -8695,16 +8816,11 @@ private:
                     break;
                 }
                 if (row == 2) {
-                    g->onlineMenuMode = 3;
-                    if (!autopilot::OnlineFlowAvailable() || !online_sessions::RogueDiscoveryAvailable()) {
-                        g->onlineMenuMessage = "PUBLIC LOBBY UNAVAILABLE";
+                    if (const char* why = BeginPublicHost()) {
+                        g->onlineMenuMessage = why;
                         d.outcome = Outcome::Push;
                         d.next = ScreenId::OnlineStatus;
                     } else {
-                        online_sessions::ClearPrivateHostIntent();
-                        host::ArmEarlyOnlineGate(autopilot::OnlineHostStage());
-                        autopilot::SetOnlineMercenariesRole(0);
-                        RM_LOGI("online menu: public host handed into RE5's Duo lobby flow");
                         d.outcome = Outcome::StartNativeMercenaries;
                     }
                     break;
@@ -15915,13 +16031,42 @@ void DriveOnlineWear(double now) {
     static double next = 0.0;
     if (now < next) return;
     next = now + 0.5;
-    std::string wear;
+    std::string wear, perks;
     const auto characters = g->run->Characters();
     if (g->selectedCharacter >= 0 && g->selectedCharacter < static_cast<int>(characters.size())) {
         const auto& c = characters[static_cast<std::size_t>(g->selectedCharacter)];
         if (const rm::SkinAvailability* skin = SelectedSkin(c)) wear = WearText(c.id, skin->id);
+        // The perks go with the pick (the partner's card, a host's Browse Hosts preview; 2026-12-10, q-perks).
+        for (rm::PerkCategory category : kSlotCategories) {
+            if (const rm::PerkDef* perk = g->run->EquippedPerk(c.id, category)) perks += (perks.empty() ? "" : ",") + perk->id;
+        }
     }
-    online_sessions::DriveWear(wear, g->onlineMenuMode >= 1 && g->onlineMenuMode <= 6);
+    const bool active = g->onlineMenuMode >= 1 && g->onlineMenuMode <= 6;
+    online_sessions::DriveWear(wear, perks, active);
+    // The players' Steam names, the lobby cards' titles (L1 "the name is the title"; every build, test builds' logs read them too).
+    online_sessions::DriveNames(sendlogs::EncodeName(SteamName()), active);
+}
+
+// Browse Hosts' empty list (q-empty, 2026-12-10): its HOST PUBLIC left the search; once ONLINE CO-OP is back (in 30 s), the
+// same as that menu's HOST PUBLIC row.
+void DriveHostPublicNext(double now) {
+    static double wantedAt = -1.0;
+    if (autopilot::TakeHostPublicRequest()) wantedAt = now;
+    if (wantedAt < 0.0) return;
+    if (now - wantedAt > 30.0) {
+        wantedAt = -1.0;
+        RM_LOGW("online lobby: HOST PUBLIC not started: ONLINE CO-OP did not come back in 30 s");
+        return;
+    }
+    if (!nativemenu::IsShowing(nativemenu::ScreenId::OnlineCoop) || !nativemenu::MenuAtInput() ||
+        autopilot::OnlineEntryStatus() != autopilot::OnlineEntryPhase::Idle || g->match.inMatch)
+        return;
+    wantedAt = -1.0;
+    if (const char* why = BeginPublicHost()) {
+        g->toasts.Push(std::string("Host Public not started: ") + why);
+        return;
+    }
+    nativemenu::RequestStartNativeMercenaries();
 }
 
 #include "online_lobby_gate.inc"
@@ -30262,6 +30407,7 @@ private:
         nativemenu::OnGameTick();
         autopilot::OnGameTick();
         { ProfileScope p("tick:DriveOnlineRejoin"); DriveOnlineRejoin(now); }  // N5 "press": back to the saved run by itself
+        DriveHostPublicNext(now);  // Browse Hosts' empty list: its HOST PUBLIC (2026-12-10)
         if (g->settings.uiDemo) {
             DriveUiDemo(now);
         } else {
@@ -32051,6 +32197,7 @@ struct RogueLobbyState {
     unsigned lastKeys = 0; // the keyboard's R, F and E last frame (the same)
 };
 RogueLobbyState g_rogueLobby;
+int g_lobbyHeardPartner = -2;  // the partner's state as the lobby's sounds last heard it (-2: a new lobby); game thread
 
 // This player's pick goes on its seat in RE5's lobby as the lobby opens and whenever it changes, not only at READY, so the
 // partner's card shows it (2026-11-30, the user: "on the deck I couldn't see the selected character from the host"); the
@@ -32083,6 +32230,7 @@ void DriveRogueLobby(std::uintptr_t menu) {
         if (g_rogueLobby.stack.empty()) {
             g_rogueLobby.stack.push_back(LobbyLevel{});
             g_rogueLobby.latch = true;
+            g_lobbyHeardPartner = -2;
             RM_LOGI("online lobby: the Rogue lobby is up (host %d)", autopilot::OnlineEntryIsHost() ? 1 : 0);
         }
         level = g_rogueLobby.stack.back();
@@ -32091,6 +32239,16 @@ void DriveRogueLobby(std::uintptr_t menu) {
         pointerBack = std::exchange(g_rogueLobby.pointerBack, false);
     }
     WearLobbyPick();
+    // q-sound (2026-12-10): the host hears its partner come into the lobby and get ready (the menus' decide sound).
+    {
+        int& heard = g_lobbyHeardPartner;
+        const int partner = autopilot::OnlineEntryIsHost() ? autopilot::RogueLobbyPartnerState() : -2;
+        if (heard != -2 && partner != heard && ((heard < 0 && partner >= 0) || (partner == 2 && heard != 2))) {
+            nativemenu::Sound(nativemenu::SoundKind::Decide, menu);
+            RM_LOGI("online lobby: the partner %s (a sound)", partner == 2 ? "is ready" : "came in");
+        }
+        heard = partner;
+    }
     // The model takes g->mutex; the lobby's own lock is never held with it.
     nativemenu::Screen screen = g_menuModel.Build(level.id);
     // N5 "press" (2026-12-10): a rejoin's lobby goes READY by itself once, its own READY as Y presses it (online_rejoin.inc):
@@ -32294,18 +32452,15 @@ bool DrawOnlineLobby() {
         rejoin = RejoinCardNow(Now());
     }
     auto browser = autopilot::GetOnlineBrowser();
+    // Each listed host's pick as this PC shows it (its character and outfit, bust, MODEL MISSING, perks), and the joined host's.
+    online_lobby::HostLooks looks;
     {
-        // M11b C3: each listed host's pick by name, with its bust (a mod outfit's own picture when it is installed here).
         std::lock_guard lock(g->mutex);
         for (int i = 0; i < std::min(browser.count, online_lobby::kMaxRows) && g->content; ++i) {
-            auto& row = browser.rows[static_cast<std::size_t>(i)];
-            const auto pick = ParseWear(row.wear);
-            const rm::CharacterDef* c = pick ? g->content->FindCharacter(pick->character) : nullptr;
-            const rm::SkinDef* skin = c != nullptr ? rm::FindSkin(*c, pick->skin) : nullptr;
-            if (skin == nullptr) continue;
-            row.who = Plain(c->name) + (c->skins.size() > 1 ? " (" + Plain(skin->name) + ")" : std::string());
-            row.portrait = BoardPortrait(pick->character, pick->skin);
+            const auto& row = browser.rows[static_cast<std::size_t>(i)];
+            looks.rows[static_cast<std::size_t>(i)] = HostLookOf(row.wear, row.perks);
         }
+        if (g->content && browser.joining.name[0] != 0) looks.joining = HostLookOf(browser.joining.wear, browser.joining.perks);
     }
     nativemenu::Screen lobbyScreen;
     int lobbyCursor = 0;
@@ -32313,10 +32468,14 @@ bool DrawOnlineLobby() {
     auto screen = rogueLobby ? lobbyScreen :
         online_lobby::LobbyScreen(phase, mode, autopilot::OnlineEntryIsHost(), autopilot::OnlineHostStage(),
                                   autopilot::OnlineRematchStage(), browser, online_sessions::InviteProgress(),
-                                  online_sessions::HostLobbyStage().value_or(-1), rejoin ? &*rejoin : nullptr);
+                                  online_sessions::HostLobbyStage().value_or(-1), rejoin ? &*rejoin : nullptr, &looks);
     // A map change's loading card plays the route vote's draw first (the user's pick C "Slant Split", 2026-11-30).
     if (screen.loading && autopilot::OnlineRematchStage() >= 0) screen.draw = OnlineVoteDrawFor(autopilot::OnlineRematchStage());
-    const bool hosts = !rogueLobby && screen.panel == nativemenu::Panel::Menu;
+    // Browse Hosts' rows (B1): shown best connection first (B4), so the cursor's row is its place in that order.
+    const bool hosts = !rogueLobby && screen.browse && !screen.browse->hosts.empty() && screen.browse->step < 0 &&
+                       screen.browse->countdown.empty();
+    const auto order = online_lobby::DisplayOrder(browser.rows, browser.state == online_lobby::State::Browsing ? browser.count : 0);
+    const int shownCursor = online_lobby::DisplayPosition(order, browser.cursor);
     const bool browsing = phase == OnlineEntryPhase::Connecting && (mode == 1 || mode == 2) &&
                           browser.state == online_lobby::State::Browsing;
     if (lastPhase != phase || listRevision != browser.revision) offset = 0;
@@ -32331,17 +32490,21 @@ bool DrawOnlineLobby() {
     } else if (mouse.rightPresses && phase != OnlineEntryPhase::Starting && phase != OnlineEntryPhase::Returning) {
         if (browsing) autopilot::SubmitBrowserPointer({browser.revision, online_lobby::PointerAction::Back});
         else autopilot::CancelOnlineEntry();
-    } else if (mouse.valid && mouse.wheelSteps && hosts && browser.count > 0) {
-        const int row = std::clamp(browser.cursor - mouse.wheelSteps, 0, browser.count - 1);
-        autopilot::SubmitBrowserPointer({browser.revision, online_lobby::PointerAction::Focus, row});
+    } else if (mouse.valid && mouse.wheelSteps && hosts && !order.empty()) {
+        const int at = std::clamp(shownCursor - mouse.wheelSteps, 0, static_cast<int>(order.size()) - 1);
+        autopilot::SubmitBrowserPointer({browser.revision, online_lobby::PointerAction::Focus, order[static_cast<std::size_t>(at)]});
     } else if (mouse.valid && displayed && phase == lastPhase && (!browsing || listRevision == browser.revision)) {
         const int row = matchui::MenuHit(*displayed, screen, mouse.x, mouse.y);
         if (row >= 0 && (mouse.leftPresses || mouse.moved)) {
             const auto& key = screen.items[row].key;
-            if (hosts) autopilot::SubmitBrowserPointer({browser.revision, mouse.leftPresses ? online_lobby::PointerAction::Choose :
-                                                                                             online_lobby::PointerAction::Focus, row});
-            else if (mouse.leftPresses) {
+            if (hosts && key.rfind("host/", 0) == 0) {
+                // A host's row (or its preview's JOIN): its native row.
+                const int native = std::atoi(key.c_str() + 5);
+                autopilot::SubmitBrowserPointer({browser.revision, mouse.leftPresses ? online_lobby::PointerAction::Choose :
+                                                                                       online_lobby::PointerAction::Focus, native});
+            } else if (mouse.leftPresses) {
                 if (key == "refresh") autopilot::SubmitBrowserPointer({browser.revision, online_lobby::PointerAction::Refresh});
+                else if (key == "hostpublic") autopilot::RequestHostPublic();
                 else if (key == "rejoin") autopilot::SubmitBrowserPointer({browser.revision, online_lobby::PointerAction::Choose, 0});
                 else if (key == "friends" || key == "invite") autopilot::RequestPartyOverlay();
                 else if (key == "back") autopilot::CancelOnlineEntry();
@@ -32351,7 +32514,7 @@ bool DrawOnlineLobby() {
     const auto* viewport = ImGui::GetMainViewport();
     ImGui::GetBackgroundDrawList()->AddRectFilled(viewport->Pos, ImVec2(viewport->Pos.x + viewport->Size.x,
                                                  viewport->Pos.y + viewport->Size.y), IM_COL32(8, 10, 9, 255));
-    displayed = matchui::MenuView(screen, hosts ? browser.cursor : rogueLobby ? lobbyCursor : 0, offset, false, matchui::MenuTextSize());
+    displayed = matchui::MenuView(screen, hosts ? shownCursor : rogueLobby ? lobbyCursor : 0, offset, false, matchui::MenuTextSize());
     if (phase != OnlineEntryPhase::Starting && phase != OnlineEntryPhase::Returning) displayed->backAction = "Cancel";
     matchui::ObserveDevice(-2, true);
     matchui::ApplyControlHints(*displayed);  // pad glyphs or keyboard keys, as the player uses now (2026-11-29)

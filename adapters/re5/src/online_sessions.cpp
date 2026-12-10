@@ -80,6 +80,14 @@ std::string g_inviteTag;
 std::map<std::string, std::string> g_inviteValues;
 
 constexpr char kLobbyKey[] = "RogueMercenariesBuild";
+// Browse Hosts as the workshop drew it (the user's answers, 2026-12-10, B5 "grey"): every Rogue lobby open to a search says
+// "1" here, whatever its version, so a search lists a host of another version too and its row says why it cannot be joined
+// (its build value, above, against this machine's). A rejoin's lobby says nothing: its partner's search finds it alone.
+constexpr char kLobbyListedKey[] = "RogueMercenariesListed";
+// Each player's perks ("id,id,..."; q-perks, f-perks): the player's lobby member data, the host's in the lobby's data too.
+constexpr char kLobbyPerksKey[] = "RogueMercenariesPerks";
+constexpr std::size_t kPerksLimit = 400;
+constexpr std::size_t kBuildLimit = 220;  // two versions in hex and a SHA-256 (and a rejoin's run)
 constexpr std::uintptr_t kSteamMatchmakingImport = 0x00F4A46C;
 constexpr std::uintptr_t kLobbyId = 0x131E8, kSteamResult = 0x141BC;
 using MatchmakingAccessor = std::uintptr_t(__cdecl*)();
@@ -136,7 +144,9 @@ bool FilterRogueSearch() {
     const auto methods = ReadOr<std::uintptr_t>(matchmaking, 0);
     const auto filter = ReadOr<FilterFn>(methods + 0x14, nullptr);
     if (!filter || tag.empty()) return false;
-    filter(matchmaking, kLobbyKey, tag.c_str(), 0); // k_ELobbyComparisonEqual
+    // Every Rogue lobby, of any version (B5 "grey": the others are listed greyed and cannot be joined, online_lobby::FitOf).
+    if (rejoin) filter(matchmaking, kLobbyKey, tag.c_str(), 0);  // k_ELobbyComparisonEqual
+    else filter(matchmaking, kLobbyListedKey, "1", 0);
     if (rejoin) RM_LOGI("online rejoin: searching Steam for the saved run %llu's lobby only", static_cast<unsigned long long>(rejoin));
     return true;
 }
@@ -318,6 +328,11 @@ bool CallPingFromText(void* utils, const char* text, PingLocation* out) {
 std::mutex g_wearMutex;
 std::string g_localWear;            // this player's pick (g_wearMutex)
 std::string g_partnerWear;          // the other player's as last read (g_wearMutex)
+std::string g_localPerks;           // this player's perk ids (g_wearMutex)
+std::string g_partnerPerks;         // the other player's as last read (g_wearMutex)
+int g_partnerPing = -1;             // Steam's estimate to the other player in ms (g_wearMutex; -1 not known)
+std::string g_perksPublished;
+bool g_memberPingPublished = false;
 std::uint64_t g_wearLobby = 0;      // the lobby the pick and place were last published in
 std::string g_wearPublished;
 bool g_pingPublished = false;
@@ -418,19 +433,22 @@ bool AdvertiseRogueLobby(std::uint64_t lobby) {
     const auto methods = ReadOr<std::uintptr_t>(matchmaking, 0);
     const auto set = ReadOr<SetLobbyDataFn>(methods + 0x50, nullptr);
     if (!set || !lobby || tag.empty() || !set(matchmaking, lobby, kLobbyKey, tag.c_str())) return false;
+    if (!rejoin && !set(matchmaking, lobby, kLobbyListedKey, "1")) RM_LOGW("online lobby: the lobby could not be listed for searches");
     if (rejoin)
         RM_LOGI("online rejoin: this lobby goes on with the saved run %llu for the partner's rejoin search only",
                 static_cast<unsigned long long>(rejoin));
     {
         // The host's pick and place, for a searching guest's Browse Hosts (DriveWear keeps them current).
-        std::string wear, place;
+        std::string wear, place, perks;
         {
             std::lock_guard lock(g_wearMutex);
             wear = g_localWear;
             place = g_localPing;
+            perks = g_localPerks;
         }
         if (!wear.empty()) set(matchmaking, lobby, kLobbyWearKey, wear.c_str());
         if (!place.empty()) set(matchmaking, lobby, kLobbyPingKey, place.c_str());
+        if (!perks.empty()) set(matchmaking, lobby, kLobbyPerksKey, perks.c_str());
     }
     const std::string map = std::to_string(autopilot::OnlineHostStage());
     if (!set(matchmaking, lobby, kLobbyMapKey, map.c_str())) RM_LOGW("online lobby: the arena could not be published (%s)", map.c_str());
@@ -1062,10 +1080,11 @@ std::optional<int> HostLobbyBossProbe() {
     return stage ? std::optional<int>(static_cast<int>(*stage)) : std::nullopt;
 }
 
-void DriveWear(const std::string& localWear, bool active) {
+void DriveWear(const std::string& localWear, const std::string& localPerks, bool active) {
     {
         std::lock_guard lock(g_wearMutex);
         g_localWear = localWear;
+        g_localPerks = localPerks.size() <= kPerksLimit ? localPerks : std::string();
     }
     if (!active) g_joinedLobby = 0;  // the online menus are left, and that flow's lobby with them
     if (!active || !g_discoveryLayout.load()) return;
@@ -1089,8 +1108,25 @@ void DriveWear(const std::string& localWear, bool active) {
         g_wearLobby = lobby;
         g_wearPublished.clear();
         g_pingPublished = false;
+        g_perksPublished = "-";
+        g_memberPingPublished = false;
         std::lock_guard lock(g_wearMutex);
         g_partnerWear.clear();
+        g_partnerPerks.clear();
+        g_partnerPing = -1;
+    }
+    // This player's perks (q-perks; a host's in its listing too, f-perks), once each change.
+    if (const std::string perks = localPerks.size() <= kPerksLimit ? localPerks : std::string(); perks != g_perksPublished) {
+        setMember(matchmaking, lobby, kLobbyPerksKey, perks.c_str());
+        if (role == 0) setLobby(matchmaking, lobby, kLobbyPerksKey, perks.c_str());
+        g_perksPublished = perks;
+        RM_LOGI("online lobby: this player's perks published (%s)", perks.empty() ? "none" : perks.c_str());
+    }
+    // A guest's place on the relay network in its member data, so the host's card shows the ping between the two (q-ping).
+    if (role == 1 && !place.empty() && !g_memberPingPublished) {
+        setMember(matchmaking, lobby, kLobbyPingKey, place.c_str());
+        g_memberPingPublished = true;
+        RM_LOGI("online lobby: this guest's place on Steam's relay network published (the host's ping estimate)");
     }
     if (!localWear.empty() && localWear != g_wearPublished) {
         setMember(matchmaking, lobby, kLobbyWearKey, localWear.c_str());
@@ -1144,6 +1180,34 @@ void DriveWear(const std::string& localWear, bool active) {
                     members < 2 ? " (no guest in it yet)" : partner.empty() ? " (no pick from the guest yet)" : "");
         }
     }
+    // The other player's perks and the ping between the two: a guest reads the host's (its listing, else its member data), a host
+    // the guest's member data.
+    if (role == 0 || role == 1) {
+        std::uint64_t other = role == 1 ? owner : 0;
+        if (role == 0 && owner) {
+            const int members = std::clamp(memberCount(matchmaking, lobby), 0, 8);
+            for (int i = 0; i < members && !other; ++i) {
+                std::uint64_t member = 0;
+                memberAt(matchmaking, &member, lobby, i);
+                if (member && member != owner) other = member;
+            }
+        }
+        if (other) {
+            std::string perks = ReadSteamText(reinterpret_cast<std::uintptr_t>(getMember(matchmaking, lobby, other, kLobbyPerksKey)), kPerksLimit);
+            if (perks.empty() && role == 1) perks = ReadLobbyText(lobby, kLobbyPerksKey, kPerksLimit);
+            std::string theirPlace = role == 1 ? ReadLobbyText(lobby, kLobbyPingKey, kPingLimit) : std::string();
+            if (theirPlace.empty())
+                theirPlace = ReadSteamText(reinterpret_cast<std::uintptr_t>(getMember(matchmaking, lobby, other, kLobbyPingKey)), kPingLimit);
+            const int ms = EstimatePing(theirPlace);
+            std::lock_guard lock(g_wearMutex);
+            if (perks != g_partnerPerks) {
+                g_partnerPerks = perks;
+                RM_LOGI("online lobby: the partner's perks %s", perks.empty() ? "none" : perks.c_str());
+            }
+            if (ms >= 0 && g_partnerPing < 0) RM_LOGI("online lobby: the ping to the partner is %d ms (Steam's estimate)", ms);
+            if (ms >= 0) g_partnerPing = ms;
+        }
+    }
     if (role < 0 || partner.empty()) return;  // keep the last known through the arena's start and its replays
     std::lock_guard lock(g_wearMutex);
     if (partner != g_partnerWear) {
@@ -1157,12 +1221,24 @@ std::string PartnerWear() {
     return g_partnerWear;
 }
 
+std::string PartnerPerks() {
+    std::lock_guard lock(g_wearMutex);
+    return g_partnerPerks;
+}
+
+int PartnerPing() {
+    std::lock_guard lock(g_wearMutex);
+    return g_partnerPing;
+}
+
 std::vector<online_lobby::Listing> ListedHosts() {
     std::vector<online_lobby::Listing> out;
     const auto matchmaking = g_discoveryLayout.load() ? Matchmaking() : 0;
     const auto methods = matchmaking ? ReadOr<std::uintptr_t>(matchmaking, 0) : 0;
     const auto lobbyAt = methods ? ReadOr<GetLobbyByIndexFn>(methods + 0x30, nullptr) : nullptr;
     if (!lobbyAt) return out;
+    // The build value this search asked for (a rejoin's is its run's own): a host's that differs is another version or files.
+    const std::string ours = online_rejoin::RejoinTag(DiscoveryTag(), g_rejoinSearch.load());
     for (int i = 0; i < 32; ++i) {
         std::uint64_t lobby = 0;
         lobbyAt(matchmaking, &lobby, i);
@@ -1173,6 +1249,16 @@ std::vector<online_lobby::Listing> ListedHosts() {
             listing.stage = static_cast<int>(*stage);
         listing.wear = ReadLobbyText(lobby, kLobbyWearKey, kWearLimit);
         listing.ping = EstimatePing(ReadLobbyText(lobby, kLobbyPingKey, kPingLimit));
+        const std::string build = ReadLobbyText(lobby, kLobbyKey, kBuildLimit);
+        listing.fit = online_lobby::FitOf(build, ours);
+        if (listing.fit == online_lobby::Fit::OtherVersion) listing.version = online_lobby::TagVersion(build);
+        if (const auto arenas = Digits(ReadLobbyDigits(lobby, kLobbyArenasKey), 2)) listing.arenas = static_cast<int>(*arenas);
+        if (const auto level = Digits(ReadLobbyDigits(lobby, kLobbyAscensionKey), 2)) listing.ascension = static_cast<int>(*level);
+        if (const auto run = Digits(ReadLobbyDigits(lobby, kLobbyContinueKey), 20); run && *run) {
+            const auto arena = Digits(ReadLobbyDigits(lobby, kLobbyContinueArenaKey), 3);
+            listing.savedArena = arena && *arena ? static_cast<int>(*arena) : 1;
+        }
+        listing.perks = ReadLobbyText(lobby, kLobbyPerksKey, kPerksLimit);
         out.push_back(std::move(listing));
     }
     return out;

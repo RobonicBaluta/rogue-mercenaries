@@ -1,5 +1,10 @@
 #pragma once
 
+#include <algorithm>
+#include <array>
+#include <memory>
+#include <string>
+
 #include "native_menu.h"
 #include "online_lobby_browser.h"
 #include "online_lobby_input.h"
@@ -9,11 +14,60 @@
 
 namespace rmre5::online_lobby {
 
+// What this machine makes of a listed host's pick (the menus fill it from the content: mod.cpp HostLookOf).
+struct HostLook {
+    std::string character, skin;  // "HUNK", "RE2 Remake" (empty: not known here)
+    int portrait = -1;            // its bust: what this PC shows (the slot's own when the mod is missing here)
+    std::string missing, seenAs;  // MODEL MISSING's line and what is shown instead (empty: none)
+    std::vector<nativemenu::LobbyPerk> perks;
+};
+struct HostLooks {
+    std::array<HostLook, kMaxRows> rows;  // by native row
+    HostLook joining;                     // Browser::joining's
+};
+
+// One host as Browse Hosts shows it.
+inline nativemenu::BrowseHost BrowseHostOf(const Row& r, int index, const HostLook* look) {
+    nativemenu::BrowseHost h;
+    h.name = r.DisplayName(index);
+    if (look) {
+        h.character = look->character;
+        h.skin = look->skin;
+        h.portrait = look->portrait;
+        h.missing = look->missing;
+        h.seenAs = look->seenAs;
+        h.perks = look->perks;
+    }
+    if (online_maps::Supported(r.stage)) {
+        h.stage = r.stage;
+        h.arena = online_maps::Name(r.stage);
+    }
+    h.run = RunLabel(r.arenas);
+    h.ascension = r.ascension;
+    h.savedArena = r.savedArena;
+    h.ping = r.ping;
+    h.blocked = FitLabel(r.fit, r.version);
+    return h;
+}
+
+// The joining card's screen: the host (as it was chosen) big, the steps (q-joining); Quick Join's pick before it joins
+// counts down (q-quick).
+inline void JoiningCard(nativemenu::Screen& screen, const Row& row, int index, const HostLook* look, int step, std::string countdown) {
+    auto browse = std::make_shared<nativemenu::Browse>();
+    browse->hosts.push_back(BrowseHostOf(row, index, look));
+    browse->step = step;
+    browse->countdown = std::move(countdown);
+    screen.panel = nativemenu::Panel::Menu;
+    screen.browse = std::move(browse);
+}
+
 // `rejoin`: a one-press rejoin under way on this machine (online_rejoin.h), its card's facts; null for every other entry.
+// `looks`: each listed host's pick as this machine shows it (null: names only).
 inline nativemenu::Screen LobbyScreen(autopilot::OnlineEntryPhase phase, int mode, bool host, int selectedStage,
                                       int rematchStage, const Browser& browser,
                                       online_sessions::InviteStatus invite = online_sessions::InviteStatus::Waiting,
-                                      int lobbyStage = -1, const online_rejoin::Card* rejoin = nullptr) {
+                                      int lobbyStage = -1, const online_rejoin::Card* rejoin = nullptr,
+                                      const HostLooks* looks = nullptr) {
     using Phase = autopilot::OnlineEntryPhase;
     using InviteStatus = online_sessions::InviteStatus;
     nativemenu::Screen screen;
@@ -65,34 +119,60 @@ inline nativemenu::Screen LobbyScreen(autopilot::OnlineEntryPhase phase, int mod
             } else if (browser.state == State::Joining) {
                 screen.header = "JOINING HOST";
                 screen.empty_help = "Connecting to the selected Rogue lobby.";
+                // q-joining: the host's card with the steps, when the row it chose is known.
+                if (browser.joining.name[0] != '\0')
+                    JoiningCard(screen, browser.joining, 0, looks ? &looks->joining : nullptr, JoinStep(browser.nativeState), {});
             } else {
                 screen.header = mode == 1 ? "QUICK JOIN" : "BROWSE HOSTS";
-                if (browser.state != State::Browsing) screen.empty_help = "Searching Steam worldwide for compatible Rogue lobbies.";
-                else if (browser.count == 0) {
-                    action("refresh", "SEARCH AGAIN", mode == 1 ? "No open lobbies yet. Quick Join also retries automatically."
-                                                                : "No open lobbies found. Your partner can choose Host Public.");
-                } else if (mode == 1) screen.empty_help = "Joining the host with the best connection.";
-                else {
-                    // M11b C3: each host's arena (its picture on the row), character (its bust with the cursor here) and
-                    // Steam's ping estimate, as its lobby published them.
-                    screen.panel = nativemenu::Panel::Menu;
-                    for (int i = 0; i < std::min(browser.count, kMaxRows); ++i) {
-                        const auto& hostRow = browser.rows[i];
-                        std::string about;
-                        const auto add = [&about](const std::string& part) { about += (about.empty() ? "" : ",   ") + part; };
-                        if (!hostRow.who.empty()) add(hostRow.who);
-                        if (online_maps::Supported(hostRow.stage)) add(online_maps::Name(hostRow.stage));
-                        if (hostRow.ping >= 0) add("ping " + std::to_string(hostRow.ping) + " ms");
-                        action("host/" + std::to_string(i), hostRow.DisplayName(i),
-                               about.empty() ? "Join this host's Rogue run." : about + "\nJoin this host's Rogue run.");
+                auto browse = std::make_shared<nativemenu::Browse>();
+                screen.panel = nativemenu::Panel::Menu;
+                const int count = browser.state == State::Browsing ? std::clamp(browser.count, 0, kMaxRows) : 0;
+                int joinable = 0;
+                for (int i = 0; i < count; ++i) joinable += browser.rows[static_cast<std::size_t>(i)].fit == Fit::Joinable ? 1 : 0;
+                if (browser.state != State::Browsing) {
+                    browse->status = "SEARCHING STEAM WORLDWIDE";
+                    browse->statusLine = "Looking for Rogue lobbies.";
+                    browse->searching = true;
+                } else if (mode == 1 && browser.quickRow >= 0 && browser.quickRow < count) {
+                    // q-quick: the host it picked, a moment before it joins (B cancels).
+                    const int seconds = std::max(1, (browser.quickLeftMs + 999) / 1000);
+                    JoiningCard(screen, browser.rows[static_cast<std::size_t>(browser.quickRow)], browser.quickRow,
+                                looks ? &looks->rows[static_cast<std::size_t>(browser.quickRow)] : nullptr, -1,
+                                "JOINING IN " + std::to_string(seconds));
+                    screen.header = "QUICK JOIN";
+                    break;
+                } else if ((mode == 1 && joinable == 0) || count == 0) {
+                    // q-empty: nobody to join yet; A hosts a public lobby, the search goes again by itself.
+                    browse->status = "NO HOSTS RIGHT NOW";
+                    browse->statusLine = browser.searchInMs >= 0
+                                             ? "Searching again in " + std::to_string(std::max(1, (browser.searchInMs + 999) / 1000)) + " s"
+                                             : "Searching again";
+                    action("hostpublic", "HOST PUBLIC", "Open your own public lobby: your partner finds it in Browse Hosts.");
+                    screen.items.back().button = "A";
+                    action("refresh", "SEARCH NOW", "Search Steam for Rogue lobbies again.");
+                    screen.items.back().button = "Y";
+                } else if (mode == 1) {
+                    browse->status = "CHECKING CONNECTIONS";
+                    browse->statusLine = "Picking the host with the best connection.";
+                    browse->searching = true;
+                } else {
+                    // B1 "list": each host, best connection first (B4), other versions greyed (B5).
+                    for (const int i : DisplayOrder(browser.rows, count)) {
+                        const auto& hostRow = browser.rows[static_cast<std::size_t>(i)];
+                        browse->hosts.push_back(BrowseHostOf(hostRow, i, looks ? &looks->rows[static_cast<std::size_t>(i)] : nullptr));
+                        const auto& h = browse->hosts.back();
+                        action("host/" + std::to_string(i), h.name, h.blocked.empty() ? "Join this host's Rogue run." :
+                               "Both players need the same Rogue version and files.");
                         auto& item = screen.items.back();
-                        if (online_maps::Supported(hostRow.stage)) item.stage = hostRow.stage;
-                        item.portrait = hostRow.portrait;
-                        if (hostRow.ping >= 0) item.detail = std::to_string(hostRow.ping) + " ms";
-                        else if (hostRow.capacity && hostRow.members <= hostRow.capacity)
-                            item.detail = std::to_string(hostRow.members) + " / " + std::to_string(hostRow.capacity);
+                        item.stage = h.stage;
+                        item.portrait = h.portrait;
+                        item.locked = !h.blocked.empty();
+                        if (h.ping >= 0) item.detail = std::to_string(h.ping) + " ms";
                     }
+                    screen.owner = std::to_string(count) + (count == 1 ? " HOST" : " HOSTS") + "   BEST PING FIRST";
+                    screen.chooseWord = "Join";
                 }
+                screen.browse = std::move(browse);
             }
             break;
         case Phase::ChoosingStage:

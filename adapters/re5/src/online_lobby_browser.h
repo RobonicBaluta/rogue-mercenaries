@@ -4,6 +4,7 @@
 #include <array>
 #include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace rmre5::online_lobby {
@@ -16,11 +17,22 @@ constexpr int kMaxRows = 10;
 // for a Rogue search (the Deck's browse that day: every row "level 0 value 0.000", the session manager's records 0), so the
 // host publishes its arena, its pick and its place on Steam's relay network with its lobby (online_sessions.cpp), and the
 // guest estimates the ping from there without a packet sent.
+// Browse Hosts as the workshop drew it (the user's answers, 2026-12-10): whether this machine can join a listed host. The
+// search lists every Rogue lobby (online_sessions' "RogueMercenariesListed"), so a host of another version or other files shows,
+// greyed, with why (B5 "grey"): "VERSION 0.3.7d · CAN'T JOIN", "OTHER FILES · CAN'T JOIN".
+enum class Fit : std::uint8_t { Joinable, OtherVersion, OtherFiles };
+
 struct Listing {
     std::string name;   // RE5's own lobby value "Name": the text of the host's row
     int stage = -1;     // the host's starting arena (online_maps key)
     std::string wear;   // the host's pick, "character/skin"
     int ping = -1;      // Steam's estimate from this machine in ms (-1 unknown)
+    Fit fit = Fit::Joinable;
+    std::string version;  // the host's Rogue version when it is another (Fit::OtherVersion)
+    int arenas = -1;      // the host's run length in arenas (0 endless, -1 not said)
+    int ascension = 0;    // the host's Ascension level (0 none)
+    int savedArena = 0;   // the arena the host's saved run goes on at (0: a new run)
+    std::string perks;    // the host's perk ids, comma separated
     bool operator==(const Listing&) const = default;
 };
 
@@ -32,9 +44,12 @@ struct Row {
     int stage = -1;
     std::string wear;
     int ping = -1;
-    // Filled by the menus for display only (the character's name and skin, its bust).
-    std::string who;
-    int portrait = -1;
+    Fit fit = Fit::Joinable;
+    std::string version;
+    int arenas = -1;
+    int ascension = 0;
+    int savedArena = 0;
+    std::string perks;
     bool operator==(const Row&) const = default;
 
     std::string Text() const { return std::string(name.begin(), std::find(name.begin(), name.end(), '\0')); }
@@ -48,7 +63,142 @@ struct Row {
             return "Rogue lobby " + std::to_string(index + 1);
         return result;
     }
+
+    // The row's facts from its listing (none found: a row no listing answers for keeps its own).
+    void Take(const Listing& l) {
+        stage = l.stage;
+        wear = l.wear;
+        ping = l.ping;
+        fit = l.fit;
+        version = l.version;
+        arenas = l.arenas;
+        ascension = l.ascension;
+        savedArena = l.savedArena;
+        perks = l.perks;
+    }
 };
+
+// The Rogue version a build value names (online_handshake_codec.h LobbyCompatibilityTag: the version's bytes in hex, then
+// '-'); empty when it is not one.
+inline std::string TagVersion(const std::string& tag) {
+    const auto dash = tag.find('-');
+    if (dash == std::string::npos || dash == 0 || dash % 2 != 0 || dash > 64) return {};
+    const auto hex = [](char c) -> int {
+        if (c >= '0' && c <= '9') return c - '0';
+        if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+        return -1;
+    };
+    std::string version;
+    for (std::size_t i = 0; i < dash; i += 2) {
+        const int hi = hex(tag[i]), lo = hex(tag[i + 1]);
+        if (hi < 0 || lo < 0) return {};
+        const char c = static_cast<char>(hi * 16 + lo);
+        if (c < 0x21 || c > 0x7E) return {};
+        version.push_back(c);
+    }
+    return version;
+}
+
+// A listed host against this machine's build value: the same value joins; another version, or the same version with other
+// gameplay files or another adapter (a test build), does not. A host that published no value (or one not read) is taken as
+// joinable here: the lobby's own Rogue check still stands after the join.
+inline Fit FitOf(const std::string& theirs, const std::string& ours) {
+    if (theirs.empty() || ours.empty() || theirs == ours) return Fit::Joinable;
+    const std::string a = TagVersion(theirs), b = TagVersion(ours);
+    return !a.empty() && !b.empty() && a != b ? Fit::OtherVersion : Fit::OtherFiles;
+}
+
+// The greyed row's words (B5 "grey").
+inline std::string FitLabel(Fit fit, const std::string& version) {
+    switch (fit) {
+        case Fit::Joinable: return {};
+        case Fit::OtherVersion: return version.empty() ? "OTHER VERSION   CAN'T JOIN" : "VERSION " + version + "   CAN'T JOIN";
+        case Fit::OtherFiles: return "OTHER FILES   CAN'T JOIN";
+    }
+    return {};
+}
+
+// The ping's bars (B3 "bars and the number"): 4 under 80 ms, 3 under 150, 2 under 250, else 1; 0 not known.
+inline int PingBars(int ms) {
+    if (ms < 0) return 0;
+    return ms < 80 ? 4 : ms < 150 ? 3 : ms < 250 ? 2 : 1;
+}
+
+// A run's length as the rows say it: "ENDLESS", "SHORT   4 ARENAS", "8 ARENAS"; empty when the host did not say.
+inline std::string RunLabel(int arenas) {
+    if (arenas < 0) return {};
+    if (arenas == 0) return "ENDLESS";
+    return (arenas == 4 ? std::string("SHORT   ") : std::string()) + std::to_string(arenas) + " ARENAS";
+}
+
+// The rows in the order Browse Hosts shows them (B4 "best connection first"): those that can be joined by ping, lowest first
+// and unknown last, then the greyed ones; equals keep RE5's own order. Each entry is a native row.
+inline std::vector<int> DisplayOrder(const std::array<Row, kMaxRows>& rows, int count) {
+    count = std::clamp(count, 0, kMaxRows);
+    std::vector<int> order;
+    for (int i = 0; i < count; ++i) order.push_back(i);
+    const auto rank = [&rows](int i) {
+        const Row& r = rows[static_cast<std::size_t>(i)];
+        const int group = r.fit == Fit::Joinable ? (r.ping >= 0 ? 0 : 1) : 2;
+        return std::make_pair(group, group == 0 ? r.ping : 0);
+    };
+    std::stable_sort(order.begin(), order.end(), [&rank](int a, int b) { return rank(a) < rank(b); });
+    return order;
+}
+
+// Where native row `row` stands in `order` (0 when it is not in it).
+inline int DisplayPosition(const std::vector<int>& order, int row) {
+    const auto it = std::find(order.begin(), order.end(), row);
+    return it == order.end() ? 0 : static_cast<int>(it - order.begin());
+}
+
+// The native row the cursor moves to when RE5's own list stepped it from `from` to `to` (its order, wrapping), stepped the
+// same way through `order` instead; `from` when it did not move.
+inline int StepInOrder(const std::vector<int>& order, int from, int to) {
+    const int n = static_cast<int>(order.size());
+    if (n < 2 || from == to || from < 0 || to < 0 || from >= n || to >= n) return to >= 0 && to < n ? to : from;
+    const int dir = to == (from + 1) % n ? 1 : -1;
+    const int at = DisplayPosition(order, from);
+    return order[static_cast<std::size_t>((at + dir + n) % n)];
+}
+
+// A player's Steam name as the lobby shows it: trimmed, at most 24 characters, kept only when the menus' fonts draw every
+// character (printable ASCII and Latin-1, as UTF-8); else `fallback` ("HOST", "PARTNER"), as the leaderboards do.
+inline std::string ShowableName(const std::string& name, const std::string& fallback) {
+    std::string out;
+    for (std::size_t i = 0; i < name.size();) {
+        const auto c = static_cast<unsigned char>(name[i]);
+        if (c >= 0x20 && c <= 0x7E) {
+            out.push_back(static_cast<char>(c));
+            ++i;
+        } else if ((c == 0xC2 || c == 0xC3) && i + 1 < name.size() && (static_cast<unsigned char>(name[i + 1]) & 0xC0) == 0x80 &&
+                   (c == 0xC3 || static_cast<unsigned char>(name[i + 1]) >= 0xA0)) {
+            out.append(name, i, 2);  // U+00A0..U+00FF
+            i += 2;
+        } else {
+            return fallback;
+        }
+    }
+    const auto first = out.find_first_not_of(' ');
+    if (first == std::string::npos) return fallback;
+    out = out.substr(first, out.find_last_not_of(' ') - first + 1);
+    // At most 24 characters (a two-byte one counts once).
+    std::string cut;
+    std::size_t n = 0;
+    for (std::size_t i = 0; i < out.size() && n < 24; ++n) {
+        const std::size_t len = (static_cast<unsigned char>(out[i]) & 0x80) ? 2 : 1;
+        cut.append(out, i, len);
+        i += len;
+    }
+    return cut;
+}
+
+// The joining card's step (q-joining): CONNECTING while RE5 joins the host's session (its list's states 4 and 10), CHECKING
+// ROGUE while it enters the ready lobby (80..82) and the lobby's checks run; the lobby itself follows.
+inline int JoinStep(int nativeState) { return nativeState >= 80 ? 1 : 0; }
+
+// Quick Join shows the host it picked this long before joining (q-quick); B cancels meanwhile.
+inline constexpr std::uint64_t kQuickShowMs = 2000;
 
 enum class State { Hidden, Searching, Browsing, Joining };
 
@@ -91,9 +241,14 @@ struct Browser {
     State state = State::Hidden;
     std::uint64_t revision = 0;
     int count = 0;
-    int cursor = 0;
+    int cursor = 0;  // a native row
     bool timedOut = false;
     std::array<Row, kMaxRows> rows{};
+    int nativeState = 0;     // RE5's list state (JoinStep)
+    Row joining;             // the host being joined (its row as it was chosen; an empty name: not known)
+    int quickRow = -1;       // Quick Join's pick, shown before it joins (-1 none)
+    int quickLeftMs = 0;     // until it joins
+    int searchInMs = -1;     // an empty list's next search (-1 none due)
 };
 
 enum class PointerAction { Focus, Choose, Refresh, Back };
@@ -129,13 +284,16 @@ inline int ListingForRow(const std::string& rowName, int rowCount, const std::ve
     return found;
 }
 
-// Quick Join's row: the lowest ping of those known (the first of equals). While some row's ping is unknown and still being
+// Quick Join's row: the lowest ping of those known (the first of equals), of the rows it can join. While some row's ping is unknown and still being
 // measured, -1 (wait); then the lowest known, or the first row when none is known.
 inline int QuickJoinRow(const std::array<Row, kMaxRows>& rows, int count, bool stillMeasuring) {
     count = std::clamp(count, 0, kMaxRows);
     int best = -1;
     bool allKnown = true;
+    int first = -1;
     for (int i = 0; i < count; ++i) {
+        if (rows[static_cast<std::size_t>(i)].fit != Fit::Joinable) continue;  // another version: never joined
+        if (first < 0) first = i;
         const int ping = rows[static_cast<std::size_t>(i)].ping;
         if (ping < 0) {
             allKnown = false;
@@ -143,9 +301,9 @@ inline int QuickJoinRow(const std::array<Row, kMaxRows>& rows, int count, bool s
         }
         if (best < 0 || ping < rows[static_cast<std::size_t>(best)].ping) best = i;
     }
-    if (count == 0) return -1;
+    if (first < 0) return -1;
     if (!allKnown && stillMeasuring) return -1;
-    return best >= 0 ? best : 0;
+    return best >= 0 ? best : first;
 }
 
 // States 5 and 10's dialog substates require a decide before RE5 releases its

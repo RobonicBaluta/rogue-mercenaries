@@ -216,8 +216,9 @@ TEST_CASE("The partner's screen: WAITING FOR the host, then REJOIN (A) and NOT N
     browser.count = 0;
     auto browse = online_lobby::LobbyScreen(Phase::Connecting, 2, false, 0, -1, browser);
     CHECK(browse.header == "BROWSE HOSTS");
-    REQUIRE(browse.items.size() == 1);
-    CHECK(browse.items[0].key == "refresh");
+    REQUIRE(browse.items.size() == 2);  // the empty list's HOST PUBLIC and SEARCH NOW (2026-12-10, q-empty)
+    CHECK(browse.items[0].key == "hostpublic");
+    CHECK(browse.items[1].key == "refresh");
 }
 
 TEST_CASE("The host's screen while its lobby of the saved run opens", "[online-rejoin]") {
