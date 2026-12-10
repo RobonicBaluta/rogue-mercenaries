@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-10T10:20:13+01:00",
+ "updated": "2026-12-10T10:31:04+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -1098,8 +1098,8 @@
    "rank": 9,
    "stage": "testing",
    "created": "2026-11-29T12:00:00+01:00",
-   "updated": "2026-12-10T00:09:03+01:00",
-   "progress": "More enemy types are now on for every host's online runs, not only test builds: the stages' other enemies (Executioners, Chainsaw Majini, the big ones, elites) and the four campaign areas without Majini (Village, Ancient Village, Worship Area, Power Station). Real bosses and champion fights stay test-build only (TEST BUILD row) until Bosses online passes; adapter.json online_more_enemies false turns the enemies off. Installed on the PC and the Deck (DLL 4D07E04A, with the execution-camera fix 18bf7f8 in it); not played.",
+   "updated": "2026-12-10T10:30:12+01:00",
+   "progress": "In 0.3.7e",
    "waiting": "",
    "workshop": {
     "url": "https://claude.ai/artifact/B4Bra23UaSJ3DWyLrbqQcx",
@@ -1136,6 +1136,13 @@
      "stage": "testing",
      "text": "More enemy types are now on for every host's online runs, not only test builds: the stages' other enemies (Executioners, Chainsaw Majini, the big ones, elites) and the four campaign areas without Majini (Village, Ancient Village, Worship Area, Power Station). Real bosses and champion fights stay test-build only (TEST BUILD row) until Bosses online passes; adapter.json online_more_enemies false turns the enemies off. Installed on the PC and the Deck (DLL 4D07E04A, with the execution-camera fix 18bf7f8 in it); not played.",
      "commit": "06ab648"
+    },
+    {
+     "at": "2026-12-10T10:30:12+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.7e",
+     "version": "0.3.7e"
     }
    ],
    "checks": [
@@ -1162,7 +1169,8 @@
    ],
    "commits": [
     "06ab648"
-   ]
+   ],
+   "version": "0.3.7e"
   },
   {
    "id": "online-no-test-label",
@@ -5232,7 +5240,7 @@
    "rank": 27,
    "stage": "testing",
    "created": "2026-12-09T18:29:48+01:00",
-   "updated": "2026-12-09T23:22:22+01:00",
+   "updated": "2026-12-10T10:30:13+01:00",
    "history": [
     {
      "at": "2026-12-09T18:29:48+01:00",
@@ -5360,9 +5368,16 @@
      "stage": "testing",
      "text": "Tester logs lobby 243748783644814 (0.3.7d, SUPER HOT + Grindin): the guest's Krauser bow took its 35 arrows while the start still checked his grid, so the start stopped 2 s into arena 1; the host's message said 'timed out' (online-work#11 failed). Fixed: the guest's bow waits until its arena runs; the host now says 'The guest stopped the start'. Unit-tested, not seen in game; goes with the next tester build.",
      "commit": "61aeacd"
+    },
+    {
+     "at": "2026-12-10T10:30:13+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.7e",
+     "version": "0.3.7e"
     }
    ],
-   "progress": "Tester logs lobby 243748783644814 (0.3.7d, SUPER HOT + Grindin): the guest's Krauser bow took its 35 arrows while the start still checked his grid, so the start stopped 2 s into arena 1; the host's message said 'timed out' (online-work#11 failed). Fixed: the guest's bow waits until its arena runs; the host now says 'The guest stopped the start'. Unit-tested, not seen in game; goes with the next tester build.",
+   "progress": "In 0.3.7e",
    "workshop": {
     "url": "https://claude.ai/artifact/59QZtjNUr1USYhLZEJFnJW",
     "title": "Online: What's Next"
@@ -5441,7 +5456,7 @@
     "7564a0d",
     "61aeacd"
    ],
-   "version": "0.3.7d"
+   "version": "0.3.7e"
   },
   {
    "id": "online",
@@ -5453,7 +5468,7 @@
    "rank": 28,
    "stage": "testing",
    "created": "2026-12-09T23:46:10+01:00",
-   "updated": "2026-12-10T01:21:56+01:00",
+   "updated": "2026-12-10T10:30:12+01:00",
    "history": [
     {
      "at": "2026-12-09T23:46:10+01:00",
@@ -5509,9 +5524,16 @@
      "by": "you",
      "stage": "testing",
      "text": "Edited: area online"
+    },
+    {
+     "at": "2026-12-10T10:30:12+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.7e",
+     "version": "0.3.7e"
     }
    ],
-   "progress": "Built from your answers and installed on the PC and the Deck (DLL E6F7B4ED, still says 0.3.7d; the PC as host, the Deck as guest): online starts that never stop (a bag difference is repaired: the host's copy wins, one line says what changed); one-press rejoin after a stop (both games go back to the saved run's lobby by themselves, the partner's A rejoins; not invite-only, RE5's search only lists lobbies with a public seat, so a value tied to the run hides it from other Rogue players); Jill online at arena 8 beside Mkono (Aheri and both Weskers stay champion fights), and a developer config's on",
+   "progress": "In 0.3.7e",
    "workshop": {
     "url": "https://claude.ai/artifact/EWSknhyfJGPr7racsFwfMZ",
     "title": "Online: The Next Level"
@@ -5565,7 +5587,8 @@
    ],
    "commits": [
     "05ac594"
-   ]
+   ],
+   "version": "0.3.7e"
   },
   {
    "id": "browse-hosts-as-the-workshop-drew-it",
@@ -5577,7 +5600,7 @@
    "rank": 29,
    "stage": "testing",
    "created": "2026-12-10T00:04:58+01:00",
-   "updated": "2026-12-10T10:20:13+01:00",
+   "updated": "2026-12-10T10:30:12+01:00",
    "history": [
     {
      "at": "2026-12-10T00:04:58+01:00",
@@ -5645,9 +5668,16 @@
      "by": "claude",
      "stage": "testing",
      "text": "Installed on the PC and the Deck: DLL C7CC0A58 (all three copies on each) with the 6 new TESTS checks; both need this build to see each other's lobbies"
+    },
+    {
+     "at": "2026-12-10T10:30:12+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.7e",
+     "version": "0.3.7e"
     }
    ],
-   "progress": "Installed on the PC and the Deck: DLL C7CC0A58 (all three copies on each) with the 6 new TESTS checks; both need this build to see each other's lobbies",
+   "progress": "In 0.3.7e",
    "workshop": {
     "url": "https://claude.ai/artifact/YEEgK7j9SRGRuGwFMLBrdk",
     "title": "Browse Hosts and the Lobby, Refined"
@@ -5700,7 +5730,8 @@
    ],
    "commits": [
     "7a1d444"
-   ]
+   ],
+   "version": "0.3.7e"
   },
   {
    "id": "online-hunk-shown-as-chris-s-t-a-r-s-dro",
@@ -5712,7 +5743,7 @@
    "rank": 16,
    "stage": "testing",
    "created": "2026-12-10T00:04:58+01:00",
-   "updated": "2026-12-10T01:21:44+01:00",
+   "updated": "2026-12-10T10:30:12+01:00",
    "history": [
     {
      "at": "2026-12-10T00:04:58+01:00",
@@ -5732,9 +5763,16 @@
      "stage": "testing",
      "text": "Cause found in the 9 Dec logs: the mod read the Steam lobby from the wrong game object, so neither player's pick or name ever reached the other PC, and the guest loaded as the costume slot's Chris S.T.A.R.S. until arena 2; each PC's copy of the other player also kept that costume's guns, so the drops were his ammo. Now the lobby is read from Steam's session manager, and online pickups give ammo for the player's own guns. Installed on the PC and the Deck (DLL E6F7B4ED). Still open: your partner's copy on your PC still carries the costume's own guns (only the pickups are corrected).",
      "commit": "05ac594"
+    },
+    {
+     "at": "2026-12-10T10:30:12+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.7e",
+     "version": "0.3.7e"
     }
    ],
-   "progress": "Cause found in the 9 Dec logs: the mod read the Steam lobby from the wrong game object, so neither player's pick or name ever reached the other PC, and the guest loaded as the costume slot's Chris S.T.A.R.S. until arena 2; each PC's copy of the other player also kept that costume's guns, so the drops were his ammo. Now the lobby is read from Steam's session manager, and online pickups give ammo for the player's own guns. Installed on the PC and the Deck (DLL E6F7B4ED). Still open: your partner's copy on your PC still carries the costume's own guns (only the pickups are corrected).",
+   "progress": "In 0.3.7e",
    "waiting": "",
    "checks": [
     {
@@ -5755,7 +5793,8 @@
    ],
    "commits": [
     "05ac594"
-   ]
+   ],
+   "version": "0.3.7e"
   }
  ],
  "workshops": [
@@ -6141,6 +6180,59 @@
   }
  ],
  "packages": [
+  {
+   "version": "0.3.7e",
+   "since": "0.3.7d",
+   "base": "044d509",
+   "head": "f02acdb",
+   "asked": "2026-12-10T10:21:15+01:00",
+   "state": "packaged",
+   "items": {
+    "untested": [
+     "browse-hosts-as-the-workshop-drew-it",
+     "online",
+     "online-hunk-shown-as-chris-s-t-a-r-s-dro",
+     "online-more-enemies",
+     "online-work"
+    ],
+    "shipped": [],
+    "done": [],
+    "building": []
+   },
+   "bugs": [],
+   "skipped": [
+    "online-bosses",
+    "need-to-add-custom-soundtracks",
+    "shop-upgrade",
+    "check-some-item-prices",
+    "online-browse-hosts",
+    "when-i-select-a-character-the-manu-crash",
+    "ascension-levels-once-you-finish-uroboro",
+    "map-music",
+    "dedicated-button-in-menu-to-open-the-mus",
+    "wesker-supply-perk",
+    "smaller-improvements",
+    "stops-online",
+    "media-for-patch"
+   ],
+   "files": [
+    "RogueMercenaries-0.3.7e-TesterBuild-installer.zip",
+    "RogueMercenaries-0.3.7e-TesterBuild-plugin.zip",
+    "RogueMercenaries-0.3.7e-TesterBuild-unlocked-installer.zip",
+    "RogueMercenaries-0.3.7e-TesterBuild-unlocked-plugin.zip",
+    "RogueMercenaries-0.3.7e-TesterBuild-unlocked.zip",
+    "RogueMercenaries-0.3.7e-TesterBuild.zip"
+   ],
+   "lists": {
+    "testers": "dist/RogueMercenaries-0.3.7e-tests.txt",
+    "dev": "dist/RogueMercenaries-0.3.7e-tests-dev.md"
+   },
+   "testers": "**Rogue Mercenaries 0.3.7e (tester build): what to test**\nNew since 0.3.7d: online starts that no longer stop, rejoining after a drop, the new BROWSE HOSTS and lobby, mod skins online, more enemy types for every host, and two new Goin' Rogue songs. Try what you can and say what you tried. This tester build sends your online sessions' logs, and a crash's, by itself: the menus show LOGS SENT and a short code, so give that code with anything you report in #bug-reports. The online checks are also in the game: ONLINE CO-OP > TESTS, where you mark each WORKED, DIDN'T or NOT TRIED.\n\n**Online starts, rejoin and bosses**\n- Arena 1 starts with no stop whatever the guest picks: try Krauser (Face Paint) with Spare Quiver, Claire with Grenadier, Sheva BSAA with Close Support, Wesker Midnight. A line like \"Your Longbow: 35 -> 1, as the host has it.\" is fine; a stop at arena 1 is not.\n- Start online runs with Sheva BSAA and Close Support, HUNK RE2R or Wesker Midnight, on the host's side and on the guest's: arena 1 begins on both screens, no stopped message in its first seconds\n- If an online start does stop, the message \"Online Rogue stage stopped: ...\" says which side stopped it (the host or the guest), not \"timed out\"\n- On arena 2 or later, one of you turns off their internet for about 20 s: both games go back to ONLINE CO-OP by themselves, the host's lobby opens, the guest sees WAITING FOR <host>, then REJOIN <host>'S RUN; A puts both READY and the stopped arena starts again. B on that card says NOT NOW and CONTINUE ONLINE RUN stays.\n- The guest closes RE5 mid-run (arena 2 or later), starts it again and presses CONTINUE ONLINE RUN: the REJOIN card shows and A carries on the same run. If the host closes RE5 instead, the guest waits with a 5:00 countdown until the host presses CONTINUE ONLINE RUN.\n- With TEST BUILD ON, arena 4 is a real boss (Uroboros, U-8 or Popokarimu) on both screens. In a Long run, arena 7's route offers Mkono or Jill, never Aheri; Jill kicks, sweeps, rolls and jumps down on both screens, nobody can rescue her, and once killed she clears the arena and stays down.\n- Join a Rogue lobby: READY starts the run as before.\n- On the guest's screen, an elite's or mini-boss's health tag is full, not empty. Put Flash Rounds in ORGANIZE's TEAM BOX and take them back out with none left in your bag: they come back, no \"There is no room\".\n- Arena 4 on the tester build: a strip at the top names the step (\"TEST ... · LB+Y WORKED LB+X DIDN'T\"); hold LB and press Y: it turns green. The shop after it has a TESTS tab with the steps just played; MOD SETTINGS > TEST GUIDE OFF hides the strip.\n\n**Mod skins online (HUNK showed as Chris S.T.A.R.S.)**\n- Join as HUNK (the HUNK RE2R mod on both PCs): HUNK shows on both screens from arena 1, not Chris S.T.A.R.S.\n- As HUNK, picked-up ammo is for the gun in hand (machine gun rounds or shells), never magnum rounds, all run.\n\n**BROWSE HOSTS and the lobby**\n- One of you hosts publicly, the other opens BROWSE HOSTS: a list on the left (arena picture, portrait, the host's Steam name, character and outfit, run and arena, ping bars with ms) and the highlighted host's preview on the right with its perks and A JOIN; A joins\n- With nobody hosting, BROWSE HOSTS says NO HOSTS RIGHT NOW with 'Searching again in N s'; Y searches at once, A HOST PUBLIC hosts a public lobby\n- QUICK JOIN while your partner hosts: the picked host shows with JOINING IN 2 for 2 seconds (B in that time leaves), then the JOINING card shows the host and the steps\n- The lobby: two portraits face to face with CO-OP between them, each Steam name as the big title under its portrait; the partner's card shows their perks and the ping in ms\n- Host and wait for your partner: the empty seat says WAITING m:ss counting up and how the lobby is listed (LISTED WORLDWIDE); a sound plays when they come in and again when they ready up\n- The host wears a mod skin the guest doesn't have (e.g. HUNK RE2R): on the guest's screen the host's card shows the outfit slot's own portrait, a MODEL MISSING chip and a line naming the mod it needs; the host's own screen says nothing about it\n\n**More enemy types online for every host**\n- Host online with ONLINE CO-OP's TEST BUILD < OFF > (a partner joins): the arenas still bring other enemies besides the town Majini (Executioners, Chainsaw Majini, elites), on both screens\n- Same run, TEST BUILD OFF: arena 4 is a regular arena (no Uroboros, no champion fight with a boss bar)\n- A route can lead to the Village, Ancient Village, Worship Area or Power Station with TEST BUILD OFF, and both of you load it with its own enemies\n- TEST BUILD < ON >: arena 4 is the Uroboros again, as in 0.3.7d\n\n**The tester build and the RUN card online**\n- Host's ONLINE CO-OP shows TEST BUILD < ON > and TESTS; the guest's lobby card reads TEST BUILD · BOSSES · MORE ENEMIES\n- With TEST BUILD ON, online arenas bring other enemies besides the town Majini, on both screens (none frozen or invisible on the guest's)\n- TESTS: mark a check WORKED, DIDN'T or NOT TRIED; it keeps its mark when you leave and come back\n- In an online arena, START > ROGUE: RUN (or F7): MOVE ME moves only you; your partner stays where they are\n- After a minute without a kill, END THIS ARENA on the RUN card: your partner gets an agree card; when they hold A, both see ARENA ENDED NO CLEAR BONUS, then results with a C\n- Ask END THIS ARENA again and the partner presses B (or waits 20 s): the arena goes on and you are told\n- From arena 2 on, SAVE AND LEAVE agreed by the partner: both leave, and CONTINUE ONLINE RUN in ONLINE CO-OP starts that arena again\n- Stand still for 90 s with enemies left: the STUCK? card shows on both screens; holding Y moves only you\n\n**New music and the leaderboards**\n- MUSIC on Goin' Rogue: the menus play Open Fire, and the shops take turns between Comercial Break and the new Confort Shoppe; Patrols Reaper now plays in the arenas only\n- The MUSIC screen's Y on Goin' Rogue lists its eight songs, Open Fire and Confort Shoppe among them\n- Finish a run on the normal package (not the unlocked one): it goes on the LEADERBOARDS and the run's end says where it landed\n",
+   "dev": "# 0.3.7e: dev test list\n\nSince 0.3.7d (044d509, 2026-12-09 22:45) up to f02acdb: 23 commit(s), then the 0.3.7e version commit (version.h, README notes, configs/tests.json with 40 checks, configs/music.json's new songs, the two tests below). Written 2026-12-10 10:21 by the Rogue Desk; packaged as a tester build (-TesterBuild, `\"test_build\": true`), DLL D38EBB5E131F6A6C.\n\n## Built, not tested (5)\n\n### Browse Hosts as the workshop drew it · `browse-hosts-as-the-workshop-drew-it`\nCommits since 0.3.7d: 7a1d444. Claude's last word: Installed on the PC and the Deck: DLL C7CC0A58 (all three copies on each) with the 6 new TESTS checks; both need this build to see each other's lobbies\n- [ ] PC hosts publicly, the Deck opens BROWSE HOSTS: a list on the left (arena picture, portrait, your Steam name, character and outfit, run and arena, ping bars with ms) and the highlighted host's preview on the right with its perks and A JOIN; A joins\n- [ ] With nobody hosting, BROWSE HOSTS says NO HOSTS RIGHT NOW with 'Searching again in N s'; Y searches at once, A HOST PUBLIC hosts a public lobby\n- [ ] QUICK JOIN with the PC hosting: the picked host shows with JOINING IN 2 for 2 seconds (B in that time leaves), then the JOINING card shows the host and the steps\n- [ ] The lobby: two portraits face to face with CO-OP between them, each Steam name as the big title under its portrait; the partner's card shows their perks and the ping in ms\n- [ ] Host before the Deck joins: the empty seat says WAITING m:ss counting up and how the lobby is listed (LISTED WORLDWIDE); a sound plays when the Deck comes in and again when it readies up\n- [ ] Wear a mod skin on the PC that the Deck doesn't have (e.g. HUNK RE2R): on the Deck only, the PC's card shows the slot's own model's portrait, a MODEL MISSING chip and a line naming the mod it needs; the PC's own screen says nothing about it\n\n### online · `online`\nCommits since 0.3.7d: 05ac594. Claude's last word: Built from your answers and installed on the PC and the Deck (DLL E6F7B4ED, still says 0.3.7d; the PC as host, the Deck as guest): online starts that never stop (a bag difference is repaired: the host's copy wins, one line says what changed); one-press rejoin after a stop (both games go back to the saved run's lobby by themselves, the partner's A rejoins; not invite-only, RE5's search only lists…\n- [ ] Arena 1 starts with no stop for each pick: your Deck as Krauser (Face Paint) with Spare Quiver, then Claire with Grenadier, Sheva BSAA with Close Support, Wesker Midnight. A toast like \"Your Longbow: 35 -> 1, as the host has it.\" is fine; a stop at arena 1 is not.\n- [ ] On arena 2 or later, cut one PC's network for about 20 s: both games go back to ONLINE CO-OP by themselves, the PC's lobby opens, the Deck shows WAITING FOR <host>, then REJOIN <host>'S RUN; A puts both READY and the stopped arena starts again. B on that card says NOT NOW and CONTINUE ONLINE RUN stays.\n- [ ] Close the Deck's RE5 mid-run (arena 2 or later), restart it, press CONTINUE ONLINE RUN: the REJOIN card shows and A carries on the same run. Close the PC's RE5 instead: the Deck waits with a 5:00 countdown until the PC's CONTINUE ONLINE RUN.\n- [ ] Arena 4 is a real boss (Uroboros, U-8 or Popokarimu) on both screens, never the Wesker probe. In a Long run, arena 7's route offers Mkono or Jill, never Aheri; Jill kicks, sweeps, rolls and jumps down on both screens, nobody can rescue her, and once killed she clears the arena and stays down.\n- [ ] The Deck joins the PC's Rogue lobby: READY starts as before. With the Deck's mod off (its dinput8.dll moved out), the PC shows NO ROGUE MOD and the arena never starts with it.\n- [ ] On the Deck, an elite's or mini-boss's health tag is full, not empty. Put Flash Rounds in ORGANIZE's TEAM BOX and take them back out with none left in your bag: they come back, no \"There is no room\".\n- [ ] Arena 4 on the tester build: a strip at the top names the step (\"TEST ... · LB+Y WORKED LB+X DIDN'T\"); hold LB and press Y: it turns green. The shop after it has a TESTS tab with the steps just played; MOD SETTINGS > TEST GUIDE OFF hides the strip. Once the session's logs upload, the desk's cards say PROVED BY LOGS or FAILED IN LOGS.\n\n### Online HUNK shown as Chris S.T.A.R.S., drops for Chris · `online-hunk-shown-as-chris-s-t-a-r-s-dro`\nCommits since 0.3.7d: 05ac594. Claude's last word: Cause found in the 9 Dec logs: the mod read the Steam lobby from the wrong game object, so neither player's pick or name ever reached the other PC, and the guest loaded as the costume slot's Chris S.T.A.R.S. until arena 2; each PC's copy of the other player also kept that costume's guns, so the drops were his ammo. Now the lobby is read from Steam's session manager, and online pickups give ammo…\n- [ ] Your Deck as HUNK (RE2R skin) joins the PC: HUNK shows on both screens from arena 1, not Chris S.T.A.R.S.\n- [ ] As HUNK, picked-up ammo is for the gun in hand (machine gun rounds or shells), never magnum rounds, all run.\n- [ ] At the session's end the PC's log names the partner (no \"partner not known\"), and a pick line says published \"hunk/hunk_re2r\", not published \"\".\n\n### More enemy types online by default (M11b B7) · `online-more-enemies`\nCommits since 0.3.7d: 06ab648. Claude's last word: More enemy types are now on for every host's online runs, not only test builds: the stages' other enemies (Executioners, Chainsaw Majini, the big ones, elites) and the four campaign areas without Majini (Village, Ancient Village, Worship Area, Power Station). Real bosses and champion fights stay test-build only (TEST BUILD row) until Bosses online passes; adapter.json online_more_enemies false…\n- [ ] Host online with ONLINE CO-OP's TEST BUILD < OFF > (a partner joins): the arenas still bring other enemies besides the town Majini (Executioners, Chainsaw Majini, elites), on both screens\n- [ ] Same run, TEST BUILD OFF: arena 4 is a regular arena (no Uroboros, no champion fight with a boss bar)\n- [ ] A route can lead to the Village, Ancient Village, Worship Area or Power Station with TEST BUILD OFF, and both PCs load it with its own enemies\n- [ ] TEST BUILD < ON >: arena 4 is the Uroboros again, as in 0.3.7d\n\n### Online work · `online-work`\nCommits since 0.3.7d: 61aeacd. Claude's last word: Tester logs lobby 243748783644814 (0.3.7d, SUPER HOT + Grindin): the guest's Krauser bow took its 35 arrows while the start still checked his grid, so the start stopped 2 s into arena 1; the host's message said 'timed out' (online-work#11 failed). Fixed: the guest's bow waits until its arena runs; the host now says 'The guest stopped the start'. Unit-tested, not seen in game; goes with the next…\n- [ ] Host's ONLINE CO-OP shows TEST BUILD < ON > and TESTS; the guest's lobby card reads TEST BUILD · BOSSES · MORE ENEMIES\n- [ ] With TEST BUILD ON, online arenas bring other enemies besides the town Majini, on both screens (none frozen or invisible on the guest's)\n- [ ] After an online session, back in the menus: LOGS SENT and a 4-letter code (MOD SETTINGS > SEND LOGS NOW does the same by hand)\n- [ ] TESTS: mark a check WORKED, DIDN'T or NOT TRIED; it keeps its mark when you leave and come back\n- [ ] In an online arena, START > ROGUE: RUN (or F7): MOVE ME moves only you; your partner stays where they are\n- [ ] After a minute without a kill, END THIS ARENA on the RUN card: your partner gets an agree card; when they hold A, both see ARENA ENDED NO CLEAR BONUS, then results with a C\n- [ ] Ask END THIS ARENA again and the partner presses B (or waits 20 s): the arena goes on and you are told\n- [ ] From arena 2 on, SAVE AND LEAVE agreed by the partner: both leave, and CONTINUE ONLINE RUN in ONLINE CO-OP starts that arena again\n- [ ] Stand still for 90 s with enemies left: the STUCK? card shows on both screens; holding Y moves only you\n- [ ] Start online runs with Sheva BSAA and Close Support, HUNK RE2R or Wesker Midnight, on the host's side and on the guest's: arena 1 begins on both screens, no stopped card in its first seconds\n- [ ] If an online start does stop, the message \"Online Rogue stage stopped: ...\" says which side stopped it (the host or the guest), not \"timed out\"\n\n## Left out of these lists (13)\n\nTheir code is in the build all the same.\n- Bosses online (M11b B8) · `online-bosses`\n- need to add custom soundtracks · `need-to-add-custom-soundtracks`\n- shop upgrade · `shop-upgrade`\n- check some item prices · `check-some-item-prices`\n- Browse Hosts with map, character and ping (M11b C3) · `online-browse-hosts`\n- When I select a character the manu crashes and sends me to the main menu · `when-i-select-a-character-the-manu-crash`\n- ascension levels once you finish uroboros wesker · `ascension-levels-once-you-finish-uroboro`\n- Map music · `map-music`\n- dedicated button in menu to open the music selection · `dedicated-button-in-menu-to-open-the-mus`\n- Wesker supply perk · `wesker-supply-perk`\n- Smaller improvements · `smaller-improvements`\n- \"?\" stops online · `stops-online`\n- Media for patch · `media-for-patch`\n\n## Commits on no card (19)\n\n- f02acdb Desk: Browse Hosts as the workshop drew it installed on the PC and the Deck (C7CC0A58)\n- f71063b Desk: Browse Hosts as the workshop drew it to test (7a1d444); tests.json 0.3.7d with its 6 checks\n- 0cc0fa9 Desk: Online: The Next Level to test (05ac594), the HUNK card to test; tests.json 0.3.7d with the online card's 7 checks\n- 6c44486 Merge fix: the team box's give-back rides the item rules' move to online_start_items.h\n- 6d1f3cd Online start: a difference in a bag is repaired, not a stop; every skin starts through the same check (N4 \"repair\", 2026-12-09 tester logs)\n- e8a997f Test guide (T5 \"ingame\") and checks proved by the logs (T6 \"desk\"): a strip names the step, the shop's TESTS tab marks it, the desk counts PROVED BY LOGS / FAILED IN LOGS\n- 9e024a1 Online drops: the tick drives them after DrivePartner, clear of the lobby gate's line (merges beside 982a181)\n- 9c2c8bc Online: a skin's partner shows from arena 1 and pickups give ammo for the player's own guns (2026-12-09 tester logs)\n- a978825 Online rejoin: after a stop both games go back to the saved run by themselves, the partner's A rejoins (N5 \"press\")\n- d70017e Online bosses: Jill at arena 8 beside Mkono; Aheri and the Weskers stay champion fights (the order's NEXT)\n- 5c12a5f Online lobby: a joiner without Rogue Mercenaries is refused; the host's start waits for the partner's Rogue hello (2026-12-09 tester logs)\n- 7af28b3 Online elites: a guest's copy shows and logs the host's health, not 0; an elite's death says how long it lived and where (2026-12-09 tester logs)\n- 9fd3076 Online team box: what it took comes back out; the launcher's Flash Rounds no longer refused as \"no room\" (2026-12-09 tester logs)\n- 2681e8c Online: a developer config's online runs play the real online bosses; the Wesker probe only when adapter.json names it (2026-12-09 tester logs)\n- 464abe1 Desk: Bosses online notes its own switch (06ab648)\n- 5f88ac4 Desk: More enemy types online by default to test (06ab648), with the other cards' reports since 0.3.7d\n- 18bf7f8 Online: an execution with the partner standing no longer puts both PCs on the dead player's camera (2026-12-09 tester logs)\n- 1f34e96 Online \"?\" stops: the clear's heartbeat keeps the arena's result after a stop (2026-12-09 tester logs)\n- 999f7ee 0.3.7d tester build packaged: PC unlocked, Deck normal, Nexus kit v30, the board's package\n\n## Also in 0.3.7e (your note: \"also the new music and make it post to leaderboards\")\n\n### New music: Goin' Rogue's eight songs\nconfigs/music.json as Rogue Desk's Albums page left it (committed with the version): Open Fire (exodus-1-open-fire) is the album's menu song, Confort Shoppe (shop-extra-confort-shoppe-vaporwave) a second shop song beside Comercial Break, Patrols Reaper an arena song only. Both new songs converted (build/music/goin-rogue, `music_pack.py --check`: 48 kHz stereo, loop points ok) and in every 0.3.7e ZIP. tests/test_albums.cpp pins the 8 songs and the new menu and shop pools.\n- [ ] MUSIC on Goin' Rogue: the menus play Open Fire; the shops take turns between Comercial Break and Confort Shoppe; Patrols Reaper plays in the arenas only\n- [ ] The MUSIC screen's Y on Goin' Rogue lists eight songs\n\n### Leaderboards: 0.3.7e posts\n`insert into public.versions (version) values ('0.3.7e')` on the leaderboards' Supabase project (2026-12-10 09:22 UTC), as for each release before it. The normal package's runs post; the unlocked package and developer-settings runs never do.\n- [ ] A run finished on the normal 0.3.7e package (the Deck) goes on LEADERBOARDS and the run's end says where it landed; the log has `leaderboards: run ... posted`, not \"this mod version does not post\"\n\n### The test guide's eyes-only checks\ndesk/check_guide.json's online#1 and online#6 (05ac594) have no proof key, only the tester's eyes; tests/test_test_guide.cpp required a proof for every guided check, so the build failed at f02acdb. Now a check without a proof must need eyes (the desk and the adapter already skip a check with none). Negative control: online#6 without `eyes`: 2 assertions failed; restored, all pass.\n",
+   "edited": false,
+   "note": "also the new music and make it post to leaderboards",
+   "packaged": "2026-12-10T10:31:04+01:00"
+  },
   {
    "version": "0.3.7d",
    "since": "0.3.7c",
