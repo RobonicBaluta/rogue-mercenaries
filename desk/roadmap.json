@@ -6345,9 +6345,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 40,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-10T12:16:23+01:00",
-   "updated": "2026-12-10T13:55:11+01:00",
+   "updated": "2026-12-10T14:21:27+01:00",
    "history": [
     {
      "at": "2026-12-10T12:16:23+01:00",
@@ -6390,9 +6390,22 @@
      "by": "claude",
      "stage": "building",
      "text": "Crates written (rules + tests, economy.json, Supply Line perk, Scavenger 2x, the game side: drop, break, stand-still take, gold marker, bar); building and testing now"
+    },
+    {
+     "at": "2026-12-10T14:09:33+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Built and tested (37/37, negative controls), the second read's fixes in; landing f1d08f8 through the gate"
+    },
+    {
+     "at": "2026-12-10T14:21:27+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Supply crates: run dry on a boss (or anywhere with the new rare Supply Line perk from a \"?\" stop) and a crate drops at a chest spot 6-30 m away with a gold SUPPLY marker; break it and stand still 3 s (Scavenger 1.5 s) for rounds of a random carried gun by class; a step, a hit or going down cancels it and the crate stands again; quiet screen; solo and split screen, not online. Test DLL BDC35490 on the PC (backup build/backups/pc-test-5A6441CC-20261210-141026)",
+     "commit": "f1d08f8"
     }
    ],
-   "progress": "Crates written (rules + tests, economy.json, Supply Line perk, Scavenger 2x, the game side: drop, break, stand-still take, gold marker, bar); building and testing now",
+   "progress": "Supply crates: run dry on a boss (or anywhere with the new rare Supply Line perk from a \"?\" stop) and a crate drops at a chest spot 6-30 m away with a gold SUPPLY marker; break it and stand still 3 s (Scavenger 1.5 s) for rounds of a random carried gun by class; a step, a hit or going down cancels it and the crate stands again; quiet screen; solo and split screen, not online. Test DLL BDC35490 on the PC (backup build/backups/pc-test-5A6441CC-20261210-141026)",
    "workshop": {
     "url": "https://claude.ai/artifact/W49xGDjuTX3zYnP9LY94dC",
     "title": "Ammo on Bosses"
@@ -6408,6 +6421,41 @@
     "Q7 Sheva: A, hers stays better: with Scavenger she takes a crate twice as fast (1.5 s), and her trickle keeps working in every arena as now.",
     "Q8 screen: C, quiet: no OUT OF AMMO message or prompt; only the bar while you take a crate (the crate's marker and distance are part of Q1's C); the README and loading tips explain it.",
     "Quick picks: all four left (no full magazines at a boss's start, no BOSS NEXT shop, no free chest, no quarter boxes)."
+   ],
+   "checks": [
+    {
+     "text": "A solo run to the first boss (arena 4): fire every gun empty with none of their rounds in your case. About 2 s later a gold SUPPLY N M marker points at a statue 6 to 30 m away (an arrow at the screen's edge when it is behind you). No OUT OF AMMO message appears.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Knife the statue and stand still: a gold SUPPLY bar fills in 3 s below the middle of the screen, then a toast says what you got (e.g. +10 Handgun Ammo, +4 Shotgun Shells, +2 Magnum Ammo), rounds for one of the guns you carry.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Break it again and take a step, or let the boss hit you, before the bar is full: the bar goes, you get nothing, and the statue stands again at the same spot about 2.5 s later. Still dry after taking one: another crate comes.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Sheva with Scavenger: the bar fills in about 1.5 s (Scavenger's text now ends: Supply crates take half as long).",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Split screen (if you play one): each player's marker shows only on their own half (player 1 the top); player 2 breaking player 1's crate just puts it back.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Supply Line, a rare perk only a \"?\" stop gives (luck: the PC's test stops.json still makes the \"?\" mostly Chela's Dream): with it, a crate comes in normal arenas too. Online: no crates at all.",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "f1d08f8"
    ]
   },
   {
