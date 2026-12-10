@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-10T13:22:56+01:00",
+ "updated": "2026-12-10T13:54:15+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -6763,9 +6763,54 @@
     "After the crash reader"
    ],
    "waiting": ""
+  },
+  {
+   "id": "online-shop",
+   "title": "Online shop",
+   "ask": "I want to have a seasonal shop, with credits (very big amounts) this needs infrastructure so people don't just cheat, it has to be something cutet to flex your dedication.\nFor the shop I want to have nice things as cosmetics, special one of music albums and such so people look towards them and can flex on leaderboards and online play.\nVIP system to mantain this infrastructure, tiers and special packages of cosmetics, also take into account that  the should be able to upgrade to higher tiers, my idea is to have one time payment gets you a VIP, but a monthly gets you what you pay so if you pay X for bronze  2X for silver 3X for Gold etc... etc.. and someone donates 0.5X then after 6 months they are already at gold. make workshop for all this.",
+   "source": "You, 2026-12-10",
+   "area": "gameplay",
+   "priority": "next",
+   "rank": 44,
+   "stage": "workshop",
+   "created": "2026-12-10T13:41:45+01:00",
+   "updated": "2026-12-10T13:54:15+01:00",
+   "history": [
+    {
+     "at": "2026-12-10T13:41:45+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-10T13:41:45+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Claude: make a workshop"
+    },
+    {
+     "at": "2026-12-10T13:54:15+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "22 questions in 5 parts. Currency: its name (Bounty), how a run pays (score 1 to 1), extra pay, the season's end. Cheating: how strict (checks plus your OK on runs over 1M), a daily limit, one wallet per Steam account, what a cheater loses. Shop: season length (3 months), layout, what it sells, the summit's price (15M), whether items return. Where the flex shows. VIP: Nexus's donation rules forbid content for donations, so first how VIP stays within them (my pick: ask Nexus first), then X, tiers, whether a tier lasts, what it gives, keeping VIP out of the season shop, how a payment finds the p"
+    }
+   ],
+   "progress": "22 questions in 5 parts. Currency: its name (Bounty), how a run pays (score 1 to 1), extra pay, the season's end. Cheating: how strict (checks plus your OK on runs over 1M), a daily limit, one wallet per Steam account, what a cheater loses. Shop: season length (3 months), layout, what it sells, the summit's price (15M), whether items return. Where the flex shows. VIP: Nexus's donation rules forbid content for donations, so first how VIP stays within them (my pick: ask Nexus first), then X, tiers, whether a tier lasts, what it gives, keeping VIP out of the season shop, how a payment finds the p",
+   "workshop": {
+    "url": "https://claude.ai/artifact/RkMDGXrCAe7ELgMxb55ebY",
+    "title": "Season Shop and VIP"
+   },
+   "waiting": ""
   }
  ],
  "workshops": [
+  {
+   "url": "https://claude.ai/artifact/RkMDGXrCAe7ELgMxb55ebY",
+   "title": "Season Shop and VIP",
+   "date": "2026-12-10",
+   "state": "open",
+   "about": "22 questions in 5 parts. Currency: its name (Bounty), how a run pays (score 1 to 1), extra pay, the season's end. Cheating: how strict (checks plus your OK on runs over 1M), a daily limit, one wallet per Steam account, what a cheater loses. Shop: season length (3 months), layout, what it sells, the summit's price (15M), whether items return. Where the flex shows. VIP: Nexus's donation rules forbid content for donations, so first how VIP stays within them (my pick: ask Nexus first), then X, tiers, whether a tier lasts, what it gives, keeping VIP out of the season shop, how a payment finds the player, which site. Plus quick picks and ideas. Store: answers/<id>, ideas/<id>."
+  },
   {
    "url": "https://claude.ai/artifact/TiXH6gDsg72PpVeKSAKAdG",
    "title": "Uroboros Wesker Oomph",
