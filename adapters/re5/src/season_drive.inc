@@ -1,0 +1,688 @@
+// ---- The Season Shop (desk card online-shop; the user's answers on the Season Shop and VIP workshop, 2026-12-10,
+// https://claude.ai/artifact/RkMDGXrCAe7ELgMxb55ebY) ---------------------------------------------------------------------
+// BOUNTY lives only on the leaderboards' server (server/supabase/SEASON.md): a run it accepts pays its board score, and
+// this PC only shows what the server last said (kept in %LOCALAPPDATA%\RogueMercenaries\season.json for when it is
+// offline). Its calls go on leaderboard_net's thread with the boards' (DriveBoards hands their answers here). The shop is
+// the SHOP's SEASON and WARDROBE tabs; the looks show on the boards, the lobby, Browse Hosts, the partner's HUD and the
+// run's end; MOD SETTINGS has the TAG and the STEAM LINK. Included by mod.cpp after the boards' state.
+
+struct SeasonClient {
+    std::optional<rm::season::Catalogue> catalogue;  // configs/season.json (none: no season in this install)
+    std::filesystem::path cacheFile;
+    std::optional<rm::season::State> state;  // the server's last answer (or the cache's)
+    bool fresh = false;                      // this session's answer
+    std::string status;                      // why there is none ("" none)
+    int stateCall = 0;
+    double askedAt = -1.0e9;
+    // A buy, equip or gift under way, and the last one's outcome on its row.
+    int actionCall = 0;
+    std::string actionKind, actionItem, actionKey;
+    std::string note, noteKey;
+    // Y's try-on: what is tried on over the look worn (by slot), and the larger view.
+    rm::season::Look tried;
+    bool tryOn = false;
+    // X's gift: the item a first press armed (pressed twice within five seconds).
+    std::string giftArmed;
+    double giftArmedAt = 0.0;
+    // MOD SETTINGS' STEAM LINK
+    int linkCall = 0;
+    std::optional<rm::season::LinkStart> link;
+    std::string linkStatus;
+    double linkAskedAt = -1.0e9;
+    // Other players' looks (the boards, the profile card), by player id, and the call under way.
+    std::map<std::string, std::shared_ptr<const namelook::Look>> looks;
+    std::set<std::string> wanted;  // asked for, not answered yet
+    std::set<std::string> asked;   // asked this session (never twice)
+    int looksCall = 0;
+    std::vector<std::string> looksAsked;
+    double looksRetryAt = 0.0;  // after a failed call: its players are asked again from then
+    // A profile card (the run card's LIFETIME and seasons): by player, the call under way.
+    std::map<std::string, rm::season::ProfileCard> profiles;
+    int profileCall = 0;
+    std::string profilePlayer;
+    std::set<std::string> profileAsked;
+    double profileRetryAt = 0.0;
+    // CREDITS' SUPPORTERS
+    std::vector<rm::season::Supporter> supporters;
+    int supportersCall = 0;
+    double supportersAt = -1.0e9;
+    // The season boards (qp-board: the season's top earners, and LIFETIME): their rows and the calls.
+    std::array<std::vector<rm::season::BoardRow>, 2> boards;
+    std::array<int, 2> boardCalls{0, 0};
+    std::array<double, 2> boardAt{-1.0e9, -1.0e9};
+    std::array<std::string, 2> boardError;
+    std::array<bool, 2> boardLoaded{false, false};
+    // What each run paid (submit's answer), by run id: the run's end shows it.
+    std::map<std::string, rm::season::RunPay> pays;
+    // The partner's look (from the lobby's member data), resolved; the last partner's name and tag (X gives to them).
+    std::string partnerWire = "-";
+    std::shared_ptr<const namelook::Look> partner;
+    std::string partnerPlayer, partnerName;  // their leaderboards id (the look's "i="), never their tag
+    // This player's own look, resolved (the state's look with its supporter tier).
+    std::shared_ptr<const namelook::Look> own;
+};
+SeasonClient g_season;
+
+std::string SeasonNow();
+
+// The link code's ten minutes are over (its expires_at, ISO 8601 UTC, against the PC's clock).
+bool SteamLinkExpired() {
+    if (!g_season.link || g_season.link->expires_at.size() < 19) return false;
+    return SeasonNow().substr(0, 19) >= g_season.link->expires_at.substr(0, 19);
+}
+
+// UTC now as ISO 8601 (the days left).
+std::string SeasonNow() {
+    SYSTEMTIME st{};
+    GetSystemTime(&st);
+    char text[32];
+    std::snprintf(text, sizeof text, "%04u-%02u-%02uT%02u:%02u:%02uZ", st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
+    return text;
+}
+
+// The state's look with its supporter tier, resolved (none with no state).
+void SeasonResolveOwn() {
+    if (!g_season.catalogue || !g_season.state) {
+        g_season.own.reset();
+        return;
+    }
+    rm::season::Look look = g_season.state->look;
+    look.tier = g_season.state->tier;
+    g_season.own = std::make_shared<const namelook::Look>(namelook::Resolve(*g_season.catalogue, look));
+    if (!g_boards.who.id.empty()) g_season.looks[g_boards.who.id] = g_season.own;
+}
+
+// Once at the start: the catalogue and the last state seen.
+void LoadSeason(const Paths& paths) {
+    std::string text;
+    if (ReadText(paths.configDir / L"season.json", text)) {
+        std::string error;
+        if (auto c = rm::season::LoadCatalogue(text, &error)) g_season.catalogue = std::move(c);
+        else RM_LOGW("season: configs\\season.json does not read (%s); no season shop", error.c_str());
+    } else {
+        RM_LOGI("season: no configs\\season.json in this install; no season shop");
+    }
+    g_season.cacheFile = paths.dataDir / L"season.json";
+    std::string cached;
+    if (ReadText(g_season.cacheFile, cached)) {
+        const nlohmann::json j = nlohmann::json::parse(cached, nullptr, false);
+        rm::season::State s;
+        std::string error;
+        const auto player = j.is_object() ? j.find("player") : j.end();
+        if (player != j.end() && player->is_string() && player->get<std::string>() == g_boards.who.id && j.contains("state") &&
+            rm::season::ParseState(j["state"].dump(), &s, &error)) {
+            g_season.state = std::move(s);
+        }
+    }
+    SeasonResolveOwn();
+    RM_LOGI("season: catalogue %s, %zu item(s); last balance %s", g_season.catalogue ? "read" : "missing",
+            g_season.catalogue ? g_season.catalogue->items.size() : 0u,
+            g_season.state ? rm::season::Amount(g_season.state->balance).c_str() : "not known");
+}
+
+void SaveSeasonCache(const std::string& body) {
+    nlohmann::json j;
+    j["player"] = g_boards.who.id;
+    j["state"] = nlohmann::json::parse(body, nullptr, false);
+    if (!j["state"].is_object()) return;
+    std::error_code ec;
+    std::filesystem::create_directories(g_season.cacheFile.parent_path(), ec);
+    const auto temp = g_season.cacheFile.parent_path() / L"season.json.tmp";
+    {
+        std::ofstream out(temp, std::ios::binary | std::ios::trunc);
+        if (!out) return;
+        out << j.dump() << "\n";
+    }
+    std::filesystem::rename(temp, g_season.cacheFile, ec);
+}
+
+// Why the season can't be asked for now ("" it can).
+std::string SeasonBlocked() {
+    if (!g_season.catalogue) return "NO SEASON IN THIS INSTALL";
+    if (!g_boards.loaded) return "THE LEADERBOARDS ARE OFFLINE";
+    if (g_boards.unlocked) return "NOT IN THE UNLOCKED PACKAGE";
+    if (!g_boards.who.enabled) return "LEADERBOARDS ARE OFF (MOD SETTINGS)";
+    if (g_boards.who.registered_name.empty()) return "POST A RUN TO THE LEADERBOARDS FIRST";
+    return {};
+}
+
+// The player's season from the server: at most once a minute unless `force` (a buy, a run posted, the link's wait).
+void AskSeason(double now, bool force = false) {
+    if (g_season.stateCall != 0) return;
+    if (const std::string why = SeasonBlocked(); !why.empty()) {
+        g_season.status = why;
+        return;
+    }
+    if (!force && now - g_season.askedAt < 60.0) return;
+    g_season.askedAt = now;
+    g_season.stateCall = boardnet::Post(rm::season::kSeasonPath, rm::season::StateBody(g_boards.who));
+}
+
+// A buy, an equip or a gift (one at a time).
+bool SeasonAction(const std::string& kind, const std::string& item, const std::string& key, std::string body) {
+    if (g_season.actionCall != 0 || !SeasonBlocked().empty()) return false;
+    g_season.actionKind = kind;
+    g_season.actionItem = item;
+    g_season.actionKey = key;
+    g_season.note.clear();
+    g_season.actionCall = boardnet::Post(rm::season::kSeasonPath, body);
+    RM_LOGI("season: %s %s", kind.c_str(), item.empty() ? "(off)" : item.c_str());
+    return true;
+}
+
+// A player's look for the boards' rows and the run card: the own one, a known one, else asked for (none until it comes).
+std::shared_ptr<const namelook::Look> SeasonLookOf(const std::string& player) {
+    if (player.empty() || !g_season.catalogue) return nullptr;
+    if (player == g_boards.who.id) return g_season.own;
+    const auto it = g_season.looks.find(player);
+    if (it != g_season.looks.end()) return it->second;
+    if (!g_season.asked.count(player)) g_season.wanted.insert(player);
+    return nullptr;
+}
+
+// A look as the lobby carries it (rm::season::LookWire), resolved; none for a plain one.
+std::shared_ptr<const namelook::Look> SeasonLookOfWire(const std::string& wire, std::string* player = nullptr) {
+    if (wire.empty() || !g_season.catalogue) return nullptr;
+    rm::season::Look look;
+    std::string id;
+    if (!rm::season::ParseLookWire(wire, &look, &id)) return nullptr;
+    if (player) *player = id;
+    auto resolved = std::make_shared<const namelook::Look>(namelook::Resolve(*g_season.catalogue, look));
+    return resolved->Plain() ? nullptr : resolved;
+}
+
+// A profile card's lines for `player` (the run card): asked once per session.
+const rm::season::ProfileCard* SeasonProfileOf(const std::string& player) {
+    if (player.empty() || !g_season.catalogue) return nullptr;
+    const auto it = g_season.profiles.find(player);
+    if (it != g_season.profiles.end()) return &it->second;
+    if (g_season.profileCall == 0 && !g_season.profileAsked.count(player) && Now() >= g_season.profileRetryAt) {
+        g_season.profileAsked.insert(player);
+        g_season.profilePlayer = player;
+        g_season.profileCall = boardnet::Post(rm::season::kProfilePath, rm::season::ProfileBody(player));
+    }
+    return nullptr;
+}
+
+// CREDITS' supporters: asked when CREDITS opens, at most every ten minutes.
+void AskSupporters(double now) {
+    if (!g_season.catalogue || g_season.supportersCall != 0 || now - g_season.supportersAt < 600.0) return;
+    g_season.supportersAt = now;
+    g_season.supportersCall = boardnet::Post(rm::season::kSupportersPath, "{}");
+}
+
+// The season boards (0 this season, 1 LIFETIME): asked when LEADERBOARDS opens, at most every two minutes.
+void AskSeasonBoards(double now) {
+    if (!g_season.catalogue || !g_boards.loaded) return;
+    for (int i = 0; i < 2; ++i) {
+        const auto k = static_cast<std::size_t>(i);
+        if (g_season.boardCalls[k] != 0 || now - g_season.boardAt[k] < 120.0) continue;
+        g_season.boardAt[k] = now;
+        g_season.boardCalls[k] = boardnet::Post(rm::season::kBoardPath, rm::season::SeasonBoardBody(i == 1, g_boards.who.id, 50));
+    }
+}
+
+// Submit's 201 answer: what the run paid (the run's end), and the state asked again.
+void SeasonRunPaid(const std::string& runId, const std::string& body, double now) {
+    const auto pay = rm::season::ParseRunPay(body);
+    if (!pay) return;
+    g_season.pays[runId] = *pay;
+    RM_LOGI("season: run %s paid %s BOUNTY (%s%s%s)%s", runId.c_str(), rm::season::Amount(pay->amount).c_str(), pay->status.c_str(),
+            pay->why.empty() ? "" : ", ", pay->why.c_str(), pay->contracts.empty() ? "" : ", a contract met");
+    if (pay->status != "none") {
+        g_season.stateCall = 0;  // an answer under way is older than this pay
+        AskSeason(now, true);
+    }
+}
+
+// The run's end's "+84,200 BOUNTY" ("" none).
+std::string SeasonPayLine(const std::string& runId) {
+    const auto it = g_season.pays.find(runId);
+    if (it == g_season.pays.end()) return {};
+    const rm::season::RunPay& p = it->second;
+    if (p.status == "paid" && p.amount > 0)
+        return "+" + rm::season::Amount(p.amount) + " BOUNTY" + (p.contracts.empty() ? std::string() : ", A CONTRACT MET");
+    if (p.status == "held") return "+" + rm::season::Amount(p.amount) + " BOUNTY, WAITING FOR A REVIEW";
+    return {};
+}
+
+// An answer of the season's calls (DriveBoards hands each one here first); false when it isn't one.
+bool SeasonTakes(const boardnet::Answer& a, double now) {
+    if (a.id == 0) return false;
+    if (a.id == g_season.stateCall) {
+        g_season.stateCall = 0;
+        rm::season::State s;
+        std::string error;
+        if (a.status == 200 && rm::season::ParseState(a.body, &s, &error)) {
+            const bool changed = !g_season.state || g_season.state->balance != s.balance || g_season.state->linked != s.linked ||
+                                 g_season.state->owned.size() != s.owned.size() || g_season.fresh == false;
+            g_season.state = std::move(s);
+            g_season.fresh = true;
+            g_season.status.clear();
+            SaveSeasonCache(a.body);
+            SeasonResolveOwn();
+            if (changed)
+                RM_LOGI("season: %s, balance %s, held %s, %zu owned, %s, tag %s (%.1f s)",
+                        g_season.state->in_season ? g_season.state->season_name.c_str() : "between seasons",
+                        rm::season::Amount(g_season.state->balance).c_str(), rm::season::Amount(g_season.state->held).c_str(),
+                        g_season.state->owned.size(), g_season.state->linked ? "Steam linked" : "not linked", g_season.state->tag.c_str(), a.seconds);
+        } else {
+            g_season.status = a.status == 0 ? "NO ANSWER FROM THE SERVER" : a.status == 404 ? "POST A RUN TO THE LEADERBOARDS FIRST"
+                                                                                           : "THE SERVER SAID " + std::to_string(a.status);
+            RM_LOGW("season: the state did not load: %d %s %.200s", a.status, a.error.c_str(), a.body.c_str());
+        }
+        return true;
+    }
+    if (a.id == g_season.actionCall) {
+        g_season.actionCall = 0;
+        const rm::season::Outcome outcome = rm::season::ActionOutcome(a.status, a.body);
+        g_season.noteKey = g_season.actionKey;
+        g_season.note = outcome == rm::season::Outcome::Done
+                            ? (g_season.actionKind == "buy" ? "BOUGHT: IT'S IN YOUR WARDROBE." : g_season.actionKind == "gift" ? "GIVEN. THANK YOU." : "")
+                            : rm::season::OutcomeText(outcome) + ".";
+        RM_LOGI("season: %s %s: %d %.200s", g_season.actionKind.c_str(), g_season.actionItem.c_str(), a.status, a.body.c_str());
+        if (outcome == rm::season::Outcome::NoSeason) {
+            g_season.stateCall = 0;
+            AskSeason(now, true);  // the shop shows BETWEEN SEASONS
+        }
+        if (outcome == rm::season::Outcome::Done) {
+            if (g_season.actionKind == "buy") {
+                // Bought is tried on no more: it is the player's now.
+                g_season.tried = {};
+            }
+            AskSeason(now, true);
+        }
+        return true;
+    }
+    if (a.id == g_season.linkCall) {
+        g_season.linkCall = 0;
+        g_season.link = a.status == 200 ? rm::season::ParseLink(a.body) : std::nullopt;
+        g_season.linkStatus = g_season.link ? std::string() : a.status == 403 ? "THE SERVER REFUSED IT" : a.status == 0 ? "NO ANSWER FROM THE SERVER"
+                                                                                                                         : "THE SERVER SAID " + std::to_string(a.status);
+        RM_LOGI("season: Steam link code %s (%d)", g_season.link ? "made" : "not made", a.status);
+        return true;
+    }
+    if (a.id == g_season.looksCall) {
+        g_season.looksCall = 0;
+        if (a.status != 200) {
+            // Asked again in half a minute (one hiccup must not leave the names plain for the session).
+            RM_LOGW("season: looks did not load: %d %.200s", a.status, a.body.c_str());
+            for (const std::string& p : g_season.looksAsked) {
+                g_season.asked.erase(p);
+                g_season.wanted.insert(p);
+            }
+            g_season.looksAsked.clear();
+            g_season.looksRetryAt = now + 30.0;
+            return true;
+        }
+        const auto looks = rm::season::ParseLooks(a.body);
+        for (const std::string& p : g_season.looksAsked) {
+            const auto it = looks.find(p);
+            std::shared_ptr<const namelook::Look> resolved;
+            if (it != looks.end() && g_season.catalogue) {
+                auto r = std::make_shared<const namelook::Look>(namelook::Resolve(*g_season.catalogue, it->second));
+                if (!r->Plain()) resolved = std::move(r);
+            }
+            g_season.looks[p] = resolved;
+        }
+        g_season.looksAsked.clear();
+        return true;
+    }
+    if (a.id == g_season.profileCall) {
+        g_season.profileCall = 0;
+        if (const auto p = a.status == 200 ? rm::season::ParseProfileCard(a.body) : std::nullopt) {
+            g_season.profiles[g_season.profilePlayer] = *p;
+        } else if (a.status != 200) {
+            g_season.profileAsked.erase(g_season.profilePlayer);  // asked again in half a minute
+            g_season.profileRetryAt = now + 30.0;
+        }
+        return true;
+    }
+    if (a.id == g_season.supportersCall) {
+        g_season.supportersCall = 0;
+        if (a.status == 200) g_season.supporters = rm::season::ParseSupporters(a.body);
+        return true;
+    }
+    for (std::size_t i = 0; i < 2; ++i) {
+        if (a.id != g_season.boardCalls[i]) continue;
+        g_season.boardCalls[i] = 0;
+        if (a.status == 200) {
+            g_season.boards[i] = rm::season::ParseSeasonBoard(a.body);
+            g_season.boardError[i].clear();
+            g_season.boardLoaded[i] = true;
+            for (const auto& r : g_season.boards[i]) SeasonLookOf(r.player);  // their looks too
+        } else {
+            g_season.boardError[i] = a.status == 0 ? a.error : "answer " + std::to_string(a.status);
+        }
+        return true;
+    }
+    return false;
+}
+
+// Each tick from DriveBoards: the looks asked for, the Steam link's wait, this player's look in the lobby, the partner's.
+void DriveSeason(double now) {
+    if (!g_season.catalogue) return;
+    // The looks of the rows shown (at most 100 a call).
+    if (g_season.looksCall == 0 && !g_season.wanted.empty() && now >= g_season.looksRetryAt) {
+        g_season.looksAsked.clear();
+        for (const std::string& p : g_season.wanted) {
+            if (g_season.looksAsked.size() >= 100) break;
+            g_season.looksAsked.push_back(p);
+        }
+        for (const std::string& p : g_season.looksAsked) {
+            g_season.wanted.erase(p);
+            g_season.asked.insert(p);
+        }
+        g_season.looksCall = boardnet::Post(rm::season::kLooksPath, rm::season::LooksBody(g_season.looksAsked));
+    }
+    // The Steam link's screen waits for Steam's answer: the state every four seconds until it says linked.
+    if (nativemenu::IsShowing(nativemenu::ScreenId::SteamLink) && g_season.state && !g_season.state->linked && !SteamLinkExpired() &&
+        now - g_season.askedAt >= 4.0)
+        AskSeason(now, true);
+    // This player's look in the lobby (online_sessions publishes it with the pick).
+    std::string wire;
+    if (g_season.state && g_season.state->in_season) {
+        rm::season::Look look = g_season.state->look;
+        look.tier = g_season.state->tier;
+        wire = rm::season::LookWire(look, g_boards.who.id);
+    }
+    online_sessions::SetLocalLook(wire);
+    // The partner's, once each change; their tag and name stay for X's gift after the run.
+    if (const std::string theirs = online_sessions::PartnerLook(); theirs != g_season.partnerWire) {
+        g_season.partnerWire = theirs;
+        std::string id;
+        g_season.partner = SeasonLookOfWire(theirs, &id);
+        if (!id.empty() && id != g_boards.who.id) {
+            g_season.partnerPlayer = id;
+            g_season.partnerName = sendlogs::DecodeName(online_sessions::PartnerName());
+            if (g_season.partnerName.empty()) g_season.partnerName = "your partner";
+        }
+        RM_LOGI("season: the partner's look %s", g_season.partner ? theirs.c_str() : "plain");
+    }
+}
+
+// ---- the menus ----------------------------------------------------------------------------------------------------------
+
+// The SHOP's SEASON and WARDROBE rows and their card (season_menus.h), after the Credits' rows (`first`: their count).
+seasonmenus::ShopParts SeasonShopParts() {
+    seasonmenus::ShopInputs in;
+    in.catalogue = g_season.catalogue ? &*g_season.catalogue : nullptr;
+    in.state = g_season.state ? &*g_season.state : nullptr;
+    in.status = g_season.status.empty() && g_season.stateCall != 0 ? std::string("ASKING THE SERVER") : g_season.status;
+    in.fresh = g_season.fresh;
+    in.now = SeasonNow();
+    in.name = g_boards.loaded ? Plain(g_boards.who.name) : std::string();
+    in.tried = g_season.tried;
+    in.tryOn = g_season.tryOn;
+    in.partnerName = g_season.partnerName;
+    in.partnerPlayer = g_season.partnerPlayer;
+    in.note = g_season.note;
+    in.noteKey = g_season.noteKey;
+    return seasonmenus::SeasonShopItems(in, Plain);
+}
+
+// The card the overlay draws the SEASON rows with, by the whole screen's items (`first`: the rows before the season's).
+std::shared_ptr<const nativemenu::SeasonShop> SeasonShopCard(const seasonmenus::ShopParts& parts, std::size_t first, std::size_t total) {
+    if (!g_season.catalogue) return nullptr;
+    auto card = std::make_shared<nativemenu::SeasonShop>();
+    card->name = g_boards.loaded ? Plain(g_boards.who.name) : std::string();
+    card->bounty = g_season.state ? g_season.state->balance : -1;
+    card->line = g_season.state ? rm::season::SeasonLine(*g_season.state, SeasonNow()) : std::string();
+    card->looks.assign(total, nullptr);
+    card->prices.assign(total, -1);
+    card->gifts.assign(total, false);
+    for (std::size_t i = 0; i < parts.items.size() && first + i < total; ++i) {
+        if (!parts.looks[i].Plain()) {
+            rm::season::Look look = parts.looks[i];
+            if (g_season.state) look.tier = g_season.state->tier;
+            card->looks[first + i] = std::make_shared<const namelook::Look>(namelook::Resolve(*g_season.catalogue, look));
+        }
+        card->prices[first + i] = parts.prices[i];
+        card->gifts[first + i] = i < parts.gifts.size() && parts.gifts[i];
+    }
+    card->tryOn = g_season.tryOn;
+    if (!g_season.partnerPlayer.empty()) card->give = "Give to " + g_season.partnerName;
+    return card;
+}
+
+// A to-clipboard copy (MOD SETTINGS' SEASON TAG).
+bool CopyToClipboard(const std::string& text) {
+    if (!OpenClipboard(nullptr)) return false;
+    EmptyClipboard();
+    bool ok = false;
+    if (HGLOBAL mem = GlobalAlloc(GMEM_MOVEABLE, text.size() + 1)) {
+        if (void* p = GlobalLock(mem)) {
+            std::memcpy(p, text.c_str(), text.size() + 1);
+            GlobalUnlock(mem);
+            ok = SetClipboardData(CF_TEXT, mem) != nullptr;
+        }
+        if (!ok) GlobalFree(mem);
+    }
+    CloseClipboard();
+    return ok;
+}
+
+// MOD SETTINGS' STEAM LINK screen's card.
+std::shared_ptr<const nativemenu::SteamLinkCard> SteamLinkCardNow() {
+    if (SteamLinkExpired()) {
+        auto gone = std::make_shared<nativemenu::SteamLinkCard>();
+        gone->state = "THE CODE RAN OUT";
+        gone->line = "Codes last ten minutes. Press Y for a new one.";
+        return gone;
+    }
+    auto card = std::make_shared<nativemenu::SteamLinkCard>();
+    card->linked = g_season.state && g_season.state->linked;
+    if (card->linked) {
+        card->state = "LINKED";
+        card->line = "Your season wallet is your Steam account's now. Sign in with the same Steam account on your Deck or another PC and link it there too: they share one BOUNTY and one wardrobe.";
+        return card;
+    }
+    if (g_season.link) {
+        card->url = g_season.link->url;
+        card->code = g_season.link->code;
+        card->qr = rm::season::QrModules(card->url, &card->qrSize);
+        card->state = "WAITING FOR STEAM";
+        card->line = "Scan the code with your phone (or press A to open it in this PC's browser), then sign in on Steam's own page. "
+                     "Steam tells the server who you are: your password never reaches the mod. This screen sees it once it is done. The code lasts ten minutes (Y: a new one).";
+    } else {
+        card->state = g_season.linkStatus.empty() ? std::string("ASKING THE SERVER") : g_season.linkStatus;
+        card->line = "The server makes a code for this install's link.";
+    }
+    return card;
+}
+
+// A new link code (the screen opening, or its Y).
+void AskSteamLink(double now) {
+    if (g_season.linkCall != 0 || !SeasonBlocked().empty() || now - g_season.linkAskedAt < 2.0) return;
+    g_season.linkAskedAt = now;
+    g_season.link.reset();
+    g_season.linkStatus.clear();
+    g_season.linkCall = boardnet::Post(rm::season::kSeasonPath, rm::season::LinkBody(g_boards.who));
+}
+
+// The SHOP's A on a SEASON or WARDROBE row: a SEASON tile is bought (it is the server's to say yes), a WARDROBE row worn or
+// taken off. The outcome comes back on the row's help (g_season.note).
+nativemenu::Decision SeasonDecide(const std::string& key, const std::string& itemId) {
+    using nativemenu::Outcome;
+    nativemenu::Decision d;
+    d.focus = key;
+    const rm::season::Item* item = g_season.catalogue ? g_season.catalogue->Find(itemId) : nullptr;
+    if (item == nullptr || !g_season.state || !g_season.state->in_season) {
+        d.outcome = Outcome::Denied;
+        return d;
+    }
+    const auto say = [&](std::string note) {
+        g_season.note = std::move(note);
+        g_season.noteKey = key;
+        d.outcome = Outcome::Refresh;
+    };
+    if (const std::string why = SeasonBlocked(); !why.empty()) {
+        say(why + ".");
+        return d;
+    }
+    if (g_season.actionCall != 0) {
+        say("WAIT FOR THE LAST ONE TO GO THROUGH.");
+        return d;
+    }
+    if (key.rfind(seasonmenus::kItemKey, 0) == 0) {
+        const rm::season::State& s = *g_season.state;
+        const rm::season::ShopRow* row = nullptr;
+        for (const rm::season::ShopRow& r : s.shop)
+            if (r.item == itemId) row = &r;
+        if (row == nullptr || s.Owns(itemId) || row->price > s.balance) {
+            d.outcome = Outcome::Denied;
+            return d;
+        }
+        if (!s.linked) {
+            say("LINK YOUR STEAM ACCOUNT FIRST: MOD SETTINGS, STEAM LINK.");
+            return d;
+        }
+        SeasonAction("buy", itemId, key, rm::season::BuyBody(g_boards.who, itemId));
+        say("BUYING...");
+        return d;
+    }
+    // WARDROBE: wear it, or take off the one worn.
+    const rm::season::Look& worn = g_season.state->look;
+    const std::string& now = item->kind == rm::season::Kind::Plate   ? worn.plate
+                             : item->kind == rm::season::Kind::Title ? worn.title
+                             : item->kind == rm::season::Kind::Badge ? worn.badge
+                                                                     : worn.colour;
+    if (item->kind == rm::season::Kind::Album || item->kind == rm::season::Kind::Set || !g_season.state->Owns(itemId)) {
+        d.outcome = Outcome::Denied;
+        return d;
+    }
+    const std::string put = now == itemId ? std::string() : itemId;
+    SeasonAction("equip", put, key, rm::season::EquipBody(g_boards.who, item->kind, put));
+    say(put.empty() ? "TAKING IT OFF..." : "PUTTING IT ON...");
+    return d;
+}
+
+// The SHOP's Y (try it on: the larger view with the boards' row and the partner's HUD; again: close) and X (give it to the
+// last partner, pressed twice: qp-gift) on a SEASON or WARDROBE row.
+nativemenu::Decision SeasonPress(const std::string& button, const std::string& key, const std::string& itemId) {
+    using nativemenu::Outcome;
+    nativemenu::Decision d;
+    d.focus = key;
+    const rm::season::Item* item = g_season.catalogue ? g_season.catalogue->Find(itemId) : nullptr;
+    if (item == nullptr || !g_season.state || !g_season.state->in_season) {
+        d.outcome = Outcome::Denied;
+        return d;
+    }
+    const bool shopRow = key.rfind(seasonmenus::kItemKey, 0) == 0;
+    if (button == "Y") {
+        if (g_season.tryOn) {
+            g_season.tryOn = false;
+            g_season.tried = {};
+        } else {
+            g_season.tryOn = true;
+            g_season.tried = shopRow ? namelook::Wearing(*g_season.catalogue, {}, itemId) : rm::season::Look{};
+        }
+        d.outcome = Outcome::Refresh;
+        return d;
+    }
+    if (button != "X" || !shopRow || g_season.partnerPlayer.empty() || item->kind == rm::season::Kind::Set) {
+        d.outcome = Outcome::Denied;
+        return d;
+    }
+    d.outcome = Outcome::Refresh;
+    g_season.noteKey = key;
+    const rm::season::State& s = *g_season.state;
+    std::int64_t price = -1;
+    for (const rm::season::ShopRow& r : s.shop)
+        if (r.item == itemId) price = r.price;
+    if (const std::string why = SeasonBlocked(); !why.empty()) {
+        g_season.note = why + ".";
+    } else if (!s.linked) {
+        g_season.note = "LINK YOUR STEAM ACCOUNT FIRST: MOD SETTINGS, STEAM LINK.";
+    } else if (price < 0) {
+        g_season.note = "NOT ON SALE.";
+    } else if (price > s.balance) {
+        g_season.note = "NOT ENOUGH BOUNTY.";
+    } else if (s.gifts_left <= 0) {
+        g_season.note = "NO GIFTS LEFT TODAY.";
+    } else if (g_season.actionCall != 0) {
+        g_season.note = "WAIT FOR THE LAST ONE TO GO THROUGH.";
+    } else if (g_season.giftArmed != itemId || Now() - g_season.giftArmedAt >= 5.0) {
+        g_season.giftArmed = itemId;
+        g_season.giftArmedAt = Now();
+        g_season.note = "PRESS X AGAIN TO GIVE IT TO " + namelook::Caps(Plain(g_season.partnerName)) + " FOR " + seasonmenus::BountyText(price) + ".";
+    } else {
+        g_season.giftArmed.clear();
+        SeasonAction("gift", itemId, key, rm::season::GiftBody(g_boards.who, itemId, g_season.partnerPlayer));
+        g_season.noteKey = key;
+        g_season.note = "GIVING...";
+    }
+    return d;
+}
+
+// The albums the season's wallet owns (an album item: configs/music.json's id), for OwnedAlbums.
+void AddSeasonAlbums(rm::StringSet& owned) {
+    if (!g_season.catalogue || !g_season.state) return;
+    for (const rm::season::Owned& o : g_season.state->owned) {
+        const rm::season::Item* item = g_season.catalogue->Find(o.item);
+        if (item != nullptr && item->kind == rm::season::Kind::Album && !item->album.empty()) owned.insert(item->album);
+    }
+}
+
+// ---- LEADERBOARDS ---------------------------------------------------------------------------------------------------
+
+// The player id of a board row's key ("lb/<tab>/<player>"; "run/<player>"); "" none.
+std::string SeasonPlayerOfKey(const std::string& key) {
+    if (key.rfind("run/", 0) == 0) return key.substr(4);
+    if (key.rfind("lb/", 0) != 0) return {};
+    const auto slash = key.find('/', 3);
+    return slash == std::string::npos ? std::string() : key.substr(slash + 1);
+}
+
+// The boards' rows wear their players' looks (flex-boards), and the season's two boards follow the others (qp-board).
+void DressBoards(boardmenus::BoardScreenParts& parts) {
+    if (!g_season.catalogue || !parts.table) return;
+    for (std::size_t i = 0; i < parts.items.size() && i < parts.table->rows.size(); ++i) {
+        nativemenu::BoardTable::Row& row = parts.table->rows[i];
+        if (row.entry) row.look = SeasonLookOf(SeasonPlayerOfKey(parts.items[i].key));
+    }
+    if (!g_boards.loaded || g_boards.unlocked) return;
+    std::array<seasonmenus::SeasonBoardInput, 2> boards;
+    for (std::size_t k = 0; k < 2; ++k) {
+        if (g_season.boardLoaded[k]) boards[k].rows = &g_season.boards[k];
+        else boards[k].error = g_season.boardError[k];
+    }
+    seasonmenus::AddSeasonBoards(parts.items, *parts.table, static_cast<int>(g_boards.tabs.size()), boards,
+                                 g_season.state ? &*g_season.state : nullptr, SeasonNow(), g_boards.who.id, Plain,
+                                 [](const std::string& player) { return SeasonLookOf(player); });
+}
+
+// A season board's placeholder pressed: asked again. False: `tab` is not one of the season's.
+bool SeasonBoardAgain(int tab) {
+    const int k = tab - static_cast<int>(g_boards.tabs.size());
+    if (k < 0 || k > 1 || !g_season.catalogue) return false;
+    const auto i = static_cast<std::size_t>(k);
+    if (g_season.boardCalls[i] == 0) {
+        g_season.boardAt[i] = -1.0e9;
+        AskSeasonBoards(Now());
+    }
+    return true;
+}
+
+// The run card: the player's look, their LIFETIME BOUNTY and their seasons (flex-profile, qp-history). The profile is asked
+// for the runs near the one opened only (each one call).
+void DressRunCards(boardmenus::RunCardParts& parts, const std::string& openPlayer) {
+    if (!g_season.catalogue || !parts.runs) return;
+    std::size_t open = 0;
+    for (std::size_t i = 0; i < parts.items.size(); ++i)
+        if (SeasonPlayerOfKey(parts.items[i].key) == openPlayer) open = i;
+    for (std::size_t i = 0; i < parts.items.size() && i < parts.runs->size(); ++i) {
+        const std::string player = SeasonPlayerOfKey(parts.items[i].key);
+        nativemenu::BoardRun& run = (*parts.runs)[i];
+        run.look = SeasonLookOf(player);
+        const bool closeBy = (i > open ? i - open : open - i) <= 2;
+        const auto known = g_season.profiles.find(player);
+        const rm::season::ProfileCard* p = known != g_season.profiles.end() ? &known->second : closeBy ? SeasonProfileOf(player) : nullptr;
+        if (p == nullptr) continue;
+        run.totals.push_back({"LIFETIME", seasonmenus::BountyText(p->lifetime)});
+        const std::vector<std::string> marks = seasonmenus::SeasonMarks(*p);
+        std::string seasons;
+        for (const std::string& m : marks) seasons += (seasons.empty() ? "" : ", ") + m;
+        if (!seasons.empty()) run.totals.push_back({"SEASONS", seasons});
+    }
+}

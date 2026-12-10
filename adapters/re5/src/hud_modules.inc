@@ -765,4 +765,29 @@ void DrawHudModules(const PanelReading& s, double now) {
             });
         }
     }
+
+    // ---- online: the partner's name as the Season Shop dresses it (flex-hud; a plain one is not shown) ----
+    if (s.online && g_season.partner && !g_season.partner->Plain()) {
+        static double nameReadAt = -10.0;
+        static std::string partnerName;
+        if (now - nameReadAt > 1.0) {
+            nameReadAt = now;
+            partnerName = online_lobby::ShowableName(sendlogs::DecodeName(online_sessions::PartnerName()), "PARTNER");
+        }
+        const namelook::Look& look = *g_season.partner;
+        DrawHudModule(c, L.partner, 1.0f, 1.0f, [&](const HudPen& p, ImVec2) {
+            constexpr float kPx = 18.0f;
+            const float titlePx = kPx * 0.62f;
+            float w = 14.0f + kPx * 0.5f + HudPen::W(p.value, kPx, partnerName.c_str()) + kPx * 0.6f;
+            if (!look.badge.empty()) w += kPx * 1.15f;
+            if (!look.metal.empty()) w += kPx * 0.4f + HudPen::W(p.value, kPx * 0.62f, look.metalName.c_str()) + kPx;
+            if (!look.title.empty()) w = std::max(w, 14.0f + kPx * 0.5f + HudPen::W(p.value, titlePx, look.title.c_str()) + kPx * 0.6f + kPx * 1.15f);
+            const float h = look.title.empty() ? kPx + 10.0f : kPx * 1.62f + 12.0f;
+            if (p.list) {
+                namelook::DrawLine(p.list, p.value, p.P(0.0f, 0.0f), p.P(w, h), p.S(kPx), partnerName, look, HudFade(kHudWhite, p.alpha), now,
+                                   true, p.alpha);
+            }
+            return ImVec2(w, h);
+        });
+    }
 }

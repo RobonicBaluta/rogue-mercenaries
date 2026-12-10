@@ -81,7 +81,7 @@ set(RM_RE5_SOURCES
 
 if(TARGET rm_core AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/src/mod.cpp)
     list(APPEND RM_RE5_SOURCES src/mod.cpp src/effects_pack.cpp src/beside_pack.cpp src/look_pack.cpp src/music.cpp src/music_player.cpp src/style_voice.cpp src/gun_looks.cpp src/intermission_panel.cpp src/ui_glyphs.cpp
-                               src/leaderboard_net.cpp src/mod_extract.cpp src/send_logs_net.cpp)
+                               src/leaderboard_net.cpp src/mod_extract.cpp src/send_logs_net.cpp src/name_look_draw.cpp)
     set(RM_RE5_WITH_CORE ON)
 else()
     list(APPEND RM_RE5_SOURCES src/mod_diag.cpp)

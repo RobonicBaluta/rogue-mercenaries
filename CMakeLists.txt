@@ -41,6 +41,15 @@ endif()
 add_library(rm_json INTERFACE)
 target_include_directories(rm_json SYSTEM INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/third_party/nlohmann/include)
 
+# The QR Code generator (Nayuki, v1.8.0, MIT; third_party/README.md): the Steam link's QR code (rm/season.h). Vendored
+# unmodified, its own warning level.
+add_library(rm_qrcodegen STATIC third_party/qrcodegen/qrcodegen.cpp)
+target_include_directories(rm_qrcodegen SYSTEM PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/third_party/qrcodegen)
+target_compile_features(rm_qrcodegen PUBLIC cxx_std_17)
+if(MSVC)
+    target_compile_options(rm_qrcodegen PRIVATE /W0 /EHsc)
+endif()
+
 # --- portable core ---------------------------------------------------------------------------
 # Game-independent rules library. Must build for Win32 (linked into the RE5 adapter DLL) and
 # x64 (tests/simulator). No windows.h in public headers, no game addresses.
@@ -80,6 +89,7 @@ add_library(rm_core STATIC
     core/runs/daily.cpp
     core/runs/receipt.cpp
     core/runs/leaderboard.cpp
+    core/runs/season.cpp
     core/runs/style.cpp
     core/runs/stops.cpp
     core/runs/missions.cpp
@@ -92,7 +102,7 @@ add_library(rm_core STATIC
 )
 target_include_directories(rm_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/core/include)
 target_compile_features(rm_core PUBLIC cxx_std_20)
-target_link_libraries(rm_core PRIVATE rm_json)
+target_link_libraries(rm_core PRIVATE rm_json rm_qrcodegen)
 rm_project_warnings(rm_core)
 
 # --- archive readers for the mods folder's downloads (adapters/re5/src/mod_extract.cpp) -------
@@ -249,6 +259,8 @@ if(RM_BUILD_TESTS)
         tests/test_meta_menus.cpp
         tests/test_receipts.cpp
         tests/test_leaderboard.cpp
+        tests/test_season.cpp
+        tests/test_season_menus.cpp
         tests/test_board_menus.cpp
         tests/test_kill_credit.cpp
         tests/test_style_call.cpp

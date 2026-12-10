@@ -182,6 +182,8 @@ struct View {
     std::shared_ptr<const nativemenu::BoardsWelcome> welcome;
     std::shared_ptr<const nativemenu::MusicShelf> music;  // the MUSIC screen's covers (none: not it)
     std::shared_ptr<const nativemenu::Browse> browse;     // Browse Hosts (none: not it)
+    std::shared_ptr<const nativemenu::SeasonShop> season;        // the SHOP's SEASON and WARDROBE tabs (none: no season)
+    std::shared_ptr<const nativemenu::SteamLinkCard> steamLink;  // MOD SETTINGS' STEAM LINK (none: not it)
     // The pad's View button (the keyboard's M) opens MUSIC from this screen: its prompt in the footer (the user's Music Menu
     // answer, 2026-12-08: "the View button ... in every Rogue menu's footer").
     bool musicButton = false;

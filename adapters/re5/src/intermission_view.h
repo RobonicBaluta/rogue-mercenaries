@@ -48,6 +48,8 @@ inline View MenuView(const nativemenu::Screen& screen, int cursor, int& offset, 
     view.welcome = screen.welcome;
     view.music = screen.music;
     view.browse = screen.browse;
+    view.season = screen.season;
+    view.steamLink = screen.steamLink;
     view.confirm = screen.confirm;
     view.stats = screen.stats;
     view.chooseWord = screen.chooseWord;

@@ -20,6 +20,7 @@ struct HostLook {
     int portrait = -1;            // its bust: what this PC shows (the slot's own when the mod is missing here)
     std::string missing, seenAs;  // MODEL MISSING's line and what is shown instead (empty: none)
     std::vector<nativemenu::LobbyPerk> perks;
+    std::shared_ptr<const namelook::Look> look;  // the host's Season Shop look (none: plain)
 };
 struct HostLooks {
     std::array<HostLook, kMaxRows> rows;  // by native row
@@ -37,6 +38,7 @@ inline nativemenu::BrowseHost BrowseHostOf(const Row& r, int index, const HostLo
         h.missing = look->missing;
         h.seenAs = look->seenAs;
         h.perks = look->perks;
+        h.look = look->look;
     }
     if (online_maps::Supported(r.stage)) {
         h.stage = r.stage;

@@ -89,6 +89,11 @@ Status GetStatus();
 // PartnerPing Steam's estimate between the two in ms (-1 not known).
 void DriveWear(const std::string& localWear, const std::string& localPerks, bool active);
 std::string PartnerWear();
+/// The Season Shop's look on this player's name (rm::season::LookWire; "" none): published by DriveWear in the lobby's member
+/// data (a host's in its listing too); the partner's as last read ("" none, or a partner on an older version).
+void SetLocalLook(const std::string& wire);
+std::string LocalLook();
+std::string PartnerLook();
 std::string PartnerPerks();
 int PartnerPing();
 

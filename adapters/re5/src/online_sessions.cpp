@@ -181,6 +181,11 @@ constexpr char kLobbyWearKey[] = "RogueMercenariesWear";
 constexpr char kLobbyPingKey[] = "RogueMercenariesPing";
 constexpr std::size_t kWearLimit = 100;    // two ids of at most 48 and the slash
 constexpr std::size_t kPingLimit = 1100;   // Steam's k_cchMaxSteamNetworkingPingLocationString is 1024
+// The Season Shop's look on the name (rm::season::LookWire; the user's answers on the Season Shop and VIP workshop, 2026-12-10:
+// the boards, the lobby, Browse Hosts and the partner's HUD): each player's in their member data, the host's in its listing too.
+// A partner on an older version publishes none and reads none: plain names both ways.
+constexpr char kLobbyLookKey[] = "RogueMercenariesLook";
+constexpr std::size_t kLookLimit = 240;
 
 // ISteamMatchmaking009's slots past the ones above (RE5's own calls use 0x30, 0x44, 0x4C, 0x50, 0x70, 0x80 and 0x8C the same
 // way: 0x00410515, 0x0041074A, 0x004107A7, 0x00414311). A CSteamID comes back through a hidden pointer (MSVC member functions).
@@ -332,6 +337,9 @@ std::string g_localPerks;           // this player's perk ids (g_wearMutex)
 std::string g_partnerPerks;         // the other player's as last read (g_wearMutex)
 int g_partnerPing = -1;             // Steam's estimate to the other player in ms (g_wearMutex; -1 not known)
 std::string g_perksPublished;
+std::string g_localLook;            // this player's look (g_wearMutex)
+std::string g_partnerLook;          // the other player's as last read (g_wearMutex)
+std::string g_lookPublished = "-";
 bool g_memberPingPublished = false;
 std::uint64_t g_wearLobby = 0;      // the lobby the pick and place were last published in
 std::string g_wearPublished;
@@ -439,16 +447,18 @@ bool AdvertiseRogueLobby(std::uint64_t lobby) {
                 static_cast<unsigned long long>(rejoin));
     {
         // The host's pick and place, for a searching guest's Browse Hosts (DriveWear keeps them current).
-        std::string wear, place, perks;
+        std::string wear, place, perks, look;
         {
             std::lock_guard lock(g_wearMutex);
             wear = g_localWear;
             place = g_localPing;
             perks = g_localPerks;
+            look = g_localLook;
         }
         if (!wear.empty()) set(matchmaking, lobby, kLobbyWearKey, wear.c_str());
         if (!place.empty()) set(matchmaking, lobby, kLobbyPingKey, place.c_str());
         if (!perks.empty()) set(matchmaking, lobby, kLobbyPerksKey, perks.c_str());
+        if (!look.empty()) set(matchmaking, lobby, kLobbyLookKey, look.c_str());
     }
     const std::string map = std::to_string(autopilot::OnlineHostStage());
     if (!set(matchmaking, lobby, kLobbyMapKey, map.c_str())) RM_LOGW("online lobby: the arena could not be published (%s)", map.c_str());
@@ -1109,9 +1119,11 @@ void DriveWear(const std::string& localWear, const std::string& localPerks, bool
         g_wearPublished.clear();
         g_pingPublished = false;
         g_perksPublished = "-";
+        g_lookPublished = "-";
         g_memberPingPublished = false;
         std::lock_guard lock(g_wearMutex);
         g_partnerWear.clear();
+        g_partnerLook.clear();
         g_partnerPerks.clear();
         g_partnerPing = -1;
     }
@@ -1121,6 +1133,13 @@ void DriveWear(const std::string& localWear, const std::string& localPerks, bool
         if (role == 0) setLobby(matchmaking, lobby, kLobbyPerksKey, perks.c_str());
         g_perksPublished = perks;
         RM_LOGI("online lobby: this player's perks published (%s)", perks.empty() ? "none" : perks.c_str());
+    }
+    // This player's Season Shop look (a host's in its listing too, for Browse Hosts), once each change.
+    if (std::string look = LocalLook(); look != g_lookPublished) {
+        setMember(matchmaking, lobby, kLobbyLookKey, look.c_str());
+        if (role == 0) setLobby(matchmaking, lobby, kLobbyLookKey, look.c_str());
+        g_lookPublished = look;
+        RM_LOGI("online lobby: this player's season look published (%s)", look.empty() ? "none" : look.c_str());
     }
     // A guest's place on the relay network in its member data, so the host's card shows the ping between the two (q-ping).
     if (role == 1 && !place.empty() && !g_memberPingPublished) {
@@ -1199,7 +1218,13 @@ void DriveWear(const std::string& localWear, const std::string& localPerks, bool
             if (theirPlace.empty())
                 theirPlace = ReadSteamText(reinterpret_cast<std::uintptr_t>(getMember(matchmaking, lobby, other, kLobbyPingKey)), kPingLimit);
             const int ms = EstimatePing(theirPlace);
+            std::string look = ReadSteamText(reinterpret_cast<std::uintptr_t>(getMember(matchmaking, lobby, other, kLobbyLookKey)), kLookLimit);
+            if (look.empty() && role == 1) look = ReadLobbyText(lobby, kLobbyLookKey, kLookLimit);
             std::lock_guard lock(g_wearMutex);
+            if (look != g_partnerLook) {
+                g_partnerLook = look;
+                RM_LOGI("online lobby: the partner's season look %s", look.empty() ? "none" : look.c_str());
+            }
             if (perks != g_partnerPerks) {
                 g_partnerPerks = perks;
                 RM_LOGI("online lobby: the partner's perks %s", perks.empty() ? "none" : perks.c_str());
@@ -1219,6 +1244,21 @@ void DriveWear(const std::string& localWear, const std::string& localPerks, bool
 std::string PartnerWear() {
     std::lock_guard lock(g_wearMutex);
     return g_partnerWear;
+}
+
+void SetLocalLook(const std::string& wire) {
+    std::lock_guard lock(g_wearMutex);
+    g_localLook = wire.size() <= kLookLimit ? wire : std::string();
+}
+
+std::string LocalLook() {
+    std::lock_guard lock(g_wearMutex);
+    return g_localLook;
+}
+
+std::string PartnerLook() {
+    std::lock_guard lock(g_wearMutex);
+    return g_partnerLook;
 }
 
 std::string PartnerPerks() {
@@ -1259,6 +1299,7 @@ std::vector<online_lobby::Listing> ListedHosts() {
             listing.savedArena = arena && *arena ? static_cast<int>(*arena) : 1;
         }
         listing.perks = ReadLobbyText(lobby, kLobbyPerksKey, kPerksLimit);
+        listing.look = ReadLobbyText(lobby, kLobbyLookKey, kLookLimit);
         out.push_back(std::move(listing));
     }
     return out;

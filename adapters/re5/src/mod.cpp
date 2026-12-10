@@ -117,6 +117,9 @@
 #include "online_stage_ui_host.h"
 #include "autopilot.h"
 #include "native_menu.h"
+#include "name_look.h"
+#include "name_look_draw.h"
+#include "season_menus.h"
 #include "match_ui.h"
 #include "intermission_panel.h"
 #include "intermission_view.h"
@@ -3957,12 +3960,19 @@ std::string ReportLine(std::int64_t run) {
     return it == g_boards.reports.end() ? std::string() : it->second;
 }
 
+#include "season_drive.inc"
+
 // Each tick: the answers that came, then the next name or record to send (from the menus only, never in a match).
 void DriveBoards(double now) {
     if (!g_boards.loaded) return;
     using rm::leaderboard::Answer;
     bool refresh = false;
     for (boardnet::Answer& a : boardnet::TakeAnswers()) {
+        // The season's calls (season_drive.inc).
+        if (SeasonTakes(a, now)) {
+            refresh = true;
+            continue;
+        }
         // A board's page.
         bool board = false;
         for (std::size_t i = 0; i < g_boards.boardCalls.size(); ++i) {
@@ -4090,6 +4100,10 @@ void DriveBoards(double now) {
                 g_boards.landing.call = PostLanding();
             }
         }
+        // What the run paid in BOUNTY (the season's; submit's 201 answer says).
+        if (answer == Answer::Done) {
+            if (const auto paid = rm::ParseReceipt(g_boards.record)) SeasonRunPaid(paid->run_id, a.body, now);
+        }
         g->run->DropFromOutbox(g_boards.record);
         RM_LOGI("leaderboards: run %s %s (%s, %.1f s); %zu record(s) waiting", RecordRunId(g_boards.record).c_str(), what, why.c_str(),
                 a.seconds, g->run->profile().leaderboard_outbox.size());
@@ -4208,6 +4222,7 @@ rm::StringSet OwnedAlbums() {
     } else if (g->run) {
         for (const std::string& id : g->run->profile().unlocked_albums) owned.insert(id);
     }
+    AddSeasonAlbums(owned);  // a season's album (the Season Shop) is the wallet's, not the profile's
     return owned;
 }
 
@@ -4263,12 +4278,19 @@ nativemenu::Item MusicSettingsRow() {
 }
 
 // The SHOP's rows: guns and perks (meta_menus.h), then the albums.
-std::vector<nativemenu::Item> ShopRows(const rm::RunController& run) {
+std::vector<nativemenu::Item> ShopRows(const rm::RunController& run, seasonmenus::ShopParts* season = nullptr, std::size_t* first = nullptr) {
     auto items = metamenus::ShopItems(run.content(), run.profile(), Plain);
     const std::string current = musicplayer::Current();
     const std::string tasting = current.rfind("taste:", 0) == 0 ? current.substr(6) : std::string();
     auto albums = metamenus::AlbumShopItems(g->albums, OwnedAlbums(), run.profile().credits.balance(), tasting, Plain);
     items.insert(items.end(), std::make_move_iterator(albums.begin()), std::make_move_iterator(albums.end()));
+    // The Season Shop's SEASON and WARDROBE tabs (season_drive.inc), BOUNTY's and not Credits'; none without a season.
+    if (g_season.catalogue) {
+        seasonmenus::ShopParts parts = SeasonShopParts();
+        if (first != nullptr) *first = items.size();
+        items.insert(items.end(), parts.items.begin(), parts.items.end());
+        if (season != nullptr) *season = std::move(parts);
+    }
     return items;
 }
 
@@ -5308,8 +5330,9 @@ std::vector<nativemenu::LobbyPerk> PerkCards(const std::string& ids) {
 // A listed host's pick as this machine shows it (Browse Hosts as the workshop drew it, 2026-12-10): the character and outfit by
 // name, its bust (a mod outfit's own picture, shipped or installed), MODEL MISSING with what this PC shows instead, the host's
 // perks. g->mutex held.
-online_lobby::HostLook HostLookOf(const std::string& wear, const std::string& perks) {
+online_lobby::HostLook HostLookOf(const std::string& wear, const std::string& perks, const std::string& season = {}) {
     online_lobby::HostLook look;
+    look.look = SeasonLookOfWire(season);  // the host's Season Shop look (the lobby's RogueMercenariesLook)
     const auto pick = ParseWear(wear);
     const rm::CharacterDef* c = pick ? g->content->FindCharacter(pick->character) : nullptr;
     const rm::SkinDef* skin = c != nullptr ? rm::FindSkin(*c, pick->skin) : nullptr;
@@ -6115,6 +6138,12 @@ nativemenu::Screen RunResultsScreen(rm::RunController& run) {
     StartLanding(s);
     if (auto landing = LandingFor(s)) screen.runEnd.landing = std::move(*landing);
     else screen.runEnd.badges.push_back(BoardsChip(s));
+    // The Season Shop (flex-runend): the name in its look, and what the run paid once the boards took it.
+    if (g_season.catalogue && g_boards.loaded && !g_boards.unlocked) {
+        screen.runEnd.name = Plain(g_boards.who.name);
+        screen.runEnd.look = g_season.own;
+        screen.runEnd.bounty = SeasonPayLine(s.run_id);
+    }
     // What the run opened: the ladder's unlocks and the characters and outfits whose challenge it met.
     constexpr std::uint32_t kGold = 0xFFF08A24u;
     if (s.ascension > 0) {
@@ -6365,7 +6394,9 @@ private:
         }
         const auto left = 86400 - static_cast<long long>(std::time(nullptr)) % 86400;
         in.dailyNote = "Resets in " + std::to_string(left / 3600) + "h " + std::to_string((left / 60) % 60) + "m";
-        return boardmenus::BoardScreen(run.content(), in, Plain, BoardPortrait);
+        auto parts = boardmenus::BoardScreen(run.content(), in, Plain, BoardPortrait);
+        DressBoards(parts);  // the Season Shop: the players' looks, the SEASON and LIFETIME boards (season_drive.inc)
+        return parts;
     }
 
     // MOD SETTINGS' value rows (value_rows.h): `step` -1 (left) or +1 (right, A), each going round. SNIPER AIM 0, MENU TEXT
@@ -6770,11 +6801,23 @@ private:
                 // Left and right on a value row (value_rows.h, the user's pick of 2026-12-09).
                 if (button == "LEFT" || button == "RIGHT") d = StepModSetting(index, button == "LEFT" ? -1 : 1);
                 break;
+            case ScreenId::SteamLink:
+                // Y: a new code (the last one lasts ten minutes).
+                if (button == "Y" && g_season.state && !g_season.state->linked) {
+                    AskSteamLink(Now());
+                    d.outcome = Outcome::Refresh;
+                }
+                break;
             case ScreenId::CreditShop: {
-                if (button != "Y") break;
                 const auto items = ShopRows(run);
                 if (index < 0 || index >= static_cast<int>(items.size())) break;
                 const std::string& key = items[static_cast<std::size_t>(index)].key;
+                // The SEASON and WARDROBE rows: Y tries it on, X gives it (season_drive.inc).
+                if (const std::string item = seasonmenus::ItemOfKey(key); !item.empty() && (button == "X" || button == "Y")) {
+                    d = SeasonPress(button, key, item);
+                    break;
+                }
+                if (button != "Y") break;
                 const rm::music::Album* album = key.rfind("album/", 0) == 0 ? g->albums.Find(key.substr(6)) : nullptr;
                 if (album == nullptr) break;
                 TasteNext(album->id);
@@ -7229,17 +7272,33 @@ private:
                     if (em.problem) item.detail = "!";
                     screen.items.push_back(std::move(item));
                 }
+                // The Season Shop: the tag a supporter writes on Ko-fi, and the Steam link (one wallet for a PC and a Deck).
+                if (g_season.catalogue) {
+                    if (!g_season.state) AskSeason(Now());
+                    screen.items.push_back(seasonmenus::TagRow(g_season.state ? &*g_season.state : nullptr, SeasonBlocked()));
+                    screen.items.push_back(seasonmenus::SteamLinkRow(g_season.state ? &*g_season.state : nullptr));
+                }
                 // S4 (Smaller Improvements, 2026-12-09): the logs and settings in one ZIP, its folder opened.
                 screen.items.push_back(Item{"MAKE A BUG REPORT",
                                             "Puts the logs and your settings in one ZIP and opens\nits folder: send it with what happened.",
                                             false, 0, "flag"});
                 screen.items.push_back(Item{"BACK", "Return to the Rogue Mercenaries menu.", false, 0, ""});
             }); break;
+            case ScreenId::SteamLink: OwnFrame([&] {
+                // MOD SETTINGS' STEAM LINK (the Season Shop): the QR code and the address of Steam's own sign-in page.
+                screen.header = "STEAM LINK";
+                screen.motion = "steam link";
+                screen.steamLink = SteamLinkCardNow();
+                Item open{"OPEN", "Opens the link's page in this PC's browser.", screen.steamLink->url.empty(), 0, ""};
+                open.key = "season/link-open";
+                screen.items.push_back(std::move(open));
+            }); break;
             case ScreenId::Leaderboards: OwnFrame([&] {
                 // One board at a time (LB RB), the period on Y, a character on X; the answers fill it in as they come.
                 screen.header = "LEADERBOARDS";
                 screen.motion = "leaderboards";
                 AskBoards(Now());
+                AskSeasonBoards(Now());
                 auto parts = BoardsParts(run);
                 screen.items = std::move(parts.items);
                 screen.board = parts.table;
@@ -7276,6 +7335,7 @@ private:
                 in.hideBest = g_boards.hideBest;
                 in.report = ReportLine;
                 auto parts = boardmenus::RunCards(run.content(), in, Plain, BoardPortrait);
+                DressRunCards(parts, g_boards.openPlayer);  // the player's look, LIFETIME BOUNTY and seasons (season_drive.inc)
                 screen.items = std::move(parts.items);
                 screen.boardRuns = parts.runs;
                 screen.focus = "run/" + g_boards.openPlayer;
@@ -7427,6 +7487,7 @@ private:
                     you.mine = true;
                     you.ready = ready;
                     you.state = ready ? "READY" : "CHOOSING";
+                    you.look = g_season.own;  // the Season Shop's look (flex-lobby)
                     const auto characters = run.Characters();
                     if (g->selectedCharacter >= 0 && g->selectedCharacter < static_cast<int>(characters.size())) {
                         const auto& c = characters[static_cast<std::size_t>(g->selectedCharacter)];
@@ -7485,6 +7546,7 @@ private:
                         // Their perks (q-perks) and the ping between the two (q-ping), as their game published them.
                         card.perks = PerkCards(online_sessions::PartnerPerks());
                         card.ping = online_sessions::PartnerPing();
+                        card.look = g_season.partner;  // their Season Shop look, as their game published it (flex-lobby)
                     };
                     // The partner check (online_lobby_gate.h, 2026-12-10, the 9 Dec tester logs: a player without the mod was
                     // started with): a partner who said no Rogue hello is refused, and the card says so.
@@ -8555,7 +8617,11 @@ private:
                 screen.header = "SHOP";
                 screen.money = profile.credits.balance();
                 screen.credits = true;
-                screen.items = ShopRows(run);
+                seasonmenus::ShopParts season;
+                std::size_t first = 0;
+                screen.items = ShopRows(run, &season, &first);
+                screen.season = SeasonShopCard(season, first, screen.items.size());
+                if (screen.season) AskSeason(Now());  // the balance once a minute while the SHOP is open
                 screen.empty_help = "Nothing is sold for Credits in this install.";
             }); break;
             case ScreenId::Music: OwnFrame([&] {
@@ -8612,6 +8678,11 @@ private:
                 // use their content"): configs/credits.json, then the supported mods, then the thanks.
                 screen.header = "CREDITS";
                 screen.items = metamenus::CreditsItems(run.content(), LoadCreditsFile(), Plain);
+                // SUPPORTERS (the Season Shop's vip-rules "thanks": a name and its metal, nothing sold), after the rest.
+                AskSupporters(Now());
+                auto supporters = seasonmenus::SupporterItems(g_season.supporters, g_season.catalogue ? &*g_season.catalogue : nullptr,
+                                                              screen.items.size(), Plain);
+                screen.items.insert(screen.items.end(), std::make_move_iterator(supporters.begin()), std::make_move_iterator(supporters.end()));
             }); break;
         }
         return screen;
@@ -8949,16 +9020,38 @@ private:
                 break;
             }
             case ScreenId::ModSettings: {
-                // After MUSIC, TOP RIGHT TEXT and HIT SHAKE: ENHANCED MOVEMENT's line when it shows (it only tells), MAKE A
-                // BUG REPORT, then BACK.
+                // After MUSIC, TOP RIGHT TEXT and HIT SHAKE: ENHANCED MOVEMENT's line when it shows (it only tells), the
+                // Season Shop's SEASON TAG and STEAM LINK, MAKE A BUG REPORT, then BACK.
                 const int emRow = EmStatus().show ? 7 : -1;
-                const int reportRow = emRow >= 0 ? 8 : 7;
+                const int seasonRow = g_season.catalogue ? (emRow >= 0 ? 8 : 7) : -1;  // SEASON TAG, then STEAM LINK
+                const int reportRow = (emRow >= 0 ? 8 : 7) + (seasonRow >= 0 ? 2 : 0);
                 if (index < 0 || index == reportRow + 1) {
                     d.outcome = Outcome::Back;
                     break;
                 }
                 if (index == emRow) {
                     d.outcome = Outcome::Denied;
+                    break;
+                }
+                if (seasonRow >= 0 && index == seasonRow) {
+                    // The tag to the clipboard (a supporter writes it in their Ko-fi message).
+                    if (!g_season.state || g_season.state->tag.empty() || !CopyToClipboard(g_season.state->tag)) {
+                        d.outcome = Outcome::Denied;
+                        break;
+                    }
+                    g->toasts.Push("Season tag " + g_season.state->tag + " copied");
+                    RM_LOGI("season: the tag copied to the clipboard (MOD SETTINGS)");
+                    d.outcome = Outcome::Stay;
+                    break;
+                }
+                if (seasonRow >= 0 && index == seasonRow + 1) {
+                    if (!g_season.state || g_season.state->linked || !SeasonBlocked().empty()) {
+                        d.outcome = Outcome::Denied;
+                        break;
+                    }
+                    AskSteamLink(Now());
+                    d.outcome = Outcome::Push;
+                    d.next = ScreenId::SteamLink;
                     break;
                 }
                 if (index == reportRow) {
@@ -8984,6 +9077,26 @@ private:
                     break;
                 }
                 d = StepModSetting(index, 1);  // a value row: A steps on (value_rows.h)
+                break;
+            }
+            case ScreenId::SteamLink: {
+                if (index < 0) {
+                    d.outcome = Outcome::Back;
+                    break;
+                }
+                // A: Steam's page in this PC's browser (the server's https address only).
+                const std::string url = g_season.link ? g_season.link->url : std::string();
+                const bool plain = !url.empty() && std::all_of(url.begin(), url.end(), [](char ch) { return ch > ' ' && ch < 0x7F; });
+                if (g_season.state && g_season.state->linked) {
+                    d.outcome = Outcome::Back;
+                } else if (url.rfind("https://", 0) != 0 || !plain) {
+                    d.outcome = Outcome::Denied;
+                } else {
+                    const std::wstring wide(url.begin(), url.end());
+                    const auto result = reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", wide.c_str(), nullptr, nullptr, SW_SHOWNORMAL));
+                    RM_LOGI("season: the Steam link's page opened in the browser (%s)", result > 32 ? "ok" : "failed");
+                    d.outcome = Outcome::Stay;
+                }
                 break;
             }
             case ScreenId::WhichPlayer: {
@@ -9662,7 +9775,12 @@ private:
                 if (index < 0 || index >= static_cast<int>(parts.items.size())) break;
                 const std::string& key = parts.items[static_cast<std::size_t>(index)].key;
                 const int tab = boardmenus::TabOfKey(key);
-                if (tab < 0 || tab >= static_cast<int>(g_boards.tabs.size())) break;
+                if (tab >= static_cast<int>(g_boards.tabs.size())) {
+                    // The season's boards: a placeholder asks again; a row has no run to open.
+                    if (key.find('/', 3) == std::string::npos && SeasonBoardAgain(tab)) d.outcome = Outcome::Refresh;
+                    break;
+                }
+                if (tab < 0) break;
                 const auto slash = key.find('/', 3);
                 if (slash == std::string::npos) {
                     if (g_boards.boardCalls[static_cast<std::size_t>(tab)] == 0) {
@@ -9736,6 +9854,11 @@ private:
                 const auto items = ShopRows(run);
                 if (index < 0 || index >= static_cast<int>(items.size())) break;
                 const std::string& key = items[static_cast<std::size_t>(index)].key;
+                // The SEASON tab buys with BOUNTY on the server; the WARDROBE wears (season_drive.inc).
+                if (const std::string item = seasonmenus::ItemOfKey(key); !item.empty()) {
+                    d = SeasonDecide(key, item);
+                    break;
+                }
                 if (key.rfind("weapon/", 0) == 0) {
                     const std::string weaponId = key.substr(7);
                     const rm::WeaponBaseDef* weapon = run.content().FindWeapon(weaponId);
@@ -32109,6 +32232,7 @@ private:
         autopilot::SetSaveGuard(g_devSaveGuard || now - runMatchSeenAt < kSaveGuardAfterMatch);
         LogProfile(now);
         DriveBoards(now);  // the online leaderboards' answers and the next record to send
+        DriveSeason(now);  // the season's looks, the Steam link's wait, the look in the lobby
         DriveSendLogs(now);  // test builds: the online session watched, the logs sent from the menus (send_logs_drive.inc)
         DriveTestGuide(now);  // test builds: the proofs, the guide's strip and the shop's TESTS tab (test_guide.inc)
         const bool onlineHold = BindOnlineDeathPair();
@@ -33104,6 +33228,7 @@ void ModInit(const Paths& paths, const Settings& settings) {
     // The online leaderboards (rm/receipt.h): the version on each record; the unlocked package's never post.
     g->run->SetReceiptContext(rm::ReceiptContext{kModVersion, settings.everythingUnlocked});
     LoadBoardsIdentity(paths, settings);  // who the player is on the boards (leaderboard.json)
+    LoadSeason(paths);                    // the season's catalogue and the last balance seen (season.json)
     if (const auto& pending = g->run->profile().online_run) {
         g_onlineProfileWrites.push_back({pending->first_epoch, {}, 0, {}, false});
         ServiceOnlineProfileWrites(Now());
@@ -34061,9 +34186,9 @@ bool DrawOnlineLobby() {
         std::lock_guard lock(g->mutex);
         for (int i = 0; i < std::min(browser.count, online_lobby::kMaxRows) && g->content; ++i) {
             const auto& row = browser.rows[static_cast<std::size_t>(i)];
-            looks.rows[static_cast<std::size_t>(i)] = HostLookOf(row.wear, row.perks);
+            looks.rows[static_cast<std::size_t>(i)] = HostLookOf(row.wear, row.perks, row.look);
         }
-        if (g->content && browser.joining.name[0] != 0) looks.joining = HostLookOf(browser.joining.wear, browser.joining.perks);
+        if (g->content && browser.joining.name[0] != 0) looks.joining = HostLookOf(browser.joining.wear, browser.joining.perks, browser.joining.look);
     }
     nativemenu::Screen lobbyScreen;
     int lobbyCursor = 0;

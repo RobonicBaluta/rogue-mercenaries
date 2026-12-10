@@ -1,0 +1,64 @@
+{
+  "_comment": "The Season Shop (desk card online-shop; the user's answers on the Season Shop and VIP workshop, 2026-12-10). BOUNTY is held only on the leaderboards server: a run it accepts pays its board score 1 to 1 (Ascension's raise included), the first daily of a UTC day twice, an online co-op run 10% more, a STYLE RUN its score; the first 2,000,000 of a UTC day in full, the rest at 25%; a run over 1,000,000 points or a day over 3,000,000 waits for the developer's OK on Rogue Desk. One wallet per Steam account (the Steam link); before linking, runs pay into the install's holding wallet, which moves over on linking. A season is 3 months (the real seasons); its balance goes back to 0 at its end and its earnings add to LIFETIME; its items never come back to the shop. This file is the one source: the game draws the looks from it, and scripts/season_sync.py writes the server's catalogue and contract pool from it. A season's items: kind plate (style gradient|stripes, colors, line, shine: an animated highlight), title (text), badge (icon from configs/icons, tint), colour (color, glow), album (an album id of configs/music.json; none yet for Season 1: Chelas's seasonal album goes in when it exists), set (grants: hidden items given together; not giftable). Tiers: the supporters' ladder (Ko-fi, EUR, one-time and monthly add up, a tier lasts forever): the metal shows on the name; thanks only, nothing sold for money.",
+  "schema": 1,
+  "currency": "BOUNTY",
+  "rules": {
+    "day_full": 2000000,
+    "past_day_full": 0.25,
+    "review_run": 1000000,
+    "review_day": 3000000,
+    "daily_first_mult": 2.0,
+    "online_mult": 1.10,
+    "gifts_per_day": 3
+  },
+  "tiers": [
+    {"id": "bronze", "name": "Bronze", "eur": 5, "colors": ["#5a2f14", "#c07a45", "#e6a978"]},
+    {"id": "silver", "name": "Silver", "eur": 10, "colors": ["#4b5057", "#b7bec7", "#eef2f6"]},
+    {"id": "gold", "name": "Gold", "eur": 15, "colors": ["#6b4a06", "#d9a520", "#ffe28a"]},
+    {"id": "platinum", "name": "Platinum", "eur": 20, "colors": ["#34505a", "#9fd0d8", "#e6fbff"]},
+    {"id": "diamond", "name": "Diamond", "eur": 25, "colors": ["#2b2457", "#8a7cff", "#d6f2ff"]}
+  ],
+  "seasons": [
+    {"id": 1, "name": "Winter", "year": 2026, "ends": "2027-03-01T00:00:00Z"}
+  ],
+  "items": [
+    {"id": "w1-badge-reaper", "season": 1, "kind": "badge", "name": "Reaper", "price": 150000, "icon": "skull", "tint": "#e2412c"},
+    {"id": "w1-badge-wolf", "season": 1, "kind": "badge", "name": "Wolf", "price": 150000, "icon": "wolf", "tint": "#8fd3ff"},
+    {"id": "w1-badge-star", "season": 1, "kind": "badge", "name": "Star", "price": 150000, "icon": "star", "tint": "#ffc74d"},
+    {"id": "w1-badge-flag", "season": 1, "kind": "badge", "name": "Flag", "price": 150000, "icon": "flag", "tint": "#a6d46f"},
+
+    {"id": "w1-colour-ember", "season": 1, "kind": "colour", "name": "Ember", "price": 300000, "color": "#ff8a4a", "glow": "#ff4a1a"},
+    {"id": "w1-colour-ice", "season": 1, "kind": "colour", "name": "Ice", "price": 300000, "color": "#8fd3ff", "glow": "#3aa8ff"},
+    {"id": "w1-colour-sun", "season": 1, "kind": "colour", "name": "Sun", "price": 300000, "color": "#ffc74d", "glow": "#f08a24"},
+    {"id": "w1-colour-olive", "season": 1, "kind": "colour", "name": "Olive", "price": 300000, "color": "#b8e07a", "glow": "#5f8a2a"},
+
+    {"id": "w1-title-kijuju", "season": 1, "kind": "title", "name": "Kijuju's Own", "price": 600000, "text": "Kijuju's Own"},
+    {"id": "w1-title-nevhit", "season": 1, "kind": "title", "name": "Never Hit", "price": 600000, "text": "Never Hit"},
+    {"id": "w1-title-bane", "season": 1, "kind": "title", "name": "Majini Bane", "price": 600000, "text": "Majini Bane"},
+    {"id": "w1-title-winter", "season": 1, "kind": "title", "name": "Winter Merc", "price": 600000, "text": "Winter Merc"},
+    {"id": "w1-title-last", "season": 1, "kind": "title", "name": "Last One Standing", "price": 600000, "text": "Last One Standing"},
+
+    {"id": "w1-plate-night", "season": 1, "kind": "plate", "name": "Night Ops", "price": 1500000, "style": "gradient", "colors": ["#0d1a2b", "#13283f", "#0d1a2b"], "line": "#8fd3ff"},
+    {"id": "w1-plate-heat", "season": 1, "kind": "plate", "name": "Kijuju Heat", "price": 1500000, "style": "stripes", "colors": ["#8a4a12", "#1d0f02"], "line": "#f08a24"},
+    {"id": "w1-plate-olive", "season": 1, "kind": "plate", "name": "Olive Drab", "price": 1500000, "style": "gradient", "colors": ["#26301a", "#3d4f22", "#26301a"], "line": "#a6d46f"},
+    {"id": "w1-plate-rust", "season": 1, "kind": "plate", "name": "Rust", "price": 1500000, "style": "gradient", "colors": ["#3a120a", "#7a2614", "#3a120a"], "line": "#e2412c"},
+    {"id": "w1-plate-shimmer", "season": 1, "kind": "plate", "name": "Heat Shimmer", "price": 6000000, "style": "stripes", "colors": ["#c0661a", "#2a1405"], "line": "#ffc74d", "shine": true},
+
+    {"id": "w1-summit", "season": 1, "kind": "set", "name": "Kijuju Sun", "price": 15000000, "grants": ["w1-plate-sun", "w1-badge-crown", "w1-title-summit"], "about": "The summit set: an animated gold plate, its crown and the title WINTER SUMMIT."},
+    {"id": "w1-plate-sun", "season": 1, "kind": "plate", "name": "Kijuju Sun", "hidden": true, "style": "gradient", "colors": ["#7a3d06", "#ffe08a", "#7a3d06"], "line": "#ffc74d", "shine": true, "ink": "#1d0f02"},
+    {"id": "w1-badge-crown", "season": 1, "kind": "badge", "name": "Summit Crown", "hidden": true, "icon": "crown", "tint": "#ffc74d", "shine": true},
+    {"id": "w1-title-summit", "season": 1, "kind": "title", "name": "Winter Summit", "hidden": true, "text": "Winter Summit"}
+  ],
+  "contracts": {
+    "reward": 500000,
+    "_comment": "Three goals a week (ISO week, UTC), the same for everyone, drawn by the week's number: slot 1 from arenas_as, slot 2 from boss or finish, slot 3 from online, daily or style. The server checks them from the week's accepted runs of the wallet.",
+    "arenas_as": {"target": 12, "text": "Clear {n} arenas as {name}",
+      "characters": [["chris", "Chris"], ["sheva", "Sheva"], ["jill", "Jill"], ["josh", "Josh"], ["barry", "Barry"], ["rebecca", "Rebecca"], ["excella", "Excella"], ["wesker", "Wesker"], ["leon", "Leon"], ["ada", "Ada"], ["hunk", "HUNK"], ["claire", "Claire"], ["krauser", "Krauser"], ["piers", "Piers"], ["sherry", "Sherry"]]},
+    "boss": {"text": "Beat {name}",
+      "bosses": [["Furnace Facility", "Uroboros"], ["Experimental Facility (Campaign)", "U-8"], ["Mining Area", "Popokarimu"], ["Uroboros Research Facility", "Uroboros Mkono"], ["Bridge Deck", "Uroboros Aheri"], ["Monarch Room", "Jill"], ["Volcano", "Uroboros Wesker"]]},
+    "finish": {"text": "Finish a {name} run", "lengths": [["short", "Short"], ["long", "Long"], ["marathon", "Marathon"]]},
+    "online": {"target": 6, "text": "Clear {n} arenas online"},
+    "daily": {"target": 50000, "text": "Score {n} in a daily"},
+    "style": {"target": 20000, "text": "Score {n} in a STYLE RUN"}
+  }
+}

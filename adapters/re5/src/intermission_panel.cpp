@@ -11,6 +11,7 @@
 #include "match_ui.h"
 #include "music_layout.h"
 #include "music_player.h"
+#include "name_look_draw.h"
 #include "overlay.h"
 #include "portraits.h"
 #include "rm/economy.h"
@@ -229,6 +230,20 @@ struct Canvas {
         return Icon(row.icon, left, top, size, iconTint);
     }
     void Glyph(prompts::Glyph g, float left, float top, float size) const { glyphs::Draw(draw, At(left, top), size * scale, g); }
+    // A name as the Season Shop dresses it (name_look_draw.h) in `r`, `size` high: its plate, badge, colour, metal and title
+    // (under it when `r` is tall enough); a plain name with no look (`display`: in the titles' face). Its right edge.
+    float Named(const std::string& name, const namelook::Look* look, Rect r, float size, ImU32 plain, bool title = true,
+                bool display = false) const {
+        if (look == nullptr || look->Plain()) {
+            const float w = std::min((display ? Display(size)->CalcTextSizeA(size, FLT_MAX, 0, name.c_str()).x : Width(name, size)) + 2.0f, r.Width());
+            if (display) Title(name, {r.left, r.top, r.left + w, r.bottom}, size, plain);
+            else Line(name, {r.left, r.top, r.left + w, r.bottom}, size, plain);
+            return r.left + w;
+        }
+        const float right = namelook::DrawLine(draw, display ? Display(size) : Font(size), At(r.left, r.top), At(r.right, r.bottom), size * scale,
+                                               name, *look, plain, ImGui::GetTime(), title);
+        return (right - x) / scale;
+    }
     // A screen's button ("X", "RB", "A") as its player sees it now: the pad's glyph or the keyboard's key (the mouse's
     // Click for A). Its width; 0 for none. `right`: `left` is the button's right edge.
     float Button(const View& v, const std::string& name, float left, float top, float size, bool right = false) const {
@@ -762,6 +777,57 @@ void DrawDescription(const Canvas& c, const Layout& layout, const View& v, const
         c.Line(MoneyText(v, afford ? v.money - selected->price : selected->price - v.money), keep, size, afford ? kPaper : kShort, true);
         box.bottom = price.top - 10.0f;
     }
+    // The SEASON tab's price in BOUNTY, and the player's name wearing the cursor's item (the Season Shop's try-on; Y: their board
+    // row and their HUD name, larger).
+    if (v.season && selected && selected->index >= 0) {
+        const auto i = static_cast<std::size_t>(selected->index);
+        const nativemenu::SeasonShop& s = *v.season;
+        if (i < s.prices.size() && s.prices[i] >= 0 && s.bounty >= 0) {
+            const std::int64_t price = s.prices[i];
+            const float size = layout.detailSize, lineH = size + 6.0f;
+            const Rect keep{box.left, box.bottom - lineH, box.right, box.bottom};
+            const Rect line{box.left, keep.top - lineH, box.right, keep.top};
+            c.Fill({box.left, line.top - 4.0f, box.right, line.top - 3.0f}, kRule);
+            c.Line("Price", line, size, kMuted);
+            c.Line(rm::season::Amount(price) + " BOUNTY", line, size, kGold, true);
+            const bool afford = price <= s.bounty;
+            c.Line(afford ? "You keep" : "Short by", keep, size, kMuted);
+            c.Line(rm::season::Amount(afford ? s.bounty - price : price - s.bounty) + " BOUNTY", keep, size, afford ? kPaper : kShort, true);
+            box.bottom = line.top - 10.0f;
+        }
+        if (i < s.looks.size() && s.looks[i]) {
+            const namelook::Look& look = *s.looks[i];
+            const std::string name = s.name.empty() ? std::string("YOUR NAME") : s.name;
+            if (s.tryOn) {
+                // Y: as the boards show it (a row) and as the partner's HUD does (over a health bar), with the help under them.
+                const float rowH = 34.0f;
+                Rect r{box.left, box.top, box.right, box.top + rowH};
+                c.Line("ON THE BOARDS", {r.left, r.top, r.right, r.top + 16.0f}, 12.0f, kDust);
+                r.top += 18.0f;
+                r.bottom = r.top + rowH;
+                c.Slab(r, kRow, kChipSlant);
+                c.Line("1", {r.left + 12.0f, r.top, r.left + 40.0f, r.bottom}, 16.0f, kDust);
+                c.Named(name, &look, {r.left + 44.0f, r.top + 3.0f, r.right - 90.0f, r.bottom - 3.0f}, 15.0f, kPaper);
+                c.Line("98,225", {r.right - 88.0f, r.top, r.right - 12.0f, r.bottom}, 15.0f, kDust, true);
+                float y = r.bottom + 10.0f;
+                c.Line("YOUR PARTNER'S HUD", {box.left, y, box.right, y + 16.0f}, 12.0f, kDust);
+                y += 18.0f;
+                const Rect hud{box.left, y, std::min(box.right, box.left + 300.0f), y + 44.0f};
+                c.Fill(hud, IM_COL32(0, 0, 0, 120));
+                c.Named(name, &look, {hud.left + 8.0f, hud.top + 2.0f, hud.right - 8.0f, hud.top + 26.0f}, 16.0f, kPaper, false);
+                c.Fill({hud.left + 8.0f, hud.top + 30.0f, hud.right - 8.0f, hud.top + 38.0f}, kCell);
+                c.Fill({hud.left + 8.0f, hud.top + 30.0f, hud.left + 8.0f + (hud.Width() - 16.0f) * 0.72f, hud.top + 38.0f}, kGreen);
+                box.top = hud.bottom + pad;
+            } else {
+                const bool titled = !look.title.empty();
+                const float h = titled ? 46.0f : 32.0f;
+                const Rect strip{box.left, box.top, box.right, box.top + h};
+                c.Fill(strip, IM_COL32(15, 9, 5, 200));
+                c.Named(name, &look, {strip.left + 6.0f, strip.top + 3.0f, strip.right - 6.0f, strip.bottom - 3.0f}, 18.0f, kPaper, true);
+                box.top = strip.bottom + pad * 0.7f;
+            }
+        }
+    }
     // A reward's or a shop item's icon, large, beside its name.
     float iconSide = 0.0f;
     if ((v.panel == nativemenu::Panel::Reward || v.panel == nativemenu::Panel::Shop || v.panel == nativemenu::Panel::Inventory) && selected &&
@@ -1200,8 +1266,13 @@ void DrawLobbyCard(const Canvas& c, const Layout& panel, const nativemenu::Lobby
     // The name strip: the player's Steam name as the card's title.
     c.Fill(strip, IM_COL32(20, 13, 8, 230));
     const std::string name = card.empty ? std::string("WAITING FOR A PARTNER") : card.name;
-    c.Title(name, {strip.left + 10.0f, strip.top, strip.right - 10.0f, strip.bottom}, card.empty ? nameSize * 0.7f : nameSize,
-            card.empty ? kMuted : card.mine ? kGold : kPaper);
+    if (!card.empty && card.look && !card.look->Plain()) {
+        c.Named(name, card.look.get(), {strip.left + 6.0f, strip.top + 2.0f, strip.right - 6.0f, strip.bottom - 2.0f}, nameSize * 0.8f,
+                card.mine ? kGold : kPaper, true, true);
+    } else {
+        c.Title(name, {strip.left + 10.0f, strip.top, strip.right - 10.0f, strip.bottom}, card.empty ? nameSize * 0.7f : nameSize,
+                card.empty ? kMuted : card.mine ? kGold : kPaper);
+    }
     // The words beside it.
     const Rect text = right ? Rect{portrait.right + pad, in.top, in.right, in.bottom} : Rect{in.left, in.top, portrait.left - pad, in.bottom};
     const ImU32 stateColor = card.ready ? kGreen : IM_COL32(255, 199, 77, 255);
@@ -1556,6 +1627,22 @@ std::vector<Prompt> FooterPrompts(const View& v, const ViewRow* selected, bool s
     if (open && !v.chooseWord.empty()) f.choose = v.chooseWord;
     if (open && f.x.empty()) f.x = v.xWord;
     if (open && f.y.empty()) f.y = v.yWord;
+    // The SHOP's SEASON and WARDROBE rows (the Season Shop): A buys or wears, Y tries it on, X gives it to the last partner.
+    if (v.season && selected && (selected->category == "SEASON" || selected->category == "WARDROBE")) {
+        const auto i = static_cast<std::size_t>(std::max(0, selected->index));
+        const bool look = i < v.season->looks.size() && v.season->looks[i] != nullptr;
+        const bool priced = i < v.season->prices.size() && v.season->prices[i] >= 0;
+        if (selected->category == "SEASON") {
+            f.choose = open && priced ? "Buy" : "";
+            f.y = look ? (v.season->tryOn ? "Close" : "Try on") : "";
+            const bool gift = i < v.season->gifts.size() && v.season->gifts[i];
+            f.x = gift ? v.season->give : "";
+        } else {
+            f.choose = open ? (selected->detail == "WEARING" ? "Take off" : "Wear") : "";
+            f.y = look && v.season->tryOn ? "Close" : look ? "Try on" : "";
+            f.x.clear();
+        }
+    }
     // The View button's MUSIC (the user's Music Menu answers, 2026-12-08: "the dedicated button").
     if (v.musicButton && !skipping) f.view = "Music";
     if (skipping) {
@@ -2859,8 +2946,12 @@ void DrawBoard(const Canvas& c, const Layout& layout, const View& v, const Motio
             if (r.mine) tags += c.Width("YOU", h * 0.62f) + h * 0.9f + 6.0f;
             if (r.verified) tags += c.Width("STEAM", h * 0.62f) + h * 0.9f + 6.0f;
             const float nameW = std::min(c.Width(r.name, size) + 1.0f, std::max(0.0f, col.Width() - tags));
-            c.Line(r.name, {col.left, box.top, col.left + nameW, box.bottom}, size, text);
             float x = col.left + nameW + 6.0f;
+            if (r.look && !r.look->Plain()) {
+                x = c.Named(r.name, r.look.get(), {col.left, box.top + 1.0f, col.right - tags, box.bottom - 1.0f}, size, text) + 6.0f;
+            } else {
+                c.Line(r.name, {col.left, box.top, col.left + nameW, box.bottom}, size, text);
+            }
             if (r.verified) x += Tag(c, "STEAM", x, top, h, row.selected ? kInk : kGreen, row.selected ? kGold : kInk) + 6.0f;
             if (r.mine) Tag(c, "YOU", x, top, h, row.selected ? kInk : kGold, row.selected ? kGold : kInk);
         }
@@ -3139,8 +3230,12 @@ void DrawBoardRun(const Canvas& c, const Layout& layout, const View& v, const Mo
         c.Line(r.counter, {box.top.right - counterW, box.top.top + 34.0f, box.top.right, box.top.bottom}, 12.0f, kMuted, true);
         const float nameMax = placeBox.left - box.top.left - 140.0f;
         const float nameW = std::min(c.Display(30.0f)->CalcTextSizeA(30.0f, FLT_MAX, 0, r.name.c_str()).x + 4.0f, nameMax);
-        c.Title(r.name, {box.top.left, box.top.top, box.top.left + nameW, box.top.top + 34.0f}, 30.0f, kGold);
         float x = box.top.left + nameW + 10.0f;
+        if (r.look && !r.look->Plain()) {
+            x = c.Named(r.name, r.look.get(), {box.top.left, box.top.top, box.top.left + nameMax + 130.0f, box.top.top + 34.0f}, 26.0f, kGold, false, true) + 10.0f;
+        } else {
+            c.Title(r.name, {box.top.left, box.top.top, box.top.left + nameW, box.top.top + 34.0f}, 30.0f, kGold);
+        }
         if (r.verified) x += Tag(c, "STEAM", x, box.top.top + 9.0f, 17.0f, kGreen, kInk) + 6.0f;
         if (r.mine) Tag(c, "YOU", x, box.top.top + 9.0f, 17.0f, kGold, kInk);
         c.Line(r.board, {box.top.left, box.top.top + 34.0f, placeBox.left - 10.0f, box.top.bottom}, 14.0f, kDust);
@@ -3494,7 +3589,14 @@ void DrawRunEnd(const Canvas& c, const Layout& layout, const View& v, float t) {
         const Rect plate{leftCol.left, leftCol.top, leftCol.right, leftCol.top + 292.0f};
         Plate(c, plate);
         const float left = plate.left + 20.0f, right = plate.right - 18.0f;
-        c.Line(e.rankHead, {left, plate.top + 8.0f, right, plate.top + 30.0f}, 16.0f, kDust);
+        if (!e.name.empty() && e.look && !e.look->Plain()) {
+            // The player's name as the Season Shop dresses it (flex-runend: "screenshot moments"), the rank's head at its right.
+            const float headW = c.Width(e.rankHead, 14.0f) + 2.0f;
+            c.Line(e.rankHead, {right - headW, plate.top + 8.0f, right, plate.top + 30.0f}, 14.0f, kDust, true);
+            c.Named(e.name, e.look.get(), {left - 6.0f, plate.top + 5.0f, right - headW - 10.0f, plate.top + 33.0f}, 17.0f, kPaper, true);
+        } else {
+            c.Line(e.rankHead, {left, plate.top + 8.0f, right, plate.top + 30.0f}, 16.0f, kDust);
+        }
         // The bar first: the marks passed so far colour the badge until the rank lands.
         const double scale = e.marks[4] > 0 ? static_cast<double>(e.marks[4]) * 1.1 : 0.0;
         const int passedNow = scale > 0.0 ? stageclear::Passed(std::llround(shownPoints), e.marks) : 0;
@@ -3524,6 +3626,8 @@ void DrawRunEnd(const Canvas& c, const Layout& layout, const View& v, float t) {
         Big(c, Points(std::llround(shownPoints)), {px, badge.top + 6.0f, right, badge.top + 48.0f}, 36.0f, kPaper, -1);
         c.Line(e.pointsSub, {px, badge.top + 52.0f, right, badge.top + 72.0f}, 15.0f, kMuted);
         if (!e.parLine.empty()) c.Line(e.parLine, {px, badge.top + 80.0f, right, badge.top + 98.0f}, 14.0f, kMuted);
+        // What the run paid in BOUNTY (the Season Shop), once the server took it.
+        if (!e.bounty.empty() && landed) c.Line(e.bounty, {px, badge.top + 102.0f, right, badge.top + 122.0f}, 15.0f, kGreen);
         if (scale > 0.0) {
             const Rect track{left, plate.top + 206.0f, right, plate.top + 222.0f};
             c.Fill(track, kCell);
@@ -4256,7 +4360,8 @@ void DrawBrowseRow(const Canvas& c, const Layout& panel, const ViewRow& row, con
         DrawPing(c, h.ping, {parts.ping.left - 40.0f, box.top, parts.ping.right, box.bottom}, panel.detailSize * 0.8f);
     }
     float y = t.top;
-    c.Line(h.name, {t.left, y, t.right, y + panel.rowSize + 2.0f}, panel.rowSize, off ? kMuted : kPaper);
+    if (!off && h.look && !h.look->Plain()) c.Named(h.name, h.look.get(), {t.left, y, t.right, y + panel.rowSize + 2.0f}, panel.rowSize, kPaper);
+    else c.Line(h.name, {t.left, y, t.right, y + panel.rowSize + 2.0f}, panel.rowSize, off ? kMuted : kPaper);
     y += panel.rowSize + 3.0f;
     std::string who = h.character;
     if (!h.skin.empty()) who += (who.empty() ? "" : "   ") + h.skin;
@@ -4297,7 +4402,14 @@ void DrawBrowsePreview(const Canvas& c, const Layout& panel, const View& v, cons
     c.Frame(pv.bust, off ? kRule : kGold);
     float y = pv.head.top + 2.0f;
     const float big = panel.titleSize * 0.8f;
-    c.Title(h.name, {pv.head.left, y, pv.head.right, y + big + 4.0f}, big, off ? kMuted : kPaper);
+    if (!off && h.look && !h.look->Plain()) {
+        // The host's look, its title under the name (the Season Shop's flex in Browse Hosts).
+        const bool titled = !h.look->title.empty();
+        c.Named(h.name, h.look.get(), {pv.head.left, y, pv.head.right, y + big * (titled ? 1.75f : 1.0f) + 4.0f}, big * 0.85f, kPaper, true, true);
+        if (titled) y += big * 0.75f;
+    } else {
+        c.Title(h.name, {pv.head.left, y, pv.head.right, y + big + 4.0f}, big, off ? kMuted : kPaper);
+    }
     y += big + 8.0f;
     if (!h.character.empty()) {
         c.Line(h.character, {pv.head.left, y, pv.head.right, y + panel.rowSize + 2.0f}, panel.rowSize, kPaper);
@@ -4471,6 +4583,53 @@ void DrawBrowse(const Canvas& c, const Layout& panel, const View& v, const ViewR
     c.Prompts(keys, footer, panel.detailSize * 0.85f, kMuted);
 }
 
+// MOD SETTINGS' STEAM LINK (the Season Shop, identity "steam"): the link's QR code at the left (a phone's camera opens it: the
+// Deck has no easy browser), what to do and the address at the right, the state over them.
+void DrawSteamLink(const Canvas& c, const Layout& layout, const View& v) {
+    const nativemenu::SteamLinkCard& s = *v.steamLink;
+    const Rect area{layout.header.left + kPanelSlant, layout.list.top + 8.0f, layout.header.right - kPanelSlant, layout.footer.top - layout.gap};
+    const float side = std::min(area.Height() - 10.0f, 300.0f);
+    const Rect qr{area.left, area.top, area.left + side, area.top + side};
+    c.Fill(qr, s.qrSize > 0 ? IM_COL32(255, 255, 255, 255) : kCell);
+    c.Frame(qr, kRule);
+    if (s.qrSize > 0 && s.qr.size() == static_cast<std::size_t>(s.qrSize) * static_cast<std::size_t>(s.qrSize)) {
+        // Four modules of white around it (the code's quiet zone).
+        const float m = side / static_cast<float>(s.qrSize + 8);
+        for (int y = 0; y < s.qrSize; ++y) {
+            for (int x = 0; x < s.qrSize; ++x) {
+                if (!s.qr[static_cast<std::size_t>(y) * static_cast<std::size_t>(s.qrSize) + static_cast<std::size_t>(x)]) continue;
+                const float l = qr.left + m * static_cast<float>(x + 4), t = qr.top + m * static_cast<float>(y + 4);
+                c.Fill({l, t, l + m + 0.05f, t + m + 0.05f}, IM_COL32(0, 0, 0, 255));
+            }
+        }
+    } else {
+        c.CentredLines(s.linked ? "LINKED" : "ASKING THE SERVER...", qr, 18.0f, kMuted, 2);
+    }
+    const Rect text{qr.right + 28.0f, area.top, area.right, area.bottom};
+    float y = text.top;
+    c.Title(s.linked ? "STEAM LINKED" : "LINK YOUR STEAM ACCOUNT", {text.left, y, text.right, y + 34.0f}, 30.0f, kGold);
+    y += 42.0f;
+    if (!s.state.empty()) {
+        const float w = c.Width(s.state, 15.0f) + 22.0f;
+        c.Slab({text.left, y, text.left + w, y + 24.0f}, s.linked ? kGreen : kCell, kChipSlant);
+        c.SlabFrame({text.left, y, text.left + w, y + 24.0f}, s.linked ? kGreen : kGold, kChipSlant);
+        c.Centred(s.state, {text.left, y, text.left + w, y + 24.0f}, 15.0f, s.linked ? kInk : kGold);
+        y += 36.0f;
+    }
+    const float help = c.WrappedHeight(s.line, layout.helpSize, text.Width());
+    c.Block(s.line, {text.left, y, text.right, y + help + 4.0f}, layout.helpSize, kPaper);
+    y += help + 16.0f;
+    if (!s.url.empty() && !s.linked) {
+        c.Line("THE ADDRESS", {text.left, y, text.right, y + 16.0f}, 12.0f, kDust);
+        y += 18.0f;
+        c.Block(s.url, {text.left, y, text.right, y + 44.0f}, 14.0f, kMuted);
+        y += 48.0f;
+        if (!s.code.empty()) {
+            c.Line("CODE  " + s.code, {text.left, y, text.right, y + 22.0f}, 18.0f, kPaper);
+        }
+    }
+}
+
 void DrawIntermissionPanel(const View& v, int seat) {
     const ImVec2 display = ImGui::GetIO().DisplaySize;
     const float k = std::min(display.x / 1280.0f, display.y / 720.0f);
@@ -4510,8 +4669,13 @@ void DrawIntermissionPanel(const View& v, int seat) {
         title.right -= ownerWidth + 16.0f;
     }
     if (v.money >= 0) {
-        // The player's Naira beside the title, its sign before the amount (the menu's SHOP: their Credits).
-        const std::string money = MoneyText(v, v.money, true);
+        // The player's Naira beside the title, its sign before the amount (the menu's SHOP: their Credits; its SEASON and
+        // WARDROBE tabs: their BOUNTY).
+        std::string money = MoneyText(v, v.money, true);
+        for (const ViewRow& row : v.rows) {
+            if (v.season && row.selected && (row.category == "SEASON" || row.category == "WARDROBE"))
+                money = v.season->bounty >= 0 ? rm::season::Amount(v.season->bounty) + " BOUNTY" : std::string("BOUNTY");
+        }
         const float moneyWidth = c.Width(money, layout.titleSize * 0.85f) + 2.0f;
         c.Line(money, {title.right - moneyWidth, title.top, title.right, title.bottom}, layout.titleSize * 0.85f, kGold, true);
         title.right -= moneyWidth + 16.0f;
@@ -4577,6 +4741,22 @@ void DrawIntermissionPanel(const View& v, int seat) {
     }
     if (!v.lobby.cards.empty()) {
         DrawLobby(c, layout, v);  // its action bar stands for the footer's prompts
+        c.draw->PopClipRect();
+        return;
+    }
+    // MOD SETTINGS' STEAM LINK (the Season Shop): its own card and buttons.
+    if (v.steamLink) {
+        const int start = c.draw->VtxBuffer.Size;
+        DrawSteamLink(c, layout, v);
+        Rise(c, start, motion, now, 1, 18.0f);
+        std::vector<Prompt> row;
+        if (!v.steamLink->linked && !v.steamLink->url.empty()) AddPrompt(row, v, "A", "Open in this PC's browser");
+        if (!v.steamLink->linked) AddPrompt(row, v, "Y", "New code");
+        AddPrompt(row, v, "B", "Back");
+        Rect footer = layout.footer;
+        footer.right -= kPanelSlant * 1.25f;
+        DrawMessageStrip(c, layout);
+        c.Prompts(row, footer, layout.detailSize * 0.85f, kMuted);
         c.draw->PopClipRect();
         return;
     }

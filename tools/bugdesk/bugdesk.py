@@ -18,6 +18,10 @@ tested, with desk/check_guide.json's moment, proof key and eyes for each). Each 
 `test proof:` lines the test build writes, and the checks they prove or fail show beside the marks (PROVED BY LOGS with
 the sessions, FAILED IN LOGS with the line; a tester's DIDN'T wins). The desk reads the service at most once a minute
 with its own key (rm_tester_logs_key.txt in the bot's folder).
+The Season tab is the Season Shop's desk side (server/supabase/SEASON.md, the season-desk function, the same key): the runs
+the server holds for your OK (Pay it, Refuse), the players' wallets (search by name or tag; wipe a season, undo it), the
+Ko-fi payments (one without a tag waits for one: Assign, Refund, Ignore) and the supporters with their tier and Discord
+claim (Unclaim). It reads them at most every 20 seconds, and again after every button.
 
     python tools/bugdesk/bugdesk.py                     the page, at http://127.0.0.1:8765 (VS Code: Run Task > Bug desk)
     python tools/bugdesk/bugdesk.py list                the posts and where each one stands
@@ -1902,28 +1906,35 @@ class TesterProblem(DeskError):
         self.kind, self.fix = kind, fix
 
 
-def tester_service() -> tuple[str, str]:
-    """(the tester-logs function's address, the publishable key): the same project and key the game's leaderboards use."""
+def project_function(name: str, override: str) -> tuple[str, str]:
+    """(the project's function `name`'s address, the publishable key): the same project and key the game's leaderboards
+    use. `override` is the address a test gives instead."""
     try:
         text = LEADERBOARD_H.read_text(encoding="utf-8")
     except OSError:
         text = ""
     host = re.search(r'kHost\s*=\s*"([^"]+)"', text)
     key = re.search(r'kPublishableKey\s*=\s*"([^"]+)"', text)
-    if not key or not (host or TESTER_API):
+    if not key or not (host or override):
         raise TesterProblem("setup", f"{repo_rel(LEADERBOARD_H)} does not name the project and its publishable key",
                             "The desk reads them from the game's leaderboard header: take the file from git.")
-    return TESTER_API or f"https://{host.group(1)}/functions/v1/tester-logs", key.group(1)
+    return override or f"https://{host.group(1)}/functions/v1/{name}", key.group(1)
 
 
-def desk_key() -> str:
-    """The desk's own key for the tester logs, from the bot's folder (never sent to the page or written in the repo)."""
+def tester_service() -> tuple[str, str]:
+    """(the tester-logs function's address, the publishable key)."""
+    return project_function("tester-logs", TESTER_API)
+
+
+def desk_key(what: str = "the tester logs") -> str:
+    """The desk's own key for the tester logs and the Season tab, from the bot's folder (never sent to the page or written
+    in the repo)."""
     try:
         key = (TESTER_KEY_FILE.read_text(encoding="utf-8-sig").strip().splitlines() or [""])[0].strip()
     except OSError:
         key = ""
     if not key:
-        raise TesterProblem("nokey", f"No desk key for the tester logs: {TESTER_KEY_FILE} is missing or empty",
+        raise TesterProblem("nokey", f"No desk key for {what}: {TESTER_KEY_FILE} is missing or empty",
                             f"Put the desk key in {TESTER_KEY_FILE} (one line, the key only). The desk reads it on its next "
                             "check, within a minute: no restart.")
     return key
@@ -2622,6 +2633,336 @@ class TesterLogs:
 
 
 TESTERS = TesterLogs()
+
+
+# ---------------------------------------------------------------------------------------------------------------- season
+# The Season Shop's desk side (the Season Shop and VIP workshop, 2026-12-10; server/supabase/SEASON.md, functions/season-desk):
+# the runs the server holds for the developer's OK (a run over review_run points, or a day over review_day), the players'
+# wallets (search by name or tag, wipe a season and undo it), the Ko-fi payments (one without a tag in its message waits to
+# be given one; refund, ignore) and the supporters with their tier and Discord claim (Unclaim frees a tag). The desk calls the
+# function with the tester logs' desk key; the page never sees it. Read at most every 20 seconds (Refresh reads now), and
+# again after every action.
+
+SEASON_API = ""  # empty: https://<kHost>/functions/v1/season-desk (the desk's test points it at a pretend service)
+SEASON_JSON = REPO / "configs" / "season.json"  # the tiers' names and colours, the review limits
+SEASON_CACHE = 20  # seconds between reads, unless Refresh or an action
+SEASON_TAG = re.compile(r"^RM-[0-9A-HJKMNP-TV-Z]{5}$")  # Crockford base32 without I, L, O, U
+SEASON_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_\-.:]{0,79}$")
+SEASON_WALLET = re.compile(r"^[sp]:[A-Za-z0-9\-]{1,64}$")
+SEASON_TIER = re.compile(r"^[a-z0-9_\-]{1,24}$")
+HEX_COLOUR = re.compile(r"^#[0-9a-fA-F]{6}$")
+SEASON_TIERS = [  # configs/season.json's, for when the file cannot be read
+    {"id": "bronze", "name": "Bronze", "eur": 5, "colors": ["#5a2f14", "#c07a45", "#e6a978"]},
+    {"id": "silver", "name": "Silver", "eur": 10, "colors": ["#4b5057", "#b7bec7", "#eef2f6"]},
+    {"id": "gold", "name": "Gold", "eur": 15, "colors": ["#6b4a06", "#d9a520", "#ffe28a"]},
+    {"id": "platinum", "name": "Platinum", "eur": 20, "colors": ["#34505a", "#9fd0d8", "#e6fbff"]},
+    {"id": "diamond", "name": "Diamond", "eur": 25, "colors": ["#2b2457", "#8a7cff", "#d6f2ff"]},
+]
+SEASON_REFUSED = {  # (action, HTTP status): what the page says when the service refuses
+    ("decide", 404): "That run is not waiting any more: paid, refused or gone.",
+    ("decide", 409): "That run is not waiting any more: paid or refused already.",
+    ("assign", 404): "No player has that tag (or the payment is gone).",
+    ("assign", 409): "That payment is not waiting for a tag any more.",
+    ("refund", 404): "No such payment.",
+    ("ignore", 404): "No such payment.",
+    ("wipe", 404): "No such wallet.",
+    ("discord_unclaim", 404): "Nobody on Discord has claimed that tag.",
+}
+
+
+def season_service() -> tuple[str, str]:
+    """(the season-desk function's address, the publishable key)."""
+    return project_function("season-desk", SEASON_API)
+
+
+def season_config() -> dict:
+    """The tiers (id, name, eur, three colours) and the review limits from configs/season.json, checked; the built-in tiers
+    when the file is missing or wrong."""
+    try:
+        doc = json.loads(SEASON_JSON.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        doc = {}
+    tiers = []
+    for t in doc.get("tiers") or [] if isinstance(doc, dict) else []:
+        if (isinstance(t, dict) and isinstance(t.get("id"), str) and SEASON_TIER.match(t["id"]) and isinstance(t.get("name"), str)
+                and isinstance(t.get("eur"), (int, float)) and isinstance(t.get("colors"), list) and len(t["colors"]) == 3
+                and all(isinstance(c, str) and HEX_COLOUR.match(c) for c in t["colors"])):
+            tiers.append({"id": t["id"], "name": one_line(t["name"], 30), "eur": t["eur"], "colors": list(t["colors"])})
+    rules = doc.get("rules") if isinstance(doc, dict) and isinstance(doc.get("rules"), dict) else {}
+    num = lambda k, d: rules[k] if isinstance(rules.get(k), (int, float)) and not isinstance(rules.get(k), bool) else d  # noqa: E731
+    return {"tiers": tiers or [dict(t, colors=list(t["colors"])) for t in SEASON_TIERS],
+            "rules": {"review_run": num("review_run", 1000000), "review_day": num("review_day", 3000000)},
+            "currency": doc.get("currency") if isinstance(doc, dict) and isinstance(doc.get("currency"), str) else "BOUNTY"}
+
+
+def _text(v, most: int = 200) -> str:
+    return one_line(str(v), most) if isinstance(v, (str, int, float)) and not isinstance(v, bool) else ""
+
+
+def _num(v) -> int | float | None:
+    if isinstance(v, bool):
+        return None
+    if isinstance(v, (int, float)):
+        return v
+    if isinstance(v, str):
+        try:
+            f = float(v)
+        except ValueError:
+            return None
+        return int(f) if re.fullmatch(r"-?\d+", v.strip()) else f
+    return None
+
+
+def _int(v) -> int:
+    n = _num(v)
+    return int(n) if n is not None else 0
+
+
+def _sid(v) -> int | str | None:
+    """A row's id as the service gave it (a ledger id is a number, a payment's Ko-fi's text), or None."""
+    if isinstance(v, bool):
+        return None
+    if isinstance(v, int):
+        return v if v >= 0 else None
+    return v if isinstance(v, str) and SEASON_ID.match(v) else None
+
+
+def _strs(v, most: int = 60) -> list[str]:
+    return [one_line(x, most) for x in v if isinstance(x, str) and x.strip()][:12] if isinstance(v, list) else []
+
+
+def season_tier(v) -> str | None:
+    """A tier from the service (an id, or an object with one), lower case; None when there is none."""
+    raw = v if isinstance(v, str) else v.get("id") if isinstance(v, dict) and isinstance(v.get("id"), str) else ""
+    raw = raw.strip().lower()
+    return raw if SEASON_TIER.match(raw) else None
+
+
+def norm_tag(raw) -> str | None:
+    """What was typed as a tag ("rm-7k2qx", "7K2QX", "RM 7K2QO") as RM-XXXXX (O read as 0, I and L as 1), or None."""
+    s = re.sub(r"[\s\-_.]", "", str(raw or "")).upper()
+    code = s[2:] if len(s) == 7 and s.startswith("RM") else s if len(s) == 5 else ""
+    tag = "RM-" + code.replace("O", "0").replace("I", "1").replace("L", "1")
+    return tag if SEASON_TAG.match(tag) else None
+
+
+def clean_held(r) -> dict | None:
+    """A run held for review, every field checked (the player's name is theirs: shown as text)."""
+    if not isinstance(r, dict) or (rid := _sid(r.get("id"))) is None:
+        return None
+    return {"id": rid, "wallet": _text(r.get("wallet"), 80), "player": _text(r.get("player"), 60), "name": _text(r.get("name"), 60),
+            "board": _text(r.get("board"), 30), "total": _int(r.get("total")), "ranked": _int(r.get("ranked")),
+            "points": _int(r.get("points")), "amount": _int(r.get("amount")), "character": _text(r.get("character"), 30),
+            "length": _text(r.get("length"), 20), "online": bool(r.get("online")), "arenas_cleared": _int(r.get("arenas_cleared")),
+            "kills": _int(r.get("kills")), "seconds": _int(r.get("seconds")), "version": _text(r.get("version"), 20),
+            "created_at": _text(r.get("created_at"), 40)}
+
+
+def clean_payment(r) -> dict | None:
+    """A Ko-fi payment, without its raw webhook body (it has the supporter's e-mail)."""
+    if not isinstance(r, dict) or (pid := _sid(r.get("id"))) is None:
+        return None
+    return {"id": pid, "at": _text(r.get("at"), 40), "amount": _num(r.get("amount")), "currency": _text(r.get("currency"), 8).upper(),
+            "kind": _text(r.get("kind"), 30), "monthly": bool(r.get("monthly")), "from_name": _text(r.get("from_name"), 80),
+            "public": bool(r.get("public")), "message": _text(r.get("message"), 500), "tag": _text(r.get("tag"), 12) or None,
+            "wallet": _text(r.get("wallet"), 80) or None, "status": _text(r.get("status"), 20) or "unassigned",
+            "decided_at": _text(r.get("decided_at"), 40) or None}
+
+
+def clean_supporter(r) -> dict | None:
+    if not isinstance(r, dict):
+        return None
+    user = _text(r.get("discord_user"), 30)
+    return {"wallet": _text(r.get("wallet"), 80), "names": _strs(r.get("names")), "tags": _strs(r.get("tags"), 12),
+            "eur": _num(r.get("eur")) or 0, "tier": season_tier(r.get("tier")), "discord_user": user if SNOWFLAKE.match(user) else None}
+
+
+def clean_player(r) -> dict | None:
+    if not isinstance(r, dict) or not SEASON_WALLET.match(_text(r.get("wallet"), 80)):
+        return None
+    return {"wallet": _text(r.get("wallet"), 80), "names": _strs(r.get("names")), "tags": _strs(r.get("tags"), 12),
+            "steam_id": _text(r.get("steam_id"), 24) or None, "balance": _int(r.get("balance")), "earned": _int(r.get("earned")),
+            "lifetime": _int(r.get("lifetime")), "held": _int(r.get("held")), "tier": season_tier(r.get("tier")),
+            "blocked": bool(r.get("blocked")), "wiped": bool(r.get("wiped"))}
+
+
+class SeasonRefused(DeskError):
+    """The service answered an action with a 4xx other than 401: its words, kept for the page."""
+
+    def __init__(self, code: int, said: str) -> None:
+        super().__init__(f"{code}" + (f": {said}" if said else ""))
+        self.code, self.said = code, said
+
+
+class SeasonDesk:
+    """The season-desk function for the Season tab: the held runs, the payments and the supporters read together and kept
+    SEASON_CACHE seconds (the rows read before stay when a read fails); players searched on demand; every action reads again."""
+
+    PARTS = (("queue", clean_held), ("payments", clean_payment), ("supporters", clean_supporter))
+    KIND_ORDER = ("setup", "nokey", "badkey", "down")
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()  # the rows
+        self.reading = threading.Lock()  # one read of the service at a time
+        self.rows: dict[str, list[dict]] = {k: [] for k, _ in self.PARTS}
+        self.read = self.tried = 0.0
+        self.problem: TesterProblem | None = None
+
+    @staticmethod
+    def call(action: str, fields: dict | None = None) -> dict:
+        """One POST {action, ...} to the service: its JSON answer, a TesterProblem (no key, a refused key, down) or a
+        SeasonRefused (another 4xx: the service's own reason)."""
+        url, publishable = season_service()
+        key = desk_key("the Season tab")
+        body = json.dumps({**(fields or {}), "action": action}).encode("utf-8")
+        req = urllib.request.Request(url, data=body, method="POST", headers={
+            "apikey": publishable, "x-desk-key": key, "Content-Type": "application/json", "Accept": "application/json",
+            "User-Agent": "rm-bugdesk"})
+        try:
+            with urllib.request.urlopen(req, timeout=30) as r:
+                raw = r.read(16 << 20)
+        except urllib.error.HTTPError as e:
+            said = ""
+            with contextlib.suppress(Exception):
+                got = json.loads(e.read(8192) or b"{}")
+                said = _text(got.get("reason") or got.get("error") or got.get("why") or got.get("message"), 200) if isinstance(got, dict) else ""
+            if e.code == 401:
+                raise TesterProblem("badkey", "The season-desk service refused the desk key (401)",
+                                    f"The key in {TESTER_KEY_FILE} is not one the server knows: its SHA-256 goes in the project's "
+                                    "desk_keys table (the tester logs use the same key). The desk tries it again on the next read.") from None
+            if 400 <= e.code < 500:
+                raise SeasonRefused(e.code, said) from None
+            raise TesterProblem("down", f"The season-desk service answered {e.code}" + (f": {said}" if said else ""),
+                                "The desk tries again on the next read (Refresh). If it stays like this, check that the "
+                                "season-desk function is deployed on the project's Supabase.") from None
+        except (urllib.error.URLError, OSError) as e:
+            raise TesterProblem("down", f"Cannot reach the season-desk service: {getattr(e, 'reason', e)}",
+                                "The desk tries again on the next read (Refresh): check this PC's connection.") from None
+        try:
+            data = json.loads(raw or b"{}")
+        except ValueError:
+            data = None
+        if not isinstance(data, dict):
+            raise TesterProblem("down", "The season-desk service's answer is not a JSON object",
+                                "The desk tries again on the next read. If it stays like this, the function needs a look.")
+        return data
+
+    def refresh(self, force: bool = False) -> None:
+        if not force and time.time() - self.tried < SEASON_CACHE:
+            return
+        if not self.reading.acquire(timeout=60):
+            return
+        try:
+            if not force and time.time() - self.tried < SEASON_CACHE:  # read by another request while this one waited
+                return
+            self.tried = time.time()
+            with concurrent.futures.ThreadPoolExecutor(len(self.PARTS)) as pool:
+                futures = {k: pool.submit(self.call, k) for k, _ in self.PARTS}
+            got, problems = {}, []
+            for k, clean in self.PARTS:
+                try:
+                    rows = futures[k].result().get("rows")
+                except TesterProblem as e:
+                    problems.append(e)
+                    continue
+                except SeasonRefused as e:
+                    problems.append(TesterProblem("down", f"The season-desk service refused '{k}' ({e})",
+                                                  "The function may not be deployed yet, or it is an older one: check "
+                                                  "functions/season-desk on the project's Supabase."))
+                    continue
+                if not isinstance(rows, list):
+                    problems.append(TesterProblem("down", f"The season-desk service's '{k}' answer has no rows list",
+                                                  "The function needs a look: it should answer {\"rows\": [...]}."))
+                    continue
+                got[k] = [c for c in map(clean, rows[:1000]) if c]
+            if problems:
+                raise min(problems, key=lambda p: self.KIND_ORDER.index(p.kind) if p.kind in self.KIND_ORDER else 9)
+            got["payments"].sort(key=lambda p: p["status"] != "unassigned")  # stable: the service's order otherwise
+            with self.lock:
+                self.rows = got
+            self.read, self.problem = time.time(), None
+        except TesterProblem as e:
+            self.problem = e
+        finally:
+            self.reading.release()
+
+    def view(self, refresh: bool = False) -> dict:
+        self.refresh(refresh)
+        with self.lock:
+            rows = {k: list(v) for k, v in self.rows.items()}
+        p = self.problem
+        stamp = lambda t: dt.datetime.fromtimestamp(t).astimezone().isoformat(timespec="seconds") if t else None  # noqa: E731
+        return {**rows, **season_config(), "waiting": len(rows["queue"]),
+                "unassigned": sum(1 for x in rows["payments"] if x["status"] == "unassigned"),
+                "read": stamp(self.read), "tried": stamp(self.tried), "every": SEASON_CACHE, "keyfile": str(TESTER_KEY_FILE),
+                "problem": {"kind": p.kind, "error": str(p), "fix": p.fix} if p else None}
+
+    def act(self, action: str, fields: dict, changes: bool = True) -> dict:
+        """An action on the service; its problems and refusals in words for the page's toast."""
+        try:
+            out = self.call(action, fields)
+        except TesterProblem as e:
+            if e.kind != "down":
+                self.problem = e
+            raise DeskError(f"{e}. {e.fix}") from None
+        except SeasonRefused as e:
+            words = SEASON_REFUSED.get((action, e.code), f"The season-desk service refused {action}")
+            raise DeskError(f"{words} ({e})") from None
+        if changes:
+            self.tried = 0.0  # the next view reads what changed
+        return out
+
+    @staticmethod
+    def row_id(v, what: str) -> int | str:
+        rid = _sid(v)
+        if rid is None:
+            raise DeskError(f"not a {what} id")
+        return rid
+
+    @staticmethod
+    def tag(v) -> str:
+        tag = norm_tag(v)
+        if not tag:
+            raise DeskError("a tag reads RM- and five letters or digits (no I, L, O or U), like RM-7K2QX")
+        return tag
+
+    def post(self, verb: str, b: dict) -> dict:
+        """The page's buttons: decide, players, wipe, assign, refund, ignore, unclaim."""
+        if verb == "players":
+            q = one_line(str(b.get("q") or ""), 200)
+            if not q or len(q) > 64:
+                raise DeskError("write a name or a tag to search for (64 characters at most)")
+            rows = self.act("players", {"q": q}, changes=False).get("rows")
+            if not isinstance(rows, list):
+                raise DeskError("the season-desk service's players answer has no rows list")
+            return {"q": q, "rows": [c for c in map(clean_player, rows[:30]) if c]}
+        if verb == "decide":
+            if not isinstance(b.get("ok"), bool):
+                raise DeskError("decide needs ok: true (pay it) or false (refuse it)")
+            out = self.act("decide", {"id": self.row_id(b.get("id"), "run"), "ok": b["ok"]})
+            return {"status": _text(out.get("status"), 20) or ("paid" if b["ok"] else "refused")}
+        if verb == "wipe":
+            wallet = str(b.get("wallet") or "")
+            if not SEASON_WALLET.match(wallet):
+                raise DeskError("not a wallet (s:<steam id> or p:<player id>)")
+            undo = bool(b.get("undo"))
+            out = self.act("wipe", {"wallet": wallet, "undo": undo})
+            n = out.get("rows")
+            return {"wallet": wallet, "undo": undo, "rows": len(n) if isinstance(n, list) else _int(n)}
+        if verb in ("assign", "refund", "ignore"):
+            fields: dict = {"id": self.row_id(b.get("id"), "payment")}
+            if verb == "assign":
+                fields["tag"] = self.tag(b.get("tag"))
+            out = self.act(verb, fields)
+            return {"payment": clean_payment(out.get("row") if isinstance(out.get("row"), dict) else out)}
+        if verb == "unclaim":
+            tag = self.tag(b.get("tag"))
+            self.act("discord_unclaim", {"tag": tag})
+            return {"tag": tag}
+        raise DeskError("no such season action")
+
+
+SEASON = SeasonDesk()
 
 
 def iso_local(iso: str) -> str:
@@ -3889,6 +4230,8 @@ def serve(desk: Desk, port: int, open_browser: bool) -> None:
                 self.run(albums_view)
             elif url.path == "/api/testers":  # read from the service at most once a minute; Refresh after 10 s
                 self.run(lambda: TESTERS.view(refresh="refresh" in q))
+            elif url.path == "/api/season":  # held runs, payments, supporters: read at most every 20 s; ?refresh=1 reads now
+                self.run(lambda: SEASON.view(refresh="refresh" in q))
             elif url.path in ("/api/albums/cover", "/api/albums/song"):
                 try:
                     path, ctype = music_file(q, "cover" if url.path.endswith("cover") else "song")
@@ -3947,6 +4290,8 @@ def serve(desk: Desk, port: int, open_browser: bool) -> None:
             if m := re.fullmatch(r"/api/testers/(download|send|open-folder)", path):
                 act = {"download": TESTERS.download, "send": TESTERS.send, "open-folder": TESTERS.open_folder}[m.group(1)]
                 return self.run(lambda: (lambda b: {k: v for k, v in act(str(b.get("key", ""))).items() if k != "session"})(self.body()))
+            if m := re.fullmatch(r"/api/season/(decide|players|wipe|assign|refund|ignore|unclaim)", path):
+                return self.run(lambda: SEASON.post(m.group(1), self.body()))
             if path.startswith("/api/roadmap/"):
                 return self.run(lambda: self.roadmap(path[len("/api/roadmap/"):], self.body()))
             if path == "/api/chat/new":

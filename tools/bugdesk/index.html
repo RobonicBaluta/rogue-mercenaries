@@ -558,6 +558,29 @@ textarea.plist { min-height: 380px; margin-top: 8px; }
 .tlogline { margin: 3px 0 0; color: #f0b2a4; font-size: 12px; overflow-wrap: anywhere; white-space: pre-wrap; }
 .btag.tl { color: var(--blue); }
 .btag.tl.crash { color: var(--red); }
+
+/* the Season tab: runs waiting for your OK, players, Ko-fi payments, supporters (the season-desk function) */
+.sec.season { grid-template-rows: auto minmax(0, 1fr); }
+.spart { max-width: 1100px; margin: 0 0 26px; scroll-margin-top: 10px; }
+.spart > h3 { display: flex; gap: 10px; align-items: baseline; margin: 4px 0 8px; font: 600 12px Bahnschrift, sans-serif; letter-spacing: .14em; text-transform: uppercase; color: var(--gold); }
+.spart > h3 .c { color: var(--faint); letter-spacing: .04em; text-transform: none; font-weight: 400; }
+.spart > .hint { margin: -2px 0 10px; }
+.spart .tlist + h4 { margin: 16px 0 8px; font: 600 11.5px Bahnschrift, sans-serif; letter-spacing: .12em; text-transform: uppercase; color: var(--dim); }
+.t-held { --tc: var(--gold); } .t-pay { --tc: var(--olive); } .t-done { --tc: #8c806f; } .t-wiped { --tc: var(--red); }
+.sfacts { display: flex; flex-wrap: wrap; gap: 3px 14px; margin-top: 5px; font-size: 13px; color: var(--dim); }
+.sfacts b { color: var(--text); font-weight: 600; }
+.sbounty { font: 600 13.5px Bahnschrift, sans-serif; letter-spacing: .04em; color: var(--gold); }
+.chip.tier { font-weight: 700; letter-spacing: .06em; padding-left: 9px; }
+.chip.flagbad { color: var(--red); border-color: #5a2a20; }
+.chip.monthly { color: var(--blue); border-color: #2c3f55; }
+.chip.dc { color: #b9c2f5; border-color: #3b4270; text-decoration: none; }
+.smsg { margin: 6px 0 0; font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; max-width: 80ch; }
+.swallet { color: var(--faint); font-size: 12px; margin-top: 4px; overflow-wrap: anywhere; }
+.sassign { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 9px; }
+.sassign input[type=text] { width: 10.5em; font-family: Consolas, "Cascadia Mono", monospace; text-transform: uppercase; }
+.ssearch { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 10px; max-width: 620px; }
+.ssearch input[type=search] { flex: 1; min-width: 180px; background: var(--bg); border: 1px solid var(--line); color: var(--text); padding: 6px 10px; border-radius: 4px; }
+.trow .confirm .row { margin: 6px 0 0; }
 @media (max-width: 820px) {
   main { grid-template-columns: 1fr; grid-template-rows: 45vh 1fr; }
   nav.sections button { padding: 6px 7px; letter-spacing: .02em; }
@@ -737,7 +760,7 @@ nav.sections .ico, .ls, .ponly, .mback, .stagetabs, .prow .mv { display: none; }
   .bell { width: 42px; height: 40px; }
 
   /* the sections: a tab bar at the bottom, in reach of a thumb */
-  nav.sections { position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; height: var(--navh); margin: 0; padding: 0 2px env(safe-area-inset-bottom, 0px); display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 0; background: #110e0b; border-top: 1px solid var(--line); }
+  nav.sections { position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; height: var(--navh); margin: 0; padding: 0 2px env(safe-area-inset-bottom, 0px); display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 0; background: #110e0b; border-top: 1px solid var(--line); }
   nav.sections button { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-width: 0; padding: 6px 0 5px; border-radius: 0; color: var(--faint); font: 600 11px/1.1 Bahnschrift, system-ui, sans-serif; letter-spacing: .02em; text-transform: none; }
   nav.sections button .l { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   nav.sections button[aria-current="true"] { background: transparent; color: var(--gold); }
@@ -936,6 +959,13 @@ nav.sections .ico, .ls, .ponly, .mback, .stagetabs, .prow .mv { display: none; }
   .tmarks summary { padding: 10px 0; }
   .tmk .mono { display: inline-block; padding: 7px 0; }
   .ttally { margin-left: 0; }
+
+  /* Season */
+  .sec.season .bar > .label, .sec.season .bar > .grow { display: none; }
+  .sec.season .bar > .tread { flex: 1 1 100%; }
+  .sassign input[type=text] { flex: 1 1 100%; width: auto; }
+  .sassign .btn, .ssearch .btn { flex: 1 1 auto; justify-content: center; }
+  .ssearch input[type=search] { flex: 1 1 100%; }
 }
 </style>
 </head>
@@ -947,6 +977,7 @@ nav.sections .ico, .ls, .ponly, .mback, .stagetabs, .prow .mv { display: none; }
     <nav class="sections" aria-label="Sections">
       <button type="button" data-sec="bugs" aria-current="true"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="13.5" rx="5" ry="6.5"/><path d="M12 7v13M9.2 4.5 10.6 7M14.8 4.5 13.4 7M7 10.5H3.5M7 14.5H3M7.6 18 4.8 20.5M17 10.5h3.5M17 14.5h4M16.4 18l2.8 2.5"/></svg><span class="l">Bugs</span></button>
       <button type="button" data-sec="testers" aria-current="false" title="Tester logs: what test builds upload on their own (online sessions, crashes); the number is what came since you last looked"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4.5" y="4" width="15" height="17" rx="2"/><path d="M9 4V2.8h6V4M8.5 12.5l2.4 2.4 4.6-4.8"/></svg><span class="l"><span class="lf">Tester logs</span><span class="ls">Testers</span></span><span class="badge" id="testcount"></span></button>
+      <button type="button" data-sec="season" aria-current="false" title="Season: runs waiting for your OK, players, Ko-fi payments and supporters; the number is the runs waiting"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3h8l-1.6 5.2M8 3l1.6 5.2"/><circle cx="12" cy="14.5" r="6.5"/><path d="m12 11.2 1 2 2.2.3-1.6 1.5.4 2.2-2-1-2 1 .4-2.2-1.6-1.5 2.2-.3z"/></svg><span class="l">Season</span><span class="badge" id="seasoncount"></span></button>
       <button type="button" data-sec="roadmap" aria-current="false" title="Roadmap: the number is what waits on you"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="9.5" y="4" width="5" height="11" rx="1.5"/><rect x="16" y="4" width="5" height="7" rx="1.5"/></svg><span class="l">Roadmap</span><span class="badge" id="roadcount"></span></button>
       <button type="button" data-sec="guides" aria-current="false"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 5h6a2.5 2.5 0 0 1 2.5 2.5V20a2 2 0 0 0-2-2H3.5zM20.5 5h-6A2.5 2.5 0 0 0 12 7.5V20a2 2 0 0 1 2-2h6.5z"/></svg><span class="l">Guides</span></button>
       <button type="button" data-sec="walkthroughs" aria-current="false" aria-label="Walkthroughs"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 6h10.5M10 12h10.5M10 18h10.5M3.5 6l1.6 1.6L8 4.6M3.5 12l1.6 1.6L8 10.6M3.5 18l1.6 1.6L8 16.6"/></svg><span class="l"><span class="lf">Walkthroughs</span><span class="ls">Walks</span></span></button>
@@ -997,6 +1028,20 @@ nav.sections .ico, .ls, .ponly, .mback, .stagetabs, .prow .mv { display: none; }
       <span class="tread" id="tread"></span>
     </div>
     <div class="tbody" id="tbody"><div class="empty spin">Reading the tester logs…</div></div>
+  </section>
+  <section class="sec season" id="sec-season" hidden>
+    <div class="bar">
+      <span class="label">Season</span>
+      <div class="seg" role="group" aria-label="Go to">
+        <button type="button" data-sj="held"><span class="lf">Waiting for your OK</span><span class="ls">Waiting</span> <span class="c"></span></button>
+        <button type="button" data-sj="players">Players</button>
+        <button type="button" data-sj="payments">Payments <span class="c"></span></button>
+        <button type="button" data-sj="supporters">Supporters <span class="c"></span></button>
+      </div>
+      <span class="grow"></span>
+      <span class="tread" id="sread"></span>
+    </div>
+    <div class="tbody" id="sbody"><div class="empty spin">Reading the season…</div></div>
   </section>
   <section class="sec road" id="sec-road" hidden>
     <div class="bar roadbar">
@@ -1958,6 +2003,7 @@ $('#refresh').addEventListener('click', () => {
   if (S.sec === 'chats') { loadChats(); if (C.open && C.open !== 'new') pollNow(); return; }
   if (S.sec === 'albums') return loadAlbums();
   if (S.sec === 'testers') return loadTesters(true);
+  if (S.sec === 'season') return loadSeason(true);
   D.sec = null;  // the page list again, then the page
   openDocRoute(S.sec, D.path);
 });
@@ -2121,8 +2167,9 @@ function showSection(sec) {
   $('#sec-albums').hidden = sec !== 'albums';
   $('#sec-chats').hidden = sec !== 'chats';
   $('#sec-testers').hidden = sec !== 'testers';
+  $('#sec-season').hidden = sec !== 'season';
   if (sec !== 'chats') { clearTimeout(C.timer); C.gen++; $('#chatdetail').dataset.chat = ''; }
-  $('#sec-docs').hidden = ['bugs', 'roadmap', 'albums', 'chats', 'testers'].includes(sec);
+  $('#sec-docs').hidden = ['bugs', 'roadmap', 'albums', 'chats', 'testers', 'season'].includes(sec);
   if (sec !== 'albums') { const a = $('#albaudio'); if (a && !a.paused) { a.pause(); A.playing = null; } }
   $('#package').hidden = sec !== 'bugs';
   if (sec !== 'roadmap') $('#drawer').hidden = true;
@@ -4528,13 +4575,229 @@ function testersSec(it) {
     el('ul', { class: 'tchecks' }, rows.map(([ch, t]) => el('li', {}, el('div', { class: 'tt', text: ch.text }), tallyLine(t)))));
 }
 
+// ------------------------------------------------------------------------------------------------ season
+// The Season Shop's desk side (server/supabase/SEASON.md, the season-desk function): the runs the server holds for your OK,
+// the players' wallets, the Ko-fi payments and the supporters. The desk reads them at most every 20 s with the tester
+// logs' desk key (Refresh reads now) and again after every button; this page asks every minute while the tab is open.
+const SN = { data: null, loaded: false, players: null, q: '', searching: false, confirm: null, tags: {} };
+const SN_PROBLEM = { nokey: 'No desk key for the Season tab yet', badkey: 'The desk key was refused', down: 'The season service could not be read', setup: 'The season service is not set up' };
+const fmtN = (n) => (Number(n) || 0).toLocaleString('en-US');
+const hms = (sec) => {
+  const s = Math.max(0, Math.round(Number(sec) || 0)), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60;
+  return h ? `${h}:${String(m).padStart(2, '0')}:${String(x).padStart(2, '0')}` : `${m}:${String(x).padStart(2, '0')}`;
+};
+const snCur = () => (SN.data && SN.data.currency) || 'BOUNTY';
+const snTier = (id) => ((SN.data && SN.data.tiers) || []).find((t) => t.id === id) || null;
+const money = (p) => p.amount == null ? '?' : `${Number(p.amount).toFixed(2)} ${p.currency || ''}`.trim();
+
+async function loadSeason(force) {
+  let j;
+  try {
+    j = await api('/api/season' + (force ? '?refresh=1' : ''));
+  } catch (e) {
+    if (force) toast(e.message, 'err');
+    return;
+  }
+  SN.data = j;
+  SN.loaded = true;
+  $('#seasoncount').textContent = j.queue.length ? String(j.queue.length) : '';
+  if (S.sec === 'season') renderSeason();
+}
+
+function openSeason() {
+  showSection('season');
+  renderSeason();
+  if (!SN.loaded) loadSeason(false);
+}
+
+// A supporter tier as its metal: the dark colour behind, the light one for the words, the middle one as the edge.
+function tierChip(id) {
+  if (!id) return null;
+  const t = snTier(id);
+  if (!t) return el('span', { class: 'chip tier', text: id });
+  const [dark, mid, light] = t.colors;
+  return el('span', { class: 'chip tier', title: `${t.name} supporter: ${t.eur} EUR or more`, text: t.name,
+    style: `background:linear-gradient(90deg, ${mid} 0 4px, ${dark} 4px);color:${light};border-color:${mid}` });
+}
+
+// The inline "are you sure" under a row (one open at a time; it stays open across the minute's redraw).
+function snConfirm(key, text, label, fn) {
+  if (SN.confirm !== key) return null;
+  return el('div', { class: 'confirm' }, el('p', { text }),
+    el('div', { class: 'row' }, button(label, fn, 'danger'), button('Cancel', () => { SN.confirm = null; renderSeason(); }, 'ghost')));
+}
+function snAsk(key) {
+  SN.confirm = key;
+  renderSeason();
+}
+
+function seasonAct(btn, label, path, body, done) {
+  return busy(btn, label, async () => {
+    const j = await api(`/api/season/${path}`, body);
+    SN.confirm = null;
+    if (done) await done(j);
+    await loadSeason(true);
+  });
+}
+
+function sHeld(r) {
+  const key = `held:${r.id}`;
+  const fact = (label, value) => (value === '' || value == null ? null : el('span', {}, `${label} `, el('b', { text: String(value) })));
+  return el('article', { class: 'trow t-held', 'data-key': key },
+    el('div', { class: 'thead' }, el('h3', { text: r.name || r.player || '?' }),
+      el('span', { class: 'when', title: r.created_at ? new Date(r.created_at).toLocaleString() : '', text: `${clock(r.created_at)} · ${ago(r.created_at)}` })),
+    el('div', { class: 'sfacts' },
+      el('span', { class: 'sbounty', title: `What it pays when you OK it (${fmtN(r.points)} points)`, text: `Pays ${fmtN(r.amount)} ${snCur()}` }),
+      fact('Points', fmtN(r.points)), r.ranked && r.ranked !== r.points ? fact('Ranked', fmtN(r.ranked)) : null, fact('Score', r.total ? fmtN(r.total) : '')),
+    el('div', { class: 'sfacts' },
+      fact('Board', r.board), fact('Character', r.character), fact('Length', r.length), el('span', { text: r.online ? 'Online' : 'Solo' }),
+      fact('Arenas cleared', fmtN(r.arenas_cleared)), fact('Kills', fmtN(r.kills)), fact('Time', hms(r.seconds)), fact('Version', r.version)),
+    r.wallet ? el('div', { class: 'swallet mono', text: r.wallet }) : null,
+    el('div', { class: 'tacts' },
+      button('Pay it', (e) => seasonAct(e.currentTarget, 'Paying…', 'decide', { id: r.id, ok: true }, () => toast(`Paid: ${r.name || 'the run'}, ${fmtN(r.amount)} ${snCur()}.`, 'good')), 'primary'),
+      button('Refuse…', () => snAsk(key), 'ghost')),
+    snConfirm(key, `Refuse this run's pay? ${r.name || 'The player'} gets no ${snCur()} for it (${fmtN(r.amount)}). The run itself stays on the board.`,
+      'Refuse it', (e) => seasonAct(e.currentTarget, 'Refusing…', 'decide', { id: r.id, ok: false }, () => toast(`Refused: ${r.name || 'the run'}.`))));
+}
+
+function sPlayer(p) {
+  const key = `wipe:${p.wallet}`;
+  const undo = p.wiped;
+  return el('article', { class: `trow ${p.wiped ? 't-wiped' : 't-done'}` },
+    el('div', { class: 'thead' }, el('h3', { text: p.names.join(' · ') || p.wallet })),
+    el('div', { class: 'tchips' },
+      p.tags.map((t) => el('span', { class: 'chip code', text: t })), tierChip(p.tier),
+      p.steam_id ? el('span', { class: 'chip', title: `Steam ${p.steam_id}`, text: 'Steam linked' }) : el('span', { class: 'chip', text: 'not linked to Steam' }),
+      p.wiped ? el('span', { class: 'chip flagbad', title: "This season's BOUNTY, items and runs are taken back", text: 'wiped this season' }) : null,
+      p.blocked ? el('span', { class: 'chip flagbad', text: 'blocked' }) : null),
+    el('div', { class: 'sfacts' },
+      el('span', {}, 'Balance ', el('b', { text: fmtN(p.balance) })), el('span', {}, 'Earned this season ', el('b', { text: fmtN(p.earned) })),
+      el('span', {}, 'Lifetime ', el('b', { text: fmtN(p.lifetime) })), el('span', {}, 'Waiting for your OK ', el('b', { text: fmtN(p.held) }))),
+    el('div', { class: 'swallet mono', text: p.wallet }),
+    el('div', { class: 'tacts' }, button(undo ? 'Undo wipe…' : 'Wipe this season…', () => snAsk(key), undo ? '' : 'ghost')),
+    snConfirm(key, undo ? "Puts back this season's Bounty, items and runs as they were before the wipe."
+      : "Takes back this season's Bounty and items and hides this season's runs. Past seasons stay.",
+    undo ? 'Undo the wipe' : 'Wipe this season', (e) => seasonAct(e.currentTarget, undo ? 'Putting back…' : 'Wiping…', 'wipe', { wallet: p.wallet, undo },
+      async (j) => { toast(`${undo ? 'Put back' : 'Wiped'}: ${p.names[0] || p.wallet} (${fmtN(j.rows)} row${j.rows === 1 ? '' : 's'}).`, 'good'); await searchPlayers(true); })));
+}
+
+async function searchPlayers(quiet) {
+  const q = SN.q.trim();
+  if (!q) { if (!quiet) toast('Write a name or a tag first.', 'err'); return; }
+  SN.searching = true;
+  renderSeason();
+  try {
+    SN.players = await api('/api/season/players', { q });
+  } catch (e) {
+    toast(e.message, 'err');
+  } finally {
+    SN.searching = false;
+    renderSeason();
+  }
+}
+
+function sPayment(p) {
+  const open = p.status === 'unassigned';
+  const rkey = `refund:${p.id}`;
+  const notEur = p.currency && p.currency !== 'EUR';
+  const tagIn = el('input', { type: 'text', placeholder: 'RM-XXXXX', maxlength: '12', 'aria-label': `Tag for ${p.from_name || 'this payment'}`, 'data-k': `tag:${p.id}`,
+    value: SN.tags[p.id] || '', oninput: (e) => { SN.tags[p.id] = e.target.value; },
+    onkeydown: (e) => { if (e.key === 'Enter') e.currentTarget.parentNode.querySelector('.btn.primary')?.click(); } });
+  const assign = (e) => {
+    const tag = (SN.tags[p.id] || '').trim();
+    if (!tag) return toast('Write the tag first: RM- and five letters or digits.', 'err');
+    return seasonAct(e.currentTarget, 'Assigning…', 'assign', { id: p.id, tag }, (j) => { delete SN.tags[p.id]; toast(`Assigned to ${(j.payment && j.payment.tag) || tag.toUpperCase()}.`, 'good'); });
+  };
+  return el('article', { class: `trow ${open ? 't-pay' : 't-done'}` },
+    el('div', { class: 'thead' }, el('h3', { text: p.from_name || 'Someone' }),
+      el('span', { class: 'when', title: p.at ? new Date(p.at).toLocaleString() : '', text: `${clock(p.at)} · ${ago(p.at)}` })),
+    el('div', { class: 'tchips' },
+      el('span', { class: 'sbounty', text: money(p) }),
+      notEur ? el('span', { class: 'chip flagbad', title: 'A tier counts EUR: another currency counts as its number', text: `not EUR: counts as ${Number(p.amount || 0).toFixed(2)}` }) : null,
+      p.monthly ? el('span', { class: 'chip monthly', text: 'monthly' }) : null,
+      p.kind ? el('span', { class: 'chip', text: p.kind }) : null,
+      !open ? el('span', { class: 'chip' + (p.status === 'refunded' ? ' flagbad' : ''), text: p.status }) : null,
+      p.tag ? el('span', { class: 'chip code', text: p.tag }) : null,
+      p.public ? null : el('span', { class: 'chip', title: 'They asked Ko-fi to keep it private: not on the public supporters list', text: 'private' })),
+    p.message ? el('p', { class: 'smsg', text: `“${p.message}”` }) : el('p', { class: 'hint', text: 'No message.' }),
+    p.wallet && !open ? el('div', { class: 'swallet mono', text: p.wallet }) : null,
+    open ? el('div', { class: 'sassign' }, tagIn, button('Assign', assign, 'primary'),
+      button('Refund…', () => snAsk(rkey), 'ghost'),
+      button('Ignore', (e) => seasonAct(e.currentTarget, 'Ignoring…', 'ignore', { id: p.id }, () => toast('Ignored: it no longer waits for a tag.')), 'ghost'))
+      : p.status === 'assigned' ? el('div', { class: 'tacts' }, button('Refund…', () => snAsk(rkey), 'ghost')) : null,
+    snConfirm(rkey, 'Mark it refunded? It stops counting toward their tier. Send the money back on Ko-fi yourself: the desk only records it.',
+      'Mark refunded', (e) => seasonAct(e.currentTarget, 'Marking…', 'refund', { id: p.id }, () => toast('Marked refunded.'))));
+}
+
+function sSupporter(s) {
+  const t = snTier(s.tier);
+  return el('article', { class: 'trow t-done', style: t ? `--tc:${t.colors[1]}` : null },
+    el('div', { class: 'thead' }, el('h3', { text: s.names.join(' · ') || s.wallet || '?' })),
+    el('div', { class: 'tchips' }, tierChip(s.tier), el('span', { class: 'sbounty', text: `${Number(s.eur || 0).toFixed(2)} EUR` }),
+      s.tags.map((x) => el('span', { class: 'chip code', text: x })),
+      s.discord_user ? el('a', { class: 'chip dc', href: `https://discord.com/users/${s.discord_user}`, target: '_blank', rel: 'noopener noreferrer', title: 'Their Discord profile', text: `Discord ${s.discord_user}` })
+        : el('span', { class: 'chip', title: 'Nobody ran /supporter with their tag yet', text: 'no Discord claim' })),
+    s.wallet ? el('div', { class: 'swallet mono', text: s.wallet }) : null,
+    s.discord_user && s.tags.length ? el('div', { class: 'tacts' }, s.tags.map((x) => button(s.tags.length > 1 ? `Unclaim ${x}…` : 'Unclaim…', () => snAsk(`unclaim:${x}`), 'ghost'))) : null,
+    s.tags.map((x) => snConfirm(`unclaim:${x}`, `Free ${x} on Discord? The bot takes the supporter role away at its next sync (within 10 minutes), and the tag can be claimed again with /supporter.`,
+      'Unclaim it', (e) => seasonAct(e.currentTarget, 'Unclaiming…', 'unclaim', { tag: x }, () => toast(`Unclaimed: ${x}.`)))));
+}
+
+function renderSeason() {
+  const box = $('#sbody'), d = SN.data;
+  const act = document.activeElement;
+  const focus = act && box.contains(act) && act.dataset ? act.dataset.k : null;
+  const sel = focus && typeof act.selectionStart === 'number' ? [act.selectionStart, act.selectionEnd] : null;
+  if (!d) return fill(box, el('div', { class: 'empty spin', text: 'Reading the season…' }));
+  const counts = { held: d.queue.length, payments: d.unassigned, supporters: d.supporters.length };
+  for (const b of document.querySelectorAll('[data-sj]')) { const c = b.querySelector('.c'); if (c) c.textContent = counts[b.dataset.sj] || ''; }
+  $('#sread').textContent = d.read ? `read ${ago(d.read)}` : '';
+  const p = d.problem;
+  const open = d.payments.filter((x) => x.status === 'unassigned'), recent = d.payments.filter((x) => x.status !== 'unassigned').slice(0, 40);
+  const r = d.rules || {};
+  const search = el('input', { type: 'search', placeholder: 'A name or a tag (RM-XXXXX)', 'aria-label': 'Search players by name or tag', 'data-k': 'sq', value: SN.q,
+    oninput: (e) => { SN.q = e.target.value; }, onkeydown: (e) => { if (e.key === 'Enter') searchPlayers(); } });
+  const keep = box.scrollTop;
+  fill(box,
+    p ? el('div', { class: 'box stuckbox tbanner', role: 'status' }, el('div', { class: 'label', text: SN_PROBLEM[p.kind] || 'The season service' }),
+      el('div', { class: 'body', text: p.error }), el('p', { class: 'hint', text: p.fix }),
+      d.read ? el('p', { class: 'hint', text: 'The rows below are the ones read before.' }) : null) : null,
+    el('section', { class: 'spart', id: 'sp-held' },
+      el('h3', {}, 'Waiting for your OK', el('span', { class: 'c', text: d.queue.length ? `${d.queue.length} run${d.queue.length === 1 ? '' : 's'}` : '' })),
+      el('p', { class: 'hint', text: `A run over ${fmtN(r.review_run)} points, or a player's day over ${fmtN(r.review_day)}, waits here instead of paying. Pay it pays what it shows; Refuse pays nothing.` }),
+      d.queue.length ? el('div', { class: 'tlist' }, d.queue.map(sHeld))
+        : el('div', { class: 'empty', text: p && !d.read ? 'Nothing read yet.' : 'Nothing waits for your OK: every run paid on its own.' })),
+    el('section', { class: 'spart', id: 'sp-players' },
+      el('h3', {}, 'Players'),
+      el('div', { class: 'ssearch' }, search, button(SN.searching ? 'Searching…' : 'Search', () => searchPlayers(), 'primary', SN.searching)),
+      SN.players == null ? el('p', { class: 'hint', text: 'Search by a name or a tag: each wallet with its balance, what it earned, its tier and whether it is wiped (30 at most).' })
+        : SN.players.rows.length ? el('div', { class: 'tlist' }, SN.players.rows.map(sPlayer))
+          : el('div', { class: 'empty', text: `No wallet matches “${SN.players.q}”.` })),
+    el('section', { class: 'spart', id: 'sp-payments' },
+      el('h3', {}, 'Payments', el('span', { class: 'c', text: open.length ? `${open.length} without a tag` : '' })),
+      el('p', { class: 'hint', text: 'Ko-fi payments, newest first. One whose message has no tag waits here: write the tag the supporter has in MOD SETTINGS and Assign it. A tier counts EUR, one-time and monthly together.' }),
+      open.length ? el('div', { class: 'tlist' }, open.map(sPayment)) : el('div', { class: 'empty', text: 'Every payment has its tag.' }),
+      recent.length ? [el('h4', { text: 'Recent' }), el('div', { class: 'tlist' }, recent.map(sPayment))] : null),
+    el('section', { class: 'spart', id: 'sp-supporters' },
+      el('h3', {}, 'Supporters', el('span', { class: 'c', text: d.supporters.length ? String(d.supporters.length) : '' })),
+      el('p', { class: 'hint', text: 'Each wallet with a tier: its names and tags, the EUR it adds up to and who claimed it on Discord (/supporter). Unclaim frees a tag for someone else.' }),
+      d.supporters.length ? el('div', { class: 'tlist' }, d.supporters.map(sSupporter)) : el('div', { class: 'empty', text: 'No supporters yet.' })));
+  box.scrollTop = keep;
+  if (focus) {
+    const n = box.querySelector(`[data-k="${CSS.escape(focus)}"]`);
+    if (n) { n.focus(); if (sel) try { n.setSelectionRange(sel[0], sel[1]); } catch { /* not a text field */ } }
+  }
+}
+
+for (const b of document.querySelectorAll('[data-sj]')) b.addEventListener('click', () => $(`#sp-${b.dataset.sj}`)?.scrollIntoView({ block: 'start', behavior: 'smooth' }));
+
 // ------------------------------------------------------------------------------------------------ the phone layout
 // 820 px wide or less, or a phone on its side (the CSS's @media): one pane at a time. A report, a page, a chat or a card opens full screen,
 // with Back in the header (and the phone's own Back) to the list; the sections are tabs at the bottom.
 const PHONE = matchMedia('(max-width: 820px), (max-height: 520px) and (pointer: coarse)');  // the CSS's phone @media
 const isPhone = () => PHONE.matches;
 const M = { prev: null, cur: null, scroll: {} };
-const PANE = { bugs: '#list', guides: '#doclist', walkthroughs: '#doclist', chats: '#chatlist', testers: '#tbody' };
+const PANE = { bugs: '#list', guides: '#doclist', walkthroughs: '#doclist', chats: '#chatlist', testers: '#tbody', season: '#sbody' };
 try { R.mstage = localStorage.getItem('rm.mstage') || null; } catch { /* per browser only */ }
 
 function showPost(id) {
@@ -4574,7 +4837,7 @@ function syncPhone() {
   body.dataset.sec = sec || '';
   if (pane && !detail && was && M.scroll[sec] != null) pane.scrollTop = M.scroll[sec];
   $('#mback').hidden = !detail;
-  $('#mbacklbl').textContent = { bugs: 'Bugs', roadmap: 'Roadmap', guides: 'Guides', walkthroughs: 'Walks', chats: 'Chats', testers: 'Testers' }[sec] || 'Back';
+  $('#mbacklbl').textContent = { bugs: 'Bugs', roadmap: 'Roadmap', guides: 'Guides', walkthroughs: 'Walks', chats: 'Chats', testers: 'Testers', season: 'Season' }[sec] || 'Back';
 }
 $('#mback').addEventListener('click', goList);
 PHONE.addEventListener('change', () => { syncPhone(); if (S.sec === 'roadmap') renderRoad(); });
@@ -4592,6 +4855,7 @@ function route() {
   if (h === 'albums') return openAlbums();
   if (h === 'chats' || h.startsWith('chats/')) return openChats(h.slice(6));
   if (h === 'testers' || h.startsWith('testers/')) return openTesters(h.slice(8));
+  if (h === 'season') return openSeason();
   if (h === 'ideas') { location.replace('#roadmap/plan'); return; }  // the old Ideas page is the Plan view's lanes now
   if (h === 'package') { location.replace('#roadmap/package'); return; }  // packages are made on the board now
   if (h === 'roadmap' || h.startsWith('roadmap/')) return openRoad(h.slice(8));
@@ -4620,6 +4884,7 @@ load(false);
 pollRoad();
 loadChats();
 loadTesters(false);
+loadSeason(false);
 setInterval(() => {
   if (document.hidden) return;
   poll();
@@ -4629,6 +4894,8 @@ setInterval(() => {
 }, 4000);
 setInterval(() => { if (!document.hidden && !S.busy) load(false); }, 120000);
 setInterval(() => { if (!document.hidden) loadTesters(false); }, 60000);  // the desk reads the service once a minute at most
+setInterval(() => { if (!document.hidden && S.sec === 'season') loadSeason(false); }, 60000);  // the Season tab open: every minute
+setInterval(() => { if (!document.hidden && S.sec !== 'season') loadSeason(false); }, 600000);  // elsewhere: the badge, every 10 minutes
 </script>
 </body>
 </html>

@@ -33,6 +33,7 @@ struct Listing {
     int ascension = 0;    // the host's Ascension level (0 none)
     int savedArena = 0;   // the arena the host's saved run goes on at (0: a new run)
     std::string perks;    // the host's perk ids, comma separated
+    std::string look;     // the host's Season Shop look (rm::season::LookWire; "" none)
     bool operator==(const Listing&) const = default;
 };
 
@@ -50,6 +51,7 @@ struct Row {
     int ascension = 0;
     int savedArena = 0;
     std::string perks;
+    std::string look;
     bool operator==(const Row&) const = default;
 
     std::string Text() const { return std::string(name.begin(), std::find(name.begin(), name.end(), '\0')); }
@@ -75,6 +77,7 @@ struct Row {
         ascension = l.ascension;
         savedArena = l.savedArena;
         perks = l.perks;
+        look = l.look;
     }
 };
 
