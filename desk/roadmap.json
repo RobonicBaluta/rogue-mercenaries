@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-10T15:09:16+01:00",
+ "updated": "2026-12-10T15:21:10+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -6198,9 +6198,9 @@
    "area": "characters",
    "priority": "next",
    "rank": 38,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-10T12:16:23+01:00",
-   "updated": "2026-12-10T14:46:57+01:00",
+   "updated": "2026-12-10T15:21:10+01:00",
    "history": [
     {
      "at": "2026-12-10T12:16:23+01:00",
@@ -6255,9 +6255,16 @@
      "by": "claude",
      "stage": "building",
      "text": "Built and tested (both builds, every test; the second read's 12 fixes in): one commit ready. The Uroboros Wesker Oomph build is about to land in the same files, so it goes first; then this lands on top and goes on your PC."
+    },
+    {
+     "at": "2026-12-10T15:21:10+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Every character has a skill on LB+RB (Q) from the run's start, with one ring and a line under it (7 / 10 KILLS, 44 S, 2 OF 3, 64%, READY); a skin's own special moved to LB+R3 (X). The charge carries between arenas and is saved with the run. The shop's UPGRADES tile has two levels: 25% faster, then 50% harder. Bosses take full damage, no reaction. Each skin, character and the whole file can be switched off in configs/skills.json (Jill's Battle Suit and Classic, Midnight and STARS Wesker are off, as you answered). Players can't be poisoned, so Field Surgery clears burns and chills. The punches a",
+     "commit": "80f8053"
     }
    ],
-   "progress": "Built and tested (both builds, every test; the second read's 12 fixes in): one commit ready. The Uroboros Wesker Oomph build is about to land in the same files, so it goes first; then this lands on top and goes on your PC.",
+   "progress": "Every character has a skill on LB+RB (Q) from the run's start, with one ring and a line under it (7 / 10 KILLS, 44 S, 2 OF 3, 64%, READY); a skin's own special moved to LB+R3 (X). The charge carries between arenas and is saved with the run. The shop's UPGRADES tile has two levels: 25% faster, then 50% harder. Bosses take full damage, no reaction. Each skin, character and the whole file can be switched off in configs/skills.json (Jill's Battle Suit and Classic, Midnight and STARS Wesker are off, as you answered). Players can't be poisoned, so Field Surgery clears burns and chills. The punches a",
    "workshop": {
     "url": "https://claude.ai/artifact/GZ9D5zdSXnpHkf1536z2xs",
     "title": "Character Skills"
@@ -6272,6 +6279,71 @@
     "Chris: One-Two Haymaker (10 kills). Sheva: Scout's Mark (20 s). Jill: Sweep and Flip (12 s). Wesker: Cobra Chain (12 kills), only on RE4 Wesker. Josh: Maximum Straight (5 melee kills). Barry: Demolition Charge (holds 2, one per 10 kills)",
     "Rebecca: Field Surgery (100 s, -3 s a kill); your question \"is there poison in the game?\": not on players: a toxic elite's cloud hurts only while you stand in it, so it clears what lingers (an incendiary elite's burn, a cryo elite's slow)",
     "Excella: Disco Spin (4 melee kills). Leon: Lucky Break (3 kills each within 3 s: next 6 shots crit x3). Ada: Assassin's Mark (5 headshots). HUNK: Umbrella Strike (20 kills). Claire: Biker Charge as today (10 s). Krauser: Mutated Arm as today (30 s). Piers: Overcharge on a button (holds 3, one per 10 kills). Sherry: G-Virus Surge (hurt: fills as she loses 50%)"
+   ],
+   "checks": [
+    {
+     "text": "Chris: after 10 kills, LB+RB (Q) throws three punches (One-Two Haymaker) at whoever is ahead; pressing before it is ready shows what it waits for",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Jill (BSAA): Sweep and Flip every 12 s: a sweep kick then a flip kick that knock down those ahead. Battle Suit and Classic keep their own special on LB+RB",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "RE4 Wesker: after 12 kills, Cobra Chain plays three blows. Midnight and STARS Wesker are as before",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Josh: 5 melee kills, then Maximum Straight: one punch that sends the enemy flying (Reunion Josh's punch, or Chris's straight if that file is missing). Backup is on LB+R3; online its covering fire keeps going after the punch",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Excella: 4 melee kills, then Disco Spin knocks down everyone within 3 m",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Sheva: Scout's Mark every 20 s: the nearest 5 enemies turn gold for 10 s and every hit on them crits",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Barry: Demolition Charge holds 2 (one per 10 kills): it rings the floor at his feet and goes off 3 s later. HUNK: after 20 kills, Umbrella Strike lands three blasts 2 s after, where he aims",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Rebecca: Field Surgery (100 s, 3 s off a kill) heals her and her partner 40%, and burns and chills end. Sherry: G-Virus Surge fills as she loses 50% of her health, heals her to full, untouchable for 4 s",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Leon: 3 kills each within 3 s of the last, then Lucky Break: the next 6 shots crit for triple damage. Ada: 5 headshots, then Assassin's Mark: for 8 s her shots kill anything under half health",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Piers: Overcharge on LB+RB holds 3 bolts (one per 10 kills, pips over the ring); his dash on LB+R3 doesn't spend them",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "The shop's UPGRADES tile sells the skill to Lv 2 (25% faster) and Lv 3 (50% harder); the charge you had is still there in the next arena",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Online, with this build on both PCs (SUPER HOT hosts, Grindin joins; the Deck needs it too): the guest's ring fills with the guest's own kills, each side sees the other's punches and kicks, and the host's Field Surgery heals the guest (Grindin's log: 'skill: the host's Field Surgery heals this player')",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "80f8053"
    ]
   },
   {
