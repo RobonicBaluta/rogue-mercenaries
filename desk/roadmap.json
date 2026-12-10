@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-10T17:14:44+01:00",
+ "updated": "2026-12-10T18:10:19+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -7084,7 +7084,7 @@
    "rank": 44,
    "stage": "testing",
    "created": "2026-12-10T13:41:45+01:00",
-   "updated": "2026-12-10T15:41:46+01:00",
+   "updated": "2026-12-10T18:10:19+01:00",
    "history": [
     {
      "at": "2026-12-10T13:41:45+01:00",
@@ -7146,14 +7146,21 @@
      "by": "claude",
      "stage": "testing",
      "text": "Needs you: The season server is not live, so none of the checks can pass yet: Supabase's prompts to apply migrations and deploy functions are cancelled automatically in a desk chat. Open Claude Code in VS Code or a terminal on this PC, say: roll out the season server for online-shop (memory season-shop-vip-board has the order), and approve each Supabase prompt: the two migrations season and season_catalogue, the functions season, steam-link, kofi and season-desk, the new submit, then versions.bounty on for 0.3.7e."
+    },
+    {
+     "at": "2026-12-10T18:10:19+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Season server live (2026-12-10 17:10): migrations season and season_catalogue applied (Season 1 Winter 2026 as the test season, 5 tiers, 22 items), functions season, steam-link, kofi and season-desk deployed and submit v5, each byte for byte e0fc225's files; versions.bounty on for 0.3.7e. Smoke test passed (errors, public reads, anon refused, a throwaway player's state, tag, shop, contracts 2026-W50 Barry, Uroboros, 6 arenas online, Steam link redirect). The checks can run now. Still waiting: Ko-fi page and KOFI_VERIFICATION_TOKEN, the bot's keys and VM deploy, season_start at the real release",
+     "commit": "e0fc225"
     }
    ],
-   "progress": "Built, landed (e0fc225) and installed on the PC (test DLL E261E1CE over Character Skills; new configs\\season.json; backup build/backups/pc-test-7C33C8C6-20261210-154008). BOUNTY paid for runs on the boards, the SHOP's SEASON and WARDROBE tabs (try-on, gift), name looks on the boards, lobby, Browse Hosts, HUD and run end, MOD SETTINGS' SEASON TAG and STEAM LINK, CREDITS' SUPPORTERS. The checks need the season server live first (see Needs you).",
+   "progress": "Season server live (2026-12-10 17:10): migrations season and season_catalogue applied (Season 1 Winter 2026 as the test season, 5 tiers, 22 items), functions season, steam-link, kofi and season-desk deployed and submit v5, each byte for byte e0fc225's files; versions.bounty on for 0.3.7e. Smoke test passed (errors, public reads, anon refused, a throwaway player's state, tag, shop, contracts 2026-W50 Barry, Uroboros, 6 arenas online, Steam link redirect). The checks can run now. Still waiting: Ko-fi page and KOFI_VERIFICATION_TOKEN, the bot's keys and VM deploy, season_start at the real release",
    "workshop": {
     "url": "https://claude.ai/artifact/RkMDGXrCAe7ELgMxb55ebY",
     "title": "Season Shop and VIP"
    },
-   "waiting": "The season server is not live, so none of the checks can pass yet: Supabase's prompts to apply migrations and deploy functions are cancelled automatically in a desk chat. Open Claude Code in VS Code or a terminal on this PC, say: roll out the season server for online-shop (memory season-shop-vip-board has the order), and approve each Supabase prompt: the two migrations season and season_catalogue, the functions season, steam-link, kofi and season-desk, the new submit, then versions.bounty on for 0.3.7e.",
+   "waiting": "",
    "decisions": [
     "Currency: BOUNTY, held only on the server (never Credits; Credits stay for unlocks)",
     "A run pays its board score 1 to 1 (Ascension's raise included)",
@@ -7231,9 +7238,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 45,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-10T15:46:03+01:00",
-   "updated": "2026-12-10T17:14:44+01:00",
+   "updated": "2026-12-10T18:00:39+01:00",
    "history": [
     {
      "at": "2026-12-10T15:46:03+01:00",
@@ -7282,9 +7289,16 @@
      "by": "claude",
      "stage": "building",
      "text": "x64: 38 of 38 test groups pass; server 84 + 12 SQL tests pass, all nine functions type-check; fixing a Win32-only compile error (windef.h's near macro)"
+    },
+    {
+     "at": "2026-12-10T18:00:39+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "ACHIEVEMENTS built as you answered: the row under STATISTICS (N OF M, NEW), tiles in seven tabs cast in their metal (dark until earned, ??? and a hint for secrets), a 4 s card at the top with the menu's sound as one is earned (mid-fight too, lower on a style run), the stage clear's lines and ALMOST THERE, the run end's chips, CAREER's five tiers paying 100 to 2,500 Credits, A pins three to STATISTICS' new ACHIEVEMENTS section, Y wears a title or badge; the unlocked package lists them and earns none. The server side (LADDER at a day's or season's close, the Winter event's missions and BOUNTY, r",
+     "commit": "bcd8543"
     }
    ],
-   "progress": "x64: 38 of 38 test groups pass; server 84 + 12 SQL tests pass, all nine functions type-check; fixing a Win32-only compile error (windef.h's near macro)",
+   "progress": "ACHIEVEMENTS built as you answered: the row under STATISTICS (N OF M, NEW), tiles in seven tabs cast in their metal (dark until earned, ??? and a hint for secrets), a 4 s card at the top with the menu's sound as one is earned (mid-fight too, lower on a style run), the stage clear's lines and ALMOST THERE, the run end's chips, CAREER's five tiers paying 100 to 2,500 Credits, A pins three to STATISTICS' new ACHIEVEMENTS section, Y wears a title or badge; the unlocked package lists them and earns none. The server side (LADDER at a day's or season's close, the Winter event's missions and BOUNTY, r",
    "workshop": {
     "url": "https://claude.ai/artifact/NWFTUZG91zzd8Yzn3gWv5Z",
     "title": "Achievements"
@@ -7307,6 +7321,46 @@
     "Seasonal events = holiday events, two weeks each, own missions and reward in EVENTS; first: Winter holidays 20 Dec to 6 Jan, missions only",
     "Event reward: BOUNTY per mission, all missions give the event's badge and title (WINTER 2026); missed = never comes back",
     "Quick picks now: rarity (EARNED BY 4%), showcase (pin three), almost there on the stage clear, a sound; later: partner's note, HUD tracker, Discord bot, web board"
+   ],
+   "checks": [
+    {
+     "text": "As installed (the unlocked package): the Rogue menu has ACHIEVEMENTS under STATISTICS reading 0 OF N; A opens tiles on CAREER, FEATS, LADDER, SECRETS, EVENTS, CHARACTERS, UNLOCKS (LB/RB), every tile dark, SECRETS as ??? with a hint, the strip under them ending 'The unlocked package earns none.'; a run pops no cards",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "To earn: take the \"everything_unlocked\": true line out of adapter.json (that plays the test profile.json, not your real progress) and start the game: a card at the top says ACHIEVEMENTS, N EARNED BY YOUR RUNS SO FAR, with the menu's sound, for 4 s. Put the line back after",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "In a run (line out): kills pop a card at the top (e.g. MAJINI HUNTER, BRONZE, +10 POINTS, +100 CREDITS) with the sound, over the fight but clear of the HUD; on a style run it sits lower, under the style gauge",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "The stage clear lists what the arena earned (ACHIEVEMENT lines, two then +N MORE) and ALMOST THERE with the nearest goal (e.g. 12 KILLS TO GO); the run's end has a chip for each achievement the run earned",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Back in the menu: the ACHIEVEMENTS row says NEW; inside, the new tiles read NEW, earned ones take their metal's colour, CAREER shows TIER I OF V with the next goal, and your Credits went up by the tier's",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "A on an earned tile pins it (PINNED, three at most); STATISTICS then shows an ACHIEVEMENTS section with the points, how many, the title worn and the pins",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Y on an earned FEATS or SECRETS tile (or a character with all five) wears its title: it shows on the screen's top line; Y again takes it off",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "bcd8543"
    ]
   }
  ],
