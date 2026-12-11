@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-10T23:50:52+01:00",
+ "updated": "2026-12-11T09:50:04+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -7478,9 +7478,54 @@
     "title": "Online: Next Moves"
    },
    "waiting": ""
+  },
+  {
+   "id": "seasonal-shop",
+   "title": "seasonal shop",
+   "ask": "make a workshop for the reworking of the prices, since as you can see people that don't even have the shop yet can already get expensive stuff and we should be grinding for them.\nand new stuff, we need to build up either hats or cosmetics, weapon skins like golden for some weapons etc...",
+   "source": "You, 2026-12-11",
+   "area": "gameplay",
+   "priority": "next",
+   "rank": 47,
+   "stage": "workshop",
+   "created": "2026-12-11T09:33:26+01:00",
+   "updated": "2026-12-11T09:50:04+01:00",
+   "history": [
+    {
+     "at": "2026-12-11T09:33:26+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-11T09:33:26+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Claude: make a workshop"
+    },
+    {
+     "at": "2026-12-11T09:50:04+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "Prices reworked so the top items take grinding (a live table of how long each item takes casual, regular and top players), harder weekly contracts, the testers' 3.08M and 0.3.7e earning without a shop; new things to buy: gun and knife finishes (rendered on the game's own M92F), which guns get gold, what a finish covers, when the partner sees it; hats: how they're made, who wears them, which ones; plus what joins the shop and when"
+    }
+   ],
+   "progress": "Prices reworked so the top items take grinding (a live table of how long each item takes casual, regular and top players), harder weekly contracts, the testers' 3.08M and 0.3.7e earning without a shop; new things to buy: gun and knife finishes (rendered on the game's own M92F), which guns get gold, what a finish covers, when the partner sees it; hats: how they're made, who wears them, which ones; plus what joins the shop and when",
+   "workshop": {
+    "url": "https://claude.ai/artifact/J4p9zLjrKtm5DHpriR4p6h",
+    "title": "Season Shop Rework"
+   },
+   "waiting": ""
   }
  ],
  "workshops": [
+  {
+   "url": "https://claude.ai/artifact/J4p9zLjrKtm5DHpriR4p6h",
+   "title": "Season Shop Rework",
+   "date": "2026-12-11",
+   "state": "open",
+   "about": "Prices reworked so the top items take grinding (a live table of how long each item takes casual, regular and top players), harder weekly contracts, the testers' 3.08M and 0.3.7e earning without a shop; new things to buy: gun and knife finishes (rendered on the game's own M92F), which guns get gold, what a finish covers, when the partner sees it; hats: how they're made, who wears them, which ones; plus what joins the shop and when"
+  },
   {
    "url": "https://claude.ai/artifact/U371pzpy7CfqQi25sbirEP",
    "title": "Online: Next Moves",
