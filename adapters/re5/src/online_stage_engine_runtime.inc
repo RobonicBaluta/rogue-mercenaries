@@ -29,6 +29,7 @@ struct OnlineRematch {
     std::uint8_t localSlot, peerSlot;
     double startedAt, readyAt = -1, nextReady = 0;
     bool ending = false, freshExchange = false;
+    bool left = false;  // the match being left ended on this PC (TickOnlineMapRematch's Loading)
 };
 std::optional<OnlineRematch> g_onlineMapRematch;
 struct OnlineStageReturn {
@@ -61,7 +62,8 @@ bool BindOnlineDeathPair() {
         startup.deathPeer = peer;
     }
     if (startup.deathPeer != peer) return false;
-    SetOnlineDeathPair(startup.owner, ownerSlot, peer, peerSlot, g_onlineMapRematch && g_onlineMapRematch->ending);
+    SetOnlineDeathPair(startup.owner, ownerSlot, peer, peerSlot, startup.host, g_onlineMapRematch.has_value(),
+                       g_onlineMapRematch && g_onlineMapRematch->ending);
     return true;
 }
 
@@ -478,7 +480,7 @@ void BeginOnlineMapRematch(OnlineExperimentalStartup& startup, int stage, double
     // so a host's save is never ahead of its guest's (2026-11-30: the host could not capture, the guest had saved arena 3,
     // the host's save said arena 2, and CONTINUE ONLINE RUN could not go on). The guest keeps its part before too.
     if (!startup.host) SaveOnlineContinuation(startup, gear, stage);
-    g_onlineMapRematch.emplace(OnlineRematch{{live, startup.generation, stage, now + 95, startup.stage},
+    g_onlineMapRematch.emplace(OnlineRematch{{live, startup.generation, stage, now + 95, startup.stage, host::MatchSetups()},
         std::move(gear), startup.epoch, a.localSlot, a.peerSlot, now});
     g->onlineWave.message = std::string("Traveling to ") + online_maps::Name(stage) + ".";
     if (startup.host && g_onlineStageIntermission) g_onlineStageIntermission->HostTravelArmed();  // the guest's receipt can go now
@@ -503,6 +505,22 @@ void TickOnlineMapRematch(double now) {
         }
         return;
     }
+    // Nor is a match no match setup came before (Replay::NoSetupSince; 2026-12-11 10:29:08 on the Deck).
+    if (state == Transfer::WrongStage) {
+        const int setups = host::MatchSetups();
+        const int stage = host::OnlineStageKey();
+        if (transfer.replay.NoSetupSince(g->matchGeneration, setups)) {
+            static int told = 0;
+            if (told++ < 6) {
+                RM_LOGI("online map: a match came back (stage key %d, match %d) with no match setup since the travel began; "
+                        "still waiting for %s", stage, g->matchGeneration, online_maps::Name(destination));
+            }
+            return;
+        }
+        RM_LOGW("online map: the match loaded is not %s (stage key %d, match %d after %d; match setups %d, %d at the travel's "
+                "start)", online_maps::Name(destination), stage, g->matchGeneration, transfer.replay.previousGeneration, setups,
+                transfer.replay.setups);
+    }
     if (state == Transfer::WrongSession || state == Transfer::WrongStage || state == Transfer::TimedOut ||
         autopilot::OnlineEntryStatus() == autopilot::OnlineEntryPhase::Failed ||
         autopilot::OnlineEntryStatus() == autopilot::OnlineEntryPhase::Returning) {
@@ -511,7 +529,9 @@ void TickOnlineMapRematch(double now) {
             "Duo left the original party while loading the next arena."); return;
     }
     if (state == Transfer::OldMatch) {
-        if (transfer.ending) return;
+        // Once the match being left ended here, its coming back is only waited out: its intermission and readiness are
+        // over (the guest's ends at the host's time-up, before its own fallback sets `ending`).
+        if (transfer.ending || transfer.left) return;
         if (!g_onlineStageIntermission || !g_onlineStageIntermission->Tick(now, {true, true})) {
             StopOnlineStage("The destination could not be confirmed by both players."); return;
         }
@@ -545,6 +565,11 @@ void TickOnlineMapRematch(double now) {
         // The guest's local equipment and destination were captured before it
         // sent ReadyForMap. Only the host requires the acknowledged barrier.
         if (startup.host && !transfer.ending) { StopOnlineStage("The host left the arena before both players were ready."); return; }
+        if (!transfer.left) {
+            transfer.left = true;
+            RM_LOGI("online map: %s's match left for %s (%s; %.1f s since the travel was armed)", startup.host ? "the host" : "the guest",
+                    online_maps::Name(destination), transfer.ending ? "its own end" : "the host's end", now - transfer.startedAt);
+        }
         if (g_onlineStageUiHost.SuppressNormalUi()) g_onlineStageUiHost.RequestClose();
         return;
     }

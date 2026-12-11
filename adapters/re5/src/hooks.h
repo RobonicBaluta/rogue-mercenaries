@@ -142,7 +142,9 @@ unsigned long XInputPolls(int user);
 /// back as long as another human player has health left.
 void SetCoopDeathHold(bool on);
 // The exact owner and peer bound to a managed online arena. Zero clears it.
-void SetOnlineDeathPair(std::uintptr_t owner, int ownerSlot, std::uintptr_t peer, int peerSlot, bool replayEnding);
+// With it, the map travel's state (online_maps::TravelEndPasses): this PC hosts, a travel is armed, this PC asked its end.
+void SetOnlineDeathPair(std::uintptr_t owner, int ownerSlot, std::uintptr_t peer, int peerSlot, bool host = false,
+                        bool travelArmed = false, bool travelEnding = false);
 /// Developer: let the execution event through even while a co-op player stands (M10 fall tests).
 void SetDeathEventPass(bool pass);
 /// M10: the human players standing (hp above 0) as the game tick last saw them; a co-op player who

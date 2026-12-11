@@ -342,6 +342,7 @@ std::string g_partnerLook;          // the other player's as last read (g_wearMu
 std::string g_lookPublished = "-";
 bool g_memberPingPublished = false;
 std::uint64_t g_wearLobby = 0;      // the lobby the pick and place were last published in
+std::uint64_t g_wearEntered = 0;    // the lobby a guest published in again once Steam's entry landed (DriveWear)
 std::string g_wearPublished;
 bool g_pingPublished = false;
 void* g_netUtils = nullptr;
@@ -1096,7 +1097,10 @@ void DriveWear(const std::string& localWear, const std::string& localPerks, bool
         g_localWear = localWear;
         g_localPerks = localPerks.size() <= kPerksLimit ? localPerks : std::string();
     }
-    if (!active) g_joinedLobby = 0;  // the online menus are left, and that flow's lobby with them
+    if (!active) {  // the online menus are left, and that flow's lobby with them
+        g_joinedLobby = 0;
+        g_wearEntered = 0;
+    }
     if (!active || !g_discoveryLayout.load()) return;
     StartRelayNetwork();
     const std::string place = LocalPingText();
@@ -1126,6 +1130,17 @@ void DriveWear(const std::string& localWear, const std::string& localPerks, bool
         g_partnerLook.clear();
         g_partnerPerks.clear();
         g_partnerPing = -1;
+    }
+    // A guest's member data set before Steam answers its lobby entry is dropped (2026-12-11 10:07:15.534, the Deck: its perks,
+    // look, place and pick went 34 ms before "this guest is in the host's Steam lobby"; the PC never read its ping, and its
+    // pick only once the guest changed it): once the entry lands, all of it goes again.
+    if (role == 1 && lobby == g_joinedLobby.load() && g_wearEntered != lobby) {
+        g_wearEntered = lobby;
+        g_wearPublished.clear();
+        g_perksPublished = "-";
+        g_lookPublished = "-";
+        g_memberPingPublished = false;
+        RM_LOGI("online lobby: this guest's pick, perks, look and place go again (Steam's lobby entry landed)");
     }
     // This player's perks (q-perks; a host's in its listing too, f-perks), once each change.
     if (const std::string perks = localPerks.size() <= kPerksLimit ? localPerks : std::string(); perks != g_perksPublished) {
@@ -1355,10 +1370,12 @@ constexpr std::size_t kNameLimit = 400;  // 128 bytes of a name, each as %XX at 
 std::mutex g_nameMutex;
 std::string g_partnerName;      // the other player's, encoded as published (g_nameMutex)
 std::uint64_t g_nameLobby = 0;  // the lobby this player's name was last published in
+std::uint64_t g_nameEntered = 0;  // the lobby a guest published its name in again once Steam's entry landed
 bool g_namePublished = false;
 }  // namespace
 
 void DriveNames(const std::string& localName, bool active) {
+    if (!active) g_nameEntered = 0;  // a rejoin of the same lobby enters it again
     if (!active || !g_discoveryLayout.load() || localName.empty()) return;
     const int role = autopilot::OnlineEntryRole();
     const auto lobby = CurrentLobby();
@@ -1376,6 +1393,12 @@ void DriveNames(const std::string& localName, bool active) {
         g_namePublished = false;
         std::lock_guard lock(g_nameMutex);
         g_partnerName.clear();
+    }
+    // A guest's name set before Steam answers its lobby entry is dropped (2026-12-11 10:07:15.534, the Deck 34 ms early: the
+    // PC's upload said "partner not known"): once the entry lands, it goes again.
+    if (role == 1 && lobby == g_joinedLobby.load() && g_nameEntered != lobby) {
+        g_nameEntered = lobby;
+        g_namePublished = false;
     }
     if (!g_namePublished) {
         setMember(matchmaking, lobby, kLobbyNameKey, localName.c_str());

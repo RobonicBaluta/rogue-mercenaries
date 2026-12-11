@@ -14,6 +14,7 @@ struct Replay {
     int destination;
     double deadline;
     int origin = -1;  // the stage being left (-1: unknown)
+    int setups = -1;  // RE5's Mercenaries match setups counted as the travel began (host::MatchSetups; -1: not counted)
 
     Transfer Observe(std::uintptr_t live, bool inMatch, int generation, int stage, double now) const {
         if (now >= deadline) return Transfer::TimedOut;
@@ -32,5 +33,26 @@ struct Replay {
         previousGeneration = generation;
         return true;
     }
+
+    // A newer match with no match setup since the travel began is not the next map either: every map RE5 loads goes
+    // through its Mercenaries match setup first (host.cpp's SetupDetour, "host: match setup chose stage ..."). 2026-12-11
+    // 10:29:08 (the Deck, as guest): a match came back for 64 ms, its countdown at 23.2 s, 34 s into the travel and with no
+    // setup since; the run stopped ("Duo loaded a different arena than the route vote") 36 s before both PCs' setups ran
+    // for the voted map. The change waits on with that match as its base. True when so.
+    bool NoSetupSince(int generation, int setupsNow) {
+        if (setups < 0 || setupsNow != setups || generation == previousGeneration) return false;
+        previousGeneration = generation;
+        return true;
+    }
 };
+
+// The match's end message that a player down would hold back (hooks_combat.cpp's MercEndDetour) passes as the travel's,
+// while a travel is armed: on each PC once it asks for the end itself (ending); on the guest also the host's (a sender of 0
+// or more: the match's message dispatch; -1 is this PC's own game) from the moment it armed the travel, since the host's
+// native time-up comes before the guest's own fallback (2026-12-11 10:28:33, the Deck as guest: the PC's player was down,
+// the host's end message was held back, both games waited 35 s and fell out of the match, and the run stopped before
+// arena 4). The guest's own fall-made end stays held until it asks.
+inline bool TravelEndPasses(bool host, bool armed, bool ending, int sender) {
+    return armed && (ending || (!host && sender >= 0));
+}
 }

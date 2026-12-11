@@ -20,6 +20,10 @@ int StageOverride();
 /// The stage number the save holds for the current/next match (-1 unknown).
 int SavedStage();
 
+/// How many Mercenaries match setups ran since the game started (every match RE5 loads runs one first); -1 when the hook
+/// is not in (online_maps::Replay::NoSetupSince).
+int MatchSetups();
+
 /// Current Rogue map key on either seat, or -1 if native setup and the
 /// current save progress field do not agree on a supported map.
 int OnlineStageKey();

@@ -27,6 +27,7 @@ using SetupFn = void(__cdecl*)();
 SetupFn g_origSetup = nullptr;
 std::atomic<bool> g_available{false};
 std::atomic<int> g_override{-1};
+std::atomic<int> g_setups{0};  // MatchSetups
 std::mutex g_earlyMutex;
 earlygate::State g_earlyGate;
 
@@ -47,6 +48,7 @@ int OnlineSetupStage(bool host) {
 }
 
 void __cdecl SetupDetour() {
+    g_setups.fetch_add(1);
     const int voted = autopilot::OnlineRematchStage();
     const auto before = autopilot::OnlineEntryRole() >= 0 ? engine::ReadGameWork() : std::nullopt;
     // Campaign areas online (2026-12-06): the campaign area this online setup loads in place of its carrier row, on both
@@ -133,6 +135,8 @@ int SavedStage() {
     const std::uintptr_t field = SavedStageField();
     return field ? ReadOr<std::int32_t>(field, -1) : -1;
 }
+
+int MatchSetups() { return g_available.load() ? g_setups.load() : -1; }
 
 int OnlineStageKey() {
     std::lock_guard lock(g_earlyMutex);

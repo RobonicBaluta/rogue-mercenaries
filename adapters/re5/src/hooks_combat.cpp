@@ -21,6 +21,7 @@
 #include "boss_armor.h"
 #include "player_rescues.h"
 #include "online_survivors.h"
+#include "online_map_rematch.h"
 
 namespace rmre5 {
 
@@ -170,7 +171,8 @@ bool MarkedDead(std::uintptr_t player, int hp);
 std::atomic<std::uintptr_t> g_onlineDeathOwner{0}, g_onlineDeathPeer{0};
 std::atomic<int> g_onlineDeathOwnerSlot{-1}, g_onlineDeathPeerSlot{-1};
 std::atomic<ULONGLONG> g_onlineDeathSeen{0};
-std::atomic<bool> g_onlineReplayEnding{false};
+std::atomic<bool> g_onlineReplayEnding{false};  // this PC asked its map travel's end (SetOnlineDeathPair)
+std::atomic<bool> g_onlineTravelArmed{false}, g_onlineTravelHost{false};
 struct OnlineDeathPair {
     std::uintptr_t owner = 0, peer = 0;
     bool valid = false, ownerStanding = false, peerStanding = false;
@@ -812,17 +814,22 @@ void __fastcall MercEndDetour(std::uintptr_t self, void* edx, int sender, std::u
     const bool hold = g_coopDeathHold.load(std::memory_order_relaxed) && !g_coopEndWanted.load(std::memory_order_relaxed);
     const int standing = hold ? StandingHumans() : 0;
     const bool down = hold && AnyPlayerDown();
-    const bool block = hold && standing > 0 && down && !g_onlineReplayEnding.load();
-    static std::atomic<int> logged{0};
-    if (logged.fetch_add(1) < 24) {
+    const bool travel = online_maps::TravelEndPasses(g_onlineTravelHost.load(), g_onlineTravelArmed.load(),
+                                                     g_onlineReplayEnding.load(), sender);
+    const bool block = hold && standing > 0 && down && !travel;
+    // Every one held back is logged (a few), apart from the passed ones' budget: a long run's later arena changes used it up.
+    static std::atomic<int> logged{0}, heldLogged{0};
+    if (block ? heldLogged.fetch_add(1) < 8 : logged.fetch_add(1) < 24) {
         const auto app = ReadOr<std::uintptr_t>(re5::addr::kGameRoot, 0);
         const auto work = app ? ReadOr<std::uintptr_t>(app + re5::off::kGameWork, 0) : 0;
         RM_LOGI("co-op: the match's end message (sender %d, +4 %d, +8 %.2f, +C %d; mode %d, Mercenaries phase %d; hold %d, "
-                "standing %d, a player down %d): %s",
+                "standing %d, a player down %d, travel %d): %s",
                 sender, message ? ReadOr<std::int32_t>(message + 4, -1) : -1, message ? ReadOr<float>(message + 8, 0.0f) : 0.0f,
                 message ? ReadOr<std::int32_t>(message + 0xC, -1) : -1, work ? ReadOr<std::int32_t>(work + 0x58, -1) : -1,
                 work ? ReadOr<std::int32_t>(work + re5::off::kGameWorkMercPhase, -1) : -1, hold ? 1 : 0, standing, down ? 1 : 0,
-                block ? "held back (the living human player(s) fight on)" : "passed");
+                travel ? 1 : 0,
+                block ? "held back (the living human player(s) fight on)"
+                      : hold && standing > 0 && down ? "passed (the online travel's end, a player down)" : "passed");
     }
     if (block) return;
     g_origMercEnd(self, edx, sender, message);
@@ -1385,11 +1392,14 @@ void SetCoopDeathHold(bool on) {
     if (g_coopDeathHold.exchange(on) != on) RM_LOGI("co-op: a fallen player %s the match", on ? "no longer ends" : "ends");
 }
 
-void SetOnlineDeathPair(std::uintptr_t owner, int ownerSlot, std::uintptr_t peer, int peerSlot, bool replayEnding) {
+void SetOnlineDeathPair(std::uintptr_t owner, int ownerSlot, std::uintptr_t peer, int peerSlot, bool host, bool travelArmed,
+                        bool travelEnding) {
     g_onlineDeathOwnerSlot = ownerSlot;
     g_onlineDeathPeerSlot = peerSlot;
     g_onlineDeathPeer = peer;
-    g_onlineReplayEnding = owner && replayEnding;
+    g_onlineTravelHost = host;
+    g_onlineTravelArmed = owner && travelArmed;
+    g_onlineReplayEnding = owner && travelArmed && travelEnding;
     g_onlineDeathSeen = GetTickCount64();
     g_onlineDeathOwner = owner;
 }

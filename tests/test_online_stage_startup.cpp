@@ -44,6 +44,48 @@ TEST_CASE("A map change waits on when the match it leaves comes back as it ends"
     CHECK_FALSE(unknown.StaleOrigin(8, 7));
 }
 
+// 2026-12-11 10:29:08 (the Deck, as guest, Shanty Town to Furnace Facility): a match came back for 64 ms with no match setup
+// since the travel began, and its stage key was not the one left; the run stopped 36 s before both PCs' setups ran for the
+// voted map. Every map RE5 loads runs its match setup first: a match without one is not the next map.
+TEST_CASE("A map change waits on when a match comes back with no match setup since the travel began", "[online][online_continuation]") {
+    using online_maps::Transfer;
+    online_maps::Replay replay{1234, 7, 3, 95, 5, 10};  // from 5 to 3, ten setups so far
+    CHECK(replay.Observe(1234, true, 8, -1, 40) == Transfer::WrongStage);
+    CHECK_FALSE(replay.StaleOrigin(8, -1));  // not the stage left as far as its key says
+    REQUIRE(replay.NoSetupSince(8, 10));
+    CHECK(replay.previousGeneration == 8);
+    CHECK(replay.Observe(1234, true, 8, -1, 40) == Transfer::OldMatch);  // still that match
+    CHECK(replay.Observe(0, false, 8, -1, 41) == Transfer::Loading);     // it goes
+    CHECK(replay.Observe(1234, true, 9, 3, 77) == Transfer::NewMatch);   // the voted map, after its setup
+    // A match after a setup on another stage is wrong as before; so is one with the setups not counted.
+    online_maps::Replay setUp{1234, 7, 3, 95, 5, 10};
+    CHECK_FALSE(setUp.NoSetupSince(8, 11));
+    CHECK(setUp.previousGeneration == 7);
+    online_maps::Replay uncounted{1234, 7, 3, 95, 5};
+    CHECK_FALSE(uncounted.NoSetupSince(8, -1));
+    online_maps::Replay sameMatch{1234, 7, 3, 95, 5, 10};
+    CHECK_FALSE(sameMatch.NoSetupSince(7, 10));
+}
+
+// 2026-12-11 10:28:33: the PC (host) ended arena 3 with its own player down; the Deck (guest) held the host's end message
+// (sender 0) back, both games waited 35 s and fell out of the match. With a travel armed, the guest lets the host's end
+// through at once and its own game's (sender -1) once it asks; the host only its own asked end; no travel, nothing.
+TEST_CASE("The travel's end passes a player down on the guest at the host's end and on the host when it asks", "[online][online_continuation]") {
+    using online_maps::TravelEndPasses;
+    constexpr int kOwnGame = -1, kHostSeat = 0;
+    // The guest, travel armed: the host's end passes before the guest asks; its own game's only once it asks.
+    CHECK(TravelEndPasses(false, true, false, kHostSeat));
+    CHECK_FALSE(TravelEndPasses(false, true, false, kOwnGame));
+    CHECK(TravelEndPasses(false, true, true, kOwnGame));
+    // The host: only once it asks, whoever sends it.
+    CHECK_FALSE(TravelEndPasses(true, true, false, kOwnGame));
+    CHECK_FALSE(TravelEndPasses(true, true, false, kHostSeat));
+    CHECK(TravelEndPasses(true, true, true, kOwnGame));
+    // No travel armed: a fall's end stays held on both.
+    CHECK_FALSE(TravelEndPasses(false, false, false, kHostSeat));
+    CHECK_FALSE(TravelEndPasses(true, false, true, kOwnGame));
+}
+
 TEST_CASE("The first online wave can use an enemy manager with no allocated list", "[online_startup]") {
     const auto canReadZeroCount = [](std::uintptr_t, std::uint32_t& count) { count = 0; return true; };
     const auto canReadTwoEnemies = [](std::uintptr_t, std::uint32_t& count) { count = 2; return true; };
