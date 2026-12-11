@@ -26,6 +26,15 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
+def shown(path):
+    """A path as the messages print it: from the repo's root when it can be. Not across drives: on desktop-rjc1qut G: is a
+    subst of D:\\Proyectos, and a worktree's main checkout (the merge gate's symbol store) comes back on D:."""
+    try:
+        return os.path.relpath(path, ROOT)
+    except ValueError:
+        return path
+
+
 def main_checkout(repo):
     """From a git worktree (the desk's merge gate builds in one), the main checkout: one symbol store for every build."""
     git = os.path.join(repo, ".git")
@@ -327,7 +336,7 @@ def store(dll):
     os.makedirs(folder, exist_ok=True)
     for f in (dll, pdb):
         shutil.copy2(f, os.path.join(folder, os.path.basename(f)))
-    print(f"crash_read: {os.path.basename(dll)} kept in {os.path.relpath(folder, ROOT)}")
+    print(f"crash_read: {os.path.basename(dll)} kept in {shown(folder)}")
 
 
 def find_symbols(module):
@@ -357,7 +366,7 @@ def export_game_names():
                 out.write(f"{fn.getEntryPoint().getOffset():08X}\t{body.getMaxAddress().getOffset():08X}\t{fn.getName()}\n")
                 count += 1
     os.replace(GAME_NAMES + ".tmp", GAME_NAMES)
-    print(f"crash_read: {count} game functions -> {os.path.relpath(GAME_NAMES, ROOT)}")
+    print(f"crash_read: {count} game functions -> {shown(GAME_NAMES)}")
 
 
 # ---- the reading -----------------------------------------------------------------------------------------------------------------
@@ -414,7 +423,7 @@ def read(path, all_threads, report):
     say = lines.append
     say(f"{os.path.basename(path)}: written {dump.time:%Y-%m-%d %H:%M:%S}")
     if ours:
-        state = f"symbols {os.path.relpath(sym_folder, ROOT)}" if sym_folder else "NO SYMBOLS for this build (not in build/symbols)"
+        state = f"symbols {shown(sym_folder)}" if sym_folder else "NO SYMBOLS for this build (not in build/symbols)"
         say(f"the mod: {ours['path']} (PDB {ours['guid']}{ours['age']:X}; {state})")
     if not game.starts:
         say("the game's names: re5_layout.h only (run --export-game-names once for the Ghidra project's)")

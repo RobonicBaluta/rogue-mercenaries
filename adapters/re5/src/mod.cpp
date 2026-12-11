@@ -2113,7 +2113,18 @@ void RetryUnpacksIn(const std::filesystem::path& folder) {
 // SETTINGS' line for it, from what is there.
 std::wstring g_emMotionRoot;  // a copy's folder whose nativePC_MT\pawn\pl stands in for the game's ("" the game's own)
 int g_emMoves = 0;
+std::string g_emArchive;  // its moves archive's name beside the copy that runs (4.0 on; "" none)
 bool g_emMotionsKnown = false;
+
+// Its moves archive (4.0 on, plugin_mods.h IsEmMoveArchive) in <root>\nativePC_MT\Image\Archive: it opens it itself, from
+// beside its own plugins folder, so the game needs no redirect for it.
+std::string FindEmArchive(const std::filesystem::path& root) {
+    std::error_code ec;
+    for (std::filesystem::directory_iterator it(root / L"nativePC_MT" / L"Image" / L"Archive", ec), end; !ec && it != end; it.increment(ec)) {
+        if (pluginmods::IsEmMoveArchive(it->path().filename().wstring())) return rm::PathText(it->path().filename());
+    }
+    return {};
+}
 
 // Its motion files in <pawnPl>\pl00|pl01|pl02\motion: pl0Nwp*.lmt (the game's own pl00_s701.lmt is none of them).
 int CountEmMotions(const std::filesystem::path& pawnPl) {
@@ -2150,10 +2161,13 @@ void ResolveEmMotions() {
         return std::filesystem::equivalent(root, game, ec);
     };
     const std::filesystem::path root = pluginmods::CopyRoot(file);
+    g_emArchive = FindEmArchive(root);
     std::string from = "the game's own nativePC_MT";
     if (!isGame(root) && (g_emMoves = CountEmMotions(pawnPl(root))) > 0) {
         g_emMotionRoot = root.wstring();
-    } else if ((g_emMoves = CountEmMotions(pawnPl(game))) == 0) {
+    } else if ((g_emMoves = CountEmMotions(pawnPl(game))) == 0 && g_emArchive.empty()) {
+        // Another copy's loose moves only for a version that has them (before 4.0). 4.0's come in its archive, and it
+        // still reads loose pl0Nwp*.lmt over them: an older download left in mods\Enhanced Movement must not mix in.
         for (const std::wstring& copy : plugins::FindEnhancedMovement(game.wstring())) {
             const std::filesystem::path other = pluginmods::CopyRoot(copy);
             if (isGame(other) || (g_emMoves = CountEmMotions(pawnPl(other))) == 0) continue;
@@ -2162,8 +2176,9 @@ void ResolveEmMotions() {
         }
     }
     if (!g_emMotionRoot.empty()) from = rm::PathText(std::filesystem::path(g_emMotionRoot) / L"nativePC_MT");
-    RM_LOGI("enhanced movement: runs from %s; its moves: %d file(s), read from %s", rm::PathText(std::filesystem::path(file)).c_str(),
-            g_emMoves, g_emMoves > 0 ? from.c_str() : "nowhere (none found)");
+    RM_LOGI("enhanced movement: runs from %s; its moves: %d file(s), read from %s; its moves archive: %s",
+            rm::PathText(std::filesystem::path(file)).c_str(), g_emMoves, g_emMoves > 0 ? from.c_str() : "nowhere (none found)",
+            g_emArchive.empty() ? "none beside it (versions before 4.0 have none)" : g_emArchive.c_str());
 }
 
 bool IsEmDownload(const std::filesystem::path& archive) {
@@ -2207,9 +2222,12 @@ pluginmods::Status EmStatus() {
     if (f.running) {
         ResolveEmMotions();
         f.moves = g_emMoves;
-        // Loaded is not running: it may have left all its hooks out (its log, beside its DLL; the user's Deck, 2026-12-04).
-        f.hooks = pluginmods::EmHookState(latehooks::ModuleLog(std::wstring(pluginmods::kEmDll).c_str(),
-                                                               std::wstring(pluginmods::kEmLog).c_str()));
+        f.moveArchive = !g_emArchive.empty();
+        // Loaded is not running: it may have left all its hooks out (its log, beside its DLL; the user's Deck, 2026-12-04),
+        // and from 4.0 it says there whether it opened its moves archive.
+        const std::string emLog = latehooks::ModuleLog(std::wstring(pluginmods::kEmDll).c_str(), std::wstring(pluginmods::kEmLog).c_str());
+        f.hooks = pluginmods::EmHookState(emLog);
+        f.arc = pluginmods::EmArcState(emLog);
     }
     const pluginmods::Status s = pluginmods::Judge(f);
     if (s.value != last.value) {
