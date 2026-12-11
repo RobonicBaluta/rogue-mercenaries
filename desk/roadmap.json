@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-11T10:24:09+01:00",
+ "updated": "2026-12-11T10:30:27+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -7602,9 +7602,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 48,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-11T10:01:48+01:00",
-   "updated": "2026-12-11T10:23:57+01:00",
+   "updated": "2026-12-11T10:30:27+01:00",
    "history": [
     {
      "at": "2026-12-11T10:01:48+01:00",
@@ -7641,10 +7641,42 @@
      "by": "claude",
      "stage": "building",
      "text": "Second read clean; landing through the gate (built on main alone, since another chat's season.json edit is half done here), then the PC and Deck installs"
+    },
+    {
+     "at": "2026-12-11T10:30:27+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "ACHIEVEMENTS was a list whose rows ignored their metal (and never showed NEW or PINNED): every row looked the same. Now each row carries its metal: a strip at its left end (dim until earned); an earned row is shaded and framed in its metal, its icon on a medal, its second line (SILVER, TIER III OF V) in the metal, platinum rows shine; CAREER rows show their five tiers as diamonds after TIER .. OF V (I, II bronze, III silver, IV gold, V platinum), filled up to the tier earned; NEW and PINNED chips before the count; STATISTICS' pins in their metal. On the PC (DLL 89F5C615, 0.3.7f + this). Your e",
+     "commit": "e032296"
     }
    ],
-   "progress": "Second read clean; landing through the gate (built on main alone, since another chat's season.json edit is half done here), then the PC and Deck installs",
-   "waiting": ""
+   "progress": "ACHIEVEMENTS was a list whose rows ignored their metal (and never showed NEW or PINNED): every row looked the same. Now each row carries its metal: a strip at its left end (dim until earned); an earned row is shaded and framed in its metal, its icon on a medal, its second line (SILVER, TIER III OF V) in the metal, platinum rows shine; CAREER rows show their five tiers as diamonds after TIER .. OF V (I, II bronze, III silver, IV gold, V platinum), filled up to the tier earned; NEW and PINNED chips before the count; STATISTICS' pins in their metal. On the PC (DLL 89F5C615, 0.3.7f + this). Your e",
+   "waiting": "",
+   "checks": [
+    {
+     "text": "As installed (unlocked package, nothing earned): Rogue menu > ACHIEVEMENTS: every row has a dim strip of its metal at its left end and its second line (BRONZE, SILVER, GOLD, PLATINUM, or TIER I NEXT) dimmed in that metal's colour; the icons are dark; CAREER rows have five outlined diamonds after TIER I NEXT (two bronze, silver, gold, platinum)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Earned rows: take the \"everything_unlocked\": true line out of adapter.json (the test profile, not your real progress) and open ACHIEVEMENTS: an earned row is shaded and framed in its metal, its icon on a round medal in that metal, its second line bright in it; a CAREER row at tier III (like Majini Hunter III) has three diamonds filled, the third silver, and IV, V outlined; bronze, silver, gold and",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Platinum and the tags (line still out): a platinum row (a CAREER tier V, or a platinum feat if you have one) has a streak of light crossing it every few seconds; new ones show a gold NEW chip before the count; A on an earned row shows PINNED, and STATISTICS' ACHIEVEMENTS section draws that pin framed in its metal with the metal's name in it",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "The cursor: the row under the cursor stays the gold slab but keeps its metal strip, the medal and the diamonds, so you can still read its metal",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "e032296"
+   ]
   }
  ],
  "workshops": [
