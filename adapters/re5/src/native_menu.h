@@ -309,6 +309,15 @@ struct Item {
     // A SHOP-like tile's icon drawn in this colour (0xAARRGGBB; 0 white): ACHIEVEMENTS' metals, dark until earned
     // (achievements_menus.h). Its `badge` ("NEW", "PINNED") then sits in the tile's top left corner.
     std::uint32_t tint = 0;
+    // An ACHIEVEMENTS row's metal, its rarity (desk card achievements-2, the user 2026-12-11: "they all have the same
+    // color ... it doesn't clearly show it by rarity"): 1 bronze, 2 silver, 3 gold, 4 platinum, 0 none. `cast` (earned):
+    // the row in its metal (intermission_panel.cpp MetalSlab, Medal): its strip, shade and frame, the icon on a medal, its
+    // words in it, platinum's shine; not earned, a dim strip and words, the icon dark. `pips`: CAREER's five tiers (a
+    // character's five masteries) after its tier words, each its metal, negative while not earned. The row's `badge`
+    // ("NEW", "PINNED") sits before its count.
+    int metal = 0;
+    bool cast = false;
+    std::vector<int> pips;
 };
 
 // NEXT ROUTE's run map (Route C): every arena of the run by layer, the road taken, the choices now.

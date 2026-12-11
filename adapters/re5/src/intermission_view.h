@@ -106,6 +106,9 @@ inline View MenuView(const nativemenu::Screen& screen, int cursor, int& offset, 
         row.badge = item.badge;
         row.ascension = item.ascension;
         row.tint = item.tint;
+        row.metal = item.metal;
+        row.cast = item.cast;
+        row.pips = item.pips;
         row.stepper = item.stepper;
         row.value = item.value;
         row.valueAtStart = item.valueAtStart;

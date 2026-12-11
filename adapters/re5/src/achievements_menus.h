@@ -44,6 +44,18 @@ inline std::uint32_t Tint(rm::achievements::Metal m) { return 0xFF000000u | rm::
 inline constexpr std::uint32_t kDark = 0xFF5B4A3Cu;
 inline constexpr std::uint32_t kOpen = 0xFFA6D46Fu;
 
+/// A metal as a row carries it (nativemenu::Item::metal): 1 bronze, 2 silver, 3 gold, 4 platinum.
+inline int MetalRank(rm::achievements::Metal m) { return static_cast<int>(m) + 1; }
+/// Each tier of a CAREER achievement as its row's pips: its metal, negative while not earned.
+inline std::vector<int> TierPips(const rm::achievements::Catalogue& cat, const rm::achievements::Def& d, int earned) {
+    std::vector<int> pips;
+    for (int t = 1; t <= d.TierCount(); ++t) {
+        const int m = MetalRank(d.MetalAt(t, cat.tier_metals));
+        pips.push_back(t <= earned ? m : -m);
+    }
+    return pips;
+}
+
 /// The share of players who have it, as its strip says ("EARNED BY 4%", "EARNED BY 0.4%"); empty when unknown.
 inline std::string RarityText(const rm::achievements::ServerState& server, const std::string& id) {
     const auto it = server.rarity.find(id);
@@ -150,6 +162,8 @@ inline std::vector<nativemenu::Item> Items(const Inputs& in) {
                     const std::int64_t progress = it != in.server.missions.end() ? std::min(it->progress, m.target) : 0;
                     item.detail = done ? "DONE" : in.server.reached ? Count(progress) + " / " + Count(m.target) : Count(m.target);
                     item.tint = done ? Tint(Metal::Gold) : kDark;
+                    item.metal = MetalRank(Metal::Gold);
+                    item.cast = done;
                     item.help = UpperText(m.name) + "\n" + m.text + " Pays " + Count(m.bounty) + " BOUNTY.\n" +
                                 (done ? std::string("Done.") : in.server.reached ? Count(progress) + " of " + Count(m.target) + "."
                                                                                   : std::string("The boards' server counts it.")) +
@@ -174,6 +188,7 @@ inline std::vector<nativemenu::Item> Items(const Inputs& in) {
                     if (d == nullptr) continue;
                     const Progress pr = ProgressOf(cat, *d, p, in.live);
                     if (pr.done) ++have;
+                    item.pips.push_back(pr.done ? MetalRank(d->metal) : -MetalRank(d->metal));
                     lines += "\n" + std::string(pr.done ? "Done. " : "") + d->name + ", " + std::string(MetalLabel(d->metal)) + ". " +
                              d->TextAt(1) + (pr.done ? std::string() : " " + Count(std::min(pr.count, d->target)) + " of " + Count(d->target) + ".");
                 }
@@ -181,6 +196,10 @@ inline std::vector<nativemenu::Item> Items(const Inputs& in) {
                 item.level = std::to_string(have) + " OF " + std::to_string(all);
                 item.detail = have == all && all > 0 ? UpperText(cat.MasteryTitle(ch.id)) : std::string();
                 item.tint = have == all && all > 0 ? Tint(Metal::Gold) : have > 0 ? Tint(Metal::Bronze) : kDark;
+                if (have == all && all > 0) {
+                    item.metal = MetalRank(Metal::Gold);
+                    item.cast = true;
+                }
                 item.help = UpperText(ch.name) + lines + "\nAll five give the title " + UpperText(cat.MasteryTitle(ch.id)) + "." +
                             (have == all && all > 0 ? (p.achievements.title == "title:mas-" + ch.id ? " Y takes it off." : " Y wears it.")
                                                     : std::string()) +
@@ -233,6 +252,9 @@ inline std::vector<nativemenu::Item> Items(const Inputs& in) {
             if (d.tab == Tab::Career) {
                 const int shown = std::max(1, std::min(pr.tier + (pr.done ? 0 : 1), pr.tiers));
                 item.tint = earned ? Tint(d.MetalAt(pr.tier, cat.tier_metals)) : kDark;
+                item.metal = MetalRank(d.MetalAt(std::max(1, pr.tier), cat.tier_metals));
+                item.cast = earned;
+                item.pips = TierPips(cat, d, pr.tier);
                 item.level = earned ? "TIER " + Roman(pr.tier) + " OF " + Roman(pr.tiers) : "TIER " + Roman(1) + " NEXT";
                 item.detail = pr.done ? "DONE" : Count(pr.count) + " / " + Count(pr.next_goal);
                 help = UpperText(TierName(d, shown)) + "\n" + d.TextAt(shown);
@@ -247,6 +269,8 @@ inline std::vector<nativemenu::Item> Items(const Inputs& in) {
                 }
             } else {
                 item.tint = earned ? Tint(d.metal) : kDark;
+                item.metal = MetalRank(d.metal);
+                item.cast = earned;
                 item.level = MetalLabel(d.metal);
                 if (d.repeats && mark != p.achievements.earned.end() && mark->second.times > 1) item.detail = std::to_string(mark->second.times) + " TIMES";
                 else item.detail = earned ? "EARNED" : rarity.empty() ? std::string() : rarity;
@@ -347,6 +371,8 @@ inline std::vector<nativemenu::Item> ProfileTiles(const rm::achievements::Catalo
              "medal", MetalLabel(m), UpperText(TierName(*d, tier)));
         out.back().icon = d->icon;
         out.back().tint = Tint(m);
+        out.back().metal = MetalRank(m);
+        out.back().cast = true;
     }
     return out;
 }

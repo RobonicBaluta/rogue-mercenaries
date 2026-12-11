@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-11T09:50:04+01:00",
+ "updated": "2026-12-11T10:24:09+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -7449,9 +7449,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 46,
-   "stage": "workshop",
+   "stage": "building",
    "created": "2026-12-10T23:39:22+01:00",
-   "updated": "2026-12-10T23:50:52+01:00",
+   "updated": "2026-12-11T10:08:41+01:00",
    "history": [
     {
      "at": "2026-12-10T23:39:22+01:00",
@@ -7470,14 +7470,53 @@
      "by": "claude",
      "stage": "workshop",
      "text": "Where online stands tonight (0 online sessions since 9 Dec, 8 cards waiting on a two-PC test, 5 of 8 bosses and 8 of 16 stops online, the known gaps); G1 whether new online work waits on a test; the order of 11 next moves (solo's boss-arena extras, the last three bosses, the other 8 stops, what your partner sees of you, DAILY and STYLE for two, Discord lobby posts, team perks, quick messages, removing a player, the early-test label); the questions behind them with drawn screens: B1 reaching arenas 8/12 in tests, S1 supply crates for two, E1 Josh's partner online, E2 contracts for two, D1 daily"
+    },
+    {
+     "at": "2026-12-11T10:05:26+01:00",
+     "by": "you",
+     "stage": "workshop",
+     "text": "Answered the workshop: sent to Claude to build"
+    },
+    {
+     "at": "2026-12-11T10:05:58+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "First: solo's boss-arena extras online (supply crates seen by both, named guns, the refine card); Next: the last three bosses with START AT, the other 8 stops, what your partner sees of you; build now, the next tester build waits on your session"
+    },
+    {
+     "at": "2026-12-11T10:06:06+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading the code for the four pieces (boss-arena extras online, the last three bosses + START AT, the other 8 stops, what your partner sees of you) and splitting them into worktrees"
+    },
+    {
+     "at": "2026-12-11T10:08:41+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Building in four worktrees at once: (1) solo's boss-arena extras online: supply crates both PCs see, Supply Line, named guns as rewards, the refine card, Ruins' fourth reward row; (2) Uroboros Aheri, Uroboros Wesker and Wesker online + START AT in test builds; (3) the other stops online: Uroboros Sample, Elite Ambush, The Champion, Chela's Dream, the Bounty Board as a team contract, Josh's team clears the way, Hunted; (4) your real guns and gun looks on your partner's copy. Then the merge gate, a second read, both PCs"
     }
    ],
-   "progress": "Where online stands tonight (0 online sessions since 9 Dec, 8 cards waiting on a two-PC test, 5 of 8 bosses and 8 of 16 stops online, the known gaps); G1 whether new online work waits on a test; the order of 11 next moves (solo's boss-arena extras, the last three bosses, the other 8 stops, what your partner sees of you, DAILY and STYLE for two, Discord lobby posts, team perks, quick messages, removing a player, the early-test label); the questions behind them with drawn screens: B1 reaching arenas 8/12 in tests, S1 supply crates for two, E1 Josh's partner online, E2 contracts for two, D1 daily",
+   "progress": "Building in four worktrees at once: (1) solo's boss-arena extras online: supply crates both PCs see, Supply Line, named guns as rewards, the refine card, Ruins' fourth reward row; (2) Uroboros Aheri, Uroboros Wesker and Wesker online + START AT in test builds; (3) the other stops online: Uroboros Sample, Elite Ambush, The Champion, Chela's Dream, the Bounty Board as a team contract, Josh's team clears the way, Hunted; (4) your real guns and gun looks on your partner's copy. Then the merge gate, a second read, both PCs",
    "workshop": {
     "url": "https://claude.ai/artifact/U371pzpy7CfqQi25sbirEP",
     "title": "Online: Next Moves"
    },
-   "waiting": ""
+   "waiting": "",
+   "decisions": [
+    "G1 build: I build now; the next tester build waits for one two-PC session of yours (PC hosts, Deck joins, a Short run to arena 4 with a drop and rejoin)",
+    "Order FIRST: solo's boss-arena extras online: supply crates and Supply Line, named guns as rewards, the refine card",
+    "Order NEXT: the last three bosses online (Uroboros Aheri, Uroboros Wesker, Wesker); the other 8 \"?\" stops online; what your partner sees of you (your real guns on their copy, your gun looks when they have the pack)",
+    "Order LATER: DAILY RUN for two, STYLE RUN for two, lobbies posted on Discord, team perks, quick messages, the host removing a player, online without the early-test label",
+    "B1 startat: test builds' ONLINE CO-OP gets START AT (arena 1, 4, 8 or 12): the run opens at that boss with a loadout for its place and posts nothing",
+    "S1 both: both see both crates (yours gold, your partner's blue); only the owner takes theirs, a partner breaking it puts it back",
+    "E1 easier: Josh's partner online reads \"Josh's team clears the way: the next arena is one tier easier\"",
+    "E2 team: the Bounty Board online is the team's contract: 18 melee kills between you, or neither of you hit; deposit and pay the team's, a pick each",
+    "D1 pair (when DAILY for two comes): the day draws a pair, the partner seat gets a second character and outfit",
+    "Y1 showdown (when STYLE for two comes): each player's own gauge, points and rank; stages won decide; split screen and online; a SHOWDOWN board",
+    "L1 post (when Discord lobbies come): a post per public lobby through the server and the bot, updated as it fills, gone when the run ends, JOIN if RE5 takes Steam's join link",
+    "M1 lines (when quick messages come): four lines and a marker: NEED AMMO, WAIT FOR ME, OVER HERE, GO",
+    "P1 team perks (when they come): Crossfire, Back to Back, Shared Supplies, Spotter and Avenger do (Avenger: your pick over my maybe); Lifeline maybe"
+   ]
   },
   {
    "id": "seasonal-shop",
@@ -7487,9 +7526,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 47,
-   "stage": "workshop",
+   "stage": "building",
    "created": "2026-12-11T09:33:26+01:00",
-   "updated": "2026-12-11T09:50:04+01:00",
+   "updated": "2026-12-11T10:24:09+01:00",
    "history": [
     {
      "at": "2026-12-11T09:33:26+01:00",
@@ -7508,13 +7547,103 @@
      "by": "claude",
      "stage": "workshop",
      "text": "Prices reworked so the top items take grinding (a live table of how long each item takes casual, regular and top players), harder weekly contracts, the testers' 3.08M and 0.3.7e earning without a shop; new things to buy: gun and knife finishes (rendered on the game's own M92F), which guns get gold, what a finish covers, when the partner sees it; hats: how they're made, who wears them, which ones; plus what joins the shop and when"
+    },
+    {
+     "at": "2026-12-11T10:01:12+01:00",
+     "by": "you",
+     "stage": "workshop",
+     "text": "Answered the workshop: sent to Claude to build"
+    },
+    {
+     "at": "2026-12-11T10:02:09+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Steep prices, tiered contracts, test season restarts at 0, every version keeps earning; Winter: gun and knife finishes (gold, Night Ops, Arctic, Chrome; Uroboros earned only) and gold M92F, L.Hawk, AK-74, one gun per finish, shipped once the partner sees them; hats our own models in Spring"
+    },
+    {
+     "at": "2026-12-11T10:05:42+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Server and data first: steep prices, finish items per gun, tiered contracts, two drops, Winter mission pay x4, the earned Uroboros finish; then the game's gun finishes (a recoloured copy of each gun per player) and the shop's GUNS tab"
+    },
+    {
+     "at": "2026-12-11T10:24:09+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Server side done and tested (steep prices, tiered contracts, finish items per gun, two drops, the earned Uroboros M92F, Winter missions x4; Node 91/91, SQL 13/13); now the game: each gun's finish recoloured from your own game files, worn by you and seen by your partner, and the shop's GUNS tab"
     }
    ],
-   "progress": "Prices reworked so the top items take grinding (a live table of how long each item takes casual, regular and top players), harder weekly contracts, the testers' 3.08M and 0.3.7e earning without a shop; new things to buy: gun and knife finishes (rendered on the game's own M92F), which guns get gold, what a finish covers, when the partner sees it; hats: how they're made, who wears them, which ones; plus what joins the shop and when",
+   "progress": "Server side done and tested (steep prices, tiered contracts, finish items per gun, two drops, the earned Uroboros M92F, Winter missions x4; Node 91/91, SQL 13/13); now the game: each gun's finish recoloured from your own game files, worn by you and seen by your partner, and the shop's GUNS tab",
    "workshop": {
     "url": "https://claude.ai/artifact/J4p9zLjrKtm5DHpriR4p6h",
     "title": "Season Shop Rework"
    },
+   "waiting": "",
+   "decisions": [
+    "Prices: the steep ladder (badge 600,000, colour 1.2M, title 2.5M, plate 6M, gun finish 8M, hat 12M, animated plate 25M, gold gun 32M, summit 100M); runs still pay their score 1 to 1",
+    "Contracts: easy 250,000, medium 750,000, hard 2,000,000 a week; no goal a Short run meets by itself",
+    "The test season starts over at 0 when the new prices go in",
+    "Every listed version keeps earning, 0.3.7e too (option B: what a build without the shop earns waits on the server)",
+    "Day limit stays 2,000,000 in full, then a quarter",
+    "Quick picks: set a goal (X pins a tile, its bar fills after each run), two drops a season (NEW mark), rarity colours on the tiles",
+    "Winter: gun finishes, gold guns, knife finishes; Spring: hats; later: outfit colours, kill effects, gun charms, stage clear poses, menu themes",
+    "Finishes in Winter: Gold, Night Ops, Arctic camo, Chrome; later: Desert camo, Kijuju Heat, Battle-worn, Bone; Uroboros earned only, never sold",
+    "Gold guns in Winter: M92F, Lightning Hawk, AK-74; later: Ithaca M37 (your change), S&W M29, Hydra, Dragunov, M93R",
+    "One gun, one finish (Gold L.Hawk is one item)",
+    "Finishes ship once your partner sees them online, tested with both PCs",
+    "Hats: our own models made in Blender, a bought hat fits every character; first set beanie, BSAA beret, bandana; Santa hat, cowboy hat, hard hat later"
+   ]
+  },
+  {
+   "id": "achievements-2",
+   "title": "achievements",
+   "ask": "they all have the same color, I have majini killer III I think or something and it doesn't clearly show it by rarity",
+   "source": "You, 2026-12-11",
+   "area": "gameplay",
+   "priority": "next",
+   "rank": 48,
+   "stage": "building",
+   "created": "2026-12-11T10:01:48+01:00",
+   "updated": "2026-12-11T10:23:57+01:00",
+   "history": [
+    {
+     "at": "2026-12-11T10:01:48+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-11T10:01:48+01:00",
+     "by": "you",
+     "stage": "building",
+     "text": "Sent to Claude: build it"
+    },
+    {
+     "at": "2026-12-11T10:01:58+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading the ACHIEVEMENTS screen's code: how a tile's colour is picked from its tier"
+    },
+    {
+     "at": "2026-12-11T10:07:01+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Tiles now cast in their metal (medal disc, band, frame, words; platinum shines), CAREER's five tiers as pips; building and testing"
+    },
+    {
+     "at": "2026-12-11T10:13:13+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Built and tested (both trees; a cold second read is running). Your Deck is where the earned tiles are, so the test build goes there too: approve the Deck's Tailscale SSH at https://login.tailscale.com/a/l8f9b2ff357062 when you can (the PC gets it either way)"
+    },
+    {
+     "at": "2026-12-11T10:23:57+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Second read clean; landing through the gate (built on main alone, since another chat's season.json edit is half done here), then the PC and Deck installs"
+    }
+   ],
+   "progress": "Second read clean; landing through the gate (built on main alone, since another chat's season.json edit is half done here), then the PC and Deck installs",
    "waiting": ""
   }
  ],
@@ -7523,14 +7652,14 @@
    "url": "https://claude.ai/artifact/J4p9zLjrKtm5DHpriR4p6h",
    "title": "Season Shop Rework",
    "date": "2026-12-11",
-   "state": "open",
+   "state": "answered",
    "about": "Prices reworked so the top items take grinding (a live table of how long each item takes casual, regular and top players), harder weekly contracts, the testers' 3.08M and 0.3.7e earning without a shop; new things to buy: gun and knife finishes (rendered on the game's own M92F), which guns get gold, what a finish covers, when the partner sees it; hats: how they're made, who wears them, which ones; plus what joins the shop and when"
   },
   {
    "url": "https://claude.ai/artifact/U371pzpy7CfqQi25sbirEP",
    "title": "Online: Next Moves",
    "date": "2026-12-10",
-   "state": "open",
+   "state": "answered",
    "about": "Where online stands tonight (0 online sessions since 9 Dec, 8 cards waiting on a two-PC test, 5 of 8 bosses and 8 of 16 stops online, the known gaps); G1 whether new online work waits on a test; the order of 11 next moves (solo's boss-arena extras, the last three bosses, the other 8 stops, what your partner sees of you, DAILY and STYLE for two, Discord lobby posts, team perks, quick messages, removing a player, the early-test label); the questions behind them with drawn screens: B1 reaching arenas 8/12 in tests, S1 supply crates for two, E1 Josh's partner online, E2 contracts for two, D1 daily for two, Y1 style showdown, L1 Discord posts, M1 quick messages; P1 six team perks"
   },
   {

@@ -76,6 +76,11 @@ TEST_CASE("Achievements menu: the tiles, a tab each in order, cast in their meta
     const auto* kills = Tile(items, "ach/car-kills");
     REQUIRE(kills);
     CHECK(kills->tint == Argb(Metal::Silver));
+    // The whole row cast in its tier's metal, its rarity (desk card achievements-2: "they all have the same color"), the
+    // five tiers as pips: I and II bronze and III silver earned, IV gold and V platinum not yet.
+    CHECK(kills->metal == 2);
+    CHECK(kills->cast);
+    CHECK(kills->pips == std::vector<int>{1, 1, 2, -3, -4});
     CHECK(kills->level == "TIER III OF V");
     CHECK(kills->detail == "6,000 / 20,000");
     CHECK(kills->badge == "PINNED");
@@ -86,18 +91,26 @@ TEST_CASE("Achievements menu: the tiles, a tab each in order, cast in their meta
     const auto* runs = Tile(items, "ach/car-runs");
     REQUIRE(runs);
     CHECK(runs->tint == achmenus::kDark);
+    CHECK(runs->metal == 1);  // tier I's bronze, in its words only
+    CHECK_FALSE(runs->cast);
+    CHECK(runs->pips == std::vector<int>{-1, -1, -2, -3, -4});
     CHECK(runs->level == "TIER I NEXT");
 
     // A secret: ??? and its hint until earned; earned, its name, NEW this visit, its title to wear.
     const auto* night = Tile(items, "ach/sec-night");
     REQUIRE(night);
     CHECK(night->label == "???");
+    CHECK_FALSE(night->cast);
+    CHECK(night->metal == achmenus::MetalRank(cat.Find("sec-night")->metal));
+    CHECK(night->pips.empty());
     CHECK(night->help.find("A secret. Can't sleep?") != std::string::npos);
     const auto* knife = Tile(items, "ach/sec-knife");
     REQUIRE(knife);
     CHECK(knife->label != "???");
     CHECK(knife->badge == "NEW");
     CHECK(knife->tint == Argb(Metal::Gold));
+    CHECK(knife->metal == 3);
+    CHECK(knife->cast);
     CHECK(knife->help.find("Y wears its title.") != std::string::npos);
 
     // LADDER: the server's, and its words say so.
@@ -141,7 +154,10 @@ TEST_CASE("Achievements menu: rarity once ten players count, the event's mission
     CHECK(kills->detail == "1,200 / 2,000");
     CHECK(kills->level == "+150,000 BOUNTY");
     CHECK(kills->tint == achmenus::kDark);
+    CHECK_FALSE(kills->cast);
     CHECK(Tile(items, "achm/ev-boss")->detail == "DONE");
+    CHECK(Tile(items, "achm/ev-boss")->cast);  // a mission done: cast in gold
+    CHECK(Tile(items, "achm/ev-boss")->metal == 3);
     // Before it begins, and once it is over.
     in.now = "2026-12-18T12:00:00Z";
     CHECK(Tile(achmenus::Items(in), "ache/winter-2026")->detail == "IN 2 DAYS");
@@ -165,11 +181,18 @@ TEST_CASE("Achievements menu: a character's five, its master title, the looks Y 
     REQUIRE(chris);
     CHECK(chris->level == "0 OF 5");
     CHECK(chris->tint == achmenus::kDark);
+    CHECK(chris->metal == 0);
+    CHECK_FALSE(chris->cast);
+    REQUIRE(chris->pips.size() == cat.mastery_kinds.size());
+    for (const int pip : chris->pips) CHECK(pip < 0);
     CHECK(achmenus::LookOfKey(cat, p, "achc/chris").empty());
     for (const std::string& kind : cat.mastery_kinds) p.achievements.earned[Catalogue::MasteryId("chris", kind)] = {1, ""};
     const auto mastered = achmenus::Items(in);
     CHECK(Tile(mastered, "achc/chris")->level == "5 OF 5");
     CHECK(Tile(mastered, "achc/chris")->detail == "CHRIS MASTER");
+    CHECK(Tile(mastered, "achc/chris")->cast);  // all five: cast in gold, every pip lit
+    CHECK(Tile(mastered, "achc/chris")->metal == 3);
+    for (const int pip : Tile(mastered, "achc/chris")->pips) CHECK(pip > 0);
     CHECK(Tile(mastered, "achc/chris")->help.find("Y wears it.") != std::string::npos);
     CHECK(achmenus::LookOfKey(cat, p, "achc/chris") == "title:mas-chris");
 
@@ -210,6 +233,9 @@ TEST_CASE("Achievements menu: STATISTICS' section, the points, how many, the tit
     CHECK(tiles[3].key == "ach-pin/car-kills");
     CHECK(tiles[3].tileNumber == "GOLD");
     CHECK(tiles[3].tint == Argb(Metal::Gold));
+    CHECK(tiles[3].metal == 3);
+    CHECK(tiles[3].cast);
+    CHECK(tiles[0].metal == 0);  // the points' tile is no achievement
     CHECK(tiles[4].tileNumber == "GOLD");
     ServerState st;
     st.reached = true;

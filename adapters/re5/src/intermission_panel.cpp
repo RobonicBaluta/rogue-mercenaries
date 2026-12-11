@@ -14,6 +14,7 @@
 #include "name_look_draw.h"
 #include "overlay.h"
 #include "portraits.h"
+#include "rm/achievements.h"
 #include "rm/economy.h"
 #include "rm/leaderboard.h"
 #include "run_map_layout.h"
@@ -105,6 +106,24 @@ struct Canvas {
         slant = std::min(slant, r.Width() * 0.25f);
         draw->AddQuad(At(r.left + slant, r.top), At(r.right, r.top), At(r.right - slant, r.bottom), At(r.left, r.bottom), color,
                       thickness * scale);
+    }
+    // A slab whose colour runs from `left` at its left end to `right` at its right end.
+    void SlabShade(Rect r, ImU32 left, ImU32 right, float slant) const {
+        slant = std::min(slant, r.Width() * 0.25f);
+        const ImVec2 uv = ImGui::GetFontTexUvWhitePixel();
+        draw->PrimReserve(6, 4);
+        const auto base = static_cast<ImDrawIdx>(draw->_VtxCurrentIdx);
+        draw->PrimWriteVtx(At(r.left + slant, r.top), uv, left);
+        draw->PrimWriteVtx(At(r.right, r.top), uv, right);
+        draw->PrimWriteVtx(At(r.right - slant, r.bottom), uv, right);
+        draw->PrimWriteVtx(At(r.left, r.bottom), uv, left);
+        for (const int i : {0, 1, 2, 0, 2, 3}) draw->PrimWriteIdx(static_cast<ImDrawIdx>(base + i));
+    }
+    // A strip `wide` along a slab's left end, leaning with it (the earned card's metal band).
+    void SlabEdge(Rect r, ImU32 color, float slant, float wide) const {
+        slant = std::min(slant, r.Width() * 0.25f);
+        draw->AddQuadFilled(At(r.left + slant, r.top), At(r.left + slant + wide, r.top), At(r.left + wide, r.bottom), At(r.left, r.bottom),
+                            color);
     }
     // Hazard stripes across `r` (the accent and the panel's umber at 45 degrees), clipped to it.
     void Stripes(Rect r, ImU32 color) const {
@@ -338,6 +357,77 @@ void StarBadge(const Canvas& c, const Row& row, float right, float top, float si
 }
 
 ImU32 FromArgb(std::uint32_t argb, ImU32 fallback);
+ImU32 Mix2(ImU32 a, ImU32 b, float k);
+
+// An ACHIEVEMENTS metal (ViewRow::metal: 1 bronze, 2 silver, 3 gold, 4 platinum): its face, or its light; the colours the
+// earned card and the stage clear use (rm::achievements).
+ImU32 MetalCol(int metal, bool light) {
+    const auto m = static_cast<rm::achievements::Metal>(std::clamp(metal, 1, 4) - 1);
+    const std::uint32_t rgb = light ? rm::achievements::MetalLight(m) : rm::achievements::MetalColour(m);
+    return IM_COL32((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255, 255);
+}
+
+// An ACHIEVEMENTS row cast in its metal, its rarity (desk card achievements-2, the user 2026-12-11: "they all have the same
+// color, I have majini killer III ... it doesn't clearly show it by rarity"): the metal's strip at the row's left end as on
+// the earned card (dimmed until earned); earned, the row warmed by the metal from the left, stronger up the ladder, and
+// framed in it, platinum's shine crossing it every few seconds. The cursor's row keeps the gold slab, with the strip.
+void MetalSlab(const Canvas& c, const ViewRow& row, Rect box, bool lit) {
+    const ImU32 face = MetalCol(row.metal, false);
+    const float rank = static_cast<float>(std::clamp(row.metal, 1, 4));
+    const bool cast = row.cast;
+    if (cast && !lit) {
+        c.SlabShade(box, Mix2(kRow, face, 0.16f + 0.05f * rank), kRow, kRowSlant);
+        c.SlabFrame(box, face, kRowSlant, rank >= 3.0f ? 2.0f : 1.5f);
+    }
+    c.SlabEdge(box, cast ? face : Fade(face, 0.4f), kRowSlant, 7.0f);
+    if (cast && row.metal >= 4) {
+        // The shine: a slanted streak of light from left to right, 1.1 s of every 3.6 (each row its own moment).
+        const double period = 3.6, sweep = 1.1;
+        const double t = std::fmod(ImGui::GetTime() + static_cast<double>(row.index) * 0.45, period) / sweep;
+        if (t < 1.0) {
+            const float w = box.Width(), h = box.Height(), band = std::max(24.0f, w * 0.08f);
+            const float x = box.left - band - h + static_cast<float>(t) * (w + band + h);
+            c.draw->PushClipRect(c.At(box.left + kRowSlant, box.top), c.At(box.right - kRowSlant, box.bottom), true);
+            c.draw->AddQuadFilled(c.At(x + h, box.top), c.At(x + h + band, box.top), c.At(x + band, box.bottom), c.At(x, box.bottom),
+                                  IM_COL32(255, 255, 255, lit ? 60 : 44));
+            c.draw->PopClipRect();
+        }
+    }
+}
+
+// An achievement's icon as a medal: earned, on a disc of its metal's dark ringed in the metal, the icon in the metal's
+// light; not earned, the icon dark (row.tint) with no disc. `left`, `top` and `size`: the icon's square.
+void Medal(const Canvas& c, const ViewRow& row, float left, float top, float size) {
+    if (!row.cast || row.metal <= 0) {
+        c.Icon(row.icon, left, top, size, FromArgb(row.tint, IM_COL32(255, 255, 255, 255)));
+        return;
+    }
+    const ImU32 face = MetalCol(row.metal, false);
+    const ImVec2 centre = c.At(left + size * 0.5f, top + size * 0.5f);
+    c.draw->AddCircleFilled(centre, size * 0.62f * c.scale, Mix2(kCell, face, 0.35f));
+    c.draw->AddCircle(centre, size * 0.62f * c.scale, face, 0, 2.0f * c.scale);
+    const float in = size * 0.12f;
+    c.Icon(row.icon, left + in, top + in, size - in * 2.0f, MetalCol(row.metal, true));
+}
+
+// CAREER's tiers (a character's five masteries) as small diamonds from `left`, centred on `cy`, each in its metal: filled
+// when earned, an outline while not (ViewRow::pips).
+void TierPips(const Canvas& c, const ViewRow& row, float left, float cy, float s, bool lit) {
+    const float gap = s * 0.9f;
+    float cx = left + s;
+    for (const int pip : row.pips) {
+        const int metal = pip < 0 ? -pip : pip;
+        const ImU32 face = MetalCol(metal, false);
+        const ImVec2 a = c.At(cx, cy - s), b = c.At(cx + s, cy), d = c.At(cx, cy + s), e = c.At(cx - s, cy);
+        if (pip > 0) {
+            c.draw->AddQuadFilled(a, b, d, e, face);
+            c.draw->AddQuad(a, b, d, e, lit ? kInk : MetalCol(metal, true), 1.0f * c.scale);
+        } else {
+            c.draw->AddQuad(a, b, d, e, lit ? Fade(kInk, 0.45f) : Fade(face, 0.6f), 1.0f * c.scale);
+        }
+        cx += s * 2.0f + gap;
+    }
+}
 
 // The shop's tile (Shop B): its icon over its name, an upgrade's levels, its price; a shortcut's button in its corner.
 void DrawTile(const Canvas& c, const Layout& layout, const View& v, const ViewRow& row, Rect box) {
@@ -388,8 +478,11 @@ void DrawRow(const Canvas& c, const Layout& layout, const View& v, const ViewRow
     // only thicker, for its details.
     const bool owned = v.takeAll && !row.cell;
     const bool lit = row.selected && !owned;
+    // An ACHIEVEMENTS row: its metal, its tier's pips, NEW or PINNED (achievements_menus.h).
+    const bool achievement = !row.cell && (row.metal > 0 || !row.pips.empty());
     c.Slab(box, lit ? kGold : row.cell ? kCell : kRow, slant);
     c.SlabFrame(box, lit || owned ? kGold : kRowLine, slant, owned && row.selected ? 3.0f : 1.0f);
+    if (achievement && row.metal > 0) MetalSlab(c, row, box, lit);
     if (row.held > 0.0f) {
         // A row chosen by holding A (hold_press.h): its bar fills along the row's foot.
         const float from = box.left + slant * 0.5f + 6.0f, to = box.right - slant * 0.5f - 6.0f;
@@ -440,6 +533,9 @@ void DrawRow(const Canvas& c, const Layout& layout, const View& v, const ViewRow
         else
             StarBadge(c, row, box.left + tile, top, tile);
         box.left += tile + 12.0f;
+    } else if (achievement && row.metal > 0 && !row.icon.empty()) {
+        Medal(c, row, box.left, (box.top + box.bottom - iconSize) * 0.5f, iconSize);
+        box.left += iconSize + 9.0f;
     } else if (c.ItemOrIcon(row, box.left, (box.top + box.bottom - iconSize) * 0.5f, iconSize, color)) {
         box.left += iconSize + 9.0f;
     }
@@ -481,11 +577,30 @@ void DrawRow(const Canvas& c, const Layout& layout, const View& v, const ViewRow
             box.right -= detailWidth + 12.0f;
         }
     }
+    if (achievement && !row.badge.empty()) {
+        // An achievement's tag ("NEW", "PINNED") before its count.
+        const float size = std::max(10.0f, layout.detailSize * 0.6f), w = c.Width(row.badge, size) + 12.0f, hgt = size + 6.0f;
+        const Rect chip{box.right - w, (box.top + box.bottom - hgt) * 0.5f, box.right, (box.top + box.bottom + hgt) * 0.5f};
+        c.Fill(chip, lit ? kInk : row.badge == "NEW" ? kGold : kDust);
+        c.Centred(row.badge, chip, size, lit ? kGold : kInk);
+        box.right -= w + 10.0f;
+    }
     if (!row.level.empty() && box.Height() >= layout.rowSize + layout.detailSize * 0.7f) {
-        // A second small line under the name (a reward's kind).
+        // A second small line under the name (a reward's kind; an achievement's metal or tier, in that metal: its light once
+        // earned, dimmed before; CAREER's five tiers after it as pips).
         const float small = layout.detailSize * 0.66f, top = (box.top + box.bottom - layout.rowSize - small - 2.0f) * 0.5f;
         c.Line(row.label, {box.left, top, box.right, top + layout.rowSize}, layout.rowSize, color);
-        c.Line(row.level, {box.left, top + layout.rowSize + 2.0f, box.right, top + layout.rowSize + 2.0f + small}, small, kMuted);
+        const ImU32 levelColour = !achievement || row.metal <= 0 ? (lit && achievement ? kInk : kMuted)
+                                  : lit                          ? kInk
+                                  : row.cast                     ? MetalCol(row.metal, true)
+                                                                 : Fade(Mix2(kMuted, MetalCol(row.metal, false), 0.6f), 0.9f);
+        const Rect levelBox{box.left, top + layout.rowSize + 2.0f, box.right, top + layout.rowSize + 2.0f + small};
+        c.Line(row.level, levelBox, small, levelColour);
+        if (achievement && !row.pips.empty()) {
+            const float s = std::max(3.0f, small * 0.3f);
+            const float from = box.left + std::min(c.Width(row.level, small) + 10.0f, box.Width() * 0.6f);
+            TierPips(c, row, from, (levelBox.top + levelBox.bottom) * 0.5f, s, lit);
+        }
         return;
     }
     c.Line(row.label, box, layout.rowSize, color);
@@ -1725,10 +1840,14 @@ void DrawStats(const Canvas& c, const Layout& layout, const View& v) {
             const ViewRow& row = *groups[s].rows[t];
             const Rect r = box.tiles[t];
             const bool lit = row.selected;
-            c.Fill(r, lit ? Fade(kGold, 0.18f) : kRow);
-            c.Frame(r, lit ? kGold : kRowLine, lit ? 2.0f : 1.0f);
+            // A pinned achievement (achievements_menus.h ProfileTiles) in its metal: the tile warmed by it, its frame, the
+            // icon and the metal's name in it.
+            const bool cast = row.metal > 0 && row.cast;
+            const ImU32 face = cast ? MetalCol(row.metal, false) : kGold;
+            c.Fill(r, lit ? Fade(kGold, 0.18f) : cast ? Mix2(kRow, face, 0.18f) : kRow);
+            c.Frame(r, lit ? kGold : cast ? face : kRowLine, lit ? 2.0f : cast ? 1.5f : 1.0f);
             const float icon = std::min(22.0f, r.Height() * 0.3f);
-            c.Icon(row.icon, r.left + 6.0f, r.top + 6.0f, icon, lit ? kGold : kDust);
+            c.Icon(row.icon, r.left + 6.0f, r.top + 6.0f, icon, cast ? MetalCol(row.metal, true) : lit ? kGold : kDust);
             // The number as big as the tile allows (the caption keeps its line under it).
             const std::string number = row.tileNumber.empty() ? row.label : row.tileNumber;
             const Rect numberBox{r.left + 8.0f, r.top + 4.0f, r.right - 8.0f, r.bottom - caption - 10.0f};
@@ -1737,7 +1856,8 @@ void DrawStats(const Canvas& c, const Layout& layout, const View& v) {
             while (size > 14.0f && font->CalcTextSizeA(size, FLT_MAX, 0, number.c_str()).x > numberBox.Width()) size -= 2.0f;
             const float w = font->CalcTextSizeA(size, FLT_MAX, 0, number.c_str()).x;
             const float left = (numberBox.left + numberBox.right - w) * 0.5f;
-            c.Title(number, {left, numberBox.top, left + w + 1.0f, numberBox.bottom}, size, lit ? kGold : kPaper);
+            c.Title(number, {left, numberBox.top, left + w + 1.0f, numberBox.bottom}, size,
+                    cast ? MetalCol(row.metal, true) : lit ? kGold : kPaper);
             c.Centred(row.tileCaption, {r.left + 6.0f, r.bottom - caption - 8.0f, r.right - 6.0f, r.bottom - 4.0f}, caption,
                       lit ? kPaper : kMuted);
         }

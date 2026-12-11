@@ -130,6 +130,9 @@ struct ViewRow {
     std::string badge;
     std::string ascension;       // nativemenu::Item's: a portrait tile's Ascension badge ("A3")
     std::uint32_t tint = 0;      // nativemenu::Item's: a SHOP tile's icon colour (0xAARRGGBB; 0 white)
+    int metal = 0;               // nativemenu::Item's: an ACHIEVEMENTS row's metal (1 bronze .. 4 platinum), cast when earned
+    bool cast = false;
+    std::vector<int> pips;       // nativemenu::Item's: CAREER's tiers, each its metal, negative while not earned
     bool stepper = false;        // nativemenu::Item's: left and right change the row's value
     std::string value;           // nativemenu::Item's: the value between the arrows ("◀ LARGE ▶")
     bool valueAtStart = false;
