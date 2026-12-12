@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-12T01:28:44+01:00",
+ "updated": "2026-12-12T13:24:55+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -7534,9 +7534,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 47,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-11T09:33:26+01:00",
-   "updated": "2026-12-12T01:28:44+01:00",
+   "updated": "2026-12-12T13:24:55+01:00",
    "history": [
     {
      "at": "2026-12-11T09:33:26+01:00",
@@ -7585,14 +7585,27 @@
      "by": "claude",
      "stage": "building",
      "text": "The game side is built and its tests pass: the FINISHES tab with rarity borders, NEW drops, February's drop locked, X pins a goal (its bar on the tile and the run's end), the WARDROBE wears one finish a gun, developer mode wears any finish on this PC; each finish painted from your own uWpNN.arc and put on your gun and your partner's copy (the lobby wire's f=). Now: a second read of the diff, then the gate, then installing"
+    },
+    {
+     "at": "2026-12-12T13:24:50+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Built, tested (both trees through the gate) and installed: test DLL E9B14FC6 on this PC (developer mode) and desktop-rjc1qut; the Deck was offline. The server side (steep prices, tiered contracts, the finish items and their two drops, the earned Uroboros M92F, Winter missions x4) is written and tested but not live yet. In game: the SHOP's FINISHES tab with rarity borders, NEW, February's drop locked FROM 1 FEB, X pins a goal (bar on the tile and at the run's end), X gives inside Y's try-on, the WARDROBE wears one finish a gun; each finish painted from your own uWpNN.arc and put on your gun and",
+     "commit": "dee9191"
+    },
+    {
+     "at": "2026-12-12T13:24:55+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Needs you: May I roll the season server out? It changes the live server testers use: three migrations (20261210160000 achievements, which the live server still lacks; 20261211100000 season rework; 20261211100100 the new catalogue), the season, submit and season-desk functions deployed (they carry the achievements parts too), then season_restart_test(1): as you decided, the test season's balances go back to 0 with the new prices. 0.3.7e and 0.3.7f keep earning. Until then the SHOP shows the old prices and finishes can only be tried on this PC through developer mode. Say yes and I roll it out (o"
     }
    ],
-   "progress": "The game side is built and its tests pass: the FINISHES tab with rarity borders, NEW drops, February's drop locked, X pins a goal (its bar on the tile and the run's end), the WARDROBE wears one finish a gun, developer mode wears any finish on this PC; each finish painted from your own uWpNN.arc and put on your gun and your partner's copy (the lobby wire's f=). Now: a second read of the diff, then the gate, then installing",
+   "progress": "Built, tested (both trees through the gate) and installed: test DLL E9B14FC6 on this PC (developer mode) and desktop-rjc1qut; the Deck was offline. The server side (steep prices, tiered contracts, the finish items and their two drops, the earned Uroboros M92F, Winter missions x4) is written and tested but not live yet. In game: the SHOP's FINISHES tab with rarity borders, NEW, February's drop locked FROM 1 FEB, X pins a goal (bar on the tile and at the run's end), X gives inside Y's try-on, the WARDROBE wears one finish a gun; each finish painted from your own uWpNN.arc and put on your gun and",
    "workshop": {
     "url": "https://claude.ai/artifact/J4p9zLjrKtm5DHpriR4p6h",
     "title": "Season Shop Rework"
    },
-   "waiting": "",
+   "waiting": "May I roll the season server out? It changes the live server testers use: three migrations (20261210160000 achievements, which the live server still lacks; 20261211100000 season rework; 20261211100100 the new catalogue), the season, submit and season-desk functions deployed (they carry the achievements parts too), then season_restart_test(1): as you decided, the test season's balances go back to 0 with the new prices. 0.3.7e and 0.3.7f keep earning. Until then the SHOP shows the old prices and finishes can only be tried on this PC through developer mode. Say yes and I roll it out (or tell me t",
    "decisions": [
     "Prices: the steep ladder (badge 600,000, colour 1.2M, title 2.5M, plate 6M, gun finish 8M, hat 12M, animated plate 25M, gold gun 32M, summit 100M); runs still pay their score 1 to 1",
     "Contracts: easy 250,000, medium 750,000, hard 2,000,000 a week; no goal a Short run meets by itself",
@@ -7606,6 +7619,46 @@
     "One gun, one finish (Gold L.Hawk is one item)",
     "Finishes ship once your partner sees them online, tested with both PCs",
     "Hats: our own models made in Blender, a bought hat fits every character; first set beanie, BSAA beret, bandana; Santa hat, cowboy hat, hard hat later"
+   ],
+   "checks": [
+    {
+     "text": "This PC: SHOP > WARDROBE: 17 GUN FINISH rows marked DEV, each tile the gun's own picture painted (gold, chrome, dark Night Ops, white-grey Arctic camo, black with red Uroboros veins)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "This PC: A on GOLD M92F says WEARING; start a run: your M92F is gold from the first arena; A on CHROME M92F swaps it (one finish a gun), A again takes it off",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "This PC: wear a knife finish (e.g. GOLD KNIFE): the knife in your hands has it in the next arena",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Online: this PC hosts with Gold M92F worn, desktop-rjc1qut joins (both have E9B14FC6): on desktop-rjc1qut's screen the host's M92F is gold too",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "After the server's rollout, on a normal package: a FINISHES tab after SEASON, tiles framed in rarity colours, NEW on December's items, the L.Hawk and AK-74 locked FROM 1 FEB",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "After the rollout: X on a tile pins it (GOAL chip, an olive bar along its foot; X again unpins); finish a run: the run's end shows GOAL: <ITEM> 2.4M OF 32M with its bar",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "After the rollout: Y on a finish tile shows its picture large; X inside that try-on gives it to your last partner (pressed twice)",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "dee9191"
    ]
   },
   {
