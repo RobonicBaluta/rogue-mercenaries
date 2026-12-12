@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-11T10:30:27+01:00",
+ "updated": "2026-12-12T01:11:02+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -5481,7 +5481,7 @@
    "rank": 28,
    "stage": "testing",
    "created": "2026-12-09T23:46:10+01:00",
-   "updated": "2026-12-10T10:30:12+01:00",
+   "updated": "2026-12-12T01:11:02+01:00",
    "history": [
     {
      "at": "2026-12-09T23:46:10+01:00",
@@ -5544,9 +5544,16 @@
      "stage": "testing",
      "text": "In 0.3.7e",
      "version": "0.3.7e"
+    },
+    {
+     "at": "2026-12-12T01:11:02+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Fixed 4a93374 from the 2026-12-11 tester logs (lobby 109775242811508516): with the PC's player down at the end of arena 3, the Deck held the PC's end back, both games stalled 35 s and the run stopped before arena 4 (so the arena-4 check could not be reached). The guest now passes the host's end once the travel is armed; a match with no setup is waited out; the Deck's lobby data goes again once Steam's entry lands. Test DLL CC146E33 on this PC, the Deck and desktop-rjc1qut. Try: let one player stay down to the end of an arena, the other clears it, both vote: the next arena loads on both.",
+     "commit": "4a93374"
     }
    ],
-   "progress": "In 0.3.7e",
+   "progress": "Fixed 4a93374 from the 2026-12-11 tester logs (lobby 109775242811508516): with the PC's player down at the end of arena 3, the Deck held the PC's end back, both games stalled 35 s and the run stopped before arena 4 (so the arena-4 check could not be reached). The guest now passes the host's end once the travel is armed; a match with no setup is waited out; the Deck's lobby data goes again once Steam's entry lands. Test DLL CC146E33 on this PC, the Deck and desktop-rjc1qut. Try: let one player stay down to the end of an arena, the other clears it, both vote: the next arena loads on both.",
    "workshop": {
     "url": "https://claude.ai/artifact/EWSknhyfJGPr7racsFwfMZ",
     "title": "Online: The Next Level"
@@ -5599,7 +5606,8 @@
     }
    ],
    "commits": [
-    "05ac594"
+    "05ac594",
+    "4a93374"
    ],
    "version": "0.3.7e"
   },
