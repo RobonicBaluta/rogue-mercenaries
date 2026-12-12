@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-12T23:29:14+01:00",
+ "updated": "2026-12-12T23:30:18+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -7583,7 +7583,7 @@
    "rank": 47,
    "stage": "building",
    "created": "2026-12-11T09:33:26+01:00",
-   "updated": "2026-12-12T23:29:14+01:00",
+   "updated": "2026-12-12T23:30:18+01:00",
    "history": [
     {
      "at": "2026-12-11T09:33:26+01:00",
@@ -7663,6 +7663,12 @@
      "by": "claude",
      "stage": "building",
      "text": "Your change recorded: the rollout keeps every balance. The reset is gone from the migration (it was never live) and a new server test proves the three migrations leave every balance, item and look as they are"
+    },
+    {
+     "at": "2026-12-12T23:30:18+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Needs you: I can't apply the migrations from this desk chat: Supabase asks you to confirm them, and this chat cancels that prompt in 0.1 s before you see it, so nothing ran and the live server is unchanged. Done meanwhile (7e8402e): the reset is gone from the migration, and a new server test proves the three migrations keep every balance, item and look. Two ways on: (1) on this PC open a terminal, run: cd G:\\Projects\\re5mod ; claude then say \"roll out the season server for seasonal-shop, no reset\" and click Allow on Supabase's prompts (the plan and the balances to check are in its memory); or "
     }
    ],
    "progress": "Your change recorded: the rollout keeps every balance. The reset is gone from the migration (it was never live) and a new server test proves the three migrations leave every balance, item and look as they are",
@@ -7670,7 +7676,7 @@
     "url": "https://claude.ai/artifact/J4p9zLjrKtm5DHpriR4p6h",
     "title": "Season Shop Rework"
    },
-   "waiting": "",
+   "waiting": "I can't apply the migrations from this desk chat: Supabase asks you to confirm them, and this chat cancels that prompt in 0.1 s before you see it, so nothing ran and the live server is unchanged. Done meanwhile (7e8402e): the reset is gone from the migration, and a new server test proves the three migrations keep every balance, item and look. Two ways on: (1) on this PC open a terminal, run: cd G:\\Projects\\re5mod ; claude then say \"roll out the season server for seasonal-shop, no reset\" and click Allow on Supabase's prompts (the plan and the balances to check are in its memory); or (2) paste t",
    "decisions": [
     "Prices: the steep ladder (badge 600,000, colour 1.2M, title 2.5M, plate 6M, gun finish 8M, hat 12M, animated plate 25M, gold gun 32M, summit 100M); runs still pay their score 1 to 1",
     "Contracts: easy 250,000, medium 750,000, hard 2,000,000 a week; no goal a Short run meets by itself",
