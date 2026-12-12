@@ -14252,6 +14252,27 @@ std::unordered_map<std::uintptr_t, StuckTrack> g_stuckTracks;
 TrapSpots g_trapSpots;
 constexpr double kSameFloor = 250.0;   // 2.5 m: the player's floor
 
+// Where the director last put each of its enemies this match (spawned, or moved by the rescues below): the grab log
+// (DriveGrabWatch) says how the one holding a player came to be there.
+struct UnitPlaced {
+    double at = 0.0;
+    float pos[3] = {};
+    const char* how = "";
+};
+std::unordered_map<std::uintptr_t, UnitPlaced> g_unitPlaced;
+int g_unitPlacedGeneration = -1;
+void NotePlaced(std::uintptr_t unit, const float pos[3], double now, const char* how) {
+    if (g_unitPlacedGeneration != g->matchGeneration) {
+        g_unitPlacedGeneration = g->matchGeneration;
+        g_unitPlaced.clear();
+    }
+    if (g_unitPlaced.size() > 512) g_unitPlaced.clear();  // a long arena's dead: their addresses may be new units' now
+    UnitPlaced& p = g_unitPlaced[unit];
+    p.at = now;
+    std::copy(pos, pos + 3, p.pos);
+    p.how = how;
+}
+
 bool NearTrap(const std::array<double, 3>& p) { return g_trapSpots.Near(p); }
 
 void NoteTrap(const float pos[3], const std::string& cls) {
@@ -14510,6 +14531,7 @@ void RescueStuckEnemies(double now, const std::optional<std::array<double, 3>>& 
         }
         const float dest[3] = {static_cast<float>((*to)[0]), static_cast<float>((*to)[1]), static_cast<float>((*to)[2])};
         const int copies = engine::WarpUnit(unit, dest);
+        if (copies > 0) NotePlaced(unit, dest, now, stuck ? "moved (stuck)" : lost ? "moved (the last one, pulled)" : "moved (one of the last)");
         Rescue(lost ? safetynets::Net::LastEnemy : safetynets::Net::StuckEnemy, now,
                Fmt("%s %s %.0f s at %.0f %.0f %.0f, %.0f m from the player; moved to %.0f %.0f %.0f (%d copies)",
                    engine::ClassName(unit).c_str(), stuck ? "stuck" : lost ? "the last one, not being hurt" : "one of the last, quiet",
@@ -16144,6 +16166,7 @@ void DriveDirector(double now) {
         }
         std::string id = "dir_" + std::to_string(r.ticket);
         g->directorUnits[unit] = id;
+        NotePlaced(unit, pos, now, "spawned");
         // A fast kill can remove the unit from the game's enemy list before DetectEnemyDeaths
         // gets its first live snapshot. Seed its record while the successful spawn is still here.
         if (const auto hp = engine::ReadHp(unit); hp && hp->hp > 0) {
@@ -27641,6 +27664,121 @@ constexpr GrabFamily kGrabFamilies[] = {
 };
 std::uintptr_t g_grabBroken = 0;  // the hold action handled last (one try per grab)
 
+// ---- Grab log (Discord "The Very Sexy, Very Handsome, Very Invisible Reaper", 2026-12-12) ----------------------------
+// A tester's screenshot showed Piers lifted in a Reaper's death grab with no Reaper on screen, the ENEMY LEFT marker 3 m
+// off into the wall corner, and the mod logged nothing of grabs. The Reaper's grab, read 2026-12-12 (static): its
+// cEm34ActAtkCatch (start 0x008A5CD0) puts the player in uEm34::cEm34ActAtkDeath_PL (start 0x008A6670: the player lifted,
+// the camera moved); in Mercenaries its update (0x008A3900) asks for the death event (0x0076D9F0) and the hold's update
+// (0x008A1330) kills him past a frame of its motion (0x00B7A120: health 0 through vtable +0x10C and the death mark, no
+// SubHp, so no cheat death) and never lets go after. Each grab of a human player is now logged as it starts: the hold,
+// its grabber (class, action, health), how far and how high, a wall between them or not, the grabber in a game camera's
+// view or not, and the director's last placing of it (spawned or moved, how long ago, from where); once if it lasts
+// kGrabLongSeconds with the player still standing; and as it ends: how long, the player's action, health and death mark,
+// the grabber's action and health. At most kGrabLogs lines a match.
+constexpr double kGrabLongSeconds = 6.0;
+constexpr int kGrabLogs = 24;
+struct GrabWatch {
+    std::uintptr_t action = 0, grabber = 0;
+    std::string hold, grabberClass;
+    double since = 0.0;
+    bool longNoted = false;
+};
+std::map<std::uintptr_t, GrabWatch> g_grabWatch;  // player -> the hold he is in
+int g_grabWatchGeneration = -1, g_grabLogs = 0;
+
+// The enemy a hold action keeps: the first word of it (past its owner at +0x8) that is a unit of the game's enemy list
+// (cEm10's and cEm20's at +0xC, cEm0b's and the Reaper's at +0x24).
+std::uintptr_t HoldGrabber(std::uintptr_t action, std::uintptr_t player) {
+    const auto enemies = engine::ReadEnemyStates();
+    for (std::size_t at = 0x0C; at <= 0x40; at += 4) {
+        const auto word = ReadOr<std::uintptr_t>(action + at, 0);
+        if (word < 0x10000 || word == player) continue;
+        for (const engine::EnemyState& e : enemies) {
+            if (e.object == word) return word;
+        }
+    }
+    return 0;
+}
+
+std::string GrabberLook(std::uintptr_t player, std::uintptr_t grabber, double now) {
+    if (!grabber) return "no grabber found among the enemies";
+    float me[3], it[3];
+    UnitPosition(player, me);
+    UnitPosition(grabber, it);
+    const float dx = it[0] - me[0], dz = it[2] - me[2];
+    const float from[3] = {me[0], me[1] + kBodyHeight, me[2]};
+    const float to[3] = {it[0], it[1] + kBodyHeight, it[2]};
+    const auto cast = engine::CastSegment(from, to);
+    const std::string wall = !cast ? "no query" : cast->Blocked() ? Fmt("yes (flags %X)", cast->flags) : "no";
+    bool inView = false;
+    for (const auto& v : engine::ReadCameraViews()) inView = inView || InCameraView(v, to);
+    const auto hp = engine::ReadHp(grabber);
+    std::string placed = "not placed by the director";
+    if (g_unitPlacedGeneration == g->matchGeneration) {
+        if (const auto p = g_unitPlaced.find(grabber); p != g_unitPlaced.end()) {
+            const float px = p->second.pos[0] - it[0], pz = p->second.pos[2] - it[2];
+            placed = Fmt("the director %s it %.1f s ago at %.0f %.0f %.0f (%.1f m from where it stands)", p->second.how, now - p->second.at,
+                         p->second.pos[0], p->second.pos[1], p->second.pos[2], std::sqrt(px * px + pz * pz) / 100.0f);
+        }
+    }
+    return Fmt("%s %08X (%s, hp %d/%d) at %.0f %.0f %.0f, %.1f m away, %.1f m above; a wall between: %s; in the camera's view: %s; %s",
+               engine::ClassName(grabber).c_str(), static_cast<unsigned>(grabber), engine::CurrentActionName(grabber).c_str(), hp ? hp->hp : -1,
+               hp ? hp->max : -1, it[0], it[1], it[2], std::sqrt(dx * dx + dz * dz) / 100.0f, (it[1] - me[1]) / 100.0f,
+               wall.c_str(), inView ? "yes" : "no",
+               placed.c_str());
+}
+
+void DriveGrabWatch(double now) {
+    if (g_grabWatchGeneration != g->matchGeneration) {
+        g_grabWatchGeneration = g->matchGeneration;
+        g_grabWatch.clear();
+        g_grabLogs = 0;
+    }
+    const auto local = engine::LocalPlayer();
+    if (!local || !g->match.inMatch) return;
+    const auto action = ReadOr<std::uintptr_t>(local + re5::off::kPlayerAction, 0);
+    const std::string name = action ? engine::ClassName(action) : std::string();
+    const bool hold = name.size() > 3 && name.compare(name.size() - 3, 3, "_PL") == 0;
+    const int player = (g->run->HasActiveRun() ? g->run->ActiveSeat() : 0) + 1;
+    const auto hp = engine::ReadHp(local);
+    const bool marked = (ReadOr<std::uint32_t>(local + re5::off::kPlayerActionFlags, 0) & re5::off::kPlayerDeathMark) != 0;
+    const auto it = g_grabWatch.find(local);
+    if (it != g_grabWatch.end() && (!hold || action != it->second.action)) {
+        const GrabWatch& w = it->second;
+        if (g_grabLogs++ < kGrabLogs) {
+            const auto ghp = w.grabber ? engine::ReadHp(w.grabber) : std::nullopt;
+            RM_LOGI("grab: player %d out of %s after %.1f s: now %s, hp %d/%d, death mark %d; %s %s, hp %d", player, w.hold.c_str(), now - w.since,
+                    name.empty() ? "no action" : name.c_str(), hp ? hp->hp : -1, hp ? hp->max : -1, marked ? 1 : 0,
+                    w.grabberClass.empty() ? "no grabber" : w.grabberClass.c_str(), ghp ? engine::CurrentActionName(w.grabber).c_str() : "gone",
+                    ghp ? ghp->hp : -1);
+        }
+        g_grabWatch.erase(it);
+    }
+    if (!hold) return;
+    auto [w, fresh] = g_grabWatch.try_emplace(local);
+    if (fresh) {
+        w->second.action = action;
+        w->second.hold = name;
+        w->second.since = now;
+        w->second.grabber = HoldGrabber(action, local);
+        w->second.grabberClass = w->second.grabber ? engine::ClassName(w->second.grabber) : std::string();
+        if (g_grabLogs++ < kGrabLogs) {
+            RM_LOGI("grab: player %d (hp %d/%d) held in %s by %s; %d enemies left", player, hp ? hp->hp : -1, hp ? hp->max : -1, name.c_str(),
+                    GrabberLook(local, w->second.grabber, now).c_str(), g->run->HasActiveRun() ? g->run->RemainingEnemies() : -1);
+        }
+        return;
+    }
+    if (!w->second.longNoted && now - w->second.since >= kGrabLongSeconds && hp && hp->hp > 0 && !marked) {
+        w->second.longNoted = true;
+        if (g_grabLogs++ < kGrabLogs) {
+            const auto body = engine::ReadBodyMotion(local);
+            RM_LOGI("grab: player %d still held %.0f s in %s, standing (hp %d/%d), his motion %X frame %.0f of %.0f; by %s", player,
+                    now - w->second.since, name.c_str(), hp->hp, hp->max, body ? body->id : 0xFFFF, body ? body->frame : -1.0f,
+                    body ? body->frames : -1.0f, GrabberLook(local, w->second.grabber, now).c_str());
+        }
+    }
+}
+
 // The grabber's first reaction of `f` that starts ("" when none did).
 std::string StartGrabberReaction(std::uintptr_t grabber, const GrabFamily& f) {
     for (const char* cls : f.reactions) {
@@ -32771,6 +32909,7 @@ private:
             WithSpecialsRun([&] { DriveArrows(now); }, true);   // Krauser's (skins round 1), online too (2026-11-30)
             DriveGuestRounds();  // a guest's headshot rounds back from the host (M11b B3)
             DriveGrabBreak(now);
+            DriveGrabWatch(now);  // the grab log (Discord "Very Invisible Reaper", 2026-12-12)
             DriveJumpDown(now);
             WatchEquippedWeapon(now);
             ApplyMoveSpeed();
