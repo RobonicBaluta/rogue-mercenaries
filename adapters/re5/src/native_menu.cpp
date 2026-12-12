@@ -918,8 +918,25 @@ bool ModMenuFrame(std::uintptr_t self, bool readInput) {
             const int row = ModRowUnderPointer(mouse, std::min(n, kMaxRows));
             if (row >= 0) over = level->offset + row;
         }
+        // The SHOP's shelf: a click on a tab or a filter opens it (Model::Press "TAB:<n>", "FILTER:<n>"); the wheel goes a line
+        // of squares at a time.
+        std::string chipClick;
+        if (showPanel && g_screen.shop && mouse.leftPresses > 0) {
+            std::lock_guard lock(g_titleViewMutex);
+            if (g_titleViewReady && mouse.valid) chipClick = matchui::ShopChipAt(g_titleView, mouse.x, mouse.y);
+        }
         if (mouse.moved && over >= 0) MoveCursor(self, *level, over);
-        if (mouse.wheelSteps != 0 && n > 0) MoveCursor(self, *level, std::clamp(level->cursor - mouse.wheelSteps, 0, n - 1));
+        if (mouse.wheelSteps != 0 && n > 0) {
+            if (showPanel && g_screen.shop) {
+                int at = level->cursor;
+                const auto s = shoplayout::Make(intermissionlayout::Make(false, matchui::MenuTextSize(), false), matchui::MenuTextSize(), false, *g_screen.shop);
+                for (int i = 0; i < std::abs(mouse.wheelSteps); ++i)
+                    at = shoplayout::Step(s, at, mouse.wheelSteps > 0 ? intermissionnav::Direction::Up : intermissionnav::Direction::Down);
+                if (at != level->cursor) MoveCursor(self, *level, at);
+            } else {
+                MoveCursor(self, *level, std::clamp(level->cursor - mouse.wheelSteps, 0, n - 1));
+            }
+        }
         const bool click = mouse.leftPresses > 0 && over >= 0;
         // A click on a value row's arrow steps its value (value_rows.h); anywhere else on the row is its A.
         int clickStep = 0;
@@ -943,10 +960,26 @@ bool ModMenuFrame(std::uintptr_t self, bool readInput) {
             const int padUser = PrimaryPadUser();
             unsigned raw = padUser >= 0 && padUser <= 3 ? (RawXInputButtonsOf(padUser) & 0xC3B0u) : 0u;
             if (padUser >= 0 && padUser <= 3 && RawXInputLeftTriggerOf(padUser) > 128) raw |= 0x10000u;
-            if (!typing) raw |= matchui::KeyboardShortcutBits() & 0xC320u;
+            // RT, and the keyboard's Z and C for LT and RT: the SHOP shelf's filters (the Shop Rework, 2026-12-12).
+            const bool shelf = showPanel && g_screen.shop != nullptr;
+            // The shelf's from any pad: split screen's player 2 opens their own SHOP (WHICH PLAYER) with theirs.
+            for (int user = 0; shelf && user < 4; ++user) {
+                raw |= RawXInputButtonsOf(user) & 0xC300u;
+                if (RawXInputLeftTriggerOf(user) > 128) raw |= 0x10000u;
+                if (RawXInputRightTriggerOf(user) > 128) raw |= 0x20000u;
+            }
+            if (!typing) raw |= matchui::KeyboardShortcutBits() & (shelf ? 0x3C320u : 0xC320u);
             const unsigned pressed = raw & ~g_lastTabButtons;
             g_lastTabButtons = raw;
-            if ((pressed & 0x0300u) && n > 0) {
+            if (shelf) {
+                // The shelf's LB and RB change its tab, LT and RT its filter (the model's: its tabs are not the items').
+                if (!g_buttonLatch) {
+                    if (pressed & 0x0100u) press = "LB";
+                    else if (pressed & 0x0200u) press = "RB";
+                    else if (pressed & 0x20000u) press = "RT";
+                }
+                if (!chipClick.empty() && !g_buttonLatch) press = chipClick;
+            } else if ((pressed & 0x0300u) && n > 0) {
                 const int to = intermissionnav::CategoryJump(g_screen, level->cursor, (pressed & 0x0200u) != 0);
                 if (to >= 0 && to != level->cursor) MoveCursor(self, *level, to);
             }
@@ -983,7 +1016,7 @@ bool ModMenuFrame(std::uintptr_t self, bool readInput) {
                     else if (d.outcome != Outcome::Stay) pressedDecision = d;
                 }
             }
-            if (!press.empty() && (n > 0 || press == "VIEW") && !g_buttonLatch) {
+            if (!press.empty() && (n > 0 || press == "VIEW" || g_screen.shop) && !g_buttonLatch) {
                 // A screen that uses the button takes the press (START may also be the game's decide); others keep it.
                 const Decision d = model->Press(level->id, press, level->cursor);
                 if (d.outcome != Outcome::Stay) {
@@ -1138,7 +1171,8 @@ bool ModMenuFrame(std::uintptr_t self, bool readInput) {
         } else if (n > 0 && !(showPanel && g_screen.runEnd.id != 0)) {  // the run's end: no cursor to move (A, Y, X)
             const int before = level->cursor;
             // The portrait tiles go four ways (the user's design, 2026-11-30); the lists the game's way.
-            const int after = showPanel && g_screen.music ? matchui::StepMusic(matchui::PrimaryMenuButtons(), before, n)
+            const int after = showPanel && g_screen.shop  ? matchui::StepShop(matchui::PrimaryMenuButtons(), before, *g_screen.shop, matchui::MenuTextSize())
+                              : showPanel && g_screen.music ? matchui::StepMusic(matchui::PrimaryMenuButtons(), before, n)
                               : showPanel && g_screen.portraits
                                   ? matchui::StepPortraits(matchui::PrimaryMenuButtons(), before, n, matchui::MenuTextSize())
                               : showPanel && g_screen.nameKeys ? (typedNow ? before

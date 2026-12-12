@@ -7,6 +7,7 @@
 #include "match_ui.h"
 #include "music_layout.h"
 #include "run_map_layout.h"
+#include "shop_layout.h"
 #include <utility>
 
 namespace rmre5::matchui {
@@ -49,6 +50,7 @@ inline View MenuView(const nativemenu::Screen& screen, int cursor, int& offset, 
     view.music = screen.music;
     view.browse = screen.browse;
     view.season = screen.season;
+    view.shop = screen.shop;
     view.steamLink = screen.steamLink;
     view.confirm = screen.confirm;
     view.stats = screen.stats;
@@ -69,7 +71,10 @@ inline View MenuView(const nativemenu::Screen& screen, int cursor, int& offset, 
     auto layout = intermissionlayout::Make(compact, view.textSize, view.grid > 0, view.gridColumns, !view.categories.empty());
     // A style stage's roulette takes the top of the list's room.
     if (view.roulette.id != 0) layout = intermissionlayout::BelowRoulette(layout, intermissionlayout::RouletteBand(compact));
-    if (view.music) {
+    if (view.shop) {
+        // The SHOP's shelf: `offset` is the first line of squares shown.
+        offset = shoplayout::FirstLine(offset, cursor, shoplayout::Make(layout, view.textSize, compact, *view.shop));
+    } else if (view.music) {
         // The MUSIC screen's covers: `offset` is the first row shown.
         offset = musiclayout::FirstRow(offset, cursor, musiclayout::Make(layout, view.textSize, view.totalItems, compact));
     } else if (view.splitPick) {
@@ -119,7 +124,7 @@ inline View MenuView(const nativemenu::Screen& screen, int cursor, int& offset, 
         row.tileSection = item.tileSection;
         view.rows.push_back(std::move(row));
     };
-    if (view.portraits || view.music || view.splitPick) {
+    if (view.portraits || view.music || view.splitPick || view.shop) {
         for (int i = 0; i < view.totalItems; ++i) add(i);  // every tile; the drawer shows the rows from firstListed
         return view;
     }
@@ -269,6 +274,15 @@ inline const ViewRow* MenuRowAt(const View& view, float x, float y) {
         }
         return nullptr;
     }
+    if (view.shop) {
+        const auto s = shoplayout::Make(layout, view.textSize, view.compact, *view.shop);
+        if (view.shop->inspect && s.grid.Contains(x, y)) return nullptr;  // Y's closer look covers the squares
+        const int at = shoplayout::ItemAt(s, view.firstListed, x, y);
+        for (const ViewRow& row : view.rows) {
+            if (row.index == at) return &row;
+        }
+        return nullptr;
+    }
     if (view.music) {
         const auto shelf = musiclayout::Make(layout, view.textSize, view.totalItems, view.compact);
         for (const ViewRow& row : view.rows) {
@@ -315,14 +329,14 @@ inline int SplitRouteHit(const View& view, const nativemenu::Screen& current, fl
 // screen's owner tag is its live count ("3 OF 4 ON"), not a player: switching a cover keeps it still too (the user,
 // 2026-12-08: "when I select an album it does the refresh animation, it shouldn't do that").
 inline std::string MotionKey(const View& view) {
-    return (view.motion.empty() ? view.header : view.motion) + "|" + (view.music ? std::string() : view.owner) + "|" +
+    return (view.motion.empty() ? view.header : view.motion) + "|" + (view.music || view.shop ? std::string() : view.owner) + "|" +
            std::to_string(static_cast<int>(view.panel));
 }
 
 // A click on a value row's arrows (value_rows.h): -1 the left one, +1 the right one, 0 elsewhere (the row's A).
 inline int ValueStepAt(const View& view, float x, float y) {
     const auto* row = MenuRowAt(view, x, y);
-    if (!row || !row->stepper || row->value.empty() || row->cell || view.portraits || view.music || view.board ||
+    if (!row || !row->stepper || row->value.empty() || row->cell || view.portraits || view.music || view.shop || view.board ||
         view.nameKeys || view.welcome || !view.lobby.cards.empty() || !view.map.layers.empty())
         return 0;
     auto layout = intermissionlayout::Make(view.compact, view.textSize, view.grid > 0, view.gridColumns, !view.categories.empty());
@@ -331,6 +345,18 @@ inline int ValueStepAt(const View& view, float x, float y) {
     if (arrows.left.Contains(x, y)) return -1;
     if (arrows.right.Contains(x, y)) return 1;
     return 0;
+}
+
+// The SHOP shelf's tab or filter chip under the pointer: "TAB:<n>" or "FILTER:<n>" (Model::Press); Y's closer look clicked:
+// "Y" (it closes); "" none.
+inline std::string ShopChipAt(const View& view, float x, float y) {
+    if (!view.shop) return {};
+    auto layout = intermissionlayout::Make(view.compact, view.textSize, view.grid > 0, view.gridColumns, !view.categories.empty());
+    const auto s = shoplayout::Make(layout, view.textSize, view.compact, *view.shop);
+    if (view.shop->inspect && s.grid.Contains(x, y)) return "Y";
+    if (const int tab = shoplayout::TabAt(s, static_cast<int>(view.shop->tabs.size()), x, y); tab >= 0) return "TAB:" + std::to_string(tab);
+    if (const int filter = shoplayout::FilterAt(s, *view.shop, x, y); filter >= 0) return "FILTER:" + std::to_string(filter);
+    return {};
 }
 
 inline int MenuHit(const View& view, float x, float y) {

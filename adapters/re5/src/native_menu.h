@@ -217,6 +217,10 @@ struct RunEnd {
     // the share saved, 0..1 ("" none).
     std::string goal;
     float goalShare = 0.0f;
+    // The SHOP's Credits goal (the Shop Rework's quick pick, 2026-12-12: "X pins a Credits item as your goal ... its bar
+    // filling after each run"): "GOAL: LIGHTNING HAWK  320 OF 500 CREDITS" ("" none).
+    std::string creditGoal;
+    float creditGoalShare = 0.0f;
 };
 
 // A SKINS tile's move (the Wesker rework canvas, 2026-11-30: "his moves under the build"): its icon, name, what it does,
@@ -583,6 +587,63 @@ struct SeasonShop {
     std::vector<bool> pins;
 };
 
+// The main menu's SHOP as a shelf (the user's Shop Rework answers, 2026-12-12, https://claude.ai/artifact/RPmTYhFtrwWwStV427UU3G:
+// "Tabs looks a way better way to get them, see them and equip them ... little squares and tabs that show data"): five tabs
+// (GUNS, PERKS, MUSIC, SEASON, WARDROBE) with how many of each the player owns, the tab's filters (LT and RT), its squares four
+// across with a line of data each, the cursor's item large at the right, and across the top the strip of what the player has
+// on. The screen's first `strip.size()` items are the strip's slots; the items after them are the squares, in order.
+struct ShopShelf {
+    struct Tab {
+        std::string name;          // "PERKS"
+        int owned = 0, total = 0;  // "23/59" (total 0: no count)
+        bool fresh = false;        // something in it is NEW
+    };
+    struct Filter {
+        std::string name;   // "STYLE", a character's "CHRIS"
+        int portrait = -1;  // a character's face on the chip (-1: its name)
+    };
+    // A number in the panel: "DAMAGE", "150", its bar (0..1; -1 none).
+    struct Fact {
+        std::string label, value;
+        float bar = -1.0f;
+    };
+    struct Square {
+        std::string line;                                // its data line: "HANDGUN", "STYLE", "12 SONGS", "PLATE"
+        std::array<float, 3> bars{-1.0f, -1.0f, -1.0f};  // a gun's damage, rounds and fire rate (0..1; -1 none)
+        int face = -1;                                   // a perk's character's face in its corner (-1 none)
+        std::string chip;                                // "EQUIPPED", "NEW", "OWNED" ("" none)
+        bool dim = false;                                // another character's perk
+        bool afford = true;                              // its price can be paid now (else dim, the price red)
+        std::string price;                               // "500 CREDITS", "1,500,000 BOUNTY" ("" none: owned, or a contract)
+        std::string section;                             // a header above it, starting a new row ("" none)
+        int sectionFace = -1;                            // the header's face
+        std::uint32_t rarity = 0;                        // its border (0xRRGGBB; 0 none)
+        float goal = -1.0f;                              // the pinned goal's share saved (0..1; -1 not the goal)
+        std::string who;                                 // the panel's line under its name: "Chris Redfield's STYLE perk"
+        std::vector<Fact> facts;                         // the panel's numbers (a gun's at stock)
+        std::vector<Fact> top;                           // Y's closer look: the numbers at its top level (a gun's)
+        std::vector<std::string> songs;                  // an album's songs (Y's closer look)
+        std::string action;                              // A's word here ("Buy", "Equip", "Take off"; "" A does nothing)
+        bool pin = false;                                // X pins it as the goal (a Credits item for sale)
+    };
+    struct Slot {
+        std::string kind;  // "STYLE", "SUPPLY", "SUPPORT", "SKIN", "PLATE"
+        std::string name;  // what is in it ("NONE")
+        std::string icon;
+        bool empty = true;
+    };
+    std::vector<Tab> tabs;
+    int tab = 0;
+    std::vector<Filter> filters;  // none: the tab has none
+    int filter = 0;
+    std::vector<Slot> strip;      // the screen's first items
+    int portrait = -1;            // the strip's face: who the player plays
+    std::string who;              // "CHRIS REDFIELD"
+    std::vector<Square> squares;  // by item after the strip
+    bool inspect = false;         // Y's closer look of the cursor's square, over the panel
+    std::string empty;            // the words of a tab or filter with nothing in it
+};
+
 // MOD SETTINGS' STEAM LINK (ScreenId::SteamLink): the link's address and its QR code, what is happening.
 struct SteamLinkCard {
     std::string url;               // "" while it is asked for
@@ -637,6 +698,7 @@ struct Screen {
     std::shared_ptr<const MusicShelf> music;  // the MUSIC screen's covers (none: not it)
     std::shared_ptr<const Browse> browse;     // Browse Hosts' list, its search and its joining card (none: not it)
     std::shared_ptr<const SeasonShop> season;        // the SHOP's SEASON and WARDROBE tabs (none: no season)
+    std::shared_ptr<const ShopShelf> shop;           // the main menu's SHOP as a shelf (none: not it)
     std::shared_ptr<const SteamLinkCard> steamLink;  // MOD SETTINGS' STEAM LINK (none: not it)
     // The menu opens with this screen above this one (the leaderboards' first time, 2026-12-03); -1 none. Main's only.
     int openAbove = -1;

@@ -103,7 +103,24 @@ struct ShopParts {
     std::vector<std::uint32_t> rarity;    // by item: its border's rarity colour (0xRRGGBB; 0 none)
     std::vector<float> goals;             // by item: the pinned goal's share saved, 0..1 (-1: not the goal)
     std::vector<bool> pins;               // by item: X pins it as the goal
+    std::vector<std::string> kinds;       // by item: its kind as the SHOP shelf's filters name it ("PLATES"; "" a contract or a note)
 };
+
+/// A kind as the SHOP shelf's SEASON and WARDROBE filters name it (the Shop Rework, 2026-12-12: "SEASON by kind (FINISHES,
+/// PLATES, TITLES...)").
+inline const char* KindFilter(rm::season::Kind kind) {
+    using rm::season::Kind;
+    switch (kind) {
+        case Kind::Finish: return "FINISHES";
+        case Kind::Plate: return "PLATES";
+        case Kind::Title: return "TITLES";
+        case Kind::Badge: return "BADGES";
+        case Kind::Colour: return "COLOURS";
+        case Kind::Album: return "ALBUMS";
+        case Kind::Set: return "SETS";
+    }
+    return "";
+}
 
 namespace detail {
 
@@ -136,6 +153,7 @@ inline ShopParts SeasonShopItems(const ShopInputs& in, const TextFn& plain = Sam
         std::uint32_t rarity = 0;
         float goal = -1.0f;
         bool pin = false;
+        std::string kind;
     };
     const auto push = [&](nativemenu::Item item, Extra extra = {}) {
         parts.items.push_back(std::move(item));
@@ -145,6 +163,7 @@ inline ShopParts SeasonShopItems(const ShopInputs& in, const TextFn& plain = Sam
         parts.rarity.push_back(extra.rarity);
         parts.goals.push_back(extra.goal);
         parts.pins.push_back(extra.pin);
+        parts.kinds.push_back(std::move(extra.kind));
     };
     const rm::season::State* s = in.state;
     const bool inSeason = in.catalogue != nullptr && s != nullptr && s->in_season;
@@ -180,7 +199,9 @@ inline ShopParts SeasonShopItems(const ShopInputs& in, const TextFn& plain = Sam
                                      : "\nPress to wear it, in place of the " + plain(gun.name) + "'s finish worn now.") +
                             "\nIn your runs from the next arena; your online partner sees it too.";
                 if (dev) item.help += "\nDEVELOPER MODE: worn on this PC without buying it.";
-                push(std::move(item));
+                Extra extra;
+                extra.kind = KindFilter(Kind::Finish);
+                push(std::move(item), std::move(extra));
             }
         }
         return any;
@@ -280,6 +301,7 @@ inline ShopParts SeasonShopItems(const ShopInputs& in, const TextFn& plain = Sam
         extra.gift = gift;
         extra.rarity = rm::season::RarityColour(row.price);
         extra.pin = !owned && row.price > 0;
+        extra.kind = KindFilter(it->kind);
         if (isGoal) extra.goal = row.price > 0 ? static_cast<float>(std::clamp(static_cast<double>(s->balance) / static_cast<double>(row.price), 0.0, 1.0)) : 1.0f;
         if (!finish) {
             // The try-on: the look worn, what Y tried on over it, then this item.
@@ -320,6 +342,7 @@ inline ShopParts SeasonShopItems(const ShopInputs& in, const TextFn& plain = Sam
             if (!wearing) look = namelook::Wearing(cat, look, o.item);
             Extra extra;
             extra.look = std::move(look);
+            extra.kind = KindFilter(slot);
             push(std::move(item), std::move(extra));
         }
     }

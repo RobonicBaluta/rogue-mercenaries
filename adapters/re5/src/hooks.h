@@ -116,6 +116,8 @@ int PrimaryPadUser();
 unsigned short RawXInputButtonsOf(int user);
 /// That user's left trigger (0..255) at its last poll.
 unsigned char RawXInputLeftTriggerOf(int user);
+/// ...and right trigger.
+unsigned char RawXInputRightTriggerOf(int user);
 bool XInputConnected(int user);
 void SetOwnedPadInputs(int user, const std::vector<unsigned short>& combos);
 /// Split screen's CHARACTERS with both players at once (split_pick.h): player 2's pad (an XInput user; -1 none) reads as

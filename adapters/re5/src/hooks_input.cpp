@@ -53,6 +53,7 @@ unsigned short g_rawXButtons = 0;
 // owned on the other users' pads.
 std::atomic<unsigned short> g_rawXButtonsUser[4];
 std::atomic<unsigned char> g_rawXLeftTriggerUser[4];  // each user's left trigger (0..255) as its pad reports it
+std::atomic<unsigned char> g_rawXRightTriggerUser[4];  // ...and right trigger (the SHOP's filters, 2026-12-12)
 std::atomic<bool> g_xConnected[4];
 std::atomic<int> g_primaryPadUser{0};
 std::atomic<std::uint32_t> g_rawXLeftStickUser[4];  // each user's left stick: x in the low half, y in the high
@@ -418,6 +419,7 @@ DWORD WINAPI XInputGetStateDetour(DWORD user, void* state) {
         std::memcpy(&raw, static_cast<const char*>(state) + sizeof(DWORD), sizeof(raw));
         g_rawXButtonsUser[user].store(raw);
         g_rawXLeftTriggerUser[user].store(static_cast<const unsigned char*>(state)[sizeof(DWORD) + 2]);
+        g_rawXRightTriggerUser[user].store(static_cast<const unsigned char*>(state)[sizeof(DWORD) + 3]);
         std::uint16_t stick[2] = {};  // the gamepad block's LX and LY, after its buttons and triggers
         std::memcpy(stick, static_cast<const char*>(state) + sizeof(DWORD) + 4, sizeof(stick));
         g_rawXLeftStickUser[user].store(static_cast<std::uint32_t>(stick[0]) | (static_cast<std::uint32_t>(stick[1]) << 16));
@@ -425,6 +427,7 @@ DWORD WINAPI XInputGetStateDetour(DWORD user, void* state) {
     } else if (user < 4) {
         g_rawXButtonsUser[user].store(0);
         g_rawXLeftTriggerUser[user].store(0);
+        g_rawXRightTriggerUser[user].store(0);
         g_rawXLeftStickUser[user].store(0);
         if (static_cast<int>(user) == primary) g_rawXButtons = 0;
     }
@@ -533,6 +536,7 @@ int PrimaryPadUser() { return g_primaryPadUser.load(); }
 
 unsigned short RawXInputButtonsOf(int user) { return user >= 0 && user < 4 ? g_rawXButtonsUser[user].load() : 0; }
 unsigned char RawXInputLeftTriggerOf(int user) { return user >= 0 && user < 4 ? g_rawXLeftTriggerUser[user].load() : 0; }
+unsigned char RawXInputRightTriggerOf(int user) { return user >= 0 && user < 4 ? g_rawXRightTriggerUser[user].load() : 0; }
 
 bool XInputConnected(int user) { return user >= 0 && user < 4 && g_xConnected[user].load(); }
 

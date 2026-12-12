@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-12T14:14:33+01:00",
+ "updated": "2026-12-12T19:25:04+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -1182,15 +1182,21 @@
    "rank": 10,
    "stage": "building",
    "created": "2026-11-28T12:00:00+01:00",
-   "updated": "2026-12-06T16:00:00+01:00",
+   "updated": "2026-12-12T19:14:11+01:00",
    "progress": "The README and Nexus texts carry an \"early test\" disclaimer; the soak run is not done.",
-   "waiting": "The soak run on two machines.",
+   "waiting": "",
    "history": [
     {
      "at": "2026-12-06T16:00:00+01:00",
      "by": "claude",
      "stage": "building",
      "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    },
+    {
+     "at": "2026-12-12T19:14:11+01:00",
+     "by": "you",
+     "stage": "building",
+     "text": "Edited: cleared what Claude was waiting for"
     }
    ]
   },
@@ -1747,15 +1753,21 @@
    "rank": 1,
    "stage": "asked",
    "created": "2026-12-04T12:00:00+01:00",
-   "updated": "2026-12-06T16:00:00+01:00",
+   "updated": "2026-12-12T19:15:04+01:00",
    "progress": "Her rework is in 0.3.5b.",
-   "waiting": "Is she still worse than Mkono and Jill after her rework? Your call.",
+   "waiting": "",
    "history": [
     {
      "at": "2026-12-06T16:00:00+01:00",
      "by": "claude",
      "stage": "asked",
      "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    },
+    {
+     "at": "2026-12-12T19:15:04+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Edited: cleared what Claude was waiting for"
     }
    ]
   },
@@ -1841,10 +1853,10 @@
    "area": "tools",
    "priority": "idea",
    "rank": 5,
-   "stage": "asked",
+   "stage": "testing",
    "created": "2026-11-24T12:00:00+01:00",
-   "updated": "2026-12-10T12:16:26+01:00",
-   "waiting": "Save the page from a browser into re5-tools.",
+   "updated": "2026-12-12T19:25:04+01:00",
+   "waiting": "",
    "history": [
     {
      "at": "2026-12-06T16:00:00+01:00",
@@ -1857,9 +1869,44 @@
      "by": "claude",
      "stage": "asked",
      "text": "Next Improvements workshop: do, yours (save the page from your browser into re5-tools)"
+    },
+    {
+     "at": "2026-12-12T19:15:22+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Answered Claude: what od I need to do?"
+    },
+    {
+     "at": "2026-12-12T19:15:32+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Checking whether I can fetch the Wayback copy myself before asking you to"
+    },
+    {
+     "at": "2026-12-12T19:22:12+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Fetched the thread from the Wayback Machine myself (it opens from here now): page 1 and the last page; joining the lists to the game's real motion ids"
+    },
+    {
+     "at": "2026-12-12T19:25:04+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Nothing for you to do: the Wayback Machine opens from here now, so I fetched the thread myself. Saved into re5-tools\\animation\\Animation lmt List (Wayback) (page 1 and the last page as .html, the thread as text, lists.txt); pages 2-8 were never archived, so Sheva's list is lost. research/motion-lists.md gives every number its real motion id and frames (Wesker 118, boss Wesker 98, Chris 111, Jill 108, boss Jill, Executioner, some guns); every id the mod already plays checks out. The new-move skill and the LMT guide point at it.",
+     "commit": "ba59ee0"
     }
    ],
-   "progress": "Next Improvements workshop: do, yours (save the page from your browser into re5-tools)"
+   "progress": "Nothing for you to do: the Wayback Machine opens from here now, so I fetched the thread myself. Saved into re5-tools\\animation\\Animation lmt List (Wayback) (page 1 and the last page as .html, the thread as text, lists.txt); pages 2-8 were never archived, so Sheva's list is lost. research/motion-lists.md gives every number its real motion id and frames (Wesker 118, boss Wesker 98, Chris 111, Jill 108, boss Jill, Executioner, some guns); every id the mod already plays checks out. The new-move skill and the LMT guide point at it.",
+   "checks": [
+    {
+     "text": "Open re5-tools\\animation\\Animation lmt List (Wayback)\\page 1 (Wayback 2014-06-27).html in your browser: the thread's first page shows, starting with Wesker's list (1 - Panther Fang). It looks plain offline; the text is all there.",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "ba59ee0"
+   ]
   },
   {
    "id": "style-missions",
@@ -7753,9 +7800,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 49,
-   "stage": "workshop",
+   "stage": "building",
    "created": "2026-12-12T14:01:07+01:00",
-   "updated": "2026-12-12T14:14:33+01:00",
+   "updated": "2026-12-12T18:31:53+01:00",
    "history": [
     {
      "at": "2026-12-12T14:01:07+01:00",
@@ -7774,14 +7821,56 @@
      "by": "claude",
      "stage": "workshop",
      "text": "Nine questions with mock-ups drawn from the real items: the layout (squares + side panel / squares with data on each / showcase + strip), what a square shows, the tabs (five with filters / today's eight / Credits and BOUNTY apart), whose perks the PERKS tab shows; equipping from the SHOP, a strip of what you have on, what happens to the PERKS row; how a buy is confirmed (hold A / card / at once) and the squares' order; plus 8 quick picks (NEW, counts, dim what you can't afford, buy animation, Y closer look, mouse, the run's shop, Credits goals)"
+    },
+    {
+     "at": "2026-12-12T14:25:20+01:00",
+     "by": "you",
+     "stage": "workshop",
+     "text": "Answered the workshop: sent to Claude to build"
+    },
+    {
+     "at": "2026-12-12T14:25:40+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Squares with a side panel, five tabs with filters, yours-first perks, A equips from the SHOP with a strip of what you have on, PERKS opens the SHOP; A still buys at once; all eight quick picks now (the run's shop and Credits goals too)"
+    },
+    {
+     "at": "2026-12-12T14:25:52+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading the SHOP's code: the menu SHOP's rows and tabs, the run's shop tiles, the drawing, the cursor's moves on a grid, PERKS' equip, the season tabs"
+    },
+    {
+     "at": "2026-12-12T18:20:39+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Writing the SHOP's shelf in the menu code: tabs, filters, squares, strip, equipping and goals"
+    },
+    {
+     "at": "2026-12-12T18:31:53+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Compiling the SHOP shelf and its tests (both build trees)"
     }
    ],
-   "progress": "Nine questions with mock-ups drawn from the real items: the layout (squares + side panel / squares with data on each / showcase + strip), what a square shows, the tabs (five with filters / today's eight / Credits and BOUNTY apart), whose perks the PERKS tab shows; equipping from the SHOP, a strip of what you have on, what happens to the PERKS row; how a buy is confirmed (hold A / card / at once) and the squares' order; plus 8 quick picks (NEW, counts, dim what you can't afford, buy animation, Y closer look, mouse, the run's shop, Credits goals)",
+   "progress": "Compiling the SHOP shelf and its tests (both build trees)",
    "workshop": {
     "url": "https://claude.ai/artifact/RPmTYhFtrwWwStV427UU3G",
     "title": "Shop Rework"
    },
-   "waiting": ""
+   "waiting": "",
+   "decisions": [
+    "Layout: squares and a side panel (A): four across, the cursor's item large on the right with its picture, numbers, who it's for, what it does, the price and what's left",
+    "Each square: one line of data per kind (A): guns their kind and three bars (damage, rounds, fire rate); perks their slot and the character's face; albums how many songs; season items their rarity border; a corner chip OWNED, EQUIPPED or NEW",
+    "Tabs: five with filters inside (A): GUNS, PERKS, MUSIC, SEASON, WARDROBE; LB/RB change tab, LT/RT the filter (perks by slot, guns by kind, season by kind; FINISHES becomes SEASON's filter)",
+    "PERKS tab: yours first (A): the character you play, then everyone's, then the others' dimmed with their face; the filter picks one character or ALL",
+    "Equipping: A on a square you own equips it (A): a perk into its slot for the character you play, a look worn, an album on or off; the square says EQUIPPED",
+    "What you have on: a strip across the top (A): the face of who you play, their three perk slots, the skin's build, the worn plate; A on a slot opens PERKS filtered to it",
+    "The main menu's PERKS row opens the SHOP on its PERKS tab for the character you play (A); the old slot lists go",
+    "Buying: A buys at once, as now (C, your change from my pick of hold A)",
+    "Order in a tab: what you can afford, cheapest first; then too dear; then owned (A)",
+    "Quick picks, all now: NEW on what's new, counts on the tabs, dim what you can't afford, a buy you can see (flip, OWNED stamp, Credits tick), Y closer look, the mouse, the run's shop gets the same frame (your change from Later), goals for Credits items (your change from Leave it)"
+   ]
   }
  ],
  "workshops": [
@@ -7789,7 +7878,7 @@
    "url": "https://claude.ai/artifact/RPmTYhFtrwWwStV427UU3G",
    "title": "Shop Rework",
    "date": "2026-12-12",
-   "state": "open",
+   "state": "answered",
    "about": "Nine questions with mock-ups drawn from the real items: the layout (squares + side panel / squares with data on each / showcase + strip), what a square shows, the tabs (five with filters / today's eight / Credits and BOUNTY apart), whose perks the PERKS tab shows; equipping from the SHOP, a strip of what you have on, what happens to the PERKS row; how a buy is confirmed (hold A / card / at once) and the squares' order; plus 8 quick picks (NEW, counts, dim what you can't afford, buy animation, Y closer look, mouse, the run's shop, Credits goals)"
   },
   {

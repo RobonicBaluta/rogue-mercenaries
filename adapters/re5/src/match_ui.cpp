@@ -606,7 +606,7 @@ bool FrameHost(std::uintptr_t self, int h, int mouseSeat, bool overlayReady) {
         unsigned pressed = raw & ~host.lastPad;
         host.lastPad = raw;
         // The keyboard's R, F, Q, E and M for the player at the keyboard (the mouse's seat).
-        const unsigned keys = h == mouseSeat ? KeyboardShortcutBits() : 0u;
+        const unsigned keys = h == mouseSeat ? (KeyboardShortcutBits() & 0xC320u) : 0u;
         pressed |= keys & ~host.lastKeys;
         host.lastKeys = keys;
         if (pressed && !host.latch && (n > 0 || (pressed & 0x0020u))) {
@@ -1029,6 +1029,19 @@ int StepPortraits(const MenuButtons& buttons, int cursor, int count, int textSiz
                                          left ? Direction::Left : right ? Direction::Right : up ? Direction::Up : Direction::Down);
 }
 
+int StepShop(const MenuButtons& buttons, int cursor, const nativemenu::ShopShelf& shelf, int textSize) {
+    const auto mask = [](std::uintptr_t a) { return ReadOr<std::uint32_t>(a, 0); };
+    const std::uint32_t bits = buttons.trigger | buttons.repeat;
+    const bool up = (bits & mask(re5::addr::kMenuMaskUp)) != 0;
+    const bool down = (bits & mask(re5::addr::kMenuMaskDown)) != 0;
+    const bool left = (bits & mask(re5::addr::kMenuMaskLeft)) != 0;
+    const bool right = (bits & mask(re5::addr::kMenuMaskRight)) != 0;
+    if (!up && !down && !left && !right) return cursor;
+    using intermissionnav::Direction;
+    const auto s = shoplayout::Make(intermissionlayout::Make(false, textSize, false), textSize, false, shelf);
+    return shoplayout::Step(s, cursor, left ? Direction::Left : right ? Direction::Right : up ? Direction::Up : Direction::Down);
+}
+
 int StepMusic(const MenuButtons& buttons, int cursor, int count) {
     const auto mask = [](std::uintptr_t a) { return ReadOr<std::uint32_t>(a, 0); };
     const std::uint32_t bits = buttons.trigger | buttons.repeat;
@@ -1210,6 +1223,8 @@ unsigned KeyboardShortcutBits() {
     if (GetAsyncKeyState('Q') & 0x8000) bits |= 0x0100u;
     if (GetAsyncKeyState('E') & 0x8000) bits |= 0x0200u;
     if (GetAsyncKeyState('M') & 0x8000) bits |= 0x0020u;  // the View button's key: MUSIC (2026-12-08)
+    if (GetAsyncKeyState('Z') & 0x8000) bits |= 0x10000u;  // LT's and RT's: the SHOP's filters (2026-12-12; the title host reads them
+    if (GetAsyncKeyState('C') & 0x8000) bits |= 0x20000u;  // there alone)
     return bits;
 }
 

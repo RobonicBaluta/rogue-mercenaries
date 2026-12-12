@@ -82,6 +82,8 @@ int StepList(const MenuButtons& buttons, int cursor, int count);
 int StepPortraits(const MenuButtons& buttons, int cursor, int count, int textSize);
 /// The MUSIC screen's covers: the D-pad four ways (music_layout.h).
 int StepMusic(const MenuButtons& buttons, int cursor, int count);
+/// The main menu's SHOP shelf: the D-pad four ways over its squares and the strip above them (shop_layout.h).
+int StepShop(const MenuButtons& buttons, int cursor, const nativemenu::ShopShelf& shelf, int textSize);
 /// The model the MUSIC screen and an album's songs are built and decided by, whichever model owns the other screens (the
 /// online screens' own included), and that the View button asks to open MUSIC (mod.cpp's).
 void SetMusicModel(nativemenu::Model* model);
@@ -187,6 +189,7 @@ struct View {
     std::shared_ptr<const nativemenu::MusicShelf> music;  // the MUSIC screen's covers (none: not it)
     std::shared_ptr<const nativemenu::Browse> browse;     // Browse Hosts (none: not it)
     std::shared_ptr<const nativemenu::SeasonShop> season;        // the SHOP's SEASON and WARDROBE tabs (none: no season)
+    std::shared_ptr<const nativemenu::ShopShelf> shop;           // the main menu's SHOP as a shelf (none: not it)
     std::shared_ptr<const nativemenu::SteamLinkCard> steamLink;  // MOD SETTINGS' STEAM LINK (none: not it)
     // The pad's View button (the keyboard's M) opens MUSIC from this screen: its prompt in the footer (the user's Music Menu
     // answer, 2026-12-08: "the View button ... in every Rogue menu's footer").

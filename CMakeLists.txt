@@ -261,6 +261,7 @@ if(RM_BUILD_TESTS)
         tests/test_missions.cpp
         tests/test_bonus_time.cpp
         tests/test_meta_menus.cpp
+        tests/test_shop_shelf.cpp
         tests/test_receipts.cpp
         tests/test_leaderboard.cpp
         tests/test_season.cpp
