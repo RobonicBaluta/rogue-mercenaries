@@ -12,7 +12,11 @@ import os
 import sys
 
 import pyghidra
-from mcp.server.fastmcp import FastMCP
+
+try:  # mcp 2.x renamed FastMCP to MCPServer; 1.x still has FastMCP
+    from mcp.server.mcpserver import MCPServer as FastMCP
+except ImportError:
+    from mcp.server.fastmcp import FastMCP
 
 PROJECT_DIR = os.environ.get("GHIDRA_PROJECT", r"G:\tools\ghidra-proj")
 PROJECT_NAME = os.environ.get("GHIDRA_PROJECT_NAME", "re5")
@@ -149,4 +153,11 @@ def search_functions(name_contains: str, limit: int = 50) -> str:
 
 if __name__ == "__main__":
     print(f"ghidra mcp: {program.getName()} ({fm.getFunctionCount()} functions)", file=sys.stderr)
-    mcp.run()
+    try:
+        mcp.run()
+    finally:
+        # Close the project so its re5.lock goes away; the JVM's threads would keep the process alive otherwise.
+        decomp.dispose()
+        _ctx.__exit__(None, None, None)
+        sys.stderr.flush()
+        os._exit(0)
