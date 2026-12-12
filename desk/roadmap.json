@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-12T23:30:18+01:00",
+ "updated": "2026-12-13T00:59:45+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -8194,9 +8194,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 53,
-   "stage": "workshop",
+   "stage": "testing",
    "created": "2026-12-12T23:08:13+01:00",
-   "updated": "2026-12-12T23:27:51+01:00",
+   "updated": "2026-12-13T00:59:45+01:00",
    "history": [
     {
      "at": "2026-12-12T23:08:13+01:00",
@@ -8215,14 +8215,110 @@
      "by": "claude",
      "stage": "workshop",
      "text": "Nine questions: what a background is (plates, banners cut from the game's own pictures, or both), what an icon is (metal badges, pictures from the game, or both), how a title looks (its metal), whether platinum looks shine, who sees the looks the PC counts, one WARDROBE or sets, locked looks, CAREER tiers (badge from I, title at III, banner at V) and the 15 characters' masteries (one piece each). Then all 52 achievements and 15 masteries, each with its proposed look drawn as worn: yes, change or nothing. Quick picks and ideas."
+    },
+    {
+     "at": "2026-12-12T23:36:17+01:00",
+     "by": "you",
+     "stage": "workshop",
+     "text": "Answered the workshop: sent to Claude to build"
+    },
+    {
+     "at": "2026-12-12T23:36:40+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Every proposal yes: 67 achievements and masteries get looks (plates + game-picture banners, metal badges + pictured emblems), one WARDROBE that lists only what you own"
+    },
+    {
+     "at": "2026-12-12T23:43:04+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Building it in a worktree: the looks in configs/achievements.json and season.json, the core that lists what each achievement gives, then the WARDROBE, the drawing (banners and emblems from the game's own pictures), the online look and the LADDER's server items"
+    },
+    {
+     "at": "2026-12-13T00:12:03+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Built the core (every look as a WARDROBE item, CAREER's climbing badge, the ids of before read as today's), the WARDROBE rows (with NEW and DEV), the banners and emblems drawn from the game's pictures, the look on the lobby wire with the repeat count, the loading card's banners; now the full build and tests"
+    },
+    {
+     "at": "2026-12-13T00:44:36+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Second read's holes fixed (strip slot, server take-off, NEW marks, double master title, per-frame cost, server retroactive); 38/38 both trees; landing through the gate (4ce5b84)"
+    },
+    {
+     "at": "2026-12-13T00:59:45+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Achievements now give looks: titles in their metal, backgrounds (plates and picture banners), icons (badges and picture emblems), name colours, platinum ones shine. One WARDROBE (SHOP) lists them slot by slot with the season's, NEW once; Y on ACHIEVEMENTS wears a tile's; the card names the look; the lobby, Browse Hosts, the partner's HUD, the run's end and the online loading card show them, the boards only the season's. Test DLL 2B11C4B2 on this PC and desktop-rjc1qut. The server's new LADDER looks wait on a deploy.",
+     "commit": "c601e6b"
     }
    ],
-   "progress": "Nine questions: what a background is (plates, banners cut from the game's own pictures, or both), what an icon is (metal badges, pictures from the game, or both), how a title looks (its metal), whether platinum looks shine, who sees the looks the PC counts, one WARDROBE or sets, locked looks, CAREER tiers (badge from I, title at III, banner at V) and the 15 characters' masteries (one piece each). Then all 52 achievements and 15 masteries, each with its proposed look drawn as worn: yes, change or nothing. Quick picks and ideas.",
+   "progress": "Achievements now give looks: titles in their metal, backgrounds (plates and picture banners), icons (badges and picture emblems), name colours, platinum ones shine. One WARDROBE (SHOP) lists them slot by slot with the season's, NEW once; Y on ACHIEVEMENTS wears a tile's; the card names the look; the lobby, Browse Hosts, the partner's HUD, the run's end and the online loading card show them, the boards only the season's. Test DLL 2B11C4B2 on this PC and desktop-rjc1qut. The server's new LADDER looks wait on a deploy.",
    "workshop": {
     "url": "https://claude.ai/artifact/JumMLZ5qo7yXW1kxC4SKeJ",
     "title": "Achievement Looks"
    },
-   "waiting": ""
+   "waiting": "",
+   "decisions": [
+    "Backgrounds: both: plates for most, banners cut from the game's own pictures for the big ones (platinum feats, CAREER tier V, LADDER's top three, each character's Marathon); one background worn at a time",
+    "Icons: both: metal badges for CAREER and most feats, pictures in a metal frame for masteries (bust), Mirror Match (Uroboros Wesker), LADDER medals, Old Reliable (M29)",
+    "Titles in their achievement's metal (bronze, silver, gold, platinum); Season Shop titles keep their dust gold",
+    "Platinum looks shine (the sweep); nothing else moves",
+    "Who sees PC-counted looks: you and the people you play with (lobby seat, Browse Hosts, partner's HUD, run end); the boards show only server-checked looks",
+    "One WARDROBE for every look, earned and bought, slot by slot (title, background, icon, colour); Y on ACHIEVEMENTS still wears its look",
+    "Locked looks: the WARDROBE lists only what you have; ACHIEVEMENTS says what each one gives",
+    "CAREER: badge from tier I (bronze, silver at III, gold IV, platinum V), a title at III, a banner at V",
+    "Masteries: one piece each (3 runs bust icon, 500 kills a background in their colours, S+ arena name colour, boss their own title, Marathon their banner), all five <NAME> Master as today",
+    "All 67 rows yes as drawn (names, metals, pictures on the page)",
+    "Quick picks do now: the earning card names the look, NEW marks in the WARDROBE, LADDER repeat counts (DAILY CHAMPION x3), both players' banners on the online loading card",
+    "Quick picks left out: try-on of locked looks, saved outfits, Discord roles, random title"
+   ],
+   "checks": [
+    {
+     "text": "SHOP > WARDROBE (developer mode): every achievement look listed as DEV beside the season's; filters TITLES, BACKGROUNDS, ICONS, COLOURS, FINISHES; each square says TITLE, PLATE, BANNER, BADGE, EMBLEM or NAME COLOUR",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Wear THE HORDE (a banner): your name sits on a Mercenaries results picture, darker behind the name, with platinum's shine; the SHOP strip's PLATE slot names it",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Wear an emblem (a character's bust, the M29, Jill): its picture in a metal frame before your name",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Titles in their metal: GHOST gold, EXTERMINATOR silver, PERFECTIONIST platinum; a season title stays dust gold",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "A bought season plate worn, then an achievement banner: the plate's square is no longer WEARING; A on the plate puts it back; taking the banner off shows the plate again (the boards keep showing the plate)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "ACHIEVEMENTS: each tile's strip says what it gives (CAREER: badge from I, title at III, banner at V; a character: each mastery's piece and the master title); Y wears all of a tile's looks, Y again takes them off",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "The run's end shows your name in its look",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Online, this PC and desktop-rjc1qut: the partner's lobby card, Browse Hosts, HUD name and the loading card (both players' strips under the map) show your look",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "c601e6b"
+   ]
   }
  ],
  "workshops": [
