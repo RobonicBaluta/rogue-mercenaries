@@ -18,13 +18,24 @@ inline constexpr double kZeroHealthGrace = 1.0;
 inline constexpr double kHoldGrace = 8.0;          // in a player's hold (kill_credit.h)
 inline constexpr double kZeroHealthTakeOut = 5.0;  // after its death was asked, still not dying: taken out
 
-// An action that is a death already (or no action any more).
+// An action that is a death already (or no action any more). The Reaper's blown-apart death, cEm34ActDisrupted (start
+// 0x008A6300: its health 0 through vtable +0x10C, +0x1910 set, its pieces uEm3402/3403), is one: a tester's rocket kill
+// (2026-12-12 17:22:35) had cEm34ActDie started over it a second later ("still in cEm34ActDisrupted 1 s at zero").
 inline bool DyingAction(std::string_view action) {
     if (action.empty()) return true;
-    for (const char* d : {"Die", "Dead", "Death", "Erase", "Flyoff", "HeadExplosion"}) {
+    for (const char* d : {"Die", "Dead", "Death", "Erase", "Flyoff", "HeadExplosion", "Disrupted"}) {
         if (action.find(d) != std::string_view::npos) return true;
     }
     return false;
+}
+
+// A unit the mod counted dead at zero health seen again at `hp` of `max` (`deadMax` its maximum when it was counted,
+// `sameClass` its class then): health 1 is the game's floor, uEnemy::OnHit's damage (ApplyDamage 0x009DEA50, and 0x009DEE50)
+// setting an enemy at zero back to 1 when it may not die then, so it is the same unit come back (the Very Invisible Reaper,
+// 2026-12-12: a Reaper the Overcharge bolt took to zero was at 1 of 1500 after a blast, uncounted, and its grab killed).
+// Full health is another unit at that address, or the game's own next form (a Majini's plaga at 3000 of 3000).
+inline bool BackFromZero(int hp, int max, int deadMax, bool sameClass) {
+    return sameClass && hp == 1 && max > 1 && max == deadMax;
 }
 
 // A death action's rank in a unit's action table: 0 DieNormal, 1 Die, 2 Dead (not a head's), 99 none.

@@ -134,6 +134,23 @@ TEST_CASE("The death an enemy is given: DieNormal, else Die, else a Dead that is
     CHECK_FALSE(DyingAction("cEm10ActAtk"));
 }
 
+TEST_CASE("The Reaper blown apart is dying: no death is started over it", "[softlocks][enemies]") {
+    CHECK(DyingAction("cEm34ActDisrupted"));
+    CHECK(DyingAction("cEm34ActDie"));
+    CHECK_FALSE(DyingAction("cEm34ActMove"));
+    CHECK_FALSE(DyingAction("cEm34ActAtkCatch"));
+    CHECK(ZeroHealthStepFor(30.0, false, "cEm34ActDisrupted", true, false) == ZeroHealthStep::Wait);
+}
+
+TEST_CASE("One counted dead back at the game's floor of 1 is the same unit; full health is another or its next form", "[softlocks][enemies]") {
+    CHECK(BackFromZero(1, 1500, 1500, true));       // the Reaper after a blast (2026-12-12)
+    CHECK_FALSE(BackFromZero(1500, 1500, 1500, true));  // a new Reaper at that address
+    CHECK_FALSE(BackFromZero(3000, 3000, 1000, true));  // a Majini's plaga, the game's own next form
+    CHECK_FALSE(BackFromZero(1, 1, 1, true));           // a chicken (1 health) at that address
+    CHECK_FALSE(BackFromZero(1, 1500, 1500, false));    // another class
+    CHECK_FALSE(BackFromZero(1, 1000, 1500, true));     // another maximum
+}
+
 // ---- Enemies stuck or out of reach (a410e1a; traps 6e567fc; cannot be moved 2d5f750; missing spawns 303ca93) -----------------
 
 TEST_CASE("An enemy is moved only after 30 s unmoved far away in a quiet fight; a boss after 8 s", "[softlocks][enemies]") {

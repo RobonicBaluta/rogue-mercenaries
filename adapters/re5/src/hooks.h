@@ -73,6 +73,10 @@ public:
     virtual float OutgoingMultiplier(const OutgoingHit& hit) = 0;
     // Capture the live spawn before the native hit can run, including on worker threads.
     virtual OnlineEnemyHitBinding BindOnlineEnemyHit(std::uintptr_t) { return {}; }
+    // Any thread (the game's hit jobs), for an enemy at zero health about to take a hit: true when the mod counted it dead.
+    // The mod's own damage (a skill, a burn) takes health outside a hit, so the game never marks that enemy dead, and a
+    // later hit's damage puts an enemy at zero back to 1 health when it may not die then: the hook puts it back to zero.
+    virtual bool CountedDeadAtZero(std::uintptr_t enemy) { (void)enemy; return false; }
     virtual void EnemyHitDone(const EnemyHitResult& result) = 0;
     virtual IncomingDecision Incoming(const IncomingHit& hit) = 0;
     virtual void PlayerHitDone(const PlayerHitResult& result) = 0;

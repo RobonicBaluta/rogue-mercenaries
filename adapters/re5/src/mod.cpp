@@ -11038,6 +11038,47 @@ void QueueAddFall(std::uintptr_t unit, double now);
 // boss's parts or the stage's own units); one seen alive again is another unit at that address.
 std::set<std::uintptr_t> g_directorDead;
 
+// Those the mod's own death scan counted (DetectEnemyDeaths: killed outside a hit, so the game never marked them dead) that
+// are no boss nor a boss's add, with their class and maximum then: shared with the enemy hit hook on the game's hit threads
+// (RogueSink::CountedDeadAtZero), under g_countedDeadLock. The Very Invisible Reaper (Discord 1581364797314965654, a tester's
+// run 2026-12-12 14:26 and 14:27): Piers's Overcharge bolt (director::Damage: SubHp outside a hit) took a Reaper to zero and
+// the mod counted it dead; a blast that reached it a moment later went through uEnemy::OnHit's damage (0x009DEA50,
+// 0x009DEE50), which puts an enemy at zero back to 1 health when it may not die then. The Reaper fought on at 1 of 1500,
+// uncounted, unmarked and unwatched, and its instant-kill grab ended the run. The game's own dead carry its death mark
+// (+0x18DC bit 0x80) and take no hits; one of these the hit puts back at 1 goes back to zero in the hook
+// (hooks_combat.cpp EnemyOnHitDetour), and one seen at 1 all the same goes back to zero here (DriveZeroHealth).
+struct CountedDead {
+    std::string cls;
+    int max = 0;
+};
+std::mutex g_countedDeadLock;
+std::unordered_map<std::uintptr_t, CountedDead> g_countedDead;
+
+void NoteCountedDead(std::uintptr_t unit, std::string cls, int max) {
+    std::lock_guard lock(g_countedDeadLock);
+    g_countedDead[unit] = CountedDead{std::move(cls), max};
+}
+void ForgetCountedDead(std::uintptr_t unit) {
+    std::lock_guard lock(g_countedDeadLock);
+    g_countedDead.erase(unit);
+}
+void ForgetAllCountedDead() {
+    std::lock_guard lock(g_countedDeadLock);
+    g_countedDead.clear();
+}
+std::optional<CountedDead> CountedDeadOf(std::uintptr_t unit) {
+    std::lock_guard lock(g_countedDeadLock);
+    const auto it = g_countedDead.find(unit);
+    if (it == g_countedDead.end()) return std::nullopt;
+    return it->second;
+}
+
+// The hit hook's question (any thread).
+bool IsCountedDead(std::uintptr_t unit) {
+    std::lock_guard lock(g_countedDeadLock);
+    return g_countedDead.count(unit) > 0;
+}
+
 // The run's id of a dying enemy: the director's own id for its units (reported once), the
 // unit address and max health for anything else.
 std::string EnemyKillId(std::uintptr_t enemy, int maxHp) {
@@ -11164,6 +11205,10 @@ int NearestSeat(std::uintptr_t unit) {
 }
 
 void ReportEnemyDeath(std::uintptr_t enemy, int maxHp, double now, const char* how) {
+    // Counted here, killed outside a hit (a hit's kill went through EnemyHit's EnemyKillId first, with the game's own death):
+    // one of g_countedDead unless a boss or a boss's add, which have their own ends (DriveBossFall, the adds' falls; some
+    // count dead at 1 health).
+    const bool countedHere = g->directorUnits.count(enemy) > 0 && enemy != g->boss.unit && g_bossAddUnits.count(enemy) == 0;
     rm::KillEvent kill;
     kill.now = now;
     // An elite's pay whatever killed it (a burn, poison, a special, a head burst, a blast; the review of 2026-11-28: only
@@ -11213,6 +11258,12 @@ void ReportEnemyDeath(std::uintptr_t enemy, int maxHp, double now, const char* h
     kill.target_is_boss = enemy == g->boss.unit;
     if (g_bossAddUnits.erase(enemy) > 0) QueueAddFall(enemy, now);  // an add that is a boss falls as one
     kill.enemy_id = EnemyKillId(enemy, maxHp);
+    if (countedHere) {
+        // Its maximum now: the director sets a unit's health after its first sight (`director: uEm34 health 10000/10000 ->
+        // 1500`), which the death scan's track kept.
+        const auto hp = engine::ReadHp(enemy);
+        NoteCountedDead(enemy, engine::ClassName(enemy), hp ? hp->max : maxHp);
+    }
     PlagueOnDeath(enemy, maxHp, now);
     const rm::KillOutcome out = g->run->OnEnemyKilled(kill);
     if (!out.procs.empty()) QueueProcs(enemy, out.procs);
@@ -19527,16 +19578,37 @@ int DeathActionOf(std::uintptr_t unit, std::string& name) {
 }
 
 void DriveZeroHealth(double now) {
+    // Its lines, 16 an arena (they were 16 a session: a tester's run on 2026-12-12 had used them up by 12:37, so the Reaper's
+    // at 14:27 left none in adapter.log).
+    static int logged = 0;
     if (!g->match.inMatch || !g->run->HasActiveRun() || g->run->phase() != rm::Phase::ArenaActive) {
         g_zeroHealth.clear();
         g_directorDead.clear();
+        ForgetAllCountedDead();
+        logged = 0;
         return;
     }
-    static int logged = 0;
     std::set<std::uintptr_t> seen;
     for (const engine::EnemyState& e : engine::ReadEnemyStates()) {
         const std::uintptr_t unit = e.object;
         if (e.hp > 0) {
+            // Counted dead and back at the game's floor of 1 (a hit the hook did not turn away): the same unit, put back to
+            // zero; it stays counted dead and its death is driven again below. Anything else alive here is another unit at
+            // that address or the game's own next form.
+            if (g_directorDead.count(unit) > 0) {
+                const auto dead = CountedDeadOf(unit);
+                if (dead && BackFromZero(e.hp, e.max, dead->max, engine::ClassName(unit) == dead->cls)) {
+                    const bool zeroed = engine::WriteHp(unit, 0);
+                    // DetectEnemyDeaths (before this, this tick) took its 1: back at 0 is no second death to count.
+                    if (const auto track = g_enemyTracks.find(unit); zeroed && track != g_enemyTracks.end()) track->second.hp = 0;
+                    Rescue(safetynets::Net::ZeroHealth, now,
+                           Fmt("%s %08X, counted dead, is back at %d of %d health: %s", dead->cls.c_str(), static_cast<unsigned>(unit), e.hp,
+                               e.max, zeroed ? "back to zero" : "could not be put back to zero"),
+                           logged++ < 16);
+                    if (zeroed) continue;
+                }
+                ForgetCountedDead(unit);
+            }
             g_directorDead.erase(unit);
             continue;
         }
@@ -32323,6 +32395,9 @@ class RogueSink final : public HookSink {
 public:
     float OutgoingMultiplier(const OutgoingHit& hit) override {
         return Guarded("OutgoingMultiplier", 1.0f, [&] { return Outgoing(hit); });
+    }
+    bool CountedDeadAtZero(std::uintptr_t enemy) override {
+        return Guarded("CountedDeadAtZero", false, [&] { return IsCountedDead(enemy); });
     }
     OnlineEnemyHitBinding BindOnlineEnemyHit(std::uintptr_t unit) override {
         if (!g_onlineCombatBindsHits.load(std::memory_order_relaxed)) return {};

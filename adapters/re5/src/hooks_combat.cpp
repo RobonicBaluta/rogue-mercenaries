@@ -957,11 +957,33 @@ int ClampDamage(double value) {
 
 void __fastcall EnemyOnHitDetour(std::uintptr_t self, void*, std::uintptr_t hit) {
     ++g_status.enemyHits;
+    const auto before = engine::ReadHp(self);
+    // One the mod counted dead at zero (its own damage, outside a hit: no death mark of the game's) still takes hits, and
+    // the game's damage (ApplyDamage 0x009DEA50) either gives it the game's own death or puts it back at 1 when it may not
+    // die then (the Very Invisible Reaper, 2026-12-12: a blast put a Reaper the Overcharge bolt had killed back at 1 of
+    // 1500, uncounted, and its grab killed). The hit goes through, so the game's death can still come; at 1 after it, it is
+    // put back to zero here, before the game looks at it again, and mod.cpp's zero-health watch drives its death. The mod
+    // counted it already: nothing more of this hit is the mod's.
+    if (before && before->hp <= 0 && g_sink && g_sink->CountedDeadAtZero(self)) {
+        g_origEnemyOnHit(self, hit);
+        const auto after = engine::ReadHp(self);
+        static std::atomic<int> backLines{0}, leftLines{0};
+        if (after && after->hp > 0) {
+            const bool zeroed = engine::WriteHp(self, 0);
+            if (backLines.fetch_add(1) < 24) {
+                RM_LOGW("zero health: a hit put %s %08X, counted dead at zero, back at %d of %d health: %s", engine::ClassName(self).c_str(),
+                        static_cast<unsigned>(self), after->hp, after->max, zeroed ? "back to zero" : "COULD NOT put it back to zero");
+            }
+        } else if (after && leftLines.fetch_add(1) < 8) {
+            RM_LOGI("zero health: a hit on %s %08X, counted dead at zero, left it at %d (%s)", engine::ClassName(self).c_str(),
+                    static_cast<unsigned>(self), after->hp, engine::CurrentActionName(self).c_str());
+        }
+        return;
+    }
     HitScope scope;
     scope.enemy = self;
     scope.previous = t_hit;
     const auto binding = g_sink ? g_sink->BindOnlineEnemyHit(self) : OnlineEnemyHitBinding{};
-    const auto before = engine::ReadHp(self);
     if (hit) {
         scope.attacker = engine::HitAttacker(hit);
         scope.attackerIsPlayer = scope.attacker && engine::IsKindOf(scope.attacker, re5::addr::kDtiUPlayer);
