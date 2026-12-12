@@ -19,6 +19,7 @@
 #include "re5_layout.h"
 #include "late_hooks.h"
 #include "boss_armor.h"
+#include "give_guard.h"
 #include "player_rescues.h"
 #include "online_survivors.h"
 #include "online_map_rematch.h"
@@ -1188,6 +1189,107 @@ void __fastcall Wp21ChargeDetour(std::uintptr_t self, void*) {
     g_origWp21Charge(self);
 }
 
+// The game's Give to the partner in a run (give_guard.h; the Discord report "Sharing guns results in gun reverting to
+// common", 2026-12-11): a gun's roll is its owner's seat's, so the record alone must not change hands. The give of a gun is
+// refused the way the game refuses one itself (re5_layout.h kFnGiveItem, kFnNetGiveItem): the hand-over motion plays and
+// nothing moves. A gun the partner holds out in exchange is put back the game's way (state 3 to 0, as 0x00C4BCE0 does) and
+// the give goes on without the exchange; online that happens on the receiving PC (kFnNetReceiveItem), which owns the
+// record. A run's match: an offline run's (solo or split screen; SetRunMatchHooks), the mod's online run in any phase
+// (engine::RogueOnlineMatch), or a managed online arena (SetOnlineDeathPair, fresh).
+using GiveItemFn = int(__stdcall*)(std::uintptr_t giver, std::uintptr_t receiver, int cell);
+GiveItemFn g_origGiveItem = nullptr;
+using NetGiveItemFn = void(__fastcall*)(std::uintptr_t self, void* edx);
+NetGiveItemFn g_origNetGiveItem = nullptr;
+using NetReceiveItemFn = void(__fastcall*)(std::uintptr_t self, void* edx, std::uintptr_t receiver, std::uint32_t item, std::uint32_t count);
+NetReceiveItemFn g_origNetReceiveItem = nullptr;
+std::atomic<int> g_giveGuardLines{0};
+
+bool GiveGuardOn() {
+    if (g_runMatchHooks.load(std::memory_order_relaxed) || engine::RogueOnlineMatch()) return true;
+    return g_onlineDeathOwner.load() && g_onlineDeathPeer.load() && GetTickCount64() - g_onlineDeathSeen.load() <= 1500;
+}
+
+// A player's grid record slot (valid) by its grid cell (cell >= 0), else by its state (+0x1C: 1 in the hands). 0 for none.
+std::uintptr_t GridRecordSlot(std::uintptr_t player, int cell, int state) {
+    if (!player) return 0;
+    const auto inv = player + re5::off::kPlayerInventory;
+    for (int i = 0; i < re5::off::kInventorySlots; ++i) {
+        const auto slot = inv + re5::off::kInventoryFirstSlot + static_cast<std::size_t>(i) * re5::off::kInventorySlotSize;
+        if (ReadOr<std::uint8_t>(slot + re5::off::kSlotValid, 0) != 1) continue;
+        const bool match = cell >= 0 ? ReadOr<int>(slot + re5::off::kSlotCell, -1) == cell
+                                     : ReadOr<int>(slot + re5::off::kSlotEquipped, 0) == state;
+        if (match) return slot;
+    }
+    return 0;
+}
+std::uint32_t SlotItem(std::uintptr_t slot) { return slot ? ReadOr<std::uint32_t>(slot + re5::off::kSlotItemId, 0) & 0xFFFF : 0u; }
+
+// The first gun `player` holds out in exchange (state 3; `gridOnly`: in cells 0..8, as the receiving PC's 0x00C65A10 looks).
+std::uintptr_t HeldOutGun(std::uintptr_t player, bool gridOnly) {
+    if (!player) return 0;
+    const auto inv = player + re5::off::kPlayerInventory;
+    for (int i = 0; i < re5::off::kInventorySlots; ++i) {
+        const auto slot = inv + re5::off::kInventoryFirstSlot + static_cast<std::size_t>(i) * re5::off::kInventorySlotSize;
+        if (ReadOr<std::uint8_t>(slot + re5::off::kSlotValid, 0) != 1 || ReadOr<int>(slot + re5::off::kSlotEquipped, 0) != 3) continue;
+        const int cell = ReadOr<int>(slot + re5::off::kSlotCell, -1);
+        if (gridOnly && (cell < 0 || cell >= 9)) continue;
+        if (give_guard::Gun(SlotItem(slot))) return slot;
+    }
+    return 0;
+}
+
+void LogGiveGuard(const char* path, std::uintptr_t giver, std::uintptr_t receiver, std::uint32_t given, std::uint32_t offered,
+                  give_guard::Verdict verdict) {
+    if (g_giveGuardLines.fetch_add(1, std::memory_order_relaxed) >= 24) return;
+    RM_LOGI("give guard: %s give of %04X (exchange %04X) from %08X to %08X: %s", path, static_cast<unsigned>(given),
+            static_cast<unsigned>(offered), static_cast<unsigned>(giver), static_cast<unsigned>(receiver),
+            give_guard::VerdictText(verdict));
+}
+
+int __stdcall GiveItemDetour(std::uintptr_t giver, std::uintptr_t receiver, int cell) {
+    if (giver && receiver && giver != receiver && GiveGuardOn()) {
+        const std::uint32_t given = SlotItem(GridRecordSlot(giver, cell, 0));
+        const std::uintptr_t heldOut = HeldOutGun(receiver, false);
+        const auto verdict = give_guard::Judge(true, given, SlotItem(heldOut));
+        if (verdict == give_guard::Verdict::GunGiven) {
+            LogGiveGuard("local", giver, receiver, given, SlotItem(heldOut), verdict);
+            return 2;  // the game's own refusal: nothing changes hands
+        }
+        if (verdict == give_guard::Verdict::GunOffered) {
+            LogGiveGuard("local", giver, receiver, given, SlotItem(heldOut), verdict);
+            SafeStore<int>(heldOut + re5::off::kSlotEquipped, 0);  // put back: no exchange, the give goes on alone
+        }
+    }
+    return g_origGiveItem(giver, receiver, cell);
+}
+
+void __fastcall NetGiveItemDetour(std::uintptr_t self, void* edx) {
+    const std::uintptr_t giver = self ? ReadOr<std::uintptr_t>(self + 4, 0) : 0;
+    // Only this PC's own player gives (the other PC's copy returns at once in the game's code: control 2). A gun held out in
+    // exchange is the receiving PC's to put back (NetReceiveItemDetour): this PC's copy of it only counts the room.
+    if (giver && ReadOr<int>(giver + re5::off::kPlayerControl, -1) == 0 && GiveGuardOn()) {
+        const std::uint32_t given = SlotItem(GridRecordSlot(giver, -1, 1));
+        if (give_guard::Judge(true, given, 0) == give_guard::Verdict::GunGiven) {
+            LogGiveGuard("online", giver, 0, given, 0, give_guard::Verdict::GunGiven);
+            return;  // before the game takes the record out or sends message 8: nothing changes hands
+        }
+    }
+    g_origNetGiveItem(self, edx);
+}
+
+// The receiving PC's side of an online give (message 8, co-op handler 0x00786880): its own record held out in exchange goes
+// back to the giver here, so a gun held out is put back first and the item arrives without the exchange (stacked, in a free
+// cell, or sent back to the giver when there is no room: the game's own message 8 back).
+void __fastcall NetReceiveItemDetour(std::uintptr_t self, void* edx, std::uintptr_t receiver, std::uint32_t item, std::uint32_t count) {
+    if (receiver && ReadOr<int>(receiver + re5::off::kPlayerControl, -1) == 0 && GiveGuardOn()) {
+        if (const std::uintptr_t heldOut = HeldOutGun(receiver, true)) {
+            LogGiveGuard("online received", 0, receiver, item & 0xFFFF, SlotItem(heldOut), give_guard::Verdict::GunOffered);
+            SafeStore<int>(heldOut + re5::off::kSlotEquipped, 0);
+        }
+    }
+    g_origNetReceiveItem(self, edx, receiver, item, count);
+}
+
 // Developer: a unit's attach (uCoord vtable +0x34, 0x00489860: parent +0x18, joint +0x1C) to the
 // probed parent (the local player), logged when its joint or parent changes, with the caller (dev
 // "attachprobe"; 2026-11-19, a gun drawn nowhere: its joint 2 instead of the hand's).
@@ -1379,6 +1481,14 @@ bool InstallCombatHooks() {
     if (ok && caps.flameCharge) {
         Hook(re5::addr::kFnWp21Charge, reinterpret_cast<void*>(&Wp21ChargeDetour), reinterpret_cast<void**>(&g_origWp21Charge),
              "uWp21 charge mode (never in a run: the story's pump)");
+    }
+    if (ok && caps.giveGuard) {
+        Hook(re5::addr::kFnGiveItem, reinterpret_cast<void*>(&GiveItemDetour), reinterpret_cast<void**>(&g_origGiveItem),
+             "give to the partner (a run's guns stay with their owner)");
+        Hook(re5::addr::kFnNetGiveItem, reinterpret_cast<void*>(&NetGiveItemDetour), reinterpret_cast<void**>(&g_origNetGiveItem),
+             "online give to the partner (a run's guns stay with their owner)");
+        Hook(re5::addr::kFnNetReceiveItem, reinterpret_cast<void*>(&NetReceiveItemDetour),
+             reinterpret_cast<void**>(&g_origNetReceiveItem), "online give received (a gun held out in exchange is put back)");
     }
     if (ok && caps.hitCheckProbe) {
         Hook(re5::addr::kFnEnemyHitCheck, reinterpret_cast<void*>(&HitCheckDetour), reinterpret_cast<void**>(&g_origHitCheck),

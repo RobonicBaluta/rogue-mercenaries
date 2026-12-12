@@ -37,6 +37,7 @@ struct Verified {
     bool unitDraw = false;      // a unit's draw switch (the grenades' and the bare model units')
     bool flameStream = false;   // the flamethrower's fire with an element's look in place of its flame
     bool flameCharge = false;   // the flamethrower's charge mode (a run never lets it go to the story's pump)
+    bool giveGuard = false;     // the game's Give to the partner (a run's guns stay with their owner: give_guard.h)
     bool partner = false;       // a computer player added the game's way (E22: Josh's backup)
     bool partnerDeath = false;  // a partner's execution does not end the run
     bool partnerCamera = false; // a fallen computer partner's camera taken off the screen (kFnViewportsCamera)
@@ -389,6 +390,11 @@ std::uintptr_t LocalPlayer();
 /// slot 0, player 2 slot 1), -1 for any other unit; the human player in a slot, 0 when none.
 int HumanPlayerSlot(std::uintptr_t unit);
 std::uintptr_t HumanPlayerInSlot(int slot);
+/// The mod's online run is in a match on this PC (mod.cpp InRogueOnlineMatch: every phase, map loads and preparations too),
+/// set every tick (online_stage_engine_runtime.inc BindOnlineDeathPair) for hooks that act only in a run (give_guard.h). A
+/// value older than 1.5 s reads as off.
+void SetRogueOnlineMatch(bool on);
+bool RogueOnlineMatch();
 /// While alive, LocalPlayer() on this thread answers `unit` (0: no change).
 class ActingPlayerScope {
 public:

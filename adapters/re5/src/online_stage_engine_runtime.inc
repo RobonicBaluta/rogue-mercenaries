@@ -40,6 +40,9 @@ struct OnlineStageReturn {
 std::optional<OnlineStageReturn> g_onlineStageReturn;
 
 bool BindOnlineDeathPair() {
+    // Called every tick: the hooks' view of the online run as well (the game's Give keeps a run's guns with their owner in
+    // every phase of its matches, map loads and preparations included: hooks_combat.cpp, give_guard.h).
+    engine::SetRogueOnlineMatch(InRogueOnlineMatch());
     if (!OnlineArenaOwnsMatch() || !g_onlineStageStartup || g->onlineWave.displayPhase < 1) return false;
     auto& startup = *g_onlineStageStartup;
     const auto ex = netprobe::GetArenaExchangeStatus();

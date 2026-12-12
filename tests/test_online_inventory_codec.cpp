@@ -1,6 +1,9 @@
 #include <catch_amalgamated.hpp>
 
 #include "../adapters/re5/src/online_inventory_codec.h"
+#include "../adapters/re5/src/give_guard.h"
+#include "rm/content.h"
+#include "test_support.h"
 
 using namespace rmre5::online_inventory;
 
@@ -314,4 +317,45 @@ TEST_CASE("Loadout command requires the bound current host and local owner", "[o
     CHECK_FALSE(host.OnAck(wrong));
     CHECK(host.Pending());
     CHECK(host.OnAck(ack));
+}
+
+// The game's Give in a run (give_guard.h; the Discord report "Sharing guns results in gun reverting to common", 2026-12-11):
+// a gun's roll stays with the seat that earned it, so a gun never changes hands, offline, split screen or online. Everything
+// without a roll still goes, and outside a run the game gives as always.
+TEST_CASE("A run's guns stay with their owner when the game's Give hands them over", "[online][online_inventory][give_guard]") {
+    using namespace rmre5::give_guard;
+    constexpr std::uint32_t kM92F = 0x0102, kMagnum = 0x010B, kGrenadeLauncherRecord = 0x010C, kStunRod = 0x0122,
+                            kHandGrenade = 0x0106, kIncendiary = 0x0107, kFlash = 0x0108, kHandgunAmmo = 0x0201,
+                            kGreenHerb = 0x0301, kSpray = 0x0305, kKnife = 0x0101;
+    // Every gun the shipped weapons.json rolls (its game items, the uniques' bases among them) is refused.
+    const rm::ContentLoadResult shipped = rm::Content::LoadFromDirectory(rm::test::ConfigDir());
+    REQUIRE(shipped.ok());
+    int guns = 0;
+    for (const rm::WeaponBaseDef& w : shipped.content->weapons()) {
+        if (w.game_item < 0) continue;
+        const auto item = static_cast<std::uint32_t>(w.game_item);
+        CAPTURE(w.id, item);
+        CHECK(Gun(item));
+        CHECK_FALSE(Throwable(item));
+        CHECK(Judge(true, item, 0) == Verdict::GunGiven);
+        CHECK(Judge(true, item, kGreenHerb) == Verdict::GunGiven);
+        ++guns;
+    }
+    CHECK(guns >= 20);
+    // The grenade launcher's grid record (its rounds' forms are filed as 0x010C) and the stun rod.
+    CHECK(Judge(true, kGrenadeLauncherRecord, 0) == Verdict::GunGiven);
+    CHECK(Judge(true, kStunRod, 0) == Verdict::GunGiven);
+    // No roll: given as the game gives them (the weapon group's stacking throwables are not guns).
+    for (const std::uint32_t item : {kHandGrenade, kIncendiary, kFlash, kHandgunAmmo, kGreenHerb, kSpray, kKnife, std::uint32_t{0}}) {
+        CAPTURE(item);
+        CHECK_FALSE(Gun(item));
+        CHECK(Judge(true, item, 0) == Verdict::Give);
+    }
+    // The game's swap: a herb given for the partner's gun held out in exchange: the gun is put back, the herb still goes.
+    CHECK(Judge(true, kGreenHerb, kMagnum) == Verdict::GunOffered);
+    CHECK(Judge(true, kM92F, kMagnum) == Verdict::GunGiven);  // a gun given is refused whatever comes back
+    CHECK(Judge(true, kHandgunAmmo, kHandGrenade) == Verdict::Give);
+    // Outside a run the game's own Give is left alone, guns included.
+    CHECK(Judge(false, kM92F, 0) == Verdict::Give);
+    CHECK(Judge(false, kGreenHerb, kMagnum) == Verdict::Give);
 }

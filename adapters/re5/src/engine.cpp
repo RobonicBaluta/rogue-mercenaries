@@ -3,6 +3,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstring>
 #include <filesystem>
@@ -258,6 +259,7 @@ bool VerifySignatures(unsigned timeoutMs) {
     g_caps.unitDraw = SignatureOk("unit_set_draw");
     g_caps.flameStream = g_caps.effectStop && SignatureOk("wp21_fire");
     g_caps.flameCharge = SignatureOk("wp21_charge");
+    g_caps.giveGuard = g_caps.inventory && SignatureOk("give_item") && SignatureOk("net_give_item") && SignatureOk("net_receive_item");
     g_caps.partner = g_caps.players && g_caps.gameWork && SignatureOk("player_add") && SignatureOk("class_by_id");
     g_caps.partnerDeath = g_caps.partner && SignatureOk("player_death_event");
     g_caps.partnerCamera = g_caps.partnerDeath && SignatureOk("viewports_camera") && SignatureOk("death_camera_reset");
@@ -1769,6 +1771,14 @@ ActingPlayerScope::ActingPlayerScope(std::uintptr_t unit) : previous_(t_actingPl
 }
 
 ActingPlayerScope::~ActingPlayerScope() { t_actingPlayer = previous_; }
+
+// The mod's online run in a match (SetRogueOnlineMatch): the tick of the last "on", 0 for off.
+std::atomic<ULONGLONG> g_rogueOnlineMatchAt{0};
+void SetRogueOnlineMatch(bool on) { g_rogueOnlineMatchAt.store(on ? GetTickCount64() : 0, std::memory_order_relaxed); }
+bool RogueOnlineMatch() {
+    const ULONGLONG at = g_rogueOnlineMatchAt.load(std::memory_order_relaxed);
+    return at != 0 && GetTickCount64() - at <= 1500;
+}
 
 const std::array<std::uintptr_t, 4>& HumanPlayers();
 

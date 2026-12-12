@@ -264,6 +264,24 @@ constexpr std::uintptr_t kFnWp21Fire = 0x00BA4E00;
 // (0x00C80630) for the flamethrower when the put is a charge (the action's +0x20 = 1) and a uWp21
 // exists (0x006187F0 with its DTI 0x01204314), by the co-op message 0x0078AC30 and by 0x00BBCED0.
 constexpr std::uintptr_t kFnWp21Charge = 0x00BA5470;
+// Giving an item to the partner (static 2026-12-12, research "Giving an item to the partner"): the give action (player action
+// 0x5B, vtable 0x01045174, its update 0x00C746B0) hands over the record in the hands. Offline and split screen it calls
+// 0x00B5A8E0 -> 0x007E9BD0 (the player manager's lock) -> this, stdcall (giver, receiver, the record's grid cell), ret 0xC:
+// it makes the record in the receiver's grid with its upgrade bytes (+0x20..+0x28), takes back the receiver's record held out
+// in exchange (state 3, 0x00C4BA20) and clears the giver's. It returns 2 for a give it refuses (the same player, no record,
+// a gun the receiver already holds), and its caller goes on without looking: nothing changes hands.
+constexpr std::uintptr_t kFnGiveItem = 0x007E7780;
+// Online (game work +0x56C set) the give action calls this instead, thiscall on the giver's network part (uPlayer+0x2F30,
+// its +4 the player), no arguments, plain ret: it returns at once for a copy of the other PC's player (+0x2DA8 == 2), counts
+// the room in this PC's copy of the receiver's grid (cells 0..8; a record there in state 3 takes the whole stack), takes the
+// in-hands record out of the giver's grid and sends co-op message 8 (count << 16 | item). The receiving PC's 0x00786880 ->
+// 0x00C65A10 makes the record from the item and count alone (no upgrade bytes in Mercenaries). A return before the message
+// is the game's own "nothing given".
+constexpr std::uintptr_t kFnNetGiveItem = 0x00C65750;
+// The receiving PC's side (the co-op handler 0x00786880 for message 8): thiscall on a network part, (receiver, item, count),
+// ret 0xC. It sends back the receiver's record held out in exchange (state 3) in cells 0..8 and makes the item in its cell;
+// else it tops up the item's stacks, makes it in a free cell, or sends it back to the giver (message 8) when none is free.
+constexpr std::uintptr_t kFnNetReceiveItem = 0x00C65A10;
 // uWp21's hand link (static 2026-12-03): its pre action-update hook (0x00BA4FF0, from the vtable's 0x0102D25C) ties two of
 // its joints to the player every frame through two links (0x0085D530, thiscall: parent, joint, offset, turn), the gun's
 // at +0x1CD0 to the player's hand and the tank's at +0x1D00 to joint 2. The hand is the player's +0x2628 (Chris's) or
@@ -1450,6 +1468,13 @@ inline constexpr Signature kSignatures[] = {
     // `push ebp; mov ebp, esp; and esp, -16; sub esp, 0x1C; movss xmm0, [0x01032584]; movss xmm1,
     // [0x01032580]; push esi; mov esi, ecx`.
     {"wp21_charge", addr::kFnWp21Charge, "55 8B EC 83 E4 F0 83 EC 1C F3 0F 10 05 84 25 03 01 F3 0F 10 0D 80 25 03 01 56 8B F1"},
+    // `mov eax, [esp+4]; sub esp, 0x48; push ebx; mov ebx, [esp+0x54]; cmp eax, ebx; jne +0xC; mov eax, 2; pop ebx`.
+    {"give_item", addr::kFnGiveItem, "8B 44 24 04 83 EC 48 53 8B 5C 24 54 3B C3 75 0C B8 02 00 00 00 5B"},
+    // `sub esp, 0x14; mov eax, [0x012340A4]; push edi; mov edi, ecx; mov ecx, [eax+0x1042C]; cmp byte [ecx+0x56C], 0`.
+    {"net_give_item", addr::kFnNetGiveItem, "83 EC 14 A1 A4 40 23 01 57 8B F9 8B 88 2C 04 01 00 80 B9 6C 05 00 00 00"},
+    // `sub esp, 0x1C; mov eax, [0x012340A4]; push ebx; push ebp; push esi; mov esi, [esp+0x34]; mov ebp, ecx;
+    // mov ecx, [eax+0x1042C]; push edi`.
+    {"net_receive_item", addr::kFnNetReceiveItem, "83 EC 1C A1 A4 40 23 01 53 55 56 8B 74 24 34 8B E9 8B 88 2C 04 01 00 57"},
     {"wp21_fire", addr::kFnWp21Fire,
      "83 EC 10 56 57 8B 7C 24 1C 57 8B F1 E8 FF 09 FF FF 8B 86 8C 1C 00 00 85 C0 74 0C 8B 0D 5C 9C 24 01 50 E8 99 C4 BC FF"},
     {"weapon_reload_levels", 0x00A34A70, "8B 44 24 04 3D 50 01 00 00 72 03 D9 EE C3 8B C8 81 E1 00 FF 00 00 81 F9 00 01 00 00 75 ED 25 FF 00 00 00 6B C0 7A 03 44 24 08 D9 04 85 64 06 1C 01 C3"},
