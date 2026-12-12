@@ -6,6 +6,7 @@
 
 #include "icons.h"
 #include "imgui_internal.h"
+#include "look_pictures.h"
 #include "overlay.h"
 
 namespace rmre5::namelook {
@@ -44,11 +45,31 @@ ImU32 Rgb(std::uint32_t rgb, float alpha) {
     return IM_COL32((rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF, a);
 }
 
+// A banner: the picture across the slab (cut to cover it), darker to the left where the name sits. False: no picture.
+bool DrawBanner(ImDrawList* d, ImVec2 a, ImVec2 b, const Look& look, float slant, float alpha) {
+    IDirect3DDevice9* device = overlay::FrameDevice();
+    lookpictures::Picture pic;
+    if (device == nullptr || look.banner.empty() || !lookpictures::Get(device, look.banner, pic)) return false;
+    const float w = b.x - a.x, h = b.y - a.y;
+    const lookpictures::Picture cut = lookpictures::Cover(pic, w / h);
+    const auto uv = [&](ImVec2 p) {
+        return ImVec2(cut.u0 + (cut.u1 - cut.u0) * (p.x - a.x) / w, cut.v0 + (cut.v1 - cut.v0) * (p.y - a.y) / h);
+    };
+    const ImVec2 p0 = Top(a, b, slant, 0), p1 = Top(a, b, slant, 1), p2 = Bottom(a, b, slant, 1), p3 = Bottom(a, b, slant, 0);
+    d->AddImageQuad(static_cast<ImTextureID>(cut.texture), p0, p1, p2, p3, uv(p0), uv(p1), uv(p2), uv(p3), Fade(IM_COL32(255, 255, 255, 255), alpha));
+    // The name's side darker (the words stay readable on any picture), fading out by its middle.
+    const ImU32 dark = Fade(IM_COL32(12, 8, 5, 190), alpha), clear = IM_COL32(12, 8, 5, 0);
+    Quad(d, Top(a, b, slant, 0), Top(a, b, slant, 0.65f), Bottom(a, b, slant, 0.65f), Bottom(a, b, slant, 0), dark, clear, clear, dark);
+    return true;
+}
+
 void DrawPlate(ImDrawList* d, ImVec2 a, ImVec2 b, const Look& look, float slant, double t, float alpha) {
     if (!look.plate || look.colors.empty() || b.x - a.x < 4.0f || b.y - a.y < 2.0f) return;
     slant = std::min(slant, (b.x - a.x) * 0.25f);
     const std::vector<std::uint32_t>& c = look.colors;
-    if (look.stripes && c.size() >= 2) {
+    if (!look.banner.empty() && DrawBanner(d, a, b, look, slant, alpha)) {
+        // the banner's picture (its line and shine below)
+    } else if (look.stripes && c.size() >= 2) {
         // The second colour under 45-degree bands of the first (Kijuju Heat's hazard stripes), kept inside the slab.
         Quad(d, Top(a, b, slant, 0), Top(a, b, slant, 1), Bottom(a, b, slant, 1), Bottom(a, b, slant, 0), Rgb(c[1], alpha), Rgb(c[1], alpha),
              Rgb(c[1], alpha), Rgb(c[1], alpha));
@@ -113,6 +134,23 @@ float DrawName(ImDrawList* d, ImFont* font, float px, ImVec2 pos, const std::str
 bool DrawBadge(ImDrawList* d, ImVec2 pos, float px, const Look& look, double t, float alpha) {
     if (look.badge.empty() || px < 2.0f) return false;
     IDirect3DDevice9* device = overlay::FrameDevice();
+    lookpictures::Picture pic;
+    if (device != nullptr && !look.emblem.empty() && lookpictures::Get(device, look.emblem, pic)) {
+        // An emblem: the picture in a frame of its metal (a platinum one gleams).
+        const float edge = std::max(1.5f, px * 0.09f);
+        float a = alpha;
+        if (look.badgeShine) a *= 0.85f + 0.15f * static_cast<float>(std::sin(t * 3.0));
+        const ImU32 metal = look.badgeTint != 0 ? Rgb(look.badgeTint, a) : Fade(IM_COL32(226, 178, 58, 255), a);
+        const float round = px * 0.18f;
+        d->AddRectFilled(pos, ImVec2(pos.x + px, pos.y + px), metal, round);
+        const lookpictures::Picture cut = lookpictures::Cover(pic, 1.0f);
+        const ImVec2 in0(pos.x + edge, pos.y + edge), in1(pos.x + px - edge, pos.y + px - edge);
+        d->AddRectFilled(in0, in1, Fade(IM_COL32(12, 8, 5, 255), alpha), round * 0.6f);
+        d->AddImageRounded(static_cast<ImTextureID>(cut.texture), in0, in1, ImVec2(cut.u0, cut.v0), ImVec2(cut.u1, cut.v1),
+                           Fade(IM_COL32(255, 255, 255, 255), alpha), round * 0.6f);
+        d->AddRect(pos, ImVec2(pos.x + px, pos.y + px), Fade(IM_COL32(255, 250, 225, 110), a), round, 0, 1.0f);
+        return true;
+    }
     const auto tex = device ? icons::Texture(device, look.badge) : 0;
     if (!tex) return false;
     float a = alpha;
@@ -152,7 +190,8 @@ float DrawLine(ImDrawList* d, ImFont* font, ImVec2 a, ImVec2 b, float px, const 
             const float tw = font->CalcTextSizeA(titlePx, FLT_MAX, 0.0f, look.title.c_str()).x;
             need = under ? std::max(need, slant + px * 0.5f + tw + px * 0.6f) : need + px * 0.5f + tw;
         }
-        DrawPlate(d, a, ImVec2(std::min(b.x, a.x + need), b.y), look, slant, t, alpha);
+        // A banner fills the line (its picture is the point), a plate only what it carries.
+        DrawPlate(d, a, ImVec2(look.banner.empty() ? std::min(b.x, a.x + need) : b.x, b.y), look, slant, t, alpha);
     }
     float x = a.x + (look.plate ? slant * 0.5f + px * 0.35f : 0.0f);
     const float nameTop = under ? a.y + (h - px - px * 0.62f) * 0.5f : a.y + (h - px) * 0.5f;
@@ -165,7 +204,10 @@ float DrawLine(ImDrawList* d, ImFont* font, ImVec2 a, ImVec2 b, float px, const 
     }
     if (title && !look.title.empty()) {
         const float titlePx = px * 0.62f;
-        const ImU32 dust = look.plate && look.ink != 0 ? Rgb(look.ink, alpha * 0.85f) : Fade(IM_COL32(233, 193, 112, 255), alpha);
+        // An achievement's title in its metal; a season one in dust gold (on a plate with an ink: that ink).
+        const ImU32 dust = look.titleInk != 0                ? Rgb(look.titleInk, alpha)
+                           : look.plate && look.ink != 0 ? Rgb(look.ink, alpha * 0.85f)
+                                                         : Fade(IM_COL32(233, 193, 112, 255), alpha);
         if (under) {
             const float tx = a.x + (look.plate ? slant * 0.5f + px * 0.35f : 0.0f) + (look.badge.empty() ? 0.0f : px * 1.15f);
             d->AddText(font, titlePx, ImVec2(tx, nameTop + px + px * 0.02f), dust, look.title.c_str());

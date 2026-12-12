@@ -332,6 +332,14 @@ std::optional<Catalogue> LoadCatalogueChecked(std::string_view json_text, std::s
             if (!item.hidden && item.price <= 0) return fail("season.json: item " + item.id + " has no price");
             item.about = it.value("about", std::string());
             item.shine = it.value("shine", false);
+            item.picture = it.value("picture", std::string());
+            if (!item.picture.empty() && item.kind != Kind::Plate && item.kind != Kind::Badge)
+                return fail("season.json: item " + item.id + " has a picture, but only a plate (a banner) or a badge (an emblem) can");
+            if (const auto metal = it.find("metal"); metal != it.end()) {
+                const std::string m = metal->get<std::string>();
+                item.metal = m == "bronze" ? 1 : m == "silver" ? 2 : m == "gold" ? 3 : m == "platinum" ? 4 : -1;
+                if (item.metal < 0) return fail("season.json: item " + item.id + " has an unknown metal");
+            }
             item.from = it.value("from", std::string());
             std::int64_t fromSecs = 0;
             if (!item.from.empty() && !Seconds(item.from, &fromSecs)) return fail("season.json: item " + item.id + " has a bad from date");
@@ -764,6 +772,8 @@ std::string LookWire(const Look& look, std::string_view player) {
     add('b', look.badge, ItemId(look.badge));
     add('c', look.colour, ItemId(look.colour));
     add('v', look.tier, ItemId(look.tier));
+    const std::string count = look.count > 1 && !look.title.empty() ? std::to_string(std::min(look.count, 999)) : std::string();
+    add('n', count, !count.empty());
     add('i', player, PlayerIdText(player));
     // The gun finishes last, as many as fit (an older reader refuses a wire over kLookWireMax).
     std::string finishes;
@@ -794,6 +804,16 @@ bool ParseLookWire(std::string_view text, Look* look, std::string* player) {
                 case 'c': if (ItemId(value)) l.colour = value; break;
                 case 'v': if (ItemId(value)) l.tier = value; break;
                 case 'i': if (PlayerIdText(value)) id = value; break;
+                case 'n': {
+                    int n = 0;
+                    bool ok = !value.empty() && value.size() <= 3;
+                    for (const char ch : value) {
+                        if (ch < '0' || ch > '9') ok = false;
+                        else n = n * 10 + (ch - '0');
+                    }
+                    if (ok && n > 1) l.count = n;
+                    break;
+                }
                 case 'f': {
                     std::size_t at = 0;
                     while (at <= value.size() && l.finishes.size() < 8) {
@@ -828,6 +848,7 @@ Look Known(const Catalogue& catalogue, const Look& look) {
     keep(out.title, Kind::Title);
     keep(out.badge, Kind::Badge);
     keep(out.colour, Kind::Colour);
+    if (out.title.empty()) out.count = 0;
     if (!out.tier.empty() && !catalogue.FindTier(out.tier)) out.tier.clear();
     // The finishes this catalogue knows, one a gun (the first).
     std::vector<std::string> finishes;

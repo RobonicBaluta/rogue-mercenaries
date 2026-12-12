@@ -15,6 +15,8 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -72,9 +74,23 @@ inline std::uint32_t ItemColour(const rm::season::Item& item) {
         case Kind::Colour: rgb = item.color; break;
         case Kind::Plate: rgb = item.line; break;
         case Kind::Set: rgb = 0xFFC74D; break;
+        case Kind::Title: rgb = namelook::TitleInk(item.metal); break;  // an achievement's: its metal
         default: break;
     }
     return rgb != 0 ? 0xFF000000u | rgb : 0u;
+}
+
+/// A look's word on its WARDROBE square and row: "TITLE", "PLATE", "BANNER" (a plate with a picture), "BADGE", "EMBLEM"
+/// (a badge with a picture), "NAME COLOUR"; "" any other kind.
+inline std::string LookWord(const rm::season::Item& item) {
+    using rm::season::Kind;
+    switch (item.kind) {
+        case Kind::Title: return "TITLE";
+        case Kind::Plate: return item.picture.empty() ? "PLATE" : "BANNER";
+        case Kind::Badge: return item.picture.empty() ? "BADGE" : "EMBLEM";
+        case Kind::Colour: return "NAME COLOUR";
+        default: return {};
+    }
 }
 
 struct ShopInputs {
@@ -93,6 +109,17 @@ struct ShopInputs {
     // finish can be tried in a run and online before anyone owns one.
     bool developer = false;
     std::vector<std::string> devFinishes;      // the ones worn so
+    // The achievements' looks (rm/achievement_looks.h; the Achievement Looks workshop, 2026-12-12): the ones the PC's
+    // achievements gave (and in developer mode every other one, DEV), with the season's in the WARDROBE, in and out of a
+    // season (the user's picks: one WARDROBE, slot by slot; it lists only what you have).
+    struct AchievementLook {
+        std::string item;
+        std::string from;                      // "Majini Hunter III", "Chris Master"
+        bool dev = false;                      // not earned: developer mode wears it
+    };
+    std::vector<AchievementLook> achLooks;
+    rm::season::Look pcWorn;                   // the achievements' looks worn, by slot (over the season's)
+    std::set<std::string> newLooks;            // the WARDROBE's NEW this visit (qp-new)
 };
 
 struct ShopParts {
@@ -103,7 +130,8 @@ struct ShopParts {
     std::vector<std::uint32_t> rarity;    // by item: its border's rarity colour (0xRRGGBB; 0 none)
     std::vector<float> goals;             // by item: the pinned goal's share saved, 0..1 (-1: not the goal)
     std::vector<bool> pins;               // by item: X pins it as the goal
-    std::vector<std::string> kinds;       // by item: its kind as the SHOP shelf's filters name it ("PLATES"; "" a contract or a note)
+    std::vector<std::string> kinds;       // by item: its kind as the SHOP shelf's filters name it ("BACKGROUNDS"; "" a contract or a note)
+    std::vector<std::string> lines;       // by item: its square's word ("BANNER"; "" the kind's)
 };
 
 /// A kind as the SHOP shelf's SEASON and WARDROBE filters name it (the Shop Rework, 2026-12-12: "SEASON by kind (FINISHES,
@@ -112,9 +140,9 @@ inline const char* KindFilter(rm::season::Kind kind) {
     using rm::season::Kind;
     switch (kind) {
         case Kind::Finish: return "FINISHES";
-        case Kind::Plate: return "PLATES";
+        case Kind::Plate: return "BACKGROUNDS";  // plates and banners (the Achievement Looks' slots: title, background, icon, colour)
         case Kind::Title: return "TITLES";
-        case Kind::Badge: return "BADGES";
+        case Kind::Badge: return "ICONS";        // badges and emblems
         case Kind::Colour: return "COLOURS";
         case Kind::Album: return "ALBUMS";
         case Kind::Set: return "SETS";
@@ -154,6 +182,7 @@ inline ShopParts SeasonShopItems(const ShopInputs& in, const TextFn& plain = Sam
         float goal = -1.0f;
         bool pin = false;
         std::string kind;
+        std::string line;
     };
     const auto push = [&](nativemenu::Item item, Extra extra = {}) {
         parts.items.push_back(std::move(item));
@@ -164,6 +193,41 @@ inline ShopParts SeasonShopItems(const ShopInputs& in, const TextFn& plain = Sam
         parts.goals.push_back(extra.goal);
         parts.pins.push_back(extra.pin);
         parts.kinds.push_back(std::move(extra.kind));
+        parts.lines.push_back(std::move(extra.line));
+    };
+    // The achievements' looks of one slot (all four with `slot` none), worn over `base` in the previews.
+    const auto slotOf = [](const rm::season::Look& l, Kind k) -> const std::string& {
+        return k == Kind::Plate ? l.plate : k == Kind::Title ? l.title : k == Kind::Badge ? l.badge : l.colour;
+    };
+    const auto achRows = [&](const rm::season::Catalogue& cat, const rm::season::Look& base, std::optional<Kind> only) {
+        bool any = false;
+        for (const ShopInputs::AchievementLook& a : in.achLooks) {
+            const rm::season::Item* it = cat.Find(a.item);
+            if (it == nullptr || (only && it->kind != *only)) continue;
+            any = true;
+            const bool wearing = slotOf(in.pcWorn, it->kind) == a.item;
+            const std::string key = kWearKey + a.item;
+            const std::string word = LookWord(*it);
+            nativemenu::Item item;
+            item.key = key;
+            item.category = kWardrobeTab;
+            item.label = namelook::Caps(plain(it->kind == Kind::Title ? it->text : it->name));
+            item.icon = ItemIcon(*it);
+            item.color = ItemColour(*it);
+            item.detail = wearing ? "WEARING" : a.dev ? "DEV" : word;
+            item.badge = in.newLooks.count(a.item) ? "NEW" : std::string();
+            const std::string noteLine = in.noteKey == key && !in.note.empty() ? in.note + "\n" : std::string();
+            item.help = noteLine + word + ", from " + plain(a.from) + "." +
+                        (wearing ? "\nWearing it: press to take it off." : "\nPress to wear it, in place of the one worn now.") +
+                        "\nShown where you play: the lobby, Browse Hosts,\nyour partner's HUD and the run's end (the boards show only\nthe server's looks).";
+            if (a.dev) item.help += "\nDEVELOPER MODE: worn without earning it.";
+            Extra extra;
+            extra.look = wearing ? base : namelook::Wearing(cat, base, a.item);
+            extra.kind = KindFilter(it->kind);
+            extra.line = word;
+            push(std::move(item), std::move(extra));
+        }
+        return any;
     };
     const rm::season::State* s = in.state;
     const bool inSeason = in.catalogue != nullptr && s != nullptr && s->in_season;
@@ -223,7 +287,11 @@ inline ShopParts SeasonShopItems(const ShopInputs& in, const TextFn& plain = Sam
             item.help = "The next season's shop opens when it starts.\nYour LIFETIME BOUNTY: " + BountyText(s->lifetime) + ".";
         }
         push(std::move(item));
-        if (in.catalogue != nullptr && in.developer) finishRows(*in.catalogue);
+        if (in.catalogue != nullptr) {
+            // The achievements' looks are this PC's: worn between seasons and without the server too.
+            achRows(*in.catalogue, in.pcWorn, std::nullopt);
+            if (in.developer) finishRows(*in.catalogue);
+        }
         return parts;
     }
     const rm::season::Catalogue& cat = *in.catalogue;
@@ -313,15 +381,19 @@ inline ShopParts SeasonShopItems(const ShopInputs& in, const TextFn& plain = Sam
         push(std::move(item), std::move(extra));
     }
 
-    // The WARDROBE: what the wallet owns, by slot (one of each worn, the same for every character), then the gun finishes.
+    // The WARDROBE: what the wallet owns and the achievements gave, by slot (one of each worn, the same for every character;
+    // an achievement's worn over the season's), then the gun finishes.
     bool any = false;
+    rm::season::Look shown = s->look;
+    for (const Kind slot : {Kind::Plate, Kind::Title, Kind::Badge, Kind::Colour})
+        if (!slotOf(in.pcWorn, slot).empty()) shown = namelook::Wearing(cat, shown, slotOf(in.pcWorn, slot));
     for (const Kind slot : {Kind::Plate, Kind::Title, Kind::Badge, Kind::Colour}) {
         for (const rm::season::Owned& o : s->owned) {
             const rm::season::Item* it = cat.Find(o.item);
             if (it == nullptr || it->kind != slot) continue;
             any = true;
             const std::string worn = slot == Kind::Plate ? s->look.plate : slot == Kind::Title ? s->look.title : slot == Kind::Badge ? s->look.badge : s->look.colour;
-            const bool wearing = worn == o.item;
+            const bool wearing = worn == o.item && slotOf(in.pcWorn, slot).empty();
             const std::string key = kWearKey + o.item;
             nativemenu::Item item;
             item.key = key;
@@ -329,7 +401,8 @@ inline ShopParts SeasonShopItems(const ShopInputs& in, const TextFn& plain = Sam
             item.label = namelook::Caps(plain(it->name));
             item.icon = ItemIcon(*it);
             item.color = ItemColour(*it);
-            item.detail = wearing ? "WEARING" : rm::season::KindLabel(slot);
+            item.badge = in.newLooks.count(o.item) ? "NEW" : std::string();
+            item.detail = wearing ? "WEARING" : LookWord(*it);
             item.help = noteFor(key) + std::string(rm::season::KindLabel(slot)) +
                         (o.via == "gift"          ? ", a gift."
                          : o.via == "set"         ? ", from the summit set."
@@ -338,13 +411,15 @@ inline ShopParts SeasonShopItems(const ShopInputs& in, const TextFn& plain = Sam
                                                   : ".") +
                         (wearing ? "\nWearing it: press to take it off." : "\nPress to wear it, in place of the one worn now.") +
                         "\nEveryone sees it: the boards, the lobby, Browse Hosts,\nyour partner's HUD and the run's end.";
-            rm::season::Look look = s->look;
+            rm::season::Look look = shown;
             if (!wearing) look = namelook::Wearing(cat, look, o.item);
             Extra extra;
             extra.look = std::move(look);
             extra.kind = KindFilter(slot);
+            extra.line = LookWord(*it);
             push(std::move(item), std::move(extra));
         }
+        any = achRows(cat, shown, slot) || any;
     }
     any = finishRows(cat) || any;
     if (!any) {
@@ -354,9 +429,9 @@ inline ShopParts SeasonShopItems(const ShopInputs& in, const TextFn& plain = Sam
         item.label = "NOTHING YET";
         item.icon = "person";
         item.locked = true;
-        item.help = "What you buy in the SEASON and FINISHES tabs is kept here, a row each.\nWear one plate, title, badge and name colour,\nthe same for every character, and one finish a gun.";
+        item.help = "What you buy in the SEASON and FINISHES tabs and what your achievements give is kept here, a row each.\nWear one background, title, icon and name colour,\nthe same for every character, and one finish a gun.";
         Extra extra;
-        extra.look = s->look;
+        extra.look = shown;
         push(std::move(item), std::move(extra));
     }
     return parts;

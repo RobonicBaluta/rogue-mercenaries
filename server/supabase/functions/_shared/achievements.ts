@@ -6,7 +6,7 @@
 // event's runs, its BOUNTY paid once; every mission done gives the event's title and badge). It answers the player's
 // earned ones, how many players have each (rarity), the event's missions and the points. Lazy: a closed day or season is
 // worked out by the first state ask after it, once (ach_checked). Pure rules first (tests/achievements.test.ts).
-import { EVENTS, type HolidayEvent, type Metal, PC, POINTS, SERVER } from "./achievements_data.ts";
+import { EVENTS, type HolidayEvent, type Metal, PC, POINTS, SERVER, type ServerAchievement } from "./achievements_data.ts";
 import { LIMITS } from "./receipt.ts";
 
 // deno-lint-ignore no-explicit-any
@@ -169,7 +169,7 @@ async function give(db: Admin, wallet: string, item: string, via: "achievement" 
 }
 
 /** Gives server achievement `id` to `wallet` for `ref` (a day, season:<id>, once): false when it had it for that ref.
- * The first time brings its title and badge (WARDROBE items only achievements give). */
+ * The first time brings its looks (WARDROBE items only achievements give). */
 export async function award(db: Admin, wallet: string, id: string, ref: string, now: number): Promise<boolean> {
   const def = SERVER.find((a) => a.id === id);
   if (!def) throw new Error("no server achievement " + id);
@@ -178,8 +178,35 @@ export async function award(db: Admin, wallet: string, id: string, ref: string, 
   const had = await q(db.from("ach_earned").select("times").eq("wallet", wallet).eq("id", id).maybeSingle());
   if (had) await q(db.from("ach_earned").update({ times: Number(had.times) + 1, last_at: at }).eq("wallet", wallet).eq("id", id));
   else await q(db.from("ach_earned").insert({ wallet, id, times: 1, points: serverPoints(id), first_at: at, last_at: at }));
-  for (const item of [def.title, def.badge]) if (item) await give(db, wallet, item, "achievement", now);
+  // Every look it gives (the Achievement Looks workshop, 2026-12-12: banners, emblems and plates too); an older data file's title
+  // and badge.
+  for (const item of looksOf(def)) await give(db, wallet, item, "achievement", now);
   return true;
+}
+
+/** The season items a server achievement gives. */
+function looksOf(def: ServerAchievement): string[] {
+  const looks: (string | null | undefined)[] = def.items && def.items.length ? [...def.items] : [def.title, def.badge];
+  return looks.filter((i): i is string => !!i);
+}
+
+/** Gives `wallet` the looks of the server achievements it earned that it lacks: looks added to an achievement after it was
+ * earned (the Achievement Looks workshop, 2026-12-12: every look also for what was earned before). The count given. */
+export async function giveMissingLooks(db: Admin, wallet: string, earned: readonly string[], now: number): Promise<number> {
+  const want = new Set<string>();
+  for (const id of earned) {
+    const def = SERVER.find((a) => a.id === id);
+    if (def) for (const item of looksOf(def)) want.add(item);
+  }
+  if (!want.size) return 0;
+  const have = new Set((await q(db.from("owned").select("item").eq("wallet", wallet).in("item", [...want]))).map((r: Row) => String(r.item)));
+  let given = 0;
+  for (const item of want) {
+    if (have.has(item)) continue;
+    await give(db, wallet, item, "achievement", now);
+    given++;
+  }
+  return given;
 }
 
 /** The keys of `whats` not worked out yet. */
@@ -354,6 +381,7 @@ export async function achievementsPart(db: Admin, player: { id: string; steam_id
   await recordBoards(db, now);
   const missions = await eventMissions(db, wallet, player.id, ids, now);
   const mine = await q(db.from("ach_earned").select("id, times, points, last_at").eq("wallet", wallet));
+  await giveMissingLooks(db, wallet, mine.map((r: Row) => String(r.id)), now);
   const stored = await q(db.from("ach_claims").select("points").eq("wallet", wallet));
   const counted = ((await q(db.rpc("ach_rarity"))) ?? []) as unknown as { id: string; n: number | string; players: number | string }[];
   const { rarity, players } = rarityOf(counted);

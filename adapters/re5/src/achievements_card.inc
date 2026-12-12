@@ -54,9 +54,17 @@ void DrawAchievementCard(double now) {
         if (card.earned.credits > 0) right2 = "+" + rm::season::Amount(card.earned.credits) + " CREDITS";
     }
     for (char& ch : name) ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+    // What it gave (qp-toast): "NEW TITLE: GHOST  IN YOUR WARDROBE" (a card can't take a button mid-fight: the WARDROBE wears it).
+    std::string gave;
+    if (!card.looks.empty()) {
+        gave = card.looks.front();
+        if (card.looks.size() > 1) gave += "  +" + std::to_string(card.looks.size() - 1) + " MORE";
+        gave += "  IN YOUR WARDROBE";
+    }
 
-    constexpr float kName = 20.0f, kSmall = 12.0f, kH = 58.0f, kIcon = 40.0f, kSlant = 12.0f;
-    const float nameW = HudPen::W(p.value, kName, name.c_str());
+    constexpr float kName = 20.0f, kSmall = 12.0f, kIcon = 40.0f, kSlant = 12.0f;
+    const float kH = gave.empty() ? 58.0f : 74.0f;
+    const float nameW = std::max(HudPen::W(p.value, kName, name.c_str()), gave.empty() ? 0.0f : HudPen::W(p.value, kSmall, gave.c_str()));
     const float kickW = HudPen::W(p.value, kSmall, kicker.c_str());
     const float r1W = HudPen::W(p.value, kSmall, right1.c_str()), r2W = right2.empty() ? 0.0f : HudPen::W(p.value, kSmall, right2.c_str());
     const float rightW = std::max(r1W, r2W);
@@ -83,6 +91,7 @@ void DrawAchievementCard(double now) {
     const float tx = ix + kIcon + 14.0f;
     p.Text(p.value, kSmall, tx, 9.0f, lightCol, kicker.c_str());
     p.Text(p.value, kName, tx, 25.0f, kHudWhite, name.c_str());
+    if (!gave.empty()) p.Text(p.value, kSmall, tx, 51.0f, kHudGold, gave.c_str());
     const float rx = w - kSlant - 14.0f;
     p.Text(p.value, kSmall, rx - r1W, right2.empty() ? 23.0f : 14.0f, kHudGold, right1.c_str());
     if (!right2.empty()) p.Text(p.value, kSmall, rx - r2W, 32.0f, kHudGood, right2.c_str());

@@ -442,6 +442,35 @@ StagePicture Stage(IDirect3DDevice9* device, int stage) {
     return {it->second.texture, uv.u0, uv.v0, uv.u1, uv.v1};
 }
 
+StagePicture ArchivePicture(IDirect3DDevice9* device, const std::string& archive, const std::string& entry, const int rect[4], int width,
+                            int height) {
+    if (!device || archive.empty() || entry.empty() || width <= 0 || height <= 0) return {};
+    if (device != g_stageDevice) {
+        g_stageTextures.clear();
+        g_captured.clear();
+        g_stageDevice = device;
+    }
+    const std::string key = archive + "|" + entry;
+    auto it = g_stageTextures.find(key);
+    if (it == g_stageTextures.end()) {
+        const auto file = g_archiveDir / archive;  // ASCII names (configs/achievements.json)
+        std::vector<std::uint8_t> tex;
+        Portrait p;
+        if (!ReadEntry(file, entry.c_str(), tex)) {
+            RM_LOGW("portraits: a look's picture: %s not read from %s", entry.c_str(), rm::PathText(file).c_str());
+        } else if (IDirect3DTexture9* texture = CreateTexture(device, tex, p.width, p.height)) {
+            p.texture = reinterpret_cast<unsigned long long>(texture);
+            RM_LOGI("portraits: %s loaded for a look (%dx%d)", entry.c_str(), p.width, p.height);
+        } else {
+            RM_LOGW("portraits: a look's picture: %s is not a texture this device takes", entry.c_str());
+        }
+        it = g_stageTextures.emplace(key, p).first;
+    }
+    if (!it->second.texture) return {};
+    const float w = static_cast<float>(width), h = static_cast<float>(height);
+    return {it->second.texture, rect[0] / w, rect[1] / h, rect[2] / w, rect[3] / h};
+}
+
 void LoadStagePictures(const std::filesystem::path& file) {
     std::ifstream in(file, std::ios::binary);
     if (!in) {

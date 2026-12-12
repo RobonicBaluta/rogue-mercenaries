@@ -34,6 +34,7 @@ inline View MenuView(const nativemenu::Screen& screen, int cursor, int& offset, 
     view.lobby = screen.lobby;
     view.loading = screen.loading;
     view.draw = screen.draw;
+    view.loadingPlayers = screen.loadingPlayers;
     view.portraits = screen.portraits;
     view.splitPick = screen.splitPick;
     view.roulette = screen.roulette;

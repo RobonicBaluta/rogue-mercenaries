@@ -236,6 +236,9 @@ json Body(const Profile& p) {
         j["achievements"] = {{"counters", std::move(counters)}, {"earned", std::move(earned)}, {"unseen", SetToJson(a.unseen)},
                              {"pins", a.pins}, {"title", a.title}, {"badge", a.badge}, {"welcomed", a.welcomed},
                              {"welcome_count", a.welcome_count}};
+        if (!a.plate.empty()) j["achievements"]["plate"] = a.plate;
+        if (!a.colour.empty()) j["achievements"]["colour"] = a.colour;
+        if (!a.looks_seen.empty()) j["achievements"]["looks_seen"] = SetToJson(a.looks_seen);
     }
     return j;
 }
@@ -611,6 +614,9 @@ Result<ParsedProfile> ParseV1(const json& doc) {
         }
         if (const auto t = ach->find("title"); t != ach->end() && t->is_string()) a.title = t->get<std::string>();
         if (const auto b = ach->find("badge"); b != ach->end() && b->is_string()) a.badge = b->get<std::string>();
+        if (const auto pl = ach->find("plate"); pl != ach->end() && pl->is_string()) a.plate = pl->get<std::string>();
+        if (const auto co = ach->find("colour"); co != ach->end() && co->is_string()) a.colour = co->get<std::string>();
+        if (!StringSetField(*ach, "looks_seen", a.looks_seen, err, false)) return fail();
         if (const auto w = ach->find("welcomed"); w != ach->end() && w->is_boolean()) a.welcomed = w->get<bool>();
         if (const auto w = ach->find("welcome_count"); w != ach->end() && w->is_number_integer()) {
             a.welcome_count = static_cast<int>(std::max<std::int64_t>(0, w->get<std::int64_t>()));

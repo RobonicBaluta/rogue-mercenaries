@@ -673,6 +673,13 @@ struct Screen {
     Lobby lobby;              // the Rogue lobby's cards (no cards: none)
     bool loading = false;     // a loading card: `stage`'s picture across the panel, the header, the help and a tip
     VoteDraw draw;            // a loading card's route vote draw (none: id 0)
+    // An online loading card's two players under the map, each name in its look (qp-loading, the Achievement Looks
+    // workshop: "the online loading card shows both players' banners"); empty: none.
+    struct LoadingPlayer {
+        std::string name;
+        std::shared_ptr<const namelook::Look> look;  // none: plain
+    };
+    std::vector<LoadingPlayer> loadingPlayers;
     std::string motion;       // names the screen for the menus' entrance motion when its header carries live values
                               // (credits, a picked item); empty: the header names it
     // CHARACTERS and SKINS (the user's design, 2026-11-30, the canvas "Character Select Rework"): the items are portrait

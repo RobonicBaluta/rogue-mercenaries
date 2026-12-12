@@ -61,8 +61,17 @@ struct SeasonClient {
     std::string partnerWire = "-";
     std::shared_ptr<const namelook::Look> partner;
     std::string partnerPlayer, partnerName;  // their leaderboards id (the look's "i="), never their tag
-    // This player's own look, resolved (the state's look with its supporter tier).
+    // This player's own look, resolved (the state's look with its supporter tier): the boards' rows (they show only what the
+    // server checked).
     std::shared_ptr<const namelook::Look> own;
+    // The look this player shows where they play (the lobby, Browse Hosts, the partner's HUD, the run's end, the loading
+    // card): the season's worn with the achievements' looks over it (ShownLook), resolved once each change.
+    rm::season::Look shownLook;
+    std::shared_ptr<const namelook::Look> shown;
+    rm::season::Look pcLook;  // the achievements' looks worn on this PC (AchievementLookWorn), as of shownAt
+    double shownAt = -1.0e9;  // when ShownLook was last worked out (once a second unless forced: rm::looks::Worn is not cheap)
+    // The WARDROBE's NEW marks this visit (the looks not looked at when its tab opened; qp-new).
+    std::set<std::string> wardrobeFresh;
     // The Season Shop Rework (desk card seasonal-shop, 2026-12-11): X's pinned goal (an item; "" none; <data>\season_goal.txt),
     // developer mode's gun finishes (worn on this PC without buying them, the partner sees them too;
     // <data>\season_dev_finishes.txt) and the partner's look as their wire says it (this catalogue's, one finish a gun).
@@ -90,19 +99,104 @@ std::string SeasonNow() {
     return text;
 }
 
+void SeasonResolveShown(bool force = false);
+
 // The state's look with its supporter tier, resolved (none with no state).
 void SeasonResolveOwn() {
     if (!g_season.catalogue || !g_season.state) {
         g_season.own.reset();
+        SeasonResolveShown(true);
         return;
     }
     rm::season::Look look = g_season.state->look;
     look.tier = g_season.state->tier;
     g_season.own = std::make_shared<const namelook::Look>(namelook::Resolve(*g_season.catalogue, look));
     if (!g_boards.who.id.empty()) g_season.looks[g_boards.who.id] = g_season.own;
+    SeasonResolveShown(true);
 }
 
 bool SeasonDeveloper() { return g && g->settings.developerMode; }
+
+// ---- The achievements' looks (rm/achievement_looks.h; the Achievement Looks workshop, 2026-12-12) ------------------------
+// Developer mode wears any of them (the WARDROBE's DEV rows).
+bool AchievementLooksEverything() { return SeasonDeveloper(); }
+
+// A look's item in `slot` (plate, title, badge, colour; "" any other).
+std::string LookSlot(const rm::season::Look& look, rm::season::Kind slot) {
+    switch (slot) {
+        case rm::season::Kind::Plate: return look.plate;
+        case rm::season::Kind::Title: return look.title;
+        case rm::season::Kind::Badge: return look.badge;
+        case rm::season::Kind::Colour: return look.colour;
+        default: return {};
+    }
+}
+
+// The PC's achievement looks worn, slot by slot (none without achievements).
+rm::season::Look AchievementLookWorn() {
+    if (!g || !g->run || g->run->AchievementCatalogue() == nullptr) return {};
+    return rm::looks::Worn(*g->run->AchievementCatalogue(), g->run->profile(), AchievementLooksEverything());
+}
+
+rm::season::Look SeasonWornLook();
+
+// The look this player shows where they play: the season's worn (SeasonWornLook) with the PC's slots over it (one look a
+// slot), the worn title's achievement counted when it repeats (DAILY CHAMPION x3, qp-count).
+rm::season::Look ShownLook() {
+    rm::season::Look look = rm::looks::Combined(SeasonWornLook(), g_season.pcLook);
+    if (!look.title.empty() && g && g->run && g->run->AchievementCatalogue() != nullptr)
+        look.count = rm::looks::Repeats(*g->run->AchievementCatalogue(), g->run->profile(), look.title);
+    return look;
+}
+
+// The shown look resolved again when it changed (DriveSeason once a second; at once after a wear or a state answer).
+void SeasonResolveShown(bool force) {
+    if (!g_season.catalogue) return;
+    const double now = Now();
+    if (!force && g_season.shown && now - g_season.shownAt < 1.0) return;
+    g_season.shownAt = now;
+    g_season.pcLook = AchievementLookWorn();
+    const rm::season::Look look = ShownLook();
+    if (!force && g_season.shown && look == g_season.shownLook) return;
+    g_season.shownLook = look;
+    g_season.shown = std::make_shared<const namelook::Look>(namelook::Resolve(*g_season.catalogue, look));
+}
+
+// The worn title's words where the player plays ("" none): ACHIEVEMENTS' line. Without the season's catalogue (no or a
+// broken season.json) the achievements' own title.
+std::string ShownTitleText(const rm::RunController& run) {
+    if (!g_season.catalogue)
+        return run.AchievementCatalogue() == nullptr ? std::string()
+                                                     : achmenus::WornTitle(*run.AchievementCatalogue(), run.profile(), AchievementLooksEverything());
+    SeasonResolveShown();
+    return g_season.shown ? g_season.shown->title : std::string();
+}
+
+// The WARDROBE was looked at (its tab shown): its looks not seen yet are NEW for this visit and seen from now (qp-new); its
+// visit over (another tab, another screen), the marks go.
+void WardrobeLookedAt(bool showing) {
+    if (!showing) {
+        g_season.wardrobeFresh.clear();
+        return;
+    }
+    if (!g || !g->run || g->run->AchievementCatalogue() == nullptr) return;
+    std::vector<std::string> server;
+    if (g_season.state && g_season.state->in_season)
+        for (const rm::season::Owned& o : g_season.state->owned) server.push_back(o.item);
+    const std::vector<std::string> unseen = rm::looks::Unseen(*g->run->AchievementCatalogue(), g->run->profile(), server);
+    if (unseen.empty()) return;
+    g_season.wardrobeFresh.insert(unseen.begin(), unseen.end());
+    g->run->MarkLooksSeen(unseen);
+    RM_LOGI("season: the WARDROBE shows %zu new look(s)", unseen.size());
+}
+
+// An achievement look was put on or taken off: the shown look (and the wire, next tick) again.
+void AchievementLooksChanged() {
+    const rm::season::Look pc = AchievementLookWorn();
+    RM_LOGI("achievements: looks worn: plate %s, title %s, badge %s, colour %s", pc.plate.empty() ? "-" : pc.plate.c_str(),
+            pc.title.empty() ? "-" : pc.title.c_str(), pc.badge.empty() ? "-" : pc.badge.c_str(), pc.colour.empty() ? "-" : pc.colour.c_str());
+    SeasonResolveShown(true);
+}
 
 // A list of ids, one a line (the goal, developer mode's finishes).
 std::vector<std::string> ReadSeasonLines(const std::filesystem::path& file) {
@@ -528,9 +622,13 @@ void DriveSeason(double now) {
         AskSeason(now, true);
     // This player's look in the lobby (online_sessions publishes it with the pick).
     // The gun finishes worn go with it (developer mode's too, with no season: the partner's PC paints them as here).
+    // The achievements' looks go with it (the PC counts them: the lobby, Browse Hosts and the partner's HUD show them, the
+    // boards never; an older partner drops the ids it doesn't know).
+    SeasonResolveShown();
     std::string wire;
-    const rm::season::Look worn = SeasonWornLook();
-    if ((g_season.state && g_season.state->in_season) || !worn.finishes.empty()) wire = rm::season::LookWire(worn, g_boards.who.id);
+    const rm::season::Look& worn = g_season.shownLook;
+    if ((g_season.state && g_season.state->in_season) || !worn.finishes.empty() || !g_season.pcLook.Plain())
+        wire = rm::season::LookWire(worn, g_boards.who.id);
     online_sessions::SetLocalLook(wire);
     // The partner's, once each change; their tag and name stay for X's gift after the run.
     if (const std::string theirs = online_sessions::PartnerLook(); theirs != g_season.partnerWire) {
@@ -574,6 +672,20 @@ seasonmenus::ShopParts SeasonShopParts() {
     in.goal = g_season.goal;
     in.developer = SeasonDeveloper();
     if (in.developer) in.devFinishes = g_season.devFinishes;  // worn only in developer mode
+    // The achievements' looks: the ones earned (developer mode: every one, the rest DEV), and what is worn of them.
+    if (g && g->run && g->run->AchievementCatalogue() != nullptr) {
+        const rm::achievements::Catalogue& cat = *g->run->AchievementCatalogue();
+        std::set<std::string> had;
+        for (const rm::looks::Owned& o : rm::looks::OwnedBy(cat, g->run->profile())) {
+            had.insert(o.item);
+            in.achLooks.push_back({o.item, o.from, false});
+        }
+        if (in.developer)
+            for (const rm::season::Item& it : rm::looks::Items(cat))
+                if (!had.count(it.id)) in.achLooks.push_back({it.id, it.about.substr(0, it.about.find(':')), true});
+        in.pcWorn = AchievementLookWorn();
+    }
+    in.newLooks = g_season.wardrobeFresh;
     return seasonmenus::SeasonShopItems(in, Plain);
 }
 
@@ -674,6 +786,21 @@ nativemenu::Decision SeasonDecide(const std::string& key, const std::string& ite
         g_season.noteKey = key;
         d.outcome = Outcome::Refresh;
     };
+    // An achievement's look (rm/achievement_looks.h): this PC wears it, no server call; it shows over a season item worn in
+    // its slot (one look a slot where the player plays), which stays on the server for the boards and shows again once the
+    // achievement's comes off. In and out of a season.
+    if (key.rfind(seasonmenus::kWearKey, 0) == 0 && g && g->run && g->run->AchievementCatalogue() != nullptr &&
+        rm::looks::IsLook(*g->run->AchievementCatalogue(), itemId)) {
+        const auto slot = g->run->WearAchievementLook(itemId, AchievementLooksEverything());
+        if (!slot) {
+            d.outcome = Outcome::Denied;
+            return d;
+        }
+        const bool on = LookSlot(AchievementLookWorn(), *slot) == itemId;
+        AchievementLooksChanged();
+        say(on ? "WEARING IT: THE LOBBY, BROWSE HOSTS, YOUR PARTNER'S HUD AND THE RUN'S END SHOW IT." : "TAKEN OFF.");
+        return d;
+    }
     // A gun finish in the WARDROBE in developer mode: worn on this PC without the server (one a gun), when it isn't owned or is
     // worn so now. An owned one goes to the server, and a developer finish on its gun comes off.
     if (item != nullptr && item->kind == rm::season::Kind::Finish && key.rfind(seasonmenus::kWearKey, 0) == 0 && SeasonDeveloper()) {
@@ -750,7 +877,17 @@ nativemenu::Decision SeasonDecide(const std::string& key, const std::string& ite
         d.outcome = Outcome::Denied;
         return d;
     }
-    const std::string put = now == itemId ? std::string() : itemId;
+    // Worn over by an achievement's look in its slot: this puts the season's on again (the achievement's comes off).
+    const bool coveredByPc = !LookSlot(AchievementLookWorn(), item->kind).empty();
+    const std::string put = now == itemId && !coveredByPc ? std::string() : itemId;
+    if (!put.empty() && coveredByPc && g && g->run) {
+        g->run->ClearAchievementLook(item->kind);
+        AchievementLooksChanged();
+    }
+    if (put == now) {
+        say("WEARING IT.");
+        return d;
+    }
     SeasonAction("equip", put, key, rm::season::EquipBody(g_boards.who, item->kind, put));
     say(put.empty() ? "TAKING IT OFF..." : "PUTTING IT ON...");
     return d;

@@ -3,7 +3,7 @@
 
 export type Metal = "bronze" | "silver" | "gold" | "platinum";
 export interface ServerAchievement {
-  id: string; check: string; metal: Metal; repeats: boolean; title: string | null; badge: string | null;
+  id: string; check: string; metal: Metal; repeats: boolean; title: string | null; badge: string | null; items: string[];
 }
 export interface EventMission { id: string; kind: string; target: number; bounty: number }
 export interface HolidayEvent {
@@ -133,17 +133,17 @@ export const PC: Record<string, Metal[]> = {
 };
 
 export const SERVER: ServerAchievement[] = [
-  {"id": "lad-champ", "check": "daily_top_1", "metal": "platinum", "repeats": true, "title": "ach-title-champ", "badge": "ach-badge-champ"},
-  {"id": "lad-podium", "check": "daily_top_3", "metal": "gold", "repeats": true, "title": null, "badge": null},
-  {"id": "lad-ten", "check": "daily_top_10", "metal": "silver", "repeats": true, "title": null, "badge": null},
-  {"id": "lad-regular", "check": "daily_week_100", "metal": "silver", "repeats": true, "title": null, "badge": null},
-  {"id": "lad-class", "check": "length_first", "metal": "gold", "repeats": false, "title": null, "badge": null},
-  {"id": "lad-team", "check": "coop_first", "metal": "gold", "repeats": false, "title": null, "badge": null},
-  {"id": "lad-show", "check": "style_first", "metal": "gold", "repeats": false, "title": null, "badge": null},
-  {"id": "lad-season", "check": "season_top_10", "metal": "gold", "repeats": true, "title": "ach-title-season", "badge": null},
-  {"id": "lad-one", "check": "season_top_1", "metal": "platinum", "repeats": true, "title": "ach-title-one", "badge": null},
-  {"id": "lad-first", "check": "ascension_15_first", "metal": "platinum", "repeats": false, "title": "ach-title-first", "badge": null},
-  {"id": "sec-dev", "check": "beat_developer", "metal": "gold", "repeats": false, "title": "ach-title-dev", "badge": null},
+  {"id": "lad-champ", "check": "daily_top_1", "metal": "platinum", "repeats": true, "title": "ach-title-champ", "badge": "ach-badge-champ", "items": ["ach-title-champ", "ach-badge-champ", "ach-banner-champ"]},
+  {"id": "lad-podium", "check": "daily_top_3", "metal": "gold", "repeats": true, "title": "ach-title-podium", "badge": "ach-emblem-podium", "items": ["ach-title-podium", "ach-emblem-podium"]},
+  {"id": "lad-ten", "check": "daily_top_10", "metal": "silver", "repeats": true, "title": null, "badge": null, "items": ["ach-plate-ten"]},
+  {"id": "lad-regular", "check": "daily_week_100", "metal": "silver", "repeats": true, "title": "ach-title-regular", "badge": null, "items": ["ach-title-regular"]},
+  {"id": "lad-class", "check": "length_first", "metal": "gold", "repeats": false, "title": "ach-title-class", "badge": null, "items": ["ach-title-class"]},
+  {"id": "lad-team", "check": "coop_first", "metal": "gold", "repeats": false, "title": "ach-title-team", "badge": null, "items": ["ach-title-team"]},
+  {"id": "lad-show", "check": "style_first", "metal": "gold", "repeats": false, "title": "ach-title-show", "badge": null, "items": ["ach-title-show"]},
+  {"id": "lad-season", "check": "season_top_10", "metal": "gold", "repeats": true, "title": "ach-title-season", "badge": "ach-emblem-season", "items": ["ach-title-season", "ach-emblem-season"]},
+  {"id": "lad-one", "check": "season_top_1", "metal": "platinum", "repeats": true, "title": "ach-title-one", "badge": "ach-emblem-one", "items": ["ach-title-one", "ach-emblem-one", "ach-banner-one"]},
+  {"id": "lad-first", "check": "ascension_15_first", "metal": "platinum", "repeats": false, "title": "ach-title-first", "badge": null, "items": ["ach-title-first", "ach-banner-first"]},
+  {"id": "sec-dev", "check": "beat_developer", "metal": "gold", "repeats": false, "title": "ach-title-dev", "badge": "ach-badge-dev", "items": ["ach-title-dev", "ach-badge-dev"]},
 ];
 
 export const EVENTS: HolidayEvent[] = [

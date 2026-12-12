@@ -39,6 +39,43 @@ struct TabDef {
     bool server = false;           // LADDER and EVENTS: the server's
 };
 
+/// A look an achievement gives (the Achievement Looks workshop, 2026-12-12; rm/achievement_looks.h makes each a WARDROBE
+/// item): a title, a plate or a banner (backgrounds), a badge or an emblem (icons), a name colour.
+enum class GiveKind { Title, Plate, Banner, Badge, Emblem, Colour };
+const char* GiveKindName(GiveKind k);  // "title" .. "colour" (the item id's end)
+std::optional<GiveKind> GiveKindOf(std::string_view name);
+
+struct Give {
+    GiveKind kind = GiveKind::Title;
+    int tier = 1;                  // CAREER: the tier it comes at (a badge: from it, in each tier's metal)
+    std::string text;              // a title's words
+    std::string name;              // a plate's, banner's, emblem's or colour's name
+    std::string style;             // a plate's "gradient" or "stripes"
+    std::vector<std::uint32_t> colors;  // a plate's
+    std::uint32_t line = 0;        // a plate's lower edge
+    std::string picture;           // a banner's or an emblem's: a `pictures` name, "slot:<n>", "bust:<character>", "item:<id>"
+    std::string icon;              // a badge's glyph ("" the achievement's icon)
+    std::uint32_t color = 0, glow = 0;  // a name colour's
+};
+
+/// A picture of the player's own game (nothing of Capcom's ships): a texture in one of its archives and the part of it.
+struct Picture {
+    std::string archive;           // "Merce2Resource.arc" (nativePC\image\Archive, else the game's own)
+    std::string entry;             // "id\jpn\merce\merce_01_360_NOMIP_BM"
+    int width = 0, height = 0;     // the texture's size
+    int rect[4] = {0, 0, 0, 0};    // x0, y0, x1, y1 in it
+    float focus = 0.5f;            // where a wide strip of it is cut, 0 top .. 1 bottom
+};
+
+/// A character's own looks from CHARACTERS' five.
+struct MasteryLook {
+    std::string title;             // a boss as them
+    std::vector<std::uint32_t> colors;  // 500 kills: a plate in their colours
+    std::uint32_t line = 0;
+    std::uint32_t color = 0, glow = 0;  // an S+ arena: their name colour
+    std::string banner;            // a Marathon: a `pictures` name
+};
+
 /// One achievement. CAREER has five tiers (`tiers` the goals); the others one, in `metal`.
 struct Def {
     std::string id;
@@ -54,8 +91,8 @@ struct Def {
     Metal metal = Metal::Bronze;
     std::string feat;              // FEATS and SECRETS: the fact that earns it
     std::string server;            // LADDER, the server's SECRETS: the server's check
-    std::string title;             // the title it gives ("" none)
-    bool badge = false;            // the server's: its icon as a badge too
+    std::vector<Give> gives;       // the PC's: the looks it gives
+    std::vector<std::string> items;  // the server's: configs/season.json's hidden items it gives (so the boards show them)
     bool repeats = false;          // the server's: earned again each time (counted)
     std::string character;         // CHARACTERS: whose
     std::string mastery;           // CHARACTERS: which of the five ("runs", ..)
@@ -105,11 +142,14 @@ struct Catalogue {
     std::vector<std::string> mastery_kinds;        // the five's ids, in order
     std::vector<EventDef> events;
     std::vector<CharacterName> characters;
+    StringMap<Picture> pictures;                   // the looks' pictures by name
+    StringMap<MasteryLook> mastery_looks;          // by character
 
     [[nodiscard]] const Def* Find(std::string_view id) const;
     [[nodiscard]] const TabDef* FindTab(Tab tab) const;
     [[nodiscard]] const EventDef* FindEvent(std::string_view id) const;
     [[nodiscard]] const CharacterName* FindCharacter(std::string_view id) const;
+    [[nodiscard]] const Picture* FindPicture(std::string_view name) const;
     [[nodiscard]] int PointsOf(Metal m) const { return points[static_cast<int>(m)]; }
     /// A CHARACTERS achievement's id: "mas-<character>-<kind>".
     static std::string MasteryId(std::string_view character, std::string_view kind);
@@ -155,6 +195,7 @@ struct Earned {
     Metal metal = Metal::Bronze;
     std::int64_t credits = 0;      // CAREER: what the tier paid
     std::string name;              // "Majini Hunter III"
+    int had = 0;                   // the tier held before (0 none; the server's earned again: its tier)
 };
 
 /// Everything `profile` has earned and not recorded, `feats` the facts that just happened ("chain_30", "boss_as:boss:
@@ -171,18 +212,6 @@ std::int64_t Points(const Catalogue& cat, const Profile& profile);
 /// How many achievements there are (the server's included) and how many the profile has (any tier).
 int Total(const Catalogue& cat);
 int EarnedCount(const Catalogue& cat, const Profile& profile);
-
-/// The looks the PC-counted ones give, shown in the player's own menus: CAREER's IV (gold) and V (platinum) badges and
-/// the FEATS, SECRETS and CHARACTERS titles.
-struct LocalLook {
-    std::string id;                // "title:<achievement>" or "badge:<achievement>:<tier>"
-    bool title = false;
-    std::string text;              // a title's words
-    std::string icon;              // a badge's icon
-    Metal metal = Metal::Gold;
-    std::string from;              // "Majini Hunter IV"
-};
-std::vector<LocalLook> LocalLooks(const Catalogue& cat, const Profile& profile);
 
 /// The tier the next one of `def` comes at and how far along (CAREER's "12 KILLS TO GO"): the counter's goal and what is
 /// left, when it is within `near` (a fraction of the step from the tier before) of it; nullopt otherwise.

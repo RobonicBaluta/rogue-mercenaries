@@ -28,6 +28,12 @@ struct Look {
     std::uint32_t color = 0, glow = 0;
     std::vector<std::uint32_t> metal;     // the supporter's metal: dark, middle, light (empty none)
     std::string metalName;                // "GOLD"
+    // An achievement's (the Achievement Looks workshop, 2026-12-12): the title in its metal's ink (0: the season's dust
+    // gold), the plate a banner (a picture of the player's game: look_pictures.h; its colours when it can't be had), the
+    // badge an emblem (a picture in a frame of badgeTint's metal; its icon when it can't be had).
+    std::uint32_t titleInk = 0;
+    std::string banner;
+    std::string emblem;
     [[nodiscard]] bool Plain() const { return !plate && title.empty() && badge.empty() && !colour && metal.empty(); }
 };
 
@@ -35,6 +41,17 @@ inline std::string Caps(std::string s) {
     for (char& c : s)
         if (c >= 'a' && c <= 'z') c = static_cast<char>(c - 'a' + 'A');
     return s;
+}
+
+/// A title's ink by its item's metal (1 bronze .. 4 platinum; 0: none, the season's dust gold drawn), 0xRRGGBB.
+inline std::uint32_t TitleInk(int metal) {
+    switch (metal) {
+        case 1: return 0xE6A978;
+        case 2: return 0xDDE4EC;
+        case 3: return 0xFFD34D;
+        case 4: return 0xBDF3FF;
+        default: return 0;
+    }
 }
 
 /// The items a look names that the catalogue has (an older or newer partner's ids drop out), as colours and words.
@@ -49,12 +66,18 @@ inline Look Resolve(const rm::season::Catalogue& catalogue, const rm::season::Lo
         out.line = p->line;
         out.ink = p->ink;
         out.shine = p->shine;
+        out.banner = p->picture;
     }
-    if (const rm::season::Item* t = catalogue.Find(known.title)) out.title = Caps(t->text);
+    if (const rm::season::Item* t = catalogue.Find(known.title)) {
+        out.title = Caps(t->text);
+        if (known.count > 1) out.title += " x" + std::to_string(known.count);  // DAILY CHAMPION x3 (qp-count)
+        out.titleInk = TitleInk(t->metal);
+    }
     if (const rm::season::Item* b = catalogue.Find(known.badge)) {
         out.badge = b->icon;
         out.badgeTint = b->tint;
         out.badgeShine = b->shine;
+        out.emblem = b->picture;
     }
     if (const rm::season::Item* c = catalogue.Find(known.colour)) {
         out.colour = true;

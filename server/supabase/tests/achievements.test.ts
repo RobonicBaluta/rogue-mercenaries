@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  achievementsPart, claimPoints, cleanClaims, closeDays, closeSeasons, eventMissions, type EventRun, missionOpen,
+  achievementsPart, claimPoints, cleanClaims, closeDays, closeSeasons, eventMissions, type EventRun, giveMissingLooks, missionOpen,
   missionProgress, rankPlayers, rarityOf, recordBoards, serverPoints, storeClaims, streakEnding,
 } from "../functions/_shared/achievements.ts";
 import { EVENTS, PC, POINTS, SERVER } from "../functions/_shared/achievements_data.ts";
@@ -108,6 +108,26 @@ test("rarity: each id's share of the players", () => {
   assert.deepEqual(rarityOf([]), { rarity: {}, players: 0 });
 });
 
+test("looks added after an achievement was earned come with the next state answer, each once (retroactive)", async () => {
+  const pc: PlayerRow = { id: A, name: "Robo", steam_id: S, tag: "RM-AAAAA", blocked: false };
+  const db = world();
+  // Earned before the looks came: the champion's title and badge only, no banner; the podium's nothing.
+  db.rows("ach_earned").push({ wallet: WS, id: "lad-champ", times: 2, points: 100, first_at: "2026-12-06T01:00:00Z", last_at: "2026-12-08T01:00:00Z" });
+  db.rows("ach_earned").push({ wallet: WS, id: "lad-podium", times: 1, points: 50, first_at: "2026-12-06T01:00:00Z", last_at: "2026-12-06T01:00:00Z" });
+  db.rows("owned").push({ wallet: WS, item: "ach-title-champ", season: null, via: "achievement", at: "2026-12-06T01:00:00Z" });
+  db.rows("owned").push({ wallet: WS, item: "ach-badge-champ", season: null, via: "achievement", at: "2026-12-06T01:00:00Z" });
+  const now = T("2026-12-08T12:00:00Z");
+  assert.equal(await giveMissingLooks(db, WS, ["lad-champ", "lad-podium", "car-kills"], now), 3);
+  const mine = () => db.rows("owned").filter((o) => o.wallet === WS).map((o) => o.item).sort();
+  assert.deepEqual(mine(), ["ach-badge-champ", "ach-banner-champ", "ach-emblem-podium", "ach-title-champ", "ach-title-podium"]);
+  assert.equal(await giveMissingLooks(db, WS, ["lad-champ", "lad-podium"], now), 0);
+  assert.equal(db.rows("owned").filter((o) => o.wallet === WS).length, 5);
+  // Through the state answer: another wallet's earned ones, its looks given there.
+  db.rows("ach_earned").push({ wallet: WC, id: "lad-ten", times: 1, points: 25, first_at: "2026-12-06T01:00:00Z", last_at: "2026-12-06T01:00:00Z" });
+  await achievementsPart(db, { id: C, steam_id: null }, [C], {}, now);
+  assert.deepEqual(db.rows("owned").filter((o) => o.wallet === WC).map((o) => [o.item, o.via]), [["ach-plate-ten", "achievement"]]);
+});
+
 // ---- the database -------------------------------------------------------------------------------------------------
 
 function rarityRpc(_a: Record<string, any>, db: FakeDb) {
@@ -166,9 +186,13 @@ test("a closed day: the daily's first, top 3 and top 10 (a PC and a Deck one pla
   assert.deepEqual(earned(db, WE), {});
   assert.deepEqual(earned(db, "p:" + many(6)), { "lad-ten": 1 });   // 10th: S, C, D, then many(0..6)
   assert.deepEqual(earned(db, "p:" + many(7)), {});
-  // The title and badge of Daily Champion come with it (via achievement).
+  // Each one's looks come with it (via achievement): Daily Champion's title, badge and banner, the podium's title and star,
+  // the top ten's plate (the Achievement Looks workshop, 2026-12-12).
   assert.deepEqual(db.rows("owned").filter((o) => o.wallet === WS).map((o) => [o.item, o.via]).sort(),
-    [["ach-badge-champ", "achievement"], ["ach-title-champ", "achievement"]]);
+    [["ach-badge-champ", "achievement"], ["ach-banner-champ", "achievement"], ["ach-emblem-podium", "achievement"],
+     ["ach-plate-ten", "achievement"], ["ach-title-champ", "achievement"], ["ach-title-podium", "achievement"]]);
+  assert.deepEqual(db.rows("owned").filter((o) => o.wallet === WC).map((o) => o.item).sort(),
+    ["ach-emblem-podium", "ach-plate-ten", "ach-title-podium"]);
   assert.equal(db.rows("ach_day_top").filter((r) => r.day === "2026-12-09").length, 15);
   // Asked again (the same day, or the next): nothing counted twice; the days before (no runs) are worked out once too.
   await closeDays(db, now);

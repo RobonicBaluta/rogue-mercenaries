@@ -140,21 +140,29 @@ bool RunController::ToggleAchievementPin(std::string_view id) {
     return true;
 }
 
-bool RunController::WearAchievementLook(std::string_view look_id) {
-    if (!achievements_) return false;
-    AchievementsRecord& rec = profile_.achievements;
-    if (look_id == "title:" || look_id == "badge:") {
-        (look_id == "title:" ? rec.title : rec.badge).clear();
-        (void)SaveProfile("achievements");
-        return true;
-    }
-    for (const achievements::LocalLook& look : achievements::LocalLooks(*achievements_, profile_)) {
-        if (look.id != look_id) continue;
-        (look.title ? rec.title : rec.badge) = look.id;
-        (void)SaveProfile("achievements");
-        return true;
-    }
-    return false;
+std::optional<season::Kind> RunController::WearAchievementLook(std::string_view item, bool everything) {
+    if (!achievements_) return std::nullopt;
+    const auto slot = looks::Toggle(*achievements_, profile_, item, everything);
+    if (slot) (void)SaveProfile("achievements");
+    return slot;
+}
+
+bool RunController::WearTileLooks(std::string_view tile, bool everything) {
+    if (!achievements_ || looks::TileLooks(*achievements_, profile_, tile, everything).empty()) return false;
+    const bool on = looks::ToggleTile(*achievements_, profile_, tile, everything);
+    (void)SaveProfile("achievements");
+    return on;
+}
+
+void RunController::ClearAchievementLook(season::Kind slot) {
+    std::string& worn = looks::Slot(profile_.achievements, slot);
+    if (worn.empty()) return;
+    worn.clear();
+    (void)SaveProfile("achievements");
+}
+
+void RunController::MarkLooksSeen(const std::vector<std::string>& items) {
+    if (looks::MarkSeen(profile_, items)) (void)SaveProfile("achievements");
 }
 
 void RunController::MergeServerAchievements(const std::vector<achievements::ServerEarned>& list) {

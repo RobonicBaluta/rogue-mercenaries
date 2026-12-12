@@ -9,6 +9,7 @@ struct AchievementCard {
     int more = 0;            // a card for the ones after the first five at once: "+N MORE"
     int welcome = -1;        // the first look's card: how many past runs earned (-1 not it)
     int times = 0;           // a repeating one's count with this one (the tick reads it; the draw never reads the profile)
+    std::vector<std::string> looks;  // what it gave ("NEW TITLE: GHOST"; rm::looks::NewLooks, a LADDER one's season items)
     double shownAt = -1.0;   // when its 4 s began (-1 still waiting)
 };
 
@@ -67,7 +68,15 @@ void LoadAchievements(const Paths& paths, const Settings& settings) {
         return;
     }
     const int total = rm::achievements::Total(*cat);
+    // Their looks (rm/achievement_looks.h) join the season's catalogue, so they resolve here and on the partner's PC.
+    lookpictures::SetTable(cat->pictures);
+    if (g_season.catalogue) {
+        const std::size_t before = g_season.catalogue->items.size();
+        rm::looks::AddTo(*g_season.catalogue, *cat);
+        RM_LOGI("achievements: %zu look(s) in the WARDROBE's catalogue", g_season.catalogue->items.size() - before);
+    }
     g->run->SetAchievements(std::make_shared<const rm::achievements::Catalogue>(std::move(*cat)));
+    SeasonResolveOwn();
     if (settings.everythingUnlocked) {
         RM_LOGI("achievements: %d listed; the unlocked package earns none", total);
         return;
@@ -85,15 +94,57 @@ void LoadAchievements(const Paths& paths, const Settings& settings) {
             static_cast<long long>(rm::achievements::Points(*g->run->AchievementCatalogue(), g->run->profile())));
 }
 
+int AchievementPortrait(const std::vector<rm::CharacterAvailability>& characters, const std::string& characterId,
+                        const std::string& skinId);  // below
+
+// What an achievement just gave, for its card: the PC's looks (`pc`: rm::looks::NewLooks of its batch), a server one's
+// season items the first time (its repeats show on its title: DAILY CHAMPION x3).
+std::vector<std::string> AchievementCardLooks(const rm::achievements::Earned& e, std::vector<std::string> pc) {
+    const rm::achievements::Catalogue* cat = g->run->AchievementCatalogue();
+    if (cat == nullptr) return {};
+    const rm::achievements::Def* d = cat->Find(e.id);
+    if (d == nullptr) return {};
+    if (d->PcCounted()) return pc;
+    std::vector<std::string> out;
+    if (e.had > 0 || !g_season.catalogue) return out;
+    for (const std::string& id : d->items) {
+        const rm::season::Item* it = g_season.catalogue->Find(id);
+        if (it == nullptr) continue;
+        const bool picture = !it->picture.empty();
+        const char* word = it->kind == rm::season::Kind::Title   ? "TITLE"
+                           : it->kind == rm::season::Kind::Plate ? (picture ? "BANNER" : "PLATE")
+                           : it->kind == rm::season::Kind::Badge ? (picture ? "EMBLEM" : "BADGE")
+                                                                 : "NAME COLOUR";
+        out.push_back(std::string("NEW ") + word + ": " + namelook::Caps(it->kind == rm::season::Kind::Title ? it->text : it->name));
+    }
+    return out;
+}
+
 // Each tick: what the run earned becomes cards, and the cards take their turns (4 s each), the sound with each.
 void DriveAchievements(double now) {
     if (!g || !g->run) return;
-    for (rm::achievements::Earned& e : g->run->TakeAchievements()) {
+    // Each character's bust for their emblem ("bust:<character>"), as ACHIEVEMENTS shows it (a mod's own picture), every 5 s.
+    static double bustsAt = -1.0e9;
+    if (now - bustsAt >= 5.0 && g->run->AchievementCatalogue() != nullptr) {
+        bustsAt = now;
+        const auto characters = g->run->Characters();
+        std::map<std::string, int> busts;
+        for (const rm::CharacterAvailability& c : characters) busts[c.id] = AchievementPortrait(characters, c.id, "");
+        lookpictures::SetBusts(std::move(busts));
+    }
+    std::vector<rm::achievements::Earned> batch = g->run->TakeAchievements();
+    std::vector<std::vector<std::string>> pcLooks;
+    if (!batch.empty() && g->run->AchievementCatalogue() != nullptr)
+        pcLooks = rm::looks::NewLooks(*g->run->AchievementCatalogue(), g->run->profile(), batch);
+    for (std::size_t i = 0; i < batch.size(); ++i) {
+        rm::achievements::Earned& e = batch[i];
         RM_LOGI("achievement: %s (%s, %s)%s", e.name.c_str(), e.id.c_str(), rm::achievements::MetalName(e.metal),
                 e.credits > 0 ? (", +" + std::to_string(e.credits) + " Credits").c_str() : "");
         AchievementCard card;
         if (const auto mark = g->run->profile().achievements.earned.find(e.id); mark != g->run->profile().achievements.earned.end())
             card.times = mark->second.times;
+        card.looks = AchievementCardLooks(e, i < pcLooks.size() ? std::move(pcLooks[i]) : std::vector<std::string>());
+        for (const std::string& l : card.looks) RM_LOGI("achievement: %s gave %s", e.id.c_str(), l.c_str());
         card.earned = std::move(e);
         QueueAchievementCard(std::move(card));
     }
@@ -149,6 +200,8 @@ std::vector<nativemenu::Item> AchievementItems(const rm::RunController& run) {
     in.fresh = g_ach.fresh;
     in.now = SeasonNow();
     in.unlocked = !run.AchievementsCount();
+    in.everything = AchievementLooksEverything();  // developer mode: Y wears any tile's looks
+    in.season = g_season.catalogue ? &*g_season.catalogue : nullptr;  // the LADDER's looks by their names
     in.plain = Plain;
     in.portrait = [&characters = in.characters](const std::string& character, const std::string& skin) {
         return AchievementPortrait(characters, character, skin);

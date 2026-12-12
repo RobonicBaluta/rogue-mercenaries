@@ -7,7 +7,8 @@
 
 Writes server/supabase/functions/_shared/achievements_data.ts: the points by metal, every PC-counted achievement's metals by
 tier (the claims the game sends are checked against them; CHARACTERS' five for each playable character of
-configs/characters.json), the server's own checks (LADDER, the server's SECRETS) with the WARDROBE items they give, and the
+configs/characters.json), the server's own checks (LADDER, the server's SECRETS) with the WARDROBE items they give (`items`: every
+look, the Achievement Looks workshop's; `title` and `badge` the first of each, as before), and the
 holiday events with their missions. Byte-identical on a second run. Stdlib only.
 """
 from __future__ import annotations
@@ -29,6 +30,31 @@ CHECKS = ("daily_top_1", "daily_top_3", "daily_top_10", "daily_week_100", "lengt
 MISSION_KINDS = ("kills", "clean_arenas", "dailies", "online_arenas", "bosses", "style_score")
 
 
+LOOK_KINDS = ("title", "plate", "badge", "colour")
+GIVE_KINDS = ("title", "plate", "banner", "badge", "emblem", "colour")
+
+
+def check_gives(aid: str, gives, tiers: int, pictures: dict, errs: list[str]) -> None:
+    """A PC-counted achievement's looks (rm/achievement_looks.h reads them the same way)."""
+    if not isinstance(gives, list):
+        errs.append(f"{aid}: gives is not a list")
+        return
+    for g in gives:
+        kind = g.get("kind") if isinstance(g, dict) else None
+        if kind not in GIVE_KINDS:
+            errs.append(f"{aid}: gives a {kind!r}, not one of {', '.join(GIVE_KINDS)}")
+            continue
+        tier = g.get("tier", 1)
+        if not isinstance(tier, int) or not 1 <= tier <= tiers:
+            errs.append(f"{aid}: gives a {kind} at tier {tier!r}")
+        pic = g.get("picture")
+        if kind in ("banner", "emblem"):
+            if not isinstance(pic, str) or not (pic in pictures or pic.split(":", 1)[0] in ("bust", "slot", "item")):
+                errs.append(f"{aid}: its {kind}'s picture {pic!r} is not in pictures")
+        if kind == "title" and not (isinstance(g.get("text"), str) and 0 < len(g["text"]) <= 24):
+            errs.append(f"{aid}: its title needs 1 to 24 characters")
+
+
 def load(path: Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
@@ -43,18 +69,27 @@ def build(cfg: dict, characters: dict, season: dict) -> dict:
         if "server" in a:
             if a["server"] not in CHECKS:
                 errs.append(f"{a['id']}: unknown server check {a['server']}")
-            suffix = a["id"].split("-", 1)[1]
-            title = f"ach-title-{suffix}" if a.get("title") else None
-            badge = f"ach-badge-{suffix}" if a.get("badge") else None
-            for it, kind in ((title, "title"), (badge, "badge")):
-                if it and (it not in items or not items[it].get("hidden") or items[it]["kind"] != kind):
-                    errs.append(f"{a['id']}: season.json needs the hidden {kind} {it}")
+            # Its looks: season.json's hidden items the server gives (the Achievement Looks workshop, 2026-12-12), the
+            # first title and badge named on their own as before.
+            given = a.get("items", [])
+            if not isinstance(given, list) or len(set(given)) != len(given):
+                errs.append(f"{a['id']}: items is not a list of different item ids")
+                given = []
+            for it in given:
+                if it not in items or not items[it].get("hidden") or items[it]["kind"] not in LOOK_KINDS:
+                    errs.append(f"{a['id']}: season.json needs the hidden look {it}")
+            if "title" in a or "badge" in a or "gives" in a:
+                errs.append(f"{a['id']}: the server's achievements name their looks in items")
+            title = next((it for it in given if items.get(it, {}).get("kind") == "title"), None)
+            badge = next((it for it in given if items.get(it, {}).get("kind") == "badge"), None)
             server.append({"id": a["id"], "check": a["server"], "metal": a.get("metal", "bronze"), "repeats": bool(a.get("repeats")),
-                           "title": title, "badge": badge})
+                           "title": title, "badge": badge, "items": list(given)})
         elif a["tab"] == "career":
             pc[a["id"]] = list(tier_metals)
         else:
             pc[a["id"]] = [a.get("metal", "bronze")]
+        if "server" not in a:
+            check_gives(a["id"], a.get("gives", []), len(a.get("tiers", [])) or 1, cfg.get("pictures", {}), errs)
     playable = [c["id"] for c in characters["characters"] if c.get("enabled", True) and not c.get("tester_only")]
     for c in playable:
         for k in cfg.get("mastery", []):
@@ -89,7 +124,7 @@ def render(data: dict) -> str:
         "",
         "export type Metal = \"bronze\" | \"silver\" | \"gold\" | \"platinum\";",
         "export interface ServerAchievement {",
-        "  id: string; check: string; metal: Metal; repeats: boolean; title: string | null; badge: string | null;",
+        "  id: string; check: string; metal: Metal; repeats: boolean; title: string | null; badge: string | null; items: string[];",
         "}",
         "export interface EventMission { id: string; kind: string; target: number; bounty: number }",
         "export interface HolidayEvent {",

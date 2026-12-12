@@ -111,7 +111,8 @@ TEST_CASE("Achievements menu: the tiles, a tab each in order, cast in their meta
     CHECK(knife->tint == Argb(Metal::Gold));
     CHECK(knife->metal == 3);
     CHECK(knife->cast);
-    CHECK(knife->help.find("Y wears its title.") != std::string::npos);
+    CHECK(knife->help.find("Gives the title SHARP and the plate COLD STEEL.") != std::string::npos);
+    CHECK(knife->help.find("Y wears its looks.") != std::string::npos);
 
     // LADDER: the server's, and its words say so.
     const auto* champ = Tile(items, "ach/lad-champ");
@@ -185,7 +186,10 @@ TEST_CASE("Achievements menu: a character's five, its master title, the looks Y 
     CHECK_FALSE(chris->cast);
     REQUIRE(chris->pips.size() == cat.mastery_kinds.size());
     for (const int pip : chris->pips) CHECK(pip < 0);
-    CHECK(achmenus::LookOfKey(cat, p, "achc/chris").empty());
+    CHECK(achmenus::TileOfKey("achc/chris") == "mas-chris");
+    CHECK(rm::looks::TileLooks(cat, p, "mas-chris", false).empty());
+    CHECK(chris->help.find("Distance: their banner.") != std::string::npos);
+    CHECK(chris->help.find(" Y wears") == std::string::npos);
     for (const std::string& kind : cat.mastery_kinds) p.achievements.earned[Catalogue::MasteryId("chris", kind)] = {1, ""};
     const auto mastered = achmenus::Items(in);
     CHECK(Tile(mastered, "achc/chris")->level == "5 OF 5");
@@ -193,25 +197,38 @@ TEST_CASE("Achievements menu: a character's five, its master title, the looks Y 
     CHECK(Tile(mastered, "achc/chris")->cast);  // all five: cast in gold, every pip lit
     CHECK(Tile(mastered, "achc/chris")->metal == 3);
     for (const int pip : Tile(mastered, "achc/chris")->pips) CHECK(pip > 0);
-    CHECK(Tile(mastered, "achc/chris")->help.find("Y wears it.") != std::string::npos);
-    CHECK(achmenus::LookOfKey(cat, p, "achc/chris") == "title:mas-chris");
+    CHECK(Tile(mastered, "achc/chris")->help.find("Y wears its looks.") != std::string::npos);
+    CHECK(rm::looks::TileLooks(cat, p, "mas-chris", false).size() == 4);  // one a slot
 
-    // CAREER's highest badge (IV and V), a feat's title; nothing for one without.
+    // Y's tile: an achievement's id or a character's; the server's tiles name their season items, worn from the WARDROBE.
     p.achievements.earned["car-kills"] = {5, ""};
     p.achievements.earned["feat-flawless"] = {1, ""};
     p.achievements.earned["feat-chain"] = {1, ""};
-    CHECK(achmenus::LookOfKey(cat, p, "ach/car-kills") == "badge:car-kills:5");
-    CHECK(achmenus::LookOfKey(cat, p, "ach/feat-flawless") == "title:feat-flawless");
-    CHECK(achmenus::LookOfKey(cat, p, "ach/feat-chain").empty());
-    CHECK(achmenus::LookOfKey(cat, p, "ach/feat-sidearm").empty());  // not earned
-    CHECK(achmenus::LookOfKey(cat, p, "achm/ev-kills").empty());
+    p.achievements.earned["lad-champ"] = {1, "", 2};
+    CHECK(achmenus::TileOfKey("ach/car-kills") == "car-kills");
+    CHECK(achmenus::TileOfKey("achm/ev-kills").empty());
+    CHECK(rm::looks::TileLooks(cat, p, "feat-sidearm", false).empty());  // not earned
+    std::string seasonError;
+    const auto season = rm::season::LoadCatalogue([] {
+        std::ifstream f(rm::test::ConfigDir() / "season.json", std::ios::binary);
+        std::ostringstream t;
+        t << f.rdbuf();
+        return t.str();
+    }(), &seasonError);
+    INFO(seasonError);
+    REQUIRE(season);
+    in.season = &*season;
+    const auto withServer = achmenus::Items(in);
+    CHECK(Tile(withServer, "ach/lad-champ")->help.find("Gives the title DAILY CHAMPION") != std::string::npos);
+    CHECK(Tile(withServer, "ach/lad-champ")->help.find("the banner TOP PREDATOR.") != std::string::npos);
+    CHECK(Tile(withServer, "ach/lad-champ")->help.find("Its looks are in the WARDROBE.") != std::string::npos);
+    CHECK(Tile(withServer, "ach/car-kills")->help.find("the banner THE HORDE at V.") != std::string::npos);
 
-    p.achievements.title = "title:feat-flawless";
+    p.achievements.title = "title:feat-flawless";  // an id of before: today's look
     p.achievements.badge = "badge:car-kills:5";
     CHECK(achmenus::WornTitle(cat, p) == "Ghost");
-    REQUIRE(achmenus::WornBadge(cat, p));
-    CHECK(achmenus::WornBadge(cat, p)->metal == Metal::Platinum);
-    CHECK(Tile(achmenus::Items(in), "ach/feat-flawless")->help.find("Y takes its title off.") != std::string::npos);
+    CHECK(rm::looks::Worn(cat, p, false).badge == "ach-car-kills-badge-5");
+    CHECK(Tile(achmenus::Items(in), "ach/feat-flawless")->help.find("Y takes its look off.") != std::string::npos);
     p.achievements.earned.erase("feat-flawless");  // a profile that no longer has it wears nothing
     CHECK(achmenus::WornTitle(cat, p).empty());
 }

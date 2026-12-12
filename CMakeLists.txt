@@ -92,6 +92,7 @@ add_library(rm_core STATIC
     core/runs/leaderboard.cpp
     core/runs/season.cpp
     core/runs/achievements.cpp
+    core/runs/achievement_looks.cpp
     core/runs/run_achievements.cpp
     core/runs/style.cpp
     core/runs/stops.cpp
@@ -270,6 +271,7 @@ if(RM_BUILD_TESTS)
         tests/test_season_menus.cpp
         tests/test_achievements.cpp
         tests/test_achievements_menus.cpp
+        tests/test_achievement_looks.cpp
         tests/test_board_menus.cpp
         tests/test_kill_credit.cpp
         tests/test_style_call.cpp

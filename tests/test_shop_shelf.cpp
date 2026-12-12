@@ -325,7 +325,8 @@ TEST_CASE("A gun's numbers from the game's level tables: as it comes, at its top
 TEST_CASE("The season's rows carry their kind for the SHOP's filters", "[shop][season]") {
     using rm::season::Kind;
     CHECK(std::string(seasonmenus::KindFilter(Kind::Finish)) == "FINISHES");
-    CHECK(std::string(seasonmenus::KindFilter(Kind::Plate)) == "PLATES");
+    CHECK(std::string(seasonmenus::KindFilter(Kind::Plate)) == "BACKGROUNDS");  // plates and banners (the Achievement Looks)
+    CHECK(std::string(seasonmenus::KindFilter(Kind::Badge)) == "ICONS");
     CHECK(std::string(seasonmenus::KindFilter(Kind::Colour)) == "COLOURS");
     // No season known: one row saying why, a note (no kind: listed first, under ALL alone).
     seasonmenus::ShopInputs in;

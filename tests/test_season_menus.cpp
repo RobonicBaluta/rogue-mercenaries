@@ -190,6 +190,76 @@ TEST_CASE("Season menus: X gives to the last partner, never the summit set; buyi
     CHECK(parts.items[static_cast<std::size_t>(IndexOf(parts, "season/w1-badge-reaper"))].help.find("Steam account linked") != std::string::npos);
 }
 
+TEST_CASE("Season menus: the achievements' looks in the WARDROBE, slot by slot with the season's, NEW, DEV, between seasons too",
+          "[season][looks]") {
+    Catalogue c = RealCatalogue();
+    // Two achievement looks as rm::looks::AddTo puts them (a title in gold, a banner), the PC's title worn over none.
+    rm::season::Item title;
+    title.id = "ach-feat-flawless-title";
+    title.kind = rm::season::Kind::Title;
+    title.text = "Ghost";
+    title.name = "Ghost";
+    title.hidden = true;
+    title.metal = 3;
+    c.items.push_back(title);
+    rm::season::Item banner;
+    banner.id = "ach-feat-perfect-banner";
+    banner.kind = rm::season::Kind::Plate;
+    banner.name = "Perfect";
+    banner.colors = {0x1A120C, 0x3A2A1C, 0x1A120C};
+    banner.picture = "perfect";
+    banner.hidden = true;
+    banner.metal = 4;
+    c.items.push_back(banner);
+    State s = StateOf();
+    seasonmenus::ShopInputs in = InputsOf(c, s);
+    in.achLooks = {{"ach-feat-flawless-title", "Flawless", false}, {"ach-feat-perfect-banner", "Perfectionist", true}};
+    in.pcWorn.plate = "ach-feat-perfect-banner";
+    in.newLooks = {"ach-feat-flawless-title", "w1-colour-sun"};
+    auto parts = seasonmenus::SeasonShopItems(in);
+    std::vector<std::string> wardrobe;
+    for (const auto& item : parts.items)
+        if (item.category == seasonmenus::kWardrobeTab) wardrobe.push_back(item.key);
+    // Plate slot (the season's, then the achievements'), title, badge, colour.
+    CHECK(wardrobe == std::vector<std::string>{"wear/w1-plate-heat", "wear/ach-feat-perfect-banner", "wear/ach-feat-flawless-title",
+                                               "wear/w1-badge-wolf", "wear/w1-colour-sun"});
+    const auto heat = static_cast<std::size_t>(IndexOf(parts, "wear/w1-plate-heat"));
+    const auto perfect = static_cast<std::size_t>(IndexOf(parts, "wear/ach-feat-perfect-banner"));
+    const auto ghost = static_cast<std::size_t>(IndexOf(parts, "wear/ach-feat-flawless-title"));
+    const auto sun = static_cast<std::size_t>(IndexOf(parts, "wear/w1-colour-sun"));
+    CHECK(parts.items[heat].detail == "PLATE");  // the achievement's banner is worn over it: one look a slot
+    CHECK(parts.items[perfect].detail == "WEARING");
+    CHECK(parts.items[ghost].detail == "TITLE");
+    CHECK(parts.items[ghost].label == "GHOST");
+    CHECK(parts.items[ghost].badge == "NEW");
+    CHECK(parts.items[sun].badge == "NEW");
+    CHECK(parts.items[heat].badge.empty());
+    CHECK(parts.items[ghost].help.find("TITLE, from Flawless.") == 0);
+    CHECK(parts.items[ghost].color == (0xFF000000u | 0xFFD34Du));  // gold ink
+    CHECK(parts.kinds[perfect] == "BACKGROUNDS");
+    CHECK(parts.kinds[ghost] == "TITLES");
+    CHECK(parts.lines[perfect] == "BANNER");
+    CHECK(parts.lines[heat] == "PLATE");
+    CHECK(parts.looks[ghost].title == "ach-feat-flawless-title");  // its row shows it on, over the banner worn
+    CHECK(parts.looks[ghost].plate == "ach-feat-perfect-banner");
+    CHECK(parts.looks[heat].plate == "w1-plate-heat");
+    // Developer mode's: DEV until worn.
+    in.pcWorn = {};
+    parts = seasonmenus::SeasonShopItems(in);
+    CHECK(parts.items[static_cast<std::size_t>(IndexOf(parts, "wear/ach-feat-perfect-banner"))].detail == "DEV");
+    CHECK(parts.items[static_cast<std::size_t>(IndexOf(parts, "wear/w1-plate-heat"))].detail == "WEARING");
+    // Between seasons (and with no state at all) the achievements' looks are still worn from here.
+    s.in_season = false;
+    in.state = &s;
+    parts = seasonmenus::SeasonShopItems(in);
+    CHECK(IndexOf(parts, "wear/ach-feat-flawless-title") >= 0);
+    CHECK(IndexOf(parts, "wear/w1-plate-heat") < 0);
+    in.state = nullptr;
+    parts = seasonmenus::SeasonShopItems(in);
+    CHECK(IndexOf(parts, "wear/ach-feat-flawless-title") >= 0);
+    CHECK(parts.items.size() == parts.lines.size());
+}
+
 TEST_CASE("Season menus: the WARDROBE lists what is owned by slot, the worn ones WEARING", "[season]") {
     const Catalogue c = RealCatalogue();
     State s = StateOf();

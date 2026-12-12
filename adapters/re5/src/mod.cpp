@@ -125,6 +125,8 @@
 #include "native_menu.h"
 #include "name_look.h"
 #include "name_look_draw.h"
+#include "look_pictures.h"
+#include "rm/achievement_looks.h"
 #include "season_menus.h"
 #include "achievements_menus.h"
 #include "match_ui.h"
@@ -4409,7 +4411,7 @@ std::vector<nativemenu::Item> StatisticsRows(const rm::RunController& run) {
     std::vector<nativemenu::Item> items = metamenus::StatisticsItems(run.content(), run.profile(), last);
     // The profile card's ACHIEVEMENTS: the points, how many, the title worn and the three pinned (achievements_menus.h).
     if (const rm::achievements::Catalogue* cat = run.AchievementCatalogue())
-        for (nativemenu::Item& item : achmenus::ProfileTiles(*cat, run.profile(), g_season.ach)) items.push_back(std::move(item));
+        for (nativemenu::Item& item : achmenus::ProfileTiles(*cat, run.profile(), g_season.ach, AchievementLooksEverything())) items.push_back(std::move(item));
     return items;
 }
 
@@ -5339,6 +5341,8 @@ std::pair<const char*, const char*> ShopGunKind(rm::WeaponCategory c) {
 // A season kind's word on its square ("PLATES": "PLATE").
 std::string ShopSeasonLine(const std::string& kind) {
     if (kind == "FINISHES") return "GUN FINISH";
+    if (kind == "BACKGROUNDS") return "PLATE";  // the season sells plates and badges; banners and emblems are achievements'
+    if (kind == "ICONS") return "BADGE";
     if (kind == "COLOURS") return "NAME COLOUR";
     if (kind.size() > 1 && kind.back() == 'S') return kind.substr(0, kind.size() - 1);
     return kind;
@@ -5391,6 +5395,7 @@ void StartShopVisit(const rm::RunController& run, const std::string& tab, bool m
     g_shop.view.clear();
     g_shop.order.clear();
     g_shop.fresh.clear();
+    WardrobeLookedAt(false);  // the WARDROBE's NEW marks of the last visit go
     const std::filesystem::path file = ShopFile(L"shop_seen.txt");
     bool found = false;
     const std::vector<std::string> lines = ReadShopLines(file, &found);
@@ -5555,8 +5560,10 @@ ShopNow ShopShelfNow(rm::RunController& run) {
         in.goods.push_back(std::move(good));
     }
 
-    // SEASON and WARDROBE: the Season Shop's rows (season_drive.inc), BOUNTY's; its contracts first.
+    // SEASON and WARDROBE: the Season Shop's rows (season_drive.inc), BOUNTY's; its contracts first. The WARDROBE's NEW marks
+    // first, for this visit of its tab (season_drive.inc), so its rows carry them.
     if (g_season.catalogue) {
+        WardrobeLookedAt(g_shop.tab == shopshelf::kWardrobe);
         now.season = SeasonShopParts();
         const seasonmenus::ShopParts& parts = now.season;
         for (std::size_t i = 0; i < parts.items.size(); ++i) {
@@ -5578,7 +5585,8 @@ ShopNow ShopShelfNow(rm::RunController& run) {
             good.fresh = row.badge == "NEW";
             good.square.rarity = i < parts.rarity.size() ? parts.rarity[i] : 0u;
             good.square.goal = i < parts.goals.size() ? parts.goals[i] : -1.0f;
-            good.square.line = good.info ? row.detail : ShopSeasonLine(good.kind);
+            const std::string word = i < parts.lines.size() ? parts.lines[i] : std::string();
+            good.square.line = good.info ? row.detail : !word.empty() ? word : ShopSeasonLine(good.kind);
             good.square.price = good.soon ? row.detail : price >= 0 ? rm::season::Amount(price, true) + " BOUNTY" : std::string();
             good.square.chip = good.equipped ? std::string("WEARING") : row.badge;
             if (!good.info) good.square.action = wear ? (good.equipped ? "Take off" : "Wear") : good.owned || good.soon ? "" : "Buy";
@@ -5611,9 +5619,10 @@ ShopNow ShopShelfNow(rm::RunController& run) {
     const auto f = g_shop.filter.find(g_shop.tab);
     in.filter = f != g_shop.filter.end() ? f->second : std::string(shopshelf::kAll);
     in.kindOrder = {"HANDGUNS", "SHOTGUNS", "MACHINE GUNS", "RIFLES", "MAGNUMS", "OTHER", "STYLE", "SUPPLY", "SUPPORT",
-                    "FINISHES", "PLATES", "TITLES", "BADGES", "COLOURS", "ALBUMS", "SETS"};
+                    "FINISHES", "BACKGROUNDS", "TITLES", "ICONS", "COLOURS", "ALBUMS", "SETS"};
     if (g_shop.view == in.tab + "/" + in.filter) in.order = g_shop.order;
     now.r = shopshelf::Build(in);
+    if (now.r.tab != shopshelf::kWardrobe) WardrobeLookedAt(false);
     g_shop.tab = now.r.tab;
     g_shop.filter[now.r.tab] = now.r.filter;
     if (const std::string shown = now.r.tab + "/" + now.r.filter; g_shop.view != shown) {
@@ -5654,15 +5663,18 @@ ShopNow ShopShelfNow(rm::RunController& run) {
         now.strip.push_back(std::move(item));
     }
     if (g_season.catalogue) {
+        // The background shown: an achievement's plate or banner over the season's (ShownLook, one look a slot).
         const bool inSeason = g_season.state && g_season.state->in_season;
-        const rm::season::Item* plate = !inSeason || g_season.state->look.plate.empty() ? nullptr : g_season.catalogue->Find(g_season.state->look.plate);
+        SeasonResolveShown();
+        const std::string& shownPlate = g_season.shownLook.plate;
+        const rm::season::Item* plate = shownPlate.empty() ? nullptr : g_season.catalogue->Find(shownPlate);
         nativemenu::Item item;
         item.key = "slot/plate";
         item.label = plate != nullptr ? Upper(Plain(plate->name)) : std::string("NONE");
         item.icon = "badge";
         item.detail = "Wardrobe";
-        item.help = inSeason ? "Your name plate, the same for every character:\nthe boards, the lobby and your partner's HUD.\nA: the WARDROBE's plates."
-                             : "Your name plate: the season's, once the server answers.\nA: the WARDROBE.";
+        item.help = inSeason ? "Your name's background, the same for every character:\nthe lobby and your partner's HUD (the boards: the season's).\nA: the WARDROBE's backgrounds."
+                             : "Your name's background: an achievement's, or the season's once the server answers.\nA: the WARDROBE.";
         shelf.strip.push_back({"PLATE", item.label, "badge", plate == nullptr});
         now.strip.push_back(std::move(item));
     }
@@ -6746,11 +6758,16 @@ nativemenu::Screen RunResultsScreen(rm::RunController& run) {
     if (auto landing = LandingFor(s)) screen.runEnd.landing = std::move(*landing);
     else screen.runEnd.badges.push_back(BoardsChip(s));
     // The Season Shop (flex-runend): the name in its look, and what the run paid once the boards took it.
+    // The look shown is where the player plays: the season's with the achievements' looks over it (g_season.shown).
     if (g_season.catalogue && g_boards.loaded && !g_boards.unlocked) {
         screen.runEnd.name = Plain(g_boards.who.name);
-        screen.runEnd.look = g_season.own;
+        screen.runEnd.look = g_season.shown;
         screen.runEnd.bounty = SeasonPayLine(s.run_id);
         screen.runEnd.goal = SeasonGoalLine(&screen.runEnd.goalShare);
+    } else if (g_season.shown && !g_season.shown->Plain()) {
+        // Off the boards (the unlocked package, no leaderboards): the achievements' looks still show (developer mode wears any).
+        screen.runEnd.name = g_boards.loaded && !g_boards.who.name.empty() ? Plain(g_boards.who.name) : online_lobby::ShowableName(SteamName(), "YOU");
+        screen.runEnd.look = g_season.shown;
     }
     // The SHOP's Credits goal (the Shop Rework's quick pick "Credits goals"): what the run left toward it.
     screen.runEnd.creditGoal = CreditGoalLine(run, &screen.runEnd.creditGoalShare);
@@ -7419,19 +7436,21 @@ private:
                 if (button == "LEFT" || button == "RIGHT") d = StepModSetting(index, button == "LEFT" ? -1 : 1);
                 break;
             case ScreenId::Achievements: {
-                // Y wears the cursor's title or badge (only the player's own menus show it), or takes it off.
+                // Y wears every look the cursor's tile gave, one a slot (the user's pick: one WARDROBE, and Y here still wears
+                // its look), or takes them all off; they show over a season item worn in those slots, which the server keeps
+                // (the boards') and which shows again once they come off.
                 if (button != "Y" || run.AchievementCatalogue() == nullptr) break;
                 const auto items = AchievementItems(run);
                 if (index < 0 || index >= static_cast<int>(items.size())) break;
                 const std::string& key = items[static_cast<std::size_t>(index)].key;
-                const std::string look = achmenus::LookOfKey(*run.AchievementCatalogue(), run.profile(), key);
-                if (look.empty()) {
+                const std::string tile = achmenus::TileOfKey(key);
+                const bool everything = AchievementLooksEverything();
+                if (tile.empty() || rm::looks::TileLooks(*run.AchievementCatalogue(), run.profile(), tile, everything).empty()) {
                     d.outcome = Outcome::Denied;
                     break;
                 }
-                const bool title = look.rfind("title:", 0) == 0;
-                const std::string& worn = title ? run.profile().achievements.title : run.profile().achievements.badge;
-                run.WearAchievementLook(worn == look ? (title ? "title:" : "badge:") : look);
+                run.WearTileLooks(tile, everything);
+                AchievementLooksChanged();
                 d.outcome = Outcome::Refresh;
                 d.focus = key;
                 break;
@@ -8181,7 +8200,7 @@ private:
                     you.mine = true;
                     you.ready = ready;
                     you.state = ready ? "READY" : "CHOOSING";
-                    you.look = g_season.own;  // the Season Shop's look (flex-lobby)
+                    you.look = g_season.shown;  // the Season Shop's look with the achievements' over it (flex-lobby)
                     const auto characters = run.Characters();
                     if (g->selectedCharacter >= 0 && g->selectedCharacter < static_cast<int>(characters.size())) {
                         const auto& c = characters[static_cast<std::size_t>(g->selectedCharacter)];
@@ -9256,7 +9275,7 @@ private:
                 screen.header = "ACHIEVEMENTS";
                 screen.motion = "achievements";
                 if (const rm::achievements::Catalogue* cat = run.AchievementCatalogue())
-                    screen.owner = achmenus::OwnerLine(*cat, profile, g_season.ach, achmenus::WornTitle(*cat, profile));
+                    screen.owner = achmenus::OwnerLine(*cat, profile, g_season.ach, ShownTitleText(run));
                 screen.items = AchievementItems(run);
                 screen.chooseWord = "PIN";
                 screen.yWord = "WEAR";
@@ -10534,8 +10553,9 @@ private:
                     std::string want;
                     if (slot == "slot/plate") {
                         g_shop.tab = shopshelf::kWardrobe;
-                        g_shop.filter[shopshelf::kWardrobe] = "PLATES";
-                        if (g_season.state) want = seasonmenus::kWearKey + g_season.state->look.plate;
+                        g_shop.filter[shopshelf::kWardrobe] = "BACKGROUNDS";
+                        SeasonResolveShown();
+                        if (!g_season.shownLook.plate.empty()) want = seasonmenus::kWearKey + g_season.shownLook.plate;
                     } else {
                         const std::string kind = Upper(slot.substr(5));  // "slot/style": STYLE
                         g_shop.tab = shopshelf::kPerks;
@@ -34375,7 +34395,7 @@ void ModInit(const Paths& paths, const Settings& settings) {
     g->run->SetReceiptContext(rm::ReceiptContext{kModVersion, settings.everythingUnlocked});
     LoadBoardsIdentity(paths, settings);  // who the player is on the boards (leaderboard.json)
     LoadSeason(paths);                    // the season's catalogue and the last balance seen (season.json)
-    LoadAchievements(paths, settings);    // configschievements.json; the first look at an older profile
+    LoadAchievements(paths, settings);    // configs\achievements.json; the first look at an older profile
     if (const auto& pending = g->run->profile().online_run) {
         g_onlineProfileWrites.push_back({pending->first_epoch, {}, 0, {}, false});
         ServiceOnlineProfileWrites(Now());
@@ -35399,6 +35419,14 @@ bool DrawOnlineLobby() {
                                   online_sessions::HostLobbyStage().value_or(-1), rejoin ? &*rejoin : nullptr, &looks);
     // A map change's loading card plays the route vote's draw first (the user's pick C "Slant Split", 2026-11-30).
     if (screen.loading && autopilot::OnlineRematchStage() >= 0) screen.draw = OnlineVoteDrawFor(autopilot::OnlineRematchStage());
+    // The online loading card: both players under the map, each in their look (qp-loading; the host P1).
+    if (screen.loading && !online_sessions::PartnerName().empty()) {
+        nativemenu::Screen::LoadingPlayer me{online_lobby::ShowableName(SteamName(), "YOU"), g_season.shown};
+        nativemenu::Screen::LoadingPlayer them{online_lobby::ShowableName(sendlogs::DecodeName(online_sessions::PartnerName()), "PARTNER"),
+                                               g_season.partner};
+        if (autopilot::OnlineEntryIsHost()) screen.loadingPlayers = {me, them};
+        else screen.loadingPlayers = {them, me};
+    }
     // Browse Hosts' rows (B1): shown best connection first (B4), so the cursor's row is its place in that order.
     const bool hosts = !rogueLobby && screen.browse && !screen.browse->hosts.empty() && screen.browse->step < 0 &&
                        screen.browse->countdown.empty();

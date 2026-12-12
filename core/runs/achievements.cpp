@@ -56,6 +56,81 @@ std::string Str(const json& j, const char* key) {
     return it != j.end() && it->is_string() ? it->get<std::string>() : std::string();
 }
 
+bool Hex(const json& v, std::uint32_t* out) {
+    if (!v.is_string()) return false;
+    const std::string t = v.get<std::string>();
+    if (t.size() != 7 || t[0] != '#') return false;
+    std::uint32_t n = 0;
+    for (std::size_t i = 1; i < 7; ++i) {
+        const char ch = t[i];
+        const int d = ch >= '0' && ch <= '9' ? ch - '0' : ch >= 'a' && ch <= 'f' ? ch - 'a' + 10 : ch >= 'A' && ch <= 'F' ? ch - 'A' + 10 : -1;
+        if (d < 0) return false;
+        n = n * 16 + static_cast<std::uint32_t>(d);
+    }
+    *out = n;
+    return true;
+}
+
+// A look's picture: a `pictures` name, "slot:<costume slot>", "bust:<character>" or "item:0x<game item>".
+bool PictureText(const Catalogue& c, const std::vector<CharacterName>& characters, std::string_view p) {
+    const auto digits = [](std::string_view s, bool hex) {
+        return !s.empty() && s.size() <= 8 && std::all_of(s.begin(), s.end(), [&](char ch) {
+                   return (ch >= '0' && ch <= '9') || (hex && ((ch >= 'a' && ch <= 'f') || (ch >= 'A' && ch <= 'F')));
+               });
+    };
+    if (p.rfind("slot:", 0) == 0) return digits(p.substr(5), false);
+    if (p.rfind("item:0x", 0) == 0) return digits(p.substr(7), true);
+    if (p.rfind("bust:", 0) == 0)
+        return std::any_of(characters.begin(), characters.end(), [&](const CharacterName& ch) { return ch.id == p.substr(5); });
+    return c.FindPicture(p) != nullptr;
+}
+
+// One of `gives`; "" when it reads, else why not.
+std::string ReadGive(const json& g, const Catalogue& c, const std::vector<CharacterName>& characters, Give* out) {
+    if (!g.is_object()) return "a give that is not an object";
+    const auto kind = GiveKindOf(Str(g, "kind"));
+    if (!kind) return "a give of an unknown kind: " + Str(g, "kind");
+    Give give;
+    give.kind = *kind;
+    give.tier = g.value("tier", 1);
+    give.text = Str(g, "text");
+    give.name = Str(g, "name");
+    give.picture = Str(g, "picture");
+    give.icon = Str(g, "icon");
+    switch (give.kind) {
+    case GiveKind::Title:
+        if (give.text.empty() || give.text.size() > 24) return "a title needs 1 to 24 characters";
+        break;
+    case GiveKind::Plate: {
+        give.style = g.value("style", std::string("gradient"));
+        if (give.style != "gradient" && give.style != "stripes") return "a plate of an unknown style";
+        if (const auto cols = g.find("colors"); cols != g.end() && cols->is_array())
+            for (const json& col : *cols) {
+                std::uint32_t v = 0;
+                if (!Hex(col, &v)) return "a plate's colour is not #rrggbb";
+                give.colors.push_back(v);
+            }
+        if (give.colors.size() < 2) return "a plate needs two colours or more";
+        if (g.contains("line") && !Hex(g["line"], &give.line)) return "a plate's line is not #rrggbb";
+        if (give.name.empty()) return "a plate needs a name";
+        break;
+    }
+    case GiveKind::Banner:
+    case GiveKind::Emblem:
+        if (give.name.empty()) return "a banner or an emblem needs a name";
+        if (!PictureText(c, characters, give.picture)) return "an unknown picture: " + give.picture;
+        break;
+    case GiveKind::Badge:
+        break;
+    case GiveKind::Colour:
+        if (give.name.empty() || !Hex(g.value("color", json()), &give.color) || !Hex(g.value("glow", json()), &give.glow))
+            return "a name colour needs a name, a color and a glow as #rrggbb";
+        break;
+    }
+    *out = std::move(give);
+    return {};
+}
+
 int EarnedTier(const Profile& profile, std::string_view id) {
     const auto it = profile.achievements.earned.find(id);
     return it == profile.achievements.earned.end() ? 0 : it->second.tier;
@@ -98,6 +173,25 @@ std::optional<Catalogue> LoadChecked(std::string_view json_text, const std::vect
         if (tab.name.empty()) return fail("tab " + Str(t, "id") + " has no name");
         c.tabs.push_back(std::move(tab));
     }
+    if (const auto pics = j.find("pictures"); pics != j.end()) {
+        if (!pics->is_object()) return fail("pictures is not an object");
+        for (const auto& [name, v] : pics->items()) {
+            Picture pic;
+            pic.archive = Str(v, "archive");
+            pic.entry = Str(v, "entry");
+            const json tex = v.value("texture", json::array()), rect = v.value("rect", json::array());
+            if (pic.archive.empty() || pic.entry.empty() || !tex.is_array() || tex.size() != 2 || !rect.is_array() || rect.size() != 4)
+                return fail("picture " + name + " needs an archive, an entry, a texture [w, h] and a rect [x0, y0, x1, y1]");
+            pic.width = tex[0].get<int>();
+            pic.height = tex[1].get<int>();
+            for (int i = 0; i < 4; ++i) pic.rect[i] = rect[i].get<int>();
+            pic.focus = v.value("focus", 0.5f);
+            if (pic.width <= 0 || pic.height <= 0 || pic.rect[0] < 0 || pic.rect[1] < 0 || pic.rect[2] > pic.width || pic.rect[3] > pic.height ||
+                pic.rect[0] >= pic.rect[2] || pic.rect[1] >= pic.rect[3] || pic.focus < 0.0f || pic.focus > 1.0f)
+                return fail("picture " + name + "'s rect is outside its texture, or its focus outside 0..1");
+            c.pictures.emplace(name, std::move(pic));
+        }
+    }
     StringSet ids;
     for (const json& a : j.at("achievements")) {
         Def d;
@@ -115,9 +209,8 @@ std::optional<Catalogue> LoadChecked(std::string_view json_text, const std::vect
         d.count = Str(a, "count");
         d.feat = Str(a, "feat");
         d.server = Str(a, "server");
-        d.title = Str(a, "title");
-        d.badge = a.value("badge", false);
         d.repeats = a.value("repeats", false);
+        if (a.contains("title") || a.contains("badge")) return fail(d.id + " has a title or badge of before: its looks are `gives` (the PC's) or `items` (the server's)");
         if (d.name.empty() || d.icon.empty() || d.text.empty()) return fail(d.id + " needs a name, an icon and a text");
         if (const auto m = a.find("metal"); m != a.end()) {
             const auto metal = m->is_string() ? MetalOf(m->get<std::string>()) : std::nullopt;
@@ -148,7 +241,25 @@ std::optional<Catalogue> LoadChecked(std::string_view json_text, const std::vect
             break;
         default: break;
         }
+        if (d.PcCounted()) {
+            if (a.contains("items")) return fail(d.id + " is the PC's: its looks are `gives`, not `items`");
+            if (const auto g = a.find("gives"); g != a.end()) {
+                if (!g->is_array()) return fail(d.id + "'s gives is not a list");
+                for (const json& one : *g) {
+                    Give give;
+                    if (const std::string why = ReadGive(one, c, characters, &give); !why.empty()) return fail(d.id + ": " + why);
+                    give.tier = std::max(1, give.tier);
+                    d.gives.push_back(std::move(give));
+                }
+            }
+        } else {
+            if (a.contains("gives")) return fail(d.id + " is the server's: its looks are `items` (season.json's), not `gives`");
+            if (const auto it = a.find("items"); it != a.end())
+                for (const json& one : *it) d.items.push_back(one.is_string() ? one.get<std::string>() : std::string());
+        }
         if (d.tab != Tab::Career && !d.tiers.empty()) return fail(d.id + " has tiers outside CAREER");
+        for (const Give& g : d.gives)
+            if (g.tier > d.TierCount()) return fail(d.id + " gives a look at a tier it doesn't have");
         c.list.push_back(std::move(d));
     }
     c.mastery_title = j.value("mastery_title", std::string("{short} Master"));
@@ -169,18 +280,67 @@ std::optional<Catalogue> LoadChecked(std::string_view json_text, const std::vect
             if (!In(kCharacterCounters, d.count)) return fail("mastery " + d.mastery + " counts an unknown counter: " + d.count);
             if (d.target < 1) return fail("mastery " + d.mastery + " needs a target from 1");
             d.metal = *metal;
+            if (const std::string gives = Str(k, "gives"); !gives.empty()) {
+                const auto kind = GiveKindOf(gives);
+                if (!kind || *kind == GiveKind::Badge) return fail("mastery " + d.mastery + " gives an unknown kind: " + gives);
+                Give g;
+                g.kind = *kind;
+                d.gives.push_back(g);
+            }
             c.mastery_kinds.push_back(d.mastery);
             kinds.push_back(std::move(d));
         }
     }
+    if (const auto ml = j.find("mastery_looks"); ml != j.end()) {
+        if (!ml->is_object()) return fail("mastery_looks is not an object");
+        for (const auto& [who, v] : ml->items()) {
+            MasteryLook look;
+            look.title = Str(v, "title");
+            look.banner = Str(v, "banner");
+            for (const json& col : v.value("colors", json::array())) {
+                std::uint32_t x = 0;
+                if (!Hex(col, &x)) return fail("mastery_looks " + who + " has a colour that is not #rrggbb");
+                look.colors.push_back(x);
+            }
+            if (look.title.empty() || look.title.size() > 24 || look.colors.size() < 2 || !Hex(v.value("line", json()), &look.line) ||
+                !Hex(v.value("color", json()), &look.color) || !Hex(v.value("glow", json()), &look.glow) || c.FindPicture(look.banner) == nullptr)
+                return fail("mastery_looks " + who + " needs a title (1 to 24 characters), two colours, a line, a color, a glow and a banner picture");
+            c.mastery_looks.emplace(who, std::move(look));
+        }
+    }
     c.characters = characters;
     for (const CharacterName& ch : characters) {
+        const std::string shortName = ch.short_name.empty() ? ch.name : ch.short_name;
+        const auto own = c.mastery_looks.find(ch.id);
         for (const Def& k : kinds) {
             Def d = k;
             d.id = Catalogue::MasteryId(ch.id, k.mastery);
             d.character = ch.id;
             d.count = k.count + ":" + ch.id;
             ReplaceAll(d.text, "{name}", ch.name);
+            // Their piece of the five (a character without mastery_looks, a mod's: only their bust).
+            d.gives.clear();
+            for (Give g : k.gives) {
+                g.name = shortName;
+                if (g.kind == GiveKind::Emblem) {
+                    g.picture = "bust:" + ch.id;
+                } else if (own == c.mastery_looks.end()) {
+                    continue;
+                } else if (g.kind == GiveKind::Plate) {
+                    g.name = shortName + " Colours";
+                    g.style = "gradient";
+                    g.colors = own->second.colors;
+                    g.line = own->second.line;
+                } else if (g.kind == GiveKind::Colour) {
+                    g.color = own->second.color;
+                    g.glow = own->second.glow;
+                } else if (g.kind == GiveKind::Title) {
+                    g.text = own->second.title;
+                } else if (g.kind == GiveKind::Banner) {
+                    g.picture = own->second.banner;
+                }
+                d.gives.push_back(std::move(g));
+            }
             if (!ids.insert(d.id).second) return fail("a repeated id: " + d.id);
             c.list.push_back(std::move(d));
         }
@@ -221,6 +381,24 @@ std::optional<Catalogue> LoadChecked(std::string_view json_text, const std::vect
 }
 
 }  // namespace
+
+const char* GiveKindName(GiveKind k) {
+    switch (k) {
+    case GiveKind::Title: return "title";
+    case GiveKind::Plate: return "plate";
+    case GiveKind::Banner: return "banner";
+    case GiveKind::Badge: return "badge";
+    case GiveKind::Emblem: return "emblem";
+    case GiveKind::Colour: return "colour";
+    }
+    return "title";
+}
+
+std::optional<GiveKind> GiveKindOf(std::string_view name) {
+    for (GiveKind k : {GiveKind::Title, GiveKind::Plate, GiveKind::Banner, GiveKind::Badge, GiveKind::Emblem, GiveKind::Colour})
+        if (name == GiveKindName(k)) return k;
+    return std::nullopt;
+}
 
 const char* MetalName(Metal m) {
     switch (m) {
@@ -325,6 +503,11 @@ const EventDef* Catalogue::FindEvent(std::string_view id) const {
     return nullptr;
 }
 
+const Picture* Catalogue::FindPicture(std::string_view name) const {
+    const auto it = pictures.find(name);
+    return it == pictures.end() ? nullptr : &it->second;
+}
+
 const CharacterName* Catalogue::FindCharacter(std::string_view id) const {
     for (const CharacterName& c : characters)
         if (c.id == id) return &c;
@@ -424,6 +607,7 @@ std::vector<Earned> Award(const Catalogue& cat, Profile& profile, const Live& li
         e.tier = reach;
         e.metal = d.MetalAt(reach, cat.tier_metals);
         e.name = TierName(d, reach);
+        e.had = had;
         if (d.tab == Tab::Career) {
             for (int t = had + 1; t <= reach; ++t) {
                 const std::size_t i = static_cast<std::size_t>(t - 1);
@@ -476,49 +660,6 @@ int EarnedCount(const Catalogue& cat, const Profile& profile) {
     for (const Def& d : cat.list)
         if (EarnedTier(profile, d.id) > 0) ++n;
     return n;
-}
-
-std::vector<LocalLook> LocalLooks(const Catalogue& cat, const Profile& profile) {
-    std::vector<LocalLook> out;
-    StringSet mastered_checked;
-    for (const Def& d : cat.list) {
-        if (!d.PcCounted()) continue;
-        const int tier = EarnedTier(profile, d.id);
-        if (tier <= 0) continue;
-        if (d.tab == Tab::Career) {
-            // IV gives the icon as a gold badge, V as a platinum one.
-            for (int t = 4; t <= std::min(tier, d.TierCount()); ++t) {
-                LocalLook l;
-                l.id = "badge:" + d.id + ":" + std::to_string(t);
-                l.icon = d.icon;
-                l.metal = d.MetalAt(t, cat.tier_metals);
-                l.from = TierName(d, t);
-                out.push_back(std::move(l));
-            }
-        } else if (d.tab == Tab::Characters) {
-            if (!mastered_checked.insert(d.character).second) continue;
-            const bool all = std::all_of(cat.mastery_kinds.begin(), cat.mastery_kinds.end(), [&](const std::string& kind) {
-                return EarnedTier(profile, Catalogue::MasteryId(d.character, kind)) > 0;
-            });
-            if (!all || cat.mastery_kinds.empty()) continue;
-            LocalLook l;
-            l.id = "title:mas-" + d.character;
-            l.title = true;
-            l.text = cat.MasteryTitle(d.character);
-            l.metal = Metal::Gold;
-            l.from = l.text;
-            out.push_back(std::move(l));
-        } else if (!d.title.empty()) {
-            LocalLook l;
-            l.id = "title:" + d.id;
-            l.title = true;
-            l.text = d.title;
-            l.metal = d.metal;
-            l.from = d.name;
-            out.push_back(std::move(l));
-        }
-    }
-    return out;
 }
 
 std::vector<Near> NearOnes(const Catalogue& cat, const Profile& profile, const Live& live, double within, std::size_t most) {
@@ -652,6 +793,7 @@ std::vector<Earned> MergeServer(const Catalogue& cat, Profile& profile, const st
         e.tier = 1;
         e.metal = d->metal;
         e.name = d->name;
+        e.had = fresh ? 0 : 1;
         out.push_back(std::move(e));
     }
     return out;

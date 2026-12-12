@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "native_menu.h"
+#include "rm/achievement_looks.h"
 #include "rm/achievements.h"
 #include "rm/profile.h"
 #include "rm/run_controller.h"
@@ -94,13 +95,15 @@ struct Inputs {
     rm::StringSet fresh;            // NEW on this visit (the ones not looked at when it opened)
     std::string now;                // "2026-12-10T12:00:00Z": an event's days
     bool unlocked = false;          // the unlocked package: it earns nothing (the help says so)
+    bool everything = false;        // developer mode: every look worn from any tile (rm::looks; the WARDROBE's DEV)
+    const rm::season::Catalogue* season = nullptr;  // the server's looks' names (LADDER's items); null: none named
     TextFn plain = Same;            // a name in the menus' letters
     // The busts of CHARACTERS and UNLOCKS: a mod character's or outfit's own picture (HUNK's, not the Chris costume he
     // wears; MrPatriot's report, 2026-12-11). Empty: the costume slot's bust.
     PortraitFn portrait;
 };
 
-inline std::string LookOfKey(const rm::achievements::Catalogue& cat, const rm::Profile& p, const std::string& key);
+inline std::string TileOfKey(const std::string& key);
 
 using SkinTest = std::function<bool(const std::string& skin)>;
 
@@ -149,6 +152,37 @@ inline int Portrait(const Inputs& in, const std::string& character, const std::s
         return static_cast<int>(c.costume_index);
     }
     return -1;
+}
+
+/// " Y wears its looks." / " Y takes its looks off." for a tile with looks the player has ("" none).
+inline std::string WearLine(const rm::achievements::Catalogue& cat, const rm::Profile& p, const std::string& tile, bool everything) {
+    const std::vector<std::string> ids = rm::looks::TileLooks(cat, p, tile, everything);
+    if (ids.empty()) return {};
+    const std::string what = ids.size() == 1 ? "its look" : "its looks";
+    return rm::looks::TileWorn(cat, p, tile, everything) ? " Y takes " + what + " off." : " Y wears " + what + ".";
+}
+
+/// A server achievement's looks, by their names in season.json: "Gives the title DAILY CHAMPION, the badge CROWN and the
+/// banner TOP PREDATOR."
+inline std::string ServerGivesText(const Inputs& in, const rm::achievements::Def& d) {
+    if (in.season == nullptr || d.items.empty()) return {};
+    std::vector<std::string> parts;
+    for (const std::string& id : d.items) {
+        const rm::season::Item* it = in.season->Find(id);
+        if (it == nullptr) continue;
+        const bool picture = !it->picture.empty();
+        switch (it->kind) {
+            case rm::season::Kind::Title: parts.push_back("the title " + UpperText(it->text)); break;
+            case rm::season::Kind::Plate: parts.push_back(std::string(picture ? "the banner " : "the plate ") + UpperText(it->name)); break;
+            case rm::season::Kind::Badge: parts.push_back(std::string(picture ? "the emblem " : "the badge ") + UpperText(it->name)); break;
+            case rm::season::Kind::Colour: parts.push_back("the name colour " + UpperText(it->name)); break;
+            default: break;
+        }
+    }
+    if (parts.empty()) return {};
+    std::string out = "Gives ";
+    for (std::size_t i = 0; i < parts.size(); ++i) out += (i == 0 ? "" : i + 1 == parts.size() ? " and " : ", ") + parts[i];
+    return out + ".";
 }
 
 }  // namespace detail
@@ -232,10 +266,9 @@ inline std::vector<nativemenu::Item> Items(const Inputs& in) {
                     item.metal = MetalRank(Metal::Gold);
                     item.cast = true;
                 }
-                item.help = UpperText(ch.name) + lines + "\nAll five give the title " + UpperText(cat.MasteryTitle(ch.id)) + "." +
-                            (have == all && all > 0 ? (p.achievements.title == "title:mas-" + ch.id ? " Y takes it off." : " Y wears it.")
-                                                    : std::string()) +
-                            closing;
+                const std::string gives = rm::looks::CharacterGivesText(cat, ch.id);
+                item.help = UpperText(ch.name) + lines + (gives.empty() ? std::string() : "\n" + gives) +
+                            detail::WearLine(cat, p, "mas-" + ch.id, in.everything) + closing;
                 out.push_back(std::move(item));
             }
             continue;
@@ -294,7 +327,6 @@ inline std::vector<nativemenu::Item> Items(const Inputs& in) {
                     const std::size_t next = static_cast<std::size_t>(pr.tier);
                     const std::int64_t credits = next < cat.tier_credits.size() ? cat.tier_credits[next] : 0;
                     help += " " + std::string(MetalLabel(d.MetalAt(pr.tier + 1, cat.tier_metals))) + ", +" + Count(credits) + " Credits.";
-                    if (pr.tier + 1 >= 4) help += " Its icon as a badge in the WARDROBE.";
                     help += "\n" + Count(pr.count) + " of " + Count(pr.next_goal) + ".";
                 } else {
                     help += "\nEvery tier earned.";
@@ -307,20 +339,20 @@ inline std::vector<nativemenu::Item> Items(const Inputs& in) {
                 if (d.repeats && mark != p.achievements.earned.end() && mark->second.times > 1) item.detail = std::to_string(mark->second.times) + " TIMES";
                 else item.detail = earned ? "EARNED" : rarity.empty() ? std::string() : rarity;
                 help = (secret ? std::string("???") : UpperText(d.name)) + "\n" + (secret ? "A secret. " + d.hint : d.text);
-                if (!d.title.empty() && !secret) help += " Gives the title " + UpperText(d.title) + ".";
-                if (d.badge && !secret) help += " And its icon as a badge.";
                 if (!d.PcCounted()) help += d.tab == Tab::Ladder ? " The boards' server checks it when the day or season closes."
                                                                  : " The boards' server checks it.";
                 if (d.repeats) help += " Counted each time.";
             }
+            // What it gives (the user's pick "mine": the WARDROBE lists only what you have, so this says what each gives).
+            if (!secret) {
+                const std::string gives = d.PcCounted() ? rm::looks::GivesText(cat, d) : detail::ServerGivesText(in, d);
+                if (!gives.empty()) help += "\n" + gives;
+            }
             if (earned && mark != p.achievements.earned.end()) help += "\n" + detail::EarnedOn(mark->second);
             if (!rarity.empty()) help += (earned ? " " : "\n") + rarity + ".";
             if (earned) help += detail::Pinned(p, d.id).empty() ? " A pins it to your profile card." : " A takes it off your profile card.";
-            if (const std::string look = LookOfKey(cat, p, item.key); !look.empty()) {
-                const std::string what = look.rfind("title:", 0) == 0 ? "title" : "badge";
-                const bool worn = look == p.achievements.title || look == p.achievements.badge;
-                help += worn ? " Y takes its " + what + " off." : " Y wears its " + what + ".";
-            }
+            if (d.PcCounted()) help += detail::WearLine(cat, p, d.id, in.everything);
+            else if (earned && !d.items.empty()) help += " Its looks are in the WARDROBE.";
             item.help = help + closing;
             out.push_back(std::move(item));
         }
@@ -334,44 +366,27 @@ inline std::string IdOfKey(const std::string& key) {
     return key.rfind(k, 0) == 0 ? key.substr(k.size()) : std::string();
 }
 
-/// The look Y wears from a tile, when the player has it ("" none): an achievement's title, CAREER's highest badge (IV,
-/// V), a character's master title.
-inline std::string LookOfKey(const rm::achievements::Catalogue& cat, const rm::Profile& p, const std::string& key) {
-    std::string want, badgePrefix;
-    if (const std::string id = IdOfKey(key); !id.empty()) {
-        want = "title:" + id;
-        badgePrefix = "badge:" + id + ":";
-    } else if (key.rfind(kCharacterKey, 0) == 0) {
-        want = "title:mas-" + key.substr(std::string(kCharacterKey).size());
-    } else {
-        return {};
-    }
-    std::string found;
-    for (const rm::achievements::LocalLook& l : rm::achievements::LocalLooks(cat, p)) {
-        if (l.id == want) return l.id;
-        if (!badgePrefix.empty() && l.id.rfind(badgePrefix, 0) == 0) found = l.id;  // the last: the highest tier
-    }
-    return found;
-}
-
-/// The worn title's words and badge's look ("" / null when none or no longer earned).
-inline std::string WornTitle(const rm::achievements::Catalogue& cat, const rm::Profile& p) {
-    if (p.achievements.title.empty()) return {};
-    for (const rm::achievements::LocalLook& l : rm::achievements::LocalLooks(cat, p))
-        if (l.title && l.id == p.achievements.title) return l.text;
+/// The tile Y wears the looks of (rm::looks::TileLooks): an achievement's id, "mas-<character>" for a character's; "" for
+/// any other.
+inline std::string TileOfKey(const std::string& key) {
+    if (const std::string id = IdOfKey(key); !id.empty()) return id;
+    if (key.rfind(kCharacterKey, 0) == 0) return "mas-" + key.substr(std::string(kCharacterKey).size());
     return {};
 }
-inline std::optional<rm::achievements::LocalLook> WornBadge(const rm::achievements::Catalogue& cat, const rm::Profile& p) {
-    if (p.achievements.badge.empty()) return std::nullopt;
-    for (const rm::achievements::LocalLook& l : rm::achievements::LocalLooks(cat, p))
-        if (!l.title && l.id == p.achievements.badge) return l;
-    return std::nullopt;
+
+/// The worn title's words ("" none or no longer earned): the PC's, from an achievement.
+inline std::string WornTitle(const rm::achievements::Catalogue& cat, const rm::Profile& p, bool everything = false) {
+    const std::string id = rm::looks::Worn(cat, p, everything).title;
+    if (id.empty()) return {};
+    for (const rm::season::Item& it : rm::looks::Items(cat))
+        if (it.id == id) return it.text;
+    return {};
 }
 
 /// STATISTICS' ACHIEVEMENTS section (the profile card: the user's picks "the total on the profile card" and "pin
-/// three"): the points, how many of all, the title worn and each pinned one.
+/// three"): the points, how many of all, the title worn and each pinned one. `everything`: developer mode (any title worn).
 inline std::vector<nativemenu::Item> ProfileTiles(const rm::achievements::Catalogue& cat, const rm::Profile& p,
-                                                  const rm::achievements::ServerState& server) {
+                                                  const rm::achievements::ServerState& server, bool everything = false) {
     using namespace rm::achievements;
     std::vector<nativemenu::Item> out;
     const auto tile = [&](std::string key, std::string label, std::string help, const char* icon, std::string number, std::string caption) {
@@ -391,8 +406,9 @@ inline std::vector<nativemenu::Item> ProfileTiles(const rm::achievements::Catalo
     const int have = EarnedCount(cat, p), all = Total(cat);
     tile("ach-count", std::to_string(have) + " OF " + std::to_string(all) + " ACHIEVEMENTS", "ACHIEVEMENTS, in the Rogue menu, lists them all.",
          "trophy", std::to_string(have), "OF " + std::to_string(all) + " EARNED");
-    if (const std::string title = WornTitle(cat, p); !title.empty())
-        tile("ach-title", "TITLE: " + UpperText(title), "Worn from ACHIEVEMENTS (Y).", "badge", UpperText(title), "TITLE WORN");
+    if (const std::string title = WornTitle(cat, p, everything); !title.empty())
+        tile("ach-title", "TITLE: " + UpperText(title), "Worn from the WARDROBE (the SHOP) or ACHIEVEMENTS (Y).", "badge", UpperText(title),
+             "TITLE WORN");
     for (const std::string& id : p.achievements.pins) {
         const Def* d = cat.Find(id);
         const auto mark = p.achievements.earned.find(id);

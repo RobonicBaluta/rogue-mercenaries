@@ -37,6 +37,11 @@ struct StagePicture {
     float u0 = 0.0f, v0 = 0.0f, u1 = 1.0f, v1 = 1.0f;
 };
 StagePicture Stage(IDirect3DDevice9* device, int stage);
+/// Render thread: a part of a texture in one of the player's archives (an achievement's banner or emblem, configs/
+/// achievements.json's `pictures`): x0, y0, x1, y1 on a texture of width x height (a texture of another size shows the
+/// same share), read once a device; none (texture 0) when it cannot be read (logged once).
+StagePicture ArchivePicture(IDirect3DDevice9* device, const std::string& archive, const std::string& entry, const int rect[4], int width,
+                            int height);
 /// At start: each map's picture from configs/map_pictures.json (logged; a missing or bad file leaves the taken ones).
 void LoadStagePictures(const std::filesystem::path& file);
 constexpr float kStageAspect = kStagePictureAspect;

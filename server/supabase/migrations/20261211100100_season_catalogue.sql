@@ -65,7 +65,20 @@ insert into public.catalogue (item, season, kind, name, price, grants, hidden, s
   ('ach-title-season', 1, 'title', 'Top Ten', null, '{}'::text[], true, 44, null, null, null),
   ('ach-title-one', 1, 'title', 'Number One', null, '{}'::text[], true, 45, null, null, null),
   ('ach-title-first', 1, 'title', 'World First', null, '{}'::text[], true, 46, null, null, null),
-  ('ach-title-dev', 1, 'title', 'Dev Slayer', null, '{}'::text[], true, 47, null, null, null)
+  ('ach-title-dev', 1, 'title', 'Dev Slayer', null, '{}'::text[], true, 47, null, null, null),
+  ('ach-banner-champ', 1, 'plate', 'Top Predator', null, '{}'::text[], true, 48, null, null, null),
+  ('ach-title-podium', 1, 'title', 'Podium', null, '{}'::text[], true, 49, null, null, null),
+  ('ach-emblem-podium', 1, 'badge', 'Podium Star', null, '{}'::text[], true, 50, null, null, null),
+  ('ach-plate-ten', 1, 'plate', 'Daily Ten', null, '{}'::text[], true, 51, null, null, null),
+  ('ach-title-regular', 1, 'title', 'Familiar Face', null, '{}'::text[], true, 52, null, null, null),
+  ('ach-title-class', 1, 'title', 'Best in Class', null, '{}'::text[], true, 53, null, null, null),
+  ('ach-title-team', 1, 'title', 'Dream Team', null, '{}'::text[], true, 54, null, null, null),
+  ('ach-title-show', 1, 'title', 'Star of the Show', null, '{}'::text[], true, 55, null, null, null),
+  ('ach-emblem-season', 1, 'badge', 'Season Star', null, '{}'::text[], true, 56, null, null, null),
+  ('ach-emblem-one', 1, 'badge', 'Gold Star', null, '{}'::text[], true, 57, null, null, null),
+  ('ach-banner-one', 1, 'plate', 'Number One', null, '{}'::text[], true, 58, null, null, null),
+  ('ach-banner-first', 1, 'plate', 'World First', null, '{}'::text[], true, 59, null, null, null),
+  ('ach-badge-dev', 1, 'badge', 'Dev Slayer', null, '{}'::text[], true, 60, null, null, null)
 on conflict (item) do update set season = excluded.season, kind = excluded.kind, name = excluded.name,
   price = excluded.price, grants = excluded.grants, hidden = excluded.hidden, sort = excluded.sort, gun = excluded.gun,
   finish = excluded.finish, available_from = excluded.available_from;

@@ -169,15 +169,33 @@ TEST_CASE("the event's looks are season.json items no shop sells, and the ladder
             CHECK(item->season == e.season);
         }
     }
+    // The server's (LADDER, its SECRETS) give season.json's hidden items, so the boards show them; looks only.
+    int given = 0;
     for (const Def& d : c.list) {
-        if (d.PcCounted() || d.title.empty()) continue;
-        INFO(d.id);
-        const season::Item* title = season->Find("ach-title-" + d.id.substr(d.id.find('-') + 1));
-        REQUIRE(title != nullptr);
-        CHECK(title->hidden);
-        CHECK(title->kind == season::Kind::Title);
-        CHECK(title->text == d.title);
+        if (d.PcCounted()) {
+            CHECK(d.items.empty());
+            continue;
+        }
+        for (const std::string& id : d.items) {
+            INFO(d.id << " gives " << id);
+            const season::Item* item = season->Find(id);
+            REQUIRE(item != nullptr);
+            CHECK(item->hidden);
+            CHECK(item->price == 0);
+            CHECK((item->kind == season::Kind::Title || item->kind == season::Kind::Plate || item->kind == season::Kind::Badge ||
+                   item->kind == season::Kind::Colour));
+            CHECK(item->metal >= 1);
+            if (!item->picture.empty()) CHECK(c.FindPicture(item->picture) != nullptr);
+            ++given;
+        }
     }
+    CHECK(given >= 11);
+    const Def* champ = c.Find("lad-champ");
+    REQUIRE(champ != nullptr);
+    CHECK(champ->items == std::vector<std::string>{"ach-title-champ", "ach-badge-champ", "ach-banner-champ"});
+    CHECK(season->Find("ach-banner-champ")->kind == season::Kind::Plate);
+    CHECK(season->Find("ach-banner-champ")->picture == "predator");
+    CHECK(season->Find("ach-emblem-one")->kind == season::Kind::Badge);
 }
 
 TEST_CASE("the loader refuses a broken achievements.json, saying why", "[achievements]") {
@@ -370,26 +388,6 @@ TEST_CASE("a run's facts make its feats; a style run and a lost run make fewer",
     CHECK(RunFeats(excella).count("excella_full") == 1);
 }
 
-TEST_CASE("the looks: CAREER IV and V badges, FEATS and SECRETS titles, a character's five give the master title", "[achievements]") {
-    const Catalogue c = Real();
-    Profile p;
-    p.achievements.earned["car-kills"] = {5, ""};
-    p.achievements.earned["feat-flawless"] = {1, ""};
-    p.achievements.earned["feat-chain"] = {1, ""};  // no title
-    p.achievements.earned["lad-champ"] = {1, ""};   // the server's: its look is a season item
-    for (const std::string& kind : c.mastery_kinds) p.achievements.earned[Catalogue::MasteryId("jill", kind)] = {1, ""};
-    p.achievements.earned[Catalogue::MasteryId("chris", "runs")] = {1, ""};
-    std::set<std::string> ids;
-    for (const LocalLook& l : LocalLooks(c, p)) ids.insert(l.id);
-    CHECK(ids == std::set<std::string>{"badge:car-kills:4", "badge:car-kills:5", "title:feat-flawless", "title:mas-jill"});
-    const auto looks = LocalLooks(c, p);
-    const auto jill = std::find_if(looks.begin(), looks.end(), [](const LocalLook& l) { return l.id == "title:mas-jill"; });
-    CHECK(jill->text == "Jill Master");
-    const auto five = std::find_if(looks.begin(), looks.end(), [](const LocalLook& l) { return l.id == "badge:car-kills:5"; });
-    CHECK(five->metal == Metal::Platinum);
-    CHECK(five->icon == "skull");
-}
-
 TEST_CASE("almost there: the nearest goals and their words", "[achievements]") {
     const Catalogue c = Real();
     Profile p;
@@ -513,7 +511,10 @@ TEST_CASE("the profile keeps achievements and an online arena's S+ and own kills
     p.achievements.unseen = {"car-kills"};
     p.achievements.pins = {"car-kills", "lad-champ"};
     p.achievements.title = "title:feat-flawless";
-    p.achievements.badge = "badge:car-kills:4";
+    p.achievements.badge = "ach-car-kills-badge-4";
+    p.achievements.plate = "ach-feat-perfect-banner";
+    p.achievements.colour = "ach-mas-chris-colour";
+    p.achievements.looks_seen = {"ach-car-kills-badge-4", "ach-title-champ"};
     p.achievements.welcomed = true;
     p.achievements.welcome_count = 7;
     OnlineRunCheckpoint cp;

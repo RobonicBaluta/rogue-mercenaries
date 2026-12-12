@@ -69,6 +69,13 @@ struct Item {
     // earned, never sold (a hidden item): the boss arena's map cleared at this Ascension or higher
     std::string earn_boss;
     int earn_ascension = 0;
+    // an achievement's look (the Achievement Looks workshop, 2026-12-12): a plate's banner or a badge's emblem, a picture of
+    // the player's own game (configs/achievements.json's `pictures` name, "slot:<costume slot>", "bust:<character>" or
+    // "item:<game item>"; a PC that can't draw it draws the colours or the icon); the metal 1 bronze .. 4 platinum (0 none:
+    // a title in the season's dust gold); the achievement that gives it (rm/achievement_looks.h's; "" a shop item)
+    std::string picture;
+    int metal = 0;
+    std::string achievement;
 };
 
 /// A gun a finish is for: its game item and its model's folder ("wp02": its archive uWp02.arc).
@@ -140,6 +147,7 @@ struct Look {
     std::vector<int> seasons;                 // seasons the wallet earned in
     std::vector<int> summits;                 // seasons whose summit set it owns
     std::vector<std::string> finishes;        // the gun finishes worn (item ids, one a gun)
+    int count = 0;                            // how many times the worn title's achievement was earned (DAILY CHAMPION x3; 0 once)
     /// No name look (the finishes are the guns', not the name's).
     [[nodiscard]] bool Plain() const { return plate.empty() && title.empty() && badge.empty() && colour.empty() && tier.empty(); }
     bool operator==(const Look&) const = default;
@@ -311,7 +319,7 @@ std::string SeasonLine(const State& state, std::string_view now_iso);
 
 // ---- the look online: the lobby's member data "RogueMercenariesLook" -----------------------------------------------
 
-/// "p=<plate>;t=<title>;b=<badge>;c=<colour>;v=<tier>;i=<player>;f=<finish>,<finish>": item ids are [a-z0-9-], at most 32
+/// "p=<plate>;t=<title>;b=<badge>;c=<colour>;v=<tier>;n=<count>;i=<player>;f=<finish>,<finish>": item ids are [a-z0-9-], at most 32
 /// each; the player is the leaderboards' id (public on every board; X's gift goes to it). Never the season tag: Steam's
 /// lobby data is readable by anyone browsing, and the tag is what claims a supporter's Discord role. The gun finishes last,
 /// as many as keep the whole within kLookWireMax (an older reader refuses a longer one and skips a field it doesn't know).

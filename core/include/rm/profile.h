@@ -144,8 +144,13 @@ struct AchievementsRecord {
     StringMap<AchievementMark> earned;
     StringSet unseen;
     std::vector<std::string> pins;
+    // The achievement looks worn, slot by slot (rm/achievement_looks.h item ids; the title's and badge's may still be the
+    // LocalLook ids of before, "title:<id>", read as today's): "" none
     std::string title;
     std::string badge;
+    std::string plate;
+    std::string colour;
+    StringSet looks_seen;   // the WARDROBE's looks looked at (the rest are NEW)
     bool welcomed = false;
     int welcome_count = 0;  // how many the first evaluation found from past runs (the card's number)
     bool operator==(const AchievementsRecord&) const = default;

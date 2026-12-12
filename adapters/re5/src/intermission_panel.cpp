@@ -1731,7 +1731,24 @@ void DrawLoading(const Canvas& c, const Layout& panel, const View& v) {
         else if (splitting) help = "Split vote: drawing between " + v.draw.names[0] + " and " + v.draw.names[1] + ".";
         else if (!draw.agreed && draw.doneSince < 2.0f) help = "Split vote, drawn at random: " + whose + winName + ".";
     }
-    const float y = picture.bottom + 18.0f;
+    // Online: both players under the map, each name in its look (a banner fills its strip; qp-loading).
+    float below = picture.bottom;
+    const bool dressed = std::any_of(v.loadingPlayers.begin(), v.loadingPlayers.end(), [](const auto& p) { return p.look && !p.look->Plain(); });
+    if (v.loadingPlayers.size() == 2 && dressed) {
+        const float h = std::max(44.0f, panel.rowSize * 2.2f), gap = 14.0f, w = (right - left - gap) * 0.5f;
+        const float bannerName = std::min(h * 0.42f, panel.rowSize * 1.05f);
+        for (std::size_t i = 0; i < 2; ++i) {
+            const auto& p = v.loadingPlayers[i];
+            const Rect r{left + static_cast<float>(i) * (w + gap), below + 12.0f, left + static_cast<float>(i) * (w + gap) + w, below + 12.0f + h};
+            c.Slab(r, Fade(kCell, 0.92f), kChipSlant);
+            const float tag = panel.detailSize * 0.7f;
+            c.Named(UpperText(p.name), p.look.get(), {r.left + 4.0f, r.top + 2.0f, r.right - 4.0f, r.bottom - 2.0f}, bannerName, kPaper);
+            c.Line(i == 0 ? "P1" : "P2", {r.right - kChipSlant - 34.0f, r.bottom - tag - 6.0f, r.right - kChipSlant - 6.0f, r.bottom - 4.0f}, tag,
+                   kSeatColour[i], true);
+        }
+        below += 12.0f + h;
+    }
+    const float y = below + 18.0f;
     const ImVec2 centre = c.At(left + 16.0f, y + 14.0f);
     const float turn = static_cast<float>(ImGui::GetTime() * 4.0);
     c.draw->PathArcTo(centre, 11.0f * c.scale, turn, turn + 4.4f, 24);

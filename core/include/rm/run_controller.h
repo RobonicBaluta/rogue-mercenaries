@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "rm/achievements.h"
+#include "rm/achievement_looks.h"
 #include "rm/ascension.h"
 #include "rm/capabilities.h"
 #include "rm/content.h"
@@ -560,9 +561,15 @@ public:
     void MarkAchievementsSeen(const std::vector<std::string>& ids);
     /// Pins one to the profile card or takes it off (rm::achievements::TogglePin). Saved.
     bool ToggleAchievementPin(std::string_view id);
-    /// Wears a look the PC-counted ones give (LocalLook::id; "title:" or "badge:"), or takes the title ("title:") or the
-    /// badge ("badge:") off. False when it is not earned. Saved.
-    bool WearAchievementLook(std::string_view look_id);
+    /// Wears one of the looks the PC-counted ones give (rm/achievement_looks.h; any with `everything`, developer mode) in
+    /// its slot, or takes it off when it is worn there. The slot; nullopt when it is no look of theirs. Saved.
+    std::optional<season::Kind> WearAchievementLook(std::string_view item, bool everything);
+    /// Y on an ACHIEVEMENTS tile (rm::looks::ToggleTile): all its looks on, or off. True: on now. Saved when any.
+    bool WearTileLooks(std::string_view tile, bool everything);
+    /// Takes the PC's look off `slot` (a server item was worn there: one look a slot). Saved when it changed.
+    void ClearAchievementLook(season::Kind slot);
+    /// The WARDROBE looked at these: not NEW any more. Saved when it changed.
+    void MarkLooksSeen(const std::vector<std::string>& items);
     /// The boards' server's achievements into the profile (rm::achievements::MergeServer); the new ones join the queue.
     /// Saved when anything changed.
     void MergeServerAchievements(const std::vector<achievements::ServerEarned>& list);
