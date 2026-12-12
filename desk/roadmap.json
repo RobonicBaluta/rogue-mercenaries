@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-12T20:43:55+01:00",
+ "updated": "2026-12-12T22:33:37+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -7961,6 +7961,166 @@
    "commits": [
     "e7b5e6f"
    ]
+  },
+  {
+   "id": "menu-music",
+   "title": "Menu music",
+   "ask": "Menu music doesn't sound in the menu, fix it",
+   "source": "You, 2026-12-12",
+   "area": "gameplay",
+   "priority": "next",
+   "rank": 50,
+   "stage": "building",
+   "created": "2026-12-12T21:26:06+01:00",
+   "updated": "2026-12-12T21:49:02+01:00",
+   "history": [
+    {
+     "at": "2026-12-12T21:26:06+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-12T21:26:06+01:00",
+     "by": "you",
+     "stage": "building",
+     "text": "Sent to Claude: build it"
+    },
+    {
+     "at": "2026-12-12T21:26:13+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading the menu music code and the logs to find why it is silent"
+    },
+    {
+     "at": "2026-12-12T21:30:00+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Found it in the 12-10/12-11 logs (PC and Deck): the mod's own player opening the album song counts as 'the game opened another track', so the menus end and the song stops at 0.8 s. Fixing in a worktree"
+    },
+    {
+     "at": "2026-12-12T21:49:02+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Fix built and all tests pass; a cold second read found the old bug was also hiding a song between online arenas on the guest, and a retry-every-frame when a song can't play. Both fixed, rebuilding"
+    }
+   ],
+   "progress": "Fix built and all tests pass; a cold second read found the old bug was also hiding a song between online arenas on the guest, and a retry-every-frame when a song can't play. Both fixed, rebuilding",
+   "waiting": ""
+  },
+  {
+   "id": "re2-album",
+   "title": "RE2 Album",
+   "ask": "I uploaded with the ytube and then changed the name but in game it is still the ytube thing, change the file names to match the album ones",
+   "source": "You, 2026-12-12",
+   "area": "gameplay",
+   "priority": "next",
+   "rank": 51,
+   "stage": "testing",
+   "created": "2026-12-12T22:05:22+01:00",
+   "updated": "2026-12-12T22:33:37+01:00",
+   "history": [
+    {
+     "at": "2026-12-12T22:05:22+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-12T22:05:22+01:00",
+     "by": "you",
+     "stage": "building",
+     "text": "Sent to Claude: build it"
+    },
+    {
+     "at": "2026-12-12T22:05:30+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading the RE2 album's files and how the game names its songs"
+    },
+    {
+     "at": "2026-12-12T22:09:25+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "A song renamed on the desk now renames its file, its id and its game file, and retags the converted song; then the RE2 album's eight songs"
+    },
+    {
+     "at": "2026-12-12T22:15:58+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Built, desk tests pass (negative control fails 4), RE2's files renamed and installed in your game (backup in build/backups/re2-album-2026-12-12); waiting on a cold second read and the merge gate"
+    },
+    {
+     "at": "2026-12-12T22:30:13+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Second read found six faults (half-failed renames, a hidden conversion, game files deleted too eagerly, re-dropped files doubling, two copies overwriting, the other PC); all fixed with tests and negative controls; landing through the gate"
+    },
+    {
+     "at": "2026-12-12T22:33:37+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "The RE2 album's files are named as its songs: the masters in core/music/Resident Evil 2/, the song ids and the game's .sngw files (escape-from-laboratory.sngw ...), and the title inside each (it said YTSave.to_YouTube_...). Installed in your game (backup in build/backups/re2-album-2026-12-12). From now on a rename on the desk's Albums page renames the song's file, id and game file and retitles it at once, with no converting again; Put it in my game takes the old-name file out of the game.",
+     "commit": "265f1ec"
+    }
+   ],
+   "progress": "The RE2 album's files are named as its songs: the masters in core/music/Resident Evil 2/, the song ids and the game's .sngw files (escape-from-laboratory.sngw ...), and the title inside each (it said YTSave.to_YouTube_...). Installed in your game (backup in build/backups/re2-album-2026-12-12). From now on a rename on the desk's Albums page renames the song's file, id and game file and retitles it at once, with no converting again; Put it in my game takes the old-name file out of the game.",
+   "waiting": "",
+   "checks": [
+    {
+     "text": "Game: MUSIC on RESIDENT EVIL 2. Its songs play where they did (BATTLE: Escape From Laboratory and Raccoon City; BOSS: The Second Malformation Of G, T-B, T-A; MENU: The Front Hall; SHOP: Secure Place; Ada's Theme in Ada's runs), and the now-playing card and the MUSIC screen show those names",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Game folder: RogueMercenaries\\music\\resident-evil-2\\ holds escape-from-laboratory.sngw, raccoon-city.sngw, the-front-hall.sngw, the-second-malformation-of-g.sngw, t-a.sngw, t-b.sngw, secure-place.sngw, adas-theme.sngw and cover.png. No ytsave-... file",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Desk, once it has restarted (it restarts by itself when no chat is busy): Albums > Resident Evil 2 shows the eight songs ready and ▶ plays them; core/music/Resident Evil 2/ has Escape From Laboratory.m4a and the others under their song names",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Desk: ✎ on any song whose file is on this PC, save a new name: its file in core/music/<Album>/ takes the name at once, the song stays ready (no converting) with its places; then Put it in my game says 1 old file(s) out",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "265f1ec"
+   ]
+  },
+  {
+   "id": "new-enemies",
+   "title": "new enemies",
+   "ask": "make a workshop with more enemies, enemy variants, balance for champions, champion bosses, enemy models from mods and we change stats, more BOWS and different BOWs for higher ascensions",
+   "source": "You, 2026-12-12",
+   "area": "gameplay",
+   "priority": "next",
+   "rank": 52,
+   "stage": "asked",
+   "created": "2026-12-12T22:27:24+01:00",
+   "updated": "2026-12-12T22:27:24+01:00",
+   "history": [
+    {
+     "at": "2026-12-12T22:27:24+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-12T22:27:24+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Claude: make a workshop"
+    }
+   ],
+   "sent": {
+    "what": "workshop",
+    "at": "2026-12-12T22:27:24+01:00"
+   }
   }
  ],
  "workshops": [
