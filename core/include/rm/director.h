@@ -380,6 +380,7 @@ private:
 
 
     MapDef map_;
+    std::vector<MapEnemy> own_roster_;  // a boss arena: the map's roster (map_'s is the boss alone)
     int budget_ = 0;
     int tier_ = 1;
     ArenaThreat threat_;

@@ -17,6 +17,22 @@ double DistanceSq(const std::array<double, 3>& a, const std::array<double, 3>& b
     return dx * dx + dy * dy + dz * dz;
 }
 
+// A boss arena's one roster entry: the boss's class with the weapon and profiles the map's own roster gives that class. A
+// champion fight's heavyweight is one of its map's specials, and the Gatling Majini holds its gatling only through its
+// profile's arm (0x7015D); as a bare class it came empty-handed (MrPatriot's report "Gatless Majini Champion",
+// 2026-12-11). A story boss's class is in no roster: its bare class, as before.
+MapEnemy BossEntry(const std::string& unit_class, const std::vector<MapEnemy>& roster) {
+    MapEnemy boss;
+    boss.unit_class = unit_class;
+    for (const MapEnemy& e : roster) {
+        if (e.unit_class != unit_class) continue;
+        boss.arms = e.arms;
+        boss.profiles = e.profiles;
+        break;
+    }
+    return boss;
+}
+
 }  // namespace
 
 int ThreatTable::Weapon(std::int64_t arm) const {
@@ -85,10 +101,10 @@ Director::Director(const MapDef& map, int budget, int tier, std::uint64_t seed, 
     : map_(map), budget_(std::max(0, budget)), tier_(std::max(1, tier)), threat_(std::move(threat)), rng_(seed),
       point_failures_(map.points.size(), 0) {
     if (map_.boss) {
-        // The boss alone: the roster becomes it, and its death is the whole budget.
-        MapEnemy boss;
-        boss.unit_class = map_.boss->unit_class;
-        map_.roster = {boss};
+        // The boss alone: the roster becomes it (with the map's own entry for its class: BossEntry), and its death is the
+        // whole budget. The map's roster is kept for a boss put in its place (ReplaceBoss).
+        own_roster_ = std::move(map_.roster);
+        map_.roster = {BossEntry(map_.boss->unit_class, own_roster_)};
         budget_ = 1;
         threat_.level = 0;
     }
@@ -455,9 +471,7 @@ bool Director::ReplaceBoss(MapBoss boss) {
     boss.trigger_box.reset();
     boss.trigger_wait = 0.0;
     boss.phases.clear();
-    MapEnemy e;
-    e.unit_class = boss.unit_class;
-    map_.roster = {e};
+    map_.roster = {BossEntry(boss.unit_class, own_roster_)};
     map_.boss = std::move(boss);
     boss_waiting_ = false;
     next_spawn_time_ = std::max(next_spawn_time_, last_now_ + kSpawnInterval);

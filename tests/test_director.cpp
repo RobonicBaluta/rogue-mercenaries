@@ -411,6 +411,60 @@ TEST_CASE("a boss comes from a point on the player's level", "[director]") {
     }
 }
 
+// MrPatriot's report "Gatless Majini Champion" (2026-12-11): a champion fight's champion is its map's own heavyweight, and
+// comes with the weapon and profile that map's roster gives its class (the Gatling Majini's gatling is its profile's arm).
+TEST_CASE("a boss of a class the map's roster holds keeps that entry's weapon and profile; a story boss stays bare", "[director]") {
+    MapDef map = TestMap(3);
+    map.roster.push_back(MapEnemy{"uEm23", {}, {EnemyProfile{1.0, {{"arm", 0x7015D}, {"search_circle", 8000.0}}}}, 1, 2.0, true});
+    map.boss = MapBoss{"uEm23", "Gatling Majini", 5000};
+    Director d(map, 1, 1, 3);
+    const auto first = d.Tick(0.0, std::array<double, 3>{0, 0, 0});
+    REQUIRE(first.size() == 1);
+    CHECK(first[0].boss);
+    CHECK(first[0].unit_class == "uEm23");
+    CHECK(ProfileArm(EnemyProfile{1.0, first[0].fields}) == 0x7015D);
+    CHECK(first[0].fields.size() == 2);
+    // A boss put in the first one's place (online: one the other machine never saw) takes the map's entry too.
+    MapDef withBeast = TestMap(3);
+    withBeast.boss = MapBoss{"uEm40", "Beast", 5000};
+    withBeast.roster = {MapEnemy{"uEm10", {0x70100}, {}, 1, 3.0}, MapEnemy{"uEm22", {0x7015B}, {}, 1, 1.0, true}};
+    Director e(withBeast, 1, 1, 3);
+    REQUIRE(e.ReplaceBoss(MapBoss{"uEm22", "Chainsaw Majini", 7000}));
+    const auto replaced = e.Tick(1.0, std::array<double, 3>{0, 0, 0});
+    REQUIRE(replaced.size() == 1);
+    CHECK(replaced[0].unit_class == "uEm22");
+    CHECK(replaced[0].arm == 0x7015B);
+    // A story boss (no roster entry of its class): bare, as before.
+    MapDef story = TestMap(3);
+    story.boss = MapBoss{"uEm40", "Uroboros", 6000};
+    Director s(story, 1, 1, 3);
+    const auto bare = s.Tick(0.0, std::array<double, 3>{0, 0, 0});
+    REQUIRE(bare.size() == 1);
+    CHECK(bare[0].unit_class == "uEm40");
+    CHECK(bare[0].arm == -1);
+    CHECK(bare[0].fields.empty());
+}
+
+// The shipped Missile Area's champion is its Gatling Majini, with the gatling its roster gives it (arm 0x7015D).
+TEST_CASE("the shipped Missile Area's champion fight asks for the Gatling Majini with its gatling", "[director]") {
+    const auto loaded = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(loaded.ok());
+    const MapDef* missile = loaded.content->FindMapByStage(5);
+    REQUIRE(missile != nullptr);
+    const auto* champion = loaded.content->economy().champions.For(*missile);
+    REQUIRE(champion != nullptr);
+    REQUIRE(champion->unit_class == "uEm23");
+    MapDef map = *missile;
+    map.boss = MapBoss{champion->unit_class, champion->name, champion->hp};
+    Director d(map, 1, 1, 7);
+    std::vector<SpawnRequest> r;
+    for (double t = 0.0; t < 10.0 && r.empty(); t += 1.0) r = d.Tick(t, std::array<double, 3>{0, 0, 0});
+    REQUIRE(r.size() == 1);
+    CHECK(r[0].boss);
+    CHECK(r[0].unit_class == "uEm23");
+    CHECK(ProfileArm(EnemyProfile{1.0, r[0].fields}) == 0x7015D);
+}
+
 TEST_CASE("an arena places a few of the map's chest positions, distinct and repeatable", "[director]") {
     MapDef map = TestMap(3);
     map.chests = {{0, 0, 0}, {100, 0, 0}, {200, 0, 0}, {300, 0, 0}, {400, 0, 0}};
