@@ -4048,7 +4048,7 @@ $('#albtogame').addEventListener('click', async () => {
   b.disabled = true;
   try {
     const r = await api('/api/albums/to-game', {});
-    toast(`In your game: music.json${r.copied ? ` and ${r.copied} file(s)` : ''}. They play from the game's next start.`);
+    toast(`In your game: music.json${r.copied ? ` and ${r.copied} file(s)` : ''}${r.removed ? `, ${r.removed} old file(s) out` : ''}. They play from the game's next start.`);
     await loadAlbums();
   } catch (e) {
     toast(e.message, 'err');

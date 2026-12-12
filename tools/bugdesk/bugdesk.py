@@ -42,6 +42,9 @@ Discord claim (Unclaim). It reads them at most every 20 seconds (the top earners
     python tools/bugdesk/bugdesk.py tests-config [--version V] [--out FILE]   the checks the game's TESTS screen shows, from
                                          the online cards being built or tested (default: the next package's version,
                                          configs/tests.json)
+    python tools/bugdesk/bugdesk.py album-files ALBUM...   each song of the albums (configs/music.json ids) named as the
+                                         song: its file in core/music/, its id, its converted file and the names inside
+                                         it (a rename on the Albums page does it for that song)
 
 A report goes: new -> sent (Send to Claude) -> working -> fixed ("may be fixed now") or stuck -> packaging (the board's
 Package view) -> packaged -> told (posted in its thread, Fixed tag, the build attached). Claude moves it with `status` and
@@ -68,6 +71,7 @@ import json
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import threading
@@ -3644,11 +3648,13 @@ def set_album(b: dict) -> dict:
             album["public"] = bool(b["public"])
         cfg["albums"][i] = mp.album_in_order(album)
         write_music(cfg)
+        if "title" in b or "composer" in b:
+            retag_built(album)  # its songs' ALBUM and ARTIST
     return albums_view()
 
 
 def set_song_title(b: dict) -> dict:
-    """A song's name. An empty name: its file's."""
+    """A song's name. An empty name: its file's. Its file, its id and the game's copy follow the name (name_song_files)."""
     with _music_lock:
         cfg = read_music()
         _, album = find_album(cfg, str(b.get("album", "")))
@@ -3657,8 +3663,176 @@ def set_song_title(b: dict) -> dict:
         if track is None:
             raise DeskError(f"no song {album.get('id')}/{track_id} in configs/music.json")
         track["title"] = name_text(b.get("title"), "The song's name", NAME_MAX) or file_title(track)
-        write_music(cfg)
-    return albums_view()
+        undo = name_song_files(album, track)
+        try:
+            write_music(cfg)
+        except BaseException:
+            undo()  # the files back where music.json still has them
+            raise
+        retag_built(album, [track])
+    return {**albums_view(), "track": track["id"]}
+
+
+# A song's files are named as the song (desk item re2-album, the user, 2026-12-12: "I uploaded with the ytube and then
+# changed the name but in game it is still the ytube thing, change the file names to match the album ones"): a rename
+# renames its file in the album folder, its id (the folders' sync reads a song's id from its file's name, so the two go
+# together) and the game's converted file (<id>.sngw), and the converted file's TITLE / ARTIST / ALBUM say the names the
+# desk gives (scripts/ogg_tags.py, no converting again). The album's id and folder stay: saves own albums by id. The
+# song's former ids stay on it ("was"): the same file dropped again is still that song (add_song), a PC whose file still
+# has the old name finds its song (music_pack.py's sync), and Put it in my game takes the old names' files out of the game.
+
+def ogg_tags():
+    music_places()
+    import ogg_tags as ot  # noqa: PLC0415 - the repo's scripts/, found once the desk runs
+    return ot
+
+
+def song_stem(title: str) -> str:
+    """The file name a song's name gives (without its extension); one with no a-z or 0-9 gets "Song " before it, as a
+    dropped file does (add_song), so it has an id."""
+    mp = music_places()
+    stem = mp.safe_name(title, 100) or "Song"
+    return stem if mp.slug(stem) else f"Song {stem}"
+
+
+def same_path(a: Path, b: Path) -> bool:
+    try:
+        return os.path.samefile(a, b)  # "Breaking in.mp3" is "Breaking In.mp3" on Windows
+    except OSError:
+        return False
+
+
+def undo_moves(done: list[tuple[Path, Path]]) -> None:
+    for a, b in reversed(done):
+        with contextlib.suppress(OSError):
+            os.replace(b, a)
+
+
+def former_ids(album: dict) -> dict[str, str]:
+    """{a former id: the song's id now} of the album's renamed songs."""
+    return {w: t["id"] for t in album.get("tracks", []) for w in t.get("was", []) if w != t["id"]}
+
+
+def name_song_files(album: dict, track: dict):
+    """The song's file in core/music/<Album>/ (and its copies in the album's other place folders) renamed to its name, its
+    id to match ("was" keeps the old one), and its converted file in build/music/ with it. All or nothing: a file that
+    cannot move (held open) puts back the ones moved and raises DeskError. A song whose file is not on this PC keeps its
+    file name and id (the sync on the PC with the file reads the id from it). Returns undo(), which puts the files and
+    the song back as they were (for when music.json cannot be written)."""
+    mp = music_places()
+    title = track.get("title") or track["id"]
+    old_id = track["id"]
+    src = MUSIC_ROOT / track["source"] if track.get("source") else None
+    if src is None or not src.is_file():
+        return lambda: None
+    folder = MASTERS / album["folder"] if album.get("folder") else None
+    songs = []  # the album folder's song files, but those in .dot folders
+    if folder is not None and folder.is_dir():
+        songs = [p for p in folder.rglob("*") if p.is_file() and p.suffix.lower() in AUDIO_TYPES
+                 and not any(part.startswith(".") for part in p.relative_to(folder).parts)]
+    mine = [src] + [p for p in songs if mp.slug(p.stem) == old_id and not same_path(p, src)]
+    seen: dict[tuple[str, str], Path] = {}
+    for p in mine:  # "Theme.mp3" and "Theme!.mp3" in one folder would both become "<name>.mp3"
+        key = (str(p.parent).lower(), p.suffix.lower())
+        if key in seen:
+            raise DeskError(f"{title}: {seen[key].name} and {p.name} in the same folder are both this song: keep one of them, then rename it")
+        seen[key] = p
+    taken = {t["id"] for t in album.get("tracks", []) if t is not track} | {mp.slug(p.stem) for p in songs if mp.slug(p.stem) != old_id}
+    taken |= {w for w, sid in former_ids(album).items() if sid != old_id}  # another song's former id stays its own
+
+    def free(stem: str) -> bool:
+        if mp.slug(stem) in taken:
+            return False
+        return all(not p.with_name(stem + p.suffix).exists() or same_path(p.with_name(stem + p.suffix), p) for p in mine)
+
+    base = song_stem(title)
+    stem, n = base, 2
+    while not free(stem):
+        stem, n = f"{base} ({n})", n + 1
+    new_id = mp.slug(stem)
+    state = CONVERTER.of(album["id"], old_id)
+    if new_id != old_id and state and state["state"] == "converting":
+        raise DeskError(f"{title} is converting for the game: rename it once it is ready")
+    moves = [(p, p.with_name(stem + p.suffix)) for p in mine if p.name != stem + p.suffix]
+    built_old = MUSIC_BUILT / album["id"] / track_file(track)
+    built_new = MUSIC_BUILT / album["id"] / (new_id + ".sngw")
+    if new_id != old_id and built_old.is_file():
+        moves.append((built_old, built_new))  # one left at that name belongs to no song now
+    done: list[tuple[Path, Path]] = []
+    try:
+        for a, b in moves:
+            os.replace(a, b)
+            done.append((a, b))
+    except OSError as e:
+        undo_moves(done)
+        raise DeskError(f"{title}: {Path(str(e.filename or '')).name or 'a file'} could not be renamed ({e.strerror or e}), "
+                        f"so nothing changed: close what has it open and save again") from None
+    before = dict(track)
+    track["source"] = rel(src.with_name(stem + src.suffix))
+    if new_id != old_id:
+        track["id"] = new_id
+        track.pop("file", None)  # "<id>.sngw"
+        track["was"] = [w for w in track.get("was", []) if w != new_id] + ([old_id] if old_id not in track.get("was", []) else [])
+        CONVERTER.forget(album["id"], old_id)  # queued or failed under the old id: albums_view queues it again if it must
+
+    def undo() -> None:
+        undo_moves(done)
+        track.clear()
+        track.update(before)
+    return undo
+
+
+def song_names(album: dict, track: dict) -> dict:
+    """The names scripts/music_pack.py writes into a converted song."""
+    return {"TITLE": track.get("title", track["id"]), "ARTIST": album.get("composer", ""), "ALBUM": album.get("title", album["id"])}
+
+
+def retag_built(album: dict, tracks: list[dict] | None = None) -> int:
+    """The album's converted songs (or `tracks` of it) saying the names configs/music.json gives them; how many changed.
+    A song being converted, or due to be (its file newer than the game's version), is left alone: its conversion writes
+    the names, and a retag would make the old version look new."""
+    ot, changed = ogg_tags(), 0
+    for t in album.get("tracks", []) if tracks is None else tracks:
+        built = MUSIC_BUILT / album["id"] / track_file(t)
+        state = CONVERTER.of(album["id"], t["id"])
+        if not built.is_file() or (state and state["state"] in ("queued", "converting")) or needs_converting(album, t):
+            continue
+        try:
+            changed += ot.retag(built, song_names(album, t))
+        except (OSError, ValueError, struct.error) as e:
+            print(f"{now_iso()} albums: {album['id']}/{built.name} keeps its old names: {e}", flush=True)
+    return changed
+
+
+def album_names_to_files(album_ids: list[str]) -> list[str]:
+    """`bugdesk.py album-files ALBUM...`: every song of the albums named as the song (files, ids, the game's copies) and
+    their converted files' names set; what changed, a line each. It runs in a process of its own: leave the Albums page
+    alone meanwhile (the desk's lock is the desk's)."""
+    lines, undos = [], []
+    with _music_lock:
+        cfg = read_music()
+        albums = [find_album(cfg, a) for a in album_ids]  # every album known before a file moves
+        for i, album in albums:
+            for t in album.get("tracks", []):
+                before, old_id = t.get("source", ""), t["id"]
+                try:
+                    undos.append(name_song_files(album, t))
+                except DeskError as e:
+                    lines.append(f"{album['id']}: {e}")
+                    continue
+                if t.get("source", "") != before:
+                    lines.append(f"{album['id']}: {Path(before).name} -> {Path(t['source']).name}" + (f" (id {old_id} -> {t['id']})" if t["id"] != old_id else ""))
+            cfg["albums"][i] = music_places().album_in_order(album)
+        try:
+            write_music(cfg)
+        except BaseException:
+            for undo in reversed(undos):
+                undo()
+            raise
+        for i, _ in albums:
+            album = cfg["albums"][i]
+            lines.append(f"{album['id']}: {retag_built(album)} converted song(s) renamed inside")
+    return lines
 
 
 def set_order(b: dict) -> dict:
@@ -3815,12 +3989,15 @@ def add_song(album_id: str, tmp: Path, name: str, place: str, path: str, hint: s
         folder = album_folder(album)
         sid = mp.slug(stem)
         existing = next((t for t in album["tracks"] if t["id"] == sid), None)
+        renamed = former_ids(album).get(sid) if existing is None else None
+        if renamed is not None:  # a song renamed on the desk, its file dropped again by its first name
+            existing, sid = next(t for t in album["tracks"] if t["id"] == renamed), renamed
         if existing is not None and existing.get("source") and (MUSIC_ROOT / existing["source"]).is_file():
             if same_file(MUSIC_ROOT / existing["source"], tmp):
                 return {"album": album["id"], "track": sid, "skipped": [f"{name}: already in the album"]}
             existing = None  # another song with that name: it gets a name of its own
         if existing is None:
-            taken = {t["id"] for t in album["tracks"]} | {mp.slug(p.stem) for p in folder.iterdir() if p.is_file()}
+            taken = {t["id"] for t in album["tracks"]} | {mp.slug(p.stem) for p in folder.iterdir() if p.is_file()} | set(former_ids(album))
             base, n = stem, 2
             while mp.slug(stem) in taken or (folder / (stem + ext)).exists():
                 stem, n = f"{base} ({n})", n + 1
@@ -3843,6 +4020,9 @@ def add_song(album_id: str, tmp: Path, name: str, place: str, path: str, hint: s
             if places:
                 now = [p for p in track.get("plays") or [] if p != mp.NOWHERE]
                 set_track_places(track, clean_places(now + places) if now else places)
+            if renamed is not None:
+                with contextlib.suppress(DeskError):  # it cannot move: it joins under the name it was dropped with
+                    name_song_files(album, track)  # the file joins its song under the song's name
         cover = None
         if album_cover(album) is None:
             art = mt.embedded_art(dst)
@@ -3996,6 +4176,7 @@ def add_unlisted(b: dict) -> dict:
         if not album.get("folder") or not folder.is_dir():
             raise DeskError("The album has no folder on this PC")
         _, songs = mp.scan_album(folder)
+        songs = mp.by_former_ids(album, songs)  # a file still named as a renamed song was is that song
         have = {t["id"] for t in album.get("tracks", [])}
         for sid, (title, source, places) in songs.items():
             if sid in have:
@@ -4162,8 +4343,9 @@ def albums_to_game() -> dict:
         raise DeskError(f"Not converted: {', '.join(failed)} (Try again on the song, or remove it).")
     if missing:
         raise DeskError(f"Not on this PC: {', '.join(missing)}. Drop their files on the album, and they convert.")
-    copied = 0
+    copied = removed = 0
     for a in cfg.get("albums", []):
+        retag_built(a)  # the names the desk gives, in songs converted before a rename too
         made = MUSIC_BUILT / a["id"]
         source = MUSIC_ROOT / a["cover_source"] if a.get("cover_source") else None
         if a.get("cover") and source is not None and source.is_file():
@@ -4181,13 +4363,24 @@ def albums_to_game() -> dict:
             if not target.is_file() or target.stat().st_size != s.st_size or int(target.stat().st_mtime) != int(s.st_mtime):
                 shutil.copy2(f, target)
                 copied += 1
-        # A song taken out stays in the game's folder: music.json no longer lists it, so the game never plays it.
+        # A renamed song's file under its old names leaves the game's folder once the new one is there (re2-album: the
+        # game's files carry the album's names). A song taken out stays: music.json no longer lists it, so the game never
+        # plays it, and Put back finds it there if this PC has no copy.
+        for t in a.get("tracks", []):
+            if not (dst / track_file(t)).is_file():
+                continue
+            for w in t.get("was", []):
+                old = dst / (w + ".sngw")
+                if old.name not in wanted and old.is_file():
+                    with contextlib.suppress(OSError):
+                        old.unlink()
+                        removed += 1
     installed = mod / "configs" / "music.json"
     keep = installed.with_name("music.json.before-desk")
     if installed.is_file() and not keep.exists():
         keep.write_bytes(installed.read_bytes())
     installed.write_bytes(MUSIC_JSON.read_bytes())
-    return {"ok": True, "game": str(game), "copied": copied, "kept": keep.name if keep.exists() else ""}
+    return {"ok": True, "game": str(game), "copied": copied, "removed": removed, "kept": keep.name if keep.exists() else ""}
 
 
 def albums_start() -> None:
@@ -4607,6 +4800,13 @@ def main(argv: list[str]) -> int:
                 print("usage: bugdesk.py tester-logs CODE   (an upload's code, as `testers` lists them)")
                 return 2
             cli_tester_logs(args[1])
+            return 0
+        if args and args[0] == "album-files":
+            if len(args) < 2:
+                print("usage: bugdesk.py album-files ALBUM...   (configs/music.json album ids: each song's file, id and game file named as the song)")
+                return 2
+            for line in album_names_to_files(args[1:]):
+                print(line)
             return 0
         if args and args[0] == "tests-config":
             version, out = option(args, "--version"), option(args, "--out")

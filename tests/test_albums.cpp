@@ -564,8 +564,18 @@ TEST_CASE("albums: the shipped catalogue is the one set on Rogue Desk", "[music]
     const Pools rw = pools("resident-evil", {"wesker"});
     CHECK(std::find(rw.arena.begin(), rw.arena.end(), wesker) != rw.arena.end());
 
-    // Resident Evil 2: its songs' ids come from the files' names as dropped on the page.
+    // Resident Evil 2: its songs' ids come from the files' names as dropped on the page. Its files came named by the YouTube
+    // downloader ("YTSave.to_YouTube_Media_NK-iFx2Us-U_Escape-From-Laboratory_005_128k.m4a") and were renamed on the desk;
+    // since 2026-12-12 (desk item re2-album, the user: "change the file names to match the album ones") a song's file, id
+    // and game file follow its name (bugdesk.py name_song_files).
     const Album& two = c.albums[3];
+    for (const AlbumTrack& t : two.tracks) {
+        INFO(t.title);
+        CHECK(t.id.find("ytsave") == std::string::npos);
+        CHECK(t.source == "core/music/Resident Evil 2/" + t.title + ".m4a");
+    }
+    CHECK(two.FindTrack("escape-from-laboratory") != nullptr);
+    CHECK(two.FindTrack("adas-theme") != nullptr);
     const auto id2 = [&two](const char* title) {
         for (const AlbumTrack& t : two.tracks) {
             if (t.title == title) return TrackKey(two.id, t.id);

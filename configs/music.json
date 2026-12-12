@@ -280,76 +280,100 @@
       "public": true,
       "tracks": [
         {
-          "id": "ytsave-to-youtube-media-nk-ifx2us-u-escape-from-laboratory-005-128k",
+          "id": "escape-from-laboratory",
           "title": "Escape From Laboratory",
-          "source": "core/music/Resident Evil 2/YTSave.to_YouTube_Media_NK-iFx2Us-U_Escape-From-Laboratory_005_128k.m4a",
+          "source": "core/music/Resident Evil 2/Escape From Laboratory.m4a",
           "plays": [
             "arena"
           ],
-          "plays_from": "desk"
+          "plays_from": "desk",
+          "was": [
+            "ytsave-to-youtube-media-nk-ifx2us-u-escape-from-laboratory-005-128k"
+          ]
         },
         {
-          "id": "ytsave-to-youtube-media-rnqrn-as1bw-raccoon-city-007-128k",
+          "id": "raccoon-city",
           "title": "Raccoon City",
-          "source": "core/music/Resident Evil 2/YTSave.to_YouTube_Media_rNQrN_aS1bw_Raccoon-City_007_128k.m4a",
+          "source": "core/music/Resident Evil 2/Raccoon City.m4a",
           "plays": [
             "arena"
           ],
-          "plays_from": "desk"
+          "plays_from": "desk",
+          "was": [
+            "ytsave-to-youtube-media-rnqrn-as1bw-raccoon-city-007-128k"
+          ]
         },
         {
-          "id": "ytsave-to-youtube-media-uxfldn2bkqy-the-front-hall-007-128k",
+          "id": "the-front-hall",
           "title": "The Front Hall",
-          "source": "core/music/Resident Evil 2/YTSave.to_YouTube_Media_uxfLDN2bKQY_The-Front-Hall_007_128k.m4a",
+          "source": "core/music/Resident Evil 2/The Front Hall.m4a",
           "plays": [
             "menu"
           ],
-          "plays_from": "desk"
+          "plays_from": "desk",
+          "was": [
+            "ytsave-to-youtube-media-uxfldn2bkqy-the-front-hall-007-128k"
+          ]
         },
         {
-          "id": "ytsave-to-youtube-media-vddo-rnpo9s-the-second-malformation-of-g-007-128k",
+          "id": "the-second-malformation-of-g",
           "title": "The Second Malformation Of G",
-          "source": "core/music/Resident Evil 2/YTSave.to_YouTube_Media_VDdo_rnPo9s_The-Second-Malformation-Of-G_007_128k.m4a",
+          "source": "core/music/Resident Evil 2/The Second Malformation Of G.m4a",
           "plays": [
             "boss"
           ],
-          "plays_from": "desk"
+          "plays_from": "desk",
+          "was": [
+            "ytsave-to-youtube-media-vddo-rnpo9s-the-second-malformation-of-g-007-128k"
+          ]
         },
         {
-          "id": "ytsave-to-youtube-media-zsya9phjkju-t-b-007-128k-1",
+          "id": "t-b",
           "title": "T-B",
-          "source": "core/music/Resident Evil 2/YTSave.to_YouTube_Media_zSya9pHjKJU_T-B_007_128k (1).m4a",
+          "source": "core/music/Resident Evil 2/T-B.m4a",
           "plays": [
             "boss"
           ],
-          "plays_from": "desk"
+          "plays_from": "desk",
+          "was": [
+            "ytsave-to-youtube-media-zsya9phjkju-t-b-007-128k-1"
+          ]
         },
         {
-          "id": "ytsave-to-youtube-media-7j8lvmd5f34-t-a-007-128k",
+          "id": "t-a",
           "title": "T-A",
-          "source": "core/music/Resident Evil 2/YTSave.to_YouTube_Media_7J8lVmd5F34_T-A_007_128k.m4a",
+          "source": "core/music/Resident Evil 2/T-A.m4a",
           "plays": [
             "boss"
           ],
-          "plays_from": "desk"
+          "plays_from": "desk",
+          "was": [
+            "ytsave-to-youtube-media-7j8lvmd5f34-t-a-007-128k"
+          ]
         },
         {
-          "id": "ytsave-to-youtube-media-fgnb5xjumlg-secure-place-007-128k",
+          "id": "secure-place",
           "title": "Secure Place",
-          "source": "core/music/Resident Evil 2/YTSave.to_YouTube_Media_fGnB5xjumLg_Secure-Place_007_128k.m4a",
+          "source": "core/music/Resident Evil 2/Secure Place.m4a",
           "plays": [
             "shop"
           ],
-          "plays_from": "desk"
+          "plays_from": "desk",
+          "was": [
+            "ytsave-to-youtube-media-fgnb5xjumlg-secure-place-007-128k"
+          ]
         },
         {
-          "id": "ytsave-to-youtube-media-yeo-p1tgyfc-ada-s-theme-007-128k",
+          "id": "adas-theme",
           "title": "Ada's Theme",
-          "source": "core/music/Resident Evil 2/YTSave.to_YouTube_Media_YEo-p1tGyfc_Ada-s-Theme_007_128k.m4a",
+          "source": "core/music/Resident Evil 2/Ada's Theme.m4a",
           "plays": [
             "character:ada"
           ],
-          "plays_from": "desk"
+          "plays_from": "desk",
+          "was": [
+            "ytsave-to-youtube-media-yeo-p1tgyfc-ada-s-theme-007-128k"
+          ]
         }
       ],
       "cover_from": "drop"

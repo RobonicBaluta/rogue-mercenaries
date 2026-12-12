@@ -277,6 +277,81 @@ try:
     code, v = call("/api/albums/empty-removed", {})
     check(code == 200 and not v["removed"] and not (TMP / "core" / "music" / ".removed").exists(), "Empty Removed")
 
+    # A song's files are named as the song (desk item re2-album, 2026-12-12: "I uploaded with the ytube and then changed the
+    # name but in game it is still the ytube thing, change the file names to match the album ones").
+    built = TMP / "build" / "music" / "resident-evil-4"
+    _, _, _, tg = music_pack.probe(built / "mercenaries.sngw")
+    check(tg.get("ALBUM") == "RE4" and tg.get("ARTIST") == "Capcom" and tg.get("TITLE") == "Mercenaries",
+          f"the album's form renames inside its converted songs too ({tg.get('ALBUM')}, {tg.get('ARTIST')})")
+    _, _, n_before, tg_before = music_pack.probe(built / "the-merchants-theme.sngw")
+    order_before = [t["id"] for t in album(v, "resident-evil-4")["tracks"]]
+    code, v = call("/api/albums/song-title", {"album": "resident-evil-4", "track": "the-merchants-theme", "title": "Merchant Theme"})
+    t = track(v, "resident-evil-4", "merchant-theme")
+    check(code == 200 and v.get("track") == "merchant-theme" and t.get("title") == "Merchant Theme", f"renamed: its id follows the name ({v.get('track')} {v.get('error', '')})")
+    check((folder / "Merchant Theme.wav").is_file() and not (folder / "the merchant's theme.wav").exists(), "its file in the album folder renamed")
+    check((built / "merchant-theme.sngw").is_file() and not (built / "the-merchants-theme.sngw").exists(), "the game's file renamed, not converted again")
+    _, _, n_after, tg = music_pack.probe(built / "merchant-theme.sngw")
+    check(tg.get("TITLE") == "Merchant Theme" and n_after == n_before and tg.get("LOOPSTART") == tg_before.get("LOOPSTART") and tg.get("LOOPEND") == tg_before.get("LOOPEND"),
+          f"its new name inside the game's file, the sound and loop points as they were ({tg.get('TITLE')}, {tg.get('LOOPEND')})")
+    check(t.get("places") == ["character:wesker"] and t.get("built") and not t.get("convert") and not v["converting"], f"its places kept, ready, nothing converting ({t.get('places')})")
+    check([x["id"] for x in album(v, "resident-evil-4")["tracks"]] == [("merchant-theme" if i == "the-merchants-theme" else i) for i in order_before], "where it was in the order")
+    check(next(x for x in music()["albums"] if x["id"] == "resident-evil-4")["tracks"][[x["id"] for x in album(v, "resident-evil-4")["tracks"]].index("merchant-theme")].get("was") == ["the-merchants-theme"],
+          "its former id kept on it (was)")
+    code, v = upload("resident-evil-4", wav)
+    check(code == 200 and any("already in the album" in x for x in v.get("skipped", [])) and len(album(v, "resident-evil-4")["tracks"]) == 5,
+          f"its file dropped again by its first name: still that song, not added twice ({v.get('skipped')})")
+    shutil.copyfile(folder / "Merchant Theme.wav", folder / "Merchant Theme!.wav")
+    code, v = call("/api/albums/song-title", {"album": "resident-evil-4", "track": "merchant-theme", "title": "Merchant Song"})
+    check(code == 400 and "both this song" in v.get("error", "") and (folder / "Merchant Theme.wav").is_file() and (folder / "Merchant Theme!.wav").is_file(),
+          f"two files of the song in one folder: refused, neither lost ({v.get('error')})")
+    (folder / "Merchant Theme!.wav").unlink()
+    with open(built / "merchant-theme.sngw", "rb"):  # the game's file held open: it cannot move
+        code, v = call("/api/albums/song-title", {"album": "resident-evil-4", "track": "merchant-theme", "title": "Merchant Song"})
+    m = next(x for x in music()["albums"] if x["id"] == "resident-evil-4")
+    check(code == 400 and "nothing changed" in v.get("error", "") and (folder / "Merchant Theme.wav").is_file() and not (folder / "Merchant Song.wav").exists()
+          and any(x["id"] == "merchant-theme" and x["title"] == "Merchant Theme" for x in m["tracks"]),
+          f"a file that cannot move: the others moved back, music.json as it was ({v.get('error')})")
+    code, v = call("/api/albums/song-title", {"album": "resident-evil-4", "track": "bitores-mendez-3", "title": "Mercenaries"})
+    t = track(v, "resident-evil-4", "mercenaries-2")
+    check(code == 200 and t.get("title") == "Mercenaries" and (folder / "Mercenaries (2).ogg").is_file() and (built / "mercenaries-2.sngw").is_file(),
+          f"another song's name: the same title, its own file name ({v.get('track')})")
+    code, v = call("/api/albums/song-title", {"album": "resident-evil-4", "track": "01-serenity", "title": "01 SERENITY"})
+    check(code == 200 and v.get("track") == "01-serenity" and "01 SERENITY.flac" in os.listdir(folder) and (built / "01-serenity.sngw").is_file(),
+          f"a new case only: the same id, the file's name changed ({sorted(os.listdir(folder))})")
+    code, v = call("/api/albums/song-title", {"album": "goin-rogue", "track": "granade-burst-tech", "title": "Grenade Burst"})
+    t = track(v, "goin-rogue", "granade-burst-tech")
+    check(code == 200 and t.get("title") == "Grenade Burst", "a song whose file is not on this PC: renamed, its id kept (the PC with the file reads it from the file)")
+    old = time.time() - 120
+    os.utime(built / "mercenaries-2.sngw", (old, old))  # its file newer than the game's version: a conversion is due
+    code, v = call("/api/albums/song-title", {"album": "resident-evil-4", "track": "mercenaries-2", "title": "Mercenaries Boss"})
+    t = track(v, "resident-evil-4", "mercenaries-boss")
+    check(code == 200 and t.get("convert") is not None, f"a song due to convert: renamed, and it still converts (not hidden by the retag) ({t.get('convert')})")
+    v = wait_converted()
+    _, _, _, tg = music_pack.probe(built / "mercenaries-boss.sngw")
+    check(track(v, "resident-evil-4", "mercenaries-boss").get("built") and tg.get("TITLE") == "Mercenaries Boss", f"converted again under its new name ({tg.get('TITLE')})")
+    saved = (TMP / "configs" / "music.json").read_bytes()
+    os.replace(folder / "Merchant Theme.wav", folder / "the merchant's theme.wav")  # as the other PC still has it
+    _, v = call("/api/albums")
+    t = track(v, "resident-evil-4", "merchant-theme")
+    check(t.get("folder") is not None and "the-merchants-theme" not in album(v, "resident-evil-4").get("unlisted", []),
+          "the desk: a file still named as the song was is that song, not a song to add")
+    cfg = music_pack.sync(json.loads(saved.decode("utf-8")))
+    m = next(x for x in cfg["albums"] if x["id"] == "resident-evil-4")
+    t = next((x for x in m["tracks"] if x["id"] == "merchant-theme"), {})
+    check(len(m["tracks"]) == 5 and t.get("source", "").endswith("the merchant's theme.wav") and t.get("plays") == ["character:wesker"] and t.get("title") == "Merchant Theme",
+          f"the packer's sync: that file is the renamed song, its places and name kept ({[(x['id'], Path(x['source']).name) for x in m['tracks']]})")
+    os.replace(folder / "the merchant's theme.wav", folder / "Merchant Theme.wav")
+    (TMP / "configs" / "music.json").write_bytes(saved)
+    lines = bugdesk.album_names_to_files(["resident-evil-4"])
+    m = next(x for x in music()["albums"] if x["id"] == "resident-evil-4")
+    mp = bugdesk.music_places()
+    ok = all(Path(x["source"]).stem.startswith(mp.safe_name(x["title"], 100)) and x["id"] == mp.slug(Path(x["source"]).stem)
+             and music_pack.probe(built / (x["id"] + ".sngw"))[3].get("TITLE") == x["title"] for x in m["tracks"])
+    check(ok and any("mercenaries.mp3 -> Mercenaries.mp3" in line for line in lines),
+          f"album-files: every song's file, id and game file named as the song ({[(x['id'], Path(x['source']).name) for x in m['tracks']]}, {lines})")
+    code, v = call("/api/albums")
+    check(not v["converting"] and all(x["built"] for x in album(v, "resident-evil-4")["tracks"]), "and nothing to convert again")
+
     # A song of an album made on the other PC: its file joins it.
     br = SRC / "Breaking in.mp3"
     sf.write(str(br), tone(3, 300), 44100, format="MP3")
@@ -303,10 +378,17 @@ try:
     gr.mkdir(parents=True)
     for name in ("granade-burst-tech.sngw", "patrols-reaper.sngw", "cover.png"):
         (gr / name).write_bytes(b"from the package")
+    re4 = GAME / "RogueMercenaries" / "music" / "resident-evil-4"
+    re4.mkdir(parents=True)
+    (re4 / "the-merchants-theme.sngw").write_bytes(b"its old name")
+    (re4 / "taken-out.sngw").write_bytes(b"a song taken out")
     code, r = call("/api/albums/to-game", {})
     check(code == 200 and r["copied"] >= 8, f"Put it in my game copies the converted songs and covers ({r})")
     check((GAME / "RogueMercenaries" / "configs" / "music.json").read_bytes() == (TMP / "configs" / "music.json").read_bytes(), "and music.json")
     check((gr / "granade-burst-tech.sngw").read_bytes() == b"from the package", "songs only the game has are left as they are")
+    check(not (re4 / "the-merchants-theme.sngw").exists() and (re4 / "merchant-theme.sngw").is_file() and r.get("removed") == 1,
+          f"a renamed song's old file leaves the game ({r.get('removed')})")
+    check((re4 / "taken-out.sngw").is_file(), "a song taken out stays in the game's folder (Put back may need it)")
     _, v = call("/api/albums")
     check(v["game"]["same"], "then the page says the game has these albums")
     os.utime(TMP / "build" / "music" / "night-shift" / "track-one.sngw", None)

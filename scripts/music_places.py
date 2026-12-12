@@ -166,10 +166,22 @@ def scan_album(folder, warn=None):
     return cover, songs
 
 
+def by_former_ids(album, songs):
+    """scan_album's songs with a file still named as a renamed song was (Rogue Desk keeps its former ids in "was")
+    under the song's id now; a file under the new name wins."""
+    ids = {t.get("id") for t in album.get("tracks", [])}
+    was = {w: t["id"] for t in album.get("tracks", []) for w in t.get("was", []) if w != t.get("id") and w not in ids}
+    out = {sid: v for sid, v in songs.items() if sid not in was}
+    for sid, v in songs.items():
+        if sid in was:
+            out.setdefault(was[sid], v)
+    return out
+
+
 def folder_places(album):
     """{song id: sorted places} of a configs/music.json album from its folder in core/music/ (empty when it is gone)."""
     folder = MASTERS / album.get("folder", album.get("title", ""))
     if not album.get("folder") or not folder.is_dir():
         return {}
     _, songs = scan_album(folder)
-    return {sid: sorted(places) for sid, (_, _, places) in songs.items()}
+    return {sid: sorted(places) for sid, (_, _, places) in by_former_ids(album, songs).items()}
