@@ -29,6 +29,7 @@ struct Context {
     bool inMatch = false;                          // a match is on (its track may be playing: no swap of the theme's then)
     std::filesystem::path dataDir;
     std::filesystem::path musicDir;                // <mod>\music: the albums' files
+    std::filesystem::path modDir;                  // <game>\RogueMercenaries: a file in it is never the game's music
     std::vector<std::string> characters;           // the run's players on this PC (character ids): their songs join the arenas
     double now = 0.0;
 };

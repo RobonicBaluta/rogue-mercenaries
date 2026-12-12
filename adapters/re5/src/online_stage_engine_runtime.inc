@@ -32,6 +32,9 @@ struct OnlineRematch {
     bool left = false;  // the match being left ended on this PC (TickOnlineMapRematch's Loading)
 };
 std::optional<OnlineRematch> g_onlineMapRematch;
+// An online run's next arena is armed (the vote's) and its match not begun: the menus on the way are no stretch of menus
+// (DriveMenuSongs), as offline's music::ArenaOnItsWay.
+bool OnlineMapTravelOn() { return g_onlineMapRematch.has_value(); }
 struct OnlineStageReturn {
     double startedAt = 0, nextSend = 0;
     std::optional<double> peerReadyAt;

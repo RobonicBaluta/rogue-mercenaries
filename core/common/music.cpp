@@ -72,6 +72,27 @@ std::string FindTrack(const std::vector<std::string>& known, std::string_view bo
     return {};
 }
 
+std::string GameStreamName(std::string_view opened, std::string_view own_folder) {
+    const auto plain = [](std::string_view s) {
+        std::string out;
+        out.reserve(s.size() + 1);
+        for (const char c : s) out += c == '/' ? '\\' : static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        return out;
+    };
+    std::string p = "\\" + plain(opened);  // every folder then starts with a backslash
+    if (p.size() > 5 && p.compare(p.size() - 5, 5, ".sngw") == 0) p.resize(p.size() - 5);
+    // Inside the mod's own folder (a whole folder: "RogueMercenariesOld" is not it).
+    std::string own = plain(own_folder);
+    while (!own.empty() && own.back() == '\\') own.pop_back();
+    if (!own.empty() && p.size() > own.size() + 1 && p.compare(1, own.size(), own) == 0 && p[own.size() + 1] == '\\') return {};
+    // The game's folder first ("nativepc_mt\sound\"), else the first folder named "sound".
+    std::size_t at = p.find("\\nativepc_mt\\sound\\");
+    at = at != std::string::npos ? at + 12 : p.find("\\sound\\");
+    if (at == std::string::npos) return {};
+    std::string name = p.substr(at + 1);
+    return name.size() > 6 ? name : std::string();
+}
+
 bool FitsThemeSlot(const StreamEntry& theme, const StreamEntry& track) { return track.channels != 0 && track.channels == theme.channels; }
 
 bool IsBattleTrack(const StreamEntry& e) {

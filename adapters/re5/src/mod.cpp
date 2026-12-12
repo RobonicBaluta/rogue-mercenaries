@@ -4654,6 +4654,8 @@ bool DriveShopSongs(double now, const std::string& finished) {
 // menu song starts, and under an album the game's music stays down there. Another track (the campaign's, a screen with
 // music of its own) ends the stretch: the game's music as it is.
 
+bool OnlineMapTravelOn();  // online_stage_engine_runtime.inc: an online run's next arena armed, its match not begun yet
+
 struct MenuSongs {
     rm::music::ShopSongMemory memory;  // the song, where it was left, and the stretch it was heard in ("menus:<n>")
     int stretch = 0;                   // matches begun this session: a new stretch of menus after each
@@ -4661,6 +4663,8 @@ struct MenuSongs {
     bool wasInMatch = false;
     bool stopping = false;             // its stop asked (the stretch is over)
     bool gameDown = false;             // logged
+    double retryAt = -1.0;             // a song could not play (no file, no speakers): no next try before, the game's own meanwhile
+    int failures = 0;                  // in a row (each doubles the wait: 10 s up to 5 min); a song heard resets it
     std::mt19937_64 random{static_cast<std::uint64_t>(GetTickCount64()) * 31u + 7u};
 };
 MenuSongs g_menuSongs;
@@ -4691,8 +4695,9 @@ void PlayMenuSong(const rm::music::ShopSongPick& pick, const std::string& stretc
             o.duckGame ? "the whole game turned down" : "the game's music faded out", option);
 }
 
-// Each tick, from DriveMusicPlayer. True: the game's music goes down (a menu song's stretch, or an album's run between arenas).
-bool DriveMenuSongs(double now, const std::string& finished) {
+// Each tick, from DriveMusicPlayer (with the track that played to its end and the one that could not play, if any). True:
+// the game's music goes down (a menu song's stretch, or an album's run between arenas).
+bool DriveMenuSongs(double now, const std::string& finished, const std::string& failed) {
     MenuSongs& m = g_menuSongs;
     const bool inMatch = g->match.inMatch;
     if (inMatch && !m.wasInMatch) ++m.stretch;
@@ -4704,7 +4709,17 @@ bool DriveMenuSongs(double now, const std::string& finished) {
     if (ours && playing == current) {
         m.memory.key = playing.substr(5);
         m.memory.position = musicplayer::Position();
+        m.failures = 0;
     }
+    // A song that could not play is not asked again each tick (it was, once the menus kept their song: menu-music,
+    // 2026-12-12): the game's own menu music for a while, then a try (the next song of the turns, or the same one).
+    if (failed.rfind("menu:", 0) == 0) {
+        const double wait = std::min(300.0, 10.0 * static_cast<double>(1 << std::min(m.failures, 5)));
+        ++m.failures;
+        m.retryAt = now + wait;
+        RM_LOGW("menu song: %s could not play; the game's own menu music for %.0f s", failed.c_str(), wait);
+    }
+    const bool waiting = now < m.retryAt;
 
     const rm::StringSet owned = OwnedAlbums();
     std::vector<rm::music::SongGroup> groups = rm::music::PoolsForSelection(PlayingSelection(owned), g->albums, owned).menu;
@@ -4715,7 +4730,9 @@ bool DriveMenuSongs(double now, const std::string& finished) {
     // The stretch: from the game's menu (or results) music out of a match, no arena on its way, to a match or another track.
     const music::GameMusic game = music::LastGameTrack();
     const bool menusNow = !inMatch && (game.last == music::GameTrack::Menu || game.last == music::GameTrack::Results);
-    const bool onItsWay = music::ArenaOnItsWay(now);
+    // Online, the vote's arena is armed by the replay (the guest never arms music::NextArena: the Deck's log of 2026-12-11
+    // 10:15:27 began a stretch at the results screen between Ship Deck and Shanty Town).
+    const bool onItsWay = music::ArenaOnItsWay(now) || OnlineMapTravelOn();
     if (!m.inStretch && menusNow && !onItsWay) {
         m.inStretch = true;
         RM_LOGI("menu song: the menus (stretch %d, %zu in their turns%s)", m.stretch, pool.size(), albumOnly ? "" : ", the game's own among them");
@@ -4736,7 +4753,7 @@ bool DriveMenuSongs(double now, const std::string& finished) {
             musicplayer::Stop(kMenuSongFadeOut);
             m.stopping = true;
             m.memory = {};
-        } else if (current.empty()) {
+        } else if (current.empty() && !waiting) {
             // Nothing plays: this stretch's song where it was left, else the next from the top. A shop song, a taste or
             // the jukebox holds the player meanwhile, and the menu song waits.
             const rm::music::ShopSongPick pick = rm::music::GroupedVisit(m.memory, groups, stretch, m.random());
@@ -4753,7 +4770,7 @@ bool DriveMenuSongs(double now, const std::string& finished) {
     // between two arenas once the arena's song has given way (its results and stage screens).
     const bool gameOwn = (m.memory.run == stretch && m.memory.key == rm::music::kGameMenuMusic) ||
                          (pool.size() == 1 && pool.front() == rm::music::kGameMenuMusic);
-    const bool down = (m.inStretch && !gameOwn) || (albumOnly && menusNow && onItsWay);
+    const bool down = (m.inStretch && !gameOwn && !waiting) || (albumOnly && menusNow && onItsWay);
     if (down != m.gameDown) {
         m.gameDown = down;
         if (engine::Caps().musicVolume) RM_LOGI("menu song: the game's music %s", down ? "fades out" : "may come back");
@@ -4806,6 +4823,7 @@ void DriveMusicPlayer(double now) {
         g_nowPlaying = std::move(song);
     }
     const std::string finished = musicplayer::TakeFinished();
+    const std::string failed = musicplayer::TakeFailed();
     const bool shop = nativemenu::IsShowing(nativemenu::ScreenId::CreditShop);
     const bool musicScreen = MusicScreenShowing();
     const bool jukebox = SongsScreenShowing();
@@ -4833,7 +4851,7 @@ void DriveMusicPlayer(double now) {
         matchui::RequestRefresh();
     }
     const bool shopDown = DriveShopSongs(now, finished);
-    const bool menuDown = DriveMenuSongs(now, finished);
+    const bool menuDown = DriveMenuSongs(now, finished, failed);
     DriveGameMusic(now, shopDown || menuDown);
     const std::string current = musicplayer::Current();
     // A shop song goes when its shops do (DriveShopSongs), a menu song when its menus do (DriveMenuSongs).
@@ -33134,6 +33152,7 @@ private:
             mc.owned = &ownedAlbums;
             mc.selection = PlayingSelection(ownedAlbums);
             mc.musicDir = MusicDir();
+            mc.modDir = g->paths.modDir;
             mc.inRun = g->run->HasActiveRun() || OnlineArenaOwnsMatch() || g_onlineMapRematch.has_value();
             mc.inMatch = g->match.inMatch;
             mc.dataDir = g->paths.dataDir;

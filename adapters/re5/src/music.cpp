@@ -45,6 +45,7 @@ rm::music::Selection g_selection;
 std::filesystem::path g_musicDir;
 std::string g_configKey;  // changes with the three
 std::vector<std::string> g_characters;  // the run's players on this PC: their character songs join the arenas' turns
+std::string g_ownFolder;                // <game>\RogueMercenaries (Context::modDir): its files are never the game's music
 
 // The game's own menu tracks (the user's runs, 2026-11-22 to 12-04: bgm003 opens at the title menu, where the Rogue menu
 // opens before a run; bgm007 at the stage screen, after a run and, skipped, between arenas; bgm008 at the results screen,
@@ -221,6 +222,7 @@ std::optional<Source> AlbumSource(const std::string& key) {
     const rm::music::AlbumTrack* track = album != nullptr ? album->FindTrack(trackId) : nullptr;
     if (track == nullptr) return std::nullopt;
     const std::filesystem::path file = TrackFile(g_musicDir, *album, *track);
+    const fileredirect::ModOpens own;  // the mod's own read: no "music stream the game opened" (menu-music, 2026-12-12)
     std::ifstream in(file, std::ios::binary | std::ios::ate);
     if (!in) {
         RM_LOGW("music: %s has no file (%s)", key.c_str(), rm::PathText(file).c_str());
@@ -569,6 +571,7 @@ void Tick(const Context& c) {
         }
     }
     SetCharacters(c.characters);
+    if (!c.modDir.empty()) g_ownFolder = Narrow(c.modDir.wstring());
     const auto opens = fileredirect::TakeStreamOpens();
     if (!opens.empty()) {
         LoadLists();
@@ -577,10 +580,14 @@ void Tick(const Context& c) {
     }
     const Slot& themeSlot = g_slots[kTheme];
     for (const std::wstring& w : opens) {
-        std::string path = Lower(Narrow(w));
-        const std::size_t sound = path.find("sound\\");
-        if (sound != std::string::npos) path = path.substr(sound);
-        if (path.size() > 5 && path.compare(path.size() - 5, 5, ".sngw") == 0) path.resize(path.size() - 5);
+        // Only the game's own streams: a file of the mod's folder (an album song its player opened) is not the game's music
+        // moving on (menu-music, 2026-12-12: that ended the menus and stopped their song 0.8 s in).
+        const std::string path = rm::music::GameStreamName(Narrow(w), g_ownFolder);
+        if (path.empty()) {
+            static int skipped = 0;
+            if (skipped++ < 8) RM_LOGI("music: %s is not one of the game's streams (left out)", Lower(Narrow(w)).c_str());
+            continue;
+        }
         const auto f = FindEntry(path);
         const bool theTheme = f && themeSlot.list == f->list && themeSlot.index == f->index;
         const Slot* slot = nullptr;

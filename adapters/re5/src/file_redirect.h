@@ -42,10 +42,25 @@ public:
 private:
     bool before_;
 };
+/// While one lives on a thread, that thread's opens are the mod's own (its music player's songs and tastes, an album song's
+/// numbers): read through the redirects as the game's would be, but never noted as a music stream the game asked for
+/// (TakeStreamOpens; menu-music, 2026-12-12: the player's open of a menu song read as the game's music moving on, which
+/// ended the menus and stopped the song 0.8 s in).
+class ModOpens {
+public:
+    ModOpens();
+    ~ModOpens();
+    ModOpens(const ModOpens&) = delete;
+    ModOpens& operator=(const ModOpens&) = delete;
+
+private:
+    bool before_;
+};
 /// The archives the game opened last, newest first (at most 16), as opened (a redirect's file).
 std::vector<std::wstring> RecentArchives();
 /// The music streams (.sngw) the game asked to open since the last call, oldest first, as the game
-/// named them (a redirect's own name, not its file); at most 32 kept.
+/// named them (a redirect's own name, not its file); at most 32 kept. Reads only: a write (the mod unpacking a costume
+/// mod's sounds) and a ModOpens thread's opens are never noted.
 std::vector<std::wstring> TakeStreamOpens();
 
 }  // namespace rmre5::fileredirect

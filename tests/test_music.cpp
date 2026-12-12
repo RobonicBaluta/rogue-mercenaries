@@ -169,3 +169,43 @@ TEST_CASE("music: a boss's track is found by its file name, in any case", "[musi
     CHECK(FindTrack(known, "").empty());          // not a boss's arena
     CHECK(FindTrack({"s_bgm004"}, "s_bgm004") == "s_bgm004");  // a path without folders
 }
+
+// The menus' song (menu-music, 2026-12-12, the user: "Menu music doesn't sound in the menu"): the adapter learns what the
+// game plays from the music files opened, and the mod's own player opening an album song read as the game's music moving
+// on ("the game's music is now another track (d:\steam\...\roguemercenaries\music\resident-evil-2\...)", the PC's and the
+// Deck's logs of 2026-12-10 and 12-11): the menus ended and the song stopped 0.8 s in, every time.
+TEST_CASE("music: only the game's own streams are the game's music; the mod's album songs are not", "[music]") {
+    const std::string own = "D:\\Steam\\steamapps\\common\\Resident Evil 5\\RogueMercenaries";
+    // The game's, as it names them (any case, either slash, with or without its folder).
+    CHECK(GameStreamName("D:\\Steam\\steamapps\\common\\Resident Evil 5\\nativePC_MT\\sound\\bgm\\oto\\bgm\\bgm\\bgm003.sngw", own) ==
+          "sound\\bgm\\oto\\bgm\\bgm\\bgm003");
+    CHECK(GameStreamName("nativePC_MT/sound/bgm/oto/bgm/bgm/BGM007.sngw", own) == "sound\\bgm\\oto\\bgm\\bgm\\bgm007");
+    CHECK(GameStreamName("sound\\bgm\\oto\\bgm\\s_bgm\\s_bgm020.sngw", own) == "sound\\bgm\\oto\\bgm\\s_bgm\\s_bgm020");
+    CHECK(GameStreamName("sound\\bgm\\oto\\bgm\\bgm\\bgm008", "") == "sound\\bgm\\oto\\bgm\\bgm\\bgm008");
+    // A library folder named "Sound" before the game's own: the game's folder wins.
+    CHECK(GameStreamName("E:\\Sound\\Steam\\steamapps\\common\\Resident Evil 5\\nativePC_MT\\sound\\bgm\\oto\\bgm\\bgm\\bgm003.sngw", own) ==
+          "sound\\bgm\\oto\\bgm\\bgm\\bgm003");
+    // The mod's own folder: its albums' songs (the logs' paths, lower case as logged), its mods' files.
+    CHECK(GameStreamName("d:\\steam\\steamapps\\common\\resident evil 5\\roguemercenaries\\music\\resident-evil-2\\"
+                         "ytsave-to-youtube-media-uxfldn2bkqy-the-front-hall-007-128k.sngw",
+                         own)
+              .empty());
+    CHECK(GameStreamName("D:\\Steam\\steamapps\\common\\Resident Evil 5\\RogueMercenaries\\music\\resident-evil-3-nemesis\\valediction.sngw", own)
+              .empty());
+    CHECK(GameStreamName("D:\\Steam\\steamapps\\common\\Resident Evil 5\\RogueMercenaries\\mods\\x\\nativePC_MT\\sound\\bgm\\a.sngw", own).empty());
+    CHECK(GameStreamName("D:/Steam/steamapps/common/Resident Evil 5/RogueMercenaries/music/goin-rogue/exodus-1-open-fire.sngw",
+                         "d:\\steam\\steamapps\\common\\resident evil 5\\roguemercenaries\\")
+              .empty());
+    // The game in a folder of that name, the mod's folder inside it: the game's streams are still the game's.
+    const std::string nested = "D:\\RogueMercenaries\\Resident Evil 5\\RogueMercenaries";
+    CHECK(GameStreamName("D:\\RogueMercenaries\\Resident Evil 5\\nativePC_MT\\sound\\bgm\\oto\\bgm\\bgm\\bgm003.sngw", nested) ==
+          "sound\\bgm\\oto\\bgm\\bgm\\bgm003");
+    CHECK(GameStreamName("D:\\RogueMercenaries\\Resident Evil 5\\RogueMercenaries\\music\\a\\b.sngw", nested).empty());
+    // A whole folder only: a sibling whose name starts the same is not the mod's.
+    CHECK(GameStreamName("D:\\Steam\\steamapps\\common\\Resident Evil 5\\RogueMercenariesOld\\sound\\bgm\\a.sngw", own) == "sound\\bgm\\a");
+    // No "sound" folder, or only a name that has it in it.
+    CHECK(GameStreamName("C:\\Music\\valediction.sngw", own).empty());
+    CHECK(GameStreamName("C:\\mysound\\bgm\\a.sngw", own).empty());
+    CHECK(GameStreamName("sound\\", own).empty());
+    CHECK(GameStreamName("", own).empty());
+}

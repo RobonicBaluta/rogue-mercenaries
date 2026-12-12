@@ -36,6 +36,14 @@ std::vector<StreamEntry> ParseStreamList(const std::vector<std::uint8_t>& bytes,
 /// A battle track: one that loops, in a "b_bgm" folder.
 bool IsBattleTrack(const StreamEntry& e);
 
+/// The game's music stream a file open names ("sound\bgm\oto\bgm\bgm\bgm003": lower case, backslashes, from the game's
+/// "nativePC_MT\sound" folder or else the first folder named "sound", no .sngw), or empty when the file is none of the
+/// game's: a path with no "sound" folder, or one inside `own_folder`, the mod's own (<game>\RogueMercenaries: its albums'
+/// songs, which its own player opens, and its mods' files; menu-music, 2026-12-12, the user: "Menu music doesn't sound in
+/// the menu": the player's open of the song read as the game's music moving on, and the song stopped 0.8 s in, every time).
+/// `own_folder` in any case and slashes; empty: none.
+std::string GameStreamName(std::string_view opened, std::string_view own_folder);
+
 /// A boss arena's track (MapBoss::music: the campaign's own for that boss, "s_bgm001"): the path among `known` whose file
 /// name is `boss_track`, in any case; empty when none is (or `boss_track` is empty).
 std::string FindTrack(const std::vector<std::string>& known, std::string_view boss_track);

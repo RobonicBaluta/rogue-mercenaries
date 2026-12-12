@@ -42,6 +42,9 @@ double Position();
 double Length();
 /// The id of a track that played to its end (or its taste's) since the last call, then empty: the jukebox plays the next.
 std::string TakeFinished();
+/// The id of a track that could not play (no file, not Ogg Vorbis, no speakers) since the last call, then empty: the menu
+/// song waits before it tries again (it tried each tick otherwise: menu-music, 2026-12-12).
+std::string TakeFailed();
 
 /// The window is closing: stop now and give the game its volume back.
 void Shutdown();

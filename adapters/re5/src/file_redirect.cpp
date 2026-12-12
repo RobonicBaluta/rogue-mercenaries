@@ -36,6 +36,7 @@ std::shared_ptr<const std::wstring> g_ownRoot = std::make_shared<std::wstring>()
 std::atomic<bool> g_logOpens{false};
 std::atomic<int> g_logged{0};
 thread_local bool t_inside = false;  // our own CreateFile calls (the log) pass straight through
+thread_local bool t_modOpens = false;  // ModOpens: the mod's own reads, redirected but never noted as the game's music
 
 // The last archives the game opened (any thread), newest last: a fatal "inflate" error names no
 // file, so the crash log lists these and checks them (crash.cpp).
@@ -57,7 +58,8 @@ void NoteOpened(LPCWSTR path) {
 std::mutex g_streamMutex;
 std::vector<std::wstring> g_streams;
 
-void NoteStream(const std::wstring& path) {
+void NoteStream(const std::wstring& path, DWORD access) {
+    if (t_inside || t_modOpens || (access & (GENERIC_WRITE | FILE_WRITE_DATA | FILE_APPEND_DATA)) != 0) return;
     const std::size_t n = path.size();
     if (n < 5 || _wcsicmp(path.c_str() + n - 5, L".sngw") != 0) return;
     std::lock_guard lock(g_streamMutex);
@@ -137,7 +139,7 @@ std::wstring Lookup(const std::wstring& path, DWORD access) {
 HANDLE WINAPI CreateFileWDetour(LPCWSTR name, DWORD access, DWORD share, LPSECURITY_ATTRIBUTES sa, DWORD disposition, DWORD flags,
                                 HANDLE templ) {
     if (name != nullptr) {
-        if (!t_inside) NoteStream(name);
+        NoteStream(name, access);
         const std::wstring target = Lookup(name, access);
         if (!target.empty()) {
             NoteOpened(target.c_str());
@@ -156,7 +158,7 @@ HANDLE WINAPI CreateFileADetour(LPCSTR name, DWORD access, DWORD share, LPSECURI
             std::wstring wide(static_cast<std::size_t>(n), L'\0');
             MultiByteToWideChar(CP_ACP, 0, name, -1, wide.data(), n);
             wide.resize(static_cast<std::size_t>(n - 1));
-            if (!t_inside) NoteStream(wide);
+            NoteStream(wide, access);
             const std::wstring target = Lookup(wide, access);
             if (!target.empty()) {
                 NoteOpened(target.c_str());
@@ -253,6 +255,8 @@ void SetOwnFolder(const std::wstring& folder) {
 
 PassThrough::PassThrough() : before_(t_inside) { t_inside = true; }
 PassThrough::~PassThrough() { t_inside = before_; }
+ModOpens::ModOpens() : before_(t_modOpens) { t_modOpens = true; }
+ModOpens::~ModOpens() { t_modOpens = before_; }
 
 void SetLogOpens(bool on) {
     g_logOpens = on;

@@ -20,6 +20,7 @@
 #include <thread>
 #include <vector>
 
+#include "file_redirect.h"
 #include "log.h"
 #include "rm/albums.h"
 #include "rm/common.h"
@@ -50,6 +51,7 @@ bool g_stop = false;
 bool g_started = false;
 std::string g_current;   // under g_mutex
 std::string g_finished;  // under g_mutex
+std::string g_failed;    // under g_mutex
 std::atomic<double> g_position{0.0}, g_length{0.0};
 std::atomic<double> g_stopFade{kStopFade};  // the fade of the next stop (Stop's)
 std::filesystem::path g_marker;
@@ -149,6 +151,11 @@ bool Describe(const WAVEFORMATEX* f, Out& out) {
     return out.channels >= 1 && out.rate >= 8000;
 }
 
+void Failed(const Request& r) {
+    std::lock_guard lock(g_mutex);
+    g_failed = r.id;
+}
+
 bool Pending() {
     std::lock_guard lock(g_mutex);
     return g_request.has_value() || g_stop;
@@ -156,16 +163,24 @@ bool Pending() {
 
 // One track, to its end, its taste's end, a stop or the next request. True when it played to its end.
 bool PlayOne(const Request& r) {
-    std::ifstream in(r.file, std::ios::binary);
-    if (!in) {
-        RM_LOGW("music player: no %s", rm::PathText(r.file).c_str());
-        return false;
+    std::vector<unsigned char> bytes;
+    {
+        // The mod's own open: never "a music stream the game opened" (that ended the menus and stopped their song 0.8 s
+        // in, every time: menu-music, 2026-12-12). Redirects still apply (a taste of a track a mod replaces is the mod's).
+        const fileredirect::ModOpens own;
+        std::ifstream in(r.file, std::ios::binary);
+        if (!in) {
+            RM_LOGW("music player: no %s", rm::PathText(r.file).c_str());
+            Failed(r);
+            return false;
+        }
+        bytes.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
     }
-    const std::vector<unsigned char> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     int error = 0;
     stb_vorbis* v = stb_vorbis_open_memory(bytes.data(), static_cast<int>(bytes.size()), &error, nullptr);
     if (v == nullptr) {
         RM_LOGW("music player: %s is not Ogg Vorbis (stb_vorbis %d)", rm::PathText(r.file).c_str(), error);
+        Failed(r);
         return false;
     }
     const stb_vorbis_info info = stb_vorbis_get_info(v);
@@ -201,6 +216,7 @@ bool PlayOne(const Request& r) {
     if (!ready) {
         RM_LOGW("music player: the speakers could not be opened (%s); %s not played", mix != nullptr ? "their format or session" : "no device",
                 r.id.c_str());
+        Failed(r);
     }
     bool ended = false;
     if (ready) {
@@ -423,6 +439,13 @@ std::string TakeFinished() {
     std::lock_guard lock(g_mutex);
     std::string f = std::move(g_finished);
     g_finished.clear();
+    return f;
+}
+
+std::string TakeFailed() {
+    std::lock_guard lock(g_mutex);
+    std::string f = std::move(g_failed);
+    g_failed.clear();
     return f;
 }
 
