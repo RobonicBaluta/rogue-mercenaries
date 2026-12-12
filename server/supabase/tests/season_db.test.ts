@@ -11,7 +11,7 @@ import { CATALOGUE } from "../functions/_shared/season_data.ts";
 import { FakeDb } from "./support/fake_db.ts";
 import { BASE, KOFI, kofiBody, STEAM_ID, steamBack } from "./support/season_fixtures.ts";
 
-const NOW = Date.parse("2026-12-10T12:00:00Z"); // ISO week 2026-W50: Barry, Uroboros, 6 arenas online
+const NOW = Date.parse("2026-12-10T12:00:00Z"); // ISO week 2026-W50: 6 arenas online (easy), Jill (medium), Uroboros Wesker (hard)
 const ISO = new Date(NOW).toISOString();
 const S = "76561198000000001";
 const A = "aaaaaaaa-0000-4000-8000-000000000001"; // the PC, linked
@@ -53,7 +53,8 @@ function world(extra: { ledger?: any[]; runs?: any[]; owned?: any[]; looks?: any
       ledger: extra.ledger ?? [],
       owned: extra.owned ?? [],
       looks: extra.looks ?? [],
-      catalogue: CATALOGUE.map((c) => ({ ...c })),
+      // As the catalogue migration stores them: `from` in available_from, `earn` only in season_data.ts.
+      catalogue: CATALOGUE.map(({ from, earn: _earn, ...c }) => ({ ...c, available_from: from })),
       link_codes: [],
       payments: [],
       discord_links: [],
@@ -75,7 +76,7 @@ function runRow(over: Partial<RunRow> & { player_id?: string } = {}): RunRow & R
 async function post(db: FakeDb, player: PlayerRow, over: Partial<RunRow> & Record<string, any> = {}, version = "0.3.8") {
   const r = runRow({ player_id: player.id, ...over });
   db.rows("runs").push(r);
-  return { run: r, bounty: await payRun(db, player, r, { version }, NOW) };
+  return { run: r, bounty: await payRun(db, player, r, { version, ...(r.receipt ?? {}) }, NOW) };
 }
 
 // ---- payRun -------------------------------------------------------------------------------------------------------
@@ -94,7 +95,7 @@ test("payRun: nothing for a version without bounty, outside a season, or for a b
 test("payRun: a run pays its raised score into the Steam wallet, one ledger row by its run", async () => {
   const db = world();
   const { run, bounty } = await post(db, pc, { total: 50000, ranked: 55000 });
-  assert.deepEqual(bounty, { amount: 55000, status: "paid", why: "", contracts: [] });
+  assert.deepEqual(bounty, { amount: 55000, status: "paid", why: "", contracts: [], earned: [] });
   const [row] = db.rows("ledger");
   assert.equal(row.wallet, "s:" + S);
   assert.equal(row.ref, `run:${run.id}`);
@@ -147,30 +148,41 @@ test("payRun: held over 1,000,000 points, or past 3,000,000 points in the day", 
   assert.equal((await post(db, deck, { total: 400001, ranked: 400001 })).bounty.status, "held");
 });
 
-test("payRun: contracts met by this run pay once, listed in the answer", async () => {
+test("payRun: contracts met by this run pay once, listed in the answer (easy 250,000, medium 750,000, hard 2,000,000)", async () => {
   const db = world({
     runs: [
-      // This week's: 4 arenas online and 10 as Barry already (the Deck's count: one wallet); last week's do not count.
+      // This week's: 4 arenas online already (the Deck's count: one wallet); last week's and a hidden one do not count.
       runRow({ player_id: B, online: true, players: 2, arenas_cleared: 4, created_at: "2026-12-08T10:00:00Z" }),
-      runRow({ player_id: A, character: "barry", arenas_cleared: 10, created_at: "2026-12-07T00:00:00Z" }),
-      runRow({ player_id: A, character: "barry", arenas_cleared: 10, created_at: "2026-12-06T23:59:59Z" }),
+      runRow({ player_id: A, online: true, arenas_cleared: 10, created_at: "2026-12-06T23:59:59Z" }),
       runRow({ player_id: A, online: true, arenas_cleared: 9, created_at: "2026-12-09T00:00:00Z", hidden: true }),
     ],
   });
   const r1 = await post(db, pc, { online: true, players: 2, arenas_cleared: 2, character: "chris" });
-  assert.deepEqual(r1.bounty.contracts, [{ slot: 3, text: "Clear 6 arenas online", reward: 500000 }]);
+  assert.deepEqual(r1.bounty.contracts, [{ slot: 1, text: "Clear 6 arenas online", reward: 250000 }]);
   const c = db.rows("ledger").find((l) => l.kind === "contract")!;
-  assert.equal(c.ref, "contract:2026-W50:3:s:" + S);
-  assert.equal(c.amount, 500000);
+  assert.equal(c.ref, "contract:2026-W50:1:s:" + S);
+  assert.equal(c.amount, 250000);
   assert.equal(c.status, "paid");
-  const r2 = await post(db, pc, { online: true, players: 2, arenas_cleared: 2, character: "barry" });
-  assert.deepEqual(r2.bounty.contracts, [{ slot: 1, text: "Clear 12 arenas as Barry", reward: 500000 }]);
-  const r3 = await post(db, deck, {
-    arenas_cleared: 1, receipt: { arenas: [{ n: 1, map: "Furnace Facility", boss: true, cleared: true }] },
-  });
-  assert.deepEqual(r3.bounty.contracts, [{ slot: 2, text: "Beat Uroboros", reward: 500000 }]);
+  const boss = (map: string, n = 8) => ({ arenas: [{ n, map, boss: true, cleared: true }] });
+  const r2 = await post(db, deck, { arenas_cleared: 8, receipt: boss("Monarch Room") });
+  assert.deepEqual(r2.bounty.contracts, [{ slot: 2, text: "Beat Jill", reward: 750000 }]);
+  const r3 = await post(db, pc, { arenas_cleared: 12, receipt: boss("Volcano", 12) });
+  assert.deepEqual(r3.bounty.contracts, [{ slot: 3, text: "Beat Uroboros Wesker", reward: 2000000 }]);
   assert.equal(db.rows("ledger").filter((l) => l.kind === "contract").length, 3);
-  assert.deepEqual((await post(db, pc, { online: true, players: 2, arenas_cleared: 5, character: "barry" })).bounty.contracts, []);
+  assert.deepEqual((await post(db, pc, { online: true, players: 2, arenas_cleared: 5, receipt: boss("Volcano", 12) })).bounty.contracts, []);
+});
+
+test("payRun: Uroboros Wesker beaten at Ascension 10 gives the Uroboros M92F once (owned via earned)", async () => {
+  const db = world();
+  const volcano = (ascension: number) => ({ ascension, arenas: [{ n: 12, map: "Volcano", boss: true, cleared: true }] });
+  assert.deepEqual((await post(db, pc, { receipt: volcano(9) })).bounty.earned, []);
+  assert.equal(db.rows("owned").length, 0);
+  const won = await post(db, deck, { total: 900000, ranked: 1800000, receipt: volcano(10) });
+  assert.equal(won.bounty.status, "held"); // over 1,000,000 points: held for review, the look given all the same
+  assert.deepEqual(won.bounty.earned, [{ item: "w1-fin-m92f-uroboros", name: "Uroboros M92F" }]);
+  assert.deepEqual(db.rows("owned").map((o) => [o.wallet, o.item, o.season, o.via]), [["s:" + S, "w1-fin-m92f-uroboros", 1, "earned"]]);
+  assert.deepEqual((await post(db, pc, { receipt: volcano(12) })).bounty.earned, []);
+  assert.equal(db.rows("owned").length, 1);
 });
 
 test("payRun never throws: a database error answers none and the submit goes on", async () => {
@@ -199,8 +211,12 @@ test("state: a new tag, the wallet, the shop by sort without hidden items, the l
     owned: [
       { wallet: "p:" + C, item: "w1-badge-wolf", season: 1, via: "gift", wiped: false, at: "2026-12-09T00:00:00Z" },
       { wallet: "p:" + C, item: "w1-title-bane", season: 1, via: "gift", wiped: true, at: "2026-12-09T01:00:00Z" },
+      { wallet: "p:" + C, item: "w1-fin-knife-gold", season: 1, via: "gift", wiped: false, at: "2026-12-09T02:00:00Z" },
     ],
-    looks: [{ wallet: "p:" + C, plate: null, title: "w1-title-bane", badge: "w1-badge-wolf", colour: "w1-colour-ice" }],
+    looks: [{
+      wallet: "p:" + C, plate: null, title: "w1-title-bane", badge: "w1-badge-wolf", colour: "w1-colour-ice",
+      finishes: { knife: "w1-fin-knife-gold", m92f: "w1-fin-m92f-gold" }, // the M92F's is not owned: none
+    }],
   });
   const a = await stateOf(db, fresh, NOW, () => new Uint8Array([1, 2, 3, 4, 5]));
   assert.equal(a.status, 200);
@@ -212,15 +228,24 @@ test("state: a new tag, the wallet, the shop by sort without hidden items, the l
   assert.equal(b.linked, false);
   assert.deepEqual(b.wallet, { balance: 70000, earned: 70000, lifetime: 70000, held: 1100000, today: 1170000, day_full: 2000000 });
   assert.equal(b.tier, null);
-  assert.deepEqual(b.look, { plate: null, title: null, badge: "w1-badge-wolf", colour: null });
-  assert.deepEqual(b.owned, [{ item: "w1-badge-wolf", season: 1, via: "gift" }]);
-  assert.equal(b.shop.length, 19);
+  assert.deepEqual(b.look, { plate: null, title: null, badge: "w1-badge-wolf", colour: null, finishes: { knife: "w1-fin-knife-gold" } });
+  assert.deepEqual(b.owned, [{ item: "w1-badge-wolf", season: 1, via: "gift" }, { item: "w1-fin-knife-gold", season: 1, via: "gift" }]);
+  assert.equal(b.shop.length, 35);
   assert.ok(b.shop.every((s: any) => !s.item.startsWith("w1-plate-sun") && s.price > 0));
   assert.deepEqual(b.shop.map((s: any) => s.sort), [...b.shop.map((s: any) => s.sort)].sort((x: number, y: number) => x - y));
   assert.deepEqual(Object.keys(b.shop[0]).sort(), ["item", "kind", "name", "price", "season", "sort"]);
+  // A finish: its gun and look; the second drop's: on sale from 1 February.
+  const gold = b.shop.find((s: any) => s.item === "w1-fin-m92f-gold");
+  assert.deepEqual(gold, {
+    item: "w1-fin-m92f-gold", kind: "finish", name: "Gold M92F", price: 32000000, season: 1, sort: gold.sort, gun: "m92f", finish: "gold",
+    from: "2026-12-11T00:00:00.000Z",
+  });
+  assert.equal(b.shop.find((s: any) => s.item === "w1-fin-ak74-chrome").from, "2027-02-01T00:00:00.000Z");
+  assert.equal(b.shop.find((s: any) => s.item === "w1-fin-m92f-uroboros"), undefined); // earned only
   assert.equal(b.contracts.week, "2026-W50");
   assert.equal(b.contracts.ends_at, "2026-12-14T00:00:00.000Z");
-  assert.deepEqual(b.contracts.goals.map((g: any) => [g.slot, g.target, g.progress, g.done]), [[1, 12, 0, false], [2, 1, 0, false], [3, 6, 0, false]]);
+  assert.deepEqual(b.contracts.goals.map((g: any) => [g.slot, g.tier, g.target, g.progress, g.done, g.reward]),
+    [[1, "easy", 6, 0, false, 250000], [2, "medium", 1, 0, false, 750000], [3, "hard", 1, 0, false, 2000000]]);
   assert.equal(b.gifts_left, 3);
   // The second call keeps the tag.
   assert.equal(((await stateOf(db, { ...fresh, tag: "RM-12345" }, NOW)).body as any).tag, "RM-12345");
@@ -255,10 +280,12 @@ test("buy: Steam link first; the SQL's answers become 200/404/410/409/402; 503 w
   assert.equal(okBuy.status, 200);
   assert.deepEqual(okBuy.body, { ok: true, balance: 12345, owned: [{ item: "w1-badge-wolf", season: 1, via: "buy" }] });
   assert.deepEqual(calls[0], { p_wallet: "s:" + S, p_player: A, p_item: "w1-badge-wolf", p_season: 1 });
-  for (const [c, status] of [["no_item", 404], ["not_on_sale", 410], ["owned", 409], ["poor", 402]] as const) {
+  for (const [c, status] of [["no_item", 404], ["not_on_sale", 410], ["soon", 425], ["owned", 409], ["poor", 402]] as const) {
     code = c;
     assert.equal((await buy(db, pc, "w1-badge-star", NOW)).status, status, c);
   }
+  code = "soon";
+  assert.equal((await buy(db, pc, "w1-fin-ak74-gold", NOW)).body.why, "soon");
   assert.equal((await buy(db, pc, "Bad Item!", NOW)).status, 400);
   assert.equal((await buy(world({ seasons: [] }), pc, "w1-badge-wolf", NOW)).status, 503);
 });
@@ -276,9 +303,38 @@ test("equip: only an owned, unwiped item of the slot's kind; null takes it off; 
   assert.equal((await equip(db, fresh, "hat", "w1-badge-wolf", NOW)).status, 400);
   const on = await equip(db, fresh, "badge", "w1-badge-wolf", NOW);
   assert.equal(on.status, 200);
-  assert.deepEqual(on.body.look, { plate: null, title: null, badge: "w1-badge-wolf", colour: null });
+  assert.deepEqual(on.body.look, { plate: null, title: null, badge: "w1-badge-wolf", colour: null, finishes: {} });
   const off = await equip(db, fresh, "badge", null, NOW);
-  assert.deepEqual(off.body.look, { plate: null, title: null, badge: null, colour: null });
+  assert.deepEqual(off.body.look, { plate: null, title: null, badge: null, colour: null, finishes: {} });
+  assert.equal(db.rows("looks").length, 1);
+});
+
+test("equip a finish: one per gun, only an owned finish of that gun; null takes it off; the slots stay", async () => {
+  const db = world({
+    owned: [
+      { wallet: "s:" + S, item: "w1-badge-wolf", season: 1, via: "buy", wiped: false, at: ISO },
+      { wallet: "s:" + S, item: "w1-fin-m92f-gold", season: 1, via: "buy", wiped: false, at: ISO },
+      { wallet: "s:" + S, item: "w1-fin-m92f-chrome", season: 1, via: "buy", wiped: false, at: ISO },
+      { wallet: "s:" + S, item: "w1-fin-knife-arctic", season: 1, via: "gift", wiped: false, at: ISO },
+      { wallet: "s:" + S, item: "w1-fin-knife-gold", season: 1, via: "gift", wiped: true, at: ISO },
+    ],
+    looks: [{ wallet: "s:" + S, plate: null, title: null, badge: "w1-badge-wolf", colour: null, finishes: {} }],
+  });
+  const put = (gun: unknown, item: unknown) => equip(db, pc, "finish", item, NOW, gun);
+  assert.equal((await put(null, "w1-fin-m92f-gold")).status, 400);
+  assert.equal((await put("M92F", "w1-fin-m92f-gold")).status, 400);
+  assert.equal((await put("m92f", "w1-fin-m92f-nightops")).status, 403); // not owned
+  assert.equal((await put("knife", "w1-fin-knife-gold")).status, 403); // wiped
+  assert.equal((await put("knife", "w1-fin-m92f-gold")).status, 400); // another gun's
+  assert.equal((await put("m92f", "w1-badge-wolf")).status, 400); // not a finish
+  assert.deepEqual((await put("m92f", "w1-fin-m92f-gold")).body.look.finishes, { m92f: "w1-fin-m92f-gold" });
+  assert.deepEqual((await put("knife", "w1-fin-knife-arctic")).body.look.finishes, { m92f: "w1-fin-m92f-gold", knife: "w1-fin-knife-arctic" });
+  // Another finish of the same gun takes its place; the deck (the same wallet) sees it.
+  const swap = await seasonAction(db, deck, { action: "equip", slot: "finish", gun: "m92f", item: "w1-fin-m92f-chrome" }, BASE, NOW);
+  assert.deepEqual(swap.body.look, {
+    plate: null, title: null, badge: "w1-badge-wolf", colour: null, finishes: { m92f: "w1-fin-m92f-chrome", knife: "w1-fin-knife-arctic" },
+  });
+  assert.deepEqual((await put("knife", null)).body.look.finishes, { m92f: "w1-fin-m92f-chrome" });
   assert.equal(db.rows("looks").length, 1);
 });
 

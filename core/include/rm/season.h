@@ -13,6 +13,8 @@
 #include <string_view>
 #include <vector>
 
+#include "rm/gun_finish.h"
+
 namespace rm::leaderboard {
 struct Identity;
 }
@@ -27,9 +29,9 @@ inline constexpr const char* kSupportersPath = "/rest/v1/rpc/season_supporters";
 
 // ---- configs/season.json -----------------------------------------------------------------------------------------
 
-enum class Kind { Plate, Title, Badge, Colour, Album, Set };
+enum class Kind { Plate, Title, Badge, Colour, Album, Set, Finish };
 const char* KindName(Kind kind);              // "plate", ... (season.json's words)
-const char* KindLabel(Kind kind);             // "PLATE", "TITLE", "BADGE", "NAME COLOUR", "ALBUM", "SET"
+const char* KindLabel(Kind kind);             // "PLATE", "TITLE", "BADGE", "NAME COLOUR", "ALBUM", "SET", "GUN FINISH"
 std::optional<Kind> KindOf(std::string_view name);
 
 /// An item and how it looks. Colours are 0xRRGGBB.
@@ -59,6 +61,30 @@ struct Item {
     std::string album;               // configs/music.json album id
     // set
     std::vector<std::string> grants;
+    // finish (the Season Shop Rework, 2026-12-11): a gun's look, one gun one finish
+    std::string gun;                 // GunDef::id ("m92f")
+    std::string finish;              // FinishDef::id ("gold")
+    // on sale from (a later drop: ISO 8601 UTC; "" from the season's start); NEW for kNewDays after it
+    std::string from;
+    // earned, never sold (a hidden item): the boss arena's map cleared at this Ascension or higher
+    std::string earn_boss;
+    int earn_ascension = 0;
+};
+
+/// A gun a finish is for: its game item and its model's folder ("wp02": its archive uWp02.arc).
+struct GunDef {
+    std::string id;                  // "m92f"
+    std::string name;                // "M92F"
+    std::uint32_t item = 0;          // 0x0102
+    std::string model;               // "wp02"
+};
+
+/// A finish's look (rm/gun_finish.h's paint), the same on every gun.
+struct FinishDef {
+    std::string id;                  // "gold"
+    std::string name;                // "Gold"
+    gunfinish::Paint paint;
+    std::uint32_t menu = 0;          // its colour in the menus (0xRRGGBB)
 };
 
 struct Tier {
@@ -91,13 +117,19 @@ struct Catalogue {
     std::vector<Tier> tiers;         // ascending by eur
     std::vector<SeasonDef> seasons;
     std::vector<Item> items;
+    std::vector<GunDef> guns;
+    std::vector<FinishDef> finishes;
     [[nodiscard]] const Item* Find(std::string_view id) const;
+    [[nodiscard]] const GunDef* FindGun(std::string_view id) const;
+    [[nodiscard]] const GunDef* GunOfItem(std::uint32_t game_item) const;
+    [[nodiscard]] const FinishDef* FindFinish(std::string_view id) const;
     [[nodiscard]] const Tier* FindTier(std::string_view id) const;
     [[nodiscard]] const SeasonDef* FindSeason(int id) const;
 };
 
 /// Reads season.json's text; the same checks as scripts/season_sync.py (unique ids, known kinds, a price on every item
-/// that is not hidden, a set's grants exist and are hidden, a plate's colours, a badge's icon, tiers ascending).
+/// that is not hidden, a set's grants exist and are hidden, a plate's colours, a badge's icon, tiers ascending; a finish's
+/// gun and look are listed, a look's ramp goes up, a drop's date reads, an earned item is hidden).
 std::optional<Catalogue> LoadCatalogue(std::string_view json_text, std::string* error);
 
 // ---- the player's season (functions/season, action "state") ------------------------------------------------------
@@ -107,12 +139,20 @@ struct Look {
     std::string tier;                         // the supporter tier's id ("" none)
     std::vector<int> seasons;                 // seasons the wallet earned in
     std::vector<int> summits;                 // seasons whose summit set it owns
+    std::vector<std::string> finishes;        // the gun finishes worn (item ids, one a gun)
+    /// No name look (the finishes are the guns', not the name's).
     [[nodiscard]] bool Plain() const { return plate.empty() && title.empty() && badge.empty() && colour.empty() && tier.empty(); }
     bool operator==(const Look&) const = default;
 };
 
+/// The finish item `look` wears on `gun` ("" none).
+std::string FinishOn(const Catalogue& catalogue, const Look& look, std::string_view gun);
+/// `look` with `item` (a finish) worn on its gun in place of the one there; "" item with `gun`: none on it.
+Look WearFinish(const Catalogue& catalogue, Look look, std::string_view gun, std::string_view item);
+
 struct Goal {
     int slot = 0;
+    std::string tier;                // "easy", "medium", "hard" (the Season Shop Rework's)
     std::string text;
     std::int64_t target = 0;
     std::int64_t progress = 0;
@@ -127,12 +167,28 @@ struct ShopRow {
     std::int64_t price = 0;
     int season = 0;
     int sort = 0;
+    std::string gun, finish;         // a finish's
+    std::string from;                // a later drop's (ISO 8601 UTC; "" on sale from the start)
 };
+
+/// Days a drop's items are NEW (the Season Shop Rework's quick pick: "two drops a season with a NEW mark").
+inline constexpr int kNewDays = 14;
+/// A drop on sale at `now` (no date, or its date passed); false when either date can't be read and `from` is given.
+bool OnSale(std::string_view from, std::string_view now_iso);
+/// A drop's items in their first kNewDays days.
+bool IsNew(std::string_view from, std::string_view now_iso);
+/// "1 FEB" (a date's day and month; "" when it can't be read).
+std::string DayMonth(std::string_view iso);
+
+/// A price's rarity colour on its tile (0xRRGGBB; the quick pick "rarity colours": blue, purple, pink, red, gold for the
+/// summit and the gold guns): blue under 2,000,000, purple under 5,000,000, pink under 7,000,000, red under 30,000,000, gold
+/// from there.
+std::uint32_t RarityColour(std::int64_t price);
 
 struct Owned {
     std::string item;
     int season = 0;
-    std::string via;                 // "buy", "gift", "set", "achievement", "event"
+    std::string via;                 // "buy", "gift", "set", "achievement", "event", "earned"
 };
 
 struct State {
@@ -171,6 +227,8 @@ std::string StateBody(const leaderboard::Identity& who, std::string_view claims_
 std::string BuyBody(const leaderboard::Identity& who, std::string_view item);
 /// `item` "" takes the slot's item off.
 std::string EquipBody(const leaderboard::Identity& who, Kind slot, std::string_view item);
+/// A gun's finish on (`item`) or off (""): {slot: "finish", gun, item}.
+std::string EquipFinishBody(const leaderboard::Identity& who, std::string_view gun, std::string_view item);
 std::string GiftBody(const leaderboard::Identity& who, std::string_view item, std::string_view to_player);
 std::string LinkBody(const leaderboard::Identity& who);
 std::string LooksBody(const std::vector<std::string>& players);   // at most 100
@@ -181,7 +239,7 @@ std::string ProfileBody(std::string_view player);
 
 // ---- answers -------------------------------------------------------------------------------------------------------
 
-enum class Outcome { Done, NeedLink, NotEnough, OwnedAlready, NotOnSale, NoSuchTag, NotGiftable, TooManyGifts, NotOwned, NotRegistered, Denied, NoSeason, Retry, Failed };
+enum class Outcome { Done, NeedLink, NotEnough, OwnedAlready, NotOnSale, NoSuchTag, NotGiftable, TooManyGifts, NotOwned, NotRegistered, Denied, NoSeason, Retry, Failed, Soon };
 /// A buy, equip or gift answer by its status (and the "why" of a 403).
 Outcome ActionOutcome(int status, std::string_view body);
 /// The words the SHOP shows for an outcome that isn't Done.
@@ -238,6 +296,7 @@ struct RunPay {
     std::string status;              // "paid", "held", "none"
     std::string why;
     std::vector<std::string> contracts;  // the goals this run met
+    std::vector<std::string> earned;     // the items this run earned (their names: the Uroboros M92F)
 };
 std::optional<RunPay> ParseRunPay(std::string_view submit_body);
 
@@ -252,17 +311,23 @@ std::string SeasonLine(const State& state, std::string_view now_iso);
 
 // ---- the look online: the lobby's member data "RogueMercenariesLook" -----------------------------------------------
 
-/// "p=<plate>;t=<title>;b=<badge>;c=<colour>;v=<tier>;i=<player>": item ids are [a-z0-9-], at most 32 each; the player
-/// is the leaderboards' id (public on every board; X's gift goes to it). Never the season tag: Steam's lobby data is
-/// readable by anyone browsing, and the tag is what claims a supporter's Discord role.
+/// "p=<plate>;t=<title>;b=<badge>;c=<colour>;v=<tier>;i=<player>;f=<finish>,<finish>": item ids are [a-z0-9-], at most 32
+/// each; the player is the leaderboards' id (public on every board; X's gift goes to it). Never the season tag: Steam's
+/// lobby data is readable by anyone browsing, and the tag is what claims a supporter's Discord role. The gun finishes last,
+/// as many as keep the whole within kLookWireMax (an older reader refuses a longer one and skips a field it doesn't know).
 std::string LookWire(const Look& look, std::string_view player);
 /// false when it isn't one; an unknown field is skipped, a bad value drops that field only.
 bool ParseLookWire(std::string_view text, Look* look, std::string* player);
+inline constexpr std::size_t kLookWireMax = 240;
 /// A leaderboards player id: a lowercase UUID (8-4-4-4-12 hex digits).
 bool PlayerIdText(std::string_view s);
 
-/// Only the items the catalogue has and whose kind fits its slot (an older or newer partner's ids drop out).
+/// Only the items the catalogue has and whose kind fits its slot (an older or newer partner's ids drop out); a finish each
+/// gun, the first.
 Look Known(const Catalogue& catalogue, const Look& look);
+
+/// A finish's paint for its gun's textures and pictures (none for an unknown look).
+std::optional<gunfinish::Paint> FinishPaint(const Catalogue& catalogue, std::string_view finish_item);
 
 // ---- the Steam link's QR code ----------------------------------------------------------------------------------------
 

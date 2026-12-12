@@ -69,14 +69,17 @@ const char* kState = R"({
   "tag": "RM-7K2QD", "linked": false,
   "wallet": {"balance": 12480330, "earned": 13930330, "lifetime": 13930330, "held": 1200000, "today": 1450000, "day_full": 2000000},
   "tier": {"id": "gold", "name": "Gold", "eur": 15, "next_id": "platinum", "next_eur": 20},
-  "look": {"plate": "w1-plate-heat", "title": null, "badge": "w1-badge-wolf", "colour": "w1-colour-sun"},
+  "look": {"plate": "w1-plate-heat", "title": null, "badge": "w1-badge-wolf", "colour": "w1-colour-sun",
+           "finishes": {"m92f": "w1-fin-m92f-gold", "knife": "w1-fin-knife-chrome", "ak74": 7}},
   "owned": [{"item": "w1-plate-heat", "season": 1, "via": "buy"}, {"item": "w1-badge-wolf", "season": 1, "via": "gift"},
             {"item": "w1-colour-sun", "season": 1, "via": "buy"}],
   "shop": [{"item": "w1-plate-heat", "kind": "plate", "name": "Kijuju Heat", "price": 1500000, "season": 1, "sort": 30},
+           {"item": "w1-fin-ak74-gold", "kind": "finish", "name": "Gold AK-74", "price": 32000000, "season": 1, "sort": 40,
+            "gun": "ak74", "finish": "gold", "from": "2027-02-01T00:00:00.000Z"},
            {"item": "w1-badge-reaper", "kind": "badge", "name": "Reaper", "price": "150000", "season": 1, "sort": 1},
            {"item": "w1-hat-odd", "kind": "hat", "name": "Not a kind yet", "price": 5, "season": 1, "sort": 2}],
   "contracts": {"week": "2026-W50", "ends_at": "2026-12-14T00:00:00Z",
-                "goals": [{"slot": 1, "text": "Clear 12 arenas as Sheva", "target": 12, "progress": 5, "done": false, "reward": 500000},
+                "goals": [{"slot": 1, "tier": "easy", "text": "Clear 12 arenas as Sheva", "target": 12, "progress": 5, "done": false, "reward": 500000},
                           {"slot": 2, "text": "Beat Popokarimu", "target": 1, "progress": 1, "done": true, "reward": 500000},
                           {"slot": 3, "text": "Score 50000 in a daily", "target": 50000, "progress": 31200, "done": false, "reward": 500000}]},
   "gifts_left": 3
@@ -84,7 +87,7 @@ const char* kState = R"({
 
 }  // namespace
 
-TEST_CASE("season.json: Season 1 Winter, its 18 shop items, the summit set and the five supporter metals", "[season]") {
+TEST_CASE("season.json: Season 1 Winter, its 34 shop items, the summit set and the five supporter metals", "[season]") {
     const Catalogue c = RealCatalogue();
     CHECK(c.currency == "BOUNTY");
     CHECK(c.rules.day_full == 2000000);
@@ -106,11 +109,11 @@ TEST_CASE("season.json: Season 1 Winter, its 18 shop items, the summit set and t
     int on_sale = 0;
     for (const Item& item : c.items)
         if (!item.hidden && item.kind != Kind::Set) ++on_sale;
-    CHECK(on_sale == 18);
+    CHECK(on_sale == 34);  // 18 name looks and 16 gun finishes (the Season Shop Rework)
     const Item* summit = c.Find("w1-summit");
     REQUIRE(summit != nullptr);
     CHECK(summit->kind == Kind::Set);
-    CHECK(summit->price == 15000000);  // the user: the summit at 15M
+    CHECK(summit->price == 100000000);  // the Season Shop Rework: the summit at 100M
     CHECK(summit->grants.size() == 3);
     for (const std::string& g : summit->grants) {
         const Item* given = c.Find(g);
@@ -123,6 +126,55 @@ TEST_CASE("season.json: Season 1 Winter, its 18 shop items, the summit set and t
     CHECK(c.Find("w1-plate-heat")->colors == std::vector<std::uint32_t>{0x8a4a12u, 0x1d0f02u});
     CHECK(c.Find("w1-colour-ice")->glow == 0x3aa8ffu);
     CHECK(c.Find("w1-title-last")->text == "Last One Standing");
+}
+
+TEST_CASE("season.json: the gun finishes, their two drops and the earned Uroboros M92F", "[season]") {
+    // The user's picks on the Season Shop Rework (2026-12-11): Gold, Night Ops, Arctic and Chrome on the M92F, the L.Hawk,
+    // the AK-74 and the knife; finishes 8M, gold guns 32M; Uroboros earned only.
+    const Catalogue c = RealCatalogue();
+    REQUIRE(c.guns.size() == 4);
+    CHECK(c.FindGun("m92f")->item == 0x0102u);
+    CHECK(c.FindGun("m92f")->model == "wp02");
+    CHECK(c.FindGun("knife")->item == 0x0101u);
+    CHECK(c.GunOfItem(0x011A)->id == "lhawk");
+    CHECK(c.GunOfItem(0x011D)->model == "wp1d");
+    CHECK(c.GunOfItem(0x0103) == nullptr);
+    REQUIRE(c.finishes.size() == 5);
+    CHECK(c.FindFinish("gold")->paint.pattern == gunfinish::Pattern::Solid);
+    CHECK(c.FindFinish("gold")->paint.shine == Catch::Approx(1.8f));
+    CHECK(c.FindFinish("arctic")->paint.pattern == gunfinish::Pattern::Camo);
+    CHECK(c.FindFinish("arctic")->paint.scale == Catch::Approx(7.0f));
+    CHECK(c.FindFinish("uroboros")->paint.pattern == gunfinish::Pattern::Veins);
+    CHECK(c.FindFinish("uroboros")->paint.ramp.size() == 4);
+    CHECK(c.FindFinish("nightops")->menu == 0x7F93ABu);
+    int finishes = 0;
+    for (const Item& item : c.items) {
+        if (item.kind != Kind::Finish) continue;
+        ++finishes;
+        INFO(item.id);
+        CHECK(c.FindGun(item.gun) != nullptr);
+        CHECK(c.FindFinish(item.finish) != nullptr);
+        if (item.hidden) continue;
+        CHECK(item.price == (item.finish == "gold" ? 32000000 : 8000000));
+        // Two drops: the M92F and the knife now, the L.Hawk and the AK-74 on the 1st of February.
+        const bool first = item.gun == "m92f" || item.gun == "knife";
+        CHECK(item.from == (first ? "2026-12-11T00:00:00Z" : "2027-02-01T00:00:00Z"));
+    }
+    CHECK(finishes == 17);
+    const Item* uroboros = c.Find("w1-fin-m92f-uroboros");
+    REQUIRE(uroboros != nullptr);
+    CHECK(uroboros->hidden);
+    CHECK(uroboros->earn_boss == "Volcano");
+    CHECK(uroboros->earn_ascension == 10);
+    const auto paint = FinishPaint(c, "w1-fin-knife-chrome");
+    REQUIRE(paint.has_value());
+    CHECK(paint->shine == Catch::Approx(2.2f));
+    CHECK(paint->seed == gunfinish::Seed("chrome"));
+    CHECK_FALSE(FinishPaint(c, "w1-badge-wolf").has_value());
+    CHECK_FALSE(FinishPaint(c, "w9-fin-none").has_value());
+    // Every look's id fits a finish folder's 16 characters with every gun's model.
+    for (const GunDef& g : c.guns)
+        for (const FinishDef& f : c.finishes) CHECK(gunfinish::FinishId(g.model, f.id).size() <= 16);
 }
 
 TEST_CASE("season.json: every badge's icon is in configs/icons", "[season]") {
@@ -158,6 +210,20 @@ TEST_CASE("season.json: the checks catch a broken catalogue", "[season]") {
     CHECK(LoadError(Edited([](nlohmann::json& j) { ItemById(j, "w1-title-kijuju")["text"] = std::string(25, 'x'); }))
               .find("24") != std::string::npos);
     CHECK(LoadError("[1, 2]").find("object") != std::string::npos);
+    // The finishes' checks.
+    CHECK(LoadError(Edited([](nlohmann::json& j) { ItemById(j, "w1-fin-m92f-gold")["gun"] = "deagle"; })).find("isn't listed") !=
+          std::string::npos);
+    CHECK(LoadError(Edited([](nlohmann::json& j) { ItemById(j, "w1-fin-m92f-gold")["finish"] = "pink"; })).find("isn't listed") !=
+          std::string::npos);
+    CHECK(LoadError(Edited([](nlohmann::json& j) { ItemById(j, "w1-fin-m92f-gold")["from"] = "soon"; })).find("from date") !=
+          std::string::npos);
+    CHECK(LoadError(Edited([](nlohmann::json& j) { ItemById(j, "w1-fin-m92f-gold")["earn"] = {{"boss", "Volcano"}}; })).find("hidden") !=
+          std::string::npos);
+    CHECK(LoadError(Edited([](nlohmann::json& j) { j["finishes"][0]["ramp"][1][0] = 0.0; j["finishes"][0]["ramp"][0][0] = 0.5; }))
+              .find("go up") != std::string::npos);
+    CHECK(LoadError(Edited([](nlohmann::json& j) { j["finishes"][0]["pattern"] = "stripes"; })).find("pattern") != std::string::npos);
+    CHECK(LoadError(Edited([](nlohmann::json& j) { j["guns"][0]["model"] = "pl00"; })).find("model") != std::string::npos);
+    CHECK(LoadError(Edited([](nlohmann::json& j) { j["guns"][0]["item"] = "0x0302"; })).find("item") != std::string::npos);
     CHECK(LoadError(Edited([](nlohmann::json&) {})).empty());
 }
 
@@ -181,11 +247,19 @@ TEST_CASE("The season's state: wallet, tier, look, owned, the shop by its order,
     CHECK(s.look.tier == "gold");
     CHECK(s.Owns("w1-badge-wolf"));
     CHECK_FALSE(s.Owns("w1-badge-reaper"));
-    REQUIRE(s.shop.size() == 2);  // a kind this game doesn't know is skipped
+    REQUIRE(s.shop.size() == 3);  // a kind this game doesn't know is skipped
     CHECK(s.shop[0].item == "w1-badge-reaper");  // by sort
     CHECK(s.shop[0].price == 150000);           // a bigint that came as text
+    CHECK(s.shop[2].gun == "ak74");
+    CHECK(s.shop[2].finish == "gold");
+    CHECK(s.shop[2].from == "2027-02-01T00:00:00.000Z");
+    CHECK(s.shop[0].from.empty());
+    // The finishes worn, by gun; a broken one dropped.
+    CHECK(s.look.finishes == std::vector<std::string>{"w1-fin-knife-chrome", "w1-fin-m92f-gold"});
     CHECK(s.week == "2026-W50");
     REQUIRE(s.goals.size() == 3);
+    CHECK(s.goals[0].tier == "easy");
+    CHECK(s.goals[1].tier.empty());  // an older server's goal
     CHECK(s.goals[1].done);
     CHECK(s.goals[2].progress == 31200);
     CHECK(s.gifts_left == 3);
@@ -268,6 +342,8 @@ TEST_CASE("Buy, equip and gift answers become the SHOP's words", "[season]") {
     CHECK(ActionOutcome(0, "") == Outcome::Retry);
     CHECK(ActionOutcome(503, "") == Outcome::Retry);
     CHECK(ActionOutcome(400, "{}") == Outcome::Failed);
+    CHECK(ActionOutcome(425, R"({"why": "soon", "from": "2027-02-01T00:00:00Z"})") == Outcome::Soon);
+    CHECK(OutcomeText(Outcome::Soon).find("LATER") != std::string::npos);
     CHECK(OutcomeText(Outcome::NeedLink).find("STEAM") != std::string::npos);
     CHECK(OutcomeText(Outcome::Done).empty());
 }
@@ -304,6 +380,11 @@ TEST_CASE("The public reads: looks, the season board, a profile, the supporters,
     REQUIRE(pay.has_value());
     CHECK(pay->amount == 84200);
     CHECK(pay->contracts == std::vector<std::string>{"Beat Popokarimu"});
+    CHECK(pay->earned.empty());
+    const auto earned = ParseRunPay(R"({"bounty": {"amount": 0, "status": "held", "earned": [{"item": "w1-fin-m92f-uroboros",
+        "name": "Uroboros M92F"}, {"item": "x"}]}})");
+    REQUIRE(earned.has_value());
+    CHECK(earned->earned == std::vector<std::string>{"Uroboros M92F"});
     CHECK_FALSE(ParseRunPay(R"({"id": "r"})").has_value());  // an older server: no bounty line
 }
 
@@ -332,6 +413,94 @@ TEST_CASE("Amounts, days left and the season's line", "[season]") {
     CHECK(SeasonLine(s, "2026-12-31T00:00:00Z") == "WINTER SEASON (TEST) \xC2\xB7 60 DAYS LEFT");
     s.test = false;
     CHECK(SeasonLine(s, "2027-02-28T12:00:00Z") == "WINTER SEASON \xC2\xB7 1 DAY LEFT");
+}
+
+TEST_CASE("Drops, NEW, rarity colours and a dated day", "[season]") {
+    CHECK(OnSale("", "2026-12-12T00:00:00Z"));
+    CHECK(OnSale("2026-12-11T00:00:00Z", "2026-12-12T00:00:00Z"));
+    CHECK_FALSE(OnSale("2027-02-01T00:00:00Z", "2026-12-12T00:00:00Z"));
+    CHECK(OnSale("2027-02-01T00:00:00Z", "2027-02-01T00:00:00Z"));
+    CHECK_FALSE(OnSale("soon", "2026-12-12T00:00:00Z"));
+    CHECK(IsNew("2026-12-11T00:00:00Z", "2026-12-12T00:00:00Z"));
+    CHECK(IsNew("2026-12-11T00:00:00Z", "2026-12-24T23:59:59Z"));
+    CHECK_FALSE(IsNew("2026-12-11T00:00:00Z", "2026-12-25T00:00:00Z"));  // 14 days
+    CHECK_FALSE(IsNew("2027-02-01T00:00:00Z", "2026-12-12T00:00:00Z"));  // not out yet
+    CHECK_FALSE(IsNew("", "2026-12-12T00:00:00Z"));
+    CHECK(DayMonth("2027-02-01T00:00:00Z") == "1 FEB");
+    CHECK(DayMonth("2026-12-20T10:00:00.000Z") == "20 DEC");
+    CHECK(DayMonth("never").empty());
+    CHECK(RarityColour(600000) == 0x4B69FFu);      // badges: blue
+    CHECK(RarityColour(1200000) == 0x4B69FFu);     // colours
+    CHECK(RarityColour(2500000) == 0x8847FFu);     // titles: purple
+    CHECK(RarityColour(6000000) == 0xC04FD8u);     // plates: pink
+    CHECK(RarityColour(8000000) == 0xC8402Cu);     // finishes: red
+    CHECK(RarityColour(25000000) == 0xC8402Cu);    // the animated plate
+    CHECK(RarityColour(32000000) == 0xFFC74Du);    // gold guns: gold
+    CHECK(RarityColour(100000000) == 0xFFC74Du);   // the summit
+}
+
+TEST_CASE("Gun finishes in the look: one a gun, on the lobby's wire, and an equip's body", "[season]") {
+    const Catalogue c = RealCatalogue();
+    Look look;
+    look = WearFinish(c, look, "m92f", "w1-fin-m92f-gold");
+    look = WearFinish(c, look, "knife", "w1-fin-knife-chrome");
+    CHECK(FinishOn(c, look, "m92f") == "w1-fin-m92f-gold");
+    look = WearFinish(c, look, "m92f", "w1-fin-m92f-arctic");  // one gun, one finish
+    CHECK(look.finishes == std::vector<std::string>{"w1-fin-knife-chrome", "w1-fin-m92f-arctic"});
+    look = WearFinish(c, look, "knife", "");
+    CHECK(look.finishes == std::vector<std::string>{"w1-fin-m92f-arctic"});
+    CHECK(FinishOn(c, look, "knife").empty());
+    CHECK(look.Plain());  // a finish is the gun's look, not the name's
+
+    // On the wire, last; read back.
+    Look worn;
+    worn.plate = "w1-plate-sun";
+    worn.finishes = {"w1-fin-knife-chrome", "w1-fin-m92f-gold"};
+    const std::string id = "0f2c7a4e-9b1d-4c3e-8a5f-6d7e8f901234";
+    const std::string wire = LookWire(worn, id);
+    CHECK(wire == "p=w1-plate-sun;i=" + id + ";f=w1-fin-knife-chrome,w1-fin-m92f-gold");
+    Look back;
+    std::string player;
+    REQUIRE(ParseLookWire(wire, &back, &player));
+    CHECK(back.finishes == worn.finishes);
+    CHECK(player == id);
+    // Finishes alone (no name look) still go out.
+    Look only;
+    only.finishes = {"w1-fin-m92f-gold"};
+    CHECK(LookWire(only, "") == "f=w1-fin-m92f-gold");
+    // A whole look stays within what an older reader takes: finishes past it are left off.
+    Look full;
+    full.plate = "w1-plate-shimmer";
+    full.title = "w1-title-winter";
+    full.badge = "w1-badge-reaper";
+    full.colour = "w1-colour-olive";
+    full.tier = "platinum";
+    for (const char* f : {"w1-fin-ak74-nightops", "w1-fin-knife-nightops", "w1-fin-lhawk-nightops", "w1-fin-m92f-nightops",
+                          "w1-fin-m92f-uroboros", "w1-fin-knife-arctic"})
+        full.finishes.push_back(f);
+    const std::string long_wire = LookWire(full, id);
+    CHECK(long_wire.size() <= kLookWireMax);
+    REQUIRE(ParseLookWire(long_wire, &back, &player));
+    CHECK(back.finishes.size() >= 2);
+    CHECK(back.finishes.size() < full.finishes.size());
+    CHECK(back.plate == full.plate);
+    // An older wire (no f=) reads as no finishes; a broken one inside f= is dropped alone.
+    REQUIRE(ParseLookWire("p=w1-plate-sun;f=W1 FIN,w1-fin-m92f-gold,", &back, &player));
+    CHECK(back.finishes == std::vector<std::string>{"w1-fin-m92f-gold"});
+    // Known: the catalogue's finishes, the first of each gun; other kinds and unknown ids out.
+    Look mixed;
+    mixed.finishes = {"w1-fin-m92f-gold", "w1-fin-m92f-chrome", "w1-badge-wolf", "w9-fin-new-gun", "w1-fin-knife-arctic"};
+    CHECK(Known(c, mixed).finishes == std::vector<std::string>{"w1-fin-m92f-gold", "w1-fin-knife-arctic"});
+
+    const nlohmann::json on = nlohmann::json::parse(EquipFinishBody(Who(), "m92f", "w1-fin-m92f-gold"));
+    CHECK(on["action"] == "equip");
+    CHECK(on["slot"] == "finish");
+    CHECK(on["gun"] == "m92f");
+    CHECK(on["item"] == "w1-fin-m92f-gold");
+    const nlohmann::json off = nlohmann::json::parse(EquipFinishBody(Who(), "knife", ""));
+    CHECK(off["item"].is_null());
+    CHECK(KindName(Kind::Finish) == std::string("finish"));
+    CHECK(KindOf("finish") == Kind::Finish);
 }
 
 TEST_CASE("The look online: written and read back, a bad field dropped, an unknown item left out", "[season]") {

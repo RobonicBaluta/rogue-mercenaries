@@ -39,6 +39,7 @@
 #include "engine.h"
 #include "effects_pack.h"
 #include "beside_pack.h"
+#include "finish_pack.h"
 #include "look_pack.h"
 #include "file_redirect.h"
 #include "mod_file_scan.h"
@@ -1731,6 +1732,20 @@ std::map<std::string, std::vector<fileredirect::Redirect>> g_modWeaponFiles;
 // The uniques held beside their base guns whose own archive is built and redirected (UpdateModRedirects): named id -> the
 // path their model loads at (besidepack::ModelPath).
 std::map<std::string, std::string> g_besideModels;
+// The season's gun finishes (the Season Shop Rework, desk card seasonal-shop, 2026-12-11): one worn by this player or the
+// online partner (season_drive.inc SeasonFinishesWorn), and by finish id (rm::gunfinish::FinishId) the path its painted model
+// loads at once its archive is built and redirected (UpdateModRedirects; loaded with the stage's loads, put on the gun by
+// DriveFinishModels).
+struct FinishWorn {
+    std::string gun;             // "m92f"
+    std::string model;           // "wp02"
+    std::uint32_t gunItem = 0;   // 0x0102
+    std::string item;            // "w1-fin-m92f-gold"
+    std::string finish;          // "gold"
+    rm::gunfinish::Paint paint;
+};
+std::vector<FinishWorn> SeasonFinishesWorn(bool partner);  // season_drive.inc
+std::map<std::string, std::string> g_finishModels;
 // The skins worn in their own look beside another skin of their costume slot whose look is built and redirected
 // (UpdateModRedirects; rm/costume_looks.h): skin -> its look (loaded with the stage's loads, put on its player by DriveLooks).
 std::map<std::string, lookpack::Look> g_looks;
@@ -3634,6 +3649,45 @@ void UpdateModRedirects() {
                 "this machine shows them in costume slot %lld's own look until the next arena",
                 g_partnerSkinWorn.c_str(), static_cast<long long>(SkinCostume(*g->content, g_partnerSkinWorn)));
     }
+    // The season's gun finishes worn here and by the online partner: each gun's painted copy (finishpack), built from this
+    // PC's own game archive of the gun and loaded beside it. A gun whose archive is a mod's now (a unique held, a skin's
+    // files) keeps the mod's look.
+    std::map<std::string, std::string> finishModels;
+    {
+        const auto redirected = [&](const std::string& archive) {
+            const std::wstring want = fileredirect::NormaliseTail(std::wstring(archive.begin(), archive.end()));
+            for (const fileredirect::Redirect& r : redirects) {
+                const std::wstring tail = fileredirect::NormaliseTail(r.tail);
+                if (tail.size() >= want.size() && tail.compare(tail.size() - want.size(), want.size(), want) == 0 &&
+                    (tail.size() == want.size() || tail[tail.size() - want.size() - 1] == L'\\'))
+                    return true;
+            }
+            return false;
+        };
+        static std::set<std::string> toldModded;
+        for (const bool partner : {false, true}) {
+            for (const FinishWorn& f : SeasonFinishesWorn(partner)) {
+                const std::string id = rm::gunfinish::FinishId(f.model, f.finish);
+                if (finishModels.count(id) != 0) continue;
+                const std::string archive = rm::gunfinish::GameArchiveName(f.model);
+                if (redirected(archive)) {
+                    if (toldModded.insert(id).second)
+                        RM_LOGI("finish: %s (%s) not put on: %s is a mod's here now, its look stays", f.item.c_str(), partner ? "the partner's" : "yours",
+                                archive.c_str());
+                    continue;
+                }
+                const auto source = g->paths.gameDir / L"nativePC_MT" / L"Image" / L"Archive" / std::filesystem::path(archive);
+                finishpack::Request(g->paths, id, source, rm::gunmodel::BaseModelPath(archive), f.paint);
+                const std::filesystem::path built = finishpack::Ready(id);
+                if (built.empty()) continue;  // the gun's own look until it is built (from the loads after that)
+                const std::string tail = "Image\\Archive\\" + rm::gunfinish::FinishArchiveName(id) + ".arc";
+                redirects.push_back({fileredirect::NormaliseTail(std::wstring(tail.begin(), tail.end())), built.wstring()});
+                finishModels[id] = finishpack::ModelPath(id);
+            }
+        }
+    }
+    for (const auto& [id, model] : finishModels) key += "finish:" + id + ",";
+    g_finishModels = finishModels;  // the loads' (UpdatePreloads) and the guns' (DriveFinishModels)
     key += effects.empty() ? "" : "|effects";
     // The arena's track in the Mercenaries theme's place (music.h).
     const auto musicRedirects = music::Redirects();
@@ -3675,6 +3729,13 @@ void UpdateModRedirects() {
     for (const auto& [id, model] : besideModels) {
         RM_LOGI("mods: the run holds %s beside its base gun: its own archive %s.arc (model %s) for the next loads", id.c_str(),
                 rm::gunmodel::BesideArchiveName(id).c_str(), model.c_str());
+    }
+    static std::map<std::string, std::string> finishesBefore;
+    if (finishModels != finishesBefore) {
+        finishesBefore = finishModels;
+        for (const auto& [id, model] : finishModels)
+            RM_LOGI("finish: %s's archive %s.arc (model %s) for the next loads", id.c_str(), rm::gunfinish::FinishArchiveName(id).c_str(), model.c_str());
+        if (finishModels.empty()) RM_LOGI("finish: no gun finish worn here now (the guns' own looks for the next loads)");
     }
     for (const auto& [skin, look] : looks) {
         RM_LOGI("looks: %s wears its own look beside its costume slot's: %s.arc (model %s%s) for the next loads", skin.c_str(),
@@ -6179,6 +6240,7 @@ nativemenu::Screen RunResultsScreen(rm::RunController& run) {
         screen.runEnd.name = Plain(g_boards.who.name);
         screen.runEnd.look = g_season.own;
         screen.runEnd.bounty = SeasonPayLine(s.run_id);
+        screen.runEnd.goal = SeasonGoalLine(&screen.runEnd.goalShare);
     }
     // What the run opened: the ladder's unlocks and the characters and outfits whose challenge it met.
     constexpr std::uint32_t kGold = 0xFFF08A24u;
@@ -6251,6 +6313,7 @@ int CombineCells(int from, int to, std::string& why, bool stash = true);
 bool LoadsGun(const GridCell& from, const GridCell& to);  // rounds on the gun that takes them (ORGANIZE), below
 bool IsWeaponItem(std::uint32_t id);
 void DriveBesideModels(double now);  // a unique beside its base gun wears its own model (below)
+void DriveFinishModels(double now);  // the season's gun finishes on the guns (below)
 // The uniques beside their base guns whose picture shows in a spare spot of the item picture sheet (UpdateCharms:
 // gun_looks.h kSpareSpotXY): (seat, instance) -> spot. Their item's cut stays their base gun's (UpdateGunLooks).
 std::map<std::pair<int, std::string>, int> g_besideSpots;
@@ -16402,15 +16465,22 @@ void UpdatePreloads() {
     if (runLoads) {
         for (const auto& [skin, look] : g_looks) lookArchives.push_back(rm::looks::LookArchiveName(skin));
     }
+    // The season's gun finishes worn here and by the online partner (UpdateModRedirects, DriveFinishModels).
+    std::vector<std::string> finishArchives;
+    if (runLoads) {
+        for (const auto& [id, model] : g_finishModels) finishArchives.push_back(rm::gunfinish::FinishArchiveName(id));
+    }
+    static std::vector<std::string> lastFinish;
     static std::vector<std::string> lastBeside;
     static std::vector<std::string> lastLooks;
     if (runLoads == lastRun && onlineLoads == lastOnline && CurrentMapKey() == lastStage && guests == lastGuests && bossArchive == lastBoss &&
         partnerClass == lastPartner && skillArchive == lastSkill && effects == lastEffects && mapeditor::Serial() == lastEdits &&
         uroboros == lastUroboros &&
         partnerTurns == lastPartnerTurns && bossProbe == lastProbe && onlineCampaign == lastOnlineCampaign && besideArchives == lastBeside &&
-        lookArchives == lastLooks) {
+        lookArchives == lastLooks && finishArchives == lastFinish) {
         return;
     }
+    lastFinish = finishArchives;
     lastBeside = besideArchives;
     lastLooks = lookArchives;
     lastOnlineCampaign = onlineCampaign;
@@ -16592,6 +16662,8 @@ void UpdatePreloads() {
     if (skillArchive != nullptr) extras.enemyArchives.push_back(skillArchive);
     for (const std::string& archive : besideArchives) extras.enemyArchives.push_back(archive);
     if (!besideArchives.empty()) RM_LOGI("resources: %zu unique(s) beside their base guns load their own archives", besideArchives.size());
+    for (const std::string& archive : finishArchives) extras.enemyArchives.push_back(archive);
+    if (!finishArchives.empty()) RM_LOGI("resources: %zu gun finish archive(s) load with the stage", finishArchives.size());
     for (const std::string& archive : lookArchives) extras.enemyArchives.push_back(archive);
     if (!lookArchives.empty()) RM_LOGI("resources: %zu player look(s) beside their costume slot's load with the next loads", lookArchives.size());
     // M11b B8, first step: the developer's boss probe loads with every online stage on this machine (the host's own setting or
@@ -32399,6 +32471,7 @@ private:
             }
         });
         PublishBesidePictures();
+        DriveFinishModels(now);
         { ProfileScope p("tick:DriveScope"); DriveRunScopes(now); }
         if (g->settings.developerMode) ProbeScene();
         PollDevCommand(now);
@@ -33120,6 +33193,106 @@ void DriveBesideModels(double now) {
                     ReadOr<std::uint8_t>(it->first + re5::off::kSlotValid, 0));
         }
         it = d.seen.erase(it);
+    }
+}
+
+// ---- The season's gun finishes on the guns (the Season Shop Rework, desk card seasonal-shop, 2026-12-11) ----------------
+// This player's guns and the online partner's copy's (each PC paints the other's from its own game files, as the wire says):
+// a gun object of theirs (a uWp unit whose owner is the player: the inventory's records' objects, as HideHeldGuns finds
+// them) wearing the gun's own model gets its finish's painted model, loaded with the stage (UpdatePreloads). A unique's own
+// model, a mod's, or one put on before is left alone.
+struct FinishDress {
+    int generation = -1;
+    std::map<std::uintptr_t, std::uintptr_t> worn;  // object -> the model put on it
+    std::map<std::uintptr_t, std::uintptr_t> seen;  // object -> a model looked at and left (not a finish's gun)
+    std::map<std::uintptr_t, double> retryAt;
+    std::set<std::string> told;
+    std::string wantedKey;  // the finishes looked for (another: every object is looked at again)
+    double scanAt = 0.0;
+    int lines = 0;
+};
+FinishDress g_finishDress;
+constexpr int kFinishDressLines = 40;
+
+void DriveFinishModels(double now) {
+    FinishDress& d = g_finishDress;
+    if (d.generation != g->matchGeneration) {
+        d = FinishDress{};
+        d.generation = g->matchGeneration;
+    }
+    if (!g->match.inMatch || g_finishModels.empty() || !engine::Caps().models || now < d.scanAt) return;
+    d.scanAt = now + 0.25;
+    struct Want {
+        std::string base, model, id, item;
+    };
+    std::array<std::vector<Want>, 2> wanted;
+    std::string wantedKey;
+    for (const bool partner : {false, true}) {
+        for (const FinishWorn& f : SeasonFinishesWorn(partner)) {
+            const std::string id = rm::gunfinish::FinishId(f.model, f.finish);
+            const auto m = g_finishModels.find(id);
+            if (m == g_finishModels.end() || m->second.empty()) continue;
+            wanted[partner ? 1 : 0].push_back({rm::gunmodel::BaseModelPath(rm::gunfinish::GameArchiveName(f.model)), m->second, id, f.item});
+            wantedKey += (partner ? "p:" : "l:") + id + ",";
+        }
+    }
+    if (wantedKey != d.wantedKey) {
+        d.wantedKey = wantedKey;
+        d.seen.clear();
+    }
+    static std::array<std::uintptr_t, 0x4000 / 4> block{};  // the game thread's alone
+    for (const bool partner : {false, true}) {
+        const std::vector<Want>& want = wanted[partner ? 1 : 0];
+        const std::uintptr_t player = want.empty() ? 0 : partner ? OnlinePartnerUnit() : engine::LocalPlayer();
+        if (!player || !SafeCopy(block.data(), player, sizeof block)) continue;
+        const char* whose = partner ? "the partner's" : "your";
+        for (std::size_t k = 0; k < block.size(); ++k) {
+            const std::size_t off = k * 4;
+            const std::uintptr_t unit = block[k];
+            if (unit < 0x00400000 || unit > 0x7FFF0000 || (unit & 3) || ReadOr<std::uintptr_t>(unit + 0x18, 0) != player) continue;
+            const auto wearing = ReadOr<std::uintptr_t>(unit + re5::addr::kUnitModel, 0);
+            if (!wearing) continue;
+            if (const auto w = d.worn.find(unit); w != d.worn.end() && w->second == wearing) continue;
+            if (const auto s = d.seen.find(unit); s != d.seen.end() && s->second == wearing) continue;
+            if (const auto r = d.retryAt.find(unit); r != d.retryAt.end() && now < r->second) continue;
+            if (engine::ClassName(unit).rfind("uWp", 0) != 0) {
+                d.seen[unit] = wearing;
+                continue;
+            }
+            const std::string path = ModelPathOf(wearing);
+            const auto w = std::find_if(want.begin(), want.end(), [&](const Want& x) { return SamePath(path, x.base); });
+            if (w == want.end()) {
+                d.seen[unit] = wearing;
+                continue;
+            }
+            if (d.worn.count(unit) != 0 && d.lines < kFinishDressLines) {
+                ++d.lines;
+                RM_LOGI("finish: %s %s (object %08X) wears its own model again: the finish goes back on", whose, w->item.c_str(),
+                        static_cast<unsigned>(unit));
+            }
+            const std::uintptr_t own = engine::LoadedModel(w->model.c_str());
+            if (!own) {
+                d.retryAt[unit] = now + 1.0;
+                if (d.told.insert("miss:" + w->id).second)
+                    RM_LOGI("finish: %s's painted model %s is not in memory yet (from the next stage's load); %s gun keeps its own look",
+                            w->id.c_str(), w->model.c_str(), whose);
+                continue;
+            }
+            const bool on = wearing == own || engine::SetModel(unit, own);
+            engine::ReleaseResource(own);
+            if (on) {
+                d.worn[unit] = ReadOr<std::uintptr_t>(unit + re5::addr::kUnitModel, 0);
+                if (d.told.insert(std::string(partner ? "p:" : "l:") + w->id).second)
+                    RM_LOGI("finish: %s %s is on (object %08X, player +%zX, model %s)", whose, w->item.c_str(), static_cast<unsigned>(unit), off,
+                            w->model.c_str());
+            } else {
+                d.retryAt[unit] = now + 1.0;
+                if (d.lines < kFinishDressLines) {
+                    ++d.lines;
+                    RM_LOGW("finish: %s %s could not be put on its object %08X", whose, w->item.c_str(), static_cast<unsigned>(unit));
+                }
+            }
+        }
     }
 }
 

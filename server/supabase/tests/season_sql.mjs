@@ -80,14 +80,14 @@ test("the tables: bounty off by default, tags checked, a Steam id shared by two 
   const s = await one(`select id, name, year, test, ends_at = '2027-03-01T00:00:00Z' as ends, starts_at <= now() as started from public.seasons`);
   assert.deepEqual(s, { id: 1, name: "Winter", year: 2026, test: true, ends: true, started: true });
   assert.equal((await one(`select id from public.season_current()`)).id, 1);
-  assert.equal((await one(`select count(*)::int n from public.catalogue`)).n, 30);
-  assert.equal((await one(`select count(*)::int n from public.catalogue where hidden`)).n, 11);  // the summit's 3, achievements' 8
+  assert.equal((await one(`select count(*)::int n from public.catalogue`)).n, 47);
+  assert.equal((await one(`select count(*)::int n from public.catalogue where hidden`)).n, 12);  // the summit's 3, achievements' 8, the Uroboros M92F
   assert.deepEqual((await one(`select grants from public.catalogue where item = 'w1-summit'`)).grants, ["w1-plate-sun", "w1-badge-crown", "w1-title-summit"]);
 });
 
 test("the catalogue migration again: never moves a season's start or test mark", async () => {
   await db.exec(`update public.seasons set starts_at = '2026-12-01T00:00:00Z' where id = 1`);
-  await db.exec(readFileSync(new URL("20261210150000_season_catalogue.sql", MIGRATIONS), "utf8"));
+  await db.exec(readFileSync(new URL("20261211100100_season_catalogue.sql", MIGRATIONS), "utf8"));
   const s = await one(`select starts_at = '2026-12-01T00:00:00Z' as kept, test from public.seasons where id = 1`);
   assert.deepEqual(s, { kept: true, test: true });
   assert.equal((await one(`select count(*)::int n from public.season_tiers`)).n, 5);
@@ -122,24 +122,24 @@ test("season_buy: no item, not on sale, owned, poor; a set gives its grants", as
   assert.equal((await buy("w1-plate-sun")).code, "not_on_sale");
   assert.deepEqual(await buy("w1-badge-wolf"), { code: "poor", balance: 117000 });
   await pay(w, 15000000, { kind: "adjust", points: 0 });
-  assert.deepEqual(await buy("w1-badge-wolf"), { code: "ok", balance: 14967000 });
+  assert.deepEqual(await buy("w1-badge-wolf"), { code: "ok", balance: 14517000 }); // 600,000 (the steep ladder)
   assert.equal((await buy("w1-badge-wolf")).code, "owned");
-  assert.deepEqual(await buy("w1-summit"), { code: "poor", balance: 14967000 });
-  await pay(w, 100000, { kind: "adjust", points: 0 });
-  assert.deepEqual(await buy("w1-summit"), { code: "ok", balance: 67000 });
+  assert.deepEqual(await buy("w1-summit"), { code: "poor", balance: 14517000 });
+  await pay(w, 85550000, { kind: "adjust", points: 0 });
+  assert.deepEqual(await buy("w1-summit"), { code: "ok", balance: 67000 }); // 100,000,000
   const owned = await q(`select item, via from public.owned where wallet = $1 order by item`, [w]);
   assert.deepEqual(owned, [
     { item: "w1-badge-crown", via: "set" }, { item: "w1-badge-wolf", via: "buy" }, { item: "w1-plate-sun", via: "set" },
     { item: "w1-summit", via: "buy" }, { item: "w1-title-summit", via: "set" },
   ]);
-  assert.equal((await one(`select amount, note from public.ledger where ref = $1`, [`buy:${w}:w1-summit`])).amount, -15000000);
+  assert.equal((await one(`select amount, note from public.ledger where ref = $1`, [`buy:${w}:w1-summit`])).amount, -100000000);
   await db.exec(`update public.catalogue set season = 1 where item = 'w1-badge-star'`);
   assert.equal((await one(`select public.season_buy($1, $2, 'w1-badge-star', 2) r`, [w, A])).r.code, "not_on_sale"); // another season's
 });
 
 test("season_gift: to another wallet; set, self, owned, the day's limit, poor", async () => {
   const from = "s:" + S, to = "s:" + D;
-  await pay(from, 1000000, { kind: "adjust", points: 0 });
+  await pay(from, 3000000, { kind: "adjust", points: 0 });
   const g = async (item, target = to) => (await one(`select public.season_gift($1, $2, $3, $4, 1, 3) r`, [from, A, target, item])).r;
   assert.equal((await g("w1-summit")).code, "set");
   assert.equal((await g("w1-badge-star", from)).code, "self");
@@ -286,6 +286,65 @@ test("season_wipe and its undo: rows, items and runs of the season, and only the
   assert.equal((await one(`select count(*)::int n from public.wiped_runs`)).n, 0);
 });
 
+test("the rework (20261211100000): finishes per gun shown when owned, the drops answer soon, earned items, the link, restart", async () => {
+  const w = "s:" + S;
+  // A finish has its gun and look; nothing else has them.
+  await assert.rejects(q(`insert into public.catalogue (item, season, kind, name, price) values ('w1-fin-x', 1, 'finish', 'X', 5)`), /check/);
+  await assert.rejects(
+    q(`insert into public.catalogue (item, season, kind, name, price, gun, finish) values ('w1-x', 1, 'badge', 'X', 5, 'm92f', 'gold')`),
+    /check/,
+  );
+  // The second drop answers soon until 1 February (buying and giving), then it is on sale; the first drop is.
+  await pay(w, 45000000, { kind: "adjust", points: 0 });
+  const buy = async (item) => (await one(`select public.season_buy($1, $2, $3, 1) r`, [w, A, item])).r;
+  const soon = await buy("w1-fin-ak74-gold");
+  assert.equal(soon.code, "soon");
+  assert.equal(soon.from.slice(0, 10), "2027-02-01");
+  assert.equal((await one(`select public.season_gift($1, $2, $3, 'w1-fin-ak74-chrome', 1, 99) r`, [w, A, "s:" + D])).r.code, "soon");
+  await db.exec(`update public.catalogue set available_from = now() - interval '1 minute' where item = 'w1-fin-ak74-gold'`);
+  assert.equal((await buy("w1-fin-ak74-gold")).code, "ok");
+  assert.equal((await buy("w1-fin-m92f-chrome")).code, "ok");
+  assert.equal((await one(`select amount from public.ledger where ref = $1`, [`buy:${w}:w1-fin-ak74-gold`])).amount, -32000000);
+  // Earned only: never sold, a run gives it (via earned).
+  assert.equal((await buy("w1-fin-m92f-uroboros")).code, "not_on_sale");
+  await db.exec(`insert into public.owned (wallet, item, season, via) values ('${w}', 'w1-fin-m92f-uroboros', 1, 'earned')`);
+  // Worn per gun; season_looks (anon) shows the owned ones only.
+  await db.exec(`update public.looks set finishes = '{"m92f": "w1-fin-m92f-chrome", "ak74": "w1-fin-ak74-gold", "knife": "w1-fin-knife-gold"}'
+                 where wallet = '${w}'`);
+  await db.exec(`set role anon`);
+  try {
+    const a = await one(`select finishes from public.season_looks(array['${A}']::uuid[])`);
+    assert.deepEqual(a.finishes, { m92f: "w1-fin-m92f-chrome", ak74: "w1-fin-ak74-gold" });
+    assert.deepEqual((await one(`select finishes from public.season_looks(array['${P}']::uuid[])`)).finishes, {});
+    await assert.rejects(q(`select public.season_restart_test(1)`), /permission denied/);
+  } finally {
+    await db.exec(`reset role`);
+  }
+  // The link moves a holding wallet's finishes with its look.
+  const F = "aaaaaaaa-0000-4000-8000-000000000016", Y = "76561198000000016";
+  await db.exec(`
+    insert into public.players (id, secret_hash, name, steam_id, tag) values ('${F}', 'x', 'Third', null, 'RM-GGGGG');
+    insert into public.owned (wallet, item, season, via, from_wallet) values ('p:${F}', 'w1-fin-knife-arctic', 1, 'gift', '${w}');
+    insert into public.looks (wallet, finishes) values ('p:${F}', '{"knife": "w1-fin-knife-arctic"}');
+  `);
+  assert.equal((await one(`select public.season_link('${F}', '${Y}') r`)).r.code, "ok");
+  assert.deepEqual((await one(`select finishes from public.looks where wallet = 's:${Y}'`)).finishes, { knife: "w1-fin-knife-arctic" });
+  // The test season starts over at 0 and stays a test season: rows, items and the looks of its items go, the start stays.
+  const was = await one(`select starts_at::text s from public.seasons where id = 1`);
+  const n = (await one(`select count(*)::int n from public.ledger where season = 1`)).n;
+  const r = (await one(`select public.season_restart_test(1) r`)).r;
+  assert.deepEqual([r.season, r.test, r.ledger_deleted], [1, true, n]);
+  assert.ok(r.owned_deleted > 0);
+  assert.equal((await one(`select count(*)::int n from public.ledger where season = 1`)).n, 0);
+  assert.equal((await one(`select count(*)::int n from public.owned where season = 1`)).n, 0);
+  assert.deepEqual(await one(`select plate, badge, finishes from public.looks where wallet = $1`, [w]), { plate: null, badge: null, finishes: {} });
+  assert.deepEqual(await one(`select test, starts_at::text s from public.seasons where id = 1`), { test: true, s: was.s });
+  assert.equal((await one(`select id from public.season_current()`)).id, 1);
+  // Something for season_start to clear below.
+  await pay(w, 5000);
+  await db.exec(`insert into public.owned (wallet, item, season, via) values ('${w}', 'w1-badge-star', 1, 'buy')`);
+});
+
 test("season_start: clears the test season's rows, items and looks of its items, then starts it; never twice", async () => {
   await db.exec(`insert into public.looks (wallet, plate, colour) values ('s:${D}', 'w1-plate-night', 'not-a-season-item') on conflict (wallet) do update set plate = excluded.plate, colour = excluded.colour`);
   const r = (await one(`select public.season_start(1, '2026-12-20T00:00:00Z') r`)).r;
@@ -300,7 +359,7 @@ test("season_start: clears the test season's rows, items and looks of its items,
   await assert.rejects(q(`select public.season_start(1, now())`), /not a test season/);
   await assert.rejects(q(`select public.season_start(9, now())`), /no season/);
   // The catalogue migration again keeps the start and the cleared test mark.
-  await db.exec(readFileSync(new URL("20261210150000_season_catalogue.sql", MIGRATIONS), "utf8"));
+  await db.exec(readFileSync(new URL("20261211100100_season_catalogue.sql", MIGRATIONS), "utf8"));
   assert.deepEqual(await one(`select test, starts_at = '2026-12-20T00:00:00Z' as moved from public.seasons where id = 1`), { test: false, moved: true });
 });
 

@@ -431,8 +431,23 @@ void TierPips(const Canvas& c, const ViewRow& row, float left, float cy, float s
 
 // The shop's tile (Shop B): its icon over its name, an upgrade's levels, its price; a shortcut's button in its corner.
 void DrawTile(const Canvas& c, const Layout& layout, const View& v, const ViewRow& row, Rect box) {
+    // A season tile's rarity (its border in its price's colour: the Season Shop Rework's quick pick) and a pinned goal's share
+    // saved (a bar along its foot).
+    std::uint32_t rarity = 0;
+    float goal = -1.0f;
+    if (v.season && row.index >= 0) {
+        const auto i = static_cast<std::size_t>(row.index);
+        if (i < v.season->rarity.size()) rarity = v.season->rarity[i];
+        if (i < v.season->goals.size()) goal = v.season->goals[i];
+    }
+    const ImU32 rarityCol = rarity != 0 ? FromArgb(0xFF000000u | rarity, kRowLine) : kRowLine;
     c.Slab(box, row.selected ? kGold : kCell, kTileSlant);
-    c.SlabFrame(box, row.selected ? kGold : kRowLine, kTileSlant, row.selected ? 2.0f : 1.0f);
+    c.SlabFrame(box, row.selected ? kGold : rarityCol, kTileSlant, row.selected || rarity != 0 ? 2.0f : 1.0f);
+    if (row.selected && rarity != 0) {
+        // On the cursor's gold slab the rarity stays as an inner line.
+        const Rect inner{box.left + 3.0f, box.top + 3.0f, box.right - 3.0f, box.bottom - 3.0f};
+        c.SlabFrame(inner, rarityCol, kTileSlant - 2.0f, 2.0f);
+    }
     const bool bought = row.detail == "BOUGHT";
     const ImU32 name = row.selected ? kInk : bought ? kMuted : row.locked ? kShort : LabelColor(row);
     const float h = box.Height(), pad = std::max(4.0f, h * 0.06f);
@@ -449,8 +464,16 @@ void DrawTile(const Canvas& c, const Layout& layout, const View& v, const ViewRo
         const float size = std::max(9.0f, layout.detailSize * 0.56f);
         const float w = c.Width(row.badge, size) + 10.0f;
         const Rect chip{box.left + kTileSlant * 0.5f + 3.0f, box.top + 4.0f, box.left + kTileSlant * 0.5f + 3.0f + w, box.top + 6.0f + size};
-        c.Fill(chip, row.badge == "NEW" ? kGold : kDust);
+        c.Fill(chip, row.badge == "NEW" ? kGold : row.badge == "GOAL" ? IM_COL32(255, 199, 77, 255) : kDust);
         c.Centred(row.badge, chip, size, kInk);
+    }
+    if (goal >= 0.0f) {
+        // The goal's bar (olive on dark), inside the tile's foot clear of the slant.
+        const float barH = std::max(4.0f, box.Height() * 0.035f);
+        const Rect bar{box.left + kTileSlant + 2.0f, box.bottom - barH - 3.0f, box.right - 6.0f, box.bottom - 3.0f};
+        c.Fill(bar, IM_COL32(58, 42, 28, 255));
+        c.Fill({bar.left, bar.top, bar.left + bar.Width() * std::clamp(goal, 0.0f, 1.0f), bar.bottom}, IM_COL32(166, 212, 111, 255));
+        box.bottom = bar.top - 1.0f;
     }
     const float nameSize = std::max(12.0f, layout.rowSize * 0.68f), small = std::max(11.0f, layout.detailSize * 0.68f);
     const float nameTop = box.top + pad * 1.6f + icon;
@@ -953,6 +976,17 @@ void DrawDescription(const Canvas& c, const Layout& layout, const View& v, const
                 c.Named(name, &look, {strip.left + 6.0f, strip.top + 3.0f, strip.right - 6.0f, strip.bottom - 3.0f}, 18.0f, kPaper, true);
                 box.top = strip.bottom + pad * 0.7f;
             }
+        }
+        // Y on a gun finish: its picture large (the player's own picture of the gun, painted as its model is), framed in its
+        // rarity.
+        if (s.tryOn && selected->namedGun.rfind("finish:", 0) == 0) {
+            const float side = std::min(box.Width(), v.compact ? 150.0f : 230.0f);
+            const Rect pic{box.left + (box.Width() - side) * 0.5f, box.top, box.left + (box.Width() + side) * 0.5f, box.top + side};
+            c.Fill(pic, kCell);
+            const std::uint32_t rarity = i < s.rarity.size() ? s.rarity[i] : 0u;
+            c.Frame(pic, rarity != 0 ? FromArgb(0xFF000000u | rarity, kGold) : kGold);
+            c.ItemPicture(selected->gameItem, selected->namedGun, pic.left + 3.0f, pic.top + 3.0f, side - 6.0f);
+            box.top = pic.bottom + pad;
         }
     }
     // A reward's or a shop item's icon, large, beside its name.
@@ -1754,16 +1788,20 @@ std::vector<Prompt> FooterPrompts(const View& v, const ViewRow* selected, bool s
     if (open && !v.chooseWord.empty()) f.choose = v.chooseWord;
     if (open && f.x.empty()) f.x = v.xWord;
     if (open && f.y.empty()) f.y = v.yWord;
-    // The SHOP's SEASON and WARDROBE rows (the Season Shop): A buys or wears, Y tries it on, X gives it to the last partner.
-    if (v.season && selected && (selected->category == "SEASON" || selected->category == "WARDROBE")) {
+    // The SHOP's SEASON, FINISHES and WARDROBE rows (the Season Shop and its rework): A buys or wears, Y tries it on, X pins the
+    // goal (inside Y's try-on: gives it to the last partner).
+    if (v.season && selected && (selected->category == "SEASON" || selected->category == "FINISHES" || selected->category == "WARDROBE")) {
         const auto i = static_cast<std::size_t>(std::max(0, selected->index));
-        const bool look = i < v.season->looks.size() && v.season->looks[i] != nullptr;
+        const bool finish = selected->namedGun.rfind("finish:", 0) == 0;
+        const bool look = (i < v.season->looks.size() && v.season->looks[i] != nullptr) || (finish && selected->category != "WARDROBE");
         const bool priced = i < v.season->prices.size() && v.season->prices[i] >= 0;
-        if (selected->category == "SEASON") {
+        if (selected->category != "WARDROBE") {
             f.choose = open && priced ? "Buy" : "";
             f.y = look ? (v.season->tryOn ? "Close" : "Try on") : "";
             const bool gift = i < v.season->gifts.size() && v.season->gifts[i];
-            f.x = gift ? v.season->give : "";
+            const bool pin = i < v.season->pins.size() && v.season->pins[i];
+            const bool pinned = i < v.season->goals.size() && v.season->goals[i] >= 0.0f;
+            f.x = v.season->tryOn ? (gift ? v.season->give : "") : pin ? (pinned ? "Unpin goal" : "Set as goal") : "";
         } else {
             f.choose = open ? (selected->detail == "WEARING" ? "Take off" : "Wear") : "";
             f.y = look && v.season->tryOn ? "Close" : look ? "Try on" : "";
@@ -3760,6 +3798,13 @@ void DrawRunEnd(const Canvas& c, const Layout& layout, const View& v, float t) {
         if (!e.parLine.empty()) c.Line(e.parLine, {px, badge.top + 80.0f, right, badge.top + 98.0f}, 14.0f, kMuted);
         // What the run paid in BOUNTY (the Season Shop), once the server took it.
         if (!e.bounty.empty() && landed) c.Line(e.bounty, {px, badge.top + 102.0f, right, badge.top + 122.0f}, 15.0f, kGreen);
+        // The SHOP's pinned goal (the Season Shop Rework's "set a goal"): its line and its bar, olive on dark.
+        if (!e.goal.empty() && landed) {
+            c.Line(e.goal, {px, badge.top + 126.0f, right, badge.top + 144.0f}, 13.0f, kDust);
+            const Rect bar{px, badge.top + 148.0f, right, badge.top + 154.0f};
+            c.Fill(bar, IM_COL32(58, 42, 28, 255));
+            c.Fill({bar.left, bar.top, bar.left + bar.Width() * std::clamp(e.goalShare, 0.0f, 1.0f), bar.bottom}, IM_COL32(166, 212, 111, 255));
+        }
         if (scale > 0.0) {
             const Rect track{left, plate.top + 206.0f, right, plate.top + 222.0f};
             c.Fill(track, kCell);
@@ -4805,7 +4850,7 @@ void DrawIntermissionPanel(const View& v, int seat) {
         // WARDROBE tabs: their BOUNTY).
         std::string money = MoneyText(v, v.money, true);
         for (const ViewRow& row : v.rows) {
-            if (v.season && row.selected && (row.category == "SEASON" || row.category == "WARDROBE"))
+            if (v.season && row.selected && (row.category == "SEASON" || row.category == "FINISHES" || row.category == "WARDROBE"))
                 money = v.season->bounty >= 0 ? rm::season::Amount(v.season->bounty) + " BOUNTY" : std::string("BOUNTY");
         }
         const float moneyWidth = c.Width(money, layout.titleSize * 0.85f) + 2.0f;

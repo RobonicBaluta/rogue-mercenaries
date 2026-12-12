@@ -60,6 +60,7 @@ add_library(rm_core STATIC
     core/common/inflate.cpp
     core/common/effects.cpp
     core/common/gun_models.cpp
+    core/common/gun_finish.cpp
     core/common/costume_looks.cpp
     core/common/music.cpp
     core/common/albums.cpp
@@ -249,6 +250,7 @@ if(RM_BUILD_TESTS)
         tests/test_named_guns.cpp
         tests/test_beside_base.cpp
         tests/test_gun_models.cpp
+        tests/test_gun_finish.cpp
         tests/test_costume_looks.cpp
         tests/test_style.cpp
         tests/test_build_weapons.cpp

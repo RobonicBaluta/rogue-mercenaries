@@ -213,6 +213,10 @@ struct RunEnd {
     std::string name;
     std::shared_ptr<const namelook::Look> look;
     std::string bounty;
+    // The SHOP's pinned goal (the Season Shop Rework's "set a goal"): its line ("GOAL: GOLD M92F  3,400,000 / 8,000,000") and
+    // the share saved, 0..1 ("" none).
+    std::string goal;
+    float goalShare = 0.0f;
 };
 
 // A SKINS tile's move (the Wesker rework canvas, 2026-11-30: "his moves under the build"): its icon, name, what it does,
@@ -572,6 +576,11 @@ struct SeasonShop {
     std::vector<bool> gifts;                                     // by item: X gives it (a set can't be given)
     bool tryOn = false;                                          // Y: the larger try-on
     std::string give;                                            // X's word on a SEASON tile ("Give to Kijuju Kid"; "" none)
+    // The Season Shop Rework (2026-12-11): by item, the tile's rarity colour (0xRRGGBB, 0 none: its border), the goal's
+    // share saved (0..1; -1 not the goal: the bar under the tile) and whether X pins it as the goal.
+    std::vector<std::uint32_t> rarity;
+    std::vector<float> goals;
+    std::vector<bool> pins;
 };
 
 // MOD SETTINGS' STEAM LINK (ScreenId::SteamLink): the link's address and its QR code, what is happening.

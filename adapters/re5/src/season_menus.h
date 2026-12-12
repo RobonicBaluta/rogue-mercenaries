@@ -5,6 +5,10 @@
 // three contracts above it), its WARDROBE tab (one of each kind worn, the same for every character), the profile card's
 // lines, the supporters in CREDITS and MOD SETTINGS' TAG and STEAM LINK rows. BOUNTY lives on the leaderboards' server
 // (server/supabase/SEASON.md); these build what the menus show from its last answer (rm/season.h).
+// The Season Shop Rework (desk card seasonal-shop, the user's answers 2026-12-11, https://claude.ai/artifact/J4p9zLjrKtm5DHpriR4p6h):
+// the gun finishes in a FINISHES tab (the Credits SHOP has its own GUNS), each tile's border in its price's rarity colour, a
+// drop's items NEW for 14 days (a later drop's locked until its day), X pins a tile as the goal (a bar under it fills as the
+// BOUNTY comes in), and X gives only inside Y's try-on. The WARDROBE wears one finish a gun.
 
 #include <algorithm>
 #include <array>
@@ -22,6 +26,11 @@ namespace rmre5::seasonmenus {
 
 inline constexpr const char* kSeasonTab = "SEASON";
 inline constexpr const char* kWardrobeTab = "WARDROBE";
+inline constexpr const char* kFinishTab = "FINISHES";
+/// The SHOP's tabs the season's rows are in.
+inline bool SeasonTab(const std::string& category) { return category == kSeasonTab || category == kFinishTab || category == kWardrobeTab; }
+/// A finish tile's picture (gunlooks: the player's own picture of the gun, painted): "finish:<item>".
+inline std::string FinishPictureKey(const std::string& item) { return "finish:" + item; }
 inline constexpr const char* kItemKey = "season/";     // a SEASON tile: "season/<item>"
 inline constexpr const char* kContractKey = "contract/";
 inline constexpr const char* kWearKey = "wear/";       // a WARDROBE row: "wear/<item>"
@@ -49,6 +58,7 @@ inline std::string ItemIcon(const rm::season::Item& item) {
         case Kind::Colour: return "flash";
         case Kind::Album: return "star";
         case Kind::Set: return "crown";
+        case Kind::Finish: return "handgun";
     }
     return "star";
 }
@@ -78,13 +88,21 @@ struct ShopInputs {
     bool tryOn = false;                        // Y's larger try-on shown
     std::string partnerName, partnerPlayer;       // X gives the cursor's item to them (qp-gift; "" no partner known)
     std::string note, noteKey;                 // the last press's outcome and the row it is about
+    std::string goal;                          // X's pinned goal (an item; "" none)
+    // Developer mode: the WARDROBE lists every gun finish, worn on this PC without buying it (the partner sees it too), so a
+    // finish can be tried in a run and online before anyone owns one.
+    bool developer = false;
+    std::vector<std::string> devFinishes;      // the ones worn so
 };
 
 struct ShopParts {
-    std::vector<nativemenu::Item> items;  // the SEASON tab, then the WARDROBE tab
+    std::vector<nativemenu::Item> items;  // the SEASON tab, the FINISHES tab, then the WARDROBE tab
     std::vector<rm::season::Look> looks;  // by item: the name wearing it (Plain: not a look)
     std::vector<std::int64_t> prices;     // by item: its price in BOUNTY (-1 none)
     std::vector<bool> gifts;              // by item: X gives it to the last partner (a set can't be given)
+    std::vector<std::uint32_t> rarity;    // by item: its border's rarity colour (0xRRGGBB; 0 none)
+    std::vector<float> goals;             // by item: the pinned goal's share saved, 0..1 (-1: not the goal)
+    std::vector<bool> pins;               // by item: X pins it as the goal
 };
 
 namespace detail {
@@ -95,21 +113,79 @@ inline std::string DaysWords(int days) {
     return days == 1 ? std::string("in 1 day") : "in " + std::to_string(days) + " days";
 }
 
+// A finish's words: "M92F", "Gold".
+inline std::string GunName(const rm::season::Catalogue& cat, const rm::season::Item& item) {
+    const rm::season::GunDef* gun = cat.FindGun(item.gun);
+    return gun != nullptr ? gun->name : item.gun;
+}
+
+inline bool Has(const std::vector<std::string>& list, const std::string& id) { return std::find(list.begin(), list.end(), id) != list.end(); }
+
 }  // namespace detail
 
-/// The SEASON tab's rows (this week's contracts, then every item on sale) and the WARDROBE tab's (what is owned, a row
-/// each, its slot's item marked WEARING). With no season known: one row saying why.
+/// The SEASON tab's rows (this week's contracts, then every item on sale but the gun finishes), the FINISHES tab's (the gun
+/// finishes on sale, a later drop's locked until its day) and the WARDROBE tab's (what is owned, a row each, its slot's item
+/// marked WEARING; one finish a gun). With no season known: one row saying why (and, in developer mode, the finishes to wear).
 inline ShopParts SeasonShopItems(const ShopInputs& in, const TextFn& plain = Same) {
     using rm::season::Kind;
     ShopParts parts;
-    const auto push = [&](nativemenu::Item item, rm::season::Look look = {}, std::int64_t price = -1, bool gift = false) {
+    struct Extra {
+        rm::season::Look look;
+        std::int64_t price = -1;
+        bool gift = false;
+        std::uint32_t rarity = 0;
+        float goal = -1.0f;
+        bool pin = false;
+    };
+    const auto push = [&](nativemenu::Item item, Extra extra = {}) {
         parts.items.push_back(std::move(item));
-        parts.looks.push_back(std::move(look));
-        parts.prices.push_back(price);
-        parts.gifts.push_back(gift);
+        parts.looks.push_back(std::move(extra.look));
+        parts.prices.push_back(extra.price);
+        parts.gifts.push_back(extra.gift);
+        parts.rarity.push_back(extra.rarity);
+        parts.goals.push_back(extra.goal);
+        parts.pins.push_back(extra.pin);
     };
     const rm::season::State* s = in.state;
-    if (in.catalogue == nullptr || s == nullptr || !s->in_season) {
+    const bool inSeason = in.catalogue != nullptr && s != nullptr && s->in_season;
+    // The WARDROBE's gun finishes: the owned ones, and every one in developer mode (worn on this PC alone).
+    const auto finishRows = [&](const rm::season::Catalogue& cat) {
+        bool any = false;
+        for (const rm::season::GunDef& gun : cat.guns) {
+            for (const rm::season::Item& it : cat.items) {
+                if (it.kind != Kind::Finish || it.gun != gun.id) continue;
+                const bool owned = inSeason && s->Owns(it.id);
+                if (!owned && !in.developer) continue;
+                any = true;
+                const bool dev = !owned;
+                const bool wearing = dev ? detail::Has(in.devFinishes, it.id) : detail::Has(s->look.finishes, it.id) || detail::Has(in.devFinishes, it.id);
+                const std::string key = kWearKey + it.id;
+                nativemenu::Item item;
+                item.key = key;
+                item.category = kWardrobeTab;
+                item.label = namelook::Caps(plain(it.name));
+                item.icon = ItemIcon(it);
+                item.gameItem = gun.item;
+                item.namedGun = FinishPictureKey(it.id);
+                item.detail = wearing ? "WEARING" : dev ? "DEV" : namelook::Caps(plain(gun.name));
+                std::string via;
+                if (owned) {
+                    for (const rm::season::Owned& o : s->owned)
+                        if (o.item == it.id) via = o.via;
+                }
+                const std::string noteLine = in.noteKey == key && !in.note.empty() ? in.note + "\n" : std::string();
+                item.help = noteLine + "GUN FINISH: your " + plain(gun.name) + " in " + plain(cat.FindFinish(it.finish) ? cat.FindFinish(it.finish)->name : it.finish) +
+                            (via == "gift" ? ", a gift." : via == "earned" ? ", earned." : ".") +
+                            (wearing ? "\nWearing it: press to take it off (the " + plain(gun.name) + "'s own look again)."
+                                     : "\nPress to wear it, in place of the " + plain(gun.name) + "'s finish worn now.") +
+                            "\nIn your runs from the next arena; your online partner sees it too.";
+                if (dev) item.help += "\nDEVELOPER MODE: worn on this PC without buying it.";
+                push(std::move(item));
+            }
+        }
+        return any;
+    };
+    if (!inSeason) {
         nativemenu::Item item;
         item.key = "season/none";
         item.category = kSeasonTab;
@@ -126,6 +202,7 @@ inline ShopParts SeasonShopItems(const ShopInputs& in, const TextFn& plain = Sam
             item.help = "The next season's shop opens when it starts.\nYour LIFETIME BOUNTY: " + BountyText(s->lifetime) + ".";
         }
         push(std::move(item));
+        if (in.catalogue != nullptr && in.developer) finishRows(*in.catalogue);
         return parts;
     }
     const rm::season::Catalogue& cat = *in.catalogue;
@@ -135,7 +212,7 @@ inline ShopParts SeasonShopItems(const ShopInputs& in, const TextFn& plain = Sam
                                (s->held > 0 ? " " + BountyText(s->held) + " waits for a review." : std::string()) + stale;
     const auto noteFor = [&](const std::string& key) { return in.noteKey == key && !in.note.empty() ? in.note + "\n" : std::string(); };
 
-    // This week's contracts (src-contracts: "use"): three goals, the same for everyone.
+    // This week's contracts (src-contracts: "use"): three goals, the same for everyone; easy, medium and hard.
     const std::string weekEnds = detail::DaysWords(rm::season::DaysLeft(s->week_ends, in.now));
     for (const rm::season::Goal& goal : s->goals) {
         nativemenu::Item item;
@@ -146,29 +223,46 @@ inline ShopParts SeasonShopItems(const ShopInputs& in, const TextFn& plain = Sam
         item.detail = goal.done ? "DONE" : rm::season::Amount(std::min(goal.progress, goal.target), true) + " / " + rm::season::Amount(goal.target, true);
         item.locked = true;
         item.color = goal.done ? 0xFFA6D46Fu : 0u;
-        item.help = "This week's contract: " + plain(goal.text) + ".\nIt pays " + BountyText(goal.reward) + " once" +
-                    (goal.done ? ": done, paid." : ", the moment a run meets it.") +
+        item.help = "This week's " + (goal.tier.empty() ? std::string() : goal.tier + " ") + "contract: " + plain(goal.text) + ".\nIt pays " +
+                    BountyText(goal.reward) + " once" + (goal.done ? ": done, paid." : ", the moment a run meets it.") +
                     (weekEnds.empty() ? std::string() : "\nNew contracts " + weekEnds + ".");
         push(std::move(item));
     }
 
-    // Every item on sale, in the server's order (layout "catalogue": the whole season's shop at once).
+    // Every item on sale, in the server's order (layout "catalogue": the whole season's shop at once); the gun finishes in
+    // their own tab.
     for (const rm::season::ShopRow& row : s->shop) {
         const rm::season::Item* it = cat.Find(row.item);
         if (it == nullptr) continue;  // a newer catalogue's item this install can't draw
+        const bool finish = it->kind == Kind::Finish;
         const std::string key = kItemKey + row.item;
         const bool owned = s->Owns(row.item);
+        const bool soon = !rm::season::OnSale(row.from, in.now);
+        const bool isGoal = !in.goal.empty() && in.goal == row.item && !owned;
         nativemenu::Item item;
         item.key = key;
-        item.category = kSeasonTab;
+        item.category = finish ? kFinishTab : kSeasonTab;
         item.label = namelook::Caps(plain(it->name));
         item.icon = ItemIcon(*it);
         item.color = ItemColour(*it);
-        item.detail = owned ? "OWNED" : rm::season::Amount(row.price, true);
-        item.locked = owned || row.price > s->balance;
+        item.detail = owned ? "OWNED" : soon ? "FROM " + rm::season::DayMonth(row.from) : rm::season::Amount(row.price, true);
+        item.locked = owned || soon || row.price > s->balance;
+        item.badge = isGoal ? "GOAL" : rm::season::IsNew(row.from, in.now) ? "NEW" : "";
         std::string help = noteFor(key);
-        help += std::string(rm::season::KindLabel(it->kind)) + (it->about.empty() ? std::string(".") : ": " + plain(it->about));
+        if (finish) {
+            const rm::season::FinishDef* look = cat.FindFinish(it->finish);
+            const std::string gun = detail::GunName(cat, *it);
+            item.gameItem = cat.FindGun(it->gun) ? cat.FindGun(it->gun)->item : 0;
+            item.namedGun = FinishPictureKey(row.item);
+            item.color = look != nullptr ? 0xFF000000u | look->menu : 0u;
+            help += "GUN FINISH: your " + plain(gun) + " in " + plain(look != nullptr ? look->name : it->finish) +
+                    ", in your runs, made from your own game's gun. Your online partner sees it too.\nOne finish a gun: wear it from the WARDROBE.";
+        } else {
+            help += std::string(rm::season::KindLabel(it->kind)) + (it->about.empty() ? std::string(".") : ": " + plain(it->about));
+        }
         if (it->kind == Kind::Title) help += "\n\"" + plain(it->text) + "\" under your name.";
+        if (soon) help += "\nOn sale from " + rm::season::DayMonth(row.from) + ": the season's next drop.";
+        else if (rm::season::IsNew(row.from, in.now)) help += "\nNEW: this drop came out on " + rm::season::DayMonth(row.from) + ".";
         help += "\n" + season + ". Its items never come back once it ends.";
         if (owned) {
             help += it->kind == Kind::Set ? "\nYours: its pieces are in the WARDROBE." : "\nYours: wear it from the WARDROBE.";
@@ -176,18 +270,28 @@ inline ShopParts SeasonShopItems(const ShopInputs& in, const TextFn& plain = Sam
             help += "\n" + wallet;
             if (row.price > s->balance) help += "\nShort by " + BountyText(row.price - s->balance) + ".";
             if (!s->linked) help += "\nBuying needs your Steam account linked (MOD SETTINGS).";
+            help += isGoal ? "\nYour goal: X unpins it." : "\nX: set it as your goal (a bar fills after each run).";
         }
-        const bool gift = !in.partnerPlayer.empty() && it->kind != Kind::Set;
-        help += gift ? "\nX: give it to " + plain(in.partnerName) + " (your last partner)." : std::string();
+        const bool gift = !in.partnerPlayer.empty() && it->kind != Kind::Set && !soon;
+        help += gift ? "\nY, then X: give it to " + plain(in.partnerName) + " (your last partner)." : std::string();
         item.help = std::move(help);
-        // The try-on: the look worn, what Y tried on over it, then this item.
-        rm::season::Look look = s->look;
-        for (const std::string& tried : {in.tried.plate, in.tried.title, in.tried.badge, in.tried.colour})
-            if (!tried.empty()) look = namelook::Wearing(cat, look, tried);
-        push(std::move(item), namelook::Wearing(cat, look, row.item), owned ? -1 : row.price, gift);
+        Extra extra;
+        extra.price = owned ? -1 : row.price;
+        extra.gift = gift;
+        extra.rarity = rm::season::RarityColour(row.price);
+        extra.pin = !owned && row.price > 0;
+        if (isGoal) extra.goal = row.price > 0 ? static_cast<float>(std::clamp(static_cast<double>(s->balance) / static_cast<double>(row.price), 0.0, 1.0)) : 1.0f;
+        if (!finish) {
+            // The try-on: the look worn, what Y tried on over it, then this item.
+            rm::season::Look look = s->look;
+            for (const std::string& tried : {in.tried.plate, in.tried.title, in.tried.badge, in.tried.colour})
+                if (!tried.empty()) look = namelook::Wearing(cat, look, tried);
+            extra.look = namelook::Wearing(cat, look, row.item);
+        }
+        push(std::move(item), std::move(extra));
     }
 
-    // The WARDROBE: what the wallet owns, by slot (one of each worn, the same for every character).
+    // The WARDROBE: what the wallet owns, by slot (one of each worn, the same for every character), then the gun finishes.
     bool any = false;
     for (const Kind slot : {Kind::Plate, Kind::Title, Kind::Badge, Kind::Colour}) {
         for (const rm::season::Owned& o : s->owned) {
@@ -214,9 +318,12 @@ inline ShopParts SeasonShopItems(const ShopInputs& in, const TextFn& plain = Sam
                         "\nEveryone sees it: the boards, the lobby, Browse Hosts,\nyour partner's HUD and the run's end.";
             rm::season::Look look = s->look;
             if (!wearing) look = namelook::Wearing(cat, look, o.item);
-            push(std::move(item), look);
+            Extra extra;
+            extra.look = std::move(look);
+            push(std::move(item), std::move(extra));
         }
     }
+    any = finishRows(cat) || any;
     if (!any) {
         nativemenu::Item item;
         item.key = "wear/none";
@@ -224,8 +331,10 @@ inline ShopParts SeasonShopItems(const ShopInputs& in, const TextFn& plain = Sam
         item.label = "NOTHING YET";
         item.icon = "person";
         item.locked = true;
-        item.help = "What you buy in the SEASON tab is kept here, a row each.\nWear one plate, title, badge and name colour:\nthe same for every character.";
-        push(std::move(item), s->look);
+        item.help = "What you buy in the SEASON and FINISHES tabs is kept here, a row each.\nWear one plate, title, badge and name colour,\nthe same for every character, and one finish a gun.";
+        Extra extra;
+        extra.look = s->look;
+        push(std::move(item), std::move(extra));
     }
     return parts;
 }

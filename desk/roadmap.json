@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-12T01:11:02+01:00",
+ "updated": "2026-12-12T01:28:44+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -7536,7 +7536,7 @@
    "rank": 47,
    "stage": "building",
    "created": "2026-12-11T09:33:26+01:00",
-   "updated": "2026-12-11T10:24:09+01:00",
+   "updated": "2026-12-12T01:28:44+01:00",
    "history": [
     {
      "at": "2026-12-11T09:33:26+01:00",
@@ -7579,9 +7579,15 @@
      "by": "claude",
      "stage": "building",
      "text": "Server side done and tested (steep prices, tiered contracts, finish items per gun, two drops, the earned Uroboros M92F, Winter missions x4; Node 91/91, SQL 13/13); now the game: each gun's finish recoloured from your own game files, worn by you and seen by your partner, and the shop's GUNS tab"
+    },
+    {
+     "at": "2026-12-12T01:28:44+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "The game side is built and its tests pass: the FINISHES tab with rarity borders, NEW drops, February's drop locked, X pins a goal (its bar on the tile and the run's end), the WARDROBE wears one finish a gun, developer mode wears any finish on this PC; each finish painted from your own uWpNN.arc and put on your gun and your partner's copy (the lobby wire's f=). Now: a second read of the diff, then the gate, then installing"
     }
    ],
-   "progress": "Server side done and tested (steep prices, tiered contracts, finish items per gun, two drops, the earned Uroboros M92F, Winter missions x4; Node 91/91, SQL 13/13); now the game: each gun's finish recoloured from your own game files, worn by you and seen by your partner, and the shop's GUNS tab",
+   "progress": "The game side is built and its tests pass: the FINISHES tab with rarity borders, NEW drops, February's drop locked, X pins a goal (its bar on the tile and the run's end), the WARDROBE wears one finish a gun, developer mode wears any finish on this PC; each finish painted from your own uWpNN.arc and put on your gun and your partner's copy (the lobby wire's f=). Now: a second read of the diff, then the gate, then installing",
    "workshop": {
     "url": "https://claude.ai/artifact/J4p9zLjrKtm5DHpriR4p6h",
     "title": "Season Shop Rework"

@@ -195,14 +195,31 @@ Rgba ApplyTint(const Tint& tint, Rgba c) {
     return {out[0], out[1], out[2], c.a};
 }
 
+std::array<Rgba, 2> BlockEnds(const std::uint8_t* colour) { return {Expand565(Read16(colour)), Expand565(Read16(colour + 2))}; }
+
+bool FourColours(const std::uint8_t* colour, bool dxt1) { return !dxt1 || Read16(colour) > Read16(colour + 2); }
+
+std::array<std::uint8_t, 8> EncodeColour(const Texels& texels) {
+    Texels opaque = texels;
+    for (Rgba& t : opaque) t.a = 255;
+    const auto block = EncodeDxt5(opaque);
+    std::array<std::uint8_t, 8> out{};
+    std::copy(block.begin() + 8, block.end(), out.begin());
+    return out;
+}
+
 void TintColourBlock(std::uint8_t* colour, bool dxt1, const Tint& tint) {
-    const std::uint16_t c0 = Read16(colour), c1 = Read16(colour + 2);
+    const auto ends = BlockEnds(colour);
+    SetBlockEnds(colour, dxt1, ApplyTint(tint, ends[0]), ApplyTint(tint, ends[1]));
+}
+
+void SetBlockEnds(std::uint8_t* colour, bool dxt1, Rgba first, Rgba second) {
     std::uint32_t indices = Read32(colour + 4);
     // DXT5's colour part has four colours whatever their order; it is kept with the first greater,
     // so a reader that went by the order would agree.
-    const bool four = !dxt1 || c0 > c1;
-    std::uint16_t n0 = Pack565(ApplyTint(tint, Expand565(c0)));
-    std::uint16_t n1 = Pack565(ApplyTint(tint, Expand565(c1)));
+    const bool four = FourColours(colour, dxt1);
+    std::uint16_t n0 = Pack565(first);
+    std::uint16_t n1 = Pack565(second);
     if (four) {
         if (n0 < n1) {
             std::swap(n0, n1);

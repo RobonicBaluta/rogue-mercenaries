@@ -9,6 +9,7 @@
 // without a clash (a mod's textures often keep the game's names: the M1911 Silenced's wp1100_BM).
 
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -44,11 +45,16 @@ struct BesideArchive {
     int textures_kept = 0;     // the others, left as they are (another archive's, the base gun's)
 };
 
+/// A texture's bytes changed as they are copied (a season finish paints the gun's: rm/gun_finish.h), by its path in the
+/// source archive; a line for the log when it says something ("" nothing).
+using TextureEdit = std::function<std::string(std::string_view path, Bytes& texture)>;
+
 /// The unique's archive from its weapon mod's archive (its bytes): the model at `base_model_path` (any case), its textures
-/// that the archive holds (any case) renamed under BesideFolder(named_id). One line per step in `log`; nullopt when the
-/// archive holds no such model, it is no model this reads, or a renamed path would not fit its 64-byte field.
+/// that the archive holds (any case) renamed under BesideFolder(named_id), each through `edit` when given. One line per step
+/// in `log`; nullopt when the archive holds no such model, it is no model this reads, or a renamed path would not fit its
+/// 64-byte field.
 std::optional<BesideArchive> BuildBesideArchive(const Bytes& mod_archive, std::string_view base_model_path, std::string_view named_id,
-                                                std::vector<std::string>* log);
+                                                std::vector<std::string>* log, const TextureEdit& edit = {});
 
 /// The texture paths a model names (its 64-byte fields, in order); empty when it is no model this reads.
 std::vector<std::string> ModelTextures(const Bytes& model);

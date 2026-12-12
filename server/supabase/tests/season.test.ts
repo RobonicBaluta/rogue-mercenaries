@@ -3,9 +3,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  checkAuthBody, contractRef, CROCKFORD, currentSeason, drawContracts, findTag, fnv1a32, functionUrl, grouped, isFirstDaily,
-  isoWeek, makeLinkCode, makeTag, normalTag, parseKofi, payFor, pointsOf, progressOf, returnTo, sameSecret, type Season,
-  STEAM_OPENID, steamLoginUrl, steamReturn, steamSaysValid, TAG, tierOf, walletOf, weekBounds, type WeekRun,
+  checkAuthBody, contractRef, CROCKFORD, currentSeason, drawContracts, earnedBy, findTag, fnv1a32, functionUrl, type Goal, grouped,
+  isFirstDaily, isoWeek, makeLinkCode, makeTag, normalTag, parseKofi, payFor, pointsOf, progressOf, returnTo, sameSecret,
+  type Season, shownFinishes, STEAM_OPENID, steamLoginUrl, steamReturn, steamSaysValid, TAG, tierOf, walletOf, weekBounds,
+  type WeekRun,
 } from "../functions/_shared/season.ts";
 import { CATALOGUE, CONTRACTS, RULES, TIERS } from "../functions/_shared/season_data.ts";
 import { BASE, KOFI, kofiBody, LINK, STEAM_ID, steamBack } from "./support/season_fixtures.ts";
@@ -19,11 +20,32 @@ test("season_data.ts matches configs/season.json (run scripts/season_sync.py aft
   assert.deepEqual({ ...RULES }, cfg.rules);
   assert.deepEqual(TIERS.map((t) => [t.id, t.eur]), cfg.tiers.map((t: any) => [t.id, t.eur]));
   assert.deepEqual(CATALOGUE.map((c) => c.item), cfg.items.map((i: any) => i.id));
-  assert.equal(CONTRACTS.reward, cfg.contracts.reward);
+  assert.deepEqual(CONTRACTS.tiers.map((t) => [t.slot, t.id, t.reward, t.goals.length]),
+    cfg.contracts.tiers.map((t: any) => [t.slot, t.id, t.reward, t.goals.length]));
   const summit = CATALOGUE.find((c) => c.kind === "set")!;
-  assert.equal(summit.price, 15000000);
+  assert.equal(summit.price, 100000000);
   for (const g of summit.grants) assert.equal(CATALOGUE.find((c) => c.item === g)!.hidden, true);
   for (const c of CATALOGUE) assert.equal(c.hidden, c.price === null);
+  for (const c of CATALOGUE) assert.equal(c.kind === "finish", c.gun !== null && c.finish !== null);
+});
+
+test("the steep ladder (the Season Shop Rework, 2026-12-11)", () => {
+  const price = (kind: string) => [...new Set(CATALOGUE.filter((c) => c.kind === kind && !c.hidden && c.item !== "w1-plate-shimmer").map((c) => c.price))];
+  assert.deepEqual(price("badge"), [600000]);
+  assert.deepEqual(price("colour"), [1200000]);
+  assert.deepEqual(price("title"), [2500000]);
+  assert.deepEqual(price("plate"), [6000000]);
+  assert.equal(CATALOGUE.find((c) => c.item === "w1-plate-shimmer")!.price, 25000000);
+  for (const c of CATALOGUE.filter((c) => c.kind === "finish" && !c.hidden)) assert.equal(c.price, c.finish === "gold" ? 32000000 : 8000000);
+  // The two drops: the M92F and the knife on day one, the L.Hawk and the AK-74 from 1 February.
+  const from = (gun: string) => [...new Set(CATALOGUE.filter((c) => c.gun === gun && !c.hidden).map((c) => c.from))];
+  assert.deepEqual(from("m92f"), ["2026-12-11T00:00:00Z"]);
+  assert.deepEqual(from("knife"), ["2026-12-11T00:00:00Z"]);
+  assert.deepEqual(from("lhawk"), ["2027-02-01T00:00:00Z"]);
+  assert.deepEqual(from("ak74"), ["2027-02-01T00:00:00Z"]);
+  const uro = CATALOGUE.find((c) => c.item === "w1-fin-m92f-uroboros")!;
+  assert.equal(uro.hidden, true);
+  assert.deepEqual(uro.earn, { boss: "Volcano", ascension: 10 });
 });
 
 // ---- tags and wallets ---------------------------------------------------------------------------------------------
@@ -170,29 +192,40 @@ test("FNV-1a 32: the reference values", () => {
   assert.equal(fnv1a32("3:2026-W50"), 548045259);
 });
 
-test("the week's draw is pinned (every server and test agrees)", () => {
-  const ids = (w: string) => drawContracts(w).map((g) => `${g.kind}:${g.id}`);
-  assert.deepEqual(ids("2026-W50"), ["arenas_as:barry", "boss:Furnace Facility", "online:online"]);
-  assert.deepEqual(ids("2026-W53"), ["arenas_as:wesker", "boss:Experimental Facility (Campaign)", "style:style"]);
-  assert.deepEqual(ids("2027-W01"), ["arenas_as:hunk", "finish:marathon", "style:style"]);
-  assert.deepEqual(ids("2027-W09"), ["arenas_as:jill", "finish:short", "daily:daily"]);
-  const w50 = drawContracts("2026-W50");
-  assert.deepEqual(w50.map((g) => [g.slot, g.text, g.target, g.reward]), [
-    [1, "Clear 12 arenas as Barry", 12, 500000],
-    [2, "Beat Uroboros", 1, 500000],
-    [3, "Clear 6 arenas online", 6, 500000],
+test("the week's draw is pinned (every server and test agrees): easy 250,000, medium 750,000, hard 2,000,000", () => {
+  const ids = (w: string) => drawContracts(w).map((g) => `${g.tier}:${g.kind}:${g.id}`);
+  assert.deepEqual(ids("2026-W50"), ["easy:online:online", "medium:boss:Monarch Room", "hard:boss:Volcano"]);
+  assert.deepEqual(ids("2026-W51"), ["easy:daily:daily", "medium:boss:Bridge Deck", "hard:finish:marathon"]);
+  assert.deepEqual(ids("2026-W53"), ["easy:arenas_as:barry", "medium:finish:long", "hard:online:online"]);
+  assert.deepEqual(ids("2027-W09"), ["easy:arenas_as:piers", "medium:finish:long", "hard:finish:marathon"]);
+  assert.deepEqual(drawContracts("2026-W51").map((g) => [g.slot, g.text, g.target, g.reward, g.ascension]), [
+    [1, "Score 50,000 in a daily", 50000, 250000, 0],
+    [2, "Beat Uroboros Aheri", 1, 750000, 0],
+    [3, "Finish a Marathon at Ascension 5", 1, 2000000, 5],
   ]);
-  assert.equal(drawContracts("2027-W09")[2].text, "Score 50,000 in a daily");
-  assert.equal(drawContracts("2027-W01")[1].text, "Finish a Marathon run");
+  assert.equal(drawContracts("2026-W53")[0].text, "Clear 12 arenas as Barry");
+  assert.equal(drawContracts("2026-W53")[2].text, "Clear 20 arenas online");
+  // No goal a Short run meets by itself: the arena-4 bosses and the Short length are in no pool.
+  for (const tier of CONTRACTS.tiers) {
+    for (const g of tier.goals) {
+      assert.notEqual(g.map, "Furnace Facility");
+      assert.notEqual(g.map, "Mining Area");
+      assert.notEqual(g.map, "Experimental Facility (Campaign)");
+      assert.notEqual(g.length, "short");
+    }
+  }
   assert.equal(contractRef("2026-W50", 2, "s:76561198000000001"), "contract:2026-W50:2:s:76561198000000001");
 });
 
 function run(over: Partial<WeekRun> = {}): WeekRun {
-  return { board: "runs", character: "chris", length: "short", online: false, completed: false, arenas_cleared: 0, total: 0, arenas: [], ...over };
+  return {
+    board: "runs", character: "chris", length: "short", online: false, completed: false, arenas_cleared: 0, total: 0, ascension: 0,
+    arenas: [], ...over,
+  };
 }
 
 test("contract progress from the week's runs", () => {
-  const goal = (kind: any, id: string, target: number) => ({ slot: 1 as const, kind, id, text: "", target, reward: 500000 });
+  const goal = (kind: any, id: string, target: number, ascension = 0): Goal => ({ slot: 1, tier: "easy", kind, id, text: "", target, reward: 250000, ascension });
   const arenas = goal("arenas_as", "barry", 12);
   assert.equal(progressOf(arenas, [run({ character: "barry", arenas_cleared: 5 }), run({ character: "chris", arenas_cleared: 9 })]), 5);
   assert.equal(progressOf(arenas, [run({ character: "barry", arenas_cleared: 8 }), run({ character: "barry", arenas_cleared: 8 })]), 12);
@@ -207,11 +240,39 @@ test("contract progress from the week's runs", () => {
   const finish = goal("finish", "marathon", 1);
   assert.equal(progressOf(finish, [run({ length: "marathon", completed: false }), run({ length: "long", completed: true })]), 0);
   assert.equal(progressOf(finish, [run({ length: "marathon", completed: true })]), 1);
+  const hard = goal("finish", "marathon", 1, 5);
+  assert.equal(progressOf(hard, [run({ length: "marathon", completed: true, ascension: 4 })]), 0);
+  assert.equal(progressOf(hard, [run({ length: "marathon", completed: true, ascension: null })]), 0);
+  assert.equal(progressOf(hard, [run({ length: "marathon", completed: true, ascension: 5 })]), 1);
+  assert.equal(progressOf(hard, [run({ length: "marathon", completed: false, ascension: 9 })]), 0);
   const daily = goal("daily", "daily", 50000);
   assert.equal(progressOf(daily, [run({ board: "daily", total: 49999 }), run({ board: "runs", total: 90000 })]), 49999);
   assert.equal(progressOf(daily, [run({ board: "daily", total: 50000 })]), 50000);
   const style = goal("style", "style", 20000);
   assert.equal(progressOf(style, [run({ board: "style", total: 25000 })]), 20000);
+});
+
+test("a run earns the Uroboros M92F: Uroboros Wesker's arena cleared at Ascension 10 or higher", () => {
+  const volcano = (cleared: boolean, boss = true) => ({ n: 12, map: "Volcano", boss, cleared });
+  const ids = (r: { arenas?: unknown; ascension?: unknown }) => earnedBy(r, 1).map((c) => c.item);
+  assert.deepEqual(ids({ arenas: [volcano(true)], ascension: 10 }), ["w1-fin-m92f-uroboros"]);
+  assert.deepEqual(ids({ arenas: [volcano(true)], ascension: 15 }), ["w1-fin-m92f-uroboros"]);
+  assert.deepEqual(ids({ arenas: [volcano(true)], ascension: 9 }), []);
+  assert.deepEqual(ids({ arenas: [volcano(true)] }), []);
+  assert.deepEqual(ids({ arenas: [volcano(false)], ascension: 12 }), []);
+  assert.deepEqual(ids({ arenas: [volcano(true, false)], ascension: 12 }), []);
+  assert.deepEqual(ids({ arenas: "no", ascension: 12 }), []);
+  assert.deepEqual(earnedBy({ arenas: [volcano(true)], ascension: 10 }, 2), []); // another season's item
+});
+
+test("a look's finishes as shown: owned items on known-looking guns only", () => {
+  const have = new Set(["w1-fin-m92f-gold", "w1-fin-knife-chrome"]);
+  assert.deepEqual(shownFinishes({ m92f: "w1-fin-m92f-gold", knife: "w1-fin-knife-chrome", ak74: "w1-fin-ak74-gold" }, have),
+    { m92f: "w1-fin-m92f-gold", knife: "w1-fin-knife-chrome" });
+  assert.deepEqual(shownFinishes({ "M92F!": "w1-fin-m92f-gold" }, have), {});
+  assert.deepEqual(shownFinishes(null, have), {});
+  assert.deepEqual(shownFinishes(["w1-fin-m92f-gold"], have), {});
+  assert.deepEqual(shownFinishes({ m92f: 7 }, have), {});
 });
 
 // ---- supporters ---------------------------------------------------------------------------------------------------

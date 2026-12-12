@@ -152,7 +152,7 @@ TEST_CASE("Achievements menu: rarity once ten players count, the event's mission
     const auto* kills = Tile(items, "achm/ev-kills");
     REQUIRE(kills);
     CHECK(kills->detail == "1,200 / 2,000");
-    CHECK(kills->level == "+150,000 BOUNTY");
+    CHECK(kills->level == "+600,000 BOUNTY");  // the Season Shop Rework's Winter missions, four times their first pay
     CHECK(kills->tint == achmenus::kDark);
     CHECK_FALSE(kills->cast);
     CHECK(Tile(items, "achm/ev-boss")->detail == "DONE");

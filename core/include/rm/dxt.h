@@ -43,6 +43,18 @@ Rgba ApplyTint(const Tint& tint, Rgba c);
 /// its colours and indices swap when the tint would reverse their order.
 void TintColourBlock(std::uint8_t* colour, bool dxt1, const Tint& tint);
 
+/// A colour block's two colours (8 bytes: a DXT1 block, or the second half of a DXT5 one), 8 bits a channel, opaque.
+std::array<Rgba, 2> BlockEnds(const std::uint8_t* colour);
+/// The block's two colours set to `first` and `second` (its indices stay, so its texels follow them). A DXT1 block keeps its
+/// kind (four colours, or three and transparent): the colours and indices swap when the new ones would reverse their order;
+/// two equal colours of a four-colour block leave every texel the first (never index 3, transparent in the other kind).
+void SetBlockEnds(std::uint8_t* colour, bool dxt1, Rgba first, Rgba second);
+/// Whether a colour block draws four colours (a DXT5 one always; a DXT1 one when its first colour is greater).
+bool FourColours(const std::uint8_t* colour, bool dxt1);
+/// The colour half of a block for 16 opaque texels (DXT5's colour encoding: the ends along their main direction, the first
+/// greater, so a DXT1 reader draws four colours too). 8 bytes.
+std::array<std::uint8_t, 8> EncodeColour(const Texels& texels);
+
 /// A picture over a DXT5 region: `width` x `height` texels, straight alpha, row by row.
 struct Overlay {
     std::vector<Rgba> pixels;

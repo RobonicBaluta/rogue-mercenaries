@@ -63,6 +63,13 @@ struct SeasonClient {
     std::string partnerPlayer, partnerName;  // their leaderboards id (the look's "i="), never their tag
     // This player's own look, resolved (the state's look with its supporter tier).
     std::shared_ptr<const namelook::Look> own;
+    // The Season Shop Rework (desk card seasonal-shop, 2026-12-11): X's pinned goal (an item; "" none; <data>\season_goal.txt),
+    // developer mode's gun finishes (worn on this PC without buying them, the partner sees them too;
+    // <data>\season_dev_finishes.txt) and the partner's look as their wire says it (this catalogue's, one finish a gun).
+    std::string goal;
+    std::vector<std::string> devFinishes;
+    std::filesystem::path goalFile, devFile;
+    rm::season::Look partnerLook;
 };
 SeasonClient g_season;
 
@@ -95,6 +102,67 @@ void SeasonResolveOwn() {
     if (!g_boards.who.id.empty()) g_season.looks[g_boards.who.id] = g_season.own;
 }
 
+bool SeasonDeveloper() { return g && g->settings.developerMode; }
+
+// A list of ids, one a line (the goal, developer mode's finishes).
+std::vector<std::string> ReadSeasonLines(const std::filesystem::path& file) {
+    std::vector<std::string> out;
+    std::string text;
+    if (!ReadText(file, text)) return out;
+    std::size_t at = 0;
+    while (at < text.size()) {
+        std::size_t end = text.find('\n', at);
+        if (end == std::string::npos) end = text.size();
+        std::string line = text.substr(at, end - at);
+        while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
+        if (!line.empty() && line.size() <= 40) out.push_back(line);
+        at = end + 1;
+    }
+    return out;
+}
+
+void WriteSeasonLines(const std::filesystem::path& file, const std::vector<std::string>& lines) {
+    std::error_code ec;
+    std::filesystem::create_directories(file.parent_path(), ec);
+    std::ofstream out(file, std::ios::binary | std::ios::trunc);
+    for (const std::string& line : lines) out << line << "\n";
+}
+
+void SaveSeasonGoal() { WriteSeasonLines(g_season.goalFile, g_season.goal.empty() ? std::vector<std::string>{} : std::vector<std::string>{g_season.goal}); }
+
+// The look this player wears now: the state's (in a season) with its tier, developer mode's finishes over its own; only what
+// the catalogue knows, one finish a gun.
+rm::season::Look SeasonWornLook() {
+    rm::season::Look look;
+    if (g_season.state && g_season.state->in_season) {
+        look = g_season.state->look;
+        look.tier = g_season.state->tier;
+    }
+    if (!g_season.catalogue) return look;
+    if (SeasonDeveloper()) {
+        for (const std::string& f : g_season.devFinishes) look = namelook::Wearing(*g_season.catalogue, look, f);
+    }
+    look.finishes = rm::season::Known(*g_season.catalogue, look).finishes;
+    return look;
+}
+
+// The gun finishes this player (or the online partner, as their wire says) wears now, for the guns' models (mod.cpp:
+// UpdateModRedirects builds and loads them, DriveFinishModels puts them on).
+std::vector<FinishWorn> SeasonFinishesWorn(bool partner) {
+    std::vector<FinishWorn> out;
+    if (!g_season.catalogue) return out;
+    const rm::season::Catalogue& cat = *g_season.catalogue;
+    const std::vector<std::string> finishes = partner ? g_season.partnerLook.finishes : SeasonWornLook().finishes;
+    for (const std::string& f : finishes) {
+        const rm::season::Item* item = cat.Find(f);
+        const rm::season::GunDef* gun = item != nullptr && item->kind == rm::season::Kind::Finish ? cat.FindGun(item->gun) : nullptr;
+        const auto paint = rm::season::FinishPaint(cat, f);
+        if (gun == nullptr || !paint) continue;
+        out.push_back(FinishWorn{gun->id, gun->model, gun->item, f, item->finish, *paint});
+    }
+    return out;
+}
+
 // Once at the start: the catalogue and the last state seen.
 void LoadSeason(const Paths& paths) {
     std::string text;
@@ -119,6 +187,25 @@ void LoadSeason(const Paths& paths) {
         }
     }
     SeasonResolveOwn();
+    // The goal and developer mode's finishes (kept between sessions).
+    g_season.goalFile = paths.dataDir / L"season_goal.txt";
+    g_season.devFile = paths.dataDir / L"season_dev_finishes.txt";
+    if (const auto goal = ReadSeasonLines(g_season.goalFile); !goal.empty()) g_season.goal = goal.front();
+    g_season.devFinishes = ReadSeasonLines(g_season.devFile);
+    // The SHOP's finish tiles: the player's own picture of each gun, painted.
+    if (g_season.catalogue) {
+        std::map<std::string, gunlooks::FinishPicture> pictures;
+        for (const rm::season::Item& it : g_season.catalogue->items) {
+            if (it.kind != rm::season::Kind::Finish) continue;
+            const rm::season::GunDef* gun = g_season.catalogue->FindGun(it.gun);
+            const auto paint = rm::season::FinishPaint(*g_season.catalogue, it.id);
+            if (gun != nullptr && paint) pictures[seasonmenus::FinishPictureKey(it.id)] = gunlooks::FinishPicture{gun->item, *paint};
+        }
+        gunlooks::SetFinishPictures(std::move(pictures));
+    }
+    if (!g_season.goal.empty() || !g_season.devFinishes.empty())
+        RM_LOGI("season: goal %s; %zu developer finish(es)%s", g_season.goal.empty() ? "none" : g_season.goal.c_str(), g_season.devFinishes.size(),
+                SeasonDeveloper() ? "" : " (not worn: developer mode is off)");
     RM_LOGI("season: catalogue %s, %zu item(s); last balance %s", g_season.catalogue ? "read" : "missing",
             g_season.catalogue ? g_season.catalogue->items.size() : 0u,
             g_season.state ? rm::season::Amount(g_season.state->balance).c_str() : "not known");
@@ -284,6 +371,23 @@ std::string SeasonPayLine(const std::string& runId) {
     return {};
 }
 
+// The pinned goal's line and the share saved ("" none: no goal, or it is owned now): the run's end shows it.
+std::string SeasonGoalLine(float* share) {
+    if (share) *share = 0.0f;
+    if (g_season.goal.empty() || !g_season.catalogue || !g_season.state || !g_season.state->in_season || g_season.state->Owns(g_season.goal))
+        return {};
+    const rm::season::Item* item = g_season.catalogue->Find(g_season.goal);
+    const rm::season::ShopRow* row = nullptr;
+    for (const rm::season::ShopRow& r : g_season.state->shop)
+        if (r.item == g_season.goal) row = &r;
+    if (item == nullptr || row == nullptr || row->price <= 0) return {};
+    const std::int64_t have = std::min(g_season.state->balance, row->price);
+    if (share) *share = static_cast<float>(static_cast<double>(have) / static_cast<double>(row->price));
+    // The workshop's words: "Gold L.Hawk: 4.8M of 32M".
+    return "GOAL: " + namelook::Caps(Plain(item->name)) + "  " + rm::season::Amount(have, true) + " OF " + rm::season::Amount(row->price, true) +
+           (have >= row->price ? ", READY TO BUY" : "");
+}
+
 // An answer of the season's calls (DriveBoards hands each one here first); false when it isn't one.
 bool SeasonTakes(const boardnet::Answer& a, double now) {
     if (a.id == 0) return false;
@@ -326,8 +430,12 @@ bool SeasonTakes(const boardnet::Answer& a, double now) {
         }
         if (outcome == rm::season::Outcome::Done) {
             if (g_season.actionKind == "buy") {
-                // Bought is tried on no more: it is the player's now.
+                // Bought is tried on no more: it is the player's now; a goal bought is met.
                 g_season.tried = {};
+                if (g_season.goal == g_season.actionItem) {
+                    g_season.goal.clear();
+                    SaveSeasonGoal();
+                }
             }
             AskSeason(now, true);
         }
@@ -419,18 +527,24 @@ void DriveSeason(double now) {
         now - g_season.askedAt >= 4.0)
         AskSeason(now, true);
     // This player's look in the lobby (online_sessions publishes it with the pick).
+    // The gun finishes worn go with it (developer mode's too, with no season: the partner's PC paints them as here).
     std::string wire;
-    if (g_season.state && g_season.state->in_season) {
-        rm::season::Look look = g_season.state->look;
-        look.tier = g_season.state->tier;
-        wire = rm::season::LookWire(look, g_boards.who.id);
-    }
+    const rm::season::Look worn = SeasonWornLook();
+    if ((g_season.state && g_season.state->in_season) || !worn.finishes.empty()) wire = rm::season::LookWire(worn, g_boards.who.id);
     online_sessions::SetLocalLook(wire);
     // The partner's, once each change; their tag and name stay for X's gift after the run.
     if (const std::string theirs = online_sessions::PartnerLook(); theirs != g_season.partnerWire) {
         g_season.partnerWire = theirs;
         std::string id;
         g_season.partner = SeasonLookOfWire(theirs, &id);
+        rm::season::Look look;
+        g_season.partnerLook = !theirs.empty() && rm::season::ParseLookWire(theirs, &look, nullptr) ? rm::season::Known(*g_season.catalogue, look)
+                                                                                                   : rm::season::Look{};
+        if (!g_season.partnerLook.finishes.empty()) {
+            std::string list;
+            for (const std::string& f : g_season.partnerLook.finishes) list += (list.empty() ? "" : ", ") + f;
+            RM_LOGI("season: the partner wears gun finish(es) %s (painted here from this PC's own guns)", list.c_str());
+        }
         if (!id.empty() && id != g_boards.who.id) {
             g_season.partnerPlayer = id;
             g_season.partnerName = sendlogs::DecodeName(online_sessions::PartnerName());
@@ -457,6 +571,9 @@ seasonmenus::ShopParts SeasonShopParts() {
     in.partnerPlayer = g_season.partnerPlayer;
     in.note = g_season.note;
     in.noteKey = g_season.noteKey;
+    in.goal = g_season.goal;
+    in.developer = SeasonDeveloper();
+    if (in.developer) in.devFinishes = g_season.devFinishes;  // worn only in developer mode
     return seasonmenus::SeasonShopItems(in, Plain);
 }
 
@@ -470,7 +587,13 @@ std::shared_ptr<const nativemenu::SeasonShop> SeasonShopCard(const seasonmenus::
     card->looks.assign(total, nullptr);
     card->prices.assign(total, -1);
     card->gifts.assign(total, false);
+    card->rarity.assign(total, 0u);
+    card->goals.assign(total, -1.0f);
+    card->pins.assign(total, false);
     for (std::size_t i = 0; i < parts.items.size() && first + i < total; ++i) {
+        if (i < parts.rarity.size()) card->rarity[first + i] = parts.rarity[i];
+        if (i < parts.goals.size()) card->goals[first + i] = parts.goals[i];
+        if (i < parts.pins.size()) card->pins[first + i] = parts.pins[i];
         if (!parts.looks[i].Plain()) {
             rm::season::Look look = parts.looks[i];
             if (g_season.state) look.tier = g_season.state->tier;
@@ -546,15 +669,38 @@ nativemenu::Decision SeasonDecide(const std::string& key, const std::string& ite
     nativemenu::Decision d;
     d.focus = key;
     const rm::season::Item* item = g_season.catalogue ? g_season.catalogue->Find(itemId) : nullptr;
-    if (item == nullptr || !g_season.state || !g_season.state->in_season) {
-        d.outcome = Outcome::Denied;
-        return d;
-    }
     const auto say = [&](std::string note) {
         g_season.note = std::move(note);
         g_season.noteKey = key;
         d.outcome = Outcome::Refresh;
     };
+    // A gun finish in the WARDROBE in developer mode: worn on this PC without the server (one a gun), when it isn't owned or is
+    // worn so now. An owned one goes to the server, and a developer finish on its gun comes off.
+    if (item != nullptr && item->kind == rm::season::Kind::Finish && key.rfind(seasonmenus::kWearKey, 0) == 0 && SeasonDeveloper()) {
+        const bool owned = g_season.state && g_season.state->in_season && g_season.state->Owns(itemId);
+        auto& dev = g_season.devFinishes;
+        const bool devWorn = std::find(dev.begin(), dev.end(), itemId) != dev.end();
+        const auto onGun = [&](const std::string& f) {
+            const rm::season::Item* it = g_season.catalogue->Find(f);
+            return it == nullptr || it->gun == item->gun;
+        };
+        if (!owned || devWorn) {
+            dev.erase(std::remove_if(dev.begin(), dev.end(), onGun), dev.end());
+            if (!devWorn) dev.push_back(itemId);
+            WriteSeasonLines(g_season.devFile, dev);
+            RM_LOGI("season: developer mode %s gun finish %s", devWorn ? "takes off" : "wears", itemId.c_str());
+            say(devWorn ? "TAKEN OFF (DEVELOPER MODE). FROM THE NEXT ARENA." : "WEARING IT (DEVELOPER MODE). FROM THE NEXT ARENA.");
+            return d;
+        }
+        if (std::any_of(dev.begin(), dev.end(), onGun)) {
+            dev.erase(std::remove_if(dev.begin(), dev.end(), onGun), dev.end());
+            WriteSeasonLines(g_season.devFile, dev);
+        }
+    }
+    if (item == nullptr || !g_season.state || !g_season.state->in_season) {
+        d.outcome = Outcome::Denied;
+        return d;
+    }
     if (const std::string why = SeasonBlocked(); !why.empty()) {
         say(why + ".");
         return d;
@@ -568,6 +714,10 @@ nativemenu::Decision SeasonDecide(const std::string& key, const std::string& ite
         const rm::season::ShopRow* row = nullptr;
         for (const rm::season::ShopRow& r : s.shop)
             if (r.item == itemId) row = &r;
+        if (row != nullptr && !rm::season::OnSale(row->from, SeasonNow())) {
+            say("ON SALE FROM " + rm::season::DayMonth(row->from) + ": THE SEASON'S NEXT DROP.");
+            return d;
+        }
         if (row == nullptr || s.Owns(itemId) || row->price > s.balance) {
             d.outcome = Outcome::Denied;
             return d;
@@ -580,8 +730,18 @@ nativemenu::Decision SeasonDecide(const std::string& key, const std::string& ite
         say("BUYING...");
         return d;
     }
-    // WARDROBE: wear it, or take off the one worn.
+    // WARDROBE: wear it, or take off the one worn (a gun finish: the one on its gun).
     const rm::season::Look& worn = g_season.state->look;
+    if (item->kind == rm::season::Kind::Finish) {
+        if (!g_season.state->Owns(itemId)) {
+            d.outcome = Outcome::Denied;
+            return d;
+        }
+        const std::string put = rm::season::FinishOn(*g_season.catalogue, worn, item->gun) == itemId ? std::string() : itemId;
+        SeasonAction("equip", put, key, rm::season::EquipFinishBody(g_boards.who, item->gun, put));
+        say(put.empty() ? "TAKING IT OFF..." : "PUTTING IT ON... FROM THE NEXT ARENA.");
+        return d;
+    }
     const std::string& now = item->kind == rm::season::Kind::Plate   ? worn.plate
                              : item->kind == rm::season::Kind::Title ? worn.title
                              : item->kind == rm::season::Kind::Badge ? worn.badge
@@ -596,8 +756,9 @@ nativemenu::Decision SeasonDecide(const std::string& key, const std::string& ite
     return d;
 }
 
-// The SHOP's Y (try it on: the larger view with the boards' row and the partner's HUD; again: close) and X (give it to the
-// last partner, pressed twice: qp-gift) on a SEASON or WARDROBE row.
+// The SHOP's Y (try it on: the larger view with the boards' row and the partner's HUD; again: close) and X on a SEASON or
+// FINISHES tile: outside the try-on it pins the tile as the goal (again: unpins it), inside it gives it to the last partner
+// (pressed twice: qp-gift).
 nativemenu::Decision SeasonPress(const std::string& button, const std::string& key, const std::string& itemId) {
     using nativemenu::Outcome;
     nativemenu::Decision d;
@@ -619,6 +780,24 @@ nativemenu::Decision SeasonPress(const std::string& button, const std::string& k
         d.outcome = Outcome::Refresh;
         return d;
     }
+    if (button == "X" && shopRow && !g_season.tryOn) {
+        const rm::season::State& s = *g_season.state;
+        std::int64_t price = -1;
+        for (const rm::season::ShopRow& r : s.shop)
+            if (r.item == itemId) price = r.price;
+        if (s.Owns(itemId) || price <= 0) {
+            d.outcome = Outcome::Denied;
+            return d;
+        }
+        const bool unpin = g_season.goal == itemId;
+        g_season.goal = unpin ? std::string() : itemId;
+        SaveSeasonGoal();
+        RM_LOGI("season: goal %s", unpin ? "unpinned" : itemId.c_str());
+        g_season.noteKey = key;
+        g_season.note = unpin ? "GOAL UNPINNED." : "YOUR GOAL: ITS BAR FILLS AS YOUR RUNS PAY.";
+        d.outcome = Outcome::Refresh;
+        return d;
+    }
     if (button != "X" || !shopRow || g_season.partnerPlayer.empty() || item->kind == rm::season::Kind::Set) {
         d.outcome = Outcome::Denied;
         return d;
@@ -629,8 +808,13 @@ nativemenu::Decision SeasonPress(const std::string& button, const std::string& k
     std::int64_t price = -1;
     for (const rm::season::ShopRow& r : s.shop)
         if (r.item == itemId) price = r.price;
+    bool soon = false;
+    for (const rm::season::ShopRow& r : s.shop)
+        if (r.item == itemId) soon = !rm::season::OnSale(r.from, SeasonNow());
     if (const std::string why = SeasonBlocked(); !why.empty()) {
         g_season.note = why + ".";
+    } else if (soon) {
+        g_season.note = "NOT ON SALE YET: IT CAN BE GIVEN FROM ITS DROP.";
     } else if (!s.linked) {
         g_season.note = "LINK YOUR STEAM ACCOUNT FIRST: MOD SETTINGS, STEAM LINK.";
     } else if (price < 0) {

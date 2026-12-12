@@ -175,9 +175,10 @@ TEST_CASE("Season menus: X gives to the last partner, never the summit set; buyi
     const auto reaper = static_cast<std::size_t>(IndexOf(parts, "season/w1-badge-reaper"));
     const auto summit = static_cast<std::size_t>(IndexOf(parts, "season/w1-summit"));
     CHECK(parts.gifts[reaper]);
-    CHECK(parts.items[reaper].help.find("X: give it to Grindin") != std::string::npos);
+    // The Season Shop Rework: X gives inside Y's try-on (outside it X pins the goal).
+    CHECK(parts.items[reaper].help.find("Y, then X: give it to Grindin") != std::string::npos);
     CHECK_FALSE(parts.gifts[summit]);
-    CHECK(parts.items[summit].help.find("X: give") == std::string::npos);
+    CHECK(parts.items[summit].help.find("give it to") == std::string::npos);
     // Owned here, still given (the giver pays for the partner's).
     CHECK(parts.gifts[static_cast<std::size_t>(IndexOf(parts, "season/w1-plate-heat"))]);
     // Contracts and the WARDROBE are never given.
@@ -238,6 +239,148 @@ TEST_CASE("Season menus: the last press's outcome shows on its own row; Y's try-
     CHECK(parts.looks[reaper].badge == "w1-badge-reaper");
     CHECK(parts.looks[dear].title == "w1-title-kijuju");
     CHECK(parts.looks[dear].plate == "w1-plate-shimmer");
+}
+
+// The Season Shop Rework (desk card seasonal-shop, 2026-12-11): 9,000,000 BOUNTY; owns the Gold M92F (worn) and the Chrome
+// Knife (not worn); the Chrome M92F out the day before (NEW), the Gold L.Hawk in the February drop.
+const char* kFinishState = R"({
+  "season": {"id": 1, "name": "Winter", "year": 2026, "starts_at": "2026-12-10T12:00:00Z", "ends_at": "2027-03-01T00:00:00Z", "test": true},
+  "tag": "RM-7K2QD", "linked": true,
+  "wallet": {"balance": 9000000, "earned": 9000000, "lifetime": 9000000, "held": 0, "today": 0, "day_full": 2000000},
+  "tier": null,
+  "look": {"plate": null, "title": null, "badge": null, "colour": null, "finishes": {"m92f": "w1-fin-m92f-gold"}},
+  "owned": [{"item": "w1-fin-m92f-gold", "season": 1, "via": "buy"}, {"item": "w1-fin-knife-chrome", "season": 1, "via": "earned"}],
+  "shop": [{"item": "w1-badge-reaper", "kind": "badge", "name": "Reaper", "price": 600000, "season": 1, "sort": 1},
+           {"item": "w1-fin-m92f-chrome", "kind": "finish", "name": "Chrome M92F", "price": 8000000, "season": 1, "sort": 40,
+            "gun": "m92f", "finish": "chrome", "from": "2026-12-11T00:00:00Z"},
+           {"item": "w1-fin-m92f-gold", "kind": "finish", "name": "Gold M92F", "price": 32000000, "season": 1, "sort": 41,
+            "gun": "m92f", "finish": "gold", "from": "2026-12-11T00:00:00Z"},
+           {"item": "w1-fin-lhawk-gold", "kind": "finish", "name": "Gold L.Hawk", "price": 32000000, "season": 1, "sort": 42,
+            "gun": "lhawk", "finish": "gold", "from": "2027-02-01T00:00:00Z"},
+           {"item": "w1-summit", "kind": "set", "name": "Winter Summit", "price": 100000000, "season": 1, "sort": 90}],
+  "contracts": {"week": "2026-W50", "ends_at": "2026-12-14T00:00:00Z", "goals": []},
+  "gifts_left": 3
+})";
+
+TEST_CASE("Season menus: the gun finishes in their own FINISHES tab, each tile's rarity, a drop NEW and a later drop locked", "[season]") {
+    const Catalogue c = RealCatalogue();
+    const State s = StateOf(kFinishState);
+    const auto parts = seasonmenus::SeasonShopItems(InputsOf(c, s));
+    REQUIRE(parts.items.size() == parts.rarity.size());
+    REQUIRE(parts.items.size() == parts.goals.size());
+    REQUIRE(parts.items.size() == parts.pins.size());
+    std::vector<std::string> season, finishes;
+    for (const auto& item : parts.items) {
+        if (item.category == seasonmenus::kSeasonTab) season.push_back(item.key);
+        if (item.category == seasonmenus::kFinishTab) finishes.push_back(item.key);
+    }
+    // The finishes out of the SEASON tab (the Credits SHOP's own GUNS tab is another).
+    CHECK(season == std::vector<std::string>{"season/w1-badge-reaper", "season/w1-summit"});
+    CHECK(finishes == std::vector<std::string>{"season/w1-fin-m92f-chrome", "season/w1-fin-m92f-gold", "season/w1-fin-lhawk-gold"});
+    CHECK(std::string(seasonmenus::kFinishTab) != "GUNS");
+    CHECK(seasonmenus::SeasonTab("FINISHES"));
+    CHECK_FALSE(seasonmenus::SeasonTab("GUNS"));
+
+    const auto chrome = static_cast<std::size_t>(IndexOf(parts, "season/w1-fin-m92f-chrome"));
+    const auto gold = static_cast<std::size_t>(IndexOf(parts, "season/w1-fin-m92f-gold"));
+    const auto hawk = static_cast<std::size_t>(IndexOf(parts, "season/w1-fin-lhawk-gold"));
+    const auto reaper = static_cast<std::size_t>(IndexOf(parts, "season/w1-badge-reaper"));
+    const auto summit = static_cast<std::size_t>(IndexOf(parts, "season/w1-summit"));
+    // A finish's tile: the gun's own picture, painted ("finish:<item>"), its price, NEW the day after its drop.
+    CHECK(parts.items[chrome].gameItem == 0x0102);
+    CHECK(parts.items[chrome].namedGun == "finish:w1-fin-m92f-chrome");
+    CHECK(parts.items[chrome].detail == "8M");
+    CHECK(parts.items[chrome].badge == "NEW");
+    CHECK(parts.items[chrome].icon == "handgun");
+    CHECK_FALSE(parts.items[chrome].locked);
+    CHECK(parts.items[chrome].help.find("GUN FINISH: your M92F in Chrome") != std::string::npos);
+    CHECK(parts.looks[chrome].Plain());  // no name look to try on: Y shows its picture large
+    // Owned: OWNED, never pinned.
+    CHECK(parts.items[gold].detail == "OWNED");
+    CHECK_FALSE(parts.pins[gold]);
+    // February's drop: locked until its day, its date in place of its price.
+    CHECK(parts.items[hawk].detail == "FROM 1 FEB");
+    CHECK(parts.items[hawk].locked);
+    CHECK(parts.items[hawk].badge.empty());
+    CHECK(parts.items[hawk].help.find("On sale from 1 FEB") != std::string::npos);
+    // The rarity by price: blue, red, gold.
+    CHECK(parts.rarity[reaper] == 0x4B69FFu);
+    CHECK(parts.rarity[chrome] == 0xC8402Cu);
+    CHECK(parts.rarity[hawk] == 0xFFC74Du);
+    CHECK(parts.rarity[summit] == 0xFFC74Du);
+    CHECK(parts.rarity[0] == parts.rarity[reaper]);  // the first row is the Reaper (no contracts this week)
+    // X pins a tile not owned; none is the goal yet.
+    CHECK(parts.pins[chrome]);
+    CHECK(parts.pins[summit]);
+    CHECK(std::all_of(parts.goals.begin(), parts.goals.end(), [](float g) { return g < 0.0f; }));
+    CHECK(parts.items[chrome].help.find("X: set it as your goal") != std::string::npos);
+}
+
+TEST_CASE("Season menus: X's goal shows GOAL and its bar; the WARDROBE wears one finish a gun", "[season]") {
+    const Catalogue c = RealCatalogue();
+    const State s = StateOf(kFinishState);
+    auto in = InputsOf(c, s);
+    in.goal = "w1-fin-lhawk-gold";
+    auto parts = seasonmenus::SeasonShopItems(in);
+    const auto hawk = static_cast<std::size_t>(IndexOf(parts, "season/w1-fin-lhawk-gold"));
+    CHECK(parts.items[hawk].badge == "GOAL");
+    CHECK(parts.goals[hawk] == Catch::Approx(9.0 / 32.0));
+    CHECK(parts.items[hawk].help.find("Your goal: X unpins it.") != std::string::npos);
+    // An owned goal is met: no bar.
+    in.goal = "w1-fin-m92f-gold";
+    parts = seasonmenus::SeasonShopItems(in);
+    CHECK(parts.goals[static_cast<std::size_t>(IndexOf(parts, "season/w1-fin-m92f-gold"))] < 0.0f);
+
+    // The WARDROBE: the owned finishes after the name looks, by gun; the worn one WEARING.
+    std::vector<std::string> wardrobe;
+    for (const auto& item : parts.items)
+        if (item.category == seasonmenus::kWardrobeTab) wardrobe.push_back(item.key);
+    CHECK(wardrobe == std::vector<std::string>{"wear/w1-fin-m92f-gold", "wear/w1-fin-knife-chrome"});
+    const auto worn = static_cast<std::size_t>(IndexOf(parts, "wear/w1-fin-m92f-gold"));
+    const auto knife = static_cast<std::size_t>(IndexOf(parts, "wear/w1-fin-knife-chrome"));
+    CHECK(parts.items[worn].detail == "WEARING");
+    CHECK(parts.items[worn].namedGun == "finish:w1-fin-m92f-gold");
+    CHECK(parts.items[knife].detail == "KNIFE");
+    CHECK(parts.items[knife].gameItem == 0x0101);
+    CHECK(parts.items[knife].help.find("earned") != std::string::npos);
+    CHECK(seasonmenus::ItemOfKey("wear/w1-fin-knife-chrome") == "w1-fin-knife-chrome");
+    // Wearing a finish puts it on its gun in place of the one there.
+    const rm::season::Look look = namelook::Wearing(c, s.look, "w1-fin-m92f-chrome");
+    CHECK(look.finishes == std::vector<std::string>{"w1-fin-m92f-chrome"});
+}
+
+TEST_CASE("Season menus: developer mode lists every gun finish in the WARDROBE, worn on this PC alone", "[season]") {
+    const Catalogue c = RealCatalogue();
+    // No season known (the unlocked package never asks the server): the WARDROBE's finishes all the same.
+    seasonmenus::ShopInputs in;
+    in.catalogue = &c;
+    in.developer = true;
+    in.devFinishes = {"w1-fin-knife-gold"};
+    auto parts = seasonmenus::SeasonShopItems(in);
+    REQUIRE(parts.items.size() == parts.rarity.size());
+    CHECK(parts.items[0].label == "ASKING THE SERVER");
+    int rows = 0;
+    for (const auto& item : parts.items)
+        if (item.category == seasonmenus::kWardrobeTab) ++rows;
+    CHECK(rows == 17);  // 16 on sale and the earned Uroboros M92F
+    const auto knife = static_cast<std::size_t>(IndexOf(parts, "wear/w1-fin-knife-gold"));
+    const auto night = static_cast<std::size_t>(IndexOf(parts, "wear/w1-fin-m92f-nightops"));
+    CHECK(parts.items[knife].detail == "WEARING");
+    CHECK(parts.items[night].detail == "DEV");
+    CHECK(parts.items[night].help.find("DEVELOPER MODE") != std::string::npos);
+    CHECK_FALSE(parts.items[night].locked);
+
+    // Off: no finish rows without a season.
+    in.developer = false;
+    CHECK(seasonmenus::SeasonShopItems(in).items.size() == 1);
+    // In a season, the owned ones are the server's (not DEV); the rest DEV.
+    const State s = StateOf(kFinishState);
+    in = InputsOf(c, s);
+    in.developer = true;
+    parts = seasonmenus::SeasonShopItems(in);
+    CHECK(parts.items[static_cast<std::size_t>(IndexOf(parts, "wear/w1-fin-m92f-gold"))].detail == "WEARING");
+    CHECK(parts.items[static_cast<std::size_t>(IndexOf(parts, "wear/w1-fin-knife-chrome"))].detail == "KNIFE");
+    CHECK(parts.items[static_cast<std::size_t>(IndexOf(parts, "wear/w1-fin-ak74-arctic"))].detail == "DEV");
 }
 
 TEST_CASE("Season looks resolve to what is drawn: an unknown id drops out, the tier is the metal", "[season]") {

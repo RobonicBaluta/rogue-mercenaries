@@ -127,8 +127,18 @@ Look ReadLook(const json& r) {
     look.tier = Str(r, "tier");
     look.seasons = Ints(r, "seasons");
     look.summits = Ints(r, "summits");
+    // The gun finishes worn: {gun: item} (the Season Shop Rework's), by gun.
+    if (const auto f = r.find("finishes"); f != r.end() && f->is_object())
+        for (const auto& [gun, item] : f->items())
+            if (item.is_string() && ItemId(item.get<std::string>())) look.finishes.push_back(item.get<std::string>());
     return look;
 }
+
+bool GunIdText(std::string_view s) {
+    return !s.empty() && s.size() <= 8 && std::all_of(s.begin(), s.end(), [](char c) { return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'); });
+}
+
+const char* const kMonths[12] = {"JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"};
 
 }  // namespace
 
@@ -140,6 +150,7 @@ const char* KindName(Kind kind) {
         case Kind::Colour: return "colour";
         case Kind::Album: return "album";
         case Kind::Set: return "set";
+        case Kind::Finish: return "finish";
     }
     return "badge";
 }
@@ -152,12 +163,13 @@ const char* KindLabel(Kind kind) {
         case Kind::Colour: return "NAME COLOUR";
         case Kind::Album: return "ALBUM";
         case Kind::Set: return "SUMMIT SET";
+        case Kind::Finish: return "GUN FINISH";
     }
     return "BADGE";
 }
 
 std::optional<Kind> KindOf(std::string_view name) {
-    for (const Kind k : {Kind::Plate, Kind::Title, Kind::Badge, Kind::Colour, Kind::Album, Kind::Set})
+    for (const Kind k : {Kind::Plate, Kind::Title, Kind::Badge, Kind::Colour, Kind::Album, Kind::Set, Kind::Finish})
         if (name == KindName(k)) return k;
     return std::nullopt;
 }
@@ -165,6 +177,24 @@ std::optional<Kind> KindOf(std::string_view name) {
 const Item* Catalogue::Find(std::string_view id) const {
     for (const Item& item : items)
         if (item.id == id) return &item;
+    return nullptr;
+}
+
+const GunDef* Catalogue::FindGun(std::string_view id) const {
+    for (const GunDef& gun : guns)
+        if (gun.id == id) return &gun;
+    return nullptr;
+}
+
+const GunDef* Catalogue::GunOfItem(std::uint32_t game_item) const {
+    for (const GunDef& gun : guns)
+        if (gun.item == game_item) return &gun;
+    return nullptr;
+}
+
+const FinishDef* Catalogue::FindFinish(std::string_view id) const {
+    for (const FinishDef& f : finishes)
+        if (f.id == id) return &f;
     return nullptr;
 }
 
@@ -239,6 +269,52 @@ std::optional<Catalogue> LoadCatalogueChecked(std::string_view json_text, std::s
             if (!Seconds(def.ends, &secs)) return fail("season.json: season " + std::to_string(def.id) + " has no ends date");
             c.seasons.push_back(std::move(def));
         }
+        // The guns finishes are for, and the finishes' looks (the Season Shop Rework's; an older file has none).
+        if (const auto gs = j.find("guns"); gs != j.end() && gs->is_array())
+            for (const json& g : *gs) {
+                GunDef gun;
+                gun.id = g.at("id").get<std::string>();
+                if (!GunIdText(gun.id) || c.FindGun(gun.id)) return fail("season.json: bad or repeated gun id \"" + gun.id + "\"");
+                gun.name = g.at("name").get<std::string>();
+                const std::string item = g.at("item").get<std::string>();
+                char* end = nullptr;
+                const unsigned long v = std::strtoul(item.c_str(), &end, 16);
+                if (item.size() != 6 || item.rfind("0x01", 0) != 0 || !end || *end != '\0') return fail("season.json: gun " + gun.id + " has a bad item");
+                gun.item = static_cast<std::uint32_t>(v);
+                gun.model = g.at("model").get<std::string>();
+                if (gunfinish::GameArchiveName(gun.model).empty()) return fail("season.json: gun " + gun.id + " has a bad model");
+                c.guns.push_back(std::move(gun));
+            }
+        if (const auto fs = j.find("finishes"); fs != j.end() && fs->is_array())
+            for (const json& f : *fs) {
+                FinishDef def;
+                def.id = f.at("id").get<std::string>();
+                // At most 10 (a model's finish folder "f" + "wp02" + this fits 16 characters: rm::gunfinish::FinishId).
+                if (def.id.empty() || def.id.size() > 10 ||
+                    !std::all_of(def.id.begin(), def.id.end(), [](char ch) { return (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9'); }) ||
+                    c.FindFinish(def.id))
+                    return fail("season.json: bad or repeated finish look \"" + def.id + "\"");
+                def.name = f.at("name").get<std::string>();
+                const auto pattern = gunfinish::PatternOf(f.at("pattern").get<std::string>());
+                if (!pattern) return fail("season.json: finish look " + def.id + " has an unknown pattern");
+                def.paint.pattern = *pattern;
+                def.paint.scale = f.value("scale", 5.0f);
+                def.paint.shine = f.value("shine", 1.0f);
+                def.paint.seed = gunfinish::Seed(def.id);
+                for (const json& stop : f.at("ramp")) {
+                    std::uint32_t rgb = 0;
+                    if (!stop.is_array() || stop.size() != 2 || !stop[0].is_number() || !HexColour(stop[1], &rgb))
+                        return fail("season.json: finish look " + def.id + " has a bad ramp stop");
+                    const float at = stop[0].get<float>();
+                    if (at < 0.0f || at > 1.0f || (!def.paint.ramp.empty() && at < def.paint.ramp.back().at))
+                        return fail("season.json: finish look " + def.id + "'s ramp must go up from 0 to 1");
+                    def.paint.ramp.push_back({at, rgb});
+                }
+                if (def.paint.ramp.empty()) return fail("season.json: finish look " + def.id + " has no ramp");
+                if (def.paint.scale <= 0.0f || def.paint.shine <= 0.0f) return fail("season.json: finish look " + def.id + " needs a scale and a shine above 0");
+                if (!HexColour(f.at("menu"), &def.menu)) return fail("season.json: finish look " + def.id + " has a bad menu colour");
+                c.finishes.push_back(std::move(def));
+            }
         std::set<std::string> ids;
         for (const json& it : j.at("items")) {
             Item item;
@@ -256,6 +332,14 @@ std::optional<Catalogue> LoadCatalogueChecked(std::string_view json_text, std::s
             if (!item.hidden && item.price <= 0) return fail("season.json: item " + item.id + " has no price");
             item.about = it.value("about", std::string());
             item.shine = it.value("shine", false);
+            item.from = it.value("from", std::string());
+            std::int64_t fromSecs = 0;
+            if (!item.from.empty() && !Seconds(item.from, &fromSecs)) return fail("season.json: item " + item.id + " has a bad from date");
+            if (const auto earn = it.find("earn"); earn != it.end()) {
+                if (!item.hidden) return fail("season.json: item " + item.id + " is earned, so it must be hidden");
+                item.earn_boss = earn->at("boss").get<std::string>();
+                item.earn_ascension = earn->value("ascension", 0);
+            }
             switch (item.kind) {
                 case Kind::Plate: {
                     item.style = it.value("style", std::string("gradient"));
@@ -288,6 +372,12 @@ std::optional<Catalogue> LoadCatalogueChecked(std::string_view json_text, std::s
                 case Kind::Set:
                     for (const json& g : it.at("grants")) item.grants.push_back(g.get<std::string>());
                     if (item.grants.empty()) return fail("season.json: set " + item.id + " grants nothing");
+                    break;
+                case Kind::Finish:
+                    item.gun = it.at("gun").get<std::string>();
+                    item.finish = it.at("finish").get<std::string>();
+                    if (!c.FindGun(item.gun)) return fail("season.json: finish " + item.id + " is for a gun that isn't listed");
+                    if (!c.FindFinish(item.finish)) return fail("season.json: finish " + item.id + " has a look that isn't listed");
                     break;
             }
             c.items.push_back(std::move(item));
@@ -357,8 +447,12 @@ bool ParseState(std::string_view body, State* out, std::string* error) {
                 if (!r.is_object()) continue;
                 const auto kind = KindOf(Str(r, "kind"));
                 if (!kind) continue;
-                s.shop.push_back({Str(r, "item"), *kind, Str(r, "name"), Int(r, "price"), static_cast<int>(Int(r, "season")),
-                                  static_cast<int>(Int(r, "sort"))});
+                ShopRow row{Str(r, "item"), *kind, Str(r, "name"), Int(r, "price"), static_cast<int>(Int(r, "season")),
+                            static_cast<int>(Int(r, "sort"))};
+                row.gun = Str(r, "gun");
+                row.finish = Str(r, "finish");
+                row.from = Str(r, "from");
+                s.shop.push_back(std::move(row));
             }
         std::stable_sort(s.shop.begin(), s.shop.end(), [](const ShopRow& a, const ShopRow& b) { return a.sort < b.sort; });
         if (const auto c = j.find("contracts"); c != j.end() && c->is_object()) {
@@ -369,6 +463,7 @@ bool ParseState(std::string_view body, State* out, std::string* error) {
                     if (!r.is_object()) continue;
                     Goal goal;
                     goal.slot = static_cast<int>(Int(r, "slot"));
+                    goal.tier = Str(r, "tier");
                     goal.text = Str(r, "text");
                     goal.target = Int(r, "target");
                     goal.progress = Int(r, "progress");
@@ -401,6 +496,12 @@ std::string BuyBody(const leaderboard::Identity& who, std::string_view item) {
 
 std::string EquipBody(const leaderboard::Identity& who, Kind slot, std::string_view item) {
     json extra{{"slot", KindName(slot)}};
+    extra["item"] = item.empty() ? json(nullptr) : json(std::string(item));
+    return Base(who, "equip", std::move(extra));
+}
+
+std::string EquipFinishBody(const leaderboard::Identity& who, std::string_view gun, std::string_view item) {
+    json extra{{"slot", "finish"}, {"gun", std::string(gun)}};
     extra["item"] = item.empty() ? json(nullptr) : json(std::string(item));
     return Base(who, "equip", std::move(extra));
 }
@@ -451,6 +552,7 @@ Outcome ActionOutcome(int status, std::string_view body) {
         case 409: return Outcome::OwnedAlready;
         case 410: return Outcome::NotOnSale;
         case 422: return Outcome::NotGiftable;
+        case 425: return Outcome::Soon;  // a later drop, not on sale yet
         case 429: return Outcome::TooManyGifts;
         case 503:
             if (reason.find("season") != std::string::npos) return Outcome::NoSeason;  // it ended under the SHOP
@@ -477,6 +579,7 @@ std::string OutcomeText(Outcome outcome) {
         case Outcome::NoSeason: return "THE SEASON HAS ENDED";
         case Outcome::Retry: return "THE SERVER DIDN'T ANSWER: TRY AGAIN";
         case Outcome::Failed: return "THAT DIDN'T WORK";
+        case Outcome::Soon: return "ON SALE LATER IN THE SEASON";
     }
     return "THAT DIDN'T WORK";
 }
@@ -559,6 +662,9 @@ std::optional<RunPay> ParseRunPay(std::string_view submit_body) {
             if (g.is_string()) pay.contracts.push_back(g.get<std::string>());
             else if (g.is_object() && !Str(g, "text").empty()) pay.contracts.push_back(Str(g, "text"));
         }
+    if (const auto e = b->find("earned"); e != b->end() && e->is_array())
+        for (const json& g : *e)
+            if (g.is_object() && !Str(g, "name").empty()) pay.earned.push_back(Str(g, "name"));
     return pay;
 }
 
@@ -580,6 +686,35 @@ std::string Amount(std::int64_t amount, bool short_form) {
         }
     }
     return negative ? "-" + text : text;
+}
+
+bool OnSale(std::string_view from, std::string_view now_iso) {
+    if (from.empty()) return true;
+    std::int64_t f = 0, now = 0;
+    if (!Seconds(from, &f) || !Seconds(now_iso, &now)) return false;
+    return now >= f;
+}
+
+bool IsNew(std::string_view from, std::string_view now_iso) {
+    std::int64_t f = 0, now = 0;
+    if (from.empty() || !Seconds(from, &f) || !Seconds(now_iso, &now)) return false;
+    return now >= f && now < f + std::int64_t{kNewDays} * 86400;
+}
+
+std::string DayMonth(std::string_view iso) {
+    std::int64_t secs = 0;
+    if (!Seconds(iso, &secs)) return {};
+    const int day = (iso[8] - '0') * 10 + (iso[9] - '0');
+    const int month = (iso[5] - '0') * 10 + (iso[6] - '0');
+    return std::to_string(day) + " " + kMonths[month - 1];
+}
+
+std::uint32_t RarityColour(std::int64_t price) {
+    if (price < 2000000) return 0x4B69FF;   // blue
+    if (price < 5000000) return 0x8847FF;   // purple
+    if (price < 7000000) return 0xC04FD8;   // pink
+    if (price < 30000000) return 0xC8402C;  // red
+    return 0xFFC74D;                         // gold: the summit and the gold guns
 }
 
 int DaysLeft(std::string_view ends_iso, std::string_view now_iso) {
@@ -630,11 +765,20 @@ std::string LookWire(const Look& look, std::string_view player) {
     add('c', look.colour, ItemId(look.colour));
     add('v', look.tier, ItemId(look.tier));
     add('i', player, PlayerIdText(player));
+    // The gun finishes last, as many as fit (an older reader refuses a wire over kLookWireMax).
+    std::string finishes;
+    for (const std::string& f : look.finishes) {
+        if (!ItemId(f)) continue;
+        const std::string next = finishes.empty() ? f : finishes + "," + f;
+        if (out.size() + (out.empty() ? 0 : 1) + 2 + next.size() > kLookWireMax) break;
+        finishes = next;
+    }
+    add('f', finishes, !finishes.empty());
     return out;
 }
 
 bool ParseLookWire(std::string_view text, Look* look, std::string* player) {
-    if (text.size() > 240) return false;
+    if (text.size() > kLookWireMax) return false;
     Look l;
     std::string id;
     std::size_t start = 0;
@@ -650,6 +794,17 @@ bool ParseLookWire(std::string_view text, Look* look, std::string* player) {
                 case 'c': if (ItemId(value)) l.colour = value; break;
                 case 'v': if (ItemId(value)) l.tier = value; break;
                 case 'i': if (PlayerIdText(value)) id = value; break;
+                case 'f': {
+                    std::size_t at = 0;
+                    while (at <= value.size() && l.finishes.size() < 8) {
+                        const std::size_t comma = std::min(value.find(',', at), value.size());
+                        const std::string_view f = value.substr(at, comma - at);
+                        if (ItemId(f)) l.finishes.emplace_back(f);
+                        if (comma == value.size()) break;
+                        at = comma + 1;
+                    }
+                    break;
+                }
                 default: break;
             }
         } else if (!part.empty()) {
@@ -674,7 +829,43 @@ Look Known(const Catalogue& catalogue, const Look& look) {
     keep(out.badge, Kind::Badge);
     keep(out.colour, Kind::Colour);
     if (!out.tier.empty() && !catalogue.FindTier(out.tier)) out.tier.clear();
+    // The finishes this catalogue knows, one a gun (the first).
+    std::vector<std::string> finishes;
+    std::set<std::string> guns;
+    for (const std::string& f : look.finishes) {
+        const Item* item = catalogue.Find(f);
+        if (item == nullptr || item->kind != Kind::Finish || !guns.insert(item->gun).second) continue;
+        finishes.push_back(f);
+    }
+    out.finishes = std::move(finishes);
     return out;
+}
+
+std::string FinishOn(const Catalogue& catalogue, const Look& look, std::string_view gun) {
+    for (const std::string& f : look.finishes) {
+        const Item* item = catalogue.Find(f);
+        if (item != nullptr && item->kind == Kind::Finish && item->gun == gun) return f;
+    }
+    return {};
+}
+
+Look WearFinish(const Catalogue& catalogue, Look look, std::string_view gun, std::string_view item) {
+    look.finishes.erase(std::remove_if(look.finishes.begin(), look.finishes.end(),
+                                       [&](const std::string& f) {
+                                           const Item* it = catalogue.Find(f);
+                                           return it == nullptr || it->gun == gun;
+                                       }),
+                        look.finishes.end());
+    if (!item.empty()) look.finishes.emplace_back(item);
+    std::sort(look.finishes.begin(), look.finishes.end());
+    return look;
+}
+
+std::optional<gunfinish::Paint> FinishPaint(const Catalogue& catalogue, std::string_view finish_item) {
+    const Item* item = catalogue.Find(finish_item);
+    const FinishDef* def = item != nullptr && item->kind == Kind::Finish ? catalogue.FindFinish(item->finish) : nullptr;
+    if (def == nullptr) return std::nullopt;
+    return def->paint;
 }
 
 std::vector<bool> QrModules(std::string_view text, int* size) {

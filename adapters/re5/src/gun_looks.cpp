@@ -797,9 +797,50 @@ bool PictureCut(std::uint32_t item, Cut& out) {
     return true;
 }
 
+// ---- the season's gun finishes' pictures (the Season Shop Rework, 2026-12-11) ----------------------------------------
+std::map<std::string, FinishPicture> g_finishPictures;
+
+void SetFinishPictures(std::map<std::string, FinishPicture> pictures) {
+    std::lock_guard lock(g_mutex);
+    for (const auto& [key, picture] : g_finishPictures) g_ownTextures.erase(std::filesystem::path(key));  // made again
+    g_finishPictures = std::move(pictures);
+    RM_LOGI("gun looks: %zu gun finish picture(s) for the SHOP", g_finishPictures.size());
+}
+
+// A finish's picture as a texture of its own: the gun's cut of the mod's copy of the sheet, painted. 0 when it cannot be
+// (told once).
+unsigned long long FinishTexture(IDirect3DDevice9* device, const std::string& key, const FinishPicture& f) {
+    if (device != g_ownDevice) {
+        g_ownTextures.clear();
+        g_ownDevice = device;
+    }
+    const std::filesystem::path name(key);
+    if (const auto it = g_ownTextures.find(name); it != g_ownTextures.end()) return reinterpret_cast<unsigned long long>(it->second);
+    std::vector<dxt::Rgba> px;
+    int w = 0, h = 0;
+    auto* copy = reinterpret_cast<IDirect3DTexture9*>(portraits::ItemSheet(device, g_sheetEntry, w, h));
+    if (copy && w == g_sheetWidth && h == g_sheetHeight) px = GamePicture(copy, nullptr, f.item);
+    if (!px.empty()) rm::gunfinish::PaintPicture(px, made::kSize, made::kSize, f.paint);
+    IDirect3DTexture9* t = px.empty() ? nullptr : PixelsTexture(device, px, made::kSize);
+    if (t == nullptr) RM_LOGW("menus: %s's picture could not be made (no picture of the player's gun 0x%04X)", key.c_str(), f.item);
+    else RM_LOGI("menus: %s's picture painted from the player's own picture of 0x%04X", key.c_str(), f.item);
+    g_ownTextures[name] = t;
+    return reinterpret_cast<unsigned long long>(t);
+}
+
 bool MenuPictureOfNamed(IDirect3DDevice9* device, const std::string& named, MenuPicture& out) {
     if (!device || named.empty()) return false;
     std::lock_guard lock(g_mutex);
+    if (const auto f = g_finishPictures.find(named); f != g_finishPictures.end()) {
+        if (!g_loaded) LoadConfig();
+        if (!g_ok) return false;
+        const auto texture = FinishTexture(device, named, f->second);
+        if (!texture) return false;
+        out.texture = texture;
+        out.u0 = out.v0 = 0.0f;
+        out.u1 = out.v1 = 1.0f;
+        return true;
+    }
     const auto it = g_namedPictures.find(named);
     if (it == g_namedPictures.end()) return false;
     const auto texture = OwnTexture(device, it->second);

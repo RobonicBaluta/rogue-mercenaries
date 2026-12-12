@@ -310,8 +310,9 @@ test("the winter event: missions from the event's runs, each BOUNTY once, the ti
   assert.deepEqual(by["ev-daily"], { id: "ev-daily", progress: 0, done: false });
   const paid = db.rows("ledger").filter((l) => l.kind === "event");
   assert.deepEqual(paid.map((l) => [l.ref, l.amount, l.season, l.status]).sort(), [
-    ["event:ev-boss:" + WS, 200000, 1, "paid"], ["event:ev-clean:" + WS, 200000, 1, "paid"],
-    ["event:ev-kills:" + WS, 150000, 1, "paid"], ["event:ev-online:" + WS, 200000, 1, "paid"],
+    // Four times the first pay (the Season Shop Rework, 2026-12-11: the missions keep their worth on the steep ladder).
+    ["event:ev-boss:" + WS, 800000, 1, "paid"], ["event:ev-clean:" + WS, 800000, 1, "paid"],
+    ["event:ev-kills:" + WS, 600000, 1, "paid"], ["event:ev-online:" + WS, 800000, 1, "paid"],
   ]);
   assert.equal(db.rows("owned").filter((o) => o.via === "event").length, 0);  // not every mission yet
   // Asked again: nothing paid twice. Then the rest done: the event's title and badge.

@@ -81,12 +81,12 @@
   "events": [
     {"id": "winter-2026", "name": "Winter holidays", "season": 1, "starts": "2026-12-20T00:00:00Z", "ends": "2027-01-07T00:00:00Z", "icon": "snowflake", "title_item": "w26-title-winter", "badge_item": "w26-badge-snow",
      "missions": [
-       {"id": "ev-kills", "name": "Snowed Under", "icon": "snowflake", "kind": "kills", "target": 2000, "bounty": 150000, "text": "Kill 2,000 enemies during the event."},
-       {"id": "ev-clean", "name": "Gift Wrapped", "icon": "box", "kind": "clean_arenas", "target": 25, "bounty": 200000, "text": "Clear 25 arenas without taking damage."},
-       {"id": "ev-daily", "name": "Holiday Hours", "icon": "clock", "kind": "dailies", "target": 7, "bounty": 150000, "text": "Play 7 dailies during the event."},
-       {"id": "ev-online", "name": "Better Together", "icon": "radio", "kind": "online_arenas", "target": 20, "bounty": 200000, "text": "Clear 20 arenas online."},
-       {"id": "ev-boss", "name": "Naughty List", "icon": "skull", "kind": "bosses", "target": 10, "bounty": 200000, "text": "Beat 10 bosses."},
-       {"id": "ev-style", "name": "Winter Style", "icon": "star", "kind": "style_score", "target": 100000, "bounty": 200000, "text": "Score 100,000 in one STYLE RUN."}
+       {"id": "ev-kills", "name": "Snowed Under", "icon": "snowflake", "kind": "kills", "target": 2000, "bounty": 600000, "text": "Kill 2,000 enemies during the event."},
+       {"id": "ev-clean", "name": "Gift Wrapped", "icon": "box", "kind": "clean_arenas", "target": 25, "bounty": 800000, "text": "Clear 25 arenas without taking damage."},
+       {"id": "ev-daily", "name": "Holiday Hours", "icon": "clock", "kind": "dailies", "target": 7, "bounty": 600000, "text": "Play 7 dailies during the event."},
+       {"id": "ev-online", "name": "Better Together", "icon": "radio", "kind": "online_arenas", "target": 20, "bounty": 800000, "text": "Clear 20 arenas online."},
+       {"id": "ev-boss", "name": "Naughty List", "icon": "skull", "kind": "bosses", "target": 10, "bounty": 800000, "text": "Beat 10 bosses."},
+       {"id": "ev-style", "name": "Winter Style", "icon": "star", "kind": "style_score", "target": 100000, "bounty": 800000, "text": "Score 100,000 in one STYLE RUN."}
      ]}
   ]
 }

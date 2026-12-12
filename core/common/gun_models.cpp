@@ -68,7 +68,7 @@ std::vector<std::string> ModelTextures(const Bytes& model) {
 }
 
 std::optional<BesideArchive> BuildBesideArchive(const Bytes& mod_archive, std::string_view base_model_path, std::string_view named_id,
-                                                std::vector<std::string>* log) {
+                                                std::vector<std::string>* log, const TextureEdit& edit) {
     const auto say = [log](std::string line) {
         if (log != nullptr) log->push_back(std::move(line));
     };
@@ -121,6 +121,9 @@ std::optional<BesideArchive> BuildBesideArchive(const Bytes& mod_archive, std::s
             return std::nullopt;
         }
         renamed.push_back(Lower(to));
+        if (edit) {
+            if (std::string said = edit(tex->path, *data); !said.empty()) say(std::move(said));
+        }
         entries.push_back(fx::ArcEntry{to, kTypeTexture, std::move(*data)});
     }
     entries.push_back(fx::ArcEntry{out.model_path, kTypeModel, std::move(*model)});

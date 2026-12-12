@@ -147,5 +147,5 @@ export const SERVER: ServerAchievement[] = [
 ];
 
 export const EVENTS: HolidayEvent[] = [
-  {"id": "winter-2026", "season": 1, "starts": "2026-12-20T00:00:00Z", "ends": "2027-01-07T00:00:00Z", "title": "w26-title-winter", "badge": "w26-badge-snow", "missions": [{"id": "ev-kills", "kind": "kills", "target": 2000, "bounty": 150000}, {"id": "ev-clean", "kind": "clean_arenas", "target": 25, "bounty": 200000}, {"id": "ev-daily", "kind": "dailies", "target": 7, "bounty": 150000}, {"id": "ev-online", "kind": "online_arenas", "target": 20, "bounty": 200000}, {"id": "ev-boss", "kind": "bosses", "target": 10, "bounty": 200000}, {"id": "ev-style", "kind": "style_score", "target": 100000, "bounty": 200000}]},
+  {"id": "winter-2026", "season": 1, "starts": "2026-12-20T00:00:00Z", "ends": "2027-01-07T00:00:00Z", "title": "w26-title-winter", "badge": "w26-badge-snow", "missions": [{"id": "ev-kills", "kind": "kills", "target": 2000, "bounty": 600000}, {"id": "ev-clean", "kind": "clean_arenas", "target": 25, "bounty": 800000}, {"id": "ev-daily", "kind": "dailies", "target": 7, "bounty": 600000}, {"id": "ev-online", "kind": "online_arenas", "target": 20, "bounty": 800000}, {"id": "ev-boss", "kind": "bosses", "target": 10, "bounty": 800000}, {"id": "ev-style", "kind": "style_score", "target": 100000, "bounty": 800000}]},
 ];

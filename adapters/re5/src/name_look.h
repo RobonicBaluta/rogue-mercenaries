@@ -83,6 +83,7 @@ inline rm::season::Look Wearing(const rm::season::Catalogue& catalogue, rm::seas
             for (const std::string& g : it->grants) look = Wearing(catalogue, look, g);
             break;
         case Kind::Album: break;
+        case Kind::Finish: look = rm::season::WearFinish(catalogue, std::move(look), it->gun, item); break;  // one a gun
     }
     return look;
 }

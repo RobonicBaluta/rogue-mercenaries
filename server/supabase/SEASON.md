@@ -24,16 +24,20 @@ from it. This file is the contract between the server, the game (`core/include/r
 - `players`: `tag text unique`; the `unique` on `steam_id` becomes a plain index (a PC and a Deck share one account).
 - `seasons(id int pk, name text, year int, starts_at timestamptz, ends_at timestamptz, test boolean)`. Season 1 is
   inserted test, starting at the migration, ending `2027-03-01T00:00:00Z`.
-- `catalogue(item text pk, season int, kind text check in (plate,title,badge,colour,album,set), name text, price bigint
-  null, grants text[] default '{}', hidden boolean, sort int)`: from season.json (`price` null for hidden items).
+- `catalogue(item text pk, season int, kind text check in (plate,title,badge,colour,album,set,finish), name text, price
+  bigint null, grants text[] default '{}', hidden boolean, sort int, gun text, finish text, available_from timestamptz)`:
+  from season.json (`price` null for hidden items; `gun` and `finish` only on a finish; `available_from` the item's
+  `from`, null on sale from the season's start). Migration `20261211100000_season_rework.sql` added the finish kind and
+  the last three columns.
 - `ledger(id bigserial pk, wallet text, player uuid null, season int, kind text check in (run,daily_bonus,online_bonus,
   contract,purchase,adjust), amount bigint, points bigint default 0, ref text unique, run uuid null references runs on
   delete set null, status text check in (paid,held,refused,wiped), was text null, note text null, created_at, decided_at)`.
   `ref`: `run:<runs.id>` for a run's pay (its bonuses are in the same row's amount; `note` says which), `contract:<week>:<slot>:<wallet>`, `buy:<wallet>:<item>`, `gift:<from>:<to>:<item>`,
   `adjust:<uuid>`.
-- `owned(wallet text, item text, season int, via text check in (buy,gift,set), from_wallet text null, at timestamptz,
-  wiped boolean default false, primary key (wallet, item))`.
-- `looks(wallet text pk, plate text, title text, badge text, colour text, updated_at)`.
+- `owned(wallet text, item text, season int, via text check in (buy,gift,set,achievement,event,earned), from_wallet text
+  null, at timestamptz, wiped boolean default false, primary key (wallet, item))`.
+- `looks(wallet text pk, plate text, title text, badge text, colour text, finishes jsonb default '{}', updated_at)`:
+  `finishes` the gun finishes worn, one a gun (`{"m92f": "w1-fin-m92f-gold"}`).
 - `payments(id text pk, at timestamptz, amount numeric(10,2), currency text, kind text, monthly boolean, from_name text,
   public boolean, message text, tag text null, wallet text null, status text check in (assigned,unassigned,refunded,
   ignored), raw jsonb, decided_at)`: Ko-fi's `kofi_transaction_id` is the id.
@@ -56,19 +60,27 @@ answer is still 201. The answer gains `bounty: {amount, status: "paid"|"held"|"n
 5. Review: status `held` when points > `review_run` (1,000,000) or the wallet's points that UTC day, this run included,
    > `review_day` (3,000,000); else `paid`. One `ledger` row, `ref` `run:<runs.id>`.
 6. Contracts: after the run's row, the week's three goals are checked for the wallet (below); each newly met goal adds a
-   `contract` row of `contracts.reward` (paid). The answer's `bounty.contracts` lists the goals met by this run.
+   `contract` row of its tier's `reward` (paid). The answer's `bounty.contracts` lists the goals met by this run.
+7. Earned items: a hidden item with `earn` (season.json; the Uroboros M92F: `{"boss": "Volcano", "ascension": 10}`) is
+   given (`owned.via = 'earned'`) the first time an accepted run's record cleared that map's boss arena at that Ascension
+   or higher, held runs included (a look only; a desk wipe takes it with the season's other items). The answer's
+   `bounty.earned` lists them (`[{item, name}]`).
 
 ## Contracts
 
-`week` = ISO week `YYYY-Www` (UTC). Slot 1 is an `arenas_as` character, slot 2 a `boss` or a `finish` length, slot 3
-`online`, `daily` or `style`; the choice is `hash(week)` (FNV-1a 32 of the week text) mod the pool's size, with each
-slot's own salt, so every server and test agrees. Progress comes from the wallet's accepted (not hidden) runs whose
-`created_at` falls in that week:
-- `arenas_as`: sum of `arenas_cleared` of runs with `character` = the id; target 12.
+The Season Shop Rework's tiers (2026-12-11: easy 250,000, medium 750,000, hard 2,000,000; no goal a Short run meets by
+itself), `contracts.tiers` in season.json. `week` = ISO week `YYYY-Www` (UTC). Slot n takes goal `fnv1a32("n:week")` mod
+its tier's goals; an `arenas_as` goal then takes its character by `fnv1a32("nc:week")`, so every server and test agrees.
+Today: easy = 12 arenas as a character, 6 arenas online, 50,000 in a daily or 20,000 in a STYLE RUN; medium = beat Uroboros
+Mkono, Uroboros Aheri or Jill (the arena-8 bosses), or finish a Long run; hard = beat Uroboros Wesker, finish a Marathon at
+Ascension 5, or clear 20 arenas online. Progress comes from the wallet's accepted (not hidden) runs whose `created_at` falls
+in that week:
+- `arenas_as`: sum of `arenas_cleared` of runs with `character` = the id.
 - `boss`: met by any run whose receipt has an arena with `map` = the map name, `boss` true and `cleared` true.
-- `finish`: met by a run with `length` = the id and `completed` true.
-- `online`: sum of `arenas_cleared` of runs with `online` true; target 6.
-- `daily`: met by a daily whose `total` >= 50,000. `style`: met by a style run whose `total` >= 20,000.
+- `finish`: met by a run with `length` = the id, `completed` true and `ascension` at the goal's or higher (0 any).
+- `online`: sum of `arenas_cleared` of runs with `online` true.
+- `daily` and `style`: the best `total` of a run on that board.
+The state's goals carry their `tier` (easy, medium, hard).
 
 ## `functions/season` (POST JSON, `apikey` header; the player's `id` and `secret` as in submit)
 
@@ -78,14 +90,19 @@ slot's own salt, so every server and test agrees. Progress comes from the wallet
 - `state` -> 200 `{season: {id, name, year, starts_at, ends_at, test} | null, tag, linked, wallet: {balance, earned,
   lifetime, held, today, day_full}, tier: {id, name, eur, next_id, next_eur} | null, look: {plate, title, badge, colour},
   owned: [{item, season, via}], shop: [{item, kind, name, price, season, sort}], contracts: {week, ends_at, goals:
-  [{slot, text, target, progress, done, reward}]}, gifts_left}`.
+  [{slot, tier, text, target, progress, done, reward}]}, gifts_left}`. A shop row of a finish has `gun` and `finish`; a row
+  of a later drop has `from` (ISO 8601 UTC; the game shows it locked until then and NEW for 14 days after). `look` has
+  `finishes` (`{gun: item}`, only owned ones).
   `balance`: the season's paid rows (purchases negative); `earned`: the season's paid run/bonus/contract/adjust rows;
   `lifetime`: every season's `earned`; `held`: rows waiting for review; `today`: run pay this UTC day. `shop`: the current
   season's catalogue rows that are not hidden, by `sort`.
 - `buy {item}` -> 200 `{balance, owned}`; 403 `{why: "link"}` not linked to Steam; 404 no such item; 409 owned already;
-  402 not enough; 410 not on sale (another season or hidden). A set gives its `grants` too (`via: set`).
+  402 not enough; 410 not on sale (another season or hidden); 425 `{why: "soon", from}` a later drop, not on sale yet. A
+  set gives its `grants` too (`via: set`).
 - `equip {slot: plate|title|badge|colour, item: id|null}` -> 200 `{look}`; 403 not owned (or wiped); 400 the item is
   not of that slot's kind. Linking is not needed to equip.
+- `equip {slot: "finish", gun, item: id|null}` -> 200 `{look}`: the gun's finish (one a gun), or none; 403 not owned (or
+  wiped); 400 not a finish of that gun.
 - `gift {item, to_player: uuid}` (the game: the partner's board id from the lobby's look; Steam's lobby data is public, so
   it never carries the tag) or `gift {item, to: tag}` -> 200 `{balance}`; 403 `{why: "link"}`; 404 no such player or tag;
   409 the other wallet owns it; 422 a set
@@ -117,8 +134,8 @@ the highest `tiers[].eur` reached.
 ## Public reads (`/rest/v1/rpc/...`, `apikey` header, security definer, nothing secret)
 
 - `season_looks(p_players uuid[])` -> rows `(player uuid, plate text, title text, badge text, colour text, tier text,
-  seasons int[], summits int[])`: each player's wallet's look (wiped items read as none), supporter tier id, the
-  seasons it earned in and the seasons whose `set` it owns. At most 100 players.
+  seasons int[], summits int[], finishes jsonb)`: each player's wallet's look (wiped items read as none), supporter tier
+  id, the seasons it earned in, the seasons whose `set` it owns and the gun finishes it wears. At most 100 players.
 - `season_board(p_kind text 'season'|'lifetime'|'achievements', p_player uuid, p_limit int)` -> rows `(place int, player
   uuid, name text, amount bigint, mine boolean)`: wallets ranked by the current season's `earned` (or `lifetime`, or
   their server-checked achievement points, `ach_earned` alone), each shown by its most recently updated player row's name
@@ -188,8 +205,15 @@ metal, every PC-counted id's metals by tier, the server's checks, the holiday ev
 
 1. `python scripts/season_sync.py` after any change to `configs/season.json`; apply the migration it writes.
    `python scripts/achievements_sync.py` after any change to `configs/achievements.json` (its titles and badges are
-   season.json's hidden items); apply `20261210160000_achievements.sql` after the season's two.
+   season.json's hidden items); apply `20261210160000_achievements.sql` after the season's two. The Season Shop Rework
+   (2026-12-11) adds `20261211100000_season_rework.sql` and the new catalogue `20261211100100_season_catalogue.sql`
+   (season_sync writes that one now; the older catalogue file stays as history): apply them after the achievements one,
+   then deploy `season`, `submit` and `season-desk` (they carry the achievements' parts too).
 2. `update public.versions set bounty = true where version = '<version>'` for the version that ships it.
 3. At the public release: `select public.season_start(1, now())` (clears the closed beta's Season 1 and starts it).
+   Before it, `select public.season_restart_test(1)` starts the test season over at 0 and keeps it a test season (the
+   Season Shop Rework: the test season starts over at 0 when the new prices go in). Both clear the same (season_clear):
+   the season's ledger rows, items, the looks of its items (finishes too), its wipes' records and, for the first season,
+   the test time's achievements.
 4. Ko-fi: the user makes the page (EUR), sets its webhook URL to `https://<host>/functions/v1/kofi` and stores the
    verification token as the function secret `KOFI_VERIFICATION_TOKEN` (Supabase dashboard, Edge Functions, Secrets).

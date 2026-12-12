@@ -6,8 +6,9 @@
 
 Writes:
   server/supabase/functions/_shared/season_data.ts                the rules, tiers, seasons, contract pool and catalogue
-  server/supabase/migrations/20261210150000_season_catalogue.sql  idempotent upserts of the seasons, the tiers and every
-                                                                   catalogue row
+  server/supabase/migrations/20261211100100_season_catalogue.sql  idempotent upserts of the seasons, the tiers and every
+                                                                   catalogue row (20261210150000_season_catalogue.sql is the
+                                                                   first one's, kept as it was applied)
 
 Running it twice gives byte-identical files (no clock, no dict order but the file's own). Stdlib only.
 """
@@ -22,12 +23,21 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SOURCE = ROOT / "configs" / "season.json"
 TS_OUT = ROOT / "server" / "supabase" / "functions" / "_shared" / "season_data.ts"
-SQL_OUT = ROOT / "server" / "supabase" / "migrations" / "20261210150000_season_catalogue.sql"
+SQL_OUT = ROOT / "server" / "supabase" / "migrations" / "20261211100100_season_catalogue.sql"
 
-KINDS = ("plate", "title", "badge", "colour", "album", "set")
+KINDS = ("plate", "title", "badge", "colour", "album", "set", "finish")
 ITEM_ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
 TIER_ID = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
 CONTRACT_ID = re.compile(r"^[a-z0-9_]{1,64}$")
+GUN_ID = re.compile(r"^[a-z0-9]{1,8}$")
+FINISH_ID = re.compile(r"^[a-z0-9]{1,10}$")
+GAME_ITEM = re.compile(r"^0x01[0-9A-Fa-f]{2}$")
+GUN_MODEL = re.compile(r"^wp[0-9a-f]{2}$")
+HEX_COLOUR = re.compile(r"^#[0-9a-fA-F]{6}$")
+ISO_UTC = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
+PATTERNS = ("solid", "camo", "veins")
+GOAL_KINDS = ("arenas_as", "online", "daily", "style", "boss", "finish")
+LENGTHS = ("short", "long", "marathon")
 RULE_KEYS = ("day_full", "past_day_full", "review_run", "review_day", "daily_first_mult", "online_mult", "gifts_per_day")
 INT_RULES = ("day_full", "review_run", "review_day", "gifts_per_day")
 
@@ -126,6 +136,64 @@ def validate(cfg: dict) -> list[str]:
         if starts is not None and (not isinstance(starts, str) or not isinstance(ends, str) or starts >= ends):
             errs.append(f"season {sid} starts is not before its end")
 
+    gun_ids: set[str] = set()
+    guns = cfg.get("guns", [])
+    if not isinstance(guns, list):
+        errs.append("guns is not a list")
+        guns = []
+    for i, g in enumerate(guns):
+        gid = g.get("id") if isinstance(g, dict) else None
+        if not isinstance(gid, str) or not GUN_ID.match(gid):
+            errs.append(f"guns[{i}] has a bad id (a-z and 0-9, at most 8)")
+            continue
+        if gid in gun_ids:
+            errs.append(f"gun {gid} twice")
+        gun_ids.add(gid)
+        if not isinstance(g.get("name"), str) or not g["name"]:
+            errs.append(f"gun {gid} has no name")
+        if not isinstance(g.get("item"), str) or not GAME_ITEM.match(g["item"]):
+            errs.append(f"gun {gid} item is not the game's item (0x01NN)")
+        if not isinstance(g.get("model"), str) or not GUN_MODEL.match(g["model"]):
+            errs.append(f"gun {gid} model is not a weapon folder (wpNN)")
+    finish_ids: set[str] = set()
+    finishes = cfg.get("finishes", [])
+    if not isinstance(finishes, list):
+        errs.append("finishes is not a list")
+        finishes = []
+    for i, f in enumerate(finishes):
+        fid = f.get("id") if isinstance(f, dict) else None
+        if not isinstance(fid, str) or not FINISH_ID.match(fid):
+            errs.append(f"finishes[{i}] has a bad id (a-z and 0-9, at most 10)")
+            continue
+        if fid in finish_ids:
+            errs.append(f"finish look {fid} twice")
+        finish_ids.add(fid)
+        if not isinstance(f.get("name"), str) or not f["name"]:
+            errs.append(f"finish look {fid} has no name")
+        if f.get("pattern") not in PATTERNS:
+            errs.append(f"finish look {fid} pattern is not one of {', '.join(PATTERNS)}")
+        ramp = f.get("ramp")
+        if not isinstance(ramp, list) or len(ramp) < 2:
+            errs.append(f"finish look {fid} ramp has fewer than two stops")
+        else:
+            last_at = -1.0
+            for stop in ramp:
+                if not (isinstance(stop, list) and len(stop) == 2 and _num(stop[0]) and 0 <= stop[0] <= 1
+                        and isinstance(stop[1], str) and HEX_COLOUR.match(stop[1])):
+                    errs.append(f"finish look {fid} ramp has a bad stop {stop!r}")
+                    break
+                if stop[0] < last_at:
+                    errs.append(f"finish look {fid} ramp is not in order")
+                    break
+                last_at = stop[0]
+        if not _num(f.get("shine", 1)) or f.get("shine", 1) <= 0:
+            errs.append(f"finish look {fid} shine is not a positive number")
+        if f.get("pattern") in ("camo", "veins") and (not _num(f.get("scale")) or f["scale"] <= 0):
+            errs.append(f"finish look {fid} has a pattern without a positive scale")
+        if not isinstance(f.get("menu"), str) or not HEX_COLOUR.match(f["menu"]):
+            errs.append(f"finish look {fid} menu is not a #rrggbb colour")
+    finish_pairs: set[tuple] = set()
+
     items = cfg.get("items")
     if not isinstance(items, list) or not items:
         errs.append("items missing")
@@ -159,6 +227,30 @@ def validate(cfg: dict) -> list[str]:
                 errs.append(f"set {iid} is hidden")
         elif "grants" in it:
             errs.append(f"item {iid} grants items but is not a set")
+        if it.get("kind") == "finish":
+            if it.get("gun") not in gun_ids:
+                errs.append(f"finish {iid} is for gun {it.get('gun')!r}, not one of guns")
+            if it.get("finish") not in finish_ids:
+                errs.append(f"finish {iid} has finish {it.get('finish')!r}, not one of finishes")
+            pair = (it.get("gun"), it.get("finish"))
+            if pair in finish_pairs:
+                errs.append(f"finish {iid}: {pair[1]} on {pair[0]} twice")
+            finish_pairs.add(pair)
+        elif "gun" in it or "finish" in it:
+            errs.append(f"item {iid} has a gun or a finish but is not a finish")
+        frm = it.get("from")
+        if frm is not None and (not isinstance(frm, str) or not ISO_UTC.match(frm)):
+            errs.append(f"item {iid} from is not an ISO UTC time (YYYY-MM-DDTHH:MM:SSZ)")
+        earn = it.get("earn")
+        if earn is not None:
+            if not hidden:
+                errs.append(f"item {iid} is earned but on sale (an earned item is hidden)")
+            if not isinstance(earn, dict) or not isinstance(earn.get("boss"), str) or not earn["boss"]:
+                errs.append(f"item {iid} earn has no boss map")
+            elif not _int(earn.get("ascension", 0)) or earn.get("ascension", 0) < 0:
+                errs.append(f"item {iid} earn ascension is not a whole number of 0 or more")
+            elif set(earn) - {"boss", "ascension"}:
+                errs.append(f"item {iid} earn has unknown keys")
     for iid, it in by_id.items():
         if it.get("kind") != "set":
             continue
@@ -183,34 +275,63 @@ def validate(cfg: dict) -> list[str]:
     if not isinstance(con, dict):
         errs.append("contracts missing")
         con = {}
-    if not _int(con.get("reward")) or con.get("reward", 0) <= 0:
-        errs.append("contracts.reward is not a whole positive number")
-    pools = {"arenas_as": "characters", "boss": "bosses", "finish": "lengths"}
-    for kind, key in pools.items():
-        c = con.get(kind)
-        if not isinstance(c, dict) or not isinstance(c.get("text"), str):
-            errs.append(f"contracts.{kind} missing or without text")
+    tiers_c = con.get("tiers")
+    if not isinstance(tiers_c, list) or len(tiers_c) != 3:
+        errs.append("contracts.tiers is not three tiers")
+        tiers_c = []
+    for i, tier in enumerate(tiers_c):
+        where = f"contracts.tiers[{i}]"
+        if not isinstance(tier, dict):
+            errs.append(f"{where} is not an object")
             continue
-        pairs = c.get(key)
-        if not isinstance(pairs, list) or not pairs:
-            errs.append(f"contracts.{kind}.{key} is empty")
+        if tier.get("slot") != i + 1:
+            errs.append(f"{where}.slot is not {i + 1}")
+        if not isinstance(tier.get("id"), str) or not CONTRACT_ID.match(tier["id"]):
+            errs.append(f"{where} has a bad id")
+        if not isinstance(tier.get("name"), str) or not tier["name"]:
+            errs.append(f"{where} has no name")
+        if not _int(tier.get("reward")) or tier["reward"] <= 0:
+            errs.append(f"{where}.reward is not a whole positive number")
+        goals = tier.get("goals")
+        if not isinstance(goals, list) or not goals:
+            errs.append(f"{where}.goals is empty")
             continue
-        ids = set()
-        for p in pairs:
-            if not (isinstance(p, list) and len(p) == 2 and all(isinstance(x, str) and x for x in p)):
-                errs.append(f"contracts.{kind}.{key} has a bad pair {p!r}")
+        for j, g in enumerate(goals):
+            gw = f"{where}.goals[{j}]"
+            kind = g.get("kind") if isinstance(g, dict) else None
+            if kind not in GOAL_KINDS:
+                errs.append(f"{gw} kind is not one of {', '.join(GOAL_KINDS)}")
                 continue
-            if kind != "boss" and not CONTRACT_ID.match(p[0]):
-                errs.append(f"contracts.{kind}.{key} has a bad id {p[0]!r}")
-            if p[0] in ids:
-                errs.append(f"contracts.{kind}.{key} has {p[0]!r} twice")
-            ids.add(p[0])
-    for kind in ("arenas_as", "online", "daily", "style"):
-        c = con.get(kind)
-        if not isinstance(c, dict) or not _int(c.get("target")) or c["target"] <= 0:
-            errs.append(f"contracts.{kind}.target is not a whole positive number")
-        elif not isinstance(c.get("text"), str) or "{n}" not in c["text"]:
-            errs.append(f"contracts.{kind}.text has no {{n}}")
+            if not isinstance(g.get("text"), str) or not g["text"]:
+                errs.append(f"{gw} has no text")
+                continue
+            if kind in ("arenas_as", "online", "daily", "style"):
+                if not _int(g.get("target")) or g["target"] <= 0:
+                    errs.append(f"{gw}.target is not a whole positive number")
+                if "{n}" not in g["text"]:
+                    errs.append(f"{gw}.text has no {{n}}")
+            if kind == "arenas_as":
+                pairs = g.get("characters")
+                if not isinstance(pairs, list) or not pairs:
+                    errs.append(f"{gw}.characters is empty")
+                    continue
+                ids = set()
+                for pr in pairs:
+                    if not (isinstance(pr, list) and len(pr) == 2 and all(isinstance(x, str) and x for x in pr)) or not CONTRACT_ID.match(pr[0]):
+                        errs.append(f"{gw}.characters has a bad pair {pr!r}")
+                        continue
+                    if pr[0] in ids:
+                        errs.append(f"{gw}.characters has {pr[0]!r} twice")
+                    ids.add(pr[0])
+                if "{name}" not in g["text"]:
+                    errs.append(f"{gw}.text has no {{name}}")
+            if kind == "boss" and (not isinstance(g.get("map"), str) or not g["map"]):
+                errs.append(f"{gw} has no map")
+            if kind == "finish":
+                if g.get("length") not in LENGTHS:
+                    errs.append(f"{gw}.length is not one of {', '.join(LENGTHS)}")
+                if not _int(g.get("ascension", 0)) or g.get("ascension", 0) < 0:
+                    errs.append(f"{gw}.ascension is not a whole number of 0 or more")
     return errs
 
 
@@ -233,6 +354,10 @@ def catalogue_rows(cfg: dict) -> list[dict]:
             "grants": list(it.get("grants", [])),
             "hidden": bool(it.get("hidden", False)),
             "sort": sort,
+            "gun": it.get("gun"),
+            "finish": it.get("finish"),
+            "from": it.get("from"),
+            "earn": it.get("earn"),
         })
     return rows
 
@@ -255,7 +380,7 @@ def write_ts(cfg: dict) -> str:
         "// Generated by scripts/season_sync.py from configs/season.json: do not edit by hand. Run the script after any change",
         "// to season.json (python scripts/season_sync.py; --check fails when this file is out of date).",
         "",
-        "export type ItemKind = \"plate\" | \"title\" | \"badge\" | \"colour\" | \"album\" | \"set\";",
+        "export type ItemKind = \"plate\" | \"title\" | \"badge\" | \"colour\" | \"album\" | \"set\" | \"finish\";",
         "",
         "export interface Rules {",
         "  day_full: number;",
@@ -290,16 +415,37 @@ def write_ts(cfg: dict) -> str:
         "  grants: string[];",
         "  hidden: boolean;",
         "  sort: number;",
+        "  /** A finish: the gun it is worn on (one of season.json's guns) and its look. */",
+        "  gun: string | null;",
+        "  finish: string | null;",
+        "  /** On sale from (ISO 8601 UTC; null: the season's start), and NEW for 14 days after it. */",
+        "  from: string | null;",
+        "  /** A hidden item a run gives: the map whose boss arena it cleared, at that Ascension or higher. */",
+        "  earn: { boss: string; ascension?: number } | null;",
+        "}",
+        "",
+        "export type GoalKind = \"arenas_as\" | \"boss\" | \"finish\" | \"online\" | \"daily\" | \"style\";",
+        "",
+        "export interface GoalDef {",
+        "  kind: GoalKind;",
+        "  text: string;",
+        "  target?: number;",
+        "  characters?: [string, string][];",
+        "  map?: string;",
+        "  length?: string;",
+        "  ascension?: number;",
+        "}",
+        "",
+        "export interface ContractTier {",
+        "  slot: 1 | 2 | 3;",
+        "  id: string;",
+        "  name: string;",
+        "  reward: number;",
+        "  goals: GoalDef[];",
         "}",
         "",
         "export interface ContractPool {",
-        "  reward: number;",
-        "  arenas_as: { target: number; text: string; characters: [string, string][] };",
-        "  boss: { text: string; bosses: [string, string][] };",
-        "  finish: { text: string; lengths: [string, string][] };",
-        "  online: { target: number; text: string };",
-        "  daily: { target: number; text: string };",
-        "  style: { target: number; text: string };",
+        "  tiers: ContractTier[];",
         "}",
         "",
         f"export const CURRENCY = {_js(cfg['currency'])};",
@@ -314,30 +460,25 @@ def write_ts(cfg: dict) -> str:
     lines += ["];", "", "export const SEASONS: SeasonDef[] = ["]
     for s in season_rows(cfg):
         lines.append(f"  {{ id: {s['id']}, name: {_js(s['name'])}, year: {s['year']}, starts: {_js(s['starts'])}, ends: {_js(s['ends'])} }},")
-    lines += ["];", "", "export const CONTRACTS: ContractPool = {", f"  reward: {con['reward']},"]
-    a = con["arenas_as"]
-    lines.append(f"  arenas_as: {{ target: {a['target']}, text: {_js(a['text'])}, characters: [")
-    for p in a["characters"]:
-        lines.append(f"    [{_js(p[0])}, {_js(p[1])}],")
-    lines.append("  ] },")
-    b = con["boss"]
-    lines.append(f"  boss: {{ text: {_js(b['text'])}, bosses: [")
-    for p in b["bosses"]:
-        lines.append(f"    [{_js(p[0])}, {_js(p[1])}],")
-    lines.append("  ] },")
-    f = con["finish"]
-    lines.append(f"  finish: {{ text: {_js(f['text'])}, lengths: [")
-    for p in f["lengths"]:
-        lines.append(f"    [{_js(p[0])}, {_js(p[1])}],")
-    lines.append("  ] },")
-    for k in ("online", "daily", "style"):
-        c = con[k]
-        lines.append(f"  {k}: {{ target: {c['target']}, text: {_js(c['text'])} }},")
+    lines += ["];", "", "export const CONTRACTS: ContractPool = {", "  tiers: ["]
+    for tier in con["tiers"]:
+        lines.append(f"    {{ slot: {tier['slot']}, id: {_js(tier['id'])}, name: {_js(tier['name'])}, reward: {tier['reward']}, goals: [")
+        for g in tier["goals"]:
+            fields = [f"kind: {_js(g['kind'])}", f"text: {_js(g['text'])}"]
+            for k in ("target", "map", "length", "ascension"):
+                if k in g:
+                    fields.append(f"{k}: {_js(g[k])}")
+            if "characters" in g:
+                fields.append("characters: [" + ", ".join(f"[{_js(a)}, {_js(b)}]" for a, b in g["characters"]) + "]")
+            lines.append("      { " + ", ".join(fields) + " },")
+        lines.append("    ] },")
+    lines.append("  ],")
     lines += ["};", "", "export const CATALOGUE: CatalogueItem[] = ["]
     for r in catalogue_rows(cfg):
         lines.append(
             f"  {{ item: {_js(r['item'])}, season: {r['season']}, kind: {_js(r['kind'])}, name: {_js(r['name'])}, "
-            f"price: {_js(r['price'])}, grants: {_js(r['grants'])}, hidden: {_js(r['hidden'])}, sort: {r['sort']} }},"
+            f"price: {_js(r['price'])}, grants: {_js(r['grants'])}, hidden: {_js(r['hidden'])}, sort: {r['sort']}, "
+            f"gun: {_js(r['gun'])}, finish: {_js(r['finish'])}, from: {_js(r['from'])}, earn: {_js(r['earn'])} }},"
         )
     lines += ["];", ""]
     return "\n".join(lines)
@@ -363,7 +504,8 @@ def write_sql(cfg: dict) -> str:
         "-- tiers and catalogue (server/supabase/SEASON.md). Idempotent: apply it again after any change to season.json.",
         "-- A missing season is inserted as a test season (the closed beta's) starting now (or where season.json says, or at the",
         "-- end of the season before); an existing season keeps its start and test mark (season_start moves them), and only its",
-        "-- name, year and end follow season.json. Catalogue rows are never deleted (owned rows point at them).",
+        "-- name, year and end follow season.json. Catalogue rows are never deleted (owned rows point at them). Needs",
+        "-- 20261211100000_season_rework.sql (the finish kind, gun, finish and available_from).",
         "",
         "insert into public.seasons (id, name, year, starts_at, ends_at, test) values",
     ]
@@ -386,19 +528,23 @@ def write_sql(cfg: dict) -> str:
         "on conflict (id) do update set name = excluded.name, eur = excluded.eur, sort = excluded.sort;",
         f"delete from public.season_tiers where id not in ({tier_ids});",
         "",
-        "insert into public.catalogue (item, season, kind, name, price, grants, hidden, sort) values",
+        "insert into public.catalogue (item, season, kind, name, price, grants, hidden, sort, gun, finish, available_from) values",
     ]
     vals = []
     for r in catalogue_rows(cfg):
         price = "null" if r["price"] is None else str(r["price"])
+        gun = "null" if r["gun"] is None else _q(r["gun"])
+        fin = "null" if r["finish"] is None else _q(r["finish"])
+        frm = "null" if r["from"] is None else _q(r["from"]) + "::timestamptz"
         vals.append(
             f"  ({_q(r['item'])}, {r['season']}, {_q(r['kind'])}, {_q(r['name'])}, {price}, {_arr(r['grants'])}, "
-            f"{'true' if r['hidden'] else 'false'}, {r['sort']})"
+            f"{'true' if r['hidden'] else 'false'}, {r['sort']}, {gun}, {fin}, {frm})"
         )
     out.append(",\n".join(vals))
     out += [
         "on conflict (item) do update set season = excluded.season, kind = excluded.kind, name = excluded.name,",
-        "  price = excluded.price, grants = excluded.grants, hidden = excluded.hidden, sort = excluded.sort;",
+        "  price = excluded.price, grants = excluded.grants, hidden = excluded.hidden, sort = excluded.sort, gun = excluded.gun,",
+        "  finish = excluded.finish, available_from = excluded.available_from;",
         "",
     ]
     return "\n".join(out)

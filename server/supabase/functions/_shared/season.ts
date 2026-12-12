@@ -4,7 +4,7 @@
 // the database, each taking the functions' admin client (`adminClient()` in Deno, a fake in the tests) and answering
 // {status, body}, so the index.ts handlers stay thin. The money-moving steps that must not race (a buy, a gift, the link's
 // wallet move, a wipe) are SQL functions of migration 20261210140000_season.sql, called through rpc.
-import { CONTRACTS, type ContractPool, RULES, type Rules, type Tier, TIERS } from "./season_data.ts";
+import { CATALOGUE, type CatalogueItem, CONTRACTS, type ContractPool, type GoalKind, RULES, type Rules, type Tier, TIERS } from "./season_data.ts";
 import { achievementsPart } from "./achievements.ts";
 
 // ---- Words ---------------------------------------------------------------------------------------------------------
@@ -14,6 +14,8 @@ export const WALLET = /^(s:[0-9]{17}|p:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a
 export const ITEM = /^[a-z0-9][a-z0-9-]{0,63}$/;
 export const SLOTS = ["plate", "title", "badge", "colour"] as const;
 export type Slot = (typeof SLOTS)[number];
+/** A gun of season.json's guns (a finish's `gun`). */
+export const GUN = /^[a-z0-9]{1,8}$/;
 
 /** Crockford's base32: 0-9 and A-Z without I, L, O and U. */
 export const CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
@@ -201,16 +203,20 @@ export function fnv1a32(text: string): number {
   return h >>> 0;
 }
 
-export type GoalKind = "arenas_as" | "boss" | "finish" | "online" | "daily" | "style";
+export type { GoalKind };
 
 export interface Goal {
   slot: 1 | 2 | 3;
+  /** easy, medium, hard (the tier's id). */
+  tier: string;
   kind: GoalKind;
-  /** The character, the boss's map name, the run length; the kind for slot 3. */
+  /** The character, the boss's map name, the run length; the kind for online, daily and style. */
   id: string;
   text: string;
   target: number;
   reward: number;
+  /** finish: the lowest Ascension the run may be at (0 any). */
+  ascension: number;
 }
 
 function fill(text: string, n: number | null, name: string | null): string {
@@ -218,31 +224,29 @@ function fill(text: string, n: number | null, name: string | null): string {
 }
 
 /**
- * The week's three goals, the same for everyone: slot s takes entry fnv1a32(`${s}:${week}`) mod the size of its pool
- * (the slot's salt first, so the three draws do not move together).
- * Slot 1: an arenas_as character. Slot 2: the bosses, then the finish lengths, as one pool. Slot 3: online, daily, style.
+ * The week's three goals, the same for everyone (the Season Shop Rework, 2026-12-11: easy, medium and hard, each its own
+ * pool): slot s takes goal fnv1a32(`${s}:${week}`) mod its tier's goals; an arenas_as goal then takes its character by
+ * fnv1a32(`${s}c:${week}`) (the salts keep the draws apart).
  */
 export function drawContracts(week: string, pool: ContractPool = CONTRACTS): Goal[] {
-  const pick = (slot: number, size: number) => fnv1a32(`${slot}:${week}`) % size;
-  const a = pool.arenas_as.characters[pick(1, pool.arenas_as.characters.length)];
-  const two: Goal[] = [
-    ...pool.boss.bosses.map(([map, name]): Goal => ({
-      slot: 2, kind: "boss", id: map, text: fill(pool.boss.text, null, name), target: 1, reward: pool.reward,
-    })),
-    ...pool.finish.lengths.map(([id, name]): Goal => ({
-      slot: 2, kind: "finish", id, text: fill(pool.finish.text, null, name), target: 1, reward: pool.reward,
-    })),
-  ];
-  const threeKinds = ["online", "daily", "style"] as const;
-  const k = threeKinds[pick(3, threeKinds.length)];
-  return [
-    {
-      slot: 1, kind: "arenas_as", id: a[0], text: fill(pool.arenas_as.text, pool.arenas_as.target, a[1]),
-      target: pool.arenas_as.target, reward: pool.reward,
-    },
-    two[pick(2, two.length)],
-    { slot: 3, kind: k, id: k, text: fill(pool[k].text, pool[k].target, null), target: pool[k].target, reward: pool.reward },
-  ];
+  const hash = (salt: string) => fnv1a32(`${salt}:${week}`);
+  return pool.tiers.map((tier): Goal => {
+    const g = tier.goals[hash(String(tier.slot)) % tier.goals.length];
+    const base = { slot: tier.slot, tier: tier.id, kind: g.kind, reward: tier.reward, ascension: g.ascension ?? 0 };
+    switch (g.kind) {
+      case "arenas_as": {
+        const chars = g.characters ?? [];
+        const [id, name] = chars[hash(`${tier.slot}c`) % chars.length];
+        return { ...base, id, text: fill(g.text, g.target ?? 1, name), target: g.target ?? 1 };
+      }
+      case "boss":
+        return { ...base, id: g.map ?? "", text: fill(g.text, null, null), target: 1 };
+      case "finish":
+        return { ...base, id: g.length ?? "", text: fill(g.text, null, null), target: 1 };
+      default:
+        return { ...base, id: g.kind, text: fill(g.text, g.target ?? 1, null), target: g.target ?? 1 };
+    }
+  });
 }
 
 /** A run of the wallet's week, as the contracts read it (runs' columns; `arenas` is the record's). */
@@ -254,13 +258,15 @@ export interface WeekRun {
   completed: boolean;
   arenas_cleared: number;
   total: number;
+  /** The run's Ascension level (runs.ascension; 0 before 0.3.7). */
+  ascension?: number | null;
   arenas?: { map?: unknown; boss?: unknown; cleared?: unknown }[] | null;
 }
 
 /**
- * A goal's progress over the week's accepted runs, at most its target. arenas_as: arenas cleared as the character (target
- * 12); boss: a run that cleared a boss arena on that map (1); finish: a completed run of that length (1); online: arenas
- * cleared online (6); daily and style: the best total on that board (met at 50,000 and 20,000).
+ * A goal's progress over the week's accepted runs, at most its target. arenas_as: arenas cleared as the character; boss: a
+ * run that cleared a boss arena on that map (1); finish: a completed run of that length at the goal's Ascension or higher
+ * (1); online: arenas cleared online; daily and style: the best total on that board.
  */
 export function progressOf(goal: Goal, runs: readonly WeekRun[]): number {
   let n = 0;
@@ -275,7 +281,7 @@ export function progressOf(goal: Goal, runs: readonly WeekRun[]): number {
       n = runs.some((r) => Array.isArray(r.arenas) && r.arenas.some((a) => a && a.map === goal.id && a.boss === true && a.cleared === true)) ? 1 : 0;
       break;
     case "finish":
-      n = runs.some((r) => r.length === goal.id && r.completed === true) ? 1 : 0;
+      n = runs.some((r) => r.length === goal.id && r.completed === true && (r.ascension ?? 0) >= goal.ascension) ? 1 : 0;
       break;
     case "daily":
     case "style":
@@ -283,6 +289,23 @@ export function progressOf(goal: Goal, runs: readonly WeekRun[]): number {
       break;
   }
   return Math.min(n, goal.target);
+}
+
+/**
+ * The hidden items a run earns (season.json `earn`; the Uroboros M92F: beat Uroboros Wesker at Ascension 10): its record
+ * cleared that map's boss arena, at the item's Ascension or higher. Only the season's own items.
+ */
+export function earnedBy(
+  receipt: { arenas?: unknown; ascension?: unknown },
+  season: number,
+  catalogue: readonly CatalogueItem[] = CATALOGUE,
+): CatalogueItem[] {
+  const arenas: { map?: unknown; boss?: unknown; cleared?: unknown }[] = Array.isArray(receipt.arenas) ? receipt.arenas : [];
+  const level = typeof receipt.ascension === "number" && Number.isInteger(receipt.ascension) ? receipt.ascension : 0;
+  return catalogue.filter((c) =>
+    c.earn !== null && c.season === season && level >= (c.earn.ascension ?? 0) &&
+    arenas.some((a) => a && a.map === c.earn!.boss && a.boss === true && a.cleared === true)
+  );
 }
 
 /** A contract's ledger ref: one a goal, a week and a wallet. */
@@ -564,7 +587,7 @@ async function weekRuns(db: Admin, ids: string[], week: string): Promise<WeekRun
   for (let from = 0; from < 50 * PAGE; from += PAGE) {
     const page: WeekRun[] = await q(
       db.from("runs")
-        .select("id, board, character, length, online, completed, arenas_cleared, total, arenas:receipt->arenas")
+        .select("id, board, character, length, online, completed, arenas_cleared, total, ascension, arenas:receipt->arenas")
         .in("player_id", ids)
         .eq("hidden", false)
         .gte("created_at", new Date(b.start).toISOString())
@@ -583,6 +606,8 @@ export interface Bounty {
   status: "paid" | "held" | "none";
   why: string;
   contracts: { slot: number; text: string; reward: number }[];
+  /** The hidden items this run earned (season.json `earn`), each the first time. */
+  earned?: { item: string; name: string }[];
 }
 
 export interface RunRow {
@@ -600,7 +625,13 @@ export interface RunRow {
  * A run's BOUNTY (SEASON.md "Paying a run"), called by submit after the run's insert. Never throws: an error is logged and
  * answers status none, so the submit still answers 201.
  */
-export async function payRun(db: Admin, player: PlayerRow, run: RunRow, receipt: { version: string }, now = Date.now()): Promise<Bounty> {
+export async function payRun(
+  db: Admin,
+  player: PlayerRow,
+  run: RunRow,
+  receipt: { version: string; arenas?: unknown; ascension?: unknown },
+  now = Date.now(),
+): Promise<Bounty> {
   try {
     return await payRunOrThrow(db, player, run, receipt, now);
   } catch (e) {
@@ -609,7 +640,13 @@ export async function payRun(db: Admin, player: PlayerRow, run: RunRow, receipt:
   }
 }
 
-async function payRunOrThrow(db: Admin, player: PlayerRow, run: RunRow, receipt: { version: string }, now: number): Promise<Bounty> {
+async function payRunOrThrow(
+  db: Admin,
+  player: PlayerRow,
+  run: RunRow,
+  receipt: { version: string; arenas?: unknown; ascension?: unknown },
+  now: number,
+): Promise<Bounty> {
   const none = (why: string): Bounty => ({ amount: 0, status: "none", why, contracts: [] });
   const v = await q(db.from("versions").select("bounty").eq("version", receipt.version).maybeSingle());
   if (!v?.bounty) return none("this version does not pay BOUNTY");
@@ -642,7 +679,25 @@ async function payRunOrThrow(db: Admin, player: PlayerRow, run: RunRow, receipt:
     return { amount: Number(had?.amount ?? 0), status: had?.status === "held" ? "held" : "paid", why: "paid already", contracts: [] };
   }
   const contracts = await payContracts(db, wallet, player.id, season.id, ids, at);
-  return { amount: pay.amount, status: pay.status, why: pay.why, contracts };
+  const earned = await giveEarned(db, wallet, season.id, receipt);
+  return { amount: pay.amount, status: pay.status, why: pay.why, contracts, earned };
+}
+
+/** The items the run earned (earnedBy) that the wallet does not own yet, given (owned via 'earned'). A run held for review
+ * gives them too: they are looks only, and a desk wipe takes them with the season's other items. */
+async function giveEarned(db: Admin, wallet: string, season: number, receipt: { arenas?: unknown; ascension?: unknown }) {
+  const items = earnedBy(receipt, season);
+  if (items.length === 0) return [];
+  const had: { item: string }[] = await q(db.from("owned").select("item").eq("wallet", wallet).in("item", items.map((c) => c.item)));
+  const have = new Set((had ?? []).map((o) => o.item));
+  const fresh = items.filter((c) => !have.has(c.item));
+  if (fresh.length === 0) return [];
+  const { error } = await db.from("owned").upsert(
+    fresh.map((c) => ({ wallet, item: c.item, season, via: "earned" })),
+    { onConflict: "wallet,item", ignoreDuplicates: true },
+  );
+  if (error) throw new DbFailed(error);
+  return fresh.map((c) => ({ item: c.item, name: c.name }));
 }
 
 /** After a run's row: each of the week's goals the wallet now meets and was not paid for adds a contract row (paid). */
@@ -688,12 +743,27 @@ async function ownedOf(db: Admin, wallet: string): Promise<OwnedRow[]> {
   return await q(db.from("owned").select("item, season, via").eq("wallet", wallet).eq("wiped", false).order("at"));
 }
 
+export type LookView = Record<Slot, string | null> & { finishes: Record<string, string> };
+
+/** A look row's finishes as shown: each gun's item while the wallet owns it (not wiped). */
+export function shownFinishes(value: unknown, have: ReadonlySet<string>): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!value || typeof value !== "object" || Array.isArray(value)) return out;
+  for (const [gun, item] of Object.entries(value as Record<string, unknown>)) {
+    if (GUN.test(gun) && typeof item === "string" && have.has(item)) out[gun] = item;
+  }
+  return out;
+}
+
 /** The wallet's look as shown: an item it no longer owns, or owns wiped, reads as none. */
-async function lookOf(db: Admin, wallet: string, owned?: OwnedRow[]): Promise<Record<Slot, string | null>> {
+async function lookOf(db: Admin, wallet: string, owned?: OwnedRow[]): Promise<LookView> {
   const have = new Set((owned ?? await ownedOf(db, wallet)).map((o) => o.item));
-  const row = await q(db.from("looks").select("plate, title, badge, colour").eq("wallet", wallet).maybeSingle());
+  const row = await q(db.from("looks").select("plate, title, badge, colour, finishes").eq("wallet", wallet).maybeSingle());
   const shown = (v: unknown) => (typeof v === "string" && have.has(v) ? v : null);
-  return { plate: shown(row?.plate), title: shown(row?.title), badge: shown(row?.badge), colour: shown(row?.colour) };
+  return {
+    plate: shown(row?.plate), title: shown(row?.title), badge: shown(row?.badge), colour: shown(row?.colour),
+    finishes: shownFinishes(row?.finishes, have),
+  };
 }
 
 async function contractsOf(db: Admin, wallet: string, ids: string[], now: number) {
@@ -709,7 +779,10 @@ async function contractsOf(db: Admin, wallet: string, ids: string[], now: number
     ends_at: new Date(b.end).toISOString(),
     goals: goals.map((g, i) => {
       const progress = progressOf(g, runs);
-      return { slot: g.slot, text: g.text, target: g.target, progress, done: have.has(refs[i]) || progress >= g.target, reward: g.reward };
+      return {
+        slot: g.slot, tier: g.tier, text: g.text, target: g.target, progress, done: have.has(refs[i]) || progress >= g.target,
+        reward: g.reward,
+      };
     }),
   };
 }
@@ -737,9 +810,19 @@ export async function stateOf(db: Admin, player: PlayerRow, now = Date.now(), ra
   const t = await totalsOf(db, wallet, season?.id ?? null, utcDay(now));
   const owned = await ownedOf(db, wallet);
   const look = await lookOf(db, wallet, owned);
-  const shop = season
-    ? await q(db.from("catalogue").select("item, kind, name, price, season, sort").eq("season", season.id).eq("hidden", false).order("sort"))
+  const rows: Record<string, unknown>[] = season
+    ? await q(
+      db.from("catalogue").select("item, kind, name, price, season, sort, gun, finish, available_from").eq("season", season.id)
+        .eq("hidden", false).order("sort"),
+    )
     : [];
+  // Each row as the game reads it; a finish with its gun and look, a later drop with `from` (the game shows it locked
+  // until then, and NEW for 14 days after).
+  const shop = (rows ?? []).map(({ available_from, gun, finish, ...r }) => ({
+    ...r,
+    ...(gun ? { gun, finish } : {}),
+    ...(available_from ? { from: new Date(String(available_from)).toISOString() } : {}),
+  }));
   return ok({
     season: season
       ? { id: season.id, name: season.name, year: season.year, starts_at: season.starts_at, ends_at: season.ends_at, test: season.test }
@@ -785,6 +868,8 @@ export async function buy(db: Admin, player: PlayerRow, item: unknown, now = Dat
       return no(404, "no such item");
     case "not_on_sale":
       return no(410, "not on sale");
+    case "soon":
+      return no(425, "on sale later", { why: "soon", from: r.from ?? null });
     case "owned":
       return no(409, "owned already");
     case "poor":
@@ -794,8 +879,10 @@ export async function buy(db: Admin, player: PlayerRow, item: unknown, now = Dat
   }
 }
 
-/** `equip {slot, item|null}`: 200 {look}; 403 not owned (or wiped); 400 the item is not of that slot's kind. */
-export async function equip(db: Admin, player: PlayerRow, slot: unknown, item: unknown, now = Date.now()): Promise<Answer> {
+/** `equip {slot, item|null}`: 200 {look}; 403 not owned (or wiped); 400 the item is not of that slot's kind.
+ * `equip {slot: "finish", gun, item|null}`: the gun's finish (one per gun), or none. */
+export async function equip(db: Admin, player: PlayerRow, slot: unknown, item: unknown, now = Date.now(), gun: unknown = null): Promise<Answer> {
+  if (slot === "finish") return await equipFinish(db, player, gun, item, now);
   if (typeof slot !== "string" || !(SLOTS as readonly string[]).includes(slot)) return no(400, "bad slot");
   if (item !== null && (typeof item !== "string" || !ITEM.test(item))) return no(400, "bad item");
   const season = await seasonNow(db, now);
@@ -808,6 +895,28 @@ export async function equip(db: Admin, player: PlayerRow, slot: unknown, item: u
     if (!cat || cat.kind !== slot) return no(400, "not a " + slot);
   }
   await q(db.from("looks").upsert({ wallet, [slot]: item, updated_at: new Date(now).toISOString() }, { onConflict: "wallet" }));
+  return ok({ look: await lookOf(db, wallet) });
+}
+
+/** A gun's finish: 200 {look}; 403 not owned (or wiped); 400 not a finish of that gun. */
+async function equipFinish(db: Admin, player: PlayerRow, gun: unknown, item: unknown, now: number): Promise<Answer> {
+  if (typeof gun !== "string" || !GUN.test(gun)) return no(400, "bad gun");
+  if (item !== null && (typeof item !== "string" || !ITEM.test(item))) return no(400, "bad item");
+  const season = await seasonNow(db, now);
+  if (!season) return NO_SEASON();
+  const wallet = walletOf(player);
+  if (item !== null) {
+    const have = await q(db.from("owned").select("wiped").eq("wallet", wallet).eq("item", item).maybeSingle());
+    if (!have || have.wiped) return no(403, "not owned");
+    const cat = await q(db.from("catalogue").select("kind, gun").eq("item", item).maybeSingle());
+    if (!cat || cat.kind !== "finish" || cat.gun !== gun) return no(400, "not a finish of " + gun);
+  }
+  const row = await q(db.from("looks").select("finishes").eq("wallet", wallet).maybeSingle());
+  const finishes: Record<string, unknown> =
+    row?.finishes && typeof row.finishes === "object" && !Array.isArray(row.finishes) ? { ...row.finishes } : {};
+  if (item === null) delete finishes[gun];
+  else finishes[gun] = item;
+  await q(db.from("looks").upsert({ wallet, finishes, updated_at: new Date(now).toISOString() }, { onConflict: "wallet" }));
   return ok({ look: await lookOf(db, wallet) });
 }
 
@@ -844,6 +953,8 @@ export async function gift(db: Admin, player: PlayerRow, item: unknown, to: unkn
       return no(422, "your own wallet");
     case "not_on_sale":
       return no(410, "not on sale");
+    case "soon":
+      return no(425, "on sale later", { why: "soon", from: r.from ?? null });
     case "owned":
       return no(409, "they own it already");
     case "limit":
@@ -920,7 +1031,7 @@ export async function seasonAction(db: Admin, player: PlayerRow, body: Record<st
     case "buy":
       return await buy(db, player, body.item, now);
     case "equip":
-      return await equip(db, player, body.slot, body.item, now);
+      return await equip(db, player, body.slot, body.item, now, body.gun);
     case "gift":
       return await gift(db, player, body.item, body.to_player ?? body.to, now);
     case "link":

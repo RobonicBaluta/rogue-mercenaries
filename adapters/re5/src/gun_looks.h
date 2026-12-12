@@ -6,6 +6,8 @@
 #include <string>
 #include <vector>
 
+#include "rm/gun_finish.h"
+
 struct IDirect3DDevice9;
 
 // An element gun shows its element (the user's item 4, 2026-11-24: "modifying the items either
@@ -102,8 +104,16 @@ struct SparePicture {
 void SetSparePictures(std::vector<SparePicture> pictures);
 /// Whether a loaded sheet shows spot `spot`'s wanted picture now.
 bool SpareShown(int spot);
-/// The overlay's thread: a named gun's own picture for the menus, a whole texture; false when it has none now (its base
-/// gun's then, MenuPictureOf).
+/// The season's gun finishes' pictures (the SHOP's FINISHES and WARDROBE tiles; desk card seasonal-shop): by key
+/// ("finish:<item>", seasonmenus::FinishPictureKey), the gun's item and the finish's paint. Each is the player's own picture
+/// of the gun (the mod's copy of the item picture sheet) painted as its model is (rm::gunfinish::PaintPicture).
+struct FinishPicture {
+    std::uint32_t item = 0;
+    rm::gunfinish::Paint paint;
+};
+void SetFinishPictures(std::map<std::string, FinishPicture> pictures);
+/// The overlay's thread: a named gun's own picture for the menus (or a finish's, by its key), a whole texture; false when
+/// it has none now (its base gun's then, MenuPictureOf).
 bool MenuPictureOfNamed(IDirect3DDevice9* device, const std::string& named, MenuPicture& out);
 /// The game's thread, in the overlay's frame: finds the textures (once a second while there is
 /// something to show or put back), writes and puts back.
