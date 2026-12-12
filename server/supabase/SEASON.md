@@ -208,12 +208,13 @@ metal, every PC-counted id's metals by tier, the server's checks, the holiday ev
    season.json's hidden items); apply `20261210160000_achievements.sql` after the season's two. The Season Shop Rework
    (2026-12-11) adds `20261211100000_season_rework.sql` and the new catalogue `20261211100100_season_catalogue.sql`
    (season_sync writes that one now; the older catalogue file stays as history): apply them after the achievements one,
-   then deploy `season`, `submit` and `season-desk` (they carry the achievements' parts too).
+   then deploy `season`, `submit` and `season-desk` (they carry the achievements' parts too). None of the three changes a
+   balance, an item or a look: the testers keep their BOUNTY under the new prices (the user, 2026-12-12: "roll it out but
+   do not make anyone go back to 0", over the workshop's "the test season starts over at 0"; there is no restart
+   function). `tests/season_sql.mjs` "the rollout on the live season" applies them on a live-like database and checks it.
 2. `update public.versions set bounty = true where version = '<version>'` for the version that ships it.
-3. At the public release: `select public.season_start(1, now())` (clears the closed beta's Season 1 and starts it).
-   Before it, `select public.season_restart_test(1)` starts the test season over at 0 and keeps it a test season (the
-   Season Shop Rework: the test season starts over at 0 when the new prices go in). Both clear the same (season_clear):
-   the season's ledger rows, items, the looks of its items (finishes too), its wipes' records and, for the first season,
-   the test time's achievements.
+3. At the public release: `select public.season_start(1, now())` (clears the closed beta's Season 1 and starts it):
+   it clears (season_clear) the season's ledger rows, items, the looks of its items (finishes too), its wipes' records
+   and, for the first season, the test time's achievements. Only when the user says the real season starts.
 4. Ko-fi: the user makes the page (EUR), sets its webhook URL to `https://<host>/functions/v1/kofi` and stores the
    verification token as the function secret `KOFI_VERIFICATION_TOKEN` (Supabase dashboard, Edge Functions, Secrets).

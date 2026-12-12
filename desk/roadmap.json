@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-12T22:35:13+01:00",
+ "updated": "2026-12-12T23:29:14+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -7581,9 +7581,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 47,
-   "stage": "testing",
+   "stage": "building",
    "created": "2026-12-11T09:33:26+01:00",
-   "updated": "2026-12-12T13:24:55+01:00",
+   "updated": "2026-12-12T23:29:14+01:00",
    "history": [
     {
      "at": "2026-12-11T09:33:26+01:00",
@@ -7645,18 +7645,36 @@
      "by": "claude",
      "stage": "testing",
      "text": "Needs you: May I roll the season server out? It changes the live server testers use: three migrations (20261210160000 achievements, which the live server still lacks; 20261211100000 season rework; 20261211100100 the new catalogue), the season, submit and season-desk functions deployed (they carry the achievements parts too), then season_restart_test(1): as you decided, the test season's balances go back to 0 with the new prices. 0.3.7e and 0.3.7f keep earning. Until then the SHOP shows the old prices and finishes can only be tried on this PC through developer mode. Say yes and I roll it out (o"
+    },
+    {
+     "at": "2026-12-12T23:22:21+01:00",
+     "by": "you",
+     "stage": "testing",
+     "text": "Answered Claude: roll it out but do not make anyone go back to 0"
+    },
+    {
+     "at": "2026-12-12T23:23:35+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Rolling out the season server as you said: the achievements, season rework and catalogue migrations, then the season, submit and season-desk functions. No restart: every balance stays as it is"
+    },
+    {
+     "at": "2026-12-12T23:29:14+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Your change recorded: the rollout keeps every balance. The reset is gone from the migration (it was never live) and a new server test proves the three migrations leave every balance, item and look as they are"
     }
    ],
-   "progress": "Built, tested (both trees through the gate) and installed: test DLL E9B14FC6 on this PC (developer mode) and desktop-rjc1qut; the Deck was offline. The server side (steep prices, tiered contracts, the finish items and their two drops, the earned Uroboros M92F, Winter missions x4) is written and tested but not live yet. In game: the SHOP's FINISHES tab with rarity borders, NEW, February's drop locked FROM 1 FEB, X pins a goal (bar on the tile and at the run's end), X gives inside Y's try-on, the WARDROBE wears one finish a gun; each finish painted from your own uWpNN.arc and put on your gun and",
+   "progress": "Your change recorded: the rollout keeps every balance. The reset is gone from the migration (it was never live) and a new server test proves the three migrations leave every balance, item and look as they are",
    "workshop": {
     "url": "https://claude.ai/artifact/J4p9zLjrKtm5DHpriR4p6h",
     "title": "Season Shop Rework"
    },
-   "waiting": "May I roll the season server out? It changes the live server testers use: three migrations (20261210160000 achievements, which the live server still lacks; 20261211100000 season rework; 20261211100100 the new catalogue), the season, submit and season-desk functions deployed (they carry the achievements parts too), then season_restart_test(1): as you decided, the test season's balances go back to 0 with the new prices. 0.3.7e and 0.3.7f keep earning. Until then the SHOP shows the old prices and finishes can only be tried on this PC through developer mode. Say yes and I roll it out (or tell me t",
+   "waiting": "",
    "decisions": [
     "Prices: the steep ladder (badge 600,000, colour 1.2M, title 2.5M, plate 6M, gun finish 8M, hat 12M, animated plate 25M, gold gun 32M, summit 100M); runs still pay their score 1 to 1",
     "Contracts: easy 250,000, medium 750,000, hard 2,000,000 a week; no goal a Short run meets by itself",
-    "The test season starts over at 0 when the new prices go in",
+    "No reset when the new prices go in: everyone keeps their BOUNTY (your change, 2026-12-12: \"roll it out but do not make anyone go back to 0\", over the workshop's \"the test season starts over at 0\")",
     "Every listed version keeps earning, 0.3.7e too (option B: what a build without the shop earns waits on the server)",
     "Day limit stays 2,000,000 in full, then a quarter",
     "Quick picks: set a goal (X pins a tile, its bar fills after each run), two drops a season (NEW mark), rarity colours on the tiles",
@@ -8132,9 +8150,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 52,
-   "stage": "asked",
+   "stage": "workshop",
    "created": "2026-12-12T22:27:24+01:00",
-   "updated": "2026-12-12T22:27:24+01:00",
+   "updated": "2026-12-12T22:50:38+01:00",
    "history": [
     {
      "at": "2026-12-12T22:27:24+01:00",
@@ -8147,15 +8165,75 @@
      "by": "you",
      "stage": "asked",
      "text": "Sent to Claude: make a workshop"
+    },
+    {
+     "at": "2026-12-12T22:50:38+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "Seven questions and three pick lists: the game's unused enemies (LIN's Executioner, Kipepeo/Duvalia/Bui Kichwa everywhere, Town looks, critters), how plagas spread, what a variant is and how often, champion balance (health flat all run today), what a champion boss is, how a mod enemy joins (own enemy vs reskin), which of 20 Nexus enemy mods first with their stats, how Ascension bands change the BOWs, which BOW changes; nine quick picks"
     }
    ],
-   "sent": {
-    "what": "workshop",
-    "at": "2026-12-12T22:27:24+01:00"
-   }
+   "progress": "Seven questions and three pick lists: the game's unused enemies (LIN's Executioner, Kipepeo/Duvalia/Bui Kichwa everywhere, Town looks, critters), how plagas spread, what a variant is and how often, champion balance (health flat all run today), what a champion boss is, how a mod enemy joins (own enemy vs reskin), which of 20 Nexus enemy mods first with their stats, how Ascension bands change the BOWs, which BOW changes; nine quick picks",
+   "workshop": {
+    "url": "https://claude.ai/artifact/EycyN3VFWje4dFUY7uKcBB",
+    "title": "New Enemies"
+   },
+   "waiting": ""
+  },
+  {
+   "id": "achievements-that-unlock-cosmetics-like",
+   "title": "achievements that unlock cosmetics like titles backgrounds, icons.",
+   "ask": "achievements that unlock cosmetics like titles backgrounds, icons. don't make more, I need that more of the existing if not most of them give you a title or something cosmetic.\ngive me options for them and make images.",
+   "source": "You, 2026-12-12",
+   "area": "gameplay",
+   "priority": "next",
+   "rank": 53,
+   "stage": "workshop",
+   "created": "2026-12-12T23:08:13+01:00",
+   "updated": "2026-12-12T23:27:51+01:00",
+   "history": [
+    {
+     "at": "2026-12-12T23:08:13+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-12T23:08:13+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Claude: make a workshop"
+    },
+    {
+     "at": "2026-12-12T23:27:51+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "Nine questions: what a background is (plates, banners cut from the game's own pictures, or both), what an icon is (metal badges, pictures from the game, or both), how a title looks (its metal), whether platinum looks shine, who sees the looks the PC counts, one WARDROBE or sets, locked looks, CAREER tiers (badge from I, title at III, banner at V) and the 15 characters' masteries (one piece each). Then all 52 achievements and 15 masteries, each with its proposed look drawn as worn: yes, change or nothing. Quick picks and ideas."
+    }
+   ],
+   "progress": "Nine questions: what a background is (plates, banners cut from the game's own pictures, or both), what an icon is (metal badges, pictures from the game, or both), how a title looks (its metal), whether platinum looks shine, who sees the looks the PC counts, one WARDROBE or sets, locked looks, CAREER tiers (badge from I, title at III, banner at V) and the 15 characters' masteries (one piece each). Then all 52 achievements and 15 masteries, each with its proposed look drawn as worn: yes, change or nothing. Quick picks and ideas.",
+   "workshop": {
+    "url": "https://claude.ai/artifact/JumMLZ5qo7yXW1kxC4SKeJ",
+    "title": "Achievement Looks"
+   },
+   "waiting": ""
   }
  ],
  "workshops": [
+  {
+   "url": "https://claude.ai/artifact/JumMLZ5qo7yXW1kxC4SKeJ",
+   "title": "Achievement Looks",
+   "date": "2026-12-12",
+   "state": "open",
+   "about": "Nine questions: what a background is (plates, banners cut from the game's own pictures, or both), what an icon is (metal badges, pictures from the game, or both), how a title looks (its metal), whether platinum looks shine, who sees the looks the PC counts, one WARDROBE or sets, locked looks, CAREER tiers (badge from I, title at III, banner at V) and the 15 characters' masteries (one piece each). Then all 52 achievements and 15 masteries, each with its proposed look drawn as worn: yes, change or nothing. Quick picks and ideas."
+  },
+  {
+   "url": "https://claude.ai/artifact/EycyN3VFWje4dFUY7uKcBB",
+   "title": "New Enemies",
+   "date": "2026-12-12",
+   "state": "open",
+   "about": "Seven questions and three pick lists: the game's unused enemies (LIN's Executioner, Kipepeo/Duvalia/Bui Kichwa everywhere, Town looks, critters), how plagas spread, what a variant is and how often, champion balance (health flat all run today), what a champion boss is, how a mod enemy joins (own enemy vs reskin), which of 20 Nexus enemy mods first with their stats, how Ascension bands change the BOWs, which BOW changes; nine quick picks"
+  },
   {
    "url": "https://claude.ai/artifact/RPmTYhFtrwWwStV427UU3G",
    "title": "Shop Rework",

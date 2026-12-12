@@ -5,8 +5,9 @@
 --    worn one per gun (looks.finishes {"<gun>": "<item>"}); season_looks answers them.
 --  - The season's two drops: catalogue.available_from, on sale from then (season_buy and season_gift answer 'soon' before).
 --  - Items a run earns (the Uroboros M92F: beat Uroboros Wesker at Ascension 10): owned via 'earned'.
---  - season_restart_test: a test season starts over at 0 and stays a test season ("The test season starts over at 0 when
---    the new prices go in"); season_start still starts it for real at the public release.
+--  - Nothing here or in the new catalogue changes a balance or an item: the test season keeps its BOUNTY under the new
+--    prices (the user, 2026-12-12: "roll it out but do not make anyone go back to 0", over the workshop's "the test season
+--    starts over at 0"). season_start still starts the real season at the public release.
 
 alter table public.catalogue drop constraint if exists catalogue_kind_check;
 alter table public.catalogue add constraint catalogue_kind_check
@@ -169,7 +170,7 @@ language sql stable security definer set search_path = public as $$
   left join public.looks k on k.wallet = a.wallet;
 $$;
 
--- A season's items come off every look (the four slots and the finishes): season_start and season_restart_test.
+-- A season's items come off every look (the four slots and the finishes): season_start.
 create function public.season_unwear(p_id integer) returns void
 language sql set search_path = public as $$
   update public.looks k set
@@ -182,7 +183,7 @@ language sql set search_path = public as $$
     updated_at = now();
 $$;
 
--- What starting a season over clears (season_start, season_restart_test): its ledger rows, items, the looks of its items
+-- What starting a season clears (season_start): its ledger rows, items, the looks of its items
 -- and its wipes' records; for the first season, its test time's achievements too (their titles and badges are its items).
 create function public.season_clear(p_id integer) returns jsonb
 language plpgsql set search_path = public as $$
@@ -225,25 +226,11 @@ begin
 end;
 $$;
 
--- The closed beta's season starts over at 0 and stays a test season (its start and end as they were). Only a test season
--- (a started one is refused). Run by hand: select public.season_restart_test(1).
-create function public.season_restart_test(p_id integer) returns jsonb
-language plpgsql set search_path = public as $$
-declare
-  s public.seasons;
-begin
-  select * into s from public.seasons where id = p_id for update;
-  if not found then raise exception 'no season %', p_id; end if;
-  if not s.test then raise exception 'season % is not a test season (started already)', p_id; end if;
-  return jsonb_build_object('season', p_id, 'test', true) || public.season_clear(p_id);
-end;
-$$;
-
 revoke all on function public.season_shown_finishes(text, jsonb), public.season_unwear(integer), public.season_clear(integer),
-  public.season_start(integer, timestamptz), public.season_restart_test(integer), public.season_looks(uuid[])
+  public.season_start(integer, timestamptz), public.season_looks(uuid[])
   from public, anon, authenticated;
 grant execute on function public.season_shown_finishes(text, jsonb), public.season_unwear(integer), public.season_clear(integer),
-  public.season_start(integer, timestamptz), public.season_restart_test(integer)
+  public.season_start(integer, timestamptz)
   to service_role;
 -- The public read, as before.
 grant execute on function public.season_looks(uuid[]) to anon, authenticated, service_role;
