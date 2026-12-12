@@ -276,7 +276,7 @@ TEST_CASE("The shipped credits.json reads: its maker, who gave permission, the l
     CHECK(file.madeBy[1].kind == "portraits");
     // The Rogue soundtracks' composer (the Custom Soundtracks workshop, 2026-12-07: composer "Chelas"); the mod drops a
     // "music" line from CREDITS while the package has no album.
-    CHECK(file.madeBy[2].name == "Chelas");
+    CHECK(file.madeBy[2].name == "Stanley Cooper");  // the user, 2026-12-12: "change the credits name from Chelas to Stanley Cooper"
     CHECK(file.madeBy[2].kind == "music");
     const auto rows = metamenus::CreditsItems(*Shipped(), file);
     REQUIRE(rows.size() >= 2);
