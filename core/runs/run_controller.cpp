@@ -3564,10 +3564,23 @@ Result<ArenaResult> RunController::CompleteArena(double now, ArenaEnd end) {
     const StopOutcome* arenaPick = nullptr;
     StopOutcome contractPay;
     if (!a.stop.contract.empty()) {
-        const bool done = a.stop.contract == "melee" ? a.melee_kills >= a.stop.contract_target : a.hits == 0 && a.damage_taken <= 0.0;
+        // A no-hit contract is not met by an arena cut short (END THIS ARENA): a minute of hiding then a cut was a clean arena.
+        // A melee one counts its kills, which a cut arena pays as well.
+        const bool done = a.stop.contract == "melee" ? a.melee_kills >= a.stop.contract_target
+                                                     : !cut && a.hits == 0 && a.damage_taken <= 0.0;
+        // Its result on the stage's end (the adapter's line), and in the save with the others.
+        ArenaResult& paid = run_.results.back();
+        paid.contract = a.stop.contract;
+        paid.contract_target = a.stop.contract_target;
+        paid.contract_done = done;
+        paid.contract_naira = done ? a.stop.contract_naira : 0;
+        paid.contract_reward = done ? a.stop.contract_reward : std::string();
+        paid.contract_deposit = a.stop.contract_deposit;
+        result = paid;  // the caller's copy says so too
         Event c = MakeEvent(EventType::PerkTriggered);
         c.Add("source", "stop").Add("trigger", done ? "contract_done" : "contract_failed").Add("contract", a.stop.contract)
-            .Add("melee_kills", a.melee_kills).Add("hits", a.hits);
+            .Add("target", a.stop.contract_target).Add("melee_kills", a.melee_kills).Add("hits", a.hits).Add("cut", cut)
+            .Add("naira", paid.contract_naira).Add("deposit", a.stop.contract_deposit);
         Emit(std::move(c));
         if (done) {
             contractPay.naira = a.stop.contract_naira;
@@ -4699,6 +4712,7 @@ Status RunController::ChooseStop(std::size_t index, bool has_item, double now) {
 
     // The stop is that layer's: its result (no fight, no score) in the arena's place.
     ApplyStopOutcome(outcome, "stop");
+    if (!outcome.next.contract.empty()) run_.stop_next.contract_deposit = choice.cost_naira;  // a contract: its deposit
     ++run_.arena_index;
     ArenaMetrics m;
     m.arena = run_.arena_index;

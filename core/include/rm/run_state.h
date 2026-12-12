@@ -208,6 +208,15 @@ struct ArenaResult {
     int bonus_done = 0;
     std::int64_t bonus_points = 0;
     double style_added = 0.0;
+    // A stop's contract on this arena (The Bounty Board; bug report 2026-12-11, "Betting Event has no follow up": the stage's
+    // end never said whether it paid): its kind ("melee", "no_hit"; empty none), its target, met or not (never on an arena
+    // cut short), what it paid (Naira, and the pick's rarity in place of the usual reward) and the deposit a failure lost.
+    std::string contract;
+    int contract_target = 0;
+    bool contract_done = false;
+    std::int64_t contract_naira = 0;
+    std::string contract_reward;
+    std::int64_t contract_deposit = 0;
 };
 
 /// A box a style stage gave (rm/style.h): its tier (0 the worst of EconomyConfig::Style::tiers), that tier's rarity, and

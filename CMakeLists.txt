@@ -256,6 +256,7 @@ if(RM_BUILD_TESTS)
         tests/test_build_weapons.cpp
         tests/test_shared_hooks.cpp
         tests/test_stage_clear.cpp
+        tests/test_contract_card.cpp
         tests/test_run_end.cpp
         tests/test_stops.cpp
         tests/test_missions.cpp

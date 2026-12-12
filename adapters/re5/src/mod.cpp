@@ -76,6 +76,7 @@
 #include "loot_reel.h"
 #include "run_end.h"
 #include "stage_clear.h"
+#include "contract_card.h"
 #include "organize_rows.h"
 #include "hud_names.h"
 #include "combat_hud.h"
@@ -4067,6 +4068,22 @@ std::string ReportLine(std::int64_t run) {
 
 #include "season_drive.inc"
 #include "achievements_drive.inc"
+
+// A "?" stop's contract on the stage's end (contract_card.h; bug report 2026-12-11, "Betting Event has no follow up": "after the
+// match is over, I should know If I got the extra money or failed"): CONTRACT DONE and its Naira, or CONTRACT FAILED and the
+// deposit lost, on WHAT YOU DID; said in the log once a stage. `pick`: a reward screen follows, where a met contract's pick is.
+void AddContractLine(nativemenu::StageClear& sc, const rm::ArenaResult& r, bool pick) {
+    const contract::Terms t{r.contract, r.contract_target, r.contract_naira, r.contract_reward, r.contract_deposit};
+    if (!t.Any()) return;
+    const contract::End e = contract::Settle(t, r.contract_done, r.melee_kills, r.hits, r.cut, pick);
+    sc.did.push_back(contract::ClearLine(e));
+    static std::uint32_t logged = 0;
+    if (logged != sc.id) {
+        logged = sc.id;
+        RM_LOGI("contract: %s at the stage's end, arena %d: %s (melee kills %d, hits %d%s); %s", contract::Goal(t).c_str(), r.arena,
+                e.done ? "done" : "failed", r.melee_kills, r.hits, r.cut ? ", cut short" : "", e.toast.c_str());
+    }
+}
 
 // Each tick: the answers that came, then the next name or record to send (from the menus only, never in a match).
 void DriveBoards(double now) {
@@ -8523,6 +8540,7 @@ private:
                         in.missionsDone = r.missions_done;
                         in.missionPoints = r.mission_points;
                         screen.stageClear = stageclear::Style(in, clearId);
+                        AddContractLine(screen.stageClear, r, !r.style && s.arena < s.arena_count);
                         AddAchievementLines(screen.stageClear, run);
                         screen.header = "STAGE " + std::to_string(r.arena) + " OF " + std::to_string(s.arena_count) + where;
                     } else {
@@ -8545,6 +8563,7 @@ private:
                         in.plus = r.plus;
                         in.deaths = r.deaths;
                         screen.stageClear = stageclear::Arena(in, clearId);
+                        AddContractLine(screen.stageClear, r, !r.style && s.arena < s.arena_count);
                         AddAchievementLines(screen.stageClear, run);
                         screen.header += where;
                     }
@@ -18344,7 +18363,38 @@ struct PanelReading {
     std::int64_t bonusNaira = 0;
     double clockChange = 0.0;
     int clockSerial = 0;
+    // A "?" stop's contract on this arena (contract_card.h): its terms, and so far the team's melee kills and the hits it took.
+    // Solo and split screen: The Bounty Board is left out of online runs (rm::StopOnlineGap: its melee contract).
+    std::optional<contract::Terms> contract;
+    int contractMelee = 0, contractHits = 0;
 };
+
+// A stop's contract while its arena runs (contract_card.h; bug report 2026-12-11, "Betting Event has no follow up"): what it
+// asks said once an arena, and met or broken as it turns, in the log and the messages. `who`: "solo" or "split screen".
+void NoteContract(const contract::Terms& t, int melee, int hits, const char* who) {
+    static int generation = -2, arena = -2;
+    static std::uint64_t epoch = 0;
+    static contract::State state = contract::State::Open;
+    const contract::State now = contract::Now(t, melee, hits);
+    if (generation != g_panel.generation || arena != g_panel.arena || epoch != g_panel.epoch) {
+        generation = g_panel.generation;
+        arena = g_panel.arena;
+        epoch = g_panel.epoch;
+        state = now;
+        RM_LOGI("contract: %s on arena %d (%s): pays %s, deposit %lld; melee kills %d, hits %d so far", contract::Goal(t).c_str(), arena, who,
+                contract::Pay(t).c_str(), static_cast<long long>(t.deposit), melee, hits);
+        return;
+    }
+    if (now == state) return;
+    state = now;
+    if (now == contract::State::Met) {
+        RM_LOGI("contract: met, %d of %d melee kills (%s); paid at the arena's end", melee, t.target, who);
+        g->toasts.Push("Contract met: paid at the arena's end");
+    } else if (now == contract::State::Broken) {
+        RM_LOGI("contract: broken, hit (%d so far, %s)", hits, who);
+        g->toasts.Push("Contract broken: you were hit");
+    }
+}
 
 bool CombatIntelEnabled() { return g->settings.infoPanel && overlay::MenuSurfaceReady(); }
 
@@ -18487,6 +18537,13 @@ std::optional<PanelReading> ReadPanel(double now) {
         }
         if (run.state().arenas.empty()) return std::nullopt;
         const auto& arena = run.state().arenas.back();
+        // A stop's contract on this arena: the team's melee kills and hits (the run's own count, the one it pays on).
+        if (const rm::StopArenaMods* stopMods = run.ArenaStopMods(); stopMods != nullptr && contract::From(*stopMods).Any()) {
+            data.contract = contract::From(*stopMods);
+            data.contractMelee = arena.melee_kills;
+            data.contractHits = arena.hits;
+            NoteContract(*data.contract, data.contractMelee, data.contractHits, data.split ? "split screen" : "solo");
+        }
         for (int i = 0; i < (data.split ? 2 : 1); ++i) {
             rm::SeatScope own(run, i);
             const auto& status = run.state().seat_status;
@@ -18669,6 +18726,7 @@ void DrawInfoPanel(double now) {
         }
     }
     DrawSplitBonusCard(s, now);  // hud_modules.inc
+    DrawSplitContract(s, now);   // hud_modules.inc
 }
 
 // The move in progress.

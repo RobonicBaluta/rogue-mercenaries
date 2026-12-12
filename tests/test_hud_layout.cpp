@@ -108,3 +108,16 @@ TEST_CASE("The now-playing card (the Rogue soundtracks) is a module: bottom cent
     CHECK(l.nowplaying.anchor == hudlayout::Anchor::TopLeft);
     CHECK(l.nowplaying.seconds == 6.0f);
 }
+
+TEST_CASE("The contract card (a stop's contract, bug report 2026-12-11) is a module: the arena's column, moved or hidden by the layout", "[hud]") {
+    const hudlayout::Layout d = hudlayout::Defaults();
+    CHECK(d.contract.on);
+    CHECK(d.contract.anchor == hudlayout::Anchor::TopLeft);
+    CHECK(d.contract.y > d.details.y);  // under the arena's numbers
+    std::vector<std::string> errors;
+    const auto l = hudlayout::Parse(nlohmann::json::parse(R"({"modules": {"contract": {"on": false, "anchor": "top_right", "width": 300}}})"), &errors);
+    CHECK(errors.empty());
+    CHECK_FALSE(l.contract.on);
+    CHECK(l.contract.anchor == hudlayout::Anchor::TopRight);
+    CHECK(l.contract.width == 300.0f);
+}

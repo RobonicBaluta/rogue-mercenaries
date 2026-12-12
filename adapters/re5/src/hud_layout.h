@@ -47,6 +47,9 @@ struct Mission : Module { float width = 250.0f; bool streak = true; };
 struct NowPlaying : Module { float seconds = 4.0f; };
 // Online: the partner's name as the Season Shop dresses it (flex-hud, 2026-12-10): their plate, colour, badge and title.
 struct Partner : Module {};
+// A "?" stop's contract on this arena (The Bounty Board; contract_card.h, bug report 2026-12-11): what it asks and pays, how far
+// it is, met or broken, for the whole arena.
+struct Contract : Module { float width = 236.0f; };
 
 struct Layout {
     Strip strip;
@@ -65,6 +68,7 @@ struct Layout {
     Mission mission;
     NowPlaying nowplaying;
     Partner partner;
+    Contract contract;
 };
 
 inline Layout Defaults() {
@@ -86,6 +90,7 @@ inline Layout Defaults() {
     at(l.mission, Anchor::TopCenter, 0, 80);
     at(l.nowplaying, Anchor::BottomCenter, 0, 120);
     at(l.partner, Anchor::BottomRight, 40, 290);
+    at(l.contract, Anchor::TopLeft, 42, 172);  // the arena's column, under the details and the credits' pop
     l.gameline.on = false;  // the strip has the arena
     return l;
 }
@@ -213,10 +218,11 @@ inline Layout Parse(const nlohmann::json& doc, std::vector<std::string>* errors 
     }
     if (const auto* m = common("nowplaying", l.nowplaying, true)) number(*m, "nowplaying", "seconds", 1.0f, 10.0f, l.nowplaying.seconds);
     common("partner", l.partner, true);
+    if (const auto* m = common("contract", l.contract, true)) number(*m, "contract", "width", 160.0f, 500.0f, l.contract.width);
     for (const auto& [key, value] : mods.items()) {
         static const char* const kKnown[] = {"strip", "score", "next", "details", "credits", "rank", "boss",
                                              "virus", "specials", "weapon", "messages", "gameline", "style", "mission", "nowplaying",
-                                             "partner"};
+                                             "partner", "contract"};
         if (std::find_if(std::begin(kKnown), std::end(kKnown), [&](const char* k) { return key == k; }) == std::end(kKnown))
             note("hud layout: no module \"" + key + "\"");
         (void)value;

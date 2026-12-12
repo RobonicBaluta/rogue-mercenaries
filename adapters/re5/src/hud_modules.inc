@@ -301,6 +301,81 @@ void DrawSplitBonusCard(const PanelReading& s, double now) {
     }
 }
 
+// A "?" stop's contract (contract_card.h; bug report 2026-12-11, "Betting Event has no follow up": "it would be cool to have a
+// little challenge text just to know it's on"): CONTRACT and what it pays, what it asks, how far it is. Met it turns green,
+// broken red (it flashes and pops as it turns); broken, it stays a little dimmer for the rest of the arena. Per arena, as
+// HudMoments: its entrance and its last change.
+struct ContractMoments {
+    int generation = -2, arena = -2;
+    std::uint64_t epoch = 0;
+    double since = -100.0;
+    contract::State state = contract::State::Open;
+    double changedAt = -100.0;
+} g_contractMoments;
+
+void DrawContractCard(const HudCanvas& c, const hudlayout::Contract& m, const PanelReading& s, double now) {
+    if (!s.contract) return;
+    const contract::Card card = contract::Live(*s.contract, s.contractMelee, s.contractHits);
+    ContractMoments& mo = g_contractMoments;
+    if (mo.generation != g_panel.generation || mo.arena != g_panel.arena || mo.epoch != g_panel.epoch) {
+        mo = {};
+        mo.generation = g_panel.generation;
+        mo.arena = g_panel.arena;
+        mo.epoch = g_panel.epoch;
+        mo.since = now;
+        mo.state = card.state;
+    } else if (card.state != mo.state) {
+        mo.state = card.state;
+        mo.changedAt = now;
+    }
+    const float in = static_cast<float>(std::clamp((now - mo.since) / 0.3, 0.0, 1.0));
+    const double changed = now - mo.changedAt;
+    const float flash = changed < 0.35 ? static_cast<float>(1.0 - changed / 0.35) : 0.0f;
+    const float pop = changed < 0.25 ? 1.0f + 0.08f * static_cast<float>(1.0 - changed / 0.25) : 1.0f;
+    const bool met = card.state == contract::State::Met, broken = card.state == contract::State::Broken;
+    const ImU32 tone = met ? kHudGood : broken ? kHudRed : kHudAccent;
+    const float alpha = in * (broken && changed > 3.0 ? 0.65f : 1.0f);
+    DrawHudModule(c, m, alpha, pop, [&](const HudPen& p, ImVec2) {
+        const float w = m.width, h = 56.0f;
+        p.Slab(0.0f, 0.0f, w, h, flash > 0.0f ? HudFade(tone, 0.3f + 0.6f * flash) : kHudSlab, 6.0f);
+        p.Fill(6.0f, 0.0f, w, 3.0f, tone);
+        // CONTRACT, and what it pays at the right.
+        p.Text(p.value, 11.0f, 10.0f, 6.0f, kHudGold, "CONTRACT", 1.0f, false);
+        if (!card.pay.empty()) {
+            const float pw = HudPen::W(p.value, 11.0f, card.pay.c_str());
+            p.Text(p.value, 11.0f, w - 12.0f - pw, 6.0f, kHudAccent, card.pay.c_str(), 1.0f, false);
+        }
+        p.Text(p.display, 18.0f, 10.0f, 17.0f, kHudWhite, card.goal.c_str());
+        // Where it stands; a melee contract's bar beside its count.
+        const float sy = 38.0f;
+        const float sw = p.Text(p.value, 12.0f, 10.0f, sy, met ? kHudGood : broken ? kHudWarn : kHudDim, card.status.c_str(), 1.0f, false);
+        if (card.target > 0 && !met) {
+            const float bx = 10.0f + sw + 10.0f, right = w - 14.0f;
+            if (right - bx > 20.0f) {
+                const float share = static_cast<float>(card.progress) / static_cast<float>(card.target);
+                p.Fill(bx, sy + 5.0f, right, sy + 9.0f, IM_COL32(255, 255, 255, 36), 2.0f);
+                p.Fill(bx, sy + 5.0f, bx + (right - bx) * share, sy + 9.0f, kHudAccent, 2.0f);
+            }
+        }
+        return ImVec2(w, h);
+    });
+}
+
+// Split screen's contract card: in each player's half under the Bonus Time card's place (DrawSplitBonusCard), both players'
+// melee kills and hits counting (the run's own count). Never online: The Bounty Board is left out of online runs.
+void DrawSplitContract(const PanelReading& s, double now) {
+    if (!s.contract) return;
+    HudCanvas c;
+    if (!HudCanvasNow(c)) return;
+    for (int half = 0; half < 2; ++half) {
+        hudlayout::Contract m = g_hudLayout.contract;
+        m.anchor = hudlayout::Anchor::TopLeft;
+        m.x = 24.0f;
+        m.y = half == 0 ? 102.0f : 462.0f;
+        DrawContractCard(c, m, s, now);
+    }
+}
+
 void DrawHudModules(const PanelReading& s, double now) {
     const hudlayout::Layout& L = g_hudLayout;
     HudCanvas c;
@@ -665,6 +740,9 @@ void DrawHudModules(const PanelReading& s, double now) {
         if (s.split && !s.bonusCard) m.x += (seat == 0 ? -0.55f : 0.55f) * m.width;
         DrawMissionCard(c, m, s, seat, s.bonusCard ? "BONUS TIME" : s.split ? (seat == 0 ? "P1 ORDER" : "P2 ORDER") : "ORDER", now);
     }
+
+    // ---- a "?" stop's contract (contract_card.h): what it asks and pays, for the whole arena ----
+    DrawContractCard(c, L.contract, s, now);
 
     // ---- the boss bar: its health and phase, under the game's counter (online: a champion fight's, the host's reading) ----
     const rm::MapDef* arenaMap = s.online ? nullptr : CurrentMap();

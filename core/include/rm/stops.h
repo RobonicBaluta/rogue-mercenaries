@@ -34,6 +34,7 @@ struct StopArenaMods {
     int contract_target = 0;
     std::int64_t contract_naira = 0;
     std::string contract_reward;
+    std::int64_t contract_deposit = 0;  // what taking it cost (its choice's cost_naira), lost when it fails: the arena's card says so
     // A fight on the stop's own map: "ambush" (elites only, `time_limit` seconds), "champion" (the map's heavyweight) or
     // "swarm" (only `swarm_class`, `swarm_alive` at once with its one-an-arena cap lifted, for `time_limit` seconds: Chela's
     // Dream, the Next Improvements workshop, 2026-12-10).
