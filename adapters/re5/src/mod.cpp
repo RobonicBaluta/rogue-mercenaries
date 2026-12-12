@@ -174,6 +174,7 @@
 #include "value_rows.h"
 #include "hold_press.h"
 #include "run_card.h"
+#include "preload_players.h"
 #include "send_logs_net.h"
 #include "test_checks.h"
 #include "test_guide.h"
@@ -16821,9 +16822,11 @@ void DrawStuckOffer(double now) {
     matchui::DrawStuckCard(card);
 }
 
-const char* BossArchiveForRun();   // the specials' borrowed boss moves, below
-bool UroborosFormPossible();       // Midnight Wesker with the virus: Uroboros Wesker's archives, below
-const char* PartnerClassForRun();  // Josh's backup partner, below
+// Every local player's needs for the loads (preload_players.h), each defined below with what it loads.
+std::vector<const char*> BossArchivesForRun(const std::vector<rmre5::preloads::Player>& players);  // the specials' borrowed boss moves
+bool UroborosFormPossible(const std::vector<rmre5::preloads::Player>& players);  // Midnight Wesker with the virus: Uroboros Wesker's
+const char* PartnerClassForRun(const std::vector<rmre5::preloads::Player>& players);  // Josh's backup partner
+std::string PreloadPlayersLine(const std::vector<rmre5::preloads::Player>& players);  // the log's line of who needs what
 
 // The plaga a Majini of this type (descriptor mPlagaType) bursts into. The game's set-record
 // load (0x0072AB20) queues it for the stage's own Majini; a run-planned guest's comes with it.
@@ -16959,7 +16962,32 @@ int OnlineCampaignArea() {
 // and the armed stage's roster with its enemies (a class or weapon the stage does not use
 // itself loads too): the run map node's, with its planned guests (M3.3), when the stage is the
 // node's. Outside runs nothing extra loads.
-const char* SkillArchiveForRun();  // a character skill's borrowed list (Josh's Maximum Straight), with the specials below
+// A character skill's borrowed lists (Josh's Maximum Straight), with the specials below.
+std::vector<const char*> SkillArchivesForRun(const std::vector<rmre5::preloads::Player>& players);
+
+// Every local player whose moves the loads bring (preload_players.h; Mr.Worlds' split screen, 2026-12-12: player 2's Twin
+// Fury had no "uEm84"): a run's seats (split screen's player 2 is seat 1), or before the run the menu's pick and in split
+// screen player 2's, who joins the run once its first match is in, after that stage has loaded (JoinPlayerTwo).
+std::vector<rmre5::preloads::Player> LocalPreloadPlayers() {
+    rm::RunController& run = *g->run;
+    if (run.HasActiveRun()) return rmre5::preloads::RunSeats(run.state(), run.SeatCount());
+    std::vector<rmre5::preloads::Player> players;
+    if (!g->content) return players;
+    const auto add = [&](const std::string& character, const rm::SkinDef* skin) {
+        if (skin == nullptr) return;
+        const rm::CharacterDef* c = g->content->FindCharacter(character);
+        const rm::PerkDef* trait = c != nullptr && !c->starting_passive.empty() ? g->content->FindPerk(c->starting_passive) : nullptr;
+        players.push_back({character, skin->id, &skin->build, trait != nullptr && trait->build ? &*trait->build : nullptr, false});
+    };
+    add(StartingCharacterId(run), StartingSkinDef(run));
+    if (SplitPickOn() && !OnlineArenaOwnsMatch()) {
+        const PlayerTwoPick two = PlayerTwoChoice(run.Characters());
+        const rm::CharacterDef* c = two.skin.empty() ? nullptr : g->content->FindCharacter(two.character);
+        add(two.character, c != nullptr ? rm::FindSkin(*c, two.skin) : nullptr);
+    }
+    return players;
+}
+
 void UpdatePreloads() {
     if (!resources::Available()) return;
     // Online loadouts are decided after both clients have joined, but their
@@ -16971,12 +16999,17 @@ void UpdatePreloads() {
     // The big one planned to break in loads with them (a change of it loads the stage's extras again).
     const std::optional<rm::MapEnemy> breakIn = planned ? g->run->PlannedBreakIn() : std::nullopt;
     if (breakIn) guests.push_back(breakIn->unit_class + " (to break in)");
-    const char* bossArchive = runLoads ? BossArchiveForRun() : nullptr;
-    const char* partnerClass = runLoads ? PartnerClassForRun() : nullptr;
-    const char* skillArchive = runLoads ? SkillArchiveForRun() : nullptr;
+    // Every local player's borrowed moves (split screen's player 2 too).
+    const std::vector<rmre5::preloads::Player> players = runLoads ? LocalPreloadPlayers() : std::vector<rmre5::preloads::Player>{};
+    const std::vector<const char*> bossArchives = runLoads ? BossArchivesForRun(players) : std::vector<const char*>{};
+    const char* partnerClass = runLoads ? PartnerClassForRun(players) : nullptr;
+    const std::vector<const char*> skillArchives = runLoads ? SkillArchivesForRun(players) : std::vector<const char*>{};
+    const auto bossLoads = [&bossArchives](std::string_view name) {
+        return std::any_of(bossArchives.begin(), bossArchives.end(), [name](const char* a) { return name == a; });
+    };
     // Online, the partner's Midnight Wesker: his moves' archive and his Uroboros's here too, for this machine's copy of him.
     const bool partnerTurns = runLoads && PartnerPlaysTurningSkin();
-    const bool uroboros = runLoads && (UroborosFormPossible() || partnerTurns);
+    const bool uroboros = runLoads && (UroborosFormPossible(players) || partnerTurns);
     // M11b B8's probe (the host's own; a guest's from its host's lobby): its boss with every online stage.
     const int bossProbe = onlineLoads ? OnlineBossProbeStage() : -1;
     // An online run's campaign area: its archives, roster and ladders load as an offline run's do (2026-12-06).
@@ -16989,9 +17022,9 @@ void UpdatePreloads() {
     static bool lastRun = false;
     static bool lastOnline = false;
     static std::vector<std::string> lastGuests;
-    static const char* lastBoss = nullptr;
+    static std::vector<const char*> lastBoss;
     static const char* lastPartner = nullptr;
-    static const char* lastSkill = nullptr;
+    static std::vector<const char*> lastSkill;
     static bool lastEffects = false;
     static int lastEdits = -1;
     // The mod's own effects with a run's loads, once built and redirected (UpdateModRedirects).
@@ -17014,8 +17047,8 @@ void UpdatePreloads() {
     static std::vector<std::string> lastFinish;
     static std::vector<std::string> lastBeside;
     static std::vector<std::string> lastLooks;
-    if (runLoads == lastRun && onlineLoads == lastOnline && CurrentMapKey() == lastStage && guests == lastGuests && bossArchive == lastBoss &&
-        partnerClass == lastPartner && skillArchive == lastSkill && effects == lastEffects && mapeditor::Serial() == lastEdits &&
+    if (runLoads == lastRun && onlineLoads == lastOnline && CurrentMapKey() == lastStage && guests == lastGuests && bossArchives == lastBoss &&
+        partnerClass == lastPartner && skillArchives == lastSkill && effects == lastEffects && mapeditor::Serial() == lastEdits &&
         uroboros == lastUroboros &&
         partnerTurns == lastPartnerTurns && bossProbe == lastProbe && onlineCampaign == lastOnlineCampaign && besideArchives == lastBeside &&
         lookArchives == lastLooks && finishArchives == lastFinish) {
@@ -17034,9 +17067,10 @@ void UpdatePreloads() {
     lastOnline = onlineLoads;
     lastStage = CurrentMapKey();
     lastGuests = guests;
-    lastBoss = bossArchive;
+    lastBoss = bossArchives;
     lastPartner = partnerClass;
-    lastSkill = skillArchive;
+    lastSkill = skillArchives;
+    if (runLoads && !players.empty()) RM_LOGI("resources: the players' borrowed moves: %s", PreloadPlayersLine(players).c_str());
     resources::Extras extras;
     std::vector<std::string> layouts;  // the campaign area's ladders (world::SetStageLayouts)
     if (runLoads) {
@@ -17093,10 +17127,10 @@ void UpdatePreloads() {
         };
         // The chest statue (M4.1), so chests work on any stage.
         extras.enemyClasses.push_back("uOm0100");
-        // The boss whose moves the build's specials borrow (M8: its motion lists; nothing of it is
-        // created). As a class, so its own weapons come along.
-        if (bossArchive != nullptr) extras.enemyClasses.push_back(bossArchive);
-        if (partnerTurns && (bossArchive == nullptr || std::string_view(bossArchive) != "uEm80")) extras.enemyClasses.push_back("uEm80");
+        // The bosses whose moves the players' specials borrow (M8: their motion lists; nothing of them is
+        // created). As classes, so their own weapons come along.
+        for (const char* archive : bossArchives) extras.enemyClasses.push_back(archive);
+        if (partnerTurns && !bossLoads("uEm80")) extras.enemyClasses.push_back("uEm80");
         // Midnight Wesker with the Uroboros Virus: Uroboros Wesker's body (uEm82) and arm (uEm8c) for his transformation.
         if (uroboros) {
             for (const char* name : {"uEm82", "uEm8c"}) {
@@ -17106,7 +17140,7 @@ void UpdatePreloads() {
             }
         }
         // The boss Jill's SMG (uWp76, arm 0x70176) for the twin guns spike (E16, dev "twinguns").
-        if (bossArchive != nullptr && std::string_view(bossArchive) == "uEm84") addWeapon(0x70176);
+        if (bossLoads("uEm84")) addWeapon(0x70176);
         // The partner the build's backup calls in (E22): her class with its effects (0x007D5820
         // adds the uPl01 archive); her gear is among the run's guns and knives.
         if (partnerClass != nullptr) extras.enemyClasses.push_back(partnerClass);
@@ -17200,7 +17234,7 @@ void UpdatePreloads() {
     }
     if (effects) extras.enemyArchives.push_back(rm::fx::kEffectsArchive);
     // A character skill's borrowed list (Josh's Maximum Straight: Reunion Josh's archive, about 9 MB; 2026-12-10).
-    if (skillArchive != nullptr) extras.enemyArchives.push_back(skillArchive);
+    for (const char* archive : skillArchives) extras.enemyArchives.push_back(archive);
     for (const std::string& archive : besideArchives) extras.enemyArchives.push_back(archive);
     if (!besideArchives.empty()) RM_LOGI("resources: %zu unique(s) beside their base guns load their own archives", besideArchives.size());
     for (const std::string& archive : finishArchives) extras.enemyArchives.push_back(archive);
@@ -23764,21 +23798,19 @@ struct Ally {
 };
 constexpr Ally kBackupAlly = {1, 0, "uPl01ShebaNormal"};
 
-// The ally class the run's build calls in, if any: the run's, or before it starts the build of the
-// skin chosen in the menu.
-const char* PartnerClassForRun() {
+// The ally class a player's build calls in, if any: every local player's (LocalPreloadPlayers: a run's seats, or before it
+// starts the builds of the skins picked in the menu).
+const char* PartnerClassForRun(const std::vector<rmre5::preloads::Player>& players) {
     rm::RunController& run = *g->run;
-    const bool active = run.HasActiveRun();
     // A stop's radio (Josh: "I can send someone"): the next arena's partner, or this one's.
-    if (active) {
+    if (run.HasActiveRun()) {
         const rm::StopArenaMods* now = run.ArenaStopMods();
         if (run.state().stop_next.partner || (now != nullptr && now->partner)) return kBackupAlly.cls;
     }
-    const rm::SkinDef* chosen = active ? nullptr : StartingSkinDef(run);
-    if (!active && chosen == nullptr) return nullptr;
-    const rm::SkinBuild& build = active ? run.state().character.build : chosen->build;
-    for (int slot = 0; slot < 2; ++slot) {
-        if (build.Special(slot).kind == "backup") return kBackupAlly.cls;
+    for (const rmre5::preloads::Player& p : players) {
+        for (int slot = 0; p.build != nullptr && slot < 2; ++slot) {
+            if (p.build->Special(slot).kind == "backup") return kBackupAlly.cls;
+        }
     }
     return nullptr;
 }
@@ -24217,16 +24249,9 @@ void DriveFallenPartnerCamera() {
 // action's "done" bit stays clear, so the stick does not end it. Anything missing, a list whose
 // body tracks do not reach the model's joints, or a hold the game refuses leaves the move as it
 // was before (the dodge, or no animation), with a log line saying why.
-struct BossMotionSource {
-    const char* character;  // the run's character id
-    const char* archive;    // loaded with the run's stages
-    const char* list;
-};
-constexpr BossMotionSource kBossMotions[] = {
-    {"jill", "uEm84", "pawn\\em\\em84\\motion\\em84atk"},
-    {"wesker", "uEm80", "pawn\\em\\em80\\motion\\em80"},
-    {"krauser", "uEm80", "pawn\\em\\em80\\motion\\em80"},  // his Mutated Arm's thrust (2026-11-30)
-};
+// The bosses whose motion lists the specials borrow (jill uEm84, wesker and krauser uEm80): preload_players.h, where the
+// loads read them for every local player.
+using BossMotionSource = rmre5::preloads::BossSource;
 const char* const kHoldClass = "cPlAction_pl_act_test";
 // A hit the game gives no reaction (its player hit dispatcher 0x00B7B730: the hit record at
 // +0x129C, flag 0x40000000 at its +0x3C, with +0x2D7C bit 8 clear) starts setEventAct_wait (0x84),
@@ -24246,7 +24271,7 @@ constexpr double kBossMoveLimit = 8.0;       // seconds: a sequence never holds 
 struct BossStep {
     int index;    // into its list
     float speed;  // the motion's play rate
-    const char* list = nullptr;  // its list (nullptr: the character's boss list, kBossMotions)
+    const char* list = nullptr;  // its list (nullptr: the character's boss list, preload_players.h kBossSources)
     int arm = -1;                // Uroboros: his arm's motion (kUroArmAtk) played with it, -1 none
     int form = 0;                // Uroboros: 1 his body put on as it begins, -1 his own back
     float lands = 0.0f;          // Uroboros: the share of the motion at which its hit lands (0: none)
@@ -24322,20 +24347,20 @@ const char* SkillChainArchiveOf(const rm::SkinBuild& b) {
     const SkillChain* c = SkillChainOf(b.Special(b.skill_slot).kind);
     return c != nullptr ? c->archive : nullptr;
 }
-// For the preloads (UpdatePreloads): the run's skin's (before it starts, the skin picked) or the online partner's (this PC
-// plays the partner's chain on its copy of them).
-const char* SkillArchiveForRun() {
-    rm::RunController& run = *g->run;
-    if (run.HasActiveRun()) {
-        if (const char* a = SkillChainArchiveOf(run.state().character.build)) return a;
-    } else if (const rm::SkinDef* chosen = StartingSkinDef(run)) {
-        if (const char* a = SkillChainArchiveOf(chosen->build)) return a;
-    }
-    if (!g->content || !((g->onlineMenuMode >= 1 && g->onlineMenuMode <= 6) || OnlineArenaOwnsMatch())) return nullptr;
+// For the preloads (UpdatePreloads): every local player's skin's (LocalPreloadPlayers: a run's seats, before it starts the
+// skins picked) and the online partner's (this PC plays the partner's chain on its copy of them).
+std::vector<const char*> SkillArchivesForRun(const std::vector<rmre5::preloads::Player>& players) {
+    std::vector<const char*> out =
+        rmre5::preloads::EachOnce(players, [](const rmre5::preloads::Player& p) { return p.build != nullptr ? SkillChainArchiveOf(*p.build) : nullptr; });
+    if (!g->content || !((g->onlineMenuMode >= 1 && g->onlineMenuMode <= 6) || OnlineArenaOwnsMatch())) return out;
     const OnlinePick pick = OnlinePartnerPick();
     const rm::CharacterDef* c = pick.skin.empty() ? nullptr : g->content->FindCharacter(pick.character);
     const rm::SkinDef* skin = c != nullptr ? rm::FindSkin(*c, pick.skin) : nullptr;
-    return skin != nullptr ? SkillChainArchiveOf(skin->build) : nullptr;
+    const char* partner = skin != nullptr ? SkillChainArchiveOf(skin->build) : nullptr;
+    if (partner != nullptr && std::none_of(out.begin(), out.end(), [partner](const char* a) { return std::string_view(a) == partner; })) {
+        out.push_back(partner);
+    }
+    return out;
 }
 // Its length as played: each motion to its cut, at its rate.
 double SkillChainSeconds(const SkillChain& c) {
@@ -24486,37 +24511,34 @@ BossMove g_boss;
 // Krauser's Mutated Arm (below): its borrowed move, the special's own kind.
 constexpr const char* kMutatedArmMove = "arm_sweep";
 
-const BossMotionSource* BossSourceFor(const std::string& character) {
-    for (const BossMotionSource& s : kBossMotions) {
-        if (character == s.character) return &s;
-    }
-    return nullptr;
+const BossMotionSource* BossSourceFor(const std::string& character) { return rmre5::preloads::BossSourceOf(character); }
+
+// A special of this kind plays a boss's motions. A character skill's chain plays the character's own blows (SkillArchivesForRun
+// loads Josh's): no boss for it.
+bool SpecialBorrowsBoss(const std::string& kind) { return SkillChainOf(kind) == nullptr && BossSteps(kind) != nullptr; }
+
+// The boss archives the players' builds play moves from (for the preloads): every local player's (LocalPreloadPlayers: a
+// run's seats, or before it starts, as its first stage loads first, the skins picked in the menu). Before the run the
+// character's trait may bring one (Krauser's Mutated Arm, 2026-11-30: his first arenas had no thrust, "uEm80 not loaded").
+std::vector<const char*> BossArchivesForRun(const std::vector<rmre5::preloads::Player>& players) {
+    return rmre5::preloads::EachOnce(players, [](const rmre5::preloads::Player& p) { return rmre5::preloads::BossArchiveOf(p, SpecialBorrowsBoss); });
 }
 
-// The boss archive the run's build plays moves from, if any (for the preloads): the run's, or
-// before it starts (its first stage loads first) the build of the skin chosen in the menu.
-const char* BossArchiveForRun() {
-    rm::RunController& run = *g->run;
-    const bool active = run.HasActiveRun();
-    const rm::SkinDef* chosen = active ? nullptr : StartingSkinDef(run);
-    const BossMotionSource* source = BossSourceFor(active ? run.state().character_id : StartingCharacterId(run));
-    if (source == nullptr || (!active && chosen == nullptr)) return nullptr;
-    const rm::SkinBuild& build = active ? run.state().character.build : chosen->build;
-    for (int slot = 0; slot < 2; ++slot) {
-        // A character skill's chain plays the character's own blows (SkillArchiveForRun loads Josh's): no boss for it.
-        const std::string& kind = build.Special(slot).kind;
-        if (SkillChainOf(kind) == nullptr && BossSteps(kind) != nullptr) return source->archive;
+// The loads' line for the players' borrowed moves (UpdatePreloads, once a change): "player 2 jill (jill_battle_suit, picked):
+// uEm84".
+std::string PreloadPlayersLine(const std::vector<rmre5::preloads::Player>& players) {
+    std::string line;
+    for (std::size_t i = 0; i < players.size(); ++i) {
+        const rmre5::preloads::Player& p = players[i];
+        std::string needs;
+        if (const char* boss = rmre5::preloads::BossArchiveOf(p, SpecialBorrowsBoss)) needs += std::string(" ") + boss;
+        if (const char* skill = p.build != nullptr ? SkillChainArchiveOf(*p.build) : nullptr) needs += std::string(" ") + skill;
+        if (rmre5::preloads::Turns(p)) needs += " uEm82 uEm8c";
+        if (i > 0) line += "; ";
+        line += "player " + std::to_string(i + 1) + " " + p.character + " (" + (p.skin.empty() ? std::string("default") : p.skin) +
+                (p.in_run ? "" : ", picked") + "):" + (needs.empty() ? std::string(" none") : needs);
     }
-    // Before the run (its first stage loads first) the character's trait may bring it (Krauser's Mutated Arm, 2026-11-30: his
-    // first arenas had no thrust, "uEm80 not loaded").
-    if (!active) {
-        const rm::CharacterDef* c = g->content->FindCharacter(StartingCharacterId(run));
-        const rm::PerkDef* trait = c != nullptr && !c->starting_passive.empty() ? g->content->FindPerk(c->starting_passive) : nullptr;
-        for (int slot = 0; trait != nullptr && trait->build && slot < 2; ++slot) {
-            if (BossSteps(trait->build->Special(slot).kind) != nullptr) return source->archive;
-        }
-    }
-    return nullptr;
+    return line;
 }
 
 bool BossMoveFiring() { return g_boss.playing && g_boss.step == kSweepFireStep && g_boss.move == "dual_smg"; }
@@ -25339,21 +25361,12 @@ void StepUroborosDelayed(double now) {
 }
 constexpr float kUroCameraDistance = 380.0f, kUroCameraHeight = 150.0f, kUroCameraTurn = 1.8f;
 
-// The run may become Uroboros: its Midnight Wesker carries the virus (the boss's archives load with its stages).
-bool UroborosFormPossible() {
-    rm::RunController& run = SpecialsRun();
-    if (run.HasActiveRun()) return run.TransformCharm() != nullptr;
-    // No local run (online, M11b B6: its stages load before any run does): the skin chosen in the menu, when a charm of
-    // its own or of its character's starting perk turns it (Wesker's Perfection brings the virus to Midnight).
-    const rm::SkinDef* skin = StartingSkinDef(*g->run);
-    if (skin == nullptr || !g->content) return false;
-    const auto turns = [skin](const std::vector<rm::CharmDef>& charms) {
-        return std::any_of(charms.begin(), charms.end(), [skin](const rm::CharmDef& c) { return c.transform.Any() && c.transform.skin == skin->id; });
-    };
-    if (turns(skin->build.charms)) return true;
-    const rm::CharacterDef* character = g->content->FindCharacter(StartingCharacterId(*g->run));
-    const rm::PerkDef* passive = character && !character->starting_passive.empty() ? g->content->FindPerk(character->starting_passive) : nullptr;
-    return passive != nullptr && passive->build && turns(passive->build->charms);
+// The run may become Uroboros: a local player's Midnight Wesker carries the virus (the boss's archives load with its stages).
+// In a run each seat's charm that turns its skin (the run's TransformCharm, every seat's); before it (online, M11b B6: its
+// stages load before any run does) a skin picked in the menu, when a charm of its own or of its character's starting perk
+// turns it (Wesker's Perfection brings the virus to Midnight).
+bool UroborosFormPossible(const std::vector<rmre5::preloads::Player>& players) {
+    return std::any_of(players.begin(), players.end(), [](const rmre5::preloads::Player& p) { return rmre5::preloads::Turns(p); });
 }
 
 // His Uroboros can be worn: the model calls verified and both archives in memory.
