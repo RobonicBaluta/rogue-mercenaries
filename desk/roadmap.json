@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-12T19:25:04+01:00",
+ "updated": "2026-12-12T20:43:55+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -7800,9 +7800,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 49,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-12T14:01:07+01:00",
-   "updated": "2026-12-12T18:31:53+01:00",
+   "updated": "2026-12-12T20:43:55+01:00",
    "history": [
     {
      "at": "2026-12-12T14:01:07+01:00",
@@ -7851,9 +7851,34 @@
      "by": "claude",
      "stage": "building",
      "text": "Compiling the SHOP shelf and its tests (both build trees)"
+    },
+    {
+     "at": "2026-12-12T19:36:59+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Built and second-read (8 catches fixed); landing through the gate, then the test DLL goes on this PC"
+    },
+    {
+     "at": "2026-12-12T20:31:15+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Landed on main as e7b5e6f (gate: build and tests passed on main 19553ad). Building the test DLL: main + the contract and gun give fixes that your PC's DLL already carries, so nothing you're testing goes away"
+    },
+    {
+     "at": "2026-12-12T20:39:54+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "The main menu SHOP is now tabs of squares: GUNS, PERKS, MUSIC, SEASON, WARDROBE with counts, one line of data on each square, a side panel, a strip on top with what you wear, A buys at once or equips, Y a closer look, X pins a Credits goal, NEW, the mouse. The main PERKS row opens the SHOP's PERKS tab (the old slot lists are gone). The run's shop shows the same gun bars. A cold second read caught 8 problems (the online lobby couldn't drive the shelf, the mouse clicked through the closer look, a stale character filter, the kept order broke on a filter fallback, player 2's pad had no shelf butto",
+     "commit": "e7b5e6f"
+    },
+    {
+     "at": "2026-12-12T20:43:55+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Correction: the online identity hashes the DLL too, so two PCs only play together on the same build. desktop-rjc1qut now has the same test DLL 5FF32850 (it had D9F30474, the gun give fix alone; backup pc-before-0.3.7f-testerbuild-test-20261212-204315), so this PC and rjc1qut pair online again for the online lobby check. The Deck is offline and stays on CC146E33"
     }
    ],
-   "progress": "Compiling the SHOP shelf and its tests (both build trees)",
+   "progress": "Correction: the online identity hashes the DLL too, so two PCs only play together on the same build. desktop-rjc1qut now has the same test DLL 5FF32850 (it had D9F30474, the gun give fix alone; backup pc-before-0.3.7f-testerbuild-test-20261212-204315), so this PC and rjc1qut pair online again for the online lobby check. The Deck is offline and stays on CC146E33",
    "workshop": {
     "url": "https://claude.ai/artifact/RPmTYhFtrwWwStV427UU3G",
     "title": "Shop Rework"
@@ -7870,6 +7895,71 @@
     "Buying: A buys at once, as now (C, your change from my pick of hold A)",
     "Order in a tab: what you can afford, cheapest first; then too dear; then owned (A)",
     "Quick picks, all now: NEW on what's new, counts on the tabs, dim what you can't afford, a buy you can see (flip, OWNED stamp, Credits tick), Y closer look, the mouse, the run's shop gets the same frame (your change from Later), goals for Credits items (your change from Leave it)"
+   ],
+   "checks": [
+    {
+     "text": "Main menu SHOP: five tabs GUNS, PERKS, MUSIC, SEASON, WARDROBE, each with its count; LB/RB change the tab, LT/RT the filter (ALL, kinds, characters); every square has one line of data and the side panel describes the focused one",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "GUNS: each square shows power, rounds and fire bars; Y opens a closer look with the gun's numbers; Y again (or B) closes it",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Buying: A on something you can afford buys at once (a flash, the money drops, the chip says OWNED); what you can't afford is dimmed; what you can afford comes first and the order doesn't jump while you stay",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Main menu PERKS opens the SHOP on PERKS: sections <NAME>, WHO YOU PLAY, then EVERYONE'S, then OTHER CHARACTERS' (dim); A on an owned perk equips it (green EQUIPPED) or takes it off",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "The strip on top: your skin, plate and perk slots; A on a perk slot goes to that perk on PERKS, on the skin to the skins, on the plate to WARDROBE",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "MUSIC: A on an owned album turns it on or off; buying one turns it on; Y plays a taste",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "NEW: things you've never seen wear NEW; leave the SHOP, come back and it's gone",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Goal: X on a square pins it as your Credits goal (GOAL chip); at a run's end the goal's line and bar show under the badge; buying it unpins it",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Mouse: click tabs, filter chips and squares; the wheel scrolls; clicks don't go through the closer look",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Split screen: player 2's PERKS shows player 2's character's perks, and player 2's pad works LB/RB/LT/RT/X/Y there",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Online lobby: PERKS opens the same shelf; LB/RB, LT/RT and A equip work; your partner still sees your perks",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "In a run, the shop between arenas shows the same power, rounds and fire bars on gun offers",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "e7b5e6f"
    ]
   }
  ],
