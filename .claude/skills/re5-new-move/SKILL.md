@@ -13,8 +13,10 @@ a game function. HUNK's Neck Snap is a melee execute, not a played motion.
 ## 1. Pick the motion (look before picking)
 
 - A motion lives in a motion list (`rMotionList`) of some archive; its id is `slot << 8 | index`. Find candidates with
-  `scripts/motion_sheet.py` (stick-figure sheets; `desk/guides/motion-sheet.md`) and the named lists in
-  `desk/guides/lmt-lists-hitboxes.md`. Never pick by guess (the Uroboros "weird dash" was one: research/re5-modding-tools.md).
+  `scripts/motion_sheet.py` (stick-figure sheets; `desk/guides/motion-sheet.md`) and the named lists:
+  `research/motion-lists.md` (Wilsonso's thread: each number with its id and frames; Wesker, Chris, Jill, the boss Wesker,
+  the boss Jill, the Executioner, some guns) and `desk/guides/lmt-lists-hitboxes.md`. A list's number n is its n-th
+  used slot, not 0x09 + n past the first gap. Never pick by guess (the Uroboros "weird dash" was one: research/re5-modding-tools.md).
 - Show the user the move before building it (a sheet, and once the poser exists, a clip on the real model) when the look
   is the question.
 

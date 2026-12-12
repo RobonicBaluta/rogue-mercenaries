@@ -12,7 +12,7 @@ The user's downloads of these (and other RE5 tools: ARCtool, MT Framework Extend
 
 | Tool | Author, date | What it does | Formats | Needs | Notes |
 |---|---|---|---|---|---|
-| RE5 LMT Tool v2.0 ([474](https://residentevilmodding.boards.net/thread/474/resident-evil-lmt-tool-wilsonso)) | Wilsonso, 2014 | Splits an .lmt into its parts and packs it back; PS3 to PC LMT converter; a HIT tool (v2.0) | .lmt -> .lmtheader, .motindex, .motptr, .mot, .atkindex, .atk; .hit | nothing named | Mediafire rar. Its animation list (which motion is which) was on the dead invisionfree forum; a Wayback copy exists (`web.archive.org/web/20140627221336/z6.invisionfree.com/Resident_Evil_4_PC/index.php?showtopic=15445`) but web.archive.org is blocked from here |
+| RE5 LMT Tool v2.0 ([474](https://residentevilmodding.boards.net/thread/474/resident-evil-lmt-tool-wilsonso)) | Wilsonso, 2014 | Splits an .lmt into its parts and packs it back; PS3 to PC LMT converter; a HIT tool (v2.0) | .lmt -> .lmtheader, .motindex, .motptr, .mot, .atkindex, .atk; .hit | nothing named | Mediafire rar. Its animation list (which motion is which) was on the dead invisionfree forum (`z6.invisionfree.com/Resident_Evil_4_PC/index.php?showtopic=15445`); saved from the Wayback Machine 2026-12-12 (page 1's 40 posts and the last page; pages 2-8 were never archived) into re5-tools and joined to the game's ids in research/motion-lists.md |
 | Resident Evil 5 Workbench ([21372](https://residentevilmodding.boards.net/thread/21372/resident-workbench-animation-editor-converter)) | bigcoagulatedgravydg, Oct 2026 | Blender add-on: converts RE6 and Tekken 8 animations into RE5, previews and edits hitboxes and attack data, combines animations, edits melee sounds and melee cameras | not named | Blender | Free, on Patreon (patreon.com/LaheyGamingArchive). Other animations need their skeleton too; sounds need hex work |
 | Grim's LMT File ([16887](https://residentevilmodding.boards.net/thread/16887/grims-lmt-file)) | grimrose, 2022 | One pl00action.lmt with every Mercenaries and Reunion melee move; a PDF names the slots | .lmt | none | Experimental; changed moves need .hit edits. The slot PDF is the useful part for us |
 | Mercenaries 3D animations converted ([21053](https://residentevilmodding.boards.net/thread/21053/mercenaries-3d-animations-converted-re5)) | bigcoagulatedgravydg, Sept 2026 | Krauser's knife and bow, Garrador, Zealot and player damage animations from Mercenaries 3D as RE5 files | .lmt | an LMT template | Another game's assets |
@@ -32,8 +32,11 @@ The user's downloads of these (and other RE5 tools: ARCtool, MT Framework Extend
 The mod changes the game at run time from the player's own files and ships none of the game's. That decides what helps:
 
 - **Knowledge, not files.** The most useful things are lists and format notes. Motion ids by name (Wilsonso's list, Grim's
-  slot PDF) would let a special pick the right motion instead of trying one and seeing it in a playtest (Uroboros' "weird
-  dash" was the boss Wesker's 0x20 picked by guess). The LMT tool's split (.motindex, .mot, .atkindex, .atk) and the
+  slot PDF) let a special pick the right motion instead of trying one and seeing it in a playtest. Wilsonso's thread is
+  in research/motion-lists.md (2026-12-12): Wesker's, Chris's, Jill's, the boss Wesker's, the boss Jill's, the
+  Executioner's lists and some guns', each number joined to its id and frames (the n-th used slot of the list; "0x09 +
+  number" holds only up to a list's first gap). It names every id the mod already plays as the code says (the boss
+  Wesker's 0x20 is his "Dash (stop)", 0xC8-0xCA Windfall, Mustang Kick, Back Kick, 0xD0 a Rhino Charge). The LMT tool's split (.motindex, .mot, .atkindex, .atk) and the
   Workbench's attack data and hitboxes say where a motion's hit data lives, which the mod's borrowed boss moves do not use yet.
 - **Sound.** The MTF.SoundTool source (GPL, readable) documents .spc banks and .stq stream tables: what the mod would need
   for its own voice lines or tracks ("boss music, or your own tracks" on the backlog's Later line).
@@ -53,6 +56,6 @@ The mod changes the game at run time from the player's own files and ships none 
 ## Worth getting (the user offered to download)
 
 1. Grim's LMT File's zip: its slot PDF names pl00action's melee slots.
-2. Wilsonso's animation list from the Wayback link above (blocked from here): the page saved from a browser.
+2. ~~Wilsonso's animation list~~: saved 2026-12-12 (re5-tools/animation/Animation lmt List (Wayback)/, research/motion-lists.md).
 3. The MTF.SoundTool source (GitHub, GPL) if the mod is to play its own sounds.
 4. The Workbench's readme (Patreon) for its attack and hitbox data, before any melee work.
