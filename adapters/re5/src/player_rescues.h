@@ -110,4 +110,23 @@ inline int ArrivalHealth(int carried, int hpNow, int hpMax, double reviveShare) 
 // Whether the carried health was a dying player's (the log's line).
 inline bool ArrivedDying(int carried, int hpMax) { return hpMax > 0 && carried > 0 && carried <= 2; }
 
+// ---- A cheat death (Sherry's G-Virus, Second Wind; Discord "Sherry's G-Virus" 1580967471244902601, 2026-12-12) ---------
+// The core spent a charge on a hit (`scaled`: its damage after the run's multiplier) that would leave the player at
+// `downAt` health or less (the game's dying line, re5::off::kPlayerDownAtHp): the player gets up with `leave` (capped at the
+// maximum). Above it the hit is cut to leave them there; at or under it the hit takes nothing and the health is lifted to
+// it (the game's own AddHp, which also ends dying). Before this the hit was only cut, so at the low health a killing blow
+// finds the player stayed there. A hit that does not reach the line here (the core judged it before a build's explosion
+// cut) is taken as it is.
+struct CheatDeathStep {
+    int damage = 0;  // to take (SubHp)
+    int liftTo = 0;  // then the health to lift to (0: none)
+    bool operator==(const CheatDeathStep&) const = default;
+};
+inline CheatDeathStep CheatDeathOutcome(int hp, int hpMax, int scaled, int leave, int downAt) {
+    if (hp - scaled > downAt) return {scaled, 0};
+    const int share = std::min(leave, hpMax);
+    if (hp > share) return {hp - share, 0};
+    return {0, share > hp ? share : 0};
+}
+
 }  // namespace rmre5

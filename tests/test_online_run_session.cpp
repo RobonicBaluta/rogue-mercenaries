@@ -1590,6 +1590,8 @@ TEST_CASE("online incoming damage: the host's seat from the session, the guest's
     CHECK(hud->guestIncoming->lowHpCount == 1);
     CHECK(hud->guestIncoming->cheatDeathsLeft == 0);
     const IncomingProfile guest = IncomingFromWire(*hud->guestIncoming);
+    CHECK(guest.explosion == Catch::Approx(hud->guestIncoming->explosion));  // a blast's cut counts in its killing-blow check
+    CHECK(IncomingFromWire(IncomingToWire(IncomingProfile{}, 0.5)).explosion == Catch::Approx(0.5));
     const EconomyConfig& eco = loaded.content->economy();
     for (const double hp : {900.0, 300.0}) {
         IncomingContext hit;

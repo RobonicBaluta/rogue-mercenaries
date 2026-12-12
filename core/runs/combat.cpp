@@ -506,7 +506,7 @@ IncomingResult RunController::ComputeIncoming(const IncomingContext& incoming) {
         ++run_.cheat_death_used_total;
         Event e = MakeEvent(EventType::PerkTriggered);
         e.Add("source", profile.cheat_source).Add("trigger", "cheat_death").Add("leave_hp", out.leave_hp)
-            .Add("used_this_arena", a.cheat_death_used);
+            .Add("hp", incoming.hp).Add("used_this_arena", a.cheat_death_used);  // hp: the health the killing blow found
         Emit(std::move(e));
     }
     return out;
@@ -541,6 +541,7 @@ IncomingProfile RunController::MakeIncomingProfile() const {
     }
     const ArenaMetrics* a = CurrentArena();
     profile.cheat_deaths_left = std::max(0, CheatDeathCharges() - (a != nullptr ? a->cheat_death_used : 0));
+    profile.explosion = run_.character.build.explosion_damage_mult;
     return profile;
 }
 
@@ -555,10 +556,17 @@ IncomingResult ApplyIncomingProfile(const IncomingProfile& profile, const Incomi
     out.raw_multiplier = profile.base * std::max(0.0, 1.0 + bonus) *
                          (byClass != eco.enemy_damage.end() ? byClass->second : 1.0);  // the class's own share
     out.multiplier = std::clamp(out.raw_multiplier, eco.damage.incoming_min, eco.damage.incoming_max);
-    const double final_damage = incoming.amount * out.multiplier;
-    if (incoming.hp > 0.0 && incoming.hp - final_damage <= 0.0 && profile.cheat_deaths_left > 0) {
+    // The game takes whole points: the adapter rounds amount x (multiplier x a blast's cut), at least 1, in doubles. The
+    // same product here, so the hit that leaves the player down is the one that finds the charge, and a hit the blast cut
+    // leaves standing spends none (the second read of the "Sherry's G-Virus" fix).
+    const double cut = incoming.blast && profile.explosion < 1.0 ? std::max(0.0, profile.explosion) : 1.0;
+    const double final_damage = incoming.amount * (out.multiplier * cut);
+    const double taken = final_damage > 0.0 ? std::max(1.0, std::round(final_damage)) : 0.0;
+    if (incoming.hp > 0.0 && taken > 0.0 && incoming.hp - taken <= std::max(0.0, incoming.down_at_hp) &&
+        profile.cheat_deaths_left > 0) {
         out.prevent_death = true;
-        out.leave_hp = std::max(1.0, std::ceil(profile.leave_fraction * incoming.hp_max));
+        // Above the line that puts the player down, or the charge would leave them dying.
+        out.leave_hp = std::max(std::floor(std::max(0.0, incoming.down_at_hp)) + 1.0, std::ceil(profile.leave_fraction * incoming.hp_max));
     }
     return out;
 }

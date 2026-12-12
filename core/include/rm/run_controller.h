@@ -250,13 +250,20 @@ struct IncomingContext {
     double hp = 0.0;      // player hp before the hit
     double hp_max = 0.0;
     std::string attacker_class;  // the hitting unit's class ("uEm30"; empty: unknown), for economy enemy_damage
+    /// A hit that leaves this much health or less puts the player down: 0 where only zero does; the RE5 adapter's 2
+    /// (the game turns a player its hit leaves at 2 or less into a dying one held at 1). A cheat death catches that hit.
+    double down_at_hp = 0.0;
+    /// An explosion or a thrown thing (no character: a grenade, a barrel, a rocket): the caller cuts it by the build's
+    /// explosion share (IncomingProfile::explosion) after this multiplier, and the killing-blow check counts that cut.
+    bool blast = false;
 };
 
 struct IncomingResult {
     double multiplier = 1.0;  // clamped [incoming_min, incoming_max]
     double raw_multiplier = 1.0;
-    /// The modified hit would kill but a cheat_death charge was consumed: set hp to leave_hp
-    /// instead of applying lethal damage.
+    /// The modified hit would put the player down (its whole points leave down_at_hp or less) but a cheat_death charge
+    /// was consumed: the player gets up with leave_hp instead, the hit's damage cut to it or the health lifted to it
+    /// (Sherry's G-Virus, Discord "Sherry's G-Virus" 1580967471244902601).
     bool prevent_death = false;
     double leave_hp = 0.0;
     /// The hit takes no reaction either (a transformation: "don't even flinch").
@@ -279,6 +286,7 @@ struct IncomingProfile {
     int cheat_deaths_left = 0;    // this arena's cheat-death charges still unused
     double leave_fraction = 0.0;  // of the maximum health a cheat death leaves
     std::string cheat_source;     // its perk (for the event)
+    double explosion = 1.0;       // the build's share of an explosion's damage (Safari Chris: 0.5), applied by the caller
 };
 
 /// A hit of `incoming` under `profile`, the class's own share from `economy`: the multiplier, and a cheat death when the

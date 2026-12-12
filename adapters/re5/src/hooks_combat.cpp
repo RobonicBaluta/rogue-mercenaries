@@ -944,6 +944,7 @@ std::uint32_t __fastcall HitCheckDetour(std::uintptr_t self, void*, std::uintptr
 }
 SubHpFn g_origCharacterSubHp = nullptr;
 SubHpFn g_origPlayerSubHp = nullptr;
+SubHpFn g_origPlayerAddHp = nullptr;  // the game's own AddHp (MinHook's trampoline: not the build's heal scaling below)
 
 int ClampDamage(double value) {
     if (value < 1.0) {
@@ -1067,13 +1068,32 @@ void __fastcall PlayerSubHpDetour(std::uintptr_t self, void*, std::int16_t amoun
     int applied = amount;
     if (std::isfinite(decision.multiplier)) {
         // A zero multiplier (developer invulnerability) skips the hit entirely.
-        applied = decision.multiplier <= 0.0f ? 0 : ClampDamage(amount * static_cast<double>(decision.multiplier));
+        applied = decision.multiplier <= 0.0 ? 0 : ClampDamage(amount * decision.multiplier);
     }
-    if (decision.preventDeath && before && applied >= before->hp) {
-        applied = before->hp > decision.leaveHp ? before->hp - decision.leaveHp : 0;
+    // A cheat death (Sherry's G-Virus, Second Wind): the player gets up with leaveHp (player_rescues.h CheatDeathOutcome),
+    // the health lifted with the game's own AddHp, which also gets a dying player up.
+    const int scaled = applied;
+    int liftTo = 0;
+    if (decision.preventDeath && before) {
+        const CheatDeathStep step = CheatDeathOutcome(before->hp, before->max, applied, decision.leaveHp, re5::off::kPlayerDownAtHp);
+        applied = step.damage;
+        liftTo = step.liftTo;
     }
     if (applied > 0) {
         g_origPlayerSubHp(self, static_cast<std::int16_t>(applied));
+    }
+    if (liftTo > 0 && before && liftTo > before->hp) {
+        if (g_origPlayerAddHp) {
+            g_origPlayerAddHp(self, static_cast<std::int16_t>(liftTo - before->hp));
+        } else {
+            engine::WriteHp(self, liftTo);
+        }
+    }
+    if (decision.preventDeath && before) {
+        const auto now = engine::ReadHp(self);
+        RM_LOGI("cheat death: a hit of %d (%d scaled) at %d/%d health: %s, now %d", static_cast<int>(amount), scaled, before->hp,
+                before->max, liftTo > 0 ? "lifted to its share" : (applied < scaled ? "cut to its share" : "not a killing blow here"),
+                now ? now->hp : -1);
     }
     if (decision.noReaction) {
         // Not even a flinch: the hit record's pending byte cleared, so the player's hit check (0x00B7CDD0, before the
@@ -1092,8 +1112,6 @@ void __fastcall PlayerSubHpDetour(std::uintptr_t self, void*, std::int16_t amoun
     result.maxHp = after ? after->max : hit.maxHp;
     g_sink->PlayerHitDone(result);
 }
-
-SubHpFn g_origPlayerAddHp = nullptr;
 
 // A healing item on the local player: the sink may change the amount (a build's heals).
 void __fastcall PlayerAddHpDetour(std::uintptr_t self, void*, std::int16_t amount) {

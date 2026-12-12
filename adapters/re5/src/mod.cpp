@@ -32761,7 +32761,11 @@ private:
         ctx.amount = hit.damage;
         ctx.hp = hit.hp;
         ctx.hp_max = hit.maxHp;
+        ctx.down_at_hp = re5::off::kPlayerDownAtHp;  // the game's dying line: a cheat death catches the hit that crosses it
         if (hit.attacker != 0) ctx.attacker_class = engine::ClassName(hit.attacker);  // economy enemy_damage (the dogs)
+        // An explosion (a hit by no character: a bomb, a grenade, a barrel, a rocket, dynamite): its build's cut below,
+        // counted by the core's killing-blow check too.
+        ctx.blast = ctx.attacker_class.rfind("uWp", 0) == 0 || ctx.attacker_class.rfind("uOm", 0) == 0;
         double onlineExplosion = 1.0;
         const std::optional<rm::IncomingResult> online = OnlineIncoming(ctx, onlineExplosion);  // M11b B3
         const auto result = online ? *online : g->run->ComputeIncoming(ctx);
@@ -32770,7 +32774,7 @@ private:
             (g->settings.devInvulnerable || mapeditor::Invulnerable()) && (g_devMortalSeats & (1u << turn.seat())) == 0;
         decision.multiplier = invulnerable
                                   ? 0.0f
-                                  : static_cast<float>(result.multiplier) * (OnlineArenaOwnsMatch() ? 1.0f : g->settings.devIncomingMultiplier);
+                                  : result.multiplier * (OnlineArenaOwnsMatch() ? 1.0 : static_cast<double>(g->settings.devIncomingMultiplier));
         if (g->settings.probeHits && g->run->phase() == rm::Phase::ArenaActive) {
             RM_LOGD("incoming core=%.4f (raw %.4f) prevent_death=%d dev=%.2f", result.multiplier,
                     result.raw_multiplier, result.prevent_death, g->settings.devIncomingMultiplier);
@@ -32781,12 +32785,12 @@ private:
         // less of it (Safari Chris: the user, 2026-11-23, "he should also get less damage from explosions").
         if (hit.attacker != 0 && (g->run->HasActiveRun() || online)) {
             const std::string by = engine::ClassName(hit.attacker);
-            const bool blast = by.rfind("uWp", 0) == 0 || by.rfind("uOm", 0) == 0;
+            const bool blast = ctx.blast;
             static std::set<std::string> seen;  // each maker once in the log: which classes hit the player
             if (seen.insert(by).second) RM_LOGI("incoming: a hit by %s (%s)", by.c_str(), blast ? "an explosion or a thrown thing" : "a character");
             const double cut = online ? onlineExplosion : g->run->state().character.build.explosion_damage_mult;
             if (blast && cut < 1.0 && !invulnerable) {
-                decision.multiplier = static_cast<float>(decision.multiplier * cut);
+                decision.multiplier = decision.multiplier * cut;
                 if (LevelLog("explosion_cut")) RM_LOGI("incoming: %s's hit %d x%.2f (the build's explosions)", by.c_str(), hit.damage, cut);
             }
         }

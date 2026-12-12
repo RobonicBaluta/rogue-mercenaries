@@ -105,6 +105,7 @@ inline rm::IncomingProfile IncomingFromWire(const netprobe::ArenaIncoming& w) {
     p.bonus = w.bonus;
     p.leave_fraction = w.leaveFraction;
     p.cheat_deaths_left = w.cheatDeathsLeft;
+    p.explosion = w.explosion;  // the killing-blow check counts a blast's cut (the guest applies it after, OnlineIncoming)
     for (std::size_t i = 0; i < w.lowHpCount && i < netprobe::ArenaIncoming::kLowHp; ++i) p.low_hp.push_back({w.lowHpBelow[i], w.lowHpValue[i]});
     return p;
 }

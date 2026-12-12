@@ -271,6 +271,24 @@ TEST_CASE("A player on their last point, or alive but marked dying, is lifted so
     CHECK(WithoutDeathMark(0x5, mark) == 0x5);
 }
 
+TEST_CASE("A cheat death gets the player up with its share, from low health too (Discord \"Sherry's G-Virus\")", "[players][perks]") {
+    // Sherry with G-Virus: 800 health, half of it back; the game's dying line is 2.
+    constexpr int kLine = 2;
+    // The reporter's runs: killing blows at 94, 134, 16, 83 health left her there with the charge spent; now she gets up.
+    CHECK(CheatDeathOutcome(94, 800, 300, 400, kLine) == CheatDeathStep{0, 400});
+    CHECK(CheatDeathOutcome(83, 720, 82, 360, kLine) == CheatDeathStep{0, 360});
+    // Full health and a huge hit (a chainsaw): cut to the share, as before.
+    CHECK(CheatDeathOutcome(800, 800, 9999, 400, kLine) == CheatDeathStep{400, 0});
+    // A hit leaving 2 is the game's dying too: caught. One leaving 3 is no killing blow here: taken as it is.
+    CHECK(CheatDeathOutcome(300, 800, 298, 400, kLine) == CheatDeathStep{0, 400});
+    CHECK(CheatDeathOutcome(300, 800, 297, 400, kLine) == CheatDeathStep{297, 0});
+    // Already dying (held at 1): lifted, which the game's AddHp turns into getting up.
+    CHECK(CheatDeathOutcome(1, 800, 1, 400, kLine) == CheatDeathStep{0, 400});
+    // At the share already: nothing taken, nothing to lift. A share above the maximum stops at it.
+    CHECK(CheatDeathOutcome(400, 800, 500, 400, kLine) == CheatDeathStep{0, 0});
+    CHECK(CheatDeathOutcome(50, 300, 100, 400, kLine) == CheatDeathStep{0, 300});
+}
+
 TEST_CASE("Dying as the stage ended, the next arena starts with the revive share, not dying again (3a0aeb1)", "[softlocks][players]") {
     CHECK(ArrivalHealth(1, 1000, 1000, 0.3) == 300);
     CHECK(ArrivalHealth(2, 1000, 1000, 0.3) == 300);

@@ -51,7 +51,7 @@ struct IncomingHit {
 };
 
 struct IncomingDecision {
-    float multiplier = 1.0f;
+    double multiplier = 1.0;  // doubles, as the core's: the hook rounds amount x it exactly as the core's killing-blow check
     bool preventDeath = false;
     int leaveHp = 1;
     bool noReaction = false;  // the hit takes no reaction either (a transformation's "don't even flinch")

@@ -958,6 +958,11 @@ namespace off {
 // uCharacter
 constexpr std::size_t kHp = 0x1364;     // int16
 constexpr std::size_t kMaxHp = 0x1366;  // int16
+// A hit that leaves a player at this health or less puts them down: uPlayer::SubHp (0x00B7C950) clamps at 0, then its
+// 0x00B79CE0(damage, health before) turns 2 (from above 2) into 1 and starts dying at 0 or 1 (health 1, the bleed-out
+// timer +0x1BAC); uPlayer::AddHp (0x00B7C8D0) calls the same and, health before 1 and after above 1, ends the dying
+// (0x00B5C2B0). Read from the dump 2026-12-12 (Discord "Sherry's G-Virus"): a cheat death catches that hit.
+constexpr int kPlayerDownAtHp = 2;
 // uPlayer: the current action object (cPlAction_pl_act_*: relax at rest, weapon_fire while a shot
 // lands, attack_* for the hand-to-hand moves, knife_attack).
 constexpr std::size_t kPlayerAction = 0x10F8;
