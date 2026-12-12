@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-12T22:33:37+01:00",
+ "updated": "2026-12-12T22:35:13+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -7970,9 +7970,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 50,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-12T21:26:06+01:00",
-   "updated": "2026-12-12T21:49:02+01:00",
+   "updated": "2026-12-12T22:35:13+01:00",
    "history": [
     {
      "at": "2026-12-12T21:26:06+01:00",
@@ -8003,10 +8003,42 @@
      "by": "claude",
      "stage": "building",
      "text": "Fix built and all tests pass; a cold second read found the old bug was also hiding a song between online arenas on the guest, and a retry-every-frame when a song can't play. Both fixed, rebuilding"
+    },
+    {
+     "at": "2026-12-12T22:35:13+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Fixed: the mod's own player opening the menu song's file was read as 'the game started other music', so the menus ended and the song stopped 0.8 s in, every time (your 12-10/12-11 logs, PC and Deck). Now only the game's own music files count. Also fixed: between two online arenas the guest would start a menu song; a song that can't play no longer retries every frame. Installed on this PC as test DLL D7A3F7D7 (also carries the Reaper, ERR08 and G-Virus fixes the last test build had)",
+     "commit": "e5ec93f"
     }
    ],
-   "progress": "Fix built and all tests pass; a cold second read found the old bug was also hiding a song between online arenas on the guest, and a retry-every-frame when a song can't play. Both fixed, rebuilding",
-   "waiting": ""
+   "progress": "Fixed: the mod's own player opening the menu song's file was read as 'the game started other music', so the menus ended and the song stopped 0.8 s in, every time (your 12-10/12-11 logs, PC and Deck). Now only the game's own music files count. Also fixed: between two online arenas the guest would start a menu song; a song that can't play no longer retries every frame. Installed on this PC as test DLL D7A3F7D7 (also carries the Reaper, ERR08 and G-Virus fixes the last test build had)",
+   "waiting": "",
+   "checks": [
+    {
+     "text": "MUSIC with an album on (View/M in the Rogue menu; if only MERCENARIES THEME is on, turn an album on). Restart the game: at the title menu an album song plays and keeps going past the first second (log: 'menu song: album:... from 0.0 s' with no 'the menus are over (the game opened another track)' right after)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Rogue menu > SHOP: its shop song takes over; leave the SHOP and the menu song comes back where it was ('back where it was left')",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Finish a run: a menu song plays through the results, stage screen and menus until the next match starts ('the menus are over (a match began)'); between two arenas of a run no menu song plays",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "MUSIC on MERCENARIES THEME alone: the game's own menu music plays as before ('menu song: the game's own menu music')",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "e5ec93f"
+   ]
   },
   {
    "id": "re2-album",
