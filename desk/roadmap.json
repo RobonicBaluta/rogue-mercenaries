@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-12T13:24:55+01:00",
+ "updated": "2026-12-12T14:14:33+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -7744,9 +7744,54 @@
    "commits": [
     "e032296"
    ]
+  },
+  {
+   "id": "shop-rework",
+   "title": "Shop rework",
+   "ask": "Main Menu Shop rework, Tabs looks a way better way to get them, see them and equip them. Maybe using little squares and tabs that show data instead of going down a list",
+   "source": "You, 2026-12-12",
+   "area": "gameplay",
+   "priority": "next",
+   "rank": 49,
+   "stage": "workshop",
+   "created": "2026-12-12T14:01:07+01:00",
+   "updated": "2026-12-12T14:14:33+01:00",
+   "history": [
+    {
+     "at": "2026-12-12T14:01:07+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-12T14:01:07+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Claude: make a workshop"
+    },
+    {
+     "at": "2026-12-12T14:14:33+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "Nine questions with mock-ups drawn from the real items: the layout (squares + side panel / squares with data on each / showcase + strip), what a square shows, the tabs (five with filters / today's eight / Credits and BOUNTY apart), whose perks the PERKS tab shows; equipping from the SHOP, a strip of what you have on, what happens to the PERKS row; how a buy is confirmed (hold A / card / at once) and the squares' order; plus 8 quick picks (NEW, counts, dim what you can't afford, buy animation, Y closer look, mouse, the run's shop, Credits goals)"
+    }
+   ],
+   "progress": "Nine questions with mock-ups drawn from the real items: the layout (squares + side panel / squares with data on each / showcase + strip), what a square shows, the tabs (five with filters / today's eight / Credits and BOUNTY apart), whose perks the PERKS tab shows; equipping from the SHOP, a strip of what you have on, what happens to the PERKS row; how a buy is confirmed (hold A / card / at once) and the squares' order; plus 8 quick picks (NEW, counts, dim what you can't afford, buy animation, Y closer look, mouse, the run's shop, Credits goals)",
+   "workshop": {
+    "url": "https://claude.ai/artifact/RPmTYhFtrwWwStV427UU3G",
+    "title": "Shop Rework"
+   },
+   "waiting": ""
   }
  ],
  "workshops": [
+  {
+   "url": "https://claude.ai/artifact/RPmTYhFtrwWwStV427UU3G",
+   "title": "Shop Rework",
+   "date": "2026-12-12",
+   "state": "open",
+   "about": "Nine questions with mock-ups drawn from the real items: the layout (squares + side panel / squares with data on each / showcase + strip), what a square shows, the tabs (five with filters / today's eight / Credits and BOUNTY apart), whose perks the PERKS tab shows; equipping from the SHOP, a strip of what you have on, what happens to the PERKS row; how a buy is confirmed (hold A / card / at once) and the squares' order; plus 8 quick picks (NEW, counts, dim what you can't afford, buy animation, Y closer look, mouse, the run's shop, Credits goals)"
+  },
   {
    "url": "https://claude.ai/artifact/J4p9zLjrKtm5DHpriR4p6h",
    "title": "Season Shop Rework",
