@@ -177,6 +177,16 @@ public RPCs (and anon refused on the rest and on the tables), and a throwaway pl
 contracts), `buy`/`gift` refused before linking, `link` and steam-link's redirect to Steam. Ko-fi still answers 503 (no
 token yet). Not yet seen live: a run paying BOUNTY, a real Steam sign-in, a buy.
 
+The achievements and the Season Shop Rework, live since 2026-12-12 23:53 (the user: "roll it out but do not make anyone go
+back to 0"): migrations `20261210160000_achievements`, `20261211100000_season_rework` and `20261211100100_season_catalogue`
+applied in that order (the live list names them `achievements`, `season_rework`, `season_catalogue_rework`); `season` v3,
+`submit` v7 and `season-desk` v3 deployed from 7e8402e's files (`<slug>/index.ts` and `_shared/http.ts`, `receipt.ts`,
+`season.ts`, `season_data.ts`, `achievements.ts`, `achievements_data.ts`), verify_jwt off, each read back and compared:
+`submit` and `season-desk` byte for byte, `season` too except `season.ts`'s last blank line. No reset: ledger rows 1-142
+summed per wallet exactly as before, the bought items and looks unchanged, Season 1 still the test season from
+2026-12-10 15:39, catalogue 47 rows. Within minutes testers' state asks worked out LADDER for 5-11 Dec and the new
+`submit` paid 2026-W50's hard contract twice.
+
 Checked before going up, 2026-12-10: `node --test server/supabase/tests/*.ts` (`season.test.ts`: the pure rules;
 `season_db.test.ts`: the database steps against `tests/support/fake_db.ts`, a small stand-in for the supabase-js client);
 `tests/season_sql.mjs` ran every migration of this folder on PGlite (Postgres 17 in WebAssembly, stub Supabase roles) and
