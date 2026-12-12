@@ -68,6 +68,7 @@ set(RM_RE5_SOURCES
     src/itembox_guard.cpp
     src/director.cpp
     src/resources.cpp
+    src/resource_heap.cpp
     src/world.cpp
     src/host.cpp
     src/file_redirect.cpp

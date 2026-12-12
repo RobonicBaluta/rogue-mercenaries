@@ -1131,7 +1131,9 @@ KNOWN ISSUES (ALPHA)
     applied to re5dx9.exe lets the game use 4 GB on 64-bit Windows. It keeps a backup of
     the exe. Steam's "Verify integrity of game files" undoes it; Rogue Mercenaries works
     with it or without it. Its log says which (adapter.log: "memory: the game may use
-    ... MB").
+    ... MB"). With it (and always on the Steam Deck), the mod also gives the game's
+    memory for loaded files 360 MB instead of 210 MB: a run loads more than the game's
+    own Mercenaries does, and a full one stops the game with "inflate: ??? : -2".
   - The mod does not need the Extra Content DLC or The Mercenaries unlocked, but it has
     only been played on one full save, with those simulated for the rest. If "Rogue
     Mercenaries" shows at the top right but something is missing, send your logs.
@@ -1178,7 +1180,8 @@ WHEN SOMETHING BREAKS
   If the game stops with "inflate: incorrect data check", one of the game's files is
   damaged: in Steam, right-click Resident Evil 5, Properties, Installed Files, "Verify
   integrity of game files". If it happens again, send your logs: they list the archives
-  the game was reading and check each one.
+  the game was reading and check each one. "inflate: ??? : -2" is not a damaged file:
+  the game ran out of memory for loaded files (see KNOWN ISSUES, Memory); send your logs.
   Please send:
     - what you were doing, the character and skin, and the stage;
     - rogue-mercenaries-bug-report.zip: MOD SETTINGS > MAKE A BUG REPORT makes it and

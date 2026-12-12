@@ -16,6 +16,7 @@
 #include "log.h"
 #include "memory.h"
 #include "re5_layout.h"
+#include "resource_heap.h"
 
 namespace rmre5::resources {
 namespace {
@@ -163,6 +164,15 @@ int __fastcall CommitDetour(std::uintptr_t loader, void*) {
         if (!done.empty() || failed) {
             RM_LOGI("resources: list %d (%s) extras queued:%s%s", list, list == kEnemyList ? "enemies" : "player items",
                     done.c_str(), failed ? " (some unknown or without an archive)" : "");
+        }
+        // The stage's load starts: how much room the game's resource heap has for it, and the most the last stage took
+        // (a full heap stops the game with "inflate: ??? : -2"; resource_heap.h).
+        if (list == kEnemyList) {
+            const std::string heap = resourceheap::UsageText(true);
+            if (!heap.empty()) {
+                RM_LOGI("memory: the game's resource heap as the stage loads: %s; the most since the last load %.1f MB", heap.c_str(),
+                        resourceheap::TakePeakMb());
+            }
         }
     }
     return g_origCommit(loader);

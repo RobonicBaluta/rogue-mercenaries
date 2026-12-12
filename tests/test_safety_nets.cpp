@@ -2,13 +2,17 @@
 // the tests can run"), the rescues' log line and event, and the offline director giving up on spawns that keep failing.
 #include <catch_amalgamated.hpp>
 
+#include <algorithm>
 #include <array>
+#include <cstdint>
 #include <iterator>
+#include <map>
 #include <set>
 #include <string>
 #include <variant>
 #include <vector>
 
+#include "../adapters/re5/src/resource_heap_plan.h"
 #include "../adapters/re5/src/safety_nets.h"
 #include "rm/run_controller.h"
 #include "test_support.h"
@@ -470,4 +474,111 @@ TEST_CASE("A stuck stage change suspends the run with its own reason", "[safety-
     const rm::Event* e = Last(h.sink, rm::EventType::RunSuspended);
     REQUIRE(e != nullptr);
     CHECK(Text(*e, "reason") == "stage_change_stuck");
+}
+
+// ---- The game's resource heap (resource_heap_plan.h; Discord "Random crash with inflate error when loading next arena") ----
+
+namespace {
+
+// A heap as the game's constructor (0x006DA960) leaves it: 18 bucket nodes from +0x3C, 0x20 apart, chained through +0x0C
+// with size 0, the whole region one free block between the 17th and the 18th; the 18th ends the chain.
+struct FakeHeap {
+    std::map<std::uint32_t, std::uint32_t> words;
+    std::uint32_t heap = 0x10000000;
+    std::uint32_t Node(int k) const { return heap + 0x3C + static_cast<std::uint32_t>(k) * 0x20; }
+    void Link(std::uint32_t from, std::uint32_t to) { words[from + resourceheap::kNodeNext] = to; }
+    void Size(std::uint32_t block, std::uint32_t units) { words[block + resourceheap::kNodeUnits] = units; }
+    explicit FakeHeap(std::uint32_t region, std::uint32_t regionBytes) {
+        for (int k = 0; k < 18; ++k) Size(Node(k), 0);
+        for (int k = 0; k < 16; ++k) Link(Node(k), Node(k + 1));
+        Link(Node(16), region);
+        Size(region, (regionBytes - 0x20) >> 4);
+        Link(region, Node(17));
+        Link(Node(17), 0);
+    }
+    bool Read(std::uint32_t at, std::uint32_t& value) const {
+        const auto it = words.find(at);
+        if (it == words.end()) return false;
+        value = it->second;
+        return true;
+    }
+    resourceheap::FreeSummary Walk(std::uint32_t maxSteps = 1000) const {
+        return resourceheap::WalkFree(Node(0), [this](std::uint32_t at, std::uint32_t& v) { return Read(at, v); }, maxSteps);
+    }
+};
+
+}  // namespace
+
+TEST_CASE("The resource heap gets 360 MB instead of 210 only with the game's own settings and more than 2 GB", "[safety-nets]") {
+    using resourceheap::Plan;
+    std::uint32_t game[10];
+    std::copy(std::begin(resourceheap::kGameSettings), std::end(resourceheap::kGameSettings), game);
+    CHECK(game[resourceheap::kResourceIndex] == resourceheap::kGameResourceMb);
+    CHECK(resourceheap::ScaledMb(resourceheap::kGameResourceMb) == Catch::Approx(210.0));
+    CHECK(resourceheap::ScaledMb(resourceheap::kModResourceMb) == Catch::Approx(360.0));
+    // Large address aware (the 4GB Patch; Proton runs every game so): the tester's Deck said "the game may use 4096 MB".
+    CHECK(resourceheap::PlanFor(game, 0xFFFEFFFFull) == Plan::Grow);
+    CHECK(resourceheap::PlanFor(game, 0xBFFEFFFFull) == Plan::Grow);
+    // 2 GB: that room is Direct3D's ("ERR08 : Memory overrun").
+    CHECK(resourceheap::PlanFor(game, 0x7FFEFFFFull) == Plan::LeaveTwoGigabytes);
+    // Another mod's sizes, or the bytes still packed (the exe on disk holds these there): never touched.
+    std::uint32_t other[10];
+    std::copy(std::begin(game), std::end(game), other);
+    other[resourceheap::kResourceIndex] = 200;
+    CHECK(resourceheap::PlanFor(other, 0xFFFEFFFFull) == Plan::LeaveChanged);
+    const std::uint32_t packed[10] = {4263577581u, 1603176757u, 933138286u, 3045008193u, 1049217978u,
+                                      3015784903u, 88191716u,   2702288861u, 3536305933u, 2672939076u};
+    CHECK(resourceheap::PlanFor(packed, 0xFFFEFFFFull) == Plan::LeaveChanged);
+    const std::uint32_t zero[10] = {};
+    CHECK(resourceheap::PlanFor(zero, 0xFFFEFFFFull) == Plan::LeaveChanged);
+}
+
+TEST_CASE("A new resource heap is one free block: its size less the block's header", "[safety-nets]") {
+    const FakeHeap h(0x20000000, 360u << 20);
+    const resourceheap::FreeSummary free = h.Walk();
+    CHECK(free.complete);
+    CHECK(free.blocks == 1);
+    CHECK(free.largest == (360ull << 20) - 0x20);
+    CHECK(free.total == free.largest);
+}
+
+TEST_CASE("The resource heap's free blocks: every bucket walked, the largest and the total", "[safety-nets]") {
+    FakeHeap h(0x20000000, 210u << 20);
+    // A small block in bucket 3 and a 16 MB one after the region's remainder (made 40 MB).
+    const std::uint32_t small = 0x21000000;
+    h.Link(h.Node(3), small);
+    h.Size(small, 10);
+    h.Link(small, h.Node(4));
+    const std::uint32_t big = 0x22000000;
+    h.Size(0x20000000, (40u << 20) >> 4);
+    h.Link(0x20000000, big);
+    h.Size(big, (16u << 20) >> 4);
+    h.Link(big, h.Node(17));
+    const resourceheap::FreeSummary free = h.Walk();
+    CHECK(free.complete);
+    CHECK(free.blocks == 3);
+    CHECK(free.largest == (40ull << 20));
+    CHECK(free.total == (40ull << 20) + (16ull << 20) + 160);
+    CHECK(resourceheap::UsageText(200u << 20, 210u << 20, free) ==
+          "200.0 of 210.0 MB used, 56.0 MB free in 3 blocks, the largest 40.0 MB");
+}
+
+TEST_CASE("A free chain that loops or cannot be read stops and says so", "[safety-nets]") {
+    FakeHeap loop(0x20000000, 210u << 20);
+    loop.Link(0x20000000, loop.Node(2));  // back into the buckets
+    const resourceheap::FreeSummary looped = loop.Walk(500);
+    CHECK_FALSE(looped.complete);
+    FakeHeap cut(0x20000000, 210u << 20);
+    cut.Link(cut.Node(5), 0x30000000);  // a block that is not there
+    const resourceheap::FreeSummary broken = cut.Walk();
+    CHECK_FALSE(broken.complete);
+    CHECK(broken.blocks == 0);
+    CHECK(resourceheap::UsageText(1u << 20, 210u << 20, broken).find("(the free list not read to its end)") != std::string::npos);
+}
+
+TEST_CASE("\"inflate: ??? : -2\" is a full resource heap; a damaged file's inflate error is not", "[safety-nets]") {
+    CHECK(resourceheap::IsOutOfRoomInflate("inflate: ??? : -2\n"));
+    CHECK_FALSE(resourceheap::IsOutOfRoomInflate("inflate: incorrect data check : -3\n"));
+    CHECK_FALSE(resourceheap::IsOutOfRoomInflate("Failed open file. D:\\x.mod 183"));
+    CHECK_FALSE(resourceheap::IsOutOfRoomInflate("ERR08 : Memory overrun."));
 }

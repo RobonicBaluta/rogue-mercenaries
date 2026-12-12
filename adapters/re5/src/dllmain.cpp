@@ -27,6 +27,7 @@
 #include "itembox_guard.h"
 #include "director.h"
 #include "resources.h"
+#include "resource_heap.h"
 #include "world.h"
 #include "host.h"
 #include "mod.h"
@@ -105,10 +106,13 @@ DWORD StartMod() {
     if (!engine::VerifySignatures(120000)) {
         RM_LOGE("engine verification failed; gameplay hooks disabled (overlay still attempted)");
     }
-    if (MH_Initialize() != MH_OK) {
+    // Already initialized when DllMain hooked the game's start-up calls (resource_heap.h).
+    if (const MH_STATUS init = MH_Initialize(); init != MH_OK && init != MH_ERROR_ALREADY_INITIALIZED) {
         RM_LOGE("MinHook initialization failed");
         return 0;
     }
+    // The game's resource heap: what was done at start-up (resource_heap.h).
+    if (engine::Caps().buildIdentity) resourceheap::ReportStart();
 
     probe::Configure(settings);
     if (settings.developerMode) nativemenu::SetDevSimulation(settings.devNoExtraContent, settings.devMercenariesLocked);
@@ -214,6 +218,9 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
             g_module = nullptr;  // not the running copy: no shutdown on detach either
             return TRUE;
         }
+        // First: the game's resource heap is made bigger at its first start-up calls, before WinMain makes the heaps
+        // (resource_heap.h; the "inflate: ??? : -2" of a full heap, Discord 1581054650415710390).
+        rmre5::resourceheap::PrepareEarly();
         // As the game's dinput8.dll it is the plugin loader too: the other RE5 mods (plugins\*.dll,
         // *.asi) load now, at the time their own dinput8.dll loader would have loaded them.
         {

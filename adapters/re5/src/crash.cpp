@@ -24,6 +24,8 @@
 #include "log.h"
 #include "memory.h"
 #include "re5_layout.h"
+#include "resource_heap.h"
+#include "resource_heap_plan.h"
 #include "rm/common.h"
 #include "rm/inflate.h"
 
@@ -343,6 +345,13 @@ void __cdecl FatalDetour(void* context, const char* format, ...) {
     }
     RM_LOGE("game fatal error: stack code:%s", code.c_str());
     try {
+        // How full the game's resource heap is, without its lock: another thread may hold it while the game is dying.
+        const std::string heap = resourceheap::UsageText(false);
+        if (!heap.empty()) RM_LOGE("game fatal error: the game's resource heap: %s", heap.c_str());
+        if (resourceheap::IsOutOfRoomInflate(text)) {
+            RM_LOGE("game fatal error: \"inflate: ??? : -2\" is most likely a file unpacked into no memory: the game's resource "
+                    "heap without room for it (its largest free block above); the files below are checked all the same");
+        }
         LogRecentArchives(std::strncmp(text, "inflate", 7) == 0);
     } catch (...) {
     }
