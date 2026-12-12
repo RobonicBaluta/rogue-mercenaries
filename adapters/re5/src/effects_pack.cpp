@@ -15,7 +15,7 @@ namespace rmre5::effectspack {
 namespace {
 
 std::mutex g_mutex;
-std::filesystem::path g_ready;
+std::filesystem::path g_ready;  // the folder of the three, once they are there
 
 bool ReadFile(const std::filesystem::path& path, rm::fx::Bytes& out) {
     std::ifstream in(path, std::ios::binary);
@@ -43,7 +43,7 @@ void Build(Paths paths) {
     const auto archives = paths.gameDir / L"nativePC_MT" / L"Image" / L"Archive";
     const auto wp21Path = archives / L"uWp21.arc", corePath = archives / L"coreEff.arc";
     const auto dir = paths.dataDir / L"generated";
-    const auto out = dir / (std::string(rm::fx::kEffectsArchive) + ".arc");
+    const auto out = [&dir](const char* name) { return dir / (std::string(name) + ".arc"); };
     const auto stampPath = dir / (std::string(rm::fx::kEffectsArchive) + ".stamp");
     const std::string stamp = Stamp(wp21Path, corePath);
     if (stamp.empty()) {
@@ -51,10 +51,12 @@ void Build(Paths paths) {
         return;
     }
     std::error_code ec;
-    if (std::filesystem::is_regular_file(out, ec) && ReadText(stampPath) == stamp) {
+    bool all = true;
+    for (const char* name : rm::fx::kEffectArchives) all = all && std::filesystem::is_regular_file(out(name), ec);
+    if (all && ReadText(stampPath) == stamp) {
         std::lock_guard lock(g_mutex);
-        g_ready = out;
-        RM_LOGI("effects: %s kept (built before from the same game files)", out.string().c_str());
+        g_ready = dir;
+        RM_LOGI("effects: %s kept (built before from the same game files)", out(rm::fx::kEffectsArchive).string().c_str());
         return;
     }
     rm::fx::Bytes wp21, core;
@@ -64,25 +66,31 @@ void Build(Paths paths) {
     }
     const DWORD started = GetTickCount();
     std::vector<std::string> log;
-    const auto archive = rm::fx::BuildFlameEffects(wp21, core, &log);
-    if (!archive) {
+    const auto built = rm::fx::BuildEffectArchives(wp21, core, &log);
+    if (!built) {
         RM_LOGW("effects: not built (%s); the mod's own effects are off", log.empty() ? "?" : log.back().c_str());
         return;
     }
     std::filesystem::create_directories(dir, ec);
-    const auto temp = dir / (std::string(rm::fx::kEffectsArchive) + ".tmp");
-    {
-        std::ofstream file(temp, std::ios::binary | std::ios::trunc);
-        file.write(reinterpret_cast<const char*>(archive->data()), static_cast<std::streamsize>(archive->size()));
-        if (!file) {
-            RM_LOGW("effects: %s could not be written; the mod's own effects are off", temp.string().c_str());
+    std::filesystem::remove(stampPath, ec);  // half a rebuild is never taken for a whole one
+    for (std::size_t i = 0; i < rm::fx::kEffectArchives.size(); ++i) {
+        const char* name = rm::fx::kEffectArchives[i];
+        const rm::fx::Bytes& archive = (*built)[i];
+        const auto temp = dir / (std::string(name) + ".tmp");
+        {
+            std::ofstream file(temp, std::ios::binary | std::ios::trunc);
+            file.write(reinterpret_cast<const char*>(archive.data()), static_cast<std::streamsize>(archive.size()));
+            if (!file) {
+                RM_LOGW("effects: %s could not be written; the mod's own effects are off", temp.string().c_str());
+                return;
+            }
+        }
+        std::filesystem::rename(temp, out(name), ec);
+        if (ec) {
+            RM_LOGW("effects: %s could not be put in place (%s); the mod's own effects are off", out(name).string().c_str(),
+                    ec.message().c_str());
             return;
         }
-    }
-    std::filesystem::rename(temp, out, ec);
-    if (ec) {
-        RM_LOGW("effects: %s could not be put in place (%s); the mod's own effects are off", out.string().c_str(), ec.message().c_str());
-        return;
     }
     {
         std::ofstream file(stampPath, std::ios::binary | std::ios::trunc);
@@ -90,8 +98,9 @@ void Build(Paths paths) {
     }
     for (const std::string& line : log) RM_LOGI("effects: %s", line.c_str());
     std::lock_guard lock(g_mutex);
-    g_ready = out;
-    RM_LOGI("effects: %s built in %lu ms", out.string().c_str(), static_cast<unsigned long>(GetTickCount() - started));
+    g_ready = dir;
+    RM_LOGI("effects: %s and its two parts built in %lu ms", out(rm::fx::kEffectsArchive).string().c_str(),
+            static_cast<unsigned long>(GetTickCount() - started));
 }
 
 }  // namespace
@@ -106,9 +115,9 @@ void Start(const Paths& paths) {
     }).detach();
 }
 
-std::filesystem::path Ready() {
+std::filesystem::path Ready(std::string_view name) {
     std::lock_guard lock(g_mutex);
-    return g_ready;
+    return g_ready.empty() ? g_ready : g_ready / (std::string(name) + ".arc");
 }
 
 }  // namespace rmre5::effectspack

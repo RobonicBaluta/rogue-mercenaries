@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <mutex>
 
+#include "address_space.h"
 #include "device_lost.h"
 #include "engine.h"
 #include "hooks.h"
@@ -124,6 +125,19 @@ bool InstallBufferLockHooks() {
 }
 
 void NoteDevicePresent(void* device, long hr) {
+    if (FAILED(hr) && hr != D3DERR_DEVICELOST) {
+        // The game ends on this (0x00454F4D: its D3D result check, ERR08 for out of memory; Discord "RE6 chris causes memory
+        // overrun crash", 2026-12-12): which error, and what was left of the 2 GB (address_space.h). Three times a game.
+        static std::atomic<int> said{0};
+        if (said.fetch_add(1) < 3) {
+            const char* name = hr == E_OUTOFMEMORY ? "E_OUTOFMEMORY" : hr == D3DERR_OUTOFVIDEOMEMORY ? "D3DERR_OUTOFVIDEOMEMORY" : "another error";
+            try {
+                RM_LOGE("render: Present failed: %s (0x%08lX); memory: %s", name, static_cast<unsigned long>(hr), addrspace::Now().c_str());
+            } catch (...) {  // no memory left even for the line: nothing may leave the game's Present
+            }
+        }
+        return;
+    }
     if (hr != D3DERR_DEVICELOST || g_presentSaidLost.exchange(true)) return;
     const char* front = "unknown";
     D3DDEVICE_CREATION_PARAMETERS params{};

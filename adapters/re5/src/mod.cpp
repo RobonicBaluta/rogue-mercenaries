@@ -35,6 +35,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "address_space.h"
 #include "dev_audio.h"
 #include "engine.h"
 #include "effects_pack.h"
@@ -628,6 +629,8 @@ void ObserveMatch(double now) {
         RM_LOGI("match %s (mode=%d merc_mode=%d stage=%d timer=%.1f local=%s)",
                 m.inMatch ? "detected" : "ended", m.mode, m.mercMode, m.stage, m.timer, m.localClass.c_str());
         if (m.inMatch) {
+            // How close the stage came to the game's 2 GB (address_space.h; an ERR08 on a stage's first frame, 2026-12-12).
+            RM_LOGI("memory: %s", addrspace::Now().c_str());
             ++g->matchGeneration;
             ClearMercMatchEnd();  // never inherit an end request from a previous match
             g->arenaEndRequested = false;
@@ -3562,7 +3565,7 @@ std::filesystem::path LookSource(const std::string& skin, const std::string& cla
 // it (rm/costume_looks.h): never that slot's redirect.
 void UpdateModRedirects() {
     if (g_devRedirects) return;
-    const std::filesystem::path effects = effectspack::Ready();  // the mod's own effects (effects_pack.h)
+    const std::filesystem::path effects = effectspack::Ready(rm::fx::kEffectsArchive);  // the mod's own effects (effects_pack.h)
     std::string key;
     std::vector<fileredirect::Redirect> redirects;
     std::vector<std::string> wearing;
@@ -3729,8 +3732,10 @@ void UpdateModRedirects() {
     if (key == g_modRedirectSkin) return;
     g_modRedirectSkin = key;
     if (!effects.empty()) {
-        const std::string tail = std::string("Image\\Archive\\") + rm::fx::kEffectsArchive + ".arc";
-        redirects.push_back({fileredirect::NormaliseTail(std::wstring(tail.begin(), tail.end())), effects.wstring()});
+        for (const char* name : rm::fx::kEffectArchives) {
+            const std::string tail = std::string("Image\\Archive\\") + name + ".arc";
+            redirects.push_back({fileredirect::NormaliseTail(std::wstring(tail.begin(), tail.end())), effectspack::Ready(name).wstring()});
+        }
     }
     fileredirect::SetRedirects(redirects);
     // A mod skin no longer worn (an armed daily's outfit over the menu's pick, another pick, a run's end): its slot's
@@ -17213,6 +17218,7 @@ std::vector<rmre5::preloads::Player> LocalPreloadPlayers() {
     return players;
 }
 
+bool g_effectGalleryOn = false;  // DriveEffectGallery's: settings effect_gallery, or Numpad * in an arena
 void UpdatePreloads() {
     if (!resources::Available()) return;
     // Online loadouts are decided after both clients have joined, but their
@@ -17251,9 +17257,28 @@ void UpdatePreloads() {
     static const char* lastPartner = nullptr;
     static std::vector<const char*> lastSkill;
     static bool lastEffects = false;
+    static bool lastFlameLooks = false;
+    static bool lastPlagueLook = false;
     static int lastEdits = -1;
-    // The mod's own effects with a run's loads, once built and redirected (UpdateModRedirects).
-    const bool effects = runLoads && !effectspack::Ready().empty();
+    // The mod's own effects with a run's loads, once built and redirected (UpdateModRedirects): the elements' hit looks
+    // always (elites and element lights play them); the flamethrower's coloured streams and Plague's cloud, about 21 MB of
+    // textures of the 25, only when the run's guns show them (rm::fx::kEffectArchives; a 2 GB game lacked memory on Prison's
+    // first frame with a big costume mod, Discord "RE6 chris causes memory overrun crash" 1581139918800027760, 2026-12-12).
+    // Those guns as the streams and the cloud are picked (flame_streams), and a look of element_effects (elites play them
+    // in any run) picked from those two (BigEffectsWanted). Everything as before: a run not begun yet (a new run's first
+    // stage loads before it is made), online, co-op, the Tester (TEST ELEMENT in an arena), the element lights and the
+    // effect gallery (also when Numpad * turned it on: from the next load).
+    const bool effects = runLoads && !effectspack::Ready(rm::fx::kEffectsArchive).empty();
+    const bool everyLook = onlineLoads || !g->run->HasActiveRun() || g->run->SeatCount() > 1 || g->settings.elementLights ||
+                           g->settings.effectGallery || g_effectGalleryOn || g->run->state().character.id == "tester";
+    rm::fx::BigEffects big;
+    if (effects && !everyLook) {
+        std::vector<std::string> anyRunLooks;
+        for (const auto& [kind, paths] : g->settings.elementEffects) anyRunLooks.push_back(paths);
+        big = rm::fx::BigEffectsWanted(g->run->state().weapons, g->settings.flameStreams, anyRunLooks);
+    }
+    const bool flameLooks = effects && (everyLook || big.flame);
+    const bool plagueLook = effects && (everyLook || big.plague);
     // The uniques' own archives beside their base guns, once built and redirected (UpdateModRedirects).
     std::vector<std::string> besideArchives;
     if (runLoads) {
@@ -17273,7 +17298,8 @@ void UpdatePreloads() {
     static std::vector<std::string> lastBeside;
     static std::vector<std::string> lastLooks;
     if (runLoads == lastRun && onlineLoads == lastOnline && CurrentMapKey() == lastStage && guests == lastGuests && bossArchives == lastBoss &&
-        partnerClass == lastPartner && skillArchives == lastSkill && effects == lastEffects && mapeditor::Serial() == lastEdits &&
+        partnerClass == lastPartner && skillArchives == lastSkill && effects == lastEffects && flameLooks == lastFlameLooks &&
+        plagueLook == lastPlagueLook && mapeditor::Serial() == lastEdits &&
         uroboros == lastUroboros &&
         partnerTurns == lastPartnerTurns && bossProbe == lastProbe && onlineCampaign == lastOnlineCampaign && besideArchives == lastBeside &&
         lookArchives == lastLooks && finishArchives == lastFinish) {
@@ -17288,6 +17314,8 @@ void UpdatePreloads() {
     lastPartnerTurns = partnerTurns;
     lastEdits = mapeditor::Serial();
     lastEffects = effects;
+    lastFlameLooks = flameLooks;
+    lastPlagueLook = plagueLook;
     lastRun = runLoads;
     lastOnline = onlineLoads;
     lastStage = CurrentMapKey();
@@ -17457,7 +17485,15 @@ void UpdatePreloads() {
         for (const std::string& guest : guests) guestLine += " " + guest;
         if (!guestLine.empty()) RM_LOGI("resources: stage %d brings the run's guests:%s", CurrentMapKey(), guestLine.c_str());
     }
-    if (effects) extras.enemyArchives.push_back(rm::fx::kEffectsArchive);
+    if (effects) {
+        extras.enemyArchives.push_back(rm::fx::kEffectsArchive);
+        if (flameLooks) extras.enemyArchives.push_back(rm::fx::kFlameArchive);
+        if (plagueLook) extras.enemyArchives.push_back(rm::fx::kPlagueArchive);
+        if (!flameLooks || !plagueLook) {
+            RM_LOGI("resources: the mod's own effects without %s (no gun of the run shows it)",
+                    !flameLooks && !plagueLook ? "the flamethrower's streams and Plague's cloud" : !flameLooks ? "the flamethrower's streams" : "Plague's cloud");
+        }
+    }
     // A character skill's borrowed list (Josh's Maximum Straight: Reunion Josh's archive, about 9 MB; 2026-12-10).
     for (const char* archive : skillArchives) extras.enemyArchives.push_back(archive);
     for (const std::string& archive : besideArchives) extras.enemyArchives.push_back(archive);
@@ -21939,7 +21975,8 @@ void DriveEffectGallery(double now) {
     static std::size_t index = 0;
     static double at = 0.0, listedAt = -100.0;
     static std::string shown;
-    static bool on = false, started = false, held = false;
+    static bool started = false, held = false;
+    bool& on = g_effectGalleryOn;
     if (!started) {
         started = true;
         on = g->settings.effectGallery;

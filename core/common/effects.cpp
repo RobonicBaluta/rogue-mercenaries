@@ -267,7 +267,72 @@ std::string FlameEffectPath(char code, int part) {
     return path;
 }
 
-std::optional<Bytes> BuildFlameEffects(const Bytes& wp21Arc, const Bytes& coreEffArc, std::vector<std::string>* log) {
+bool WeaponsCarryPlague(const std::vector<WeaponInstance>& weapons) {
+    return std::any_of(weapons.begin(), weapons.end(), [](const WeaponInstance& w) {
+        return w.element_evolved && std::find(w.elements.begin(), w.elements.end(), Element::Toxic) != w.elements.end();
+    });
+}
+
+const char* ArchiveForList(std::string_view path) {
+    if (path == FlameEffectPath(kMiasmaCode, 0)) return kPlagueArchive;
+    for (const FlameLook& look : kFlameLooks) {
+        if (path == FlameEffectPath(look.code, 0) || path == FlameEffectPath(look.code, 4)) return kFlameArchive;
+    }
+    return kEffectsArchive;
+}
+
+BigEffects BigEffectsWanted(const std::vector<WeaponInstance>& weapons, const std::map<std::string, std::string>& streams,
+                            const std::vector<std::string>& anyRunLooks) {
+    BigEffects out;
+    out.plague = WeaponsCarryPlague(weapons);
+    const auto note = [&out](std::string_view paths) {
+        std::size_t from = 0;
+        while (from <= paths.size()) {
+            const std::size_t bar = std::min(paths.find('|', from), paths.size());
+            const std::string_view archive = ArchiveForList(paths.substr(from, bar - from));
+            out.flame |= archive == kFlameArchive;
+            out.plague |= archive == kPlagueArchive;
+            from = bar + 1;
+        }
+    };
+    for (const WeaponInstance& w : weapons) {
+        if (w.base_id != kFlamethrowerBase) continue;
+        for (const Element e : w.elements) {
+            const std::string key(ElementName(e));
+            auto it = w.element_evolved ? streams.find(key + "_evolved") : streams.end();
+            if (it == streams.end()) it = streams.find(key);
+            if (it != streams.end()) note(it->second);
+        }
+    }
+    for (const std::string& paths : anyRunLooks) note(paths);
+    return out;
+}
+
+std::array<std::vector<ArcEntry>, 3> SplitEffects(const std::vector<ArcEntry>& entries) {
+    std::array<std::vector<ArcEntry>, 3> out;
+    for (std::size_t a = 0; a < kEffectArchives.size(); ++a) {
+        std::vector<const ArcEntry*> lists;
+        for (const ArcEntry& e : entries) {
+            if (e.type == kTypeEffectList && std::string_view(ArchiveForList(e.path)) == kEffectArchives[a]) lists.push_back(&e);
+        }
+        const auto named = [&](const std::string& path) {
+            return std::any_of(lists.begin(), lists.end(), [&](const ArcEntry* list) {
+                const std::string_view text(reinterpret_cast<const char*>(list->data.data()), list->data.size());
+                return text.find(path) != std::string_view::npos;
+            });
+        };
+        for (const ArcEntry& e : entries) {
+            if (e.type != kTypeEffectList && named(e.path)) out[a].push_back(e);
+        }
+        for (const ArcEntry* list : lists) out[a].push_back(*list);
+    }
+    return out;
+}
+
+namespace {
+
+// BuildFlameEffects' entries: the recoloured textures with their frames, then the lists that name them.
+std::optional<std::vector<ArcEntry>> BuildEffectEntries(const Bytes& wp21Arc, const Bytes& coreEffArc, std::vector<std::string>* log) {
     const auto note = [log](const std::string& line) {
         if (log != nullptr) log->push_back(line);
     };
@@ -378,13 +443,40 @@ std::optional<Bytes> BuildFlameEffects(const Bytes& wp21Arc, const Bytes& coreEf
         note(std::string("not in coreEff.arc: ") + kMiasmaSource + "; Plague's cloud keeps its look");
     }
     for (ArcEntry& e : effectLists) entries.push_back(std::move(e));
-    Bytes archive = WriteArchive(entries);
-    if (archive.empty()) {
-        note("the archive could not be written");
-        return std::nullopt;
+    return entries;
+}
+
+}  // namespace
+
+std::optional<Bytes> BuildFlameEffects(const Bytes& wp21Arc, const Bytes& coreEffArc, std::vector<std::string>* log) {
+    const auto entries = BuildEffectEntries(wp21Arc, coreEffArc, log);
+    if (!entries) return std::nullopt;
+    Bytes archive = WriteArchive(*entries);
+    if (log != nullptr) {
+        log->push_back(archive.empty() ? std::string("the archive could not be written")
+                                       : std::to_string(entries->size()) + " entries, " + std::to_string(archive.size()) + " bytes");
     }
-    note(std::to_string(entries.size()) + " entries, " + std::to_string(archive.size()) + " bytes");
+    if (archive.empty()) return std::nullopt;
     return archive;
+}
+
+std::optional<std::array<Bytes, 3>> BuildEffectArchives(const Bytes& wp21Arc, const Bytes& coreEffArc, std::vector<std::string>* log) {
+    const auto entries = BuildEffectEntries(wp21Arc, coreEffArc, log);
+    if (!entries) return std::nullopt;
+    const auto parts = SplitEffects(*entries);
+    std::array<Bytes, 3> out;
+    for (std::size_t a = 0; a < parts.size(); ++a) {
+        out[a] = WriteArchive(parts[a]);
+        if (out[a].empty()) {
+            if (log != nullptr) log->push_back(std::string(kEffectArchives[a]) + " could not be written");
+            return std::nullopt;
+        }
+        if (log != nullptr) {
+            log->push_back(std::string(kEffectArchives[a]) + ": " + std::to_string(parts[a].size()) + " entries, " +
+                           std::to_string(out[a].size()) + " bytes");
+        }
+    }
+    return out;
 }
 
 }  // namespace rm::fx

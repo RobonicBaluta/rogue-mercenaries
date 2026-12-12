@@ -8,6 +8,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <optional>
 
 #include <catch_amalgamated.hpp>
@@ -348,4 +349,131 @@ TEST_CASE("an archive's table can leave entries out, the others read as before",
     CHECK_FALSE(DropArchiveEntries(cut, {"x"}).has_value());
     Bytes notArc = {'T', 'E', 'X', 0, 0, 0, 0, 0};
     CHECK_FALSE(DropArchiveEntries(notArc, {"x"}).has_value());
+}
+
+// The big parts of the mod's effects load only for guns that show them (Discord "RE6 chris causes memory overrun crash",
+// 2026-12-12: a 2 GB game ran out of memory on Prison's first frame with a big costume; one archive was about 25 MB).
+TEST_CASE("the flamethrower's streams are wanted by a flamethrower whose element has one, Plague's cloud by an evolved Toxic gun", "[fx]") {
+    const auto gun = [](const char* base, std::vector<Element> elements, bool evolved) {
+        WeaponInstance w;
+        w.base_id = base;
+        w.elements = std::move(elements);
+        w.element_evolved = evolved;
+        return w;
+    };
+    // adapter.json's flame_streams (settings.h): Shock, Cryo and Toxic have a stream; fire and Explosive keep the game's flame.
+    const std::map<std::string, std::string> streams = {
+        {"shock", "effect\\efl\\wp\\wp21\\wp21e0|effect\\efl\\wp\\wp22\\wp2200"},
+        {"cryo", "effect\\efl\\wp\\wp21\\wp21c0"},
+        {"toxic", "effect\\efl\\wp\\wp21\\wp21d0"},
+    };
+    // element_effects' looks as shipped (elites play them in any run): the hit looks, all in the base archive.
+    const std::vector<std::string> looks = {"effect\\efl\\wp\\wp22\\wp2200|effect\\efl\\wp\\wp21\\wp21e3", "effect\\efl\\wp\\wp21\\wp21f3|effect\\efl\\wp\\wp21\\wp2103",
+                                            "effect\\efl\\wp\\wp21\\wp21c3", "effect\\efl\\wp\\wp21\\wp21d3"};
+    const auto wanted = [&](const std::vector<WeaponInstance>& weapons) {
+        const BigEffects big = BigEffectsWanted(weapons, streams, looks);
+        return std::string(big.flame ? "flame" : "-") + (big.plague ? " plague" : " -");
+    };
+    CHECK(wanted({}) == "- -");
+    CHECK(wanted({gun("m92f", {}, false), gun("flamethrower", {}, false)}) == "- -");  // a plain flamethrower: the game's flame
+    CHECK(wanted({gun("m92f", {}, false), gun("flamethrower", {Element::Cryo}, false)}) == "flame -");  // its cyan stream
+    CHECK(wanted({gun("flamethrower", {Element::Shock}, false)}) == "flame -");
+    CHECK(wanted({gun("flamethrower", {Element::Incendiary, Element::Explosive}, false)}) == "- -");  // no stream for them
+    CHECK(wanted({gun("ithaca_m37", {Element::Cryo}, false)}) == "- -");                  // another gun's element: its hit looks only
+    CHECK(wanted({gun("m92f", {Element::Toxic}, false)}) == "- -");                       // Toxic, not evolved: no cloud
+    CHECK(wanted({gun("m92f", {Element::Cryo}, true)}) == "- -");                         // another evolved element
+    CHECK(wanted({gun("ithaca_m37", {Element::Shock, Element::Toxic}, true)}) == "- plague");
+    CHECK(wanted({gun("flamethrower", {Element::Toxic}, true)}) == "flame plague");       // its green stream ("toxic") and the cloud
+    CHECK(WeaponsCarryPlague({gun("flamethrower", {Element::Toxic}, true)}));
+    CHECK_FALSE(WeaponsCarryPlague({gun("m92f", {Element::Toxic}, false)}));
+
+    // An evolved gun's own stream first ("<element>_evolved"), as the adapter picks it.
+    std::map<std::string, std::string> own = streams;
+    own["cryo_evolved"] = FlameEffectPath(kMiasmaCode, 0);
+    const BigEffects evolved = BigEffectsWanted({gun("flamethrower", {Element::Cryo}, true)}, own, looks);
+    CHECK_FALSE(evolved.flame);
+    CHECK(evolved.plague);
+    // "" (the flame for that element): nothing.
+    CHECK_FALSE(BigEffectsWanted({gun("flamethrower", {Element::Cryo}, false)}, {{"cryo", ""}}, {}).flame);
+    // A look picked in the effect gallery from a stream or the cloud: every run (an elite may play it).
+    CHECK(BigEffectsWanted({}, streams, {FlameEffectPath('c', 0)}).flame);
+    CHECK(BigEffectsWanted({}, streams, {"effect\\efl\\core\\cr0012|" + FlameEffectPath(kMiasmaCode, 0)}).plague);
+    CHECK_FALSE(BigEffectsWanted({}, streams, {FlameEffectPath('c', 3)}).flame);
+}
+
+TEST_CASE("the effects go in three archives, each with the textures its own lists name", "[fx]") {
+    CHECK(std::string(ArchiveForList(FlameEffectPath('c', 0))) == kFlameArchive);
+    CHECK(std::string(ArchiveForList(FlameEffectPath('e', 4))) == kFlameArchive);
+    CHECK(std::string(ArchiveForList(FlameEffectPath('d', 3))) == kEffectsArchive);  // a toxic elite's cloud and the poison look
+    CHECK(std::string(ArchiveForList(FlameEffectPath('f', 3))) == kEffectsArchive);
+    CHECK(std::string(ArchiveForList(FlameEffectPath(kMiasmaCode, 0))) == kPlagueArchive);
+    const auto list = [](const std::string& path, std::vector<std::string> names) {
+        Bytes data = MakeEffectList();
+        std::size_t at = data.size();
+        for (const std::string& n : names) {
+            data.resize(at + n.size() + 1, 0);
+            std::memcpy(data.data() + at, n.data(), n.size());
+            at += n.size() + 1;
+        }
+        return ArcEntry{path, kTypeEffectList, std::move(data)};
+    };
+    const auto texture = [](const std::string& folder) {
+        return std::vector<ArcEntry>{{folder + "_BM", kTypeTexture, MakeTexture()}, {folder, kTypeEffectAnim, MakeAnim()}};
+    };
+    std::vector<ArcEntry> entries;
+    for (const char* t : {"effect\\tex\\c006\\tx0006", "effect\\tex\\c008\\tx0008", "effect\\tex\\g003\\tx0003"}) {
+        for (ArcEntry& e : texture(t)) entries.push_back(std::move(e));
+    }
+    entries.push_back(list(FlameEffectPath('c', 0), {"effect\\tex\\c006\\tx0006", "effect\\tex\\c006\\tx0006_BM", "effect\\tex\\c008\\tx0008_BM"}));
+    entries.push_back(list(FlameEffectPath('c', 3), {"effect\\tex\\c006\\tx0006", "effect\\tex\\c006\\tx0006_BM"}));
+    entries.push_back(list(FlameEffectPath('f', 3), {}));  // the game's own textures only
+    entries.push_back(list(FlameEffectPath(kMiasmaCode, 0), {"effect\\tex\\g003\\tx0003_BM"}));
+    const auto parts = SplitEffects(entries);
+    const auto paths = [](const std::vector<ArcEntry>& part) {
+        std::vector<std::string> out;
+        for (const ArcEntry& e : part) out.push_back(e.path);
+        return out;
+    };
+    using V = std::vector<std::string>;
+    // Textures first, as in one archive; a texture two archives' lists name is in both.
+    CHECK(paths(parts[0]) == V{"effect\\tex\\c006\\tx0006_BM", "effect\\tex\\c006\\tx0006", FlameEffectPath('c', 3), FlameEffectPath('f', 3)});
+    CHECK(paths(parts[1]) == V{"effect\\tex\\c006\\tx0006_BM", "effect\\tex\\c006\\tx0006", "effect\\tex\\c008\\tx0008_BM",
+                               "effect\\tex\\c008\\tx0008", FlameEffectPath('c', 0)});
+    // The cloud names g003's image (its frames' path is part of the image's): both go.
+    CHECK(paths(parts[2]) == V{"effect\\tex\\g003\\tx0003_BM", "effect\\tex\\g003\\tx0003", FlameEffectPath(kMiasmaCode, 0)});
+}
+
+TEST_CASE("the effects are built as three archives from the game's", "[fx]") {
+    std::vector<ArcEntry> wp21, core;
+    for (const char* n : {"wp2100", "wp2103", "wp2104"}) {
+        wp21.push_back({std::string("effect\\efl\\wp\\wp21\\") + n, kTypeEffectList, MakeEffectList()});
+    }
+    for (const char* n : {"0003", "0006", "0007", "0008"}) {
+        const std::string folder = std::string("effect\\tex\\") + n + "\\tx" + n;
+        core.push_back({folder + "_BM", kTypeTexture, MakeTexture()});
+        core.push_back({folder, kTypeEffectAnim, MakeAnim()});
+    }
+    core.push_back({kMiasmaSource, kTypeEffectList, MakeEffectList()});
+    std::vector<std::string> log;
+    const auto built = BuildEffectArchives(WriteArchive(wp21), WriteArchive(core), &log);
+    REQUIRE(built.has_value());
+    const Bytes& base = (*built)[0];
+    const Bytes& flame = (*built)[1];
+    const Bytes& plague = (*built)[2];
+    for (const char code : {'c', 'd', 'e', 'f'}) {
+        CHECK(ReadArchiveEntry(base, FlameEffectPath(code, 3), kTypeEffectList).has_value());
+        CHECK_FALSE(ReadArchiveEntry(base, FlameEffectPath(code, 0), kTypeEffectList).has_value());
+    }
+    CHECK(ReadArchiveEntry(base, "effect\\tex\\d006\\tx0006_BM", kTypeTexture).has_value());  // the toxic look's own texture
+    for (const char code : {'c', 'd', 'e'}) {
+        CHECK(ReadArchiveEntry(flame, FlameEffectPath(code, 0), kTypeEffectList).has_value());
+        CHECK(ReadArchiveEntry(flame, FlameEffectPath(code, 4), kTypeEffectList).has_value());
+    }
+    CHECK(ReadArchiveEntry(flame, "effect\\tex\\e006\\tx0006_BM", kTypeTexture).has_value());
+    CHECK_FALSE(ReadArchiveEntry(flame, FlameEffectPath(kMiasmaCode, 0), kTypeEffectList).has_value());
+    CHECK(ReadArchiveEntry(plague, FlameEffectPath(kMiasmaCode, 0), kTypeEffectList).has_value());
+    CHECK(ReadArchiveEntry(plague, "effect\\tex\\g006\\tx0006_BM", kTypeTexture).has_value());
+    CHECK(plague.at(6) == 3);  // the cloud, its texture and its frames
+    REQUIRE(log.size() >= 3);
+    CHECK(log.back().rfind(kPlagueArchive, 0) == 0);
 }

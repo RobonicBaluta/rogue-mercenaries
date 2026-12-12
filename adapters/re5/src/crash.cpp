@@ -18,6 +18,7 @@
 #include <string>
 #include <vector>
 
+#include "address_space.h"
 #include "engine.h"
 #include "file_redirect.h"
 #include "hooks.h"
@@ -352,6 +353,8 @@ void __cdecl FatalDetour(void* context, const char* format, ...) {
             RM_LOGE("game fatal error: \"inflate: ??? : -2\" is most likely a file unpacked into no memory: the game's resource "
                     "heap without room for it (its largest free block above); the files below are checked all the same");
         }
+        // ERR08 is the game's out of memory (address_space.h): what was left of its address space.
+        RM_LOGE("game fatal error: memory: %s", addrspace::Now().c_str());
         LogRecentArchives(std::strncmp(text, "inflate", 7) == 0);
     } catch (...) {
     }

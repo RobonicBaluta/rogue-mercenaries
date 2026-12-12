@@ -1,6 +1,7 @@
 // rm_fxgen <game>\nativePC_MT\Image\Archive <out.arc>: builds the mod's effects archive from the
-// game's uWp21.arc and coreEff.arc exactly as the adapter does at start (rm::fx::BuildFlameEffects),
-// to check its output by hand (scripts/arc_extract.py). Reads the game's files, writes only <out.arc>.
+// game's uWp21.arc and coreEff.arc (rm::fx::BuildFlameEffects: every effect in one archive; the adapter
+// writes the same entries in three since 2026-12-12, rm::fx::BuildEffectArchives), to check its
+// output by hand (scripts/arc_extract.py). Reads the game's files, writes only <out.arc>.
 
 #include <cstdio>
 #include <filesystem>

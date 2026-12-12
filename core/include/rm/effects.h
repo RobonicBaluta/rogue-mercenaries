@@ -10,11 +10,15 @@
 // the mips' blocks one after another. An archive (.arc, version 7) is "ARC\0", a version, a count,
 // 80-byte entries (path, type, packed size, 0x40000000 | size, offset) and zlib data from 0x8000.
 
+#include <array>
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
+
+#include "rm/weapons.h"
 
 namespace rm::fx {
 
@@ -80,9 +84,15 @@ inline constexpr FlameLook kFlameLooks[] = {
     {"shock", 'e', 280.0, true},
     {"incendiary", 'f', 25.0, false},
 };
-inline constexpr const char* kEffectsArchive = "rmEffects";  // Image\Archive\rmEffects.arc
-/// Raised when what BuildFlameEffects makes changes (a stale archive is built again).
-inline constexpr int kEffectsVersion = 2;
+// The mod's effects go in three archives (Image\Archive\<name>.arc), so a 2 GB game loads the big ones only when a gun
+// shows them (Discord "RE6 chris causes memory overrun crash" 1581139918800027760, 2026-12-12: ERR08 from the game's Present
+// on Prison's first frame with a big costume mod; the one archive was about 25 MB of 1024x1024 DXT5 textures):
+inline constexpr const char* kEffectsArchive = "rmEffects";       // the elements' hit looks (part 3), with every run's loads
+inline constexpr const char* kFlameArchive = "rmEffectsFlame";    // the flamethrower's coloured streams (parts 0 and 4)
+inline constexpr const char* kPlagueArchive = "rmEffectsPlague";  // Plague's cloud
+inline constexpr std::array<const char*, 3> kEffectArchives = {kEffectsArchive, kFlameArchive, kPlagueArchive};
+/// Raised when what BuildFlameEffects makes changes (a stale archive is built again). 3: the three archives.
+inline constexpr int kEffectsVersion = 3;
 /// Plague's death cloud (the user, 2026-11-22: "use the incendiary grenade effect for the miasma from the
 /// upgraded toxic version (but green of course) on the dead enemy"): the incendiary grenade's fire
 /// (uWp07's effect\cef\wp\wp07 names this list in coreEff.arc) in the toxic look's green, at
@@ -93,6 +103,30 @@ inline constexpr char kMiasmaCode = 'g';
 /// "effect\efl\wp\wp21\wp21<code><part>": part 0 the stream, 4 its companion, 3 the hit's look.
 std::string FlameEffectPath(char code, int part);
 
+/// Whether a player's guns carry Plague (kPlagueArchive): an evolved Toxic gun, whose poisoned dead let out the cloud.
+bool WeaponsCarryPlague(const std::vector<WeaponInstance>& weapons);
+inline constexpr std::string_view kFlamethrowerBase = "flamethrower";
+/// The two big archives (kFlameArchive, kPlagueArchive) a run's looks can play from.
+struct BigEffects {
+    bool flame = false;
+    bool plague = false;
+};
+/// Which big archives a run needs. The flamethrower's stream for each of its elements, picked as the adapter picks it:
+/// from `streams` (flame_streams), "<element>_evolved" first for an evolved gun, then "<element>"; "a|b" counts each
+/// path. Plague's cloud (WeaponsCarryPlague). Any path in `anyRunLooks` (element_effects' looks, which elites play in
+/// any run) that is one of their lists (ArchiveForList). Without these, the archives need not load. An element got
+/// mid-arena shows the game's flame until the next load, since the adapter plays a look only when it is in memory.
+BigEffects BigEffectsWanted(const std::vector<WeaponInstance>& weapons, const std::map<std::string, std::string>& streams,
+                            const std::vector<std::string>& anyRunLooks);
+
+/// The archive (kEffectArchives) an effect list of BuildFlameEffects goes in: Plague's cloud the Plague one, a stream or
+/// its companion the flame one, the rest (the hit looks, which elites and element lights play too) the base one.
+const char* ArchiveForList(std::string_view path);
+/// `entries` (BuildFlameEffects': textures and their frames, then the lists) in kEffectArchives' three, each with its lists
+/// (ArchiveForList) and every other entry whose path one of them names, textures first. A texture two need goes in both:
+/// each archive stands alone, as the game's own do (uEm10.arc and uEm12.arc both hold effect\tex\0011\tx0011_BM).
+std::array<std::vector<ArcEntry>, 3> SplitEffects(const std::vector<ArcEntry>& entries);
+
 /// The mod's effects archive from the game's uWp21.arc and coreEff.arc (their bytes): the
 /// flamethrower's three effect lists recoloured for every kFlameLooks entry, and for those with a
 /// stream the coloured textures they use (tx0003, tx0006, tx0007, tx0008) recoloured under their own
@@ -100,5 +134,7 @@ std::string FlameEffectPath(char code, int part);
 /// line per step in `log`; nullopt when a source entry is missing or not as expected. Also Plague's
 /// cloud (kMiasmaSource) when coreEff.arc has it (else left out, said in `log`).
 std::optional<Bytes> BuildFlameEffects(const Bytes& wp21Arc, const Bytes& coreEffArc, std::vector<std::string>* log);
+/// The same in kEffectArchives' three (SplitEffects); nullopt as BuildFlameEffects, or when one cannot be written.
+std::optional<std::array<Bytes, 3>> BuildEffectArchives(const Bytes& wp21Arc, const Bytes& coreEffArc, std::vector<std::string>* log);
 
 }  // namespace rm::fx
