@@ -31,6 +31,8 @@ inline constexpr const char* kUnlockKey = "achu/";     // an UNLOCKS tile: "achu
 
 using TextFn = std::function<std::string(const std::string&)>;
 inline std::string Same(const std::string& s) { return s; }
+/// A tile's bust: (character, outfit) -> its portrait slot (-1 none); outfit "" = the character as CHARACTERS shows it.
+using PortraitFn = std::function<int(const std::string& character, const std::string& skin)>;
 
 inline std::string UpperText(std::string s) {
     std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
@@ -93,9 +95,32 @@ struct Inputs {
     std::string now;                // "2026-12-10T12:00:00Z": an event's days
     bool unlocked = false;          // the unlocked package: it earns nothing (the help says so)
     TextFn plain = Same;            // a name in the menus' letters
+    // The busts of CHARACTERS and UNLOCKS: a mod character's or outfit's own picture (HUNK's, not the Chris costume he
+    // wears; MrPatriot's report, 2026-12-11). Empty: the costume slot's bust.
+    PortraitFn portrait;
 };
 
 inline std::string LookOfKey(const rm::achievements::Catalogue& cat, const rm::Profile& p, const std::string& key);
+
+using SkinTest = std::function<bool(const std::string& skin)>;
+
+/// The outfit whose picture a character's bust shows ("" = none: its costume slot's bust), as the CHARACTERS screen picks
+/// it: the one it wears (`chosen`, the selected character's chosen skin; "" for any other), else its first open one,
+/// else its first whose mod is found (`ready`) with a picture. Unlike that screen, a character with none of those shows
+/// its first outfit's picture when it has one (`pictured`: a locked or not installed HUNK shows the one shipped in
+/// configs\portraits, not the Chris S.T.A.R.S. costume he borrows; MrPatriot's report, 2026-12-11).
+inline std::string LookSkin(const rm::CharacterAvailability& c, const std::string& chosen, const SkinTest& ready,
+                            const SkinTest& pictured) {
+    const rm::SkinAvailability* look = nullptr;
+    for (const rm::SkinAvailability& s : c.skins)
+        if (look == nullptr && !chosen.empty() && s.id == chosen && s.gate == rm::CharacterGate::Selectable) look = &s;
+    for (const rm::SkinAvailability& s : c.skins)
+        if (look == nullptr && s.gate == rm::CharacterGate::Selectable) look = &s;
+    for (const rm::SkinAvailability& s : c.skins)
+        if (look == nullptr && ready && pictured && ready(s.id) && pictured(s.id)) look = &s;
+    if (look == nullptr && !c.skins.empty()) look = &c.skins.front();
+    return look != nullptr && pictured && pictured(look->id) ? look->id : std::string();
+}
 
 namespace detail {
 
@@ -113,9 +138,16 @@ inline std::string EarnedOn(const rm::AchievementMark& mark) {
     return mark.at.size() >= 10 ? "Earned " + mark.at.substr(0, 10) + "." : std::string("Earned.");
 }
 
-inline int Portrait(const Inputs& in, const std::string& character) {
-    for (const rm::CharacterAvailability& c : in.characters)
-        if (c.id == character) return static_cast<int>(c.costume_index);
+/// A character's bust (skin "") or an outfit's: the game's picture when it gave one, else the costume slot's.
+inline int Portrait(const Inputs& in, const std::string& character, const std::string& skin = std::string()) {
+    for (const rm::CharacterAvailability& c : in.characters) {
+        if (c.id != character) continue;
+        if (in.portrait) return in.portrait(character, skin);
+        if (skin.empty()) return static_cast<int>(c.costume_index);
+        for (const rm::SkinAvailability& s : c.skins)
+            if (s.id == skin) return static_cast<int>(s.costume_index >= 0 ? s.costume_index : c.costume_index);
+        return static_cast<int>(c.costume_index);
+    }
     return -1;
 }
 
@@ -211,7 +243,7 @@ inline std::vector<nativemenu::Item> Items(const Inputs& in) {
         if (tab.tab == Tab::Unlocks) {
             for (const rm::CharacterAvailability& c : in.characters) {
                 const auto add = [&](const std::string& id, const std::string& name, rm::CharacterGate gate, const std::string& text,
-                                     const rm::ChallengeProgress& ch, std::int64_t costume, bool skin) {
+                                     const rm::ChallengeProgress& ch, bool skin) {
                     if (ch.target <= 0 && gate == rm::CharacterGate::Selectable) return;  // open from the start: nothing to earn
                     if (text.empty()) return;
                     nativemenu::Item item;
@@ -219,7 +251,7 @@ inline std::vector<nativemenu::Item> Items(const Inputs& in) {
                     item.category = tab.name;
                     item.label = in.plain(name);
                     item.icon = skin ? "badge" : "person";
-                    item.portrait = static_cast<int>(costume);
+                    item.portrait = detail::Portrait(in, c.id, skin ? id : std::string());
                     const bool open = gate != rm::CharacterGate::Locked;
                     item.tint = open ? kOpen : kDark;
                     item.level = skin ? "OUTFIT" : "CHARACTER";
@@ -227,10 +259,10 @@ inline std::vector<nativemenu::Item> Items(const Inputs& in) {
                     item.help = UpperText(in.plain(name)) + "\n" + in.plain(text) + "\n" + (open ? std::string("Open.") : "Locked.");
                     out.push_back(std::move(item));
                 };
-                add(c.id, c.name, c.gate, c.unlock_text, c.challenge, c.costume_index, false);
+                add(c.id, c.name, c.gate, c.unlock_text, c.challenge, false);
                 for (std::size_t i = 1; i < c.skins.size(); ++i) {
                     const rm::SkinAvailability& s = c.skins[i];
-                    add(s.id, c.name + " " + s.name, s.gate, s.unlock_text, s.challenge, s.costume_index, true);
+                    add(s.id, c.name + " " + s.name, s.gate, s.unlock_text, s.challenge, true);
                 }
             }
             continue;

@@ -242,3 +242,99 @@ TEST_CASE("Achievements menu: STATISTICS' section, the points, how many, the tit
     st.points = 9001;
     CHECK(achmenus::ProfileTiles(cat, p, st)[0].tileNumber == "9,001");
 }
+
+TEST_CASE("Achievements menu: a mod character's tiles show its own picture, not the costume it wears", "[achievements][menus]") {
+    // MrPatriot's report (2026-12-11): "HUNK has Chris' portrait". HUNK wears Chris's STARS costume (slot 2); the CHARACTERS
+    // and UNLOCKS tiles took that slot instead of the picture the game side gives (his mod's, as the CHARACTERS screen shows).
+    const Catalogue cat = Real();
+    rm::Profile p;
+    achmenus::Inputs in;
+    in.cat = &cat;
+    in.profile = &p;
+    rm::CharacterAvailability hunk;
+    hunk.id = "hunk";
+    hunk.name = "HUNK";
+    hunk.gate = rm::CharacterGate::Locked;
+    hunk.unlock_text = "Clear a run";
+    hunk.costume_index = 2;
+    hunk.skins = {{"hunk_re2r", "RE2R", 2, rm::CharacterGate::Locked, "", {}},
+                  {"hunk_death", "Mr. Death", 14, rm::CharacterGate::Locked, "Clear a run as HUNK", {}}};
+    in.characters = {hunk};
+    // Without the game's pictures: the costume slots, as before.
+    const auto plain = achmenus::Items(in);
+    REQUIRE(Tile(plain, "achc/hunk"));
+    CHECK(Tile(plain, "achc/hunk")->portrait == 2);
+    REQUIRE(Tile(plain, "achu/hunk_death"));
+    CHECK(Tile(plain, "achu/hunk_death")->portrait == 14);
+    // With them: each tile asks for its own (the character's with no outfit, an outfit's with its id).
+    std::vector<std::string> asked;
+    in.portrait = [&](const std::string& character, const std::string& skin) {
+        asked.push_back(character + "/" + skin);
+        return skin == "hunk_death" ? 41 : character == "hunk" ? 40 : -1;
+    };
+    const auto pictured = achmenus::Items(in);
+    CHECK(Tile(pictured, "achc/hunk")->portrait == 40);
+    REQUIRE(Tile(pictured, "achu/hunk"));
+    CHECK(Tile(pictured, "achu/hunk")->portrait == 40);
+    CHECK(Tile(pictured, "achu/hunk_death")->portrait == 41);
+    CHECK(std::count(asked.begin(), asked.end(), "hunk/hunk_death") == 1);
+    // A character the screen has no availability for: no bust, the function never asked.
+    REQUIRE(Tile(pictured, "achc/chris"));
+    CHECK(Tile(pictured, "achc/chris")->portrait == -1);
+    CHECK(std::count(asked.begin(), asked.end(), "chris/") == 0);
+}
+
+TEST_CASE("Achievements menu: the outfit whose picture a character's bust shows", "[achievements][menus]") {
+    using rm::CharacterGate;
+    const auto skin = [](const char* id, std::int64_t costume, CharacterGate gate) {
+        rm::SkinAvailability s;
+        s.id = id;
+        s.costume_index = costume;
+        s.gate = gate;
+        return s;
+    };
+    // Every mod outfit has a picture (configs\portraits); the game's own outfits have none.
+    const rmre5::achmenus::SkinTest pictured = [](const std::string& id) {
+        return id.rfind("hunk_", 0) == 0 || id == "chris_re6" || id == "jill_classic";
+    };
+    const rmre5::achmenus::SkinTest none = [](const std::string&) { return false; };
+    const rmre5::achmenus::SkinTest all = [](const std::string&) { return true; };
+
+    rm::CharacterAvailability hunk;
+    hunk.id = "hunk";
+    hunk.costume_index = 2;  // Chris S.T.A.R.S.'s slot
+    hunk.skins = {skin("hunk_re2r", 2, CharacterGate::Selectable), skin("hunk_death", 14, CharacterGate::Locked)};
+    // Installed and open: his first open outfit's picture, chosen or not.
+    CHECK(achmenus::LookSkin(hunk, "", all, pictured) == "hunk_re2r");
+    // The selected HUNK in Mr. Death once it is open.
+    hunk.skins[1].gate = CharacterGate::Selectable;
+    CHECK(achmenus::LookSkin(hunk, "hunk_death", all, pictured) == "hunk_death");
+    // A chosen outfit that is not open is not worn.
+    hunk.skins[1].gate = CharacterGate::Locked;
+    CHECK(achmenus::LookSkin(hunk, "hunk_death", all, pictured) == "hunk_re2r");
+    // His mod not installed (MrPatriot's report): still his own picture, not slot 2's Chris.
+    hunk.skins[0].gate = CharacterGate::NotInstalled;
+    hunk.skins[1].gate = CharacterGate::NotInstalled;
+    CHECK(achmenus::LookSkin(hunk, "", none, pictured) == "hunk_re2r");
+
+    rm::CharacterAvailability chris;
+    chris.id = "chris";
+    chris.costume_index = 0;
+    chris.skins = {skin("chris_bsaa", 0, CharacterGate::Selectable), skin("chris_re6", 2, CharacterGate::Selectable)};
+    // Chris in his own outfit: no picture, his costume's bust.
+    CHECK(achmenus::LookSkin(chris, "", all, pictured).empty());
+    // The selected Chris in the RE6 mod outfit: that outfit's picture.
+    CHECK(achmenus::LookSkin(chris, "chris_re6", all, pictured) == "chris_re6");
+
+    rm::CharacterAvailability jill;
+    jill.id = "jill";
+    jill.costume_index = 7;
+    jill.skins = {skin("jill_bsaa", 6, CharacterGate::Locked), skin("jill_classic", 6, CharacterGate::Locked)};
+    // Locked with Classic Jill's mod found: that picture, as the CHARACTERS screen shows a locked one.
+    CHECK(achmenus::LookSkin(jill, "", all, pictured) == "jill_classic");
+    // Locked without it: her first outfit, which has no picture: her costume's bust, not Classic Jill's.
+    CHECK(achmenus::LookSkin(jill, "", none, pictured).empty());
+    // No outfits, or no picture test: the costume's bust.
+    CHECK(achmenus::LookSkin(rm::CharacterAvailability{}, "", all, pictured).empty());
+    CHECK(achmenus::LookSkin(hunk, "", all, nullptr).empty());
+}

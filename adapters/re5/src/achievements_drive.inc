@@ -119,6 +119,25 @@ bool CurrentAchievementCard(AchievementCard& out, double now, double& age) {
     return age >= 0.0 && age < kAchievementCardSeconds;
 }
 
+// A bust on the ACHIEVEMENTS tiles (CHARACTERS, UNLOCKS): a mod character's or outfit's own picture, not the costume
+// slot it wears (MrPatriot's report, 2026-12-11: "HUNK has Chris' portrait": HUNK wears Chris's STARS costume, slot 2).
+// A character: the outfit achmenus::LookSkin picks, as the CHARACTERS screen does; an outfit: its own picture. Unlike the
+// CHARACTERS and SKINS screens, a mod that is not installed still shows its picture shipped in configs\portraits.
+int CostumeOf(const std::vector<rm::CharacterAvailability>& characters, std::size_t index);  // mod.cpp, further down
+int AchievementPortrait(const std::vector<rm::CharacterAvailability>& characters, const std::string& characterId,
+                        const std::string& skinId) {
+    if (!skinId.empty()) return BoardPortrait(characterId, skinId);
+    for (std::size_t i = 0; i < characters.size(); ++i) {
+        const rm::CharacterAvailability& c = characters[i];
+        if (c.id != characterId) continue;
+        const std::string chosen = static_cast<int>(i) == g->selectedCharacter ? g->selectedSkin : std::string();
+        const std::string look = achmenus::LookSkin(c, chosen, ModReady, [](const std::string& id) { return g_modPortraits.count(id) > 0; });
+        const auto pic = look.empty() ? g_modPortraits.end() : g_modPortraits.find(look);
+        return pic != g_modPortraits.end() ? pic->second : CostumeOf(characters, i);
+    }
+    return -1;
+}
+
 // The ACHIEVEMENTS screen's tiles now.
 std::vector<nativemenu::Item> AchievementItems(const rm::RunController& run) {
     achmenus::Inputs in;
@@ -131,6 +150,9 @@ std::vector<nativemenu::Item> AchievementItems(const rm::RunController& run) {
     in.now = SeasonNow();
     in.unlocked = !run.AchievementsCount();
     in.plain = Plain;
+    in.portrait = [&characters = in.characters](const std::string& character, const std::string& skin) {
+        return AchievementPortrait(characters, character, skin);
+    };
     return achmenus::Items(in);
 }
 
