@@ -254,6 +254,7 @@ if(RM_BUILD_TESTS)
         tests/test_costume_looks.cpp
         tests/test_style.cpp
         tests/test_build_weapons.cpp
+        tests/test_restock_reload.cpp
         tests/test_shared_hooks.cpp
         tests/test_stage_clear.cpp
         tests/test_contract_card.cpp

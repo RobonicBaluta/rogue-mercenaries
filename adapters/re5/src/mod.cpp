@@ -58,6 +58,7 @@
 #include "zero_health.h"
 #include "majini_loads.h"
 #include "build_weapons.h"
+#include "restock_reload.h"
 #include "online_character_pick.h"
 #include "online_drops.h"
 #include "supply_crates.h"
@@ -13240,11 +13241,38 @@ private:
 };
 InventoryBridge g_inventoryBridge;
 
+// A restocking gun the carried grid brought back empty (restock_reload.h: its rocket fired as the last arena ended) is
+// loaded again where it is, for the player the mod acts for now (a SeatTurn's). True when it was.
+bool ReloadEmptyRestock(std::int64_t item) {
+    const auto player = engine::LocalPlayer();
+    if (!player || item < 0 || !engine::Caps().inventory || RunInItemBox()) return false;
+    const std::uint32_t record = RecordItemId(static_cast<std::uint32_t>(item));
+    const auto inv = player + re5::off::kPlayerInventory;
+    std::vector<std::uintptr_t> slots;
+    std::vector<int> counts;
+    for (int i = 0; i < re5::off::kInventorySlots; ++i) {
+        const auto slot = inv + re5::off::kInventoryFirstSlot + i * re5::off::kInventorySlotSize;
+        if (ReadOr<std::uint8_t>(slot + re5::off::kSlotValid, 0) != 1 || SlotItemId(slot) != record) continue;
+        slots.push_back(slot);
+        counts.push_back(ReadOr<std::int32_t>(slot + re5::off::kSlotCount, 0));
+    }
+    const int at = rmre5::RestockEmptyRecord(counts);
+    if (at < 0) return false;
+    const std::uintptr_t table = ItemRecord(MakeItemId(record));
+    const int magazine = std::max(1, table ? ReadOr<std::int32_t>(table + 8, 1) : 1);  // as GiveItem makes one
+    if (!SafeStore<std::int32_t>(slots[static_cast<std::size_t>(at)] + re5::off::kSlotCount, magazine)) return false;
+    RM_LOGI("restock: %04X was carried over empty (fired as the last arena ended); loaded with %d in place for this arena", record,
+            magazine);
+    g->toasts.Push(GridItemName(record) + " is loaded for this arena");
+    return true;
+}
+
 // A one-use gun the run owns (the rocket launcher: weapons.json "restocks") is back at the start of
 // every arena, in the grid or the run's storage (the user, 2026-11-10: "you get one per stage once
 // you buy it"). Selling it in ORGANIZE gives it up (TakeRunFromSave).
 void RestockWeapons() {
     for (const std::int64_t item : g->run->RestockWeaponItems()) {
+        if (ReloadEmptyRestock(item)) continue;
         if (g_inventoryBridge.HoldsHere(item).value_or(true)) continue;
         const int placed = GiveOrStash("restock", item, 1);
         const std::string name = GridItemName(static_cast<std::uint32_t>(item));
