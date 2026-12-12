@@ -9,6 +9,10 @@
 //     (GetModuleFileNameW, GetPrivateProfileIntW);
 //   - 66 motion files, nativePC_MT\pawn\pl\pl00|pl01|pl02\motion\*.lmt, loose files the game itself does not have (its
 //     DLL names them: "pawn\pl\pl00\motion\pl00wp00").
+// From 4.0 (2026-11-25; the user's PC, 2026-12-10) its moves are one archive instead, nativePC_MT\Image\Archive\
+// RE5EM_Legs.arc beside its plugins folder, which it opens itself at its start and says so in its log ("ASSET248: private
+// ARC ready", "... private ARC missing; native animations retained.", "... invalid private ARC; ..."): nothing for the
+// game to redirect, and no loose .lmt files, which until then read as MOVES MISSING while it ran with all its moves.
 // One rule for players: its download goes into RogueMercenaries\mods\Enhanced Movement as it comes, like a skin's. The
 // mod unpacks it there, starts the plugin from there when the game starts (plugin_host.cpp), and the game reads the motion
 // files from there (a folder redirect, file_redirect.h). Installed the way its own page says works as before. MOD
@@ -83,6 +87,37 @@ inline EmHooks EmHookState(std::string_view log) {
     return EmHooks::Unknown;
 }
 
+/// Its moves archive from 4.0 on: RE5EM_*.arc (RE5EM_Legs.arc in 4.0) in nativePC_MT\Image\Archive beside its plugins.
+inline bool IsEmMoveArchive(std::wstring_view name) {
+    constexpr std::wstring_view prefix = L"RE5EM_", ext = L".arc";
+    return name.size() > prefix.size() + ext.size() && SameText(name.substr(0, prefix.size()), prefix) &&
+           SameText(name.substr(name.size() - ext.size()), ext);
+}
+
+/// What its log says of that archive (4.0 on; older versions say nothing of it). 4.0 empties its log at each start
+/// (CREATE_ALWAYS) and writes this as its first line.
+enum class EmArc {
+    NoLog,    // no log of this start to read
+    Unsaid,   // a log without it: a version before 4.0 (whose moves are loose .lmt files, not an archive)
+    Ready,    // "ASSET248: private ARC ready"
+    Missing,  // "private ARC missing" or "invalid private ARC": it runs with the game's own animations only
+};
+
+inline EmArc EmArcState(std::string_view log) {
+    if (log.empty()) return EmArc::NoLog;
+    // The last word counts, when the file holds more than one start. Its first line, so within the start of the file.
+    const std::size_t ready = log.rfind("private ARC ready");
+    std::size_t missing = log.rfind("private ARC missing");
+    if (const std::size_t invalid = log.rfind("invalid private ARC");
+        invalid != std::string_view::npos && (missing == std::string_view::npos || invalid > missing)) {
+        missing = invalid;
+    }
+    if (ready == std::string_view::npos && missing == std::string_view::npos) return EmArc::Unsaid;
+    if (missing == std::string_view::npos) return EmArc::Ready;
+    if (ready == std::string_view::npos) return EmArc::Missing;
+    return ready > missing ? EmArc::Ready : EmArc::Missing;
+}
+
 /// What the mod sees of Enhanced Movement.
 struct Facts {
     bool running = false;          // its DLL is loaded in the game (from anywhere)
@@ -94,6 +129,8 @@ struct Facts {
     bool unpacking = false;        // a download in mods\Enhanced Movement is being unpacked
     std::string unpackProblem;     // why a download there could not be unpacked, in a player's words ("" none)
     int moves = 0;                 // its motion files the game reads (the game folder's, or a copy's own)
+    bool moveArchive = false;      // its moves archive (4.0 on) beside the copy that runs
+    EmArc arc = EmArc::NoLog;      // what its log says of that archive this start
 };
 
 /// MOD SETTINGS' line for it: shown only when something of Enhanced Movement is there.
@@ -116,7 +153,11 @@ inline Status Judge(const Facts& f) {
                      "RE5EnhancedMovement.log and the adapter.log.";
             return s;
         }
-        if (f.moves > 0) {
+        // Its own word on its archive comes first (4.0 on): it either opened it or runs without its moves. The archive file
+        // counts only when there is no log to ask: beside a version before 4.0 (its log says nothing of it) it is a
+        // leftover that version never reads.
+        const bool moves = f.arc == EmArc::Ready || f.moves > 0 || (f.arc == EmArc::NoLog && f.moveArchive);
+        if (f.arc != EmArc::Missing && moves) {
             s.problem = false;
             s.value = "RUNNING";
             s.help = "Enhanced Movement runs with Rogue Mercenaries.\nIts own page is in the game's OPTIONS menu.";

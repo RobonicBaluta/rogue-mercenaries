@@ -139,6 +139,58 @@ TEST_CASE("loaded but turned itself off: never RUNNING, and no step of the playe
     CHECK(Judge(f).value == "RUNNING");
 }
 
+TEST_CASE("4.0's moves come in one archive it opens itself: RUNNING, not MOVES MISSING", "[modfiles]") {
+    CHECK(IsEmMoveArchive(L"RE5EM_Legs.arc"));  // 4.0's (2026-11-25)
+    CHECK(IsEmMoveArchive(L"re5em_legs.ARC"));
+    CHECK_FALSE(IsEmMoveArchive(L"RE5EM_Legs.arc.bak"));
+    CHECK_FALSE(IsEmMoveArchive(L"RE5EM_.arc"));
+    CHECK_FALSE(IsEmMoveArchive(L"uPl00.arc"));
+    CHECK_FALSE(IsEmMoveArchive(L"rmEffects.arc"));
+
+    // Its log's first line as written on the user's PC, 2026-12-10 23:05 (4.0 from mods\Enhanced Movement).
+    const std::string ready = "ASSET248: private ARC ready; populated native/custom motion slots always win.\n"
+                              "=== RE5 Enhanced Movement v0.3.37.6.211.103.13 | SHEVA IMPALE STOCK GRIP ===\n"
+                              "Waiting for unpacked game code; no hooks are installed yet.\nHooks installed successfully.\n";
+    const std::string missing = "ASSET248: private ARC missing; native animations retained.\n";
+    const std::string invalid = "ASSET248: invalid private ARC; native animations retained.\n";
+    CHECK(EmArcState(ready) == EmArc::Ready);
+    CHECK(EmArcState(missing) == EmArc::Missing);
+    CHECK(EmArcState(invalid) == EmArc::Missing);
+    CHECK(EmArcState("=== RE5 Enhanced Movement v0.3.37.6.211.33 ===\nHooks installed successfully.\n") == EmArc::Unsaid);  // 3.5
+    CHECK(EmArcState("") == EmArc::NoLog);
+    CHECK(EmArcState(missing + ready) == EmArc::Ready);  // the last start's word
+    CHECK(EmArcState(ready + invalid) == EmArc::Missing);
+    CHECK(EmHookState(ready) == EmHooks::Installed);  // the archive line before the start does not hide the hooks' line
+
+    // The user's PC: it runs, its log says the archive is ready, no loose .lmt files anywhere.
+    Facts f;
+    f.running = true;
+    f.foundAtStart = true;
+    f.foundNow = true;
+    f.hooks = EmHooks::Installed;
+    f.arc = EmArc::Ready;
+    f.moveArchive = true;
+    CHECK(Judge(f).value == "RUNNING");
+    CHECK_FALSE(Judge(f).problem);
+    f.moveArchive = false;  // its word alone is enough (it may find the archive where this mod does not look)
+    CHECK(Judge(f).value == "RUNNING");
+    f.arc = EmArc::NoLog;  // no log to ask: the archive beside it is the proof
+    f.moveArchive = true;
+    CHECK(Judge(f).value == "RUNNING");
+    // A version before 4.0 (its log never names the archive) beside a 4.0 archive left over: that version never reads it.
+    f.arc = EmArc::Unsaid;
+    CHECK(Judge(f).value == "MOVES MISSING");
+    f.moves = 66;  // with its own loose moves it runs as it always did
+    CHECK(Judge(f).value == "RUNNING");
+    f.moves = 0;
+    // It says it runs without them: that is the truth, whatever lies beside it.
+    f.arc = EmArc::Missing;
+    CHECK(Judge(f).value == "MOVES MISSING");
+    CHECK(Judge(f).problem);
+    f.moves = 66;
+    CHECK(Judge(f).value == "MOVES MISSING");
+}
+
 TEST_CASE("each line of the help fits the menu's help box", "[modfiles]") {
     std::vector<Facts> cases(8);
     cases[0].running = true, cases[0].moves = 66;
