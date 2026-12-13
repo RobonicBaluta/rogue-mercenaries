@@ -80,8 +80,8 @@ test("the tables: bounty off by default, tags checked, a Steam id shared by two 
   const s = await one(`select id, name, year, test, ends_at = '2027-03-01T00:00:00Z' as ends, starts_at <= now() as started from public.seasons`);
   assert.deepEqual(s, { id: 1, name: "Winter", year: 2026, test: true, ends: true, started: true });
   assert.equal((await one(`select id from public.season_current()`)).id, 1);
-  assert.equal((await one(`select count(*)::int n from public.catalogue`)).n, 47);
-  assert.equal((await one(`select count(*)::int n from public.catalogue where hidden`)).n, 12);  // the summit's 3, achievements' 8, the Uroboros M92F
+  assert.equal((await one(`select count(*)::int n from public.catalogue`)).n, 60);
+  assert.equal((await one(`select count(*)::int n from public.catalogue where hidden`)).n, 25);  // the summit's 3, achievements' 8, the Uroboros M92F, the Achievement Looks' 13
   assert.deepEqual((await one(`select grants from public.catalogue where item = 'w1-summit'`)).grants, ["w1-plate-sun", "w1-badge-crown", "w1-title-summit"]);
 });
 
@@ -476,7 +476,7 @@ test("the rollout on the live season: the three new migrations keep every balanc
     assert.deepEqual(await lq(`select wallet, finishes from public.looks order by wallet`), before.looks.map((l) => ({ wallet: l.wallet, finishes: {} })));
     // The new catalogue went in: the steep prices on the old items, the finishes with their guns, February's drop.
     assert.equal((await lq(`select price from public.catalogue where item = 'w1-badge-star'`))[0].price, 600000);
-    assert.equal(Number((await lq(`select count(*) n from public.catalogue`))[0].n), 47);
+    assert.equal(Number((await lq(`select count(*) n from public.catalogue`))[0].n), 60);
     const ak = (await lq(`select gun, finish, available_from::date::text d from public.catalogue where item = 'w1-fin-ak74-gold'`))[0];
     assert.deepEqual(ak, { gun: "ak74", finish: "gold", d: "2027-02-01" });
     assert.equal((await lq(`select to_regprocedure('public.season_restart_test(integer)') f`))[0].f, null);
