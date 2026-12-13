@@ -47,12 +47,37 @@ struct StopArenaMods {
     int map = -1;
     std::string fight_stop;  // the stop and choice whose prize the fight pays (StopChoice::fight_win)
     int fight_choice = -1;
+    // An unpaid loan's collectors (StopLoan): the lender whose men break into this arena (its notice at the start). Set by
+    // ChooseRoute with the break-in on its node, never by a choice.
+    std::string collectors;
 
     [[nodiscard]] bool Any() const {
         return enemy_mult != 1.0 || kill_naira_mult != 1.0 || reward_mult != 1.0 || break_in_start || easier || partner ||
-               !supply_drop.empty() || !contract.empty() || !fight.empty();
+               !supply_drop.empty() || !contract.empty() || !fight.empty() || !collectors.empty();
     }
 };
+
+/// A loan (Irving's Loan; the Next Improvements workshop, 2026-12-10: "Irving lends Naira now and wants it back three arenas
+/// later", decided "+10,000 now, 15,000 due in three arenas ... When it's due the shop takes it first; if you can't pay,
+/// break-ins in the next two arenas and your Naira goes to 0"). The choice's `naira` is what is lent; `due` comes back after
+/// `arenas` arenas cleared, taken by the shop after the last of them before anything is bought. Short of it, every Naira
+/// goes and the lender's men break into the next `break_ins` arenas (arenas a big one can break into: never a boss's or a
+/// champion's).
+struct StopLoan {
+    std::int64_t due = 0;
+    int arenas = 0;
+    int break_ins = 0;
+    std::string lender;  // "Irving": the run map's line
+    std::string paid;    // the shop's line when it takes the loan
+    std::string unpaid;  // ... when it cannot
+    std::string coming;  // at the start of an arena his men break into
+    [[nodiscard]] bool Any() const { return due > 0; }
+};
+
+/// The run map's line for a loan owed (`loan.due` > 0, `loan.arenas` left) or, unpaid, for its collectors still to come
+/// (`collectors` arenas): "Irving wants ₦15K in 3 arenas", "Irving's men break into the next 2 arenas". Empty when
+/// neither.
+std::string LoanLine(const StopLoan& loan, int collectors);
 
 /// What a choice gives (each field optional).
 struct StopOutcome {
@@ -78,6 +103,7 @@ struct StopOutcome {
     bool element_pick = false;     // pick a gun's element
     int reroll_tokens = 0;
     StopArenaMods next;            // the next arena's changes
+    StopLoan loan;                 // a loan to pay back (Irving's Loan): `naira` is the money lent
     std::string remember;          // a flag the run keeps (a boss's gift reads it)
 
     [[nodiscard]] bool OffersPick() const { return !reward.empty() || perk_offer > 0 || refine || !gun.empty() || named_gun; }
@@ -101,6 +127,10 @@ struct StopDef {
     std::string scene;
     double weight = 1.0;
     int after_bosses = 0;  // met only once the run has passed this many boss layers (Chela's Dream: 1, "after the first boss")
+    // Met only when at least this many layers between its own and the run's last are sure to be arenas, whatever road is
+    // taken (no "?" on them): Irving's Loan 3, so the shop after its third arena comes before the run ends. An endless run
+    // always has them.
+    int arenas_after = 0;
     std::vector<StopChoice> choices;
 };
 
@@ -156,10 +186,11 @@ StopsConfig OnlineStops(const Content& content, const StopsConfig& config,
                         std::vector<std::pair<std::string, std::string>>* left_out = nullptr);
 
 /// The stop met at `layer`: drawn by weight from its own stream (`seed`, "stop_<layer>"), one not yet met this run when
-/// there is one, among those whose `after_bosses` the run has passed (`bosses_passed` boss layers behind it). Null without
+/// there is one, among those whose `after_bosses` the run has passed (`bosses_passed` boss layers behind it) and whose
+/// `arenas_after` fit in the `arenas_after` sure arena layers the run has between this one and its last. Null without
 /// stops.
 const StopDef* DrawStop(const StopsConfig& config, std::uint64_t seed, int layer, const std::vector<std::string>& met,
-                        int bosses_passed = 0);
+                        int bosses_passed = 0, int arenas_after = 1 << 30);
 
 /// Whether `choice`'s win comes up: its own stream (`seed`, "stop_roll_<layer>"), sure at chance 1.
 bool RollStopChoice(const StopChoice& choice, std::uint64_t seed, int layer);

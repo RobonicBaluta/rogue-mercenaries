@@ -3,6 +3,7 @@
 #include <algorithm>
 
 #include "rm/content.h"
+#include "rm/economy.h"
 #include "rm/perks.h"
 #include "rm/rarity.h"
 
@@ -54,9 +55,11 @@ void MarkStops(const Content& content, const StopsConfig& config, std::uint64_t 
 }
 
 const StopDef* DrawStop(const StopsConfig& config, std::uint64_t seed, int layer, const std::vector<std::string>& met,
-                        int bosses_passed) {
+                        int bosses_passed, int arenas_after) {
     if (config.stops.empty()) return nullptr;
-    const auto open = [&](const StopDef& s) { return s.weight > 0.0 && s.after_bosses <= bosses_passed; };
+    const auto open = [&](const StopDef& s) {
+        return s.weight > 0.0 && s.after_bosses <= bosses_passed && s.arenas_after <= arenas_after;
+    };
     std::vector<const StopDef*> pool;
     for (const StopDef& s : config.stops) {
         if (open(s) && std::find(met.begin(), met.end(), s.id) == met.end()) pool.push_back(&s);
@@ -71,6 +74,19 @@ const StopDef* DrawStop(const StopsConfig& config, std::uint64_t seed, int layer
     for (const StopDef* s : pool) weights.push_back(s->weight);
     Rng rng = Rng::Derive(seed, "stop_" + std::to_string(layer));
     return pool[rng.WeightedIndex(weights)];
+}
+
+std::string LoanLine(const StopLoan& loan, int collectors) {
+    const std::string who = loan.lender.empty() ? std::string("The lender") : loan.lender;
+    if (loan.due > 0) {
+        const std::string owed = who + " wants " + NairaText(loan.due);
+        if (loan.arenas <= 0) return owed + " at the next shop";
+        if (loan.arenas == 1) return owed + " after the next arena";
+        return owed + " in " + std::to_string(loan.arenas) + " arenas";
+    }
+    if (collectors <= 0) return {};
+    const std::string men = loan.lender.empty() ? std::string("The lender's men") : loan.lender + "'s men";
+    return men + (collectors == 1 ? " break into the next arena" : " break into the next " + std::to_string(collectors) + " arenas");
 }
 
 bool RollStopChoice(const StopChoice& choice, std::uint64_t seed, int layer) {
@@ -114,6 +130,7 @@ std::string OutcomeOnlineGap(const Content& content, const StopsConfig& config, 
     if (o.next.partner) return "the computer partner cannot join an online match";
     if (!o.next.supply_drop.empty()) return "the next arena's supply drop is not delivered online";
     if (o.next.break_in_start) return "big ones never break in online";
+    if (o.loan.Any()) return "a loan's collectors break in when it goes unpaid, and big ones never break in online";
     if (o.next.contract == "melee") return "a melee kill is told apart online only for Krauser's arm, so its contract could hardly be done";
     if (o.next_reward_choices > kOnlineRewardChoices || o.reward_choices > kOnlineRewardChoices)
         return "the online reward screen shows three choices at most";

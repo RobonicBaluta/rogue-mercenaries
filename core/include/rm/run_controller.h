@@ -1290,6 +1290,9 @@ private:
     void ExtendRewardOffer();
     void OfferElementSwap();
     void ForceBreakIn(RunMapNode& node, int arena);
+    /// A stop's loan (StopLoan) once due: the shop takes it before anything is bought, or every Naira and the lender's
+    /// men break into the next arenas (RunState::loan_collectors). Once, whichever seat's shop opens first.
+    void CollectLoan();
     void DiscountShop();
     void CompleteRun();
     void FailRun(double now, std::string_view reason);

@@ -266,16 +266,17 @@ TEST_CASE("run-only perks: only a stop grants them; the resume point keeps the s
     }
 }
 
-TEST_CASE("the shipped stops.json loads: sixteen stops of three choices, their perks run-only, their curses curses", "[stops]") {
+TEST_CASE("the shipped stops.json loads: seventeen stops of three choices, their perks run-only, their curses curses", "[stops]") {
     const ContentLoadResult shipped = Content::LoadFromDirectory(test::ConfigDir());
     for (const std::string& e : shipped.errors) UNSCOPED_INFO(e);
     REQUIRE(shipped.ok());
     const StopsConfig& stops = shipped.content->stops();
     CHECK(stops.enabled);
-    REQUIRE(stops.stops.size() == 16);
+    REQUIRE(stops.stops.size() == 17);
     // Appended, never inserted: the online wire names a stop by its place in the list (online_intermission_run.h).
     CHECK(stops.stops.front().id == "cache");
-    CHECK(stops.stops.back().id == "chela");
+    CHECK(stops.stops[15].id == "chela");
+    CHECK(stops.stops.back().id == "irving");
     for (const StopDef& s : stops.stops) {
         INFO(s.id);
         CHECK(s.choices.size() == 3);
@@ -537,4 +538,493 @@ TEST_CASE("a swarm whose stage never loaded: a timed fight of the map's own enem
     CHECK(h.rc.ArenaStopMods()->kill_naira_mult == Catch::Approx(1.0));
     REQUIRE(h.rc.ArenaTimeLeft(t + 10.0).has_value());
     CHECK(*h.rc.ArenaTimeLeft(t + 10.0) == Catch::Approx(50.0));
+}
+
+// ---- Irving's Loan (the Next Improvements workshop, 2026-12-10: "Irving lends Naira now and wants it back three arenas later";
+// decided: "Take it all: +10,000 now, 15,000 due in three arenas", "Take half: +5,000 now, 7,500 due", "Refuse: nothing",
+// "When it's due the shop takes it first; if you can't pay, break-ins in the next two arenas and your Naira goes to 0") -----
+
+namespace {
+
+// "loan": a small loan anyone can pay back, a huge one nobody can, a refusal; on every second layer from the second. Two
+// maps in the run's pool, the Chainsaw Majini's home beside them: a big one that can break into either (no planned ones).
+constexpr const char* kLoanStops = R"({"schema_version": 1, "enabled": true, "layer_chance": 1.0, "min_gap": 2,
+  "stops": [
+    {"id": "loan", "kind": "DEAL", "title": "A Loan", "scene": "An envelope.", "arenas_after": 3,
+     "choices": [
+       {"label": "Small", "win": {"naira": 100, "text": "Lent.",
+        "loan": {"due": 150, "arenas": 3, "break_ins": 2, "lender": "Irving", "paid": "Paid.", "unpaid": "Unpaid.", "coming": "Here."}}},
+       {"label": "Huge", "win": {"naira": 100, "text": "Lent.",
+        "loan": {"due": 99999999, "arenas": 3, "break_ins": 2, "lender": "Irving", "paid": "Paid.", "unpaid": "Unpaid.", "coming": "Here."}}},
+       {"label": "Refuse", "win": {"text": "No."}}]}
+  ]})";
+
+constexpr const char* kLoanMaps = R"({"schema_version": 1, "maps": [
+  {"id": "plain_a", "name": "Plain A", "stage": 4, "points": [[0, 0, 0], [1000, 0, 0]], "roster": [{"class": "uEm10"}]},
+  {"id": "plain_b", "name": "Plain B", "stage": 5, "points": [[0, 0, 0], [1000, 0, 0]], "roster": [{"class": "uEm10"}]},
+  {"id": "home", "name": "Home", "stage": 6, "points": [[0, 0, 0], [1000, 0, 0]],
+   "roster": [{"class": "uEm10"}, {"class": "uEm22", "special": true}]}]})";
+
+ContentSources LoanSources(bool break_ins = true, bool planned = false) {
+    ContentSources src = test::EditFixture([&](nlohmann::json&, nlohmann::json&, nlohmann::json&, nlohmann::json&, nlohmann::json& eco) {
+        eco["run"]["arena_count"] = 12;
+        eco["run_rosters"] = {{"enabled", false}, {"guests", {{"uEm22", 6}}}};
+        eco["champions"] = {{"route_chance", 0.0}, {"classes", {{{"class", "uEm22"}, {"name", "Chainsaw Majini"}, {"hp", 7000}}}}};
+        // `planned`: every arena from the second has its own big one planned with the run.
+        eco["break_ins"] = {{"enabled", break_ins}, {"chance", planned ? 1.0 : 0.0}, {"from_arena", 2}, {"classes", {"uEm22"}}};
+    });
+    src.stops = kLoanStops;
+    src.maps = kLoanMaps;
+    return src;
+}
+
+// The route choice leading to a "?" node (`stop`) or to an arena (-1: none).
+int RouteTo(const RunController& rc, bool stop) {
+    const auto& next = rc.state().run_map.layers[static_cast<std::size_t>(rc.state().map_layer + 1)];
+    const auto& choices = rc.RouteChoices();
+    for (std::size_t i = 0; i < choices.size(); ++i) {
+        if (choices[i].node >= 0 && next[static_cast<std::size_t>(choices[i].node)].stop == stop) return static_cast<int>(i);
+    }
+    return -1;
+}
+
+// From the route choice, when the only roads lead to a "?": through it, refused (never two stops in a row).
+void PastStop(test::Harness& h, double t) {
+    if (RouteTo(h.rc, false) >= 0) return;
+    const int toStop = RouteTo(h.rc, true);
+    REQUIRE(toStop >= 0);
+    REQUIRE(h.rc.ChooseRoute(static_cast<std::size_t>(toStop), t).ok());
+    REQUIRE(h.rc.ChooseStop(2, false, t).ok());
+    REQUIRE(h.rc.phase() == Phase::RouteSelection);
+}
+
+// From the route choice: an arena of the next layer, cleared, its reward taken; leaves the run in the shop.
+void PlayArena(test::Harness& h, double& t) {
+    PastStop(h, t);
+    const int arena = RouteTo(h.rc, false);
+    REQUIRE(arena >= 0);
+    REQUIRE(h.rc.ChooseRoute(static_cast<std::size_t>(arena), t).ok());
+    test::ClearArena(h.rc, t);
+    t += 100.0;
+    REQUIRE(h.rc.ContinueToRewards().ok());
+    REQUIRE(h.rc.ChooseReward(0).ok());
+    REQUIRE(h.rc.phase() == Phase::Shop);
+}
+
+std::vector<std::string> Notices(RunController& rc) {
+    std::vector<std::string> out;
+    for (const StopRequest& r : rc.ConsumeStopRequests()) {
+        if (r.kind == "notice") out.push_back(r.text);
+    }
+    return out;
+}
+
+// To the loan's stop on layer 1, its choice `pick` made.
+void TakeLoan(test::Harness& h, double& t, std::size_t pick, std::uint64_t seed = 11) {
+    h.rc.SetArenaPool({4, 5}, 4);
+    REQUIRE(h.rc.StartRun("alpha", seed).ok());
+    ToRouteChoice(h, t);
+    const int toStop = RouteTo(h.rc, true);
+    REQUIRE(toStop >= 0);
+    REQUIRE(h.rc.ChooseRoute(static_cast<std::size_t>(toStop), t).ok());
+    REQUIRE(h.rc.phase() == Phase::Stop);
+    REQUIRE(h.rc.CurrentStop()->id == "loan");
+    REQUIRE(h.rc.ChooseStop(pick, false, t).ok());
+    REQUIRE(h.rc.phase() == Phase::RouteSelection);
+}
+
+}  // namespace
+
+TEST_CASE("Irving's Loan paid: lent now, three arenas counted, the shop after the third takes it first", "[stops][loan]") {
+    const auto content = test::Load(LoanSources());
+    int locks = 0;
+    for (std::uint64_t seed = 11; seed < 31; ++seed) {
+        INFO("seed " << seed);
+        test::Harness h(content);
+        double t = 0.0;
+        h.rc.SetArenaPool({4, 5}, 4);
+        REQUIRE(h.rc.StartRun("alpha", seed).ok());
+        ToRouteChoice(h, t);
+        REQUIRE(h.rc.ChooseRoute(static_cast<std::size_t>(RouteTo(h.rc, true)), t).ok());
+        REQUIRE(h.rc.CurrentStop() != nullptr);
+        const std::int64_t before = h.rc.state().supplies.balance();
+        REQUIRE(h.rc.ChooseStop(0, false, t).ok());
+        CHECK(h.rc.state().supplies.balance() == before + 100);
+        CHECK(h.rc.state().loan.due == 150);
+        CHECK(h.rc.state().loan.arenas == 3);
+        CHECK(h.rc.state().loan.lender == "Irving");
+        CHECK(LoanLine(h.rc.state().loan, h.rc.state().loan_collectors) == "Irving wants " + NairaText(150) + " in 3 arenas");
+
+        // The save in between keeps it.
+        RunState back;
+        REQUIRE(ParseRunResume(SerializeRunResume(h.rc.state()), back).ok());
+        CHECK(back.loan.due == 150);
+        CHECK(back.loan.arenas == 3);
+        CHECK(back.loan.lender == "Irving");
+        CHECK(back.loan.paid == "Paid.");
+        CHECK(back.loan.unpaid == "Unpaid.");
+        CHECK(back.loan.coming == "Here.");
+        CHECK(back.loan.break_ins == 2);
+
+        // Arena by arena until the shop takes it. A "?" on the way (the only stop: the loan again) is no arena, and its loan
+        // choices are closed while this one is owed.
+        int arenas = 0;
+        bool lockSeen = false;
+        while (h.rc.state().loan.Any() && arenas < 3) {
+            if (h.rc.phase() == Phase::Shop) REQUIRE(h.rc.LeaveShop().ok());
+            REQUIRE(h.rc.phase() == Phase::RouteSelection);
+            const int left = h.rc.state().loan.arenas;
+            if (const int toStop = RouteTo(h.rc, true); toStop >= 0 && !lockSeen) {
+                REQUIRE(h.rc.ChooseRoute(static_cast<std::size_t>(toStop), t).ok());
+                REQUIRE(h.rc.CurrentStop() != nullptr);
+                CHECK_FALSE(h.rc.StopChoiceOpen(0, false));
+                CHECK_FALSE(h.rc.StopChoiceOpen(1, false));
+                CHECK(h.rc.StopChoiceOpen(2, false));
+                CHECK(h.rc.ChooseStop(0, false, t).code == ErrorCode::NotEligible);
+                REQUIRE(h.rc.ChooseStop(2, false, t).ok());
+                CHECK(h.rc.state().loan.arenas == left);  // a stop is no arena
+                CHECK(h.rc.state().loan.due == 150);
+                lockSeen = true;
+                ++locks;
+                continue;
+            }
+            PastStop(h, t);
+            const int arena = RouteTo(h.rc, false);
+            REQUIRE(arena >= 0);
+            REQUIRE(h.rc.ChooseRoute(static_cast<std::size_t>(arena), t).ok());
+            test::ClearArena(h.rc, t);
+            t += 100.0;
+            ++arenas;
+            CHECK(h.rc.state().loan.arenas == left - 1);
+            CHECK(h.rc.state().loan.due == 150);  // due, not yet taken
+            if (left == 3) CHECK(LoanLine(h.rc.state().loan, 0) == "Irving wants " + NairaText(150) + " in 2 arenas");
+            if (left == 2) CHECK(LoanLine(h.rc.state().loan, 0) == "Irving wants " + NairaText(150) + " after the next arena");
+            if (left == 1) CHECK(LoanLine(h.rc.state().loan, 0) == "Irving wants " + NairaText(150) + " at the next shop");
+            REQUIRE(h.rc.ContinueToRewards().ok());
+            const std::int64_t spent = h.rc.state().supplies_spent;
+            if (left == 1) REQUIRE(h.rc.state().supplies.balance() >= 150);
+            (void)Notices(h.rc);
+            REQUIRE(h.rc.ChooseReward(0).ok());
+            REQUIRE(h.rc.phase() == Phase::Shop);
+            if (left > 1) {
+                CHECK(h.rc.state().supplies_spent == spent);
+                continue;
+            }
+            // The shop after the third took it before anything was bought.
+            CHECK(h.rc.state().supplies_spent == spent + 150);
+            CHECK_FALSE(h.rc.state().loan.Any());
+            CHECK(h.rc.state().loan_collectors == 0);
+            CHECK(Notices(h.rc) == std::vector<std::string>{"Paid."});
+            CHECK(LoanLine(h.rc.state().loan, h.rc.state().loan_collectors).empty());
+        }
+        CHECK(arenas == 3);
+        CHECK_FALSE(h.rc.state().loan.Any());
+        // Taken once: the next shop takes nothing more.
+        const std::int64_t spent = h.rc.state().supplies_spent;
+        REQUIRE(h.rc.LeaveShop().ok());
+        if (RouteTo(h.rc, false) >= 0) {
+            PlayArena(h, t);
+            CHECK(h.rc.state().supplies_spent == spent);
+        }
+    }
+    CHECK(locks > 0);  // some seed met the "?" again while it was owed
+}
+
+TEST_CASE("Irving's Loan unpaid: every Naira goes, and his men break into the next two arenas that can have one", "[stops][loan]") {
+    test::Harness h(test::Load(LoanSources()));
+    double t = 0.0;
+    TakeLoan(h, t, 1);  // the huge one
+    CHECK(h.rc.state().loan.due == 99999999);
+    for (int i = 0; i < 3; ++i) {
+        INFO("arena " << i + 1 << " after the loan");
+        if (h.rc.phase() == Phase::Shop) REQUIRE(h.rc.LeaveShop().ok());
+        PlayArena(h, t);
+    }
+    // The shop after the third took all there was.
+    CHECK(h.rc.state().supplies.balance() == 0);
+    CHECK_FALSE(h.rc.state().loan.Any());
+    CHECK(h.rc.state().loan_collectors == 2);
+    CHECK(Notices(h.rc) == std::vector<std::string>{"Unpaid."});
+    CHECK(LoanLine(h.rc.state().loan, h.rc.state().loan_collectors) == "Irving's men break into the next 2 arenas");
+    RunState back;
+    REQUIRE(ParseRunResume(SerializeRunResume(h.rc.state()), back).ok());
+    CHECK(back.loan_collectors == 2);
+    CHECK(back.loan.lender == "Irving");
+    CHECK(back.loan.coming == "Here.");
+    REQUIRE(h.rc.LeaveShop().ok());
+
+    // The next two arenas: a big one breaks into each, said to be his men's; then none.
+    for (int i = 0; i < 2; ++i) {
+        INFO("collectors' arena " << i + 1);
+        PastStop(h, t);
+        CHECK(h.rc.state().loan_collectors == 2 - i);  // a stop on the way takes none
+        const int arena = RouteTo(h.rc, false);
+        REQUIRE(arena >= 0);
+        REQUIRE(h.rc.ChooseRoute(static_cast<std::size_t>(arena), t).ok());
+        const RunMapNode& node = h.rc.state().run_map.layers[static_cast<std::size_t>(h.rc.state().map_layer)]
+                                                             [static_cast<std::size_t>(h.rc.state().map_node)];
+        CHECK(node.break_in == "uEm22");
+        CHECK(h.rc.state().stop_next.collectors == "Irving");
+        CHECK(h.rc.state().loan_collectors == 1 - i);
+        // Saved before the arena (the last one's too, with none left to come): the collectors and their line go with it.
+        RunState mid;
+        REQUIRE(ParseRunResume(SerializeRunResume(h.rc.state()), mid).ok());
+        CHECK(mid.stop_next.collectors == "Irving");
+        CHECK(mid.loan.coming == "Here.");
+        test::ClearArena(h.rc, t);
+        t += 100.0;
+        REQUIRE(h.rc.state().arenas.back().stop.collectors == "Irving");
+        REQUIRE(h.rc.ContinueToRewards().ok());
+        REQUIRE(h.rc.ChooseReward(0).ok());
+        REQUIRE(h.rc.LeaveShop().ok());
+    }
+    CHECK(h.rc.state().loan_collectors == 0);
+    CHECK(LoanLine(h.rc.state().loan, 0).empty());
+    PastStop(h, t);
+    const int after = RouteTo(h.rc, false);
+    REQUIRE(after >= 0);
+    REQUIRE(h.rc.ChooseRoute(static_cast<std::size_t>(after), t).ok());
+    CHECK(h.rc.state().stop_next.collectors.empty());
+}
+
+TEST_CASE("Irving's Loan unpaid: his men never count an arena whose big one was coming anyway", "[stops][loan]") {
+    // Every arena has its own big one planned: the collectors wait (still 2), never taking one of those as theirs.
+    test::Harness h(test::Load(LoanSources(true, true)));
+    double t = 0.0;
+    TakeLoan(h, t, 1);
+    for (int i = 0; i < 3; ++i) {
+        if (h.rc.phase() == Phase::Shop) REQUIRE(h.rc.LeaveShop().ok());
+        PlayArena(h, t);
+    }
+    REQUIRE(h.rc.state().loan_collectors == 2);
+    REQUIRE(h.rc.LeaveShop().ok());
+    PastStop(h, t);
+    const int arena = RouteTo(h.rc, false);
+    REQUIRE(arena >= 0);
+    REQUIRE(h.rc.ChooseRoute(static_cast<std::size_t>(arena), t).ok());
+    const RunMapNode& node = h.rc.state().run_map.layers[static_cast<std::size_t>(h.rc.state().map_layer)]
+                                                         [static_cast<std::size_t>(h.rc.state().map_node)];
+    CHECK(node.break_in == "uEm22");  // the run's own
+    CHECK(h.rc.state().stop_next.collectors.empty());
+    CHECK(h.rc.state().loan_collectors == 2);
+}
+
+TEST_CASE("Irving's Loan: no second loan while his men are still to come", "[stops][loan]") {
+    const auto content = test::Load(LoanSources());
+    int seen = 0;
+    for (std::uint64_t seed = 11; seed < 41 && seen == 0; ++seed) {
+        INFO("seed " << seed);
+        test::Harness h(content);
+        double t = 0.0;
+        TakeLoan(h, t, 1, seed);  // the huge one: unpaid
+        for (int i = 0; i < 3; ++i) {
+            if (h.rc.phase() == Phase::Shop) REQUIRE(h.rc.LeaveShop().ok());
+            PlayArena(h, t);
+        }
+        REQUIRE(h.rc.state().loan_collectors == 2);
+        REQUIRE(h.rc.LeaveShop().ok());
+        const int toStop = RouteTo(h.rc, true);
+        if (toStop < 0) continue;
+        REQUIRE(h.rc.ChooseRoute(static_cast<std::size_t>(toStop), t).ok());
+        REQUIRE(h.rc.CurrentStop() != nullptr);  // the loan again (the only stop)
+        CHECK_FALSE(h.rc.StopChoiceOpen(0, false));
+        CHECK_FALSE(h.rc.StopChoiceOpen(1, false));
+        CHECK(h.rc.StopChoiceOpen(2, false));
+        CHECK(h.rc.ChooseStop(1, false, t).code == ErrorCode::NotEligible);
+        CHECK(h.rc.state().loan_collectors == 2);  // a stop takes none
+        ++seen;
+    }
+    CHECK(seen > 0);
+}
+
+TEST_CASE("Irving's Loan in split screen: one wallet, taken once both players have their reward", "[stops][loan]") {
+    test::Harness h(test::Load(LoanSources()));
+    h.rc.SetArenaPool({4, 5}, 4);
+    REQUIRE(h.rc.StartRun("alpha", 11).ok());
+    REQUIRE(h.rc.AddSeat("beta", "").ok());
+    double t = 0.0;
+    // Arena 1, both rewards, both shops.
+    const auto rewardsAndShops = [&](bool loanDue) {
+        REQUIRE(h.rc.ContinueToRewards().ok());
+        {
+            SeatScope seat(h.rc, 0);
+            REQUIRE(seat.ok());
+            if (!h.rc.state().reward_offer.empty()) REQUIRE(h.rc.ChooseReward(0).ok());
+        }
+        // The first player's reward alone: not yet (the second's may be Naira).
+        if (loanDue) CHECK(h.rc.state().loan.Any());
+        const std::int64_t spent = h.rc.state().supplies_spent;
+        {
+            SeatScope seat(h.rc, 1);
+            REQUIRE(seat.ok());
+            if (!h.rc.state().reward_offer.empty()) REQUIRE(h.rc.ChooseReward(0).ok());
+        }
+        REQUIRE(h.rc.state().phase == Phase::Shop);
+        if (loanDue) {
+            CHECK_FALSE(h.rc.state().loan.Any());
+            CHECK(h.rc.state().supplies_spent == spent + 150);  // once, from the one wallet
+            CHECK(Notices(h.rc) == std::vector<std::string>{"Paid."});
+        }
+        for (int s = 0; s < h.rc.SeatCount(); ++s) {
+            SeatScope seat(h.rc, s);
+            REQUIRE(h.rc.LeaveShop().ok());
+        }
+        REQUIRE(h.rc.state().phase == Phase::RouteSelection);
+    };
+    test::ClearArena(h.rc, t);
+    t += 100.0;
+    rewardsAndShops(false);
+    REQUIRE(h.rc.ChooseRoute(static_cast<std::size_t>(RouteTo(h.rc, true)), t).ok());
+    REQUIRE(h.rc.CurrentStop() != nullptr);
+    REQUIRE(h.rc.ChooseStop(0, false, t).ok());
+    REQUIRE(h.rc.state().loan.due == 150);
+    for (int i = 0; i < 3; ++i) {
+        INFO("arena " << i + 1 << " after the loan");
+        PastStop(h, t);
+        const int arena = RouteTo(h.rc, false);
+        REQUIRE(arena >= 0);
+        REQUIRE(h.rc.ChooseRoute(static_cast<std::size_t>(arena), t).ok());
+        test::ClearArena(h.rc, t);
+        t += 100.0;
+        (void)Notices(h.rc);
+        rewardsAndShops(i == 2);
+    }
+    CHECK_FALSE(h.rc.state().loan.Any());
+}
+
+TEST_CASE("Irving's Loan: refused, nothing; only with three sure arenas before the run's last; a run with no break-ins only takes the Naira",
+          "[stops][loan]") {
+    {
+        test::Harness h(test::Load(LoanSources()));
+        double t = 0.0;
+        TakeLoan(h, t, 2);
+        CHECK_FALSE(h.rc.state().loan.Any());
+        CHECK(h.rc.state().stop_result == "No.");
+    }
+    // The draw: with fewer sure arenas to come than its arenas_after, another stop or none.
+    StopsConfig config;
+    StopDef loan, other;
+    loan.id = "loan";
+    loan.arenas_after = 3;
+    other.id = "other";
+    config.stops = {loan, other};
+    for (int layer = 1; layer < 30; ++layer) {
+        INFO(layer);
+        CHECK(DrawStop(config, 7, layer, {"other"}, 0, 2)->id == "other");  // too late: the met one comes again
+        CHECK(DrawStop(config, 7, layer, {"other"}, 0, 3)->id == "loan");
+    }
+    StopsConfig only;
+    only.stops = {loan};
+    CHECK(DrawStop(only, 7, 2, {}, 0, 2) == nullptr);
+    CHECK(DrawStop(only, 7, 2, {}, 0) != nullptr);  // an endless run's (no end)
+    // In runs (arena_count 12): a "?" with fewer than three layers between it and the last that have no "?" of their own (a
+    // road through every "?" would leave no shop after the third arena) is never the loan; with three, it is.
+    int late = 0, open = 0;
+    for (std::uint64_t seed = 11; seed < 41; ++seed) {
+        INFO("seed " << seed);
+        test::Harness h(test::Load(LoanSources()));
+        h.rc.SetArenaPool({4, 5}, 4);
+        REQUIRE(h.rc.StartRun("alpha", seed).ok());
+        double t = 0.0;
+        ToRouteChoice(h, t);
+        while (h.rc.phase() == Phase::RouteSelection && h.rc.state().map_layer + 2 < h.rc.state().arena_count) {
+            const int toStop = RouteTo(h.rc, true);
+            if (toStop < 0) {
+                PlayArena(h, t);
+                REQUIRE(h.rc.LeaveShop().ok());
+                continue;
+            }
+            const auto& layers = h.rc.state().run_map.layers;
+            const int at = h.rc.state().map_layer + 1, last = h.rc.state().arena_count - 1;
+            int sure = 0;
+            for (int l = at + 1; l < last; ++l) {
+                const auto& nodes = layers[static_cast<std::size_t>(l)];
+                if (std::none_of(nodes.begin(), nodes.end(), [](const RunMapNode& n) { return n.stop; })) ++sure;
+            }
+            REQUIRE(h.rc.ChooseRoute(static_cast<std::size_t>(toStop), t).ok());
+            INFO("layer " << at << ", " << sure << " sure arenas after it");
+            if (sure < 3) {
+                CHECK(h.rc.phase() != Phase::Stop);  // no stop to draw: its node plays as an arena
+                ++late;
+                break;
+            }
+            REQUIRE(h.rc.phase() == Phase::Stop);
+            ++open;
+            REQUIRE(h.rc.ChooseStop(2, false, t).ok());
+        }
+    }
+    CHECK(late > 0);
+    CHECK(open > 0);
+    // Break-ins off (the economy's switch; RunControllerOptions::break_ins the same): unpaid, the Naira goes, no collectors.
+    {
+        test::Harness h(test::Load(LoanSources(false)));
+        double t = 0.0;
+        TakeLoan(h, t, 1);
+        for (int i = 0; i < 3; ++i) {
+            if (h.rc.phase() == Phase::Shop) REQUIRE(h.rc.LeaveShop().ok());
+            PlayArena(h, t);
+        }
+        CHECK(h.rc.state().supplies.balance() == 0);
+        CHECK_FALSE(h.rc.state().loan.Any());
+        CHECK(h.rc.state().loan_collectors == 0);
+        CHECK(Notices(h.rc) == std::vector<std::string>{"Unpaid."});
+    }
+}
+
+TEST_CASE("the shipped Irving's Loan: 10,000 for 15,000 or 5,000 for 7,500 in three arenas, two break-ins unpaid, a refusal",
+          "[stops][loan]") {
+    const ContentLoadResult shipped = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(shipped.ok());
+    const StopDef* irving = shipped.content->stops().Find("irving");
+    REQUIRE(irving != nullptr);
+    CHECK(irving->title == "Irving's Loan");
+    CHECK(irving->arenas_after == 3);
+    REQUIRE(irving->choices.size() == 3);
+    const StopOutcome& all = irving->choices[0].win;
+    CHECK(all.naira == 10000);
+    CHECK(all.loan.due == 15000);  // "+50%"
+    CHECK(all.loan.arenas == 3);
+    CHECK(all.loan.break_ins == 2);
+    CHECK(all.loan.lender == "Irving");
+    const StopOutcome& half = irving->choices[1].win;
+    CHECK(half.naira == 5000);
+    CHECK(half.loan.due == 7500);
+    CHECK(half.loan.arenas == 3);
+    CHECK(half.loan.break_ins == 2);
+    CHECK_FALSE(irving->choices[2].win.loan.Any());  // Refuse
+    CHECK(irving->choices[2].win.naira == 0);
+    for (const StopChoice& c : irving->choices) {
+        CHECK(c.chance == 1.0);
+        CHECK(c.win.next.fight.empty());
+    }
+    // Solo only: its collectors are break-ins, which online runs have none of.
+    CHECK_FALSE(StopOnlineGap(*shipped.content, *irving).empty());
+}
+
+TEST_CASE("a loan's rules are checked when stops.json loads", "[stops][loan]") {
+    const auto bad = [](const char* loan, const char* extra = "") {
+        std::string stops = R"({"schema_version": 1, "stops": [{"id": "x", "kind": "DEAL", "title": "X", "scene": "X.", "choices": [
+          {"label": "Take", "win": {"naira": 100, )" + std::string(extra) + R"("loan": )" + loan + R"(}}, {"label": "No", "win": {}}]}]})";
+        ContentSources src = test::FixtureSources();
+        src.stops = stops;
+        return !Content::LoadFromStrings(src).ok();
+    };
+    const char* good = R"({"due": 150, "arenas": 3, "break_ins": 2, "lender": "I", "paid": "P", "unpaid": "U", "coming": "C"})";
+    CHECK_FALSE(bad(good));
+    CHECK(bad(R"({"due": 50, "arenas": 3, "lender": "I", "paid": "P", "unpaid": "U"})"));            // less back than lent
+    CHECK(bad(R"({"due": 150, "arenas": 0, "lender": "I", "paid": "P", "unpaid": "U"})"));           // no arenas
+    CHECK(bad(R"({"due": 150, "arenas": 3, "paid": "P", "unpaid": "U"})"));                          // no lender
+    CHECK(bad(R"({"due": 150, "arenas": 3, "break_ins": 2, "lender": "I", "paid": "P", "unpaid": "U"})"));  // no "coming" line
+    CHECK(bad(R"({"due": 150, "arenas": 3, "lender": "I", "paid": "P", "unpaid": "U", "rate": 2})")); // an unknown key
+    // With a fight (its prize given, so only the loan's own rule refuses it).
+    const auto withFight = [](const char* loan) {
+        std::string stops = R"({"schema_version": 1, "stops": [{"id": "x", "kind": "DEAL", "title": "X", "scene": "X.", "choices": [
+          {"label": "Take", "win": {"naira": 100, "next": {"fight": "ambush", "time_limit": 30})" + std::string(loan) +
+                            R"(}, "fight_win": {"text": "Won."}}, {"label": "No", "win": {}}]}]})";
+        ContentSources src = test::FixtureSources();
+        src.stops = stops;
+        return Content::LoadFromStrings(src).ok();
+    };
+    CHECK(withFight(""));
+    CHECK_FALSE(withFight((std::string(", \"loan\": ") + good).c_str()));
 }

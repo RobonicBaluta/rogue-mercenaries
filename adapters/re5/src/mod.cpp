@@ -8779,6 +8779,9 @@ private:
                         item.help += "\nYour grid is full. This weapon goes to storage.";
                     }
                     if (!o.purchased && o.price > s.supplies) item.help += "\nShort by " + rm::NairaText(o.price - s.supplies) + ".";
+                    // A stop's loan still owed (Irving's Loan): the next shop takes it first, so what is spent now is not his.
+                    if (const std::string loan = rm::LoanLine(run.state().loan, run.state().loan_collectors); !loan.empty())
+                        item.help += "\n" + Plain(loan) + ".";
                     if (o.restricted) {  // M8: the skin's build cannot use this gun
                         item.locked = true;
                         item.help = OfferDetail(o) + "\n" + Plain(run.state().character.name) + " cannot use this weapon.";
@@ -9149,6 +9152,8 @@ private:
                     if (const int level = run.RunAscension(); level > 0) {
                         screen.map.note = "Ascension " + std::to_string(level) + (screen.map.note.empty() ? "" : "   " + screen.map.note);
                     }
+                    // A stop's loan on the map's top line (Irving's Loan): what is owed and when, or the collectors to come.
+                    screen.map.debt = Upper(Plain(rm::LoanLine(run.state().loan, run.state().loan_collectors)));
                     // Split screen: both players' votes on the one map.
                     const auto& votes = RouteVotes(run).picks;
                     for (int seat = 0; seat < 2; ++seat) screen.map.votes[seat] = votes[static_cast<std::size_t>(seat)];
@@ -9188,9 +9193,11 @@ private:
                         if (run.state().supplies.balance() < c.cost_naira) note += " Not enough Naira.";
                     }
                     if (c.needs_item >= 0) note += (note.empty() ? "" : " ") + std::string("Needs ") + Plain(c.needs_item_name) + (has ? "." : ", you have none.");
+                    if ((c.win.loan.Any() || c.lose.loan.Any()) && (run.state().loan.Any() || run.state().loan_collectors > 0))
+                        note += (note.empty() ? "" : " ") + Plain(rm::LoanLine(run.state().loan, run.state().loan_collectors)) + " first.";
                     item.help = Plain(stop->scene) + (note.empty() ? std::string() : "\n" + note);
-                    item.detail = !c.odds.empty() ? Upper(c.odds) : c.cost_naira > 0 ? rm::NairaText(c.cost_naira) : std::string();
-                    item.icon = !c.win.next.fight.empty() ? "explosion" : c.cost_naira > 0 ? "supplies" : c.chance < 1.0 ? "star" : "flag";
+                    item.detail = !c.odds.empty() ? Upper(c.odds) : c.cost_naira > 0 ? rm::NairaText(c.cost_naira) : c.win.loan.Any() ? "LOAN" : std::string();
+                    item.icon = !c.win.next.fight.empty() ? "explosion" : c.cost_naira > 0 || c.win.loan.Any() ? "supplies" : c.chance < 1.0 ? "star" : "flag";
                     if (voting) {
                         const ModState::RouteVote& vote = RouteVotes(run);
                         for (int seat = 0; seat < std::min(run.SeatCount(), 4); ++seat) {
@@ -10232,8 +10239,9 @@ private:
                 const bool has = choice.needs_item < 0 || GridHolds(static_cast<std::uint32_t>(choice.needs_item));
                 if (!run.StopChoiceOpen(static_cast<std::size_t>(pick), has)) {
                     g->routeVote.stop_picks.fill(-1);
-                    g->toasts.Push(choice.cost_naira > 0 && run.state().supplies.balance() < choice.cost_naira
-                                       ? std::string("Not enough Naira")
+                    g->toasts.Push(choice.cost_naira > 0 && run.state().supplies.balance() < choice.cost_naira ? std::string("Not enough Naira")
+                                   : (choice.win.loan.Any() || choice.lose.loan.Any()) && (run.state().loan.Any() || run.state().loan_collectors > 0)
+                                       ? Plain(rm::LoanLine(run.state().loan, run.state().loan_collectors)) + " first"
                                        : "You need " + Plain(choice.needs_item_name));
                     d.outcome = Outcome::Denied;
                     break;

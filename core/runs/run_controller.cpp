@@ -2158,6 +2158,15 @@ Status RunController::BeginArena(double now) {
         .Add("incoming_mult", route->modifiers.incoming_damage_mult)
         .Add("outgoing_mult", route->modifiers.outgoing_damage_mult).Add("now", now);
     if (run_.style) e.Add("style_seconds", run_.arenas.back().style_seconds).Add("style_par", run_.arenas.back().style_par);
+    if (!stopMods.collectors.empty()) {
+        e.Add("loan_collectors", stopMods.collectors);
+        if (!run_.loan.coming.empty() && !breakIn.empty()) {  // said only when one does break in (its map loaded)
+            StopRequest r;
+            r.kind = "notice";
+            r.text = run_.loan.coming;
+            run_.stop_requests.push_back(std::move(r));
+        }
+    }
     if (stopMods.Any()) {
         e.Add("stop_enemy_mult", stopMods.enemy_mult).Add("stop_naira_mult", stopMods.kill_naira_mult).Add("stop_easier", stopMods.easier)
             .Add("stop_partner", stopMods.partner).Add("stop_contract", stopMods.contract).Add("stop_fight", stopMods.fight)
@@ -3554,6 +3563,14 @@ Result<ArenaResult> RunController::CompleteArena(double now, ArenaEnd end) {
     }
     // Endless: its last arena (a boss) cleared, the map reaches boss_every arenas further.
     if (EndlessRun() && run_.arena_index >= run_.arena_count) ExtendEndless();
+    // A stop's loan: one arena fewer until the shop takes it.
+    if (run_.loan.Any() && run_.loan.arenas > 0) {
+        --run_.loan.arenas;
+        Event le = MakeEvent(EventType::PerkTriggered);
+        le.Add("source", "stop").Add("trigger", "loan_countdown").Add("lender", run_.loan.lender).Add("due", run_.loan.due)
+            .Add("arenas_left", run_.loan.arenas);
+        Emit(std::move(le));
+    }
     // A stop's fight keeps the stop's name on its result.
     const StopDef* fightStop = a.stop.fight_stop.empty() ? nullptr : Stops().Find(a.stop.fight_stop);
     if (fightStop != nullptr) result.stop_title = fightStop->title;
@@ -3768,6 +3785,13 @@ Status RunController::ContinueToRewards() {
 }
 
 void RunController::CompleteRun() {
+    if (run_.loan.Any()) {
+        // The run ended before its shop came (a stop's layers_after keeps this rare): nothing more is taken.
+        Event le = MakeEvent(EventType::PerkTriggered);
+        le.Add("source", "stop").Add("trigger", "loan_never_due").Add("lender", run_.loan.lender).Add("due", run_.loan.due)
+            .Add("arenas_left", run_.loan.arenas);
+        Emit(std::move(le));
+    }
     run_.phase = Phase::RunComplete;
     run_.end_reason = "complete";
     UpdateCheckpoint();
@@ -3838,6 +3862,9 @@ Status RunController::ChooseReward(std::size_t index) {
 }
 
 void RunController::EnterShop() {
+    // A loan due: the shop takes it first (Irving's Loan), once every player has their reward (split screen: the second
+    // player's Naira reward counts too), before anyone buys.
+    if (EverySeatChoseReward()) CollectLoan();
     const RouteDef* route = Route();
     PruneLostWeapons();
     run_.shop_offers = GenerateShopOffers(streams_->shop, MakeOfferContext(route != nullptr ? route->rarity_bonus : 0.0),
@@ -4605,7 +4632,18 @@ Status RunController::ChooseRoute(std::size_t index, double now) {
                 }))
                 ++bossesPassed;
         }
-        const StopDef* stop = DrawStop(Stops(), run_.seed, run_.map_layer, run_.stops_met, bossesPassed);
+        // The layers between this one and the run's last that are sure to be arenas, whatever road is taken: no "?" on them
+        // (a stop's arenas_after: Irving's Loan falls due at a shop before the run ends). Endless: no end.
+        int arenasAfter = 1 << 30;
+        if (!EndlessRun()) {
+            arenasAfter = 0;
+            const int last = std::min(run_.arena_count, static_cast<int>(run_.run_map.layers.size())) - 1;
+            for (int l = run_.map_layer + 1; l < last; ++l) {
+                const auto& nodes = run_.run_map.layers[static_cast<std::size_t>(l)];
+                if (std::none_of(nodes.begin(), nodes.end(), [](const RunMapNode& n) { return n.stop; })) ++arenasAfter;
+            }
+        }
+        const StopDef* stop = DrawStop(Stops(), run_.seed, run_.map_layer, run_.stops_met, bossesPassed, arenasAfter);
         if (stop != nullptr) {
             run_.stop_id = stop->id;
             run_.stops_met.push_back(stop->id);
@@ -4617,10 +4655,24 @@ Status RunController::ChooseRoute(std::size_t index, double now) {
             return Status::Success();
         }
     }
-    // A big one breaking into the next arena: a stop's (Hunted) or a curse's (Marked), when its node has none.
-    if (node != nullptr && ((node->break_in.empty() && (run_.stop_next.break_in_start || HasPerkEffect(EffectKind::BreakInEachArena))) ||
+    // A big one breaking into the next arena: a stop's (Hunted), a curse's (Marked) or an unpaid loan's collectors, when its
+    // node has none.
+    // The collectors come to an arena no other big one was coming to (planned with the run, or Hunted's named hunter), one
+    // that can have one (never a boss's or a champion's): else they wait for the next. Marked's arenas all have one: there
+    // the curse's is theirs.
+    const bool collectors = run_.loan_collectors > 0 && node != nullptr && !node->stop && node->break_in.empty() &&
+                            run_.stop_next.break_in_class.empty();
+    if (node != nullptr && ((node->break_in.empty() && (run_.stop_next.break_in_start || HasPerkEffect(EffectKind::BreakInEachArena) || collectors)) ||
                             !run_.stop_next.break_in_class.empty())) {
         ForceBreakIn(*node, run_.map_layer + 1);
+    }
+    if (collectors && !node->break_in.empty()) {
+        --run_.loan_collectors;
+        run_.stop_next.collectors = run_.loan.lender.empty() ? std::string("lender") : run_.loan.lender;
+        Event c = MakeEvent(EventType::PerkTriggered);
+        c.Add("source", "stop").Add("trigger", "loan_collectors").Add("lender", run_.stop_next.collectors).Add("class", node->break_in)
+            .Add("arena", run_.map_layer + 1).Add("left", run_.loan_collectors);
+        Emit(std::move(c));
     }
     Event e = MakeEvent(EventType::RouteSelected);
     e.Add("index", index).Add("route", def->id).Add("tier", def->difficulty_tier).Add("budget", def->enemy_budget)
@@ -4651,6 +4703,8 @@ bool RunController::StopChoiceOpen(std::size_t index, bool has_item) const {
     const StopChoice& c = stop->choices[index];
     if (c.cost_naira > 0 && run_.supplies.balance() < c.cost_naira) return false;
     if (c.needs_item >= 0 && !has_item) return false;
+    // One loan at a time: none while one is owed or its collectors are still to come.
+    if ((c.win.loan.Any() || c.lose.loan.Any()) && (run_.loan.Any() || run_.loan_collectors > 0)) return false;
     return true;
 }
 
@@ -4665,6 +4719,9 @@ Status RunController::ChooseStop(std::size_t index, bool has_item, double now) {
         return Fail(op, ErrorCode::InsufficientFunds, "it costs " + std::to_string(choice.cost_naira) + " Naira");
     }
     if (choice.needs_item >= 0 && !has_item) return Fail(op, ErrorCode::NotEligible, "it needs " + choice.needs_item_name);
+    if ((choice.win.loan.Any() || choice.lose.loan.Any()) && (run_.loan.Any() || run_.loan_collectors > 0)) {
+        return Fail(op, ErrorCode::NotEligible, "a loan is still open (" + LoanLine(run_.loan, run_.loan_collectors) + ")");
+    }
     const std::string tx = ArenaTx(run_.map_layer + 1, "stop:" + stop->id);
     if (choice.cost_naira > 0 && DebitSupplies(tx + ":cost", choice.cost_naira, "stop") != TxResult::Applied) {
         return Fail(op, ErrorCode::InsufficientFunds, "the cost could not be paid");
@@ -4763,6 +4820,22 @@ void RunController::ApplyStopOutcome(const StopOutcome& o, std::string_view sour
     if (o.reroll_tokens > 0) ForEachSeat([&](int) { run_.reroll_tokens += o.reroll_tokens; });
     if (o.next_reward_choices > 0) run_.next_reward_choices = std::max(run_.next_reward_choices, o.next_reward_choices);
     if (!o.remember.empty()) run_.stop_flags.insert(o.remember);
+    if (o.loan.Any()) {
+        // A loan (Irving's Loan): its money is the outcome's `naira`, paid above; what comes back and when, from now on.
+        // One at a time (StopChoiceOpen); one taken anyway adds to what is owed, on the sooner day (collectors still to come
+        // stay theirs).
+        if (run_.loan.Any()) {
+            run_.loan.due += o.loan.due;
+            run_.loan.arenas = std::min(run_.loan.arenas, o.loan.arenas);
+        } else {
+            run_.loan = o.loan;
+        }
+        Event le = MakeEvent(EventType::PerkTriggered);
+        le.Add("source", std::string(source)).Add("trigger", "loan_taken").Add("lender", run_.loan.lender).Add("lent", o.naira)
+            .Add("due", run_.loan.due).Add("arenas", run_.loan.arenas).Add("break_ins", run_.loan.break_ins)
+            .Add("balance", run_.supplies.balance());
+        Emit(std::move(le));
+    }
     if (o.hurt > 0.0) {
         StopRequest r;
         r.kind = "hurt";
@@ -5011,6 +5084,31 @@ std::string RunController::HunterLine(const std::string& unit_class) const {
         if (cls == unit_class) return line;
     }
     return cfg.warning;
+}
+
+void RunController::CollectLoan() {
+    if (!run_.loan.Any() || run_.loan.arenas > 0) return;
+    const StopLoan loan = run_.loan;
+    const std::int64_t have = run_.supplies.balance();
+    const bool paid = have >= loan.due;
+    const std::int64_t take = paid ? loan.due : have;
+    if (take > 0 && DebitSupplies(ArenaTx(run_.arena_index, "loan"), take, "loan") != TxResult::Applied) {
+        EmitError("collect_loan", Status::Error(ErrorCode::InsufficientFunds, "the loan's " + std::to_string(take) + " Naira could not be taken"));
+        return;
+    }
+    run_.loan.due = 0;
+    run_.loan.arenas = 0;
+    // Unpaid: the lender's men break into the next arenas that can have a big one (none when this run has no break-ins).
+    const EconomyConfig::BreakIns& cfg = content_->economy().break_ins;
+    if (!paid && break_ins_ && cfg.enabled) run_.loan_collectors += loan.break_ins;
+    StopRequest r;
+    r.kind = "notice";
+    r.text = paid ? loan.paid : loan.unpaid;
+    if (!r.text.empty()) run_.stop_requests.push_back(std::move(r));
+    Event e = MakeEvent(EventType::PerkTriggered);
+    e.Add("source", "stop").Add("trigger", paid ? "loan_paid" : "loan_unpaid").Add("lender", loan.lender).Add("due", loan.due)
+        .Add("taken", take).Add("balance", run_.supplies.balance()).Add("collectors", run_.loan_collectors).Add("arena", run_.arena_index);
+    Emit(std::move(e));
 }
 
 void RunController::ForceBreakIn(RunMapNode& node, int arena) {

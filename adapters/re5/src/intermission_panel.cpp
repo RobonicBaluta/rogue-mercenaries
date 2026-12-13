@@ -1199,7 +1199,19 @@ void DrawRunMap(const Canvas& c, const Layout& panel, const View& v, const ViewR
         c.Icon("crown", x, mid - 7.0f, 14.0f, IM_COL32(255, 180, 160, 255));
         x += 19.0f;
         c.Line("BOSS", {x, l.legend.top, x + c.Width("BOSS", small) + 1.0f, l.legend.bottom}, small, kMuted);
-        if (!v.map.note.empty()) c.Line(v.map.note, l.legend, small, kMuted, true);
+        x += c.Width("BOSS", small) + 18.0f;
+        // A loan's tag (Irving's Loan) right-aligned, the note before it when both fit after the legend; the tag alone when not.
+        float right = l.legend.right;
+        if (!v.map.debt.empty()) {
+            const float w = c.Width(v.map.debt, small) + 16.0f;
+            const Rect tag{std::max(x, right - w), l.legend.top + 1.0f, right, l.legend.bottom - 1.0f};
+            c.Slab(tag, kTier[0], kChipSlant);  // the rust of the boss crown's arenas
+            c.Centred(v.map.debt, tag, small, kPaper);
+            right = tag.left - 10.0f;
+        }
+        if (!v.map.note.empty() && (v.map.debt.empty() || right - c.Width(v.map.note, small) >= x)) {
+            c.Line(v.map.note, {l.legend.left, l.legend.top, right, l.legend.bottom}, small, kMuted, true);
+        }
     }
     // Which layer holds the choices, for the numbers' row.
     int choiceLayer = -1;

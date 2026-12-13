@@ -499,6 +499,11 @@ struct RunState {
     bool stop_won = true;
     int stop_serial = 0;  // counts the choices made (a new reveal)
     std::vector<StopRequest> stop_requests;
+    // A stop's loan (Irving's Loan, StopLoan): its terms while it is owed (`loan.due` > 0), `loan.arenas` counting down the
+    // arenas cleared since it was taken; the shop after the last of them takes it. Unpaid: `loan.due` 0 and
+    // `loan_collectors` the arenas the lender's men still break into (`loan.lender`'s).
+    StopLoan loan;
+    int loan_collectors = 0;
 
     std::vector<KillRecord> kill_records;
     StringMap<int> weapon_hits;  // hits per weapon instance this run (Chain Lightning's every N-th)

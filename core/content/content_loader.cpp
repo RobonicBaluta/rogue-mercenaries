@@ -2158,7 +2158,7 @@ void ParseStopOutcome(const Diag& d, const json& obj, StopOutcome& o) {
     }
     CheckKeys(d, obj, {"text", "naira", "credits", "heal", "hurt", "items", "ammo_all", "ammo_in_hand", "perk", "perk_rarity", "perk_offer",
                        "curse", "reward", "reward_choices", "next_reward_choices", "gun", "gun_element", "named_gun", "refine",
-                       "element_pick", "reroll_tokens", "next", "remember"});
+                       "element_pick", "reroll_tokens", "next", "loan", "remember"});
     GetString(d, obj, "text", o.text, false);
     if (GetInt(d, obj, "naira", o.naira, false) && o.naira < 0) d.Error("field 'naira' must be >= 0 (a cost is the choice's cost_naira)");
     if (GetInt(d, obj, "credits", o.credits, false) && o.credits < 0) d.Error("field 'credits' must be >= 0");
@@ -2186,6 +2186,26 @@ void ParseStopOutcome(const Diag& d, const json& obj, StopOutcome& o) {
     if (const json* next = Get(obj, "next")) {
         if (!next->is_object()) d.Error("field 'next' must be an object");
         else ParseStopMods(d.Sub(".next"), *next, o.next);
+    }
+    // A loan (Irving's Loan): the outcome's `naira` lent now, `due` back after `arenas` arenas, the lender's men breaking into
+    // `break_ins` arenas when it can't be paid.
+    if (const json* loan = Get(obj, "loan")) {
+        const Diag ld = d.Sub(".loan");
+        if (!loan->is_object()) {
+            ld.Error("must be an object");
+        } else {
+            CheckKeys(ld, *loan, {"due", "arenas", "break_ins", "lender", "paid", "unpaid", "coming"});
+            if (GetInt(ld, *loan, "due", o.loan.due, true) && o.loan.due <= 0) ld.Error("field 'due' must be > 0");
+            GetIntRange(ld, *loan, "arenas", o.loan.arenas, true, 1, 12);
+            GetIntRange(ld, *loan, "break_ins", o.loan.break_ins, false, 0, 6);
+            GetString(ld, *loan, "lender", o.loan.lender, true);
+            GetString(ld, *loan, "paid", o.loan.paid, true);
+            GetString(ld, *loan, "unpaid", o.loan.unpaid, true);
+            GetString(ld, *loan, "coming", o.loan.coming, o.loan.break_ins > 0);
+            if (o.naira <= 0) ld.Error("a loan lends the outcome's 'naira' (> 0)");
+            if (o.loan.due > 0 && o.loan.due < o.naira) ld.Error("field 'due' must be at least the Naira lent");
+            if (!o.next.fight.empty()) ld.Error("a loan goes with no fight (its arenas count from the next one)");
+        }
     }
 }
 
@@ -2290,12 +2310,13 @@ void ParseStops(const Diag& file, const json& doc, StopsConfig& out) {
         StopDef s;
         if (!ReadId(file, e, s.id)) continue;
         const Diag d = file.Sub(": stop " + Q(s.id));
-        CheckKeys(d, e, {"id", "kind", "title", "scene", "weight", "after_bosses", "choices"});
+        CheckKeys(d, e, {"id", "kind", "title", "scene", "weight", "after_bosses", "arenas_after", "choices"});
         GetString(d, e, "kind", s.kind, true);
         GetString(d, e, "title", s.title, true);
         GetString(d, e, "scene", s.scene, true);
         if (GetNumber(d, e, "weight", s.weight, false)) CheckRange(d, "weight", s.weight, 0.0, 100.0, true);
         GetIntRange(d, e, "after_bosses", s.after_bosses, false, 0, 3);
+        GetIntRange(d, e, "arenas_after", s.arenas_after, false, 0, 12);
         const json* choices = Get(e, "choices");
         if (choices == nullptr || !choices->is_array() || choices->empty() || choices->size() > 3) {
             d.Error("field 'choices' must list one to three choices");

@@ -361,6 +361,9 @@ struct RunMap {
     std::vector<std::vector<MapNode>> layers;
     int votes[2] = {-1, -1};  // split screen: the item each player has voted for (-1: not yet)
     std::string note;  // a line under the map ("Bosses at arenas 4 and 8")
+    // A stop's loan on the map's top line, in rust before the note (Irving's Loan, the workshop's "On the run map" tag):
+    // "IRVING WANTS ₦15K IN 3 ARENAS", then "IRVINGS MEN BREAK INTO THE NEXT 2 ARENAS". Empty: none.
+    std::string debt;
 };
 
 // The MUSIC screen (the user, 2026-12-08: "it has to be the album covers and a selector of what albums are gonna be playing";

@@ -1,5 +1,5 @@
 {
-  "_comment": "The \"?\" stops (rm/stops.h; research/run-stops-design.md, the user's Run Events Workshop answers of 2026-12-02). A stop takes an arena's place in its layer: about one in four layers has one (layer_chance, never two in a row: min_gap), never the first layer or a boss's. Each stop is three choices: label, odds in words with a chance (win at chance, else lose), cost_naira paid on choosing, needs_item a game item handed over; win/lose/fight_win outcomes: naira, credits, heal and hurt (fractions of max health), items ([game item, count]), ammo_all, ammo_in_hand, perk (a run-only perk's id or random with perk_rarity), perk_offer (a pick of that many run-only perks), curse (an id or random, from curses), reward (a pick of at least a rarity, or bump), next_reward_choices, gun (a rarity or shop+1), gun_element, named_gun, refine, element_pick, reroll_tokens, remember (a flag a boss's gift reads), next (the next arena: enemy_mult, kill_naira_mult, reward_mult, break_in_start, easier, partner, supply_drop, a contract, or a fight on the stop's own map: ambush with time_limit, champion). Game items: 262 hand grenade, 263 incendiary, 772 first aid spray, 773 green herb, 774 red herb, 777 mixed herb. Labels use letters, digits and , . - only (the game's menu font).",
+  "_comment": "The \"?\" stops (rm/stops.h; research/run-stops-design.md, the user's Run Events Workshop answers of 2026-12-02). A stop takes an arena's place in its layer: about one in four layers has one (layer_chance, never two in a row: min_gap), never the first layer or a boss's. Each stop is three choices: label, odds in words with a chance (win at chance, else lose), cost_naira paid on choosing, needs_item a game item handed over; win/lose/fight_win outcomes: naira, credits, heal and hurt (fractions of max health), items ([game item, count]), ammo_all, ammo_in_hand, perk (a run-only perk's id or random with perk_rarity), perk_offer (a pick of that many run-only perks), curse (an id or random, from curses), reward (a pick of at least a rarity, or bump), next_reward_choices, gun (a rarity or shop+1), gun_element, named_gun, refine, element_pick, reroll_tokens, remember (a flag a boss's gift reads), loan (Irving's Loan: the outcome's naira lent, due back after arenas cleared, taken by the shop after the last of them; unpaid, every Naira goes and the lender's men break into the next break_ins arenas: lender, paid, unpaid and coming lines), next (the next arena: enemy_mult, kill_naira_mult, reward_mult, break_in_start, easier, partner, supply_drop, a contract, or a fight on the stop's own map: ambush with time_limit, champion). Game items: 262 hand grenade, 263 incendiary, 772 first aid spray, 773 green herb, 774 red herb, 777 mixed herb. Labels use letters, digits and , . - only (the game's menu font).",
   "schema_version": 1,
   "enabled": true,
   "layer_chance": 0.25,
@@ -179,6 +179,27 @@
                  "text": "Survive 30 seconds. Each Reaper you kill pays about 750."},
          "fight_win": {"naira": 6000, "text": "Half a dream, half the pay. 6,000 Naira."}},
         {"label": "Wake up", "win": {"text": "You shake it off. Nothing happens."}}
+      ]
+    },
+    {
+      "id": "irving", "kind": "DEAL", "title": "Irving's Loan", "arenas_after": 3,
+      "scene": "Ricardo Irving holds out a fat envelope. 10,000 Naira now, 15,000 back in three arenas. He does not say what happens if you cannot pay.",
+      "choices": [
+        {"label": "Take it all - 10,000 now, 15,000 due in three arenas",
+         "win": {"naira": 10000,
+                 "loan": {"due": 15000, "arenas": 3, "break_ins": 2, "lender": "Irving",
+                          "paid": "Irving's man takes the 15,000 Naira you owe before you shop. You are square.",
+                          "unpaid": "You cannot pay the 15,000. Irving's men take every Naira you have, and they will come for you in the next two arenas.",
+                          "coming": "Irving's men have come to collect."},
+                 "text": "10,000 Naira. The shop after your third arena pays him back 15,000."}},
+        {"label": "Take half - 5,000 now, 7,500 due in three arenas",
+         "win": {"naira": 5000,
+                 "loan": {"due": 7500, "arenas": 3, "break_ins": 2, "lender": "Irving",
+                          "paid": "Irving's man takes the 7,500 Naira you owe before you shop. You are square.",
+                          "unpaid": "You cannot pay the 7,500. Irving's men take every Naira you have, and they will come for you in the next two arenas.",
+                          "coming": "Irving's men have come to collect."},
+                 "text": "5,000 Naira. The shop after your third arena pays him back 7,500."}},
+        {"label": "Refuse", "win": {"text": "He shrugs and pockets the envelope."}}
       ]
     }
   ]

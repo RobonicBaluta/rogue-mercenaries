@@ -267,7 +267,25 @@ json StopModsToJson(const StopArenaMods& m) {
             {"contract", m.contract}, {"contract_target", m.contract_target}, {"contract_naira", m.contract_naira},
             {"contract_reward", m.contract_reward}, {"contract_deposit", m.contract_deposit}, {"fight", m.fight}, {"time_limit", Fin(m.time_limit)},
             {"fight_stop", m.fight_stop}, {"fight_choice", m.fight_choice}, {"swarm_class", m.swarm_class},
-            {"swarm_alive", m.swarm_alive}, {"map", m.map}};
+            {"swarm_alive", m.swarm_alive}, {"map", m.map}, {"collectors", m.collectors}};
+}
+
+// A stop's loan (rm/stops.h StopLoan): owed, or its collectors still to come.
+json LoanToJson(const StopLoan& l) {
+    return {{"due", l.due}, {"arenas", l.arenas}, {"break_ins", l.break_ins}, {"lender", l.lender}, {"paid", l.paid},
+            {"unpaid", l.unpaid}, {"coming", l.coming}};
+}
+
+StopLoan LoanFromJson(const json& j) {
+    StopLoan l;
+    l.due = std::max<std::int64_t>(0, Get(j, "due", std::int64_t{0}));
+    l.arenas = std::max(0, Get(j, "arenas", 0));
+    l.break_ins = std::max(0, Get(j, "break_ins", 0));
+    l.lender = Get(j, "lender", std::string());
+    l.paid = Get(j, "paid", std::string());
+    l.unpaid = Get(j, "unpaid", std::string());
+    l.coming = Get(j, "coming", std::string());
+    return l;
 }
 
 StopArenaMods StopModsFromJson(const json& j) {
@@ -296,6 +314,7 @@ StopArenaMods StopModsFromJson(const json& j) {
     m.swarm_class = Get(j, "swarm_class", std::string());
     m.swarm_alive = Get(j, "swarm_alive", 0);
     m.map = Get(j, "map", -1);
+    m.collectors = Get(j, "collectors", std::string());
     return m;
 }
 
@@ -590,6 +609,10 @@ std::string SerializeRunResume(const RunState& run) {
     j["stop_next"] = StopModsToJson(run.stop_next);
     j["stop_flags"] = std::vector<std::string>(run.stop_flags.begin(), run.stop_flags.end());
     j["next_reward_choices"] = run.next_reward_choices;
+    if (!run.loan.lender.empty() || run.loan.Any() || run.loan_collectors > 0) {  // its lines after it too (the collectors' arena)
+        j["loan"] = LoanToJson(run.loan);
+        j["loan_collectors"] = run.loan_collectors;
+    }
     return j.dump();
 }
 
@@ -699,6 +722,8 @@ Status ParseRunResume(std::string_view text, RunState& out) {
         r.stop_next = StopModsFromJson(Get(j, "stop_next", json::object()));
         for (const std::string& f : Get(j, "stop_flags", std::vector<std::string>{})) r.stop_flags.insert(f);
         r.next_reward_choices = Get(j, "next_reward_choices", 0);
+        r.loan = LoanFromJson(Get(j, "loan", json::object()));
+        r.loan_collectors = std::max(0, Get(j, "loan_collectors", 0));
         out = std::move(r);
     } catch (const json::exception& e) {
         return Status::Error(ErrorCode::ParseError, std::string("resume point: ") + e.what());
