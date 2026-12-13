@@ -505,7 +505,8 @@ TEST_CASE("albums: the shipped catalogue is the one set on Rogue Desk", "[music]
     std::string error;
     const Catalog c = ParseCatalog(nlohmann::json::parse(rm::test::ReadText(rm::test::ConfigDir() / "music.json")), &error);
     CHECK(error.empty());
-    REQUIRE(c.albums.size() == 4);
+    // 2026-12-13 on the desk's Albums view: Resident Evil Code: Veronica X, twelve songs at 350 Credits (0.3.8b).
+    REQUIRE(c.albums.size() == 5);
     struct Want {
         const char* id;
         const char* title;
@@ -518,8 +519,9 @@ TEST_CASE("albums: the shipped catalogue is the one set on Rogue Desk", "[music]
     const Want want[] = {{"goin-rogue", "Goin' Rogue", "Stanley Cooper", 150, 10},
                          {"resident-evil-3-nemesis", "Resident Evil 3: Nemesis", "Saori Maeda, Masami Ueda", 250, 9},
                          {"resident-evil", "Resident Evil", "Masami Ueda", 150, 8},
-                         {"resident-evil-2", "Resident Evil 2", "Shusaku Uchiyama, Masami Ueda, Shun Nishigaki", 250, 8}};
-    for (std::size_t i = 0; i < 4; ++i) {
+                         {"resident-evil-2", "Resident Evil 2", "Shusaku Uchiyama, Masami Ueda, Shun Nishigaki", 250, 8},
+                         {"resident-evil-code-veronica", "Resident Evil Code: Veronica X", "Takeshi Miura, Hijiri Anze, Sanae Kasahara", 350, 12}};
+    for (std::size_t i = 0; i < 5; ++i) {
         const Album& a = c.albums[i];
         INFO(want[i].id);
         CHECK(a.id == want[i].id);
@@ -599,6 +601,23 @@ TEST_CASE("albums: the shipped catalogue is the one set on Rogue Desk", "[music]
     CHECK(std::find(t.arena.begin(), t.arena.end(), ada) == t.arena.end());
     const Pools ta = pools("resident-evil-2", {"ada"});
     CHECK(std::find(ta.arena.begin(), ta.arena.end(), ada) != ta.arena.end());
+
+    // Resident Evil Code: Veronica X (2026-12-13): The Opening plays in Claire's runs, Awesome Powers in Wesker's.
+    const char* cv = "resident-evil-code-veronica";
+    const Pools v = pools(cv);
+    CHECK(v.arena == Keys{key(cv, "here-comes-the-knight"), key(cv, "through-the-scope"), key(cv, "a-state-of-emergency"), key(cv, "death-siege")});
+    CHECK(v.boss == Keys{key(cv, "the-theme-of-tyrant-3-ver-b"), key(cv, "the-theme-of-nosferatu"), key(cv, "the-theme-of-alexia-type-2")});
+    CHECK(v.menu == Keys{key(cv, "piano-roll"), key(cv, "prologue")});
+    CHECK(v.shop == Keys{key(cv, "a-moment-of-relief")});
+    const std::string opening = key(cv, "the-opening-claire-version");
+    const std::string powers = key(cv, "awesome-powers");
+    CHECK(std::find(v.arena.begin(), v.arena.end(), opening) == v.arena.end());
+    CHECK(std::find(v.arena.begin(), v.arena.end(), powers) == v.arena.end());
+    const Pools vc = pools(cv, {"claire"});
+    CHECK(std::find(vc.arena.begin(), vc.arena.end(), opening) != vc.arena.end());
+    CHECK(std::find(vc.arena.begin(), vc.arena.end(), powers) == vc.arena.end());
+    const Pools vw = pools(cv, {"wesker"});
+    CHECK(std::find(vw.arena.begin(), vw.arena.end(), powers) != vw.arena.end());
 
     // Every shipped song plays somewhere: in a place, or in its character's runs.
     for (const Album& a : c.albums) {

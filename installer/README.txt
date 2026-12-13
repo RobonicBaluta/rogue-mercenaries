@@ -1031,6 +1031,29 @@ ONLINE LEADERBOARDS
     - New in 0.3.8a: split screen's CHARACTERS screen: either player's B leaves it, and
       with only one controller it moves both players in turn (X switches), so a lone pad
       is never stuck as player 2.
+    - New in 0.3.8b: the ACHIEVEMENTS screen is squares four across, a medal and its
+      name in each, with the focused one's card at the right: CAREER's five tiers, each
+      character's mastery, what it gives, when you earned it and how rare it is. Nothing
+      runs past its box at any MENU TEXT size. STATISTICS gives achievements a row of
+      their own and keeps three rows after a run; a long description on the SHOP's tabs
+      pages with LT/RT.
+    - New in 0.3.8b: three new "?" stops. Irving's Loan: 10,000 Naira now (or 5,000),
+      15,000 (or 7,500) taken at the shop three arenas later; short of it, he takes
+      every Naira and his men break into your next two arenas. The Quartermaster's Bet:
+      no ammo drops in the next arena and every round you keep pays 40 Naira at its
+      clear (100 with no herbs either). Wesker's Test: the next arena with your guns put
+      away, the knife and a flash grenade every 15 s, for a new perk, Wesker's Approval
+      (a melee kill reloads the gun in your hands); or handguns only for 8,000 Naira.
+      Not online.
+    - New in 0.3.8b: your character taunts as an arena is won, then the stage clear
+      opens and its tally counts up. Ended from the RUN card, the screen opens at once
+      as before.
+    - New in 0.3.8b: a gun finish (the Gold M92F) that did not show on the gun on some
+      PCs is loaded by the mod when the game has not, a few seconds into the arena.
+    - New in 0.3.8b: a new album, Resident Evil Code: Veronica X (12 songs, 350 Credits
+      in the SHOP's MUSIC tab): arena, boss, shop and menu songs, The Opening in
+      Claire's runs and Awesome Powers in Wesker's. Sherry's Monitor portrait is a new
+      cut.
     - New in 0.3.6b: Ammo Belt really makes every ammo stack half again as high: handgun
       75, machine gun 225, shotgun and rifle 45, magnum and grenade rounds 18. It aimed
       below the game's own stacks and changed nothing; the other perks and skins that

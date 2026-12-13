@@ -395,6 +395,128 @@
         }
       ],
       "cover_from": "drop"
+    },
+    {
+      "id": "resident-evil-code-veronica",
+      "title": "Resident Evil Code: Veronica X",
+      "composer": "Takeshi Miura, Hijiri Anze, Sanae Kasahara",
+      "folder": "Resident Evil Code Veronica",
+      "cover": "cover.png",
+      "cover_source": "core/music/Resident Evil Code Veronica/cover.jpg",
+      "color": "#9E5931",
+      "price": 350,
+      "public": true,
+      "tracks": [
+        {
+          "id": "the-opening-claire-version",
+          "title": "The Opening Claire Version",
+          "source": "core/music/Resident Evil Code Veronica/The Opening Claire Version.mp3",
+          "plays": [
+            "character:claire"
+          ],
+          "plays_from": "desk"
+        },
+        {
+          "id": "awesome-powers",
+          "title": "Awesome Powers",
+          "source": "core/music/Resident Evil Code Veronica/Awesome Powers.mp3",
+          "plays": [
+            "character:wesker"
+          ],
+          "plays_from": "desk"
+        },
+        {
+          "id": "the-theme-of-tyrant-3-ver-b",
+          "title": "The Theme Of Tyrant 3 Ver. B",
+          "source": "core/music/Resident Evil Code Veronica/The Theme of Tyrant 3 Ver. B.mp3",
+          "plays": [
+            "boss"
+          ],
+          "plays_from": "desk"
+        },
+        {
+          "id": "the-theme-of-nosferatu",
+          "title": "The Theme Of Nosferatu",
+          "source": "core/music/Resident Evil Code Veronica/The Theme of Nosferatu.mp3",
+          "plays": [
+            "boss"
+          ],
+          "plays_from": "desk"
+        },
+        {
+          "id": "the-theme-of-alexia-type-2",
+          "title": "The Theme Of Alexia Type 2",
+          "source": "core/music/Resident Evil Code Veronica/The Theme of Alexia Type 2.mp3",
+          "plays": [
+            "boss"
+          ],
+          "plays_from": "desk"
+        },
+        {
+          "id": "here-comes-the-knight",
+          "title": "Here Comes The Knight",
+          "source": "core/music/Resident Evil Code Veronica/Here Comes the Knight.mp3",
+          "plays": [
+            "arena"
+          ],
+          "plays_from": "desk"
+        },
+        {
+          "id": "through-the-scope",
+          "title": "Through The Scope",
+          "source": "core/music/Resident Evil Code Veronica/Through the Scope.mp3",
+          "plays": [
+            "arena"
+          ],
+          "plays_from": "desk"
+        },
+        {
+          "id": "a-state-of-emergency",
+          "title": "A State Of Emergency",
+          "source": "core/music/Resident Evil Code Veronica/A State of Emergency.mp3",
+          "plays": [
+            "arena"
+          ],
+          "plays_from": "desk"
+        },
+        {
+          "id": "death-siege",
+          "title": "Death Siege",
+          "source": "core/music/Resident Evil Code Veronica/Death Siege.mp3",
+          "plays": [
+            "arena"
+          ],
+          "plays_from": "desk"
+        },
+        {
+          "id": "a-moment-of-relief",
+          "title": "A Moment of Relief",
+          "source": "core/music/Resident Evil Code Veronica/A Moment of Relief.mp3",
+          "plays": [
+            "shop"
+          ],
+          "plays_from": "desk"
+        },
+        {
+          "id": "piano-roll",
+          "title": "Piano Roll",
+          "source": "core/music/Resident Evil Code Veronica/Piano Roll.m4a",
+          "plays": [
+            "menu"
+          ],
+          "plays_from": "desk"
+        },
+        {
+          "id": "prologue",
+          "title": "Prologue",
+          "source": "core/music/Resident Evil Code Veronica/Prologue.m4a",
+          "plays": [
+            "menu"
+          ],
+          "plays_from": "desk"
+        }
+      ],
+      "cover_from": "drop"
     }
   ]
 }

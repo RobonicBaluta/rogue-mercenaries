@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-13T14:21:32+01:00",
+ "updated": "2026-12-13T15:36:33+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -6240,7 +6240,7 @@
    "rank": 34,
    "stage": "testing",
    "created": "2026-12-10T12:16:22+01:00",
-   "updated": "2026-12-13T11:11:17+01:00",
+   "updated": "2026-12-13T15:36:32+01:00",
    "history": [
     {
      "at": "2026-12-10T12:16:22+01:00",
@@ -6284,9 +6284,16 @@
      "stage": "testing",
      "text": "Irving's Loan is the 17th \"?\" stop: Take it all (+10,000 now, 15,000 due in three arenas), Take half (+5,000, 7,500 due) or Refuse. The shop after the third arena takes it before you buy; if you can't pay, your Naira goes to 0 and his men break into the next two arenas. The debt shows on the run map's top line and in the shop's descriptions. He only comes when three sure arenas follow before the run's last, so Long or Marathon runs; solo only. On this PC: test DLL A7AD5E99 with a TEST stops.json (a \"?\" on every other layer, Irving weighted 100), so the first \"?\" is almost always him.",
      "commit": "e1a3ae9"
+    },
+    {
+     "at": "2026-12-13T15:36:32+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.8b",
+     "version": "0.3.8b"
     }
    ],
-   "progress": "Irving's Loan is the 17th \"?\" stop: Take it all (+10,000 now, 15,000 due in three arenas), Take half (+5,000, 7,500 due) or Refuse. The shop after the third arena takes it before you buy; if you can't pay, your Naira goes to 0 and his men break into the next two arenas. The debt shows on the run map's top line and in the shop's descriptions. He only comes when three sure arenas follow before the run's last, so Long or Marathon runs; solo only. On this PC: test DLL A7AD5E99 with a TEST stops.json (a \"?\" on every other layer, Irving weighted 100), so the first \"?\" is almost always him.",
+   "progress": "In 0.3.8b",
    "decisions": [
     "Take it all: +10,000 now, 15,000 due in three arenas",
     "Take half: +5,000 now, 7,500 due",
@@ -6318,7 +6325,8 @@
    ],
    "commits": [
     "e1a3ae9"
-   ]
+   ],
+   "version": "0.3.8b"
   },
   {
    "id": "stop-the-quartermaster-s-bet",
@@ -6330,7 +6338,7 @@
    "rank": 35,
    "stage": "testing",
    "created": "2026-12-10T12:16:22+01:00",
-   "updated": "2026-12-13T11:50:29+01:00",
+   "updated": "2026-12-13T15:36:32+01:00",
    "history": [
     {
      "at": "2026-12-10T12:16:22+01:00",
@@ -6374,9 +6382,16 @@
      "stage": "testing",
      "text": "Built, landed (4d27b74) and installed as test DLL 17C106D0 on this PC. The 18th '?' stop (after Irving's Loan): Take the bet = no ammo drops in the next arena, 40 Naira for every round still in your guns and bag at the clear; Double or nothing = no ammo and no herbs, 100 a round; Not today = nothing. During the bet nothing gives ammo (kills, crates, barrels, chests, supply crates, Scavenger); your own discards still land; a gun that never runs out doesn't count; END THIS ARENA pays nothing; never online. A TEST stops.json is installed (a '?' on every layer it can, Irving's Loan and the bet fav",
      "commit": "4d27b74"
+    },
+    {
+     "at": "2026-12-13T15:36:32+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.8b",
+     "version": "0.3.8b"
     }
    ],
-   "progress": "Built, landed (4d27b74) and installed as test DLL 17C106D0 on this PC. The 18th '?' stop (after Irving's Loan): Take the bet = no ammo drops in the next arena, 40 Naira for every round still in your guns and bag at the clear; Double or nothing = no ammo and no herbs, 100 a round; Not today = nothing. During the bet nothing gives ammo (kills, crates, barrels, chests, supply crates, Scavenger); your own discards still land; a gun that never runs out doesn't count; END THIS ARENA pays nothing; never online. A TEST stops.json is installed (a '?' on every layer it can, Irving's Loan and the bet fav",
+   "progress": "In 0.3.8b",
    "decisions": [
     "Take the bet: no ammo drops next arena, every round you keep pays 40",
     "Double or nothing: no ammo and no herbs, every round pays 100",
@@ -6412,7 +6427,8 @@
    ],
    "commits": [
     "4d27b74"
-   ]
+   ],
+   "version": "0.3.8b"
   },
   {
    "id": "stop-wesker-s-test",
@@ -6424,7 +6440,7 @@
    "rank": 36,
    "stage": "testing",
    "created": "2026-12-10T12:16:22+01:00",
-   "updated": "2026-12-13T12:03:36+01:00",
+   "updated": "2026-12-13T15:36:32+01:00",
    "history": [
     {
      "at": "2026-12-10T12:16:22+01:00",
@@ -6474,9 +6490,16 @@
      "stage": "testing",
      "text": "Wesker's Test is the 19th \"?\" stop, shown over the Ship Deck picture. Prove him wrong: your guns are put away for the next arena (a boss's too). You keep the knife and get a flash grenade at the start, then another every 15 s while you hold fewer than 5. The HUD card reads WESKERS TEST with the next flash's clock. Clear it and every gun comes back to its cell with its rounds and level, the stage end says WESKERS TEST PASSED, and you get Wesker's Approval, a new run-only perk: a melee kill fills the gun in your hands. It is never drawn anywhere else. Handguns only: no shotguns, rifles or magnum",
      "commit": "b8cb21a"
+    },
+    {
+     "at": "2026-12-13T15:36:32+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.8b",
+     "version": "0.3.8b"
     }
    ],
-   "progress": "Wesker's Test is the 19th \"?\" stop, shown over the Ship Deck picture. Prove him wrong: your guns are put away for the next arena (a boss's too). You keep the knife and get a flash grenade at the start, then another every 15 s while you hold fewer than 5. The HUD card reads WESKERS TEST with the next flash's clock. Clear it and every gun comes back to its cell with its rounds and level, the stage end says WESKERS TEST PASSED, and you get Wesker's Approval, a new run-only perk: a melee kill fills the gun in your hands. It is never drawn anywhere else. Handguns only: no shotguns, rifles or magnum",
+   "progress": "In 0.3.8b",
    "decisions": [
     "Prove him wrong: guns put away for the next arena, knife and a flash grenade every 15 s; a new run-only perk, Wesker's Approval (a melee kill reloads the gun in your hands)",
     "Handguns only: no shotguns, rifles or magnums next arena; 8,000 Naira",
@@ -6518,7 +6541,8 @@
    ],
    "commits": [
     "b8cb21a"
-   ]
+   ],
+   "version": "0.3.8b"
   },
   {
    "id": "set-pieces-in-arenas",
@@ -7179,7 +7203,7 @@
    "rank": 41,
    "stage": "testing",
    "created": "2026-12-10T12:16:24+01:00",
-   "updated": "2026-12-13T11:10:01+01:00",
+   "updated": "2026-12-13T15:36:32+01:00",
    "history": [
     {
      "at": "2026-12-10T12:16:24+01:00",
@@ -7229,9 +7253,16 @@
      "stage": "testing",
      "text": "Moves on the real model: scripts/move_clip.py renders a looping clip of any motion on the character's own model in Blender (feet on the floor via the motions' leg IK; borrowed boss moves, chains, Uroboros Wesker's arm); Rogue Desk's Roadmap > Moves plays them (after the desk's restart, queued for when chats are quiet); clips stay in build/moves. Page with six clips: https://claude.ai/artifact/HqCTgfFwwuHpRpDnZpNhAP. Landed through the gate (39 of 39); no game change.",
      "commit": "ffc5cba"
+    },
+    {
+     "at": "2026-12-13T15:36:32+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.8b",
+     "version": "0.3.8b"
     }
    ],
-   "progress": "Moves on the real model: scripts/move_clip.py renders a looping clip of any motion on the character's own model in Blender (feet on the floor via the motions' leg IK; borrowed boss moves, chains, Uroboros Wesker's arm); Rogue Desk's Roadmap > Moves plays them (after the desk's restart, queued for when chats are quiet); clips stay in build/moves. Page with six clips: https://claude.ai/artifact/HqCTgfFwwuHpRpDnZpNhAP. Landed through the gate (39 of 39); no game change.",
+   "progress": "In 0.3.8b",
    "decisions": [
     "Rendered in Blender from your game files, posed frame by frame from the motion data; on the workshop pages and the desk; clips stay local"
    ],
@@ -7255,7 +7286,8 @@
    ],
    "commits": [
     "ffc5cba"
-   ]
+   ],
+   "version": "0.3.8b"
   },
   {
    "id": "a-loader-for-your-animation-edits",
@@ -7298,7 +7330,7 @@
    "rank": 43,
    "stage": "testing",
    "created": "2026-12-10T12:16:25+01:00",
-   "updated": "2026-12-13T10:25:09+01:00",
+   "updated": "2026-12-13T15:36:33+01:00",
    "history": [
     {
      "at": "2026-12-10T12:16:25+01:00",
@@ -7336,9 +7368,16 @@
      "stage": "testing",
      "text": "Your character plays the game's own taunt (L3 + R3) as the arena ends, then the stage clear screen opens and its tally counts up. The screen covers the arena and pauses it, so the taunt plays just before it (2-3 s; 5 s at most). During the taunt buttons and moving do nothing, the camera still turns, and nothing hurts you. Installed on this PC: test DLL C928C129 (0.3.8a + this; 0.3.8a's DLL backed up).",
      "commit": "c71fb43"
+    },
+    {
+     "at": "2026-12-13T15:36:33+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.8b",
+     "version": "0.3.8b"
     }
    ],
-   "progress": "Your character plays the game's own taunt (L3 + R3) as the arena ends, then the stage clear screen opens and its tally counts up. The screen covers the arena and pauses it, so the taunt plays just before it (2-3 s; 5 s at most). During the taunt buttons and moving do nothing, the camera still turns, and nothing hurts you. Installed on this PC: test DLL C928C129 (0.3.8a + this; 0.3.8a's DLL backed up).",
+   "progress": "In 0.3.8b",
    "decisions": [
     "The game's own taunt motion (R3 + L3) as the stage clear tally starts"
    ],
@@ -7372,7 +7411,8 @@
    ],
    "commits": [
     "c71fb43"
-   ]
+   ],
+   "version": "0.3.8b"
   },
   {
    "id": "crash-reader",
@@ -8051,7 +8091,7 @@
    "rank": 47,
    "stage": "testing",
    "created": "2026-12-11T09:33:26+01:00",
-   "updated": "2026-12-13T13:45:15+01:00",
+   "updated": "2026-12-13T15:36:32+01:00",
    "history": [
     {
      "at": "2026-12-11T09:33:26+01:00",
@@ -8164,9 +8204,16 @@
      "stage": "testing",
      "text": "Gold M92F not shown on desktop-rjc1qut: its archive was read with the stage but the painted model never showed up. Now the game looks for it, and if it is still missing 3 s into the arena it loads the finish's archive itself; the log says what the game held either way. Test DLL 401C0DEB on this PC and on desktop-rjc1qut (now 0.3.8a)",
      "commit": "42b2964"
+    },
+    {
+     "at": "2026-12-13T15:36:32+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.8b",
+     "version": "0.3.8b"
     }
    ],
-   "progress": "Gold M92F not shown on desktop-rjc1qut: its archive was read with the stage but the painted model never showed up. Now the game looks for it, and if it is still missing 3 s into the arena it loads the finish's archive itself; the log says what the game held either way. Test DLL 401C0DEB on this PC and on desktop-rjc1qut (now 0.3.8a)",
+   "progress": "In 0.3.8b",
    "workshop": {
     "url": "https://claude.ai/artifact/J4p9zLjrKtm5DHpriR4p6h",
     "title": "Season Shop Rework"
@@ -8203,7 +8250,7 @@
     "b85b385",
     "42b2964"
    ],
-   "version": "0.3.8"
+   "version": "0.3.8b"
   },
   {
    "id": "achievements-2",
@@ -8879,9 +8926,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 54,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-13T13:55:20+01:00",
-   "updated": "2026-12-13T14:21:32+01:00",
+   "updated": "2026-12-13T15:36:31+01:00",
    "history": [
     {
      "at": "2026-12-13T13:55:20+01:00",
@@ -8912,9 +8959,23 @@
      "by": "claude",
      "stage": "building",
      "text": "Reading the menu code: tiles with a square-by-square cursor, the card panel, STATISTICS' row"
+    },
+    {
+     "at": "2026-12-13T15:24:37+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Built as you picked: ACHIEVEMENTS is squares four across with a card on the right (CAREER's tier ladder, CHARACTERS' mastery checklist, what it gives, earned date, rarity, pinned); STATISTICS gives ACHIEVEMENTS its own row and keeps three rows after a run. A second read caught two things, both fixed and tested: a long '?' stop scene would have lost its last lines, and STATISTICS went to four rows with LAST RUN (numbers 15 px). Nothing goes online: these are menu screens each PC draws for itself. Test DLL 811C00DC on this PC and desktop-rjc1qut.",
+     "commit": "0fcc4f9"
+    },
+    {
+     "at": "2026-12-13T15:36:31+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.8b",
+     "version": "0.3.8b"
     }
    ],
-   "progress": "Reading the menu code: tiles with a square-by-square cursor, the card panel, STATISTICS' row",
+   "progress": "In 0.3.8b",
    "workshop": {
     "url": "https://claude.ai/artifact/4U4p4AMHJPQt65AgzTQmqG",
     "title": "Achievements that fit"
@@ -8927,7 +8988,43 @@
     "STATISTICS: ACHIEVEMENTS gets its own row across; pinned ones as medal + name, the title in its lettering",
     "Quick picks now: secrets' hint on the tile, dates as 10 Dec; later: open on the nearest, counts on tabs, try-on in the panel",
     "Always: the bust space only on CHARACTERS/UNLOCKS, text never over the medal, LT/RT page, name once, button words out, 'the unlocked package earns none' once in the header"
-   ]
+   ],
+   "checks": [
+    {
+     "text": "MENU TEXT 2, Rogue menu > ACHIEVEMENTS: squares four across, three down, each a medal (a bust on CHARACTERS/UNLOCKS) with its name on one line and diamonds, a bar and a count under it; no text past a square; SECRETS' squares say ??? with their hint",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "D-pad moves square by square inside the tab, LB/RB change tabs, past row three the list scrolls (gold bar at the right); mouse wheel scrolls and a click picks a square",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "The card on the right: medal, name, 'TIER III OF V · NEXT: IV, GOLD' in metal colours, goal, bar and count; CAREER's five TIERS lines (the next outlined in gold, ticks on earned); CHARACTERS' MASTERY checklist with 'ALL FIVE: THE TITLE X MASTER'; nothing over the medal, nothing cut",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Card foot line like 'EARNED 10 DEC · 4% · PINNED'; footer prompts A Pin/Unpin (earned only) and Y Wear/Take off, no button words in the text; header says 'THE UNLOCKED PACKAGE EARNS NONE' once on the unlocked package",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "STATISTICS: ACHIEVEMENTS a row of its own at the bottom, pinned ones as a medal with the name under it, the title worn in its metal; after a run (LAST RUN shown) still three rows with big numbers",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Also at MENU TEXT 0: the same screens fit; a long description on the SHOP's tabs pages with LT/RT",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "0fcc4f9"
+   ],
+   "version": "0.3.8b"
   }
  ],
  "workshops": [
@@ -9404,6 +9501,75 @@
   }
  ],
  "packages": [
+  {
+   "version": "0.3.8b",
+   "since": "0.3.8a",
+   "base": "78d579c",
+   "head": "0fcc4f9",
+   "asked": "2026-12-13T15:34:39+01:00",
+   "state": "asked",
+   "items": {
+    "untested": [
+     "achievements-text-overflow-and-look-bad",
+     "seasonal-shop",
+     "stop-wesker-s-test",
+     "stop-the-quartermaster-s-bet",
+     "stop-irving-s-loan",
+     "moves-previewed-on-the-real-model",
+     "a-pose-at-the-stage-clear"
+    ],
+    "shipped": [],
+    "done": [],
+    "building": []
+   },
+   "bugs": [],
+   "skipped": [
+    "achievements-that-unlock-cosmetics-like",
+    "online-bosses",
+    "wilsonso-anim-list",
+    "media-for-patch",
+    "crash-reader",
+    "merge-gate-for-desk-chats",
+    "skills-for-claude",
+    "stops-online",
+    "ascension-levels-once-you-finish-uroboro",
+    "map-music",
+    "dedicated-button-in-menu-to-open-the-mus",
+    "wesker-supply-perk",
+    "smaller-improvements",
+    "online-browse-hosts",
+    "when-i-select-a-character-the-manu-crash",
+    "need-to-add-custom-soundtracks",
+    "shop-upgrade",
+    "check-some-item-prices",
+    "online-hunk-shown-as-chris-s-t-a-r-s-dro",
+    "online-more-enemies",
+    "online-work",
+    "browse-hosts-as-the-workshop-drew-it",
+    "ammo-when-you-run-dry-on-bosses",
+    "online-shop",
+    "achievements",
+    "online",
+    "make-a-workshop-on-the-next-improvements",
+    "stop-chela-s-dream",
+    "skills-for-every-character-workshop",
+    "co-op-the-rest-of-the-way",
+    "uroboros-wesker-gets-oomph",
+    "achievements-2",
+    "shop-rework",
+    "menu-music",
+    "re2-album"
+   ],
+   "files": [],
+   "lists": {
+    "testers": "dist/RogueMercenaries-0.3.8b-tests.txt",
+    "dev": "dist/RogueMercenaries-0.3.8b-tests-dev.md"
+   },
+   "testers": "**Rogue Mercenaries 0.3.8b: what to test**\nNew since 0.3.8a. Try what you can and say what you tried. Anything wrong goes in #bug-reports with your logs (/logs in Discord says how).\n\n**achievements text overflow and look bad**\n- MENU TEXT 2, Rogue menu > ACHIEVEMENTS: squares four across, three down, each a medal (a bust on CHARACTERS/UNLOCKS) with its name on one line and diamonds, a bar and a count under it; no text past a square; SECRETS' squares say ??? with their hint\n- D-pad moves square by square inside the tab, LB/RB change tabs, past row three the list scrolls (gold bar at the right); mouse wheel scrolls and a click picks a square\n- The card on the right: medal, name, 'TIER III OF V · NEXT: IV, GOLD' in metal colours, goal, bar and count; CAREER's five TIERS lines (the next outlined in gold, ticks on earned); CHARACTERS' MASTERY checklist with 'ALL FIVE: THE TITLE X MASTER'; nothing over the medal, nothing cut\n- Card foot line like 'EARNED 10 DEC · 4% · PINNED'; footer prompts A Pin/Unpin (earned only) and Y Wear/Take off, no button words in the text; header says 'THE UNLOCKED PACKAGE EARNS NONE' once on the unlocked package\n- STATISTICS: ACHIEVEMENTS a row of its own at the bottom, pinned ones as a medal with the name under it, the title worn in its metal; after a run (LAST RUN shown) still three rows with big numbers\n- Also at MENU TEXT 0: the same screens fit; a long description on the SHOP's tabs pages with LT/RT\n\n**seasonal shop**\n- desktop-rjc1qut: wear GOLD M92F, play Chris (or Sheva, Leon, Ada, HUNK, Claire, Excella), start a run: by about 3 s after arena 1's countdown the M92F in your hands is gold, and stays gold in arena 2\n\n**\"?\" stop: Wesker's Test**\n- Solo run, a \"?\" stop: WESKERS TEST over the Ship Deck picture, three rows: Prove him wrong, Handguns only, Hang up\n- Prove him wrong: the next arena starts with no guns and no hand grenades, only the knife and a flash grenade; the HUD card says WESKERS TEST, KNIFE AND FLASHES ONLY, NEXT FLASH 0:15, and a flash grenade comes every 15 s until you hold 5 (FLASH GRENADES FULL)\n- Clear that arena: your guns are back in their cells with their rounds and levels, the stage end has WESKERS TEST PASSED, and Wesker's Approval is in your run perks\n- With Wesker's Approval: fire a few shots, then kill an enemy with a melee move: the gun in your hands is full again, and your bag's ammo is the same\n- Another run: Handguns only: the next arena keeps only your handguns and grenades; clear it: +8,000 Naira, WESKERS TEST PASSED, every gun back\n- Prove him wrong, then END THIS ARENA from the RUN card: your guns come back and there's no perk\n\n**\"?\" stop: The Quartermaster's Bet**\n- Solo run: at a '?' showing THE QUARTERMASTERS BET pick Take the bet. In the next arena no kill, crate or barrel drops ammo (herbs and grenades still do); a THE BET card where the contract's goes says N ROUNDS KEPT, 40 A ROUND and the Naira, going down as you fire; at the clear a toast 'The bet: N rounds kept' and a THE BET line on the stage's end counting up N x 40\n- Double or nothing: no ammo and no herbs or sprays drop in that arena, its chests hold none either, and the clear pays 100 a round\n- Not today: the next arena is a normal one\n- During a bet: drop some ammo out of your grid, it still lands and you can pick it back up; run every gun dry before a boss: no supply crate comes\n- END THIS ARENA (RUN card) during a bet: the stage's end line says THE BET NO PAY\n\n**\"?\" stop: Irving's Loan**\n- Long or Marathon solo run, first \"?\": IRVINGS LOAN with two rows marked LOAN. Take it all: +10,000 Naira, and the run map's top line shows a rust tag IRVING WANTS ₦15K IN 3 ARENAS that counts down after each arena (a \"?\" doesn't count)\n- Keep 15,000 or more: after the third arena's reward the shop opens with \"Irvings man takes the 15,000 Naira you owe before you shop. You are square.\" and 15,000 less; the tag is gone\n- Another run: Take it all, then spend below 15,000 before that shop: the toast says you cannot pay, your Naira goes to 0, the map reads IRVINGS MEN BREAK INTO THE NEXT 2 ARENAS, and each of the next two arenas starts with \"Irvings men have come to collect.\" and a big one breaks in\n- Take half: +5,000 now, 7,500 taken at the third arena's shop. Refuse: \"He shrugs and pockets the envelope.\" and nothing changes\n\n**A pose at the stage clear**\n- Clear an arena in a normal run: as the last enemy falls your character taunts (the L3 + R3 move), then the stage clear screen opens and its tally counts up. In a boss arena: the boss's fall first, then the taunt\n- Aim or run as the arena ends: the gun comes down (or you stop), then the taunt. During it buttons and moving do nothing; the right stick and the mouse still turn the camera\n- A style stage's TIME UP: the taunt plays too, the enemies still standing do you no harm, and one coming within about 3 m opens the screen at once\n- END THIS ARENA from the RUN card: no taunt, the screen opens at once as before\n- Online, once the Deck or the other PC has this build too: each screen shows both characters taunting before the results open\n",
+   "dev": "# 0.3.8b: dev test list\n\nSince 0.3.8a (78d579c, 2026-12-13 09:39) up to 0fcc4f9: 20 commit(s), 4 changed and 0 new file(s) not committed. Written 2026-12-13 15:34 by the Rogue Desk.\n\n## Built, not tested (7)\n\n### achievements text overflow and look bad · `achievements-text-overflow-and-look-bad`\nCommits since 0.3.8a: 0fcc4f9. Claude's last word: Built as you picked: ACHIEVEMENTS is squares four across with a card on the right (CAREER's tier ladder, CHARACTERS' mastery checklist, what it gives, earned date, rarity, pinned); STATISTICS gives ACHIEVEMENTS its own row and keeps three rows after a run. A second read caught two things, both fixed and tested: a long '?' stop scene would have lost its last lines, and STATISTICS went to four rows…\n- [ ] MENU TEXT 2, Rogue menu > ACHIEVEMENTS: squares four across, three down, each a medal (a bust on CHARACTERS/UNLOCKS) with its name on one line and diamonds, a bar and a count under it; no text past a square; SECRETS' squares say ??? with their hint\n- [ ] D-pad moves square by square inside the tab, LB/RB change tabs, past row three the list scrolls (gold bar at the right); mouse wheel scrolls and a click picks a square\n- [ ] The card on the right: medal, name, 'TIER III OF V · NEXT: IV, GOLD' in metal colours, goal, bar and count; CAREER's five TIERS lines (the next outlined in gold, ticks on earned); CHARACTERS' MASTERY checklist with 'ALL FIVE: THE TITLE X MASTER'; nothing over the medal, nothing cut\n- [ ] Card foot line like 'EARNED 10 DEC · 4% · PINNED'; footer prompts A Pin/Unpin (earned only) and Y Wear/Take off, no button words in the text; header says 'THE UNLOCKED PACKAGE EARNS NONE' once on the unlocked package\n- [ ] STATISTICS: ACHIEVEMENTS a row of its own at the bottom, pinned ones as a medal with the name under it, the title worn in its metal; after a run (LAST RUN shown) still three rows with big numbers\n- [ ] Also at MENU TEXT 0: the same screens fit; a long description on the SHOP's tabs pages with LT/RT\n\n### seasonal shop · `seasonal-shop`\nCommits since 0.3.8a: 42b2964. Claude's last word: Gold M92F not shown on desktop-rjc1qut: its archive was read with the stage but the painted model never showed up. Now the game looks for it, and if it is still missing 3 s into the arena it loads the finish's archive itself; the log says what the game held either way. Test DLL 401C0DEB on this PC and on desktop-rjc1qut (now 0.3.8a)\n- [ ] desktop-rjc1qut: wear GOLD M92F, play Chris (or Sheva, Leon, Ada, HUNK, Claire, Excella), start a run: by about 3 s after arena 1's countdown the M92F in your hands is gold, and stays gold in arena 2; then SEND LOGS (lines 'finish: ... is on' or 'finish: ... still not in memory')\n- [ ] This PC (developer mode): A on GOLD M92F in the WARDROBE (DEV), start a run as Chris: the M92F is gold in arena 1\n\n### \"?\" stop: Wesker's Test · `stop-wesker-s-test`\nCommits since 0.3.8a: b8cb21a. Claude's last word: Wesker's Test is the 19th \"?\" stop, shown over the Ship Deck picture. Prove him wrong: your guns are put away for the next arena (a boss's too). You keep the knife and get a flash grenade at the start, then another every 15 s while you hold fewer than 5. The HUD card reads WESKERS TEST with the next flash's clock. Clear it and every gun comes back to its cell with its rounds and level, the stage…\n- [ ] Solo run, a \"?\" stop: WESKERS TEST over the Ship Deck picture, three rows: Prove him wrong, Handguns only, Hang up\n- [ ] Prove him wrong: the next arena starts with no guns and no hand grenades, only the knife and a flash grenade; the HUD card says WESKERS TEST, KNIFE AND FLASHES ONLY, NEXT FLASH 0:15, and a flash grenade comes every 15 s until you hold 5 (FLASH GRENADES FULL)\n- [ ] Clear that arena: your guns are back in their cells with their rounds and levels, the stage end has WESKERS TEST PASSED, and Wesker's Approval is in your run perks\n- [ ] With Wesker's Approval: fire a few shots, then kill an enemy with a melee move: the gun in your hands is full again, and your bag's ammo is the same\n- [ ] Another run: Handguns only: the next arena keeps only your handguns and grenades; clear it: +8,000 Naira, WESKERS TEST PASSED, every gun back\n- [ ] Prove him wrong, then END THIS ARENA from the RUN card: your guns come back and there's no perk\n\n### \"?\" stop: The Quartermaster's Bet · `stop-the-quartermaster-s-bet`\nCommits since 0.3.8a: 4d27b74. Claude's last word: Built, landed (4d27b74) and installed as test DLL 17C106D0 on this PC. The 18th '?' stop (after Irving's Loan): Take the bet = no ammo drops in the next arena, 40 Naira for every round still in your guns and bag at the clear; Double or nothing = no ammo and no herbs, 100 a round; Not today = nothing. During the bet nothing gives ammo (kills, crates, barrels, chests, supply crates, Scavenger)…\n- [ ] Solo run: at a '?' showing THE QUARTERMASTERS BET pick Take the bet. In the next arena no kill, crate or barrel drops ammo (herbs and grenades still do); a THE BET card where the contract's goes says N ROUNDS KEPT, 40 A ROUND and the Naira, going down as you fire; at the clear a toast 'The bet: N rounds kept' and a THE BET line on the stage's end counting up N x 40\n- [ ] Double or nothing: no ammo and no herbs or sprays drop in that arena, its chests hold none either, and the clear pays 100 a round\n- [ ] Not today: the next arena is a normal one\n- [ ] During a bet: drop some ammo out of your grid, it still lands and you can pick it back up; run every gun dry before a boss: no supply crate comes\n- [ ] END THIS ARENA (RUN card) during a bet: the stage's end line says THE BET NO PAY\n\n### \"?\" stop: Irving's Loan · `stop-irving-s-loan`\nCommits since 0.3.8a: e1a3ae9. Claude's last word: Irving's Loan is the 17th \"?\" stop: Take it all (+10,000 now, 15,000 due in three arenas), Take half (+5,000, 7,500 due) or Refuse. The shop after the third arena takes it before you buy; if you can't pay, your Naira goes to 0 and his men break into the next two arenas. The debt shows on the run map's top line and in the shop's descriptions. He only comes when three sure arenas follow before the…\n- [ ] Long or Marathon solo run, first \"?\": IRVINGS LOAN with two rows marked LOAN. Take it all: +10,000 Naira, and the run map's top line shows a rust tag IRVING WANTS ₦15K IN 3 ARENAS that counts down after each arena (a \"?\" doesn't count)\n- [ ] Keep 15,000 or more: after the third arena's reward the shop opens with \"Irvings man takes the 15,000 Naira you owe before you shop. You are square.\" and 15,000 less; the tag is gone\n- [ ] Another run: Take it all, then spend below 15,000 before that shop: the toast says you cannot pay, your Naira goes to 0, the map reads IRVINGS MEN BREAK INTO THE NEXT 2 ARENAS, and each of the next two arenas starts with \"Irvings men have come to collect.\" and a big one breaks in\n- [ ] Take half: +5,000 now, 7,500 taken at the third arena's shop. Refuse: \"He shrugs and pockets the envelope.\" and nothing changes\n\n### Moves previewed on the real model · `moves-previewed-on-the-real-model` (desk tools: not in the zips)\nCommits since 0.3.8a: ffc5cba. Claude's last word: Moves on the real model: scripts/move_clip.py renders a looping clip of any motion on the character's own model in Blender (feet on the floor via the motions' leg IK; borrowed boss moves, chains, Uroboros Wesker's arm); Rogue Desk's Roadmap > Moves plays them (after the desk's restart, queued for when chats are quiet); clips stay in build/moves. Page with six clips…\n- [ ] Open https://claude.ai/artifact/HqCTgfFwwuHpRpDnZpNhAP on the phone: six clips loop (Wesker's dash with a following camera)\n- [ ] After the desk restarts: Roadmap > Moves shows the clips, playing while on screen; Open the clip, Copy command and Remove (asks first) work, on the PC and the phone\n- [ ] Ask a desk chat for a move clip (or run python scripts/move_clip.py chris Haymaker): it shows up in Moves a few seconds later\n\n### A pose at the stage clear · `a-pose-at-the-stage-clear`\nCommits since 0.3.8a: c71fb43. Claude's last word: Your character plays the game's own taunt (L3 + R3) as the arena ends, then the stage clear screen opens and its tally counts up. The screen covers the arena and pauses it, so the taunt plays just before it (2-3 s; 5 s at most). During the taunt buttons and moving do nothing, the camera still turns, and nothing hurts you. Installed on this PC: test DLL C928C129 (0.3.8a + this; 0.3.8a's DLL backed…\n- [ ] Clear an arena in a normal run: as the last enemy falls your character taunts (the L3 + R3 move), then the stage clear screen opens and its tally counts up. In a boss arena: the boss's fall first, then the taunt\n- [ ] Aim or run as the arena ends: the gun comes down (or you stop), then the taunt. During it buttons and moving do nothing; the right stick and the mouse still turn the camera\n- [ ] A style stage's TIME UP: the taunt plays too, the enemies still standing do you no harm, and one coming within about 3 m opens the screen at once\n- [ ] END THIS ARENA from the RUN card: no taunt, the screen opens at once as before\n- [ ] Online, once the Deck or the other PC has this build too: each screen shows both characters taunting before the results open\n\n## Left out of these lists (35)\n\nTheir code is in the build all the same.\n- achievements that unlock cosmetics like titles backgrounds, icons. · `achievements-that-unlock-cosmetics-like`\n- Bosses online (M11b B8) · `online-bosses`\n- Wilsonso's RE5 animation list · `wilsonso-anim-list`\n- Media for patch · `media-for-patch`\n- Crash reader · `crash-reader`\n- Merge gate for desk chats · `merge-gate-for-desk-chats`\n- Skills for Claude · `skills-for-claude`\n- \"?\" stops online · `stops-online`\n- ascension levels once you finish uroboros wesker · `ascension-levels-once-you-finish-uroboro`\n- Map music · `map-music`\n- dedicated button in menu to open the music selection · `dedicated-button-in-menu-to-open-the-mus`\n- Wesker supply perk · `wesker-supply-perk`\n- Smaller improvements · `smaller-improvements`\n- Browse Hosts with map, character and ping (M11b C3) · `online-browse-hosts`\n- When I select a character the manu crashes and sends me to the main menu · `when-i-select-a-character-the-manu-crash`\n- need to add custom soundtracks · `need-to-add-custom-soundtracks`\n- shop upgrade · `shop-upgrade`\n- check some item prices · `check-some-item-prices`\n- Online HUNK shown as Chris S.T.A.R.S., drops for Chris · `online-hunk-shown-as-chris-s-t-a-r-s-dro`\n- More enemy types online by default (M11b B7) · `online-more-enemies`\n- Online work · `online-work`\n- Browse Hosts as the workshop drew it · `browse-hosts-as-the-workshop-drew-it`\n- Ammo when you run dry on bosses · `ammo-when-you-run-dry-on-bosses`\n- Online shop · `online-shop`\n- Achievements · `achievements`\n- online · `online`\n- make a workshop on the next improvements to gameplay, to animations, to skills how to make · `make-a-workshop-on-the-next-improvements`\n- \"?\" stop: Chela's Dream · `stop-chela-s-dream`\n- Skills for every character (workshop) · `skills-for-every-character-workshop`\n- Co-op the rest of the way · `co-op-the-rest-of-the-way`\n- Uroboros Wesker gets oomph · `uroboros-wesker-gets-oomph`\n- achievements · `achievements-2`\n- Shop rework · `shop-rework`\n- Menu music · `menu-music`\n- RE2 Album · `re2-album`\n\n## Commits on no card (8)\n\n- ed43cd9 Desk: Achievements that fit workshop for achievements-text-overflow-and-look-bad (https://claude.ai/artifact/4U4p4AMHJPQt65AgzTQmqG): where it was seen, the right-hand panel, tiles or rows, STATISTICS' achievements, 5 quick picks; waits on the user's answers\n- 9aa41ae Desk: the Achievement Looks server deploy waits on a terminal session (Supabase cancelled the prompt here); the Gold M92F on desktop-rjc1qut waits on that PC's logs\n- 58dad10 Season SQL tests: the catalogue has 60 items (25 hidden) since the Achievement Looks' 13 (c601e6b); two counts still said 47 and 12, so 2 of 14 failed (season_sql.mjs is not in the gate's node --test run); 14 of 14 now\n- 9d33a92 Desk: Easier perk picking workshop for easier-perk-picking (https://claude.ai/artifact/RJw6yKg6kReHuAURcRSrYR): what PERKS opens, perks not owned, what a perk shows, the SHOP's PERKS tab, 7 quick picks; waits on the user's answers\n- 68776fd Sherry's Monitor portrait, the user's new cut (core/portraits original and configs/portraits/sherry_monitor.png, converted alone by mrpatriot_portraits.py's steps); installed on the PC\n- 3684a13 Roadmap: moves previewed on the real model To test (ffc5cba)\n- 0ebd3ed TESTING: the moves row's example commands as move_clip.py takes them (--arm em8c_atk:0x08, a chain as three slots, --list after the slot)\n- aee2465 0.3.8a packaged (a tester build, DLL C30098B4A0F9F1AB from 78d579c): TASKS entry, the roadmap Status, the board's package 0.3.8a and its eleven Discord reports marked packaged (their fixes shipped in 0.3.8)\n\n## Not committed\n\n4 changed and 0 new file(s): commit them or leave them out before packaging.\n- TASKS.md\n- TESTING.md\n- configs/music.json\n- desk/roadmap.json\n",
+   "edited": false,
+   "note": ""
+  },
   {
    "version": "0.3.8a",
    "since": "0.3.8",
@@ -10070,63 +10236,6 @@
    "edited": false,
    "note": "",
    "packaged": "2026-12-09T11:07:04+01:00"
-  },
-  {
-   "version": "0.3.6f",
-   "since": "0.3.6e",
-   "base": "46d1756",
-   "head": "6572a6a",
-   "asked": "2026-12-08T17:20:45+01:00",
-   "state": "packaged",
-   "items": {
-    "untested": [
-     "albums-made-on-the-desk",
-     "dedicated-button-in-menu-to-open-the-mus",
-     "desk-chats-on-the-web",
-     "map-music",
-     "ascension-levels-once-you-finish-uroboro",
-     "m4a-songs-in-albums",
-     "caves-image",
-     "album-name-and-author-on-rogue-desk"
-    ],
-    "shipped": [],
-    "done": [],
-    "building": []
-   },
-   "bugs": [],
-   "skipped": [
-    "music-overlaps",
-    "fixes-036c-split",
-    "fixes-036c-crashes",
-    "fixes-036c-online",
-    "map-editor-f8",
-    "online-bosses",
-    "online-browse-hosts",
-    "hud-names-for-two-players-on-one-charact",
-    "when-i-select-a-character-the-manu-crash",
-    "shop-upgrade",
-    "check-some-item-prices",
-    "make-packages-from-the-board",
-    "need-to-add-custom-soundtracks",
-    "shop-songs"
-   ],
-   "files": [
-    "RogueMercenaries-0.3.6f-installer.zip",
-    "RogueMercenaries-0.3.6f-plugin.zip",
-    "RogueMercenaries-0.3.6f-unlocked-installer.zip",
-    "RogueMercenaries-0.3.6f-unlocked-plugin.zip",
-    "RogueMercenaries-0.3.6f-unlocked.zip",
-    "RogueMercenaries-0.3.6f.zip"
-   ],
-   "lists": {
-    "testers": "dist/RogueMercenaries-0.3.6f-tests.txt",
-    "dev": "dist/RogueMercenaries-0.3.6f-tests-dev.md"
-   },
-   "testers": "**Rogue Mercenaries 0.3.6f: what to test**\nNew since 0.3.6e. Try what you can and say what you tried. Anything wrong goes in #bug-reports with your logs (/logs in Discord says how).\n\n**The MUSIC screen**\n- In the Rogue menu press View (M on the keyboard): MUSIC opens, a cover for MERCENARIES THEME, BATTLE THEMES and each album. Press A on several covers to switch them on and off: only that cover and the 'N OF M ON' count change; the panel and the covers don't slide in again.\n- Y on an album you own opens its songs (that screen slides in: it is a new one). B back to MUSIC, then A on a cover: still no slide-in.\n- In a run's SHOP, View opens MUSIC over it; A on a cover keeps the screen still there too.\n- MOD SETTINGS > MUSIC opens the same screen. X on a cover plays a taste of each song.\n\n**Albums**\n- Goin' Rogue has six songs now: Comercial Break (its shop song), Morpholical Ascense and Self-devouring Bio-Weapon are new.\n- Three new albums to buy in SHOP > MUSIC or on the MUSIC screen: Resident Evil, Resident Evil 2 and Resident Evil 3: Nemesis. Switched on, their songs play in the arenas, the boss arenas and the menus, and their shop song in the SHOP.\n- Resident Evil on, play Wesker: Wesker's Theme joins the arena songs. Resident Evil 2 on, play Ada: Ada's Theme does.\n- MUSIC with several albums on: arenas and menus take songs from each in random turns.\n\n**Map music**\n- On the MUSIC screen switch on an album (Goin' Rogue or any Resident Evil one). Finish an arena and open the SHOP: the album's shop song plays. Leave the SHOP: the same song keeps playing on the map without restarting, and the battle music stays out.\n- On the map, vote onto a \"?\" stop: the shop song keeps playing on the stop's screen, on any choice it gives, and back on the map.\n- Pick an arena on the map: the shop song plays until the screen goes to loading, then fades; the next arena's own music starts as usual.\n- Online, if you can: after the online SHOP the song keeps playing while you vote and while you wait for your partner, then fades as the next arena loads.\n\n**Ascension**\n- Ascension opens once you beat Uroboros Wesker (the unlocked package has all 15 levels open). START RUN > RUN LENGTH: ASCENSION is the top row, at OFF. Left and right step from OFF to the highest level open, A steps up and goes round to OFF; the box lists every debuff on, the newest one's text and its +Credits.\n- A run at Ascension 3: kills pay less Naira, the shop's heal heals 30%, elites can come from arena 1; the run map's note and the F7 panel say Ascension 3, the HUD strip ASC 3.\n- The run's end at a level: an ASCENSION chip with its +Credits, and more Credits banked than the same run would give at OFF.\n- A 12-arena run won at a level: that character's tile in CHARACTERS shows A and the level top left.\n- Ascension 10 or more, a boss arena: at 66% and 33% of its health the boss calls in 4 of the last arena's enemies, with a \"The boss calls for help\" notice.\n- Ascension 13 or more: regular enemies move 15% faster (solo and split-screen runs).\n- LEADERBOARDS: an ASC column after PLACE (- for none) and a face before each name. X opens WHOSE RUNS (ALL and a face each); A on a face shows only that character's runs and goes back to the board.\n- Online co-op hosted at a level: the lobby and both players' HUDs show ASC and the level. A daily or style run has no level.\n\n**Map pictures**\n- Play a run until NEXT ROUTE offers the Caves: its row and the description box show stone stairs under the cavern rock, not a dark wall with the HUD in it.\n- When the Caves is the next arena, the loading card shows the same picture.\n- Savanna, Train Station and Desperate Escape have their own pictures too, if a route offers them.\n\n**Fixes from your reports**\n- Elite Ambush (a \"?\" stop): choose Hide and wait. If it turns into a fight, the result and the luck bar show on the fight's loading card.\n- Hand Cannon with S.T.A.R.S. Wesker or RE4 Wesker: the run gives him a Lightning Hawk he can use (RE4 Wesker's own turns epic).\n- Claire with another Style perk than Biker Charge: no Biker Charge. The same for any character whose trait you swap out.\n- Pause in a run with a special recharging: its cooldown doesn't move while the game is paused.\n- A style run played to its last stage with an album on: no crash after the score.\n- BONUS TIME: when a card is done, its Naira is added to yours at once, not at the arena's end.\n",
-   "dev": "# 0.3.6f: dev test list\n\nSince 0.3.6e (46d1756, 2026-12-07 22:16): the Rogue Desk wrote this at 17:20 up to 6572a6a (35 commits); Claude added the version, the albums and the desk's downloads on top and the checks below for the commits on no card.\n\n## Built, not tested (8)\n\n### Albums made on the desk · `albums-made-on-the-desk` (desk tools: not in the zips)\nCommits since 0.3.6e: eb4921c. Claude's last word: Albums tab: + New album (no name = named from the songs' tags or the folder), drop songs, a folder or a .zip from either PC (upload bar per song), each converts for the game as it arrives (% on the song, then play plays the game's version), dropped on a place it plays there, cover from the songs' art or a dropped picture (sets the colour), drag to reorder, price/colour/public on the album's form…\n- [ ] From the other PC (desktop-ejb6m8p:8765, Albums): + New album, leave the name empty, drop a ripped album's folder on 'Or drop its songs here'. The album appears named and authored from the tags, cover 'from the songs', colour from the cover; each song shows uploading with a bar, then converting %, then 'ready - m:ss', and play works\n- [ ] Drop a song file straight onto BOSS (or a character): it uploads and shows only in that box, its card with BOSS lit and 'Set here'\n- [ ] Drag a song onto another: it moves before or after it, and stays so after reloading the page\n- [ ] Drop a .jpg on the cover (or click the cover): it becomes the cover ('dropped') and the colour changes; the pencil on the album sets price, colour and Public, shown under the name\n- [ ] x on a song: it goes and the toast's Put back returns it where it was; Remove album, then Removed (1) > Put back restores it with its songs\n- [ ] Drop Goin' Rogue's three mp3s (core/music/Goin' Rogue on the other PC) on Goin' Rogue: they join its three songs (names and places kept, no new songs) and convert; Put it in my game (game closed) then copies, and the bar says 'Your game has these albums as they are'\n\n### dedicated button in menu to open the music selection · `dedicated-button-in-menu-to-open-the-mus`\nCommits since 0.3.6e: fa50d20, 1bf40ec. Claude's last word: A on a cover no longer replays the screen's entrance: the panel's motion was keyed by the header tag, which on MUSIC is the live count (3 OF 4 ON), so every switch looked like a new screen; the key now leaves that count out (other screens unchanged). Test + negative control; in the PC's test DLL D6F0E7D3 (all three copies, with the Hand Cannon and trait/pause fixes).\n- [ ] Rogue menu: View (M) opens MUSIC; press A on several covers, on and off: only the tile and the 'N OF M ON' count change, the panel and covers don't rise in again\n- [ ] Y on an album opens its songs (that one rises in, a new screen); B back to MUSIC, then A on a cover: still no replay\n- [ ] In a run's SHOP: View opens MUSIC over it; A on a cover keeps the screen still there too\n\n### Desk chats on the web · `desk-chats-on-the-web` (desk tools: not in the zips)\nCommits since 0.3.6e: e182e65. Claude's last word: The desk runs on desktop-ejb6m8p at logon (Task Scheduler: Rogue Desk) and is on the tailnet at http://desktop-ejb6m8p:8765. Every Send starts Claude there and opens its chat on the new Chats tab: permission boxes, Claude's questions, replies, Stop/End, the permission mode.\n- [ ] From the other PC open http://desktop-ejb6m8p:8765 : the Roadmap and the Chats tab load\n- [ ] Chats > New chat: ask something small; Allow its tool box from the page and read the answer\n- [ ] Send a card (Make a workshop or Build it now): the chat opens by itself and Claude moves the card\n- [ ] End a chat, write again: Claude picks the same conversation up\n\n### Map music · `map-music`\nCommits since 0.3.6e: 3448d4e. Claude's last word: The shop song now carries on from the SHOP onto the map, the \"?\" stops and their picks, and plays until the next arena loads; online it carries on through the vote and the wait for your partner. Test DLL E645000C on the PC (it keeps the Ascension build).\n- [ ] MUSIC on Goin' Rogue (or RE3 Nemesis). Finish an arena and open the SHOP: its shop song plays. Leave the SHOP: the same song keeps playing on the map without restarting, and the battle music stays out.\n- [ ] On the map, vote onto a \"?\" stop: the shop song keeps playing on the stop's screen, on any pick it gives, and back on the map.\n- [ ] Pick an arena on the map: the shop song plays until the screen goes to loading, then fades; the next arena's own music starts as usual.\n- [ ] Online, if you can: after the online SHOP the song keeps playing while you vote and while you wait for your partner, then fades as the next arena loads.\n\n### ascension levels once you finish uroboros wesker · `ascension-levels-once-you-finish-uroboro`\nCommits since 0.3.6e: ef3234d. Claude's last word: Built and installed on the PC (test DLL A2908AB8 over 0.3.6e unlocked; it keeps 8eee56f's stop reveal): 15 Ascension levels with a debuff each, picked on RUN LENGTH, +10% Credits a level, a Marathon win at the top opens the next, the boards rank score x (1 + 0.1 level) with an ASC column and a face filter, co-op plays at the host's level. Server live: board_view2 and submit v3.\n- [ ] START RUN > RUN LENGTH: ASCENSION is on top at OFF (the unlocked profile has all 15 open). Left and right step OFF to 15, A steps up and goes round to OFF; the box lists every debuff on, the newest one's text and its +Credits.\n- [ ] A run at Ascension 3: a kill pays less Naira, the shop's heal heals 30%, elites from arena 1; the run map's note and the F7 panel say Ascension 3, the HUD strip ASC 3.\n- [ ] The run's end at a level: an ASCENSION n chip with its +Credits, and the Credits banked that much more than at OFF.\n- [ ] A Marathon (12 arenas) won at a level: that character's tile in CHARACTERS shows A<n> top left.\n- [ ] Ascension 10 or more, a boss arena: at 66% and 33% of its health the boss calls in 4 of the last arena's enemies, with a The boss calls for help notice.\n- [ ] Ascension 13 or more: regular enemies move 15% faster (offline runs).\n- [ ] LEADERBOARDS: an ASC column after PLACE (- for none), a face before each name, a level's score raised 10% a level; X opens WHOSE RUNS (ALL and a face each), A filters the board and goes back.\n- [ ] Online co-op hosted at a level: the lobby chip and both players' HUDs show ASC n; a daily or style run has no level.\n\n### M4A songs in albums · `m4a-songs-in-albums` (desk tools: not in the zips)\nCommits since 0.3.6e: 3082c45. Claude's last word: .m4a songs (AAC or Apple Lossless) work in album folders: Windows' own decoder reads them (scripts/mf_decode.py), nothing to install. Your Resident Evil 3 Nemesis album is converted and in configs/music.json (no author yet).\n- [ ] Restart Rogue Desk, Albums: pick Resident Evil 3 Nemesis; its 9 songs show, ▶ plays one\n- [ ] ✎ the album: set its author; ✎ songs to fix names (Missle Approaching, Nemesis Doesnt Give Up, Nemesis Theme); give each song its places (Free From Fear on SHOP)\n- [ ] Put it in my game (game closed), start RE5: SHOP > MUSIC sells RESIDENT EVIL 3 NEMESIS; bought and picked in MOD SETTINGS > MUSIC, its songs play in the arenas\n\n### Caves image · `caves-image`\nCommits since 0.3.6e: e061357. Claude's last word: The Caves shows a real picture now: the Chapter 4-1 end scene (stone stairs and a fire bowl under the cavern rock), no longer the dark frame the mod captured in the arena. Savanna, Train Station and Desperate Escape got theirs too (savanna road at sunset, the train cars, Desperate Escape's facility at night), so every map has one. From now on a test fails for any new map without a picture, and…\n- [ ] Play a run until NEXT ROUTE offers the Caves: its row and the description box show the stone stairs under the cavern rock, not a dark wall with the HUD in it.\n- [ ] When the Caves is the next arena, the loading card shows the same cavern picture.\n- [ ] Optional: after a run, the log has 'portraits: map pictures for 36 maps (0 left out)' and no 'not read from' line for stage 313.\n\n### Album name and author on Rogue Desk · `album-name-and-author-on-rogue-desk` (desk tools: not in the zips)\nCommits since 0.3.6e: 88b2ae1. Claude's last word: Albums page: ✎ names the album and its author, ✎ on a song renames it; music_pack.py keeps those names; a new album folder comes in with no author (not Chelas's). Restart Rogue Desk to get it.\n- [ ] Restart Rogue Desk, open Albums, press ✎ beside the album's name: ALBUM and AUTHOR boxes open, the line under them shows how the game will word it; Save changes the header and the album picker\n- [ ] Empty the AUTHOR box and save: the header says No author yet with a Set the author link\n- [ ] Press ✎ on a song, type a name with quotes or a slash (e.g. \"T\"-A), Enter: the song and its pills on the places show it; its places stay\n- [ ] Run python scripts/music_pack.py: the names you gave stay; a new album folder in core/music shows up with no author\n- [ ] Put it in my game (game closed), start RE5: SHOP > MUSIC and the song card show the new album name, author and song names\n\n## Left out of these lists (14)\n\nTheir code is in the build all the same.\n- Music overlaps · `music-overlaps`\n- Split-screen fixes in 0.3.6c · `fixes-036c-split`\n- Crash fixes in 0.3.6c · `fixes-036c-crashes`\n- Online fixes in 0.3.6c · `fixes-036c-online`\n- The F8 map editor, reworked · `map-editor-f8`\n- Bosses online (M11b B8) · `online-bosses`\n- Browse Hosts with map, character and ping (M11b C3) · `online-browse-hosts`\n- HUD names for two players on one character · `hud-names-for-two-players-on-one-charact`\n- When I select a character the manu crashes and sends me to the main menu · `when-i-select-a-character-the-manu-crash`\n- shop upgrade · `shop-upgrade`\n- check some item prices · `check-some-item-prices`\n- Make packages from the board · `make-packages-from-the-board`\n- need to add custom soundtracks · `need-to-add-custom-soundtracks`\n- Shop songs · `shop-songs`\n\n## Commits on no card (12)\n\n- 6572a6a Albums test: the shipped catalogue as set on Rogue Desk (Goin' Rogue's five songs, Resident Evil 3 Nemesis, closed betas only)\n- 571030c Merge remote-tracking branch 'origin/main'\n- ee7dcf6 The files left out at packaging: MrPatriot's portrait originals, the banners, the Nexus mod links, buddy.py, the Supabase MCP server\n- 34b3e47 Albums: Comercial Break and Morpholical Ascense in Goin' Rogue, Patrols Reaper off the shops, Resident Evil 3 Nemesis (not public)\n- b22a17f Rogue Desk: Put it in my game failed on a Spanish Windows ('NoneType' object has no attribute 'lower')\n- ae66892 Bonus Time: a done card's Naira is paid at once (Discord \"No Real (money) Rewards for Clock Challenges\")\n- 0b6f38b A trait comes only with the style slot; the pause stops every ability\n- c25b514 A run's end no longer crashes the music (Discord \"Game Crashes at arena 6 in Style Mode\")\n- 0cfc743 Hand Cannon gives every Wesker a magnum he can hold\n- 617c4b7 Rogue Desk: the names' helper no longer hides one_line; the card to test\n- 8eee56f Elite Ambush: a stop fight's result plays on the fight's loading card\n- a328b4e 0.3.6e packaged: on the PC, the Rogue Desk's package marked; the Deck was offline\n\n### What to check of them (in the testers' list as \"Fixes from your reports\" and \"Albums\")\n- [ ] Elite Ambush (8eee56f, MrPatriot's report): Hide and wait that turns into a fight shows the luck bar, LUCKY / NO LUCK and its line on the fight's loading card (the map's picture, the stop's title, \"Loading <map>.\"); split screen's vote onto a \"?\" stop leaves no loading card over the stop's screen\n- [ ] Hand Cannon (0cfc743): S.T.A.R.S. Wesker starts with a Lightning Hawk; RE4 Wesker's own Lightning Hawk is epic (rm_events `own_gun`)\n- [ ] Trait and pause (0b6f38b): Claire with another Style perk has no Biker Charge; a paused run holds every special's recharge (log `pause: began; ...` and `pause: N s left out of the arena's clock and the abilities' timers`)\n- [ ] A run's end with an album on (c25b514, Chelas's style-run crash): a style run's stage 6 timing out after 2 minutes, then the score: no crash; the log says the theme's numbers come back only after the song gave way\n- [ ] Bonus Time (ae66892): a done card's Naira lands at once (rm_events `\"trigger\":\"done\"` and a `bonus_time` tx at the same moment, none at the clear)\n- [ ] Albums (34b3e47 and the catalogue committed for 0.3.6f): Goin' Rogue's six songs, Resident Evil, Resident Evil 2 and Resident Evil 3: Nemesis in the zips (`music: album ..., N songs` in the packaging output); Wesker's Theme only in Wesker's runs, Ada's Theme only in Ada's\n- [ ] Rogue Desk > Package view, Packages asked from here: 0.3.6f's Download buttons (release, plugin, unlocked, unlocked plugin, installers, both lists) save the files from the other PC (desktop-ejb6m8p:8765), after the desk is restarted\n\n## Not committed\n\nNothing at packaging: configs/music.json (your Rogue Desk albums as of 17:41: Goin' Rogue's six songs, Resident Evil, Resident Evil 2, Resident Evil 3: Nemesis, all marked Public) was committed for 0.3.6f with the album test pinning it, on your \"sure\".\n",
-   "edited": false,
-   "note": "",
-   "packaged": "2026-12-08T18:08:32+01:00"
   }
  ]
 }
