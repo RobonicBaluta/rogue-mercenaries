@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-13T21:44:25+01:00",
+ "updated": "2026-12-13T21:47:41+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -1635,9 +1635,9 @@
    "area": "publishing",
    "priority": "later",
    "rank": 16,
-   "stage": "decided",
+   "stage": "building",
    "created": "2026-12-01T12:00:00+01:00",
-   "updated": "2026-12-13T21:43:50+01:00",
+   "updated": "2026-12-13T21:47:19+01:00",
    "waiting": "",
    "workshop": {
     "url": "https://claude.ai/artifact/E3PKbadk968KGea3f5c5L1",
@@ -1655,12 +1655,15 @@
      "by": "you",
      "stage": "decided",
      "text": "Answered Claude: sent them, the weapon pack makers are in"
+    },
+    {
+     "at": "2026-12-13T21:47:19+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Recording the yeses: kreed (196), doguin23 (1206), Sumintomoto (320), verdugo7 and Izacky (772) into CREDITS' WITH PERMISSION"
     }
    ],
-   "sent": {
-    "what": "reply",
-    "at": "2026-12-13T21:43:50+01:00"
-   }
+   "progress": "Recording the yeses: kreed (196), doguin23 (1206), Sumintomoto (320), verdugo7 and Izacky (772) into CREDITS' WITH PERMISSION"
   },
   {
    "id": "costume-mods-inside",
@@ -7361,9 +7364,9 @@
    "area": "characters",
    "priority": "next",
    "rank": 42,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-10T12:16:24+01:00",
-   "updated": "2026-12-13T21:44:25+01:00",
+   "updated": "2026-12-13T21:47:41+01:00",
    "history": [
     {
      "at": "2026-12-10T12:16:24+01:00",
@@ -7400,13 +7403,50 @@
      "by": "claude",
      "stage": "building",
      "text": "Second read's fixes in and tested (472 checks, negative control done); landing through the gate, then installing"
+    },
+    {
+     "at": "2026-12-13T21:47:41+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "mods\\Motions takes your edited motion lists (.lmt). At start each one is made into a small .rmedit beside it: only the bytes you changed, checked against the game's own copy by size and SHA-256 (Chris's Hook/Straight swap is 130 bytes, 2 of them yours). Every .rmedit (yours, and the mod's own in configs\\motions) goes on each player whose costume holds that copy, in Rogue runs and online; another copy (Warrior's longer list) stays as it is. Share the folder without the .lmt. rm_motionedit.exe makes, applies and shows an edit by hand. The second read caught 5 things, all fixed: an old edit kept ",
+     "commit": "3df2253"
     }
    ],
-   "progress": "Second read's fixes in and tested (472 checks, negative control done); landing through the gate, then installing",
+   "progress": "mods\\Motions takes your edited motion lists (.lmt). At start each one is made into a small .rmedit beside it: only the bytes you changed, checked against the game's own copy by size and SHA-256 (Chris's Hook/Straight swap is 130 bytes, 2 of them yours). Every .rmedit (yours, and the mod's own in configs\\motions) goes on each player whose costume holds that copy, in Rogue runs and online; another copy (Warrior's longer list) stays as it is. Share the folder without the .lmt. rm_motionedit.exe makes, applies and shows an edit by hand. The second read caught 5 things, all fixed: an old edit kept ",
    "decisions": [
     "The mod ships only what you changed and builds the file from the player's own game at start, the plan your own guns follow"
    ],
-   "waiting": ""
+   "waiting": "",
+   "checks": [
+    {
+     "text": "Start the game: mods\\Motions\\Chris Hook-Straight swap\\ now holds pl00action.rmedit (130 bytes); adapter.log says 'motions: Chris Hook-Straight swap\\pl00action.lmt made into pl00action.rmedit (130 bytes) ... 2 of its 1698524 bytes are yours; raw slots 10 (86 -> 110 frames), 18 (110 -> 86 frames)' and 'motions: 1 edit(s) on'",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "A run as Chris Redfield in BSAA: the melee that gave the Straight now gives the Hook and the other way round; the log has 'moves: chris_bsaa ... put in motion slot ...; your edit \"Chris Hook-Straight swap\"' and never 'NOT put'",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "A run as Chris in Warrior: his own moves, unchanged; the log says '... here is another copy (1765760 bytes ...) than any edit of it was made from: it stays as it is'",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Delete only pl00action.lmt and start again: the swap stays (the .rmedit alone, as a shared edit comes). Then delete the whole folder: the game's own moves",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Optional, split screen Chris BSAA + Chris Safari: both swapped. Optional online (PC host, Deck guest): your PC shows the partner's BSAA Chris swapped too; the Deck without the folder shows the game's moves",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "3df2253"
+   ]
   },
   {
    "id": "a-pose-at-the-stage-clear",
