@@ -977,6 +977,54 @@ ONLINE LEADERBOARDS
       it along, with your Windows user name blanked out.
     - New in 0.3.7f: the ZIP has a modinfo.ini, so Fluffy Mod Manager installs it as it
       is; installing by hand, it does nothing.
+    - New in 0.3.8: the main menu's SHOP is one screen of tabs: GUNS, PERKS, MUSIC,
+      SEASON and WARDROBE (LB/RB the tab, LT/RT the filter, the mouse too). Squares with
+      a line of data each (a gun's power, rounds and fire rate), the focused one
+      described at the side; A buys at once, then equips a perk; Y takes a closer look;
+      X pins a Credits goal whose bar shows at the run's end. The main menu's PERKS
+      opens its PERKS tab, the character you play first. The shop between arenas shows
+      the same bars on its guns.
+    - New in 0.3.8: the Season Shop reworked: three contracts a week (easy, medium,
+      hard), gun finishes (Gold, Chrome, Night Ops, Arctic camo; the M92F and the knife
+      now, the L.Hawk and AK-74 from 1 February) painted on your own guns in a FINISHES
+      tab and worn from the WARDROBE, one a gun; items framed in their rarity, NEW on
+      the latest, Y shows one large. The Winter season runs to 1 March and keeps the
+      BOUNTY and items earned in the tester builds.
+    - New in 0.3.8: achievements give looks: titles in their metal, name plates and
+      picture banners, badges and picture emblems, name colours (the leaderboard
+      achievements' looks come once the server hands them out). The WARDROBE wears them
+      (Y on an ACHIEVEMENTS row wears all of its looks); platinum ones shine. Your look
+      shows in the lobby, BROWSE HOSTS, your partner's HUD, the online loading card and
+      the run's end.
+    - New in 0.3.8: the ACHIEVEMENTS list shows each row in its metal (bronze, silver,
+      gold, platinum), CAREER's five tiers as diamonds, and NEW and PINNED marks. The
+      leaderboard achievements (LADDER), the Winter event and the ACHIEVEMENTS board are
+      live.
+    - New in 0.3.8: The Bounty Board's contract shows on the HUD while it runs (what it
+      asks, what it pays, your melee count or UNTOUCHED SO FAR), and the stage's end
+      says CONTRACT DONE with its pay or CONTRACT FAILED. An arena ended from the RUN
+      card no longer meets a no-hit contract (thanks for the report).
+    - New in 0.3.8: menu songs play in the menus again: an album's menu song stopped a
+      second in, every time. Goin' Rogue has ten songs (Mutated Horizon in the arenas,
+      Death Club Lazarus in Piers's runs) and credits its composer as Stanley Cooper.
+    - New in 0.3.8: fewer out-of-memory crashes. The mod's coloured flamethrower streams
+      and Plague's cloud load only in arenas where one of your guns shows them (from the
+      arena after you get it): an ERR08 "Memory overrun" on a stage's first frame with a
+      big costume mod (RE6 Chris). On the Steam Deck and with the 4GB Patch the game's
+      resource heap is bigger, against "inflate: -2" crashes as the next arena loads
+      (thanks for the reports).
+    - New in 0.3.8: fixes from your reports: Sherry's G-Virus (and every cheat death)
+      gets her up with half her health every time; a rocket launcher fired to end an
+      arena comes back loaded; a Reaper left at zero health no longer comes back
+      invisible and holds the arena at one left; dogs that fall through the floor are
+      moved back, or finished; split screen's player 2 gets the moves borrowed from a
+      boss (Battle Suit Jill's Twin Fury); the Gatling Majini champion holds its
+      gatling; ACHIEVEMENTS shows mod characters' own pictures (HUNK had Chris's).
+    - New in 0.3.8: guns can't be handed to your partner in a run (a given gun lost its
+      rarity and upgrades); ammo, herbs, sprays and grenades still can. Online, a player
+      down when the arena changes no longer stops the run.
+    - New in 0.3.8: MOD SETTINGS says RUNNING for Enhanced Movement 4.0 with its moves
+      (it said MOVES MISSING).
     - New in 0.3.6b: Ammo Belt really makes every ammo stack half again as high: handgun
       75, machine gun 225, shotgun and rifle 45, magnum and grenade rounds 18. It aimed
       below the game's own stacks and changed nothing; the other perks and skins that
