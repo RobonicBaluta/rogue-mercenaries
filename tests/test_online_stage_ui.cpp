@@ -68,6 +68,29 @@ TEST_CASE("Couch players can reach their vote while their partner is reading res
     CHECK(intermission::CouchScreen(current, phase, first) == ScreenId::MatchRewards);
 }
 
+TEST_CASE("A \"?\" stop's pick shows on split screen, not the last vote's map", "[intermission][couch]") {
+    // Mr.Worlds on Discord (0.3.8a, 2026-12-13, "'?' Event Soft Locks Run, Stages Won't Load"): the Tricell Lab Bench's free
+    // refine (and a gun for a First Aid Spray) left both players on the last vote's map; its vote was refused ("phase is
+    // reward_selection") and the pick never showed, after CONTINUE RUN too. Each player as SeatScreenLocked saw them then:
+    // the shop left before the stop, that layer's routes still there, no vote yet, the stop's result nothing to read.
+    using nativemenu::ScreenId;
+    const auto phase = rm::Phase::RewardSelection;
+    intermission::CouchProgress seat;
+    seat.read_results = seat.shop_done = seat.has_routes = seat.everyone_shopped = true;
+    seat.stop_pick = true;
+    CHECK(intermission::CouchScreen(ScreenId::MatchRoute, phase, seat) == ScreenId::MatchRewards);
+    // A gun refined to Epic: its element first.
+    seat.choose_element = true;
+    CHECK(intermission::CouchScreen(ScreenId::MatchRewards, phase, seat) == ScreenId::MatchElement);
+    seat.choose_element = false;
+    // Picked: the partner's pick to wait for, never a vote the run would refuse.
+    seat.reward_chosen = true;
+    CHECK(intermission::CouchScreen(ScreenId::MatchRewards, phase, seat) == ScreenId::MatchWait);
+    // Both picked: the run's next vote, on its map.
+    seat.stop_pick = false;
+    CHECK(intermission::CouchScreen(ScreenId::MatchWait, rm::Phase::RouteSelection, seat) == ScreenId::MatchRoute);
+}
+
 TEST_CASE("Every phase with a screen between arenas keeps the match's screens up, a \"?\" stop too", "[intermission][couch]") {
     // The user on the Deck (0.3.4h, 2026-12-02): "the "?" marks just make me go back to the cleared map": the match's list
     // of phases between arenas had no Phase::Stop, so the stop's screen closed the moment it opened.

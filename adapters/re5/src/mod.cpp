@@ -7888,7 +7888,7 @@ private:
             .read_results = progress.read_results[index] || stopDone, .choose_element = !run.PendingElementChoices().empty(),
             .can_shop = run.CanShop(), .reward_chosen = state.reward_chosen, .shop_done = left_shop,
             .has_routes = !run.RouteChoices().empty(), .voted = progress.picks[index] >= 0, .route_chosen = state.route_chosen,
-            .everyone_shopped = everyone, .stop_voted = progress.stop_picks[index] >= 0});
+            .everyone_shopped = everyone, .stop_voted = progress.stop_picks[index] >= 0, .stop_pick = state.stop_pick});
     }
 
     // M10: the between-arena screens show and act for the player whose turn it is (UiSeat), or for
@@ -10468,6 +10468,10 @@ private:
                             run.state().map_layer, run.state().map_node);
                 } else {
                     g->routeVote.picks.fill(-1);  // a refused route: everyone votes again
+                    // Its loading card down too: no stage follows a refused route, so the card would name a stage that never loads.
+                    std::lock_guard cardLock(g_couchVoteDrawMutex);
+                    if (g_couchVoteDraw) RM_LOGW("split screen: the route was refused (%s); its loading card taken down", st.message.c_str());
+                    g_couchVoteDraw.reset();
                 }
                 if (st.ok() && run.phase() == rm::Phase::Stop) {
                     // A "?" stop (rm/stops.h): its scene and choices, still in this match.

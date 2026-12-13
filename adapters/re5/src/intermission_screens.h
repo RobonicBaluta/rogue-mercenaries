@@ -19,6 +19,7 @@ struct CouchProgress {
     bool route_chosen = false;
     bool everyone_shopped = true;  // every player has left the shop: the vote's one big map opens for both together
     bool stop_voted = false;       // a "?" stop's vote cast (rm/stops.h)
+    bool stop_pick = false;        // a "?" stop's pick (a refine, a gun, perks): no shop after it, the route vote once both chose
 };
 
 // The phases between two arenas, whose screens stay up in the match (the results, a reward, the shop, the next route, a
@@ -47,6 +48,10 @@ inline nativemenu::ScreenId CouchScreen(nativemenu::ScreenId current, rm::Phase 
     if (phase == rm::Phase::ArenaResults || (phase == rm::Phase::RewardSelection && !seat.read_results))
         return ScreenId::MatchResults;
     if (seat.choose_element) return ScreenId::MatchElement;
+    // A stop's pick (Mr.Worlds on Discord, 0.3.8a, 2026-12-13: "?" Event Soft Locks Run): the players left the shop before the
+    // stop, so the route test below took their pick's place with the last vote's map, whose vote the run refused ("phase is
+    // reward_selection") while the pick never showed, after a reload too. Its pick, then a wait for the partner's.
+    if (phase == rm::Phase::RewardSelection && seat.stop_pick) return seat.reward_chosen ? ScreenId::MatchWait : ScreenId::MatchRewards;
     if (seat.can_shop) return ScreenId::MatchShop;
     if (seat.shop_done && seat.has_routes && !seat.route_chosen)
         return seat.voted || !seat.everyone_shopped ? ScreenId::MatchWait : ScreenId::MatchRoute;
