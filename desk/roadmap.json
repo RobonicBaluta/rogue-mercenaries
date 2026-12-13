@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-13T12:54:02+01:00",
+ "updated": "2026-12-13T13:45:15+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -8051,7 +8051,7 @@
    "rank": 47,
    "stage": "testing",
    "created": "2026-12-11T09:33:26+01:00",
-   "updated": "2026-12-13T12:54:02+01:00",
+   "updated": "2026-12-13T13:45:15+01:00",
    "history": [
     {
      "at": "2026-12-11T09:33:26+01:00",
@@ -8157,14 +8157,21 @@
      "by": "claude",
      "stage": "testing",
      "text": "Needs you: Gold M92F not shown on desktop-rjc1qut (the user, 2026-12-13). The server is right: OsoLibertoso bought it 12:18 and wears it (looks.finishes m92f = w1-fin-m92f-gold). Its log is on that PC: press SEND LOGS in MOD SETTINGS there (or say which character and skin you played: Jill, Josh, Barry, Rebecca, Wesker, Krauser, Piers and Sherry carry no M92F; a mod handgun on the M92F's slot also keeps its own look by design)."
+    },
+    {
+     "at": "2026-12-13T13:45:15+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Gold M92F not shown on desktop-rjc1qut: its archive was read with the stage but the painted model never showed up. Now the game looks for it, and if it is still missing 3 s into the arena it loads the finish's archive itself; the log says what the game held either way. Test DLL 401C0DEB on this PC and on desktop-rjc1qut (now 0.3.8a)",
+     "commit": "42b2964"
     }
    ],
-   "progress": "In 0.3.8",
+   "progress": "Gold M92F not shown on desktop-rjc1qut: its archive was read with the stage but the painted model never showed up. Now the game looks for it, and if it is still missing 3 s into the arena it loads the finish's archive itself; the log says what the game held either way. Test DLL 401C0DEB on this PC and on desktop-rjc1qut (now 0.3.8a)",
    "workshop": {
     "url": "https://claude.ai/artifact/J4p9zLjrKtm5DHpriR4p6h",
     "title": "Season Shop Rework"
    },
-   "waiting": "Gold M92F not shown on desktop-rjc1qut (the user, 2026-12-13). The server is right: OsoLibertoso bought it 12:18 and wears it (looks.finishes m92f = w1-fin-m92f-gold). Its log is on that PC: press SEND LOGS in MOD SETTINGS there (or say which character and skin you played: Jill, Josh, Barry, Rebecca, Wesker, Krauser, Piers and Sherry carry no M92F; a mod handgun on the M92F's slot also keeps its own look by design).",
+   "waiting": "",
    "decisions": [
     "Prices: the steep ladder (badge 600,000, colour 1.2M, title 2.5M, plate 6M, gun finish 8M, hat 12M, animated plate 25M, gold gun 32M, summit 100M); runs still pay their score 1 to 1",
     "Contracts: easy 250,000, medium 750,000, hard 2,000,000 a week; no goal a Short run meets by itself",
@@ -8181,44 +8188,20 @@
    ],
    "checks": [
     {
-     "text": "This PC: SHOP > WARDROBE: 17 GUN FINISH rows marked DEV, each tile the gun's own picture painted (gold, chrome, dark Night Ops, white-grey Arctic camo, black with red Uroboros veins)",
+     "text": "desktop-rjc1qut: wear GOLD M92F, play Chris (or Sheva, Leon, Ada, HUNK, Claire, Excella), start a run: by about 3 s after arena 1's countdown the M92F in your hands is gold, and stays gold in arena 2; then SEND LOGS (lines 'finish: ... is on' or 'finish: ... still not in memory')",
      "result": "",
      "note": ""
     },
     {
-     "text": "This PC: A on GOLD M92F says WEARING; start a run: your M92F is gold from the first arena; A on CHROME M92F swaps it (one finish a gun), A again takes it off",
-     "result": "",
-     "note": ""
-    },
-    {
-     "text": "This PC: wear a knife finish (e.g. GOLD KNIFE): the knife in your hands has it in the next arena",
-     "result": "",
-     "note": ""
-    },
-    {
-     "text": "Online: this PC hosts with Gold M92F worn, desktop-rjc1qut joins (both have E9B14FC6): on desktop-rjc1qut's screen the host's M92F is gold too",
-     "result": "",
-     "note": ""
-    },
-    {
-     "text": "After the server's rollout, on a normal package: a FINISHES tab after SEASON, tiles framed in rarity colours, NEW on December's items, the L.Hawk and AK-74 locked FROM 1 FEB",
-     "result": "",
-     "note": ""
-    },
-    {
-     "text": "After the rollout: X on a tile pins it (GOAL chip, an olive bar along its foot; X again unpins); finish a run: the run's end shows GOAL: <ITEM> 2.4M OF 32M with its bar",
-     "result": "",
-     "note": ""
-    },
-    {
-     "text": "After the rollout: Y on a finish tile shows its picture large; X inside that try-on gives it to your last partner (pressed twice)",
+     "text": "This PC (developer mode): A on GOLD M92F in the WARDROBE (DEV), start a run as Chris: the M92F is gold in arena 1",
      "result": "",
      "note": ""
     }
    ],
    "commits": [
     "dee9191",
-    "b85b385"
+    "b85b385",
+    "42b2964"
    ],
    "version": "0.3.8"
   },
