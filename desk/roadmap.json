@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-13T11:10:01+01:00",
+ "updated": "2026-12-13T12:03:36+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -6238,9 +6238,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 34,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-10T12:16:22+01:00",
-   "updated": "2026-12-13T10:33:54+01:00",
+   "updated": "2026-12-13T11:11:17+01:00",
    "history": [
     {
      "at": "2026-12-10T12:16:22+01:00",
@@ -6277,16 +6277,48 @@
      "by": "claude",
      "stage": "building",
      "text": "Built and tested (38 of 38, x64 and Win32; a reviewer's seven points fixed; the negative control failed the five rules' tests); now landing it on main and installing it"
+    },
+    {
+     "at": "2026-12-13T11:11:17+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Irving's Loan is the 17th \"?\" stop: Take it all (+10,000 now, 15,000 due in three arenas), Take half (+5,000, 7,500 due) or Refuse. The shop after the third arena takes it before you buy; if you can't pay, your Naira goes to 0 and his men break into the next two arenas. The debt shows on the run map's top line and in the shop's descriptions. He only comes when three sure arenas follow before the run's last, so Long or Marathon runs; solo only. On this PC: test DLL A7AD5E99 with a TEST stops.json (a \"?\" on every other layer, Irving weighted 100), so the first \"?\" is almost always him.",
+     "commit": "e1a3ae9"
     }
    ],
-   "progress": "Built and tested (38 of 38, x64 and Win32; a reviewer's seven points fixed; the negative control failed the five rules' tests); now landing it on main and installing it",
+   "progress": "Irving's Loan is the 17th \"?\" stop: Take it all (+10,000 now, 15,000 due in three arenas), Take half (+5,000, 7,500 due) or Refuse. The shop after the third arena takes it before you buy; if you can't pay, your Naira goes to 0 and his men break into the next two arenas. The debt shows on the run map's top line and in the shop's descriptions. He only comes when three sure arenas follow before the run's last, so Long or Marathon runs; solo only. On this PC: test DLL A7AD5E99 with a TEST stops.json (a \"?\" on every other layer, Irving weighted 100), so the first \"?\" is almost always him.",
    "decisions": [
     "Take it all: +10,000 now, 15,000 due in three arenas",
     "Take half: +5,000 now, 7,500 due",
     "Refuse: nothing",
     "When it's due the shop takes it first; if you can't pay, break-ins in the next two arenas and your Naira goes to 0"
    ],
-   "waiting": ""
+   "waiting": "",
+   "checks": [
+    {
+     "text": "Long or Marathon solo run, first \"?\": IRVINGS LOAN with two rows marked LOAN. Take it all: +10,000 Naira, and the run map's top line shows a rust tag IRVING WANTS ₦15K IN 3 ARENAS that counts down after each arena (a \"?\" doesn't count)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Keep 15,000 or more: after the third arena's reward the shop opens with \"Irvings man takes the 15,000 Naira you owe before you shop. You are square.\" and 15,000 less; the tag is gone",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Another run: Take it all, then spend below 15,000 before that shop: the toast says you cannot pay, your Naira goes to 0, the map reads IRVINGS MEN BREAK INTO THE NEXT 2 ARENAS, and each of the next two arenas starts with \"Irvings men have come to collect.\" and a big one breaks in",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Take half: +5,000 now, 7,500 taken at the third arena's shop. Refuse: \"He shrugs and pockets the envelope.\" and nothing changes",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "e1a3ae9"
+   ]
   },
   {
    "id": "stop-the-quartermaster-s-bet",
@@ -6296,9 +6328,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 35,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-10T12:16:22+01:00",
-   "updated": "2026-12-13T10:43:50+01:00",
+   "updated": "2026-12-13T11:50:29+01:00",
    "history": [
     {
      "at": "2026-12-10T12:16:22+01:00",
@@ -6335,15 +6367,52 @@
      "by": "claude",
      "stage": "building",
      "text": "Built and tested (38/38 both trees). A second read found ammo still reaching you outside ground drops (chests, supply crates, kill items, Scavenger) and infinite-ammo guns making the bet free; fixed: the bet's arena keeps all of those out, and guns that never run out don't count. Final build running, then landing and installing"
+    },
+    {
+     "at": "2026-12-13T11:50:29+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Built, landed (4d27b74) and installed as test DLL 17C106D0 on this PC. The 18th '?' stop (after Irving's Loan): Take the bet = no ammo drops in the next arena, 40 Naira for every round still in your guns and bag at the clear; Double or nothing = no ammo and no herbs, 100 a round; Not today = nothing. During the bet nothing gives ammo (kills, crates, barrels, chests, supply crates, Scavenger); your own discards still land; a gun that never runs out doesn't count; END THIS ARENA pays nothing; never online. A TEST stops.json is installed (a '?' on every layer it can, Irving's Loan and the bet fav",
+     "commit": "4d27b74"
     }
    ],
-   "progress": "Built and tested (38/38 both trees). A second read found ammo still reaching you outside ground drops (chests, supply crates, kill items, Scavenger) and infinite-ammo guns making the bet free; fixed: the bet's arena keeps all of those out, and guns that never run out don't count. Final build running, then landing and installing",
+   "progress": "Built, landed (4d27b74) and installed as test DLL 17C106D0 on this PC. The 18th '?' stop (after Irving's Loan): Take the bet = no ammo drops in the next arena, 40 Naira for every round still in your guns and bag at the clear; Double or nothing = no ammo and no herbs, 100 a round; Not today = nothing. During the bet nothing gives ammo (kills, crates, barrels, chests, supply crates, Scavenger); your own discards still land; a gun that never runs out doesn't count; END THIS ARENA pays nothing; never online. A TEST stops.json is installed (a '?' on every layer it can, Irving's Loan and the bet fav",
    "decisions": [
     "Take the bet: no ammo drops next arena, every round you keep pays 40",
     "Double or nothing: no ammo and no herbs, every round pays 100",
     "Not today: walk on"
    ],
-   "waiting": ""
+   "waiting": "",
+   "checks": [
+    {
+     "text": "Solo run: at a '?' showing THE QUARTERMASTERS BET pick Take the bet. In the next arena no kill, crate or barrel drops ammo (herbs and grenades still do); a THE BET card where the contract's goes says N ROUNDS KEPT, 40 A ROUND and the Naira, going down as you fire; at the clear a toast 'The bet: N rounds kept' and a THE BET line on the stage's end counting up N x 40",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Double or nothing: no ammo and no herbs or sprays drop in that arena, its chests hold none either, and the clear pays 100 a round",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Not today: the next arena is a normal one",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "During a bet: drop some ammo out of your grid, it still lands and you can pick it back up; run every gun dry before a boss: no supply crate comes",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "END THIS ARENA (RUN card) during a bet: the stage's end line says THE BET NO PAY",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "4d27b74"
+   ]
   },
   {
    "id": "stop-wesker-s-test",
@@ -6353,9 +6422,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 36,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-10T12:16:22+01:00",
-   "updated": "2026-12-13T10:32:25+01:00",
+   "updated": "2026-12-13T12:03:36+01:00",
    "history": [
     {
      "at": "2026-12-10T12:16:22+01:00",
@@ -6398,16 +6467,58 @@
      "by": "claude",
      "stage": "building",
      "text": "Built and tested (both trees, a negative control, a second read: 4 fixes); landing through the gate"
+    },
+    {
+     "at": "2026-12-13T12:03:36+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Wesker's Test is the 19th \"?\" stop, shown over the Ship Deck picture. Prove him wrong: your guns are put away for the next arena (a boss's too). You keep the knife and get a flash grenade at the start, then another every 15 s while you hold fewer than 5. The HUD card reads WESKERS TEST with the next flash's clock. Clear it and every gun comes back to its cell with its rounds and level, the stage end says WESKERS TEST PASSED, and you get Wesker's Approval, a new run-only perk: a melee kill fills the gun in your hands. It is never drawn anywhere else. Handguns only: no shotguns, rifles or magnum",
+     "commit": "b8cb21a"
     }
    ],
-   "progress": "Built and tested (both trees, a negative control, a second read: 4 fixes); landing through the gate",
+   "progress": "Wesker's Test is the 19th \"?\" stop, shown over the Ship Deck picture. Prove him wrong: your guns are put away for the next arena (a boss's too). You keep the knife and get a flash grenade at the start, then another every 15 s while you hold fewer than 5. The HUD card reads WESKERS TEST with the next flash's clock. Clear it and every gun comes back to its cell with its rounds and level, the stage end says WESKERS TEST PASSED, and you get Wesker's Approval, a new run-only perk: a melee kill fills the gun in your hands. It is never drawn anywhere else. Handguns only: no shotguns, rifles or magnum",
    "decisions": [
     "Prove him wrong: guns put away for the next arena, knife and a flash grenade every 15 s; a new run-only perk, Wesker's Approval (a melee kill reloads the gun in your hands)",
     "Handguns only: no shotguns, rifles or magnums next arena; 8,000 Naira",
     "Hang up: walk on",
     "Ship Deck"
    ],
-   "waiting": ""
+   "waiting": "",
+   "checks": [
+    {
+     "text": "Solo run, a \"?\" stop: WESKERS TEST over the Ship Deck picture, three rows: Prove him wrong, Handguns only, Hang up",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Prove him wrong: the next arena starts with no guns and no hand grenades, only the knife and a flash grenade; the HUD card says WESKERS TEST, KNIFE AND FLASHES ONLY, NEXT FLASH 0:15, and a flash grenade comes every 15 s until you hold 5 (FLASH GRENADES FULL)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Clear that arena: your guns are back in their cells with their rounds and levels, the stage end has WESKERS TEST PASSED, and Wesker's Approval is in your run perks",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "With Wesker's Approval: fire a few shots, then kill an enemy with a melee move: the gun in your hands is full again, and your bag's ammo is the same",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Another run: Handguns only: the next arena keeps only your handguns and grenades; clear it: +8,000 Naira, WESKERS TEST PASSED, every gun back",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Prove him wrong, then END THIS ARENA from the RUN card: your guns come back and there's no perk",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "b8cb21a"
+   ]
   },
   {
    "id": "set-pieces-in-arenas",
