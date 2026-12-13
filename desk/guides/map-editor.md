@@ -31,7 +31,7 @@ Packages never carry it. Your PC's adapter.json already has it.
 ### Open it
 
 1. In the Rogue menu, **MAP EDITOR** ("Start a run on any map, then F8 in the arena") opens **MAP EDITOR   CHOOSE A MAP**. Pick a map: a run starts there, and you are invulnerable in it.
-2. In the arena, aim at the ground, then press **F8** (pad: **L3 + R3**). The laser is the middle of the screen when the editor opened.
+2. In the arena, aim at the ground, then press **F8** (pad: hold **L3 + R3** for a moment; a quick click of both is the game's taunt). The laser is the middle of the screen when the editor opened.
 3. Move with the D-pad and press with A, or use the mouse. **B**, **F8** or **L3 + R3** close it.
 
 ### What the window does
