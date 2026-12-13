@@ -117,6 +117,7 @@ VERSION_H = REPO / "adapters" / "re5" / "src" / "version.h"
 LOCAL_STATE = REPO / "tools" / "bugdesk" / "bugdesk-state.json"  # each report's progress, on this PC (git-ignored)
 LOCK_FILE = REPO / "tools" / "bugdesk" / "bugdesk-state.lock"
 CHATS_DIR = REPO / "tools" / "bugdesk" / "chats"  # the page's Claude chats (git-ignored): chats.py
+MOVES = Path(os.environ.get("RM_MOVES_ROOT") or REPO / "build" / "moves")  # scripts/move_clip.py's clips (git-ignored)
 UNPACKERS = [REPO / "build" / "x64" / "Release" / "rm_unpack.exe", REPO / "build" / "win32" / "Release" / "rm_unpack.exe"]
 
 API = "https://discord.com/api/v10"
@@ -658,6 +659,55 @@ def dist_download(name: str) -> tuple[Path, str]:
         raise DeskError(f"{name!r} is not a package file in dist/")
     path = DIST / name
     return path, DIST_TYPES[path.suffix.lower()]
+
+
+# ---------------------------------------------------------------------------------------------------------------- moves
+# Moves previewed on the real model (the card moves-previewed-on-the-real-model): scripts/move_clip.py renders a motion on
+# a character's own model in Blender from the player's game files into build/moves (TAG.mp4, its poster TAG.jpg and
+# TAG.json, what it shows). The Roadmap's Moves view lists them; they stay on this PC.
+MOVE_TAG = re.compile(r"[a-z0-9][a-z0-9-]{0,80}")
+MOVE_FIELDS = ("title", "character", "model", "arc", "list", "list_arc", "motions", "names", "frames", "seconds", "fps",
+               "fit", "leg_miss_cm", "camera", "travel_m", "size", "arm", "made", "command", "render_seconds")
+
+
+def moves_view() -> dict:
+    """Every clip in build/moves with its facts, newest first; a clip without its video is left out."""
+    clips = []
+    for f in sorted(MOVES.glob("*.json")) if MOVES.is_dir() else []:
+        tag = f.stem
+        video = MOVES / f"{tag}.mp4"
+        if not MOVE_TAG.fullmatch(tag) or not video.is_file():
+            continue
+        try:
+            d = json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(d, dict):
+            continue
+        clip = {k: d.get(k) for k in MOVE_FIELDS}
+        clip.update(tag=tag, poster=(MOVES / f"{tag}.jpg").is_file(), kb=video.stat().st_size // 1024)
+        clips.append(clip)
+    clips.sort(key=lambda c: str(c.get("made") or ""), reverse=True)
+    return {"clips": clips, "folder": str(MOVES)}
+
+
+def move_file(name: str) -> tuple[Path, str]:
+    """A clip's video or poster by its name; anything else is refused."""
+    m = re.fullmatch(r"([a-z0-9][a-z0-9-]{0,80})\.(mp4|jpg)", name or "")
+    path = MOVES / name if m else None
+    if path is None or not path.is_file():
+        raise DeskError(f"{name!r} is not a clip in build/moves")
+    return path, "video/mp4" if m.group(2) == "mp4" else "image/jpeg"
+
+
+def remove_move(body: dict) -> dict:
+    """Remove: a clip's three files go (they are made again with the command its card shows)."""
+    tag = str(body.get("tag") or "")
+    if not MOVE_TAG.fullmatch(tag) or not (MOVES / f"{tag}.json").is_file():
+        raise DeskError(f"no clip {tag!r}")
+    for ext in (".mp4", ".jpg", ".json", ".sheet.jpg"):
+        (MOVES / f"{tag}{ext}").unlink(missing_ok=True)
+    return moves_view()
 
 
 class Desk:
@@ -4525,6 +4575,14 @@ def serve(desk: Desk, port: int, open_browser: bool) -> None:
                 self.run(lambda: package_plan(skip, desk.titles(), (q.get("version") or [""])[0].strip()))
             elif url.path == "/api/albums":
                 self.run(albums_view)
+            elif url.path == "/api/moves":
+                self.run(moves_view)
+            elif m := re.fullmatch(r"/api/moves/file/([a-z0-9.\-]{1,90})", url.path):  # a clip's video or poster
+                try:
+                    path, ctype = move_file(m.group(1))
+                except DeskError as e:
+                    return self.reply(404, str(e).encode("utf-8"), "text/plain; charset=utf-8")
+                self.send_file(path, ctype)
             elif url.path == "/api/testers":  # read from the service at most once a minute; Refresh after 10 s
                 self.run(lambda: TESTERS.view(refresh="refresh" in q))
             elif url.path == "/api/season":  # held runs, payments, supporters: read at most every 20 s; ?refresh=1 reads now
@@ -4572,6 +4630,8 @@ def serve(desk: Desk, port: int, open_browser: bool) -> None:
                                                                str(b.get("testers") or ""), str(b.get("note") or ""), desk.titles()))(self.body()))
             if path == "/api/roadmap/package-forget":
                 return self.run(lambda: package_forget(str(self.body().get("version", ""))))
+            if path == "/api/moves/remove":
+                return self.run(lambda: remove_move(self.body()))
             if path == "/api/open-dist":
                 return self.run(lambda: (os.startfile(str(DIST)), {"ok": True})[1])
             if path == "/api/pcs/install":  # a job: the page follows it on /api/pcs/jobs

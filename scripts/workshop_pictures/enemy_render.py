@@ -17,7 +17,7 @@ import bpy
 from mathutils import Vector
 
 args = sys.argv[sys.argv.index("--") + 1:]
-out_dir, size, jobs = args[0], int(args[1]), args[2:]
+out_dir, size, jobs = os.path.abspath(args[0]), int(args[1]), args[2:]  # Blender writes a relative path under C:\
 panel = importlib.import_module("bl_ext.user_default.albam.blender_ui.import_panel")
 scene = bpy.context.scene
 scene.albam.apps.app_selected = "re5"

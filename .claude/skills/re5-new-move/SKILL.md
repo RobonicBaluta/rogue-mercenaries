@@ -17,8 +17,9 @@ a game function. HUNK's Neck Snap is a melee execute, not a played motion.
   `research/motion-lists.md` (Wilsonso's thread: each number with its id and frames; Wesker, Chris, Jill, the boss Wesker,
   the boss Jill, the Executioner, some guns) and `desk/guides/lmt-lists-hitboxes.md`. A list's number n is its n-th
   used slot, not 0x09 + n past the first gap. Never pick by guess (the Uroboros "weird dash" was one: research/re5-modding-tools.md).
-- Show the user the move before building it (a sheet, and once the poser exists, a clip on the real model) when the look
-  is the question.
+- Show the user the move before building it when the look is the question: a clip on the real model
+  (`python scripts/move_clip.py CHARACTER SLOT [--list ARC@LIST]`, desk guide move-clips; a borrowed motion's clip
+  also prints its fit), or a stick sheet to compare many slots at once.
 
 ## 2. The pieces
 

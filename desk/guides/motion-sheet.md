@@ -52,6 +52,7 @@ One PNG at the path you gave. Each cell is titled with its view, the motion's in
 - A path that is not in the archive stops it with `<name> not in <arc>`.
 - An index with no motion leaves its row empty.
 - The arm's joints follow the game's link to the body (joints 1, 2, 5, 6, 10, 11, 12 to the body's 1, 2, 5, 237, 10, 11, 12).
+- The pose is the clips' own (`scripts/workshop_pictures/lmt_read.py`): the model's bone map and the legs' IK, so the feet stand on their targets. To see a move on the real model, make a clip instead ([Move clips](#guides/move-clips)).
 
 ## Source
 

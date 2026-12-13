@@ -327,6 +327,14 @@ nav.sections button[aria-current="true"] .badge { background: var(--gold-ink); c
 .wnew { border: 1px dashed var(--gold); border-top: 3px dashed var(--gold); --wc: var(--gold); cursor: pointer; justify-content: center; min-height: 150px; background: transparent; }
 .wnew:hover { background: var(--panel); }
 .wnew h4 { color: var(--gold); }
+.mvgrid { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); align-items: start; }
+.mvcard { --wc: var(--rust); padding: 0 0 12px; overflow: hidden; }
+.mvcard > :not(video) { margin-left: 12px; margin-right: 12px; }
+.mvcard video { display: block; width: 100%; aspect-ratio: var(--ar, 1); background: #241e19; object-fit: contain; }
+.mvcard .top { margin-top: 6px; }
+.mvcard .facts { font: 12px Consolas, "Cascadia Mono", monospace; color: var(--faint); overflow-wrap: anywhere; }
+.mvcard.focus { outline: 2px solid var(--gold); outline-offset: 2px; }
+.mvhow code { font: 12px Consolas, "Cascadia Mono", monospace; color: var(--text); overflow-wrap: anywhere; }
 
 .mswrap { padding: 14px 18px 30px; max-width: 1200px; }
 .mshead { display: flex; gap: 14px; align-items: baseline; flex-wrap: wrap; }
@@ -1091,6 +1099,7 @@ nav.sections .ico, .ls, .ponly, .mback, .stagetabs, .prow .mv { display: none; }
         <button type="button" data-view="plan" aria-pressed="false">Plan</button>
         <button type="button" data-view="package" aria-pressed="false" title="Make a package: the number is what waits for a test since the last version">Package <span class="c" id="pkgc"></span></button>
         <button type="button" data-view="workshops" aria-pressed="false">Workshops <span class="c" id="wscount"></span></button>
+        <button type="button" data-view="moves" aria-pressed="false" title="Moves previewed on the real model: clips rendered in Blender from your game files (scripts/move_clip.py), kept on this PC">Moves <span class="c" id="mvcount"></span></button>
         <button type="button" data-view="milestones" aria-pressed="false">Milestones</button>
         <button type="button" data-view="status" aria-pressed="false">Status</button>
       </div>
@@ -2399,7 +2408,7 @@ const RSEND = {
 };
 const WSTATE_SHORT = { open: 'Open', answered: 'Answered', built: 'Built', closed: 'Closed', gone: 'Gone', reference: 'Reference' };
 const WSTATE = { open: 'Waiting on your answers', answered: 'Answered', built: 'Built', closed: 'Closed', gone: 'Link no longer opens', reference: 'Reference page' };
-const ROAD_VIEWS = ['board', 'plan', 'package', 'workshops', 'milestones', 'status'];
+const ROAD_VIEWS = ['board', 'plan', 'package', 'workshops', 'moves', 'milestones', 'status'];
 const R = {
   data: null, stamp: '', loaded: false, view: 'board', when: 'soon', area: '', q: '', open: null, focus: null, showDone: false,
   planDone: false, shelfOpen: false, ws: 'all', prompts: {}, drag: null, editing: false, stale: false, status: null, askWhen: 'next',
@@ -2562,8 +2571,13 @@ function closeItem() {
 async function openRoad(rest) {
   showSection('roadmap');
   const m = (rest || '').match(/^item\/([a-z0-9][a-z0-9-]*)$/);
+  const mv = (rest || '').match(/^moves\/([a-z0-9][a-z0-9-]*)$/);
   if (m) R.open = m[1];
-  else {
+  else if (mv) {
+    R.open = null;
+    R.view = 'moves';
+    MV.focus = mv[1];
+  } else {
     R.open = null;
     R.view = ROAD_VIEWS.includes(rest) ? rest : 'board';
   }
@@ -2584,7 +2598,8 @@ function syncRoadBar() {
   for (const b of document.querySelectorAll('[data-view]')) b.setAttribute('aria-pressed', String(b.dataset.view === R.view));
   for (const b of document.querySelectorAll('[data-when]')) b.setAttribute('aria-pressed', String(b.dataset.when === R.when));
   $('#roadwhen').hidden = R.view !== 'board';
-  $('#roadarea').hidden = $('#roadq').hidden = ['milestones', 'status', 'package'].includes(R.view);
+  $('#roadarea').hidden = ['milestones', 'status', 'package', 'moves'].includes(R.view);
+  $('#roadq').hidden = ['milestones', 'status', 'package'].includes(R.view);
 }
 
 function renderRoadCount() {
@@ -2598,7 +2613,7 @@ function renderRoad() {
   if (!R.data || S.sec !== 'roadmap') return;
   renderRoadCount();
   renderOnYou();
-  ({ board: renderBoard, plan: renderPlan, package: renderPackageView, workshops: renderWorkshops, milestones: renderMilestones, status: renderStatus })[R.view]();
+  ({ board: renderBoard, plan: renderPlan, package: renderPackageView, workshops: renderWorkshops, moves: renderMoves, milestones: renderMilestones, status: renderStatus })[R.view]();
 }
 
 function renderOnYou() {
@@ -2833,6 +2848,97 @@ function renderWorkshops() {
         el('h4', { text: '＋ New workshop' }),
         el('p', { text: 'Say what you want. Claude makes a page with every question it needs, with options and mockups; you answer it there, and it shows up here and on the board.' })),
       list.map(card)));
+}
+
+// ------------------------------------------------------------------------------------------------ moves
+// Moves previewed on the real model: scripts/move_clip.py renders a motion on the character's own model from the game
+// files on this PC into build/moves; /api/moves lists them. A link #roadmap/moves/<tag> opens one (a card's --link).
+const MV = { data: null, loading: false, err: '', focus: null, seen: null, at: 0, sig: '' };
+async function loadMoves() {
+  if (MV.loading) return;
+  MV.loading = true;
+  try {
+    MV.data = await api('/api/moves');
+    MV.err = '';
+  } catch (e) {
+    MV.err = e.message;
+  }
+  MV.loading = false;
+  MV.at = Date.now();
+  $('#mvcount').textContent = MV.data && MV.data.clips.length ? String(MV.data.clips.length) : '';
+  const sig = JSON.stringify(MV.data) + MV.err;
+  if (sig === MV.sig && $('#roadbody .mvgrid')) return;  // the same clips: the playing videos stay as they are
+  MV.sig = sig;
+  if (S.sec === 'roadmap' && R.view === 'moves' && !R.open) renderMoves(true);
+}
+
+function moveFacts(c) {
+  const hex = (i) => '0x' + Number(i).toString(16).padStart(2, '0');
+  const list = String(c.list || '').split('\\').pop();
+  const parts = [`${list} ${(c.motions || []).map(hex).join(' + ')}`, `${c.seconds} s`];
+  if (c.fit && c.fit.some((f) => f < 0.95)) parts.push(`fit ${c.fit.map((f) => Math.round(f * 100) + '%').join(', ')}`);
+  if (c.arm) parts.push(`arm ${String(c.arm.list || '').split('\\').pop()} ${(c.arm.motions || []).map(hex).join(' + ')}`);
+  if (c.camera === 'follow') parts.push(`camera follows (${c.travel_m} m)`);
+  parts.push(`${String(c.model || '').split('\\').pop()} in ${c.arc}`);
+  return parts.join(' · ');
+}
+
+function renderMoves(fresh) {
+  if (!fresh && (!MV.data || Date.now() - MV.at > 15000)) loadMoves();  // the board's own changes re-render often
+  const body = $('#roadbody');
+  if (!MV.data) {
+    body.replaceChildren(el('div', { class: MV.err ? 'empty' : 'empty spin', text: MV.err || 'Reading build/moves…' }));
+    return;
+  }
+  const q = R.q.toLowerCase();
+  const all = MV.data.clips;
+  const list = all.filter((c) => !q || [c.title, c.character, c.list, (c.names || []).join(' ')].some((x) => String(x || '').toLowerCase().includes(q)));
+  const watch = 'IntersectionObserver' in window ? new IntersectionObserver((seen) => {
+    for (const e of seen) {
+      if (e.isIntersecting) e.target.play().catch(() => {});
+      else e.target.pause();
+    }
+  }, { threshold: 0.25 }) : null;
+  if (MV.seen) MV.seen.disconnect();
+  MV.seen = watch;
+  const card = (c) => {
+    const [w, h] = Array.isArray(c.size) ? c.size : [1, 1];
+    const v = el('video', {
+      src: `/api/moves/file/${c.tag}.mp4`, poster: c.poster ? `/api/moves/file/${c.tag}.jpg` : null, loop: true, muted: true,
+      playsinline: true, preload: 'metadata', style: `--ar: ${w} / ${h}`, 'aria-label': `${c.character}: ${c.title}, looping`,
+    });
+    v.muted = true;
+    if (watch) watch.observe(v); else v.autoplay = true;
+    return el('article', { class: 'wcard mvcard' + (MV.focus === c.tag ? ' focus' : ''), id: 'move-' + c.tag },
+      v,
+      el('div', { class: 'top' }, el('span', { class: 'wstate', text: c.character || '' }), el('span', { text: ago(c.made) })),
+      el('h4', { text: c.title || c.tag }),
+      el('p', { class: 'facts', text: moveFacts(c) }),
+      el('div', { class: 'wfoot' },
+        el('a', { class: 'btn', href: `/api/moves/file/${c.tag}.mp4`, target: '_blank', rel: 'noopener', text: 'Open the clip ↗' }),
+        el('button', { type: 'button', class: 'btn', title: 'The command that made it: run it from the repo to make it again, or change it', onclick: () => copyText(c.command || '') }, 'Copy command'),
+        el('button', { type: 'button', class: 'btn', title: 'Delete its files from build/moves', onclick: async (e) => {
+          if (!confirm(`Remove ${c.title || c.tag}? Its video, poster and facts leave build/moves (the command makes it again).`)) return;
+          const j = await busy(e.target, 'Removing…', () => api('/api/moves/remove', { tag: c.tag }));
+          if (j) { MV.data = j; renderMoves(true); $('#mvcount').textContent = j.clips.length ? String(j.clips.length) : ''; }
+        } }, 'Remove')));
+  };
+  body.replaceChildren(
+    el('div', { class: 'wtools' },
+      el('span', { class: 'hint', text: `Moves on the real model, rendered in Blender from your game files: ${all.length} clip${all.length === 1 ? '' : 's'}, newest first. They stay on this PC (build/moves).` }),
+      el('button', { type: 'button', class: 'btn', onclick: (e) => busy(e.target, 'Reading…', loadMoves) }, 'Read again')),
+    el('div', { class: 'wgrid mvgrid' },
+      el('div', { class: 'wcard wnew mvhow' },
+        el('h4', { text: '＋ Preview a move' }),
+        el('p', { text: 'Ask Claude in a chat ("show me Wesker\'s Cobra Strike"), or run it yourself from the repo:' }),
+        el('p', {}, el('code', { text: 'python scripts/move_clip.py wesker "Cobra Strike"' })),
+        el('p', { text: 'Any character, any motion list (borrowed ones too), Uroboros Wesker with his arm. --slots lists a list\'s moves with their names.' })),
+      list.map(card)));
+  if (MV.focus) {
+    const n = document.getElementById('move-' + MV.focus);
+    if (n) n.scrollIntoView({ block: 'center' });
+    MV.focus = null;
+  }
 }
 
 function renderMilestones() {

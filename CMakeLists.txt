@@ -339,6 +339,10 @@ if(RM_BUILD_TESTS)
         add_test(NAME rm_arc_python_reader
             COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_arc.py ${RM_TEST_OUTPUT_DIR}/effects.arc)
         set_tests_properties(rm_arc_python_reader PROPERTIES FIXTURES_REQUIRED rm_arc_files)
+        # The move poser's reader (scripts/workshop_pictures/lmt_read.py) on archives the check builds itself; with the
+        # game on this PC, Wesker's whole list too.
+        add_test(NAME rm_lmt_python_reader
+            COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_lmt_read.py)
         # The shipped economy against the user's targets (guns built all the way a run pays for).
         add_test(NAME rm_economy_math COMMAND ${Python3_EXECUTABLE} -I scripts/economy_math.py --check
                  WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
