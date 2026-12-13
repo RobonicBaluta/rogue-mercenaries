@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-13T09:41:32+01:00",
+ "updated": "2026-12-13T10:25:09+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -6284,9 +6284,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 34,
-   "stage": "decided",
+   "stage": "building",
    "created": "2026-12-10T12:16:22+01:00",
-   "updated": "2026-12-10T12:16:22+01:00",
+   "updated": "2026-12-13T09:53:24+01:00",
    "history": [
     {
      "at": "2026-12-10T12:16:22+01:00",
@@ -6299,9 +6299,27 @@
      "by": "claude",
      "stage": "decided",
      "text": "Kept as drawn, at +50%"
+    },
+    {
+     "at": "2026-12-13T09:47:58+01:00",
+     "by": "you",
+     "stage": "building",
+     "text": "Sent to Claude: build it"
+    },
+    {
+     "at": "2026-12-13T09:48:04+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading the stops code and the loan's rules (take all / half / refuse, the shop takes it first, break-ins when you can't pay)"
+    },
+    {
+     "at": "2026-12-13T09:53:24+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Writing it: the loan's terms in stops.json, the debt saved with the run, the shop taking it, his men's break-ins, the map's tag"
     }
    ],
-   "progress": "Kept as drawn, at +50%",
+   "progress": "Writing it: the loan's terms in stops.json, the debt saved with the run, the shop taking it, his men's break-ins, the map's tag",
    "decisions": [
     "Take it all: +10,000 now, 15,000 due in three arenas",
     "Take half: +5,000 now, 7,500 due",
@@ -6318,9 +6336,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 35,
-   "stage": "decided",
+   "stage": "building",
    "created": "2026-12-10T12:16:22+01:00",
-   "updated": "2026-12-10T12:16:22+01:00",
+   "updated": "2026-12-13T10:01:34+01:00",
    "history": [
     {
      "at": "2026-12-10T12:16:22+01:00",
@@ -6333,9 +6351,27 @@
      "by": "claude",
      "stage": "decided",
      "text": "Kept as drawn, at 40 a round"
+    },
+    {
+     "at": "2026-12-13T09:47:39+01:00",
+     "by": "you",
+     "stage": "building",
+     "text": "Sent to Claude: build it"
+    },
+    {
+     "at": "2026-12-13T09:47:46+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading the stop code and the design doc; the bet: no ammo drops next arena, kept rounds pay Naira"
+    },
+    {
+     "at": "2026-12-13T10:01:34+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Written: stops.json entry (17th stop), no_drops + round_pay on the next arena, a hook that stops ammo/herb ground items at the game's one item maker (never your own discards), rounds counted at the clear, HUD card + stage-clear line; building and testing now"
     }
    ],
-   "progress": "Kept as drawn, at 40 a round",
+   "progress": "Written: stops.json entry (17th stop), no_drops + round_pay on the next arena, a hook that stops ammo/herb ground items at the game's one item maker (never your own discards), rounds counted at the clear, HUD card + stage-clear line; building and testing now",
    "decisions": [
     "Take the bet: no ammo drops next arena, every round you keep pays 40",
     "Double or nothing: no ammo and no herbs, every round pays 100",
@@ -6351,9 +6387,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 36,
-   "stage": "decided",
+   "stage": "building",
    "created": "2026-12-10T12:16:22+01:00",
-   "updated": "2026-12-10T12:16:22+01:00",
+   "updated": "2026-12-13T10:07:44+01:00",
    "history": [
     {
      "at": "2026-12-10T12:16:22+01:00",
@@ -6366,9 +6402,33 @@
      "by": "claude",
      "stage": "decided",
      "text": "Kept as drawn, a flash every 15 s"
+    },
+    {
+     "at": "2026-12-13T09:47:17+01:00",
+     "by": "you",
+     "stage": "building",
+     "text": "Sent to Claude: build it"
+    },
+    {
+     "at": "2026-12-13T09:47:22+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading the stop skill, stops.json and the Next Improvements workshop's drawing of Wesker's Test"
+    },
+    {
+     "at": "2026-12-13T09:52:58+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Core: the next arena's weapons rule (knife and flashes / handguns only), a flash every 15 s, the prize at the clear, and Wesker's Approval (a melee kill reloads the gun in hand)"
+    },
+    {
+     "at": "2026-12-13T10:07:44+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Adapter done (guns held and given back, a flash every 15 s, the HUD card, the stage end line, Approval's reload, Ship Deck behind the stop); tests written, building"
     }
    ],
-   "progress": "Kept as drawn, a flash every 15 s",
+   "progress": "Adapter done (guns held and given back, a flash every 15 s, the HUD card, the stage end line, Approval's reload, Ship Deck behind the stop); tests written, building",
    "decisions": [
     "Prove him wrong: guns put away for the next arena, knife and a flash grenade every 15 s; a new run-only perk, Wesker's Approval (a melee kill reloads the gun in your hands)",
     "Handguns only: no shotguns, rifles or magnums next arena; 8,000 Naira",
@@ -7034,9 +7094,9 @@
    "area": "tools",
    "priority": "next",
    "rank": 41,
-   "stage": "decided",
+   "stage": "building",
    "created": "2026-12-10T12:16:24+01:00",
-   "updated": "2026-12-10T12:16:24+01:00",
+   "updated": "2026-12-13T10:23:01+01:00",
    "history": [
     {
      "at": "2026-12-10T12:16:24+01:00",
@@ -7049,9 +7109,33 @@
      "by": "claude",
      "stage": "decided",
      "text": "Moves previewed on the real model, moving"
+    },
+    {
+     "at": "2026-12-13T09:46:56+01:00",
+     "by": "you",
+     "stage": "building",
+     "text": "Sent to Claude: build it"
+    },
+    {
+     "at": "2026-12-13T09:47:04+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading what exists: Albam in Blender, the move sheets, the motion files"
+    },
+    {
+     "at": "2026-12-13T10:02:17+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Poser works: Albam model + the motion's tracks + leg IK, 5-10 s a clip (EEVEE). Now: the desk's Moves tab"
+    },
+    {
+     "at": "2026-12-13T10:23:01+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Built and checked: move_clip.py, the desk's Roadmap > Moves view, tests (26 + 17, negative controls), the page. Now: a cold second read, then the gate"
     }
    ],
-   "progress": "Moves previewed on the real model, moving",
+   "progress": "Built and checked: move_clip.py, the desk's Roadmap > Moves view, tests (26 + 17, negative controls), the page. Now: a cold second read, then the gate",
    "decisions": [
     "Rendered in Blender from your game files, posed frame by frame from the motion data; on the workshop pages and the desk; clips stay local"
    ],
@@ -7096,9 +7180,9 @@
    "area": "characters",
    "priority": "next",
    "rank": 43,
-   "stage": "decided",
+   "stage": "testing",
    "created": "2026-12-10T12:16:25+01:00",
-   "updated": "2026-12-10T12:16:25+01:00",
+   "updated": "2026-12-13T10:25:09+01:00",
    "history": [
     {
      "at": "2026-12-10T12:16:25+01:00",
@@ -7111,13 +7195,68 @@
      "by": "claude",
      "stage": "decided",
      "text": "Do"
+    },
+    {
+     "at": "2026-12-13T09:45:31+01:00",
+     "by": "you",
+     "stage": "building",
+     "text": "Sent to Claude: build it"
+    },
+    {
+     "at": "2026-12-13T09:45:38+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading how the taunt plays and where the stage clear tally starts"
+    },
+    {
+     "at": "2026-12-13T09:51:11+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Writing it: the taunt plays in the live world as the arena ends, the stage clear panel and its tally open as it ends (the panel covers the arena and pauses it, so it can't play under it)"
+    },
+    {
+     "at": "2026-12-13T10:25:09+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Your character plays the game's own taunt (L3 + R3) as the arena ends, then the stage clear screen opens and its tally counts up. The screen covers the arena and pauses it, so the taunt plays just before it (2-3 s; 5 s at most). During the taunt buttons and moving do nothing, the camera still turns, and nothing hurts you. Installed on this PC: test DLL C928C129 (0.3.8a + this; 0.3.8a's DLL backed up).",
+     "commit": "c71fb43"
     }
    ],
-   "progress": "Do",
+   "progress": "Your character plays the game's own taunt (L3 + R3) as the arena ends, then the stage clear screen opens and its tally counts up. The screen covers the arena and pauses it, so the taunt plays just before it (2-3 s; 5 s at most). During the taunt buttons and moving do nothing, the camera still turns, and nothing hurts you. Installed on this PC: test DLL C928C129 (0.3.8a + this; 0.3.8a's DLL backed up).",
    "decisions": [
     "The game's own taunt motion (R3 + L3) as the stage clear tally starts"
    ],
-   "waiting": ""
+   "waiting": "",
+   "checks": [
+    {
+     "text": "Clear an arena in a normal run: as the last enemy falls your character taunts (the L3 + R3 move), then the stage clear screen opens and its tally counts up. In a boss arena: the boss's fall first, then the taunt",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Aim or run as the arena ends: the gun comes down (or you stop), then the taunt. During it buttons and moving do nothing; the right stick and the mouse still turn the camera",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "A style stage's TIME UP: the taunt plays too, the enemies still standing do you no harm, and one coming within about 3 m opens the screen at once",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "END THIS ARENA from the RUN card: no taunt, the screen opens at once as before",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Online, once the Deck or the other PC has this build too: each screen shows both characters taunting before the results open",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "c71fb43"
+   ]
   },
   {
    "id": "crash-reader",
