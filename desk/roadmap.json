@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-13T10:25:09+01:00",
+ "updated": "2026-12-13T10:43:50+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -312,31 +312,6 @@
    "waiting": ""
   },
   {
-   "id": "nexus-kit-036c",
-   "title": "0.3.6c on the Nexus kit page",
-   "ask": "The closed beta's changelog box on the Nexus kit page.",
-   "source": "The release routine (re5-release skill)",
-   "area": "publishing",
-   "priority": "now",
-   "rank": 6,
-   "stage": "decided",
-   "created": "2026-12-06T12:00:00+01:00",
-   "updated": "2026-12-06T16:00:00+01:00",
-   "progress": "Its box is not done. The kit page was not found from this PC's artifact server.",
-   "workshop": {
-    "url": "https://claude.ai/artifact/MxJgcdmQjKrMVWhJg3ehyN",
-    "title": "Rogue Mercenaries Nexus Page"
-   },
-   "history": [
-    {
-     "at": "2026-12-06T16:00:00+01:00",
-     "by": "claude",
-     "stage": "decided",
-     "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
-    }
-   ]
-  },
-  {
    "id": "deck-crash-logs",
    "title": "Read the Steam Deck's crash logs",
    "ask": "The crashes on the Steam Deck, from its own logs.",
@@ -416,27 +391,6 @@
     "0429e00"
    ],
    "version": "0.3.6d"
-  },
-  {
-   "id": "tester-036b-crashes",
-   "title": "A tester's 0.3.6b crashes",
-   "ask": "Crashes in the game's code at re5dx9.exe+0x25922, +0x57872 and +0x1179BC0.",
-   "source": "A tester's 0.3.6b crash reports",
-   "area": "fixes",
-   "priority": "now",
-   "rank": 8,
-   "stage": "decided",
-   "created": "2026-12-06T12:00:00+01:00",
-   "updated": "2026-12-06T16:00:00+01:00",
-   "progress": "Not investigated yet.",
-   "history": [
-    {
-     "at": "2026-12-06T16:00:00+01:00",
-     "by": "claude",
-     "stage": "decided",
-     "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
-    }
-   ]
   },
   {
    "id": "beside-base-gun",
@@ -6286,7 +6240,7 @@
    "rank": 34,
    "stage": "building",
    "created": "2026-12-10T12:16:22+01:00",
-   "updated": "2026-12-13T09:53:24+01:00",
+   "updated": "2026-12-13T10:33:54+01:00",
    "history": [
     {
      "at": "2026-12-10T12:16:22+01:00",
@@ -6317,9 +6271,15 @@
      "by": "claude",
      "stage": "building",
      "text": "Writing it: the loan's terms in stops.json, the debt saved with the run, the shop taking it, his men's break-ins, the map's tag"
+    },
+    {
+     "at": "2026-12-13T10:33:54+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Built and tested (38 of 38, x64 and Win32; a reviewer's seven points fixed; the negative control failed the five rules' tests); now landing it on main and installing it"
     }
    ],
-   "progress": "Writing it: the loan's terms in stops.json, the debt saved with the run, the shop taking it, his men's break-ins, the map's tag",
+   "progress": "Built and tested (38 of 38, x64 and Win32; a reviewer's seven points fixed; the negative control failed the five rules' tests); now landing it on main and installing it",
    "decisions": [
     "Take it all: +10,000 now, 15,000 due in three arenas",
     "Take half: +5,000 now, 7,500 due",
@@ -6338,7 +6298,7 @@
    "rank": 35,
    "stage": "building",
    "created": "2026-12-10T12:16:22+01:00",
-   "updated": "2026-12-13T10:01:34+01:00",
+   "updated": "2026-12-13T10:43:50+01:00",
    "history": [
     {
      "at": "2026-12-10T12:16:22+01:00",
@@ -6369,9 +6329,15 @@
      "by": "claude",
      "stage": "building",
      "text": "Written: stops.json entry (17th stop), no_drops + round_pay on the next arena, a hook that stops ammo/herb ground items at the game's one item maker (never your own discards), rounds counted at the clear, HUD card + stage-clear line; building and testing now"
+    },
+    {
+     "at": "2026-12-13T10:43:50+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Built and tested (38/38 both trees). A second read found ammo still reaching you outside ground drops (chests, supply crates, kill items, Scavenger) and infinite-ammo guns making the bet free; fixed: the bet's arena keeps all of those out, and guns that never run out don't count. Final build running, then landing and installing"
     }
    ],
-   "progress": "Written: stops.json entry (17th stop), no_drops + round_pay on the next arena, a hook that stops ammo/herb ground items at the game's one item maker (never your own discards), rounds counted at the clear, HUD card + stage-clear line; building and testing now",
+   "progress": "Built and tested (38/38 both trees). A second read found ammo still reaching you outside ground drops (chests, supply crates, kill items, Scavenger) and infinite-ammo guns making the bet free; fixed: the bet's arena keeps all of those out, and guns that never run out don't count. Final build running, then landing and installing",
    "decisions": [
     "Take the bet: no ammo drops next arena, every round you keep pays 40",
     "Double or nothing: no ammo and no herbs, every round pays 100",
@@ -6389,7 +6355,7 @@
    "rank": 36,
    "stage": "building",
    "created": "2026-12-10T12:16:22+01:00",
-   "updated": "2026-12-13T10:07:44+01:00",
+   "updated": "2026-12-13T10:32:25+01:00",
    "history": [
     {
      "at": "2026-12-10T12:16:22+01:00",
@@ -6426,9 +6392,15 @@
      "by": "claude",
      "stage": "building",
      "text": "Adapter done (guns held and given back, a flash every 15 s, the HUD card, the stage end line, Approval's reload, Ship Deck behind the stop); tests written, building"
+    },
+    {
+     "at": "2026-12-13T10:32:25+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Built and tested (both trees, a negative control, a second read: 4 fixes); landing through the gate"
     }
    ],
-   "progress": "Adapter done (guns held and given back, a flash every 15 s, the HUD card, the stage end line, Approval's reload, Ship Deck behind the stop); tests written, building",
+   "progress": "Built and tested (both trees, a negative control, a second read: 4 fixes); landing through the gate",
    "decisions": [
     "Prove him wrong: guns put away for the next arena, knife and a flash grenade every 15 s; a new run-only perk, Wesker's Approval (a melee kill reloads the gun in your hands)",
     "Handguns only: no shotguns, rifles or magnums next arena; 8,000 Naira",
@@ -7096,7 +7068,7 @@
    "rank": 41,
    "stage": "building",
    "created": "2026-12-10T12:16:24+01:00",
-   "updated": "2026-12-13T10:23:01+01:00",
+   "updated": "2026-12-13T10:33:44+01:00",
    "history": [
     {
      "at": "2026-12-10T12:16:24+01:00",
@@ -7133,9 +7105,15 @@
      "by": "claude",
      "stage": "building",
      "text": "Built and checked: move_clip.py, the desk's Roadmap > Moves view, tests (26 + 17, negative controls), the page. Now: a cold second read, then the gate"
+    },
+    {
+     "at": "2026-12-13T10:33:44+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Second read done (4 points fixed, checks pass again). Landing through the gate (both trees, every test)"
     }
    ],
-   "progress": "Built and checked: move_clip.py, the desk's Roadmap > Moves view, tests (26 + 17, negative controls), the page. Now: a cold second read, then the gate",
+   "progress": "Second read done (4 points fixed, checks pass again). Landing through the gate (both trees, every test)",
    "decisions": [
     "Rendered in Blender from your game files, posed frame by frame from the motion data; on the workshop pages and the desk; clips stay local"
    ],
