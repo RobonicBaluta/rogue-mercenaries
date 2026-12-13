@@ -9,6 +9,8 @@ testguide::ShopTests g_testGuideShop;
 class OnlineStageMatchUiGateway final : public online_stage_ui::HostGateway {
 public:
     bool TryOpen(online_stage_ui::Model* model) override {
+        // The pose at the stage clear (clear_pose.h) plays first: the results open as it ends (Service asks again each tick).
+        if (ClearPoseHolding()) return false;
         g_testGuideShop.Wrap(model);
         return matchui::OpenOwned(&g_testGuideShop, nativemenu::ScreenId::MatchResults, matchui::Presentation::LiveWorld);
     }

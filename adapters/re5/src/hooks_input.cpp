@@ -75,6 +75,8 @@ std::atomic<bool> g_pollLogged[4];
 bool Blocking() { return g_sink && g_sink->BlockGameInput(); }
 // Keys and buttons only (HookSink::HoldGameButtons); under a full block that one rules.
 bool Holding() { return g_sink && !g_sink->BlockGameInput() && g_sink->HoldGameButtons(); }
+// Holding, and the movement stick too (HookSink::HoldGameMoves).
+bool HoldingMoves() { return Holding() && g_sink->HoldGameMoves(); }
 
 // The mod's own bindings (SetOwnedInputs) and, per binding, how its buttons are being held (combo_hold.h).
 std::mutex g_ownedMutex;
@@ -433,6 +435,8 @@ DWORD WINAPI XInputGetStateDetour(DWORD user, void* state) {
     if (result == ERROR_SUCCESS && state && Holding()) {
         // The gamepad block's buttons (a WORD) and its two triggers (a BYTE each); the sticks stay.
         std::memset(static_cast<char*>(state) + sizeof(DWORD), 0, 4);
+        // The left stick (sThumbLX, sThumbLY) too while the moves are held; the right one (the camera) stays.
+        if (HoldingMoves()) std::memset(static_cast<char*>(state) + sizeof(DWORD) + 4, 0, 4);
     }
     return result;
 }

@@ -994,6 +994,7 @@ void DriveOnlineStage(double now) {
                     startup.epoch, exchange.localSlot, exchange.peerSlot, *session, *coordinator, g_onlineStageCombat.clearedAt);
             } else begun = g_onlineStageResults->BeginGuest(startup.epoch, exchange.localSlot, exchange.peerSlot);
             if (!begun) { StopOnlineStage("The arena results could not be opened."); return; }
+            BeginClearPose(now, true);  // this PC's player taunts first; the results open as it ends (clear_pose.h)
             if (wave.isHost && g_onlineStageCombat.Publish(startup, netprobe::ArenaPhase::Cleared, 0))
                 exchange = netprobe::GetArenaExchangeStatus();
         }

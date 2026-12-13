@@ -51,6 +51,7 @@
 #include "imgui.h"
 #include "icons.h"
 #include "boss_holds.h"
+#include "clear_pose.h"
 #include "coop_targets.h"
 #include "lone_enemy.h"
 #include "player_rescues.h"
@@ -10713,6 +10714,16 @@ private:
 };
 
 MenuModel g_menuModel;
+
+// The pose at the stage clear (clear_pose.h; DriveClearPose below): while it plays the players' buttons are held, and the
+// panel waits (offline its open, online the gateway's TryOpen). Until this tick count (0: none), so a hold never outlives its
+// beat even without ticks; read outside g->mutex.
+std::atomic<ULONGLONG> g_clearPoseUntil{0};
+bool ClearPoseHolding() {
+    const ULONGLONG until = g_clearPoseUntil.load(std::memory_order_relaxed);
+    return until != 0 && GetTickCount64() < until;
+}
+bool BeginClearPose(double now, bool online);  // below
 
 #include "online_stage_ui_host.inc"
 
@@ -26782,6 +26793,140 @@ void StepPartnerLook(double now) {
     }
 }
 
+// ---- The pose at the stage clear (clear_pose.h; roadmap a-pose-at-the-stage-clear, the user's Next Improvements answer
+// m-victory, 2026-12-10: "Your character plays their taunt (the game's own R3 + L3 motion) as the stage clear tally starts")
+// Each local player taunts as the arena ends; the stage's end panel and its tally open as the taunts end. Offline the beat
+// begins at ArenaResults in place of the panel's open (TickLocked), online as this PC's results begin (DriveOnlineStage), where
+// the gateway's TryOpen waits for it. The game's co-op sync replays the taunt on the other PC (the way Wesker's dash, the game's
+// own dodge, shows there).
+struct ClearPoseState {
+    clearpose::Beat beat;
+    bool online = false;
+    bool split = false;  // split screen: seat i's player in slot i (else the local player alone)
+    std::array<std::uintptr_t, clearpose::kMaxPlayers> units{};
+    bool shieldLogged = false;
+};
+ClearPoseState g_clearPose;
+
+// Player `i` of the beat now: split screen's seat i, else this PC's own (DriveArena's way).
+std::uintptr_t ClearPoseUnit(int i) { return g_clearPose.split ? engine::HumanPlayerInSlot(i) : i == 0 ? engine::LocalPlayer() : 0; }
+
+bool BeginClearPose(double now, bool online) {
+    ClearPoseState& s = g_clearPose;
+    if (s.beat.on) return true;
+    if (online && g_orc.endAgreed) {
+        // Both agreed to END THIS ARENA (online_run_card.inc): no clear, no taunt (offline's cut arena too).
+        RM_LOGI("clear pose: none online after an agreed END THIS ARENA; the results open at once");
+        return false;
+    }
+    const int count = online ? 1 : std::clamp(g->run->SeatCount(), 1, clearpose::kMaxPlayers);
+    s.online = online;
+    s.split = !online && count > 1;
+    s.units = {};
+    s.shieldLogged = false;
+    int found = 0;
+    for (int i = 0; i < count; ++i) {
+        s.units[static_cast<std::size_t>(i)] = ClearPoseUnit(i);
+        found += s.units[static_cast<std::size_t>(i)] != 0 ? 1 : 0;
+    }
+    if (found == 0) {
+        RM_LOGI("clear pose: no player in the match to pose; the stage's end opens at once");
+        return false;
+    }
+    s.beat.Begin(now, count);
+    for (int i = 0; i < count; ++i) {
+        if (s.units[static_cast<std::size_t>(i)] == 0) clearpose::Gone(s.beat.players[static_cast<std::size_t>(i)]);
+    }
+    g_clearPoseUntil = GetTickCount64() + static_cast<ULONGLONG>(clearpose::kMaxSeconds * 1000.0) + 500;
+    RM_LOGI("clear pose: the arena is over: %d player(s) taunt before the stage's end opens (%s; buttons and moves held, %.1f s at most)",
+            count, online ? "online, this PC's player" : "the world live until then", clearpose::kMaxSeconds);
+    return true;
+}
+
+// The beat's players take no hit (a style stage's TIME UP leaves enemies standing; the arena is over).
+bool ClearPoseShields(std::uintptr_t player) {
+    const ClearPoseState& s = g_clearPose;
+    if (!s.beat.on || player == 0) return false;
+    for (int i = 0; i < s.beat.count; ++i) {
+        if (s.units[static_cast<std::size_t>(i)] == player) return true;
+    }
+    return false;
+}
+
+// Each tick: starts each player's taunt once they stand calm, and ends the beat. True the tick it ends: the caller opens the
+// stage's end (offline; online the gateway sees g_clearPoseUntil go).
+// A live enemy (not the beaten boss) within kEnemyNear of a beat's player: its class and distance (cm), else "".
+std::string ClearPoseEnemyNear(float* distance) {
+    const ClearPoseState& s = g_clearPose;
+    std::vector<std::array<float, 3>> players;
+    for (int i = 0; i < s.beat.count; ++i) {
+        const std::uintptr_t unit = s.units[static_cast<std::size_t>(i)];
+        if (unit == 0 || s.beat.players[static_cast<std::size_t>(i)].stage == clearpose::Stage::Done) continue;
+        float at[3];
+        UnitPosition(unit, at);
+        players.push_back({at[0], at[1], at[2]});
+    }
+    if (players.empty()) return {};
+    for (const engine::EnemyState& e : engine::ReadEnemyStates()) {
+        if (e.hp <= 0 || e.object == g->boss.unit || e.object == g->boss.fallen || IsCountedDead(e.object)) continue;
+        float at[3];
+        UnitPosition(e.object, at);
+        for (const auto& pl : players) {
+            const float d = Horizontal(pl.data(), at);
+            if (d < clearpose::kEnemyNear && std::fabs(pl[1] - at[1]) < 250.0f) {
+                *distance = d;
+                return engine::ClassName(e.object);
+            }
+        }
+    }
+    return {};
+}
+
+bool DriveClearPose(double now) {
+    ClearPoseState& s = g_clearPose;
+    if (!s.beat.on) return false;
+    const double since = s.beat.Since(now);
+    // An enemy still standing (a style stage's TIME UP) comes near: the panel opens and the world stops before it reaches a
+    // posing player (a grab while the buttons are held could not be broken).
+    if (float d = 0.0f; g->match.inMatch) {
+        if (const std::string nearby = ClearPoseEnemyNear(&d); !nearby.empty()) {  // (not "near": a Windows macro)
+            s.beat.Finish(clearpose::End::EnemyNear);
+            g_clearPoseUntil = 0;
+            RM_LOGI("clear pose: %s %.1f m from a posing player: over after %.2f s, the stage's end opens", nearby.c_str(), d / 100.0f, since);
+            return true;
+        }
+    }
+    for (int i = 0; i < s.beat.count; ++i) {
+        clearpose::Player& p = s.beat.players[static_cast<std::size_t>(i)];
+        if (p.stage == clearpose::Stage::Done) continue;
+        const std::uintptr_t unit = g->match.inMatch ? ClearPoseUnit(i) : 0;
+        if (unit == 0 || unit != s.units[static_cast<std::size_t>(i)]) {
+            clearpose::Gone(p);
+            continue;
+        }
+        const std::string action = engine::CurrentActionName(unit);
+        const auto hp = engine::ReadHp(unit);
+        const bool down = !hp || hp->hp <= 0 ||
+                          (ReadOr<std::uint32_t>(unit + re5::off::kPlayerActionFlags, 0) & re5::off::kPlayerDeathMark) != 0;
+        if (!clearpose::Step(p, since, action, !down && g_uro.player != unit)) continue;
+        const std::vector<int> ids = engine::ActionIdsOf(unit, clearpose::kTauntClass);
+        const bool ok = !ids.empty() && engine::StartAction(unit, ids.front(), clearpose::kTauntClass);
+        clearpose::Started(p, ok, since);
+        const std::string what = ok ? "taunts (action " + std::to_string(ids.front()) + ")" : ids.empty() ? "has no taunt among its actions" : "taunt refused";
+        RM_LOGI("clear pose: player %d (%s) %s from %s, %.2f s after the arena's end", i + 1, engine::ClassName(unit).c_str(), what.c_str(),
+                action.c_str(), since);
+    }
+    if (s.beat.Holds(now)) return false;
+    s.beat.Finish();
+    g_clearPoseUntil = 0;
+    std::string ends;
+    for (int i = 0; i < s.beat.count; ++i) {
+        ends += (i ? "; player " : "player ") + std::to_string(i + 1) + " " + clearpose::EndName(s.beat.players[static_cast<std::size_t>(i)].end);
+    }
+    RM_LOGI("clear pose: over after %.2f s (%s); the stage's end opens", since, ends.c_str());
+    return true;
+}
+
 // ---- U-8's grab and the grenade (2026-11-24, the user: "characters that are not chris or sheva can't throw grenades into
 // U-8 that's a bug") ------------------------------------------------------------------------------------------------
 // What the game does is known in part (static): U-8 holding a player (cEm43ActCatch, then CatchKill) asks the held
@@ -32618,9 +32763,10 @@ public:
     bool BlockGameInput() override { return overlay::IsFocused(); }
     bool HoldGameButtons() override {
         const auto deadline = g_onlineStartupHoldDeadline.load(std::memory_order_relaxed);
-        return g_holdButtons.load(std::memory_order_relaxed) ||
+        return g_holdButtons.load(std::memory_order_relaxed) || ClearPoseHolding() ||
                (g && !g->disabled.load(std::memory_order_relaxed) && deadline && GetTickCount64() < deadline);
     }
+    bool HoldGameMoves() override { return ClearPoseHolding(); }
 
 private:
     float Outgoing(const OutgoingHit& hit) {
@@ -32934,6 +33080,15 @@ private:
             none.noReaction = true;
             return none;
         }
+        if (ClearPoseShields(hit.player)) {
+            // The pose at the stage clear (clear_pose.h): the arena is over; enemies still standing (a style stage's TIME UP) hurt
+            // nobody while the players taunt.
+            if (!std::exchange(g_clearPose.shieldLogged, true)) RM_LOGI("clear pose: a hit of %d on a posing player taken away", hit.damage);
+            IncomingDecision none;
+            none.multiplier = 0.0f;
+            none.noReaction = true;
+            return none;
+        }
         SeatTurn turn(SeatTurn::OfUnit(hit.player));
         rm::IncomingContext ctx;
         ctx.now = Now();
@@ -33091,6 +33246,12 @@ private:
         std::lock_guard lock(g->mutex);
         const double now = Now();
         { ProfileScope p("tick:ObserveMatch"); ObserveMatch(now); }
+        // The pose at the stage clear (clear_pose.h), first so nothing below skips its end: as it ends, the stage's end opens
+        // (offline here; online the gateway's TryOpen sees it).
+        if (DriveClearPose(now) && !g_clearPose.online && g->run->phase() == rm::Phase::ArenaResults && g->match.inMatch &&
+            matchui::Available() && !matchui::IsOpen()) {
+            g->matchUiOpenRequested = true;
+        }
         const auto entryPhase = autopilot::OnlineEntryStatus();
         if (!g_onlineMapRematch && !autopilot::ReturningFromOnlineMatch() && (entryPhase == autopilot::OnlineEntryPhase::Returning ||
             (entryPhase == autopilot::OnlineEntryPhase::Idle && !g->match.inMatch))) {
@@ -33508,8 +33669,13 @@ private:
             RM_LOGI("phase %s -> %s", std::string(rm::PhaseName(g->lastPhase)).c_str(),
                     std::string(rm::PhaseName(phase)).c_str());
             if (phase == rm::Phase::ArenaResults) {
+                // The pose at the stage clear (clear_pose.h) first: the panel opens as it ends (below). Not for an arena ended
+                // from the RUN card (no clear).
+                const auto& results = g->run->state().results;
+                const bool cut = !results.empty() && results.back().cut;
+                // Nor when the developer's end_match_on_clear asked the game's time-up (DriveArena): the match ends at once.
                 if (matchui::Available() && g->match.inMatch && !matchui::IsOpen()) {
-                    g->matchUiOpenRequested = true;  // opened after the tick releases the mutex
+                    if (cut || g->arenaEndRequested || !BeginClearPose(now, false)) g->matchUiOpenRequested = true;  // opened after the tick releases the mutex
                 } else if (!matchui::Available()) {
                     overlay::SetFocused(true);
                 }

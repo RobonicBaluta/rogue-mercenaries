@@ -88,6 +88,10 @@ public:
     // run's arena start, until its inventory is laid out). Nothing is latched: what is still held
     // when it ends reaches the game at once.
     virtual bool HoldGameButtons() { return false; }
+    // With HoldGameButtons: the movement too (an XInput pad's left stick; the keyboard is all held already), the camera stick
+    // and the mouse's movement staying (the pose at the stage clear, clear_pose.h). A DirectInput pad's axes stay: their
+    // centre depends on its range.
+    virtual bool HoldGameMoves() { return false; }
     // Game thread: the local player's health is about to rise by `amount` (a healing item);
     // returns the amount to apply.
     virtual int HealAmount(std::uintptr_t player, int amount) { (void)player; return amount; }

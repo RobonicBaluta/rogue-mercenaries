@@ -192,6 +192,7 @@ if(RM_BUILD_TESTS)
         tests/test_coop.cpp
         tests/test_boss_holds.cpp
         tests/test_combo_hold.cpp
+        tests/test_clear_pose.cpp
         tests/test_u8_grenade.cpp
         tests/test_online_character_pick.cpp
         tests/test_incoming_profile.cpp
