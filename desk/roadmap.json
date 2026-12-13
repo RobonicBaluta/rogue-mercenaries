@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-13T22:45:10+01:00",
+ "updated": "2026-12-13T23:18:09+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -6217,9 +6217,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 32,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-10T12:16:21+01:00",
-   "updated": "2026-12-13T22:02:40+01:00",
+   "updated": "2026-12-13T23:18:09+01:00",
    "history": [
     {
      "at": "2026-12-10T12:16:21+01:00",
@@ -6268,16 +6268,53 @@
      "by": "claude",
      "stage": "building",
      "text": "Built and tested (39 of 39, x64 and Win32); a fresh reviewer's findings fixed; landing through the merge gate now"
+    },
+    {
+     "at": "2026-12-13T23:18:09+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "The Executioner's Promise is in, the 21st \"?\" stop, solo and split screen (never online). Take the bet: Public Assembly with the Executioner and his 12 men (as many at once as the arena allows, the rest as they fall); while one stands he cannot be hurt at all; when the last falls his health drops to one hit; 9,000 Naira and an Epic pick. Go for him alone: no men and nobody called in, twice his health; 45 Credits and a Legendary pick. Slip away: he breaks into your next arena midway, or with the boss or champion as an elite. Also: a stop fight ended with END THIS ARENA no longer pays its prize ",
+     "commit": "d1123b4"
     }
    ],
-   "progress": "Built and tested (39 of 39, x64 and Win32); a fresh reviewer's findings fixed; landing through the merge gate now",
+   "progress": "The Executioner's Promise is in, the 21st \"?\" stop, solo and split screen (never online). Take the bet: Public Assembly with the Executioner and his 12 men (as many at once as the arena allows, the rest as they fall); while one stands he cannot be hurt at all; when the last falls his health drops to one hit; 9,000 Naira and an Epic pick. Go for him alone: no men and nobody called in, twice his health; 45 Credits and a Legendary pick. Slip away: he breaks into your next arena midway, or with the boss or champion as an elite. Also: a stop fight ended with END THIS ARENA no longer pays its prize ",
    "decisions": [
     "Take the bet: kill his 12 men, then he falls to one hit; 9,000 Naira + an epic pick",
     "Go for him alone: no men, double health; a champion's reward x1.5",
     "Slip away: he breaks into your next arena (the Marked curse for one arena)",
     "Public Assembly"
    ],
-   "waiting": ""
+   "waiting": "",
+   "checks": [
+    {
+     "text": "Take the bet: in Public Assembly the card reads THE PROMISE, MEN LEFT 12; shoot, knife and grenade the Executioner while his men stand: his health bar does not move",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Kill all 12 men: a toast says his men are down, his bar drops to a sliver and one hit (the knife too) kills him; 9,000 Naira and an Epic pick follow",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Go for him alone: only the Executioner, nobody comes as his health falls, he takes about twice as long to kill; 45 Credits and a Legendary pick",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Slip away: the Executioner breaks into your next arena about halfway through, his banner showing",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Take the bet again and end it from the RUN card (END THIS ARENA opens after a minute): no 9,000 and no Epic pick",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "d1123b4"
+   ]
   },
   {
    "id": "stop-the-signal-flare",
