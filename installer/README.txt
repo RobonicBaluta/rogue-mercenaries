@@ -190,8 +190,9 @@ PLAY
     PLAYER 2       and a skin on the same screens. PERKS then asks which player first.
     CHARACTERS   - pick a character and a skin. Most skins change how the run plays
                    (the line under each skin explains it).
-    PERKS        - three slots: Style, Supply, Support. Locked perks are red and show
-                   their price in Credits; press one to buy it.
+    PERKS        - three slots: Style, Supply, Support, and your skin's build. A on a
+                   slot lists its perks: A wears one, or buys and wears one with
+                   Credits; A on the worn one takes it off.
     SHOP         - spend your Credits: the guns and the perks for sale, a tab each kind
                    (LB and RB, or Q and E, change tabs). MUSIC, when the package has
                    albums: the Rogue soundtracks; Y plays a taste of each song.
@@ -1054,6 +1055,13 @@ ONLINE LEADERBOARDS
       in the SHOP's MUSIC tab): arena, boss, shop and menu songs, The Opening in
       Claire's runs and Awesome Powers in Wesker's. Sherry's Monitor portrait is a new
       cut.
+    - New in 0.3.8c: PERKS is a screen of its own again: your STYLE, SUPPLY and SUPPORT
+      slots and your skin's build as cards, each saying what it does in a line. A on a
+      slot lists its perks (the ones you own first, then the ones to buy, cheapest
+      first): A wears one, takes the worn one off, or buys and wears it in one press.
+      An empty slot says EMPTY and PERKS opens on it; NEW marks a perk you have not
+      looked at yet. The Rogue menu's PERKS row names the three you wear, and the SHOP's
+      perk slots, split screen and the online lobby open the same screen.
     - New in 0.3.6b: Ammo Belt really makes every ammo stack half again as high: handgun
       75, machine gun 225, shotgun and rifle 45, magnum and grenade rounds 18. It aimed
       below the game's own stacks and changed nothing; the other perks and skins that
