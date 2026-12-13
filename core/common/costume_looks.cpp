@@ -1,5 +1,6 @@
 #include "rm/costume_looks.h"
 
+#include <algorithm>
 #include <array>
 #include <cstdio>
 #include <cstring>
@@ -63,15 +64,144 @@ std::string FaceListPath(const Bytes& archive_head) {
 
 std::string LookArchiveName(std::string_view skin_id) { return "rmLook_" + std::string(skin_id); }
 
-std::string LookFolder(std::string_view skin_id) {
+namespace {
+// "<letter><8 hex>" under pawn\pl\rm\: the skin id's FNV-1a.
+std::string SkinFolder(char letter, std::string_view skin_id) {
     std::uint32_t h = 2166136261u;  // FNV-1a
     for (const char ch : skin_id) {
         h ^= static_cast<std::uint8_t>(ch);
         h *= 16777619u;
     }
     char code[16];
-    std::snprintf(code, sizeof(code), "l%08x", static_cast<unsigned>(h));
+    std::snprintf(code, sizeof(code), "%c%08x", letter, static_cast<unsigned>(h));
     return kFolderRoot + std::string(code);
+}
+}  // namespace
+
+std::string LookFolder(std::string_view skin_id) { return SkinFolder('l', skin_id); }
+
+std::vector<ListSpan> ListSpans(const Bytes& archive_head) {
+    std::vector<ListSpan> out;
+    for (const arc::Entry& e : arc::Table(archive_head)) {
+        if (e.type == kTypeMotionList) out.push_back({e.path, e.at, e.packed, e.size});
+    }
+    return out;
+}
+
+Bytes ListsArchive(const std::vector<ListSpan>& spans, const std::vector<Bytes>& packed) {
+    if (spans.size() != packed.size() || spans.size() > 0xFFFF) return {};
+    Bytes out{'A', 'R', 'C', 0, 7, 0, static_cast<std::uint8_t>(spans.size() & 0xFF), static_cast<std::uint8_t>(spans.size() >> 8)};
+    const auto put = [&out](std::uint32_t v) {
+        for (int i = 0; i < 4; ++i) out.push_back(static_cast<std::uint8_t>((v >> (8 * i)) & 0xFF));
+    };
+    std::size_t at = 8 + spans.size() * arc::kEntrySize;
+    for (std::size_t i = 0; i < spans.size(); ++i) {
+        const ListSpan& s = spans[i];
+        if (s.path.size() >= arc::kPathSize || packed[i].size() != s.packed || s.size > arc::kSizeMask) return {};
+        Bytes name(arc::kPathSize, 0);
+        std::memcpy(name.data(), s.path.data(), s.path.size());
+        out.insert(out.end(), name.begin(), name.end());
+        put(kTypeMotionList);
+        put(static_cast<std::uint32_t>(s.packed));
+        put(static_cast<std::uint32_t>(s.size));
+        put(static_cast<std::uint32_t>(at));
+        at += s.packed;
+    }
+    for (const Bytes& p : packed) out.insert(out.end(), p.begin(), p.end());
+    return out;
+}
+
+std::string MovesArchiveName(std::string_view skin_id) { return "rmMoves_" + std::string(skin_id); }
+
+std::string MovesFolder(std::string_view skin_id) { return SkinFolder('m', skin_id); }
+
+namespace {
+// A motion list's data (inflated) and its digest (FNV-1a 64 over it): what two archives' lists are compared by.
+struct ListData {
+    std::string path, lower;
+    std::uint64_t digest = 0;
+    std::size_t size = 0;
+    Bytes data;
+};
+// Every motion list of the archive, read; nullopt when it is no archive or a list does not read (a name for `log` in `bad`).
+std::optional<std::vector<ListData>> ReadLists(const Bytes& archive, std::string* bad) {
+    if (archive.size() < 8 || std::memcmp(archive.data(), "ARC\0", 4) != 0) {
+        if (bad) *bad = "no archive";
+        return std::nullopt;
+    }
+    std::vector<ListData> out;
+    for (const arc::Entry& e : arc::Table(archive)) {
+        if (e.type != kTypeMotionList) continue;
+        std::optional<Bytes> data = arc::Data(archive, e);
+        if (!data) {
+            if (bad) *bad = e.path;
+            return std::nullopt;
+        }
+        std::uint64_t h = 1469598103934665603ull;
+        for (const std::uint8_t b : *data) {
+            h ^= b;
+            h *= 1099511628211ull;
+        }
+        out.push_back({e.path, arc::Lower(e.path), h, data->size(), std::move(*data)});
+    }
+    return out;
+}
+}  // namespace
+
+std::optional<MovesArchive> BuildMovesArchive(const Bytes& own, const std::vector<Bytes>& others, std::string_view skin_id,
+                                              std::vector<std::string>* log) {
+    const auto say = [log](std::string line) {
+        if (log != nullptr) log->push_back(std::move(line));
+    };
+    std::string bad;
+    std::optional<std::vector<ListData>> mine = ReadLists(own, &bad);
+    if (!mine) {
+        say("the skin's archive: " + bad + " does not read");
+        return std::nullopt;
+    }
+    // Each other archive's lists by lower-case path: their digests and sizes.
+    std::map<std::string, std::vector<std::pair<std::uint64_t, std::size_t>>> theirs;
+    for (std::size_t i = 0; i < others.size(); ++i) {
+        std::optional<std::vector<ListData>> lists = ReadLists(others[i], &bad);
+        if (!lists) {
+            say("another player's archive (" + std::to_string(i + 1) + "): " + bad + " does not read");
+            return std::nullopt;
+        }
+        for (const ListData& l : *lists) theirs[l.lower].emplace_back(l.digest, l.size);
+    }
+    MovesArchive out;
+    const std::string folder = MovesFolder(skin_id);
+    std::vector<fx::ArcEntry> entries;
+    std::map<std::string, int> leaves;  // lower-case leaf -> times taken
+    std::string copied;
+    for (std::size_t n = 0; n < mine->size(); ++n) {
+        ListData& l = (*mine)[n];
+        // Its copy's name from the skin's archive alone (a leaf numbered by its place among all of the archive's lists of that
+        // leaf; the n-th list when too long), whichever lists differ: one name always holds one list of the skin.
+        const std::string leaf(arc::Leaf(l.path));
+        const int taken = leaves[arc::Lower(leaf)]++;
+        std::string to = folder + "\\" + (taken == 0 ? leaf : leaf + "_" + std::to_string(taken));
+        if (to.size() >= arc::kPathSize) to = folder + "\\l" + std::to_string(n);
+        const auto it = theirs.find(l.lower);
+        if (it == theirs.end()) continue;  // no other player's archive holds it: the game's one copy is this one
+        const bool differs = std::any_of(it->second.begin(), it->second.end(),
+                                         [&l](const std::pair<std::uint64_t, std::size_t>& d) { return d.first != l.digest || d.second != l.size; });
+        if (!differs) continue;
+        copied += (copied.empty() ? "" : ", ") + l.path + " -> " + to;
+        out.lists.emplace_back(l.path, to);
+        entries.push_back(fx::ArcEntry{to, kTypeMotionList, std::move(l.data)});
+    }
+    if (entries.empty()) {
+        say("no motion list of the skin's differs from the other players' at the same path");
+        return out;
+    }
+    out.archive = fx::WriteArchive(entries);
+    if (out.archive.empty()) {
+        say("the archive could not be written (an entry too large)");
+        return std::nullopt;
+    }
+    say(std::to_string(entries.size()) + " motion list(s) of its own: " + copied);
+    return out;
 }
 
 std::optional<LookArchive> BuildLookArchive(const Bytes& source, std::string_view body_model_path, std::string_view face_list_path,

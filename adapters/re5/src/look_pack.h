@@ -3,6 +3,8 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "settings.h"
 
@@ -26,5 +28,23 @@ struct Look {
 };
 /// The skin's look once it is built; nullopt before, or when it could not be built (said in the log once).
 std::optional<Look> Ready(const std::string& skinId);
+
+// A player's own motion lists beside another player's archive holding the same paths with other lists (rm/costume_looks.h
+// BuildMovesArchive; 2026-12-13, Claire Ultimate's melee lost to Battle Suit Jill's lists in split screen):
+// <data>\generated\looks\<skin>.moves.arc, built from the motion lists alone of the skin's archive and the others' (read past
+// every redirect) on a thread of its own, kept while the files it comes from are unchanged, read by the game as
+// Image\Archive\rmMoves_<skin>.arc with the stage's loads.
+
+/// Asks for the skin's own lists: those of `skinArchive` (the archive the player is shown in) that one of `others` (the
+/// archives the other players are shown in) holds at the same path with other data. Asking again for the same is nothing.
+void RequestMoves(const Paths& paths, const std::string& skinId, const std::filesystem::path& skinArchive,
+                  const std::vector<std::filesystem::path>& others);
+
+struct Moves {
+    std::filesystem::path archive;  // the built file (empty when no list differs: nothing to load)
+    std::vector<std::pair<std::string, std::string>> lists;  // each list as the class loads it, and its copy
+};
+/// The skin's own lists once worked out (`lists` empty when none differs); nullopt before, or when they could not be.
+std::optional<Moves> ReadyMoves(const std::string& skinId);
 
 }  // namespace rmre5::lookpack

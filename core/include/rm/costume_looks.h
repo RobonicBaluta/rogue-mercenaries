@@ -14,6 +14,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace rm::looks {
@@ -68,5 +69,47 @@ struct LookArchive {
 /// it is no model this reads, or an entry is broken.
 std::optional<LookArchive> BuildLookArchive(const Bytes& source, std::string_view body_model_path, std::string_view face_list_path,
                                             std::string_view skin_id, std::vector<std::string>* log);
+
+// ---- Each player's own motion lists (2026-12-13, Discord "P2 Claire's Melee Attacks Change Based on What Character P1 is
+// Using", Mr.Worlds' split screen: Claire Ultimate, a mod over Jill BSAA (slot 6) with melee ported from Mercenaries 3D, kicked
+// as Jill as player 2 whenever player 1 played Battle Suit Jill (slot 7)). A costume archive names its motion lists by the
+// character, not the costume: both of Jill's hold pawn\pl\pl01\motion\pl02action and pawn\pl\pl02\face\face; Chris's five
+// pl00action (Heavy Metal's and Warrior's not BSAA's); Chris's, Wesker's, Josh's and Barry's pl00damage (Barry's his own);
+// Sheva's five pl01action (Fairy Tale's and Business's not BSAA's); and a mod keeps those paths for moves of its own (Claire's
+// melee, the Piers pack's "Custom Melee"). The game keeps one list a path, from the first archive to load it, so two players
+// whose archives hold one path with different lists both play the same one. Each such player gets their own archive's lists
+// that differ, renamed under "pawn\pl\rm\m<8 hex>\", loaded with the stage and put in their motion slots.
+
+/// Raised when what BuildMovesArchive makes changes.
+inline constexpr int kMovesBuilderVersion = 1;
+
+/// Where an archive's motion lists lie, from its head (the whole table): each one's path, offset, packed and full size.
+struct ListSpan {
+    std::string path;
+    std::size_t at = 0, packed = 0, size = 0;
+};
+std::vector<ListSpan> ListSpans(const Bytes& archive_head);
+
+/// An archive of only the motion lists `spans` names, each from its packed bytes (`packed`, in the same order): what the
+/// builder compares and copies from in place of a whole costume archive (30 MB and more; the lists are 3 or 4 of it). Empty
+/// when the two do not match.
+Bytes ListsArchive(const std::vector<ListSpan>& spans, const std::vector<Bytes>& packed);
+
+/// The name the skin's own lists load by ("Image\Archive\<name>.arc"): "rmMoves_<skin id>".
+std::string MovesArchiveName(std::string_view skin_id);
+/// The folder of its copies: "pawn\pl\rm\m<8 hex>" (the look's hash, another letter).
+std::string MovesFolder(std::string_view skin_id);
+
+struct MovesArchive {
+    Bytes archive;  // the copies (empty when no list differs)
+    std::vector<std::pair<std::string, std::string>> lists;  // each copy: the path as the class loads it, its own
+};
+
+/// The skin's own lists: those of `own` (its archive, or ListsArchive of it) that one of `others` (the archives the other
+/// players are shown in) holds at the same path (any case) with other data, copied under MovesFolder(skin_id) (a name taken
+/// twice gets a number). No list in `lists` when none differs. One line in `log` for what was copied; nullopt when an
+/// archive is no archive or one of its lists does not read.
+std::optional<MovesArchive> BuildMovesArchive(const Bytes& own, const std::vector<Bytes>& others, std::string_view skin_id,
+                                              std::vector<std::string>* log);
 
 }  // namespace rm::looks

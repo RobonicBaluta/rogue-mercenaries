@@ -1767,6 +1767,10 @@ std::map<std::string, std::string> g_finishModels;
 // The skins worn in their own look beside another skin of their costume slot whose look is built and redirected
 // (UpdateModRedirects; rm/costume_looks.h): skin -> its look (loaded with the stage's loads, put on its player by DriveLooks).
 std::map<std::string, lookpack::Look> g_looks;
+// The skins with motion lists of their own beside another player's archive holding the same paths with other lists
+// (UpdateModRedirects; rm/costume_looks.h BuildMovesArchive): skin -> its lists (loaded with the stage, put in its player's
+// motion slots by DriveOwnMoves).
+std::map<std::string, lookpack::Moves> g_moves;
 std::map<std::string, int> g_modPortraits;  // installed mod skin -> its picture's portrait slot
 std::string g_modRedirectSkin = "-";  // the skin whose redirects are set ("" none, "-" never set)
 bool g_devRedirects = false;          // dev redirect set them by hand: left alone
@@ -3568,6 +3572,26 @@ std::filesystem::path LookSource(const std::string& skin, const std::string& cla
     return {};
 }
 
+// The archive each of ShownSkins is shown in here, for their own motion lists (lookpack moves): their skin's (LookSource);
+// for a mod skin whose mod is not in this mods folder, the game's own archive of its slot, unless an earlier player wears
+// that slot (they show in that player's: left out). Empty for a player with no skin or no Mercenaries slot.
+std::vector<std::filesystem::path> ShownArchives(const std::vector<std::string>& skins) {
+    std::vector<std::filesystem::path> out(skins.size());
+    std::vector<std::int64_t> costumes(skins.size(), -1);
+    for (std::size_t i = 0; i < skins.size(); ++i) {
+        if (skins[i].empty() || !g->content) continue;
+        costumes[i] = SkinCostume(*g->content, skins[i]);
+        const std::string classArchive = rm::looks::CostumeArchive(costumes[i]);
+        if (classArchive.empty()) continue;
+        out[i] = LookSource(skins[i], classArchive);
+        if (!out[i].empty()) continue;
+        const auto earlier = costumes.begin() + static_cast<std::ptrdiff_t>(i);
+        if (std::find(costumes.begin(), earlier, costumes[i]) != earlier) continue;
+        out[i] = g->paths.gameDir / L"nativePC_MT" / L"Image" / L"Archive" / std::filesystem::path(classArchive + ".arc");
+    }
+    return out;
+}
+
 // The redirects of the skins chosen or played now (each tick; only a change touches them). Two
 // players wear two skins; a later player in the costume slot of an earlier one in another skin wears its own look beside
 // it (rm/costume_looks.h): never that slot's redirect.
@@ -3660,6 +3684,31 @@ void UpdateModRedirects() {
         }
     }
     g_looks = looks;  // the loads' (UpdatePreloads) and the players' (DriveLooks)
+    // The players whose archive holds a motion list path another player's archive holds with another list (two costumes of
+    // one character, a mod's own melee; the game keeps one list a path): each their own copies of those lists (lookpack moves),
+    // redirected under their own name; whichever list the game kept, each plays their own.
+    std::map<std::string, lookpack::Moves> moves;
+    {
+        const std::vector<std::string> shown = ShownSkins();
+        const std::vector<std::filesystem::path> worn = ShownArchives(shown);
+        for (std::size_t i = 0; i < shown.size(); ++i) {
+            if (worn[i].empty() || moves.count(shown[i]) != 0) continue;
+            std::vector<std::filesystem::path> others;
+            for (std::size_t j = 0; j < shown.size(); ++j) {
+                if (j == i || worn[j].empty() || worn[j] == worn[i] || std::find(others.begin(), others.end(), worn[j]) != others.end()) continue;
+                others.push_back(worn[j]);
+            }
+            if (others.empty()) continue;
+            lookpack::RequestMoves(g->paths, shown[i], worn[i], others);
+            const auto own = lookpack::ReadyMoves(shown[i]);
+            if (!own || own->lists.empty()) continue;  // none differs, or the game's until worked out (from the loads after that)
+            const std::string tail = "Image\\Archive\\" + rm::looks::MovesArchiveName(shown[i]) + ".arc";
+            redirects.push_back({fileredirect::NormaliseTail(std::wstring(tail.begin(), tail.end())), own->archive.wstring()});
+            moves[shown[i]] = *own;
+            key += "moves:" + shown[i] + ",";
+        }
+    }
+    g_moves = moves;  // the loads' (UpdatePreloads) and the players' (DriveOwnMoves)
     for (const std::string& skin : WornSkins()) {
         if (ownLooks.count(skin) != 0) continue;  // worn in its own look, not over the slot
         const auto it = g_modSkinFiles.find(skin);
@@ -3778,6 +3827,12 @@ void UpdateModRedirects() {
     for (const auto& [skin, look] : looks) {
         RM_LOGI("looks: %s wears its own look beside its costume slot's: %s.arc (model %s%s) for the next loads", skin.c_str(),
                 rm::looks::LookArchiveName(skin).c_str(), look.modelTo.c_str(), look.faceTo.empty() ? ", the slot's face" : ", its own face");
+    }
+    for (const auto& [skin, own] : moves) {
+        std::string lists;
+        for (const auto& [from, to] : own.lists) lists += (lists.empty() ? "" : ", ") + from;
+        RM_LOGI("moves: %s plays its own motion lists (another player's archive holds their paths with other lists): %s.arc (%s) for the next loads",
+                skin.c_str(), rm::looks::MovesArchiveName(skin).c_str(), lists.c_str());
     }
 }
 
@@ -17473,6 +17528,81 @@ void DriveLooks(double now) {
     }
 }
 
+// ---- Each player's own motion lists (rm/costume_looks.h BuildMovesArchive; UpdateModRedirects works them out and redirects
+// them, UpdatePreloads loads them with the stage) ----
+// Four times a second in a match: each player this machine shows whose skin has lists of its own gets each in the motion slot
+// holding the list of that path (whichever archive's the game kept), through the game's own setter as the look's face; a slot
+// given that path again later takes the copy again. A face the player's own look carries is the look's (DriveLooks).
+struct OwnMovesState {
+    int generation = -1;
+    std::map<std::string, double> retryAt;  // skin -> when to look for its copies again (not in memory this arena)
+    std::set<std::string> told;             // the log's: each skin's lists put and missed, once a match
+};
+OwnMovesState g_ownMoves;
+
+void DriveOwnMoves(double now) {
+    static double next = 0.0;
+    if (!g->match.inMatch || g_moves.empty() || !engine::Caps().motions || now < next) return;
+    next = now + 0.25;
+    OwnMovesState& d = g_ownMoves;
+    if (d.generation != g->matchGeneration) d = OwnMovesState{g->matchGeneration, {}, {}};
+    for (const auto& [unit, skin] : ShownPlayers()) {
+        const auto found = g_moves.find(skin);
+        if (found == g_moves.end()) continue;
+        if (const auto r = d.retryAt.find(skin); r != d.retryAt.end() && now < r->second) continue;
+        const auto look = g_looks.find(skin);
+        const std::string lookFace = look != g_looks.end() && !look->second.faceTo.empty() ? look->second.faceFrom : std::string();
+        for (int slot = 0; slot < re5::off::kMotionListSlots; ++slot) {
+            const std::string held = engine::MotionListPathAt(unit, slot);
+            if (held.empty()) continue;
+            for (const auto& [from, to] : found->second.lists) {
+                if (!SamePath(held, from) || (!lookFace.empty() && SamePath(from, lookFace))) continue;
+                const std::uintptr_t list = engine::LoadedMotionList(to.c_str());
+                if (!list) {
+                    if (d.told.insert("miss:" + skin + ":" + to).second) {
+                        RM_LOGI("moves: %s's %s is not in memory (it loads with the stage after it was worked out): this arena it plays the %s "
+                                "the game kept", skin.c_str(), to.c_str(), held.c_str());
+                    }
+                    d.retryAt[skin] = now + 2.0;
+                    break;
+                }
+                const bool set = engine::SetMotionListAt(unit, slot, list);
+                engine::ReleaseResource(list);  // the slot holds its own reference
+                if (d.told.insert("put:" + skin + ":" + std::to_string(unit) + ":" + to).second) {
+                    RM_LOGI("moves: %s (%s, unit %08X): its own %s %s in motion slot %d (it held %s, the list the game kept for that path)", skin.c_str(),
+                            engine::ClassName(unit).c_str(), static_cast<unsigned>(unit), to.c_str(), set ? "put" : "NOT put", slot, held.c_str());
+                }
+                break;
+            }
+        }
+    }
+}
+
+// A unit's own copy of the motion list at `path` while it has one in memory (DriveOwnMoves), else `path`: a character skill's
+// chain plays the player's own melee list, not the one the game kept for its path (bound in a free slot, DriveOwnMoves would
+// swap it under the move).
+std::string OwnMotionListPath(std::uintptr_t unit, const char* path) {
+    if (g_moves.empty() || path == nullptr || !unit) return path != nullptr ? path : "";
+    for (const auto& [shownUnit, skin] : ShownPlayers()) {
+        if (shownUnit != unit) continue;
+        const auto found = g_moves.find(skin);
+        if (found == g_moves.end()) break;
+        for (const auto& [from, to] : found->second.lists) {
+            if (!SamePath(from, path)) continue;
+            for (int slot = 0; slot < re5::off::kMotionListSlots; ++slot) {
+                if (SamePath(engine::MotionListPathAt(unit, slot), to)) return to;  // put on
+            }
+            // Not in a slot yet (a slot the game gave back its path a moment ago): the copy when it is in memory.
+            if (const std::uintptr_t list = engine::LoadedMotionList(to.c_str())) {
+                engine::ReleaseResource(list);
+                return to;
+            }
+        }
+        break;
+    }
+    return path;
+}
+
 // The run's element guns, each player's (gun_looks.h): their pictures and models in the element's
 // colours while the run lasts. Twice a second.
 void UpdateGunLooks(double now) {
@@ -18040,6 +18170,8 @@ void UpdatePreloads() {
     std::vector<std::string> lookArchives;
     if (runLoads) {
         for (const auto& [skin, look] : g_looks) lookArchives.push_back(rm::looks::LookArchiveName(skin));
+        // The players' own motion lists beside another archive holding their paths (UpdateModRedirects, DriveOwnMoves).
+        for (const auto& [skin, own] : g_moves) lookArchives.push_back(rm::looks::MovesArchiveName(skin));
     }
     // The season's gun finishes worn here and by the online partner (UpdateModRedirects, DriveFinishModels).
     std::vector<std::string> finishArchives;
@@ -18253,7 +18385,10 @@ void UpdatePreloads() {
     for (const std::string& archive : finishArchives) extras.enemyArchives.push_back(archive);
     if (!finishArchives.empty()) RM_LOGI("resources: %zu gun finish archive(s) load with the stage", finishArchives.size());
     for (const std::string& archive : lookArchives) extras.enemyArchives.push_back(archive);
-    if (!lookArchives.empty()) RM_LOGI("resources: %zu player look(s) beside their costume slot's load with the next loads", lookArchives.size());
+    if (!lookArchives.empty()) {
+        RM_LOGI("resources: %zu player look(s) and own motion list archive(s) load with the next loads (%zu looks, %zu moves)", lookArchives.size(),
+                g_looks.size(), g_moves.size());
+    }
     // M11b B8, first step: the developer's boss probe loads with every online stage on this machine (the host's own setting or
     // panel; a guest's from its host's lobby, OnlineBossProbeStage).
     if (onlineLoads && bossProbe >= 0) {
@@ -25686,6 +25821,10 @@ bool StartBossMove(std::uintptr_t local, const std::string& move, double now) {
         formChanges = formChanges || s.form != 0;
         // Each step's list (the boss's, or Uroboros Wesker's body's), bound once.
         const char* path = s.list != nullptr ? s.list : source->list;
+        // A skill's chain on the character's own list: the player's own copy of it while they have one (DriveOwnMoves), never
+        // the list the game kept bound in a free slot (DriveOwnMoves would swap it under the move). A boss's list: as it is.
+        const std::string ownPath = OwnMotionListPath(local, path);
+        path = ownPath.c_str();
         const char* archive = chain != nullptr ? chain->archive : s.list != nullptr ? kUroArchiveBody : source->archive;
         if (archive != nullptr && resources::Available() && !resources::ArchiveLoaded(archive)) return refuse(std::string(archive) + " not loaded");
         const std::uintptr_t list = engine::LoadedMotionList(path);
@@ -27457,7 +27596,10 @@ void StartPartnerMove(PartnerLookState& p, wesker::Move m, double now) {
     if (steps == nullptr || source == nullptr || !p.unit || !engine::Caps().motions) return;
     std::vector<int> slots;
     for (const BossStep& st : *steps) {
-        const char* path = st.list != nullptr ? st.list : source->list;
+        // The partner's own copy of a list while this PC puts one on them (DriveOwnMoves): never the list the game kept in a
+        // free slot, which DriveOwnMoves would swap under the move.
+        const std::string ownPath = OwnMotionListPath(p.unit, st.list != nullptr ? st.list : source->list);
+        const char* path = ownPath.c_str();
         const std::uintptr_t list = engine::LoadedMotionList(path);
         static int missing = 0;
         if (!list) {
@@ -34378,6 +34520,7 @@ private:
         WatchCoopFall(now);
         UpdateHudNames(now);
         DriveLooks(now);
+        DriveOwnMoves(now);
         UpdateHudSides(now);
         UpdateGunLooks(now);
         UpdateCharms(now);

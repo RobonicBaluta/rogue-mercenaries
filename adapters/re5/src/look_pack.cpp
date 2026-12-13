@@ -2,6 +2,8 @@
 
 #include <windows.h>
 
+#include <algorithm>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <iterator>
@@ -179,6 +181,200 @@ std::optional<Look> Ready(const std::string& skinId) {
     const auto it = g_entries.find(skinId);
     if (it == g_entries.end() || it->second.state != Entry::State::Ready) return std::nullopt;
     return it->second.look;
+}
+
+// ---- A player's own motion lists ----
+namespace {
+
+struct MovesJob {
+    Paths paths;
+    std::string skin;
+    std::filesystem::path source;               // the archive the player is shown in
+    std::vector<std::filesystem::path> others;  // the other players'
+};
+
+struct MovesEntry {
+    std::string key;
+    enum class State { Queued, Ready, Failed } state = State::Queued;
+    Moves moves;
+};
+std::map<std::string, MovesEntry> g_moves;  // under g_mutex
+
+// The archive's motion lists alone (rm::looks::ListsArchive: its table, then each list's packed bytes), read past every
+// redirect; empty when it does not read.
+rm::looks::Bytes ReadListsOnly(const std::filesystem::path& path) {
+    const rm::looks::Bytes head = ReadHead(path);
+    if (head.empty()) return {};
+    const std::vector<rm::looks::ListSpan> spans = rm::looks::ListSpans(head);
+    fileredirect::PassThrough own;
+    std::ifstream in(path, std::ios::binary);
+    if (!in) return {};
+    std::vector<rm::looks::Bytes> packed;
+    for (const rm::looks::ListSpan& s : spans) {
+        rm::looks::Bytes data(s.packed);
+        in.seekg(static_cast<std::streamoff>(s.at));
+        if (!in || !in.read(reinterpret_cast<char*>(data.data()), static_cast<std::streamsize>(data.size()))) return {};
+        packed.push_back(std::move(data));
+    }
+    return rm::looks::ListsArchive(spans, packed);
+}
+
+void FinishMoves(const std::string& skin, const std::string& key, bool ok, Moves moves) {
+    std::lock_guard lock(g_mutex);
+    const auto it = g_moves.find(skin);
+    if (it == g_moves.end() || it->second.key != key) return;  // asked again from other files meanwhile
+    it->second.state = ok ? MovesEntry::State::Ready : MovesEntry::State::Failed;
+    it->second.moves = std::move(moves);
+}
+
+// True while `key` is still what the skin's lists are asked from (a newer pick replaces it).
+bool MovesStillAsked(const std::string& skin, const std::string& key) {
+    std::lock_guard lock(g_mutex);
+    const auto it = g_moves.find(skin);
+    return it != g_moves.end() && it->second.key == key;
+}
+
+// One build at a time (they share a skin's files: the other player's pick may change twice within one), and one asked from
+// files no longer asked for is skipped.
+std::mutex g_movesBuild;
+
+void BuildMoves(const MovesJob& job, const std::string& key) {
+    std::lock_guard build(g_movesBuild);
+    if (!MovesStillAsked(job.skin, key)) return;  // a newer pick's build follows
+    const auto dir = job.paths.dataDir / L"generated" / L"looks";
+    const auto out = dir / std::filesystem::path(job.skin + ".moves.arc");
+    const auto stampPath = dir / std::filesystem::path(job.skin + ".moves.stamp");
+    std::string stamp = "m" + std::to_string(rm::looks::kMovesBuilderVersion) + " " + FileStamp(job.source);
+    if (FileStamp(job.source).empty()) {
+        RM_LOGW("moves: %s: %s is not there; they play the moves the game keeps for its lists", job.skin.c_str(), rm::PathText(job.source).c_str());
+        FinishMoves(job.skin, key, false, {});
+        return;
+    }
+    for (const std::filesystem::path& other : job.others) {
+        const std::string s = FileStamp(other);
+        if (s.empty()) {
+            RM_LOGW("moves: %s: the other player's %s is not there; they play the moves the game keeps for its lists", job.skin.c_str(),
+                    rm::PathText(other).c_str());
+            FinishMoves(job.skin, key, false, {});
+            return;
+        }
+        stamp += " | " + s;
+    }
+    // The stamp file: the stamp, the count of lists, then a line each (its path as the class loads it, a tab, its copy's).
+    std::error_code ec;
+    {
+        std::istringstream kept(ReadText(stampPath));
+        std::string line, countText;
+        if (std::getline(kept, line) && line == stamp && std::getline(kept, countText) && !countText.empty() && countText.size() <= 4 &&
+            std::all_of(countText.begin(), countText.end(), [](char c) { return c >= '0' && c <= '9'; })) {
+            Moves moves;
+            const int count = std::atoi(countText.c_str());
+            bool whole = count == 0 || std::filesystem::is_regular_file(out, ec);
+            for (int i = 0; whole && i < count; ++i) {
+                const std::size_t tab = std::getline(kept, line) ? line.find('\t') : std::string::npos;
+                if (tab == std::string::npos) whole = false;
+                else moves.lists.emplace_back(line.substr(0, tab), line.substr(tab + 1));
+            }
+            if (whole) {
+                if (count > 0) moves.archive = out;
+                RM_LOGI("moves: %s: %s (worked out before from the same files)", job.skin.c_str(),
+                        count > 0 ? (rm::PathText(out) + " kept, " + std::to_string(count) + " list(s) of its own").c_str() : "no list of its own");
+                FinishMoves(job.skin, key, true, std::move(moves));
+                return;
+            }
+        }
+    }
+    const DWORD started = GetTickCount();
+    const rm::looks::Bytes own = ReadListsOnly(job.source);
+    if (own.empty()) {
+        RM_LOGW("moves: %s: the motion lists of %s could not be read; they play the moves the game keeps for its lists", job.skin.c_str(),
+                rm::PathText(job.source).c_str());
+        FinishMoves(job.skin, key, false, {});
+        return;
+    }
+    std::vector<rm::looks::Bytes> others;
+    for (const std::filesystem::path& other : job.others) {
+        others.push_back(ReadListsOnly(other));
+        if (others.back().empty()) {
+            RM_LOGW("moves: %s: the motion lists of the other player's %s could not be read; they play the moves the game keeps for its lists",
+                    job.skin.c_str(), rm::PathText(other).c_str());
+            FinishMoves(job.skin, key, false, {});
+            return;
+        }
+    }
+    std::vector<std::string> log;
+    const auto built = rm::looks::BuildMovesArchive(own, others, job.skin, &log);
+    for (const std::string& line : log) RM_LOGI("moves: %s: %s", job.skin.c_str(), line.c_str());
+    if (!built) {
+        RM_LOGW("moves: %s: not built from %s; they play the moves the game keeps for its lists", job.skin.c_str(), rm::PathText(job.source).c_str());
+        FinishMoves(job.skin, key, false, {});
+        return;
+    }
+    std::filesystem::create_directories(dir, ec);
+    std::filesystem::remove(stampPath, ec);  // no stamp names the archive while it is rewritten
+    Moves moves;
+    moves.lists = built->lists;
+    if (!built->lists.empty()) {
+        const auto temp = dir / std::filesystem::path(job.skin + ".moves.tmp");
+        {
+            std::ofstream file(temp, std::ios::binary | std::ios::trunc);
+            file.write(reinterpret_cast<const char*>(built->archive.data()), static_cast<std::streamsize>(built->archive.size()));
+            if (!file) {
+                RM_LOGW("moves: %s: %s could not be written; they play the moves the game keeps for its lists", job.skin.c_str(),
+                        rm::PathText(temp).c_str());
+                FinishMoves(job.skin, key, false, {});
+                return;
+            }
+        }
+        std::filesystem::rename(temp, out, ec);
+        if (ec) {
+            RM_LOGW("moves: %s: %s could not be put in place (%s)", job.skin.c_str(), rm::PathText(out).c_str(), ec.message().c_str());
+            FinishMoves(job.skin, key, false, {});
+            return;
+        }
+        moves.archive = out;
+    }
+    {
+        std::ofstream file(stampPath, std::ios::binary | std::ios::trunc);
+        file << stamp << "\n" << built->lists.size() << "\n";
+        for (const auto& [from, to] : built->lists) file << from << "\t" << to << "\n";
+        file.close();
+        if (!file) {
+            std::filesystem::remove(stampPath, ec);  // worked out again next time; this time's lists stand
+            RM_LOGW("moves: %s: %s could not be written (worked out again next time)", job.skin.c_str(), rm::PathText(stampPath).c_str());
+        }
+    }
+    RM_LOGI("moves: %s: worked out from %s beside %zu other archive(s) in %lu ms (%zu bytes)", job.skin.c_str(), rm::PathText(job.source).c_str(),
+            job.others.size(), static_cast<unsigned long>(GetTickCount() - started), built->archive.size());
+    FinishMoves(job.skin, key, true, std::move(moves));
+}
+
+}  // namespace
+
+void RequestMoves(const Paths& paths, const std::string& skinId, const std::filesystem::path& skinArchive,
+                  const std::vector<std::filesystem::path>& others) {
+    if (skinId.empty() || skinArchive.empty() || others.empty()) return;
+    std::string key = rm::PathText(skinArchive);
+    for (const std::filesystem::path& other : others) key += "|" + rm::PathText(other);
+    std::lock_guard lock(g_mutex);
+    MovesEntry& entry = g_moves[skinId];
+    if (entry.key == key) return;
+    entry = MovesEntry{key, MovesEntry::State::Queued, {}};
+    std::thread([job = MovesJob{paths, skinId, skinArchive, others}, key] {
+        try {
+            BuildMoves(job, key);
+        } catch (const std::exception& e) {
+            RM_LOGW("moves: %s: working them out faulted (%s); they play the moves the game keeps for its lists", job.skin.c_str(), e.what());
+            FinishMoves(job.skin, key, false, {});
+        }
+    }).detach();
+}
+
+std::optional<Moves> ReadyMoves(const std::string& skinId) {
+    std::lock_guard lock(g_mutex);
+    const auto it = g_moves.find(skinId);
+    if (it == g_moves.end() || it->second.state != MovesEntry::State::Ready) return std::nullopt;
+    return it->second.moves;
 }
 
 }  // namespace rmre5::lookpack

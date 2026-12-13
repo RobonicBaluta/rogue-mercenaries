@@ -198,3 +198,146 @@ TEST_CASE("a look's renamed texture always fits its 64-byte field", "[costume-lo
     CHECK(to == looks::LookFolder("piers_asia") + "\\t1");
     CHECK(fx::ReadArchiveEntry(built->archive, to, looks::kTypeTexture) == Fill(32, 4));
 }
+
+// Each player's own motion lists (rm/costume_looks.h; Discord "P2 Claire's Melee Attacks Change Based on What Character P1 is
+// Using", 2026-12-13): Claire Ultimate (a mod over Jill BSAA, her melee ported from Mercenaries 3D) as player 2 kicked as Jill
+// whenever player 1 played Battle Suit Jill, whose archive holds the same list paths.
+TEST_CASE("own motion lists: the skin's lists another player's archive holds at the same path with other data", "[costume-looks]") {
+    const std::string action = "pawn\\pl\\pl01\\motion\\pl02action";
+    const std::string damage = "pawn\\pl\\pl01\\motion\\pl01damage";
+    const std::string face = "pawn\\pl\\pl02\\face\\face";
+    // Claire's uPl02JillCos1.arc: her own melee and face, Jill's damage; a model and a texture beside them.
+    const Bytes claire = fx::WriteArchive({
+        {"pawn\\pl\\rmcl\\model\\pl0200", looks::kTypeModel, Model({})},
+        {action, looks::kTypeMotionList, Fill(300, 0xC1)},
+        {damage, looks::kTypeMotionList, Fill(120, 0xD0)},
+        {face, looks::kTypeMotionList, Fill(80, 0xC2)},
+        {"pawn\\pl\\rmcl\\model\\tex_BM", looks::kTypeTexture, Fill(16, 1)},
+    });
+    // The game's uPl02JillCos2.arc (Battle Suit), its paths in another case: Jill's action, the same damage, her face.
+    const Bytes battleSuit = fx::WriteArchive({
+        {"PAWN\\PL\\PL01\\MOTION\\PL02ACTION", looks::kTypeMotionList, Fill(300, 0x1A)},
+        {"PAWN\\PL\\PL01\\MOTION\\PL01DAMAGE", looks::kTypeMotionList, Fill(120, 0xD0)},
+        {face, looks::kTypeMotionList, Fill(64, 0x2F)},
+        {"pawn\\pl\\pl21\\model\\pl2100", looks::kTypeModel, Model({})},
+    });
+    REQUIRE_FALSE(claire.empty());
+    REQUIRE_FALSE(battleSuit.empty());
+    std::vector<std::string> log;
+    const auto mine = looks::BuildMovesArchive(claire, {battleSuit}, "claire_ultimate", &log);
+    for (const std::string& line : log) UNSCOPED_INFO(line);
+    REQUIRE(mine.has_value());
+    const std::string folder = looks::MovesFolder("claire_ultimate");
+    CHECK(folder.rfind("pawn\\pl\\rm\\m", 0) == 0);
+    CHECK(folder.size() == std::string("pawn\\pl\\rm\\m12345678").size());
+    CHECK(folder.substr(12) == looks::LookFolder("claire_ultimate").substr(12));  // the look's hash, another letter
+    CHECK(folder != looks::LookFolder("claire_ultimate"));
+    CHECK(looks::MovesArchiveName("claire_ultimate") == "rmMoves_claire_ultimate");
+    // The action list (her melee) and the face differ; the damage list is the same data: the one copy in memory serves both.
+    REQUIRE(mine->lists.size() == 2);
+    CHECK(mine->lists[0] == std::make_pair(action, folder + "\\pl02action"));
+    CHECK(mine->lists[1] == std::make_pair(face, folder + "\\face"));
+    CHECK(mine->archive[6] == 2);
+    CHECK(fx::ReadArchiveEntry(mine->archive, folder + "\\pl02action", looks::kTypeMotionList) == Fill(300, 0xC1));
+    CHECK(fx::ReadArchiveEntry(mine->archive, folder + "\\face", looks::kTypeMotionList) == Fill(80, 0xC2));
+    CHECK_FALSE(fx::ReadArchiveEntry(mine->archive, folder + "\\pl01damage", looks::kTypeMotionList).has_value());
+    // Battle Suit Jill's side the same way: her own two from the game's archive, in her folder (whichever list the game kept,
+    // each plays her own).
+    const auto hers = looks::BuildMovesArchive(battleSuit, {claire}, "jill_battle_suit", nullptr);
+    REQUIRE(hers.has_value());
+    REQUIRE(hers->lists.size() == 2);
+    CHECK(hers->lists[0].first == "PAWN\\PL\\PL01\\MOTION\\PL02ACTION");
+    CHECK(hers->lists[0].second == looks::MovesFolder("jill_battle_suit") + "\\PL02ACTION");
+    CHECK(hers->lists[1].first == face);
+    CHECK(fx::ReadArchiveEntry(hers->archive, looks::MovesFolder("jill_battle_suit") + "\\PL02ACTION", looks::kTypeMotionList) == Fill(300, 0x1A));
+}
+
+TEST_CASE("own motion lists: nothing when no list differs; one leaf twice; a broken archive", "[costume-looks]") {
+    const std::string action = "pawn\\pl\\pl00\\motion\\pl00action";
+    // Excella beside Claire: no path in common. The game's Jill BSAA beside Battle Suit Jill: the same lists. Nothing either way.
+    const Bytes excella = fx::WriteArchive({{"pawn\\pl\\pl01\\motion\\pl05action", looks::kTypeMotionList, Fill(90, 5)}});
+    const Bytes jill1 = fx::WriteArchive({{"pawn\\pl\\pl01\\motion\\pl02action", looks::kTypeMotionList, Fill(90, 2)}});
+    const Bytes jill2 = fx::WriteArchive({{"pawn\\pl\\pl01\\motion\\pl02action", looks::kTypeMotionList, Fill(90, 2)}});
+    std::vector<std::string> log;
+    const auto none = looks::BuildMovesArchive(jill1, {excella, jill2}, "jill_bsaa", &log);
+    REQUIRE(none.has_value());
+    CHECK(none->lists.empty());
+    CHECK(none->archive.empty());
+    CHECK(std::any_of(log.begin(), log.end(), [](const std::string& l) { return l.find("no motion list") != std::string::npos; }));
+    CHECK(looks::BuildMovesArchive(jill1, {}, "jill_bsaa", nullptr)->lists.empty());
+    // The same bytes but one longer list: different. Two "face" lists from two folders (Piers Injured): the second numbered.
+    const Bytes injured = fx::WriteArchive({
+        {"pawn\\pl\\pl00\\face\\face", looks::kTypeMotionList, Fill(40, 1)},
+        {"pawn\\pl\\pl1c\\face\\face", looks::kTypeMotionList, Fill(40, 2)},
+        {action, looks::kTypeMotionList, Fill(64, 3)},
+    });
+    const Bytes barry = fx::WriteArchive({
+        {"pawn\\pl\\pl00\\face\\face", looks::kTypeMotionList, Fill(41, 1)},
+        {"pawn\\pl\\pl1c\\face\\face", looks::kTypeMotionList, Fill(40, 9)},
+        {action, looks::kTypeMotionList, Fill(64, 3)},
+    });
+    const auto piers = looks::BuildMovesArchive(injured, {barry}, "piers_injured", nullptr);
+    REQUIRE(piers.has_value());
+    const std::string folder = looks::MovesFolder("piers_injured");
+    REQUIRE(piers->lists.size() == 2);
+    CHECK(piers->lists[0].second == folder + "\\face");
+    CHECK(piers->lists[1].second == folder + "\\face_1");
+    CHECK(fx::ReadArchiveEntry(piers->archive, folder + "\\face_1", looks::kTypeMotionList) == Fill(40, 2));
+    // Beside a partner whose first face is the same, only the second is copied, under the same name as before: a name always
+    // holds one list of the skin, whoever the partner (an archive kept from an earlier load never puts the wrong face on).
+    const Bytes barrySameFirst = fx::WriteArchive({
+        {"pawn\\pl\\pl00\\face\\face", looks::kTypeMotionList, Fill(40, 1)},
+        {"pawn\\pl\\pl1c\\face\\face", looks::kTypeMotionList, Fill(40, 9)},
+    });
+    const auto second = looks::BuildMovesArchive(injured, {barrySameFirst}, "piers_injured", nullptr);
+    REQUIRE(second.has_value());
+    REQUIRE(second->lists.size() == 1);
+    CHECK(second->lists[0] == std::make_pair(std::string("pawn\\pl\\pl1c\\face\\face"), folder + "\\face_1"));
+    CHECK(fx::ReadArchiveEntry(second->archive, folder + "\\face_1", looks::kTypeMotionList) == Fill(40, 2));
+    CHECK_FALSE(fx::ReadArchiveEntry(second->archive, folder + "\\face", looks::kTypeMotionList).has_value());
+    // Not an archive, its own or another's: nothing built (the log says which).
+    log.clear();
+    CHECK_FALSE(looks::BuildMovesArchive(Bytes(100, 0), {barry}, "piers_injured", &log).has_value());
+    CHECK_FALSE(looks::BuildMovesArchive(injured, {Bytes(10, 0)}, "piers_injured", &log).has_value());
+    CHECK(log.size() == 2);
+    // A list whose data does not inflate: nothing.
+    Bytes broken = injured;
+    broken[8 + 64 + 4] = 3;  // the first entry's packed size: 3 bytes of a zlib stream
+    CHECK_FALSE(looks::BuildMovesArchive(broken, {barry}, "piers_injured", nullptr).has_value());
+}
+
+TEST_CASE("own motion lists: an archive of a costume archive's lists alone, from its head and their packed bytes", "[costume-looks]") {
+    const Bytes full = fx::WriteArchive({
+        {"pawn\\pl\\pl02\\model\\pl0200", looks::kTypeModel, Model({})},
+        {"pawn\\pl\\pl01\\motion\\pl02action", looks::kTypeMotionList, Fill(500, 7)},
+        {"pawn\\pl\\pl02\\model\\tex_BM", looks::kTypeTexture, Fill(4000, 8)},
+        {"pawn\\pl\\pl02\\face\\face", looks::kTypeMotionList, Fill(70, 9)},
+    });
+    REQUIRE_FALSE(full.empty());
+    const Bytes head(full.begin(), full.begin() + 8 + 4 * 80);
+    const std::vector<looks::ListSpan> spans = looks::ListSpans(head);
+    REQUIRE(spans.size() == 2);
+    CHECK(spans[0].path == "pawn\\pl\\pl01\\motion\\pl02action");
+    CHECK(spans[0].size == 500);
+    CHECK(spans[1].path == "pawn\\pl\\pl02\\face\\face");
+    std::vector<Bytes> packed;
+    for (const looks::ListSpan& s : spans) packed.emplace_back(full.begin() + static_cast<std::ptrdiff_t>(s.at), full.begin() + static_cast<std::ptrdiff_t>(s.at + s.packed));
+    const Bytes lists = looks::ListsArchive(spans, packed);
+    REQUIRE_FALSE(lists.empty());
+    CHECK(lists.size() < full.size());
+    CHECK(fx::ReadArchiveEntry(lists, "pawn\\pl\\pl01\\motion\\pl02action", looks::kTypeMotionList) == Fill(500, 7));
+    CHECK(fx::ReadArchiveEntry(lists, "pawn\\pl\\pl02\\face\\face", looks::kTypeMotionList) == Fill(70, 9));
+    CHECK_FALSE(fx::ReadArchiveEntry(lists, "pawn\\pl\\pl02\\model\\pl0200", looks::kTypeModel).has_value());
+    // The builder reads it as the whole archive.
+    const Bytes other = fx::WriteArchive({{"pawn\\pl\\pl02\\face\\face", looks::kTypeMotionList, Fill(70, 1)}});
+    const auto built = looks::BuildMovesArchive(lists, {other}, "claire_ultimate", nullptr);
+    REQUIRE(built.has_value());
+    REQUIRE(built->lists.size() == 1);
+    CHECK(built->lists[0].first == "pawn\\pl\\pl02\\face\\face");
+    // Spans and bytes that do not match: nothing.
+    CHECK(looks::ListsArchive(spans, {packed[0]}).empty());
+    std::vector<Bytes> wrong = packed;
+    wrong[1].pop_back();
+    CHECK(looks::ListsArchive(spans, wrong).empty());
+    CHECK(looks::ListSpans(Bytes(40, 0)).empty());
+}
