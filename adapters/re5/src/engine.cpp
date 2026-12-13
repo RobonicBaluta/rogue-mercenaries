@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <filesystem>
 #include <map>
@@ -1496,6 +1497,56 @@ std::uintptr_t LoadedModel(const char* path) {
         return 0;
     }
     return model;
+}
+
+std::vector<std::string> ResourcesUnder(const std::string& prefix, std::size_t most) {
+    std::vector<std::string> out;
+    const auto manager = ReadOr<std::uintptr_t>(re5::addr::kResourceManager, 0);
+    if (!manager || prefix.empty()) return out;
+    const std::size_t head = std::min<std::size_t>(prefix.size(), 63);
+    for (int i = 0; i < re5::addr::kResourceTableSlots; ++i) {
+        const auto resource = ReadOr<std::uintptr_t>(manager + re5::addr::kResourceTable + static_cast<std::size_t>(i) * 4, 0);
+        if (!resource) continue;
+        // Its first characters alone first: most of the table's thousands are not under the prefix.
+        if (_strnicmp(ReadCString(resource + re5::addr::kResourcePath, head).c_str(), prefix.c_str(), head) != 0) continue;
+        const std::string path = ReadCString(resource + re5::addr::kResourcePath, 64);
+        if (path.size() < prefix.size() || _strnicmp(path.c_str(), prefix.c_str(), prefix.size()) != 0) continue;
+        char line[112];
+        std::snprintf(line, sizeof line, "%s (%08X)", path.c_str(), ReadOr<std::uint32_t>(resource + re5::addr::kResourceTypeHash, 0));
+        out.emplace_back(line);
+    }
+    std::sort(out.begin(), out.end());
+    if (out.size() > most) {
+        const std::size_t more = out.size() - most;
+        out.resize(most);
+        out.push_back("and " + std::to_string(more) + " more");
+    }
+    return out;
+}
+
+std::uintptr_t ArchiveResource(const char* path, bool& loaded) {
+    loaded = false;
+    if (!g_caps.models || !g_caps.motions || !path) return 0;  // LoadedModel's and ReleaseResource's own checks
+    const auto manager = ReadOr<std::uintptr_t>(re5::addr::kResourceManager, 0);
+    if (!manager || ReadOr<std::uint32_t>(re5::addr::kDtiArchive + re5::addr::kDtiTypeHash, 0) != re5::addr::kArchiveTypeHash) return 0;
+    std::uintptr_t archive = 0;
+    if (!CallResourceGetTyped(manager, re5::addr::kDtiArchive, path, kLookupOnly, archive)) {
+        RM_LOGW("models: the lookup of the archive %s faulted", path);
+        return 0;
+    }
+    if (!archive) {
+        if (!CallResourceGetTyped(manager, re5::addr::kDtiArchive, path, 0, archive)) {
+            RM_LOGW("models: loading the archive %s faulted", path);
+            return 0;
+        }
+        loaded = archive != 0;
+    }
+    if (archive && !IsKindOf(archive, re5::addr::kDtiArchive)) {
+        RM_LOGW("models: %s is a %s, not an archive; not used", path, ClassName(archive).c_str());
+        ReleaseResource(archive);
+        return 0;
+    }
+    return archive;
 }
 
 std::uintptr_t HoldModel(std::uintptr_t unit) {

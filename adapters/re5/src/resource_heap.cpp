@@ -274,6 +274,14 @@ std::string UsageText(bool lock) {
     return u.read ? resourceheap::UsageText(u.used, u.size, u.free) : std::string();
 }
 
+std::uint64_t LargestFree() {
+    if (g_state.load() == kNotThisBuild || !LayoutKnown()) return 0;
+    const auto heap = ReadOr<std::uint32_t>(kResourceHeap, 0);
+    if (!heap) return 0;
+    const Usage u = ReadUsage(heap, true);
+    return u.read && u.free.complete ? u.free.largest : 0;
+}
+
 double TakePeakMb() { return Mb(g_peak.exchange(0)); }
 
 }  // namespace rmre5::resourceheap

@@ -258,6 +258,21 @@ bool ArchiveLoaded(const std::string& name) {
     return loaded;
 }
 
+std::string RequestText(const std::string& name) {
+    const std::string path = "Image\\Archive\\" + name;
+    std::string out;
+    ForEachRequest([&](int list, std::uintptr_t request) {
+        if (_stricmp(ReadCString(request + kRequestPath, 64).c_str(), path.c_str()) != 0) return;
+        char part[80];
+        std::snprintf(part, sizeof part, "%slist %d, state %d, resource %08X", out.empty() ? "" : "; ", list,
+                      ReadOr<std::int32_t>(request + kRequestState, -1), static_cast<unsigned>(ReadOr<std::uintptr_t>(request + kRequestResource, 0)));
+        out += part;
+    });
+    return out.empty() ? std::string("no request") : out;
+}
+
+bool ArchiveFileThere(const std::string& name) { return ArchiveFileExists(name); }
+
 void LogLists() {
     const std::uintptr_t loader = Loader();
     RM_LOGI("resources: loader %08X, list being built %d", static_cast<unsigned>(loader),

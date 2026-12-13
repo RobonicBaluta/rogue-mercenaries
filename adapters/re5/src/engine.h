@@ -217,6 +217,14 @@ bool SetMaterialMaps(std::uintptr_t material, std::uintptr_t colour, std::uintpt
 /// ("pawn\em\em82\model\em8200") with a reference held for the caller (ReleaseResource); 0 when it is not in memory
 /// (looked up, never loaded).
 std::uintptr_t LoadedModel(const char* path);
+/// Every resource in memory whose path starts with `prefix` (the table holds them in lower case: "pawn\wp\rm\fwp02gold\"),
+/// as "path (type hash)", sorted; at most `most`.
+std::vector<std::string> ResourcesUnder(const std::string& prefix, std::size_t most);
+/// The archive (rArchive) at `path` ("Image\Archive\rmFinish_fwp02gold", no extension) with a reference held for the caller
+/// (ReleaseResource): looked up, else loaded now from nativePC_MT (with every resource it holds). Only for an archive whose
+/// file is there (resources::ArchiveFileThere): a missing one ends the game. `loaded` says which. 0: none, or the DTI is not
+/// the one this build knows.
+std::uintptr_t ArchiveResource(const char* path, bool& loaded);
 /// The unit's own model (+0xA80) with a reference of the caller's (looked up again by its path); 0: none.
 std::uintptr_t HoldModel(std::uintptr_t unit);
 /// Puts `model` on the unit through its own set (vtable +0x48: the base set, the unit's +0x120 kept; the set holds its

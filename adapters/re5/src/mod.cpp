@@ -138,6 +138,7 @@
 #include "intermission_view.h"
 #include "itembox_guard.h"
 #include "director.h"
+#include "resource_heap.h"
 #include "resources.h"
 #include "world.h"
 #include "host.h"
@@ -34868,16 +34869,78 @@ struct FinishDress {
     std::string wantedKey;  // the finishes looked for (another: every object is looked at again)
     double scanAt = 0.0;
     int lines = 0;
+    std::map<std::string, double> missSince;     // a finish's painted model not found since (its id)
+    std::set<std::string> loadTried;             // its archive loaded here once this match (FinishArchiveHere)
+    std::set<std::string> loadedHere;            // ... and it was not in memory before
+    std::map<std::string, std::uintptr_t> held;  // the archives looked up or loaded here, a reference each until the match ends
 };
 FinishDress g_finishDress;
 constexpr int kFinishDressLines = 40;
+// How long a painted model may be missing after the stage's load before its archive is loaded here (the user's Gold M92F
+// on desktop-rjc1qut, 2026-12-13: rmFinish_fwp02gold.arc was read with the stage, its model never found in 30 s).
+constexpr double kFinishArchiveWait = 3.0;
+// The room the game's resource heap must have for that load (a gun's archive is under 4 MB, unpacked as it is read; a full
+// heap ends the game with "inflate: ??? : -2", research/resource-heap.md).
+constexpr std::uint64_t kFinishLoadRoom = 24ull << 20;
+
+// What the game holds of a finish, for the log: the loader's request for its archive, the archive itself and what is in
+// memory under the finish's folder (pawn\wp\rm\<id>\).
+std::string JoinedOrNone(const std::vector<std::string>& v) {
+    std::string s;
+    for (const std::string& x : v) s += (s.empty() ? "" : ", ") + x;
+    return s.empty() ? std::string("none") : s;
+}
+std::string FinishFolderText(const std::string& model) {
+    const std::string folder = model.substr(0, model.find_last_of('\\') + 1);
+    return folder + ": " + JoinedOrNone(engine::ResourcesUnder(folder, 12));
+}
+std::string FinishMemoryText(const std::string& id, const std::string& model) {
+    const std::string archive = rm::gunfinish::FinishArchiveName(id);
+    return "the loader's request " + resources::RequestText(archive) + "; the archive in memory: " +
+           JoinedOrNone(engine::ResourcesUnder("Image\\Archive\\" + archive, 2)) + "; under " + FinishFolderText(model);
+}
+
+// The finish's archive loaded here (it holds the painted model and its textures), once a match: for a model still not in
+// memory kFinishArchiveWait seconds after it was first looked for.
+void FinishArchiveHere(FinishDress& d, const std::string& id, const std::string& model) {
+    const std::string archive = rm::gunfinish::FinishArchiveName(id);
+    RM_LOGI("finish: %s's painted model is still not in memory %.0f s in: %s", id.c_str(), kFinishArchiveWait, FinishMemoryText(id, model).c_str());
+    if (!resources::ArchiveFileThere(archive)) {
+        RM_LOGW("finish: %s: %s.arc is not in the game's archives; the gun keeps its own look", id.c_str(), archive.c_str());
+        return;
+    }
+    if (const std::uint64_t room = resourceheap::LargestFree(); room < kFinishLoadRoom) {
+        RM_LOGW("finish: %s: its archive not loaded here: the game's resource heap has %.1f MB in one piece (%.0f wanted); the gun keeps "
+                "its own look this arena", id.c_str(), static_cast<double>(room) / 1048576.0, static_cast<double>(kFinishLoadRoom) / 1048576.0);
+        return;
+    }
+    bool loaded = false;
+    const std::uintptr_t held = engine::ArchiveResource(("Image\\Archive\\" + archive).c_str(), loaded);
+    if (held) {
+        if (const auto h = d.held.find(id); h != d.held.end()) engine::ReleaseResource(h->second);
+        d.held[id] = held;
+        if (loaded) d.loadedHere.insert(id);
+    }
+    RM_LOGI("finish: %s: its archive %s (%08X)%s; now under %s", id.c_str(), held ? (loaded ? "loaded here" : "found in memory") : "could not be loaded",
+            static_cast<unsigned>(held), held ? ", held until the arena ends" : "", FinishFolderText(model).c_str());
+}
+
+// The archives held here let go: at the match's end (before the next stage loads) or a new match.
+void ReleaseFinishArchives(FinishDress& d, const char* why) {
+    if (d.held.empty()) return;
+    for (const auto& [id, archive] : d.held) engine::ReleaseResource(archive);
+    RM_LOGI("finish: %zu archive(s) held here let go (%s)", d.held.size(), why);
+    d.held.clear();
+}
 
 void DriveFinishModels(double now) {
     FinishDress& d = g_finishDress;
     if (d.generation != g->matchGeneration) {
+        ReleaseFinishArchives(d, "a new match");
         d = FinishDress{};
         d.generation = g->matchGeneration;
     }
+    if (!g->match.inMatch) ReleaseFinishArchives(d, "the match is over");
     if (!g->match.inMatch || g_finishModels.empty() || !engine::Caps().models || now < d.scanAt) return;
     d.scanAt = now + 0.25;
     struct Want {
@@ -34932,9 +34995,18 @@ void DriveFinishModels(double now) {
             if (!own) {
                 d.retryAt[unit] = now + 1.0;
                 if (d.told.insert("miss:" + w->id).second)
-                    RM_LOGI("finish: %s's painted model %s is not in memory yet (from the next stage's load); %s gun keeps its own look",
-                            w->id.c_str(), w->model.c_str(), whose);
+                    RM_LOGI("finish: %s's painted model %s is not in memory yet (from the next stage's load); %s gun keeps its own look (%s)",
+                            w->id.c_str(), w->model.c_str(), whose, FinishMemoryText(w->id, w->model).c_str());
+                const double since = d.missSince.emplace(w->id, now).first->second;
+                if (now - since >= kFinishArchiveWait && d.loadTried.insert(w->id).second) {
+                    FinishArchiveHere(d, w->id, w->model);
+                    d.retryAt[unit] = now;  // the next scan looks again
+                }
                 continue;
+            }
+            if (d.missSince.count(w->id) != 0 && d.told.insert("found:" + w->id).second) {
+                RM_LOGI("finish: %s's painted model found %.1f s after it was first looked for%s", w->id.c_str(), now - d.missSince[w->id],
+                        d.loadedHere.count(w->id) != 0 ? " (its archive loaded here)" : d.held.count(w->id) != 0 ? " (its archive held here)" : "");
             }
             const bool on = wearing == own || engine::SetModel(unit, own);
             engine::ReleaseResource(own);

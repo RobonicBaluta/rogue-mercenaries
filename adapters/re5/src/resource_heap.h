@@ -3,6 +3,7 @@
 // The game's Resource heap (resource_heap_plan.h): 150 MB more room at start-up where the game may use more than 2 GB,
 // and how full it is in the logs (each stage load, the fatal error).
 
+#include <cstdint>
 #include <string>
 
 namespace rmre5::resourceheap {
@@ -20,6 +21,10 @@ void ReportStart();
 /// The Resource heap now: "183.2 of 360.0 MB used, ... the largest 150.3 MB"; "" before the game made it. `lock`: take the
 /// heap's own lock as the game does (never in the fatal error handler).
 std::string UsageText(bool lock);
+
+/// The heap's largest free block in bytes, under its own lock as the game takes it; 0 when it cannot be read (before the
+/// game made it, another build, a free chain not walked to its end).
+std::uint64_t LargestFree();
 
 /// The most the heap held since the last call, in MB (0 before the watch runs).
 double TakePeakMb();

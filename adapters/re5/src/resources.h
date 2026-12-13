@@ -35,6 +35,12 @@ void SetDevExtras(Extras extras);
 
 /// True when "Image\Archive\<name>" is in one of the loader's lists and its resource exists.
 bool ArchiveLoaded(const std::string& name);
+/// "Image\Archive\<name>"'s request in the loader's lists, for the log: "list 4, state 3, resource 0A1B2C3D" (each list it
+/// is in), or "no request".
+std::string RequestText(const std::string& name);
+/// True when <game>\nativePC_MT\Image\Archive\<name>.arc is there (what requests are queued on: the game ends with
+/// "Failed open file" when an archive it was asked for is not).
+bool ArchiveFileThere(const std::string& name);
 /// The class a class id names (0x07011A00 -> "uWp1a"); empty when the game has none.
 std::string ClassNameById(std::uint32_t classId);
 /// True when the model of weapon item 0x01NN is loaded (its class archive is).

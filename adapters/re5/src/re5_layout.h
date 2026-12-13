@@ -206,6 +206,10 @@ constexpr std::uint32_t kTextureTypeHash = 0x241F5DEB;  // its +0x20, the archiv
 // guns), made by its DTI's new (0x00AEE110, cdecl, allocates 0x1A20 and constructs), registered in group 0xD
 // (kFnUnitRegister), its +0x88 (flag 0x800 of +4, the boss sets 1 on its arm) and attached with vtable +0x34.
 constexpr std::uintptr_t kDtiModel = 0x0124B598;          // rModel
+// rArchive (build/dti_all.txt: size 0x70, type hash 0x73850D05, checked before use): what the loader's requests load
+// ("Image\Archive\uWp02", no extension), each of its entries a resource of its own in the manager's table.
+constexpr std::uintptr_t kDtiArchive = 0x0124B604;
+constexpr std::uint32_t kArchiveTypeHash = 0x73850D05;
 constexpr std::uintptr_t kFnModelSet = 0x00585F60;        // vtable +0x4C
 constexpr std::uintptr_t kFnModelSetKeep = 0x008301B0;    // vtable +0x48
 constexpr std::uintptr_t kFnModelSetMotion = 0x0059E880;
