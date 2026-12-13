@@ -89,10 +89,20 @@ struct StopArenaMods {
     // "Keep it: your next arena starts with every Majini blinded for 5 seconds": each enemy out in its first seconds is
     // flashed (the adapter's), and kept blind until then.
     double blind_seconds = 0.0;
+    // A champion fight's own rules (The Executioner's Promise, the Next Improvements workshop, 2026-12-10: "An Executioner who
+    // can't be hurt while one of his men stands"; decided "Take the bet: kill his 12 men, then he falls to one hit" and "Go for
+    // him alone: no men, double health"). `guards`: his men, the map's regular enemies, as many at once as the arena's alive
+    // cap and refilled as they fall until this many came (the same count with two players, as a contract's); while one stands
+    // or is still to come he takes no damage, and when the last is gone he drops to one hit. `champion_hp_mult`: his health
+    // times this.
+    // `no_adds`: he calls in no adds as his health falls.
+    int guards = 0;
+    double champion_hp_mult = 1.0;
+    bool no_adds = false;
 
     [[nodiscard]] bool Any() const {
-        return enemy_mult != 1.0 || kill_naira_mult != 1.0 || reward_mult != 1.0 || break_in_start || easier || partner ||
-               !supply_drop.empty() || !contract.empty() || !fight.empty() || !collectors.empty() || no_ammo_drops ||
+        return enemy_mult != 1.0 || kill_naira_mult != 1.0 || reward_mult != 1.0 || break_in_start || !break_in_class.empty() || easier ||
+               partner || !supply_drop.empty() || !contract.empty() || !fight.empty() || !collectors.empty() || no_ammo_drops ||
                no_herb_drops || round_pay > 0 || !weapons.empty() || flash_every > 0.0 || clear_naira > 0 || !clear_perk.empty() ||
                hold_seconds > 0.0 || crate || blind_seconds > 0.0;
     }

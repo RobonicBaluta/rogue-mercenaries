@@ -662,8 +662,9 @@ void Simulator::ChooseReward(RunController& rc, Rng& player, Policy policy) {
         ++s_.reward_offers_total;
         std::set<std::string> distinct;
         for (const RewardChoice& c : offer) {
+            // A refine names the held gun: two of the same gun held are two choices (a stop's free refine).
             distinct.insert(std::string(RewardKindName(c.kind)) + c.perk_id + c.weapon.base_id + std::to_string(c.supplies) +
-                            c.item_id + "x" + std::to_string(c.item_count));
+                            c.item_id + "x" + std::to_string(c.item_count) + "@" + c.target_instance_id);
             ++s_.reward_kind_offers[std::string(RewardKindName(c.kind))];
             if (c.kind == RewardKind::Perk) {
                 ++s_.perk_offers[c.perk_id];
@@ -697,7 +698,8 @@ void Simulator::ChooseReward(RunController& rc, Rng& player, Policy policy) {
         }
         return std::make_pair(idx, top);
     };
-    if (rc.state().reroll_tokens > 0 && !rc.state().stop_pick) {  // a stop's pick is not rerolled
+    // A stop's pick is not rerolled, nor the Signal Flare's crate (RunController::RerollReward refuses both).
+    if (rc.state().reroll_tokens > 0 && !rc.state().stop_pick && rc.state().crate_picking == 0) {
         const bool reroll = policy == Policy::Random ? player.Chance(0.3) : best().second < 8.0;
         if (reroll && rc.RerollReward().ok()) {
             ++s_.rerolls;

@@ -100,6 +100,15 @@ bool IsBossAddUnit(std::uintptr_t self) {
 // chest core, back core, nothing"; dev watch: flags 22190000 to 22190080 at the killing hit). At 1
 // the mod puts him down (mod.cpp DetectEnemyDeaths: a boss counts dead at 1).
 std::atomic<std::uintptr_t> g_lastHealthBoss{0};
+// A champion his men still guard (SetGuardedUnit; 0: none): the game's SubHp is not called for him, so his health never
+// moves and the game's damage application (0x009DEA50, after SubHp) never sees him at 0. The Executioner (uEm20, vtable
+// 0x00F748A8) keeps uCharacter's SubHp (+0x114 = 0x0084F7C0), the function hooked here (verified in the unpacked image).
+std::atomic<std::uintptr_t> g_guardedUnit{0};
+std::atomic<int> g_guardedRefused{0};
+std::atomic<int> g_guardedRefusedDamage{0};
+// A champion with more health than the game's can hold (SetToughUnit): his damage times g_toughScale.
+std::atomic<std::uintptr_t> g_toughUnit{0};
+std::atomic<float> g_toughScale{1.0f};
 bool KeepsLastHealth(std::uintptr_t self) {
     return self != 0 && (self == g_lastHealthBoss.load(std::memory_order_relaxed) || IsBossAddUnit(self));
 }
@@ -1018,6 +1027,15 @@ void __fastcall EnemyOnHitDetour(std::uintptr_t self, void*, std::uintptr_t hit)
 
 void __fastcall CharacterSubHpDetour(std::uintptr_t self, void*, std::int16_t amount) {
     HitScope* scope = t_hit;
+    if (amount > 0 && self != 0 && self == g_guardedUnit.load(std::memory_order_relaxed)) {
+        // Guarded by his men: nothing taken (the hit's raw damage is still counted; its applied damage stays 0).
+        g_guardedRefused.fetch_add(1, std::memory_order_relaxed);
+        g_guardedRefusedDamage.fetch_add(amount, std::memory_order_relaxed);
+        if (scope && scope->enemy == self) scope->rawDamage += amount;
+        return;
+    }
+    const float toughScale = amount > 0 && self != 0 && self == g_toughUnit.load(std::memory_order_relaxed)
+                                 ? g_toughScale.load(std::memory_order_relaxed) : 1.0f;
     if (scope && scope->enemy == self && amount > 0 && g_sink) {
         const auto hp = engine::ReadHp(self);
         OutgoingHit hit;
@@ -1034,6 +1052,7 @@ void __fastcall CharacterSubHpDetour(std::uintptr_t self, void*, std::int16_t am
         // A body hit on Uroboros Wesker counts for its share only (the core takes it all).
         if (scope->bodyHit) multiplier *= g_bossBodyShare.load(std::memory_order_relaxed);
         int applied = std::isfinite(multiplier) ? ClampDamage(amount * static_cast<double>(multiplier)) : amount;
+        if (toughScale < 1.0f && toughScale > 0.0f) applied = ClampDamage(applied * static_cast<double>(toughScale));
         // A boss's add that is a boss itself, and the boss with a phase left, keep their last health
         // point: the mod ends the one and puts the other down (mod.cpp).
         if (KeepsLastHealth(self) && hit.targetHp > 0 && applied >= hit.targetHp) applied = std::max(0, hit.targetHp - 1);
@@ -1043,6 +1062,9 @@ void __fastcall CharacterSubHpDetour(std::uintptr_t self, void*, std::int16_t am
     } else if (amount > 0 && KeepsLastHealth(self)) {
         // Damage outside a hit (a burn, the game's own scripts) keeps it too.
         if (const auto hp = engine::ReadHp(self); hp && hp->hp > 0 && amount >= hp->hp) amount = static_cast<std::int16_t>(hp->hp - 1);
+    } else if (toughScale < 1.0f && toughScale > 0.0f) {
+        // Damage outside a hit (a burn) on a champion tougher than his health: its share too.
+        amount = static_cast<std::int16_t>(ClampDamage(amount * static_cast<double>(toughScale)));
     }
     g_origCharacterSubHp(self, amount);
 }
@@ -1669,6 +1691,18 @@ void SetBossAddUnits(const std::vector<std::uintptr_t>& units) {
 void SetRunMatchHooks(bool on) { g_runMatchHooks.store(on, std::memory_order_relaxed); }
 
 void SetBossKeepsLastHealth(std::uintptr_t unit) { g_lastHealthBoss.store(unit, std::memory_order_relaxed); }
+
+void SetGuardedUnit(std::uintptr_t unit) { g_guardedUnit.store(unit, std::memory_order_relaxed); }
+
+void SetToughUnit(std::uintptr_t unit, float scale) {
+    const bool on = unit != 0 && std::isfinite(scale) && scale > 0.0f && scale < 1.0f;
+    g_toughScale.store(on ? scale : 1.0f, std::memory_order_relaxed);
+    g_toughUnit.store(on ? unit : 0, std::memory_order_relaxed);
+}
+
+std::pair<int, int> TakeGuardedRefusals() {
+    return {g_guardedRefused.exchange(0, std::memory_order_relaxed), g_guardedRefusedDamage.exchange(0, std::memory_order_relaxed)};
+}
 
 void SetBossBodyShare(float share) { g_bossBodyShare.store(std::clamp(share, 0.0f, 1.0f), std::memory_order_relaxed); }
 

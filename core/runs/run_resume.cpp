@@ -287,7 +287,8 @@ json StopModsToJson(const StopArenaMods& m) {
             {"weapons", m.weapons}, {"flash_every", Fin(m.flash_every)},
             {"flash_most", m.flash_most}, {"clear_naira", m.clear_naira}, {"clear_perk", m.clear_perk}, {"rule_stop", m.rule_stop},
             {"hold_seconds", Fin(m.hold_seconds)}, {"ring", m.ring ? json{Fin((*m.ring)[0]), Fin((*m.ring)[1]), Fin((*m.ring)[2])} : json()},
-            {"ring_radius", Fin(m.ring_radius)}, {"crate", m.crate}, {"blind_seconds", Fin(m.blind_seconds)}};
+            {"ring_radius", Fin(m.ring_radius)}, {"crate", m.crate}, {"blind_seconds", Fin(m.blind_seconds)},
+            {"guards", m.guards}, {"champion_hp_mult", Fin(m.champion_hp_mult)}, {"no_adds", m.no_adds}};
 }
 
 // A stop's loan (rm/stops.h StopLoan): owed, or its collectors still to come.
@@ -352,6 +353,11 @@ StopArenaMods StopModsFromJson(const json& j) {
     m.ring_radius = Get(j, "ring_radius", 0.0);
     m.crate = Get(j, "crate", false);
     m.blind_seconds = Get(j, "blind_seconds", 0.0);
+    // The Executioner's Promise (a save from before it has none: no men, his own health, his adds).
+    m.guards = std::clamp(Get(j, "guards", 0), 0, 40);
+    m.champion_hp_mult = Get(j, "champion_hp_mult", 1.0);
+    if (!(m.champion_hp_mult > 0.0) || m.champion_hp_mult > 4.0) m.champion_hp_mult = 1.0;
+    m.no_adds = Get(j, "no_adds", false);
     return m;
 }
 

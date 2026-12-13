@@ -145,8 +145,8 @@ TEST_CASE("the shipped Signal Flare: a 45 s hold on Missile Area for the crate, 
     for (const std::string& e : shipped.errors) UNSCOPED_INFO(e);
     REQUIRE(shipped.ok());
     const StopsConfig& stops = shipped.content->stops();
-    REQUIRE_FALSE(stops.stops.empty());
-    const StopDef& s = stops.stops.back();  // appended last (the online wire names a stop by its place)
+    REQUIRE(stops.stops.size() > 19);
+    const StopDef& s = stops.stops[19];  // appended 20th (the online wire names a stop by its place; The Executioner's Promise came after it)
     REQUIRE(s.id == "flare");
     CHECK(s.title == "The Signal Flare");
     CHECK(s.arenas_after == 1);  // the crate's arena is never the run's last: its pick comes after its reward

@@ -83,6 +83,7 @@
 #include "run_end.h"
 #include "stage_clear.h"
 #include "contract_card.h"
+#include "guards_card.h"
 #include "round_bet.h"
 #include "weapons_rule.h"
 #include "signal_flare.h"
@@ -533,6 +534,10 @@ void DisableMod(const char* where, const char* what) {
         g->disabledReason = std::string(where) + ": " + what;
         RM_LOGE("mod disabled after exception in %s: %s", where, what);
         world::SetDropBlock(false, false);  // the Quartermaster's Bet: no tick turns it off from now on
+        // No tick lifts these either: a boss kept at his last health point and a champion his men guard could never die.
+        SetBossKeepsLastHealth(0);
+        SetGuardedUnit(0);
+        SetToughUnit(0, 1.0f);
     }
 }
 
@@ -13641,6 +13646,22 @@ std::array<std::optional<contract::Card>, 2> WeaponsRuleCards(const rm::RunContr
     return cards;
 }
 
+// The Executioner's Promise on the arena's card (guards_card.h): his men left and the fight's prize, then one hit. Solo and
+// split screen (a stop's fight is left out of online runs).
+std::optional<contract::Card> GuardsCard(const rm::RunController& run) {
+    const int left = run.ChampionGuardsLeft();
+    const rm::StopArenaMods* mods = run.ArenaStopMods();
+    if (left < 0 || mods == nullptr) return std::nullopt;
+    guards::Terms t;
+    if (const rm::StopDef* stop = g->content->stops().Find(mods->fight_stop);
+        stop != nullptr && mods->fight_choice >= 0 && static_cast<std::size_t>(mods->fight_choice) < stop->choices.size()) {
+        const rm::StopOutcome& prize = stop->choices[static_cast<std::size_t>(mods->fight_choice)].fight_win;
+        t.naira = prize.naira;
+        t.reward = prize.reward;
+    }
+    return guards::Live(t, left, run.ChampionGuards());
+}
+
 // The rule on the stage's end (weaponsrule::Settle): PASSED and what it paid, or FAILED (an arena ended early).
 void AddRuleLine(nativemenu::StageClear& sc, const rm::ArenaResult& r) {
     const weaponsrule::Rule rule = weaponsrule::Parse(r.rule);
@@ -15404,7 +15425,12 @@ void RescueStuckEnemies(double now, const std::optional<std::array<double, 3>>& 
     rm::RunController& run = *g->run;
     if (!player || now < g_stuckCheckAt) return;
     g_stuckCheckAt = now + kStuckCheckEvery;
-    const int remaining = run.RemainingEnemies();
+    // A champion's men (The Executioner's Promise) are adds outside the arena's count, which is the champion alone (1): every
+    // man was "the last enemy", finished after a minute unhurt, so a player who hid saw the twelve finished for him. The men
+    // left are the count while one stands: only the very last man is finished by that rule (one out of reach, adds are never
+    // moved, ends up the last one as the others fall), the champion never.
+    const int men = run.ChampionGuardsLeft();
+    const int remaining = men > 0 ? men : run.RemainingEnemies();
     if (remaining != g_stuckRemaining) {
         g_stuckRemaining = remaining;
         g_stuckRemainingSince = now;
@@ -17070,6 +17096,57 @@ void NoteSpawnFailure(double now, const std::string& unitClass) {
     gaveUp = true;
 }
 
+// The Executioner's Promise (guards_card.h; RunController::ChampionGuardsLeft): while one of his men stands the champion takes
+// no damage (the tick's SetGuardedUnit, hooks_combat's SubHp), said here every few seconds with the men left; the last one
+// gone, his health drops to one hit, once. Per arena.
+struct GuardedChampionWatch {
+    int generation = -1, arena = -1;
+    int left = -2;
+    bool fell = false;
+    int refused = 0, refusedDamage = 0;
+    double saidAt = -100.0;
+} g_guardedWatch;
+
+void DriveGuardedChampion(rm::RunController& run, double now) {
+    const auto [refused, refusedDamage] = TakeGuardedRefusals();
+    const int left = run.ChampionGuardsLeft();
+    const auto* champion = run.Champion();
+    if (left < 0 || champion == nullptr || !g->boss.unit || g->boss.dead) return;
+    GuardedChampionWatch& w = g_guardedWatch;
+    const char* name = champion->name.c_str();
+    if (w.generation != g->matchGeneration || w.arena != run.state().arena_index) {
+        w = {};
+        w.generation = g->matchGeneration;
+        w.arena = run.state().arena_index;
+        w.saidAt = now;
+        RM_LOGI("promise: the %s %08X cannot be hurt while his %d men stand", name, static_cast<unsigned>(g->boss.unit), run.ChampionGuards());
+    }
+    w.refused += refused;
+    w.refusedDamage += refusedDamage;
+    if (left != w.left) {
+        if (w.left > left) RM_LOGI("promise: %d of %d men left", left, run.ChampionGuards());
+        w.left = left;
+    }
+    if (w.refused > 0 && (now - w.saidAt >= 5.0 || left == 0)) {
+        RM_LOGI("promise: the %s turned away %d hits (%d damage) with %d men left", name, w.refused, w.refusedDamage, left);
+        w.refused = 0;
+        w.refusedDamage = 0;
+        w.saidAt = now;
+    }
+    if (left > 0 || w.fell || now - g->boss.spawnedAt < 3.0) return;  // his health is set in his first 3 s
+    const auto hp = engine::ReadHp(g->boss.unit);
+    if (!hp || hp->hp <= 0) return;
+    const int to = guards::FallTo(hp->hp);
+    if (to < hp->hp && !engine::WriteHp(g->boss.unit, to)) {
+        static int failed = 0;
+        if (failed++ < 3) RM_LOGW("promise: the %s's health could not be set to %d (%d of %d)", name, to, hp->hp, hp->max);
+        return;
+    }
+    w.fell = true;
+    RM_LOGI("promise: his men are down: the %s falls from %d of %d health to %d, one hit", name, hp->hp, hp->max, to);
+    g->toasts.Push("His men are down. One hit finishes him.");
+}
+
 void DriveDirector(double now) {
     WatchUnit(now);  // a developer watch, quiet or not
     rm::RunController& run = *g->run;
@@ -17119,6 +17196,7 @@ void DriveDirector(double now) {
             }
         }
     }
+    DriveGuardedChampion(run, now);  // The Executioner's Promise: his men, then one hit
     // Ascension's Enraged bosses: a boss calls in enemies as its health falls (RunController::EnragedBossHealth).
     if (g->boss.unit && run.Champion() == nullptr && run.Ascension().boss_adds > 0 && now - g->boss.spawnedAt >= 3.0) {
         if (const auto hp = engine::ReadHp(g->boss.unit); hp && hp->max > 0 && hp->hp > 0) {
@@ -19741,6 +19819,12 @@ std::optional<PanelReading> ReadPanel(double now) {
         }
         data.ruleCards = WeaponsRuleCards(run);
         if (!data.ruleCards[0] && !data.ruleCards[1]) data.ruleCards = FlareCards(run);  // the Signal Flare's hold or crate
+        if (!data.ruleCards[0]) {
+            if (std::optional<contract::Card> card = GuardsCard(run)) {
+                data.ruleCards[0] = card;
+                if (data.split) data.ruleCards[1] = std::move(card);
+            }
+        }
         for (int i = 0; i < (data.split ? 2 : 1); ++i) {
             rm::SeatScope own(run, i);
             const auto& status = run.state().seat_status;
@@ -34508,6 +34592,12 @@ private:
         // mark him dead).
         SetBossKeepsLastHealth(g->boss.unit && !g->boss.dead && (g->run->BossPhasesLeft() > 0 || BossIsDown(g->boss.unit)) ? g->boss.unit
                                                                                                                          : 0);
+        // The Executioner's Promise: while one of his men stands or is still to come, the champion takes no damage
+        // (DriveGuardedChampion drops him to one hit once they are gone).
+        SetGuardedUnit(g->boss.unit && !g->boss.dead && g->run->ChampionGuardsLeft() > 0 ? g->boss.unit : 0);
+        // "Go for him alone: double health" past what the game's health holds: his hits take their share.
+        SetToughUnit(g->boss.unit && !g->boss.dead && g->run->Champion() != nullptr ? g->boss.unit : 0,
+                     static_cast<float>(g->run->ChampionDamageScale()));
         {
             // Mkono's refill lifted too, alive or dying: only the adds that are bosses themselves (the
             // hook holds 8; with every add listed Mkono was past its 4 and kept its refill, 2026-11-22).

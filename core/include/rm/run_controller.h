@@ -514,6 +514,17 @@ public:
     /// champion fight runs.
     [[nodiscard]] int ChampionPhase() const;
     [[nodiscard]] int ChampionPhases() const;
+    /// The Executioner's Promise (StopArenaMods::guards; the Next Improvements workshop, 2026-12-10: "An Executioner who can't
+    /// be hurt while one of his men stands"): the champion's men still standing or still to come in this champion fight; -1
+    /// when no champion fight with men runs. Above 0 he takes no damage (the adapter refuses his hits); at 0 his men are gone
+    /// and he falls to one hit (the adapter sets his health). Men the director had to drop (never made) count as gone.
+    [[nodiscard]] int ChampionGuardsLeft() const;
+    /// ... his men in all (0 without).
+    [[nodiscard]] int ChampionGuards() const { return Champion() != nullptr ? guards_total_ : 0; }
+    /// What a hit on the champion takes, as a share of its damage (1 all of it): below 1 when a stop gave him more health
+    /// (StopArenaMods::champion_hp_mult, "Go for him alone: double health") than the game's health can hold (32000 after the
+    /// arena's boss multiplier); the adapter scales his hits by it, so he lasts as long as the stop said.
+    [[nodiscard]] double ChampionDamageScale() const { return Champion() != nullptr ? champion_damage_scale_ : 1.0; }
     /// A skin's gate: its challenge, then (a mod skin) whether its mod is installed.
     [[nodiscard]] CharacterGate SkinGate(const SkinDef& skin) const;
     [[nodiscard]] const Capabilities& capabilities() const { return caps_; }
@@ -1410,6 +1421,21 @@ private:
     // Ascension's Enraged bosses this arena (EnragedBossHealth): its add and the boss_add_at shares it fell past.
     std::optional<MapEnemy> enraged_add_;
     std::size_t enraged_adds_used_ = 0;
+    // The champion's men this arena (StopArenaMods::guards, ChampionGuardsLeft): how many in all, still to be asked for, out at
+    // once at most (the arena's alive cap), the regular enemies they are drawn from (by weight, their own stream), and whether
+    // the last one's fall was said. No adds as his health falls with men (they are his adds) or with StopArenaMods::no_adds.
+    int guards_total_ = 0;
+    int guards_to_come_ = 0;
+    int guards_at_once_ = 0;
+    std::vector<MapEnemy> guard_pool_;
+    Rng guard_rng_{0};
+    bool guards_down_said_ = false;
+    bool champion_quiet_ = false;
+    double champion_damage_scale_ = 1.0;  // ChampionDamageScale
+    /// Asks the director for the champion's next men while fewer than guards_at_once_ are out (alive or asked for).
+    void QueueGuards(double now);
+    /// Says once (an event) that the champion's last man is gone.
+    void NoteGuardsDown(double now);
     /// The arena pool the run map draws from: without bosses, its boss maps left out.
     [[nodiscard]] std::vector<int> MapPool() const;
     /// With champions: the nodes of the layers from `from_layer` on that stand where a boss arena would be (the ladder's

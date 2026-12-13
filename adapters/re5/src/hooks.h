@@ -6,6 +6,7 @@
 #include <vector>
 #include <cstdint>
 #include <string>
+#include <utility>
 
 namespace rmre5 {
 
@@ -259,6 +260,14 @@ int TakeRescueRefusals();
 /// The run's boss while he has a phase left (0: none): no damage takes his last health point, so the
 /// game's own death never marks him dead (its mark turns every later hit away); the mod puts him down.
 void SetBossKeepsLastHealth(std::uintptr_t unit);
+/// A champion his men still guard (The Executioner's Promise, 0: none): he takes no damage at all, from a hit or anything
+/// else that goes through the game's SubHp (burns, the mod's own blows, an instant kill's full health). The refused damage
+/// since the last call: how many times and how much.
+void SetGuardedUnit(std::uintptr_t unit);
+std::pair<int, int> TakeGuardedRefusals();
+/// A champion with more health than the game's can hold (RunController::ChampionDamageScale; 0 or a scale of 1: none): every
+/// damage to him through SubHp, a hit's or a burn's, is that share of itself (at least 1).
+void SetToughUnit(std::uintptr_t unit, float scale);
 /// A run's match is on: game overs a boss's own death asks for are dropped (the boss Jill's blow-away
 /// death asks for the story's "partner died").
 void SetRunMatchHooks(bool on);

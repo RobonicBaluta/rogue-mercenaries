@@ -266,20 +266,21 @@ TEST_CASE("run-only perks: only a stop grants them; the resume point keeps the s
     }
 }
 
-TEST_CASE("the shipped stops.json loads: twenty stops of three choices, their perks run-only, their curses curses", "[stops]") {
+TEST_CASE("the shipped stops.json loads: twenty-one stops of three choices, their perks run-only, their curses curses", "[stops]") {
     const ContentLoadResult shipped = Content::LoadFromDirectory(test::ConfigDir());
     for (const std::string& e : shipped.errors) UNSCOPED_INFO(e);
     REQUIRE(shipped.ok());
     const StopsConfig& stops = shipped.content->stops();
     CHECK(stops.enabled);
-    REQUIRE(stops.stops.size() == 20);
+    REQUIRE(stops.stops.size() == 21);
     // Appended, never inserted: the online wire names a stop by its place in the list (online_intermission_run.h).
     CHECK(stops.stops.front().id == "cache");
     CHECK(stops.stops[15].id == "chela");
     CHECK(stops.stops[16].id == "irving");
     CHECK(stops.stops[17].id == "quartermaster");
-    CHECK(stops.stops[18].id == "wesker");  // Wesker's Test (2026-12-13)
-    CHECK(stops.stops.back().id == "flare");  // The Signal Flare (2026-12-13)
+    CHECK(stops.stops[18].id == "wesker");          // Wesker's Test (2026-12-13)
+    CHECK(stops.stops[19].id == "flare");           // The Signal Flare (2026-12-13)
+    CHECK(stops.stops.back().id == "executioner");  // The Executioner's Promise (2026-12-13)
     for (const StopDef& s : stops.stops) {
         INFO(s.id);
         CHECK(s.choices.size() == 3);

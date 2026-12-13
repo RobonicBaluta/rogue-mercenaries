@@ -2035,6 +2035,13 @@ Status RunController::BeginArena(double now) {
     champion_ = nullptr;
     champion_adds_used_ = 0;
     champion_adds_.clear();
+    guards_total_ = 0;
+    guards_to_come_ = 0;
+    guards_at_once_ = 0;
+    guard_pool_.clear();
+    guards_down_said_ = false;
+    champion_quiet_ = false;
+    champion_damage_scale_ = 1.0;
     enraged_add_.reset();
     boss_fell_back_ = false;
     enraged_adds_used_ = 0;
@@ -2100,13 +2107,40 @@ Status RunController::BeginArena(double now) {
                     // times hp_mult; the boss champion (the online boss probe) is a boss already.
                     const double own = boss_champion_ ? 1.0 : content_->economy().champions.hp_mult;
                     const int most = static_cast<int>(32000.0 / std::max(0.1, threat.boss_hp_mult));
-                    boss.hp = std::clamp(static_cast<int>(std::lround(champion->hp * own * ChampionHpMult())), 1, std::max(1, most));
+                    // A stop's champion may have more (The Executioner's Promise, "Go for him alone": double health).
+                    const double stopHp = stopMods.fight == "champion" ? std::max(0.1, stopMods.champion_hp_mult) : 1.0;
+                    const double plain = champion->hp * own * ChampionHpMult();
+                    boss.hp = std::clamp(static_cast<int>(std::lround(plain * stopHp)), 1, std::max(1, most));
+                    // More than the game's health holds: his hits take less instead, so he lasts stopHp times what he would
+                    // have had without the stop (that one capped as any champion).
+                    if (stopHp > 1.0) {
+                        const double without = std::clamp(plain, 1.0, static_cast<double>(std::max(1, most)));
+                        champion_damage_scale_ = std::clamp(boss.hp / (without * stopHp), 0.05, 1.0);
+                        if (champion_damage_scale_ > 0.999) champion_damage_scale_ = 1.0;
+                    }
                     // Its adds: the map's regular enemies, most common first (the boss's director keeps the boss alone).
                     for (const MapEnemy& e : arena.roster) {
                         if (!e.special && e.weight > 0.0 && e.unit_class != champion->unit_class) champion_adds_.push_back(e);
                     }
                     std::stable_sort(champion_adds_.begin(), champion_adds_.end(),
                                      [](const MapEnemy& a, const MapEnemy& b) { return a.weight > b.weight; });
+                    // A stop's champion with men (The Executioner's Promise, "Take the bet: kill his 12 men, then he falls to
+                    // one hit"): the map's regular enemies by weight, as many at once as the arena's alive cap (two players: co-op's,
+                    // as every arena) and refilled as they fall (QueueGuards); the count is the stop's promise, the same with two
+                    // players, as a contract's is. They are his adds, so none come as his health falls. Or alone ("Go for him
+                    // alone: no men"): no adds at all.
+                    if (stopMods.fight == "champion" && (stopMods.guards > 0 || stopMods.no_adds)) {
+                        champion_quiet_ = true;
+                        if (stopMods.guards > 0 && !champion_adds_.empty()) {
+                            guard_pool_ = champion_adds_;
+                            guards_total_ = stopMods.guards;
+                            guards_to_come_ = guards_total_;
+                            const int cap = threat.max_alive > 0 ? std::min(arena.max_alive, threat.max_alive) : arena.max_alive;
+                            guards_at_once_ = std::clamp(cap, 1, guards_total_);
+                            guard_rng_ = Rng::Derive(run_.seed, "stop_guards_" + std::to_string(run_.arena_index));
+                        }
+                        champion_adds_.clear();
+                    }
                     arena.boss = std::move(boss);
                     champion_ = champion;
                 }
@@ -2114,11 +2148,12 @@ Status RunController::BeginArena(double now) {
             // Ascension's Enraged bosses: a boss arena's boss calls in the run's last regular arena's enemy as it falls.
             if (arena.boss && champion_ == nullptr) enraged_add_ = EnragedBossAdd();
             // A big one breaking in midway (EconomyConfig::BreakIns, planned with the run): never in a boss or champion arena.
-            // A stop's hunter (Hunted) into a boss arena: it comes with the boss, an elite, as one of his adds (the arena still
-            // clears on the boss; the user, 2026-12-04: "the threat should also spawn with the boss and I'd say, make him an elite").
+            // A stop's hunter (Hunted's, or the Executioner's Promise's who follows you) into a boss arena: it comes with the
+            // boss, an elite, as one of his adds (the arena still clears on the boss; the user, 2026-12-04: "the threat should
+            // also spawn with the boss and I'd say, make him an elite").
             std::optional<Director::AddSpec> hunter;
             if (const std::optional<MapEnemy> big = map_stage_ == PlannedMapKey() && !swarm ? PlannedBreakIn() : std::nullopt;
-                big && (!arena.boss || (stopMods.break_in_start && stopMods.break_in_class == big->unit_class))) {
+                big && (!arena.boss || (!stopMods.break_in_class.empty() && stopMods.break_in_class == big->unit_class))) {
                 const auto& classes = content_->economy().champions.classes;
                 const auto named = std::find_if(classes.begin(), classes.end(), [&](const auto& c) { return c.unit_class == big->unit_class; });
                 if (named != classes.end() && arena.boss) {
@@ -2272,6 +2307,12 @@ Status RunController::BeginArena(double now) {
         }
         if (stopMods.crate) e.Add("stop_crate", SpotText(run_.arenas.back().crate_spot)).Add("stop_crate_guard", run_.arenas.back().crate_guard);
         if (stopMods.blind_seconds > 0.0) e.Add("stop_blind_seconds", stopMods.blind_seconds);
+        if (stopMods.guards > 0 || stopMods.no_adds || stopMods.champion_hp_mult != 1.0) {
+            e.Add("stop_guards", guards_total_).Add("stop_guards_at_once", guards_at_once_).Add("stop_no_adds", stopMods.no_adds)
+                .Add("stop_champion_hp_mult", stopMods.champion_hp_mult).Add("champion_hp", director_ ? director_->BossHp() : 0)
+                .Add("champion_damage_scale", champion_damage_scale_);
+        }
+        if (!stopMods.break_in_class.empty()) e.Add("stop_break_in_class", stopMods.break_in_class).Add("stop_break_in_start", stopMods.break_in_start);
         if (swarm && !swarmSet) e.Add("stop_swarm_missing", stopMods.swarm_class);
     }
     Emit(std::move(e));
@@ -2660,6 +2701,7 @@ KillOutcome RunController::OnEnemyKilled(const KillEvent& kill, std::vector<Heal
         Emit(std::move(e));
         return out;
     }
+    if (add) NoteGuardsDown(kill.now);  // a champion's last man (The Executioner's Promise)
     if (!directorUnit && kill.enemy_id && !run_.seen_enemy_ids.insert(*kill.enemy_id).second) {
         ++a.duplicate_kills;
         out.duplicate = true;
@@ -3284,7 +3326,7 @@ const EconomyConfig::Champions::Class* RunController::Champion() const {
 
 int RunController::ChampionHealth(double share, double now) {
     const auto* champion = Champion();
-    if (champion == nullptr || !std::isfinite(share)) return 0;
+    if (champion == nullptr || !std::isfinite(share) || champion_quiet_) return 0;  // a stop's champion: his men or none
     const EconomyConfig::Champions& c = content_->economy().champions;
     int called = 0;
     while (champion_adds_used_ < c.add_at.size() && share <= c.add_at[champion_adds_used_]) {
@@ -3371,7 +3413,56 @@ int RunController::ChampionPhase() const {
 }
 
 int RunController::ChampionPhases() const {
-    return Champion() != nullptr ? static_cast<int>(content_->economy().champions.add_at.size()) + 1 : 0;
+    if (Champion() == nullptr) return 0;
+    return champion_quiet_ ? 1 : static_cast<int>(content_->economy().champions.add_at.size()) + 1;
+}
+
+int RunController::ChampionGuardsLeft() const {
+    if (Champion() == nullptr || guards_total_ <= 0 || !director_) return -1;
+    // His men are the arena's only adds (a stop's fight on its own map has no big one breaking in and no enraged adds): those
+    // out or asked for, and those still to come. One the director dropped (three failed spawns, its class not loaded) is gone.
+    return guards_to_come_ + director_->adds_alive() + director_->adds_waiting();
+}
+
+void RunController::QueueGuards(double now) {
+    if (guards_to_come_ <= 0 || !director_ || Champion() == nullptr) return;
+    int room = guards_at_once_ - (director_->adds_alive() + director_->adds_waiting());
+    std::vector<Director::AddSpec> wave;
+    while (room > 0 && guards_to_come_ > 0) {
+        std::vector<double> weights;
+        weights.reserve(guard_pool_.size());
+        for (const MapEnemy& e : guard_pool_) weights.push_back(director_->IsUnavailable(e.unit_class) ? 0.0 : std::max(0.0, e.weight));
+        const std::size_t i = guard_rng_.WeightedIndex(weights);
+        if (i >= guard_pool_.size()) {
+            // None of them can be made here: the men still to come never will.
+            Event e = MakeEvent(EventType::PerkTriggered);
+            e.Add("source", "stop").Add("trigger", "guards_unavailable").Add("champion", champion_->unit_class)
+                .Add("never_came", guards_to_come_).Add("now", now);
+            Emit(std::move(e));
+            guards_to_come_ = 0;
+            break;
+        }
+        Director::AddSpec spec;
+        spec.enemy = guard_pool_[i];
+        spec.enemy.special = false;
+        spec.enemy.max_alive = 0;
+        spec.enemy.home = -1;
+        spec.with_boss = true;  // with him, never before
+        wave.push_back(std::move(spec));
+        --guards_to_come_;
+        --room;
+    }
+    if (!wave.empty()) director_->AddWave(std::move(wave), now);
+    NoteGuardsDown(now);
+}
+
+void RunController::NoteGuardsDown(double now) {
+    if (guards_down_said_ || ChampionGuardsLeft() != 0) return;
+    guards_down_said_ = true;
+    Event e = MakeEvent(EventType::PerkTriggered);
+    e.Add("source", "stop").Add("trigger", "guards_down").Add("champion", champion_->unit_class).Add("guards", guards_total_)
+        .Add("now", now);
+    Emit(std::move(e));
 }
 
 bool RunController::BossAllowed(int map_key) const {
@@ -3776,11 +3867,18 @@ Result<ArenaResult> RunController::CompleteArena(double now, ArenaEnd end) {
             .Add("cut", cut);
         Emit(std::move(f));
     }
-    if (fightStop != nullptr && a.stop.fight_choice >= 0 && static_cast<std::size_t>(a.stop.fight_choice) < fightStop->choices.size() &&
-        !holdCut) {
-        const StopOutcome& prize = fightStop->choices[static_cast<std::size_t>(a.stop.fight_choice)].fight_win;
-        ApplyStopOutcome(prize, "stop_fight");
-        if (prize.OffersPick()) arenaPick = &prize;
+    // A stop's fight is won by its clear; one ended from the RUN card (END THIS ARENA, open a minute after the arena's start
+    // when its only kills are a champion's men) pays nothing, as a contract or a weapons rule.
+    if (fightStop != nullptr && a.stop.fight_choice >= 0 && static_cast<std::size_t>(a.stop.fight_choice) < fightStop->choices.size()) {
+        if (cut) {
+            Event f = MakeEvent(EventType::PerkTriggered);
+            f.Add("source", "stop").Add("trigger", "fight_cut").Add("stop", fightStop->id).Add("choice", a.stop.fight_choice);
+            Emit(std::move(f));
+        } else {
+            const StopOutcome& prize = fightStop->choices[static_cast<std::size_t>(a.stop.fight_choice)].fight_win;
+            ApplyStopOutcome(prize, "stop_fight");
+            if (prize.OffersPick()) arenaPick = &prize;
+        }
     }
     // A crate still owed after the run's last arena: nothing is offered after it (none should be: the stop needs an arena
     // after the crate's).
@@ -5042,6 +5140,9 @@ void RunController::ApplyStopOutcome(const StopOutcome& o, std::string_view sour
     n.kill_naira_mult *= o.next.kill_naira_mult;
     n.reward_mult *= o.next.reward_mult;
     n.break_in_start = n.break_in_start || o.next.break_in_start;
+    // A big one the stop names (The Executioner's Promise's "Slip away": "he breaks into your next arena"): that one, unless
+    // another is already named.
+    if (!o.next.break_in_class.empty() && n.break_in_class.empty()) n.break_in_class = o.next.break_in_class;
     // The hunter named at once (the user, 2026-12-04: "the text should say "the executioner is coming"..."): its line after
     // the choice's, the same one breaks in.
     if (o.next.break_in_start && n.break_in_class.empty()) {
@@ -5084,6 +5185,9 @@ void RunController::ApplyStopOutcome(const StopOutcome& o, std::string_view sour
         n.hold_seconds = o.next.hold_seconds;
         n.ring = o.next.ring;
         n.ring_radius = o.next.ring_radius;
+        n.guards = o.next.guards;
+        n.champion_hp_mult = o.next.champion_hp_mult;
+        n.no_adds = o.next.no_adds;
     }
     ForEachSeat([&](int) {
         if (o.heal > 0.0) run_.heal_requests.push_back(HealRequest{o.heal, std::string(source)});
@@ -5321,12 +5425,14 @@ void RunController::CollectLoan() {
 
 void RunController::ForceBreakIn(RunMapNode& node, int arena) {
     const EconomyConfig::BreakIns& cfg = content_->economy().break_ins;
-    if (!break_ins_ || !cfg.enabled || node.champion || node.stop) return;
-    // A stop's hunter, named after its choice: that one, into any arena (a boss's: with the boss, BeginArena).
+    if (!break_ins_ || !cfg.enabled || node.stop) return;
+    // A stop's hunter, named after its choice: that one, into any arena (a boss's or a route champion's: with the big one,
+    // an elite, BeginArena). The stop said he follows you, so a champion's node takes him too.
     if (!run_.stop_next.break_in_class.empty()) {
         node.break_in = run_.stop_next.break_in_class;
         return;
     }
+    if (node.champion) return;
     if (cfg.classes.empty()) return;
     const MapDef* m = content_->FindMapByStage(node.map_key);
     if (m == nullptr || m->boss) return;
@@ -5549,12 +5655,14 @@ Status RunController::DevGrantPerk(std::string_view perk_id) {
 std::vector<SpawnRequest> RunController::DirectorTick(double now, const std::optional<std::array<double, 3>>& player,
                                                      const Director::PointFilter& prefer) {
     if (!director_ || !run_.active || run_.phase != Phase::ArenaActive) return {};
+    QueueGuards(now);
     return director_->Tick(now, player, prefer);
 }
 
 std::vector<SpawnRequest> RunController::DirectorTick(double now, const std::vector<PlayerSpot>& players,
                                                      const Director::PointFilter& prefer) {
     if (!director_ || !run_.active || run_.phase != Phase::ArenaActive) return {};
+    QueueGuards(now);
     return director_->Tick(now, players, prefer);
 }
 

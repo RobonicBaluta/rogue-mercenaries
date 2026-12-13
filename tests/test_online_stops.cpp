@@ -145,9 +145,10 @@ TEST_CASE("Online stops: the pool is the stops whose every choice works between 
     // Chela's Dream (2026-12-10) is a fight: solo only. Irving's Loan (2026-12-13): unpaid, his men break in: solo only. The
     // Quartermaster's Bet (2026-12-13): the host makes an online arena's drops and each PC counts its own rounds, so it stays
     // solo and split screen. Wesker's Test (2026-12-13) holds guns: the solo adapter's. The Signal Flare (2026-12-13): a hold
-    // fight, a crate with its elite and a blinding, all the solo adapter's.
+    // fight, a crate with its elite and a blinding, all the solo adapter's. The Executioner's Promise (2026-12-13) is two
+    // fights and a break-in: solo only.
     CHECK(left == std::set<std::string>{"sample", "ambush", "champion", "ruins", "bounty", "radio", "hunted", "chela", "irving",
-                                        "quartermaster", "wesker", "flare"});
+                                        "quartermaster", "wesker", "flare", "executioner"});
     CHECK(in.size() + left.size() == content->stops().stops.size());
     // Perks the solo adapter's run alone applies are left out online (max health, endless ammo, a hit's own health or Naira,
     // break-ins, a melee kill online).

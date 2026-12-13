@@ -1,5 +1,5 @@
 {
-  "_comment": "The \"?\" stops (rm/stops.h; research/run-stops-design.md, the user's Run Events Workshop answers of 2026-12-02). A stop takes an arena's place in its layer: about one in four layers has one (layer_chance, never two in a row: min_gap), never the first layer or a boss's. Each stop is three choices: label, odds in words with a chance (win at chance, else lose), cost_naira paid on choosing, needs_item a game item handed over; win/lose/fight_win outcomes: naira, credits, heal and hurt (fractions of max health), items ([game item, count]), ammo_all, ammo_in_hand, perk (a run-only perk's id or random with perk_rarity), perk_offer (a pick of that many run-only perks), curse (an id or random, from curses), reward (a pick of at least a rarity, or bump), next_reward_choices, gun (a rarity or shop+1), gun_element, named_gun, refine, element_pick, reroll_tokens, remember (a flag a boss's gift reads), loan (Irving's Loan: the outcome's naira lent, due back after arenas cleared, taken by the shop after the last of them; unpaid, every Naira goes and the lender's men break into the next break_ins arenas: lender, paid, unpaid and coming lines), next (the next arena: enemy_mult, kill_naira_mult, reward_mult, break_in_start, easier, partner, supply_drop, a contract, no_drops (ammo, herbs) with round_pay (Naira a round kept at its clear), or a fight on the stop's own map: ambush with time_limit, champion; or a weapons rule: weapons knife or handguns, flash_every and flash_most, clear_naira and clear_perk paid at its clear). A stop's map is the picture behind its scene (a stage key). Game items: 262 hand grenade, 263 incendiary, 772 first aid spray, 773 green herb, 774 red herb, 777 mixed herb. Labels use letters, digits and , . - only (the game's menu font).",
+  "_comment": "The \"?\" stops (rm/stops.h; research/run-stops-design.md, the user's Run Events Workshop answers of 2026-12-02). A stop takes an arena's place in its layer: about one in four layers has one (layer_chance, never two in a row: min_gap), never the first layer or a boss's. Each stop is three choices: label, odds in words with a chance (win at chance, else lose), cost_naira paid on choosing, needs_item a game item handed over; win/lose/fight_win outcomes: naira, credits, heal and hurt (fractions of max health), items ([game item, count]), ammo_all, ammo_in_hand, perk (a run-only perk's id or random with perk_rarity), perk_offer (a pick of that many run-only perks), curse (an id or random, from curses), reward (a pick of at least a rarity, or bump), next_reward_choices, gun (a rarity or shop+1), gun_element, named_gun, refine, element_pick, reroll_tokens, remember (a flag a boss's gift reads), loan (Irving's Loan: the outcome's naira lent, due back after arenas cleared, taken by the shop after the last of them; unpaid, every Naira goes and the lender's men break into the next break_ins arenas: lender, paid, unpaid and coming lines), next (the next arena: enemy_mult, kill_naira_mult, reward_mult, break_in_start, break_in_class (that big one breaks in, midway or with break_in_start at the start; one of economy break_ins' classes), easier, partner, supply_drop, a contract, no_drops (ammo, herbs) with round_pay (Naira a round kept at its clear), or a fight on the stop's own map (or map's): ambush with time_limit, champion (with guards: that many of the map's regulars, while one stands he takes no damage and when the last falls he drops to one hit; champion_hp_mult; no_adds), swarm; or a weapons rule: weapons knife or handguns, flash_every and flash_most, clear_naira and clear_perk paid at its clear). A stop's map is the picture behind its scene (a stage key). Game items: 262 hand grenade, 263 incendiary, 772 first aid spray, 773 green herb, 774 red herb, 777 mixed herb. Labels use letters, digits and , . - only (the game's menu font).",
   "schema_version": 1,
   "enabled": true,
   "layer_chance": 0.25,
@@ -247,6 +247,23 @@
         {"label": "Keep it - the next arena starts with the Majini blinded",
          "win": {"next": {"blind_seconds": 5},
                  "text": "You pocket the flare. When your next arena starts, it blinds every Majini for 5 seconds."}}
+      ]
+    },
+    {
+      "id": "executioner", "kind": "BET", "title": "The Executioner's Promise", "map": 0,
+      "scene": "An Executioner drags his axe across the square. His men say he cannot die while one of them stands.",
+      "choices": [
+        {"label": "Take the bet - kill his 12 men, then he falls to one hit",
+         "win": {"next": {"fight": "champion", "guards": 12, "map": 0},
+                 "text": "His 12 men come at you in Public Assembly. While one of them stands he cannot be hurt. When the last one falls, so does he, to one hit."},
+         "fight_win": {"naira": 9000, "reward": "epic", "text": "The promise is broken. 9,000 Naira and an Epic pick."}},
+        {"label": "Go for him alone - no men, double health",
+         "win": {"next": {"fight": "champion", "no_adds": true, "champion_hp_mult": 2.0, "map": 0},
+                 "text": "Just you and him in Public Assembly. Nobody comes to help him, but he has twice the health."},
+         "fight_win": {"reward": "legendary", "credits": 45, "text": "The Executioner falls alone. 45 Credits and a Legendary pick."}},
+        {"label": "Slip away - he breaks into your next arena",
+         "win": {"next": {"break_in_class": "uEm20"},
+                 "text": "You slip out of the square, but he follows. The Executioner will break into your next arena."}}
       ]
     }
   ]

@@ -2126,11 +2126,16 @@ void ParseStopMods(const Diag& d, const json& obj, StopArenaMods& m) {
     CheckKeys(d, obj, {"enemy_mult", "kill_naira_mult", "reward_mult", "break_in_start", "easier", "partner", "supply_drop", "contract",
                        "contract_target", "contract_naira", "contract_reward", "fight", "time_limit", "swarm_class", "swarm_alive",
                        "map", "no_drops", "round_pay", "weapons", "flash_every", "flash_most", "clear_naira", "clear_perk",
-                       "hold_seconds", "ring", "ring_radius", "crate", "blind_seconds"});
+                       "hold_seconds", "ring", "ring_radius", "crate", "blind_seconds", "break_in_class", "guards",
+                       "champion_hp_mult", "no_adds"});
     if (GetNumber(d, obj, "enemy_mult", m.enemy_mult, false)) CheckRange(d, "enemy_mult", m.enemy_mult, 0.25, 4.0, false);
     if (GetNumber(d, obj, "kill_naira_mult", m.kill_naira_mult, false)) CheckRange(d, "kill_naira_mult", m.kill_naira_mult, 0.0, 10.0, false);
     if (GetNumber(d, obj, "reward_mult", m.reward_mult, false)) CheckRange(d, "reward_mult", m.reward_mult, 0.5, 5.0, false);
     GetBool(d, obj, "break_in_start", m.break_in_start, false);
+    // A big one named by the stop (The Executioner's Promise's "Slip away": "he breaks into your next arena"): that one breaks
+    // into the next arena midway, as the Marked curse's do (with break_in_start: at its start). The class is checked against
+    // economy break_ins once everything is loaded.
+    GetString(d, obj, "break_in_class", m.break_in_class, false);
     GetBool(d, obj, "easier", m.easier, false);
     GetBool(d, obj, "partner", m.partner, false);
     ReadItemPairs(d, obj, "supply_drop", m.supply_drop);
@@ -2200,6 +2205,15 @@ void ParseStopMods(const Diag& d, const json& obj, StopArenaMods& m) {
     if ((m.fight == "hold") != (m.hold_seconds > 0.0)) d.Error("a hold fight needs 'hold_seconds', and 'hold_seconds' a hold fight");
     if ((m.ring || m.ring_radius > 0.0) && m.fight != "hold") d.Error("'ring' and 'ring_radius' go with a hold fight");
     if ((m.crate || m.blind_seconds > 0.0) && !m.fight.empty()) d.Error("'crate' and 'blind_seconds' are for the next arena, not a stop's own fight");
+    // A champion fight's rules (The Executioner's Promise): his men, his health, no adds.
+    GetIntRange(d, obj, "guards", m.guards, false, 1, 40);
+    if (GetNumber(d, obj, "champion_hp_mult", m.champion_hp_mult, false)) CheckRange(d, "champion_hp_mult", m.champion_hp_mult, 0.25, 4.0, false);
+    GetBool(d, obj, "no_adds", m.no_adds, false);
+    if ((m.guards > 0 || m.champion_hp_mult != 1.0 || m.no_adds) && m.fight != "champion") {
+        d.Error("'guards', 'champion_hp_mult' and 'no_adds' go with a champion fight");
+    }
+    if (m.guards > 0 && m.no_adds) d.Error("'guards' and 'no_adds' do not go together (his men are his adds)");
+    if (!m.break_in_class.empty() && !m.fight.empty()) d.Error("'break_in_class' is for the next arena, not a stop's own fight");
 }
 
 void ParseStopOutcome(const Diag& d, const json& obj, StopOutcome& o) {
@@ -4221,6 +4235,16 @@ private:
                             if (on != nullptr ? !has(*on) : std::none_of(c.maps_.begin(), c.maps_.end(), has)) {
                                 d.Error("swarm class " + Q(n.swarm_class) + " is in no roster of " + (on ? Q(on->name) : std::string("any map")));
                             }
+                        }
+                        // A champion fight on a named map: one with a heavyweight of economy champions (The Executioner's
+                        // Promise: Public Assembly's Executioner).
+                        if (n.fight == "champion" && on != nullptr && c.economy_.champions.For(*on) == nullptr) {
+                            d.Error("names a map with no champion (" + Q(on->name) + " holds none of economy champions' classes)");
+                        }
+                        // A big one the stop names: one of economy break_ins' classes (they load with any stage).
+                        const auto& bigOnes = c.economy_.break_ins.classes;
+                        if (!n.break_in_class.empty() && std::find(bigOnes.begin(), bigOnes.end(), n.break_in_class) == bigOnes.end()) {
+                            d.Error("break_in_class " + Q(n.break_in_class) + " is not one of economy break_ins' classes");
                         }
                     }
                 }

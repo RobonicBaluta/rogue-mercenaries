@@ -139,7 +139,7 @@ std::string OutcomeOnlineGap(const Content& content, const StopsConfig& config, 
     if (!o.next.fight.empty()) return "a fight: an online arena ends only when every enemy is gone, and a stop's own fight is not wired online";
     if (o.next.partner) return "the computer partner cannot join an online match";
     if (!o.next.supply_drop.empty()) return "the next arena's supply drop is not delivered online";
-    if (o.next.break_in_start) return "big ones never break in online";
+    if (o.next.break_in_start || !o.next.break_in_class.empty()) return "big ones never break in online";
     if (o.loan.Any()) return "a loan's collectors break in when it goes unpaid, and big ones never break in online";
     if (o.next.contract == "melee") return "a melee kill is told apart online only for Krauser's arm, so its contract could hardly be done";
     if (o.next.no_ammo_drops || o.next.no_herb_drops || o.next.round_pay > 0)
