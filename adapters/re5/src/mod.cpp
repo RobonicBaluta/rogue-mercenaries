@@ -14261,6 +14261,11 @@ struct StuckTrack {
     int lonePulls = 0;        // pulls towards the player as the very last enemy
     int lastHp = -1;
     double hurtAt = 0.0;      // the last time its health went down
+    int falls = 0;            // times it fell out of the map (stuck_enemies.h FellOut)
+    bool onMapKnown = false;  // its last spot on the map, its action there and when (a fall's log line)
+    float onMap[3] = {};
+    std::string onMapAction;
+    double onMapAt = 0.0;
 };
 
 bool PlayerFacing(std::uintptr_t player, float& fx, float& fz);
@@ -14509,6 +14514,76 @@ void UpdateFallenPickFilter() {
     g_fallenPickFilterOn.store(on, std::memory_order_relaxed);
 }
 
+// One fallen out of the map (stuck_enemies.h, the dogs of Discord's "enemy outside the map", 2026-12-12): once a fall, where
+// it went down and how (its last spot on the map, its action there, how it came to be there), then moved back out of sight
+// near the player it is under, or (fallen again, no point out of sight) finished so the arena can end.
+void RescueFallen(std::uintptr_t unit, const std::string& id, int hp, const float pos[3], double floorY, StuckTrack& t,
+                  const Watchers& watchers, double now) {
+    const OutOfMapStep step = OutOfMapNext(t.falls, now - g_lastMoveAt);
+    if (step == OutOfMapStep::Wait) return;
+    const std::string cls = engine::ClassName(unit);
+    const double under = (floorY - pos[1]) / 100.0;
+    {
+        char onMap[160] = "never seen on the map";
+        if (t.onMapKnown) {
+            std::snprintf(onMap, sizeof(onMap), "last on the map %.1f s before at %.0f %.0f %.0f in %s", now - t.onMapAt, t.onMap[0],
+                          t.onMap[1], t.onMap[2], t.onMapAction.empty() ? "no action" : t.onMapAction.c_str());
+        }
+        char placed[160] = "";
+        if (g_unitPlacedGeneration == g->matchGeneration) {
+            if (const auto p = g_unitPlaced.find(unit); p != g_unitPlaced.end()) {
+                std::snprintf(placed, sizeof(placed), "; %s %.0f s before at %.0f %.0f %.0f", p->second.how, now - p->second.at,
+                              p->second.pos[0], p->second.pos[1], p->second.pos[2]);
+            }
+        }
+        RM_LOGI("director: %s fell out of the map (fall %d): at %.0f %.0f %.0f in %s, %.0f m under the floor (%.0f); %s%s", cls.c_str(),
+                t.falls + 1, pos[0], pos[1], pos[2], engine::CurrentActionName(unit).c_str(), under, floorY, onMap, placed);
+    }
+    t.lastRescue = now;
+    if (step == OutOfMapStep::Move) {
+        // Out of sight, off the spots enemies stood stuck at, the floor of the player it is under first (as RescueStuckEnemies).
+        const std::array<double, 3>& nearest = watchers.players[NearestWatcher(watchers, pos).first];
+        auto accept = [&](bool sameFloor, bool avoidTraps) {
+            return [&, sameFloor, avoidTraps](const std::array<double, 3>& p) {
+                const float at[3] = {static_cast<float>(p[0]), static_cast<float>(p[1]), static_cast<float>(p[2])};
+                if (AnyoneMaySee(watchers, at) || (avoidTraps && NearTrap(p))) return false;
+                return !sameFloor || std::fabs(p[1] - nearest[1]) <= kSameFloor;
+            };
+        };
+        rm::RunController& run = *g->run;
+        auto to = run.DirectorRelocate(id, nearest, accept(true, true));
+        if (!to) to = run.DirectorRelocate(id, nearest, accept(false, true));
+        if (!to) to = run.DirectorRelocate(id, nearest, accept(false, false));
+        if (to) {
+            const float dest[3] = {static_cast<float>((*to)[0]), static_cast<float>((*to)[1]), static_cast<float>((*to)[2])};
+            const int copies = engine::WarpUnit(unit, dest);
+            if (copies > 0) NotePlaced(unit, dest, now, "moved (fell out of the map)");
+            Rescue(safetynets::Net::FellOut, now,
+                   Fmt("%s fell out of the map, %.0f m under it at %.0f %.0f %.0f; moved to %.0f %.0f %.0f (%d copies)", cls.c_str(), under,
+                       pos[0], pos[1], pos[2], dest[0], dest[1], dest[2], copies));
+            ++t.falls;
+            std::copy(dest, dest + 3, t.anchor);
+            t.anchorAt = now;
+            t.warped = false;     // its fall is no "came straight back"
+            t.seenNoted = false;
+            t.hurtAt = now;       // the last ones' unhurt wait starts over
+            g_lastMoveAt = now;
+            return;
+        }
+    }
+    // Fallen again, or nowhere out of sight to go (a boss's add or a break-in: the director moves only its own spawns):
+    // finished (counted like any death, DetectEnemyDeaths).
+    const rm::Director* arena = g->run->director();
+    const char* why = step == OutOfMapStep::Finish   ? "again"
+                      : arena && arena->IsAdd(id)    ? "as a boss's add or a break-in, which the director does not move"
+                                                     : "with no point out of sight to move it to";
+    const bool done = director::Damage(unit, hp);
+    Rescue(safetynets::Net::FellOut, now,
+           Fmt("%s fell out of the map %s, %.0f m under it at %.0f %.0f %.0f; %s", cls.c_str(), why, under, pos[0], pos[1], pos[2],
+               done ? "finished so the arena can end" : "its damage was refused"));
+    ++t.falls;
+}
+
 void RescueStuckEnemies(double now, const std::optional<std::array<double, 3>>& player) {
     rm::RunController& run = *g->run;
     if (!player || now < g_stuckCheckAt) return;
@@ -14527,6 +14602,10 @@ void RescueStuckEnemies(double now, const std::optional<std::array<double, 3>>& 
     // and one either player may see stays where it is.
     Watchers watchers = ReadWatchers();
     if (watchers.players.empty()) watchers.players.push_back(*player);
+    // Where the map's floor ends (stuck_enemies.h MapFloor): an enemy far under it fell out of the map.
+    double floorY = 0.0;
+    const rm::Director* arenaDirector = run.director();
+    const bool floorKnown = arenaDirector && MapFloor(arenaDirector->map().points, watchers.players, floorY);
     for (const auto& [unit, id] : g->directorUnits) {
         const auto hp = engine::ReadHp(unit);
         if (!hp || hp->hp <= 0) continue;
@@ -14536,6 +14615,16 @@ void RescueStuckEnemies(double now, const std::optional<std::array<double, 3>>& 
         StuckTrack& t = it->second;
         if (fresh || (t.lastHp >= 0 && hp->hp < t.lastHp)) t.hurtAt = now;
         t.lastHp = hp->hp;
+        if (floorKnown && OnMap(pos[1], floorY)) {
+            t.onMapKnown = true;
+            std::copy(pos, pos + 3, t.onMap);
+            t.onMapAction = engine::CurrentActionName(unit);
+            t.onMapAt = now;
+        } else if (floorKnown && FellOut(unit == g->boss.unit, pos[1], floorY) && FallRuleOwns(t.falls)) {
+            // Out of the map: only its own rule (a step every kCannotMoveSpacing at most) until its tries are spent.
+            if (now - t.lastRescue >= kCannotMoveSpacing) RescueFallen(unit, id, hp->hp, pos, floorY, t, watchers, now);
+            continue;
+        }
         const float moved = std::sqrt(std::pow(pos[0] - t.anchor[0], 2.0f) + std::pow(pos[1] - t.anchor[1], 2.0f) +
                                       std::pow(pos[2] - t.anchor[2], 2.0f));
         const auto [nearestIndex, away] = NearestWatcher(watchers, pos);

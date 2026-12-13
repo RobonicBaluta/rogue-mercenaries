@@ -26,6 +26,7 @@ enum class Net {
     SpawnGiveUp,    // spawns that keep failing: the director gives up, the missing enemies counted as killed (DriveDirector)
     MissingSpawn,   // a spawn that never showed in the enemy list: counted dead (DetectEnemyDeaths)
     OnlineStopped,  // an online arena stopped (the partner gone, an exchange failed): the run saved or banked
+    FellOut,        // an enemy fallen out of the map: moved back, finished if it falls again (RescueStuckEnemies)
 };
 
 constexpr std::string_view NetName(Net net) {
@@ -41,12 +42,14 @@ constexpr std::string_view NetName(Net net) {
         case Net::SpawnGiveUp: return "spawn_give_up";
         case Net::MissingSpawn: return "missing_spawn";
         case Net::OnlineStopped: return "online_stopped";
+        case Net::FellOut: return "fell_out";
     }
     return "unknown";
 }
 
 constexpr Net kNets[] = {Net::StageChange, Net::RunOver,  Net::Organize,    Net::LastEnemy,    Net::StuckEnemy,    Net::ZeroHealth,
-                         Net::BossHold,    Net::JumpDown, Net::SpawnGiveUp, Net::MissingSpawn, Net::OnlineStopped};
+                         Net::BossHold,    Net::JumpDown, Net::SpawnGiveUp, Net::MissingSpawn, Net::OnlineStopped,
+                         Net::FellOut};
 
 /// The log line of one rescue: `rescue: <net>: <why>`.
 inline std::string RescueLine(Net net, std::string_view why) {

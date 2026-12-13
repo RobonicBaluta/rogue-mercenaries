@@ -767,6 +767,11 @@ public:
         return run_->DirectorRelocate(found->second, around, accept, nearest);
     }
 
+    // The arena map's spawn points (where its floor ends: stuck_enemies.h MapFloor); none out of an arena.
+    const std::vector<std::array<double, 3>>* MapPoints() const {
+        return active() && run_->director() ? &run_->director()->map().points : nullptr;
+    }
+
     // The run's outgoing multiplier for a hit by `seat`'s player (M11b B3): the host applies each hit's damage, the guest's
     // included, so the attacker's perks, build, streak and crit count there, once.
     std::optional<rm::OutgoingResult> Outgoing(int seat, const rm::HitContext& hit) {

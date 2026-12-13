@@ -60,6 +60,51 @@ inline bool MoveDue(bool stuck, bool straggler, bool pull, bool boss, double sin
     return boss || sinceAnyMove >= kMoveSpacing;
 }
 
+// ---- One fallen out of the map --------------------------------------------------------------------------------------------
+// The dogs (uEm30) drop through the floor and go on hunting the player from far under it (a tester's 0.3.7c-0.3.7f logs,
+// 2026-12-11/12, Discord "enemy outside the map": dogs at heights -18691 to -93890 on maps whose points sit between -400 and
+// 1800). The rescues' distances and the last enemies' markers are flat, so one right under the player read "9 m": the very
+// last waited a minute to be finished, and two of them were never moved at all (the arena ended from the RUN card, rated C).
+// One this far under the map's lowest point and under every standing player is moved back at once (one at a time, as every
+// move); fallen again, or with no point to go to, it is finished so the arena can end (the game's own Majini die of a fall).
+// Never a boss (the Uroboros goes under the floor on purpose).
+inline constexpr double kFellBelow = 3000.0;  // 30 m under the floor
+inline constexpr double kOnMapBand = 250.0;   // its last spot on the map: no more than 2.5 m under the floor
+inline constexpr int kFallsToFinish = 2;      // the second fall finishes it
+
+// The height the map's floor ends at: its lowest spawn point or standing player, whichever is lower (none: no floor known).
+inline bool MapFloor(const std::vector<std::array<double, 3>>& points, const std::vector<std::array<double, 3>>& players, double& floor) {
+    bool any = false;
+    for (const auto* list : {&points, &players}) {
+        for (const auto& p : *list) {
+            if (!any || p[1] < floor) floor = p[1];
+            any = true;
+        }
+    }
+    return any;
+}
+
+// Under the floor by more than kFellBelow: out of the map.
+inline bool FellOut(bool boss, double y, double floor) { return !boss && y < floor - kFellBelow; }
+
+// Still on the map (its last spot there is kept for the fall's log line).
+inline bool OnMap(double y, double floor) { return y >= floor - kOnMapBand; }
+
+enum class OutOfMapStep { Wait, Move, Finish };
+
+// A fallen enemy's step: its first fall a move back (once a move is due: kMoveSpacing after anyone's), the next one finished
+// (`falls`: its falls before this one). A move with no point to go to finishes it too (mod.cpp).
+inline OutOfMapStep OutOfMapNext(int falls, double sinceAnyMove) {
+    if (falls + 1 >= kFallsToFinish) return OutOfMapStep::Finish;
+    return sinceAnyMove >= kMoveSpacing ? OutOfMapStep::Move : OutOfMapStep::Wait;
+}
+
+// The fall's rule has an enemy for kFallTries steps (a move back, then finish tries kCannotMoveSpacing apart); one still
+// standing after them (its damage refused) goes back to the stuck and last ones' rules, whose last-one finish keeps trying
+// (the second read, 2026-12-13: past the steps it was dropped for good, and the arena could never end).
+inline constexpr int kFallTries = kFallsToFinish + 2;
+inline bool FallRuleOwns(int falls) { return falls < kFallTries; }
+
 // ---- Spots enemies stood stuck at -----------------------------------------------------------------------------------------
 // On the Port (stage 204) the same few dead ends caught one enemy after another, some right at a director point, and 94 moves
 // in two arenas did not end it (user playtest 2026-11-07): no enemy is moved to, nor preferably spawned at, a point near one.

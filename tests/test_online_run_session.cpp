@@ -377,8 +377,12 @@ TEST_CASE("the online director moves only its live enemies, to a point the calle
     HostSession host(loaded.content, {}, Capabilities::All());
     const auto anywhere = [](const std::array<double, 3>&) { return true; };
     CHECK_FALSE(host.Relocate(1, std::array<double, 3>{0.0, 0.0, 0.0}, anywhere, false));  // no run
+    CHECK(host.MapPoints() == nullptr);  // no arena: no floor for a fall out of the map
     REQUIRE(host.AllowOnlyClasses({"uEm10"}).ok());
     REQUIRE(host.Start({"chris", ""}, {"sheva", ""}, 1234, 0, 1.0).ok());
+    // The arena map's points, where its floor ends (stuck_enemies.h MapFloor: an enemy 30 m under it fell out).
+    REQUIRE(host.MapPoints() != nullptr);
+    CHECK_FALSE(host.MapPoints()->empty());
     const std::vector<PlayerSpot> players{{0, {0.0, 0.0, 0.0}}, {1, {200.0, 0.0, 0.0}}};
     const auto requests = host.Tick(2.0, players);
     REQUIRE(requests.size() >= 2);

@@ -59,6 +59,7 @@ struct OnlineStageCombat {
         float anchor[3] = {};
         double anchorAt = 0.0, hurtAt = 0.0, lastStep = -1.0e9;
         int lastHp = -1, pulls = 0;
+        int falls = 0;  // times it fell out of the map (stuck_enemies.h FellOut, as offline's RescueFallen)
     };
     std::unordered_map<std::uint64_t, Rescue> rescues;
     int rescueRemaining = -1;
@@ -92,6 +93,10 @@ struct OnlineStageCombat {
         if (watchers.players.empty()) return;
         watchers.views = engine::ReadCameraViews();
         const auto maySee = [&](const float pos[3]) { return AnyoneMaySee(watchers, pos) || (guest && PlayerMaySee(guest, guestAt, pos)); };
+        // Where the map's floor ends: an enemy far under it fell out of the map (stuck_enemies.h, as offline's RescueFallen).
+        double floorY = 0.0;
+        const auto* points = session.MapPoints();
+        const bool floorKnown = points && MapFloor(*points, watchers.players, floorY);
         std::set<std::uint64_t> live;
         for (const auto& [unit, enemy] : tracker->live()) {
             live.insert(enemy.ticket);
@@ -104,6 +109,54 @@ struct OnlineStageCombat {
             Rescue& r = it->second;
             if (fresh || (r.lastHp >= 0 && hp->hp < r.lastHp)) r.hurtAt = now;
             r.lastHp = hp->hp;
+            if (floorKnown && FellOut(unit == championUnit, pos[1], floorY) && FallRuleOwns(r.falls)) {  // a boss was left out above
+                // Out of the map: moved back out of both players' sight once, finished when it falls again (or has nowhere to
+                // go); its tries spent, the rules below have it (a champion as solo's: never).
+                if (now - r.lastStep < kCannotMoveSpacing) continue;
+                const OutOfMapStep fall = OutOfMapNext(r.falls, now - lastMove);
+                if (fall == OutOfMapStep::Wait) continue;
+                const std::string cls = engine::ClassName(unit);
+                const double under = (floorY - pos[1]) / 100.0;
+                RM_LOGI("online combat: ticket=%llu %s fell out of the map (fall %d): at %.0f %.0f %.0f in %s, %.0f m under the floor (%.0f)",
+                        static_cast<unsigned long long>(enemy.ticket), cls.c_str(), r.falls + 1, pos[0], pos[1], pos[2],
+                        engine::CurrentActionName(unit).c_str(), under, floorY);
+                r.lastStep = now;
+                ++r.falls;
+                std::optional<std::array<double, 3>> to;
+                if (fall == OutOfMapStep::Move) {
+                    const std::array<double, 3> nearPlayer = watchers.players[NearestWatcher(watchers, pos).first];
+                    const auto backIn = [&](bool sameFloor) {
+                        return [&, sameFloor](const std::array<double, 3>& p) {
+                            const float at[3] = {static_cast<float>(p[0]), static_cast<float>(p[1]), static_cast<float>(p[2])};
+                            return !maySee(at) && (!sameFloor || std::fabs(p[1] - nearPlayer[1]) <= kSameFloor);
+                        };
+                    };
+                    to = session.Relocate(enemy.ticket, nearPlayer, backIn(true), false);
+                    if (!to) to = session.Relocate(enemy.ticket, nearPlayer, backIn(false), false);
+                }
+                if (to) {
+                    const float dest[3] = {static_cast<float>((*to)[0]), static_cast<float>((*to)[1]), static_cast<float>((*to)[2])};
+                    const int copies = engine::WarpUnit(unit, dest);
+                    RM_LOGI("%s", safetynets::RescueLine(safetynets::Net::FellOut,
+                                                         Fmt("online ticket=%llu %s fell out of the map, %.0f m under it at %.0f %.0f %.0f; moved to %.0f %.0f %.0f (%d copies)",
+                                                             static_cast<unsigned long long>(enemy.ticket), cls.c_str(), under, pos[0], pos[1], pos[2],
+                                                             dest[0], dest[1], dest[2], copies))
+                                      .c_str());
+                    for (int k = 0; k < 3; ++k) r.anchor[k] = dest[k];
+                    r.anchorAt = now;
+                    r.hurtAt = now;
+                    lastMove = now;
+                } else {
+                    const bool done = director::Damage(unit, hp->hp);
+                    RM_LOGI("%s", safetynets::RescueLine(safetynets::Net::FellOut,
+                                                         Fmt("online ticket=%llu %s fell out of the map %s, %.0f m under it at %.0f %.0f %.0f; %s",
+                                                             static_cast<unsigned long long>(enemy.ticket), cls.c_str(),
+                                                             fall == OutOfMapStep::Finish ? "again" : "with no point out of sight to move it to", under,
+                                                             pos[0], pos[1], pos[2], done ? "finished so the arena can end" : "its damage was refused"))
+                                      .c_str());
+                }
+                continue;
+            }
             const float moved = std::sqrt(std::pow(pos[0] - r.anchor[0], 2.0f) + std::pow(pos[1] - r.anchor[1], 2.0f) +
                                           std::pow(pos[2] - r.anchor[2], 2.0f));
             if (fresh || moved > kStuckMove) {

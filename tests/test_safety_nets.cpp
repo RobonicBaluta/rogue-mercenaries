@@ -109,6 +109,7 @@ TEST_CASE("Every rescue has its own name and one log line: rescue: <net>: <why>"
     CHECK(names.size() == std::size(kNets));
     CHECK(RescueLine(Net::StageChange, "still the old match after 30 s") == "rescue: stage_change: still the old match after 30 s");
     CHECK(RescueLine(Net::SpawnGiveUp, "") == "rescue: spawn_give_up: no reason given");
+    CHECK(RescueLine(Net::FellOut, "uEm30 fell out of the map") == "rescue: fell_out: uEm30 fell out of the map");
     // The reasons a rescue that leaves the match gives SuspendRun are none of a pause quit's.
     CHECK(kStageChangeStuck != kMatchLeft);
     CHECK(kSaveAndLeave != kMatchLeft);

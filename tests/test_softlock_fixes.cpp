@@ -190,6 +190,41 @@ TEST_CASE("Moves come one at a time: an enemy's own 15 s apart, anyone's 6 s; th
     CHECK(MoveDue(false, true, false, false, 20.0, 7.0));
 }
 
+TEST_CASE("An enemy 30 m under the map's floor fell out: moved back once, finished when it falls again; never a boss",
+          "[softlocks][enemies]") {
+    // Discord "enemy outside the map" (2026-12-12): The Port's points go down to -393, its dog was found at -93890 and
+    // "16 m from the player" (flat); a dog at -18691 under points at 0 to 600.
+    const std::vector<std::array<double, 3>> port = {{-2564, -393, -4159}, {44, 56, -1985}, {-495, 320, -6272}};
+    const std::vector<std::array<double, 3>> standing = {{-878, -5, -899}};
+    double floor = 0.0;
+    REQUIRE(MapFloor(port, standing, floor));
+    CHECK(floor == -393.0);
+    CHECK(FellOut(false, -93890.0, floor));
+    CHECK(FellOut(false, -18849.0, floor));
+    CHECK_FALSE(FellOut(false, floor - kFellBelow + 1.0, floor));  // a lower floor the points miss: not yet
+    CHECK_FALSE(FellOut(false, -400.0, floor));
+    CHECK_FALSE(FellOut(true, -93890.0, floor));  // a boss goes under on purpose (the Uroboros, U-8)
+    // A player below every point (a pit) is the floor.
+    const std::vector<std::array<double, 3>> pit = {{0, -1500, 0}};
+    REQUIRE(MapFloor(port, pit, floor));
+    CHECK(floor == -1500.0);
+    CHECK_FALSE(FellOut(false, -4000.0, floor));
+    // Nothing known: no floor, nothing falls.
+    CHECK_FALSE(MapFloor({}, {}, floor));
+    // Its last spot on the map: down to 2.5 m under the floor.
+    CHECK(OnMap(-393.0 - kOnMapBand, -393.0));
+    CHECK_FALSE(OnMap(-393.0 - kOnMapBand - 1.0, -393.0));
+    // The first fall moves it back (once anyone's last move is kMoveSpacing old); the second finishes it.
+    CHECK(OutOfMapNext(0, kMoveSpacing) == OutOfMapStep::Move);
+    CHECK(OutOfMapNext(0, kMoveSpacing - 0.5) == OutOfMapStep::Wait);
+    CHECK(OutOfMapNext(1, 0.0) == OutOfMapStep::Finish);
+    CHECK(OutOfMapNext(1, 100.0) == OutOfMapStep::Finish);
+    // A move and three finish tries; one still standing after them goes back to the stuck and last ones' rules.
+    CHECK(FallRuleOwns(0));
+    CHECK(FallRuleOwns(kFallTries - 1));
+    CHECK_FALSE(FallRuleOwns(kFallTries));
+}
+
 TEST_CASE("A spot an enemy stood stuck at keeps others 4 m away, 64 spots a match at most", "[softlocks][enemies]") {
     TrapSpots t;
     CHECK(t.Note({0, 0, 0}));
