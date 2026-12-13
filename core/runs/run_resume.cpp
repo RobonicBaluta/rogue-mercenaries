@@ -198,7 +198,11 @@ json ResultToJson(const ArenaResult& r) {
             {"rule_stop", r.rule_stop},
             {"rule_done", r.rule_done},
             {"rule_naira", r.rule_naira},
-            {"rule_perk", r.rule_perk}};
+            {"rule_perk", r.rule_perk},
+            {"hold_seconds", Fin(r.hold_seconds)},
+            {"held", Fin(r.held)},
+            {"crate", r.crate},
+            {"crate_taken", r.crate_taken}};
 }
 
 // ---- between arenas (version 2): the offers the screens show, as they were drawn ------------------------------------
@@ -281,7 +285,9 @@ json StopModsToJson(const StopArenaMods& m) {
             {"swarm_alive", m.swarm_alive}, {"map", m.map}, {"collectors", m.collectors},
             {"no_ammo_drops", m.no_ammo_drops}, {"no_herb_drops", m.no_herb_drops}, {"round_pay", m.round_pay},
             {"weapons", m.weapons}, {"flash_every", Fin(m.flash_every)},
-            {"flash_most", m.flash_most}, {"clear_naira", m.clear_naira}, {"clear_perk", m.clear_perk}, {"rule_stop", m.rule_stop}};
+            {"flash_most", m.flash_most}, {"clear_naira", m.clear_naira}, {"clear_perk", m.clear_perk}, {"rule_stop", m.rule_stop},
+            {"hold_seconds", Fin(m.hold_seconds)}, {"ring", m.ring ? json{Fin((*m.ring)[0]), Fin((*m.ring)[1]), Fin((*m.ring)[2])} : json()},
+            {"ring_radius", Fin(m.ring_radius)}, {"crate", m.crate}, {"blind_seconds", Fin(m.blind_seconds)}};
 }
 
 // A stop's loan (rm/stops.h StopLoan): owed, or its collectors still to come.
@@ -338,6 +344,14 @@ StopArenaMods StopModsFromJson(const json& j) {
     m.clear_naira = Get(j, "clear_naira", std::int64_t{0});
     m.clear_perk = Get(j, "clear_perk", std::string());
     m.rule_stop = Get(j, "rule_stop", std::string());
+    m.hold_seconds = Get(j, "hold_seconds", 0.0);
+    if (const auto it = j.find("ring"); it != j.end() && it->is_array() && it->size() == 3 &&
+                                        std::all_of(it->begin(), it->end(), [](const json& v) { return v.is_number(); })) {
+        m.ring = std::array<double, 3>{(*it)[0].get<double>(), (*it)[1].get<double>(), (*it)[2].get<double>()};
+    }
+    m.ring_radius = Get(j, "ring_radius", 0.0);
+    m.crate = Get(j, "crate", false);
+    m.blind_seconds = Get(j, "blind_seconds", 0.0);
     return m;
 }
 
@@ -396,6 +410,10 @@ ArenaResult ResultFromJson(const json& j) {
     r.rule_done = Get(j, "rule_done", false);
     r.rule_naira = Get(j, "rule_naira", std::int64_t{0});
     r.rule_perk = Get(j, "rule_perk", std::string());
+    r.hold_seconds = Get(j, "hold_seconds", 0.0);
+    r.held = Get(j, "held", 0.0);
+    r.crate = Get(j, "crate", false);
+    r.crate_taken = Get(j, "crate_taken", false);
     return r;
 }
 
@@ -558,6 +576,7 @@ std::string SerializeRunResume(const RunState& run) {
         j["route_choices"] = std::move(routes);
         if (!run.stop_id.empty()) j["stop_id"] = run.stop_id;
         if (run.stop_pick) j["stop_pick"] = true;
+        if (run.crate_picking != 0) j["crate_picking"] = run.crate_picking;  // the Signal Flare's crate pick on screen
         if (run.style) {
             json boxes = json::array();
             for (const StyleBox& b : run.style_boxes) {
@@ -641,6 +660,7 @@ std::string SerializeRunResume(const RunState& run) {
     j["stop_next"] = StopModsToJson(run.stop_next);
     j["stop_flags"] = std::vector<std::string>(run.stop_flags.begin(), run.stop_flags.end());
     j["next_reward_choices"] = run.next_reward_choices;
+    if (run.crate_owed != 0) j["crate_owed"] = run.crate_owed;  // the Signal Flare's crate, its pick still to come
     if (!run.loan.lender.empty() || run.loan.Any() || run.loan_collectors > 0) {  // its lines after it too (the collectors' arena)
         j["loan"] = LoanToJson(run.loan);
         j["loan_collectors"] = run.loan_collectors;
@@ -673,6 +693,7 @@ Status ParseRunResume(std::string_view text, RunState& out) {
             }
             r.stop_id = Get(j, "stop_id", std::string());
             r.stop_pick = Get(j, "stop_pick", false);
+            r.crate_picking = std::clamp(Get(j, "crate_picking", 0), 0, 15);
             for (const json& b : Get(j, "style_boxes", json::array())) {
                 StyleBox box;
                 box.tier = Get(b, "tier", 0);
@@ -754,6 +775,7 @@ Status ParseRunResume(std::string_view text, RunState& out) {
         r.stop_next = StopModsFromJson(Get(j, "stop_next", json::object()));
         for (const std::string& f : Get(j, "stop_flags", std::vector<std::string>{})) r.stop_flags.insert(f);
         r.next_reward_choices = Get(j, "next_reward_choices", 0);
+        r.crate_owed = std::clamp(Get(j, "crate_owed", 0), 0, 15);
         r.loan = LoanFromJson(Get(j, "loan", json::object()));
         r.loan_collectors = std::max(0, Get(j, "loan_collectors", 0));
         out = std::move(r);

@@ -2573,6 +2573,27 @@
       "run_only": true,
       "stop_prize": true,
       "icon": "shades"
+    },
+    {
+      "id": "stop_field_medkit",
+      "name": "Field Medkit",
+      "description": "A quarter more max health for the rest of the run, and a full heal the first time you are hurt.",
+      "category": "support",
+      "rarity": "rare",
+      "tags": [
+        "defense"
+      ],
+      "max_stacks": 1,
+      "effects": [
+        {
+          "kind": "max_health_mult",
+          "value": 0.25
+        }
+      ],
+      "run_only": true,
+      "stop_prize": true,
+      "heal_on_take": 1.0,
+      "icon": "medkit"
     }
   ]
 }

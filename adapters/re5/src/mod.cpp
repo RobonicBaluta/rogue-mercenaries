@@ -85,6 +85,7 @@
 #include "contract_card.h"
 #include "round_bet.h"
 #include "weapons_rule.h"
+#include "signal_flare.h"
 #include "organize_rows.h"
 #include "hud_names.h"
 #include "combat_hud.h"
@@ -4174,6 +4175,7 @@ void AddBetLine(nativemenu::StageClear& sc, const rm::ArenaResult& r) {
 }
 
 void AddRuleLine(nativemenu::StageClear& sc, const rm::ArenaResult& r);  // a stop's weapons rule's (weapons_rule.h, below)
+void AddFlareLine(nativemenu::StageClear& sc, const rm::ArenaResult& r);  // the Signal Flare's (signal_flare_drive.inc, below)
 void AddContractLine(nativemenu::StageClear& sc, const rm::ArenaResult& r, bool pick) {
     const contract::Terms t{r.contract, r.contract_target, r.contract_naira, r.contract_reward, r.contract_deposit};
     if (!t.Any()) return;
@@ -7294,6 +7296,10 @@ std::vector<TestWeaponOption> TestWeaponOptions();
 void RequestTesterWeapon(const std::string& base);
 bool WeaponModelLoaded(std::uint32_t id);
 
+// The Signal Flare's hold: when its ring's clock last moved (the arena's start before), -1 in any other arena
+// (signal_flare_drive.inc).
+double FlareRingIdleSince();
+
 class MenuModel final : public nativemenu::Model {
 public:
     nativemenu::Screen Build(nativemenu::ScreenId id) override {
@@ -7562,11 +7568,15 @@ private:
     enum RunCardRow { kMoveMe, kEndArena, kSaveLeave, kAbandon, kBugReport, kBuild, kRunCardBack };
     static constexpr float kAbandonHold = 1.0f;
 
-    // Seconds until END THIS ARENA opens (0 open): a minute with no kill (from the arena's start before the first).
+    // Seconds until END THIS ARENA opens (0 open): a minute with no kill (from the arena's start before the first); in the
+    // Signal Flare's hold, also a minute with its ring's clock stopped (its enemies keep coming: ended, it gives no crate).
     int EndArenaWait(rm::RunController& run, double now) {
         const auto& arenas = run.state().arenas;
         if (arenas.empty()) return runcard::EndArenaWait(now, now);
-        return runcard::EndArenaWait(now, std::max(arenas.back().start_time, arenas.back().last_kill_time));
+        const int noKill = runcard::EndArenaWait(now, std::max(arenas.back().start_time, arenas.back().last_kill_time));
+        const double ringIdle = FlareRingIdleSince();
+        if (ringIdle < 0.0) return noKill;
+        return std::min(noKill, runcard::EndArenaWait(now, std::max(arenas.back().start_time, ringIdle)));
     }
 
     nativemenu::Screen RunCardScreen(rm::RunController& run) {
@@ -7580,7 +7590,10 @@ private:
         screen.items.push_back(std::move(move));
         const int wait = active ? EndArenaWait(run, Now()) : 0;
         Item end{"END THIS ARENA", "", !active || wait > 0, 0, "flag"};
-        end.help = wait > 0 ? "Opens after a minute with no kill (in " + std::to_string(wait) + " s): for an\narena that can't be finished."
+        end.help = wait > 0 ? (FlareRingIdleSince() >= 0.0
+                                   ? "Opens after a minute with no kill or nobody in the ring\n(in " + std::to_string(wait) +
+                                         " s): ends it with no crate."
+                                   : "Opens after a minute with no kill (in " + std::to_string(wait) + " s): for an\narena that can't be finished.")
                             : "Ends the arena now: your kills pay as they did, with no clear\nbonus, no clear supplies and a C.";
         if (wait > 0) end.detail = "IN " + std::to_string(wait) + " S";
         screen.items.push_back(std::move(end));
@@ -8940,6 +8953,7 @@ private:
                         AddContractLine(screen.stageClear, r, !r.style && s.arena < s.arena_count);
                         AddBetLine(screen.stageClear, r);
                         AddRuleLine(screen.stageClear, r);
+                        AddFlareLine(screen.stageClear, r);
                         AddAchievementLines(screen.stageClear, run);
                         screen.header = "STAGE " + std::to_string(r.arena) + " OF " + std::to_string(s.arena_count) + where;
                     } else {
@@ -8965,6 +8979,7 @@ private:
                         AddContractLine(screen.stageClear, r, !r.style && s.arena < s.arena_count);
                         AddBetLine(screen.stageClear, r);
                         AddRuleLine(screen.stageClear, r);
+                        AddFlareLine(screen.stageClear, r);
                         AddAchievementLines(screen.stageClear, run);
                         screen.header += where;
                     }
@@ -9072,7 +9087,9 @@ private:
                     }
                     return;
                 }
-                screen.header = "CHOOSE A REWARD" + RankRewardNote(s) + StashNote();
+                // The Signal Flare's crate (its own pick, after the reward or for its hold): no rank note, no reroll.
+                screen.header = s.crate_pick ? std::string("THE CRATE   PICK ONE") + StashNote() : "CHOOSE A REWARD" + RankRewardNote(s) + StashNote();
+                if (s.crate_pick) LogOffersOnce("crate", s.reward_offers);
                 screen.empty_help = "Nothing to choose. Press to continue.";
                 LogOffersOnce("rewards", s.reward_offers);
                 const bool gridFull = GridFull();
@@ -9087,7 +9104,7 @@ private:
                     }
                     screen.items.push_back(std::move(item));
                 }
-                if (s.reroll_tokens > 0) {
+                if (s.reroll_tokens > 0 && !s.crate_pick) {
                     screen.items.push_back(intermission::RewardReroll(s.reroll_tokens));
                 }
             }); break;
@@ -10380,7 +10397,7 @@ private:
                         g_elementNext = d.next;
                         d.next = ScreenId::MatchElement;
                     }
-                } else if (index == offers && s.reroll_tokens > 0) {
+                } else if (index == offers && s.reroll_tokens > 0 && !s.crate_pick) {
                     const rm::Status st = run.RerollReward();
                     Report(st, "reroll");
                     d.outcome = st.ok() ? Outcome::Refresh : Outcome::Denied;
@@ -13601,6 +13618,7 @@ void DriveWeaponsRule(double now) {
 }
 
 // The rule's card on the HUD for each player (weaponsrule::Live): split screen's halves each their own clock.
+std::array<std::optional<contract::Card>, 2> FlareCards(const rm::RunController& run);  // the Signal Flare's (signal_flare_drive.inc)
 std::array<std::optional<contract::Card>, 2> WeaponsRuleCards(const rm::RunController& run) {
     std::array<std::optional<contract::Card>, 2> cards;
     const rm::StopArenaMods* mods = run.ArenaStopMods();
@@ -18576,6 +18594,7 @@ int NearestSeat(const float pos[3]) {
 }
 
 bool SupplyCrateBroken(std::uintptr_t unit, const float pos[3], double now);  // below: a supply crate's statue broke
+bool FlareCrateBroken(std::uintptr_t unit, const float pos[3]);  // the Signal Flare's crate broke (signal_flare_drive.inc)
 
 void OpenChests(double now) {
     rm::RunController& run = *g->run;
@@ -18600,6 +18619,7 @@ void OpenChests(double now) {
         std::uintptr_t opened = 0;
         const bool located = TakeTimeBonusPosition(pos, &opened);
         if (run.phase() != rm::Phase::ArenaActive) break;
+        if (located && FlareCrateBroken(opened, pos)) continue;  // the Signal Flare's crate: its pick after the reward
         if (located && SupplyCrateBroken(opened, pos, now)) continue;  // the Ammo on Bosses workshop: its take starts
         // M10: the chest is the nearest player's (their items, their gun refined).
         SeatTurn turn(located && run.SeatCount() > 1 ? NearestSeat(pos) : 0);
@@ -19720,6 +19740,7 @@ std::optional<PanelReading> ReadPanel(double now) {
             data.betRounds = std::max(0, arena.rounds_kept);
         }
         data.ruleCards = WeaponsRuleCards(run);
+        if (!data.ruleCards[0] && !data.ruleCards[1]) data.ruleCards = FlareCards(run);  // the Signal Flare's hold or crate
         for (int i = 0; i < (data.split ? 2 : 1); ++i) {
             rm::SeatScope own(run, i);
             const auto& status = run.state().seat_status;
@@ -24379,6 +24400,8 @@ netprobe::ArenaElites HostElites() {
     if (over && told++ < 6) RM_LOGW("elites: %d more alive than the heartbeat carries (%zu); the guest sees the first", over, netprobe::ArenaElites::kMax);
     return out;
 }
+
+#include "signal_flare_drive.inc"
 
 // Each tick: the hits' queued perks, the launchers' wider blasts, the pistols' headshots, the rod's stuns.
 void DriveLevelHits(double now) {
@@ -30664,6 +30687,13 @@ void UpdateMatchStatus() {
                 counter = digits && !ownClock ? seconds : -1;
                 hud.left = "STAGE " + std::to_string(s.arena) + " OF " + std::to_string(s.arena_count);
                 hud.center = ownClock ? std::string() : digits ? std::string("SECONDS LEFT") : Clock(*left) + " LEFT";
+                // The Signal Flare's hold: the digits are its clock, which waits while nobody is in the ring.
+                if (const rm::StopArenaMods* hm = run.ArenaStopMods(); hm != nullptr && hm->hold_seconds > 0.0 && run.HoldRing()) {
+                    counter = digits ? seconds : -1;
+                    hud.left = "ARENA " + std::to_string(s.arena) + (run.EndlessRun() ? std::string() : " OF " + std::to_string(s.arena_count));
+                    hud.center = digits ? std::string(g_flare.someoneIn ? "HOLD THE RING" : "GET TO THE RING")
+                                        : flare::HoldTopLine(run.HeldSeconds(), hm->hold_seconds, g_flare.someoneIn);
+                }
             }
             // A boss arena (M6): the digits are the boss's health in percent, the label its name.
             const rm::MapDef* map = CurrentMap();
@@ -34330,6 +34360,7 @@ private:
         { ProfileScope p("tick:DriveFlashPouch"); DriveFlashPouch(now); }
         { ProfileScope p("tick:DriveEmptyAmmo"); DriveEmptyAmmo(now); }
         { ProfileScope p("tick:DriveSupplyCrates"); DriveSupplyCrates(now); }
+        { ProfileScope p("tick:DriveSignalFlare"); DriveSignalFlare(now); }
         { ProfileScope p("tick:SettleStartingGunSwaps"); SettleStartingGunSwaps(now); }
         { ProfileScope p("tick:OpenChests"); OpenChests(now); }
         // M10: player 1's pad is the mod's primary one; each player's own turn below.
@@ -36050,6 +36081,82 @@ void DrawSupplyCrates() {
     }
 }
 
+// The Signal Flare's ring on the ground (signal_flare.h): gold round its edge, brighter while someone holds it, and the flare
+// burning red at its middle.
+void DrawFlareRingIn(const engine::CameraView& cam, float x0, float y0, float width, float height, const flare::Ring& r, bool held) {
+    const rm::screenfx::Mat4 viewProj =
+        rm::screenfx::Multiply(rm::screenfx::LookAtRH(cam.eye, cam.target, cam.up),
+                               rm::screenfx::PerspectiveFovRH(cam.fov, cam.aspect, cam.nearPlane, cam.farPlane));
+    ImDrawList* list = ImGui::GetBackgroundDrawList();
+    const float px = arenalook::DisplayScale();
+    const ImU32 colour = held ? arenalook::kGold : IM_COL32(240, 138, 36, 150);
+    const auto points = flare::RingPoints(r, 48, 8.0f);
+    std::optional<ImVec2> last;
+    for (std::size_t i = 0; i <= points.size(); ++i) {
+        const auto& p = points[i % points.size()];
+        const auto s = rm::screenfx::Project(viewProj, p.data(), width, height);
+        const std::optional<ImVec2> here = s ? std::optional<ImVec2>(ImVec2(x0 + s->x, y0 + s->y)) : std::nullopt;
+        if (here && last) {
+            list->AddLine(*last, *here, IM_COL32(29, 15, 2, 160), 6.0f * px);
+            list->AddLine(*last, *here, colour, 3.0f * px);
+        }
+        last = here;
+    }
+    const float mid[3] = {r.at[0], r.at[1] + 30.0f, r.at[2]};
+    if (const auto s = rm::screenfx::Project(viewProj, mid, width, height)) {
+        const ImVec2 c(x0 + s->x, y0 + s->y);
+        list->AddCircleFilled(c, 13.0f * px, IM_COL32(255, 90, 40, 70));
+        list->AddCircleFilled(c, 6.0f * px, IM_COL32(255, 70, 40, 230));
+    }
+}
+
+// The Signal Flare on screen (signal_flare_drive.inc): a hold's ring and, from outside it, the flare's marker ("FLARE 14 M");
+// the crate's marker while it stands ("CRATE 23 M"). Each split screen view its own player's distance.
+void DrawSignalFlare() {
+    if (g_flare.key == ~0ull || !g->match.inMatch || !g->run->HasActiveRun()) return;
+    const rm::RunController& run = *g->run;
+    const rm::StopArenaMods* mods = run.ArenaStopMods();
+    if (mods == nullptr) return;
+    const auto ring = mods->hold_seconds > 0.0 ? run.HoldRing() : std::nullopt;
+    if (!ring && !g_flare.crateStood) return;
+    const auto views = engine::ReadCameraViews();
+    const ImVec2 display = ImGui::GetIO().DisplaySize;
+    ImDrawList* list = ImGui::GetBackgroundDrawList();
+    for (const engine::CameraView& cam : views) {
+        const bool region = cam.region[2] > cam.region[0] && cam.region[3] > cam.region[1];
+        const float x0 = region ? static_cast<float>(cam.region[0]) : 0.0f;
+        const float y0 = region ? static_cast<float>(cam.region[1]) : 0.0f;
+        const float w = region ? static_cast<float>(cam.region[2] - cam.region[0]) : display.x;
+        const float h = region ? static_cast<float>(cam.region[3] - cam.region[1]) : display.y;
+        if (views.size() > 1 && !region) continue;
+        int seat = 0;
+        if (views.size() > 1) {
+            for (const engine::CameraView& other : views) {
+                if (&other == &cam || !(other.region[2] > other.region[0] && other.region[3] > other.region[1])) continue;
+                const bool before = other.region[1] < cam.region[1] || (other.region[1] == cam.region[1] && other.region[0] < cam.region[0]);
+                if (before) ++seat;
+            }
+        }
+        const std::uintptr_t player = engine::HumanPlayerInSlot(seat);
+        float from[3] = {cam.eye[0], cam.eye[1], cam.eye[2]};
+        if (player) UnitPosition(player, from);
+        std::vector<PointMarker> marks;
+        list->PushClipRect(ImVec2(x0, y0), ImVec2(x0 + w, y0 + h), true);
+        if (ring) {
+            const flare::Ring r = FlareRing(*ring, mods->ring_radius);
+            DrawFlareRingIn(cam, x0, y0, w, h, r, g_flare.someoneIn);
+            if (!flare::InRing(r, from)) marks.push_back({{r.at[0], r.at[1] + 200.0f, r.at[2]}, arenalook::kGold, "FLARE "});
+        }
+        if (g_flare.crateStood) {
+            marks.push_back({{static_cast<float>(g_flare.crateSpot[0]), static_cast<float>(g_flare.crateSpot[1]) + 150.0f,
+                              static_cast<float>(g_flare.crateSpot[2])},
+                             arenalook::kGold, "CRATE "});
+        }
+        if (!marks.empty()) DrawPointMarkersIn(cam, x0, y0, w, h, marks, from);
+        list->PopClipRect();
+    }
+}
+
 // A mini-boss's tag over its head where the camera sees it within kMiniBossTagMeters: its affix in its colour, its
 // health bar, an armored one's armor above it.
 constexpr float kMiniBossTagMeters = 40.0f;
@@ -36900,6 +37007,7 @@ void DrawUnguarded() {
     { ProfileScope p("draw:DrawHitFlashes"); DrawHitFlashes(); }
     { ProfileScope p("draw:DrawLastEnemyMarkers"); DrawLastEnemyMarkers(); }
     { ProfileScope p("draw:DrawSupplyCrates"); DrawSupplyCrates(); }
+    { ProfileScope p("draw:DrawSignalFlare"); DrawSignalFlare(); }
     { ProfileScope p("draw:DrawMiniBossTags"); DrawMiniBossTags(); }
     mapeditor::Draw({g->run.get(), CurrentMapKey(), g->match.inMatch});
     { ProfileScope p("draw:DrawSplitHud"); DrawSplitHud(); }

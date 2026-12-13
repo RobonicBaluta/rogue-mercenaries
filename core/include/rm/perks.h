@@ -138,6 +138,9 @@ struct PerkDef {
     /// A stop's own prize (perks.json "stop_prize", with run_only): only the stop that names it gives it, never a random
     /// run-only perk or a pick of them (Wesker's Approval, earned on Wesker's Test).
     bool stop_prize = false;
+    /// Health given back when it is taken (perks.json "heal_on_take", a fraction of max health; 0 none): the Signal Flare's
+    /// Field Medkit, "full health plus 25 max health for the run".
+    double heal_on_take = 0.0;
 
     [[nodiscard]] bool IsCurse() const { return category == PerkCategory::Curse; }
 };

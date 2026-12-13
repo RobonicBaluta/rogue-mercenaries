@@ -116,7 +116,8 @@ TEST_CASE("the shipped Wesker's Test: the knife's rule and its perk, handguns fo
     REQUIRE(shipped.ok());
     const StopsConfig& stops = shipped.content->stops();
     REQUIRE_FALSE(stops.stops.empty());
-    const StopDef& s = stops.stops.back();  // appended last (the online wire names a stop by its place)
+    REQUIRE(stops.stops.size() > 18);
+    const StopDef& s = stops.stops[18];  // appended 19th (the online wire names a stop by its place)
     REQUIRE(s.id == "wesker");
     CHECK(s.title == "Wesker's Test");
     const MapDef* picture = shipped.content->FindMapByStage(s.map);

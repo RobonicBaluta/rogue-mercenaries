@@ -145,6 +145,8 @@ std::string OutcomeOnlineGap(const Content& content, const StopsConfig& config, 
     if (o.next.no_ammo_drops || o.next.no_herb_drops || o.next.round_pay > 0)
         return "the host makes an online arena's drops and each PC its own rounds: the bet's drops and its count are not wired online";
     if (!o.next.weapons.empty()) return "the guns held for an arena are the solo adapter's (" + o.next.weapons + " only)";
+    if (o.next.crate || o.crate) return "the Signal Flare's crate is the solo adapter's (its statue, its elite, its pick after the reward)";
+    if (o.next.blind_seconds > 0.0) return "the blinding at an arena's start is the solo adapter's (each PC flashes its own enemies)";
     if (!o.next.clear_perk.empty()) {
         const PerkDef* p = content.FindPerk(o.next.clear_perk);
         if (p == nullptr || !PerkWorksOnline(*p)) return "the perk " + (p ? p->name : o.next.clear_perk) + " only works in a solo run";

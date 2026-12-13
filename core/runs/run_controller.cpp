@@ -302,6 +302,44 @@ namespace {
 std::string SeatTx(const RunState& run, const std::string& tx) {
     return run.active_seat > 0 ? tx + ":seat" + std::to_string(run.active_seat) : tx;
 }
+
+// The Signal Flare's ring with none named (the workshop: "The flare burns in the arena's centre"): the map's chest spot
+// nearest the middle of its spawn points across the ground (a spot a statue stands on, so one a player can), else the spawn
+// point nearest it. None without points.
+std::optional<std::array<double, 3>> MiddleSpot(const MapDef& map) {
+    if (map.points.empty()) return std::nullopt;
+    double x = 0.0, z = 0.0;
+    for (const auto& p : map.points) {
+        x += p[0];
+        z += p[2];
+    }
+    x /= static_cast<double>(map.points.size());
+    z /= static_cast<double>(map.points.size());
+    const auto nearest = [&](const std::vector<std::array<double, 3>>& spots) -> const std::array<double, 3>* {
+        const std::array<double, 3>* best = nullptr;
+        double bestD = 0.0;
+        for (const auto& s : spots) {
+            const double d = (s[0] - x) * (s[0] - x) + (s[2] - z) * (s[2] - z);
+            if (best == nullptr || d < bestD) {
+                best = &s;
+                bestD = d;
+            }
+        }
+        return best;
+    };
+    const std::array<double, 3>* spot = nearest(map.chests);
+    if (spot == nullptr) spot = nearest(map.points);
+    return *spot;
+}
+
+std::string SpotText(const std::optional<std::array<double, 3>>& p) {
+    if (!p) return "none";
+    char buf[96];
+    std::snprintf(buf, sizeof buf, "%.0f,%.0f,%.0f", (*p)[0], (*p)[1], (*p)[2]);
+    return buf;
+}
+
+int SeatBit(const RunState& run) { return 1 << std::clamp(run.active_seat, 0, 3); }
 }  // namespace
 
 bool RunController::CreditSupplies(const std::string& seat_tx, std::int64_t amount, std::string_view reason, bool build_mult) {
@@ -354,7 +392,10 @@ Status RunController::GrantPerk(std::string_view perk_id, std::string_view sourc
     Event e = MakeEvent(EventType::PerkAcquired);
     e.Add("perk", def->id).Add("stacks", stacks).Add("source", source)
         .Add("rarity", RarityName(def->rarity)).Add("category", PerkCategoryName(def->category));
+    if (def->heal_on_take > 0.0) e.Add("heal", def->heal_on_take);
     Emit(std::move(e));
+    // Health back as it is taken (the Signal Flare's Field Medkit: "full health"), the adapter's once the player can take it.
+    if (def->heal_on_take > 0.0) run_.heal_requests.push_back(HealRequest{def->heal_on_take, def->id});
     // Supply perks: their items go to the adapter's queue (applied at the first arena, or at
     // once when granted mid-run).
     if (caps_.Has(cap::kInventory)) {
@@ -1908,13 +1949,14 @@ Status RunController::BeginArena(double now) {
     StopArenaMods stopMods = std::exchange(run_.stop_next, StopArenaMods{});
     const bool ambush = stopMods.fight == "ambush";
     const bool swarm = stopMods.fight == "swarm";  // only its class, so many at once, on its time (Chela's Dream)
+    const bool hold = stopMods.fight == "hold";    // the Signal Flare's ring: it ends once held long enough
     int budget = route->enemy_budget + ladder.budget_per_arena * ladder.Steps(run_.arena_index);
     if (together) budget = std::max(1, static_cast<int>(std::lround(static_cast<double>(budget) * coop.enemy_mult)));
     budget = std::max(1, static_cast<int>(std::lround(static_cast<double>(budget) * stopMods.enemy_mult * (stopMods.easier ? 0.75 : 1.0))));
     // Ascension's Crowded: more enemies an arena.
     const AscensionMods& asc = Ascension();
     budget = std::max(1, static_cast<int>(std::lround(static_cast<double>(budget) * asc.budget_mult)));
-    if (ambush || swarm) budget = 100000;  // the ambush and the swarm end on their time, whatever is left (as a style stage)
+    if (ambush || swarm || hold) budget = 100000;  // the ambush, the swarm and the hold end on their time, whatever is left
     // A style stage (EconomyConfig::Style) ends on its time: its budget only has to outlast it (the director's spawns go on
     // until then), its par by its length and its threat level.
     const EconomyConfig::Style& styleRules = content_->economy().style;
@@ -2136,6 +2178,50 @@ Status RunController::BeginArena(double now) {
                     threat.timed_seconds = run_.arenas.back().time_limit;
                 }
             }
+            // The Signal Flare: a hold fight's ring (named, else the map's middle), no chest in it; the next arena's crate at a
+            // chest spot its own chests then leave free (else a spawn point), an elite of the map's most common enemy on it
+            // (at the spawn point nearest it, ground an enemy can stand on beside the statue; not a boss's arena nor a
+            // champion's), whatever the elites' unlock.
+            ArenaMetrics& flare = run_.arenas.back();
+            if (hold) {
+                flare.ring = stopMods.ring ? stopMods.ring : MiddleSpot(arena);
+                if (flare.ring) std::erase(arena.chests, *flare.ring);
+                threat.timed_seconds = stopMods.hold_seconds;  // the specials join by the clock's length
+            }
+            if (stopMods.crate) {
+                Rng crateRng = Rng::Derive(run_.seed, "stop_crate_" + std::to_string(run_.arena_index));
+                if (!arena.chests.empty()) {
+                    const std::size_t k = crateRng.Index(arena.chests.size());
+                    flare.crate_spot = arena.chests[k];
+                    arena.chests.erase(arena.chests.begin() + static_cast<std::ptrdiff_t>(k));
+                } else if (!arena.points.empty()) {
+                    flare.crate_spot = arena.points[crateRng.Index(arena.points.size())];
+                }
+                const MapEnemy* most = nullptr;
+                for (const MapEnemy& e : arena.roster) {
+                    if (!e.special && e.home < 0 && e.weight > 0.0 && (most == nullptr || e.weight > most->weight)) most = &e;
+                }
+                if (flare.crate_spot && !arena.boss && most != nullptr) {
+                    ArenaThreat::Guard guard;
+                    guard.enemy = *most;
+                    guard.enemy.max_alive = 0;
+                    guard.at = *flare.crate_spot;
+                    double nearest = -1.0;
+                    for (const auto& p : arena.points) {
+                        const auto& c = *flare.crate_spot;
+                        const double dx = p[0] - c[0], dy = p[1] - c[1], dz = p[2] - c[2];
+                        const double d = dx * dx + dy * dy + dz * dz;
+                        if (nearest < 0.0 || d < nearest) {
+                            nearest = d;
+                            guard.at = p;
+                        }
+                    }
+                    const std::vector<std::string>& kinds = el.affixes.empty() ? el.elements : el.affixes;
+                    if (!kinds.empty()) guard.elite = kinds[crateRng.Index(kinds.size())];
+                    flare.crate_guard = most->unit_class;
+                    threat.guard = std::move(guard);
+                }
+            }
             director_.emplace(arena, budget, route->difficulty_tier, streams_->director.Next(), threat);
             if (hunter) director_->AddWave({*hunter}, now);
             director_->PickChests(content_->economy().chests.per_arena + run_.character.build.extra_chests);
@@ -2180,6 +2266,12 @@ Status RunController::BeginArena(double now) {
                 .Add("stop_clear_naira", stopMods.clear_naira).Add("stop_clear_perk", stopMods.clear_perk);
         }
         if (swarmSet) e.Add("stop_swarm", stopMods.swarm_class).Add("stop_swarm_alive", director_->map().max_alive);
+        if (hold) {
+            e.Add("stop_hold_seconds", stopMods.hold_seconds).Add("stop_ring", SpotText(run_.arenas.back().ring))
+                .Add("stop_ring_named", stopMods.ring.has_value());
+        }
+        if (stopMods.crate) e.Add("stop_crate", SpotText(run_.arenas.back().crate_spot)).Add("stop_crate_guard", run_.arenas.back().crate_guard);
+        if (stopMods.blind_seconds > 0.0) e.Add("stop_blind_seconds", stopMods.blind_seconds);
         if (swarm && !swarmSet) e.Add("stop_swarm_missing", stopMods.swarm_class);
     }
     Emit(std::move(e));
@@ -2189,6 +2281,12 @@ Status RunController::BeginArena(double now) {
 std::optional<double> RunController::ArenaTimeLeft(double now) const {
     const ArenaMetrics* a = CurrentArena();
     if (!run_.active || run_.phase != Phase::ArenaActive || a == nullptr) return std::nullopt;
+    // The Signal Flare's hold: what is left of its clock, which runs only while a player is in the ring (NoteHold); with no
+    // ring to stand in (no map known), by itself.
+    if (a->stop.hold_seconds > 0.0) {
+        if (a->ring) return std::max(0.0, a->stop.hold_seconds - a->held);
+        return std::max(0.0, a->start_time + a->stop.hold_seconds - now);
+    }
     // A style stage's time, or a "?" stop's ambush (ArenaMetrics::time_limit).
     const double limit = run_.style ? a->style_seconds : a->time_limit;
     if (!(limit > 0.0)) return std::nullopt;
@@ -3662,10 +3760,35 @@ Result<ArenaResult> RunController::CompleteArena(double now, ArenaEnd end) {
             ApplyStopOutcome(rulePay, "stop_rule");
         }
     }
-    if (fightStop != nullptr && a.stop.fight_choice >= 0 && static_cast<std::size_t>(a.stop.fight_choice) < fightStop->choices.size()) {
+    // The Signal Flare on this arena: a hold's clock and its crate (the chopper's: an arena ended early from the RUN card
+    // never held its ring long enough), a crate in it and whether it was broken open.
+    const bool holdCut = a.stop.hold_seconds > 0.0 && cut;
+    if (a.stop.hold_seconds > 0.0 || a.stop.crate) {
+        ArenaResult& paid = run_.results.back();
+        paid.hold_seconds = a.stop.hold_seconds;
+        paid.held = a.ring ? std::min(a.held, a.stop.hold_seconds) : (cut ? 0.0 : a.stop.hold_seconds);
+        paid.crate = a.stop.crate && a.crate_spot.has_value();
+        paid.crate_taken = paid.crate && a.crate_taken;
+        result = paid;
+        Event f = MakeEvent(EventType::PerkTriggered);
+        f.Add("source", "stop").Add("trigger", a.stop.hold_seconds > 0.0 ? (holdCut ? "hold_cut" : "hold_done") : "crate_arena")
+            .Add("held", paid.held).Add("hold_seconds", paid.hold_seconds).Add("crate", paid.crate).Add("crate_taken", paid.crate_taken)
+            .Add("cut", cut);
+        Emit(std::move(f));
+    }
+    if (fightStop != nullptr && a.stop.fight_choice >= 0 && static_cast<std::size_t>(a.stop.fight_choice) < fightStop->choices.size() &&
+        !holdCut) {
         const StopOutcome& prize = fightStop->choices[static_cast<std::size_t>(a.stop.fight_choice)].fight_win;
         ApplyStopOutcome(prize, "stop_fight");
         if (prize.OffersPick()) arenaPick = &prize;
+    }
+    // A crate still owed after the run's last arena: nothing is offered after it (none should be: the stop needs an arena
+    // after the crate's).
+    if (run_.arena_index >= run_.arena_count && run_.crate_owed != 0) {
+        Event f = MakeEvent(EventType::PerkTriggered);
+        f.Add("source", "stop").Add("trigger", "crate_never_offered").Add("seats", run_.crate_owed);
+        Emit(std::move(f));
+        run_.crate_owed = 0;
     }
 
     // Each seat's own offer (its perks, weapons and build decide what it may get).
@@ -3859,6 +3982,7 @@ Status RunController::RerollReward() {
     if (run_.phase != Phase::RewardSelection || run_.reward_chosen) {
         return Fail(op, ErrorCode::WrongPhase, "reroll is only possible before choosing a reward");
     }
+    if ((run_.crate_picking & SeatBit(run_)) != 0) return Fail(op, ErrorCode::WrongPhase, "the crate's pick is not rerolled");
     if (run_.reroll_tokens <= 0) return Fail(op, ErrorCode::NoRerollTokens, "no reroll tokens");
     if (run_.stop_pick) return Fail(op, ErrorCode::WrongPhase, "a stop's pick is not rerolled");
     --run_.reroll_tokens;
@@ -3885,11 +4009,14 @@ Status RunController::ChooseReward(std::size_t index) {
     if (index >= run_.reward_offer.size()) return Fail(op, ErrorCode::InvalidIndex, "no reward at index " + std::to_string(index));
     const RewardChoice choice = run_.reward_offer[index];
     std::int64_t converted_supplies = 0;
-    if (const Status s = GrantRewardChoice(choice, run_.stop_pick ? "stop_pick" : "reward", ArenaTx(run_.arena_index, "reward"), converted_supplies);
+    const bool cratePick = (run_.crate_picking & SeatBit(run_)) != 0;  // the Signal Flare's crate (a run-only perk in it)
+    if (const Status s = GrantRewardChoice(choice, run_.stop_pick ? "stop_pick" : cratePick ? "stop_crate" : "reward",
+                                           ArenaTx(run_.arena_index, cratePick ? "crate" : "reward"), converted_supplies);
         !s.ok()) {
         return Fail(op, ErrorCode::GrantFailed, s.message);
     }
     run_.reward_chosen = true;
+    if (cratePick) run_.crate_picking &= ~SeatBit(run_);
     Event e = MakeEvent(EventType::RewardSelected);
     e.Add("index", index).Add("kind", RewardKindName(choice.kind)).Add("rarity", RarityName(choice.rarity));
     if (choice.kind == RewardKind::Perk) e.Add("perk", choice.perk_id);
@@ -3898,6 +4025,7 @@ Status RunController::ChooseReward(std::size_t index) {
     if (choice.kind == RewardKind::Weapon) e.Add("weapon", choice.weapon.base_id).Add("weapon_instance", choice.weapon.instance_id);
     if (choice.kind == RewardKind::Supplies) e.Add("supplies", choice.supplies);
     if (choice.kind == RewardKind::Refine) e.Add("weapon_instance", choice.target_instance_id);
+    if (cratePick) e.Add("source", "stop_crate");
     Emit(std::move(e));
 
     if (run_.arena_index >= run_.arena_count) {
@@ -3910,6 +4038,10 @@ Status RunController::ChooseReward(std::size_t index) {
             PrepareRouteChoices(true);
             run_.phase = Phase::RouteSelection;
         }
+    } else if (!cratePick && (run_.crate_owed & SeatBit(run_)) != 0) {
+        // The Signal Flare's crate, broken open in the arena: its pick after the reward, then the shop.
+        run_.crate_owed &= ~SeatBit(run_);
+        BuildCratePick();
     } else {
         EnterShop();
     }
@@ -4928,6 +5060,8 @@ void RunController::ApplyStopOutcome(const StopOutcome& o, std::string_view sour
     n.no_ammo_drops = n.no_ammo_drops || o.next.no_ammo_drops;
     n.no_herb_drops = n.no_herb_drops || o.next.no_herb_drops;
     n.round_pay = std::max(n.round_pay, o.next.round_pay);
+    n.crate = n.crate || o.next.crate;
+    n.blind_seconds = std::max(n.blind_seconds, o.next.blind_seconds);
     if (!o.next.contract.empty()) {
         n.contract = o.next.contract;
         n.contract_target = o.next.contract_target;
@@ -4947,6 +5081,9 @@ void RunController::ApplyStopOutcome(const StopOutcome& o, std::string_view sour
         n.swarm_class = o.next.swarm_class;
         n.swarm_alive = o.next.swarm_alive;
         n.map = o.next.map;
+        n.hold_seconds = o.next.hold_seconds;
+        n.ring = o.next.ring;
+        n.ring_radius = o.next.ring_radius;
     }
     ForEachSeat([&](int) {
         if (o.heal > 0.0) run_.heal_requests.push_back(HealRequest{o.heal, std::string(source)});
@@ -4994,6 +5131,10 @@ std::vector<std::string> RunController::RunOnlyPerks(Rarity at_least) const {
 }
 
 void RunController::BuildStopPick(const StopOutcome& o) {
+    if (o.crate) {  // the Signal Flare's crate (a hold fight's prize)
+        BuildCratePick();
+        return;
+    }
     run_.reward_offer.clear();
     run_.reward_chosen = false;
     const int choices = o.reward_choices > 0 ? o.reward_choices : std::max(1, content_->economy().rewards.choices);
@@ -5221,6 +5362,132 @@ std::vector<StopRequest> RunController::ConsumeStopRequests() {
 const StopArenaMods* RunController::ArenaStopMods() const {
     const ArenaMetrics* a = CurrentArena();
     return run_.active && run_.phase == Phase::ArenaActive && a != nullptr ? &a->stop : nullptr;
+}
+
+void RunController::BuildCratePick() {
+    const StopCrate& crate = Stops().crate;
+    run_.reward_offer.clear();
+    run_.reward_chosen = false;
+    run_.crate_picking |= SeatBit(run_);
+    Rng rng = Rng::Derive(run_.seed, "stop_crate_pick_" + std::to_string(run_.arena_index) + ":" + std::to_string(run_.active_seat));
+    const auto id = [this] { return NextInstanceId(); };
+    PruneLostWeapons();
+    // "A gun upgrade": the best gun that can still go up (its highest rarity under the top; a tie drawn), refined; none can,
+    // a gun of the top rarity.
+    const Rarity top = MaxRefineRarity();
+    std::vector<const WeaponInstance*> best;
+    for (const WeaponInstance& w : run_.weapons) {
+        if (RarityIndex(w.rarity) >= RarityIndex(top)) continue;
+        if (!best.empty() && RarityIndex(w.rarity) < RarityIndex(best.front()->rarity)) continue;
+        if (!best.empty() && RarityIndex(w.rarity) > RarityIndex(best.front()->rarity)) best.clear();
+        best.push_back(&w);
+    }
+    OfferContext ctx = MakeOfferContext(0.0);
+    if (!best.empty()) {
+        const WeaponInstance* target = best[rng.Index(best.size())];
+        RewardChoice c;
+        c.kind = RewardKind::Refine;
+        c.weapon = RefineWeapon(rng, *content_, caps_, *target, BuildElements(target->base_id));
+        c.rarity = c.weapon.rarity;
+        c.target_instance_id = target->instance_id;
+        run_.reward_offer.push_back(std::move(c));
+    } else {
+        std::vector<const WeaponBaseDef*> bases = OfferableWeapons(ctx);
+        std::erase_if(bases, [&](const WeaponBaseDef* w) { return !UsableWeapon(ctx, *w); });
+        if (!bases.empty()) {
+            const WeaponBaseDef* base = bases[rng.Index(bases.size())];
+            RewardChoice c;
+            c.kind = RewardKind::Weapon;
+            c.weapon = GenerateWeapon(rng, *content_, caps_, base->id, top, id(), BuildElements(base->id));
+            c.rarity = top;
+            run_.reward_offer.push_back(std::move(c));
+        }
+    }
+    // "Full health plus 25 max health for the run": the crate's perk, unless the seat holds it (or cannot take it).
+    bool perkOffered = false;
+    if (const PerkDef* p = crate.perk.empty() ? nullptr : content_->FindPerk(crate.perk)) {
+        PerkGateInput in = MakeGateInput(CursePolicy::Exclude);
+        in.allow_run_only = true;
+        in.ignore_unlock = true;
+        if (CheckPerk(*p, in) == PerkGate::Eligible) {
+            RewardChoice c;
+            c.kind = RewardKind::Perk;
+            c.perk_id = p->id;
+            c.rarity = p->rarity;
+            run_.reward_offer.push_back(std::move(c));
+            perkOffered = true;
+        }
+    }
+    // "A rare item": one of the crate's (one the build swaps for its own is left out), two when the perk is not offered.
+    const std::vector<const EquipmentDef*> offerable = OfferableItems(ctx);
+    std::vector<std::pair<const EquipmentDef*, int>> pool;
+    for (const auto& [item, count] : crate.items) {
+        const auto it = std::find_if(offerable.begin(), offerable.end(), [&](const EquipmentDef* e) { return e->id == item; });
+        if (it != offerable.end()) pool.emplace_back(*it, count);
+    }
+    for (int n = perkOffered ? 1 : 2; n > 0 && !pool.empty(); --n) {
+        const std::size_t k = rng.Index(pool.size());
+        RewardChoice c;
+        c.kind = RewardKind::Item;
+        c.rarity = Rarity::Rare;
+        c.item_id = pool[k].first->id;
+        c.item_count = pool[k].second;
+        run_.reward_offer.push_back(std::move(c));
+        pool.erase(pool.begin() + static_cast<std::ptrdiff_t>(k));
+    }
+    // Nothing of it could be offered (no gun to refine nor any to give, no perk, no inventory): a rare box's thing, so the
+    // pick never comes empty.
+    if (run_.reward_offer.empty()) {
+        StringSet taken;
+        run_.reward_offer = GenerateBoxLoot(rng, ctx, Rarity::Rare, 1, taken, id);
+    }
+    std::string kinds;
+    for (const RewardChoice& c : run_.reward_offer) kinds += (kinds.empty() ? "" : ",") + std::string(RewardKindName(c.kind));
+    Event e = MakeEvent(EventType::PerkTriggered);
+    e.Add("source", "stop").Add("trigger", "crate_pick").Add("seat", run_.active_seat).Add("choices", kinds);
+    Emit(std::move(e));
+}
+
+std::optional<std::array<double, 3>> RunController::HoldRing() const {
+    const StopArenaMods* mods = ArenaStopMods();
+    const ArenaMetrics* a = CurrentArena();
+    return mods != nullptr && mods->hold_seconds > 0.0 && a != nullptr ? a->ring : std::nullopt;
+}
+
+double RunController::HeldSeconds() const {
+    const ArenaMetrics* a = CurrentArena();
+    return ArenaStopMods() != nullptr && a != nullptr ? a->held : 0.0;
+}
+
+void RunController::NoteHold(double seconds) {
+    ArenaMetrics* a = CurrentArena();
+    if (!run_.active || run_.phase != Phase::ArenaActive || a == nullptr || a->stop.hold_seconds <= 0.0 || !a->ring) return;
+    if (!(seconds > 0.0)) return;
+    const bool first = a->held <= 0.0;
+    a->held = std::min(a->stop.hold_seconds, a->held + std::min(seconds, 1.0));
+    if (first) {
+        Event e = MakeEvent(EventType::PerkTriggered);
+        e.Add("source", "stop").Add("trigger", "hold_first").Add("arena", run_.arena_index);
+        Emit(std::move(e));
+    }
+}
+
+std::optional<std::array<double, 3>> RunController::StopCrateSpot() const {
+    const StopArenaMods* mods = ArenaStopMods();
+    const ArenaMetrics* a = CurrentArena();
+    if (mods == nullptr || !mods->crate || a == nullptr || a->crate_taken) return std::nullopt;
+    return a->crate_spot;
+}
+
+bool RunController::TakeStopCrate() {
+    ArenaMetrics* a = CurrentArena();
+    if (!run_.active || run_.phase != Phase::ArenaActive || a == nullptr || !a->stop.crate || !a->crate_spot || a->crate_taken) return false;
+    a->crate_taken = true;
+    run_.crate_owed = (1 << std::clamp(SeatCount(), 1, 4)) - 1;  // every player's pick after their reward
+    Event e = MakeEvent(EventType::PerkTriggered);
+    e.Add("source", "stop").Add("trigger", "crate_taken").Add("arena", run_.arena_index).Add("seats", run_.crate_owed);
+    Emit(std::move(e));
+    return true;
 }
 
 void RunController::NoteRoundsKept(int rounds) {

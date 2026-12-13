@@ -93,6 +93,14 @@ struct ArenaMetrics {
     // The Quartermaster's Bet (StopArenaMods::round_pay): the rounds in the team's guns and bags at the adapter's last count
     // (RunController::NoteRoundsKept; -1 never counted). Its clear pays them.
     int rounds_kept = -1;
+    // The Signal Flare (StopArenaMods::hold_seconds, crate): a hold fight's ring and the seconds it has been held (the
+    // adapter's, RunController::NoteHold); the arena's crate, where it landed (none: no spot for it), whether it was broken
+    // open, and the class of the elite on it ("" none).
+    std::optional<std::array<double, 3>> ring;
+    double held = 0.0;
+    std::optional<std::array<double, 3>> crate_spot;
+    bool crate_taken = false;
+    std::string crate_guard;
     int budget = 0;
     double start_time = 0.0;
     double end_time = 0.0;
@@ -233,6 +241,12 @@ struct ArenaResult {
     bool rule_done = false;
     std::int64_t rule_naira = 0;
     std::string rule_perk;
+    // The Signal Flare on this arena: a hold fight's clock and the seconds its ring was held (0: none); a crate, and
+    // whether it was broken open (its pick comes after the reward).
+    double hold_seconds = 0.0;
+    double held = 0.0;
+    bool crate = false;
+    bool crate_taken = false;
 };
 
 /// A box a style stage gave (rm/style.h): its tier (0 the worst of EconomyConfig::Style::tiers), that tier's rarity, and
@@ -509,6 +523,10 @@ struct RunState {
     StringSet stop_flags;
     int next_reward_choices = 0;
     bool stop_pick = false;
+    // The Signal Flare's crate (StopsConfig::crate), by seat (bit 1 << seat): the seats still owed its pick (a crate broken
+    // open in the arena: after their reward), and those whose offer now is its pick (no reroll; a run-only perk allowed).
+    int crate_owed = 0;
+    int crate_picking = 0;
     std::string stop_result;
     // The last choice's roll (its chance, 1 for a sure one; won or lost): the adapter's reveal plays it. Not saved, as stop_result.
     double stop_chance = 1.0;
@@ -775,6 +793,7 @@ struct RunSnapshot {
     std::int64_t credits = 0;          // profile balance
     std::int64_t credits_pending = 0;  // earned this run, banked at EndRun
     int reroll_tokens = 0;
+    bool crate_pick = false;  // the offer is the Signal Flare's crate (RunState::crate_picking): its own header, no reroll
     int cheat_death_remaining = 0;
     double kill_streak_bonus = 0.0;  // current kill-streak damage bonus (fraction)
     int kill_streak_kills = 0;       // kills inside the longest owned streak window

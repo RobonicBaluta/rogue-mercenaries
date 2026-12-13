@@ -577,8 +577,10 @@ void ParsePerks(const Diag& file, const json& doc, std::vector<PerkDef>& out) {
         d = file.Sub(": perk " + Q(p.id));
         CheckKeys(d, e, {"id", "name", "description", "category", "rarity", "tags", "max_stacks",
                          "exclusive_with", "characters", "unlock_cost_credits",
-                         "requires_capabilities", "enabled", "effects", "icon", "build", "run_only", "stop_prize", "skin_effects"});
+                         "requires_capabilities", "enabled", "effects", "icon", "build", "run_only", "stop_prize", "skin_effects",
+                         "heal_on_take"});
         GetBool(d, e, "run_only", p.run_only, false);
+        if (GetNumber(d, e, "heal_on_take", p.heal_on_take, false)) CheckRange(d, "heal_on_take", p.heal_on_take, 0.0, 1.0, true);
         GetBool(d, e, "stop_prize", p.stop_prize, false);
         if (p.stop_prize && !p.run_only) d.Error("field 'stop_prize' goes with 'run_only' (a stop's own prize)");
         GetString(d, e, "name", p.name, true);
@@ -2123,7 +2125,8 @@ bool ReadItemPairs(const Diag& d, const json& obj, std::string_view key, std::ve
 void ParseStopMods(const Diag& d, const json& obj, StopArenaMods& m) {
     CheckKeys(d, obj, {"enemy_mult", "kill_naira_mult", "reward_mult", "break_in_start", "easier", "partner", "supply_drop", "contract",
                        "contract_target", "contract_naira", "contract_reward", "fight", "time_limit", "swarm_class", "swarm_alive",
-                       "map", "no_drops", "round_pay", "weapons", "flash_every", "flash_most", "clear_naira", "clear_perk"});
+                       "map", "no_drops", "round_pay", "weapons", "flash_every", "flash_most", "clear_naira", "clear_perk",
+                       "hold_seconds", "ring", "ring_radius", "crate", "blind_seconds"});
     if (GetNumber(d, obj, "enemy_mult", m.enemy_mult, false)) CheckRange(d, "enemy_mult", m.enemy_mult, 0.25, 4.0, false);
     if (GetNumber(d, obj, "kill_naira_mult", m.kill_naira_mult, false)) CheckRange(d, "kill_naira_mult", m.kill_naira_mult, 0.0, 10.0, false);
     if (GetNumber(d, obj, "reward_mult", m.reward_mult, false)) CheckRange(d, "reward_mult", m.reward_mult, 0.5, 5.0, false);
@@ -2139,8 +2142,9 @@ void ParseStopMods(const Diag& d, const json& obj, StopArenaMods& m) {
     if (GetString(d, obj, "contract_reward", m.contract_reward, false) && !ParseRarity(m.contract_reward)) {
         d.Error("field 'contract_reward' must name a rarity");
     }
-    if (GetString(d, obj, "fight", m.fight, false) && m.fight != "ambush" && m.fight != "champion" && m.fight != "swarm") {
-        d.Error("field 'fight' must be 'ambush', 'champion' or 'swarm'");
+    if (GetString(d, obj, "fight", m.fight, false) && m.fight != "ambush" && m.fight != "champion" && m.fight != "swarm" &&
+        m.fight != "hold") {
+        d.Error("field 'fight' must be 'ambush', 'champion', 'swarm' or 'hold'");
     }
     if (GetNumber(d, obj, "time_limit", m.time_limit, false)) CheckRange(d, "time_limit", m.time_limit, 10.0, 600.0, false);
     GetString(d, obj, "swarm_class", m.swarm_class, false);
@@ -2181,6 +2185,21 @@ void ParseStopMods(const Diag& d, const json& obj, StopArenaMods& m) {
     if (m.flash_every > 0.0 && m.weapons.empty()) d.Error("'flash_every' goes with 'weapons' (the arena's flash grenades)");
     if (m.RulePays() && m.weapons.empty()) d.Error("'clear_naira' and 'clear_perk' go with 'weapons' (what its clear pays)");
     if (!m.weapons.empty() && !m.fight.empty()) d.Error("'weapons' is for the next arena, not a stop's own fight");
+    // The Signal Flare: a hold fight's clock and its ring; the next arena's crate; the next arena's Majini blinded.
+    if (GetNumber(d, obj, "hold_seconds", m.hold_seconds, false)) CheckRange(d, "hold_seconds", m.hold_seconds, 5.0, 600.0, false);
+    if (const json* ring = Get(obj, "ring")) {
+        if (!ring->is_array() || ring->size() != 3 || !std::all_of(ring->begin(), ring->end(), [](const json& v) { return v.is_number(); })) {
+            d.Error("field 'ring' must be [x, y, z]");
+        } else {
+            m.ring = std::array<double, 3>{(*ring)[0].get<double>(), (*ring)[1].get<double>(), (*ring)[2].get<double>()};
+        }
+    }
+    if (GetNumber(d, obj, "ring_radius", m.ring_radius, false)) CheckRange(d, "ring_radius", m.ring_radius, 150.0, 2000.0, false);
+    GetBool(d, obj, "crate", m.crate, false);
+    if (GetNumber(d, obj, "blind_seconds", m.blind_seconds, false)) CheckRange(d, "blind_seconds", m.blind_seconds, 1.0, 30.0, false);
+    if ((m.fight == "hold") != (m.hold_seconds > 0.0)) d.Error("a hold fight needs 'hold_seconds', and 'hold_seconds' a hold fight");
+    if ((m.ring || m.ring_radius > 0.0) && m.fight != "hold") d.Error("'ring' and 'ring_radius' go with a hold fight");
+    if ((m.crate || m.blind_seconds > 0.0) && !m.fight.empty()) d.Error("'crate' and 'blind_seconds' are for the next arena, not a stop's own fight");
 }
 
 void ParseStopOutcome(const Diag& d, const json& obj, StopOutcome& o) {
@@ -2190,7 +2209,7 @@ void ParseStopOutcome(const Diag& d, const json& obj, StopOutcome& o) {
     }
     CheckKeys(d, obj, {"text", "naira", "credits", "heal", "hurt", "items", "ammo_all", "ammo_in_hand", "perk", "perk_rarity", "perk_offer",
                        "curse", "reward", "reward_choices", "next_reward_choices", "gun", "gun_element", "named_gun", "refine",
-                       "element_pick", "reroll_tokens", "next", "loan", "remember"});
+                       "element_pick", "reroll_tokens", "next", "loan", "remember", "crate"});
     GetString(d, obj, "text", o.text, false);
     if (GetInt(d, obj, "naira", o.naira, false) && o.naira < 0) d.Error("field 'naira' must be >= 0 (a cost is the choice's cost_naira)");
     if (GetInt(d, obj, "credits", o.credits, false) && o.credits < 0) d.Error("field 'credits' must be >= 0");
@@ -2215,6 +2234,10 @@ void ParseStopOutcome(const Diag& d, const json& obj, StopOutcome& o) {
     GetBool(d, obj, "element_pick", o.element_pick, false);
     GetIntRange(d, obj, "reroll_tokens", o.reroll_tokens, false, 0, 10);
     GetString(d, obj, "remember", o.remember, false);
+    GetBool(d, obj, "crate", o.crate, false);
+    if (o.crate && (o.perk_offer > 0 || o.refine || !o.gun.empty() || o.named_gun || !o.reward.empty())) {
+        d.Error("'crate' is a pick of its own: no other pick beside it");
+    }
     if (const json* next = Get(obj, "next")) {
         if (!next->is_object()) d.Error("field 'next' must be an object");
         else ParseStopMods(d.Sub(".next"), *next, o.next);
@@ -2316,7 +2339,7 @@ void ParseStops(const Diag& file, const json& doc, StopsConfig& out) {
         file.Error("the document must be an object");
         return;
     }
-    CheckKeys(file, doc, {"schema_version", "enabled", "layer_chance", "min_gap", "curses", "gifts", "stops"});
+    CheckKeys(file, doc, {"schema_version", "enabled", "layer_chance", "min_gap", "curses", "gifts", "crate", "stops"});
     out.enabled = true;
     GetBool(file, doc, "enabled", out.enabled, false);
     if (GetNumber(file, doc, "layer_chance", out.layer_chance, false)) CheckRange(file, "layer_chance", out.layer_chance, 0.0, 1.0, false);
@@ -2331,6 +2354,29 @@ void ParseStops(const Diag& file, const json& doc, StopsConfig& out) {
             GetString(d, g, "text", gift.text, true);
             ReadItemPairs(d, g, "items", gift.items);
             out.gifts.push_back(std::move(gift));
+        }
+    }
+    // The Signal Flare's crate (StopCrate): its perk and its items ([equipment id, count]).
+    if (const json* crate = Get(doc, "crate")) {
+        const Diag d = file.Sub(": crate");
+        if (!crate->is_object()) {
+            d.Error("must be an object");
+        } else {
+            CheckKeys(d, *crate, {"_comment", "perk", "items"});
+            GetString(d, *crate, "perk", out.crate.perk, false);
+            if (const json* items = Get(*crate, "items")) {
+                if (!items->is_array()) d.Error("field 'items' must be a list of [equipment id, count]");
+                else {
+                    for (const json& pair : *items) {
+                        if (!pair.is_array() || pair.size() != 2 || !pair[0].is_string() || !pair[1].is_number_integer() ||
+                            pair[1].get<int>() < 1 || pair[1].get<int>() > 9) {
+                            d.Error("field 'items' has an entry that is not [equipment id, count 1..9]");
+                            continue;
+                        }
+                        out.crate.items.emplace_back(pair[0].get<std::string>(), pair[1].get<int>());
+                    }
+                }
+            }
         }
     }
     const json* stops = Get(doc, "stops");
@@ -4142,6 +4188,14 @@ private:
                 else if (!curse && !p->run_only) d.Error(Q(id) + " is not a run-only perk (perks.json \"run_only\": true)");
             };
             for (const std::string& id : c.stops_.curses) perkOk(stops_d.Sub(": curses"), id, true);
+            perkOk(stops_d.Sub(": crate"), c.stops_.crate.perk, false);
+            if (c.stops_.crate.perk == "random") stops_d.Sub(": crate").Error("its perk must be named, not random");
+            for (const auto& [id, count] : c.stops_.crate.items) {
+                (void)count;
+                const EquipmentDef* e = c.loadouts_.FindEquipment(id);
+                if (e == nullptr) stops_d.Sub(": crate").Error("names unknown equipment " + Q(id));
+                else if (!e->Offerable()) stops_d.Sub(": crate").Error(Q(id) + " is not an item the rewards can give (a price and a game item)");
+            }
             for (const StopDef& s : c.stops_.stops) {
                 if (s.map >= 0 && c.FindMapByStage(s.map) == nullptr) {
                     stops_d.Sub(": stop " + Q(s.id)).Error("its picture names unknown map (stage " + std::to_string(s.map) + ")");
@@ -4150,6 +4204,7 @@ private:
                     const Diag d = stops_d.Sub(": stop " + Q(s.id) + ": choice " + std::to_string(i + 1));
                     for (const StopOutcome* o : {&s.choices[i].win, &s.choices[i].lose, &s.choices[i].fight_win}) {
                         perkOk(d, o->perk, false);
+                        if ((o->crate || o->next.crate) && !c.stops_.crate.Any()) d.Error("a crate needs stops.json's 'crate' (its pick)");
                         perkOk(d.Sub(".next.clear_perk"), o->next.clear_perk, false);
                         perkOk(d, o->curse, true);
                         if (o->curse == "random" && c.stops_.curses.empty()) d.Error("a random curse needs stops.json's 'curses'");

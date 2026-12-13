@@ -7,6 +7,7 @@ namespace rm {
 namespace {
 
 constexpr double kSpawnInterval = 0.6;   // seconds between two spawns of a refill
+constexpr double kGuardRetrySeconds = 2.0;  // a refused guard's next try (its spot may be busy for a moment)
 constexpr int kMaxPointFailures = 3;     // a point that failed this often is skipped
 constexpr double kSameLevel = 150.0;     // engine units of height: the player's level
 
@@ -326,6 +327,28 @@ std::vector<SpawnRequest> Director::Tick(double now, const std::vector<PlayerSpo
     const bool storySpot = map_.boss && map_.boss->spawn.has_value();
     int cap = std::max(1, map_.max_alive);
     if (threat_.max_alive > 0) cap = std::min(cap, threat_.max_alive);
+    // A guard on its own spot (ArenaThreat::guard, the Signal Flare's crate): the first spawn, past the alive cap.
+    if (threat_.guard && !guard_done_ && !map_.boss && requested_ < budget_ && now >= guard_retry_at_) {
+        const ArenaThreat::Guard& gd = *threat_.guard;
+        if (unavailable_.count(gd.enemy.unit_class) != 0) {
+            guard_done_ = true;
+        } else {
+            SpawnRequest r;
+            r.ticket = next_ticket_++;
+            r.unit_class = gd.enemy.unit_class;
+            FillVariant(gd.enemy, r);
+            r.pos = gd.at;
+            r.elite = gd.elite;
+            if (!r.elite.empty()) elite_tickets_.insert(r.ticket);
+            pending_.emplace_back(r.ticket, -1);  // no map point of its own
+            ticket_enemy_[r.ticket] = &gd.enemy;  // threat_ lives as long as the director
+            ++class_requested_[gd.enemy.unit_class];
+            ++requested_;
+            guard_done_ = true;
+            guard_ticket_ = r.ticket;
+            out.push_back(std::move(r));
+        }
+    }
     // A big one breaking in (ArenaThreat::break_in): once its share of the budget is dead (a timed arena: of its time), the
     // next spawn, past the alive cap and the refill pause.
     const bool breakInDue = threat_.break_in && (threat_.timed_seconds > 0.0
@@ -568,10 +591,18 @@ void Director::SpawnFailed(std::uint64_t ticket) {
     Uncount(ticket);
     ticket_enemy_.erase(ticket);
     --requested_;
-    // The big one breaking in tries again, three times at most.
+    // The big one breaking in tries again, three times at most; so does a guard.
     if (ticket == break_in_ticket_ && break_in_ticket_ != 0) {
         break_in_ticket_ = 0;
         if (++break_in_tries_ < 3) break_in_done_ = false;
+    }
+    if (ticket == guard_ticket_ && guard_ticket_ != 0) {
+        guard_ticket_ = 0;
+        elite_tickets_.erase(ticket);
+        if (++guard_tries_ < 3) {
+            guard_done_ = false;
+            guard_retry_at_ = last_now_ + kGuardRetrySeconds;
+        }
     }
     // No retry in the same frame: a refused spawn waits like a refill.
     next_spawn_time_ = std::max(next_spawn_time_, last_now_ + kSpawnInterval);

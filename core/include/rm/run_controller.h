@@ -958,6 +958,18 @@ public:
     /// kept while the arena runs (the HUD's) and taken again just before CompleteArena, which pays them. Ignored outside an
     /// arena with a bet on it. A negative count (the adapter could not read the grids) leaves the last one standing.
     void NoteRoundsKept(int rounds);
+    /// The Signal Flare's hold fight (StopArenaMods::hold_seconds): where its ring stands in the current arena (none: no
+    /// hold fight, or no spot for it) and the seconds it has been held.
+    [[nodiscard]] std::optional<std::array<double, 3>> HoldRing() const;
+    [[nodiscard]] double HeldSeconds() const;
+    /// The adapter's word that a standing player was in the ring for `seconds` more (the clock waits while nobody is, and
+    /// while the game is paused). The arena ends on ArenaTimeUp once it has been held long enough. Ignored outside a hold.
+    void NoteHold(double seconds);
+    /// The Signal Flare's crate in the current arena (StopArenaMods::crate): where it landed while it is still to be broken
+    /// open (none: no crate, taken, or no spot for it).
+    [[nodiscard]] std::optional<std::array<double, 3>> StopCrateSpot() const;
+    /// The adapter broke the crate open: every seat is owed its pick after the arena's reward. True the first time.
+    bool TakeStopCrate();
     /// The Quartermaster's Bet's drops (StopArenaMods::no_ammo_drops, no_herb_drops): whether the current arena keeps
     /// `game_item` out (ammo 0x02xx; on Double or nothing healing 0x03xx too). The run's own items leave it out as the
     /// ground drops do (the workshop: "nothing drops ammo: not kills, not crates"): a chest's item, a kill's, a chain's, a
@@ -1301,6 +1313,9 @@ private:
     void ApplyStopOutcome(const StopOutcome& outcome, std::string_view source);
     [[nodiscard]] std::vector<std::string> RunOnlyPerks(Rarity at_least) const;
     void BuildStopPick(const StopOutcome& outcome);
+    /// The Signal Flare's crate pick for the active seat (StopsConfig::crate): a refine of its best gun that can still go up
+    /// (a gun of the top rarity when none can), the crate's perk unless held (a second item then), one of its items.
+    void BuildCratePick();
     /// MarkStops' `until`: an online run's last layer (no stop there), else none.
     [[nodiscard]] std::size_t StopsUntil() const;
     void ExtendRewardOffer();

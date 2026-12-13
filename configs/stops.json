@@ -9,6 +9,11 @@
   "gifts": [
     {"flag": "soldier", "text": "The soldier you helped is waiting. He hands you a First Aid Spray and two grenades.", "items": [[772, 1], [262, 2]]}
   ],
+  "crate": {
+    "_comment": "The Signal Flare's crate (the Next Improvements workshop, 2026-12-10): 'a gun upgrade, full health plus 25 max health for the run, or a rare item. You pick one.' The gun upgrade is a refine of the best gun that can still go up; the perk is the health choice; the rare item is one of these [equipment id, count].",
+    "perk": "stop_field_medkit",
+    "items": [["first_aid_spray", 2], ["incendiary_grenade", 3], ["proximity_bomb", 3], ["hand_grenade", 4]]
+  },
   "stops": [
     {
       "id": "cache", "kind": "GIFT", "title": "Abandoned Supply Cache",
@@ -226,6 +231,22 @@
          "win": {"next": {"weapons": "handguns", "clear_naira": 8000},
                  "text": "Next arena, handguns only. Your other guns come back when it is cleared, with 8,000 Naira."}},
         {"label": "Hang up", "win": {"text": "You hang up on him."}}
+      ]
+    },
+    {
+      "id": "flare", "kind": "HOLD", "title": "The Signal Flare", "map": 5, "arenas_after": 1,
+      "scene": "A BSAA flare, still sealed. Light it and a chopper drops supplies, if it is still burning when the chopper comes.",
+      "choices": [
+        {"label": "Light it - hold its ring for 45 seconds",
+         "win": {"next": {"fight": "hold", "hold_seconds": 45, "map": 5},
+                 "text": "The flare burns in the middle of the Missile Area, inside a gold ring. Hold the ring for 45 seconds and the chopper drops its crate. The clock waits while nobody is in it."},
+         "fight_win": {"crate": true, "text": "The chopper drops its crate. Pick one of three."}},
+        {"label": "Throw it and run - the crate lands in your next arena",
+         "win": {"next": {"crate": true},
+                 "text": "The chopper drops its crate in your next arena, with an elite standing guard. Break it open for a pick after your reward."}},
+        {"label": "Keep it - the next arena starts with the Majini blinded",
+         "win": {"next": {"blind_seconds": 5},
+                 "text": "You pocket the flare. When your next arena starts, it blinds every Majini for 5 seconds."}}
       ]
     }
   ]

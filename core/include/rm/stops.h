@@ -5,8 +5,10 @@
 // end there (Naira, items, a perk, a curse, a pick, something for the next arena), a fight turns the stop into an arena of
 // its own. It counts as that layer's stop: the run keeps its length, a stop gives no arena score.
 
+#include <array>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -71,10 +73,28 @@ struct StopArenaMods {
     bool no_herb_drops = false;  // herbs and the other healing items (sprays)
     std::int64_t round_pay = 0;
 
+    // The Signal Flare (the Next Improvements workshop, 2026-12-10, kept "as drawn, with a 45 s hold"). "Light it: hold the
+    // flare's ring for 45 seconds" is a fight of its own, "hold": "The flare burns in the arena's centre, inside a gold ring
+    // on the ground. The 45-second clock runs only while you're in the ring (in co-op, either of you)", "Step out for ammo
+    // and the clock waits for you": the arena ends once the ring has been held `hold_seconds`, whatever is left standing.
+    // The ring stands at `ring` (none named: the map's chest spot nearest the middle of its spawn points), `ring_radius`
+    // across (0: the adapter's own).
+    double hold_seconds = 0.0;
+    std::optional<std::array<double, 3>> ring;
+    double ring_radius = 0.0;
+    // "Throw it and run: the crate lands in your next arena, with an elite on it": a crate at a chest spot the arena's own
+    // chests leave free, an elite of the map's own enemies on it (not in a boss's or a champion's arena); broken open, its
+    // pick (StopsConfig::crate: "pick 1 of 3 from the crate") comes after the arena's reward.
+    bool crate = false;
+    // "Keep it: your next arena starts with every Majini blinded for 5 seconds": each enemy out in its first seconds is
+    // flashed (the adapter's), and kept blind until then.
+    double blind_seconds = 0.0;
+
     [[nodiscard]] bool Any() const {
         return enemy_mult != 1.0 || kill_naira_mult != 1.0 || reward_mult != 1.0 || break_in_start || easier || partner ||
                !supply_drop.empty() || !contract.empty() || !fight.empty() || !collectors.empty() || no_ammo_drops ||
-               no_herb_drops || round_pay > 0 || !weapons.empty() || flash_every > 0.0 || clear_naira > 0 || !clear_perk.empty();
+               no_herb_drops || round_pay > 0 || !weapons.empty() || flash_every > 0.0 || clear_naira > 0 || !clear_perk.empty() ||
+               hold_seconds > 0.0 || crate || blind_seconds > 0.0;
     }
     /// The arena pays something for a clear under its weapons rule.
     [[nodiscard]] bool RulePays() const { return clear_naira > 0 || !clear_perk.empty(); }
@@ -128,8 +148,11 @@ struct StopOutcome {
     StopArenaMods next;            // the next arena's changes
     StopLoan loan;                 // a loan to pay back (Irving's Loan): `naira` is the money lent
     std::string remember;          // a flag the run keeps (a boss's gift reads it)
+    bool crate = false;            // the crate's pick (StopsConfig::crate; The Signal Flare's "pick 1 of 3 from the crate")
 
-    [[nodiscard]] bool OffersPick() const { return !reward.empty() || perk_offer > 0 || refine || !gun.empty() || named_gun; }
+    [[nodiscard]] bool OffersPick() const {
+        return !reward.empty() || perk_offer > 0 || refine || !gun.empty() || named_gun || crate;
+    }
 };
 
 struct StopChoice {
@@ -167,6 +190,16 @@ struct StopGift {
     std::vector<std::pair<std::int64_t, int>> items;
 };
 
+/// The Signal Flare's crate (stops.json "crate"; the workshop: "The crate: a gun upgrade, full health plus 25 max health for
+/// the run, or a rare item. You pick one."). Its pick: a refine of the best gun that can still go up (a gun of the top
+/// rarity when none can), `perk` (a run-only perk: Field Medkit) and one of `items` (loadouts.json equipment ids and how
+/// many), shown as rare; `perk` held already, a second item in its place.
+struct StopCrate {
+    std::string perk;
+    std::vector<std::pair<std::string, int>> items;
+    [[nodiscard]] bool Any() const { return !perk.empty() || !items.empty(); }
+};
+
 struct StopsConfig {
     bool enabled = false;
     double layer_chance = 0.25;  // each layer's chance of a "?" (the user: about one in four, "a bit more random")
@@ -174,6 +207,7 @@ struct StopsConfig {
     std::vector<StopDef> stops;
     std::vector<std::string> curses;  // the curses a "random" curse draws from
     std::vector<StopGift> gifts;
+    StopCrate crate;
     [[nodiscard]] const StopDef* Find(std::string_view id) const {
         for (const StopDef& s : stops) {
             if (s.id == id) return &s;

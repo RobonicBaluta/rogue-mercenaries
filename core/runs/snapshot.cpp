@@ -170,6 +170,7 @@ RunSnapshot RunController::Snapshot(double now) const {
     s.credits = profile_.credits.balance();
     s.credits_pending = run_.credits_pending;
     s.reroll_tokens = run_.reroll_tokens;
+    s.crate_pick = run_.phase == Phase::RewardSelection && ((run_.crate_picking >> std::clamp(run_.active_seat, 0, 3)) & 1) != 0;
     s.free_shop_rerolls = run_.phase == Phase::Shop ? run_.free_shop_rerolls : 0;
     s.restock_price = ShopRestockPrice();
     s.keys_enabled = c.economy().keys.enabled;

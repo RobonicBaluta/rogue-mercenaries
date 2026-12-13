@@ -225,6 +225,15 @@ struct ArenaThreat {
         std::string name;
     };
     std::optional<BreakIn> break_in;
+    /// One enemy on a spot of its own (the Signal Flare's crate: "the crate lands in your next arena, with an elite on it"):
+    /// the arena's first spawn, at `at` (not a map point), past the alive cap, an elite of `elite` (empty: a regular one).
+    /// It is one of the budget's kills; three failed spawns drop it.
+    struct Guard {
+        MapEnemy enemy;
+        std::array<double, 3> at{};
+        std::string elite;
+    };
+    std::optional<Guard> guard;
     /// > 0: a timed arena of this many seconds (a style stage, EconomyConfig::Style): the specials join and the big one breaks
     /// in at their shares of its time from the first tick, not of the budget (which only has to outlast the time).
     double timed_seconds = 0.0;
@@ -407,6 +416,10 @@ private:
     StringSet unavailable_;  // classes the adapter cannot create on this stage
     StringMap<int> class_requested_;  // class -> spawns asked for and not given back this arena (max_per_arena)
     bool break_in_done_ = false;      // ArenaThreat::break_in asked for, or dropped
+    bool guard_done_ = false;         // ArenaThreat::guard asked for, or dropped
+    int guard_tries_ = 0;             // its failed spawns (the third drops it)
+    std::uint64_t guard_ticket_ = 0;
+    double guard_retry_at_ = 0.0;     // a refused guard tries again from then (not in the frame it failed)
     bool given_up_ = false;           // GiveUp: the budget cut to what was asked for
     int break_in_tries_ = 0;          // its failed spawns (the third drops it)
     std::uint64_t break_in_ticket_ = 0;
