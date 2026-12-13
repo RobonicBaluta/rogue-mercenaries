@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-13T13:45:15+01:00",
+ "updated": "2026-12-13T14:09:52+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -8870,9 +8870,54 @@
     "title": "Easier perk picking"
    },
    "waiting": ""
+  },
+  {
+   "id": "achievements-text-overflow-and-look-bad",
+   "title": "achievements text overflow and look bad",
+   "ask": "achievements text overflow and look bad",
+   "source": "You, 2026-12-13",
+   "area": "gameplay",
+   "priority": "next",
+   "rank": 54,
+   "stage": "workshop",
+   "created": "2026-12-13T13:55:20+01:00",
+   "updated": "2026-12-13T14:09:52+01:00",
+   "history": [
+    {
+     "at": "2026-12-13T13:55:20+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-13T13:55:20+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Claude: make a workshop"
+    },
+    {
+     "at": "2026-12-13T14:09:52+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "Where you saw it (found two overflows at extra-large MENU TEXT: the ACHIEVEMENTS panel keeps an empty bust space on every tab, so its text pages over the medal and a pad can't turn the page; STATISTICS cuts six achievement tiles in half a row); the right-hand panel (card with tiers / labelled lines / today's words fixed); the list (tiles four across / rows with bars); STATISTICS' achievements (own row / half row); 5 quick picks"
+    }
+   ],
+   "progress": "Where you saw it (found two overflows at extra-large MENU TEXT: the ACHIEVEMENTS panel keeps an empty bust space on every tab, so its text pages over the medal and a pad can't turn the page; STATISTICS cuts six achievement tiles in half a row); the right-hand panel (card with tiers / labelled lines / today's words fixed); the list (tiles four across / rows with bars); STATISTICS' achievements (own row / half row); 5 quick picks",
+   "workshop": {
+    "url": "https://claude.ai/artifact/4U4p4AMHJPQt65AgzTQmqG",
+    "title": "Achievements that fit"
+   },
+   "waiting": ""
   }
  ],
  "workshops": [
+  {
+   "url": "https://claude.ai/artifact/4U4p4AMHJPQt65AgzTQmqG",
+   "title": "Achievements that fit",
+   "date": "2026-12-13",
+   "state": "open",
+   "about": "Where you saw it (found two overflows at extra-large MENU TEXT: the ACHIEVEMENTS panel keeps an empty bust space on every tab, so its text pages over the medal and a pad can't turn the page; STATISTICS cuts six achievement tiles in half a row); the right-hand panel (card with tiers / labelled lines / today's words fixed); the list (tiles four across / rows with bars); STATISTICS' achievements (own row / half row); 5 quick picks"
+  },
   {
    "url": "https://claude.ai/artifact/RJw6yKg6kReHuAURcRSrYR",
    "title": "Easier perk picking",
