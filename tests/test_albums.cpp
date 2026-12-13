@@ -513,7 +513,9 @@ TEST_CASE("albums: the shipped catalogue is the one set on Rogue Desk", "[music]
         std::int64_t price;
         std::size_t songs;
     };
-    const Want want[] = {{"goin-rogue", "Goin' Rogue", "Chelas", 150, 8},
+    // 2026-12-12 on the desk's Albums view: Goin' Rogue's composer is Stanley Cooper (the user: "change the credits name from
+    // Chelas to Stanley Cooper"), Mutated Horizon joins the arenas and Death Club Lazarus plays in Piers's runs (0.3.8).
+    const Want want[] = {{"goin-rogue", "Goin' Rogue", "Stanley Cooper", 150, 10},
                          {"resident-evil-3-nemesis", "Resident Evil 3: Nemesis", "Saori Maeda, Masami Ueda", 250, 9},
                          {"resident-evil", "Resident Evil", "Masami Ueda", 150, 8},
                          {"resident-evil-2", "Resident Evil 2", "Shusaku Uchiyama, Masami Ueda, Shun Nishigaki", 250, 8}};
@@ -541,7 +543,12 @@ TEST_CASE("albums: the shipped catalogue is the one set on Rogue Desk", "[music]
     using Keys = std::vector<std::string>;
 
     const Pools g = pools("goin-rogue");
-    CHECK(g.arena == Keys{key("goin-rogue", "patrols-reaper"), key("goin-rogue", "breaking-in"), key("goin-rogue", "granade-burst-tech")});
+    CHECK(g.arena == Keys{key("goin-rogue", "patrols-reaper"), key("goin-rogue", "breaking-in"), key("goin-rogue", "granade-burst-tech"),
+                          key("goin-rogue", "exodus-2-mutated-horizon")});
+    const std::string lazarus = key("goin-rogue", "stanley-cooper");
+    CHECK(std::find(g.arena.begin(), g.arena.end(), lazarus) == g.arena.end());
+    const Pools gp = pools("goin-rogue", {"piers"});
+    CHECK(std::find(gp.arena.begin(), gp.arena.end(), lazarus) != gp.arena.end());
     CHECK(g.boss == Keys{key("goin-rogue", "morpholical-ascense"), key("goin-rogue", "self-devouring-bio-weapon")});
     CHECK(g.menu == Keys{key("goin-rogue", "exodus-1-open-fire")});
     CHECK(g.shop == Keys{key("goin-rogue", "comercial-break"), key("goin-rogue", "shop-extra-confort-shoppe-vaporwave")});

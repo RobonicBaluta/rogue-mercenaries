@@ -4,7 +4,7 @@
     {
       "id": "goin-rogue",
       "title": "Goin' Rogue",
-      "composer": "Chelas",
+      "composer": "Stanley Cooper",
       "folder": "Goin' Rogue",
       "cover": "cover.png",
       "cover_source": "core/music/Goin' Rogue/cover.jpg",
@@ -67,6 +67,15 @@
           "plays_from": "desk"
         },
         {
+          "id": "exodus-2-mutated-horizon",
+          "title": "Mutated Horizon",
+          "source": "core/music/Goin' Rogue/Exodus 2 - Mutated Horizon.mp3",
+          "plays": [
+            "arena"
+          ],
+          "plays_from": "desk"
+        },
+        {
           "id": "morpholical-ascense",
           "title": "Morpholical Ascense",
           "source": "core/music/Goin' Rogue/Morpholical Ascense.mp3",
@@ -81,6 +90,15 @@
           "source": "core/music/Goin' Rogue/Self-devouring Bio-Weapon.mp3",
           "plays": [
             "boss"
+          ],
+          "plays_from": "desk"
+        },
+        {
+          "id": "stanley-cooper",
+          "title": "Death Club Lazarus",
+          "source": "core/music/Goin' Rogue/Stanley Cooper - Ｄｅａｔｈ Ｃｌｕｂ Ｌａｚａｒｕｓ.mp3",
+          "plays": [
+            "character:piers"
           ],
           "plays_from": "desk"
         }
