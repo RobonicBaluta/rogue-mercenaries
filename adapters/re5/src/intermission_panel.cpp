@@ -2392,7 +2392,7 @@ void DrawSplitCard(const Canvas& c, const Layout& layout, const splitpick::Layou
     } else {
         f.move = Glyph::DPad;
         f.choose = "Pick";
-        f.back = p == 0 || !s.padTwo ? "Back" : "";
+        f.back = "Back";  // either player's B leaves the screen (2026-12-13)
     }
     const float promptH = small + 8.0f;
     const Rect foot{card.left + 16.0f, card.bottom - promptH - 4.0f, card.right - 16.0f - kRowSlant * 0.5f, card.bottom - 4.0f};

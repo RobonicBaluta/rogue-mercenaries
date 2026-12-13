@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <iterator>
 
 #include "intermission_layout.h"
 #include "intermission_navigation.h"
@@ -11,9 +12,11 @@
 // U7 "Both on one screen": "Both players pick at once on the character select. Player 1's cursor is orange and player 2's
 // is blue, and each pad moves its own. Skins open on each player's half."). One CHARACTERS screen: the tiles across the top,
 // each player's card under them (player 1 left, player 2 right). A on a tile picks that player's character and opens its
-// skins on their card; A on a skin wears it and closes the skins; B closes the skins, and on the tiles player 1's B leaves
-// the screen (player 2's does nothing). The title host (native_menu.cpp) moves the cursors; the model (mod.cpp) keeps the
-// picks; intermission_panel.cpp draws it.
+// skins on their card; A on a skin wears it and closes the skins; B closes the skins, and on the tiles either player's B
+// leaves the screen. One pad alone moves both players in turn; it is player 2's own only beside the keyboard as player 1
+// (the user, 2026-12-13: "any of the two users should be able to go back and close that, when I entered since I only had
+// a controller it autodetected it as second player and I couldn't go back"). The title host (native_menu.cpp) moves the
+// cursors; the model (mod.cpp) keeps the picks; intermission_panel.cpp draws it.
 namespace rmre5::splitpick {
 
 using intermissionlayout::Rect;
@@ -37,7 +40,7 @@ enum class Act : std::uint8_t {
     Pick,        // `index`: the tile chosen: that player's character (the model's "P1:PICK" / "P2:PICK")
     Wear,        // `index`: the skin chosen ("P1:WEAR" / "P2:WEAR")
     CloseSkins,  // back from the skins to the tiles
-    Leave,       // player 1's B on the tiles: the screen closes
+    Leave,       // a player's B on the tiles (either player's): the screen closes
 };
 
 struct Step {
@@ -63,8 +66,9 @@ inline Step Apply(State& s, int player, Input in, int tiles, int columns, int sk
             case Input::Confirm:
                 if (tiles <= 0) return {};
                 return {Act::Pick, std::clamp(s.tile[p], 0, tiles - 1)};
-            // B on the tiles leaves the screen: player 1's (player 2's own pad's does nothing); with one controller, either's.
-            case Input::Back: return player == 0 || !s.padTwo ? Step{Act::Leave, -1} : Step{};
+            // B on the tiles leaves the screen, whichever player pressed it (player 2's own pad too, 2026-12-13): the
+            // picks are the model's already, so nothing is lost.
+            case Input::Back: return {Act::Leave, -1};
             default: break;
         }
         const Direction d = in == Input::Left ? Direction::Left : in == Input::Right ? Direction::Right
@@ -113,12 +117,26 @@ inline int SecondPad(int primary, const bool (&connected)[4]) {
     return -1;
 }
 
-/// Player 2's pad as the screen opens. `opener`: the connected pad whose A, B or START is held as it opens (-1: the keyboard
-/// or the mouse opened it); `firstPlayer`: whose PLAYER row opened it. A pad that opened PLAYER 2's row is player 2's; one
-/// that opened PLAYER 1's is player 1's, player 2's another connected one; without a pad, the first connected one but
-/// `primary` (the mod's player 1 pad at the title). -1: none, the menu's input moves one player at a time.
-inline int PadTwo(int opener, int firstPlayer, int primary, const bool (&connected)[4]) {
-    if (opener >= 0 && opener < 4 && connected[opener]) return firstPlayer == 1 ? opener : SecondPad(opener, connected);
+/// The XInput pads connected.
+inline int ConnectedPads(const bool (&connected)[4]) {
+    return static_cast<int>(std::count(std::begin(connected), std::end(connected), true));
+}
+
+/// Player 2's pad as the screen opens. `opener`: the connected pad whose A, B or START is held as it opens (-1: none seen);
+/// `keysOpened`: the keyboard's Enter opened it (a click or a Deck's tap does not count, as START RUN reads it);
+/// `firstPlayer`: whose PLAYER row opened it. One pad: player 2's own only when the keyboard opened PLAYER 1's row, the
+/// keyboard being player 1 as the game's split screen has it when the keyboard starts a run (mod.cpp AutoCoopLobby,
+/// CaptureStartRunInput); otherwise none: the one controller and the keyboard move both players in turn (the user,
+/// 2026-12-13, alone with one pad: "it autodetected it as second player and I couldn't go back"). Two or more: a pad that
+/// opened PLAYER 2's row is player 2's; one that opened PLAYER 1's is player 1's, player 2's another connected one;
+/// without a pad, player 1's is `primary` (the mod's player 1 pad at the title) or else the first connected one, player
+/// 2's the next. -1: none.
+inline int PadTwo(int opener, bool keysOpened, int firstPlayer, int primary, const bool (&connected)[4]) {
+    const bool padOpened = opener >= 0 && opener < 4 && connected[opener];
+    const int pads = ConnectedPads(connected);
+    if (pads < 2) return pads == 1 && keysOpened && !padOpened && firstPlayer == 0 ? SecondPad(-1, connected) : -1;
+    if (padOpened) return firstPlayer == 1 ? opener : SecondPad(opener, connected);
+    if (primary < 0 || primary > 3 || !connected[primary]) primary = SecondPad(-1, connected);
     return SecondPad(primary, connected);
 }
 

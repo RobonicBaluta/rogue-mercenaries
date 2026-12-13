@@ -659,22 +659,63 @@ bool ApplyPress(std::uintptr_t self, const Decision& d) {
 // ---- both players' CHARACTERS (split_pick.h) ---------------------------------------------------
 // U7, the user's pick in the Smaller Improvements workshop (2026-12-09): "Both players pick at once on the character
 // select. Player 1's cursor is orange and player 2's is blue, and each pad moves its own. Skins open on each player's
-// half." Player 1 has the menu's own input (their pad, the keyboard and the mouse); player 2 their own XInput pad, which the
-// game's menu then reads as idle (SetMenuMutedPad) so it moves only their cursor. Without a second pad the menu's input
-// moves one player at a time: X (R) switches, and a skin worn passes it to the other player.
+// half." Player 1 has the menu's own input (their pad, the keyboard and the mouse); player 2 their own XInput pad (with two
+// pads, or one beside the keyboard that opened the screen: splitpick::PadTwo), which the game's menu then reads as idle
+// (SetMenuMutedPad) so it moves only their cursor. One pad alone, or none: the menu's input moves one player at a time, X
+// (R) switches, and a skin worn passes it to the other player. Either player's B on the tiles leaves (the user,
+// 2026-12-13: their one pad was taken as player 2's and could not).
 splitpick::State g_split;
 bool g_splitOn = false;                 // the screen is up: its cursors set, player 2's pad kept from the game's menu
 int g_splitPadTwo = -2;                 // player 2's XInput user while the mod menu is open (-1 none, -2 not looked for)
 splitpick::PadRepeat g_splitPadRepeat;  // player 2's pad, read as a menu reads it
 unsigned g_splitButtons = 0;            // the menu input's X and View held last frame (one act a press)
 splitpick::State g_splitShown;          // the cursors as drawn (TitleView); under g_titleViewMutex
+int g_splitPadHeld = -1;                // player 2's pad after the screen, kept from the game's menu until it is let go
+
+// A pad with a button or its left stick still down: A, B, X, Y, START, BACK, the D-pad, the stick past half its throw.
+bool SplitPadBusy(int user) {
+    if (user < 0 || user > 3 || !XInputConnected(user)) return false;
+    short x = 0, y = 0;
+    const bool stick = RawXInputLeftStickOf(user, &x, &y) && splitpick::StickBits(x, y) != 0;
+    return stick || (RawXInputButtonsOf(user) & 0xF03Fu) != 0;
+}
 
 void EndSplitPick(bool menuClosed) {
-    if (menuClosed) g_splitPadTwo = -2;
+    if (menuClosed) {
+        g_splitPadTwo = -2;
+        if (g_splitPadHeld >= 0) {
+            g_splitPadHeld = -1;
+            SetMenuMutedPad(-1);
+        }
+    }
     if (!g_splitOn) return;
     g_splitOn = false;
+    // Player 2's pad still pressed (the B that left, the A that opened another screen, the stick): back in the game's menu
+    // it would read as a new press and act again on the screen under this one, so it stays kept until let go
+    // (KeepSplitPadHeld), as does a pad still held from the visit before.
+    const int pad = g_split.padTwo ? g_splitPadTwo : -1;
+    if (!menuClosed && SplitPadBusy(pad)) g_splitPadHeld = pad;
+    SetMenuMutedPad(menuClosed ? -1 : g_splitPadHeld);
+}
+
+// Every mod menu frame: a pad held past the screen goes back to the game's menu once it is let go.
+void KeepSplitPadHeld() {
+    if (g_splitPadHeld < 0) return;
+    if (g_splitOn && g_split.padTwo) {
+        g_splitPadHeld = -1;  // the screen is up again with player 2's own pad: it keeps that one from the game's menu
+        return;
+    }
+    if (SplitPadBusy(g_splitPadHeld)) {
+        SetMenuMutedPad(g_splitPadHeld);
+        return;
+    }
+    g_splitPadHeld = -1;
     SetMenuMutedPad(-1);
 }
+
+// The keyboard's Enter held now: the press that opened a screen was the keyboard's, as START RUN reads it
+// (mod.cpp CaptureStartRunInput: Enter and the keypad's Enter only; a click or a tap is not the keyboard).
+bool EnterHeld() { return RawKeyDown(0x1C) || RawKeyDown(0x9C); }
 
 // Player 2's pad: its D-pad, A and B, and its left stick as the D-pad.
 unsigned SplitPadBits(int user) {
@@ -734,22 +775,29 @@ bool SplitPickFrame(std::uintptr_t self) {
         const SplitPick& pick = *g_screen.splitPick;
         g_split = splitpick::Start(pick.players[0].character, pick.players[1].character, items());
         // Whose pad is whose: the one whose A (B, START) opened the screen, as its PLAYER row says (splitpick::PadTwo).
+        // A pad still held from leaving the screen a moment ago is not what opened it again.
         int opener = -1;
         for (int u = 0; u < 4 && opener < 0; ++u) {
-            if (connected[u] && (RawXInputButtonsOf(u) & 0x3010u) != 0) opener = u;
+            if (connected[u] && u != g_splitPadHeld && (RawXInputButtonsOf(u) & 0x3010u) != 0) opener = u;
         }
-        if (g_splitPadTwo < 0 || g_splitPadTwo > 3 || !connected[g_splitPadTwo])
-            g_splitPadTwo = splitpick::PadTwo(opener, pick.firstPlayer, PrimaryPadUser(), connected);
+        const bool keysOpened = opener < 0 && EnterHeld();
+        // One pad: who opened the screen decides it each time (the keyboard beside it, or the pad alone).
+        if (g_splitPadTwo < 0 || g_splitPadTwo > 3 || !connected[g_splitPadTwo] || splitpick::ConnectedPads(connected) < 2)
+            g_splitPadTwo = splitpick::PadTwo(opener, keysOpened, pick.firstPlayer, PrimaryPadUser(), connected);
         g_split.padTwo = g_splitPadTwo >= 0;
         g_split.main = g_split.padTwo ? 0 : std::clamp(pick.firstPlayer, 0, 1);
         g_split.lead = g_split.main;
         g_splitPadRepeat = {};
         if (g_split.padTwo) g_splitPadRepeat.held = SplitPadBits(g_splitPadTwo);  // a press from the screen before acts not here
         g_splitButtons = raw;
-        SetMenuMutedPad(g_split.padTwo ? g_splitPadTwo : -1);
+        SetMenuMutedPad(g_split.padTwo ? g_splitPadTwo : g_splitPadHeld);  // a pad held from before stays kept until let go
         g_splitOn = true;
-        RM_LOGI("native menu: both players' CHARACTERS: %s", g_split.padTwo ? ("player 2 on XInput user " + std::to_string(g_splitPadTwo)).c_str()
-                                                                           : "one controller, X (R) switches player");
+        RM_LOGI("native menu: both players' CHARACTERS: %s (pads %d; opened by %s from PLAYER %d's row)",
+                g_split.padTwo ? ("player 2 on XInput user " + std::to_string(g_splitPadTwo)).c_str()
+                               : ("one controller, X (R) switches player, on player " + std::to_string(g_split.main + 1)).c_str(),
+                splitpick::ConnectedPads(connected),
+                opener >= 0 ? ("XInput user " + std::to_string(opener)).c_str() : keysOpened ? "the keyboard's Enter" : "nothing seen",
+                pick.firstPlayer + 1);
     } else if (g_split.padTwo && !connected[g_splitPadTwo]) {
         g_split.padTwo = false;  // player 2's pad gone: the menu's input moves one player at a time
         g_split.main = 0;
@@ -840,6 +888,10 @@ bool SplitPickFrame(std::uintptr_t self) {
             case splitpick::Act::Moved: PlayMoveSound(self); break;
             case splitpick::Act::CloseSkins: PlaySound(re5::addr::kFnMenuSoundCancel, self); break;
             case splitpick::Act::Leave: {
+                // Either player's B: one act (player 2's pad stays kept from the game's menu until that B is up,
+                // EndSplitPick).
+                g_buttonLatch = true;
+                RM_LOGI("native menu: both players' CHARACTERS: player %d's B leaves", p + 1);
                 Decision back;
                 back.outcome = Outcome::Back;
                 closed = ApplyPress(self, back);
@@ -898,6 +950,7 @@ bool ModMenuFrame(std::uintptr_t self, bool readInput) {
         readInput = false;
         g_buttonLatch = true;
     }
+    KeepSplitPadHeld();  // player 2's pad back to the game's menu once the press that left their screen is over
     // Both players' CHARACTERS (split_pick.h): its own input, both cursors at once.
     if (readInput && showPanel && g_screen.splitPick) {
         if (SplitPickFrame(self)) return true;  // the menu closed

@@ -37,7 +37,7 @@ TEST_CASE("Both players' cursors move on their own over the tiles", "[menu][spli
     CHECK(splitpick::Apply(s, 0, Input::None, 12, 5, 4).act == Act::None);
 }
 
-TEST_CASE("A picks the player's own tile and B leaves only for player 1", "[menu][splitpick]") {
+TEST_CASE("A picks the player's own tile and either player's B leaves", "[menu][splitpick]") {
     auto s = splitpick::Start(4, 9, 12);
     auto step = splitpick::Apply(s, 1, Input::Confirm, 12, 5, 3);
     CHECK(step.act == Act::Pick);
@@ -45,12 +45,14 @@ TEST_CASE("A picks the player's own tile and B leaves only for player 1", "[menu
     step = splitpick::Apply(s, 0, Input::Confirm, 12, 5, 3);
     CHECK(step.act == Act::Pick);
     CHECK(step.index == 4);
-    // Player 2's own pad: B on the tiles does nothing (player 1 leaves the screen with theirs).
-    CHECK(splitpick::Apply(s, 1, Input::Back, 12, 5, 3).act == Act::None);
+    // Player 2's own pad: B on the tiles leaves the screen too (the user, 2026-12-13: "any of the two users should be able
+    // to go back and close that").
+    CHECK(splitpick::Apply(s, 1, Input::Back, 12, 5, 3).act == Act::Leave);
     CHECK(splitpick::Apply(s, 0, Input::Back, 12, 5, 3).act == Act::Leave);
-    // One controller for both: B leaves whichever player it is on.
+    // One controller for both: B leaves whichever player it is on, as well.
     s.padTwo = false;
     CHECK(splitpick::Apply(s, 1, Input::Back, 12, 5, 3).act == Act::Leave);
+    CHECK(splitpick::Apply(s, 0, Input::Back, 12, 5, 3).act == Act::Leave);
     // No tiles: nothing to pick.
     CHECK(splitpick::Apply(s, 0, Input::Confirm, 0, 5, 3).act == Act::None);
 }
@@ -98,15 +100,42 @@ TEST_CASE("Player 2's pad is the other controller from the one that opened the s
     CHECK(splitpick::SecondPad(0, one) == -1);
     CHECK(splitpick::SecondPad(-1, one) == 0);  // player 1 on the keyboard
     // PLAYER 1's row opened with pad 1: player 2 is pad 0.
-    CHECK(splitpick::PadTwo(1, 0, 0, both) == 0);
+    CHECK(splitpick::PadTwo(1, false, 0, 0, both) == 0);
     // PLAYER 2's row opened with pad 1: pad 1 is player 2's.
-    CHECK(splitpick::PadTwo(1, 1, 0, both) == 1);
-    CHECK(splitpick::PadTwo(0, 1, 0, one) == 0);  // player 1 on the keyboard, player 2 with the one pad
+    CHECK(splitpick::PadTwo(1, false, 1, 0, both) == 1);
     // The keyboard or the mouse opened it: any pad but player 1's.
-    CHECK(splitpick::PadTwo(-1, 0, 1, third) == 3);
-    CHECK(splitpick::PadTwo(-1, 0, 0, one) == -1);  // one pad, player 1's: one controller for both
+    CHECK(splitpick::PadTwo(-1, true, 0, 1, third) == 3);
     // An opener not connected counts as none.
-    CHECK(splitpick::PadTwo(2, 1, 1, third) == 3);
+    CHECK(splitpick::PadTwo(2, false, 1, 1, third) == 3);
+    // Player 1's pad at the title not connected: the first connected pad is player 1's, the next player 2's.
+    CHECK(splitpick::PadTwo(-1, false, 0, 0, third) == 3);
+    CHECK(splitpick::PadTwo(-1, true, 1, -1, third) == 3);
+    CHECK(splitpick::ConnectedPads(both) == 2);
+    CHECK(splitpick::ConnectedPads(one) == 1);
+}
+
+TEST_CASE("One pad alone moves both players; beside the keyboard it is player 2's", "[menu][splitpick]") {
+    // The user, 2026-12-13: "when I entered since I only had a controller it autodetected it as second player and I couldn't
+    // go back". One pad that opened the screen (or none seen): no pad of player 2's own, the menu's input moves both players
+    // in turn (X switches).
+    const bool one[4] = {true, false, false, false};
+    const bool oneOnTwo[4] = {false, true, false, false};  // the only pad on XInput user 1 (Steam Input, a streamed pad)
+    const bool none[4] = {false, false, false, false};
+    CHECK(splitpick::PadTwo(0, false, 1, 0, one) == -1);        // it opened PLAYER 2's row
+    CHECK(splitpick::PadTwo(0, false, 0, 0, one) == -1);        // it opened PLAYER 1's row
+    CHECK(splitpick::PadTwo(-1, false, 1, 0, oneOnTwo) == -1);  // its press missed, player 1's pad at the title is user 0
+    CHECK(splitpick::PadTwo(1, false, 1, 0, oneOnTwo) == -1);
+    CHECK(splitpick::PadTwo(-1, false, 0, -1, oneOnTwo) == -1);
+    CHECK(splitpick::PadTwo(-1, false, 0, 0, none) == -1);
+    CHECK(splitpick::PadTwo(-1, true, 0, 0, none) == -1);
+    // The keyboard's Enter opened PLAYER 1's row: the keyboard is player 1 and the one pad player 2's, as the game's
+    // split screen has it when the keyboard starts the run (AutoCoopLobby). Both pick at once.
+    CHECK(splitpick::PadTwo(-1, true, 0, 0, one) == 0);
+    CHECK(splitpick::PadTwo(-1, true, 0, 0, oneOnTwo) == 1);
+    // ... but PLAYER 2's row: the keyboard came for player 2, so both move in turn from there.
+    CHECK(splitpick::PadTwo(-1, true, 1, 0, one) == -1);
+    // A pad's press seen wins over a key held with it.
+    CHECK(splitpick::PadTwo(0, true, 0, 0, one) == -1);
 }
 
 TEST_CASE("Player 2's pad acts once a press and repeats a held direction", "[menu][splitpick]") {
