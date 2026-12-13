@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-13T10:43:50+01:00",
+ "updated": "2026-12-13T11:10:01+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -7066,9 +7066,9 @@
    "area": "tools",
    "priority": "next",
    "rank": 41,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-10T12:16:24+01:00",
-   "updated": "2026-12-13T10:33:44+01:00",
+   "updated": "2026-12-13T11:10:01+01:00",
    "history": [
     {
      "at": "2026-12-10T12:16:24+01:00",
@@ -7111,13 +7111,40 @@
      "by": "claude",
      "stage": "building",
      "text": "Second read done (4 points fixed, checks pass again). Landing through the gate (both trees, every test)"
+    },
+    {
+     "at": "2026-12-13T11:10:01+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Moves on the real model: scripts/move_clip.py renders a looping clip of any motion on the character's own model in Blender (feet on the floor via the motions' leg IK; borrowed boss moves, chains, Uroboros Wesker's arm); Rogue Desk's Roadmap > Moves plays them (after the desk's restart, queued for when chats are quiet); clips stay in build/moves. Page with six clips: https://claude.ai/artifact/HqCTgfFwwuHpRpDnZpNhAP. Landed through the gate (39 of 39); no game change.",
+     "commit": "ffc5cba"
     }
    ],
-   "progress": "Second read done (4 points fixed, checks pass again). Landing through the gate (both trees, every test)",
+   "progress": "Moves on the real model: scripts/move_clip.py renders a looping clip of any motion on the character's own model in Blender (feet on the floor via the motions' leg IK; borrowed boss moves, chains, Uroboros Wesker's arm); Rogue Desk's Roadmap > Moves plays them (after the desk's restart, queued for when chats are quiet); clips stay in build/moves. Page with six clips: https://claude.ai/artifact/HqCTgfFwwuHpRpDnZpNhAP. Landed through the gate (39 of 39); no game change.",
    "decisions": [
     "Rendered in Blender from your game files, posed frame by frame from the motion data; on the workshop pages and the desk; clips stay local"
    ],
-   "waiting": ""
+   "waiting": "",
+   "checks": [
+    {
+     "text": "Open https://claude.ai/artifact/HqCTgfFwwuHpRpDnZpNhAP on the phone: six clips loop (Wesker's dash with a following camera)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "After the desk restarts: Roadmap > Moves shows the clips, playing while on screen; Open the clip, Copy command and Remove (asks first) work, on the PC and the phone",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Ask a desk chat for a move clip (or run python scripts/move_clip.py chris Haymaker): it shows up in Moves a few seconds later",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "ffc5cba"
+   ]
   },
   {
    "id": "a-loader-for-your-animation-edits",
