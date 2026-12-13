@@ -226,6 +226,13 @@ struct ArenaResult {
     int rounds_kept = -1;
     std::int64_t rounds_naira = 0;
     bool no_herb_drops = false;
+    // A stop's weapons rule on this arena (Wesker's Test, StopArenaMods::weapons): the rule ("knife", "handguns"; empty none),
+    // the stop's id, whether the clear met it (not an arena ended early from the RUN card) and what it paid.
+    std::string rule;
+    std::string rule_stop;
+    bool rule_done = false;
+    std::int64_t rule_naira = 0;
+    std::string rule_perk;
 };
 
 /// A box a style stage gave (rm/style.h): its tier (0 the worst of EconomyConfig::Style::tiers), that tier's rarity, and

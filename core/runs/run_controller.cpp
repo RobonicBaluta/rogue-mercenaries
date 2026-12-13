@@ -2175,6 +2175,10 @@ Status RunController::BeginArena(double now) {
             e.Add("stop_no_ammo_drops", stopMods.no_ammo_drops).Add("stop_no_herb_drops", stopMods.no_herb_drops)
                 .Add("stop_round_pay", stopMods.round_pay);
         }
+        if (!stopMods.weapons.empty()) {
+            e.Add("stop_weapons", stopMods.weapons).Add("stop_flash_every", stopMods.flash_every).Add("stop_flash_most", stopMods.flash_most)
+                .Add("stop_clear_naira", stopMods.clear_naira).Add("stop_clear_perk", stopMods.clear_perk);
+        }
         if (swarmSet) e.Add("stop_swarm", stopMods.swarm_class).Add("stop_swarm_alive", director_->map().max_alive);
         if (swarm && !swarmSet) e.Add("stop_swarm_missing", stopMods.swarm_class);
     }
@@ -2740,6 +2744,9 @@ KillOutcome RunController::OnEnemyKilled(const KillEvent& kill, std::vector<Heal
                     out.refill_rounds = named->reload_on_kill;
                 }
             }
+            // Wesker's Approval (Wesker's Test's prize, the Next Improvements workshop, 2026-12-10: "a melee kill reloads the gun
+            // in your hands"): the adapter fills the gun in hand's magazine, free.
+            if (kill.was_melee.value_or(false) && HasPerkEffect(EffectKind::ReloadOnMeleeKill)) out.melee_reload = true;
             // Kills feed the transformation (the Uroboros Wesker Oomph workshop, 2026-12-10): its seconds, or a mirrored one's
             // held window (an online guest's form, on the host).
             FeedTransformation(kill.now, 1);
@@ -3632,6 +3639,27 @@ Result<ArenaResult> RunController::CompleteArena(double now, ArenaEnd end) {
             StopOutcome pay;
             pay.naira = paid.rounds_naira;
             ApplyStopOutcome(pay, "stop_bet");
+        }
+    }
+    // A stop's weapons rule (Wesker's Test): cleared under it, its prize (Naira, a run-only perk); not an arena ended early.
+    if (!a.stop.weapons.empty()) {
+        const bool done = !cut;
+        ArenaResult& paid = run_.results.back();
+        paid.rule = a.stop.weapons;
+        paid.rule_stop = a.stop.rule_stop;
+        paid.rule_done = done;
+        paid.rule_naira = done ? a.stop.clear_naira : 0;
+        paid.rule_perk = done ? a.stop.clear_perk : std::string();
+        result = paid;
+        Event c = MakeEvent(EventType::PerkTriggered);
+        c.Add("source", "stop").Add("trigger", done ? "rule_done" : "rule_cut").Add("stop", a.stop.rule_stop).Add("weapons", a.stop.weapons)
+            .Add("naira", paid.rule_naira).Add("perk", paid.rule_perk).Add("cut", cut);
+        Emit(std::move(c));
+        if (done && a.stop.RulePays()) {
+            StopOutcome rulePay;
+            rulePay.naira = a.stop.clear_naira;
+            rulePay.perk = a.stop.clear_perk;
+            ApplyStopOutcome(rulePay, "stop_rule");
         }
     }
     if (fightStop != nullptr && a.stop.fight_choice >= 0 && static_cast<std::size_t>(a.stop.fight_choice) < fightStop->choices.size()) {
@@ -4798,6 +4826,7 @@ Status RunController::ChooseStop(std::size_t index, bool has_item, double now) {
     // The stop is that layer's: its result (no fight, no score) in the arena's place.
     ApplyStopOutcome(outcome, "stop");
     if (!outcome.next.contract.empty()) run_.stop_next.contract_deposit = choice.cost_naira;  // a contract: its deposit
+    if (!outcome.next.weapons.empty()) run_.stop_next.rule_stop = stop->id;  // a weapons rule: whose (its card and its line)
     ++run_.arena_index;
     ArenaMetrics m;
     m.arena = run_.arena_index;
@@ -4905,6 +4934,13 @@ void RunController::ApplyStopOutcome(const StopOutcome& o, std::string_view sour
         n.contract_naira = o.next.contract_naira;
         n.contract_reward = o.next.contract_reward;
     }
+    if (!o.next.weapons.empty()) {
+        n.weapons = o.next.weapons;
+        n.flash_every = o.next.flash_every;
+        n.flash_most = o.next.flash_most;
+        n.clear_naira = o.next.clear_naira;
+        n.clear_perk = o.next.clear_perk;
+    }
     if (!o.next.fight.empty()) {
         n.fight = o.next.fight;
         n.time_limit = o.next.time_limit;
@@ -4950,7 +4986,7 @@ std::vector<std::string> RunController::RunOnlyPerks(Rarity at_least) const {
     in.allow_run_only = true;
     in.ignore_unlock = true;
     for (const PerkDef& p : content_->perks()) {
-        if (!p.run_only || RarityIndex(p.rarity) < RarityIndex(at_least)) continue;
+        if (!p.run_only || p.stop_prize || RarityIndex(p.rarity) < RarityIndex(at_least)) continue;  // a stop's own prize: its stop's
         if (online_run_ && !PerkWorksOnline(p)) continue;  // online: only the perks that work between two machines
         if (CheckPerk(p, in) == PerkGate::Eligible) out.push_back(p.id);
     }

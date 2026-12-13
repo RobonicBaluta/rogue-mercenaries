@@ -143,6 +143,7 @@ struct KillOutcome {
     std::vector<WeaponProc> procs;       // the killing gun's kill effects (Explode, Shatter, Overkill, Refill)
     double refill_fraction = 0.0;        // the build's kill refill came up: this share of the gun in hand's magazine
     int refill_rounds = 0;               // a named gun's kill reload (NamedWeaponDef::reload_on_kill): rounds back to it
+    bool melee_reload = false;           // Wesker's Approval (EffectKind::ReloadOnMeleeKill): the gun in hand filled, free
     std::int64_t score_gained = 0;       // Score climb: what the kill added to the arena's score
     int score_chain = 0;                 // the chain it made
     int arrows = 0;                      // Krauser's arrows the kill earned (SkinBuild::bow_arrows; ConsumeArrows hands them over)

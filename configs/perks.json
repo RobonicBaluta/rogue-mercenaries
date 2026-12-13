@@ -2554,6 +2554,25 @@
       ],
       "run_only": true,
       "icon": "ammo"
+    },
+    {
+      "id": "stop_weskers_approval",
+      "name": "Wesker's Approval",
+      "description": "A melee kill reloads the gun in your hands, free.",
+      "category": "support",
+      "rarity": "epic",
+      "tags": [
+        "ammo"
+      ],
+      "max_stacks": 1,
+      "effects": [
+        {
+          "kind": "reload_on_melee_kill"
+        }
+      ],
+      "run_only": true,
+      "stop_prize": true,
+      "icon": "shades"
     }
   ]
 }

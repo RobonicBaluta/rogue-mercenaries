@@ -44,6 +44,9 @@ enum class EffectKind {
     ShopDiscount,      // the shop's prices are `value` lower (0.25 = a quarter off)
     // Supply Line (the Ammo on Bosses workshop, 2026-12-10): supply crates drop in every arena, not only a boss's (the adapter's)
     SupplyCratesEverywhere,
+    // Wesker's Approval (Wesker's Test, the Next Improvements workshop, 2026-12-10: "a melee kill reloads the gun in your hands"):
+    // a melee kill fills the magazine of the gun in hand (KillOutcome::refill_fraction 1; free, not from the bag).
+    ReloadOnMeleeKill,
 };
 std::string_view EffectKindName(EffectKind k);
 std::optional<EffectKind> ParseEffectKind(std::string_view name);
@@ -132,6 +135,9 @@ struct PerkDef {
     std::string icon;
     /// A "?" stop's perk (perks.json "run_only"): only a stop grants it; never offered, sold or chosen at the start.
     bool run_only = false;
+    /// A stop's own prize (perks.json "stop_prize", with run_only): only the stop that names it gives it, never a random
+    /// run-only perk or a pick of them (Wesker's Approval, earned on Wesker's Test).
+    bool stop_prize = false;
 
     [[nodiscard]] bool IsCurse() const { return category == PerkCategory::Curse; }
 };

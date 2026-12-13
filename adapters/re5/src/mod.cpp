@@ -81,6 +81,7 @@
 #include "stage_clear.h"
 #include "contract_card.h"
 #include "round_bet.h"
+#include "weapons_rule.h"
 #include "organize_rows.h"
 #include "hud_names.h"
 #include "combat_hud.h"
@@ -239,6 +240,8 @@ public:
                 if (field("trigger") == "unusable_gun" || field("trigger") == "starting_gun" || field("trigger") == "own_gun") return;
                 // An achievement has its own card at the top (DriveAchievements, DrawAchievementCard).
                 if (field("source") == "achievement") return;
+                // A stop's weapons rule at its arena's end: the stage's end says it (AddRuleLine), with its own message.
+                if (field("trigger") == "rule_done" || field("trigger") == "rule_cut") return;
                 text = field("source") + " (" + field("trigger") + ")";
                 break;
             case rm::EventType::ArenaStarted: text = "Arena " + std::to_string(event.arena) + " started"; break;
@@ -4089,6 +4092,7 @@ void AddBetLine(nativemenu::StageClear& sc, const rm::ArenaResult& r) {
     sc.did.push_back(roundbet::ClearLine(roundbet::Settle(r.round_pay, r.rounds_kept, r.rounds_naira, r.cut)));
 }
 
+void AddRuleLine(nativemenu::StageClear& sc, const rm::ArenaResult& r);  // a stop's weapons rule's (weapons_rule.h, below)
 void AddContractLine(nativemenu::StageClear& sc, const rm::ArenaResult& r, bool pick) {
     const contract::Terms t{r.contract, r.contract_target, r.contract_naira, r.contract_reward, r.contract_deposit};
     if (!t.Any()) return;
@@ -8594,6 +8598,7 @@ private:
                         screen.stageClear = stageclear::Style(in, clearId);
                         AddContractLine(screen.stageClear, r, !r.style && s.arena < s.arena_count);
                         AddBetLine(screen.stageClear, r);
+                        AddRuleLine(screen.stageClear, r);
                         AddAchievementLines(screen.stageClear, run);
                         screen.header = "STAGE " + std::to_string(r.arena) + " OF " + std::to_string(s.arena_count) + where;
                     } else {
@@ -8618,6 +8623,7 @@ private:
                         screen.stageClear = stageclear::Arena(in, clearId);
                         AddContractLine(screen.stageClear, r, !r.style && s.arena < s.arena_count);
                         AddBetLine(screen.stageClear, r);
+                        AddRuleLine(screen.stageClear, r);
                         AddAchievementLines(screen.stageClear, run);
                         screen.header += where;
                     }
@@ -9181,7 +9187,7 @@ private:
                 }
                 screen.header = Upper(Plain(stop->title));
                 screen.owner = InventoryOwner(run);
-                screen.stage = run.PlannedMapKey();
+                screen.stage = stop->map >= 0 ? stop->map : run.PlannedMapKey();  // its own picture (Wesker's Test: Ship Deck)
                 screen.stopScene.id = static_cast<std::uint32_t>(rm::Fnv1a64(run.state().run_id + "/stop/" + stop->id + "/" +
                                                                              std::to_string(run.state().map_layer)) | 1u);
                 for (const rm::StopChoice& c : stop->choices) screen.stopScene.chances.push_back(static_cast<float>(c.chance));
@@ -11252,6 +11258,26 @@ void RefillHeldRounds(int rounds) {
     }
 }
 
+// Wesker's Approval (a run-only perk, Wesker's Test's prize; KillOutcome::melee_reload; the Next Improvements workshop,
+// 2026-12-10: "a melee kill reloads the gun in your hands"): the gun in hand's magazine full, free (not from the bag).
+void ReloadHeldGunOnMelee(bool due) {
+    if (!due) return;
+    std::uintptr_t slot = EquippedGunSlot();
+    // A gun's magazine only: a thrown item's count is its stack, Krauser's bow's its arrows, the flamethrower's (0x0121) its fuel
+    // (RefuelFlamethrower's levels).
+    const std::uint32_t id = slot ? ReadOr<std::uint32_t>(slot + re5::off::kSlotItemId, 0) : 0;
+    if (slot && (!IsWeaponItem(id) || weaponsrule::IsThrown(id) || ArrowsCounted(id) || id == 0x0121)) slot = 0;
+    const int max = slot ? ReadOr<std::int32_t>(slot + re5::off::kSlotMax, 0) : 0;
+    const int count = slot ? ReadOr<std::int32_t>(slot + re5::off::kSlotCount, 0) : 0;
+    if (!slot || max <= 1 || count >= max) {
+        if (LevelLog("melee_reload_none")) RM_LOGI("approval: a melee kill, no gun in hand to reload (%s)", slot ? "it is full" : "none held");
+        return;
+    }
+    if (SafeStore<std::int32_t>(slot + re5::off::kSlotCount, max) && LevelLog("melee_reload")) {
+        RM_LOGI("approval: a melee kill reloads %04X %d -> %d of %d", ReadOr<std::uint32_t>(slot + re5::off::kSlotItemId, 0), count, max, max);
+    }
+}
+
 bool IsEliteUnit(std::uintptr_t unit);  // below
 bool OnlineArenaOwnsMatch();               // below
 
@@ -11342,6 +11368,7 @@ void ReportEnemyDeath(std::uintptr_t enemy, int maxHp, double now, const char* h
     if (!out.procs.empty()) QueueProcs(enemy, out.procs);
     RefillHeldGun(out.refill_fraction);
     RefillHeldRounds(out.refill_rounds);
+    ReloadHeldGunOnMelee(out.melee_reload);
     if (out.counted) {
         RM_LOGI("enemy %08X died (%s): counted, %d remain%s", static_cast<unsigned>(enemy), how, out.remaining,
                 hold.held ? " (a melee kill in a player's hold)" : kill.by_player ? " (by the special)" : "");
@@ -12529,7 +12556,9 @@ void SetWeaponRounds(std::uint32_t id, int rounds) {
 
 // Before the match ends for the next stage: remember every item and count. Between arenas too, for the run's resume
 // point there (S3: BetweenArenasResumeState).
+void ReturnWeaponsRuleForSeat(const char* why);  // a stop's weapons rule (below)
 void SnapshotInventory(const char* why = "stage change") {
+    ReturnWeaponsRuleForSeat("before the inventory's snapshot");
     g->transition.carry = ReadInventory();
     const auto grid = ReadGrid();
     for (std::size_t c = 0; c < grid.size(); ++c) {
@@ -12924,6 +12953,348 @@ void RestoreCarriedHp() {
     RM_LOGI("carried: health %d -> %d/%d", hp->hp, wanted, hp->max);
 }
 
+
+// ---- A "?" stop's weapons rule (Wesker's Test; weapons_rule.h, rm/stops.h StopArenaMods::weapons) -------------------------
+// The Next Improvements workshop, 2026-12-10: "Prove him wrong: guns put away for the next arena, knife and a flash grenade
+// every 15 s"; "Handguns only: no shotguns, rifles or magnums next arena". From the arena's start (once its inventory is laid
+// out) to its end, each player's grid keeps only what the rule allows: the rest is held (its cell, its rounds, the run's gun it
+// is) and laid back out at the end through the stage change's own layout (ApplyCarriedInventory: the gun made again with its
+// rounds, levels and unique's tag). Whatever comes in meanwhile (a perk's grenade, a chest's gun) is held as well. The knife's
+// rule hands out flash grenades on its clock (weaponsrule::FlashDue). Solo and split screen: Wesker's Test is left out of
+// online runs (rm::StopOnlineGap).
+struct WeaponsRuleSeat {
+    int generation = -1, arena = -1;  // the match and arena it holds for
+    std::vector<weaponsrule::HeldItem> held;
+    // What its layout could not take from the hands (out of the grid, ApplyCarriedInventory's kCellOutside): taken once they
+    // let go of it, else back in the grid with the rest at the arena's end.
+    std::vector<std::pair<std::uintptr_t, weaponsrule::HeldItem>> inHands;
+    weaponsrule::FlashClock clock;
+    int flashes = 0;  // flash grenades in the grid at the last tick (the HUD's card)
+    double tickAt = -1.0, scanAt = 0.0;
+    bool told = false;
+};
+std::array<WeaponsRuleSeat, 2> g_weaponsRule;
+WeaponsRuleSeat& SeatWeaponsRule() { return g_weaponsRule[g_adapterSeat == 1 ? 1 : 0]; }
+
+bool InventoryPending();  // TryBeginArena's wait (below)
+
+// Whether this player's weapons rule holds `item` until the arena's end (DriveGunLevelPerks: a held rocket launcher is not gone).
+bool WeaponsRuleHolds(std::uint32_t item) {
+    const WeaponsRuleSeat& st = SeatWeaponsRule();
+    return std::any_of(st.held.begin(), st.held.end(), [&](const weaponsrule::HeldItem& h) { return h.what.id == item; });
+}
+
+// Before a gun leaves the hands with the world running: the frame's shots wait for the physics step with the gun that fired
+// them (DropPausedShots: freed meanwhile, the step faults on it); dropped the way the step drops them after its pass.
+void DropOwnShots(std::uintptr_t player) {
+    if (!player) return;
+    const engine::QueuedShots shots = engine::ReadQueuedShots(player);
+    if (shots.fromOwner <= 0) return;
+    const bool dropped = engine::DropQueuedShots();
+    RM_LOGI("weapons rule: %d shot(s) of this frame (%d from player %d's guns) %s before the hands change", shots.count, shots.fromOwner,
+            g_adapterSeat + 1, dropped ? "dropped" : "NOT dropped");
+}
+
+weaponsrule::Item RuleItem(std::uint32_t id) {
+    weaponsrule::Item it;
+    it.id = id;
+    it.gun = id != re5::addr::kItemUnarmed && !IsKnifeItem(id) && !weaponsrule::IsThrown(id) &&
+             (IsWeaponItem(id) || WeaponForItem(id) != nullptr);
+    const rm::WeaponBaseDef* w = WeaponForItem(id);
+    it.handgun = w != nullptr && w->category == rm::WeaponCategory::Handgun;
+    return it;
+}
+
+// The grid as weapons_rule.h reads it (each cell's run gun as SnapshotInventory keeps it).
+weaponsrule::Grid RuleGrid(const std::array<GridCell, kGridCells>& grid) {
+    weaponsrule::Grid out{};
+    for (std::size_t c = 0; c < grid.size(); ++c) {
+        if (!grid[c].record) continue;
+        weaponsrule::Cell& cell = out[c];
+        cell.id = grid[c].id;
+        cell.count = grid[c].count;
+        cell.weapon = IsWeaponItem(grid[c].id) || WeaponForItem(grid[c].id) != nullptr;
+        cell.stack_max = cell.weapon ? 0 : ItemStackMax(grid[c].id);
+        cell.gun = WeaponForItem(grid[c].id) != nullptr ? RecordGunId(grid[c].record) : std::string();
+    }
+    return out;
+}
+
+std::string HeldText(const std::vector<weaponsrule::HeldItem>& held) {
+    std::string text;
+    for (const weaponsrule::HeldItem& h : held) {
+        char buf[64];
+        std::snprintf(buf, sizeof(buf), "%s%04X x%d (cell %d)", text.empty() ? "" : ", ", h.what.id, h.what.count, h.cell + 1);
+        text += buf;
+        if (!h.what.gun.empty()) text += " " + h.what.gun;
+    }
+    return text.empty() ? std::string("nothing") : text;
+}
+
+// This player's grid laid out as `want`, as after a stage change (ApplyCarriedInventory). False when it cannot now.
+bool LayOutGrid(const weaponsrule::Grid& want, const char* why) {
+    if (g->transition.pending || !engine::Caps().inventory || !engine::LocalPlayer()) return false;  // a stage change's own waits
+    DropOwnShots(engine::LocalPlayer());
+    RecordWeaponLevels();
+    g->transition.carry.clear();
+    for (std::size_t c = 0; c < want.size(); ++c) {
+        g->transition.cells[c] = want[c].id;
+        g->transition.counts[c] = want[c].id != 0 ? want[c].count : 0;
+        g->transition.guns[c] = want[c].id != 0 ? want[c].gun : std::string();
+    }
+    RM_LOGI("weapons rule: player %d's grid laid out again (%s)", g_adapterSeat + 1, why);
+    ApplyCarriedInventory();
+    return true;
+}
+
+// A record still there after a layout (never cleared while in the hands).
+bool RecordStays(std::uintptr_t record, std::uint32_t id) {
+    return ReadOr<std::uint8_t>(record + re5::off::kSlotValid, 0) == 1 && SlotItemId(record) == RecordItemId(id) &&
+           ReadOr<std::int32_t>(record + kSlotCell, -1) < kGridCells;
+}
+
+// Where the hands go when the rule takes their gun: a gun it allows, else the knife, else bare hands.
+int RuleHandsCell(weaponsrule::Rule rule) {
+    for (const GridCell& c : ReadGrid()) {
+        if (c.record && RuleItem(c.id).gun && !weaponsrule::Held(rule, RuleItem(c.id))) return ReadOr<std::int32_t>(c.record + kSlotCell, kCellKnife);
+    }
+    if (const auto player = engine::LocalPlayer()) {
+        const auto inv = player + re5::off::kPlayerInventory;
+        for (int i = 0; i < re5::off::kInventorySlots; ++i) {
+            const auto slot = inv + re5::off::kInventoryFirstSlot + i * re5::off::kInventorySlotSize;
+            if (ReadOr<std::uint8_t>(slot + re5::off::kSlotValid, 0) == 1 && ReadOr<std::int32_t>(slot + kSlotCell, -1) == kCellKnife) return kCellKnife;
+        }
+    }
+    return kCellUnarmed;
+}
+
+// What the rule does not allow out of this player's grid (and hands), held for the arena's end.
+void HoldForRule(WeaponsRuleSeat& st, weaponsrule::Rule rule, const std::string& title) {
+    const auto grid = ReadGrid();
+    weaponsrule::Grid want = RuleGrid(grid);
+    std::vector<std::pair<weaponsrule::HeldItem, std::uintptr_t>> taken;
+    for (int c = 0; c < kGridCells; ++c) {
+        weaponsrule::Cell& cell = want[static_cast<std::size_t>(c)];
+        if (cell.id == 0 || !weaponsrule::Held(rule, RuleItem(cell.id))) continue;
+        taken.push_back({weaponsrule::HeldItem{c, cell}, grid[static_cast<std::size_t>(c)].record});
+        cell = {};
+    }
+    // A gun a layout could not take from the hands is out of the grid (ApplyCarriedInventory's kCellOutside): the next try takes
+    // it. One of the rule's own is held; another (left there by the stage change's layout: it goes with this match) leaves the
+    // hands and is gone, as that layout meant.
+    const auto player = engine::LocalPlayer();
+    std::uintptr_t outside = 0;
+    if (const std::uintptr_t hands = EquippedGunSlot(); hands && player) {
+        const std::uint32_t id = SlotItemId(hands);
+        const int cell = ReadOr<std::int32_t>(hands + kSlotCell, -1);
+        if (cell == kCellOutside && weaponsrule::Held(rule, RuleItem(id))) outside = hands;
+    }
+    if (taken.empty() && !outside) return;
+    std::vector<weaponsrule::HeldItem> now;
+    if (!taken.empty()) {
+        if (!LayOutGrid(want, "the rule holds what it does not allow")) return;
+        for (const auto& [h, record] : taken) {
+            if (RecordStays(record, h.what.id)) {
+                RM_LOGW("weapons rule: player %d's %04X stayed in cell %d (the layout could not take it)", g_adapterSeat + 1, h.what.id, h.cell + 1);
+                continue;
+            }
+            if (ReadOr<std::uint8_t>(record + re5::off::kSlotValid, 0) == 1 && SlotItemId(record) == RecordItemId(h.what.id) &&
+                ReadOr<std::int32_t>(record + re5::off::kSlotEquipped, 0) == 1) {
+                RM_LOGW("weapons rule: player %d's %04X is still in the hands, out of the grid until they let go of it", g_adapterSeat + 1,
+                        h.what.id);
+                if (std::none_of(st.inHands.begin(), st.inHands.end(), [&](const auto& e) { return e.first == record; })) {
+                    st.inHands.push_back({record, h});
+                }
+                continue;
+            }
+            now.push_back(h);
+        }
+    }
+    if (outside) {
+        const std::uint32_t id = SlotItemId(outside);
+        const auto mine = std::find_if(st.inHands.begin(), st.inHands.end(), [&](const auto& e) { return e.first == outside; });
+        DropOwnShots(player);
+        if (TakeOutOfHand(player, outside, RuleHandsCell(rule))) {
+            if (mine != st.inHands.end()) {
+                weaponsrule::HeldItem h = mine->second;
+                h.what.count = ReadOr<std::int32_t>(outside + re5::off::kSlotCount, h.what.count);
+                st.inHands.erase(mine);
+                RecordWeaponLevels();
+                ClearSlot(outside);
+                SyncHandCell();
+                now.push_back(h);
+                RM_LOGI("weapons rule: player %d's hands let go of %04X; held", g_adapterSeat + 1, id);
+            } else {
+                ClearSlot(outside);
+                SyncHandCell();
+                RM_LOGI("weapons rule: player %d's hands let go of %04X, left out of the grid by the stage change: gone with this match",
+                        g_adapterSeat + 1, id);
+            }
+        }
+    }
+    if (now.empty()) return;
+    RM_LOGI("weapons rule: %s, player %d: held until arena %d's end: %s", title.c_str(), g_adapterSeat + 1, st.arena, HeldText(now).c_str());
+    st.held.insert(st.held.end(), now.begin(), now.end());
+    if (!st.told) {
+        st.told = true;
+        g->toasts.Push(rule == weaponsrule::Rule::Knife ? std::string("Wesker keeps your guns until the clear")
+                                                        : std::string("Handguns only until the clear"));
+    }
+}
+
+// The held items back in this player's grid (`why`: the arena's end, its match gone). With no match or run to put them in,
+// they go with it (a run resumes between arenas, from before the rule's arena).
+void ReturnHeldForRule(WeaponsRuleSeat& st, const char* why) {
+    if (st.held.empty() && st.inHands.empty()) return;
+    std::vector<weaponsrule::HeldItem> held = std::move(st.held);
+    const std::vector<std::pair<std::uintptr_t, weaponsrule::HeldItem>> inHands = std::move(st.inHands);
+    st.held.clear();
+    st.inHands.clear();
+    // One still in the hands, out of the grid: back to a cell with the rest (PlanGrid moves its record there, none is made).
+    for (const auto& [record, h] : inHands) {
+        if (ReadOr<std::uint8_t>(record + re5::off::kSlotValid, 0) != 1 || SlotItemId(record) != RecordItemId(h.what.id) ||
+            ReadOr<std::int32_t>(record + kSlotCell, -1) != kCellOutside) {
+            continue;
+        }
+        weaponsrule::HeldItem back = h;
+        back.what.count = ReadOr<std::int32_t>(record + re5::off::kSlotCount, h.what.count);
+        held.push_back(back);
+    }
+    if (held.empty()) return;
+    const std::string text = HeldText(held);
+    if (!g->run->HasActiveRun() || !g->match.inMatch || !engine::LocalPlayer() || !engine::Caps().inventory) {
+        RM_LOGI("weapons rule: player %d's held items go with the %s (%s): %s", g_adapterSeat + 1, g->run->HasActiveRun() ? "match" : "run",
+                why, text.c_str());
+        return;
+    }
+    const weaponsrule::Return plan = weaponsrule::PlanReturn(RuleGrid(ReadGrid()), held);
+    if (!LayOutGrid(plan.grid, "the held items back")) {
+        for (const weaponsrule::HeldItem& h : held) KeepInRunStash(h.what.id, std::max(0, h.what.count), "held by a weapons rule (no layout now)");
+        RM_LOGW("weapons rule: player %d's held items to the run's storage, the grid could not be laid out (%s): %s", g_adapterSeat + 1, why,
+                text.c_str());
+        return;
+    }
+    for (const weaponsrule::Cell& c : plan.storage) KeepInRunStash(c.id, std::max(0, c.count), "no room when a weapons rule gave it back");
+    RM_LOGI("weapons rule: player %d's held items back (%s): %s; %zu to the run's storage", g_adapterSeat + 1, why, text.c_str(),
+            plan.storage.size());
+    if (g_adapterSeat == 0) g->toasts.Push("Your guns are back");
+}
+
+// Every player's held items back now (the arena's end: DriveArena, before its screens).
+void ReturnWeaponsRuleNow(const char* why) {
+    if (std::all_of(g_weaponsRule.begin(), g_weaponsRule.end(), [](const WeaponsRuleSeat& s) { return s.held.empty() && s.inHands.empty(); })) {
+        return;
+    }
+    if (ItemScreenOpen()) return;  // the grid never changes under the item screen: DriveWeaponsRule gives them back once it closes
+    ForEachSeatTurn([&] { ReturnHeldForRule(SeatWeaponsRule(), why); });
+}
+
+int FlashGrenadesHeld() {
+    int n = 0;
+    for (const GridCell& c : ReadGrid()) {
+        if (c.record && c.id == weaponsrule::kFlashGrenade) n += std::max(0, c.count);
+    }
+    return n;
+}
+
+// Each tick: the rule's arena holds what it does not allow (a scan four times a second) and hands out its flash grenades;
+// once it is over the held items come back.
+void DriveWeaponsRule(double now) {
+    rm::RunController& run = *g->run;
+    if (InRogueOnlineMatch()) return;
+    const rm::StopArenaMods* mods = run.HasActiveRun() ? run.ArenaStopMods() : nullptr;
+    const weaponsrule::Rule rule = mods != nullptr ? weaponsrule::Parse(mods->weapons) : weaponsrule::Rule::None;
+    if (rule == weaponsrule::Rule::None) {
+        ReturnWeaponsRuleNow("the arena is over");
+        for (WeaponsRuleSeat& s : g_weaponsRule) {
+            if (s.held.empty() && s.inHands.empty()) s = {};
+        }
+        return;
+    }
+    const int arena = run.state().arena_index;
+    const rm::StopDef* stop = g->content->stops().Find(mods->rule_stop);
+    const std::string title = stop != nullptr ? stop->title : std::string("The rule");
+    ForEachSeatTurn([&] {
+        WeaponsRuleSeat& st = SeatWeaponsRule();
+        if (ItemScreenOpen()) return;  // the grid never changes under the item screen (the world runs on: the clock waits)
+        const bool same = st.arena == arena && st.generation == g->matchGeneration;
+        if (!same && (!st.held.empty() || !st.inHands.empty())) ReturnHeldForRule(st, "another arena");
+        if (!g->match.inMatch || !engine::LocalPlayer() || InventoryPending() || g->transition.pending || RunInItemBox()) return;
+        if (!same) {
+            st = {};
+            st.arena = arena;
+            st.generation = g->matchGeneration;
+            st.tickAt = now;
+            RM_LOGI("weapons rule: %s on arena %d, player %d: %s%s", title.c_str(), arena, g_adapterSeat + 1, mods->weapons.c_str(),
+                    mods->flash_every > 0.0 ? (", a flash grenade every " + std::to_string(static_cast<int>(mods->flash_every)) + " s up to " +
+                                               std::to_string(mods->flash_most)).c_str()
+                                            : "");
+        }
+        const double dt = GamePaused() ? 0.0 : std::clamp(now - st.tickAt, 0.0, 0.5);
+        st.tickAt = now;
+        if (now >= st.scanAt) {
+            st.scanAt = now + 0.25;
+            HoldForRule(st, rule, title);
+        }
+        if (mods->flash_every > 0.0 && mods->flash_most > 0) {
+            st.flashes = FlashGrenadesHeld();
+            if (weaponsrule::FlashDue(st.clock, dt, st.flashes, mods->flash_every, mods->flash_most)) {
+                const int given = GiveItem("weapons_rule", weaponsrule::kFlashGrenade, 1);
+                RM_LOGI("weapons rule: a flash grenade for player %d: %s (%d held before)", g_adapterSeat + 1, given > 0 ? "given" : "no room",
+                        st.flashes);
+                st.flashes += std::max(0, given);
+            }
+        }
+    });
+}
+
+// The rule's card on the HUD for each player (weaponsrule::Live): split screen's halves each their own clock.
+std::array<std::optional<contract::Card>, 2> WeaponsRuleCards(const rm::RunController& run) {
+    std::array<std::optional<contract::Card>, 2> cards;
+    const rm::StopArenaMods* mods = run.ArenaStopMods();
+    const weaponsrule::Rule rule = mods != nullptr ? weaponsrule::Parse(mods->weapons) : weaponsrule::Rule::None;
+    if (rule == weaponsrule::Rule::None) return cards;
+    weaponsrule::Terms t;
+    t.rule = rule;
+    const rm::StopDef* stop = g->content->stops().Find(mods->rule_stop);
+    t.title = stop != nullptr ? stop->title : std::string();
+    t.naira = mods->clear_naira;
+    const rm::PerkDef* perk = mods->clear_perk.empty() ? nullptr : g->content->FindPerk(mods->clear_perk);
+    t.perk = perk != nullptr ? perk->name : std::string();
+    t.flash_every = mods->flash_every;
+    t.flash_most = mods->flash_most;
+    for (std::size_t seat = 0; seat < cards.size(); ++seat) {
+        if (seat > 0 && run.SeatCount() < 2) break;
+        const WeaponsRuleSeat& st = g_weaponsRule[seat];
+        cards[seat] = weaponsrule::Live(t, st.clock, st.flashes);
+    }
+    return cards;
+}
+
+// The rule on the stage's end (weaponsrule::Settle): PASSED and what it paid, or FAILED (an arena ended early).
+void AddRuleLine(nativemenu::StageClear& sc, const rm::ArenaResult& r) {
+    const weaponsrule::Rule rule = weaponsrule::Parse(r.rule);
+    if (rule == weaponsrule::Rule::None) return;
+    weaponsrule::Terms t;
+    t.rule = rule;
+    const rm::StopDef* stop = g->content->stops().Find(r.rule_stop);
+    t.title = stop != nullptr ? stop->title : std::string();
+    t.naira = r.rule_naira;
+    const rm::PerkDef* perk = r.rule_perk.empty() ? nullptr : g->content->FindPerk(r.rule_perk);
+    t.perk = perk != nullptr ? perk->name : std::string();
+    const weaponsrule::End e = weaponsrule::Settle(t, r.rule_done);
+    sc.did.push_back(weaponsrule::ClearLine(e));
+    static std::uint32_t logged = 0;
+    if (logged != sc.id) {
+        logged = sc.id;
+        RM_LOGI("weapons rule: %s at the stage's end, arena %d: %s (%s; Naira %lld, perk %s)", t.title.c_str(), r.arena,
+                e.done ? "passed" : "failed", r.rule.c_str(), static_cast<long long>(r.rule_naira), r.rule_perk.empty() ? "none" : r.rule_perk.c_str());
+        g->toasts.Push(Plain(e.toast));
+    }
+}
+
+// SnapshotInventory's (between arenas): anything still held goes back first.
+void ReturnWeaponsRuleForSeat(const char* why) { ReturnHeldForRule(SeatWeaponsRule(), why); }
 
 // Route chosen: end this match through the game's own time-up, accept its results screen
 // behind the fader and let the title-flow script restart the match on another stage.
@@ -16957,6 +17328,7 @@ void DriveArena(double now) {
                     result->cut ? " (ended early: no pay)" : "", world::BlockedDrops());
             g->toasts.Push(e.toast);
         }
+        if (result.ok()) ReturnWeaponsRuleNow("the arena's end");  // a stop's weapons rule: its held guns back
         if (cut) {
             RM_LOGI("arena %d: ended from the RUN card (END THIS ARENA), %d enemies left standing%s", cutArena, standing,
                     result.ok() ? "" : ": it could not end");
@@ -18726,6 +19098,8 @@ struct PanelReading {
     // screen (left out of online runs).
     std::optional<roundbet::Terms> bet;
     int betRounds = 0;
+    // A stop's weapons rule on this arena (Wesker's Test, weapons_rule.h): each player's card (its flash clock is theirs).
+    std::array<std::optional<contract::Card>, 2> ruleCards;
 };
 
 // A stop's contract while its arena runs (contract_card.h; bug report 2026-12-11, "Betting Event has no follow up"): what it
@@ -18907,6 +19281,7 @@ std::optional<PanelReading> ReadPanel(double now) {
             data.bet = roundbet::From(*stopMods);
             data.betRounds = std::max(0, arena.rounds_kept);
         }
+        data.ruleCards = WeaponsRuleCards(run);
         for (int i = 0; i < (data.split ? 2 : 1); ++i) {
             rm::SeatScope own(run, i);
             const auto& status = run.state().seat_status;
@@ -24099,7 +24474,8 @@ void DriveGunLevelPerks(double now) {
     const auto owned = run.RestockWeaponItems();
     if (std::find(owned.begin(), owned.end(), item) == owned.end()) return;
     const int perArena = 1 + rocket.steps / every;
-    if (g_inventoryBridge.HoldsHere(item).value_or(true)) {
+    if (g_inventoryBridge.HoldsHere(item).value_or(true) || WeaponsRuleHolds(static_cast<std::uint32_t>(item))) {
+        // Held by a stop's weapons rule until the clear: not gone either (Wesker's Test).
         s.rocketSeen = true;
         s.rocketGoneSince = -1.0;
         return;
@@ -33131,6 +33507,7 @@ private:
         if (!outcome.procs.empty()) QueueProcs(r.enemy, outcome.procs);
         RefillHeldGun(outcome.refill_fraction);
         RefillHeldRounds(outcome.refill_rounds);
+        ReloadHeldGunOnMelee(outcome.melee_reload);
         if (outcome.counted) {
             RM_LOGI("kill counted: +%lld supplies, %d remaining%s", static_cast<long long>(outcome.supplies_awarded),
                     outcome.remaining, kill.was_melee.value_or(false) ? " (melee)" : "");
@@ -33629,6 +34006,7 @@ private:
         { ProfileScope p("tick:DriveOnlineDrops"); DriveOnlineDrops(); }
         { ProfileScope p("tick:DriveFallenPartnerCamera"); DriveFallenPartnerCamera(); }
         { ProfileScope p("tick:DriveStops"); DriveStops(now); }
+        { ProfileScope p("tick:DriveWeaponsRule"); DriveWeaponsRule(now); }
         { ProfileScope p("tick:DriveMissions"); DriveMissions(now); }
         { ProfileScope p("tick:DriveBonusTime"); DriveBonusTime(now); }
         { ProfileScope p("tick:SampleHitStates"); SampleHitStates(now); }

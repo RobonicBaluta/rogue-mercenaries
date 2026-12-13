@@ -313,9 +313,12 @@ struct ContractMoments {
     double changedAt = -100.0;
 } g_contractMoments;
 
-void DrawContractCard(const HudCanvas& c, const hudlayout::Contract& m, const PanelReading& s, double now) {
-    if (!s.contract) return;
-    const contract::Card card = contract::Live(*s.contract, s.contractMelee, s.contractHits);
+// A stop's weapons rule (Wesker's Test, weapons_rule.h) on the same card: its name, the rule and its prize, the next flash
+// grenade's clock (`seat`: whose, split screen's halves).
+void DrawContractCard(const HudCanvas& c, const hudlayout::Contract& m, const PanelReading& s, double now, int seat = 0) {
+    const auto& rule = s.ruleCards[static_cast<std::size_t>(std::clamp(seat, 0, 1))];
+    if (!s.contract && !rule) return;
+    const contract::Card card = s.contract ? contract::Live(*s.contract, s.contractMelee, s.contractHits) : *rule;
     ContractMoments& mo = g_contractMoments;
     if (mo.generation != g_panel.generation || mo.arena != g_panel.arena || mo.epoch != g_panel.epoch) {
         mo = {};
@@ -340,7 +343,7 @@ void DrawContractCard(const HudCanvas& c, const hudlayout::Contract& m, const Pa
         p.Slab(0.0f, 0.0f, w, h, flash > 0.0f ? HudFade(tone, 0.3f + 0.6f * flash) : kHudSlab, 6.0f);
         p.Fill(6.0f, 0.0f, w, 3.0f, tone);
         // CONTRACT, and what it pays at the right.
-        p.Text(p.value, 11.0f, 10.0f, 6.0f, kHudGold, "CONTRACT", 1.0f, false);
+        p.Text(p.value, 11.0f, 10.0f, 6.0f, kHudGold, card.head.c_str(), 1.0f, false);
         if (!card.pay.empty()) {
             const float pw = HudPen::W(p.value, 11.0f, card.pay.c_str());
             p.Text(p.value, 11.0f, w - 12.0f - pw, 6.0f, kHudAccent, card.pay.c_str(), 1.0f, false);
@@ -364,7 +367,7 @@ void DrawContractCard(const HudCanvas& c, const hudlayout::Contract& m, const Pa
 // Split screen's contract card: in each player's half under the Bonus Time card's place (DrawSplitBonusCard), both players'
 // melee kills and hits counting (the run's own count). Never online: The Bounty Board is left out of online runs.
 void DrawSplitContract(const PanelReading& s, double now) {
-    if (!s.contract) return;
+    if (!s.contract && !s.ruleCards[0] && !s.ruleCards[1]) return;
     HudCanvas c;
     if (!HudCanvasNow(c)) return;
     for (int half = 0; half < 2; ++half) {
@@ -372,7 +375,7 @@ void DrawSplitContract(const PanelReading& s, double now) {
         m.anchor = hudlayout::Anchor::TopLeft;
         m.x = 24.0f;
         m.y = half == 0 ? 102.0f : 462.0f;
-        DrawContractCard(c, m, s, now);
+        DrawContractCard(c, m, s, now, half);
     }
 }
 

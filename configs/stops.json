@@ -1,5 +1,5 @@
 {
-  "_comment": "The \"?\" stops (rm/stops.h; research/run-stops-design.md, the user's Run Events Workshop answers of 2026-12-02). A stop takes an arena's place in its layer: about one in four layers has one (layer_chance, never two in a row: min_gap), never the first layer or a boss's. Each stop is three choices: label, odds in words with a chance (win at chance, else lose), cost_naira paid on choosing, needs_item a game item handed over; win/lose/fight_win outcomes: naira, credits, heal and hurt (fractions of max health), items ([game item, count]), ammo_all, ammo_in_hand, perk (a run-only perk's id or random with perk_rarity), perk_offer (a pick of that many run-only perks), curse (an id or random, from curses), reward (a pick of at least a rarity, or bump), next_reward_choices, gun (a rarity or shop+1), gun_element, named_gun, refine, element_pick, reroll_tokens, remember (a flag a boss's gift reads), loan (Irving's Loan: the outcome's naira lent, due back after arenas cleared, taken by the shop after the last of them; unpaid, every Naira goes and the lender's men break into the next break_ins arenas: lender, paid, unpaid and coming lines), next (the next arena: enemy_mult, kill_naira_mult, reward_mult, break_in_start, easier, partner, supply_drop, a contract, no_drops (ammo, herbs) with round_pay (Naira a round kept at its clear), or a fight on the stop's own map: ambush with time_limit, champion). Game items: 262 hand grenade, 263 incendiary, 772 first aid spray, 773 green herb, 774 red herb, 777 mixed herb. Labels use letters, digits and , . - only (the game's menu font).",
+  "_comment": "The \"?\" stops (rm/stops.h; research/run-stops-design.md, the user's Run Events Workshop answers of 2026-12-02). A stop takes an arena's place in its layer: about one in four layers has one (layer_chance, never two in a row: min_gap), never the first layer or a boss's. Each stop is three choices: label, odds in words with a chance (win at chance, else lose), cost_naira paid on choosing, needs_item a game item handed over; win/lose/fight_win outcomes: naira, credits, heal and hurt (fractions of max health), items ([game item, count]), ammo_all, ammo_in_hand, perk (a run-only perk's id or random with perk_rarity), perk_offer (a pick of that many run-only perks), curse (an id or random, from curses), reward (a pick of at least a rarity, or bump), next_reward_choices, gun (a rarity or shop+1), gun_element, named_gun, refine, element_pick, reroll_tokens, remember (a flag a boss's gift reads), loan (Irving's Loan: the outcome's naira lent, due back after arenas cleared, taken by the shop after the last of them; unpaid, every Naira goes and the lender's men break into the next break_ins arenas: lender, paid, unpaid and coming lines), next (the next arena: enemy_mult, kill_naira_mult, reward_mult, break_in_start, easier, partner, supply_drop, a contract, no_drops (ammo, herbs) with round_pay (Naira a round kept at its clear), or a fight on the stop's own map: ambush with time_limit, champion; or a weapons rule: weapons knife or handguns, flash_every and flash_most, clear_naira and clear_perk paid at its clear). A stop's map is the picture behind its scene (a stage key). Game items: 262 hand grenade, 263 incendiary, 772 first aid spray, 773 green herb, 774 red herb, 777 mixed herb. Labels use letters, digits and , . - only (the game's menu font).",
   "schema_version": 1,
   "enabled": true,
   "layer_chance": 0.25,
@@ -213,6 +213,19 @@
          "win": {"next": {"no_drops": ["ammo", "herbs"], "round_pay": 100},
                  "text": "No ammo and no herbs drop in the next arena. Every round still in your guns and your bag at the end pays 100 Naira."}},
         {"label": "Not today", "win": {"text": "You walk on. Suit yourself, he says."}}
+      ]
+    },
+    {
+      "id": "wesker", "kind": "TEST", "title": "Wesker's Test", "map": 6,
+      "scene": "Wesker on the radio. Guns are a crutch, he says. Show me what you are without them.",
+      "choices": [
+        {"label": "Prove him wrong - knife and flash grenades only",
+         "win": {"next": {"weapons": "knife", "flash_every": 15, "flash_most": 5, "clear_perk": "stop_weskers_approval"},
+                 "text": "Your guns wait out the next arena. The knife, and a flash grenade every 15 seconds. Clear it and Wesker approves: a melee kill will reload the gun in your hands."}},
+        {"label": "Handguns only - 8,000 Naira",
+         "win": {"next": {"weapons": "handguns", "clear_naira": 8000},
+                 "text": "Next arena, handguns only. Your other guns come back when it is cleared, with 8,000 Naira."}},
+        {"label": "Hang up", "win": {"text": "You hang up on him."}}
       ]
     }
   ]

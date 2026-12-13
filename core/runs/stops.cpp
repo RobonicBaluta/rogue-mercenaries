@@ -120,6 +120,7 @@ bool PerkWorksOnline(const PerkDef& perk) {
             case EffectKind::SuppliesPerDamage:  // ... or in Naira
             case EffectKind::BreakInEachArena:   // online runs have no break-ins (RunControllerOptions::break_ins)
             case EffectKind::SupplyCratesEverywhere:  // supply crates are solo and split screen (supply_crates.h)
+            case EffectKind::ReloadOnMeleeKill:  // a melee kill is told apart online only for Krauser's arm
             case EffectKind::ItemOnKill:         // items mid-arena reach no player online
             case EffectKind::ItemOnArenaClear:
             case EffectKind::ItemOnRunStart:
@@ -143,6 +144,11 @@ std::string OutcomeOnlineGap(const Content& content, const StopsConfig& config, 
     if (o.next.contract == "melee") return "a melee kill is told apart online only for Krauser's arm, so its contract could hardly be done";
     if (o.next.no_ammo_drops || o.next.no_herb_drops || o.next.round_pay > 0)
         return "the host makes an online arena's drops and each PC its own rounds: the bet's drops and its count are not wired online";
+    if (!o.next.weapons.empty()) return "the guns held for an arena are the solo adapter's (" + o.next.weapons + " only)";
+    if (!o.next.clear_perk.empty()) {
+        const PerkDef* p = content.FindPerk(o.next.clear_perk);
+        if (p == nullptr || !PerkWorksOnline(*p)) return "the perk " + (p ? p->name : o.next.clear_perk) + " only works in a solo run";
+    }
     if (o.next_reward_choices > kOnlineRewardChoices || o.reward_choices > kOnlineRewardChoices)
         return "the online reward screen shows three choices at most";
     if (!o.perk.empty() && o.perk != "random") {
@@ -152,12 +158,12 @@ std::string OutcomeOnlineGap(const Content& content, const StopsConfig& config, 
     if (o.perk == "random") {
         const auto floor = ParseRarity(o.perk_rarity).value_or(Rarity::Common);
         const bool any = std::any_of(content.perks().begin(), content.perks().end(), [&](const PerkDef& p) {
-            return p.run_only && RarityIndex(p.rarity) >= RarityIndex(floor) && PerkWorksOnline(p);
+            return p.run_only && !p.stop_prize && RarityIndex(p.rarity) >= RarityIndex(floor) && PerkWorksOnline(p);
         });
         if (!any) return "no run-only perk of that rarity works online";
     }
     if (o.perk_offer > 0 && std::none_of(content.perks().begin(), content.perks().end(),
-                                         [](const PerkDef& p) { return p.run_only && PerkWorksOnline(p); }))
+                                         [](const PerkDef& p) { return p.run_only && !p.stop_prize && PerkWorksOnline(p); }))
         return "no run-only perk works online";
     if (!o.curse.empty() && o.curse != "random") {
         const PerkDef* c = content.FindPerk(o.curse);

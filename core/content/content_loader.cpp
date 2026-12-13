@@ -370,7 +370,8 @@ std::vector<ParamRule> EffectRules(EffectKind kind, ConditionKind cond) {
         case EffectKind::InfiniteAmmo:
         case EffectKind::BreakInEachArena:
         case EffectKind::NoCrits:
-        case EffectKind::SupplyCratesEverywhere: break;
+        case EffectKind::SupplyCratesEverywhere:
+        case EffectKind::ReloadOnMeleeKill: break;
     }
     switch (cond) {
         case ConditionKind::TargetHpBelow:
@@ -421,7 +422,7 @@ bool ParseEffect(const Diag& d, const json& obj, EffectDef& effect) {
                   "outgoing_damage_mult, incoming_damage_mult, crit, heal_on_kill, supplies_on_kill, "
                   "supplies_on_arena_clear, cheat_death, item_on_kill, item_on_arena_clear, item_on_start, "
                   "supplies_kill_mult, max_health_mult, infinite_ammo, self_damage_per_shot, supplies_per_damage, "
-                  "break_in_each_arena, no_crits, shop_discount, supply_crates_everywhere")) {
+                  "break_in_each_arena, no_crits, shop_discount, supply_crates_everywhere, reload_on_melee_kill")) {
         return false;
     }
 
@@ -576,8 +577,10 @@ void ParsePerks(const Diag& file, const json& doc, std::vector<PerkDef>& out) {
         d = file.Sub(": perk " + Q(p.id));
         CheckKeys(d, e, {"id", "name", "description", "category", "rarity", "tags", "max_stacks",
                          "exclusive_with", "characters", "unlock_cost_credits",
-                         "requires_capabilities", "enabled", "effects", "icon", "build", "run_only", "skin_effects"});
+                         "requires_capabilities", "enabled", "effects", "icon", "build", "run_only", "stop_prize", "skin_effects"});
         GetBool(d, e, "run_only", p.run_only, false);
+        GetBool(d, e, "stop_prize", p.stop_prize, false);
+        if (p.stop_prize && !p.run_only) d.Error("field 'stop_prize' goes with 'run_only' (a stop's own prize)");
         GetString(d, e, "name", p.name, true);
         if (GetString(d, e, "icon", p.icon, false) && !IsValidId(p.icon)) {
             d.Error("field 'icon' " + Q(p.icon) + " must use only a-z, 0-9 and '_'");
@@ -2120,7 +2123,7 @@ bool ReadItemPairs(const Diag& d, const json& obj, std::string_view key, std::ve
 void ParseStopMods(const Diag& d, const json& obj, StopArenaMods& m) {
     CheckKeys(d, obj, {"enemy_mult", "kill_naira_mult", "reward_mult", "break_in_start", "easier", "partner", "supply_drop", "contract",
                        "contract_target", "contract_naira", "contract_reward", "fight", "time_limit", "swarm_class", "swarm_alive",
-                       "map", "no_drops", "round_pay"});
+                       "map", "no_drops", "round_pay", "weapons", "flash_every", "flash_most", "clear_naira", "clear_perk"});
     if (GetNumber(d, obj, "enemy_mult", m.enemy_mult, false)) CheckRange(d, "enemy_mult", m.enemy_mult, 0.25, 4.0, false);
     if (GetNumber(d, obj, "kill_naira_mult", m.kill_naira_mult, false)) CheckRange(d, "kill_naira_mult", m.kill_naira_mult, 0.0, 10.0, false);
     if (GetNumber(d, obj, "reward_mult", m.reward_mult, false)) CheckRange(d, "reward_mult", m.reward_mult, 0.5, 5.0, false);
@@ -2164,6 +2167,20 @@ void ParseStopMods(const Diag& d, const json& obj, StopArenaMods& m) {
     if ((m.no_ammo_drops || m.no_herb_drops || m.round_pay > 0) && !m.fight.empty()) {
         d.Error("'no_drops' and 'round_pay' are for the next arena, not a stop's own fight");
     }
+    // An arena's weapons (Wesker's Test): the knife and flash grenades only, or handguns only; its flash grenades; its prize.
+    if (GetString(d, obj, "weapons", m.weapons, false) && m.weapons != "knife" && m.weapons != "handguns") {
+        d.Error("field 'weapons' must be 'knife' or 'handguns'");
+    }
+    if (GetNumber(d, obj, "flash_every", m.flash_every, false)) CheckRange(d, "flash_every", m.flash_every, 5.0, 120.0, false);
+    GetIntRange(d, obj, "flash_most", m.flash_most, false, 1, 9);
+    if (GetInt(d, obj, "clear_naira", m.clear_naira, false) && (m.clear_naira < 0 || m.clear_naira > 1000000)) {
+        d.Error("field 'clear_naira' must be 0 to 1000000");
+    }
+    GetString(d, obj, "clear_perk", m.clear_perk, false);
+    if ((m.flash_every > 0.0) != (m.flash_most > 0)) d.Error("'flash_every' and 'flash_most' go together");
+    if (m.flash_every > 0.0 && m.weapons.empty()) d.Error("'flash_every' goes with 'weapons' (the arena's flash grenades)");
+    if (m.RulePays() && m.weapons.empty()) d.Error("'clear_naira' and 'clear_perk' go with 'weapons' (what its clear pays)");
+    if (!m.weapons.empty() && !m.fight.empty()) d.Error("'weapons' is for the next arena, not a stop's own fight");
 }
 
 void ParseStopOutcome(const Diag& d, const json& obj, StopOutcome& o) {
@@ -2325,13 +2342,14 @@ void ParseStops(const Diag& file, const json& doc, StopsConfig& out) {
         StopDef s;
         if (!ReadId(file, e, s.id)) continue;
         const Diag d = file.Sub(": stop " + Q(s.id));
-        CheckKeys(d, e, {"id", "kind", "title", "scene", "weight", "after_bosses", "arenas_after", "choices"});
+        CheckKeys(d, e, {"id", "kind", "title", "scene", "weight", "after_bosses", "arenas_after", "map", "choices"});
         GetString(d, e, "kind", s.kind, true);
         GetString(d, e, "title", s.title, true);
         GetString(d, e, "scene", s.scene, true);
         if (GetNumber(d, e, "weight", s.weight, false)) CheckRange(d, "weight", s.weight, 0.0, 100.0, true);
         GetIntRange(d, e, "after_bosses", s.after_bosses, false, 0, 3);
         GetIntRange(d, e, "arenas_after", s.arenas_after, false, 0, 12);
+        GetIntRange(d, e, "map", s.map, false, 0, 100000);
         const json* choices = Get(e, "choices");
         if (choices == nullptr || !choices->is_array() || choices->empty() || choices->size() > 3) {
             d.Error("field 'choices' must list one to three choices");
@@ -4125,10 +4143,14 @@ private:
             };
             for (const std::string& id : c.stops_.curses) perkOk(stops_d.Sub(": curses"), id, true);
             for (const StopDef& s : c.stops_.stops) {
+                if (s.map >= 0 && c.FindMapByStage(s.map) == nullptr) {
+                    stops_d.Sub(": stop " + Q(s.id)).Error("its picture names unknown map (stage " + std::to_string(s.map) + ")");
+                }
                 for (std::size_t i = 0; i < s.choices.size(); ++i) {
                     const Diag d = stops_d.Sub(": stop " + Q(s.id) + ": choice " + std::to_string(i + 1));
                     for (const StopOutcome* o : {&s.choices[i].win, &s.choices[i].lose, &s.choices[i].fight_win}) {
                         perkOk(d, o->perk, false);
+                        perkOk(d.Sub(".next.clear_perk"), o->next.clear_perk, false);
                         perkOk(d, o->curse, true);
                         if (o->curse == "random" && c.stops_.curses.empty()) d.Error("a random curse needs stops.json's 'curses'");
                         // A fight on a named map: a map of maps.json; a swarm's class in that map's own roster (it loads with

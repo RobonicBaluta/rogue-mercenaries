@@ -262,6 +262,7 @@ if(RM_BUILD_TESTS)
         tests/test_stage_clear.cpp
         tests/test_contract_card.cpp
         tests/test_round_bet.cpp
+        tests/test_weskers_test.cpp
         tests/test_run_end.cpp
         tests/test_stops.cpp
         tests/test_missions.cpp

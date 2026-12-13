@@ -831,9 +831,15 @@ stop_perks = [
     # perk you can find that makes it work in every arena"; "it should be rare").
     perk('stop_supply_line', 'Supply Line', 'Run dry in any arena and a supply crate drops for you, as on a boss.', 'support',
          [{'kind': 'supply_crates_everywhere'}], rarity='rare', tags=['items']),
+    # Wesker's Test's prize (the Next Improvements workshop, 2026-12-10, "Prove him wrong": "a new run-only perk, Wesker's
+    # Approval (a melee kill reloads the gun in your hands)"): only his test gives it (stop_prize), never a random one.
+    perk('stop_weskers_approval', "Wesker's Approval", 'A melee kill reloads the gun in your hands, free.', 'support',
+         [{'kind': 'reload_on_melee_kill'}], rarity='epic', tags=['ammo']),
 ]
 for sp in stop_perks:
     sp['run_only'] = True
+    if sp['id'] == 'stop_weskers_approval':
+        sp['stop_prize'] = True
 perks += stop_perks
 
 # Icons the menus show next to each listed perk (configs/icons/<icon>.png, drawn by scripts/make_icons.py).
@@ -860,7 +866,7 @@ ICONS = {
     'sherry_regeneration': 'heal', 'sherry_g_virus': 'syringe', 'sherry_dso_agent': 'crosshair', 'sherry_stun_rod': 'bolt',
     'stop_blood_money': 'supplies', 'stop_last_breath': 'second_wind', 'stop_clean_hands': 'supplies', 'stop_hot_streak': 'fire',
     'stop_thick_skin': 'shield', 'stop_brawler': 'fist', 'stop_executioner': 'skull', 'stop_uroboros_strain': 'syringe',
-    'stop_black_card': 'credits', 'stop_supply_line': 'ammo', 'curse_frailty': 'skull', 'curse_dull_blades': 'skull', 'curse_dull_shotgun': 'skull',
+    'stop_black_card': 'credits', 'stop_supply_line': 'ammo', 'stop_weskers_approval': 'shades', 'curse_frailty': 'skull', 'curse_dull_blades': 'skull', 'curse_dull_shotgun': 'skull',
     'curse_dull_smg': 'skull', 'curse_dull_rifle': 'skull', 'curse_dull_magnum': 'skull', 'curse_empty_pockets': 'skull',
     'curse_marked': 'skull', 'curse_shaky_hands': 'skull',
 }

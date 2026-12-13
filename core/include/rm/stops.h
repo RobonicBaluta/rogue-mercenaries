@@ -51,6 +51,17 @@ struct StopArenaMods {
     // An unpaid loan's collectors (StopLoan): the lender whose men break into this arena (its notice at the start). Set by
     // ChooseRoute with the break-in on its node, never by a choice.
     std::string collectors;
+    // The arena's weapons (Wesker's Test, the Next Improvements workshop, 2026-12-10: "Prove him wrong: guns put away for the
+    // next arena, knife and a flash grenade every 15 s"; "Handguns only: no shotguns, rifles or magnums next arena"): "knife"
+    // the knife and flash grenades only, "handguns" no gun but handguns. The adapter holds the rest from the arena's start and
+    // gives them back at its end, rounds and levels as they were. Empty: every weapon.
+    std::string weapons;
+    double flash_every = 0.0;  // a flash grenade every this many seconds of the arena (the first at its start)
+    int flash_most = 0;        // ... while fewer than this many are held (0: no flash grenades)
+    // What clearing the arena under its weapons pays (not one ended early from the RUN card): Naira, a run-only perk.
+    std::int64_t clear_naira = 0;
+    std::string clear_perk;
+    std::string rule_stop;  // the stop whose rule it is (its title on the arena's card and the stage's end)
 
     // The Quartermaster's Bet (the Next Improvements workshop, 2026-12-10: "No ammo drops next arena. Every round you keep
     // pays 40." and "Double or nothing: No ammo and no herbs. Every round pays 100."): what nothing drops in the arena (not
@@ -63,8 +74,10 @@ struct StopArenaMods {
     [[nodiscard]] bool Any() const {
         return enemy_mult != 1.0 || kill_naira_mult != 1.0 || reward_mult != 1.0 || break_in_start || easier || partner ||
                !supply_drop.empty() || !contract.empty() || !fight.empty() || !collectors.empty() || no_ammo_drops ||
-               no_herb_drops || round_pay > 0;
+               no_herb_drops || round_pay > 0 || !weapons.empty() || flash_every > 0.0 || clear_naira > 0 || !clear_perk.empty();
     }
+    /// The arena pays something for a clear under its weapons rule.
+    [[nodiscard]] bool RulePays() const { return clear_naira > 0 || !clear_perk.empty(); }
 };
 
 /// A loan (Irving's Loan; the Next Improvements workshop, 2026-12-10: "Irving lends Naira now and wants it back three arenas
@@ -141,6 +154,9 @@ struct StopDef {
     // taken (no "?" on them): Irving's Loan 3, so the shop after its third arena comes before the run ends. An endless run
     // always has them.
     int arenas_after = 0;
+    // > -1: the map whose picture is behind its scene (its stage key; Wesker's Test: Ship Deck, as the workshop drew it), in
+    // place of its node's. Only the picture: a fight is on its node's map or its choice's `next.map`.
+    int map = -1;
     std::vector<StopChoice> choices;
 };
 

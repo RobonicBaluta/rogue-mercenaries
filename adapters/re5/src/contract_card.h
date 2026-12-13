@@ -74,8 +74,9 @@ inline State Now(const Terms& t, int melee, int hits) {
     return hits > 0 ? State::Broken : State::Open;
 }
 
-// The arena's card.
+// The arena's card (a stop's weapons rule draws its own on it too: weapons_rule.h, its head the stop's name).
 struct Card {
+    std::string head = "CONTRACT";
     std::string goal, pay, status;
     int progress = 0, target = 0;  // a melee contract's count
     State state = State::Open;
