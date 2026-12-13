@@ -1025,6 +1025,12 @@ ONLINE LEADERBOARDS
       down when the arena changes no longer stops the run.
     - New in 0.3.8: MOD SETTINGS says RUNNING for Enhanced Movement 4.0 with its moves
       (it said MOVES MISSING).
+    - New in 0.3.8a: the taunt (click both sticks, L3 + R3) works with Piers, Midnight
+      Wesker and every character whose move sits on LB + R3 or LB + L3; those moves
+      still go off with LB held first.
+    - New in 0.3.8a: split screen's CHARACTERS screen: either player's B leaves it, and
+      with only one controller it moves both players in turn (X switches), so a lone pad
+      is never stuck as player 2.
     - New in 0.3.6b: Ammo Belt really makes every ammo stack half again as high: handgun
       75, machine gun 225, shotgun and rifle 45, magnum and grenade rounds 18. It aimed
       below the game's own stacks and changed nothing; the other perks and skins that
