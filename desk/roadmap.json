@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-13T22:03:14+01:00",
+ "updated": "2026-12-13T22:45:10+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -6219,7 +6219,7 @@
    "rank": 32,
    "stage": "building",
    "created": "2026-12-10T12:16:21+01:00",
-   "updated": "2026-12-13T21:19:19+01:00",
+   "updated": "2026-12-13T22:02:40+01:00",
    "history": [
     {
      "at": "2026-12-10T12:16:21+01:00",
@@ -6262,9 +6262,15 @@
      "by": "claude",
      "stage": "building",
      "text": "Docs written (README, TESTING row); the full build and tests are running in a worktree, and a fresh reviewer is reading the diff"
+    },
+    {
+     "at": "2026-12-13T22:02:40+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Built and tested (39 of 39, x64 and Win32); a fresh reviewer's findings fixed; landing through the merge gate now"
     }
    ],
-   "progress": "Docs written (README, TESTING row); the full build and tests are running in a worktree, and a fresh reviewer is reading the diff",
+   "progress": "Built and tested (39 of 39, x64 and Win32); a fresh reviewer's findings fixed; landing through the merge gate now",
    "decisions": [
     "Take the bet: kill his 12 men, then he falls to one hit; 9,000 Naira + an epic pick",
     "Go for him alone: no men, double health; a champion's reward x1.5",
@@ -6281,9 +6287,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 33,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-10T12:16:21+01:00",
-   "updated": "2026-12-13T21:34:53+01:00",
+   "updated": "2026-12-13T22:45:10+01:00",
    "history": [
     {
      "at": "2026-12-10T12:16:21+01:00",
@@ -6320,16 +6326,59 @@
      "by": "claude",
      "stage": "building",
      "text": "Core, tests and the adapter written (ring hold, crate with its elite guard, the blinding, the crate's pick of three); building both trees now"
+    },
+    {
+     "at": "2026-12-13T22:21:09+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Built and unit-tested (both trees 39 of 39, negative control done, second read's four fixes in); landing through the gate now, then the install"
+    },
+    {
+     "at": "2026-12-13T22:45:10+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "The Signal Flare is in (5e5d2a7), installed on this PC as test DLL E07A8A27 with a TEST stops.json (a '?' on every layer, the flare drawn first; the shipped one is in the backup). Light it: a Missile Area arena with a gold ring at its middle, 45 s in it (the clock waits while nobody is in it), then the crate's pick of three: a refine of your best gun, Field Medkit (max health x1.25 and a full heal at your first hurt) or a rare item, no reroll. Throw it and run: the next arena has a crate statue marked with its distance and an elite beside it; break it and its pick comes after that arena's rewa",
+     "commit": "5e5d2a7"
     }
    ],
-   "progress": "Core, tests and the adapter written (ring hold, crate with its elite guard, the blinding, the crate's pick of three); building both trees now",
+   "progress": "The Signal Flare is in (5e5d2a7), installed on this PC as test DLL E07A8A27 with a TEST stops.json (a '?' on every layer, the flare drawn first; the shipped one is in the backup). Light it: a Missile Area arena with a gold ring at its middle, 45 s in it (the clock waits while nobody is in it), then the crate's pick of three: a refine of your best gun, Field Medkit (max health x1.25 and a full heal at your first hurt) or a rare item, no reroll. Throw it and run: the next arena has a crate statue marked with its distance and an elite beside it; break it and its pick comes after that arena's rewa",
    "decisions": [
     "Light it: hold the flare's ring for 45 s (the clock waits while nobody is in the ring); pick 1 of 3 from the crate",
     "Throw it and run: the crate lands in your next arena with an elite on it",
     "Keep it: your next arena starts with every Majini blinded for 5 s",
     "Missile Area"
    ],
-   "waiting": ""
+   "waiting": "",
+   "checks": [
+    {
+     "text": "Solo run: take the first '?' (THE SIGNAL FLARE over the Missile Area picture) and pick Light it. Stand in the gold ring at the middle: the top line counts HOLD THE RING down from 0:45 and stops (GET TO THE RING) when you step out. At 0:00 the arena ends, RING HELD on the stage's end, then THE CRATE PICK ONE: three picks, no reroll, then the shop.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Another run, pick Throw it and run: about 4 s into the next arena THE CRATE IS DOWN, a gold marker with its distance, and an elite (one of the map's own) next to it. Break it (CRATE TAKEN): after that arena's reward comes the crate's pick of three, then the shop. Leave it standing: CRATE LEFT and no pick.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Another run, pick Keep it: as the next arena starts, THE FLARE BLINDS THEM and its first Majini stand stunned for about 5 s.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "In the ring arena, stay out of the ring for a minute: END THIS ARENA on the RUN card opens; it ends the arena with RING LOST and no crate.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Split screen (if you have it set up): either player in the ring runs the clock, and each player gets their own crate pick after their reward.",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "5e5d2a7"
+   ]
   },
   {
    "id": "stop-irving-s-loan",
