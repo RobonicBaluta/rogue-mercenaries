@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-13T15:57:15+01:00",
+ "updated": "2026-12-13T16:37:47+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -8894,9 +8894,9 @@
    "area": "menus",
    "priority": "now",
    "rank": 21,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-13T12:29:33+01:00",
-   "updated": "2026-12-13T15:57:15+01:00",
+   "updated": "2026-12-13T16:37:47+01:00",
    "history": [
     {
      "at": "2026-12-13T12:29:33+01:00",
@@ -8933,9 +8933,16 @@
      "by": "claude",
      "stage": "building",
      "text": "Writing the PERKS screen: your three slots and the skin's build, A opens a slot's list (name + effect line, WEARING, NEW, prices), A wears and goes back; the side panel with the full text and IN PLACE OF"
+    },
+    {
+     "at": "2026-12-13T16:37:47+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "PERKS is a screen of its own again: your STYLE, SUPPLY and SUPPORT slots and your skin's build as cards (badge, name, what it does in a line), A on a slot lists its perks to wear, take off, or buy and wear in one press. The main menu's PERKS row names the three worn; an empty slot says EMPTY in rust and PERKS opens on it; IN PLACE OF; NEW on new perks; the SHOP strip's perk slots open their list. Q2 had no answer: my pick is built (unowned perks dimmed in the list, A buys and wears). Installed on this PC as test DLL 77BEEA3D; desktop-rjc1qut had RE5 running, so not there yet.",
+     "commit": "6d5d9fe"
     }
    ],
-   "progress": "Writing the PERKS screen: your three slots and the skin's build, A opens a slot's list (name + effect line, WEARING, NEW, prices), A wears and goes back; the side panel with the full text and IN PLACE OF",
+   "progress": "PERKS is a screen of its own again: your STYLE, SUPPLY and SUPPORT slots and your skin's build as cards (badge, name, what it does in a line), A on a slot lists its perks to wear, take off, or buy and wear in one press. The main menu's PERKS row names the three worn; an empty slot says EMPTY in rust and PERKS opens on it; IN PLACE OF; NEW on new perks; the SHOP strip's perk slots open their list. Q2 had no answer: my pick is built (unowned perks dimmed in the list, A buys and wears). Installed on this PC as test DLL 77BEEA3D; desktop-rjc1qut had RE5 running, so not there yet.",
    "workshop": {
     "url": "https://claude.ai/artifact/RJw6yKg6kReHuAURcRSrYR",
     "title": "Easier perk picking"
@@ -8948,6 +8955,66 @@
     "Q4 The SHOP's PERKS tab: A, stays as it is (browse and buy every character's perks; A there still equips what you own)",
     "Quick picks, do now: the main menu's PERKS row shows your three perks; empty slots say EMPTY in rust and the screen opens on the first empty one; 'IN PLACE OF <perk>' under the perk you're on; the skin's build on the same screen (read-only, A opens SKINS); NEW on new perks",
     "Quick picks, later: choosing a character goes on to their perks; everyone's perks follow you"
+   ],
+   "checks": [
+    {
+     "text": "Rogue menu: the PERKS row reads the three perks worn, like IRON GRIP · AMMO BELT · FIELD MEDIC (EMPTY for an empty slot).",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "A on PERKS: the character's face and name at the top, then four cards (STYLE, SUPPLY, SUPPORT, the skin's build), each with its badge, name and what it does in one line; an empty slot is a rust EMPTY card and the cursor starts on it.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "A on a slot: its perks, the ones you own first, then the ones to buy, dimmed, cheapest first (the price red when you are short). The worn one says WEARING and the cursor starts on it; the right panel shows the full text and IN PLACE OF the worn one.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "A on a perk you own wears it and goes back to the slots with the choose sound (not the back sound). A on the worn one takes it off (in STYLE, the character's trait such as VETERAN comes back); the trait alone can't be taken off.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "A on a perk you can afford buys it and wears it in one press, and your Credits go down; one you can't afford says how many Credits you are short.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Buy a perk in the SHOP, then open PERKS: its slot's card says NEW, and so does the perk in that slot's list; open the list once and NEW is gone.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "The skin's card opens SKINS; picking a skin comes back to PERKS.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "SHOP: A on a perk slot in the top strip opens that slot's list, and a shop song keeps playing; B goes back to the SHOP. The SHOP's PERKS tab is as it was.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Split screen: PERKS asks WHICH PLAYER; player 2's screen says PLAYER 2 PERKS in the header and shows player 2's character and perks.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Online lobby (both PCs on this build): X PERKS opens the same screen; wear another perk and the partner's lobby card shows it within a second.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "MENU TEXT 0 and 2: on both screens the cards' words fit and nothing overlaps the badge or the chips.",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "6d5d9fe"
    ]
   },
   {
