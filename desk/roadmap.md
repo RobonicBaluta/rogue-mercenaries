@@ -1,6 +1,6 @@
 ---
 title: Status
-summary: Where Rogue Mercenaries stands at 0.3.8 (a public release): the version, what is installed where, the bug desk. The lists are on the Roadmap board.
+summary: Where Rogue Mercenaries stands at 0.3.8a (a tester build; 0.3.8 the last public release): the version, what is installed where, the bug desk. The lists are on the Roadmap board.
 order: 1
 group: Roadmap
 ---
@@ -11,12 +11,12 @@ Written on 2026-12-13. The plan's items (asked, workshops, decided, building, to
 
 ## Where it stands
 
-- **Version:** 0.3.8, a public release (no -TestBuild, like 0.3.7c), packaged on 2026-12-13 at 02:10 on desktop-ejb6m8p from main 413ecaa (DLL 0950B7E8FAFDAE77, the gate's tested build): everything since 0.3.7f: the main menu's SHOP as tabs, the Season Shop rework (contracts, gun finishes, the Winter season to 1 March, no reset), achievement looks (titles, plates, badges; the LADDER ones wait for the server step), achievements in their metal, the Bounty Board's contract, menu music and Goin' Rogue's ten songs (composer Stanley Cooper), fewer out-of-memory crashes (the ERR08 effects split, landed for it as 42289f1, and the resource heap), and the Discord fixes (G-Virus, rocket launcher, Reaper, fallen dogs, player 2's moves, Gatling, busts, gun give, a player down online, Enhanced Movement 4.0 RUNNING). The cards you left out ship and are noted In 0.3.8. Not played yet.
-- **Downloads:** dist/RogueMercenaries-0.3.8.zip and -plugin.zip (the Nexus main files), their -unlocked twins (optional files); the -installer zips are only for your own installs. The test lists: dist/RogueMercenaries-0.3.8-tests.txt (players) and -tests-dev.md. The Nexus kit (https://claude.ai/artifact/EkU1dStffV15dKbWP6VeiA) has the 0.3.8 changelog, description, Files checklist and the three new images (01-main, 05-cast, 09-stops).
-- **Installed:** 0.3.8 unlocked on desktop-ejb6m8p (2026-12-13 02:13; adapter.json kept byte for byte; before it test DLL 11F686FD in build/backups/pc-before-0.3.8-unlocked-20261213-021326). The Steam Deck was offline: it still has the 0.3.7f tester build with test DLL D7A3F7D7 over it until `python tools/bugdesk/pcs.py install robodeck RogueMercenaries-0.3.8.zip`. desktop-rjc1qut keeps test DLL 2B11C4B2 (not 0.3.8: no online pairing with this PC until it gets it).
-- **Leaderboards:** 0.3.8 posts and pays BOUNTY (added 2026-12-13 00:57 UTC), as do 0.3.7f, 0.3.7e, 0.3.7d, 0.3.7c, 0.3.7b, 0.3.7a, 0.3.7, 0.3.5b, 0.3.6 and 0.3.6a to 0.3.6h. Season 1 Winter stays as rolled out (no reset).
+- **Version:** 0.3.8a, a tester build (closed beta, -TesterBuild), packaged on 2026-12-13 at 09:40 on desktop-ejb6m8p from main 78d579c (DLL C30098B4A0F9F1AB, the gate's tested build, 38 of 38 twice): 0.3.8 plus the taunt with Piers and Midnight Wesker (c825fb6) and split screen's CHARACTERS for either player and a lone pad (2d0fb38). Its lists also carry the eleven Discord reports' fixes, which shipped in 0.3.8 (you left them off 0.3.8's lists). No board card ships new. Not played yet. The Nexus kit (https://claude.ai/artifact/EkU1dStffV15dKbWP6VeiA, v36) has 0.3.8a's changelog on top as the testers' post; the Nexus files stay 0.3.8.
+- **Downloads:** dist/RogueMercenaries-0.3.8a-TesterBuild.zip and -plugin.zip, their -unlocked twins, for the Discord's testers (never Nexus); the -installer zips are only for your own installs. The test lists: dist/RogueMercenaries-0.3.8a-tests.txt (testers) and -tests-dev.md. The public downloads stay 0.3.8 (dist/RogueMercenaries-0.3.8.zip and -plugin.zip, their -unlocked twins).
+- **Installed:** the 0.3.8a tester build unlocked on desktop-ejb6m8p (2026-12-13 09:40; adapter.json kept byte for byte; before it test DLL EE071D6E in build/backups/pc-before-0.3.8a-testerbuild-unlocked-20261213-094047). The Steam Deck was offline (last seen 2026-12-12 23:20): it still has the 0.3.7f tester build with test DLL D7A3F7D7 over it until `python tools/bugdesk/pcs.py install robodeck RogueMercenaries-0.3.8a-TesterBuild.zip`. desktop-rjc1qut keeps test DLL 2B11C4B2 (0.3.7f; no online pairing with this PC until it gets 0.3.8a).
+- **Leaderboards:** 0.3.8a posts and pays BOUNTY (added 2026-12-13 08:40 UTC), as do 0.3.8, 0.3.7f, 0.3.7e, 0.3.7d, 0.3.7c, 0.3.7b, 0.3.7a, 0.3.7, 0.3.5b, 0.3.6 and 0.3.6a to 0.3.6h. Season 1 Winter stays as rolled out (no reset).
 - **Last public release:** 0.3.8 (2026-12-13); before it 0.3.7c, 0.3.7a and 0.3.7 (2026-12-09) and 0.3.6 (2026-12-04).
-- **Bug desk:** 0.3.8 packaged no report on its lists (the eleven Discord reports you left out ship all the same: the fallen dogs, the gun give, the ERR08 split and the rest); 0.3.7e and 0.3.7d packaged none; 0.3.7c packaged Rock-related cinematic bug? (1580257386671902841). Nothing was posted on Discord.
+- **Bug desk:** 0.3.8a packaged the eleven Discord reports you left off 0.3.8's lists (fallen dogs, rocket launcher, G-Virus, Reaper, Bounty Board, player 2's moves, ERR08, inflate, gun give, achievement busts, Gatling champion), their fixes in 0.3.8 already; 0.3.8 packaged none; 0.3.7c packaged Rock-related cinematic bug? (1580257386671902841). Nothing was posted on Discord.
 
 ## How the board works
 
