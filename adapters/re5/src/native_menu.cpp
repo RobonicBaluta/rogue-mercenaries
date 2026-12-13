@@ -624,7 +624,9 @@ bool ApplyPress(std::uintptr_t self, const Decision& d) {
             PlaySound(re5::addr::kFnMenuSoundDecide, self);
             g_stack.push_back(Level{d.next});
             Rebuild();
-            if (const int at = intermissionnav::FocusIndex(g_screen); at > 0) {
+            // Its key kept even when it is the first item: a later rebuild follows it (PERKS' CHOOSE A CHARACTER, gone once one
+            // is chosen, gives way to the first empty slot: intermissionnav::RestoreCursor).
+            if (const int at = intermissionnav::FocusIndex(g_screen); at >= 0) {
                 g_stack.back().cursor = at;
                 g_stack.back().selectedKey = g_screen.focus;
             }
@@ -1154,7 +1156,8 @@ bool ModMenuFrame(std::uintptr_t self, bool readInput) {
                         g_stack.push_back(Level{d.next});
                         Rebuild();
                         // Its own starting item (the character or skin worn now), else the first.
-                        if (const int at = intermissionnav::FocusIndex(g_screen); at > 0) {
+                        // Its key kept even on the first item (as above).
+                        if (const int at = intermissionnav::FocusIndex(g_screen); at >= 0) {
                             g_stack.back().cursor = at;
                             g_stack.back().selectedKey = g_screen.focus;
                         }

@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-13T15:46:03+01:00",
+ "updated": "2026-12-13T15:57:15+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -8894,9 +8894,9 @@
    "area": "menus",
    "priority": "now",
    "rank": 21,
-   "stage": "workshop",
+   "stage": "building",
    "created": "2026-12-13T12:29:33+01:00",
-   "updated": "2026-12-13T12:34:50+01:00",
+   "updated": "2026-12-13T15:57:15+01:00",
    "history": [
     {
      "at": "2026-12-13T12:29:33+01:00",
@@ -8909,14 +8909,46 @@
      "by": "claude",
      "stage": "workshop",
      "text": "Four questions with mock-ups of Chris's real 15 perks: what PERKS opens (three columns at once / slots then a list / the SHOP tab sorted for choosing), perks you don't own (dimmed + A buys and wears / dimmed + A goes to the SHOP / hidden), what a perk shows (name + effect line / badge + name), what the SHOP's PERKS tab becomes (stays / only buys / goes); plus 7 quick picks (PERKS row shows your three, empty slots stand out, 'in place of', the skin's build, NEW, after-character step, everyone's perks follow you)"
+    },
+    {
+     "at": "2026-12-13T15:51:42+01:00",
+     "by": "you",
+     "stage": "workshop",
+     "text": "Answered the workshop: sent to Claude to build"
+    },
+    {
+     "at": "2026-12-13T15:52:11+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "PERKS gets its own screen again: your three slots and the skin's build, A on a slot opens that slot's list (name + effect line); the SHOP's PERKS tab stays; 5 quick picks now, 2 later"
+    },
+    {
+     "at": "2026-12-13T15:52:23+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading the SHOP's PERKS tab and the old slot lists to build the PERKS screen: three slots + the skin's build, A opens that slot's list"
+    },
+    {
+     "at": "2026-12-13T15:57:15+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Writing the PERKS screen: your three slots and the skin's build, A opens a slot's list (name + effect line, WEARING, NEW, prices), A wears and goes back; the side panel with the full text and IN PLACE OF"
     }
    ],
-   "progress": "Four questions with mock-ups of Chris's real 15 perks: what PERKS opens (three columns at once / slots then a list / the SHOP tab sorted for choosing), perks you don't own (dimmed + A buys and wears / dimmed + A goes to the SHOP / hidden), what a perk shows (name + effect line / badge + name), what the SHOP's PERKS tab becomes (stays / only buys / goes); plus 7 quick picks (PERKS row shows your three, empty slots stand out, 'in place of', the skin's build, NEW, after-character step, everyone's perks follow you)",
+   "progress": "Writing the PERKS screen: your three slots and the skin's build, A opens a slot's list (name + effect line, WEARING, NEW, prices), A wears and goes back; the side panel with the full text and IN PLACE OF",
    "workshop": {
     "url": "https://claude.ai/artifact/RJw6yKg6kReHuAURcRSrYR",
     "title": "Easier perk picking"
    },
-   "waiting": ""
+   "waiting": "",
+   "decisions": [
+    "Q1 The perk screen: B, 'Your three slots, then a list' (not my pick of three columns). PERKS lists STYLE, SUPPLY, SUPPORT and the skin's build; A on a slot opens that slot's perks with their text; A wears one and goes back",
+    "Q2 Perks you don't own: not answered on the page; built my pick, dimmed with their price, A buys and wears in one press (the panel says how much you're short). Say if you want 'A goes to the SHOP' or 'hidden' instead",
+    "Q3 What a perk shows: A, name and what it does (badge, name, the effect in one line; Y shows the full text)",
+    "Q4 The SHOP's PERKS tab: A, stays as it is (browse and buy every character's perks; A there still equips what you own)",
+    "Quick picks, do now: the main menu's PERKS row shows your three perks; empty slots say EMPTY in rust and the screen opens on the first empty one; 'IN PLACE OF <perk>' under the perk you're on; the skin's build on the same screen (read-only, A opens SKINS); NEW on new perks",
+    "Quick picks, later: choosing a character goes on to their perks; everyone's perks follow you"
+   ]
   },
   {
    "id": "achievements-text-overflow-and-look-bad",
@@ -9039,7 +9071,7 @@
    "url": "https://claude.ai/artifact/RJw6yKg6kReHuAURcRSrYR",
    "title": "Easier perk picking",
    "date": "2026-12-13",
-   "state": "open",
+   "state": "answered",
    "about": "Four questions with mock-ups of Chris's real 15 perks: what PERKS opens (three columns at once / slots then a list / the SHOP tab sorted for choosing), perks you don't own (dimmed + A buys and wears / dimmed + A goes to the SHOP / hidden), what a perk shows (name + effect line / badge + name), what the SHOP's PERKS tab becomes (stays / only buys / goes); plus 7 quick picks (PERKS row shows your three, empty slots stand out, 'in place of', the skin's build, NEW, after-character step, everyone's perks follow you)"
   },
   {

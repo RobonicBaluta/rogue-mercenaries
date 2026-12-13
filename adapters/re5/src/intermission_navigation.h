@@ -15,6 +15,13 @@ inline int RestoreCursor(const nativemenu::Screen& screen, int cursor, const std
         const auto found = std::find_if(screen.items.begin(), screen.items.end(),
             [&](const nativemenu::Item& item) { return item.key == key; });
         if (found != screen.items.end()) return static_cast<int>(found - screen.items.begin());
+        // PERKS' CHOOSE A CHARACTER (perk_picker.h kCharactersKey) gone: a character was chosen from it, and the cursor goes
+        // where PERKS opens, on the first empty slot.
+        if (key == "perks/characters" && !screen.focus.empty()) {
+            for (std::size_t i = 0; i < screen.items.size(); ++i) {
+                if (screen.items[i].key == screen.focus) return static_cast<int>(i);
+            }
+        }
         // LEADERBOARDS (board_menus.h): a board's row or its placeholder gone ("lb/3" loaded, "lb/3/<player>" off the new
         // period's page): the cursor stays on that board, on its placeholder or its first row.
         if (key.rfind("lb/", 0) == 0) {

@@ -647,6 +647,31 @@ struct ShopShelf {
     std::string empty;            // the words of a tab or filter with nothing in it
 };
 
+// PERKS (the user's answers on the Easier perk picking workshop, 2026-12-13, https://claude.ai/artifact/RJw6yKg6kReHuAURcRSrYR;
+// perk_picker.h): the character played's three slots and the skin's build, or one slot's perks, as cards down the left, each
+// its badge, its name, what it does in a line and a tag at its right (WEARING, a price, "4 TO CHOOSE"); the cursor's at the
+// right with its full text (the item's help), what it would replace and its price. By item.
+struct PerkPicker {
+    struct Card {
+        std::string kind;          // the slots' screen: the slot over the name ("STYLE", "SKIN"); "" on a slot's list
+        std::string line;          // what it does, in a line
+        std::string tag;           // at its right: "WEARING", "120 CREDITS", "4 TO CHOOSE" ("" none)
+        std::string fresh;         // its chip: "NEW", "2 NEW" ("" none)
+        std::string who;           // the panel's line under its name: "Chris's own STYLE perk"
+        std::string instead;       // the panel's "IN PLACE OF IRON GRIP" ("" none)
+        std::string action;        // A's word ("Choose", "Wear", "Take off", "Buy and wear", "Skins"; "" A does nothing)
+        std::int64_t price = -1;   // not owned yet: its Credits (the panel's Price and You keep / Short by; -1 none)
+        bool worn = false;         // a slot's list: the one worn, lit olive
+        bool empty = false;        // an empty slot: EMPTY in rust
+        bool dim = false;          // not owned yet
+        bool afford = true;        // its price can be paid now
+    };
+    std::string who;               // "CHRIS REDFIELD"
+    std::string line;              // under it: "YOUR THREE PERKS AND YOUR SKIN'S BUILD", "STYLE: 4 TO CHOOSE"
+    int portrait = -1;             // their face
+    std::vector<Card> cards;       // by item
+};
+
 // ACHIEVEMENTS as tiles and a card (the user's answers on the Achievements that fit workshop, 2026-12-13,
 // https://claude.ai/artifact/4U4p4AMHJPQt65AgzTQmqG: "tiles" four across like the SHOP's squares, and at the right "a card
 // with the tiers"): the cursor's tab as squares, each its medal (a bust on CHARACTERS and UNLOCKS), name, diamonds, bar and
@@ -762,6 +787,7 @@ struct Screen {
     std::shared_ptr<const ShopShelf> shop;           // the main menu's SHOP as a shelf (none: not it)
     std::shared_ptr<const SteamLinkCard> steamLink;  // MOD SETTINGS' STEAM LINK (none: not it)
     std::shared_ptr<const std::vector<AchievementCard>> achievements;  // ACHIEVEMENTS' tiles and cards, by item (none: not it)
+    std::shared_ptr<const PerkPicker> perks;  // PERKS' slots or a slot's perks as cards, by item (none: not it)
     // The menu opens with this screen above this one (the leaderboards' first time, 2026-12-03); -1 none. Main's only.
     int openAbove = -1;
     // A confirm card (ScreenId::Confirm): `header` the question, items[0] going on (its label A's word, its help what is

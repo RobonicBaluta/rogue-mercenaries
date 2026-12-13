@@ -7,11 +7,18 @@
 #include "lobby_layout.h"
 #include "match_ui.h"
 #include "music_layout.h"
+#include "perk_layout.h"
 #include "run_map_layout.h"
 #include "shop_layout.h"
 #include <utility>
 
 namespace rmre5::matchui {
+
+// PERKS' boxes for a view (perk_layout.h): its cards, the slots' screen's with their slot's word.
+inline perklayout::Picker PerkBoxes(const intermissionlayout::Layout& layout, const View& view) {
+    const bool kinds = view.perks && std::any_of(view.perks->cards.begin(), view.perks->cards.end(), [](const auto& c) { return !c.kind.empty(); });
+    return perklayout::Make(layout, view.textSize, view.compact, view.totalItems, kinds);
+}
 
 // Title, lobby and between-arena screens publish the same visible rows.
 // Both click handling and drawing use their positions in this exact view.
@@ -55,6 +62,7 @@ inline View MenuView(const nativemenu::Screen& screen, int cursor, int& offset, 
     view.shop = screen.shop;
     view.steamLink = screen.steamLink;
     view.achievements = screen.achievements;
+    view.perks = screen.perks;
     view.confirm = screen.confirm;
     view.stats = screen.stats;
     view.chooseWord = screen.chooseWord;
@@ -84,6 +92,9 @@ inline View MenuView(const nativemenu::Screen& screen, int cursor, int& offset, 
     if (view.achievements) {
         // ACHIEVEMENTS' tiles: `offset` is the first row of the cursor's tab shown.
         offset = achlayout::FirstRow(offset, cursor, achlayout::Make(layout, compact, achlayout::TabOf(screen.items, cursor)));
+    } else if (view.perks) {
+        // PERKS' cards: `offset` is the first card shown.
+        offset = perklayout::FirstRow(offset, cursor, PerkBoxes(layout, view));
     } else if (view.shop) {
         // The SHOP's shelf: `offset` is the first line of squares shown.
         offset = shoplayout::FirstLine(offset, cursor, shoplayout::Make(layout, view.textSize, compact, *view.shop));
@@ -137,7 +148,7 @@ inline View MenuView(const nativemenu::Screen& screen, int cursor, int& offset, 
         row.tileSection = item.tileSection;
         view.rows.push_back(std::move(row));
     };
-    if (view.portraits || view.music || view.splitPick || view.shop || view.achievements) {
+    if (view.portraits || view.music || view.splitPick || view.shop || view.achievements || view.perks) {
         for (int i = 0; i < view.totalItems; ++i) add(i);  // every tile; the drawer shows the rows from firstListed
         return view;
     }
@@ -296,6 +307,10 @@ inline const ViewRow* MenuRowAt(const View& view, float x, float y) {
     if (view.achievements) {
         // ACHIEVEMENTS: the cursor's tab's tiles (every item is a row, by its index).
         const int at = achlayout::ItemAt(achlayout::Make(layout, view.compact, achlayout::TabOf(view.rows, view.cursor)), view.firstListed, x, y);
+        return at >= 0 && at < static_cast<int>(view.rows.size()) ? &view.rows[static_cast<std::size_t>(at)] : nullptr;
+    }
+    if (view.perks) {
+        const int at = perklayout::ItemAt(PerkBoxes(layout, view), view.firstListed, x, y);
         return at >= 0 && at < static_cast<int>(view.rows.size()) ? &view.rows[static_cast<std::size_t>(at)] : nullptr;
     }
     if (view.shop) {

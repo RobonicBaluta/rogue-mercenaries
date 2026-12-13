@@ -687,7 +687,10 @@ void DrawRow(const Canvas& c, const Layout& layout, const View& v, const ViewRow
             c.Centred(row.detail, chip, size, color);
             box.right -= w + 12.0f;
         } else {
-            const float detailWidth = std::min(c.Width(row.detail, layout.detailSize) + 1.0f, box.Width() * 0.48f);
+            // At most half the row, or what a short label leaves (the main menu's PERKS row and its three perks: the Easier perk
+            // picking quick pick "IRON GRIP · AMMO BELT · FIELD MEDIC").
+            const float room = std::max(box.Width() * 0.48f, box.Width() - c.Width(row.label, layout.rowSize) - 28.0f);
+            const float detailWidth = std::min(c.Width(row.detail, layout.detailSize) + 1.0f, room);
             c.Line(row.detail, {box.right - detailWidth, box.top, box.right, box.bottom}, layout.detailSize, color, true);
             box.right -= detailWidth + 12.0f;
         }
@@ -5826,6 +5829,184 @@ void DrawSteamLink(const Canvas& c, const Layout& layout, const View& v) {
     }
 }
 
+// ---- PERKS (the user's answers on the Easier perk picking workshop, 2026-12-13, https://claude.ai/artifact/RJw6yKg6kReHuAURcRSrYR;
+// perk_picker.h, perk_layout.h): the character played at the top left, the cards under them (the three slots and the skin's
+// build, or a slot's perks), the cursor's card large at the right. Kijuju Heat as the SHOP has it: the badges, the rarity on
+// the card's edge, olive for the one worn, rust for an empty slot. ----
+
+// At most `lines` lines of `raw` from the left of `r`, the last one shortened with "...".
+void LeftLines(const Canvas& c, const std::string& raw, Rect r, float size, ImU32 color, int lines) {
+    if (raw.empty() || lines <= 0 || r.Width() < 1.0f) return;
+    ImFont* font = c.Font(size);
+    const std::string text = intermissionlayout::Reflow(raw);
+    const char* p = text.c_str();
+    const char* end = p + text.size();
+    float top = r.top;
+    for (int n = 0; p < end && n < lines; ++n) {
+        const char* wrap = n == lines - 1 ? end : font->CalcWordWrapPositionA(size / font->FontSize, p, end, r.Width());
+        if (wrap == p) wrap = p + 1;
+        std::string line(p, wrap);
+        if (const auto nl = line.find('\n'); nl != std::string::npos) {
+            line.resize(nl);
+            wrap = p + nl + 1;
+        }
+        while (!line.empty() && line.back() == ' ') line.pop_back();
+        c.Line(line, {r.left, top, r.right, top + size * 1.15f}, size, color);
+        top += size * 1.15f;
+        p = wrap;
+        while (p < end && *p == ' ') ++p;
+    }
+}
+
+// A tag at the right end `right` of a line `top`..`top + h`: a chip (its fill) or a word (fill 0); its width.
+float PerkTag(const Canvas& c, const std::string& text, float right, float top, float h, ImU32 fill, ImU32 ink) {
+    if (text.empty()) return 0.0f;
+    if (fill == 0) {
+        const float w = c.Width(text, h * 0.82f) + 2.0f;
+        c.Line(text, {right - w, top, right, top + h}, h * 0.82f, ink, true);
+        return w;
+    }
+    const float w = c.Width(text, h * 0.62f) + h * 0.9f;
+    Tag(c, text, right - w, top, h, fill, ink);
+    return w;
+}
+
+void DrawPerkCard(const Canvas& c, const perklayout::Picker& p, const ViewRow& row, const nativemenu::PerkPicker::Card& card, Rect box) {
+    const bool cursor = row.selected;
+    ImU32 fill = card.worn ? Mix2(kCell, kGreen, 0.16f) : kCell;
+    if (cursor) fill = Mix2(fill, kGold, 0.2f);
+    c.Slab(box, fill, kRowSlant);
+    if (row.argb != 0) c.SlabEdge(box, FromArgb(row.argb, kRowLine), kRowSlant, 5.0f);  // its rarity along its left end
+    float left = box.left + kRowSlant * 0.5f + p.pad + 6.0f;
+    const float right = box.right - kRowSlant * 0.5f - p.pad;
+    // Its badge in a square (an empty slot's frame in rust, nothing in it).
+    const float b = p.badge;
+    const Rect badge{left, (box.top + box.bottom - b) * 0.5f, left + b, (box.top + box.bottom + b) * 0.5f};
+    c.Fill(badge, kBox);
+    c.Frame(badge, card.empty ? kRust : kRowLine);
+    if (!card.empty) c.Icon(row.icon, badge.left + b * 0.1f, badge.top + b * 0.1f, b * 0.8f, card.dim ? IM_COL32(255, 255, 255, 150) : IM_COL32(255, 255, 255, 255));
+    left = badge.right + p.pad + 6.0f;
+    float y = box.top + p.pad;
+    // The name's line: the slot's word in a chip before it (the slots' screen, the chips as wide as SUPPORT's so the names
+    // line up); WEARING (olive), a price (red when it can't be paid), "4 TO CHOOSE" at its end, NEW before that.
+    float nameRight = right;
+    const float tagH = p.nameSize * 0.92f, tagTop = y + (p.nameSize - tagH) * 0.5f;
+    if (p.kinds) {
+        const float w = c.Width("SUPPORT", tagH * 0.62f) + tagH * 0.9f;
+        const Rect chip{left, tagTop, left + w, tagTop + tagH};
+        c.Slab(chip, cursor ? kGold : kRow, tagH * 0.3f);
+        if (!cursor) c.SlabFrame(chip, kRowLine, tagH * 0.3f);
+        c.Centred(card.kind, chip, tagH * 0.62f, cursor ? kInk : kDust);
+        left = chip.right + 8.0f;
+    }
+    if (card.worn) nameRight -= PerkTag(c, card.tag, nameRight, tagTop, tagH, kGreen, kInk) + 8.0f;
+    else if (card.price >= 0) nameRight -= PerkTag(c, card.tag, nameRight, tagTop, tagH, 0, card.afford ? kDust : kShort) + 8.0f;
+    else nameRight -= PerkTag(c, card.tag, nameRight, tagTop, tagH, 0, kMuted) + 8.0f;
+    if (!card.fresh.empty()) nameRight -= PerkTag(c, card.fresh, nameRight, tagTop, tagH, kGold, kInk) + 8.0f;
+    const ImU32 name = card.empty ? kRust : cursor ? kGold : card.dim ? kMuted : kPaper;
+    c.Line(row.label, {left, y, std::max(left + 10.0f, nameRight), y + p.nameSize}, p.nameSize, name);
+    y += p.nameSize + 2.0f;
+    LeftLines(c, card.line, {left, y, right, box.bottom - p.pad * 0.5f}, p.lineSize, cursor ? kPaper : kMuted, p.Lines());
+    if (card.dim && !cursor) c.Slab(box, IM_COL32(12, 7, 4, 70), kRowSlant);
+    c.SlabFrame(box, cursor ? kGold : card.worn ? kGreen : card.empty ? Fade(kRust, 0.7f) : kRowLine, kRowSlant, cursor ? 2.0f : 1.0f);
+}
+
+// The cursor's card at the right: its badge large, its name, whose it is, WEARING / NEW / EMPTY, what it would replace, its
+// full text; at the foot, its price and what would be left (or how much is short).
+void DrawPerkSide(const Canvas& c, const perklayout::Picker& p, const View& v, const ViewRow& row, const nativemenu::PerkPicker::Card& card) {
+    Plate(c, p.side);
+    const float pad = v.compact ? 10.0f : 16.0f;
+    Rect box{p.side.left + pad + kTileSlant * 0.5f, p.side.top + pad, p.side.right - pad, p.side.bottom - pad * 0.8f};
+    const float size = v.compact ? 13.0f : 15.0f + static_cast<float>(std::clamp(v.textSize, 0, 2)) * 1.5f;
+    if (card.price >= 0 && v.money >= 0) {
+        const float lineH = size + 6.0f;
+        const Rect keep{box.left, box.bottom - lineH, box.right, box.bottom};
+        const Rect line{box.left, keep.top - lineH, box.right, keep.top};
+        c.Fill({box.left, line.top - 4.0f, box.right, line.top - 3.0f}, kRule);
+        c.Line("Price", line, size, kMuted);
+        c.Line(MoneyText(v, card.price, true), line, size, kGold, true);
+        const bool afford = card.price <= v.money;
+        c.Line(afford ? "You keep" : "Short by", keep, size, kMuted);
+        c.Line(MoneyText(v, afford ? v.money - card.price : card.price - v.money, true), keep, size, afford ? kPaper : kShort, true);
+        box.bottom = line.top - 10.0f;
+    }
+    const float big = std::min(box.Width() * 0.3f, v.compact ? 64.0f : 96.0f);
+    const Rect pic{box.left, box.top, box.left + big, box.top + big};
+    c.Fill(pic, kCell);
+    c.Frame(pic, card.empty ? kRust : row.argb != 0 ? FromArgb(row.argb, kRowLine) : kRowLine, row.argb != 0 || card.empty ? 2.0f : 1.0f);
+    if (!card.empty) c.Icon(row.icon, pic.left + big * 0.12f, pic.top + big * 0.12f, big * 0.76f, IM_COL32(255, 255, 255, 255));
+    const float x = pic.right + pad * 0.8f;
+    float y = box.top;
+    const float nameH = std::min(c.WrappedHeight(row.label, size * 1.25f, box.right - x), size * 2.7f);
+    c.Block(row.label, {x, y, box.right, y + nameH}, size * 1.25f, card.empty ? kRust : kGold);
+    y += nameH + 4.0f;
+    if (!card.who.empty()) {
+        const float whoH = std::min(c.WrappedHeight(card.who, size * 0.82f, box.right - x), size * 2.0f);
+        c.Block(card.who, {x, y, box.right, y + whoH}, size * 0.82f, kMuted);
+        y += whoH + 4.0f;
+    }
+    float chip = x;
+    if (card.worn) chip += Tag(c, "WEARING", chip, y, size * 1.15f, kGreen, kInk) + 6.0f;
+    if (card.empty) chip += Tag(c, "EMPTY", chip, y, size * 1.15f, kRust, kPaper) + 6.0f;
+    if (!card.fresh.empty()) chip += Tag(c, card.fresh, chip, y, size * 1.15f, kGold, kInk) + 6.0f;
+    if (chip > x) y += size * 1.15f + 4.0f;
+    box.top = std::max(pic.bottom, y) + pad * 0.7f;
+    if (!card.instead.empty() && box.Height() > size * 2.0f) {
+        c.Line(card.instead, {box.left, box.top, box.right, box.top + size * 1.2f}, size, kDust);
+        box.top += size * 1.2f + pad * 0.5f;
+    }
+    if (!v.help.empty() && box.Height() > size) c.Block(v.help, box, size * 0.92f, kPaper);
+}
+
+void DrawPerks(const Canvas& c, const Layout& layout, const View& v, const Motion& motion, double now) {
+    const nativemenu::PerkPicker& picker = *v.perks;
+    const perklayout::Picker p = PerkBoxes(layout, v);
+    const ViewRow* selected = nullptr;
+    for (const ViewRow& row : v.rows) {
+        if (row.selected) selected = &row;
+    }
+    // Who: their face, their name, a line.
+    int start = c.draw->VtxBuffer.Size;
+    c.Fill(p.face, kCell);
+    if (!Bust(c, picker.portrait, p.face)) c.Centred("?", p.face, p.face.Height() * 0.5f, kMuted);
+    c.Frame(p.face, kGold);
+    const float x = p.face.right + (v.compact ? 8.0f : 12.0f), h = p.head.Height();
+    c.Title(picker.who, {x, p.head.top, p.head.right, p.head.top + h * 0.6f}, h * 0.5f, kGold);
+    c.Line(picker.line, {x, p.head.top + h * 0.6f, p.head.right, p.head.bottom}, h * 0.3f, kDust);
+    Rise(c, start, motion, now, 1, 18.0f);
+    // The cards from the first shown.
+    int order = 2;
+    for (const ViewRow& row : v.rows) {
+        const int ordinal = row.index - v.firstListed;
+        if (ordinal < 0 || ordinal >= p.rows || row.index >= static_cast<int>(picker.cards.size())) continue;
+        start = c.draw->VtxBuffer.Size;
+        DrawPerkCard(c, p, row, picker.cards[static_cast<std::size_t>(row.index)], p.Card(ordinal));
+        Rise(c, start, motion, now, std::min(order++, 12), 18.0f);
+        if (row.selected) Slide(c, start, motion, now);
+    }
+    if (picker.cards.empty()) c.CentredLines(v.help, p.cards, p.nameSize, kMuted, 3);
+    // More cards than shown: a bar at their right, the part shown in the accent.
+    if (p.count > p.rows) {
+        const float bx = p.cards.right + 3.0f, unit = p.cards.Height() / static_cast<float>(p.count);
+        c.Fill({bx, p.cards.top, bx + 3.0f, p.cards.bottom}, kRule);
+        c.Fill({bx, p.cards.top + static_cast<float>(v.firstListed) * unit, bx + 3.0f,
+                p.cards.top + static_cast<float>(std::min(p.count, v.firstListed + p.rows)) * unit}, kGold);
+    }
+    start = c.draw->VtxBuffer.Size;
+    const nativemenu::PerkPicker::Card* card =
+        selected != nullptr && selected->index < static_cast<int>(picker.cards.size()) ? &picker.cards[static_cast<std::size_t>(selected->index)] : nullptr;
+    if (card != nullptr) DrawPerkSide(c, p, v, *selected, *card);
+    Rise(c, start, motion, now, 2, 18.0f);
+    std::vector<Prompt> row;
+    if (v.totalItems > 1) AddPrompt(row, v, "DPAD", "Move");
+    if (card != nullptr && !card->action.empty()) AddPrompt(row, v, "A", card->action);
+    if (v.musicButton) AddPrompt(row, v, "VIEW", "Music");
+    AddPrompt(row, v, "B", "Back");
+    Rect footer = layout.footer;
+    footer.right -= kPanelSlant * 1.25f;
+    c.Prompts(row, footer, layout.detailSize * 0.85f, kMuted);
+}
+
 void DrawIntermissionPanel(const View& v, int seat) {
     const ImVec2 display = ImGui::GetIO().DisplaySize;
     const float k = std::min(display.x / 1280.0f, display.y / 720.0f);
@@ -6031,6 +6212,12 @@ void DrawIntermissionPanel(const View& v, int seat) {
     }
     if (v.shop) {
         DrawShop(c, layout, v, motion, now, seat);  // the main menu SHOP's shelf: its own footer
+        DrawMessageStrip(c, layout);
+        c.draw->PopClipRect();
+        return;
+    }
+    if (v.perks) {
+        DrawPerks(c, layout, v, motion, now);  // PERKS' cards: its own footer
         DrawMessageStrip(c, layout);
         c.draw->PopClipRect();
         return;

@@ -199,6 +199,7 @@ struct View {
     // ACHIEVEMENTS' tiles and cards, by item (nativemenu::Screen's; none: not it): every item a row, firstListed the first
     // row of the cursor's tab shown (achievements_layout.h).
     std::shared_ptr<const std::vector<nativemenu::AchievementCard>> achievements;
+    std::shared_ptr<const nativemenu::PerkPicker> perks;  // PERKS' cards, by item (nativemenu::Screen's; none: not it)
     // The pad's View button (the keyboard's M) opens MUSIC from this screen: its prompt in the footer (the user's Music Menu
     // answer, 2026-12-08: "the View button ... in every Rogue menu's footer").
     bool musicButton = false;

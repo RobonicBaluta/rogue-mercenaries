@@ -73,6 +73,7 @@
 #include "style_voice.h"
 #include "leaderboard_net.h"
 #include "meta_menus.h"
+#include "perk_picker.h"
 #include "shop_shelf.h"
 #include "gun_stock.h"
 #include "gun_stock_read.h"
@@ -3362,7 +3363,7 @@ void SyncPlayerTwo(const std::vector<rm::CharacterAvailability>& characters) {
     }
 }
 
-// M10: CHARACTERS, SKINS and the SHOP (its PERKS tab) show and change player 2's choice while g->menuPlayer is 1: for
+// M10: CHARACTERS, SKINS, PERKS and the SHOP (its PERKS tab) show and change player 2's choice while g->menuPlayer is 1: for
 // the call, their character and skin take player 1's place in the menu's selection (so the screens'
 // code serves both). g->menuOtherSkin is the other player's outfit (a clash is red there).
 class MenuPlayerScope {
@@ -3370,7 +3371,7 @@ public:
     explicit MenuPlayerScope(nativemenu::ScreenId id) {
         using S = nativemenu::ScreenId;
         g->menuOtherSkin.clear();
-        if (g->coopPlayers != 2 || (id != S::Characters && id != S::Skins && id != S::CreditShop)) return;
+        if (g->coopPlayers != 2 || (id != S::Characters && id != S::Skins && id != S::CreditShop && id != S::Perks && id != S::PerkList)) return;
         const auto characters = g->run->Characters();
         if (g->menuPlayer != 1) {
             g->menuOtherSkin = PlayerTwoChoice(characters).skin;
@@ -4540,8 +4541,13 @@ bool ShopSongStarts(ShopPlace p) { return p != ShopPlace::None && p != ShopPlace
 bool OnlineShopShowing();             // below, with the online screens' host
 bool OnlineMapShowing(bool chosen);
 
+// A slot's perk list opened from the SHOP's strip (the Easier perk picking workshop): the SHOP's song plays on under it, as
+// while the SHOP itself is up. Set where the list opens (OpenPerkList).
+std::atomic<bool> g_perkListOverShop{false};
+
 ShopPlace CurrentShopPlace() {
     if (nativemenu::IsShowing(nativemenu::ScreenId::CreditShop)) return ShopPlace::MenuShop;
+    if (g_perkListOverShop.load() && nativemenu::IsShowing(nativemenu::ScreenId::PerkList)) return ShopPlace::MenuShop;
     if (OnlineShopShowing()) return ShopPlace::OnlineShop;
     if (OnlineMapShowing(false)) return ShopPlace::OnlineMap;
     if (OnlineMapShowing(true)) return ShopPlace::OnlineLeaving;
@@ -5735,6 +5741,246 @@ std::shared_ptr<const nativemenu::SeasonShop> ShopSeasonCard(const ShopNow& now)
         aligned.pins.push_back(from && i < parts.pins.size() && parts.pins[i]);
     }
     return SeasonShopCard(aligned, 0, total);
+}
+
+// ---- PERKS, a screen of its own again (the user's Easier perk picking answers, 2026-12-13, desk easier-perk-picking) -------
+// https://claude.ai/artifact/RJw6yKg6kReHuAURcRSrYR: "Your three slots, then a list" (perk_picker.h): the main menu's PERKS,
+// split screen's WHICH PLAYER and the online lobby's PERKS open the slots; the SHOP strip's perk slots open their slot's list
+// (the SHOP's PERKS tab stays as it was: "Stays as it is"). NEW: <data>\perks_seen.txt, perks_seen_unlocked.txt on the
+// everything-unlocked profile (perkpicker::SeenKey).
+
+rm::PerkCategory g_perkSlot = rm::PerkCategory::Style;  // the slot PerkList shows
+struct PerkSeen {
+    bool loaded = false;
+    bool found = false;               // the file was there (before it, nothing is NEW)
+    std::set<std::string> keys;       // perkpicker::SeenKey's
+    std::set<std::string> listFresh;  // the perks NEW as the slot's list opened (marked while it is open)
+};
+PerkSeen g_perkSeen;
+
+// Each profile its own (the everything-unlocked one owns every perk: its "seen while owned" would hide a perk bought later on
+// the normal one).
+std::filesystem::path PerkSeenFile() {
+    return ShopFile(g->settings.everythingUnlocked ? L"perks_seen_unlocked.txt" : L"perks_seen.txt");
+}
+
+void LoadPerkSeen() {
+    if (g_perkSeen.loaded) return;
+    g_perkSeen.loaded = true;
+    bool found = false;
+    const std::vector<std::string> lines = ReadShopLines(PerkSeenFile(), &found);
+    g_perkSeen.found = found;
+    g_perkSeen.keys.insert(lines.begin(), lines.end());
+}
+
+void SavePerkSeen() {
+    WriteSeasonLines(PerkSeenFile(), std::vector<std::string>(g_perkSeen.keys.begin(), g_perkSeen.keys.end()));
+    g_perkSeen.found = true;
+}
+
+// A perk a slot can hold (the SHOP's PERKS tab lists the same): enabled, not a stop's, its capabilities there.
+bool SlotPerk(const rm::RunController& run, const rm::PerkDef& perk) {
+    const bool slot = std::find(kSlotCategories.begin(), kSlotCategories.end(), perk.category) != kSlotCategories.end();
+    return slot && perk.enabled && !perk.run_only && run.capabilities().HasAll(perk.requires_capabilities);
+}
+
+bool PerkOwned(const rm::RunController& run, const rm::PerkDef& perk) {
+    return perk.unlock_cost_credits <= 0 || run.profile().unlocked_perks.count(perk.id) > 0;
+}
+
+rm::PerkCategory SlotCategory(const std::string& word) {
+    for (const rm::PerkCategory c : kSlotCategories) {
+        if (word == metamenus::PerkTab(c)) return c;
+    }
+    return rm::PerkCategory::Style;
+}
+
+// The first PERKS (no perks_seen.txt yet): every slot perk as it stands now is seen, so nothing is NEW.
+void SeedPerkSeen(const rm::RunController& run) {
+    LoadPerkSeen();
+    if (g_perkSeen.found) return;
+    for (const rm::PerkDef& perk : run.content().perks()) {
+        if (SlotPerk(run, perk)) g_perkSeen.keys.insert(perkpicker::SeenKey(perk.id, PerkOwned(run, perk)));
+    }
+    SavePerkSeen();
+    RM_LOGI("perks: the first PERKS: %zu perks seen, none NEW", g_perkSeen.keys.size());
+}
+
+// What PERKS shows for the character played (player 2's under MenuPlayerScope): their own perks and everyone's, each slot's.
+// `list`: a slot's list (NEW as it opened), else the slots (NEW what has not been seen).
+perkpicker::Inputs PerkInputs(rm::RunController& run, bool list) {
+    LoadPerkSeen();
+    perkpicker::Inputs in;
+    const rm::Content& content = run.content();
+    in.credits = run.profile().credits.balance();
+    const std::string me = SelectedCharacterId(run);
+    const rm::CharacterDef* def = me.empty() ? nullptr : content.FindCharacter(me);
+    if (def == nullptr) return in;
+    in.who = Plain(def->name);
+    in.shortName = Plain(!def->short_name.empty() ? def->short_name : def->name.substr(0, def->name.find(' ')));
+    in.portrait = SelectedPortrait(run);
+    for (const rm::PerkCategory slot : kSlotCategories) {
+        const rm::PerkDef* worn = run.EquippedPerk(me, slot);
+        for (const rm::PerkDef& perk : content.perks()) {
+            if (perk.category != slot || !SlotPerk(run, perk) || !rm::CharacterMayUsePerk(perk, *def)) continue;
+            perkpicker::Perk p;
+            p.id = perk.id;
+            p.name = Plain(perk.name);
+            p.slot = metamenus::PerkTab(slot);
+            p.icon = perk.icon;
+            p.text = PerkRowText(run, perk);  // a supply perk: what this skin gets
+            p.colour = RarityColour(rm::RarityName(perk.rarity));
+            p.own = std::find(perk.characters.begin(), perk.characters.end(), me) != perk.characters.end();
+            p.owned = PerkOwned(run, perk);
+            p.worn = worn != nullptr && worn->id == perk.id;
+            p.trait = def->starting_passive == perk.id;
+            p.fresh = list ? g_perkSeen.listFresh.count(perk.id) > 0 : g_perkSeen.found && perkpicker::Fresh(g_perkSeen.keys, perk.id, p.owned);
+            p.price = perk.unlock_cost_credits;
+            in.perks.push_back(std::move(p));
+        }
+    }
+    std::string skinName;
+    if (const rm::SkinDef* skin = SelectedSkinDef(run, &skinName)) {
+        const rm::SkinBuild& build = skin->build;
+        in.skin = true;
+        in.skinName = Plain(build.name.empty() ? skinName : build.name);
+        in.skinIcon = build.icon;
+        in.skinLine = Plain(build.summary);
+    }
+    return in;
+}
+
+// PERKS opens (the main menu's, WHICH PLAYER's, the lobby's).
+void OpenPerks(const rm::RunController& run) {
+    SeedPerkSeen(run);
+    g_perkSeen.listFresh.clear();
+}
+
+// A slot's list opens: what is NEW in it now stays marked while it is open, and is seen from now on. `overShop`: from the
+// SHOP's strip (its song plays on).
+void OpenPerkList(rm::RunController& run, rm::PerkCategory slot, bool overShop) {
+    SeedPerkSeen(run);
+    g_perkSlot = slot;
+    g_perkListOverShop.store(overShop);
+    g_perkSeen.listFresh.clear();
+    const perkpicker::Inputs in = PerkInputs(run, false);
+    const std::string word = metamenus::PerkTab(slot);
+    bool grew = false;
+    for (const perkpicker::Perk& p : in.perks) {
+        if (p.slot != word) continue;
+        if (p.fresh) g_perkSeen.listFresh.insert(p.id);
+        grew |= g_perkSeen.keys.insert(perkpicker::SeenKey(p.id, p.owned)).second;
+    }
+    if (grew) SavePerkSeen();
+    RM_LOGI("perks: the %s list for %s, %zu NEW", word.c_str(), in.who.c_str(), g_perkSeen.listFresh.size());
+}
+
+nativemenu::Screen PerkScreenOf(const rm::RunController& run, const perkpicker::Screen& s, const std::string& header, const std::string& motion) {
+    nativemenu::Screen screen;
+    screen.header = header;
+    screen.motion = motion;  // a buy or a swap keeps the screen still
+    screen.money = run.profile().credits.balance();
+    screen.credits = true;
+    screen.items = s.items;
+    screen.focus = s.focus;
+    screen.perks = std::make_shared<const nativemenu::PerkPicker>(s.picker);
+    return screen;
+}
+
+nativemenu::Screen PerksScreen(rm::RunController& run) {
+    return PerkScreenOf(run, perkpicker::Slots(PerkInputs(run, false)), "PERKS", "perks");
+}
+
+nativemenu::Screen PerkListScreen(rm::RunController& run) {
+    const std::string word = metamenus::PerkTab(g_perkSlot);
+    nativemenu::Screen screen = PerkScreenOf(run, perkpicker::List(PerkInputs(run, true), word), word + " PERKS", "perks/" + word);
+    screen.empty_help = "No " + word + " perk for this character yet.";
+    return screen;
+}
+
+// PERKS' A (DecideLocked's case, a frame of its own: scripts/stack_frames.py): a slot opens its list; the SKIN card, SKINS (a
+// skin picked comes back here); no character yet, CHARACTERS.
+nativemenu::Decision DecidePerks(rm::RunController& run, int index) {
+    using nativemenu::Outcome;
+    nativemenu::Decision d;
+    const perkpicker::Screen shown = perkpicker::Slots(PerkInputs(run, false));
+    if (index < 0 || index >= static_cast<int>(shown.items.size())) return d;
+    const std::string& key = shown.items[static_cast<std::size_t>(index)].key;
+    const std::string slot = perkpicker::SlotOfKey(key);
+    d.outcome = Outcome::Push;
+    if (key == perkpicker::kCharactersKey) {
+        d.next = nativemenu::ScreenId::Characters;
+    } else if (key == perkpicker::kSkinKey) {
+        d.next = nativemenu::ScreenId::Skins;
+    } else if (!slot.empty() && !shown.picker.cards[static_cast<std::size_t>(index)].action.empty()) {
+        OpenPerkList(run, SlotCategory(slot), false);
+        d.next = nativemenu::ScreenId::PerkList;
+    } else {
+        d.outcome = Outcome::Denied;  // a slot with no perk for this character
+    }
+    return d;
+}
+
+// A slot's list's A: on the one worn it takes it off and stays (the trait stays until another is worn); one owned is worn and
+// the list closes; one still to buy is bought and worn in one press when the Credits are there (Q2). The list closes with the
+// decide sound (BackPast, as a skin picked), not Back's cancel.
+nativemenu::Decision DecidePerkList(rm::RunController& run, int index) {
+    using nativemenu::Outcome;
+    nativemenu::Decision d;
+    const std::string me = SelectedCharacterId(run);
+    const perkpicker::Screen shown = perkpicker::List(PerkInputs(run, true), metamenus::PerkTab(g_perkSlot));
+    if (me.empty() || index < 0 || index >= static_cast<int>(shown.items.size())) return d;
+    const std::string& key = shown.items[static_cast<std::size_t>(index)].key;
+    const rm::PerkDef* perk = run.content().FindPerk(key.substr(5));
+    const rm::CharacterDef* def = run.content().FindCharacter(me);
+    if (perk == nullptr || def == nullptr) return d;
+    const rm::PerkDef* worn = run.EquippedPerk(me, g_perkSlot);
+    d.focus = key;
+    auto close = [&d] {
+        d.outcome = Outcome::BackPast;
+        d.next = nativemenu::ScreenId::PerkList;
+    };
+    if (worn != nullptr && worn->id == perk->id) {
+        // The one worn, owned or not (its card says Take off either way).
+        if (def->starting_passive == perk->id) {
+            d.outcome = Outcome::Denied;  // the trait: worn while nothing else is
+            return d;
+        }
+        const rm::Status status = run.UnequipPerk(me, g_perkSlot);
+        RM_LOGI("perks: took %s off for %s -> %s", perk->id.c_str(), me.c_str(), status.ok() ? "ok" : status.message.c_str());
+        d.outcome = status.ok() ? Outcome::Refresh : Outcome::Denied;
+    } else if (!PerkOwned(run, *perk)) {
+        if (run.profile().credits.balance() < perk->unlock_cost_credits) {
+            d.outcome = Outcome::Denied;
+            return d;
+        }
+        const auto receipt = run.PurchaseUnlock(rm::UnlockKind::Perk, perk->id);
+        Report(receipt.ok() ? rm::Status::Success() : receipt.status(), ("menu unlock " + perk->id + " (PERKS)").c_str());
+        if (!receipt.ok()) {
+            d.outcome = Outcome::Denied;
+            return d;
+        }
+        g_perkSeen.keys.insert(perkpicker::SeenKey(perk->id, true));  // bought here: not NEW
+        SavePerkSeen();
+        if (ShopGoal() == "perk/" + perk->id) SetShopGoal(std::string());  // the SHOP's goal, bought
+        const rm::Status status = run.EquipPerk(me, perk->id);
+        RM_LOGI("perks: bought %s and wore it for %s -> %s", perk->id.c_str(), me.c_str(), status.ok() ? "ok" : status.message.c_str());
+        if (status.ok()) {
+            close();
+        } else {
+            d.outcome = Outcome::Refresh;  // bought, not worn: the list shows it owned
+        }
+    } else {
+        const rm::Status status = run.EquipPerk(me, perk->id);
+        RM_LOGI("perks: wore %s for %s (in place of %s) -> %s", perk->id.c_str(), me.c_str(), worn != nullptr ? worn->id.c_str() : "nothing",
+                status.ok() ? "ok" : status.message.c_str());
+        if (status.ok()) {
+            close();
+        } else {
+            d.outcome = Outcome::Denied;
+        }
+    }
+    return d;
 }
 
 using intermission::WeaponIcon;
@@ -7655,7 +7901,8 @@ private:
         nativemenu::Screen screen = BuildLocked(id);
         TestBuildScreen(id, screen);  // test builds' rows and screens (send_logs_drive.inc)
         AttachRefineReveal(id, screen);
-        if (g->coopPlayers == 2 && (id == ScreenId::Characters || id == ScreenId::Skins || id == ScreenId::CreditShop)) {
+        if (g->coopPlayers == 2 && (id == ScreenId::Characters || id == ScreenId::Skins || id == ScreenId::CreditShop ||
+                                    id == ScreenId::Perks || id == ScreenId::PerkList)) {
             screen.header = "PLAYER " + std::to_string(g->menuPlayer + 1) + "   " + screen.header;
         }
         if (id == ScreenId::MatchRewards || id == ScreenId::MatchResults || id == ScreenId::MatchRoute ||
@@ -7886,9 +8133,21 @@ private:
                             screen.items.push_back(std::move(item));
                             break;
                         }
-                        case MainRow::Perks:
-                            screen.items.push_back(Item{"PERKS", "Your perks: the SHOP's PERKS tab on the character you\nplay. Buy and equip them there.", false, 0, "medal"});
+                        case MainRow::Perks: {
+                            // The three worn beside it (the Easier perk picking quick pick "do": "IRON GRIP · AMMO BELT · FIELD
+                            // MEDIC, so you know what you have on without opening it").
+                            const bool split = g->coopPlayers == 2 && engine::Caps().splitScreen;
+                            const perkpicker::Inputs perks = split ? perkpicker::Inputs{} : PerkInputs(run, false);
+                            const int empty = perkpicker::EmptySlots(perks);
+                            Item item{"PERKS", split ? std::string("Each player's three perks and skin's build:\nchoose whose first.")
+                                               : perks.who.empty() ? std::string("Your three perks: choose a character first.")
+                                               : "Your three perks and your skin's build. Choose a slot\nto see its perks: A wears one." +
+                                                     (empty > 0 ? "\n" + std::to_string(empty) + (empty == 1 ? " slot is" : " slots are") + " empty: a perk left behind." : std::string()),
+                                      false, 0, "medal"};
+                            item.detail = perkpicker::RowDetail(perks);
+                            screen.items.push_back(std::move(item));
                             break;
+                        }
                         case MainRow::Shop: {
                             Item item{"SHOP", "Guns, perks, music and the season's items: buy them,\nsee them and equip them. You have " + CreditsLine() + ".", false, 0, "credits"};
                             item.detail = Upper(rm::CreditsText(profile.credits.balance()));
@@ -8430,8 +8689,10 @@ private:
                     screen.items.push_back(std::move(item));
                 }
             }); break;
+            case ScreenId::Perks: OwnFrame([&] { screen = PerksScreen(run); }); break;
+            case ScreenId::PerkList: OwnFrame([&] { screen = PerkListScreen(run); }); break;
             case ScreenId::WhichPlayer: OwnFrame([&] {
-                screen.header = "PERKS   " + Upper(CreditsLine());  // then the SHOP's PERKS tab, on that player's character
+                screen.header = "PERKS   " + Upper(CreditsLine());  // then PERKS, on that player's character
                 screen.motion = "which player";
                 for (int player = 0; player < 2; ++player) {
                     const PlayerRow p = PlayerRowOf(run, player);
@@ -9452,15 +9713,15 @@ private:
                     break;
                 }
                 if (row == MainRow::Perks) {
-                    // The SHOP's PERKS tab on the character played (the Shop Rework: "PERKS opens the SHOP's PERKS tab");
-                    // split screen asks whose first.
+                    // PERKS, its own screen again (the Easier perk picking workshop's "Your three slots, then a list"); split
+                    // screen asks whose first.
                     g->menuPlayer = 0;
                     d.outcome = Outcome::Push;
                     if (g->coopPlayers == 2 && engine::Caps().splitScreen) {
                         d.next = ScreenId::WhichPlayer;
                     } else {
-                        StartShopVisit(run, shopshelf::kPerks, true);
-                        d.next = ScreenId::CreditShop;
+                        OpenPerks(run);
+                        d.next = ScreenId::Perks;
                     }
                     break;
                 }
@@ -9688,8 +9949,8 @@ private:
                 } else if ((index == 1 || index == 2) && !ready) {  // CHARACTER, PERKS: the solo screens, back to the lobby
                     g->menuPlayer = 0;
                     d.outcome = Outcome::Push;
-                    d.next = index == 1 ? ScreenId::Characters : ScreenId::CreditShop;
-                    if (index == 2) StartShopVisit(run, shopshelf::kPerks, true);  // the SHOP's PERKS tab on the character played
+                    d.next = index == 1 ? ScreenId::Characters : ScreenId::Perks;
+                    if (index == 2) OpenPerks(run);  // PERKS: the character played's slots
                 } else if (index == 3 && autopilot::OnlineEntryIsHost() && online_sessions::RoguePrivateLobbyId() != 0 &&
                            autopilot::RogueLobbyPartnerState() < 0) {
                     autopilot::RequestPartyOverlay();
@@ -9831,12 +10092,14 @@ private:
                 }
                 break;
             }
+            case ScreenId::Perks: OwnFrame([&] { d = DecidePerks(run, index); }); break;
+            case ScreenId::PerkList: OwnFrame([&] { d = DecidePerkList(run, index); }); break;
             case ScreenId::WhichPlayer: {
                 if (index < 0 || index > 1) break;
                 g->menuPlayer = index;
-                StartShopVisit(run, shopshelf::kPerks, true);  // that player's character's, at the build (MenuPlayerScope)
+                OpenPerks(run);
                 d.outcome = Outcome::Push;
-                d.next = ScreenId::CreditShop;
+                d.next = ScreenId::Perks;  // that player's character's slots (MenuPlayerScope)
                 break;
             }
             case ScreenId::Style: {
@@ -10591,14 +10854,16 @@ private:
                         SeasonResolveShown();
                         if (!g_season.shownLook.plate.empty()) want = seasonmenus::kWearKey + g_season.shownLook.plate;
                     } else {
-                        const std::string kind = Upper(slot.substr(5));  // "slot/style": STYLE
-                        g_shop.tab = shopshelf::kPerks;
-                        g_shop.filter[shopshelf::kPerks] = kind;
-                        const std::string me = SelectedCharacterId(run);
-                        for (const rm::PerkCategory c : kSlotCategories) {
-                            const rm::PerkDef* worn = !me.empty() && metamenus::PerkTab(c) == kind ? run.EquippedPerk(me, c) : nullptr;
-                            if (worn != nullptr) want = "perk/" + worn->id;
+                        // A perk slot: its list on PERKS (the Easier perk picking workshop: "the perk slots on the SHOP's strip
+                        // would all open it"); B comes back here.
+                        if (SelectedCharacterId(run).empty()) {
+                            d.outcome = Outcome::Denied;
+                            break;
                         }
+                        OpenPerkList(run, SlotCategory(Upper(slot.substr(5))), true);  // "slot/style": STYLE
+                        d.outcome = Outcome::Push;
+                        d.next = ScreenId::PerkList;
+                        break;
                     }
                     const ShopNow after = ShopShelfNow(run);
                     d.outcome = Outcome::Refresh;
