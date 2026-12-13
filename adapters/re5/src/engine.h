@@ -21,6 +21,7 @@ struct Verified {
     bool playerSubHp = false;
     bool playerAddHp = false;   // healing items (M8: a build's heals)
     bool pickupItem = false;    // ground item pickups (M8: a build's drops)
+    bool itemDrops = false;     // the ground items the game makes (the Quartermaster's Bet leaves some out)
     bool collision = false;     // segment casts against the world (M8: Wesker's moves)
     bool matchQuit = false;     // the match's quit state (a run's quit writes no save)
     bool saveGuard = false;     // the game's save file write (none while a run is on)

@@ -2171,6 +2171,10 @@ Status RunController::BeginArena(double now) {
         e.Add("stop_enemy_mult", stopMods.enemy_mult).Add("stop_naira_mult", stopMods.kill_naira_mult).Add("stop_easier", stopMods.easier)
             .Add("stop_partner", stopMods.partner).Add("stop_contract", stopMods.contract).Add("stop_fight", stopMods.fight)
             .Add("stop_time_limit", run_.arenas.back().time_limit);
+        if (stopMods.round_pay > 0 || stopMods.no_ammo_drops || stopMods.no_herb_drops) {
+            e.Add("stop_no_ammo_drops", stopMods.no_ammo_drops).Add("stop_no_herb_drops", stopMods.no_herb_drops)
+                .Add("stop_round_pay", stopMods.round_pay);
+        }
         if (swarmSet) e.Add("stop_swarm", stopMods.swarm_class).Add("stop_swarm_alive", director_->map().max_alive);
         if (swarm && !swarmSet) e.Add("stop_swarm_missing", stopMods.swarm_class);
     }
@@ -2680,6 +2684,7 @@ KillOutcome RunController::OnEnemyKilled(const KillEvent& kill, std::vector<Heal
             // The build's kill-chain items (Mr. Death): the arena's chain reaching a step pays it.
             for (const SkinBuild::ChainItem& ci : run_.character.build.chain_items) {
                 if (a.chain != ci.at || !caps_.Has(cap::kInventory)) continue;
+                if (StopKeepsItemOut(ItemAsGameItem(run_.character.build, ci.item))) continue;  // the Quartermaster's Bet
                 run_.item_grants.push_back(ItemGrant{ItemAsGameItem(run_.character.build, ci.item), ci.amount, "chain"});
                 Event ce = MakeEvent(EventType::PerkTriggered);
                 ce.Add("source", "build").Add("trigger", "chain").Add("chain", a.chain).Add("game_item", ci.item).Add("now", kill.now);
@@ -2706,6 +2711,7 @@ KillOutcome RunController::OnEnemyKilled(const KillEvent& kill, std::vector<Heal
                 if (c->craft_every_kills <= 0 || c->craft_items.empty()) continue;
                 if (++run_.craft_kills % c->craft_every_kills != 0) continue;
                 const std::int64_t item = c->craft_items[static_cast<std::size_t>(run_.craft_next++) % c->craft_items.size()];
+                if (StopKeepsItemOut(item)) continue;  // the Quartermaster's Bet
                 run_.item_grants.push_back(ItemGrant{item, std::max(1, c->craft_amount), "charm:" + c->id});
                 Event cr = MakeEvent(EventType::PerkTriggered);
                 cr.Add("source", "charm").Add("trigger", "craft").Add("charm", c->id).Add("game_item", item).Add("now", kill.now);
@@ -2722,12 +2728,14 @@ KillOutcome RunController::OnEnemyKilled(const KillEvent& kill, std::vector<Heal
                                 refill.kill_refill_categories.end();
                 }
             }
-            if (refillGun && refill.kill_refill_chance > 0.0 && refill.kill_refill_fraction > 0.0 &&
+            // (No rounds from kills while the Quartermaster's Bet keeps ammo out: StopKeepsItemOut.)
+            const bool betNoAmmo = StopKeepsItemOut(0x0201);
+            if (refillGun && !betNoAmmo && refill.kill_refill_chance > 0.0 && refill.kill_refill_fraction > 0.0 &&
                 (refill.kill_refill_chance >= 1.0 || streams_->combat.NextDouble() < refill.kill_refill_chance)) {
                 out.refill_fraction = refill.kill_refill_fraction;
             }
             // A named gun's kill reload (Striker's): rounds back to it.
-            if (weapon != nullptr) {
+            if (weapon != nullptr && !betNoAmmo) {
                 if (const NamedWeaponDef* named = NamedOf(*content_, *weapon); named != nullptr && named->reload_on_kill > 0) {
                     out.refill_rounds = named->reload_on_kill;
                 }
@@ -2828,9 +2836,9 @@ KillOutcome RunController::OnEnemyKilled(const KillEvent& kill, std::vector<Heal
                             int& kills = run_.perk_kill_counts[id];
                             if (++kills % every != 0) continue;
                             if (p.chance > 0.0 && p.chance < 1.0 && streams_->loot.NextDouble() >= p.chance) continue;
-                            run_.item_grants.push_back(
-                                ItemGrant{ItemAsGameItem(run_.character.build, static_cast<std::int64_t>(std::lround(p.game_item))),
-                                          std::max(1, static_cast<int>(std::lround(p.amount))), id});
+                            const std::int64_t item = ItemAsGameItem(run_.character.build, static_cast<std::int64_t>(std::lround(p.game_item)));
+                            if (StopKeepsItemOut(item)) continue;  // the Quartermaster's Bet
+                            run_.item_grants.push_back(ItemGrant{item, std::max(1, static_cast<int>(std::lround(p.amount))), id});
                             out.triggered.push_back(id);
                         }
                     }
@@ -3607,6 +3615,25 @@ Result<ArenaResult> RunController::CompleteArena(double now, ArenaEnd end) {
             if (contractPay.OffersPick()) arenaPick = &contractPay;
         }
     }
+    // The Quartermaster's Bet: every round still in the team's guns and bags pays (the adapter counted them just before this).
+    // An arena cut short pays nothing: ending it at once would keep every round.
+    if (a.stop.round_pay > 0) {
+        ArenaResult& paid = run_.results.back();
+        paid.round_pay = a.stop.round_pay;
+        paid.rounds_kept = a.rounds_kept;
+        paid.no_herb_drops = a.stop.no_herb_drops;
+        paid.rounds_naira = cut ? 0 : static_cast<std::int64_t>(std::max(0, a.rounds_kept)) * a.stop.round_pay;
+        result = paid;
+        Event b = MakeEvent(EventType::PerkTriggered);
+        b.Add("source", "stop").Add("trigger", "rounds_paid").Add("rounds", a.rounds_kept).Add("round_pay", a.stop.round_pay)
+            .Add("naira", paid.rounds_naira).Add("cut", cut);
+        Emit(std::move(b));
+        if (paid.rounds_naira > 0) {
+            StopOutcome pay;
+            pay.naira = paid.rounds_naira;
+            ApplyStopOutcome(pay, "stop_bet");
+        }
+    }
     if (fightStop != nullptr && a.stop.fight_choice >= 0 && static_cast<std::size_t>(a.stop.fight_choice) < fightStop->choices.size()) {
         const StopOutcome& prize = fightStop->choices[static_cast<std::size_t>(a.stop.fight_choice)].fight_win;
         ApplyStopOutcome(prize, "stop_fight");
@@ -3939,7 +3966,7 @@ void RunController::ApplyBuildKill(const KillEvent& kill, KillOutcome& out) {
     // counted with the perks' every_kills (saved with the run).
     if (build.kill_item >= 0 && build.kill_item_every > 0 && caps_.Has(cap::kInventory)) {
         int& kills = run_.perk_kill_counts["build:kill_item"];
-        if (++kills % build.kill_item_every == 0) {
+        if (++kills % build.kill_item_every == 0 && !StopKeepsItemOut(build.kill_item)) {
             const int count = std::max(1, build.kill_item_amount);
             run_.item_grants.push_back(ItemGrant{build.kill_item, count, "build"});
             Event e = MakeEvent(EventType::PerkTriggered);
@@ -4643,7 +4670,8 @@ Status RunController::ChooseRoute(std::size_t index, double now) {
                 if (std::none_of(nodes.begin(), nodes.end(), [](const RunMapNode& n) { return n.stop; })) ++arenasAfter;
             }
         }
-        const StopDef* stop = DrawStop(Stops(), run_.seed, run_.map_layer, run_.stops_met, bossesPassed, arenasAfter);
+        const StopDef* stop = DrawStop(Stops(), run_.seed, run_.map_layer, run_.stops_met, bossesPassed, arenasAfter,
+                                       [this](const StopDef& s) { return StopAvailable(s); });
         if (stop != nullptr) {
             run_.stop_id = stop->id;
             run_.stops_met.push_back(stop->id);
@@ -4868,6 +4896,9 @@ void RunController::ApplyStopOutcome(const StopOutcome& o, std::string_view sour
     n.easier = n.easier || o.next.easier;
     n.partner = n.partner || o.next.partner;
     n.supply_drop.insert(n.supply_drop.end(), o.next.supply_drop.begin(), o.next.supply_drop.end());
+    n.no_ammo_drops = n.no_ammo_drops || o.next.no_ammo_drops;
+    n.no_herb_drops = n.no_herb_drops || o.next.no_herb_drops;
+    n.round_pay = std::max(n.round_pay, o.next.round_pay);
     if (!o.next.contract.empty()) {
         n.contract = o.next.contract;
         n.contract_target = o.next.contract_target;
@@ -5156,6 +5187,25 @@ const StopArenaMods* RunController::ArenaStopMods() const {
     return run_.active && run_.phase == Phase::ArenaActive && a != nullptr ? &a->stop : nullptr;
 }
 
+void RunController::NoteRoundsKept(int rounds) {
+    ArenaMetrics* a = CurrentArena();
+    if (!run_.active || run_.phase != Phase::ArenaActive || a == nullptr || a->stop.round_pay <= 0) return;
+    if (rounds < 0) return;  // not read: the last count stands
+    a->rounds_kept = rounds;
+}
+
+bool RunController::StopKeepsItemOut(std::int64_t game_item) const {
+    const StopArenaMods* mods = ArenaStopMods();
+    if (mods == nullptr || game_item < 0) return false;
+    const std::int64_t category = game_item >> 8;
+    return (mods->no_ammo_drops && category == 2) || (mods->no_herb_drops && category == 3);
+}
+
+bool RunController::StopAvailable(const StopDef& stop) const {
+    if (!StopTurnsDropsOff(stop)) return true;
+    return stop_drops_work_ && caps_.Has(cap::kInventory) && !HasPerkEffect(EffectKind::InfiniteAmmo);
+}
+
 double RunController::PerkEffectSum(EffectKind kind, double EffectParams::* field) const {
     double sum = 0.0;
     for (const auto& [id, stacks] : run_.perks) {
@@ -5303,7 +5353,7 @@ Result<ChestReward> RunController::OpenChest(double now, std::optional<std::stri
     const double roll = rng.NextDouble();
     bool placed = false;
     // A build whose drops are one item (Safari Chris: mines) gets that item from every chest.
-    if (build.drops_as >= 0) {
+    if (build.drops_as >= 0 && !StopKeepsItemOut(build.drops_as)) {
         for (const EquipmentDef& e : content_->loadouts().equipment) {
             if (e.game_item != build.drops_as) continue;
             if (GrantItem(e.id, e.bundle, "chest").ok()) {
@@ -5334,7 +5384,9 @@ Result<ChestReward> RunController::OpenChest(double now, std::optional<std::stri
         }
     }
     if (!placed && roll < eco.chests.weapon_chance + eco.chests.item_chance) {
-        const std::vector<const EquipmentDef*> items = OfferableItems(ctx);
+        std::vector<const EquipmentDef*> items = OfferableItems(ctx);
+        // The Quartermaster's Bet: its arena's chests hold no ammo (nor herbs on Double or nothing).
+        std::erase_if(items, [this](const EquipmentDef* e) { return StopKeepsItemOut(e->game_item); });
         if (!items.empty()) {
             const EquipmentDef* e = items[rng.Index(items.size())];
             if (GrantItem(e->id, e->bundle, "chest").ok()) {

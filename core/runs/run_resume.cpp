@@ -187,7 +187,12 @@ json ResultToJson(const ArenaResult& r) {
             {"contract_done", r.contract_done},
             {"contract_naira", r.contract_naira},
             {"contract_reward", r.contract_reward},
-            {"contract_deposit", r.contract_deposit}};
+            {"contract_deposit", r.contract_deposit},
+            // The Quartermaster's Bet on it (the stage's end says what the rounds kept paid).
+            {"round_pay", r.round_pay},
+            {"rounds_kept", r.rounds_kept},
+            {"rounds_naira", r.rounds_naira},
+            {"no_herb_drops", r.no_herb_drops}};
 }
 
 // ---- between arenas (version 2): the offers the screens show, as they were drawn ------------------------------------
@@ -267,7 +272,8 @@ json StopModsToJson(const StopArenaMods& m) {
             {"contract", m.contract}, {"contract_target", m.contract_target}, {"contract_naira", m.contract_naira},
             {"contract_reward", m.contract_reward}, {"contract_deposit", m.contract_deposit}, {"fight", m.fight}, {"time_limit", Fin(m.time_limit)},
             {"fight_stop", m.fight_stop}, {"fight_choice", m.fight_choice}, {"swarm_class", m.swarm_class},
-            {"swarm_alive", m.swarm_alive}, {"map", m.map}, {"collectors", m.collectors}};
+            {"swarm_alive", m.swarm_alive}, {"map", m.map}, {"collectors", m.collectors},
+            {"no_ammo_drops", m.no_ammo_drops}, {"no_herb_drops", m.no_herb_drops}, {"round_pay", m.round_pay}};
 }
 
 // A stop's loan (rm/stops.h StopLoan): owed, or its collectors still to come.
@@ -315,6 +321,9 @@ StopArenaMods StopModsFromJson(const json& j) {
     m.swarm_alive = Get(j, "swarm_alive", 0);
     m.map = Get(j, "map", -1);
     m.collectors = Get(j, "collectors", std::string());
+    m.no_ammo_drops = Get(j, "no_ammo_drops", false);
+    m.no_herb_drops = Get(j, "no_herb_drops", false);
+    m.round_pay = Get(j, "round_pay", std::int64_t{0});
     return m;
 }
 
@@ -364,6 +373,10 @@ ArenaResult ResultFromJson(const json& j) {
     r.contract_naira = Get(j, "contract_naira", std::int64_t{0});
     r.contract_reward = Get(j, "contract_reward", std::string());
     r.contract_deposit = Get(j, "contract_deposit", std::int64_t{0});
+    r.round_pay = Get(j, "round_pay", std::int64_t{0});
+    r.rounds_kept = Get(j, "rounds_kept", -1);
+    r.rounds_naira = Get(j, "rounds_naira", std::int64_t{0});
+    r.no_herb_drops = Get(j, "no_herb_drops", false);
     return r;
 }
 

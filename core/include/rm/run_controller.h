@@ -953,6 +953,21 @@ public:
     [[nodiscard]] const std::vector<std::pair<std::string, std::string>>& StopsLeftOut() const { return stops_left_out_; }
     /// The current arena's stop changes (rm/stops.h), or null.
     [[nodiscard]] const StopArenaMods* ArenaStopMods() const;
+    /// The Quartermaster's Bet (StopArenaMods::round_pay): the adapter's count of the rounds in the team's guns and bags,
+    /// kept while the arena runs (the HUD's) and taken again just before CompleteArena, which pays them. Ignored outside an
+    /// arena with a bet on it. A negative count (the adapter could not read the grids) leaves the last one standing.
+    void NoteRoundsKept(int rounds);
+    /// The Quartermaster's Bet's drops (StopArenaMods::no_ammo_drops, no_herb_drops): whether the current arena keeps
+    /// `game_item` out (ammo 0x02xx; on Double or nothing healing 0x03xx too). The run's own items leave it out as the
+    /// ground drops do (the workshop: "nothing drops ammo: not kills, not crates"): a chest's item, a kill's, a chain's, a
+    /// charm's craft.
+    [[nodiscard]] bool StopKeepsItemOut(std::int64_t game_item) const;
+    /// Whether `stop` can be met in this run: one that turns drops off (StopTurnsDropsOff, the Quartermaster's Bet) needs
+    /// the adapter's drop control (SetStopDropsWork), the inventory capability (its count of the rounds) and no curse whose
+    /// guns never run out (every round would be kept for nothing).
+    [[nodiscard]] bool StopAvailable(const StopDef& stop) const;
+    /// The adapter's word that it can keep ammo and herb drops off for an arena (the RE5 adapter: its item-maker hook).
+    void SetStopDropsWork(bool works) { stop_drops_work_ = works; }
     /// The sum of `field` over the active seat's perks' effects of `kind` (their stacks in): e.g. MaxHealthMult's value.
     [[nodiscard]] double PerkEffectSum(EffectKind kind, double EffectParams::* field) const;
     /// Whether the active seat holds a perk with an effect of `kind` (InfiniteAmmo, NoCrits ...).
@@ -1362,6 +1377,7 @@ private:
     bool break_ins_ = true;   // RunControllerOptions::break_ins
     bool named_guns_ = true;  // RunControllerOptions::named_guns
     bool online_run_ = false;  // RunControllerOptions::online
+    bool stop_drops_work_ = true;  // SetStopDropsWork
     std::vector<int> boss_stages_;  // RunControllerOptions::boss_stages
     bool boss_fell_back_ = false;   // this arena's boss became its champion fight (BossToChampion)
     /// `keys` without the bosses this run may not fight (BossAllowed), in their order.

@@ -601,6 +601,16 @@ constexpr std::uintptr_t kFnRegisterLayout = 0x00728D20;
 constexpr std::uintptr_t kItemManager = 0x011B2200;
 constexpr std::uintptr_t kFnItemCreate = 0x007BE760;
 constexpr std::uintptr_t kFnItemSetSpawn = 0x007C0A80;
+// sItem's ground item from a descriptor: thiscall on [kItemManager] (desc, a, b, c, d, e), ret 0x18; the item's id is the
+// descriptor's word +0x76 (as a ground item's), its count the dword +0x78 (-1: the record's pickup amount). It returns the
+// item, or 0 (already taken: its vtable +0x44 test; no class for the id; the create refused), and every caller takes a 0
+// (Ghidra, 2026-12-13). Nine call sites, every ground item the game makes: an enemy's drop (0x007BEF80, 0x007BF050 through
+// 0x007BEE50, host only), the random drop roll (0x007C0CA0, from 0x007C0EB0 / 0x007C0F20: crates and kills), a unit's set
+// item (0x007BEBB0), the stage's set spawn (0x007C0A80), 0x007C0BD0, 0x008C8923, the online copy (0x007887BF), and the
+// player's own discard (0x007BF0D0: its call returns to kItemDiscardReturn, after the slot was emptied). The Quartermaster's
+// Bet leaves ammo and herb drops out here (world.cpp SetDropBlock), never a discard.
+constexpr std::uintptr_t kFnItemFromDesc = 0x007BE550;
+constexpr std::uintptr_t kItemDiscardReturn = 0x007BF38A;
 // uOmHourGlass (the Mercenaries time-bonus statue, DTI 0x011FCAC0, vtable 0x00FEFFB0):
 // constructor (this; returns this), bonus seconds int16 at +0x1364 (default 60).
 constexpr std::uintptr_t kFnHourGlassCtor = 0x00AD8CB0;
@@ -1693,6 +1703,10 @@ inline constexpr Signature kSignatures[] = {
     {"obj_model_vtable", 0x00F6526C, "10 24 7E 00 80 3A 7F 00 80 24 7E 00"},
     {"item_create", addr::kFnItemCreate, "8B 44 24 10 8B 54 24 08 56 57 50 8B 44 24 10 8B F9 8B 4C 24 18 51 52 50"},
     {"item_set_spawn", addr::kFnItemSetSpawn, "56 8B F1 8B 06 8B 50 40 FF D2 3C 01 75 06 33 C0 5E C2 08 00 80 7C 24 08"},
+    // sItem's ground item from a descriptor (its taken test through vtable +0x44 first), and the player's discard calling it
+    // (`mov ecx,[sItem]; mov [esp+0xEC],al; call kFnItemFromDesc`, returning to kItemDiscardReturn).
+    {"item_from_desc", addr::kFnItemFromDesc, "56 57 8B 7C 24 0C 8B F1 0F B7 4F 74 8B 06 8B 50 44 51 6A 00 8B CE FF D2 84 C0 74 07"},
+    {"item_discard_call", addr::kItemDiscardReturn - 18, "8B 0D 00 22 1B 01 88 84 24 EC 00 00 00 E8 C6 F1 FF FF"},
     {"item_vtable", 0x00F635A4, "60 E7 7B 00 80 3A 7F 00 80 0A 7C 00"},
     {"hourglass_ctor", addr::kFnHourGlassCtor, "56 8B F1 E8 C8 B2 FA FF 33 C0 88 86 70 19 00 00 89 86 58 13 00 00 C7 06"},
     {"merc_match_setup", addr::kFnMercMatchSetup, "83 EC 08 A1 A4 40 23 01 8B 80 2C 04 01 00 8B 88 DC 05 00 00 8B 90 D4 05"},

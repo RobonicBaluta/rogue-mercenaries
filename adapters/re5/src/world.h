@@ -44,6 +44,12 @@ struct DropRules {
     std::uint32_t (*ownAmmo)(std::uint32_t id) = nullptr;
 };
 void SetDropRules(const DropRules& rules);
+/// The Quartermaster's Bet (round_bet.h): while on, the game makes no ground item of ammo (`ammo`) or of healing items
+/// (`healing`: herbs, sprays): not an enemy's drop, not a crate's, not the stage's own. A player's own discard still lands.
+/// Logs each change, and each drop left out.
+void SetDropBlock(bool ammo, bool healing);
+/// The drops left out since the block went on (0 while it is off).
+int BlockedDrops();
 /// Mercenaries' Bonus Time (rm/missions.h BonusTimeConfig): ground pickups of item `id` (-1: none watched) are kept, each
 /// the player unit that took it, for TakeBonusPickups (the pickup hook above).
 void WatchBonusItem(int id);

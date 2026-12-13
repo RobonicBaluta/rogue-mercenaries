@@ -376,6 +376,66 @@ void DrawSplitContract(const PanelReading& s, double now) {
     }
 }
 
+// The Quartermaster's Bet (round_bet.h; the workshop's HUD: "Rounds kept 64 = 2,560 Naira"): THE BET and what a round pays,
+// the rounds kept, what they are worth at the end and the drops that are off, in the contract card's place (one stop's
+// changes an arena: never both). The count flashes as it drops (a round fired). Per arena, as the contract's moments.
+struct BetMoments {
+    int generation = -2, arena = -2;
+    std::uint64_t epoch = 0;
+    double since = -100.0;
+    int rounds = -1;
+    double changedAt = -100.0;
+} g_betMoments;
+
+void DrawBetCard(const HudCanvas& c, const hudlayout::Contract& m, const PanelReading& s, double now) {
+    if (!s.bet) return;
+    const roundbet::Card card = roundbet::Live(*s.bet, s.betRounds);
+    BetMoments& mo = g_betMoments;
+    if (mo.generation != g_panel.generation || mo.arena != g_panel.arena || mo.epoch != g_panel.epoch) {
+        mo = {};
+        mo.generation = g_panel.generation;
+        mo.arena = g_panel.arena;
+        mo.epoch = g_panel.epoch;
+        mo.since = now;
+        mo.rounds = card.rounds;
+    } else if (card.rounds != mo.rounds) {
+        mo.rounds = card.rounds;
+        mo.changedAt = now;
+    }
+    const float in = static_cast<float>(std::clamp((now - mo.since) / 0.3, 0.0, 1.0));
+    const double changed = now - mo.changedAt;
+    const float flash = changed < 0.35 ? static_cast<float>(1.0 - changed / 0.35) : 0.0f;
+    const bool empty = card.rounds == 0;
+    const ImU32 tone = empty ? kHudRed : kHudAccent;
+    DrawHudModule(c, m, in, 1.0f, [&](const HudPen& p, ImVec2) {
+        const float w = m.width, h = 56.0f;
+        p.Slab(0.0f, 0.0f, w, h, flash > 0.0f ? HudFade(tone, 0.15f + 0.35f * flash) : kHudSlab, 6.0f);
+        p.Fill(6.0f, 0.0f, w, 3.0f, tone);
+        p.Text(p.value, 11.0f, 10.0f, 6.0f, kHudGold, card.title.c_str(), 1.0f, false);
+        if (!card.pay.empty()) {
+            const float pw = HudPen::W(p.value, 11.0f, card.pay.c_str());
+            p.Text(p.value, 11.0f, w - 12.0f - pw, 6.0f, kHudAccent, card.pay.c_str(), 1.0f, false);
+        }
+        p.Text(p.display, 18.0f, 10.0f, 17.0f, empty ? kHudWarn : kHudWhite, card.goal.c_str());
+        p.Text(p.value, 12.0f, 10.0f, 38.0f, empty ? kHudWarn : kHudDim, card.status.c_str(), 1.0f, false);
+        return ImVec2(w, h);
+    });
+}
+
+// Split screen's bet card: in each player's half where the contract's would be (DrawSplitContract), the team's rounds.
+void DrawSplitBet(const PanelReading& s, double now) {
+    if (!s.bet) return;
+    HudCanvas c;
+    if (!HudCanvasNow(c)) return;
+    for (int half = 0; half < 2; ++half) {
+        hudlayout::Contract m = g_hudLayout.contract;
+        m.anchor = hudlayout::Anchor::TopLeft;
+        m.x = 24.0f;
+        m.y = half == 0 ? 102.0f : 462.0f;
+        DrawBetCard(c, m, s, now);
+    }
+}
+
 void DrawHudModules(const PanelReading& s, double now) {
     const hudlayout::Layout& L = g_hudLayout;
     HudCanvas c;
@@ -743,6 +803,7 @@ void DrawHudModules(const PanelReading& s, double now) {
 
     // ---- a "?" stop's contract (contract_card.h): what it asks and pays, for the whole arena ----
     DrawContractCard(c, L.contract, s, now);
+    DrawBetCard(c, L.contract, s, now);  // the Quartermaster's Bet, in the same place (never with a contract)
 
     // ---- the boss bar: its health and phase, under the game's counter (online: a champion fight's, the host's reading) ----
     const rm::MapDef* arenaMap = s.online ? nullptr : CurrentMap();

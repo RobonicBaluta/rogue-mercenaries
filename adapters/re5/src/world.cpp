@@ -21,6 +21,7 @@
 #include "memory.h"
 #include "re5_layout.h"
 #include "resources.h"
+#include "round_bet.h"
 
 namespace rmre5::world {
 namespace {
@@ -433,6 +434,29 @@ int __fastcall PickUpDetour(std::uintptr_t self, void*, std::uintptr_t player, i
     return g_origPickUp(self, player, handle);
 }
 
+// The Quartermaster's Bet (round_bet.h): sItem's ground item from a descriptor (re5::addr::kFnItemFromDesc, every ground item
+// the game makes) answers 0 for ammo or healing items while the bet's drops are off. Every caller takes a 0 as "none made";
+// the player's own discard (its call returns to kItemDiscardReturn, its slot already emptied) is never left out.
+using ItemFromDescFn = std::uintptr_t(__thiscall*)(std::uintptr_t self, std::uintptr_t desc, int a, int b, int c, int d, int e);
+ItemFromDescFn g_origItemFromDesc = nullptr;
+std::atomic<bool> g_blockAmmo{false};
+std::atomic<bool> g_blockHealing{false};
+std::atomic<int> g_blockedDrops{0};
+constexpr std::size_t kDescItemId = 0x76;  // uint16, as a ground item's (kGroundItemId)
+
+std::uintptr_t __fastcall ItemFromDescDetour(std::uintptr_t self, void*, std::uintptr_t desc, int a, int b, int c, int d, int e) {
+    const bool ammo = g_blockAmmo.load(), healing = g_blockHealing.load();
+    if ((ammo || healing) && desc && reinterpret_cast<std::uintptr_t>(_ReturnAddress()) != re5::addr::kItemDiscardReturn) {
+        const std::uint16_t id = ReadOr<std::uint16_t>(desc + kDescItemId, 0xFFFF);
+        if (roundbet::Blocks(ammo, healing, id)) {
+            const int n = ++g_blockedDrops;
+            if (n <= 40) RM_LOGI("world: a drop of %04X left out (the Quartermaster's Bet: no %s drops)", id, (id >> 8) == 2 ? "ammo" : "herb");
+            return 0;
+        }
+    }
+    return g_origItemFromDesc(self, desc, a, b, c, d, e);
+}
+
 using CtorFn = std::uintptr_t(__thiscall*)(std::uintptr_t self);
 CtorFn g_origHourGlassCtor = nullptr;
 
@@ -499,8 +523,28 @@ bool Install() {
                                            reinterpret_cast<void**>(&g_origPickUp), "item pickup")) {
         RM_LOGI("world: hook on the item pickup queued (a build's drops)");
     }
+    if (engine::Caps().itemDrops && Queue(re5::addr::kFnItemFromDesc, reinterpret_cast<void*>(&ItemFromDescDetour),
+                                          reinterpret_cast<void**>(&g_origItemFromDesc), "ground items from a descriptor")) {
+        RM_LOGI("world: hook on the ground items' make queued (the Quartermaster's Bet's drops)");
+    } else if (!engine::Caps().itemDrops) {
+        RM_LOGW("world: ground item make signatures missing; the Quartermaster's Bet cannot turn drops off");
+    }
     return g_available;
 }
+
+void SetDropBlock(bool ammo, bool healing) {
+    const bool was = g_blockAmmo.exchange(ammo), wasHealing = g_blockHealing.exchange(healing);
+    if (was == ammo && wasHealing == healing) return;
+    if (!ammo && !healing) {
+        RM_LOGI("world: drops back to the game's own (%d left out while off)", g_blockedDrops.exchange(0));
+        return;
+    }
+    g_blockedDrops = 0;
+    RM_LOGI("world: no %s drops from now (the Quartermaster's Bet)%s", ammo && healing ? "ammo or herb" : ammo ? "ammo" : "herb",
+            g_origItemFromDesc ? "" : "; the hook is not in, they still drop");
+}
+
+int BlockedDrops() { return g_blockedDrops.load(); }
 
 bool Available() { return g_available.load(); }
 

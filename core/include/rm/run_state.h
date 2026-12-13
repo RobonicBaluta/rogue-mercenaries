@@ -90,6 +90,9 @@ struct ArenaMetrics {
     std::string route_id;
     StopArenaMods stop;       // what a "?" stop put on it (rm/stops.h)
     double time_limit = 0.0;  // a stop's ambush: it ends at this many seconds, whatever is left standing (0: none)
+    // The Quartermaster's Bet (StopArenaMods::round_pay): the rounds in the team's guns and bags at the adapter's last count
+    // (RunController::NoteRoundsKept; -1 never counted). Its clear pays them.
+    int rounds_kept = -1;
     int budget = 0;
     double start_time = 0.0;
     double end_time = 0.0;
@@ -217,6 +220,12 @@ struct ArenaResult {
     std::int64_t contract_naira = 0;
     std::string contract_reward;
     std::int64_t contract_deposit = 0;
+    // The Quartermaster's Bet on this arena (StopArenaMods::round_pay; 0: none): what a round paid, the rounds counted at the
+    // clear (-1 never counted), what they paid (nothing for an arena cut short), and whether herbs were off too.
+    std::int64_t round_pay = 0;
+    int rounds_kept = -1;
+    std::int64_t rounds_naira = 0;
+    bool no_herb_drops = false;
 };
 
 /// A box a style stage gave (rm/style.h): its tier (0 the worst of EconomyConfig::Style::tiers), that tier's rarity, and

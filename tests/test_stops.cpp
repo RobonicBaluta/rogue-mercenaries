@@ -266,17 +266,18 @@ TEST_CASE("run-only perks: only a stop grants them; the resume point keeps the s
     }
 }
 
-TEST_CASE("the shipped stops.json loads: seventeen stops of three choices, their perks run-only, their curses curses", "[stops]") {
+TEST_CASE("the shipped stops.json loads: eighteen stops of three choices, their perks run-only, their curses curses", "[stops]") {
     const ContentLoadResult shipped = Content::LoadFromDirectory(test::ConfigDir());
     for (const std::string& e : shipped.errors) UNSCOPED_INFO(e);
     REQUIRE(shipped.ok());
     const StopsConfig& stops = shipped.content->stops();
     CHECK(stops.enabled);
-    REQUIRE(stops.stops.size() == 17);
+    REQUIRE(stops.stops.size() == 18);
     // Appended, never inserted: the online wire names a stop by its place in the list (online_intermission_run.h).
     CHECK(stops.stops.front().id == "cache");
     CHECK(stops.stops[15].id == "chela");
-    CHECK(stops.stops.back().id == "irving");
+    CHECK(stops.stops[16].id == "irving");
+    CHECK(stops.stops.back().id == "quartermaster");
     for (const StopDef& s : stops.stops) {
         INFO(s.id);
         CHECK(s.choices.size() == 3);

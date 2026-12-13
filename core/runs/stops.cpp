@@ -55,10 +55,10 @@ void MarkStops(const Content& content, const StopsConfig& config, std::uint64_t 
 }
 
 const StopDef* DrawStop(const StopsConfig& config, std::uint64_t seed, int layer, const std::vector<std::string>& met,
-                        int bosses_passed, int arenas_after) {
+                        int bosses_passed, int arenas_after, const std::function<bool(const StopDef&)>& allowed) {
     if (config.stops.empty()) return nullptr;
     const auto open = [&](const StopDef& s) {
-        return s.weight > 0.0 && s.after_bosses <= bosses_passed && s.arenas_after <= arenas_after;
+        return s.weight > 0.0 && s.after_bosses <= bosses_passed && s.arenas_after <= arenas_after && (!allowed || allowed(s));
     };
     std::vector<const StopDef*> pool;
     for (const StopDef& s : config.stops) {
@@ -87,6 +87,15 @@ std::string LoanLine(const StopLoan& loan, int collectors) {
     if (collectors <= 0) return {};
     const std::string men = loan.lender.empty() ? std::string("The lender's men") : loan.lender + "'s men";
     return men + (collectors == 1 ? " break into the next arena" : " break into the next " + std::to_string(collectors) + " arenas");
+}
+
+bool StopTurnsDropsOff(const StopDef& stop) {
+    for (const StopChoice& c : stop.choices) {
+        for (const StopOutcome* o : {&c.win, &c.lose, &c.fight_win}) {
+            if (o->next.no_ammo_drops || o->next.no_herb_drops || o->next.round_pay > 0) return true;
+        }
+    }
+    return false;
 }
 
 bool RollStopChoice(const StopChoice& choice, std::uint64_t seed, int layer) {
@@ -132,6 +141,8 @@ std::string OutcomeOnlineGap(const Content& content, const StopsConfig& config, 
     if (o.next.break_in_start) return "big ones never break in online";
     if (o.loan.Any()) return "a loan's collectors break in when it goes unpaid, and big ones never break in online";
     if (o.next.contract == "melee") return "a melee kill is told apart online only for Krauser's arm, so its contract could hardly be done";
+    if (o.next.no_ammo_drops || o.next.no_herb_drops || o.next.round_pay > 0)
+        return "the host makes an online arena's drops and each PC its own rounds: the bet's drops and its count are not wired online";
     if (o.next_reward_choices > kOnlineRewardChoices || o.reward_choices > kOnlineRewardChoices)
         return "the online reward screen shows three choices at most";
     if (!o.perk.empty() && o.perk != "random") {

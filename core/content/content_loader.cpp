@@ -2120,7 +2120,7 @@ bool ReadItemPairs(const Diag& d, const json& obj, std::string_view key, std::ve
 void ParseStopMods(const Diag& d, const json& obj, StopArenaMods& m) {
     CheckKeys(d, obj, {"enemy_mult", "kill_naira_mult", "reward_mult", "break_in_start", "easier", "partner", "supply_drop", "contract",
                        "contract_target", "contract_naira", "contract_reward", "fight", "time_limit", "swarm_class", "swarm_alive",
-                       "map"});
+                       "map", "no_drops", "round_pay"});
     if (GetNumber(d, obj, "enemy_mult", m.enemy_mult, false)) CheckRange(d, "enemy_mult", m.enemy_mult, 0.25, 4.0, false);
     if (GetNumber(d, obj, "kill_naira_mult", m.kill_naira_mult, false)) CheckRange(d, "kill_naira_mult", m.kill_naira_mult, 0.0, 10.0, false);
     if (GetNumber(d, obj, "reward_mult", m.reward_mult, false)) CheckRange(d, "reward_mult", m.reward_mult, 0.5, 5.0, false);
@@ -2149,6 +2149,21 @@ void ParseStopMods(const Diag& d, const json& obj, StopArenaMods& m) {
     if (m.fight != "swarm" && (!m.swarm_class.empty() || m.swarm_alive > 0)) d.Error("'swarm_class' and 'swarm_alive' go with a swarm fight");
     if (m.map >= 0 && m.fight.empty()) d.Error("field 'map' goes with a fight (the map it is fought on)");
     if (m.contract == "melee" && m.contract_target <= 0) d.Error("a melee contract needs 'contract_target'");
+    // The Quartermaster's Bet: the drops the arena goes without, and what each round kept pays at its clear.
+    std::vector<std::string> noDrops;
+    if (GetStringList(d, obj, "no_drops", noDrops, false)) {
+        for (const std::string& kind : noDrops) {
+            if (kind == "ammo") m.no_ammo_drops = true;
+            else if (kind == "herbs") m.no_herb_drops = true;
+            else d.Error("field 'no_drops' takes \"ammo\" and \"herbs\", not " + Q(kind));
+        }
+    }
+    if (GetInt(d, obj, "round_pay", m.round_pay, false) && (m.round_pay < 0 || m.round_pay > 1000)) {
+        d.Error("field 'round_pay' must be 0 to 1000 (Naira a round kept)");
+    }
+    if ((m.no_ammo_drops || m.no_herb_drops || m.round_pay > 0) && !m.fight.empty()) {
+        d.Error("'no_drops' and 'round_pay' are for the next arena, not a stop's own fight");
+    }
 }
 
 void ParseStopOutcome(const Diag& d, const json& obj, StopOutcome& o) {

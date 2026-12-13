@@ -80,6 +80,7 @@
 #include "run_end.h"
 #include "stage_clear.h"
 #include "contract_card.h"
+#include "round_bet.h"
 #include "organize_rows.h"
 #include "hud_names.h"
 #include "combat_hud.h"
@@ -523,6 +524,7 @@ void DisableMod(const char* where, const char* what) {
     if (!g->disabled.exchange(true)) {
         g->disabledReason = std::string(where) + ": " + what;
         RM_LOGE("mod disabled after exception in %s: %s", where, what);
+        world::SetDropBlock(false, false);  // the Quartermaster's Bet: no tick turns it off from now on
     }
 }
 
@@ -4081,6 +4083,12 @@ std::string ReportLine(std::int64_t run) {
 // A "?" stop's contract on the stage's end (contract_card.h; bug report 2026-12-11, "Betting Event has no follow up": "after the
 // match is over, I should know If I got the extra money or failed"): CONTRACT DONE and its Naira, or CONTRACT FAILED and the
 // deposit lost, on WHAT YOU DID; said in the log once a stage. `pick`: a reward screen follows, where a met contract's pick is.
+// The Quartermaster's Bet on the stage's end (round_bet.h): THE BET and what the rounds kept paid, or NO PAY.
+void AddBetLine(nativemenu::StageClear& sc, const rm::ArenaResult& r) {
+    if (r.round_pay <= 0) return;
+    sc.did.push_back(roundbet::ClearLine(roundbet::Settle(r.round_pay, r.rounds_kept, r.rounds_naira, r.cut)));
+}
+
 void AddContractLine(nativemenu::StageClear& sc, const rm::ArenaResult& r, bool pick) {
     const contract::Terms t{r.contract, r.contract_target, r.contract_naira, r.contract_reward, r.contract_deposit};
     if (!t.Any()) return;
@@ -8585,6 +8593,7 @@ private:
                         in.missionPoints = r.mission_points;
                         screen.stageClear = stageclear::Style(in, clearId);
                         AddContractLine(screen.stageClear, r, !r.style && s.arena < s.arena_count);
+                        AddBetLine(screen.stageClear, r);
                         AddAchievementLines(screen.stageClear, run);
                         screen.header = "STAGE " + std::to_string(r.arena) + " OF " + std::to_string(s.arena_count) + where;
                     } else {
@@ -8608,6 +8617,7 @@ private:
                         in.deaths = r.deaths;
                         screen.stageClear = stageclear::Arena(in, clearId);
                         AddContractLine(screen.stageClear, r, !r.style && s.arena < s.arena_count);
+                        AddBetLine(screen.stageClear, r);
                         AddAchievementLines(screen.stageClear, run);
                         screen.header += where;
                     }
@@ -11625,6 +11635,47 @@ std::uint32_t HeldAmmoItem() {
         return AmmoItemForGun(ReadOr<std::uint32_t>(slot + re5::off::kSlotItemId, 0));
     }
     return 0;
+}
+
+// The Quartermaster's Bet (round_bet.h): the rounds in `player`'s grid (its nine cells, as ReadGrid reads them), the bag's
+// ammo and the rounds loaded in each gun that takes ammo.
+int RoundsHeldBy(std::uintptr_t player) {
+    if (!engine::Caps().inventory || !player) return -1;  // not read (NoteRoundsKept keeps the last count)
+    const bool cursed = CurseInfinite();
+    std::vector<roundbet::Held> held;
+    const auto inv = player + re5::off::kPlayerInventory;
+    for (int i = 0; i < re5::off::kInventorySlots; ++i) {
+        const auto slot = inv + re5::off::kInventoryFirstSlot + i * re5::off::kInventorySlotSize;
+        if (ReadOr<std::uint8_t>(slot + re5::off::kSlotValid, 0) != 1) continue;
+        const int cell = ReadOr<std::int32_t>(slot + kSlotCell, -1);
+        if (cell < 0 || cell >= kGridCells) continue;
+        const std::uint32_t id = SlotItemId(slot);
+        const std::uint32_t takes = (id >> 8) == 1 ? AmmoItemForGun(id) : 0u;
+        held.push_back(roundbet::Held{id, ReadOr<std::int32_t>(slot + re5::off::kSlotCount, 0), takes,
+                                      takes != 0 && (cursed || InfiniteForRecord(slot))});
+    }
+    return roundbet::Rounds(held);
+}
+
+// The team's rounds: the player's alone, or both split-screen players' together (one bet, one pay).
+// -1: a player's grid could not be read (the last count stands).
+int TeamRoundsKept(const rm::RunController& run) {
+    if (run.SeatCount() <= 1) return RoundsHeldBy(engine::LocalPlayer());
+    int rounds = 0;
+    for (int seat = 0; seat < run.SeatCount() && seat < 2; ++seat) {
+        SeatTurn turn(seat);  // their own build, perks and guns (InfiniteForRecord, CurseInfinite)
+        const int held = RoundsHeldBy(engine::HumanPlayerInSlot(seat));
+        if (held < 0) return -1;
+        rounds += held;
+    }
+    return rounds;
+}
+
+// The Quartermaster's Bet keeps ammo out of this arena: no supply crate, no Scavenger's rounds (the core leaves its own
+// grants out: RunController::StopKeepsItemOut).
+bool BetKeepsAmmoOut() {
+    const rm::StopArenaMods* on = g->run ? g->run->ArenaStopMods() : nullptr;
+    return on != nullptr && on->no_ammo_drops;
 }
 
 // Clears an inventory record the way the game discards an item: the record's weapon object
@@ -16826,6 +16877,32 @@ void WatchCoopFall(double now) {
     LogCoopState(tag);
 }
 
+// The Quartermaster's Bet (round_bet.h): its drops are off from the stop's choice until its arena ends (the stage's own items
+// are made as it loads, before the arena begins), and while its arena runs the team's rounds are counted twice a second
+// (the HUD's card; CompleteArena pays the count DriveArena takes at the clear). Never online: the bet is left out of online
+// runs (rm::StopOnlineGap).
+void DriveRoundBet(double now) {
+    rm::RunController& run = *g->run;
+    const rm::StopArenaMods* on = run.ArenaStopMods();
+    const roundbet::DropBlock block = roundbet::BlockNow(run.HasActiveRun() && !OnlineArenaOwnsMatch() && !g->disabled.load(), on,
+                                                         run.phase() == rm::Phase::ArenaActive, run.state().stop_next);
+    world::SetDropBlock(block.ammo, block.healing);
+    if (on == nullptr || on->round_pay <= 0 || OnlineArenaOwnsMatch()) return;
+    static double countedAt = -10.0;
+    static int loggedGeneration = -1, loggedArena = -1;
+    if (now >= countedAt && now - countedAt < 0.5) return;
+    countedAt = now;
+    const int rounds = TeamRoundsKept(run);
+    run.NoteRoundsKept(rounds);
+    if (loggedGeneration != g->matchGeneration || loggedArena != run.state().arena_index) {
+        loggedGeneration = g->matchGeneration;
+        loggedArena = run.state().arena_index;
+        RM_LOGI("bet: arena %d: %s, %lld Naira a round kept; %d rounds at the start (%s)", run.state().arena_index,
+                LowerAscii(roundbet::DropsOff(roundbet::From(*on))).c_str(), static_cast<long long>(on->round_pay), rounds,
+                run.SeatCount() > 1 ? "both players" : "solo");
+    }
+}
+
 void DriveArena(double now) {
     rm::RunController& run = *g->run;
     if (run.phase() != rm::Phase::ArenaActive) return;
@@ -16868,7 +16945,18 @@ void DriveArena(double now) {
         if (run.SeatCount() == 1) {
             if (const auto hp = engine::ReadHp(engine::LocalPlayer()); hp && hp->max > 0) run.NoteClearHealth(hp->hp, hp->max);
         }
+        // The Quartermaster's Bet: the rounds kept counted at the clear, the count CompleteArena pays.
+        const rm::StopArenaMods* bet = run.ArenaStopMods();
+        const std::int64_t betPay = bet != nullptr ? bet->round_pay : 0;
+        if (betPay > 0) run.NoteRoundsKept(TeamRoundsKept(run));
         const auto result = run.CompleteArena(bossDown ? g->boss.diedAt : now, cut ? rm::ArenaEnd::Cut : rm::ArenaEnd::Cleared);
+        if (betPay > 0 && result.ok()) {
+            const roundbet::End e = roundbet::Settle(result->round_pay, result->rounds_kept, result->rounds_naira, result->cut);
+            RM_LOGI("bet: arena %d over: %d rounds kept at %lld a round, paid %lld Naira%s; %d drops left out", result->arena,
+                    result->rounds_kept, static_cast<long long>(result->round_pay), static_cast<long long>(result->rounds_naira),
+                    result->cut ? " (ended early: no pay)" : "", world::BlockedDrops());
+            g->toasts.Push(e.toast);
+        }
         if (cut) {
             RM_LOGI("arena %d: ended from the RUN card (END THIS ARENA), %d enemies left standing%s", cutArena, standing,
                     result.ok() ? "" : ": it could not end");
@@ -18634,6 +18722,10 @@ struct PanelReading {
     // Solo and split screen: The Bounty Board is left out of online runs (rm::StopOnlineGap: its melee contract).
     std::optional<contract::Terms> contract;
     int contractMelee = 0, contractHits = 0;
+    // The Quartermaster's Bet on this arena (round_bet.h): its terms and the team's rounds at the last count. Solo and split
+    // screen (left out of online runs).
+    std::optional<roundbet::Terms> bet;
+    int betRounds = 0;
 };
 
 // A stop's contract while its arena runs (contract_card.h; bug report 2026-12-11, "Betting Event has no follow up"): what it
@@ -18810,6 +18902,10 @@ std::optional<PanelReading> ReadPanel(double now) {
             data.contractMelee = arena.melee_kills;
             data.contractHits = arena.hits;
             NoteContract(*data.contract, data.contractMelee, data.contractHits, data.split ? "split screen" : "solo");
+        }
+        if (const rm::StopArenaMods* stopMods = run.ArenaStopMods(); stopMods != nullptr && roundbet::From(*stopMods).Any()) {
+            data.bet = roundbet::From(*stopMods);
+            data.betRounds = std::max(0, arena.rounds_kept);
         }
         for (int i = 0; i < (data.split ? 2 : 1); ++i) {
             rm::SeatScope own(run, i);
@@ -18994,6 +19090,7 @@ void DrawInfoPanel(double now) {
     }
     DrawSplitBonusCard(s, now);  // hud_modules.inc
     DrawSplitContract(s, now);   // hud_modules.inc
+    DrawSplitBet(s, now);        // hud_modules.inc
 }
 
 // The move in progress.
@@ -20117,7 +20214,8 @@ void DriveFlashPouch(double now) {
 void DriveEmptyAmmo(double now) {
     rm::RunController& run = *g->run;
     static std::array<double, 4> since{-1.0, -1.0, -1.0, -1.0};
-    if (!g->match.inMatch || !run.HasActiveRun() || run.phase() != rm::Phase::ArenaActive || GamePaused() || ItemScreenOpen()) {
+    if (!g->match.inMatch || !run.HasActiveRun() || run.phase() != rm::Phase::ArenaActive || GamePaused() || ItemScreenOpen() ||
+        BetKeepsAmmoOut()) {
         since.fill(-1.0);
         return;
     }
@@ -20353,7 +20451,9 @@ void DriveSupplyCrates(double now) {
     ForEachSeatTurn([&] {
         const int seat = std::clamp(g_adapterSeat, 0, 3);
         double& since = g_supply.drySince[static_cast<std::size_t>(seat)];
-        const bool here = supply::CratesHere(cfg.enabled, boss, run.HasPerkEffect(rm::EffectKind::SupplyCratesEverywhere), false);
+        // (None while the Quartermaster's Bet keeps ammo out: the workshop's "nothing drops ammo: not kills, not crates".)
+        const bool here = supply::CratesHere(cfg.enabled, boss, run.HasPerkEffect(rm::EffectKind::SupplyCratesEverywhere), false) &&
+                          !BetKeepsAmmoOut();
         const bool has = std::any_of(g_supply.crates.begin(), g_supply.crates.end(), [&](const SupplyCrate& c) { return c.seat == seat; });
         const std::uintptr_t player = engine::LocalPlayer();
         const auto hp = player ? engine::ReadHp(player) : std::nullopt;
@@ -33398,6 +33498,7 @@ private:
         { ProfileScope p("tick:TameBossKills"); TameBossKills(); }
         { ProfileScope p("tick:ReleaseBossHolds"); ReleaseBossHolds(now); }
         { ProfileScope p("tick:WatchEventCamera"); WatchEventCamera(now); }
+        { ProfileScope p("tick:DriveRoundBet"); DriveRoundBet(now); }  // before the clear: its count is the one paid
         { ProfileScope p("tick:DriveArena"); DriveArena(now); }
         { ProfileScope p("tick:DriveAchievements"); DriveAchievements(now); }  // the cards of what was earned
         { ProfileScope p("tick:WatchStuck"); WatchStuck(now); }  // S2: the STUCK? card
@@ -34759,6 +34860,7 @@ void ModCapabilitiesReady() {
     if (!g || !g->run) return;
     std::lock_guard lock(g->mutex);
     g->run->SetCapabilities(VerifiedCapabilities());
+    g->run->SetStopDropsWork(engine::Caps().itemDrops);  // the Quartermaster's Bet's stop needs the item maker's hook
     g->run->SetInventory(&g_inventoryBridge);
     RM_LOGI("core capabilities: %s", g->run->capabilities().ToString().c_str());
     ScanModSkins();

@@ -6,6 +6,7 @@
 // its own. It counts as that layer's stop: the run keeps its length, a stop gives no arena score.
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -51,9 +52,18 @@ struct StopArenaMods {
     // ChooseRoute with the break-in on its node, never by a choice.
     std::string collectors;
 
+    // The Quartermaster's Bet (the Next Improvements workshop, 2026-12-10: "No ammo drops next arena. Every round you keep
+    // pays 40." and "Double or nothing: No ammo and no herbs. Every round pays 100."): what nothing drops in the arena (not
+    // kills, not crates, not the stage's own items; JSON "no_drops": ["ammo", "herbs"]), and the Naira each round still in
+    // the team's guns and bags pays at its clear (never an arena cut short).
+    bool no_ammo_drops = false;
+    bool no_herb_drops = false;  // herbs and the other healing items (sprays)
+    std::int64_t round_pay = 0;
+
     [[nodiscard]] bool Any() const {
         return enemy_mult != 1.0 || kill_naira_mult != 1.0 || reward_mult != 1.0 || break_in_start || easier || partner ||
-               !supply_drop.empty() || !contract.empty() || !fight.empty() || !collectors.empty();
+               !supply_drop.empty() || !contract.empty() || !fight.empty() || !collectors.empty() || no_ammo_drops ||
+               no_herb_drops || round_pay > 0;
     }
 };
 
@@ -122,7 +132,7 @@ struct StopChoice {
 
 struct StopDef {
     std::string id;
-    std::string kind;   // GIFT, DEAL, RISK, FIGHT, CHOICE, GAMBLE, UPGRADE, REST, CONTRACT, HELP
+    std::string kind;   // GIFT, DEAL, RISK, FIGHT, CHOICE, GAMBLE, UPGRADE, REST, CONTRACT, HELP, BET
     std::string title;
     std::string scene;
     double weight = 1.0;
@@ -186,11 +196,16 @@ StopsConfig OnlineStops(const Content& content, const StopsConfig& config,
                         std::vector<std::pair<std::string, std::string>>* left_out = nullptr);
 
 /// The stop met at `layer`: drawn by weight from its own stream (`seed`, "stop_<layer>"), one not yet met this run when
-/// there is one, among those whose `after_bosses` the run has passed (`bosses_passed` boss layers behind it) and whose
-/// `arenas_after` fit in the `arenas_after` sure arena layers the run has between this one and its last. Null without
-/// stops.
+/// there is one, among those whose `after_bosses` the run has passed (`bosses_passed` boss layers behind it), whose
+/// `arenas_after` fit in the `arenas_after` sure arena layers the run has between this one and its last, and that `allowed`
+/// lets in (the run's own reasons: RunController::StopAvailable). Null without stops.
 const StopDef* DrawStop(const StopsConfig& config, std::uint64_t seed, int layer, const std::vector<std::string>& met,
-                        int bosses_passed = 0, int arenas_after = 1 << 30);
+                        int bosses_passed = 0, int arenas_after = 1 << 30,
+                        const std::function<bool(const StopDef&)>& allowed = {});
+
+/// Whether a choice of `stop` turns the next arena's drops off or pays for its rounds (the Quartermaster's Bet: no_drops,
+/// round_pay): such a stop needs the adapter's drop control and its count of the rounds.
+bool StopTurnsDropsOff(const StopDef& stop);
 
 /// Whether `choice`'s win comes up: its own stream (`seed`, "stop_roll_<layer>"), sure at chance 1.
 bool RollStopChoice(const StopChoice& choice, std::uint64_t seed, int layer);
