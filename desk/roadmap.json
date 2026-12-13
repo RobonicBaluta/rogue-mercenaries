@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-13T12:03:36+01:00",
+ "updated": "2026-12-13T12:34:50+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -8843,9 +8843,48 @@
     "c601e6b"
    ],
    "version": "0.3.8"
+  },
+  {
+   "id": "easier-perk-picking",
+   "title": "Easier perk picking",
+   "ask": "picking perks is confusing right now, make it easier",
+   "source": "You, 2026-12-13: \"also picking perks is confusing right now, make it easier.\"",
+   "area": "menus",
+   "priority": "now",
+   "rank": 21,
+   "stage": "workshop",
+   "created": "2026-12-13T12:29:33+01:00",
+   "updated": "2026-12-13T12:34:50+01:00",
+   "history": [
+    {
+     "at": "2026-12-13T12:29:33+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-13T12:34:50+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "Four questions with mock-ups of Chris's real 15 perks: what PERKS opens (three columns at once / slots then a list / the SHOP tab sorted for choosing), perks you don't own (dimmed + A buys and wears / dimmed + A goes to the SHOP / hidden), what a perk shows (name + effect line / badge + name), what the SHOP's PERKS tab becomes (stays / only buys / goes); plus 7 quick picks (PERKS row shows your three, empty slots stand out, 'in place of', the skin's build, NEW, after-character step, everyone's perks follow you)"
+    }
+   ],
+   "progress": "Four questions with mock-ups of Chris's real 15 perks: what PERKS opens (three columns at once / slots then a list / the SHOP tab sorted for choosing), perks you don't own (dimmed + A buys and wears / dimmed + A goes to the SHOP / hidden), what a perk shows (name + effect line / badge + name), what the SHOP's PERKS tab becomes (stays / only buys / goes); plus 7 quick picks (PERKS row shows your three, empty slots stand out, 'in place of', the skin's build, NEW, after-character step, everyone's perks follow you)",
+   "workshop": {
+    "url": "https://claude.ai/artifact/RJw6yKg6kReHuAURcRSrYR",
+    "title": "Easier perk picking"
+   },
+   "waiting": ""
   }
  ],
  "workshops": [
+  {
+   "url": "https://claude.ai/artifact/RJw6yKg6kReHuAURcRSrYR",
+   "title": "Easier perk picking",
+   "date": "2026-12-13",
+   "state": "open",
+   "about": "Four questions with mock-ups of Chris's real 15 perks: what PERKS opens (three columns at once / slots then a list / the SHOP tab sorted for choosing), perks you don't own (dimmed + A buys and wears / dimmed + A goes to the SHOP / hidden), what a perk shows (name + effect line / badge + name), what the SHOP's PERKS tab becomes (stays / only buys / goes); plus 7 quick picks (PERKS row shows your three, empty slots stand out, 'in place of', the skin's build, NEW, after-character step, everyone's perks follow you)"
+  },
   {
    "url": "https://claude.ai/artifact/JumMLZ5qo7yXW1kxC4SKeJ",
    "title": "Achievement Looks",
