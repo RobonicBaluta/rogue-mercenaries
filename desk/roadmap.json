@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-13T12:34:50+01:00",
+ "updated": "2026-12-13T12:54:02+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -8051,7 +8051,7 @@
    "rank": 47,
    "stage": "testing",
    "created": "2026-12-11T09:33:26+01:00",
-   "updated": "2026-12-13T02:07:23+01:00",
+   "updated": "2026-12-13T12:54:02+01:00",
    "history": [
     {
      "at": "2026-12-11T09:33:26+01:00",
@@ -8151,6 +8151,12 @@
      "stage": "testing",
      "text": "In 0.3.8",
      "version": "0.3.8"
+    },
+    {
+     "at": "2026-12-13T12:54:02+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Needs you: Gold M92F not shown on desktop-rjc1qut (the user, 2026-12-13). The server is right: OsoLibertoso bought it 12:18 and wears it (looks.finishes m92f = w1-fin-m92f-gold). Its log is on that PC: press SEND LOGS in MOD SETTINGS there (or say which character and skin you played: Jill, Josh, Barry, Rebecca, Wesker, Krauser, Piers and Sherry carry no M92F; a mod handgun on the M92F's slot also keeps its own look by design)."
     }
    ],
    "progress": "In 0.3.8",
@@ -8158,7 +8164,7 @@
     "url": "https://claude.ai/artifact/J4p9zLjrKtm5DHpriR4p6h",
     "title": "Season Shop Rework"
    },
-   "waiting": "",
+   "waiting": "Gold M92F not shown on desktop-rjc1qut (the user, 2026-12-13). The server is right: OsoLibertoso bought it 12:18 and wears it (looks.finishes m92f = w1-fin-m92f-gold). Its log is on that PC: press SEND LOGS in MOD SETTINGS there (or say which character and skin you played: Jill, Josh, Barry, Rebecca, Wesker, Krauser, Piers and Sherry carry no M92F; a mod handgun on the M92F's slot also keeps its own look by design).",
    "decisions": [
     "Prices: the steep ladder (badge 600,000, colour 1.2M, title 2.5M, plate 6M, gun finish 8M, hat 12M, animated plate 25M, gold gun 32M, summit 100M); runs still pay their score 1 to 1",
     "Contracts: easy 250,000, medium 750,000, hard 2,000,000 a week; no goal a Short run meets by itself",
@@ -8712,7 +8718,7 @@
    "rank": 53,
    "stage": "testing",
    "created": "2026-12-12T23:08:13+01:00",
-   "updated": "2026-12-13T02:07:23+01:00",
+   "updated": "2026-12-13T12:54:02+01:00",
    "history": [
     {
      "at": "2026-12-12T23:08:13+01:00",
@@ -8775,6 +8781,12 @@
      "stage": "testing",
      "text": "In 0.3.8",
      "version": "0.3.8"
+    },
+    {
+     "at": "2026-12-13T12:54:02+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Needs you: You said deploy everything (2026-12-13). The server side (13 new catalogue items, award gives the looks, retroactive giveMissingLooks) is ready: server tests 92/92, SQL tests 14/14 (two stale counts fixed, 58dad10), live snapshot taken (6 wallets, 26 owned, 4 looks, 47 catalogue rows). Supabase cancelled the migration's confirm prompt in this chat (nothing ran), as in every VS Code/desk chat so far: it needs a terminal claude session on desktop-ejb6m8p (apply 20261211100100_season_catalogue.sql again, then deploy season, submit, season-desk with verify_jwt off)."
     }
    ],
    "progress": "In 0.3.8",
@@ -8782,7 +8794,7 @@
     "url": "https://claude.ai/artifact/JumMLZ5qo7yXW1kxC4SKeJ",
     "title": "Achievement Looks"
    },
-   "waiting": "",
+   "waiting": "You said deploy everything (2026-12-13). The server side (13 new catalogue items, award gives the looks, retroactive giveMissingLooks) is ready: server tests 92/92, SQL tests 14/14 (two stale counts fixed, 58dad10), live snapshot taken (6 wallets, 26 owned, 4 looks, 47 catalogue rows). Supabase cancelled the migration's confirm prompt in this chat (nothing ran), as in every VS Code/desk chat so far: it needs a terminal claude session on desktop-ejb6m8p (apply 20261211100100_season_catalogue.sql again, then deploy season, submit, season-desk with verify_jwt off).",
    "decisions": [
     "Backgrounds: both: plates for most, banners cut from the game's own pictures for the big ones (platinum feats, CAREER tier V, LADDER's top three, each character's Marathon); one background worn at a time",
     "Icons: both: metal badges for CAREER and most feats, pictures in a metal frame for masteries (bust), Mirror Match (Uroboros Wesker), LADDER medals, Old Reliable (M29)",
