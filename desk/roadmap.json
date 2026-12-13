@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-13T21:47:41+01:00",
+ "updated": "2026-12-13T22:03:14+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -1612,8 +1612,8 @@
    "rank": 15,
    "stage": "building",
    "created": "2026-12-01T12:00:00+01:00",
-   "updated": "2026-12-06T16:00:00+01:00",
-   "progress": "The four are in CREDITS under WITH PERMISSION, but no package ships their files yet.",
+   "updated": "2026-12-13T22:01:36+01:00",
+   "progress": "2026-12-13: all seven weapon packs' makers have said yes now (ask-gun-makers): 196 kreed, 1206 doguin23, 320 Sumintomoto and 772's verdugo7 and Izacky joined 572, 772 (Cond3mned24), 770 and 109 in CREDITS. Still no package ships their files.",
    "workshop": {
     "url": "https://claude.ai/artifact/E3PKbadk968KGea3f5c5L1",
     "title": "Mod makers' messages"
@@ -1624,6 +1624,12 @@
      "by": "claude",
      "stage": "building",
      "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    },
+    {
+     "at": "2026-12-13T22:01:36+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "2026-12-13: all seven weapon packs' makers have said yes now (ask-gun-makers): 196 kreed, 1206 doguin23, 320 Sumintomoto and 772's verdugo7 and Izacky joined 572, 772 (Cond3mned24), 770 and 109 in CREDITS. Still no package ships their files."
     }
    ]
   },
@@ -1635,9 +1641,9 @@
    "area": "publishing",
    "priority": "later",
    "rank": 16,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-01T12:00:00+01:00",
-   "updated": "2026-12-13T21:47:19+01:00",
+   "updated": "2026-12-13T22:03:14+01:00",
    "waiting": "",
    "workshop": {
     "url": "https://claude.ai/artifact/E3PKbadk968KGea3f5c5L1",
@@ -1661,9 +1667,37 @@
      "by": "claude",
      "stage": "building",
      "text": "Recording the yeses: kreed (196), doguin23 (1206), Sumintomoto (320), verdugo7 and Izacky (772) into CREDITS' WITH PERMISSION"
+    },
+    {
+     "at": "2026-12-13T22:01:36+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Credits written (nine lines in WITH PERMISSION, test with two negative controls); landing d2ac8b9 through the gate"
+    },
+    {
+     "at": "2026-12-13T22:03:14+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "CREDITS now thanks every weapon pack maker who said yes: kreed (196), doguin23 (1206), Sumintomoto (320), verdugo7 and Izacky (772) joined Cond3mned24, Angeltitilxyz, Nutelcio and Knabsi under THEIR WORK INSIDE, nine rows with 772's three makers together. Only configs/credits.json changed (no DLL), installed on this PC (the old file in build/backups/pc-test-credits-0CDAE57B-20261213-220302). No package ships their files yet: that is the ship-gun-packs card.",
+     "commit": "d2ac8b9"
     }
    ],
-   "progress": "Recording the yeses: kreed (196), doguin23 (1206), Sumintomoto (320), verdugo7 and Izacky (772) into CREDITS' WITH PERMISSION"
+   "progress": "CREDITS now thanks every weapon pack maker who said yes: kreed (196), doguin23 (1206), Sumintomoto (320), verdugo7 and Izacky (772) joined Cond3mned24, Angeltitilxyz, Nutelcio and Knabsi under THEIR WORK INSIDE, nine rows with 772's three makers together. Only configs/credits.json changed (no DLL), installed on this PC (the old file in build/backups/pc-test-credits-0CDAE57B-20261213-220302). No package ships their files yet: that is the ship-gun-packs card.",
+   "checks": [
+    {
+     "text": "Rogue menu > CREDITS: after the MADE BY rows, nine rows read THEIR WORK INSIDE: COND3MNED24, VERDUGO7, IZACKY, ANGELTITILXYZ, NUTELCIO, KNABSI, KREED, DOGUIN23, SUMINTOMOTO; no costume maker among them",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Move onto KREED, DOGUIN23, SUMINTOMOTO, VERDUGO7 and IZACKY: each help names its pack (RE4 VR Weapon Pack, REVELATIONS LEGENDARY WEAPONS PACK, MOD Weapon IMI desert Eagle and AWP Costume, Cond3mned and verdugo7 Gun Pack) and says 'In Rogue Mercenaries with their permission. Thank you.'; press one: its Nexus page opens (196, 1206, 320, 772)",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "d2ac8b9"
+   ]
   },
   {
    "id": "costume-mods-inside",
