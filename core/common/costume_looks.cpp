@@ -149,7 +149,7 @@ std::optional<std::vector<ListData>> ReadLists(const Bytes& archive, std::string
 }  // namespace
 
 std::optional<MovesArchive> BuildMovesArchive(const Bytes& own, const std::vector<Bytes>& others, std::string_view skin_id,
-                                              std::vector<std::string>* log) {
+                                              std::vector<std::string>* log, const std::vector<motionedit::Edit>* edits) {
     const auto say = [log](std::string line) {
         if (log != nullptr) log->push_back(std::move(line));
     };
@@ -182,12 +182,42 @@ std::optional<MovesArchive> BuildMovesArchive(const Bytes& own, const std::vecto
         const int taken = leaves[arc::Lower(leaf)]++;
         std::string to = folder + "\\" + (taken == 0 ? leaf : leaf + "_" + std::to_string(taken));
         if (to.size() >= arc::kPathSize) to = folder + "\\l" + std::to_string(n);
-        const auto it = theirs.find(l.lower);
-        if (it == theirs.end()) continue;  // no other player's archive holds it: the game's one copy is this one
-        const bool differs = std::any_of(it->second.begin(), it->second.end(),
-                                         [&l](const std::pair<std::uint64_t, std::size_t>& d) { return d.first != l.digest || d.second != l.size; });
-        if (!differs) continue;
-        copied += (copied.empty() ? "" : ", ") + l.path + " -> " + to;
+        // Your edit of this list, when one was made from this very copy: the list it makes is this player's.
+        std::string editedBy;
+        if (edits != nullptr) {
+            const motionedit::Edit* fit = nullptr;
+            bool named = false;
+            for (const motionedit::Edit& e : *edits) {
+                if (arc::Lower(e.list_path) != l.lower) continue;
+                named = true;
+                if (motionedit::Fits(e, l.data)) {
+                    fit = &e;
+                    break;
+                }
+            }
+            if (fit != nullptr) {
+                std::string why;
+                std::optional<Bytes> made = motionedit::Apply(*fit, l.data, &why);
+                if (made) {
+                    l.data = std::move(*made);
+                    editedBy = fit->name;
+                    out.edited[to] = fit->name;
+                } else {
+                    say("the edit \"" + fit->name + "\" could not be put on " + l.path + ": " + why);
+                }
+            } else if (named) {
+                say(l.path + " here is another copy (" + std::to_string(l.size) + " bytes, SHA-256 " + motionedit::Hex(motionedit::Sha256(l.data), 8) +
+                    ") than any edit of it was made from: it stays as it is");
+            }
+        }
+        if (editedBy.empty()) {
+            const auto it = theirs.find(l.lower);
+            if (it == theirs.end()) continue;  // no other player's archive holds it: the game's one copy is this one
+            const bool differs = std::any_of(it->second.begin(), it->second.end(),
+                                             [&l](const std::pair<std::uint64_t, std::size_t>& d) { return d.first != l.digest || d.second != l.size; });
+            if (!differs) continue;
+        }
+        copied += (copied.empty() ? "" : ", ") + l.path + " -> " + to + (editedBy.empty() ? "" : " (your edit \"" + editedBy + "\")");
         out.lists.emplace_back(l.path, to);
         entries.push_back(fx::ArcEntry{to, kTypeMotionList, std::move(l.data)});
     }

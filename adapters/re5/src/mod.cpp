@@ -43,6 +43,7 @@
 #include "beside_pack.h"
 #include "finish_pack.h"
 #include "look_pack.h"
+#include "motion_edits.h"
 #include "file_redirect.h"
 #include "mod_file_scan.h"
 #include "mod_unpack.h"
@@ -3700,9 +3701,13 @@ void UpdateModRedirects() {
     g_looks = looks;  // the loads' (UpdatePreloads) and the players' (DriveLooks)
     // The players whose archive holds a motion list path another player's archive holds with another list (two costumes of
     // one character, a mod's own melee; the game keeps one list a path): each their own copies of those lists (lookpack moves),
-    // redirected under their own name; whichever list the game kept, each plays their own.
+    // redirected under their own name; whichever list the game kept, each plays their own. With your own animation edits
+    // (motion_edits.h), a player whose archive holds the copy an edit was made from gets that edit's list the same way, alone
+    // or not.
     std::map<std::string, lookpack::Moves> moves;
     {
+        const motionedits::Loaded edits = motionedits::Ready();
+        const bool anyEdits = edits.edits && !edits.edits->empty();
         const std::vector<std::string> shown = ShownSkins();
         const std::vector<std::filesystem::path> worn = ShownArchives(shown);
         for (std::size_t i = 0; i < shown.size(); ++i) {
@@ -3712,8 +3717,8 @@ void UpdateModRedirects() {
                 if (j == i || worn[j].empty() || worn[j] == worn[i] || std::find(others.begin(), others.end(), worn[j]) != others.end()) continue;
                 others.push_back(worn[j]);
             }
-            if (others.empty()) continue;
-            lookpack::RequestMoves(g->paths, shown[i], worn[i], others);
+            if (others.empty() && !anyEdits) continue;
+            lookpack::RequestMoves(g->paths, shown[i], worn[i], others, anyEdits ? edits.edits : nullptr, edits.key);
             const auto own = lookpack::ReadyMoves(shown[i]);
             if (!own || own->lists.empty()) continue;  // none differs, or the game's until worked out (from the loads after that)
             const std::string tail = "Image\\Archive\\" + rm::looks::MovesArchiveName(shown[i]) + ".arc";
@@ -3844,9 +3849,14 @@ void UpdateModRedirects() {
     }
     for (const auto& [skin, own] : moves) {
         std::string lists;
-        for (const auto& [from, to] : own.lists) lists += (lists.empty() ? "" : ", ") + from;
-        RM_LOGI("moves: %s plays its own motion lists (another player's archive holds their paths with other lists): %s.arc (%s) for the next loads",
-                skin.c_str(), rm::looks::MovesArchiveName(skin).c_str(), lists.c_str());
+        for (const auto& [from, to] : own.lists) {
+            const auto edit = own.edited.find(to);
+            lists += (lists.empty() ? "" : ", ") + from + (edit == own.edited.end() ? std::string() : " (your edit \"" + edit->second + "\")");
+        }
+        RM_LOGI("moves: %s plays its own motion lists (%s): %s.arc (%s) for the next loads", skin.c_str(),
+                own.edited.empty() ? "another player's archive holds their paths with other lists"
+                                   : own.edited.size() == own.lists.size() ? "your animation edits" : "your animation edits, and lists another player's archive holds otherwise",
+                rm::looks::MovesArchiveName(skin).c_str(), lists.c_str());
     }
 }
 
@@ -17558,6 +17568,10 @@ void DriveOwnMoves(double now) {
     static double next = 0.0;
     if (!g->match.inMatch || g_moves.empty() || !engine::Caps().motions || now < next) return;
     next = now + 0.25;
+    // Only where the copies load (UpdatePreloads' run loads): the game's own Mercenaries shows the menu's pick here too, which
+    // need not be who plays (your animation edits make a copy for one player alone).
+    const bool onlineLoads = g->onlineMenuMode >= 1 && g->onlineMenuMode <= 6;
+    if (!(g->run->HasActiveRun() || g->rogueModePending || autopilot::Armed() || onlineLoads)) return;
     OwnMovesState& d = g_ownMoves;
     if (d.generation != g->matchGeneration) d = OwnMovesState{g->matchGeneration, {}, {}};
     for (const auto& [unit, skin] : ShownPlayers()) {
@@ -17583,8 +17597,10 @@ void DriveOwnMoves(double now) {
                 const bool set = engine::SetMotionListAt(unit, slot, list);
                 engine::ReleaseResource(list);  // the slot holds its own reference
                 if (d.told.insert("put:" + skin + ":" + std::to_string(unit) + ":" + to).second) {
-                    RM_LOGI("moves: %s (%s, unit %08X): its own %s %s in motion slot %d (it held %s, the list the game kept for that path)", skin.c_str(),
-                            engine::ClassName(unit).c_str(), static_cast<unsigned>(unit), to.c_str(), set ? "put" : "NOT put", slot, held.c_str());
+                    const auto edit = found->second.edited.find(to);
+                    RM_LOGI("moves: %s (%s, unit %08X): its own %s %s in motion slot %d (it held %s, the list the game kept for that path)%s", skin.c_str(),
+                            engine::ClassName(unit).c_str(), static_cast<unsigned>(unit), to.c_str(), set ? "put" : "NOT put", slot, held.c_str(),
+                            edit == found->second.edited.end() ? "" : ("; your edit \"" + edit->second + "\"").c_str());
                 }
                 break;
             }
@@ -35601,6 +35617,9 @@ void ModInit(const Paths& paths, const Settings& settings) {
     g->settings = settings;
     matchui::SetSplitTextSize(settings.splitMenuTextSize);
     if (settings.customEffects) effectspack::Start(paths);
+    // Your own animation edits (motion_edits.h): mods\Motions' edited lists made into the bytes you changed, and every edit
+    // read, on a thread of its own; each goes on the players whose costume holds the copy it was made from (DriveOwnMoves).
+    motionedits::Start(paths);
 
     auto loaded = LoadContent(paths);  // the configs, and the player's own guns (mods\Custom) among the named guns
     icons::SetDirectory(paths.configDir / L"icons");

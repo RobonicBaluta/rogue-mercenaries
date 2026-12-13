@@ -166,6 +166,19 @@ Get-ChildItem -LiteralPath (Join-Path $repoRoot 'configs\charms') -Filter '*.png
 # item pictures (scripts/gun_pictures; shown only while that mod's files are found).
 Get-ChildItem -LiteralPath (Join-Path $repoRoot 'configs\guns') -Filter '*.png' -File |
     ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $modFiles 'configs\guns') }
+# The mod's own animation edits (rm/motion_edits.h; roadmap a-loader-for-your-animation-edits): only the bytes changed
+# (configs\motions\<edit>\*.rmedit, and its edit.json), never a whole motion list, a game file.
+$motionsRoot = Join-Path $repoRoot 'configs\motions'
+if (Test-Path -LiteralPath $motionsRoot) {
+    $whole = @(Get-ChildItem -LiteralPath $motionsRoot -Recurse -File | Where-Object { $_.Extension -notin '.rmedit', '.json' })
+    if ($whole.Count -gt 0) { throw "configs\motions holds $($whole.Count) file(s) that are not .rmedit or edit.json (a whole .lmt is a game file): $($whole[0].FullName)" }
+    Get-ChildItem -LiteralPath $motionsRoot -Recurse -File | ForEach-Object {
+        $relative = $_.FullName.Substring($motionsRoot.Length).TrimStart('\')
+        $target = Join-Path (Join-Path $modFiles 'configs\motions') $relative
+        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $target) | Out-Null
+        Copy-Item -LiteralPath $_.FullName -Destination $target
+    }
+}
 # The mods folder made ready (the user, 2026-12-01: "already created directories where they only have to drop the zips? and
 # some info"): a folder for each supported download with a note in it, HOW TO ADD MODS.txt, Custom\ for one's own guns.
 & python (Join-Path $repoRoot 'scripts\mod_folders.py') (Join-Path $modFiles 'mods')

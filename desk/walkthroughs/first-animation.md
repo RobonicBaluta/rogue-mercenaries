@@ -351,7 +351,7 @@ In `after.png`, the `0x00a` row now shows 110 frames and the Straight's poses, a
 
 The mod's developer redirect makes the game read your file in place of its own, and nothing in the game folder is written.
 
-Rogue Mercenaries' `mods` folder can't carry this kind of mod. It takes only the costume mods listed in `configs\characters.json` (matched by name and size), weapon packs, Enhanced Movement and Custom guns.
+The redirect reads your whole archive, so it also works in the game's own The Mercenaries. To load the edit from Rogue Mercenaries' `mods\Motions` folder instead, without the archive, and share only what you changed, see step 12.
 
 1. Open `G:\SteamLibrary\steamapps\common\Resident Evil 5\RogueMercenaries\adapter.json` and check that it has `"developer_mode": true`. Dev commands work only in developer mode, and every command is logged.
 2. Start Resident Evil 5 from Steam and stay at the Play menu. Don't start a match yet: an archive the game has already loaded is not read again until its next load.
@@ -428,6 +428,37 @@ Get-FileHash "G:\SteamLibrary\steamapps\common\Resident Evil 5\nativePC_MT\Image
 
 ## 12. Share it
 
+Share only what you changed. Rogue Mercenaries' `mods\Motions` folder turns your list into the bytes you changed (a small `.rmedit` file), and each player's game builds your list again from their own copy of it. No game file leaves your PC.
+
+#### Through mods\Motions (what you changed only)
+
+1. Make a folder for the edit, named as you want it called: `G:\SteamLibrary\steamapps\common\Resident Evil 5\RogueMercenaries\mods\Motions\Chris Hook-Straight swap`.
+2. Copy your swapped list into it under the list's own name:
+
+```
+Copy-Item G:\RE5Work\first-animation\work\uPl00ChrisNormal\pawn\pl\pl00\motion\pl00action.lmt "G:\SteamLibrary\steamapps\common\Resident Evil 5\RogueMercenaries\mods\Motions\Chris Hook-Straight swap\"
+```
+
+3. Start the game, with no redirect. The folder now holds `pl00action.rmedit`, and `adapter.log` says how it was made:
+
+```
+motions: Chris Hook-Straight swap\pl00action.lmt made into pl00action.rmedit (130 bytes) from the game's pawn\pl\pl00\motion\pl00action (1698524 bytes, SHA-256 b75f777d, in ...): 2 of its 1698524 bytes are yours; raw slots 10 (86 -> 110 frames), 18 (110 -> 86 frames)
+motions: on: "Chris Hook-Straight swap" (yours, Chris Hook-Straight swap\pl00action.rmedit): ...
+```
+
+4. Play a Rogue Mercenaries run as **Chris Redfield** in the **BSAA** skin and repeat step 5's staggers: the moves are swapped. The log has `moves: chris_bsaa (...): its own pawn\pl\rm\m...\pl00action put in motion slot ... ; your edit "Chris Hook-Straight swap"`.
+5. Share the folder without `pl00action.lmt`: `pl00action.rmedit` is all a player needs. They put the folder into their own `mods\Motions`.
+
+The edit goes on every outfit whose archive holds the copy it was made from: the same 1,698,524-byte list with the same SHA-256 (step 2's table). Warrior and Heavy Metal carry a longer copy: there the log says `another copy ... it stays as it is`. Edit that copy too, in a folder of its own, to cover it. Only the game's own lists work here: a costume mod's own list (or another character's, named as this one) is mostly bytes the game doesn't have, and it is left out with a line that says so. A file with another name works when an `edit.json` beside it names the list; `mods\Motions\README.txt` shows how.
+
+`G:\Projects\re5mod\build\x64\Release\rm_motionedit.exe` does the same outside the game: `make` an edit from an archive and your list, `apply` it to another archive (a player's side), `show` what an `.rmedit` names.
+
+> **Careful:** the `.lmt` is a whole game file, and so is your archive. Neither goes into anything you share, and the mod's own edits ship as `.rmedit` files only (`configs\motions`: the package refuses anything else there).
+
+> **Unverified:** the edited list is put in Chris's motion slot by the same path that gives split-screen players their own costume's moves; neither was seen in the game when this was written. In the game's own The Mercenaries the edit does not apply: only in Rogue Mercenaries runs.
+
+#### As an archive mod (players without Rogue Mercenaries)
+
 An animation mod in an outfit's archive is shared the way costume mods are: as its own mod, never as part of Rogue Mercenaries.
 
 > **Careful:** your archive is a game file. Game files and anything from another game never go into Rogue Mercenaries' releases. Share this as a separate mod.
@@ -451,7 +482,7 @@ Chris Hook and Straight swap/
    - credits: FluffyQuack (ARCtool), the authors of the melee lists as named where you downloaded them, and grimrose if you used Grim's file.
 3. Upload it as a new mod on [Nexus Mods for Resident Evil 5 Gold Edition](https://www.nexusmods.com/residentevil5goldedition). Mod pages there are `nexusmods.com/residentevil5goldedition/mods/<id>`. The `residentevil5` pages are another game.
 
-The archive carries the rest of the BSAA outfit too, as RE5 costume mods do: each replaces a whole costume archive ([research\costume-mods.md](repo:research/costume-mods.md)). To share without any game file, share the method instead: `swap_slots.py`, the ARCtool commands, and the hashes from steps 4 and 6, so each player swaps their own copy.
+The archive carries the rest of the BSAA outfit too, as RE5 costume mods do: each replaces a whole costume archive ([research\costume-mods.md](repo:research/costume-mods.md)). To share without any game file, use `mods\Motions` (above), or share the method: `swap_slots.py`, the ARCtool commands, and the hashes from steps 4 and 6, so each player swaps their own copy.
 
 Other outfits carry their own `pl00action` (step 2). To cover Safari and S.T.A.R.S., repeat the walkthrough for `uPl00ChrisCos1.arc` and `uPl00ChrisCos2.arc`. For `Cos3` and `Cos4`, which carry the longer file, run `swap_slots.py` without slot numbers first and check that raw 10 and raw 18 show 86 and 110 frames.
 
@@ -499,6 +530,8 @@ The Workbench writes `.lmt` files only. It does not put a motion into a slot of 
 
 > **Unverified:** LMT Tool is not in `re5-tools`, and how it puts a one-animation LMT into a chosen slot was not read. Read its thread first. Then put the new `pl00action.lmt` into the archive as in step 8, and test as in steps 9 and 10.
 
+A whole list the Workbench saved (frame, attack and sound, or camera edits of `pl00action.lmt`) needs no repack: put it into `mods\Motions\<name>\` as in step 12. A name like `pl00action_events.lmt` (its attack save's) is found too.
+
 > **Tip:** to use one of Jill's melee moves on Chris, the Workbench's **Trim LMT animation (start / end)** task has **Facial animation cleanup** "for Jill melees used on Chris / other characters".
 
 - [ ] The Workbench's RE5 tab shows in Blender.
@@ -521,6 +554,10 @@ Most problems show in `adapter.log`, in ARCtool's `log.txt`, or in the frame cou
 | The log has `read from` your file but the moves are not swapped | Another outfit, a stage with its own `pl00action`, or the swap is missing | Play The Mercenaries as Chris in BSAA. Run `swap_slots.py` on the extracted file: raw 10 must show 110 frames. |
 | A swapped move swings through enemies | The hitbox entry stays with the slot (step 7) | Look at it in the Workbench. For a first mod, accept it or pick two moves with similar reach. |
 | The game crashes when the match loads or the move plays | A repack problem, or a broken slot | See below. |
+| `motions: ... its name names no motion list ...` | The file in `mods\Motions` is not named as the game's list | Name it `pl00action.lmt`, or name the list in an `edit.json` (its `"lists"`). |
+| `motions: ... is the game's own ... unchanged` | The file in `mods\Motions` is the game's list, not yours | Copy the swapped file, the one whose SHA-256 starts with `D7B550DA`. |
+| `moves: ... another copy ... it stays as it is` | The costume's archive holds another copy of the list | Play the outfit you edited (BSAA), or edit that outfit's copy too. |
+| No `motions: on:` line | The folder is not in `mods\Motions`, or the `.rmedit` could not be read | The `motions:` line before says why; a `.rmedit` from a newer version needs that version. |
 
 #### A crash
 

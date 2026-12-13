@@ -1,11 +1,14 @@
 #pragma once
 
 #include <filesystem>
+#include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "rm/motion_edits.h"
 #include "settings.h"
 
 // A player's own look beside another in the same costume slot (rm/costume_looks.h; 2026-12-07, Piers with Barry online:
@@ -37,12 +40,16 @@ std::optional<Look> Ready(const std::string& skinId);
 
 /// Asks for the skin's own lists: those of `skinArchive` (the archive the player is shown in) that one of `others` (the
 /// archives the other players are shown in) holds at the same path with other data. Asking again for the same is nothing.
+/// With `edits` (your own animation edits, motion_edits.h; `editsKey` their rm::motionedit::Key): a list of the skin's archive an
+/// edit was made from is that edit's list, copied with or without another player (`others` may then be empty).
 void RequestMoves(const Paths& paths, const std::string& skinId, const std::filesystem::path& skinArchive,
-                  const std::vector<std::filesystem::path>& others);
+                  const std::vector<std::filesystem::path>& others, std::shared_ptr<const std::vector<rm::motionedit::Edit>> edits = nullptr,
+                  const std::string& editsKey = std::string());
 
 struct Moves {
     std::filesystem::path archive;  // the built file (empty when no list differs: nothing to load)
     std::vector<std::pair<std::string, std::string>> lists;  // each list as the class loads it, and its copy
+    std::map<std::string, std::string> edited;               // each copy carrying your edit: its path -> the edit's name
 };
 /// The skin's own lists once worked out (`lists` empty when none differs); nullopt before, or when they could not be.
 std::optional<Moves> ReadyMoves(const std::string& skinId);

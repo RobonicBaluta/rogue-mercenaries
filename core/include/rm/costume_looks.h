@@ -11,11 +11,14 @@
 // player's body.
 
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
+
+#include "rm/motion_edits.h"
 
 namespace rm::looks {
 
@@ -103,13 +106,19 @@ std::string MovesFolder(std::string_view skin_id);
 struct MovesArchive {
     Bytes archive;  // the copies (empty when no list differs)
     std::vector<std::pair<std::string, std::string>> lists;  // each copy: the path as the class loads it, its own
+    std::map<std::string, std::string> edited;  // each copy carrying an edit (rm/motion_edits.h): its path -> the edit's name
 };
 
 /// The skin's own lists: those of `own` (its archive, or ListsArchive of it) that one of `others` (the archives the other
 /// players are shown in) holds at the same path (any case) with other data, copied under MovesFolder(skin_id) (a name taken
 /// twice gets a number). No list in `lists` when none differs. One line in `log` for what was copied; nullopt when an
 /// archive is no archive or one of its lists does not read.
+///
+/// With `edits` (the loader for your own animation edits, rm/motion_edits.h): a list of `own` that an edit was made from (its
+/// path, any case, its size and SHA-256) is that edit's list, copied whether or not another player's differs; a list another
+/// copy of which an edit was made from stays as it is (a line in `log` says so). Another player's lists are compared as their
+/// archives hold them.
 std::optional<MovesArchive> BuildMovesArchive(const Bytes& own, const std::vector<Bytes>& others, std::string_view skin_id,
-                                              std::vector<std::string>* log);
+                                              std::vector<std::string>* log, const std::vector<motionedit::Edit>* edits = nullptr);
 
 }  // namespace rm::looks

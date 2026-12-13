@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-13T17:27:13+01:00",
+ "updated": "2026-12-13T21:44:25+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -1637,8 +1637,8 @@
    "rank": 16,
    "stage": "decided",
    "created": "2026-12-01T12:00:00+01:00",
-   "updated": "2026-12-06T16:00:00+01:00",
-   "waiting": "Send the drafts (to-do m.send): 196, 1206, 320 and 772's co-makers have no yes yet.",
+   "updated": "2026-12-13T21:43:50+01:00",
+   "waiting": "",
    "workshop": {
     "url": "https://claude.ai/artifact/E3PKbadk968KGea3f5c5L1",
     "title": "Mod makers' messages"
@@ -1649,8 +1649,18 @@
      "by": "claude",
      "stage": "decided",
      "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    },
+    {
+     "at": "2026-12-13T21:43:50+01:00",
+     "by": "you",
+     "stage": "decided",
+     "text": "Answered Claude: sent them, the weapon pack makers are in"
     }
-   ]
+   ],
+   "sent": {
+    "what": "reply",
+    "at": "2026-12-13T21:43:50+01:00"
+   }
   },
   {
    "id": "costume-mods-inside",
@@ -6170,9 +6180,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 32,
-   "stage": "decided",
+   "stage": "building",
    "created": "2026-12-10T12:16:21+01:00",
-   "updated": "2026-12-10T12:16:21+01:00",
+   "updated": "2026-12-13T21:19:19+01:00",
    "history": [
     {
      "at": "2026-12-10T12:16:21+01:00",
@@ -6185,9 +6195,39 @@
      "by": "claude",
      "stage": "decided",
      "text": "Kept as drawn, with 12 men"
+    },
+    {
+     "at": "2026-12-13T20:59:47+01:00",
+     "by": "you",
+     "stage": "building",
+     "text": "Sent to Claude: build it"
+    },
+    {
+     "at": "2026-12-13T20:59:54+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading the stop's design and the stops code"
+    },
+    {
+     "at": "2026-12-13T21:05:43+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Plan: Public Assembly's Executioner as a champion fight. Take the bet: 12 men (the map's regulars, refilled to the arena's alive cap), his hits refused in the game's SubHp while one stands, then his health drops to one hit; card MEN LEFT on the HUD. Go alone: no adds, double health, Legendary + 45 Credits and the arena's Credits x1.5. Slip away: the Executioner named as the next arena's break-in (midway, as Marked)."
+    },
+    {
+     "at": "2026-12-13T21:15:36+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Core, adapter and tests written (champion fight with 12 men, his damage refused in SubHp while one stands, one hit after; alone at double health; he follows as a break-in); building and testing in a worktree"
+    },
+    {
+     "at": "2026-12-13T21:19:19+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Docs written (README, TESTING row); the full build and tests are running in a worktree, and a fresh reviewer is reading the diff"
     }
    ],
-   "progress": "Kept as drawn, with 12 men",
+   "progress": "Docs written (README, TESTING row); the full build and tests are running in a worktree, and a fresh reviewer is reading the diff",
    "decisions": [
     "Take the bet: kill his 12 men, then he falls to one hit; 9,000 Naira + an epic pick",
     "Go for him alone: no men, double health; a champion's reward x1.5",
@@ -6204,9 +6244,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 33,
-   "stage": "decided",
+   "stage": "building",
    "created": "2026-12-10T12:16:21+01:00",
-   "updated": "2026-12-10T12:16:21+01:00",
+   "updated": "2026-12-13T21:34:53+01:00",
    "history": [
     {
      "at": "2026-12-10T12:16:21+01:00",
@@ -6219,9 +6259,33 @@
      "by": "claude",
      "stage": "decided",
      "text": "Kept as drawn, with a 45 s hold"
+    },
+    {
+     "at": "2026-12-13T20:59:41+01:00",
+     "by": "you",
+     "stage": "building",
+     "text": "Sent to Claude: build it"
+    },
+    {
+     "at": "2026-12-13T20:59:47+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading the stop skill, the stops config and the earlier stops that hold an area / drop a crate"
+    },
+    {
+     "at": "2026-12-13T21:13:57+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Core: the hold fight's clock, the crate and its guard, the blinding"
+    },
+    {
+     "at": "2026-12-13T21:34:53+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Core, tests and the adapter written (ring hold, crate with its elite guard, the blinding, the crate's pick of three); building both trees now"
     }
    ],
-   "progress": "Kept as drawn, with a 45 s hold",
+   "progress": "Core, tests and the adapter written (ring hold, crate with its elite guard, the blinding, the crate's pick of three); building both trees now",
    "decisions": [
     "Light it: hold the flare's ring for 45 s (the clock waits while nobody is in the ring); pick 1 of 3 from the crate",
     "Throw it and run: the crate lands in your next arena with an elite on it",
@@ -7297,9 +7361,9 @@
    "area": "characters",
    "priority": "next",
    "rank": 42,
-   "stage": "decided",
+   "stage": "building",
    "created": "2026-12-10T12:16:24+01:00",
-   "updated": "2026-12-10T12:16:25+01:00",
+   "updated": "2026-12-13T21:44:25+01:00",
    "history": [
     {
      "at": "2026-12-10T12:16:24+01:00",
@@ -7312,9 +7376,33 @@
      "by": "claude",
      "stage": "decided",
      "text": "A loader for your own animation edits"
+    },
+    {
+     "at": "2026-12-13T20:59:58+01:00",
+     "by": "you",
+     "stage": "building",
+     "text": "Sent to Claude: build it"
+    },
+    {
+     "at": "2026-12-13T21:00:06+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading the Next Improvements answer (A3), the motion list format and how your own guns are built from your game"
+    },
+    {
+     "at": "2026-12-13T21:08:14+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Writing the loader: mods\\Motions takes an edited .lmt, the mod keeps only your changed bytes (.rmedit, checked against the game's copy) and puts the edited list on each player whose costume holds that copy"
+    },
+    {
+     "at": "2026-12-13T21:44:25+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Second read's fixes in and tested (472 checks, negative control done); landing through the gate, then installing"
     }
    ],
-   "progress": "A loader for your own animation edits",
+   "progress": "Second read's fixes in and tested (472 checks, negative control done); landing through the gate, then installing",
    "decisions": [
     "The mod ships only what you changed and builds the file from the player's own game at start, the plan your own guns follow"
    ],

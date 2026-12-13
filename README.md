@@ -706,6 +706,22 @@ optional `picture.png` (102 x 102). It joins the named guns as the game starts (
 and logged, `custom guns:`), its archive read in place of its base gun's while a run holds it. For now only the Tester's
 TEST WEAPON hands it (marked YOURS); where it drops in runs comes later. `mods\Custom\README.txt` has the details.
 
+**Your own animation edits** (2026-12-13, the Next Improvements workshop's A3: "The mods folder takes your edited motion
+lists. The mod ships only what you changed and builds the file from the player's own game at start"): an edited motion list
+(`.lmt`, from the RE5 Animation Workbench, a slot swap or any tool) put in `mods\Motions\<name>\`, named as the game's list
+(`pl00action.lmt`, `pl00action_events.lmt`) or named in an `edit.json`, is made at start into `<name>.rmedit`: the bytes
+that differ from the game's own copy of that list (`rm/motion_edits.h`: copies of the game's bytes by offset, the rest
+added), with the copy it was made from and the list it makes named by size and SHA-256. Chris's Hook and Straight swapped
+is 130 bytes, 2 of them the edit's own. Share the folder without the `.lmt`; the mod's own edits ship in `configs\motions`
+(`.rmedit` and `edit.json` only; the package refuses anything else there). In a run, each player whose costume archive
+holds the copy an edit was made from gets the edited list beside it (the own-motion-lists path: `pawn\pl\rm\m<hash>\`,
+loaded with the stage, put in their motion slot), checked byte for byte; another copy (Warrior's longer `pl00action`, a
+costume mod's own melee) stays as it is and the log says so. Only the game's own lists can be bases: an edit mostly of
+bytes of its own (a costume mod's list, another character's named as this one) is left out when made and when read.
+Character skills that play a slot of an edited list play the edit. Each PC puts the edits it has on every player it
+shows, the online partner too. `build\x64\Release\rm_motionedit.exe` makes, applies and shows an edit by hand. The log's lines
+start `motions:` and `moves:`; `mods\Motions\README.txt` has the details.
+
 **Refining** raises a gun one rarity: it keeps everything it has, its bonuses grow to the new rarity's size, and it
 gains what that rarity adds (its help line lists it). A reward's or the shop's refine is for any of your guns that can
 still go up, each as likely (NEW STOCK can bring another), so every gun gets its chances. A refine is one of the reward

@@ -191,6 +191,8 @@ struct MovesJob {
     std::string skin;
     std::filesystem::path source;               // the archive the player is shown in
     std::vector<std::filesystem::path> others;  // the other players'
+    std::shared_ptr<const std::vector<rm::motionedit::Edit>> edits;  // your own animation edits (motion_edits.h)
+    std::string editsKey;
 };
 
 struct MovesEntry {
@@ -260,7 +262,9 @@ void BuildMoves(const MovesJob& job, const std::string& key) {
         }
         stamp += " | " + s;
     }
-    // The stamp file: the stamp, the count of lists, then a line each (its path as the class loads it, a tab, its copy's).
+    if (!job.editsKey.empty()) stamp += " | edits " + job.editsKey;  // none: the stamp of the builds before the loader
+    // The stamp file: the stamp, the count of lists, then a line each (its path as the class loads it, a tab, its copy's; a tab
+    // and the edit's name when it carries one).
     std::error_code ec;
     {
         std::istringstream kept(ReadText(stampPath));
@@ -272,8 +276,14 @@ void BuildMoves(const MovesJob& job, const std::string& key) {
             bool whole = count == 0 || std::filesystem::is_regular_file(out, ec);
             for (int i = 0; whole && i < count; ++i) {
                 const std::size_t tab = std::getline(kept, line) ? line.find('\t') : std::string::npos;
-                if (tab == std::string::npos) whole = false;
-                else moves.lists.emplace_back(line.substr(0, tab), line.substr(tab + 1));
+                if (tab == std::string::npos) {
+                    whole = false;
+                    continue;
+                }
+                const std::size_t second = line.find('\t', tab + 1);
+                const std::string to = line.substr(tab + 1, second == std::string::npos ? std::string::npos : second - tab - 1);
+                moves.lists.emplace_back(line.substr(0, tab), to);
+                if (second != std::string::npos) moves.edited[to] = line.substr(second + 1);
             }
             if (whole) {
                 if (count > 0) moves.archive = out;
@@ -303,7 +313,7 @@ void BuildMoves(const MovesJob& job, const std::string& key) {
         }
     }
     std::vector<std::string> log;
-    const auto built = rm::looks::BuildMovesArchive(own, others, job.skin, &log);
+    const auto built = rm::looks::BuildMovesArchive(own, others, job.skin, &log, job.edits ? job.edits.get() : nullptr);
     for (const std::string& line : log) RM_LOGI("moves: %s: %s", job.skin.c_str(), line.c_str());
     if (!built) {
         RM_LOGW("moves: %s: not built from %s; they play the moves the game keeps for its lists", job.skin.c_str(), rm::PathText(job.source).c_str());
@@ -314,6 +324,7 @@ void BuildMoves(const MovesJob& job, const std::string& key) {
     std::filesystem::remove(stampPath, ec);  // no stamp names the archive while it is rewritten
     Moves moves;
     moves.lists = built->lists;
+    moves.edited = built->edited;
     if (!built->lists.empty()) {
         const auto temp = dir / std::filesystem::path(job.skin + ".moves.tmp");
         {
@@ -337,7 +348,12 @@ void BuildMoves(const MovesJob& job, const std::string& key) {
     {
         std::ofstream file(stampPath, std::ios::binary | std::ios::trunc);
         file << stamp << "\n" << built->lists.size() << "\n";
-        for (const auto& [from, to] : built->lists) file << from << "\t" << to << "\n";
+        for (const auto& [from, to] : built->lists) {
+            const auto edit = built->edited.find(to);
+            file << from << "\t" << to;
+            if (edit != built->edited.end()) file << "\t" << edit->second;
+            file << "\n";
+        }
         file.close();
         if (!file) {
             std::filesystem::remove(stampPath, ec);  // worked out again next time; this time's lists stand
@@ -352,15 +368,18 @@ void BuildMoves(const MovesJob& job, const std::string& key) {
 }  // namespace
 
 void RequestMoves(const Paths& paths, const std::string& skinId, const std::filesystem::path& skinArchive,
-                  const std::vector<std::filesystem::path>& others) {
-    if (skinId.empty() || skinArchive.empty() || others.empty()) return;
+                  const std::vector<std::filesystem::path>& others, std::shared_ptr<const std::vector<rm::motionedit::Edit>> edits,
+                  const std::string& editsKey) {
+    if (edits && edits->empty()) edits = nullptr;
+    if (skinId.empty() || skinArchive.empty() || (others.empty() && !edits)) return;
     std::string key = rm::PathText(skinArchive);
     for (const std::filesystem::path& other : others) key += "|" + rm::PathText(other);
+    if (edits) key += "|edits:" + editsKey;
     std::lock_guard lock(g_mutex);
     MovesEntry& entry = g_moves[skinId];
     if (entry.key == key) return;
     entry = MovesEntry{key, MovesEntry::State::Queued, {}};
-    std::thread([job = MovesJob{paths, skinId, skinArchive, others}, key] {
+    std::thread([job = MovesJob{paths, skinId, skinArchive, others, edits, edits ? editsKey : std::string()}, key] {
         try {
             BuildMoves(job, key);
         } catch (const std::exception& e) {

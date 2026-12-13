@@ -62,6 +62,7 @@ add_library(rm_core STATIC
     core/common/gun_models.cpp
     core/common/gun_finish.cpp
     core/common/costume_looks.cpp
+    core/common/motion_edits.cpp
     core/common/music.cpp
     core/common/albums.cpp
     core/common/screen_fx.cpp
@@ -255,6 +256,7 @@ if(RM_BUILD_TESTS)
         tests/test_gun_models.cpp
         tests/test_gun_finish.cpp
         tests/test_costume_looks.cpp
+        tests/test_motion_edits.cpp
         tests/test_style.cpp
         tests/test_build_weapons.cpp
         tests/test_restock_reload.cpp
@@ -372,6 +374,10 @@ if(RM_BUILD_SIM)
     add_executable(rm_fxgen tools/fxgen.cpp)
     target_link_libraries(rm_fxgen PRIVATE rm_core)
     rm_project_warnings(rm_fxgen)
+    # Your animation edits outside the game (rm/motion_edits.h): make, apply and show an .rmedit by hand.
+    add_executable(rm_motionedit tools/rm_motionedit.cpp)
+    target_link_libraries(rm_motionedit PRIVATE rm_core)
+    rm_project_warnings(rm_motionedit)
 endif()
 
 # --- testers' archived logs for tools/bugdesk: RAR and 7z through the mod's own readers --------

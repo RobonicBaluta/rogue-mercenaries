@@ -175,6 +175,9 @@ THE MODS FOLDER, READY FOR YOUR DOWNLOADS
   not be unpacked, and why. Mods you added before, anywhere in the mods folder, are
   still found.
   Custom is for guns of your own, made in Blender: its README.txt says how.
+  Motions is for your own animation edits (a motion list changed in the RE5 Animation
+  Workbench, two melee moves swapped): the game keeps only the bytes you changed, in a
+  small .rmedit file you can share. Its README.txt says how.
 
 PLAY
   Start Resident Evil 5 from Steam. "Rogue Mercenaries" appears at the top right of

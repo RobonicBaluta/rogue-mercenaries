@@ -107,7 +107,8 @@ def main():
            '  Skins\\<name>\\        a costume',
            '  Weapons\\<name>\\      a gun pack',
            '  Enhanced Movement\\   Enhanced Movement by Nutelcio (the note in it says how)',
-           '  Custom\\              your own guns (see the README in it)', '',
+           '  Custom\\              your own guns (see the README in it)',
+           '  Motions\\             your own animation edits (see the README in it)', '',
            para('1. Open the mod\'s folder and read the note in it: it says which page and which file to get.'),
            para('2. Download that file (the Manual download button on its Files tab). Put the archive into its folder as it is, '
                 'or extract the download into that folder yourself.'),
@@ -133,6 +134,11 @@ def main():
         write(os.path.join(out, 'Custom', 'README.txt'), open(custom, encoding='ascii').read().splitlines())
     else:
         os.makedirs(os.path.join(out, 'Custom'), exist_ok=True)
+    motions = os.path.join(ROOT, 'installer', 'motion_edits_readme.txt')
+    if os.path.exists(motions):
+        write(os.path.join(out, 'Motions', 'README.txt'), open(motions, encoding='ascii').read().splitlines())
+    else:
+        os.makedirs(os.path.join(out, 'Motions'), exist_ok=True)
     print(f'{out}: {len(skins)} skin folders, {len(packs)} weapon folders')
 
 

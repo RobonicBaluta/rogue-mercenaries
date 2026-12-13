@@ -147,7 +147,7 @@ std::vector<std::wstring> FindEnhancedMovement(const std::wstring& gameDir) {
     for (const std::wstring& top : Folders(mods)) {
         // The folders made for skins, guns and the player's own guns hold none (and many of their own).
         if (pluginmods::SameText(top, L"Skins") || pluginmods::SameText(top, L"Weapons") || pluginmods::SameText(top, L"Custom") ||
-            pluginmods::SameText(top, pluginmods::kEmDropFolder))
+            pluginmods::SameText(top, L"Motions") || pluginmods::SameText(top, pluginmods::kEmDropFolder))
             continue;
         look(mods + top + L"\\");
         for (const std::wstring& a : Folders(mods + top + L"\\")) look(mods + top + L"\\" + a + L"\\");
