@@ -461,6 +461,41 @@ std::string CharacterGivesText(const Catalogue& cat, std::string_view character)
     return out;
 }
 
+std::vector<GiveLine> GiveLines(const Catalogue& cat, const Def& def) {
+    std::vector<GiveLine> out;
+    for (const Give& g : def.gives) {
+        GiveLine line;
+        line.tier = def.tab == Tab::Career ? std::max(1, g.tier) : 1;
+        line.climbs = Climbs(def, g);
+        line.kind = Word(g.kind);
+        switch (g.kind) {
+            case GiveKind::Title: line.name = Caps(g.text); break;
+            case GiveKind::Plate:
+            case GiveKind::Banner:
+            case GiveKind::Emblem:
+            case GiveKind::Colour: line.name = Caps(g.name); break;
+            case GiveKind::Badge: {
+                std::string icon = g.icon.empty() ? def.icon : g.icon;
+                std::replace(icon.begin(), icon.end(), '_', ' ');
+                line.name = Caps(icon);
+                break;
+            }
+        }
+        // A character's mastery: their own piece (CharacterGivesText's words): their bust as an icon, their banner.
+        if (def.tab == Tab::Characters) {
+            if (g.kind == GiveKind::Emblem) {
+                line.kind = "BUST ICON";
+                line.name.clear();
+            } else if (g.kind == GiveKind::Banner) {
+                line.name.clear();
+            }
+        }
+        out.push_back(std::move(line));
+    }
+    (void)cat;
+    return out;
+}
+
 std::vector<std::string> NewLooks(const Catalogue& cat, const Profile& profile, const achievements::Earned& earned) {
     std::vector<std::string> out;
     const Def* d = cat.Find(earned.id);

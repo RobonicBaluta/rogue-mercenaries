@@ -432,6 +432,70 @@ void TierPips(const Canvas& c, const ViewRow& row, float left, float cy, float s
     }
 }
 
+// A card's colour by its metal number: 1..4 the metal's light, 0 `plain`, -1 the green.
+ImU32 CardInk(int metal, ImU32 plain) {
+    if (metal < 0) return kGreen;
+    if (metal == 0) return plain;
+    return MetalCol(metal, true);
+}
+
+// One line shrunk to fit `r` (to 78% of `size`), then shortened.
+void FitLine(const Canvas& c, const std::string& text, Rect r, float size, ImU32 color, bool right = false) {
+    if (text.empty()) return;
+    float s = size;
+    while (s > size * 0.78f && c.Width(text, s) > r.Width()) s -= 0.5f;
+    c.Line(text, r, s, color, right);
+}
+// The same, centred in `r`.
+void FitCentred(const Canvas& c, const std::string& text, Rect r, float size, ImU32 color) {
+    if (text.empty()) return;
+    float s = size;
+    while (s > size * 0.78f && c.Width(text, s) > r.Width()) s -= 0.5f;
+    c.Centred(text, r, s, color);
+}
+
+// A diamond of a metal centred on (cx, cy), `s` its half size: filled when earned, an outline while not.
+void Diamond(const Canvas& c, float cx, float cy, float s, int metal, bool filled, bool lit) {
+    const ImU32 face = MetalCol(std::max(1, metal), false);
+    const ImVec2 a = c.At(cx, cy - s), b = c.At(cx + s, cy), d = c.At(cx, cy + s), e = c.At(cx - s, cy);
+    if (filled) {
+        c.draw->AddQuadFilled(a, b, d, e, face);
+        c.draw->AddQuad(a, b, d, e, lit ? kInk : MetalCol(std::max(1, metal), true), 1.0f * c.scale);
+    } else {
+        c.draw->AddQuad(a, b, d, e, lit ? Fade(kInk, 0.45f) : Fade(face, 0.6f), 1.0f * c.scale);
+    }
+}
+
+// A tick in `r` (a tier earned).
+void Tick(const Canvas& c, Rect r, ImU32 color) {
+    const ImVec2 pts[3] = {c.At(r.left, r.top + r.Height() * 0.55f), c.At(r.left + r.Width() * 0.38f, r.bottom),
+                           c.At(r.right, r.top + r.Height() * 0.1f)};
+    c.draw->AddPolyline(pts, 3, color, 0, 2.0f * c.scale);
+}
+
+// A medal in the square (left, top, side): Medal()'s disc of its metal fills it; one not earned keeps a faint ring.
+void MedalIn(const Canvas& c, const ViewRow& row, float left, float top, float side) {
+    const float size = side / 1.24f, in = (side - size) * 0.5f;
+    if (!row.cast || row.metal <= 0) {
+        const ImVec2 centre = c.At(left + side * 0.5f, top + side * 0.5f);
+        c.draw->AddCircle(centre, side * 0.5f * c.scale, Fade(kRowLine, 0.9f), 0, 1.5f * c.scale);
+    }
+    Medal(c, row, left + in, top + in, size);
+}
+
+// The platinum shine: a slanted streak crossing `box` 1.1 s of every 3.6 (each tile its own moment).
+void Shine(const Canvas& c, Rect box, float slant, int index, bool lit) {
+    const double period = 3.6, sweep = 1.1;
+    const double t = std::fmod(ImGui::GetTime() + static_cast<double>(index) * 0.45, period) / sweep;
+    if (t >= 1.0) return;
+    const float w = box.Width(), h = box.Height(), band = std::max(18.0f, w * 0.18f);
+    const float x = box.left - band - h + static_cast<float>(t) * (w + band + h);
+    c.draw->PushClipRect(c.At(box.left + slant, box.top), c.At(box.right - slant, box.bottom), true);
+    c.draw->AddQuadFilled(c.At(x + h, box.top), c.At(x + h + band, box.top), c.At(x + band, box.bottom), c.At(x, box.bottom),
+                          IM_COL32(255, 255, 255, lit ? 60 : 44));
+    c.draw->PopClipRect();
+}
+
 // A gun for sale between arenas, online or not ("offer/weapon/..."): its numbers from the game's own tables (gun_stock.h; the
 // Shop Rework's "the run's shop gets the same frame", 2026-12-12: data on its squares). Each PC reads its own game's tables,
 // so nothing goes between them. Null for any other row, or without the tables.
@@ -1075,35 +1139,17 @@ void DrawDescription(const Canvas& c, const Layout& layout, const View& v, const
     // An upgrade's or a refine's lines in place of its help (they shrink to fit rather than page).
     const bool statLines = !v.sections.empty();
     const float gap = selected && (!v.help.empty() || statLines) ? (v.compact ? 7.0f : 13.0f) : 0.0f;
-    const float helpHeight = statLines || v.help.empty() ? 0.0f : c.WrappedHeight(v.help, layout.helpSize, box.Width());
-    auto& state = g_detailPages[seat];
-    if (nameHeight + gap + helpHeight > box.Height()) {
-        const std::string text = selected ? selected->label + "\n" + v.help : v.help;
-        const float size = layout.helpSize;
-        const float footerHeight = layout.detailSize + 5.0f;
-        const int lines = std::max(1, static_cast<int>((box.Height() - footerHeight) / size));
-        const float pageHeight = lines * size;
-        const int count = std::max(1, static_cast<int>(std::ceil(c.WrappedHeight(text, size, box.Width()) / pageHeight)));
-        // The shop's bumpers change its category: its long texts page with the keyboard's keys only.
-        const bool bumpers = v.categories.empty();
-        const unsigned buttons = bumpers ? DetailButtons(v.pad, v.keyboard) : 0u;
-        if (state.owner != v.owner || state.header != v.header || state.text != text) {
-            state = {v.owner, v.header, text, buttons, 0};
-        }
-        const unsigned press = buttons & ~state.buttons;
-        state.buttons = buttons;
-        state.page = std::clamp(state.page + (press == 2) - (press == 1), 0, count - 1);
-        c.Block(text, {box.left, box.top, box.right, box.top + pageHeight}, size, kPaper, state.page * pageHeight);
-        const Rect foot{box.left, box.bottom - footerHeight, box.right, box.bottom};
-        const std::string pageText = std::to_string(state.page + 1) + " / " + std::to_string(count);
-        std::vector<Prompt> paging;
-        if (v.input == prompts::Input::Pad && v.pad != -1 && bumpers) paging.push_back({Glyph::LB, Glyph::RB, pageText});
-        else if (v.keyboard && v.input != prompts::Input::Pad) paging.push_back({Glyph::Key, Glyph::Key, pageText, "PgUp", "PgDn"});
-        else paging.push_back({Glyph::None, Glyph::None, pageText});
-        c.Prompts(paging, foot, layout.detailSize * 0.85f, kGold);
-        return;
+    // Help too long for its box (the Achievements that fit workshop, 2026-12-13): a little smaller first (to 86%), then in pages
+    // under the name, which stays beside its icon and is shown once. A stop's scene keeps the room of its odds under it.
+    const float oddsHeight = layout.detailSize * 0.8f + 14.0f;
+    const float reserve = stopT >= 0.0f ? oddsHeight : 0.0f;
+    float helpSize = layout.helpSize;
+    float helpHeight = statLines || v.help.empty() ? 0.0f : c.WrappedHeight(v.help, helpSize, box.Width());
+    while (helpHeight > 0.0f && nameHeight + gap + helpHeight + reserve > box.Height() && helpSize > layout.helpSize * 0.86f) {
+        helpSize -= 1.0f;
+        helpHeight = c.WrappedHeight(v.help, helpSize, box.Width());
     }
-    state.text.clear();
+    auto& state = g_detailPages[seat];
     if (selected) {
         c.Block(selected->label, {nameBox.left, nameBox.top, nameBox.right, nameBox.top + labelHeight}, layout.rowSize, LabelColor(*selected));
         if (iconSide > 0.0f && !selected->level.empty()) {
@@ -1111,22 +1157,49 @@ void DrawDescription(const Canvas& c, const Layout& layout, const View& v, const
             c.Line(selected->level, {nameBox.left, top, nameBox.right, top + layout.detailSize}, layout.detailSize * 0.8f,
                    v.panel == nativemenu::Panel::Shop ? kGreen : kMuted);
         }
-        box.top += nameHeight + gap;
     }
+    if (nameHeight + gap + helpHeight + reserve > box.Height()) {
+        const Rect text{box.left, box.top + nameHeight + gap, box.right, box.bottom};
+        const float footerHeight = layout.detailSize + 5.0f;
+        const int lines = std::max(1, static_cast<int>((text.Height() - footerHeight) / helpSize));
+        const float pageHeight = static_cast<float>(lines) * helpSize;
+        const int count = std::max(1, static_cast<int>(std::ceil(c.WrappedHeight(v.help, helpSize, text.Width()) / pageHeight)));
+        // A screen whose LB and RB change its tab pages with LT and RT; the others with the bumpers; the keyboard's PgUp, PgDn.
+        const bool tabs = !v.categories.empty();
+        const unsigned buttons = DetailButtons(v.pad, v.keyboard, tabs);
+        if (state.owner != v.owner || state.header != v.header || state.text != v.help) {
+            state = {v.owner, v.header, v.help, buttons, 0};
+        }
+        const unsigned press = buttons & ~state.buttons;
+        state.buttons = buttons;
+        state.page = std::clamp(state.page + (press == 2) - (press == 1), 0, count - 1);
+        c.Block(v.help, {text.left, text.top, text.right, text.top + pageHeight}, helpSize, kPaper, static_cast<float>(state.page) * pageHeight);
+        if (count > 1) {
+            const Rect foot{box.left, box.bottom - footerHeight, box.right, box.bottom};
+            const std::string pageText = std::to_string(state.page + 1) + " / " + std::to_string(count);
+            std::vector<Prompt> paging;
+            if (v.input == prompts::Input::Pad && v.pad != -1) paging.push_back({tabs ? Glyph::LT : Glyph::LB, tabs ? Glyph::RT : Glyph::RB, pageText});
+            else if (v.keyboard && v.input != prompts::Input::Pad) paging.push_back({Glyph::Key, Glyph::Key, pageText, "PgUp", "PgDn"});
+            else paging.push_back({Glyph::None, Glyph::None, pageText});
+            c.Prompts(paging, foot, layout.detailSize * 0.85f, kGold);
+        }
+        return;
+    }
+    state.text.clear();
+    if (selected) box.top += nameHeight + gap;
     if (stopT < 0.0f) {
         if (statLines) {
             const bool bought = selected != nullptr && selected->detail == "BOUGHT";
             DrawSections(c, box, v.sections, layout.helpSize, bought, BuyTickAt(seat, selected ? selected->key : std::string(), ImGui::GetTime()));
             return;
         }
-        c.Block(v.help, box, layout.helpSize, kPaper);
+        c.Block(v.help, box, helpSize, kPaper);
         return;
     }
     // A stop: its scene typed out once as the screen comes (75 letters a second, from 0.5 s), the cursor choice's odds under it.
     std::size_t letters = static_cast<std::size_t>(std::max(0.0f, (stopT - 0.5f) * 75.0f));
     while (letters < v.help.size() && (static_cast<unsigned char>(v.help[letters]) & 0xC0) == 0x80) ++letters;
-    const float oddsHeight = layout.detailSize * 0.8f + 14.0f;
-    c.Block(v.help.substr(0, std::min(letters, v.help.size())), {box.left, box.top, box.right, box.bottom - oddsHeight}, layout.helpSize, kPaper);
+    c.Block(v.help.substr(0, std::min(letters, v.help.size())), {box.left, box.top, box.right, box.bottom - oddsHeight}, helpSize, kPaper);
     StopClock& clock = g_stopClock[seat == 1 ? 1 : 0];
     const int item = selected ? selected->index : -1;
     if (item != clock.oddsItem) {
@@ -1952,7 +2025,7 @@ void DrawConfirmCard(const Canvas& c, const Layout& layout, const View& v) {
 // number in the display face over its caption; the cursor's tile lit gold and its help under them all.
 void DrawStats(const Canvas& c, const Layout& layout, const View& v) {
     const auto groups = matchui::StatGroups(v);
-    const auto tiles = intermissionlayout::MakeStatTiles(layout, matchui::StatCounts(groups));
+    const auto tiles = intermissionlayout::MakeStatTiles(layout, matchui::StatCounts(groups), matchui::StatWide(groups));
     const float caption = std::max(11.0f, layout.detailSize * 0.8f);
     for (std::size_t s = 0; s < groups.size() && s < tiles.sections.size(); ++s) {
         const auto& box = tiles.sections[s];
@@ -1969,20 +2042,29 @@ void DrawStats(const Canvas& c, const Layout& layout, const View& v) {
             const ImU32 face = cast ? MetalCol(row.metal, false) : kGold;
             c.Fill(r, lit ? Fade(kGold, 0.18f) : cast ? Mix2(kRow, face, 0.18f) : kRow);
             c.Frame(r, lit ? kGold : cast ? face : kRowLine, lit ? 2.0f : cast ? 1.5f : 1.0f);
-            const float icon = std::min(22.0f, r.Height() * 0.3f);
-            c.Icon(row.icon, r.left + 6.0f, r.top + 6.0f, icon, cast ? MetalCol(row.metal, true) : lit ? kGold : kDust);
-            // The number as big as the tile allows (the caption keeps its line under it).
-            const std::string number = row.tileNumber.empty() ? row.label : row.tileNumber;
             const Rect numberBox{r.left + 8.0f, r.top + 4.0f, r.right - 8.0f, r.bottom - caption - 10.0f};
+            if (cast) {
+                // A pinned achievement: its medal, its name under it (the Achievements that fit workshop: "you see what you've
+                // pinned").
+                const float side = std::max(16.0f, std::min(numberBox.Height() - 4.0f, numberBox.Width()));
+                MedalIn(c, row, (numberBox.left + numberBox.right - side) * 0.5f, numberBox.top + (numberBox.Height() - side) * 0.5f, side);
+                FitCentred(c, row.tileCaption, {r.left + 6.0f, r.bottom - caption - 8.0f, r.right - 6.0f, r.bottom - 4.0f}, caption,
+                           lit ? kPaper : MetalCol(row.metal, true));
+                continue;
+            }
+            const float icon = std::min(22.0f, r.Height() * 0.3f);
+            c.Icon(row.icon, r.left + 6.0f, r.top + 6.0f, icon, lit ? kGold : kDust);
+            // The number as big as the tile allows (the caption keeps its line under it); the title worn in its own ink.
+            const std::string number = row.tileNumber.empty() ? row.label : row.tileNumber;
             float size = std::min(56.0f, numberBox.Height());
             ImFont* font = c.Display(size);
             while (size > 14.0f && font->CalcTextSizeA(size, FLT_MAX, 0, number.c_str()).x > numberBox.Width()) size -= 2.0f;
             const float w = font->CalcTextSizeA(size, FLT_MAX, 0, number.c_str()).x;
             const float left = (numberBox.left + numberBox.right - w) * 0.5f;
             c.Title(number, {left, numberBox.top, left + w + 1.0f, numberBox.bottom}, size,
-                    cast ? MetalCol(row.metal, true) : lit ? kGold : kPaper);
-            c.Centred(row.tileCaption, {r.left + 6.0f, r.bottom - caption - 8.0f, r.right - 6.0f, r.bottom - 4.0f}, caption,
-                      lit ? kPaper : kMuted);
+                    row.tint != 0 ? FromArgb(row.tint, kPaper) : lit ? kGold : kPaper);
+            FitCentred(c, row.tileCaption, {r.left + 6.0f, r.bottom - caption - 8.0f, r.right - 6.0f, r.bottom - 4.0f}, caption,
+                       lit ? kPaper : kMuted);
         }
     }
     c.Fill({tiles.help.left, tiles.help.top - layout.gap * 0.5f, tiles.help.right, tiles.help.top - layout.gap * 0.5f + 1.0f}, kRule);
@@ -3316,6 +3398,324 @@ ImU32 PlaceColour(const std::string& place) {
     if (place == "BATTLE") return IM_COL32(226, 65, 44, 255);
     if (place == "BOSS") return kGold;
     return IM_COL32(110, 186, 255, 255);  // a character's runs
+}
+
+// ---- ACHIEVEMENTS' tiles and card (the user's answers on the Achievements that fit workshop, 2026-12-13,
+// https://claude.ai/artifact/4U4p4AMHJPQt65AgzTQmqG; achievements_layout.h the boxes, achievements_menus.h the words) ------
+// The cursor's tab as squares four across ("tiles"): each its medal large in its metal (a bust on CHARACTERS and UNLOCKS), its
+// name, the tiers' diamonds, a bar and the count; the cursor's square gold. At the right the cursor's card ("a card with the
+// tiers"): its medal and name with its tier and the next, the goal and a bar, then CAREER's tiers as a ladder, a character's
+// five or an event's missions as a checklist, or what it gives; the foot line. The card fits its box: its words shrink (to
+// 70%) rather than page, and nothing is drawn past it.
+
+using AchCard = nativemenu::AchievementCard;
+
+const AchCard* CardOf(const View& v, int index) {
+    if (!v.achievements || index < 0 || index >= static_cast<int>(v.achievements->size())) return nullptr;
+    return &(*v.achievements)[static_cast<std::size_t>(index)];
+}
+
+// One square. `nameLines`: the name's room (1, or 2 when a name of its tab needs two), alike on the tab's squares so their
+// medals line up.
+void DrawAchievementTile(const Canvas& c, const Layout& layout, const ViewRow& row, const AchCard* card, Rect box, int nameLines) {
+    const bool lit = row.selected;
+    const bool cast = row.cast && row.metal > 0;
+    const float rank = static_cast<float>(std::clamp(row.metal, 1, 4));
+    const ImU32 face = cast ? MetalCol(row.metal, false) : kRowLine;
+    if (lit) {
+        c.Slab(box, kGold, kTileSlant);
+        c.SlabFrame(box, cast ? MetalCol(row.metal, true) : kGold, kTileSlant, 2.0f);
+    } else if (cast) {
+        c.Slab(box, Mix2(kRow, face, 0.14f + 0.05f * rank), kTileSlant);
+        c.SlabFrame(box, face, kTileSlant, rank >= 3.0f ? 2.0f : 1.5f);
+    } else {
+        c.Slab(box, kCell, kTileSlant);
+        c.SlabFrame(box, row.tint == AchCard::kOpen ? Fade(kGreen, 0.7f) : kRowLine, kTileSlant);
+    }
+    if (cast && row.metal >= 4) Shine(c, box, kTileSlant, row.index, lit);
+    const float pad = std::max(5.0f, box.Height() * 0.05f);
+    const float nameSize = std::max(13.0f, layout.rowSize * 0.68f);
+    const float small = std::max(11.0f, layout.detailSize * 0.62f);
+    const float pip = std::max(3.5f, small * 0.3f), barH = std::max(4.0f, small * 0.32f);
+    // The foot of every square alike: the diamonds, a bar and the count (or its line), so the medals line up.
+    const float bottom = box.bottom - pad;
+    const float infoTop = bottom - (pip * 2.0f + 4.0f + barH + 4.0f + small);
+    const float nameBottom = infoTop - 3.0f;
+    const float nameTop = nameBottom - nameSize * static_cast<float>(nameLines);
+    const float picTop = box.top + pad;
+    const float pic = std::max(16.0f, std::min(nameTop - 4.0f - picTop, box.Width() * 0.52f));
+    const float picLeft = (box.left + box.right - pic) * 0.5f;
+    if (row.portrait >= 0) {
+        // CHARACTERS and UNLOCKS: the bust, dim while it is locked.
+        const Rect r{picLeft, picTop, picLeft + pic, picTop + pic};
+        c.Fill(r, kCell);
+        const bool dim = card != nullptr && card->tileDim;
+        DrawBust(c, row.portrait, {r.left + 2.0f, r.top + 2.0f, r.right - 2.0f, r.bottom - 2.0f},
+                 dim ? IM_COL32(150, 150, 150, 170) : IM_COL32(255, 255, 255, 255));
+        c.Frame(r, lit ? kInk : cast ? MetalCol(row.metal, true) : row.tint == AchCard::kOpen ? kGreen : kRowLine, cast || lit ? 2.0f : 1.0f);
+    } else {
+        MedalIn(c, row, picLeft, picTop, pic);
+    }
+    if (!row.badge.empty()) {
+        // NEW, PINNED: its tag in the top left corner, past the slant.
+        const float size = std::max(9.0f, layout.detailSize * 0.52f);
+        const float w = c.Width(row.badge, size) + 10.0f;
+        const Rect chip{box.left + kTileSlant * 0.5f + 3.0f, box.top + 4.0f, box.left + kTileSlant * 0.5f + 3.0f + w, box.top + 6.0f + size};
+        c.Fill(chip, row.badge == "NEW" ? (lit ? kInk : kGold) : kDust);
+        c.Centred(row.badge, chip, size, row.badge == "NEW" && lit ? kGold : kInk);
+    }
+    const bool secret = row.label == "???";
+    c.CentredLines(row.label, {box.left + pad, nameTop, box.right - pad, nameBottom}, nameSize, lit ? kInk : secret ? kMuted : kPaper, nameLines);
+    if (card == nullptr) return;
+    const float countTop = bottom - small;
+    if (!card->tileLine.empty()) {
+        // A secret's hint, a feat's metal, a master's title: over the count, two lines at most.
+        const Rect r{box.left + pad, infoTop, box.right - pad, card->tileCount.empty() ? bottom : countTop - 2.0f};
+        c.CentredLines(card->tileLine, r, small, lit ? kInk : CardInk(card->tileLineMetal, kMuted), card->tileCount.empty() ? 2 : 1);
+    } else {
+        if (!row.pips.empty()) {
+            const float n = static_cast<float>(row.pips.size());
+            const float w = (n - 1.0f) * pip * 2.9f + pip * 2.0f;
+            float cx = (box.left + box.right - w) * 0.5f + pip;
+            for (const int p : row.pips) {
+                Diamond(c, cx, infoTop + pip, pip, p < 0 ? -p : p, p > 0, lit);
+                cx += pip * 2.9f;
+            }
+        }
+        if (card->tileBar >= 0.0f) {
+            const float bw = (box.Width() - pad * 2.0f) * 0.86f;
+            const float y = infoTop + pip * 2.0f + 4.0f;
+            const Rect bar{(box.left + box.right - bw) * 0.5f, y, (box.left + box.right + bw) * 0.5f, y + barH};
+            c.Fill(bar, lit ? Fade(kInk, 0.3f) : IM_COL32(58, 42, 28, 255));
+            c.Fill({bar.left, bar.top, bar.left + bar.Width() * std::clamp(card->tileBar, 0.0f, 1.0f), bar.bottom}, lit ? kInk : kGreen);
+        }
+    }
+    c.Centred(card->tileCount, {box.left + pad, countTop, box.right - pad, bottom}, small, lit ? kInk : card->tileDone ? kGreen : kDust);
+}
+
+// The cursor's card in `outer` (the layout's help column).
+void DrawAchievementCard(const Canvas& c, const Layout& layout, const View& v, const ViewRow& row, const AchCard& card, Rect outer) {
+    c.Slab(outer, kBox, kRowSlant);
+    c.SlabFrame(outer, kRowLine, kRowSlant);
+    const float pad = (v.compact ? 10.0f : 17.0f) + kRowSlant * 0.5f;
+    const Rect box{outer.left + pad, outer.top + pad, outer.right - pad, outer.bottom - pad};
+    const float footSize = layout.detailSize * 0.7f;
+    const float bottom = card.foot.empty() ? box.bottom : box.bottom - footSize - 12.0f;
+    const float W = box.Width();
+    // Everything above the foot at `k` of its size; its height. Drawn only when `draw`.
+    const auto pass = [&](float k, bool draw) -> float {
+        float y = box.top;
+        // The top: the medal (a bust) and the name with its tier and the next.
+        const float pic = std::min(W * 0.24f, (v.compact ? 48.0f : 72.0f) + layout.detailSize * 0.5f) * k;
+        const float nameSize = layout.rowSize * 1.12f * k, tierSize = layout.detailSize * 0.78f * k;
+        const float textLeft = box.left + pic + 14.0f * k;
+        const float textH = nameSize + 6.0f * k + tierSize;
+        const float topH = std::max(pic, textH);
+        if (draw) {
+            const float py = y + (topH - pic) * 0.5f;
+            if (row.portrait >= 0) {
+                const Rect r{box.left, py, box.left + pic, py + pic};
+                c.Fill(r, kCell);
+                DrawBust(c, row.portrait, {r.left + 2.0f, r.top + 2.0f, r.right - 2.0f, r.bottom - 2.0f});
+                c.Frame(r, row.cast && row.metal > 0 ? MetalCol(row.metal, true) : kRowLine, row.cast ? 2.0f : 1.0f);
+            } else {
+                MedalIn(c, row, box.left, py, pic);
+            }
+            const float ty = y + (topH - textH) * 0.5f;
+            FitLine(c, card.name, {textLeft, ty, box.right, ty + nameSize}, nameSize, row.label == "???" ? kMuted : kPaper);
+            // "TIER II OF V · NEXT: III, SILVER", each in its colour, smaller when it is long.
+            const std::string dot = card.tier.empty() || card.next.empty() ? std::string() : std::string(" \xC2\xB7 ");
+            float ts = tierSize;
+            const auto width = [&](float s) { return c.Width(card.tier, s) + c.Width(dot, s) + c.Width(card.next, s); };
+            while (ts > tierSize * 0.75f && width(ts) > box.right - textLeft) ts -= 0.5f;
+            const float ly = ty + nameSize + 6.0f * k;
+            float x = textLeft;
+            const auto piece = [&](const std::string& text, ImU32 color) {
+                if (text.empty()) return;
+                const float w = c.Width(text, ts) + 1.0f;
+                c.Line(text, {x, ly, std::min(box.right, x + w), ly + tierSize}, ts, color);
+                x += w;
+            };
+            piece(card.tier, CardInk(card.tierMetal, kDust));
+            piece(dot, kMuted);
+            piece(card.next, CardInk(card.nextMetal, kGold));
+        }
+        y += topH + 12.0f * k;
+        // The goal, a note under it, the bar with the count.
+        if (!card.goal.empty()) {
+            const float gs = layout.helpSize * 0.95f * k;
+            const float h = c.WrappedHeight(card.goal, gs, W);
+            if (draw) c.Block(card.goal, {box.left, y, box.right, y + h + 2.0f}, gs, kPaper);
+            y += h + 4.0f * k;
+        }
+        if (!card.note.empty()) {
+            const float ns = layout.detailSize * 0.72f * k;
+            const float h = c.WrappedHeight(card.note, ns, W);
+            if (draw) c.Block(card.note, {box.left, y, box.right, y + h + 2.0f}, ns, kMuted);
+            y += h + 4.0f * k;
+        }
+        if (card.bar >= 0.0f || !card.count.empty()) {
+            const float cs = layout.detailSize * 0.85f * k;
+            y += 4.0f * k;
+            if (draw) {
+                const float countW = card.count.empty() ? 0.0f : c.Width(card.count, cs) + 2.0f;
+                c.Line(card.count, {box.right - countW, y, box.right, y + cs}, cs, kPaper, true);
+                if (card.bar >= 0.0f) {
+                    const float bh = std::max(5.0f, 8.0f * k);
+                    const Rect bar{box.left, y + (cs - bh) * 0.5f, box.right - countW - (countW > 0.0f ? 14.0f * k : 0.0f), y + (cs + bh) * 0.5f};
+                    c.Fill(bar, IM_COL32(58, 42, 28, 255));
+                    c.Fill({bar.left, bar.top, bar.left + bar.Width() * std::clamp(card.bar, 0.0f, 1.0f), bar.bottom}, kGreen);
+                }
+            }
+            y += cs + 4.0f * k;
+        }
+        // The lines under their heading.
+        if (!card.lines.empty()) {
+            y += 10.0f * k;
+            if (!card.head.empty()) {
+                const float hs = layout.detailSize * 0.64f * k;
+                if (draw) {
+                    const float w = c.Width(card.head, hs) + 2.0f;
+                    c.Line(card.head, {box.left, y, box.left + w, y + hs}, hs, kDust);
+                    c.Fill({box.left + w + 8.0f, y + hs * 0.5f, box.right, y + hs * 0.5f + 1.0f}, kRule);
+                }
+                y += hs + 6.0f * k;
+            }
+            for (const AchCard::Line& line : card.lines) {
+                if (card.kind == AchCard::Kind::Tiers) {
+                    // A CAREER tier: its diamond, numeral, goal, Credits, what it gives and a tick once earned; the next lit.
+                    const float ts = layout.detailSize * 0.8f * k, lineH = layout.detailSize * 1.32f * k;
+                    if (draw) {
+                        const Rect r{box.left, y, box.right, y + lineH};
+                        if (line.next) {
+                            c.Fill(r, Fade(kGold, 0.14f));
+                            c.Frame(r, Fade(kGold, 0.8f), 1.5f);
+                        }
+                        const float cy = y + lineH * 0.5f, s = ts * 0.3f;
+                        Diamond(c, r.left + 8.0f + s, cy, s, line.metal, line.done, false);
+                        const ImU32 ink = line.done || line.next ? kPaper : kMuted;
+                        float x = r.left + 12.0f + s * 2.0f + 6.0f * k;
+                        const float romanW = ts * 1.5f, goalW = W * 0.2f, creditsW = W * 0.21f, tickW = ts * 1.1f;
+                        c.Line(line.mark, {x, y, x + romanW, y + lineH}, ts, ink);
+                        x += romanW;
+                        FitLine(c, line.name, {x, y, x + goalW - 6.0f, y + lineH}, ts, ink);
+                        x += goalW;
+                        FitLine(c, line.credits, {x, y, x + creditsW - 6.0f, y + lineH}, ts * 0.86f, line.done ? Fade(kGreen, 0.6f) : kGreen);
+                        x += creditsW;
+                        FitLine(c, line.gives, {x, y, r.right - tickW - 4.0f, y + lineH}, ts * 0.82f, line.done || line.next ? kDust : kMuted);
+                        if (line.done) Tick(c, {r.right - tickW, cy - ts * 0.32f, r.right - 6.0f, cy + ts * 0.32f}, kGreen);
+                    }
+                    y += lineH;
+                } else if (card.kind == AchCard::Kind::Checklist) {
+                    // A mastery or a mission: its medal, name and what it gives; under them its goal, a bar and the count.
+                    const float ns = layout.rowSize * 0.76f * k, ss = layout.detailSize * 0.64f * k;
+                    const float lineH = ns + ss + 12.0f * k;
+                    if (draw) {
+                        const float side = std::min(lineH - 6.0f * k, ns + ss + 4.0f * k);
+                        ViewRow medal;
+                        medal.icon = line.icon;
+                        medal.metal = line.metal;
+                        medal.cast = line.done;
+                        medal.tint = line.done ? 0u : AchCard::kDark;
+                        MedalIn(c, medal, box.left, y + (lineH - side) * 0.5f - 2.0f * k, side);
+                        const float x = box.left + side + 10.0f * k;
+                        const float rightW = W * 0.36f;
+                        const float ty = y + 2.0f * k;
+                        FitLine(c, line.name, {x, ty, box.right - rightW - 6.0f, ty + ns}, ns, line.done ? kPaper : kDust);
+                        FitLine(c, line.gives, {box.right - rightW, ty, box.right, ty + ns}, ss, kDust, true);
+                        const float sy = ty + ns + 3.0f * k;
+                        const float countW = std::min(rightW * 0.5f, c.Width(line.count, ss) + 2.0f);
+                        const ImU32 countInk = line.done ? kGreen : kPaper;
+                        c.Line(line.count, {box.right - countW, sy, box.right, sy + ss}, ss, countInk, true);
+                        if (line.bar >= 0.0f) {
+                            const float bh = std::max(4.0f, 5.0f * k);
+                            const Rect bar{box.right - rightW, sy + (ss - bh) * 0.5f, box.right - countW - 8.0f * k, sy + (ss + bh) * 0.5f};
+                            if (bar.Width() > 8.0f) {
+                                c.Fill(bar, IM_COL32(58, 42, 28, 255));
+                                c.Fill({bar.left, bar.top, bar.left + bar.Width() * std::clamp(line.bar, 0.0f, 1.0f), bar.bottom}, kDust);
+                            }
+                        }
+                        FitLine(c, line.sub, {x, sy, box.right - rightW - 6.0f, sy + ss}, ss, kMuted);
+                    }
+                    y += lineH;
+                } else {
+                    // A look it gives: its kind, then its name.
+                    const float ms = layout.detailSize * 0.68f * k, ns = layout.detailSize * 0.86f * k, lineH = layout.detailSize * 1.25f * k;
+                    if (draw) {
+                        const float markW = std::min(W * 0.34f, c.Width("NAME COLOUR", ms) + 12.0f * k);
+                        c.Line(line.mark, {box.left, y, box.left + markW, y + lineH}, ms, kDust);
+                        FitLine(c, line.name, {box.left + markW, y, box.right, y + lineH}, ns, kPaper);
+                    }
+                    y += lineH;
+                }
+            }
+        }
+        if (!card.after.empty()) {
+            const float as = layout.detailSize * 0.72f * k;
+            y += 8.0f * k;
+            const float h = c.WrappedHeight(card.after, as, W);
+            if (draw) c.Block(card.after, {box.left, y, box.right, y + h + 2.0f}, as, card.kind == AchCard::Kind::Checklist ? kGold : kMuted);
+            y += h;
+        }
+        return y - box.top;
+    };
+    float k = 1.0f;
+    while (k > 0.7f && pass(k, false) > bottom - box.top) k -= 0.03f;
+    c.draw->PushClipRect(c.At(outer.left, outer.top), c.At(outer.right, bottom + 2.0f), true);
+    pass(k, true);
+    c.draw->PopClipRect();
+    if (!card.foot.empty()) {
+        c.Fill({box.left, box.bottom - footSize - 7.0f, box.right, box.bottom - footSize - 6.0f}, kRule);
+        FitLine(c, card.foot, {box.left, box.bottom - footSize, box.right, box.bottom}, footSize, kDust);
+    }
+}
+
+std::vector<Prompt> AchievementPrompts(const View& v, const AchCard* card) {
+    std::vector<Prompt> out;
+    AddPrompt(out, v, "LBRB", "Tab");
+    AddPrompt(out, v, "DPAD", "Move");
+    if (card != nullptr && !card->pin.empty()) AddPrompt(out, v, "A", card->pin);
+    if (card != nullptr && !card->wear.empty()) AddPrompt(out, v, "Y", card->wear);
+    if (v.musicButton) AddPrompt(out, v, "VIEW", "Music");
+    AddPrompt(out, v, "B", v.backAction.empty() ? std::string("Back") : v.backAction);
+    return out;
+}
+
+void DrawAchievements(const Canvas& c, const Layout& layout, const View& v, const Motion& motion, double now) {
+    const auto s = achlayout::Make(layout, v.compact, achlayout::TabOf(v.rows, v.cursor));
+    const ViewRow* selected = nullptr;
+    // The name's room on the tab's squares: two lines when one of them needs two.
+    const float nameSize = std::max(13.0f, layout.rowSize * 0.68f);
+    const float pad = std::max(5.0f, s.tileH * 0.05f);
+    int nameLines = 1;
+    for (int i = s.tab.from; i < s.tab.to && i < static_cast<int>(v.rows.size()); ++i) {
+        if (c.Width(v.rows[static_cast<std::size_t>(i)].label, nameSize) > s.tileW - pad * 2.0f) nameLines = 2;
+    }
+    int order = 1;
+    for (int i = s.tab.from; i < s.tab.to && i < static_cast<int>(v.rows.size()); ++i) {
+        const ViewRow& row = v.rows[static_cast<std::size_t>(i)];
+        if (row.selected) selected = &row;
+        const Rect box = s.Tile(i, v.firstListed);
+        if (box.Width() <= 0.0f) continue;
+        const int start = c.draw->VtxBuffer.Size;
+        DrawAchievementTile(c, layout, row, CardOf(v, i), box, nameLines);
+        Rise(c, start, motion, now, std::min(order++, 12), 18.0f);
+        if (row.selected) Slide(c, start, motion, now);
+    }
+    // More rows than shown: a bar at the right with the rows shown in the accent.
+    if (const int total = s.TotalRows(); total > s.rows) {
+        const float x = s.grid.right + 4.0f, unit = s.grid.Height() / static_cast<float>(total);
+        c.Fill({x, s.grid.top, x + 3.0f, s.grid.bottom}, kRule);
+        c.Fill({x, s.grid.top + static_cast<float>(v.firstListed) * unit, x + 3.0f, s.grid.top + static_cast<float>(v.firstListed + s.rows) * unit}, kGold);
+    }
+    const int start = c.draw->VtxBuffer.Size;
+    DrawTabs(c, layout, v, selected);
+    const AchCard* card = selected ? CardOf(v, selected->index) : nullptr;
+    if (selected != nullptr && card != nullptr) DrawAchievementCard(c, layout, v, *selected, *card, s.side);
+    Rise(c, start, motion, now, 2, 18.0f);
+    Rect footer = layout.footer;
+    footer.right -= kPanelSlant * 1.25f;
+    c.Prompts(AchievementPrompts(v, card), footer, layout.detailSize * 0.85f, kMuted);
 }
 
 // A tile's cover in `r`: the album's picture, else its colour with its name; the game's two tiles rust with RE5 over theirs.
@@ -5460,7 +5860,15 @@ void DrawIntermissionPanel(const View& v, int seat) {
 
     Rect title = layout.header;
     if (!v.owner.empty()) {
-        const float ownerWidth = std::min(c.Width(v.owner, layout.detailSize) + 2.0f, title.Width() * 0.35f);
+        // A third of the header; with no money beside it, what the title leaves (ACHIEVEMENTS' line with the unlocked
+        // package's note, the Achievements that fit workshop).
+        float ownerRoom = title.Width() * 0.35f;
+        if (v.money < 0) {
+            const float titleSize = layout.titleSize * 1.12f;
+            const float header = c.Display(titleSize)->CalcTextSizeA(titleSize, FLT_MAX, 0, v.header.c_str()).x;
+            ownerRoom = std::max(ownerRoom, title.Width() - header - kPanelSlant * 0.6f - 40.0f);
+        }
+        const float ownerWidth = std::min(c.Width(v.owner, layout.detailSize) + 2.0f, ownerRoom);
         c.Line(v.owner, {title.right - ownerWidth, title.top, title.right, title.bottom}, layout.detailSize, kMuted, true);
         title.right -= ownerWidth + 16.0f;
     }
@@ -5629,6 +6037,12 @@ void DrawIntermissionPanel(const View& v, int seat) {
     }
     if (v.music) {
         DrawMusic(c, layout, v, motion, now);  // its own footer
+        DrawMessageStrip(c, layout);
+        c.draw->PopClipRect();
+        return;
+    }
+    if (v.achievements && v.totalItems > 0) {
+        DrawAchievements(c, layout, v, motion, now);  // its own footer
         DrawMessageStrip(c, layout);
         c.draw->PopClipRect();
         return;

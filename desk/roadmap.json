@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-13T14:09:52+01:00",
+ "updated": "2026-12-13T14:21:32+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -8879,9 +8879,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 54,
-   "stage": "workshop",
+   "stage": "building",
    "created": "2026-12-13T13:55:20+01:00",
-   "updated": "2026-12-13T14:09:52+01:00",
+   "updated": "2026-12-13T14:21:32+01:00",
    "history": [
     {
      "at": "2026-12-13T13:55:20+01:00",
@@ -8900,14 +8900,34 @@
      "by": "claude",
      "stage": "workshop",
      "text": "Where you saw it (found two overflows at extra-large MENU TEXT: the ACHIEVEMENTS panel keeps an empty bust space on every tab, so its text pages over the medal and a pad can't turn the page; STATISTICS cuts six achievement tiles in half a row); the right-hand panel (card with tiers / labelled lines / today's words fixed); the list (tiles four across / rows with bars); STATISTICS' achievements (own row / half row); 5 quick picks"
+    },
+    {
+     "at": "2026-12-13T14:21:32+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Every pick mine (answered 2026-12-13 14:20, no notes or ideas)"
+    },
+    {
+     "at": "2026-12-13T14:21:32+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading the menu code: tiles with a square-by-square cursor, the card panel, STATISTICS' row"
     }
    ],
-   "progress": "Where you saw it (found two overflows at extra-large MENU TEXT: the ACHIEVEMENTS panel keeps an empty bust space on every tab, so its text pages over the medal and a pad can't turn the page; STATISTICS cuts six achievement tiles in half a row); the right-hand panel (card with tiers / labelled lines / today's words fixed); the list (tiles four across / rows with bars); STATISTICS' achievements (own row / half row); 5 quick picks",
+   "progress": "Reading the menu code: tiles with a square-by-square cursor, the card panel, STATISTICS' row",
    "workshop": {
     "url": "https://claude.ai/artifact/4U4p4AMHJPQt65AgzTQmqG",
     "title": "Achievements that fit"
    },
-   "waiting": ""
+   "waiting": "",
+   "decisions": [
+    "Seen: both, the ACHIEVEMENTS panel's text and STATISTICS' achievement tiles",
+    "Right-hand panel: a card (medal, name, tier; goal and bar; CAREER's five tiers as a ladder; CHARACTERS' masteries as a checklist; what it gives; earned, rarity, pinned)",
+    "The list: tiles four across like the SHOP's (medal, name, tier diamonds, bar, count)",
+    "STATISTICS: ACHIEVEMENTS gets its own row across; pinned ones as medal + name, the title in its lettering",
+    "Quick picks now: secrets' hint on the tile, dates as 10 Dec; later: open on the nearest, counts on tabs, try-on in the panel",
+    "Always: the bust space only on CHARACTERS/UNLOCKS, text never over the medal, LT/RT page, name once, button words out, 'the unlocked package earns none' once in the header"
+   ]
   }
  ],
  "workshops": [
@@ -8915,7 +8935,7 @@
    "url": "https://claude.ai/artifact/4U4p4AMHJPQt65AgzTQmqG",
    "title": "Achievements that fit",
    "date": "2026-12-13",
-   "state": "open",
+   "state": "answered",
    "about": "Where you saw it (found two overflows at extra-large MENU TEXT: the ACHIEVEMENTS panel keeps an empty bust space on every tab, so its text pages over the medal and a pad can't turn the page; STATISTICS cuts six achievement tiles in half a row); the right-hand panel (card with tiers / labelled lines / today's words fixed); the list (tiles four across / rows with bars); STATISTICS' achievements (own row / half row); 5 quick picks"
   },
   {

@@ -1042,6 +1042,19 @@ int StepShop(const MenuButtons& buttons, int cursor, const nativemenu::ShopShelf
     return shoplayout::Step(s, cursor, left ? Direction::Left : right ? Direction::Right : up ? Direction::Up : Direction::Down);
 }
 
+int StepAchievements(const MenuButtons& buttons, int cursor, const nativemenu::Screen& screen, int textSize) {
+    const auto mask = [](std::uintptr_t a) { return ReadOr<std::uint32_t>(a, 0); };
+    const std::uint32_t bits = buttons.trigger | buttons.repeat;
+    const bool up = (bits & mask(re5::addr::kMenuMaskUp)) != 0;
+    const bool down = (bits & mask(re5::addr::kMenuMaskDown)) != 0;
+    const bool left = (bits & mask(re5::addr::kMenuMaskLeft)) != 0;
+    const bool right = (bits & mask(re5::addr::kMenuMaskRight)) != 0;
+    if (!up && !down && !left && !right) return cursor;
+    using intermissionnav::Direction;
+    const auto s = achlayout::Make(intermissionlayout::Make(false, textSize, false, 3, true), false, achlayout::TabOf(screen.items, cursor));
+    return achlayout::Step(s, cursor, left ? Direction::Left : right ? Direction::Right : up ? Direction::Up : Direction::Down);
+}
+
 int StepMusic(const MenuButtons& buttons, int cursor, int count) {
     const auto mask = [](std::uintptr_t a) { return ReadOr<std::uint32_t>(a, 0); };
     const std::uint32_t bits = buttons.trigger | buttons.repeat;
@@ -1241,11 +1254,14 @@ std::string MenuControlHint(int pad, bool select, const std::string& backAction)
     return g_controlHints[PadIndex(pad)].Legend(select, backAction);
 }
 
-unsigned DetailButtons(int pad, bool keyboard) {
+unsigned DetailButtons(int pad, bool keyboard, bool triggers) {
     if (GetForegroundWindow() != overlay::WindowHandle()) return 0;
-    const unsigned buttons = RawXInputButtonsOf(pad == -2 ? PrimaryPadUser() : pad);
-    const bool prev = (buttons & 0x0100) || (keyboard && (GetAsyncKeyState(VK_PRIOR) & 0x8000));
-    const bool next = (buttons & 0x0200) || (keyboard && (GetAsyncKeyState(VK_NEXT) & 0x8000));
+    const int user = pad == -2 ? PrimaryPadUser() : pad;
+    const unsigned buttons = RawXInputButtonsOf(user);
+    const bool padPrev = triggers ? user >= 0 && user <= 3 && RawXInputLeftTriggerOf(user) > 128 : (buttons & 0x0100) != 0;
+    const bool padNext = triggers ? user >= 0 && user <= 3 && RawXInputRightTriggerOf(user) > 128 : (buttons & 0x0200) != 0;
+    const bool prev = padPrev || (keyboard && (GetAsyncKeyState(VK_PRIOR) & 0x8000));
+    const bool next = padNext || (keyboard && (GetAsyncKeyState(VK_NEXT) & 0x8000));
     return (prev ? 1u : 0u) | (next ? 2u : 0u);
 }
 

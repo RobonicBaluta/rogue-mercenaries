@@ -986,6 +986,14 @@ bool ModMenuFrame(std::uintptr_t self, bool readInput) {
                 for (int i = 0; i < std::abs(mouse.wheelSteps); ++i)
                     at = shoplayout::Step(s, at, mouse.wheelSteps > 0 ? intermissionnav::Direction::Up : intermissionnav::Direction::Down);
                 if (at != level->cursor) MoveCursor(self, *level, at);
+            } else if (showPanel && g_screen.achievements) {
+                // ACHIEVEMENTS' tiles: a row of the cursor's tab at a time.
+                const auto s = achlayout::Make(intermissionlayout::Make(false, matchui::MenuTextSize(), false, 3, true), false,
+                                               achlayout::TabOf(g_screen.items, level->cursor));
+                int at = level->cursor;
+                for (int i = 0; i < std::abs(mouse.wheelSteps); ++i)
+                    at = achlayout::Step(s, at, mouse.wheelSteps > 0 ? intermissionnav::Direction::Up : intermissionnav::Direction::Down);
+                if (at != level->cursor) MoveCursor(self, *level, at);
             } else {
                 MoveCursor(self, *level, std::clamp(level->cursor - mouse.wheelSteps, 0, n - 1));
             }
@@ -1226,6 +1234,8 @@ bool ModMenuFrame(std::uintptr_t self, bool readInput) {
             // The portrait tiles go four ways (the user's design, 2026-11-30); the lists the game's way.
             const int after = showPanel && g_screen.shop  ? matchui::StepShop(matchui::PrimaryMenuButtons(), before, *g_screen.shop, matchui::MenuTextSize())
                               : showPanel && g_screen.music ? matchui::StepMusic(matchui::PrimaryMenuButtons(), before, n)
+                              : showPanel && g_screen.achievements
+                                  ? matchui::StepAchievements(matchui::PrimaryMenuButtons(), before, g_screen, matchui::MenuTextSize())
                               : showPanel && g_screen.portraits
                                   ? matchui::StepPortraits(matchui::PrimaryMenuButtons(), before, n, matchui::MenuTextSize())
                               : showPanel && g_screen.nameKeys ? (typedNow ? before

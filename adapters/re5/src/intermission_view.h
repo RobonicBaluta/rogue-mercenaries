@@ -1,5 +1,6 @@
 #pragma once
 
+#include "achievements_layout.h"
 #include "board_layout.h"
 #include "browse_layout.h"
 #include "intermission_navigation.h"
@@ -53,6 +54,7 @@ inline View MenuView(const nativemenu::Screen& screen, int cursor, int& offset, 
     view.season = screen.season;
     view.shop = screen.shop;
     view.steamLink = screen.steamLink;
+    view.achievements = screen.achievements;
     view.confirm = screen.confirm;
     view.stats = screen.stats;
     view.chooseWord = screen.chooseWord;
@@ -64,6 +66,13 @@ inline View MenuView(const nativemenu::Screen& screen, int cursor, int& offset, 
     }
     cursor = std::clamp(cursor, 0, std::max(0, view.totalItems - 1));
     view.cursor = cursor;
+    // The bust's room under the help: only when the cursor's tab has busts (the Achievements that fit workshop, 2026-12-13:
+    // ACHIEVEMENTS kept room for CHARACTERS' busts on every tab, and its help paged after seven lines). No tabs: the screen's.
+    if (!view.categories.empty() && view.totalItems > 0) {
+        const auto tab = achlayout::TabOf(screen.items, cursor);
+        view.portraitSlot = screen.portrait >= 0 || std::any_of(screen.items.begin() + tab.from, screen.items.begin() + tab.to,
+                                                                [](const auto& item) { return item.portrait >= 0; });
+    }
     view.help = view.totalItems ? screen.items[cursor].help : screen.empty_help;
     if (view.totalItems) view.moves = screen.items[cursor].moves;
     if (view.totalItems) view.sections = screen.items[cursor].sections;
@@ -72,7 +81,10 @@ inline View MenuView(const nativemenu::Screen& screen, int cursor, int& offset, 
     auto layout = intermissionlayout::Make(compact, view.textSize, view.grid > 0, view.gridColumns, !view.categories.empty());
     // A style stage's roulette takes the top of the list's room.
     if (view.roulette.id != 0) layout = intermissionlayout::BelowRoulette(layout, intermissionlayout::RouletteBand(compact));
-    if (view.shop) {
+    if (view.achievements) {
+        // ACHIEVEMENTS' tiles: `offset` is the first row of the cursor's tab shown.
+        offset = achlayout::FirstRow(offset, cursor, achlayout::Make(layout, compact, achlayout::TabOf(screen.items, cursor)));
+    } else if (view.shop) {
         // The SHOP's shelf: `offset` is the first line of squares shown.
         offset = shoplayout::FirstLine(offset, cursor, shoplayout::Make(layout, view.textSize, compact, *view.shop));
     } else if (view.music) {
@@ -125,7 +137,7 @@ inline View MenuView(const nativemenu::Screen& screen, int cursor, int& offset, 
         row.tileSection = item.tileSection;
         view.rows.push_back(std::move(row));
     };
-    if (view.portraits || view.music || view.splitPick || view.shop) {
+    if (view.portraits || view.music || view.splitPick || view.shop || view.achievements) {
         for (int i = 0; i < view.totalItems; ++i) add(i);  // every tile; the drawer shows the rows from firstListed
         return view;
     }
@@ -193,6 +205,12 @@ inline std::vector<int> StatCounts(const std::vector<StatGroup>& groups) {
     std::vector<int> counts;
     for (const StatGroup& g : groups) counts.push_back(static_cast<int>(g.rows.size()));
     return counts;
+}
+// The sections with a row of their own: ACHIEVEMENTS (the Achievements that fit workshop, 2026-12-13: "its own row across").
+inline std::vector<bool> StatWide(const std::vector<StatGroup>& groups) {
+    std::vector<bool> wide;
+    for (const StatGroup& g : groups) wide.push_back(g.name == "ACHIEVEMENTS");
+    return wide;
 }
 
 inline const ViewRow* MenuRowAt(const View& view, float x, float y) {
@@ -267,13 +285,18 @@ inline const ViewRow* MenuRowAt(const View& view, float x, float y) {
     if (view.stats) {
         // STATISTICS: its tiles.
         const auto groups = StatGroups(view);
-        const auto tiles = intermissionlayout::MakeStatTiles(layout, StatCounts(groups));
+        const auto tiles = intermissionlayout::MakeStatTiles(layout, StatCounts(groups), StatWide(groups));
         for (std::size_t s = 0; s < groups.size() && s < tiles.sections.size(); ++s) {
             for (std::size_t t = 0; t < groups[s].rows.size() && t < tiles.sections[s].tiles.size(); ++t) {
                 if (tiles.sections[s].tiles[t].Contains(x, y)) return groups[s].rows[t];
             }
         }
         return nullptr;
+    }
+    if (view.achievements) {
+        // ACHIEVEMENTS: the cursor's tab's tiles (every item is a row, by its index).
+        const int at = achlayout::ItemAt(achlayout::Make(layout, view.compact, achlayout::TabOf(view.rows, view.cursor)), view.firstListed, x, y);
+        return at >= 0 && at < static_cast<int>(view.rows.size()) ? &view.rows[static_cast<std::size_t>(at)] : nullptr;
     }
     if (view.shop) {
         const auto s = shoplayout::Make(layout, view.textSize, view.compact, *view.shop);

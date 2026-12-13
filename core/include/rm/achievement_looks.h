@@ -80,6 +80,20 @@ bool TileWorn(const achievements::Catalogue& cat, const Profile& profile, std::s
 std::string GivesText(const achievements::Catalogue& cat, const achievements::Def& def);
 /// What a character's five give, for their tile.
 std::string CharacterGivesText(const achievements::Catalogue& cat, std::string_view character);
+
+/// One look an achievement gives, a line of ACHIEVEMENTS' card (the user's answers on the Achievements that fit workshop,
+/// 2026-12-13, https://claude.ai/artifact/4U4p4AMHJPQt65AgzTQmqG: "a card with the tiers"): the tier it comes at (CAREER's; 1
+/// for the others), its kind's word ("TITLE", "BANNER", "BADGE", "BUST ICON") and its name ("EXTERMINATOR", "THE HORDE"; a
+/// badge its glyph's words, "SKULL"; "" when the kind says it all). `climbs`: CAREER's badge, in each tier's metal from its
+/// tier on.
+struct GiveLine {
+    int tier = 1;
+    std::string kind;
+    std::string name;
+    bool climbs = false;
+};
+/// The PC's looks an achievement gives, in its order (a character's mastery: the one its kind gives, in their words).
+std::vector<GiveLine> GiveLines(const achievements::Catalogue& cat, const achievements::Def& def);
 /// What earning `earned` just gave (its tier's looks; a character's fifth also their master title): "NEW TITLE: GHOST",
 /// "NEW BANNER: THE HORDE" ... in order (none: empty).
 std::vector<std::string> NewLooks(const achievements::Catalogue& cat, const Profile& profile, const achievements::Earned& earned);

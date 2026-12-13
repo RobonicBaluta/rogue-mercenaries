@@ -155,8 +155,12 @@ inline ConfirmCard MakeConfirmCard(const Layout& l) {
 }
 
 // STATISTICS' tiles (nativemenu::Screen::stats; the user's quick pick in the Smaller Improvements workshop, 2026-12-09: "Runs,
-// kills, bosses and characters, each in a section with big numbers"): the sections two to a row (a lone last one across), each
-// a box with its name on top and its tiles side by side; the cursor's help under them all. `counts`: each section's tiles.
+// kills, bosses and characters, each in a section with big numbers"): each section a box with its name on top and its tiles
+// side by side, the cursor's help under them all. A `wide` section (ACHIEVEMENTS: the user's answer on the Achievements that
+// fit workshop, 2026-12-13, "its own row across") has a row of its own; the others share rows in their order, five tiles to a
+// row at most (a section with more alone), each as wide as its tiles, so a row's tiles are alike (RUNS and KILLS; BOSSES,
+// CHARACTERS, RECORDS and LAST RUN: three rows with ACHIEVEMENTS, where pairs made four and squeezed the numbers to 15 px).
+// `counts`: each section's tiles.
 struct StatTiles {
     struct Section {
         Rect box, title;
@@ -165,32 +169,64 @@ struct StatTiles {
     std::vector<Section> sections;
     Rect help;
 };
-inline StatTiles MakeStatTiles(const Layout& l, const std::vector<int>& counts) {
+inline StatTiles MakeStatTiles(const Layout& l, const std::vector<int>& counts, const std::vector<bool>& wide = {}) {
     StatTiles out;
     const float left = l.list.left, right = l.help.right, top = l.list.top;
     const float helpH = l.rowSize * 2.4f;
     const float bottom = l.footer.top - l.gap - helpH;
     out.help = {left, bottom + l.gap, right, l.footer.top - l.gap};
     const int n = static_cast<int>(counts.size());
-    const int rows = (n + 1) / 2;
-    const float gap = l.gap * 1.5f;
-    const float boxW = (right - left - gap) * 0.5f;
-    const float boxH = rows > 0 ? (bottom - top - gap * static_cast<float>(rows - 1)) / static_cast<float>(rows) : 0.0f;
-    const float titleH = l.detailSize + 8.0f, pad = 14.0f, tileGap = 10.0f;
+    const auto isWide = [&](int i) { return i < static_cast<int>(wide.size()) && wide[static_cast<std::size_t>(i)]; };
+    const auto weight = [&](int i) { return std::max(1, counts[static_cast<std::size_t>(i)]); };
+    constexpr int kRowTiles = 5;
+    // The rows: each a list of sections.
+    std::vector<std::vector<int>> rows;
+    std::vector<int> row;
+    int tiles = 0;
+    const auto close = [&] {
+        if (!row.empty()) rows.push_back(row);
+        row.clear();
+        tiles = 0;
+    };
     for (int i = 0; i < n; ++i) {
-        const int row = i / 2, col = i % 2;
-        const bool lone = col == 0 && i == n - 1;
-        const float x = left + static_cast<float>(col) * (boxW + gap), y = top + static_cast<float>(row) * (boxH + gap);
-        StatTiles::Section s;
-        s.box = {x, y, lone ? right : x + boxW, y + boxH};
-        s.title = {s.box.left + pad, s.box.top + 6.0f, s.box.right - pad, s.box.top + 6.0f + titleH};
-        const int k = std::max(1, counts[static_cast<std::size_t>(i)]);
-        const float tileW = (s.box.Width() - pad * 2.0f - tileGap * static_cast<float>(k - 1)) / static_cast<float>(k);
-        for (int t = 0; t < counts[static_cast<std::size_t>(i)]; ++t) {
-            const float tx = s.box.left + pad + static_cast<float>(t) * (tileW + tileGap);
-            s.tiles.push_back({tx, s.title.bottom + 4.0f, tx + tileW, s.box.bottom - 10.0f});
+        if (isWide(i)) {
+            close();
+            rows.push_back({i});
+            continue;
         }
-        out.sections.push_back(std::move(s));
+        if (!row.empty() && tiles + weight(i) > kRowTiles) close();
+        row.push_back(i);
+        tiles += weight(i);
+    }
+    close();
+    out.sections.resize(static_cast<std::size_t>(n));
+    const int rowCount = static_cast<int>(rows.size());
+    const float gap = l.gap * 1.5f;
+    const float boxH = rowCount > 0 ? (bottom - top - gap * static_cast<float>(rowCount - 1)) / static_cast<float>(rowCount) : 0.0f;
+    const float titleH = l.detailSize + 8.0f, pad = 14.0f, tileGap = 10.0f;
+    for (int r = 0; r < rowCount; ++r) {
+        const auto& line = rows[static_cast<std::size_t>(r)];
+        const int across = static_cast<int>(line.size());
+        int weights = 0;
+        for (const int i : line) weights += weight(i);
+        const float room = right - left - gap * static_cast<float>(across - 1);
+        const float y = top + static_cast<float>(r) * (boxH + gap);
+        float x = left;
+        for (int col = 0; col < across; ++col) {
+            const int i = line[static_cast<std::size_t>(col)];
+            const float boxW = room * static_cast<float>(weight(i)) / static_cast<float>(weights);
+            StatTiles::Section s;
+            s.box = {x, y, col == across - 1 ? right : x + boxW, y + boxH};
+            x += boxW + gap;
+            s.title = {s.box.left + pad, s.box.top + 6.0f, s.box.right - pad, s.box.top + 6.0f + titleH};
+            const int k = std::max(1, counts[static_cast<std::size_t>(i)]);
+            const float tileW = (s.box.Width() - pad * 2.0f - tileGap * static_cast<float>(k - 1)) / static_cast<float>(k);
+            for (int t = 0; t < counts[static_cast<std::size_t>(i)]; ++t) {
+                const float tx = s.box.left + pad + static_cast<float>(t) * (tileW + tileGap);
+                s.tiles.push_back({tx, s.title.bottom + 4.0f, tx + tileW, s.box.bottom - 10.0f});
+            }
+            out.sections[static_cast<std::size_t>(i)] = std::move(s);
+        }
     }
     return out;
 }

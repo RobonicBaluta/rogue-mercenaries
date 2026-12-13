@@ -68,7 +68,9 @@ void SetPlayerPads(int one, int two, int keyboardSeat = -1);
 /// User's saved Rogue menu text size: 0 standard, 1 large, 2 extra large.
 void SetSplitTextSize(int size);
 int MenuTextSize();
-unsigned DetailButtons(int pad, bool keyboard);
+/// `triggers`: a screen whose LB and RB change its tab pages with LT and RT (the Achievements that fit workshop, 2026-12-13:
+/// its pages had no button on a pad).
+unsigned DetailButtons(int pad, bool keyboard, bool triggers = false);
 void ObserveMenuInput(int pad, bool keyboard, bool pointerUsed, bool confirm, bool back);
 /// Screens drawn outside a native menu (the Rogue lobby, 2026-11-29): the buttons RE5's own menus read this frame (its
 /// menu input query, the primary pad's and the keyboard's repeat) and its list step on them (up/down, repeat, wrap).
@@ -84,6 +86,8 @@ int StepPortraits(const MenuButtons& buttons, int cursor, int count, int textSiz
 int StepMusic(const MenuButtons& buttons, int cursor, int count);
 /// The main menu's SHOP shelf: the D-pad four ways over its squares and the strip above them (shop_layout.h).
 int StepShop(const MenuButtons& buttons, int cursor, const nativemenu::ShopShelf& shelf, int textSize);
+/// ACHIEVEMENTS' tiles (achievements_layout.h): four ways inside the cursor's tab.
+int StepAchievements(const MenuButtons& buttons, int cursor, const nativemenu::Screen& screen, int textSize);
 /// The model the MUSIC screen and an album's songs are built and decided by, whichever model owns the other screens (the
 /// online screens' own included), and that the View button asks to open MUSIC (mod.cpp's).
 void SetMusicModel(nativemenu::Model* model);
@@ -192,6 +196,9 @@ struct View {
     std::shared_ptr<const nativemenu::SeasonShop> season;        // the SHOP's SEASON and WARDROBE tabs (none: no season)
     std::shared_ptr<const nativemenu::ShopShelf> shop;           // the main menu's SHOP as a shelf (none: not it)
     std::shared_ptr<const nativemenu::SteamLinkCard> steamLink;  // MOD SETTINGS' STEAM LINK (none: not it)
+    // ACHIEVEMENTS' tiles and cards, by item (nativemenu::Screen's; none: not it): every item a row, firstListed the first
+    // row of the cursor's tab shown (achievements_layout.h).
+    std::shared_ptr<const std::vector<nativemenu::AchievementCard>> achievements;
     // The pad's View button (the keyboard's M) opens MUSIC from this screen: its prompt in the footer (the user's Music Menu
     // answer, 2026-12-08: "the View button ... in every Rogue menu's footer").
     bool musicButton = false;

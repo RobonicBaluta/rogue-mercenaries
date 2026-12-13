@@ -290,7 +290,8 @@ TEST_CASE("STATISTICS shows every record as a tile in its section, two sections 
             const auto layout = intermissionlayout::Make(false, size, false);
             const auto tiles = intermissionlayout::MakeStatTiles(layout, matchui::StatCounts(groups));
             REQUIRE(tiles.sections.size() == 6);
-            // Two to a row, side by side, inside the panel, above the help; the tiles inside their box, left to right.
+            // In rows of five tiles at most (since the Achievements that fit workshop, 2026-12-13: RUNS and KILLS; BOSSES,
+            // CHARACTERS, RECORDS and LAST RUN), side by side, inside the panel, above the help; the tiles inside their box.
             for (std::size_t s = 0; s < tiles.sections.size(); ++s) {
                 const auto& box = tiles.sections[s];
                 CHECK(box.box.left >= layout.list.left);
@@ -304,12 +305,13 @@ TEST_CASE("STATISTICS shows every record as a tile in its section, two sections 
                     CHECK(box.tiles[t].Height() > 30.0f);
                     if (t > 0) CHECK(box.tiles[t - 1].right < box.tiles[t].left);
                 }
-                if (s % 2 == 1) {
+                if (s == 1 || s >= 3) {
                     CHECK(tiles.sections[s - 1].box.right < box.box.left);
                     CHECK(tiles.sections[s - 1].box.top == box.box.top);
                 }
-                if (s >= 2) CHECK(tiles.sections[s - 2].box.bottom < box.box.top);
+                if (s == 2) CHECK(tiles.sections[0].box.bottom < box.box.top);
             }
+            CHECK(tiles.sections[5].box.right == tiles.sections[1].box.right);
             CHECK(tiles.help.bottom <= layout.footer.top);
             // A click on a tile is its row; between the boxes is nothing.
             for (std::size_t s = 0; s < groups.size(); ++s) {

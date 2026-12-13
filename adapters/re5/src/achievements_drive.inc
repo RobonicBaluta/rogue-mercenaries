@@ -189,8 +189,8 @@ int AchievementPortrait(const std::vector<rm::CharacterAvailability>& characters
     return -1;
 }
 
-// The ACHIEVEMENTS screen's tiles now.
-std::vector<nativemenu::Item> AchievementItems(const rm::RunController& run) {
+// The ACHIEVEMENTS screen's tiles and their cards now.
+achmenus::Built AchievementBuilt(const rm::RunController& run) {
     achmenus::Inputs in;
     in.cat = run.AchievementCatalogue();
     in.profile = &run.profile();
@@ -206,8 +206,11 @@ std::vector<nativemenu::Item> AchievementItems(const rm::RunController& run) {
     in.portrait = [&characters = in.characters](const std::string& character, const std::string& skin) {
         return AchievementPortrait(characters, character, skin);
     };
-    return achmenus::Items(in);
+    return achmenus::Build(in);
 }
+
+// ...the tiles (what A and Y act on, by index).
+std::vector<nativemenu::Item> AchievementItems(const rm::RunController& run) { return AchievementBuilt(run).items; }
 
 // The stage clear lists what the arena earned again (two at most, "+N MORE" after) and the nearest goal (the user's quick
 // pick "almost there on the stage clear").

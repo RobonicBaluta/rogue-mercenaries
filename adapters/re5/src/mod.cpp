@@ -9300,13 +9300,16 @@ private:
                 }
             }); break;
             case ScreenId::Achievements: OwnFrame([&] {
-                // ACHIEVEMENTS (achievements_menus.h): the SHOP's tiles, a tab each, the cursor's in the strip; A pins one.
+                // ACHIEVEMENTS (achievements_menus.h): the cursor's tab as tiles four across, its card at the right (the
+                // Achievements that fit workshop, 2026-12-13); A pins one, Y wears its looks.
                 screen.panel = nativemenu::Panel::Shop;
                 screen.header = "ACHIEVEMENTS";
                 screen.motion = "achievements";
                 if (const rm::achievements::Catalogue* cat = run.AchievementCatalogue())
-                    screen.owner = achmenus::OwnerLine(*cat, profile, g_season.ach, ShownTitleText(run));
-                screen.items = AchievementItems(run);
+                    screen.owner = achmenus::OwnerLine(*cat, profile, g_season.ach, ShownTitleText(run), !run.AchievementsCount());
+                achmenus::Built built = AchievementBuilt(run);
+                screen.items = std::move(built.items);
+                screen.achievements = std::make_shared<const std::vector<nativemenu::AchievementCard>>(std::move(built.cards));
                 screen.chooseWord = "PIN";
                 screen.yWord = "WEAR";
                 screen.empty_help = "No achievements in this install.";

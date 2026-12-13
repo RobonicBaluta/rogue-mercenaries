@@ -647,6 +647,57 @@ struct ShopShelf {
     std::string empty;            // the words of a tab or filter with nothing in it
 };
 
+// ACHIEVEMENTS as tiles and a card (the user's answers on the Achievements that fit workshop, 2026-12-13,
+// https://claude.ai/artifact/4U4p4AMHJPQt65AgzTQmqG: "tiles" four across like the SHOP's squares, and at the right "a card
+// with the tiers"): the cursor's tab as squares, each its medal (a bust on CHARACTERS and UNLOCKS), name, diamonds, bar and
+// count; the cursor's achievement as a card: its medal and name with its tier and the next, the goal and a bar, then its
+// tiers as a ladder (CAREER), a character's five as a checklist (CHARACTERS, an event's missions) or what it gives, a line
+// each; a foot line with when it was earned, how many players have it and whether it is pinned. By item.
+struct AchievementCard {
+    // A line under the card's heading: a CAREER tier, a mastery or a mission (a checklist), a look it gives.
+    struct Line {
+        std::string mark;      // a tier's numeral "III"; a look's kind "TITLE"
+        std::string name;      // a tier's goal "5,000"; a mastery's or mission's name; a look's name "EXTERMINATOR"
+        std::string sub;       // a mastery's or mission's goal: "Kill 500 enemies."
+        std::string credits;   // a tier's "+500 CR"; a mission's "+600,000 BOUNTY"
+        std::string gives;     // a tier's looks "TITLE EXTERMINATOR"; a mastery's "PLATE CHRIS'S COLOURS"
+        std::string count;     // "212 / 500", "DONE"
+        std::string icon;      // a mastery's or mission's medal
+        int metal = 0;         // 1 bronze .. 4 platinum (0 none)
+        bool done = false;
+        bool next = false;     // the next tier to earn: lit
+        float bar = -1.0f;     // its progress 0..1 (-1 none)
+    };
+    enum class Kind : std::uint8_t { Gives, Tiers, Checklist };
+    // An icon's tint (Item::tint) not earned yet, and an UNLOCKS tile's once open.
+    static constexpr std::uint32_t kDark = 0xFF5B4A3Cu;
+    static constexpr std::uint32_t kOpen = 0xFFA6D46Fu;
+    Kind kind = Kind::Gives;
+    std::string name;          // "Majini Hunter", "Chris Redfield", "???"
+    // Under the name: `tier` ("TIER II OF V", "1 OF 5", "GOLD") and `next` ("NEXT: III, SILVER", "ALL FIVE: CHRIS MASTER",
+    // "16 DAYS LEFT"), each in a metal's colour (1..4), the dust (tier) or the gold (next) at 0, the green at -1.
+    std::string tier, next;
+    int tierMetal = 0, nextMetal = 0;
+    std::string goal;          // "Kill 5,000 enemies." (a secret's hint while it is not earned)
+    std::string note;          // under the goal, small: "The boards' server checks it.", "Counted each time."
+    float bar = -1.0f;         // the progress (0..1; -1 none)
+    std::string count;         // "1,234 / 5,000"
+    std::string head;          // the lines' heading: "TIERS", "MASTERY", "MISSIONS", "GIVES"
+    std::vector<Line> lines;
+    std::string after;         // under them: "The skull badge takes each tier's metal.", "ALL FIVE: THE TITLE CHRIS MASTER"
+    std::string foot;          // "EARNED 10 DEC · 31% OF PLAYERS HAVE IT · PINNED"
+    // The square: under its name either `tileLine` (a secret's hint, a feat's metal: in `tileLineMetal`'s colour, muted at
+    // 0) or the diamonds, a bar and the count.
+    std::string tileLine;
+    int tileLineMetal = 0;
+    float tileBar = -1.0f;
+    std::string tileCount;     // "1,234 / 5,000", "DONE", "1 OF 5"
+    bool tileDone = false;     // the count in green
+    bool tileDim = false;      // its bust dimmed: an outfit or character still locked
+    // The footer's words for A and Y on it ("" none: A or Y does nothing here).
+    std::string pin, wear;
+};
+
 // MOD SETTINGS' STEAM LINK (ScreenId::SteamLink): the link's address and its QR code, what is happening.
 struct SteamLinkCard {
     std::string url;               // "" while it is asked for
@@ -710,6 +761,7 @@ struct Screen {
     std::shared_ptr<const SeasonShop> season;        // the SHOP's SEASON and WARDROBE tabs (none: no season)
     std::shared_ptr<const ShopShelf> shop;           // the main menu's SHOP as a shelf (none: not it)
     std::shared_ptr<const SteamLinkCard> steamLink;  // MOD SETTINGS' STEAM LINK (none: not it)
+    std::shared_ptr<const std::vector<AchievementCard>> achievements;  // ACHIEVEMENTS' tiles and cards, by item (none: not it)
     // The menu opens with this screen above this one (the leaderboards' first time, 2026-12-03); -1 none. Main's only.
     int openAbove = -1;
     // A confirm card (ScreenId::Confirm): `header` the question, items[0] going on (its label A's word, its help what is
