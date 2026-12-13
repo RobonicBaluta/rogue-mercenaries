@@ -12,6 +12,7 @@
 #include <string>
 #include <vector>
 
+#include "combo_hold.h"
 #include "hooks.h"
 #include "log.h"
 #include "menu_mouse.h"
@@ -60,7 +61,7 @@ std::atomic<std::uint32_t> g_rawXLeftStickUser[4];  // each user's left stick: x
 std::atomic<int> g_mutedPad{-1};                    // SetMenuMutedPad: the user whose pad the game reads as idle ...
 std::atomic<ULONGLONG> g_mutedPadAt{0};             // ... while it was set again in the last moments (every menu frame)
 std::vector<unsigned short> g_ownedPads[4];
-std::vector<std::pair<ULONGLONG, int>> g_padHolds[4];  // per combo: pressedAt, state (0 free, 1 owned, 2 passed)
+std::vector<combo::Hold> g_padHolds[4];  // per combo: how its buttons are being held (combo_hold.h)
 XInputGetStateFn g_origXInputGetState = nullptr;
 XInputGetCapabilitiesFn g_origXInputGetCapabilities = nullptr;
 
@@ -75,41 +76,18 @@ bool Blocking() { return g_sink && g_sink->BlockGameInput(); }
 // Keys and buttons only (HookSink::HoldGameButtons); under a full block that one rules.
 bool Holding() { return g_sink && !g_sink->BlockGameInput() && g_sink->HoldGameButtons(); }
 
-// The mod's own bindings (SetOwnedInputs) and, per binding, how its buttons are being held.
-constexpr ULONGLONG kComboWindowMs = 100;
-struct ComboHold {
-    ULONGLONG pressedAt = 0;
-    bool owned = false;   // completed: the mod's until every button is up
-    bool passed = false;  // not completed in time: the game's until every button is up
-};
+// The mod's own bindings (SetOwnedInputs) and, per binding, how its buttons are being held (combo_hold.h).
 std::mutex g_ownedMutex;
 std::vector<OwnedInput> g_owned;
-std::vector<ComboHold> g_xHolds;
-std::vector<ComboHold> g_joyHolds;
+std::vector<combo::Hold> g_xHolds;
+std::vector<combo::Hold> g_joyHolds;
+// The game's taunt on a DirectInput pad: its two stick clicks' button numbers (SetGameTauntJoy; 0 until known).
+std::atomic<unsigned> g_tauntJoy{0};
 
-int Bits(unsigned v) {
-    int n = 0;
-    for (; v; v &= v - 1) ++n;
-    return n;
-}
-
-// Which of a binding's held buttons the game must not see now. A combo completed after its window (LB held past it, the
-// knife out, then RB: 2026-11-30, Wesker's "hold LB, then ...") is the mod's from then on too: the move goes off, and the
-// game no longer sees either button.
-unsigned HideFor(unsigned held, unsigned all, ComboHold& h, ULONGLONG now, ULONGLONG window = kComboWindowMs) {
-    if (held == 0) {
-        h = {};
-        return 0;
-    }
-    if (held == all || h.owned || Bits(all) == 1) {
-        h.owned = h.owned || held == all;
-        return held;
-    }
-    if (h.passed) return 0;
-    if (h.pressedAt == 0) h.pressedAt = now;
-    if (now - h.pressedAt < window) return held;  // waiting for the rest of the combo
-    h.passed = true;
-    return 0;
+// A combo's wait given up for the game's taunt (combo_hold.h): the first few of a session in the log.
+void LogTauntPassed(const char* device, unsigned combo) {
+    static std::atomic<int> told{0};
+    if (told.fetch_add(1) < 8) RM_LOGI("input: both stick clicks down on %s (the game's taunt): the mod's combo %04X stops holding them back", device, combo);
 }
 
 unsigned short HideXInput(unsigned short buttons) {
@@ -118,13 +96,15 @@ unsigned short HideXInput(unsigned short buttons) {
     unsigned short hide = 0;
     for (std::size_t i = 0; i < g_owned.size() && i < g_xHolds.size(); ++i) {
         if (g_owned[i].xinput == 0) continue;
-        hide |= static_cast<unsigned short>(HideFor(buttons & g_owned[i].xinput, g_owned[i].xinput, g_xHolds[i], now, g_owned[i].windowMs));
+        bool forGame = false;
+        hide |= static_cast<unsigned short>(combo::Hide(g_owned[i].xinput, buttons, combo::kXInputTaunt, g_xHolds[i], now, g_owned[i].windowMs, &forGame));
+        if (forGame) LogTauntPassed("player 1's XInput pad", g_owned[i].xinput);
     }
     return hide;
 }
 
 // The owned combos on another player's pad (SetOwnedPadInputs), with the same combo window as
-// player 1's (HideFor).
+// player 1's (combo::Hide).
 unsigned short HidePad(int user, unsigned short buttons) {
     std::lock_guard lock(g_ownedMutex);
     const ULONGLONG now = GetTickCount64();
@@ -132,12 +112,9 @@ unsigned short HidePad(int user, unsigned short buttons) {
     auto& combos = g_ownedPads[user];
     auto& holds = g_padHolds[user];
     for (std::size_t i = 0; i < combos.size() && i < holds.size(); ++i) {
-        ComboHold h;
-        h.pressedAt = holds[i].first;
-        h.owned = holds[i].second == 1;
-        h.passed = holds[i].second == 2;
-        hide |= static_cast<unsigned short>(HideFor(buttons & combos[i], combos[i], h, now));
-        holds[i] = {h.pressedAt, h.owned ? 1 : h.passed ? 2 : 0};
+        bool forGame = false;
+        hide |= static_cast<unsigned short>(combo::Hide(combos[i], buttons, combo::kXInputTaunt, holds[i], now, combo::kWindowMs, &forGame));
+        if (forGame) LogTauntPassed("another player's XInput pad", combos[i]);
     }
     return hide;
 }
@@ -149,10 +126,13 @@ unsigned HideJoy(const BYTE* rgb, int count) {
     for (int i = 0; i < count && i < 32; ++i) {
         if (rgb[i] & 0x80) down |= 1u << i;
     }
+    const unsigned taunt = g_tauntJoy.load();
     unsigned hide = 0;
     for (std::size_t i = 0; i < g_owned.size() && i < g_joyHolds.size(); ++i) {
         if (g_owned[i].joy == 0) continue;
-        hide |= HideFor(down & g_owned[i].joy, g_owned[i].joy, g_joyHolds[i], now, g_owned[i].windowMs);
+        bool forGame = false;
+        hide |= combo::Hide(g_owned[i].joy, down, taunt, g_joyHolds[i], now, g_owned[i].windowMs, &forGame);
+        if (forGame) LogTauntPassed("the DirectInput pad", g_owned[i].joy);
     }
     return hide;
 }
@@ -517,8 +497,8 @@ void SetOwnedInputs(const std::vector<OwnedInput>& inputs) {
                       });
     if (same) return;
     g_owned = inputs;
-    g_xHolds.assign(inputs.size(), ComboHold{});
-    g_joyHolds.assign(inputs.size(), ComboHold{});
+    g_xHolds.assign(inputs.size(), combo::Hold{});
+    g_joyHolds.assign(inputs.size(), combo::Hold{});
 }
 
 bool RawKeyDown(int scancode) { return scancode >= 0 && scancode < 256 && (g_rawKeys[scancode] & 0x80) != 0; }
@@ -561,8 +541,10 @@ void SetOwnedPadInputs(int user, const std::vector<unsigned short>& combos) {
     std::lock_guard lock(g_ownedMutex);
     if (g_ownedPads[user] == combos) return;
     g_ownedPads[user] = combos;
-    g_padHolds[user].assign(combos.size(), {0, 0});
+    g_padHolds[user].assign(combos.size(), combo::Hold{});
 }
+
+void SetGameTauntJoy(unsigned buttons) { g_tauntJoy.store(buttons); }
 
 void SetVirtualPad(int user, const VirtualPad& pad) {
     if (user < 0 || user > 3) return;

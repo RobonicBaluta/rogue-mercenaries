@@ -17740,6 +17740,12 @@ void LoadJoypadMapping() {
     if (g_joypadButtons.count("LSTICK_PUSH")) g_joypadButtons["LS"] = g_joypadButtons["LSTICK_PUSH"];
     if (g_joypadButtons.count("RSTICK_PUSH")) g_joypadButtons["RS"] = g_joypadButtons["RSTICK_PUSH"];
     RM_LOGI("special: %zu controller buttons named by the game's config.ini", g_joypadButtons.size());
+    // The game's taunt is both stick clicks: a combo of ours on one of them lets the pair through together (combo_hold.h).
+    const auto ls = g_joypadButtons.find("LS"), rs = g_joypadButtons.find("RS");
+    if (ls != g_joypadButtons.end() && rs != g_joypadButtons.end() && ls->second >= 0 && ls->second < 32 && rs->second >= 0 &&
+        rs->second < 32 && ls->second != rs->second) {
+        SetGameTauntJoy((1u << ls->second) | (1u << rs->second));
+    }
 }
 
 std::uint16_t XInputBit(const std::string& name) {
@@ -28293,8 +28299,7 @@ void DriveSpecial(double now) {
             if (SpecialButtonLive(run, now, slot)) owned.push_back(OwnedFor(slot));
         }
     }
-    // The map editor's L3 + R3 (the game never sees them together in a match).
-    if (g->match.inMatch && mapeditor::PadCombo() != 0) owned.push_back(OwnedInput{-1, mapeditor::PadCombo(), 0});
+    // The map editor's L3 + R3 is not owned: held, it opens the editor (map_editor.cpp), and the game keeps its taunt.
     AddTestGuideInputs(owned);  // tester builds: the guide strip's LB+Y and LB+X while it names a step (test_guide.inc)
     if (run.ActiveSeat() == 0) {
         SetOwnedInputs(owned);

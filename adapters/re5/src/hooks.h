@@ -124,6 +124,10 @@ unsigned char RawXInputLeftTriggerOf(int user);
 unsigned char RawXInputRightTriggerOf(int user);
 bool XInputConnected(int user);
 void SetOwnedPadInputs(int user, const std::vector<unsigned short>& combos);
+/// The game's taunt on a DirectInput pad (both stick clicks; their button numbers in the game's config.ini [JOYPAD], one
+/// bit per number; 0 unknown): an owned combo still waiting for its other buttons lets them through when these are all
+/// down (combo_hold.h; XInput pads need nothing: their stick clicks are fixed bits).
+void SetGameTauntJoy(unsigned buttons);
 /// Split screen's CHARACTERS with both players at once (split_pick.h): player 2's pad (an XInput user; -1 none) reads as
 /// idle to the game, so the menu's own input is player 1's; the mod still reads it (RawXInputButtonsOf and the stick).
 /// Set again every menu frame: 0.3 s without it frees the pad.

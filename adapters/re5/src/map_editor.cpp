@@ -53,6 +53,10 @@ constexpr float kObjectReach = 1000.0f;       // objects listed within 10 m of t
 constexpr float kLaserObjectReach = 600.0f;   // and within 6 m of the laser (a door's record is at its hinge)
 constexpr std::size_t kObjectRows = 10;
 constexpr unsigned short kPadCombo = 0x0040 | 0x0080;  // XInput left and right stick clicks (L3 + R3)
+// Held this long they open the editor in a match: a quick click of both is the game's taunt and reaches the game (the
+// user, 2026-12-13: "can't taunt with certain characters like piers or wesker"; on 2026-12-09 Midnight Wesker's taunts
+// opened the editor seven times). Open, a press closes it.
+constexpr ULONGLONG kPadHoldMs = 600;
 constexpr double kReached = 300.0;        // a test enemy within 3 m of the player has reached him
 constexpr double kTooClose = 400.0;       // a point within 4 m of the player is not worth a test
 constexpr double kTestBase = 20.0;        // seconds a test enemy gets, plus one per 1.5 m away, up to 90
@@ -97,6 +101,8 @@ int g_testsAtOnce = 3;
 int g_travelPick = -1;     // the map list's choice (a map key)
 int g_travelRequest = -1;  // asked for, for the game tick (TakeTravelRequest)
 unsigned short g_prevPad = 0;
+ULONGLONG g_padHeldSince = 0;  // both stick clicks down since (0: not both)
+bool g_padFired = false;       // this hold opened or closed the editor already
 
 // The window's tabs; LB and RB on the pad step through them.
 enum Tab { kTabPoints, kTabMap, kTabTests, kTabObjects, kTabMaps, kTabCount };
@@ -1906,7 +1912,7 @@ void DrawWindow(rm::RunController& run, int mapKey, const std::optional<Point>& 
     ImGui::Separator();
     if (!g_status.empty()) ImGui::TextWrapped("%s", g_status.c_str());
     ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-    ImGui::TextWrapped("LB / RB: the tabs. Pad: L3 + R3 open and close, the D-pad moves, A presses, B closes. Keyboard: F8, the mouse. "
+    ImGui::TextWrapped("LB / RB: the tabs. Pad: L3 + R3 held open it, pressed close it, the D-pad moves, A presses, B closes. Keyboard: F8, the mouse. "
                        "The laser is the middle of the screen when the editor opened: aim, then open it. Changes are saved to "
                        "map_edits.json at once and the arena's waves use them at once.");
     ImGui::PopStyleColor();
@@ -2081,13 +2087,12 @@ void Load(const std::filesystem::path& dataDir, rm::RunController& run) {
 void SetEnabled(bool on) {
     g_enabled = on;
     overlay::SetEditorKey(on ? VK_F8 : 0);
-    if (on) RM_LOGI("map editor: on (F8 or L3 + R3 in an arena)");
+    if (on) RM_LOGI("map editor: on (F8, or L3 + R3 held for %.1f s in an arena)", kPadHoldMs / 1000.0);
 }
 
 bool Enabled() { return g_enabled.load(); }
 int Serial() { return g_serial.load(); }
 bool Open() { return g_open && overlay::IsFocused(); }
-unsigned short PadCombo() { return g_enabled.load() ? kPadCombo : 0; }
 
 int TakeTravelRequest() { return std::exchange(g_travelRequest, -1); }
 
@@ -2133,9 +2138,25 @@ void Draw(const Frame& frame) {
 
 void Tick(const Frame& frame) {
     if (!g_enabled.load()) return;
-    // L3 + R3 on player 1's pad (owned while in a match: the game does not see them together).
+    // L3 + R3 on player 1's pad in a match: held kPadHoldMs they open the editor, open a press closes it. The game sees
+    // them as well (its taunt).
     const unsigned short pad = RawXInputButtons();
-    if ((pad & kPadCombo) == kPadCombo && (g_prevPad & kPadCombo) != kPadCombo && frame.inMatch) overlay::PressEditorKey();
+    if ((pad & kPadCombo) != kPadCombo || !frame.inMatch) {
+        g_padHeldSince = 0;
+        g_padFired = false;
+    } else if (!g_padFired && Open()) {
+        if ((g_prevPad & kPadCombo) != kPadCombo) {
+            overlay::PressEditorKey();
+            g_padFired = true;
+        }
+    } else if (!g_padFired) {
+        const ULONGLONG now = GetTickCount64();
+        if (g_padHeldSince == 0) g_padHeldSince = now;
+        if (now - g_padHeldSince >= kPadHoldMs) {
+            overlay::PressEditorKey();
+            g_padFired = true;
+        }
+    }
     g_prevPad = pad;
     if (frame.inMatch && !g_open) UpdateLaser();
     // The switches belong to a run: on in one MAP EDITOR started, off once it is over.

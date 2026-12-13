@@ -35,8 +35,6 @@ void SetEnabled(bool on);
 [[nodiscard]] int Serial();
 /// The editor window is up (it then stands in for the overlay's own window).
 [[nodiscard]] bool Open();
-/// The pad combo that opens it (XInput L3 + R3; 0 while off): the mod owns it in a match.
-[[nodiscard]] unsigned short PadCombo();
 /// A map the window asked to go to now (-1: none); the game tick takes the arena there.
 [[nodiscard]] int TakeTravelRequest();
 /// The mod menu's MAP EDITOR is starting a run: the player is invulnerable in it (the window's
