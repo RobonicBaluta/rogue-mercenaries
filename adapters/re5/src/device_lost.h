@@ -21,6 +21,44 @@ namespace rmre5::devicelost {
 
 constexpr std::int32_t kOk = 0;
 constexpr std::int32_t kDeviceLost = static_cast<std::int32_t>(0x88760868u);  // D3DERR_DEVICELOST
+constexpr std::int32_t kOutOfMemory = static_cast<std::int32_t>(0x8007000Eu);       // E_OUTOFMEMORY
+constexpr std::int32_t kOutOfVideoMemory = static_cast<std::int32_t>(0x8876017Cu);  // D3DERR_OUTOFVIDEOMEMORY
+
+/// Present out of memory. A tester's game stopped with "ERR08 : Memory overrun" on a stage's first frame, twice, as
+/// Schoolgirl Sherry (Discord "Sherry crash overrun" 1581746723901014047, 2026-12-13, 0.3.8a): the driver's Present said
+/// E_OUTOFMEMORY with 2.5 GB of the 4 GB address space free (the game large-address-aware), so the graphics memory ran out,
+/// not the game's; the game's D3D result check (0x0045B3F0) ends the game with ERR08 on E_OUTOFMEMORY and
+/// D3DERR_OUTOFVIDEOMEMORY alone. Told D3DERR_DEVICELOST instead, the game takes its own way back from a lost device
+/// (0x00454F44 marks it; 0x00452E80 sees TestCooperativeLevel's D3D_OK as "reset now", releases its D3DPOOL_DEFAULT
+/// resources and resets the device), which that PC already went through about twice a session. A few in a row with no
+/// good frames between them (the reset did not help) go to the game as they always did: its ERR08.
+class PresentMemory {
+public:
+    static constexpr int kMaxInARow = 3;       // resets tried before the game hears it
+    static constexpr int kCuredFrames = 300;   // presented frames (about 5 s) after which the next failure starts a new row
+
+    /// What the game's Present returns for `hr`: the same, or kDeviceLost for an out of memory a reset may cure.
+    std::int32_t Answer(std::int32_t hr) {
+        if (hr != kOutOfMemory && hr != kOutOfVideoMemory) {
+            if (hr == kOk && goodFrames_ < kCuredFrames) ++goodFrames_;
+            return hr;
+        }
+        if (goodFrames_ >= kCuredFrames) inARow_ = 0;
+        goodFrames_ = 0;
+        ++total_;
+        if (inARow_ >= kMaxInARow) return hr;
+        ++inARow_;
+        return kDeviceLost;
+    }
+    /// The resets tried in the current row (1 to kMaxInARow), and every out of memory this session.
+    int InARow() const { return inARow_; }
+    int Total() const { return total_; }
+
+private:
+    int inARow_ = 0;
+    int goodFrames_ = kCuredFrames;
+    int total_ = 0;
+};
 
 // The game's buffer (vertex and index alike, made by 0x005ECEB0 / 0x005ECFD0): +0xC flags, +0x10 the IDirect3D*Buffer9,
 // +0x14 the locked data, +0x18 its size in bytes.

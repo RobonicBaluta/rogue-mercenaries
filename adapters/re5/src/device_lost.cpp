@@ -11,6 +11,7 @@
 #include "address_space.h"
 #include "device_lost.h"
 #include "engine.h"
+#include "gpu_memory.h"
 #include "hooks.h"
 #include "log.h"
 #include "re5_layout.h"
@@ -36,6 +37,9 @@ devicelost::SpareBlocks g_spare;
 std::atomic<unsigned> g_spareLocks{0};   // locks that went to spare memory since the device was last reset
 std::atomic<unsigned> g_losses{0};       // such losses this session
 std::atomic<bool> g_presentSaidLost{false};
+std::atomic<bool> g_resetForMemory{false};  // Present's out of memory was answered as a lost device; its Reset not seen yet
+std::atomic<bool> g_tellReset{false};       // that answer was logged: its Reset is too
+std::atomic<int> g_simulatedOutOfMemory{0};  // a developer's check (present_oom_test.flag): good Presents to count as out of memory
 
 void* SpareFor(std::uintptr_t buffer, std::size_t bytes) {
     std::lock_guard<std::mutex> lock(g_spareMutex);
@@ -124,21 +128,64 @@ bool InstallBufferLockHooks() {
     return ok;
 }
 
-void NoteDevicePresent(void* device, long hr) {
+void ArmPresentOutOfMemoryTest(int count) { g_simulatedOutOfMemory = count; }
+
+long AnswerDevicePresent(void* device, long hr) {
+    bool simulated = false;
+    if (hr == D3D_OK && !g_resetForMemory.load() && g_simulatedOutOfMemory.load() > 0) {
+        g_simulatedOutOfMemory.fetch_sub(1);
+        hr = E_OUTOFMEMORY;
+        simulated = true;
+    }
+    const bool outOfMemory = hr == E_OUTOFMEMORY || hr == D3DERR_OUTOFVIDEOMEMORY;
+    // The game's reset routine presents once itself before it releases anything (0x00452F52, its result never read): while
+    // a reset for memory is on its way, an out of memory is not counted (the card's memory is not freed yet).
+    if (outOfMemory && g_resetForMemory.load()) return hr;
+    // Present runs on the game's render thread alone; the lock is for safety's sake (a wrapper's other swap chain).
+    static std::mutex memoryMutex;
+    static devicelost::PresentMemory memory;
+    long answer = hr;
+    int inARow = 0, total = 0;
+    {
+        std::lock_guard<std::mutex> lock(memoryMutex);
+        answer = memory.Answer(hr);
+        inARow = memory.InARow();
+        total = memory.Total();
+    }
     if (FAILED(hr) && hr != D3DERR_DEVICELOST) {
         // The game ends on this (0x00454F4D: its D3D result check, ERR08 for out of memory; Discord "RE6 chris causes memory
-        // overrun crash", 2026-12-12): which error, and what was left of the 2 GB (address_space.h). Three times a game.
+        // overrun crash", 2026-12-12, and "Sherry crash overrun", 2026-12-13): which error, what was left of the game's
+        // addresses (address_space.h), the card's and the PC's memory (gpu_memory.h). Five times a game.
         static std::atomic<int> said{0};
-        if (said.fetch_add(1) < 3) {
-            const char* name = hr == E_OUTOFMEMORY ? "E_OUTOFMEMORY" : hr == D3DERR_OUTOFVIDEOMEMORY ? "D3DERR_OUTOFVIDEOMEMORY" : "another error";
+        const char* name = hr == E_OUTOFMEMORY ? "E_OUTOFMEMORY" : hr == D3DERR_OUTOFVIDEOMEMORY ? "D3DERR_OUTOFVIDEOMEMORY" : "another error";
+        const char* why = simulated ? " (simulated: present_oom_test.flag)" : "";
+        if (said.fetch_add(1) < 5) {
             try {
-                RM_LOGE("render: Present failed: %s (0x%08lX); memory: %s", name, static_cast<unsigned long>(hr), addrspace::Now().c_str());
+                RM_LOGE("render: Present failed: %s (0x%08lX)%s; memory: %s; %s", name, static_cast<unsigned long>(hr), why,
+                        addrspace::Now().c_str(), gpumem::Now().c_str());
             } catch (...) {  // no memory left even for the line: nothing may leave the game's Present
             }
         }
-        return;
+        // Ten rows' worth in full, then every 50th (one each 300 good frames at most: a slow trickle, still bounded).
+        const bool tell = total <= 10 * devicelost::PresentMemory::kMaxInARow || total % 50 == 0;
+        if (answer == D3DERR_DEVICELOST) {
+            // The game's own way back from a lost device: it releases its D3DPOOL_DEFAULT resources and resets
+            // (devicelost::PresentMemory). The managed textures' copies on the card go first, now: put back as they are drawn.
+            const HRESULT evicted = device ? static_cast<IDirect3DDevice9*>(device)->EvictManagedResources() : E_POINTER;
+            g_resetForMemory = true;
+            g_tellReset = tell;
+            if (tell) {
+                RM_LOGW("render: Present ran out of memory (%s%s), try %d of %d in a row (%d this session): the game resets its "
+                        "device as for a lost one (managed resources evicted: 0x%08lX)",
+                        name, why, inARow, devicelost::PresentMemory::kMaxInARow, total, static_cast<unsigned long>(evicted));
+            }
+        } else if (outOfMemory && tell) {
+            RM_LOGE("render: Present ran out of memory %d times in a row, resets did not help: the game's own error (ERR08)",
+                    inARow + 1);
+        }
+        return answer;
     }
-    if (hr != D3DERR_DEVICELOST || g_presentSaidLost.exchange(true)) return;
+    if (hr != D3DERR_DEVICELOST || g_presentSaidLost.exchange(true)) return answer;
     const char* front = "unknown";
     D3DDEVICE_CREATION_PARAMETERS params{};
     if (device && SUCCEEDED(static_cast<IDirect3DDevice9*>(device)->GetCreationParameters(&params)) && params.hFocusWindow) {
@@ -146,9 +193,14 @@ void NoteDevicePresent(void* device, long hr) {
     }
     RM_LOGI("render: Present says the device is lost (game window in front: %s; %u buffer locks went to spare memory before it)",
             front, g_spareLocks.load());
+    return answer;
 }
 
 void NoteDeviceReset(long hr) {
+    if (g_resetForMemory.exchange(false) && g_tellReset.load()) {
+        RM_LOGI("render: the device reset after Present ran out of memory: 0x%08lX%s", static_cast<unsigned long>(hr),
+                SUCCEEDED(hr) ? " (back)" : " (the game's own error follows)");
+    }
     if (FAILED(hr)) return;
     g_presentSaidLost = false;
     const unsigned spare = g_spareLocks.exchange(0);

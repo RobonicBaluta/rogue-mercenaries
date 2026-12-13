@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "address_space.h"
+#include "gpu_memory.h"
 #include "engine.h"
 #include "file_redirect.h"
 #include "hooks.h"
@@ -353,8 +354,9 @@ void __cdecl FatalDetour(void* context, const char* format, ...) {
             RM_LOGE("game fatal error: \"inflate: ??? : -2\" is most likely a file unpacked into no memory: the game's resource "
                     "heap without room for it (its largest free block above); the files below are checked all the same");
         }
-        // ERR08 is the game's out of memory (address_space.h): what was left of its address space.
-        RM_LOGE("game fatal error: memory: %s", addrspace::Now().c_str());
+        // ERR08 is the game's out of memory (address_space.h): what was left of its address space, and of the card's and
+        // the PC's (gpu_memory.h; ERR08 with the address space half free, Discord "Sherry crash overrun", 2026-12-13).
+        RM_LOGE("game fatal error: memory: %s; %s", addrspace::Now().c_str(), gpumem::Now().c_str());
         LogRecentArchives(std::strncmp(text, "inflate", 7) == 0);
     } catch (...) {
     }

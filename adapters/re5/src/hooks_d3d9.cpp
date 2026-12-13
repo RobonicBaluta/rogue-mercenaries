@@ -69,8 +69,7 @@ HRESULT STDMETHODCALLTYPE PresentDetour(IDirect3DDevice9* device, const RECT* sr
         t_inPresent = false;
     }
     const HRESULT hr = g_origPresent(device, src, dst, window, dirty);
-    NoteDevicePresent(device, hr);
-    return hr;
+    return AnswerDevicePresent(device, hr);
 }
 
 HRESULT STDMETHODCALLTYPE SwapPresentDetour(IDirect3DSwapChain9* chain, const RECT* src, const RECT* dst, HWND window,

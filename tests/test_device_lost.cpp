@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "../adapters/re5/src/device_lost.h"
+#include "../adapters/re5/src/shot_guard.h"
 
 using namespace rmre5::devicelost;
 
@@ -85,4 +86,102 @@ TEST_CASE("spare memory: with every slot taken the rest share one block", "[rend
     // A buffer that has a slot keeps its own.
     CHECK(spare.For(0x10000000, 64) == own.front());
     CHECK(spare.For(0x10000000 + (SpareBlocks::kSlots - 1) * 0x40, 64) == own.back());
+}
+
+// Present out of memory (Discord "Sherry crash overrun", 2026-12-13: ERR08 twice on a stage's first frame, Present said
+// E_OUTOFMEMORY with half the address space free): the game hears a lost device and resets, a few times in a row at most.
+TEST_CASE("Present's out of memory is a lost device to the game, three times in a row at most", "[render]") {
+    PresentMemory memory;
+    // Anything else is as it was.
+    CHECK(memory.Answer(kOk) == kOk);
+    CHECK(memory.Answer(kDeviceLost) == kDeviceLost);
+    for (std::uint32_t hr : {0x88760869u /* D3DERR_DEVICENOTRESET */, 0x8876086Cu /* D3DERR_INVALIDCALL */,
+                             0x88760827u /* D3DERR_DRIVERINTERNALERROR */, 0x887A0005u /* DXGI_ERROR_DEVICE_REMOVED */}) {
+        INFO(hr);
+        CHECK(memory.Answer(static_cast<std::int32_t>(hr)) == static_cast<std::int32_t>(hr));
+    }
+    CHECK(memory.Total() == 0);
+    // Both out-of-memory codes the game's check ends on (0x0045B3F0: ERR08).
+    CHECK(memory.Answer(kOutOfMemory) == kDeviceLost);
+    CHECK(memory.InARow() == 1);
+    CHECK(memory.Answer(kOk) == kOk);  // a few good frames are not a cure
+    CHECK(memory.Answer(kOutOfVideoMemory) == kDeviceLost);
+    CHECK(memory.Answer(kOutOfMemory) == kDeviceLost);
+    CHECK(memory.InARow() == PresentMemory::kMaxInARow);
+    // The resets did not help: the game's own error, as before; and again for every one after it.
+    CHECK(memory.Answer(kOutOfMemory) == kOutOfMemory);
+    CHECK(memory.Answer(kOutOfVideoMemory) == kOutOfVideoMemory);
+    CHECK(memory.Total() == 5);
+}
+
+TEST_CASE("Present's out of memory: a cure (enough good frames) starts a new row", "[render]") {
+    PresentMemory memory;
+    for (int row = 0; row < 4; ++row) {
+        INFO(row);
+        for (int i = 0; i < PresentMemory::kMaxInARow; ++i) CHECK(memory.Answer(kOutOfMemory) == kDeviceLost);
+        for (int i = 0; i < PresentMemory::kCuredFrames; ++i) memory.Answer(kOk);
+    }
+    CHECK(memory.Total() == 4 * PresentMemory::kMaxInARow);
+    // One frame short of a cure: the row goes on.
+    PresentMemory shortOfIt;
+    for (int i = 0; i < PresentMemory::kMaxInARow; ++i) CHECK(shortOfIt.Answer(kOutOfMemory) == kDeviceLost);
+    for (int i = 0; i < PresentMemory::kCuredFrames - 1; ++i) shortOfIt.Answer(kOk);
+    CHECK(shortOfIt.Answer(kOutOfMemory) == kOutOfMemory);
+    // Lost frames between are no cure either (the game is resetting).
+    PresentMemory resetting;
+    for (int i = 0; i < PresentMemory::kMaxInARow; ++i) CHECK(resetting.Answer(kOutOfMemory) == kDeviceLost);
+    for (int i = 0; i < PresentMemory::kCuredFrames * 2; ++i) resetting.Answer(kDeviceLost);
+    CHECK(resetting.Answer(kOutOfMemory) == kOutOfMemory);
+}
+
+// The shot pass's hook (adapters/re5/src/shot_guard.h): a tester's crash at 0x007787F8 read a sold gun's vtable as
+// FC069F81 (Discord "Sherry crash overrun", 2026-12-13), the Deck's as 1.0f and once at 0x00778831 (2026-12-05).
+TEST_CASE("an object looks alive only with a vtable in the game's data and code at the slot the pass calls", "[physics]") {
+    using rmre5::shotguard::LooksLikeObject;
+    constexpr std::uintptr_t kPhysicsVtable = 0x00F59B90;  // sBioHavok's: a real vtable in the game's data
+    constexpr std::uintptr_t kCode = 0x00778700;           // a function in the game's code
+    CHECK(LooksLikeObject(kPhysicsVtable, kCode));
+    CHECK_FALSE(LooksLikeObject(0xFC069F81u, kCode));  // the tester's freed gun
+    CHECK_FALSE(LooksLikeObject(0x3F800000u, kCode));  // the Deck's: 1.0f
+    CHECK_FALSE(LooksLikeObject(0, 0));                // freed and zeroed
+    CHECK_FALSE(LooksLikeObject(kPhysicsVtable + 2, kCode));  // not aligned
+    CHECK_FALSE(LooksLikeObject(kCode, kCode));               // a vtable in code is not one
+    CHECK_FALSE(LooksLikeObject(kPhysicsVtable, 0x3F800000u));  // the slot is not code
+    CHECK_FALSE(LooksLikeObject(kPhysicsVtable, kPhysicsVtable));
+}
+
+TEST_CASE("a shot the pass would fault on: its entry, its gun, the cast to uWeapon, the gun's owner", "[physics]") {
+    using namespace rmre5::shotguard;
+    constexpr std::uintptr_t kVtable = 0x00F59B90;
+    constexpr std::uintptr_t kCode = 0x00778700;
+    ShotRead live;
+    live.gun = 0x0BFDCE20;
+    live.vtable = kVtable;
+    live.slot = kCode;
+    live.weapon = true;
+    CHECK(CheckShot(live) == ShotFault::None);  // a gun with no owner: the pass goes on without one
+
+    ShotRead noGun;
+    CHECK(CheckShot(noGun) == ShotFault::None);  // the pass skips a shot with no gun
+    ShotRead badEntry;
+    badEntry.entry = false;
+    CHECK(CheckShot(badEntry) == ShotFault::Entry);
+
+    ShotRead freed = live;
+    freed.vtable = 0xFC069F81u;  // 0x007787F8
+    CHECK(CheckShot(freed) == ShotFault::Gun);
+
+    ShotRead destroyed = live;
+    destroyed.weapon = false;  // a base class's vtable left by the destructors: 0x00778831
+    CHECK(CheckShot(destroyed) == ShotFault::NotWeapon);
+
+    ShotRead owned = live;
+    owned.owner = 0x0A000000;
+    owned.ownerVtable = kVtable;
+    owned.ownerSlot = kCode;
+    CHECK(CheckShot(owned) == ShotFault::None);
+    owned.ownerVtable = 0x3F800000u;  // the owner freed while its shot waited: 0x0077883D
+    CHECK(CheckShot(owned) == ShotFault::Owner);
+    owned.ownerVtable = 0;  // the owner could not be read (ReadShot's fallback of 1)
+    CHECK(CheckShot(owned) == ShotFault::Owner);
 }

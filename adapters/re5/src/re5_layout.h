@@ -38,6 +38,7 @@ constexpr std::uintptr_t kFnNetworkRequestJoin = 0x00797200;      // selected ze
 constexpr std::uintptr_t kDtiUCharacter = 0x011EA088;
 constexpr std::uintptr_t kDtiUPlayer = 0x012031D8;
 constexpr std::uintptr_t kDtiUEnemy = 0x011F4F4C;
+constexpr std::uintptr_t kDtiUWeapon = 0x01203A84;  // every gun (140 classes, each with a mov eax,dti;ret GetDTI)
 
 // Functions (all __thiscall).
 constexpr std::uintptr_t kFnEnemyOnHit = 0x009E0840;      // void uEnemy::OnHit(cHit*)

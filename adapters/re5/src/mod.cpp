@@ -36,6 +36,7 @@
 #include <nlohmann/json.hpp>
 
 #include "address_space.h"
+#include "gpu_memory.h"
 #include "dev_audio.h"
 #include "engine.h"
 #include "effects_pack.h"
@@ -637,8 +638,21 @@ void ObserveMatch(double now) {
         RM_LOGI("match %s (mode=%d merc_mode=%d stage=%d timer=%.1f local=%s)",
                 m.inMatch ? "detected" : "ended", m.mode, m.mercMode, m.stage, m.timer, m.localClass.c_str());
         if (m.inMatch) {
-            // How close the stage came to the game's 2 GB (address_space.h; an ERR08 on a stage's first frame, 2026-12-12).
-            RM_LOGI("memory: %s", addrspace::Now().c_str());
+            // How close the stage came to the game's 2 GB (address_space.h; an ERR08 on a stage's first frame, 2026-12-12), and to
+            // the card's memory (gpu_memory.h; an ERR08 with the address space half free, 2026-12-13).
+            RM_LOGI("memory: %s; %s", addrspace::Now().c_str(), gpumem::Now().c_str());
+            // A developer's check of Present's out of memory and the game's reset (device_lost.cpp; TESTING.md): the file
+            // present_oom_test.flag in the data folder, empty or how many failures in a row (1 to 9).
+            std::error_code flagError;
+            const std::filesystem::path oomFlag = g->paths.dataDir / L"present_oom_test.flag";
+            if (std::filesystem::exists(oomFlag, flagError)) {
+                int count = 1;
+                std::ifstream in(oomFlag);
+                if (!(in >> count)) count = 1;
+                count = std::clamp(count, 1, 9);
+                ArmPresentOutOfMemoryTest(count);
+                RM_LOGW("render: present_oom_test.flag: the next %d good Present(s) count as out of memory (a developer's check)", count);
+            }
             ++g->matchGeneration;
             ClearMercMatchEnd();  // never inherit an end request from a previous match
             g->arenaEndRequested = false;

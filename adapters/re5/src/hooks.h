@@ -291,9 +291,16 @@ bool InstallD3d9Hooks(bool gameDeviceOnly = false);
 /// device_lost.cpp: the renderer's dynamic buffer locks (0x005ECE00, 0x005ED080) as the game's, but a device lost at the
 /// lock hands the frame spare memory instead of the game's fatal error (device_lost.h). Queued with the other hooks.
 bool InstallBufferLockHooks();
-/// The game's Present result and Reset result, for device_lost.cpp's log (`device` an IDirect3DDevice9*).
-void NoteDevicePresent(void* device, long hr);
+/// The game's Present result as the game hears it (`device` an IDirect3DDevice9*): the same, but an out of memory a
+/// device reset may cure as D3DERR_DEVICELOST (device_lost.h, PresentMemory); logged. The Reset result, for the log.
+long AnswerDevicePresent(void* device, long hr);
 void NoteDeviceReset(long hr);
+/// A developer's check of that way back (present_oom_test.flag in the data folder, read at each match start): the next
+/// `count` good Presents count as out of memory.
+void ArmPresentOutOfMemoryTest(int count);
+/// The physics system's shot pass (re5::addr::kFnPhysicsShotPass) skips a frame's shots when one names a gun that is gone
+/// (shot_guard.h). Queued with the other hooks.
+bool InstallShotPassGuard();
 void RecordDirectInputCreate(const void* riid);
 
 }  // namespace rmre5

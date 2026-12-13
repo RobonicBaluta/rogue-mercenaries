@@ -11,6 +11,7 @@
 #include "map_capture.h"
 #include "engine.h"
 #include "file_redirect.h"
+#include "gpu_memory.h"
 #include "area_cameras.h"
 #include "stage_fixes.h"
 #include "hooks.h"
@@ -136,9 +137,11 @@ DWORD StartMod() {
     } else if (!InstallD3d9Hooks(std::filesystem::exists(paths.dataDir / L"d3d9_game_device.flag"))) {
         RM_LOGE("d3d9 hooks failed: no overlay");
     }
+    gpumem::Init();  // the card and its memory, for the logs (gpu_memory.h)
     if (engine::Caps().buildIdentity) {
         InstallFatalErrorHook();
         InstallBufferLockHooks();
+        InstallShotPassGuard();  // a shot whose gun is gone (shot_guard.h)
         engine::ApplyCodeFixes();
         hudnames::InstallTabHook();  // each inventory tab its own player's name (hud_names.h)
     }
