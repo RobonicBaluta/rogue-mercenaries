@@ -288,16 +288,50 @@ TEST_CASE("The shipped credits.json reads: its maker, who gave permission, the l
     // And Sounds's Angeltitilxyz".
     // Then, 2026-12-04: "we got the blessing from Nutelcio and Knabsi"; "we only ship the weapon mods ... he meant only
     // gun" (Knabsi's M1911, not his Krauser costume).
-    REQUIRE(file.withPermission.size() == 4);
-    CHECK(file.withPermission[0].name == "Cond3mned24");
-    CHECK(file.withPermission[0].url == "https://www.nexusmods.com/residentevil5goldedition/mods/772");
-    CHECK(file.withPermission[1].name == "Angeltitilxyz");
-    CHECK(file.withPermission[1].url == "https://www.nexusmods.com/residentevil5goldedition/mods/572");
-    CHECK(file.withPermission[2].name == "Nutelcio");
-    CHECK(file.withPermission[2].url == "https://www.nexusmods.com/residentevil5goldedition/mods/770");
-    CHECK(file.withPermission[3].name == "Knabsi");
-    CHECK(file.withPermission[3].url == "https://www.nexusmods.com/residentevil5goldedition/mods/109");
+    // Then, 2026-12-13 (the desk's ask-gun-makers, after the drafts went out): "sent them, the weapon pack makers are in":
+    // kreed (196), doguin23 (1206), Sumintomoto (320) and 772's co-makers verdugo7 and Izacky. 772's three makers sit
+    // together; a line each, as the menu shows a maker a row.
+    const std::string page = "https://www.nexusmods.com/residentevil5goldedition/mods/";
+    const std::vector<std::pair<std::string, std::string>> yes = {
+        {"Cond3mned24", "772"}, {"verdugo7", "772"}, {"Izacky", "772"}, {"Angeltitilxyz", "572"}, {"Nutelcio", "770"},
+        {"Knabsi", "109"},      {"kreed", "196"},    {"doguin23", "1206"}, {"Sumintomoto", "320"},
+    };
+    REQUIRE(file.withPermission.size() == yes.size());
+    for (std::size_t i = 0; i < yes.size(); ++i) {
+        INFO(yes[i].first);
+        CHECK(file.withPermission[i].name == yes[i].first);
+        CHECK(file.withPermission[i].url == page + yes[i].second);
+        CHECK_FALSE(file.withPermission[i].what.empty());  // the pack, in the row's help
+    }
     for (const auto& l : file.withPermission) CHECK(metamenus::AllowedCreditsPage(l.url));  // a press opens each
+    // Gun packs only (the user, 2026-12-04: "we only ship the weapon mods ... I don't want to include models yet"): each line
+    // is a page the named guns come from (weapons.json), or Nutelcio's Custom Weapons Pack (770, no named gun yet), and
+    // never a costume's page (Knabsi's Krauser among them).
+    const auto content = Shipped();  // held: a range over Shipped()->characters() would outlive the content
+    std::set<std::string> costumePages, gunPages = {page + "770"};
+    for (const auto& c : content->characters()) {
+        for (const auto& s : c.skins) {
+            if (s.mod) costumePages.insert(s.mod->url);
+        }
+    }
+    for (const auto& n : content->named_weapons()) {
+        if (n.mod && !n.custom) gunPages.insert(n.mod->url);
+    }
+    CHECK(costumePages.count(page + "112") == 1);
+    for (const auto& l : file.withPermission) {
+        INFO(l.name);
+        CHECK(costumePages.count(l.url) == 0);
+        CHECK(gunPages.count(l.url) == 1);
+    }
+    // The CREDITS screen: the makers, then the nine, THEIR WORK INSIDE, in the file's order.
+    REQUIRE(rows.size() >= file.madeBy.size() + yes.size());
+    for (std::size_t i = 0; i < yes.size(); ++i) {
+        const auto& row = rows[file.madeBy.size() + i];
+        INFO(yes[i].first);
+        CHECK(row.label == metamenus::Caps(yes[i].first));
+        CHECK(row.detail == "THEIR WORK INSIDE");
+        CHECK(metamenus::PageOf(row.key) == page + yes[i].second);
+    }
     std::set<std::string> what;
     for (const auto& l : file.thanks) what.insert(l.what);
     CHECK(what.count("MinHook") == 1);
