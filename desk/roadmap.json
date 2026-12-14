@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-14T12:59:14+01:00",
+ "updated": "2026-12-14T14:49:06+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -10010,6 +10010,82 @@
    ],
    "commits": [
     "b38f250"
+   ]
+  },
+  {
+   "id": "suggestions-on-the-desk",
+   "title": "Suggestions on the desk",
+   "ask": "also suggestions menu on rogue desk to plan and work on user suggestions",
+   "source": "You, 2026-12-14: \"also suggestions menu on rogue desk to plan and work on user suggestions\"",
+   "area": "tools",
+   "priority": "now",
+   "rank": 22,
+   "stage": "testing",
+   "created": "2026-12-14T14:32:41+01:00",
+   "updated": "2026-12-14T14:49:06+01:00",
+   "history": [
+    {
+     "at": "2026-12-14T14:32:41+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-14T14:32:44+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "The Suggestions tab: Discord's #suggestions forum on the desk, triage, Claude's takes, added by hand"
+    },
+    {
+     "at": "2026-12-14T14:49:06+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "A Suggestions tab on Rogue Desk: the Discord #suggestions forum's posts (votes, tags, replies, pictures) to triage: Plan it onto the board, Link to a card, Not planned, Tell the player it's done, Reply; Claude's take on one or on every new one; ones heard elsewhere added by hand. Discord is written only through the form's boxes (ticked at first). Needs the desk's restart."
+    }
+   ],
+   "progress": "A Suggestions tab on Rogue Desk: the Discord #suggestions forum's posts (votes, tags, replies, pictures) to triage: Plan it onto the board, Link to a card, Not planned, Tell the player it's done, Reply; Claude's take on one or on every new one; ones heard elsewhere added by hand. Discord is written only through the form's boxes (ticked at first). Needs the desk's restart.",
+   "waiting": "",
+   "checks": [
+    {
+     "text": "After the desk's restart, reload: a Suggestions tab after Bugs (on the phone: Ideas), its number = new ones + ones to tell; the list shows the forum's posts with their 👍 counts, tags and replies; Inbox / Planned / To tell / Answered / All and the sort (votes, new, activity) work, the search finds a word",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Nothing picked: the overview says Needs you (or Nothing needs you) and lists the most wanted",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Plan it on one with the three Discord boxes unticked: a card appears in Asked on the Roadmap with the player's words, its drawer shows From a player's suggestion; Discord unchanged; the suggestion moves to Planned",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "On another, Plan it (or Not planned) with the boxes ticked: the Discord post gets the tag (Planned / Not planned), the message in its thread and the ping",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Tell on a planned one: a version box; it goes to Answered, the Discord tag Done replaces Planned, the message in the thread if ticked; Reopen brings one back to the Inbox",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Claude: take on N new ▸ starts one desk chat that builds nothing; each suggestion then shows Claude's take with a verdict and a button that does it; Claude's take ▸ on one asks about that one only",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "＋ Add one (from Nexus, Steam...): it joins the list with its source chip and no Discord buttons; Remove takes it away",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "The bell has a Suggestions filter; on the phone a suggestion opens full screen and Back returns to the list",
+     "result": "",
+     "note": ""
+    }
    ]
   }
  ],
