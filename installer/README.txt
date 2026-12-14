@@ -1159,6 +1159,13 @@ ONLINE LEADERBOARDS
       LEADERBOARDS, the same length on every row, with STEAM (when linked) and YOU on
       it; a title under a short name keeps clear of them. A run's card and the
       WARDROBE's ON THE BOARDS preview show it the same way.
+    - New in 0.3.9a: Battle Suit Jill's Twin Fury hurts bosses: each move's bullets take
+      the boss's health while they hit it, up to a share per use (the Spin a fifth, the
+      Sweep and the Stream a twelfth, the Slide a sixteenth). The Slide goes straight on
+      where you were running or reloading, no longer turned by the stick.
+    - New in 0.3.9a: the Majini in Kijuju's town clothes (Public Assembly, The Bridge
+      and the other Town maps) spawn whole and fight like the others: none without legs,
+      standing in a T-pose.
     - New in 0.3.6b: Ammo Belt really makes every ammo stack half again as high: handgun
       75, machine gun 225, shotgun and rifle 45, magnum and grenade rounds 18. It aimed
       below the game's own stacks and changed nothing; the other perks and skins that
