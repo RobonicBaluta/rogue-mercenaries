@@ -1107,6 +1107,47 @@ ONLINE LEADERBOARDS
       costume's own melee (Claire, Piers's Custom Melee) whoever player 1 plays, and a
       "?" choice that gives a pick (the bench's free refine, a gun for a First Aid
       Spray) shows each player the pick instead of a map whose stage never loaded.
+    - New in 0.3.8e: Battle Suit Jill's Twin Fury is four moves, each with its own
+      button, charge and ring at the bottom left. The Spin (LB+RB, Q) fills a pip every
+      5 kills; at four she turns a full circle firing all around. The Sweep (LB+R3, X)
+      comes every 20 s, each kill 1 s sooner. The Slide (LB+L3, C) holds two charges,
+      each back 12 s after it, full again every arena. The Stream (LB+A, 1) fires
+      straight ahead for two of the Spin's pips. The bullets leave her two SMGs' barrels
+      and hit where they point, the enemies they hit reel, the stick turns her, hits
+      still hurt but nothing stops a move or holds her in a grab, and her own gun comes
+      back loaded. Online the moves still hit as before, without the bullets.
+    - New in 0.3.8e: four new run-only perks from MrPatriot's ideas, given at "?" stops:
+      Lazy Killer (kills up to 6 s apart keep your chain), The Merchant (selling pays
+      three quarters of the shop's price instead of half, in the ITEM BOX too), Dog
+      Whisperer (half again the damage on dogs, Bui Kichwa and Kipepeo) and Unionized
+      (half again the damage on bosses and champions). Online only Dog Whisperer and
+      Unionized come up.
+    - New in 0.3.8e: the daily run's countdown. The main menu's DAILY row says ENDS IN
+      8H 54M (NEXT IN once you've played today's) and NEW until you open it that day;
+      the DAILY screen shows it too, with a TOMORROW row (tomorrow's character and
+      length) once you've played, and a daily run's end says when the next one comes.
+    - New in 0.3.8e: your health in the run's shop: HEALTH, a bar and the percent at the
+      top of every tab. The heal's square says YOU 62% and its panel what it gives and
+      what is lost past full; at full health the heal can't be bought. A "?" choice that
+      heals or hurts shows the bar and how much. In split screen and online each player
+      sees their own.
+    - New in 0.3.8e: the chest card: what a chest gives shows as a card at the top
+      middle (the gun's picture in its rarity's colour, the item, a refine, the Naira,
+      the keys left) with the menus' click. A chest with no key shows LOCKED, and a key
+      found, a melee kill's stat gain and a supply crate's rounds show as cards too.
+    - New in 0.3.8e: dogs and the big ones (chainsaw and Gatling Majini, big Majini,
+      Executioners, break-ins, a route's champion) come only from where they can walk to
+      you, never from outside the walls where Majini climb in, and a dog stuck behind a
+      fence for 10 s is brought in. A Bui Kichwa killed mid-leap no longer staggers you.
+      The WARDROBE's BACKGROUNDS list your BANNERS before the PLATES (NO BANNER YET with
+      none), and the SHOP's strip says BANNER while you wear one.
+    - New in 0.3.8e: the achievement looks you wear in the WARDROBE (title, banner,
+      badge, emblem, colour) show on your rows of the LEADERBOARDS, over the season item
+      in the same slot.
+    - New in 0.3.8e: fixes from your reports. With the 4GB Patch or on the Steam Deck
+      the game's memory for loaded files really grows to 360 MB (it stayed 210 MB):
+      Midnight Wesker with the Uroboros Virus no longer closes the game as Drilling
+      Facilities or Last Platform loads, and a run saved there carries on.
     - New in 0.3.6b: Ammo Belt really makes every ammo stack half again as high: handgun
       75, machine gun 225, shotgun and rifle 45, magnum and grenade rounds 18. It aimed
       below the game's own stacks and changed nothing; the other perks and skins that
