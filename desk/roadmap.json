@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-14T20:14:06+01:00",
+ "updated": "2026-12-14T20:34:35+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -614,8 +614,8 @@
    "rank": 4,
    "stage": "testing",
    "created": "2026-11-29T12:00:00+01:00",
-   "updated": "2026-12-14T18:21:02+01:00",
-   "progress": "In 0.3.8e",
+   "updated": "2026-12-14T20:29:26+01:00",
+   "progress": "In 0.3.9",
    "waiting": "",
    "workshop": {
     "url": "https://claude.ai/artifact/B4Bra23UaSJ3DWyLrbqQcx",
@@ -727,6 +727,13 @@
      "stage": "testing",
      "text": "In 0.3.8e",
      "version": "0.3.8e"
+    },
+    {
+     "at": "2026-12-14T20:29:26+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.9",
+     "version": "0.3.9"
     }
    ],
    "checks": [
@@ -761,7 +768,7 @@
      "note": ""
     }
    ],
-   "version": "0.3.8e"
+   "version": "0.3.9"
   },
   {
    "id": "online-campaign",
@@ -966,8 +973,8 @@
    "rank": 8,
    "stage": "testing",
    "created": "2026-11-28T12:00:00+01:00",
-   "updated": "2026-12-14T18:21:00+01:00",
-   "progress": "In 0.3.8e",
+   "updated": "2026-12-14T20:29:28+01:00",
+   "progress": "In 0.3.9",
    "waiting": "",
    "commits": [
     "25cbaff",
@@ -1073,6 +1080,13 @@
      "stage": "testing",
      "text": "In 0.3.8e",
      "version": "0.3.8e"
+    },
+    {
+     "at": "2026-12-14T20:29:28+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.9",
+     "version": "0.3.9"
     }
    ],
    "checks": [
@@ -1082,7 +1096,7 @@
      "note": ""
     }
    ],
-   "version": "0.3.8e"
+   "version": "0.3.9"
   },
   {
    "id": "online-more-enemies",
@@ -1094,8 +1108,8 @@
    "rank": 9,
    "stage": "testing",
    "created": "2026-11-29T12:00:00+01:00",
-   "updated": "2026-12-14T18:20:59+01:00",
-   "progress": "In 0.3.8e",
+   "updated": "2026-12-14T20:29:29+01:00",
+   "progress": "In 0.3.9",
    "waiting": "",
    "workshop": {
     "url": "https://claude.ai/artifact/B4Bra23UaSJ3DWyLrbqQcx",
@@ -1160,6 +1174,13 @@
      "stage": "testing",
      "text": "In 0.3.8e",
      "version": "0.3.8e"
+    },
+    {
+     "at": "2026-12-14T20:29:29+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.9",
+     "version": "0.3.9"
     }
    ],
    "checks": [
@@ -1187,7 +1208,7 @@
    "commits": [
     "06ab648"
    ],
-   "version": "0.3.8e"
+   "version": "0.3.9"
   },
   {
    "id": "online-no-test-label",
@@ -1379,7 +1400,7 @@
    "rank": 7,
    "stage": "testing",
    "created": "2026-12-02T12:00:00+01:00",
-   "updated": "2026-12-14T18:21:00+01:00",
+   "updated": "2026-12-14T20:29:28+01:00",
    "workshop": {
     "url": "https://claude.ai/artifact/Xf7ddhdPEiwuCa2xGVWn8T",
     "title": "Run Events Workshop"
@@ -1439,9 +1460,16 @@
      "stage": "testing",
      "text": "In 0.3.8e",
      "version": "0.3.8e"
+    },
+    {
+     "at": "2026-12-14T20:29:28+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.9",
+     "version": "0.3.9"
     }
    ],
-   "progress": "In 0.3.8e",
+   "progress": "In 0.3.9",
    "checks": [
     {
      "text": "The run map shows the same \"?\" stops on both screens, never on the first layer or a boss's",
@@ -1473,7 +1501,7 @@
     "37fae70"
    ],
    "waiting": "",
-   "version": "0.3.8e"
+   "version": "0.3.9"
   },
   {
    "id": "bonus-time-campaign",
@@ -1699,7 +1727,7 @@
    "rank": 16,
    "stage": "testing",
    "created": "2026-12-01T12:00:00+01:00",
-   "updated": "2026-12-14T18:21:03+01:00",
+   "updated": "2026-12-14T20:29:25+01:00",
    "waiting": "",
    "workshop": {
     "url": "https://claude.ai/artifact/E3PKbadk968KGea3f5c5L1",
@@ -1750,9 +1778,16 @@
      "stage": "testing",
      "text": "In 0.3.8e",
      "version": "0.3.8e"
+    },
+    {
+     "at": "2026-12-14T20:29:25+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.9",
+     "version": "0.3.9"
     }
    ],
-   "progress": "In 0.3.8e",
+   "progress": "In 0.3.9",
    "checks": [
     {
      "text": "Rogue menu > CREDITS: after the MADE BY rows, nine rows read THEIR WORK INSIDE: COND3MNED24, VERDUGO7, IZACKY, ANGELTITILXYZ, NUTELCIO, KNABSI, KREED, DOGUIN23, SUMINTOMOTO; no costume maker among them",
@@ -1768,7 +1803,7 @@
    "commits": [
     "d2ac8b9"
    ],
-   "version": "0.3.8e"
+   "version": "0.3.9"
   },
   {
    "id": "costume-mods-inside",
@@ -1955,7 +1990,7 @@
    "rank": 5,
    "stage": "testing",
    "created": "2026-11-24T12:00:00+01:00",
-   "updated": "2026-12-14T18:21:01+01:00",
+   "updated": "2026-12-14T20:29:27+01:00",
    "waiting": "",
    "history": [
     {
@@ -2015,9 +2050,16 @@
      "stage": "testing",
      "text": "In 0.3.8e",
      "version": "0.3.8e"
+    },
+    {
+     "at": "2026-12-14T20:29:27+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.9",
+     "version": "0.3.9"
     }
    ],
-   "progress": "In 0.3.8e",
+   "progress": "In 0.3.9",
    "checks": [
     {
      "text": "Open re5-tools\\animation\\Animation lmt List (Wayback)\\page 1 (Wayback 2014-06-27).html in your browser: the thread's first page shows, starting with Wesker's list (1 - Panther Fang). It looks plain offline; the text is all there.",
@@ -2028,7 +2070,7 @@
    "commits": [
     "ba59ee0"
    ],
-   "version": "0.3.8e"
+   "version": "0.3.9"
   },
   {
    "id": "style-missions",
@@ -3018,7 +3060,7 @@
    "rank": 14,
    "stage": "testing",
    "created": "2026-12-07T16:04:40+01:00",
-   "updated": "2026-12-14T18:21:00+01:00",
+   "updated": "2026-12-14T20:29:29+01:00",
    "history": [
     {
      "at": "2026-12-07T16:04:40+01:00",
@@ -3099,9 +3141,16 @@
      "stage": "testing",
      "text": "In 0.3.8e",
      "version": "0.3.8e"
+    },
+    {
+     "at": "2026-12-14T20:29:29+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.9",
+     "version": "0.3.9"
     }
    ],
-   "progress": "In 0.3.8e",
+   "progress": "In 0.3.9",
    "waiting": "",
    "checks": [
     {
@@ -3123,7 +3172,7 @@
    "commits": [
     "f671080"
    ],
-   "version": "0.3.8e"
+   "version": "0.3.9"
   },
   {
    "id": "need-to-add-custom-soundtracks",
@@ -3135,7 +3184,7 @@
    "rank": 15,
    "stage": "testing",
    "created": "2026-12-07T16:21:44+01:00",
-   "updated": "2026-12-14T18:20:59+01:00",
+   "updated": "2026-12-14T20:29:30+01:00",
    "history": [
     {
      "at": "2026-12-07T16:21:44+01:00",
@@ -3247,9 +3296,16 @@
      "stage": "testing",
      "text": "In 0.3.8e",
      "version": "0.3.8e"
+    },
+    {
+     "at": "2026-12-14T20:29:30+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.9",
+     "version": "0.3.9"
     }
    ],
-   "progress": "In 0.3.8e",
+   "progress": "In 0.3.9",
    "workshop": {
     "url": "https://claude.ai/artifact/9FTteisdzQLqaFE5g5KkXH",
     "title": "Custom Soundtracks"
@@ -3309,7 +3365,7 @@
     "15933b4",
     "ddc0cb7"
    ],
-   "version": "0.3.8e"
+   "version": "0.3.9"
   },
   {
    "id": "shop-upgrade",
@@ -3321,7 +3377,7 @@
    "rank": 16,
    "stage": "testing",
    "created": "2026-12-07T17:08:53+01:00",
-   "updated": "2026-12-14T18:20:59+01:00",
+   "updated": "2026-12-14T20:29:30+01:00",
    "history": [
     {
      "at": "2026-12-07T17:08:53+01:00",
@@ -3426,9 +3482,16 @@
      "stage": "testing",
      "text": "In 0.3.8e",
      "version": "0.3.8e"
+    },
+    {
+     "at": "2026-12-14T20:29:30+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.9",
+     "version": "0.3.9"
     }
    ],
-   "progress": "In 0.3.8e",
+   "progress": "In 0.3.9",
    "workshop": {
     "url": "https://claude.ai/artifact/TvtP1EhWq5hQXb3cYYWSuU",
     "title": "Shop Upgrade"
@@ -3483,7 +3546,7 @@
    "commits": [
     "a8a5960"
    ],
-   "version": "0.3.8e"
+   "version": "0.3.9"
   },
   {
    "id": "check-some-item-prices",
@@ -3495,7 +3558,7 @@
    "rank": 17,
    "stage": "testing",
    "created": "2026-12-07T17:14:50+01:00",
-   "updated": "2026-12-14T18:20:59+01:00",
+   "updated": "2026-12-14T20:29:30+01:00",
    "history": [
     {
      "at": "2026-12-07T17:14:50+01:00",
@@ -3576,9 +3639,16 @@
      "stage": "testing",
      "text": "In 0.3.8e",
      "version": "0.3.8e"
+    },
+    {
+     "at": "2026-12-14T20:29:30+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.9",
+     "version": "0.3.9"
     }
    ],
-   "progress": "In 0.3.8e",
+   "progress": "In 0.3.9",
    "waiting": "",
    "checks": [
     {
@@ -3610,7 +3680,7 @@
    "commits": [
     "ad1718e"
    ],
-   "version": "0.3.8e"
+   "version": "0.3.9"
   },
   {
    "id": "make-packages-from-the-board",
@@ -4011,7 +4081,7 @@
    "rank": 20,
    "stage": "testing",
    "created": "2026-12-07T22:16:09+01:00",
-   "updated": "2026-12-14T18:21:01+01:00",
+   "updated": "2026-12-14T20:29:27+01:00",
    "history": [
     {
      "at": "2026-12-07T22:16:09+01:00",
@@ -4140,9 +4210,16 @@
      "stage": "testing",
      "text": "In 0.3.8e",
      "version": "0.3.8e"
+    },
+    {
+     "at": "2026-12-14T20:29:27+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.9",
+     "version": "0.3.9"
     }
    ],
-   "progress": "In 0.3.8e",
+   "progress": "In 0.3.9",
    "workshop": {
     "url": "https://claude.ai/artifact/1ekgJvztxGBpNhNhN2qHPm",
     "title": "Ascension Workshop"
@@ -4208,7 +4285,7 @@
    "commits": [
     "ef3234d"
    ],
-   "version": "0.3.8e"
+   "version": "0.3.9"
   },
   {
    "id": "caves-image",
@@ -4383,7 +4460,7 @@
    "rank": 22,
    "stage": "testing",
    "created": "2026-12-08T01:49:48+01:00",
-   "updated": "2026-12-14T18:21:01+01:00",
+   "updated": "2026-12-14T20:29:27+01:00",
    "history": [
     {
      "at": "2026-12-08T01:49:48+01:00",
@@ -4464,9 +4541,16 @@
      "stage": "testing",
      "text": "In 0.3.8e",
      "version": "0.3.8e"
+    },
+    {
+     "at": "2026-12-14T20:29:27+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.9",
+     "version": "0.3.9"
     }
    ],
-   "progress": "In 0.3.8e",
+   "progress": "In 0.3.9",
    "waiting": "",
    "checks": [
     {
@@ -4493,7 +4577,7 @@
    "commits": [
     "3448d4e"
    ],
-   "version": "0.3.8e"
+   "version": "0.3.9"
   },
   {
    "id": "m4a-songs-in-albums",
@@ -4568,7 +4652,7 @@
    "rank": 23,
    "stage": "testing",
    "created": "2026-12-08T09:36:39+01:00",
-   "updated": "2026-12-14T18:21:00+01:00",
+   "updated": "2026-12-14T20:29:29+01:00",
    "history": [
     {
      "at": "2026-12-08T09:36:39+01:00",
@@ -4704,9 +4788,16 @@
      "stage": "testing",
      "text": "In 0.3.8e",
      "version": "0.3.8e"
+    },
+    {
+     "at": "2026-12-14T20:29:29+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.9",
+     "version": "0.3.9"
     }
    ],
-   "progress": "In 0.3.8e",
+   "progress": "In 0.3.9",
    "workshop": {
     "url": "https://claude.ai/artifact/PKK5EAGo6WD3sPDjKc29Wr",
     "title": "Music Menu"
@@ -4744,7 +4835,7 @@
     "fa50d20",
     "1bf40ec"
    ],
-   "version": "0.3.8e"
+   "version": "0.3.9"
   },
   {
    "id": "desk-chats-on-the-web",
@@ -4963,7 +5054,7 @@
    "rank": 24,
    "stage": "testing",
    "created": "2026-12-08T23:55:38+01:00",
-   "updated": "2026-12-14T18:21:00+01:00",
+   "updated": "2026-12-14T20:29:29+01:00",
    "history": [
     {
      "at": "2026-12-08T23:55:38+01:00",
@@ -5068,9 +5159,16 @@
      "stage": "testing",
      "text": "In 0.3.8e",
      "version": "0.3.8e"
+    },
+    {
+     "at": "2026-12-14T20:29:29+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.9",
+     "version": "0.3.9"
     }
    ],
-   "progress": "In 0.3.8e",
+   "progress": "In 0.3.9",
    "workshop": {
     "url": "https://claude.ai/artifact/96DKtmtaSPKCmrVoN5XQHL",
     "title": "Wesker's Supply Perk: Workshop"
@@ -5117,7 +5215,7 @@
    "commits": [
     "eea79b3"
    ],
-   "version": "0.3.8e"
+   "version": "0.3.9"
   },
   {
    "id": "smaller-improvements",
@@ -5129,7 +5227,7 @@
    "rank": 25,
    "stage": "testing",
    "created": "2026-12-09T00:13:43+01:00",
-   "updated": "2026-12-14T18:21:00+01:00",
+   "updated": "2026-12-14T20:29:29+01:00",
    "history": [
     {
      "at": "2026-12-09T00:13:43+01:00",
@@ -5258,9 +5356,16 @@
      "stage": "testing",
      "text": "In 0.3.8e",
      "version": "0.3.8e"
+    },
+    {
+     "at": "2026-12-14T20:29:29+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.9",
+     "version": "0.3.9"
     }
    ],
-   "progress": "In 0.3.8e",
+   "progress": "In 0.3.9",
    "workshop": {
     "url": "https://claude.ai/artifact/Un2cDRyXf7CSkhNPD4F3K5",
     "title": "Smaller Improvements"
@@ -5391,7 +5496,7 @@
    "commits": [
     "3e16ea8"
    ],
-   "version": "0.3.8e"
+   "version": "0.3.9"
   },
   {
    "id": "rogue-desk-on-a-phone",
@@ -5516,7 +5621,7 @@
    "rank": 26,
    "stage": "testing",
    "created": "2026-12-09T12:52:05+01:00",
-   "updated": "2026-12-14T18:21:01+01:00",
+   "updated": "2026-12-14T20:29:28+01:00",
    "history": [
     {
      "at": "2026-12-09T12:52:05+01:00",
@@ -5596,9 +5701,16 @@
      "stage": "testing",
      "text": "In 0.3.8e",
      "version": "0.3.8e"
+    },
+    {
+     "at": "2026-12-14T20:29:28+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.9",
+     "version": "0.3.9"
     }
    ],
-   "progress": "In 0.3.8e",
+   "progress": "In 0.3.9",
    "waiting": "",
    "checks": [
     {
@@ -5620,7 +5732,7 @@
    "commits": [
     "415a6c2"
    ],
-   "version": "0.3.8e"
+   "version": "0.3.9"
   },
   {
    "id": "online-work",
@@ -5632,7 +5744,7 @@
    "rank": 27,
    "stage": "testing",
    "created": "2026-12-09T18:29:48+01:00",
-   "updated": "2026-12-14T18:20:58+01:00",
+   "updated": "2026-12-14T20:29:31+01:00",
    "history": [
     {
      "at": "2026-12-09T18:29:48+01:00",
@@ -5788,9 +5900,16 @@
      "stage": "testing",
      "text": "In 0.3.8e",
      "version": "0.3.8e"
+    },
+    {
+     "at": "2026-12-14T20:29:31+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.9",
+     "version": "0.3.9"
     }
    ],
-   "progress": "In 0.3.8e",
+   "progress": "In 0.3.9",
    "workshop": {
     "url": "https://claude.ai/artifact/59QZtjNUr1USYhLZEJFnJW",
     "title": "Online: What's Next"
@@ -5869,7 +5988,7 @@
     "7564a0d",
     "61aeacd"
    ],
-   "version": "0.3.8e"
+   "version": "0.3.9"
   },
   {
    "id": "online",
@@ -5881,7 +6000,7 @@
    "rank": 28,
    "stage": "testing",
    "created": "2026-12-09T23:46:10+01:00",
-   "updated": "2026-12-14T18:20:58+01:00",
+   "updated": "2026-12-14T20:29:31+01:00",
    "history": [
     {
      "at": "2026-12-09T23:46:10+01:00",
@@ -5972,9 +6091,16 @@
      "stage": "testing",
      "text": "In 0.3.8e",
      "version": "0.3.8e"
+    },
+    {
+     "at": "2026-12-14T20:29:31+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.9",
+     "version": "0.3.9"
     }
    ],
-   "progress": "In 0.3.8e",
+   "progress": "In 0.3.9",
    "workshop": {
     "url": "https://claude.ai/artifact/EWSknhyfJGPr7racsFwfMZ",
     "title": "Online: The Next Level"
@@ -6030,7 +6156,7 @@
     "05ac594",
     "4a93374"
    ],
-   "version": "0.3.8e"
+   "version": "0.3.9"
   },
   {
    "id": "browse-hosts-as-the-workshop-drew-it",
@@ -6042,7 +6168,7 @@
    "rank": 29,
    "stage": "testing",
    "created": "2026-12-10T00:04:58+01:00",
-   "updated": "2026-12-14T18:20:58+01:00",
+   "updated": "2026-12-14T20:29:31+01:00",
    "history": [
     {
      "at": "2026-12-10T00:04:58+01:00",
@@ -6138,9 +6264,16 @@
      "stage": "testing",
      "text": "In 0.3.8e",
      "version": "0.3.8e"
+    },
+    {
+     "at": "2026-12-14T20:29:31+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.9",
+     "version": "0.3.9"
     }
    ],
-   "progress": "In 0.3.8e",
+   "progress": "In 0.3.9",
    "workshop": {
     "url": "https://claude.ai/artifact/YEEgK7j9SRGRuGwFMLBrdk",
     "title": "Browse Hosts and the Lobby, Refined"
@@ -6194,7 +6327,7 @@
    "commits": [
     "7a1d444"
    ],
-   "version": "0.3.8e"
+   "version": "0.3.9"
   },
   {
    "id": "online-hunk-shown-as-chris-s-t-a-r-s-dro",
@@ -6206,7 +6339,7 @@
    "rank": 16,
    "stage": "testing",
    "created": "2026-12-10T00:04:58+01:00",
-   "updated": "2026-12-14T18:20:59+01:00",
+   "updated": "2026-12-14T20:29:30+01:00",
    "history": [
     {
      "at": "2026-12-10T00:04:58+01:00",
@@ -6254,9 +6387,16 @@
      "stage": "testing",
      "text": "In 0.3.8e",
      "version": "0.3.8e"
+    },
+    {
+     "at": "2026-12-14T20:29:30+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.9",
+     "version": "0.3.9"
     }
    ],
-   "progress": "In 0.3.8e",
+   "progress": "In 0.3.9",
    "waiting": "",
    "checks": [
     {
@@ -6278,7 +6418,7 @@
    "commits": [
     "05ac594"
    ],
-   "version": "0.3.8e"
+   "version": "0.3.9"
   },
   {
    "id": "make-a-workshop-on-the-next-improvements",
@@ -6290,7 +6430,7 @@
    "rank": 30,
    "stage": "testing",
    "created": "2026-12-10T11:20:06+01:00",
-   "updated": "2026-12-14T18:20:58+01:00",
+   "updated": "2026-12-14T20:29:31+01:00",
    "history": [
     {
      "at": "2026-12-10T11:20:06+01:00",
@@ -6368,9 +6508,16 @@
      "stage": "testing",
      "text": "In 0.3.8e",
      "version": "0.3.8e"
+    },
+    {
+     "at": "2026-12-14T20:29:31+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.9",
+     "version": "0.3.9"
     }
    ],
-   "progress": "In 0.3.8e",
+   "progress": "In 0.3.9",
    "workshop": {
     "url": "https://claude.ai/artifact/T2pK4pXhSwLMVtARMZnFfu",
     "title": "Next Improvements"
@@ -6414,7 +6561,7 @@
    "commits": [
     "e4f6338"
    ],
-   "version": "0.3.8e"
+   "version": "0.3.9"
   },
   {
    "id": "stop-chela-s-dream",
@@ -6426,7 +6573,7 @@
    "rank": 31,
    "stage": "testing",
    "created": "2026-12-10T12:16:21+01:00",
-   "updated": "2026-12-14T18:20:58+01:00",
+   "updated": "2026-12-14T20:29:31+01:00",
    "history": [
     {
      "at": "2026-12-10T12:16:21+01:00",
@@ -6480,9 +6627,16 @@
      "stage": "testing",
      "text": "In 0.3.8e",
      "version": "0.3.8e"
+    },
+    {
+     "at": "2026-12-14T20:29:31+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.9",
+     "version": "0.3.9"
     }
    ],
-   "progress": "In 0.3.8e",
+   "progress": "In 0.3.9",
    "decisions": [
     "Live the dream: survive 60 s on The Mines, Reapers only, 3 at once (the one-Reaper cap lifted for this fight); 12,000 Naira + 1,500 a Reaper",
     "Half the dream: 30 s, fewer Reapers (2 at once), half the reward",
@@ -6516,7 +6670,7 @@
    "commits": [
     "e4f6338"
    ],
-   "version": "0.3.8e"
+   "version": "0.3.9"
   },
   {
    "id": "stop-the-executioner-s-promise",
@@ -6528,7 +6682,7 @@
    "rank": 32,
    "stage": "testing",
    "created": "2026-12-10T12:16:21+01:00",
-   "updated": "2026-12-14T18:21:04+01:00",
+   "updated": "2026-12-14T20:29:24+01:00",
    "history": [
     {
      "at": "2026-12-10T12:16:21+01:00",
@@ -6598,9 +6752,16 @@
      "stage": "testing",
      "text": "In 0.3.8e",
      "version": "0.3.8e"
+    },
+    {
+     "at": "2026-12-14T20:29:24+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.9",
+     "version": "0.3.9"
     }
    ],
-   "progress": "In 0.3.8e",
+   "progress": "In 0.3.9",
    "decisions": [
     "Take the bet: kill his 12 men, then he falls to one hit; 9,000 Naira + an epic pick",
     "Go for him alone: no men, double health; a champion's reward x1.5",
@@ -6638,7 +6799,7 @@
    "commits": [
     "d1123b4"
    ],
-   "version": "0.3.8e"
+   "version": "0.3.9"
   },
   {
    "id": "stop-the-signal-flare",
@@ -6650,7 +6811,7 @@
    "rank": 33,
    "stage": "testing",
    "created": "2026-12-10T12:16:21+01:00",
-   "updated": "2026-12-14T18:21:04+01:00",
+   "updated": "2026-12-14T20:29:24+01:00",
    "history": [
     {
      "at": "2026-12-10T12:16:21+01:00",
@@ -6714,9 +6875,16 @@
      "stage": "testing",
      "text": "In 0.3.8e",
      "version": "0.3.8e"
+    },
+    {
+     "at": "2026-12-14T20:29:24+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.9",
+     "version": "0.3.9"
     }
    ],
-   "progress": "In 0.3.8e",
+   "progress": "In 0.3.9",
    "decisions": [
     "Light it: hold the flare's ring for 45 s (the clock waits while nobody is in the ring); pick 1 of 3 from the crate",
     "Throw it and run: the crate lands in your next arena with an elite on it",
@@ -6754,7 +6922,7 @@
    "commits": [
     "5e5d2a7"
    ],
-   "version": "0.3.8e"
+   "version": "0.3.9"
   },
   {
    "id": "stop-irving-s-loan",
@@ -6766,7 +6934,7 @@
    "rank": 34,
    "stage": "testing",
    "created": "2026-12-10T12:16:22+01:00",
-   "updated": "2026-12-14T18:21:03+01:00",
+   "updated": "2026-12-14T20:29:25+01:00",
    "history": [
     {
      "at": "2026-12-10T12:16:22+01:00",
@@ -6831,9 +6999,16 @@
      "stage": "testing",
      "text": "In 0.3.8e",
      "version": "0.3.8e"
+    },
+    {
+     "at": "2026-12-14T20:29:25+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.9",
+     "version": "0.3.9"
     }
    ],
-   "progress": "In 0.3.8e",
+   "progress": "In 0.3.9",
    "decisions": [
     "Take it all: +10,000 now, 15,000 due in three arenas",
     "Take half: +5,000 now, 7,500 due",
@@ -6866,7 +7041,7 @@
    "commits": [
     "e1a3ae9"
    ],
-   "version": "0.3.8e"
+   "version": "0.3.9"
   },
   {
    "id": "stop-the-quartermaster-s-bet",
@@ -6878,7 +7053,7 @@
    "rank": 35,
    "stage": "testing",
    "created": "2026-12-10T12:16:22+01:00",
-   "updated": "2026-12-14T18:21:03+01:00",
+   "updated": "2026-12-14T20:29:25+01:00",
    "history": [
     {
      "at": "2026-12-10T12:16:22+01:00",
@@ -6943,9 +7118,16 @@
      "stage": "testing",
      "text": "In 0.3.8e",
      "version": "0.3.8e"
+    },
+    {
+     "at": "2026-12-14T20:29:25+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.9",
+     "version": "0.3.9"
     }
    ],
-   "progress": "In 0.3.8e",
+   "progress": "In 0.3.9",
    "decisions": [
     "Take the bet: no ammo drops next arena, every round you keep pays 40",
     "Double or nothing: no ammo and no herbs, every round pays 100",
@@ -6982,7 +7164,7 @@
    "commits": [
     "4d27b74"
    ],
-   "version": "0.3.8e"
+   "version": "0.3.9"
   },
   {
    "id": "stop-wesker-s-test",
@@ -6994,7 +7176,7 @@
    "rank": 36,
    "stage": "testing",
    "created": "2026-12-10T12:16:22+01:00",
-   "updated": "2026-12-14T18:21:03+01:00",
+   "updated": "2026-12-14T20:29:25+01:00",
    "history": [
     {
      "at": "2026-12-10T12:16:22+01:00",
@@ -7065,9 +7247,16 @@
      "stage": "testing",
      "text": "In 0.3.8e",
      "version": "0.3.8e"
+    },
+    {
+     "at": "2026-12-14T20:29:25+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.9",
+     "version": "0.3.9"
     }
    ],
-   "progress": "In 0.3.8e",
+   "progress": "In 0.3.9",
    "decisions": [
     "Prove him wrong: guns put away for the next arena, knife and a flash grenade every 15 s; a new run-only perk, Wesker's Approval (a melee kill reloads the gun in your hands)",
     "Handguns only: no shotguns, rifles or magnums next arena; 8,000 Naira",
@@ -7110,7 +7299,7 @@
    "commits": [
     "b8cb21a"
    ],
-   "version": "0.3.8e"
+   "version": "0.3.9"
   },
   {
    "id": "set-pieces-in-arenas",
@@ -7154,7 +7343,7 @@
    "rank": 38,
    "stage": "testing",
    "created": "2026-12-10T12:16:23+01:00",
-   "updated": "2026-12-14T18:20:57+01:00",
+   "updated": "2026-12-14T20:29:32+01:00",
    "history": [
     {
      "at": "2026-12-10T12:16:23+01:00",
@@ -7244,9 +7433,16 @@
      "stage": "testing",
      "text": "In 0.3.8e",
      "version": "0.3.8e"
+    },
+    {
+     "at": "2026-12-14T20:29:32+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.9",
+     "version": "0.3.9"
     }
    ],
-   "progress": "In 0.3.8e",
+   "progress": "In 0.3.9",
    "workshop": {
     "url": "https://claude.ai/artifact/GZ9D5zdSXnpHkf1536z2xs",
     "title": "Character Skills"
@@ -7327,7 +7523,7 @@
    "commits": [
     "80f8053"
    ],
-   "version": "0.3.8e"
+   "version": "0.3.9"
   },
   {
    "id": "co-op-the-rest-of-the-way",
@@ -7339,7 +7535,7 @@
    "rank": 17,
    "stage": "testing",
    "created": "2026-12-10T12:16:23+01:00",
-   "updated": "2026-12-14T18:20:57+01:00",
+   "updated": "2026-12-14T20:29:32+01:00",
    "history": [
     {
      "at": "2026-12-10T12:16:23+01:00",
@@ -7393,9 +7589,16 @@
      "stage": "testing",
      "text": "In 0.3.8e",
      "version": "0.3.8e"
+    },
+    {
+     "at": "2026-12-14T20:29:32+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.9",
+     "version": "0.3.9"
     }
    ],
-   "progress": "In 0.3.8e",
+   "progress": "In 0.3.9",
    "decisions": [
     "Co-op enemy numbers and health go the rest of the way to the simulator's numbers"
    ],
@@ -7415,7 +7618,7 @@
    "commits": [
     "e4f6338"
    ],
-   "version": "0.3.8e"
+   "version": "0.3.9"
   },
   {
    "id": "uroboros-wesker-gets-oomph",
@@ -7427,7 +7630,7 @@
    "rank": 39,
    "stage": "testing",
    "created": "2026-12-10T12:16:23+01:00",
-   "updated": "2026-12-14T18:20:57+01:00",
+   "updated": "2026-12-14T20:29:32+01:00",
    "history": [
     {
      "at": "2026-12-10T12:16:23+01:00",
@@ -7529,10 +7732,17 @@
      "stage": "testing",
      "text": "In 0.3.8e",
      "version": "0.3.8e"
+    },
+    {
+     "at": "2026-12-14T20:29:32+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.9",
+     "version": "0.3.9"
     }
    ],
    "waiting": "",
-   "progress": "In 0.3.8e",
+   "progress": "In 0.3.9",
    "workshop": {
     "url": "https://claude.ai/artifact/TiXH6gDsg72PpVeKSAKAdG",
     "title": "Uroboros Wesker Oomph"
@@ -7603,7 +7813,7 @@
    "commits": [
     "60533cd"
    ],
-   "version": "0.3.8e"
+   "version": "0.3.9"
   },
   {
    "id": "ammo-when-you-run-dry-on-bosses",
@@ -7615,7 +7825,7 @@
    "rank": 40,
    "stage": "testing",
    "created": "2026-12-10T12:16:23+01:00",
-   "updated": "2026-12-14T18:20:58+01:00",
+   "updated": "2026-12-14T20:29:32+01:00",
    "history": [
     {
      "at": "2026-12-10T12:16:23+01:00",
@@ -7699,9 +7909,16 @@
      "stage": "testing",
      "text": "In 0.3.8e",
      "version": "0.3.8e"
+    },
+    {
+     "at": "2026-12-14T20:29:32+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.9",
+     "version": "0.3.9"
     }
    ],
-   "progress": "In 0.3.8e",
+   "progress": "In 0.3.9",
    "workshop": {
     "url": "https://claude.ai/artifact/W49xGDjuTX3zYnP9LY94dC",
     "title": "Ammo on Bosses"
@@ -7753,7 +7970,7 @@
    "commits": [
     "f1d08f8"
    ],
-   "version": "0.3.8e"
+   "version": "0.3.9"
   },
   {
    "id": "elites-before-the-first-uroboros-wesker",
@@ -7827,7 +8044,7 @@
    "rank": 41,
    "stage": "testing",
    "created": "2026-12-10T12:16:24+01:00",
-   "updated": "2026-12-14T18:21:02+01:00",
+   "updated": "2026-12-14T20:29:26+01:00",
    "history": [
     {
      "at": "2026-12-10T12:16:24+01:00",
@@ -7898,9 +8115,16 @@
      "stage": "testing",
      "text": "In 0.3.8e",
      "version": "0.3.8e"
+    },
+    {
+     "at": "2026-12-14T20:29:26+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.9",
+     "version": "0.3.9"
     }
    ],
-   "progress": "In 0.3.8e",
+   "progress": "In 0.3.9",
    "decisions": [
     "Rendered in Blender from your game files, posed frame by frame from the motion data; on the workshop pages and the desk; clips stay local"
    ],
@@ -7925,7 +8149,7 @@
    "commits": [
     "ffc5cba"
    ],
-   "version": "0.3.8e"
+   "version": "0.3.9"
   },
   {
    "id": "a-loader-for-your-animation-edits",
@@ -7937,7 +8161,7 @@
    "rank": 42,
    "stage": "testing",
    "created": "2026-12-10T12:16:24+01:00",
-   "updated": "2026-12-14T18:21:04+01:00",
+   "updated": "2026-12-14T20:29:24+01:00",
    "history": [
     {
      "at": "2026-12-10T12:16:24+01:00",
@@ -7995,9 +8219,16 @@
      "stage": "testing",
      "text": "In 0.3.8e",
      "version": "0.3.8e"
+    },
+    {
+     "at": "2026-12-14T20:29:24+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.9",
+     "version": "0.3.9"
     }
    ],
-   "progress": "In 0.3.8e",
+   "progress": "In 0.3.9",
    "decisions": [
     "The mod ships only what you changed and builds the file from the player's own game at start, the plan your own guns follow"
    ],
@@ -8032,7 +8263,7 @@
    "commits": [
     "3df2253"
    ],
-   "version": "0.3.8e"
+   "version": "0.3.9"
   },
   {
    "id": "a-pose-at-the-stage-clear",
@@ -8044,7 +8275,7 @@
    "rank": 43,
    "stage": "testing",
    "created": "2026-12-10T12:16:25+01:00",
-   "updated": "2026-12-14T18:21:03+01:00",
+   "updated": "2026-12-14T20:29:26+01:00",
    "history": [
     {
      "at": "2026-12-10T12:16:25+01:00",
@@ -8103,9 +8334,16 @@
      "stage": "testing",
      "text": "In 0.3.8e",
      "version": "0.3.8e"
+    },
+    {
+     "at": "2026-12-14T20:29:26+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.9",
+     "version": "0.3.9"
     }
    ],
-   "progress": "In 0.3.8e",
+   "progress": "In 0.3.9",
    "decisions": [
     "The game's own taunt motion (R3 + L3) as the stage clear tally starts"
    ],
@@ -8140,7 +8378,7 @@
    "commits": [
     "c71fb43"
    ],
-   "version": "0.3.8e"
+   "version": "0.3.9"
   },
   {
    "id": "crash-reader",
@@ -8152,7 +8390,7 @@
    "rank": 18,
    "stage": "testing",
    "created": "2026-12-10T12:16:25+01:00",
-   "updated": "2026-12-14T18:21:01+01:00",
+   "updated": "2026-12-14T20:29:28+01:00",
    "history": [
     {
      "at": "2026-12-10T12:16:25+01:00",
@@ -8206,9 +8444,16 @@
      "stage": "testing",
      "text": "In 0.3.8e",
      "version": "0.3.8e"
+    },
+    {
+     "at": "2026-12-14T20:29:28+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.9",
+     "version": "0.3.9"
     }
    ],
-   "progress": "In 0.3.8e",
+   "progress": "In 0.3.9",
    "decisions": [
     "A small dump beside the log on a crash",
     "A tool names our addresses by file and line and the game's from the Ghidra project, and drafts the desk report"
@@ -8229,7 +8474,7 @@
    "commits": [
     "e4f6338"
    ],
-   "version": "0.3.8e"
+   "version": "0.3.9"
   },
   {
    "id": "merge-gate-for-desk-chats",
@@ -8241,7 +8486,7 @@
    "rank": 19,
    "stage": "testing",
    "created": "2026-12-10T12:16:25+01:00",
-   "updated": "2026-12-14T18:21:02+01:00",
+   "updated": "2026-12-14T20:29:26+01:00",
    "history": [
     {
      "at": "2026-12-10T12:16:25+01:00",
@@ -8288,9 +8533,16 @@
      "stage": "testing",
      "text": "In 0.3.8e",
      "version": "0.3.8e"
+    },
+    {
+     "at": "2026-12-14T20:29:26+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.9",
+     "version": "0.3.9"
     }
    ],
-   "progress": "In 0.3.8e",
+   "progress": "In 0.3.9",
    "decisions": [
     "A chat's work is built and tested with what's already there before it lands; a failing merge goes back to that chat"
    ],
@@ -8305,7 +8557,7 @@
    "commits": [
     "e4f6338"
    ],
-   "version": "0.3.8e"
+   "version": "0.3.9"
   },
   {
    "id": "skills-for-claude",
@@ -8317,7 +8569,7 @@
    "rank": 20,
    "stage": "testing",
    "created": "2026-12-10T12:16:26+01:00",
-   "updated": "2026-12-14T18:21:01+01:00",
+   "updated": "2026-12-14T20:29:28+01:00",
    "history": [
     {
      "at": "2026-12-10T12:16:26+01:00",
@@ -8364,9 +8616,16 @@
      "stage": "testing",
      "text": "In 0.3.8e",
      "version": "0.3.8e"
+    },
+    {
+     "at": "2026-12-14T20:29:28+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.9",
+     "version": "0.3.9"
     }
    ],
-   "progress": "In 0.3.8e",
+   "progress": "In 0.3.9",
    "decisions": [
     "Adding one \"?\" stop",
     "Giving a character a move",
@@ -8385,7 +8644,7 @@
    "commits": [
     "e4f6338"
    ],
-   "version": "0.3.8e"
+   "version": "0.3.9"
   },
   {
    "id": "simulator-for-longer-runs",
@@ -8459,7 +8718,7 @@
    "rank": 44,
    "stage": "testing",
    "created": "2026-12-10T13:41:45+01:00",
-   "updated": "2026-12-14T18:20:59+01:00",
+   "updated": "2026-12-14T20:29:30+01:00",
    "history": [
     {
      "at": "2026-12-10T13:41:45+01:00",
@@ -8556,9 +8815,16 @@
      "stage": "testing",
      "text": "In 0.3.8e",
      "version": "0.3.8e"
+    },
+    {
+     "at": "2026-12-14T20:29:30+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.9",
+     "version": "0.3.9"
     }
    ],
-   "progress": "In 0.3.8e",
+   "progress": "In 0.3.9",
    "workshop": {
     "url": "https://claude.ai/artifact/RkMDGXrCAe7ELgMxb55ebY",
     "title": "Season Shop and VIP"
@@ -8632,7 +8898,7 @@
    "commits": [
     "e0fc225"
    ],
-   "version": "0.3.8e"
+   "version": "0.3.9"
   },
   {
    "id": "achievements",
@@ -8644,7 +8910,7 @@
    "rank": 45,
    "stage": "testing",
    "created": "2026-12-10T15:46:03+01:00",
-   "updated": "2026-12-14T18:20:58+01:00",
+   "updated": "2026-12-14T20:29:32+01:00",
    "history": [
     {
      "at": "2026-12-10T15:46:03+01:00",
@@ -8734,9 +9000,16 @@
      "stage": "testing",
      "text": "In 0.3.8e",
      "version": "0.3.8e"
+    },
+    {
+     "at": "2026-12-14T20:29:32+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.9",
+     "version": "0.3.9"
     }
    ],
-   "progress": "In 0.3.8e",
+   "progress": "In 0.3.9",
    "workshop": {
     "url": "https://claude.ai/artifact/NWFTUZG91zzd8Yzn3gWv5Z",
     "title": "Achievements"
@@ -8800,7 +9073,7 @@
    "commits": [
     "bcd8543"
    ],
-   "version": "0.3.8e"
+   "version": "0.3.9"
   },
   {
    "id": "online-2",
@@ -8889,7 +9162,7 @@
    "rank": 47,
    "stage": "testing",
    "created": "2026-12-11T09:33:26+01:00",
-   "updated": "2026-12-14T18:21:02+01:00",
+   "updated": "2026-12-14T20:29:27+01:00",
    "history": [
     {
      "at": "2026-12-11T09:33:26+01:00",
@@ -9023,9 +9296,16 @@
      "stage": "testing",
      "text": "In 0.3.8e",
      "version": "0.3.8e"
+    },
+    {
+     "at": "2026-12-14T20:29:27+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.9",
+     "version": "0.3.9"
     }
    ],
-   "progress": "In 0.3.8e",
+   "progress": "In 0.3.9",
    "workshop": {
     "url": "https://claude.ai/artifact/J4p9zLjrKtm5DHpriR4p6h",
     "title": "Season Shop Rework"
@@ -9062,7 +9342,7 @@
     "b85b385",
     "42b2964"
    ],
-   "version": "0.3.8e"
+   "version": "0.3.9"
   },
   {
    "id": "achievements-2",
@@ -9074,7 +9354,7 @@
    "rank": 48,
    "stage": "testing",
    "created": "2026-12-11T10:01:48+01:00",
-   "updated": "2026-12-14T18:20:57+01:00",
+   "updated": "2026-12-14T20:29:33+01:00",
    "history": [
     {
      "at": "2026-12-11T10:01:48+01:00",
@@ -9139,9 +9419,16 @@
      "stage": "testing",
      "text": "In 0.3.8e",
      "version": "0.3.8e"
+    },
+    {
+     "at": "2026-12-14T20:29:33+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.9",
+     "version": "0.3.9"
     }
    ],
-   "progress": "In 0.3.8e",
+   "progress": "In 0.3.9",
    "waiting": "",
    "checks": [
     {
@@ -9168,7 +9455,7 @@
    "commits": [
     "e032296"
    ],
-   "version": "0.3.8e"
+   "version": "0.3.9"
   },
   {
    "id": "shop-rework",
@@ -9180,7 +9467,7 @@
    "rank": 49,
    "stage": "testing",
    "created": "2026-12-12T14:01:07+01:00",
-   "updated": "2026-12-14T18:20:57+01:00",
+   "updated": "2026-12-14T20:29:33+01:00",
    "history": [
     {
      "at": "2026-12-12T14:01:07+01:00",
@@ -9275,9 +9562,16 @@
      "stage": "testing",
      "text": "In 0.3.8e",
      "version": "0.3.8e"
+    },
+    {
+     "at": "2026-12-14T20:29:33+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.9",
+     "version": "0.3.9"
     }
    ],
-   "progress": "In 0.3.8e",
+   "progress": "In 0.3.9",
    "workshop": {
     "url": "https://claude.ai/artifact/RPmTYhFtrwWwStV427UU3G",
     "title": "Shop Rework"
@@ -9360,7 +9654,7 @@
    "commits": [
     "e7b5e6f"
    ],
-   "version": "0.3.8e"
+   "version": "0.3.9"
   },
   {
    "id": "menu-music",
@@ -9372,7 +9666,7 @@
    "rank": 50,
    "stage": "testing",
    "created": "2026-12-12T21:26:06+01:00",
-   "updated": "2026-12-14T18:20:56+01:00",
+   "updated": "2026-12-14T20:29:33+01:00",
    "history": [
     {
      "at": "2026-12-12T21:26:06+01:00",
@@ -9431,9 +9725,16 @@
      "stage": "testing",
      "text": "In 0.3.8e",
      "version": "0.3.8e"
+    },
+    {
+     "at": "2026-12-14T20:29:33+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.9",
+     "version": "0.3.9"
     }
    ],
-   "progress": "In 0.3.8e",
+   "progress": "In 0.3.9",
    "waiting": "",
    "checks": [
     {
@@ -9460,7 +9761,7 @@
    "commits": [
     "e5ec93f"
    ],
-   "version": "0.3.8e"
+   "version": "0.3.9"
   },
   {
    "id": "re2-album",
@@ -9472,7 +9773,7 @@
    "rank": 51,
    "stage": "testing",
    "created": "2026-12-12T22:05:22+01:00",
-   "updated": "2026-12-14T18:20:57+01:00",
+   "updated": "2026-12-14T20:29:33+01:00",
    "history": [
     {
      "at": "2026-12-12T22:05:22+01:00",
@@ -9537,9 +9838,16 @@
      "stage": "testing",
      "text": "In 0.3.8e",
      "version": "0.3.8e"
+    },
+    {
+     "at": "2026-12-14T20:29:33+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.9",
+     "version": "0.3.9"
     }
    ],
-   "progress": "In 0.3.8e",
+   "progress": "In 0.3.9",
    "waiting": "",
    "checks": [
     {
@@ -9566,7 +9874,7 @@
    "commits": [
     "265f1ec"
    ],
-   "version": "0.3.8e"
+   "version": "0.3.9"
   },
   {
    "id": "new-enemies",
@@ -9578,7 +9886,7 @@
    "rank": 52,
    "stage": "testing",
    "created": "2026-12-12T22:27:24+01:00",
-   "updated": "2026-12-14T18:21:04+01:00",
+   "updated": "2026-12-14T20:29:25+01:00",
    "history": [
     {
      "at": "2026-12-12T22:27:24+01:00",
@@ -9648,9 +9956,16 @@
      "stage": "testing",
      "text": "In 0.3.8e",
      "version": "0.3.8e"
+    },
+    {
+     "at": "2026-12-14T20:29:25+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.9",
+     "version": "0.3.9"
     }
    ],
-   "progress": "In 0.3.8e",
+   "progress": "In 0.3.9",
    "workshop": {
     "url": "https://claude.ai/artifact/EycyN3VFWje4dFUY7uKcBB",
     "title": "New Enemies"
@@ -9713,7 +10028,7 @@
    "commits": [
     "95d75e4"
    ],
-   "version": "0.3.8e"
+   "version": "0.3.9"
   },
   {
    "id": "achievements-that-unlock-cosmetics-like",
@@ -9725,7 +10040,7 @@
    "rank": 53,
    "stage": "testing",
    "created": "2026-12-12T23:08:13+01:00",
-   "updated": "2026-12-14T18:21:02+01:00",
+   "updated": "2026-12-14T20:29:27+01:00",
    "history": [
     {
      "at": "2026-12-12T23:08:13+01:00",
@@ -9808,9 +10123,16 @@
      "stage": "testing",
      "text": "In 0.3.8e",
      "version": "0.3.8e"
+    },
+    {
+     "at": "2026-12-14T20:29:27+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.9",
+     "version": "0.3.9"
     }
    ],
-   "progress": "In 0.3.8e",
+   "progress": "In 0.3.9",
    "workshop": {
     "url": "https://claude.ai/artifact/JumMLZ5qo7yXW1kxC4SKeJ",
     "title": "Achievement Looks"
@@ -9875,7 +10197,7 @@
    "commits": [
     "c601e6b"
    ],
-   "version": "0.3.8e"
+   "version": "0.3.9"
   },
   {
    "id": "easier-perk-picking",
@@ -9887,7 +10209,7 @@
    "rank": 21,
    "stage": "testing",
    "created": "2026-12-13T12:29:33+01:00",
-   "updated": "2026-12-14T18:21:03+01:00",
+   "updated": "2026-12-14T20:29:26+01:00",
    "history": [
     {
      "at": "2026-12-13T12:29:33+01:00",
@@ -9952,9 +10274,16 @@
      "stage": "testing",
      "text": "In 0.3.8e",
      "version": "0.3.8e"
+    },
+    {
+     "at": "2026-12-14T20:29:26+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.9",
+     "version": "0.3.9"
     }
    ],
-   "progress": "In 0.3.8e",
+   "progress": "In 0.3.9",
    "workshop": {
     "url": "https://claude.ai/artifact/RJw6yKg6kReHuAURcRSrYR",
     "title": "Easier perk picking"
@@ -10028,7 +10357,7 @@
    "commits": [
     "6d5d9fe"
    ],
-   "version": "0.3.8e"
+   "version": "0.3.9"
   },
   {
    "id": "achievements-text-overflow-and-look-bad",
@@ -10040,7 +10369,7 @@
    "rank": 54,
    "stage": "testing",
    "created": "2026-12-13T13:55:20+01:00",
-   "updated": "2026-12-14T18:21:02+01:00",
+   "updated": "2026-12-14T20:29:27+01:00",
    "history": [
     {
      "at": "2026-12-13T13:55:20+01:00",
@@ -10099,9 +10428,16 @@
      "stage": "testing",
      "text": "In 0.3.8e",
      "version": "0.3.8e"
+    },
+    {
+     "at": "2026-12-14T20:29:27+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.9",
+     "version": "0.3.9"
     }
    ],
-   "progress": "In 0.3.8e",
+   "progress": "In 0.3.9",
    "workshop": {
     "url": "https://claude.ai/artifact/4U4p4AMHJPQt65AgzTQmqG",
     "title": "Achievements that fit"
@@ -10150,7 +10486,7 @@
    "commits": [
     "0fcc4f9"
    ],
-   "version": "0.3.8e"
+   "version": "0.3.9"
   },
   {
    "id": "enemy-issues",
@@ -10234,7 +10570,7 @@
    "rank": 56,
    "stage": "testing",
    "created": "2026-12-14T11:55:01+01:00",
-   "updated": "2026-12-14T18:20:56+01:00",
+   "updated": "2026-12-14T20:29:33+01:00",
    "history": [
     {
      "at": "2026-12-14T11:55:01+01:00",
@@ -10297,9 +10633,16 @@
      "stage": "testing",
      "text": "In 0.3.8e",
      "version": "0.3.8e"
+    },
+    {
+     "at": "2026-12-14T20:29:33+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.9",
+     "version": "0.3.9"
     }
    ],
-   "progress": "In 0.3.8e",
+   "progress": "In 0.3.9",
    "waiting": "",
    "workshop": {
     "url": "https://claude.ai/artifact/CW7c3bizbH4MKsqeLL4e2N",
@@ -10340,7 +10683,7 @@
    "commits": [
     "27209a5"
    ],
-   "version": "0.3.8e"
+   "version": "0.3.9"
   },
   {
    "id": "wardrobe",
@@ -10352,7 +10695,7 @@
    "rank": 57,
    "stage": "testing",
    "created": "2026-12-14T11:59:48+01:00",
-   "updated": "2026-12-14T18:20:56+01:00",
+   "updated": "2026-12-14T20:29:34+01:00",
    "history": [
     {
      "at": "2026-12-14T11:59:48+01:00",
@@ -10397,9 +10740,16 @@
      "stage": "testing",
      "text": "In 0.3.8e",
      "version": "0.3.8e"
+    },
+    {
+     "at": "2026-12-14T20:29:34+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.9",
+     "version": "0.3.9"
     }
    ],
-   "progress": "In 0.3.8e",
+   "progress": "In 0.3.9",
    "waiting": "",
    "checks": [
     {
@@ -10426,7 +10776,7 @@
    "commits": [
     "b38f250"
    ],
-   "version": "0.3.8e"
+   "version": "0.3.9"
   },
   {
    "id": "jill-ability",
@@ -10438,7 +10788,7 @@
    "rank": 58,
    "stage": "testing",
    "created": "2026-12-14T14:12:53+01:00",
-   "updated": "2026-12-14T20:14:06+01:00",
+   "updated": "2026-12-14T20:29:24+01:00",
    "history": [
     {
      "at": "2026-12-14T14:12:53+01:00",
@@ -10491,9 +10841,16 @@
      "stage": "testing",
      "text": "Second fix landed (4c4f8e6): a move's end reloads her gun from the rounds in her inventory, not for free; test DLL 62CB9177 on both PCs",
      "commit": "4c4f8e6"
+    },
+    {
+     "at": "2026-12-14T20:29:24+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.9",
+     "version": "0.3.9"
     }
    ],
-   "progress": "Second fix landed (4c4f8e6): a move's end reloads her gun from the rounds in her inventory, not for free; test DLL 62CB9177 on both PCs",
+   "progress": "In 0.3.9",
    "workshop": {
     "url": "https://claude.ai/artifact/UYbhQs8FavwbayRzqR352N",
     "title": "Twin Fury rebuilt"
@@ -10561,7 +10918,7 @@
     "8474ac9",
     "4c4f8e6"
    ],
-   "version": "0.3.8e"
+   "version": "0.3.9"
   },
   {
    "id": "suggestions-on-the-desk",
@@ -10573,7 +10930,7 @@
    "rank": 22,
    "stage": "testing",
    "created": "2026-12-14T14:32:41+01:00",
-   "updated": "2026-12-14T18:20:56+01:00",
+   "updated": "2026-12-14T20:29:34+01:00",
    "history": [
     {
      "at": "2026-12-14T14:32:41+01:00",
@@ -10606,9 +10963,16 @@
      "stage": "testing",
      "text": "In 0.3.8e",
      "version": "0.3.8e"
+    },
+    {
+     "at": "2026-12-14T20:29:34+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.9",
+     "version": "0.3.9"
     }
    ],
-   "progress": "In 0.3.8e",
+   "progress": "In 0.3.9",
    "waiting": "",
    "checks": [
     {
@@ -10655,7 +11019,7 @@
    "commits": [
     "8f9edc7"
    ],
-   "version": "0.3.8e"
+   "version": "0.3.9"
   },
   {
    "id": "perk-ideas",
@@ -10673,7 +11037,7 @@
    "suggestions": [
     "1580957711443689565"
    ],
-   "updated": "2026-12-14T18:20:55+01:00",
+   "updated": "2026-12-14T20:29:34+01:00",
    "history": [
     {
      "at": "2026-12-14T15:57:15+01:00",
@@ -10718,9 +11082,16 @@
      "stage": "testing",
      "text": "In 0.3.8e",
      "version": "0.3.8e"
+    },
+    {
+     "at": "2026-12-14T20:29:34+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.9",
+     "version": "0.3.9"
     }
    ],
-   "progress": "In 0.3.8e",
+   "progress": "In 0.3.9",
    "workshop": {
     "url": "https://claude.ai/artifact/BtRScVekxsK9bZKwEmvjRg",
     "title": "Perk ideas"
@@ -10772,7 +11143,7 @@
    "commits": [
     "09b51e8"
    ],
-   "version": "0.3.8e"
+   "version": "0.3.9"
   },
   {
    "id": "qol-ideas",
@@ -10790,7 +11161,7 @@
    "suggestions": [
     "1578320266856108152"
    ],
-   "updated": "2026-12-14T18:20:55+01:00",
+   "updated": "2026-12-14T20:29:35+01:00",
    "history": [
     {
      "at": "2026-12-14T16:01:45+01:00",
@@ -10835,9 +11206,16 @@
      "stage": "testing",
      "text": "In 0.3.8e",
      "version": "0.3.8e"
+    },
+    {
+     "at": "2026-12-14T20:29:35+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.9",
+     "version": "0.3.9"
     }
    ],
-   "progress": "In 0.3.8e",
+   "progress": "In 0.3.9",
    "workshop": {
     "url": "https://claude.ai/artifact/NH8Q9jM5mBmnWV5ZwjqmPT",
     "title": "QoL Ideas"
@@ -10864,7 +11242,7 @@
    "commits": [
     "22d2c7f"
    ],
-   "version": "0.3.8e"
+   "version": "0.3.9"
   },
   {
    "id": "daily-countdown",
@@ -10876,7 +11254,7 @@
    "rank": 61,
    "stage": "testing",
    "created": "2026-12-14T16:23:10+01:00",
-   "updated": "2026-12-14T18:20:55+01:00",
+   "updated": "2026-12-14T20:29:35+01:00",
    "history": [
     {
      "at": "2026-12-14T16:23:10+01:00",
@@ -10909,9 +11287,16 @@
      "stage": "testing",
      "text": "In 0.3.8e",
      "version": "0.3.8e"
+    },
+    {
+     "at": "2026-12-14T20:29:35+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.9",
+     "version": "0.3.9"
     }
    ],
-   "progress": "In 0.3.8e",
+   "progress": "In 0.3.9",
    "decisions": [
     "Main menu row + DAILY RUN screen, the boards' strip as now",
     "ENDS IN before you play, NEXT IN after",
@@ -10947,7 +11332,7 @@
    "commits": [
     "22d2c7f"
    ],
-   "version": "0.3.8e"
+   "version": "0.3.9"
   },
   {
    "id": "health-in-the-run-s-shop",
@@ -10959,7 +11344,7 @@
    "rank": 62,
    "stage": "testing",
    "created": "2026-12-14T16:23:11+01:00",
-   "updated": "2026-12-14T18:20:56+01:00",
+   "updated": "2026-12-14T20:29:34+01:00",
    "history": [
     {
      "at": "2026-12-14T16:23:11+01:00",
@@ -10992,9 +11377,16 @@
      "stage": "testing",
      "text": "In 0.3.8e",
      "version": "0.3.8e"
+    },
+    {
+     "at": "2026-12-14T20:29:34+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.9",
+     "version": "0.3.9"
     }
    ],
-   "progress": "In 0.3.8e",
+   "progress": "In 0.3.9",
    "decisions": [
     "Health bar in the shop's top strip on every tab, and on the heal's square and panel (62% -> 100%)",
     "The panel says what the heal gives now and what's lost; your note: \"Can't heal when you are full health\" (not bought at 100%)",
@@ -11039,7 +11431,7 @@
    "commits": [
     "22d2c7f"
    ],
-   "version": "0.3.8e"
+   "version": "0.3.9"
   },
   {
    "id": "chest-card",
@@ -11051,7 +11443,7 @@
    "rank": 63,
    "stage": "testing",
    "created": "2026-12-14T16:23:11+01:00",
-   "updated": "2026-12-14T18:20:56+01:00",
+   "updated": "2026-12-14T20:29:34+01:00",
    "history": [
     {
      "at": "2026-12-14T16:23:11+01:00",
@@ -11084,9 +11476,16 @@
      "stage": "testing",
      "text": "In 0.3.8e",
      "version": "0.3.8e"
+    },
+    {
+     "at": "2026-12-14T20:29:34+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.9",
+     "version": "0.3.9"
     }
    ],
-   "progress": "In 0.3.8e",
+   "progress": "In 0.3.9",
    "decisions": [
     "Top middle, where the line is now",
     "Pictures with names and counts, Naira as a gold sign, gun rarity border, keys left",
@@ -11132,7 +11531,7 @@
    "commits": [
     "22d2c7f"
    ],
-   "version": "0.3.8e"
+   "version": "0.3.9"
   },
   {
    "id": "boss-arena",
@@ -11188,7 +11587,7 @@
    "rank": 23,
    "stage": "testing",
    "created": "2026-12-14T19:03:40+01:00",
-   "updated": "2026-12-14T19:03:46+01:00",
+   "updated": "2026-12-14T20:29:24+01:00",
    "history": [
     {
      "at": "2026-12-14T19:03:40+01:00",
@@ -11202,9 +11601,16 @@
      "stage": "testing",
      "text": "A worn plate or banner now runs the whole PLAYER column on the leaderboards, with STEAM and YOU on it; a title under a short name no longer sits under the tags; the opened run's card and the SHOP's Y try-on match. Landed 232993d; test DLL 119B3105 installed on this PC (0.3.8e's 4FC55451 backed up). A second read caught the tags over a title (it was so before too) and a missing gap: both fixed.",
      "commit": "232993d"
+    },
+    {
+     "at": "2026-12-14T20:29:24+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.3.9",
+     "version": "0.3.9"
     }
    ],
-   "progress": "A worn plate or banner now runs the whole PLAYER column on the leaderboards, with STEAM and YOU on it; a title under a short name no longer sits under the tags; the opened run's card and the SHOP's Y try-on match. Landed 232993d; test DLL 119B3105 installed on this PC (0.3.8e's 4FC55451 backed up). A second read caught the tags over a title (it was so before too) and a missing gap: both fixed.",
+   "progress": "In 0.3.9",
    "checks": [
     {
      "text": "SHOP > WARDROBE: wear a plate (a colour) and then a banner. LEADERBOARDS: each of your rows has it across the whole PLAYER column, the same length on every row, with STEAM (when linked) and YOU on it.",
@@ -11230,7 +11636,8 @@
    "commits": [
     "232993d"
    ],
-   "waiting": ""
+   "waiting": "",
+   "version": "0.3.9"
   }
  ],
  "workshops": [
@@ -11742,6 +12149,99 @@
   }
  ],
  "packages": [
+  {
+   "version": "0.3.9",
+   "since": "0.3.8e",
+   "base": "1aacf7a",
+   "head": "25a71e8",
+   "asked": "2026-12-14T20:21:21+01:00",
+   "state": "packaged",
+   "items": {
+    "untested": [
+     "jill-ability",
+     "board-plates-run-the-player-column"
+    ],
+    "shipped": [
+     "stop-the-executioner-s-promise",
+     "stop-the-signal-flare",
+     "a-loader-for-your-animation-edits",
+     "new-enemies",
+     "ask-gun-makers",
+     "stop-irving-s-loan",
+     "stop-the-quartermaster-s-bet",
+     "stop-wesker-s-test",
+     "a-pose-at-the-stage-clear",
+     "easier-perk-picking",
+     "online-bosses",
+     "moves-previewed-on-the-real-model",
+     "merge-gate-for-desk-chats",
+     "seasonal-shop",
+     "achievements-that-unlock-cosmetics-like",
+     "achievements-text-overflow-and-look-bad",
+     "wilsonso-anim-list",
+     "ascension-levels-once-you-finish-uroboro",
+     "map-music",
+     "media-for-patch",
+     "crash-reader",
+     "skills-for-claude",
+     "online-browse-hosts",
+     "stops-online",
+     "when-i-select-a-character-the-manu-crash",
+     "dedicated-button-in-menu-to-open-the-mus",
+     "wesker-supply-perk",
+     "smaller-improvements",
+     "online-more-enemies",
+     "need-to-add-custom-soundtracks",
+     "shop-upgrade",
+     "check-some-item-prices",
+     "online-hunk-shown-as-chris-s-t-a-r-s-dro",
+     "online-shop",
+     "online-work",
+     "online",
+     "browse-hosts-as-the-workshop-drew-it",
+     "make-a-workshop-on-the-next-improvements",
+     "stop-chela-s-dream",
+     "ammo-when-you-run-dry-on-bosses",
+     "achievements",
+     "skills-for-every-character-workshop",
+     "co-op-the-rest-of-the-way",
+     "uroboros-wesker-gets-oomph",
+     "achievements-2",
+     "shop-rework",
+     "re2-album",
+     "menu-music",
+     "enemy-issues-2",
+     "wardrobe",
+     "suggestions-on-the-desk",
+     "health-in-the-run-s-shop",
+     "chest-card",
+     "perk-ideas",
+     "qol-ideas",
+     "daily-countdown"
+    ],
+    "done": [],
+    "building": []
+   },
+   "bugs": [],
+   "skipped": [],
+   "files": [
+    "RogueMercenaries-0.3.9-installer.zip",
+    "RogueMercenaries-0.3.9-plugin.zip",
+    "RogueMercenaries-0.3.9-unlocked-installer.zip",
+    "RogueMercenaries-0.3.9-unlocked-plugin.zip",
+    "RogueMercenaries-0.3.9-unlocked.zip",
+    "RogueMercenaries-0.3.9.zip"
+   ],
+   "lists": {
+    "testers": "dist/RogueMercenaries-0.3.9-tests.txt",
+    "dev": "dist/RogueMercenaries-0.3.9-tests-dev.md"
+   },
+   "testers": "**Rogue Mercenaries 0.3.9: what to test**\nNew since 0.3.8e, then what is still to test from the versions before it. Try what you can and say what you tried. Anything wrong goes in #bug-reports with your logs (/logs in Discord says how). Online, both of you need 0.3.9. The rest of what this version brings is in the README's \"New in\" lines.\n\n**Battle Suit Jill's Twin Fury: four moves**\n- A run as Battle Suit Jill: four rings at the bottom left, one per move: Spin LB+RB (Q), Sweep LB+R3 (X), Slide LB+L3 (C), Stream LB+B (V). Each plays its move firing both SMGs; the first arena shows a card with the four moves, the Stream on B / V\n- Tap A alone (reload, back + A for the quick turn): it works at once, every time. On the keyboard 1 to 4 pick your inventory slots as always\n- Spin: 0 OF 4 at the start, a pip every 5 kills; at 4 OF 4 she turns three times firing all around, about 7 s. The Stream takes two of those pips\n- Slide: 2 OF 2; use both, the ring shows the seconds, one comes back 12 s after; full again in the next arena\n- Sweep: ready every 20 s, each kill brings it 1 s sooner\n- The bullets come out of the two guns' barrels and hit where the tracers go; the enemies they hit reel. No flash where the bullets land; the light shake while she fires stays (MOD SETTINGS > HIT SHAKE turns it off). If the shots seem to come from somewhere else (her chest, behind her), say so and send your logs\n- Get hit or grabbed mid-move: your health drops, the move goes on and the grab breaks. Pause mid-move: it waits. The stick turns her during a move\n- Her own gun is out of sight during a move and back after it, reloaded from the rounds you carry: the magazine fills and the inventory's rounds for that gun drop by as many. With none of its rounds in your inventory, it comes back as it was\n- Online (both on 0.3.9): the moves play and hit the enemies in front of her (all around for the Spin; no bullets from the barrels online yet), and the guest's rings fill too\n\n**Your look across the leaderboards' PLAYER column**\n- SHOP > WARDROBE: wear a plate (a colour) and then a banner. LEADERBOARDS: each of your rows has it across the whole PLAYER column, the same length on every row, with STEAM (when your Steam link is on) and YOU on it\n- Wear a title too: on a short name the title sits under it, and STEAM and YOU come after the title, not over it\n- A on one of your rows (the run's card): the plate carries STEAM and YOU after the name\n- SHOP > WARDROBE, Y on a plate: the ON THE BOARDS row shows it the same way\n\n__Still to test from 0.3.8e and before__\n\n**Four new perks at the \"?\" stops (MrPatriot's ideas)**\nA \"?\" choice that gives a run perk offers three at random, so meeting these can take a few runs.\n- Lazy Killer: kill enemies about 5 s apart. The score line's CHAIN keeps counting (x2, x3...) and its bar drains over 6 s; the stage clear says 'kills 6 seconds apart or less'. Without the perk, 5 s apart breaks the chain\n- The Merchant: ORGANIZE > SELL a First Aid Spray: it pays 3,750 (2,500 without the perk); a Green Herb 750 (500 without). Sell something in the game's ITEM BOX: the message says '(75% of the shop's price, The Merchant)'\n- Dog Whisperer: shoot, knife, burn (flamethrower) and grenade dogs, a Bui Kichwa or a Kipepeo: they go down in two thirds of the hits; other enemies take the same as before\n- Unionized: a boss (arena 4, 8 or 12) or a champion takes half again as much from every gun, melee and grenade (its health bar drops faster than in your last run)\n- The stop's three vials and the run's perk list show them with their clock, credits, wolf and crown icons and MrPatriot's names\n- Online: only Dog Whisperer and Unionized come up\n\n**The daily run's countdown**\n- Main menu: the DAILY row shows ENDS IN 8H 54M before you play today's (NEXT IN ... once it's played), going down by the minute; in the last hour minutes and seconds (54M 12S)\n- NEW on the DAILY row the first time today's daily is up and not played; it goes once you open DAILY, and comes back the next day\n- DAILY screen: TODAY shows ENDS IN ...; once played, PLAYED TODAY shows NEXT IN ... and a TOMORROW row with tomorrow's character, its length and \"It comes at midnight UTC, in X.\"\n- A daily run's end screen: the daily chip ends \"Next daily in 8H 54M.\" (\"A new daily is out now.\" if the run ended past midnight UTC)\n\n**Your health in the run's shop**\n- The shop between arenas while you're hurt: HEALTH, a bar (green, gold under 60%, red under 30%) and the percent in the shop's top strip, on every tab\n- The heal's square says YOU 62% with a bar along its foot; its panel: Your health, 62% > 100%, the bar, +38% and the part lost past full (12% LOST)\n- At full health the heal says FULL HEALTH and looks locked; picking it says \"You are at full health: nothing to heal.\" and nothing is spent\n- A \"?\" stop whose choice heals or hurts (the ruins' Rest, the ambush's Slip away, the case's Force it open): the bar and +/-% on that choice (-25% IF IT GOES WRONG)\n- Split screen: each player's shop turn shows their own health\n- Online: each of you sees your own health in the shop, and the heal can't be bought at full (online \"?\" stops have no bar yet)\n\n**The chest card**\n- Open a chest with a key: a card at the top middle, CHEST n, the gun's picture with its rarity strip in the rarity's colour, the item, a refine as X TO RARE, the Naira, KEY USED · N KEYS LEFT, and the menus' confirm click; it fades after about 3.5 s, up to three stack\n- Break a chest with no key: a LOCKED card, a crossed-out key, KILL MAJINI FOR KEYS\n- A key drops: KEY FOUND, N KEYS HELD. A melee kill's stat gain (Excella's build): the build's name, MELEE KILL, e.g. DAMAGE +5%\n- A supply crate (out of ammo on a boss): SUPPLY CRATE with the rounds' picture and the count you got (N TO THE STORAGE when your case is full)\n- Split screen: each player's cards in their own half. A style run: the cards sit under the mission panel\n- Online: each of you sees the cards for your own chests, and KEY FOUND when the team's keys go up\n\n**Dogs, the big ones, the Bui Kichwa and banners**\n- Village or Public Assembly with dogs: every dog comes running from inside the map, none from outside the walls where Majini climb in\n- Ship Deck, Prison, Missile Area or Experimental Facility with dogs: in the first moments another enemy may come in a dog's place, then dogs come only from where they can reach you\n- The big ones (chainsaw or Gatling Majini, big Majini, Executioners, a break-in, a route's champion) also come from inside the map\n- A dog stuck behind a fence that gets no nearer for 10 s: look away and it is brought in\n- Kill a Bui Kichwa mid-leap, close and from far away: no stagger. One that has grabbed you still lets go as before\n- SHOP > WARDROBE > BACKGROUNDS: a BANNERS heading, then PLATES (NO BANNER YET, faded, when you've earned none). Wear a banner: the strip's plate slot says BANNER with its picture\n\n**Achievement looks on the leaderboards**\n- SHOP > WARDROBE: wear an achievement title and a banner you've earned. Open LEADERBOARDS: every row that is yours shows that title and banner on your name, over the season item in the same slot\n- Take them off in the WARDROBE, then reopen LEADERBOARDS: your rows show your season look again, or none\n- The WARDROBE's help on an achievement look says: Everyone sees it: the boards, the lobby, Browse Hosts, your partner's HUD and the run's end. Wearing one says WEARING IT: THE BOARDS, THE LOBBY...\n\n**Fixed from #bug-reports (0.3.8e)**\n- wesker midnight: thanks for the logs! With the 4GB Patch (and on the Steam Deck) the mod is meant to give the game more room for loading stages, 360 MB instead of 210, but that never actually happened, so Midnight Wesker's extra models plus a big map filled it and the game closed. It now happens at start-up as it should; your saved run should carry on once you update.\n- To check, with the 4GB Patch or on the Steam Deck: a run as Midnight Wesker with the Uroboros Virus through Drilling Facilities and Last Platform: both load and play to the end, the game doesn't close. The run that crashed: CONTINUE RUN goes on with it.\n\n**New enemies (offline runs)**\n- Public Assembly or another Town map: some Majini wear Kijuju Town's own looks; the first one you meet pops a NEW message saying how it fights\n- From arena 2, a Majini's head can burst into a plaga: Cephalo first, Duvalia and Kipepeo or Bui Kichwa deeper in the run; each kind says NEW once\n- From arena 2, named Majini: a Shield Majini, a Bomber whose death blows up near you, a bigger, slower Brute, a fast Runner, a Leech that heals when it hits you\n- Take a route to a champion: its title (THE BUTCHER, THE WARDEN...) shows on screen and under its health bar with its affixes. At each chunk of its health its adds come and it stands still 4 s, INVULNERABLE, your hits doing nothing; under a third of its health it turns ENRAGED and faster\n- Deeper in a run, a big one breaking in can be the Nightmare Executioner (\"You hear chains dragging.\") or a Giant Majini; Spencer Mansion can field the Executioner\n- Enemy mods: put the Nemesis download (Nexus mod 577, by Angeltitilxyz) into RogueMercenaries\\mods\\Enemies\\Nemesis. MOD SETTINGS reads ENEMY MODS 1 FOUND. When he breaks in, his banner ends MOD BY ANGELTITILXYZ and he wears the mod in that arena; in the next arena the Gatling Majini look like the game's own again. The run's end lists MOD ENEMIES. The other folders in mods\\Enemies each say which mod goes there\n- Ascension 6 or more: START RUN > RUN LENGTH's ASCENSION box lists the enemy band (A6+: Licker packs, BOW elites...); Lickers come three at a time\n- An online run: none of this, the enemies and champions as before\n\n**\"?\" stop: The Executioner's Promise (solo or split screen)**\nA \"?\" on the run map is one stop drawn at random, so you may need a few runs to meet it.\n- THE EXECUTIONERS PROMISE, pick Take the bet: in Public Assembly the card reads THE PROMISE, MEN LEFT 12. Shoot, knife and grenade the Executioner while his men stand: his health bar does not move\n- Kill all 12 men: a message says his men are down, his bar drops to a sliver and one hit (the knife too) kills him; 9,000 Naira and an Epic pick follow\n- Go for him alone: only the Executioner, nobody comes as his health falls, he takes about twice as long to kill; 45 Credits and a Legendary pick\n- Slip away: the Executioner breaks into your next arena about halfway through, his banner showing\n- Take the bet again and end it from the RUN card (END THIS ARENA opens after a minute without a kill): no 9,000 and no Epic pick\n\n**\"?\" stop: The Signal Flare (solo or split screen)**\n- At a \"?\" showing THE SIGNAL FLARE over the Missile Area picture, pick Light it. Stand in the gold ring at the middle: the top line counts HOLD THE RING down from 0:45 and stops (GET TO THE RING) when you step out. At 0:00 the arena ends, RING HELD on the stage's end, then THE CRATE PICK ONE: three picks, no reroll, then the shop\n- Another run, pick Throw it and run: about 4 s into the next arena THE CRATE IS DOWN, a gold marker with its distance, and an elite (one of the map's own) next to it. Break it (CRATE TAKEN): after that arena's reward comes the crate's pick of three, then the shop. Leave it standing: CRATE LEFT and no pick\n- Another run, pick Keep it: as the next arena starts, THE FLARE BLINDS THEM and its first Majini stand stunned for about 5 s\n- In the ring arena, stay out of the ring for a minute: END THIS ARENA on the RUN card opens; it ends the arena with RING LOST and no crate\n- Split screen: either player in the ring runs the clock, and each player gets their own crate pick after their reward\n\n**Your own animation edits (if you edit animations)**\n- Make a folder in RogueMercenaries\\mods\\Motions (its README.txt says how) and put a motion list you changed in it, named as the game's list (pl00action.lmt for Chris's melee, from his BSAA outfit's archive). Start the game: a small pl00action.rmedit file appears beside it\n- A run as Chris in his BSAA outfit: his melee plays your edit (two moves swapped: each button gives the other move)\n- A run as Chris in Warrior: his own moves, unchanged (that outfit carries another copy of the list)\n- Delete only the .lmt and start again: the edit stays on (the .rmedit is the file you share). Delete the whole folder: the game's own moves\n- Split screen, Chris BSAA and Chris Safari: both play the edit. Online: your screen shows your partner's BSAA Chris with your edit; your partner's screen without the folder shows the game's moves\n\n**CREDITS: the weapon-pack makers**\n- Rogue menu > CREDITS: after the MADE BY rows, nine rows read THEIR WORK INSIDE: COND3MNED24, VERDUGO7, IZACKY, ANGELTITILXYZ, NUTELCIO, KNABSI, KREED, DOGUIN23, SUMINTOMOTO\n- Move onto KREED, DOGUIN23, SUMINTOMOTO, VERDUGO7 and IZACKY: each one's help names its pack (RE4 VR Weapon Pack, REVELATIONS LEGENDARY WEAPONS PACK, MOD Weapon IMI desert Eagle and AWP Costume, Cond3mned and verdugo7 Gun Pack) and says 'In Rogue Mercenaries with their permission. Thank you.'; press one and its Nexus page opens\n\n**Easier perk picking**\n- Rogue menu: the PERKS row reads the three perks worn, like IRON GRIP · AMMO BELT · FIELD MEDIC (EMPTY for an empty slot).\n- A on PERKS (no character picked yet: CHOOSE A CHARACTER first, then PERKS comes back): the character's face and name at the top, then four cards (STYLE, SUPPLY, SUPPORT, the skin's build), each with its badge, name and what it does in one line; an empty slot is a rust EMPTY card and the cursor starts on it.\n- A on a slot: its perks, the ones you own first, then the ones to buy, dimmed, cheapest first (the price red when you are short). The worn one says WEARING and the cursor starts on it; the right panel shows the full text and IN PLACE OF the worn one.\n- A on a perk you own wears it and goes back to the slots with the choose sound (not the back sound). A on the worn one takes it off (in STYLE, the character's trait such as VETERAN comes back); the trait alone can't be taken off.\n- A on a perk you can afford buys it and wears it in one press, and your Credits go down; one you can't afford says how many Credits you are short.\n- Buy a perk in the SHOP, then open PERKS: its slot's card says NEW, and so does the perk in that slot's list; open the list once and NEW is gone.\n- The skin's card opens SKINS; picking a skin comes back to PERKS.\n- SHOP: A on a perk slot in the top strip opens that slot's list, and a shop song keeps playing; B goes back to the SHOP. The SHOP's PERKS tab is as it was.\n- Split screen: PERKS asks WHICH PLAYER; player 2's screen says PLAYER 2 PERKS in the header and shows player 2's character and perks.\n- Online lobby: X PERKS opens the same screen; wear another perk and your partner's lobby card shows it within a second.\n- MOD SETTINGS > MENU TEXT on STANDARD, then on EXTRA LARGE: on both PERKS screens the cards' words fit and nothing covers the badge or the tags beside it.\n\n**ACHIEVEMENTS that fit**\n- Set MOD SETTINGS > MENU TEXT to the biggest, then open Rogue menu > ACHIEVEMENTS: squares four across and three down, each a medal (a picture on CHARACTERS and UNLOCKS) with its name on one line and diamonds, a bar and a count under it. No text runs past a square. SECRETS' squares say ??? with their hint.\n- The D-pad moves square by square and stays in the tab, LB/RB change tabs, past the third row the list scrolls (a gold bar at the right). The mouse wheel scrolls and a click picks a square.\n- The card on the right: medal, name, a line like 'TIER III OF V · NEXT: IV, GOLD' in metal colours, the goal, a bar and a count. CAREER shows five TIERS lines (the next one outlined in gold, a tick on the earned ones); CHARACTERS shows a MASTERY checklist ending 'ALL FIVE: THE TITLE X MASTER'. Nothing over the medal, nothing cut off.\n- Under the card a line like 'EARNED 10 DEC · 4% · PINNED'. The footer shows A Pin/Unpin (earned ones only) and Y Wear/Take off. On the unlocked package the header says 'THE UNLOCKED PACKAGE EARNS NONE', once.\n- STATISTICS: ACHIEVEMENTS is a row of its own at the bottom, pinned ones as a medal with the name under it, the title you wear in its metal. After a run (LAST RUN shown) it is still three rows, with big numbers.\n- Again with MENU TEXT on the smallest: the same screens fit. A long description on the SHOP's tabs pages with LT/RT.\n\n**Achievements in their metal**\n- An earned square is shaded and framed in its metal (bronze, silver, gold, platinum), its medal in that metal; one not earned stays dark\n- CAREER's squares: five diamonds (two bronze, silver, gold, platinum), filled up to the tier you reached\n- A platinum square (a CAREER tier V, or a platinum feat) has a streak of light crossing it every few seconds\n- NEW or PINNED sits in a square's top left corner; the square under the cursor is the gold slab, framed in its own metal\n\n**Achievements**\n- On the unlocked package: the Rogue menu has ACHIEVEMENTS under STATISTICS reading 0 OF N; tabs CAREER, FEATS, LADDER, SECRETS, EVENTS, CHARACTERS, UNLOCKS (LB/RB), every square dark, SECRETS as ??? with a hint; a run pops no cards\n- On the normal package, the first start: a card at the top says ACHIEVEMENTS, N EARNED BY YOUR RUNS SO FAR, with the menu's sound, for 4 s\n- In a run: kills pop a card at the top (e.g. MAJINI HUNTER, BRONZE, +10 POINTS, +100 CREDITS) with the sound, over the fight but clear of the HUD; on a style run it sits lower, under the style gauge\n- The stage clear lists what the arena earned (ACHIEVEMENT lines, two then +N MORE) and ALMOST THERE with the nearest goal (e.g. 12 KILLS TO GO); the run's end has a chip for each achievement the run earned\n- Back in the menu: the ACHIEVEMENTS row says NEW; inside, the new squares read NEW, earned ones take their metal's colour, CAREER shows its tier with the next goal, and your Credits went up by the tier's\n- A on an earned square pins it (PINNED, three at most); STATISTICS then shows an ACHIEVEMENTS section with the points, how many, the title worn and the pins\n- The LADDER and EVENTS tabs and the ACHIEVEMENTS board on LEADERBOARDS fill from your leaderboard runs\n\n**Achievement looks (titles, backgrounds, icons)**\n- SHOP > WARDROBE: filters TITLES, BACKGROUNDS, ICONS, COLOURS, FINISHES; each square says TITLE, PLATE, BANNER, BADGE, EMBLEM or NAME COLOUR\n- ACHIEVEMENTS: the card says what an achievement gives (CAREER: a badge from tier I, a title at III, a banner at V; a character: each mastery's piece and the master title); Y on an earned square wears all of its looks, Y again takes them off\n- Wear a banner you've earned (THE HORDE, say): your name sits on a Mercenaries results picture, darker behind the name, platinum ones with a shine; the SHOP strip's PLATE slot names it\n- Wear an emblem (a character's bust, the M29, Jill): its picture in a metal frame before your name\n- Titles in their metal: GHOST gold, EXTERMINATOR silver, PERFECTIONIST platinum; a season title stays dust gold\n- A bought season plate worn, then an achievement banner: the plate's square is no longer WEARING; A on the plate puts it back; taking the banner off shows the plate again (your LEADERBOARDS rows show the banner while you wear it)\n- The run's end shows your name in its look\n- Online: your partner's lobby card, BROWSE HOSTS, the HUD name and the loading card (both players' strips under the map) show your look\n\n**Three \"?\" stops from 0.3.8b**\nNone of them comes up online.\n\nIrving's Loan (solo, Long or Marathon runs):\n- IRVINGS LOAN, its two rows marked LOAN. Take it all: +10,000 Naira, and the run map's top line shows a rust tag IRVING WANTS ₦15K IN 3 ARENAS that counts down after each arena (a \"?\" doesn't count).\n- Keep 15,000 or more: after the third arena's reward the shop opens with \"Irvings man takes the 15,000 Naira you owe before you shop. You are square.\" and 15,000 less; the tag is gone.\n- Another run: take it all, then spend below 15,000 before that shop: a message says you cannot pay, your Naira goes to 0, the map reads IRVINGS MEN BREAK INTO THE NEXT 2 ARENAS, and each of the next two arenas starts with \"Irvings men have come to collect.\" and a big one breaks in.\n- Take half: +5,000 now, 7,500 taken at the third arena's shop. Refuse: \"He shrugs and pockets the envelope.\" and nothing changes.\n\nThe Quartermaster's Bet (solo or split screen):\n- THE QUARTERMASTERS BET, pick Take the bet. In the next arena no kill, crate or barrel drops ammo (herbs and grenades still do). A THE BET card at the top left says N ROUNDS KEPT, 40 A ROUND and the Naira, going down as you fire. At the clear a message 'The bet: N rounds kept' and a THE BET line on the stage's end counting up N x 40.\n- Double or nothing: no ammo and no herbs or sprays drop in that arena, its chests hold none either, and the clear pays 100 a round.\n- Not today: the next arena is a normal one.\n- During a bet: drop some ammo out of your case: it still lands and you can pick it back up. Run every gun dry before a boss: no supply crate comes.\n- END THIS ARENA (RUN card) during a bet: the stage's end says THE BET NO PAY.\n\nWesker's Test (solo or split screen):\n- WESKERS TEST over the Ship Deck picture, three choices: Prove him wrong, Handguns only, Hang up.\n- Prove him wrong: the next arena starts with no guns and no hand grenades, only the knife and a flash grenade. The card at the top left says WESKERS TEST, KNIFE AND FLASHES ONLY, NEXT FLASH 0:15, and a flash grenade comes every 15 s until you hold 5 (FLASH GRENADES FULL).\n- Clear that arena: your guns are back in their cells with their rounds and levels, the stage end says WESKERS TEST PASSED, and Wesker's Approval is in your run perks.\n- With Wesker's Approval: fire a few shots, then kill an enemy with a melee move: the gun in your hands is full again, and your case's ammo is the same.\n- Another run, Handguns only: the next arena keeps only your handguns and grenades; clear it: +8,000 Naira, WESKERS TEST PASSED, every gun back.\n- Prove him wrong, then END THIS ARENA from the RUN card: your guns come back and there's no perk.\n\n**A pose at the stage clear**\n- Clear an arena in a normal run: as the last enemy falls your character taunts (the L3 + R3 move), then the stage clear screen opens and its tally counts up. In a boss arena: the boss's fall first, then the taunt.\n- Aim or run as the arena ends: the gun comes down (or you stop), then the taunt. During it buttons and moving do nothing; the right stick and the mouse still turn the camera.\n- A style stage's TIME UP: the taunt plays too, the enemies still standing do you no harm, and one coming within about 3 m opens the screen at once.\n- END THIS ARENA from the RUN card: no taunt, the screen opens at once as before.\n- Online: each screen shows both characters taunting before the results open.\n\n**Season Shop and gun finishes**\n- SHOP > SEASON: this week's three contracts (easy, medium, hard) with their BOUNTY pay; the items cost what the README says (a badge 600,000 up to 100M)\n- SEASON's FINISHES filter (LT/RT): gun finishes framed in their rarity colours, the L.Hawk and AK-74 locked FROM 1 FEB\n- Y on a finish shows its picture large, your own gun painted (gold, chrome, dark Night Ops, white-grey Arctic camo); X inside that try-on gives it to your last partner (pressed twice)\n- X on a tile pins it (GOAL chip, an olive bar along its foot; X again unpins); finish a run: the run's end shows GOAL: <ITEM> with how much of it you have and its bar\n- If you own GOLD M92F: wear it in the WARDROBE and start a run as Chris, Sheva, Leon, Ada, HUNK, Claire or Excella: by about 3 s after arena 1's countdown the M92F in your hands is gold, and it stays gold through arena 2; online your partner sees it too. Still not gold: send your logs.\n- MOD SETTINGS, STEAM LINK: a QR code and OPEN\n- SHOP, WARDROBE: wear a plate, title, badge or colour, then take it off; your name on LEADERBOARDS, the lobby card and the run end changes with it\n- LEADERBOARDS: names show in their looks; the SEASON and LIFETIME tabs list BOUNTY earned, your row in your colour\n- CREDITS: a SUPPORTERS section (empty for now)\n- What you earned and bought in the versions before is still there\n\n**The main menu's SHOP**\n- Main menu SHOP: five tabs GUNS, PERKS, MUSIC, SEASON, WARDROBE, each with its count; LB/RB change the tab, LT/RT the filter (ALL, kinds, characters); every square has one line of data and the side panel describes the focused one\n- GUNS: each square shows power, rounds and fire bars; Y opens a closer look with the gun's numbers; Y again (or B) closes it\n- Buying: A on something you can afford buys at once (a flash, the money drops, the chip says OWNED); what you can't afford is dimmed; what you can afford comes first and the order doesn't jump while you stay\n- The SHOP's PERKS tab: sections WHO YOU PLAY, then EVERYONE'S, then OTHER CHARACTERS' (dim); A on an owned perk equips it (green EQUIPPED) or takes it off\n- The strip on top: your skin, plate and perk slots; A on the skin goes to the skins, on the plate to WARDROBE (a perk slot: see Easier perk picking)\n- MUSIC: A on an owned album turns it on or off; buying one turns it on; Y plays a taste\n- NEW: things you've never seen wear NEW; leave the SHOP, come back and it's gone\n- Goal: X on a square pins it as your Credits goal (GOAL chip); at a run's end the goal's line and bar show under the badge; buying it unpins it\n- Mouse: click tabs, filter chips and squares; the wheel scrolls; clicks don't go through the closer look\n- In a run, the shop between arenas shows the same power, rounds and fire bars on gun offers\n\n**Menu music**\n- MUSIC with an album on (View/M in the Rogue menu; if only MERCENARIES THEME is on, turn an album on): its menu song plays in the menus and keeps playing\n- Rogue menu > SHOP: its shop song takes over; leave the SHOP and the menu song comes back where it was\n- Finish a run: a menu song plays through the results, stage screen and menus until the next match starts; between two arenas of a run no menu song plays\n- MUSIC on MERCENARIES THEME alone: the game's own menu music plays as before\n\n**Albums: Goin' Rogue, Resident Evil 2, Code: Veronica X**\n- Normal package: the SHOP's MUSIC tab shows GOIN' ROGUE with its cover for 150 Credits; Y plays a taste of its songs while the game's sound goes quiet, then it comes back. Buy it. (On the unlocked package the albums are owned from the start.)\n- MUSIC (View on a pad, M on the keyboard, or MOD SETTINGS > MUSIC), Goin' Rogue alone on: each arena plays Patrols Reaper, Breaking In, Granade Burst Tech or Mutated Horizon, a boss arena Morpholical Ascense or Self-devouring Bio-Weapon, never the same one twice in a row, and a card with the song, Stanley Cooper and the album shows at the bottom centre for 4 s as the arena begins. Playing Piers, Death Club Lazarus joins them.\n- Goin' Rogue on: the menus play Open Fire, the shops Comercial Break or Confort Shoppe.\n- MUSIC, Y on Goin' Rogue: its ten songs; pressing one plays it start to end, then the next; pressing it again stops it; leaving the page stops it and the game's sound comes back.\n- Goin' Rogue and BATTLE THEMES both on: Goin' Rogue's songs come up among the game's battle themes from arena to arena.\n- CREDITS lists Stanley Cooper under MADE BY as MUSIC.\n- MUSIC on RESIDENT EVIL 2: its songs play (BATTLE: Escape From Laboratory and Raccoon City; BOSS: The Second Malformation Of G, T-B, T-A; MENU: The Front Hall; SHOP: Secure Place; Ada's Theme in Ada's runs), and the now-playing card and the MUSIC screen show those names\n- RESIDENT EVIL CODE: VERONICA X (350 Credits): its songs play in the arenas (Here Comes the Knight, Through the Scope, A State of Emergency, Death Siege), boss arenas (Tyrant, Nosferatu, Alexia), the shops (A Moment of Relief) and the menus (Piano Roll, Prologue). As Claire, The Opening joins the arena songs; as Wesker, Awesome Powers. No song cut short, none much louder or quieter than the others.\n- CHARACTERS > Sherry > Monitor: a new, brighter portrait.\n\n**The MUSIC screen**\n- Rogue menu: View (M) opens MUSIC; press A on several covers, on and off: only the tile and the 'N OF M ON' count change, the panel and covers don't rise in again\n- Y on an album opens its songs (that one rises in, a new screen); B back to MUSIC, then A on a cover: still no replay\n- In a run's SHOP: View opens MUSIC over it; A on a cover keeps the screen still there too\n\n**Map music**\n- MUSIC on Goin' Rogue (or RE3 Nemesis). Finish an arena and open the SHOP: its shop song plays. Leave the SHOP: the same song keeps playing on the map without restarting, and the battle music stays out.\n- On the map, vote onto a \"?\" stop: the shop song keeps playing on the stop's screen, on any pick it gives, and back on the map.\n- Pick an arena on the map: the shop song plays until the screen goes to loading, then fades; the next arena's own music starts as usual.\n- Online, if you can: after the online SHOP the song keeps playing while you vote and while you wait for your partner, then fades as the next arena loads.\n\n**\"?\" stop: Chela's Dream**\n- A solo run: before the first boss (arena 4) a ? stop is never CHELAS DREAM; after it, a ? can be CHELAS DREAM with three choices (Live the dream, Half the dream, Wake up)\n- Live the dream: The Mines with a 60 s clock, only Reapers, three at once; kill one and another drops in; each kill pays about 1,500 Naira; at 0:00 the arena ends with 12,000 Naira\n- Half the dream: 30 s, two Reapers at once, about 750 a kill, 6,000 at the end; Wake up: nothing happens, the run goes on\n- Falling in the dream ends the run, as any death\n\n**Co-op enemy numbers**\n- Split screen (two pads), arena 1: the ENEMIES counter starts at 50 where solo starts at 20, and more are on the field at once than before\n- Solo: unchanged (arena 1 still 20)\n\n**Character skills (LB+RB)**\n- Chris: after 10 kills, LB+RB (Q) throws three punches (One-Two Haymaker) at whoever is ahead; pressing before it is ready shows what it waits for\n- Jill (BSAA): Sweep and Flip every 12 s: a sweep kick then a flip kick that knock down those ahead. Battle Suit has Twin Fury's four moves (see above), Classic keeps its own special on LB+RB\n- RE4 Wesker: after 12 kills, Cobra Chain plays three blows. Midnight and STARS Wesker are as before\n- Josh: 5 melee kills, then Maximum Straight: one punch that sends the enemy flying. Backup is on LB+R3; online its covering fire keeps going after the punch\n- Excella: 4 melee kills, then Disco Spin knocks down everyone within 3 m\n- Sheva: Scout's Mark every 20 s: the nearest 5 enemies turn gold for 10 s and every hit on them crits\n- Barry: Demolition Charge holds 2 (one per 10 kills): it rings the floor at his feet and goes off 3 s later. HUNK: after 20 kills, Umbrella Strike lands three blasts 2 s after, where he aims\n- Rebecca: Field Surgery (100 s, 3 s off a kill) heals her and her partner 40%, and burns and chills end. Sherry: G-Virus Surge fills as she loses 50% of her health, heals her to full, untouchable for 4 s\n- Leon: 3 kills each within 3 s of the last, then Lucky Break: the next 6 shots crit for triple damage. Ada: 5 headshots, then Assassin's Mark: for 8 s her shots kill anything under half health\n- Piers: Overcharge on LB+RB holds 3 bolts (one per 10 kills, pips over the ring); his dash on LB+R3 doesn't spend them\n- The shop's UPGRADES tile sells the skill to Lv 2 (25% faster) and Lv 3 (50% harder); the charge you had is still there in the next arena\n- Online: the guest's ring fills with the guest's own kills, each of you sees the other's punches and kicks, and the host's Field Surgery heals the guest\n\n**Uroboros Wesker's form**\n- Transform (30 virus, LB+L3): you hear 'The human race requires judgment.'; when it ends (time or END IT) 'This isn't over!'\n- In the form, without LB: only the seconds ring (out of 40) and LB MOVES; hold LB: the seven moves show; Y reads CHAIN x3 and is grey\n- Kill in the form: a green +0.5 pops by the ring and the seconds go up; it stops growing 40 s after you turned\n- Chain three attacks (lash, javelin, slam, eruption or leap, each within 0.6 s of the last one's end): a pulsing LB+Y ARM DANCE box shows; LB+Y: whip, swing, chop, and the ones it kills fly 20 m or more\n- LB+Y before the chain: ARM DANCE CHAIN x3 FIRST, nothing spent\n- LB+RB: he leaps about 9 m where you aim and lands with dust, hitting those around; facing a wall, he lands at the wall (under 2 m clear: LEAP NO ROOM)\n- Slam or eruption kills: the bodies fly 5-10 m; the javelin's fly along its line; a Big Man or Executioner hit by them stops for a moment\n- Big hits shake the camera (more with more enemies hit) and flash orange where they land; MOD SETTINGS > HIT SHAKE OFF: no shake, no flash\n- Pause in the form for a while: the seconds don't run, and after it kills still add time\n- Clear an arena while still transformed: the next arena starts with Wesker human (no form HUD, he can be hit)\n\n**Supply crates (out of ammo on a boss)**\n- A solo run to the first boss (arena 4): fire every gun empty with none of their rounds in your case. About 2 s later a gold SUPPLY N M marker points at a statue 6 to 30 m away (an arrow at the screen's edge when it is behind you). No OUT OF AMMO message appears.\n- Knife the statue and stand still: a gold SUPPLY bar fills in 3 s below the middle of the screen, then a SUPPLY CRATE card says what you got (e.g. +10 Handgun Ammo, +4 Shotgun Shells, +2 Magnum Ammo), rounds for one of the guns you carry.\n- Break it again and take a step, or let the boss hit you, before the bar is full: the bar goes, you get nothing, and the statue stands again at the same spot about 2.5 s later. Still dry after taking one: another crate comes.\n- Sheva with Scavenger: the bar fills in about 1.5 s (Scavenger's text now ends: Supply crates take half as long).\n- Split screen: each player's marker shows only on their own half (player 1 the top); player 2 breaking player 1's crate just puts it back.\n- Supply Line, a rare perk only a \"?\" stop gives: with it, a crate comes in normal arenas too. Online: no crates at all.\n\n**Online starts and rejoin**\n- One of you goes down and stays down while the other clears the arena, then you both vote the next: the next arena loads on both screens and the run goes on\n- Arena 1 starts with no stop whatever the guest picks: try Krauser (Face Paint) with Spare Quiver, Claire with Grenadier, Sheva BSAA with Close Support, Wesker Midnight. A line like \"Your Longbow: 35 -> 1, as the host has it.\" is fine; a stop at arena 1 is not.\n- Start online runs with Sheva BSAA and Close Support, HUNK RE2R or Wesker Midnight, on the host's side and on the guest's: arena 1 begins on both screens, no stopped message in its first seconds\n- If an online start does stop, the message \"Online Rogue stage stopped: ...\" says which side stopped it (the host or the guest), not \"timed out\"\n- On arena 2 or later, one of you turns off their internet for about 20 s: both games go back to ONLINE CO-OP by themselves, the host's lobby opens, the guest sees WAITING FOR <host>, then REJOIN <host>'S RUN; A puts both READY and the stopped arena starts again. B on that card says NOT NOW and CONTINUE ONLINE RUN stays.\n- The guest closes RE5 mid-run (arena 2 or later), starts it again and presses CONTINUE ONLINE RUN: the REJOIN card shows and A carries on the same run. If the host closes RE5 instead, the guest waits with a 5:00 countdown until the host presses CONTINUE ONLINE RUN.\n- Join a Rogue lobby: READY starts the run as before.\n- On the guest's screen, an elite's or mini-boss's health tag is full, not empty. Put Flash Rounds in ORGANIZE's TEAM BOX and take them back out with none left in your bag: they come back, no \"There is no room\".\n\n\n**More enemy types online for every host**\n- Host online (a partner joins): the arenas bring other enemies besides the town Majini (Executioners, Chainsaw Majini, elites), on both screens, none frozen or invisible on the guest's\n- Arena 4 (and 8 and 12) online is a regular arena for now: bosses online are still being tested\n- A route can lead to the Village, Ancient Village, Worship Area or Power Station, and both of you load it with its own enemies\n\n**The RUN card online**\n- In an online arena, START > ROGUE: RUN (or F7): MOVE ME moves only you; your partner stays where they are\n- After a minute without a kill, END THIS ARENA on the RUN card: your partner gets an agree card; when they hold A, both see ARENA ENDED NO CLEAR BONUS, then results with a C\n- Ask END THIS ARENA again and the partner presses B (or waits 20 s): the arena goes on and you are told\n- From arena 2 on, SAVE AND LEAVE agreed by the partner: both leave, and CONTINUE ONLINE RUN in ONLINE CO-OP starts that arena again\n- Stand still for 90 s with enemies left: the STUCK? card shows on both screens; holding Y moves only you\n\n**\"?\" stops online**\n- The run map shows the same \"?\" stops on both screens, never on the first layer or a boss's\n- Vote the route onto a \"?\": nobody travels; both see the stop's choices and each other's vote\n- Pick different choices at a stop: \"Drawn at random\" shows and both of you get the same outcome\n- What a stop gives (items, ammo, a gun or perk pick) comes to each of you; the Naira it pays or costs changes once for the team\n- Quit during a stop's vote, then CONTINUE ONLINE RUN: the same stop comes back with the same choices\n\n**BROWSE HOSTS and the lobby**\n- Enter online from the Rogue menu (HOST PUBLIC, then QUICK JOIN): no Runtime Error\n- One of you hosts publicly, the other opens BROWSE HOSTS: a list on the left (arena picture, portrait, the host's Steam name, character and outfit, run and arena, ping bars with ms) and the highlighted host's preview on the right with its perks and A JOIN; A joins\n- With nobody hosting, BROWSE HOSTS says NO HOSTS RIGHT NOW with 'Searching again in N s'; Y searches at once, A HOST PUBLIC hosts a public lobby\n- QUICK JOIN while your partner hosts: the picked host shows with JOINING IN 2 for 2 seconds (B in that time leaves), then the JOINING card shows the host and the steps\n- The lobby: two portraits face to face with CO-OP between them, each Steam name as the big title under its portrait; the partner's card shows their perks and the ping in ms\n- Host and wait for your partner: the empty seat says WAITING m:ss counting up and how the lobby is listed (LISTED WORLDWIDE); a sound plays when they come in and again when they ready up\n- The host wears a mod skin the guest doesn't have (e.g. HUNK RE2R): on the guest's screen the host's card shows the outfit slot's own portrait, a MODEL MISSING chip and a line naming the mod it needs; the host's own screen says nothing about it\n\n**Mod skins online (HUNK showed as Chris S.T.A.R.S.)**\n- Join as HUNK (the HUNK RE2R mod on both PCs): HUNK shows on both screens from arena 1, not Chris S.T.A.R.S.\n- As HUNK, picked-up ammo is for the gun in hand (machine gun rounds or shells), never magnum rounds, all run.\n\n**Shop upgrades and refines**\n- Shop between arenas, cursor on an UPGRADE: its tile shows the gun's picture with a small gold star and LV 2 > 3; the description lists only what moves, NOW -> AFTER in percent from the gun's start (DAMAGE, and ROUNDS, RELOAD TIME, FIRE RATE, PIERCING as the gun's table allows; FUEL, REACH and such on special guns); a stat already at its top is left out\n- Buy that upgrade: in under a second the numbers tick over to the new ones, flash green, then the tile says BOUGHT\n- A REFINE in the shop: RARITY e.g. RARE -> EPIC, ITS BONUSES GROW now -> after, and NEW BONUS reads ? ? ? (Revealed when you buy it); the same in a reward pick (Revealed when you take it) and at a ? stop\n- Buy or take a refine: a card rises over the screen (the gun, its rarity chip turns to the new colour, its bonuses tick, the new bonus pops in, about 2.5 s); A or B skips to its end, the next press closes it\n- A refine to Epic: the card first, then CHOOSE AN ELEMENT; a refine to Legendary: the element's evolution is on the card\n- Split screen: when player 2 buys a refine the card plays on player 2's half only; player 1 keeps shopping\n- Online: an upgrade in the shop shows the same lines and the gun's picture with the star (a refine shows its text; no card online yet)\n\n**Item prices and storage**\n- Shop: a First Aid Spray costs 5000, a Mixed Herb 4000, a Red Herb 3000, a Green Herb 1000\n- ORGANIZE INVENTORY with a Rotten Egg: its name reads ROTTEN EGG (no 0 after it) and SELL shows +1250 instead of no sale value (a Gold Egg +2000, a Herb (G and G) +1000)\n- Put an item in storage, pick it in the storage list, press an empty cell: it goes into that cell\n- Pick a stored item and press a cell holding something else: they swap places (that item goes to storage)\n- A stored Green Herb pressed on a Red Herb in the grid makes the Mixed Herb in that cell; stored handgun ammo pressed on the handgun loads it\n\n**CHARACTERS and SKINS (the menu sent you to the main menu)**\n- ROGUE MERCENARIES > CHARACTERS: pick Chris, then a skin. The menu stays open and you're back on the Rogue menu with PLAYER 1 showing that skin. Do it again with Sheva, Leon and Piers: it never drops you to the game's main menu.\n- SKINS of Piers, HUNK, Leon and Chris: the mod skins show MrPatriot's busts (Piers in his six looks, HUNK in his gas mask) on the menu's background, not the old screenshots.\n- Open SKINS a few times for different characters: it opens straight away, without the half-second freeze it had before.\n\n**Ascension levels**\n- START RUN > RUN LENGTH: ASCENSION is on top at OFF (levels open as you beat Uroboros Wesker; the unlocked package has all 15). Left and right step OFF to 15, A steps up and goes round to OFF; the box lists every debuff on, the newest one's text and its +Credits.\n- A run at Ascension 3: a kill pays less Naira, the shop's heal heals 30%, elites from arena 1; the run map's note says Ascension 3, the HUD strip ASC 3.\n- The run's end at a level: an ASCENSION n chip with its +Credits, and the Credits banked that much more than at OFF.\n- A Marathon (12 arenas) won at a level: that character's tile in CHARACTERS shows A<n> top left.\n- Ascension 10 or more, a boss arena: at 66% and 33% of its health the boss calls in 4 of the last arena's enemies, with a The boss calls for help notice.\n- Ascension 13 or more: regular enemies move 15% faster (offline runs).\n- LEADERBOARDS: an ASC column after PLACE (- for none), a face before each name, a level's score raised 10% a level; X opens WHOSE RUNS (ALL and a face each), A filters the board and goes back.\n- Online co-op hosted at a level: the lobby chip and both players' HUDs show ASC n; a daily or style run has no level.\n\n**Starting guns that follow the skin (Wesker's Hand Cannon and others)**\n- SHOP > PERKS, the SUPPLY perks, playing Wesker: switch his skin in SKINS and Hand Cannon's text follows it. Midnight: an S and W M500 and 6 magnum rounds. STARS: a Lightning Hawk and 6 magnum rounds. RE4: his Lightning Hawk made Epic, and 6 magnum rounds.\n- A run as STARS Wesker with Hand Cannon: at the first arena a message about 4 s reads HAND CANNON: LIGHTNING HAWK + 6 MAGNUM ROUNDS, and the grid has the Lightning Hawk and 6 magnum rounds, no M500.\n- A run as RE4 Wesker with Hand Cannon: the message reads HAND CANNON: LIGHTNING HAWK MADE EPIC + 6 MAGNUM ROUNDS, and his Lightning Hawk shows Epic in the shop's gun tiles and ORGANIZE.\n- Chris in Western Gunslinger with Shotgun Licence: the perk reads Western Gunslinger Chris starts with an M93R and 30 handgun rounds, and the run starts with an M93R and 30 handgun rounds (no Ithaca, no shells).\n- Jill in Classic with Rapid Response: the perk reads Classic Jill starts with an Ithaca M37 and 12 shotgun shells, and the run starts with the Ithaca M37 and 12 shells.\n\n**Smaller improvements**\n- Pause in an arena (START/Esc): ROGUE: RUN is under the game's rows (mouse too) and opens the RUN card; F7 in an arena opens and closes it too\n- RUN card, MOVE ME: you land on a spawn point with no enemy on it\n- RUN card, END THIS ARENA: locked with IN N S until a minute passes with no kill, then it ends the arena: ARENA ENDED NO CLEAR BONUS, a C, the kills' Naira kept\n- RUN card, SAVE AND LEAVE: back to the Play menu; CONTINUE RUN starts that arena again (try it in arena 1 too)\n- RUN card, ABANDON RUN: a tap does nothing; holding A about a second fills the bar and ends the run with RUN OVER\n- STUCK?: stand still with enemies left and no kill for 90 s: a card at the bottom; hold Y (F) moves you, hold X (R) ends the arena; it goes after 10 s or on a kill\n- Quit (pause > QUIT) at the results, reward, SHOP, map or a ? stop: CONTINUE RUN comes back on that same screen with the same offers, and its help says so\n- MAKE A BUG REPORT in MOD SETTINGS: Explorer opens on rogue-mercenaries-bug-report.zip; on the RUN card a message says where it is\n- F7 at the game's menus: the Rogue menu opens on the Play menu (no old F7 window)\n- MOD SETTINGS and RUN LENGTH's ASCENSION: values read < LARGE >; left/right and clicking an arrow change them, A steps on\n- Confirm cards: ABANDON on CONTINUE RUN, START RUN over a saved run, and today's DAILY ask first (A goes on, B keeps)\n- ORGANIZE: SELL needs a short hold (a tap doesn't sell); 'Sold for' and refusals show in a strip above the buttons\n- Top right: a small tag in the menus' look; between arenas no debug list\n- In an arena: boss tags, last-enemy markers, YOUR MOVES, Uroboros' form and the special rings in the menus' slabs, bigger with MENU TEXT\n- Waiting screens (online, or split screen's WAITING FOR PLAYER 2): a turning ring and WAITING m:ss\n- STATISTICS: sections RUNS, KILLS, BOSSES, CHARACTERS, RECORDS, LAST RUN with big numbers; LAST RUN opens its results\n- Split screen with two pads: PLAYER 1 or 2 opens one CHARACTERS screen, an orange and a blue cursor, each pad its own, skins and READY on each player's card\n- Split screen's route vote: the map much bigger, each player's slab under it with the arena in big letters and VOTED/CHOOSING\n- Pad glyphs: leaderboards' R3 / START / LT and the moves cards' stick clicks show a stick, the Menu button and a trigger, not text keycaps\n- MENU TEXT on EXTRA LARGE: help text wraps evenly, no one-word lines\n",
+   "dev": "# 0.3.9: dev test list\n\nSince 0.3.8e (1aacf7a, 2026-12-14 18:22) up to 25a71e8: 7 commit(s). Written 2026-12-14 20:21 by the Rogue Desk.\n\n**The package:** 0.3.9, a public release for Nexus (no -TesterBuild, no `test_build` line, no tests.json), from main d1020fb (the gate's build of it, 73 s, every test group in x64 and Win32; the code is 4c4f8e6's, d1020fb adds version.h and the READMEs), DLL `CF69FB81C7046BEA`, symbols in build/symbols/dinput8/3021C753458346FDABCDEE035996171E69. It is the same code as test DLL 62CB9177, which both PCs had. Installed 2026-12-14: unlocked on desktop-ejb6m8p 20:27 (adapter.json kept byte for byte; 62CB9177 in build/backups/pc-before-0.3.9-unlocked-20261214-202704) and normal on desktop-rjc1qut 20:29 (a copy without modinfo.ini for its older agent; adapter.json kept with its test_build line; 62CB9177 in its backup pc-before-0.3.9-20261214-202915 there): the two PCs pair online. The Steam Deck is offline: `python tools/bugdesk/pcs.py install robodeck RogueMercenaries-0.3.9.zip` when it is back. 0.3.9 posts to the leaderboards with BOUNTY (2026-12-14 19:26 UTC). **The public package has no TEST BUILD row or TESTS screen**, so online bosses stay off for players; your two PCs keep them (desktop-ejb6m8p's developer_mode, desktop-rjc1qut's test_build line), so the TEST BUILD checks below still run there. **The WARDROBE on the boards' server rollout still waits** (a terminal `claude` on desktop-ejb6m8p: 20261211100100 again, 20261214120000_wardrobe_boards, deploy season, submit, season-desk): until then your own LEADERBOARDS rows show your achievement looks and plates across the PLAYER column, and nobody else's boards do. The testers' list (RogueMercenaries-0.3.9-tests.txt) has the same checks in players' words, without log lines, machine names, developer flags, the desk tools' cards (Suggestions on the desk, moves previewed, Wilsonso's list, media for patch, the crash reader, the merge gate, my skills) or the test builds' online sections.\n\n## Built, not tested (2)\n\n### jill ability · `jill-ability`\nCommits since 0.3.8e: 8474ac9, 4c4f8e6. Claude's last word: Second fix landed (4c4f8e6): a move's end reloads her gun from the rounds in her inventory, not for free; test DLL 62CB9177 on both PCs\n- [ ] Tap A quickly (reload, back+A quick turn): works every time; 1-4 pick inventory slots\n- [ ] Hold LB, then B (or V): the stream; log 'special: smg_stream (button 3) ... [XInput pad]'\n- [ ] At 4 OF 4 the spin turns three times, about 7 s; log 'smg_spin (button 0) ...: 7.0 s'\n- [ ] No flash where bullets land; the shake while firing stays (HIT SHAKE)\n- [ ] Spin: 0 OF 4 at the start, a pip every 5 kills; the stream (LB+B / V) takes two pips\n- [ ] Slide: 2 OF 2, use both, the ring shows the seconds, one back 12 s after; full again next arena\n- [ ] Get hit and grabbed mid-move: health drops, the move goes on, the grab breaks; pause mid-move: it waits\n- [ ] Her own gun is out of sight during a move and back after it, reloaded from the inventory (next line); the first arena's card names B / V for the stream\n- [ ] After a move her gun is reloaded and the inventory's rounds for it drop by as many; with none carried it stays as it was; log 'twin fury: its end: reloads ... from the inventory'\n\n### Board plates run the PLAYER column · `board-plates-run-the-player-column`\nCommits since 0.3.8e: 232993d. Claude's last word: A worn plate or banner now runs the whole PLAYER column on the leaderboards, with STEAM and YOU on it; a title under a short name no longer sits under the tags; the opened run's card and the SHOP's Y try-on match. Landed 232993d; test DLL 119B3105 installed on this PC (0.3.8e's 4FC55451 backed up). A second read caught the tags over a title (it was so before too) and a missing gap: both fixed.\n- [ ] SHOP > WARDROBE: wear a plate (a colour) and then a banner. LEADERBOARDS: each of your rows has it across the whole PLAYER column, the same length on every row, with STEAM (when linked) and YOU on it.\n- [ ] Wear a title too: on a short name the title sits under it and STEAM/YOU come after the title, not over it.\n- [ ] A on your row (the run's card): the plate carries STEAM and YOU after the name.\n- [ ] SHOP > WARDROBE, Y on a plate: the ON THE BOARDS row shows it the same way (STEAM if your Steam link is on, YOU).\n\n## Shipped before, still not tested (56)\n\n### \"?\" stop: The Executioner's Promise · `stop-the-executioner-s-promise`\nIn 0.3.8e. Claude's last word: In 0.3.8e\n- [ ] Take the bet: in Public Assembly the card reads THE PROMISE, MEN LEFT 12; shoot, knife and grenade the Executioner while his men stand: his health bar does not move\n- [ ] Kill all 12 men: a toast says his men are down, his bar drops to a sliver and one hit (the knife too) kills him; 9,000 Naira and an Epic pick follow\n- [ ] Go for him alone: only the Executioner, nobody comes as his health falls, he takes about twice as long to kill; 45 Credits and a Legendary pick\n- [ ] Slip away: the Executioner breaks into your next arena about halfway through, his banner showing\n- [ ] Take the bet again and end it from the RUN card (END THIS ARENA opens after a minute): no 9,000 and no Epic pick\n\n### \"?\" stop: The Signal Flare · `stop-the-signal-flare`\nIn 0.3.8e. Claude's last word: In 0.3.8e\n- [ ] Solo run: at a '?' showing THE SIGNAL FLARE over the Missile Area picture (drawn at random since this install put the shipped stops.json back; ask me for the TEST one to meet it first), pick Light it. Stand in the gold ring at the middle: the top line counts HOLD THE RING down from 0:45 and stops (GET TO THE RING) when you step out. At 0:00 the arena ends, RING HELD on the stage's end, then THE CRATE PICK ONE: three picks, no reroll, then the shop.\n- [ ] Another run, pick Throw it and run: about 4 s into the next arena THE CRATE IS DOWN, a gold marker with its distance, and an elite (one of the map's own) next to it. Break it (CRATE TAKEN): after that arena's reward comes the crate's pick of three, then the shop. Leave it standing: CRATE LEFT and no pick.\n- [ ] Another run, pick Keep it: as the next arena starts, THE FLARE BLINDS THEM and its first Majini stand stunned for about 5 s.\n- [ ] In the ring arena, stay out of the ring for a minute: END THIS ARENA on the RUN card opens; it ends the arena with RING LOST and no crate.\n- [ ] Split screen (if you have it set up): either player in the ring runs the clock, and each player gets their own crate pick after their reward.\n\n### A loader for your animation edits · `a-loader-for-your-animation-edits`\nIn 0.3.8e. Claude's last word: In 0.3.8e\n- [ ] Start the game: mods\\Motions\\Chris Hook-Straight swap\\ now holds pl00action.rmedit (130 bytes); adapter.log says 'motions: Chris Hook-Straight swap\\pl00action.lmt made into pl00action.rmedit (130 bytes) ... 2 of its 1698524 bytes are yours; raw slots 10 (86 -> 110 frames), 18 (110 -> 86 frames)' and 'motions: 1 edit(s) on'\n- [ ] A run as Chris Redfield in BSAA: the melee that gave the Straight now gives the Hook and the other way round; the log has 'moves: chris_bsaa ... put in motion slot ...; your edit \"Chris Hook-Straight swap\"' and never 'NOT put'\n- [ ] A run as Chris in Warrior: his own moves, unchanged; the log says '... here is another copy (1765760 bytes ...) than any edit of it was made from: it stays as it is'\n- [ ] Delete only pl00action.lmt and start again: the swap stays (the .rmedit alone, as a shared edit comes). Then delete the whole folder: the game's own moves\n- [ ] Optional, split screen Chris BSAA + Chris Safari: both swapped. Optional online (PC host, Deck guest): your PC shows the partner's BSAA Chris swapped too; the Deck without the folder shows the game's moves\n\n### new enemies · `new-enemies`\nIn 0.3.8e. Claude's last word: In 0.3.8e\n- [ ] Public Assembly or another Town map: some Majini wear Kijuju Town's own looks; the first one you meet pops a NEW toast with how it fights\n- [ ] From arena 2, Majini heads can burst into plagas: Cephalo first, Duvalia and Kipepeo or Bui Kichwa deeper in; each form says NEW once\n- [ ] From arena 2, named variants: a Shield Majini, a Bomber whose death blows up near you, a bigger slower Brute, a fast Runner, a Leech healed by its hits on you\n- [ ] Take a champion route: its title (THE BUTCHER, THE WARDEN...) shows on screen and under its bar with its affixes; at each chunk its adds come and it stands still 4 s, INVULNERABLE, hits doing nothing; under a third it turns ENRAGED and faster\n- [ ] Deeper arenas: break-ins can be the Nightmare Executioner (You hear chains dragging.) or a Giant Majini; Spencer Mansion can field the Executioner\n- [ ] Put the Nemesis download (Nexus mod 577) into mods\\Enemies\\Nemesis: MOD SETTINGS reads ENEMY MODS 1 FOUND; when he breaks in his banner ends MOD BY ANGELTITILXYZ, he wears the mod in that arena and the next arena's Gatling Majini look like the game's; the run's end lists MOD ENEMIES\n- [ ] Ascension 6 or more: RUN LENGTH's ASCENSION box lists FROM 6: ENEMIES; Lickers come three at a time\n- [ ] An online run: none of this, the old enemies and champions\n\n### Ask the other weapon-pack makers · `ask-gun-makers`\nIn 0.3.8e. Claude's last word: In 0.3.8e\n- [ ] Rogue menu > CREDITS: after the MADE BY rows, nine rows read THEIR WORK INSIDE: COND3MNED24, VERDUGO7, IZACKY, ANGELTITILXYZ, NUTELCIO, KNABSI, KREED, DOGUIN23, SUMINTOMOTO; no costume maker among them\n- [ ] Move onto KREED, DOGUIN23, SUMINTOMOTO, VERDUGO7 and IZACKY: each help names its pack (RE4 VR Weapon Pack, REVELATIONS LEGENDARY WEAPONS PACK, MOD Weapon IMI desert Eagle and AWP Costume, Cond3mned and verdugo7 Gun Pack) and says 'In Rogue Mercenaries with their permission. Thank you.'; press one: its Nexus page opens (196, 1206, 320, 772)\n\n### \"?\" stop: Irving's Loan · `stop-irving-s-loan`\nIn 0.3.8e. Claude's last word: In 0.3.8e\n- [ ] Long or Marathon solo run, first \"?\": IRVINGS LOAN with two rows marked LOAN. Take it all: +10,000 Naira, and the run map's top line shows a rust tag IRVING WANTS ₦15K IN 3 ARENAS that counts down after each arena (a \"?\" doesn't count)\n- [ ] Keep 15,000 or more: after the third arena's reward the shop opens with \"Irvings man takes the 15,000 Naira you owe before you shop. You are square.\" and 15,000 less; the tag is gone\n- [ ] Another run: Take it all, then spend below 15,000 before that shop: the toast says you cannot pay, your Naira goes to 0, the map reads IRVINGS MEN BREAK INTO THE NEXT 2 ARENAS, and each of the next two arenas starts with \"Irvings men have come to collect.\" and a big one breaks in\n- [ ] Take half: +5,000 now, 7,500 taken at the third arena's shop. Refuse: \"He shrugs and pockets the envelope.\" and nothing changes\n\n### \"?\" stop: The Quartermaster's Bet · `stop-the-quartermaster-s-bet`\nIn 0.3.8e. Claude's last word: In 0.3.8e\n- [ ] Solo run: at a '?' showing THE QUARTERMASTERS BET pick Take the bet. In the next arena no kill, crate or barrel drops ammo (herbs and grenades still do); a THE BET card where the contract's goes says N ROUNDS KEPT, 40 A ROUND and the Naira, going down as you fire; at the clear a toast 'The bet: N rounds kept' and a THE BET line on the stage's end counting up N x 40\n- [ ] Double or nothing: no ammo and no herbs or sprays drop in that arena, its chests hold none either, and the clear pays 100 a round\n- [ ] Not today: the next arena is a normal one\n- [ ] During a bet: drop some ammo out of your grid, it still lands and you can pick it back up; run every gun dry before a boss: no supply crate comes\n- [ ] END THIS ARENA (RUN card) during a bet: the stage's end line says THE BET NO PAY\n\n### \"?\" stop: Wesker's Test · `stop-wesker-s-test`\nIn 0.3.8e. Claude's last word: In 0.3.8e\n- [ ] Solo run, a \"?\" stop: WESKERS TEST over the Ship Deck picture, three rows: Prove him wrong, Handguns only, Hang up\n- [ ] Prove him wrong: the next arena starts with no guns and no hand grenades, only the knife and a flash grenade; the HUD card says WESKERS TEST, KNIFE AND FLASHES ONLY, NEXT FLASH 0:15, and a flash grenade comes every 15 s until you hold 5 (FLASH GRENADES FULL)\n- [ ] Clear that arena: your guns are back in their cells with their rounds and levels, the stage end has WESKERS TEST PASSED, and Wesker's Approval is in your run perks\n- [ ] With Wesker's Approval: fire a few shots, then kill an enemy with a melee move: the gun in your hands is full again, and your bag's ammo is the same\n- [ ] Another run: Handguns only: the next arena keeps only your handguns and grenades; clear it: +8,000 Naira, WESKERS TEST PASSED, every gun back\n- [ ] Prove him wrong, then END THIS ARENA from the RUN card: your guns come back and there's no perk\n\n### A pose at the stage clear · `a-pose-at-the-stage-clear`\nIn 0.3.8e. Claude's last word: In 0.3.8e\n- [ ] Clear an arena in a normal run: as the last enemy falls your character taunts (the L3 + R3 move), then the stage clear screen opens and its tally counts up. In a boss arena: the boss's fall first, then the taunt\n- [ ] Aim or run as the arena ends: the gun comes down (or you stop), then the taunt. During it buttons and moving do nothing; the right stick and the mouse still turn the camera\n- [ ] A style stage's TIME UP: the taunt plays too, the enemies still standing do you no harm, and one coming within about 3 m opens the screen at once\n- [ ] END THIS ARENA from the RUN card: no taunt, the screen opens at once as before\n- [ ] Online, once the Deck or the other PC has this build too: each screen shows both characters taunting before the results open\n\n### Easier perk picking · `easier-perk-picking`\nIn 0.3.8e. Claude's last word: In 0.3.8e\n- [ ] Rogue menu: the PERKS row reads the three perks worn, like IRON GRIP · AMMO BELT · FIELD MEDIC (EMPTY for an empty slot).\n- [ ] A on PERKS: the character's face and name at the top, then four cards (STYLE, SUPPLY, SUPPORT, the skin's build), each with its badge, name and what it does in one line; an empty slot is a rust EMPTY card and the cursor starts on it.\n- [ ] A on a slot: its perks, the ones you own first, then the ones to buy, dimmed, cheapest first (the price red when you are short). The worn one says WEARING and the cursor starts on it; the right panel shows the full text and IN PLACE OF the worn one.\n- [ ] A on a perk you own wears it and goes back to the slots with the choose sound (not the back sound). A on the worn one takes it off (in STYLE, the character's trait such as VETERAN comes back); the trait alone can't be taken off.\n- [ ] A on a perk you can afford buys it and wears it in one press, and your Credits go down; one you can't afford says how many Credits you are short.\n- [ ] Buy a perk in the SHOP, then open PERKS: its slot's card says NEW, and so does the perk in that slot's list; open the list once and NEW is gone.\n- [ ] The skin's card opens SKINS; picking a skin comes back to PERKS.\n- [ ] SHOP: A on a perk slot in the top strip opens that slot's list, and a shop song keeps playing; B goes back to the SHOP. The SHOP's PERKS tab is as it was.\n- [ ] Split screen: PERKS asks WHICH PLAYER; player 2's screen says PLAYER 2 PERKS in the header and shows player 2's character and perks.\n- [ ] Online lobby (both PCs on this build): X PERKS opens the same screen; wear another perk and the partner's lobby card shows it within a second.\n- [ ] MENU TEXT 0 and 2: on both screens the cards' words fit and nothing overlaps the badge or the chips.\n\n### Bosses online (M11b B8) · `online-bosses`\nIn 0.3.8e. Claude's last word: In 0.3.8e\n- [ ] Host a Short run with TEST BUILD ON (ONLINE CO-OP), a partner joins: arena 4 is the Uroboros, on its own stage on both PCs\n- [ ] Arena 4: both screens show \"Boss: Uroboros\" and its boss bar, and on the guest's screen it moves and attacks (not frozen, not invisible)\n- [ ] Shoot the Uroboros from either PC: its bar goes down on both screens; when it dies the arena clears on both and the run goes on\n- [ ] The boss stays the boss: 15 s into arena 4 it does not turn into a Big Man Majini champion fight (that would mean the guest's PC did not see it)\n- [ ] After a Short run won, a new Short run's arena 4 can also be U-8 or Popokarimu: that boss fights on both screens too\n- [ ] A Long run: arena 8 is Uroboros Mkono, fighting on both screens\n\n### Moves previewed on the real model · `moves-previewed-on-the-real-model` (desk tools: not in the zips)\nIn 0.3.8e. Claude's last word: In 0.3.8e\n- [ ] Open https://claude.ai/artifact/HqCTgfFwwuHpRpDnZpNhAP on the phone: six clips loop (Wesker's dash with a following camera)\n- [ ] After the desk restarts: Roadmap > Moves shows the clips, playing while on screen; Open the clip, Copy command and Remove (asks first) work, on the PC and the phone\n- [ ] Ask a desk chat for a move clip (or run python scripts/move_clip.py chris Haymaker): it shows up in Moves a few seconds later\n\n### Merge gate for desk chats · `merge-gate-for-desk-chats` (desk tools: not in the zips)\nIn 0.3.8e. Claude's last word: In 0.3.8e\n- [ ] python tools/bugdesk/gate.py status says free and its last landing (e4f6338)\n\n### seasonal shop · `seasonal-shop`\nIn 0.3.8e. Claude's last word: In 0.3.8e\n- [ ] desktop-rjc1qut: wear GOLD M92F, play Chris (or Sheva, Leon, Ada, HUNK, Claire, Excella), start a run: by about 3 s after arena 1's countdown the M92F in your hands is gold, and stays gold in arena 2; then SEND LOGS (lines 'finish: ... is on' or 'finish: ... still not in memory')\n- [ ] This PC (developer mode): A on GOLD M92F in the WARDROBE (DEV), start a run as Chris: the M92F is gold in arena 1\n\n### achievements that unlock cosmetics like titles backgrounds, icons. · `achievements-that-unlock-cosmetics-like`\nIn 0.3.8e. Claude's last word: In 0.3.8e\n- [ ] SHOP > WARDROBE (developer mode): every achievement look listed as DEV beside the season's; filters TITLES, BACKGROUNDS, ICONS, COLOURS, FINISHES; each square says TITLE, PLATE, BANNER, BADGE, EMBLEM or NAME COLOUR\n- [ ] Wear THE HORDE (a banner): your name sits on a Mercenaries results picture, darker behind the name, with platinum's shine; the SHOP strip's PLATE slot names it\n- [ ] Wear an emblem (a character's bust, the M29, Jill): its picture in a metal frame before your name\n- [ ] Titles in their metal: GHOST gold, EXTERMINATOR silver, PERFECTIONIST platinum; a season title stays dust gold\n- [ ] A bought season plate worn, then an achievement banner: the plate's square is no longer WEARING; A on the plate puts it back; taking the banner off shows the plate again (since the wardrobe card your own LEADERBOARDS rows show the banner; others' boards once the server is rolled out)\n- [ ] ACHIEVEMENTS: the card says what a square gives (CAREER: badge from I, title at III, banner at V; a character: each mastery's piece and the master title); Y wears all of a square's looks, Y again takes them off\n- [ ] The run's end shows your name in its look\n- [ ] Online, this PC and desktop-rjc1qut: the partner's lobby card, Browse Hosts, HUD name and the loading card (both players' strips under the map) show your look\n\n### achievements text overflow and look bad · `achievements-text-overflow-and-look-bad`\nIn 0.3.8e. Claude's last word: In 0.3.8e\n- [ ] MENU TEXT 2, Rogue menu > ACHIEVEMENTS: squares four across, three down, each a medal (a bust on CHARACTERS/UNLOCKS) with its name on one line and diamonds, a bar and a count under it; no text past a square; SECRETS' squares say ??? with their hint\n- [ ] D-pad moves square by square inside the tab, LB/RB change tabs, past row three the list scrolls (gold bar at the right); mouse wheel scrolls and a click picks a square\n- [ ] The card on the right: medal, name, 'TIER III OF V · NEXT: IV, GOLD' in metal colours, goal, bar and count; CAREER's five TIERS lines (the next outlined in gold, ticks on earned); CHARACTERS' MASTERY checklist with 'ALL FIVE: THE TITLE X MASTER'; nothing over the medal, nothing cut\n- [ ] Card foot line like 'EARNED 10 DEC · 4% · PINNED'; footer prompts A Pin/Unpin (earned only) and Y Wear/Take off, no button words in the text; header says 'THE UNLOCKED PACKAGE EARNS NONE' once on the unlocked package\n- [ ] STATISTICS: ACHIEVEMENTS a row of its own at the bottom, pinned ones as a medal with the name under it, the title worn in its metal; after a run (LAST RUN shown) still three rows with big numbers\n- [ ] Also at MENU TEXT 0: the same screens fit; a long description on the SHOP's tabs pages with LT/RT\n\n### Wilsonso's RE5 animation list · `wilsonso-anim-list` (desk tools: not in the zips)\nIn 0.3.8e. Claude's last word: In 0.3.8e\n- [ ] Open re5-tools\\animation\\Animation lmt List (Wayback)\\page 1 (Wayback 2014-06-27).html in your browser: the thread's first page shows, starting with Wesker's list (1 - Panther Fang). It looks plain offline; the text is all there.\n\n### ascension levels once you finish uroboros wesker · `ascension-levels-once-you-finish-uroboro`\nIn 0.3.8e. Claude's last word: In 0.3.8e\n- [ ] START RUN > RUN LENGTH: ASCENSION is on top at OFF (the unlocked profile has all 15 open). Left and right step OFF to 15, A steps up and goes round to OFF; the box lists every debuff on, the newest one's text and its +Credits.\n- [ ] A run at Ascension 3: a kill pays less Naira, the shop's heal heals 30%, elites from arena 1; the run map's note says Ascension 3, the HUD strip ASC 3.\n- [ ] The run's end at a level: an ASCENSION n chip with its +Credits, and the Credits banked that much more than at OFF.\n- [ ] A Marathon (12 arenas) won at a level: that character's tile in CHARACTERS shows A<n> top left.\n- [ ] Ascension 10 or more, a boss arena: at 66% and 33% of its health the boss calls in 4 of the last arena's enemies, with a The boss calls for help notice.\n- [ ] Ascension 13 or more: regular enemies move 15% faster (offline runs).\n- [ ] LEADERBOARDS: an ASC column after PLACE (- for none), a face before each name, a level's score raised 10% a level; X opens WHOSE RUNS (ALL and a face each), A filters the board and goes back.\n- [ ] Online co-op hosted at a level: the lobby chip and both players' HUDs show ASC n; a daily or style run has no level.\n\n### Map music · `map-music`\nIn 0.3.8e. Claude's last word: In 0.3.8e\n- [ ] MUSIC on Goin' Rogue (or RE3 Nemesis). Finish an arena and open the SHOP: its shop song plays. Leave the SHOP: the same song keeps playing on the map without restarting, and the battle music stays out.\n- [ ] On the map, vote onto a \"?\" stop: the shop song keeps playing on the stop's screen, on any pick it gives, and back on the map.\n- [ ] Pick an arena on the map: the shop song plays until the screen goes to loading, then fades; the next arena's own music starts as usual.\n- [ ] Online, if you can: after the online SHOP the song keeps playing while you vote and while you wait for your partner, then fades as the next arena loads.\n\n### Media for patch · `media-for-patch`\nIn 0.3.8e. Claude's last word: In 0.3.8e\n- [ ] Open G:\\Projects\\re5mod\\dist\\nexus-images and look through 01-main to 10-mods: every number and claim right (30 arenas, 8 bosses, 34 guns, 15 characters, 48 skins, 83 perks), nothing cut off; tell me any wording to change\n- [ ] 01-main is the Nexus main image and 02-header the page header (1920x480); captions.txt has each image's title and description for the upload\n- [ ] Screenshots from the game: the newest (0.2.1) show the old menus. Say here who takes the new ones: you (the shot list is dist/nexus-images/screenshot-list.txt, 20 shots), or me when you tell me the PC is free\n\n### Crash reader · `crash-reader` (desk tools: not in the zips)\nIn 0.3.8e. Claude's last word: In 0.3.8e\n- [ ] Start the game: adapter.log has 'crash diagnostics installed (crash dumps on)'; play as usual, nothing changes\n- [ ] If the game crashes: the logs folder gets crash-<date>.dmp and adapter.log says 'crash dump (...) written'; send me the SEND LOGS code\n\n### Skills for Claude · `skills-for-claude` (desk tools: not in the zips)\nIn 0.3.8e. Claude's last word: In 0.3.8e\n- [ ] The next stop card (the Executioner's Promise) is built with re5-new-stop: its report follows the skill's steps\n\n### Browse Hosts with map, character and ping (M11b C3) · `online-browse-hosts`\nIn 0.3.8e. Claude's last word: In 0.3.8e\n- [ ] Enter online from the Rogue menu on the PC (HOST PUBLIC, then QUICK JOIN): no Runtime Error. PC log: online ping: Steam's relay network measuring (SteamNetworkingUtils004, relay status N), and no steamclient.dll first-chance line\n\n### \"?\" stops online · `stops-online`\nIn 0.3.8e. Claude's last word: In 0.3.8e\n- [ ] The run map shows the same \"?\" stops on both screens, never on the first layer or a boss's\n- [ ] Vote the route onto a \"?\": nobody travels; both see the stop's choices and each other's vote\n- [ ] Pick different choices at a stop: \"Drawn at random\" shows and both of you get the same outcome\n- [ ] What a stop gives (items, ammo, a gun or perk pick) comes to each of you; the Naira it pays or costs changes once for the team\n- [ ] Quit during a stop's vote, then CONTINUE ONLINE RUN: the same stop comes back with the same choices\n\n### When I select a character the manu crashes and sends me to the main menu · `when-i-select-a-character-the-manu-crash`\nIn 0.3.8e. Claude's last word: In 0.3.8e\n- [ ] ROGUE MERCENARIES > CHARACTERS: pick Chris, then a skin. The menu stays open and you're back on the Rogue menu with PLAYER 1 showing that skin. Do it again with Sheva, Leon and Piers: it never drops you to the game's main menu.\n- [ ] SKINS of Piers, HUNK, Leon and Chris: the mod skins show MrPatriot's busts (Piers in his six looks, HUNK in his gas mask) on the menu's background, not the old screenshots.\n- [ ] Open SKINS a few times for different characters: it opens straight away, without the half-second freeze it had before.\n\n### dedicated button in menu to open the music selection · `dedicated-button-in-menu-to-open-the-mus`\nIn 0.3.8e. Claude's last word: In 0.3.8e\n- [ ] Rogue menu: View (M) opens MUSIC; press A on several covers, on and off: only the tile and the 'N OF M ON' count change, the panel and covers don't rise in again\n- [ ] Y on an album opens its songs (that one rises in, a new screen); B back to MUSIC, then A on a cover: still no replay\n- [ ] In a run's SHOP: View opens MUSIC over it; A on a cover keeps the screen still there too\n\n### Wesker supply perk · `wesker-supply-perk`\nIn 0.3.8e. Claude's last word: In 0.3.8e\n- [ ] PERKS > SUPPLY with Wesker: switch his skin in SKINS and Hand Cannon's text follows it. Midnight: an S and W M500 and 6 magnum rounds. STARS: a Lightning Hawk and 6 magnum rounds. RE4: his Lightning Hawk made Epic, and 6 magnum rounds.\n- [ ] A run as STARS Wesker with Hand Cannon: at the first arena a message about 4 s reads HAND CANNON: LIGHTNING HAWK + 6 MAGNUM ROUNDS, and the grid has the Lightning Hawk and 6 magnum rounds, no M500.\n- [ ] A run as RE4 Wesker with Hand Cannon: the message reads HAND CANNON: LIGHTNING HAWK MADE EPIC + 6 MAGNUM ROUNDS, and his Lightning Hawk shows Epic in the shop's gun tiles and ORGANIZE.\n- [ ] Chris in Western Gunslinger with Shotgun Licence: the row reads Western Gunslinger Chris starts with an M93R and 30 handgun rounds, and the run starts with an M93R and 30 handgun rounds (no Ithaca, no shells).\n- [ ] Jill in Classic with Rapid Response: the row reads Classic Jill starts with an Ithaca M37 and 12 shotgun shells, and the run starts with the Ithaca M37 and 12 shells.\n- [ ] SHOP > SUPPLY: Hand Cannon lists each Wesker (an S and W M500; As STARS, a Lightning Hawk; As RE4, his Lightning Hawk made Epic), and Shotgun Licence and Rapid Response name Warrior, Western Gunslinger and Classic the same way.\n\n### Smaller improvements · `smaller-improvements`\nIn 0.3.8e. Claude's last word: In 0.3.8e\n- [ ] Pause in an arena (START/Esc): ROGUE: RUN is under the game's rows (mouse too) and opens the RUN card; F7 in an arena opens and closes it too\n- [ ] RUN card, MOVE ME: you land on a spawn point with no enemy on it\n- [ ] RUN card, END THIS ARENA: locked with IN N S until a minute passes with no kill, then it ends the arena: ARENA ENDED NO CLEAR BONUS, a C, the kills' Naira kept\n- [ ] RUN card, SAVE AND LEAVE: back to the Play menu; CONTINUE RUN starts that arena again (try it in arena 1 too)\n- [ ] RUN card, ABANDON RUN: a tap does nothing; holding A about a second fills the bar and ends the run with RUN OVER\n- [ ] STUCK?: stand still with enemies left and no kill for 90 s: a card at the bottom; hold Y (F) moves you, hold X (R) ends the arena; it goes after 10 s or on a kill\n- [ ] Quit (pause > QUIT) at the results, reward, SHOP, map or a ? stop: CONTINUE RUN comes back on that same screen with the same offers, and its help says so\n- [ ] MAKE A BUG REPORT in MOD SETTINGS: Explorer opens on rogue-mercenaries-bug-report.zip; on the RUN card a message says where it is\n- [ ] F7 at the game's menus: the Rogue menu opens on the Play menu (no old F7 window)\n- [ ] MOD SETTINGS and RUN LENGTH's ASCENSION: values read < LARGE >; left/right and clicking an arrow change them, A steps on\n- [ ] Confirm cards: ABANDON on CONTINUE RUN, START RUN over a saved run, and today's DAILY ask first (A goes on, B keeps)\n- [ ] ORGANIZE: SELL needs a short hold (a tap doesn't sell); 'Sold for' and refusals show in a strip above the buttons\n- [ ] Top right: a small tag in the menus' look; between arenas no debug list\n- [ ] In an arena: boss tags, last-enemy markers, YOUR MOVES, Uroboros' form and the special rings in the menus' slabs, bigger with MENU TEXT\n- [ ] Waiting screens (online, or split screen's WAITING FOR PLAYER 2): a turning ring and WAITING m:ss\n- [ ] STATISTICS: sections RUNS, KILLS, BOSSES, CHARACTERS, RECORDS, LAST RUN with big numbers; LAST RUN opens its results\n- [ ] Split screen with two pads: PLAYER 1 or 2 opens one CHARACTERS screen, an orange and a blue cursor, each pad its own, skins and READY on each player's card\n- [ ] Split screen's route vote: the map much bigger, each player's slab under it with the arena in big letters and VOTED/CHOOSING\n- [ ] Pad glyphs: leaderboards' R3 / START / LT and the moves cards' stick clicks show a stick, the Menu button and a trigger, not text keycaps\n- [ ] MENU TEXT on EXTRA LARGE: help text wraps evenly, no one-word lines\n- [ ] After any rescue (a stuck enemy moved, a boss hold let go): adapter.log has a line starting 'rescue:' that says why\n\n### More enemy types online by default (M11b B7) · `online-more-enemies`\nIn 0.3.8e. Claude's last word: In 0.3.8e\n- [ ] Host online with ONLINE CO-OP's TEST BUILD < OFF > (a partner joins): the arenas still bring other enemies besides the town Majini (Executioners, Chainsaw Majini, elites), on both screens\n- [ ] Same run, TEST BUILD OFF: arena 4 is a regular arena (no Uroboros, no champion fight with a boss bar)\n- [ ] A route can lead to the Village, Ancient Village, Worship Area or Power Station with TEST BUILD OFF, and both PCs load it with its own enemies\n- [ ] TEST BUILD < ON >: arena 4 is the Uroboros again, as in 0.3.7d\n\n### need to add custom soundtracks · `need-to-add-custom-soundtracks`\nIn 0.3.8e. Claude's last word: In 0.3.8e\n- [ ] Deck (normal package): the SHOP's MUSIC tab shows GOIN' ROGUE with your cover for 150 Credits; Y plays 20 s of each song in turn while the game's sound goes quiet, then it comes back. Buy it.\n- [ ] MUSIC (View, M, or MOD SETTINGS > MUSIC) with Goin' Rogue alone on (on the PC's unlocked package the album is owned from the start): each arena plays Patrols Reaper, Breaking In, Granade Burst Tech or Mutated Horizon, a boss arena Morpholical Ascense or Self-devouring Bio-Weapon, never the same one twice in a row, and a card with the song, Stanley Cooper and the album shows at the bottom centre for 4 s as the arena begins; playing Piers, Death Club Lazarus joins them.\n- [ ] Goin' Rogue on: the menus play Open Fire, the shops Comercial Break or Confort Shoppe.\n- [ ] MUSIC, Y on Goin' Rogue: its ten songs; pressing one plays it start to end, then the next; pressing it again stops it; leaving the page stops it and the game's sound comes back.\n- [ ] Goin' Rogue and BATTLE THEMES both on: Goin' Rogue's songs come up among the game's battle themes from arena to arena.\n- [ ] CREDITS lists Stanley Cooper under MADE BY as MUSIC.\n\n### shop upgrade · `shop-upgrade`\nIn 0.3.8e. Claude's last word: In 0.3.8e\n- [ ] Shop between arenas, cursor on an UPGRADE: its tile shows the gun's picture with a small gold star and LV 2 > 3; the description lists only what moves, NOW -> AFTER in percent from the gun's start (DAMAGE, and ROUNDS, RELOAD TIME, FIRE RATE, PIERCING as the gun's table allows; FUEL, REACH and such on special guns); a stat already at its top is left out\n- [ ] Buy that upgrade: in under a second the numbers tick over to the new ones, flash green, then the tile says BOUGHT\n- [ ] A REFINE in the shop: RARITY e.g. RARE -> EPIC, ITS BONUSES GROW now -> after, and NEW BONUS reads ? ? ? (Revealed when you buy it); the same in a reward pick (Revealed when you take it) and at a ? stop\n- [ ] Buy or take a refine: a card rises over the screen (the gun, its rarity chip turns to the new colour, its bonuses tick, the new bonus pops in, about 2.5 s); A or B skips to its end, the next press closes it\n- [ ] A refine to Epic: the card first, then CHOOSE AN ELEMENT; a refine to Legendary: the element's evolution is on the card\n- [ ] Split screen: when player 2 buys a refine the card plays on player 2's half only; player 1 keeps shopping\n- [ ] Online (PC and Deck, both on DF9CE1F8): an upgrade in the shop shows the same lines and the gun's picture with the star (a refine shows its text; no card online yet)\n\n### check some item prices · `check-some-item-prices`\nIn 0.3.8e. Claude's last word: In 0.3.8e\n- [ ] Shop: a First Aid Spray costs 5000, a Mixed Herb 4000, a Red Herb 3000, a Green Herb 1000\n- [ ] ORGANIZE INVENTORY with a Rotten Egg: its name reads ROTTEN EGG (no 0 after it) and SELL shows +1250 instead of no sale value (a Gold Egg +2000, a Herb (G and G) +1000)\n- [ ] Put an item in storage, pick it in the storage list, press an empty cell: it goes into that cell\n- [ ] Pick a stored item and press a cell holding something else: they swap places (that item goes to storage)\n- [ ] A stored Green Herb pressed on a Red Herb in the grid makes the Mixed Herb in that cell; stored handgun ammo pressed on the handgun loads it\n\n### Online HUNK shown as Chris S.T.A.R.S., drops for Chris · `online-hunk-shown-as-chris-s-t-a-r-s-dro`\nIn 0.3.8e. Claude's last word: In 0.3.8e\n- [ ] Your Deck as HUNK (RE2R skin) joins the PC: HUNK shows on both screens from arena 1, not Chris S.T.A.R.S.\n- [ ] As HUNK, picked-up ammo is for the gun in hand (machine gun rounds or shells), never magnum rounds, all run.\n- [ ] At the session's end the PC's log names the partner (no \"partner not known\"), and a pick line says published \"hunk/hunk_re2r\", not published \"\".\n\n### Online shop · `online-shop`\nIn 0.3.8e. Claude's last word: In 0.3.8e\n- [ ] MOD SETTINGS, STEAM LINK: a QR code and OPEN; OPEN takes you to Steam's sign-in, and within a few seconds of signing in the screen says LINKED (adapter.log: season: Steam link code made (200)).\n- [ ] MOD SETTINGS, SEASON TAG: A copies your RM- tag to the clipboard and a toast says so (log: season: the tag copied).\n- [ ] Finish a run that goes on the boards (a daily or a normal run): the run end's card shows +N BOUNTY (log: season: run <id> paid N BOUNTY (paid)).\n- [ ] SHOP, SEASON tab: Season 1 Winter's contracts and its items with BOUNTY prices; Y on an item tries it on your name and Y again takes it off; buy one you can afford and it shows as owned (log: season: buy ...).\n- [ ] SHOP, WARDROBE: wear a plate, title, badge or colour, then take it off; your name on LEADERBOARDS, the lobby card and the run end changes with it.\n- [ ] LEADERBOARDS: names show in their looks; the SEASON and LIFETIME tabs list BOUNTY earned, your row in your colour.\n- [ ] Online (the Deck on this build too): both lobby cards and Browse Hosts show each name's look, the partner's name sits bottom right of the HUD in the arena, and SHOP's X on an item pressed twice within 5 s gifts it to the partner (log: season: the partner's look p=...;i=...).\n- [ ] CREDITS: a SUPPORTERS section (empty until someone supports on Ko-fi).\n\n### Online work · `online-work`\nIn 0.3.8e. Claude's last word: In 0.3.8e\n- [ ] Host's ONLINE CO-OP shows TEST BUILD < ON > and TESTS; the guest's lobby card reads TEST BUILD · BOSSES · MORE ENEMIES\n- [ ] With TEST BUILD ON, online arenas bring other enemies besides the town Majini, on both screens (none frozen or invisible on the guest's)\n- [ ] After an online session, back in the menus: LOGS SENT and a 4-letter code (MOD SETTINGS > SEND LOGS NOW does the same by hand)\n- [ ] TESTS: mark a check WORKED, DIDN'T or NOT TRIED; it keeps its mark when you leave and come back\n- [ ] In an online arena, START > ROGUE: RUN (or F7): MOVE ME moves only you; your partner stays where they are\n- [ ] After a minute without a kill, END THIS ARENA on the RUN card: your partner gets an agree card; when they hold A, both see ARENA ENDED NO CLEAR BONUS, then results with a C\n- [ ] Ask END THIS ARENA again and the partner presses B (or waits 20 s): the arena goes on and you are told\n- [ ] From arena 2 on, SAVE AND LEAVE agreed by the partner: both leave, and CONTINUE ONLINE RUN in ONLINE CO-OP starts that arena again\n- [ ] Stand still for 90 s with enemies left: the STUCK? card shows on both screens; holding Y moves only you\n- [ ] Start online runs with Sheva BSAA and Close Support, HUNK RE2R or Wesker Midnight, on the host's side and on the guest's: arena 1 begins on both screens, no stopped card in its first seconds\n- [ ] If an online start does stop, the message \"Online Rogue stage stopped: ...\" says which side stopped it (the host or the guest), not \"timed out\"\n\n### online · `online`\nIn 0.3.8e. Claude's last word: In 0.3.8e\n- [ ] Arena 1 starts with no stop for each pick: your Deck as Krauser (Face Paint) with Spare Quiver, then Claire with Grenadier, Sheva BSAA with Close Support, Wesker Midnight. A toast like \"Your Longbow: 35 -> 1, as the host has it.\" is fine; a stop at arena 1 is not.\n- [ ] On arena 2 or later, cut one PC's network for about 20 s: both games go back to ONLINE CO-OP by themselves, the PC's lobby opens, the Deck shows WAITING FOR <host>, then REJOIN <host>'S RUN; A puts both READY and the stopped arena starts again. B on that card says NOT NOW and CONTINUE ONLINE RUN stays.\n- [ ] Close the Deck's RE5 mid-run (arena 2 or later), restart it, press CONTINUE ONLINE RUN: the REJOIN card shows and A carries on the same run. Close the PC's RE5 instead: the Deck waits with a 5:00 countdown until the PC's CONTINUE ONLINE RUN.\n- [ ] Arena 4 is a real boss (Uroboros, U-8 or Popokarimu) on both screens, never the Wesker probe. In a Long run, arena 7's route offers Mkono or Jill, never Aheri; Jill kicks, sweeps, rolls and jumps down on both screens, nobody can rescue her, and once killed she clears the arena and stays down.\n- [ ] The Deck joins the PC's Rogue lobby: READY starts as before. With the Deck's mod off (its dinput8.dll moved out), the PC shows NO ROGUE MOD and the arena never starts with it.\n- [ ] On the Deck, an elite's or mini-boss's health tag is full, not empty. Put Flash Rounds in ORGANIZE's TEAM BOX and take them back out with none left in your bag: they come back, no \"There is no room\".\n- [ ] Arena 4 on the tester build: a strip at the top names the step (\"TEST ... · LB+Y WORKED LB+X DIDN'T\"); hold LB and press Y: it turns green. The shop after it has a TESTS tab with the steps just played; MOD SETTINGS > TEST GUIDE OFF hides the strip. Once the session's logs upload, the desk's cards say PROVED BY LOGS or FAILED IN LOGS.\n\n### Browse Hosts as the workshop drew it · `browse-hosts-as-the-workshop-drew-it`\nIn 0.3.8e. Claude's last word: In 0.3.8e\n- [ ] PC hosts publicly, the Deck opens BROWSE HOSTS: a list on the left (arena picture, portrait, your Steam name, character and outfit, run and arena, ping bars with ms) and the highlighted host's preview on the right with its perks and A JOIN; A joins\n- [ ] With nobody hosting, BROWSE HOSTS says NO HOSTS RIGHT NOW with 'Searching again in N s'; Y searches at once, A HOST PUBLIC hosts a public lobby\n- [ ] QUICK JOIN with the PC hosting: the picked host shows with JOINING IN 2 for 2 seconds (B in that time leaves), then the JOINING card shows the host and the steps\n- [ ] The lobby: two portraits face to face with CO-OP between them, each Steam name as the big title under its portrait; the partner's card shows their perks and the ping in ms\n- [ ] Host before the Deck joins: the empty seat says WAITING m:ss counting up and how the lobby is listed (LISTED WORLDWIDE); a sound plays when the Deck comes in and again when it readies up\n- [ ] Wear a mod skin on the PC that the Deck doesn't have (e.g. HUNK RE2R): on the Deck only, the PC's card shows the slot's own model's portrait, a MODEL MISSING chip and a line naming the mod it needs; the PC's own screen says nothing about it\n\n### make a workshop on the next improvements to gameplay, to animations, to skills how to make · `make-a-workshop-on-the-next-improvements`\nIn 0.3.8e. Claude's last word: In 0.3.8e\n- [ ] Chela's Dream: a solo run, after arena 4 a ? can be CHELAS DREAM (drawn at random with the shipped stops.json); Live the dream = The Mines, 60 s, only Reapers, three at once, about 1,500 a kill, 12,000 at the end\n- [ ] Before the first boss no ? is ever CHELAS DREAM (the other stops come instead)\n- [ ] Split screen arena 1: ENEMIES starts at 50 (solo 20), more on the field at once\n- [ ] adapter.log at the start: 'crash diagnostics installed (crash dumps on)'\n\n### \"?\" stop: Chela's Dream · `stop-chela-s-dream`\nIn 0.3.8e. Claude's last word: In 0.3.8e\n- [ ] A solo run: before the first boss (arena 4) the ? stops are others, never CHELAS DREAM; after the boss a ? can be CHELAS DREAM with three choices (Live the dream, Half the dream, Wake up)\n- [ ] Live the dream: The Mines with a 60 s clock, only Reapers, three at once; kill one and another drops in; each kill pays about 1,500 Naira; at 0:00 the arena ends with 12,000 Naira\n- [ ] Half the dream: 30 s, two Reapers at once, about 750 a kill, 6,000 at the end; Wake up: nothing happens, the run goes on\n- [ ] Falling in the dream ends the run, as any death\n\n### Ammo when you run dry on bosses · `ammo-when-you-run-dry-on-bosses`\nIn 0.3.8e. Claude's last word: In 0.3.8e\n- [ ] A solo run to the first boss (arena 4): fire every gun empty with none of their rounds in your case. About 2 s later a gold SUPPLY N M marker points at a statue 6 to 30 m away (an arrow at the screen's edge when it is behind you). No OUT OF AMMO message appears.\n- [ ] Knife the statue and stand still: a gold SUPPLY bar fills in 3 s below the middle of the screen, then a SUPPLY CRATE card (chest-card) says what you got (e.g. +10 Handgun Ammo, +4 Shotgun Shells, +2 Magnum Ammo), rounds for one of the guns you carry.\n- [ ] Break it again and take a step, or let the boss hit you, before the bar is full: the bar goes, you get nothing, and the statue stands again at the same spot about 2.5 s later. Still dry after taking one: another crate comes.\n- [ ] Sheva with Scavenger: the bar fills in about 1.5 s (Scavenger's text now ends: Supply crates take half as long).\n- [ ] Split screen (if you play one): each player's marker shows only on their own half (player 1 the top); player 2 breaking player 1's crate just puts it back.\n- [ ] Supply Line, a rare perk only a \"?\" stop gives (luck: drawn at random): with it, a crate comes in normal arenas too. Online: no crates at all.\n\n### Achievements · `achievements`\nIn 0.3.8e. Claude's last word: In 0.3.8e\n- [ ] As installed (the unlocked package): the Rogue menu has ACHIEVEMENTS under STATISTICS reading 0 OF N; A opens tiles on CAREER, FEATS, LADDER, SECRETS, EVENTS, CHARACTERS, UNLOCKS (LB/RB), every tile dark, SECRETS as ??? with a hint, the strip under them ending 'The unlocked package earns none.'; a run pops no cards\n- [ ] To earn: take the \"everything_unlocked\": true line out of adapter.json (that plays the test profile.json, not your real progress) and start the game: a card at the top says ACHIEVEMENTS, N EARNED BY YOUR RUNS SO FAR, with the menu's sound, for 4 s. Put the line back after\n- [ ] In a run (line out): kills pop a card at the top (e.g. MAJINI HUNTER, BRONZE, +10 POINTS, +100 CREDITS) with the sound, over the fight but clear of the HUD; on a style run it sits lower, under the style gauge\n- [ ] The stage clear lists what the arena earned (ACHIEVEMENT lines, two then +N MORE) and ALMOST THERE with the nearest goal (e.g. 12 KILLS TO GO); the run's end has a chip for each achievement the run earned\n- [ ] Back in the menu: the ACHIEVEMENTS row says NEW; inside, the new tiles read NEW, earned ones take their metal's colour, CAREER shows TIER I OF V with the next goal, and your Credits went up by the tier's\n- [ ] A on an earned tile pins it (PINNED, three at most); STATISTICS then shows an ACHIEVEMENTS section with the points, how many, the title worn and the pins\n- [ ] Y on an earned FEATS or SECRETS tile (or a character with all five) wears its title: it shows on the screen's top line; Y again takes it off\n\n### Skills for every character (workshop) · `skills-for-every-character-workshop`\nIn 0.3.8e. Claude's last word: In 0.3.8e\n- [ ] Chris: after 10 kills, LB+RB (Q) throws three punches (One-Two Haymaker) at whoever is ahead; pressing before it is ready shows what it waits for\n- [ ] Jill (BSAA): Sweep and Flip every 12 s: a sweep kick then a flip kick that knock down those ahead. Battle Suit has Twin Fury's four moves (jill-ability, above), Classic keeps its own special on LB+RB\n- [ ] RE4 Wesker: after 12 kills, Cobra Chain plays three blows. Midnight and STARS Wesker are as before\n- [ ] Josh: 5 melee kills, then Maximum Straight: one punch that sends the enemy flying (Reunion Josh's punch, or Chris's straight if that file is missing). Backup is on LB+R3; online its covering fire keeps going after the punch\n- [ ] Excella: 4 melee kills, then Disco Spin knocks down everyone within 3 m\n- [ ] Sheva: Scout's Mark every 20 s: the nearest 5 enemies turn gold for 10 s and every hit on them crits\n- [ ] Barry: Demolition Charge holds 2 (one per 10 kills): it rings the floor at his feet and goes off 3 s later. HUNK: after 20 kills, Umbrella Strike lands three blasts 2 s after, where he aims\n- [ ] Rebecca: Field Surgery (100 s, 3 s off a kill) heals her and her partner 40%, and burns and chills end. Sherry: G-Virus Surge fills as she loses 50% of her health, heals her to full, untouchable for 4 s\n- [ ] Leon: 3 kills each within 3 s of the last, then Lucky Break: the next 6 shots crit for triple damage. Ada: 5 headshots, then Assassin's Mark: for 8 s her shots kill anything under half health\n- [ ] Piers: Overcharge on LB+RB holds 3 bolts (one per 10 kills, pips over the ring); his dash on LB+R3 doesn't spend them\n- [ ] The shop's UPGRADES tile sells the skill to Lv 2 (25% faster) and Lv 3 (50% harder); the charge you had is still there in the next arena\n- [ ] Online, with 0.3.9 on both PCs (SUPER HOT hosts, Grindin joins; the Deck needs it too): the guest's ring fills with the guest's own kills, each side sees the other's punches and kicks, and the host's Field Surgery heals the guest (Grindin's log: 'skill: the host's Field Surgery heals this player')\n\n### Co-op the rest of the way · `co-op-the-rest-of-the-way`\nIn 0.3.8e. Claude's last word: In 0.3.8e\n- [ ] Split screen (two pads), arena 1: the ENEMIES counter starts at 50 where solo starts at 20, and more are on the field at once than before\n- [ ] Solo: unchanged (arena 1 still 20)\n\n### Uroboros Wesker gets oomph · `uroboros-wesker-gets-oomph`\nIn 0.3.8e. Claude's last word: In 0.3.8e\n- [ ] Transform (30 virus, LB+L3): you hear 'The human race requires judgment.'; when it ends (time or END IT) 'This isn't over!'\n- [ ] In the form, without LB: only the seconds ring (out of 40) and LB MOVES; hold LB: the seven moves show; Y reads CHAIN x3 and is grey\n- [ ] Kill in the form: a green +0.5 pops by the ring and the seconds go up; it stops growing 40 s after you turned\n- [ ] Chain three attacks (lash, javelin, slam, eruption or leap, each within 0.6 s of the last one's end): a pulsing LB+Y ARM DANCE box shows; LB+Y: whip, swing, chop, and the ones it kills fly 20 m or more\n- [ ] LB+Y before the chain: ARM DANCE CHAIN x3 FIRST, nothing spent\n- [ ] LB+RB: he leaps about 9 m where you aim and lands with dust, hitting those around; facing a wall, he lands at the wall (under 2 m clear: LEAP NO ROOM)\n- [ ] Slam or eruption kills: the bodies fly 5-10 m; the javelin's fly along its line; a Big Man or Executioner hit by them stops for a moment\n- [ ] Big hits shake the camera (more with more enemies hit) and flash orange where they land; MOD SETTINGS > HIT SHAKE OFF: no shake, no flash\n- [ ] Pause in the form for a while: the seconds don't run, and after it kills still add time\n- [ ] Clear an arena while still transformed: the next arena starts with Wesker human (no form HUD, he can be hit)\n\n### achievements · `achievements-2`\nIn 0.3.8e. Claude's last word: In 0.3.8e\n- [ ] (Squares since 0.3.8b: DrawAchievementTile shades and frames an earned square in its metal, platinum's Shine, the cursor's gold slab framed in the metal; the row lines below are 0.3.8's.) As installed (unlocked package, nothing earned): Rogue menu > ACHIEVEMENTS: every row has a dim strip of its metal at its left end and its second line (BRONZE, SILVER, GOLD, PLATINUM, or TIER I NEXT) dimmed in that metal's colour; the icons are dark; CAREER rows have five outlined diamonds after TIER I NEXT (two bronze, silver, gold, platinum)\n- [ ] Earned rows: take the \"everything_unlocked\": true line out of adapter.json (the test profile, not your real progress) and open ACHIEVEMENTS: an earned row is shaded and framed in its metal, its icon on a round medal in that metal, its second line bright in it; a CAREER row at tier III (like Majini Hunter III) has three diamonds filled, the third silver, and IV, V outlined; bronze, silver, gold and\n- [ ] Platinum and the tags (line still out): a platinum row (a CAREER tier V, or a platinum feat if you have one) has a streak of light crossing it every few seconds; new ones show a gold NEW chip before the count; A on an earned row shows PINNED, and STATISTICS' ACHIEVEMENTS section draws that pin framed in its metal with the metal's name in it\n- [ ] The cursor: the row under the cursor stays the gold slab but keeps its metal strip, the medal and the diamonds, so you can still read its metal\n\n### Shop rework · `shop-rework`\nIn 0.3.8e. Claude's last word: In 0.3.8e\n- [ ] Main menu SHOP: five tabs GUNS, PERKS, MUSIC, SEASON, WARDROBE, each with its count; LB/RB change the tab, LT/RT the filter (ALL, kinds, characters); every square has one line of data and the side panel describes the focused one\n- [ ] GUNS: each square shows power, rounds and fire bars; Y opens a closer look with the gun's numbers; Y again (or B) closes it\n- [ ] Buying: A on something you can afford buys at once (a flash, the money drops, the chip says OWNED); what you can't afford is dimmed; what you can afford comes first and the order doesn't jump while you stay\n- [ ] The SHOP's PERKS tab (main menu PERKS opens its own screen since 0.3.8c): sections <NAME>, WHO YOU PLAY, then EVERYONE'S, then OTHER CHARACTERS' (dim); A on an owned perk equips it (green EQUIPPED) or takes it off\n- [ ] The strip on top: your skin, plate and perk slots; A on a perk slot opens that slot's list (Easier perk picking), on the skin the skins, on the plate WARDROBE\n- [ ] MUSIC: A on an owned album turns it on or off; buying one turns it on; Y plays a taste\n- [ ] NEW: things you've never seen wear NEW; leave the SHOP, come back and it's gone\n- [ ] Goal: X on a square pins it as your Credits goal (GOAL chip); at a run's end the goal's line and bar show under the badge; buying it unpins it\n- [ ] Mouse: click tabs, filter chips and squares; the wheel scrolls; clicks don't go through the closer look\n- [ ] Split screen: the SHOP's tabs with player 2's pad: LB/RB/LT/RT/X/Y work there (PERKS itself asks WHICH PLAYER since 0.3.8c)\n- [ ] Online lobby: X PERKS opens the PERKS screen (since 0.3.8c, see Easier perk picking); your partner still sees your perks\n- [ ] In a run, the shop between arenas shows the same power, rounds and fire bars on gun offers\n\n### RE2 Album · `re2-album`\nIn 0.3.8e. Claude's last word: In 0.3.8e\n- [ ] Game: MUSIC on RESIDENT EVIL 2. Its songs play where they did (BATTLE: Escape From Laboratory and Raccoon City; BOSS: The Second Malformation Of G, T-B, T-A; MENU: The Front Hall; SHOP: Secure Place; Ada's Theme in Ada's runs), and the now-playing card and the MUSIC screen show those names\n- [ ] Game folder: RogueMercenaries\\music\\resident-evil-2\\ holds escape-from-laboratory.sngw, raccoon-city.sngw, the-front-hall.sngw, the-second-malformation-of-g.sngw, t-a.sngw, t-b.sngw, secure-place.sngw, adas-theme.sngw and cover.png. No ytsave-... file\n- [ ] Desk, once it has restarted (it restarts by itself when no chat is busy): Albums > Resident Evil 2 shows the eight songs ready and ▶ plays them; core/music/Resident Evil 2/ has Escape From Laboratory.m4a and the others under their song names\n- [ ] Desk: ✎ on any song whose file is on this PC, save a new name: its file in core/music/<Album>/ takes the name at once, the song stays ready (no converting) with its places; then Put it in my game says 1 old file(s) out\n\n### Menu music · `menu-music`\nIn 0.3.8e. Claude's last word: In 0.3.8e\n- [ ] MUSIC with an album on (View/M in the Rogue menu; if only MERCENARIES THEME is on, turn an album on). Restart the game: at the title menu an album song plays and keeps going past the first second (log: 'menu song: album:... from 0.0 s' with no 'the menus are over (the game opened another track)' right after)\n- [ ] Rogue menu > SHOP: its shop song takes over; leave the SHOP and the menu song comes back where it was ('back where it was left')\n- [ ] Finish a run: a menu song plays through the results, stage screen and menus until the next match starts ('the menus are over (a match began)'); between two arenas of a run no menu song plays\n- [ ] MUSIC on MERCENARIES THEME alone: the game's own menu music plays as before ('menu song: the game's own menu music')\n\n### enemy issues · `enemy-issues-2`\nIn 0.3.8e. Claude's last word: In 0.3.8e\n- [ ] Village or Public Assembly with dogs: every dog comes running from inside the map, none from outside the walls where Majini climb in\n- [ ] Ship Deck, Prison, Missile Area or Experimental Facility with dogs: in the first moments another enemy may come in a dog's place, then dogs only from where they can reach you (adapter.log: 'ground: map N: K of M points a dog can walk from')\n- [ ] The big ones (chainsaw or Gatling Majini, big Majini, Executioners, a break-in, a route champion) also come from inside the map\n- [ ] A dog stuck outside a fence for 10 s without getting nearer: look away and it is moved in (adapter.log 'rescue: ... no nearer to anyone behind a wall')\n- [ ] Kill a Bui Kichwa mid-leap, close and from far away: no stagger; one that has grabbed you still lets go as before\n- [ ] SHOP > WARDROBE > BACKGROUNDS: BANNERS heading then PLATES (NO BANNER YET, faded, with none); wear a banner: the strip's plate slot says BANNER with its picture\n\n### wardrobe · `wardrobe`\nIn 0.3.8e. Claude's last word: In 0.3.8e\n- [ ] SHOP > WARDROBE: wear an achievement title, then a banner (DEV ones are fine in developer mode). Open LEADERBOARDS: every row that is yours shows that title and banner on your name, over the season item in the same slot.\n- [ ] Take them off in the WARDROBE, then reopen LEADERBOARDS: your rows show your season look again, or none.\n- [ ] The WARDROBE's help on an achievement look says: Everyone sees it: the boards, the lobby, Browse Hosts, your partner's HUD and the run's end. Wearing one says WEARING IT: THE BOARDS, THE LOBBY...\n- [ ] After the server rollout: on desktop-rjc1qut (normal package), wear a look its achievements earned. adapter.log says 'season: the boards show your achievement looks: ...'. Then restart the game on this PC: that player's rows on LEADERBOARDS show it.\n\n### Suggestions on the desk · `suggestions-on-the-desk` (desk tools: not in the zips)\nIn 0.3.8e. Claude's last word: In 0.3.8e\n- [ ] After the desk's restart, reload: a Suggestions tab after Bugs (on the phone: Ideas), its number = new ones + ones to tell; the list shows the forum's posts with their 👍 counts, tags and replies; Inbox / Planned / To tell / Answered / All and the sort (votes, new, activity) work, the search finds a word\n- [ ] Nothing picked: the overview says Needs you (or Nothing needs you) and lists the most wanted\n- [ ] Plan it on one with the three Discord boxes unticked: a card appears in Asked on the Roadmap with the player's words, its drawer shows From a player's suggestion; Discord unchanged; the suggestion moves to Planned\n- [ ] On another, Plan it (or Not planned) with the boxes ticked: the Discord post gets the tag (Planned / Not planned), the message in its thread and the ping\n- [ ] Tell on a planned one: a version box; it goes to Answered, the Discord tag Done replaces Planned, the message in the thread if ticked; Reopen brings one back to the Inbox\n- [ ] Claude: take on N new ▸ starts one desk chat that builds nothing; each suggestion then shows Claude's take with a verdict and a button that does it; Claude's take ▸ on one asks about that one only\n- [ ] ＋ Add one (from Nexus, Steam...): it joins the list with its source chip and no Discord buttons; Remove takes it away\n- [ ] The bell has a Suggestions filter; on the phone a suggestion opens full screen and Back returns to the list\n\n### Health in the run's shop · `health-in-the-run-s-shop`\nIn 0.3.8e. Claude's last word: In 0.3.8e\n- [ ] Shop between arenas while hurt: HEALTH, a bar (green, gold under 60%, red under 30%) and the percent in the shop's top strip on every tab\n- [ ] The heal's square says YOU 62% with a bar along its foot; its panel: Your health, 62% > 100%, the bar, +38% and the part lost past full (12% LOST)\n- [ ] At full health the heal says FULL HEALTH and looks locked; picking it says \"You are at full health: nothing to heal.\" and nothing is spent\n- [ ] A \"?\" stop whose choice heals or hurts (the ruins' Rest, the ambush's Slip away, the case's Force it open): the bar and +/-% on that choice (-25% IF IT GOES WRONG)\n- [ ] Split screen: each player's shop turn shows their own health\n- [ ] Online: each PC's shop shows its own health and won't buy the heal at full (online \"?\" stops have no bar yet)\n\n### Chest card · `chest-card`\nIn 0.3.8e. Claude's last word: In 0.3.8e\n- [ ] Open a chest with a key: a card at the top middle, CHEST n, the gun's picture with its rarity strip in the rarity's colour, the item, a refine as X TO RARE, the Naira, KEY USED · N KEYS LEFT, and the menus' confirm click; it fades after about 3.5 s, up to three stack\n- [ ] Break a chest with no key: a LOCKED card, a crossed-out key, KILL MAJINI FOR KEYS\n- [ ] A key drops: KEY FOUND, N KEYS HELD; a melee kill's stat gain (Excella's build): the build's name, MELEE KILL, e.g. DAMAGE +5%\n- [ ] A supply crate: SUPPLY CRATE with the rounds' picture and the count you got (N TO THE STORAGE when the grid is full)\n- [ ] Split screen: each player's cards in their own half; a style run: under the mission panel\n- [ ] Online: each PC shows the cards for its own chests and KEY FOUND when the team's keys go up\n\n### Perk Ideas: · `perk-ideas`\nIn 0.3.8e. Claude's last word: In 0.3.8e\n- [ ] Lazy Killer: kill enemies about 5 s apart. The score line's CHAIN keeps counting (x2, x3...) and its bar drains over 6 s; the stage clear says 'kills 6 seconds apart or less'. Without the perk, 5 s apart breaks the chain.\n- [ ] The Merchant: ORGANIZE > SELL a first aid s",
+   "edited": false,
+   "note": "Make for nexus, release and give me link for the artifact with the bcode and all for nexus and images and all that",
+   "packaged": "2026-12-14T20:34:35+01:00"
+  },
   {
    "version": "0.3.8e",
    "since": "0.3.8d",
@@ -12535,57 +13035,6 @@
    "edited": false,
    "note": "this one is normal build that will go on nexus, no online test shenanigans",
    "packaged": "2026-12-09T21:29:00+01:00"
-  },
-  {
-   "version": "0.3.7b",
-   "since": "0.3.7a",
-   "base": "dce5d5a",
-   "head": "7bbac56",
-   "asked": "2026-12-09T20:23:34+01:00",
-   "state": "packaged",
-   "items": {
-    "untested": [
-     "online-work",
-     "stops-online",
-     "online-bosses"
-    ],
-    "shipped": [
-     "media-for-patch",
-     "wesker-supply-perk",
-     "smaller-improvements",
-     "rogue-desk-on-a-phone",
-     "ascension-levels-once-you-finish-uroboro",
-     "map-music",
-     "dedicated-button-in-menu-to-open-the-mus",
-     "fixes-036c-crashes",
-     "online-browse-hosts",
-     "when-i-select-a-character-the-manu-crash",
-     "shop-upgrade",
-     "check-some-item-prices",
-     "need-to-add-custom-soundtracks"
-    ],
-    "done": [],
-    "building": []
-   },
-   "bugs": [],
-   "skipped": [],
-   "files": [
-    "RogueMercenaries-0.3.7b-TesterBuild-installer.zip",
-    "RogueMercenaries-0.3.7b-TesterBuild-plugin.zip",
-    "RogueMercenaries-0.3.7b-TesterBuild-unlocked-installer.zip",
-    "RogueMercenaries-0.3.7b-TesterBuild-unlocked-plugin.zip",
-    "RogueMercenaries-0.3.7b-TesterBuild-unlocked.zip",
-    "RogueMercenaries-0.3.7b-TesterBuild.zip"
-   ],
-   "lists": {
-    "testers": "dist/RogueMercenaries-0.3.7b-tests.txt",
-    "dev": "dist/RogueMercenaries-0.3.7b-tests-dev.md"
-   },
-   "testers": "**Rogue Mercenaries 0.3.7b (tester build): what to test**\nNew since 0.3.7a. Try what you can and say what you tried. This tester build sends your online sessions' logs, and a crash's, by itself: the menus show LOGS SENT and a short code, so give that code with anything you report in #bug-reports. The online checks below are also in the game: ONLINE CO-OP > TESTS, where you mark each WORKED, DIDN'T or NOT TRIED.\n\n**The tester build and the RUN card online**\n- Host's ONLINE CO-OP shows TEST BUILD < ON > and TESTS; the guest's lobby card reads TEST BUILD · BOSSES · MORE ENEMIES\n- With TEST BUILD ON, online arenas bring other enemies besides the town Majini, on both screens (none frozen or invisible on the guest's)\n- After an online session, back in the menus: LOGS SENT and a 4-letter code (MOD SETTINGS > SEND LOGS NOW does the same by hand)\n- TESTS: mark a check WORKED, DIDN'T or NOT TRIED; it keeps its mark when you leave and come back\n- In an online arena, START > ROGUE: RUN (or F7): MOVE ME moves only you; your partner stays where they are\n- After a minute without a kill, END THIS ARENA on the RUN card: your partner gets an agree card; when they hold A, both see ARENA ENDED NO CLEAR BONUS, then results with a C\n- Ask END THIS ARENA again and the partner presses B (or waits 20 s): the arena goes on and you are told\n- From arena 2 on, SAVE AND LEAVE agreed by the partner: both leave, and CONTINUE ONLINE RUN in ONLINE CO-OP starts that arena again\n- Stand still for 90 s with enemies left: the STUCK? card shows on both screens; holding Y moves only you\n\n**\"?\" stops online**\n- The run map shows the same \"?\" stops on both screens, never on the first layer or a boss's\n- Vote the route onto a \"?\": nobody travels; both see the stop's choices and each other's vote\n- Pick different choices at a stop: \"Drawn at random\" shows and both of you get the same outcome\n- What a stop gives (items, ammo, a gun or perk pick) comes to each of you; the Naira it pays or costs changes once for the team\n- Quit during a stop's vote, then CONTINUE ONLINE RUN: the same stop comes back with the same choices\n\n**Bosses online**\n- Host a Short run with TEST BUILD ON (ONLINE CO-OP), a partner joins: arena 4 is the Uroboros, on its own stage on both PCs\n- Arena 4: both screens show \"Boss: Uroboros\" and its boss bar, and on the guest's screen it moves and attacks (not frozen, not invisible)\n- Shoot the Uroboros from either PC: its bar goes down on both screens; when it dies the arena clears on both and the run goes on\n- The boss stays the boss: 15 s into arena 4 it does not turn into a Big Man Majini champion fight (that would mean the guest's PC did not see it)\n- After a Short run won, a new Short run's arena 4 can also be U-8 or Popokarimu: that boss fights on both screens too\n- A Long run: arena 8 is Uroboros Mkono, fighting on both screens\n\n__Still to test from 0.3.7a and before__\n\n**Wesker supply perk**\n- PERKS > SUPPLY with Wesker: switch his skin in SKINS and Hand Cannon's text follows it. Midnight: an S and W M500 and 6 magnum rounds. STARS: a Lightning Hawk and 6 magnum rounds. RE4: his Lightning Hawk made Epic, and 6 magnum rounds.\n- A run as STARS Wesker with Hand Cannon: at the first arena a message about 4 s reads HAND CANNON: LIGHTNING HAWK + 6 MAGNUM ROUNDS, and the grid has the Lightning Hawk and 6 magnum rounds, no M500.\n- A run as RE4 Wesker with Hand Cannon: the message reads HAND CANNON: LIGHTNING HAWK MADE EPIC + 6 MAGNUM ROUNDS, and his Lightning Hawk shows Epic in the shop's gun tiles and ORGANIZE.\n- Chris in Western Gunslinger with Shotgun Licence: the row reads Western Gunslinger Chris starts with an M93R and 30 handgun rounds, and the run starts with an M93R and 30 handgun rounds (no Ithaca, no shells).\n- Jill in Classic with Rapid Response: the row reads Classic Jill starts with an Ithaca M37 and 12 shotgun shells, and the run starts with the Ithaca M37 and 12 shells.\n- SHOP > SUPPLY: Hand Cannon lists each Wesker (an S and W M500; As STARS, a Lightning Hawk; As RE4, his Lightning Hawk made Epic), and Shotgun Licence and Rapid Response name Warrior, Western Gunslinger and Classic the same way.\n\n**Smaller improvements**\n- Pause in an arena (START/Esc): ROGUE: RUN is under the game's rows (mouse too) and opens the RUN card; F7 in an arena opens and closes it too\n- RUN card, MOVE ME: you land on a spawn point with no enemy on it\n- RUN card, END THIS ARENA: locked with IN N S until a minute passes with no kill, then it ends the arena: ARENA ENDED NO CLEAR BONUS, a C, the kills' Naira kept\n- RUN card, SAVE AND LEAVE: back to the Play menu; CONTINUE RUN starts that arena again (try it in arena 1 too)\n- RUN card, ABANDON RUN: a tap does nothing; holding A about a second fills the bar and ends the run with RUN OVER\n- STUCK?: stand still with enemies left and no kill for 90 s: a card at the bottom; hold Y (F) moves you, hold X (R) ends the arena; it goes after 10 s or on a kill\n- Quit (pause > QUIT) at the results, reward, SHOP, map or a ? stop: CONTINUE RUN comes back on that same screen with the same offers, and its help says so\n- MAKE A BUG REPORT in MOD SETTINGS: Explorer opens on rogue-mercenaries-bug-report.zip; on the RUN card a message says where it is\n- F7 at the game's menus: the Rogue menu opens on the Play menu (no old F7 window)\n- MOD SETTINGS and RUN LENGTH's ASCENSION: values read < LARGE >; left/right and clicking an arrow change them, A steps on\n- Confirm cards: ABANDON on CONTINUE RUN, START RUN over a saved run, and today's DAILY ask first (A goes on, B keeps)\n- ORGANIZE: SELL needs a short hold (a tap doesn't sell); 'Sold for' and refusals show in a strip above the buttons\n- Top right: a small tag in the menus' look; between arenas no debug list\n- In an arena: boss tags, last-enemy markers, YOUR MOVES, Uroboros' form and the special rings in the menus' slabs, bigger with MENU TEXT\n- Waiting screens (online, or split screen's WAITING FOR PLAYER 2): a turning ring and WAITING m:ss\n- STATISTICS: sections RUNS, KILLS, BOSSES, CHARACTERS, RECORDS, LAST RUN with big numbers; LAST RUN opens its results\n- Split screen with two pads: PLAYER 1 or 2 opens one CHARACTERS screen, an orange and a blue cursor, each pad its own, skins and READY on each player's card\n- Split screen's route vote: the map much bigger, each player's slab under it with the arena in big letters and VOTED/CHOOSING\n- Pad glyphs: leaderboards' R3 / START / LT and the moves cards' stick clicks show a stick, the Menu button and a trigger, not text keycaps\n- MENU TEXT on EXTRA LARGE: help text wraps evenly, no one-word lines\n\n**ascension levels once you finish uroboros wesker**\n- START RUN > RUN LENGTH: ASCENSION is on top at OFF. Left and right step OFF to 15, A steps up and goes round to OFF; the box lists every debuff on, the newest one's text and its +Credits.\n- A run at Ascension 3: a kill pays less Naira, the shop's heal heals 30%, elites from arena 1; the run map's note and the F7 panel say Ascension 3, the HUD strip ASC 3.\n- The run's end at a level: an ASCENSION n chip with its +Credits, and the Credits banked that much more than at OFF.\n- A Marathon (12 arenas) won at a level: that character's tile in CHARACTERS shows A<n> top left.\n- Ascension 10 or more, a boss arena: at 66% and 33% of its health the boss calls in 4 of the last arena's enemies, with a The boss calls for help notice.\n- Ascension 13 or more: regular enemies move 15% faster (offline runs).\n- LEADERBOARDS: an ASC column after PLACE (- for none), a face before each name, a level's score raised 10% a level; X opens WHOSE RUNS (ALL and a face each), A filters the board and goes back.\n- Online co-op hosted at a level: the lobby chip and both players' HUDs show ASC n; a daily or style run has no level.\n\n**Map music**\n- MUSIC on Goin' Rogue (or RE3 Nemesis). Finish an arena and open the SHOP: its shop song plays. Leave the SHOP: the same song keeps playing on the map without restarting, and the battle music stays out.\n- On the map, vote onto a \"?\" stop: the shop song keeps playing on the stop's screen, on any pick it gives, and back on the map.\n- Pick an arena on the map: the shop song plays until the screen goes to loading, then fades; the next arena's own music starts as usual.\n- Online, if you can: after the online SHOP the song keeps playing while you vote and while you wait for your partner, then fades as the next arena loads.\n\n**dedicated button in menu to open the music selection**\n- Rogue menu: View (M) opens MUSIC; press A on several covers, on and off: only the tile and the 'N OF M ON' count change, the panel and covers don't rise in again\n- Y on an album opens its songs (that one rises in, a new screen); B back to MUSIC, then A on a cover: still no replay\n- In a run's SHOP: View opens MUSIC over it; A on a cover keeps the screen still there too\n\n**Crash fixes in 0.3.6c**\n- No crash at an arena's end with Enhanced Movement at 240 fps.\n- Device lost: press Win+Ctrl+Shift+B in a match. The game comes back and the match goes on.\n\n**Browse Hosts with map, character and ping**\n- Open ONLINE CO-OP and try HOST PUBLIC, then QUICK JOIN and BROWSE HOSTS: no Runtime Error, and each host in BROWSE HOSTS shows its map, character and ping; QUICK JOIN picks the lowest ping\n\n**When I select a character the manu crashes and sends me to the main menu**\n- ROGUE MERCENARIES > CHARACTERS: pick Chris, then a skin. The menu stays open and you're back on the Rogue menu with PLAYER 1 showing that skin. Do it again with Sheva, Leon and Piers: it never drops you to the game's main menu.\n- SKINS of Piers, HUNK, Leon and Chris: the mod skins show MrPatriot's busts (Piers in his six looks, HUNK in his gas mask) on the menu's background, not the old screenshots.\n- Open SKINS a few times for different characters: it opens straight away, without the half-second freeze it had before.\n\n**shop upgrade**\n- Shop between arenas, cursor on an UPGRADE: its tile shows the gun's picture with a small gold star and LV 2 > 3; the description lists only what moves, NOW -> AFTER in percent from the gun's start (DAMAGE, and ROUNDS, RELOAD TIME, FIRE RATE, PIERCING as the gun's table allows; FUEL, REACH and such on special guns); a stat already at its top is left out\n- Buy that upgrade: in under a second the numbers tick over to the new ones, flash green, then the tile says BOUGHT\n- A REFINE in the shop: RARITY e.g. RARE -> EPIC, ITS BONUSES GROW now -> after, and NEW BONUS reads ? ? ? (Revealed when you buy it); the same in a reward pick (Revealed when you take it) and at a ? stop\n- Buy or take a refine: a card rises over the screen (the gun, its rarity chip turns to the new colour, its bonuses tick, the new bonus pops in, about 2.5 s); A or B skips to its end, the next press closes it\n- A refine to Epic: the card first, then CHOOSE AN ELEMENT; a refine to Legendary: the element's evolution is on the card\n- Split screen: when player 2 buys a refine the card plays on player 2's half only; player 1 keeps shopping\n\n**check some item prices**\n- Shop: a First Aid Spray costs 5000, a Mixed Herb 4000, a Red Herb 3000, a Green Herb 1000\n- ORGANIZE INVENTORY with a Rotten Egg: its name reads ROTTEN EGG (no 0 after it) and SELL shows +1250 instead of no sale value (a Gold Egg +2000, a Herb (G and G) +1000)\n- Put an item in storage, pick it in the storage list, press an empty cell: it goes into that cell\n- Pick a stored item and press a cell holding something else: they swap places (that item goes to storage)\n- A stored Green Herb pressed on a Red Herb in the grid makes the Mixed Herb in that cell; stored handgun ammo pressed on the handgun loads it\n\n**The Goin' Rogue album**\n- The SHOP's MUSIC (View, or M) shows GOIN' ROGUE with its cover for 150 Credits; X plays 20 s of each song; A buys it and it is ON at once\n- With GOIN' ROGUE on, each arena and boss arena plays Breaking In or Granade Burst Tech, never the same one twice in a row, and a card with the song, Chelas and the album shows at the bottom centre for 4 s as the arena begins\n- CREDITS lists Chelas under MADE BY as MUSIC\n",
-   "dev": "# 0.3.7b: dev test list\n\nSince 0.3.7a (dce5d5a, 2026-12-09 17:17) up to 7bbac56: 8 commit(s), 3 changed and 2 new file(s) not committed. Written 2026-12-09 20:23 by the Rogue Desk.\n\n## Built, not tested (3)\n\n### Online work · `online-work`\nCommits since 0.3.7a: e5f745e. Claude's last word: The Deck has the same DLL (13A7488C) over its normal 0.3.7a, so the PC can host and the Deck join; the Deck is not a test build (no TESTS, no uploads) but gets the bosses from the PC's lobby. Your PC's TESTS row lists the 21 online checks.\n- [ ] Host's ONLINE CO-OP shows TEST BUILD < ON > and TESTS; the guest's lobby card reads TEST BUILD · BOSSES · MORE ENEMIES\n- [ ] With TEST BUILD ON, online arenas bring other enemies besides the town Majini, on both screens (none frozen or invisible on the guest's)\n- [ ] After an online session, back in the menus: LOGS SENT and a 4-letter code (MOD SETTINGS > SEND LOGS NOW does the same by hand)\n- [ ] TESTS: mark a check WORKED, DIDN'T or NOT TRIED; it keeps its mark when you leave and come back\n- [ ] In an online arena, START > ROGUE: RUN (or F7): MOVE ME moves only you; your partner stays where they are\n- [ ] After a minute without a kill, END THIS ARENA on the RUN card: your partner gets an agree card; when they hold A, both see ARENA ENDED NO CLEAR BONUS, then results with a C\n- [ ] Ask END THIS ARENA again and the partner presses B (or waits 20 s): the arena goes on and you are told\n- [ ] From arena 2 on, SAVE AND LEAVE agreed by the partner: both leave, and CONTINUE ONLINE RUN in ONLINE CO-OP starts that arena again\n- [ ] Stand still for 90 s with enemies left: the STUCK? card shows on both screens; holding Y moves only you\n\n### \"?\" stops online · `stops-online`\nCommits since 0.3.7a: 37fae70. Claude's last word: \"?\" stops online (Online: What's Next, q-stops \"next\", N3 \"vote\"): the same stops on both machines, one vote each per choice, a split vote drawn; the host settles, each player gets their own gains, Naira once. 8 of the 15 stops come up online.\n- [ ] The run map shows the same \"?\" stops on both screens, never on the first layer or a boss's\n- [ ] Vote the route onto a \"?\": nobody travels; both see the stop's choices and each other's vote\n- [ ] Pick different choices at a stop: \"Drawn at random\" shows and both of you get the same outcome\n- [ ] What a stop gives (items, ammo, a gun or perk pick) comes to each of you; the Naira it pays or costs changes once for the team\n- [ ] Quit during a stop's vote, then CONTINUE ONLINE RUN: the same stop comes back with the same choices\n\n### Bosses online (M11b B8) · `online-bosses`\nCommits since 0.3.7a: d996a3a. Claude's last word: Real bosses online (Online: What's Next, q-bosses \"first\", N1 \"own\"): Uroboros, U-8, Popokarimu and Uroboros Mkono fight on their own stages at arenas 4 and 8 for both players; the other bosses stay champion fights; in test builds (TEST BUILD row) or with online_more_enemies. Replaces the Wesker probe checks.\n- [ ] Host a Short run with TEST BUILD ON (ONLINE CO-OP), a partner joins: arena 4 is the Uroboros, on its own stage on both PCs\n- [ ] Arena 4: both screens show \"Boss: Uroboros\" and its boss bar, and on the guest's screen it moves and attacks (not frozen, not invisible)\n- [ ] Shoot the Uroboros from either PC: its bar goes down on both screens; when it dies the arena clears on both and the run goes on\n- [ ] The boss stays the boss: 15 s into arena 4 it does not turn into a Big Man Majini champion fight (that would mean the guest's PC did not see it)\n- [ ] After a Short run won, a new Short run's arena 4 can also be U-8 or Popokarimu: that boss fights on both screens too\n- [ ] A Long run: arena 8 is Uroboros Mkono, fighting on both screens\n\n## Shipped before, still not tested (13)\n\n### Media for patch · `media-for-patch`\nClaude's last word: The Nexus images remade for the official release, in the menus' look (Kijuju Heat) with today's numbers: main, header and five cards updated, three new cards (ways to play, the ? stops, mods); in dist/nexus-images with captions.txt (a title and a line for each); the old sets in old-2026-11-29\n- [ ] Open G:\\Projects\\re5mod\\dist\\nexus-images and look through 01-main to 10-mods: every number and claim right (30 arenas, 8 bosses, 34 guns, 15 characters, 48 skins, 83 perks), nothing cut off; tell me any wording to change\n- [ ] 01-main is the Nexus main image and 02-header the page header (1920x480); captions.txt has each image's title and description for the upload\n- [ ] Screenshots from the game: the newest (0.2.1) show the old menus. Say here who takes the new ones: you (the shot list is dist/nexus-images/screenshot-list.txt, 20 shots), or me when you tell me the PC is free\n\n### Wesker supply perk · `wesker-supply-perk`\nIn 0.3.6g. Claude's last word: In 0.3.6g\n- [ ] PERKS > SUPPLY with Wesker: switch his skin in SKINS and Hand Cannon's text follows it. Midnight: an S and W M500 and 6 magnum rounds. STARS: a Lightning Hawk and 6 magnum rounds. RE4: his Lightning Hawk made Epic, and 6 magnum rounds.\n- [ ] A run as STARS Wesker with Hand Cannon: at the first arena a message about 4 s reads HAND CANNON: LIGHTNING HAWK + 6 MAGNUM ROUNDS, and the grid has the Lightning Hawk and 6 magnum rounds, no M500.\n- [ ] A run as RE4 Wesker with Hand Cannon: the message reads HAND CANNON: LIGHTNING HAWK MADE EPIC + 6 MAGNUM ROUNDS, and his Lightning Hawk shows Epic in the shop's gun tiles and ORGANIZE.\n- [ ] Chris in Western Gunslinger with Shotgun Licence: the row reads Western Gunslinger Chris starts with an M93R and 30 handgun rounds, and the run starts with an M93R and 30 handgun rounds (no Ithaca, no shells).\n- [ ] Jill in Classic with Rapid Response: the row reads Classic Jill starts with an Ithaca M37 and 12 shotgun shells, and the run starts with the Ithaca M37 and 12 shells.\n- [ ] SHOP > SUPPLY: Hand Cannon lists each Wesker (an S and W M500; As STARS, a Lightning Hawk; As RE4, his Lightning Hawk made Epic), and Shotgun Licence and Rapid Response name Warrior, Western Gunslinger and Classic the same way.\n\n### Smaller improvements · `smaller-improvements`\nIn 0.3.6g. Claude's last word: In 0.3.6g\n- [ ] Pause in an arena (START/Esc): ROGUE: RUN is under the game's rows (mouse too) and opens the RUN card; F7 in an arena opens and closes it too\n- [ ] RUN card, MOVE ME: you land on a spawn point with no enemy on it\n- [ ] RUN card, END THIS ARENA: locked with IN N S until a minute passes with no kill, then it ends the arena: ARENA ENDED NO CLEAR BONUS, a C, the kills' Naira kept\n- [ ] RUN card, SAVE AND LEAVE: back to the Play menu; CONTINUE RUN starts that arena again (try it in arena 1 too)\n- [ ] RUN card, ABANDON RUN: a tap does nothing; holding A about a second fills the bar and ends the run with RUN OVER\n- [ ] STUCK?: stand still with enemies left and no kill for 90 s: a card at the bottom; hold Y (F) moves you, hold X (R) ends the arena; it goes after 10 s or on a kill\n- [ ] Quit (pause > QUIT) at the results, reward, SHOP, map or a ? stop: CONTINUE RUN comes back on that same screen with the same offers, and its help says so\n- [ ] MAKE A BUG REPORT in MOD SETTINGS: Explorer opens on rogue-mercenaries-bug-report.zip; on the RUN card a message says where it is\n- [ ] F7 at the game's menus: the Rogue menu opens on the Play menu (no old F7 window)\n- [ ] MOD SETTINGS and RUN LENGTH's ASCENSION: values read < LARGE >; left/right and clicking an arrow change them, A steps on\n- [ ] Confirm cards: ABANDON on CONTINUE RUN, START RUN over a saved run, and today's DAILY ask first (A goes on, B keeps)\n- [ ] ORGANIZE: SELL needs a short hold (a tap doesn't sell); 'Sold for' and refusals show in a strip above the buttons\n- [ ] Top right: a small tag in the menus' look; between arenas no debug list\n- [ ] In an arena: boss tags, last-enemy markers, YOUR MOVES, Uroboros' form and the special rings in the menus' slabs, bigger with MENU TEXT\n- [ ] Waiting screens (online, or split screen's WAITING FOR PLAYER 2): a turning ring and WAITING m:ss\n- [ ] STATISTICS: sections RUNS, KILLS, BOSSES, CHARACTERS, RECORDS, LAST RUN with big numbers; LAST RUN opens its results\n- [ ] Split screen with two pads: PLAYER 1 or 2 opens one CHARACTERS screen, an orange and a blue cursor, each pad its own, skins and READY on each player's card\n- [ ] Split screen's route vote: the map much bigger, each player's slab under it with the arena in big letters and VOTED/CHOOSING\n- [ ] Pad glyphs: leaderboards' R3 / START / LT and the moves cards' stick clicks show a stick, the Menu button and a trigger, not text keycaps\n- [ ] MENU TEXT on EXTRA LARGE: help text wraps evenly, no one-word lines\n- [ ] After any rescue (a stuck enemy moved, a boss hold let go): adapter.log has a line starting 'rescue:' that says why\n\n### Rogue Desk on a phone · `rogue-desk-on-a-phone` (desk tools: not in the zips)\nIn 0.3.6g. Claude's last word: In 0.3.6g\n- [x] On the phone (Tailscale on) open http://desktop-ejb6m8p:8765 and reload: it fits the screen with no sideways scrolling, and the sections are tabs at the bottom\n- [x] Bugs: tap a report, it opens full screen; ‹ Bugs (or the phone's Back) returns to the list where you were\n- [x] Roadmap: tap a stage tab (Asked ... Done) to see its cards; open a card, tick its checks with ✓ / ✗, Back closes it\n- [ ] Roadmap > Plan: ▲ / ▼ move a row up or down its lane\n- [ ] ＋ Ask (bottom right) opens the form at the top; Cancel closes it\n- [ ] Chats: open a chat, it takes the whole screen with the message box at the bottom; write and Send; Back returns to the list\n- [ ] Typing in any box: the tab bar steps aside for the keyboard and the page does not zoom in\n- [ ] Guides and Walks: the list first, then a page full screen; a walkthrough's steps are one line you swipe\n- [ ] On the PC the desk looks and works as before\n\n### ascension levels once you finish uroboros wesker · `ascension-levels-once-you-finish-uroboro`\nIn 0.3.6f. Claude's last word: In 0.3.6f\n- [ ] START RUN > RUN LENGTH: ASCENSION is on top at OFF (the unlocked profile has all 15 open). Left and right step OFF to 15, A steps up and goes round to OFF; the box lists every debuff on, the newest one's text and its +Credits.\n- [ ] A run at Ascension 3: a kill pays less Naira, the shop's heal heals 30%, elites from arena 1; the run map's note and the F7 panel say Ascension 3, the HUD strip ASC 3.\n- [ ] The run's end at a level: an ASCENSION n chip with its +Credits, and the Credits banked that much more than at OFF.\n- [ ] A Marathon (12 arenas) won at a level: that character's tile in CHARACTERS shows A<n> top left.\n- [ ] Ascension 10 or more, a boss arena: at 66% and 33% of its health the boss calls in 4 of the last arena's enemies, with a The boss calls for help notice.\n- [ ] Ascension 13 or more: regular enemies move 15% faster (offline runs).\n- [ ] LEADERBOARDS: an ASC column after PLACE (- for none), a face before each name, a level's score raised 10% a level; X opens WHOSE RUNS (ALL and a face each), A filters the board and goes back.\n- [ ] Online co-op hosted at a level: the lobby chip and both players' HUDs show ASC n; a daily or style run has no level.\n\n### Map music · `map-music`\nIn 0.3.6f. Claude's last word: In 0.3.6f\n- [ ] MUSIC on Goin' Rogue (or RE3 Nemesis). Finish an arena and open the SHOP: its shop song plays. Leave the SHOP: the same song keeps playing on the map without restarting, and the battle music stays out.\n- [ ] On the map, vote onto a \"?\" stop: the shop song keeps playing on the stop's screen, on any pick it gives, and back on the map.\n- [ ] Pick an arena on the map: the shop song plays until the screen goes to loading, then fades; the next arena's own music starts as usual.\n- [ ] Online, if you can: after the online SHOP the song keeps playing while you vote and while you wait for your partner, then fades as the next arena loads.\n\n### dedicated button in menu to open the music selection · `dedicated-button-in-menu-to-open-the-mus`\nIn 0.3.6f. Claude's last word: In 0.3.6f\n- [ ] Rogue menu: View (M) opens MUSIC; press A on several covers, on and off: only the tile and the 'N OF M ON' count change, the panel and covers don't rise in again\n- [ ] Y on an album opens its songs (that one rises in, a new screen); B back to MUSIC, then A on a cover: still no replay\n- [ ] In a run's SHOP: View opens MUSIC over it; A on a cover keeps the screen still there too\n\n### Crash fixes in 0.3.6c · `fixes-036c-crashes`\nIn 0.3.6d. Claude's last word: In 0.3.6d\n- [ ] No crash at an arena's end with Enhanced Movement at 240 fps.\n- [ ] Device lost: press Win+Ctrl+Shift+B in a match. The game comes back and the match goes on.\n\n### Browse Hosts with map, character and ping (M11b C3) · `online-browse-hosts`\nIn 0.3.6d. Claude's last word: In 0.3.6d\n- [ ] Enter online from the Rogue menu on the PC (HOST PUBLIC, then QUICK JOIN): no Runtime Error. PC log: online ping: Steam's relay network measuring (SteamNetworkingUtils004, relay status N), and no steamclient.dll first-chance line\n\n### When I select a character the manu crashes and sends me to the main menu · `when-i-select-a-character-the-manu-crash`\nIn 0.3.6d. Claude's last word: In 0.3.6d\n- [ ] ROGUE MERCENARIES > CHARACTERS: pick Chris, then a skin. The menu stays open and you're back on the Rogue menu with PLAYER 1 showing that skin. Do it again with Sheva, Leon and Piers: it never drops you to the game's main menu.\n- [ ] SKINS of Piers, HUNK, Leon and Chris: the mod skins show MrPatriot's busts (Piers in his six looks, HUNK in his gas mask) on the menu's background, not the old screenshots.\n- [ ] Open SKINS a few times for different characters: it opens straight away, without the half-second freeze it had before.\n\n### shop upgrade · `shop-upgrade`\nIn 0.3.6d. Claude's last word: In 0.3.6d\n- [ ] Shop between arenas, cursor on an UPGRADE: its tile shows the gun's picture with a small gold star and LV 2 > 3; the description lists only what moves, NOW -> AFTER in percent from the gun's start (DAMAGE, and ROUNDS, RELOAD TIME, FIRE RATE, PIERCING as the gun's table allows; FUEL, REACH and such on special guns); a stat already at its top is left out\n- [ ] Buy that upgrade: in under a second the numbers tick over to the new ones, flash green, then the tile says BOUGHT\n- [ ] A REFINE in the shop: RARITY e.g. RARE -> EPIC, ITS BONUSES GROW now -> after, and NEW BONUS reads ? ? ? (Revealed when you buy it); the same in a reward pick (Revealed when you take it) and at a ? stop\n- [ ] Buy or take a refine: a card rises over the screen (the gun, its rarity chip turns to the new colour, its bonuses tick, the new bonus pops in, about 2.5 s); A or B skips to its end, the next press closes it\n- [ ] A refine to Epic: the card first, then CHOOSE AN ELEMENT; a refine to Legendary: the element's evolution is on the card\n- [ ] Split screen: when player 2 buys a refine the card plays on player 2's half only; player 1 keeps shopping\n- [ ] Online (PC and Deck, both on DF9CE1F8): an upgrade in the shop shows the same lines and the gun's picture with the star (a refine shows its text; no card online yet)\n\n### check some item prices · `check-some-item-prices`\nIn 0.3.6d. Claude's last word: In 0.3.6d\n- [ ] Shop: a First Aid Spray costs 5000, a Mixed Herb 4000, a Red Herb 3000, a Green Herb 1000\n- [ ] ORGANIZE INVENTORY with a Rotten Egg: its name reads ROTTEN EGG (no 0 after it) and SELL shows +1250 instead of no sale value (a Gold Egg +2000, a Herb (G and G) +1000)\n- [ ] Put an item in storage, pick it in the storage list, press an empty cell: it goes into that cell\n- [ ] Pick a stored item and press a cell holding something else: they swap places (that item goes to storage)\n- [ ] A stored Green Herb pressed on a Red Herb in the grid makes the Mixed Herb in that cell; stored handgun ammo pressed on the handgun loads it\n\n### need to add custom soundtracks · `need-to-add-custom-soundtracks`\nIn 0.3.6d. Claude's last word: In 0.3.6d\n- [ ] Deck (normal package): the SHOP's MUSIC tab shows GOIN' ROGUE with your cover for 150 Credits; Y plays 20 s of each song in turn while the game's sound goes quiet, then it comes back. Buy it.\n- [ ] MOD SETTINGS > MUSIC cycles MERCENARIES, BATTLE THEMES, GOIN' ROGUE, EVERYTHING (on the PC's unlocked package the album is owned from the start).\n- [ ] On GOIN' ROGUE each arena and boss arena plays Breaking In or Granade Burst Tech, never the same one twice in a row, and a card with the song, Chelas and the album shows at the bottom centre for 4 s as the arena begins.\n- [ ] After the first arena on GOIN' ROGUE, the Rogue menu between arenas and the title menu play its songs too.\n- [ ] STATISTICS > MUSIC lists both songs: pressing one plays it start to end, then the next; pressing it again stops it; leaving the page stops it and the game's sound comes back.\n- [ ] EVERYTHING: Goin' Rogue's songs come up among the game's battle themes from arena to arena.\n- [ ] CREDITS lists Chelas under MADE BY as MUSIC.\n\n## Commits on no card (5)\n\n- 7bbac56 Online work installed: PC (13A7488C, tests.json) and Deck (the DLL)\n- 4f89bba Test builds: TEST BUILD and TESTS on ONLINE CO-OP, SEND LOGS on their own\n- 806b085 Rogue Desk: TESTER LOGS view, testers' marks on the checks, tests-config\n- 66ad8d6 Tester logs service: upload-logs and tester-logs on Supabase, -TestBuild packages\n- c2d2d82 0.3.7a packaged: PC unlocked, Deck normal, Nexus kit v27, the board's package and report marked\n\n## Not committed\n\n3 changed and 2 new file(s): commit them or leave them out before packaging.\n- adapters/re5/src/version.h\n- installer/README.txt\n- scripts/package_release.ps1\n- .claude/worktrees/\n- configs/tests.json\n",
-   "edited": true,
-   "note": "The user, 2026-12-09: \"make a package 0.3.7b-TesterBuild I guess...\" (a closed beta made as a test build: -TestBuild, files named -TesterBuild)",
-   "packaged": "2026-12-09T20:25:38+01:00"
   }
  ]
 }
