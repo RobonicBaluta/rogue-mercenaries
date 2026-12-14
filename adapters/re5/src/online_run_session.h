@@ -723,6 +723,11 @@ public:
         return run_->ComputeIncoming(hit);
     }
 
+    // Where a dog can walk to the players from: the host's ground check, as offline's (rm::Director::SetGroundPoints).
+    void GroundPoints(const std::vector<std::array<double, 3>>& points, bool checking) {
+        if (active()) run_->DirectorGroundPoints(points, checking);
+    }
+
     std::vector<rm::SpawnRequest> Tick(double now, const std::vector<rm::PlayerSpot>& players) {
         if (!active() || !std::isfinite(now)) return {};
         directorTicked_ = true;
@@ -765,6 +770,14 @@ public:
         const auto found = live_.find(ticket);
         if (found == live_.end()) return std::nullopt;
         return run_->DirectorRelocate(found->second, around, accept, nearest);
+    }
+
+    // Whether a live enemy is a ground-bound regular one, a dog (rm::RunController::DirectorGroundBound: the 10 s rescue of
+    // one stuck outside, stuck_enemies.h GroundClosing).
+    bool GroundBound(std::uint64_t ticket) const {
+        if (!active() || !ticket) return false;
+        const auto found = live_.find(ticket);
+        return found != live_.end() && run_->DirectorGroundBound(found->second);
     }
 
     // The arena map's spawn points (where its floor ends: stuck_enemies.h MapFloor); none out of an arena.

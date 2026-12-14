@@ -89,8 +89,9 @@ TEST_CASE("Season menus: with no season known the SEASON tab is one locked row s
 
     in.catalogue = &c;
     parts = seasonmenus::SeasonShopItems(in);
-    REQUIRE(parts.items.size() == 1);
+    REQUIRE(parts.items.size() == 2);  // and the WARDROBE's NO BANNER YET (no achievement earned)
     CHECK(parts.items[0].label == "ASKING THE SERVER");
+    CHECK(parts.items[1].key == seasonmenus::kNoBannerKey);
     in.status = "POST A RUN TO THE LEADERBOARDS FIRST";
     CHECK(seasonmenus::SeasonShopItems(in).items[0].label == "POST A RUN TO THE LEADERBOARDS FIRST");
 
@@ -99,13 +100,15 @@ TEST_CASE("Season menus: with no season known the SEASON tab is one locked row s
     between.lifetime = 9400000;
     in.state = &between;
     parts = seasonmenus::SeasonShopItems(in);
-    REQUIRE(parts.items.size() == 1);
+    REQUIRE(parts.items.size() == 2);  // and NO BANNER YET
     CHECK(parts.items[0].label == "BETWEEN SEASONS");
     CHECK(parts.items[0].help.find("9,400,000 BOUNTY") != std::string::npos);
-    // The three lists stay the same length as the rows (the overlay reads them by row).
-    CHECK(parts.looks.size() == 1);
-    CHECK(parts.prices.size() == 1);
-    CHECK(parts.gifts.size() == 1);
+    CHECK(parts.items[1].key == seasonmenus::kNoBannerKey);
+    // The lists stay the same length as the rows (the overlay reads them by row).
+    CHECK(parts.looks.size() == 2);
+    CHECK(parts.prices.size() == 2);
+    CHECK(parts.gifts.size() == 2);
+    CHECK(parts.bands.size() == 2);
 }
 
 TEST_CASE("Season menus: the week's contracts, then the whole catalogue in the server's order, priced in BOUNTY", "[season]") {
@@ -237,7 +240,13 @@ TEST_CASE("Season menus: the achievements' looks in the WARDROBE, slot by slot w
     CHECK(parts.items[ghost].help.find("TITLE, from Flawless.") == 0);
     CHECK(parts.items[ghost].color == (0xFF000000u | 0xFFD34Du));  // gold ink
     CHECK(parts.kinds[perfect] == "BACKGROUNDS");
+    CHECK(parts.kinds[heat] == "BACKGROUNDS");
     CHECK(parts.kinds[ghost] == "TITLES");
+    // Its band inside BACKGROUNDS (2026-12-14, "Banners first, inside Backgrounds"); a banner is had: no NO BANNER YET.
+    CHECK(parts.bands[perfect] == "BANNERS");
+    CHECK(parts.bands[heat] == "PLATES");
+    CHECK(parts.bands[ghost].empty());
+    CHECK(IndexOf(parts, seasonmenus::kNoBannerKey) < 0);
     CHECK(parts.lines[perfect] == "BANNER");
     CHECK(parts.lines[heat] == "PLATE");
     CHECK(parts.looks[ghost].title == "ach-feat-flawless-title");  // its row shows it on, over the banner worn
@@ -258,6 +267,22 @@ TEST_CASE("Season menus: the achievements' looks in the WARDROBE, slot by slot w
     parts = seasonmenus::SeasonShopItems(in);
     CHECK(IndexOf(parts, "wear/ach-feat-flawless-title") >= 0);
     CHECK(parts.items.size() == parts.lines.size());
+    CHECK(IndexOf(parts, seasonmenus::kNoBannerKey) < 0);
+    // No banner had: BACKGROUNDS' BANNERS band says NO BANNER YET (2026-12-14, q3 C "Only the ones you have"), in a season
+    // and out of one.
+    in.achLooks = {{"ach-feat-flawless-title", "Flawless", false}};
+    for (const bool season : {true, false}) {
+        INFO(season);
+        s.in_season = season;
+        in.state = &s;
+        parts = seasonmenus::SeasonShopItems(in);
+        const int none = IndexOf(parts, seasonmenus::kNoBannerKey);
+        REQUIRE(none >= 0);
+        CHECK(parts.items[static_cast<std::size_t>(none)].label == "NO BANNER YET");
+        CHECK(parts.kinds[static_cast<std::size_t>(none)] == "BACKGROUNDS");
+        CHECK(parts.bands[static_cast<std::size_t>(none)] == "BANNERS");
+        CHECK(parts.items.size() == parts.bands.size());
+    }
 }
 
 TEST_CASE("Season menus: the WARDROBE lists what is owned by slot, the worn ones WEARING", "[season]") {
@@ -267,8 +292,8 @@ TEST_CASE("Season menus: the WARDROBE lists what is owned by slot, the worn ones
     std::vector<std::string> wardrobe;
     for (const auto& item : parts.items)
         if (item.category == seasonmenus::kWardrobeTab) wardrobe.push_back(item.key);
-    // Plate, title, badge, colour: the slots' order.
-    CHECK(wardrobe == std::vector<std::string>{"wear/w1-plate-heat", "wear/w1-badge-wolf", "wear/w1-colour-sun"});
+    // Plate, title, badge, colour: the slots' order (NO BANNER YET after the plates, under BACKGROUNDS alone).
+    CHECK(wardrobe == std::vector<std::string>{"wear/w1-plate-heat", seasonmenus::kNoBannerKey, "wear/w1-badge-wolf", "wear/w1-colour-sun"});
     const auto plate = static_cast<std::size_t>(IndexOf(parts, "wear/w1-plate-heat"));
     const auto wolf = static_cast<std::size_t>(IndexOf(parts, "wear/w1-badge-wolf"));
     const auto sun = static_cast<std::size_t>(IndexOf(parts, "wear/w1-colour-sun"));
@@ -405,7 +430,7 @@ TEST_CASE("Season menus: X's goal shows GOAL and its bar; the WARDROBE wears one
     std::vector<std::string> wardrobe;
     for (const auto& item : parts.items)
         if (item.category == seasonmenus::kWardrobeTab) wardrobe.push_back(item.key);
-    CHECK(wardrobe == std::vector<std::string>{"wear/w1-fin-m92f-gold", "wear/w1-fin-knife-chrome"});
+    CHECK(wardrobe == std::vector<std::string>{seasonmenus::kNoBannerKey, "wear/w1-fin-m92f-gold", "wear/w1-fin-knife-chrome"});
     const auto worn = static_cast<std::size_t>(IndexOf(parts, "wear/w1-fin-m92f-gold"));
     const auto knife = static_cast<std::size_t>(IndexOf(parts, "wear/w1-fin-knife-chrome"));
     CHECK(parts.items[worn].detail == "WEARING");
@@ -432,7 +457,7 @@ TEST_CASE("Season menus: developer mode lists every gun finish in the WARDROBE, 
     int rows = 0;
     for (const auto& item : parts.items)
         if (item.category == seasonmenus::kWardrobeTab) ++rows;
-    CHECK(rows == 17);  // 16 on sale and the earned Uroboros M92F
+    CHECK(rows == 18);  // 16 on sale, the earned Uroboros M92F and NO BANNER YET
     const auto knife = static_cast<std::size_t>(IndexOf(parts, "wear/w1-fin-knife-gold"));
     const auto night = static_cast<std::size_t>(IndexOf(parts, "wear/w1-fin-m92f-nightops"));
     CHECK(parts.items[knife].detail == "WEARING");
@@ -440,9 +465,9 @@ TEST_CASE("Season menus: developer mode lists every gun finish in the WARDROBE, 
     CHECK(parts.items[night].help.find("DEVELOPER MODE") != std::string::npos);
     CHECK_FALSE(parts.items[night].locked);
 
-    // Off: no finish rows without a season.
+    // Off: no finish rows without a season (the status line and NO BANNER YET alone).
     in.developer = false;
-    CHECK(seasonmenus::SeasonShopItems(in).items.size() == 1);
+    CHECK(seasonmenus::SeasonShopItems(in).items.size() == 2);
     // In a season, the owned ones are the server's (not DEV); the rest DEV.
     const State s = StateOf(kFinishState);
     in = InputsOf(c, s);

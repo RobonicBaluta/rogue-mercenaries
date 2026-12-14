@@ -60,6 +60,51 @@ inline bool MoveDue(bool stuck, bool straggler, bool pull, bool boss, double sin
     return boss || sinceAnyMove >= kMoveSpacing;
 }
 
+// ---- A dog stuck outside --------------------------------------------------------------------------------------------------
+// The user (2026-12-14, the Enemy issues workshop, "do now"): "If a dog doesn't get any closer to either of you for 10 seconds
+// and can't reach you, it's moved in out of view, like a stuck enemy but sooner." A ground-bound one (the dogs: they cannot
+// climb what a Majini climbs) that came no nearer to any standing player by kNearerBy for kGroundStuckSeconds, with a wall at
+// its height between it and every standing player for the last kWalledSeconds of them, is moved as a stuck one is (out of
+// sight, MoveDue's spacing), the fight's quiet aside. Never a boss; never one being hurt (it is in the fight), nor one this
+// close (kGroundStuckNear: a dog circling before it bites).
+inline constexpr double kGroundStuckSeconds = 10.0;
+inline constexpr double kWalledSeconds = 2.0;
+inline constexpr float kNearerBy = 100.0f;
+inline constexpr float kGroundStuckNear = 300.0f;
+inline constexpr float kDogHeight = 50.0f;  // the wall cast's height over its feet and the players'
+
+struct GroundClosing {
+    bool started = false;
+    float closest = 0.0f;       // its nearest to a player since closerAt
+    double closerAt = 0.0;      // the last time it came kNearerBy nearer (or was hurt, or moved)
+    double walledSince = -1.0;  // < 0: no wall between it and the players at the last ask
+
+    // Each check: its distance to the nearest standing player, and whether it was hurt since the last check.
+    void Step(float away, bool hurt, double now) {
+        if (!started || hurt || away < closest - kNearerBy) {
+            started = true;
+            closest = away;
+            closerAt = now;
+            walledSince = -1.0;
+        }
+    }
+    [[nodiscard]] double NoNearerFor(double now) const { return started ? now - closerAt : 0.0; }
+    // Whether to cast for walls this check: kWalledSeconds before the rule can hold, every check from then.
+    [[nodiscard]] bool AskWalls(bool groundBound, bool boss, float away, double now) const {
+        return groundBound && !boss && away > kGroundStuckNear && NoNearerFor(now) >= kGroundStuckSeconds - kWalledSeconds;
+    }
+    void Walled(bool walled, double now) {
+        if (!walled) walledSince = -1.0;
+        else if (walledSince < 0.0) walledSince = now;
+    }
+    [[nodiscard]] double WalledFor(double now) const { return walledSince < 0.0 ? 0.0 : now - walledSince; }
+    [[nodiscard]] bool Stuck(bool groundBound, bool boss, float away, double now) const {
+        return groundBound && !boss && away > kGroundStuckNear && NoNearerFor(now) >= kGroundStuckSeconds && WalledFor(now) >= kWalledSeconds;
+    }
+    // Moved: its wait starts over from where it was put.
+    void Moved() { started = false; walledSince = -1.0; }
+};
+
 // ---- One fallen out of the map --------------------------------------------------------------------------------------------
 // The dogs (uEm30) drop through the floor and go on hunting the player from far under it (a tester's 0.3.7c-0.3.7f logs,
 // 2026-12-11/12, Discord "enemy outside the map": dogs at heights -18691 to -93890 on maps whose points sit between -400 and

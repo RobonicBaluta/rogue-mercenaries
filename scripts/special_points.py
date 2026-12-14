@@ -2,14 +2,21 @@
 """Marks a map's points for the big enemies (maps.json "special_points") where they can walk to the player.
 
   python scripts/special_points.py 313 [--chests] [--rotation] [--write]
+  python scripts/special_points.py --all [--write]     every map with walkways (no boss maps)
 
 The user, 2026-12-04: "make sure that special enemy spawners are never behind walls only majini can climb". A campaign
 stage's AI waypoints (rAIWayPoint "stage\\sNNN\\soft\\sNNN_g", scripts/campaign_maps.py: points on walkable ground, about
-60 units apart) carry no links, so the walkable areas are worked out here: two waypoints are joined when they are within
-LINK horizontally and the height between them is a step or a slope (STEP + SLOPE x the distance); a ledge (the Caves'
-east side is 90 cm up over 20 cm of ground) joins nothing, so what lies beyond it is the Majini's alone. The area holding
-the map's start is where a big enemy can reach the player; the map's points nearest a waypoint of that area become its
-special_points (the director then spawns its specials, a boss's big adds and the dogs only there, rm::MapDef).
+60 units apart) carry no links, so the walkable areas are worked out here: each waypoint is joined to its K nearest (height
+counting HEIGHT_WEIGHT times, at most LINK apart across) when the height between them is a step or a slope (STEP + SLOPE x
+the distance); a ledge (the Caves' east side is 90 cm up over 20 cm of ground) joins nothing, so what lies beyond it is the
+Majini's alone. The area holding the map's start (a Mercenaries map has none: the area most of its points stand in) is
+where a big enemy can reach the player; the map's points by a waypoint of that area (within NEAR) become its
+special_points (the director then spawns its specials, a boss's big adds and the dogs only there, rm::MapDef); a point by
+no waypoint (a Mercenaries map's climb-in on a roof) is left out. The Mercenaries maps 0-3 share their coordinates with a
+campaign area's walkways (MERC_WALKWAYS); 4-7 match none (the adapter's ground check covers them, ground_reach.h).
+The user, 2026-12-14 (the Enemy issues workshop, q1 B, "Worked out from the map"): every map, after "Dogs can spawn outside
+the normal map where only normal majini can climb". The nearest-neighbour joining (re5mod-1d's reading) reads 27 of 28
+campaign maps well where the old fixed-distance one read 12, and keeps the Caves' 129 of 187.
 --chests moves the map's chests standing outside that area onto points in it (spread out, away from the start);
 --rotation puts the map in the rotation; --write writes configs/maps.json (else it only reports).
 """
@@ -29,9 +36,13 @@ from fold_map_edits import MAPS, write_doc  # noqa: E402
 ARCHIVES = 'G:/SteamLibrary/steamapps/common/Resident Evil 5/nativePC_MT/Image/Archive'  # as campaign_maps.py
 WAYPOINT_TYPE = 0x5F36B659
 
-LINK = 160.0   # waypoints this far apart horizontally can be joined (a cave tunnel's are up to 158 apart)
-STEP = 30.0    # a step a big enemy takes
-SLOPE = 0.6    # and a slope (about 31 degrees)
+NEIGHBOURS = 8      # each waypoint is joined to this many nearest ...
+HEIGHT_WEIGHT = 3.0  # ... the height between counting this many times ...
+LINK = 350.0        # ... at most this far apart horizontally
+STEP = 30.0         # a step a big enemy takes
+SLOPE = 0.6         # and a slope (about 31 degrees)
+NEAR = 250.0        # a map point this close to a waypoint stands on its walkway
+MERC_WALKWAYS = {0: 114, 1: 107, 2: 202, 3: 302}  # a Mercenaries map's stage -> the campaign area sharing its coordinates
 CHEST_FROM_START = 800.0
 CHEST_APART = 1500.0
 
@@ -60,19 +71,24 @@ def areas(points):
     grid = collections.defaultdict(list)
     for i, (x, _, z) in enumerate(points):
         grid[(int(x // cell), int(z // cell))].append(i)
-    adj = collections.defaultdict(list)
+    adj = collections.defaultdict(set)
     for i, (x, y, z) in enumerate(points):
         cx, cz = int(x // cell), int(z // cell)
+        near = []
         for dx in (-1, 0, 1):
             for dz in (-1, 0, 1):
                 for j in grid[(cx + dx, cz + dz)]:
-                    if j <= i:
+                    if j == i:
                         continue
                     X, Y, Z = points[j]
                     h = math.hypot(X - x, Z - z)
-                    if h <= LINK and abs(Y - y) <= STEP + SLOPE * h:
-                        adj[i].append(j)
-                        adj[j].append(i)
+                    if h <= LINK:
+                        near.append((math.hypot(h, (Y - y) * HEIGHT_WEIGHT), j, h, abs(Y - y)))
+        near.sort()
+        for _, j, h, dy in near[:NEIGHBOURS]:
+            if dy <= STEP + SLOPE * h:
+                adj[i].add(j)
+                adj[j].add(i)
     area = [-1] * n
     count = 0
     for i in range(n):
@@ -95,26 +111,60 @@ def nearest(points, p):
     return min(range(len(points)), key=lambda i: (points[i][0] - p[0]) ** 2 + ((points[i][1] - p[1]) * 3) ** 2 + (points[i][2] - p[2]) ** 2)
 
 
+def mark(entry, stage, verbose=True):
+    """The entry's special_points from its walkways (MERC_WALKWAYS for a Mercenaries map); False when it has none."""
+    source = MERC_WALKWAYS.get(stage, stage if stage >= 100 else None)
+    if source is None or not os.path.exists(f'{ARCHIVES}/s{source:03d}.arc'):
+        return False
+    ways = waypoints(source)
+    area = areas(ways)
+    sizes = collections.Counter(area)
+    by = [nearest(ways, p) for p in entry['points']]
+    if 'start' in entry:
+        home = area[nearest(ways, entry['start'])]
+        where = "the start's"
+    else:
+        votes = collections.Counter(area[i] for i, p in zip(by, entry['points']) if math.dist(ways[i], p) <= NEAR)
+        home = votes.most_common(1)[0][0]
+        where = "most points'"
+    inside = [p for i, p in zip(by, entry['points']) if area[i] == home and math.dist(ways[i], p) <= NEAR]
+    off = sum(1 for i, p in zip(by, entry['points']) if math.dist(ways[i], p) > NEAR)
+    if verbose:
+        print(f"{entry['name']} (s{stage}, walkways of s{source}): {len(ways)} waypoints in {len(sizes)} walkable areas; {where} has {sizes[home]}")
+        for a, size in sizes.most_common(6):
+            ys = [ways[i][1] for i in range(len(ways)) if area[i] == a]
+            print(f"  area {a}: {size} waypoints, height {min(ys):.0f} to {max(ys):.0f}{'  <- ' + where if a == home else ''}")
+    print(f"  {entry['name']}: {len(inside)} of {len(entry['points'])} points where a big enemy can walk to the player"
+          f"{f' ({off} by no waypoint)' if off else ''}")
+    entry['special_points'] = inside
+    return True
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('stage', type=int)
+    ap.add_argument('stage', type=int, nargs='?')
+    ap.add_argument('--all', action='store_true')
     ap.add_argument('--chests', action='store_true')
     ap.add_argument('--rotation', action='store_true')
     ap.add_argument('--write', action='store_true')
     args = ap.parse_args()
     doc = json.load(open(MAPS, encoding='utf-8'))
+    if args.all:
+        for entry in doc['maps']:
+            if 'boss' in entry or not entry.get('points'):
+                continue
+            if not mark(entry, entry['stage'], verbose=False):
+                print(f"  {entry['name']}: no walkways (the adapter's ground check)")
+        if args.write:
+            write(doc)
+        return
     entry = next(m for m in doc['maps'] if m.get('stage') == args.stage)
-    ways = waypoints(args.stage)
+    if not mark(entry, args.stage):
+        raise SystemExit(f's{args.stage:03d} has no walkways')
+    ways = waypoints(MERC_WALKWAYS.get(args.stage, args.stage))
     area = areas(ways)
-    home = area[nearest(ways, entry['start'])]
-    sizes = collections.Counter(area)
-    print(f"{entry['name']} (s{args.stage}): {len(ways)} waypoints in {len(sizes)} walkable areas; the start's has {sizes[home]}")
-    for a, size in sizes.most_common(6):
-        ys = [ways[i][1] for i in range(len(ways)) if area[i] == a]
-        print(f"  area {a}: {size} waypoints, height {min(ys):.0f} to {max(ys):.0f}{'  <- the start' if a == home else ''}")
-    inside = [p for p in entry['points'] if area[nearest(ways, p)] == home]
-    print(f"points: {len(inside)} of {len(entry['points'])} where a big enemy can walk to the player")
-    entry['special_points'] = inside
+    home = area[nearest(ways, entry['start'])] if 'start' in entry else None
+    inside = entry['special_points']
     if args.chests:
         kept = [c for c in entry['chests'] if area[nearest(ways, c)] == home]
         moved = len(entry['chests']) - len(kept)
@@ -132,6 +182,11 @@ def main():
         entry.pop('rotation', None)
         print('rotation: in')
     if args.write:
+        write(doc)
+
+
+def write(doc):
+    if True:
         text = write_doc(doc)
         # A boss's tuning written on one line by hand stays so (write_doc spreads objects it does not know).
         original = open(MAPS, encoding='utf-8').read()

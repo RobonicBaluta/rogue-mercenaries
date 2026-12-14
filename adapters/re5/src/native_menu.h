@@ -634,6 +634,7 @@ struct ShopShelf {
         std::string name;  // what is in it ("NONE")
         std::string icon;
         bool empty = true;
+        std::string banner;  // a banner's picture behind it (look_pictures.h; "" none): the PLATE slot with a banner worn
     };
     std::vector<Tab> tabs;
     int tab = 0;

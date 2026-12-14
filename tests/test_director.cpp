@@ -1350,6 +1350,169 @@ TEST_CASE("with the map's special points the big ones and the dogs come only fro
     CHECK(marked < all);
 }
 
+TEST_CASE("the adapter's ground points: dogs come only from them, another enemy while none are known; marks win", "[director]") {
+    // The user, 2026-12-14: "Dogs can spawn outside the normal map where only normal majini can climb". The adapter checks
+    // which of a map's points a dog can walk to the players from (the game's collision) and hands them over.
+    MapDef map = TestMap(4);
+    map.special_after = 0.0;
+    map.points = {{0, 0, 2000}, {2000, 0, 0}, {-2000, 0, 0}, {0, 0, -2000}, {1500, 0, 1500}};
+    const std::vector<std::array<double, 3>> ground = {{2000, 0, 0}, {0, 0, -2000}};
+    const auto onGround = [&](const SpawnRequest& r) {
+        return std::any_of(ground.begin(), ground.end(), [&](const auto& g) { return std::fabs(r.pos[0] - g[0]) < 1.0 && std::fabs(r.pos[2] - g[2]) < 1.0; });
+    };
+    const std::optional<std::array<double, 3>> player = std::array<double, 3>{0.0, 0.0, 0.0};
+    MapEnemy dog{"uEm30", {}, {}, 1, 1.0};
+    dog.ground = true;
+    MapEnemy majini{"uEm10", {}, {}, 1, 1.0};
+    MapEnemy special{"uEm20", {}, {}, 1, 1.0};
+    special.special = true;
+    special.max_alive = 1;
+    struct Tally {
+        int all = 0, dogs = 0, dogsOnGround = 0, specials = 0, specialsOnGround = 0, majiniOnGround = 0, majini = 0;
+    };
+    const auto run = [&](MapDef m, std::uint64_t seed, const std::vector<std::array<double, 3>>& points, bool checking) {
+        Tally t;
+        Director d(m, 200, 1, seed);
+        d.SetGroundPoints(points, checking);
+        for (double now = 0.0; now < 400.0 && t.all < 60; now += 1.0) {
+            for (const auto& r : d.Tick(now, player)) {
+                const std::string id = "u" + std::to_string(r.ticket);
+                d.Spawned(r.ticket, id);
+                d.Died(id);
+                ++t.all;
+                if (r.unit_class == "uEm30") {
+                    ++t.dogs;
+                    t.dogsOnGround += onGround(r) ? 1 : 0;
+                } else if (r.unit_class == "uEm20") {
+                    ++t.specials;
+                    t.specialsOnGround += onGround(r) ? 1 : 0;
+                } else {
+                    ++t.majini;
+                    t.majiniOnGround += onGround(r) ? 1 : 0;
+                }
+            }
+        }
+        return t;
+    };
+    MapDef mixed = map;
+    mixed.roster = {majini, dog};
+    // Ground points known: the dogs from them, the Majini from any.
+    const Tally known = run(mixed, 31, ground, false);
+    CHECK(known.all == 60);
+    CHECK(known.dogs > 5);
+    CHECK(known.dogsOnGround == known.dogs);
+    CHECK(known.majiniOnGround < known.majini);
+    // The big one too (a special: kept out at once, so nearly every spawn here is it).
+    MapDef big = map;
+    big.roster = {majini, special};
+    const Tally bigs = run(big, 35, ground, false);
+    CHECK(bigs.specials > 5);
+    CHECK(bigs.specialsOnGround == bigs.specials);
+    // Still checking, none found: no dog at all, the others come in their place (the arena still fills).
+    const Tally checking = run(mixed, 31, {}, true);
+    CHECK(checking.all == 60);
+    CHECK(checking.dogs == 0);
+    // Nor a big one (the second read, 2026-12-14: they took any point while the dogs waited).
+    const Tally bigChecking = run(big, 35, {}, true);
+    CHECK(bigChecking.all == 60);
+    CHECK(bigChecking.specials == 0);
+    // Checking and no other enemy on the roster: the dogs after all (as before), so the arena never stalls.
+    MapDef dogsOnly = map;
+    dogsOnly.roster = {dog};
+    CHECK(run(dogsOnly, 32, {}, true).all == 60);
+    // Nothing handed over (no collision, an online guest): the dogs from any point, as before.
+    MapDef dogs = map;
+    dogs.roster = {majini, dog};
+    const Tally before = run(dogs, 33, {}, false);
+    CHECK(before.dogs > 5);
+    CHECK(before.dogsOnGround < before.dogs);
+    // The only ground point too close to the player (they are few and near the players at first): no dog in their face,
+    // another enemy instead.
+    MapDef close = dogs;
+    close.points.push_back({300, 0, 0});
+    const Tally inFace = run(close, 36, {{300, 0, 0}}, false);
+    CHECK(inFace.all == 60);
+    CHECK(inFace.dogs == 0);
+    // The map's own marks win over the adapter's points.
+    MapDef marked = dogs;
+    marked.special_points = {{-2000, 0, 0}};
+    Director d(marked, 200, 1, 34);
+    d.SetGroundPoints(ground, false);
+    int dogsSeen = 0;
+    for (double now = 0.0; now < 400.0 && dogsSeen < 10; now += 1.0) {
+        for (const auto& r : d.Tick(now, player)) {
+            const std::string id = "u" + std::to_string(r.ticket);
+            d.Spawned(r.ticket, id);
+            d.Died(id);
+            if (r.unit_class != "uEm30") continue;
+            ++dogsSeen;
+            CHECK(r.pos[0] == -2000.0);
+        }
+    }
+    CHECK(dogsSeen == 10);
+}
+
+TEST_CASE("a stuck dog on a map checked on foot moves only to a ground point, or stays", "[director]") {
+    MapDef map = TestMap(4);
+    map.points = {{0, 0, 2000}, {2000, 0, 0}, {-2000, 0, 0}, {0, 0, -2000}};
+    MapEnemy dog{"uEm30", {}, {}, 1, 1.0};
+    dog.ground = true;
+    map.roster = {dog};
+    map.max_alive = 1;
+    const std::optional<std::array<double, 3>> player = std::array<double, 3>{0.0, 0.0, 0.0};
+    Director d(map, 10, 1, 41);
+    d.SetGroundPoints({{0, 0, -2000}}, false);
+    const auto out = d.Tick(0.0, player);
+    REQUIRE(out.size() == 1);
+    CHECK(out[0].pos[2] == -2000.0);
+    d.Spawned(out[0].ticket, "dog");
+    // The adapter's 10 s rescue of a dog stuck outside asks which units are ground-bound: the dog, and nothing not ours.
+    CHECK(d.GroundBound("dog"));
+    CHECK_FALSE(d.GroundBound("nobody"));
+    // Its own point is the only ground point: no other to go to, it stays.
+    CHECK_FALSE(d.Relocate("dog", player).has_value());
+    // A second ground point: it goes there, and never to one off the ground.
+    d.SetGroundPoints({{0, 0, -2000}, {2000, 0, 0}}, false);
+    const auto to = d.Relocate("dog", player);
+    REQUIRE(to.has_value());
+    CHECK((*to)[0] == 2000.0);
+}
+
+TEST_CASE("a champion's dog add is ground-bound: from a ground point, moved only to one; other adds never move", "[director]") {
+    // The second read (2026-12-14): a champion fight's adds include the dogs, and the 10 s rescue asked only the budget's units.
+    MapDef map = TestMap(4);
+    map.points = {{0, 0, 2000}, {2000, 0, 0}, {-2000, 0, 0}, {0, 0, -2000}};
+    const std::optional<std::array<double, 3>> player = std::array<double, 3>{0.0, 0.0, 0.0};
+    const auto onGround = [](const std::array<double, 3>& p) { return p[2] == -2000.0 || p[0] == 2000.0; };
+    Director d(map, 10, 1, 43);
+    d.SetGroundPoints({{0, 0, -2000}, {2000, 0, 0}}, false);
+    MapEnemy dog{"uEm30", {}, {}, 1, 1.0};
+    dog.ground = true;
+    d.AddWave({Director::AddSpec{dog, 0}, Director::AddSpec{MapEnemy{"uEm10"}, 0}}, 0.0);
+    std::string dogId, manId;
+    for (const SpawnRequest& r : d.Tick(1.0, player)) {
+        if (!r.add) continue;
+        const std::string id = "add" + std::to_string(r.ticket);
+        d.Spawned(r.ticket, id);
+        if (r.unit_class == "uEm30") {
+            dogId = id;
+            CHECK(onGround(r.pos));
+        } else {
+            manId = id;
+        }
+    }
+    REQUIRE_FALSE(dogId.empty());
+    REQUIRE_FALSE(manId.empty());
+    CHECK(d.GroundBound(dogId));
+    CHECK_FALSE(d.GroundBound(manId));
+    const auto to = d.Relocate(dogId, player);
+    REQUIRE(to.has_value());
+    CHECK(onGround(*to));
+    CHECK_FALSE(d.Relocate(manId, player).has_value());
+    CHECK(d.Died(dogId));
+    CHECK_FALSE(d.GroundBound(dogId));
+}
+
 TEST_CASE("the map editor marks points for the big ones and takes the map's marks off; the file keeps both", "[director]") {
     MapDef map = TestMap(4);
     map.points = {{0, 0, 2000}, {2000, 0, 0}, {-2000, 0, 0}};

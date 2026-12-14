@@ -1172,6 +1172,12 @@ public:
     std::optional<std::array<double, 3>> DirectorRelocate(const std::string& unit_id,
                                                           const std::optional<std::array<double, 3>>& player,
                                                           const Director::PointFilter& accept = {}, bool nearest = false);
+    /// Points a ground-bound one can walk to the players from, the adapter's check (Director::SetGroundPoints).
+    void DirectorGroundPoints(const std::vector<std::array<double, 3>>& points, bool checking) {
+        if (director_) director_->SetGroundPoints(points, checking);
+    }
+    /// Whether a live unit of ours is a ground-bound regular one (Director::GroundBound).
+    [[nodiscard]] bool DirectorGroundBound(const std::string& unit_id) const { return director_ && director_->GroundBound(unit_id); }
     [[nodiscard]] const Director* director() const { return director_ ? &*director_ : nullptr; }
 
     [[nodiscard]] RunSnapshot Snapshot(double now) const;

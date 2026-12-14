@@ -59,6 +59,7 @@
 #include "player_rescues.h"
 #include "safety_nets.h"
 #include "stuck_enemies.h"
+#include "ground_reach.h"
 #include "zero_health.h"
 #include "majini_loads.h"
 #include "build_weapons.h"
@@ -5807,11 +5808,15 @@ ShopNow ShopShelfNow(rm::RunController& run) {
             const bool wear = row.category == seasonmenus::kWardrobeTab;
             good.tab = wear ? shopshelf::kWardrobe : shopshelf::kSeason;
             good.kind = i < parts.kinds.size() ? parts.kinds[i] : std::string();
+            good.band = i < parts.bands.size() ? parts.bands[i] : std::string();
             good.info = good.kind.empty();  // a contract, or a note ("ASKING THE SERVER", "NOTHING YET")
+            const bool none = row.key == seasonmenus::kNoBannerKey;  // BANNERS' NO BANNER YET: under BACKGROUNDS alone, A nothing
+            good.filterOnly = none;
+            good.item.locked = none;  // faded, no A on the footer
             const std::int64_t price = i < parts.prices.size() ? parts.prices[i] : -1;
             good.bounty = true;
             good.price = price;
-            good.owned = wear || row.detail == "OWNED";
+            good.owned = (wear && !none) || row.detail == "OWNED";
             good.equipped = row.detail == "WEARING";
             good.soon = row.detail.rfind("FROM ", 0) == 0;
             good.fresh = row.badge == "NEW";
@@ -5821,7 +5826,7 @@ ShopNow ShopShelfNow(rm::RunController& run) {
             good.square.line = good.info ? row.detail : !word.empty() ? word : ShopSeasonLine(good.kind);
             good.square.price = good.soon ? row.detail : price >= 0 ? rm::season::Amount(price, true) + " BOUNTY" : std::string();
             good.square.chip = good.equipped ? std::string("WEARING") : row.badge;
-            if (!good.info) good.square.action = wear ? (good.equipped ? "Take off" : "Wear") : good.owned || good.soon ? "" : "Buy";
+            if (!good.info && !none) good.square.action = wear ? (good.equipped ? "Take off" : "Wear") : good.owned || good.soon ? "" : "Buy";
             in.goods.push_back(std::move(good));
         }
     }
@@ -5852,6 +5857,7 @@ ShopNow ShopShelfNow(rm::RunController& run) {
     in.filter = f != g_shop.filter.end() ? f->second : std::string(shopshelf::kAll);
     in.kindOrder = {"HANDGUNS", "SHOTGUNS", "MACHINE GUNS", "RIFLES", "MAGNUMS", "OTHER", "STYLE", "SUPPLY", "SUPPORT",
                     "FINISHES", "BACKGROUNDS", "TITLES", "ICONS", "COLOURS", "ALBUMS", "SETS"};
+    in.bandOrder = {"BANNERS", "PLATES"};  // BACKGROUNDS: banners first (the Enemy issues workshop, q2 C)
     if (g_shop.view == in.tab + "/" + in.filter) in.order = g_shop.order;
     now.r = shopshelf::Build(in);
     if (now.r.tab != shopshelf::kWardrobe) WardrobeLookedAt(false);
@@ -5907,7 +5913,9 @@ ShopNow ShopShelfNow(rm::RunController& run) {
         item.detail = "Wardrobe";
         item.help = inSeason ? "Your name's background, the same for every character:\nthe lobby and your partner's HUD (the boards: the season's).\nA: the WARDROBE's backgrounds."
                              : "Your name's background: an achievement's, or the season's once the server answers.\nA: the WARDROBE.";
-        shelf.strip.push_back({"PLATE", item.label, "badge", plate == nullptr});
+        // A banner worn: the slot says BANNER over its picture (the Enemy issues workshop's quick pick, "do now").
+        const bool banner = plate != nullptr && !plate->picture.empty();
+        shelf.strip.push_back({banner ? "BANNER" : "PLATE", item.label, "badge", plate == nullptr, banner ? plate->picture : std::string()});
         now.strip.push_back(std::move(item));
     }
     return now;
@@ -11116,6 +11124,11 @@ private:
                     break;
                 }
                 const std::string& key = now.r.items[static_cast<std::size_t>(index - strip)].key;
+                // BANNERS' NO BANNER YET: a note, A does nothing.
+                if (key == seasonmenus::kNoBannerKey) {
+                    d.outcome = Outcome::Stay;
+                    break;
+                }
                 // The SEASON tab buys with BOUNTY on the server; the WARDROBE wears (season_drive.inc).
                 if (const std::string item = seasonmenus::ItemOfKey(key); !item.empty()) {
                     d = SeasonDecide(key, item);
@@ -15243,6 +15256,7 @@ struct StuckTrack {
     float onMap[3] = {};
     std::string onMapAction;
     double onMapAt = 0.0;
+    GroundClosing closing;    // a dog stuck outside (stuck_enemies.h)
 };
 
 bool PlayerFacing(std::uintptr_t player, float& fx, float& fz);
@@ -15359,11 +15373,136 @@ std::pair<std::size_t, float> NearestWatcher(const Watchers& w, const float pos[
 
 // Nothing in a straight line between `p` and the player (a boss's way to him: the Uroboros
 // came from behind a door, user playtest 2026-11-04). No collision query counts as open.
+// A wall at a dog's height between `pos` and every one of `players` (stuck_enemies.h GroundClosing). No collision answer
+// counts as no wall: it stays where it is.
+bool WalledFromAll(const std::vector<std::array<double, 3>>& players, const float pos[3]) {
+    if (players.empty()) return false;
+    for (const auto& player : players) {
+        const float from[3] = {pos[0], pos[1] + kDogHeight, pos[2]};
+        const float to[3] = {static_cast<float>(player[0]), static_cast<float>(player[1]) + kDogHeight, static_cast<float>(player[2])};
+        const auto hit = engine::CastSegment(from, to);
+        if (!hit || !hit->Blocked()) return false;
+    }
+    return true;
+}
+
 bool OpenToPlayer(const std::array<double, 3>& player, const std::array<double, 3>& p) {
     const float from[3] = {static_cast<float>(p[0]), static_cast<float>(p[1]) + kBodyHeight, static_cast<float>(p[2])};
     const float to[3] = {static_cast<float>(player[0]), static_cast<float>(player[1]) + kBodyHeight, static_cast<float>(player[2])};
     const auto hit = engine::CastSegment(from, to);
     return !hit || !hit->Blocked();
+}
+
+// ---- Where a dog can walk from (ground_reach.h) ---------------------------------------------------------------------------
+// The map's points a ground-bound enemy can walk to the players from, learnt from the game's collision while the arena is
+// played (a budget a tick), kept while the same map is played; the director sends the dogs only there
+// (rm::Director::SetGroundPoints). Maps with special points of their own (the Caves, the map editor's) keep theirs.
+rmre5::ground::Reach g_groundReach;
+double g_groundCheckingFor = 0.0;     // seconds checked (ticks with a root and no point reached), not the time between visits
+double g_groundLastTick = -1.0;
+double g_groundLoggedAt = -1.0;
+std::size_t g_groundLoggedPoints = 0;
+bool g_groundToldMissing = false;     // the points not reached, once per map
+bool g_groundToldBroken = false;
+bool g_groundToldGiveUp = false;
+constexpr double kGroundBudgetMs = 0.3;
+double g_groundMs = 0.0;              // the time the check took on this map (the logs' cost)
+
+const rmre5::ground::Probe& GroundProbe() {
+    static const rmre5::ground::Probe probe{
+        [](const rmre5::ground::Vec& a, const rmre5::ground::Vec& b) -> std::optional<bool> {
+            const auto hit = engine::CastSegment(a.data(), b.data());
+            if (!hit) return std::nullopt;
+            return hit->Blocked();
+        },
+        [](float x, float top, float bottom, float z, bool& answered) -> std::optional<float> {
+            const float from[3] = {x, top, z}, to[3] = {x, bottom, z};
+            const auto hit = engine::CastSegment(from, to);
+            answered = hit.has_value();
+            if (!hit || hit->flags == 0) return std::nullopt;
+            return hit->hit[1];
+        }};
+    return probe;
+}
+
+// One tick: the standing players, then walks within the budget. The roots: the map's start when it has one (the campaign
+// areas), else where the players stand in the first seconds of a match's first arena (`root`: they start at the game's own
+// start then; a later arena of the same match starts wherever the last one ended, a roof maybe). Writes what the director
+// takes: `points` and `checking` (empty and false: nothing, as before). `map` is the director's (a champion fight's champion
+// stands as its boss there, a big one with its adds); the boss maps of maps.json are left out, as are maps without a
+// ground-bound or big enemy.
+void TickGroundReach(double now, int mapKey, const rm::MapDef& map, const std::vector<std::array<double, 3>>& standing, bool root,
+                     std::vector<std::array<double, 3>>& points, bool& checking) {
+    points.clear();
+    checking = false;
+    const rm::MapDef* const entry = g->content ? g->content->FindMapByStage(mapKey) : nullptr;
+    if (!map.special_points.empty() || (entry != nullptr && entry->boss) || map.points.empty()) return;
+    if (!map.boss && std::none_of(map.roster.begin(), map.roster.end(), [](const rm::MapEnemy& e) { return e.ground || e.special; })) return;
+    if (!g_groundReach.Matches(mapKey, map.points)) {
+        g_groundReach.Reset(mapKey, map.points);
+        g_groundCheckingFor = 0.0;
+        g_groundLastTick = -1.0;
+        g_groundLoggedAt = now;
+        g_groundLoggedPoints = 0;
+        g_groundToldMissing = g_groundToldBroken = g_groundToldGiveUp = false;
+        g_groundMs = 0.0;
+        RM_LOGI("ground: map %d: checking which of %zu points a dog can walk to the players from", mapKey, map.points.size());
+    }
+    if (map.start) {
+        const auto& st = *map.start;
+        g_groundReach.Stand({static_cast<float>(st[0]), static_cast<float>(st[1]), static_cast<float>(st[2])}, true);
+    }
+    for (const auto& p : standing) {
+        if (std::fabs(p[0]) < 1.0 && std::fabs(p[1]) < 1.0 && std::fabs(p[2]) < 1.0) continue;  // not placed yet (0 0 0)
+        g_groundReach.Stand({static_cast<float>(p[0]), static_cast<float>(p[1]), static_cast<float>(p[2])}, root && !map.start);
+    }
+    LARGE_INTEGER frequency{}, start{}, at{};
+    QueryPerformanceFrequency(&frequency);
+    QueryPerformanceCounter(&start);
+    const LONGLONG budget = static_cast<LONGLONG>(kGroundBudgetMs * static_cast<double>(frequency.QuadPart) / 1000.0);
+    g_groundReach.Work(GroundProbe(), [&] {
+        QueryPerformanceCounter(&at);
+        return at.QuadPart - start.QuadPart < budget;
+    });
+    QueryPerformanceCounter(&at);
+    g_groundMs += 1000.0 * static_cast<double>(at.QuadPart - start.QuadPart) / static_cast<double>(frequency.QuadPart);
+    if (g_groundReach.rooted() && g_groundReach.reached_points() == 0 && g_groundLastTick >= 0.0) {
+        g_groundCheckingFor += std::clamp(now - g_groundLastTick, 0.0, 0.25);
+    }
+    g_groundLastTick = now;
+    const double checkingFor = g_groundCheckingFor;
+    const rmre5::ground::Verdict verdict = rmre5::ground::Judge(g_groundReach, checkingFor);
+    if (g_groundReach.broken() && !std::exchange(g_groundToldBroken, true)) {
+        RM_LOGW("ground: map %d: the collision query did not answer; the dogs come from any point (as before)", mapKey);
+    }
+    if (!verdict.use && g_groundReach.rooted() && !g_groundReach.broken() && !std::exchange(g_groundToldGiveUp, true)) {
+        RM_LOGW("ground: map %d: no point reached in %.0f s (%zu stepping stones, %lld walks); the dogs come from any point (as before)",
+                mapKey, checkingFor, g_groundReach.stones(), g_groundReach.walks());
+    }
+    const std::size_t reached = g_groundReach.reached_points();
+    if (reached != g_groundLoggedPoints && (now - g_groundLoggedAt >= 10.0 || g_groundLoggedPoints == 0)) {
+        g_groundLoggedAt = now;
+        g_groundLoggedPoints = reached;
+        RM_LOGI("ground: map %d: %zu of %zu points a dog can walk from (%zu of %zu stepping stones reached, %lld walks, %lld rays, %.0f ms)",
+                mapKey, reached, g_groundReach.spawn_points(), g_groundReach.reached_stones(), g_groundReach.stones(), g_groundReach.walks(),
+                g_groundReach.casts(), g_groundMs);
+    }
+    // Once, a minute and a half after the last point was reached: the points never reached (where the dogs no longer come from), for the logs.
+    if (!g_groundToldMissing && reached > 0 && g_groundLoggedAt >= 0.0 && now - g_groundLoggedAt >= 90.0) {
+        g_groundToldMissing = true;
+        const auto found = g_groundReach.Points();
+        std::string list;
+        int listed = 0;
+        for (const auto& p : map.points) {
+            if (std::find(found.begin(), found.end(), p) != found.end()) continue;
+            if (listed++ < 40) list += " (" + std::to_string(std::lround(p[0])) + " " + std::to_string(std::lround(p[1])) + " " + std::to_string(std::lround(p[2])) + ")";
+        }
+        RM_LOGI("ground: map %d: %zu of %zu points no dog comes from:%s%s (the check took %.0f ms, %lld rays)", mapKey, map.points.size() - reached,
+                map.points.size(), list.c_str(), listed > 40 ? " ..." : "", g_groundMs, g_groundReach.casts());
+    }
+    if (!verdict.use) return;
+    points = g_groundReach.Points();
+    checking = verdict.checking;
 }
 std::unordered_map<std::uintptr_t, StuckTrack> g_stuckTracks;
 // Spots where an enemy stood stuck this match (stuck_enemies.h's TrapSpots; the Port, stage 204, has floors at about 1, 3.6,
@@ -15661,15 +15800,23 @@ void RescueStuckEnemies(double now, const std::optional<std::array<double, 3>>& 
             }
         }
         const bool lone = remaining == 1 && !boss;
+        // A dog stuck outside (the user, 2026-12-14: "no nearer to anyone for 10 s and out of reach, moved in out of view"):
+        // stuck_enemies.h GroundClosing, its pacing about no matter.
+        bool groundStuck = false;
+        if (!boss && run.DirectorGroundBound(id)) {
+            t.closing.Step(away, t.hurtAt == now, now);
+            if (t.closing.AskWalls(true, false, away, now)) t.closing.Walled(WalledFromAll(watchers.players, pos), now);
+            groundStuck = t.closing.Stuck(true, false, away, now);
+        }
         if (fresh || moved > kStuckMove) {
             for (int k = 0; k < 3; ++k) t.anchor[k] = pos[k];
             t.anchorAt = now;
             t.seenNoted = false;
-            if (!lastFew && !lone) continue;
+            if (!lastFew && !lone && !groundStuck) continue;
         }
         // The very last enemy only by its own rule below (towards the player): moved as "stuck" to
         // any point in reach it was taken 36 m away, from 12 m (2026-11-18).
-        const bool stuck = StuckFar(lone, boss, away, quietFor, now - t.anchorAt);
+        const bool stuck = StuckFar(lone, boss, away, quietFor, now - t.anchorAt) || groundStuck;
         const bool straggler = Straggler(lone, boss, remaining, quietFor, away);
         const double unhurt = now - std::max(t.hurtAt, g_stuckRemainingSince);
         const bool otherFloor = std::fabs(pos[1] - static_cast<float>(nearest[1])) > static_cast<float>(kSameFloor);
@@ -15696,12 +15843,17 @@ void RescueStuckEnemies(double now, const std::optional<std::array<double, 3>>& 
         if (AnyoneMaySee(watchers, pos)) {
             if (!t.seenNoted) {
                 t.seenNoted = true;
-                RM_LOGI("director: %s still %.0f s at %.0f %.0f %.0f, %.0f m from the player, in his sight; left there",
-                        engine::ClassName(unit).c_str(), now - t.anchorAt, pos[0], pos[1], pos[2], away / 100.0f);
+                if (groundStuck) {
+                    RM_LOGI("director: %s no nearer for %.0f s behind a wall at %.0f %.0f %.0f, %.0f m from the player, in his sight; left there",
+                            engine::ClassName(unit).c_str(), t.closing.NoNearerFor(now), pos[0], pos[1], pos[2], away / 100.0f);
+                } else {
+                    RM_LOGI("director: %s still %.0f s at %.0f %.0f %.0f, %.0f m from the player, in his sight; left there",
+                            engine::ClassName(unit).c_str(), now - t.anchorAt, pos[0], pos[1], pos[2], away / 100.0f);
+                }
             }
             continue;
         }
-        if (stuck) NoteTrap(pos, engine::ClassName(unit));
+        if (stuck && !groundStuck) NoteTrap(pos, engine::ClassName(unit));
         // Out of his sight, never near a spot one stood stuck at, and his own floor first (as a
         // boss's spawn): from another floor it often found no way down to him.
         // Failing those, anywhere out of his sight, as before.
@@ -15739,11 +15891,13 @@ void RescueStuckEnemies(double now, const std::optional<std::array<double, 3>>& 
         }
         const float dest[3] = {static_cast<float>((*to)[0]), static_cast<float>((*to)[1]), static_cast<float>((*to)[2])};
         const int copies = engine::WarpUnit(unit, dest);
-        if (copies > 0) NotePlaced(unit, dest, now, stuck ? "moved (stuck)" : lost ? "moved (the last one, pulled)" : "moved (one of the last)");
+        if (copies > 0)
+            NotePlaced(unit, dest, now, groundStuck ? "moved (no way to the players)" : stuck ? "moved (stuck)" : lost ? "moved (the last one, pulled)" : "moved (one of the last)");
         Rescue(lost ? safetynets::Net::LastEnemy : safetynets::Net::StuckEnemy, now,
-               Fmt("%s %s %.0f s at %.0f %.0f %.0f, %.0f m from the player; moved to %.0f %.0f %.0f (%d copies)",
-                   engine::ClassName(unit).c_str(), stuck ? "stuck" : lost ? "the last one, not being hurt" : "one of the last, quiet",
-                   now - t.anchorAt, pos[0], pos[1], pos[2], away / 100.0f, dest[0], dest[1], dest[2], copies));
+               Fmt("%s %s %.0f s at %.0f %.0f %.0f, %.0f m from the player; moved to %.0f %.0f %.0f (%d copies)", engine::ClassName(unit).c_str(),
+                   groundStuck ? "no nearer to anyone behind a wall" : stuck ? "stuck" : lost ? "the last one, not being hurt" : "one of the last, quiet",
+                   groundStuck ? t.closing.NoNearerFor(now) : now - t.anchorAt, pos[0], pos[1], pos[2], away / 100.0f, dest[0], dest[1], dest[2], copies));
+        t.closing.Moved();
         for (int k = 0; k < 3; ++k) {
             t.warpedFrom[k] = pos[k];
             t.anchor[k] = dest[k];
@@ -17318,6 +17472,29 @@ void DriveDirector(double now) {
         g_stuckRemaining = -1;
     }
     if (!run.DirectorActive() || run.phase() != rm::Phase::ArenaActive || g->devQuiet || mapeditor::HoldWaves()) return;
+    // Where a dog can walk from (ground_reach.h): learnt from the first moment of the arena, the grace too.
+    if (run.director() != nullptr && g->match.inMatch) {
+        std::vector<std::array<double, 3>> standing;
+        for (int seat = 0; seat < 2; ++seat) {
+            const auto unit = engine::HumanPlayerInSlot(seat);
+            const auto hp = unit ? engine::ReadHp(unit) : std::nullopt;
+            if (!hp || hp->hp <= 0) continue;
+            standing.push_back({ReadOr<float>(unit + re5::off::kUnitPosition, 0.0f), ReadOr<float>(unit + re5::off::kUnitPosition + 4, 0.0f),
+                                ReadOr<float>(unit + re5::off::kUnitPosition + 8, 0.0f)});
+        }
+        // Roots: the first seconds of the match's first arena (the players at the game's start then).
+        static int rootGeneration = -1;
+        static double rootArena = -1.0;
+        if (rootGeneration != g->matchGeneration) {
+            rootGeneration = g->matchGeneration;
+            rootArena = g->arenaBeganAt;
+        }
+        const bool root = g->arenaBeganAt >= 0.0 && g->arenaBeganAt == rootArena && now - g->arenaBeganAt < rmre5::ground::kRootSeconds;
+        static std::vector<std::array<double, 3>> groundPoints;
+        bool groundChecking = false;
+        TickGroundReach(now, CurrentMapKey(), run.director()->map(), standing, root, groundPoints, groundChecking);
+        run.DirectorGroundPoints(groundPoints, groundChecking);
+    }
     // M6: a boss's health is the arena's, not the story's. Set while it settles (its first
     // updates may still write its own).
     if (g->boss.unit && g->boss.hp > 0 && now - g->boss.spawnedAt < 3.0) {
@@ -34717,6 +34894,18 @@ private:
             none.multiplier = 0.0f;
             none.noReaction = true;
             return none;
+        }
+        if (hit.attacker != 0 && engine::ClassName(hit.attacker) == "uEm0b") {
+            // A dead Bui Kichwa hurts nobody (the user, 2026-12-14: "The spider enemy staggers the player on kill"): its death
+            // mid-leap no longer staggers (hooks_combat.cpp's Em0bDieCatchBombDetour); any hit of its own after it died goes too.
+            if (const auto hp = engine::ReadHp(hit.attacker); hp && hp->hp <= 0) {
+                static int logged = 0;
+                if (logged++ < 5) RM_LOGI("spider: a dead Bui Kichwa's hit of %d on a player taken away", hit.damage);
+                IncomingDecision none;
+                none.multiplier = 0.0f;
+                none.noReaction = true;
+                return none;
+            }
         }
         SeatTurn turn(SeatTurn::OfUnit(hit.player));
         rm::IncomingContext ctx;

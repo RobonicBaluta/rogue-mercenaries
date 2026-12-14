@@ -12,6 +12,7 @@ struct OnlineStageCombat {
     };
 
     bool started = false;
+    double startedAt = 0.0;  // the arena's first moment (the ground check's roots)
     bool aborted = false;
     bool playerDied = false;
     online_survivors::Falls falls;
@@ -60,6 +61,7 @@ struct OnlineStageCombat {
         double anchorAt = 0.0, hurtAt = 0.0, lastStep = -1.0e9;
         int lastHp = -1, pulls = 0;
         int falls = 0;  // times it fell out of the map (stuck_enemies.h FellOut, as offline's RescueFallen)
+        GroundClosing closing;  // a dog stuck outside (stuck_enemies.h), as offline
     };
     std::unordered_map<std::uint64_t, Rescue> rescues;
     int rescueRemaining = -1;
@@ -180,7 +182,14 @@ struct OnlineStageCombat {
                 continue;
             }
             const bool pull = step == LoneStep::Pull;
-            const bool stuck = StuckFar(lone, false, away, now - rescueQuietSince, now - r.anchorAt);  // stuck_enemies.h, as offline
+            // A dog no nearer to either player for 10 s behind a wall (stuck_enemies.h GroundClosing), as offline.
+            bool groundStuck = false;
+            if (unit != championUnit && session.GroundBound(enemy.ticket)) {
+                r.closing.Step(away, r.hurtAt == now, now);
+                if (r.closing.AskWalls(true, false, away, now)) r.closing.Walled(WalledFromAll(watchers.players, pos), now);
+                groundStuck = r.closing.Stuck(true, false, away, now);
+            }
+            const bool stuck = StuckFar(lone, false, away, now - rescueQuietSince, now - r.anchorAt) || groundStuck;  // stuck_enemies.h, as offline
             if (!MoveDue(stuck, false, pull, false, now - r.lastStep, now - lastMove)) continue;
             if (maySee(pos)) continue;  // never before either player's eyes
             const float awayNow = away;
@@ -213,9 +222,11 @@ struct OnlineStageCombat {
             RM_LOGI("%s", safetynets::RescueLine(pull ? safetynets::Net::LastEnemy : safetynets::Net::StuckEnemy,
                                                  Fmt("online ticket=%llu %s %s %.0f s at %.0f %.0f %.0f, %.0f m from the nearer player; moved to %.0f %.0f %.0f (%d copies)",
                                                      static_cast<unsigned long long>(enemy.ticket), engine::ClassName(unit).c_str(),
-                                                     pull ? "the last one, not being hurt" : "stuck", now - r.anchorAt, pos[0], pos[1], pos[2],
+                                                     pull ? "the last one, not being hurt" : groundStuck ? "no nearer to either player behind a wall" : "stuck",
+                                                     groundStuck ? r.closing.NoNearerFor(now) : now - r.anchorAt, pos[0], pos[1], pos[2],
                                                      away / 100.0f, dest[0], dest[1], dest[2], copies))
                               .c_str());
+            r.closing.Moved();
             for (int k = 0; k < 3; ++k) r.anchor[k] = dest[k];
             r.anchorAt = now;
             r.lastStep = now;
@@ -455,6 +466,7 @@ struct OnlineStageCombat {
             session->ObserveHealth(seat, hp->hp, hp->max, now);
         }
         started = true;
+        startedAt = now;
         g_onlineCombatBindsHits.store(true, std::memory_order_relaxed);
         nextSpawn = now + kDirectorGraceSeconds;
         nextSnapshot = now; // publish the newly activated run, including its HUD
@@ -579,6 +591,16 @@ struct OnlineStageCombat {
         if (aborted || cleared) return;
         ObserveElites(now);
         if (!tracker->size() && now - lastActivity > 30.0) { Stop(startup, "The director could not spawn an enemy."); return; }
+        // Where a dog can walk from (ground_reach.h), as offline's director: from the arena's first moment, the grace too.
+        if (const rm::RunController* rc = session->controller(); rc != nullptr && rc->director() != nullptr) {
+            std::vector<std::array<double, 3>> standing;
+            for (const auto& spot : spots) standing.push_back(spot.pos);
+            static std::vector<std::array<double, 3>> groundPoints;
+            bool groundChecking = false;
+            TickGroundReach(now, CurrentMapKey(), rc->director()->map(), standing, now - startedAt < rmre5::ground::kRootSeconds, groundPoints,
+                            groundChecking);
+            session->GroundPoints(groundPoints, groundChecking);
+        }
         if (now >= nextSpawn && !waitingForEnemies) {
             for (const auto& request : session->Tick(now, spots)) {
                 // A champion fight: the champion (the arena's boss, its health its own) and its adds (its map's regular enemies).

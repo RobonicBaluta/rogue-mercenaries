@@ -374,6 +374,18 @@ public:
     /// `points` (empty: unchanged). Units already out keep where they are; the points' failures
     /// and the points units came from are forgotten.
     void ReplacePoints(std::vector<std::array<double, 3>> points);
+    /// Points (of the map's, by position) a ground-bound one can walk to the players from: the adapter's check against the
+    /// game's collision, for maps without special_points of their own (the user, 2026-12-14: "Dogs can spawn outside the
+    /// normal map where only normal majini can climb"). While the map has no special points the big and ground-bound ones
+    /// come from these as they would from special points, and a ground-bound regular one (the dogs) from no other point:
+    /// with none of these usable, or none found yet while `checking`, another enemy comes in its place (and it after all
+    /// when the roster has no other). Empty and not checking: as before.
+    void SetGroundPoints(const std::vector<std::array<double, 3>>& points, bool checking);
+    [[nodiscard]] std::size_t ground_points() const { return ground_points_.size(); }
+    /// Whether one of our live units is a ground-bound regular one (a dog: MapEnemy::ground, not special), an add too, for the
+    /// adapter's rescue of one stuck outside (stuck_enemies.h GroundClosing). False for a unit not ours or not live. Such an
+    /// add is the one add Relocate moves (to a point the ground-bound come from, nothing else of its kept).
+    [[nodiscard]] bool GroundBound(const std::string& unit_id) const;
     /// Picks `count` distinct chest positions of the map for this arena (all of them when the
     /// map has fewer); they stay available as chests().
     const std::vector<std::array<double, 3>>& PickChests(int count);
@@ -403,7 +415,7 @@ public:
     [[nodiscard]] bool given_up() const { return given_up_; }
 
 private:
-    const MapEnemy* PickEnemy();
+    const MapEnemy* PickEnemy(bool skipGround = false);  // skipGround: a regular one not ground-bound, or none (SetGroundPoints)
     const MapEnemy* PickSpecial();
     [[nodiscard]] bool AtClassCap(const std::string& unit_class) const;  // ThreatTable::max_per_arena reached
     void Uncount(std::uint64_t ticket);                                // a request given back: its class counts one less
@@ -416,6 +428,16 @@ private:
     // `big`: a special or a boss's big add, kept off the map's small_only_points while another will do.
     int PickPointFor(const std::vector<PlayerSpot>& players, std::size_t who, const PointFilter& prefer, bool big = false, bool ground = false);
     [[nodiscard]] bool SpecialPoint(const std::array<double, 3>& p) const;
+    [[nodiscard]] bool GroundPoint(const std::array<double, 3>& p) const;
+    // The points the big and ground-bound ones come from: the map's special points, without them the ground points.
+    [[nodiscard]] bool HasBoundPoints() const { return !map_.special_points.empty() || !ground_points_.empty(); }
+    [[nodiscard]] bool BoundPoint(const std::array<double, 3>& p) const {
+        return !map_.special_points.empty() ? SpecialPoint(p) : GroundPoint(p);
+    }
+    // A ground-bound regular one comes only from a ground point (SetGroundPoints).
+    [[nodiscard]] bool GroundOnly() const { return map_.special_points.empty() && (ground_checking_ || !ground_points_.empty()); }
+    // Closer than min_player_distance to a standing player (the ground points are few and near the players at first).
+    [[nodiscard]] bool NearAPlayer(const std::array<double, 3>& p, const std::vector<PlayerSpot>& players) const;
     [[nodiscard]] bool SmallOnly(const std::array<double, 3>& p) const;
     [[nodiscard]] bool BossWaits(double now, const std::optional<std::array<double, 3>>& player) const;
     [[nodiscard]] double Elapsed() const;  // seconds from the first tick to the last
@@ -450,6 +472,8 @@ private:
     int last_seat_ = -1;                                                // the seat the last spawn went to
     int relocations_ = 0;
     std::vector<std::array<double, 3>> chests_;
+    std::vector<std::array<double, 3>> ground_points_;  // SetGroundPoints
+    bool ground_checking_ = false;
     StringSet unavailable_;  // classes the adapter cannot create on this stage
     StringMap<int> class_requested_;  // class -> spawns asked for and not given back this arena (max_per_arena)
     bool break_in_done_ = false;      // ArenaThreat::break_in asked for, or dropped
@@ -468,6 +492,7 @@ private:
     std::vector<QueuedAdd> adds_queued_;                           // not asked for yet
     std::unordered_map<std::uint64_t, QueuedAdd> adds_pending_;   // ticket -> the add asked for
     StringMap<std::uint64_t> adds_alive_;                          // unit id -> ticket
+    StringSet ground_adds_;                                        // the ground-bound adds alive (a champion's dogs: GroundBound)
 };
 
 }  // namespace rm

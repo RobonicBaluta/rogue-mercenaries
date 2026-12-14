@@ -4038,16 +4038,25 @@ void DrawShopStrip(const Canvas& c, const shoplayout::Shelf& s, const View& v) {
             if (row.index == static_cast<int>(i) && row.selected) cursor = true;
         }
         c.Slab(r, cursor ? kGold : kRow, kChipSlant);
-        if (!cursor) c.SlabFrame(r, kRowLine, kChipSlant);
+        // A banner worn: its picture over the slab (the words in paper on it), the cursor's gold as a frame.
+        bool onPicture = false;
+        if (!slot.banner.empty()) {
+            namelook::Look look;
+            look.banner = slot.banner;
+            onPicture = namelook::DrawBanner(c.draw, c.At(r.left, r.top), c.At(r.right, r.bottom), look, kChipSlant * c.scale);
+        }
+        if (onPicture) c.SlabFrame(r, cursor ? kGold : kRowLine, kChipSlant, cursor ? 2.0f : 1.0f);
+        else if (!cursor) c.SlabFrame(r, kRowLine, kChipSlant);
         const float icon = std::min(r.Height() - 12.0f, 34.0f);
         float left = r.left + kChipSlant + 4.0f;
-        if (!slot.icon.empty() && c.Icon(slot.icon, left, r.top + (r.Height() - icon) * 0.5f, icon,
-                                         slot.empty ? IM_COL32(255, 255, 255, 90) : IM_COL32(255, 255, 255, 255)))
+        if (!onPicture && !slot.icon.empty() && c.Icon(slot.icon, left, r.top + (r.Height() - icon) * 0.5f, icon,
+                                                       slot.empty ? IM_COL32(255, 255, 255, 90) : IM_COL32(255, 255, 255, 255)))
             left += icon + 6.0f;
+        const bool dark = cursor && !onPicture;
         const float mid = (r.top + r.bottom) * 0.5f;
-        c.Line(slot.kind, {left, mid - kindSize - 2.0f, r.right - 6.0f, mid - 1.0f}, kindSize, cursor ? kInk : kDust);
+        c.Line(slot.kind, {left, mid - kindSize - 2.0f, r.right - 6.0f, mid - 1.0f}, kindSize, dark ? kInk : onPicture ? kPaper : kDust);
         c.Line(slot.name, {left, mid + 1.0f, r.right - kChipSlant - 2.0f, mid + nameSize + 3.0f}, nameSize,
-               cursor ? kInk : slot.empty ? kMuted : kPaper);
+               dark ? kInk : slot.empty ? kMuted : kPaper);
     }
 }
 

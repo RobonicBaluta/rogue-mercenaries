@@ -32,6 +32,8 @@ struct Good {
     std::string tab;                 // the tab it is in
     std::string kind;                // the filter it is under ("HANDGUNS", "STYLE", "PLATES"; "" ALL alone)
     std::string character;           // a perk's character ("" everyone's)
+    std::string band;                // its section inside its filter (the WARDROBE's BACKGROUNDS: "BANNERS", "PLATES"; "" none)
+    bool filterOnly = false;         // shown under its filter alone, not under ALL (a band's NO BANNER YET)
     std::int64_t price = -1;         // for sale: its price (-1 not for sale: owned, a contract)
     bool bounty = false;             // priced in BOUNTY (else Credits)
     bool owned = false, equipped = false, fresh = false;
@@ -53,6 +55,7 @@ struct Inputs {
     std::string tab;                     // the tab wanted (none: the first)
     std::string filter;                  // the filter wanted: "ALL", a kind, "char:<id>" (none or gone: ALL)
     std::vector<std::string> kindOrder;  // the filters' order (kinds not in it follow, as they first come)
+    std::vector<std::string> bandOrder;  // a filter's bands' order (Good::band; bands not in it follow, as they first come)
     std::string me;                      // the character played ("" none chosen)
     std::vector<Character> characters;   // CHARACTERS' order: the perks' faces and filters
     std::int64_t credits = 0;
@@ -161,6 +164,8 @@ inline Result Build(const Inputs& in) {
     out.shelf.filter = filter;
     out.filter = out.filterIds.empty() ? std::string(kAll) : out.filterIds[static_cast<std::size_t>(filter)];
     const bool all = out.filter == kAll;
+    // One kind alone has no filter row: its goods are shown as its filter would show them (its bands, NO BANNER YET).
+    const bool lone = out.filterIds.empty() && kinds.size() == 1 && faces.empty();
     const bool byCharacter = out.filter.rfind(kCharFilter, 0) == 0;
     const std::string who = byCharacter ? out.filter.substr(std::string(kCharFilter).size()) : std::string();
 
@@ -176,8 +181,8 @@ inline Result Build(const Inputs& in) {
     const auto shown = [&](const Good& g) {
         if (g.tab != out.tab) return false;
         if (g.info) return all;
-        if (all) return true;
-        if (byCharacter) return g.character == who || g.character.empty();  // theirs, and everyone's
+        if (all) return !g.filterOnly || lone;
+        if (byCharacter) return (g.character == who || g.character.empty()) && !g.filterOnly;  // theirs, and everyone's
         return g.kind == out.filter;
     };
     if (out.tab == kPerks) {
@@ -214,8 +219,35 @@ inline Result Build(const Inputs& in) {
             info.title = "THIS WEEK'S CONTRACTS";
             rest.title = "ON SALE";
         }
+        // A filter whose goods have bands (the WARDROBE's BACKGROUNDS: BANNERS, then PLATES): a section each, in bandOrder.
+        const bool banded = (!all || lone) && !byCharacter && std::any_of(rest.goods.begin(), rest.goods.end(), [&](int i) {
+            return !in.goods[static_cast<std::size_t>(i)].band.empty();
+        });
         sections.push_back(std::move(info));
-        sections.push_back(std::move(rest));
+        if (!banded) {
+            sections.push_back(std::move(rest));
+        } else {
+            std::vector<std::string> bands;
+            for (const std::string& b : in.bandOrder) {
+                for (const int i : rest.goods) {
+                    if (in.goods[static_cast<std::size_t>(i)].band == b) {
+                        bands.push_back(b);
+                        break;
+                    }
+                }
+            }
+            for (const int i : rest.goods) {
+                const std::string& b = in.goods[static_cast<std::size_t>(i)].band;
+                if (std::find(bands.begin(), bands.end(), b) == bands.end()) bands.push_back(b);
+            }
+            for (const std::string& b : bands) {
+                Section band{b, -1, false, {}};
+                for (const int i : rest.goods) {
+                    if (in.goods[static_cast<std::size_t>(i)].band == b) band.goods.push_back(i);
+                }
+                sections.push_back(std::move(band));
+            }
+        }
     }
 
     std::map<std::string, int> rank;
@@ -242,7 +274,7 @@ inline Result Build(const Inputs& in) {
             const Good& g = in.goods[static_cast<std::size_t>(i)];
             nativemenu::ShopShelf::Square sq = g.square;
             sq.afford = Affords(g, in.credits, in.bounty) && !g.soon;
-            sq.dim = section.dim;
+            sq.dim = section.dim || g.filterOnly;  // a band's note (NO BANNER YET) faded
             if (sq.chip.empty()) sq.chip = g.equipped ? "EQUIPPED" : g.fresh ? "NEW" : g.owned ? "OWNED" : "";
             if (sq.face < 0 && out.tab == kPerks && !g.character.empty() && !(byCharacter || g.character == in.me)) {
                 if (const Character* c = detail::FindCharacter(in.characters, g.character)) sq.face = c->portrait;

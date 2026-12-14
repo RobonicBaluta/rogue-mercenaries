@@ -209,6 +209,59 @@ TEST_CASE("The SHOP's chips and counts: NEW before OWNED, a chip the caller gave
     CHECK_FALSE(shopshelf::Affords(plate, 1000000, in.bounty));
 }
 
+TEST_CASE("The WARDROBE's BACKGROUNDS: BANNERS first, then PLATES; NO BANNER YET under its filter alone", "[shop][shelf]") {
+    // The user, 2026-12-14 (the Enemy issues workshop): "Wardrobe has no banner section"; q2 C "Banners first, inside
+    // Backgrounds", q3 C "Only the ones you have" (none: NO BANNER YET).
+    shopshelf::Inputs in = Base();
+    in.tab = shopshelf::kWardrobe;
+    in.kindOrder = {"BACKGROUNDS", "TITLES"};
+    in.bandOrder = {"BANNERS", "PLATES"};
+    const auto wear = [](const std::string& id, const std::string& kind, const std::string& band) {
+        Good g;
+        g.item.key = "wear/" + id;
+        g.tab = shopshelf::kWardrobe;
+        g.kind = kind;
+        g.band = band;
+        g.owned = true;
+        return g;
+    };
+    Good none = wear("-no-banner", "BACKGROUNDS", "BANNERS");
+    none.owned = false;
+    none.filterOnly = true;
+    in.goods = {wear("heat", "BACKGROUNDS", "PLATES"), wear("ghost", "TITLES", ""), wear("perfect", "BACKGROUNDS", "BANNERS"),
+                wear("dust", "BACKGROUNDS", "PLATES")};
+    in.filter = "BACKGROUNDS";
+    auto r = shopshelf::Build(in);
+    CHECK(Keys(r) == std::vector<std::string>{"wear/perfect", "wear/heat", "wear/dust"});
+    CHECK(r.shelf.squares[0].section == "BANNERS");
+    CHECK(r.shelf.squares[1].section == "PLATES");
+    CHECK(r.shelf.squares[2].section.empty());
+    // ALL: one section, as before.
+    in.filter = shopshelf::kAll;
+    r = shopshelf::Build(in);
+    CHECK(r.items.size() == 4);
+    for (const auto& sq : r.shelf.squares) CHECK(sq.section.empty());
+    // No banner had: the band says so under BACKGROUNDS, and nothing extra under ALL.
+    in.goods = {wear("heat", "BACKGROUNDS", "PLATES"), wear("ghost", "TITLES", ""), none};
+    r = shopshelf::Build(in);
+    CHECK(Keys(r) == std::vector<std::string>{"wear/heat", "wear/ghost"});
+    in.filter = "BACKGROUNDS";
+    r = shopshelf::Build(in);
+    REQUIRE(Keys(r) == std::vector<std::string>{"wear/-no-banner", "wear/heat"});
+    CHECK(r.shelf.squares[0].section == "BANNERS");
+    CHECK(r.shelf.squares[1].section == "PLATES");
+    CHECK(r.shelf.squares[0].dim);  // the note faded
+    CHECK_FALSE(r.shelf.squares[1].dim);
+    // BACKGROUNDS the only kind (no filter row): shown as its filter, band and NO BANNER YET included.
+    in.goods = {wear("heat", "BACKGROUNDS", "PLATES"), none};
+    in.filter = shopshelf::kAll;
+    r = shopshelf::Build(in);
+    CHECK(r.shelf.filters.empty());
+    REQUIRE(Keys(r) == std::vector<std::string>{"wear/-no-banner", "wear/heat"});
+    CHECK(r.shelf.squares[0].section == "BANNERS");
+    CHECK(r.shelf.squares[1].section == "PLATES");
+}
+
 TEST_CASE("A buy keeps the SHOP's order: the bought square stays where it was", "[shop][shelf]") {
     shopshelf::Inputs in = Base();
     in.tab = shopshelf::kGuns;
@@ -327,6 +380,14 @@ TEST_CASE("The season's rows carry their kind for the SHOP's filters", "[shop][s
     CHECK(std::string(seasonmenus::KindFilter(Kind::Finish)) == "FINISHES");
     CHECK(std::string(seasonmenus::KindFilter(Kind::Plate)) == "BACKGROUNDS");  // plates and banners (the Achievement Looks)
     CHECK(std::string(seasonmenus::KindFilter(Kind::Badge)) == "ICONS");
+    // The WARDROBE's bands inside BACKGROUNDS (2026-12-14, "Banners first, inside Backgrounds").
+    rm::season::Item look;
+    look.kind = Kind::Plate;
+    CHECK(seasonmenus::WardrobeBand(look) == "PLATES");
+    look.picture = "perfect";
+    CHECK(seasonmenus::WardrobeBand(look) == "BANNERS");
+    look.kind = Kind::Badge;
+    CHECK(seasonmenus::WardrobeBand(look).empty());
     CHECK(std::string(seasonmenus::KindFilter(Kind::Colour)) == "COLOURS");
     // No season known: one row saying why, a note (no kind: listed first, under ALL alone).
     seasonmenus::ShopInputs in;

@@ -109,6 +109,7 @@ struct Verified {
     bool bossGunfire = false;   // Uroboros Wesker as a run's boss takes gunfire anywhere (his own check: only his open core)
     bool bossNoRefill = false;  // Uroboros Mkono as a run's boss keeps its damage (its update refills its health)
     bool bossBrain = false;     // the Uroboros' own brain can be released from the story's waiting mode
+    bool em0bLetGo = false;     // a Bui Kichwa dying mid-leap lets go only of a player it holds (hooks_combat.cpp)
     bool faderState = false;    // developer: the fader's state, logged (dev "screenwatch")
     bool stage308Setup = false; // s308's setup can be kept from its null read (stage_fixes.cpp)
     bool onlineProbe = false;   // developer: native online custom-message ping hook

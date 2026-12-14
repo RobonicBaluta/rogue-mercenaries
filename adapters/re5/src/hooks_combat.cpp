@@ -164,6 +164,36 @@ std::uint32_t __fastcall Em40CanDiveDetour(std::uintptr_t self, void* edx) {
     return answer;
 }
 
+// A Bui Kichwa (uEm0b) killed while it leaps at a player dies through cEm0bActDieCatchBomb, whose start puts the player it
+// was after in action 0x83, the let-go stagger of its hold, held or not (the user, 2026-12-14: "The spider enemy staggers the
+// player on kill, that's wrong"). Its target is kept from it unless the player is in a Bui Kichwa's hold (cEm0b..._PL) of
+// this one (or of one not found): then it lets go as the game does. The rest of its death (motion, burst, flags) is the game's.
+using ActionStartFn = void(__fastcall*)(std::uintptr_t self, void* edx);
+ActionStartFn g_origEm0bDieCatchBomb = nullptr;
+std::atomic<int> g_em0bLetGoLogged{0};
+void __fastcall Em0bDieCatchBombDetour(std::uintptr_t self, void* edx) {
+    const auto unit = ReadOr<std::uintptr_t>(self + 8, 0);  // the action's owner (its base start copies it to +0x1C)
+    const auto target = unit ? ReadOr<std::uintptr_t>(unit + re5::off::kEnemyTarget, 0) : 0;
+    if (!target) return g_origEm0bDieCatchBomb(self, edx);
+    const auto hold = ReadOr<std::uintptr_t>(target + re5::off::kPlayerAction, 0);
+    const std::string name = hold ? engine::ClassName(hold) : std::string();
+    const bool em0bHold = name.rfind("cEm0b", 0) == 0 && name.size() > 3 && name.compare(name.size() - 3, 3, "_PL") == 0;
+    const auto grabber = em0bHold ? ReadOr<std::uintptr_t>(hold + re5::off::kEm0bHoldGrabber, 0) : 0;
+    // Held by this one (or by one the hold does not name): the game's let-go frees them.
+    if (em0bHold && (grabber == 0 || grabber == unit)) {
+        if (g_em0bLetGoLogged.fetch_add(1) < 10) RM_LOGI("spider: a Bui Kichwa died holding a player (%s): it lets go", name.c_str());
+        return g_origEm0bDieCatchBomb(self, edx);
+    }
+    auto* slot = reinterpret_cast<std::uintptr_t*>(unit + re5::off::kEnemyTarget);
+    *slot = 0;
+    g_origEm0bDieCatchBomb(self, edx);
+    if (*slot == 0) *slot = target;
+    if (g_em0bLetGoLogged.fetch_add(1) < 10) {
+        RM_LOGI("spider: a Bui Kichwa died mid-leap at a player it did not hold (the player was in %s): no let-go stagger",
+                name.empty() ? "no action" : name.c_str());
+    }
+}
+
 // A player's execution (0x0076D9F0) starts the death camera that ends in the game over. In the campaign
 // it filters by player; in Mercenaries it runs for anyone, so a chainsaw on a computer partner ended
 // the run with the player unhurt (the user, 2026-11-09). Health at zero by itself never came this way:
@@ -1531,6 +1561,10 @@ bool InstallCombatHooks() {
     if (ok && caps.mercEndEvent) {
         Hook(re5::addr::kFnMercEndEvent, reinterpret_cast<void*>(&MercEndDetour), reinterpret_cast<void**>(&g_origMercEnd),
              "match end message (a co-op player's fall does not end the match for the other)");
+    }
+    if (ok && caps.em0bLetGo) {
+        Hook(re5::addr::kFnEm0bDieCatchBombStart, reinterpret_cast<void*>(&Em0bDieCatchBombDetour), reinterpret_cast<void**>(&g_origEm0bDieCatchBomb),
+             "Bui Kichwa death mid-leap (lets go only of a player it holds)");
     }
     if (ok && caps.bossBrain) {
         Hook(re5::addr::kFnEm40CanDive, reinterpret_cast<void*>(&Em40CanDiveDetour), reinterpret_cast<void**>(&g_origEm40CanDive),

@@ -14,6 +14,9 @@ namespace rmre5::namelook {
 /// 0xRRGGBB as an ImGui colour.
 ImU32 Rgb(std::uint32_t rgb, float alpha = 1.0f);
 
+/// A banner's picture (look.banner) across the pixel box a..b, darker to the left; false when it can't be had.
+bool DrawBanner(ImDrawList* d, ImVec2 a, ImVec2 b, const Look& look, float slant, float alpha = 1.0f);
+
 /// The plate in the pixel box a..b, leaning right by `slant` pixels like the menus' slabs; `t` the clock (its shine).
 void DrawPlate(ImDrawList* d, ImVec2 a, ImVec2 b, const Look& look, float slant, double t, float alpha = 1.0f);
 

@@ -158,15 +158,16 @@ void Director::RollPlagaAndVariant(const MapEnemy& enemy, SpawnRequest& r) {
     }
 }
 
-const MapEnemy* Director::PickEnemy() {
+const MapEnemy* Director::PickEnemy(bool skipGround) {
     std::vector<const MapEnemy*> pool;
     std::vector<double> weights;
     // Normal enemies at this tier; failing that, any tier; a roster of specials only, as normal.
     constexpr std::pair<bool, bool> kPasses[] = {{true, false}, {false, false}, {true, true}, {false, true}};
     for (const auto& [tierGate, withSpecial] : kPasses) {
+        if (skipGround && withSpecial) break;  // in a dog's place a regular one only, never an uncapped special
         for (const MapEnemy& e : map_.roster) {
             if ((tierGate && e.min_tier > tier_) || e.weight <= 0.0 || (e.special && !withSpecial)) continue;
-            if (unavailable_.count(e.unit_class) != 0) continue;
+            if (unavailable_.count(e.unit_class) != 0 || (skipGround && e.ground)) continue;
             if (!e.special && e.max_alive > 0 && Active(&e) >= e.max_alive) continue;  // its cap alive already
             if (AtClassCap(e.unit_class)) continue;  // its most this arena (the Reapers' one)
             const double share = Share(e);
@@ -230,6 +231,11 @@ const std::vector<std::array<double, 3>>& Director::PickChests(int count) {
     pool.resize(std::min(pool.size(), static_cast<std::size_t>(std::max(0, count))));
     chests_ = std::move(pool);
     return chests_;
+}
+
+void Director::SetGroundPoints(const std::vector<std::array<double, 3>>& points, bool checking) {
+    ground_checking_ = checking;
+    if (points != ground_points_) ground_points_ = points;  // the adapter passes them every tick
 }
 
 void Director::ReplacePoints(std::vector<std::array<double, 3>> points) {
@@ -323,15 +329,34 @@ bool Director::SpecialPoint(const std::array<double, 3>& p) const {
                        [&](const std::array<double, 3>& q) { return DistanceSq(p, q) <= kMatchSq; });
 }
 
+bool Director::GroundPoint(const std::array<double, 3>& p) const {
+    constexpr double kMatchSq = 50.0 * 50.0;  // half a metre (as the special points)
+    return std::any_of(ground_points_.begin(), ground_points_.end(),
+                       [&](const std::array<double, 3>& q) { return DistanceSq(p, q) <= kMatchSq; });
+}
+
+bool Director::NearAPlayer(const std::array<double, 3>& p, const std::vector<PlayerSpot>& players) const {
+    const double minSq = map_.min_player_distance * map_.min_player_distance;
+    return std::any_of(players.begin(), players.end(), [&](const PlayerSpot& s) { return DistanceSq(p, s.pos) < minSq; });
+}
+
 int Director::PickPointFor(const std::vector<PlayerSpot>& players, std::size_t who, const PointFilter& prefer, bool big, bool ground) {
     const std::optional<std::array<double, 3>> player =
         who < players.size() ? std::optional<std::array<double, 3>>(players[who].pos) : std::nullopt;
-    // A big or ground-bound one with the map's special points: one of those (the preferred first), else as any other.
-    if ((big || ground) && !map_.special_points.empty()) {
-        const PointFilter special = [this](const std::array<double, 3>& p) { return SpecialPoint(p); };
+    // A big one while the adapter is still learning the map's ground points and knows none: no point yet (a special gives its
+    // place to another, a break-in, a champion or a big add waits; the check gives up within a minute).
+    if (big && GroundOnly() && ground_points_.empty()) return -1;
+    // A big or ground-bound one with the map's special points (without them, the ground points): one of those (the
+    // preferred first), else as any other. A ground point too close to a player is not taken (they are few and near the
+    // players while the adapter is still learning them); the map's own marks as before.
+    if ((big || ground) && HasBoundPoints()) {
+        const bool own = !map_.special_points.empty();
+        const PointFilter bound = [this, own, &players](const std::array<double, 3>& p) {
+            return BoundPoint(p) && (own || !NearAPlayer(p, players));
+        };
         int point = -1;
-        if (prefer) point = PickPoint(player, [this, &prefer](const std::array<double, 3>& p) { return SpecialPoint(p) && prefer(p); });
-        if (point < 0) point = PickPoint(player, special);
+        if (prefer) point = PickPoint(player, [&bound, &prefer](const std::array<double, 3>& p) { return bound(p) && prefer(p); });
+        if (point < 0) point = PickPoint(player, bound);
         if (point >= 0) return point;
     }
     // A big one: off the small-only points in every try but the last.
@@ -436,7 +461,21 @@ std::vector<SpawnRequest> Director::Tick(double now, const std::vector<PlayerSpo
         // The player it comes for; a boss with a story spot appears there, any other unit at a map point.
         const std::size_t who = PickSeat(players);
         int point = -1;
-        if (!storySpot) point = PickPointFor(players, who, prefer, enemy != nullptr && enemy->special, enemy != nullptr && enemy->ground);
+        // A boss at a map point (a champion fight's big one) counts as big: from the map's special points (the user, 2026-12-14,
+        // the Enemy issues workshop: "the big ones follow the same rule").
+        if (!storySpot) point = PickPointFor(players, who, prefer, enemy != nullptr && (enemy->special || map_.boss.has_value()), enemy != nullptr && enemy->ground);
+        // A ground-bound regular one (the dogs) on a map checked on foot comes only from a point it can walk from; with none
+        // free another enemy comes in its place (SetGroundPoints). So does a special while none is known yet.
+        if (!storySpot && enemy != nullptr && GroundOnly() &&
+            ((enemy->ground && !enemy->special &&
+              (point < 0 || !GroundPoint(map_.points[static_cast<std::size_t>(point)]) ||
+               NearAPlayer(map_.points[static_cast<std::size_t>(point)], players))) ||
+             (enemy->special && !map_.boss && point < 0))) {
+            if (const MapEnemy* other = PickEnemy(true); other != nullptr) {
+                enemy = other;
+                point = PickPointFor(players, who, prefer, other->special, other->ground);
+            }
+        }
         if (enemy == nullptr || (!storySpot && point < 0)) break;
         SpawnRequest r;
         r.ticket = next_ticket_++;
@@ -488,7 +527,7 @@ std::vector<SpawnRequest> Director::Tick(double now, const std::vector<PlayerSpo
             continue;
         }
         const std::size_t who = PickSeat(players);
-        const int point = PickPointFor(players, who, prefer, it->spec.enemy.special || it->spec.hp > 0);
+        const int point = PickPointFor(players, who, prefer, it->spec.enemy.special || it->spec.hp > 0, it->spec.enemy.ground);
         if (point < 0) break;
         const MapEnemy& enemy = it->spec.enemy;
         SpawnRequest r;
@@ -579,6 +618,7 @@ bool Director::BossWaits(double now, const std::optional<std::array<double, 3>>&
 
 void Director::Spawned(std::uint64_t ticket, const std::string& unit_id) {
     if (const auto add = adds_pending_.find(ticket); add != adds_pending_.end()) {
+        if (add->second.spec.enemy.ground && !add->second.spec.enemy.special) ground_adds_.insert(unit_id);
         adds_pending_.erase(add);
         adds_alive_[unit_id] = ticket;
         return;
@@ -594,7 +634,17 @@ std::optional<std::array<double, 3>> Director::Relocate(const std::string& unit_
                                                         const std::optional<std::array<double, 3>>& player,
                                                         const PointFilter& accept, bool nearest) {
     const auto it = alive_.find(unit_id);
-    if (it == alive_.end()) return std::nullopt;
+    if (it == alive_.end()) {
+        // A ground-bound add (a champion's dog) stuck outside: to a point the ground-bound come from; an add has no point of
+        // its own to forget. Other adds are never moved.
+        if (ground_adds_.count(unit_id) == 0 || !HasBoundPoints()) return std::nullopt;
+        const int last = last_point_;
+        const int to = PickPoint(player, [this, &accept](const std::array<double, 3>& p) { return BoundPoint(p) && (!accept || accept(p)); }, nearest);
+        last_point_ = last;
+        if (to < 0) return std::nullopt;
+        ++relocations_;
+        return map_.points[static_cast<std::size_t>(to)];
+    }
     const auto at = ticket_point_.find(it->second);
     const int from = at != ticket_point_.end() ? at->second : -1;
     const bool known = from >= 0 && from < static_cast<int>(point_failures_.size());
@@ -606,12 +656,14 @@ std::optional<std::array<double, 3>> Director::Relocate(const std::string& unit_
     const auto te = ticket_enemy_.find(it->second);
     const bool big = te != ticket_enemy_.end() && te->second != nullptr && te->second->special && !map_.small_only_points.empty();
     const PointFilter roomy = [this, &accept](const std::array<double, 3>& p) { return !SmallOnly(p) && (!accept || accept(p)); };
-    // A big or ground-bound one goes to one of the special points while the map has them.
-    const bool bound = te != ticket_enemy_.end() && te->second != nullptr && (te->second->special || te->second->ground) &&
-                       !map_.special_points.empty();
-    const PointFilter special = [this, &accept](const std::array<double, 3>& p) { return SpecialPoint(p) && (!accept || accept(p)); };
-    int to = bound ? PickPoint(player, special, nearest) : -1;
-    if (to < 0) to = PickPoint(player, big ? roomy : accept, nearest);
+    // A big or ground-bound one goes to one of the special points while the map has them (without them, the ground points);
+    // a ground-bound regular one on a map checked on foot to none other (SetGroundPoints).
+    const MapEnemy* const kind = te != ticket_enemy_.end() ? te->second : nullptr;
+    const bool bound = kind != nullptr && (kind->special || kind->ground) && HasBoundPoints();
+    const bool groundOnly = kind != nullptr && kind->ground && !kind->special && GroundOnly();
+    const PointFilter special = [this, &accept](const std::array<double, 3>& p) { return BoundPoint(p) && (!accept || accept(p)); };
+    int to = bound || groundOnly ? PickPoint(player, special, nearest) : -1;
+    if (to < 0 && !groundOnly) to = PickPoint(player, big ? roomy : accept, nearest);
     if (to < 0 || to == from) {
         // Not moved: its point stays as it was.
         if (known) point_failures_[static_cast<std::size_t>(from)] = failures;
@@ -622,6 +674,14 @@ std::optional<std::array<double, 3>> Director::Relocate(const std::string& unit_
     ticket_point_[it->second] = to;
     ++relocations_;
     return map_.points[static_cast<std::size_t>(to)];
+}
+
+bool Director::GroundBound(const std::string& unit_id) const {
+    if (ground_adds_.count(unit_id) != 0) return true;
+    const auto it = alive_.find(unit_id);
+    if (it == alive_.end()) return false;
+    const auto te = ticket_enemy_.find(it->second);
+    return te != ticket_enemy_.end() && te->second != nullptr && te->second->ground && !te->second->special;
 }
 
 void Director::SpawnFailed(std::uint64_t ticket) {
@@ -735,6 +795,7 @@ bool Director::Died(const std::string& unit_id) {
     if (const auto add = adds_alive_.find(unit_id); add != adds_alive_.end()) {
         ticket_seat_.erase(add->second);
         adds_alive_.erase(add);
+        ground_adds_.erase(unit_id);
         return true;
     }
     const auto it = alive_.find(unit_id);

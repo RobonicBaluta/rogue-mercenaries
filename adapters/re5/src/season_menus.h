@@ -36,6 +36,8 @@ inline std::string FinishPictureKey(const std::string& item) { return "finish:" 
 inline constexpr const char* kItemKey = "season/";     // a SEASON tile: "season/<item>"
 inline constexpr const char* kContractKey = "contract/";
 inline constexpr const char* kWearKey = "wear/";       // a WARDROBE row: "wear/<item>"
+// The BANNERS band's square while no banner is had (q3 C, "Only the ones you have": NO BANNER YET); A does nothing.
+inline constexpr const char* kNoBannerKey = "wear/-no-banner";
 
 using TextFn = std::function<std::string(const std::string&)>;
 inline std::string Same(const std::string& s) { return s; }
@@ -132,6 +134,7 @@ struct ShopParts {
     std::vector<bool> pins;               // by item: X pins it as the goal
     std::vector<std::string> kinds;       // by item: its kind as the SHOP shelf's filters name it ("BACKGROUNDS"; "" a contract or a note)
     std::vector<std::string> lines;       // by item: its square's word ("BANNER"; "" the kind's)
+    std::vector<std::string> bands;       // by item: its band inside its filter (WardrobeBand: "BANNERS", "PLATES"; "" none)
 };
 
 /// A kind as the SHOP shelf's SEASON and WARDROBE filters name it (the Shop Rework, 2026-12-12: "SEASON by kind (FINISHES,
@@ -140,7 +143,7 @@ inline const char* KindFilter(rm::season::Kind kind) {
     using rm::season::Kind;
     switch (kind) {
         case Kind::Finish: return "FINISHES";
-        case Kind::Plate: return "BACKGROUNDS";  // plates and banners (the Achievement Looks' slots: title, background, icon, colour)
+        case Kind::Plate: return "BACKGROUNDS";  // plates and banners (the WARDROBE bands them: WardrobeBand)
         case Kind::Title: return "TITLES";
         case Kind::Badge: return "ICONS";        // badges and emblems
         case Kind::Colour: return "COLOURS";
@@ -148,6 +151,14 @@ inline const char* KindFilter(rm::season::Kind kind) {
         case Kind::Set: return "SETS";
     }
     return "";
+}
+
+/// A WARDROBE row's band inside its filter (the user, 2026-12-14, the Enemy issues workshop: "Wardrobe has no banner
+/// section", q2 C "Banners first, inside Backgrounds"): BACKGROUNDS shows BANNERS (a plate with a picture) first, then PLATES,
+/// as PERKS splits its sections. "" no band.
+inline std::string WardrobeBand(const rm::season::Item& item) {
+    if (item.kind != rm::season::Kind::Plate) return {};
+    return item.picture.empty() ? "PLATES" : "BANNERS";
 }
 
 namespace detail {
@@ -183,8 +194,12 @@ inline ShopParts SeasonShopItems(const ShopInputs& in, const TextFn& plain = Sam
         bool pin = false;
         std::string kind;
         std::string line;
+        std::string band;
     };
+    int bannerRows = 0;  // the BANNERS band's rows so far
     const auto push = [&](nativemenu::Item item, Extra extra = {}) {
+        if (extra.band == "BANNERS") ++bannerRows;
+        parts.bands.push_back(std::move(extra.band));
         parts.items.push_back(std::move(item));
         parts.looks.push_back(std::move(extra.look));
         parts.prices.push_back(extra.price);
@@ -225,9 +240,27 @@ inline ShopParts SeasonShopItems(const ShopInputs& in, const TextFn& plain = Sam
             extra.look = wearing ? base : namelook::Wearing(cat, base, a.item);
             extra.kind = KindFilter(it->kind);
             extra.line = word;
+            extra.band = WardrobeBand(*it);
             push(std::move(item), std::move(extra));
         }
         return any;
+    };
+    // BACKGROUNDS' BANNERS band with none had: its square says so (not counted as a row of the WARDROBE's).
+    const auto noBanner = [&](const rm::season::Look& base) {
+        if (bannerRows > 0) return;
+        nativemenu::Item item;
+        item.key = kNoBannerKey;
+        item.category = kWardrobeTab;
+        item.label = "NO BANNER YET";
+        item.icon = "badge";
+        item.locked = true;
+        item.help = "Banners are achievements': a picture of your game behind your name.\nEarn one and it shows here, first in BACKGROUNDS.";
+        Extra extra;
+        extra.look = base;
+        extra.kind = KindFilter(Kind::Plate);
+        extra.line = "BANNER";
+        extra.band = "BANNERS";
+        push(std::move(item), std::move(extra));
     };
     const rm::season::State* s = in.state;
     const bool inSeason = in.catalogue != nullptr && s != nullptr && s->in_season;
@@ -290,6 +323,7 @@ inline ShopParts SeasonShopItems(const ShopInputs& in, const TextFn& plain = Sam
         if (in.catalogue != nullptr) {
             // The achievements' looks are this PC's: worn between seasons and without the server too.
             achRows(*in.catalogue, in.pcWorn, std::nullopt);
+            noBanner(in.pcWorn);
             if (in.developer) finishRows(*in.catalogue);
         }
         return parts;
@@ -417,9 +451,11 @@ inline ShopParts SeasonShopItems(const ShopInputs& in, const TextFn& plain = Sam
             extra.look = std::move(look);
             extra.kind = KindFilter(slot);
             extra.line = LookWord(*it);
+            extra.band = WardrobeBand(*it);
             push(std::move(item), std::move(extra));
         }
         any = achRows(cat, shown, slot) || any;
+        if (slot == Kind::Plate) noBanner(shown);
     }
     any = finishRows(cat) || any;
     if (!any) {

@@ -125,6 +125,12 @@ constexpr std::uintptr_t kFnEm41Update = 0x008B6040;
 // uEm40 vtable +0x258: may it dive under the floor to reach the players (their rooms, its timers).
 constexpr std::uintptr_t kFnEm40CanDive = 0x008AA740;
 constexpr std::uintptr_t kFnEm40Update = 0x008AE2B0;
+// The Bui Kichwa's (uEm0b) death while it leaps or holds (cEm0bActDieCatchBomb, DTI 0x011EA358, vtable 0x00F6E1D4, start
+// slot +0x18; action 0x12 of its table 0x00F6DD80): its motion 0x31, then the player it is after (its +0x1BA4, read at
+// kFnEm0bDieCatchBombRelease) is put in action 0x83, the hold's let-go stagger, held or not (2026-12-14: "The spider enemy
+// staggers the player on kill"), with a camera call for that player. A target of 0 skips both (0x007E6370 answers 0).
+constexpr std::uintptr_t kFnEm0bDieCatchBombStart = 0x00856570;
+constexpr std::uintptr_t kFnEm0bDieCatchBombRelease = 0x008565B3;
 // The flamethrower's unit, uWp21 (research/re5-engine-map.md, "The flamethrower").
 constexpr std::uintptr_t kVtableWp21 = 0x0102D0C8;
 // Stage s308's setup (aS308, vtable slot of 0x00F557B0; DTI 0x011B0DF4): the player's flamethrower
@@ -995,6 +1001,8 @@ constexpr std::size_t kCharYaw = 0x1904;
 // uEnemy: its target (a player; cleared by uEm40's update 0x008AE2B0 when it is no unit, read by
 // uEm40's far grab 0x008A85E0 to pick its attack). Majini code sets it widely (their search).
 constexpr std::size_t kEnemyTarget = 0x1BA4;
+// A Bui Kichwa's hold of a player (cEm0bActAtkCatchHit_PL, its let-go check 0x00853BD0): the Bui Kichwa (the player at +0x20).
+constexpr std::size_t kEm0bHoldGrabber = 0x24;
 // An enemy's AI object: its unit (verified-static 2026-11-30: the Majini search 0x00973920 and the Executioner's
 // 0x009CDF80 read [ai + 0x280] as the unit whose +0x1BA4 they write; the AI keeps its own copy of the target at +0x2C).
 constexpr std::size_t kEnemyAiUnit = 0x280;
@@ -1778,6 +1786,13 @@ inline constexpr Signature kSignatures[] = {
     {"em41_update", addr::kFnEm41Update, "56 8B F1 C6 86 18 21 00 00 00 E8 61 82 FF FF 0F B7 8E 66 13 00 00 8B 06 8B 90 0C 01 00 00 51 8B"},
     {"em40_update", addr::kFnEm40Update, "55 8B EC 83 E4 F0 83 EC 24 53 56 8B F1 8B 86 A4 1B 00 00 33"},
     {"uem41_get_dti", 0x008BA110, "B8 38 D4 1E 01 C3"},
+    // cEm0bActDieCatchBomb's start: `sub esp, 0x10; push esi; push edi; mov esi, ecx; call 0x00855BD0; mov ecx, esi;
+    // call 0x00853F50; fld1; mov ecx, [esi+0x1C]; push 0; sub esp, 0xC`; then its let-go: `mov ecx, [esi+0x1C];
+    // mov edi, [ecx+0x1BA4]; mov ecx, [0x011B27DC]; push edi; call 0x007E6370; cmp al, 1; jne; ...; push 0x83; mov ecx, edi;
+    // call eax` (the target's ChangeAction).
+    {"em0b_die_catch_bomb", addr::kFnEm0bDieCatchBombStart, "83 EC 10 56 57 8B F1 E8 54 F6 FF FF 8B CE E8 CD D9 FF FF D9 E8 8B 4E 1C 6A 00 83 EC 0C"},
+    {"em0b_die_catch_bomb_release", addr::kFnEm0bDieCatchBombRelease,
+     "8B 4E 1C 8B B9 A4 1B 00 00 8B 0D DC 27 1B 01 57 E8 A8 FD F8 FF 3C 01 75 73 8B 17 8B 82 DC 00 00 00 55 6A 00 6A FF 6A 00 6A 01 68 83 00 00 00 8B CF FF D0"},
     {"em40_can_dive", addr::kFnEm40CanDive, "56 8B F1 80 BE C0 20 00 00 00 74 04 32 C0 5E C3 53 57 E8 29 F7 FF FF 8B F8 85 FF 0F 84 1C 01 00"},
     {"em40_ctor_story_wait", 0x008AE09C, "C6 86 C0 20 00 00 01 88 9E C1 20 00 00"},
     {"em40_intel_release", 0x0099C39F, "8B 86 80 02 00 00 88 98 C0 20 00 00 C6 80 E9 1F 00 00 01"},

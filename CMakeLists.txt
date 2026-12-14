@@ -190,6 +190,7 @@ if(RM_BUILD_TESTS)
         tests/test_threat.cpp
         tests/test_rosters.cpp
         tests/test_new_enemies.cpp
+        tests/test_ground_reach.cpp
         tests/test_ladder.cpp
         tests/test_rarity.cpp
         tests/test_coop.cpp

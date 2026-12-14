@@ -190,6 +190,52 @@ TEST_CASE("Moves come one at a time: an enemy's own 15 s apart, anyone's 6 s; th
     CHECK(MoveDue(false, true, false, false, 20.0, 7.0));
 }
 
+TEST_CASE("A dog no nearer to anyone for 10 s behind a wall is moved, the fight's quiet aside (enemy-issues, 2026-12-14)",
+          "[softlocks][enemies]") {
+    // Pacing behind a fence 12 m away, never nearer: asked about walls from 8 s, stuck at 10 s with the wall seen 2 s.
+    GroundClosing c;
+    double now = 0.0;
+    c.Step(1200.0f, false, now);
+    for (; now < 7.9; now += 0.5) {
+        c.Step(now == 0.0 ? 1200.0f : 1250.0f, false, now);
+        CHECK_FALSE(c.AskWalls(true, false, 1250.0f, now));
+    }
+    for (; now < 10.0; now += 0.5) {
+        c.Step(1180.0f, false, now);  // 20 cm nearer is no nearer
+        REQUIRE(c.AskWalls(true, false, 1180.0f, now));
+        c.Walled(true, now);
+        CHECK_FALSE(c.Stuck(true, false, 1180.0f, now));
+    }
+    c.Step(1180.0f, false, now);
+    c.Walled(true, now);
+    CHECK(c.Stuck(true, false, 1180.0f, now));
+    CHECK(c.NoNearerFor(now) == Catch::Approx(10.0));
+    // Never a boss, never one not ground-bound, never one this close.
+    CHECK_FALSE(c.Stuck(true, true, 1180.0f, now));
+    CHECK_FALSE(c.Stuck(false, false, 1180.0f, now));
+    CHECK_FALSE(c.Stuck(true, false, 250.0f, now));
+    // One open line to a player (it can walk to them) and the wait for the wall starts over.
+    c.Walled(false, now);
+    CHECK_FALSE(c.Stuck(true, false, 1180.0f, now));
+    c.Walled(true, now + 0.5);
+    CHECK_FALSE(c.Stuck(true, false, 1180.0f, now + 2.0));
+    CHECK(c.Stuck(true, false, 1180.0f, now + 2.5));
+    // A metre nearer, hurt, or moved: its 10 s start over.
+    GroundClosing nearer = c;
+    nearer.Step(1050.0f, false, now + 3.0);
+    CHECK(nearer.NoNearerFor(now + 3.0) == Catch::Approx(0.0));
+    CHECK_FALSE(nearer.Stuck(true, false, 1050.0f, now + 3.0));
+    GroundClosing hurt = c;
+    hurt.Step(1180.0f, true, now + 3.0);
+    CHECK_FALSE(hurt.Stuck(true, false, 1180.0f, now + 3.0));
+    c.Moved();
+    c.Step(1500.0f, false, now + 3.0);
+    CHECK(c.NoNearerFor(now + 3.0) == Catch::Approx(0.0));
+    // Spacing as every move: its own 15 s apart and anyone's 6 s.
+    CHECK(MoveDue(true, false, false, false, 1.0e9, 6.0));
+    CHECK_FALSE(MoveDue(true, false, false, false, 1.0e9, 5.0));
+}
+
 TEST_CASE("An enemy 30 m under the map's floor fell out: moved back once, finished when it falls again; never a boss",
           "[softlocks][enemies]") {
     // Discord "enemy outside the map" (2026-12-12): The Port's points go down to -393, its dog was found at -93890 and
