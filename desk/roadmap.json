@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-14T19:03:46+01:00",
+ "updated": "2026-12-14T20:02:32+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -10438,7 +10438,7 @@
    "rank": 58,
    "stage": "testing",
    "created": "2026-12-14T14:12:53+01:00",
-   "updated": "2026-12-14T18:20:55+01:00",
+   "updated": "2026-12-14T20:02:32+01:00",
    "history": [
     {
      "at": "2026-12-14T14:12:53+01:00",
@@ -10477,9 +10477,16 @@
      "stage": "testing",
      "text": "In 0.3.8e",
      "version": "0.3.8e"
+    },
+    {
+     "at": "2026-12-14T20:02:32+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "The playtest's fixes landed (8474ac9): the stream on V and LB+B (1 and A were the game's), A/RB/R3/L3 without LB reach the game at once, the spin three turns (7 s), no hit flash",
+     "commit": "8474ac9"
     }
    ],
-   "progress": "In 0.3.8e",
+   "progress": "The playtest's fixes landed (8474ac9): the stream on V and LB+B (1 and A were the game's), A/RB/R3/L3 without LB reach the game at once, the spin three turns (7 s), no hit flash",
    "workshop": {
     "url": "https://claude.ai/artifact/UYbhQs8FavwbayRzqR352N",
     "title": "Twin Fury rebuilt"
@@ -10497,12 +10504,27 @@
    ],
    "checks": [
     {
-     "text": "Battle Suit Jill, a solo run: the four buttons (LB+RB / R3 / L3 / A; Q X C 1) each play their move with both SMGs, four rings bottom left",
+     "text": "Tap A quickly (reload, back+A quick turn): works every time; 1-4 pick inventory slots",
      "result": "",
      "note": ""
     },
     {
-     "text": "Spin: 0 OF 4 at the start, a pip every 5 kills, at 4 OF 4 she turns firing all around; the stream (LB+A) takes two pips",
+     "text": "Hold LB, then B (or V): the stream; log 'special: smg_stream (button 3) ... [XInput pad]'",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "At 4 OF 4 the spin turns three times, about 7 s; log 'smg_spin (button 0) ...: 7.0 s'",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "No flash where bullets land; the shake while firing stays (HIT SHAKE)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Spin: 0 OF 4 at the start, a pip every 5 kills; the stream (LB+B / V) takes two pips",
      "result": "",
      "note": ""
     },
@@ -10512,23 +10534,19 @@
      "note": ""
     },
     {
-     "text": "Bullets leave the barrels and hit where the tracers go; hit enemies reel; adapter.log 'twin guns: gun N's shot from ... (the barrel; ... away from her ...)' (send it if it says toward her)",
-     "result": "",
-     "note": ""
-    },
-    {
      "text": "Get hit and grabbed mid-move: health drops, the move goes on, the grab breaks; pause mid-move: it waits",
      "result": "",
      "note": ""
     },
     {
-     "text": "Her own gun is out of sight during a move and back full after; the first arena shows the four moves' card",
+     "text": "Her own gun is out of sight during a move and back full after; the first arena's card names B / V for the stream",
      "result": "",
      "note": ""
     }
    ],
    "commits": [
-    "aa1a7d9"
+    "aa1a7d9",
+    "8474ac9"
    ],
    "version": "0.3.8e"
   },
