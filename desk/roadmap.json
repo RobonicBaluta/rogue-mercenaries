@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-14T10:14:07+01:00",
+ "updated": "2026-12-14T12:59:14+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -9815,9 +9815,212 @@
     "0fcc4f9"
    ],
    "version": "0.3.8d"
+  },
+  {
+   "id": "enemy-issues",
+   "title": "enemy issues",
+   "ask": "Dogs can spawn outside the normal map where only normal majini can climb.\nThe spider enemy staggers the player on kill, that's wrong.\nWardrobe has no banner section.",
+   "source": "You, 2026-12-14",
+   "area": "gameplay",
+   "priority": "next",
+   "rank": 55,
+   "stage": "building",
+   "created": "2026-12-14T11:54:56+01:00",
+   "updated": "2026-12-14T12:56:19+01:00",
+   "history": [
+    {
+     "at": "2026-12-14T11:54:56+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-14T12:06:31+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Claude: make a workshop"
+    },
+    {
+     "at": "2026-12-14T12:18:34+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "Where dogs (and the big ones) may come in so they never start behind walls only Majini climb (my pick: spots a player has stood on, out of view; your marks still win); four lines on what you saw when the spider staggered you (no decision: its death will never knock you); where banners go in the WARDROBE (my pick: own BANNERS and EMBLEMS filters) and whether unearned banners show, locked with their achievement (my pick); four quick picks"
+    },
+    {
+     "at": "2026-12-14T12:51:01+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Answered on the workshop page 2026-12-14: dogs and big ones from walkable points worked out from the map's own walkways; the spider's death never knocks you (a lone one, no explosion, killed from far, every time); banners as a BANNERS band inside BACKGROUNDS, only the ones you have; the strip says BANNER"
+    },
+    {
+     "at": "2026-12-14T12:51:07+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Dogs and big ones: making the walkway reading work on every map (it reads only 12 of 28 campaign maps well today, none of the 8 Mercenaries maps)"
+    },
+    {
+     "at": "2026-12-14T12:56:19+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "The build is on enemy-issues-2: another session had already built all three fixes in main's tree (11:55, 'build it'). Your answers went to that session (re5mod-2a) at 12:58, with what differs: banners as a band in BACKGROUNDS rather than their own filters, only yours (NO BANNER YET), the strip says BANNER, the 10 s dog rescue, and the walkway special_points for 32 maps (build/workshops/enemy-issues/special_points_knn.json) with its collision check as the cover for Mercenaries maps 4-7"
+    }
+   ],
+   "progress": "The build is on enemy-issues-2: another session had already built all three fixes in main's tree (11:55, 'build it'). Your answers went to that session (re5mod-2a) at 12:58, with what differs: banners as a band in BACKGROUNDS rather than their own filters, only yours (NO BANNER YET), the strip says BANNER, the 10 s dog rescue, and the walkway special_points for 32 maps (build/workshops/enemy-issues/special_points_knn.json) with its collision check as the cover for Mercenaries maps 4-7",
+   "workshop": {
+    "url": "https://claude.ai/artifact/CW7c3bizbH4MKsqeLL4e2N",
+    "title": "Enemy issues"
+   },
+   "waiting": "",
+   "decisions": [
+    "Dogs (q1 B, 'Worked out from the map'): the Caves treatment on every map, only the spawn points a dog can walk to you from, read from the game's own walkways",
+    "The big ones follow the same rule (qp-big: do now): chainsaw and Gatling Majini, the big Majini, the Executioners, break-ins",
+    "A dog stuck outside is brought in (qp-rescue: do now): no nearer to anyone for 10 s and out of reach, moved in out of view",
+    "The spider: its death never knocks you back. What you saw: a lone one (not out of a Majini), no explosion ('any way'), killed from far away, every time",
+    "Banners (q2 C, 'Banners first, inside Backgrounds'): no new filter; BACKGROUNDS shows a BANNERS heading on top, then PLATES",
+    "Unearned banners (q3 C, 'Only the ones you have'): as today, only earned ones; with none, the section says NO BANNER YET",
+    "The SHOP's strip says BANNER (qp-strip: do now): its PLATE slot reads BANNER and shows the picture when one is worn",
+    "An achievement's card leads to its banner (qp-achlink): later"
+   ]
+  },
+  {
+   "id": "enemy-issues-2",
+   "title": "enemy issues",
+   "ask": "Dogs can spawn outside the normal map where only normal majini can climb.\nThe spider enemy staggers the player on kill, that's wrong.\nWardrobe has no banner section.",
+   "source": "You, 2026-12-14",
+   "area": "gameplay",
+   "priority": "next",
+   "rank": 56,
+   "stage": "building",
+   "created": "2026-12-14T11:55:01+01:00",
+   "updated": "2026-12-14T12:42:08+01:00",
+   "history": [
+    {
+     "at": "2026-12-14T11:55:01+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-14T11:55:01+01:00",
+     "by": "you",
+     "stage": "building",
+     "text": "Sent to Claude: build it"
+    },
+    {
+     "at": "2026-12-14T11:55:08+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading the three issues: dog spawn points, the spider's kill stagger, the Wardrobe's banner section"
+    },
+    {
+     "at": "2026-12-14T12:04:45+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Dogs: only Caves has walkable spawn points marked; designing a check against the game's collision so dogs and big enemies only spawn where they can walk to you. Spider: the game's Bui Kichwa explodes after death (cEm0bActDieBomb); finding how that blast reaches you"
+    },
+    {
+     "at": "2026-12-14T12:11:19+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Found all three causes. Spider: when a Bui Kichwa dies mid-leap the game runs its 'die while grabbing' action, which always throws the targeted player into the grab-release stagger even if it never caught you. Dogs: Mercenaries maps have no walkable-area data, so I'm adding a check against the game's collision that learns which spawn points connect to where players stand. Wardrobe: banners and emblems get their own sections. Writing the code now."
+    },
+    {
+     "at": "2026-12-14T12:42:08+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "All three fixes coded; core and adapter build, all tests pass (new tests for dogs from walkable points only, the ground check on a made-up world with a wall, a ledge and a ramp, and the BANNERS/EMBLEMS sections; the dog rule's negative control fails as it should). A fresh reviewer is reading the change before I install it."
+    }
+   ],
+   "progress": "All three fixes coded; core and adapter build, all tests pass (new tests for dogs from walkable points only, the ground check on a made-up world with a wall, a ledge and a ramp, and the BANNERS/EMBLEMS sections; the dog rule's negative control fails as it should). A fresh reviewer is reading the change before I install it.",
+   "waiting": ""
+  },
+  {
+   "id": "wardrobe",
+   "title": "wardrobe",
+   "ask": "the wardrobe should be applied to the leaderboards too.",
+   "source": "You, 2026-12-14",
+   "area": "gameplay",
+   "priority": "next",
+   "rank": 57,
+   "stage": "testing",
+   "created": "2026-12-14T11:59:48+01:00",
+   "updated": "2026-12-14T12:59:14+01:00",
+   "history": [
+    {
+     "at": "2026-12-14T11:59:48+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-14T11:59:48+01:00",
+     "by": "you",
+     "stage": "building",
+     "text": "Sent to Claude: build it"
+    },
+    {
+     "at": "2026-12-14T11:59:55+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading what the wardrobe is and how the leaderboards show a player"
+    },
+    {
+     "at": "2026-12-14T12:04:18+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Server: the achievement looks you wear go to the boards (checked against your achievements); the game sends them and your own row shows them at once"
+    },
+    {
+     "at": "2026-12-14T12:33:48+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Built: the server keeps the WARDROBE's achievement looks a player's claims back (wear_pc) and the boards show them over the season's; your own rows show yours at once. Tests pass (x64/Win32 39 groups, server 94, SQL 15); a second read's three fixes rebuilding now"
+    },
+    {
+     "at": "2026-12-14T12:59:14+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "The WARDROBE's achievement looks now show on the leaderboards. Your own rows show what you wear at once. For everyone else, the game sends what you wear to the boards' server, which checks it against your achievements. That part waits on the server rollout (this chat couldn't apply the migration): run a terminal claude on this PC to apply 20261211100100 again and 20261214120000, then deploy season, submit and season-desk. Test DLL C66FE2EC installed on this PC (0.3.8d's backed up).",
+     "commit": "b38f250"
+    }
+   ],
+   "progress": "The WARDROBE's achievement looks now show on the leaderboards. Your own rows show what you wear at once. For everyone else, the game sends what you wear to the boards' server, which checks it against your achievements. That part waits on the server rollout (this chat couldn't apply the migration): run a terminal claude on this PC to apply 20261211100100 again and 20261214120000, then deploy season, submit and season-desk. Test DLL C66FE2EC installed on this PC (0.3.8d's backed up).",
+   "waiting": "",
+   "checks": [
+    {
+     "text": "SHOP > WARDROBE: wear an achievement title, then a banner (DEV ones are fine in developer mode). Open LEADERBOARDS: every row that is yours shows that title and banner on your name, over the season item in the same slot.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Take them off in the WARDROBE, then reopen LEADERBOARDS: your rows show your season look again, or none.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "The WARDROBE's help on an achievement look says: Everyone sees it: the boards, the lobby, Browse Hosts, your partner's HUD and the run's end. Wearing one says WEARING IT: THE BOARDS, THE LOBBY...",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "After the server rollout: on desktop-rjc1qut (normal package), wear a look its achievements earned. adapter.log says 'season: the boards show your achievement looks: ...'. Then restart the game on this PC: that player's rows on LEADERBOARDS show it.",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "b38f250"
+   ]
   }
  ],
  "workshops": [
+  {
+   "url": "https://claude.ai/artifact/CW7c3bizbH4MKsqeLL4e2N",
+   "title": "Enemy issues",
+   "date": "2026-12-14",
+   "state": "answered",
+   "about": "Where dogs (and the big ones) may come in so they never start behind walls only Majini climb (my pick: spots a player has stood on, out of view; your marks still win); four lines on what you saw when the spider staggered you (no decision: its death will never knock you); where banners go in the WARDROBE (my pick: own BANNERS and EMBLEMS filters) and whether unearned banners show, locked with their achievement (my pick); four quick picks"
+  },
   {
    "url": "https://claude.ai/artifact/4U4p4AMHJPQt65AgzTQmqG",
    "title": "Achievements that fit",
