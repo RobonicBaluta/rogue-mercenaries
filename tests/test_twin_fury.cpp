@@ -204,6 +204,56 @@ TEST_CASE("Twin Fury's slide: the pause holds its clock; a new arena fills it ag
     CHECK(slide.ready);
 }
 
+TEST_CASE("Twin Fury's slide: a pause after its first charge came back holds the second", "[twin_fury]") {
+    test::Harness h(test::Load(Sources()));
+    Start(h);
+    REQUIRE(Use(h, 1.0, kSlide, 1.0).ok());  // the first back at 14.0
+    REQUIRE(Use(h, 4.0, kSlide, 1.0).ok());  // the second 12 s after it: 26.0
+    h.rc.PauseClocks(80.0, 60.0);            // paused from 20.0 to 80.0, the first one back before it
+    CHECK(h.rc.Special(80.5, kSlide).charges == 1);
+    CHECK(h.rc.Special(85.9, kSlide).charges == 1);  // not back during the pause
+    CHECK(h.rc.Special(86.0, kSlide).charges == 2);
+}
+
+TEST_CASE("an online guest's Twin Fury: the host's count of its kills charges the spin; each arena fills the slide", "[twin_fury]") {
+    // The guest's shadow run (no store, never ticked): the host's arena mirrored, its kills fed (mod.cpp DriveOnlineSpecials).
+    test::Harness h(test::Load(Sources()));
+    REQUIRE(h.rc.StartRun("alpha", 1, "alpha_twin").ok());
+    CHECK(h.rc.FeedSpecials(0.5, 5) == 0);  // no arena on
+    REQUIRE(h.rc.MirrorOnlineArena(1, true, 1.0).ok());
+    CHECK(h.rc.Special(1.0, kSlide).charges == 2);
+    CHECK(h.rc.Special(1.0, kSpin).charges == 0);
+    CHECK(h.rc.FeedSpecials(2.0, 10) == 10);
+    CHECK(h.rc.Special(2.0, kSpin).charges == 2);
+    CHECK(h.rc.Special(2.0, kStream).ready);
+    REQUIRE(Use(h, 2.0, kStream, 2.0).ok());
+    CHECK(h.rc.Special(5.0, kSpin).charges == 0);
+    REQUIRE(Use(h, 5.0, kSweep, 2.0).ok());  // its clock: 27.0
+    h.rc.FeedSpecials(8.0, 5);
+    CHECK(h.rc.Special(8.0, kSweep).cooldown_left == Catch::Approx(14.0));
+    REQUIRE(Use(h, 9.0, kSlide, 1.0).ok());
+    REQUIRE(Use(h, 12.0, kSlide, 1.0).ok());
+    CHECK(h.rc.Special(14.0, kSlide).charges == 0);
+    REQUIRE(h.rc.MirrorOnlineArena(1, true, 15.0).ok());  // the same arena again: nothing filled
+    CHECK(h.rc.Special(15.0, kSlide).charges == 0);
+    REQUIRE(h.rc.MirrorOnlineArena(1, false, 16.0).ok());
+    CHECK(h.rc.FeedSpecials(16.5, 3) == 0);
+    REQUIRE(h.rc.MirrorOnlineArena(2, true, 20.0).ok());
+    CHECK(h.rc.Special(20.0, kSlide).charges == 2);
+    CHECK(h.rc.Special(20.0, kSpin).charges == 1);  // the kills carry, as offline
+}
+
+TEST_CASE("an online guest's hits while Twin Fury plays: unstoppable to its end", "[twin_fury]") {
+    test::Harness h(test::Load(Sources()));
+    REQUIRE(h.rc.StartRun("alpha", 1, "alpha_twin").ok());
+    REQUIRE(h.rc.MirrorOnlineArena(1, true, 1.0).ok());
+    CHECK_FALSE(h.rc.Unstoppable(1.5));
+    REQUIRE(Use(h, 2.0, kSlide, 2.0).ok());
+    CHECK(h.rc.Unstoppable(3.0));
+    h.rc.SpecialMoveOver(3.5, kSlide, false);
+    CHECK_FALSE(h.rc.Unstoppable(3.6));
+}
+
 TEST_CASE("Twin Fury's sweep: 20 s, each kill a second sooner", "[twin_fury]") {
     test::Harness h(test::Load(Sources()));
     Start(h);

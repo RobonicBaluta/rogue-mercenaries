@@ -900,6 +900,10 @@ public:
     /// more while it lasts and before its end begins add their seconds, up to its longest from its start; a mirrored one
     /// (an online guest's, on the host) holds the seat's stacks that much longer. The seconds added (0: none).
     double FeedTransformation(double now, int kills);
+    /// An online guest's shadow has no kills of its own (Twin Fury rebuilt, 2026-12-14): the host's count of the seat's new
+    /// kills charge the build's counted specials and shorten a long clock as its kills would (not the character skill's:
+    /// MirrorSkill keeps the host's count of it). The kills taken (0: no arena on).
+    int FeedSpecials(double now, int kills);
     /// What the transformation's hits are worth this arena (CharmTransform::damage_grows): 1 + the ladder's toughness a step
     /// from its growth_from_arena on, as the enemies grow; 1 without.
     [[nodiscard]] double FormDamageScale() const;
@@ -907,6 +911,8 @@ public:
     [[nodiscard]] bool BreaksGrabs() const;
     /// ... and while a move is unstoppable (no_reaction_until: Twin Fury's, a dodge's, Krauser's arm, the G-Surge).
     [[nodiscard]] bool BreaksGrabs(double now) const { return BreaksGrabs() || Transformed(now) || now < run_.no_reaction_until; }
+    /// A move's no-flinch seconds (no_reaction_until): an online guest's hits take the host's numbers, and no reaction then.
+    [[nodiscard]] bool Unstoppable(double now) const { return run_.active && now < run_.no_reaction_until; }
 
     /// The build's elements a gun of `base_id` carries (gun_elements, on its gun_elements_categories).
     [[nodiscard]] std::vector<Element> BuildElements(std::string_view base_id) const;
@@ -1363,7 +1369,10 @@ private:
     /// The shop's skill upgrade tile (R7) while the seat's skill has a level to go.
     void AddSkillOffer();
     /// The active seat's own kill fills its skills' counted charges and shortens a long clock (SkillCharge).
-    void ChargeSkillsOnKill(const KillEvent& kill);
+    /// `skip_skill`: all but the character skill (FeedSpecials).
+    void ChargeSkillsOnKill(const KillEvent& kill, bool skip_skill = false);
+    /// A "charges" special is full again each arena (Battle Suit Jill's slide): the active seat's.
+    void RefillTimedCharges();
     /// The damage the active seat's player took fills a hurt charge.
     void ChargeSkillsOnHurt(double share, double now);
     /// A skill's charge needed now (kills, or the share of health for hurt), the shop's first upgrade taken off.

@@ -225,6 +225,14 @@ void RunController::PauseClocks(double now, double seconds) {
     if (!run_.active || run_.phase != Phase::ArenaActive || !(seconds > 0.0) || seconds > 3600.0 || !std::isfinite(now)) return;
     PauseArenaClock(seconds);
     const PauseShift p{now - seconds, seconds};
+    // A "charges" special's charges back before the pause began are counted first: its next one's time is then still
+    // ahead, and the pause moves it on (a time already past would not move, and the charge after it would come in the pause).
+    ForEachSeat([&](int) {
+        for (int slot = 0; slot < kSpecialSlots; ++slot) {
+            const SkillCharge& c = run_.character.build.Special(slot).charge;
+            if (c.kind == "charges") SettleTimedCharges(run_.specials[static_cast<std::size_t>(slot)], c, p.from);
+        }
+    });
     if (ArenaMetrics* a = CurrentArena()) {
         p.Since(a->last_kill_time);  // the chain's window
         for (double& t : a->seat_last_hit) p.Since(t);  // the clean streaks
@@ -2031,15 +2039,7 @@ Status RunController::BeginArena(double now) {
         }
     });
     // A "charges" skill is full again each arena (Battle Suit Jill's slide: its clock is the arena's).
-    ForEachSeat([&](int) {
-        for (int slot = 0; slot < kSpecialSlots; ++slot) {
-            const SkillCharge& c = run_.character.build.Special(slot).charge;
-            if (c.kind != "charges") continue;
-            SpecialUse& u = run_.specials[static_cast<std::size_t>(slot)];
-            u.charges = c.Most();
-            u.charge_at = -1.0;
-        }
-    });
+    ForEachSeat([&](int) { RefillTimedCharges(); });
     if (bossArena) {
         for (const StopGift& gift : Stops().gifts) {
             if (run_.stop_flags.erase(gift.flag) == 0) continue;
@@ -4539,10 +4539,11 @@ double RunController::SkillNeed(const SkinSpecial& sp, int level) const {
     return std::max(1.0, need);
 }
 
-void RunController::ChargeSkillsOnKill(const KillEvent& kill) {
+void RunController::ChargeSkillsOnKill(const KillEvent& kill, bool skip_skill) {
     const SkinBuild& b = run_.character.build;
     const bool melee = kill.was_melee.value_or(false);
     for (int slot = 0; slot < kSpecialSlots; ++slot) {
+        if (skip_skill && slot == b.skill_slot) continue;
         const SkinSpecial& sp = b.Special(slot);
         const SkillCharge& c = sp.charge;
         if (!sp.Any() || c.kind.empty() || c.kind == "time" || c.kind == "hurt" || c.kind == "charges" || c.kind == "shared") continue;
@@ -6254,9 +6255,32 @@ Status RunController::MirrorOnlineArena(int arena, bool active, double now) {
     if (arena < 1) return Fail(op, ErrorCode::InvalidArgument, "arena " + std::to_string(arena));
     // Its arena over (or another begun): a transformation ends with it, as CompleteArena's does.
     if (now >= 0.0 && std::isfinite(now) && (!active || arena != run_.arena_index)) EndTransformation(now);
+    // An arena begun: its "charges" specials full, as BeginArena's are.
+    const bool begun = active && (run_.phase != Phase::ArenaActive || arena != run_.arena_index);
     run_.arena_index = arena;
     run_.phase = active ? Phase::ArenaActive : Phase::RouteSelection;
+    if (begun) RefillTimedCharges();
     return Status::Success();
+}
+
+void RunController::RefillTimedCharges() {
+    for (int slot = 0; slot < kSpecialSlots; ++slot) {
+        const SkillCharge& c = run_.character.build.Special(slot).charge;
+        if (c.kind != "charges") continue;
+        SpecialUse& u = run_.specials[static_cast<std::size_t>(slot)];
+        u.charges = c.Most();
+        u.charge_at = -1.0;
+    }
+}
+
+int RunController::FeedSpecials(double now, int kills) {
+    if (!run_.active || run_.phase != Phase::ArenaActive || kills <= 0 || !std::isfinite(now)) return 0;
+    kills = std::min(kills, 50);
+    KillEvent k;
+    k.now = now;
+    k.by_player = true;
+    for (int i = 0; i < kills; ++i) ChargeSkillsOnKill(k, true);
+    return kills;
 }
 
 void RunController::EndTransformation(double now) {

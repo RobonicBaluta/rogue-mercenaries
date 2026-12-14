@@ -17209,6 +17209,7 @@ std::optional<double> OnlineHostOutgoing(const OutgoingHit& hit) {
 // host sends for seat 1 in each arena heartbeat (rm::IncomingProfile), its cheat deaths counted here for the match. Also
 // the build's blast share. nullopt: not an online arena, or nothing from the host yet (x1, as before).
 std::optional<rm::IncomingResult> OnlineGuestSpecialWindow(const rm::IncomingContext& ctx);  // M11b B6, below
+rm::RunController* OnlineGuestShadow(bool make);  // M11b B6, below
 struct OnlineGuestCheatDeaths {
     int generation = -1;
     int used = 0;
@@ -17243,6 +17244,11 @@ std::optional<rm::IncomingResult> OnlineIncoming(const rm::IncomingContext& ctx,
         result = rm::ApplyIncomingProfile(profile, ctx, g->content->economy());
         if (result->prevent_death) ++g_onlineGuestCheatDeaths.used;
         source = "the host's numbers";
+        // Twin Fury's unstoppable seconds (2026-12-14): the host's numbers, and no flinch (its grabs break: BreaksGrabs).
+        if (auto* shadow = OnlineGuestShadow(false); shadow && shadow->Unstoppable(ctx.now)) {
+            result->no_reaction = true;
+            source = "the host's numbers, unstoppable";
+        }
     }
     static int logged = 0;
     if (result && (logged++ < 12 || result->prevent_death)) {
@@ -22879,6 +22885,14 @@ void DriveOnlineSpecials(double now) {
     {
         const auto kills = static_cast<std::int64_t>(hud->seats[1].creditedKills);
         if (gs.lastKills >= 0 && kills > gs.lastKills) {
+            // ... and the build's counted specials (Battle Suit Jill's spin and stream, the sweep's clock): the shadow has
+            // no kills of its own (2026-12-14; the character skill keeps the host's count, GuestMirrorsSkill).
+            const int fed = shadow->FeedSpecials(now, static_cast<int>(std::min<std::int64_t>(kills - gs.lastKills, 50)));
+            static int toldFed = 0;
+            if (fed > 0 && toldFed++ < 10) {
+                RM_LOGI("online specials: %d new kills of this seat charge its specials (spin %d of %d)", fed, shadow->Special(now, 0).charges,
+                        shadow->Special(now, 0).charges_max);
+            }
             const double added = shadow->FeedTransformation(now, static_cast<int>(std::min<std::int64_t>(kills - gs.lastKills, 50)));
             static int told = 0;
             if (added > 0.0 && told++ < 20) {
@@ -30086,13 +30100,16 @@ void StartTwinFury(double now, const rm::SkinSpecial& sp, std::uintptr_t local, 
     rm::RunController& run = SpecialsRun();
     const TwinMove* tm = TwinMoveOf(sp.kind);
     const double seconds = tm != nullptr ? tm->Seconds() : 2.0;
-    const rm::Status used = run.UseSpecial(now, 1.0, slot, seconds);
+    // Offline its deadline (below) as the core's: unstoppable and busy to it (a move played again after a grab ends by
+    // then); the move's real end tells the core sooner (StepBusy: SpecialMoveOver).
+    const double busy = SpecialsOnline() ? seconds : std::max(seconds + 0.6, sp.duration_seconds);
+    const rm::Status used = run.UseSpecial(now, 1.0, slot, busy);
     if (!used.ok()) {
         DeniedNotice(now, Upper(Plain(sp.name)), run.Special(now, slot));
         return;
     }
     EndSpecialMove("replaced");
-    BeginBusy(slot, false, sp.kind, now, seconds, false);
+    BeginBusy(slot, false, sp.kind, now, busy, false);
     g_move.kind = sp.kind;
     g_move.slot = slot;
     g_move.start = now;
@@ -30134,6 +30151,14 @@ void StepTwinFury(double now, std::uintptr_t local) {
                 return;
             }
             const std::string blocked = SpecialBlocked(local);
+            // Never fired (the hold never ran, the motion refused): her charges are spent, so the guns fire for its
+            // seconds without the animation, as they point (the old sweep's rule: "still fires, without the animation").
+            if (blocked.empty() && g_move.twinShots == 0 && g_move.pulses == 0) {
+                g_move.borrowed = false;
+                g_move.until = std::min(g_move.until, now + g_move.seconds);
+                RM_LOGI("special: %s fires without the boss move (%s before it fired)", g_move.kind.c_str(), g_bossLastEnd.c_str());
+                return;
+            }
             if (blocked.empty() && g_move.resumes < kTwinResumes && now + 0.6 < g_move.until && StartBossMove(local, g_move.kind, now)) {
                 ++g_move.resumes;
                 RM_LOGI("special: %s played again after it was cut short (%s)", g_move.kind.c_str(), g_bossLastEnd.c_str());
