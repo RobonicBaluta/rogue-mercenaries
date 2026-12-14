@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-14T14:49:06+01:00",
+ "updated": "2026-12-14T15:19:03+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -9824,9 +9824,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 55,
-   "stage": "building",
+   "stage": "dropped",
    "created": "2026-12-14T11:54:56+01:00",
-   "updated": "2026-12-14T12:56:19+01:00",
+   "updated": "2026-12-14T15:19:03+01:00",
    "history": [
     {
      "at": "2026-12-14T11:54:56+01:00",
@@ -9863,9 +9863,15 @@
      "by": "claude",
      "stage": "building",
      "text": "The build is on enemy-issues-2: another session had already built all three fixes in main's tree (11:55, 'build it'). Your answers went to that session (re5mod-2a) at 12:58, with what differs: banners as a band in BACKGROUNDS rather than their own filters, only yours (NO BANNER YET), the strip says BANNER, the 10 s dog rescue, and the walkway special_points for 32 maps (build/workshops/enemy-issues/special_points_knn.json) with its collision check as the cover for Mercenaries maps 4-7"
+    },
+    {
+     "at": "2026-12-14T15:19:03+01:00",
+     "by": "claude",
+     "stage": "dropped",
+     "text": "Duplicate of enemy-issues-2: your answers on this card's workshop were built there (27209a5) and are to test on that card."
     }
    ],
-   "progress": "The build is on enemy-issues-2: another session had already built all three fixes in main's tree (11:55, 'build it'). Your answers went to that session (re5mod-2a) at 12:58, with what differs: banners as a band in BACKGROUNDS rather than their own filters, only yours (NO BANNER YET), the strip says BANNER, the 10 s dog rescue, and the walkway special_points for 32 maps (build/workshops/enemy-issues/special_points_knn.json) with its collision check as the cover for Mercenaries maps 4-7",
+   "progress": "Duplicate of enemy-issues-2: your answers on this card's workshop were built there (27209a5) and are to test on that card.",
    "workshop": {
     "url": "https://claude.ai/artifact/CW7c3bizbH4MKsqeLL4e2N",
     "title": "Enemy issues"
@@ -9890,9 +9896,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 56,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-14T11:55:01+01:00",
-   "updated": "2026-12-14T12:42:08+01:00",
+   "updated": "2026-12-14T15:19:02+01:00",
    "history": [
     {
      "at": "2026-12-14T11:55:01+01:00",
@@ -9929,10 +9935,68 @@
      "by": "claude",
      "stage": "building",
      "text": "All three fixes coded; core and adapter build, all tests pass (new tests for dogs from walkable points only, the ground check on a made-up world with a wall, a ledge and a ramp, and the BANNERS/EMBLEMS sections; the dog rule's negative control fails as it should). A fresh reviewer is reading the change before I install it."
+    },
+    {
+     "at": "2026-12-14T13:03:40+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Following your answers on the enemy-issues workshop: dogs and big ones from the walkways worked out from each map (the collision check only where a map has none: Mercenaries 4-7), a stuck dog brought in after 10 s, banners as a band at the top of BACKGROUNDS (NO BANNER YET when none), the strip's plate slot saying BANNER. The spider fix stays as built."
+    },
+    {
+     "at": "2026-12-14T13:31:32+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "All four pieces written and tested (39 of 39 test groups on both builds): dogs and big ones from the walkways, the collision check on Mercenaries 4-7, the 10 s rescue of a dog stuck outside (solo and the online host), the spider, banners in BACKGROUNDS and the strip's BANNER. A fresh reviewer is reading it now, then it lands and goes on your PC."
+    },
+    {
+     "at": "2026-12-14T15:19:02+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Built from your answers on the Enemy issues workshop and installed on this PC (test DLL 89E86BD9, 0.3.8d + the wardrobe on the boards + this; maps.json too; the one before in build/backups/pc-test-C66FE2EC-20261214-151833). Dogs and the big ones (chainsaw, Gatling, big Majini, Executioners, break-ins, a route champion and its adds) now come only from points they can walk to you from: the game's own walkways on Mercenaries maps 0-3 and the campaign maps (24 maps in maps.json), and on Experimental Facility, Missile Area, Ship Deck and Prison (no walkways) the mod learns them from the game's coll",
+     "commit": "27209a5"
     }
    ],
-   "progress": "All three fixes coded; core and adapter build, all tests pass (new tests for dogs from walkable points only, the ground check on a made-up world with a wall, a ledge and a ramp, and the BANNERS/EMBLEMS sections; the dog rule's negative control fails as it should). A fresh reviewer is reading the change before I install it.",
-   "waiting": ""
+   "progress": "Built from your answers on the Enemy issues workshop and installed on this PC (test DLL 89E86BD9, 0.3.8d + the wardrobe on the boards + this; maps.json too; the one before in build/backups/pc-test-C66FE2EC-20261214-151833). Dogs and the big ones (chainsaw, Gatling, big Majini, Executioners, break-ins, a route champion and its adds) now come only from points they can walk to you from: the game's own walkways on Mercenaries maps 0-3 and the campaign maps (24 maps in maps.json), and on Experimental Facility, Missile Area, Ship Deck and Prison (no walkways) the mod learns them from the game's coll",
+   "waiting": "",
+   "workshop": {
+    "url": "https://claude.ai/artifact/CW7c3bizbH4MKsqeLL4e2N",
+    "title": "Enemy issues"
+   },
+   "checks": [
+    {
+     "text": "Village or Public Assembly with dogs: every dog comes running from inside the map, none from outside the walls where Majini climb in",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Ship Deck, Prison, Missile Area or Experimental Facility with dogs: in the first moments another enemy may come in a dog's place, then dogs only from where they can reach you (adapter.log: 'ground: map N: K of M points a dog can walk from')",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "The big ones (chainsaw or Gatling Majini, big Majini, Executioners, a break-in, a route champion) also come from inside the map",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "A dog stuck outside a fence for 10 s without getting nearer: look away and it is moved in (adapter.log 'rescue: ... no nearer to anyone behind a wall')",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Kill a Bui Kichwa mid-leap, close and from far away: no stagger; one that has grabbed you still lets go as before",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "SHOP > WARDROBE > BACKGROUNDS: BANNERS heading then PLATES (NO BANNER YET, faded, with none); wear a banner: the strip's plate slot says BANNER with its picture",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "27209a5"
+   ]
   },
   {
    "id": "wardrobe",
@@ -10013,6 +10077,60 @@
    ]
   },
   {
+   "id": "jill-ability",
+   "title": "jill ability",
+   "ask": "Battle suit jill ability still sucks ass apparently, lets make it better, and work flawlesly because the bullets still don't go out of the guns :)",
+   "source": "You, 2026-12-14",
+   "area": "gameplay",
+   "priority": "next",
+   "rank": 58,
+   "stage": "decided",
+   "created": "2026-12-14T14:12:53+01:00",
+   "updated": "2026-12-14T14:32:48+01:00",
+   "history": [
+    {
+     "at": "2026-12-14T14:12:53+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-14T14:12:53+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Claude: make a workshop"
+    },
+    {
+     "at": "2026-12-14T14:23:31+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "Seven questions with clips of the boss Jill's moves on Battle Suit Jill's model: the move (spin, slide, today's sweep without the wait, forward stream), where each bullet goes once it leaves the barrel, what a hit does, being hit while firing, control while firing, how it charges, online now or next; four quick picks and an ideas box. The bullets leaving the barrels (from each gun's tip along it, the hit where the tracer goes) is fixed whatever the answers."
+    },
+    {
+     "at": "2026-12-14T14:32:48+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Four Twin Fury moves with their own charges (the spin the ultimate), bullets straight along the barrels, every hit reels them, unstoppable, the stick turns her; offline first"
+    }
+   ],
+   "progress": "Four Twin Fury moves with their own charges (the spin the ultimate), bullets straight along the barrels, every hit reels them, unstoppable, the stick turns her; offline first",
+   "workshop": {
+    "url": "https://claude.ai/artifact/UYbhQs8FavwbayRzqR352N",
+    "title": "Twin Fury rebuilt"
+   },
+   "waiting": "",
+   "decisions": [
+    "Four moves with independent cooldowns (your note on Q1: \"Spin would be the ultimate and works with killing enemies, slide (with 2 charges and a small cooldown in between) and sweep are on time cooldown and forward stream is killing and tied to spin, so it takes charges from spin\")",
+    "Sweep: ready 20 s after it ends, every kill takes 1 s off (Q6 timekills: \"this only for the sweep, the others work on their other ways as I said\")",
+    "Each bullet flies exactly where its barrel points, from the barrel's tip (Q2 straight)",
+    "Every enemy hit reels, again as soon as it recovers; a killing bullet blows it off its feet (Q3 reel)",
+    "Unstoppable: she takes the damage, no blow, grab or stun rod knocks her out of it (Q4 armor)",
+    "The left stick / WASD turns her on the spot while she fires; the spin turns on its own (Q5 turn)",
+    "Online later: this build is solo and split screen, online keeps today's cone until its own card (Q7 later)",
+    "Quick picks: hits you can feel (shake + hit flash, off with HIT SHAKE) do now; her own gun reloaded after do now; a roll first later; aim-for-the-other-move unanswered and moot (each move has its own button)"
+   ]
+  },
+  {
    "id": "suggestions-on-the-desk",
    "title": "Suggestions on the desk",
    "ask": "also suggestions menu on rogue desk to plan and work on user suggestions",
@@ -10022,7 +10140,7 @@
    "rank": 22,
    "stage": "testing",
    "created": "2026-12-14T14:32:41+01:00",
-   "updated": "2026-12-14T14:49:06+01:00",
+   "updated": "2026-12-14T15:02:29+01:00",
    "history": [
     {
      "at": "2026-12-14T14:32:41+01:00",
@@ -10041,9 +10159,16 @@
      "by": "claude",
      "stage": "testing",
      "text": "A Suggestions tab on Rogue Desk: the Discord #suggestions forum's posts (votes, tags, replies, pictures) to triage: Plan it onto the board, Link to a card, Not planned, Tell the player it's done, Reply; Claude's take on one or on every new one; ones heard elsewhere added by hand. Discord is written only through the form's boxes (ticked at first). Needs the desk's restart."
+    },
+    {
+     "at": "2026-12-14T15:02:29+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Landed 8f9edc7 through the gate (its build and tests passed); the card and TESTING row in f0099ca; the desk restarts once no chat is working",
+     "commit": "8f9edc7"
     }
    ],
-   "progress": "A Suggestions tab on Rogue Desk: the Discord #suggestions forum's posts (votes, tags, replies, pictures) to triage: Plan it onto the board, Link to a card, Not planned, Tell the player it's done, Reply; Claude's take on one or on every new one; ones heard elsewhere added by hand. Discord is written only through the form's boxes (ticked at first). Needs the desk's restart.",
+   "progress": "Landed 8f9edc7 through the gate (its build and tests passed); the card and TESTING row in f0099ca; the desk restarts once no chat is working",
    "waiting": "",
    "checks": [
     {
@@ -10086,15 +10211,25 @@
      "result": "",
      "note": ""
     }
+   ],
+   "commits": [
+    "8f9edc7"
    ]
   }
  ],
  "workshops": [
   {
+   "url": "https://claude.ai/artifact/UYbhQs8FavwbayRzqR352N",
+   "title": "Twin Fury rebuilt",
+   "date": "2026-12-14",
+   "state": "answered",
+   "about": "Seven questions with clips of the boss Jill's moves on Battle Suit Jill's model: the move (spin, slide, today's sweep without the wait, forward stream), where each bullet goes once it leaves the barrel, what a hit does, being hit while firing, control while firing, how it charges, online now or next; four quick picks and an ideas box. The bullets leaving the barrels (from each gun's tip along it, the hit where the tracer goes) is fixed whatever the answers."
+  },
+  {
    "url": "https://claude.ai/artifact/CW7c3bizbH4MKsqeLL4e2N",
    "title": "Enemy issues",
    "date": "2026-12-14",
-   "state": "answered",
+   "state": "open",
    "about": "Where dogs (and the big ones) may come in so they never start behind walls only Majini climb (my pick: spots a player has stood on, out of view; your marks still win); four lines on what you saw when the spider staggered you (no decision: its death will never knock you); where banners go in the WARDROBE (my pick: own BANNERS and EMBLEMS filters) and whether unearned banners show, locked with their achievement (my pick); four quick picks"
   },
   {
