@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <fstream>
+#include <map>
 #include <set>
 #include <sstream>
 #include <string>
@@ -337,4 +338,58 @@ TEST_CASE("a repeating one's count goes on the wire with its title, the WARDROBE
     CHECK(looks::MarkSeen(p, unseen));
     CHECK(looks::Unseen(cat, p, {"s1-plate-ember"}).empty());
     CHECK_FALSE(looks::MarkSeen(p, unseen));
+}
+
+// The desk card wardrobe (2026-12-14, the user: "the wardrobe should be applied to the leaderboards too"): the boards'
+// server shows a worn look only when the wallet's claims have it, by its own copy of the looks (PC_LOOKS in
+// achievements_data.ts, written by scripts/achievements_sync.py). It must name every look the game has, in its slot, from
+// the same claims: a look the game wears that the table lacks would never show on the boards.
+TEST_CASE("the boards' server knows every look and the claims that give it, as the game does", "[achievements][looks]") {
+    const Catalogue cat = Real();
+    std::ifstream in(test::ConfigDir().parent_path() / "server" / "supabase" / "functions" / "_shared" / "achievements_data.ts",
+                     std::ios::binary);
+    REQUIRE(in.good());
+    std::string line;
+    bool inside = false;
+    std::map<std::string, std::pair<std::string, std::map<std::string, int>>> server;
+    while (std::getline(in, line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line.rfind("export const PC_LOOKS", 0) == 0) {
+            inside = true;
+            continue;
+        }
+        if (!inside) continue;
+        if (line == "};") break;
+        // `  "ach-car-kills-title": {"slot": "title", "needs": {"car-kills": 3}},`
+        const auto colon = line.find("\": {");
+        REQUIRE(colon != std::string::npos);
+        const std::string id = line.substr(line.find('"') + 1, colon - line.find('"') - 1);
+        const auto entry = nlohmann::json::parse(line.substr(colon + 3, line.rfind('}') - colon - 2), nullptr, false);
+        INFO(line);
+        REQUIRE(entry.is_object());
+        std::map<std::string, int> needs;
+        for (const auto& [k, v] : entry.at("needs").items()) needs[k] = v.get<int>();
+        server[id] = {entry.at("slot").get<std::string>(), needs};
+    }
+    REQUIRE(inside);
+
+    const std::vector<season::Item> items = looks::Items(cat);
+    CHECK(server.size() == items.size());
+    for (const season::Item& it : items) {
+        INFO(it.id);
+        const auto found = server.find(it.id);
+        REQUIRE(found != server.end());
+        CHECK(found->second.first == season::KindName(it.kind));
+        std::map<std::string, int> needs;
+        for (const auto& [id, tier] : looks::Needs(cat, it.id)) needs[id] = tier;
+        CHECK_FALSE(needs.empty());
+        CHECK(found->second.second == needs);
+    }
+    // What a few stand on, in the game's words.
+    using Needs = std::vector<std::pair<std::string, int>>;
+    CHECK(looks::Needs(cat, "ach-car-kills-title") == Needs{{"car-kills", 3}});
+    CHECK(looks::Needs(cat, "ach-car-kills-badge-4") == Needs{{"car-kills", 4}});
+    CHECK(looks::Needs(cat, "ach-mas-chris-master").size() == cat.mastery_kinds.size());
+    CHECK(looks::Needs(cat, "ach-title-champ").empty());  // LADDER's: the server's own item
+    CHECK(looks::Needs(cat, "s1-plate-ember").empty());   // the season's
 }

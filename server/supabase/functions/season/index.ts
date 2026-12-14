@@ -1,5 +1,5 @@
 // The Season Shop for the game (server/supabase/SEASON.md "functions/season"): POST {id, secret, action, ...} with the
-// `apikey` header; the player's ID and secret as in submit. Actions state, buy, equip, gift, link
+// `apikey` header; the player's ID and secret as in submit. Actions state, buy, equip, wear_pc, gift, link
 // (../_shared/season.ts seasonAction). 400 a bad body, 404 register first, 403 a wrong secret or a blocked player, 503 no
 // current season (state still answers, with season null), 500 the database is not answering.
 import { adminClient, credentials, hashSecret, reply } from "../_shared/http.ts";

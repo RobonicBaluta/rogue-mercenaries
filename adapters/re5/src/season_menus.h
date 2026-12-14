@@ -219,8 +219,8 @@ inline ShopParts SeasonShopItems(const ShopInputs& in, const TextFn& plain = Sam
             const std::string noteLine = in.noteKey == key && !in.note.empty() ? in.note + "\n" : std::string();
             item.help = noteLine + word + ", from " + plain(a.from) + "." +
                         (wearing ? "\nWearing it: press to take it off." : "\nPress to wear it, in place of the one worn now.") +
-                        "\nShown where you play: the lobby, Browse Hosts,\nyour partner's HUD and the run's end (the boards show only\nthe server's looks).";
-            if (a.dev) item.help += "\nDEVELOPER MODE: worn without earning it.";
+                        "\nEveryone sees it: the boards, the lobby, Browse Hosts,\nyour partner's HUD and the run's end.";
+            if (a.dev) item.help += "\nDEVELOPER MODE: worn without earning it (the boards show it only here).";
             Extra extra;
             extra.look = wearing ? base : namelook::Wearing(cat, base, a.item);
             extra.kind = KindFilter(it->kind);

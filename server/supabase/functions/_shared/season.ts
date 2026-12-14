@@ -5,7 +5,7 @@
 // {status, body}, so the index.ts handlers stay thin. The money-moving steps that must not race (a buy, a gift, the link's
 // wallet move, a wipe) are SQL functions of migration 20261210140000_season.sql, called through rpc.
 import { CATALOGUE, type CatalogueItem, CONTRACTS, type ContractPool, type GoalKind, RULES, type Rules, type Tier, TIERS } from "./season_data.ts";
-import { achievementsPart } from "./achievements.ts";
+import { achievementsPart, keptPcLook, storeClaims } from "./achievements.ts";
 
 // ---- Words ---------------------------------------------------------------------------------------------------------
 
@@ -766,6 +766,38 @@ async function lookOf(db: Admin, wallet: string, owned?: OwnedRow[]): Promise<Lo
   };
 }
 
+/** The achievements' looks the wallet's PC wears (`wear_pc`), as stored: null when the database has none yet (before
+ * migration 20261214120000), so the state answers without `pc` and the game never sends them. */
+async function pcOf(db: Admin, wallet: string): Promise<Partial<Record<Slot, string>> | null> {
+  try {
+    const row = await q(db.from("looks").select("pc").eq("wallet", wallet).maybeSingle());
+    const pc = row?.pc;
+    const out: Partial<Record<Slot, string>> = {};
+    if (pc && typeof pc === "object" && !Array.isArray(pc))
+      for (const slot of SLOTS) if (typeof pc[slot] === "string" && ITEM.test(pc[slot])) out[slot] = pc[slot];
+    return out;
+  } catch (e) {
+    console.error("season: the looks' pc:", e);
+    return null;
+  }
+}
+
+/** `wear_pc {look: {plate, title, badge, colour}, claims?}` (the desk card wardrobe, 2026-12-14, the user: "the wardrobe
+ * should be applied to the leaderboards too"): the achievements' looks the PC wears, which the boards (season_looks) show
+ * over the season's, slot by slot. The claims it carries are stored first (as a state ask's); each look is kept only when
+ * the wallet's claims have it (keptPcLook). Between seasons too. 200 {pc, refused}; 400 a look that is no object. */
+export async function wearPc(db: Admin, player: PlayerRow, look: unknown, claims: unknown, now = Date.now()): Promise<Answer> {
+  if (look !== null && (typeof look !== "object" || Array.isArray(look))) return no(400, "bad look");
+  const wallet = walletOf(player);
+  await storeClaims(db, wallet, claims, now);
+  const rows = await q(db.from("ach_claims").select("id, tier").eq("wallet", wallet));
+  const have: Record<string, number> = {};
+  for (const r of rows ?? []) have[String(r.id)] = Number(r.tier);
+  const { pc, refused } = keptPcLook(look, have);
+  await q(db.from("looks").upsert({ wallet, pc, updated_at: new Date(now).toISOString() }, { onConflict: "wallet" }));
+  return ok({ pc, refused });
+}
+
 async function contractsOf(db: Admin, wallet: string, ids: string[], now: number) {
   const week = isoWeek(now);
   const b = weekBounds(week)!;
@@ -810,6 +842,7 @@ export async function stateOf(db: Admin, player: PlayerRow, now = Date.now(), ra
   const t = await totalsOf(db, wallet, season?.id ?? null, utcDay(now));
   const owned = await ownedOf(db, wallet);
   const look = await lookOf(db, wallet, owned);
+  const pc = await pcOf(db, wallet);
   const rows: Record<string, unknown>[] = season
     ? await q(
       db.from("catalogue").select("item, kind, name, price, season, sort, gun, finish, available_from").eq("season", season.id)
@@ -832,6 +865,7 @@ export async function stateOf(db: Admin, player: PlayerRow, now = Date.now(), ra
     wallet: { balance: t.balance, earned: t.earned, lifetime: t.lifetime, held: t.held, today: t.today, day_full: RULES.day_full },
     tier: tierOf(await eurOf(db, wallet)),
     look,
+    ...(pc ? { pc } : {}),
     owned: owned.map((o) => ({ item: o.item, season: o.season, via: o.via })),
     shop,
     contracts: await contractsOf(db, wallet, ids, now),
@@ -1032,6 +1066,8 @@ export async function seasonAction(db: Admin, player: PlayerRow, body: Record<st
       return await buy(db, player, body.item, now);
     case "equip":
       return await equip(db, player, body.slot, body.item, now, body.gun);
+    case "wear_pc":
+      return await wearPc(db, player, body.look ?? null, body.claims, now);
     case "gift":
       return await gift(db, player, body.item, body.to_player ?? body.to, now);
     case "link":

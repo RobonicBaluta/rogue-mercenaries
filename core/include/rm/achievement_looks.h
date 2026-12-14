@@ -7,8 +7,9 @@
 //   IV, platinum at V) or an emblem (a picture in a metal frame: a bust, a medal, the M29); a name colour.
 // CHARACTERS' five give one piece each (3 runs their bust, 500 kills their colours, an S+ arena their name colour, a boss
 // their own title, a Marathon their banner) and all five the master title. The PC counts them, so they show where the
-// player plays (the lobby, Browse Hosts, the partner's HUD, the run's end) and never on the boards; LADDER's are the
-// server's items (configs/season.json) and show there too. One WARDROBE for everything (question 6), only what the player
+// player plays (the lobby, Browse Hosts, the partner's HUD, the run's end) and, since the desk card wardrobe (2026-12-14, the
+// user: "the wardrobe should be applied to the leaderboards too"), on the boards: the game sends what it wears (wear_pc)
+// and the server shows each one the wallet's claims have (Needs); LADDER's are the server's items (configs/season.json). One WARDROBE for everything (question 6), only what the player
 // has (question 7; developer mode: every look, DEV), NEW until looked at.
 #pragma once
 
@@ -16,6 +17,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "rm/achievements.h"
@@ -56,6 +58,11 @@ bool Owns(const achievements::Catalogue& cat, const Profile& profile, std::strin
 /// mode); a CAREER badge as the highest metal earned; an id from before the looks ("title:feat-flawless",
 /// "title:mas-chris", "badge:car-kills:4") as its look today.
 std::string Current(const achievements::Catalogue& cat, const Profile& profile, std::string_view worn, bool everything);
+/// The claims a look stands on, as the boards' server checks them before showing it (scripts/achievements_sync.py writes
+/// the server's copy, PC_LOOKS): achievement id -> the tier it comes at (a CAREER badge: its metal's first tier; a
+/// character's master title: each of their five at 1). Empty: no look of these.
+std::vector<std::pair<std::string, int>> Needs(const achievements::Catalogue& cat, std::string_view item);
+
 /// What the PC wears, slot by slot (profile.achievements' plate, title, badge, colour; each only while it is had).
 season::Look Worn(const achievements::Catalogue& cat, const Profile& profile, bool everything);
 /// The look the player shows where they play: `server` (the season's, in a season) with the PC's slots over it.

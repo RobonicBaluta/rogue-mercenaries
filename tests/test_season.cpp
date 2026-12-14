@@ -311,6 +311,46 @@ TEST_CASE("Request bodies carry the player's id, secret and the action", "[seaso
     CHECK(nlohmann::json::parse(ProfileBody(who.id))["p_player"] == who.id);
 }
 
+// The desk card wardrobe (2026-12-14, the user: "the wardrobe should be applied to the leaderboards too"): the achievements'
+// looks the PC wears go to the boards' server, which says what it keeps.
+TEST_CASE("The WARDROBE on the boards: wear_pc's body, its answer, and the state's pc", "[season]") {
+    const leaderboard::Identity who = Who();
+    Look look;
+    look.title = "ach-car-kills-title";
+    look.plate = "ach-mas-chris-banner";
+    look.tier = "gold";               // not the PC's to send
+    look.finishes = {"w1-fin-m92f-gold"};
+    look.count = 3;
+    const auto body = nlohmann::json::parse(WearPcBody(who, look, R"({"car-kills": 3})"));
+    CHECK(body["action"] == "wear_pc");
+    CHECK(body["id"] == who.id);
+    CHECK(body["look"] == nlohmann::json{{"plate", "ach-mas-chris-banner"}, {"title", "ach-car-kills-title"}});
+    CHECK(body["claims"] == nlohmann::json{{"car-kills", 3}});
+    const auto none = nlohmann::json::parse(WearPcBody(who, Look{}));
+    CHECK(none["look"] == nlohmann::json::object());  // everything off
+    CHECK_FALSE(none.contains("claims"));
+    CHECK(PcSlots(look) == Look{"ach-mas-chris-banner", "ach-car-kills-title", "", ""});
+
+    const auto kept = ParseWearPc(R"({"ok": true, "pc": {"title": "ach-car-kills-title"}, "refused": ["ach-mas-chris-banner"]})");
+    REQUIRE(kept);
+    CHECK(kept->pc.title == "ach-car-kills-title");
+    CHECK(kept->pc.plate.empty());
+    CHECK(kept->refused == std::vector<std::string>{"ach-mas-chris-banner"});
+    CHECK_FALSE(ParseWearPc(R"({"ok": false, "reason": "no such action"})"));  // a server from before it
+    CHECK_FALSE(ParseWearPc("<html>"));
+
+    State s;
+    std::string error;
+    REQUIRE(ParseState(R"({"season": null, "tag": "RM-0000Z", "pc": {"badge": "ach-car-kills-badge-3", "tier": "x"}})", &s, &error));
+    REQUIRE(s.pc);
+    CHECK(*s.pc == Look{"", "", "ach-car-kills-badge-3", ""});
+    REQUIRE(ParseState(R"({"season": null, "tag": "RM-0000Z", "pc": {}})", &s, &error));
+    REQUIRE(s.pc);
+    CHECK(s.pc->Plain());
+    REQUIRE(ParseState(R"({"season": null, "tag": "RM-0000Z"})", &s, &error));
+    CHECK_FALSE(s.pc);  // a server from before it: the game never sends
+}
+
 TEST_CASE("The server's 404s and 503 read as what they are", "[season]") {
     CHECK(ActionOutcome(404, R"({"ok":false,"reason":"no such item"})") == Outcome::NotOnSale);
     CHECK(ActionOutcome(404, R"({"ok":false,"reason":"no such player"})") == Outcome::NoSuchTag);

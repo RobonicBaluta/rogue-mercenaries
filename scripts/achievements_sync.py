@@ -7,7 +7,8 @@
 
 Writes server/supabase/functions/_shared/achievements_data.ts: the points by metal, every PC-counted achievement's metals by
 tier (the claims the game sends are checked against them; CHARACTERS' five for each playable character of
-configs/characters.json), the server's own checks (LADDER, the server's SECRETS) with the WARDROBE items they give (`items`: every
+configs/characters.json), every look they give with the claims that give it (PC_LOOKS: the WARDROBE's looks the boards
+show), the server's own checks (LADDER, the server's SECRETS) with the WARDROBE items they give (`items`: every
 look, the Achievement Looks workshop's; `title` and `badge` the first of each, as before), and the
 holiday events with their missions. Byte-identical on a second run. Stdlib only.
 """
@@ -15,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -32,6 +34,54 @@ MISSION_KINDS = ("kills", "clean_arenas", "dailies", "online_arenas", "bosses", 
 
 LOOK_KINDS = ("title", "plate", "badge", "colour")
 GIVE_KINDS = ("title", "plate", "banner", "badge", "emblem", "colour")
+# The WARDROBE slot each kind is worn in (a banner is a background, an emblem an icon).
+GIVE_SLOT = {"title": "title", "plate": "plate", "banner": "plate", "badge": "badge", "emblem": "badge", "colour": "colour"}
+ITEM_ID = re.compile(r"[a-z0-9-]{1,32}")
+
+
+def pc_looks(cfg: dict, playable: list[str]) -> dict[str, dict]:
+    """Every look a PC-counted achievement gives, as rm/achievement_looks.h names it, with its WARDROBE slot and the claims
+    that give it (achievement id -> the tier it comes at; a character's master title: each of their five at 1). The boards'
+    server shows a worn one only when the wallet's claims have it (the desk card wardrobe, 2026-12-14).
+    test_achievement_looks.cpp checks this table against the game's own (rm::looks::Items and Needs)."""
+    tier_metals = cfg["tier_metals"]
+    out: dict[str, dict] = {}
+
+    def add(item: str, slot: str, needs: dict[str, int]) -> None:
+        if ITEM_ID.fullmatch(item) and item not in out:
+            out[item] = {"slot": slot, "needs": needs}
+
+    for a in cfg["achievements"]:
+        if "server" in a:
+            continue
+        tiers = len(a.get("tiers", [])) or 1
+
+        def metal_at(t: int, a=a) -> str:
+            return tier_metals[min(max(t, 1), len(tier_metals)) - 1] if a.get("tiers") and tier_metals else a.get("metal", "bronze")
+
+        for g in a.get("gives", []):
+            kind = g["kind"]
+            if a["tab"] == "career" and kind == "badge":
+                # CAREER's badge climbs: one look for each tier its metal starts at.
+                start = max(1, g.get("tier", 1))
+                for t in range(start, tiers + 1):
+                    if t == start or metal_at(t) != metal_at(t - 1):
+                        add(f"ach-{a['id']}-badge-{t}", "badge", {a["id"]: t})
+                continue
+            add(f"ach-{a['id']}-{kind}", GIVE_SLOT[kind], {a["id"]: min(max(g.get("tier", 1), 1), tiers)})
+    mastery = cfg.get("mastery", [])
+    looks = cfg.get("mastery_looks", {})
+    for c in playable:
+        for k in mastery:
+            kind = k.get("gives")
+            # A character without mastery_looks (a mod's) gets only their bust.
+            if not kind or (kind != "emblem" and c not in looks):
+                continue
+            add(f"ach-mas-{c}-{kind}", GIVE_SLOT[kind], {f"mas-{c}-{k['id']}": 1})
+    if mastery:
+        for c in playable:
+            add(f"ach-mas-{c}-master", "title", {f"mas-{c}-{k['id']}": 1 for k in mastery})
+    return out
 
 
 def check_gives(aid: str, gives, tiers: int, pictures: dict, errs: list[str]) -> None:
@@ -111,7 +161,8 @@ def build(cfg: dict, characters: dict, season: dict) -> dict:
             errs.append(f"unknown metal {m}")
     if errs:
         raise SystemExit("achievements_sync: " + "; ".join(errs))
-    return {"points": {m: cfg["points"][m] for m in METALS}, "pc": pc, "server": server, "events": events}
+    return {"points": {m: cfg["points"][m] for m in METALS}, "pc": pc, "looks": pc_looks(cfg, playable), "server": server,
+            "events": events}
 
 
 def render(data: dict) -> str:
@@ -127,6 +178,8 @@ def render(data: dict) -> str:
         "  id: string; check: string; metal: Metal; repeats: boolean; title: string | null; badge: string | null; items: string[];",
         "}",
         "export interface EventMission { id: string; kind: string; target: number; bounty: number }",
+        "export type LookSlot = \"plate\" | \"title\" | \"badge\" | \"colour\";",
+        "export interface PcLook { slot: LookSlot; needs: Record<string, number> }",
         "export interface HolidayEvent {",
         "  id: string; season: number; starts: string; ends: string; title: string; badge: string; missions: EventMission[];",
         "}",
@@ -137,6 +190,14 @@ def render(data: dict) -> str:
         "export const PC: Record<string, Metal[]> = {",
     ]
     for k, v in data["pc"].items():
+        lines.append(f"  {js(k)}: {js(v)},")
+    lines.append("};")
+    lines.append("")
+    lines.append("/** Every look a PC-counted achievement gives (rm/achievement_looks.h's ids): its WARDROBE slot and the claims that give")
+    lines.append(" * it (achievement id -> the tier from; a character's master title: all five). The boards show one a wallet wears only")
+    lines.append(" * when its claims have it (wear_pc; the desk card wardrobe, 2026-12-14). */")
+    lines.append("export const PC_LOOKS: Record<string, PcLook> = {")
+    for k, v in data["looks"].items():
         lines.append(f"  {js(k)}: {js(v)},")
     lines.append("};")
     lines.append("")

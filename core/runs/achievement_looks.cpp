@@ -279,6 +279,18 @@ std::vector<Owned> OwnedBy(const Catalogue& cat, const Profile& profile) {
     return out;
 }
 
+std::vector<std::pair<std::string, int>> Needs(const Catalogue& cat, std::string_view item) {
+    std::vector<std::pair<std::string, int>> out;
+    const auto e = Find(cat, item);
+    if (!e) return out;
+    if (e->give == nullptr) {  // a master title: all five
+        for (const std::string& kind : cat.mastery_kinds) out.emplace_back(Catalogue::MasteryId(e->character, kind), 1);
+        return out;
+    }
+    out.emplace_back(e->def->id, e->tier);
+    return out;
+}
+
 bool Owns(const Catalogue& cat, const Profile& profile, std::string_view item) {
     const auto e = Find(cat, item);
     return e && Has(cat, profile, *e);

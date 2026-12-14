@@ -10,7 +10,7 @@ from it. This file is the contract between the server, the game (`core/include/r
 
 - **Wallet**: `s:<steamid64>` once a player row is linked to Steam (`players.steam_id`), else `p:<players.id>` (the
   install's holding wallet). Every install linked to one Steam account shares its wallet. Linking moves the holding
-  wallet's ledger rows, items, look and payments to the Steam wallet (a look already on the Steam wallet wins).
+  wallet's ledger rows, items, look and payments to the Steam wallet (a look already on the Steam wallet wins, slot by slot).
 - **Season**: a row of `seasons`. The current season is the one with `starts_at <= now() < ends_at`. A season that is
   `test` is the closed beta's: `season_start(id, at)` (run by the release that ships it) deletes its ledger rows, items,
   looks of its items and contract rows, sets `starts_at` and clears `test`.
@@ -37,7 +37,9 @@ from it. This file is the contract between the server, the game (`core/include/r
 - `owned(wallet text, item text, season int, via text check in (buy,gift,set,achievement,event,earned), from_wallet text
   null, at timestamptz, wiped boolean default false, primary key (wallet, item))`.
 - `looks(wallet text pk, plate text, title text, badge text, colour text, finishes jsonb default '{}', updated_at)`:
-  `finishes` the gun finishes worn, one a gun (`{"m92f": "w1-fin-m92f-gold"}`).
+  `finishes` the gun finishes worn, one a gun (`{"m92f": "w1-fin-m92f-gold"}`). `pc jsonb default '{}'` (migration
+  `20261214120000_wardrobe_boards.sql`, desk card wardrobe): the achievements' looks the wallet's PC wears, slot by slot
+  (`{"title": "ach-car-kills-title"}`), written only by `wear_pc` after its check.
 - `payments(id text pk, at timestamptz, amount numeric(10,2), currency text, kind text, monthly boolean, from_name text,
   public boolean, message text, tag text null, wallet text null, status text check in (assigned,unassigned,refunded,
   ignored), raw jsonb, decided_at)`: Ko-fi's `kofi_transaction_id` is the id.
@@ -107,6 +109,15 @@ The state's goals carry their `tier` (easy, medium, hard).
   it never carries the tag) or `gift {item, to: tag}` -> 200 `{balance}`; 403 `{why: "link"}`; 404 no such player or tag;
   409 the other wallet owns it; 422 a set
   is not giftable, or the giver's own wallet; 402 not enough; 429 `gifts_per_day` reached (UTC day).
+- `wear_pc {look: {plate?, title?, badge?, colour?}, claims?}` (desk card wardrobe, 2026-12-14, the user: "the wardrobe
+  should be applied to the leaderboards too") -> 200 `{pc, refused}`: the achievements' looks the PC wears, which
+  `season_looks` shows over the season's. The claims are stored first (as `state`'s); each look is kept only when it is
+  one of `PC_LOOKS` (achievements_data.ts), worn in its slot, and the wallet's claims reach every tier it needs; the rest
+  are `refused` (a season item never passes: `equip` wears those). Replaces the whole `pc` (`look: {}` or null takes all
+  off). No season or Steam link needed. 400 a look that is no object. `state` answers `pc` (the stored ones; left out
+  when the database has no `looks.pc` yet, so the game never sends). The game sends after each wear (or a CAREER badge
+  climbing a metal) and once a session when `pc` is empty and it wears some; a wallet's other PC starting up never takes
+  them off (the last wear wins). `season_link` moves `pc` with the look, slot by slot: the Steam wallet's own win.
 - `link` -> 200 `{code, url, expires_at}`: a fresh `link_codes` row (8 characters, 10 minutes) and
   `url` = `https://<host>/functions/v1/steam-link?c=<code>`.
 - `state` also takes `claims: {<achievement id>: tier}` and answers `achievements: {earned: [{id, times, at}], rarity:
@@ -135,7 +146,8 @@ the highest `tiers[].eur` reached.
 
 - `season_looks(p_players uuid[])` -> rows `(player uuid, plate text, title text, badge text, colour text, tier text,
   seasons int[], summits int[], finishes jsonb)`: each player's wallet's look (wiped items read as none), supporter tier
-  id, the seasons it earned in, the seasons whose `set` it owns and the gun finishes it wears. At most 100 players.
+  id, the seasons it earned in, the seasons whose `set` it owns and the gun finishes it wears. At most 100 players. A slot
+  the PC's achievements' looks fill (`looks.pc`, `wear_pc`) shows that one over the season's.
 - `season_board(p_kind text 'season'|'lifetime'|'achievements', p_player uuid, p_limit int)` -> rows `(place int, player
   uuid, name text, amount bigint, mine boolean)`: wallets ranked by the current season's `earned` (or `lifetime`, or
   their server-checked achievement points, `ach_earned` alone), each shown by its most recently updated player row's name
@@ -168,12 +180,13 @@ The key is checked as `tester-logs` does (SHA-256 in `desk_keys`). 401 without a
 
 The user's answers on the Achievements workshop (2026-12-10, https://claude.ai/artifact/NWFTUZG91zzd8Yzn3gWv5Z). One
 source: `configs/achievements.json`; `python scripts/achievements_sync.py` writes `_shared/achievements_data.ts` (points by
-metal, every PC-counted id's metals by tier, the server's checks, the holiday events).
+metal, every PC-counted id's metals by tier, the looks they give with their claims (`PC_LOOKS`), the server's checks, the holiday events).
 
 - The PC counts CAREER, FEATS, SECRETS and CHARACTERS and sends what it has with each `state` ask (`claims`); only known
   ids at a whole tier count, each kept at the highest tier any of the wallet's PCs sent (`ach_claims`, with its points).
-  They never mark a name and never reach the ACHIEVEMENTS board or the profile card others see (the workshop: "the board
-  can only count the server-checked ones"): only the server's own (below) do, and give WARDROBE items others see. The
+  They never reach the ACHIEVEMENTS board or the profile card others see (the workshop: "the board can only count the
+  server-checked ones"): only the server's own (below) do, and give WARDROBE items. The looks they give mark a name on
+  the boards since the desk card wardrobe (2026-12-14): `wear_pc` keeps the ones the claims have. The
   claims count for rarity and for the player's own total (`state`'s `points`: claims and the server's).
 - The server checks LADDER and its SECRET, lazily on the first `state` ask after a day or season closes (a day an hour
   after its end, when the receipt stops taking its dailies; up to 7 days late; every row read page by page past

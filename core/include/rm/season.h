@@ -221,6 +221,9 @@ struct State {
     std::string week_ends;
     std::vector<Goal> goals;
     int gifts_left = 0;
+    /// The achievements' looks the boards show of this wallet (wear_pc stored them; plate, title, badge, colour only).
+    /// None: a server from before it (the game then never sends them).
+    std::optional<Look> pc;
     [[nodiscard]] bool Owns(std::string_view item) const;
 };
 
@@ -239,6 +242,10 @@ std::string EquipBody(const leaderboard::Identity& who, Kind slot, std::string_v
 std::string EquipFinishBody(const leaderboard::Identity& who, std::string_view gun, std::string_view item);
 std::string GiftBody(const leaderboard::Identity& who, std::string_view item, std::string_view to_player);
 std::string LinkBody(const leaderboard::Identity& who);
+/// The achievements' looks the PC wears, for the boards (the desk card wardrobe, 2026-12-14: "the wardrobe should be
+/// applied to the leaderboards too"): {look: {plate, title, badge, colour}} (only the slots worn; the rest of `look` is not
+/// sent), with the claims as a state ask carries them (the server stores them first, then keeps each look they have).
+std::string WearPcBody(const leaderboard::Identity& who, const Look& look, std::string_view claims_json = {});
 std::string LooksBody(const std::vector<std::string>& players);   // at most 100
 std::string SeasonBoardBody(bool lifetime, std::string_view player, int limit);
 /// `kind`: "season", "lifetime" or "achievements" (the ACHIEVEMENTS board: points, migration 20261210160000).
@@ -260,6 +267,15 @@ struct LinkStart {
     std::string expires_at;
 };
 std::optional<LinkStart> ParseLink(std::string_view body);
+
+/// wear_pc's answer: the looks the boards show now (`pc`) and the ids they refused (not had, or not of that slot).
+struct PcWorn {
+    Look pc;
+    std::vector<std::string> refused;
+};
+std::optional<PcWorn> ParseWearPc(std::string_view body);
+/// The slots a look sends to wear_pc (plate, title, badge, colour; nothing else).
+Look PcSlots(const Look& look);
 
 /// season_looks' rows, by player id.
 std::map<std::string, Look> ParseLooks(std::string_view body);

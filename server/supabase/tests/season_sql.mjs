@@ -484,3 +484,57 @@ test("the rollout on the live season: the three new migrations keep every balanc
     await live.close();
   }
 });
+
+test("the WARDROBE on the boards (20261214120000): the PC's looks over the season's, slot by slot; moved by the link; again is a no-op", async () => {
+  const w = "s:" + S;
+  const F = "aaaaaaaa-0000-4000-8000-000000000026", Y = "76561198000000026";
+  await db.exec(`
+    insert into public.owned (wallet, item, season, via) values ('${w}', 'w1-plate-sun', 1, 'buy'), ('${w}', 'w1-badge-wolf', 1, 'buy')
+      on conflict (wallet, item) do update set wiped = false;
+    update public.looks set plate = 'w1-plate-sun', badge = 'w1-badge-wolf',
+      pc = '{"title": "ach-car-kills-title", "plate": "ach-feat-perfect-banner", "colour": 7}'::jsonb where wallet = '${w}';
+    insert into public.players (id, secret_hash, name, steam_id, tag, updated_at) values ('${F}', 'x', 'Third PC', null, 'RM-WWWWW', '2026-12-05');
+    insert into public.looks (wallet, pc) values ('p:${F}', '{"badge": "ach-mas-chris-emblem"}');
+  `);
+  const shown = async () => {
+    await db.exec(`set role anon`);
+    try {
+      return await one(`select plate, title, badge, colour from public.season_looks(array['${A}']::uuid[])`);
+    } finally {
+      await db.exec(`reset role`);
+    }
+  };
+  // The PC's title and banner over the season's plate; the season's badge where the PC wears none; a number is no look.
+  assert.deepEqual(await shown(), { plate: "ach-feat-perfect-banner", title: "ach-car-kills-title", badge: "w1-badge-wolf", colour: null });
+  await db.exec(`update public.looks set pc = '{"plate": "BAD ID"}' where wallet = '${w}'`);
+  assert.equal((await shown()).plate, "w1-plate-sun"); // a bad id: the season's shows
+  await db.exec(`update public.looks set pc = '{}' where wallet = '${w}'`);
+  assert.deepEqual(await shown(), { plate: "w1-plate-sun", title: null, badge: "w1-badge-wolf", colour: null }); // as before
+  // The link moves them with the rest of the look.
+  assert.equal((await one(`select public.season_link('${F}', '${Y}') r`)).r.code, "ok");
+  assert.deepEqual((await one(`select pc from public.looks where wallet = 's:${Y}'`)).pc, { badge: "ach-mas-chris-emblem" });
+  await db.exec(`set role anon`);
+  try {
+    assert.equal((await one(`select badge from public.season_looks(array['${F}']::uuid[])`)).badge, "ach-mas-chris-emblem");
+  } finally {
+    await db.exec(`reset role`);
+  }
+  // Only the function's owner reads the stored looks' helper (a call refused inside PGlite ends its process with 100 later).
+  assert.equal((await one(`select has_function_privilege('anon', 'public.season_pc_shown(jsonb, text)', 'execute') x`)).x, false);
+  assert.equal((await one(`select has_function_privilege('anon', 'public.season_looks(uuid[])', 'execute') x`)).x, true);
+  // Linking into a Steam wallet whose row has only the PC's looks: the linking install's season look and finishes fill it.
+  const G = "aaaaaaaa-0000-4000-8000-000000000027";
+  await db.exec(`
+    insert into public.players (id, secret_hash, name, steam_id, tag, updated_at) values ('${G}', 'x', 'Fourth PC', null, 'RM-VVVVV', '2026-12-05');
+    insert into public.owned (wallet, item, season, via) values ('p:${G}', 'w1-colour-ice', 1, 'gift');
+    insert into public.looks (wallet, colour, finishes, pc) values ('p:${G}', 'w1-colour-ice', '{"knife": "w1-fin-knife-gold"}', '{"title": "ach-car-runs-title"}');
+  `);
+  assert.equal((await one(`select public.season_link('${G}', '${Y}') r`)).r.code, "ok");
+  const merged = await one(`select colour, finishes, pc from public.looks where wallet = 's:${Y}'`);
+  assert.deepEqual(merged, { colour: "w1-colour-ice", finishes: { knife: "w1-fin-knife-gold" }, pc: { badge: "ach-mas-chris-emblem" } });
+  assert.equal((await one(`select count(*)::int n from public.looks where wallet = 'p:${G}'`)).n, 0);
+  // Applied again: nothing changes.
+  const before = await q(`select wallet, plate, title, badge, colour, finishes, pc from public.looks order by wallet`);
+  await db.exec(readFileSync(new URL("20261214120000_wardrobe_boards.sql", MIGRATIONS), "utf8"));
+  assert.deepEqual(await q(`select wallet, plate, title, badge, colour, finishes, pc from public.looks order by wallet`), before);
+});

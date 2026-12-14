@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   buy, deskAction, equip, finishLink, gift, openSteam, payRun, type PlayerRow, type RunRow, seasonAction, startLink, stateOf,
-  storeKofi, TAG,
+  storeKofi, TAG, wearPc,
 } from "../functions/_shared/season.ts";
 import { CATALOGUE } from "../functions/_shared/season_data.ts";
 import { FakeDb } from "./support/fake_db.ts";
@@ -307,6 +307,63 @@ test("equip: only an owned, unwiped item of the slot's kind; null takes it off; 
   const off = await equip(db, fresh, "badge", null, NOW);
   assert.deepEqual(off.body.look, { plate: null, title: null, badge: null, colour: null, finishes: {} });
   assert.equal(db.rows("looks").length, 1);
+});
+
+// The desk card wardrobe (2026-12-14, the user: "the wardrobe should be applied to the leaderboards too").
+test("wear_pc: the achievements' looks the PC wears, kept when the wallet's claims have them; the state answers them", async () => {
+  const db = world({
+    looks: [{ wallet: "s:" + S, plate: null, title: null, badge: "w1-badge-wolf", colour: null, finishes: {} }],
+  });
+  db.rows("ach_claims").push({ wallet: "s:" + S, id: "car-kills", tier: 3, points: 45, updated_at: ISO });
+  // Before any: the state says none (so the game sends what it wears).
+  assert.deepEqual(((await stateOf(db, pc, NOW)).body as any).pc, {});
+  const a = await seasonAction(db, pc, {
+    action: "wear_pc",
+    look: {
+      title: "ach-car-kills-title", // CAREER III: had
+      badge: "ach-car-kills-badge-5", // V: not had
+      plate: "ach-feat-perfect-banner", // a feat the claims lack
+      colour: "w1-colour-ice", // the season's: never through wear_pc
+    },
+    claims: { "feat-perfect": 1, "nonsense": 4 }, // stored first, as a state ask's (an unknown id dropped)
+  }, BASE, NOW);
+  assert.equal(a.status, 200);
+  assert.deepEqual((a.body as any).pc, { plate: "ach-feat-perfect-banner", title: "ach-car-kills-title" });
+  assert.deepEqual((a.body as any).refused, ["ach-car-kills-badge-5", "w1-colour-ice"]);
+  const row = db.rows("looks").find((l) => l.wallet === "s:" + S)!;
+  assert.deepEqual(row.pc, { plate: "ach-feat-perfect-banner", title: "ach-car-kills-title" });
+  assert.equal(row.badge, "w1-badge-wolf"); // the season's slots stay
+  assert.ok(db.rows("ach_claims").some((c) => c.id === "feat-perfect" && c.wallet === "s:" + S));
+  assert.ok(!db.rows("ach_claims").some((c) => c.id === "nonsense"));
+  // The Deck shares the wallet: its state answers the same; a look in another slot's place is refused.
+  assert.deepEqual(((await stateOf(db, deck, NOW)).body as any).pc, { plate: "ach-feat-perfect-banner", title: "ach-car-kills-title" });
+  const wrong = await wearPc(db, deck, { title: "ach-car-kills-banner" }, null, NOW);
+  assert.deepEqual([(wrong.body as any).pc, (wrong.body as any).refused], [{}, ["ach-car-kills-banner"]]);
+  // A master title needs all five of the character's; null takes everything off; between seasons too.
+  for (const k of ["runs", "kills", "splus", "boss"]) db.rows("ach_claims").push({ wallet: "p:" + C, id: `mas-chris-${k}`, tier: 1, points: 10, updated_at: ISO });
+  assert.deepEqual(((await wearPc(db, fresh, { title: "ach-mas-chris-master", plate: "ach-mas-chris-plate" }, null, NOW)).body as any).pc,
+    { plate: "ach-mas-chris-plate" });
+  assert.deepEqual(((await wearPc(db, fresh, { title: "ach-mas-chris-master" }, { "mas-chris-marathon": 1 }, NOW)).body as any).pc,
+    { title: "ach-mas-chris-master" });
+  const off = await wearPc(world({ seasons: [] }), pc, null, null, NOW);
+  assert.deepEqual([off.status, (off.body as any).pc], [200, {}]);
+  assert.equal((await wearPc(db, pc, ["ach-car-kills-title"], null, NOW)).status, 400);
+  assert.equal((await wearPc(db, pc, "ach-car-kills-title", null, NOW)).status, 400);
+});
+
+test("state: no pc when the database has no looks.pc yet (the game then never sends them)", async () => {
+  const db = world();
+  const real = db.from.bind(db);
+  (db as any).from = (t: string) => {
+    const b = real(t);
+    if (t !== "looks") return b;
+    const select = b.select.bind(b);
+    (b as any).select = (cols: string) => (cols === "pc" ? { eq: () => ({ maybeSingle: async () => ({ data: null, error: { message: "column looks.pc does not exist" } }) }) } : select(cols));
+    return b;
+  };
+  const a = await stateOf(db, pc, NOW);
+  assert.equal(a.status, 200);
+  assert.equal("pc" in (a.body as any), false);
 });
 
 test("equip a finish: one per gun, only an owned finish of that gun; null takes it off; the slots stay", async () => {

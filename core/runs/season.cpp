@@ -445,6 +445,7 @@ bool ParseState(std::string_view body, State* out, std::string* error) {
         }
         if (const auto l = j.find("look"); l != j.end() && l->is_object()) s.look = ReadLook(*l);
         s.look.tier = s.tier;
+        if (const auto l = j.find("pc"); l != j.end() && l->is_object()) s.pc = PcSlots(ReadLook(*l));
         if (const auto o = j.find("owned"); o != j.end() && o->is_array())
             for (const json& r : *o) {
                 if (!r.is_object()) continue;
@@ -519,6 +520,42 @@ std::string GiftBody(const leaderboard::Identity& who, std::string_view item, st
 }
 
 std::string LinkBody(const leaderboard::Identity& who) { return Base(who, "link"); }
+
+Look PcSlots(const Look& look) {
+    Look out;
+    out.plate = look.plate;
+    out.title = look.title;
+    out.badge = look.badge;
+    out.colour = look.colour;
+    return out;
+}
+
+std::string WearPcBody(const leaderboard::Identity& who, const Look& look, std::string_view claims_json) {
+    json worn = json::object();
+    if (!look.plate.empty()) worn["plate"] = look.plate;
+    if (!look.title.empty()) worn["title"] = look.title;
+    if (!look.badge.empty()) worn["badge"] = look.badge;
+    if (!look.colour.empty()) worn["colour"] = look.colour;
+    json extra{{"look", std::move(worn)}};
+    if (!claims_json.empty()) {
+        json claims = json::parse(claims_json, nullptr, false);
+        if (claims.is_object() && !claims.empty()) extra["claims"] = std::move(claims);
+    }
+    return Base(who, "wear_pc", std::move(extra));
+}
+
+std::optional<PcWorn> ParseWearPc(std::string_view body) {
+    const json j = json::parse(body, nullptr, false);
+    if (!j.is_object()) return std::nullopt;
+    const auto pc = j.find("pc");
+    if (pc == j.end() || !pc->is_object()) return std::nullopt;
+    PcWorn out;
+    out.pc = PcSlots(ReadLook(*pc));
+    if (const auto r = j.find("refused"); r != j.end() && r->is_array())
+        for (const json& x : *r)
+            if (x.is_string()) out.refused.push_back(x.get<std::string>().substr(0, 64));
+    return out;
+}
 
 std::string LooksBody(const std::vector<std::string>& players) {
     json list = json::array();

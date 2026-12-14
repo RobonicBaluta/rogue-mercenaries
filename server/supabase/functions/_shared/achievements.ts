@@ -6,7 +6,7 @@
 // event's runs, its BOUNTY paid once; every mission done gives the event's title and badge). It answers the player's
 // earned ones, how many players have each (rarity), the event's missions and the points. Lazy: a closed day or season is
 // worked out by the first state ask after it, once (ach_checked). Pure rules first (tests/achievements.test.ts).
-import { EVENTS, type HolidayEvent, type Metal, PC, POINTS, SERVER, type ServerAchievement } from "./achievements_data.ts";
+import { EVENTS, type HolidayEvent, type LookSlot, type Metal, PC, PC_LOOKS, POINTS, SERVER, type ServerAchievement } from "./achievements_data.ts";
 import { LIMITS } from "./receipt.ts";
 
 // deno-lint-ignore no-explicit-any
@@ -36,6 +36,26 @@ export function cleanClaims(raw: unknown): Record<string, number> {
     out[id] = Math.min(tier, metals.length);
   }
   return out;
+}
+
+/** The achievements' looks a PC wears (`wear_pc`, the desk card wardrobe, 2026-12-14: "the wardrobe should be applied to
+ * the leaderboards too"), slot by slot: each kept only when it is such a look (PC_LOOKS), worn in its own slot, and the
+ * wallet's claims reach every tier it needs. `pc` the kept ones (only the slots worn), `refused` the rest's ids. The
+ * season's items never pass (they are worn with `equip`, which checks the wallet owns them). */
+export function keptPcLook(raw: unknown, claims: Readonly<Record<string, number>>): { pc: Partial<Record<LookSlot, string>>; refused: string[] } {
+  const pc: Partial<Record<LookSlot, string>> = {};
+  const refused: string[] = [];
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { pc, refused };
+  for (const slot of ["plate", "title", "badge", "colour"] as const) {
+    const item = (raw as Record<string, unknown>)[slot];
+    if (item === null || item === undefined || item === "") continue;
+    const look = typeof item === "string" && Object.hasOwn(PC_LOOKS, item) ? PC_LOOKS[item] : undefined;
+    const had = look !== undefined && look.slot === slot &&
+      Object.entries(look.needs).every(([id, tier]) => Object.hasOwn(claims, id) && claims[id] >= tier);
+    if (had) pc[slot] = item as string;
+    else refused.push(typeof item === "string" ? item.slice(0, 64) : "?");
+  }
+  return { pc, refused };
 }
 
 /** A claim's points: each tier reached its metal's (CAREER I to V: 10 + 10 + 25 + 50 + 100). */
