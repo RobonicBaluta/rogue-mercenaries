@@ -501,6 +501,7 @@ textarea.plist { min-height: 380px; margin-top: 8px; }
 .btag.road { color: var(--sc); }
 .btag.need { color: var(--red); }
 .btag.dc { color: #a4abf2; }
+.btag.idk { color: var(--gold); }
 .btitle { display: block; font-weight: 600; font-size: 13.5px; margin: 3px 0 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bitem:not(.unread) .btitle { color: #d8cebe; }
 .btext { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: var(--dim); font-size: 12.5px; overflow-wrap: anywhere; }
@@ -783,6 +784,52 @@ details.tool pre.toolout { color: var(--dim); }
    Back in the header. The script's PHONE query is the same. */
 nav.sections .ico, .ls, .ponly, .mback, .stagetabs, .prow .mv { display: none; }
 #package .ico, #refresh .ico { display: none; }
+/* Suggestions: the players' ideas (Discord's #suggestions and ones added by hand) */
+.sec.ideas { grid-template-rows: auto minmax(0, 1fr); }
+.sec.ideas .bar > .grow { flex: 1; }
+.sec.ideas .bar select, .ifrm select { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 5px 8px; font: 13px "Segoe UI", system-ui, sans-serif; }
+.sec.ideas .bar [hidden] { display: none !important; }
+.post.idea { display: flex; gap: 12px; align-items: flex-start; }
+.ivote { flex: 0 0 42px; display: flex; flex-direction: column; align-items: center; gap: 1px; border: 1px solid var(--line); border-radius: 5px; padding: 5px 0 4px; background: var(--bg); }
+.ivote b { font: 600 17px/1.05 Bahnschrift, sans-serif; color: var(--gold); }
+.ivote span { font-size: 11px; line-height: 1; filter: grayscale(.35); }
+.ivote.none b { color: var(--faint); }
+.imain { flex: 1; min-width: 0; }
+.post .ipre { color: var(--dim); font-size: 12.5px; margin-top: 5px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.chip.mk-planned { color: var(--gold); border-color: #5a4720; }
+.chip.mk-done { color: var(--olive); border-color: #3f4a23; }
+.chip.mk-no { color: var(--faint); border-style: dashed; }
+.chip.take { color: var(--blue); border-color: #2c3f55; }
+.chip.where { color: var(--rust); border-color: #5a3420; }
+.chip.istage { color: var(--sc, var(--dim)); border-color: currentColor; }
+.iprob { padding: 10px 16px; margin: 0; border-bottom: 1px solid var(--line); }
+.box.wordsbox { background: var(--bg); }
+.box.wordsbox .msg { border: 0; padding: 0; margin: 0; }
+.words { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 80ch; }
+.box.planbox { border-color: #5a4720; }
+.box.takebox { border-color: #2c3f55; }
+.box.takebox .label { color: var(--blue); }
+.box.nopebox .label { color: var(--faint); }
+.box.toldbox { border-color: #3f4a23; }
+.box.toldbox .label { color: var(--olive); }
+.icard { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; padding: 6px 0; border-top: 1px dashed var(--line); }
+.icard:first-of-type { border-top: 0; padding-top: 0; }
+.ifrm .field { display: block; }
+.ifrm input[type=search] { width: 100%; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 7px 9px; }
+.ifrm select.icards { display: block; width: 100%; margin: 6px 0 0; padding: 4px; }
+.ifrm select.icards option { padding: 3px 4px; }
+.ifrm .dopts { margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--line); display: grid; gap: 6px; }
+.ifrm label.inline { display: flex; gap: 8px; align-items: center; font-size: 13.5px; }
+.iover { max-width: 760px; }
+.iover .need { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+.itop { margin: 6px 0 0; padding-left: 22px; }
+.itop li { padding: 3px 0; }
+.itop .hint { display: inline; }
+.hist li.none { display: block; color: var(--faint); }
+.isugg { list-style: none; margin: 4px 0 0; padding: 0; }
+.isugg li { padding: 4px 0; border-top: 1px dashed var(--line); }
+.isugg li:first-child { border-top: 0; }
+
 @media (max-width: 820px), (max-height: 520px) and (pointer: coarse) {
   :root { --navh: calc(58px + env(safe-area-inset-bottom, 0px)); }
   html { -webkit-text-size-adjust: 100%; }
@@ -808,7 +855,7 @@ nav.sections .ico, .ls, .ponly, .mback, .stagetabs, .prow .mv { display: none; }
   .bell { width: 42px; height: 40px; }
 
   /* the sections: a tab bar at the bottom, in reach of a thumb */
-  nav.sections { position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; height: var(--navh); margin: 0; padding: 0 2px env(safe-area-inset-bottom, 0px); display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 0; background: #110e0b; border-top: 1px solid var(--line); }
+  nav.sections { position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; height: var(--navh); margin: 0; padding: 0 2px env(safe-area-inset-bottom, 0px); display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 0; background: #110e0b; border-top: 1px solid var(--line); }
   nav.sections button { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-width: 0; padding: 6px 0 5px; border-radius: 0; color: var(--faint); font: 600 11px/1.1 Bahnschrift, system-ui, sans-serif; letter-spacing: .02em; text-transform: none; }
   nav.sections button .l { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   nav.sections button[aria-current="true"] { background: transparent; color: var(--gold); }
@@ -834,8 +881,8 @@ nav.sections .ico, .ls, .ponly, .mback, .stagetabs, .prow .mv { display: none; }
   .bar > .seg, .roadbar > .seg { min-width: 0; }
   main { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
   .list { border-right: 0; border-bottom: 0; }
-  body.m-detail #list, body.m-detail #doclist, body.m-detail #chatlist { display: none; }
-  body:not(.m-detail) #detail, body:not(.m-detail) #doc, body:not(.m-detail) #chatdetail { display: none; }
+  body.m-detail #list, body.m-detail #doclist, body.m-detail #chatlist, body.m-detail #ilist { display: none; }
+  body:not(.m-detail) #detail, body:not(.m-detail) #doc, body:not(.m-detail) #chatdetail, body:not(.m-detail) #idetail { display: none; }
   .detail { padding: 14px 14px 36px; }
   .detail h2 { font-size: 20px; }
   .post { padding: 13px 14px 14px; }
@@ -1008,6 +1055,15 @@ nav.sections .ico, .ls, .ponly, .mback, .stagetabs, .prow .mv { display: none; }
   .tmk .mono { display: inline-block; padding: 7px 0; }
   .ttally { margin-left: 0; }
 
+  /* Suggestions */
+  .sec.ideas { grid-template-rows: auto minmax(0, 1fr); }
+  body.m-detail #sec-ideas > .bar { display: none; }
+  .sec.ideas .bar > .grow { display: none; }
+  .sec.ideas .bar select { flex: 1 1 auto; min-height: 42px; }
+  .sec.ideas .bar > .btn { flex: 1 1 auto; justify-content: center; }
+  .ifrm select.icards { font-size: 16px; }
+  .ivote { flex-basis: 40px; }
+
   /* Season */
   .sec.season .bar > .label, .sec.season .bar > .grow { display: none; }
   .sec.season .bar > .tread { flex: 1 1 100%; }
@@ -1024,6 +1080,7 @@ nav.sections .ico, .ls, .ponly, .mback, .stagetabs, .prow .mv { display: none; }
     <h1>Rogue Desk</h1>
     <nav class="sections" aria-label="Sections">
       <button type="button" data-sec="bugs" aria-current="true"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="13.5" rx="5" ry="6.5"/><path d="M12 7v13M9.2 4.5 10.6 7M14.8 4.5 13.4 7M7 10.5H3.5M7 14.5H3M7.6 18 4.8 20.5M17 10.5h3.5M17 14.5h4M16.4 18l2.8 2.5"/></svg><span class="l">Bugs</span></button>
+      <button type="button" data-sec="ideas" aria-current="false" title="Suggestions: the players' ideas from Discord's #suggestions, and ones you add. Plan them onto the roadmap, get Claude's take, answer the player. The number is what needs you: the inbox, and the done ones to tell"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 18h5M10.5 21h3"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.7.6 1.1 1.4 1.1 2.3V16h5v-.1c0-.9.4-1.7 1.1-2.3A6 6 0 0 0 12 3z"/></svg><span class="l"><span class="lf">Suggestions</span><span class="ls">Ideas</span></span><span class="badge" id="ideacount"></span></button>
       <button type="button" data-sec="testers" aria-current="false" title="Tester logs: what test builds upload on their own (online sessions, crashes); the number is what came since you last looked"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4.5" y="4" width="15" height="17" rx="2"/><path d="M9 4V2.8h6V4M8.5 12.5l2.4 2.4 4.6-4.8"/></svg><span class="l"><span class="lf">Tester logs</span><span class="ls">Testers</span></span><span class="badge" id="testcount"></span></button>
       <button type="button" data-sec="season" aria-current="false" title="Season: the season's standing, runs to review, players, Ko-fi payments and supporters; the number is what needs you (runs to review, payments without a tag)"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3h8l-1.6 5.2M8 3l1.6 5.2"/><circle cx="12" cy="14.5" r="6.5"/><path d="m12 11.2 1 2 2.2.3-1.6 1.5.4 2.2-2-1-2 1 .4-2.2-1.6-1.5 2.2-.3z"/></svg><span class="l">Season</span><span class="badge" id="seasoncount"></span></button>
       <button type="button" data-sec="roadmap" aria-current="false" title="Roadmap: the number is what waits on you"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="9.5" y="4" width="5" height="11" rx="1.5"/><rect x="16" y="4" width="5" height="7" rx="1.5"/></svg><span class="l">Roadmap</span><span class="badge" id="roadcount"></span></button>
@@ -1061,6 +1118,30 @@ nav.sections .ico, .ls, .ponly, .mback, .stagetabs, .prow .mv { display: none; }
     <nav class="list" id="list" aria-label="Bug reports"><div class="empty spin">Reading the forum…</div></nav>
     <section class="detail" id="detail"><div class="empty">Pick a report on the left.</div></section>
   </main>
+  </section>
+  <section class="sec ideas" id="sec-ideas" hidden>
+    <div class="bar">
+      <div class="seg" role="group" aria-label="Show">
+        <button type="button" data-if="inbox" aria-pressed="true" title="Not decided yet">Inbox <span class="c"></span></button>
+        <button type="button" data-if="planned" aria-pressed="false" title="On a roadmap card">Planned <span class="c"></span></button>
+        <button type="button" data-if="tell" aria-pressed="false" title="Their card is finished: tell them">To tell <span class="c"></span></button>
+        <button type="button" data-if="answered" aria-pressed="false" title="Told it's done, or not planned">Answered <span class="c"></span></button>
+        <button type="button" data-if="all" aria-pressed="false">All <span class="c"></span></button>
+      </div>
+      <select id="isort" aria-label="Order">
+        <option value="votes">Most votes</option>
+        <option value="new">Newest</option>
+        <option value="activity">Latest activity</option>
+      </select>
+      <input type="search" id="isearch" placeholder="Search titles, people, tags" aria-label="Search the suggestions">
+      <span class="grow"></span>
+      <button class="btn" id="iclaude" type="button" title="Claude reads the inbox's threads (most votes first) and puts its take on each: plan it, the card it matches, not for the mod, or what to ask the player. It builds nothing." hidden>Claude: go through the inbox ▸</button>
+      <button class="btn ghost" id="iadd" type="button" title="One heard somewhere else: a Nexus comment, a DM, a video">＋ <span class="lf">Add one</span><span class="ls">Add</span></button>
+    </div>
+    <main>
+      <nav class="list" id="ilist" aria-label="Suggestions"><div class="empty spin">Reading #suggestions…</div></nav>
+      <section class="detail" id="idetail" aria-label="Suggestion"></section>
+    </main>
   </section>
   <section class="sec testers" id="sec-testers" hidden>
     <div class="bar">
@@ -1757,8 +1838,8 @@ const N = {
   events: [], latest: new Map(), unreadBy: new Map(), unreadN: 0,
 };
 const BELL_KEY = 'bugdesk.bell';
-const BELL_FILTERS = [['all', 'All'], ['claude', 'Claude'], ['road', 'Roadmap'], ['bug', 'Reports'], ['discord', 'Discord'], ['testers', 'Testers']];
-const BELL_SRC = { road: 'Roadmap', bug: 'Bug report', discord: 'Discord', testers: 'Tester logs' };
+const BELL_FILTERS = [['all', 'All'], ['claude', 'Claude'], ['road', 'Roadmap'], ['bug', 'Reports'], ['discord', 'Discord'], ['ideas', 'Suggestions'], ['testers', 'Testers']];
+const BELL_SRC = { road: 'Roadmap', bug: 'Bug report', discord: 'Discord', testers: 'Tester logs', ideas: 'Suggestion' };
 const msOf = (iso) => (iso ? Date.parse(iso) || 0 : 0);
 const goHash = (h) => { if (location.hash.slice(1) === h) route(); else location.hash = h; };
 
@@ -1802,6 +1883,16 @@ function bellEvents() {
     }
     for (const h of desk(p).history || []) add({ ...base, src: 'bug', at: msOf(h.at), by: h.by, who: byName(h.by), status: h.status, text: h.text || '' });
   }
+  for (const p of I.posts) {  // the players' suggestions: new posts, replies, and the desk's steps on each (Claude's takes)
+    const base = { src: 'ideas', key: 'idea:' + p.id, id: p.id, title: p.title };
+    if (p.kind === 'discord') {
+      add({ ...base, kind: 'new', at: msOf(p.created), by: 'discord', who: p.author, text: 'New suggestion' + ((p.tags || []).length ? ` (${p.tags.join(', ')})` : '') });
+      for (const m of p.recent || []) {
+        add({ ...base, kind: 'reply', at: msOf(m.time), by: 'discord', who: m.author, text: [m.text, m.files ? `📎 ${m.files} file${m.files > 1 ? 's' : ''}` : ''].filter(Boolean).join(' ') || '…' });
+      }
+    }
+    for (const h of ideaDesk(p).history || []) add({ ...base, kind: 'desk', at: msOf(h.at), by: h.by, who: byName(h.by), status: h.status, text: h.text || '' });
+  }
   for (const s of tSessions()) {  // each upload a tester's build made on its own
     for (const u of s.uploads) {
       add({ src: 'testers', key: 'tester:' + s.key, id: s.key, title: s.title, at: msOf(u.created_at), by: 'tester', who: u.steam, kind: u.kind,
@@ -1820,6 +1911,7 @@ function bellOpenKey() {
   if (S.sec === 'roadmap' && R.open) return 'road:' + R.open;
   if (S.sec === 'bugs' && S.view === 'post' && S.current) return 'bug:' + S.current;
   if (S.sec === 'testers' && T.open) return 'tester:' + T.open;
+  if (S.sec === 'ideas' && I.open) return 'idea:' + I.open;
   return null;
 }
 
@@ -1888,6 +1980,7 @@ function bellGo(e) {
   bellShow(false);
   if (e.key.startsWith('road:')) return openItem(e.id);
   if (e.key.startsWith('tester:')) return goHash('testers/' + e.id);
+  if (e.key.startsWith('idea:')) return goHash('ideas/' + e.id);
   goHash(e.id);
 }
 
@@ -1906,6 +1999,7 @@ function bellTag(e) {
   if (e.src === 'road') return e.stage === 'need' ? el('span', { class: 'btag need', text: 'Needs you' }) : el('span', { class: `btag road s-${e.stage}`, text: stageName(e.stage) });
   if (e.src === 'bug') return el('span', { class: `btag st-${e.status}`, text: LABEL[e.status] || e.status || '' });
   if (e.src === 'testers') return el('span', { class: 'btag tl' + (e.kind === 'crash' ? ' crash' : ''), text: e.kind === 'crash' ? 'Crash' : 'Upload' });
+  if (e.src === 'ideas') return el('span', { class: 'btag ' + (e.kind === 'desk' ? 'idk' : 'dc'), text: e.kind === 'new' ? 'New idea' : e.kind === 'reply' ? 'Reply' : e.by === 'claude' ? "Claude's take" : ISTATUS[e.status] || 'Desk' });
   return el('span', { class: 'btag dc', text: e.kind === 'new' ? 'New post' : 'Reply' });
 }
 
@@ -1920,6 +2014,10 @@ function bellNowTag(e) {
     const s = tSessions().find((x) => x.key === e.id);
     if (!s) return null;
     return el('span', { class: 'btag tl' + (s.marks.didnt || s.kinds.includes('crash') ? ' crash' : ''), text: s.marks.didnt ? `${s.marks.didnt} didn't` : s.online ? 'Online' : KIND_WORD[s.uploads[0].kind] || 'Upload' });
+  }
+  if (e.key.startsWith('idea:')) {
+    const ip = I.posts.find((x) => x.id === e.id);
+    return ip ? el('span', { class: 'btag idk', text: IBUCKET[ideaBucket(ip)] }) : null;
   }
   const p = S.posts.find((x) => x.id === e.id);
   if (!p) return null;
@@ -2054,6 +2152,7 @@ $('#refresh').addEventListener('click', () => {
   if (S.sec === 'albums') return loadAlbums();
   if (S.sec === 'testers') return loadTesters(true);
   if (S.sec === 'season') return loadSeason(true);
+  if (S.sec === 'ideas') return loadIdeas(true).then(() => { if (I.open && I.open !== 'new') openIdea(I.open, true); });
   D.sec = null;  // the page list again, then the page
   openDocRoute(S.sec, D.path);
 });
@@ -2218,8 +2317,9 @@ function showSection(sec) {
   $('#sec-chats').hidden = sec !== 'chats';
   $('#sec-testers').hidden = sec !== 'testers';
   $('#sec-season').hidden = sec !== 'season';
+  $('#sec-ideas').hidden = sec !== 'ideas';
   if (sec !== 'chats') { clearTimeout(C.timer); C.gen++; $('#chatdetail').dataset.chat = ''; }
-  $('#sec-docs').hidden = ['bugs', 'roadmap', 'albums', 'chats', 'testers', 'season'].includes(sec);
+  $('#sec-docs').hidden = ['bugs', 'roadmap', 'albums', 'chats', 'testers', 'season', 'ideas'].includes(sec);
   if (sec !== 'albums') { const a = $('#albaudio'); if (a && !a.paused) { a.pause(); A.playing = null; } }
   $('#package').hidden = sec !== 'bugs';
   if (sec !== 'roadmap') $('#drawer').hidden = true;
@@ -2462,6 +2562,8 @@ async function loadRoad(force) {
   if (before) announceRoad(before, j);
   renderRoadCount();
   bellRefresh();
+  renderIdeaCount();
+  if (S.sec === 'ideas') { renderIdeas(); refreshIdeaStatus(); }
   return true;
 }
 
@@ -3484,6 +3586,7 @@ function renderDrawer() {
     el('section', { class: 'dsec' }, el('h3', {}, 'The ask',
       el('button', { type: 'button', class: 'linkbtn', onclick: () => editInline(askEl, it.ask || '', (v) => rPost(`item/${it.id}/edit`, { ask: v }), true), text: 'edit' })),
     askEl, it.source ? el('p', { class: 'hint', text: 'From: ' + it.source }) : null),
+    suggestionsSec(it),
     workshopSec(it),
     detailsSec(it),
     historySec(it),
@@ -4187,6 +4290,8 @@ function chatRef(ref) {
   if (ref.kind === 'item') return el('a', { href: `#roadmap/item/${ref.id}` }, 'its card');
   if (ref.kind === 'package') return el('a', { href: '#roadmap/package' }, `package ${ref.id}`);
   if (ref.kind === 'tester') return el('a', { href: `#testers/${ref.id}` }, 'its tester logs');
+  if (ref.kind === 'idea') return el('a', { href: `#ideas/${ref.id}` }, 'its suggestion');
+  if (ref.kind === 'ideas') return el('a', { href: '#ideas' }, 'the suggestions');
   return null;
 }
 // After a Send: the chat opens, or (no claude command on the desk's PC) the old VS Code tab is reported.
@@ -5020,13 +5125,586 @@ function renderSeason() {
 
 for (const b of document.querySelectorAll('[data-sv]')) b.addEventListener('click', () => seasonView(b.dataset.sv));
 
+// ------------------------------------------------------------------------------------------------ suggestions
+// The players' ideas through /api/ideas: Discord's #suggestions forum and ones added by hand. The inbox is what is not
+// decided yet. Plan it makes a roadmap card from one (Link puts it on a card already there); when its card is done it
+// waits in To tell; Not planned and Tell them answer the player (the forum's tag and a message, only what is ticked).
+// Claude gives its take on one, or goes through the inbox, in a chat; its take comes back with a button that does it.
+const I = { data: null, posts: [], progress: {}, filter: 'inbox', sort: 'votes', q: '', open: null, post: null, form: null, formArg: null, loaded: false, err: '', sig: '', actsSig: '' };
+const IBUCKET = { inbox: 'Inbox', planned: 'Planned', tell: 'To tell', answered: 'Answered' };
+const IEMPTY = {
+  inbox: 'Nothing waits for a decision: every suggestion is planned or answered.',
+  planned: 'Nothing planned yet: Plan it or Link to a card puts one here.',
+  tell: 'Nobody is waiting to hear back.',
+  answered: 'Nothing answered yet.',
+  all: 'No suggestions match.',
+};
+const IMARK_CLASS = { Planned: 'mk-planned', Done: 'mk-done', 'Not planned': 'mk-no' };
+const ISTATUS = { new: 'inbox', planned: 'planned', declined: 'not planned', told: 'told' };
+const IVERDICT = { plan: 'Plan it', link: 'A card covers it', decline: 'Not for the mod', ask: 'Ask them first' };
+const TAG_AREA = { 'Guns & elements': 'weapons', 'Characters & skins': 'characters', 'Arenas & bosses': 'maps', 'Perks & balance': 'gameplay', 'Menus & UI': 'menus' };
+const IPLAN_TEXT = "Thanks for the idea! It's on the roadmap now: you'll hear here when it's in a version.";
+const ILINK_TEXT = "Thanks! This one is on the roadmap already: you'll hear here when it's in a version.";
+const INOPE_TEXT = "Thanks for the idea! It doesn't fit the mod's plans, so I'm marking it Not planned.";
+try { const s = localStorage.getItem('rm.isort'); if (['votes', 'new', 'activity'].includes(s)) I.sort = s; } catch { /* per browser only */ }
+
+const ideaDesk = (p) => I.progress[p.id] || p.desk || { status: 'new', cards: [], history: [] };
+const ideaCards = (p) => (ideaDesk(p).cards || []).map((id) => rItem(id) || { id, title: id, stage: '', missing: true });
+const ideaReacts = (p) => (p.reactions || []).reduce((n, r) => n + r.count, 0);
+const ideaHash = () => (I.open ? `ideas/${I.open}` : 'ideas');
+const goIdea = (id) => goHash('ideas/' + id);
+const ideaArea = (p) => (p.tags || []).map((t) => TAG_AREA[t]).find(Boolean) || 'gameplay';
+const byVotes = (a, b) => b.votes - a.votes || ideaReacts(b) - ideaReacts(a) || b.replies - a.replies || (b.activity || '').localeCompare(a.activity || '');
+const ideaChat = (id) => chatButton('idea', id) || chatButton('ideas', 'inbox');
+const ideaFresh = () => I.posts.filter((p) => ideaBucket(p) === 'inbox' && !ideaDesk(p).take && !ideaDesk(p).sent);  // no take, not with Claude now
+
+function ideaBucket(p) {
+  const d = ideaDesk(p);
+  if (d.status === 'told' || d.status === 'declined') return 'answered';
+  if (d.status === 'planned') {
+    const cards = ideaCards(p).filter((c) => !c.missing);
+    return cards.length && cards.every((c) => c.stage === 'done' || c.stage === 'dropped') ? 'tell' : 'planned';
+  }
+  if (p.mark === 'Done' || p.mark === 'Not planned') return 'answered';  // tagged on Discord by hand
+  if (p.mark === 'Planned') return 'planned';
+  return 'inbox';
+}
+function ideaCounts() {
+  const n = { inbox: 0, planned: 0, tell: 0, answered: 0, all: I.posts.length };
+  for (const p of I.posts) n[ideaBucket(p)]++;
+  return n;
+}
+
+async function loadIdeas(force) {
+  try {
+    const [j, prog] = await Promise.all([api('/api/ideas' + (force ? '?refresh=1' : '')), api('/api/ideas/progress')]);
+    I.data = j;
+    I.posts = j.posts || [];
+    I.progress = prog;
+    I.sig = JSON.stringify(prog);
+    I.err = '';
+  } catch (e) {
+    I.err = e.message;
+  }
+  I.loaded = true;
+  renderIdeaCount();
+  bellRefresh();
+  if (S.sec === 'ideas') {
+    renderIdeas();
+    if (I.post) refreshIdeaStatus();
+  }
+}
+
+// Every 4 s: the desk's side only (a local file), so Claude's takes show as they come.
+let ipolling = false;
+async function pollIdeas() {
+  if (ipolling || !I.loaded || I.err) return;
+  ipolling = true;
+  try {
+    const prog = await api('/api/ideas/progress');
+    const sig = JSON.stringify(prog);
+    if (sig === I.sig) return;
+    const before = I.progress;
+    I.progress = prog;
+    I.sig = sig;
+    for (const [id, d] of Object.entries(prog)) {
+      const was = before[id];
+      if (d.take && was && (was.take || {}).at !== d.take.at && !(S.sec === 'ideas' && I.open === id)) {
+        const p = I.posts.find((x) => x.id === id);
+        if (p) toast(`Claude's take: ${p.title} (${IVERDICT[d.take.verdict] || d.take.verdict})`, 'good');
+      }
+    }
+    renderIdeaCount();
+    bellRefresh();
+    if (S.sec === 'ideas') { renderIdeas(); refreshIdeaStatus(); }
+  } catch { /* the bugs poll says when the desk is down */ } finally {
+    ipolling = false;
+  }
+}
+
+function renderIdeaCount() {
+  const n = ideaCounts();
+  $('#ideacount').textContent = (n.inbox + n.tell) || '';
+}
+
+function renderIdeas() {
+  if (S.sec !== 'ideas') return;
+  const n = ideaCounts();
+  for (const b of document.querySelectorAll('[data-if]')) {
+    b.querySelector('.c').textContent = n[b.dataset.if] || '';
+    b.classList.toggle('hot', b.dataset.if === 'tell' && n.tell > 0);
+    b.setAttribute('aria-pressed', String(b.dataset.if === I.filter));
+  }
+  const fresh = ideaFresh().length;
+  const most = (I.data && I.data.most) || 30;
+  const ib = $('#iclaude');
+  ib.hidden = !n.inbox;
+  ib.textContent = fresh ? `Claude: take on ${Math.min(fresh, most)} new ▸` : 'Claude: the inbox again ▸';
+  renderIdeaList();
+  if (!I.open) fill($('#idetail'), I.loaded ? ideaOverview(n) : el('div', { class: 'empty spin', text: 'Reading #suggestions…' }));
+}
+
+function ideaVisible() {
+  const q = I.q.trim().toLowerCase();
+  const list = I.posts.filter((p) => (I.filter === 'all' || ideaBucket(p) === I.filter)
+    && (!q || [p.title, p.author, p.text, p.where, p.mark, ...(p.tags || [])].join(' ').toLowerCase().includes(q)));
+  const by = {
+    votes: byVotes,
+    new: (a, b) => (b.created || '').localeCompare(a.created || ''),
+    activity: (a, b) => (b.activity || '').localeCompare(a.activity || ''),
+  }[I.sort] || byVotes;
+  return list.sort(by);
+}
+
+function ideaChips(p, inList) {
+  const d = ideaDesk(p), b = ideaBucket(p);
+  return [
+    p.kind === 'local' ? el('span', { class: 'chip where', text: p.where }) : null,
+    (p.tags || []).map((t) => el('span', { class: 'chip', text: t })),
+    p.mark ? el('span', { class: 'chip ' + (IMARK_CLASS[p.mark] || ''), title: 'Its tag on Discord', text: p.mark }) : null,
+    inList && d.status === 'planned' ? ideaCards(p).map((c) => el('span', { class: `chip istage s-${c.stage}`, title: c.title, text: c.missing ? 'card gone' : stageName(c.stage) })) : null,
+    inList && b === 'inbox' && d.take ? el('span', { class: 'chip take', text: `Claude: ${IVERDICT[d.take.verdict] || d.take.verdict}${d.take.effort ? ' · ' + d.take.effort : ''}` }) : null,
+    inList && b === 'inbox' && d.sent && !d.take ? el('span', { class: 'chip take', text: 'Claude is reading it' }) : null,
+    inList && d.status === 'declined' && !p.mark ? el('span', { class: 'chip mk-no', text: 'not planned' }) : null,
+    inList && d.status === 'told' && !p.mark ? el('span', { class: 'chip mk-done', text: 'told' }) : null,
+  ];
+}
+
+function ideaRow(p) {
+  const others = ideaReacts(p) - p.votes;
+  return bellFresh(el('button', {
+    type: 'button', class: 'post idea' + (ideaBucket(p) === 'answered' ? ' done' : ''), 'aria-current': String(I.open === p.id), onclick: () => goIdea(p.id),
+  },
+  el('span', { class: 'ivote' + (p.votes ? '' : ' none'), title: p.kind === 'local' ? `Added by hand, from ${p.where}` : `${p.votes} 👍` + (others > 0 ? `, ${others} other reaction${others > 1 ? 's' : ''}` : '') },
+    el('b', { text: p.kind === 'local' ? '–' : String(p.votes) }), el('span', { text: '👍' })),
+  el('div', { class: 'imain' },
+    el('div', { class: 't', text: p.title }),
+    el('div', { class: 'chips' }, ideaChips(p, true)),
+    el('div', { class: 'meta' }, el('span', { text: p.author }), el('span', { text: ago(p.activity) }),
+      p.replies ? el('span', { text: `💬 ${p.replies}` }) : null, p.images ? el('span', { text: `🖼 ${p.images}` }) : null),
+    p.text ? el('div', { class: 'ipre', text: p.text }) : null)), 'idea:' + p.id);
+}
+
+function renderIdeaList() {
+  const box = $('#ilist');
+  if (!I.loaded) return;
+  const list = ideaVisible();
+  fill(box,
+    I.err ? el('div', { class: 'empty', text: `Could not read the suggestions: ${I.err}` }) : null,
+    !I.err && I.data && I.data.problem ? el('p', { class: 'hint iprob', text: `#suggestions could not be read: ${I.data.problem}` }) : null,
+    I.err ? null : list.length ? list.map(ideaRow) : el('div', { class: 'empty', text: IEMPTY[I.filter] }));
+}
+
+function setIdeaFilter(f) {
+  I.filter = f;
+  renderIdeas();
+}
+
+// Nothing picked: what the tab is, where things stand, what needs you, the most wanted.
+function ideaOverview(n) {
+  const top = I.posts.filter((p) => ideaBucket(p) === 'inbox' && p.kind === 'discord').sort(byVotes).slice(0, 5);
+  const takes = I.posts.filter((p) => ideaBucket(p) === 'inbox' && ideaDesk(p).take).length;
+  const need = [
+    n.inbox ? button(`${n.inbox} to decide`, () => setIdeaFilter('inbox'), 'primary') : null,
+    n.tell ? button(`${n.tell} to tell: their card is finished`, () => setIdeaFilter('tell'), 'primary') : null,
+  ].filter(Boolean);
+  return el('div', { class: 'iover' },
+    el('h2', { text: 'Suggestions' }),
+    el('p', { class: 'hint', text: "The players' ideas from Discord's #suggestions, and ones you add from elsewhere. Plan one onto the roadmap, link it to a card that covers it, or say it's not planned; when its card is done, tell them. Claude can give its take first, on one or on the whole inbox. Nothing is posted on Discord unless you tick it." }),
+    kv([['On the desk', `${n.all} suggestion${n.all === 1 ? '' : 's'}: ${n.inbox} in the inbox, ${n.planned} planned, ${n.tell} to tell, ${n.answered} answered`],
+      ["Claude's takes", takes ? `${takes} in the inbox` : ''],
+      ['Forum read', I.data && I.data.updated ? `${clock(I.data.updated)} (every 2 minutes; Refresh reads it now)` : '']]),
+    el('h3', { text: 'Needs you' }),
+    need.length ? el('div', { class: 'need' }, need) : el('p', { text: 'Nothing needs you.' }),
+    top.length ? [el('h3', { text: 'Most wanted, not decided' }),
+      el('ol', { class: 'itop' }, top.map((p) => el('li', {}, el('a', { href: '#ideas/' + p.id, text: p.title }),
+        el('span', { class: 'hint', text: ` · ${p.votes} 👍 · ${p.author}` }))))] : null);
+}
+
+function openIdeas(rest) {
+  showSection('ideas');
+  const id = rest || null;
+  if (id !== I.open) {
+    I.open = id;
+    I.post = null;
+    I.form = null;
+    if (id === 'new') renderIdeaAdd();
+    else if (id) openIdea(id);
+  }
+  if (id && id !== 'new') bellRead('idea:' + id);
+  renderIdeas();
+  syncPhone();
+}
+
+async function openIdea(id, quiet) {
+  const box = $('#idetail');
+  if (!quiet) {
+    I.form = null;
+    fill(box, el('div', { class: 'empty spin', text: 'Reading the suggestion…' }));
+    box.scrollTop = 0;
+  }
+  try {
+    const p = await api(`/api/idea/${id}`);
+    if (I.open !== id) return;
+    I.post = p;
+    const i = I.posts.findIndex((x) => x.id === id);  // the list's row as fresh as the post just read
+    if (i >= 0) { I.posts[i] = { ...I.posts[i], ...p, thread: undefined }; renderIdeas(); }
+    renderIdeaDetail();
+  } catch (e) {
+    if (I.open === id) fill(box, el('div', { class: 'empty', text: `Could not read it: ${e.message}` }));
+  }
+}
+
+function renderIdeaDetail() {
+  const p = I.post, box = $('#idetail');
+  if (!p || I.open !== p.id) return;
+  const keep = box.scrollTop;
+  const starter = p.thread.find((m) => m.id === p.id) || p.thread[0];
+  const replies = p.thread.filter((m) => m !== starter);
+  const others = (p.reactions || []).filter((r) => r.emoji !== '👍');
+  fill(box,
+    el('h2', { text: p.title }),
+    el('div', { class: 'chips' }, ideaChips(p, false)),
+    el('div', { class: 'meta' }, el('span', { text: `by ${p.author}` }), p.kind === 'local' ? el('span', { text: `from ${p.where}` }) : null,
+      el('span', { text: `posted ${clock(p.created)}` }),
+      p.kind === 'discord' ? el('span', { text: `${p.votes} 👍` + (others.length ? ' · ' + others.map((r) => `${r.emoji} ${r.count}`).join(' ') : '') }) : null,
+      p.replies ? el('span', { text: `💬 ${p.replies} repl${p.replies > 1 ? 'ies' : 'y'}` }) : null),
+    el('div', { class: 'box wordsbox' }, starter ? renderMessage(starter) : el('div', { class: 'words', text: p.words || '(no text)' })),
+    el('div', { id: 'istate' }),
+    el('div', { id: 'iacts' }),
+    el('div', { id: 'iform' }),
+    el('div', { id: 'iout' }),
+    replies.length ? [el('h3', { text: `The thread (${replies.length})` }), el('div', {}, replies.map(renderMessage))] : null,
+    el('h3', { text: 'On the desk' }),
+    el('ul', { class: 'hist', id: 'ihist' }));
+  I.actsSig = '';
+  refreshIdeaStatus(true);
+  box.scrollTop = keep;
+}
+
+// Where it stands, Claude's take, the buttons and the desk's history: again whenever the desk's side or its cards change.
+function refreshIdeaStatus(force) {
+  const p = I.post;
+  if (!p || !$('#istate') || I.open !== p.id) return;
+  const d = ideaDesk(p);
+  fill($('#istate'), ideaStateParts(p));
+  fill($('#ihist'), ideaHist(d));
+  const sig = JSON.stringify([d.status, d.cards, (d.take || {}).at, d.sent, ideaBucket(p), ideaCards(p).map((c) => c.stage), p.mark, !!chatOf('idea', p.id)]);
+  if (force || sig !== I.actsSig) {
+    I.actsSig = sig;
+    fill($('#iacts'), ideaActs(p));
+    const a = document.activeElement, typing = $('#iform') && $('#iform').contains(a) && /^(TEXTAREA|INPUT|SELECT)$/.test(a.tagName);
+    if (I.form && (force || !typing)) showIdeaForm(I.form, I.formArg, true);
+  }
+}
+
+function ideaStateParts(p) {
+  const d = ideaDesk(p), b = ideaBucket(p), parts = [];
+  if (d.status === 'planned' || b === 'planned' || b === 'tell') {
+    const cards = ideaCards(p);
+    parts.push(el('div', { class: 'box planbox' },
+      el('div', { class: 'label', text: b === 'tell' ? (cards.every((c) => c.stage === 'dropped') ? 'Its card was decided against: tell them' : 'Its card is finished: tell them') : 'Planned' }),
+      cards.length ? cards.map((c) => el('div', { class: 'icard' },
+        el('span', { class: `chip istage s-${c.stage}`, text: c.missing ? 'card gone' : stageName(c.stage) }),
+        c.missing ? el('span', { class: 'mono', text: c.id }) : el('a', { href: `#roadmap/item/${c.id}`, text: c.title }),
+        c.version ? el('span', { class: 'chip', text: `in ${c.version}` }) : null,
+        el('button', { type: 'button', class: 'linkbtn', title: 'Take this suggestion off that card', onclick: (e) => ideaCall(e.currentTarget, 'unlink', { card: c.id }, 'Taken off the card.'), text: 'take it off' })))
+        : el('p', { class: 'hint', text: 'Tagged Planned on Discord, but on no card here: plan it or link it to one to follow it on the board.' }),
+      p.kind === 'discord' && d.status === 'planned' && b === 'planned' && p.mark !== 'Planned'
+        ? el('div', { class: 'row' }, el('span', { class: 'hint', text: 'Discord does not show it as Planned yet.' }), button('Mark it Planned on Discord…', () => showIdeaForm('mark'), 'ghost')) : null));
+  }
+  if (d.status === 'declined') {
+    parts.push(el('div', { class: 'box nopebox' }, el('div', { class: 'label', text: `Not planned · ${clock((d.declined || {}).at)}` }),
+      (d.declined || {}).text ? el('div', { class: 'words', text: d.declined.text }) : null,
+      p.kind === 'discord' && p.mark !== 'Not planned' ? el('div', { class: 'row' }, el('span', { class: 'hint', text: 'Discord does not show it as Not planned.' }), button('Tell Discord…', () => showIdeaForm('mark'), 'ghost')) : null));
+  }
+  if (d.status === 'told') {
+    parts.push(el('div', { class: 'box toldbox' }, el('div', { class: 'label', text: `Done${(d.told || {}).version ? ' in ' + d.told.version : ''} · told ${clock((d.told || {}).at)}` }),
+      p.kind === 'discord' && p.mark !== 'Done' ? el('div', { class: 'row' }, el('span', { class: 'hint', text: 'Discord does not show it as Done.' }), button('Tell Discord…', () => showIdeaForm('mark'), 'ghost')) : null));
+  }
+  if (d.take) parts.push(takeBox(p, d.take));
+  else if (d.sent) {
+    parts.push(el('div', { class: 'nowline' }, el('span', { class: 'pill st-working' }, el('span', { class: 'dot' }), 'Claude is reading it'),
+      el('span', { text: `sent ${ago(d.sent)}: its take shows here when it is ready` }), ideaChat(p.id)));
+  }
+  return parts;
+}
+
+function takeBox(p, t) {
+  const card = t.card ? rItem(t.card) : null, b = ideaBucket(p);
+  const act = b !== 'inbox' ? null : {
+    plan: () => button('Plan it as Claude says…', () => showIdeaForm('plan', { title: t.title, area: t.area }), 'primary'),
+    link: () => (card ? button(`Link it to "${card.title}"…`, () => showIdeaForm('link', { card: t.card }), 'primary') : null),
+    decline: () => button('Not planned…', () => showIdeaForm('decline', { text: t.reply }), 'primary'),
+    ask: () => (p.kind === 'discord' ? button('Ask them…', () => showIdeaForm('reply', { text: t.reply }), 'primary') : null),
+  }[t.verdict];
+  return el('div', { class: 'box takebox' }, el('div', { class: 'label', text: `Claude's take · ${ago(t.at)}` }),
+    el('div', { class: 'chips' }, el('span', { class: 'chip take', text: IVERDICT[t.verdict] || t.verdict }),
+      t.effort ? el('span', { class: 'chip', text: `${t.effort} job` }) : null, t.area ? el('span', { class: 'chip', text: RAREA[t.area] || t.area }) : null),
+    el('div', { class: 'words', text: t.text }),
+    kv([['The card', card ? el('a', { href: `#roadmap/item/${card.id}`, text: card.title }) : t.card || t.title || null], ['For the player', t.reply]]),
+    el('div', { class: 'row' }, act ? act() : null, ideaChat(p.id)));
+}
+
+function ideaActs(p) {
+  const b = ideaBucket(p), d = ideaDesk(p), discord = p.kind === 'discord';
+  const open = discord && safeUrl(p.url) ? el('a', { class: 'btn ghost', href: safeUrl(p.url), target: '_blank', rel: 'noopener', text: 'Open in Discord' })
+    : safeHttps(p.url) ? el('a', { class: 'btn ghost', href: safeHttps(p.url), target: '_blank', rel: 'noopener noreferrer', text: 'Open the link' }) : null;
+  const ask = d.take ? button('Ask Claude again ▸', (e) => ideaSend(p, e.currentTarget), 'ghost')
+    : d.sent ? null : button("Claude's take ▸", (e) => ideaSend(p, e.currentTarget));
+  const reply = discord ? button('Reply…', () => showIdeaForm('reply'), 'ghost') : null;
+  const card = ideaCards(p).find((c) => !c.missing);
+  const rows = [];
+  if (b === 'inbox') {
+    rows.push(el('div', { class: 'row' }, button('Plan it…', () => showIdeaForm('plan'), 'primary'), button('Link to a card…', () => showIdeaForm('link')), ask,
+      button('Not planned…', () => showIdeaForm('decline'), 'ghost'), reply, open));
+    rows.push(el('p', { class: 'hint', text: "Plan it puts a card on the roadmap with their words; Link to a card, when the board has one already. Claude's take: it reads the thread and says what it would take, without building anything." }));
+  } else if (b === 'planned') {
+    rows.push(el('div', { class: 'row' }, card ? button('Open its card', () => openItem(card.id)) : button('Plan it…', () => showIdeaForm('plan'), 'primary'),
+      button(card ? 'Link another card…' : 'Link to a card…', () => showIdeaForm('link'), 'ghost'), reply,
+      button('Not planned after all…', () => showIdeaForm('decline'), 'ghost'), open));
+  } else if (b === 'tell') {
+    const dropped = ideaCards(p).every((c) => c.stage === 'dropped');
+    rows.push(el('div', { class: 'row' }, dropped ? button("Tell them it's not planned…", () => showIdeaForm('decline'), 'primary')
+      : button("Tell them it's done…", () => showIdeaForm('tell'), 'primary'), card ? button('Open its card', () => openItem(card.id), 'ghost') : null, reply, open));
+  } else {
+    rows.push(el('div', { class: 'row' }, d.status === 'new' ? button('Plan it…', () => showIdeaForm('plan')) : button('Reopen', (e) => ideaCall(e.currentTarget, 'reopen', {}, 'Back in the inbox.'), 'ghost'),
+      d.status === 'new' ? button('Link to a card…', () => showIdeaForm('link'), 'ghost') : null, reply, open));
+    if (d.status === 'new') rows.push(el('p', { class: 'hint', text: `Tagged ${p.mark} on Discord by hand. Plan it or link it here to follow it on the board.` }));
+  }
+  if (p.kind === 'local') rows.push(el('div', { class: 'row' }, button('Remove…', () => showIdeaForm('remove'), 'ghost')));
+  return rows;
+}
+
+function ideaHist(d) {
+  const items = (d.history || []).slice().reverse();
+  if (!items.length) return [el('li', { class: 'none', text: 'Nothing yet: plan it, link it, or ask Claude for its take.' })];
+  return items.map((h) => el('li', {},
+    el('span', { class: 'when', text: clock(h.at) }),
+    el('span', { class: 'by' + (h.by === 'claude' ? ' claude' : ''), text: byName(h.by) }),
+    el('span', {}, el('span', { class: 'chip', text: ISTATUS[h.status] || h.status || '' })),
+    el('span', { class: 'tx' }, h.text || '', h.link && safeUrl(h.link) ? [' ', el('a', { href: safeUrl(h.link), target: '_blank', rel: 'noopener', text: 'on Discord ↗' })] : null)));
+}
+
+// The Discord half of a decision: the forum's tag and a message in the thread, each only when ticked.
+function discordOpts(p, tag, text, ta) {
+  if (p.kind !== 'discord') return { node: null, values: () => ({}) };
+  const cTag = el('input', { type: 'checkbox', checked: true });
+  const cPost = el('input', { type: 'checkbox', checked: true });
+  const cPing = el('input', { type: 'checkbox', checked: true });
+  const own = ta || el('textarea', { rows: 3, 'aria-label': 'The message in the thread', value: text || '' });
+  cPost.addEventListener('change', () => { if (!ta) own.disabled = !cPost.checked; cPing.disabled = !cPost.checked; });
+  const node = el('div', { class: 'dopts' },
+    tag ? el('label', { class: 'inline' }, cTag, el('span', { text: `Set the ${tag} tag on the Discord post` })) : null,
+    el('label', { class: 'inline' }, cPost, el('span', { text: ta ? 'Post it in the thread too' : 'Post a message in the thread:' })),
+    ta ? null : own,
+    el('label', { class: 'inline' }, cPing, el('span', { text: `Ping ${p.author}` })));
+  return { node, values: () => ({ tag: !!tag && cTag.checked, message: cPost.checked ? own.value.trim() : '', ping: cPing.checked }) };
+}
+
+const IFORMS = {
+  plan(p, a, cancel) {
+    const title = el('input', { type: 'text', maxlength: 120, value: a.title || p.title, 'aria-label': "The card's name" });
+    const area = el('select', { 'aria-label': 'Area' }, Object.entries(RAREA).map(([k, v]) => el('option', { value: k, selected: k === (a.area || ideaArea(p)) || null, text: v })));
+    let when = 'next';
+    const seg = el('div', { class: 'seg', role: 'group', 'aria-label': 'When' }, Object.entries(RPRI).map(([k, v]) => el('button', {
+      type: 'button', 'aria-pressed': String(k === when), text: v,
+      onclick: (e) => { when = k; for (const x of seg.children) x.setAttribute('aria-pressed', String(x === e.currentTarget)); },
+    })));
+    const dc = discordOpts(p, 'Planned', IPLAN_TEXT);
+    const go = (send, btn) => {
+      if (!title.value.trim()) return toast('Give the card a name first.', 'err');
+      return ideaCall(btn, 'plan', { title: title.value.trim(), area: area.value, priority: when, send, ...dc.values() }, send ? '' : 'On the board, in Asked.');
+    };
+    return el('div', { class: 'box planbox ifrm' }, el('div', { class: 'label', text: 'Plan it: a card on the roadmap' }),
+      el('label', { class: 'field' }, el('span', { text: "The card's name" }), title),
+      el('div', { class: 'row' }, area, seg),
+      dc.node,
+      el('div', { class: 'row' }, button('Put it on the board', (e) => go('', e.currentTarget), 'primary'),
+        button('…and make a workshop ▸', (e) => go('workshop', e.currentTarget)), button('…and build it now ▸', (e) => go('build', e.currentTarget)), cancel),
+      el('p', { class: 'hint', text: 'The card gets their words and the thread\'s replies as its ask, and links back here. ▸ also starts Claude on the card, as the board\'s buttons do.' }));
+  },
+  link(p, a, cancel) {
+    const done = (it) => ['done', 'dropped'].includes(it.stage);
+    const mine = new Set(ideaDesk(p).cards || []);
+    const items = rItems().filter((it) => !mine.has(it.id)).sort((x, y) => done(x) - done(y) || byRank(x, y));
+    const q = el('input', { type: 'search', placeholder: 'Find a card', 'aria-label': 'Find a card' });
+    const sel = el('select', { size: 8, class: 'icards', 'aria-label': 'The card' });
+    const paint = () => {
+      const s = q.value.trim().toLowerCase();
+      const pick = sel.value || a.card;
+      fill(sel, items.filter((it) => !s || `${it.title} ${it.id} ${it.ask || ''}`.toLowerCase().includes(s)).slice(0, 250)
+        .map((it) => el('option', { value: it.id, selected: it.id === pick || null, text: `${stageName(it.stage)} · ${it.title}` })));
+    };
+    q.addEventListener('input', paint);
+    paint();
+    const dc = discordOpts(p, 'Planned', ILINK_TEXT);
+    return el('div', { class: 'box planbox ifrm' }, el('div', { class: 'label', text: 'Link it to a card on the board' }),
+      R.data ? null : el('p', { class: 'hint', text: 'Reading the roadmap…' }), q, sel, dc.node,
+      el('div', { class: 'row' }, button('Link it', (e) => {
+        if (!sel.value) return toast('Pick a card first.', 'err');
+        return ideaCall(e.currentTarget, 'link', { card: sel.value, ...dc.values() }, 'Linked: it follows that card now.');
+      }, 'primary'), cancel),
+      el('p', { class: 'hint', text: 'For one that asks for something the board has already. Several suggestions can share one card.' }));
+  },
+  decline(p, a, cancel) {
+    const ta = el('textarea', { rows: 3, 'aria-label': 'Why', placeholder: 'Why (kept on the desk)', value: a.text || (p.kind === 'discord' ? INOPE_TEXT : '') });
+    const dc = discordOpts(p, 'Not planned', '', ta);
+    return el('div', { class: 'box ifrm' }, el('div', { class: 'label', text: 'Not planned' }), ta, dc.node,
+      el('div', { class: 'row' }, button('Not planned', (e) => ideaCall(e.currentTarget, 'decline', { reason: ta.value.trim(), ...dc.values() }, 'Not planned: it is in Answered.'), 'danger'), cancel),
+      el('p', { class: 'hint', text: 'It moves to Answered. Reopen brings it back to the inbox.' }));
+  },
+  tell(p, a, cancel) {
+    const v = ideaCards(p).map((c) => c.version).filter(Boolean).sort().pop() || '';
+    const ver = el('input', { type: 'text', class: 'version', value: v, placeholder: (I.data && I.data.version) || '0.3.8e', 'aria-label': 'In version' });
+    const ta = el('textarea', { rows: 3, 'aria-label': 'Your words', value: `It's in ${v || 'the new version'}: thanks for the idea!` });
+    const dc = discordOpts(p, 'Done', '', ta);
+    return el('div', { class: 'box toldbox ifrm' }, el('div', { class: 'label', text: "Tell them it's done" }),
+      el('label', { class: 'field' }, el('span', { text: 'In version' }), ver), ta, dc.node,
+      el('div', { class: 'row' }, button('Tell them', (e) => ideaCall(e.currentTarget, 'tell', { version: ver.value.trim(), ...dc.values() }, 'Answered.'), 'primary'), cancel),
+      el('p', { class: 'hint', text: p.kind === 'discord' ? 'The bot posts it in their thread (no files attached: the version is on Nexus).' : 'Added by hand: tell them where they said it; this marks it answered here.' }));
+  },
+  reply(p, a, cancel) {
+    const ta = el('textarea', { rows: 4, 'aria-label': 'Your reply', placeholder: `Your reply to ${p.author}`, value: a.text || '' });
+    const ping = el('input', { type: 'checkbox', checked: true });
+    return el('div', { class: 'box ifrm' }, el('div', { class: 'label', text: 'Reply in the thread' }), ta,
+      el('label', { class: 'inline' }, ping, el('span', { text: `Ping ${p.author}` })),
+      el('div', { class: 'row' }, button('Post it', (e) => {
+        if (!ta.value.trim()) return toast('Write the reply first.', 'err');
+        return ideaCall(e.currentTarget, 'reply', { text: ta.value.trim(), ping: ping.checked }, 'Posted in the thread.');
+      }, 'primary'), cancel),
+      el('p', { class: 'hint', text: 'The bot posts it in the post\'s thread on Discord. Nothing else changes.' }));
+  },
+  mark(p, a, cancel) {
+    const st = ideaDesk(p).status;
+    const tag = { planned: 'Planned', told: 'Done', declined: 'Not planned' }[st];
+    const dc = discordOpts(p, tag, { planned: IPLAN_TEXT, told: '', declined: (ideaDesk(p).declined || {}).text || INOPE_TEXT }[st]);
+    return el('div', { class: 'box ifrm' }, el('div', { class: 'label', text: `Tell Discord it's ${tag}` }), dc.node,
+      el('div', { class: 'row' }, button('Do it', (e) => ideaCall(e.currentTarget, 'mark', dc.values(), 'Discord is told.'), 'primary'), cancel));
+  },
+  remove(p, a, cancel) {
+    return el('div', { class: 'confirm' }, el('p', { text: 'Remove this one? A card made from it keeps its words.' }),
+      el('div', { class: 'row' }, button('Remove', (e) => busy(e.currentTarget, 'Removing…', async () => {
+        await api(`/api/idea/${p.id}/remove`, {});
+        toast(`Removed: ${p.title}`);
+        await loadIdeas(false);
+        goHash('ideas');
+      }), 'danger'), cancel));
+  },
+};
+
+function showIdeaForm(kind, arg, again) {
+  const slot = $('#iform'), p = I.post;
+  if (!slot || !p || !IFORMS[kind]) return;
+  I.form = kind;
+  I.formArg = arg || null;
+  const cancel = button('Cancel', () => { I.form = null; I.formArg = null; slot.replaceChildren(); }, 'ghost');
+  const f = IFORMS[kind](p, arg || {}, cancel);
+  slot.replaceChildren(f);
+  if (!again) {
+    f.scrollIntoView({ block: 'nearest' });
+    const first = f.querySelector('input[type=text], input[type=search], textarea');
+    if (first && !isPhone()) first.focus();
+  }
+}
+
+async function ideaCall(btn, action, body, okText) {
+  const p = I.post;
+  if (!p) return;
+  return busy(btn, 'Saving…', async () => {
+    const j = await api(`/api/idea/${p.id}/${action}`, body || {});
+    I.form = null;
+    I.formArg = null;
+    const dc = j.discord || {};
+    const told = dc.tagged || dc.message ? ' Discord is told.' : '';
+    if (dc.error) toast(`Saved on the desk, but Discord said: ${dc.error}`, 'err');
+    if (!afterSend(j, 'On the board') && !dc.error && okText) toast(okText + told, 'good');
+    await Promise.all([loadRoad(true).catch(() => false), loadIdeas(false)]);
+    if (I.open === p.id) await openIdea(p.id, true);
+  });
+}
+
+function ideaSend(p, btn) {
+  return busy(btn, 'Saving the thread…', async () => {
+    const j = await api(`/api/idea/${p.id}/send`, {});
+    I.progress = await api('/api/ideas/progress');
+    I.sig = JSON.stringify(I.progress);
+    renderIdeas();
+    refreshIdeaStatus(true);
+    if (!afterSend(j, 'Sent')) {
+      $('#iout').replaceChildren(promptBox('Sent to Claude', j));
+      toast(j.opened ? 'Opened in VS Code: press Enter in the new Claude tab.' : 'Copy the prompt into Claude Code.');
+    }
+  });
+}
+
+function ideaSendInbox(btn) {
+  const most = (I.data && I.data.most) || 30;
+  const inbox = I.posts.filter((p) => ideaBucket(p) === 'inbox');
+  const fresh = ideaFresh();
+  const ids = (fresh.length ? fresh : inbox).sort(byVotes).slice(0, most).map((p) => p.id);
+  if (!ids.length) return;
+  return busy(btn, `Saving ${ids.length} thread${ids.length > 1 ? 's' : ''}…`, async () => {
+    const j = await api('/api/ideas/send', { ids });
+    I.progress = await api('/api/ideas/progress');
+    I.sig = JSON.stringify(I.progress);
+    renderIdeas();
+    if (!afterSend(j, `${j.count} sent`)) toast(j.opened ? 'Opened in VS Code: press Enter in the new Claude tab.' : 'Copy the prompt into Claude Code.');
+  });
+}
+
+function renderIdeaAdd() {
+  const where = (I.data && I.data.where) || ['Nexus', 'Discord', 'Steam', 'YouTube', 'Reddit', 'In person', 'Other'];
+  const title = el('input', { type: 'text', maxlength: 120, placeholder: 'A short name: boss rush mode, a Jill skin…', 'aria-label': 'A short name' });
+  const who = el('input', { type: 'text', maxlength: 80, placeholder: 'Who said it (a name, or leave it empty)', 'aria-label': 'Who said it' });
+  const from = el('select', { 'aria-label': 'Where' }, where.map((w) => el('option', { value: w, text: w })));
+  const link = el('input', { type: 'text', placeholder: 'https://… (the comment or post, optional)', 'aria-label': 'Link' });
+  const text = el('textarea', { rows: 5, placeholder: 'What they asked for, in their words', 'aria-label': 'What they asked' });
+  fill($('#idetail'), el('div', { class: 'ifrm iover' },
+    el('h2', { text: 'Add a suggestion' }),
+    el('p', { class: 'hint', text: 'One heard somewhere else: a Nexus comment, a DM, a video. It goes in the inbox like the Discord ones (no votes, no thread to answer in).' }),
+    el('label', { class: 'field' }, el('span', { text: 'Name' }), title),
+    el('div', { class: 'row' }, el('label', { class: 'field', style: 'flex:1 1 220px;margin:0' }, el('span', { text: 'Who' }), who), el('label', { class: 'field', style: 'margin:0' }, el('span', { text: 'Where' }), from)),
+    el('label', { class: 'field' }, el('span', { text: 'Link' }), link),
+    el('label', { class: 'field' }, el('span', { text: 'Their words' }), text),
+    el('div', { class: 'row' }, button('Add it', (e) => busy(e.currentTarget, 'Adding…', async () => {
+      if (!title.value.trim()) throw new Error('A short name is needed.');
+      const j = await api('/api/ideas/add', { title: title.value.trim(), who: who.value.trim(), where: from.value, link: link.value.trim(), text: text.value });
+      await loadIdeas(false);
+      goIdea(j.id);
+    }), 'primary'), button('Cancel', () => goHash('ideas'), 'ghost'))));
+  if (!isPhone()) title.focus();
+}
+
+// A roadmap card made from suggestions shows them, with where each one stands.
+function suggestionsSec(it) {
+  const ids = it.suggestions || [];
+  if (!ids.length) return null;
+  const rows = ids.map((id) => {
+    const p = I.posts.find((x) => x.id === id);
+    return el('li', {}, el('a', { href: '#ideas/' + id, text: p ? p.title : id }),
+      p ? el('span', { class: 'hint', text: ` · ${p.author} · ${p.kind === 'discord' ? `${p.votes} 👍` : p.where} · ${IBUCKET[ideaBucket(p)]}` }) : null);
+  });
+  const waiting = ids.some((id) => { const p = I.posts.find((x) => x.id === id); return p && ideaBucket(p) === 'tell'; });
+  return el('section', { class: 'dsec' }, el('h3', { text: ids.length > 1 ? `From ${ids.length} players' suggestions` : "From a player's suggestion" }),
+    el('ul', { class: 'isugg' }, rows),
+    waiting ? el('p', { class: 'hint', text: 'Finished: tell them from the Suggestions tab (To tell).' }) : null);
+}
+
+$('#isort').value = I.sort;
+$('#isort').addEventListener('change', (e) => { I.sort = e.target.value; try { localStorage.setItem('rm.isort', I.sort); } catch { /* per browser only */ } renderIdeas(); });
+$('#isearch').addEventListener('input', (e) => { I.q = e.target.value; renderIdeaList(); });
+$('#iclaude').addEventListener('click', (e) => ideaSendInbox(e.currentTarget));
+$('#iadd').addEventListener('click', () => goHash('ideas/new'));
+for (const b of document.querySelectorAll('[data-if]')) b.addEventListener('click', () => setIdeaFilter(b.dataset.if));
+
 // ------------------------------------------------------------------------------------------------ the phone layout
 // 820 px wide or less, or a phone on its side (the CSS's @media): one pane at a time. A report, a page, a chat or a card opens full screen,
 // with Back in the header (and the phone's own Back) to the list; the sections are tabs at the bottom.
 const PHONE = matchMedia('(max-width: 820px), (max-height: 520px) and (pointer: coarse)');  // the CSS's phone @media
 const isPhone = () => PHONE.matches;
 const M = { prev: null, cur: null, scroll: {} };
-const PANE = { bugs: '#list', guides: '#doclist', walkthroughs: '#doclist', chats: '#chatlist', testers: '#tbody', season: '#sbody' };
+const PANE = { bugs: '#list', guides: '#doclist', walkthroughs: '#doclist', chats: '#chatlist', testers: '#tbody', season: '#sbody', ideas: '#ilist' };
 try { R.mstage = localStorage.getItem('rm.mstage') || null; } catch { /* per browser only */ }
 
 function showPost(id) {
@@ -5056,7 +5734,8 @@ function syncPhone() {
   const detail = sec === 'bugs' ? S.view === 'post' && !!S.current
     : sec === 'guides' || sec === 'walkthroughs' ? !!D.path
       : sec === 'chats' ? !!C.open
-        : sec === 'roadmap' ? !$('#drawer').hidden : false;
+        : sec === 'ideas' ? !!I.open
+          : sec === 'roadmap' ? !$('#drawer').hidden : false;
   const body = document.body;
   const pane = PANE[sec] && $(PANE[sec]);
   const was = body.classList.contains('m-detail') && body.dataset.sec === sec;
@@ -5066,7 +5745,7 @@ function syncPhone() {
   body.dataset.sec = sec || '';
   if (pane && !detail && was && M.scroll[sec] != null) pane.scrollTop = M.scroll[sec];
   $('#mback').hidden = !detail;
-  $('#mbacklbl').textContent = { bugs: 'Bugs', roadmap: 'Roadmap', guides: 'Guides', walkthroughs: 'Walks', chats: 'Chats', testers: 'Testers', season: 'Season' }[sec] || 'Back';
+  $('#mbacklbl').textContent = { bugs: 'Bugs', roadmap: 'Roadmap', guides: 'Guides', walkthroughs: 'Walks', chats: 'Chats', testers: 'Testers', season: 'Season', ideas: 'Ideas' }[sec] || 'Back';
 }
 $('#mback').addEventListener('click', goList);
 PHONE.addEventListener('change', () => { syncPhone(); if (S.sec === 'roadmap') renderRoad(); });
@@ -5085,6 +5764,7 @@ function route() {
   if (h === 'chats' || h.startsWith('chats/')) return openChats(h.slice(6));
   if (h === 'testers' || h.startsWith('testers/')) return openTesters(h.slice(8));
   if (h === 'season') return openSeason();
+  if (h === 'ideas' || h.startsWith('ideas/')) return openIdeas(h.slice(6));
   if (h === 'ideas') { location.replace('#roadmap/plan'); return; }  // the old Ideas page is the Plan view's lanes now
   if (h === 'package') { location.replace('#roadmap/package'); return; }  // packages are made on the board now
   if (h === 'roadmap' || h.startsWith('roadmap/')) return openRoad(h.slice(8));
@@ -5103,7 +5783,7 @@ for (const b of document.querySelectorAll('[data-sec]')) {
   b.addEventListener('click', () => {
     const sec = b.dataset.sec;
     if (isPhone() && sec === S.sec && document.body.classList.contains('m-detail')) return goList();
-    const want = sec === 'roadmap' ? roadHash() : sec === 'chats' ? chatHash() : sec !== 'bugs' ? sec : S.view === 'post' && S.current ? S.current : 'bugs';
+    const want = sec === 'roadmap' ? roadHash() : sec === 'chats' ? chatHash() : sec === 'ideas' ? ideaHash() : sec !== 'bugs' ? sec : S.view === 'post' && S.current ? S.current : 'bugs';
     if (location.hash.slice(1) === want) route(); else location.hash = want;
   });
 }
@@ -5114,14 +5794,17 @@ pollRoad();
 loadChats();
 loadTesters(false);
 loadSeason(false);
+loadIdeas(false);
 setInterval(() => {
   if (document.hidden) return;
   poll();
   pollRoad();
   loadChats();
+  pollIdeas();
   if (S.sec === 'roadmap' && ['board', 'package'].includes(R.view)) ensurePlan();  // new commits: read again after 30 s
 }, 4000);
 setInterval(() => { if (!document.hidden && !S.busy) load(false); }, 120000);
+setInterval(() => { if (!document.hidden && !S.busy) loadIdeas(false); }, 120000);  // the desk reads the forum every 2 minutes at most
 setInterval(() => { if (!document.hidden) loadTesters(false); }, 60000);  // the desk reads the service once a minute at most
 setInterval(() => { if (!document.hidden && S.sec === 'season') loadSeason(false); }, 60000);  // the Season tab open: every minute
 setInterval(() => { if (!document.hidden && S.sec !== 'season') loadSeason(false); }, 600000);  // elsewhere: the badge, every 10 minutes

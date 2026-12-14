@@ -26,6 +26,7 @@ re5_nexus_api_key.txt
 # Testers' logs (others' files: tools/bugdesk saves Discord reports in user-logs/discord/) and the desk's own state
 /user-logs/
 /tools/bugdesk/bugdesk-state.*
+/tools/bugdesk/suggestions-state.*
 /tools/bugdesk/__pycache__/
 /tools/bugdesk/checks.local.*
 /tools/bugdesk/roadmap.lock
