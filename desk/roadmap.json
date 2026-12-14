@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-14T18:26:47+01:00",
+ "updated": "2026-12-14T19:03:46+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -11145,6 +11145,60 @@
     "url": "https://claude.ai/artifact/EZsYp2Zk1yEyTT1V12ffEC",
     "title": "Boss Arena"
    },
+   "waiting": ""
+  },
+  {
+   "id": "board-plates-run-the-player-column",
+   "title": "Board plates run the PLAYER column",
+   "ask": "the backgrounds for the player is too short and doesn't show steam or linked or anything, should be longer so it fit fine on the leaderboards",
+   "source": "the terminal, 2026-12-14",
+   "area": "menus",
+   "priority": "now",
+   "rank": 23,
+   "stage": "testing",
+   "created": "2026-12-14T19:03:40+01:00",
+   "updated": "2026-12-14T19:03:46+01:00",
+   "history": [
+    {
+     "at": "2026-12-14T19:03:40+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-14T19:03:46+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "A worn plate or banner now runs the whole PLAYER column on the leaderboards, with STEAM and YOU on it; a title under a short name no longer sits under the tags; the opened run's card and the SHOP's Y try-on match. Landed 232993d; test DLL 119B3105 installed on this PC (0.3.8e's 4FC55451 backed up). A second read caught the tags over a title (it was so before too) and a missing gap: both fixed.",
+     "commit": "232993d"
+    }
+   ],
+   "progress": "A worn plate or banner now runs the whole PLAYER column on the leaderboards, with STEAM and YOU on it; a title under a short name no longer sits under the tags; the opened run's card and the SHOP's Y try-on match. Landed 232993d; test DLL 119B3105 installed on this PC (0.3.8e's 4FC55451 backed up). A second read caught the tags over a title (it was so before too) and a missing gap: both fixed.",
+   "checks": [
+    {
+     "text": "SHOP > WARDROBE: wear a plate (a colour) and then a banner. LEADERBOARDS: each of your rows has it across the whole PLAYER column, the same length on every row, with STEAM (when linked) and YOU on it.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Wear a title too: on a short name the title sits under it and STEAM/YOU come after the title, not over it.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "A on your row (the run's card): the plate carries STEAM and YOU after the name.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "SHOP > WARDROBE, Y on a plate: the ON THE BOARDS row shows it the same way (STEAM if your Steam link is on, YOU).",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "232993d"
+   ],
    "waiting": ""
   }
  ],
