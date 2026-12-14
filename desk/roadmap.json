@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-14T20:02:32+01:00",
+ "updated": "2026-12-14T20:14:06+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -10438,7 +10438,7 @@
    "rank": 58,
    "stage": "testing",
    "created": "2026-12-14T14:12:53+01:00",
-   "updated": "2026-12-14T20:02:32+01:00",
+   "updated": "2026-12-14T20:14:06+01:00",
    "history": [
     {
      "at": "2026-12-14T14:12:53+01:00",
@@ -10484,9 +10484,16 @@
      "stage": "testing",
      "text": "The playtest's fixes landed (8474ac9): the stream on V and LB+B (1 and A were the game's), A/RB/R3/L3 without LB reach the game at once, the spin three turns (7 s), no hit flash",
      "commit": "8474ac9"
+    },
+    {
+     "at": "2026-12-14T20:14:06+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Second fix landed (4c4f8e6): a move's end reloads her gun from the rounds in her inventory, not for free; test DLL 62CB9177 on both PCs",
+     "commit": "4c4f8e6"
     }
    ],
-   "progress": "The playtest's fixes landed (8474ac9): the stream on V and LB+B (1 and A were the game's), A/RB/R3/L3 without LB reach the game at once, the spin three turns (7 s), no hit flash",
+   "progress": "Second fix landed (4c4f8e6): a move's end reloads her gun from the rounds in her inventory, not for free; test DLL 62CB9177 on both PCs",
    "workshop": {
     "url": "https://claude.ai/artifact/UYbhQs8FavwbayRzqR352N",
     "title": "Twin Fury rebuilt"
@@ -10542,11 +10549,17 @@
      "text": "Her own gun is out of sight during a move and back full after; the first arena's card names B / V for the stream",
      "result": "",
      "note": ""
+    },
+    {
+     "text": "After a move her gun is reloaded and the inventory's rounds for it drop by as many; with none carried it stays as it was; log 'twin fury: its end: reloads ... from the inventory'",
+     "result": "",
+     "note": ""
     }
    ],
    "commits": [
     "aa1a7d9",
-    "8474ac9"
+    "8474ac9",
+    "4c4f8e6"
    ],
    "version": "0.3.8e"
   },
