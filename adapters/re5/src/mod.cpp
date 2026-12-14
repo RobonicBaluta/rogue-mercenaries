@@ -91,6 +91,7 @@
 #include "round_bet.h"
 #include "weapons_rule.h"
 #include "bag_reload.h"
+#include "twin_boss.h"
 #include "signal_flare.h"
 #include "organize_rows.h"
 #include "hud_names.h"
@@ -20730,6 +20731,10 @@ struct SpecialMove {
     bool twinWanted = false;  // ... they come once the hold runs (or it fires without it)
     double nextTwinShot = 0.0;
     int twinShots = 0;
+    int bossDealt = 0;  // Twin Fury: what this use's bullets took from the boss (twin_boss.h: its share), its hits
+    int bossHits = 0;
+    float turned = 0.0f;  // ... radians the stick turned her
+    std::string from;     // ... the action she was in at the press (the slide's trace, 2026-12-14)
     // Twin Fury rebuilt (2026-12-14): the button it is on (its ring acts), each gun's last stream direction (a turning stream
     // hits what it swept), each enemy's last reel, the turn's and the shake's clocks, the borrowed move played again
     // after a grab, the shots logged this use, her own guns put away for it.
@@ -21025,6 +21030,17 @@ void EndSpecialMove(const char* why) {
             g_move.move.c_str(), why, g_move.pulses, g_move.hits,
             g_move.staggered.empty() ? "" : (", " + std::to_string(g_move.staggered.size()) + " staggered").c_str(),
             g_move.twinGuns ? (", " + std::to_string(g_move.twinShots) + " twin gun shots").c_str() : "");
+    if (rm::IsTwinFuryKind(g_move.kind)) {
+        static int told = 0;
+        if (told++ < 40) {
+            RM_LOGI("special: %s from %s: the stick turned her %.0f degrees", g_move.kind.c_str(), g_move.from.c_str(),
+                    g_move.turned * 57.2958f);
+        }
+    }
+    if (g_move.bossHits > 0) {
+        RM_LOGI("special: %s's bullets on the boss: %d hits, %d damage (its share %.0f%% of its health)", g_move.kind.c_str(),
+                g_move.bossHits, g_move.bossDealt, twinboss::ShareOf(g_move.kind) * 100.0);
+    }
     if (g_move.twinGuns) DisarmTwinGuns("Twin Fury is over");
     // Josh's Backup without Sheva is covering fire for the arena (online always): his skill (Maximum Straight) pauses it and
     // it fires again once the punch is over. The arena's end, a transformation or no player end it.
@@ -24597,6 +24613,8 @@ bool HeadAction(const std::string& action) {
 }
 
 constexpr float kTwinShotWidth = 45.0f;  // 0.45 m either side of the line
+constexpr float kTwinBigWidth = 70.0f;   // a big one's joints (the boss's): 0.7 m either side
+constexpr float kTwinBigHeight = 180.0f; // ... within 1.8 m above or below the shot's height
 constexpr float kTwinSweptMost = 1.05f;  // radians: a wider turn between two shots of a gun is a new aim, not a sweep
 constexpr double kTwinReelEvery = 0.35;  // a reel started on one enemy at most this often
 struct TwinShotResult {
@@ -24616,41 +24634,79 @@ struct TwinShotResult {
 TwinShotResult TwinShotHit(const float muzzle[3], const float dir[3], const float* last, int damage, double now) {
     TwinShotResult r;
     float best = kSmgRange;
+    float target[3] = {};  // where it is hit (its position, or a big one's joint), at the muzzle's height
     const float sweptCos = std::cos(kTwinSweptMost);
-    for (const auto& [enemy, d] : EnemiesNear(muzzle, kSmgRange, 0)) {
-        (void)d;
-        const auto hp = engine::ReadHp(enemy);
-        if (!hp || hp->hp <= 0) continue;
-        float p[3];
-        UnitPosition(enemy, p);
-        if (p[1] > muzzle[1] + 100.0f || p[1] < muzzle[1] - 300.0f) continue;  // another floor
+    // One point of an enemy (`width` either side of the line): its distance when the shot reaches it, else -1.
+    const auto reaches = [&](const float p[3], float width, bool& swept) -> float {
+        swept = false;
         const float vx = p[0] - muzzle[0], vz = p[2] - muzzle[2];
         const float dist = std::sqrt(vx * vx + vz * vz);
-        if (dist >= best) continue;
         const float t = vx * dir[0] + vz * dir[2];  // along the line (dir is level and unit length)
-        bool hit = t > 0.0f && std::fabs(vx * dir[2] - vz * dir[0]) <= kTwinShotWidth;
-        bool swept = false;
-        if (!hit && last != nullptr && dist > 1.0f && t > 0.0f && vx * last[0] + vz * last[2] > 0.0f &&
-            last[0] * dir[0] + last[2] * dir[2] > sweptCos) {
+        if (t <= 0.0f) return -1.0f;
+        if (std::fabs(vx * dir[2] - vz * dir[0]) <= width) return dist;
+        if (last != nullptr && dist > 1.0f && vx * last[0] + vz * last[2] > 0.0f && last[0] * dir[0] + last[2] * dir[2] > sweptCos) {
             // On the turn's side of the last line and on the way back from this one: between them.
             const float turn = last[0] * dir[2] - last[2] * dir[0];
             const float fromLast = last[0] * vz - last[2] * vx;
             const float toNow = vx * dir[2] - vz * dir[0];
             swept = (turn > 0.0f && fromLast >= 0.0f && toNow >= 0.0f) || (turn < 0.0f && fromLast <= 0.0f && toNow <= 0.0f);
-            hit = swept;
+            if (swept) return dist;
         }
-        if (!hit) continue;
+        return -1.0f;
+    };
+    // The enemies EnemiesNear lists (never the boss), and the boss: a big one (the boss, kBigEnemyHp or more) by its first
+    // kBigBones joints too, at about the shot's height, a wider line (its origin can be metres off its body: the flamethrower's
+    // rule, "U-8 takes no flamethrower damage").
+    std::vector<std::uintptr_t> candidates;
+    for (const auto& [enemy, d] : EnemiesNear(muzzle, kSmgRange + 1000.0f, 0)) candidates.push_back(enemy);
+    const std::uintptr_t boss = g->boss.unit;
+    if (boss && !g->boss.dead && !BossIsDown(boss)) candidates.push_back(boss);
+    for (const std::uintptr_t enemy : candidates) {
+        const auto hp = engine::ReadHp(enemy);
+        if (!hp || hp->hp <= 0) continue;
+        const bool big = enemy == boss || hp->max >= kBigEnemyHp;
+        float p[3];
+        UnitPosition(enemy, p);
+        bool swept = false;
+        float dist = -1.0f;
+        if (p[1] <= muzzle[1] + 100.0f && p[1] >= muzzle[1] - 300.0f) dist = reaches(p, big ? kTwinBigWidth : kTwinShotWidth, swept);  // its floor
+        float at[3] = {p[0], muzzle[1], p[2]};
+        for (int bone = 0; big && bone < kBigBones; ++bone) {
+            float b[3];
+            if (!engine::JointPosition(enemy, bone, b) || std::fabs(b[1] - muzzle[1]) > kTwinBigHeight) continue;
+            bool bs = false;
+            const float bd = reaches(b, kTwinBigWidth, bs);
+            if (bd < 0.0f || (dist >= 0.0f && bd >= dist)) continue;
+            dist = bd;
+            swept = bs;
+            at[0] = b[0];
+            at[2] = b[2];
+        }
+        if (dist < 0.0f || dist >= best) continue;
         best = dist;
         r.enemy = enemy;
         r.swept = swept;
+        for (int k = 0; k < 3; ++k) target[k] = at[k];
     }
     if (!r.enemy) return r;
-    float p[3];
-    UnitPosition(r.enemy, p);
-    const float to[3] = {p[0], muzzle[1], p[2]};
-    if (const auto cast = engine::CastSegment(muzzle, to); cast && cast->Blocked()) {
+    if (const auto cast = engine::CastSegment(muzzle, target); cast && cast->Blocked()) {
         r.wall = true;
         r.enemy = 0;
+        return r;
+    }
+    if (r.enemy == boss) {
+        // Its share of this use (twin_boss.h); U-8 its body's tuning (BossFlameDamage's). No reaction of the mod's: its own.
+        const auto hp = engine::ReadHp(boss);
+        const rm::MapDef* map = CurrentMap();
+        int dmg = damage;
+        if (map && map->boss && map->boss->unit_class == "uEm82") dmg = static_cast<int>(std::lround(dmg * map->boss->Tuning("body_damage", 1.0)));
+        dmg = twinboss::BulletDamage(dmg, g_move.bossDealt, hp ? hp->max : 0, twinboss::ShareOf(g_move.kind));
+        ++g_move.bossHits;
+        if (dmg <= 0) return r;  // its share taken: the bullet stops on it
+        r.killed = hp && dmg >= hp->hp;
+        const std::string result = StrikeEnemy(boss, dmg, -1, now);
+        if (result == "missed") r.enemy = 0;
+        else g_move.bossDealt += dmg;
         return r;
     }
     const auto hp = engine::ReadHp(r.enemy);
@@ -27034,6 +27090,9 @@ struct TwinMove {
     std::vector<float> frames;
     bool turns = false;     // the spin turns her on its own: the stick does not steer it
     float cone = kSmgCone;  // its cone without the guns (online)
+    // The slide goes straight where she faced as it began (the user, 2026-12-14: "the slide is funky when running or
+    // reloading": run into it, the stick still held turned her on her back as she slid); the sweep and the stream turn.
+    bool steers = true;
     [[nodiscard]] double Seconds() const {
         double seconds = 0.0;
         for (std::size_t i = 0; i < steps.size() && i < frames.size(); ++i) {
@@ -27049,7 +27108,7 @@ const std::vector<TwinMove>& TwinMoves() {
           {0x0E, 3.6f, nullptr, -1, 0, 0.0f, -1, -1, 0.8f}},
          {{0.0f, 0.8f}, {0.0f, 0.8f}, {0.0f, 0.8f}}, {631.0f, 631.0f, 631.0f}, true, -1.0f},
         {"dual_smg", {{0x0D, 2.0f}}, {{0.02f, 1.0f}}, {241.0f}},
-        {"smg_slide", {{0x35, 1.8f}}, {{0.12f, 0.62f}}, {156.0f}},
+        {"smg_slide", {{0x35, 1.8f}}, {{0.12f, 0.62f}}, {156.0f}, false, kSmgCone, false},
         {"smg_stream", {{0x23, 2.0f}, {0x23, 2.0f}, {0x23, 2.0f}, {0x23, 2.0f}},
          {{0.0f, 1.0f}, {0.0f, 1.0f}, {0.0f, 1.0f}, {0.0f, 1.0f}}, {61.0f, 61.0f, 61.0f, 61.0f}},
     };
@@ -30149,19 +30208,22 @@ void SteerTwinFury(double now, std::uintptr_t local, const TwinMove* tm) {
         }
         return;
     }
+    if (tm != nullptr && !tm->steers) return;
     float wx = 0.0f, wz = 0.0f;
     if (!TwinStickWorld(wx, wz)) return;
     const float d = wrap(std::atan2(wx, wz) - yaw);
     if (std::fabs(d) < 0.01f) return;
     const float most = kTwinTurnRate * static_cast<float>(dt);
-    engine::TurnTo(local, wrap(yaw + std::clamp(d, -most, most)), 0);
+    const float step = std::clamp(d, -most, most);
+    engine::TurnTo(local, wrap(yaw + step), 0);
+    g_move.turned += std::fabs(step);
 }
 
 // One of her four moves (rm::IsTwinFuryKind; the Twin Fury rebuilt workshop, desk jill-ability, 2026-12-14). Offline the boss
 // Jill's move (TwinMoves) with her two SMGs firing from their barrels in its firing shares (FireTwinGunsOnce, TwinShotHit);
 // without it (uEm84 not loaded, the hold refused) the guns fire for its seconds as they point. Online (the workshop's "Offline
 // first, online next") today's cone, the spin's all around. Unstoppable while it plays (the core's no_reaction_until: her
-// hits hurt without a reaction, every grab broken), the stick turns her (not in the spin), the pause holds it
+// hits hurt without a reaction, every grab broken), the stick turns her (not in the spin or the slide), the pause holds it
 // (HoldSpecialsThroughPause), her own gun is out of sight for it and full after (EndSpecialMove).
 void StartTwinFury(double now, const rm::SkinSpecial& sp, std::uintptr_t local, int slot, const char* source) {
     rm::RunController& run = SpecialsRun();
@@ -30185,15 +30247,17 @@ void StartTwinFury(double now, const rm::SkinSpecial& sp, std::uintptr_t local, 
     g_move.damage = static_cast<int>(sp.power > 0.0 ? sp.power : 60.0);
     g_move.seconds = seconds;
     g_move.nextPulse = now;
+    g_move.from = engine::CurrentActionName(local);
     g_move.borrowed = !SpecialsOnline() && StartBossMove(local, sp.kind, now);  // online the cone (StartDashMove's note)
     // Its deadline: the motion's own length (a move played again after a grab included), its content's longest at least.
     g_move.until = now + (g_move.borrowed ? std::max(seconds + 0.6, sp.duration_seconds) : seconds);
     g_move.twinWanted = g_twinGunsInSpecial && !SpecialsOnline();  // online the cone fires (M11b B6)
     g->notice = Upper(Plain(sp.name));
     g->noticeUntil = now + 1.5;
-    RM_LOGI("special: %s (button %d) at %.0f %.0f %.0f facing %.2f %.2f: %.1f s, %d a bullet, %s [%s]", sp.kind.c_str(), slot,
+    RM_LOGI("special: %s (button %d) at %.0f %.0f %.0f facing %.2f %.2f: %.1f s, %d a bullet, %s [%s] from %s", sp.kind.c_str(), slot,
             g_move.origin[0], g_move.origin[1], g_move.origin[2], g_move.dirX, g_move.dirZ, seconds, g_move.damage,
-            g_move.borrowed ? "the boss Jill's move" : SpecialsOnline() ? "online: the cone" : "without the boss move (see its line)", source);
+            g_move.borrowed ? "the boss Jill's move" : SpecialsOnline() ? "online: the cone" : "without the boss move (see its line)", source,
+            g_move.from.c_str());
 }
 
 void StepTwinFury(double now, std::uintptr_t local) {
