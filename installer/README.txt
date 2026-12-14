@@ -1148,6 +1148,17 @@ ONLINE LEADERBOARDS
       the game's memory for loaded files really grows to 360 MB (it stayed 210 MB):
       Midnight Wesker with the Uroboros Virus no longer closes the game as Drilling
       Facilities or Last Platform loads, and a run saved there carries on.
+    - New in 0.3.9: Battle Suit Jill's Twin Fury after its first playtest. The Stream
+      moved to V and LB+B: 1 to 4 are your inventory slots again, and A taps (reload,
+      the quick turn) are the game's at once, as are a move's other buttons pressed
+      without LB. The Spin turns three times (about 7 s), the mod's flash where her
+      bullets land is gone (the shake stays; HIT SHAKE turns it off), and a move's end
+      reloads her gun from the rounds you carry, as the game's reload does (it filled
+      the magazine for free).
+    - New in 0.3.9: a plate or banner you wear runs the whole PLAYER column on the
+      LEADERBOARDS, the same length on every row, with STEAM (when linked) and YOU on
+      it; a title under a short name keeps clear of them. A run's card and the
+      WARDROBE's ON THE BOARDS preview show it the same way.
     - New in 0.3.6b: Ammo Belt really makes every ammo stack half again as high: handgun
       75, machine gun 225, shotgun and rifle 45, magnum and grenade rounds 18. It aimed
       below the game's own stacks and changed nothing; the other perks and skins that

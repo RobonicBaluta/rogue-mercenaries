@@ -549,8 +549,9 @@ own keys), `"special_pad": ["LB", "RB"]`, `"special2_pad": ["LB", "RS"]` and `"s
 together: A, B, X, Y, LB, RB, BACK, START, LS, RS; XInput pads and, through the names in the game's own `config.ini`
 `[JOYPAD]`, DirectInput pads, where LT and RT work too), and for his Uroboros attacks `"form_keys": [2, 3, 4, 5]` and
 `"form_pads": [["LB", "A"], ["LB", "X"], ["LB", "B"], ["LB", "Y"]]`. Battle Suit Jill's Twin Fury (since 0.3.8e)
-has four moves: the third and fourth specials are C or LB with L3 and 1 or LB with A; its bullets leave the
-barrels of her two SMGs (online the moves hit as a cone). Its kills count as yours.
+has four moves: the third special is C or LB with L3, the fourth V or LB with B (`"special4_key_scancode": 47`,
+`"special4_pad": ["LB", "B"]`); its bullets leave the barrels of her two SMGs (online the moves hit as a cone), and
+a move's end reloads her gun from the rounds she carries. Its kills count as yours.
 
 **Weapons.** Switching guns during an arena shows a card at the bottom right for a few seconds: the gun, its rarity
 and level, its damage factor, what its level adds, and its traits.
