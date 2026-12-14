@@ -673,10 +673,11 @@ void DrawHudModules(const PanelReading& s, double now) {
 
     // ---- the score line: score, the last kill's points, the chain and the clean streak ----
     auto& stats = g_panel.seats[static_cast<std::size_t>(s.owner)];
-    if (now - stats.lastKillAt > kChainSeconds) stats.chain = 0;
+    const double chainSeconds = PanelChainSeconds(s.owner);  // Lazy Killer's 6 s
+    if (now - stats.lastKillAt > chainSeconds) stats.chain = 0;
     const int chain = own.offense ? own.offense->chain : s.scoreChain;
     const float chainLeft = own.offense ? static_cast<float>(own.offense->chainLeftMs / (1000.0 * kChainSeconds))
-                                        : static_cast<float>(std::clamp(1.0 - (now - stats.lastKillAt) / kChainSeconds, 0.0, 1.0));
+                                        : static_cast<float>(std::clamp(1.0 - (now - stats.lastKillAt) / chainSeconds, 0.0, 1.0));
     const std::string score = rm::score::FormatPoints(s.score);
     char chainText[32], cleanText[32];
     std::snprintf(chainText, sizeof(chainText), "CHAIN x%d", chain);

@@ -124,6 +124,11 @@ bool PerkWorksOnline(const PerkDef& perk) {
             case EffectKind::ItemOnKill:         // items mid-arena reach no player online
             case EffectKind::ItemOnArenaClear:
             case EffectKind::ItemOnRunStart:
+            // MrPatriot's Lazy Killer and The Merchant (2026-12-14): solo and split screen for now. Online each PC draws its
+            // own chain bar at 3.5 s (online_combat_stats.h, the heartbeat's chainLeftMs) and a guest's ORGANIZE prices its
+            // items on its own PC at the half (online_intermission_inventory.inc).
+            case EffectKind::ChainSeconds:
+            case EffectKind::SaleFraction:
                 return false;
             default:
                 break;

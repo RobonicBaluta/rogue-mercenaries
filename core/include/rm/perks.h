@@ -47,12 +47,18 @@ enum class EffectKind {
     // Wesker's Approval (Wesker's Test, the Next Improvements workshop, 2026-12-10: "a melee kill reloads the gun in your hands"):
     // a melee kill fills the magazine of the gun in hand (KillOutcome::refill_fraction 1; free, not from the bag).
     ReloadOnMeleeKill,
+    // MrPatriot's perks (Discord #suggestions; the Perk ideas workshop, 2026-12-14), run-only finds at the "?" stops:
+    ChainSeconds,  // Lazy Killer: a kill keeps the score chain going `value` seconds (the longest held; else the economy's)
+    SaleFraction,  // The Merchant: selling pays `value` of an item's price (the most held; else the half every sale pays)
 };
 std::string_view EffectKindName(EffectKind k);
 std::optional<EffectKind> ParseEffectKind(std::string_view name);
 
 /// Activation condition for damage multipliers (perks.json "condition.type").
-enum class ConditionKind { Always, TargetHpBelow, KillStreak, PlayerHpBelow, AfterMelee, WeaponCategory };
+/// target_class: the enemy hit is of one of the condition's "classes" (Dog Whisperer: the dogs, Bui Kichwa, Kipepeo);
+/// target_boss: it is the arena's boss or champion (Unionized). Both multiply (x(1 + value), OutgoingBreakdown::target_mult),
+/// and count for the player's thrown grenades and the flamethrower too.
+enum class ConditionKind { Always, TargetHpBelow, KillStreak, PlayerHpBelow, AfterMelee, WeaponCategory, TargetClass, TargetBoss };
 std::string_view ConditionKindName(ConditionKind k);
 std::optional<ConditionKind> ParseConditionKind(std::string_view name);
 
@@ -68,6 +74,7 @@ std::optional<ConditionKind> ParseConditionKind(std::string_view name);
 ///   cheat_death           per_arena, leave_hp_fraction
 ///   item_on_kill          game_item, amount, every_kills (default 1), chance
 ///   item_on_arena_clear   game_item, amount
+///   chain_seconds         value (seconds); sale_fraction value (a share of the price, 0.75)
 /// Damage "value" is an additive fraction: 0.15 = +15 %, -0.10 = -10 %.
 struct EffectParams {
     double game_item = -1.0;   // adapter item id (RE5: (category << 8) | index)
@@ -98,6 +105,8 @@ struct EffectDef {
     bool melee_only = false;  // supplies_on_kill, item_on_kill: melee kills only (needs melee_detect)
     /// condition weapon_category: the gun category it applies to ("handgun", "shotgun", ...; perks.json "weapon_category").
     std::string weapon_category;
+    /// condition target_class: the enemy classes it applies to (the game's names, "uEm30"; perks.json condition "classes").
+    std::vector<std::string> target_classes;
 
     /// Parameters at the given stack count (stacks < 1 is treated as 1).
     [[nodiscard]] EffectParams AtStacks(int stacks) const;

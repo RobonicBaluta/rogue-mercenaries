@@ -218,7 +218,17 @@ struct HitContext {
     // Sheva's Scout's Mark (2026-12-10): the target is marked, so the hit is a critical.
     bool target_marked = false;
     std::optional<int> magazine_left;
+    // The enemy's class (the game's name, "uEm30"; empty when unknown), for a perk that names classes (Dog Whisperer).
+    std::string target_class;
+    // A boss for a perk's condition (Unionized) only: online the host's boss or champion, and the flamethrower's stream on
+    // the arena's boss. The rest of the boss rules (target_is_boss: thick hides, the health cap, executes, elements) are not
+    // wired on those hits and stay as they were.
+    bool target_is_boss_for_perks = false;
 };
+
+/// Dog Whisperer's and Unionized's conditions (ConditionKind::TargetClass, TargetBoss): whether `ef` counts on an enemy
+/// of `target_class` (the arena's boss or champion when `target_is_boss`). False for any other condition.
+[[nodiscard]] bool TargetConditionHolds(const EffectDef& ef, std::string_view target_class, bool target_is_boss);
 
 /// Telemetry breakdown: final = clamp(raw, outgoing_min, outgoing_max) where
 /// raw = route_mult * max(0, 1 + perk_bonus + kill_streak_bonus + build_bonus) * weapon_base_mult
@@ -238,6 +248,7 @@ struct OutgoingBreakdown {
     double clamped = 1.0;
     std::string weapon_instance_id;  // empty when no instance applied
     double status_mult = 1.0;        // the target's statuses (frozen, poisoned): times raw
+    double target_mult = 1.0;        // perks on the target's kind (Dog Whisperer's beasts, Unionized's bosses): times raw
 };
 
 struct OutgoingResult {
@@ -1023,6 +1034,16 @@ public:
     [[nodiscard]] double PerkEffectSum(EffectKind kind, double EffectParams::* field) const;
     /// Whether the active seat holds a perk with an effect of `kind` (InfiniteAmmo, NoCrits ...).
     [[nodiscard]] bool HasPerkEffect(EffectKind kind) const;
+    /// Lazy Killer (EffectKind::ChainSeconds): how long a kill of `seat` (-1: the active one) keeps the score chain going,
+    /// the longest of its chain_seconds perks, else the economy's rating.score.chain_seconds.
+    [[nodiscard]] double ChainSeconds(int seat = -1) const;
+    /// The Merchant (EffectKind::SaleFraction): the share of an item's price selling pays the active seat, the most of its
+    /// sale_fraction perks, else 0.5 (half, every sale's).
+    [[nodiscard]] double SaleShare() const;
+    /// The player's thrown grenades (they never come through ComputeOutgoingMultiplier): the damage multiplier of the
+    /// active seat's perks whose condition names the target (Dog Whisperer's classes, Unionized's bosses; each x(1 + value),
+    /// as OutgoingBreakdown::target_mult).
+    [[nodiscard]] double TargetDamageMult(std::string_view target_class, bool target_is_boss) const;
     /// A shot paid in Naira (a stop's curse, Empty Pockets): `amount` from the run's Naira; false when there is not enough.
     bool PayShot(std::int64_t amount);
 
@@ -1077,7 +1098,9 @@ public:
     // --- developer commands (debug menu / tests) -----------------------------------------
     /// Grants a perk to the active run under the normal rules (character, capabilities,
     /// unlocks, stacks, exclusions); curses are allowed. Emits perk_acquired with source "dev".
-    Status DevGrantPerk(std::string_view perk_id);
+    /// `run_only`: a run-only perk too, as a stop gives it (the game's tester grants: "grant <id>", adapter.json dev
+    /// grant_perks; the Perk ideas build, 2026-12-14, so a stop's perk can be tried without finding it).
+    Status DevGrantPerk(std::string_view perk_id, bool run_only = false);
     /// Adds a weapon instance under the normal slot rules (see weapons.h).
     Status DevGrantWeapon(WeaponInstance weapon);
     /// The run's gun of `base_id` at `level` (1 to economy upgrades max_level; the tester's screen and the
@@ -1126,7 +1149,7 @@ public:
     [[nodiscard]] std::vector<std::pair<Element, bool>> ElementsOf(std::string_view base_id) const;
     /// What selling `count` of `game_item` is worth in supplies: half its shop price (a gun of the
     /// run by its rarity, any other gun as a common one; an item by its catalog price per unit),
-    /// 0 for anything the shop does not price. The game's Organize screen pays this, never its gold.
+    /// 0 for anything the shop does not price; The Merchant's share instead of the half (SaleShare). The game's Organize screen pays this, never its gold.
     [[nodiscard]] std::int64_t SaleValue(std::int64_t game_item, std::int64_t count) const;
     /// A chest was opened in the arena (adapter: a time-bonus pickup). Only while an arena is
     /// active; rolls from the "loot" stream.
@@ -1347,7 +1370,7 @@ private:
     void ApplySkillEffects(const SkinSpecial& sp, double now, double power);
     TxResult DebitSupplies(const std::string& tx, std::int64_t amount, std::string_view reason);
     Status GrantPerk(std::string_view perk_id, std::string_view source, CursePolicy curses,
-                     bool ignore_unlock);
+                     bool ignore_unlock, bool allow_run_only = false);
     /// Queues an inventory item (loadouts.json equipment) for the adapter; needs the inventory capability.
     Status GrantItem(std::string_view equipment_id, int count, std::string_view source);
     Status PlaceWeaponItem(const WeaponInstance& weapon, std::string_view source);

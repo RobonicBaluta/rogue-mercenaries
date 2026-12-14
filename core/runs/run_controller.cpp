@@ -389,12 +389,13 @@ TxResult RunController::DebitSupplies(const std::string& seat_tx, std::int64_t a
 }
 
 Status RunController::GrantPerk(std::string_view perk_id, std::string_view source, CursePolicy curses,
-                                bool ignore_unlock) {
+                                bool ignore_unlock, bool allow_run_only) {
     const PerkDef* def = content_->FindPerk(perk_id);
     if (def == nullptr) return Status::Error(ErrorCode::UnknownId, "unknown perk '" + std::string(perk_id) + "'");
     PerkGateInput in = MakeGateInput(curses);
     in.ignore_unlock = ignore_unlock;
-    in.allow_run_only = source.rfind("stop", 0) == 0;  // a "?" stop's perk (its outcome or its pick)
+    // A "?" stop's perk (its outcome or its pick), or a tester's grant that asks for one (DevGrantPerk's run_only).
+    in.allow_run_only = allow_run_only || source.rfind("stop", 0) == 0;
     const PerkGate gate = CheckPerk(*def, in);
     if (gate != PerkGate::Eligible) {
         return Status::Error(ErrorCode::NotEligible,
@@ -2824,9 +2825,10 @@ KillOutcome RunController::OnEnemyKilled(const KillEvent& kill, std::vector<Heal
             if (big) ++a.big_kills;
             ++a.style_letter_kills[static_cast<std::size_t>(letter)];
             a.style_letter_points[static_cast<std::size_t>(letter)] += out.score_gained;
-            a.chain = kill.now - a.last_kill_time <= points_rules.chain_seconds ? a.chain + 1 : 1;
+            a.chain = kill.now - a.last_kill_time <= a.ChainWindow(points_rules.chain_seconds) ? a.chain + 1 : 1;
             a.best_chain = std::max(a.best_chain, a.chain);
             a.last_kill_time = kill.now;
+            a.chain_window = ChainSeconds();  // the killer's (Lazy Killer)
             out.score_chain = a.chain;
             a.score += out.score_gained;
             a.last_gain = out.score_gained;
@@ -2876,9 +2878,10 @@ KillOutcome RunController::OnEnemyKilled(const KillEvent& kill, std::vector<Heal
             // Score climb (rm/score.h): every counted kill of the arena's own (not a boss's adds) scores for the team, its
             // points times the chain and the killer's clean streak.
             const int points = score::KillPoints(rules, kill.target_hp_max, kill.target_is_boss, kill.elite);
-            a.chain = kill.now - a.last_kill_time <= rules.chain_seconds ? a.chain + 1 : 1;
+            a.chain = kill.now - a.last_kill_time <= a.ChainWindow(rules.chain_seconds) ? a.chain + 1 : 1;
             a.best_chain = std::max(a.best_chain, a.chain);
             a.last_kill_time = kill.now;
+            a.chain_window = ChainSeconds();  // the killer's (Lazy Killer)
             const double clean = kill.now - a.seat_last_hit[static_cast<std::size_t>(ActiveSeat())];
             out.score_gained = score::KillScore(rules, points, a.chain, clean);
             out.score_chain = a.chain;
@@ -4088,8 +4091,9 @@ Status RunController::GrantRewardChoice(const RewardChoice& choice, std::string_
         case RewardKind::Weapon: {
             const Status placed = PlaceWeaponItem(choice.weapon, source);
             if (!placed.ok()) {
-                // No room for the gun: what selling it pays (half its shop price) instead.
-                converted = WeaponPrice(content_->economy(), content_->FindWeapon(choice.weapon.base_id), choice.rarity) / 2;
+                // No room for the gun: what selling it pays (half its shop price; The Merchant's share) instead.
+                converted = SalePart(static_cast<double>(WeaponPrice(content_->economy(), content_->FindWeapon(choice.weapon.base_id),
+                                                                     choice.rarity)), SaleShare());
                 if (!CreditSupplies(tx, converted, source, false)) return Status::Error(ErrorCode::GrantFailed, placed.message);
             } else {
                 GrantWeapon(choice.weapon, source);
@@ -5821,6 +5825,35 @@ double RunController::PerkEffectSum(EffectKind kind, double EffectParams::* fiel
     return sum;
 }
 
+double RunController::ChainSeconds(int seat) const {
+    const double base = content_->economy().rating.score.chain_seconds;
+    const StringMap<int>* perks = &run_.perks;
+    if (seat >= 0 && seat != run_.active_seat && static_cast<std::size_t>(seat) < run_.seats.size()) {
+        perks = &run_.seats[static_cast<std::size_t>(seat)].perks;
+    }
+    double longest = 0.0;
+    for (const auto& [id, stacks] : *perks) {
+        const PerkDef* def = content_->FindPerk(id);
+        if (def == nullptr || stacks <= 0) continue;
+        for (const EffectDef& ef : def->effects) {
+            if (ef.kind == EffectKind::ChainSeconds) longest = std::max(longest, ef.AtStacks(stacks).value);
+        }
+    }
+    return longest > 0.0 ? longest : base;
+}
+
+double RunController::SaleShare() const {
+    double most = 0.0;
+    for (const auto& [id, stacks] : run_.perks) {
+        const PerkDef* def = content_->FindPerk(id);
+        if (def == nullptr || stacks <= 0) continue;
+        for (const EffectDef& ef : def->effects) {
+            if (ef.kind == EffectKind::SaleFraction) most = std::max(most, ef.AtStacks(stacks).value);
+        }
+    }
+    return most > 0.5 ? std::min(most, 1.0) : 0.5;
+}
+
 bool RunController::HasPerkEffect(EffectKind kind) const {
     for (const auto& [id, stacks] : run_.perks) {
         const PerkDef* def = content_->FindPerk(id);
@@ -5839,9 +5872,9 @@ bool RunController::PayShot(std::int64_t amount) {
     return DebitSupplies("shot:" + std::to_string(run_.arena_index) + ":" + std::to_string(shot_payments_), amount, "shot") == TxResult::Applied;
 }
 
-Status RunController::DevGrantPerk(std::string_view perk_id) {
+Status RunController::DevGrantPerk(std::string_view perk_id, bool run_only) {
     if (!run_.active) return Fail("dev_grant_perk", ErrorCode::NoActiveRun, "no active run");
-    const Status s = GrantPerk(perk_id, "dev", CursePolicy::Any, false);
+    const Status s = GrantPerk(perk_id, "dev", CursePolicy::Any, false, run_only);
     if (!s.ok()) EmitError("dev_grant_perk", s);
     return s;
 }
@@ -6001,9 +6034,9 @@ Result<ChestReward> RunController::OpenChest(double now, std::optional<std::stri
                 out.item_count = e->bundle;
                 placed = true;
             } else {
-                // No room: what selling it pays (half its shop price; the price is the bundle's,
+                // No room: what selling it pays (half its shop price, The Merchant's share; the price is the bundle's,
                 // and paying it times the bundle made a chest of 30 rounds worth 360 supplies).
-                supplies += e->price / 2;
+                supplies += SalePart(static_cast<double>(e->price), SaleShare());
             }
         }
     }
@@ -6395,7 +6428,7 @@ std::int64_t RunController::SaleValue(std::int64_t game_item, std::int64_t count
             if (w.base_id == base.id) rarity = w.rarity;
         }
     }
-    return ItemSaleValue(*content_, game_item, count, rarity);
+    return ItemSaleValue(*content_, game_item, count, rarity, SaleShare());
 }
 
 // The shop's upgrade and refine offers for a gun that left the run (sold, lost): gone with it, never offered under its id.

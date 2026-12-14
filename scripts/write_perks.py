@@ -839,6 +839,19 @@ stop_perks = [
     # health for the run, or a rare item. You pick one."): only the crate offers it (stop_prize); taken, it heals in full.
     perk('stop_field_medkit', 'Field Medkit', 'A quarter more max health for the rest of the run, and a full heal the first time you are hurt.', 'support',
          [{'kind': 'max_health_mult', 'value': 0.25}], rarity='rare', tags=['defense']),
+    # MrPatriot's perks (Discord #suggestions "Perk Ideas:", 2026-12-11; the Perk ideas workshop, 2026-12-14: "run-only
+    # perks found at the ? stops", his names kept). Lazy Killer "6 s, as written"; The Merchant: "everything sells at half,
+    # we can make a perk that sells stuff at 75%"; Dog Whisperer "x1.5 on every beast"; Unionized on the bosses and the
+    # champion fights. The co-op two (Healthy Relationship, Combo Master) wait for the team perks.
+    perk('stop_lazy_killer', 'Lazy Killer', 'A kill keeps your chain going for 6 seconds, not 3.5.', 'support',
+         [{'kind': 'chain_seconds', 'value': 6}], rarity='common', tags=['score']),
+    perk('stop_merchant', 'The Merchant', 'Everything you sell pays three quarters of its price, not half.', 'support',
+         [{'kind': 'sale_fraction', 'value': 0.75}], rarity='rare', tags=['supplies']),
+    perk('stop_dog_whisperer', 'Dog Whisperer', 'Dogs, Bui Kichwa and Kipepeo take 50 percent more damage.', 'support',
+         [{'kind': 'outgoing_damage_mult', 'value': 0.5, 'condition': {'type': 'target_class', 'classes': ['uEm30', 'uEm0b', 'uEm0c']}}],
+         rarity='common', tags=['damage']),
+    perk('stop_unionized', 'Unionized', 'Bosses and champions take 50 percent more damage.', 'support',
+         [{'kind': 'outgoing_damage_mult', 'value': 0.5, 'condition': {'type': 'target_boss'}}], rarity='rare', tags=['damage']),
 ]
 for sp in stop_perks:
     sp['run_only'] = True
@@ -872,7 +885,8 @@ ICONS = {
     'sherry_regeneration': 'heal', 'sherry_g_virus': 'syringe', 'sherry_dso_agent': 'crosshair', 'sherry_stun_rod': 'bolt',
     'stop_blood_money': 'supplies', 'stop_last_breath': 'second_wind', 'stop_clean_hands': 'supplies', 'stop_hot_streak': 'fire',
     'stop_thick_skin': 'shield', 'stop_brawler': 'fist', 'stop_executioner': 'skull', 'stop_uroboros_strain': 'syringe',
-    'stop_black_card': 'credits', 'stop_supply_line': 'ammo', 'stop_weskers_approval': 'shades', 'stop_field_medkit': 'medkit', 'curse_frailty': 'skull', 'curse_dull_blades': 'skull', 'curse_dull_shotgun': 'skull',
+    'stop_black_card': 'credits', 'stop_supply_line': 'ammo', 'stop_weskers_approval': 'shades', 'stop_field_medkit': 'medkit',
+    'stop_lazy_killer': 'clock', 'stop_merchant': 'credits', 'stop_dog_whisperer': 'wolf', 'stop_unionized': 'crown', 'curse_frailty': 'skull', 'curse_dull_blades': 'skull', 'curse_dull_shotgun': 'skull',
     'curse_dull_smg': 'skull', 'curse_dull_rifle': 'skull', 'curse_dull_magnum': 'skull', 'curse_empty_pockets': 'skull',
     'curse_marked': 'skull', 'curse_shaky_hands': 'skull',
 }

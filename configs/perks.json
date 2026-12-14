@@ -2594,6 +2594,93 @@
       "stop_prize": true,
       "heal_on_take": 1.0,
       "icon": "medkit"
+    },
+    {
+      "id": "stop_lazy_killer",
+      "name": "Lazy Killer",
+      "description": "A kill keeps your chain going for 6 seconds, not 3.5.",
+      "category": "support",
+      "rarity": "common",
+      "tags": [
+        "score"
+      ],
+      "max_stacks": 1,
+      "effects": [
+        {
+          "kind": "chain_seconds",
+          "value": 6
+        }
+      ],
+      "run_only": true,
+      "icon": "clock"
+    },
+    {
+      "id": "stop_merchant",
+      "name": "The Merchant",
+      "description": "Everything you sell pays three quarters of its price, not half.",
+      "category": "support",
+      "rarity": "rare",
+      "tags": [
+        "supplies"
+      ],
+      "max_stacks": 1,
+      "effects": [
+        {
+          "kind": "sale_fraction",
+          "value": 0.75
+        }
+      ],
+      "run_only": true,
+      "icon": "credits"
+    },
+    {
+      "id": "stop_dog_whisperer",
+      "name": "Dog Whisperer",
+      "description": "Dogs, Bui Kichwa and Kipepeo take 50 percent more damage.",
+      "category": "support",
+      "rarity": "common",
+      "tags": [
+        "damage"
+      ],
+      "max_stacks": 1,
+      "effects": [
+        {
+          "kind": "outgoing_damage_mult",
+          "value": 0.5,
+          "condition": {
+            "type": "target_class",
+            "classes": [
+              "uEm30",
+              "uEm0b",
+              "uEm0c"
+            ]
+          }
+        }
+      ],
+      "run_only": true,
+      "icon": "wolf"
+    },
+    {
+      "id": "stop_unionized",
+      "name": "Unionized",
+      "description": "Bosses and champions take 50 percent more damage.",
+      "category": "support",
+      "rarity": "rare",
+      "tags": [
+        "damage"
+      ],
+      "max_stacks": 1,
+      "effects": [
+        {
+          "kind": "outgoing_damage_mult",
+          "value": 0.5,
+          "condition": {
+            "type": "target_boss"
+          }
+        }
+      ],
+      "run_only": true,
+      "icon": "crown"
     }
   ]
 }

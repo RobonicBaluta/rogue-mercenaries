@@ -127,6 +127,9 @@ struct ArenaMetrics {
     int chain = 0;
     int best_chain = 0;
     double last_kill_time = -1.0e9;
+    // How long the last kill keeps the chain going: its killer's (RunController::ChainSeconds, Lazy Killer's 6 s); 0: the
+    // economy's rating.score.chain_seconds.
+    double chain_window = 0.0;
     std::array<double, 4> seat_last_hit{};
     bool last_kill_melee = false;
     std::int64_t last_gain = 0;  // what the last scored kill added (the HUD's "+450")
@@ -166,6 +169,9 @@ struct ArenaMetrics {
     double clock_change = 0.0;
     int clock_serial = 0;
     double spare_seconds = 0.0;
+
+    /// The last kill's chain window (chain_window), else `fallback` (the economy's chain_seconds).
+    [[nodiscard]] double ChainWindow(double fallback) const { return chain_window > 0.0 ? chain_window : fallback; }
 };
 
 /// How an arena ended (RunController::CompleteArena): cleared (or a style stage's time up), or cut short by the player's

@@ -76,6 +76,8 @@ std::string_view EffectKindName(EffectKind k) {
         case EffectKind::ShopDiscount: return "shop_discount";
         case EffectKind::SupplyCratesEverywhere: return "supply_crates_everywhere";
         case EffectKind::ReloadOnMeleeKill: return "reload_on_melee_kill";
+        case EffectKind::ChainSeconds: return "chain_seconds";
+        case EffectKind::SaleFraction: return "sale_fraction";
     }
     return "outgoing_damage_mult";
 }
@@ -87,7 +89,8 @@ std::optional<EffectKind> ParseEffectKind(std::string_view name) {
                          EffectKind::ItemOnArenaClear, EffectKind::ItemOnRunStart, EffectKind::SuppliesKillMult,
                          EffectKind::MaxHealthMult, EffectKind::InfiniteAmmo, EffectKind::SelfDamagePerShot,
                          EffectKind::SuppliesPerDamage, EffectKind::BreakInEachArena, EffectKind::NoCrits,
-                         EffectKind::ShopDiscount, EffectKind::SupplyCratesEverywhere, EffectKind::ReloadOnMeleeKill}) {
+                         EffectKind::ShopDiscount, EffectKind::SupplyCratesEverywhere, EffectKind::ReloadOnMeleeKill,
+                         EffectKind::ChainSeconds, EffectKind::SaleFraction}) {
         if (EffectKindName(k) == name) return k;
     }
     return std::nullopt;
@@ -101,6 +104,8 @@ std::string_view ConditionKindName(ConditionKind k) {
         case ConditionKind::PlayerHpBelow: return "player_hp_below";
         case ConditionKind::AfterMelee: return "after_melee";
         case ConditionKind::WeaponCategory: return "weapon_category";
+        case ConditionKind::TargetClass: return "target_class";
+        case ConditionKind::TargetBoss: return "target_boss";
     }
     return "always";
 }
@@ -108,7 +113,8 @@ std::string_view ConditionKindName(ConditionKind k) {
 std::optional<ConditionKind> ParseConditionKind(std::string_view name) {
     for (ConditionKind k : {ConditionKind::Always, ConditionKind::TargetHpBelow,
                             ConditionKind::KillStreak, ConditionKind::PlayerHpBelow,
-                            ConditionKind::AfterMelee, ConditionKind::WeaponCategory}) {
+                            ConditionKind::AfterMelee, ConditionKind::WeaponCategory,
+                            ConditionKind::TargetClass, ConditionKind::TargetBoss}) {
         if (ConditionKindName(k) == name) return k;
     }
     return std::nullopt;
@@ -143,6 +149,8 @@ std::vector<std::string> ImpliedCapabilities(const EffectDef& effect) {
                 case ConditionKind::AfterMelee: add(cap::kMeleeDetect); break;
                 case ConditionKind::Always: break;
                 case ConditionKind::WeaponCategory: break;
+                case ConditionKind::TargetClass: break;  // the hit's enemy class (HitContext::target_class)
+                case ConditionKind::TargetBoss: break;
             }
             break;
         case EffectKind::IncomingDamageMult: add(cap::kIncomingDamage); break;
@@ -180,6 +188,8 @@ std::vector<std::string> ImpliedCapabilities(const EffectDef& effect) {
             add(cap::kMeleeDetect);
             add(cap::kInventory);
             break;
+        case EffectKind::ChainSeconds: add(cap::kKillEvents); break;
+        case EffectKind::SaleFraction: break;
     }
     return caps;
 }

@@ -26,6 +26,30 @@ std::string_view ProcKindName(ProcKind k) {
     return "burn";
 }
 
+bool TargetConditionHolds(const EffectDef& ef, std::string_view target_class, bool target_is_boss) {
+    switch (ef.condition) {
+        case ConditionKind::TargetBoss: return target_is_boss;
+        case ConditionKind::TargetClass:
+            return !target_class.empty() &&
+                   std::find(ef.target_classes.begin(), ef.target_classes.end(), target_class) != ef.target_classes.end();
+        default: return false;
+    }
+}
+
+double RunController::TargetDamageMult(std::string_view target_class, bool target_is_boss) const {
+    double mult = 1.0;
+    for (const auto& [id, stacks] : run_.perks) {
+        const PerkDef* def = content_->FindPerk(id);
+        if (def == nullptr) continue;
+        for (const EffectDef& ef : def->effects) {
+            if (ef.kind == EffectKind::OutgoingDamageMult && TargetConditionHolds(ef, target_class, target_is_boss)) {
+                mult *= std::max(0.0, 1.0 + ef.AtStacks(stacks).value);
+            }
+        }
+    }
+    return mult;
+}
+
 const WeaponInstance* RunController::ApplicableWeapon(const std::optional<std::string>& weapon_id, const std::optional<bool>& melee,
                                                       const std::optional<std::string>& instance_id) const {
     if (melee.value_or(false)) return nullptr;  // weapon modifiers never apply to melee
@@ -168,6 +192,13 @@ OutgoingResult RunController::ComputeOutgoingMultiplier(const HitContext& hit) {
                 case ConditionKind::WeaponCategory:
                     if (!gun_category.empty() && gun_category == ef.weapon_category) b.perk_bonus += p.value;
                     break;
+                case ConditionKind::TargetClass:
+                case ConditionKind::TargetBoss:
+                    // A multiplier of its own (the Perk ideas workshop: "x1.5"), whatever else adds up.
+                    if (TargetConditionHolds(ef, hit.target_class, hit.target_is_boss || hit.target_is_boss_for_perks)) {
+                        b.target_mult *= std::max(0.0, 1.0 + p.value);
+                    }
+                    break;
             }
         }
     }
@@ -269,7 +300,7 @@ OutgoingResult RunController::ComputeOutgoingMultiplier(const HitContext& hit) {
     b.crit_multiplier = std::max(b.crit_multiplier, sure_mult);
 
     b.raw = b.route_mult * std::max(0.0, 1.0 + b.perk_bonus + b.kill_streak_bonus + b.build_bonus) * b.weapon_base_mult *
-            std::max(0.0, 1.0 + b.weapon_bonus) * (b.crit ? b.crit_multiplier : 1.0) * b.status_mult;
+            std::max(0.0, 1.0 + b.weapon_bonus) * (b.crit ? b.crit_multiplier : 1.0) * b.status_mult * b.target_mult;
     b.clamped = std::clamp(b.raw, eco.damage.outgoing_min, eco.damage.outgoing_max);
     out.multiplier = b.clamped;
     out.crit = b.crit;

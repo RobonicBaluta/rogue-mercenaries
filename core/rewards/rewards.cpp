@@ -227,6 +227,20 @@ void ApplyRank(const Rng& reward_rng, const OfferContext& ctx, const Capabilitie
     Rng peek = reward_rng;
     Rng rng = Rng::Derive(peek.Next(), "reward_rank");
     const int marks = std::clamp(ctx.rank_marks, 0, 5);
+    // Naira remade to a rarity: never the same sum as another Naira choice (one more, as the draw's own rule in
+    // GenerateRewardOffer; the sim's 2-player runs, 2026-12-14: an item made Naira at the floor matched the offer's
+    // other Naira of that rarity, two choices of 13,125).
+    const auto unclash = [&out](RewardChoice& c) {
+        for (bool clash = true; clash;) {
+            clash = false;
+            for (const RewardChoice& o : out) {
+                if (&o != &c && o.kind == RewardKind::Supplies && o.supplies == c.supplies) {
+                    ++c.supplies;
+                    clash = true;
+                }
+            }
+        }
+    };
     const auto remake = [&](RewardChoice& c, Rarity r) {
         if (c.kind == RewardKind::Weapon) {
             const WeaponBaseDef* base = ctx.content->FindWeapon(c.weapon.base_id);
@@ -238,6 +252,7 @@ void ApplyRank(const Rng& reward_rng, const OfferContext& ctx, const Capabilitie
                 c.kind = RewardKind::Supplies;
                 c.supplies = SuppliesBundle(eco, r, ctx.reward_mult, 0);
                 c.rarity = r;
+                unclash(c);
                 return;
             }
             c.weapon = GenerateWeapon(rng, *ctx.content, caps, base->id, r, c.weapon.instance_id,
@@ -248,6 +263,7 @@ void ApplyRank(const Rng& reward_rng, const OfferContext& ctx, const Capabilitie
         } else if (c.kind == RewardKind::Supplies) {
             c.supplies = SuppliesBundle(eco, r, ctx.reward_mult, 0);
             c.rarity = r;
+            unclash(c);
         }
     };
     // Online only items and Naira reach the player (online_stage_reward_inventory.h): the rank's rules are Naira's alone there.

@@ -367,6 +367,8 @@ std::vector<ParamRule> EffectRules(EffectKind kind, ConditionKind cond) {
         case EffectKind::SelfDamagePerShot: rules.push_back({"fraction", true, 0.0, 0.5, true}); break;
         case EffectKind::SuppliesPerDamage: rules.push_back({"value", true, 0.0, 100.0, true}); break;
         case EffectKind::ShopDiscount: rules.push_back({"value", true, 0.0, 0.9, true}); break;
+        case EffectKind::ChainSeconds: rules.push_back({"value", true, 0.5, 30.0, false}); break;
+        case EffectKind::SaleFraction: rules.push_back({"value", true, 0.0, 1.0, true}); break;
         case EffectKind::InfiniteAmmo:
         case EffectKind::BreakInEachArena:
         case EffectKind::NoCrits:
@@ -383,7 +385,9 @@ std::vector<ParamRule> EffectRules(EffectKind kind, ConditionKind cond) {
             break;
         case ConditionKind::AfterMelee: rules.push_back({"window_seconds", true, 0.0, 600.0, true}); break;
         case ConditionKind::Always:
-        case ConditionKind::WeaponCategory: break;  // its "category" is a name (ParseEffect)
+        case ConditionKind::TargetBoss:
+        case ConditionKind::WeaponCategory:            // its "category" is a name (ParseEffect)
+        case ConditionKind::TargetClass: break;        // its "classes" are names (ParseEffect)
     }
     return rules;
 }
@@ -422,7 +426,8 @@ bool ParseEffect(const Diag& d, const json& obj, EffectDef& effect) {
                   "outgoing_damage_mult, incoming_damage_mult, crit, heal_on_kill, supplies_on_kill, "
                   "supplies_on_arena_clear, cheat_death, item_on_kill, item_on_arena_clear, item_on_start, "
                   "supplies_kill_mult, max_health_mult, infinite_ammo, self_damage_per_shot, supplies_per_damage, "
-                  "break_in_each_arena, no_crits, shop_discount, supply_crates_everywhere, reload_on_melee_kill")) {
+                  "break_in_each_arena, no_crits, shop_discount, supply_crates_everywhere, reload_on_melee_kill, "
+                  "chain_seconds, sale_fraction")) {
         return false;
     }
 
@@ -442,7 +447,8 @@ bool ParseEffect(const Diag& d, const json& obj, EffectDef& effect) {
         const auto parsed = ParseConditionKind(type);
         if (!parsed) {
             d.Error("unsupported condition " + Q(type) +
-                    " (expected one of: always, target_hp_below, kill_streak, player_hp_below, after_melee, weapon_category)");
+                    " (expected one of: always, target_hp_below, kill_streak, player_hp_below, after_melee, weapon_category, "
+                    "target_class, target_boss)");
             return false;
         }
         effect.condition = *parsed;
@@ -483,6 +489,7 @@ bool ParseEffect(const Diag& d, const json& obj, EffectDef& effect) {
     if (cond_obj != nullptr) {
         std::vector<std::string_view> ckeys = {"type"};
         if (effect.condition == ConditionKind::WeaponCategory) ckeys.push_back("category");
+        if (effect.condition == ConditionKind::TargetClass) ckeys.push_back("classes");
         for (const ParamRule& r : cond_rules) ckeys.push_back(r.name);
         for (const auto& item : cond_obj->items()) {
             const std::string& key = item.key();
@@ -529,6 +536,14 @@ bool ParseEffect(const Diag& d, const json& obj, EffectDef& effect) {
         if (cond_obj == nullptr || !GetString(d.Sub(".condition"), *cond_obj, "category", effect.weapon_category, true) ||
             !ParseWeaponCategory(effect.weapon_category)) {
             d.Error("condition 'weapon_category' needs a 'category' naming a weapon category");
+        }
+    }
+    // target_class: the enemy classes it applies to (the game's class names, "uEm30").
+    if (effect.condition == ConditionKind::TargetClass) {
+        if (cond_obj == nullptr || !GetStringList(d.Sub(".condition"), *cond_obj, "classes", effect.target_classes, true) ||
+            effect.target_classes.empty() ||
+            std::any_of(effect.target_classes.begin(), effect.target_classes.end(), [](const std::string& c) { return c.empty(); })) {
+            d.Error("condition 'target_class' needs 'classes', a list of enemy class names");
         }
     }
     if (effect.kind == EffectKind::SuppliesOnKill || effect.kind == EffectKind::ItemOnKill) {

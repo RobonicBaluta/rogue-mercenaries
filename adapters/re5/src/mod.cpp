@@ -7464,6 +7464,8 @@ void CaptureStartRunInput() {
     RM_LOGI("co-op: START RUN input was %s", keyboard ? "the keyboard" : pad >= 0 ? ("XInput user " + std::to_string(pad)).c_str() : "not identified");
 }
 
+double TeamChainSeconds(const rm::RunController& run);  // below, by the info panel (the stage clear's chain text)
+
 enum class MainRow {
     Continue, Start, Daily, Style, Players, PlayerOne, PlayerTwo, Characters, Perks, Shop, MapEditor, OnlineCoop, Statistics, Achievements,
     Leaderboards, Settings, Credits
@@ -9175,7 +9177,7 @@ private:
                         in.rankMarks = r.style_marks;
                         in.deaths = r.deaths;
                         in.bigHp = eco.style.big_hp;
-                        in.chainSeconds = eco.rating.score.chain_seconds;
+                        in.chainSeconds = TeamChainSeconds(run);  // Lazy Killer's 6 s
                         in.missionsGiven = r.missions_given;
                         in.missionsDone = r.missions_done;
                         in.missionPoints = r.mission_points;
@@ -9201,7 +9203,7 @@ private:
                         in.quick = r.bonus_quick;
                         in.finisher = r.bonus_finisher;
                         in.marks = eco.rating.score.marks;
-                        in.chainSeconds = eco.rating.score.chain_seconds;
+                        in.chainSeconds = TeamChainSeconds(run);  // Lazy Killer's 6 s
                         in.rating = r.rating;
                         in.plus = r.plus;
                         in.deaths = r.deaths;
@@ -11696,7 +11698,7 @@ void HandleNativeMenu(double now) {
     }
     LogRunMap();
     for (const auto& perk : g->settings.devGrantPerks) {
-        Report(run.DevGrantPerk(perk), ("dev grant " + perk).c_str());
+        Report(run.DevGrantPerk(perk, true), ("dev grant " + perk).c_str());  // run-only ones too
     }
     (void)now;
 }
@@ -17173,6 +17175,10 @@ std::optional<double> OnlineHostOutgoing(const OutgoingHit& hit) {
     ctx.target_frozen = FrozenNow(hit.enemy, ctx.now);
     ctx.target_poisoned = PoisonedNow(hit.enemy, ctx.now);
     ctx.target_marked = SkillMarked(hit.enemy, ctx.now);  // Sheva's Scout's Mark, whoever marked it
+    // Dog Whisperer's classes and Unionized's bosses (MrPatriot's perks, 2026-12-14): the host's boss and the champion fight's.
+    ctx.target_class = engine::ClassName(hit.enemy);
+    ctx.target_is_boss_for_perks =
+        hit.enemy == OnlineBossUnit() || (g_onlineStageCombat.championUnit != 0 && hit.enemy == g_onlineStageCombat.championUnit);
     const auto result = session->Outgoing(seat, ctx);
     if (!result) return std::nullopt;
     // Its gun's elements and legendary effects: applied here, on the host's enemies, for either player (DriveElements).
@@ -20115,6 +20121,20 @@ struct ArenaPanelStats {
 constexpr double kChainSeconds = combathud::ChainSeconds;
 constexpr double kDpsWindow = combathud::DpsWindow;
 
+// The longest chain window of the run's players (the stage clear's "kills N seconds apart"; Lazy Killer's 6 s).
+double TeamChainSeconds(const rm::RunController& run) {
+    double most = run.ChainSeconds();
+    for (int seat = 0; seat < run.SeatCount(); ++seat) most = std::max(most, run.ChainSeconds(seat));
+    return most;
+}
+
+// How long a kill keeps `seat`'s chain on the panel and the HUD: its Lazy Killer's 6 s (rm::RunController::ChainSeconds);
+// online each PC's own 3.5 s (online_combat_stats.h; the run's Lazy Killer stays out of online pools).
+double PanelChainSeconds(int seat) {
+    if (!g || !g->run || OnlineArenaOwnsMatch() || !g->run->HasActiveRun()) return kChainSeconds;
+    return g->run->ChainSeconds(seat);
+}
+
 bool PreparePanelStats() {
     if (!g || !g->run) return false;
     const bool online = OnlineArenaOwnsMatch();
@@ -20146,7 +20166,7 @@ void PanelHit(int damage, bool killed, double now, int seat = -1) {
         panel.recent.emplace_back(now, damage);
     }
     if (killed) {
-        panel.chain = now - panel.lastKillAt <= kChainSeconds ? panel.chain + 1 : 1;
+        panel.chain = now - panel.lastKillAt <= PanelChainSeconds(seat) ? panel.chain + 1 : 1;
         panel.bestChain = std::max(panel.bestChain, panel.chain);
         panel.lastKillAt = now;
     }
@@ -20597,7 +20617,8 @@ void DrawInfoPanel(double now) {
         while (!stats.recent.empty() && now - stats.recent.front().first > kDpsWindow) stats.recent.pop_front();
         double windowDamage = 0;
         for (const auto& hit : stats.recent) windowDamage += hit.second;
-        if (now - stats.lastKillAt > kChainSeconds) stats.chain = 0;
+        const double chainSeconds = PanelChainSeconds(seat);
+        if (now - stats.lastKillAt > chainSeconds) stats.chain = 0;
         const auto dealt = own.offense ? own.offense->damageDealt : std::llround(stats.dealt);
         if (own.offense) windowDamage = own.offense->recentDamage;
         const int chain = own.offense ? own.offense->chain : stats.chain;
@@ -20629,7 +20650,7 @@ void DrawInfoPanel(double now) {
             // The score block above the cells has the chain and the clean streak.
         } else if (chain >= 2) {
             const auto left = own.offense ? static_cast<float>(own.offense->chainLeftMs / (1000. * kChainSeconds)) :
-                static_cast<float>(std::clamp(1. - (now - stats.lastKillAt)/kChainSeconds, 0., 1.));
+                static_cast<float>(std::clamp(1. - (now - stats.lastKillAt)/chainSeconds, 0., 1.));
             char mult[16];
             std::snprintf(mult, sizeof(mult), "score x%.2f", s.chainMult);
             cells.push_back({"chain", "CHAIN", "x" + std::to_string(chain), gold,
@@ -23185,6 +23206,9 @@ double StreamMultiplier(std::uintptr_t enemy, double now) {
     ctx.target_frozen = StatusActive(enemy, now, &ElementStatus::frozenUntil);
     ctx.target_poisoned = PoisonedNow(enemy, now);
     ctx.target_marked = SkillMarked(enemy, now);  // Sheva's Scout's Mark
+    // Dog Whisperer's beasts and Unionized's bosses (BossFlameDamage takes this multiplier on the boss).
+    ctx.target_class = engine::ClassName(enemy);
+    ctx.target_is_boss_for_perks = enemy != 0 && enemy == g->boss.unit;
     return g->run->ComputeOutgoingMultiplier(ctx).multiplier;  // its procs: the stream's elements below
 }
 
@@ -24346,6 +24370,33 @@ double GrenadeHit(const OutgoingHit& hit) {
         RM_LOGI("grenades: a hand grenade's hit on %s, %d damage x%.2f", engine::ClassName(hit.enemy).c_str(), hit.damage, 1.0 + bonus);
     }
     return 1.0 + bonus;
+}
+
+// Dog Whisperer and Unionized (MrPatriot's perks, the Perk ideas workshop, 2026-12-14: "guns, melee and grenades") on a
+// thrown grenade's hit (a hand grenade's uWp06, an incendiary's uWp07; never through ComputeOutgoingMultiplier): the
+// thrower's multiplier on that enemy (split screen: the seat that last had a grenade in hand, as the kill's credit). 1 for any
+// other hit, and online (the host's run is the session's; a grenade's hit there is no player's). Hold g->mutex.
+double PerkTargetGrenadeHit(const OutgoingHit& hit) {
+    if (hit.enemy == 0 || hit.attacker == 0 || !g->match.inMatch || !g->run->HasActiveRun() ||
+        g->run->phase() != rm::Phase::ArenaActive) {
+        return 1.0;
+    }
+    const std::string cls = engine::ClassName(hit.attacker);
+    if (cls != "uWp06" && cls != "uWp07") return 1.0;
+    const std::string target = engine::ClassName(hit.enemy);
+    const bool boss = hit.enemy == g->boss.unit;
+    const int seat = GrenadeThrowerSeat();
+    double mult = 1.0;
+    {
+        SeatTurn turn(seat);
+        mult = g->run->TargetDamageMult(target, boss);
+    }
+    if (mult == 1.0) return 1.0;
+    if (LevelLog("perk_grenade")) {
+        RM_LOGI("perks: player %d's %s hit on %s%s x%.2f (Dog Whisperer, Unionized)", seat + 1, cls.c_str(), target.c_str(),
+                boss ? " (the boss)" : "", mult);
+    }
+    return mult;
 }
 
 // A hit whose attacker is a proximity bomb's unit (uWp0a, the item 0x010A's: 109 hits "by=uWp0a" in the Deck's
@@ -32974,8 +33025,11 @@ void TakeRunFromSave(std::uintptr_t save) {
     ApplyCarriedInventory();
     const auto gold = static_cast<std::int64_t>(ReadOr<std::uint32_t>(save + kSaveGold, 0));
     std::int64_t delta = 0;
+    // The Merchant (SaleShare 0.75): up to half again what the game paid, as the shop's half becomes three quarters.
+    const double share = g->run->SaleShare();
     if (gold > g_runInBox.gold) {
-        delta = std::clamp<std::int64_t>(g_runInBox.worth - worth, 0, (gold - g_runInBox.gold) / kGoldPerSupply);
+        const auto most = static_cast<std::int64_t>(static_cast<double>((gold - g_runInBox.gold) / kGoldPerSupply) * share / 0.5);
+        delta = std::clamp<std::int64_t>(g_runInBox.worth - worth, 0, most);
     } else if (gold < g_runInBox.gold) {
         delta = gold / kGoldPerSupply - g->run->Snapshot(Now()).supplies;  // spent there (its Buy and Upgrade are off)
     }
@@ -32983,7 +33037,11 @@ void TakeRunFromSave(std::uintptr_t save) {
     RM_LOGI("itembox: gold %lld -> %lld, worth %lld -> %lld: supplies %+lld", static_cast<long long>(g_runInBox.gold),
             static_cast<long long>(gold), static_cast<long long>(g_runInBox.worth), static_cast<long long>(worth),
             static_cast<long long>(delta));
-    if (delta > 0) g->toasts.Push("Sold for " + rm::NairaText(delta) + " (half the shop's price)");
+    if (delta > 0) {
+        g->toasts.Push("Sold for " + rm::NairaText(delta) +
+                       (share > 0.5 ? " (" + std::to_string(std::lround(share * 100.0)) + "% of the shop's price, The Merchant)"
+                                    : std::string(" (half the shop's price)")));
+    }
 }
 
 void OpenItemBox(const std::vector<std::pair<std::size_t, std::uint32_t>>& pokes = {}, bool withRun = false) {
@@ -34729,7 +34787,7 @@ void PollDevCommand(double now) {
         RM_LOGW("dev command %s -> %s", command.c_str(), receipt.ok() ? "ok" : receipt.status().message.c_str());
     } else if (command.rfind("grant ", 0) == 0 && run.HasActiveRun()) {
         // "grant <perk id>": adds the perk to the active run (eligibility still applies).
-        const rm::Status status = run.DevGrantPerk(command.substr(6));
+        const rm::Status status = run.DevGrantPerk(command.substr(6), true);  // a stop's run-only perk too
         RM_LOGW("dev command %s -> %s", command.c_str(), status.ok() ? "ok" : status.message.c_str());
     } else if (command.rfind("kill ", 0) == 0 && run.phase() == rm::Phase::ArenaActive) {
         // "kill <n>": n synthetic player kills, to exercise kill-triggered perks without fighting.
@@ -34886,7 +34944,7 @@ private:
         if (!hit.attackerIsLocal) {  // grenades, bombs and barrels: a Mine Layer's bombs hit harder (MineHit), a pouch's grenades (GrenadeHit)
             std::lock_guard lock(g->mutex);
             if (hit.enemy != 0 && hit.enemy == g->boss.unit && g->run) g->run->NoteAchievementBossBlast();  // Sharp: no knife
-            const double mult = MineHit(hit) * GrenadeHit(hit) * explosiveShare;
+            const double mult = MineHit(hit) * GrenadeHit(hit) * PerkTargetGrenadeHit(hit) * explosiveShare;
             return static_cast<float>(mult * ArmoredShare(hit.enemy, hit.damage * mult, Now()));
         }
         std::lock_guard lock(g->mutex);
@@ -34905,6 +34963,7 @@ private:
         }
         // The rarity remake: the target's statuses, the boss, the rounds left (Last Word).
         ctx.target_is_boss = hit.enemy != 0 && hit.enemy == g->boss.unit;
+        if (hit.enemy != 0) ctx.target_class = engine::ClassName(hit.enemy);  // Dog Whisperer's classes
         // Achievements' knife-only boss: a boss hit tells whether it was the knife's (its action's name).
         if (ctx.target_is_boss) ctx.knife = engine::CurrentActionName(hit.attacker).find("pl_act_knife_attack") != std::string::npos;
         ctx.target_frozen = StatusActive(hit.enemy, ctx.now, &ElementStatus::frozenUntil);
@@ -36009,7 +36068,7 @@ void DrawIdle(const rm::RunSnapshot& s) {
         run.SetArenaPool(RotationMaps(), CurrentMapKey());
         Report(run.StartRun(characters[g->selectedCharacter].id, seed), "start run");
         for (const auto& perk : g->settings.devGrantPerks) {
-            Report(run.DevGrantPerk(perk), ("dev grant " + perk).c_str());
+            Report(run.DevGrantPerk(perk, true), ("dev grant " + perk).c_str());  // run-only ones too
         }
         if (run.HasActiveRun()) overlay::SetFocused(false);
     }

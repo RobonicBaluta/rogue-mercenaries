@@ -268,6 +268,7 @@ if(RM_BUILD_TESTS)
         tests/test_contract_card.cpp
         tests/test_round_bet.cpp
         tests/test_weskers_test.cpp
+        tests/test_perk_ideas.cpp
         tests/test_signal_flare.cpp
         tests/test_executioners_promise.cpp
         tests/test_run_end.cpp

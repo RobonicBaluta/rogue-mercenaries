@@ -132,7 +132,7 @@ RunSnapshot RunController::Snapshot(double now) const {
                 s.score_marks = grade.passed;
                 s.score_plus = grade.passed == 5;
                 s.rating_now = style::RatingOf(grade.passed);
-                const bool chained = now - a->last_kill_time <= rules.chain_seconds;
+                const bool chained = now - a->last_kill_time <= a->ChainWindow(rules.chain_seconds);
                 s.score_chain = chained ? a->chain : 0;
                 s.score_last_gain = a->last_gain;
                 s.score_gain_serial = a->gain_serial;
@@ -155,7 +155,7 @@ RunSnapshot RunController::Snapshot(double now) const {
                 s.score_marks = grade.passed;
                 s.score_plus = grade.plus;
                 s.rating_now = a->deaths > 0 ? std::optional<Rating>(Rating::C) : grade.letter;
-                const bool chained = now - a->last_kill_time <= rules.chain_seconds;
+                const bool chained = now - a->last_kill_time <= a->ChainWindow(rules.chain_seconds);
                 s.score_chain = chained ? a->chain : 0;
                 s.score_chain_mult = score::ChainMult(rules, s.score_chain);
                 s.score_clean_seconds = std::max(0.0, now - a->seat_last_hit[static_cast<std::size_t>(run_.active_seat)]);

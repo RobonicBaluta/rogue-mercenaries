@@ -32,20 +32,27 @@ std::int64_t WeaponPrice(const EconomyConfig& eco, const WeaponBaseDef* base, Ra
     return std::max<std::int64_t>(50, static_cast<std::int64_t>(std::llround(price / 50.0)) * 50);
 }
 
-std::int64_t ItemSaleValue(const Content& content, std::int64_t game_item, std::int64_t count, Rarity rarity) {
+std::int64_t SalePart(double full, double share) {
+    if (!(full > 0.0) || !(share > 0.0)) return 0;
+    return static_cast<std::int64_t>(std::floor(full * std::min(share, 1.0) + 1e-9));
+}
+
+std::int64_t ItemSaleValue(const Content& content, std::int64_t game_item, std::int64_t count, Rarity rarity, double share) {
     if (game_item < 0 || count < 0) return 0;
     const EconomyConfig& eco = content.economy();
     for (const WeaponBaseDef& base : content.weapons()) {
-        if (base.game_item == game_item) return WeaponPrice(eco, &base, rarity) / 2;  // a gun is one, whatever its rounds
+        // A gun is one, whatever its rounds.
+        if (base.game_item == game_item) return SalePart(static_cast<double>(WeaponPrice(eco, &base, rarity)), share);
     }
     for (const EquipmentDef& e : content.loadouts().equipment) {
         if (e.game_item != game_item || e.price <= 0) continue;
-        return e.price * count / (2 * std::max<std::int64_t>(1, e.bundle));
+        return SalePart(static_cast<double>(e.price * count) / static_cast<double>(std::max<std::int64_t>(1, e.bundle)), share);
     }
     // One the shop never sells (an egg, the G+G mix; the user, 2026-12-07: "the rotten egg is 0"): its worth's half a unit.
-    if (const ItemValueDef* v = content.loadouts().FindValue(game_item)) return v->price * count / 2;
-    // A recovery item neither lists: economy shop.unlisted_sale a unit.
-    if ((game_item >> 8) == 3) return eco.shop.unlisted_sale * count;
+    if (const ItemValueDef* v = content.loadouts().FindValue(game_item)) return SalePart(static_cast<double>(v->price * count), share);
+    // A recovery item neither lists: economy shop.unlisted_sale a unit (the half of a worth twice that; The Merchant's
+    // share of the same worth).
+    if ((game_item >> 8) == 3) return SalePart(2.0 * static_cast<double>(eco.shop.unlisted_sale * count), share);
     return 0;
 }
 

@@ -40,8 +40,12 @@ struct ShopOffer {
 std::int64_t WeaponPrice(const EconomyConfig& eco, const WeaponBaseDef* base, Rarity rarity);
 /// What `count` of an item sells for (ORGANIZE, solo and online): half its shop price; a gun half its price at `rarity`,
 /// whatever its rounds; an item the shop never sells half its worth (loadouts.json values); a recovery item neither lists
-/// economy shop.unlisted_sale a unit; 0: it does not sell.
-std::int64_t ItemSaleValue(const Content& content, std::int64_t game_item, std::int64_t count, Rarity rarity);
+/// economy shop.unlisted_sale a unit; 0: it does not sell. `share`: the part of the price it pays instead of the half
+/// (The Merchant's 0.75; an unlisted recovery item's unlisted_sale scaled as from the half), rounded down.
+std::int64_t ItemSaleValue(const Content& content, std::int64_t game_item, std::int64_t count, Rarity rarity,
+                           double share = 0.5);
+/// `share` of a price of `full`, rounded down (0.5: the half every sale pays, `full / 2`).
+std::int64_t SalePart(double full, double share);
 
 /// Shop stock drawn from the "shop" stream: heal (only with the "heal" capability), a reroll
 /// token (if below the cap), one upgrade for a random upgradeable instance, one weapon and
