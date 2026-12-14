@@ -513,6 +513,26 @@ const gunstock::Numbers* OfferGun(const ViewRow& row) {
 void GunBars(const Canvas& c, const std::array<float, 3>& bars, Rect r, bool lit);
 
 // The shop's tile (Shop B): its icon over its name, an upgrade's levels, its price; a shortcut's button in its corner.
+// A health bar (health_bar.h; the QoL Ideas workshop, 2026-12-14): the health now (green, gold under 60%, red under 30%), a
+// heal's gain striped on top of it up to full, a hurt's share striped red at its end.
+ImU32 HealthColour(float share) { return share < 0.3f ? kShort : share < 0.6f ? kGold : kGreen; }
+void HealthBar(const Canvas& c, Rect bar, const healthbar::Change& h) {
+    c.Fill(bar, IM_COL32(58, 42, 28, 255));
+    const float w = bar.Width(), now = std::clamp(h.now, 0.0f, 1.0f), keep = std::clamp(now - h.hurt, 0.0f, 1.0f);
+    c.Fill({bar.left, bar.top, bar.left + w * keep, bar.bottom}, HealthColour(now));
+    if (h.hurt > 0.0f) {
+        const Rect lost{bar.left + w * keep, bar.top, bar.left + w * now, bar.bottom};
+        c.Fill(lost, IM_COL32(226, 65, 44, 120));
+        c.Stripes(lost, IM_COL32(226, 65, 44, 255));
+    }
+    if (h.gain > 0.0f) {
+        const Rect gain{bar.left + w * now, bar.top, bar.left + w * std::min(1.0f, now + h.gain), bar.bottom};
+        c.Fill(gain, IM_COL32(166, 212, 111, 90));
+        c.Stripes(gain, IM_COL32(166, 212, 111, 255));
+    }
+    c.Frame(bar, kRowLine);
+}
+
 void DrawTile(const Canvas& c, const Layout& layout, const View& v, const ViewRow& row, Rect box) {
     // A season tile's rarity (its border in its price's colour: the Season Shop Rework's quick pick) and a pinned goal's share
     // saved (a bar along its foot).
@@ -558,6 +578,13 @@ void DrawTile(const Canvas& c, const Layout& layout, const View& v, const ViewRo
         const Rect bar{box.left + kTileSlant + 2.0f, box.bottom - barH - 3.0f, box.right - 6.0f, box.bottom - 3.0f};
         c.Fill(bar, IM_COL32(58, 42, 28, 255));
         c.Fill({bar.left, bar.top, bar.left + bar.Width() * std::clamp(goal, 0.0f, 1.0f), bar.bottom}, IM_COL32(166, 212, 111, 255));
+        box.bottom = bar.top - 1.0f;
+    }
+    if (row.health.Shown()) {
+        // The heal's square (the QoL Ideas workshop): the health now and what the heal adds, along its foot.
+        const float barH = std::max(5.0f, box.Height() * 0.045f);
+        const Rect bar{box.left + kTileSlant + 2.0f, box.bottom - barH - 3.0f, box.right - 6.0f, box.bottom - 3.0f};
+        HealthBar(c, bar, row.health);
         box.bottom = bar.top - 1.0f;
     }
     const float nameSize = std::max(12.0f, layout.rowSize * 0.68f), small = std::max(11.0f, layout.detailSize * 0.68f);
@@ -695,8 +722,9 @@ void DrawRow(const Canvas& c, const Layout& layout, const View& v, const ViewRow
             box.right -= detailWidth + 12.0f;
         }
     }
-    if (achievement && !row.badge.empty()) {
-        // An achievement's tag ("NEW", "PINNED") before its count.
+    if ((achievement || (v.panel == nativemenu::Panel::Menu && !row.cell && !v.shop && !v.achievements)) && !row.badge.empty()) {
+        // An achievement's tag ("NEW", "PINNED") before its count; a menu row's NEW before its detail (the main menu's DAILY
+        // RUN from midnight until it is opened: the QoL Ideas workshop).
         const float size = std::max(10.0f, layout.detailSize * 0.6f), w = c.Width(row.badge, size) + 12.0f, hgt = size + 6.0f;
         const Rect chip{box.right - w, (box.top + box.bottom - hgt) * 0.5f, box.right, (box.top + box.bottom + hgt) * 0.5f};
         c.Fill(chip, lit ? kInk : row.badge == "NEW" ? kGold : kDust);
@@ -1071,6 +1099,33 @@ void DrawDescription(const Canvas& c, const Layout& layout, const View& v, const
         c.Line(afford ? "You keep" : "Short by", keep, size, kMuted);
         c.Line(MoneyText(v, afford ? v.money - selected->price : selected->price - v.money), keep, size, afford ? kPaper : kShort, true);
         box.bottom = price.top - 10.0f;
+    }
+    // What the cursor's row does to the player's health (the QoL Ideas workshop, 2026-12-14: the run's shop's heal, a "?" stop's
+    // choice): "62% > 100%", the bar before and after, what it gives now and what is lost past full.
+    if (selected && selected->health.Shown() && box.Height() > layout.detailSize * 5.0f) {
+        const healthbar::Change& h = selected->health;
+        const float size = layout.detailSize, lineH = size + 6.0f, barH = std::max(8.0f, size * 0.5f);
+        const Rect words{box.left, box.bottom - lineH, box.right, box.bottom};
+        const Rect bar{box.left, words.top - barH - 4.0f, box.right, words.top - 4.0f};
+        const Rect head{box.left, bar.top - lineH - 2.0f, box.right, bar.top - 2.0f};
+        c.Fill({box.left, head.top - 4.0f, box.right, head.top - 3.0f}, kRule);
+        c.Line("Your health", head, size, kMuted);
+        const std::string from = healthbar::PercentText(h.now);
+        const bool moves = h.gain > 0.0f || h.hurt > 0.0f;
+        const std::string to = healthbar::PercentText(healthbar::After(h));
+        const float toW = moves ? c.Width(to, size) + 2.0f : 0.0f;
+        if (moves) {
+            // The fonts have no arrow: a small triangle between the two numbers.
+            c.Line(to, head, size, HealthColour(healthbar::After(h)), true);
+            const float mid = (head.top + head.bottom) * 0.5f, half = size * 0.28f, tip = head.right - toW - 8.0f;
+            c.draw->AddTriangleFilled(c.At(tip - half * 1.4f, mid - half), c.At(tip, mid), c.At(tip - half * 1.4f, mid + half), kMuted);
+            c.Line(from, {head.left, head.top, tip - half * 1.4f - 8.0f, head.bottom}, size, HealthColour(h.now), true);
+        } else {
+            c.Line(from, head, size, HealthColour(h.now), true);
+        }
+        HealthBar(c, bar, h);
+        c.Line(healthbar::Summary(h), words, size * 0.85f, h.gain > 0.0f ? kGreen : h.hurt > 0.0f || h.lost > 0.0f ? kShort : kMuted);
+        box.bottom = head.top - 10.0f;
     }
     // A gun for sale: its numbers as it comes, each with its bar, over its price.
     if (const gunstock::Numbers* gun = v.panel == nativemenu::Panel::Shop && selected && !v.shop ? OfferGun(*selected) : nullptr) {
@@ -6075,6 +6130,18 @@ void DrawIntermissionPanel(const View& v, int seat) {
         const float moneyWidth = c.Width(money, layout.titleSize * 0.85f) + 2.0f;
         c.Line(money, {title.right - moneyWidth, title.top, title.right, title.bottom}, layout.titleSize * 0.85f, kGold, true);
         title.right -= moneyWidth + 16.0f;
+    }
+    if (v.health >= 0.0f) {
+        // The player's health beside the Naira (the QoL Ideas workshop, 2026-12-14: the run's shop on every tab, a "?" stop whose
+        // choices heal or hurt): HEALTH, its bar, its percent.
+        const float size = layout.titleSize * 0.62f, label = size * 0.72f, barW = v.compact ? 64.0f : 92.0f, barH = std::max(6.0f, size * 0.42f);
+        const std::string pct = healthbar::PercentText(v.health);
+        const float pctW = c.Width(pct, size) + 2.0f, labelW = c.Width("HEALTH", label) + 2.0f, mid = (title.top + title.bottom) * 0.5f;
+        c.Line(pct, {title.right - pctW, title.top, title.right, title.bottom}, size, HealthColour(v.health), true);
+        const Rect bar{title.right - pctW - 8.0f - barW, mid - barH * 0.5f, title.right - pctW - 8.0f, mid + barH * 0.5f};
+        HealthBar(c, bar, healthbar::OfHeal(v.health, 0.0f));
+        c.Line("HEALTH", {bar.left - 8.0f - labelW, title.top, bar.left - 8.0f, title.bottom}, label, kMuted, true);
+        title.right = bar.left - 8.0f - labelW - 16.0f;
     }
     title.left += kPanelSlant * 0.6f;  // clear of the slanted corner
     // The shop song (the user's Shop Songs answers, 2026-12-07: "a line in the SHOP's header", small, beside the Naira, for

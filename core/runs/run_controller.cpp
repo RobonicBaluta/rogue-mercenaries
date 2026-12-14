@@ -5981,6 +5981,7 @@ Result<ChestReward> RunController::OpenChest(double now, std::optional<std::stri
             if (charm_rarity && static_cast<int>(rarity) < static_cast<int>(*charm_rarity)) rarity = *charm_rarity;
             WeaponInstance w = GenerateWeapon(rng, *content_, caps_, base->id, rarity, NextInstanceId(), BuildElements(base->id));
             if (PlaceWeaponItem(w, "chest").ok()) {
+                out.weapon_rarity = std::string(RarityName(w.rarity));
                 GrantWeapon(w, "chest");
                 out.weapon_id = base->id;
                 out.weapon_name = base->name;

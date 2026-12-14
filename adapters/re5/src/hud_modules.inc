@@ -439,6 +439,139 @@ void DrawSplitBet(const PanelReading& s, double now) {
     }
 }
 
+// ---- The chest card (loot_cards.h; the QoL Ideas workshop, 2026-12-14) -------------------------------------------------------
+// Each player's cards at the top middle (the HUD layout's "loot"): the newest whole, a square for each thing with its picture,
+// its count in the corner and its name under it; the older ones a line each under it. Split screen: each player's in their own
+// half. A style stage: under its mission card. Not while a menu is up (DrawInfoPanel).
+ImU32 LootColour(std::uint32_t argb, ImU32 plain) {
+    if (argb == 0) return plain;
+    return IM_COL32((argb >> 16) & 0xFF, (argb >> 8) & 0xFF, argb & 0xFF, 255);
+}
+
+// One thing's picture in a square (`x`, `y` its corner, `sq` its side): the game's picture, a named gun's own, the Naira sign
+// or the mod's icon; false when it has none.
+void DrawLootPicture(const HudPen& p, IDirect3DDevice9* device, const lootcard::Part& part, float x, float y, float sq) {
+    if (!p.list) return;
+    const ImU32 white = HudFade(IM_COL32(255, 255, 255, 255), p.alpha);
+    gunlooks::MenuPicture pic;
+    if (device && ((!part.named.empty() && gunlooks::MenuPictureOfNamed(device, part.named, pic)) ||
+                   (part.item != 0 && gunlooks::MenuPictureOf(device, part.item, pic)))) {
+        p.list->AddImage(static_cast<ImTextureID>(pic.texture), p.P(x + 1.0f, y + 1.0f), p.P(x + sq - 1.0f, y + sq - 1.0f),
+                         ImVec2(pic.u0, pic.v0), ImVec2(pic.u1, pic.v1), white);
+    } else if (part.naira) {
+        const char* sign = "\xE2\x82\xA6";
+        const float size = sq * 0.62f, w = HudPen::W(p.display, size, sign);
+        p.Text(p.display, size, x + (sq - w) * 0.5f, y + sq * 0.14f, kHudGold, sign);
+    } else if (!part.icon.empty() && device) {
+        if (const auto tex = icons::Texture(device, part.icon)) {
+            const float in = sq * 0.18f;
+            p.list->AddImage(static_cast<ImTextureID>(tex), p.P(x + in, y + in), p.P(x + sq - in, y + sq - in), ImVec2(0, 0), ImVec2(1, 1),
+                             HudFade(part.crossed ? IM_COL32(200, 190, 180, 200) : kHudWhite, p.alpha));
+        }
+    }
+    if (part.crossed) p.list->AddLine(p.P(x + sq * 0.16f, y + sq * 0.84f), p.P(x + sq * 0.84f, y + sq * 0.16f), HudFade(kHudRed, p.alpha), p.S(3.0f));
+}
+
+// The newest card, whole: its title and note, then its squares. Its size, measured when the pen has no list.
+ImVec2 DrawLootCard(const HudPen& p, IDirect3DDevice9* device, const lootcard::Card& card, float top) {
+    constexpr float kPad = 8.0f, kSquare = 40.0f, kGap = 8.0f, kTitle = 15.0f, kNote = 10.5f, kName = 10.5f;
+    std::vector<float> widths;
+    float parts = 0.0f;
+    for (const lootcard::Part& part : card.parts) {
+        const float w = std::max(kSquare, std::min(120.0f, HudPen::W(p.value, kName, part.name.c_str())));
+        widths.push_back(w);
+        parts += w + (parts > 0.0f ? kGap : 0.0f);
+    }
+    const float titleW = HudPen::W(p.display, kTitle, card.title.c_str());
+    const float noteW = card.note.empty() ? 0.0f : HudPen::W(p.value, kNote, card.note.c_str());
+    const float w = std::max({parts, titleW + (noteW > 0.0f ? 18.0f + noteW : 0.0f), 150.0f}) + kPad * 2.0f + 6.0f;
+    const float h = kPad + 19.0f + (card.parts.empty() ? 0.0f : kSquare + 4.0f + kName + 2.0f) + kPad;
+    if (!p.list) return ImVec2(w, h);
+    const bool bad = card.kind == lootcard::Kind::Locked;
+    p.Slab(0.0f, top, w, top + h, kHudSlab, 6.0f);
+    p.Fill(6.0f, top, w, top + 3.0f, bad ? kHudRed : card.kind == lootcard::Kind::Chest ? kHudAccent : kHudGood);
+    p.Text(p.display, kTitle, kPad + 4.0f, top + kPad - 1.0f, bad ? kHudWarn : kHudWhite, card.title.c_str());
+    if (noteW > 0.0f) p.Text(p.value, kNote, w - kPad - 6.0f - noteW, top + kPad + 3.0f, bad ? kHudWarn : kHudGold, card.note.c_str(), 1.0f, false);
+    float x = (w - parts) * 0.5f;
+    const float y = top + kPad + 19.0f;
+    for (std::size_t i = 0; i < card.parts.size(); ++i) {
+        const lootcard::Part& part = card.parts[i];
+        const float cw = widths[i], sx = x + (cw - kSquare) * 0.5f;
+        const ImU32 frame = LootColour(part.argb, IM_COL32(233, 193, 112, 90));
+        p.Fill(sx, y, sx + kSquare, y + kSquare, IM_COL32(33, 21, 13, 235));
+        DrawLootPicture(p, device, part, sx, y, kSquare);
+        p.Frame(sx, y, sx + kSquare, y + kSquare, frame);
+        if (part.argb != 0) p.Frame(sx + 1.0f, y + 1.0f, sx + kSquare - 1.0f, y + kSquare - 1.0f, frame);
+        if (!part.tag.empty()) {
+            const float tw = HudPen::W(p.value, 8.0f, part.tag.c_str());
+            p.Fill(sx, y, sx + kSquare, y + 10.0f, frame);
+            p.Text(p.value, 8.0f, sx + (kSquare - tw) * 0.5f, y + 0.5f, kHudInk, part.tag.c_str(), 1.0f, false);
+        }
+        if (!part.count.empty()) {
+            const float cw2 = HudPen::W(p.display, 13.0f, part.count.c_str());
+            p.Text(p.display, 13.0f, sx + kSquare - cw2 - 2.0f, y + kSquare - 16.0f, kHudWhite, part.count.c_str());
+        }
+        const float nw = std::min(cw, HudPen::W(p.value, kName, part.name.c_str()));
+        p.Text(p.value, kName, x + (cw - nw) * 0.5f, y + kSquare + 3.0f, part.naira ? kHudGold : part.crossed ? kHudWarn : kHudWhite,
+               part.name.c_str());
+        x += cw + kGap;
+    }
+    return ImVec2(w, h);
+}
+
+// An older card: a line, its first thing's picture, its title and what it held.
+ImVec2 DrawLootLine(const HudPen& p, IDirect3DDevice9* device, const lootcard::Card& card, float top, float width) {
+    constexpr float kH = 22.0f, kSquare = 18.0f, kSize = 11.0f;
+    std::string text = card.title;
+    for (const lootcard::Part& part : card.parts) text += "   " + part.name + (part.count.empty() ? "" : " " + part.count);
+    const float textW = HudPen::W(p.value, kSize, text.c_str());
+    const float w = std::max(width, 6.0f + kSquare + 8.0f + textW + 12.0f);
+    if (!p.list) return ImVec2(w, kH);
+    p.Slab(0.0f, top, w, top + kH, HudFade(kHudSlab, 0.85f), 4.0f);
+    if (!card.parts.empty()) DrawLootPicture(p, device, card.parts.front(), 8.0f, top + 2.0f, kSquare);
+    p.Text(p.value, kSize, 8.0f + kSquare + 8.0f, top + 4.0f, card.kind == lootcard::Kind::Locked ? kHudWarn : kHudDim, text.c_str(), 1.0f, false);
+    return ImVec2(w, kH);
+}
+
+// The game's tick puts cards here (PushLoot, mod.cpp); drawn and dropped here. Solo and online: the first stack, the player's
+// own; split screen: each player's in their half.
+void DrawLootCards(const PanelReading& s, double now) {
+    HudCanvas c;
+    if (!HudCanvasNow(c)) return;
+    IDirect3DDevice9* device = overlay::FrameDevice();
+    for (int seat = 0; seat < (s.split ? 2 : 1); ++seat) {
+        lootcard::Stack& stack = g_loot[static_cast<std::size_t>(seat)];
+        stack.Drop(now);
+        const auto& cards = stack.Cards();
+        if (cards.empty()) continue;
+        hudlayout::Module m = g_hudLayout.loot;
+        if (s.split) {
+            // Each player's half (360 high): at its top middle, a little smaller.
+            m.anchor = hudlayout::Anchor::TopCenter;
+            m.x = 0.0f;
+            m.y = 8.0f + 360.0f * static_cast<float>(seat);
+            m.scale *= 0.8f;
+        } else if (s.styleOn) {
+            m.y = std::max(m.y, g_hudLayout.mission.y + 82.0f);  // a style stage's clock and mission card hold the top
+        }
+        const float slide = (1.0f - lootcard::In(cards.front(), now)) * -10.0f;
+        DrawHudModule(c, m, 1.0f, 1.0f, [&](const HudPen& p, ImVec2) {
+            HudPen first = p;
+            first.alpha = p.alpha * lootcard::Alpha(cards.front(), now);
+            const ImVec2 whole = DrawLootCard(first, device, cards.front(), slide);
+            float y = whole.y + 4.0f, w = whole.x;
+            for (std::size_t i = 1; i < cards.size(); ++i) {
+                HudPen line = p;
+                line.alpha = p.alpha * lootcard::Alpha(cards[i], now) * 0.9f;
+                const ImVec2 size = DrawLootLine(line, device, cards[i], y, whole.x);
+                w = std::max(w, size.x);
+                y += size.y + 4.0f;
+            }
+            return ImVec2(w, y - 4.0f);
+        });
+    }
+}
+
 void DrawHudModules(const PanelReading& s, double now) {
     const hudlayout::Layout& L = g_hudLayout;
     HudCanvas c;

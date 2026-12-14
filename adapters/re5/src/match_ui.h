@@ -146,6 +146,7 @@ struct ViewRow {
     float hold = 0.0f;           // nativemenu::Item's: seconds A is held to choose it (hold_press.h)
     float held = 0.0f;           // how full its bar is now (0..1)
     std::string tileNumber, tileCaption, tileSection;  // nativemenu::Item's: a STATISTICS tile
+    healthbar::Change health;    // nativemenu::Item's: what it does to the player's health (none: no bar)
 };
 struct View {
     std::string header;
@@ -166,6 +167,7 @@ struct View {
     bool keyboard = true;
     std::string backAction;
     std::int64_t money = -1;  // nativemenu::Screen's money, cell columns and run map
+    float health = -1.0f;     // nativemenu::Screen's: the player's health beside the money (-1 none)
     bool credits = false;     // nativemenu::Screen::credits: the money and prices are Credits
     int gridColumns = 3;
     nativemenu::RunMap map;

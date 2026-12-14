@@ -132,20 +132,23 @@ struct OnlineArenaChests {
 
     void Notice(unsigned site, const Loot& loot, std::uint32_t received, std::int64_t totalSupplies) const {
         const auto outcome = loot.outcome;
-        if (outcome == Outcome::Locked) OnlinePickupNotice("Chest locked. Defeat Majini for keys.", Now());
+        // The chest card (the QoL Ideas workshop, 2026-12-14): this PC's opener's, as offline; the partner's chests later.
+        if (outcome == Outcome::Locked) PushLoot(0, LockedCard(), Now());
         else if (outcome == Outcome::AlreadyOpened) OnlinePickupNotice("Your partner opened that chest.", Now());
         else if (outcome == Outcome::Refused) OnlinePickupNotice("This chest is unavailable.", Now());
         else if (outcome == Outcome::Opened) {
-            std::string message = "Chest opened. +" + rm::NairaText(totalSupplies);
+            lootcard::Card card;
+            card.title = "CHEST";
             if (received) {
                 for (const auto& e : g->content->loadouts().equipment) {
                     if (e.game_item != loot.item) continue;
-                    message += ", " + e.name + " x" + std::to_string(received);
+                    card.parts.push_back(EquipmentPart(e.id, e.name, static_cast<int>(received)));
                     break;
                 }
             }
-            if (received < loot.count) message += " (" + std::to_string(loot.count - received) + " sold)";
-            OnlinePickupNotice(message + ".", Now());
+            if (totalSupplies > 0) card.parts.push_back(NairaPart(totalSupplies));
+            if (received < loot.count) card.note = std::to_string(loot.count - received) + " SOLD";
+            PushLoot(0, std::move(card), Now());
         }
         RM_LOGI("online chest: %s epoch=%llu site=%u outcome=%u supplies=%lld item=%04X delivered=%u/%u",
                 host ? "host" : "guest", static_cast<unsigned long long>(state.epoch), site,

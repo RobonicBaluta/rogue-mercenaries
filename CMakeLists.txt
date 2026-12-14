@@ -312,6 +312,7 @@ if(RM_BUILD_TESTS)
         tests/test_online_drops.cpp
         tests/test_supply_crates.cpp
         tests/test_test_guide.cpp
+        tests/test_qol_ideas.cpp
     )
     target_link_libraries(rm_tests PRIVATE rm_core rm_json rm_catch2)
     if(WIN32)

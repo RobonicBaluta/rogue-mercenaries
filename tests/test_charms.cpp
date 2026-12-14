@@ -136,6 +136,7 @@ TEST_CASE("the Fidelity Card's every third chest holds a weapon of at least its 
         const WeaponInstance* w = Held(h.rc, chest->weapon_id);
         REQUIRE(w != nullptr);
         CHECK(static_cast<int>(w->rarity) >= static_cast<int>(Rarity::Rare));
+        CHECK(chest->weapon_rarity == std::string(RarityName(w->rarity)));  // the chest card's border (the QoL Ideas workshop)
     }
 }
 

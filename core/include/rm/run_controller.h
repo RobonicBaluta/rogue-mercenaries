@@ -423,6 +423,7 @@ struct ChestReward {
     int item_count = 0;
     std::string weapon_id;     // weapon placed, if any
     std::string weapon_name;
+    std::string weapon_rarity;  // its rarity's name (RarityName): the chest card's border
     std::string refined_instance_id;  // a gun refined one tier up (the rarity remake), if any
     std::string refined_name;
     std::string refined_rarity;       // the tier it reached

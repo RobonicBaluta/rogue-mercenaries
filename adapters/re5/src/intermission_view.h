@@ -37,6 +37,7 @@ inline View MenuView(const nativemenu::Screen& screen, int cursor, int& offset, 
     view.gridColumns = std::clamp(screen.gridColumns, 1, 4);
     view.grid = std::clamp(screen.grid, 0, std::min(view.gridColumns * 3, view.totalItems));
     view.money = screen.money;
+    view.health = screen.health;
     view.credits = screen.credits;
     view.map = screen.map;
     view.lobby = screen.lobby;
@@ -146,6 +147,7 @@ inline View MenuView(const nativemenu::Screen& screen, int cursor, int& offset, 
         row.tileNumber = item.tileNumber;
         row.tileCaption = item.tileCaption;
         row.tileSection = item.tileSection;
+        row.health = item.health;
         view.rows.push_back(std::move(row));
     };
     if (view.portraits || view.music || view.splitPick || view.shop || view.achievements || view.perks) {

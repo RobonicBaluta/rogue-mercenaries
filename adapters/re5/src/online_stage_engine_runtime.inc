@@ -923,7 +923,7 @@ void DriveOnlineStage(double now) {
     const auto currentHud = netprobe::ActiveHud(exchange, startup.epoch, startup.stage);
     if (wave.combatHud && currentHud && currentHud->keys > wave.combatHud->keys &&
         currentHud->seats[wave.isHost ? 0 : 1].keysNeeded)
-        OnlinePickupNotice("Key found   " + Plural(currentHud->keys, "key"), now);
+        PushLoot(0, KeyFoundCard(currentHud->keys), now);  // the chest card (the QoL Ideas workshop)
     wave.combatHud = currentHud;
     if (!currentHud) wave.hudSequence = 0;
     else if (wave.hudSequence != exchange.snapshot.sequence) {
@@ -986,6 +986,7 @@ void DriveOnlineStage(double now) {
             g_onlineStageUiHost.ViewModel().SetArenaContext(g->content, character ? role + "  " + character->name : role,
                                                           wave.arenaNumber, objective, exchange.snapshot.stage);
             g_onlineStageUiHost.ViewModel().SetUpgradeLines(OnlineUpgradeSections);  // an upgrade's lines, now -> after
+            g_onlineStageUiHost.ViewModel().SetHealth(LocalHealthShare);  // this PC's health in the shop (the QoL Ideas workshop)
             bool begun = false;
             if (wave.isHost) {
                 auto* session = startup.bridge->Session();

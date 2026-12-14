@@ -10,6 +10,8 @@
 #include <string>
 #include <vector>
 
+#include "health_bar.h"
+
 // A name as the Season Shop dresses it (name_look.h): the boards, the lobby, Browse Hosts and the run's end carry one.
 namespace rmre5::namelook {
 struct Look;
@@ -312,6 +314,9 @@ struct Item {
     // A STATISTICS tile (Screen::stats; the user's quick pick in the Smaller Improvements workshop, 2026-12-09: "each in a
     // section with big numbers"): its number large, its words under it, the section it sits in.
     std::string tileNumber, tileCaption, tileSection;
+    // What it does to the player's health (health_bar.h; the QoL Ideas workshop, 2026-12-14): the run's shop's heal, a "?"
+    // stop's choice. Shown as a bar in its panel (and along a shop square's foot); none: no bar.
+    healthbar::Change health;
     // A portrait tile's Ascension badge ("A3": the highest level the character won; empty none), top left on the tile.
     std::string ascension;
     // A SHOP-like tile's icon drawn in this colour (0xAARRGGBB; 0 white): ACHIEVEMENTS' metals, dark until earned
@@ -747,6 +752,7 @@ struct Screen {
     std::string owner;       // player or character using this screen
     int stage = -1;          // stage picture shown when the cursor row has none (-1 = none)
     std::int64_t money = -1;  // the player's Naira, after the header (-1 none)
+    float health = -1.0f;     // the player's health beside it, a share of the most (the QoL Ideas workshop; -1 none)
     bool credits = false;     // `money` and the prices are the profile's Credits (the menu's SHOP), not Naira
     int gridColumns = 3;      // the cells' columns (the shop's tiles: 4)
     RunMap map;               // NEXT ROUTE's run map (no layers: none)

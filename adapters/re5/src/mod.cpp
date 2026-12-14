@@ -82,6 +82,9 @@
 #include "gun_stock_read.h"
 #include "loot_reel.h"
 #include "run_end.h"
+#include "daily_clock.h"
+#include "health_bar.h"
+#include "loot_cards.h"
 #include "stage_clear.h"
 #include "contract_card.h"
 #include "guards_card.h"
@@ -6716,6 +6719,59 @@ std::vector<nativemenu::MoveLine> SkinMoves(const rm::Content& content, const rm
 // and route fixed, your best score kept"). The day is the UTC date.
 std::string DailyToday() { return rm::DailyDate(static_cast<std::int64_t>(std::time(nullptr))); }
 
+// The daily countdown's words now (daily_clock.h; the QoL Ideas workshop, 2026-12-14): "ENDS IN 8H 54M" while today's daily
+// run can still be played, "NEXT IN 8H 54M" once it has been (one try a day).
+std::string DailyClockLine(const rm::RunController& run) {
+    const rm::DailyRecord* played = run.profile().DailyFor(DailyToday());
+    const bool done = played != nullptr && played->attempts > 0 && !g->content->economy().daily.retries;
+    return dailyclock::Line(!done, static_cast<std::int64_t>(std::time(nullptr)));
+}
+
+// The day DAILY RUN was last opened (<data>\daily_seen.txt; "" never): the main menu row's NEW until it is opened that day.
+std::string& DailySeenDay() {
+    static std::string day;
+    static bool read = false;
+    if (!read) {
+        read = true;
+        const std::vector<std::string> lines = ReadShopLines(ShopFile(L"daily_seen.txt"));
+        if (!lines.empty()) day = lines.front();
+    }
+    return day;
+}
+
+void MarkDailySeen() {
+    const std::string today = DailyToday();
+    std::string& seen = DailySeenDay();
+    if (seen == today) return;
+    seen = today;
+    WriteSeasonLines(ShopFile(L"daily_seen.txt"), {today});
+}
+
+// The player's health as the run's shop and the "?" stops show it (health_bar.h; the QoL Ideas workshop): a share of the
+// most, -1 unknown. Split screen: the player whose turn it is; else this PC's player (online too).
+float LocalHealthShare() {
+    const std::uintptr_t player = engine::LocalPlayer();
+    const auto hp = player ? engine::ReadHp(player) : std::nullopt;
+    return hp ? healthbar::Share(hp->hp, hp->max) : -1.0f;
+}
+float SeatHealthShare(int seat) {
+    const std::uintptr_t player = engine::HumanPlayerInSlot(seat);
+    const auto hp = player ? engine::ReadHp(player) : std::nullopt;
+    return hp ? healthbar::Share(hp->hp, hp->max) : -1.0f;
+}
+float ShopHealthShare(const rm::RunController& run) {
+    return run.SeatCount() <= 1 ? LocalHealthShare() : SeatHealthShare(run.ActiveSeat());
+}
+
+// The shop's heal at full health would all be lost (the user's note, the QoL Ideas workshop: "Can't heal when you are full
+// health"): refused, said, logged. Every way to buy it asks (the menu, the overlay's window); online, online_stage_ui.h.
+bool RefuseHealAtFull(const rm::RunController& run, const rm::OfferView& offer) {
+    if (offer.kind != "heal" || offer.purchased || ShopHealthShare(run) < 1.0f) return false;
+    g->toasts.Push("You are at full health: nothing to heal.");
+    RM_LOGI("shop: the heal refused at full health");
+    return true;
+}
+
 // "Chris Redfield, Safari" (the outfit's name when the character has more than one).
 std::string DailyWho(const std::string& characterId, const std::string& skinId) {
     const rm::CharacterDef* c = g->content->FindCharacter(characterId);
@@ -6774,6 +6830,7 @@ nativemenu::Screen DailyScreen(rm::RunController& run) {
     } else if (!run.DailyOpen(today)) {
         go.label = "PLAYED TODAY";
         go.locked = true;
+        go.detail = DailyClockLine(run);  // "NEXT IN 8H 54M" (the QoL Ideas workshop)
         go.help = DailyResumable(run, today) ? "Today's run can go on: CONTINUE RUN\non the Rogue Mercenaries menu."
                                              : "A new daily run comes at midnight UTC.\nEveryone plays the same one.";
     } else {
@@ -6783,6 +6840,8 @@ nativemenu::Screen DailyScreen(rm::RunController& run) {
         go.help = who + ".\n" + (run.CanResumeRun() ? std::string("Banks the run you can continue.")
                                   : daily.retries   ? std::string("As often as you like: your best counts.")
                                                     : std::string("One try a day: it counts once it starts."));
+        if (played != nullptr && played->attempts > 0)
+            go.help += "\nToday's ends in " + dailyclock::Text(dailyclock::SecondsLeft(static_cast<std::int64_t>(std::time(nullptr)))) + ".";
     }
     screen.items.push_back(std::move(go));
     const auto row = [&](std::string label, std::string detail, std::string help, const char* icon, int portrait) {
@@ -6807,7 +6866,20 @@ nativemenu::Screen DailyScreen(rm::RunController& run) {
         row("TODAY", "UNDER WAY", DailyResumable(run, today) ? "Started, not finished: CONTINUE RUN\ngoes on with it." : "Started, not finished.",
             "star", portraitOf(*played));
     } else {
-        row("TODAY", "NOT PLAYED", "Everyone gets the same character, outfit,\nlength and arenas today.", "star", screen.portrait);
+        row("TODAY", DailyClockLine(run), "Not played yet. Everyone gets the same character,\noutfit, length and arenas today.", "star",
+            screen.portrait);
+    }
+    // A peek at tomorrow's once today's is played (the QoL Ideas workshop's quick pick): every day's draw is known ahead, the
+    // same for everyone.
+    if (played != nullptr && played->attempts > 0) {
+        const std::int64_t now = static_cast<std::int64_t>(std::time(nullptr));
+        const rm::DailyPlan next = run.Daily(rm::DailyDate(now + dailyclock::kDay));
+        if (next.valid()) {
+            const std::string who = daily.fixed_character ? DailyWho(next.character_id, next.skin_id) : std::string("Your pick in CHARACTERS");
+            row("TOMORROW", Upper(DailyLength(next.length_id)),
+                who + ".\nIt comes at midnight UTC, in " + dailyclock::Text(dailyclock::SecondsLeft(now)) + ".", "clock",
+                daily.fixed_character ? DailyPortrait(next) : screen.portrait);
+        }
     }
     // The day's perks (EconomyConfig::Daily::fixed_perks; the user's pick on the leaderboards plan, 2026-12-02).
     if (plan.valid() && !plan.perks.empty()) {
@@ -7032,7 +7104,8 @@ nativemenu::Screen RunDetailsScreen(rm::RunController& run) {
         add("DAILY RUN   " + rm::score::FormatPoints(s.daily_score) + (best ? "   NEW BEST" : ""),
             "The daily run of " + rm::DailyLabel(s.daily_date) + ".\n" +
                 (best ? std::string("Your best daily run yet.")
-                      : "Your best daily run: " + rm::score::FormatPoints(s.daily_best_before) + "."),
+                      : "Your best daily run: " + rm::score::FormatPoints(s.daily_best_before) + ".") +
+                "\n" + dailyclock::AfterRun(s.daily_date, DailyToday(), static_cast<std::int64_t>(std::time(nullptr))),
             "clock");
     }
     // What the run's boss wins opened on the ladder: right under the first row, seen without scrolling.
@@ -7246,6 +7319,8 @@ nativemenu::Screen RunResultsScreen(rm::RunController& run) {
     in.finalArena = Plain(s.final_arena);
     in.deathRate = eco.credits.death_rate;
     in.balance = run.profile().credits.balance();
+    if (!s.daily_date.empty())
+        in.dailyNext = dailyclock::AfterRun(s.daily_date, DailyToday(), static_cast<std::int64_t>(std::time(nullptr)));
     screen.runEnd = runend::Build(s, in);
     // Where it landed on its board (the Leaderboards Refined canvas's AfterRun), else the boards' chip.
     StartLanding(s);
@@ -8300,16 +8375,21 @@ private:
                             const rm::DailyRecord* played = profile.DailyFor(today);
                             Item item{"DAILY RUN", "", false, 0, "clock"};
                             item.key = "daily";
+                            // The countdown in place of the day or the score (the QoL Ideas workshop, 2026-12-14): ENDS IN before
+                            // it is played, NEXT IN after; the score is in the help. NEW from midnight until DAILY RUN is opened.
+                            if (plan.valid()) {
+                                item.detail = DailyClockLine(run);
+                                if (dailyclock::IsNew(today, DailySeenDay(), run.DailyOpen(today), played != nullptr && played->attempts > 0))
+                                    item.badge = "NEW";
+                            }
                             if (played != nullptr && played->finished) {
-                                item.detail = rm::score::FormatPoints(played->score);
                                 item.help = "Today: " + rm::score::FormatPoints(played->score) + " points, " + DailyReach(*played) + ".";
                                 if (profile.daily_best) {
                                     item.help += "\nBest: " + rm::score::FormatPoints(profile.daily_best->score) + " on " +
                                                  rm::DailyLabel(profile.daily_best->date) + ".";
                                 }
                             } else if (plan.valid()) {
-                                item.detail = Upper(rm::DailyLabel(today).substr(0, rm::DailyLabel(today).size() - 5));  // "30 NOV"
-                                item.help = (g->content->economy().daily.fixed_character ? DailyWho(plan.character_id, plan.skin_id)
+                                item.help = Upper(rm::DailyLabel(today).substr(0, rm::DailyLabel(today).size() - 5)) + ": " + (g->content->economy().daily.fixed_character ? DailyWho(plan.character_id, plan.skin_id)
                                                                                          : std::string("Your character")) +
                                             ".\n" + DailyLength(plan.length_id) + ": the same for everyone.";
                                 if (g->content->economy().daily.fixed_character) item.portrait = DailyPortrait(plan);
@@ -9264,6 +9344,7 @@ private:
                 screen.owner = InventoryOwner(run);
                 screen.header = run.SeatCount() > 1 ? "SHOP   SHARED" : "SHOP";
                 screen.money = s.supplies;
+                screen.health = ShopHealthShare(run);  // the QoL Ideas workshop: the health bar beside the Naira
                 LogOffersOnce("shop", s.shop_offers);
                 const bool gridFull = GridFull();
                 for (const auto& o : s.shop_offers) {
@@ -9310,6 +9391,8 @@ private:
                         item.locked = true;
                         item.help = OfferDetail(o) + "\n" + Plain(run.state().character.name) + " cannot use this weapon.";
                     }
+                    // The heal: YOU 62% on its square, the bar's change in its panel, not bought at full health.
+                    if (o.kind == "heal" && !o.purchased) healthbar::OnHealSquare(item, screen.health, healthbar::HealShare(o.title));
                     screen.items.push_back(std::move(item));
                 }
                 if (s.restock_price >= 0) {
@@ -9701,6 +9784,10 @@ private:
                 for (const rm::StopChoice& c : stop->choices) screen.stopScene.chances.push_back(static_cast<float>(c.chance));
                 screen.money = run.state().supplies.balance();
                 screen.empty_help = Plain(stop->scene);
+                // The health bar when a choice heals or hurts (the QoL Ideas workshop's quick pick: the ruins' Rest, the ambush's
+                // Slip away).
+                const auto touchesHealth = [](const rm::StopChoice& c) { return c.win.heal > 0.0 || c.win.hurt > 0.0 || c.lose.hurt > 0.0; };
+                if (std::any_of(stop->choices.begin(), stop->choices.end(), touchesHealth)) screen.health = ShopHealthShare(run);
                 const bool voting = run.SeatCount() > 1;
                 for (std::size_t i = 0; i < stop->choices.size(); ++i) {
                     const rm::StopChoice& c = stop->choices[i];
@@ -9722,6 +9809,11 @@ private:
                     item.help = Plain(stop->scene) + (note.empty() ? std::string() : "\n" + note);
                     item.detail = !c.odds.empty() ? Upper(c.odds) : c.cost_naira > 0 ? rm::NairaText(c.cost_naira) : c.win.loan.Any() ? "LOAN" : std::string();
                     item.icon = !c.win.next.fight.empty() ? "explosion" : c.cost_naira > 0 || c.win.loan.Any() ? "supplies" : c.chance < 1.0 ? "star" : "flag";
+                    if (screen.health >= 0.0f && touchesHealth(c)) {
+                        const bool sureHurt = c.win.hurt > 0.0;
+                        const double hurt = std::max(c.win.hurt, c.chance < 1.0 ? c.lose.hurt : 0.0);
+                        item.health = healthbar::OfStop(screen.health, static_cast<float>(c.win.heal), static_cast<float>(hurt), !sureHurt);
+                    }
                     if (voting) {
                         const ModState::RouteVote& vote = RouteVotes(run);
                         for (int seat = 0; seat < std::min(run.SeatCount(), 4); ++seat) {
@@ -10013,6 +10105,7 @@ private:
                     break;
                 }
                 if (row == MainRow::Daily) {
+                    MarkDailySeen();  // the row's NEW goes (the QoL Ideas workshop)
                     d.outcome = Outcome::Push;
                     d.next = ScreenId::Daily;
                     break;
@@ -10563,6 +10656,10 @@ private:
                 const rm::RunSnapshot s = run.Snapshot(Now());
                 const int offers = static_cast<int>(s.shop_offers.size());
                 if (index >= 0 && index < offers) {
+                    if (RefuseHealAtFull(run, s.shop_offers[static_cast<std::size_t>(index)])) {
+                        d.outcome = Outcome::Denied;
+                        break;
+                    }
                     const rm::Status st = run.Purchase(static_cast<std::size_t>(index));
                     Report(st, "purchase");
                     if (!st.ok()) g->toasts.Push(st.message);
@@ -11275,6 +11372,103 @@ bool ClearPoseHolding() {
     return until != 0 && GetTickCount64() < until;
 }
 bool BeginClearPose(double now, bool online);  // below
+
+// ---- The chest card (loot_cards.h; the QoL Ideas workshop, 2026-12-14) ------------------------------------------------------
+// What a chest, a key, a build's melee kill and a supply crate give, as a card at the top middle (hud_modules.inc's
+// DrawLootCards) in place of the HUD's top line. Each player's own: split screen in their half, online this PC's player's.
+std::array<lootcard::Stack, 2> g_loot;
+bool OnlineArenaOwnsMatch();  // below
+
+// Whose cards: split screen the player whose turn it is, else the first (this PC's player).
+int LootSeat() { return g->run->SeatCount() > 1 && !OnlineArenaOwnsMatch() ? std::clamp(g->run->ActiveSeat(), 0, 1) : 0; }
+
+// A card comes, with a sound (the quick pick "a sound with the card"). The game's own item pickup sound is the player's
+// sound bank's (uPlayer::PickUpItem, 0x007E9DF0, plays none through the menus' sound call 0x0079F790): the card plays the
+// menus' confirm click (0x45, the sound the mod's menus play on a choice), through this PC's player.
+void PushLoot(int seat, lootcard::Card card, double now) {
+    card.at = now;
+    RM_LOGI("loot card: seat %d, %s%s%s", seat, card.title.c_str(), card.note.empty() ? "" : ", ", card.note.c_str());
+    g_loot[static_cast<std::size_t>(std::clamp(seat, 0, 1))].Push(std::move(card));
+    if (engine::Caps().playMenu && ReadOr<std::uintptr_t>(re5::addr::kSoundManager, 0) != 0) {  // the sound call reads it
+        if (const std::uintptr_t player = engine::LocalPlayer()) nativemenu::Sound(nativemenu::SoundKind::Decide, player);
+    }
+}
+
+// KEY FOUND as a card: the keys held now (offline the kill's, online the shared count's rise).
+lootcard::Card KeyFoundCard(int keys) {
+    lootcard::Card card;
+    card.kind = lootcard::Kind::Key;
+    card.title = "KEY FOUND";
+    lootcard::Part key;
+    key.icon = "key";
+    key.name = Upper(Plural(keys, "key")) + " HELD";
+    card.parts.push_back(std::move(key));
+    return card;
+}
+
+// LOCKED as a card (the quick pick): a crossed key, KILL MAJINI FOR KEYS.
+lootcard::Card LockedCard() {
+    lootcard::Card card;
+    card.kind = lootcard::Kind::Locked;
+    card.title = "LOCKED";
+    card.note = "KILL MAJINI FOR KEYS";
+    lootcard::Part key;
+    key.icon = "key";
+    key.crossed = true;
+    key.name = "NO KEY";
+    card.parts.push_back(std::move(key));
+    return card;
+}
+
+// The Naira a card shows: the gold sign and the amount.
+lootcard::Part NairaPart(std::int64_t naira) {
+    lootcard::Part part;
+    part.naira = true;
+    part.name = rm::NairaText(naira);
+    return part;
+}
+
+// An item's square by its catalog id: its picture, name and count.
+lootcard::Part EquipmentPart(const std::string& id, const std::string& name, int count) {
+    lootcard::Part part;
+    if (const rm::EquipmentDef* e = g->content->loadouts().FindEquipment(id); e != nullptr && e->game_item > 0)
+        part.item = static_cast<std::uint32_t>(e->game_item);
+    part.name = Upper(Plain(name));
+    part.count = lootcard::Count(count);
+    return part;
+}
+
+// A chest's card: the gun (its rarity border and tag), the item and its count, a refined gun, the Naira, the keys left.
+lootcard::Card ChestCard(const rm::ChestReward& chest) {
+    lootcard::Card card;
+    card.title = "CHEST " + std::to_string(chest.number);
+    card.note = lootcard::ChestNote(chest.key_used, g->run->state().keys, chest.charm.empty() ? std::string() : Upper(Plain(chest.charm)));
+    if (!chest.weapon_id.empty()) {
+        lootcard::Part gun;
+        if (const rm::WeaponBaseDef* w = g->content->FindWeapon(chest.weapon_id); w != nullptr && w->game_item > 0)
+            gun.item = static_cast<std::uint32_t>(w->game_item);
+        gun.name = Upper(Plain(chest.weapon_name));
+        gun.tag = Upper(chest.weapon_rarity);
+        gun.argb = chest.weapon_rarity.empty() ? 0u : RarityColour(chest.weapon_rarity);
+        card.parts.push_back(std::move(gun));
+    }
+    if (!chest.item_id.empty()) card.parts.push_back(EquipmentPart(chest.item_id, chest.item_name, chest.item_count));
+    if (!chest.refined_name.empty()) {
+        lootcard::Part refined;
+        for (const rm::WeaponInstance& w : g->run->state().weapons) {
+            if (w.instance_id != chest.refined_instance_id) continue;
+            if (const rm::WeaponBaseDef* base = g->content->FindWeapon(w.base_id); base != nullptr && base->game_item > 0)
+                refined.item = static_cast<std::uint32_t>(base->game_item);
+            refined.named = w.named_id;
+        }
+        refined.name = Upper(Plain(chest.refined_name)) + " TO " + Upper(chest.refined_rarity);
+        refined.tag = "REFINED";
+        refined.argb = RarityColour(chest.refined_rarity);
+        card.parts.push_back(std::move(refined));
+    }
+    if (chest.supplies > 0) card.parts.push_back(NairaPart(chest.supplies));
+    return card;
+}
 
 #include "online_stage_ui_host.inc"
 
@@ -14326,8 +14520,8 @@ void ApplyBuildHealth() {
 void BuildKillNotice(const rm::KillOutcome& outcome, double now) {
     const rm::RunState& state = g->run->state();
     if (outcome.key_dropped) {
-        g->notice = "KEY FOUND   " + Upper(Plural(state.keys, "key"));
-        g->noticeUntil = now + 3.0;
+        // The chest card (the QoL Ideas workshop): KEY FOUND and the keys held, in place of the line.
+        PushLoot(LootSeat(), KeyFoundCard(state.keys), now);
         RM_LOGI("keys: a key dropped, %d held", state.keys);
     }
     if (!outcome.stat_gained.empty()) {
@@ -14336,9 +14530,16 @@ void BuildKillNotice(const rm::KillOutcome& outcome, double now) {
             {"move_speed", "SPEED"}, {"heal", "HEALING"}, {"supplies", "NAIRA"}};
         const auto it = names.find(outcome.stat_gained);
         const std::string stat = it != names.end() ? it->second : Upper(outcome.stat_gained);
-        g->notice = Upper(Plain(state.character.build.name)) + "   " + stat + " UP " +
-                    std::to_string(static_cast<int>(std::lround(outcome.stat_amount * 100.0))) + " PERCENT";
-        g->noticeUntil = now + 3.0;
+        // The chest card (the QoL Ideas workshop): the build's name and the stat it gained, in place of the line.
+        lootcard::Card card;
+        card.kind = lootcard::Kind::Stat;
+        card.title = Upper(Plain(state.character.build.name));
+        card.note = "MELEE KILL";
+        lootcard::Part gain;
+        gain.icon = "star";
+        gain.name = lootcard::StatGain(stat, outcome.stat_amount);
+        card.parts.push_back(std::move(gain));
+        PushLoot(LootSeat(), std::move(card), now);
         RM_LOGI("build: melee kill, %s +%.2f (%d gains)", outcome.stat_gained.c_str(), outcome.stat_amount, state.stats.gains);
     }
 }
@@ -19072,6 +19273,45 @@ int NearestSeat(const float pos[3]) {
 bool SupplyCrateBroken(std::uintptr_t unit, const float pos[3], double now);  // below: a supply crate's statue broke
 bool FlareCrateBroken(std::uintptr_t unit, const float pos[3]);  // the Signal Flare's crate broke (signal_flare_drive.inc)
 
+// The QoL Ideas workshop's live words (2026-12-14): the daily countdown on the main menu and DAILY RUN (each minute; each
+// second in the last hour), and the health in the run's shop and on a stop (a heal bought lands a moment later, when the
+// game applies it): the screen is built again when they change.
+bool IsShowingQol(nativemenu::ScreenId id) { return nativemenu::IsShowing(id) || matchui::Showing(id); }
+void DriveQolScreens() {
+    static std::string shownClock;
+    if (IsShowingQol(nativemenu::ScreenId::Main) || IsShowingQol(nativemenu::ScreenId::Daily)) {
+        const std::string clock = dailyclock::Text(dailyclock::SecondsLeft(static_cast<std::int64_t>(std::time(nullptr))));
+        if (clock != shownClock) {
+            if (!shownClock.empty()) {
+                nativemenu::RequestRefresh();
+                matchui::RequestRefresh();
+            }
+            shownClock = clock;
+        }
+    } else {
+        shownClock.clear();
+    }
+    static int shownHealth = -2;
+    const bool shop = matchui::Showing(nativemenu::ScreenId::MatchShop) || matchui::Showing(nativemenu::ScreenId::MatchStop);
+    const bool online = g_onlineStageUiHost.SuppressNormalUi();  // the online intermission's screens
+    if (shop || online) {
+        // Split screen: both seats' (each one's screens are built in its own turn; the tick has none).
+        const auto percentOf = [](float share) { return share < 0.0f ? -1 : healthbar::Percent(share); };
+        const bool split = shop && g->run->HasActiveRun() && g->run->SeatCount() > 1;
+        const int percent = split ? (percentOf(SeatHealthShare(0)) + 1) * 1000 + percentOf(SeatHealthShare(1)) + 1
+                                  : percentOf(LocalHealthShare());
+        if (percent != shownHealth) {
+            if (shownHealth != -2) {
+                if (shop) matchui::RequestRefresh();
+                if (online) g_onlineStageUiHost.RequestRefresh();
+            }
+            shownHealth = percent;
+        }
+    } else {
+        shownHealth = -2;
+    }
+}
+
 void OpenChests(double now) {
     rm::RunController& run = *g->run;
     SuppressMercAddTime((run.HasActiveRun() && g->match.inMatch) || OnlineArenaOwnsMatch());
@@ -19105,8 +19345,7 @@ void OpenChests(double now) {
             continue;
         }
         if (chest->locked) {
-            g->notice = "LOCKED   KILL MAJINI FOR KEYS";
-            g->noticeUntil = now + 3.0;
+            PushLoot(LootSeat(), LockedCard(), now);  // the chest card (the QoL Ideas workshop), in place of the line
             if (located) g->relockChests.push_back({{pos[0], pos[1], pos[2]}, now + 2.5});
             RM_LOGI("keys: chest locked (no key)%s", located ? ", it comes back" : "");
             continue;
@@ -19120,8 +19359,7 @@ void OpenChests(double now) {
         if (!chest->refined_name.empty()) line += "   " + Upper(Plain(chest->refined_name)) + " REFINED TO " + Upper(chest->refined_rarity);
         if (chest->key_used) line += "   KEY USED";
         if (!chest->charm.empty()) line = Upper(Plain(chest->charm)) + "   " + line;
-        g->notice = line;
-        g->noticeUntil = now + 4.0;
+        PushLoot(LootSeat(), ChestCard(*chest), now);  // the chest card (the QoL Ideas workshop), in place of the line
         RM_LOGI("chest %d: %s", chest->number, line.c_str());
     }
 }
@@ -20287,6 +20525,7 @@ void DrawInfoPanel(double now) {
     const auto reading = ReadPanel(now);
     if (!reading) return;
     const auto& s = *reading;
+    DrawLootCards(s, now);  // the chest card (the QoL Ideas workshop): each player's
     // One view: the HUD's modules where the layout puts them (hud_modules.inc). Split screen: each player's strip.
     if (!s.split) {
         DrawHudModules(s, now);
@@ -21673,8 +21912,21 @@ void GiveSupplyCrate(int seat) {
     const int stored = inGrid < gift->count ? KeepInRunStash(gift->ammo, gift->count - inGrid, "did not fit") : 0;
     RM_LOGI("supply: seat %d took a crate: %d of %04X (%s, one of %zu kinds carried; %d in the grid, %d to the storage)", seat,
             gift->count, static_cast<unsigned>(gift->ammo), gift->category.c_str(), guns.size(), inGrid, stored);
-    if (inGrid > 0) g->toasts.Push("+" + std::to_string(inGrid) + " " + GridItemName(gift->ammo));
-    if (stored > 0) g->toasts.Push("+" + std::to_string(stored) + " " + GridItemName(gift->ammo) + " to the storage");
+    // The chest card (the QoL Ideas workshop): the rounds' picture and the count given, in place of the messages. Nothing
+    // given (no room anywhere): no card, as there was no message.
+    const int given = inGrid + std::max(0, stored);
+    if (given <= 0) return;
+    lootcard::Card card;
+    card.kind = lootcard::Kind::Crate;
+    card.title = "SUPPLY CRATE";
+    if (stored > 0) card.note = std::to_string(stored) + " TO THE STORAGE";
+    if (given < gift->count) card.note += (card.note.empty() ? "" : "   ") + std::to_string(gift->count - given) + " LOST: NO ROOM";
+    lootcard::Part rounds;
+    rounds.item = gift->ammo;
+    rounds.name = Upper(GridItemName(gift->ammo));
+    rounds.count = "x" + std::to_string(given);
+    card.parts.push_back(std::move(rounds));
+    PushLoot(seat, std::move(card), Now());
 }
 
 // A time statue broke (OpenChests): a supply crate's starts its take, its owner's, with them within reach; broken with
@@ -35418,6 +35670,7 @@ private:
         LogProfile(now);
         DriveBoards(now);  // the online leaderboards' answers and the next record to send
         DriveSeason(now);  // the season's looks, the Steam link's wait, the look in the lobby
+        DriveQolScreens();  // the daily countdown and the shop's health as they change (the QoL Ideas workshop)
         DriveSendLogs(now);  // test builds: the online session watched, the logs sent from the menus (send_logs_drive.inc)
         DriveTestGuide(now);  // test builds: the proofs, the guide's strip and the shop's TESTS tab (test_guide.inc)
         const bool onlineHold = BindOnlineDeathPair();
@@ -35813,7 +36066,8 @@ void DrawRunPanel(const rm::RunSnapshot& s) {
         case rm::Phase::Shop: {
             ImGui::SeparatorText("Shop");
             const int pick = OfferCards(s.shop_offers, "Buy", true);
-            if (pick >= 0) Report(run.Purchase(static_cast<std::size_t>(pick)), "purchase");
+            if (pick >= 0 && !RefuseHealAtFull(run, s.shop_offers[static_cast<std::size_t>(pick)]))
+                Report(run.Purchase(static_cast<std::size_t>(pick)), "purchase");
             if (ImGui::Button("[Enter] Leave shop") || EnterPressed()) Report(run.LeaveShop(), "leave shop");
             break;
         }

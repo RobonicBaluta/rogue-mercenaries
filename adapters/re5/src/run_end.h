@@ -32,6 +32,7 @@ struct Inputs {
     std::string finalArena;               // the map it ended on, as shown ("" unknown)
     double deathRate = 0.5;               // the economy's credits.death_rate
     std::int64_t balance = -1;            // the Credits after it (-1 unknown)
+    std::string dailyNext;                // a daily run's: "Next daily in 8H 54M." (daily_clock.h; "" none)
 };
 
 // "41:37", "1:28:14".
@@ -210,9 +211,11 @@ inline nativemenu::RunEnd Build(const rm::RunSummary& s, const Inputs& in) {
     }
     if (!s.daily_date.empty()) {
         const bool newBest = s.daily_score > s.daily_best_before;
+        // The countdown to the next one (the QoL Ideas workshop's quick pick: "that's the moment you're wondering").
         e.badges.push_back(Chip{"DAILY RUN   " + rm::score::FormatPoints(s.daily_score) + (newBest ? "   NEW BEST" : ""),
-                                newBest ? std::string("Your best daily run yet.")
-                                        : "Your best daily run: " + rm::score::FormatPoints(s.daily_best_before) + ".",
+                                (newBest ? std::string("Your best daily run yet.")
+                                         : "Your best daily run: " + rm::score::FormatPoints(s.daily_best_before) + ".") +
+                                    (in.dailyNext.empty() ? std::string() : "  " + in.dailyNext),
                                 "clock", newBest ? kGreen : kGold});
     }
     if (s.style) {
