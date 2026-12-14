@@ -90,6 +90,7 @@
 #include "guards_card.h"
 #include "round_bet.h"
 #include "weapons_rule.h"
+#include "bag_reload.h"
 #include "signal_flare.h"
 #include "organize_rows.h"
 #include "hud_names.h"
@@ -11988,7 +11989,7 @@ void RefillHeldRounds(int rounds) {
 
 // The gun in hand's magazine full, free (not from the bag), for `why` (its log lines, each kind's first few): Wesker's
 // Approval (a run-only perk, Wesker's Test's prize; KillOutcome::melee_reload; the Next Improvements workshop, 2026-12-10: "a
-// melee kill reloads the gun in your hands") and Twin Fury's end (the Twin Fury rebuilt workshop, 2026-12-14).
+// melee kill reloads the gun in your hands"), a perk's prize. Twin Fury's end reloads from the grid (ReloadHeldGunFromGrid).
 void ReloadHeldGun(const char* why) {
     std::uintptr_t slot = EquippedGunSlot();
     // A gun's magazine only: a thrown item's count is its stack, Krauser's bow's its arrows, the flamethrower's (0x0121) its fuel
@@ -20963,6 +20964,56 @@ constexpr double kBackupPulse = 1.2;
 constexpr float kBackupRange = 1800.0f;  // 18 m
 constexpr int kBackupDamage = 150;
 
+// The gun in hand reloaded from the rounds in the inventory's grid, as the game's own reload does (bag_reload.h: the smallest
+// stacks first, an emptied one gone): Twin Fury's end. Nothing carried, nothing loaded. A gun that never runs out (its own
+// mark, a unique's, the build's, a curse's) is filled as before: its rounds are never counted.
+void ReloadHeldGunFromGrid(const char* why) {
+    const std::uintptr_t slot = EquippedGunSlot();
+    const std::uint32_t id = slot ? ReadOr<std::uint32_t>(slot + re5::off::kSlotItemId, 0) : 0;
+    const bool gun = slot && IsWeaponItem(id) && !weaponsrule::IsThrown(id) && !ArrowsCounted(id) && id != 0x0121;
+    const int max = gun ? ReadOr<std::int32_t>(slot + re5::off::kSlotMax, 0) : 0;
+    const int count = gun ? ReadOr<std::int32_t>(slot + re5::off::kSlotCount, 0) : 0;
+    if (!gun || max <= 1 || count >= max) {
+        if (LevelLog(std::string(why) + " none")) RM_LOGI("%s: no gun in hand to reload (%s)", why, gun ? "it is full" : "none held");
+        return;
+    }
+    const bool infinite = (ReadOr<std::uint8_t>(slot + re5::off::kSlotLevelCapacity, 0) & re5::off::kSlotInfiniteBit) != 0 ||
+                          InfiniteForRecord(slot) || CurseInfinite();
+    if (infinite) {
+        if (SafeStore<std::int32_t>(slot + re5::off::kSlotCount, max) && LevelLog(why)) {
+            RM_LOGI("%s: reloads %04X %d -> %d of %d (it never runs out)", why, id, count, max, max);
+        }
+        return;
+    }
+    const std::uint32_t ammo = AmmoItemForGun(id);
+    std::vector<std::uintptr_t> records;
+    std::vector<int> stacks;
+    for (const GridCell& c : ReadGrid()) {
+        if (ammo != 0 && c.record && c.record != slot && c.id == ammo && c.count > 0) {
+            records.push_back(c.record);
+            stacks.push_back(c.count);
+        }
+    }
+    const bagreload::Plan plan = bagreload::FromStacks(count, max, stacks);
+    if (plan.loaded <= 0) {
+        if (LevelLog(std::string(why) + " dry")) RM_LOGI("%s: %04X stays %d of %d (no %04X in the inventory)", why, id, count, max, ammo);
+        return;
+    }
+    if (!SafeStore<std::int32_t>(slot + re5::off::kSlotCount, count + plan.loaded)) return;
+    int left = 0;
+    for (std::size_t i = 0; i < records.size(); ++i) {
+        const int rest = stacks[i] - plan.take[i];
+        left += rest;
+        if (plan.take[i] <= 0) continue;
+        if (rest <= 0) ClearSlot(records[i]);
+        else SafeStore<std::int32_t>(records[i] + re5::off::kSlotCount, rest);
+    }
+    if (LevelLog(why)) {
+        RM_LOGI("%s: reloads %04X %d -> %d of %d with %d of %04X from the inventory (%d left)", why, id, count, count + plan.loaded, max,
+                plan.loaded, ammo, left);
+    }
+}
+
 void EndSpecialMove(const char* why) {
     if (g_move.kind.empty()) return;
     RM_LOGI("special: %s%s%s over (%s): %d pulses, %d hits%s%s", g_move.kind.c_str(), g_move.move.empty() ? "" : " ",
@@ -20976,11 +21027,12 @@ void EndSpecialMove(const char* why) {
     const bool replaced = reason == "replaced";
     const bool lasting = reason != "arena over" && reason != "no player" && reason != "transformed";
     // Twin Fury's end (2026-12-14): her own gun back in sight and, the move played (the workshop's quick pick "her own gun
-    // reloaded after"), full.
+    // reloaded after"), reloaded from the rounds she carries (ReloadHeldGunFromGrid; it was filled for free: "it should take
+    // from the ammo of the inventory, right now its infinite ammo cheat").
     if (rm::IsTwinFuryKind(g_move.kind)) {
         if (const auto local = engine::LocalPlayer()) {
             ShowAttachedGuns(g_move.ownGuns, local);
-            if (lasting) ReloadHeldGun("twin fury: its end");
+            if (lasting) ReloadHeldGunFromGrid("twin fury: its end");
         }
     }
     const int cover = !lasting ? 0 : g_move.kind == "backup" ? (replaced ? g_move.damage : 0) : g_move.coverAfter;
