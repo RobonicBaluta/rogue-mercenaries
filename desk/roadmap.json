@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-14T17:20:12+01:00",
+ "updated": "2026-12-14T17:32:58+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -10217,6 +10217,115 @@
    ]
   },
   {
+   "id": "perk-ideas",
+   "title": "Perk Ideas:",
+   "ask": "MrPatriot's suggestion on Discord #suggestions: \"Perk Ideas:\"\n\n-Lazy Killer: Instead of 3,5s to keep a combo going, you have 6s.\n-The Merchant: All objects can be sold for the same amount they're bought.\n-[Coop] Healthy Relationship: If you have no health items, when you save a partner through injection, he recovers 50% of health.\n-[Coop] Combo Master: You make 200% damage when following a CqC partner combo.\n-Dog Whisperer: Dogs are dealt 150% of damage, cause I hate them.\n-Unionized: Bosses are dealt 150% of damage.\n\nReplies:\n- ۝God-Wesker۝: good idea for the dog 🤣",
+   "source": "Discord #suggestions: \"Perk Ideas:\" by MrPatriot, 2026-12-11",
+   "area": "gameplay",
+   "priority": "next",
+   "rank": 59,
+   "stage": "testing",
+   "created": "2026-12-14T15:57:15+01:00",
+   "links": [
+    "https://discord.com/channels/1573994989816381571/1580957711443689565"
+   ],
+   "suggestions": [
+    "1580957711443689565"
+   ],
+   "updated": "2026-12-14T17:32:58+01:00",
+   "history": [
+    {
+     "at": "2026-12-14T15:57:15+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-14T15:57:17+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Claude: make a workshop"
+    },
+    {
+     "at": "2026-12-14T16:11:24+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "MrPatriot's six perks on one page: 1 where they come from (my pick: run-only finds at the ? stops; or menu SUPPORT perks; or the co-op two in the menu), 2 when the co-op two get built (now / with the team perks), then one drawn question per perk: Lazy Killer's chain (6 s / 5 s / 6 s with a x1.75 top), The Merchant (everything full price / items only / three quarters), Healthy Relationship (every hand revive / only with no healing item / Lifeline), Combo Master (melee on what your partner staggered / melee after melee / any hit), Dog Whisperer (x1.5 / x2 / every beast), Unionized (bosses + cham"
+    },
+    {
+     "at": "2026-12-14T16:20:11+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Answered on the Perk ideas page: four run-only perks at the ? stops now (Lazy Killer 6 s, The Merchant at 75%, Dog Whisperer on every beast, Unionized on bosses and champion fights); the co-op two wait for the team perks"
+    },
+    {
+     "at": "2026-12-14T16:24:23+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "four run-only perks for the ? stops: Lazy Killer (6 s chain), The Merchant (sells at 75%), Dog Whisperer (beasts x1.5), Unionized (bosses and champions x1.5)"
+    },
+    {
+     "at": "2026-12-14T17:32:58+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Four run-only perks at the ? stops, MrPatriot's names: Lazy Killer (chain 6 s), The Merchant (sells at 75%), Dog Whisperer (x1.5 on dogs, Bui Kichwa, Kipepeo), Unionized (x1.5 on bosses and champions). Installed on this PC as test DLL DC23883FDEBB57F9 with perks.json. Quickest way to get them: in RogueMercenaries\\adapter.json add \"dev\": {\"grant_perks\": [\"stop_lazy_killer\", \"stop_merchant\", \"stop_dog_whisperer\", \"stop_unionized\"]} (developer grants now take run-only perks), or find them at the ? stops. Online: Lazy Killer and The Merchant never come up; the other two work for both players (not ",
+     "commit": "09b51e8"
+    }
+   ],
+   "progress": "Four run-only perks at the ? stops, MrPatriot's names: Lazy Killer (chain 6 s), The Merchant (sells at 75%), Dog Whisperer (x1.5 on dogs, Bui Kichwa, Kipepeo), Unionized (x1.5 on bosses and champions). Installed on this PC as test DLL DC23883FDEBB57F9 with perks.json. Quickest way to get them: in RogueMercenaries\\adapter.json add \"dev\": {\"grant_perks\": [\"stop_lazy_killer\", \"stop_merchant\", \"stop_dog_whisperer\", \"stop_unionized\"]} (developer grants now take run-only perks), or find them at the ? stops. Online: Lazy Killer and The Merchant never come up; the other two work for both players (not ",
+   "workshop": {
+    "url": "https://claude.ai/artifact/BtRScVekxsK9bZKwEmvjRg",
+    "title": "Perk ideas"
+   },
+   "waiting": "",
+   "decisions": [
+    "Where: run-only perks found at the \"?\" stops (my pick A)",
+    "The co-op two (Healthy Relationship, Combo Master): later, with the team perks (not now)",
+    "Lazy Killer: 6 s, as written",
+    "The Merchant: your note wins over the pick: \"no, as is, everything sells at half, we can make a perk that sells stuff at 75% and a discount perk (all inside runs, not something you can take with you)\": selling stays half; The Merchant (run-only) sells everything at 75%; the discount perk is Black Card, already run-only (the shop a quarter less)",
+    "Healthy Relationship (later): only with no healing item, as written",
+    "Combo Master (later): your melee on what your partner staggered, and \"Melee into melee also\"",
+    "Dog Whisperer: x1.5 on every beast: dogs, Bui Kichwa, Kipepeo",
+    "Unionized: x1.5 on the run's bosses and the champion fights that stand in for them online",
+    "Quick picks: keep MrPatriot's names, thank him when they ship (do); badge flash on the HUD later; co-op two in solo, Dog Whisperer bringing more dogs, Lazy Killer stretching Hot Streak: leave"
+   ],
+   "checks": [
+    {
+     "text": "Lazy Killer: kill enemies about 5 s apart. The score line's CHAIN keeps counting (x2, x3...) and its bar drains over 6 s; the stage clear says 'kills 6 seconds apart or less'. Without the perk, 5 s apart breaks the chain.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "The Merchant: ORGANIZE > SELL a first aid spray. It pays 3,750 (2,500 without the perk); a green herb 750 (500 without).",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "The Merchant in the native ITEM BOX: sell something there. The toast says '(75% of the shop's price, The Merchant)'.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Dog Whisperer: shoot, knife, burn (flamethrower) and grenade dogs, a Bui Kichwa or a Kipepeo. They go down in two thirds of the hits; other enemies take the same as before.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Unionized: fight a boss (arena 4, 8 or 12) or a champion. It takes x1.5 damage from every gun, melee and grenades (its health bar drops faster than in your last run).",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "The perks look right in the ? stop's three vials and in the run's perk list: clock, credits, wolf and crown icons, MrPatriot's names.",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "09b51e8"
+   ]
+  },
+  {
    "id": "qol-ideas",
    "title": "QoL Ideas",
    "ask": "MrPatriot's suggestion on Discord #suggestions (1 👍): \"QoL Ideas\"\n\n1-A countdown telling you how long you have to wait until the next daily match.\n\n2-The +50% health from the shop, showing you how much health you have left (I swear unless I was about to die, I never remember if it's worth the purchase or not).\n\n3-When you unlock something with a key, you get a small pop-up with an image of the objects/money you got (It's hard to read the small text while you're trying to survive).\n\nReplies:\n- El Libertoso: I like all ideas!!! thanks",
@@ -10543,9 +10652,74 @@
    "commits": [
     "22d2c7f"
    ]
+  },
+  {
+   "id": "boss-arena",
+   "title": "Boss Arena",
+   "ask": "Mew's suggestion on Discord #suggestions (2 👍): \"Boss Arena\"\n\nNew mode for Run against bosses only, better in random order, can also include mini bosses\n\nReplies:\n- El Libertoso: Sure, why not, for now we don't have enough bosses imo, but I can assemble a prototype\n- Hemlok: A boss rush could start with mini bosses, 3 reapers, 3 chainsaws, popokarimu etc. Then the difficult bosses like Irving, Jill, Wesker etc as the final bosses",
+   "source": "Discord #suggestions: \"Boss Arena\" by Mew, 2026-12-04, 2 👍",
+   "area": "maps",
+   "priority": "next",
+   "rank": 64,
+   "stage": "workshop",
+   "created": "2026-12-14T16:42:13+01:00",
+   "links": [
+    "https://discord.com/channels/1573994989816381571/1578247021599654028"
+   ],
+   "suggestions": [
+    "1578247021599654028"
+   ],
+   "updated": "2026-12-14T16:57:40+01:00",
+   "history": [
+    {
+     "at": "2026-12-14T16:42:13+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-14T16:42:15+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Claude: make a workshop"
+    },
+    {
+     "at": "2026-12-14T16:57:40+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "Twelve questions for a BOSS RUSH mode, with renders and mock-ups: fight order (tiers shuffled inside vs all shuffled vs fixed), the mini-boss warm-ups (packs, champions, both), length (Short 5 / Full 11), starting kit, what happens between fights, when it opens and which bosses are in it, what it pays and counts, time vs points ranking, its name on the main menu, the between-fight screen (tower, run map, card), Irving and Ndesu, online; plus 8 quick picks (boss practice, title cards, no-hit medals, one continue, boss-only rewards, endless, daily rush, two champions at once). My pick marked on "
+    }
+   ],
+   "progress": "Twelve questions for a BOSS RUSH mode, with renders and mock-ups: fight order (tiers shuffled inside vs all shuffled vs fixed), the mini-boss warm-ups (packs, champions, both), length (Short 5 / Full 11), starting kit, what happens between fights, when it opens and which bosses are in it, what it pays and counts, time vs points ranking, its name on the main menu, the between-fight screen (tower, run map, card), Irving and Ndesu, online; plus 8 quick picks (boss practice, title cards, no-hit medals, one continue, boss-only rewards, endless, daily rush, two champions at once). My pick marked on ",
+   "workshop": {
+    "url": "https://claude.ai/artifact/EZsYp2Zk1yEyTT1V12ffEC",
+    "title": "Boss Arena"
+   },
+   "waiting": ""
   }
  ],
  "workshops": [
+  {
+   "url": "https://claude.ai/artifact/EZsYp2Zk1yEyTT1V12ffEC",
+   "title": "Boss Arena",
+   "date": "2026-12-14",
+   "state": "open",
+   "about": "Twelve questions for a BOSS RUSH mode, with renders and mock-ups: fight order (tiers shuffled inside vs all shuffled vs fixed), the mini-boss warm-ups (packs, champions, both), length (Short 5 / Full 11), starting kit, what happens between fights, when it opens and which bosses are in it, what it pays and counts, time vs points ranking, its name on the main menu, the between-fight screen (tower, run map, card), Irving and Ndesu, online; plus 8 quick picks (boss practice, title cards, no-hit medals, one continue, boss-only rewards, endless, daily rush, two champions at once). My pick marked on each; nothing built until answered."
+  },
+  {
+   "url": "https://claude.ai/artifact/NH8Q9jM5mBmnWV5ZwjqmPT",
+   "title": "QoL Ideas",
+   "date": "2026-12-14",
+   "state": "answered",
+   "about": "8 questions + 8 quick picks on MrPatriot's three ideas: where the daily countdown shows, what it counts before you play (ENDS IN / NEXT IN), how it reads; where the run's shop shows your health and what a heal bought near full health does (today most of it is lost); where the chest card sits, what it shows (pictures + names), and what else gets one"
+  },
+  {
+   "url": "https://claude.ai/artifact/BtRScVekxsK9bZKwEmvjRg",
+   "title": "Perk ideas",
+   "date": "2026-12-14",
+   "state": "answered",
+   "about": "MrPatriot's six perks on one page: 1 where they come from (my pick: run-only finds at the ? stops; or menu SUPPORT perks; or the co-op two in the menu), 2 when the co-op two get built (now / with the team perks), then one drawn question per perk: Lazy Killer's chain (6 s / 5 s / 6 s with a x1.75 top), The Merchant (everything full price / items only / three quarters), Healthy Relationship (every hand revive / only with no healing item / Lifeline), Combo Master (melee on what your partner staggered / melee after melee / any hit), Dog Whisperer (x1.5 / x2 / every beast), Unionized (bosses + champion fights / bosses only / x1.25); 6 quick picks, an ideas box"
+  },
   {
    "url": "https://claude.ai/artifact/UYbhQs8FavwbayRzqR352N",
    "title": "Twin Fury rebuilt",
