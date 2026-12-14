@@ -18,6 +18,7 @@
 #include "memory.h"
 #include "re5_layout.h"
 #include "late_hooks.h"
+#include "launcher_pictures.h"
 #include "boss_armor.h"
 #include "give_guard.h"
 #include "player_rescues.h"
@@ -589,7 +590,9 @@ void __fastcall RingPictureDetour(std::uintptr_t cockpit, void* edx, std::uintpt
     const BesidePicture* own = nullptr;
     const std::vector<BesidePicture> pictures = item != 0 && item != 0x135 ? BesidePicturesOf(unit) : std::vector<BesidePicture>{};
     for (const BesidePicture& p : pictures) {
-        if (p.item == item && ReadOr<std::int32_t>(p.record + re5::off::kSlotEquipped, 0) == 1) own = &p;
+        // A launcher's record (0x010C) draws the picture of the rounds it holds (launcher_pictures.h).
+        const bool itsPicture = p.item == item || (p.item == launcherpics::kRecord && launcherpics::IsPicture(item));
+        if (itsPicture && ReadOr<std::int32_t>(p.record + re5::off::kSlotEquipped, 0) == 1) own = &p;
     }
     const std::uintptr_t sprite = own != nullptr ? CockpitItemSprite(cockpit, item) : 0;
     SpriteRect game;
@@ -624,13 +627,19 @@ void __fastcall WpSlotCellsDetour(std::uintptr_t grid, void* edx) {
             if (cell < 0 || cell >= re5::addr::kWpSlotCells) continue;
             const auto index = ReadOr<std::int32_t>(re5::addr::kWpSlotCellSprites + static_cast<std::uintptr_t>(cell + side * re5::addr::kWpSlotCells) * 4, -1);
             const auto target = index >= 0 ? ReadOr<std::uintptr_t>(grid + re5::addr::kWpSlotSprites + static_cast<std::uintptr_t>(index) * 4, 0) : 0;
-            const auto source = CockpitItemSprite(cockpit, b.item);
             SpriteRect game, now;
-            // Only a cell the game just filled from the item's picture (its rect the sprite's): any other is left alone.
-            if (!target || !source || !SafeRead(source + re5::addr::kSpriteImageRect, game) || !SafeRead(target + re5::addr::kSpriteImageRect, now) ||
-                !(now == game)) {
-                continue;
+            if (!target || !SafeRead(target + re5::addr::kSpriteImageRect, now)) continue;
+            // Only a cell the game just filled from the item's picture (its rect the sprite's): any other is left alone. A
+            // launcher's record is filled from the picture of the rounds it holds (launcher_pictures.h): any of them.
+            bool filled = false;
+            for (const std::uint32_t item : launcherpics::PicturesOf(b.item)) {
+                const auto source = CockpitItemSprite(cockpit, item);
+                if (source && SafeRead(source + re5::addr::kSpriteImageRect, game) && now == game) {
+                    filled = true;
+                    break;
+                }
             }
+            if (!filled) continue;
             SafeStore(target + re5::addr::kSpriteImageRect, MovedRect(game, b.x, b.y));
             static std::atomic<int> logged{0};
             if (logged.fetch_add(1) < 4) {

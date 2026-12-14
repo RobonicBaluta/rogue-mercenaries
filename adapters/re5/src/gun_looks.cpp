@@ -21,6 +21,7 @@
 #include "memory.h"
 #include "rm/dxt.h"
 #include "portraits.h"
+#include "launcher_pictures.h"
 #include "made_pictures.h"
 #include "textures.h"
 
@@ -40,11 +41,14 @@ struct Look {
     bool evolved = false;
     std::filesystem::path picture;  // a picture of its own in place of the item's (a charm's), not an element's colour
     const made::Made* made = nullptr;  // `picture` is made when the game runs (made_pictures.h), not a file
-    bool operator==(const Look& o) const { return element == o.element && evolved == o.evolved && picture == o.picture; }
+    bool shell = false;  // a launcher round's cut: the game's round shell drawn back over `picture` (launcher_pictures.h)
+    bool operator==(const Look& o) const {
+        return element == o.element && evolved == o.evolved && picture == o.picture && shell == o.shell;
+    }
     bool operator!=(const Look& o) const { return !(*this == o); }
     [[nodiscard]] std::string Text() const {
         if (picture.empty()) return element + (evolved ? " (evolved)" : "");
-        return picture.filename().string() + (made ? " (made from the player's pictures)" : "") +
+        return picture.filename().string() + (made ? " (made from the player's pictures)" : "") + (shell ? " with its round's shell" : "") +
                (element.empty() ? "" : " in " + element + (evolved ? " (evolved)" : "") + " colours");
     }
 };
@@ -389,6 +393,11 @@ void ApplySheet(Sheet& sheet, const std::map<std::pair<int, int>, std::pair<Rect
                 std::error_code ec;
                 blocks = std::filesystem::exists(w.look.picture, ec) ? OwnPictureBlocks(w.original, w.inner, w.rect, w.look.picture) : w.original;
             }
+        } else if (w.look.shell) {
+            // A named launcher in a round's cut: the round's shell from this sheet's own picture of it, over the gun's.
+            const std::vector<dxt::Rgba> game = CutPixels(w.original, w.inner, w.rect);
+            blocks = RgbaBlocks(w.original, w.inner, w.rect,
+                                launcherpics::WithShell(OwnPicture(w.look.picture, w.rect.Width(), w.rect.Height()), game, w.rect.Width()));
         } else {
             blocks = OwnPictureBlocks(w.original, w.inner, w.rect, w.look.picture);
         }
@@ -881,6 +890,7 @@ void OnDraw(IDirect3DDevice9* device) {
             if (const auto gun = pictures.find(key); gun != pictures.end()) look = gun->second.second;  // a named gun's element
             look.picture = own.png;
             look.made = made::Find(own.png.filename().string());
+            look.shell = look.made == nullptr && launcherpics::IsRoundPicture(own.item);
             pictures[key] = std::make_pair(p->second, look);
         }
     }

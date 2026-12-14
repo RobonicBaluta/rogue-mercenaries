@@ -99,6 +99,7 @@
 #include "hud_layout.h"
 #include "online_combat_stats.h"
 #include "gun_looks.h"
+#include "launcher_pictures.h"
 #include "made_pictures.h"
 #include "portraits.h"
 #include "map_capture.h"
@@ -18376,7 +18377,10 @@ void UpdateGunLooks(double now) {
                 if (def == nullptr || def->game_item < 0) continue;
                 // A unique beside its base gun shows its element in its own spot (UpdateCharms): the item's cut is the base gun's.
                 if (g_besideSpots.count({seat, w.instance_id})) continue;
-                guns.push_back({static_cast<std::uint32_t>(def->game_item), std::string(rm::ElementName(w.elements.front())), w.element_evolved});
+                // A launcher's colours follow its rounds: every cut its record draws (launcher_pictures.h).
+                for (const std::uint32_t item : launcherpics::PicturesOf(static_cast<std::uint32_t>(def->game_item))) {
+                    guns.push_back({item, std::string(rm::ElementName(w.elements.front())), w.element_evolved});
+                }
             }
         }
     }
@@ -21818,8 +21822,13 @@ void UpdateCharms(double now) {
                 }
                 const std::filesystem::path own = gunlooks::NamedPicture(w.named_id);
                 const rm::WeaponBaseDef* def = own.empty() ? nullptr : run.content().FindWeapon(w.base_id);
-                if (def == nullptr || def->game_item <= 0 || !namedCuts.insert(static_cast<std::uint32_t>(def->game_item)).second) continue;
-                pictures.push_back({static_cast<std::uint32_t>(def->game_item), own});
+                if (def == nullptr || def->game_item <= 0) continue;
+                // Every cut the gun's record draws: a launcher's by the rounds it holds, or its record's own with none (the
+                // user, 2026-12-14: "Thunderclap icon changes to normal grenade launcher when loading it through the
+                // inventory"; launcher_pictures.h). Each round's cut keeps its round's shell over the picture (gun_looks).
+                for (const std::uint32_t item : launcherpics::PicturesOf(static_cast<std::uint32_t>(def->game_item))) {
+                    if (namedCuts.insert(item).second) pictures.push_back({item, own});
+                }
             }
         });
         ForEachSeatTurn([&] {

@@ -216,6 +216,7 @@ if(RM_BUILD_TESTS)
         tests/test_online_resume.cpp
         tests/test_samurai_edge.cpp
         tests/test_made_pictures.cpp
+        tests/test_launcher_pictures.cpp
         tests/test_map_picture.cpp
         tests/test_dxt.cpp
         tests/test_charms.cpp

@@ -32,6 +32,12 @@ EXTRA = {0x011F: 0x13E, 0x0129: 0x199, 0x0112: 0x199, 0x0121: 0x19A}
 # picture while a run lasts (configs/charms/samurai_edge.png); the flamethrower: treasure 0x047E's (item_19a, the same way).
 # No run carries either treasure and no charm stands for them.
 EXTRA_MODELS = {0x011F: 'wp1f', 0x0129: 'wp29', 0x0112: 'wp12', 0x0121: 'wp21'}
+# The grenade launcher's own record (0x010C, no item box record): the HUD and the inventory grid draw it by the rounds it
+# holds (0x0125..), and with none they know by its own picture, the HUD layout's wp0c (id\eng\cockpit\cp_life_360's element
+# rect 714,102), which is the item box layout's item_12e: the launcher with no round (2026-12-14, a named launcher's picture
+# goes there too: launcher_pictures.h).
+EXTRA[0x010C] = 0x12E
+EXTRA_MODELS[0x010C] = 'wp0c'
 
 parser = argparse.ArgumentParser()
 parser.add_argument('--dump', default=os.path.join(ROOT, 'build', 'dump', 're5dx9_mem.exe'))
