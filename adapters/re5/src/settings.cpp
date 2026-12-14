@@ -238,6 +238,13 @@ Settings LoadAdapterSettings(const Paths& paths, std::string* error) {
                 if (b.is_string()) settings.special3Pad.push_back(b.get<std::string>());
             }
         }
+        settings.special4Key = json.value("special4_key_scancode", settings.special4Key);
+        if (json.contains("special4_pad") && json["special4_pad"].is_array()) {
+            settings.special4Pad.clear();
+            for (const auto& b : json["special4_pad"]) {
+                if (b.is_string()) settings.special4Pad.push_back(b.get<std::string>());
+            }
+        }
         if (json.contains("form_keys") && json["form_keys"].is_array() && json["form_keys"].size() == 4) {
             for (std::size_t i = 0; i < 4; ++i) {
                 if (json["form_keys"][i].is_number_integer()) settings.formKeys[i] = json["form_keys"][i].get<int>();

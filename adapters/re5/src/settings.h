@@ -94,6 +94,11 @@ struct Settings {
     // click. C is not checked against the game's own keys; adapter.json "special3_key_scancode" moves it.
     int special3Key = 0x2E;
     std::vector<std::string> special3Pad = {"LB", "LS"};
+    // A build's fourth special (Battle Suit Jill's stream): V, and LB with B. It was the form's first button, 1 and LB + A,
+    // until the user's playtest (2026-12-14: "1 is an inventory slot on keyboard", A's reload and quick turn blocked). V is
+    // not checked against the game's own keys either; adapter.json "special4_key_scancode" and "special4_pad" move it.
+    int special4Key = 0x2F;
+    std::vector<std::string> special4Pad = {"LB", "B"};
     // While transformed, four buttons more (his Uroboros attacks, slots 3..6): 1, 2, 3, 4 and LB with A, X, B, Y.
     std::vector<int> formKeys = {0x02, 0x03, 0x04, 0x05};
     std::vector<std::vector<std::string>> formPads = {{"LB", "A"}, {"LB", "X"}, {"LB", "B"}, {"LB", "Y"}};

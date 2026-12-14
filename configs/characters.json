@@ -480,21 +480,21 @@
           "build": {
             "name": "Twin Fury",
             "icon": "dual_smg",
-            "summary": "Four moves with two submachine guns. Hold LB and press RB to spin, R3 to sweep, L3 to slide, A for a stream.",
+            "summary": "Four moves with two submachine guns. Hold LB and press RB to spin, R3 to sweep, L3 to slide, B for a stream.",
             "special": {
               "kind": "smg_spin",
               "name": "Spin",
               "icon": "smg_spin",
               "cooldown_seconds": 1,
               "power": 450,
-              "duration_seconds": 3.5,
+              "duration_seconds": 7.5,
               "charge": {
                 "kind": "stock",
                 "stock": 4,
                 "kills": 5,
                 "cost": 4
               },
-              "text": "Turns a full circle, both guns firing all around. 20 kills fill it."
+              "text": "Turns three full circles, both guns firing all around. 20 kills fill it."
             },
             "special_2": {
               "kind": "dual_smg",

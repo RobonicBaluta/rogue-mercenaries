@@ -99,7 +99,8 @@ unsigned short HideXInput(unsigned short buttons) {
     for (std::size_t i = 0; i < g_owned.size() && i < g_xHolds.size(); ++i) {
         if (g_owned[i].xinput == 0) continue;
         bool forGame = false;
-        hide |= static_cast<unsigned short>(combo::Hide(g_owned[i].xinput, buttons, combo::kXInputTaunt, g_xHolds[i], now, g_owned[i].windowMs, &forGame));
+        hide |= static_cast<unsigned short>(
+            combo::Hide(g_owned[i].xinput, buttons, combo::kXInputTaunt, g_xHolds[i], now, g_owned[i].windowMs, &forGame, g_owned[i].xinputLead));
         if (forGame) LogTauntPassed("player 1's XInput pad", g_owned[i].xinput);
     }
     return hide;
@@ -115,7 +116,9 @@ unsigned short HidePad(int user, unsigned short buttons) {
     auto& holds = g_padHolds[user];
     for (std::size_t i = 0; i < combos.size() && i < holds.size(); ++i) {
         bool forGame = false;
-        hide |= static_cast<unsigned short>(combo::Hide(combos[i], buttons, combo::kXInputTaunt, holds[i], now, combo::kWindowMs, &forGame));
+        // Led by LB, as every combo of the mod's (OwnedFor): its other buttons without LB are the game's at once.
+        const unsigned lead = (combos[i] & 0x0100) != 0 && combos[i] != 0x0100 ? 0x0100u : 0u;
+        hide |= static_cast<unsigned short>(combo::Hide(combos[i], buttons, combo::kXInputTaunt, holds[i], now, combo::kWindowMs, &forGame, lead));
         if (forGame) LogTauntPassed("another player's XInput pad", combos[i]);
     }
     return hide;
@@ -133,7 +136,7 @@ unsigned HideJoy(const BYTE* rgb, int count) {
     for (std::size_t i = 0; i < g_owned.size() && i < g_joyHolds.size(); ++i) {
         if (g_owned[i].joy == 0) continue;
         bool forGame = false;
-        hide |= combo::Hide(g_owned[i].joy, down, taunt, g_joyHolds[i], now, g_owned[i].windowMs, &forGame);
+        hide |= combo::Hide(g_owned[i].joy, down, taunt, g_joyHolds[i], now, g_owned[i].windowMs, &forGame, g_owned[i].joyLead);
         if (forGame) LogTauntPassed("the DirectInput pad", g_owned[i].joy);
     }
     return hide;
@@ -497,7 +500,8 @@ void SetOwnedInputs(const std::vector<OwnedInput>& inputs) {
     std::lock_guard lock(g_ownedMutex);
     const bool same = inputs.size() == g_owned.size() &&
                       std::equal(inputs.begin(), inputs.end(), g_owned.begin(), [](const OwnedInput& a, const OwnedInput& b) {
-                          return a.key == b.key && a.xinput == b.xinput && a.joy == b.joy && a.windowMs == b.windowMs;
+                          return a.key == b.key && a.xinput == b.xinput && a.joy == b.joy && a.windowMs == b.windowMs &&
+                                 a.xinputLead == b.xinputLead && a.joyLead == b.joyLead;
                       });
     if (same) return;
     g_owned = inputs;

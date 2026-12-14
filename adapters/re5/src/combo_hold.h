@@ -12,6 +12,11 @@
 // never saw a taunt (the user, 2026-12-13: "can't taunt with certain characters like piers or wesker"). So a combo still
 // waiting that shares a button with the game's move gives up at once when every button of that move is down: they reach
 // the game in the same frame.
+//
+// A combo led by a button (its `lead`, LB: every combo of the mod's is "hold LB, then ..."): its other buttons pressed while
+// the lead is up are the game's at once. Held back for the window, a quick tap of one never reached the game (the user,
+// 2026-12-14, with Battle Suit Jill's stream on LB+A and her quarter-second window: "the A (controller) actions like
+// reloading and turning 180 are blocked"). The lead itself still waits for the rest (LB's knife).
 #include <cstdint>
 
 namespace rmre5::combo {
@@ -34,9 +39,10 @@ inline int Bits(unsigned v) {
 }
 
 // `all`: the combo's buttons; `down`: every button down on that device now; `game`: the buttons of the game's own move
-// (0: none). `now` in milliseconds (never 0). `forGame` is set when this call gave the wait up for the game's move.
+// (0: none). `now` in milliseconds (never 0). `forGame` is set when this call gave the wait up for the game's move. `lead`:
+// the button the combo starts with (0: none, any of them waits).
 inline unsigned Hide(unsigned all, unsigned down, unsigned game, Hold& h, std::uint64_t now, std::uint64_t window = kWindowMs,
-                     bool* forGame = nullptr) {
+                     bool* forGame = nullptr, unsigned lead = 0) {
     const unsigned held = down & all;
     if (held == 0) {
         h = {};
@@ -47,6 +53,10 @@ inline unsigned Hide(unsigned all, unsigned down, unsigned game, Hold& h, std::u
         return held;
     }
     if (h.passed) return 0;
+    if (lead != 0 && (all & lead) == lead && (down & lead) == 0) {  // not led by it: the game's
+        h.passed = true;
+        return 0;
+    }
     if (game != 0 && (all & game) != 0 && (down & game) == game) {
         h.passed = true;
         if (forGame) *forGame = true;

@@ -109,6 +109,8 @@ struct OwnedInput {
     unsigned short xinput = 0;    // XInput buttons held together
     unsigned joy = 0;             // DirectInput joystick buttons held together
     unsigned windowMs = 100;      // a combo's first buttons wait this long for the rest before the game has them
+    unsigned short xinputLead = 0;  // the button the combo starts with (LB): its others without it are the game's at once
+    unsigned joyLead = 0;           // the same on the DirectInput pad (combo_hold.h)
 };
 /// The bindings owned now (none: an empty list); set from the game thread. They are player 1's:
 /// the keyboard, the DirectInput pad and the XInput pad of the primary user (SetPrimaryPadUser).

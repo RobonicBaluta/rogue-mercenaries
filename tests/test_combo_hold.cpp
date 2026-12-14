@@ -71,3 +71,41 @@ TEST_CASE("the mod's combos still work with the taunt's release in", "[combo_hol
         CHECK(combo::Hide(lb | rs, ls | rs, 0, unknown, 1000) == rs);  // not named in config.ini: held as before
     }
 }
+
+TEST_CASE("a combo led by LB: its other buttons without LB are the game's at once", "[combo_hold]") {
+    constexpr unsigned kA = 0x1000, kB = 0x2000;
+    // Battle Suit Jill's stream on LB+A with her quarter-second window (the user's playtest, 2026-12-14: "the A (controller)
+    // actions like reloading and turning 180 are blocked"); LB+B since.
+    SECTION("A tapped alone: never held back, the tap reaches the game") {
+        combo::Hold h;
+        CHECK(combo::Hide(kLB | kA, kA, 0, h, 1000, 250, nullptr, kLB) == 0);
+        CHECK(combo::Hide(kLB | kA, kA, 0, h, 1050, 250, nullptr, kLB) == 0);
+        CHECK(combo::Hide(kLB | kA, 0, 0, h, 1080, 250, nullptr, kLB) == 0);
+        CHECK(h.pressedAt == 0);  // all up: free again
+    }
+    SECTION("without a lead (before the fix) the same tap was held back to its release") {
+        combo::Hold h;
+        CHECK(combo::Hide(kLB | kA, kA, 0, h, 1000, 250) == kA);
+        CHECK(combo::Hide(kLB | kA, kA, 0, h, 1050, 250) == kA);
+    }
+    SECTION("LB, then B: the mod's, both hidden") {
+        combo::Hold h;
+        CHECK(combo::Hide(kLB | kB, kLB, 0, h, 1000, 250, nullptr, kLB) == kLB);  // LB waits for the rest (the knife)
+        CHECK(combo::Hide(kLB | kB, kLB | kB, 0, h, 1200, 250, nullptr, kLB) == (kLB | kB));
+        CHECK(combo::Hide(kLB | kB, kB, 0, h, 1300, 250, nullptr, kLB) == kB);  // owned until every button is up
+    }
+    SECTION("LB alone past the window: the game's knife") {
+        combo::Hold h;
+        CHECK(combo::Hide(kLB | kB, kLB, 0, h, 1000, 250, nullptr, kLB) == kLB);
+        CHECK(combo::Hide(kLB | kB, kLB, 0, h, 1250, 250, nullptr, kLB) == 0);
+    }
+    SECTION("RB held (aiming), then LB: RB stayed the game's until LB came, then the combo is the mod's as before") {
+        combo::Hold h;
+        CHECK(combo::Hide(kLB | kRB, kRB, 0, h, 1000, 100, nullptr, kLB) == 0);
+        CHECK(combo::Hide(kLB | kRB, kRB | kLB, 0, h, 1400, 100, nullptr, kLB) == (kLB | kRB));
+    }
+    SECTION("the other combos' buttons too: R3 tapped without LB is the game's at once") {
+        combo::Hold h;
+        CHECK(combo::Hide(kLbR3, kR3, combo::kXInputTaunt, h, 1000, 250, nullptr, kLB) == 0);
+    }
+}

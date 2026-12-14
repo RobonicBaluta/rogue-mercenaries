@@ -439,13 +439,15 @@ BUILDS = {
     # between) and sweep are on time cooldown and forward stream is killing and tied to spin, so it takes charges from spin"):
     # four of the boss Jill's moves, each bullet from a barrel (power: its damage). The spin's meter fills one of 4 every 5
     # kills and the spin takes all 4, the stream 2; the sweep is ready 20 s after it ends, each kill 1 s sooner; the slide
-    # holds 2, each back 12 s after it is used. duration_seconds: the longest each plays.
+    # holds 2, each back 12 s after it is used. duration_seconds: the longest each plays (the spin three turns, 7 s, since the
+    # user's playtest of 2026-12-14: "make jill spin more times (longer)"; the stream on LB + B and V since then, A and 1
+    # were the game's reload, quick turn and first inventory slot).
     'jill_battle_suit': {
         'name': 'Twin Fury', 'icon': 'dual_smg',
-        'summary': 'Four moves with two submachine guns. Hold LB and press RB to spin, R3 to sweep, L3 to slide, A for a stream.',
+        'summary': 'Four moves with two submachine guns. Hold LB and press RB to spin, R3 to sweep, L3 to slide, B for a stream.',
         'special': {'kind': 'smg_spin', 'name': 'Spin', 'icon': 'smg_spin', 'cooldown_seconds': 1, 'power': 450,
-                    'duration_seconds': 3.5, 'charge': {'kind': 'stock', 'stock': 4, 'kills': 5, 'cost': 4},
-                    'text': 'Turns a full circle, both guns firing all around. 20 kills fill it.'},
+                    'duration_seconds': 7.5, 'charge': {'kind': 'stock', 'stock': 4, 'kills': 5, 'cost': 4},
+                    'text': 'Turns three full circles, both guns firing all around. 20 kills fill it.'},
         'special_2': {'kind': 'dual_smg', 'name': 'Sweep', 'icon': 'dual_smg', 'cooldown_seconds': 20, 'power': 70,
                       'duration_seconds': 2.5, 'charge': {'kind': 'long', 'seconds_per_kill': 1},
                       'text': 'Both guns from her sides to the front. 20 s, each kill 1 s sooner.'},

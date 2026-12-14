@@ -6651,6 +6651,9 @@ nativemenu::Screen RunLengthScreen(rm::RunController& run) {
 
 int SpecialKey(int slot);
 const std::vector<std::string>& SpecialPad(int slot);
+// A build's fourth special's buttons (Battle Suit Jill's stream: special4Key, special4Pad) by name, outside a run too; in a
+// run slot 3 is them when the build has a fourth, else the form's first attack's (Midnight Wesker's lash).
+constexpr int kFourthBinding = 7;
 
 // A skin's moves for the SKINS screen (the Wesker rework canvas, 2026-11-30: "his moves under the build"): its build's
 // specials, then a charm's transformation of its own on this skin and its form's attacks in one line, each with its
@@ -6671,7 +6674,7 @@ std::vector<nativemenu::MoveLine> SkinMoves(const rm::Content& content, const rm
     add(skin.build.special, 0);
     add(skin.build.special_2, 1);
     add(skin.build.special_3, 2);  // Battle Suit Jill's Twin Fury moves (2026-12-14)
-    add(skin.build.special_4, 3);
+    add(skin.build.special_4, kFourthBinding);
     std::vector<const rm::PerkDef*> perks;
     if (const rm::PerkDef* own = skin.starting_passive.empty() ? nullptr : content.FindPerk(skin.starting_passive)) perks.push_back(own);
     for (const std::string& id : equipped) {
@@ -19425,13 +19428,20 @@ std::uint16_t XInputBit(const std::string& name) {
 }
 
 // The combos: slot 0 the build's special, slot 1 its special_2 (Wesker's burst).
-// The special buttons' bindings: 0 the special, 1 special_2, 2 a charm's transformation of its own, 3..6 the four more a
-// transformation's moves have (Midnight Wesker's Uroboros, 2026-11-30).
+// The special buttons' bindings: 0 the special, 1 special_2, 2 a charm's transformation of its own (or a build's special_3),
+// 3..6 the four more a transformation's moves have (Midnight Wesker's Uroboros, 2026-11-30); a build's special_4 its own
+// (kFourthBinding, and slot 3 in a run of such a build: Battle Suit Jill's stream, V and LB + B since 2026-12-14).
+bool FourthIsBuilds(int slot) {
+    if (slot == kFourthBinding) return true;
+    return slot == 3 && SpecialsRun().HasActiveRun() && SpecialsRun().state().character.build.Special(3).Any();
+}
 int SpecialKey(int slot) {
+    if (FourthIsBuilds(slot)) return g->settings.special4Key;
     if (slot >= 3 && slot < 3 + static_cast<int>(g->settings.formKeys.size())) return g->settings.formKeys[static_cast<std::size_t>(slot - 3)];
     return slot == 2 ? g->settings.special3Key : slot == 1 ? g->settings.special2Key : g->settings.specialKey;
 }
 const std::vector<std::string>& SpecialPad(int slot) {
+    if (FourthIsBuilds(slot)) return g->settings.special4Pad;
     if (slot >= 3 && slot < 3 + static_cast<int>(g->settings.formPads.size())) return g->settings.formPads[static_cast<std::size_t>(slot - 3)];
     return slot == 2 ? g->settings.special3Pad : slot == 1 ? g->settings.special2Pad : g->settings.specialPad;
 }
@@ -19474,8 +19484,15 @@ OwnedInput OwnedFor(int slot) {
     }
     if (!xinput) o.xinput = 0;
     if (!joy) o.joy = 0;
+    // "Hold LB, then ...": a combo's first button leads it; its others pressed without it are the game's at once (combo_hold.h:
+    // A's reload and quick turn with Jill's stream on LB + A, 2026-12-14).
+    if (const auto& names = SpecialPad(slot); names.size() >= 2) {
+        if (o.xinput) o.xinputLead = XInputBit(names.front());
+        const auto it = g_joypadButtons.find(names.front());
+        if (o.joy && it != g_joypadButtons.end() && it->second >= 0 && it->second < 32) o.joyLead = 1u << it->second;
+    }
     // Midnight Wesker's (2026-11-30, "hold LB, then ..."): the second button within a quarter second keeps LB's knife away. So
-    // does a build with a fourth button (LB and a face button: Battle Suit Jill's stream, 2026-12-14).
+    // does a build with a fourth button (Battle Suit Jill's four, LB first; her stream on LB and a face button).
     if (const rm::CharmDef* c = SpecialsRun().TransformCharm(); c != nullptr && !c->transform.moves.empty()) o.windowMs = 250;
     if (SpecialsRun().HasActiveRun() && SpecialsRun().state().character.build.Special(3).Any()) o.windowMs = 250;
     return o;
@@ -20708,12 +20725,12 @@ struct SpecialMove {
     double nextTwinShot = 0.0;
     int twinShots = 0;
     // Twin Fury rebuilt (2026-12-14): the button it is on (its ring acts), each gun's last stream direction (a turning stream
-    // hits what it swept), each enemy's last reel and flash, the turn's and the shake's clocks, the borrowed move played again
+    // hits what it swept), each enemy's last reel, the turn's and the shake's clocks, the borrowed move played again
     // after a grab, the shots logged this use, her own guns put away for it.
     int slot = -1;
     float twinLastDir[2][3] = {};
     bool twinLastOk[2] = {false, false};
-    std::map<std::uintptr_t, double> reeledAt, flashedAt;
+    std::map<std::uintptr_t, double> reeledAt;
     double turnAt = -1.0;
     double nextShake = 0.0;
     int resumes = 0;
@@ -24525,7 +24542,6 @@ bool HeadAction(const std::string& action) {
 constexpr float kTwinShotWidth = 45.0f;  // 0.45 m either side of the line
 constexpr float kTwinSweptMost = 1.05f;  // radians: a wider turn between two shots of a gun is a new aim, not a sweep
 constexpr double kTwinReelEvery = 0.35;  // a reel started on one enemy at most this often
-constexpr double kTwinFlashEvery = 0.12;
 struct TwinShotResult {
     std::uintptr_t enemy = 0;
     bool killed = false;
@@ -24538,7 +24554,8 @@ struct TwinShotResult {
 // away in under a shot's time), the nearest, within kSmgRange and on her floor. A wall before it stops the bullet (the
 // game's own segment query at the muzzle's height). It takes `damage`; a killing hit blows it away first (a dead one takes no
 // action); one that lives reels again once it is out of its last reaction (a Majini's stagger: other classes and bosses take
-// the damage alone); a flash where it lands (MOD SETTINGS' HIT SHAKE).
+// the damage alone). No flash where it lands: the game's own reactions say it was hit (the user, 2026-12-14: "take out the
+// effects when hitting the enemies, the game itself should tell you that you are hitting enemies").
 TwinShotResult TwinShotHit(const float muzzle[3], const float dir[3], const float* last, int damage, double now) {
     TwinShotResult r;
     float best = kSmgRange;
@@ -24592,18 +24609,7 @@ TwinShotResult TwinShotHit(const float muzzle[3], const float dir[3], const floa
         }
     }
     const std::string result = StrikeEnemy(r.enemy, damage, reaction, now);
-    if (result == "missed") {
-        r.enemy = 0;
-        return r;
-    }
-    if (g->settings.hitShake) {
-        double& at = g_move.flashedAt[r.enemy];
-        if (now - at >= kTwinFlashEvery) {
-            at = now;
-            const float chest[3] = {p[0], p[1] + 110.0f, p[2]};
-            AddHitFlash(chest, now, r.killed ? 100.0f : 60.0f);
-        }
-    }
+    if (result == "missed") r.enemy = 0;
     return r;
 }
 
@@ -26959,7 +26965,8 @@ alignas(16) unsigned char g_partnerArmLinks[kUroArmLinkCount * 0x30] = {};  // t
 // ---- Twin Fury rebuilt (the workshop, desk jill-ability, answered 2026-12-14) ----------------------------------------------
 // Battle Suit Jill's four moves, each the boss Jill's own (em84atk in uEm84.arc; research/motion-lists.md's names), her two
 // SMGs firing in each step's share of it: the spin 0x0E ("firing left and right, slowly rotating": its first 504 of 631
-// frames one turn, 3 s at 2.8), her ultimate; the sweep 0x0D (today's, without the duck-and-rise 0x0A before it: 2 s at 2.0);
+// frames one turn) three times at 3.6, 7 s (one turn of 3 s at 2.8 until the user's playtest, 2026-12-14: "make jill spin
+// more times (longer)"), her ultimate; the sweep 0x0D (today's, without the duck-and-rise 0x0A before it: 2 s at 2.0);
 // the slide 0x35 ("sliding forward while firing", firing from 12 to 62 percent of it: 1.4 s at 1.8); the stream 0x23 ("firing
 // forward") four times at 2.0 (2 s). frames: each step's (move_clip.py --slots), its length before it plays. Online (later,
 // the workshop's pick) each is today's cone, the spin's all around.
@@ -26980,7 +26987,10 @@ struct TwinMove {
 };
 const std::vector<TwinMove>& TwinMoves() {
     static const std::vector<TwinMove> moves = {
-        {"smg_spin", {{0x0E, 2.8f, nullptr, -1, 0, 0.0f, -1, -1, 0.8f}}, {{0.0f, 0.8f}}, {631.0f}, true, -1.0f},
+        {"smg_spin",
+         {{0x0E, 3.6f, nullptr, -1, 0, 0.0f, -1, -1, 0.8f}, {0x0E, 3.6f, nullptr, -1, 0, 0.0f, -1, -1, 0.8f},
+          {0x0E, 3.6f, nullptr, -1, 0, 0.0f, -1, -1, 0.8f}},
+         {{0.0f, 0.8f}, {0.0f, 0.8f}, {0.0f, 0.8f}}, {631.0f, 631.0f, 631.0f}, true, -1.0f},
         {"dual_smg", {{0x0D, 2.0f}}, {{0.02f, 1.0f}}, {241.0f}},
         {"smg_slide", {{0x35, 1.8f}}, {{0.12f, 0.62f}}, {156.0f}},
         {"smg_stream", {{0x23, 2.0f}, {0x23, 2.0f}, {0x23, 2.0f}, {0x23, 2.0f}},
@@ -30186,7 +30196,7 @@ void StepTwinFury(double now, std::uintptr_t local) {
         g_move.twinLastOk[0] = g_move.twinLastOk[1] = false;  // a new aim when it fires again
         return;
     }
-    // Hits you can feel (the workshop's quick pick): a light shake while she fires, a flash on each hit (TwinShotHit).
+    // Firing you can feel (the workshop's quick pick): a light shake while she fires; the hits have no look of the mod's.
     if (g->settings.hitShake && now >= g_move.nextShake) {
         g_move.nextShake = now + kTwinShakeEvery;
         ShakeView(kTwinShake);
@@ -31439,7 +31449,6 @@ void HoldSeatSpecials(const PauseHold& p, SpecialMove& move, SpecialBusy& busy, 
         if (move.turnAt >= 0.0) p.Since(move.turnAt);  // Twin Fury's (2026-12-14)
         p.Since(move.nextShake);
         for (auto& [unit, at] : move.reeledAt) p.Since(at);
-        for (auto& [unit, at] : move.flashedAt) p.Since(at);
     }
     if (busy.slot >= 0) {
         p.Since(busy.since);
@@ -32008,7 +32017,7 @@ void DrawMovesCard() {
         for (int slot = 0; slot < rm::kSpecialSlots; ++slot) {
             const rm::SkinSpecial& sp = b.Special(slot);
             if (!sp.Any()) continue;
-            const char* line = sp.kind == "smg_spin"     ? "All around. Kills fill its four pips."
+            const char* line = sp.kind == "smg_spin"     ? "Three turns all around. Kills fill it."
                                : sp.kind == "dual_smg"   ? "Sides to the front. 20 s, kills sooner."
                                : sp.kind == "smg_slide"  ? "On her back, ahead. Two charges."
                                : sp.kind == "smg_stream" ? "Ahead, the stick aims it. Two pips."
