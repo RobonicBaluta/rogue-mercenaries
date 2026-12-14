@@ -480,15 +480,62 @@
           "build": {
             "name": "Twin Fury",
             "icon": "dual_smg",
-            "summary": "Her special unloads two submachine guns on everything in front of her. It recharges in 25 seconds.",
+            "summary": "Four moves with two submachine guns. Hold LB and press RB to spin, R3 to sweep, L3 to slide, A for a stream.",
             "special": {
+              "kind": "smg_spin",
+              "name": "Spin",
+              "icon": "smg_spin",
+              "cooldown_seconds": 1,
+              "power": 450,
+              "duration_seconds": 3.5,
+              "charge": {
+                "kind": "stock",
+                "stock": 4,
+                "kills": 5,
+                "cost": 4
+              },
+              "text": "Turns a full circle, both guns firing all around. 20 kills fill it."
+            },
+            "special_2": {
               "kind": "dual_smg",
-              "name": "Twin Fury",
+              "name": "Sweep",
               "icon": "dual_smg",
-              "cooldown_seconds": 25,
-              "power": 90,
-              "duration_seconds": 1.5,
-              "text": "Fires two submachine guns at everything in front of her."
+              "cooldown_seconds": 20,
+              "power": 70,
+              "duration_seconds": 2.5,
+              "charge": {
+                "kind": "long",
+                "seconds_per_kill": 1
+              },
+              "text": "Both guns from her sides to the front. 20 s, each kill 1 s sooner."
+            },
+            "special_3": {
+              "kind": "smg_slide",
+              "name": "Slide",
+              "icon": "smg_slide",
+              "cooldown_seconds": 1.5,
+              "power": 60,
+              "duration_seconds": 2,
+              "charge": {
+                "kind": "charges",
+                "stock": 2,
+                "seconds": 12
+              },
+              "text": "Slides ahead on her back, firing. Two charges, each back in 12 s."
+            },
+            "special_4": {
+              "kind": "smg_stream",
+              "name": "Stream",
+              "icon": "smg_stream",
+              "cooldown_seconds": 1,
+              "power": 60,
+              "duration_seconds": 2.5,
+              "charge": {
+                "kind": "shared",
+                "from": 0,
+                "cost": 2
+              },
+              "text": "Both guns straight ahead; the stick aims it. Half the spin's meter."
             }
           },
           "unlock_kind": "runs_completed_as",

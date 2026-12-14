@@ -185,6 +185,7 @@ if(RM_BUILD_TESTS)
         tests/test_albums.cpp
         tests/test_builds.cpp
         tests/test_skills.cpp
+        tests/test_twin_fury.cpp
         tests/test_skills_online.cpp
         tests/test_supply_gifts.cpp
         tests/test_threat.cpp

@@ -67,10 +67,10 @@ template <class Borrows>
 const char* BossArchiveOf(const Player& p, Borrows&& borrows) {
     const BossSource* source = BossSourceOf(p.character);
     if (source == nullptr || p.build == nullptr) return nullptr;
-    for (int slot = 0; slot < 2; ++slot) {
+    for (int slot = 0; slot < rm::kSpecialSlots; ++slot) {  // every button of the build (Battle Suit Jill's four, 2026-12-14)
         if (borrows(p.build->Special(slot).kind)) return source->archive;
     }
-    for (int slot = 0; !p.in_run && p.trait != nullptr && slot < 2; ++slot) {
+    for (int slot = 0; !p.in_run && p.trait != nullptr && slot < rm::kSpecialSlots; ++slot) {
         if (borrows(p.trait->Special(slot).kind)) return source->archive;
     }
     return nullptr;

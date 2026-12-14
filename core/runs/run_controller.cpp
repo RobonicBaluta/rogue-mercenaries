@@ -185,6 +185,7 @@ struct PauseShift {
     void Use(SpecialUse& u) const {
         Ahead(u.ready_at);
         Ahead(u.active_until);
+        Ahead(u.charge_at);  // a "charges" skill's next charge
         if (u.last_kill_at >= 0.0) Since(u.last_kill_at);  // a streak skill's window
     }
     void Mission(MissionState& m) const {
@@ -197,6 +198,27 @@ struct PauseShift {
         Since(m.failed_at);
     }
 };
+
+// A "charges" skill's charges at `now` (SkillCharge: Battle Suit Jill's slide): one back each `seconds`, one at a time, from
+// its clock (SpecialUse::charge_at); `next_at` when the next one is back then (-1: full).
+int TimedCharges(const SpecialUse& u, const SkillCharge& c, double now, double* next_at) {
+    const int most = c.Most();
+    const double step = std::max(0.1, c.seconds);
+    int charges = std::clamp(u.charges, 0, most);
+    double at = u.charge_at;
+    while (charges < most && at >= 0.0 && now + 1e-9 >= at) {
+        ++charges;
+        at = charges < most ? at + step : -1.0;
+    }
+    if (charges >= most) at = -1.0;
+    if (next_at != nullptr) *next_at = at;
+    return charges;
+}
+void SettleTimedCharges(SpecialUse& u, const SkillCharge& c, double now) {
+    double at = -1.0;
+    u.charges = TimedCharges(u, c, now, &at);
+    u.charge_at = at;
+}
 }  // namespace
 
 void RunController::PauseClocks(double now, double seconds) {
@@ -2006,6 +2028,16 @@ Status RunController::BeginArena(double now) {
         for (const StopGift& gift : Stops().gifts) {
             if (run_.stop_flags.count(gift.flag) == 0) continue;
             for (const auto& [item, count] : gift.items) run_.item_grants.push_back(ItemGrant{item, count, "stop_gift"});
+        }
+    });
+    // A "charges" skill is full again each arena (Battle Suit Jill's slide: its clock is the arena's).
+    ForEachSeat([&](int) {
+        for (int slot = 0; slot < kSpecialSlots; ++slot) {
+            const SkillCharge& c = run_.character.build.Special(slot).charge;
+            if (c.kind != "charges") continue;
+            SpecialUse& u = run_.specials[static_cast<std::size_t>(slot)];
+            u.charges = c.Most();
+            u.charge_at = -1.0;
         }
     });
     if (bossArena) {
@@ -4426,20 +4458,38 @@ SpecialState RunController::Special(double now, int slot) const {
     s.level = s.skill ? use.level : 0;
     if (s.skill && s.level >= 1 && use.cooldown <= 0.0 && !sp.charge.Counted()) s.cooldown_total *= 1.0 - content_->skills().faster;
     s.charge = own ? sp.charge.kind : std::string();
+    const SkillCharge* meter = nullptr;  // the charge whose charges it holds: its own, or a shared one's button's
+    double next_charge_at = -1.0;        // a "charges" one's next charge back
     if (own && sp.charge.Counted()) {
-        const SkillCharge& c = sp.charge;
-        const double need = SkillNeed(sp, s.level);
-        double fill = use.fill;
+        // A shared one (Twin Fury's stream) shows and spends its button's charges (the spin's meter).
+        const int from = sp.charge.kind == "shared" ? sp.charge.from : slot;
+        const bool shared = from != slot && from >= 0 && from < kSpecialSlots;
+        const SkinSpecial& msp = shared ? b.Special(from) : sp;
+        const RunState::SpecialUse& mu = shared ? run_.specials[static_cast<std::size_t>(from)] : use;
+        const SkillCharge& c = msp.charge;
+        meter = &c;
+        const double need = SkillNeed(msp, shared ? (from == b.skill_slot ? mu.level : 0) : s.level);
+        double fill = mu.fill;
+        int charges = mu.charges;
         if (c.kind == "streak") {
-            s.chain_left = use.last_kill_at >= 0.0 ? std::max(0.0, c.window_seconds - (now - use.last_kill_at)) : 0.0;
+            s.chain_left = mu.last_kill_at >= 0.0 ? std::max(0.0, c.window_seconds - (now - mu.last_kill_at)) : 0.0;
             if (s.chain_left <= 0.0) fill = 0.0;  // the run broke: it starts again from the next kill
         }
-        s.charges = use.charges;
-        s.charges_max = c.Most();
-        s.fill_count = static_cast<int>(std::floor(fill + 1e-9));
-        s.fill_need = c.kind == "hurt" ? 0 : static_cast<int>(std::lround(need));
-        s.fill = use.charges >= s.charges_max ? 1.0 : need > 0.0 ? std::clamp(fill / need, 0.0, 1.0) : 0.0;
-        s.ready = s.ready && use.charges >= 1;
+        s.charges_max = c.kind == "shared" ? 1 : c.Most();
+        s.cost = std::clamp(sp.charge.cost, 1, s.charges_max);
+        if (c.kind == "charges") {
+            charges = TimedCharges(mu, c, now, &next_charge_at);
+            s.charge_left = next_charge_at >= 0.0 ? std::max(0.0, next_charge_at - now) : 0.0;
+            s.fill = charges >= s.charges_max ? 1.0
+                     : next_charge_at >= 0.0 ? std::clamp(1.0 - (next_charge_at - now) / std::max(0.1, c.seconds), 0.0, 1.0)
+                                             : 0.0;
+        } else {
+            s.fill_count = static_cast<int>(std::floor(fill + 1e-9));
+            s.fill_need = c.kind == "hurt" ? 0 : static_cast<int>(std::lround(need));
+            s.fill = charges >= s.charges_max ? 1.0 : need > 0.0 ? std::clamp(fill / need, 0.0, 1.0) : 0.0;
+        }
+        s.charges = c.kind == "shared" ? 0 : charges;
+        s.ready = s.ready && s.charges >= s.cost;
     } else {
         s.fill = s.active ? 0.0 : s.cooldown_total > 0.0 ? std::clamp(1.0 - s.cooldown_left / s.cooldown_total, 0.0, 1.0) : 1.0;
     }
@@ -4447,9 +4497,12 @@ SpecialState RunController::Special(double now, int slot) const {
     char line[48] = "";
     if (s.stacks_needed > 0) {
         std::snprintf(line, sizeof(line), "%d / %d", s.stacks, s.stacks_needed);
-    } else if (s.charges_max > 0) {
-        const SkillCharge& c = sp.charge;
+    } else if (s.charges_max > 0 && meter != nullptr) {
+        const SkillCharge& c = *meter;
         if (c.kind == "stock") std::snprintf(line, sizeof(line), "%d of %d", s.charges, s.charges_max);
+        else if (c.kind == "charges" && s.charges < 1 && next_charge_at >= 0.0)
+            std::snprintf(line, sizeof(line), "%d s", static_cast<int>(std::ceil(std::max(0.0, next_charge_at - now))));
+        else if (c.kind == "charges") std::snprintf(line, sizeof(line), "%d of %d", s.charges, s.charges_max);
         else if (s.charges >= 1) std::snprintf(line, sizeof(line), "Ready");
         else if (c.kind == "kills") std::snprintf(line, sizeof(line), "%d / %d kills", s.fill_count, s.fill_need);
         else if (c.kind == "style") std::snprintf(line, sizeof(line), "%d / %d %s", s.fill_count, s.fill_need, c.style == "melee" ? "melee" : "headshots");
@@ -4492,7 +4545,7 @@ void RunController::ChargeSkillsOnKill(const KillEvent& kill) {
     for (int slot = 0; slot < kSpecialSlots; ++slot) {
         const SkinSpecial& sp = b.Special(slot);
         const SkillCharge& c = sp.charge;
-        if (!sp.Any() || c.kind.empty() || c.kind == "time" || c.kind == "hurt") continue;
+        if (!sp.Any() || c.kind.empty() || c.kind == "time" || c.kind == "hurt" || c.kind == "charges" || c.kind == "shared") continue;
         SpecialUse& use = run_.specials[static_cast<std::size_t>(slot)];
         if (c.kind == "long") {
             // Each kill brings its clock that many seconds nearer (never before its move is over).
@@ -4643,7 +4696,9 @@ Status RunController::UseSpecial(double now, double cooldown_scale, int slot, do
     if (state.active) return Fail(op, ErrorCode::NotEligible, sp.name + " still plays");
     if (!transform && state.cooldown_left > 0.0) return Fail(op, ErrorCode::NotEligible, sp.name + " is cooling down");
     if (state.arenas_left > 0) return Fail(op, ErrorCode::NotEligible, sp.name + " is used up for this arena");
-    if (state.charges_max > 0 && state.charges < 1) return Fail(op, ErrorCode::NotEligible, sp.name + " is not charged (" + state.line + ")");
+    if (state.charges_max > 0 && state.charges < state.cost) {
+        return Fail(op, ErrorCode::NotEligible, sp.name + " is not charged (" + state.line + ")");
+    }
     if (!(cooldown_scale > 0.0) || cooldown_scale > 100.0) return Fail(op, ErrorCode::InvalidArgument, "cooldown scale out of range");
     if (!(busy_seconds >= 0.0) || busy_seconds > 60.0) return Fail(op, ErrorCode::InvalidArgument, "busy seconds out of range");
     if (sp.kind == "end") {
@@ -4680,7 +4735,21 @@ Status RunController::UseSpecial(double now, double cooldown_scale, int slot, do
     use.ready_at = use.active_until + use.cooldown;
     use.used_arena = run_.arena_index;
     ++use.uses;
-    if (state.charges_max > 0) --use.charges;  // a counted kind spends a charge (a full stock fills again from here)
+    int charges_left = 0;
+    if (state.charges_max > 0) {
+        // A counted kind spends its cost (a full stock fills again from here); a shared one its button's (the spin's meter).
+        const int from = sp.charge.kind == "shared" ? sp.charge.from : slot;
+        const bool shared = from != slot && from >= 0 && from < kSpecialSlots;
+        RunState::SpecialUse& meter = shared ? run_.specials[static_cast<std::size_t>(from)] : use;
+        const SkillCharge& mc = shared ? run_.character.build.Special(from).charge : sp.charge;
+        if (mc.kind == "charges") SettleTimedCharges(meter, mc, now);
+        meter.charges = std::max(0, meter.charges - state.cost);
+        // A "charges" one's clock runs from the move's end (SpecialMoveOver brings it nearer when the move ends sooner).
+        if (mc.kind == "charges" && meter.charge_at < 0.0 && meter.charges < mc.Most()) {
+            meter.charge_at = use.active_until + std::max(0.1, mc.seconds);
+        }
+        charges_left = meter.charges;
+    }
     if (skill) ApplySkillEffects(sp, now, SkillPower(slot));
     int spent = 0;
     if (transform) {
@@ -4711,6 +4780,10 @@ Status RunController::UseSpecial(double now, double cooldown_scale, int slot, do
         if (sp.kind == "perfect_dodge" || sp.kind == "arm_sweep") {
             run_.no_reaction_until = std::max(run_.no_reaction_until, now + sp.duration_seconds);
         }
+    } else if (IsTwinFuryKind(sp.kind)) {
+        // Unstoppable while it plays (the Twin Fury rebuilt workshop, 2026-12-14, "armor"): her hits hurt, no reaction, every
+        // grab broken (BreaksGrabs); until its move is over (SpecialMoveOver ends it with a move that ends sooner).
+        run_.no_reaction_until = std::max(run_.no_reaction_until, use.active_until);
     }
     // Claire's Shotgun Rush: her special's use makes the next shots critical.
     if (slot == 0 && !transform && run_.character.build.special_sure_crits > 0) GrantSureCrits(run_.character.build.special_sure_crits);
@@ -4718,7 +4791,7 @@ Status RunController::UseSpecial(double now, double cooldown_scale, int slot, do
     e.Add("source", "build").Add("trigger", "special").Add("kind", sp.kind).Add("slot", slot).Add("uses", use.uses)
         .Add("arena", run_.arena_index).Add("cooldown", use.cooldown).Add("now", now);
     if (busy_seconds > 0.0) e.Add("busy", busy_seconds);
-    if (state.charges_max > 0) e.Add("charges", use.charges);
+    if (state.charges_max > 0) e.Add("charges", charges_left).Add("cost", state.cost);
     if (skill) e.Add("skill", true).Add("level", use.level);
     if (transform) e.Add("stacks", run_.charm_stacks).Add("spent", spent).Add("until", run_.transformed_until);
     Emit(std::move(e));
@@ -4731,8 +4804,25 @@ void RunController::SpecialMoveOver(double now, int slot, bool form) {
     if (form && slot < kFormSlots) use = &run_.form_uses[static_cast<std::size_t>(slot)];
     if (!form && slot < kSpecialSlots) use = &run_.specials[static_cast<std::size_t>(slot)];
     if (use == nullptr || use->active_until <= now) return;
+    const double was = use->active_until;
     use->active_until = now;
     use->ready_at = now + use->cooldown;
+    // Its unstoppable seconds end with it (UseSpecial gave them until its estimate).
+    if (!form && slot < kSpecialSlots && IsTwinFuryKind(run_.character.build.Special(slot).kind) &&
+        std::abs(run_.no_reaction_until - was) < 1e-6) {
+        run_.no_reaction_until = now;
+    }
+    // A "charges" one's clock from the move's real end (UseSpecial started it from its estimate).
+    if (!form && slot < kSpecialSlots) {
+        const SkillCharge& c = run_.character.build.Special(slot).charge;
+        const int from = c.kind == "shared" ? c.from : slot;
+        if (from >= 0 && from < kSpecialSlots) {
+            const SkillCharge& mc = run_.character.build.Special(from).charge;
+            SpecialUse& meter = run_.specials[static_cast<std::size_t>(from)];
+            const double step = std::max(0.1, mc.seconds);
+            if (mc.kind == "charges" && meter.charge_at > now + step) meter.charge_at = now + step;
+        }
+    }
 }
 
 bool RunController::CanShop() const {

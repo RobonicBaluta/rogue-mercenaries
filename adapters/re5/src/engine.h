@@ -355,6 +355,9 @@ bool JointPosition(std::uintptr_t unit, int bone, float out[3]);
 /// The unit's own world position, through the same game function with a negative id (its matrix at +0xA0):
 /// an attached unit's (a gun in a hand) where it is drawn.
 bool UnitWorldPosition(std::uintptr_t unit, float out[3]);
+/// A point of the unit in its own space (`local`, engine units) in the world, through its matrix as above: the game's
+/// function multiplies the offset by the matrix (row vectors, 0x00B5680A). A gun's barrel tip (Twin Fury, 2026-12-14).
+bool UnitWorldPoint(std::uintptr_t unit, const float local[3], float out[3]);
 /// The enemy's own hit check (re5::off::kVtableMayHurt) with a hit of `amount` on `region`, as the
 /// game's ApplyDamage asks it: its answer (1: the hit takes health; its low byte), nothing when it faulted.
 std::optional<std::uint32_t> EnemyMayHurt(std::uintptr_t enemy, int region, int amount);

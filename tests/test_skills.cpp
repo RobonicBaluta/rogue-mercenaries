@@ -489,7 +489,7 @@ TEST_CASE("the shipped skills.json gives every character theirs, on the skins th
     CHECK(build("chris", "chris_bsaa").special.kind == "haymaker");
     CHECK(build("sheva", "sheva_tribal").special.kind == "scout_mark");
     CHECK(build("jill", "jill_bsaa").special.kind == "sweep_flip");
-    CHECK(build("jill", "jill_battle_suit").special.kind == "dual_smg");  // her note: not every skin has one
+    CHECK(build("jill", "jill_battle_suit").special.kind == "smg_spin");  // her note: not every skin has one (Twin Fury, 2026-12-14)
     CHECK(build("jill", "jill_battle_suit").skill_slot == -1);
     CHECK(build("jill", "jill_classic").special.kind == "perfect_dodge");
     CHECK(build("wesker", "wesker_re4").special.kind == "cobra_chain");  // "only for RE4 variant"

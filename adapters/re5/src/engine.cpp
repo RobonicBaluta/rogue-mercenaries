@@ -1395,12 +1395,17 @@ bool JointPosition(std::uintptr_t unit, int bone, float out[3]) {
 }
 
 bool UnitWorldPosition(std::uintptr_t unit, float out[3]) {
-    if (!g_caps.jointPosition || !unit || !out) return false;
+    static const float kOrigin[3] = {0.0f, 0.0f, 0.0f};
+    return UnitWorldPoint(unit, kOrigin, out);
+}
+
+bool UnitWorldPoint(std::uintptr_t unit, const float local[3], float out[3]) {
+    if (!g_caps.jointPosition || !unit || !out || !local) return false;
     using JointPositionFn = void(__thiscall*)(std::uintptr_t unit, float* out, int bone, const float* offset);
-    alignas(16) static const float kNoOffset[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    alignas(16) const float offset[4] = {local[0], local[1], local[2], 0.0f};
     alignas(16) float at[4] = {};
     __try {
-        reinterpret_cast<JointPositionFn>(re5::addr::kFnJointPosition)(unit, at, -1, kNoOffset);
+        reinterpret_cast<JointPositionFn>(re5::addr::kFnJointPosition)(unit, at, -1, offset);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;  // a unit without the matrix: the caller has its own way
     }

@@ -347,7 +347,7 @@ struct RunStats {
     double* Field(std::string_view stat);
 };
 
-/// The build's specials (slot 0 the special, 1 special_2): when each is usable again, the
+/// The build's specials (slot 0 the special, 1 special_2, 2 and 3 special_3 and special_4): when each is usable again, the
 /// cooldown its last use started (scaled per move), the arena of its last use (0 = never).
 /// active_until: its move plays until then (the adapter's own estimate, or when it said the move was over), and its
 /// recharge (`cooldown`) runs from that end (the user, 2026-11-30: "weird cooldowns for skills taking into account the
@@ -364,6 +364,9 @@ struct SpecialUse {
     int charges = 0;
     double fill = 0.0;
     double last_kill_at = -1.0;
+    /// A "charges" skill (SkillCharge, Battle Suit Jill's slide): when its next charge is back (-1: none on its way, it is full).
+    /// Not saved: each arena begins with it full.
+    double charge_at = -1.0;
     /// The shop's skill upgrades bought (R7): 1 charges faster, 2 also hits harder.
     int level = 0;
 };

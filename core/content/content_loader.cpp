@@ -1265,19 +1265,33 @@ bool KnownFormMove(const std::string& kind) {
 constexpr std::string_view kSpecialKinds[] = {"dash", "dual_smg", "backup", "burst", "element_pick", "flip", "perfect_dodge",
                                               "arm_sweep", "charge", "haymaker", "scout_mark", "sweep_flip", "cobra_chain",
                                               "max_straight", "demolition", "field_surgery", "disco_spin", "lucky_break",
-                                              "assassin_mark", "umbrella_strike", "overcharge", "g_surge"};
+                                              "assassin_mark", "umbrella_strike", "overcharge", "g_surge", "smg_spin", "smg_slide",
+                                              "smg_stream"};
 bool KnownSpecial(const std::string& kind) {
     return std::find(std::begin(kSpecialKinds), std::end(kSpecialKinds), kind) != std::end(kSpecialKinds);
 }
 
 // A skill's charge (SkillCharge): its kind's own numbers are required, the others refused.
 void ParseCharge(const Diag& d, const json& c, SkillCharge& out) {
-    CheckKeys(d, c, {"kind", "kills", "stock", "seconds_per_kill", "window_seconds", "hurt_share", "style"});
+    CheckKeys(d, c, {"kind", "kills", "stock", "seconds_per_kill", "window_seconds", "hurt_share", "style", "seconds", "cost", "from"});
     GetString(d, c, "kind", out.kind, true);
     const std::string& k = out.kind;
-    if (k != "time" && k != "long" && k != "kills" && k != "style" && k != "stock" && k != "streak" && k != "hurt") {
-        d.Error("unknown charge kind " + Q(k) + " (time, long, kills, style, stock, streak, hurt)");
+    if (k != "time" && k != "long" && k != "kills" && k != "style" && k != "stock" && k != "streak" && k != "hurt" && k != "charges" &&
+        k != "shared") {
+        d.Error("unknown charge kind " + Q(k) + " (time, long, kills, style, stock, streak, hurt, charges, shared)");
         return;
+    }
+    // Twin Fury's (2026-12-14): "charges" come back on a clock, `seconds` each; "shared" spends the button `from`'s; a counted
+    // kind's use takes `cost` of them (at most its stock: the loader's build check).
+    if (GetNumber(d, c, "seconds", out.seconds, k == "charges")) {
+        if (k != "charges") d.Error("field 'seconds' belongs to the charges charge");
+        CheckRange(d, "seconds", out.seconds, 1.0, 600.0);
+    }
+    if (GetIntRange(d, c, "from", out.from, k == "shared", 0, kSpecialSlots - 1) && k != "shared") {
+        d.Error("field 'from' belongs to the shared charge");
+    }
+    if (GetIntRange(d, c, "cost", out.cost, false, 1, 9) && (k == "time" || k == "long" || k == "hurt")) {
+        d.Error("field 'cost' belongs to a charge with charges (kills, style, stock, streak, charges, shared)");
     }
     const bool counted = k == "kills" || k == "style" || k == "stock" || k == "streak";
     std::int64_t kills = 0;
@@ -1287,8 +1301,8 @@ void ParseCharge(const Diag& d, const json& c, SkillCharge& out) {
         out.kills = static_cast<int>(kills);
     }
     std::int64_t stock = 0;
-    if (GetInt(d, c, "stock", stock, k == "stock")) {
-        if (k != "stock") d.Error("field 'stock' belongs to the stock charge");
+    if (GetInt(d, c, "stock", stock, k == "stock" || k == "charges")) {
+        if (k != "stock" && k != "charges") d.Error("field 'stock' belongs to the stock and charges charges");
         CheckRange(d, "stock", static_cast<double>(stock), 1, 9);
         out.stock = static_cast<int>(stock);
     }
@@ -1495,7 +1509,7 @@ void ParseBuild(const Diag& d, const json& b, SkinBuild& out) {
                      "melee_damage", "melee_kill_stats", "melee_kill_caps", "melee_kill_gains_by_length", "heal_mult", "heal_buff_fraction", "heal_invulnerable_seconds",
                      "supply_take_mult",
                      "heal_damage_bonus", "heal_damage_seconds", "drops_as", "chest_keys_exempt", "extra_chests", "special",
-                     "special_2", "stack_mult", "never_offered", "drops_as_held_ammo", "pickup_as", "break_grabs",
+                     "special_2", "special_3", "special_4", "stack_mult", "never_offered", "drops_as_held_ammo", "pickup_as", "break_grabs",
                      "shop_weapon", "shop_weapon_price", "gun_elements", "arena_element", "refine_every_shop",
                      "refine_price_mult", "fuel_regen_mult", "pistol_in_hand", "more_starting_weapons", "infinite_ammo",
                      "only_build_weapons", "items_as", "mine_damage", "mine_blast_m", "mine_blast_fraction", "kill_item", "kill_item_every",
@@ -1794,6 +1808,16 @@ void ParseBuild(const Diag& d, const json& b, SkinBuild& out) {
             ParseSpecial(d.Sub(" special_2"), *sp, out.special_2);
         } else {
             d.Error("field 'special_2' must be an object");
+        }
+    }
+    // A third and a fourth on their own buttons (LB+L3, LB+A: Battle Suit Jill's Twin Fury moves, 2026-12-14).
+    for (const auto& [key, field] : {std::pair<const char*, SkinSpecial*>{"special_3", &out.special_3}, {"special_4", &out.special_4}}) {
+        if (const json* sp = Get(b, key)) {
+            if (sp->is_object()) {
+                ParseSpecial(d.Sub(std::string(" ") + key), *sp, *field);
+            } else {
+                d.Error(std::string("field '") + key + "' must be an object");
+            }
         }
     }
     if (const json* sm = Get(b, "stack_max")) {
@@ -4671,9 +4695,26 @@ private:
                        !sp.charge.Counted();
             };
             const auto clockless = [](const SkinSpecial& sp) { return sp.charge.kind == "long" && sp.cooldown_seconds <= 0.0; };
-            if (clockless(b.special) || clockless(b.special_2)) d.Error("a long charge needs its cooldown_seconds");
-            if (unlimited(b.special) || unlimited(b.special_2)) {
-                d.Error("special has neither a cooldown nor every_arenas (it could be used without limit)");
+            for (int slot = 0; slot < kSpecialSlots; ++slot) {
+                const SkinSpecial& sp = b.Special(slot);
+                const std::string which = slot == 0 ? "special" : "special_" + std::to_string(slot + 1);
+                if (clockless(sp)) d.Error(which + ": a long charge needs its cooldown_seconds");
+                if (unlimited(sp)) d.Error(which + " has neither a cooldown nor every_arenas (it could be used without limit)");
+                if (!sp.Any()) continue;
+                // A use takes at most what it can hold; a shared one spends another button's stock (or charges).
+                const SkillCharge& ch = sp.charge;
+                if (ch.kind == "shared") {
+                    const SkinSpecial* from = ch.from >= 0 && ch.from < kSpecialSlots && ch.from != slot ? &b.Special(ch.from) : nullptr;
+                    if (from == nullptr || !from->Any()) {
+                        d.Error(which + ": its shared charge names no other special's button");
+                    } else if (from->charge.kind != "stock" && from->charge.kind != "charges") {
+                        d.Error(which + ": its shared charge's button holds no stock or charges");
+                    } else if (ch.cost > from->charge.Most()) {
+                        d.Error(which + ": its cost is more than its shared button holds");
+                    }
+                } else if (ch.Counted() && ch.cost > ch.Most()) {
+                    d.Error(which + ": its cost is more than it holds");
+                }
             }
             if (!b.starting_weapon.empty()) {
                 const WeaponBaseDef* w = c.FindWeapon(b.starting_weapon);

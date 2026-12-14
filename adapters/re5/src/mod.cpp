@@ -6670,6 +6670,8 @@ std::vector<nativemenu::MoveLine> SkinMoves(const rm::Content& content, const rm
     };
     add(skin.build.special, 0);
     add(skin.build.special_2, 1);
+    add(skin.build.special_3, 2);  // Battle Suit Jill's Twin Fury moves (2026-12-14)
+    add(skin.build.special_4, 3);
     std::vector<const rm::PerkDef*> perks;
     if (const rm::PerkDef* own = skin.starting_passive.empty() ? nullptr : content.FindPerk(skin.starting_passive)) perks.push_back(own);
     for (const std::string& id : equipped) {
@@ -11981,10 +11983,10 @@ void RefillHeldRounds(int rounds) {
     }
 }
 
-// Wesker's Approval (a run-only perk, Wesker's Test's prize; KillOutcome::melee_reload; the Next Improvements workshop,
-// 2026-12-10: "a melee kill reloads the gun in your hands"): the gun in hand's magazine full, free (not from the bag).
-void ReloadHeldGunOnMelee(bool due) {
-    if (!due) return;
+// The gun in hand's magazine full, free (not from the bag), for `why` (its log lines, each kind's first few): Wesker's
+// Approval (a run-only perk, Wesker's Test's prize; KillOutcome::melee_reload; the Next Improvements workshop, 2026-12-10: "a
+// melee kill reloads the gun in your hands") and Twin Fury's end (the Twin Fury rebuilt workshop, 2026-12-14).
+void ReloadHeldGun(const char* why) {
     std::uintptr_t slot = EquippedGunSlot();
     // A gun's magazine only: a thrown item's count is its stack, Krauser's bow's its arrows, the flamethrower's (0x0121) its fuel
     // (RefuelFlamethrower's levels).
@@ -11993,12 +11995,15 @@ void ReloadHeldGunOnMelee(bool due) {
     const int max = slot ? ReadOr<std::int32_t>(slot + re5::off::kSlotMax, 0) : 0;
     const int count = slot ? ReadOr<std::int32_t>(slot + re5::off::kSlotCount, 0) : 0;
     if (!slot || max <= 1 || count >= max) {
-        if (LevelLog("melee_reload_none")) RM_LOGI("approval: a melee kill, no gun in hand to reload (%s)", slot ? "it is full" : "none held");
+        if (LevelLog(std::string(why) + " none")) RM_LOGI("%s: no gun in hand to reload (%s)", why, slot ? "it is full" : "none held");
         return;
     }
-    if (SafeStore<std::int32_t>(slot + re5::off::kSlotCount, max) && LevelLog("melee_reload")) {
-        RM_LOGI("approval: a melee kill reloads %04X %d -> %d of %d", ReadOr<std::uint32_t>(slot + re5::off::kSlotItemId, 0), count, max, max);
+    if (SafeStore<std::int32_t>(slot + re5::off::kSlotCount, max) && LevelLog(why)) {
+        RM_LOGI("%s: reloads %04X %d -> %d of %d", why, ReadOr<std::uint32_t>(slot + re5::off::kSlotItemId, 0), count, max, max);
     }
+}
+void ReloadHeldGunOnMelee(bool due) {
+    if (due) ReloadHeldGun("approval: a melee kill");
 }
 
 bool IsEliteUnit(std::uintptr_t unit);  // below
@@ -19463,8 +19468,10 @@ OwnedInput OwnedFor(int slot) {
     }
     if (!xinput) o.xinput = 0;
     if (!joy) o.joy = 0;
-    // Midnight Wesker's (2026-11-30, "hold LB, then ..."): the second button within a quarter second keeps LB's knife away.
+    // Midnight Wesker's (2026-11-30, "hold LB, then ..."): the second button within a quarter second keeps LB's knife away. So
+    // does a build with a fourth button (LB and a face button: Battle Suit Jill's stream, 2026-12-14).
     if (const rm::CharmDef* c = SpecialsRun().TransformCharm(); c != nullptr && !c->transform.moves.empty()) o.windowMs = 250;
+    if (SpecialsRun().HasActiveRun() && SpecialsRun().state().character.build.Special(3).Any()) o.windowMs = 250;
     return o;
 }
 
@@ -20687,13 +20694,25 @@ struct SpecialMove {
     int hits = 0;
     int pulses = 0;
     int coverAfter = 0;     // Josh's covering fire (Backup) paused by another of his moves (his skill): its damage, again after
-    bool borrowed = false;  // a boss's own moves play it (dual_smg: the shots land during the sweep)
-    double seconds = 0.0;   // dual_smg: how long it fires without them
-    std::set<std::uintptr_t> staggered;  // dual_smg: enemies its shots have staggered
-    bool twinGuns = false;  // dual_smg: the boss Jill's two SMGs in her hands, firing
-    bool twinWanted = false;  // dual_smg: they come once the hold runs (or the sweep fires without it)
+    bool borrowed = false;  // a boss's own moves play it (Twin Fury's: the shots land in its firing shares)
+    double seconds = 0.0;   // Twin Fury: how long it fires without them
+    std::set<std::uintptr_t> staggered;  // Twin Fury's cone (online): enemies its pulses have staggered
+    bool twinGuns = false;  // Twin Fury: the boss Jill's two SMGs in her hands, firing
+    bool twinWanted = false;  // ... they come once the hold runs (or it fires without it)
     double nextTwinShot = 0.0;
     int twinShots = 0;
+    // Twin Fury rebuilt (2026-12-14): the button it is on (its ring acts), each gun's last stream direction (a turning stream
+    // hits what it swept), each enemy's last reel and flash, the turn's and the shake's clocks, the borrowed move played again
+    // after a grab, the shots logged this use, her own guns put away for it.
+    int slot = -1;
+    float twinLastDir[2][3] = {};
+    bool twinLastOk[2] = {false, false};
+    std::map<std::uintptr_t, double> reeledAt, flashedAt;
+    double turnAt = -1.0;
+    double nextShake = 0.0;
+    int resumes = 0;
+    int traced = 0;
+    std::vector<std::pair<std::uintptr_t, float>> ownGuns;
     // A character skill's chain (the Character Skills workshop, 2026-12-10): its blows landed so far and, without its motions,
     // when each lands; what they did, for the log.
     const SkillChain* chain = nullptr;
@@ -20752,47 +20771,71 @@ void DisarmTwinGuns(const char* why) {
     if (any) RM_LOGI("twin guns: put away (%s)", why);
 }
 
-// Both guns fire once along (fx, fz), each from the gun itself; the game's shots hurt nobody, so each
-// shot's hit is the mod's (TwinShotHit, from the muzzle and direction kept here). Returns the shots.
+// Both guns fire once, each from its barrel's tip along its barrel (the Twin Fury rebuilt workshop, 2026-12-14; the user: "the
+// bullets still don't go out of the guns"). uWp76's model (wp0300) lies along its own -X from its grip, the muzzle about 40
+// units out (its bounding box runs -41.9 to -4.2 on X; the shot uWp86 flies along its own -X too), so the tip is the gun's
+// matrix applied to (-40, 0, 0) and the barrel the line from the grip (its origin) to it, levelled: the boss's own two-gun
+// shots fly level (0x0093C2E0's case 1, a horizontal line between two of her bones). Before, each shot left the gun's grip
+// along her body's facing while the sweep held her arms out to the sides. The game's shots hurt nobody, so each shot's hit
+// is the mod's (TwinShotHit, from the muzzle and direction kept here); (fx, fz), her facing, is the fallback without a
+// barrel (one pointed nearly straight up or down, or no matrix). Returns the shots.
 constexpr int kTwinMuzzleBones[2] = {11, 6};  // the boss's: gun 0 at bone 11, gun 1 at bone 6
-constexpr float kTwinSpread = 0.10f;          // radians either side: the stream sprays a little
+constexpr float kTwinMuzzleLocal[3] = {-40.0f, 0.0f, 0.0f};
+constexpr int kTwinTraceShots = 2;  // each use's first shots (both guns) in the log: the barrel's tip and the shot's line
 float g_twinMuzzle[2][3] = {};
 float g_twinDir[2][3] = {};
 bool g_twinFired[2] = {false, false};
-int FireTwinGunsOnce(std::uintptr_t local, float fx, float fz) {
+int FireTwinGunsOnce(std::uintptr_t local, float fx, float fz, int& traced) {
     g_twinFired[0] = g_twinFired[1] = false;
     if (!local || g_twinGunsGeneration != g->matchGeneration) return 0;
-    static std::mt19937 spreadRng{std::random_device{}()};
-    std::uniform_real_distribution<float> spread(-kTwinSpread, kTwinSpread);
     world::WatchCreated("uWp86");
     int fired = 0;
     float feet[3];
     UnitPosition(local, feet);
+    const bool trace = traced < kTwinTraceShots;
+    if (trace) ++traced;
     for (int n = 0; n < 2; ++n) {
         if (!g_twinGuns[n]) continue;
-        const float a = spread(spreadRng);
-        const float dir[3] = {fx * std::cos(a) - fz * std::sin(a), 0.0f, fx * std::sin(a) + fz * std::cos(a)};
-        // From the gun in her hand (its own matrix: the user, 2026-11-23, "try to make it come out of the smgs
-        // and not from the front of the character, you have Boss jill as an example"). The boss's bone ids 11 and
-        // 6 are mapped through each model's own bone table, so on the player they were not her hands. A point
-        // 0.6 m in front of her looked wrong too (user playtest 2026-11-07).
-        float muzzle[3];
-        bool fromGun = engine::UnitWorldPosition(g_twinGuns[n], muzzle);
-        if (fromGun) {
-            const float dx = muzzle[0] - feet[0], dy = muzzle[1] - feet[1], dz = muzzle[2] - feet[2];
-            fromGun = dx * dx + dz * dz < 150.0f * 150.0f && dy > 20.0f && dy < 220.0f;  // in her reach, above her feet
+        static const float kGrip[3] = {0.0f, 0.0f, 0.0f};
+        float grip[3] = {}, tip[3] = {}, muzzle[3] = {};
+        float dir[3] = {fx, 0.0f, fz};
+        const char* from = "the barrel";
+        bool barrel = engine::UnitWorldPoint(g_twinGuns[n], kGrip, grip) && engine::UnitWorldPoint(g_twinGuns[n], kTwinMuzzleLocal, tip);
+        float bx = 0.0f, by = 0.0f, bz = 0.0f;
+        if (barrel) {
+            bx = tip[0] - grip[0], by = tip[1] - grip[1], bz = tip[2] - grip[2];
+            const float len = std::sqrt(bx * bx + by * by + bz * bz), flat = std::sqrt(bx * bx + bz * bz);
+            const float dx = tip[0] - feet[0], dy = tip[1] - feet[1], dz = tip[2] - feet[2];
+            // A barrel of its own size, in her reach and above her feet, not pointed nearly straight up or down.
+            barrel = len > 10.0f && len < 200.0f && dx * dx + dz * dz < 200.0f * 200.0f && dy > -30.0f && dy < 260.0f;
+            if (barrel && flat > 0.3f * len) {
+                dir[0] = bx / flat;
+                dir[2] = bz / flat;
+            } else if (barrel) {
+                from = "the barrel's tip, her facing (the barrel points up or down)";
+            }
+            if (barrel) {
+                for (int k = 0; k < 3; ++k) muzzle[k] = tip[k];
+            }
         }
-        if (!fromGun && !engine::JointPosition(local, kTwinMuzzleBones[n], muzzle)) {
-            const float side = n == 0 ? 25.0f : -25.0f;  // her right and left hands
-            muzzle[0] = ReadOr<float>(local + re5::off::kUnitPosition, 0.0f) + fx * 30.0f + fz * side;
-            muzzle[1] = ReadOr<float>(local + re5::off::kUnitPosition + 4, 0.0f) + 120.0f;
-            muzzle[2] = ReadOr<float>(local + re5::off::kUnitPosition + 8, 0.0f) + fz * 30.0f - fx * side;
+        if (!barrel) {
+            // Without the gun's matrix: her hand's bone, else beside her chest.
+            from = "her hand's bone";
+            if (!engine::JointPosition(local, kTwinMuzzleBones[n], muzzle)) {
+                from = "beside her chest";
+                const float side = n == 0 ? 25.0f : -25.0f;  // her right and left hands
+                muzzle[0] = feet[0] + fx * 30.0f + fz * side;
+                muzzle[1] = feet[1] + 120.0f;
+                muzzle[2] = feet[2] + fz * 30.0f - fx * side;
+            }
         }
-        static int traced = 0;
-        if (traced < 4) {
-            ++traced;
-            RM_LOGI("twin guns: gun %d shot from %.0f %.0f %.0f (%s; her feet at %.0f %.0f %.0f)", n, muzzle[0], muzzle[1], muzzle[2],
-                    fromGun ? "the gun" : "her hand's bone", feet[0], feet[1], feet[2]);
+        if (trace) {
+            // Pointing away from her body: the barrel's line from the grip to the tip against the grip's way from her middle.
+            const float ox = grip[0] - feet[0], oz = grip[2] - feet[2];
+            RM_LOGI("twin guns: gun %d's shot from %.0f %.0f %.0f along %.2f %.2f (%s; grip %.0f %.0f %.0f, barrel %.0f %.0f %.0f, %s her; "
+                    "her feet at %.0f %.0f %.0f)",
+                    n, muzzle[0], muzzle[1], muzzle[2], dir[0], dir[2], from, grip[0], grip[1], grip[2], bx, by, bz,
+                    bx * ox + bz * oz >= 0.0f ? "away from" : "toward", feet[0], feet[1], feet[2]);
         }
         if (engine::FireTwinGun(g_twinGuns[n], muzzle, dir)) {
             ++fired;
@@ -20831,6 +20874,7 @@ struct MovesCard {
     bool shownRun = false, shownForm = false;
     double until = 0.0;
     bool form = false;
+    bool build = false;  // a build's own buttons (Battle Suit Jill's four, 2026-12-14), not his
 };
 MovesCard g_movesCard;
 void TickMovesCard(rm::RunController& run, double now, bool arena);
@@ -20881,8 +20925,15 @@ void AddHitFlash(const float at[3], double now, float radius) {
     g_hitFlashes.push_back(f);
 }
 
+// Weapon units attached to a player out of sight, kept to put back (HideAttachedGuns, below): Uroboros Wesker's guns, Battle
+// Suit Jill's own gun while her two SMGs fire.
+void ShowAttachedGuns(std::vector<std::pair<std::uintptr_t, float>>& hidden, std::uintptr_t player);
+void HideAttachedGuns(std::vector<std::pair<std::uintptr_t, float>>& hidden, std::uintptr_t player, const char* who,
+                      const std::uintptr_t* keep = nullptr, std::size_t keepCount = 0);
+
 constexpr double kSmgPulse = 0.15;
-constexpr double kTwinShotEvery = 0.08;  // the twin guns' fire rate (the boss's: every 3 frames)
+constexpr double kTwinShotEvery = 0.05;  // the twin guns' fire rate (the boss's: every 3 frames)
+constexpr int kTwinConeDamage = 90;     // Twin Fury's cone online (today's, the workshop's "Offline first, online next")
 constexpr float kSmgRange = 1400.0f;     // 14 m
 constexpr float kSmgCone = 0.766f;       // cos 40 degrees
 constexpr double kBackupPulse = 1.2;
@@ -20895,12 +20946,20 @@ void EndSpecialMove(const char* why) {
             g_move.move.c_str(), why, g_move.pulses, g_move.hits,
             g_move.staggered.empty() ? "" : (", " + std::to_string(g_move.staggered.size()) + " staggered").c_str(),
             g_move.twinGuns ? (", " + std::to_string(g_move.twinShots) + " twin gun shots").c_str() : "");
-    if (g_move.twinGuns) DisarmTwinGuns("the sweep is over");
+    if (g_move.twinGuns) DisarmTwinGuns("Twin Fury is over");
     // Josh's Backup without Sheva is covering fire for the arena (online always): his skill (Maximum Straight) pauses it and
     // it fires again once the punch is over. The arena's end, a transformation or no player end it.
     const std::string_view reason(why);
     const bool replaced = reason == "replaced";
     const bool lasting = reason != "arena over" && reason != "no player" && reason != "transformed";
+    // Twin Fury's end (2026-12-14): her own gun back in sight and, the move played (the workshop's quick pick "her own gun
+    // reloaded after"), full.
+    if (rm::IsTwinFuryKind(g_move.kind)) {
+        if (const auto local = engine::LocalPlayer()) {
+            ShowAttachedGuns(g_move.ownGuns, local);
+            if (lasting) ReloadHeldGun("twin fury: its end");
+        }
+    }
     const int cover = !lasting ? 0 : g_move.kind == "backup" ? (replaced ? g_move.damage : 0) : g_move.coverAfter;
     g_move = {};
     if (cover > 0 && replaced) {
@@ -22569,7 +22628,7 @@ online_specials::Move SpecialsMoveOf(const std::string& kind) {
     if (kind == "eruption") return Move::Eruption;
     if (kind == "arm_dance") return Move::ArmDance;
     if (kind == "leap") return Move::Leap;
-    if (kind == "dual_smg") return Move::Smg;
+    if (rm::IsTwinFuryKind(kind)) return Move::Smg;  // Twin Fury's four (2026-12-14)
     if (kind == "backup") return Move::Cover;
     if (kind == "arm_sweep") return Move::ArmSweep;
     if (kind == "haymaker" || kind == "sweep_flip" || kind == "cobra_chain" || kind == "max_straight" || kind == "disco_spin" ||
@@ -24449,44 +24508,87 @@ bool HeadAction(const std::string& action) {
            action.find("HeadExplosion") != std::string::npos || action.find("DmgAppearPlaga") != std::string::npos;
 }
 
-// One twin gun shot's hit (Twin Fury, the user, 2026-11-23: "Twin Fury with real bullets"): the first living
-// enemy along its line from the muzzle, within kSmgRange and kTwinShotWidth of it, takes `damage` (its first
-// hit staggers it, the killing one blows it away), as the sweep's old pulses did to all in a cone.
-constexpr float kTwinShotWidth = 70.0f;  // 0.7 m either side of the line
-constexpr float kTwinShotRange = 1400.0f;
+constexpr float kTwinShotWidth = 45.0f;  // 0.45 m either side of the line
+constexpr float kTwinSweptMost = 1.05f;  // radians: a wider turn between two shots of a gun is a new aim, not a sweep
+constexpr double kTwinReelEvery = 0.35;  // a reel started on one enemy at most this often
+constexpr double kTwinFlashEvery = 0.12;
 struct TwinShotResult {
     std::uintptr_t enemy = 0;
     bool killed = false;
+    bool swept = false;  // it was between the gun's last line and this one
+    bool wall = false;   // the nearest one was behind a wall
 };
-TwinShotResult TwinShotHit(const float muzzle[3], const float dir[3], int damage, std::set<std::uintptr_t>& staggered, double now) {
+// The rebuilt hit (the Twin Fury rebuilt workshop, 2026-12-14: the aim "exactly where the barrel points", "they keep
+// reeling"). The first enemy the shot's stream crosses: within kTwinShotWidth of its line, or between the line its gun's
+// last shot took (`last`, nullptr: none) and this one (a turning stream covers what it sweeps: the spin passes a Majini 5 m
+// away in under a shot's time), the nearest, within kSmgRange and on her floor. A wall before it stops the bullet (the
+// game's own segment query at the muzzle's height). It takes `damage`; a killing hit blows it away first (a dead one takes no
+// action); one that lives reels again once it is out of its last reaction (a Majini's stagger: other classes and bosses take
+// the damage alone); a flash where it lands (MOD SETTINGS' HIT SHAKE).
+TwinShotResult TwinShotHit(const float muzzle[3], const float dir[3], const float* last, int damage, double now) {
     TwinShotResult r;
-    float bestT = kTwinShotRange;
-    for (const auto& [enemy, d] : EnemiesNear(muzzle, kTwinShotRange, 0)) {
+    float best = kSmgRange;
+    const float sweptCos = std::cos(kTwinSweptMost);
+    for (const auto& [enemy, d] : EnemiesNear(muzzle, kSmgRange, 0)) {
         (void)d;
         const auto hp = engine::ReadHp(enemy);
         if (!hp || hp->hp <= 0) continue;
         float p[3];
         UnitPosition(enemy, p);
-        const float vx = p[0] - muzzle[0], vz = p[2] - muzzle[2];
-        const float t = vx * dir[0] + vz * dir[2];  // along the line (dir is level and unit length)
-        if (t <= 0.0f || t >= bestT) continue;
-        const float side = std::fabs(vx * dir[2] - vz * dir[0]);
-        if (side > kTwinShotWidth) continue;
         if (p[1] > muzzle[1] + 100.0f || p[1] < muzzle[1] - 300.0f) continue;  // another floor
-        bestT = t;
+        const float vx = p[0] - muzzle[0], vz = p[2] - muzzle[2];
+        const float dist = std::sqrt(vx * vx + vz * vz);
+        if (dist >= best) continue;
+        const float t = vx * dir[0] + vz * dir[2];  // along the line (dir is level and unit length)
+        bool hit = t > 0.0f && std::fabs(vx * dir[2] - vz * dir[0]) <= kTwinShotWidth;
+        bool swept = false;
+        if (!hit && last != nullptr && dist > 1.0f && t > 0.0f && vx * last[0] + vz * last[2] > 0.0f &&
+            last[0] * dir[0] + last[2] * dir[2] > sweptCos) {
+            // On the turn's side of the last line and on the way back from this one: between them.
+            const float turn = last[0] * dir[2] - last[2] * dir[0];
+            const float fromLast = last[0] * vz - last[2] * vx;
+            const float toNow = vx * dir[2] - vz * dir[0];
+            swept = (turn > 0.0f && fromLast >= 0.0f && toNow >= 0.0f) || (turn < 0.0f && fromLast <= 0.0f && toNow <= 0.0f);
+            hit = swept;
+        }
+        if (!hit) continue;
+        best = dist;
         r.enemy = enemy;
+        r.swept = swept;
     }
     if (!r.enemy) return r;
-    const auto hp = engine::ReadHp(r.enemy);
-    r.killed = hp && damage >= hp->hp;
-    if (r.killed) engine::StartAction(r.enemy, re5::off::kEm10DmgFlyoff, ReactionClass(re5::off::kEm10DmgFlyoff));
-    if (!director::Damage(r.enemy, damage)) {
+    float p[3];
+    UnitPosition(r.enemy, p);
+    const float to[3] = {p[0], muzzle[1], p[2]};
+    if (const auto cast = engine::CastSegment(muzzle, to); cast && cast->Blocked()) {
+        r.wall = true;
         r.enemy = 0;
         return r;
     }
-    g_specialVictims[r.enemy] = now;
-    if (!r.killed && !staggered.count(r.enemy) && engine::StartAction(r.enemy, re5::off::kEm10DmgYoroke, ReactionClass(re5::off::kEm10DmgYoroke))) {
-        staggered.insert(r.enemy);
+    const auto hp = engine::ReadHp(r.enemy);
+    r.killed = hp && damage >= hp->hp;
+    if (r.killed) engine::StartAction(r.enemy, re5::off::kEm10DmgFlyoff, ReactionClass(re5::off::kEm10DmgFlyoff));
+    int reaction = -1;
+    if (!r.killed) {
+        double& at = g_move.reeledAt[r.enemy];
+        const std::string action = engine::CurrentActionName(r.enemy);
+        if (now - at >= kTwinReelEvery && action.find("ActDmg") == std::string::npos && action.find("ActDead") == std::string::npos) {
+            reaction = re5::off::kEm10DmgYoroke;
+            at = now;
+        }
+    }
+    const std::string result = StrikeEnemy(r.enemy, damage, reaction, now);
+    if (result == "missed") {
+        r.enemy = 0;
+        return r;
+    }
+    if (g->settings.hitShake) {
+        double& at = g_move.flashedAt[r.enemy];
+        if (now - at >= kTwinFlashEvery) {
+            at = now;
+            const float chest[3] = {p[0], p[1] + 110.0f, p[2]};
+            AddHitFlash(chest, now, r.killed ? 100.0f : 60.0f);
+        }
     }
     return r;
 }
@@ -26840,8 +26942,46 @@ alignas(16) unsigned char g_partnerArmLinks[kUroArmLinkCount * 0x30] = {};  // t
 // 0x77 / 0x75 his stagger (Shrink): the lunge played the kneel (user playtest 2026-11-04: "falls
 // on his knees"), and the dash 0x1B after he had already moved, which looked like its start.
 // The mod's dash is instant, so it plays the shift's stop as he arrives; the lunge his knee.
+// ---- Twin Fury rebuilt (the workshop, desk jill-ability, answered 2026-12-14) ----------------------------------------------
+// Battle Suit Jill's four moves, each the boss Jill's own (em84atk in uEm84.arc; research/motion-lists.md's names), her two
+// SMGs firing in each step's share of it: the spin 0x0E ("firing left and right, slowly rotating": its first 504 of 631
+// frames one turn, 3 s at 2.8), her ultimate; the sweep 0x0D (today's, without the duck-and-rise 0x0A before it: 2 s at 2.0);
+// the slide 0x35 ("sliding forward while firing", firing from 12 to 62 percent of it: 1.4 s at 1.8); the stream 0x23 ("firing
+// forward") four times at 2.0 (2 s). frames: each step's (move_clip.py --slots), its length before it plays. Online (later,
+// the workshop's pick) each is today's cone, the spin's all around.
+struct TwinMove {
+    const char* kind;
+    std::vector<BossStep> steps;
+    std::vector<std::array<float, 2>> fire;  // each step's firing share of its motion (from, to)
+    std::vector<float> frames;
+    bool turns = false;     // the spin turns her on its own: the stick does not steer it
+    float cone = kSmgCone;  // its cone without the guns (online)
+    [[nodiscard]] double Seconds() const {
+        double seconds = 0.0;
+        for (std::size_t i = 0; i < steps.size() && i < frames.size(); ++i) {
+            seconds += frames[i] * std::min(1.0f, steps[i].until) / 60.0 / std::max(0.01f, steps[i].speed);
+        }
+        return seconds;
+    }
+};
+const std::vector<TwinMove>& TwinMoves() {
+    static const std::vector<TwinMove> moves = {
+        {"smg_spin", {{0x0E, 2.8f, nullptr, -1, 0, 0.0f, -1, -1, 0.8f}}, {{0.0f, 0.8f}}, {631.0f}, true, -1.0f},
+        {"dual_smg", {{0x0D, 2.0f}}, {{0.02f, 1.0f}}, {241.0f}},
+        {"smg_slide", {{0x35, 1.8f}}, {{0.12f, 0.62f}}, {156.0f}},
+        {"smg_stream", {{0x23, 2.0f}, {0x23, 2.0f}, {0x23, 2.0f}, {0x23, 2.0f}},
+         {{0.0f, 1.0f}, {0.0f, 1.0f}, {0.0f, 1.0f}, {0.0f, 1.0f}}, {61.0f, 61.0f, 61.0f, 61.0f}},
+    };
+    return moves;
+}
+const TwinMove* TwinMoveOf(std::string_view kind) {
+    for (const TwinMove& m : TwinMoves()) {
+        if (kind == m.kind) return &m;
+    }
+    return nullptr;
+}
+
 const std::vector<BossStep>* BossSteps(const std::string& move) {
-    static const std::vector<BossStep> sweep = {{0x0A, 2.0f}, {0x0D, 2.0f}};
     static const std::vector<BossStep> dash = {{0x20, 1.5f}};
     static const std::vector<BossStep> knee = {{0x24, 1.6f}};
     static const std::vector<BossStep> kick = {{0xC9, 1.6f}};
@@ -26911,15 +27051,13 @@ const std::vector<BossStep>* BossSteps(const std::string& move) {
     if (move == "uroboros_revert_plain") return &revertPlain;
     if (move == "uroboros_strike") return &strike;
     if (move == "arm_sweep") return &krauserArm;
-    if (move == "dual_smg") return &sweep;
+    if (const TwinMove* twin = TwinMoveOf(move)) return &twin->steps;  // Twin Fury's four
     if (move == "dash") return &dash;
     if (move == "lunge") return &knee;
     if (move == "burst") return &kick;
     if (const SkillChain* chain = SkillChainOf(move)) return &chain->steps;  // the character skills' chains
     return nullptr;
 }
-// The step of the sweep during which her shots land (dual_smg).
-constexpr std::size_t kSweepFireStep = 1;
 
 struct BossMove {
     std::string move;  // empty: none
@@ -26941,6 +27079,7 @@ struct BossMove {
     float origin[3] = {};
 };
 BossMove g_boss;
+std::string g_bossLastEnd;  // why the last borrowed move ended (EndBossMove's `why`: "done" when it played to its end)
 // Krauser's Mutated Arm (below): its borrowed move, the special's own kind.
 constexpr const char* kMutatedArmMove = "arm_sweep";
 
@@ -26974,8 +27113,18 @@ std::string PreloadPlayersLine(const std::vector<rmre5::preloads::Player>& playe
     return line;
 }
 
-bool BossMoveFiring() { return g_boss.playing && g_boss.step == kSweepFireStep && g_boss.move == "dual_smg"; }
 bool BossMoveActive() { return !g_boss.move.empty(); }
+// Her guns fire now: a Twin Fury move plays a step of its own in that step's firing share (TwinMove::fire).
+bool TwinFiringNow(std::uintptr_t local) {
+    if (!g_boss.playing || !local) return false;
+    const TwinMove* t = TwinMoveOf(g_boss.move);
+    if (t == nullptr || g_boss.step >= t->fire.size() || g_boss.step >= g_boss.slots.size()) return false;
+    const auto body = engine::ReadBodyMotion(local);
+    const unsigned id = static_cast<unsigned>(g_boss.slots[g_boss.step]) << 8 | static_cast<unsigned>(t->steps[g_boss.step].index);
+    if (!body || body->id != static_cast<int>(id) || body->frames <= 0.0f) return false;
+    const float share = body->frame / body->frames;
+    return share >= t->fire[g_boss.step][0] && share <= t->fire[g_boss.step][1];
+}
 
 // Clears the player's "action done" bit (+0x2D7C bit 28).
 void ClearActionDone(std::uintptr_t local) {
@@ -27000,6 +27149,7 @@ void EndBossMove(std::uintptr_t local, const char* why) {
     RM_LOGI("special: boss move %s over (%s) after %.2f s, step %zu of %zu, %.1f m from where it began; %s", g_boss.move.c_str(),
             why, Now() - g_boss.start, std::min(g_boss.step + 1, g_boss.steps.size()), g_boss.steps.size(), drift / 100.0f,
             back.c_str());
+    g_bossLastEnd = why;
     g_boss = {};
 }
 
@@ -27237,7 +27387,7 @@ void DeniedNotice(double now, const std::string& what, const rm::SpecialState& s
     else if (state.stacks_needed > 0 && state.stacks < state.stacks_needed)
         why = "   VIRUS " + std::to_string(state.stacks) + "/" + std::to_string(state.stacks_needed);
     else if (state.active) why = "   STILL PLAYING";
-    else if (state.charges_max > 0 && state.charges < 1) why = "   " + Upper(state.line);  // a skill's charge: "7 / 10 KILLS"
+    else if (state.charges_max > 0 && state.charges < state.cost) why = "   " + Upper(state.line);  // a skill's charge: "7 / 10 KILLS"
     else if (state.cooldown_left > 0.0) why = "   READY IN " + std::to_string(static_cast<int>(std::ceil(state.cooldown_left))) + " S";
     g->notice = what + why;
     g->noticeUntil = now + 1.5;
@@ -27823,31 +27973,37 @@ void ClearPendingHit(std::uintptr_t player) {
 // His guns out of sight while he wears the body: every weapon unit attached to him (its parent +0x18 him, its class a
 // uWp) scaled to nothing (re5::off::kUnitScale, as the holstered flamethrower), its own scale kept to put back. Looked
 // for again twice a second (a gun he takes out later). The flamethrower's own hiding keeps its tank (uWp21).
-void HideHeldGuns(UroborosForm& u, std::uintptr_t player, double now) {
-    if (now - u.lastGunScan < 0.5) return;
-    u.lastGunScan = now;
+void HideAttachedGuns(std::vector<std::pair<std::uintptr_t, float>>& hidden, std::uintptr_t player, const char* who,
+                      const std::uintptr_t* keep, std::size_t keepCount) {
     for (std::size_t off = 0; off < 0x4000; off += 4) {
         const auto unit = ReadOr<std::uintptr_t>(player + off, 0);
         if (unit < 0x00400000 || unit > 0x7FFF0000 || (unit & 3) || ReadOr<std::uintptr_t>(unit + 0x18, 0) != player) continue;
-        if (std::any_of(u.hidden.begin(), u.hidden.end(), [&](const auto& h) { return h.first == unit; })) continue;
+        if (std::any_of(hidden.begin(), hidden.end(), [&](const auto& h) { return h.first == unit; })) continue;
+        if (keep != nullptr && std::find(keep, keep + keepCount, unit) != keep + keepCount) continue;
         const std::string cls = engine::ClassName(unit);
         if (cls.rfind("uWp", 0) != 0 || cls.rfind("uWp21", 0) == 0) continue;
         const float own = ReadOr<float>(unit + re5::off::kUnitScale, 0.0f);
         if (!(own >= kOwnScaleMin && own <= kOwnScaleMax)) continue;
         for (int k = 0; k < 3; ++k) SafeStore<float>(unit + re5::off::kUnitScale + k * 4, kHiddenScale);
-        u.hidden.emplace_back(unit, own);
-        RM_LOGI("uroboros: his %s out of sight (player +%zX)", cls.c_str(), off);
+        hidden.emplace_back(unit, own);
+        RM_LOGI("%s: %s out of sight (player +%zX)", who, cls.c_str(), off);
     }
+}
+void HideHeldGuns(UroborosForm& u, std::uintptr_t player, double now) {
+    if (now - u.lastGunScan < 0.5) return;
+    u.lastGunScan = now;
+    HideAttachedGuns(u.hidden, player, "uroboros: his gun");
 }
 void HideHeldGuns(std::uintptr_t player, double now) { HideHeldGuns(g_uro, player, now); }
 
-void ShowHeldGuns(UroborosForm& u, std::uintptr_t player) {
-    for (const auto& [unit, own] : u.hidden) {
+void ShowAttachedGuns(std::vector<std::pair<std::uintptr_t, float>>& hidden, std::uintptr_t player) {
+    for (const auto& [unit, own] : hidden) {
         if (ReadOr<std::uintptr_t>(unit + 0x18, 0) != player || ReadOr<float>(unit + re5::off::kUnitScale, 1.0f) != kHiddenScale) continue;
         for (int k = 0; k < 3; ++k) SafeStore<float>(unit + re5::off::kUnitScale + k * 4, own);
     }
-    u.hidden.clear();
+    hidden.clear();
 }
+void ShowHeldGuns(UroborosForm& u, std::uintptr_t player) { ShowAttachedGuns(u.hidden, player); }
 void ShowHeldGuns(std::uintptr_t player) { ShowHeldGuns(g_uro, player); }
 
 unsigned char* ArmLinksOf(const UroborosForm& u);  // below: his own arm's links, or the partner's copy's
@@ -29851,6 +30007,211 @@ void GuestMirrorsSkill(rm::RunController& shadow, const netprobe::ArenaSkills& s
     RM_LOGI("skill: the host's Field Surgery heals this player +%d (%d%%), burns and chills cleared", healed, s.healPercent);
 }
 
+// ---- Twin Fury rebuilt: starting and playing her four moves (2026-12-14) --------------------------------------------------------
+constexpr float kTwinTurnRate = 3.5f;  // radians a second her stick turns her (about 200 degrees)
+constexpr float kTwinShake = 3.0f;     // engine units (cm) of the view's light shake while she fires, every kTwinShakeEvery
+constexpr double kTwinShakeEvery = 0.3;
+constexpr int kTwinResumes = 2;        // a move cut short (a grab broken) plays again at most so many times
+
+// The stick (or W A S D on the keyboard's seat) of the player whose turn it is, on the ground as she would walk it: the
+// camera's forward and right (right of a facing (fx, fz) is (-fz, fx): research/re5-engine-map.md, the shoulder camera's hit
+// test). False while it rests. The keys are the game's defaults (its keyboard binding is not in config.ini).
+bool TwinStickWorld(float& wx, float& wz) {
+    const int seat = SpecialsRun().ActiveSeat();
+    float sx = 0.0f, sy = 0.0f;
+    short x = 0, y = 0;
+    if (const int pad = PadUserOfSeat(seat); pad >= 0 && RawXInputLeftStickOf(pad, &x, &y)) {
+        sx = static_cast<float>(x) / 32767.0f;
+        sy = static_cast<float>(y) / 32767.0f;
+        if (sx * sx + sy * sy < 0.35f * 0.35f) sx = sy = 0.0f;
+    }
+    if (seat == KeyboardSeat()) {
+        if (RawKeyDown(0x11)) sy += 1.0f;  // W
+        if (RawKeyDown(0x1F)) sy -= 1.0f;  // S
+        if (RawKeyDown(0x1E)) sx -= 1.0f;  // A
+        if (RawKeyDown(0x20)) sx += 1.0f;  // D
+    }
+    if (sx * sx + sy * sy < 0.1f) return false;
+    const auto views = engine::ReadCameraViews();
+    if (views.empty()) return false;
+    const engine::CameraView& v = views[std::min(static_cast<std::size_t>(std::max(0, seat)), views.size() - 1)];
+    float cx = v.target[0] - v.eye[0], cz = v.target[2] - v.eye[2];
+    const float len = std::sqrt(cx * cx + cz * cz);
+    if (len < 1.0e-3f) return false;
+    cx /= len;
+    cz /= len;
+    wx = -cz * sx + cx * sy;
+    wz = cx * sx + cz * sy;
+    const float w = std::sqrt(wx * wx + wz * wz);
+    if (w < 1.0e-3f) return false;
+    wx /= w;
+    wz /= w;
+    return true;
+}
+
+// While she fires the stick turns her on the spot (the workshop's "turn with the stick"), at most kTwinTurnRate; the spin turns
+// on its own (without its motion, offline, she is turned round once over its seconds).
+void SteerTwinFury(double now, std::uintptr_t local, const TwinMove* tm) {
+    const double dt = g_move.turnAt >= 0.0 ? std::clamp(now - g_move.turnAt, 0.0, 0.1) : 0.0;
+    g_move.turnAt = now;
+    float fx = 0.0f, fz = 1.0f;
+    if (dt <= 0.0 || !PlayerFacing(local, fx, fz)) return;
+    const float yaw = std::atan2(fx, fz);
+    const auto wrap = [](float a) {
+        while (a > 3.14159265f) a -= 6.28318531f;
+        while (a < -3.14159265f) a += 6.28318531f;
+        return a;
+    };
+    if (tm != nullptr && tm->turns) {
+        if (!g_move.borrowed && !SpecialsOnline()) {
+            engine::TurnTo(local, wrap(yaw - static_cast<float>(6.28318531 / std::max(0.5, g_move.seconds) * dt)), 0);
+        }
+        return;
+    }
+    float wx = 0.0f, wz = 0.0f;
+    if (!TwinStickWorld(wx, wz)) return;
+    const float d = wrap(std::atan2(wx, wz) - yaw);
+    if (std::fabs(d) < 0.01f) return;
+    const float most = kTwinTurnRate * static_cast<float>(dt);
+    engine::TurnTo(local, wrap(yaw + std::clamp(d, -most, most)), 0);
+}
+
+// One of her four moves (rm::IsTwinFuryKind; the Twin Fury rebuilt workshop, desk jill-ability, 2026-12-14). Offline the boss
+// Jill's move (TwinMoves) with her two SMGs firing from their barrels in its firing shares (FireTwinGunsOnce, TwinShotHit);
+// without it (uEm84 not loaded, the hold refused) the guns fire for its seconds as they point. Online (the workshop's "Offline
+// first, online next") today's cone, the spin's all around. Unstoppable while it plays (the core's no_reaction_until: her
+// hits hurt without a reaction, every grab broken), the stick turns her (not in the spin), the pause holds it
+// (HoldSpecialsThroughPause), her own gun is out of sight for it and full after (EndSpecialMove).
+void StartTwinFury(double now, const rm::SkinSpecial& sp, std::uintptr_t local, int slot, const char* source) {
+    rm::RunController& run = SpecialsRun();
+    const TwinMove* tm = TwinMoveOf(sp.kind);
+    const double seconds = tm != nullptr ? tm->Seconds() : 2.0;
+    const rm::Status used = run.UseSpecial(now, 1.0, slot, seconds);
+    if (!used.ok()) {
+        DeniedNotice(now, Upper(Plain(sp.name)), run.Special(now, slot));
+        return;
+    }
+    EndSpecialMove("replaced");
+    BeginBusy(slot, false, sp.kind, now, seconds, false);
+    g_move.kind = sp.kind;
+    g_move.slot = slot;
+    g_move.start = now;
+    for (int k = 0; k < 3; ++k) g_move.origin[k] = ReadOr<float>(local + re5::off::kUnitPosition + k * 4, 0.0f);
+    PlayerFacing(local, g_move.dirX, g_move.dirZ);
+    g_move.damage = static_cast<int>(sp.power > 0.0 ? sp.power : 60.0);
+    g_move.seconds = seconds;
+    g_move.nextPulse = now;
+    g_move.borrowed = !SpecialsOnline() && StartBossMove(local, sp.kind, now);  // online the cone (StartDashMove's note)
+    // Its deadline: the motion's own length (a move played again after a grab included), its content's longest at least.
+    g_move.until = now + (g_move.borrowed ? std::max(seconds + 0.6, sp.duration_seconds) : seconds);
+    g_move.twinWanted = g_twinGunsInSpecial && !SpecialsOnline();  // online the cone fires (M11b B6)
+    g->notice = Upper(Plain(sp.name));
+    g->noticeUntil = now + 1.5;
+    RM_LOGI("special: %s (button %d) at %.0f %.0f %.0f facing %.2f %.2f: %.1f s, %d a bullet, %s [%s]", sp.kind.c_str(), slot,
+            g_move.origin[0], g_move.origin[1], g_move.origin[2], g_move.dirX, g_move.dirZ, seconds, g_move.damage,
+            g_move.borrowed ? "the boss Jill's move" : SpecialsOnline() ? "online: the cone" : "without the boss move (see its line)", source);
+}
+
+void StepTwinFury(double now, std::uintptr_t local) {
+    const TwinMove* tm = TwinMoveOf(g_move.kind);
+    if (GamePaused()) {
+        g_move.turnAt = now;  // nothing turns or fires while the game is paused (its times wait: HoldSpecialsThroughPause)
+        return;
+    }
+    // Her two SMGs once the hold runs (made while it was asked for, they could stand in its way); her own gun out of sight.
+    if (g_move.twinWanted && !g_move.twinGuns && (!g_move.borrowed || g_boss.playing)) {
+        g_move.twinWanted = false;
+        g_move.twinGuns = ArmTwinGuns(local, "Twin Fury");
+        if (g_move.twinGuns) HideAttachedGuns(g_move.ownGuns, local, "twin fury: her own", g_twinGuns, 2);
+    }
+    bool firing = false;
+    if (g_move.borrowed) {
+        if (!BossMoveActive()) {
+            // Played to its end: over. Cut short (a grab broken, a reaction that got through): played again while it has time,
+            // once she is free; while she is held it waits.
+            if (g_bossLastEnd == "done") {
+                EndSpecialMove("done");
+                return;
+            }
+            const std::string blocked = SpecialBlocked(local);
+            if (blocked.empty() && g_move.resumes < kTwinResumes && now + 0.6 < g_move.until && StartBossMove(local, g_move.kind, now)) {
+                ++g_move.resumes;
+                RM_LOGI("special: %s played again after it was cut short (%s)", g_move.kind.c_str(), g_bossLastEnd.c_str());
+                return;
+            }
+            if (!blocked.empty() && blocked != "down" && blocked != "dying" && now < g_move.until) return;
+            EndSpecialMove(("cut short: " + g_bossLastEnd).c_str());
+            return;
+        }
+        if (now >= g_move.until) {
+            EndBossMove(local, "Twin Fury's time");
+            EndSpecialMove("its time");
+            return;
+        }
+        firing = TwinFiringNow(local);
+    } else {
+        if (now >= g_move.until) {
+            EndSpecialMove("done");
+            return;
+        }
+        firing = true;
+    }
+    SteerTwinFury(now, local, tm);
+    if (!firing) {
+        g_move.twinLastOk[0] = g_move.twinLastOk[1] = false;  // a new aim when it fires again
+        return;
+    }
+    // Hits you can feel (the workshop's quick pick): a light shake while she fires, a flash on each hit (TwinShotHit).
+    if (g->settings.hitShake && now >= g_move.nextShake) {
+        g_move.nextShake = now + kTwinShakeEvery;
+        ShakeView(kTwinShake);
+    }
+    if (g_move.twinGuns) {
+        if (now < g_move.nextTwinShot) return;
+        g_move.nextTwinShot = now + kTwinShotEvery;
+        float fx = g_move.dirX, fz = g_move.dirZ;
+        PlayerFacing(local, fx, fz);
+        g_move.twinShots += FireTwinGunsOnce(local, fx, fz, g_move.traced);
+        for (int n = 0; n < 2; ++n) {
+            if (!g_twinFired[n]) {
+                g_move.twinLastOk[n] = false;
+                continue;
+            }
+            const TwinShotResult hit =
+                TwinShotHit(g_twinMuzzle[n], g_twinDir[n], g_move.twinLastOk[n] ? g_move.twinLastDir[n] : nullptr, g_move.damage, now);
+            for (int k = 0; k < 3; ++k) g_move.twinLastDir[n][k] = g_twinDir[n][k];
+            g_move.twinLastOk[n] = true;
+            static int logged = 0;
+            if ((hit.enemy || hit.wall) && logged < 8) {
+                ++logged;
+                RM_LOGI("twin guns: gun %d's shot %s%s for %d%s", n, hit.wall ? "stopped by a wall before " : "hit ",
+                        hit.wall ? "an enemy" : engine::ClassName(hit.enemy).c_str(), g_move.damage,
+                        hit.killed ? " (killed)" : hit.swept ? " (swept)" : "");
+            }
+        }
+        return;
+    }
+    // Without the guns (online, or they could not be made): today's cone every kSmgPulse, the spin's all around. Health
+    // alone fell as if a ray hit them (user playtest 2026-11-04): the first pulse on one staggers it, the killing one blows it
+    // away before the damage lands (a dead one takes no action).
+    if (now < g_move.nextPulse) return;
+    g_move.nextPulse = now + kSmgPulse;
+    ++g_move.pulses;
+    float fx = g_move.dirX, fz = g_move.dirZ;
+    PlayerFacing(local, fx, fz);  // she turns while she fires
+    for (const auto& [enemy, d] : EnemiesAround(local, kSmgRange, tm != nullptr ? tm->cone : kSmgCone, fx, fz)) {
+        (void)d;
+        const auto hp = engine::ReadHp(enemy);
+        if (!hp || hp->hp <= 0) continue;
+        const bool kills = kTwinConeDamage >= hp->hp;
+        const bool reacted = g_move.staggered.count(enemy) != 0;
+        // M11b B6: online through StrikeEnemy: the host's own hit (a kill's blow-away first), a guest's sent to it.
+        if (!SpecialsOnline() && kills) engine::StartAction(enemy, re5::off::kEm10DmgFlyoff, ReactionClass(re5::off::kEm10DmgFlyoff));
+        const std::string result = StrikeEnemy(enemy, kTwinConeDamage, !kills && !reacted ? re5::off::kEm10DmgYoroke : -1, now);
+        if (result != "missed" && !kills && !reacted) g_move.staggered.insert(enemy);
+    }
+}
+
 void StartSpecial(double now, int slot, const char* source) {
     rm::RunController& run = SpecialsRun();
     const rm::SpecialState state = run.Special(now, slot);
@@ -29905,6 +30266,10 @@ void StartSpecial(double now, int slot, const char* source) {
         StartPerfectDodge(now, sp, local, slot, source);
         return;
     }
+    if (rm::IsTwinFuryKind(sp.kind)) {
+        StartTwinFury(now, sp, local, slot, source);
+        return;
+    }
     // The character skills (configs/skills.json): a chain of the character's own blows, or what the skill does at once.
     if (SkillChainOf(sp.kind) != nullptr) {
         StartSkillChain(now, sp, local, slot, source);
@@ -29924,18 +30289,8 @@ void StartSpecial(double now, int slot, const char* source) {
     g_move.start = now;
     for (int k = 0; k < 3; ++k) g_move.origin[k] = ReadOr<float>(local + re5::off::kUnitPosition + k * 4, 0.0f);
     PlayerFacing(local, g_move.dirX, g_move.dirZ);
-    if (sp.kind == "dual_smg") {
-        g_move.damage = static_cast<int>(sp.power > 0.0 ? sp.power : 90.0);
-        g_move.seconds = sp.duration_seconds > 0.0 ? sp.duration_seconds : 1.5;
-        g_move.until = now + g_move.seconds;
-        g_move.nextPulse = now;
-        // The boss Jill's WideFire: she readies, then sweeps; the shots land while she sweeps, for
-        // as long as it plays (the move ends with it).
-        g_move.borrowed = !SpecialsOnline() && StartBossMove(local, "dual_smg", now);  // online the cone (StartDashMove's note)
-        if (g_move.borrowed) g_move.until = now + kBossMoveLimit;
-        // Her two SMGs in her hands for it (they fire while the shots land), once the hold runs.
-        g_move.twinWanted = g_twinGunsInSpecial && !SpecialsOnline();  // online the cone fires (M11b B6)
-    } else if (sp.kind == "arm_sweep") {
+    g_move.slot = slot;
+    if (sp.kind == "arm_sweep") {
         // Krauser's Mutated Arm (2026-11-30, the user: "make some nice animation, something that can be used, and make a lot of
         // damage, and get arrows from the kills"): the boss Wesker's lunging arm thrust; its strike lands at 45 percent of it
         // (MutatedArmLands) and the move ends the special. Without it: his forward dodge and the strike at once (StepSpecial).
@@ -30041,26 +30396,9 @@ void StepSpecial(double now) {
         EndSpecialMove("done");
         return;
     }
-    // Her two SMGs: made while the hold was asked for, they could stand in its way.
-    if (g_move.twinWanted && !g_move.twinGuns && (!g_move.borrowed || g_boss.playing)) {
-        g_move.twinWanted = false;
-        g_move.twinGuns = ArmTwinGuns(local, "Twin Fury");
-    }
-    // Her borrowed sweep: no shots while she readies, and the move ends with the sweep. A sweep
-    // cut short before it fired (a hit, the hold refused) still fires, without the animation.
-    if (g_move.kind == "dual_smg" && g_move.borrowed) {
-        if (!BossMoveActive()) {
-            if (g_move.pulses > 0) {
-                EndSpecialMove("the sweep is over");
-                return;
-            }
-            g_move.borrowed = false;
-            g_move.until = now + g_move.seconds;
-            g_move.nextPulse = now;
-            RM_LOGI("special: dual_smg fires without the boss move (it ended before the sweep)");
-        } else if (!BossMoveFiring()) {
-            return;
-        }
+    if (rm::IsTwinFuryKind(g_move.kind)) {
+        StepTwinFury(now, local);
+        return;
     }
     // Krauser's ride: warped along his line over kArmRideSeconds, those he reaches struck (MutatedArmRideStrikes).
     if (g_move.kind == "arm_sweep" && g_move.move == "ride") {
@@ -30089,60 +30427,8 @@ void StepSpecial(double now) {
         EndSpecialMove("done");
         return;
     }
-    // Her two SMGs fire as fast as the boss's (every few frames) while the shots land.
-    if (g_move.kind == "dual_smg" && g_move.twinGuns && now >= g_move.nextTwinShot) {
-        g_move.nextTwinShot = now + kTwinShotEvery;
-        float tx = g_move.dirX, tz = g_move.dirZ;
-        PlayerFacing(local, tx, tz);
-        g_move.twinShots += FireTwinGunsOnce(local, tx, tz);
-        // Each shot hits the first enemy in its line: a pulse's damage shared out over the shots that replace it
-        // (two guns every kTwinShotEvery for one pulse every kSmgPulse), a little more for losing the cone.
-        const int perShot = std::max(1, static_cast<int>(std::lround(g_move.damage * kTwinShotEvery / kSmgPulse * 0.6)));
-        for (int n = 0; n < 2; ++n) {
-            if (!g_twinFired[n]) continue;
-            const TwinShotResult hit = TwinShotHit(g_twinMuzzle[n], g_twinDir[n], perShot, g_move.staggered, now);
-            if (hit.enemy) {
-                ++g_move.hits;
-                static int logged = 0;
-                if (logged < 6) {
-                    ++logged;
-                    RM_LOGI("twin guns: gun %d's shot hit %s for %d%s", n, engine::ClassName(hit.enemy).c_str(), perShot, hit.killed ? " (killed)" : "");
-                }
-            }
-        }
-    }
     if (now < g_move.nextPulse) return;
-    if (g_move.kind == "dual_smg") {
-        g_move.nextPulse = now + kSmgPulse;
-        ++g_move.pulses;
-        if (g_move.twinGuns) return;  // the guns' own shots hit (TwinShotHit); the cone is the fallback without them
-        float fx = g_move.dirX, fz = g_move.dirZ;
-        PlayerFacing(local, fx, fz);  // she turns while she fires
-        // Health alone fell as if a ray hit them, and they dropped once their own action ended
-        // (user playtest 2026-11-04). A Majini hit now staggers the first time, and the killing
-        // shot blows it away before the damage lands (a dead one takes no action), so it falls
-        // there and then.
-        for (const auto& [enemy, d] : EnemiesAround(local, kSmgRange, kSmgCone, fx, fz)) {
-            (void)d;
-            const auto hp = engine::ReadHp(enemy);
-            if (!hp || hp->hp <= 0) continue;
-            const bool kills = g_move.damage >= hp->hp;
-            const bool reacted = g_move.staggered.count(enemy) != 0;
-            if (SpecialsOnline()) {
-                // M11b B6: online through StrikeEnemy: the host's own hit (a kill's blow-away first), a guest's sent to it.
-                StrikeEnemy(enemy, g_move.damage, !kills && !reacted ? re5::off::kEm10DmgYoroke : -1, now);
-                if (!kills && !reacted) g_move.staggered.insert(enemy);
-                continue;
-            }
-            if (kills) engine::StartAction(enemy, re5::off::kEm10DmgFlyoff, ReactionClass(re5::off::kEm10DmgFlyoff));
-            if (!director::Damage(enemy, g_move.damage)) continue;
-            ++g_move.hits;
-            g_specialVictims[enemy] = now;
-            if (!kills && !reacted && engine::StartAction(enemy, re5::off::kEm10DmgYoroke, ReactionClass(re5::off::kEm10DmgYoroke))) {
-                g_move.staggered.insert(enemy);
-            }
-        }
-    } else if (g_move.kind == "arm_sweep") {
+    if (g_move.kind == "arm_sweep") {
         // Without its thrust (the move refused): the strike at once, as his dodge plays.
         g_move.nextPulse = now + 1.0e9;  // one strike
         ++g_move.pulses;
@@ -30468,10 +30754,10 @@ void DriveGrabBreak(double now) {
     freed(how.c_str());
 }
 
-// A special button means something now: the build's own (0, 1), a charm's transformation's own button (2), or while it
-// lasts its moves (0..6).
+// A special button means something now: the build's own (0..3: Battle Suit Jill's four), a charm's transformation's own
+// button (2), or while it lasts its moves (0..6).
 bool SpecialButtonLive(rm::RunController& run, double now, int slot) {
-    if (slot < 2 && run.state().character.build.Special(slot).Any()) return true;
+    if (slot < rm::kSpecialSlots && run.state().character.build.Special(slot).Any()) return true;
     return !run.ActiveSpecial(now, slot).kind.empty();
 }
 
@@ -30604,9 +30890,14 @@ void DriveSpecial(double now) {
         g_comboHeld[slot] = down;
     }
     // A move in progress stops when he is grabbed, hit or down (not while it plays its own dodge,
-    // a boss move's hold, or a hit the game gives no reaction).
+    // a boss move's hold, or a hit the game gives no reaction). Twin Fury (2026-12-14) plays on through the pause (its times
+    // wait) and, while it is unstoppable (the core's no_reaction_until: grabs broken, hits without reactions), through what
+    // holds her: StepTwinFury waits for her, plays it again, or ends it.
+    const bool twinHolds = rm::IsTwinFuryKind(g_move.kind) &&
+                           (blocked == "paused" || (now < run.state().no_reaction_until && blocked != "down" && blocked != "dying" &&
+                                                    blocked != "no player"));
     if (!g_move.kind.empty() && !blocked.empty() && blocked.rfind("cPlAction_pl_act_avoid", 0) != 0 && blocked != kHoldClass &&
-        blocked != kHitBlipClass) {
+        blocked != kHitBlipClass && !twinHolds) {
         EndSpecialMove(("interrupted: " + blocked).c_str());
     }
     StepSpecial(now);
@@ -30700,7 +30991,9 @@ void DrawSpecialWidget(int slot, int count) {
     // covering fire on LB+R3 once his skill took LB+RB).
     const bool secondMove = count > 1 && !g_move.kind.empty() && g_move.kind == run.ActiveSpecial(now, 1).kind;
     const bool moving = !g_move.kind.empty() && g_move.kind != "dash";
-    const bool acting = st.active || (slot == 1 ? now < g_burstUntil || (moving && secondMove) : slot == 0 && moving && !secondMove);
+    // A move that knows its button (SpecialMove::slot: Battle Suit Jill's four) acts on its own ring.
+    const bool acting = st.active || (slot == 1 && now < g_burstUntil) ||
+                        (moving && (g_move.slot >= 0 ? g_move.slot == slot : slot == 1 ? secondMove : slot == 0 && !secondMove));
     // Gold only when a press works now: not while another of his moves plays (2026-11-30).
     const bool ready = st.ready && (g_busy.slot < 0 || g_busy.slot == slot);
     const bool virus = st.stacks_needed > 0;  // a transformation's ring: the virus it needs
@@ -30722,9 +31015,14 @@ void DrawSpecialWidget(int slot, int count) {
     // The dark sweep: its recharge left, or the virus it still needs (it shrinks as kills fill it).
     float fraction = 0.0f;
     const bool counted = st.charges_max > 0;  // a character skill charged by kills, a style, a stock, a streak or the hurt
+    // A use may take more than one charge (Twin Fury's spin its whole meter, the stream half of it): the way to its cost.
+    const int cost = std::max(1, st.cost);
+    const float have = counted ? std::min(static_cast<float>(cost), static_cast<float>(st.charges) +
+                                                                        (st.charges < st.charges_max ? static_cast<float>(st.fill) : 0.0f))
+                               : 0.0f;
     if (st.cooldown_left > 0.0 && st.cooldown_total > 0.0 && !acting) fraction = static_cast<float>(std::min(1.0, st.cooldown_left / st.cooldown_total));
     else if (virus && !ready && st.stacks < st.stacks_needed) fraction = 1.0f - static_cast<float>(st.stacks) / static_cast<float>(st.stacks_needed);
-    else if (counted && st.charges < 1 && !acting) fraction = 1.0f - static_cast<float>(st.fill);  // it shrinks as it fills
+    else if (counted && st.charges < cost && !acting) fraction = 1.0f - have / static_cast<float>(cost);  // it shrinks as it fills
     if (fraction > 0.0f) {
         const float a0 = -IM_PI * 0.5f;
         list->PathLineTo(c);
@@ -30747,8 +31045,9 @@ void DrawSpecialWidget(int slot, int count) {
     if (acting) middle = "ACTIVE";
     else if (st.arenas_left > 0) middle = st.arenas_left == 1 ? "NEXT ARENA" : std::to_string(st.arenas_left) + " ARENAS";
     else if (virus && !ready) middle = std::to_string(st.stacks);
-    else if (counted && st.charges < 1 && st.charge == "hurt") middle = std::to_string(static_cast<int>(std::floor(st.fill * 100.0)));
-    else if (counted && st.charges < 1) middle = std::to_string(std::max(0, st.fill_need - st.fill_count));  // kills to go
+    else if (counted && st.charges < cost && st.charge == "hurt") middle = std::to_string(static_cast<int>(std::floor(st.fill * 100.0)));
+    else if (counted && st.charges < cost && st.charge_left > 0.0) middle = std::to_string(static_cast<int>(std::ceil(st.charge_left)));
+    else if (counted && st.charges < cost) middle = std::to_string(std::max(0, (cost - st.charges) * st.fill_need - st.fill_count));  // kills to go
     else if (st.cooldown_left > 0.0) middle = std::to_string(static_cast<int>(std::ceil(st.cooldown_left)));
     if (!middle.empty()) {
         const bool word = middle.size() > 3;
@@ -31112,6 +31411,10 @@ void HoldSeatSpecials(const PauseHold& p, SpecialMove& move, SpecialBusy& busy, 
         p.Since(move.nextPulse);
         p.Since(move.nextTwinShot);
         for (double& t : move.landAt) p.Since(t);
+        if (move.turnAt >= 0.0) p.Since(move.turnAt);  // Twin Fury's (2026-12-14)
+        p.Since(move.nextShake);
+        for (auto& [unit, at] : move.reeledAt) p.Since(at);
+        for (auto& [unit, at] : move.flashedAt) p.Since(at);
     }
     if (busy.slot >= 0) {
         p.Since(busy.since);
@@ -31661,8 +31964,8 @@ void DrawMovesCard() {
     const float fade = static_cast<float>(std::clamp((g_movesCard.until - now) / 0.5, 0.0, 1.0));
     struct Row {
         int slot;
-        const char* name;
-        const char* text;
+        std::string name;
+        std::string text;
     };
     static const Row kHuman[] = {{0, "DASH / LUNGE", "Through them, or at the one lined up."},
                                  {1, "BURST", "Knocks down everyone close."},
@@ -31673,8 +31976,24 @@ void DrawMovesCard() {
                                 {0, "LEAP", "9 m where he aims, onto them."},
                                 {1, "ERUPTION", "Everyone within 6 m thrown."},
                                 {2, "END IT", "Himself now, seconds back as virus."}};
-    const Row* rows = g_movesCard.form ? kForm : kHuman;
-    const std::size_t count = g_movesCard.form ? std::size(kForm) : std::size(kHuman);
+    // A build's own buttons (Battle Suit Jill's four, 2026-12-14): each its name and a short line of what it does.
+    std::vector<Row> buildRows;
+    if (g_movesCard.build) {
+        const rm::SkinBuild& b = run.state().character.build;
+        for (int slot = 0; slot < rm::kSpecialSlots; ++slot) {
+            const rm::SkinSpecial& sp = b.Special(slot);
+            if (!sp.Any()) continue;
+            const char* line = sp.kind == "smg_spin"     ? "All around. Kills fill its four pips."
+                               : sp.kind == "dual_smg"   ? "Sides to the front. 20 s, kills sooner."
+                               : sp.kind == "smg_slide"  ? "On her back, ahead. Two charges."
+                               : sp.kind == "smg_stream" ? "Ahead, the stick aims it. Two pips."
+                                                         : nullptr;
+            buildRows.push_back({slot, Upper(Plain(sp.name)), line != nullptr ? std::string(line) : sp.text});
+        }
+    }
+    const Row* rows = g_movesCard.form ? kForm : g_movesCard.build ? buildRows.data() : kHuman;
+    const std::size_t count = g_movesCard.form ? std::size(kForm) : g_movesCard.build ? buildRows.size() : std::size(kHuman);
+    if (count == 0) return;
     // The menus' look (U6, the Smaller Improvements workshop, 2026-12-09): a slanted panel with the accent's stripes, the
     // title in Anton, each move a row slab (its button, its key on a chip, its name in Anton, what it does in Barlow); the
     // form's in the danger red; all sized by MENU TEXT.
@@ -31732,9 +32051,9 @@ void DrawMovesCard() {
             arenalook::CentredIn(list, body, smallPx, chip, arenalook::kMuted, cap.c_str(), fade);
         }
         x = row.left + 74.0f * s;
-        arenalook::Text(list, name, namePx, {x, mid - namePx * 0.55f}, g_movesCard.form ? arenalook::kPaper : arenalook::kDust, r.name, fade);
+        arenalook::Text(list, name, namePx, {x, mid - namePx * 0.55f}, g_movesCard.form ? arenalook::kPaper : arenalook::kDust, r.name.c_str(), fade);
         list->PushClipRect({row.left, row.top}, {row.right - 4.0f * s, row.bottom}, true);
-        arenalook::Text(list, body, textPx, {row.left + 196.0f * s, mid - textPx * 0.55f}, arenalook::kPaper, r.text, fade);
+        arenalook::Text(list, body, textPx, {row.left + 196.0f * s, mid - textPx * 0.55f}, arenalook::kPaper, r.text.c_str(), fade);
         list->PopClipRect();
     }
 }
@@ -31742,18 +32061,22 @@ void DrawMovesCard() {
 void TickMovesCard(rm::RunController& run, double now, bool arena) {
     if (!arena) return;
     const rm::CharmDef* c = run.TransformCharm();
-    if (c == nullptr || c->transform.moves.empty()) return;
-    stylevoice::EnsureLoaded(g->paths.modDir);  // his form's lines ready before he first turns (couch player 2's too)
+    const bool form = c != nullptr && !c->transform.moves.empty();
+    // A build with a fourth button (Battle Suit Jill's Twin Fury, 2026-12-14): her moves at the run's first arena too.
+    const bool build = !form && run.state().character.build.Special(3).Any();
+    if (!form && !build) return;
+    if (form) stylevoice::EnsureLoaded(g->paths.modDir);  // his form's lines ready before he first turns (couch player 2's too)
     if (run.ActiveSeat() != 0) return;
     const std::uint64_t id = run.state().seed + 1;
     if (g_movesCard.run != id) g_movesCard = MovesCard{id};
     if (!g_movesCard.shownRun) {
         g_movesCard.shownRun = true;
         g_movesCard.form = false;
+        g_movesCard.build = build;
         g_movesCard.until = now + 8.0;
-        RM_LOGI("special: his moves' card, the first arena of this run");
+        RM_LOGI("special: %s moves' card, the first arena of this run", build ? "her" : "his");
     }
-    if (run.Transformed(now) && !g_movesCard.shownForm) {
+    if (form && run.Transformed(now) && !g_movesCard.shownForm) {
         g_movesCard.shownForm = true;
         g_movesCard.form = true;
         g_movesCard.until = now + c->transform.cinematic_seconds + 6.0;
@@ -31772,7 +32095,14 @@ void DrawSpecialWidgets() {
             DrawFormHud(now);
             return;
         }
-        const int count = r.Special(now, 2).kind.empty() ? 2 : 3;
+        // Up to the last button with a special (a transformation's own on 2, Battle Suit Jill's fourth on 3).
+        int count = 2;
+        for (int slot = rm::kSpecialSlots - 1; slot >= 2; --slot) {
+            if (!r.Special(now, slot).kind.empty()) {
+                count = slot + 1;
+                break;
+            }
+        }
         for (int slot = 0; slot < count; ++slot) DrawSpecialWidget(slot, count);
     };
     if (run.SeatCount() > 1 && !SpecialsOnline()) {

@@ -531,6 +531,9 @@ IncomingResult RunController::ComputeIncoming(const IncomingContext& incoming) {
 
     const IncomingProfile profile = MakeIncomingProfile();
     out = ApplyIncomingProfile(profile, incoming, content_->economy());
+    // Unstoppable (Twin Fury's moves, the Twin Fury rebuilt workshop 2026-12-14: "she still takes the damage, but no blow,
+    // grab or stun rod knocks her out of it"): the hit hurts, without its reaction.
+    if (incoming.now < run_.no_reaction_until) out.no_reaction = true;
     if (out.prevent_death) {
         ArenaMetrics& a = *CurrentArena();
         ++a.cheat_death_used;

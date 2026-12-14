@@ -398,6 +398,55 @@ def dual_smg():
     return s
 
 
+# Battle Suit Jill's Twin Fury moves (the Twin Fury rebuilt workshop, 2026-12-14): the spin, the slide and the stream (the
+# sweep keeps dual_smg).
+def smg_spin():
+    small = dual_smg().mask.resize((int(CANVAS * 0.6), int(CANVAS * 0.6)), Image.LANCZOS)
+    s = Shape()
+    s.mask.paste(small, (int(20 * UNIT), int(20 * UNIT)))
+    s.d = ImageDraw.Draw(s.mask)
+    # A turning arrow around them: a ring open at the lower right, its head there pointing on round.
+    s.d.arc([7 * UNIT, 7 * UNIT, 93 * UNIT, 93 * UNIT], start=80, end=380, fill=255, width=int(6.5 * UNIT))
+    end = math.radians(20)
+    cx, cy, r = 50 + 43 * math.cos(end), 50 + 43 * math.sin(end), 43
+    tx, ty = -math.sin(end), math.cos(end)  # on round (PIL's angles run clockwise)
+    nx, ny = math.cos(end), math.sin(end)
+    s.poly([(cx + tx * 13, cy + ty * 13), (cx + nx * 10 - tx * 3, cy + ny * 10 - ty * 3), (cx - nx * 10 - tx * 3, cy - ny * 10 - ty * 3)])
+    return s
+
+
+def smg_slide():
+    small = smg().mask.resize((int(CANVAS * 0.74), int(CANVAS * 0.74)), Image.LANCZOS)
+    s = Shape()
+    s.mask.paste(small, (int(28 * UNIT), int(16 * UNIT)))
+    s.d = ImageDraw.Draw(s.mask)
+    s.line([(6, 82), (94, 82)], 4.0)                                                 # the floor she slides on
+    for y, x0, x1 in ((44, 8, 30), (58, 2, 30), (72, 8, 30)):                         # speed lines
+        s.line([(x0, y), (x1, y)], 3.4)
+    return s
+
+
+def smg_stream():
+    body = [(14, 40), (24, 38), (30, 34), (78, 34), (78, 38), (96, 38), (96, 43), (78, 43), (76, 48), (60, 48),
+            (58, 52), (50, 52), (46, 46), (40, 48), (36, 58), (28, 58), (30, 48), (14, 50)]
+    mag = [(48, 50), (56, 50), (60, 76), (52, 78)]
+    stock = [(4, 38), (14, 38), (14, 41), (8, 41), (8, 47), (14, 47), (14, 50), (4, 50)]
+    level = gun(body, [mag, stock], [[(40, 47), (44, 47), (42, 52)]], angle=0).mask
+    small = level.resize((int(CANVAS * 0.66), int(CANVAS * 0.66)), Image.LANCZOS)
+    s = Shape()
+    back = Image.new('L', (CANVAS, CANVAS), 0)
+    back.paste(small, (int(0 * UNIT), int(-5 * UNIT)))
+    front = Image.new('L', (CANVAS, CANVAS), 0)
+    front.paste(small, (int(5 * UNIT), int(25 * UNIT)))
+    gap = front.filter(ImageFilter.MaxFilter(int(4 * UNIT) | 1))
+    s.mask = ImageChops.lighter(ImageChops.subtract(back, gap), front)
+    s.d = ImageDraw.Draw(s.mask)
+    for y0, x0 in ((22, 69), (52, 74)):                                              # each gun's stream ahead
+        for k in range(2):
+            s.line([(x0 + k * 13, y0), (x0 + k * 13 + 7, y0)], 3.6)
+    return s
+
+
 def radio():
     s = Shape()
     s.rect(30, 30, 72, 92, 6)                                                        # body
@@ -783,6 +832,7 @@ ICONS = {
     'supplies': supplies, 'last_stand': last_stand, 'shield': shield, 'medal': medal, 'explosion': explosion,
     'handgun': handgun, 'credits': credits, 'clock': clock, 'flag': flag, 'trophy': trophy, 'person': person,
     'mine': mine, 'gatling': gatling, 'bow': bow, 'key': key, 'dash': dash, 'dual_smg': dual_smg, 'radio': radio,
+    'smg_spin': smg_spin, 'smg_slide': smg_slide, 'smg_stream': smg_stream,
     'fist': fist, 'crown': crown, 'star': big_star, 'lunge': lunge, 'shockwave': shockwave,
     'syringe': syringe, 'wolf': wolf, 'launcher': launcher, 'badge': badge, 'boot': boot,
     'snowflake': snowflake, 'flamethrower': flamethrower, 'rocket': rocket, 'egg': egg, 'box': box,

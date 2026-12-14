@@ -182,7 +182,9 @@ struct SpecialState {
     bool skill = false;
     std::string charge;          // its charge's kind (SkillCharge::kind; empty: the clock)
     int charges = 0;             // the counted kinds: the charges it holds ...
-    int charges_max = 0;         // ... and can hold
+    int charges_max = 0;         // ... and can hold (a shared one: its button's)
+    int cost = 1;                // ... and a use takes (SkillCharge::cost)
+    double charge_left = 0.0;    // a "charges" one's: seconds to its next charge (0: full)
     double fill = 0.0;           // the ring: the way to the next charge (0..1), or the clock's
     int fill_count = 0;          // ... counted (kills, the streak's) ...
     int fill_need = 0;           // ... of these (the shop's first upgrade lowers it)
@@ -903,7 +905,8 @@ public:
     [[nodiscard]] double FormDamageScale() const;
     /// A grab is broken at once: the build's own rule, or a carried charm's (at `now`: a transformation's too).
     [[nodiscard]] bool BreaksGrabs() const;
-    [[nodiscard]] bool BreaksGrabs(double now) const { return BreaksGrabs() || Transformed(now); }
+    /// ... and while a move is unstoppable (no_reaction_until: Twin Fury's, a dodge's, Krauser's arm, the G-Surge).
+    [[nodiscard]] bool BreaksGrabs(double now) const { return BreaksGrabs() || Transformed(now) || now < run_.no_reaction_until; }
 
     /// The build's elements a gun of `base_id` carries (gun_elements, on its gun_elements_categories).
     [[nodiscard]] std::vector<Element> BuildElements(std::string_view base_id) const;

@@ -434,11 +434,27 @@ BUILDS = {
         'summary': 'Opens every chest without a key, and finds three more chests in every arena.',
         'chest_keys_exempt': True, 'extra_chests': 3,
     },
+    # Twin Fury rebuilt (the workshop, 2026-12-14; the user: "what if we add more with independent cooldowns that work in
+    # diferent ways? Spin would be the ultimate and works with killing enemies, slide (with 2 charges and a small cooldown in
+    # between) and sweep are on time cooldown and forward stream is killing and tied to spin, so it takes charges from spin"):
+    # four of the boss Jill's moves, each bullet from a barrel (power: its damage). The spin's meter fills one of 4 every 5
+    # kills and the spin takes all 4, the stream 2; the sweep is ready 20 s after it ends, each kill 1 s sooner; the slide
+    # holds 2, each back 12 s after it is used. duration_seconds: the longest each plays.
     'jill_battle_suit': {
         'name': 'Twin Fury', 'icon': 'dual_smg',
-        'summary': 'Her special unloads two submachine guns on everything in front of her. It recharges in 25 seconds.',
-        'special': {'kind': 'dual_smg', 'name': 'Twin Fury', 'icon': 'dual_smg', 'cooldown_seconds': 25,
-                    'power': 90, 'duration_seconds': 1.5, 'text': 'Fires two submachine guns at everything in front of her.'},
+        'summary': 'Four moves with two submachine guns. Hold LB and press RB to spin, R3 to sweep, L3 to slide, A for a stream.',
+        'special': {'kind': 'smg_spin', 'name': 'Spin', 'icon': 'smg_spin', 'cooldown_seconds': 1, 'power': 450,
+                    'duration_seconds': 3.5, 'charge': {'kind': 'stock', 'stock': 4, 'kills': 5, 'cost': 4},
+                    'text': 'Turns a full circle, both guns firing all around. 20 kills fill it.'},
+        'special_2': {'kind': 'dual_smg', 'name': 'Sweep', 'icon': 'dual_smg', 'cooldown_seconds': 20, 'power': 70,
+                      'duration_seconds': 2.5, 'charge': {'kind': 'long', 'seconds_per_kill': 1},
+                      'text': 'Both guns from her sides to the front. 20 s, each kill 1 s sooner.'},
+        'special_3': {'kind': 'smg_slide', 'name': 'Slide', 'icon': 'smg_slide', 'cooldown_seconds': 1.5, 'power': 60,
+                      'duration_seconds': 2, 'charge': {'kind': 'charges', 'stock': 2, 'seconds': 12},
+                      'text': 'Slides ahead on her back, firing. Two charges, each back in 12 s.'},
+        'special_4': {'kind': 'smg_stream', 'name': 'Stream', 'icon': 'smg_stream', 'cooldown_seconds': 1, 'power': 60,
+                      'duration_seconds': 2.5, 'charge': {'kind': 'shared', 'from': 0, 'cost': 2},
+                      'text': 'Both guns straight ahead; the stick aims it. Half the spin\'s meter.'},
     },
     'wesker_midnight': {
         'name': 'Uroboros Speed', 'icon': 'dash',

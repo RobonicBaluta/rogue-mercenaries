@@ -19,7 +19,7 @@ namespace {
 
 // The specials whose moves are a boss's (the adapter's BossSteps, less the character skills' chains).
 bool Borrows(const std::string& kind) {
-    static const std::set<std::string> kinds = {"dual_smg", "dash", "lunge", "burst", "arm_sweep"};
+    static const std::set<std::string> kinds = {"dual_smg", "smg_spin", "smg_slide", "smg_stream", "dash", "lunge", "burst", "arm_sweep"};
     return kinds.count(kind) != 0;
 }
 
@@ -74,7 +74,7 @@ RunState TwoSeats(const PlayerSeat& one, const PlayerSeat& two, int active) {
 
 TEST_CASE("the reporter's run: Ada and Battle Suit Jill, her Twin Fury borrows the boss Jill's moves", "[run]") {
     const Shipped shipped;
-    REQUIRE(shipped.Skin("jill", "jill_battle_suit").build.special.kind == "dual_smg");
+    REQUIRE(shipped.Skin("jill", "jill_battle_suit").build.special.kind == "smg_spin");
     const PlayerSeat ada = shipped.Seat("ada", "ada_assignment");
     const PlayerSeat jill = shipped.Seat("jill", "jill_battle_suit");
     for (const int active : {0, 1}) {
@@ -131,6 +131,18 @@ TEST_CASE("the loads before the run: both players' picks, and a pick's trait", "
     SkinBuild none;
     CHECK(Archives({{"krauser", "krauser_face_paint", &none, &trait, false}}) == std::vector<std::string>{"uEm80"});
     CHECK(Archives({{"krauser", "krauser_face_paint", &none, &trait, true}}).empty());
+}
+
+TEST_CASE("the loads: a borrowed move on the third or fourth button alone loads its boss (Twin Fury's four, 2026-12-14)", "[run]") {
+    for (const int slot : {2, 3}) {
+        INFO("slot " << slot);
+        SkinBuild build;
+        (slot == 2 ? build.special_3 : build.special_4).kind = slot == 2 ? "smg_slide" : "smg_stream";
+        REQUIRE(build.Special(slot).Any());
+        CHECK(Archives({{"jill", "jill_battle_suit", &build, nullptr, true}}) == std::vector<std::string>{"uEm84"});
+    }
+    SkinBuild none;
+    CHECK(Archives({{"jill", "jill_battle_suit", &none, nullptr, true}}).empty());
 }
 
 TEST_CASE("the loads: player 2's Midnight Wesker may turn (Uroboros Wesker's archives)", "[run]") {

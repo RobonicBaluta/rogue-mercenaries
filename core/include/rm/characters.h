@@ -49,9 +49,10 @@ struct WeaponFilter {
     [[nodiscard]] bool Allows(std::string_view base_id, std::string_view category) const;
 };
 
-/// The special buttons: a build's special (0), its special_2 (1) and a charm's transformation of its own (2); while
-/// transformed, its moves (CharmTransform::moves) on those three and four more (3..6: Midnight Wesker's face buttons).
-constexpr int kSpecialSlots = 3;
+/// The special buttons: a build's special (0), its special_2 (1), a charm's transformation of its own or the build's special_3
+/// (2) and the build's special_4 (3; Battle Suit Jill's four Twin Fury moves, the Twin Fury rebuilt workshop, 2026-12-14);
+/// while transformed, its moves (CharmTransform::moves) on 0..2 and four more (3..6: Midnight Wesker's face buttons).
+constexpr int kSpecialSlots = 4;
 constexpr int kFormSlots = 7;
 
 /// How a skill fills (the Character Skills workshop, 2026-12-10: "some skills should be kill based, some should be very
@@ -62,6 +63,11 @@ constexpr int kFormSlots = 7;
 /// "streak" with `kills` kills in a row, each within window_seconds of the one before; "hurt" with the damage the player
 /// takes, hurt_share of their health. Only the player's own kills count (R3). A counted skill starts the run empty, a timed
 /// one ready; either keeps its charge from one arena to the next (R4).
+/// Battle Suit Jill's Twin Fury moves (the Twin Fury rebuilt workshop, 2026-12-14: "slide (with 2 charges and a small cooldown
+/// in between) ... forward stream is killing and tied to spin, so it takes charges from spin"): "charges" holds up to `stock`
+/// charges, one coming back each `seconds` after its move is over (one at a time; full at the run's start and each arena's);
+/// "shared" has none of its own: a use takes `cost` of the charges of the button `from` (a stock). A counted kind's use takes
+/// `cost` charges (the spin its whole stock).
 struct SkillCharge {
     std::string kind;
     int kills = 0;
@@ -70,18 +76,22 @@ struct SkillCharge {
     double window_seconds = 0.0;
     double hurt_share = 0.0;
     std::string style;
-    /// A kind with charges (kills, style, stock, streak, hurt); the clock's kinds (time, long) have none.
+    double seconds = 0.0;  // charges: each charge's time back
+    int cost = 1;          // the charges a use takes
+    int from = -1;         // shared: the button whose charges it spends
+    /// A kind with charges (kills, style, stock, streak, hurt, charges, shared); the clock's kinds (time, long) have none.
     [[nodiscard]] bool Counted() const {
-        return kind == "kills" || kind == "style" || kind == "stock" || kind == "streak" || kind == "hurt";
+        return kind == "kills" || kind == "style" || kind == "stock" || kind == "streak" || kind == "hurt" || kind == "charges" ||
+               kind == "shared";
     }
-    /// The charges it holds at most.
-    [[nodiscard]] int Most() const { return kind == "stock" ? std::max(1, stock) : 1; }
+    /// The charges it holds at most (a shared one: those of its button, RunController::Special).
+    [[nodiscard]] int Most() const { return kind == "stock" || kind == "charges" ? std::max(1, stock) : 1; }
 };
 
 /// A build's special move, used with a button combo during an arena (the adapter reads the
 /// input and performs it; the core keeps its cooldown and availability).
 struct SkinSpecial {
-    // "dash", "dual_smg", "backup", "burst", "element_pick" (the tester), "flip", "perfect_dodge" (Classic Jill: power
+    // "dash", "dual_smg" and the other Twin Fury moves (IsTwinFuryKind), "backup", "burst", "element_pick" (the tester), "flip", "perfect_dodge" (Classic Jill: power
     // the sure crits a perfect one gives, duration_seconds untouchable), "arm_sweep" (Krauser), "charge" (Claire's ride:
     // power the damage to each one knocked down in her path, duration_seconds untouchable); a charm's transformation's
     // "transform" and "uroboros_strike" (CharmTransform); empty = none
@@ -99,6 +109,13 @@ struct SkinSpecial {
     SkillCharge charge;            // how it fills (the clock unless a skill says otherwise)
     [[nodiscard]] bool Any() const { return !kind.empty(); }
 };
+
+/// Battle Suit Jill's Twin Fury moves (the Twin Fury rebuilt workshop, 2026-12-14): the sweep ("dual_smg", today's kind), the
+/// spin ("smg_spin", her ultimate), the slide ("smg_slide") and the forward stream ("smg_stream"). Her two SMGs fire in each,
+/// and each is unstoppable while it plays (RunState::no_reaction_until).
+[[nodiscard]] inline bool IsTwinFuryKind(std::string_view kind) {
+    return kind == "dual_smg" || kind == "smg_spin" || kind == "smg_slide" || kind == "smg_stream";
+}
 
 /// The character skills (configs/skills.json; the Character Skills workshop, 2026-12-10): one skill per character on
 /// LB+RB from the run's start, a skin's own special moving to LB+R3. Every switch is in the file (the user's idea: "Make it
@@ -413,6 +430,8 @@ struct SkinBuild {
     bool bow_laser = false;
     SkinSpecial special;
     SkinSpecial special_2;  // a second special on its own button (Wesker's burst)
+    SkinSpecial special_3;  // ... a third (LB+L3) and a fourth (LB+A): Battle Suit Jill's Twin Fury moves (2026-12-14)
+    SkinSpecial special_4;
     std::string special_charm;  // the charm whose special is on special_charm_slot (ApplyCharmSpecial): usable while it is carried
     int special_charm_slot = 0;
     /// The button of the character's skill (configs/skills.json, ApplySkills): its charge's kinds, the shop's upgrades and
@@ -420,7 +439,7 @@ struct SkinBuild {
     int skill_slot = -1;
     [[nodiscard]] const SkinSpecial& Special(int slot) const {
         static const SkinSpecial kNone;
-        return slot == 0 ? special : slot == 1 ? special_2 : kNone;
+        return slot == 0 ? special : slot == 1 ? special_2 : slot == 2 ? special_3 : slot == 3 ? special_4 : kNone;
     }
     [[nodiscard]] bool Uncapped(std::string_view base_id, std::string_view category) const {
         return !uncapped_upgrades.Empty() && uncapped_upgrades.Allows(base_id, category);

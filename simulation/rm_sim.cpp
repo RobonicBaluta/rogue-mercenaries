@@ -62,9 +62,12 @@ constexpr double kSprayHeal = 1.0, kGreenHerbHeal = 0.4, kMixedHerbHeal = 1.0;
 // The builds' specials, used whenever ready (estimates, the adapter performs them in game): kill
 // credits (enemies finished at once) per use, and for the backup partner a share of the arena's
 // work for the rest of it (seen in game 2026-11-03: Sheva followed, shot, killed and revived).
-// Against Majini of 600 to 3000 health: the twin SMGs deal about 900 to each enemy in their cone,
-// the burst 350 to each one near, a dash 200 to those on its line and a lunge 300 to 650 to one.
-constexpr double kDashKills = 0.35, kBurstKills = 0.6, kDualSmgKills = 1.2;
+// Against Majini of 600 to 3000 health: the burst 350 to each one near, a dash 200 to those on its line and a lunge 300 to 650 to one.
+constexpr double kDashKills = 0.35, kBurstKills = 0.6;
+// Battle Suit Jill's Twin Fury rebuilt (2026-12-14; estimates): each bullet from a barrel, every hit a reel. The spin's 450 a
+// bullet reaches everyone around her (a turn: 2 to 4 hits each), the sweep's 70 and the stream's 60 a bullet those its
+// streams cross (most of the group in front), the slide's 60 those ahead while she slides.
+constexpr double kTwinSpinKills = 4.0, kTwinSweepKills = 1.6, kTwinSlideKills = 0.6, kTwinStreamKills = 1.5;
 // Since 2026-11-03 (estimates, as above): Krauser's arm 2500 to all on its 8 m way (most of those it reaches die), Claire's
 // ride 300 to each knocked down in her path and Ada's flip's kick 350 (a dash's), Classic Jill's perfect dodge (no damage,
 // three sure crits after it).
@@ -452,13 +455,19 @@ void Simulator::UseHealingItem(RunController& rc, double now, double& hp) {
 
 double Simulator::UseSpecials(RunController& rc, double now, double& partner) {
     double kills = 0.0;
-    for (int slot = 0; slot < 2; ++slot) {
+    for (int slot = 0; slot < kSpecialSlots; ++slot) {
         const SpecialState st = rc.Special(now, slot);
+        // The third and fourth buttons only for a build's own moves there (Battle Suit Jill's four, 2026-12-14): a form's
+        // moves on them were never pressed here (its end move refuses a form already ending).
+        if (slot >= 2 && st.kind != rc.state().character.build.Special(slot).kind) continue;
         if (st.kind.empty() || !st.ready || !rc.UseSpecial(now, 1.0, slot).ok()) continue;
         if (build_ != nullptr) ++build_->specials;
         if (st.kind == "dash") kills += kDashKills;
         else if (st.kind == "burst") kills += kBurstKills;
-        else if (st.kind == "dual_smg") kills += kDualSmgKills;
+        else if (st.kind == "smg_spin") kills += kTwinSpinKills;
+        else if (st.kind == "smg_slide") kills += kTwinSlideKills;
+        else if (st.kind == "smg_stream") kills += kTwinStreamKills;
+        else if (st.kind == "dual_smg") kills += kTwinSweepKills;
         else if (st.kind == "arm_sweep") kills += kArmSweepKills;
         else if (st.kind == "charge") kills += kChargeKills;
         else if (st.kind == "flip") kills += kFlipKills;
@@ -1875,8 +1884,8 @@ int Simulator::WriteReports(const SimSink& sink, double seconds) {
           "are used under " << Fmt(kHealBelow * 100, 0) << "% health (spray and mixed herb " << Fmt(kSprayHeal * 100, 0)
        << "%, green herb " << Fmt(kGreenHerbHeal * 100, 0) << "%, red only with a green), through the core's heal "
           "(the build's heal multiplier and buffs). Specials are used whenever ready: a dash finishes "
-       << kDashKills << " enemies, the burst " << kBurstKills << ", the twin SMGs " << kDualSmgKills
-       << " (estimates); the backup partner kills " << kPartnerKillSpeed << "x as fast with you and leaves "
+       << kDashKills << " enemies, the burst " << kBurstKills << ", Twin Fury's spin " << kTwinSpinKills << ", sweep "
+       << kTwinSweepKills << ", slide " << kTwinSlideKills << " and stream " << kTwinStreamKills << " (estimates); the backup partner kills " << kPartnerKillSpeed << "x as fast with you and leaves "
        << kPartnerIncoming << "x the hits for the rest of its arena. The arena's " << content_->economy().chests.per_arena
        << " chests are reached after equal shares of its kills (each needs a key unless the build is exempt; the "
           "kills are of a key class); a kill drops a green herb " << Fmt(kHerbDropChance * 100, 0)
