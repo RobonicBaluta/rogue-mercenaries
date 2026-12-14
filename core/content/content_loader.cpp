@@ -632,6 +632,7 @@ void ParsePerks(const Diag& file, const json& doc, std::vector<PerkDef>& out) {
                                    "special_sure_crits", "bow_laser", "supply_take_mult"});
                 SkinBuild build;
                 ParseBuild(bd, *b, build);
+                if (build.kill_refill_chance > 0.0) build.kill_refill_source = p.name;  // its card's title (ApplyPerkBuild)
                 p.build = std::move(build);
             }
         }

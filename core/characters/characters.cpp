@@ -163,6 +163,7 @@ void ApplyPerkBuild(SkinBuild& build, const SkinBuild& perk) {
     if (perk.kill_refill_chance > build.kill_refill_chance) {
         build.kill_refill_chance = perk.kill_refill_chance;
         build.kill_refill_fraction = perk.kill_refill_fraction;
+        build.kill_refill_source = perk.kill_refill_source;
     }
     for (const auto& [category, chance] : perk.headshot_refund) {
         double& mine = build.headshot_refund[category];

@@ -1108,3 +1108,30 @@ TEST_CASE("the reworked builds as shipped: Classic Jill, Scavenger, Separate Way
     CHECK(winter->build.gun_elements_categories == std::vector<std::string>{"rifle", "handgun"});
 }
 
+// BonesKel on Discord (2026-12-14, "HUNK's 4th Survivor Trait Misbehavior"): Fourth Survivor's refills came unseen, so the
+// adapter shows a card for each, titled by whose refill it is: the build's own (its name) or a perk's that took it over.
+TEST_CASE("a kill refill knows whose it is: the build's own, or the perk's that took it over", "[charms]") {
+    const ContentLoadResult r = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(r.ok());
+    const SkinDef* fourth = FindSkin(*r.content->FindCharacter("hunk"), "hunk_re2r");
+    const PerkDef* scav = r.content->FindPerk("sheva_scavenger");
+    REQUIRE((fourth != nullptr && scav != nullptr && scav->build.has_value()));
+    CHECK(fourth->build.name == "Fourth Survivor");
+    CHECK(fourth->build.kill_refill_source.empty());  // the build's own: its card says its name
+    CHECK(scav->build->kill_refill_source == scav->name);
+    // A perk with the bigger chance takes the refill over, and its name with it.
+    SkinBuild taken = fourth->build;
+    ApplyPerkBuild(taken, *scav->build);
+    CHECK(taken.kill_refill_chance == Catch::Approx(scav->build->kill_refill_chance));
+    CHECK(taken.kill_refill_source == "Scavenger");
+    // A smaller chance leaves the build's own refill, and its name, alone.
+    SkinBuild weak;
+    weak.kill_refill_chance = 0.1;
+    weak.kill_refill_fraction = 0.5;
+    weak.kill_refill_source = "Weak";
+    SkinBuild kept = fourth->build;
+    ApplyPerkBuild(kept, weak);
+    CHECK(kept.kill_refill_chance == Catch::Approx(0.25));
+    CHECK(kept.kill_refill_source.empty());
+}
+

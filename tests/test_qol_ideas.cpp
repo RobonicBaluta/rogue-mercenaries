@@ -176,6 +176,34 @@ TEST_CASE("The chest cards: the newest first, three at most, each 3.5 s then a f
     CHECK(stack.Cards().empty());
 }
 
+// BonesKel on Discord (2026-12-14): Fourth Survivor's kill refills get a card; one kill in four (Shotgun Rush's one in two)
+// would push a chest's or a key's card away, so a refill takes the last refill's place.
+TEST_CASE("The kill refill's card: one at a time, never pushing a chest or a key away", "[qol]") {
+    lootcard::Stack stack;
+    auto card = [](lootcard::Kind kind, const std::string& title, double at) {
+        lootcard::Card c;
+        c.kind = kind;
+        c.title = title;
+        c.at = at;
+        return c;
+    };
+    stack.Push(card(lootcard::Kind::Chest, "CHEST 1", 10.0));
+    stack.Push(card(lootcard::Kind::Refill, "FOURTH SURVIVOR", 10.5));
+    stack.Push(card(lootcard::Kind::Key, "KEY FOUND", 11.0));
+    stack.Push(card(lootcard::Kind::Refill, "FOURTH SURVIVOR", 11.5));
+    stack.Push(card(lootcard::Kind::Refill, "FOURTH SURVIVOR", 12.0));
+    REQUIRE(stack.Cards().size() == 3);
+    CHECK(stack.Cards()[0].kind == lootcard::Kind::Refill);
+    CHECK(stack.Cards()[0].at == 12.0);  // the newest refill's
+    CHECK(stack.Cards()[1].title == "KEY FOUND");
+    CHECK(stack.Cards()[2].title == "CHEST 1");
+    // Other cards still stack as before.
+    stack.Push(card(lootcard::Kind::Crate, "SUPPLY CRATE", 12.5));
+    REQUIRE(stack.Cards().size() == 3);
+    CHECK(stack.Cards()[0].title == "SUPPLY CRATE");
+    CHECK(stack.Cards()[2].title == "KEY FOUND");
+}
+
 TEST_CASE("The chest card's words: keys left, counts, a build's gain", "[qol]") {
     CHECK(lootcard::KeysLeft(0) == "NO KEYS LEFT");
     CHECK(lootcard::KeysLeft(1) == "1 KEY LEFT");

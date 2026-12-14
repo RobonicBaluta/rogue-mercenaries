@@ -309,6 +309,9 @@ struct SkinBuild {
     /// rifles).
     double kill_refill_chance = 0.0;
     double kill_refill_fraction = 0.0;
+    /// Whose refill it is, for its card (BonesKel on Discord, 2026-12-14: Fourth Survivor's refills came unseen): a perk's
+    /// name when a perk's refill became the build's (ApplyPerkBuild); empty for the build's own (its `name`).
+    std::string kill_refill_source;
     StringMap<double> headshot_refund;
     /// Game item picked up -> the item given instead (JSON keys and values may be hex).
     std::vector<std::pair<std::int64_t, std::int64_t>> pickup_as;

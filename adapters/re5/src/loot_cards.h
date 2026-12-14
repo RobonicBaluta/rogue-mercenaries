@@ -15,7 +15,9 @@
 
 namespace rmre5::lootcard {
 
-enum class Kind { Chest, Locked, Key, Stat, Crate };
+// Refill: a build's kill refill (Fourth Survivor, Scavenger, Shotgun Rush; BonesKel on Discord, 2026-12-14): one at a time,
+// the newest takes the older's place, so refills that come every few kills never push a chest or a key away.
+enum class Kind { Chest, Locked, Key, Stat, Crate, Refill };
 
 // One thing on a card: a square with its picture, its name under it.
 struct Part {
@@ -45,6 +47,7 @@ constexpr std::size_t kMost = 3;
 class Stack {
 public:
     void Push(Card card) {
+        if (card.kind == Kind::Refill) std::erase_if(cards_, [](const Card& c) { return c.kind == Kind::Refill; });
         cards_.push_front(std::move(card));
         while (cards_.size() > kMost) cards_.pop_back();
     }

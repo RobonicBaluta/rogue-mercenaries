@@ -11960,19 +11960,61 @@ int VictimSeat(std::uintptr_t enemy, double now) {
     return it != g_victimSeat.end() && now - it->second.second < kVictimSeatSeconds ? it->second.first : -1;
 }
 
+// Each player's last kill refill (RefillHeldGun), for the reload trace (WatchReloads): when, the magazine before and after.
+struct RefillNote {
+    int generation = -1;  // the match's (g->matchGeneration)
+    double at = -100.0;
+    std::uint32_t item = 0;
+    int from = 0, to = 0, max = 0;
+};
+std::array<RefillNote, 4> g_refillNotes;
+int g_refillLogGeneration = -1, g_refillLogged = 0;
+constexpr int kRefillLogMost = 40;  // a match's refill lines (LevelLog's ten hid most of a Fourth Survivor run's)
+
 // A build's kill refill (Scavenger, the user 2026-11-24: "killing enemies refills current weapon (not completely) on
-// chance"): `fraction` of the gun in hand's magazine back, at most to full.
-void RefillHeldGun(double fraction) {
+// chance"): `fraction` of the gun in hand's magazine back, at most to full, straight into the gun (no reload: the user
+// 2026-12-14, "the ammo should appear magically in his weapon"). BonesKel on Discord (2026-12-14, "HUNK's 4th Survivor
+// Trait Misbehavior") never saw one come and took the game's own reloads for the trait: each refill now shows the chest
+// card (loot_cards.h; the QoL Ideas workshop's "everything you get mid-fight"), titled by whose refill it is (the build's
+// name, or a perk's that took it over: SkinBuild::kill_refill_source), the gun's picture and the rounds it got.
+void RefillHeldGun(double fraction, double now) {
     if (fraction <= 0.0) return;
-    const std::uintptr_t slot = EquippedGunSlot();
+    std::uintptr_t slot = EquippedGunSlot();
+    // A gun's magazine only, as ReloadHeldGun: a thrown item's count is its stack (a grenade kill refilled the grenades in
+    // hand), Krauser's bow's its arrows, the flamethrower's (0x0121) its fuel.
+    const std::uint32_t held = slot ? ReadOr<std::uint32_t>(slot + re5::off::kSlotItemId, 0) : 0;
+    if (slot && (!IsWeaponItem(held) || weaponsrule::IsThrown(held) || ArrowsCounted(held) || held == 0x0121)) slot = 0;
     const int max = slot ? ReadOr<std::int32_t>(slot + re5::off::kSlotMax, 0) : 0;
     const int count = slot ? ReadOr<std::int32_t>(slot + re5::off::kSlotCount, 0) : 0;
     if (!slot || max <= 1 || count >= max) return;
     const int add = std::max(1, static_cast<int>(std::ceil(max * fraction)));
-    const int now = std::min(max, count + add);
-    if (SafeStore<std::int32_t>(slot + re5::off::kSlotCount, now) && LevelLog("kill_refill")) {
-        RM_LOGI("build: a kill refills %04X %d -> %d of %d", ReadOr<std::uint32_t>(slot + re5::off::kSlotItemId, 0), count, now, max);
+    const int to = std::min(max, count + add);
+    if (!SafeStore<std::int32_t>(slot + re5::off::kSlotCount, to)) return;
+    const std::uint32_t item = ReadOr<std::uint32_t>(slot + re5::off::kSlotItemId, 0);
+    g_refillNotes[static_cast<std::size_t>(std::clamp(g_adapterSeat, 0, 3))] = RefillNote{g->matchGeneration, now, item, count, to, max};
+    if (g_refillLogGeneration != g->matchGeneration) {
+        g_refillLogGeneration = g->matchGeneration;
+        g_refillLogged = 0;
     }
+    if (g_refillLogged++ < kRefillLogMost) {
+        const std::uintptr_t player = engine::LocalPlayer();
+        const bool reloading = player && engine::CurrentActionName(player).find("weapon_reload") != std::string::npos;
+        RM_LOGI("build: a kill refills %04X %d -> %d of %d%s", item, count, to, max, reloading ? " (during a reload)" : "");
+    }
+    const rm::SkinBuild& build = g->run->state().character.build;
+    const std::string& source = build.kill_refill_source.empty() ? build.name : build.kill_refill_source;
+    lootcard::Card card;
+    card.kind = lootcard::Kind::Refill;  // one at a time: the newest takes the last one's place
+    card.title = source.empty() ? "KILL REFILL" : Upper(Plain(source));
+    card.note = "KILL REFILL \xC2\xB7 " + std::to_string(to) + "/" + std::to_string(max);
+    lootcard::Part rounds;
+    rounds.item = item;
+    const rm::NamedWeaponDef* named = RecordNamedGun(slot);  // a unique's own picture and name
+    if (named != nullptr) rounds.named = named->id;
+    rounds.name = Upper(Plain(named != nullptr ? named->name : GridItemName(item)));
+    rounds.count = "+" + std::to_string(to - count);
+    card.parts.push_back(std::move(rounds));
+    PushLoot(LootSeat(), std::move(card), now);
 }
 
 // A named gun's kill reload (Striker's, KillOutcome::refill_rounds): rounds back to the gun in hand, at most to full.
@@ -12099,7 +12141,7 @@ void ReportEnemyDeath(std::uintptr_t enemy, int maxHp, double now, const char* h
     PlagueOnDeath(enemy, maxHp, now);
     const rm::KillOutcome out = g->run->OnEnemyKilled(kill);
     if (!out.procs.empty()) QueueProcs(enemy, out.procs);
-    RefillHeldGun(out.refill_fraction);
+    RefillHeldGun(out.refill_fraction, now);
     RefillHeldRounds(out.refill_rounds);
     ReloadHeldGunOnMelee(out.melee_reload);
     if (out.counted) {
@@ -26253,6 +26295,67 @@ void DriveGatlingProbe(double now, const std::optional<std::string>& held) {
     RM_LOGI("gatling probe: %s, barrel %.2f", text, ReadOr<float>(u + 0x1D34, 0.0f));
 }
 
+// The reload trace (BonesKel on Discord, 2026-12-14: "HUNK randomly starts a reload animation" with Fourth Survivor's MP5).
+// Each player's turn, every tick in an arena: a reload's start (the gun, its magazine, the rounds carried, the action before
+// it, the last shot and the last kill refill) and its end (the magazine it left), twenty a match each. The game's reload
+// (action 31) comes only from the reload input or a queued one; these lines tell it from anything of the mod's.
+struct ReloadWatch {
+    int generation = -1;
+    int logged = 0;
+    std::string last;         // the action last tick
+    double firedAt = -100.0;  // the last tick in a fire action
+    bool open = false;        // a logged reload is playing
+    std::uint32_t item = 0;
+    int from = 0;
+    double startedAt = 0.0;
+};
+std::array<ReloadWatch, 4> g_reloadWatch;
+constexpr int kReloadLogMost = 20;
+
+void WatchReloads(double now) {
+    rm::RunController& run = *g->run;
+    if (!g->match.inMatch || !run.HasActiveRun() || run.phase() != rm::Phase::ArenaActive || !engine::Caps().inventory) return;
+    const std::uintptr_t player = engine::LocalPlayer();
+    if (!player) return;
+    const int seat = std::clamp(g_adapterSeat, 0, 3);
+    ReloadWatch& w = g_reloadWatch[static_cast<std::size_t>(seat)];
+    if (w.generation != g->matchGeneration) {
+        w = ReloadWatch{};
+        w.generation = g->matchGeneration;
+    }
+    std::string action = engine::CurrentActionName(player);
+    if (action.find("weapon_fire") != std::string::npos) w.firedAt = now;
+    if (action == w.last) return;
+    const bool reloading = action.find("weapon_reload") != std::string::npos;
+    const std::uintptr_t slot = EquippedGunSlot();
+    const std::uint32_t item = slot ? ReadOr<std::uint32_t>(slot + re5::off::kSlotItemId, 0) : 0;
+    const int count = slot ? ReadOr<std::int32_t>(slot + re5::off::kSlotCount, 0) : -1;
+    const int max = slot ? ReadOr<std::int32_t>(slot + re5::off::kSlotMax, 0) : -1;
+    if (w.open && !reloading) {
+        w.open = false;
+        RM_LOGI("reload: player %d's reload of %04X over after %.1f s: magazine %d -> %d of %d, %d rounds carried, then %s", seat + 1,
+                w.item, now - w.startedAt, w.from, count, max, CountItem(HeldAmmoItem()), action.c_str());
+    }
+    if (reloading && w.logged < kReloadLogMost) {
+        ++w.logged;
+        w.open = true;
+        w.item = item;
+        w.from = count;
+        w.startedAt = now;
+        char shot[32] = "none";
+        if (w.firedAt > -50.0 && w.firedAt <= now) std::snprintf(shot, sizeof shot, "%.1f s ago", now - w.firedAt);
+        const RefillNote& r = g_refillNotes[static_cast<std::size_t>(seat)];
+        char refill[80] = "none this match";
+        if (r.generation == g->matchGeneration) {  // this match's (a kill in this tick may come a moment after its `now`)
+            std::snprintf(refill, sizeof refill, "%.1f s ago (%04X %d -> %d of %d)", std::max(0.0, now - r.at), r.item, r.from, r.to, r.max);
+        }
+        RM_LOGI("reload: player %d starts a reload of %04X, magazine %d of %d, %d rounds carried; after %s, last shot %s, last kill "
+                "refill %s",
+                seat + 1, item, count, max, CountItem(HeldAmmoItem()), w.last.empty() ? "nothing" : w.last.c_str(), shot, refill);
+    }
+    w.last = std::move(action);
+}
+
 // Each player's turn, every tick: the held gun's magazine (a free round, the bonus rounds after a
 // reload), the rocket launcher's extra rockets, the Gatling's research log.
 void DriveGunLevelPerks(double now) {
@@ -35622,7 +35725,7 @@ private:
         kill.enemy_id = EnemyKillId(r.enemy, r.maxHp);
         const auto outcome = g->run->OnEnemyKilled(kill);
         if (!outcome.procs.empty()) QueueProcs(r.enemy, outcome.procs);
-        RefillHeldGun(outcome.refill_fraction);
+        RefillHeldGun(outcome.refill_fraction, kill.now);
         RefillHeldRounds(outcome.refill_rounds);
         ReloadHeldGunOnMelee(outcome.melee_reload);
         if (outcome.counted) {
@@ -36044,6 +36147,7 @@ private:
             UpdateFlameStreamLook(now);
             DriveFlameStream(now);
             DriveGunLevelPerks(now);
+            WatchReloads(now);  // the reload trace (Discord, 2026-12-14)
         }); }
         { ProfileScope p("tick:DriveElements"); DriveElements(now); }
         { ProfileScope p("tick:DriveHeld"); DriveHeld(now); }
