@@ -1,5 +1,5 @@
 {
-  "version": "0.3.8b",
+  "version": "0.3.8d",
   "checks": [
     {
       "id": "online-bosses#1",

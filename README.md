@@ -693,7 +693,8 @@ of the pack. The other ten are renders of their mods' models in the manner of th
 made with Albam in Blender: `scripts/gun_pictures`).
 
 **The mods folder** (2026-12-01) comes with a folder for each supported download, a note in each saying which page and which
-file to get: `mods\Skins\<name>` for a costume, `mods\Weapons\<name>` for a gun pack, and `HOW TO ADD MODS.txt` listing them
+file to get: `mods\Skins\<name>` for a costume, `mods\Weapons\<name>` for a gun pack, `mods\Enemies\<name>` for an
+enemy mod, and `HOW TO ADD MODS.txt` listing them
 all (`scripts/mod_folders.py` writes them from the content's `drop_folder`). Either drop the download in its folder as it
 is or extract it there yourself. The game unpacks a `.zip`, `.rar` or `.7z` there (only a `.zip` on a Steam Deck) and
 finds manually extracted files below `mods`. A skin's MOD screen opens its own folder (OPEN ITS FOLDER); press CHECK AGAIN
@@ -721,6 +722,24 @@ bytes of its own (a costume mod's list, another character's named as this one) i
 Character skills that play a slot of an edited list play the edit. Each PC puts the edits it has on every player it
 shows, the online partner too. `build\x64\Release\rm_motionedit.exe` makes, applies and shows an edit by hand. The log's lines
 start `motions:` and `moves:`; `mods\Motions\README.txt` has the details.
+
+**New enemies** (2026-12-14, the New Enemies workshop's answers of 2026-12-13; offline runs only, online and the daily
+run keep the enemies as they were): from arena 2 a Majini's head can burst into a plaga (economy.json `plagas`: Cephalo
+from arena 2, Duvalia from threat 2, Kipepeo and Bui Kichwa from 3; never in arena 1 or a boss arena), and named
+variants come (`variants`: the Shield Majini, the Bomber whose death is half a volatile's blast, the bigger, slower
+Brute, the fast Runner, the Leech healed by its hits). The Town maps put one of Kijuju Town's own Majini looks in each
+(maps.json `look`); Lost in Nightmares' Executioner fights at Spencer Mansion and, with the Giant Majini, can break into
+deeper arenas. Champions carry a title (THE BUTCHER, THE WARDEN...), grow from arena 2 and bring more adds with the
+threat; a route's champion is a champion boss: its title and affixes (from arenas 6 and 10) under its boss bar, its adds
+and 4 s INVULNERABLE after each chunk of its health, ENRAGED and faster under a third, an Epic floor on its reward.
+Ascension's bands: from 6 Licker packs (three at a time), BOW elites, common Kipepeo, a champion affix and the mods
+folder's heavyweights; from 11 a heavyweight in every arena and two affixes (the ASCENSION box lists them). **Enemy
+mods**: nine Nexus enemy mods (Nemesis 577, the Regenerator 1018, Verdugo 1013, Garrador 1099, Lisa Trevor 1002, William
+Birkin 553, Dr. Salvador 709, the Requiem Licker 906, the Shrieker 897) each have a folder in `mods\Enemies`
+(economy.json `enemy_mods`, `drop_folder`): the download there fights as an enemy of its own, its archives read in place
+of the game's only in the arena where it plays, its maker on its break-in banner and in the run end's MOD ENEMIES; MOD
+SETTINGS' ENEMY MODS line counts those found. A kind met for the first time shows NEW in a toast with how it fights (the
+profile keeps them); flash grenades drop three times as often from threat 3.
 
 **Refining** raises a gun one rarity: it keeps everything it has, its bonuses grow to the new rarity's size, and it
 gains what that rarity adds (its help line lists it). A reward's or the shop's refine is for any of your guns that can

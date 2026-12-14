@@ -178,6 +178,8 @@ THE MODS FOLDER, READY FOR YOUR DOWNLOADS
   Motions is for your own animation edits (a motion list changed in the RE5 Animation
   Workbench, two melee moves swapped): the game keeps only the bytes you changed, in a
   small .rmedit file you can share. Its README.txt says how.
+  Enemies\<name> is for an enemy mod (Nemesis, the Regenerator...): it fights as an
+  enemy of its own in some arenas of offline runs, wearing the mod only there.
 
 PLAY
   Start Resident Evil 5 from Steam. "Rogue Mercenaries" appears at the top right of
@@ -1065,6 +1067,46 @@ ONLINE LEADERBOARDS
       An empty slot says EMPTY and PERKS opens on it; NEW marks a perk you have not
       looked at yet. The Rogue menu's PERKS row names the three you wear, and the SHOP's
       perk slots, split screen and the online lobby open the same screen.
+    - New in 0.3.8d: new enemies in offline runs. From arena 2 a Majini's head can burst
+      into a plaga (Cephalo first, then Duvalia, Kipepeo and Bui Kichwa deeper in), and
+      named Majini come: the Shield Majini, the Bomber (its death blows up near you),
+      the bigger, slower Brute, the fast Runner and the Leech (its hits on you heal it).
+      The Town maps get Kijuju Town's own Majini looks, deeper break-ins can be the
+      Nightmare Executioner or a Giant Majini, and Spencer Mansion can field the
+      Executioner. A kind you meet for the first time says NEW, with how it fights.
+    - New in 0.3.8d: champions grow with the run and carry a title (THE BUTCHER, THE
+      WARDEN...). A champion route is a champion boss: its title and affixes under its
+      bar, at each chunk of its health it calls its adds and stands 4 s INVULNERABLE,
+      and under a third it turns ENRAGED and faster. Ascension 6 and up adds Licker
+      packs, BOW elites and the mods folder's heavyweights; 11 and up a heavyweight in
+      every arena.
+    - New in 0.3.8d: enemy mods. Nine enemy mods from Nexus (Nemesis, the Regenerator,
+      Verdugo, Garrador, Lisa Trevor, William Birkin, Dr. Salvador, the Requiem Licker,
+      the Shrieker) each have a folder in mods\Enemies: drop the download in and it
+      fights as an enemy of its own in some arenas, wearing the mod only there, its
+      maker named on its banner and at the run's end. MOD SETTINGS says how many it
+      found. Online runs keep the enemies as they were.
+    - New in 0.3.8d: two new "?" stops. The Signal Flare: hold its ring on the Missile
+      Area for 45 s (the clock waits while nobody stands in it) for a crate's pick of
+      three; or throw it, and the crate lands in your next arena with an elite on guard;
+      or keep it, and your next arena's first Majini are blinded for 5 s. The
+      Executioner's Promise: he cannot be hurt while his 12 men stand, then one hit
+      kills him (9,000 Naira and an Epic pick); or fight him alone at twice his health
+      for 45 Credits and a Legendary pick; or slip away and he breaks into your next
+      arena. Not online.
+    - New in 0.3.8d: your own animation edits. Put a motion list you changed (an .lmt
+      from the RE5 Animation Workbench) in mods\Motions\<a name>: the game keeps only
+      the bytes you changed, in a small .rmedit file you can share, and in a run the
+      costume it was made from plays your edit. mods\Motions\README.txt says how.
+    - New in 0.3.8d: CREDITS thanks every weapon-pack maker whose work is inside: kreed,
+      doguin23, Sumintomoto, verdugo7 and Izacky joined the others.
+    - New in 0.3.8d: fixes from your reports. A graphics card that runs out of memory as
+      a stage loads (ERR08 "Memory overrun") gets its graphics reset, as after
+      alt-tabbing, and the game goes on; selling the gun in your hands in the shop no
+      longer crashes as the next arena loads. In split screen player 2 keeps their
+      costume's own melee (Claire, Piers's Custom Melee) whoever player 1 plays, and a
+      "?" choice that gives a pick (the bench's free refine, a gun for a First Aid
+      Spray) shows each player the pick instead of a map whose stage never loaded.
     - New in 0.3.6b: Ammo Belt really makes every ammo stack half again as high: handgun
       75, machine gun 225, shotgun and rifle 45, magnum and grenade rounds 18. It aimed
       below the game's own stacks and changed nothing; the other perks and skins that
