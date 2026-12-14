@@ -55,6 +55,12 @@ struct MapEnemy {
     /// campaign's Kijuju clothes, uEm1d and uEm1e): it fights like them, so it is no kind of its own and leaves run_rosters'
     /// class cap to the guests (rm::PlanRunRosters).
     bool look = false;
+    /// Looks (mMontageNo) the game's own placements give this class (maps.json "montages"): one of them, picked at the
+    /// spawn, when the picked profile names none. The Kijuju Town Majini have no random look: every placement of theirs in
+    /// the game's data names one (s100, s102: uEm1e 0..2, uEm1d 28 of 0..47), and spawned without one they stood still in a
+    /// T-pose with no lower body (the user, 2026-12-14, adapter.log `director: uEm1e still 78 s`). Empty: the descriptor's
+    /// own, a random look (-1, as every Mercenaries placement of uEm10 has).
+    std::vector<std::int64_t> montages;
 };
 
 /// Enemies a boss calls in (MapBoss phases): `count` of `unit_class`.
@@ -420,6 +426,7 @@ private:
     [[nodiscard]] bool AtClassCap(const std::string& unit_class) const;  // ThreatTable::max_per_arena reached
     void Uncount(std::uint64_t ticket);                                // a request given back: its class counts one less
     void FillVariant(const MapEnemy& enemy, SpawnRequest& r);          // its arm and profile, within the arena's threat
+    void FillMontage(const MapEnemy& enemy, SpawnRequest& r);          // a look from MapEnemy::montages, when none is set
     [[nodiscard]] double Share(const MapEnemy& enemy) const;  // the part of an entry this arena may field
     [[nodiscard]] bool Fits(int threat) const { return pick_level_ <= 0 || threat <= pick_level_; }
     [[nodiscard]] int Active(const MapEnemy* enemy) const;  // alive + pending of that roster entry

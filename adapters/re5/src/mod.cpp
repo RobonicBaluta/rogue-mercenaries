@@ -17929,8 +17929,13 @@ void DriveDirector(double now) {
         if (players.size() > 1 && r.seat >= 0 && d) {
             std::snprintf(forWhom, sizeof(forWhom), "; for P%d (P1 %d, P2 %d)", r.seat + 1, d->ForSeat(0), d->ForSeat(1));
         }
-        RM_LOGI("director: %s (arm %llX, %zu fields) at %.0f %.0f %.0f -> %08X; %d alive, %d dead of %d%s", r.unit_class.c_str(),
-                static_cast<unsigned long long>(r.arm), r.fields.size(), pos[0], pos[1], pos[2], static_cast<unsigned>(unit),
+        // A look the spawn names (a profile's montage or MapEnemy::montages: the Kijuju Town Majini have no random one).
+        char look[24] = "";
+        for (const auto& [name, value] : r.fields) {
+            if (name == "montage") std::snprintf(look, sizeof(look), ", look %d", static_cast<int>(value));
+        }
+        RM_LOGI("director: %s (arm %llX, %zu fields%s) at %.0f %.0f %.0f -> %08X; %d alive, %d dead of %d%s", r.unit_class.c_str(),
+                static_cast<unsigned long long>(r.arm), r.fields.size(), look, pos[0], pos[1], pos[2], static_cast<unsigned>(unit),
                 d ? d->alive() : 0, d ? d->dead() : 0, d ? d->budget() : 0, forWhom);
         // The game gives a Majini placed with 0x7015F or 0x70160 its chapter 3 form when the save's stage / 100 is 3
         // (0x00CC71A4), whatever the area: once a match, say so when that differs from the arena's (the Deck's stage-202

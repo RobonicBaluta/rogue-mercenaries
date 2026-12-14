@@ -489,6 +489,94 @@ TEST_CASE("an enemy's call for help brings regular enemies: the director's add s
     CHECK(bossSeen == 1);
 }
 
+// The Kijuju Town looks spawned with the descriptor's random look stood still in a T-pose with no lower body (the user,
+// 2026-12-14, The Bridge: adapter.log "director: uEm1e still 78 s"): the game's own data names a look for every placement of
+// theirs (s100, s102), where every Mercenaries uEm10 has -1 (random). The director now names one from the entry's montages.
+TEST_CASE("a Kijuju look spawns with one of the game's own looks; a profile's own look stays; other entries draw none",
+          "[director]") {
+    MapDef map = OneMajiniMap(12);
+    MapEnemy kijuju{"uEm1e", {}, {EnemyProfile{1.0, {{"arm", 459093.0}}}}, 1, 2.0};
+    kijuju.look = true;
+    kijuju.montages = {0, 1, 2};
+    MapEnemy own{"uEm11", {}, {EnemyProfile{1.0, {{"arm", 459093.0}, {"montage", 3.0}}}}, 1, 2.0};
+    own.montages = {7};
+    map.roster.push_back(kijuju);
+    map.roster.push_back(own);
+    Director d(map, 200, 1, 11);
+    std::set<int> looks;
+    int kijujus = 0, owns = 0, others = 0;
+    for (const SpawnRequest& r : Spawns(d, 120)) {
+        const auto montage = Field(r.fields, "montage");
+        if (r.unit_class == "uEm1e") {
+            REQUIRE(montage.has_value());
+            looks.insert(static_cast<int>(*montage));
+            CHECK(*Field(r.fields, "arm") == 459093.0);  // its profile as before
+            ++kijujus;
+        } else if (r.unit_class == "uEm11") {
+            REQUIRE(montage.has_value());
+            CHECK(*montage == 3.0);  // the profile's own, not the list's
+            CHECK(std::count_if(r.fields.begin(), r.fields.end(), [](const auto& f) { return f.first == "montage"; }) == 1);
+            ++owns;
+        } else {
+            CHECK_FALSE(montage.has_value());  // the regular Majini: the game's random look
+            ++others;
+        }
+    }
+    CHECK(kijujus > 10);
+    CHECK(owns > 10);
+    CHECK(others > 10);
+    CHECK(looks == std::set<int>{0, 1, 2});
+
+    // A called Majini (a boss's add, the Shrieker's call) of that look names one too.
+    Director adds(map, 40, 1, 3);
+    Director::AddSpec called;
+    called.enemy = kijuju;
+    called.called = true;
+    adds.AddWave({called, called, called}, 0.0);
+    int addsSeen = 0, id = 0;
+    for (double now = 0.0; now < 5.0; now += 1.0) {
+        for (const SpawnRequest& r : adds.Tick(now, std::nullopt)) {
+            adds.Spawned(r.ticket, "a" + std::to_string(++id));
+            if (!r.add) continue;
+            const auto montage = Field(r.fields, "montage");
+            REQUIRE(montage.has_value());
+            CHECK(*montage >= 0.0);
+            CHECK(*montage <= 2.0);
+            ++addsSeen;
+        }
+    }
+    CHECK(addsSeen == 3);
+}
+
+TEST_CASE("the shipped Kijuju looks name the game's own looks, and a look without them is refused", "[content]") {
+    int looks = 0;
+    for (const MapDef& m : Shipped()->maps()) {
+        for (const MapEnemy& e : m.roster) {
+            if (!e.look) continue;
+            ++looks;
+            INFO(m.name << " " << e.unit_class);
+            if (e.unit_class == "uEm1e") CHECK(e.montages == std::vector<std::int64_t>{0, 1, 2});
+            else if (e.unit_class == "uEm1d") CHECK(e.montages.size() == 28);
+            else FAIL("a look of another class");
+        }
+    }
+    CHECK(looks == 8);
+    auto errors = [](const char* maps) {
+        ContentSources src = test::FixtureSources();
+        src.maps = maps;
+        return Content::LoadFromStrings(src).errors;
+    };
+    CHECK(errors(R"({"schema_version": 1, "maps": [{"id": "a", "name": "A", "stage": 1, "points": [[0,0,0]], "roster": [{"class": "uEm10"}, {"class": "uEm1e", "look": true, "montages": [0, 1, 2]}]}]})").empty());
+    CHECK(errors(R"({"schema_version": 1, "maps": [{"id": "a", "name": "A", "stage": 1, "points": [[0,0,0]], "roster": [{"class": "uEm10"}, {"class": "uEm1e", "look": true, "profiles": [{"fields": {"montage": 1}}]}]}]})").empty());
+    CHECK_FALSE(errors(R"({"schema_version": 1, "maps": [{"id": "a", "name": "A", "stage": 1, "points": [[0,0,0]], "roster": [{"class": "uEm10"}, {"class": "uEm1e", "look": true}]}]})").empty());
+    // A profile without a look beside one with it: that one would still come out broken.
+    CHECK_FALSE(errors(R"({"schema_version": 1, "maps": [{"id": "a", "name": "A", "stage": 1, "points": [[0,0,0]], "roster": [{"class": "uEm10"}, {"class": "uEm1e", "look": true, "profiles": [{"fields": {"montage": 1}}, {"fields": {"arm": 459093}}]}]}]})").empty());
+    CHECK_FALSE(errors(R"({"schema_version": 1, "maps": [{"id": "a", "name": "A", "stage": 1, "points": [[0,0,0]], "roster": [{"class": "uEm10"}, {"class": "uEm1e", "look": true, "profiles": [{"fields": {"montage": -1}}]}]}]})").empty());
+    CHECK_FALSE(errors(R"({"schema_version": 1, "maps": [{"id": "a", "name": "A", "stage": 1, "points": [[0,0,0]], "roster": [{"class": "uEm10", "montages": []}]}]})").empty());
+    CHECK_FALSE(errors(R"({"schema_version": 1, "maps": [{"id": "a", "name": "A", "stage": 1, "points": [[0,0,0]], "roster": [{"class": "uEm10"}, {"class": "uEm1e", "look": true, "montages": [-1]}]}]})").empty());
+    CHECK_FALSE(errors(R"({"schema_version": 1, "maps": [{"id": "a", "name": "A", "stage": 1, "points": [[0,0,0]], "roster": [{"class": "uEm10"}, {"class": "uEm1e", "look": true, "montages": "0"}]}]})").empty());
+}
+
 TEST_CASE("online run rosters leave out the offline-only enemies; offline, the Executioner travels", "[rosters]") {
     const auto c = Shipped();
     // The offline-only guests (Lost in Nightmares' Executioner) and maps' offline entries.

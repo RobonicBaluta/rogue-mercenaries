@@ -384,6 +384,25 @@ std::vector<std::string> TestClasses(rm::RunController& run, int mapKey) {
     return out;
 }
 
+// A test enemy's look: a class with no random one takes the game's own (maps.json "montages": the Kijuju Town Majini stood
+// in a T-pose with no lower body without it, 2026-12-14), or its profiles' (the megaphone Majini's 0: headless without).
+// Others keep the descriptor's random look.
+std::vector<std::pair<std::string, double>> TestLook(const rm::RunController* run, const std::string& cls) {
+    if (run == nullptr) return {};
+    for (const rm::MapDef& m : run->content().maps()) {
+        for (const rm::MapEnemy& e : m.roster) {
+            if (e.unit_class != cls) continue;
+            if (!e.montages.empty()) return {{"montage", static_cast<double>(e.montages.front())}};
+            for (const rm::EnemyProfile& p : e.profiles) {
+                for (const auto& [name, value] : p.fields) {
+                    if (name == "montage" && value >= 0.0) return {{"montage", value}};
+                }
+            }
+        }
+    }
+    return {};
+}
+
 // A point marked for the big enemies in the arena's map (read once a frame, not per point).
 bool IsSpecial(const std::optional<rm::MapDef>& arena, const Point& p) {
     return arena && std::any_of(arena->special_points.begin(), arena->special_points.end(), [&](const Point& q) {
@@ -1131,6 +1150,7 @@ void TickProbes(const Frame& frame) {
         case Probe::Action::Spawn: {
             director::SpawnSpec spec;
             spec.unitClass = p.unitClass;
+            spec.fields = TestLook(frame.run, p.unitClass);
             for (int k = 0; k < 3; ++k) spec.pos[k] = hit->hit[k];
             const std::uintptr_t unit = director::Spawn(spec);
             RM_LOGI("map editor: test %s at %.0f %.0f %.0f from the map view -> %08X", p.unitClass.c_str(), ground[0], ground[1], ground[2],
@@ -1959,9 +1979,10 @@ void EndTest(std::size_t which, TestResult::Kind kind, const char* why) {
     if (g_keepGoing) g_nextAutoTest = Seconds() + kKeepGoingPause;
 }
 
-void StartTest(const TestRequest& request, const Point& player) {
+void StartTest(const TestRequest& request, const Point& player, const rm::RunController* run) {
     director::SpawnSpec spec;
     spec.unitClass = request.unitClass;
+    spec.fields = TestLook(run, request.unitClass);
     for (int k = 0; k < 3; ++k) spec.pos[k] = static_cast<float>(request.pos[static_cast<std::size_t>(k)]);
     PointTest t;
     t.mapKey = request.mapKey;
@@ -2025,7 +2046,7 @@ void TickTests(const Frame& frame) {
     if (!g_testRequests.empty() && static_cast<int>(g_tests.size()) < atOnce) {
         const TestRequest request = g_testRequests.front();
         g_testRequests.erase(g_testRequests.begin());
-        StartTest(request, *player);
+        StartTest(request, *player, frame.run);
     }
     for (std::size_t i = 0; i < g_tests.size();) {
         PointTest& t = g_tests[i];
@@ -2186,6 +2207,7 @@ void Tick(const Frame& frame) {
         } else if (p.kind == Pending::Kind::Spawn) {
             director::SpawnSpec spec;
             spec.unitClass = p.unitClass;
+            spec.fields = TestLook(frame.run, p.unitClass);
             std::copy(std::begin(p.pos), std::end(p.pos), spec.pos);
             const std::uintptr_t unit = director::Spawn(spec);
             RM_LOGI("map editor: test %s at %.0f %.0f %.0f -> %08X", p.unitClass.c_str(), p.pos[0], p.pos[1], p.pos[2],

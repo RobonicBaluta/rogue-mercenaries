@@ -29,6 +29,7 @@ MapEnemy BossEntry(const std::string& unit_class, const std::vector<MapEnemy>& r
         if (e.unit_class != unit_class) continue;
         boss.arms = e.arms;
         boss.profiles = e.profiles;
+        boss.montages = e.montages;
         break;
     }
     return boss;
@@ -547,6 +548,7 @@ std::vector<SpawnRequest> Director::Tick(double now, const std::vector<PlayerSpo
                 if (name == "arm") r.arm = static_cast<std::int64_t>(value);
             }
         }
+        FillMontage(enemy, r);
         r.pos = map_.points[static_cast<std::size_t>(point)];
         if (it->spec.hp > 0) r.hp = static_cast<int>(std::lround(it->spec.hp * std::max(0.1, threat_.boss_hp_mult)));
         r.elite = it->spec.elite;
@@ -773,6 +775,15 @@ void Director::FillVariant(const MapEnemy& enemy, SpawnRequest& r) {
             if (name == "arm") r.arm = static_cast<std::int64_t>(value);
         }
     }
+    FillMontage(enemy, r);
+}
+
+void Director::FillMontage(const MapEnemy& enemy, SpawnRequest& r) {
+    if (enemy.montages.empty()) return;  // no draw: the other rosters' dice stay as they were
+    for (const auto& [name, value] : r.fields) {
+        if (name == "montage") return;  // the profile's own look
+    }
+    r.fields.emplace_back("montage", static_cast<double>(enemy.montages[rng_.Index(enemy.montages.size())]));
 }
 
 bool Director::AtClassCap(const std::string& unit_class) const {

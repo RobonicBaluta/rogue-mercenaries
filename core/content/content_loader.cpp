@@ -2930,7 +2930,8 @@ void ParseMaps(const Diag& file, const json& doc, std::vector<MapDef>& out) {
                     rd.Error("must be an object");
                     continue;
                 }
-                CheckKeys(rd, r, {"class", "arms", "profiles", "min_tier", "weight", "special", "ground", "max_alive", "offline", "look"});
+                CheckKeys(rd, r, {"class", "arms", "profiles", "min_tier", "weight", "special", "ground", "max_alive", "offline", "look",
+                                  "montages"});
                 MapEnemy enemy;
                 GetString(rd, r, "class", enemy.unit_class, true);
                 if (enemy.unit_class.rfind("uEm", 0) != 0) rd.Error("class must be an enemy class (uEm..)");
@@ -2974,6 +2975,20 @@ void ParseMaps(const Diag& file, const json& doc, std::vector<MapDef>& out) {
                         }
                     }
                 }
+                if (const auto montages = r.find("montages"); montages != r.end()) {
+                    // MapEnemy::montages: the game's own looks (mMontageNo) for a class that has no random one.
+                    if (!montages->is_array() || montages->empty()) {
+                        rd.Error("montages must be a non-empty array of look numbers");
+                    } else {
+                        for (const json& m : *montages) {
+                            if (m.is_number_integer() && m.get<std::int64_t>() >= 0 && m.get<std::int64_t>() <= 255) {
+                                enemy.montages.push_back(m.get<std::int64_t>());
+                            } else {
+                                rd.Error("montages must contain look numbers 0..255");
+                            }
+                        }
+                    }
+                }
                 std::int64_t tier = 1;
                 if (GetInt(rd, r, "min_tier", tier, false) && tier < 1) rd.Error("min_tier must be >= 1");
                 enemy.min_tier = static_cast<int>(tier);
@@ -2982,6 +2997,18 @@ void ParseMaps(const Diag& file, const json& doc, std::vector<MapDef>& out) {
                 GetBool(rd, r, "ground", enemy.ground, false);
                 GetBool(rd, r, "offline", enemy.offline, false);
                 GetBool(rd, r, "look", enemy.look, false);
+                if (enemy.look && enemy.montages.empty()) {
+                    // The Kijuju Town looks spawned with the descriptor's random look stood in a T-pose with no lower body:
+                    // without the list, every profile that can be picked names a look of its own (not -1, the random one).
+                    const auto named = [](const EnemyProfile& p) {
+                        return p.weight <= 0.0 || std::any_of(p.fields.begin(), p.fields.end(), [](const auto& f) {
+                                   return f.first == "montage" && f.second >= 0.0;
+                               });
+                    };
+                    if (enemy.profiles.empty() || !std::all_of(enemy.profiles.begin(), enemy.profiles.end(), named)) {
+                        rd.Error("a look needs its montages (the game's own looks of " + enemy.unit_class + ")");
+                    }
+                }
                 std::int64_t enemyMax = 0;
                 if (GetInt(rd, r, "max_alive", enemyMax, false) && (enemyMax < 0 || enemyMax > 40)) rd.Error("max_alive must be 0..40");
                 enemy.max_alive = static_cast<int>(enemyMax);
