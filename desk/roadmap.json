@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-13T23:18:09+01:00",
+ "updated": "2026-12-14T01:54:37+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -8956,9 +8956,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 52,
-   "stage": "workshop",
+   "stage": "testing",
    "created": "2026-12-12T22:27:24+01:00",
-   "updated": "2026-12-12T22:50:38+01:00",
+   "updated": "2026-12-14T01:54:37+01:00",
    "history": [
     {
      "at": "2026-12-12T22:27:24+01:00",
@@ -8977,14 +8977,108 @@
      "by": "claude",
      "stage": "workshop",
      "text": "Seven questions and three pick lists: the game's unused enemies (LIN's Executioner, Kipepeo/Duvalia/Bui Kichwa everywhere, Town looks, critters), how plagas spread, what a variant is and how often, champion balance (health flat all run today), what a champion boss is, how a mod enemy joins (own enemy vs reskin), which of 20 Nexus enemy mods first with their stats, how Ascension bands change the BOWs, which BOW changes; nine quick picks"
+    },
+    {
+     "at": "2026-12-13T23:45:24+01:00",
+     "by": "you",
+     "stage": "workshop",
+     "text": "Answered the workshop: sent to Claude to build"
+    },
+    {
+     "at": "2026-12-13T23:47:41+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Game enemies + plagas by threat, named variants growing with threat, champions grow with the run, the champion route becomes a champion boss (with invulnerable pauses), mod enemies as their own enemy (7 heavyweights + 3 variants), Ascension bands with BOW elites, Licker packs and heavyweights everywhere at A11+"
+    },
+    {
+     "at": "2026-12-13T23:47:58+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading the enemy code: spawns, plagas, elites, champions, break-ins, the mods folder"
+    },
+    {
+     "at": "2026-12-14T00:33:25+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Core built and tested (plagas by threat, variants, champion growth and champion bosses, Ascension bands, mod enemies, NEW notes, flash grenades; online leaves it all out); now the game side: loading, spawning variants, the champion boss's title, affixes, enrage and pauses"
+    },
+    {
+     "at": "2026-12-14T00:57:39+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Game side written (variants' size, speed, blasts and leech; champion boss title, affixes, enrage and 4 s pauses; plaga and variant preloads; mods\\Enemies scan and per-arena redirects; MOD SETTINGS line; run end credits). x64 tests all pass; building the game DLL, then a second read and negative controls"
+    },
+    {
+     "at": "2026-12-14T01:54:37+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "New Enemies, offline runs only (online and daily runs keep the old enemies): Kijuju Town Majini looks on the Town maps; plagas from arena 2 by threat; named variants (Shield Majini, Bomber, Brute, Runner, Leech); champions grow with the run and a route champion is a champion boss (title, affixes, enrage, 4 s invulnerable pauses); Lost in Nightmares' Executioner and the Giant Majini as break-ins; Ascension 6 and 11 bands; enemy mods from mods\\Enemies credited to their makers; NEW toasts; more flash grenades. Test DLL E9E569C0 installed on this PC (11749656 backed up), with economy.json and maps",
+     "commit": "95d75e4"
     }
    ],
-   "progress": "Seven questions and three pick lists: the game's unused enemies (LIN's Executioner, Kipepeo/Duvalia/Bui Kichwa everywhere, Town looks, critters), how plagas spread, what a variant is and how often, champion balance (health flat all run today), what a champion boss is, how a mod enemy joins (own enemy vs reskin), which of 20 Nexus enemy mods first with their stats, how Ascension bands change the BOWs, which BOW changes; nine quick picks",
+   "progress": "New Enemies, offline runs only (online and daily runs keep the old enemies): Kijuju Town Majini looks on the Town maps; plagas from arena 2 by threat; named variants (Shield Majini, Bomber, Brute, Runner, Leech); champions grow with the run and a route champion is a champion boss (title, affixes, enrage, 4 s invulnerable pauses); Lost in Nightmares' Executioner and the Giant Majini as break-ins; Ascension 6 and 11 bands; enemy mods from mods\\Enemies credited to their makers; NEW toasts; more flash grenades. Test DLL E9E569C0 installed on this PC (11749656 backed up), with economy.json and maps",
    "workshop": {
     "url": "https://claude.ai/artifact/EycyN3VFWje4dFUY7uKcBB",
     "title": "New Enemies"
    },
-   "waiting": ""
+   "waiting": "",
+   "decisions": [
+    "Game enemies: yes to Lost in Nightmares' Executioner (uEm27) as a heavyweight (special from threat 4, champion, break-in \"You hear chains dragging.\"), Kipepeo and Duvalia on every map, Bui Kichwa from a Majini's head, the Town Majini's other looks (uEm1d/uEm1e) in the Town crowds; no to critters",
+    "Plagas: by threat on every map: 1 in 7 heads burst at threat 1 up to 1 in 3 at threats 3-4; Duvalia from threat 2, Kipepeo and Bui Kichwa from threat 3",
+    "Variants: named kinds from the game's gear: Shield bearer (armored until the shield breaks), Bomber (dynamite, blows up when it dies), Brute (30% bigger, twice the health, slow), Runner (35% faster), Leech (heals from its hits); ARENA INTEL names the ones in the arena",
+    "How often: from arena 2, one variant kind an arena at threats 1-2, two at 3-4, about 1 enemy in 8",
+    "Champion balance: grow with the run: health x1.0 at arena 2 to about x1.5 by arena 10, plus Ascension's Thick hides; the Big Man and Gatling start lower (x1.2); adds from the arena's threat; pay grows with health",
+    "Champion bosses: the champion route becomes a champion boss: a title (THE BUTCHER...), one affix by arena 6 and two by arena 10, the boss bar with phases (adds at 2/3, enrage at 1/3), epic or better, the story boss's named-gun chance. Your note: \"give him also some invulnerability seconds (in which he's inactive) after each chunk\"",
+    "Mod enemies join as an enemy of their own (the mod's look only in the arena where it plays, proven first), with our stats",
+    "Mods yes: Nemesis RE3 Remake (577), Regenerator (1018), Verdugo (1013), Garrador RE4 (1099), Lisa Trevor (1002), William Birkin (553), Dr. Salvador (709), Requiem Licker (906), Shrieker (897), Umbrella Corps zombies (1173). Later: Lepotitsa (567), Globsters (559, unanswered, my pick). No: Nemesis ORC (1080), Ustanak (879), Deborah (569), Eliminator (874), Guardian Garrador (551), Whooper (970), Wi",
+    "Ascension: bands on top of the 15 debuffs. Yes: BOW elites and Licker packs at A6-10, heavyweights as any arena's special at A11-15, mod heavyweights only from Ascension 6 (your yes over my no). No: Adjule packs, the Uroboros breaking in, two Reapers an arena",
+    "Quick picks do: NEW in the ARENA INTEL box, more flash grenades from threat 3, a break-in line per new heavyweight, mod enemies credit their maker, champion boss titles, champion bosses get the story boss's named-gun chance, the Ascension tile lists its band's BOWs. Leave: a variant's name when you aim, a BESTIARY screen"
+   ],
+   "checks": [
+    {
+     "text": "Public Assembly or another Town map: some Majini wear Kijuju Town's own looks; the first one you meet pops a NEW toast with how it fights",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "From arena 2, Majini heads can burst into plagas: Cephalo first, Duvalia and Kipepeo or Bui Kichwa deeper in; each form says NEW once",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "From arena 2, named variants: a Shield Majini, a Bomber whose death blows up near you, a bigger slower Brute, a fast Runner, a Leech healed by its hits on you",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Take a champion route: its title (THE BUTCHER, THE WARDEN...) shows on screen and under its bar with its affixes; at each chunk its adds come and it stands still 4 s, INVULNERABLE, hits doing nothing; under a third it turns ENRAGED and faster",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Deeper arenas: break-ins can be the Nightmare Executioner (You hear chains dragging.) or a Giant Majini; Spencer Mansion can field the Executioner",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Put the Nemesis download (Nexus mod 577) into mods\\Enemies\\Nemesis: MOD SETTINGS reads ENEMY MODS 1 FOUND; when he breaks in his banner ends MOD BY ANGELTITILXYZ, he wears the mod in that arena and the next arena's Gatling Majini look like the game's; the run's end lists MOD ENEMIES",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Ascension 6 or more: RUN LENGTH's ASCENSION box lists FROM 6: ENEMIES; Lickers come three at a time",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "An online run: none of this, the old enemies and champions",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "95d75e4"
+   ]
   },
   {
    "id": "achievements-that-unlock-cosmetics-like",
@@ -9408,7 +9502,7 @@
    "url": "https://claude.ai/artifact/EycyN3VFWje4dFUY7uKcBB",
    "title": "New Enemies",
    "date": "2026-12-12",
-   "state": "open",
+   "state": "answered",
    "about": "Seven questions and three pick lists: the game's unused enemies (LIN's Executioner, Kipepeo/Duvalia/Bui Kichwa everywhere, Town looks, critters), how plagas spread, what a variant is and how often, champion balance (health flat all run today), what a champion boss is, how a mod enemy joins (own enemy vs reskin), which of 20 Nexus enemy mods first with their stats, how Ascension bands change the BOWs, which BOW changes; nine quick picks"
   },
   {
