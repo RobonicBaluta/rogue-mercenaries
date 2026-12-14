@@ -641,3 +641,13 @@ TEST_CASE("\"inflate: ??? : -2\" is a full resource heap; a damaged file's infla
     CHECK_FALSE(resourceheap::IsOutOfRoomInflate("Failed open file. D:\\x.mod 183"));
     CHECK_FALSE(resourceheap::IsOutOfRoomInflate("ERR08 : Memory overrun."));
 }
+
+TEST_CASE("The start-up watch waits out a page held for a moment, and stops after 3 s of faults or 20000 in a row (MrPatriot's "
+          "0.3.9 crash)", "[safety-nets]") {
+    using resourceheap::WatchGoesOn;
+    CHECK(WatchGoesOn(1, 0));         // the first fault: waited out, the looks go on
+    CHECK(WatchGoesOn(500, 2999));    // a hold of nearly 3 s
+    CHECK_FALSE(WatchGoesOn(500, 3000));
+    CHECK(WatchGoesOn(19999, 0));     // a clock that never moves: the count decides
+    CHECK_FALSE(WatchGoesOn(20000, 0));
+}

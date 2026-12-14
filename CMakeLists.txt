@@ -321,7 +321,8 @@ if(RM_BUILD_TESTS)
     target_link_libraries(rm_tests PRIVATE rm_core rm_json rm_catch2)
     if(WIN32)
         target_sources(rm_tests PRIVATE adapters/re5/src/online_identity.cpp tests/test_online_catalog_hash.cpp
-                                        adapters/re5/src/mod_extract.cpp tests/test_mod_extract.cpp)
+                                        adapters/re5/src/mod_extract.cpp tests/test_mod_extract.cpp
+                                        adapters/re5/src/fault_guard.cpp tests/test_fault_guard.cpp)
         target_link_libraries(rm_tests PRIVATE bcrypt rm_unrar rm_lzma)
         target_compile_definitions(rm_tests PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
     endif()

@@ -102,3 +102,16 @@ negative control: Grow without the imports' wait failed the "imports not filled 
 looks, how often each hook was called and whether their jumps are still at the functions' starts. On a 2 GB game the watch
 decides "stays 210 MB" the same way, so its timing shows there too (`before the game made its heaps`). An unhandled
 exception's log line now carries the heap's use (`UNHANDLED: the game's resource heap: ...`).
+
+## The watch met a fault (2026-12-14)
+
+Discord #bug-reports "Crash" (1582151661479010445, MrPatriot, 0.3.9 and 0.3.9a): every start died 223-245 ms after the mod
+loaded on the watch's thread, `0xC0000005 at 75E02640 (KERNEL32.DLL+0x22640) info=[00000008 75E02640]`: an instruction
+fetch fault at GetTickCount after hundreds of thousands of good looks. re5dx9.exe has no NX_COMPAT, so DEP is off for it under
+Windows' default; on that PC it was on, and something (Avast's aswhook.dll and the AcLayers shims were in the game) held
+kernel32's page without execute for a moment. A thread calling into kernel32 millions of times a second meets such a moment;
+the game's own threads did not. Since then the watch's looks and every decision run under `RunCatchingFaults`
+(fault_guard.h): a fault is caught, counted and waited out with pause instructions (no call), the looks go on, the decision's
+lock is always released; after 3 s of faults in a row by KUSER_SHARED_DATA's interrupt time (`QuietClockMs`, no call) the
+watch parks rather than return through the held pages. The start line then says `memory: the start-up check met N fault(s)
+and went on; the first ... 0xC0000005 executing ...`.

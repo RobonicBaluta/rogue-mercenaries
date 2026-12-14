@@ -35,6 +35,7 @@ namespace rmre5 {
 namespace {
 
 thread_local bool t_guarded = false;
+thread_local bool t_quiet = false;  // SetQuietFaults
 std::atomic<int> g_reported{0};
 LPTOP_LEVEL_EXCEPTION_FILTER g_previousFilter = nullptr;
 
@@ -86,6 +87,7 @@ std::atomic<int> g_cppReported{0};
 
 LONG CALLBACK Vectored(EXCEPTION_POINTERS* info) {
     const DWORD code = info->ExceptionRecord->ExceptionCode;
+    if (t_quiet) return EXCEPTION_CONTINUE_SEARCH;
     if (!t_guarded && IsFatalClass(code) && !IsPackerTrick(info->ExceptionRecord) && g_reported.fetch_add(1) < 40) {
         Describe(info, "first-chance");
     } else if (code == kCppException && g_cppReported.fetch_add(1) < 10) {
@@ -388,6 +390,12 @@ void __cdecl FatalDetour(void* context, const char* format, ...) {
 }  // namespace
 
 void SetGuardedAccess(bool active) { t_guarded = active; }
+
+bool SetQuietFaults(bool quiet) {
+    const bool was = t_quiet;
+    t_quiet = quiet;
+    return was;
+}
 
 bool InstallFatalErrorHook() {
     if (!engine::Caps().fatalHandler) return false;

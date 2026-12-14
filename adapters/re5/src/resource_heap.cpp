@@ -10,6 +10,8 @@
 #include <cstdint>
 #include <cstring>
 
+#include "crash.h"
+#include "fault_guard.h"
 #include "log.h"
 #include "memory.h"
 #include "re5_layout.h"
@@ -95,6 +97,47 @@ CommandFn g_origCommand = nullptr;
 std::atomic<std::uint32_t> g_peak{0};
 std::atomic<bool> g_watching{false};
 
+// Faults met by the check (fault_guard.h), caught and counted for the start line instead of ending the game. MrPatriot's 0.3.9
+// crashed at every start (Discord #bug-reports "Crash" 1582151661479010445, 2026-12-14): about 230 ms after the mod loaded
+// the watch called kernel32's GetTickCount while that page could not be executed (`info=[00000008 75E02640]`; DEP on for
+// the game there, a page held for a moment by something else: Avast's aswhook.dll was in the game). The game's own threads
+// never met it; the watch, looking millions of times a second, always did.
+constexpr int kFaultPauseSpins = 50000;  // about 0.2-2 ms of pause instructions: no call while the page is held
+std::atomic<std::uint32_t> g_faults{0};
+std::atomic<bool> g_faultClaimed{false};
+std::atomic<bool> g_faultReady{false};
+FaultNote g_firstFault;
+int g_firstFaultBy = kByNone;
+std::uint32_t g_firstFaultLooks = 0;
+std::atomic<bool> g_watchGaveUp{false};
+std::atomic<bool> g_lookWrote{false};  // this look wrote the setting and read it back (WriteSetting; reset by each look)
+
+void NoteFault(const FaultNote& note, int by) {
+    g_faults.fetch_add(1, std::memory_order_relaxed);
+    bool claimed = false;
+    if (g_faultClaimed.compare_exchange_strong(claimed, true)) {
+        g_firstFault = note;
+        g_firstFaultBy = by;
+        g_firstFaultLooks = g_watchLooks.load(std::memory_order_relaxed);
+        g_faultReady.store(true, std::memory_order_release);
+    }
+}
+
+// A pause that calls nothing (Sleep and SwitchToThread are system calls too, maybe on the page someone holds).
+void FaultPause() {
+    for (int i = 0; i < kFaultPauseSpins; ++i) YieldProcessor();
+}
+
+void SleepForever(void*) { Sleep(INFINITE); }
+
+// The watch given up while a page is still held: it stays here. Returning would run kernel32's thread exit (and every DLL's
+// thread detach) on the pages that just faulted.
+[[noreturn]] void Park() {
+    for (;;) {
+        if (!RunCatchingFaults(&SleepForever, nullptr, nullptr)) FaultPause();
+    }
+}
+
 bool CodeMatches(std::uintptr_t va, const unsigned char* bytes, std::size_t size) {
     unsigned char now[64] = {};
     return size <= sizeof(now) && SafeCopy(now, va, size) && std::memcmp(now, bytes, size) == 0;
@@ -133,11 +176,14 @@ bool WriteSetting(std::uint32_t mb) {
     MEMORY_BASIC_INFORMATION info{};
     if (VirtualQuery(reinterpret_cast<void*>(kResourceSetting), &info, sizeof(info)) == sizeof(info) &&
         info.State == MEM_COMMIT && Writable(info.Protect)) {
-        return SafeStore(kResourceSetting, mb) && ReadOr<std::uint32_t>(kResourceSetting, 0) == mb;
+        const bool ok = SafeStore(kResourceSetting, mb) && ReadOr<std::uint32_t>(kResourceSetting, 0) == mb;
+        if (ok) g_lookWrote.store(true);
+        return ok;
     }
     DWORD old = 0;
     if (!VirtualProtect(reinterpret_cast<void*>(kResourceSetting), sizeof(mb), PAGE_READWRITE, &old)) return false;
     const bool ok = SafeStore(kResourceSetting, mb);
+    if (ok && ReadOr<std::uint32_t>(kResourceSetting, 0) == mb) g_lookWrote.store(true);
     DWORD ignored = 0;
     VirtualProtect(reinterpret_cast<void*>(kResourceSetting), sizeof(mb), old, &ignored);
     return ok && ReadOr<std::uint32_t>(kResourceSetting, 0) == mb;
@@ -168,20 +214,58 @@ int Decide(bool final) {
     return final ? kWriteFailed : kWaiting;
 }
 
-// One thread decides; the others go on (the start-up watch and the game's main thread at its first start-up calls).
-void TryDecide(bool final, By by) {
+struct DecideCall {
+    bool final = false;
+    By by = kByNone;
+    DWORD now = 0;
+};
+
+// The look itself, under the fault guard and the check's lock. The time is read before it: after a write nothing is called but
+// Decide's own steps.
+void DecideHeld(void* arg) {
+    auto* call = static_cast<DecideCall*>(arg);
     if (g_state.load(std::memory_order_acquire) != kWaiting) return;
+    g_lookWrote.store(false);
+    call->now = GetTickCount();
+    const int result = Decide(call->final);
+    if (result != kWaiting) {
+        g_decidedBy.store(call->by);
+        g_decidedAfterMs.store(call->now - g_prepareTick);
+        g_state.store(result, std::memory_order_release);
+    }
+}
+
+// One thread decides; the others go on (the start-up watch and the game's main thread at its first start-up calls). False
+// when the look met a fault: caught (fault_guard.h), counted, the check left free for the next look; a write this look made
+// and read back stands (a fault in putting the page's protection back, or in the second read).
+bool TryDecide(bool final, By by) {
+    if (g_state.load(std::memory_order_acquire) != kWaiting) return true;
     int idle = 0;
-    if (!g_deciding.compare_exchange_strong(idle, 1)) return;
-    if (g_state.load(std::memory_order_acquire) == kWaiting) {
-        const int result = Decide(final);
-        if (result != kWaiting) {
+    if (!g_deciding.compare_exchange_strong(idle, 1)) return true;
+    DecideCall call;
+    call.final = final;
+    call.by = by;
+    FaultNote note;
+    const bool wasQuiet = SetQuietFaults(true);
+    bool ok = false;
+    __try {
+        ok = RunCatchingFaults(&DecideHeld, &call, &note);
+    } __finally {
+        // Another exception on its way out (not a fault: those are caught) and handled further up: the check stays free and
+        // the thread's faults are logged again.
+        SetQuietFaults(wasQuiet);
+        if (AbnormalTermination()) g_deciding.store(0);
+    }
+    if (!ok) {
+        NoteFault(note, by);
+        if (g_lookWrote.load() && g_state.load(std::memory_order_acquire) == kWaiting) {
             g_decidedBy.store(by);
-            g_decidedAfterMs.store(GetTickCount() - g_prepareTick);
-            g_state.store(result, std::memory_order_release);
+            g_decidedAfterMs.store(call.now - g_prepareTick);
+            g_state.store(kGrown, std::memory_order_release);
         }
     }
     g_deciding.store(0);
+    return ok;
 }
 
 void WINAPI TimeDetour(LPFILETIME out) {
@@ -202,7 +286,9 @@ LPSTR WINAPI CommandDetour() {
 // exist. Its thread starts once the loader has run every DllMain, so it looks while the packer unpacks. Once written, it
 // keeps looking until the heap is made and writes again if the setting is found back at the game's (the packer copying
 // its data again: counted for the start line). Bounded: hard looks for 5 s (the unpack takes about half a second), then
-// every 20 ms until 60 s.
+// every 20 ms until 60 s. A fault (a page another program holds for a moment: MrPatriot's DEP crash) is caught, counted for the
+// start line, waited out without a call and the looks go on (WatchGoesOn: up to 3 s of faults in a row); given up, the thread
+// parks instead of returning through the held pages.
 constexpr DWORD kWatchHardMs = 5000;
 constexpr DWORD kWatchMs = 60000;
 
@@ -214,20 +300,68 @@ void WatchPause(DWORD elapsed) {
     }
 }
 
-DWORD WINAPI StartWatch(LPVOID) {
-    const DWORD start = GetTickCount();
+struct WatchRun {
+    DWORD start = 0;
+    bool started = false;
+    std::uint32_t wholeLookMs = 0;  // QuietClockMs at the last look that met no fault
+    std::uint32_t faultsInARow = 0;
+    bool gaveUp = false;
+};
+
+void WholeLook(WatchRun* run) {
+    run->faultsInARow = 0;
+    run->wholeLookMs = QuietClockMs();
+}
+
+// A fault just met: false when the run of them is too long (WatchGoesOn), the watch given up.
+bool WatchMayGoOn(WatchRun* run) {
+    ++run->faultsInARow;
+    if (WatchGoesOn(run->faultsInARow, QuietClockMs() - run->wholeLookMs)) return true;
+    run->gaveUp = true;
+    g_watchGaveUp.store(true);
+    return false;
+}
+
+// The looks, under the fault guard: run again after a fault (they go on from the state the check is in).
+void WatchLooks(void* arg) {
+    auto* run = static_cast<WatchRun*>(arg);
+    if (!run->started) {
+        run->start = GetTickCount();
+        run->started = true;
+    }
+    const DWORD start = run->start;
     while (g_state.load(std::memory_order_acquire) == kWaiting && GetTickCount() - start < kWatchMs) {
         g_watchLooks.fetch_add(1, std::memory_order_relaxed);
-        TryDecide(false, kByWatch);
+        if (!TryDecide(false, kByWatch)) {
+            if (!WatchMayGoOn(run)) return;
+            FaultPause();
+            continue;
+        }
         if (g_state.load(std::memory_order_acquire) != kWaiting) break;
         WatchPause(GetTickCount() - start);
+        WholeLook(run);
     }
     while (g_state.load(std::memory_order_acquire) == kGrown && !HeapMade() && GetTickCount() - start < kWatchMs) {
         if (ReadOr<std::uint32_t>(kResourceSetting, 0) == kGameResourceMb && WriteSetting(kModResourceMb)) {
             g_rewrites.fetch_add(1, std::memory_order_relaxed);
         }
         WatchPause(GetTickCount() - start);
+        WholeLook(run);
     }
+}
+
+DWORD WINAPI StartWatch(LPVOID) {
+    SetQuietFaults(true);  // its faults are caught here and told by the start line, not the first-chance log
+    WatchRun run;
+    run.wholeLookMs = QuietClockMs();
+    for (;;) {
+        FaultNote note;
+        if (RunCatchingFaults(&WatchLooks, &run, &note)) break;
+        NoteFault(note, kByWatch);
+        if (!WatchMayGoOn(&run)) break;
+        FaultPause();
+    }
+    if (run.gaveUp) Park();
     return 0;
 }
 
@@ -438,6 +572,36 @@ void ReportStart() {
         default:
             RM_LOGW("memory: the resource heap's check was still running on another thread when the mod started (state %d)", state);
             break;
+    }
+    if (const std::uint32_t faults = g_faults.load()) {
+        // "memory: the start-up check met 3 fault(s) and went on; the first by the start-up watch after 755315 looks:
+        // 0xC0000005 executing 75E02640 (KERNEL32.DLL+0x22640), ...": the page is someone else's again by now.
+        const char* gaveUp = g_watchGaveUp.load() ? " (the watch stopped after 3 s of them, the rest decided as before it)" : "";
+        if (!g_faultReady.load(std::memory_order_acquire)) {
+            RM_LOGW("memory: the start-up check met %u fault(s) and went on%s", faults, gaveUp);
+        } else {
+            char where[160] = "?";
+            unsigned offset = 0;
+            const unsigned code = g_firstFault.code;
+            const unsigned address = static_cast<unsigned>(g_firstFault.address);
+            const bool executing = code == EXCEPTION_ACCESS_VIOLATION && g_firstFault.kind == 8;
+            HMODULE module = nullptr;
+            if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                                   reinterpret_cast<LPCSTR>(g_firstFault.address), &module)) {
+                char path[MAX_PATH] = "";
+                GetModuleFileNameA(module, path, MAX_PATH);
+                const char* base = std::strrchr(path, '\\');
+                std::snprintf(where, sizeof(where), "%s", base ? base + 1 : path);
+                offset = static_cast<unsigned>(g_firstFault.address - reinterpret_cast<std::uintptr_t>(module));
+            }
+            RM_LOGW("memory: the start-up check met %u fault(s) and went on%s; the first %s after %u looks: 0x%08X %s %08X "
+                    "(%s+0x%X)%s",
+                    faults, gaveUp, ByText(g_firstFaultBy), static_cast<unsigned>(g_firstFaultLooks), code,
+                    FaultKindText(g_firstFault.kind), address, where, offset,
+                    executing ? ": a page that could not be executed for a moment (DEP on for the game, the page held by "
+                                "another program)"
+                              : "");
+        }
     }
     if (state != kNotThisBuild && LayoutKnown() && !g_watching.exchange(true)) {
         if (HANDLE thread = CreateThread(nullptr, 64 * 1024, &PeakWatch, nullptr, 0, nullptr)) CloseHandle(thread);

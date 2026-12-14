@@ -65,6 +65,16 @@ inline bool ImportResolved(std::uint32_t slot, std::uint32_t expected, bool inOt
     return slot != 0 && (slot == expected || inOtherModule);
 }
 
+/// The start-up watch after a fault (resource_heap.cpp; MrPatriot's 0.3.9, Discord "Crash" 1582151661479010445: kernel32's
+/// GetTickCount not executable for a moment, DEP on for the game there). It waits a fault out and looks again while the run of
+/// faults since its last whole look is shorter than kWatchFaultMs by the call-free clock (KUSER_SHARED_DATA's interrupt time),
+/// and shorter than kWatchFaultStreak faults (a clock that never moves: Wine before it kept that page up to date).
+inline constexpr std::uint32_t kWatchFaultMs = 3000;
+inline constexpr std::uint32_t kWatchFaultStreak = 20000;
+inline bool WatchGoesOn(std::uint32_t faultsInARow, std::uint32_t msSinceWholeLook) {
+    return faultsInARow < kWatchFaultStreak && msSinceWholeLook < kWatchFaultMs;
+}
+
 /// `codeThere`: the set-up's first bytes (0x0077DE90) are the game's. `settings`: the ten sizes as read, null when they
 /// could not be read. `heapMade`: the Resource heap's pointer is set. `importsResolved`: ImportResolved for either slot (the
 /// packer done: nothing of it runs any more that could check or copy the data again). `final`: the game is surely unpacked

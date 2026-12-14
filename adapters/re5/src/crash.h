@@ -19,5 +19,9 @@ bool InstallFatalErrorHook();
 // Marks the current thread as inside a guarded memory access so expected
 // faults from SafeRead/SafeWrite are not reported.
 void SetGuardedAccess(bool active);
+// Marks the current thread's faults as its own to catch and report (the resource heap's start-up watch, fault_guard.h): the
+// first-chance log leaves them out, so they never use up its 40 lines and it calls nothing while a system DLL's page is held.
+// Returns what it was before.
+bool SetQuietFaults(bool quiet);
 
 }  // namespace rmre5
