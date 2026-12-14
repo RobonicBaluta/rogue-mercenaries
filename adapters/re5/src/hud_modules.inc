@@ -813,6 +813,7 @@ void DrawHudModules(const PanelReading& s, double now) {
     struct BossBar {
         float share = 0.0f;
         int phase = 1, phases = 1;
+        std::string title;  // a champion boss's (the New Enemies workshop, pq-titles): its title, affixes, a pause
     };
     std::optional<BossBar> bossBar;
     if (arenaMap && arenaMap->boss && g->boss.unit) {
@@ -824,16 +825,26 @@ void DrawHudModules(const PanelReading& s, double now) {
     } else if (s.champion && s.champion->max > 0) {  // online the host's reading, offline a route champion's
         bossBar = BossBar{static_cast<float>(std::clamp(static_cast<double>(s.champion->hp) / s.champion->max, 0.0, 1.0)),
                           std::max(1, static_cast<int>(s.champion->phase)), std::max(1, static_cast<int>(s.champion->phases))};
+        if (!s.online) {
+            if (const auto view = g->run->ChampionBoss(); view && view->boss) {
+                std::string title = Upper(Plain(view->title.empty() ? view->name : view->title));
+                for (const std::string& a : view->affixes) title += std::string("   ") + AffixTitle(a);
+                if (g->run->ChampionPaused(now)) title += "   INVULNERABLE";
+                bossBar->title = std::move(title);
+            }
+        }
     }
     if (bossBar) {
         {
             const int phases = bossBar->phases;
             const int phase = std::min(phases, bossBar->phase);
             const float share = bossBar->share;
+            const std::string& title = bossBar->title;
             DrawHudModule(c, L.boss, 1.0f, 1.0f, [&](const HudPen& p, ImVec2) {
                 const float w = L.boss.width;
                 const float pipsW = L.boss.phases && phases > 1 ? HudPen::W(p.body, 13.0f, "PHASE") + 6.0f + static_cast<float>(phases) * 15.0f : 0.0f;
-                const float width = std::max(w, pipsW);
+                const float titleW = title.empty() ? 0.0f : HudPen::W(p.value, 13.0f, title.c_str());
+                const float width = std::max({w, pipsW, titleW});
                 const float bx = (width - w) * 0.5f;
                 p.Fill(bx, 0.0f, bx + w, 4.0f, IM_COL32(255, 255, 255, 36), 2.0f);
                 p.Fill(bx, 0.0f, bx + w * share, 4.0f, kHudRed, 2.0f);
@@ -845,7 +856,12 @@ void DrawHudModules(const PanelReading& s, double now) {
                         x += 15.0f;
                     }
                 }
-                return ImVec2(width, pipsW > 0.0f ? 24.0f : 4.0f);
+                const float below = pipsW > 0.0f ? 24.0f : 4.0f;
+                if (!title.empty()) {
+                    p.Text(p.value, 13.0f, (width - titleW) * 0.5f, below + 4.0f, kHudRed, title.c_str(), 1.0f, false);
+                    return ImVec2(width, below + 20.0f);
+                }
+                return ImVec2(width, below);
             });
         }
     }

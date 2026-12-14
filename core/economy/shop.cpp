@@ -160,7 +160,7 @@ std::vector<ShopOffer> GenerateShopOffers(Rng& rng, const OfferContext& ctx,
     for (int i = 0; i < eco.shop.item_offers; ++i) {
         if (items.empty()) items.swap(shared);
         if (items.empty()) break;
-        const std::size_t pick = rng.Index(items.size());
+        const std::size_t pick = PickItem(rng, ctx, items);
         const EquipmentDef* e = items[pick];
         items.erase(items.begin() + static_cast<std::ptrdiff_t>(pick));
         ShopOffer o;

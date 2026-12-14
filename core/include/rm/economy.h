@@ -355,11 +355,54 @@ struct EconomyConfig {
             std::string unit_class;
             std::string name;
             int hp = 0;
+            /// > 0: this class's own multiplier in place of the section's hp_mult (the New Enemies workshop, 2026-12-12, q.balance
+            /// "scale": "The Big Man and Gatling start lower (x1.2, not x1.5), so an arena-2 champion stays a quick fight").
+            double hp_mult = 0.0;
+            /// A champion boss's title over its name ("THE BUTCHER"; quick pick pq-titles); empty: its name alone.
+            std::string title;
+            /// false: offline only (a new heavyweight, until it is seen on both PCs): online champion fights skip it.
+            bool online = true;
         };
         std::vector<Class> classes;  // in priority: a map's champion is the first its roster holds
         double hp_mult = 1.5;
+        [[nodiscard]] double HpMultOf(const Class& c) const { return c.hp_mult > 0.0 ? c.hp_mult : hp_mult; }
         std::vector<double> add_at;  // falling shares of its health (each once)
         int adds = 4;
+        /// Its adds by the arena's threat level (index level - 1; a level past the list keeps its last; empty: `adds`). The New
+        /// Enemies workshop, q.balance "scale": "Its adds come from the arena's threat".
+        std::vector<int> adds_by_level;
+        [[nodiscard]] int AddsAt(int level) const {
+            if (adds_by_level.empty() || level <= 0) return adds;
+            return adds_by_level[std::min(adds_by_level.size(), static_cast<std::size_t>(level)) - 1];
+        }
+        /// Its health follows the run (q.balance "scale": "x1.0 at arena 2, about x1.5 by arena 10"): 1 + growth_per_arena an
+        /// arena past growth_from_arena, at most growth_max. 0 growth_per_arena: the ladder's boss multiplier, as before.
+        int growth_from_arena = 2;
+        double growth_per_arena = 0.0;
+        double growth_max = 2.0;
+        [[nodiscard]] double Growth(int arena) const {
+            if (!(growth_per_arena > 0.0)) return 1.0;
+            return std::clamp(1.0 + growth_per_arena * std::max(0, arena - growth_from_arena), 1.0, std::max(1.0, growth_max));
+        }
+        /// A route champion's pay grows with its health (q.balance "scale": "its pay grows with its health"): its arena's
+        /// route_reward_mult times Growth.
+        bool pay_with_health = false;
+        /// The route champion as a champion boss (q.cboss "route", 2026-12-12): its title, `affixes` of the elites' affixes
+        /// (one from affix_arenas[0], two from affix_arenas[1]; an Ascension band can give more), the boss bar's phases (its adds
+        /// at add_at), enraged under enrage_at (enrage_speed times its motions), and after each chunk of its health
+        /// pause_seconds when it can't be hurt and stands still (the user's note: "give him also some invulnerability seconds
+        /// (in which he's inactive) after each chunk"). Its rewards are at least `floor`, its named-gun chance the story
+        /// boss's (pq-named). Offline route champions only.
+        struct Boss {
+            bool enabled = false;
+            std::vector<int> affix_arenas;      // the arena each next affix comes from (6, 10)
+            std::vector<std::string> affixes;   // drawn from (the elites' mini-boss affixes)
+            double enrage_at = 0.0;             // its health share under which it is enraged (0: never)
+            double enrage_speed = 1.0;
+            double pause_seconds = 0.0;
+            std::string floor = "epic";         // its reward offer's lowest best (a rarity id)
+            bool named_as_boss = true;
+        } boss;
         /// Offline route champions (the user, 2026-11-30, on the Content Roadmap: champion fights as a route choice, "some
         /// route forks offer a champion arena for better rewards"): from arena `route_from_arena` on, each fork layer that
         /// is no boss layer and does not follow one that held a champion has this chance of one champion node (a map with a
@@ -368,9 +411,10 @@ struct EconomyConfig {
         double route_chance = 0.0;
         int route_from_arena = 2;
         double route_reward_mult = 1.5;
-        /// The champion of a map; nullptr when its roster holds none of the classes.
-        [[nodiscard]] const Class* For(const MapDef& map) const {
+        /// The champion of a map; nullptr when its roster holds none of the classes (online: none of those with `online`).
+        [[nodiscard]] const Class* For(const MapDef& map, bool online_run = false) const {
             for (const Class& c : classes) {
+                if (online_run && !c.online) continue;
                 for (const MapEnemy& e : map.roster) {
                     if (e.unit_class == c.unit_class) return &c;
                 }
@@ -589,7 +633,147 @@ struct EconomyConfig {
         [[nodiscard]] int Levels() const {
             return enabled ? std::min(levels, static_cast<int>(debuffs.size())) : 0;
         }
+        /// Bands on top of the debuffs (the New Enemies workshop, 2026-12-12, q.bands "bands": "each band of five changes the
+        /// creatures"). From from_level on (each band adds to the ones below): elites may roll on these specials (b-elites, "A
+        /// Licker beta, an Adjule or a Bui Kichwa can roll as the elite"), these specials come this many at a time (b-lickers,
+        /// "two or three at a time"), this plaga form is among every arena's from threat 2 ("common Kipepeo"), a champion boss
+        /// has at least this many affixes, the mods folder's heavyweights join (b-mods-late, the user's yes: "only from
+        /// Ascension 6"), and every arena gets one of these heavyweights as a special (b-heavies, A11-15). `text`: the select
+        /// tile's line (pq-tile).
+        struct Band {
+            int from_level = 0;
+            std::string text;
+            StringSet bow_elites;
+            StringMap<int> packs;
+            int common_plaga = 0;
+            int champion_affixes = 0;
+            bool mod_heavyweights = false;
+            std::vector<std::string> heavy_specials;
+        };
+        std::vector<Band> bands;  // rising from_level
     } ascension;
+
+    /// Plagas by threat (the New Enemies workshop, 2026-12-12, q.plagas "threat": "Any map's Majini can burst. More heads burst
+    /// as the threat rises (1 in 7 at threat 1, 1 in 3 at 3 and 4), and the dangerous forms wait: Duvalia from threat 2, Kipepeo
+    /// and Bui Kichwa from 3"). Each arena of a run is planned its forms (rm::PlanPlagas): the first form (Cephalo) and up to
+    /// extra_forms of the others its threat level lets in (each loads with the stage, so a few, not all); a Majini of
+    /// `carriers` the director spawns there carries one of them by chance_by_level, none otherwise (its descriptor's
+    /// mPlagaType; the map's own profiles' plaga is replaced). Offline runs only (the partner's PC would not load the forms).
+    struct Plagas {
+        bool enabled = false;
+        StringSet carriers;
+        std::vector<double> chance_by_level;  // index level - 1; past the list its last
+        struct Form {
+            int type = 0;            // mPlagaType: 1 Cephalo, 2 Duvalia, 4 Kipepeo, 8 Bui Kichwa
+            std::string unit_class;  // its class (uEm0d ...), loaded with the stage
+            std::string name;
+            int from_level = 1;
+        };
+        std::vector<Form> forms;  // the first is every arena's
+        int extra_forms = 2;
+        [[nodiscard]] double ChanceAt(int level) const {
+            if (chance_by_level.empty()) return 0.0;
+            const std::size_t i = std::min(chance_by_level.size(), static_cast<std::size_t>(std::max(1, level))) - 1;
+            return chance_by_level[i];
+        }
+        [[nodiscard]] const Form* FindType(int type) const {
+            for (const Form& f : forms)
+                if (f.type == type) return &f;
+            return nullptr;
+        }
+    } plagas;
+
+    /// Enemy variants (q.variants "named": "A Majini made different by what it carries and one rule"; q.often "growing": "One
+    /// kind an arena at threat 1 and 2, two kinds at 3 and 4. About 1 enemy in 8 is a variant"). Each arena from from_arena on
+    /// is planned kinds_by_level kinds (rm::PlanVariants) among those its threat level lets in and its roster can wear; a
+    /// regular enemy of a kind's classes is one by `chance` (no elite, no special). A kind's fields go into its descriptor (the
+    /// shield, the dynamite), and the adapter plays its rule: hp_mult times its health, scale times its size, speed times its
+    /// motions, vampiric_heal times a hit's damage back, a death blast when blast. Offline runs only.
+    struct Variants {
+        bool enabled = false;
+        int from_arena = 2;
+        double chance = 0.125;
+        std::vector<int> kinds_by_level;  // index level - 1; past the list its last
+        struct Kind {
+            std::string id;
+            std::string name;  // "Bomber"
+            std::string text;  // ARENA INTEL's line
+            StringSet classes;
+            int from_level = 1;
+            SpawnFields fields;
+            double hp_mult = 1.0;
+            double scale = 1.0;
+            double speed = 1.0;
+            double vampiric_heal = 0.0;
+            bool blast = false;
+        };
+        std::vector<Kind> kinds;
+        [[nodiscard]] int KindsAt(int level) const {
+            if (kinds_by_level.empty()) return 0;
+            return kinds_by_level[std::min(kinds_by_level.size(), static_cast<std::size_t>(std::max(1, level))) - 1];
+        }
+        [[nodiscard]] const Kind* Find(std::string_view id) const {
+            for (const Kind& k : kinds)
+                if (k.id == id) return &k;
+            return nullptr;
+        }
+    } variants;
+
+    /// Enemies from the mods folder (q.modjoin "own", 2026-12-12: "NEMESIS is a new heavyweight: a champion, a break-in and a
+    /// champion boss, with his stats. His look is only in the arena where he plays"). Each wears one of `bases` (its mod's
+    /// archives stand in for the game's in that arena alone) with its own health, speed and rules: `affixes` (elite affixes it
+    /// always has, regen_* its own regeneration), `rule` ("mutate_half": speed_after times faster from half its health;
+    /// "call_two": two Majini come when it shouts), and its banner names its maker (pq-credit). `heavy`: a heavyweight (a
+    /// break-in, a champion boss, a band's special); otherwise a variant of its base (every one of that class in its arena
+    /// wears it, hp_mult times its health). Joins runs from Ascension `from_ascension` (b-mods-late, the user's yes).
+    struct EnemyMod {
+        std::string id;
+        std::string name;    // "Nemesis"
+        std::vector<std::string> bases;  // the classes it can wear ("uEm23")
+        bool heavy = true;
+        int hp = 0;            // a heavyweight's health (a champion's before the run's growth; a break-in's as it is)
+        double hp_mult = 1.0;  // a variant: its base's health times this
+        double speed = 1.0;    // its motions this times the game's
+        std::vector<std::string> affixes;
+        double regen_per_second = 0.0;  // > 0: its regenerating's own numbers (else the elites')
+        double regen_after = 0.0;
+        std::string rule;
+        double speed_after = 1.0;  // mutate_half's
+        std::string title;   // a champion boss's title
+        std::string line;    // its break-in line ("S.T.A.R.S...")
+        std::string text;    // ARENA INTEL's line the first time
+        int from_ascension = 0;
+        double chance = 0.5;  // an eligible arena's chance of it (a break-in of its base, a champion of its base, a variant)
+        // Its mod: where to get it (mods\Enemies\<drop_folder>: every .arc there dresses its bases where it plays; `files`, if
+        // listed: the archives that must be there for it to count as found).
+        std::string mod_name, author, url, download, drop_folder;
+        std::vector<std::string> files;
+        [[nodiscard]] bool Wears(std::string_view unit_class) const {
+            return std::find(bases.begin(), bases.end(), unit_class) != bases.end();
+        }
+    };
+    std::vector<EnemyMod> enemy_mods;
+    [[nodiscard]] const EnemyMod* FindEnemyMod(std::string_view id) const {
+        for (const EnemyMod& m : enemy_mods)
+            if (m.id == id) return &m;
+        return nullptr;
+    }
+
+    /// The first time a player meets a kind (pq-new: "the box says NEW and how it fights in one line"): its key (an enemy class,
+    /// "variant:<id>", "mod:<id>") to its name and line.
+    struct EnemyNote {
+        std::string name;
+        std::string text;
+    };
+    StringMap<EnemyNote> enemy_notes;
+
+    /// More flash grenades where plagas are common (pq-flash): from threat level from_level the shop's and chests' flash grenade
+    /// (item `item`) is weight_mult times as likely.
+    struct FlashGrenades {
+        std::string item;
+        int from_level = 0;
+        double weight_mult = 1.0;
+    } flash_grenades;
 };
 
 /// Grades an arena: time points (2/1/0 vs par) + damage points (2 no damage, 1 low, 0).

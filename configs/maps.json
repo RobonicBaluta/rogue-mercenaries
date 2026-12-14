@@ -83,6 +83,34 @@
           ]
         },
         {
+          "class": "uEm1d",
+          "weight": 20,
+          "look": true,
+          "offline": true,
+          "profiles": [
+            {"weight": 2, "fields": {"arm": 459122, "search_circle": 500.0}},
+            {"weight": 2, "fields": {"arm": 459089, "attribute": 128, "search_circle": 500.0}},
+            {"weight": 2, "fields": {"arm": 459093, "attribute": 32896, "search_circle": 500.0}},
+            {"weight": 2, "fields": {"arm": 459097, "attribute": 32768, "plaga": 1}},
+            {"weight": 2, "fields": {"arm": 459097}},
+            {"weight": 2, "fields": {"arm": 459093, "attribute": 128}},
+            {"weight": 2, "fields": {"arm": 459089, "attribute": 128}},
+            {"weight": 2, "fields": {"arm": 459008, "armed": 0, "attribute": 128}},
+            {"weight": 1, "fields": {"arm": 459098, "plaga": 1}},
+            {"weight": 1, "fields": {"arm": 459123, "attribute": 32896, "plaga": 1}},
+            {"weight": 1, "fields": {"arm": 459088, "plaga": 1}},
+            {"weight": 1, "fields": {"arm": 459116, "attribute": 32896, "plaga": 1}},
+            {"weight": 1, "fields": {"arm": 459116, "attribute": 128}},
+            {"weight": 1, "fields": {"arm": 459123}},
+            {"weight": 1, "fields": {"arm": 459097, "arm_set_joint": 1, "attribute": 32768, "lefty": 1}},
+            {"weight": 1, "fields": {"arm": 459122, "attribute": 128}},
+            {"weight": 1, "fields": {"arm": 459089, "attribute": 128, "plaga": 1}},
+            {"weight": 1, "fields": {"arm": 459097, "plaga": 1}},
+            {"weight": 1, "fields": {"arm": 459097, "attribute": 128}},
+            {"weight": 1, "fields": {"arm": 459122}}
+          ]
+        },
+        {
           "class": "uEm20",
           "weight": 4,
           "special": true
@@ -736,6 +764,20 @@
           ]
         },
         {
+          "class": "uEm1e",
+          "weight": 8,
+          "look": true,
+          "offline": true,
+          "profiles": [
+            {"weight": 2, "fields": {"arm": 459093, "attribute": 128}},
+            {"weight": 2, "fields": {"arm": 459122, "arm_set_joint": 1, "lefty": 1, "plaga": 1}},
+            {"weight": 1, "fields": {"arm": 459098, "attribute": 128, "plaga": 1}},
+            {"weight": 1, "fields": {"arm": 459093, "attribute": 128, "plaga": 1}},
+            {"weight": 1, "fields": {"arm": 459097, "arm_set_joint": 1, "attribute": 128, "lefty": 1}},
+            {"weight": 1, "fields": {"arm": 459098, "arm_set_joint": 1, "attribute": 128, "lefty": 1, "plaga": 1}}
+          ]
+        },
+        {
           "class": "uEm20",
           "weight": 4,
           "special": true
@@ -818,6 +860,20 @@
         {
           "class": "uEm11",
           "weight": 32,
+          "profiles": [
+            {"weight": 2, "fields": {"arm": 459093, "attribute": 128}},
+            {"weight": 2, "fields": {"arm": 459122, "arm_set_joint": 1, "lefty": 1, "plaga": 1}},
+            {"weight": 1, "fields": {"arm": 459098, "attribute": 128, "plaga": 1}},
+            {"weight": 1, "fields": {"arm": 459093, "attribute": 128, "plaga": 1}},
+            {"weight": 1, "fields": {"arm": 459097, "arm_set_joint": 1, "attribute": 128, "lefty": 1}},
+            {"weight": 1, "fields": {"arm": 459098, "arm_set_joint": 1, "attribute": 128, "lefty": 1, "plaga": 1}}
+          ]
+        },
+        {
+          "class": "uEm1e",
+          "weight": 8,
+          "look": true,
+          "offline": true,
           "profiles": [
             {"weight": 2, "fields": {"arm": 459093, "attribute": 128}},
             {"weight": 2, "fields": {"arm": 459122, "arm_set_joint": 1, "lefty": 1, "plaga": 1}},
@@ -945,6 +1001,34 @@
           ]
         },
         {
+          "class": "uEm1d",
+          "weight": 20,
+          "look": true,
+          "offline": true,
+          "profiles": [
+            {"weight": 2, "fields": {"arm": 459122, "search_circle": 500.0}},
+            {"weight": 2, "fields": {"arm": 459089, "attribute": 128, "search_circle": 500.0}},
+            {"weight": 2, "fields": {"arm": 459093, "attribute": 32896, "search_circle": 500.0}},
+            {"weight": 2, "fields": {"arm": 459097, "attribute": 32768, "plaga": 1}},
+            {"weight": 2, "fields": {"arm": 459097}},
+            {"weight": 2, "fields": {"arm": 459093, "attribute": 128}},
+            {"weight": 2, "fields": {"arm": 459089, "attribute": 128}},
+            {"weight": 2, "fields": {"arm": 459008, "armed": 0, "attribute": 128}},
+            {"weight": 1, "fields": {"arm": 459098, "plaga": 1}},
+            {"weight": 1, "fields": {"arm": 459123, "attribute": 32896, "plaga": 1}},
+            {"weight": 1, "fields": {"arm": 459088, "plaga": 1}},
+            {"weight": 1, "fields": {"arm": 459116, "attribute": 32896, "plaga": 1}},
+            {"weight": 1, "fields": {"arm": 459116, "attribute": 128}},
+            {"weight": 1, "fields": {"arm": 459123}},
+            {"weight": 1, "fields": {"arm": 459097, "arm_set_joint": 1, "attribute": 32768, "lefty": 1}},
+            {"weight": 1, "fields": {"arm": 459122, "attribute": 128}},
+            {"weight": 1, "fields": {"arm": 459089, "attribute": 128, "plaga": 1}},
+            {"weight": 1, "fields": {"arm": 459097, "plaga": 1}},
+            {"weight": 1, "fields": {"arm": 459097, "attribute": 128}},
+            {"weight": 1, "fields": {"arm": 459122}}
+          ]
+        },
+        {
           "class": "uEm20",
           "weight": 4,
           "special": true
@@ -1055,6 +1139,20 @@
         {
           "class": "uEm11",
           "weight": 32,
+          "profiles": [
+            {"weight": 2, "fields": {"arm": 459093, "attribute": 128}},
+            {"weight": 2, "fields": {"arm": 459122, "arm_set_joint": 1, "lefty": 1, "plaga": 1}},
+            {"weight": 1, "fields": {"arm": 459098, "attribute": 128, "plaga": 1}},
+            {"weight": 1, "fields": {"arm": 459093, "attribute": 128, "plaga": 1}},
+            {"weight": 1, "fields": {"arm": 459097, "arm_set_joint": 1, "attribute": 128, "lefty": 1}},
+            {"weight": 1, "fields": {"arm": 459098, "arm_set_joint": 1, "attribute": 128, "lefty": 1, "plaga": 1}}
+          ]
+        },
+        {
+          "class": "uEm1e",
+          "weight": 8,
+          "look": true,
+          "offline": true,
           "profiles": [
             {"weight": 2, "fields": {"arm": 459093, "attribute": 128}},
             {"weight": 2, "fields": {"arm": 459122, "arm_set_joint": 1, "lefty": 1, "plaga": 1}},
@@ -1723,6 +1821,34 @@
             {"weight": 1, "fields": {"arm": 459093, "attribute": 128, "plaga": 1}},
             {"weight": 1, "fields": {"arm": 459097, "arm_set_joint": 1, "attribute": 128, "lefty": 1}},
             {"weight": 1, "fields": {"arm": 459098, "arm_set_joint": 1, "attribute": 128, "lefty": 1, "plaga": 1}}
+          ]
+        },
+        {
+          "class": "uEm1d",
+          "weight": 20,
+          "look": true,
+          "offline": true,
+          "profiles": [
+            {"weight": 2, "fields": {"arm": 459122, "search_circle": 500.0}},
+            {"weight": 2, "fields": {"arm": 459089, "attribute": 128, "search_circle": 500.0}},
+            {"weight": 2, "fields": {"arm": 459093, "attribute": 32896, "search_circle": 500.0}},
+            {"weight": 2, "fields": {"arm": 459097, "attribute": 32768, "plaga": 1}},
+            {"weight": 2, "fields": {"arm": 459097}},
+            {"weight": 2, "fields": {"arm": 459093, "attribute": 128}},
+            {"weight": 2, "fields": {"arm": 459089, "attribute": 128}},
+            {"weight": 2, "fields": {"arm": 459008, "armed": 0, "attribute": 128}},
+            {"weight": 1, "fields": {"arm": 459098, "plaga": 1}},
+            {"weight": 1, "fields": {"arm": 459123, "attribute": 32896, "plaga": 1}},
+            {"weight": 1, "fields": {"arm": 459088, "plaga": 1}},
+            {"weight": 1, "fields": {"arm": 459116, "attribute": 32896, "plaga": 1}},
+            {"weight": 1, "fields": {"arm": 459116, "attribute": 128}},
+            {"weight": 1, "fields": {"arm": 459123}},
+            {"weight": 1, "fields": {"arm": 459097, "arm_set_joint": 1, "attribute": 32768, "lefty": 1}},
+            {"weight": 1, "fields": {"arm": 459122, "attribute": 128}},
+            {"weight": 1, "fields": {"arm": 459089, "attribute": 128, "plaga": 1}},
+            {"weight": 1, "fields": {"arm": 459097, "plaga": 1}},
+            {"weight": 1, "fields": {"arm": 459097, "attribute": 128}},
+            {"weight": 1, "fields": {"arm": 459122}}
           ]
         },
         {
@@ -4483,6 +4609,13 @@
           "class": "uEm20",
           "weight": 1,
           "special": true
+        },
+        {
+          "class": "uEm27",
+          "weight": 1,
+          "special": true,
+          "ground": true,
+          "offline": true
         }
       ]
     },
@@ -5913,6 +6046,20 @@
           ]
         },
         {
+          "class": "uEm1e",
+          "weight": 8,
+          "look": true,
+          "offline": true,
+          "profiles": [
+            {"weight": 2, "fields": {"arm": 459093, "attribute": 128}},
+            {"weight": 2, "fields": {"arm": 459122, "arm_set_joint": 1, "lefty": 1, "plaga": 1}},
+            {"weight": 1, "fields": {"arm": 459098, "attribute": 128, "plaga": 1}},
+            {"weight": 1, "fields": {"arm": 459093, "attribute": 128, "plaga": 1}},
+            {"weight": 1, "fields": {"arm": 459097, "arm_set_joint": 1, "attribute": 128, "lefty": 1}},
+            {"weight": 1, "fields": {"arm": 459098, "arm_set_joint": 1, "attribute": 128, "lefty": 1, "plaga": 1}}
+          ]
+        },
+        {
           "class": "uEm20",
           "weight": 4,
           "special": true
@@ -6252,6 +6399,34 @@
             {"weight": 1, "fields": {"arm": 459093, "attribute": 128, "plaga": 1}},
             {"weight": 1, "fields": {"arm": 459097, "arm_set_joint": 1, "attribute": 128, "lefty": 1}},
             {"weight": 1, "fields": {"arm": 459098, "arm_set_joint": 1, "attribute": 128, "lefty": 1, "plaga": 1}}
+          ]
+        },
+        {
+          "class": "uEm1d",
+          "weight": 20,
+          "look": true,
+          "offline": true,
+          "profiles": [
+            {"weight": 2, "fields": {"arm": 459122, "search_circle": 500.0}},
+            {"weight": 2, "fields": {"arm": 459089, "attribute": 128, "search_circle": 500.0}},
+            {"weight": 2, "fields": {"arm": 459093, "attribute": 32896, "search_circle": 500.0}},
+            {"weight": 2, "fields": {"arm": 459097, "attribute": 32768, "plaga": 1}},
+            {"weight": 2, "fields": {"arm": 459097}},
+            {"weight": 2, "fields": {"arm": 459093, "attribute": 128}},
+            {"weight": 2, "fields": {"arm": 459089, "attribute": 128}},
+            {"weight": 2, "fields": {"arm": 459008, "armed": 0, "attribute": 128}},
+            {"weight": 1, "fields": {"arm": 459098, "plaga": 1}},
+            {"weight": 1, "fields": {"arm": 459123, "attribute": 32896, "plaga": 1}},
+            {"weight": 1, "fields": {"arm": 459088, "plaga": 1}},
+            {"weight": 1, "fields": {"arm": 459116, "attribute": 32896, "plaga": 1}},
+            {"weight": 1, "fields": {"arm": 459116, "attribute": 128}},
+            {"weight": 1, "fields": {"arm": 459123}},
+            {"weight": 1, "fields": {"arm": 459097, "arm_set_joint": 1, "attribute": 32768, "lefty": 1}},
+            {"weight": 1, "fields": {"arm": 459122, "attribute": 128}},
+            {"weight": 1, "fields": {"arm": 459089, "attribute": 128, "plaga": 1}},
+            {"weight": 1, "fields": {"arm": 459097, "plaga": 1}},
+            {"weight": 1, "fields": {"arm": 459097, "attribute": 128}},
+            {"weight": 1, "fields": {"arm": 459122}}
           ]
         },
         {

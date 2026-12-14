@@ -81,7 +81,18 @@ struct OfferContext {
     bool beside = false;
     /// A reward offer's choices in place of EconomyConfig::Rewards::choices (Ascension's Slim pickings; 0: the config's).
     int choices = 0;
+    /// A reward offer's (rank_marks >= 0) own floor over the rank's (a champion boss's epic, EconomyConfig::Champions::Boss):
+    /// its best gun, perk or Naira at least this.
+    Rarity floor = Rarity::Common;
+    /// An item the shop and the chests draw more often (EconomyConfig::FlashGrenades, pq-flash: flash grenades from threat 3,
+    /// "since a flash kills an exposed plaga outright"): its loadouts.json id and its weight against the others' 1. Empty: none.
+    std::string favoured_item;
+    double favoured_weight = 1.0;
 };
+
+/// One of `items` for the shop or a chest: uniform, or by weight when ctx.favoured_item is among them (PickItem's draw is
+/// then the rng's WeightedIndex). `items` must not be empty.
+std::size_t PickItem(Rng& rng, const OfferContext& ctx, const std::vector<const EquipmentDef*>& items);
 
 /// The run holds a gun of `base_id` that counts against offering another of it: any of that base, or with ctx.beside only a
 /// plain one (no unique).

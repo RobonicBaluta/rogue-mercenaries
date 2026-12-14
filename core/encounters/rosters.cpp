@@ -37,7 +37,7 @@ std::string GuestHomes(const Content& content, const std::vector<std::string>& g
     return out;
 }
 
-void PlanRunRosters(const Content& content, Rng& rng, RunMap& map) {
+void PlanRunRosters(const Content& content, Rng& rng, RunMap& map, bool online) {
     const EconomyConfig& eco = content.economy();
     const EconomyConfig::RunRosters& cfg = eco.run_rosters;
     if (!cfg.enabled) return;
@@ -45,7 +45,7 @@ void PlanRunRosters(const Content& content, Rng& rng, RunMap& map) {
     // Every guest that can travel, by class (the map is sorted, so the plan is the same for a seed).
     StringMap<MapEnemy> pool;
     for (const auto& [unit_class, home] : cfg.guests) {
-        if (std::optional<MapEnemy> e = GuestEntry(content, unit_class)) pool.emplace(unit_class, std::move(*e));
+        if (std::optional<MapEnemy> e = GuestEntry(content, unit_class); e && !(online && e->offline)) pool.emplace(unit_class, std::move(*e));
     }
     // What a path into each node has fielded: the classes of every arena on the way, its own
     // included. A node reached from two nodes counts, per class, the paths that fielded it.
@@ -71,16 +71,19 @@ void PlanRunRosters(const Content& content, Rng& rng, RunMap& map) {
             const MapDef* m = content.FindMapByStage(node.map_key);
             if (m == nullptr || m->boss) continue;
             StringSet classes;
+            int looks = 0;  // another look of its own Majini (MapEnemy::look): outside the class cap
             for (const MapEnemy& e : m->roster) {
+                if (online && e.offline) continue;
                 classes.insert(e.unit_class);
                 path.insert(e.unit_class);
+                looks += e.look ? 1 : 0;
             }
             const int arena = static_cast<int>(d) + 1;
             if (arena < cfg.from_arena) continue;
             const RouteDef* route = content.FindRoute(node.route_id);
             const int level = threat.Level(arena, route != nullptr ? route->difficulty_tier : 1);  // 0: threat off
             const bool specials_join = level <= 0 || level >= threat.specials_from_level;
-            int room = cfg.MaxClasses(level) - static_cast<int>(classes.size());
+            int room = cfg.MaxClasses(level) - (static_cast<int>(classes.size()) - looks);
             // The ones that come to every arena from their level (the dogs), first.
             if (level > 0) {
                 for (const auto& [unit_class, from] : cfg.always_from_level) {

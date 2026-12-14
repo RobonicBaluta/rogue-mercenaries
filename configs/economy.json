@@ -317,7 +317,10 @@
       "uEm34": 3,
       "uEm22": 4,
       "uEm23": 4,
-      "uEm30": 2
+      "uEm30": 2,
+      "uEm27": 4,
+      "uEm1d": 1,
+      "uEm1e": 1
     },
     "class_weight_by_level": {
       "uEm30": [
@@ -332,11 +335,12 @@
     }
   },
   "enemy_health": {
-    "_comment": "An enemy class's health when the director spawns it: the game's own Mercenaries set data (mLife in stage\\s40N\\soft\\merce_s40N_emNN, read with scripts/xfs_setinfo.py, 2026-11-23). The Majini variants the director places as Majini (cSetInfoEm10) otherwise come with a Majini's 1000: the fat Majini of the Mines and the Prison (uEm13) and the tribal big Majini of the Village and the Ruins (uEm24) 4000, the Gatling Majini (uEm23) 4000 and 6000 (5000 here), the megaphone Majini (uEm21) 1400. A class not listed keeps its own. The dogs (uEm30, Adjule; in no Mercenaries stage) 800, the most of their campaign placements (s104: 700 and 800). The Reaper (uEm34) 1500, the Mines' (s401: 16 of its 22, the rest 1000); left to its own it came with 10000 (a tester's run, 2026-12-04).",
+    "_comment": "An enemy class's health when the director spawns it: the game's own Mercenaries set data (mLife in stage\\s40N\\soft\\merce_s40N_emNN, read with scripts/xfs_setinfo.py, 2026-11-23). The Majini variants the director places as Majini (cSetInfoEm10) otherwise come with a Majini's 1000: the fat Majini of the Mines and the Prison (uEm13) and the tribal big Majini of the Village and the Ruins (uEm24) 4000, the Gatling Majini (uEm23) 4000 and 6000 (5000 here), the megaphone Majini (uEm21) 1400. A class not listed keeps its own. The dogs (uEm30, Adjule; in no Mercenaries stage) 800, the most of their campaign placements (s104: 700 and 800). The Reaper (uEm34) 1500, the Mines' (s401: 16 of its 22, the rest 1000); left to its own it came with 10000 (a tester's run, 2026-12-04). Lost in Nightmares' Executioner (uEm27) 7000: the Spencer Mansion set data's 14000, halved like uEm26's (the New Enemies workshop, 2026-12-12).",
     "uEm13": 4000,
     "uEm21": 1400,
     "uEm23": 5000,
     "uEm24": 4000,
+    "uEm27": 7000,
     "uEm30": 800,
     "uEm34": 1500
   },
@@ -345,19 +349,36 @@
     "uEm30": 0.6
   },
   "champions": {
-    "_comment": "Online runs' champion fights (2026-11-29, the user's pick on the Online Co-op Decisions page: real bosses online once they are seen on both machines, champion fights until then). Where an offline run fights a boss (arenas 4, 8 and 12; endless every 4), an online run fights its arena's own heavyweight alone: the first class of this list its map holds (Public Assembly the Executioner, The Mines the Big Man, Missile Area the Gatling, Ship Deck the Chainsaw, Prison the hooded Executioner), its hp times hp_mult, the ladder's boss multiplier and co-op's. As its health falls past each share of add_at it calls in adds of the map's regular enemies. hp is the game's own Mercenaries health for the class where the set data has one (uEm26's 20000 halved). Only with adapter.json online_more_enemies, until the heavyweights are seen on both machines. Offline (the user's pick on the Content Roadmap, 2026-11-30: \"as a route choice\", \"some route forks offer a champion arena for better rewards\"): from arena route_from_arena on, each fork layer that is no boss layer and does not follow one that held a champion has route_chance of one champion node (a map whose roster holds one of these classes); its supplies and rewards are route_reward_mult times, and NEXT ROUTE names it.",
+    "_comment": "Online runs' champion fights (2026-11-29, the user's pick on the Online Co-op Decisions page: real bosses online once they are seen on both machines, champion fights until then). Where an offline run fights a boss (arenas 4, 8 and 12; endless every 4), an online run fights its arena's own heavyweight alone: the first class of this list its map holds (Public Assembly the Executioner, The Mines the Big Man, Missile Area the Gatling, Ship Deck the Chainsaw, Prison the hooded Executioner), its hp times hp_mult, the ladder's boss multiplier and co-op's. As its health falls past each share of add_at it calls in adds of the map's regular enemies. hp is the game's own Mercenaries health for the class where the set data has one (uEm26's 20000 halved). Only with adapter.json online_more_enemies, until the heavyweights are seen on both machines. Offline (the user's pick on the Content Roadmap, 2026-11-30: \"as a route choice\", \"some route forks offer a champion arena for better rewards\"): from arena route_from_arena on, each fork layer that is no boss layer and does not follow one that held a champion has route_chance of one champion node (a map whose roster holds one of these classes); its supplies and rewards are route_reward_mult times, and NEXT ROUTE names it. The New Enemies workshop (2026-12-12). q.balance \"scale\": a champion's health grows with the run (growth_per_arena an arena past growth_from_arena, at most growth_max: x1.0 at arena 2, x1.5 by arena 10) and with Ascension's Thick hides; the Big Man and the Gatling start lower (their own hp_mult 1.2, not 1.5); its adds by the arena's threat (adds_by_level, level 1 first); its pay grows with its health (pay_with_health). q.cboss \"route\": the route champion is a champion boss (boss): its title over its name, one of affixes from arena affix_arenas[0] and two from affix_arenas[1] (an Ascension band can give more), the boss bar's phases (adds at add_at), enraged under enrage_at (enrage_speed times its motions), pause_seconds when it can't be hurt and stands still after each chunk of its health (the user's note: \"give him also some invulnerability seconds (in which he's inactive) after each chunk\"); its reward at least floor, its named-gun chance the story boss's (named_as_boss). online false: an offline-only class (online champion fights skip it until it is seen on both PCs).",
     "hp_mult": 1.5,
     "add_at": [0.66, 0.33],
     "adds": 4,
     "route_chance": 0.3,
     "route_from_arena": 2,
     "route_reward_mult": 1.5,
+    "adds_by_level": [2, 3, 4, 5],
+    "growth_from_arena": 2,
+    "growth_per_arena": 0.0625,
+    "growth_max": 2.0,
+    "pay_with_health": true,
+    "boss": {
+      "enabled": true,
+      "affix_arenas": [6, 10],
+      "affixes": ["armored", "swift", "regenerating", "vampiric", "volatile"],
+      "enrage_at": 0.33,
+      "enrage_speed": 1.35,
+      "pause_seconds": 4,
+      "floor": "epic",
+      "named_as_boss": true
+    },
     "classes": [
-      {"class": "uEm26", "name": "Hooded Executioner", "hp": 10000},
-      {"class": "uEm22", "name": "Chainsaw Majini", "hp": 7000},
-      {"class": "uEm20", "name": "Executioner Majini", "hp": 8000},
-      {"class": "uEm23", "name": "Gatling Majini", "hp": 5000},
-      {"class": "uEm13", "name": "Big Man Majini", "hp": 4000}
+      {"class": "uEm26", "name": "Hooded Executioner", "hp": 10000, "title": "THE WARDEN"},
+      {"class": "uEm22", "name": "Chainsaw Majini", "hp": 7000, "title": "THE WOODSMAN"},
+      {"class": "uEm20", "name": "Executioner Majini", "hp": 8000, "title": "THE BUTCHER"},
+      {"class": "uEm23", "name": "Gatling Majini", "hp": 5000, "hp_mult": 1.2, "title": "THE GUNNER"},
+      {"class": "uEm13", "name": "Big Man Majini", "hp": 4000, "hp_mult": 1.2, "title": "THE BRUTE"},
+      {"class": "uEm27", "name": "Nightmare Executioner", "hp": 7000, "title": "THE HANGMAN", "online": false},
+      {"class": "uEm24", "name": "Giant Majini", "hp": 4000, "hp_mult": 1.2, "title": "THE GIANT", "online": false}
     ]
   },
   "break_ins": {
@@ -368,8 +389,10 @@
     "chance": 0.35,
     "at": 0.5,
     "hp_mult": 1.0,
-    "classes": ["uEm22", "uEm20", "uEm26", "uEm23", "uEm13"],
+    "classes": ["uEm22", "uEm20", "uEm26", "uEm23", "uEm13", "uEm27", "uEm24"],
     "warnings": {
+      "uEm27": "You hear chains dragging.",
+      "uEm24": "Something big is pushing through the trees.",
       "uEm20": "The Executioner is coming.",
       "uEm26": "A hooded executioner is on your trail.",
       "uEm22": "You hear a chainsaw in the distance.",
@@ -378,6 +401,71 @@
     },
     "warning": "You sense a hidden being.",
     "boss_elite": true
+  },
+  "plagas": {
+    "_comment": "Plagas by threat (the New Enemies workshop, 2026-12-12, q.plagas \"threat\"; g-kipepeo, g-duvalia, g-bui yes). A carrier (a Majini the director spawns) carries a plaga by its arena's chance (chance_by_level, threat level 1 first: the page's \"1 in 7 at threat 1, 1 in 3 at 3 and 4\"; in place of its map's own share) and bursts it when its head goes. Each arena that is no boss arena is planned its forms with the run (rm::PlanPlagas, the stage loads only those): the first form always, and up to extra_forms of the others at or under its level (an Ascension band's common form first, from level 2). type is the game's mPlagaType (descriptor +0xFC): 1 Cephalo, 2 Duvalia, 4 Kipepeo, 8 Bui Kichwa; class its archive. Offline runs only, until it is seen online.",
+    "enabled": true,
+    "carriers": ["uEm10", "uEm11", "uEm12", "uEm1d", "uEm1e"],
+    "chance_by_level": [0.14, 0.22, 0.33, 0.33],
+    "extra_forms": 2,
+    "forms": [
+      {"type": 1, "class": "uEm0d", "name": "Cephalo", "from_level": 1},
+      {"type": 2, "class": "uEm0e", "name": "Duvalia", "from_level": 2},
+      {"type": 4, "class": "uEm0c", "name": "Kipepeo", "from_level": 3},
+      {"type": 8, "class": "uEm0b", "name": "Bui Kichwa", "from_level": 3}
+    ]
+  },
+  "variants": {
+    "_comment": "Enemy variants (q.variants \"named\", q.often \"growing\"): same model, a different fight, named in the ARENA INTEL box. From arena from_arena on, each arena that is no boss or champion fight is planned kinds_by_level kinds (threat level 1 first) among those at or under its level whose classes it fields (rm::PlanVariants); an enemy of those classes the director spawns is one of them by chance (about 1 in 8). fields: its descriptor's (arm: the weapon id, loaded with the stage); hp_mult, scale, speed (its motions), vampiric_heal (its hits heal it this times the damage), blast (its death blows up, the elites' volatile blast, lighter). No tint and no key: a variant is no elite. Offline runs only.",
+    "enabled": true,
+    "from_arena": 2,
+    "chance": 0.125,
+    "kinds_by_level": [1, 1, 2, 2],
+    "kinds": [
+      {"id": "shield", "name": "Shield Majini", "text": "Carries a shield: shoot its legs or get behind it.", "classes": ["uEm12"], "from_level": 1, "fields": {"arm": 459104}},
+      {"id": "bomber", "name": "Bomber", "text": "Throws dynamite, and blows up when it dies. Keep your distance.", "classes": ["uEm10", "uEm11", "uEm12", "uEm1d", "uEm1e"], "from_level": 3, "fields": {"arm": 459092}, "blast": true},
+      {"id": "brute", "name": "Brute", "text": "Bigger, twice the health, a little slower.", "classes": ["uEm10", "uEm11", "uEm12", "uEm14", "uEm1d", "uEm1e"], "from_level": 2, "hp_mult": 2.0, "scale": 1.3, "speed": 0.8},
+      {"id": "runner", "name": "Runner", "text": "Fast on its feet: it closes the gap before you reload.", "classes": ["uEm10", "uEm11", "uEm12", "uEm14", "uEm1d", "uEm1e"], "from_level": 1, "speed": 1.35},
+      {"id": "leech", "name": "Leech", "text": "Its hits heal it. Don't let it reach you.", "classes": ["uEm10", "uEm11", "uEm12", "uEm14", "uEm1d", "uEm1e"], "from_level": 2, "vampiric_heal": 1.0}
+    ]
+  },
+  "enemy_mods": [
+    {"_comment": "Enemies from the mods folder (q.modjoin \"own\", pick list B; 2026-12-12): each one an enemy of its own, with our stats, its look only in the arena where it plays. Download it into mods\\Enemies\\<drop_folder> (MOD SETTINGS lists those found); every .arc in its folder dresses its bases in the arenas it plays. bases: the game's classes it dresses (the first a heavyweight's champion class). heavy: a champion, a break-in or an Ascension band's heavyweight (from the band with mod_heavyweights: b-mods-late, A6), with hp; else a variant of its base (hp_mult, speed). affixes: the elites' affixes it has; regen_per_second after regen_after unhurt; rule mutate_half (speed_after from half its health) or call_two (its call brings two more Majini). chance: an arena that can have it does. line: its break-in's warning. Credited on its banner and the run's end (pq-credit).",
+     "id": "nemesis", "name": "Nemesis", "bases": ["uEm23"], "heavy": true, "hp": 9000, "speed": 1.2, "affixes": ["armored"], "title": "THE PURSUER", "line": "S.T.A.R.S...", "text": "Armored until 40% of his health is gone. Don't stop moving.",
+     "mod": {"name": "Nemesis (RE3 Remake)", "author": "Angeltitilxyz", "url": "https://www.nexusmods.com/residentevil5goldedition/mods/577", "drop_folder": "Nemesis"}},
+    {"id": "regenerator", "name": "Regenerator", "bases": ["uEm13"], "heavy": true, "hp": 6000, "regen_per_second": 0.03, "regen_after": 2, "title": "THE REGENERATOR", "line": "You hear heavy breathing.", "text": "Heals 3% a second after 2 s unhurt. Keep shooting.",
+     "mod": {"name": "Regenerator (Definitive Edition)", "author": "Nutelcio, Izacky", "url": "https://www.nexusmods.com/residentevil5goldedition/mods/1018", "drop_folder": "Regenerator"}},
+    {"id": "verdugo", "name": "Verdugo", "bases": ["uEm24"], "heavy": true, "hp": 8000, "speed": 1.3, "affixes": ["armored"], "title": "THE VERDUGO", "line": "Something is moving in the walls.", "text": "Fast and armored until 40% of its health is gone.",
+     "mod": {"name": "Verdugo (Definitive Edition)", "author": "Nutelcio, Izacky", "url": "https://www.nexusmods.com/residentevil5goldedition/mods/1013", "drop_folder": "Verdugo"}},
+    {"id": "garrador", "name": "Garrador", "bases": ["uEm24"], "heavy": true, "hp": 7000, "speed": 1.25, "affixes": ["vampiric"], "title": "THE GARRADOR", "line": "Steel claws scrape the floor.", "text": "Blind: he hunts by sound. His hits heal him.",
+     "mod": {"name": "Garrador (RE4)", "author": "Sweetfrostbitekisses, Izacky, Cixon64, Freyr95", "url": "https://www.nexusmods.com/residentevil5goldedition/mods/1099", "drop_folder": "Garrador"}},
+    {"id": "lisa", "name": "Lisa Trevor", "bases": ["uEm26", "uEm27"], "heavy": true, "hp": 14000, "affixes": ["regenerating", "armored"], "title": "THE PRISONER", "line": "Chains rattle. Someone is crying.", "text": "She regenerates and is armored: the long fight.",
+     "mod": {"name": "Lisa Trevor", "author": "Nutelcio", "url": "https://www.nexusmods.com/residentevil5goldedition/mods/1002", "drop_folder": "Lisa Trevor"}},
+    {"id": "birkin", "name": "William Birkin", "bases": ["uEm20"], "heavy": true, "hp": 10000, "rule": "mutate_half", "speed_after": 1.3, "title": "THE MUTANT", "line": "Something is calling for Sherry.", "text": "At half health he mutates: 30% faster.",
+     "mod": {"name": "William Birkin (Dead by Daylight)", "author": "Angeltitilxyz", "url": "https://www.nexusmods.com/residentevil5goldedition/mods/553", "drop_folder": "William Birkin"}},
+    {"id": "salvador", "name": "Dr. Salvador", "bases": ["uEm22"], "heavy": true, "hp": 9000, "speed": 1.2, "title": "THE DOCTOR", "line": "A chainsaw sputters to life.", "text": "The RE4 chainsaw scare, 20% faster.",
+     "mod": {"name": "Dr. Salvador (RE4 VR)", "author": "Angeltitilxyz", "url": "https://www.nexusmods.com/residentevil5goldedition/mods/709", "drop_folder": "Dr Salvador"}},
+    {"id": "requiem_licker", "name": "Requiem Licker", "bases": ["uEm32"], "heavy": false, "hp_mult": 1.3, "speed": 1.15, "text": "A Licker with 30% more health, 15% faster.",
+     "mod": {"name": "Requiem Licker", "author": "Nutelcio", "url": "https://www.nexusmods.com/residentevil5goldedition/mods/906", "drop_folder": "Requiem Licker"}},
+    {"id": "shrieker", "name": "Shrieker", "bases": ["uEm21"], "heavy": false, "rule": "call_two", "text": "Its call brings two more Majini. Silence it first.",
+     "mod": {"name": "Shrieker", "author": "Nutelcio", "url": "https://www.nexusmods.com/residentevil5goldedition/mods/897", "drop_folder": "Shrieker"}}
+  ],
+  "enemy_notes": {
+    "_comment": "The ARENA INTEL box's NEW line (pq-new): the first time the profile meets a kind (a class, variant:<id>, mod:<id>, plaga:<type>), its name and how it fights.",
+    "uEm27": {"name": "Nightmare Executioner", "text": "Lost in Nightmares' Executioner: slow, and one swing of his axe can end you."},
+    "uEm24": {"name": "Giant Majini", "text": "Big, hits hard, shrugs off small arms. Aim for the head."},
+    "uEm1d": {"name": "Kijuju Majini", "text": "Town Majini in the campaign's clothes. They fight like the others."},
+    "uEm1e": {"name": "Kijuju Majini", "text": "Town Majini in the campaign's clothes. They fight like the others."},
+    "plaga:1": {"name": "Cephalo", "text": "Bursts from a headless Majini and whips its blades. A flash kills it outright."},
+    "plaga:2": {"name": "Duvalia", "text": "Opens a fleshy maw with a long reach. A flash kills it outright."},
+    "plaga:4": {"name": "Kipepeo", "text": "Flies out of a burst head and latches on. Shake it off."},
+    "plaga:8": {"name": "Bui Kichwa", "text": "The body keeps coming without its head, and grabs. Shoot the tentacles."}
+  },
+  "flash_grenades": {
+    "_comment": "More flash grenades when plagas are common (pq-flash): from the arena's threat level from_level on, the shop and the chests draw item weight_mult times as often as each other item. Offline runs only.",
+    "item": "flash_grenade",
+    "from_level": 3,
+    "weight_mult": 3.0
   },
   "run_rosters": {
     "_comment": "Run-planned rosters (ROADMAP M3.3, rm::PlanRunRosters). When a run starts, every arena of its map from from_arena on (boss arenas aside) adds enemy classes of other maps to its map's own: up to normal_guests normal ones and, once the arena's threat level lets specials in, special_guests specials, within max_classes classes in all, at or under the arena's threat level, preferring classes the run has not fielded yet. A guest is its home map's roster entry (guests: class -> home map key; only listed classes travel). Guests take normal_share of the normal picks and special_share of the special ones. The first arena keeps its map's own enemies: its stage loads before the run exists. The adapter loads each arena's classes with its stage, with their weapons and plagas. always_from_level: guests that join every arena from that threat level on, ahead of the others and whatever max_classes (the dogs from level 4; the user, 2026-11-24: \"specially for the later stages get them to appear more\", then \"dogs too agressive\"). normal_guests_by_level, special_guests_by_level and max_classes_by_level (index level - 1) replace the flat counts (the user, 2026-11-30, on the Content Roadmap: more guests per arena, \"Lickers, Reapers and soldiers turning up beyond their own maps, by threat level\"); the Reapers come once an arena at most (enemy_threat max_per_arena).",
@@ -406,7 +494,8 @@
       "uEm26": 7,
       "uEm32": 4,
       "uEm34": 1,
-      "uEm30": 104
+      "uEm30": 104,
+      "uEm27": 700
     },
     "always_from_level": {
       "uEm30": 4
@@ -573,7 +662,7 @@
     "named_chance": 0.35
     },
   "ascension": {
-    "_comment": "Ascension (rm/ascension.h; the user's Ascension Workshop, answered 2026-12-07: \"basically each ascension you get a debuff that makes the run harder\"). Level 1 opens once the profile holds `unlock` (Uroboros Wesker beaten) from a run that is no daily; level 0 is the game as before. One ladder for the profile (each character's select tile shows the highest level it won): a win of a climb_lengths length (its last arena cleared) or an endless run past endless_climb_arenas, at the profile's top level, opens the next (the user's pick: \"Only a Marathon win\"), up to `levels`. A run at level n plays with the first n debuffs (in the user's order), pays credits_per_level more Credits a level, and the boards rank its score score_per_level higher a level. Never in a daily or style run; co-op plays at the host's level. 15 levels, one a debuff (the user on the desk, 2026-12-08: \"yeah make it 15\"). Each debuff's numbers: wallet supplies_mult; heal heal_fraction (the shop's heal); elites from_arena, chance_mult, max_alive; prices price_mult; hits incoming_mult; crowd budget_mult, alive_add; choices choices; threat threat_add; hides hp_mult (regular enemies); bosses hp_mult, add_at, adds; cursed (one of the stops' curses, a kind drawn first); breakins from_arena, chance, from_level; swift speed; keys drop_mult; broke (no starting Naira); rerolls max (the bench's, not in the ladder).",
+    "_comment": "Ascension (rm/ascension.h; the user's Ascension Workshop, answered 2026-12-07: \"basically each ascension you get a debuff that makes the run harder\"). Level 1 opens once the profile holds `unlock` (Uroboros Wesker beaten) from a run that is no daily; level 0 is the game as before. One ladder for the profile (each character's select tile shows the highest level it won): a win of a climb_lengths length (its last arena cleared) or an endless run past endless_climb_arenas, at the profile's top level, opens the next (the user's pick: \"Only a Marathon win\"), up to `levels`. A run at level n plays with the first n debuffs (in the user's order), pays credits_per_level more Credits a level, and the boards rank its score score_per_level higher a level. Never in a daily or style run; co-op plays at the host's level. 15 levels, one a debuff (the user on the desk, 2026-12-08: \"yeah make it 15\"). Each debuff's numbers: wallet supplies_mult; heal heal_fraction (the shop's heal); elites from_arena, chance_mult, max_alive; prices price_mult; hits incoming_mult; crowd budget_mult, alive_add; choices choices; threat threat_add; hides hp_mult (regular enemies); bosses hp_mult, add_at, adds; cursed (one of the stops' curses, a kind drawn first); breakins from_arena, chance, from_level; swift speed; keys drop_mult; broke (no starting Naira); rerolls max (the bench's, not in the ladder). Bands on top of the debuffs (the New Enemies workshop, 2026-12-12, q.bands \"bands\"): each band from its from_level changes the creatures, adding to the ones below. bow_elites: specials that can roll as the elite (b-elites); packs: a special kept this many at a time, counting once toward the specials (b-lickers); common_plaga: a plaga form among every arena's from threat 2; champion_affixes: a champion boss's affixes at least; mod_heavyweights: the mods folder's heavyweights join (b-mods-late); heavy_specials: one of these in every arena (b-heavies). text: the band's line on the Ascension tile (pq-tile).",
     "enabled": true,
     "unlock": "boss:uEm82",
     "levels": 15,
@@ -597,6 +686,10 @@
       {"id": "swift", "name": "Swift", "text": "Regular enemies move 15% faster.", "speed": 1.15},
       {"id": "keys", "name": "Rusty locks", "text": "Keys drop half as often.", "drop_mult": 0.5},
       {"id": "broke", "name": "Empty start", "text": "The run starts with no Naira."}
+    ],
+    "bands": [
+      {"from_level": 6, "text": "A6+: Licker packs, BOW elites, common Kipepeo, mod heavyweights", "bow_elites": ["uEm32", "uEm30", "uEm0b"], "packs": {"uEm32": 3}, "common_plaga": 4, "champion_affixes": 1, "mod_heavyweights": true},
+      {"from_level": 11, "text": "A11+: a heavyweight in every arena, champion bosses with two affixes", "heavy_specials": ["uEm22", "uEm23", "uEm20", "uEm27"], "champion_affixes": 2}
     ]
   }
 }

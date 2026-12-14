@@ -110,6 +110,14 @@ const EquipmentDef* ItemAs(const OfferContext& ctx, const EquipmentDef* e) {
     return e;
 }
 
+std::size_t PickItem(Rng& rng, const OfferContext& ctx, const std::vector<const EquipmentDef*>& items) {
+    const auto favoured = std::find_if(items.begin(), items.end(), [&](const EquipmentDef* e) { return e->id == ctx.favoured_item; });
+    if (ctx.favoured_item.empty() || ctx.favoured_weight == 1.0 || favoured == items.end()) return rng.Index(items.size());
+    std::vector<double> weights(items.size(), 1.0);
+    weights[static_cast<std::size_t>(favoured - items.begin())] = std::max(0.0, ctx.favoured_weight);
+    return rng.WeightedIndex(weights);
+}
+
 std::vector<const EquipmentDef*> OfferableItems(const OfferContext& ctx) {
     std::vector<const EquipmentDef*> out;
     if (ctx.content == nullptr) return out;
@@ -212,7 +220,8 @@ void ApplyRank(const Rng& reward_rng, const OfferContext& ctx, const Capabilitie
     if (ctx.content == nullptr || ctx.rank_marks < 0) return;
     const EconomyConfig& eco = ctx.content->economy();
     const EconomyConfig::Rewards::Rank& rank = eco.rewards.rank;
-    if (!rank.enabled) return;
+    const bool ownFloor = RarityIndex(ctx.floor) > RarityIndex(Rarity::Common);
+    if (!rank.enabled && !ownFloor) return;
     // The rank draws from a stream split off the reward stream without advancing it: the offers after this one (the other
     // seat's online, the next arena's) stay the ones they would be without the rank.
     Rng peek = reward_rng;
@@ -245,17 +254,18 @@ void ApplyRank(const Rng& reward_rng, const OfferContext& ctx, const Capabilitie
     const auto liftable = [&ctx](const RewardChoice& c) {
         return c.kind == RewardKind::Supplies || (!ctx.online && c.kind == RewardKind::Weapon);
     };
-    if (marks < rank.legendary_from) {
+    if (rank.enabled && marks < rank.legendary_from) {
         for (RewardChoice& c : out) {
             if (liftable(c) && RarityIndex(c.rarity) >= RarityIndex(Rarity::Legendary)) remake(c, Rarity::Epic);
         }
     }
-    if (marks >= 5 && rank.splus_no_common) {
+    if (rank.enabled && marks >= 5 && rank.splus_no_common) {
         for (RewardChoice& c : out) {
             if (liftable(c) && c.rarity == Rarity::Common) remake(c, Rarity::Uncommon);
         }
     }
-    const Rarity floor = rank.floor[static_cast<std::size_t>(marks)];
+    Rarity floor = rank.enabled ? rank.floor[static_cast<std::size_t>(marks)] : Rarity::Common;
+    if (RarityIndex(ctx.floor) > RarityIndex(floor)) floor = ctx.floor;  // a champion boss's (OfferContext::floor)
     if (floor == Rarity::Common) return;
     // Online only items and Naira reach the player (online_stage_reward_inventory.h): there the floor is Naira's alone.
     const auto counts = [&ctx, &liftable](const RewardChoice& c) {
@@ -267,7 +277,7 @@ void ApplyRank(const Rng& reward_rng, const OfferContext& ctx, const Capabilitie
         if (best == nullptr || RarityIndex(c.rarity) > RarityIndex(best->rarity)) best = &c;
     }
     if (best != nullptr && RarityIndex(best->rarity) >= RarityIndex(floor)) return;
-    const Rarity target = floor == Rarity::Epic && marks >= rank.legendary_from && rank.floor_legendary > 0.0 && rng.Chance(rank.floor_legendary)
+    const Rarity target = rank.enabled && floor == Rarity::Epic && marks >= rank.legendary_from && rank.floor_legendary > 0.0 && rng.Chance(rank.floor_legendary)
                               ? Rarity::Legendary
                               : floor;
     const auto bestOf = [&out](RewardKind kind) {

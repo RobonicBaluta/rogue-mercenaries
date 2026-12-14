@@ -284,7 +284,8 @@ TEST_CASE("Take the bet: his 12 men from the map's regulars, refilled to the ali
     for (int i = 0; i < 20; ++i, now += 0.5) Answer(h.rc, h.rc.DirectorTick(now, std::nullopt), out, serial);
     CHECK_FALSE(out.boss.empty());
     CHECK(static_cast<int>(out.men.size()) == atOnce);
-    for (const std::string& cls : out.classes) CHECK((cls == "uEm10" || cls == "uEm11"));
+    // The map's regulars: its Majini and their Kijuju look (MapEnemy::look, offline).
+    for (const std::string& cls : out.classes) CHECK((cls == "uEm10" || cls == "uEm11" || cls == "uEm1d"));
     CHECK(h.rc.ChampionGuardsLeft() == 12);
     // His health falling calls no adds (he cannot be hurt now anyway: the adapter refuses it).
     CHECK(h.rc.ChampionHealth(0.2, now) == 0);
@@ -354,6 +355,7 @@ TEST_CASE("Take the bet: men who can never come leave him to one hit, never immu
     // The stage never loaded his men's classes (the adapter says so): none of them can come.
     h.rc.DirectorClassUnavailable("uEm10");
     h.rc.DirectorClassUnavailable("uEm11");
+    h.rc.DirectorClassUnavailable("uEm1d");
     Spawned out;
     int serial = 0;
     double now = t + 1.0;

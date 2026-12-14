@@ -37,6 +37,15 @@ struct AscensionMods {
     double key_drop_mult = 1.0;       // keys: keys drop this times as often
     bool empty_start = false;         // broke: the run starts with no Naira
     int shop_rerolls = -1;            // rerolls: at most this many rerolls bought in a shop (-1: the config's)
+    // Its bands (EconomyConfig::Ascension::Band, the New Enemies workshop), each reached one adding to those below:
+    int band = 0;                             // how many bands it reached
+    StringSet bow_elites;                     // specials that may roll as elites
+    StringMap<int> packs;                     // specials kept this many at a time
+    int common_plaga = 0;                     // a plaga form among every arena's from threat 2
+    int champion_affixes = 0;                 // a champion boss's affixes at least
+    bool mod_heavyweights = false;            // the mods folder's heavyweights join
+    std::vector<std::string> heavy_specials;  // one of these in every arena
+    std::vector<std::string> band_texts;      // each band's line (the select tile's, pq-tile)
 
     [[nodiscard]] bool any() const { return level > 0; }
 };

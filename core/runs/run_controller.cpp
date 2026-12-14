@@ -258,9 +258,21 @@ OfferContext RunController::MakeOfferContext(double rarity_shift) const {
     if (named_guns_ && !content_->named_weapons().empty()) {
         const auto& named = content_->economy().rewards.named;
         const bool boss = !run_.results.empty() && run_.results.back().boss;
-        ctx.named_chance = boss ? named.boss : RouteChampionNow() ? named.champion : named.other;
+        // A champion boss: the story boss's chance (pq-named).
+        const bool asBoss = ChampionBossNow() && content_->economy().champions.boss.named_as_boss;
+        ctx.named_chance = boss || asBoss ? named.boss : RouteChampionNow() ? named.champion : named.other;
+    }
+    // A champion boss's reward is at least its floor (q.cboss "route": "It always gives epic or better").
+    if (ChampionBossNow()) {
+        if (const std::optional<Rarity> floor = ParseRarity(content_->economy().champions.boss.floor)) ctx.floor = *floor;
     }
     ctx.installed_named = &installed_mod_weapons_;  // a pack unique only with its mod
+    // More flash grenades where plagas are common (pq-flash): from the config's threat level, offline.
+    const EconomyConfig::FlashGrenades& flash = content_->economy().flash_grenades;
+    if (!ctx.online && !flash.item.empty() && flash.from_level > 0 && ArenaThreatLevel() >= flash.from_level) {
+        ctx.favoured_item = flash.item;
+        ctx.favoured_weight = flash.weight_mult;
+    }
     ctx.choices = Ascension().reward_choices;  // Ascension's Slim pickings (the shop ignores it)
     const RouteDef* route = Route();
     ctx.reward_mult = RewardMult(route) * run_.character.build.supplies_mult;
@@ -689,9 +701,11 @@ void RunController::ExtendEndless() {
     MarkRouteChampions(run_.seed);
     // The guests again from the start of their own stream: the arenas already planned keep theirs.
     Rng rosters = Rng::Derive(run_.seed, streams::kRoster);
-    PlanRunRosters(*content_, rosters, run_.run_map);
+    PlanRunRosters(*content_, rosters, run_.run_map, online_run_);
+    PlanNewEnemiesBefore(run_.seed);
     Rng breakIns = Rng::Derive(run_.seed, streams::kBreakIn);
     if (break_ins_) PlanBreakIns(*content_, breakIns, run_.run_map, AscensionBreakIns());
+    PlanNewEnemiesAfter(run_.seed);
     if (!run_.style) MarkStops(*content_, Stops(), run_.seed, run_.run_map, static_cast<std::size_t>(from), StopsUntil());
     Event e = MakeEvent(EventType::PerkTriggered);
     e.Add("source", "ladder").Add("trigger", "endless_grown").Add("arenas", to);
@@ -1511,9 +1525,11 @@ Status RunController::StartRunWith(std::string_view op, std::string_view charact
     MarkRouteChampions(seed);
     // Its own stream: planning the guests never shifts the run map or anything else.
     Rng rosters = Rng::Derive(seed, streams::kRoster);
-    PlanRunRosters(*content_, rosters, run_.run_map);
+    PlanRunRosters(*content_, rosters, run_.run_map, online_run_);
+    PlanNewEnemiesBefore(seed);  // an Ascension band's heavyweights, before the break-ins avoid them
     Rng breakIns = Rng::Derive(seed, streams::kBreakIn);
     if (break_ins_) PlanBreakIns(*content_, breakIns, run_.run_map, AscensionBreakIns());
+    PlanNewEnemiesAfter(seed);  // the mods folder's enemies, plagas and variants (the New Enemies workshop)
     // "?" stops (rm/stops.h): never in a style run (the user's answers: style "no"); online since 2026-12-09 (the Online:
     // What's Next workshop, q-stops "next"), from its own pool and never on its last layer.
     if (!style) MarkStops(*content_, Stops(), seed, run_.run_map, 1, StopsUntil());
@@ -2042,6 +2058,9 @@ Status RunController::BeginArena(double now) {
     guards_down_said_ = false;
     champion_quiet_ = false;
     champion_damage_scale_ = 1.0;
+    champion_adds_count_ = 0;
+    champion_view_.reset();
+    champion_pause_until_ = -1.0;
     enraged_add_.reset();
     boss_fell_back_ = false;
     enraged_adds_used_ = 0;
@@ -2090,6 +2109,33 @@ Status RunController::BeginArena(double now) {
                 arena.max_alive = std::clamp(arena.max_alive + asc.alive_add, 1, 40);
                 if (threat.max_alive > 0) threat.max_alive = std::clamp(threat.max_alive + asc.alive_add, 1, 40);
             }
+            // The New Enemies workshop (offline; the partner's PC would not load what they need): the arena's plaga forms,
+            // variant kinds and enemy from the mods folder as its node planned them, Ascension's BOW elites and packs.
+            const RunMapNode* planned = map_stage_ == PlannedMapKey() ? NodeNow() : nullptr;
+            const EconomyConfig::EnemyMod* modEnemy = planned != nullptr ? PlannedModEnemy() : nullptr;
+            if (!online_run_) {
+                const EconomyConfig& eco = content_->economy();
+                if (planned != nullptr && eco.plagas.enabled && !planned->plagas.empty()) {
+                    threat.plaga_forms = planned->plagas;
+                    threat.plaga_chance = eco.plagas.ChanceAt(threat.level);
+                    threat.plaga_carriers = eco.plagas.carriers;
+                }
+                if (planned != nullptr && eco.variants.enabled && !swarm) {
+                    for (const std::string& id : planned->variants) {
+                        if (const auto* k = eco.variants.Find(id)) threat.variants.push_back({k->id, k->classes, k->fields});
+                    }
+                    threat.variant_chance = eco.variants.chance;
+                }
+                if (modEnemy != nullptr) {
+                    threat.mod_enemy = modEnemy->id;
+                    threat.mod_classes.insert(modEnemy->bases.begin(), modEnemy->bases.end());
+                }
+                threat.elite_specials = asc.bow_elites;
+                for (MapEnemy& e : arena.roster) {
+                    const auto pack = asc.packs.find(e.unit_class);
+                    if (e.special && pack != asc.packs.end()) e.max_alive = std::max(e.max_alive, pack->second);
+                }
+            }
             // A champion fight (online, where a boss would be): the map's own heavyweight alone, as the arena's boss.
             const auto& layers = run_.run_map.layers;
             const auto layer = static_cast<std::size_t>(run_.map_layer);
@@ -2105,11 +2151,19 @@ Status RunController::BeginArena(double now) {
                     boss.name = champion->name;
                     // The director multiplies it by the arena's boss_hp_mult (co-op's): at most 32000 after that. A heavyweight
                     // times hp_mult; the boss champion (the online boss probe) is a boss already.
-                    const double own = boss_champion_ ? 1.0 : content_->economy().champions.hp_mult;
+                    const EconomyConfig::Champions& cc = content_->economy().champions;
+                    // Online's champions (where a boss would be) keep the section's numbers; offline ones the class's own.
+                    const double own = boss_champion_ ? 1.0 : ChampionScales() ? cc.HpMultOf(*champion) : cc.hp_mult;
+                    // A heavyweight from the mods folder as the champion (rm::PlanEnemyMods): its own health.
+                    const EconomyConfig::EnemyMod* championMod =
+                        !boss_champion_ && modEnemy != nullptr && modEnemy->heavy && modEnemy->Wears(champion->unit_class) ? modEnemy : nullptr;
                     const int most = static_cast<int>(32000.0 / std::max(0.1, threat.boss_hp_mult));
                     // A stop's champion may have more (The Executioner's Promise, "Go for him alone": double health).
                     const double stopHp = stopMods.fight == "champion" ? std::max(0.1, stopMods.champion_hp_mult) : 1.0;
-                    const double plain = champion->hp * own * ChampionHpMult();
+                    // Its health follows the run (Champions::Growth) and Ascension's Thick hides (q.balance "scale"); offline
+                    // only (online's champions keep their numbers).
+                    const double plain = (championMod != nullptr ? championMod->hp : champion->hp * own) * ChampionHpMult() *
+                                         (ChampionScales() ? asc.enemy_hp_mult : 1.0);
                     boss.hp = std::clamp(static_cast<int>(std::lround(plain * stopHp)), 1, std::max(1, most));
                     // More than the game's health holds: his hits take less instead, so he lasts stopHp times what he would
                     // have had without the stop (that one capped as any champion).
@@ -2141,6 +2195,25 @@ Status RunController::BeginArena(double now) {
                         }
                         champion_adds_.clear();
                     }
+                    champion_adds_count_ = ChampionScales() ? cc.AddsAt(threat.level) : 0;
+                    // The route champion as a champion boss (q.cboss "route"): its title, affixes, enrage and pauses.
+                    ChampionBossView view;
+                    view.name = championMod != nullptr ? championMod->name : champion->name;
+                    view.mod = championMod;
+                    if (ChampionBossNow() && stopMods.fight != "champion" && !boss_champion_) {
+                        view.boss = true;
+                        view.title = championMod != nullptr && !championMod->title.empty() ? championMod->title : champion->title;
+                        view.affixes = ChampionBossAffixes(cc, run_.seed, run_.arena_index, asc.champion_affixes);
+                        view.enrage_at = cc.boss.enrage_at;
+                        view.enrage_speed = cc.boss.enrage_speed;
+                    }
+                    if (championMod != nullptr) {
+                        for (const std::string& a : championMod->affixes) {
+                            if (std::find(view.affixes.begin(), view.affixes.end(), a) == view.affixes.end()) view.affixes.push_back(a);
+                        }
+                    }
+                    boss.name = view.name;
+                    champion_view_ = std::move(view);
                     arena.boss = std::move(boss);
                     champion_ = champion;
                 }
@@ -2176,10 +2249,12 @@ Status RunController::BeginArena(double now) {
                     ArenaThreat::BreakIn b;
                     b.enemy = *big;
                     b.enemy.max_alive = 0;
-                    const double hp = named->hp * content_->economy().break_ins.hp_mult * (together ? coop.boss_hp_mult : 1.0);
+                    // A heavyweight from the mods folder breaking in (rm::PlanEnemyMods): its own health and name.
+                    const bool asMod = modEnemy != nullptr && modEnemy->heavy && modEnemy->Wears(big->unit_class);
+                    const double hp = (asMod ? modEnemy->hp : named->hp) * content_->economy().break_ins.hp_mult * (together ? coop.boss_hp_mult : 1.0);
                     b.hp = std::clamp(static_cast<int>(std::lround(hp)), 1, 32000);
                     b.at = stopMods.break_in_start ? 0.0 : content_->economy().break_ins.at;
-                    b.name = named->name;
+                    b.name = asMod ? modEnemy->name : named->name;
                     threat.break_in = std::move(b);
                     breakIn = big->unit_class;
                 }
@@ -3337,8 +3412,11 @@ int RunController::ChampionHealth(double share, double now) {
         const auto found = std::find_if(champion_adds_.begin(), champion_adds_.end(),
                                         [&](const MapEnemy& e) { return !director_->IsUnavailable(e.unit_class); });
         const MapEnemy* common = found != champion_adds_.end() ? &*found : nullptr;
-        if (common == nullptr || c.adds <= 0) continue;
-        for (int i = 0; i < c.adds; ++i) {
+        // The champion boss stands still and can't be hurt for a moment after each chunk (the user's note on q.cboss).
+        if (champion_view_ && champion_view_->boss && c.boss.pause_seconds > 0.0) champion_pause_until_ = now + c.boss.pause_seconds;
+        const int count = champion_adds_count_ > 0 ? champion_adds_count_ : c.adds;
+        if (common == nullptr || count <= 0) continue;
+        for (int i = 0; i < count; ++i) {
             Director::AddSpec spec;
             spec.enemy = *common;
             spec.enemy.special = false;
@@ -3347,14 +3425,39 @@ int RunController::ChampionHealth(double share, double now) {
             adds.push_back(std::move(spec));
         }
         director_->AddWave(std::move(adds), now);
-        called += c.adds;
+        called += count;
         Event e = MakeEvent(EventType::BossPhase);
         e.Add("boss", champion->unit_class).Add("champion", true).Add("phase", static_cast<int>(champion_adds_used_) + 1)
-            .Add("of", static_cast<int>(c.add_at.size()) + 1).Add("share", share).Add("adds", common->unit_class + "x" + std::to_string(c.adds))
+            .Add("of", static_cast<int>(c.add_at.size()) + 1).Add("share", share).Add("adds", common->unit_class + "x" + std::to_string(count))
+            .Add("paused_until", champion_pause_until_)
             .Add("now", now);
         Emit(std::move(e));
     }
     return called;
+}
+
+int RunController::CallReinforcements(int count, double now) {
+    if (!run_.active || online_run_ || !director_ || count <= 0 || run_.phase != Phase::ArenaActive) return 0;
+    const MapEnemy* common = nullptr;
+    for (const MapEnemy& e : director_->map().roster) {
+        if (e.special || e.weight <= 0.0 || director_->IsUnavailable(e.unit_class)) continue;
+        if (common == nullptr || e.weight > common->weight) common = &e;
+    }
+    if (common == nullptr) return 0;
+    std::vector<Director::AddSpec> adds;
+    for (int i = 0; i < count; ++i) {
+        Director::AddSpec spec;
+        spec.enemy = *common;
+        spec.enemy.max_alive = 0;
+        spec.enemy.home = -1;
+        spec.called = true;  // regular enemies, not a boss's adds
+        adds.push_back(std::move(spec));
+    }
+    director_->AddWave(std::move(adds), now);
+    Event e = MakeEvent(EventType::PerkTriggered);
+    e.Add("source", "enemy").Add("trigger", "call_two").Add("class", common->unit_class).Add("count", count).Add("now", now);
+    Emit(std::move(e));
+    return count;
 }
 
 std::optional<MapEnemy> RunController::EnragedBossAdd() const {
@@ -3532,7 +3635,7 @@ void RunController::MarkChampions(std::size_t from_layer) {
 }
 
 const EconomyConfig::Champions::Class* RunController::ChampionFor(const MapDef& map) const {
-    return boss_champion_ ? boss_champion_.get() : content_->economy().champions.For(map);
+    return boss_champion_ ? boss_champion_.get() : content_->economy().champions.For(map, online_run_);
 }
 
 void RunController::MarkRouteChampions(std::uint64_t seed) {
@@ -3550,7 +3653,7 @@ void RunController::MarkRouteChampions(std::uint64_t seed) {
             layers[d][n].champion = false;
             const MapDef* m = content_->FindMapByStage(layers[d][n].map_key);
             if (m != nullptr && m->boss) bossLayer = true;
-            if (m != nullptr && !m->boss && c.For(*m) != nullptr) eligible.push_back(n);
+            if (m != nullptr && !m->boss && c.For(*m, online_run_) != nullptr) eligible.push_back(n);
         }
         // Two draws a layer whatever it holds: a layer's marks never depend on another's draws.
         const bool hit = rng.Chance(c.route_chance);
@@ -3571,10 +3674,17 @@ bool RunController::RouteChampionNow() const {
 
 double RunController::RewardMult(const RouteDef* route) const {
     const double base = route != nullptr ? route->reward_mult : 1.0;
-    return RouteChampionNow() ? base * content_->economy().champions.route_reward_mult : base;
+    const EconomyConfig::Champions& c = content_->economy().champions;
+    // Its pay grows with its health (q.balance "scale").
+    return RouteChampionNow() ? base * c.route_reward_mult * (c.pay_with_health ? c.Growth(run_.arena_index) : 1.0) : base;
 }
 
+bool RunController::ChampionScales() const { return !online_run_ && !champions_ && !boss_champion_; }
+
 double RunController::ChampionHpMult() const {
+    // The New Enemies workshop (q.balance "scale"): x1.0 at arena 2, about x1.5 by arena 10, endless too.
+    const EconomyConfig::Champions& c = content_->economy().champions;
+    if (c.growth_per_arena > 0.0 && ChampionScales()) return c.Growth(run_.arena_index);
     if (EndlessRun()) return EndlessBossHpMult(run_.arena_index);
     const EconomyConfig::Ladder& ladder = content_->economy().ladder;
     const auto* length = ladder.enabled ? ladder.Find(run_.length_id) : nullptr;
@@ -4850,13 +4960,97 @@ std::optional<MapEnemy> RunController::PlannedBreakIn() const {
     return GuestEntry(*content_, unit_class);
 }
 
+const RunMapNode* RunController::NodeNow() const {
+    const auto& layers = run_.run_map.layers;
+    if (!run_.active || run_.map_layer < 0 || static_cast<std::size_t>(run_.map_layer) >= layers.size()) return nullptr;
+    const auto& layer = layers[static_cast<std::size_t>(run_.map_layer)];
+    return run_.map_node >= 0 && static_cast<std::size_t>(run_.map_node) < layer.size() ? &layer[static_cast<std::size_t>(run_.map_node)] : nullptr;
+}
+
+std::vector<int> RunController::PlannedPlagas() const {
+    const RunMapNode* node = NodeNow();
+    return node != nullptr && !online_run_ && content_->economy().plagas.enabled ? node->plagas : std::vector<int>{};
+}
+
+std::vector<std::string> RunController::PlannedVariants() const {
+    const RunMapNode* node = NodeNow();
+    return node != nullptr && !online_run_ && content_->economy().variants.enabled ? node->variants : std::vector<std::string>{};
+}
+
+const EconomyConfig::EnemyMod* RunController::PlannedModEnemy() const {
+    const RunMapNode* node = NodeNow();
+    if (node == nullptr || online_run_ || node->mod_enemy.empty() || installed_enemy_mods_.count(node->mod_enemy) == 0) return nullptr;
+    return content_->economy().FindEnemyMod(node->mod_enemy);
+}
+
+std::optional<EconomyConfig::EnemyNote> RunController::EnemyNoteFor(std::string_view key) const {
+    const EconomyConfig& eco = content_->economy();
+    if (const auto it = eco.enemy_notes.find(std::string(key)); it != eco.enemy_notes.end()) return it->second;
+    if (key.rfind("variant:", 0) == 0) {
+        if (const auto* k = eco.variants.Find(key.substr(8))) return EconomyConfig::EnemyNote{k->name, k->text};
+    }
+    if (key.rfind("mod:", 0) == 0) {
+        if (const auto* m = eco.FindEnemyMod(key.substr(4)); m != nullptr && !m->text.empty()) return EconomyConfig::EnemyNote{m->name, m->text};
+    }
+    return std::nullopt;
+}
+
+bool RunController::MeetEnemy(std::string_view key) {
+    if (key.empty() || !EnemyNoteFor(key)) return false;
+    if (!profile_.stats.met_enemies.insert(std::string(key)).second) return false;
+    SaveProfile("met_enemy");
+    return true;
+}
+
+std::optional<RunController::ChampionBossView> RunController::ChampionBoss() const {
+    return Champion() != nullptr ? champion_view_ : std::nullopt;
+}
+
+bool RunController::ChampionBossNow() const {
+    // Offline only (online leaves the New Enemies workshop out: its champions keep their old fight).
+    return !online_run_ && RouteChampionNow() && content_->economy().champions.boss.enabled;
+}
+
+NewEnemyContext RunController::NewEnemiesContext() const {
+    NewEnemyContext ctx;
+    const AscensionMods& asc = Ascension();
+    ctx.threat_add = asc.threat_add;
+    ctx.common_plaga = asc.common_plaga;
+    ctx.heavy_specials = asc.heavy_specials;
+    ctx.ascension = asc.level;
+    ctx.mod_heavyweights = asc.mod_heavyweights;
+    // A daily run is the same for everyone: no mods folder's enemies in it.
+    if (run_.daily_date.empty()) ctx.installed_mods = installed_enemy_mods_;
+    return ctx;
+}
+
+void RunController::PlanNewEnemiesBefore(std::uint64_t seed) {
+    if (online_run_) return;
+    const NewEnemyContext ctx = NewEnemiesContext();
+    Rng heavy = Rng::Derive(seed, "new_enemies_heavy");
+    PlanHeavySpecials(*content_, heavy, run_.run_map, ctx);
+}
+
+void RunController::PlanNewEnemiesAfter(std::uint64_t seed) {
+    if (online_run_) return;
+    const NewEnemyContext ctx = NewEnemiesContext();
+    Rng mods = Rng::Derive(seed, "new_enemies_mods");
+    PlanEnemyMods(*content_, mods, run_.run_map, ctx);
+    Rng plagas = Rng::Derive(seed, "new_enemies_plagas");
+    PlanPlagas(*content_, plagas, run_.run_map, ctx);
+    Rng variants = Rng::Derive(seed, "new_enemies_variants");
+    PlanVariants(*content_, variants, run_.run_map, ctx);
+}
+
 std::optional<MapDef> RunController::ArenaMap(int stage) const {
     const MapDef* found = content_->FindMapByStage(stage);
     if (found == nullptr) return std::nullopt;
     const auto edit = map_edits_.find(stage);
-    const MapDef map = edit != map_edits_.end() ? ApplyMapEdit(*found, edit->second) : *found;
-    if (stage != PlannedMapKey()) return map;
-    return WithGuests(*content_, map, PlannedGuests());
+    MapDef map = edit != map_edits_.end() ? ApplyMapEdit(*found, edit->second) : *found;
+    if (stage == PlannedMapKey()) map = WithGuests(*content_, map, PlannedGuests());
+    // Offline-only enemies (MapEnemy::offline): the partner's PC would not load them.
+    if (online_run_) std::erase_if(map.roster, [](const MapEnemy& e) { return e.offline; });
+    return map;
 }
 
 Status RunController::EditorRestartArena() {
@@ -5799,7 +5993,7 @@ Result<ChestReward> RunController::OpenChest(double now, std::optional<std::stri
         // The Quartermaster's Bet: its arena's chests hold no ammo (nor herbs on Double or nothing).
         std::erase_if(items, [this](const EquipmentDef* e) { return StopKeepsItemOut(e->game_item); });
         if (!items.empty()) {
-            const EquipmentDef* e = items[rng.Index(items.size())];
+            const EquipmentDef* e = items[PickItem(rng, ctx, items)];
             if (GrantItem(e->id, e->bundle, "chest").ok()) {
                 out.item_id = e->id;
                 out.item_name = e->name;

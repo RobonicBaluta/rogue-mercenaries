@@ -36,6 +36,17 @@ MapEnemy BossEntry(const std::string& unit_class, const std::vector<MapEnemy>& r
 
 }  // namespace
 
+// Writes `value` as the field `name` of `fields` (over one already there).
+static void SetField(SpawnFields& fields, const std::string& name, double value) {
+    for (auto& [n, v] : fields) {
+        if (n == name) {
+            v = value;
+            return;
+        }
+    }
+    fields.emplace_back(name, value);
+}
+
 int ThreatTable::Weapon(std::int64_t arm) const {
     if (arm < 0) return none;
     if ((arm & ~std::int64_t{0xFF}) != 0x70100) return fallback;
@@ -100,6 +111,7 @@ std::int64_t ProfileArm(const EnemyProfile& profile) {
 
 Director::Director(const MapDef& map, int budget, int tier, std::uint64_t seed, ArenaThreat threat)
     : map_(map), budget_(std::max(0, budget)), tier_(std::max(1, tier)), threat_(std::move(threat)), rng_(seed),
+      plaga_rng_(Rng::Derive(seed, "director_plagas")), variant_rng_(Rng::Derive(seed, "director_variants")),
       point_failures_(map.points.size(), 0) {
     if (map_.boss) {
         // The boss alone: the roster becomes it (with the map's own entry for its class: BossEntry), and its death is the
@@ -120,6 +132,30 @@ double Director::Share(const MapEnemy& enemy) const {
         if (Fits(threat)) allowed += weight;
     }
     return total > 0.0 ? allowed / total : 0.0;
+}
+
+void Director::RollPlagaAndVariant(const MapEnemy& enemy, SpawnRequest& r) {
+    // Two draws each whatever the outcome, so one spawn's plaga never moves the next one's variant.
+    if (!threat_.plaga_forms.empty() && threat_.plaga_carriers.count(enemy.unit_class) != 0) {
+        const bool carries = plaga_rng_.NextDouble() < threat_.plaga_chance;
+        const int form = threat_.plaga_forms[plaga_rng_.Index(threat_.plaga_forms.size())];
+        r.plaga = carries ? form : 0;
+        SetField(r.fields, "plaga", static_cast<double>(r.plaga));
+    }
+    if (threat_.variants.empty() || enemy.special || !r.elite.empty()) return;
+    std::vector<const ArenaThreat::Variant*> fits;
+    for (const ArenaThreat::Variant& v : threat_.variants) {
+        if (v.classes.count(enemy.unit_class) != 0) fits.push_back(&v);
+    }
+    if (fits.empty()) return;
+    const bool is = variant_rng_.NextDouble() < threat_.variant_chance;
+    const ArenaThreat::Variant* kind = fits[variant_rng_.Index(fits.size())];
+    if (!is) return;
+    r.variant = kind->id;
+    for (const auto& [name, value] : kind->fields) {
+        SetField(r.fields, name, value);
+        if (name == "arm") r.arm = static_cast<std::int64_t>(value);
+    }
 }
 
 const MapEnemy* Director::PickEnemy() {
@@ -163,13 +199,21 @@ const MapEnemy* Director::PickSpecial() {
     const bool byThreat = threat_.level > 0;
     if (byThreat && threat_.level < threat_.specials_from) return nullptr;
     int specials = 0;
-    for (const auto& [ticket, e] : ticket_enemy_) specials += e->special ? 1 : 0;
+    // A pack (an entry kept more than one at a time: Ascension's Licker packs) counts once, however many of it are out.
+    std::set<const MapEnemy*> packs;
+    for (const auto& [ticket, e] : ticket_enemy_) {
+        if (!e->special) continue;
+        if (e->max_alive > 1 ? packs.insert(e).second : true) ++specials;
+    }
     const int extra = byThreat ? threat_.level - threat_.specials_from : tier_ - 1;
-    if (specials >= std::max(1, map_.max_specials) + extra) return nullptr;
+    // At the cap only a pack already out fills up (the rest of the Lickers).
+    const bool atCap = specials >= std::max(1, map_.max_specials) + extra;
+    if (atCap && packs.empty()) return nullptr;
     std::vector<const MapEnemy*> pool;
     std::vector<double> weights;
     for (const MapEnemy& e : map_.roster) {
         if (!e.special || e.min_tier > tier_ || Active(&e) >= std::max(1, e.max_alive)) continue;
+        if (atCap && packs.count(&e) == 0) continue;
         if (byThreat && threat_.table.Lowest(e) > threat_.level) continue;
         if (unavailable_.count(e.unit_class) != 0 || AtClassCap(e.unit_class)) continue;
         pool.push_back(&e);
@@ -346,6 +390,7 @@ std::vector<SpawnRequest> Director::Tick(double now, const std::vector<PlayerSpo
             ++requested_;
             guard_done_ = true;
             guard_ticket_ = r.ticket;
+            if (threat_.mod_classes.count(r.unit_class) != 0) r.mod_enemy = threat_.mod_enemy;  // ArenaThreat::mod_enemy
             out.push_back(std::move(r));
         }
     }
@@ -380,6 +425,7 @@ std::vector<SpawnRequest> Director::Tick(double now, const std::vector<PlayerSpo
                 ++requested_;
                 break_in_done_ = true;
                 break_in_ticket_ = r.ticket;
+                if (threat_.mod_classes.count(r.unit_class) != 0) r.mod_enemy = threat_.mod_enemy;  // ArenaThreat::mod_enemy
                 out.push_back(std::move(r));
             }
         }
@@ -411,11 +457,14 @@ std::vector<SpawnRequest> Director::Tick(double now, const std::vector<PlayerSpo
             for (const auto& [id, ticket] : alive_) elitesNow += elite_tickets_.count(ticket) ? 1 : 0;
             for (const auto& [ticket, at] : pending_) elitesNow += elite_tickets_.count(ticket) ? 1 : 0;
         }
-        if (!map_.boss && !enemy->special && threat_.elite_chance > 0.0 && !eliteKinds.empty() &&
+        // Ascension's bands: some specials may be elites too (ArenaThreat::elite_specials).
+        const bool eliteable = !enemy->special || threat_.elite_specials.count(enemy->unit_class) != 0;
+        if (!map_.boss && eliteable && threat_.elite_chance > 0.0 && !eliteKinds.empty() &&
             (threat_.elite_max_alive <= 0 || elitesNow < threat_.elite_max_alive) && rng_.NextDouble() < threat_.elite_chance) {
             r.elite = eliteKinds[rng_.Index(eliteKinds.size())];
             elite_tickets_.insert(r.ticket);
         }
+        if (!map_.boss) RollPlagaAndVariant(*enemy, r);
         pending_.emplace_back(r.ticket, point);
         ticket_enemy_[r.ticket] = enemy;
         ++class_requested_[enemy->unit_class];
@@ -423,6 +472,7 @@ std::vector<SpawnRequest> Director::Tick(double now, const std::vector<PlayerSpo
         last_seat_ = r.seat;
         last_point_ = point;
         ++requested_;
+        if (threat_.mod_classes.count(r.unit_class) != 0) r.mod_enemy = threat_.mod_enemy;  // ArenaThreat::mod_enemy
         out.push_back(std::move(r));
         // The first fill comes at once; refills are spaced out.
         if (requested_ > cap) next_spawn_time_ = now + kSpawnInterval;
@@ -464,8 +514,10 @@ std::vector<SpawnRequest> Director::Tick(double now, const std::vector<PlayerSpo
         if (!r.elite.empty()) elite_tickets_.insert(r.ticket);
         r.break_in = !it->spec.banner.empty();
         r.break_in_name = it->spec.banner;
+        r.called = it->spec.called;
         adds_pending_[r.ticket] = std::move(*it);
         it = adds_queued_.erase(it);
+        if (threat_.mod_classes.count(r.unit_class) != 0) r.mod_enemy = threat_.mod_enemy;  // ArenaThreat::mod_enemy
         out.push_back(std::move(r));
     }
     return out;

@@ -1768,6 +1768,20 @@ using intermission::RarityColour;
 std::map<std::string, std::vector<fileredirect::Redirect>> g_modSkinFiles;  // installed mod skin -> its redirects
 // A unique gun whose weapon mod the scan found (NamedWeaponDef::mod) -> its redirects (its base gun's archive from the mod).
 std::map<std::string, std::vector<fileredirect::Redirect>> g_modWeaponFiles;
+// The New Enemies workshop's enemies from the mods folder (EconomyConfig::EnemyMod): each found mod's archives (ScanModSkins),
+// read in place of the game's in the arenas where it plays (UpdateModRedirects); MOD SETTINGS' ENEMY MODS line.
+std::map<std::string, std::vector<fileredirect::Redirect>> g_modEnemyFiles;
+std::vector<std::string> g_enemyModsFound;  // their names, in content order
+bool g_enemyFolderUsed = false;              // mods\Enemies holds something
+// The mod enemies met in the run (pq-credit: their makers on the run's end screen; NoteModEnemyMet).
+struct ModEnemiesMet {
+    std::string run;
+    std::vector<std::string> ids;
+};
+ModEnemiesMet g_modEnemiesMet;
+std::vector<std::string> ModEnemiesMetIn(const std::string& run) {
+    return !run.empty() && g_modEnemiesMet.run == run ? g_modEnemiesMet.ids : std::vector<std::string>{};
+}
 // The uniques held beside their base guns whose own archive is built and redirected (UpdateModRedirects): named id -> the
 // path their model loads at (besidepack::ModelPath).
 std::map<std::string, std::string> g_besideModels;
@@ -2086,11 +2100,14 @@ std::filesystem::path GunDropFolder(const rm::SkinMod& mod) {
     const std::filesystem::path weapons = ModsFolder() / L"Weapons";
     return mod.drop_folder.empty() ? weapons : weapons / rm::PathFromText(mod.drop_folder);
 }
+std::filesystem::path EnemyDropFolder(const rm::EconomyConfig::EnemyMod& mod) {
+    return ModsFolder() / L"Enemies" / rm::PathFromText(mod.drop_folder);
+}
 // Enhanced Movement's (plugin_mods.h): its download unpacks there, and the game's start looks there for it.
 std::filesystem::path EmDropFolder() { return ModsFolder() / std::wstring(pluginmods::kEmDropFolder); }
 std::vector<std::filesystem::path> DropFolders() {
     std::vector<std::filesystem::path> out = {ModsFolder(), ModsFolder() / L"Skins", ModsFolder() / L"Weapons", ModsFolder() / L"Custom",
-                                              EmDropFolder()};
+                                              ModsFolder() / L"Enemies", EmDropFolder()};
     const auto add = [&out](std::filesystem::path p) {
         if (std::find(out.begin(), out.end(), p) == out.end()) out.push_back(std::move(p));
     };
@@ -2101,6 +2118,9 @@ std::vector<std::filesystem::path> DropFolders() {
     }
     for (const rm::NamedWeaponDef& n : g->content->named_weapons()) {
         if (n.mod && !n.mod->drop_folder.empty()) add(GunDropFolder(*n.mod));
+    }
+    for (const auto& m : g->content->economy().enemy_mods) {
+        if (!m.drop_folder.empty()) add(EnemyDropFolder(m));
     }
     return out;
 }
@@ -2134,7 +2154,8 @@ void StartUnpack(const std::filesystem::path& root, const std::filesystem::path&
 void StartUnpacks(const std::filesystem::path& root) {
     std::error_code ec;
     const std::vector<std::filesystem::path> folders = root == ModsFolder() ? DropFolders() : std::vector<std::filesystem::path>{root};
-    const std::vector<std::filesystem::path> tops = {ModsFolder(), ModsFolder() / L"Skins", ModsFolder() / L"Weapons", ModsFolder() / L"Custom"};
+    const std::vector<std::filesystem::path> tops = {ModsFolder(), ModsFolder() / L"Skins", ModsFolder() / L"Weapons", ModsFolder() / L"Custom",
+                                                     ModsFolder() / L"Enemies"};
     for (const std::filesystem::path& folder : folders) {
         if (!std::filesystem::is_directory(folder, ec)) continue;
         const bool deep = std::find(tops.begin(), tops.end(), folder) == tops.end();
@@ -2241,6 +2262,18 @@ void ResolveEmMotions() {
 
 bool IsEmDownload(const std::filesystem::path& archive) {
     return modfiles::IsBelowFolder(archive, EmDropFolder()) || pluginmods::HasText(archive.filename().wstring(), L"enhanced movement");
+}
+
+// MOD SETTINGS' ENEMY MODS line (the New Enemies workshop): shown once mods\Enemies holds anything; it only tells.
+bool EnemyModsRowShown() { return g_enemyFolderUsed && !g->content->economy().enemy_mods.empty(); }
+std::string EnemyModsRowText() {
+    return "ENEMY MODS   " + (g_enemyModsFound.empty() ? std::string("NONE FOUND") : std::to_string(g_enemyModsFound.size()) + " FOUND");
+}
+std::string EnemyModsRowHelp() {
+    if (g_enemyModsFound.empty()) return "No enemy mod found in mods\\Enemies: each goes\ninto its own folder there (HOW TO ADD MODS.txt).";
+    std::string names;
+    for (const std::string& n : g_enemyModsFound) names += (names.empty() ? "" : ", ") + Plain(n);
+    return names + ".\nEach plays in some arenas of an offline run.";
 }
 
 pluginmods::Status EmStatus() {
@@ -3010,6 +3043,74 @@ void ScanModSkins() {
     g_modWeaponFiles = std::move(guns);
     g->run->SetInstalledModWeapons(std::move(gunsFound));
     if (gunsChanged || changed) LogInParts("mods: weapon looks:", gunLine.empty() ? " none in the content" : gunLine);
+    // The New Enemies workshop's enemies from the mods folder (EconomyConfig::EnemyMod, q.modjoin "own"): one counts as found
+    // when its folder, mods\Enemies\<drop_folder>, holds an archive (and each file it lists, if any); every archive there (the
+    // first of its name, by path) is read in place of the game's own in the arenas where it plays (UpdateModRedirects).
+    std::map<std::string, std::vector<fileredirect::Redirect>> enemies;
+    rm::StringSet enemiesFound;
+    std::vector<std::string> enemyNames;
+    std::string enemyLine;
+    std::set<std::string> enemyFolders;
+    for (const auto& m : g->content->economy().enemy_mods) {
+        if (m.drop_folder.empty()) continue;
+        const std::filesystem::path folder = EnemyDropFolder(m);
+        enemyFolders.insert(LowerAscii(m.drop_folder));
+        std::map<std::string, std::filesystem::path> archives;  // lowercase name -> the first by path
+        std::error_code there;
+        if (std::filesystem::is_directory(folder, there)) {
+            std::vector<std::filesystem::path> files;
+            modfiles::WalkFiles(folder, -1, [&](const std::filesystem::path& file, int) { files.push_back(file); });
+            std::sort(files.begin(), files.end(), [](const auto& a, const auto& b) { return modfiles::PlainPath(a) < modfiles::PlainPath(b); });
+            for (const auto& file : files) {
+                std::string ext = LowerAscii(rm::PathText(file.extension()));
+                if (ext != ".arc" || !modfiles::IsArcFile(file)) continue;
+                archives.emplace(LowerAscii(rm::PathText(file.filename())), file);
+            }
+        }
+        std::string missing;
+        for (const std::string& f : m.files) {
+            if (archives.count(LowerAscii(f)) == 0) missing += " " + f;
+        }
+        if (archives.empty() || !missing.empty()) {
+            if (std::filesystem::is_directory(folder, there))
+                enemyLine += " " + m.id + (archives.empty() ? " (its folder has no .arc)" : " missing" + missing) + ";";
+            continue;
+        }
+        std::vector<fileredirect::Redirect> redirects;
+        std::string names;
+        for (const auto& [name, file] : archives) {
+            const std::string tail = "Image\\Archive\\" + rm::PathText(file.filename());
+            redirects.push_back({fileredirect::NormaliseTail(std::wstring(tail.begin(), tail.end())), file.wstring()});
+            names += (names.empty() ? "" : ", ") + rm::PathText(file.filename());
+        }
+        enemies[m.id] = std::move(redirects);
+        enemiesFound.insert(m.id);
+        enemyNames.push_back(m.name);
+        enemyLine += " " + m.id + " found (" + names + ");";
+    }
+    // A folder in mods\Enemies no enemy mod of ours names: said once (its files are left alone).
+    bool enemyFolderUsed = !enemies.empty();
+    {
+        std::error_code there;
+        const std::filesystem::path top = ModsFolder() / L"Enemies";
+        if (std::filesystem::is_directory(top, there)) {
+            static std::set<std::string> told;
+            for (const auto& entry : std::filesystem::directory_iterator(top, there)) {
+                const std::string name = rm::PathText(entry.path().filename());
+                enemyFolderUsed = true;
+                if (entry.is_directory(there) && enemyFolders.count(LowerAscii(name)) == 0 && told.insert(LowerAscii(name)).second)
+                    RM_LOGW("mods: Enemies\\%s is no enemy mod Rogue Mercenaries knows (each has its own folder there: see HOW TO ADD MODS.txt)",
+                            name.c_str());
+            }
+        }
+    }
+    const bool enemiesChanged = enemies.size() != g_modEnemyFiles.size() ||
+                                !std::equal(enemies.begin(), enemies.end(), g_modEnemyFiles.begin(), [](const auto& a, const auto& b) { return a.first == b.first; });
+    g_modEnemyFiles = std::move(enemies);
+    g_enemyModsFound = std::move(enemyNames);
+    g_enemyFolderUsed = enemyFolderUsed;
+    g->run->SetInstalledEnemyMods(std::move(enemiesFound));
+    if ((enemiesChanged || changed) && !enemyLine.empty()) LogInParts("mods: enemy mods:", enemyLine);
     g_modRedirectSkin = "-";  // set again on the next tick
 }
 
@@ -3798,6 +3899,18 @@ void UpdateModRedirects() {
     }
     for (const auto& [id, model] : finishModels) key += "finish:" + id + ",";
     g_finishModels = finishModels;  // the loads' (UpdatePreloads) and the guns' (DriveFinishModels)
+    // The arena's enemy from the mods folder (the New Enemies workshop, offline runs): its archives for the arena's loads, the
+    // game's own again in the next arena without it.
+    std::string enemyMod;
+    if (g->run->HasActiveRun()) {
+        if (const auto* mod = g->run->PlannedModEnemy()) {
+            if (const auto it = g_modEnemyFiles.find(mod->id); it != g_modEnemyFiles.end()) {
+                enemyMod = mod->id;
+                redirects.insert(redirects.end(), it->second.begin(), it->second.end());
+                key += "|enemy:" + mod->id;
+            }
+        }
+    }
     key += effects.empty() ? "" : "|effects";
     // The arena's track in the Mercenaries theme's place (music.h).
     const auto musicRedirects = music::Redirects();
@@ -3829,6 +3942,14 @@ void UpdateModRedirects() {
         }
     }
     woreBefore = wearing;
+    static std::string enemyModBefore;
+    if (enemyMod != enemyModBefore) {
+        if (!enemyMod.empty())
+            RM_LOGI("mods: the arena's enemy mod %s: %zu archive(s) read from mods\\Enemies for the next loads", enemyMod.c_str(), g_modEnemyFiles[enemyMod].size());
+        else
+            RM_LOGI("mods: %s's archives are the game's own again for the next loads", enemyModBefore.c_str());
+        enemyModBefore = enemyMod;
+    }
     for (const std::string& skin : wearing) {
         RM_LOGI("mods: %s wears its mod (%zu files read from the mods folder%s)", skin.c_str(), g_modSkinFiles[skin].size(),
                 skin == g_partnerSkinWorn ? "; the online partner's" : "");
@@ -6403,6 +6524,11 @@ nativemenu::Item AscensionRow(const rm::RunController& run) {
                                  {},
                                  list});
         if (newest != nullptr) item.sections.push_back({"NEW AT " + std::to_string(level) + ": " + Upper(Plain(newest->name)), {}, Plain(newest->text)});
+        // Its New Enemies bands (q.bands, the select tile's line, pq-tile): what each band on adds to the enemies.
+        for (const auto& band : g->content->economy().ascension.bands) {
+            if (band.from_level > level || band.text.empty()) continue;
+            item.sections.push_back({"FROM " + std::to_string(band.from_level) + ": ENEMIES", {}, Plain(band.text)});
+        }
     }
     item.sections.push_back({std::string(), {}, "Left and right change it. " + highest + " A Marathon win at your highest opens the next."});
     return item;
@@ -6967,6 +7093,15 @@ nativemenu::Screen RunDetailsScreen(rm::RunController& run) {
             "skull");
     }
     add(Upper(Plural(s.total_kills, "kill")), "Enemies killed in this run.", "crosshair");
+    // The enemies from the mods folder the run met, with their makers (pq-credit).
+    if (const std::vector<std::string> met = ModEnemiesMetIn(s.run_id); !met.empty()) {
+        std::string who;
+        for (const std::string& id : met) {
+            const auto* mod = g->content->economy().FindEnemyMod(id);
+            if (mod != nullptr) who += (who.empty() ? "" : "\n") + Plain(mod->name) + " (mod by " + Plain(mod->author) + ")";
+        }
+        if (!who.empty()) add("MOD ENEMIES", who, "skull");
+    }
     add("TIME " + Upper(DurationText(s.time_seconds)), "Time spent fighting in the run's arenas.", "clock");
     add(rm::NairaText(s.supplies_earned) + " EARNED", rm::NairaText(s.supplies_spent) + " spent in the shop.",
         "supplies");
@@ -8360,6 +8495,8 @@ private:
                     if (em.problem) item.detail = "!";
                     screen.items.push_back(std::move(item));
                 }
+                // The enemies from the mods folder (the New Enemies workshop), when its Enemies folder holds anything.
+                if (EnemyModsRowShown()) screen.items.push_back(Item{EnemyModsRowText(), EnemyModsRowHelp(), false, 0, "skull"});
                 // The Season Shop: the tag a supporter writes on Ko-fi, and the Steam link (one wallet for a PC and a Deck).
                 if (g_season.catalogue) {
                     if (!g_season.state) AskSeason(Now());
@@ -10116,14 +10253,17 @@ private:
             case ScreenId::ModSettings: {
                 // After MUSIC, TOP RIGHT TEXT and HIT SHAKE: ENHANCED MOVEMENT's line when it shows (it only tells), the
                 // Season Shop's SEASON TAG and STEAM LINK, MAKE A BUG REPORT, then BACK.
-                const int emRow = EmStatus().show ? 7 : -1;
-                const int seasonRow = g_season.catalogue ? (emRow >= 0 ? 8 : 7) : -1;  // SEASON TAG, then STEAM LINK
-                const int reportRow = (emRow >= 0 ? 8 : 7) + (seasonRow >= 0 ? 2 : 0);
+                // ENEMY MODS' line after it when it shows (it only tells too).
+                int next = 7;
+                const int emRow = EmStatus().show ? next++ : -1;
+                const int enemyRow = EnemyModsRowShown() ? next++ : -1;
+                const int seasonRow = g_season.catalogue ? next : -1;  // SEASON TAG, then STEAM LINK
+                const int reportRow = next + (seasonRow >= 0 ? 2 : 0);
                 if (index < 0 || index == reportRow + 1) {
                     d.outcome = Outcome::Back;
                     break;
                 }
-                if (index == emRow) {
+                if (index == emRow || index == enemyRow) {
                     d.outcome = Outcome::Denied;
                     break;
                 }
@@ -16188,6 +16328,14 @@ std::string g_coopPlayersLast, g_coopViewsLast, g_coopPadsLast;
 bool g_devSaveGuard = false;
 unsigned g_devMortalSeats = 0;
 void RegisterElite(std::uintptr_t unit, const std::string& element, double now, int health, bool remote = false);  // with the elites, below
+// The New Enemies workshop's (2026-12-12), below DriveElites: a variant's, a mod enemy's or a champion boss's numbers on its unit.
+void RegisterTraits(std::uintptr_t unit, const rm::SpawnRequest& r, double now, int health);
+void RegisterChampionTraits(std::uintptr_t unit, double now, int health);
+const char* PlagaClass(int type);  // below
+bool PlagaFormLoaded(int type);    // below
+void HoldStill(std::uintptr_t unit, double until, const char* why);  // below (the champion boss's pauses)
+double VariantHpMult(const rm::SpawnRequest& r);
+void NoteModEnemyMet(const rm::EconomyConfig::EnemyMod& mod);
 netprobe::ArenaElites HostElites();  // the host's live elites for its heartbeat (M11b B6), with the elites below
 double EliteHpMult(const std::string& elite);  // a mini-boss's health multiplier (economy elites.hp_mult), else 1  // "mortal <seat> on|off": dev invulnerability spares that player (M10 tests)
 double g_padRelease[4] = {0.0, 0.0, 0.0, 0.0};
@@ -16551,6 +16699,7 @@ std::vector<std::string> OnlineEnemyClasses() {
         const auto* map = g->content->FindMapByStage(key);
         if (!map || map->boss) continue;
         for (const auto& enemy : map->roster) {
+            if (enemy.offline) continue;  // the New Enemies workshop's: offline runs only
             if (enemy.weight > 0 && std::find(classes.begin(), classes.end(), enemy.unit_class) == classes.end())
                 classes.push_back(enemy.unit_class);
         }
@@ -17194,6 +17343,21 @@ void DriveDirector(double now) {
                 RM_LOGI("champion: the %s at %d of %d health calls in %d (phase %d of %d)", run.Champion()->name.c_str(), hp->hp, hp->max,
                         called, run.ChampionPhase(), run.ChampionPhases());
             }
+            // A champion boss after each chunk of its health: inactive and unhurt for a moment (the user's note on q.cboss: "give
+            // him also some invulnerability seconds (in which he's inactive) after each chunk"; SetGuardedUnit refuses the hits).
+            static double pausedAt = -1.0;
+            if (run.ChampionPaused(now)) {
+                HoldStill(g->boss.unit, now + 0.25, "champion boss pause");
+                if (pausedAt < 0.0) {
+                    pausedAt = now;
+                    g->notice = "INVULNERABLE";
+                    g->noticeUntil = now + std::max(1.0, g->content->economy().champions.boss.pause_seconds);
+                    RM_LOGI("champion: the %s pauses, unhurt, at %d of %d health", run.Champion()->name.c_str(), hp->hp, hp->max);
+                }
+            } else if (pausedAt >= 0.0) {
+                pausedAt = -1.0;
+                RM_LOGI("champion: the %s moves again", run.Champion()->name.c_str());
+            }
         }
     }
     DriveGuardedChampion(run, now);  // The Executioner's Promise: his men, then one hit
@@ -17277,6 +17441,16 @@ void DriveDirector(double now) {
             run.DirectorSpawnFailed(r.ticket);
             continue;
         }
+        // A plaga form whose archive is not in memory (the New Enemies workshop's, planned for an arena whose stage loaded
+        // without it): the Majini carries none rather than burst into a class the stage lacks.
+        if (r.plaga > 0 && !PlagaFormLoaded(r.plaga)) {
+            for (auto& [name, value] : spec.fields) {
+                if (name == "plaga") value = 0.0;
+            }
+            static int logged = 0;
+            if (logged++ < 4)
+                RM_LOGW("director: plaga %d (%s) is not loaded on this stage; the %s carries none", r.plaga, PlagaClass(r.plaga), r.unit_class.c_str());
+        }
         const std::uintptr_t unit = director::Spawn(spec);
         if (!unit) {
             RM_LOGW("director: %s at %.0f %.0f %.0f failed", r.unit_class.c_str(), pos[0], pos[1], pos[2]);
@@ -17299,7 +17473,7 @@ void DriveDirector(double now) {
         const std::uintptr_t standing = run.SeatCount() > 1 && players.size() == 1 ? (seatUnit[0] ? seatUnit[0] : seatUnit[1]) : 0;
         const std::uintptr_t forPlayer = r.seat >= 0 && r.seat < 2 && players.size() > 1 ? seatUnit[r.seat] : standing;
         if (forPlayer && !r.boss) SafeStore<std::uintptr_t>(unit + re5::off::kEnemyTarget, forPlayer);
-        if (r.add) {
+        if (r.add && !r.called) {  // an enemy's call for help (the Shrieker's) brings regular enemies
             g_bossAddUnits.insert(unit);
             if (r.hp > 0) g_addHealth.push_back({unit, r.hp, now});
             RM_LOGI("director: the boss's add %s%s", r.unit_class.c_str(), r.hp > 0 ? (", health " + std::to_string(r.hp)).c_str() : "");
@@ -17308,6 +17482,11 @@ void DriveDirector(double now) {
         if (r.break_in) {
             if (r.hp > 0) g_addHealth.push_back({unit, r.hp, now});
             g->notice = Upper(Plain(r.break_in_name)) + " BREAKS IN";
+            // A mod enemy credits its maker (the New Enemies workshop's pq-credit: "NEMESIS BREAKS IN - mod by Angeltitilxyz").
+            if (const auto* mod = r.mod_enemy.empty() ? nullptr : g->content->economy().FindEnemyMod(r.mod_enemy); mod != nullptr && mod->Wears(r.unit_class)) {
+                g->notice += " - MOD BY " + Upper(Plain(mod->author));
+                if (!mod->line.empty()) g->toasts.Push(mod->line);
+            }
             g->noticeUntil = now + 4.0;
             RM_LOGI("break-in: the %s (%s, health %d) breaks into arena %d", r.break_in_name.c_str(), r.unit_class.c_str(), r.hp,
                     run.state().arena_index);
@@ -17317,7 +17496,8 @@ void DriveDirector(double now) {
         int eliteHealth = 0;
         if (!r.boss && !(r.add && r.hp > 0) && !(r.break_in && r.hp > 0)) {
             const auto& health = g->content->economy().enemy_health;
-            const double mult = r.elite.empty() ? 1.0 : EliteHpMult(r.elite);
+            // A variant's own share (a Brute's twice) and a mod variant's (the Requiem Licker's 1.3) on top (New Enemies).
+            const double mult = (r.elite.empty() ? 1.0 : EliteHpMult(r.elite)) * VariantHpMult(r);
             int own = 0;
             if (const auto it = health.find(r.unit_class); it != health.end()) {
                 own = it->second;
@@ -17331,12 +17511,16 @@ void DriveDirector(double now) {
             }
         }
         if (!r.elite.empty()) RegisterElite(unit, r.elite, now, eliteHealth);
+        // The New Enemies workshop: a variant's numbers, a mod enemy's, NEW the first time a kind is met (offline only).
+        if (!r.boss) RegisterTraits(unit, r, now, r.break_in && r.hp > 0 ? r.hp : eliteHealth);
         if (r.boss) {
             // The game keeps health in 16 bits: a boss scaled past 32767 has 32767 (Uroboros Aheri's 28000 at arena 8 came
             // to 58240, and the health was written again every frame for 3 s, never taking).
             const int health = std::min(r.hp, 32767);
             g->boss = {unit, health, now};
             StartBossWatch(r.unit_class);
+            // A champion: its mod's numbers, a champion boss's title, affixes and enrage (q.cboss "route").
+            if (run.Champion() != nullptr) RegisterChampionTraits(unit, now, health);
             RM_LOGI("director: boss %s (%s) spawned, health %d%s", r.unit_class.c_str(),
                     arenaMap && arenaMap->boss ? arenaMap->boss->name.c_str() : "?", health,
                     health < r.hp ? (" (" + std::to_string(r.hp) + " scaled, past the game's 32767)").c_str() : "");
@@ -18068,6 +18252,12 @@ std::string PreloadPlayersLine(const std::vector<rmre5::preloads::Player>& playe
 
 // The plaga a Majini of this type (descriptor mPlagaType) bursts into. The game's set-record
 // load (0x0072AB20) queues it for the stage's own Majini; a run-planned guest's comes with it.
+const char* PlagaClass(int type);
+// Its plaga form's archive is in memory (or there is no form to check).
+bool PlagaFormLoaded(int type) {
+    const char* cls = PlagaClass(type);
+    return cls == nullptr || !resources::Available() || resources::ArchiveLoaded(cls);
+}
 const char* PlagaClass(int type) {
     switch (type) {
         case 1: return "uEm0d";
@@ -18238,6 +18428,13 @@ void UpdatePreloads() {
     // The big one planned to break in loads with them (a change of it loads the stage's extras again).
     const std::optional<rm::MapEnemy> breakIn = planned ? g->run->PlannedBreakIn() : std::nullopt;
     if (breakIn) guests.push_back(breakIn->unit_class + " (to break in)");
+    // The New Enemies workshop's planned for this arena (offline): its plaga forms, its variants' weapons, its mods folder enemy
+    // (UpdateModRedirects dresses its base classes); a change of them loads the stage's extras again.
+    const std::vector<int> plagaForms = planned ? g->run->PlannedPlagas() : std::vector<int>{};
+    const std::vector<std::string> variantKinds = planned ? g->run->PlannedVariants() : std::vector<std::string>{};
+    for (const int form : plagaForms) guests.push_back("plaga " + std::to_string(form));
+    for (const std::string& v : variantKinds) guests.push_back("variant " + v);
+    if (const auto* mod = planned ? g->run->PlannedModEnemy() : nullptr) guests.push_back("mod " + mod->id);
     // Every local player's borrowed moves (split screen's player 2 too).
     const std::vector<rmre5::preloads::Player> players = runLoads ? LocalPreloadPlayers() : std::vector<rmre5::preloads::Player>{};
     const std::vector<const char*> bossArchives = runLoads ? BossArchivesForRun(players) : std::vector<const char*>{};
@@ -18478,7 +18675,13 @@ void UpdatePreloads() {
                     enemies.push_back(*enraged);
                 }
             }
+            int leftOut = 0;
             for (const rm::MapEnemy& e : enemies) {
+                // Online: none of the New Enemies workshop's (the Kijuju looks, Lost in Nightmares' Executioner).
+                if (e.offline && onlineLoads) {
+                    ++leftOut;
+                    continue;
+                }
                 addClass(e.unit_class);
                 for (const std::int64_t arm : e.arms) addArm(arm);
                 for (const rm::EnemyProfile& p : e.profiles) {
@@ -18487,6 +18690,24 @@ void UpdatePreloads() {
                         if (field == "plaga") {
                             if (const char* plaga = PlagaClass(static_cast<int>(value))) addClass(plaga);
                         }
+                    }
+                }
+            }
+            if (leftOut > 0) {
+                static int logged = 0;
+                if (logged++ < 4) RM_LOGI("resources: online, stage %d leaves out %d offline-only enem%s (new enemies)", map->stage, leftOut, leftOut == 1 ? "y" : "ies");
+            }
+            // The arena's plaga forms (its carriers' heads burst into them) and its variants' weapons (a Shield Majini's
+            // shield, a Bomber's dynamite).
+            if (planned && !onlineLoads) {
+                for (const int form : plagaForms) {
+                    if (const char* plaga = PlagaClass(form)) addClass(plaga);
+                }
+                for (const std::string& id : variantKinds) {
+                    const auto* kind = g->content->economy().variants.Find(id);
+                    if (kind == nullptr) continue;
+                    for (const auto& [field, value] : kind->fields) {
+                        if (field == "arm") addArm(static_cast<std::int64_t>(value));
                     }
                 }
             }
@@ -19879,6 +20100,7 @@ void DrawCompactIntel(const std::vector<InfoCell>& cells, combathud::Strip strip
     list->PopClipRect();
 }
 
+const char* AffixTitle(const std::string& affix);  // with the elites, below (the boss bar's champion boss)
 #include "hud_modules.inc"
 #include "achievements_card.inc"
 #include "test_guide.inc"  // tester builds' strip, the shop's TESTS tab and the proofs (the Online: The Next Level workshop, T5, T6)
@@ -23825,6 +24047,41 @@ struct EliteState {
 };
 std::map<std::uintptr_t, EliteState> g_elites;
 
+// ---- The New Enemies workshop (desk new-enemies, answered 2026-12-12) --------------------------------------------------------
+// A unit the director made as a variant (EconomyConfig::Variants: a Shield Majini, a Bomber, a Brute, a Runner, a Leech), with
+// a mod enemy's numbers (EconomyConfig::EnemyMod: Nemesis' speed and armor, the Regenerator's healing, Birkin's mutation, the
+// Shrieker's call) or as a champion boss (its affixes, its enrage): its numbers, no tint and no tag (a variant is no elite: the
+// elites keep theirs). The affixes work as the elites' do (economy elites' numbers), each unit any number of them. Offline runs
+// only (online leaves the workshop's enemies out).
+struct TraitState {
+    std::string name;              // its kind's (the logs, the notices)
+    std::string variant, mod;      // its variant kind's and enemy mod's ids
+    std::set<std::string> affixes;
+    double speed = 1.0;            // its motions: the variant's, the mod's, swift's
+    double vampiric = 0.0;         // its hits on a player heal it this times the health they took
+    bool blast = false;            // its death blows up ...
+    bool lightBlast = false;       // ... at half the volatile elites' (a Bomber)
+    double regenPerSecond = 0.0, regenAfter = 0.0;
+    double armorLeft = 0.0, armorMax = 0.0;
+    double enrageAt = 0.0, enrageSpeed = 1.0;  // a champion boss
+    bool enraged = false;
+    std::string rule;              // a mod's: mutate_half, call_two
+    double speedAfter = 1.0;
+    bool ruled = false;            // its rule has played
+    bool champion = false;
+    double bornAt = 0.0;
+    std::array<float, 3> base{}, wrote{-1.0f, -1.0f, -1.0f};  // its motions' speeds (ScaleMotions)
+    int lastHp = -1;
+    double lastHurt = 0.0, regenOwed = 0.0, lastTick = -1.0;
+    bool dead = false, blasted = false;
+    double diedAt = 0.0;
+    float at[3] = {};
+};
+std::map<std::uintptr_t, TraitState> g_traits;
+int g_traitsGeneration = -1;
+double TraitArmoredShare(std::uintptr_t enemy, double damage, double now);  // with the traits, below DriveElites
+void TraitVampiricHit(std::uintptr_t attacker, double taken);
+
 bool IsEliteAffix(const std::string& s) {
     return s == "armored" || s == "swift" || s == "regenerating" || s == "vampiric" || s == "volatile";
 }
@@ -24064,7 +24321,9 @@ void PlayEliteLook(const std::string& element, std::uintptr_t unit);  // below
 // 1 for anything else. Under g->mutex.
 double ArmoredShare(std::uintptr_t enemy, double damage, double now) {
     const auto it = g_elites.find(enemy);
-    if (it == g_elites.end() || it->second.dead || it->second.remote || it->second.affix != "armored" || it->second.armorLeft <= 0.0) return 1.0;
+    // A mod enemy's, a champion boss's (the New Enemies workshop): any unit not an armored elite.
+    if (it == g_elites.end() || it->second.affix != "armored") return TraitArmoredShare(enemy, damage, now);
+    if (it->second.dead || it->second.remote || it->second.armorLeft <= 0.0) return 1.0;
     EliteState& e = it->second;
     e.armorLeft -= std::max(0.0, damage);
     if (e.armorLeft <= 0.0) {
@@ -24081,7 +24340,11 @@ double ArmoredShare(std::uintptr_t enemy, double damage, double now) {
 // A vampiric mini-boss's hit on a player (IncomingImpl, `taken`: the health the hit takes) heals it vampiric_heal times that.
 void VampiricHit(std::uintptr_t attacker, double taken) {
     const auto it = g_elites.find(attacker);
-    if (it == g_elites.end() || it->second.dead || it->second.affix != "vampiric" || taken <= 0.0) return;
+    if (it == g_elites.end() || it->second.affix != "vampiric") {
+        TraitVampiricHit(attacker, taken);  // a Leech's, a vampiric mod enemy's or champion boss's
+        return;
+    }
+    if (it->second.dead || taken <= 0.0) return;
     if (it->second.remote) {  // the guest's copy (M11b B6): the host heals its own by the health this hit took
         QueueOnlineVampiricHit(attacker, taken);
         PlayEliteLook("incendiary", attacker);
@@ -24246,6 +24509,7 @@ void DriveSwift(double now) {
     for (const auto& [unit, cls] : g->directorUnits) {
         if (unit == 0 || unit == g->boss.unit) continue;
         if (const auto e = g_elites.find(unit); e != g_elites.end() && e->second.affix == "swift") continue;
+        if (g_traits.count(unit) != 0) continue;  // DriveTraits sets its speed, Swift's in it
         const auto hp = engine::ReadHp(unit);
         if (!hp || hp->hp <= 0 || FrozenNow(unit, now)) continue;
         SwiftMotion& s = g_swiftUnits[unit];
@@ -24418,6 +24682,327 @@ void DriveElites(double now) {
             HurtPlayerBy(p.unit, p.seat, el.burn_fraction * 0.5, "burning (an incendiary elite's hit)");
             PlayEliteLook("incendiary", p.unit);
         }
+    }
+}
+
+// ---- The New Enemies workshop's units (TraitState, above) ------------------------------------------------------------------
+
+void ResetTraitsFor(int generation) {
+    if (g_traitsGeneration == generation) return;
+    g_traitsGeneration = generation;
+    g_traits.clear();
+}
+
+// NEW in ARENA INTEL (pq-new): the first time this profile meets a kind, its name and how it fights.
+void NoteNewEnemy(const std::string& key) {
+    if (!g->run->HasActiveRun()) return;
+    const auto note = g->run->EnemyNoteFor(key);
+    if (!note || !g->run->MeetEnemy(key)) return;
+    g->toasts.Push("NEW: " + note->name + ". " + note->text);
+    RM_LOGI("new enemies: first meeting with %s (%s)", key.c_str(), note->name.c_str());
+}
+
+void NoteModEnemyMet(const rm::EconomyConfig::EnemyMod& mod) {
+    const std::string& run = g->run->state().run_id;
+    if (g_modEnemiesMet.run != run) g_modEnemiesMet = {run, {}};
+    if (std::find(g_modEnemiesMet.ids.begin(), g_modEnemiesMet.ids.end(), mod.id) != g_modEnemiesMet.ids.end()) return;
+    g_modEnemiesMet.ids.push_back(mod.id);
+    RM_LOGI("new enemies: the mods folder's %s (%s by %s) plays in arena %d", mod.name.c_str(), mod.mod_name.c_str(), mod.author.c_str(),
+            g->run->state().arena_index);
+}
+
+double VariantHpMult(const rm::SpawnRequest& r) {
+    if (OnlineArenaOwnsMatch()) return 1.0;
+    const auto& eco = g->content->economy();
+    double mult = 1.0;
+    if (const auto* k = r.variant.empty() ? nullptr : eco.variants.Find(r.variant)) mult *= k->hp_mult;
+    if (const auto* m = r.mod_enemy.empty() ? nullptr : eco.FindEnemyMod(r.mod_enemy); m != nullptr && !m->heavy) mult *= m->hp_mult;
+    return mult;
+}
+
+// A unit `mult` times its size (uCoord's scale), as a mini-boss's.
+void ScaleUnitSize(std::uintptr_t unit, double mult) {
+    float own[3];
+    for (int k = 0; k < 3; ++k) {
+        own[k] = ReadOr<float>(unit + re5::off::kUnitScale + k * 4, -1.0f);
+        if (!(own[k] > 0.2f && own[k] < 5.0f)) return;
+    }
+    for (int k = 0; k < 3; ++k) SafeStore<float>(unit + re5::off::kUnitScale + k * 4, static_cast<float>(own[k] * mult));
+}
+
+// The elites' affixes on a trait unit, with the elites' numbers (a mod's own regeneration first).
+void ApplyTraitAffixes(TraitState& t, std::uintptr_t unit, int health) {
+    const auto& el = g->content->economy().elites;
+    for (const std::string& a : t.affixes) {
+        if (a == "armored") {
+            const auto hp = engine::ReadHp(unit);
+            const int full = health > 0 ? health : hp ? hp->max : 0;
+            t.armorMax = t.armorLeft = std::max(1.0, full * el.armor_fraction);
+        } else if (a == "swift") {
+            t.speed *= el.swift_speed;
+        } else if (a == "regenerating" && t.regenPerSecond <= 0.0) {
+            t.regenPerSecond = el.regen_per_second;
+            t.regenAfter = el.regen_after;
+        } else if (a == "vampiric") {
+            t.vampiric = std::max(t.vampiric, el.vampiric_heal);
+        } else if (a == "volatile") {
+            t.blast = true;
+            t.lightBlast = false;
+        }
+    }
+}
+
+void ApplyModNumbers(TraitState& t, const rm::EconomyConfig::EnemyMod& mod) {
+    t.mod = mod.id;
+    t.name = mod.name;
+    t.speed *= mod.speed;
+    t.rule = mod.rule;
+    t.speedAfter = mod.speed_after;
+    if (mod.regen_per_second > 0.0) {
+        t.regenPerSecond = mod.regen_per_second;
+        t.regenAfter = mod.regen_after;
+    }
+}
+
+std::string AffixList(const std::set<std::string>& affixes) {
+    std::string out;
+    for (const std::string& a : affixes) out += (out.empty() ? "" : ", ") + std::string(AffixTitle(a));
+    return out;
+}
+
+void RegisterTraits(std::uintptr_t unit, const rm::SpawnRequest& r, double now, int health) {
+    if (!unit || OnlineArenaOwnsMatch() || !g->run->HasActiveRun()) return;
+    ResetTraitsFor(g->matchGeneration);
+    NoteNewEnemy(r.unit_class);
+    if (r.plaga > 0 && PlagaFormLoaded(r.plaga)) NoteNewEnemy("plaga:" + std::to_string(r.plaga));
+    const auto& eco = g->content->economy();
+    TraitState t;
+    t.name = r.unit_class;
+    t.bornAt = now;
+    t.lastHurt = now;
+    bool any = false;
+    if (const auto* k = r.variant.empty() ? nullptr : eco.variants.Find(r.variant)) {
+        any = true;
+        t.variant = k->id;
+        t.name = k->name;
+        t.speed *= k->speed;
+        t.vampiric = k->vampiric_heal;
+        t.blast = t.lightBlast = k->blast;
+        if (k->scale != 1.0) ScaleUnitSize(unit, k->scale);
+        NoteNewEnemy("variant:" + k->id);
+    }
+    // A mod enemy's numbers on every one of its base class in its arena (its look is all of them there); its health is the
+    // break-in's (the run's) or a variant mod's share (VariantHpMult).
+    if (const auto* mod = r.mod_enemy.empty() ? nullptr : eco.FindEnemyMod(r.mod_enemy); mod != nullptr && mod->Wears(r.unit_class)) {
+        any = true;
+        ApplyModNumbers(t, *mod);
+        t.affixes.insert(mod->affixes.begin(), mod->affixes.end());
+        NoteNewEnemy("mod:" + mod->id);
+        NoteModEnemyMet(*mod);
+    }
+    if (!any) return;
+    ApplyTraitAffixes(t, unit, health);
+    UnitPosition(unit, t.at);
+    static int logged = 0;
+    if (logged++ < 40 || !t.mod.empty()) {
+        RM_LOGI("new enemies: %s %08X is %s%s%s (speed x%.2f%s%s%s)", r.unit_class.c_str(), static_cast<unsigned>(unit), t.name.c_str(),
+                t.variant.empty() ? "" : (", variant " + t.variant).c_str(), t.mod.empty() ? "" : (", mod " + t.mod).c_str(), t.speed,
+                t.affixes.empty() ? "" : (", " + AffixList(t.affixes)).c_str(), t.blast ? ", blows up" : "",
+                t.vampiric > 0.0 ? ", heals from its hits" : "");
+    }
+    g_traits[unit] = std::move(t);
+}
+
+void RegisterChampionTraits(std::uintptr_t unit, double now, int health) {
+    if (!unit || OnlineArenaOwnsMatch()) return;
+    const auto view = g->run->ChampionBoss();
+    if (!view) return;
+    ResetTraitsFor(g->matchGeneration);
+    const auto* champion = g->run->Champion();
+    if (champion != nullptr) NoteNewEnemy(champion->unit_class);
+    TraitState t;
+    t.champion = true;
+    t.name = view->name;
+    t.bornAt = now;
+    t.lastHurt = now;
+    if (view->mod != nullptr) {
+        ApplyModNumbers(t, *view->mod);
+        NoteNewEnemy("mod:" + view->mod->id);
+        NoteModEnemyMet(*view->mod);
+    }
+    t.affixes.insert(view->affixes.begin(), view->affixes.end());  // the champion boss's and its mod's
+    t.enrageAt = view->enrage_at;
+    t.enrageSpeed = view->enrage_speed;
+    ApplyTraitAffixes(t, unit, health);
+    if (view->boss) {
+        // A title over its name (pq-titles), its affixes said once.
+        const std::string title = view->title.empty() ? Upper(Plain(view->name)) : Upper(Plain(view->title));
+        g->notice = title;
+        g->noticeUntil = now + 4.0;
+        g->toasts.Push(title + ": " + view->name + (t.affixes.empty() ? std::string(".") : ". " + AffixList(t.affixes) + "."));
+    }
+    if (view->mod != nullptr) g->toasts.Push(view->mod->name + ": mod by " + view->mod->author + ".");
+    RM_LOGI("champion: %s %08X, %s%s%s, enraged under %.0f%% (x%.2f), speed x%.2f", view->boss ? "a champion boss" : "a champion",
+            static_cast<unsigned>(unit), view->name.c_str(), view->title.empty() ? "" : (" (" + view->title + ")").c_str(),
+            t.affixes.empty() ? "" : (", " + AffixList(t.affixes)).c_str(), view->enrage_at * 100.0, view->enrage_speed, t.speed);
+    UnitPosition(unit, t.at);
+    g_traits[unit] = std::move(t);
+}
+
+double TraitArmoredShare(std::uintptr_t enemy, double damage, double now) {
+    const auto it = g_traits.find(enemy);
+    if (it == g_traits.end() || it->second.dead || it->second.armorLeft <= 0.0) return 1.0;
+    TraitState& t = it->second;
+    t.armorLeft -= std::max(0.0, damage);
+    if (t.armorLeft <= 0.0) {
+        t.armorLeft = 0.0;
+        g->notice = "ARMOR BROKEN";
+        g->noticeUntil = now + 2.5;
+        React(enemy, Reaction::Yoroke, now, true);
+        PlayEliteLook("explosive", enemy);
+        RM_LOGI("new enemies: the %s %08X's armor broke", t.name.c_str(), static_cast<unsigned>(enemy));
+    }
+    return g->content->economy().elites.armored_damage;
+}
+
+void TraitVampiricHit(std::uintptr_t attacker, double taken) {
+    const auto it = g_traits.find(attacker);
+    if (it == g_traits.end() || it->second.dead || it->second.vampiric <= 0.0 || taken <= 0.0) return;
+    const auto hp = engine::ReadHp(attacker);
+    if (!hp || hp->hp <= 0 || hp->hp >= hp->max) return;
+    const int heal = std::max(1, static_cast<int>(std::lround(taken * it->second.vampiric)));
+    const int to = std::min(hp->max, hp->hp + heal);
+    engine::WriteHp(attacker, to);
+    it->second.lastHp = to;
+    PlayEliteLook("incendiary", attacker);
+    static int logged = 0;
+    if (logged++ < 8) RM_LOGI("new enemies: the %s %08X healed from its hit %d -> %d/%d", it->second.name.c_str(), static_cast<unsigned>(attacker), hp->hp, to, hp->max);
+}
+
+// A trait unit's death blast (a Bomber's, half the volatile elites'; a volatile champion's, theirs) where it died.
+void TraitBlast(const TraitState& t, std::uintptr_t unit, bool bodyThere, double now) {
+    const auto& el = g->content->economy().elites;
+    const double share = t.lightBlast ? 0.5 : 1.0;
+    struct Standing {
+        int seat = 0;
+        std::uintptr_t unit = 0;
+        float at[3] = {};
+        double blastMult = 1.0;
+    };
+    std::vector<Standing> players;
+    ForEachSeatTurn([&] {
+        const auto p = engine::LocalPlayer();
+        const auto hp = p ? engine::ReadHp(p) : decltype(engine::ReadHp(p)){};
+        if (!p || !hp || hp->hp <= 0) return;
+        Standing s;
+        s.seat = g_adapterSeat;
+        s.unit = p;
+        UnitPosition(p, s.at);
+        s.blastMult = g->run->state().character.build.explosion_damage_mult;
+        players.push_back(s);
+    });
+    int nearest = 0;
+    float best = -1.0f;
+    for (const Standing& p : players) {
+        const float d = std::hypot(p.at[0] - t.at[0], p.at[2] - t.at[2]);
+        if (best < 0.0f || d < best) {
+            best = d;
+            nearest = p.seat;
+        }
+    }
+    RealBlast(t.at, nearest, t.lightBlast ? "a Bomber" : "a volatile enemy", now);
+    int hurt = 0, reached = 0;
+    for (const Standing& p : players) {
+        const float dx = p.at[0] - t.at[0], dy = p.at[1] - t.at[1], dz = p.at[2] - t.at[2];
+        if (dx * dx + dz * dz > static_cast<float>(el.blast_radius * el.blast_radius) || std::fabs(dy) >= 250.0f) continue;
+        HurtPlayerBy(p.unit, p.seat, el.blast_fraction * share * p.blastMult, t.lightBlast ? "a Bomber's blast" : "a volatile enemy's blast");
+        ++hurt;
+    }
+    for (const auto& [enemy, d] : EnemiesNear(t.at, static_cast<float>(el.blast_radius), unit)) {
+        (void)d;
+        DotDamage(enemy, el.blast_enemy_damage * share, now, Reaction::Flyoff);
+        const auto ehp = engine::ReadHp(enemy);
+        if (ehp && ehp->hp > 0) React(enemy, Reaction::Flyoff, now, true);
+        ++reached;
+    }
+    if (bodyThere) React(unit, Reaction::HeadBurst, now, true, true);
+    RM_LOGI("new enemies: the %s blew up (%d players, %d enemies within %.1f m)", t.name.c_str(), hurt, reached, el.blast_radius / 100.0);
+}
+
+void DriveTraits(double now) {
+    if (g_traitsGeneration != g->matchGeneration) {
+        ResetTraitsFor(g->matchGeneration);
+        return;
+    }
+    if (g_traits.empty()) return;
+    const bool offline = g->run->HasActiveRun() && g->run->phase() == rm::Phase::ArenaActive && !GamePaused() && !ItemScreenOpen();
+    if (!g->match.inMatch || !offline || OnlineArenaOwnsMatch()) return;
+    const auto& el = g->content->economy().elites;
+    const double swift = std::max(1.0, g->run->Ascension().enemy_speed);  // Ascension's Swift (DriveSwift leaves these here)
+    for (auto it = g_traits.begin(); it != g_traits.end();) {
+        const std::uintptr_t unit = it->first;
+        TraitState& t = it->second;
+        const auto hp = engine::ReadHp(unit);
+        if (hp && hp->hp > 0) {
+            UnitPosition(unit, t.at);
+            const double dt = t.lastTick < 0.0 ? 0.0 : std::clamp(now - t.lastTick, 0.0, 0.25);
+            t.lastTick = now;
+            const double share = hp->max > 0 ? static_cast<double>(hp->hp) / hp->max : 1.0;
+            if (t.enrageAt > 0.0 && !t.enraged && share <= t.enrageAt) {
+                t.enraged = true;
+                g->notice = Upper(Plain(t.name)) + " IS ENRAGED";
+                g->noticeUntil = now + 3.0;
+                RM_LOGI("champion: the %s %08X is enraged at %d of %d health (x%.2f)", t.name.c_str(), static_cast<unsigned>(unit), hp->hp, hp->max,
+                        t.enrageSpeed);
+            }
+            if (t.rule == "mutate_half" && !t.ruled && share <= 0.5) {
+                t.ruled = true;
+                g->notice = Upper(Plain(t.name)) + " MUTATES";
+                g->noticeUntil = now + 3.0;
+                React(unit, Reaction::Yoroke, now, true);
+                RM_LOGI("new enemies: the %s %08X mutates at half health (x%.2f)", t.name.c_str(), static_cast<unsigned>(unit), t.speedAfter);
+            }
+            if (t.rule == "call_two" && !t.ruled && (hp->hp < hp->max || now - t.bornAt >= 8.0)) {
+                t.ruled = true;
+                const int came = g->run->CallReinforcements(2, now);
+                if (came > 0) g->toasts.Push("The " + t.name + " calls for help");
+                RM_LOGI("new enemies: the %s %08X calls %d more", t.name.c_str(), static_cast<unsigned>(unit), came);
+            }
+            // Its speed: the variant's, the mod's, swift's, enraged, mutated; the elites' swift writer keeps an elite's.
+            const auto elite = g_elites.find(unit);
+            const bool eliteSwift = elite != g_elites.end() && elite->second.affix == "swift";
+            const double mult = t.speed * (t.enraged ? t.enrageSpeed : 1.0) * (t.rule == "mutate_half" && t.ruled ? t.speedAfter : 1.0) *
+                                (t.champion ? 1.0 : swift);
+            if (!eliteSwift && std::fabs(mult - 1.0) > 1e-4 && !FrozenNow(unit, now)) ScaleMotions(unit, t.base, t.wrote, mult);
+            if (t.regenPerSecond > 0.0) {
+                if (t.lastHp >= 0 && hp->hp < t.lastHp) t.lastHurt = now;
+                if (t.champion && g->run->ChampionPaused(now)) t.lastHurt = now;  // no healing while nothing can hurt it
+                if (now - t.lastHurt >= t.regenAfter && hp->hp < hp->max && dt > 0.0) {
+                    t.regenOwed += t.regenPerSecond * hp->max * dt;
+                    const int add = static_cast<int>(t.regenOwed);
+                    if (add > 0) {
+                        t.regenOwed -= add;
+                        engine::WriteHp(unit, std::min(hp->max, hp->hp + add));
+                    }
+                } else {
+                    t.regenOwed = 0.0;
+                }
+                const auto after = engine::ReadHp(unit);
+                t.lastHp = after ? after->hp : hp->hp;
+            }
+            ++it;
+            continue;
+        }
+        if (!t.dead) {
+            t.dead = true;
+            t.diedAt = now;
+            if (t.blast && hp) PlayEliteLook("explosive", unit);  // its warning
+        }
+        if (t.blast && !t.blasted && now - t.diedAt >= el.blast_delay) {
+            t.blasted = true;
+            TraitBlast(t, unit, hp.has_value(), now);
+        }
+        it = !t.blast || t.blasted ? g_traits.erase(it) : std::next(it);
     }
 }
 
@@ -34481,6 +35066,7 @@ private:
         { ProfileScope p("tick:DriveLevelHits"); DriveLevelHits(now); }
         { ProfileScope p("tick:DriveElites"); DriveElites(now); }
         { ProfileScope p("tick:DriveSwift"); DriveSwift(now); }
+        { ProfileScope p("tick:DriveTraits"); DriveTraits(now); }
         {
             // The mod's real explosions (real_blasts.h): set off as soon as made once the arena is over (no waiting for a
             // sound into the screens after it); forgotten when the match is (the stage takes its units away).
@@ -34594,7 +35180,7 @@ private:
                                                                                                                          : 0);
         // The Executioner's Promise: while one of his men stands or is still to come, the champion takes no damage
         // (DriveGuardedChampion drops him to one hit once they are gone).
-        SetGuardedUnit(g->boss.unit && !g->boss.dead && g->run->ChampionGuardsLeft() > 0 ? g->boss.unit : 0);
+        SetGuardedUnit(g->boss.unit && !g->boss.dead && (g->run->ChampionGuardsLeft() > 0 || g->run->ChampionPaused(Now())) ? g->boss.unit : 0);
         // "Go for him alone: double health" past what the game's health holds: his hits take their share.
         SetToughUnit(g->boss.unit && !g->boss.dead && g->run->Champion() != nullptr ? g->boss.unit : 0,
                      static_cast<float>(g->run->ChampionDamageScale()));

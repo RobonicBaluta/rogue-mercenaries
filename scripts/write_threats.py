@@ -58,6 +58,8 @@ CLASSES = {
     'uEm22': 4,                          # Chainsaw Majini (AtkCut, BreakDoor)
     'uEm23': 4,                          # Gatling Majini
     'uEm30': 2,                          # the dogs, Adjule (Bark, Snarl, NeckBite, AtckTentacle): fast, in packs
+    'uEm27': 4,                          # Lost in Nightmares' Executioner (the New Enemies workshop: "at 4, like the Chainsaw")
+    'uEm1d': 1, 'uEm1e': 1,              # the Town Majini's campaign looks (men, women), Majini like uEm10/uEm11
 }
 # A class's weight in the director's picks at each threat level, times its roster weight (the user, 2026-11-24:
 # "add dogs to the enemy possibilities, specially for the later stages get them to appear more ... like bigger

@@ -31,6 +31,9 @@ struct ProfileStats {
     /// Bosses beaten (the ladder, 2026-11-07): "<length id>:easy", "<length id>:hard", "finale",
     /// and "boss:<class>" for the boss itself (challenges that unlock characters and skins).
     StringSet bosses_beaten;
+    /// The kinds this profile has met (the New Enemies workshop, pq-new: "The first time you meet a kind, the box says NEW and
+    /// how it fights in one line"): EconomyConfig::enemy_notes keys.
+    StringSet met_enemies;
 };
 
 /// Snapshot of the run in progress, saved at StartRun and after each arena so earned credits

@@ -345,8 +345,10 @@ TEST_CASE("the shipped rosters plan guests from across the game for every later 
         const std::optional<MapEnemy> e = GuestEntry(c, unit_class);
         REQUIRE(e);
         // From a Mercenaries map (their rosters are surveyed), but the dogs: no Mercenaries stage has them, so their
-        // entry is the Bridge's (s104), whose campaign area places them (2026-11-24).
-        if (unit_class != "uEm30") CHECK(c.FindMapByStage(home)->stage < 100);
+        // entry is the Bridge's (s104), whose campaign area places them (2026-11-24); and Lost in Nightmares' Executioner,
+        // the Spencer Mansion's (s700; the New Enemies workshop, 2026-12-12), offline only.
+        if (unit_class != "uEm30" && unit_class != "uEm27") CHECK(c.FindMapByStage(home)->stage < 100);
+        if (unit_class == "uEm27") CHECK(e->offline);
         CHECK(c.economy().enemy_threat.table.classes.count(unit_class) == 1);
     }
     const std::vector<int> pool = Rotation(c);
@@ -369,7 +371,9 @@ TEST_CASE("the shipped rosters plan guests from across the game for every later 
                 // The class cap of the arena's threat level (run_rosters max_classes_by_level).
                 const RouteDef* rt = c.FindRoute(n.route_id);
                 const int level = c.economy().enemy_threat.Level(static_cast<int>(l) + 1, rt != nullptr ? rt->difficulty_tier : 1);
-                CHECK(static_cast<int>(m.roster.size() + n.guests.size()) <= std::max(cfg.MaxClasses(level), static_cast<int>(m.roster.size())));
+                // A Town look (MapEnemy::look) is no kind of its own: outside the cap.
+                const int own = static_cast<int>(std::count_if(m.roster.begin(), m.roster.end(), [](const MapEnemy& e) { return !e.look; }));
+                CHECK(own + static_cast<int>(n.guests.size()) <= std::max(cfg.MaxClasses(level), own));
                 int normal = 0;
                 for (const std::string& g : n.guests) normal += (GuestEntry(c, g) && !GuestEntry(c, g)->special && g != "uEm30") ? 1 : 0;
                 if (level >= 3 && normal >= 2) ++twoNormal;

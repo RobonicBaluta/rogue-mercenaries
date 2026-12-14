@@ -2891,7 +2891,7 @@ void ParseMaps(const Diag& file, const json& doc, std::vector<MapDef>& out) {
                     rd.Error("must be an object");
                     continue;
                 }
-                CheckKeys(rd, r, {"class", "arms", "profiles", "min_tier", "weight", "special", "ground", "max_alive"});
+                CheckKeys(rd, r, {"class", "arms", "profiles", "min_tier", "weight", "special", "ground", "max_alive", "offline", "look"});
                 MapEnemy enemy;
                 GetString(rd, r, "class", enemy.unit_class, true);
                 if (enemy.unit_class.rfind("uEm", 0) != 0) rd.Error("class must be an enemy class (uEm..)");
@@ -2941,6 +2941,8 @@ void ParseMaps(const Diag& file, const json& doc, std::vector<MapDef>& out) {
                 if (GetNumber(rd, r, "weight", enemy.weight, false) && enemy.weight < 0) rd.Error("weight must be >= 0");
                 GetBool(rd, r, "special", enemy.special, false);
                 GetBool(rd, r, "ground", enemy.ground, false);
+                GetBool(rd, r, "offline", enemy.offline, false);
+                GetBool(rd, r, "look", enemy.look, false);
                 std::int64_t enemyMax = 0;
                 if (GetInt(rd, r, "max_alive", enemyMax, false) && (enemyMax < 0 || enemyMax > 40)) rd.Error("max_alive must be 0..40");
                 enemy.max_alive = static_cast<int>(enemyMax);
@@ -3037,19 +3039,264 @@ void ParseLoadouts(const Diag& file, const json& doc, LoadoutConfig& out) {
     }
 }
 
+
+// The New Enemies workshop's sections (2026-12-12): plagas, variants, enemy_mods, enemy_notes, flash_grenades.
+bool IsEnemyClass(std::string_view c) { return c.size() == 5 && c.rfind("uEm", 0) == 0; }
+
+void GetClassSet(const Diag& d, const json& obj, std::string_view key, StringSet& out, bool required) {
+    std::vector<std::string> list;
+    if (!GetStringList(d, obj, key, list, required)) return;
+    for (const std::string& c : list) {
+        if (!IsEnemyClass(c)) d.Error("field " + Q(key) + ": " + Q(c) + " is no enemy class (uEmNN)");
+        else out.insert(c);
+    }
+}
+
+void GetLevelList(const Diag& d, const json& obj, std::string_view key, std::vector<int>& out, int hi) {
+    const json* v = Get(obj, key);
+    if (v == nullptr) return;
+    if (!v->is_array()) {
+        d.Error("field " + Q(key) + " must be an array of whole numbers, threat level 1 first");
+        return;
+    }
+    for (const json& n : *v) {
+        if (!n.is_number_integer() || n.get<int>() < 0 || n.get<int>() > hi) {
+            d.Error("field " + Q(key) + " must hold whole numbers in [0, " + std::to_string(hi) + "]");
+            out.clear();
+            return;
+        }
+        out.push_back(n.get<int>());
+    }
+}
+
+bool IsAffix(std::string_view a) {
+    return a == "armored" || a == "swift" || a == "regenerating" || a == "vampiric" || a == "volatile";
+}
+
+void ParseNewEnemies(const Diag& d, const json& doc, EconomyConfig& eco) {
+    if (const json* s = Get(doc, "plagas"); s != nullptr && Section(d, doc, "plagas") != nullptr) {
+        const Diag pd = d.Sub(": plagas");
+        auto& pl = eco.plagas;
+        CheckKeys(pd, *s, {"_comment", "enabled", "carriers", "chance_by_level", "forms", "extra_forms"});
+        GetBool(pd, *s, "enabled", pl.enabled, false);
+        GetClassSet(pd, *s, "carriers", pl.carriers, pl.enabled);
+        GetIntRange(pd, *s, "extra_forms", pl.extra_forms, false, 0, 3);
+        if (const json* c = Get(*s, "chance_by_level")) {
+            if (!c->is_array()) pd.Error("field \"chance_by_level\" must be an array of chances, threat level 1 first");
+            else {
+                for (const json& v : *c) {
+                    if (!v.is_number() || v.get<double>() < 0.0 || v.get<double>() > 1.0) {
+                        pd.Error("field \"chance_by_level\" must hold chances in [0, 1]");
+                        pl.chance_by_level.clear();
+                        break;
+                    }
+                    pl.chance_by_level.push_back(v.get<double>());
+                }
+            }
+        }
+        if (const json* f = Get(*s, "forms")) {
+            if (!f->is_array()) pd.Error("field \"forms\" must be an array of {type, class, name, from_level}");
+            else {
+                for (const json& item : *f) {
+                    const Diag fd = pd.Sub(": forms");
+                    if (!item.is_object()) {
+                        fd.Error("each form must be an object");
+                        continue;
+                    }
+                    CheckKeys(fd, item, {"type", "class", "name", "from_level"});
+                    EconomyConfig::Plagas::Form form;
+                    GetIntRange(fd, item, "type", form.type, true, 1, 8);
+                    GetString(fd, item, "class", form.unit_class, true);
+                    GetString(fd, item, "name", form.name, true);
+                    GetIntRange(fd, item, "from_level", form.from_level, false, 1, 10);
+                    if (form.type != 1 && form.type != 2 && form.type != 4 && form.type != 8) fd.Error("type must be 1, 2, 4 or 8 (mPlagaType)");
+                    else if (!IsEnemyClass(form.unit_class)) fd.Error(Q(form.unit_class) + " is no enemy class");
+                    else if (pl.FindType(form.type) != nullptr) fd.Error("type " + std::to_string(form.type) + " twice");
+                    else pl.forms.push_back(std::move(form));
+                }
+            }
+        }
+        if (pl.enabled && (pl.forms.empty() || pl.chance_by_level.empty())) pd.Error("plagas need their forms and chance_by_level");
+    }
+    if (const json* s = Get(doc, "variants"); s != nullptr && Section(d, doc, "variants") != nullptr) {
+        const Diag vd = d.Sub(": variants");
+        auto& va = eco.variants;
+        CheckKeys(vd, *s, {"_comment", "enabled", "from_arena", "chance", "kinds_by_level", "kinds"});
+        GetBool(vd, *s, "enabled", va.enabled, false);
+        GetIntRange(vd, *s, "from_arena", va.from_arena, false, 1, 50);
+        if (GetNumber(vd, *s, "chance", va.chance, false)) CheckRange(vd, "chance", va.chance, 0.0, 1.0);
+        GetLevelList(vd, *s, "kinds_by_level", va.kinds_by_level, 5);
+        if (const json* list = Get(*s, "kinds")) {
+            if (!list->is_array()) vd.Error("field \"kinds\" must be an array of kinds");
+            else {
+                for (const json& item : *list) {
+                    const Diag kd = vd.Sub(": kinds");
+                    if (!item.is_object()) {
+                        kd.Error("each kind must be an object");
+                        continue;
+                    }
+                    CheckKeys(kd, item, {"_comment", "id", "name", "text", "classes", "from_level", "fields", "hp_mult", "scale", "speed",
+                                         "vampiric_heal", "blast"});
+                    EconomyConfig::Variants::Kind k;
+                    GetString(kd, item, "id", k.id, true);
+                    GetString(kd, item, "name", k.name, true);
+                    GetString(kd, item, "text", k.text, true);
+                    GetClassSet(kd, item, "classes", k.classes, true);
+                    GetIntRange(kd, item, "from_level", k.from_level, false, 1, 10);
+                    if (GetNumber(kd, item, "hp_mult", k.hp_mult, false)) CheckRange(kd, "hp_mult", k.hp_mult, 0.1, 10.0);
+                    if (GetNumber(kd, item, "scale", k.scale, false)) CheckRange(kd, "scale", k.scale, 0.5, 2.0);
+                    if (GetNumber(kd, item, "speed", k.speed, false)) CheckRange(kd, "speed", k.speed, 0.3, 3.0);
+                    if (GetNumber(kd, item, "vampiric_heal", k.vampiric_heal, false)) CheckRange(kd, "vampiric_heal", k.vampiric_heal, 0.0, 10.0);
+                    GetBool(kd, item, "blast", k.blast, false);
+                    if (const json* f = Get(item, "fields")) {
+                        if (!f->is_object()) kd.Error("field \"fields\" must be an object of descriptor field to number");
+                        else {
+                            for (const auto& [name, value] : f->items()) {
+                                if (!value.is_number()) kd.Error("field '" + name + "' must be a number");
+                                else k.fields.emplace_back(name, value.get<double>());
+                            }
+                        }
+                    }
+                    if (!IsValidId(k.id)) kd.Error("id " + Q(k.id) + " is not a valid id");
+                    else if (va.Find(k.id) != nullptr) kd.Error("duplicate kind " + Q(k.id));
+                    else va.kinds.push_back(std::move(k));
+                }
+            }
+        }
+        if (va.enabled && (va.kinds.empty() || va.kinds_by_level.empty())) vd.Error("variants need their kinds and kinds_by_level");
+    }
+    if (const json* list = Get(doc, "enemy_mods")) {
+        const Diag md = d.Sub(": enemy_mods");
+        if (!list->is_array()) md.Error("must be an array of enemy mods");
+        else {
+            for (const json& item : *list) {
+                if (!item.is_object()) {
+                    md.Error("each enemy mod must be an object");
+                    continue;
+                }
+                CheckKeys(md, item, {"_comment", "id", "name", "bases", "heavy", "hp", "hp_mult", "speed", "affixes", "regen_per_second",
+                                     "regen_after", "rule", "speed_after", "title", "line", "text", "from_ascension", "chance", "mod"});
+                EconomyConfig::EnemyMod m;
+                GetString(md, item, "id", m.id, true);
+                const Diag od = md.Sub(" " + Q(m.id));
+                GetString(od, item, "name", m.name, true);
+                GetStringList(od, item, "bases", m.bases, true);
+                GetBool(od, item, "heavy", m.heavy, false);
+                GetIntRange(od, item, "hp", m.hp, m.heavy, 0, 32000);
+                if (GetNumber(od, item, "hp_mult", m.hp_mult, false)) CheckRange(od, "hp_mult", m.hp_mult, 0.1, 10.0);
+                if (GetNumber(od, item, "speed", m.speed, false)) CheckRange(od, "speed", m.speed, 0.3, 3.0);
+                GetStringList(od, item, "affixes", m.affixes, false);
+                if (GetNumber(od, item, "regen_per_second", m.regen_per_second, false)) CheckRange(od, "regen_per_second", m.regen_per_second, 0.0, 0.5);
+                if (GetNumber(od, item, "regen_after", m.regen_after, false)) CheckRange(od, "regen_after", m.regen_after, 0.0, 60.0);
+                GetString(od, item, "rule", m.rule, false);
+                if (GetNumber(od, item, "speed_after", m.speed_after, false)) CheckRange(od, "speed_after", m.speed_after, 0.3, 3.0);
+                GetString(od, item, "title", m.title, false);
+                GetString(od, item, "line", m.line, false);
+                GetString(od, item, "text", m.text, false);
+                GetIntRange(od, item, "from_ascension", m.from_ascension, false, 0, 30);
+                if (GetNumber(od, item, "chance", m.chance, false)) CheckRange(od, "chance", m.chance, 0.0, 1.0);
+                if (const json* mod = Get(item, "mod")) {
+                    if (!mod->is_object()) od.Error("field \"mod\" must be an object");
+                    else {
+                        CheckKeys(od, *mod, {"name", "author", "url", "download", "drop_folder", "files"});
+                        GetString(od, *mod, "name", m.mod_name, true);
+                        GetString(od, *mod, "author", m.author, true);
+                        GetString(od, *mod, "url", m.url, true);
+                        GetString(od, *mod, "download", m.download, false);
+                        GetString(od, *mod, "drop_folder", m.drop_folder, true);
+                        GetStringList(od, *mod, "files", m.files, false);
+                    }
+                } else {
+                    od.Error("missing required field 'mod'");
+                }
+                for (const std::string& b : m.bases)
+                    if (!IsEnemyClass(b)) od.Error(Q(b) + " is no enemy class");
+                for (const std::string& a : m.affixes)
+                    if (!IsAffix(a)) od.Error("affix " + Q(a) + " is none of the elites' (armored, swift, regenerating, vampiric, volatile)");
+                if (!m.rule.empty() && m.rule != "mutate_half" && m.rule != "call_two") od.Error("rule " + Q(m.rule) + " is unknown");
+                if (!IsValidId(m.id)) od.Error("id " + Q(m.id) + " is not a valid id");
+                else if (eco.FindEnemyMod(m.id) != nullptr) od.Error("duplicate enemy mod");
+                else if (!m.bases.empty()) eco.enemy_mods.push_back(std::move(m));
+            }
+        }
+    }
+    if (const json* notes = Get(doc, "enemy_notes")) {
+        const Diag nd = d.Sub(": enemy_notes");
+        if (!notes->is_object()) nd.Error("must be an object of a kind's key to {name, text}");
+        else {
+            for (const auto& [key, v] : notes->items()) {
+                if (key == "_comment") continue;
+                if (!v.is_object()) {
+                    nd.Error(Q(key) + " must be an object of name and text");
+                    continue;
+                }
+                CheckKeys(nd, v, {"name", "text"});
+                EconomyConfig::EnemyNote note;
+                GetString(nd, v, "name", note.name, true);
+                GetString(nd, v, "text", note.text, true);
+                eco.enemy_notes[key] = std::move(note);
+            }
+        }
+    }
+    if (const json* s = Get(doc, "flash_grenades"); s != nullptr && Section(d, doc, "flash_grenades") != nullptr) {
+        const Diag fd = d.Sub(": flash_grenades");
+        CheckKeys(fd, *s, {"_comment", "item", "from_level", "weight_mult"});
+        GetString(fd, *s, "item", eco.flash_grenades.item, true);
+        GetIntRange(fd, *s, "from_level", eco.flash_grenades.from_level, false, 0, 10);
+        if (GetNumber(fd, *s, "weight_mult", eco.flash_grenades.weight_mult, false)) CheckRange(fd, "weight_mult", eco.flash_grenades.weight_mult, 0.0, 20.0);
+    }
+}
+
 void ParseEconomy(const Diag& file, const json& doc, EconomyConfig& eco) {
     const Diag d = file.Sub("");
+    ParseNewEnemies(d, doc, eco);
     CheckKeys(d, doc, {"schema_version", "run", "rewards", "weapon_rarity", "upgrades", "supplies",
                        "credits", "rating", "damage", "shop", "run_map", "chests", "keys", "supply_crates", "enemy_threat",
                        "run_rosters", "ladder", "refine", "coop", "enemy_health", "enemy_damage", "elites", "champions", "break_ins",
-                       "daily", "style", "ascension", "_comment"});
+                       "daily", "style", "ascension", "plagas", "variants", "enemy_mods", "enemy_notes", "flash_grenades", "_comment"});
     if (Get(doc, "ascension") != nullptr) {
         // Ascension (EconomyConfig::Ascension, rm/ascension.h); its lengths are checked against the ladder later.
         if (const json* s = Section(d, doc, "ascension")) {
             const Diag ad = d.Sub(": ascension");
             auto& asc = eco.ascension;
             CheckKeys(ad, *s, {"_comment", "enabled", "unlock", "levels", "climb_lengths", "endless_climb_arenas", "credits_per_level",
-                               "score_per_level", "debuffs"});
+                               "score_per_level", "debuffs", "bands"});
+            if (const json* bands = Get(*s, "bands")) {
+                if (!bands->is_array()) {
+                    ad.Error("field \"bands\" must be an array of bands, lowest first");
+                } else {
+                    for (const json& item : *bands) {
+                        const Diag bd = ad.Sub(" band");
+                        if (!item.is_object()) {
+                            bd.Error("each band must be an object");
+                            continue;
+                        }
+                        CheckKeys(bd, item, {"_comment", "from_level", "text", "bow_elites", "packs", "common_plaga", "champion_affixes",
+                                             "mod_heavyweights", "heavy_specials"});
+                        EconomyConfig::Ascension::Band band;
+                        GetIntRange(bd, item, "from_level", band.from_level, true, 1, 30);
+                        GetString(bd, item, "text", band.text, false);
+                        GetClassSet(bd, item, "bow_elites", band.bow_elites, false);
+                        GetIntRange(bd, item, "common_plaga", band.common_plaga, false, 0, 8);
+                        GetIntRange(bd, item, "champion_affixes", band.champion_affixes, false, 0, 5);
+                        GetBool(bd, item, "mod_heavyweights", band.mod_heavyweights, false);
+                        GetStringList(bd, item, "heavy_specials", band.heavy_specials, false);
+                        for (const std::string& c : band.heavy_specials)
+                            if (!IsEnemyClass(c)) bd.Error("heavy_specials: " + Q(c) + " is no enemy class");
+                        if (const json* packs = Get(item, "packs")) {
+                            if (!packs->is_object()) bd.Error("field \"packs\" must be an object of class to how many at once");
+                            else {
+                                for (const auto& [cls, n] : packs->items()) {
+                                    if (!IsEnemyClass(cls) || !n.is_number_integer() || n.get<int>() < 1 || n.get<int>() > 6) bd.Error("packs: " + Q(cls) + " needs 1..6");
+                                    else band.packs[cls] = n.get<int>();
+                                }
+                            }
+                        }
+                        if (!asc.bands.empty() && band.from_level <= asc.bands.back().from_level) bd.Error("bands must rise in from_level");
+                        else asc.bands.push_back(std::move(band));
+                    }
+                }
+            }
             GetBool(ad, *s, "enabled", asc.enabled, false);
             GetString(ad, *s, "unlock", asc.unlock, false);
             GetIntRange(ad, *s, "levels", asc.levels, false, 0, 30);
@@ -3245,7 +3492,33 @@ void ParseEconomy(const Diag& file, const json& doc, EconomyConfig& eco) {
         if (const json* s = Section(d, doc, "champions")) {
             const Diag cd = d.Sub(": champions");
             auto& ch = eco.champions;
-            CheckKeys(cd, *s, {"_comment", "hp_mult", "add_at", "adds", "classes", "route_chance", "route_from_arena", "route_reward_mult"});
+            CheckKeys(cd, *s, {"_comment", "hp_mult", "add_at", "adds", "classes", "route_chance", "route_from_arena", "route_reward_mult",
+                               "adds_by_level", "growth_from_arena", "growth_per_arena", "growth_max", "pay_with_health", "boss"});
+            GetLevelList(cd, *s, "adds_by_level", ch.adds_by_level, 12);
+            GetIntRange(cd, *s, "growth_from_arena", ch.growth_from_arena, false, 1, 50);
+            if (GetNumber(cd, *s, "growth_per_arena", ch.growth_per_arena, false)) CheckRange(cd, "growth_per_arena", ch.growth_per_arena, 0.0, 1.0);
+            if (GetNumber(cd, *s, "growth_max", ch.growth_max, false)) CheckRange(cd, "growth_max", ch.growth_max, 1.0, 10.0);
+            GetBool(cd, *s, "pay_with_health", ch.pay_with_health, false);
+            if (const json* b = Get(*s, "boss")) {
+                const Diag bd = cd.Sub(": boss");
+                if (!b->is_object()) {
+                    bd.Error("must be an object");
+                } else {
+                    auto& cb = ch.boss;
+                    CheckKeys(bd, *b, {"_comment", "enabled", "affix_arenas", "affixes", "enrage_at", "enrage_speed", "pause_seconds", "floor",
+                                       "named_as_boss"});
+                    GetBool(bd, *b, "enabled", cb.enabled, false);
+                    GetLevelList(bd, *b, "affix_arenas", cb.affix_arenas, 1000);
+                    GetStringList(bd, *b, "affixes", cb.affixes, false);
+                    for (const std::string& a : cb.affixes)
+                        if (!IsAffix(a)) bd.Error("affix " + Q(a) + " is none of the elites'");
+                    if (GetNumber(bd, *b, "enrage_at", cb.enrage_at, false)) CheckRange(bd, "enrage_at", cb.enrage_at, 0.0, 0.95);
+                    if (GetNumber(bd, *b, "enrage_speed", cb.enrage_speed, false)) CheckRange(bd, "enrage_speed", cb.enrage_speed, 0.5, 3.0);
+                    if (GetNumber(bd, *b, "pause_seconds", cb.pause_seconds, false)) CheckRange(bd, "pause_seconds", cb.pause_seconds, 0.0, 20.0);
+                    if (GetString(bd, *b, "floor", cb.floor, false) && !ParseRarity(cb.floor)) bd.Error("floor " + Q(cb.floor) + " is no rarity");
+                    GetBool(bd, *b, "named_as_boss", cb.named_as_boss, false);
+                }
+            }
             if (GetNumber(cd, *s, "hp_mult", ch.hp_mult, false)) CheckRange(cd, "hp_mult", ch.hp_mult, 0.1, 20.0);
             GetIntRange(cd, *s, "adds", ch.adds, false, 0, 12);
             if (GetNumber(cd, *s, "route_chance", ch.route_chance, false)) CheckRange(cd, "route_chance", ch.route_chance, 0.0, 1.0);
@@ -3278,11 +3551,14 @@ void ParseEconomy(const Diag& file, const json& doc, EconomyConfig& eco) {
                             ccd.Error("each entry must be an object of class, name and hp");
                             continue;
                         }
-                        CheckKeys(ccd, c, {"class", "name", "hp"});
+                        CheckKeys(ccd, c, {"class", "name", "hp", "hp_mult", "title", "online"});
                         EconomyConfig::Champions::Class one;
                         GetString(ccd, c, "class", one.unit_class, true);
                         GetString(ccd, c, "name", one.name, true);
                         GetIntRange(ccd, c, "hp", one.hp, true, 1, 32000);
+                        if (GetNumber(ccd, c, "hp_mult", one.hp_mult, false)) CheckRange(ccd, "hp_mult", one.hp_mult, 0.1, 20.0);
+                        GetString(ccd, c, "title", one.title, false);
+                        GetBool(ccd, c, "online", one.online, false);
                         if (one.unit_class.rfind("uEm", 0) != 0) {
                             ccd.Error(Q(one.unit_class) + " is no enemy class (uEm..)");
                         } else if (!one.name.empty() && one.hp > 0) {

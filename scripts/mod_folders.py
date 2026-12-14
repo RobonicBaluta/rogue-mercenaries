@@ -4,7 +4,7 @@ too, maybe with already created directories where they only have to drop the zip
 
   python scripts/mod_folders.py OUT_MODS_DIR
 
-Writes OUT_MODS_DIR/HOW TO ADD MODS.txt, a folder for each supported download under Skins/ and Weapons/ (the content's
+Writes OUT_MODS_DIR/HOW TO ADD MODS.txt, a folder for each supported download under Skins/, Weapons/ and Enemies/ (the content's
 drop_folder) with a note in it (PUT THE DOWNLOAD HERE.txt: its page, the file to get, what it adds), and Custom/ for the
 player's own guns (its README). The game unpacks a download dropped in its folder (mod.cpp StartUnpacks) and finds the files
 anywhere in the mods folder. Text files with Windows line endings, ASCII.
@@ -52,6 +52,7 @@ def main():
     out = sys.argv[1]
     chars = json.load(open(os.path.join(ROOT, 'configs', 'characters.json'), encoding='utf-8'))
     weapons = json.load(open(os.path.join(ROOT, 'configs', 'weapons.json'), encoding='utf-8'))
+    economy = json.load(open(os.path.join(ROOT, 'configs', 'economy.json'), encoding='utf-8'))
     guns = {w['id']: w for w in weapons['weapons']}
 
     # One folder a download: the skins (and guns) that share one share its folder.
@@ -85,6 +86,20 @@ def main():
                      'gun\'s while a run holds it, and shows its own picture.')]
         write(os.path.join(out, 'Weapons', folder, NOTE), lines)
 
+    # The enemies from the mods folder (economy.json enemy_mods; the New Enemies workshop, 2026-12-12): one folder each.
+    enemies = [m for m in economy.get('enemy_mods', []) if m.get('mod')]
+    for m in enemies:
+        bases = ', '.join(m['bases'])
+        kind = ('a heavyweight of its own: a champion, a big one breaking in, or (from Ascension 6) a band\'s heavyweight'
+                if m.get('heavy', True) else 'a variant of the enemy it dresses, in the arenas where it plays')
+        lines = page_lines(m['mod']) + ['', para(UNPACK), '', 'It adds:',
+                                        para(f"- {m['name']}: {kind}. {m.get('text', '')}").replace('\n', '\n  '), '',
+                                        para('Nothing in the game\'s own folders changes: in the arenas where it plays, the game '
+                                             f'reads every .arc in this folder in place of its own ({bases}); the other arenas keep '
+                                             'the game\'s look. Offline runs only, never a daily run. MOD SETTINGS says how many '
+                                             'enemy mods are found, and the run\'s end names the ones you met and their makers.')]
+        write(os.path.join(out, 'Enemies', m['mod']['drop_folder'], NOTE), lines)
+
     # Enhanced Movement (plugin_mods.h; the user, 2026-12-04: "how do I make it so people understand easily what to do and
     # that it works"): one rule, its download here, like a skin's.
     em = ['Enhanced Movement, by Nutelcio',
@@ -106,6 +121,7 @@ def main():
                 'Movement. Each has a folder here, made for its download:'), '',
            '  Skins\\<name>\\        a costume',
            '  Weapons\\<name>\\      a gun pack',
+           '  Enemies\\<name>\\      an enemy (it plays in some arenas of a run)',
            '  Enhanced Movement\\   Enhanced Movement by Nutelcio (the note in it says how)',
            '  Custom\\              your own guns (see the README in it)',
            '  Motions\\             your own animation edits (see the README in it)', '',
@@ -127,6 +143,10 @@ def main():
         names = ', '.join(n['name'] for n in d['adds'])
         by = '' if m['author'].lower() in m['name'].lower() else f" by {m['author']}"
         how.append(para(f"  {folder}: {m['name']}{by} ({names})").replace('\n', '\n    '))
+    how += ['', 'ENEMIES']
+    for m in enemies:
+        mod = m['mod']
+        how.append(para(f"  {mod['drop_folder']}: {mod['name']} by {mod['author']} ({m['name']})").replace('\n', '\n    '))
     write(os.path.join(out, 'HOW TO ADD MODS.txt'), how)
 
     custom = os.path.join(ROOT, 'installer', 'custom_guns_readme.txt')

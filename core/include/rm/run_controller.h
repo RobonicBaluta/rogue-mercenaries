@@ -18,6 +18,7 @@
 #include "rm/daily.h"
 #include "rm/events.h"
 #include "rm/map_edits.h"
+#include "rm/new_enemies.h"
 #include "rm/profile.h"
 #include "rm/rng.h"
 #include "rm/rosters.h"
@@ -462,6 +463,10 @@ public:
     /// only when listed here; the others are offered either way (with their base gun's look without it).
     void SetInstalledModWeapons(StringSet named_ids) { installed_mod_weapons_ = std::move(named_ids); }
     [[nodiscard]] const StringSet& installed_mod_weapons() const { return installed_mod_weapons_; }
+    /// The enemy mods (EconomyConfig::EnemyMod ids) whose files the adapter found in the mods folder: a run plans them from its
+    /// start (rm::PlanEnemyMods).
+    void SetInstalledEnemyMods(StringSet ids) { installed_enemy_mods_ = std::move(ids); }
+    [[nodiscard]] const StringSet& installed_enemy_mods() const { return installed_enemy_mods_; }
     /// Lists and lets runs start with tester_only characters (an install's "test_character"); off,
     /// they are neither listed by Characters() nor playable.
     void SetTesterCharacters(bool on) { tester_characters_ = on; }
@@ -497,6 +502,9 @@ public:
     /// The boss's health share now (a boss arena with Enraged bosses, no champion fight): at each share of boss_add_at it
     /// falls past (each once), boss_adds of EnragedBossAdd come (Director::AddWave, at `now`). The adds called now; 0 none.
     int EnragedBossHealth(double share, double now);
+    /// A mod enemy's call (EnemyMod rule "call_two", the Shrieker: "its call brings two more Majini"): `count` of the arena's
+    /// most common regular enemy the director can make, as adds. Offline only; how many came.
+    int CallReinforcements(int count, double now);
     /// This arena's champion is the run's boss champion (RunControllerOptions::boss_champion), not a map's heavyweight.
     [[nodiscard]] bool BossChampionNow() const { return boss_champion_ && Champion() == boss_champion_.get(); }
     /// The arena's own boss cannot be fought here (online, 2026-12-09, the Online: What's Next workshop: "a boss the guest's PC
@@ -525,6 +533,24 @@ public:
     /// (StopArenaMods::champion_hp_mult, "Go for him alone: double health") than the game's health can hold (32000 after the
     /// arena's boss multiplier); the adapter scales his hits by it, so he lasts as long as the stop said.
     [[nodiscard]] double ChampionDamageScale() const { return Champion() != nullptr ? champion_damage_scale_ : 1.0; }
+    /// This arena's champion boss (EconomyConfig::Champions::Boss, the New Enemies workshop's q.cboss "route"): a route
+    /// champion's title, affixes, the share under which it is enraged and its pauses; or a mod's heavyweight as the champion.
+    struct ChampionBossView {
+        bool boss = false;      // a champion boss (its title, affixes, phases, enrage and pauses)
+        std::string name;       // its name ("Executioner Majini", "Nemesis")
+        std::string title;      // "THE BUTCHER"; empty: none
+        std::vector<std::string> affixes;
+        double enrage_at = 0.0;
+        double enrage_speed = 1.0;
+        const EconomyConfig::EnemyMod* mod = nullptr;  // a mod's heavyweight
+    };
+    /// The champion fight's own (name, title, affixes...); nullopt without a champion fight.
+    [[nodiscard]] std::optional<ChampionBossView> ChampionBoss() const;
+    /// The champion boss can't be hurt and stands still now (pause_seconds after each chunk of its health; the user's note:
+    /// "give him also some invulnerability seconds (in which he's inactive) after each chunk").
+    [[nodiscard]] bool ChampionPaused(double now) const { return Champion() != nullptr && now < champion_pause_until_; }
+    /// The arena now (or its reward after it) is a route champion boss's.
+    [[nodiscard]] bool ChampionBossNow() const;
     /// A skin's gate: its challenge, then (a mod skin) whether its mod is installed.
     [[nodiscard]] CharacterGate SkinGate(const SkinDef& skin) const;
     [[nodiscard]] const Capabilities& capabilities() const { return caps_; }
@@ -1014,6 +1040,16 @@ public:
     /// That node's big one breaking in (EconomyConfig::BreakIns, RunMapNode::break_in): its guest roster entry, which the
     /// adapter loads with the stage when it is PlannedMapKey(); empty without one (or with break-ins off).
     [[nodiscard]] std::optional<MapEnemy> PlannedBreakIn() const;
+    /// That node's plaga forms (RunMapNode::plagas, mPlagaType values; each loads with its stage), variant kinds
+    /// (RunMapNode::variants) and enemy from the mods folder (RunMapNode::mod_enemy; nullptr: none, or its mod not found now).
+    [[nodiscard]] std::vector<int> PlannedPlagas() const;
+    [[nodiscard]] std::vector<std::string> PlannedVariants() const;
+    [[nodiscard]] const EconomyConfig::EnemyMod* PlannedModEnemy() const;
+    /// The first time this profile meets `key` (one EnemyNoteFor knows): true once, and it is kept (pq-new).
+    bool MeetEnemy(std::string_view key);
+    /// A kind's name and line for ARENA INTEL's NEW (pq-new): an enemy_notes key (a class, "plaga:<type>"), "variant:<id>"
+    /// (its kind's name and text) or "mod:<id>" (the enemy mod's). None for anything else.
+    [[nodiscard]] std::optional<EconomyConfig::EnemyNote> EnemyNoteFor(std::string_view key) const;
     /// Overcharge (SkinBuild::overcharge, Piers): the next gun hit of the seat now is charged; UseOvercharge spends it
     /// (false when it was not charged). The adapter fires the bolt.
     [[nodiscard]] bool Overcharged() const { return run_.active && run_.overcharged; }
@@ -1386,6 +1422,17 @@ private:
     std::array<std::optional<OnlineSeatContext>, 4> online_seats_{};
     StringSet installed_mod_skins_;
     StringSet installed_mod_weapons_;  // SetInstalledModWeapons
+    StringSet installed_enemy_mods_;   // SetInstalledEnemyMods
+    /// Plans the new enemies of the run map's layers (rm/new_enemies.h): its band's heavyweights before the break-ins
+    /// (`heavy`), its mods, plagas and variants after them. Offline runs only.
+    void PlanNewEnemiesBefore(std::uint64_t seed);
+    void PlanNewEnemiesAfter(std::uint64_t seed);
+    [[nodiscard]] NewEnemyContext NewEnemiesContext() const;
+    /// An offline champion (route, stop or break-in): the New Enemies workshop's numbers (q.balance "scale": the class's own
+    /// hp_mult, growth with the run, adds by threat). Online's champions keep the numbers they had.
+    [[nodiscard]] bool ChampionScales() const;
+    /// The run map node of the arena now (nullptr: none).
+    [[nodiscard]] const RunMapNode* NodeNow() const;
     bool tester_characters_ = false;
     std::vector<std::pair<std::string, std::string>> environment_;
     int boss_phases_used_ = 0;  // this arena's (BossWouldDie)
@@ -1432,6 +1479,9 @@ private:
     bool guards_down_said_ = false;
     bool champion_quiet_ = false;
     double champion_damage_scale_ = 1.0;  // ChampionDamageScale
+    int champion_adds_count_ = 0;         // its adds a wave (Champions::AddsAt the arena's level)
+    std::optional<ChampionBossView> champion_view_;  // ChampionBoss
+    double champion_pause_until_ = -1.0;  // ChampionPaused
     /// Asks the director for the champion's next men while fewer than guards_at_once_ are out (alive or asked for).
     void QueueGuards(double now);
     /// Says once (an event) that the champion's last man is gone.

@@ -107,6 +107,19 @@ AscensionMods ResolveAscension(const EconomyConfig::Ascension& config, int level
             m.shop_rerolls = Whole(Num(d, "max", 1.0));
         }
     }
+    for (const EconomyConfig::Ascension::Band& b : config.bands) {
+        if (b.from_level <= 0 || m.level < b.from_level) continue;
+        ++m.band;
+        m.bow_elites.insert(b.bow_elites.begin(), b.bow_elites.end());
+        for (const auto& [cls, n] : b.packs) m.packs[cls] = std::max(m.packs[cls], n);
+        if (b.common_plaga > 0) m.common_plaga = b.common_plaga;
+        m.champion_affixes = std::max(m.champion_affixes, b.champion_affixes);
+        m.mod_heavyweights = m.mod_heavyweights || b.mod_heavyweights;
+        for (const std::string& c : b.heavy_specials) {
+            if (std::find(m.heavy_specials.begin(), m.heavy_specials.end(), c) == m.heavy_specials.end()) m.heavy_specials.push_back(c);
+        }
+        if (!b.text.empty()) m.band_texts.push_back(b.text);
+    }
     return m;
 }
 

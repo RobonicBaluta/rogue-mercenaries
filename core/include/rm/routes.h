@@ -65,6 +65,14 @@ struct RunMapNode {
     /// A "?" stop (rm/stops.h MarkStops): a scene with choices in place of the arena; its map is where it is (its
     /// picture, and the arena of a fight it turns into).
     bool stop = false;
+    /// Plagas by threat (EconomyConfig::Plagas, rm::PlanPlagas): the mPlagaType forms its Majini may carry (each loads with
+    /// the stage); empty: its map's own profiles'.
+    std::vector<int> plagas;
+    /// Variants (EconomyConfig::Variants, rm::PlanVariants): the kinds its regular enemies may be; empty: none.
+    std::vector<std::string> variants;
+    /// An enemy from the mods folder (EconomyConfig::EnemyMod, rm::PlanEnemyMods): its id; it is this arena's break-in or
+    /// champion (a heavyweight), its band special, or every one of its base class here (a variant). Empty: none.
+    std::string mod_enemy;
 };
 
 /// The arenas of a run, generated when it starts: one layer per arena, the first holding only

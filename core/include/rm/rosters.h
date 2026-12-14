@@ -20,8 +20,9 @@ class Content;
 /// threat level (when threat levels are on). Classes the paths into the node have not fielded
 /// come first (the arenas on the way, their own enemies and their guests; with two paths in, the
 /// fewer paths the better), then classes not yet given to another node of the layer; among
-/// those, harder classes are likelier. Does nothing when run_rosters is disabled.
-void PlanRunRosters(const Content& content, Rng& rng, RunMap& map);
+/// those, harder classes are likelier. Does nothing when run_rosters is disabled. An online run (`online`) leaves out every
+/// offline-only entry (MapEnemy::offline: the New Enemies workshop's), its maps' and its guests', and plans as before them.
+void PlanRunRosters(const Content& content, Rng& rng, RunMap& map, bool online = false);
 
 /// Big ones breaking in (EconomyConfig::BreakIns): each node from break_ins.from_arena on, at threat level from_level or
 /// more (threat off: any), that is no boss arena or champion fight, has break_ins.chance (one draw each, in layer order)

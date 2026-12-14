@@ -39,6 +39,7 @@ std::vector<std::string> MoreEnemies(const Content& content) {
     std::vector<std::string> classes{"uEm10"};
     for (const int stage : rmre5::online_maps::ArenaPool(content)) {
         for (const auto& e : content.FindMapByStage(stage)->roster) {
+            if (e.offline) continue;  // as the adapter's OnlineEnemyClasses: the New Enemies workshop's stay offline
             if (e.weight > 0 && std::find(classes.begin(), classes.end(), e.unit_class) == classes.end()) classes.push_back(e.unit_class);
         }
     }
@@ -124,11 +125,18 @@ TEST_CASE("An online short run fights a champion at arena 4: the map's heavyweig
     const auto loaded = Content::LoadFromDirectory(test::ConfigDir());
     REQUIRE(loaded.ok());
     const auto& content = loaded.content;
-    REQUIRE(content->economy().champions.classes.size() == 5);
-    // Every online stage has its champion.
+    // The five online ones, then the New Enemies workshop's two offline-only heavyweights (2026-12-12).
+    REQUIRE(content->economy().champions.classes.size() == 7);
+    for (const auto& c : content->economy().champions.classes) {
+        INFO(c.unit_class);
+        CHECK(c.online == (c.unit_class != "uEm27" && c.unit_class != "uEm24"));
+    }
+    // Every online stage has its champion, an online one.
     for (const int stage : rmre5::online_maps::ArenaPool(*content)) {
         INFO(stage);
-        CHECK(content->economy().champions.For(*content->FindMapByStage(stage)) != nullptr);
+        const auto* champion = content->economy().champions.For(*content->FindMapByStage(stage), true);
+        REQUIRE(champion != nullptr);
+        CHECK(champion->online);
     }
     // Without champion fights arena 4 is a regular one.
     {

@@ -48,6 +48,13 @@ struct MapEnemy {
     /// A guest (ROADMAP M3.3, rm::WithGuests): the map key of the map whose roster entry this is;
     /// -1 for the map's own enemies.
     int home = -1;
+    /// Offline runs only (maps.json "offline"; the New Enemies workshop's Town looks and Lost in Nightmares' Executioner, until
+    /// they are seen on both PCs): an online run's arena leaves it out (RunController::ArenaMap), and so do its loads.
+    bool offline = false;
+    /// Another look of the map's own Majini (maps.json "look"; the New Enemies workshop's g-town: the Town Majini in the
+    /// campaign's Kijuju clothes, uEm1d and uEm1e): it fights like them, so it is no kind of its own and leaves run_rosters'
+    /// class cap to the guests (rm::PlanRunRosters).
+    bool look = false;
 };
 
 /// Enemies a boss calls in (MapBoss phases): `count` of `unit_class`.
@@ -215,6 +222,27 @@ struct ArenaThreat {
     std::vector<std::string> elite_elements;
     std::vector<std::string> elite_affixes;  // not empty: an elite rolls one of these (a mini-boss) instead of an element
     int elite_max_alive = 0;                 // > 0: at most this many elites alive (or asked for) at once
+    /// Specials that may roll as elites too (Ascension's bands, b-elites: "A Licker beta, an Adjule or a Bui Kichwa can roll as
+    /// the elite"); a regular enemy always may.
+    StringSet elite_specials;
+    /// Plagas by threat (EconomyConfig::Plagas, RunMapNode::plagas): a Majini of `plaga_carriers` carries one of these
+    /// mPlagaType forms by plaga_chance (drawn alike), none otherwise; its profile's own is replaced. Empty: the profiles'.
+    std::vector<int> plaga_forms;
+    double plaga_chance = 0.0;
+    StringSet plaga_carriers;
+    /// Variants (EconomyConfig::Variants, RunMapNode::variants): a regular enemy (no boss, special, add or elite) of one of
+    /// these kinds' classes is that kind by variant_chance (one of them, drawn alike), its fields written over its profile's.
+    struct Variant {
+        std::string id;
+        StringSet classes;
+        SpawnFields fields;
+    };
+    std::vector<Variant> variants;
+    double variant_chance = 0.0;
+    /// An enemy from the mods folder (EconomyConfig::EnemyMod, RunMapNode::mod_enemy): every spawn of these classes here is it
+    /// (SpawnRequest::mod_enemy). Empty: none.
+    std::string mod_enemy;
+    StringSet mod_classes;
     /// A big one breaking in midway (EconomyConfig::BreakIns, planned with the run: RunMapNode::break_in; the user,
     /// 2026-11-30: "the big ones as events"): once `at` of the budget is dead it is the next spawn, past the alive cap,
     /// with `hp` (> 0) and its `name` for the adapter's banner. It is one of the budget's kills.
@@ -254,6 +282,10 @@ struct SpawnRequest {
     std::string elite;   // an elite's element (ArenaThreat::elite_chance); empty: a regular enemy
     bool break_in = false;      // ArenaThreat::break_in: the big one breaking in
     std::string break_in_name;  // ... its name for the banner ("Chainsaw Majini")
+    std::string variant;        // ArenaThreat::variants: its kind's id; empty: none
+    int plaga = -1;             // ArenaThreat::plaga_forms: the mPlagaType it carries (0 none); -1: its profile's own
+    std::string mod_enemy;      // ArenaThreat::mod_enemy: the mods folder's enemy it is; empty: the game's own
+    bool called = false;        // an add an enemy called (AddSpec::called): the adapter treats it as a regular enemy
 };
 
 /// A standing player the spawns are shared between (co-op: each standing one; solo: the one).
@@ -311,6 +343,7 @@ public:
         std::string elite;      // an elite's element or affix (SpawnRequest::elite); empty: a regular one
         std::string banner;     // a break-in's name for the banner (SpawnRequest::break_in_name); empty: an ordinary add
         bool with_boss = false; // waits until the boss has been asked for (a stop's hunter comes with him)
+        bool called = false;    // an enemy's call for help (the Shrieker's): regular enemies outside the budget, no boss's adds
     };
     /// The boss calls in `adds` from `at` on (a BossPhase): they come from map points like any spawn
     /// (outside the alive cap), but are not part of the budget, so the arena still clears on the boss.
@@ -395,6 +428,10 @@ private:
     ArenaThreat threat_;
     int pick_level_ = 0;
     Rng rng_;
+    // Plagas' and variants' own draws (ArenaThreat::plaga_forms, variants): rng_'s sequence stays what it was without them.
+    Rng plaga_rng_;
+    Rng variant_rng_;
+    void RollPlagaAndVariant(const MapEnemy& enemy, SpawnRequest& r);
     std::uint64_t next_ticket_ = 1;
     int requested_ = 0;  // spawns asked for and not failed (alive + pending + dead)
     int dead_ = 0;
