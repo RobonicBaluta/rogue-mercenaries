@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-14T15:19:03+01:00",
+ "updated": "2026-12-14T17:20:12+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -10214,6 +10214,334 @@
    ],
    "commits": [
     "8f9edc7"
+   ]
+  },
+  {
+   "id": "qol-ideas",
+   "title": "QoL Ideas",
+   "ask": "MrPatriot's suggestion on Discord #suggestions (1 👍): \"QoL Ideas\"\n\n1-A countdown telling you how long you have to wait until the next daily match.\n\n2-The +50% health from the shop, showing you how much health you have left (I swear unless I was about to die, I never remember if it's worth the purchase or not).\n\n3-When you unlock something with a key, you get a small pop-up with an image of the objects/money you got (It's hard to read the small text while you're trying to survive).\n\nReplies:\n- El Libertoso: I like all ideas!!! thanks",
+   "source": "Discord #suggestions: \"QoL Ideas\" by MrPatriot, 2026-12-04, 1 👍",
+   "area": "menus",
+   "priority": "next",
+   "rank": 60,
+   "stage": "testing",
+   "created": "2026-12-14T16:01:45+01:00",
+   "links": [
+    "https://discord.com/channels/1573994989816381571/1578320266856108152"
+   ],
+   "suggestions": [
+    "1578320266856108152"
+   ],
+   "updated": "2026-12-14T17:20:12+01:00",
+   "history": [
+    {
+     "at": "2026-12-14T16:01:45+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-14T16:01:48+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Claude: make a workshop"
+    },
+    {
+     "at": "2026-12-14T16:14:09+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "8 questions + 8 quick picks on MrPatriot's three ideas: where the daily countdown shows, what it counts before you play (ENDS IN / NEXT IN), how it reads; where the run's shop shows your health and what a heal bought near full health does (today most of it is lost); where the chest card sits, what it shows (pictures + names), and what else gets one"
+    },
+    {
+     "at": "2026-12-14T16:21:55+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Answered on the QoL Ideas page: all my picks except the chest card at the top middle, and the heal: say what's lost, can't buy at full health"
+    },
+    {
+     "at": "2026-12-14T16:23:19+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Split into three cards, one per idea: daily-countdown, health-in-the-run-s-shop, chest-card"
+    },
+    {
+     "at": "2026-12-14T17:20:12+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "All three built in 22d2c7f (test DLL BED08CFA on this PC), one card each to test: daily-countdown, health-in-the-run-s-shop, chest-card",
+     "commit": "22d2c7f"
+    }
+   ],
+   "progress": "All three built in 22d2c7f (test DLL BED08CFA on this PC), one card each to test: daily-countdown, health-in-the-run-s-shop, chest-card",
+   "workshop": {
+    "url": "https://claude.ai/artifact/NH8Q9jM5mBmnWV5ZwjqmPT",
+    "title": "QoL Ideas"
+   },
+   "waiting": "",
+   "decisions": [
+    "Daily countdown everywhere the daily is: main menu row + DAILY RUN screen (+ the boards' strip as now) (d-where all)",
+    "Before you play ENDS IN 8H 54M, after NEXT IN 8H 54M (d-when both)",
+    "Reads 8H 54M; minutes and seconds in the last hour (d-format hm)",
+    "Shop health: a bar in the top strip on every tab, and the heal's square + panel 62% -> 100% (h-where both)",
+    "Heal near full: the panel says what it gives now and what's lost (h-full say); your note: \"Can't heal when you are full health\" -> at 100% it can't be bought",
+    "Chest card at the top middle, where the line is now (c-where top, not my pick)",
+    "Pictures with names and counts, Naira as a gold sign, gun rarity border, keys left (c-look names)",
+    "Cards for everything you get mid-fight: chests, KEY FOUND, a build's stat gains, supply crate rounds (c-what gains)",
+    "Quick picks do: NEW chip on DAILY RUN, a peek at tomorrow's daily, the countdown at a daily's end, health on the ? stops, the card's pickup sound, LOCKED as a card; later: partner's health in co-op shops, partner's chests"
+   ],
+   "checks": [
+    {
+     "text": "The three cards' checks: Daily countdown, Health in the run's shop, Chest card",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "22d2c7f"
+   ]
+  },
+  {
+   "id": "daily-countdown",
+   "title": "Daily countdown",
+   "ask": "MrPatriot: \"A countdown telling you how long you have to wait until the next daily match.\" Answered: main menu row + DAILY RUN screen (d-where all), ENDS IN before you play then NEXT IN (d-when both), 8H 54M with seconds in the last hour (d-format hm); quick picks: NEW chip on DAILY RUN, a peek at tomorrow's daily, the countdown at a daily's end.",
+   "source": "QoL Ideas workshop (qol-ideas), answered 2026-12-14; MrPatriot on Discord #suggestions 1578320266856108152",
+   "area": "menus",
+   "priority": "next",
+   "rank": 61,
+   "stage": "testing",
+   "created": "2026-12-14T16:23:10+01:00",
+   "updated": "2026-12-14T17:20:04+01:00",
+   "history": [
+    {
+     "at": "2026-12-14T16:23:10+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-14T16:23:18+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "From the QoL Ideas page (qol-ideas)"
+    },
+    {
+     "at": "2026-12-14T16:45:35+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Countdown on the main menu's DAILY RUN row and the DAILY RUN screen (ENDS IN / NEXT IN), NEW on the row until opened, tomorrow's peek, the countdown at a daily's end"
+    },
+    {
+     "at": "2026-12-14T17:20:04+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "The daily run's countdown: ENDS IN / NEXT IN on the main menu's DAILY row and the DAILY screen, NEW on the row, a TOMORROW row, and the next daily at a daily run's end (test DLL BED08CFA on this PC)",
+     "commit": "22d2c7f"
+    }
+   ],
+   "progress": "The daily run's countdown: ENDS IN / NEXT IN on the main menu's DAILY row and the DAILY screen, NEW on the row, a TOMORROW row, and the next daily at a daily run's end (test DLL BED08CFA on this PC)",
+   "decisions": [
+    "Main menu row + DAILY RUN screen, the boards' strip as now",
+    "ENDS IN before you play, NEXT IN after",
+    "8H 54M; 54M 12S in the last hour",
+    "Do: NEW chip on DAILY RUN, a peek at tomorrow's, the countdown at a daily's end"
+   ],
+   "links": [
+    "https://claude.ai/artifact/NH8Q9jM5mBmnWV5ZwjqmPT"
+   ],
+   "waiting": "",
+   "checks": [
+    {
+     "text": "Main menu: the DAILY row shows ENDS IN 8H 54M before you play today's (NEXT IN ... once it's played and done), ticking down by the minute; in the last hour 54M 12S",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "NEW on the DAILY row the first time today's daily is up and not played; it goes once you open DAILY, and comes back tomorrow",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "DAILY screen: TODAY shows ENDS IN ...; once played, PLAYED TODAY shows NEXT IN ... and a TOMORROW row with tomorrow's character, its length and \"It comes at midnight UTC, in X.\"",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "A daily run's end screen: the daily chip ends \"Next daily in 8H 54M.\" (\"A new daily is out now.\" if the run ended past midnight UTC)",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "22d2c7f"
+   ]
+  },
+  {
+   "id": "health-in-the-run-s-shop",
+   "title": "Health in the run's shop",
+   "ask": "MrPatriot: \"The +50% health from the shop, showing you how much health you have left (I swear unless I was about to die, I never remember if it's worth the purchase or not).\" Answered: a health bar in the shop's top strip on every tab and on the heal's square and panel, 62% -> 100% (h-where both); the panel says what it gives now and what's lost (h-full say) and your note: \"Can't heal when you are full health\"; quick pick: your health on the ? stops whose choices heal or hurt.",
+   "source": "QoL Ideas workshop (qol-ideas), answered 2026-12-14; MrPatriot on Discord #suggestions 1578320266856108152",
+   "area": "menus",
+   "priority": "next",
+   "rank": 62,
+   "stage": "testing",
+   "created": "2026-12-14T16:23:11+01:00",
+   "updated": "2026-12-14T17:20:04+01:00",
+   "history": [
+    {
+     "at": "2026-12-14T16:23:11+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-14T16:23:18+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "From the QoL Ideas page (qol-ideas)"
+    },
+    {
+     "at": "2026-12-14T16:45:35+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Health bar beside the Naira in the run's shop and on stops that heal or hurt; the heal's square YOU 62%, its panel's before/after bar, not bought at full health (online too)"
+    },
+    {
+     "at": "2026-12-14T17:20:04+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Your health in the run's shop: a bar and percent in the top strip, YOU 62% on the heal with 62% to 100% and what is lost past full, the heal refused at full health; the bar on \"?\" choices that heal or hurt (test DLL BED08CFA on this PC)",
+     "commit": "22d2c7f"
+    }
+   ],
+   "progress": "Your health in the run's shop: a bar and percent in the top strip, YOU 62% on the heal with 62% to 100% and what is lost past full, the heal refused at full health; the bar on \"?\" choices that heal or hurt (test DLL BED08CFA on this PC)",
+   "decisions": [
+    "Health bar in the shop's top strip on every tab, and on the heal's square and panel (62% -> 100%)",
+    "The panel says what the heal gives now and what's lost; your note: \"Can't heal when you are full health\" (not bought at 100%)",
+    "Do: your health on the ? stops; later: your partner's health in co-op shops"
+   ],
+   "links": [
+    "https://claude.ai/artifact/NH8Q9jM5mBmnWV5ZwjqmPT"
+   ],
+   "waiting": "",
+   "checks": [
+    {
+     "text": "Shop between arenas while hurt: HEALTH, a bar (green, gold under 60%, red under 30%) and the percent in the shop's top strip on every tab",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "The heal's square says YOU 62% with a bar along its foot; its panel: Your health, 62% > 100%, the bar, +38% and the part lost past full (12% LOST)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "At full health the heal says FULL HEALTH and looks locked; picking it says \"You are at full health: nothing to heal.\" and nothing is spent",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "A \"?\" stop whose choice heals or hurts (the ruins' Rest, the ambush's Slip away, the case's Force it open): the bar and +/-% on that choice (-25% IF IT GOES WRONG)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Split screen: each player's shop turn shows their own health",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Online: each PC's shop shows its own health and won't buy the heal at full (online \"?\" stops have no bar yet)",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "22d2c7f"
+   ]
+  },
+  {
+   "id": "chest-card",
+   "title": "Chest card",
+   "ask": "MrPatriot: \"When you unlock something with a key, you get a small pop-up with an image of the objects/money you got (It's hard to read the small text while you're trying to survive).\" Answered: a card at the top middle where the line is now (c-where top), pictures with names and counts, Naira as a gold sign, a gun's rarity border, keys left (c-look names), and cards for everything you get mid-fight: chests, KEY FOUND, a build's stat gains, supply crate rounds (c-what gains); quick picks: the game's pickup sound, LOCKED as a card.",
+   "source": "QoL Ideas workshop (qol-ideas), answered 2026-12-14; MrPatriot on Discord #suggestions 1578320266856108152",
+   "area": "menus",
+   "priority": "next",
+   "rank": 63,
+   "stage": "testing",
+   "created": "2026-12-14T16:23:11+01:00",
+   "updated": "2026-12-14T17:20:04+01:00",
+   "history": [
+    {
+     "at": "2026-12-14T16:23:11+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-14T16:23:18+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "From the QoL Ideas page (qol-ideas)"
+    },
+    {
+     "at": "2026-12-14T16:45:36+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "A card at the top middle with the game's pictures for chests, LOCKED, KEY FOUND, a build's stat gains and supply crate rounds; online the opener's"
+    },
+    {
+     "at": "2026-12-14T17:20:04+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "The chest card: what a chest gives as a card at the top middle with pictures and a click, LOCKED with no key; keys found, a melee kill's stat gain and supply crates as cards too (test DLL BED08CFA on this PC)",
+     "commit": "22d2c7f"
+    }
+   ],
+   "progress": "The chest card: what a chest gives as a card at the top middle with pictures and a click, LOCKED with no key; keys found, a melee kill's stat gain and supply crates as cards too (test DLL BED08CFA on this PC)",
+   "decisions": [
+    "Top middle, where the line is now",
+    "Pictures with names and counts, Naira as a gold sign, gun rarity border, keys left",
+    "Cards for chests, KEY FOUND, a build's stat gains, supply crate rounds",
+    "Do: the game's pickup sound, LOCKED as a card; later: your partner's chests"
+   ],
+   "links": [
+    "https://claude.ai/artifact/NH8Q9jM5mBmnWV5ZwjqmPT"
+   ],
+   "waiting": "",
+   "checks": [
+    {
+     "text": "Open a chest with a key: a card at the top middle, CHEST n, the gun's picture with its rarity strip in the rarity's colour, the item, a refine as X TO RARE, the Naira, KEY USED · N KEYS LEFT, and the menus' confirm click; it fades after about 3.5 s, up to three stack",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Break a chest with no key: a LOCKED card, a crossed-out key, KILL MAJINI FOR KEYS",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "A key drops: KEY FOUND, N KEYS HELD; a melee kill's stat gain (Excella's build): the build's name, MELEE KILL, e.g. DAMAGE +5%",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "A supply crate: SUPPLY CRATE with the rounds' picture and the count you got (N TO THE STORAGE when the grid is full)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Split screen: each player's cards in their own half; a style run: under the mission panel",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Online: each PC shows the cards for its own chests and KEY FOUND when the team's keys go up",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "22d2c7f"
    ]
   }
  ],
