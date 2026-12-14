@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-14T17:32:58+01:00",
+ "updated": "2026-12-14T17:46:48+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -10084,9 +10084,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 58,
-   "stage": "decided",
+   "stage": "testing",
    "created": "2026-12-14T14:12:53+01:00",
-   "updated": "2026-12-14T14:32:48+01:00",
+   "updated": "2026-12-14T17:46:48+01:00",
    "history": [
     {
      "at": "2026-12-14T14:12:53+01:00",
@@ -10111,9 +10111,16 @@
      "by": "claude",
      "stage": "decided",
      "text": "Four Twin Fury moves with their own charges (the spin the ultimate), bullets straight along the barrels, every hit reels them, unstoppable, the stick turns her; offline first"
+    },
+    {
+     "at": "2026-12-14T17:46:48+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Built and on this PC (test DLL B24C507A): four buttons. Spin LB+RB (Q): four pips, five kills each, takes all four (450 a bullet, about a full turn). Sweep LB+R3 (X): 20 s, each kill 1 s off (70 a bullet). Slide LB+L3 (C): two charges 1.5 s apart, each back 12 s after its slide, full each arena (60). Stream LB+A (1): two of the spin's pips (60). Bullets from each barrel's tip along it, every hit reels, a kill blows it away; unstoppable while a move plays (hurt, no flinch, grabs break); the stick turns her; pause holds it; her own gun hidden, back full. Online keeps the cone; a guest's pips fil",
+     "commit": "aa1a7d9"
     }
    ],
-   "progress": "Four Twin Fury moves with their own charges (the spin the ultimate), bullets straight along the barrels, every hit reels them, unstoppable, the stick turns her; offline first",
+   "progress": "Built and on this PC (test DLL B24C507A): four buttons. Spin LB+RB (Q): four pips, five kills each, takes all four (450 a bullet, about a full turn). Sweep LB+R3 (X): 20 s, each kill 1 s off (70 a bullet). Slide LB+L3 (C): two charges 1.5 s apart, each back 12 s after its slide, full each arena (60). Stream LB+A (1): two of the spin's pips (60). Bullets from each barrel's tip along it, every hit reels, a kill blows it away; unstoppable while a move plays (hurt, no flinch, grabs break); the stick turns her; pause holds it; her own gun hidden, back full. Online keeps the cone; a guest's pips fil",
    "workshop": {
     "url": "https://claude.ai/artifact/UYbhQs8FavwbayRzqR352N",
     "title": "Twin Fury rebuilt"
@@ -10128,6 +10135,41 @@
     "The left stick / WASD turns her on the spot while she fires; the spin turns on its own (Q5 turn)",
     "Online later: this build is solo and split screen, online keeps today's cone until its own card (Q7 later)",
     "Quick picks: hits you can feel (shake + hit flash, off with HIT SHAKE) do now; her own gun reloaded after do now; a roll first later; aim-for-the-other-move unanswered and moot (each move has its own button)"
+   ],
+   "checks": [
+    {
+     "text": "Battle Suit Jill, a solo run: the four buttons (LB+RB / R3 / L3 / A; Q X C 1) each play their move with both SMGs, four rings bottom left",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Spin: 0 OF 4 at the start, a pip every 5 kills, at 4 OF 4 she turns firing all around; the stream (LB+A) takes two pips",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Slide: 2 OF 2, use both, the ring shows the seconds, one back 12 s after; full again next arena",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Bullets leave the barrels and hit where the tracers go; hit enemies reel; adapter.log 'twin guns: gun N's shot from ... (the barrel; ... away from her ...)' (send it if it says toward her)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Get hit and grabbed mid-move: health drops, the move goes on, the grab breaks; pause mid-move: it waits",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Her own gun is out of sight during a move and back full after; the first arena shows the four moves' card",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "aa1a7d9"
    ]
   },
   {
