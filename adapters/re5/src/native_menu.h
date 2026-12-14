@@ -587,6 +587,7 @@ struct SeasonShop {
     std::vector<std::int64_t> prices;                            // by item: its BOUNTY price (-1: none)
     std::vector<bool> gifts;                                     // by item: X gives it (a set can't be given)
     bool tryOn = false;                                          // Y: the larger try-on
+    bool linked = false;                                         // the wallet's Steam link: the try-on's board row says STEAM
     std::string give;                                            // X's word on a SEASON tile ("Give to Kijuju Kid"; "" none)
     // The Season Shop Rework (2026-12-11): by item, the tile's rarity colour (0xRRGGBB, 0 none: its border), the goal's
     // share saved (0..1; -1 not the goal: the bar under the tile) and whether X pins it as the goal.

@@ -30,9 +30,14 @@ bool DrawBadge(ImDrawList* d, ImVec2 pos, float px, const Look& look, double t, 
 /// The supporter's metal: a small slanted tag naming it ("GOLD"), `px` high, at `pos`. Its width (0 none).
 float DrawMetal(ImDrawList* d, ImFont* font, ImVec2 pos, float px, const Look& look, float alpha = 1.0f);
 
+/// How wide a plate DrawLine puts behind what it carries (the badge, the name, the metal, the title) in a box `h` high.
+float PlateWidth(ImFont* font, float px, float h, const std::string& name, const Look& look, bool title);
+
 /// A whole name in a..b, `px` the name's height: the plate behind (when worn), the badge, the name, the metal; the title under
-/// the name when `title` and the box is at least 1.6 names high, else after the metal. The right edge used.
+/// the name when `title` and the box is at least 1.6 names high, else after the metal. The right edge used. `plateTo` (a
+/// pixel x, 0 none): the plate or banner reaches at least that far, past the box, so what is drawn after the name (the
+/// boards' STEAM and YOU tags) sits on it.
 float DrawLine(ImDrawList* d, ImFont* font, ImVec2 a, ImVec2 b, float px, const std::string& name, const Look& look, ImU32 plain,
-               double t, bool title, float alpha = 1.0f);
+               double t, bool title, float alpha = 1.0f, float plateTo = 0.0f);
 
 }  // namespace rmre5::namelook

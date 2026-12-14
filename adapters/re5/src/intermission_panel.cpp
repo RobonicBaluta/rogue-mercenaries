@@ -254,8 +254,9 @@ struct Canvas {
     void Glyph(prompts::Glyph g, float left, float top, float size) const { glyphs::Draw(draw, At(left, top), size * scale, g); }
     // A name as the Season Shop dresses it (name_look_draw.h) in `r`, `size` high: its plate, badge, colour, metal and title
     // (under it when `r` is tall enough); a plain name with no look (`display`: in the titles' face). Its right edge.
+    // `plateTo` (0 none): the plate reaches at least that far, so the tags drawn after the name sit on it.
     float Named(const std::string& name, const namelook::Look* look, Rect r, float size, ImU32 plain, bool title = true,
-                bool display = false) const {
+                bool display = false, float plateTo = 0.0f) const {
         if (look == nullptr || look->Plain()) {
             const float w = std::min((display ? Display(size)->CalcTextSizeA(size, FLT_MAX, 0, name.c_str()).x : Width(name, size)) + 2.0f, r.Width());
             if (display) Title(name, {r.left, r.top, r.left + w, r.bottom}, size, plain);
@@ -263,8 +264,13 @@ struct Canvas {
             return r.left + w;
         }
         const float right = namelook::DrawLine(draw, display ? Display(size) : Font(size), At(r.left, r.top), At(r.right, r.bottom), size * scale,
-                                               name, *look, plain, ImGui::GetTime(), title);
+                                               name, *look, plain, ImGui::GetTime(), title, 1.0f, plateTo > 0.0f ? At(plateTo, 0).x : 0.0f);
         return (right - x) / scale;
+    }
+    // How wide Named's plate is for what it carries in `r` (0: no plate).
+    float PlateWidth(const std::string& name, const namelook::Look* look, Rect r, float size, bool title = true, bool display = false) const {
+        if (look == nullptr || look->Plain() || !look->plate) return 0.0f;
+        return namelook::PlateWidth(display ? Display(size) : Font(size), size * scale, r.Height() * scale, name, *look, title) / scale;
     }
     // A screen's button ("X", "RB", "A") as its player sees it now: the pad's glyph or the keyboard's key (the mouse's
     // Click for A). Its width; 0 for none. `right`: `left` is the button's right edge.
@@ -1001,6 +1007,8 @@ void DrawStopOdds(const Canvas& c, Rect r, float chance, float t, float size) {
 
 // The SEASON tab's look on the cursor's item: the player's name wearing it (Y's try-on: their board row and their HUD name,
 // larger) and a gun finish's picture large; `box`'s top moves under them. `i`: the item's index (SeasonShop's arrays).
+float Tag(const Canvas& c, const std::string& text, float left, float top, float h, ImU32 fill, ImU32 ink);  // the boards' tags (below)
+
 void SeasonLooks(const Canvas& c, Rect& box, const View& v, const ViewRow& item, std::size_t i, float pad) {
     const nativemenu::SeasonShop& s = *v.season;
     const ViewRow* selected = &item;
@@ -1015,8 +1023,17 @@ void SeasonLooks(const Canvas& c, Rect& box, const View& v, const ViewRow& item,
             r.top += 18.0f;
             r.bottom = r.top + rowH;
             c.Slab(r, kRow, kChipSlant);
+            c.SlabFrame(r, kGold, kChipSlant, 2.0f);
             c.Line("1", {r.left + 12.0f, r.top, r.left + 40.0f, r.bottom}, 16.0f, kDust);
-            c.Named(name, &look, {r.left + 44.0f, r.top + 3.0f, r.right - 90.0f, r.bottom - 3.0f}, 15.0f, kPaper);
+            // As the board's own row: the plate across the name's column, STEAM (when linked) and YOU on it.
+            const float tagH = 15.0f, tagTop = (r.top + r.bottom - tagH) * 0.5f, nameRight = r.right - 96.0f;
+            float tags = c.Width("YOU", tagH * 0.62f) + tagH * 0.9f + 6.0f;
+            if (s.linked) tags += c.Width("STEAM", tagH * 0.62f) + tagH * 0.9f + 6.0f;
+            float x = c.Named(name, &look, {r.left + 44.0f, r.top + 3.0f, nameRight - tags - 6.0f, r.bottom - 3.0f}, 15.0f, kPaper, true, false,
+                              nameRight + 4.0f) + 6.0f;
+            x = std::min(x, nameRight - tags);
+            if (s.linked) x += Tag(c, "STEAM", x, tagTop, tagH, kGreen, kInk) + 6.0f;
+            Tag(c, "YOU", x, tagTop, tagH, kGold, kInk);
             c.Line("98,225", {r.right - 88.0f, r.top, r.right - 12.0f, r.bottom}, 15.0f, kDust, true);
             float y = r.bottom + 10.0f;
             c.Line("YOUR PARTNER'S HUD", {box.left, y, box.right, y + 16.0f}, 12.0f, kDust);
@@ -3343,7 +3360,12 @@ void DrawBoard(const Canvas& c, const Layout& layout, const View& v, const Motio
             const float nameW = std::min(c.Width(r.name, size) + 1.0f, std::max(0.0f, col.Width() - tags));
             float x = col.left + nameW + 6.0f;
             if (r.look && !r.look->Plain()) {
-                x = c.Named(r.name, r.look.get(), {col.left, box.top + 1.0f, col.right - tags, box.bottom - 1.0f}, size, text) + 6.0f;
+                // A plate or banner runs the whole PLAYER column (the user, 2026-12-14: "too short and doesn't show steam ...
+                // should be longer so it fit fine on the leaderboards"): the tags sit on it, every row's the same length.
+                const float nameRight = col.right - tags - (tags > 0.0f ? 6.0f : 0.0f);  // a clipped name keeps a gap before them
+                x = c.Named(r.name, r.look.get(), {col.left, box.top + 1.0f, nameRight, box.bottom - 1.0f}, size, text, true, false,
+                            col.right + 4.0f) + 6.0f;
+                x = std::min(x, col.right - tags);  // a name clipped short of the tags: they keep their room
             } else {
                 c.Line(r.name, {col.left, box.top, col.left + nameW, box.bottom}, size, text);
             }
@@ -4479,7 +4501,14 @@ void DrawBoardRun(const Canvas& c, const Layout& layout, const View& v, const Mo
         const float nameW = std::min(c.Display(30.0f)->CalcTextSizeA(30.0f, FLT_MAX, 0, r.name.c_str()).x + 4.0f, nameMax);
         float x = box.top.left + nameW + 10.0f;
         if (r.look && !r.look->Plain()) {
-            x = c.Named(r.name, r.look.get(), {box.top.left, box.top.top, box.top.left + nameMax + 130.0f, box.top.top + 34.0f}, 26.0f, kGold, false, true) + 10.0f;
+            // The plate carries the STEAM and YOU tags too (a banner already runs the line).
+            const Rect line{box.top.left, box.top.top, box.top.left + nameMax + 130.0f, box.top.top + 34.0f};
+            float tagsW = 0.0f;
+            for (const auto& [on, word] : {std::pair<bool, const char*>{r.verified, "STEAM"}, {r.mine, "YOU"}})
+                if (on) tagsW += c.Width(word, 17.0f * 0.62f) + 17.0f * 0.9f + 6.0f;
+            const float plate = c.PlateWidth(r.name, r.look.get(), line, 26.0f, false, true);
+            const float plateTo = plate > 0.0f && tagsW > 0.0f ? std::min(line.left + plate + tagsW + 8.0f, line.right) : 0.0f;
+            x = c.Named(r.name, r.look.get(), line, 26.0f, kGold, false, true, plateTo) + 10.0f;
         } else {
             c.Title(r.name, {box.top.left, box.top.top, box.top.left + nameW, box.top.top + 34.0f}, 30.0f, kGold);
         }

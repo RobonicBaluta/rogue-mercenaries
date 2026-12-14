@@ -174,24 +174,33 @@ float DrawMetal(ImDrawList* d, ImFont* font, ImVec2 pos, float px, const Look& l
     return w;
 }
 
+float PlateWidth(ImFont* font, float px, float h, const std::string& name, const Look& look, bool title) {
+    if (font == nullptr) return 0.0f;
+    const bool under = title && !look.title.empty() && h >= px * 1.6f;
+    const float slant = std::min(h * 0.45f, 14.0f);
+    const float titlePx = px * 0.62f;
+    float need = slant + px * 0.5f + font->CalcTextSizeA(px, FLT_MAX, 0.0f, name.c_str()).x + px * 0.6f;
+    if (!look.badge.empty()) need += px * 1.15f;
+    if (!look.metal.empty()) need += px * 0.4f + font->CalcTextSizeA(px * 0.62f, FLT_MAX, 0.0f, look.metalName.c_str()).x + px;
+    if (title && !look.title.empty()) {
+        const float tw = font->CalcTextSizeA(titlePx, FLT_MAX, 0.0f, look.title.c_str()).x;
+        need = under ? std::max(need, slant + px * 0.5f + tw + px * 0.6f) : need + px * 0.5f + tw;
+    }
+    return need;
+}
+
 float DrawLine(ImDrawList* d, ImFont* font, ImVec2 a, ImVec2 b, float px, const std::string& name, const Look& look, ImU32 plain,
-               double t, bool title, float alpha) {
+               double t, bool title, float alpha, float plateTo) {
     if (font == nullptr) return a.x;
     const float h = b.y - a.y;
     const bool under = title && !look.title.empty() && h >= px * 1.6f;
     const float slant = std::min(h * 0.45f, 14.0f);
     if (look.plate) {
-        // The plate as wide as what it carries (and no wider than the box).
-        const float titlePx = px * 0.62f;
-        float need = slant + px * 0.5f + font->CalcTextSizeA(px, FLT_MAX, 0.0f, name.c_str()).x + px * 0.6f;
-        if (!look.badge.empty()) need += px * 1.15f;
-        if (!look.metal.empty()) need += px * 0.4f + font->CalcTextSizeA(px * 0.62f, FLT_MAX, 0.0f, look.metalName.c_str()).x + px;
-        if (title && !look.title.empty()) {
-            const float tw = font->CalcTextSizeA(titlePx, FLT_MAX, 0.0f, look.title.c_str()).x;
-            need = under ? std::max(need, slant + px * 0.5f + tw + px * 0.6f) : need + px * 0.5f + tw;
-        }
-        // A banner fills the line (its picture is the point), a plate only what it carries.
-        DrawPlate(d, a, ImVec2(look.banner.empty() ? std::min(b.x, a.x + need) : b.x, b.y), look, slant, t, alpha);
+        // A banner fills the line (its picture is the point), a plate only what it carries (and no wider than the box); either
+        // on to `plateTo` when it is asked to carry more.
+        float right = look.banner.empty() ? std::min(b.x, a.x + PlateWidth(font, px, h, name, look, title)) : b.x;
+        if (plateTo > 0.0f && plateTo > right) right = plateTo;
+        DrawPlate(d, a, ImVec2(right, b.y), look, slant, t, alpha);
     }
     float x = a.x + (look.plate ? slant * 0.5f + px * 0.35f : 0.0f);
     const float nameTop = under ? a.y + (h - px - px * 0.62f) * 0.5f : a.y + (h - px) * 0.5f;
@@ -211,6 +220,8 @@ float DrawLine(ImDrawList* d, ImFont* font, ImVec2 a, ImVec2 b, float px, const 
         if (under) {
             const float tx = a.x + (look.plate ? slant * 0.5f + px * 0.35f : 0.0f) + (look.badge.empty() ? 0.0f : px * 1.15f);
             d->AddText(font, titlePx, ImVec2(tx, nameTop + px + px * 0.02f), dust, look.title.c_str());
+            // A title longer than the name above it: what comes after (the boards' tags) goes past it, not over it.
+            x = std::max(x, tx + font->CalcTextSizeA(titlePx, FLT_MAX, 0.0f, look.title.c_str()).x);
         } else {
             x += px * 0.5f;
             d->AddText(font, titlePx, ImVec2(x, nameTop + (px - titlePx) * 0.6f), dust, look.title.c_str());

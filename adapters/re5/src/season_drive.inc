@@ -790,6 +790,7 @@ std::shared_ptr<const nativemenu::SeasonShop> SeasonShopCard(const seasonmenus::
         card->gifts[first + i] = i < parts.gifts.size() && parts.gifts[i];
     }
     card->tryOn = g_season.tryOn;
+    card->linked = g_season.state && g_season.state->linked;
     if (!g_season.partnerPlayer.empty()) card->give = "Give to " + g_season.partnerName;
     return card;
 }
