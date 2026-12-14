@@ -534,6 +534,64 @@ TEST_CASE("The resource heap gets 360 MB instead of 210 only with the game's own
     CHECK(resourceheap::PlanFor(zero, 0xFFFEFFFFull) == Plan::LeaveChanged);
 }
 
+TEST_CASE("The start-up watch raises the resource heap once the packer is done and before the heaps", "[safety-nets]") {
+    // Discord "wesker midnight" (2026-12-14): 59 sessions with the 4GB Patch or Proton, all "made its heaps before the mod
+    // could change them": the hooks' looks came while the game was packed, the mod's start after the heaps were made.
+    using resourceheap::Step;
+    using resourceheap::StepFor;
+    constexpr std::uint64_t kLarge = 0xFFFEFFFFull;
+    constexpr std::uint64_t kTwoGb = 0x7FFEFFFFull;
+    std::uint32_t game[10];
+    std::copy(std::begin(resourceheap::kGameSettings), std::end(resourceheap::kGameSettings), game);
+    const std::uint32_t zero[10] = {};
+    const std::uint32_t packed[10] = {4263577581u, 1603176757u, 933138286u, 3045008193u, 1049217978u,
+                                      3015784903u, 88191716u,   2702288861u, 3536305933u, 2672939076u};
+    // While the packer works: the set-up's code not there, or its settings packed or not yet written: look again, even with
+    // the import slot looking filled (its packed bytes can be anything).
+    CHECK(StepFor(false, nullptr, false, true, kLarge, false) == Step::Wait);
+    CHECK(StepFor(false, &game, false, true, kLarge, false) == Step::Wait);
+    CHECK(StepFor(true, nullptr, false, true, kLarge, false) == Step::Wait);
+    CHECK(StepFor(true, &zero, false, true, kLarge, false) == Step::Wait);
+    CHECK(StepFor(true, &packed, false, true, kLarge, false) == Step::Wait);
+    // Unpacked, but the imports not filled yet: the packer still at work (it could check or copy its data again): wait.
+    CHECK(StepFor(true, &game, false, false, kLarge, false) == Step::Wait);
+    // The window: unpacked, imports filled, the game's own settings, no heap yet: write (the watch's look, or a hook's).
+    CHECK(StepFor(true, &game, false, true, kLarge, false) == Step::Grow);
+    // After it: the heap made with 210 MB. The tester's every session ended here.
+    CHECK(StepFor(true, &game, true, true, kLarge, false) == Step::TooLate);
+    CHECK(StepFor(true, &game, true, false, kLarge, true) == Step::TooLate);
+    // 2 GB: never written; answered at the same moment as the write would be, so the log shows the watch's timing.
+    CHECK(StepFor(true, &game, false, false, kTwoGb, false) == Step::Wait);
+    CHECK(StepFor(true, &game, false, true, kTwoGb, false) == Step::LeftTwoGb);
+    CHECK(StepFor(true, &game, true, false, kTwoGb, true) == Step::LeftTwoGb);
+    // Another mod's sizes: left, but only for good once surely unpacked or the heaps made (they may still be unpacking).
+    std::uint32_t other[10];
+    std::copy(std::begin(game), std::end(game), other);
+    other[resourceheap::kResourceIndex] = 200;
+    CHECK(StepFor(true, &other, false, true, kLarge, false) == Step::Wait);
+    CHECK(StepFor(true, &other, false, true, kLarge, true) == Step::LeftChanged);
+    CHECK(StepFor(true, &other, true, false, kLarge, false) == Step::LeftChanged);
+    // The set-up's code still not there once surely unpacked: another build or another mod's change there.
+    CHECK(StepFor(false, nullptr, false, true, kLarge, true) == Step::NoSetup);
+    CHECK(StepFor(true, nullptr, false, true, kLarge, true) == Step::NoSetup);
+}
+
+TEST_CASE("The game's import slot is filled when it holds GetProcAddress's address or one inside another module", "[safety-nets]") {
+    using resourceheap::ImportResolved;
+    constexpr std::uint32_t kKernel = 0x76C04EF0;  // GetSystemTimeAsFileTime in a dump of the game (0x00F4A1EC)
+    // On disk, and in memory until the packer writes it: packed bytes (0x94DA793B for this slot in build 11465250).
+    CHECK_FALSE(ImportResolved(0x94DA793Bu, kKernel, false));
+    CHECK_FALSE(ImportResolved(0, kKernel, false));
+    // Unpacked but not yet filled: the import's name entry inside the exe.
+    CHECK_FALSE(ImportResolved(0x00B5A2C4u, kKernel, false));
+    // Filled: what GetProcAddress gives, or another DLL's address (a forwarder followed elsewhere, Wine's kernelbase).
+    CHECK(ImportResolved(kKernel, kKernel, false));
+    CHECK(ImportResolved(0x77D11680u, kKernel, true));
+    // GetProcAddress not known (kernel32 not found): only another module's address counts; zero never does.
+    CHECK(ImportResolved(0x77D11680u, 0, true));
+    CHECK_FALSE(ImportResolved(0, 0, true));
+}
+
 TEST_CASE("A new resource heap is one free block: its size less the block's header", "[safety-nets]") {
     const FakeHeap h(0x20000000, 360u << 20);
     const resourceheap::FreeSummary free = h.Walk();

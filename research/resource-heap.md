@@ -67,3 +67,38 @@ decides in DllMain. The hooks stay in (MinHook's disable would put back its save
 Logged at the start (`memory: the game's resource heap made 360 MB instead of 210 ...`, or `stays 210 MB` in 2 GB; a late
 raise is caught by the heap's own size), at each stage load (`memory: the game's resource heap as the stage loads: ...;
 the most since the last load ... MB`) and in the fatal error report.
+
+## The raise never took (2026-12-14)
+
+Discord #bug-reports "wesker midnight" (1582013993936232630, 0.3.8a-0.3.8c on Windows with the 4GB Patch, Midnight Wesker
+with the Uroboros Virus): every session logged `memory: the game made its heaps before the mod could change them: the
+resource heap stays 210 MB`, without the "no start-up hook" note, so both hooks were in. Across every log in user-logs/ that
+day: 59 sessions "too late" (Windows with the 4GB Patch and Proton alike), 10 "stays 210 MB" (2 GB), not one "made 360".
+The state machine reaches "too late" only from the mod's start, after `engine::VerifySignatures` (it looks every 50 ms,
+then waits 100 ms): every look from the hooks had ended "still packed" (or none came after the unpack). Not proven which:
+the game's import table in a dump holds kernel32's own addresses (`[0x00F4A1EC]` GetSystemTimeAsFileTime, `[0x00F4A234]`
+GetCommandLineA), the C runtime's `___security_init_cookie` (`0x00E76877`) calls the first through it when the cookie is the
+default `0xBB40E64E`, and the packer stub (`.bind` at `0x01CFF000` is SteamStub; the unnamed sections are compressed) plays
+exception tricks at start-up (crash.cpp's IsPackerTrick), so it may restore the functions' bytes or call around them.
+
+What that cost: stage loads in that run started at about 84 MB used and peaked near 210: stage 204 (Drilling Facilities, 13:34:48) ended in
+`inflate: ??? : -2` at 206.6 of 210 MB (largest free block 1.8 MB); its resumed load fit (the heap less broken up: largest
+125.7 MB at the load) but the arena's first frame died in the map cockpit's set-up (`0x00A55AA0` -> `0x00A54D50`, layout
+`id\cockpit\cp_map_360`, page `byte[+0x28] + 0x31`): `0x00A54B10` sets byte `+8` of each element of the page
+(`sLayoutSpr` `[0x011B2334]`, page lookup `0x007C16B0`, element `0x00CDAD80`, count `0x00CDADA0`) and element 13 was null
+(`mov byte [eax+8], bl` at `0x00A54B4A`, eax 0), twice. Stage 704 (Last Platform, run 0192 arena 10) ended in
+-2 at 209.8 and 209.7 of 210 MB, fresh and resumed.
+
+The fix: a start-up watch, a thread made in DllMain that looks (yielding with SwitchToThread) from the moment the loader
+lets it run (after every DllMain, while the packer unpacks) until the set-up's code and its settings are the game's, the
+game's imports are filled (the packer's last step: the slot `0x00F4A1EC` or `0x00F4A234` holds what GetProcAddress gives,
+or an address in another module; on disk they hold packed bytes, `0x94DA793B` and `0xB829AFD2`, as do the settings and the
+set-up's code) and the heap is not made, then writes the setting (as the page is when it is already writable: no
+protection change racing the packer's). Waiting for the imports keeps the write out of the packer's hands (a check or a
+second copy of its data); after the write the watch keeps looking until the heap is made and writes again if the setting
+reads 140 (counted in the start line). A failed write before the mod's start is tried again. The 2 GB answer waits for the
+same moment, so its start line shows the watch's timing there. Tests: `StepFor`, `ImportResolved` (test_safety_nets.cpp;
+negative control: Grow without the imports' wait failed the "imports not filled yet" check). The start line says who decided, how long after DllMain, whether before or after the heaps were made, how many
+looks, how often each hook was called and whether their jumps are still at the functions' starts. On a 2 GB game the watch
+decides "stays 210 MB" the same way, so its timing shows there too (`before the game made its heaps`). An unhandled
+exception's log line now carries the heap's use (`UNHANDLED: the game's resource heap: ...`).

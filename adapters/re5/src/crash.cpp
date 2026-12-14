@@ -196,6 +196,17 @@ void PruneCrashDumps(const std::filesystem::path& dir) {
 LONG WINAPI Unhandled(EXCEPTION_POINTERS* info) {
     Describe(info, "UNHANDLED");
     WriteCrashDump(info, "unhandled exception");
+    if (info->ExceptionRecord->ExceptionCode != EXCEPTION_STACK_OVERFLOW) {
+        // After the dump (a fault in here must not cost it), and not on a stack overflow (no room to format). A full resource
+        // heap may also end in an access violation: the game takes buffers unchecked (Discord "wesker midnight"
+        // 1582013993936232630: a HUD layout's element null, 0x00A54B4A, as stage 204 began on the resumed run whose first load
+        // of it ended in inflate -2). Read without its lock, as in the fatal error.
+        try {
+            const std::string heap = resourceheap::UsageText(false);
+            if (!heap.empty()) RM_LOGE("UNHANDLED: the game's resource heap: %s", heap.c_str());
+        } catch (...) {
+        }
+    }
     return g_previousFilter ? g_previousFilter(info) : EXCEPTION_CONTINUE_SEARCH;
 }
 

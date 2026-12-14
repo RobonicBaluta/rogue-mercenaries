@@ -47,6 +47,46 @@ inline Plan PlanFor(const std::uint32_t (&settings)[10], std::uint64_t topAddres
     return topAddress > 0x80000000ull ? Plan::Grow : Plan::LeaveTwoGigabytes;
 }
 
+// One look at the game (resource_heap.cpp's Decide, from the start-up watch, the start-up hooks and the mod's start).
+enum class Step {
+    Wait,         // still packed, or settings not the game's while the game may still be unpacking: look again
+    Grow,         // write kModResourceMb now: unpacked, the game's own settings, more than 2 GB and no heap made yet
+    LeftTwoGb,    // 2 GB: as the game makes it
+    LeftChanged,  // the settings are not the game's, for good (the game surely unpacked, or its heaps made)
+    TooLate,      // the heaps were made with the game's own setting before any look saw them unpacked
+    NoSetup,      // the set-up's code is not there once the game is surely unpacked
+};
+
+/// The packer's last step before the game's own start-up code is filling the game's imports. One import slot (0x00F4A1EC
+/// GetSystemTimeAsFileTime, 0x00F4A234 GetCommandLineA) is resolved when it holds what GetProcAddress gives for that function,
+/// or an address inside another module's image. On disk, and so in memory until the packer writes it, the slot holds packed
+/// bytes (0x94DA793B and 0xB829AFD2 in build 11465250); then the import's name entry inside the exe, then the function.
+inline bool ImportResolved(std::uint32_t slot, std::uint32_t expected, bool inOtherModule) {
+    return slot != 0 && (slot == expected || inOtherModule);
+}
+
+/// `codeThere`: the set-up's first bytes (0x0077DE90) are the game's. `settings`: the ten sizes as read, null when they
+/// could not be read. `heapMade`: the Resource heap's pointer is set. `importsResolved`: ImportResolved for either slot (the
+/// packer done: nothing of it runs any more that could check or copy the data again). `final`: the game is surely unpacked
+/// (the mod's start); earlier looks (the watch, the hooks) wait on what may still be packed or still in the packer's hands.
+/// The tester's sessions (2026-12-14): the hooks' looks never saw the game unpacked and the start's always saw the heap made
+/// (TooLate); the watch looks in between. The 2 GB answer waits for the same moment, so its log line shows the watch's
+/// timing on a game that is never written.
+inline Step StepFor(bool codeThere, const std::uint32_t (*settings)[10], bool heapMade, bool importsResolved,
+                    std::uint64_t topAddress, bool final) {
+    if (!codeThere || settings == nullptr) return final ? Step::NoSetup : Step::Wait;
+    const Plan plan = PlanFor(*settings, topAddress);
+    if (heapMade) {
+        return plan == Plan::LeaveChanged ? Step::LeftChanged : plan == Plan::LeaveTwoGigabytes ? Step::LeftTwoGb : Step::TooLate;
+    }
+    switch (plan) {
+        case Plan::LeaveChanged: return final ? Step::LeftChanged : Step::Wait;
+        case Plan::LeaveTwoGigabytes: return importsResolved || final ? Step::LeftTwoGb : Step::Wait;
+        case Plan::Grow: break;
+    }
+    return importsResolved || final ? Step::Grow : Step::Wait;
+}
+
 // The heap's free blocks: a chain through +0x0C (next), each with its size in 16-byte units at +0x14, from the first bucket's
 // node in the heap object (+0x3C) to a null next. The 18 bucket nodes sit in the chain with size 0 (0x006DA960).
 inline constexpr std::uint32_t kNodeNext = 0x0C;
