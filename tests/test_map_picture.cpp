@@ -77,6 +77,10 @@ TEST_CASE("A picture is taken once, for a campaign map the game has none for, af
     Moment merc = m;
     merc.stage = 2;  // a Mercenaries stage always has its panorama
     CHECK_FALSE(ShouldTake(merc));
+    merc.stage = 40;  // a fan map made over one has its own look
+    CHECK(ShouldTake(merc));
+    merc.stage = 92;  // El Gigante's arena is on a campaign map, which has its own
+    CHECK_FALSE(ShouldTake(merc));
     CHECK(FileName(505) == L"stage_505_v2.jpg");
     // The first kind of name is the old pictures', deleted when the folder opens; nothing else is.
     CHECK(OldFileName(L"stage_105.jpg"));

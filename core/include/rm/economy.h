@@ -889,6 +889,26 @@ struct EconomyConfig {
         [[nodiscard]] bool IsGiant(int map_key) const { return enabled && giant.key >= 0 && map_key == giant.key; }
     } project_bingo;
 
+    /// Fan-made maps out of mods\Maps (rm/fan_maps.h; the New Maps and Arenas workshop, 2026-12-15): which downloads are known by
+    /// name and maker, and how heavy one may be for a game without the 4GB Patch. Any other map found there plays too, under
+    /// its own name.
+    struct FanMaps {
+        bool enabled = false;
+        /// A game limited to 2 GB of memory has about 600 MB of it free in a menu: the most such a map may take there (its
+        /// archive, its textures and the rest of it, MB).
+        double plain_file_mb = 0.0, plain_textures_mb = 0.0, plain_heap_mb = 0.0;
+        struct Known {
+            std::string id;    // "fan_the_alleyway"
+            std::string name;  // the menus'
+            std::string match;  // of a download with several maps: the word in its folder's or its own name that tells this one
+            bool cult = false;  // an RE4 map: Los Iluminados' home
+            std::string mod_name, author, url, drop_folder;
+            /// Its page's number, the last of its url ("1072"): the downloads carry it in their names.
+            [[nodiscard]] std::string Number() const { return url.substr(url.find_last_of('/') + 1); }
+        };
+        std::vector<Known> known;
+    } fan_maps;
+
     /// More flash grenades where plagas are common (pq-flash): from threat level from_level the shop's and chests' flash grenade
     /// (item `item`) is weight_mult times as likely.
     struct FlashGrenades {

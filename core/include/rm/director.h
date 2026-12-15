@@ -162,6 +162,22 @@ struct MapDef {
     /// The map pack that brought it (1 and up; 0: the maps before the packs). An added map carries the NEW tag until this
     /// player's first win there and comes first in line until they have fought there once (the workshop's p-new, p-first).
     int pack = 0;
+    /// A fan-made map out of the player's own mods\Maps folder (rm/fan_maps.h; the same workshop: "Each fan map is its own arena
+    /// beside the stage it replaces"): its file is a Mercenaries stage's, `loads`, made over. Only in this player's own offline
+    /// runs: never online, in a daily run or on the Style boards, where others have to fight on the same maps.
+    struct Fan {
+        std::string maker;    // who made it ("" not known): credited as its arena starts
+        int hourglasses = 0;  // its own Bonus Time pickups; none: the mod puts its own there, as on a campaign map
+        bool cult = false;    // an RE4 map: Los Iluminados' home (EconomyConfig::ProjectBingo::Cult)
+    };
+    std::optional<Fan> fan;
+    /// Whether the stage has no Bonus Time hourglasses of its own: the mod puts them in (the Hourglasses everywhere workshop).
+    [[nodiscard]] bool NeedsHourglasses() const { return fan ? fan->hourglasses == 0 : stage >= 100; }
+    /// Whether the other map is another file of the same stage (a fan map and the one it is made over, or two such): the game
+    /// tells them apart by the stage's number alone.
+    [[nodiscard]] bool SharesStage(const MapDef& other) const {
+        return stage != other.stage && (fan.has_value() || other.fan.has_value()) && LoadedStage() == other.LoadedStage();
+    }
     /// The champion (EconomyConfig::Champions class) at home here (the workshop's p-home: THE BUTCHER at the Floodlight Yard):
     /// this map's champion is that one, and a fork with the map offers him more often (Champions::home_chance).
     std::string home_of;

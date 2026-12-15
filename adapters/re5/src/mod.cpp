@@ -1587,12 +1587,20 @@ void KeepInfiniteGuns() {
 // place of Mercenaries stage 0 ("campaign_arenas": false leaves them out).
 constexpr int kFirstCampaignStage = 100;
 
-std::vector<int> RotationMaps() {
+// The fan maps of the mods folder (MapDef::fan, fan_maps_runtime.inc) with `fans`: an offline run's own; the run leaves them
+// out of a day's run and a style run itself (RunController::MapPool), their first arena is drawn here.
+std::vector<int> RotationMaps(bool fans = true) {
     std::vector<int> keys;
     for (int i = 0; i < std::max(1, g->settings.stageCount); ++i) keys.push_back(i);
     if (g->settings.campaignArenas && host::Available()) {
         for (const rm::MapDef& m : g->content->maps()) {
             if (m.stage >= kFirstCampaignStage && m.rotation) keys.push_back(m.stage);
+        }
+    }
+    // Without the loader's hook a stage would keep the other map's file (stage_files.h).
+    if (fans && g->content->economy().fan_maps.enabled && resources::Available()) {
+        for (const rm::MapDef& m : g->content->maps()) {
+            if (m.fan && m.rotation) keys.push_back(m.stage);
         }
     }
     return keys;
@@ -1613,8 +1621,8 @@ int FirstArenaLevel() {
 // map draws its own (rm::GenerateRunMap); the run map takes the menu's first map as given, and
 // Experimental Facility (only uEm14 with level-3 arms) opened a run at level 1 with six of them
 // (user playtest 2026-11-07, Excella).
-std::vector<int> MapCandidates(int level) {
-    std::vector<int> keys = RotationMaps();
+std::vector<int> MapCandidates(int level, bool fans = true) {
+    std::vector<int> keys = RotationMaps(fans);
     std::erase_if(keys, [](int key) {
         const rm::MapDef* m = g->content->FindMapByStage(key);
         return m != nullptr && m->boss.has_value();
@@ -1633,7 +1641,10 @@ std::vector<int> MapCandidates(int level) {
 
 int PickMap(int avoid, int level = 0) {
     if (g_forcedNextMap >= 0) return std::exchange(g_forcedNextMap, -1);
-    std::vector<int> keys = MapCandidates(level);
+    // The fan maps: not in a day's run or a style run, the one armed for or the one on.
+    const bool style = g->run->HasActiveRun() ? g->run->state().style : g->stylePending;
+    const bool daily = g->run->HasActiveRun() ? !g->run->state().daily_date.empty() : !g->dailyPending.empty();
+    std::vector<int> keys = MapCandidates(level, !style && !daily);
     if (avoid < 0) keys = g->run->FirstInLine(keys);  // a run's first arena: drawn as its map draws the others (rm/routes.h)
     if (keys.size() > 1) std::erase(keys, avoid);
     LARGE_INTEGER counter{};
@@ -1734,6 +1745,22 @@ int CurrentMapKey() {
     return armed != nullptr && armed->loads == loaded ? g->currentStage : loaded;
 }
 const rm::MapDef* CurrentMap() { return g->content->FindMapByStage(CurrentMapKey()); }
+
+// The map of the match a run starts in: CurrentMapKey's, unless the player chose the stage in the game's own menus (direct_start
+// off, or a run begun from the panel in a plain match): the one armed last is another run's then.
+std::uintptr_t GameWorkPtr();
+int MatchMapKey() {
+    const auto gw = GameWorkPtr();
+    const int row = gw ? ReadOr<std::int32_t>(gw + re5::off::kGameWorkStage, -1) : -1;
+    if (host::StageOverride() < 0 && row >= 0 && row < std::max(1, g->settings.stageCount)) {
+        const rm::MapDef* armed = g->content->FindMapByStage(g->currentStage);
+        if ((armed != nullptr ? armed->LoadedStage() : g->currentStage) != row) {
+            RM_LOGI("run start: the match is on stage %d, not on map %d, the last one armed", row, g->currentStage);
+            g->currentStage = row;
+        }
+    }
+    return CurrentMapKey();
+}
 
 // The player's weapon cell (+0x2DD8) says which grid cell is in the hands: the game reads it to start
 // the hands' motions on that cell's gun. The grid was rearranged without it, so after ORGANIZE or a
@@ -2148,9 +2175,13 @@ std::filesystem::path EnemyDropFolder(const rm::EconomyConfig::EnemyMod& mod) {
 std::filesystem::path EmDropFolder() { return ModsFolder() / std::wstring(pluginmods::kEmDropFolder); }
 // Project Bingo's (bingo_plugin.h): the same.
 std::filesystem::path BingoDropFolder() { return ModsFolder() / L"Enemies" / std::wstring(bingoplugin::kDropFolder); }
+// A fan map's (fan_maps_runtime.inc): read when the game starts.
+std::filesystem::path MapDropFolder(const rm::EconomyConfig::FanMaps::Known& map) {
+    return ModsFolder() / L"Maps" / rm::PathFromText(map.drop_folder);
+}
 std::vector<std::filesystem::path> DropFolders() {
     std::vector<std::filesystem::path> out = {ModsFolder(), ModsFolder() / L"Skins", ModsFolder() / L"Weapons", ModsFolder() / L"Custom",
-                                              ModsFolder() / L"Enemies", EmDropFolder(), BingoDropFolder()};
+                                              ModsFolder() / L"Enemies", ModsFolder() / L"Maps", EmDropFolder(), BingoDropFolder()};
     const auto add = [&out](std::filesystem::path p) {
         if (std::find(out.begin(), out.end(), p) == out.end()) out.push_back(std::move(p));
     };
@@ -2164,6 +2195,9 @@ std::vector<std::filesystem::path> DropFolders() {
     }
     for (const auto& m : g->content->economy().enemy_mods) {
         if (!m.drop_folder.empty()) add(EnemyDropFolder(m));
+    }
+    for (const auto& m : g->content->economy().fan_maps.known) {
+        if (!m.drop_folder.empty()) add(MapDropFolder(m));
     }
     return out;
 }
@@ -2198,7 +2232,7 @@ void StartUnpacks(const std::filesystem::path& root) {
     std::error_code ec;
     const std::vector<std::filesystem::path> folders = root == ModsFolder() ? DropFolders() : std::vector<std::filesystem::path>{root};
     const std::vector<std::filesystem::path> tops = {ModsFolder(), ModsFolder() / L"Skins", ModsFolder() / L"Weapons", ModsFolder() / L"Custom",
-                                                     ModsFolder() / L"Enemies"};
+                                                     ModsFolder() / L"Enemies", ModsFolder() / L"Maps"};
     for (const std::filesystem::path& folder : folders) {
         if (!std::filesystem::is_directory(folder, ec)) continue;
         const bool deep = std::find(tops.begin(), tops.end(), folder) == tops.end();
@@ -2440,11 +2474,8 @@ bool ReadText(const std::filesystem::path& file, std::string& out) {
     return true;
 }
 
-// The content, with the player's own guns among its named guns.
-rm::ContentLoadResult LoadContent(const Paths& paths) {
-    // The core's own list of the folder's files (rm::ContentFiles): this one had neither stops.json nor missions.json
-    // (2026-12-02, the user's Marathon on 0.3.4g: its map's two "?" were played as arenas, no stop ever came in a game).
-    rm::ContentSources src = rm::ReadContentSources(paths.configDir);
+// The content from `src`, with the player's own guns among its named guns (`src` keeps the ones it takes).
+rm::ContentLoadResult LoadContentWithGuns(const Paths& paths, rm::ContentSources& src) {
     const std::filesystem::path custom = paths.modDir / L"mods" / L"Custom";
     std::vector<std::pair<CustomGun, nlohmann::json>> guns;
     std::error_code ec;
@@ -2487,8 +2518,9 @@ rm::ContentLoadResult LoadContent(const Paths& paths) {
         }
     }
     if (guns.empty()) return rm::Content::LoadFromStrings(src);
-    const auto with = [&src](const std::vector<const nlohmann::json*>& entries) {
-        rm::ContentSources s = src;
+    rm::ContentSources s;
+    const auto with = [&src, &s](const std::vector<const nlohmann::json*>& entries) {
+        s = src;
         try {
             nlohmann::json weapons = nlohmann::json::parse(s.weapons);
             for (const nlohmann::json* e : entries) weapons["named"].push_back(*e);
@@ -2515,8 +2547,12 @@ rm::ContentLoadResult LoadContent(const Paths& paths) {
             for (const std::string& e : alone.errors) RM_LOGW("custom guns: %s left out: %s", gun.id.c_str(), e.c_str());
         }
         result = with(kept);
-        if (!result.ok()) result = rm::Content::LoadFromStrings(src);  // the content's own errors, as before
+        if (!result.ok()) {
+            s = src;
+            result = rm::Content::LoadFromStrings(src);  // the content's own errors, as before
+        }
     }
+    src = s;
     if (result.ok()) {
         for (auto& [gun, entry] : guns) {
             if (std::find(kept.begin(), kept.end(), &entry) == kept.end()) continue;
@@ -2525,6 +2561,18 @@ rm::ContentLoadResult LoadContent(const Paths& paths) {
             g_customGuns.push_back(gun);
         }
     }
+    return result;
+}
+
+#include "fan_maps_runtime.inc"
+
+// The content, with the player's own guns (mods\Custom) among its named guns and the fan maps (mods\Maps) among its maps.
+rm::ContentLoadResult LoadContent(const Paths& paths) {
+    // The core's own list of the folder's files (rm::ContentFiles): this one had neither stops.json nor missions.json
+    // (2026-12-02, the user's Marathon on 0.3.4g: its map's two "?" were played as arenas, no stop ever came in a game).
+    rm::ContentSources src = rm::ReadContentSources(paths.configDir);
+    rm::ContentLoadResult result = LoadContentWithGuns(paths, src);
+    AddFanMaps(paths, src, result);
     return result;
 }
 
@@ -3956,6 +4004,15 @@ void UpdateModRedirects() {
             }
         }
     }
+    // The arena's fan map (fan_maps_runtime.inc): its maker's file for the stage's load, the game's own again for the next
+    // arena without it (the loader reads a stage again whose file is another one now: stage_files.h).
+    const FanMap* fanMap = FanMapForLoads();
+    if (fanMap != nullptr) {
+        redirects.insert(redirects.end(), fanMap->files.begin(), fanMap->files.end());
+        key += "|map:" + fanMap->entry.id;
+    } else if (const FanMap* last = FanMapOf(g->currentStage); last != nullptr && !FanMapLoadsOwned()) {
+        g->currentStage = last->entry.stage;  // the run is over: the stage of that number is the game's own again
+    }
     key += effects.empty() ? "" : "|effects";
     // The arena's track in the Mercenaries theme's place (music.h).
     const auto musicRedirects = music::Redirects();
@@ -3994,6 +4051,14 @@ void UpdateModRedirects() {
         else
             RM_LOGI("mods: %s's archives are the game's own again for the next loads", enemyModBefore.c_str());
         enemyModBefore = enemyMod;
+    }
+    static std::string fanMapBefore;
+    if (const std::string now = fanMap != nullptr ? fanMap->entry.id : std::string(); now != fanMapBefore) {
+        if (fanMap != nullptr)
+            RM_LOGI("fan maps: the next arena is on %s: stage %d's archive read from mods\\Maps\\%s", now.c_str(), 400 + fanMap->entry.stage, fanMap->where.c_str());
+        else
+            RM_LOGI("fan maps: the stages are the game's own again for the next loads (%s before)", fanMapBefore.c_str());
+        fanMapBefore = now;
     }
     for (const std::string& skin : wearing) {
         RM_LOGI("mods: %s wears its mod (%zu files read from the mods folder%s)", skin.c_str(), g_modSkinFiles[skin].size(),
@@ -6972,7 +7037,7 @@ bool ArmDaily(rm::RunController& run, const std::string& day) {
         g->toasts.Push("Rogue Mercenaries: the daily run needs the mod's direct start");
         return false;
     }
-    const std::vector<int> keys = MapCandidates(FirstArenaLevel());
+    const std::vector<int> keys = MapCandidates(FirstArenaLevel(), false);  // the same maps on every PC
     if (keys.empty()) return false;
     rm::Rng draw = rm::Rng::Derive(plan.seed, "daily_first_map");
     const int first = keys[draw.Index(keys.size())];
@@ -7234,6 +7299,7 @@ nativemenu::Screen RunDetailsScreen(rm::RunController& run) {
         if (!who.empty()) add("MOD ENEMIES", who, "skull");
     }
     if (const std::string bingo = BingoCredits(s.run_id); !bingo.empty()) add("RE4 ENEMIES", bingo, "skull");
+    if (const std::string maps = FanMapCredits(s); !maps.empty()) add("FAN MAPS", maps, "flag");
     add("TIME " + Upper(DurationText(s.time_seconds)), "Time spent fighting in the run's arenas.", "clock");
     add(rm::NairaText(s.supplies_earned) + " EARNED", rm::NairaText(s.supplies_spent) + " spent in the shop.",
         "supplies");
@@ -8646,6 +8712,8 @@ private:
                 }
                 // The enemies from the mods folder (the New Enemies workshop), when its Enemies folder holds anything.
                 if (EnemyModsRowShown()) screen.items.push_back(Item{EnemyModsRowText(), EnemyModsRowHelp(), false, 0, "skull"});
+                // The fan-made maps of its Maps folder: the same.
+                if (FanMapsRowShown()) screen.items.push_back(Item{FanMapsRowText(), FanMapsRowHelp(), false, 0, "flag"});
                 // The Season Shop: the tag a supporter writes on Ko-fi, and the Steam link (one wallet for a PC and a Deck).
                 if (g_season.catalogue) {
                     if (!g_season.state) AskSeason(Now());
@@ -10430,18 +10498,19 @@ private:
             case ScreenId::ModSettings: {
                 // After MUSIC, TOP RIGHT TEXT and HIT SHAKE: ENHANCED MOVEMENT's line when it shows (it only tells), the
                 // Season Shop's SEASON TAG and STEAM LINK, MAKE A BUG REPORT, then BACK.
-                // ENEMY MODS' line after it when it shows (it only tells too).
+                // ENEMY MODS' and FAN MAPS' lines after it when they show (they only tell too).
                 int next = 7;
                 const int emRow = EmStatus().show ? next++ : -1;
                 const int bingoRow = BingoStatus().show ? next++ : -1;  // PROJECT BINGO's
                 const int enemyRow = EnemyModsRowShown() ? next++ : -1;
+                const int fanMapsRow = FanMapsRowShown() ? next++ : -1;
                 const int seasonRow = g_season.catalogue ? next : -1;  // SEASON TAG, then STEAM LINK
                 const int reportRow = next + (seasonRow >= 0 ? 2 : 0);
                 if (index < 0 || index == reportRow + 1) {
                     d.outcome = Outcome::Back;
                     break;
                 }
-                if (index == emRow || index == bingoRow || index == enemyRow) {
+                if (index == emRow || index == bingoRow || index == enemyRow || index == fanMapsRow) {
                     d.outcome = Outcome::Denied;
                     break;
                 }
@@ -11740,7 +11809,7 @@ void HandleNativeMenu(double now) {
     LARGE_INTEGER counter;
     QueryPerformanceCounter(&counter);
     const auto seed = static_cast<std::uint64_t>(counter.QuadPart) ^ 0x9E3779B97F4A7C15ull;
-    run.SetArenaPool(RotationMaps(), CurrentMapKey());  // the run map starts where the match is
+    run.SetArenaPool(RotationMaps(), MatchMapKey());  // the run map starts where the match is
     std::string runCharacter = MatchRunCharacter(g->match.localCharacter);  // Leon in Chris's costume
     rm::Status status;
     if (const std::string day = std::exchange(g->dailyPending, std::string()); !day.empty()) {
@@ -15059,6 +15128,7 @@ void ArenaBegan(double now) {
         RM_LOGI("arena %d: the build's element is %s", s.arena, s.arena_element.c_str());
     }
     BingoArenaBegan();
+    FanMapArenaBegan();
     if (line.empty()) return;
     g->notice = line;
     g->noticeUntil = now + 5.0;
@@ -19427,7 +19497,9 @@ void UpdatePreloads() {
     for (const char* archive : skillArchives) extras.enemyArchives.push_back(archive);
     // Bonus Time's hourglass on a map without any of its own (the Hourglasses everywhere workshop, 2026-12-15): its model, which
     // only the Mercenaries stages bring. Solo and split screen; online follows as its own card.
-    if (runLoads && g->content->missions().bonus_time.enabled && CurrentMapKey() >= 100) {
+    const rm::MapDef* hourglassMap = CurrentMap();
+    if (runLoads && g->content->missions().bonus_time.enabled &&
+        (hourglassMap != nullptr ? hourglassMap->NeedsHourglasses() : CurrentMapKey() >= kFirstCampaignStage)) {
         if (!onlineLoads) {
             extras.enemyArchives.push_back(world::kHourglassArchive);
         } else if (static int logged = 0; logged++ < 4) {
@@ -33578,6 +33650,9 @@ void LogRunMap();
 // with the same offers (OpenResumedScreens), instead of a fight.
 bool ContinueRun() {
     rm::RunController& run = *g->run;
+    // What the maps it still has to draw come from (a fan map taken out since, an endless run's next arenas): in a game just
+    // started nothing had told the run.
+    run.SetArenaPool(RotationMaps(), -1);
     const auto resumed = run.ResumeRun();
     if (!resumed.ok()) {
         RM_LOGW("resume: %s", resumed.status().message.c_str());
@@ -37041,7 +37116,7 @@ void DrawIdle(const rm::RunSnapshot& s) {
             QueryPerformanceCounter(&counter);
             seed = static_cast<std::uint64_t>(counter.QuadPart) ^ 0x9E3779B97F4A7C15ull;
         }
-        run.SetArenaPool(RotationMaps(), CurrentMapKey());
+        run.SetArenaPool(RotationMaps(), MatchMapKey());
         Report(run.StartRun(characters[g->selectedCharacter].id, seed), "start run");
         for (const auto& perk : g->settings.devGrantPerks) {
             Report(run.DevGrantPerk(perk, true), ("dev grant " + perk).c_str());  // run-only ones too

@@ -13,11 +13,14 @@
 #include <string>
 
 #include "engine.h"
+#include "file_redirect.h"
+#include "file_redirect_match.h"
 #include "log.h"
 #include "majini_look.h"
 #include "memory.h"
 #include "re5_layout.h"
 #include "resource_heap.h"
+#include "stage_files.h"
 
 namespace rmre5::resources {
 namespace {
@@ -41,8 +44,11 @@ constexpr std::size_t kCurrentList = 0x207D0;
 constexpr std::size_t kRequestPath = 0x4;
 constexpr std::size_t kRequestResource = 0x44;
 constexpr std::size_t kRequestState = 0x48;
+constexpr std::size_t kRequestClass = 0x4C;
+constexpr std::size_t kResourceRefs = 0x44;  // a loaded resource's count of who holds it (FUN_00447020 lets go of it at 0)
 constexpr int kPlayerList = 3;
 constexpr int kEnemyList = 4;
+constexpr int kStageList = 6;  // the stage's archive (FUN_007D5050)
 // Category 7, id = the item id: guns uWpNN (0x01NN), other items uItNNNN (the spray 0x0304:
 // uIt0304); the game's area load queues every item of a Mercenaries loadout this way.
 constexpr int kItemCategory = 7;
@@ -81,9 +87,9 @@ bool QueueUnit(std::uintptr_t loader, int category, unsigned id) {
     }
 }
 
-bool QueueRequest(std::uintptr_t loader, const char* path) {
+bool QueueRequest(std::uintptr_t loader, const char* path, std::uintptr_t dti = 0) {
     __try {
-        reinterpret_cast<RequestFn>(re5::addr::kFnLoadRequest)(loader, path, 0, 0);
+        reinterpret_cast<RequestFn>(re5::addr::kFnLoadRequest)(loader, path, dti, 0);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
@@ -114,8 +120,71 @@ void AddUnique(std::vector<T>& to, const std::vector<T>& from) {
     }
 }
 
+std::mutex g_stageMutex;
+stagefiles::Files g_stageFiles;
+
+std::wstring Widen(const std::string& ascii) { return std::wstring(ascii.begin(), ascii.end()); }
+
+// Not known which file it is: asked for again at the next commit, whichever is wanted then.
+void ForgetStageFile(const std::string& path) {
+    std::lock_guard lock(g_stageMutex);
+    for (auto& [held, file] : g_stageFiles) {
+        if (_stricmp(held.c_str(), path.c_str()) == 0) file = L"?";
+    }
+}
+
+// The stage's list is about to be committed: an archive the game would keep though another file is wanted for its name now
+// (stage_files.h) is let go of with the commit, like one not asked for, and asked for again as a new one.
+void ReadStageAgain(std::uintptr_t loader) {
+    const int count = ReadOr<std::int32_t>(loader + kListSize + kStageList * kListStride, 0);
+    const auto array = ReadOr<std::uintptr_t>(loader + kListArray + kStageList * kListStride, 0);
+    if (count <= 0 || count > 1024 || !array) return;
+    std::vector<std::uintptr_t> requests;
+    std::vector<stagefiles::Request> list;
+    for (int i = 0; i < count; ++i) {
+        const auto request = ReadOr<std::uintptr_t>(array + static_cast<std::size_t>(i) * 4, 0);
+        if (!request) continue;
+        requests.push_back(request);
+        list.push_back({ReadCString(request + kRequestPath, 64), ReadOr<std::int32_t>(request + kRequestState, 0)});
+    }
+    const std::vector<fileredirect::Redirect> redirects = fileredirect::Redirects();
+    const auto wanted = [&redirects](const std::string& path) {
+        const fileredirect::Redirect* r = fileredirect::FileRedirectFor(fileredirect::LowerPath(Widen(path) + L".arc"), redirects, L"");
+        return r != nullptr ? r->target : std::wstring();
+    };
+    std::vector<std::size_t> again;
+    {
+        std::lock_guard lock(g_stageMutex);
+        again = stagefiles::ToReadAgain(list, wanted, g_stageFiles);
+    }
+    for (const std::size_t i : again) {
+        const std::uintptr_t old = requests[i];
+        const std::string& path = list[i].path;
+        const auto resource = ReadOr<std::uintptr_t>(old + kRequestResource, 0);
+        const int refs = resource ? ReadOr<std::int32_t>(resource + kResourceRefs, -1) : 0;
+        // Under a name nothing asks for, so the new request is not taken for it; state 0, the game's own "not asked for".
+        SafeStore<char>(old + kRequestPath + path.size() - 1, '~');
+        SafeStore<std::int32_t>(old + kRequestState, 0);
+        const bool queued = QueueRequest(loader, path.c_str(), ReadOr<std::uintptr_t>(old + kRequestClass, 0));
+        if (!queued) {  // the one it holds stays: another map's, never none
+            SafeStore<char>(old + kRequestPath + path.size() - 1, path.back());
+            SafeStore<std::int32_t>(old + kRequestState, 3);
+            ForgetStageFile(path);
+        }
+        const std::wstring file = wanted(path);
+        RM_LOGI("resources: %s is another file now (%s): %s (it was held by %d)", path.c_str(),
+                file.empty() ? "the game's own" : "a fan map's", queued ? "read again" : "could not be asked for again, the last one stays", refs);
+        if (queued && refs > 1) {
+            // Somebody else has the archive too: the game finds it by its name and may hand out the same one again.
+            RM_LOGW("resources: %s is held by %d, not the loader alone: the last map may stay; it is asked for again at the next load", path.c_str(), refs);
+            ForgetStageFile(path);
+        }
+    }
+}
+
 int __fastcall CommitDetour(std::uintptr_t loader, void*) {
     const int list = ReadOr<std::int32_t>(loader + kCurrentList, -1);
+    if (list == kStageList) ReadStageAgain(loader);
     if ((list == kPlayerList || list == kEnemyList) && InMercenaries()) {
         Extras extras;
         {

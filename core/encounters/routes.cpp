@@ -56,6 +56,12 @@ private:
 
 }  // namespace
 
+bool SharesStage(const Content& content, int a, int b) {
+    const MapDef* one = content.FindMapByStage(a);
+    const MapDef* other = content.FindMapByStage(b);
+    return one != nullptr && other != nullptr && one->SharesStage(*other);
+}
+
 int ResolveRouteVote(std::span<const int> picks) {
     if (picks.empty() || std::any_of(picks.begin(), picks.end(), [](int pick) { return pick < 0; })) return -1;
     if (std::all_of(picks.begin(), picks.end(), [&](int pick) { return pick == picks.front(); })) return picks.front();
@@ -131,6 +137,19 @@ RunMap GenerateRunMap(const Content& content, Rng& rng, const std::vector<int>& 
     };
 
     ArenaLine line(plan);
+    // A fan map and the stage it is made over are two files of one stage, which the game tells apart by the number alone: not
+    // within two arenas of each other (a "?" between them loads none), while there is another map.
+    const bool fans = std::any_of(normal.begin(), normal.end(), [&](int key) {
+        const MapDef* m = content.FindMapByStage(key);
+        return m != nullptr && m->fan.has_value();
+    });
+    auto sharing = [&](std::set<int>& avoid) {
+        if (!fans) return;
+        for (std::size_t back = 1; back <= 2 && back <= map.layers.size(); ++back)
+            for (const RunMapNode& node : map.layers[map.layers.size() - back])
+                for (const int key : normal)
+                    if (SharesStage(content, node.map_key, key)) avoid.insert(key);
+    };
     // A grown endless map's node so far (nullptr: to be drawn).
     auto kept = [&](std::size_t d, std::size_t k) -> const RunMapNode* {
         return plan.kept != nullptr && d < plan.kept->size() && k < (*plan.kept)[d].size() ? &(*plan.kept)[d][k] : nullptr;
@@ -192,6 +211,7 @@ RunMap GenerateRunMap(const Content& content, Rng& rng, const std::vector<int>& 
             for (const RunMapNode& p : prev) {
                 if (std::find(p.next.begin(), p.next.end(), static_cast<int>(k)) != p.next.end()) avoid.insert(p.map_key);
             }
+            sharing(avoid);
             if (const RunMapNode* so_far = kept(static_cast<std::size_t>(d), k)) {
                 layer[k].map_key = so_far->map_key;
                 line.Use(layer[k].map_key);

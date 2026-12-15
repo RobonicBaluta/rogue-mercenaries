@@ -69,11 +69,21 @@ void PlanCult(const Content& content, std::uint64_t seed, RunMap& map, const Pro
         RunMapNode& node = map.layers[d][n];
         Mark(node, bingo::kCult);
         // Its own maps, when the run has one that no other node of the layer is on.
+        // The RE4 fan maps are the cult's too (MapDef::Fan::cult), but for one whose stage another file of it is fought on within
+        // two arenas (routes.cpp, the run map's own rule).
+        std::vector<int> homes = cfg.maps;
+        for (const int key : ctx.pool) {
+            const MapDef* m = content.FindMapByStage(key);
+            if (m != nullptr && m->fan && m->fan->cult && std::find(homes.begin(), homes.end(), key) == homes.end()) homes.push_back(key);
+        }
         std::vector<int> own;
-        for (const int key : cfg.maps) {
+        for (const int key : homes) {
             const MapDef* m = std::find(ctx.pool.begin(), ctx.pool.end(), key) != ctx.pool.end() ? content.FindMapByStage(key) : nullptr;
             const bool taken = std::any_of(map.layers[d].begin(), map.layers[d].end(), [&](const RunMapNode& o) { return o.map_key == key; });
-            if (m != nullptr && !m->boss && !taken) own.push_back(key);
+            bool near_it = false;
+            for (std::size_t l = d >= 2 ? d - 2 : 0; l < std::min(d + 3, map.layers.size()); ++l)
+                for (const RunMapNode& o : map.layers[l]) near_it = near_it || (l != d && SharesStage(content, o.map_key, key));
+            if (m != nullptr && !m->boss && !taken && !near_it) own.push_back(key);
         }
         if (!own.empty()) node.map_key = own[static_cast<std::size_t>(onto % own.size())];
         // A friend breaking in (pq-friends), when its mod is there too.

@@ -4,7 +4,7 @@ too, maybe with already created directories where they only have to drop the zip
 
   python scripts/mod_folders.py OUT_MODS_DIR
 
-Writes OUT_MODS_DIR/HOW TO ADD MODS.txt, a folder for each supported download under Skins/, Weapons/ and Enemies/ (the content's
+Writes OUT_MODS_DIR/HOW TO ADD MODS.txt, a folder for each supported download under Skins/, Weapons/, Enemies/ and Maps/ (the content's
 drop_folder) with a note in it (PUT THE DOWNLOAD HERE.txt: its page, the file to get, what it adds), and Custom/ for the
 player's own guns (its README). The game unpacks a download dropped in its folder (mod.cpp StartUnpacks) and finds the files
 anywhere in the mods folder. Text files with Windows line endings, ASCII.
@@ -120,6 +120,24 @@ def main():
                       'memory the game may use without it. The Sisters and El Gigante come without it when there is room.')]
         write(os.path.join(out, 'Enemies', m['drop_folder'], NOTE), lines)
 
+    # The fan-made maps (economy.json fan_maps; the New Maps and Arenas workshop, 2026-12-15): one folder a download.
+    fan = economy.get('fan_maps', {})
+    maps = {}
+    for m in fan.get('known', []) if fan.get('enabled') else []:
+        maps.setdefault(m['mod']['drop_folder'], {'mod': m['mod'], 'adds': []})['adds'].append(m)
+    patch = ('A big map needs the 4GB Patch on re5dx9.exe (a free tool, ntcore.com): its files do not fit in the memory the '
+             'game may use without it. MOD SETTINGS has a FAN MAPS line: it says which maps were found and which wait for '
+             'the patch.')
+    for folder, d in sorted(maps.items()):
+        adds = [f"- {m['name']}" + (', where Los Iluminados fight when Project Bingo is there.' if m.get('cult') else '.') for m in d['adds']]
+        lines = page_lines(d['mod']) + ['', para(UNPACK + ' Maps are read as the game starts: after it has unpacked one, '
+                                                 'close the game and start it once more.'), '',
+                                        'It adds to your runs:'] + [para(a).replace('\n', '\n  ') for a in adds] + [
+            '', para('It is an arena of its own, beside the stage its maker made it over: nothing in the game\'s own folders '
+                     'changes, and the game\'s own stage stays. Offline runs only, never a daily run or a style run.'),
+            '', para(patch)]
+        write(os.path.join(out, 'Maps', folder, NOTE), lines)
+
     # Enhanced Movement (plugin_mods.h; the user, 2026-12-04: "how do I make it so people understand easily what to do and
     # that it works"): one rule, its download here, like a skin's.
     em = ['Enhanced Movement, by Nutelcio',
@@ -142,6 +160,7 @@ def main():
            '  Skins\\<name>\\        a costume',
            '  Weapons\\<name>\\      a gun pack',
            '  Enemies\\<name>\\      an enemy (it plays in some arenas of a run)',
+           '  Maps\\<name>\\         a fan-made map (an arena of its own in your runs)',
            '  Enhanced Movement\\   Enhanced Movement by Nutelcio (the note in it says how)',
            '  Custom\\              your own guns (see the README in it)',
            '  Motions\\             your own animation edits (see the README in it)', '',
@@ -150,6 +169,9 @@ def main():
                 'or extract the download into that folder yourself.'),
            para('3. Start the game. Rogue Mercenaries unpacks any archive and finds the files. The SKINS screen marks a skin\'s '
                 'mod as found; a gun pack\'s guns start to come in runs.'), '',
+           para('A fan-made map not listed here works too: make a folder for it in Maps and put its download there. It has '
+                'to be one that takes the place of a Mercenaries stage (its file is s400.arc to s407.arc), and its name in '
+                'the game is its download\'s. ' + patch), '',
            para('A .zip, .rar or .7z unpacks alike, on Windows and on a Steam Deck. A mod you already installed another '
                 'way is found too: unzipped anywhere in this mods folder, or put into the game\'s own folders by a mod '
                 'manager.'), '',
@@ -167,6 +189,10 @@ def main():
     for m in enemies:
         mod = m['mod']
         how.append(para(f"  {mod['drop_folder']}: {mod['name']} by {mod['author']} ({m['name']})").replace('\n', '\n    '))
+    how += ['', 'MAPS']
+    for folder, d in sorted(maps.items()):
+        names = ', '.join(m['name'] for m in d['adds'])
+        how.append(para(f"  {folder}: {d['mod']['name']} by {d['mod']['author']} ({names})").replace('\n', '\n    '))
     write(os.path.join(out, 'HOW TO ADD MODS.txt'), how)
 
     custom = os.path.join(ROOT, 'installer', 'custom_guns_readme.txt')
@@ -179,7 +205,7 @@ def main():
         write(os.path.join(out, 'Motions', 'README.txt'), open(motions, encoding='ascii').read().splitlines())
     else:
         os.makedirs(os.path.join(out, 'Motions'), exist_ok=True)
-    print(f'{out}: {len(skins)} skin folders, {len(packs)} weapon folders')
+    print(f'{out}: {len(skins)} skin folders, {len(packs)} weapon folders, {len(maps)} map folders')
 
 
 if __name__ == '__main__':

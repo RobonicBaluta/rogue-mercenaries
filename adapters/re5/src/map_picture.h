@@ -12,6 +12,7 @@
 #include <string>
 #include <vector>
 
+#include "rm/fan_maps.h"
 #include "stage_pictures.h"
 
 namespace rmre5::map_picture {
@@ -88,8 +89,10 @@ struct Moment {
     bool split = false;        // split screen: two views and their rings in the frame
     bool changed = false;      // the stage at night or in fog (rm/map_looks.h): not how its map looks
 };
+// A campaign area, or a fan map (fan_maps_runtime.inc): its key is its own, so its picture is never the stage's it is made over.
+inline bool MayLackOne(int stage) { return stage >= 100 || (stage >= rm::fanmaps::kFirstKey && stage <= rm::fanmaps::kLastKey); }
 inline bool ShouldTake(const Moment& m) {
-    return m.stage >= 100 && !m.gamePicture && !m.saved && !m.askedThisSession && !m.split && !m.changed && m.quietFor >= kQuietSeconds;
+    return MayLackOne(m.stage) && !m.gamePicture && !m.saved && !m.askedThisSession && !m.split && !m.changed && m.quietFor >= kQuietSeconds;
 }
 
 }  // namespace rmre5::map_picture

@@ -491,6 +491,21 @@
     "bingo:sisters": {"name": "Bella Sisters", "text": "Two chainsaws, always together. When one falls, the other gets faster."},
     "bingo:el_gigante": {"name": "El Gigante", "text": "Shoot him until he kneels, climb his back and cut the parasite. Three cuts at most."}
   },
+  "fan_maps": {
+    "_comment": "Fan-made maps out of the player's own mods\\Maps folder (the New Maps and Arenas workshop, 2026-12-15: each one an arena of its own beside the stage it is made over, spawn points from its own files, nothing of theirs in our package, makers credited). Read as the game starts: every Mercenaries stage's archive (s400.arc to s407.arc) below mods\\Maps is a map, in this player's own offline runs. known: the downloads the mod names itself, by their drop folder, their page's number in a folder's or archive's name, or their own name (match: which map of a download with two); any other plays under its own name. cult: an RE4 map, Los Iluminados fight there (project_bingo.cult). without_4gb_patch: the most a map may take in a game limited to 2 GB of memory (its archive, its textures, the rest of it, in MB; such a game has about 600 MB free in a menu and the heap for the rest is 210 MB): a heavier one waits for the 4GB Patch, and MOD SETTINGS says so.",
+    "enabled": true,
+    "without_4gb_patch": {"file_mb": 90, "textures_mb": 130, "heap_mb": 48},
+    "known": [
+      {"id": "fan_the_alleyway", "name": "The Alleyway", "mod": {"name": "The Alleyway", "author": "Cixon64, thehauntedsparten", "url": "https://www.nexusmods.com/residentevil5goldedition/mods/1072", "drop_folder": "The Alleyway"}},
+      {"id": "fan_re4_castle", "name": "RE4 Castle", "cult": true, "mod": {"name": "RE4 Castle", "author": "WonderBoyCreations", "url": "https://www.nexusmods.com/residentevil5goldedition/mods/1105", "drop_folder": "RE4 Castle"}},
+      {"id": "fan_village_by_day", "name": "RE4 Village by Day", "cult": true, "mod": {"name": "RE4 Village map - Daytime", "author": "Izacky, Kreed, Cixon64, Leolima, Kamia", "url": "https://www.nexusmods.com/residentevil5goldedition/mods/1067", "drop_folder": "RE4 Village by Day"}},
+      {"id": "fan_spencers_garden", "name": "Spencer's Garden", "mod": {"name": "Spencers Garden Over Ship Deck", "author": "WonderBoyCreations", "url": "https://www.nexusmods.com/residentevil5goldedition/mods/1146", "drop_folder": "Spencers Garden"}},
+      {"id": "fan_raccoon_cemetery", "name": "Raccoon City Cemetery", "mod": {"name": "Racoon City Cemetery", "author": "WonderBoyCreations", "url": "https://www.nexusmods.com/residentevil5goldedition/mods/1063", "drop_folder": "Raccoon City Cemetery"}},
+      {"id": "fan_re4_cabin", "name": "RE4 Cabin", "cult": true, "mod": {"name": "RE4 Cabin", "author": "Cixon64", "url": "https://www.nexusmods.com/residentevil5goldedition/mods/1224", "drop_folder": "RE4 Cabin"}},
+      {"id": "fan_night_terror_town", "name": "Night Terror Town", "match": "town", "mod": {"name": "Allyson Encounter Night Terror", "author": "HauntedRhino", "url": "https://www.nexusmods.com/residentevil5goldedition/mods/765", "drop_folder": "Night Terror"}},
+      {"id": "fan_night_terror_wetland", "name": "Night Terror Wetland", "match": "wetland", "mod": {"name": "Allyson Encounter Night Terror", "author": "HauntedRhino", "url": "https://www.nexusmods.com/residentevil5goldedition/mods/765", "drop_folder": "Night Terror"}}
+    ]
+  },
   "project_bingo": {
     "_comment": "Project Bingo (RE4 Enemies) by Cixon64, Toukii and iZacky (desk project-bingo-re4-enemies, answered 2026-12-15): the mod's own Zealots, Bella Sisters and Giant in our runs, from the player's own download in mods\\Enemies\\<drop_folder> (never in our package; MOD SETTINGS' PROJECT BINGO line says whether it runs). Offline runs that are no daily only; no Ascension needed (when: \"any\"). Without the mod a run is what it was. EconomyConfig::ProjectBingo, rm/project_bingo.h.",
     "enabled": true,

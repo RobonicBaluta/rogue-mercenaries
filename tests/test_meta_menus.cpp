@@ -264,7 +264,15 @@ TEST_CASE("CREDITS lists the makers, those who gave their permission, every supp
 
     // A broken file lists the supported mods all the same.
     const auto bare = metamenus::CreditsItems(*content, metamenus::ParseCredits("{ not json"));
-    CHECK(bare.size() == costume.size() + weapon.size() + 1);  // and Project Bingo (economy.json project_bingo)
+    // And the fan maps, a row a page (economy.json fan_maps), then Project Bingo (project_bingo).
+    std::set<std::string> maps;
+    for (const auto& m : content->economy().fan_maps.known) maps.insert(m.url);
+    CHECK(maps.size() == 7);
+    CHECK(bare.size() == costume.size() + weapon.size() + maps.size() + 1);
+    const auto terror = std::find_if(items.begin(), items.end(), [](const auto& i) { return Has(i.help, "HauntedRhino"); });
+    REQUIRE(terror != items.end());
+    CHECK(terror->detail == "FAN MAP");
+    CHECK(Has(terror->help, "Night Terror Town and Night Terror Wetland"));
 }
 
 TEST_CASE("The shipped credits.json reads: its maker, who gave permission, the libraries, the fonts and the game", "[menu]") {

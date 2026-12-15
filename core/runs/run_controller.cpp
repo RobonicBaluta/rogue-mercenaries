@@ -6,6 +6,7 @@
 #include <stdexcept>
 #include <utility>
 
+#include "rm/fan_maps.h"
 #include "rm/map_looks.h"
 #include "rm/missions.h"
 #include "rm/rosters.h"
@@ -651,6 +652,46 @@ void RunController::ReplaceGiant(RunState& run) const {
     }
 }
 
+void RunController::ReplaceGoneMaps() {
+    const std::vector<int> pool = MapPool();
+    std::vector<std::vector<RunMapNode>>& layers = run_.run_map.layers;
+    const auto gone = [&](int key) {
+        const MapDef* map = key >= 0 ? content_->FindMapByStage(key) : nullptr;
+        return key >= fanmaps::kFirstKey && key <= fanmaps::kLastKey && (map == nullptr || (map->fan && !FanMapsPlay()));
+    };
+    const ThreatTable& table = content_->economy().enemy_threat.table;
+    for (std::size_t d = static_cast<std::size_t>(std::max(0, run_.map_layer)); d < layers.size(); ++d) {
+        for (std::size_t n = 0; n < layers[d].size(); ++n) {
+            RunMapNode& node = layers[d][n];
+            if (!gone(node.map_key)) continue;
+            // As the run map draws one: its enemies at the node's level, not the map before, beside or after it.
+            const RouteDef* route = content_->FindRoute(node.route_id);
+            const int level = content_->economy().enemy_threat.Level(static_cast<int>(d) + 1, route != nullptr ? route->difficulty_tier : 1);
+            std::vector<int> fitting, apart;
+            for (const int key : pool) {
+                const MapDef* map = content_->FindMapByStage(key);
+                if (map == nullptr || map->boss || (level > 0 && table.Lowest(*map) > level)) continue;
+                fitting.push_back(key);
+                bool near_it = false;
+                for (std::size_t l = d > 0 ? d - 1 : 0; l < std::min(d + 2, layers.size()); ++l)
+                    for (const RunMapNode& o : layers[l]) near_it = near_it || o.map_key == key || SharesStage(*content_, o.map_key, key);
+                if (!near_it) apart.push_back(key);
+            }
+            const std::vector<int>& from = apart.empty() ? fitting : apart;
+            if (from.empty()) continue;
+            Rng rng = Rng::Derive(run_.seed, "gone_map_" + std::to_string(d) + "_" + std::to_string(n));
+            const int was = node.map_key;
+            node.map_key = from[rng.Index(from.size())];
+            node.look.clear();
+            for (RouteChoice& c : run_.route_choices)
+                if (static_cast<int>(d) == run_.map_layer + 1 && c.map_key == was) c.map_key = node.map_key;
+            Event e = MakeEvent(EventType::PerkTriggered);
+            e.Add("source", "fan_maps").Add("trigger", "map_gone").Add("layer", static_cast<int>(d)).Add("map", was).Add("instead", node.map_key);
+            Emit(std::move(e));
+        }
+    }
+}
+
 std::vector<int> RunController::DailyBossChoices(const EconomyConfig::Ladder::Length& length) {
     std::vector<int> out{length.easy_boss};
     out.insert(out.end(), length.hard_bosses.begin(), length.hard_bosses.end());
@@ -786,12 +827,25 @@ RunMap RunController::EndlessMap(int layers, Rng& rng) const {
     return GenerateRunMap(*content_, rng, MapPool(), first_arena_, plan);
 }
 
+bool RunController::FanMapsPlay() const {
+    return content_->economy().fan_maps.enabled && !online_run_ && !run_.style && run_.daily_date.empty();
+}
+
+bool RunController::OurMapName(std::string_view name) const {
+    const auto named = [&](const auto& m) { return m.name == name; };
+    const auto& known = content_->economy().fan_maps.known;
+    return std::any_of(known.begin(), known.end(), named) ||
+           std::any_of(content_->hidden_maps().begin(), content_->hidden_maps().end(), named) ||
+           std::any_of(content_->maps().begin(), content_->maps().end(), [&](const MapDef& m) { return !m.fan && named(m); });
+}
+
 std::vector<int> RunController::MapPool() const {
     const bool bosses = bosses_ && !run_.style;  // a style run has no boss arenas
     std::vector<int> pool;
     for (const int key : arena_pool_) {
         const MapDef* map = content_->FindMapByStage(key);
         // Online, only the bosses made to work there (boss_stages, 2026-12-09): a layer left without one is no boss layer.
+        if (map != nullptr && map->fan && !FanMapsPlay()) continue;
         if (map == nullptr || !map->boss || (bosses && BossAllowed(key))) pool.push_back(key);
     }
     return pool;
@@ -1187,6 +1241,9 @@ Result<std::string> RunController::ResumeRun() {
     ++r.resumes;
     run_ = std::move(r);
     if (!BingoHas(bingo::kGiant)) ReplaceGiant(run_);
+    // The map it started on, as when it began: an endless run's growth draws the same arenas after a break as without one.
+    if (const auto& layers = run_.run_map.layers; !layers.empty() && !layers.front().empty()) first_arena_ = layers.front().front().map_key;
+    ReplaceGoneMaps();
     // The arenas marked for a part that is not here any more are the ordinary ones they were planned over.
     for (auto& layer : run_.run_map.layers) {
         for (RunMapNode& node : layer) {
@@ -2503,7 +2560,7 @@ Status RunController::BeginArena(double now) {
             // Bonus Time hourglasses for a map without any of its own (the user's Hourglasses everywhere answers, 2026-12-15:
             // "in all maps, not only on the base mercenaries"): two on a campaign map at chest spots the chests leave free,
             // one near the start in a boss's. Their own dice: the run's others are not touched, the daily's are everyone's.
-            if (const BonusTimeConfig& bt = content_->missions().bonus_time; bt.enabled && arena.stage >= 100) {
+            if (const BonusTimeConfig& bt = content_->missions().bonus_time; bt.enabled && arena.NeedsHourglasses()) {
                 const MapDef* own = content_->FindMapByStage(map_stage_);
                 const bool bossMap = own != nullptr && own->boss.has_value();
                 hourglass_taken_.clear();
@@ -5358,7 +5415,7 @@ bool RunController::MeetEnemy(std::string_view key) {
 
 bool RunController::MapIsNew(int map_key) const {
     const MapDef* map = map_key >= 0 ? content_->FindMapByStage(map_key) : nullptr;
-    return map != nullptr && map->pack > 0 && profile_.stats.maps_won.count(map->id) == 0;
+    return map != nullptr && (map->pack > 0 || map->fan) && profile_.stats.maps_won.count(map->id) == 0;
 }
 
 void RunController::NoteMapFought(int map_key, bool first_of_run) {
@@ -5377,7 +5434,8 @@ void RunController::NoteMapWon(int map_key) {
 std::set<int> RunController::FreshMaps() const {
     std::set<int> out;
     for (const MapDef& map : content_->maps()) {
-        if (map.pack > 0 && !map.boss && profile_.stats.maps_fought.count(map.id) == 0) out.insert(map.stage);
+        const bool brought = map.pack > 0 || (map.fan && FanMapsPlay());
+        if (brought && !map.boss && profile_.stats.maps_fought.count(map.id) == 0) out.insert(map.stage);
     }
     return out;
 }
@@ -5395,7 +5453,10 @@ std::vector<int> RunController::FirstInLine(const std::vector<int>& keys) const 
     LineUpMaps(plan);
     std::vector<int> fresh, others;
     for (const int key : keys) {
-        if (plan.fresh.count(key) != 0) fresh.push_back(key);
+        // A fan map among the keys: asked before the run is made, when the state is still the last run's.
+        const MapDef* map = content_->FindMapByStage(key);
+        const bool fan = map != nullptr && map->fan && profile_.stats.maps_fought.count(map->id) == 0;
+        if (fan || plan.fresh.count(key) != 0) fresh.push_back(key);
         if (plan.last.count(key) == 0) others.push_back(key);
     }
     return !fresh.empty() ? fresh : !others.empty() ? others : keys;
@@ -7093,6 +7154,9 @@ Result<RunSummary> RunController::EndRun() {
         const bool online = OnlineContext(0) != nullptr;
         const int players = online ? 2 : static_cast<int>(std::max<std::size_t>(1, run_.seats.size()));
         s.receipt = MakeReceipt(s, receipt_context_, players, online, run_developer_);
+        for (ReceiptArena& a : s.receipt.arenas) {
+            if (!a.map.empty() && !OurMapName(a.map)) a.map = "Fan map";
+        }
         s.receipt_refusal = ReceiptRefusal(s.receipt);
         if (s.receipt_refusal.empty()) {
             auto& outbox = profile_.leaderboard_outbox;

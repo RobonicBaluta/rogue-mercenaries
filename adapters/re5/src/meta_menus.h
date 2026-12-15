@@ -593,6 +593,19 @@ inline std::vector<nativemenu::Item> CreditsItems(const rm::Content& content, co
         help += mod.weapon ? "Guns: " + Join(mod.guns) + "." : Join(parts) + ".";
         add(mod.name, mod.weapon ? "WEAPON MOD" : "COSTUME MOD", plain(help), mod.url, mod.weapon ? "handgun" : "person");
     }
+    // The fan-made maps runs can have from the mods folder (economy.json fan_maps), a row a page.
+    if (const auto& fans = content.economy().fan_maps; fans.enabled) {
+        std::vector<std::string> told;
+        for (const auto& map : fans.known) {
+            if (std::find(told.begin(), told.end(), map.url) != told.end()) continue;
+            told.push_back(map.url);
+            std::vector<std::string> names;
+            for (const auto& other : fans.known) {
+                if (other.url == map.url) names.push_back(other.name);
+            }
+            add(map.mod_name, "FAN MAP", plain("by " + map.author + "\nArenas: " + Join(names) + "."), map.url, "flag");
+        }
+    }
     // The enemies of the player's own download of Project Bingo (economy.json project_bingo).
     if (const auto& bingo = content.economy().project_bingo; bingo.enabled && !bingo.mod_name.empty()) {
         add(bingo.mod_name, "ENEMY MOD",

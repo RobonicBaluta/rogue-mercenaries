@@ -128,6 +128,8 @@ struct RunMapPlan {
     int boss_width = 0;  // > 0: a boss layer holds up to this many, not the map's width (El Gigante beside three others)
 };
 RunMap GenerateRunMap(const Content& content, Rng& rng, const std::vector<int>& arenas, int first, const RunMapPlan& plan);
+/// Whether two map keys are different files of one stage (MapDef::SharesStage: a fan map and the stage it is made over).
+bool SharesStage(const Content& content, int a, int b);
 
 /// Rolls the curses of route choices: a choice whose route has curse_chance may carry one curse
 /// accepted by `curse_allowed`, different from the other choices' curses.

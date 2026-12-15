@@ -188,6 +188,10 @@ THE MODS FOLDER, READY FOR YOUR DOWNLOADS
   small .rmedit file you can share. Its README.txt says how.
   Enemies\<name> is for an enemy mod (Nemesis, the Regenerator...): it fights as an
   enemy of its own in some arenas of offline runs, wearing the mod only there.
+  Maps\<name> is for a fan-made map (The Alleyway, RE4 Castle...): an arena of its own
+  in offline runs, beside the stage its maker made it over. Maps are read as the game
+  starts, so start it once more after it has unpacked one. A big map needs the 4GB
+  Patch (below); MOD SETTINGS' FAN MAPS line says which were found and which wait for it.
 
 PLAY
   Start Resident Evil 5 from Steam. "Rogue Mercenaries" appears at the top right of

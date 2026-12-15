@@ -1123,7 +1123,7 @@ public:
     [[nodiscard]] const EconomyConfig::MapLooks::Look* PlannedLook() const;
     /// The first time this profile meets `key` (one EnemyNoteFor knows): true once, and it is kept (pq-new).
     bool MeetEnemy(std::string_view key);
-    /// A map of a pack (MapDef::pack) this player has not won on yet: the menus' NEW tag (the New Maps and Arenas workshop,
+    /// A map of a pack (MapDef::pack), or a fan-made one (MapDef::fan), this player has not won on yet: the menus' NEW tag (the New Maps and Arenas workshop,
     /// 2026-12-15, p-new: "until your first win there").
     [[nodiscard]] bool MapIsNew(int map_key) const;
     /// This player fights on a map (an arena begins there; `first_of_run`: a run's first) and has won there. BeginArena and
@@ -1539,6 +1539,13 @@ private:
     [[nodiscard]] int BossWidth(const RunMapPlan& plan) const;
     /// A run saved with the mod and gone on with without it: El Gigante's nodes ahead become another boss of their length.
     void ReplaceGiant(RunState& run) const;
+    /// A run gone on with after a fan map of its was taken out of the mods folder: another map at each such node ahead.
+    void ReplaceGoneMaps();
+    /// Whether a map's name may stand on the online boards: the game's own maps' and the fan maps' the mod names itself. Another fan
+    /// map's is whatever its file or the player's own folder is called.
+    [[nodiscard]] bool OurMapName(std::string_view name) const;
+    /// Whether the run now has the player's own fan maps (MapDef::fan): an offline one that is no daily and no style run.
+    [[nodiscard]] bool FanMapsPlay() const;
     /// Plans the new enemies of the run map's layers (rm/new_enemies.h): its band's heavyweights before the break-ins
     /// (`heavy`), its mods, plagas and variants after them. Offline runs only.
     void PlanNewEnemiesBefore(std::uint64_t seed);

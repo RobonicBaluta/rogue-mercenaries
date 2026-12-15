@@ -12,6 +12,7 @@
 #include "rm/project_bingo.h"
 #include "rm/ascension.h"
 #include "rm/content.h"
+#include "rm/fan_maps.h"
 #include "rm/version.h"
 #include "rm/common.h"
 
@@ -2651,7 +2652,7 @@ void ParseMaps(const Diag& file, const json& doc, std::vector<MapDef>& out) {
         MapDef map;
         if (!ReadId(d, e, map.id)) continue;
         d = file.Sub(": map " + Q(map.id));
-        CheckKeys(d, e, {"id", "name", "stage", "loads", "area", "pack", "home_of", "rotation", "start", "start2", "points", "small_only_points", "special_points", "chests", "preload", "layouts", "hide_models", "no_jump_down", "roster", "boss", "max_alive", "min_player_distance", "max_player_distance", "special_after", "max_specials"});
+        CheckKeys(d, e, {"id", "name", "stage", "loads", "fan", "area", "pack", "home_of", "rotation", "start", "start2", "points", "small_only_points", "special_points", "chests", "preload", "layouts", "hide_models", "no_jump_down", "roster", "boss", "max_alive", "min_player_distance", "max_player_distance", "special_after", "max_specials"});
         if (const auto s = e.find("start"); s != e.end()) {
             if (!s->is_array() || s->size() != 3 || !(*s)[0].is_number() || !(*s)[1].is_number() || !(*s)[2].is_number()) {
                 d.Error("field 'start' must be [x, y, z]");
@@ -2672,9 +2673,29 @@ void ParseMaps(const Diag& file, const json& doc, std::vector<MapDef>& out) {
         std::int64_t stage = -1;
         if (GetInt(d, e, "stage", stage, true) && stage < 0) d.Error("field 'stage' must be >= 0");
         map.stage = static_cast<int>(stage);
-        // A yard of a longer campaign stage: its own key, the stage it loads, its bounds (MapDef::loads, area).
+        // A fan-made map (MapDef::fan; rm::fanmaps::AddMaps writes it, never maps.json itself).
         std::int64_t loads = -1;
-        if (GetInt(d, e, "loads", loads, false)) {
+        if (const auto f = e.find("fan"); f != e.end()) {
+            if (!f->is_object()) {
+                d.Error("field 'fan' must be an object");
+            } else {
+                const Diag fd = d.Sub(" fan");
+                CheckKeys(fd, *f, {"maker", "hourglasses", "cult"});
+                MapDef::Fan fan;
+                GetString(fd, *f, "maker", fan.maker, false);
+                GetIntRange(fd, *f, "hourglasses", fan.hourglasses, false, 0, 1000);
+                GetBool(fd, *f, "cult", fan.cult, false);
+                map.fan = std::move(fan);
+            }
+            GetInt(d, e, "loads", loads, true);
+            if (stage < fanmaps::kFirstKey || stage > fanmaps::kLastKey || loads < 0 || loads >= fanmaps::kStages) {
+                d.Error("a fan map's 'stage' must be its key, " + std::to_string(fanmaps::kFirstKey) + " to " + std::to_string(fanmaps::kLastKey) +
+                        ", and its 'loads' the Mercenaries stage it is made over");
+            } else {
+                map.loads = static_cast<int>(loads);
+            }
+        // A yard of a longer campaign stage: its own key, the stage it loads, its bounds (MapDef::loads, area).
+        } else if (GetInt(d, e, "loads", loads, false)) {
             // The same chapter as its key: the engine's own chapter checks then read the key's as the loaded stage's. Under 30
             // in it, the keys an online run's packets can name (adapters/re5/src/online_maps.h IsCampaign).
             const auto campaign = [](std::int64_t s) { return s >= 100 && s < 800 && s / 100 != 4 && s % 100 < 30; };
@@ -3302,6 +3323,44 @@ void ParseProjectBingo(const Diag& d, const json& s, EconomyConfig::ProjectBingo
     }
 }
 
+void ParseFanMaps(const Diag& d, const json& s, EconomyConfig::FanMaps& fm) {
+    CheckKeys(d, s, {"_comment", "enabled", "without_4gb_patch", "known"});
+    GetBool(d, s, "enabled", fm.enabled, true);
+    if (const json* w = Section(d, s, "without_4gb_patch")) {
+        const Diag wd = d.Sub(".without_4gb_patch");
+        CheckKeys(wd, *w, {"file_mb", "textures_mb", "heap_mb"});
+        if (GetNumber(wd, *w, "file_mb", fm.plain_file_mb, true)) CheckRange(wd, "file_mb", fm.plain_file_mb, 0.0, 4000.0);
+        if (GetNumber(wd, *w, "textures_mb", fm.plain_textures_mb, true)) CheckRange(wd, "textures_mb", fm.plain_textures_mb, 0.0, 4000.0);
+        if (GetNumber(wd, *w, "heap_mb", fm.plain_heap_mb, true)) CheckRange(wd, "heap_mb", fm.plain_heap_mb, 0.0, 4000.0);
+    }
+    const json* list = ListField(d, s, "known");
+    for (const json& item : list != nullptr ? *list : json::array()) {
+        if (!item.is_object()) {
+            d.Error("each known map must be an object");
+            continue;
+        }
+        EconomyConfig::FanMaps::Known k;
+        GetString(d, item, "id", k.id, true);
+        const Diag kd = d.Sub(" " + Q(k.id));
+        CheckKeys(kd, item, {"_comment", "id", "name", "match", "cult", "mod"});
+        GetString(kd, item, "name", k.name, true);
+        GetString(kd, item, "match", k.match, false);
+        GetBool(kd, item, "cult", k.cult, false);
+        if (const json* mod = Section(kd, item, "mod")) {
+            CheckKeys(kd, *mod, {"name", "author", "url", "drop_folder"});
+            GetString(kd, *mod, "name", k.mod_name, true);
+            GetString(kd, *mod, "author", k.author, true);
+            GetString(kd, *mod, "url", k.url, true);
+            GetString(kd, *mod, "drop_folder", k.drop_folder, true);
+            const std::string number = k.Number();
+            if (number.empty() || number.find_first_not_of("0123456789") != std::string::npos) kd.Error("mod.url must end with the page's number");
+        }
+        if (!IsValidId(k.id) || k.id.rfind("fan_", 0) != 0) kd.Error("id " + Q(k.id) + " must be a valid id that starts with fan_");
+        else if (std::any_of(fm.known.begin(), fm.known.end(), [&](const auto& o) { return o.id == k.id; })) kd.Error("duplicate known map");
+        else fm.known.push_back(std::move(k));
+    }
+}
+
 void ParseNewEnemies(const Diag& d, const json& doc, EconomyConfig& eco) {
     if (const json* s = Get(doc, "plagas"); s != nullptr && Section(d, doc, "plagas") != nullptr) {
         const Diag pd = d.Sub(": plagas");
@@ -3470,6 +3529,9 @@ void ParseNewEnemies(const Diag& d, const json& doc, EconomyConfig& eco) {
     if (Get(doc, "project_bingo") != nullptr) {
         if (const json* s = Section(d, doc, "project_bingo")) ParseProjectBingo(d.Sub(": project_bingo"), *s, eco.project_bingo);
     }
+    if (Get(doc, "fan_maps") != nullptr) {
+        if (const json* s = Section(d, doc, "fan_maps")) ParseFanMaps(d.Sub(": fan_maps"), *s, eco.fan_maps);
+    }
     if (const json* s = Get(doc, "flash_grenades"); s != nullptr && Section(d, doc, "flash_grenades") != nullptr) {
         const Diag fd = d.Sub(": flash_grenades");
         CheckKeys(fd, *s, {"_comment", "item", "from_level", "weight_mult"});
@@ -3485,7 +3547,7 @@ void ParseEconomy(const Diag& file, const json& doc, EconomyConfig& eco) {
     CheckKeys(d, doc, {"schema_version", "run", "rewards", "weapon_rarity", "upgrades", "supplies",
                        "credits", "rating", "damage", "shop", "run_map", "chests", "keys", "supply_crates", "enemy_threat",
                        "run_rosters", "ladder", "refine", "coop", "enemy_health", "enemy_damage", "elites", "champions", "break_ins", "anchor_grab", "map_looks",
-                       "daily", "style", "ascension", "plagas", "variants", "enemy_mods", "enemy_notes", "flash_grenades", "project_bingo",
+                       "daily", "style", "ascension", "plagas", "variants", "enemy_mods", "enemy_notes", "flash_grenades", "project_bingo", "fan_maps",
                        "_comment"});
     if (Get(doc, "ascension") != nullptr) {
         // Ascension (EconomyConfig::Ascension, rm/ascension.h); its lengths are checked against the ladder later.

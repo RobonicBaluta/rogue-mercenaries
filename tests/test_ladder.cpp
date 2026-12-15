@@ -635,6 +635,40 @@ TEST_CASE("an endless run's map grows past each boss, the bosses stronger each r
     CHECK(h.rc.state().phase != Phase::RunComplete);
 }
 
+TEST_CASE("an endless run gone on with after a break grows as one never left", "[ladder][endless]") {
+    Profile opened;
+    opened.stats.bosses_beaten = {"short:easy"};
+    const std::vector<int> pool = {0, 1, 2, 103, 200, 201, 202};
+    for (std::uint64_t seed = 1; seed <= 20; ++seed) {
+        INFO("seed " << seed);
+        std::vector<std::string> grown;
+        for (const bool left : {false, true}) {
+            test::Harness h(test::Load(EndlessSources()), opened);
+            h.rc.SetArenaPool(pool, 1);
+            REQUIRE(h.rc.StartRun("alpha", seed, "", "endless").ok());
+            double t = 0.0;
+            (void)PlayPlanned(h, t);
+            REQUIRE(NextArena(h, 0));
+            if (left) {
+                // CONTINUE RUN: the adapter names the maps again and no first one.
+                REQUIRE(h.rc.SaveResumePoint("").ok());
+                REQUIRE(h.rc.SuspendRun(t).ok());
+                h.rc.SetArenaPool(pool, -1);
+                REQUIRE(h.rc.ResumeRun().ok());
+            }
+            (void)PlayPlanned(h, t);
+            REQUIRE(NextArena(h, 0));
+            (void)PlayPlanned(h, t);  // the boss: the map grows
+            REQUIRE(h.rc.state().run_map.layers.size() == 6);
+            std::string text;
+            for (std::size_t d = 0; d < 6; ++d)
+                for (const int key : LayerKeys(h.rc.state().run_map, d)) text += std::to_string(key) + (d == 5 ? "!" : " ");
+            grown.push_back(std::move(text));
+        }
+        CHECK(grown[0] == grown[1]);
+    }
+}
+
 TEST_CASE("Endless without bosses (online) grows by regular arenas only", "[ladder][endless][online_length]") {
     Profile opened;
     opened.stats.bosses_beaten = {"short:easy"};
