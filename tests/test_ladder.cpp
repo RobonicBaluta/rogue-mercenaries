@@ -669,6 +669,52 @@ TEST_CASE("an endless run gone on with after a break grows as one never left", "
     }
 }
 
+TEST_CASE("an endless run saved with blank arenas has its maps back from its next boss on", "[ladder][endless]") {
+    // 0.3.9b and before: CONTINUE RUN in a game just started never told the run its maps, so the arenas its map grew by had
+    // none (stage -1), hence no guests or big ones of other maps either (Discord "my record in the clouds", 2026-12-15).
+    Profile opened;
+    opened.stats.bosses_beaten = {"short:easy"};
+    const std::vector<int> pool = {0, 1, 2, 103, 200, 201, 202};
+    const auto blank = [](const RunMap& map, std::size_t layer) {
+        const std::vector<int> keys = LayerKeys(map, layer);
+        return std::count(keys.begin(), keys.end(), -1);
+    };
+    test::Harness first(test::Load(EndlessSources()), opened);
+    first.rc.SetArenaPool(pool, 1);
+    REQUIRE(first.rc.StartRun("alpha", 7, "", "endless").ok());
+    double t = 0.0;
+    (void)PlayPlanned(first, t);
+    REQUIRE(NextArena(first, 0));
+    REQUIRE(first.rc.SaveResumePoint("").ok());
+    REQUIRE(first.rc.SuspendRun(t).ok());
+
+    // The game started again: another controller, the same profile, no maps named.
+    test::Harness old(test::Load(EndlessSources()), first.rc.profile());
+    REQUIRE(old.rc.ResumeRun().ok());
+    (void)PlayPlanned(old, t);
+    REQUIRE(NextArena(old, 0));
+    (void)PlayPlanned(old, t);  // the boss: the map grows
+    REQUIRE(old.rc.state().run_map.layers.size() == 6);
+    CHECK(blank(old.rc.state().run_map, 3) > 0);
+    CHECK(blank(old.rc.state().run_map, 4) > 0);
+    CHECK(blank(old.rc.state().run_map, 5) == 0);  // the boss arenas are the ladder's
+    REQUIRE(NextArena(old, 0));
+    REQUIRE(old.rc.SaveResumePoint("").ok());
+    REQUIRE(old.rc.SuspendRun(t).ok());
+
+    // The fixed one names them before it goes on: everything grown from here has its map.
+    test::Harness fixed(test::Load(EndlessSources()), old.rc.profile());
+    fixed.rc.SetArenaPool(pool, -1);
+    REQUIRE(fixed.rc.ResumeRun().ok());
+    for (int arena = 4; arena <= 6; ++arena) {
+        (void)PlayPlanned(fixed, t);
+        REQUIRE(NextArena(fixed, 0));
+    }
+    const RunMap& map = fixed.rc.state().run_map;
+    REQUIRE(map.layers.size() == 9);
+    for (std::size_t layer = 6; layer < 9; ++layer) CHECK(blank(map, layer) == 0);
+}
+
 TEST_CASE("Endless without bosses (online) grows by regular arenas only", "[ladder][endless][online_length]") {
     Profile opened;
     opened.stats.bosses_beaten = {"short:easy"};

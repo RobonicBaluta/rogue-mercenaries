@@ -24,7 +24,15 @@ Deno.serve(async (req) => {
   const now = Date.now();
   const receipt = (body as Record<string, unknown>).receipt;
   const why = refusal(receipt, now, new Set((versions ?? []).map((v) => v.version as string)));
-  if (why) return reply(422, { ok: false, reason: why });
+  if (why) {
+    // The game drops a refused record for good: the function's log says which run it was and why.
+    const x = (typeof receipt === "object" && receipt !== null ? receipt : {}) as Record<string, unknown>;
+    console.warn("submit: refused", why, JSON.stringify({
+      player: who.id, run: String(x.run ?? "").slice(0, 64), version: String(x.version ?? "").slice(0, 16),
+      board: String(x.board ?? "").slice(0, 16), arenas: Array.isArray(x.arenas) ? x.arenas.length : null, total: Number(x.total ?? 0),
+    }));
+    return reply(422, { ok: false, reason: why });
+  }
   const r = receipt as Receipt;
   const row = {
     player_id: who.id,

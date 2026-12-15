@@ -134,7 +134,9 @@ Answer Do(WinHttp& w, const Call& call) {
             DWORD read = 0;
             if (!w.ReadData(request, chunk.data(), available, &read) || read == 0) break;
             a.body.append(chunk.data(), read);
-            if (a.body.size() > 256 * 1024) break;  // no board is this big
+            // A board's rows carry their runs' arenas, about 134 bytes each: 15 rows of the service's longest (receipt.ts,
+            // LIMITS.arenas 500) come to 1 MB.
+            if (a.body.size() > 2 * 1024 * 1024) break;
         }
     }
     if (request) w.CloseHandle(request);

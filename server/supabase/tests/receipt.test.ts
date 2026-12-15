@@ -53,6 +53,24 @@ test("a total that is not its arenas', or counts that don't add up, are refused"
   assert.match(refusal(early, NOW, VERSIONS)!, /unfinished arena before the last/);
 });
 
+// An Endless run that fell in its last arena.
+function endless(arenas: number) {
+  const list = Array.from({ length: arenas }, (_, i) => ({
+    n: i + 1, map: "Public Assembly", boss: (i + 1) % 4 === 0, seconds: 300, kills: 200, hits: 0, score: 90000, cleared: i + 1 < arenas,
+  }));
+  return record({
+    endless: true, length: "endless", ascension: 15, arenas: list, total: 90000 * arenas, arenas_cleared: arenas - 1,
+    arena_count: Math.ceil(arenas / 4) * 4, seconds: 300 * arenas, kills: 200 * arenas,
+  });
+}
+
+test("a long Endless run posts: 80 arenas cleared and the fall in the 81st (Discord 'my record in the clouds')", () => {
+  assert.equal(refusal(endless(81), NOW, VERSIONS), null);
+  assert.equal(refusal(endless(LIMITS.arenas), NOW, VERSIONS), null);
+  assert.match(refusal(endless(LIMITS.arenas + 1), NOW, VERSIONS)!, /bad arenas/);
+  assert.match(refusal(record({ arenas: [] }), NOW, VERSIONS)!, /bad arenas/);
+});
+
 test("more points than the kills can give, or kills faster than possible, are refused", () => {
   const rich = record();
   rich.arenas[0] = { ...rich.arenas[0], score: 40 * LIMITS.pointsPerKill + LIMITS.bonusPerArena + 1 };

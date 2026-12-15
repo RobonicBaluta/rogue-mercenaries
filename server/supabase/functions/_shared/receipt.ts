@@ -45,7 +45,9 @@ export const LIMITS = {
   pointsPerKill: 60000,   // a kill is worth its enemy's health times the chain and clean bonuses; no enemy nears this
   bonusPerArena: 200000,  // a clear's quick, untouched and finisher bonuses
   killsPerSecond: 6,      // no arena is cleared faster
-  arenas: 60,             // an Endless run's arenas
+  // An Endless run has no last arena: this only keeps a record's size in bounds (about 134 bytes an arena, and a board's
+  // answer carries every row's). It was 60 until a run of 80 was refused (Discord "my record in the clouds", 2026-12-15).
+  arenas: 500,
   graceSeconds: 3600,     // a daily that ends this long after its day (UTC) still counts for it
   ascension: 30,          // the highest Ascension level a record may carry
 };
