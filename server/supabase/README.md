@@ -80,7 +80,7 @@ Tried inside a rolled-back transaction first: board_view2 has the same top 10 as
 and a record changed to level 7 ranked 51,614 as 87,744. Then applied and submit redeployed (version 3) on 2026-12-08.
 Checked with the publishable key: board_view2 answers, and submit answers `{}` with 400.
 
-## Long Endless runs (2026-12-15, not deployed yet)
+## Long Endless runs (2026-12-15)
 
 Discord "my record in the clouds" (1582476028196950277): an Endless run of 80 arenas was answered `422 bad arenas`
 (`LIMITS.arenas` was 60), the game dropped the record as refused, and so it paid no BOUNTY. `_shared/receipt.ts` now takes
@@ -89,10 +89,11 @@ Discord "my record in the clouds" (1582476028196950277): an Endless run of 80 ar
 their runs' arenas, 134 bytes each on the live table, and the game stops reading an answer at 256 KB up to 0.3.9b (about
 1,900 arenas over a board's rows), at 2 MB after it.
 
-To deploy: `submit` alone, verify_jwt off, with the live files and only these two changed. On 2026-12-15 the live submit was
-byte for byte 7e8402e's, so take `season.ts`, `season_data.ts`, `achievements.ts`, `achievements_data.ts` and `http.ts` from
-7e8402e, not from main: main's go with the wardrobe rollout, which has its own migrations first. If that rollout goes up
-first, deploy it from main and this comes with it.
+Up since 2026-12-15 20:44 UTC: `submit` alone (version 9, verify_jwt off), `receipt.ts` and `submit/index.ts` from 2f5545f,
+the other five files still 7e8402e's, as they were live (main's `season.ts`, `achievements.ts` and their data go with the
+wardrobe rollout, which has its own migrations first). Read back and compared: the same files byte for byte, but for the empty
+line at the end of `season.ts`, which the live one lacks. Checked with the publishable key: GET 405, `{}` 400, an unknown
+player 404. The wardrobe rollout deploys `submit` from main, which has this too.
 
 ## Not built yet
 
