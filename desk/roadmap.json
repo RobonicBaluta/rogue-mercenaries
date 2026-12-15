@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-15T13:25:07+01:00",
+ "updated": "2026-12-15T13:57:40+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -12546,7 +12546,7 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 66,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-15T10:46:46+01:00",
    "links": [
     "https://discord.com/channels/1573994989816381571/1582148588601868498"
@@ -12554,7 +12554,7 @@
    "suggestions": [
     "1582148588601868498"
    ],
-   "updated": "2026-12-15T13:13:34+01:00",
+   "updated": "2026-12-15T13:57:40+01:00",
    "history": [
     {
      "at": "2026-12-15T10:46:46+01:00",
@@ -12627,9 +12627,35 @@
      "by": "claude",
      "stage": "building",
      "text": "All the rules are tested, including with each one broken on purpose. Now putting the work on top of today's hourglasses change, then the full test run and the gate."
+    },
+    {
+     "at": "2026-12-15T13:27:57+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Map pack 1 landed first and changes how runs pick their maps: my work is put on top of it, El Gigante's arena uses the same way to load a stage as the new yards. Full tests again, then the gate and your test PC."
+    },
+    {
+     "at": "2026-12-15T13:38:29+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "All 1,544 tests pass on top of map pack 1. Landing through the gate now, then onto your test PC."
+    },
+    {
+     "at": "2026-12-15T13:57:19+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Built and installed on both PCs, not seen in the game yet. Los Iluminados, the Bella Sisters and El Gigante come with the mod's own models, moves and voices. On desktop-rjc1qut the mod's download is already in place, and a test switch puts them in arenas 2, 3 and 4 of every solo run there.",
+     "commit": "5816984"
+    },
+    {
+     "at": "2026-12-15T13:57:40+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Built and installed on both PCs, not seen in the game yet. Los Iluminados, the Bella Sisters and El Gigante come with the mod's own models, moves and voices. On desktop-rjc1qut the mod's download is already in place, and a test switch puts them in arenas 2, 3 and 4 of a Short solo run there.",
+     "commit": "5816984"
     }
    ],
-   "progress": "All the rules are tested, including with each one broken on purpose. Now putting the work on top of today's hourglasses change, then the full test run and the gate.",
+   "progress": "Built and installed on both PCs, not seen in the game yet. Los Iluminados, the Bella Sisters and El Gigante come with the mod's own models, moves and voices. On desktop-rjc1qut the mod's download is already in place, and a test switch puts them in arenas 2, 3 and 4 of a Short solo run there.",
    "workshop": {
     "url": "https://claude.ai/artifact/CfdmXFwtSDQ98E2hLhh3Xd",
     "title": "Project Bingo workshop"
@@ -12646,6 +12672,31 @@
     "Climb and Cut: each Cut takes a quarter of its health, three times at most",
     "Cixon64: you send the message, I start without waiting",
     "Quick picks do: the name EL GIGANTE, a warning line for each, Dr. Salvador / Garrador / Verdugo can break into the cult arena, check the mod's page at each release, the Giant in the Boss Arena mode (your pick over my Later; that mode's own page is not answered yet). Later: the church bell, a ? stop with the cult, Zealots' heads bursting into plagas"
+   ],
+   "checks": [
+    {
+     "text": "On desktop-rjc1qut, start the game and open MOD SETTINGS: the PROJECT BINGO line unpacks the mod, then says RESTART THE GAME. Restart: it should now say NEEDS THE 4GB PATCH, which means the mod runs and only the Zealots wait for the patch. If it says anything else, or the game crashes, stop here and tell me what you saw.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Bella Sisters: start a Short solo run (4 arenas) and take a normal fight at arena 3, not a ? stop or a champion. Halfway through, both break in at once (\"Two chainsaws start at once.\"). Kill one: the other should move faster.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "El Gigante: in the same run, pick him on the route at arena 4 (the Village). Shoot him until he kneels, climb him and cut: each Cut should take a quarter of his health, three at most. Then shoot him down; the run should end as after U-8.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Los Iluminados: needs the 4GB Patch on that PC's re5dx9.exe first. Then a normal fight at arena 2 of a Short solo run: black-robed Zealots with scythes and flails instead of Majini, sometimes a wine-red Leader tagged KILL FIRST, and the arena pays half as much again.",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "5816984"
    ]
   },
   {
@@ -13115,9 +13166,9 @@
    "area": "maps",
    "priority": "next",
    "rank": 72,
-   "stage": "decided",
+   "stage": "building",
    "created": "2026-12-15T11:28:18+01:00",
-   "updated": "2026-12-15T11:29:26+01:00",
+   "updated": "2026-12-15T13:39:02+01:00",
    "history": [
     {
      "at": "2026-12-15T11:28:18+01:00",
@@ -13130,9 +13181,15 @@
      "by": "claude",
      "stage": "decided",
      "text": "Night and fog versions of today's maps: do now"
+    },
+    {
+     "at": "2026-12-15T13:39:02+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Finding out how a stage's light and fog are set, from the game's files and code (RE5 is not opened)"
     }
    ],
-   "progress": "Night and fog versions of today's maps: do now",
+   "progress": "Finding out how a stage's light and fog are set, from the game's files and code (RE5 is not opened)",
    "decisions": [
     "Quick pick p-night: do now"
    ],
