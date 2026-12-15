@@ -74,6 +74,17 @@ struct RunMapNode {
     /// An enemy from the mods folder (EconomyConfig::EnemyMod, rm::PlanEnemyMods): its id; it is this arena's break-in or
     /// champion (a heavyweight), its band special, or every one of its base class here (a variant). Empty: none.
     std::string mod_enemy;
+    /// Project Bingo (EconomyConfig::ProjectBingo, rm/project_bingo.h): "cult" (Los Iluminados: every regular enemy a Zealot)
+    /// or "sisters" (the Bella Sisters break in midway). Empty: none.
+    std::string bingo;
+    /// What that mark took the place of: given back (rm::GiveBack) when the mod's enemies cannot come after all.
+    struct Taken {
+        std::vector<std::string> guests;
+        std::string break_in;
+        std::vector<int> plagas;
+        std::vector<std::string> variants;
+    };
+    Taken taken;
 };
 
 /// The arenas of a run, generated when it starts: one layer per arena, the first holding only
@@ -111,6 +122,7 @@ struct RunMapPlan {
     std::set<int> last;
     /// An endless run's map grown: its layers so far, taken as they are (so the new ones count what they hold). nullptr: none.
     const std::vector<std::vector<RunMapNode>>* kept = nullptr;
+    int boss_width = 0;  // > 0: a boss layer holds up to this many, not the map's width (El Gigante beside three others)
 };
 RunMap GenerateRunMap(const Content& content, Rng& rng, const std::vector<int>& arenas, int first, const RunMapPlan& plan);
 

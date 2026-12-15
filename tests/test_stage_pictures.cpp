@@ -117,6 +117,11 @@ TEST_CASE("The shipped map pictures: every map runs use has one, each inside its
         CHECK(table.count(stage) == 1);
     }
     CHECK(stages.size() >= 36);
+    // El Gigante's arena has a key of its own (economy.json project_bingo: a copy of its map, for his boss fight).
+    const json giant = LoadConfig("economy.json")["project_bingo"]["giant"];
+    CHECK(stages.count(giant["map"].get<int>()) == 1);
+    REQUIRE(stages.insert(giant["key"].get<int>()).second);
+    CHECK(table.count(giant["key"].get<int>()) == 1);
     // And no picture for a map that is not there (a typo in a stage number would leave the real map without one).
     for (const auto& [stage, s] : table) {
         INFO("picture for stage " << stage);

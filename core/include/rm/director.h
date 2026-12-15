@@ -61,6 +61,10 @@ struct MapEnemy {
     /// T-pose with no lower body (the user, 2026-12-14, adapter.log `director: uEm1e still 78 s`). Empty: the descriptor's
     /// own, a random look (-1, as every Mercenaries placement of uEm10 has).
     std::vector<std::int64_t> montages;
+    /// A mod's own enemy built on unit_class (rm/project_bingo.h: a Zealot on uEm10): the adapter makes that one
+    /// (SpawnRequest::form). Empty: the game's.
+    std::string form;
+    double hp_mult = 1.0;  // its health, times its class's (SpawnRequest::hp_mult)
 };
 
 /// Enemies a boss calls in (MapBoss phases): `count` of `unit_class`.
@@ -118,11 +122,14 @@ struct MapBoss {
     /// (seconds), melee_every and melee_range, wide_fire_every, flinch_only_explosives, dodge_chance
     /// and dodge_aim_seconds.
     StringMap<std::vector<double>> tuning;
+    std::string form;  // a mod's own enemy built on unit_class (MapEnemy::form: El Gigante); empty: the game's
     /// A tuning value (its first number), or `fallback` when not set.
     [[nodiscard]] double Tuning(std::string_view key, double fallback = 0.0) const {
         const auto it = tuning.find(std::string(key));
         return it != tuning.end() && !it->second.empty() ? it->second.front() : fallback;
     }
+    /// Its key among the bosses beaten ("boss:uEm40"; a mod's own by its form, never the game's of that class).
+    [[nodiscard]] std::string Key() const { return "boss:" + (form.empty() ? unit_class : form); }
     /// Its name in a sentence: "the Uroboros", "Wesker".
     [[nodiscard]] std::string Phrase() const { return article.empty() ? name : article + " " + name; }
 };
@@ -136,7 +143,8 @@ struct MapDef {
     int stage = -1;
     /// The stage the engine loads for it, when that is not `stage`'s own number (-1): one fight's yard of a long campaign
     /// area is a map of its own (the user, 2026-12-15, the New Maps and Arenas workshop, "cut": one arena per fight), several
-    /// of them on one stage. `stage` stays the map's key everywhere; only what hands a stage to the engine or reads the
+    /// of them on one stage; El Gigante's arena is the Village under a key of its own (EconomyConfig::ProjectBingo::Giant).
+    /// `stage` stays the map's key everywhere; only what hands a stage to the engine or reads the
     /// loaded one back asks LoadedStage.
     int loads = -1;
     [[nodiscard]] int LoadedStage() const { return loads >= 0 ? loads : stage; }
@@ -280,6 +288,9 @@ struct ArenaThreat {
         int hp = 0;
         double at = 0.5;
         std::string name;
+        /// Another one coming with it, at a point of its own, with the same health (the Bella Sisters: `name` names
+        /// the two). Each is one of the budget's kills; a budget with room for one gets the first alone.
+        std::optional<MapEnemy> partner;
     };
     std::optional<BreakIn> break_in;
     /// One enemy on a spot of its own (the Signal Flare's crate: "the crate lands in your next arena, with an elite on it"):
@@ -315,6 +326,8 @@ struct SpawnRequest {
     int plaga = -1;             // ArenaThreat::plaga_forms: the mPlagaType it carries (0 none); -1: its profile's own
     std::string mod_enemy;      // ArenaThreat::mod_enemy: the mods folder's enemy it is; empty: the game's own
     bool called = false;        // an add an enemy called (AddSpec::called): the adapter treats it as a regular enemy
+    std::string form;           // MapEnemy::form, MapBoss::form: a mod's own enemy built on unit_class; empty: the game's
+    double hp_mult = 1.0;       // MapEnemy::hp_mult: its health, times its class's
 };
 
 /// A standing player the spawns are shared between (co-op: each standing one; solo: the one).
@@ -526,6 +539,10 @@ private:
     bool given_up_ = false;           // GiveUp: the budget cut to what was asked for
     int break_in_tries_ = 0;          // its failed spawns (the third drops it)
     std::uint64_t break_in_ticket_ = 0;
+    bool partner_done_ = false;       // BreakIn::partner asked for, or dropped
+    int partner_tries_ = 0;
+    std::uint64_t partner_ticket_ = 0;
+    double partner_retry_at_ = 0.0;
     struct QueuedAdd {
         AddSpec spec;
         double at = 0.0;

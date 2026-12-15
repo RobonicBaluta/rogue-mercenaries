@@ -10,6 +10,7 @@
 #include "dev_capture.h"
 #include "map_capture.h"
 #include "engine.h"
+#include "bingo_plugin.h"
 #include "file_redirect.h"
 #include "gpu_memory.h"
 #include "area_cameras.h"
@@ -237,6 +238,8 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
             // Enhanced Movement put in the mods folder (or its folder in plugins\, under another loader): started now, as
             // its own loader would (plugin_mods.h).
             rmre5::plugins::LoadEnhancedMovement(gameDir);
+            // Project Bingo (RE4 Enemies) put in mods\Enemies\Project Bingo: the same (bingo_plugin.h).
+            rmre5::bingoplugin::Load(gameDir);
         }
         if (HANDLE thread = CreateThread(nullptr, 0, &Worker, nullptr, 0, nullptr)) {
             CloseHandle(thread);

@@ -41,6 +41,8 @@
 #include "engine.h"
 #include "effects_pack.h"
 #include "beside_pack.h"
+#include "bingo_plugin.h"
+#include "bingo_units.h"
 #include "finish_pack.h"
 #include "look_pack.h"
 #include "motion_edits.h"
@@ -168,6 +170,7 @@
 #include "coop_pads.h"
 
 #include "rm/content.h"
+#include "rm/project_bingo.h"
 #include "rm/diagnostics.h"
 #include "rm/effects.h"
 #include "rm/screen_fx.h"
@@ -1681,10 +1684,14 @@ void SetOnlineArenaSong(int key) {
 }
 
 void ArmMap(int key, int costume) {
-    const bool campaign = key >= kFirstCampaignStage;
+    // The stage the game loads: the key's own, or the one its arena is on (MapDef::loads). The host takes a yard's key as it is;
+    // El Gigante's is none of a campaign area's, so it gets his map's stage.
+    const rm::MapDef* armed = g->content->FindMapByStage(key);
+    const int loads = armed != nullptr ? armed->LoadedStage() : key;
+    const bool campaign = loads >= kFirstCampaignStage;
     g->currentStage = key;
-    host::SetStageOverride(campaign ? key : -1);
-    autopilot::Plan plan{campaign ? 0 : key, costume, std::max(1, g->settings.stageCount)};
+    host::SetStageOverride(!campaign ? -1 : key >= kFirstCampaignStage ? key : loads);
+    autopilot::Plan plan{campaign ? 0 : loads, costume, std::max(1, g->settings.stageCount)};
     // M10: a co-op run's matches are the game's split-screen ones, none with its lobby: the later
     // ones keep the first's fields, the first (or a resumed run's) has them chosen (AutoCoopLobby;
     // with no controller connected the lobby shows and player 2 joins there).
@@ -1698,7 +1705,6 @@ void ArmMap(int key, int costume) {
     autopilot::Arm(plan);
     // The next match's track; a boss's arena plays the campaign's own for that boss (MapBoss::music). The players'
     // character songs join the arenas' turns (the Music Overlaps answers, 2026-12-07).
-    const rm::MapDef* armed = g->content->FindMapByStage(key);
     music::SetCharacters(MusicCharacters());
     music::SetMap(armed != nullptr ? armed->id : std::string());  // a song set for it (the New Maps workshop, p-theme)
     music::NextArena(Now(), armed != nullptr && armed->boss ? armed->boss->music : std::string());
@@ -1707,7 +1713,13 @@ void ArmMap(int key, int costume) {
 // The director map of the stage being played. maps.json keys Mercenaries maps by their stage
 // index (0..7) and campaign areas by their stage number (100 and up), which the host loads in
 // place of the chosen Mercenaries stage (M5).
-int CurrentMapKey() { return host::StageOverride() >= 0 ? host::StageOverride() : g->currentStage; }
+int CurrentMapKey() {
+    const int loaded = host::StageOverride();
+    if (loaded < 0) return g->currentStage;
+    // El Gigante's key on a campaign area (ArmMap): the host has the area's number, not his.
+    const rm::MapDef* armed = g->currentStage < kFirstCampaignStage ? g->content->FindMapByStage(g->currentStage) : nullptr;
+    return armed != nullptr && armed->loads == loaded ? g->currentStage : loaded;
+}
 const rm::MapDef* CurrentMap() { return g->content->FindMapByStage(CurrentMapKey()); }
 
 // The player's weapon cell (+0x2DD8) says which grid cell is in the hands: the game reads it to start
@@ -1794,6 +1806,10 @@ ModEnemiesMet g_modEnemiesMet;
 std::vector<std::string> ModEnemiesMetIn(const std::string& run) {
     return !run.empty() && g_modEnemiesMet.run == run ? g_modEnemiesMet.ids : std::vector<std::string>{};
 }
+// Project Bingo's in a run (project_bingo_runtime.inc, below DriveTraits).
+std::string BingoCredits(const std::string& run);  // who made the RE4 enemies it met, for its end; "" none met
+void ReadyBingo();                                 // before an arena begins: its part read into memory
+void BingoArenaBegan();
 // The uniques held beside their base guns whose own archive is built and redirected (UpdateModRedirects): named id -> the
 // path their model loads at (besidepack::ModelPath).
 std::map<std::string, std::string> g_besideModels;
@@ -2117,9 +2133,11 @@ std::filesystem::path EnemyDropFolder(const rm::EconomyConfig::EnemyMod& mod) {
 }
 // Enhanced Movement's (plugin_mods.h): its download unpacks there, and the game's start looks there for it.
 std::filesystem::path EmDropFolder() { return ModsFolder() / std::wstring(pluginmods::kEmDropFolder); }
+// Project Bingo's (bingo_plugin.h): the same.
+std::filesystem::path BingoDropFolder() { return ModsFolder() / L"Enemies" / std::wstring(bingoplugin::kDropFolder); }
 std::vector<std::filesystem::path> DropFolders() {
     std::vector<std::filesystem::path> out = {ModsFolder(), ModsFolder() / L"Skins", ModsFolder() / L"Weapons", ModsFolder() / L"Custom",
-                                              ModsFolder() / L"Enemies", EmDropFolder()};
+                                              ModsFolder() / L"Enemies", EmDropFolder(), BingoDropFolder()};
     const auto add = [&out](std::filesystem::path p) {
         if (std::find(out.begin(), out.end(), p) == out.end()) out.push_back(std::move(p));
     };
@@ -2341,6 +2359,8 @@ pluginmods::Status EmStatus() {
     last = s;
     return s;
 }
+
+#include "project_bingo_status.inc"
 
 // A mod skin's state from the last scan: why it is not installed ("" when it is), and whether its files
 // are the game's own (a mod manager put the mod into the game's folders).
@@ -3062,7 +3082,7 @@ void ScanModSkins() {
     rm::StringSet enemiesFound;
     std::vector<std::string> enemyNames;
     std::string enemyLine;
-    std::set<std::string> enemyFolders;
+    std::set<std::string> enemyFolders{LowerAscii(g->content->economy().project_bingo.drop_folder)};  // a plugin's (bingo_plugin.h)
     for (const auto& m : g->content->economy().enemy_mods) {
         if (m.drop_folder.empty()) continue;
         const std::filesystem::path folder = EnemyDropFolder(m);
@@ -6637,7 +6657,11 @@ nativemenu::Screen RunLengthScreen(rm::RunController& run) {
             // lengths' bosses on the way: "Bosses on arenas 4 and 8, the last Uroboros Mkono,
             // Uroboros Aheri or Jill."
             std::vector<int> ends{def->easy_boss};
-            if (v.hard_open) ends.insert(ends.end(), def->hard_bosses.begin(), def->hard_bosses.end());
+            if (v.hard_open) {
+                ends.insert(ends.end(), def->hard_bosses.begin(), def->hard_bosses.end());
+                const auto& giant = g->content->economy().project_bingo.giant;  // Project Bingo's, while it runs
+                if (g->run->BingoHas(rm::bingo::kGiant) && giant.length == def->id) ends.push_back(giant.key);
+            }
             const auto tiers = ladder.BossTiers(def->id);
             if (tiers.size() > 1) {
                 item.help = "Bosses on arenas " + ArenaList(tiers) + ", the last ";
@@ -7196,6 +7220,7 @@ nativemenu::Screen RunDetailsScreen(rm::RunController& run) {
         }
         if (!who.empty()) add("MOD ENEMIES", who, "skull");
     }
+    if (const std::string bingo = BingoCredits(s.run_id); !bingo.empty()) add("RE4 ENEMIES", bingo, "skull");
     add("TIME " + Upper(DurationText(s.time_seconds)), "Time spent fighting in the run's arenas.", "clock");
     add(rm::NairaText(s.supplies_earned) + " EARNED", rm::NairaText(s.supplies_spent) + " spent in the shop.",
         "supplies");
@@ -8596,6 +8621,12 @@ private:
                 if (const pluginmods::Status em = EmStatus(); em.show) {
                     Item item{"ENHANCED MOVEMENT   " + em.value, em.help, false, 0, "boot"};
                     if (em.problem) item.detail = "!";
+                    screen.items.push_back(std::move(item));
+                }
+                // Project Bingo (RE4 Enemies), when something of it is there (bingo_plugin.h): the same.
+                if (const pluginmods::Status bingo = BingoStatus(); bingo.show) {
+                    Item item{"PROJECT BINGO   " + bingo.value, bingo.help, false, 0, "skull"};
+                    if (bingo.problem) item.detail = "!";
                     screen.items.push_back(std::move(item));
                 }
                 // The enemies from the mods folder (the New Enemies workshop), when its Enemies folder holds anything.
@@ -10382,6 +10413,7 @@ private:
                 // ENEMY MODS' line after it when it shows (it only tells too).
                 int next = 7;
                 const int emRow = EmStatus().show ? next++ : -1;
+                const int bingoRow = BingoStatus().show ? next++ : -1;  // PROJECT BINGO's
                 const int enemyRow = EnemyModsRowShown() ? next++ : -1;
                 const int seasonRow = g_season.catalogue ? next : -1;  // SEASON TAG, then STEAM LINK
                 const int reportRow = next + (seasonRow >= 0 ? 2 : 0);
@@ -10389,7 +10421,7 @@ private:
                     d.outcome = Outcome::Back;
                     break;
                 }
-                if (index == emRow || index == enemyRow) {
+                if (index == emRow || index == bingoRow || index == enemyRow) {
                     d.outcome = Outcome::Denied;
                     break;
                 }
@@ -15000,6 +15032,7 @@ void ArenaBegan(double now) {
         g->noticeNext = g->noticeNext.empty() ? trial : trial + "   " + g->noticeNext;
         RM_LOGI("arena %d: the build's element is %s", s.arena, s.arena_element.c_str());
     }
+    BingoArenaBegan();
     if (line.empty()) return;
     g->notice = line;
     g->noticeUntil = now + 5.0;
@@ -15433,6 +15466,7 @@ void TryBeginArena(double now) {
         // "continuing in the current match" here could never run after it and is gone, 2026-12-09).
         if (g->matchGeneration == g->transition.generation || !matchRunning) return;
         JoinResumedCoop(run);
+        ReadyBingo();
         const rm::Status status = run.BeginArena(now);
         Report(status, "begin arena");
         g->arenaEndRequested = false;
@@ -15457,6 +15491,7 @@ void TryBeginArena(double now) {
     }
     if (waitingFirst && !matchRunning) return;
     if (waitingFirst) JoinResumedCoop(run);  // S3: a co-op run resumed before arena 1 (saved at its start)
+    ReadyBingo();
     const rm::Status status = run.BeginArena(now);
     Report(status, "begin arena");
     g->arenaEndRequested = false;
@@ -16897,6 +16932,9 @@ bool PlagaFormLoaded(int type);    // below
 void HoldStill(std::uintptr_t unit, double until, const char* why);  // below (the champion boss's pauses)
 double VariantHpMult(const rm::SpawnRequest& r);
 void NoteModEnemyMet(const rm::EconomyConfig::EnemyMod& mod);
+// Project Bingo's units (project_bingo_runtime.inc, below DriveTraits).
+std::uintptr_t BingoClassFor(const rm::SpawnRequest& r);
+void RegisterBingo(std::uintptr_t unit, const rm::SpawnRequest& r, double now, int health);
 netprobe::ArenaElites HostElites();  // the host's live elites for its heartbeat (M11b B6), with the elites below
 double EliteHpMult(const std::string& elite);  // a mini-boss's health multiplier (economy elites.hp_mult), else 1  // "mortal <seat> on|off": dev invulnerability spares that player (M10 tests)
 double g_padRelease[4] = {0.0, 0.0, 0.0, 0.0};
@@ -18045,6 +18083,7 @@ void DriveDirector(double now) {
             if (logged++ < 4)
                 RM_LOGW("director: plaga %d (%s) is not loaded on this stage; the %s carries none", r.plaga, PlagaClass(r.plaga), r.unit_class.c_str());
         }
+        spec.unitDti = BingoClassFor(r);  // Project Bingo's, in place of the class it is built on
         const std::uintptr_t unit = director::Spawn(spec);
         if (!unit) {
             RM_LOGW("director: %s at %.0f %.0f %.0f failed", r.unit_class.c_str(), pos[0], pos[1], pos[2]);
@@ -18081,6 +18120,7 @@ void DriveDirector(double now) {
                 g->notice += " - MOD BY " + Upper(Plain(mod->author));
                 if (!mod->line.empty()) g->toasts.Push(mod->line);
             }
+            if (!r.form.empty()) g->notice = Upper(Plain(r.break_in_name)) + " BREAK IN - MOD BY " + Upper(Plain(g->content->economy().project_bingo.author));
             g->noticeUntil = now + 4.0;
             RM_LOGI("break-in: the %s (%s, health %d) breaks into arena %d", r.break_in_name.c_str(), r.unit_class.c_str(), r.hp,
                     run.state().arena_index);
@@ -18107,6 +18147,7 @@ void DriveDirector(double now) {
         if (!r.elite.empty()) RegisterElite(unit, r.elite, now, eliteHealth);
         // The New Enemies workshop: a variant's numbers, a mod enemy's, NEW the first time a kind is met (offline only).
         if (!r.boss) RegisterTraits(unit, r, now, r.break_in && r.hp > 0 ? r.hp : eliteHealth);
+        if (!r.boss) RegisterBingo(unit, r, now, 0);
         if (r.boss) {
             // The game keeps health in 16 bits: a boss scaled past 32767 has 32767 (Uroboros Aheri's 28000 at arena 8 came
             // to 58240, and the health was written again every frame for 3 s, never taking).
@@ -18115,6 +18156,7 @@ void DriveDirector(double now) {
             StartBossWatch(r.unit_class);
             // A champion: its mod's numbers, a champion boss's title, affixes and enrage (q.cboss "route").
             if (run.Champion() != nullptr) RegisterChampionTraits(unit, now, health);
+            RegisterBingo(unit, r, now, health);
             RM_LOGI("director: boss %s (%s) spawned, health %d%s", r.unit_class.c_str(),
                     arenaMap && arenaMap->boss ? arenaMap->boss->name.c_str() : "?", health,
                     health < r.hp ? (" (" + std::to_string(r.hp) + " scaled, past the game's 32767)").c_str() : "");
@@ -19032,11 +19074,29 @@ void UpdatePreloads() {
     if (breakIn) guests.push_back(breakIn->unit_class + " (to break in)");
     // The New Enemies workshop's planned for this arena (offline): its plaga forms, its variants' weapons, its mods folder enemy
     // (UpdateModRedirects dresses its base classes); a change of them loads the stage's extras again.
-    const std::vector<int> plagaForms = planned ? g->run->PlannedPlagas() : std::vector<int>{};
-    const std::vector<std::string> variantKinds = planned ? g->run->PlannedVariants() : std::vector<std::string>{};
+    std::vector<int> plagaForms = planned ? g->run->PlannedPlagas() : std::vector<int>{};
+    std::vector<std::string> variantKinds = planned ? g->run->PlannedVariants() : std::vector<std::string>{};
+    // Project Bingo's part of this arena (its own archives are the mod's to read, ReadyBingo): the game's classes it builds on.
+    // Until that part is in memory it may not fit, and the arena be the ordinary one it took the place of: its enemies too.
+    const std::string bingoPart = planned && !onlineLoads ? g->run->PlannedBingo() : std::string();
+    const rm::RunMapNode::Taken* taken = bingoPart.empty() || bingounits::InMemory(bingoPart) ? nullptr : g->run->PlannedTaken();
+    std::vector<std::string> takenClasses;
+    if (taken != nullptr) {
+        const auto add = [](auto& to, const auto& from) {
+            for (const auto& v : from) {
+                if (std::find(to.begin(), to.end(), v) == to.end()) to.push_back(v);
+            }
+        };
+        add(plagaForms, taken->plagas);
+        add(variantKinds, taken->variants);
+        add(takenClasses, taken->guests);
+        if (!taken->break_in.empty()) add(takenClasses, std::vector<std::string>{taken->break_in});
+        for (const std::string& c : takenClasses) guests.push_back(c + " (in case)");
+    }
     for (const int form : plagaForms) guests.push_back("plaga " + std::to_string(form));
     for (const std::string& v : variantKinds) guests.push_back("variant " + v);
     if (const auto* mod = planned ? g->run->PlannedModEnemy() : nullptr) guests.push_back("mod " + mod->id);
+    if (!bingoPart.empty()) guests.push_back("project bingo " + bingoPart);
     // Every local player's borrowed moves (split screen's player 2 too).
     const std::vector<rmre5::preloads::Player> players = runLoads ? LocalPreloadPlayers() : std::vector<rmre5::preloads::Player>{};
     const std::vector<const char*> bossArchives = runLoads ? BossArchivesForRun(players) : std::vector<const char*>{};
@@ -19270,6 +19330,16 @@ void UpdatePreloads() {
                 }
             }
             if (breakIn) enemies.push_back(*breakIn);
+            for (const std::string& c : takenClasses) {
+                if (std::optional<rm::MapEnemy> e = rm::GuestEntry(*g->content, c)) enemies.push_back(std::move(*e));
+            }
+            if (bingoPart == rm::bingo::kCult) {
+                // A Zealot is uEm10's with Nightmares' Majini's moves; the scythe and the flail take the game's axe and mace arms.
+                for (const char* name : {"uEm10", "uEm14"}) addClass(name);
+                for (const std::int64_t arm : {0x7015F, 0x70151, 0x70168}) addArm(arm);
+            } else if (bingoPart == rm::bingo::kSisters) {
+                for (const char* name : {"uEm10", "uEm22"}) addClass(name);
+            }
             // Ascension's Enraged bosses: the enemy the boss calls in (the run's last regular arena's) loads with its stage.
             if (map->boss && planned && !onlineLoads) {
                 if (const std::optional<rm::MapEnemy> enraged = g->run->EnragedBossAdd()) {
@@ -25666,7 +25736,7 @@ void NoteModEnemyMet(const rm::EconomyConfig::EnemyMod& mod) {
 double VariantHpMult(const rm::SpawnRequest& r) {
     if (OnlineArenaOwnsMatch()) return 1.0;
     const auto& eco = g->content->economy();
-    double mult = 1.0;
+    double mult = r.hp_mult;  // Project Bingo's Zealots (MapEnemy::hp_mult)
     if (const auto* k = r.variant.empty() ? nullptr : eco.variants.Find(r.variant)) mult *= k->hp_mult;
     if (const auto* m = r.mod_enemy.empty() ? nullptr : eco.FindEnemyMod(r.mod_enemy); m != nullptr && !m->heavy) mult *= m->hp_mult;
     return mult;
@@ -25725,7 +25795,7 @@ std::string AffixList(const std::set<std::string>& affixes) {
 void RegisterTraits(std::uintptr_t unit, const rm::SpawnRequest& r, double now, int health) {
     if (!unit || OnlineArenaOwnsMatch() || !g->run->HasActiveRun()) return;
     ResetTraitsFor(g->matchGeneration);
-    NoteNewEnemy(r.unit_class);
+    if (r.form.empty()) NoteNewEnemy(r.unit_class);  // Project Bingo's have their own (RegisterBingo)
     if (r.plaga > 0 && PlagaFormLoaded(r.plaga)) NoteNewEnemy("plaga:" + std::to_string(r.plaga));
     const auto& eco = g->content->economy();
     TraitState t;
@@ -25957,6 +26027,8 @@ void DriveTraits(double now) {
         it = !t.blast || t.blasted ? g_traits.erase(it) : std::next(it);
     }
 }
+
+#include "project_bingo_runtime.inc"
 
 // The guest's copies of the host's elites (M11b B6, 2026-11-30): each one the heartbeat lists (by its network id) is
 // registered on the enemy that has that id here, its health and armor the host's as last heard; a copy whose unit now
@@ -35804,7 +35876,7 @@ private:
                 else if (by == "uWp0a") g->run->NoteBonusBossHit("proximity_bomb", Now());
             }
             const double mult = MineHit(hit) * GrenadeHit(hit) * PerkTargetGrenadeHit(hit) * explosiveShare;
-            return static_cast<float>(mult * ArmoredShare(hit.enemy, hit.damage * mult, Now()));
+            return static_cast<float>(mult * BingoGuardShare(hit.enemy) * ArmoredShare(hit.enemy, hit.damage * mult, Now()));
         }
         std::lock_guard lock(g->mutex);
         SeatTurn turn(SeatTurn::OfUnit(hit.attacker));
@@ -35894,7 +35966,7 @@ private:
         }
         // A stop's curses on a gun hit (Frailty's health, Empty Pockets' Naira by the damage).
         if (!*ctx.is_melee && ctx.weapon_id) CurseGunHit(SeatTurn::OfUnit(hit.attacker), hit.damage * mult);
-        return static_cast<float>(mult * ArmoredShare(hit.enemy, hit.damage * mult, ctx.now));
+        return static_cast<float>(mult * BingoGuardShare(hit.enemy) * ArmoredShare(hit.enemy, hit.damage * mult, ctx.now));
     }
 
     void EnemyHit(const EnemyHitResult& r) {
@@ -36352,6 +36424,7 @@ private:
         if (g->settings.uiDemo) {
             DriveUiDemo(now);
         } else {
+            TellRunAboutBingo(now);  // before a menu starts a run
             { ProfileScope p("tick:HandleNativeMenu"); HandleNativeMenu(now); }
             { ProfileScope p("tick:WatchArenaMatch"); WatchArenaMatch(now); }
             { ProfileScope p("tick:TryBeginArena"); TryBeginArena(now); }
@@ -36428,6 +36501,7 @@ private:
         { ProfileScope p("tick:DriveElites"); DriveElites(now); }
         { ProfileScope p("tick:DriveSwift"); DriveSwift(now); }
         { ProfileScope p("tick:DriveTraits"); DriveTraits(now); }
+        { ProfileScope p("tick:DriveBingo"); DriveBingo(now); }
         {
             // The mod's real explosions (real_blasts.h): set off as soon as made once the arena is over (no waiting for a
             // sound into the screens after it); forgotten when the match is (the stage takes its units away).
@@ -37769,6 +37843,7 @@ void ModInit(const Paths& paths, const Settings& settings) {
     options.store = g->store.get();
     g->run = std::make_unique<rm::RunController>(g->content, std::move(profile.profile), options);
     g->run->SetTesterCharacters(settings.testCharacter);
+    g->run->SetProjectBingoTest(settings.testProjectBingo);
     g->run->SetEnvironment(RunEnvironment(paths, settings));
     // The online leaderboards (rm/receipt.h): the version on each record; the unlocked package's never post.
     g->run->SetReceiptContext(rm::ReceiptContext{kModVersion, settings.everythingUnlocked});
@@ -38232,12 +38307,22 @@ void DrawSignalFlare() {
 // A mini-boss's tag over its head where the camera sees it within kMiniBossTagMeters: its affix in its colour, its
 // health bar, an armored one's armor above it.
 constexpr float kMiniBossTagMeters = 40.0f;
+constexpr ImU32 kLeaderTag = IM_COL32(214, 74, 92, 255);  // the Zealot Leader's robes
 void DrawMiniBossTagsIn(const engine::CameraView& cam, float x0, float y0, float width, float height) {
     const rm::screenfx::Mat4 viewProj =
         rm::screenfx::Multiply(rm::screenfx::LookAtRH(cam.eye, cam.target, cam.up),
                                rm::screenfx::PerspectiveFovRH(cam.fov, cam.aspect, cam.nearPlane, cam.farPlane));
     ImDrawList* list = ImGui::GetBackgroundDrawList();
-    for (const auto& [unit, e] : g_elites) {
+    // Project Bingo's Leaders standing (project_bingo_runtime.inc): KILL FIRST, in his robes' red.
+    static const EliteState kLeader = [] { EliteState e; e.affix = "leader"; return e; }();
+    std::vector<std::pair<std::uintptr_t, const EliteState*>> tagged;
+    for (const auto& [unit, e] : g_elites) tagged.emplace_back(unit, &e);
+    for (const std::uintptr_t unit : BingoLeaders()) {
+        if (g_elites.count(unit) == 0) tagged.emplace_back(unit, &kLeader);
+    }
+    for (const auto& [unit, state] : tagged) {
+        const EliteState& e = *state;
+        const bool leader = state == &kLeader;
         if (e.affix.empty() || e.dead || (e.remote && !e.health255)) continue;
         const auto hp = engine::ReadHp(unit);
         if (!hp || hp->hp <= 0 || hp->max <= 0) continue;
@@ -38250,11 +38335,11 @@ void DrawMiniBossTagsIn(const engine::CameraView& cam, float x0, float y0, float
         if (!p || p->x < 40.0f || p->x > width - 40.0f || p->y < 30.0f || p->y > height - 10.0f) continue;
         // The menus' look (U6, the Smaller Improvements workshop, 2026-12-09): the affix's name in Anton on a dark slanted slab
         // whose frame and bar are its colour, the bars under it on the menus' track; all sized by MENU TEXT.
-        const auto rgb = TintRgb("elite_" + e.affix);
+        const auto rgb = leader ? decltype(TintRgb(std::string())){} : TintRgb("elite_" + e.affix);
         const auto c8 = [](float v) { return static_cast<int>(std::clamp(v / 1.4f, 0.0f, 1.0f) * 255.0f); };
-        const ImU32 colour = IM_COL32(c8(rgb[0]), c8(rgb[1]), c8(rgb[2]), 255);
+        const ImU32 colour = leader ? kLeaderTag : IM_COL32(c8(rgb[0]), c8(rgb[1]), c8(rgb[2]), 255);
         const float px = arenalook::DisplayScale() * arenatags::TextScale(matchui::MenuTextSize());
-        const char* title = AffixTitle(e.affix);
+        const char* title = leader ? "LEADER   KILL FIRST" : AffixTitle(e.affix);
         ImFont* nameFont = arenalook::Display(arenatags::kTagTitle * px);
         // A copy's health and armor are the host's, as its heartbeat last said (M11b B6).
         const float health = online_elites::ShownHealth(e.remote, hp->hp, hp->max, e.health255);
@@ -38277,7 +38362,9 @@ void DrawMiniBossTags() {
     // Online (M11b B6): while the online arena runs, on both machines.
     const bool online = OnlineArenaOwnsMatch() && g->onlineWave.displayPhase == 1;
     if (!g->match.inMatch || (!online && (!g->run->HasActiveRun() || g->run->phase() != rm::Phase::ArenaActive))) return;
-    if (std::none_of(g_elites.begin(), g_elites.end(), [](const auto& kv) { return !kv.second.affix.empty() && !kv.second.dead; })) return;
+    if (std::none_of(g_elites.begin(), g_elites.end(), [](const auto& kv) { return !kv.second.affix.empty() && !kv.second.dead; }) &&
+        BingoLeaders().empty())
+        return;
     const auto views = engine::ReadCameraViews();
     const ImVec2 display = ImGui::GetIO().DisplaySize;
     ImDrawList* list = ImGui::GetBackgroundDrawList();

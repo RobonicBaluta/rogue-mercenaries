@@ -40,6 +40,7 @@ set(RM_RE5_SOURCES
     src/dllmain.cpp
     src/proxy.cpp
     src/plugin_host.cpp
+    src/bingo_plugin.cpp
     src/log.cpp
     src/crash.cpp
     src/memory.cpp
@@ -84,7 +85,7 @@ set(RM_RE5_SOURCES
     dinput8.def)
 
 if(TARGET rm_core AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/src/mod.cpp)
-    list(APPEND RM_RE5_SOURCES src/mod.cpp src/effects_pack.cpp src/beside_pack.cpp src/finish_pack.cpp src/look_pack.cpp src/motion_edits.cpp src/music.cpp src/music_player.cpp src/style_voice.cpp src/gun_looks.cpp src/intermission_panel.cpp src/ui_glyphs.cpp
+    list(APPEND RM_RE5_SOURCES src/mod.cpp src/bingo_units.cpp src/effects_pack.cpp src/beside_pack.cpp src/finish_pack.cpp src/look_pack.cpp src/motion_edits.cpp src/music.cpp src/music_player.cpp src/style_voice.cpp src/gun_looks.cpp src/intermission_panel.cpp src/ui_glyphs.cpp
                                src/leaderboard_net.cpp src/mod_extract.cpp src/send_logs_net.cpp src/name_look_draw.cpp src/look_pictures.cpp)
     set(RM_RE5_WITH_CORE ON)
 else()
@@ -133,12 +134,16 @@ add_library(rm_test_loader_plugin SHARED ${CMAKE_SOURCE_DIR}/tools/plugin_host_t
     ${CMAKE_SOURCE_DIR}/tools/plugin_host_test/loader_plugin.rc)
 set_target_properties(rm_test_loader_plugin PROPERTIES OUTPUT_NAME loader_plugin RUNTIME_OUTPUT_DIRECTORY ${RM_PLUGIN_HOST_TEST_DIR})
 target_compile_definitions(rm_test_loader_plugin PRIVATE DUMMY_PLAIN)
-add_executable(rm_plugin_host_test ${CMAKE_SOURCE_DIR}/tools/plugin_host_test/plugin_host_test.cpp src/plugin_host.cpp)
+# Project Bingo's re4_enemies.dll as far as bingo_plugin.cpp sees it (its paths, its message box, its two helpers).
+add_library(rm_test_bingo_plugin SHARED ${CMAKE_SOURCE_DIR}/tools/plugin_host_test/bingo_plugin_standin.cpp)
+set_target_properties(rm_test_bingo_plugin PROPERTIES OUTPUT_NAME bingo_plugin RUNTIME_OUTPUT_DIRECTORY ${RM_PLUGIN_HOST_TEST_DIR})
+target_link_libraries(rm_test_bingo_plugin PRIVATE user32)
+add_executable(rm_plugin_host_test ${CMAKE_SOURCE_DIR}/tools/plugin_host_test/plugin_host_test.cpp src/plugin_host.cpp src/bingo_plugin.cpp)
 set_target_properties(rm_plugin_host_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${RM_PLUGIN_HOST_TEST_DIR})
 target_include_directories(rm_plugin_host_test PRIVATE src)
 target_compile_features(rm_plugin_host_test PRIVATE cxx_std_20)
-foreach(t rm_test_dummy_plugin rm_test_plain_plugin rm_test_loader_plugin rm_plugin_host_test)
+foreach(t rm_test_dummy_plugin rm_test_plain_plugin rm_test_loader_plugin rm_test_bingo_plugin rm_plugin_host_test)
     target_compile_definitions(${t} PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
 endforeach()
-target_link_libraries(rm_plugin_host_test PRIVATE uuid)
-add_dependencies(rm_plugin_host_test rm_test_dummy_plugin rm_test_plain_plugin rm_test_loader_plugin)
+target_link_libraries(rm_plugin_host_test PRIVATE uuid user32)
+add_dependencies(rm_plugin_host_test rm_test_dummy_plugin rm_test_plain_plugin rm_test_loader_plugin rm_test_bingo_plugin)

@@ -8,6 +8,7 @@
 #include <cstring>
 #include <string>
 
+#include "bingo_plugin.h"
 #include "plugin_host.h"
 
 namespace {
@@ -228,6 +229,41 @@ int wmain() {
           "only in mods\\Enhanced Movement: it starts from there");
     rmre5::plugins::LoadEnhancedMovement(game2);
     Check(entries.size() == before + 1, "and only once");
+
+    // Project Bingo (bingo_plugin.h): its download as it comes in mods\\Enemies\\Project Bingo, started from there with its own
+    // folder answered for the game's, its message box kept as a line, and nothing written into the game's own folders.
+    namespace bp = rmre5::bingoplugin;
+    const std::wstring game3 = std::wstring(temp) + L"rm_plugin_host_test3_" + std::to_wstring(GetCurrentProcessId()) + L"\\";
+    const std::wstring dropped = game3 + L"RogueMercenaries\\mods\\Enemies\\Project Bingo\\RE4 Enemies 1326 V2";
+    makeDirs(dropped + L"\\plugins\\");
+    makeDirs(dropped + L"\\mods\\re4 enemies\\cultist\\");
+    makeDirs(game3 + L"plugins\\");
+    bp::Load(game3);
+    Check(!bp::Now().found && bp::Now().module == nullptr && bp::Judge({}).show == false, "no Project Bingo: nothing started, no line in MOD SETTINGS");
+    Check(Copy(here + L"bingo_plugin.dll", dropped + L"\\plugins\\re4_enemies.dll"), "Project Bingo's stand-in put in its mods folder");
+    WriteText(dropped + L"\\mods\\re4 enemies\\cultist\\zealot.arc", "ARC");
+    const auto found = bp::Find(game3);
+    Check(found.size() == 1 && found[0] == dropped + L"\\plugins\\re4_enemies.dll", "found one folder down in mods\\Enemies\\Project Bingo");
+    bp::Load(game3);
+    const HMODULE bingo = GetModuleHandleW(L"re4_enemies.dll");
+    Check(bingo != nullptr && bp::Now().module == bingo && bp::Now().fromMods && bp::Now().imports && bp::Now().root == dropped,
+          "it starts from there, its imports answered");
+    if (bingo != nullptr) {
+        const auto wait = reinterpret_cast<void (*)()>(GetProcAddress(bingo, "StandinWait"));
+        const auto path = reinterpret_cast<const wchar_t* (*)()>(GetProcAddress(bingo, "StandinPath"));
+        const auto number = [&](const char* name) { return reinterpret_cast<int (*)()>(GetProcAddress(bingo, name))(); };
+        wait();
+        Check(std::wstring(path()) == dropped + L"\\re5dx9.exe", "its own folder is what it takes for the game's");
+        Check(number("StandinSmall") == 3 && number("StandinOwn") == static_cast<int>((dropped + L"\\plugins\\re4_enemies.dll").size()),
+              "a short buffer is filled as Windows fills it, and another module's path is its own");
+        Check(number("StandinBox") == IDOK && bp::Complaint() == "Missing file: zealot.arc", "its message box is a line of ours, never a box");
+        const auto set = bp::SetSpawnProfile();
+        Check(set != nullptr && set(6) == 0 && set(0) == 6 && bp::ActorProfile() != nullptr, "its two helpers are there");
+    }
+    Check(bp::MissingArchives(bp::Now().root, "cult").size() == 1 && bp::MissingArchives(bp::Now().root, "sisters").size() == 3 &&
+              bp::MissingArchives(bp::Now().root, "").size() == 5,
+          "the archives that are not there, by part");
+    Check(!bp::RootFits(std::wstring(220, L'a')) && bp::RootFits(dropped), "a folder too long for its paths is told");
 
     std::printf(g_failures == 0 ? "ALL PASSED\n" : "%d FAILED\n", g_failures);
     return g_failures == 0 ? 0 : 1;

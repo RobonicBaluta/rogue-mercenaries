@@ -47,6 +47,8 @@ std::optional<std::uintptr_t> RegisteredDynamicEnemy(std::uint16_t id);
 enum class DynamicAnnouncementResult { NotAttempted, Sent, Refused, Fault };
 struct SpawnSpec {
     std::string unitClass;                // "uEm10"
+    // The class to make instead, its descriptor still unitClass's own: a mod's copy of it (bingo_units.h ClassOf). 0: unitClass.
+    std::uintptr_t unitDti = 0;
     float pos[3]{};
     std::optional<float> facing;          // radians about Y (forward = sin, cos)
     int weapon = -1;                      // descriptor weapon id (-1 = profile or default)

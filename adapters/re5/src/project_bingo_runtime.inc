@@ -1,0 +1,193 @@
+// Project Bingo's enemies in an arena (desk project-bingo-re4-enemies, the user's answers of 2026-12-15): Los Iluminados' Leader
+// and the Zealots he protects, the Bella Sisters' rage, El Gigante's three Cuts, their lines, banners and credits. Part of
+// mod.cpp, after DriveTraits. Offline runs only. The rules and numbers: economy.json project_bingo; the units: bingo_units.h.
+
+struct BingoUnits {
+    int generation = -1;
+    std::map<std::uintptr_t, bool> zealots;       // unit -> the Leader
+    std::array<std::uintptr_t, 2> sisters{0, 0};  // type A, type B
+    bool furious = false;
+    std::uintptr_t giant = 0;
+};
+BingoUnits g_bingo;
+
+// The parts met in the run, for its end's MOD ENEMIES (g_modEnemiesMet holds the mods folder's).
+struct BingoMet {
+    std::string run;
+    std::vector<std::string> names;
+};
+BingoMet g_bingoMet;
+void NoteBingoMet(const std::string& name) {
+    const std::string& run = g->run->state().run_id;
+    if (g_bingoMet.run != run) g_bingoMet = {run, {}};
+    if (std::find(g_bingoMet.names.begin(), g_bingoMet.names.end(), name) == g_bingoMet.names.end()) g_bingoMet.names.push_back(name);
+}
+std::string BingoCredits(const std::string& run) {
+    if (run.empty() || g_bingoMet.run != run || g_bingoMet.names.empty()) return {};
+    const auto& cfg = g->content->economy().project_bingo;
+    std::string who, by;
+    for (const std::string& n : g_bingoMet.names) who += (who.empty() ? "" : ", ") + Plain(n);
+    for (std::size_t i = 0; i < cfg.credits.size(); ++i) by += (i == 0 ? "" : i + 1 == cfg.credits.size() ? " and " : ", ") + Plain(cfg.credits[i]);
+    return who + "\n(" + Plain(cfg.mod_name) + " by " + by + ")";
+}
+
+void ResetBingo() {
+    if (g_bingo.generation == g->matchGeneration) return;
+    g_bingo = {};
+    g_bingo.generation = g->matchGeneration;
+    bingounits::GiantEnd();
+}
+
+// Right before an arena begins: what it wants of the mod is read into memory (a few seconds, once a session each), or the
+// arena goes without it (RunController::SetBingoReady).
+void ReadyBingo() {
+    rm::StringSet ready;
+    const std::string part = OnlineArenaOwnsMatch() ? std::string() : g->run->PlannedBingo();
+    static int askedGeneration = -1;
+    static bingounits::Ready answer = bingounits::Ready::NotThere;
+    if (!part.empty()) {
+        if (askedGeneration != g->matchGeneration) {
+            askedGeneration = g->matchGeneration;
+            answer = bingounits::Prepare(part);
+            const auto& cfg = g->content->economy().project_bingo;
+            const std::string name = Plain(part == rm::bingo::kCult ? cfg.cult.name : part == rm::bingo::kSisters ? cfg.sisters.name : cfg.giant.name);
+            if (answer != bingounits::Ready::Yes) {
+                RM_LOGW("project bingo: arena %d goes without %s (%d)", g->run->state().arena_index + 1, name.c_str(), static_cast<int>(answer));
+                g->toasts.Push(name + (answer == bingounits::Ready::NoRoom || answer == bingounits::Ready::NeedsPatch
+                                           ? ": not enough memory this time. MOD SETTINGS says more."
+                                           : " could not come. MOD SETTINGS says more."));
+            }
+        }
+        if (answer == bingounits::Ready::Yes) ready.insert(part);
+    }
+    g->run->SetBingoReady(std::move(ready));
+}
+
+// The arena's own words: who plays in it, and the mod maker's name (the workshop's promise: "MOD BY CIXON64").
+void BingoArenaBegan() {
+    ResetBingo();
+    const auto& cfg = g->content->economy().project_bingo;
+    if (g->run->CultArena()) {
+        // Before the arena's own second line (a build's element).
+        const std::string banner = Upper(Plain(cfg.cult.name)) + " - MOD BY " + Upper(Plain(cfg.author));
+        g->noticeNext = g->noticeNext.empty() ? banner : banner + "   " + g->noticeNext;
+        g->toasts.Push(cfg.cult.line);
+        NoteBingoMet(cfg.cult.name);
+    }
+}
+
+// The class of the mod's to make for a spawn (0: the game's own, when the mod does not answer; never in silence).
+std::uintptr_t BingoClassFor(const rm::SpawnRequest& r) {
+    if (r.form.empty()) return 0;
+    const std::uintptr_t dti = bingounits::ClassOf(r.form);
+    static int logged = 0;
+    if (dti == 0 && logged++ < 5) RM_LOGW("project bingo: no class for %s; the game's own %s comes", r.form.c_str(), r.unit_class.c_str());
+    return dti;
+}
+
+// A unit of the mod's, just made (RegisterTraits' counterpart; El Gigante's `health` is his arena's).
+void RegisterBingo(std::uintptr_t unit, const rm::SpawnRequest& r, double now, int health) {
+    if (unit == 0 || r.form.empty() || OnlineArenaOwnsMatch() || !g->run->HasActiveRun()) return;
+    ResetBingo();
+    const auto& cfg = g->content->economy().project_bingo;
+    const int profile = bingounits::Profile(unit);
+    static int logged = 0;
+    if (profile == 0) {
+        RM_LOGW("project bingo: %s %08X (%s) is none of the mod's", r.form.c_str(), static_cast<unsigned>(unit), engine::ClassName(unit).c_str());
+        return;  // the game's own in its place
+    }
+    if (logged++ < 30)
+        RM_LOGI("project bingo: %s %08X (%s, the mod's profile %d)", r.form.c_str(), static_cast<unsigned>(unit), engine::ClassName(unit).c_str(), profile);
+    if (r.form == rm::bingo::kZealot || r.form == rm::bingo::kLeader) {
+        g_bingo.zealots[unit] = r.form == rm::bingo::kLeader;
+        NoteNewEnemy("bingo:" + r.form);
+    } else if (r.form == rm::bingo::kSisterA || r.form == rm::bingo::kSisterB) {
+        const bool first = g_bingo.sisters[0] == 0 && g_bingo.sisters[1] == 0;
+        g_bingo.sisters[r.form == rm::bingo::kSisterA ? 0 : 1] = unit;
+        // Her motions' speed is DriveTraits': faster once her sister is dead (DriveBingo).
+        TraitState t;
+        t.name = "Bella Sister";
+        t.bornAt = t.lastHurt = now;
+        UnitPosition(unit, t.at);
+        g_traits[unit] = std::move(t);
+        if (first) {
+            g->toasts.Push(cfg.sisters.line);
+            NoteNewEnemy("bingo:sisters");
+            NoteBingoMet(cfg.sisters.name);
+        }
+    } else if (r.form == rm::bingo::kElGigante) {
+        g_bingo.giant = unit;
+        bingounits::GiantRules rules;
+        rules.maxHp = health;
+        rules.share = cfg.giant.cut_share;
+        rules.cuts = cfg.giant.cuts;
+        bingounits::GiantBegin(unit, rules);
+        g->toasts.Push(cfg.giant.line);
+        g->notice = Upper(Plain(cfg.giant.name)) + " - MOD BY " + Upper(Plain(cfg.author));
+        g->noticeUntil = now + 4.0;
+        NoteNewEnemy("bingo:el_gigante");
+        NoteBingoMet(cfg.giant.name);
+    }
+}
+
+bool BingoAlive(std::uintptr_t unit) {
+    const auto hp = unit != 0 ? engine::ReadHp(unit) : std::nullopt;
+    return hp && hp->hp > 0;
+}
+
+// What a hit on a Zealot keeps: less near the standing Leader (zealots "robes").
+double BingoGuardShare(std::uintptr_t enemy) {
+    if (g_bingo.zealots.empty() || g_bingo.generation != g->matchGeneration) return 1.0;
+    const auto it = g_bingo.zealots.find(enemy);
+    if (it == g_bingo.zealots.end() || it->second) return 1.0;
+    const auto& cult = g->content->economy().project_bingo.cult;
+    float at[3];
+    UnitPosition(enemy, at);
+    for (const auto& [unit, leader] : g_bingo.zealots) {
+        if (!leader || !BingoAlive(unit)) continue;
+        float his[3];
+        UnitPosition(unit, his);
+        if (std::hypot(at[0] - his[0], at[2] - his[2]) <= cult.guard_radius) return 1.0 - cult.guard_cut;
+    }
+    return 1.0;
+}
+
+// The Leaders standing, for their tag (DrawMiniBossTagsIn: "KILL FIRST").
+std::vector<std::uintptr_t> BingoLeaders() {
+    std::vector<std::uintptr_t> out;
+    if (g_bingo.generation != g->matchGeneration) return out;
+    for (const auto& [unit, leader] : g_bingo.zealots) {
+        if (leader && BingoAlive(unit)) out.push_back(unit);
+    }
+    return out;
+}
+
+void DriveBingo(double now) {
+    if (g_bingo.generation != g->matchGeneration) return;
+    if (!g->match.inMatch || OnlineArenaOwnsMatch() || !g->run->HasActiveRun() || g->run->phase() != rm::Phase::ArenaActive || GamePaused()) return;
+    for (auto it = g_bingo.zealots.begin(); it != g_bingo.zealots.end();) it = BingoAlive(it->first) ? std::next(it) : g_bingo.zealots.erase(it);
+    // The Sisters: when one falls the other is faster (sisters "pair").
+    if (g_bingo.sisters[0] != 0 && g_bingo.sisters[1] != 0 && !g_bingo.furious) {
+        const bool a = BingoAlive(g_bingo.sisters[0]), b = BingoAlive(g_bingo.sisters[1]);
+        if (a != b) {
+            g_bingo.furious = true;
+            const std::uintptr_t left = g_bingo.sisters[a ? 0 : 1];
+            const double speed = g->content->economy().project_bingo.sisters.enrage_speed;
+            if (const auto t = g_traits.find(left); t != g_traits.end()) t->second.speed *= speed;
+            g->notice = "HER SISTER IS FURIOUS";
+            g->noticeUntil = now + 3.0;
+            RM_LOGI("project bingo: one Bella Sister is dead; the other %08X moves x%.2f", static_cast<unsigned>(left), speed);
+        } else if (!a) {
+            g_bingo.furious = true;  // both fell at once
+        }
+    }
+    if (g_bingo.giant != 0) {
+        const bingounits::GiantNow giant = bingounits::GiantTick(g_bingo.giant);
+        if (giant.cutDone) {
+            const auto& cfg = g->content->economy().project_bingo.giant;
+            const int left = cfg.cuts - giant.cuts;
+            g->toasts.Push(left > 0 ? "Cut " + std::to_string(giant.cuts) + " of " + std::to_string(cfg.cuts) + "."
+                                    : "That was the last Cut: he lets nobody climb again. Shoot his open back.");
+        }
+    }
+}

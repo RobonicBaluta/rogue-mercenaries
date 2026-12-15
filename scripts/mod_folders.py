@@ -100,6 +100,26 @@ def main():
                                              'enemy mods are found, and the run\'s end names the ones you met and their makers.')]
         write(os.path.join(out, 'Enemies', m['mod']['drop_folder'], NOTE), lines)
 
+    # Project Bingo (economy.json project_bingo, desk project-bingo-re4-enemies, 2026-12-15): one rule, its download here.
+    bingo = economy.get('project_bingo', {})
+    if bingo.get('enabled') and bingo.get('mod'):
+        m = bingo['mod']
+        lines = [f"{m['name']}, by {', '.join(m['credits'])}", f"Its page: {m['url']}",
+                 'On its Files tab, get its main file, RE4 Enemies V2 (the Manual download button).', '',
+                 para('Put the download into this folder as it is (.zip, .rar or .7z), or extract it here yourself. That is all: '
+                      'nothing goes into the game\'s own folders, and the MT Framework Extender its page asks for is not needed '
+                      'here: Rogue Mercenaries starts the mod itself, from here. It unpacks the download when the game starts '
+                      'and starts the mod from the next start on (so start the game twice the first time).'), '',
+                 para('To see that it works: MOD SETTINGS has a line for it, PROJECT BINGO RUNNING. When something is missing, '
+                      'that line says what, and the one thing to do about it.'), '',
+                 'It adds, in offline runs that are no daily run:',
+                 '  - Los Iluminados: an arena of Zealots and their Leaders, paying half as much again.',
+                 '  - the Bella Sisters, who break into an arena together.',
+                 '  - El Gigante, one of the bosses of arena 4 once Uroboros is beaten.', '',
+                 para('The Zealots need the 4GB Patch on re5dx9.exe (a free tool, ntcore.com): their files do not fit in the '
+                      'memory the game may use without it. The Sisters and El Gigante come without it when there is room.')]
+        write(os.path.join(out, 'Enemies', m['drop_folder'], NOTE), lines)
+
     # Enhanced Movement (plugin_mods.h; the user, 2026-12-04: "how do I make it so people understand easily what to do and
     # that it works"): one rule, its download here, like a skin's.
     em = ['Enhanced Movement, by Nutelcio',

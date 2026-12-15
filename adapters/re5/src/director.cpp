@@ -255,6 +255,7 @@ struct DescriptorWrite {
 };
 struct SpawnPlan {
     const char* unitClass = nullptr;
+    std::uintptr_t unitDti = 0;  // made instead of unitClass (SpawnSpec::unitDti)
     const char* infoClass = nullptr;
     std::uintptr_t gameVtable = 0;  // a Kijuju look: its fighter's class table, and the look's put in its place
     std::uintptr_t lookVtable = 0;
@@ -474,7 +475,7 @@ constexpr ZeroRange kEm10Zero[] = {{0xE0, 0x110}};
 std::uintptr_t SpawnNative(const SpawnPlan& plan) {
     __try {
         const auto lookup = reinterpret_cast<LookupFn>(re5::addr::kFnClassLookup);
-        const std::uintptr_t unitDti = lookup(plan.unitClass, re5::addr::kDtiLookupUnitBase);
+        const std::uintptr_t unitDti = plan.unitDti != 0 ? plan.unitDti : lookup(plan.unitClass, re5::addr::kDtiLookupUnitBase);
         const std::uintptr_t infoDti = lookup(plan.infoClass, re5::addr::kDtiSetInfoPawn);
         if (!unitDti || !infoDti) return 0;
         const auto newInstance = *reinterpret_cast<std::uintptr_t*>(*reinterpret_cast<std::uintptr_t*>(infoDti) + 4);
@@ -698,6 +699,7 @@ std::uintptr_t Spawn(const SpawnSpec& spec) {
     if (info.infoClass.empty()) return 0;
     SpawnPlan plan;
     plan.unitClass = unitClass.c_str();
+    plan.unitDti = spec.unitDti;
     if (look != nullptr) {
         plan.gameVtable = look->fighterVtable;
         plan.lookVtable = reinterpret_cast<std::uintptr_t>(look->vtable);

@@ -781,6 +781,69 @@ struct EconomyConfig {
     };
     StringMap<EnemyNote> enemy_notes;
 
+    /// Project Bingo (desk project-bingo-re4-enemies, answered 2026-12-15): the RE4 enemies of Cixon64's mod, their own models,
+    /// moves and voices, from the player's own download in mods\Enemies\<drop_folder> (never in our package). Offline runs
+    /// that are no daily only, and only while the adapter says the mod runs (RunController::SetProjectBingo): without it a run
+    /// is what it was. Planned last with the run (rm/project_bingo.h PlanProjectBingo), on RunMapNode::bingo.
+    struct ProjectBingo {
+        bool enabled = false;
+        std::string mod_name, author, url, drop_folder;
+        std::string plugin;                // its DLL ("re4_enemies.dll")
+        std::vector<std::string> credits;  // everybody the run's end names
+        /// LOS ILUMINADOS (where "arena", when "any", zealots "robes"): a fork's arena whose every regular enemy is a Zealot,
+        /// at most one node in each per_arenas arenas, its pay reward_mult times; now and then the Leader among them.
+        struct Cult {
+            std::string name;  // the arena's ("Los Iluminados")
+            std::string line;  // said as it starts ("You hear chanting.")
+            int from_arena = 3;
+            int per_arenas = 4;
+            double chance = 0.0;        // each such group of arenas has its node by this chance
+            double reward_mult = 1.0;
+            std::vector<int> maps;      // the maps it is fought on when the run's pool holds one (the RE4 fan maps, once in); else its node's
+            std::string unit_class;     // the game's class the mod builds a Zealot on ("uEm10")
+            std::vector<std::int64_t> arms;  // what they carry, drawn alike (one listed twice comes twice as often)
+            int max_alive = 0;          // > 0: at most this many at once, whatever the map and the threat allow
+            std::string zealot_name, leader_name;
+            double hp_mult = 1.0;       // a Zealot's health, times a Majini's
+            double leader_hp_mult = 1.0;
+            double leader_weight = 0.0;  // the Leader's weight in the picks beside a Zealot's 1; one alive at a time
+            double guard_radius = 0.0;   // Zealots this near the standing Leader (engine units)
+            double guard_cut = 0.0;      // ... take this share less damage
+            std::vector<std::string> friends;  // enemy_mods ids that may break in there, when found
+            double friend_chance = 0.0;
+        } cult;
+        /// The Bella Sisters (sisters "pair"): both break in together once `at` of the arena's enemies is dead; when one falls
+        /// the other moves enrage_speed times as fast.
+        struct Sisters {
+            std::string name;
+            std::string line;
+            int from_level = 3;
+            double chance = 0.0;    // each arena that can have them has them by this chance, in its break-in's place
+            double at = 0.5;
+            double min_span = 0.0;  // not on a map whose spawn points span less than this (engine units, corner to corner)
+            std::string unit_class;
+            int hp = 0;             // each one's
+            double enrage_speed = 1.0;
+        } sisters;
+        /// El Gigante (giant "boss", cut "quarter"): a hard boss of `length`, on a map of his own (`key`, a copy of the arena
+        /// `map` found by Content::FindMapByStage alone: no list, rotation or editor shows it).
+        struct Giant {
+            int key = -1;
+            int map = -1;
+            std::string length;
+            std::string unit_class;
+            std::string name;
+            std::string article;
+            std::string line;
+            std::string music;
+            int hp = 0;
+            std::vector<std::array<double, 3>> points;  // where he may appear, of the map's points
+            double cut_share = 0.25;  // a Cut (climb his back, stab the parasite) takes this share of his health
+            int cuts = 3;             // ... this many times; then nobody climbs him again
+        } giant;
+        [[nodiscard]] bool IsGiant(int map_key) const { return enabled && giant.key >= 0 && map_key == giant.key; }
+    } project_bingo;
+
     /// More flash grenades where plagas are common (pq-flash): from threat level from_level the shop's and chests' flash grenade
     /// (item `item`) is weight_mult times as likely.
     struct FlashGrenades {

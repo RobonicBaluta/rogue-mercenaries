@@ -563,8 +563,91 @@ bool RunController::FinaleEarned() const {
 
 std::vector<int> RunController::BossChoices(const EconomyConfig::Ladder::Length& length) const {
     std::vector<int> out{length.easy_boss};
-    if (Beaten(length.id + ":easy")) out.insert(out.end(), length.hard_bosses.begin(), length.hard_bosses.end());
+    if (Beaten(length.id + ":easy")) {
+        out.insert(out.end(), length.hard_bosses.begin(), length.hard_bosses.end());
+        // El Gigante beside them (the user's "boss": "a hard boss at arena 4 beside U-8 and Popokarimu").
+        const auto& giant = content_->economy().project_bingo.giant;
+        if (BingoHas(bingo::kGiant) && giant.key >= 0 && giant.length == length.id) out.push_back(giant.key);
+    } else if (const auto& giant = content_->economy().project_bingo.giant;
+               bingo_test_ && BingoHas(bingo::kGiant) && giant.key >= 0 && giant.length == length.id) {
+        out.push_back(giant.key);
+    }
     return out;
+}
+
+bool RunController::BingoRuns() const {
+    return !bingo_parts_.empty() && content_->economy().project_bingo.enabled && !online_run_ && bosses_ &&
+           (!run_.active || (run_.daily_date.empty() && !run_.style));
+}
+
+bool RunController::BingoHas(std::string_view part) const { return bingo_parts_.count(std::string(part)) != 0 && BingoRuns(); }
+
+int RunController::BossWidth(const RunMapPlan& plan) const {
+    const auto& bingo = content_->economy().project_bingo;
+    std::size_t most = static_cast<std::size_t>(std::max(1, content_->economy().run_map.width));
+    const auto count = [&](const std::vector<int>& keys) {
+        if (std::any_of(keys.begin(), keys.end(), [&](int key) { return bingo.IsGiant(key); })) most = std::max(most, keys.size());
+    };
+    count(plan.bosses);
+    for (const auto& [arena, keys] : plan.earlier_bosses) count(keys);
+    return static_cast<int>(most);
+}
+
+void RunController::PlanBingo(std::uint64_t seed) {
+    ProjectBingoContext ctx;
+    ctx.cult = BingoHas(bingo::kCult);
+    ctx.sisters = BingoHas(bingo::kSisters);
+    ctx.test = bingo_test_;
+    ctx.threat_add = Ascension().threat_add;
+    ctx.installed_mods = installed_enemy_mods_;
+    ctx.pool = MapPool();
+    PlanProjectBingo(*content_, seed, run_.run_map, ctx);
+}
+
+std::string RunController::PlannedBingo() const {
+    if (content_->economy().project_bingo.IsGiant(PlannedMapKey())) return std::string(bingo::kGiant);
+    if (!BingoRuns()) return {};
+    const RunMapNode* node = NodeNow();
+    return node != nullptr ? node->bingo : std::string();
+}
+
+const RunMapNode::Taken* RunController::PlannedTaken() const {
+    const RunMapNode* node = NodeNow();
+    return node != nullptr && !node->bingo.empty() ? &node->taken : nullptr;
+}
+
+std::string RunController::GiveBackUnready() {
+    const RunMapNode* now = NodeNow();
+    if (now == nullptr || now->bingo.empty() || (BingoRuns() && bingo_ready_.count(now->bingo) != 0)) return {};
+    RunMapNode& node = run_.run_map.layers[static_cast<std::size_t>(run_.map_layer)][static_cast<std::size_t>(run_.map_node)];
+    std::string part = node.bingo;
+    GiveBack(node);
+    return part;
+}
+
+void RunController::ReplaceGiant(RunState& run) const {
+    const EconomyConfig& eco = content_->economy();
+    const auto* length = eco.ladder.Find(eco.project_bingo.giant.length);
+    if (length == nullptr) return;
+    std::vector<int> others = length->hard_bosses;
+    others.push_back(length->easy_boss);
+    const auto& layers = run.run_map.layers;
+    for (std::size_t d = 0; d < layers.size(); ++d) {
+        int instead = others.front();
+        for (auto it = others.rbegin(); it != others.rend(); ++it) {
+            if (std::none_of(layers[d].begin(), layers[d].end(), [&](const RunMapNode& n) { return n.map_key == *it; })) instead = *it;
+        }
+        for (RunMapNode& n : run.run_map.layers[d]) {
+            if (!eco.project_bingo.IsGiant(n.map_key)) continue;
+            n.map_key = instead;
+            Event e = MakeEvent(EventType::PerkTriggered);
+            e.Add("source", "project_bingo").Add("trigger", "giant_replaced").Add("layer", static_cast<int>(d)).Add("map", instead);
+            Emit(std::move(e));
+        }
+        for (RouteChoice& c : run.route_choices) {
+            if (static_cast<int>(d) == run.map_layer + 1 && eco.project_bingo.IsGiant(c.map_key)) c.map_key = instead;
+        }
+    }
 }
 
 std::vector<int> RunController::DailyBossChoices(const EconomyConfig::Ladder::Length& length) {
@@ -576,12 +659,14 @@ std::vector<int> RunController::DailyBossChoices(const EconomyConfig::Ladder::Le
 namespace {
 // The length a ladder boss beaten (or fought) at the run's current arena belongs to: the one whose
 // arena it is (a shorter length's boss inside a longer run), else the run's own.
-const EconomyConfig::Ladder::Length* BossTier(const EconomyConfig::Ladder& ladder, const EconomyConfig::Ladder::Length& run,
-                                             int arena, int map_key) {
-    if (const auto* tier = ladder.TierAt(run.id, arena); tier != nullptr && (map_key == tier->easy_boss || tier->IsHard(map_key))) {
-        return tier;
-    }
-    return map_key == run.easy_boss || run.IsHard(map_key) ? &run : nullptr;
+const EconomyConfig::Ladder::Length* BossTier(const EconomyConfig& eco, const EconomyConfig::Ladder::Length& run, int arena,
+                                             int map_key) {
+    // El Gigante is one of his length's hard bosses (EconomyConfig::ProjectBingo).
+    const auto fights = [&](const EconomyConfig::Ladder::Length& l) {
+        return map_key == l.easy_boss || l.IsHard(map_key) || (eco.project_bingo.IsGiant(map_key) && eco.project_bingo.giant.length == l.id);
+    };
+    if (const auto* tier = eco.ladder.TierAt(run.id, arena); tier != nullptr && fights(*tier)) return tier;
+    return fights(run) ? &run : nullptr;
 }
 }  // namespace
 
@@ -591,21 +676,21 @@ double RunController::BossHpMult(int map_key) const {
     const auto* length = ladder.enabled ? ladder.Find(run_.length_id) : nullptr;
     if (length == nullptr) return 1.0;
     if (run_.arena_index > length->arenas && map_key == ladder.finale.boss) return ladder.finale.boss_hp_mult;
-    const auto* tier = BossTier(ladder, *length, run_.arena_index, map_key);
+    const auto* tier = BossTier(content_->economy(), *length, run_.arena_index, map_key);
     return tier != nullptr ? tier->boss_hp_mult : 1.0;
 }
 
 void RunController::RecordBossBeaten(int map_key) {
     const MapDef* map = content_->FindMapByStage(map_key);
     if (map == nullptr || !map->boss) return;
-    std::vector<std::string> keys{"boss:" + map->boss->unit_class};
+    std::vector<std::string> keys{map->boss->Key()};
     const EconomyConfig::Ladder& ladder = content_->economy().ladder;
     const bool ladderCounts = run_.daily_date.empty() || content_->economy().daily.ladder;
     if (const auto* length = ladder.enabled && ladderCounts ? ladder.Find(run_.length_id) : nullptr) {
         std::string key;
         if (run_.arena_index > length->arenas && map_key == ladder.finale.boss) {
             key = "finale";
-        } else if (const auto* tier = BossTier(ladder, *length, run_.arena_index, map_key)) {
+        } else if (const auto* tier = BossTier(content_->economy(), *length, run_.arena_index, map_key)) {
             key = tier->id + (map_key == tier->easy_boss ? ":easy" : ":hard");
         }
         if (!key.empty()) {
@@ -693,6 +778,7 @@ RunMap RunController::EndlessMap(int layers, Rng& rng) const {
         // Online, only the bosses made to work there (RunControllerOptions::boss_stages): a turn with none is a regular arena.
         for (int a = every; a < layers; a += every) plan.earlier_bosses[a] = AllowedBosses(EndlessBossesAt(a));
         plan.bosses = AllowedBosses(EndlessBossesAt(layers));
+        plan.boss_width = BossWidth(plan);
     }
     LineUpMaps(plan);
     if (!run_.run_map.layers.empty()) plan.kept = &run_.run_map.layers;  // growing: the new arenas know the ones so far
@@ -741,6 +827,7 @@ void RunController::ExtendEndless() {
     if (break_ins_) PlanBreakIns(*content_, breakIns, run_.run_map, AscensionBreakIns());
     PlanNewEnemiesAfter(run_.seed);
     if (!run_.style) MarkStops(*content_, Stops(), run_.seed, run_.run_map, static_cast<std::size_t>(from), StopsUntil(), FreshMaps());
+    PlanBingo(run_.seed);
     Event e = MakeEvent(EventType::PerkTriggered);
     e.Add("source", "ladder").Add("trigger", "endless_grown").Add("arenas", to);
     Emit(std::move(e));
@@ -770,6 +857,9 @@ std::vector<LadderUnlock> RunController::LadderUnlocksFor(const std::vector<std:
         // The easy boss beaten for the first time: its alternates are a choice from now on.
         if (fresh(length.id + ":easy")) {
             for (const int hard : length.hard_bosses) out.push_back({LadderUnlock::Kind::HardBoss, length.id, length.arenas, hard});
+            const auto& giant = content_->economy().project_bingo.giant;
+            if (BingoHas(bingo::kGiant) && giant.key >= 0 && giant.length == length.id)
+                out.push_back({LadderUnlock::Kind::HardBoss, length.id, length.arenas, giant.key});
         }
         if (!length.unlocked_by.empty() && fresh(length.unlocked_by) && LengthOpen(length)) {
             out.push_back({LadderUnlock::Kind::Length, length.id, length.arenas, length.easy_boss});
@@ -1093,6 +1183,13 @@ Result<std::string> RunController::ResumeRun() {
     }
     ++r.resumes;
     run_ = std::move(r);
+    if (!BingoHas(bingo::kGiant)) ReplaceGiant(run_);
+    // The arenas marked for a part that is not here any more are the ordinary ones they were planned over.
+    for (auto& layer : run_.run_map.layers) {
+        for (RunMapNode& node : layer) {
+            if (!node.bingo.empty() && !BingoHas(node.bingo)) GiveBack(node);
+        }
+    }
     run_.ach.resumed = true;  // achievements: what the run did before its resume point is not known (RunState::ach)
     ach_arena_.clear();
     ach_run_.clear();
@@ -1545,6 +1642,7 @@ Status RunController::StartRunWith(std::string_view op, std::string_view charact
             }
             plan.bosses = choices(*length);
             plan.finale = finale ? eco.ladder.finale.boss : -1;
+            plan.boss_width = BossWidth(plan);
         }
         if (daily == nullptr) LineUpMaps(plan);  // a daily run: the same map for everyone, whatever they played
         run_.run_map = GenerateRunMap(*content_, streams_->route, MapPool(), first_arena_, plan);
@@ -1567,6 +1665,7 @@ Status RunController::StartRunWith(std::string_view op, std::string_view charact
     // "?" stops (rm/stops.h): never in a style run (the user's answers: style "no"); online since 2026-12-09 (the Online:
     // What's Next workshop, q-stops "next"), from its own pool and never on its last layer.
     if (!style) MarkStops(*content_, Stops(), seed, run_.run_map, 1, StopsUntil(), daily == nullptr ? FreshMaps() : std::set<int>{});
+    PlanBingo(seed);  // Project Bingo's enemies, around all of it
     last_summary_.reset();
     ++profile_.next_run_number;
     ++profile_.stats.runs_started;
@@ -2103,6 +2202,9 @@ Status RunController::BeginArena(double now) {
     enraged_adds_used_ = 0;
     std::string guests;
     std::string breakIn;
+    std::string bingoUsed;
+    // Project Bingo's files did not fit: the ordinary arena, its guests and its big one back before they are read.
+    if (const std::string gone = GiveBackUnready(); !gone.empty()) bingoUsed = gone + "_not_ready";
     if (caps_.Has(cap::kDirector)) {
         if (const std::optional<MapDef> map = ArenaMap(map_stage_)) {
             for (const MapEnemy& e : map->roster) {
@@ -2172,6 +2274,19 @@ Status RunController::BeginArena(double now) {
                     const auto pack = asc.packs.find(e.unit_class);
                     if (e.special && pack != asc.packs.end()) e.max_alive = std::max(e.max_alive, pack->second);
                 }
+            }
+            // Los Iluminados (EconomyConfig::ProjectBingo::Cult): every regular enemy a Zealot, their Leader among them; no
+            // other kind's plaga, variant or elite (the Leader is theirs).
+            const EconomyConfig::ProjectBingo& bingoCfg = content_->economy().project_bingo;
+            const std::string bingoPart = planned != nullptr && !swarm ? PlannedBingo() : std::string();
+            const bool cult = bingoPart == bingo::kCult && bingo_ready_.count(bingoPart) != 0 && !arena.boss && stopMods.fight != "champion";
+            if (cult) {
+                arena.roster = CultRoster(bingoCfg);
+                if (bingoCfg.cult.max_alive > 0) arena.max_alive = std::min(arena.max_alive, bingoCfg.cult.max_alive);
+                threat.plaga_forms.clear();
+                threat.variants.clear();
+                threat.elite_chance = 0.0;
+                run_.arenas.back().cult = true;
             }
             // A champion fight (online, where a boss would be): the map's own heavyweight alone, as the arena's boss.
             const auto& layers = run_.run_map.layers;
@@ -2296,6 +2411,13 @@ Status RunController::BeginArena(double now) {
                     breakIn = big->unit_class;
                 }
             }
+            // The Bella Sisters in its place (EconomyConfig::ProjectBingo::Sisters): both of them, unless a stop, a curse or a
+            // loan sent another big one here.
+            const bool sisters = bingoPart == bingo::kSisters && bingo_ready_.count(bingoPart) != 0 && !arena.boss && !threat.break_in;
+            if (sisters) {
+                threat.break_in = SistersBreakIn(bingoCfg, together ? coop.boss_hp_mult : 1.0);
+                breakIn = std::string(bingo::kSisters);
+            }
             if (run_.style) threat.timed_seconds = styleRules.seconds;  // specials and the big one by its time
             // A swarm (Chela's Dream): its class alone, as a regular enemy (not a special waiting its turn), `swarm_alive` at
             // once (two players: more, as every arena), its one-an-arena cap lifted, no threat level holding it back, no
@@ -2384,6 +2506,14 @@ Status RunController::BeginArena(double now) {
                 director_->PickHourglasses(bossMap ? bt.boss_per_arena : bt.campaign_per_arena, HourglassSeed(), bossMap, hourglass_taken_);
             }
             run_.arenas.back().budget = director_->budget();  // a boss arena: the boss alone
+            if (cult || sisters || bingoPart == bingo::kGiant) bingoUsed = bingoPart;
+            // El Gigante could not be made ready: the map's own heavyweight in his place, which beats no boss.
+            if (bingoPart == bingo::kGiant && bingo_ready_.count(bingoPart) == 0) {
+                bingoUsed = "giant_not_ready";
+                if (const auto* instead = content_->economy().champions.For(*map, online_run_)) {
+                    (void)BossToChampion(instead->unit_class, map->roster, now);
+                }
+            }
         }
     }
 
@@ -2401,6 +2531,7 @@ Status RunController::BeginArena(double now) {
         .Add("par_time_seconds", route->modifiers.par_time_seconds)
         .Add("incoming_mult", route->modifiers.incoming_damage_mult)
         .Add("outgoing_mult", route->modifiers.outgoing_damage_mult).Add("now", now);
+    if (!bingoUsed.empty()) e.Add("project_bingo", bingoUsed);
     if (run_.style) e.Add("style_seconds", run_.arenas.back().style_seconds).Add("style_par", run_.arenas.back().style_par);
     if (!stopMods.collectors.empty()) {
         e.Add("loan_collectors", stopMods.collectors);
@@ -3821,6 +3952,7 @@ bool RunController::RouteChampionNow() const {
 double RunController::RewardMult(const RouteDef* route) const {
     const double base = route != nullptr ? route->reward_mult : 1.0;
     const EconomyConfig::Champions& c = content_->economy().champions;
+    if (CultArena()) return base * content_->economy().project_bingo.cult.reward_mult;  // as a champion route
     // Its pay grows with its health (q.balance "scale").
     return RouteChampionNow() ? base * c.route_reward_mult * (c.pay_with_health ? c.Growth(run_.arena_index) : 1.0) : base;
 }
@@ -4010,7 +4142,7 @@ Result<ArenaResult> RunController::CompleteArena(double now, ArenaEnd end) {
         // A boss left standing is not beaten, nor one the director could never make (DirectorGiveUp).
         if (result.boss && !cut && a.written_off == 0) {
             RecordBossBeaten(map_stage_);
-            beatenBoss = "boss:" + map->boss->unit_class;
+            beatenBoss = map->boss->Key();
         }
     }
     AchievementArenaEnd(result, a, beatenBoss, route.modifiers.par_time_seconds);

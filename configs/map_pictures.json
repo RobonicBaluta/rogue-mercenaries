@@ -121,6 +121,21 @@
    ],
    "picture": "mp-8: Prison"
   },
+  "92": {
+   "archive": "MerceResource.arc",
+   "entry": "id\\jpn\\merce\\merce_03_360_NOMIP_BM",
+   "texture": [
+    1024,
+    512
+   ],
+   "rect": [
+    19,
+    104,
+    1005,
+    412
+   ],
+   "picture": "mp-3: Village (El Gigante's, economy.json project_bingo.giant.key)"
+  },
   "100": {
    "archive": "MenuResource.arc",
    "entry": "id\\jpn\\menu\\tm101_360_NOMIP_BM",

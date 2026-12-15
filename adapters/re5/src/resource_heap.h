@@ -28,6 +28,14 @@ std::string UsageText(bool lock);
 /// game made it, another build, a free chain not walked to its end).
 std::uint64_t LargestFree();
 
+/// The heap in numbers, MB: its size, its biggest free block, the most it has held this session (all 0 when not read).
+struct Numbers {
+    double sizeMb = 0;
+    double largestFreeMb = 0;
+    double sessionPeakMb = 0;
+};
+Numbers Read();
+
 /// The most the heap held since the last call, in MB (0 before the watch runs).
 double TakePeakMb();
 

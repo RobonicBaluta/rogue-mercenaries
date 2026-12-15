@@ -9,6 +9,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "rm/project_bingo.h"
 #include "rm/ascension.h"
 #include "rm/content.h"
 #include "rm/version.h"
@@ -3190,6 +3191,117 @@ bool IsAffix(std::string_view a) {
     return a == "armored" || a == "swift" || a == "regenerating" || a == "vampiric" || a == "volatile";
 }
 
+// Project Bingo's numbers (EconomyConfig::ProjectBingo); its map, length and friends are checked once everything is read.
+void ParseProjectBingo(const Diag& d, const json& s, EconomyConfig::ProjectBingo& pb) {
+    CheckKeys(d, s, {"_comment", "enabled", "mod", "cult", "sisters", "giant"});
+    GetBool(d, s, "enabled", pb.enabled, true);
+    const auto part = [&](const char* name) -> const json* {
+        const json* p = Get(s, name);
+        if (p == nullptr) d.Error("missing required field '" + std::string(name) + "'");
+        else if (!p->is_object()) d.Error("field \"" + std::string(name) + "\" must be an object");
+        else return p;
+        return nullptr;
+    };
+    const auto number = [](const Diag& nd, const json& j, const char* key, double& out, double lo, double hi) {
+        if (GetNumber(nd, j, key, out, true)) CheckRange(nd, key, out, lo, hi);
+    };
+    const auto enemy = [](const Diag& ed, const json& j, std::string& out) {
+        if (GetString(ed, j, "class", out, true) && !IsEnemyClass(out)) ed.Error(Q(out) + " is no enemy class");
+    };
+    if (const json* m = part("mod")) {
+        const Diag md = d.Sub(".mod");
+        CheckKeys(md, *m, {"name", "author", "credits", "url", "drop_folder", "plugin"});
+        GetString(md, *m, "name", pb.mod_name, true);
+        GetString(md, *m, "author", pb.author, true);
+        GetStringList(md, *m, "credits", pb.credits, true);
+        GetString(md, *m, "url", pb.url, true);
+        GetString(md, *m, "drop_folder", pb.drop_folder, true);
+        GetString(md, *m, "plugin", pb.plugin, true);
+    }
+    if (const json* j = part("cult")) {
+        const Diag cd = d.Sub(".cult");
+        auto& c = pb.cult;
+        CheckKeys(cd, *j, {"_comment", "name", "line", "from_arena", "per_arenas", "chance", "reward_mult", "maps", "class", "arms", "max_alive",
+                           "zealot_name", "leader_name", "hp_mult", "leader_hp_mult", "leader_weight", "guard_radius", "guard_cut", "friends",
+                           "friend_chance"});
+        GetString(cd, *j, "name", c.name, true);
+        GetString(cd, *j, "line", c.line, true);
+        GetIntRange(cd, *j, "from_arena", c.from_arena, true, 2, 100);  // arena 1's stage loads before the run is made
+        GetIntRange(cd, *j, "per_arenas", c.per_arenas, true, 1, 100);
+        number(cd, *j, "chance", c.chance, 0.0, 1.0);
+        number(cd, *j, "reward_mult", c.reward_mult, 1.0, 5.0);
+        if (const json* maps = Get(*j, "maps")) {
+            // A key no map has yet is no error: the fan maps' wait here for their card.
+            if (!maps->is_array() || !std::all_of(maps->begin(), maps->end(), [](const json& k) { return k.is_number_integer(); })) {
+                cd.Error("field \"maps\" must be an array of map keys");
+            } else {
+                for (const json& k : *maps) c.maps.push_back(k.get<int>());
+            }
+        }
+        enemy(cd, *j, c.unit_class);
+        if (const json* arms = Get(*j, "arms"); arms == nullptr || !arms->is_array() || arms->empty()) {
+            cd.Error("field \"arms\" must be an array of weapon ids (hex strings)");
+        } else {
+            for (const json& a : *arms) {
+                const std::string text = a.is_string() ? a.get<std::string>() : std::string();
+                char* end = nullptr;
+                const unsigned long id = std::strtoul(text.c_str(), &end, 16);
+                if (text.rfind("0x", 0) != 0 || end == nullptr || *end != '\0' || id == 0) cd.Error("arms: " + Q(text) + " is no hex id (\"0x7015F\")");
+                else c.arms.push_back(static_cast<std::int64_t>(id));
+            }
+        }
+        GetIntRange(cd, *j, "max_alive", c.max_alive, false, 0, 40);
+        GetString(cd, *j, "zealot_name", c.zealot_name, true);
+        GetString(cd, *j, "leader_name", c.leader_name, true);
+        number(cd, *j, "hp_mult", c.hp_mult, 0.1, 10.0);
+        number(cd, *j, "leader_hp_mult", c.leader_hp_mult, 0.1, 10.0);
+        number(cd, *j, "leader_weight", c.leader_weight, 0.0, 10.0);
+        number(cd, *j, "guard_radius", c.guard_radius, 0.0, 10000.0);
+        number(cd, *j, "guard_cut", c.guard_cut, 0.0, 0.9);
+        GetStringList(cd, *j, "friends", c.friends, false);
+        if (GetNumber(cd, *j, "friend_chance", c.friend_chance, false)) CheckRange(cd, "friend_chance", c.friend_chance, 0.0, 1.0);
+    }
+    if (const json* j = part("sisters")) {
+        const Diag sd = d.Sub(".sisters");
+        auto& x = pb.sisters;
+        CheckKeys(sd, *j, {"_comment", "name", "line", "from_level", "chance", "at", "min_span", "class", "hp", "enrage_speed"});
+        GetString(sd, *j, "name", x.name, true);
+        GetString(sd, *j, "line", x.line, true);
+        GetIntRange(sd, *j, "from_level", x.from_level, true, 1, 10);
+        number(sd, *j, "chance", x.chance, 0.0, 1.0);
+        number(sd, *j, "at", x.at, 0.0, 1.0);
+        number(sd, *j, "min_span", x.min_span, 0.0, 100000.0);
+        enemy(sd, *j, x.unit_class);
+        GetIntRange(sd, *j, "hp", x.hp, true, 1, 32000);
+        number(sd, *j, "enrage_speed", x.enrage_speed, 1.0, 3.0);
+    }
+    if (const json* j = part("giant")) {
+        const Diag gd = d.Sub(".giant");
+        auto& g = pb.giant;
+        CheckKeys(gd, *j, {"_comment", "key", "map", "length", "class", "name", "article", "line", "music", "hp", "points", "cut_share", "cuts"});
+        GetIntRange(gd, *j, "key", g.key, true, 8, 99);  // no Mercenaries stage (0..7) and no campaign area (100 and up)
+        GetIntRange(gd, *j, "map", g.map, true, 0, 9999);
+        GetString(gd, *j, "length", g.length, true);
+        enemy(gd, *j, g.unit_class);
+        GetString(gd, *j, "name", g.name, true);
+        GetString(gd, *j, "article", g.article, false);
+        GetString(gd, *j, "line", g.line, true);
+        GetString(gd, *j, "music", g.music, false);
+        GetIntRange(gd, *j, "hp", g.hp, true, 1, 32000);
+        if (const json* points = Get(*j, "points")) {
+            for (const json& p : points->is_array() ? *points : json::array()) {
+                if (p.is_array() && p.size() == 3 && std::all_of(p.begin(), p.end(), [](const json& v) { return v.is_number(); })) {
+                    g.points.push_back({p[0].get<double>(), p[1].get<double>(), p[2].get<double>()});
+                } else {
+                    gd.Error("points must be [x, y, z] numbers");
+                }
+            }
+        }
+        number(gd, *j, "cut_share", g.cut_share, 0.01, 1.0);
+        GetIntRange(gd, *j, "cuts", g.cuts, true, 1, 20);
+    }
+}
+
 void ParseNewEnemies(const Diag& d, const json& doc, EconomyConfig& eco) {
     if (const json* s = Get(doc, "plagas"); s != nullptr && Section(d, doc, "plagas") != nullptr) {
         const Diag pd = d.Sub(": plagas");
@@ -3355,6 +3467,9 @@ void ParseNewEnemies(const Diag& d, const json& doc, EconomyConfig& eco) {
             }
         }
     }
+    if (Get(doc, "project_bingo") != nullptr) {
+        if (const json* s = Section(d, doc, "project_bingo")) ParseProjectBingo(d.Sub(": project_bingo"), *s, eco.project_bingo);
+    }
     if (const json* s = Get(doc, "flash_grenades"); s != nullptr && Section(d, doc, "flash_grenades") != nullptr) {
         const Diag fd = d.Sub(": flash_grenades");
         CheckKeys(fd, *s, {"_comment", "item", "from_level", "weight_mult"});
@@ -3370,7 +3485,8 @@ void ParseEconomy(const Diag& file, const json& doc, EconomyConfig& eco) {
     CheckKeys(d, doc, {"schema_version", "run", "rewards", "weapon_rarity", "upgrades", "supplies",
                        "credits", "rating", "damage", "shop", "run_map", "chests", "keys", "supply_crates", "enemy_threat",
                        "run_rosters", "ladder", "refine", "coop", "enemy_health", "enemy_damage", "elites", "champions", "break_ins",
-                       "daily", "style", "ascension", "plagas", "variants", "enemy_mods", "enemy_notes", "flash_grenades", "_comment"});
+                       "daily", "style", "ascension", "plagas", "variants", "enemy_mods", "enemy_notes", "flash_grenades", "project_bingo",
+                       "_comment"});
     if (Get(doc, "ascension") != nullptr) {
         // Ascension (EconomyConfig::Ascension, rm/ascension.h); its lengths are checked against the ladder later.
         if (const json* s = Section(d, doc, "ascension")) {
@@ -4894,6 +5010,29 @@ private:
                     });
                     if (!known) eco_d.Error("map " + std::to_string(m.stage) + " boss phases: add " + add.unit_class + " is in no map's roster and is no map's boss");
                 }
+            }
+        }
+        // Project Bingo: El Gigante's arena is a map's copy under a key of its own; its length, his points, the cult's friends.
+        if (const auto& pb = c.economy_.project_bingo; pb.enabled) {
+            const Diag bd = eco_d.Sub(": project_bingo");
+            if (pb.giant.key >= 0) {
+                const MapDef* on = c.FindMapByStage(pb.giant.map);
+                if (c.FindMapByStage(pb.giant.key) != nullptr) bd.Error("giant.key " + std::to_string(pb.giant.key) + " is already a map's");
+                else if (on == nullptr) bd.Error("giant.map references unknown map " + std::to_string(pb.giant.map));
+                else if (on->boss) bd.Error("giant.map " + std::to_string(pb.giant.map) + " (" + on->name + ") has a boss of its own");
+                else {
+                    for (const auto& p : pb.giant.points) {
+                        if (std::find(on->points.begin(), on->points.end(), p) == on->points.end()) {
+                            bd.Error("giant.points: " + std::to_string(p[0]) + ", " + std::to_string(p[2]) + " is no point of " + on->name);
+                        }
+                    }
+                    c.hidden_maps_.push_back(GiantMap(pb, *on));
+                }
+                if (c.economy_.ladder.Find(pb.giant.length) == nullptr) bd.Error("giant.length " + Q(pb.giant.length) + " is no ladder length");
+            }
+            for (const std::string& id : pb.cult.friends) {
+                const auto* mod = c.economy_.FindEnemyMod(id);
+                if (mod == nullptr || !mod->heavy) bd.Error("cult.friends " + Q(id) + " is no heavyweight of enemy_mods");
             }
         }
         // The ladder's bosses are boss maps.

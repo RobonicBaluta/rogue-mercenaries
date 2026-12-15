@@ -1,0 +1,881 @@
+// Project Bingo (desk project-bingo-re4-enemies, answered 2026-12-15, https://claude.ai/artifact/CfdmXFwtSDQ98E2hLhh3Xd): Los
+// Iluminados' arenas, the Bella Sisters breaking in as a pair, and El Gigante as a hard boss of the short length; offline
+// runs with the mod there only, and a run without it is what it was.
+#include <algorithm>
+#include <cstring>
+#include <map>
+#include <set>
+#include <string>
+#include <vector>
+
+#include <catch_amalgamated.hpp>
+#include <nlohmann/json.hpp>
+
+#include "../adapters/re5/src/bingo_cuts.h"
+#include "../adapters/re5/src/bingo_memory.h"
+#include "rm/director.h"
+#include "rm/profile.h"
+#include "rm/project_bingo.h"
+#include "rm/routes.h"
+#include "rm/run_controller.h"
+#include "rm/run_resume.h"
+#include "test_support.h"
+
+using namespace rm;
+using nlohmann::json;
+
+namespace {
+
+std::shared_ptr<const Content> Shipped() {
+    static const ContentLoadResult r = Content::LoadFromDirectory(test::ConfigDir());
+    for (const std::string& e : r.errors) UNSCOPED_INFO(e);
+    REQUIRE(r.ok());
+    return r.content;
+}
+
+std::vector<int> Pool(const Content& c) {
+    std::vector<int> out;
+    for (const MapDef& m : c.maps()) {
+        if (m.rotation || m.boss) out.push_back(m.stage);
+    }
+    return out;
+}
+
+const StringSet kAllParts{std::string(bingo::kCult), std::string(bingo::kSisters), std::string(bingo::kGiant)};
+
+// A shipped run's controller: the short length's easy boss beaten, the mod running and ready unless said otherwise.
+struct Run {
+    test::Harness h;
+    Run(bool mod, RunControllerOptions* = nullptr, std::set<std::string> beaten = {"short:easy", "short:hard", "long:easy", "long:hard"})
+        : h(Shipped(), [&] {
+              Profile p;
+              for (const std::string& b : beaten) p.stats.bosses_beaten.insert(b);
+              return p;
+          }()) {
+        h.rc.SetArenaPool(Pool(*Shipped()), 0);
+        if (!mod) return;
+        h.rc.SetProjectBingo(kAllParts);
+        h.rc.SetBingoReady(kAllParts);
+    }
+    const std::string who = Shipped()->characters().front().id;
+    bool Start(std::uint64_t seed, const char* length) {
+        (void)h.rc.AbandonRun(0.0);
+        (void)h.rc.EndRun();
+        const Status s = h.rc.StartRun(who, seed, "", length);
+        UNSCOPED_INFO("seed " << seed << " " << length << ": " << s.message);
+        return s.ok();
+    }
+    const std::vector<std::vector<RunMapNode>>& Layers() { return h.rc.state().run_map.layers; }
+};
+
+// All an arena was planned with.
+std::string NodeText(const RunMapNode& n) {
+    std::string out = std::to_string(n.map_key) + "/" + n.route_id + "/" + n.break_in + "/" + (n.champion ? "c" : "") + (n.stop ? "s" : "") + n.mod_enemy;
+    for (const auto& g : n.guests) out += "+" + g;
+    for (const auto& v : n.variants) out += "~" + v;
+    for (const int p : n.plagas) out += "p" + std::to_string(p);
+    return out + (n.bingo.empty() ? "" : "!" + n.bingo);
+}
+
+// Sends the run to the node (layer, index) as if it had been chosen on the way there.
+void GoTo(RunController& rc, std::size_t layer, std::size_t node) {
+    RunState& s = const_cast<RunState&>(rc.state());
+    s.map_layer = static_cast<int>(layer);
+    s.map_node = static_cast<int>(node);
+    s.arena_index = static_cast<int>(layer);
+    s.phase = Phase::RouteSelection;
+    s.route_id = s.run_map.layers[layer][node].route_id;
+    s.route_chosen = true;
+    rc.SetMapStage(rc.PlannedMapKey());
+}
+
+struct Place {
+    std::size_t layer = 0, node = 0;
+};
+std::optional<Place> Find(const std::vector<std::vector<RunMapNode>>& layers, std::string_view what) {
+    for (std::size_t d = 0; d < layers.size(); ++d) {
+        for (std::size_t n = 0; n < layers[d].size(); ++n) {
+            if (layers[d][n].bingo == what) return Place{d, n};
+        }
+    }
+    return std::nullopt;
+}
+
+}  // namespace
+
+TEST_CASE("Project Bingo: the shipped numbers are the user's answers", "[project-bingo]") {
+    const auto c = Shipped();
+    const auto& pb = c->economy().project_bingo;
+    REQUIRE(pb.enabled);
+    CHECK(pb.drop_folder == "Project Bingo");
+    CHECK(pb.author == "Cixon64");
+    CHECK(pb.credits == std::vector<std::string>{"Cixon64", "Toukii", "iZacky"});
+    // where "arena": from arena 3, at most one per four arenas, pays x1.5.
+    CHECK(pb.cult.from_arena == 3);
+    CHECK(pb.cult.per_arenas == 4);
+    CHECK(pb.cult.reward_mult == Catch::Approx(1.5));
+    // zealots "robes": x1.15 health, the Leader x2, 30% less damage near him.
+    CHECK(pb.cult.hp_mult == Catch::Approx(1.15));
+    CHECK(pb.cult.leader_hp_mult == Catch::Approx(2.0));
+    CHECK(pb.cult.guard_cut == Catch::Approx(0.3));
+    // sisters "pair": halfway, 4,000 each, 35% faster; when "any": from threat level 3.
+    CHECK(pb.sisters.at == Catch::Approx(0.5));
+    CHECK(pb.sisters.hp == 4000);
+    CHECK(pb.sisters.enrage_speed == Catch::Approx(1.35));
+    CHECK(pb.sisters.from_level == 3);
+    // giant "boss", cut "quarter".
+    CHECK(pb.giant.hp == 15000);
+    CHECK(pb.giant.map == 2);
+    CHECK(pb.giant.length == "short");
+    CHECK(pb.giant.name == "El Gigante");
+    CHECK(pb.giant.cut_share == Catch::Approx(0.25));
+    CHECK(pb.giant.cuts == 3);
+    // The lines (pq-lines).
+    CHECK(pb.cult.line == "You hear chanting.");
+    CHECK(pb.sisters.line == "Two chainsaws start at once.");
+    CHECK(pb.giant.line == "The ground shakes.");
+    // His arena: the Village under a key of its own, found but never listed.
+    const MapDef* arena = c->FindMapByStage(pb.giant.key);
+    REQUIRE(arena != nullptr);
+    CHECK(arena->LoadedStage() == 2);
+    CHECK(arena->name == "Village");
+    REQUIRE(arena->boss);
+    CHECK(arena->boss->Key() == "boss:el_gigante");
+    CHECK(arena->special_points == pb.giant.points);
+    CHECK(std::none_of(c->maps().begin(), c->maps().end(), [&](const MapDef& m) { return m.stage == pb.giant.key; }));
+    CHECK(c->FindMapByStage(2)->LoadedStage() == 2);
+    CHECK_FALSE(c->FindMapByStage(2)->boss);
+    for (const char* key : {"bingo:zealot", "bingo:leader", "bingo:sisters", "bingo:el_gigante"}) CHECK(c->economy().enemy_notes.count(key) == 1);
+}
+
+TEST_CASE("Project Bingo: without the mod a run is what it was; with it only its own nodes change", "[project-bingo]") {
+    Run with(true), without(false);
+    for (Run* r : {&with, &without}) r->h.rc.SetInstalledEnemyMods({"salvador", "nemesis"});
+    int cults = 0, sisters = 0;
+    for (std::uint64_t seed = 1; seed <= 120; ++seed) {
+        const char* length = seed % 2 != 0 ? "endless" : "long";
+        REQUIRE(with.Start(seed, length));
+        REQUIRE(without.Start(seed, length));
+        const auto& a = with.Layers();
+        const auto& b = without.Layers();
+        REQUIRE(a.size() == b.size());
+        for (std::size_t d = 0; d < a.size(); ++d) {
+            const bool giantLayer = std::any_of(a[d].begin(), a[d].end(), [&](const RunMapNode& n) { return Shipped()->economy().project_bingo.IsGiant(n.map_key); });
+            CHECK(a[d].size() == b[d].size() + (giantLayer ? 1 : 0));
+            // Past the boss layer the roads come from one more node: its own dice go on from there.
+            if (giantLayer) break;
+            for (std::size_t n = 0; n < b[d].size(); ++n) {
+                CHECK(b[d][n].bingo.empty());
+                // A marked one still knows what it was.
+                RunMapNode was = a[d][n];
+                GiveBack(was);
+                CHECK(NodeText(was) == NodeText(b[d][n]));
+            }
+        }
+        for (const auto& layer : a) {
+            for (const RunMapNode& n : layer) {
+                cults += n.bingo == bingo::kCult;
+                sisters += n.bingo == bingo::kSisters;
+            }
+        }
+    }
+    CHECK(cults > 20);
+    CHECK(sisters > 20);
+}
+
+TEST_CASE("Project Bingo: a game without the room for the Zealots plans the others only", "[project-bingo]") {
+    Run all(true), some(true);
+    some.h.rc.SetProjectBingo({std::string(bingo::kSisters), std::string(bingo::kGiant)});
+    int cults = 0, sisters = 0, giants = 0;
+    for (std::uint64_t seed = 1; seed <= 40; ++seed) {
+        REQUIRE(all.Start(seed, "long"));
+        REQUIRE(some.Start(seed, "long"));
+        for (const auto& layer : some.Layers()) {
+            for (const RunMapNode& n : layer) {
+                CHECK(n.bingo != bingo::kCult);
+                sisters += n.bingo == bingo::kSisters;
+                giants += Shipped()->economy().project_bingo.IsGiant(n.map_key);
+            }
+        }
+        cults += Find(all.Layers(), bingo::kCult).has_value();
+    }
+    CHECK(cults > 0);
+    CHECK(sisters > 0);
+    CHECK(giants > 0);
+}
+
+TEST_CASE("Project Bingo: the test switch puts the cult in arena 2, the Sisters in 3 and El Gigante at 4", "[project-bingo]") {
+    Run run(true, nullptr, {});
+    run.h.rc.SetProjectBingoTest(true);
+    for (std::uint64_t seed = 1; seed <= 20; ++seed) {
+        REQUIRE(run.Start(seed, "short"));
+        const auto& layers = run.Layers();
+        REQUIRE(layers.size() == 4);
+        CHECK(std::any_of(layers[1].begin(), layers[1].end(), [](const RunMapNode& n) { return n.bingo == bingo::kCult; }));
+        CHECK(std::any_of(layers[2].begin(), layers[2].end(), [](const RunMapNode& n) { return n.bingo == bingo::kSisters; }));
+        CHECK(std::any_of(layers[3].begin(), layers[3].end(), [](const RunMapNode& n) { return Shipped()->economy().project_bingo.IsGiant(n.map_key); }));
+        for (const std::size_t d : {std::size_t{0}, std::size_t{3}}) {
+            for (const RunMapNode& n : layers[d]) CHECK(n.bingo.empty());
+        }
+    }
+}
+
+TEST_CASE("Project Bingo: Los Iluminados at most once per four arenas, on a fork, never with a boss, champion or stop", "[project-bingo]") {
+    const auto c = Shipped();
+    Run run(true);
+    int groups = 0, hits = 0;
+    for (std::uint64_t seed = 1; seed <= 120; ++seed) {
+        REQUIRE(run.Start(seed, "long"));
+        const auto& layers = run.Layers();
+        std::map<std::size_t, int> per;
+        for (std::size_t d = 0; d < layers.size(); ++d) {
+            for (const RunMapNode& n : layers[d]) {
+                if (n.bingo.empty()) continue;
+                const MapDef* m = c->FindMapByStage(n.map_key);
+                REQUIRE(m != nullptr);
+                CHECK_FALSE(m->boss);
+                CHECK_FALSE(n.champion);
+                CHECK_FALSE(n.stop);
+                CHECK(d >= 1);
+                if (n.bingo == bingo::kCult) {
+                    ++per[d / 4];
+                    CHECK(d + 1 >= 3);
+                    CHECK(layers[d].size() > 1);
+                    CHECK(n.guests.empty());
+                    CHECK(n.plagas.empty());
+                    CHECK(n.variants.empty());
+                    CHECK(n.break_in.empty());  // no friend's mod is here
+                } else {
+                    CHECK(n.bingo == bingo::kSisters);
+                    CHECK(n.break_in.empty());
+                    CHECK(MapSpan(*m) >= c->economy().project_bingo.sisters.min_span);
+                }
+            }
+        }
+        for (const auto& [group, count] : per) CHECK(count == 1);
+        groups += 2;
+        hits += static_cast<int>(per.size());
+    }
+    CHECK(hits > groups / 2);
+    CHECK(hits < groups);
+    // The smallest maps are too small for the two of them; the others are not.
+    const double least = c->economy().project_bingo.sisters.min_span;
+    for (const int small : {204, 704, 300, 505, 7, 712, 713}) CHECK(MapSpan(*c->FindMapByStage(small)) < least);
+    for (const int fine : {0, 2, 3, 4, 5, 6, 714, 715}) CHECK(MapSpan(*c->FindMapByStage(fine)) >= least);
+}
+
+TEST_CASE("Project Bingo: a friend whose mod is there may break into the cult's arena", "[project-bingo]") {
+    Run run(true);
+    run.h.rc.SetInstalledEnemyMods({"salvador", "garrador", "nemesis"});
+    std::set<std::string> seen;
+    int alone = 0;
+    for (std::uint64_t seed = 1; seed <= 150; ++seed) {
+        REQUIRE(run.Start(seed, "short"));
+        for (const auto& layer : run.Layers()) {
+            for (const RunMapNode& n : layer) {
+                if (n.bingo == bingo::kSisters) CHECK(n.mod_enemy.empty());
+                if (n.bingo != bingo::kCult) continue;
+                if (n.mod_enemy.empty()) {
+                    CHECK(n.break_in.empty());
+                    ++alone;
+                    continue;
+                }
+                seen.insert(n.mod_enemy);
+                const auto* mod = Shipped()->economy().FindEnemyMod(n.mod_enemy);
+                REQUIRE(mod != nullptr);
+                CHECK(mod->Wears(n.break_in));
+            }
+        }
+    }
+    CHECK(seen == std::set<std::string>{"salvador", "garrador"});  // found and a friend; Nemesis is none, Verdugo is not here
+    CHECK(alone > 0);
+}
+
+TEST_CASE("Project Bingo: the cult's arena is all Zealots with one Leader at a time, and pays x1.5", "[project-bingo]") {
+    Run run(true);
+    std::uint64_t seed = 1;
+    std::optional<Place> at;
+    for (; seed < 50 && !at; ++seed) {
+        REQUIRE(run.Start(seed, "short"));
+        at = Find(run.Layers(), bingo::kCult);
+    }
+    REQUIRE(at);
+    --seed;
+    RunController& rc = run.h.rc;
+    const auto& cfg = Shipped()->economy().project_bingo;
+    GoTo(rc, at->layer, at->node);
+    CHECK(rc.PlannedBingo() == bingo::kCult);
+    REQUIRE(rc.BeginArena(10.0).ok());
+    CHECK(rc.CultArena());
+    REQUIRE(rc.director() != nullptr);
+    CHECK(rc.director()->map().max_alive <= cfg.cult.max_alive);
+    std::map<std::string, int> forms, alive;
+    std::map<std::string, std::string> who;
+    std::vector<std::int64_t> pays;  // each kill's Naira
+    double now = 11.0;
+    int id = 0, most = 0;
+    while (!rc.director()->complete() && now < 900.0) {
+        for (const SpawnRequest& r : rc.DirectorTick(now, std::array<double, 3>{0, 0, 0})) {
+            CHECK(r.unit_class == "uEm10");
+            CHECK(r.elite.empty());
+            CHECK(r.variant.empty());
+            CHECK(r.plaga == -1);
+            CHECK((r.form == bingo::kZealot || r.form == bingo::kLeader));
+            CHECK(r.hp_mult == Catch::Approx(r.form == bingo::kLeader ? 2.0 : 1.15));
+            CHECK(std::find(cfg.cult.arms.begin(), cfg.cult.arms.end(), r.arm) != cfg.cult.arms.end());
+            ++forms[r.form];
+            const std::string unit = "u" + std::to_string(id++);
+            who[unit] = r.form;
+            most = std::max(most, ++alive[r.form] * (r.form == bingo::kLeader));
+            rc.DirectorSpawned(r.ticket, unit);
+        }
+        if (!who.empty()) {
+            KillEvent kill;
+            kill.now = now;
+            kill.by_player = true;
+            kill.enemy_id = who.begin()->first;
+            pays.push_back(rc.OnEnemyKilled(kill).supplies_awarded);
+            --alive[who.begin()->second];
+            who.erase(who.begin());
+        }
+        now += 1.0;
+    }
+    CHECK(forms[std::string(bingo::kZealot)] > 5);
+    REQUIRE(pays.size() > 10);
+    CHECK(most <= 1);
+    REQUIRE(rc.CompleteArena(now + 1.0).ok());
+
+    // The same arena where the mod's files could not be read: an ordinary one, at its ordinary pay.
+    Run plain(true);
+    plain.h.rc.SetBingoReady({});
+    REQUIRE(plain.Start(seed, "short"));
+    RunController& other = plain.h.rc;
+    GoTo(other, at->layer, at->node);
+    REQUIRE(other.BeginArena(10.0).ok());
+    CHECK_FALSE(other.CultArena());
+    std::int64_t cult = 0, ordinary = 0;
+    id = 0;
+    for (double t = 11.0; id < 10 && t < 200.0; t += 1.0) {
+        for (const SpawnRequest& r : other.DirectorTick(t, std::array<double, 3>{0, 0, 0})) {
+            CHECK(r.form.empty());
+            if (id >= 10) continue;
+            const std::string unit = "u" + std::to_string(id);
+            other.DirectorSpawned(r.ticket, unit);
+            KillEvent kill;
+            kill.now = t;
+            kill.by_player = true;
+            kill.enemy_id = unit;
+            ordinary += other.OnEnemyKilled(kill).supplies_awarded;
+            cult += pays[static_cast<std::size_t>(id++)];
+        }
+    }
+    REQUIRE(id == 10);
+    REQUIRE(ordinary > 0);
+    CHECK(static_cast<double>(cult) / static_cast<double>(ordinary) == Catch::Approx(1.5).margin(0.05));
+}
+
+TEST_CASE("Project Bingo: an arena whose part does not fit, or whose mod is gone, is the one it would have been", "[project-bingo]") {
+    Run with(true), without(false);
+    for (Run* r : {&with, &without}) r->h.rc.SetInstalledEnemyMods({"salvador"});
+    with.h.rc.SetBingoReady({});
+    std::map<std::string, int> tried, rich;
+    for (std::uint64_t seed = 1; seed <= 60; ++seed) {
+        for (const std::string_view part : {bingo::kCult, bingo::kSisters}) {
+            REQUIRE(with.Start(seed, "short"));
+            REQUIRE(without.Start(seed, "short"));
+            const std::optional<Place> at = Find(with.Layers(), part);
+            if (!at) continue;
+            ++tried[std::string(part)];
+            const RunMapNode& plain = without.Layers()[at->layer][at->node];
+            rich[std::string(part)] += !plain.guests.empty() || !plain.break_in.empty() || !plain.variants.empty() || !plain.plagas.empty();
+            for (Run* r : {&with, &without}) GoTo(r->h.rc, at->layer, at->node);
+            REQUIRE(with.h.rc.PlannedTaken() != nullptr);  // the stage loads both
+            CHECK(with.h.rc.PlannedTaken()->break_in == plain.break_in);
+            CHECK(without.h.rc.PlannedTaken() == nullptr);
+            const auto started = [&](Run& r) {
+                REQUIRE(r.h.rc.BeginArena(10.0).ok());
+                std::pair<std::string, std::string> out;  // what the arena was made with, what the log says of the mod
+                for (const Event& e : r.h.sink.events) {
+                    if (e.type != EventType::ArenaStarted) continue;
+                    out = {};
+                    for (const char* key : {"guests", "break_in"}) out.first += std::get<std::string>(*e.Find(key)) + ";";
+                    if (const FieldValue* v = e.Find("project_bingo")) out.second = std::get<std::string>(*v);
+                }
+                for (const MapEnemy& e : r.h.rc.director()->map().roster) out.first += " " + e.unit_class;
+                return out;
+            };
+            const RunMapNode was = plain;
+            const auto a = started(with), b = started(without);
+            CHECK(a.first == b.first);
+            CHECK(a.second == std::string(part) + "_not_ready");
+            CHECK(b.second.empty());
+            CHECK(NodeText(with.Layers()[at->layer][at->node]) == NodeText(was));
+            CHECK_FALSE(with.h.rc.CultArena());
+        }
+    }
+    for (const std::string_view part : {bingo::kCult, bingo::kSisters}) {
+        CHECK(tried[std::string(part)] > 3);
+        CHECK(rich[std::string(part)] > 1);
+    }
+    // Saved with the mod and gone on with without it: every arena of the run.
+    int marks = 0;
+    for (std::uint64_t seed = 1; seed <= 10; ++seed) {
+        REQUIRE(with.Start(seed, "short"));
+        REQUIRE(without.Start(seed, "short"));
+        for (const auto& layer : with.Layers()) marks += static_cast<int>(std::count_if(layer.begin(), layer.end(), [](const RunMapNode& n) { return !n.bingo.empty(); }));
+        REQUIRE(with.h.rc.SaveResumePoint("").ok());
+        test::Harness h(Shipped(), with.h.rc.profile());
+        h.rc.SetArenaPool(Pool(*Shipped()), 0);
+        h.rc.SetInstalledEnemyMods({"salvador"});
+        REQUIRE(h.rc.ResumeRun().ok());
+        const auto& layers = h.rc.state().run_map.layers;
+        for (std::size_t d = 0; d + 1 < layers.size(); ++d) {
+            for (std::size_t n = 0; n < layers[d].size(); ++n) CHECK(NodeText(layers[d][n]) == NodeText(without.Layers()[d][n]));
+        }
+    }
+    CHECK(marks > 3);
+}
+
+TEST_CASE("Project Bingo: the Bella Sisters come as two, halfway, once", "[project-bingo]") {
+    MapDef map;
+    map.id = "test";
+    map.stage = 4;
+    map.max_alive = 3;
+    map.min_player_distance = 0.0;
+    map.points = {{0, 0, 0}, {1000, 0, 0}, {0, 0, 1000}, {2000, 0, 2000}, {3000, 0, 0}};
+    map.roster = {MapEnemy{"uEm14", {}, {}, 1, 1.0}};
+    ArenaThreat threat;
+    threat.break_in = SistersBreakIn(Shipped()->economy().project_bingo, 1.0);
+    const auto play = [&](int budget, int refusals) {
+        Director d(map, budget, 1, 7, threat);
+        std::vector<std::pair<int, SpawnRequest>> sisters;  // how many were dead when she came
+        int dead = 0, id = 0;
+        double now = 0.0;
+        while (!d.complete() && now < 400.0) {
+            for (const SpawnRequest& r : d.Tick(now, std::array<double, 3>{0, 0, 0})) {
+                if (!r.form.empty()) {
+                    if (refusals > 0) {
+                        --refusals;
+                        d.SpawnFailed(r.ticket);
+                        continue;
+                    }
+                    sisters.emplace_back(dead, r);
+                }
+                const std::string unit = "u" + std::to_string(id++);
+                d.Spawned(r.ticket, unit);
+                if (d.Died(unit)) ++dead;
+            }
+            now += 0.25;
+        }
+        CHECK(d.complete());
+        CHECK(dead == budget);
+        return sisters;
+    };
+    const auto two = play(10, 0);
+    REQUIRE(two.size() == 2);
+    CHECK(two[0].first >= 5);
+    CHECK(two[0].second.form == bingo::kSisterA);
+    CHECK(two[1].second.form == bingo::kSisterB);
+    for (const auto& [dead, r] : two) {
+        CHECK(r.unit_class == "uEm22");
+        CHECK(r.hp == 4000);
+        CHECK(r.break_in);
+        CHECK(r.break_in_name == "Bella Sisters");
+    }
+    CHECK(two[0].second.pos != two[1].second.pos);
+    for (const auto& b : {threat.break_in->enemy, *threat.break_in->partner}) CHECK(b.special);  // big ones, for their points
+    // Refused spawns are asked for again; both still come.
+    CHECK(play(10, 3).size() == 2);
+    // The smallest arenas end all the same, with as many of them as there is room for.
+    for (const int budget : {1, 2, 3, 4}) CHECK(play(budget, 0).size() == static_cast<std::size_t>(budget < 2 ? 0 : budget < 4 ? 1 : 2));
+}
+
+TEST_CASE("Project Bingo: both Sisters come into a full house on a small budget", "[project-bingo]") {
+    // Ascension's Crowded and Higher threat on outskirts_patrol: 25 enemies, 12 of them at once, killed one by one.
+    MapDef map;
+    map.id = "test";
+    map.stage = 4;
+    map.max_alive = 12;
+    map.min_player_distance = 0.0;
+    for (int i = 0; i < 30; ++i) map.points.push_back({i * 1000.0, 0, 0});
+    map.roster = {MapEnemy{"uEm14", {}, {}, 1, 1.0}};
+    ArenaThreat threat;
+    threat.break_in = SistersBreakIn(Shipped()->economy().project_bingo, 1.0);
+    Director d(map, 25, 1, 7, threat);
+    std::vector<std::string> alive;
+    int sisters = 0, id = 0, dead = 0, most = 0;
+    for (double now = 0.0; !d.complete() && now < 600.0; now += 2.0) {
+        for (const SpawnRequest& r : d.Tick(now, std::array<double, 3>{0, 0, 0})) {
+            sisters += !r.form.empty();
+            // The Sisters last: the regular ones fall first.
+            const std::string unit = (r.form.empty() ? "a" : "z") + std::to_string(id++);
+            d.Spawned(r.ticket, unit);
+            alive.push_back(unit);
+        }
+        most = std::max(most, static_cast<int>(alive.size()));
+        if (alive.empty()) continue;
+        const auto next = std::min_element(alive.begin(), alive.end());
+        if (d.Died(*next)) ++dead;
+        alive.erase(next);
+    }
+    CHECK(most >= 12);
+    CHECK(sisters == 2);
+    CHECK(dead == 25);
+    CHECK(d.complete());
+}
+
+TEST_CASE("Project Bingo: El Gigante stands beside the short length's hard bosses, and counts as one", "[project-bingo]") {
+    const int key = Shipped()->economy().project_bingo.giant.key;
+    const auto last = [&](Run& run) {
+        std::vector<int> keys;
+        for (const RunMapNode& n : run.Layers().back()) keys.push_back(n.map_key);
+        return keys;
+    };
+    // Not before the easy boss falls, nor without the mod.
+    Run fresh(true, nullptr, {});
+    REQUIRE(fresh.Start(1, "short"));
+    CHECK(last(fresh) == std::vector<int>{103});
+    Run off(false, nullptr, {"short:easy"});
+    REQUIRE(off.Start(1, "short"));
+    CHECK(last(off) == std::vector<int>{103, 304, 108});
+    Run on(true, nullptr, {"short:easy"});
+    REQUIRE(on.Start(1, "short"));
+    REQUIRE(last(on) == std::vector<int>{103, 304, 108, key});
+    for (const RunMapNode& n : on.Layers()[2]) CHECK(n.next == std::vector<int>{0, 1, 2, 3});
+
+    // Beaten, he opens the long length as they do.
+    RunController& rc = on.h.rc;
+    GoTo(rc, 3, 3);
+    CHECK(rc.PlannedBingo() == bingo::kGiant);
+    REQUIRE(rc.BeginArena(10.0).ok());
+    const auto spawns = rc.DirectorTick(11.0, std::array<double, 3>{0, 0, 0});
+    REQUIRE(spawns.size() == 1);
+    CHECK(spawns[0].unit_class == "uEm45");
+    CHECK(spawns[0].form == bingo::kElGigante);
+    CHECK(spawns[0].boss);
+    CHECK(spawns[0].hp == 15000);
+    // The Village has hourglasses of its own, and in his arena theirs start a boss's mission, none that counts on a knife.
+    CHECK(rc.director()->hourglasses().empty());
+    CHECK(rc.OnBonusTime(11.5, {}) == -1.0);  // waits for him
+    rc.DirectorSpawned(spawns[0].ticket, "boss");
+    MissionContext card;
+    card.boss_here = true;
+    REQUIRE(rc.OnBonusTime(20.0, card) == 1.0);
+    const MissionDef* mission = Shipped()->missions().Find(rc.state().arenas.back().bonus.id);
+    REQUIRE(mission != nullptr);
+    CHECK(IsBossKind(mission->kind));
+    const auto& unreached = Shipped()->missions().bonus_time.no_melee_bosses;
+    CHECK(std::find(unreached.begin(), unreached.end(), "uEm45") != unreached.end());
+    KillEvent kill;
+    kill.now = 60.0;
+    kill.by_player = true;
+    kill.enemy_id = "boss";
+    REQUIRE(rc.OnEnemyKilled(kill).counted);
+    REQUIRE(rc.CompleteArena(61.0).ok());
+    CHECK(rc.profile().stats.bosses_beaten.count("short:hard") == 1);
+    CHECK(rc.profile().stats.bosses_beaten.count("boss:el_gigante") == 1);
+    CHECK(rc.profile().stats.bosses_beaten.count("boss:uEm45") == 0);
+}
+
+TEST_CASE("Project Bingo: El Gigante's files missing at the last moment, the map's heavyweight fights instead", "[project-bingo]") {
+    Run run(true, nullptr, {"short:easy"});
+    REQUIRE(run.Start(3, "short"));
+    RunController& rc = run.h.rc;
+    rc.SetBingoReady({});
+    GoTo(rc, 3, 3);
+    REQUIRE(rc.BeginArena(10.0).ok());
+    const auto spawns = rc.DirectorTick(11.0, std::array<double, 3>{0, 0, 0});
+    REQUIRE(spawns.size() == 1);
+    CHECK(spawns[0].unit_class == "uEm24");  // the Village's Giant Majini
+    CHECK(spawns[0].form.empty());
+    rc.DirectorSpawned(spawns[0].ticket, "boss");
+    KillEvent kill;
+    kill.now = 60.0;
+    kill.by_player = true;
+    kill.enemy_id = "boss";
+    REQUIRE(rc.OnEnemyKilled(kill).counted);
+    REQUIRE(rc.CompleteArena(61.0).ok());
+    CHECK(rc.profile().stats.bosses_beaten.count("short:hard") == 0);
+    CHECK(rc.profile().stats.bosses_beaten.count("boss:el_gigante") == 0);
+}
+
+TEST_CASE("Project Bingo: never in an online, a daily or a style run", "[project-bingo]") {
+    Run run(true);
+    run.h.rc.SetInstalledEnemyMods({"salvador"});
+    const auto clean = [&] {
+        for (const auto& layer : run.Layers()) {
+            for (const RunMapNode& n : layer) {
+                CHECK(n.bingo.empty());
+                CHECK_FALSE(Shipped()->economy().project_bingo.IsGiant(n.map_key));
+            }
+        }
+    };
+    RunControllerOptions online;
+    online.capabilities = Capabilities::All();
+    online.online = true;
+    Profile p;
+    p.stats.bosses_beaten = {"short:easy"};
+    RunController host(Shipped(), p, online);
+    host.SetArenaPool(Pool(*Shipped()), 0);
+    host.SetProjectBingo(kAllParts);
+    for (std::uint64_t seed = 1; seed <= 20; ++seed) {
+        (void)host.AbandonRun(0.0);
+        (void)host.EndRun();
+        const Status s = host.StartRun(run.who, seed, "", "short");
+        INFO(s.message);
+        REQUIRE(s.ok());
+        CHECK(host.PlannedBingo().empty());
+        for (const auto& layer : host.state().run_map.layers) {
+            for (const RunMapNode& n : layer) {
+                CHECK(n.bingo.empty());
+                CHECK_FALSE(Shipped()->economy().project_bingo.IsGiant(n.map_key));
+            }
+        }
+    }
+    for (std::uint64_t seed = 1; seed <= 10; ++seed) {
+        (void)run.h.rc.AbandonRun(0.0);
+        (void)run.h.rc.EndRun();
+        const Status s = run.h.rc.StartStyleRun(run.who, seed);
+        INFO(s.message);
+        REQUIRE(s.ok());
+        REQUIRE(run.h.rc.state().style);
+        clean();
+    }
+    for (const char* date : {"2026-12-15", "2026-12-16", "2026-12-17"}) {
+        (void)run.h.rc.AbandonRun(0.0);
+        (void)run.h.rc.EndRun();
+        const Status s = run.h.rc.StartDailyRun(date);
+        INFO(s.message);
+        REQUIRE(s.ok());
+        clean();
+    }
+}
+
+TEST_CASE("Project Bingo: a saved run keeps its marks, and gone on with without the mod El Gigante becomes another boss", "[project-bingo]") {
+    const auto& pb = Shipped()->economy().project_bingo;
+    RunState s;
+    s.active = true;
+    s.run_map.layers = {{RunMapNode{}}, {RunMapNode{}, RunMapNode{}}};
+    s.run_map.layers[1][0].bingo = bingo::kCult;
+    s.run_map.layers[1][1].bingo = bingo::kSisters;
+    s.run_map.layers[1][0].taken = {{"uEm20"}, "uEm24", {1, 4}, {"shield"}};
+    ArenaMetrics a;
+    a.cult = true;
+    s.arenas.push_back(a);
+    RunState back;
+    REQUIRE(ParseRunResume(SerializeRunResume(s), back).ok());
+    CHECK(back.run_map.layers[1][0].bingo == bingo::kCult);
+    CHECK(back.run_map.layers[1][1].bingo == bingo::kSisters);
+    const RunMapNode::Taken& taken = back.run_map.layers[1][0].taken;
+    CHECK(taken.guests == std::vector<std::string>{"uEm20"});
+    CHECK(taken.break_in == "uEm24");
+    CHECK(taken.plagas == std::vector<int>{1, 4});
+    CHECK(taken.variants == std::vector<std::string>{"shield"});
+    CHECK(back.arenas.back().cult);
+
+    Run run(true, nullptr, {"short:easy"});
+    REQUIRE(run.Start(1, "short"));
+    REQUIRE(run.h.rc.SaveResumePoint("").ok());
+    const Profile saved = run.h.rc.profile();
+    for (const bool mod : {true, false}) {
+        test::Harness h(Shipped(), saved);
+        h.rc.SetArenaPool(Pool(*Shipped()), 0);
+        h.rc.SetProjectBingo(mod ? kAllParts : StringSet{});
+        REQUIRE(h.rc.ResumeRun().ok());
+        const auto& bosses = h.rc.state().run_map.layers.back();
+        REQUIRE(bosses.size() == 4);
+        CHECK(pb.IsGiant(bosses[3].map_key) == mod);
+        if (!mod) CHECK(Shipped()->FindMapByStage(bosses[3].map_key)->boss);
+    }
+}
+
+TEST_CASE("Project Bingo: the loader refuses what would not work", "[project-bingo]") {
+    ContentSources src;
+    for (auto& [name, text] : std::map<std::string, std::string*>{{"perks", &src.perks}, {"weapons", &src.weapons}, {"characters", &src.characters},
+                                                                  {"routes", &src.routes}, {"economy", &src.economy}, {"loadouts", &src.loadouts},
+                                                                  {"maps", &src.maps}}) {
+        *text = test::ReadText(test::ConfigDir() / (name + ".json"));
+    }
+    const auto with = [&](const std::function<void(json&)>& edit) {
+        ContentSources s = src;
+        json eco = json::parse(s.economy);
+        edit(eco["project_bingo"]);
+        s.economy = eco.dump();
+        std::string all;
+        for (const std::string& e : Content::LoadFromStrings(s).errors) {
+            if (e.find("project_bingo") != std::string::npos) all += e + "\n";
+        }
+        return all;
+    };
+    CHECK(with([](json&) {}).empty());
+    CHECK(with([](json& p) { p["giant"]["key"] = 2; }).find("key") != std::string::npos);
+    CHECK(with([](json& p) { p["giant"]["map"] = 103; }).find("has a boss of its own") != std::string::npos);
+    CHECK(with([](json& p) { p["giant"]["length"] = "tiny"; }).find("no ladder length") != std::string::npos);
+    CHECK(with([](json& p) { p["giant"]["points"] = {{1, 2, 3}}; }).find("is no point of Village") != std::string::npos);
+    CHECK(with([](json& p) { p["cult"]["arms"] = {"scythe"}; }).find("no hex id") != std::string::npos);
+    CHECK(with([](json& p) { p["cult"]["from_arena"] = 1; }).find("from_arena") != std::string::npos);
+    CHECK(with([](json& p) { p["cult"]["friends"] = {"bob"}; }).find("'bob'") != std::string::npos);
+    CHECK(with([](json& p) { p["sisters"].erase("hp"); }).find("hp") != std::string::npos);
+    CHECK(with([](json& p) { p.erase("mod"); }).find("'mod'") != std::string::npos);
+}
+
+// ---- Whether they fit in the game's memory (adapters/re5/src/bingo_memory.h) ----
+
+namespace {
+
+using rmre5::bingomemory::Needs;
+using rmre5::bingomemory::Room;
+using rmre5::bingomemory::Verdict;
+
+// The archives' own numbers (V2 "Build 177"): the biggest file, the textures, what goes in the Resource heap.
+const Needs kZealots{79.6, 106.1, 31.1, 16.7, 2};
+const Needs kSisters{30.0, 84.5, 7.9, 1.6, 3};
+const Needs kGiant{40.8, 40.7, 19.2, 5.2, 1};
+
+// A run's stage on the user's test PC (2 GB): the fullest and the emptiest logged on 2026-12-14.
+constexpr Room kTight{2048, 484, 72, 210, 84.5, 171.5};
+constexpr Room kEasy{2048, 648, 162, 210, 114, 88};
+constexpr Room kPatched{4096, 2300, 1500, 360, 200, 171.5};
+
+}  // namespace
+
+TEST_CASE("Project Bingo: the Zealots ask for the 4GB Patch, the others for the room there is", "[project-bingo]") {
+    using rmre5::bingomemory::Judge;
+    using rmre5::bingomemory::Possible;
+    CHECK_FALSE(Possible(kZealots, 2048));
+    CHECK(Possible(kSisters, 2048));
+    CHECK(Possible(kGiant, 2048));
+    CHECK(Judge(kZealots, kEasy) == Verdict::NeedsPatch);
+    CHECK(Judge(kZealots, kPatched) == Verdict::Fits);
+    CHECK(Judge(kSisters, kTight) == Verdict::Fits);
+    CHECK(Judge(kGiant, kTight) == Verdict::Fits);
+    // Both in one session of a full 2 GB game: the heap's fullest moment has the Sisters in it by then.
+    Room after = kTight;
+    after.heapPeakMb += kSisters.heapMb;
+    CHECK(Judge(kGiant, after) == Verdict::NoRoom);
+    // No piece big enough for the file, too little left for Direct3D, a heap without one block for the biggest sound.
+    Room r = kPatched;
+    r.largestFreeMb = 80;
+    CHECK(Judge(kZealots, r) == Verdict::NoRoom);
+    r = kPatched;
+    r.freeMb = 380;
+    CHECK(Judge(kZealots, r) == Verdict::NoRoom);
+    r = kPatched;
+    r.heapLargestMb = 17;
+    CHECK(Judge(kZealots, r) == Verdict::NoRoom);
+    // The 4GB Patch with a heap that stayed 210 MB (another program changed the start-up).
+    r = kPatched;
+    r.heapMb = 210;
+    CHECK(Judge(kZealots, r) == Verdict::NoRoom);
+}
+
+TEST_CASE("Project Bingo: an archive's header says what it takes", "[project-bingo]") {
+    std::vector<std::uint8_t> arc(8 + 80 * 2, 0);
+    std::memcpy(arc.data(), "ARC\0\x07\0\x02\0", 8);
+    const auto entry = [&](std::size_t i, std::uint32_t type, std::uint32_t size) {
+        std::memcpy(arc.data() + 8 + i * 80 + 64, &type, 4);
+        std::memcpy(arc.data() + 8 + i * 80 + 72, &size, 4);
+    };
+    entry(0, rmre5::bingomemory::kTextureType, (8u << 20) | 0x40000000u);  // the size's top bits are flags
+    entry(1, 0x7E33A16C, 3u << 20);
+    Needs n;
+    REQUIRE(rmre5::bingomemory::Add(n, arc.data(), arc.size(), 5u << 20));
+    CHECK(n.archives == 1);
+    CHECK(n.texturesMb == Catch::Approx(8));
+    CHECK(n.heapMb == Catch::Approx(3));
+    CHECK(n.biggestInHeapMb == Catch::Approx(3));
+    CHECK(n.biggestFileMb == Catch::Approx(5));
+    CHECK_FALSE(rmre5::bingomemory::Add(n, arc.data(), 80, 80));  // cut short
+    arc[0] = 'P';
+    CHECK_FALSE(rmre5::bingomemory::Add(n, arc.data(), arc.size(), arc.size()));
+}
+
+// ---- El Gigante's Cuts (adapters/re5/src/bingo_cuts.h): "quarter", three at most ----
+
+namespace {
+
+namespace cuts = rmre5::bingocuts;
+
+// He, his parasite and the mod's own rule for a press: 100 of its health, 2,000 in a climb at most.
+struct Fight {
+    cuts::Climbs c;
+    int hp = 15000;
+    int parasite = 2000;  // the mod's own
+    int was = 2000;
+    bool died = false;
+    cuts::Step Tick(bool onBack) {
+        const cuts::Step s = cuts::Tick(c, onBack, hp, parasite, was);
+        hp -= s.damage;
+        if (s.finish) {
+            died = true;
+            parasite = 0;
+        } else if (s.parasite >= 0) {
+            parasite = s.parasite;
+        }
+        was = parasite;
+        return s;
+    }
+    // A climb of `presses`; true when the parasite emptied under the knife (the mod's own death).
+    bool Climb(int presses) {
+        (void)Tick(true);
+        for (int i = 0; i < std::min(presses, 20); ++i) {
+            parasite = std::max(0, parasite - 100);
+            if (parasite == 0) return died = true;
+            (void)Tick(true);
+        }
+        (void)Tick(false);
+        return false;
+    }
+};
+
+}  // namespace
+
+TEST_CASE("Project Bingo: a Cut takes a quarter of El Gigante, three times, and the last one ends him", "[project-bingo]") {
+    Fight f;
+    f.c.rules = {15000, 0.25, 3};
+    (void)f.Tick(false);
+    CHECK(f.hp == 15000);
+    CHECK(f.parasite == cuts::kParasite);
+    CHECK_FALSE(f.Climb(20));  // every press: the mod alone would have killed him here
+    CHECK(f.hp == 11250);
+    CHECK(f.c.done == 1);
+    CHECK_FALSE(f.Climb(4));   // thrown off early: a Cut is a whole one
+    CHECK(f.hp == 7500);
+    CHECK(f.c.done == 2);
+    CHECK_FALSE(f.Climb(0));   // a climb without a press is no Cut
+    CHECK(f.hp == 7500);
+    CHECK(f.c.MayClimb());
+    SECTION("the third leaves a quarter, and nobody climbs again") {
+        CHECK_FALSE(f.Climb(20));
+        CHECK(f.hp == 3750);
+        CHECK_FALSE(f.c.MayClimb());
+    }
+    SECTION("shots brought him under a quarter: the third ends him") {
+        f.hp = 3000;
+        CHECK(f.Climb(20));
+    }
+    SECTION("under a quarter but thrown off before the end: he keeps what is left") {
+        f.hp = 3000;
+        CHECK_FALSE(f.Climb(5));
+        CHECK(f.hp == 3000 - 5 * f.c.PerPress());
+        CHECK(f.c.done == 3);
+    }
+}
+
+TEST_CASE("Project Bingo: shots at El Gigante's open back are his own health, and a rocket does not end him", "[project-bingo]") {
+    Fight f;
+    f.c.rules = {15000, 0.25, 3};
+    (void)f.Tick(false);
+    f.parasite -= 600;
+    (void)f.Tick(false);
+    CHECK(f.hp == 14400);
+    CHECK(f.parasite == cuts::kParasite);
+    f.parasite -= 10000;  // a rocket: more than the mod's parasite ever had
+    (void)f.Tick(false);
+    CHECK(f.hp == 4400);
+    CHECK_FALSE(f.died);
+    f.parasite -= 5000;
+    (void)f.Tick(false);
+    CHECK(f.died);
+    CHECK(f.c.done == 0);
+}

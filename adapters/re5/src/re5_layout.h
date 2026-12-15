@@ -866,6 +866,9 @@ constexpr std::uintptr_t kFnInventorySlotClear = 0x00C4C4E0;
 constexpr std::uintptr_t kFnEnemyCreate = 0x007AF550;
 constexpr std::uintptr_t kFnEnemySetSpawn = 0x007AF5F0;
 constexpr std::uintptr_t kFnClassLookup = 0x006D05F0;
+// The set spawn's own call of it (E8, cdecl (name, base), the set's placement record in EDI): Project Bingo's re4_enemies.dll
+// sends it to its own lookup, which knows "uEm10a", "uEm22a", "uEm22b" and "uEm45a" too (bingo_units.cpp calls what it finds here).
+constexpr std::uintptr_t kCallSpawnClassLookup = 0x007AF666;
 constexpr std::uintptr_t kDtiLookupUnitBase = 0x011AF714;  // base passed by the set spawn for unit classes
 constexpr std::uintptr_t kDtiSetInfoPawn = 0x0120BEA0;     // cSetInfoPawn DTI (descriptor base)
 constexpr std::uintptr_t kFnLinkUnits = 0x0072CD00;        // this = [[kLinkUnitRoot] + kLinkUnitManager], unit

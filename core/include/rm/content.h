@@ -151,8 +151,13 @@ public:
         for (const MapDef& m : maps_) {
             if (m.stage == stage) return &m;
         }
+        for (const MapDef& m : hidden_maps_) {
+            if (m.stage == stage) return &m;
+        }
         return nullptr;
     }
+    /// Arenas only a run's plan names (El Gigante's, EconomyConfig::ProjectBingo::Giant): found by FindMapByStage, never in maps().
+    [[nodiscard]] const std::vector<MapDef>& hidden_maps() const { return hidden_maps_; }
 
     [[nodiscard]] const MapDef* FindMap(std::string_view id) const {
         for (const MapDef& m : maps_) {
@@ -186,6 +191,7 @@ private:
     EconomyConfig economy_;
     LoadoutConfig loadouts_;
     std::vector<MapDef> maps_;
+    std::vector<MapDef> hidden_maps_;
     StopsConfig stops_;
     MissionsConfig missions_;
     SkillsConfig skills_;

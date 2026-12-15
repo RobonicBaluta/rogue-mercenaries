@@ -152,6 +152,14 @@ OTHER RE5 MODS (THE PLUGINS FOLDER)
       runs, or what is missing and the one thing to do. Installed already the way its
       own page says? That works too (its dinput8.dll is a plugin loader: it loads Rogue
       Mercenaries from plugins, so keep RogueMercenaries.dll there).
+    - Project Bingo (RE4 Enemies) by Cixon64, Toukii and iZacky (Nexus mod 1326): put its
+      download, as it comes, into RogueMercenaries\mods\Enemies\Project Bingo. Nothing
+      else: the MT Framework Extender its page asks for is not needed, Rogue Mercenaries
+      starts the mod itself. The first start unpacks it; from the next one it runs, and
+      MOD SETTINGS says PROJECT BINGO RUNNING, or the one thing to do. The Zealots need
+      the 4GB Patch (below) on re5dx9.exe. If the Extender's dinput8.dll took the place of
+      this mod's in the game folder (no ROGUE in the menu), copy this package's
+      dinput8.dll there again.
     - Another mod's dinput8.dll that loads other mods (the QoL fix, a plugin loader, an ASI
       loader): keep it in the game folder if you like and copy everything but this
       package's dinput8.dll; it loads Rogue Mercenaries from plugins (RogueMercenaries.dll,

@@ -20,6 +20,7 @@
 #include "rm/events.h"
 #include "rm/map_edits.h"
 #include "rm/new_enemies.h"
+#include "rm/project_bingo.h"
 #include "rm/profile.h"
 #include "rm/rng.h"
 #include "rm/rosters.h"
@@ -482,6 +483,27 @@ public:
     /// start (rm::PlanEnemyMods).
     void SetInstalledEnemyMods(StringSet ids) { installed_enemy_mods_ = std::move(ids); }
     [[nodiscard]] const StringSet& installed_enemy_mods() const { return installed_enemy_mods_; }
+    /// Project Bingo runs beside us (the adapter found it, loaded it and it answers), with the parts of it this game has the
+    /// memory for (bingo::kCult asks for the 4GB Patch): offline runs that are no daily and no style run plan those from their
+    /// start (EconomyConfig::ProjectBingo). Empty: every run is what it was.
+    void SetProjectBingo(StringSet parts) { bingo_parts_ = std::move(parts); }
+    /// Its first tests (adapter.json "test_project_bingo"): the cult in arena 2, the Sisters in arena 3, El Gigante offered at
+    /// his length's end whatever was beaten.
+    void SetProjectBingoTest(bool on) { bingo_test_ = on; }
+    /// What of it the arena about to begin can make (bingo::kCult, kSisters, kGiant): the adapter's, once their files are in
+    /// memory. A planned part that is not ready leaves its arena an ordinary one (El Gigante's: the map's champion instead).
+    void SetBingoReady(StringSet parts) { bingo_ready_ = std::move(parts); }
+    /// Whether this run (or with none active, an offline one) may have them.
+    [[nodiscard]] bool BingoRuns() const;
+    /// ... and this part of it.
+    [[nodiscard]] bool BingoHas(std::string_view part) const;
+    /// What the planned arena wants of it: bingo::kCult, kSisters, kGiant (his own arena, whatever runs), or empty.
+    [[nodiscard]] std::string PlannedBingo() const;
+    /// What the planned arena has if that cannot come (RunMapNode::taken): its classes load with the stage until the part is
+    /// known to fit. Null: no mark.
+    [[nodiscard]] const RunMapNode::Taken* PlannedTaken() const;
+    /// The arena running (or last run) is Los Iluminados'.
+    [[nodiscard]] bool CultArena() const { return run_.active && !run_.arenas.empty() && run_.arenas.back().cult; }
     /// Lists and lets runs start with tester_only characters (an install's "test_character"); off,
     /// they are neither listed by Characters() nor playable.
     void SetTesterCharacters(bool on) { tester_characters_ = on; }
@@ -1504,6 +1526,17 @@ private:
     StringSet installed_mod_skins_;
     StringSet installed_mod_weapons_;  // SetInstalledModWeapons
     StringSet installed_enemy_mods_;   // SetInstalledEnemyMods
+    StringSet bingo_parts_;            // SetProjectBingo
+    bool bingo_test_ = false;          // SetProjectBingoTest
+    StringSet bingo_ready_;            // SetBingoReady
+    /// The arena about to begin was marked for a part that is not ready: it is the ordinary one again. The part, or empty.
+    std::string GiveBackUnready();
+    /// Marks the run map for Project Bingo (rm::PlanProjectBingo), after everything else of it is planned.
+    void PlanBingo(std::uint64_t seed);
+    /// How many bosses a layer of `plan` may hold: the map's width, or every choice of one with El Gigante among them.
+    [[nodiscard]] int BossWidth(const RunMapPlan& plan) const;
+    /// A run saved with the mod and gone on with without it: El Gigante's nodes ahead become another boss of their length.
+    void ReplaceGiant(RunState& run) const;
     /// Plans the new enemies of the run map's layers (rm/new_enemies.h): its band's heavyweights before the break-ins
     /// (`heavy`), its mods, plagas and variants after them. Offline runs only.
     void PlanNewEnemiesBefore(std::uint64_t seed);

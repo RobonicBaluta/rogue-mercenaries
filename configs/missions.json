@@ -28,7 +28,7 @@
     "boss_per_arena": 1,
     "sign_meters": 15,
     "boss_taunt_meters": 10,
-    "no_melee_bosses": ["uEm41", "uEm42", "uEm43", "uEm44"],
+    "no_melee_bosses": ["uEm41", "uEm42", "uEm43", "uEm44", "uEm45"],
     "pickup_seconds": 30,
     "stage_cap": 45,
     "miss_seconds": 5,

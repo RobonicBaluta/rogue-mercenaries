@@ -95,6 +95,7 @@ using CommandFn = LPSTR(WINAPI*)();
 TimeFn g_origTime = nullptr;
 CommandFn g_origCommand = nullptr;
 std::atomic<std::uint32_t> g_peak{0};
+std::atomic<std::uint32_t> g_sessionPeak{0};  // never taken back (Read)
 std::atomic<bool> g_watching{false};
 
 // Faults met by the check (fault_guard.h), caught and counted for the start line instead of ending the game. MrPatriot's 0.3.9
@@ -435,6 +436,7 @@ DWORD WINAPI PeakWatch(LPVOID) {
         std::uint32_t peak = g_peak.load();
         while (used > peak && !g_peak.compare_exchange_weak(peak, used)) {
         }
+        if (used > g_sessionPeak.load()) g_sessionPeak.store(used);  // this thread alone writes it
     }
 }
 
@@ -622,6 +624,19 @@ std::uint64_t LargestFree() {
     if (!heap) return 0;
     const Usage u = ReadUsage(heap, true);
     return u.read && u.free.complete ? u.free.largest : 0;
+}
+
+Numbers Read() {
+    Numbers n;
+    if (g_state.load() == kNotThisBuild || !LayoutKnown()) return n;
+    const auto heap = ReadOr<std::uint32_t>(kResourceHeap, 0);
+    if (!heap) return n;
+    const Usage u = ReadUsage(heap, true);
+    if (!u.read || !u.free.complete) return n;
+    n.sizeMb = Mb(u.size);
+    n.largestFreeMb = Mb(static_cast<std::uint32_t>(u.free.largest));
+    n.sessionPeakMb = std::max(Mb(g_sessionPeak.load()), Mb(u.used));
+    return n;
 }
 
 double TakePeakMb() { return Mb(g_peak.exchange(0)); }

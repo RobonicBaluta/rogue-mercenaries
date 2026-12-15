@@ -731,6 +731,7 @@ TEST_CASE("the shipped cards' times and the boss's four", "[hourglass]") {
     for (const MapDef& m : shipped.content->maps()) {
         if (m.boss) bosses.insert(m.boss->unit_class);
     }
+    bosses.insert(shipped.content->economy().project_bingo.giant.unit_class);  // another mod's, on a map of his own
     for (const std::string& b : c.bonus_time.no_melee_bosses) CHECK(bosses.count(b) == 1);
     // A card whose time can't hold its seconds is refused.
     json bad = Untouched();

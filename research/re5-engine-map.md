@@ -176,6 +176,24 @@ Hook design: `OnHit` records HP before/after and the attacker in a thread-local 
 
 On The Mines the player was caught by a large insect's grab twice; with dev invulnerability the grab never resolved and the match stayed in a state where the countdown hook (state 0 only) could not end it. Without invulnerability the same stage stopped refilling after the opening wave and showed no results screen within 45 s (cause not seen). Surveys therefore run one game launch per stage.
 
+## Project Bingo, another mod's enemies (verified-static, 2026-12-15)
+
+`re4_enemies.dll` of Project Bingo (RE4 Enemies), Nexus 1326, V2 "Build 177" (PE timestamp `0x6B2021A0`, image size `0x163000`), read
+statically; never run by us yet. Offsets with a `+` are in its module.
+
+| Fact | Value |
+|---|---|
+| What it needs | KERNEL32, msvcrt, USER32 only: any loader starts it (the MT Framework Extender its page names, or `bingo_plugin.cpp`). Its thread waits for the game's code to be unpacked, then patches |
+| Its paths | All from `GetModuleFileNameW(NULL)` (its import): `<game>\mods\re4 enemies\...` archives, ini files, `plugins\debug` logs. Answered with another folder, it reads everything there |
+| Its class lookup | The call at `0x007AF666` (in the set spawn, to the lookup by name) goes to its own (cdecl name, base class; the placement record in EDI, 0 allowed): `uEm10a` Zealot, `uEm22a`/`uEm22b` Bella Sisters, `uEm45a` Giant; every other name goes on to the game's. The first ask of each reads its archives |
+| Exports | `Re4SetSpawnProfile(int)` (which robes a Zealot made next wears: 6 black, 8 wine red; returns the one before), `Re4ActorProfile(unit)` (2, 3 the Sisters, 6 and 8..15 Zealots, 0x10 the Giant, 0 none of its) |
+| Arms | Majini weapon ids of its own: `0x52453501` scythe, `0x52453502` flail; `0x70100` bare hands |
+| Its archives | Stay for the session: a slot of `0x5D0` bytes a profile from `+0x1283A8`, its "failed" flag beside it (a failed read is never tried again) |
+| What they take | Read whole into one block, then unpacked. Zealots: 83.5 MB file, 105 MB textures, 31 MB in the Resource heap (one of 16.7). Sisters: 31.4 MB the biggest of three, 84.5 and 7.9. Giant: 42.8 MB, 40.7 and 19.2 (one of 5.2). A 2 GB game had 484..715 MB free, largest piece 72..162, its Resource heap (210 MB) at 171.5 at its fullest (logs of 2026-12-14) |
+| The Giant | uEm45's class copied (vtable `+0x127B80`): health `+0x1364`, action `+0x10E0`, the parasite on his back at unit `+0x1F74` (its own health at the usual offset, owner `+0x18`, index `+0x1F58` == 4, counter `+0x1F50`, flags `+0x1BB4` bit 3 = dying). The mod gives the parasite 2,000; a press of the Cut takes 100, a climb 20 presses at most, and at 0 he dies |
+| His climb | `+0x12D90` cdecl (player, seat, giant): may he be climbed now (0 no); the climb under way at `+0x121A1C` (a record whose first word is the giant) |
+| A melee blow at his back | The parasites' vtable (`+0x120620`) slot `+0x20C` is the mod's `+0x5390` once the first is bound: it kills the parasite at once |
+
 ## Game state / Mercenaries
 
 | Fact | Value | Status |

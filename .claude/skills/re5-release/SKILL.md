@@ -33,6 +33,10 @@ the reports and the board's package, and takes the lists from `dist/` as they ar
    To test with the version noted (`work ID note "In <version>" --version <version>`). Guides in `desk/guides/` whose
    commands changed.
 4. Build and test (`re5-build-test`), commit on main (no feature branches; push only when asked).
+5. Look at Project Bingo's page (https://www.nexusmods.com/residentevil5goldedition/mods/1326, the user's pick "watch",
+   2026-12-15): a version newer than V2 "Build 177" gets a desk card to check it first. Its Zealots and Sisters work as
+   long as its class lookup is where we know it; its Giant waits for us (`bingo_units.cpp` kKnownStamp, MOD SETTINGS says
+   RUNNING, NO EL GIGANTE), and a new enemy of its joins only once added and tested.
 
 ## Package
 

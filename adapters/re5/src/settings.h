@@ -151,6 +151,8 @@ struct Settings {
     // The tester (characters.json tester_only: a Gatling and a rocket launcher that never run out, for
     // trying bosses and maps): listed only with adapter.json "test_character": true.
     bool testCharacter = false;
+    // Project Bingo's first tests ("test_project_bingo"): the Zealots in arena 2, the Bella Sisters in 3, El Gigante at 4.
+    bool testProjectBingo = false;
     // The info panel (the user, 2026-11-22: "a small top right panel with cool information with slick
     // icons and stuff from data that we don't see in the organic hud"): adapter.json "info_panel".
     bool infoPanel = true;

@@ -119,6 +119,7 @@ Director::Director(const MapDef& map, int budget, int tier, std::uint64_t seed, 
         // whole budget. The map's roster is kept for a boss put in its place (ReplaceBoss).
         own_roster_ = std::move(map_.roster);
         map_.roster = {BossEntry(map_.boss->unit_class, own_roster_)};
+        map_.roster.front().form = map_.boss->form;
         budget_ = 1;
         threat_.level = 0;
     }
@@ -528,7 +529,46 @@ std::vector<SpawnRequest> Director::Tick(double now, const std::vector<PlayerSpo
             }
         }
     }
-    while (!boss_waiting_ && requested_ < budget_ && alive() + pending() < cap && now >= next_spawn_time_) {
+    // The one coming with it (BreakIn::partner, the Bella Sisters): right after it, at a point of its own.
+    if (break_in_done_ && !partner_done_ && threat_.break_in && threat_.break_in->partner && !map_.boss) {
+        const ArenaThreat::BreakIn& b = *threat_.break_in;
+        const MapEnemy& with = *b.partner;
+        if (unavailable_.count(with.unit_class) != 0 || requested_ >= budget_) {
+            partner_done_ = true;
+        } else if (now >= partner_retry_at_) {
+            const std::size_t who = PickSeat(players);
+            const int point = PickPointFor(players, who, prefer, true);
+            if (point >= 0) {
+                SpawnRequest r;
+                r.ticket = next_ticket_++;
+                r.unit_class = with.unit_class;
+                r.seat = who < players.size() ? players[who].seat : -1;
+                FillVariant(with, r);
+                r.pos = map_.points[static_cast<std::size_t>(point)];
+                r.hp = b.hp;
+                r.break_in = true;
+                r.break_in_name = b.name;
+                pending_.emplace_back(r.ticket, point);
+                ticket_enemy_[r.ticket] = &with;
+                ++class_requested_[with.unit_class];
+                if (r.seat >= 0) ticket_seat_[r.ticket] = r.seat;
+                last_seat_ = r.seat;
+                last_point_ = point;
+                ++requested_;
+                partner_done_ = true;
+                partner_ticket_ = r.ticket;
+                out.push_back(std::move(r));
+            }
+        }
+    }
+    // Places kept for a pair still to come (BreakIn::partner): a small budget with a full house would leave one of them out.
+    // Never so many that the share of the dead they wait for could not be reached.
+    int kept = 0;
+    if (threat_.break_in && threat_.break_in->partner && !map_.boss) {
+        kept = (break_in_done_ ? 0 : 1) + (partner_done_ ? 0 : 1);
+        if (!break_in_done_) kept = std::clamp(budget_ - static_cast<int>(std::ceil(threat_.break_in->at * budget_)), 0, kept);
+    }
+    while (!boss_waiting_ && requested_ + kept < budget_ && alive() + pending() < cap && now >= next_spawn_time_) {
         const MapEnemy* enemy = PickSpecial();
         if (enemy == nullptr) enemy = PickEnemy();
         // The player it comes for; a boss with a story spot appears there, any other unit at a map point.
@@ -607,6 +647,8 @@ std::vector<SpawnRequest> Director::Tick(double now, const std::vector<PlayerSpo
         r.ticket = next_ticket_++;
         r.unit_class = enemy.unit_class;
         r.add = true;
+        r.form = enemy.form;
+        r.hp_mult = enemy.hp_mult;
         r.seat = who < players.size() ? players[who].seat : -1;
         if (r.seat >= 0) ticket_seat_[r.ticket] = r.seat;
         last_seat_ = r.seat;
@@ -660,6 +702,7 @@ bool Director::ReplaceBoss(MapBoss boss) {
     boss.trigger_wait = 0.0;
     boss.phases.clear();
     map_.roster = {BossEntry(boss.unit_class, own_roster_)};
+    map_.roster.front().form = boss.form;
     map_.boss = std::move(boss);
     boss_waiting_ = false;
     next_spawn_time_ = std::max(next_spawn_time_, last_now_ + kSpawnInterval);
@@ -782,6 +825,11 @@ void Director::SpawnFailed(std::uint64_t ticket) {
         break_in_ticket_ = 0;
         if (++break_in_tries_ < 3) break_in_done_ = false;
     }
+    if (ticket == partner_ticket_ && partner_ticket_ != 0) {
+        partner_ticket_ = 0;
+        partner_retry_at_ = last_now_ + kSpawnInterval;
+        if (++partner_tries_ < 3) partner_done_ = false;
+    }
     if (ticket == guard_ticket_ && guard_ticket_ != 0) {
         guard_ticket_ = 0;
         elite_tickets_.erase(ticket);
@@ -818,6 +866,8 @@ bool Director::RetireMissing(const std::string& unit_id) {
 }
 
 void Director::FillVariant(const MapEnemy& enemy, SpawnRequest& r) {
+    r.form = enemy.form;
+    r.hp_mult = enemy.hp_mult;
     // The weapon and profile: only variants within the arena's threat (all of them when none fits).
     if (!enemy.arms.empty()) {
         std::vector<std::int64_t> arms;

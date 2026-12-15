@@ -593,6 +593,13 @@ inline std::vector<nativemenu::Item> CreditsItems(const rm::Content& content, co
         help += mod.weapon ? "Guns: " + Join(mod.guns) + "." : Join(parts) + ".";
         add(mod.name, mod.weapon ? "WEAPON MOD" : "COSTUME MOD", plain(help), mod.url, mod.weapon ? "handgun" : "person");
     }
+    // The enemies of the player's own download of Project Bingo (economy.json project_bingo).
+    if (const auto& bingo = content.economy().project_bingo; bingo.enabled && !bingo.mod_name.empty()) {
+        add(bingo.mod_name, "ENEMY MOD",
+            plain("by " + Join(bingo.credits.empty() ? std::vector<std::string>{bingo.author} : bingo.credits) + "\n" + bingo.cult.name + ", the " +
+                  bingo.sisters.name + " and " + bingo.giant.name + "."),
+            bingo.url, "skull");
+    }
     for (const CreditLine& l : file.thanks) {
         add(l.what.empty() ? l.name : l.what, Caps(l.kind), l.what.empty() || l.name.empty() ? std::string() : "by " + plain(l.name), l.url,
             "star");

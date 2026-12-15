@@ -404,6 +404,7 @@ RunSnapshot RunController::Snapshot(double now) const {
             v.guests = node.guests;
             v.guests_from = GuestHomes(c, node.guests);
             v.stop = node.stop;
+            if (node.bingo == bingo::kCult && BingoHas(bingo::kCult)) v.cult_name = c.economy().project_bingo.cult.name;
             v.current = static_cast<int>(l) == run_.map_layer && static_cast<int>(n) == run_.map_node;
             if (v.current) s.arena_name = v.arena_name;
             views.push_back(std::move(v));
@@ -436,6 +437,10 @@ RunSnapshot RunController::Snapshot(double now) const {
         const std::size_t stopLayer = static_cast<std::size_t>(run_.map_layer) + 1;
         const bool stopNode = rc.node >= 0 && stopLayer < layers.size() && static_cast<std::size_t>(rc.node) < layers[stopLayer].size() &&
                               layers[stopLayer][static_cast<std::size_t>(rc.node)].stop;
+        // Los Iluminados' arena (EconomyConfig::ProjectBingo::Cult): named, with its pay.
+        const bool cultNode = BingoHas(bingo::kCult) && rc.node >= 0 && stopLayer < layers.size() &&
+                              static_cast<std::size_t>(rc.node) < layers[stopLayer].size() &&
+                              layers[stopLayer][static_cast<std::size_t>(rc.node)].bingo == bingo::kCult;
         if (stopNode) {
             v.title = "?";
             v.boss = false;
@@ -453,6 +458,9 @@ RunSnapshot RunController::Snapshot(double now) const {
                 // Offline a route champion's rewards are route_reward_mult times (online they stand where a boss would).
                 const double mult = r->reward_mult * (bosses_ && !champions_ ? c.economy().champions.route_reward_mult : 1.0);
                 std::snprintf(buf, sizeof(buf), "Champion fight, the %s, rewards x%.2f", champion.c_str(), mult);
+            } else if (cultNode) {
+                const auto& cult = c.economy().project_bingo.cult;
+                std::snprintf(buf, sizeof(buf), "%s, %d Zealots, rewards x%.2f", cult.name.c_str(), r->enemy_budget, r->reward_mult * cult.reward_mult);
             } else if (run_.style) {
                 // A style stage: enemies until its time is up, and no credits.
                 std::snprintf(buf, sizeof(buf), "%s, %s, rewards x%.2f",
@@ -465,7 +473,7 @@ RunSnapshot RunController::Snapshot(double now) const {
             }
             v.detail = buf;
             // The credits, unless a curse or a champion's name takes their room (the help box holds 56); a style run has none.
-            if (rc.curse_perk_id.empty() && champion.empty() && !run_.style) {
+            if (rc.curse_perk_id.empty() && champion.empty() && !cultNode && !run_.style) {
                 std::snprintf(buf, sizeof(buf), ", credits x%.2f", r->credit_mult);
                 v.detail += buf;
             }

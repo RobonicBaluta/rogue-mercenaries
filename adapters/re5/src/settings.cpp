@@ -204,6 +204,7 @@ Settings LoadAdapterSettings(const Paths& paths, std::string* error) {
         settings.onlineBossProbe = json.value("online_boss_probe", settings.onlineBossProbe);
         settings.onlineLobbyCheck = json.value("online_lobby_check", settings.onlineLobbyCheck);
         settings.testCharacter = json.value("test_character", settings.testCharacter);
+        settings.testProjectBingo = json.value("test_project_bingo", settings.testProjectBingo);
         settings.infoPanel = json.value("info_panel", settings.infoPanel);
         settings.scopeKey = json.value("scope_key_scancode", settings.scopeKey);
         settings.effectGallery = json.value("effect_gallery", settings.effectGallery);

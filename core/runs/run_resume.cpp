@@ -111,6 +111,7 @@ json MetricsToJson(const ArenaMetrics& a) {
             {"supplies_awarded", a.supplies_awarded},
             {"credits_accrued", a.credits_accrued},
             {"cheat_death_used", a.cheat_death_used},
+            {"cult", a.cult},
             {"completed", a.completed}};
 }
 
@@ -134,6 +135,7 @@ ArenaMetrics MetricsFromJson(const json& j) {
     a.supplies_awarded = Get(j, "supplies_awarded", std::int64_t{0});
     a.credits_accrued = Get(j, "credits_accrued", std::int64_t{0});
     a.cheat_death_used = Get(j, "cheat_death_used", 0);
+    a.cult = Get(j, "cult", false);
     a.completed = Get(j, "completed", false);
     return a;
 }
@@ -648,7 +650,11 @@ std::string SerializeRunResume(const RunState& run) {
         for (const RunMapNode& n : layer) {
             nodes.push_back({{"map_key", n.map_key}, {"route_id", n.route_id}, {"next", n.next}, {"guests", n.guests}, {"champion", n.champion},
                              {"break_in", n.break_in}, {"stop", n.stop}, {"plagas", n.plagas}, {"variants", n.variants},
-                             {"mod_enemy", n.mod_enemy}});
+                             {"mod_enemy", n.mod_enemy}, {"bingo", n.bingo}});
+            if (!n.bingo.empty()) {
+                nodes.back()["taken"] = {{"guests", n.taken.guests}, {"break_in", n.taken.break_in}, {"plagas", n.taken.plagas},
+                                         {"variants", n.taken.variants}};
+            }
         }
         layers.push_back(std::move(nodes));
     }
@@ -768,6 +774,13 @@ Status ParseRunResume(std::string_view text, RunState& out) {
                 node.plagas = Get(n, "plagas", std::vector<int>{});
                 node.variants = Get(n, "variants", std::vector<std::string>{});
                 node.mod_enemy = Get(n, "mod_enemy", std::string());
+                node.bingo = Get(n, "bingo", std::string());
+                if (const json taken = Get(n, "taken", json::object()); !node.bingo.empty() && taken.is_object()) {
+                    node.taken.guests = Get(taken, "guests", std::vector<std::string>{});
+                    node.taken.break_in = Get(taken, "break_in", std::string());
+                    node.taken.plagas = Get(taken, "plagas", std::vector<int>{});
+                    node.taken.variants = Get(taken, "variants", std::vector<std::string>{});
+                }
                 nodes.push_back(std::move(node));
             }
             r.run_map.layers.push_back(std::move(nodes));

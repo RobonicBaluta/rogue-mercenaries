@@ -112,11 +112,12 @@ RunMap GenerateRunMap(const Content& content, Rng& rng, const std::vector<int>& 
         if (Playable(r) && !tiers.empty() && r.difficulty_tier == tiers.back()) hardest.push_back(&r);
     }
     auto hardestRoute = [&]() { return hardest.empty() ? eco.run.starting_route : hardest[rng.Index(hardest.size())]->id; };
-    // A layer of the given boss arenas (at most `width`); every node before leads to all of them.
+    // A layer of the given boss arenas (at most `width`, or the plan's boss_width); every node before leads to all of them.
+    const std::size_t bossWidth = static_cast<std::size_t>(plan.boss_width > 0 ? plan.boss_width : width);
     auto pushBossLayer = [&](const std::vector<int>& keys) {
         std::vector<RunMapNode> layer;
         for (const int key : keys) {
-            if (layer.size() >= static_cast<std::size_t>(width)) break;
+            if (layer.size() >= bossWidth) break;
             RunMapNode node;
             node.map_key = key;
             node.route_id = hardestRoute();

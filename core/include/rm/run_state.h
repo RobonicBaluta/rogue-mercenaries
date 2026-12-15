@@ -101,6 +101,7 @@ struct ArenaMetrics {
     std::optional<std::array<double, 3>> crate_spot;
     bool crate_taken = false;
     std::string crate_guard;
+    bool cult = false;  // Los Iluminados were there (EconomyConfig::ProjectBingo::Cult): it pays their reward_mult times
     int budget = 0;
     double start_time = 0.0;
     double end_time = 0.0;
@@ -735,6 +736,7 @@ struct RunMapNodeView {
     std::vector<std::string> guests;  // enemy classes of other maps it adds (ROADMAP M3.3)
     std::string guests_from;          // their home maps: "Ship Deck and Village"
     bool stop = false;                // a "?" stop (rm/stops.h): the map shows "?"
+    std::string cult_name;            // Los Iluminados' arena (RunMapNode::bingo "cult"): their name; empty otherwise
 };
 
 /// Plain data for UI rendering; never references internal state.

@@ -119,6 +119,24 @@ whenever something of it is there: RUNNING, or MOVES MISSING / RESTART THE GAME 
 NOT UNPACKED / NOT INSTALLED (its loader or `.ini` alone), each with the one step that state needs; the main menu's MOD
 SETTINGS shows "!" then. The log says `enhanced movement: runs from ...; its moves: N file(s), read from ...`.
 
+**Project Bingo (RE4 Enemies)** (Nexus 1326, by Cixon64, Toukii and iZacky; desk `project-bingo-re4-enemies`, the user's
+answers of 2026-12-15): its own Zealots, Bella Sisters and Giant in our runs, from the player's own download in
+`RogueMercenaries\mods\Enemies\Project Bingo`, never in our package. `bingo_plugin.cpp` starts its `re4_enemies.dll` from there
+and answers its one path call with that folder, so nothing is copied into the game and the MT Framework Extender its page asks
+for is not needed. Offline runs that are no daily only:
+
+| What | Where | Numbers (`configs/economy.json` `project_bingo`) |
+|---|---|---|
+| Los Iluminados: every regular enemy a Zealot, now and then a wine-red Leader (KILL FIRST) | a fork's arena from arena 3, one per four arenas at most; Dr. Salvador, the Garrador or Verdugo may break in when found | Zealots x1.15 health, Leader x2; Zealots near him take 30% less; pays x1.5 |
+| The Bella Sisters | both break in halfway, from threat level 3, not on the smallest maps | 4,000 health each; when one falls the other is 35% faster |
+| El Gigante | a hard boss of arena 4, in the Village, beside U-8 and Popokarimu | 15,000 health; each Cut takes a quarter, three at most |
+
+MOD SETTINGS' PROJECT BINGO line says RUNNING or the one thing to do. The Zealots ask for the 4GB Patch on `re5dx9.exe` (their
+files unpack to 136 MB, which a game limited to 2 GB has no room for); the Sisters and El Gigante come where the memory measured
+just before has room, and an arena without it plays as it was. `adapter.json` `"test_project_bingo": true` puts the cult in arena
+2, the Sisters in arena 3 and El Gigante at arena 4 (`rm/project_bingo.h`, `bingo_units.cpp`, `bingo_memory.h`, `bingo_cuts.h`;
+how it was read: `research/re5-engine-map.md`).
+
 ### RE5 launcher console error on Windows
 
 If a console says `res = 1, err = 0x0000007e` at startup, the original RE5 launcher can print a stale error after it starts the game. To bypass that launcher, open Steam → Resident Evil 5 → Properties → General → Launch Options and enter the **actual path to your `re5dx9.exe`**, in quotes, followed by ` %COMMAND%`. For example:

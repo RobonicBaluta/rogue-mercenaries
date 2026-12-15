@@ -264,7 +264,7 @@ TEST_CASE("CREDITS lists the makers, those who gave their permission, every supp
 
     // A broken file lists the supported mods all the same.
     const auto bare = metamenus::CreditsItems(*content, metamenus::ParseCredits("{ not json"));
-    CHECK(bare.size() == costume.size() + weapon.size());
+    CHECK(bare.size() == costume.size() + weapon.size() + 1);  // and Project Bingo (economy.json project_bingo)
 }
 
 TEST_CASE("The shipped credits.json reads: its maker, who gave permission, the libraries, the fonts and the game", "[menu]") {
@@ -332,6 +332,11 @@ TEST_CASE("The shipped credits.json reads: its maker, who gave permission, the l
         CHECK(row.detail == "THEIR WORK INSIDE");
         CHECK(metamenus::PageOf(row.key) == page + yes[i].second);
     }
+    // Project Bingo, the player's own download (2026-12-15, desk project-bingo-re4-enemies): its three makers and its page.
+    const auto bingo = std::find_if(rows.begin(), rows.end(), [](const auto& r) { return r.detail == "ENEMY MOD"; });
+    REQUIRE(bingo != rows.end());
+    for (const char* who : {"Cixon64", "Toukii", "iZacky", "Bella Sisters", "El Gigante"}) CHECK(Has(bingo->help, who));
+    CHECK(metamenus::PageOf(bingo->key) == page + "1326");
     std::set<std::string> what;
     for (const auto& l : file.thanks) what.insert(l.what);
     CHECK(what.count("MinHook") == 1);
