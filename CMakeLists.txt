@@ -330,7 +330,10 @@ if(RM_BUILD_TESTS)
     if(WIN32)
         target_sources(rm_tests PRIVATE adapters/re5/src/online_identity.cpp tests/test_online_catalog_hash.cpp
                                         adapters/re5/src/mod_extract.cpp tests/test_mod_extract.cpp
-                                        adapters/re5/src/fault_guard.cpp tests/test_fault_guard.cpp)
+                                        adapters/re5/src/fault_guard.cpp tests/test_fault_guard.cpp
+                                        adapters/re5/src/memory.cpp tests/test_stack_guard.cpp)
+        # As in the adapter's own build (sscanf).
+        set_source_files_properties(adapters/re5/src/memory.cpp PROPERTIES COMPILE_DEFINITIONS _CRT_SECURE_NO_WARNINGS)
         target_link_libraries(rm_tests PRIVATE bcrypt rm_unrar rm_lzma)
         target_compile_definitions(rm_tests PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
     endif()

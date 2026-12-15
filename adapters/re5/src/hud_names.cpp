@@ -27,6 +27,7 @@
 #include "log.h"
 #include "memory.h"
 #include "re5_layout.h"
+#include "stack_guard.h"
 #include "textures.h"
 
 namespace rmre5::hudnames {
@@ -386,7 +387,17 @@ std::vector<LabRequest> g_labRequests;
 std::vector<LabUndo> g_labUndo;
 bool g_labRestore = false;
 
-// From the HUD objects, the rTextures within kSearchDepth pointers whose path is a cp03, the cp05 or the cp26.
+// engine::DtiOf for a value that may be no pointer: each step only where `readable` has memory.
+std::uintptr_t DtiOfGuess(const stackguard::Readable& readable, std::uintptr_t object) {
+    const auto vtable = ReadOr<std::uintptr_t>(object, 0);
+    if (!readable.Has(vtable + re5::off::kVtableGetDti)) return 0;
+    const auto getDti = ReadOr<std::uintptr_t>(vtable + re5::off::kVtableGetDti, 0);
+    return readable.Has(getDti) ? engine::DtiOf(object) : 0;
+}
+
+// From the HUD objects, the rTextures within kSearchDepth pointers whose path is a cp03, the cp05 or the cp26. Every number
+// that could be a pointer is followed, the game's code and constants among them, so it reads only where memory is, and never
+// a thread's stack: its guard pages, read from here, are how the game lost a physics thread (stack_guard.h).
 void Search(const std::vector<std::uintptr_t>& roots, bool log) {
     static std::uintptr_t textureDti = 0;
     std::vector<std::pair<std::uintptr_t, int>> queue;
@@ -398,15 +409,16 @@ void Search(const std::vector<std::uintptr_t>& roots, bool log) {
     std::map<std::string, std::uintptr_t> seen;
     std::vector<unsigned char> buffer(kObjectBytes);
     const DWORD started = GetTickCount();
+    const stackguard::Readable readable = stackguard::Readable::Now();
     for (std::size_t i = 0; i < queue.size() && visited.size() < kMaxVisited; ++i) {
         const auto [object, depth] = queue[i];
-        if (!visited.insert(object).second) continue;
+        if (!readable.Has(object) || !visited.insert(object).second) continue;
         if (!SafeCopy(buffer.data(), object, buffer.size())) continue;
         for (std::size_t off = 0; off + 4 <= buffer.size(); off += 4) {
             std::uintptr_t p = 0;
             std::memcpy(&p, buffer.data() + off, 4);
-            if (p < 0x10000 || p >= 0x7FFF0000 || (p & 3) || visited.count(p)) continue;
-            const std::uintptr_t dti = engine::DtiOf(p);
+            if (p < 0x10000 || p >= 0x7FFF0000 || (p & 3) || !readable.Has(p) || visited.count(p)) continue;
+            const std::uintptr_t dti = DtiOfGuess(readable, p);
             if (dti && (dti == textureDti || (!textureDti && engine::DtiName(dti) == "rTexture"))) {
                 textureDti = dti;
                 visited.insert(p);

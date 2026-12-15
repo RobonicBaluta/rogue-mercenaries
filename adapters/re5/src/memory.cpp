@@ -7,16 +7,23 @@
 #include <vector>
 
 #include "crash.h"
+#include "stack_guard.h"
 
 namespace rmre5 {
 
 namespace {
 
+// A read that came upon another thread's stack guard puts it back (stack_guard.h).
+int CopyFailed(const EXCEPTION_POINTERS* info) {
+    stackguard::AfterFault(info->ExceptionRecord);
+    return EXCEPTION_EXECUTE_HANDLER;
+}
+
 bool GuardedCopy(void* dst, const void* src, std::size_t size) {
     __try {
         std::memcpy(dst, src, size);
         return true;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    } __except (CopyFailed(GetExceptionInformation())) {
         return false;
     }
 }

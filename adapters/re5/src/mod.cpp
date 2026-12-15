@@ -163,6 +163,7 @@
 #include "overlay.h"
 #include "probe.h"
 #include "re5_layout.h"
+#include "stack_guard.h"
 #include "version.h"
 #include "plugin_host.h"
 #include "plugin_mods.h"
@@ -669,7 +670,8 @@ void ObserveMatch(double now) {
         if (m.inMatch) {
             // How close the stage came to the game's 2 GB (address_space.h; an ERR08 on a stage's first frame, 2026-12-12), and to
             // the card's memory (gpu_memory.h; an ERR08 with the address space half free, 2026-12-13).
-            RM_LOGI("memory: %s; %s", addrspace::Now().c_str(), gpumem::Now().c_str());
+            RM_LOGI("memory: %s; %s; %d stack guard(s) put back", addrspace::Now().c_str(), gpumem::Now().c_str(),
+                    stackguard::PutBack());
             // A developer's check of Present's out of memory and the game's reset (device_lost.cpp; TESTING.md): the file
             // present_oom_test.flag in the data folder, empty or how many failures in a row (1 to 9).
             std::error_code flagError;

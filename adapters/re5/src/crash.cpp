@@ -30,6 +30,9 @@
 #include "resource_heap_plan.h"
 #include "rm/common.h"
 #include "rm/inflate.h"
+#include "stack_guard.h"
+
+extern "C" IMAGE_DOS_HEADER __ImageBase;  // this DLL
 
 namespace rmre5 {
 namespace {
@@ -85,8 +88,22 @@ bool IsPackerTrick(const EXCEPTION_RECORD* record) {
 constexpr DWORD kCppException = 0xE06D7363;
 std::atomic<int> g_cppReported{0};
 
+// Whether `address` is this DLL's own code.
+bool InThisDll(const void* address) {
+    const auto base = reinterpret_cast<std::uintptr_t>(&__ImageBase);
+    const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(base + static_cast<std::uintptr_t>(__ImageBase.e_lfanew));
+    const auto at = reinterpret_cast<std::uintptr_t>(address);
+    return at >= base && at < base + nt->OptionalHeader.SizeOfImage;
+}
+
 LONG CALLBACK Vectored(EXCEPTION_POINTERS* info) {
     const DWORD code = info->ExceptionRecord->ExceptionCode;
+    // Another thread's stack guard, read by us through a pointer that was none: put back before whoever guards the read goes
+    // on (stack_guard.h). Counted, not logged: the reader may hold a lock the log waits on.
+    if (code == EXCEPTION_GUARD_PAGE && (t_guarded || InThisDll(info->ExceptionRecord->ExceptionAddress))) {
+        stackguard::AfterFault(info->ExceptionRecord);
+        return EXCEPTION_CONTINUE_SEARCH;
+    }
     if (t_quiet) return EXCEPTION_CONTINUE_SEARCH;
     if (!t_guarded && IsFatalClass(code) && !IsPackerTrick(info->ExceptionRecord) && g_reported.fetch_add(1) < 40) {
         Describe(info, "first-chance");
