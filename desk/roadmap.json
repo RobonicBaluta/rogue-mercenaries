@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-15T13:04:31+01:00",
+ "updated": "2026-12-15T13:06:14+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -12768,7 +12768,7 @@
    "rank": 68,
    "stage": "testing",
    "created": "2026-12-15T10:57:35+01:00",
-   "updated": "2026-12-15T13:04:31+01:00",
+   "updated": "2026-12-15T13:06:14+01:00",
    "history": [
     {
      "at": "2026-12-15T10:57:35+01:00",
@@ -12836,9 +12836,15 @@
      "stage": "testing",
      "text": "Every campaign map has two hourglasses and every boss arena one, in solo and split screen, with the sign, the four boss missions, longer times for five cards, the BONUS TIME row at the stage's end and Hourglass Hunter. A second reader found seven problems before you got it, all fixed. On DESKTOP-RJC1QUT now (test DLL F5DC4234); this PC gets it when the new-maps chat is done with the game. Not seen in game yet: whether the game really puts an hourglass on a campaign map.",
      "commit": "036e724"
+    },
+    {
+     "at": "2026-12-15T13:06:14+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Installed on this PC too (13:05): both PCs have test DLL F5DC4234 and pair online. The build before it is backed up on each."
     }
    ],
-   "progress": "Every campaign map has two hourglasses and every boss arena one, in solo and split screen, with the sign, the four boss missions, longer times for five cards, the BONUS TIME row at the stage's end and Hourglass Hunter. A second reader found seven problems before you got it, all fixed. On DESKTOP-RJC1QUT now (test DLL F5DC4234); this PC gets it when the new-maps chat is done with the game. Not seen in game yet: whether the game really puts an hourglass on a campaign map.",
+   "progress": "Installed on this PC too (13:05): both PCs have test DLL F5DC4234 and pair online. The build before it is backed up on each.",
    "workshop": {
     "url": "https://claude.ai/artifact/M17khFiFKmucWQHLpvC7JL",
     "title": "Hourglasses everywhere"
