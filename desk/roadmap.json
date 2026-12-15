@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-15T15:06:18+01:00",
+ "updated": "2026-12-15T15:11:33+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -13350,9 +13350,9 @@
    "area": "fixes",
    "priority": "now",
    "rank": 24,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-15T14:22:34+01:00",
-   "updated": "2026-12-15T14:22:40+01:00",
+   "updated": "2026-12-15T15:11:33+01:00",
    "history": [
     {
      "at": "2026-12-15T14:22:34+01:00",
@@ -13365,10 +13365,32 @@
      "by": "claude",
      "stage": "building",
      "text": "The crash at 14:11 (arena 3, The Gorge) is an old bug of ours, not Project Bingo and not the new yards: the search for the HUD's name pictures read another thread's stack guard, and that thread (the game's physics) could not grow its stack any more. The search now keeps off the threads' stacks, and a guard one of our reads takes off is put back. Built and being tested in a worktree of its own."
+    },
+    {
+     "at": "2026-12-15T15:11:33+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Landed and installed on both PCs (test DLL 6DDABCEF). The search for the HUD's name pictures keeps off the game's thread stacks now, and a stack guard one of our reads takes off is put back. A second read found two weak tests and two weak spots in the guard rule, all fixed; five rules broken on purpose, each caught by its test. The crash was rare, so no crash over a few runs is the sign.",
+     "commit": "131fc65"
     }
    ],
-   "progress": "The crash at 14:11 (arena 3, The Gorge) is an old bug of ours, not Project Bingo and not the new yards: the search for the HUD's name pictures read another thread's stack guard, and that thread (the game's physics) could not grow its stack any more. The search now keeps off the threads' stacks, and a guard one of our reads takes off is put back. Built and being tested in a worktree of its own.",
-   "waiting": ""
+   "progress": "Landed and installed on both PCs (test DLL 6DDABCEF). The search for the HUD's name pictures keeps off the game's thread stacks now, and a stack guard one of our reads takes off is put back. A second read found two weak tests and two weak spots in the guard rule, all fixed; five rules broken on purpose, each caught by its test. The crash was rare, so no crash over a few runs is the sign.",
+   "waiting": "",
+   "checks": [
+    {
+     "text": "Play a run of several arenas with map changes: no crash to the desktop",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "The character names on the HUD still look right after each stage load",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "131fc65"
+   ]
   }
  ],
  "workshops": [
