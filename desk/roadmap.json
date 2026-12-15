@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-15T19:29:23+01:00",
+ "updated": "2026-12-15T19:29:43+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -13039,7 +13039,7 @@
    "rank": 69,
    "stage": "testing",
    "created": "2026-12-15T11:28:17+01:00",
-   "updated": "2026-12-15T19:29:23+01:00",
+   "updated": "2026-12-15T19:29:43+01:00",
    "history": [
     {
      "at": "2026-12-15T11:28:17+01:00",
@@ -13077,10 +13077,21 @@
      "by": "claude",
      "stage": "testing",
      "text": "In the next version, with map pack 1 (you, 2026-12-15)"
+    },
+    {
+     "at": "2026-12-15T19:29:43+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In the next version, with map pack 1 (you, 2026-12-15)"
     }
    ],
    "progress": "In the next version, with map pack 1 (you, 2026-12-15)",
    "decisions": [
+    "Places: Estate Hall (the hall alone) and The Sewers: yes",
+    "The anchor monster's grab: mash out, about half your health, too slow kills",
+    "THE HANGMAN likes the Sewers (can still turn up elsewhere)",
+    "The usual Mercenaries mix of enemies",
+    "Leaving the arena: 3-second count, then put back",
     "In the next version together with map pack 1 (you, 2026-12-15: 'Yes it should and add pack 2')"
    ],
    "waiting": "",
@@ -13191,7 +13202,7 @@
    "rank": 71,
    "stage": "testing",
    "created": "2026-12-15T11:28:18+01:00",
-   "updated": "2026-12-15T19:29:23+01:00",
+   "updated": "2026-12-15T19:29:43+01:00",
    "history": [
     {
      "at": "2026-12-15T11:28:18+01:00",
@@ -13253,10 +13264,20 @@
      "by": "claude",
      "stage": "testing",
      "text": "Held back from the next version (you, 2026-12-15: map packs 1 and 2 go in it). Your test builds keep them; every package leaves them out until you name the version that brings them. Still yours to test"
+    },
+    {
+     "at": "2026-12-15T19:29:43+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Held back from the next version (you, 2026-12-15: map packs 1 and 2 go in it). Your test builds keep them; every package leaves them out until you name the version that brings them. Still yours to test"
     }
    ],
    "progress": "Held back from the next version (you, 2026-12-15: map packs 1 and 2 go in it). Your test builds keep them; every package leaves them out until you name the version that brings them. Still yours to test",
    "decisions": [
+    "Each fan map is its own arena beside the stage it replaces, spawn points from its own files",
+    "The Alleyway first as the proof",
+    "Wanted: 1072, 1105, 1067, 1146, 1063, 1224, 765 (it is 2 maps); later: 1058, 1068, 1134; skip: 1069, 844",
+    "Nothing of theirs in our package; makers credited",
     "Not in the next version: it carries map packs 1 and 2 (you, 2026-12-15: 'Yes it should and add pack 2')"
    ],
    "waiting": "",
