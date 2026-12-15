@@ -27,6 +27,44 @@ The user's downloads of these (and other RE5 tools: ARCtool, MT Framework Extend
 | RE5 Plugin Loader ([15830](https://residentevilmodding.boards.net/thread/15830/resident-evil-5-plugin-loader)) | Wesky, 2021 | dinput8.dll that loads plugins\*.dll | DLL | VC++ redist, the QoL fixes | The mod's dinput8.dll already does this (plugin_host.cpp) |
 | PS4 and PS3 file dumps ([8941](https://residentevilmodding.boards.net/thread/8941/resident-evil-5-ps4-resources), [1386](https://residentevilmodding.boards.net/thread/1386/re5-gold-edition-pack-extracted)) | 2018, 2014 | Other platforms' game files | .arc, .tex, .mod, .stq | | Game files: not for us (the project's rule against pirated game files) |
 
+## Resident Evil 5 The World (2026-12-15)
+
+The user's find: a map editor by strangeripper, https://github.com/strangeripper/Resident-Evil-5-The-World, MIT, 1.0.1 of
+2026-12-14, C# (.NET 10). In `re5-tools/maps/`: the download, its source, its command line built from that source.
+
+**Checked.** The zip is the release's own (SHA-256 3454ebce...); Defender finds nothing; every .NET method of the exe compared
+with a build of the public source: 4,409 of 4,443 the same, the other 34 not gone through one by one (the ones printed differ
+only in how the compiler orders its temporaries). No network, no registry. It writes to the game only on "Install into Game",
+each original backed up and hash-checked first (`%LOCALAPPDATA%\RE5StageEditor\Backups`). Its 138 tests pass here, with the
+real game files. A night Village built with it (into a scratch folder): 3 of 330 entries changed, our own .arc reader agrees. Its window
+and a map of its own in the game were not tried by us; its author's in-game tests are in its docs/TESTING.md.
+
+**With the mod.** It changes the stage's archive, the mod changes the game while it runs, so the two add up:
+- its fog and light are the map's own from then on, in every mode, and our night and fog go over them;
+- enemies it places do not come in our runs: the director places its own (maps.json), and a campaign stage's own enemies
+  never spawn there (research/re5-engine-map.md);
+- online, nothing tells the two PCs that one has a changed archive: the same map on both, or Restore Original Game first.
+
+**What it gives us.** Its coordinates are maps.json's: the first Village enemy is at -6313.2, 0, 6789.1, our first point there.
+So spots for a map can be picked in its 3D view (walk mesh and collision shown) without opening the game. It reads the DLC
+stages of the next packs too (s700, s705 with their walk meshes). Command line, read only on the game's files
+(`dotnet re5-tools/maps/the-world-cli/RE5Editor.Cli.dll ...`):
+
+| Command | What it prints |
+|---|---|
+| `stage-info ARC sNNN` | enemies, items and props by kind, with places |
+| `start-scan CoreResource.arc` | every stage's player starts, the partner's offset too |
+| `overlay-scan ARC...` | collision and walk mesh: sizes and bounds |
+| `light-scan ARC` | fog, bloom and ambient of each light area |
+| `trigger-scan`, `story-triggers`, `fsm-actions ARC...` | trigger boxes and the scripts behind them |
+| `skin-scan ARC`, `lineup-scan DIR` | an enemy's looks; which enemies each Mercenaries map has |
+
+**Seen in game by its author** (docs/TESTING.md), useful for our own looks: on Public Assembly (its own fog 1500 to 10000, most
+0.2) a red fog 0 to 1500, most 0.9, is a thick haze; a grey one 0 to 500, most 1, hides everything past 5 m ("Silent Hill"),
+and the bright sun spoils it until the lights go to 0.3 and the bloom to 0.2. Our fog is 200 to 3500, most 0.92, with the
+light as it is: if it looks too bright, that is the first number to turn down. Its "Dark night" preset (fog 0 to 2500 near
+black, lights 0.12, bloom 0.3, ambient 0.35) was never seen in game. Vehicles (uOm13xx) added to a map crash the game.
+
 ## What it means for the mod
 
 The mod changes the game at run time from the player's own files and ships none of the game's. That decides what helps:
