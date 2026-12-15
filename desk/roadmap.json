@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-15T18:23:01+01:00",
+ "updated": "2026-12-15T19:29:23+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -12717,7 +12717,7 @@
     "1579590635244224573",
     "1582150824136802474"
    ],
-   "updated": "2026-12-15T15:41:44+01:00",
+   "updated": "2026-12-15T19:29:23+01:00",
    "history": [
     {
      "at": "2026-12-15T10:48:09+01:00",
@@ -12809,9 +12809,15 @@
      "by": "claude",
      "stage": "testing",
      "text": "Your F8 doors in The Gorge are in the mod's own map now, for everyone: the two big gates, the two doors and the object on the east path are gone from the start. On both PCs (maps.json)."
+    },
+    {
+     "at": "2026-12-15T19:29:23+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Your F8 edits are in the mod for everyone (16b3e9d), on both PCs: the Caves' fifteen points, one more on the Civilian Checkpoint, player 2's start on Train Station"
     }
    ],
-   "progress": "Your F8 doors in The Gorge are in the mod's own map now, for everyone: the two big gates, the two doors and the object on the east path are gone from the start. On both PCs (maps.json).",
+   "progress": "Your F8 edits are in the mod for everyone (16b3e9d), on both PCs: the Caves' fifteen points, one more on the Civilian Checkpoint, player 2's start on Train Station",
    "workshop": {
     "url": "https://claude.ai/artifact/RcnVdm2V4EWnLNV52kntPn",
     "title": "New Maps and Arenas"
@@ -13033,7 +13039,7 @@
    "rank": 69,
    "stage": "testing",
    "created": "2026-12-15T11:28:17+01:00",
-   "updated": "2026-12-15T16:30:53+01:00",
+   "updated": "2026-12-15T19:29:23+01:00",
    "history": [
     {
      "at": "2026-12-15T11:28:17+01:00",
@@ -13065,15 +13071,17 @@
      "stage": "testing",
      "text": "The Estate Hall and The Sewers are arenas, and the anchor monster's grab can be mashed out of for half your health. Installed on both PCs (test DLL 14AA34DC). Not seen in game yet.",
      "commit": "540c62a"
+    },
+    {
+     "at": "2026-12-15T19:29:23+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In the next version, with map pack 1 (you, 2026-12-15)"
     }
    ],
-   "progress": "The Estate Hall and The Sewers are arenas, and the anchor monster's grab can be mashed out of for half your health. Installed on both PCs (test DLL 14AA34DC). Not seen in game yet.",
+   "progress": "In the next version, with map pack 1 (you, 2026-12-15)",
    "decisions": [
-    "Places: Estate Hall (the hall alone) and The Sewers: yes",
-    "The anchor monster's grab: mash out, about half your health, too slow kills",
-    "THE HANGMAN likes the Sewers (can still turn up elsewhere)",
-    "The usual Mercenaries mix of enemies",
-    "Leaving the arena: 3-second count, then put back"
+    "In the next version together with map pack 1 (you, 2026-12-15: 'Yes it should and add pack 2')"
    ],
    "waiting": "",
    "checks": [
@@ -13183,7 +13191,7 @@
    "rank": 71,
    "stage": "testing",
    "created": "2026-12-15T11:28:18+01:00",
-   "updated": "2026-12-15T18:23:01+01:00",
+   "updated": "2026-12-15T19:29:23+01:00",
    "history": [
     {
      "at": "2026-12-15T11:28:18+01:00",
@@ -13239,14 +13247,17 @@
      "stage": "testing",
      "text": "In on both PCs (test DLL 23505622): your seven maps are arenas of their own in offline runs, already lying in mods\\Maps. Not seen in game yet. Your test PC has the 4GB Patch, so all seven play there; this PC has not, so three do",
      "commit": "ee94e45"
+    },
+    {
+     "at": "2026-12-15T19:29:23+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Held back from the next version (you, 2026-12-15: map packs 1 and 2 go in it). Your test builds keep them; every package leaves them out until you name the version that brings them. Still yours to test"
     }
    ],
-   "progress": "In on both PCs (test DLL 23505622): your seven maps are arenas of their own in offline runs, already lying in mods\\Maps. Not seen in game yet. Your test PC has the 4GB Patch, so all seven play there; this PC has not, so three do",
+   "progress": "Held back from the next version (you, 2026-12-15: map packs 1 and 2 go in it). Your test builds keep them; every package leaves them out until you name the version that brings them. Still yours to test",
    "decisions": [
-    "Each fan map is its own arena beside the stage it replaces, spawn points from its own files",
-    "The Alleyway first as the proof",
-    "Wanted: 1072, 1105, 1067, 1146, 1063, 1224, 765 (it is 2 maps); later: 1058, 1068, 1134; skip: 1069, 844",
-    "Nothing of theirs in our package; makers credited"
+    "Not in the next version: it carries map packs 1 and 2 (you, 2026-12-15: 'Yes it should and add pack 2')"
    ],
    "waiting": "",
    "checks": [
