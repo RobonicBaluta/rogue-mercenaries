@@ -1190,6 +1190,46 @@ ONLINE LEADERBOARDS
     - New in 0.3.9b: Thunderclap keeps its own picture whatever rounds it holds, with
       the loaded round's shell in its corner; a Grenade Launcher with an element keeps
       its colours and badge on any rounds too.
+    - New in 0.3.9c: four new arenas from Desperate Escape, after MrPatriot's and Mew's
+      suggestions: the Loading Yard, the Burning Yard, The Gorge and the Floodlight
+      Yard, solo, split screen and online. Each is one yard of a long area: walk out and
+      LEAVING THE YARD counts 3 seconds, then you are back where you last stood in it.
+      THE BUTCHER is at home at the Floodlight Yard.
+    - New in 0.3.9c: two new arenas from Lost in Nightmares: the Estate Hall (the
+      mansion's great hall, both floors, its doors shut) and The Sewers, their spiked
+      presses out of the way. In offline runs the Executioner with the anchor fights
+      there (THE HANGMAN, at home in The Sewers), and his grab can be broken alone:
+      press A (F) fast while he holds you (BREAK FREE and a bar) and you are out for
+      half of your full health; too slow and he kills, as before.
+    - New in 0.3.9c: a new map comes first and wears a gold NEW on the run map until you
+      win there. No map comes twice in a run before every other one has come, and the
+      last run's maps come last.
+    - New in 0.3.9c: night and fog. An arena under an open sky (Public Assembly,
+      Village, Shanty Town, The Port, the Ship Decks and others) is now and then fought
+      at night or in thick fog: the run map and the route say NIGHT or FOG. Solo, split
+      screen and online; boss arenas and "?" stops keep their own light. Too dark or too
+      thick somewhere? Tell us which map.
+    - New in 0.3.9c: Bonus Time on every map. Each campaign map has two hourglasses from
+      the start, somewhere new each time, and each boss arena one near your start;
+      within 15 m a gold HOURGLASS sign says how far. In a boss arena the card is one of
+      four for a boss: Pour It On, Untouchable, Mixed Arsenal or Show Off. The stage's
+      end has a BONUS TIME row (done, missed, what they paid), and Hourglass Hunter is
+      an achievement for a card done on ten different maps. Solo and split screen;
+      online follows.
+    - New in 0.3.9c: Project Bingo (RE4 Enemies) by Cixon64, Toukii and iZacky fights in
+      offline runs when you have its download in mods\Enemies\Project Bingo (see OTHER
+      RE5 MODS): Los Iluminados, an arena of Zealots with a Leader now and then, which
+      pays half as much again; the Bella Sisters, both breaking in halfway; and El
+      Gigante, a hard boss of arena 4 in the Village (shoot him down to his knees, climb
+      him and cut: a quarter of his health each time, three at most).
+    - New in 0.3.9c: fixes from your reports. Wesker's Test gives you back the same guns
+      you handed over (they came back plain: Thunderclap as a normal Grenade Launcher).
+      The Majini in Kijuju's town clothes really fight now: they still stood in a
+      T-pose, as the game only ever used them as bystanders.
+    - New in 0.3.9c: a rare crash to the desktop in the middle of a run is fixed. An
+      Endless run you continue after starting the game again keeps its mix of enemies
+      and big ones (the arenas past its next boss had only their own). Enemies in the
+      Caves come from new spots around you.
     - New in 0.3.6b: Ammo Belt really makes every ammo stack half again as high: handgun
       75, machine gun 225, shotgun and rifle 45, magnum and grenade rounds 18. It aimed
       below the game's own stacks and changed nothing; the other perks and skins that
