@@ -1097,6 +1097,12 @@ constexpr std::size_t kEm82Flags = 0x1BB4;
 constexpr std::uint32_t kEm82RageBit = 0x1000;
 constexpr std::size_t kEm82RageTimer = 0x1F90;
 constexpr std::size_t kPlayerWeaponCell = 0x2DD8;  // int32: the grid cell of what is in the hands
+// The motion slot (kMotionLists) of the hold of the gun in the hands: the change of weapon 0x00B73B50 puts the gun's own list
+// there (0x00B5A7A0 (cell, 5): the gun's unit slot 1 for Chris's body, 2 for Sheva's, by the byte below), and leaves the old
+// one there, without a word, while 0x00C4D9B0 finds the gun's unit not live. Slot 6: the gun being drawn (the weapon_change
+// action's start 0x00C8CC50 (cell, 6)). Static analysis 2026-12-15, hands_hold.h.
+constexpr int kPlayerHandsMotionSlot = 5;
+constexpr std::size_t kPlayerBody = 0x1AF8;     // uint8: 0 Chris's body, else Sheva's (the character table's +0x14)
 constexpr std::size_t kPlayerNumber = 0x2D9C;   // uint8, copied into enemy+0x136C on hit
 constexpr std::size_t kPlayerControl = 0x2DA8;  // int32 from game work +0x480 + slot*4: 0 the local player, 1 a computer one
 // uPlayer's partner link: addr::kFnPlayerPartner (1) returns it while it is a live player (0x007E6370) and clears it when
@@ -1143,6 +1149,8 @@ constexpr std::size_t kSlotCell = 0x18;      // int32: the record's cell of the 
 // 3 capacity, 5 critical); read live (a reload fills to the capacity level). Mercenaries guns come
 // with levels set (M92F 0A000005 00000200: capacity 10 = 50 rounds).
 constexpr std::size_t kSlotUpgrades = 0x20;
+// The weapon's unit (uWpNN), live once the item manager lists it: the units the game made this tick are not yet.
+constexpr std::size_t kSlotUnit = 0x2C;
 // Scene manager ([addr::kSceneManager]): pending scene request and its argument.
 constexpr std::size_t kSceneRequest = 0xF8;
 constexpr std::size_t kSceneRequestArg = 0xFC;

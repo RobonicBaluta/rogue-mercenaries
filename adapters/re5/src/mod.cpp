@@ -63,6 +63,7 @@
 #include "zero_health.h"
 #include "majini_loads.h"
 #include "build_weapons.h"
+#include "hands_hold.h"
 #include "restock_reload.h"
 #include "online_character_pick.h"
 #include "online_drops.h"
@@ -13387,11 +13388,99 @@ bool CallEquipCell(std::uintptr_t player, int cell) {
     }
 }
 
-// The hands let go of `slot`, through the game's own change of weapon, to `cell`. True when they did.
+// The hold of a gun the hands took through the swap alone (hands_hold.h): waits for the gun's unit to have its motions when the
+// gun was made in the same tick, then puts them in the hands' motion slot. One a player (the last swap's).
+struct PendingHold {
+    std::uintptr_t player = 0, record = 0;
+    std::uint32_t item = 0;
+    int generation = -1;
+    double waited = 0.0;
+};
+std::vector<PendingHold> g_pendingHolds;
+
+// The motions `player` holds `record`'s gun with, from the gun's own unit (0: not live yet, or none for this body).
+std::uintptr_t GunHoldList(std::uintptr_t player, std::uintptr_t record) {
+    const auto unit = ReadOr<std::uintptr_t>(record + re5::off::kSlotUnit, 0);
+    if (!unit) return 0;
+    const int slot = handshold::GunSlotFor(ReadOr<std::uint8_t>(player + re5::off::kPlayerBody, 0));
+    if (engine::MotionListPathAt(unit, slot).empty()) return 0;
+    return ReadOr<std::uintptr_t>(unit + re5::off::kMotionLists + static_cast<std::size_t>(slot) * 4, 0);
+}
+
+std::uintptr_t HandsHoldList(std::uintptr_t player) {
+    return ReadOr<std::uintptr_t>(player + re5::off::kMotionLists + static_cast<std::size_t>(re5::off::kPlayerHandsMotionSlot) * 4, 0);
+}
+
+bool HandsHold(std::uintptr_t record, std::uint32_t item) {
+    return ReadOr<std::uint8_t>(record + re5::off::kSlotValid, 0) == 1 && SlotItemId(record) == item &&
+           ReadOr<std::int32_t>(record + re5::off::kSlotEquipped, 0) == 1;
+}
+
+// After the swap alone: the gun the hands now hold, watched until they hold it its own way.
+void WatchHandsHold(std::uintptr_t player) {
+    std::erase_if(g_pendingHolds, [player](const PendingHold& p) { return p.player == player; });
+    const auto inv = player + re5::off::kPlayerInventory;
+    for (int i = 0; i < re5::off::kInventorySlots; ++i) {
+        const auto record = inv + re5::off::kInventoryFirstSlot + i * re5::off::kInventorySlotSize;
+        const std::uint32_t item = SlotItemId(record);
+        if (!HandsHold(record, item)) continue;
+        if (!IsWeaponItem(item) || IsKnifeItem(item) || item == re5::addr::kItemUnarmed) return;
+        const std::uintptr_t own = GunHoldList(player, record);
+        if (own != 0 && own == HandsHoldList(player)) return;  // the game's change put it there itself
+        g_pendingHolds.push_back({player, record, item, g->matchGeneration, 0.0});
+        return;
+    }
+}
+
+// Each tick (nothing to do but after a swap to a gun made in the same tick).
+void DriveHandsHold(double now) {
+    static double last = 0.0;
+    const double passed = last > 0.0 ? std::clamp(now - last, 0.0, 0.25) : 0.0;
+    last = now;
+    if (g_pendingHolds.empty()) return;
+    const bool paused = GamePaused();
+    const engine::PlayersSnapshot players = engine::ReadPlayers();
+    std::erase_if(g_pendingHolds, [&](PendingHold& p) {
+        handshold::Look look;
+        for (int i = 0; i < players.count && i < static_cast<int>(players.players.size()); ++i) {
+            if (players.players[static_cast<std::size_t>(i)].object == p.player) look.here = true;
+        }
+        look.here = look.here && g->match.inMatch && p.generation == g->matchGeneration;
+        if (look.here) {
+            if (!paused) p.waited += passed;
+            look.held = HandsHold(p.record, p.item);
+            look.gunList = GunHoldList(p.player, p.record);
+            look.handsList = HandsHoldList(p.player);
+            look.waited = p.waited;
+        }
+        switch (handshold::Next(look)) {
+            case handshold::Step::Wait: return false;
+            case handshold::Step::Done: return true;
+            case handshold::Step::Drop:
+                RM_LOGI("inventory: %04X's own hold is not needed: %s (%.2f s after the hands took it)", p.item,
+                        look.here ? "the hands took something else" : "that match is over", p.waited);
+                return true;
+            case handshold::Step::GiveUp:
+                RM_LOGW("inventory: %04X has no motions for this body after %.0f s; the hands keep %s", p.item, p.waited,
+                        engine::MotionListPathAt(p.player, re5::off::kPlayerHandsMotionSlot).c_str());
+                return true;
+            case handshold::Step::Put: break;
+        }
+        const std::string before = engine::MotionListPathAt(p.player, re5::off::kPlayerHandsMotionSlot);
+        const bool put = engine::SetMotionListAt(p.player, re5::off::kPlayerHandsMotionSlot, look.gunList);
+        RM_LOGI("inventory: the hands hold %04X its own way: %s %s, was %s (%.2f s after they took it)", p.item,
+                engine::ResourcePath(look.gunList).c_str(), put ? "put" : "NOT put", before.c_str(), p.waited);
+        return true;
+    });
+}
+
+// The hands let go of `slot`, through the game's own change of weapon, to `cell`. True when they did. A gun made in the same
+// tick gets its own hold as soon as its unit has it (DriveHandsHold).
 bool TakeOutOfHand(std::uintptr_t player, std::uintptr_t slot, int cell) {
     if (!engine::Caps().equipCell) return false;
     SafeStore<std::int32_t>(player + re5::off::kPlayerWeaponCell, cell);
     if (!CallEquipCell(player, cell)) return false;
+    WatchHandsHold(player);
     return ReadOr<std::int32_t>(slot + re5::off::kSlotEquipped, 0) != 1;
 }
 
@@ -36375,6 +36464,7 @@ private:
                 KeepInfiniteGuns();
             }
         });
+        DriveHandsHold(now);
         PublishBesidePictures();
         DriveFinishModels(now);
         { ProfileScope p("tick:DriveScope"); DriveRunScopes(now); }
