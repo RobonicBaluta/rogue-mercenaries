@@ -33,7 +33,8 @@ bool Available();
 void SetRunExtras(Extras extras);
 void SetDevExtras(Extras extras);
 
-/// True when "Image\Archive\<name>" is in one of the loader's lists and its resource exists.
+/// True when "Image\Archive\<name>" is in one of the loader's lists and its resource exists (a Kijuju look's: its Majini's
+/// too, majini_look.h).
 bool ArchiveLoaded(const std::string& name);
 /// "Image\Archive\<name>"'s request in the loader's lists, for the log: "list 4, state 3, resource 0A1B2C3D" (each list it
 /// is in), or "no request".

@@ -10,6 +10,7 @@
 #include <catch_amalgamated.hpp>
 #include <nlohmann/json.hpp>
 
+#include "../adapters/re5/src/majini_look.h"
 #include "rm/director.h"
 #include "rm/new_enemies.h"
 #include "rm/profile.h"
@@ -558,6 +559,10 @@ TEST_CASE("the shipped Kijuju looks name the game's own looks, and a look withou
             if (e.unit_class == "uEm1e") CHECK(e.montages == std::vector<std::int64_t>{0, 1, 2});
             else if (e.unit_class == "uEm1d") CHECK(e.montages.size() == 28);
             else FAIL("a look of another class");
+            // It fights as this Majini, with its motions and sounds (majini_look.h): the map loads that class for itself too.
+            const char* fighter = rmre5::LookFighter(e.unit_class);
+            REQUIRE(fighter != nullptr);
+            CHECK(std::any_of(m.roster.begin(), m.roster.end(), [&](const MapEnemy& o) { return o.unit_class == fighter; }));
         }
     }
     CHECK(looks == 8);

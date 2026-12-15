@@ -18,8 +18,10 @@
 
 #include "engine.h"
 #include "log.h"
+#include "majini_look.h"
 #include "memory.h"
 #include "re5_layout.h"
+#include "resources.h"
 
 namespace rmre5::director {
 
@@ -143,6 +145,108 @@ bool Queue(std::uintptr_t address, void* detour, void** original, const char* wh
     return true;
 }
 
+// The Kijuju looks (majini_look.h): a uEm10 or uEm11 of its own, whose class table is the game's but for two entries: its
+// resource list (the look's body with the fighter's motions, sounds and collision) and its start, which says in the log what it got.
+// The table belongs to the units the mod places; the campaign's bystanders and every other Majini keep the game's.
+constexpr std::uintptr_t kFnMajiniStart = 0x008660F0;          // thiscall; uEm10's and uEm11's, loads the resource list
+constexpr std::uintptr_t kFnMajiniResourceCount = 0x008690D0;  // "mov eax, 1Bh; ret", every Majini's
+constexpr std::size_t kMajiniResources = 0x1B;
+constexpr std::size_t kVtableStart = 0x14;
+constexpr std::size_t kVtableResources = 0xA0;
+constexpr std::size_t kVtableResourceCount = 0xA4;
+constexpr std::size_t kMajiniVtableWords = 0x26C / 4;
+constexpr std::size_t kUnitMontage = 0x1930;
+constexpr std::uintptr_t kDtiObjAdjust = 0x011E94B4;      // rObjAdj: what it pushes against walls and others with
+constexpr std::uintptr_t kDtiSoundRequest = 0x0124A898;   // rSoundRequest
+constexpr std::uintptr_t kDtiSoundMotionSe = 0x011E98A4;  // rSoundMotionSe: the sounds its motions play
+static_assert(sizeof(UnitResource) == 8, "as the game's resource lists hold them");
+
+struct LookTable {
+    const char* look;
+    const char* lookResources;  // the bytes of its list's getter, "mov eax, list; ret"
+    std::uintptr_t lookGetter;
+    std::uintptr_t fighterVtable;
+    const char* fighterResources;
+    std::uintptr_t fighterGetter;
+    bool tried = false;
+    bool ready = false;
+    UnitResource list[kMajiniResources]{};
+    std::uintptr_t vtable[kMajiniVtableWords]{};
+};
+LookTable g_lookTables[] = {
+    {"uEm1d", "B8 B0 FE F6 00 C3", 0x00868FD0, 0x00F71930, "B8 C8 FD F6 00 C3", 0x00868520},
+    {"uEm1e", "B8 70 00 F7 00 C3", 0x00869030, 0x00F72B78, "B8 90 FF F6 00 C3", 0x00869000},
+};
+
+template <int I>
+const UnitResource* __fastcall LookResources(std::uintptr_t, void*) {
+    return g_lookTables[I].list;
+}
+
+void NoteLookStarted(const LookTable& t, std::uintptr_t unit) {
+    int motions = 0;
+    for (int slot = 0; slot < re5::off::kMotionListSlots; ++slot) {
+        motions += ReadOr<std::uintptr_t>(unit + re5::off::kMotionLists + static_cast<std::size_t>(slot) * 4, 0) != 0 ? 1 : 0;
+    }
+    const int montage = ReadOr<std::int32_t>(unit + kUnitMontage, -1);
+    if (motions == 0) {
+        RM_LOGW("director: %s look %d (%08X) started with no motion list: it will stand in a T-pose", t.look, montage,
+                static_cast<unsigned>(unit));
+        return;
+    }
+    RM_LOGI("director: %s look %d (%08X) fights as %s, with %d motion lists", t.look, montage, static_cast<unsigned>(unit),
+            LookFighter(t.look), motions);
+}
+
+template <int I>
+std::uintptr_t __fastcall LookStart(std::uintptr_t unit, void*) {
+    const std::uintptr_t result = reinterpret_cast<std::uintptr_t(__thiscall*)(std::uintptr_t)>(kFnMajiniStart)(unit);
+    NoteLookStarted(g_lookTables[I], unit);
+    return result;
+}
+
+// The look's table, made once from the game's own; nullptr when the game's code is not the known one (the look is then placed
+// as a plain Majini of its fighter's class).
+const LookTable* PreparedLook(const std::string& unitClass) {
+    LookTable* t = nullptr;
+    for (LookTable& each : g_lookTables) {
+        if (unitClass == each.look) t = &each;
+    }
+    if (t == nullptr) {
+        static bool said = false;
+        if (!said) RM_LOGW("director: %s has no table of its own; it comes as a plain %s", unitClass.c_str(), FieldedClass(unitClass).c_str());
+        said = true;
+        return nullptr;
+    }
+    if (t->tried) return t->ready ? t : nullptr;
+    t->tried = true;
+    const bool known = BytesMatch(kFnMajiniStart, "53 55 56 57 8B F1 E8") && BytesMatch(kFnMajiniResourceCount, "B8 1B 00 00 00 C3") &&
+                       BytesMatch(t->lookGetter, t->lookResources) && BytesMatch(t->fighterGetter, t->fighterResources) &&
+                       ReadOr<std::uintptr_t>(t->fighterVtable + kVtableStart, 0) == kFnMajiniStart &&
+                       ReadOr<std::uintptr_t>(t->fighterVtable + kVtableResources, 0) == t->fighterGetter &&
+                       ReadOr<std::uintptr_t>(t->fighterVtable + kVtableResourceCount, 0) == kFnMajiniResourceCount;
+    UnitResource fighter[kMajiniResources]{};
+    if (!known || !SafeCopy(t->list, ReadOr<std::uintptr_t>(t->lookGetter + 1, 0), sizeof(t->list)) ||
+        !SafeCopy(fighter, ReadOr<std::uintptr_t>(t->fighterGetter + 1, 0), sizeof(fighter)) ||
+        !SafeCopy(t->vtable, t->fighterVtable, sizeof(t->vtable))) {
+        RM_LOGW("director: %s's resources are not the known ones; it comes as a plain %s", t->look, LookFighter(t->look));
+        return nullptr;
+    }
+    const int taken = TakeFighterParts(t->list, kMajiniResources, fighter, kMajiniResources,
+                                       {re5::addr::kDtiMotionList, kDtiSoundRequest, kDtiSoundMotionSe, kDtiObjAdjust});
+    if (taken == 0) {
+        RM_LOGW("director: %s's resource list does not line up with %s's; it comes as a plain one", t->look, LookFighter(t->look));
+        return nullptr;
+    }
+    const bool men = t == &g_lookTables[0];
+    t->vtable[kVtableResources / 4] = reinterpret_cast<std::uintptr_t>(men ? &LookResources<0> : &LookResources<1>);
+    t->vtable[kVtableStart / 4] = reinterpret_cast<std::uintptr_t>(men ? &LookStart<0> : &LookStart<1>);
+    t->ready = true;
+    RM_LOGI("director: %s is fielded as %s in its own body (%d of its resources are the %s's: motions, sounds, collision)", t->look, LookFighter(t->look), taken,
+            LookFighter(t->look));
+    return t;
+}
+
 // Descriptor writes prepared before SpawnNative (no C++ unwinding inside its __try).
 struct DescriptorWrite {
     std::uint16_t offset = 0;
@@ -152,6 +256,8 @@ struct DescriptorWrite {
 struct SpawnPlan {
     const char* unitClass = nullptr;
     const char* infoClass = nullptr;
+    std::uintptr_t gameVtable = 0;  // a Kijuju look: its fighter's class table, and the look's put in its place
+    std::uintptr_t lookVtable = 0;
     float pos[3]{};
     bool hasFacing = false;
     float facing = 0.0f;
@@ -403,6 +509,8 @@ std::uintptr_t SpawnNative(const SpawnPlan& plan) {
         const auto create = *reinterpret_cast<std::uintptr_t*>(*reinterpret_cast<std::uintptr_t*>(sEnemy) + re5::off::kSEnemyVtableCreate);
         const std::uintptr_t unit = reinterpret_cast<CreateFn>(create)(sEnemy, unitDti, re5::addr::kEnemyUnitGroup, 1, 1);
         if (!unit) return 0;
+        // Before its start, which reads the resource list (the unit manager calls it once the unit is placed).
+        if (plan.lookVtable && *reinterpret_cast<std::uintptr_t*>(unit) == plan.gameVtable) *reinterpret_cast<std::uintptr_t*>(unit) = plan.lookVtable;
         *reinterpret_cast<std::int32_t*>(unit + re5::off::kEnemySetGroup) = plan.dynamicNetworkPlacement ? -1 : 0;
         *reinterpret_cast<std::int32_t*>(unit + re5::off::kEnemySetId) = -1;
         const auto apply = *reinterpret_cast<std::uintptr_t*>(*reinterpret_cast<std::uintptr_t*>(info) + re5::off::kSetInfoVtableApply);
@@ -578,10 +686,22 @@ std::uintptr_t Spawn(const SpawnSpec& spec) {
             return 0;  // Refusal before creating a host-only enemy.
         }
     }
-    const ResolvedInfo& info = ResolveInfo(spec.unitClass);
+    // A Kijuju look comes as the Majini it is dressed as (majini_look.h): its own class stands in a T-pose.
+    const char* fighter = LookFighter(spec.unitClass);
+    const std::string unitClass = FieldedClass(spec.unitClass);
+    if (fighter != nullptr && resources::Available() && !resources::ArchiveLoaded(fighter)) {
+        RM_LOGW("director: %s needs %s's archive for its motions, not loaded on this stage; not spawned", spec.unitClass.c_str(), fighter);
+        return 0;
+    }
+    const LookTable* look = fighter != nullptr ? PreparedLook(spec.unitClass) : nullptr;
+    const ResolvedInfo& info = ResolveInfo(unitClass);
     if (info.infoClass.empty()) return 0;
     SpawnPlan plan;
-    plan.unitClass = spec.unitClass.c_str();
+    plan.unitClass = unitClass.c_str();
+    if (look != nullptr) {
+        plan.gameVtable = look->fighterVtable;
+        plan.lookVtable = reinterpret_cast<std::uintptr_t>(look->vtable);
+    }
     plan.infoClass = info.infoClass.c_str();
     std::memcpy(plan.pos, spec.pos, sizeof(plan.pos));
     plan.hasFacing = spec.facing.has_value();

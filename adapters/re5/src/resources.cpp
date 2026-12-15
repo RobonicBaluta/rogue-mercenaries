@@ -14,6 +14,7 @@
 
 #include "engine.h"
 #include "log.h"
+#include "majini_look.h"
 #include "memory.h"
 #include "re5_layout.h"
 #include "resource_heap.h"
@@ -126,6 +127,8 @@ int __fastcall CommitDetour(std::uintptr_t loader, void*) {
             AddUnique(extras.enemyArchives, g_dev.enemyArchives);
             AddUnique(extras.uiArchives, g_dev.uiArchives);
         }
+        // A Kijuju look fights with its Majini's motions and sounds (majini_look.h): that class comes with it.
+        AddLookFighters(extras.enemyClasses);
         // Requests already in the list are only kept (the loader skips duplicates).
         std::string done;
         int failed = 0;
@@ -248,6 +251,8 @@ bool WeaponLoaded(std::uint16_t item) {
 }
 
 bool ArchiveLoaded(const std::string& name) {
+    // A Kijuju look without its Majini's archive has no motions to fight with (majini_look.h): it counts as not loaded.
+    if (const char* fighter = LookFighter(name); fighter != nullptr && !ArchiveLoaded(fighter)) return false;
     const std::string path = "Image\\Archive\\" + name;
     bool loaded = false;
     ForEachRequest([&](int, std::uintptr_t request) {

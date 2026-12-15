@@ -26,6 +26,7 @@
 #include "engine.h"
 #include "hooks.h"
 #include "log.h"
+#include "majini_look.h"
 #include "memory.h"
 #include "overlay.h"
 #include "re5_layout.h"
@@ -1955,7 +1956,7 @@ void DrawMiniMap(rm::RunController& run, int mapKey, const Point& player) {
 
 // The tests: start the waiting ones as slots free up, follow each, and keep going through the untested points.
 void KillTestUnit(const PointTest& t) {
-    if (t.unit && engine::ReadHp(t.unit) && engine::ClassName(t.unit) == t.unitClass) director::Kill(t.unit);
+    if (t.unit && engine::ReadHp(t.unit) && engine::ClassName(t.unit) == FieldedClass(t.unitClass)) director::Kill(t.unit);
 }
 
 void EndTest(std::size_t which, TestResult::Kind kind, const char* why) {
@@ -2051,7 +2052,7 @@ void TickTests(const Frame& frame) {
     for (std::size_t i = 0; i < g_tests.size();) {
         PointTest& t = g_tests[i];
         const auto hp = engine::ReadHp(t.unit);
-        if (!hp || hp->hp <= 0 || engine::ClassName(t.unit) != t.unitClass) {
+        if (!hp || hp->hp <= 0 || engine::ClassName(t.unit) != FieldedClass(t.unitClass)) {
             EndTest(i, TestResult::Kind::Lost, "the test enemy died or went away first");
             continue;
         }
