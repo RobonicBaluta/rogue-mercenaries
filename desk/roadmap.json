@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-15T15:11:33+01:00",
+ "updated": "2026-12-15T15:41:44+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -12717,7 +12717,7 @@
     "1579590635244224573",
     "1582150824136802474"
    ],
-   "updated": "2026-12-15T13:25:07+01:00",
+   "updated": "2026-12-15T15:41:44+01:00",
    "history": [
     {
      "at": "2026-12-15T10:48:09+01:00",
@@ -12803,9 +12803,15 @@
      "stage": "testing",
      "text": "Map pack 1 is in: Loading Yard, Burning Yard, The Gorge and Floodlight Yard, with a three-second count at each yard's edge, no map twice in a run, NEW tags, THE BUTCHER at home at the Floodlight Yard and a song per map. I loaded all four here first: they work. On both PCs (test DLL BB6CCF95).",
      "commit": "98f6a11"
+    },
+    {
+     "at": "2026-12-15T15:41:44+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Your F8 doors in The Gorge are in the mod's own map now, for everyone: the two big gates, the two doors and the object on the east path are gone from the start. On both PCs (maps.json)."
     }
    ],
-   "progress": "Map pack 1 is in: Loading Yard, Burning Yard, The Gorge and Floodlight Yard, with a three-second count at each yard's edge, no map twice in a run, NEW tags, THE BUTCHER at home at the Floodlight Yard and a song per map. I loaded all four here first: they work. On both PCs (test DLL BB6CCF95).",
+   "progress": "Your F8 doors in The Gorge are in the mod's own map now, for everyone: the two big gates, the two doors and the object on the east path are gone from the start. On both PCs (maps.json).",
    "workshop": {
     "url": "https://claude.ai/artifact/RcnVdm2V4EWnLNV52kntPn",
     "title": "New Maps and Arenas"
@@ -13025,9 +13031,9 @@
    "area": "maps",
    "priority": "next",
    "rank": 69,
-   "stage": "decided",
+   "stage": "building",
    "created": "2026-12-15T11:28:17+01:00",
-   "updated": "2026-12-15T11:29:25+01:00",
+   "updated": "2026-12-15T15:39:42+01:00",
    "history": [
     {
      "at": "2026-12-15T11:28:17+01:00",
@@ -13040,9 +13046,15 @@
      "by": "claude",
      "stage": "decided",
      "text": "Estate Hall and The Sewers, after map pack 1"
+    },
+    {
+     "at": "2026-12-15T15:39:42+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading the Estate Hall's and the Sewers' walk meshes to cut the two arenas"
     }
    ],
-   "progress": "Estate Hall and The Sewers, after map pack 1",
+   "progress": "Reading the Estate Hall's and the Sewers' walk meshes to cut the two arenas",
    "decisions": [
     "Places: Estate Hall (the hall alone) and The Sewers: yes",
     "The anchor monster's grab: mash out, about half your health, too slow kills",
