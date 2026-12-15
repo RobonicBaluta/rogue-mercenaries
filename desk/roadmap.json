@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-15T10:14:59+01:00",
+ "updated": "2026-12-15T13:04:31+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -1567,16 +1567,17 @@
    "area": "maps",
    "priority": "later",
    "rank": 8,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-04T12:00:00+01:00",
-   "updated": "2026-12-06T16:00:00+01:00",
-   "progress": "It works on Mercenaries maps since 0.3.5b (1d22482). Campaign maps need a way to place a ground item, which needs a look in game.",
+   "updated": "2026-12-15T13:04:31+01:00",
+   "progress": "Built with the card mission-hourglasses (036e724): two hourglasses on every campaign map, one in each boss arena. Test it from that card.",
    "workshop": {
     "url": "https://claude.ai/artifact/6DUR1mKqdi272uCq4hNpKQ",
     "title": "Hourglass Missions"
    },
    "commits": [
-    "1d22482"
+    "1d22482",
+    "036e724"
    ],
    "history": [
     {
@@ -1584,8 +1585,29 @@
      "by": "claude",
      "stage": "building",
      "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    },
+    {
+     "at": "2026-12-15T11:08:19+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Carried on by the card mission-hourglasses (the same ask, 2026-12-15): its workshop asks how many, where and which modes. The missing piece, a way to place a ground item, looks solved (the game's 0x007BE550, found 2026-12-13); not seen in game yet."
+    },
+    {
+     "at": "2026-12-15T13:04:31+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Built with the card mission-hourglasses (036e724): two hourglasses on every campaign map, one in each boss arena. Test it from that card.",
+     "commit": "036e724"
     }
-   ]
+   ],
+   "checks": [
+    {
+     "text": "The tests on the card mission hourglasses",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "waiting": ""
   },
   {
    "id": "own-guns-files-only",
@@ -12365,7 +12387,7 @@
    "suggestions": [
     "1578247021599654028"
    ],
-   "updated": "2026-12-14T16:57:40+01:00",
+   "updated": "2026-12-15T12:55:40+01:00",
    "history": [
     {
      "at": "2026-12-14T16:42:13+01:00",
@@ -12384,9 +12406,15 @@
      "by": "claude",
      "stage": "workshop",
      "text": "Twelve questions for a BOSS RUSH mode, with renders and mock-ups: fight order (tiers shuffled inside vs all shuffled vs fixed), the mini-boss warm-ups (packs, champions, both), length (Short 5 / Full 11), starting kit, what happens between fights, when it opens and which bosses are in it, what it pays and counts, time vs points ranking, its name on the main menu, the between-fight screen (tower, run map, card), Irving and Ndesu, online; plus 8 quick picks (boss practice, title cards, no-hit medals, one continue, boss-only rewards, endless, daily rush, two champions at once). My pick marked on "
+    },
+    {
+     "at": "2026-12-15T12:55:40+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "From project-bingo-re4-enemies (the user's quick pick, 2026-12-15): El Gigante joins BOSS RUSH when Project Bingo runs. His arena is map key 92 (economy.json project_bingo.giant.key, on the Village), offered only while RunController::BingoHas(rm::bingo::kGiant)."
     }
    ],
-   "progress": "Twelve questions for a BOSS RUSH mode, with renders and mock-ups: fight order (tiers shuffled inside vs all shuffled vs fixed), the mini-boss warm-ups (packs, champions, both), length (Short 5 / Full 11), starting kit, what happens between fights, when it opens and which bosses are in it, what it pays and counts, time vs points ranking, its name on the main menu, the between-fight screen (tower, run map, card), Irving and Ndesu, online; plus 8 quick picks (boss practice, title cards, no-hit medals, one continue, boss-only rewards, endless, daily rush, two champions at once). My pick marked on ",
+   "progress": "From project-bingo-re4-enemies (the user's quick pick, 2026-12-15): El Gigante joins BOSS RUSH when Project Bingo runs. His arena is map key 92 (economy.json project_bingo.giant.key, on the Village), offered only while RunController::BingoHas(rm::bingo::kGiant).",
    "workshop": {
     "url": "https://claude.ai/artifact/EZsYp2Zk1yEyTT1V12ffEC",
     "title": "Boss Arena"
@@ -12468,9 +12496,699 @@
    ],
    "waiting": "",
    "version": "0.3.9b"
+  },
+  {
+   "id": "new-maps",
+   "title": "New maps",
+   "ask": "Mew's suggestion on Discord #suggestions: \"New maps\"\n\nI don't think an example is necessary (though I can provide one if needed), but I would like to see more variety among the maps; it made me realize that there are very few maps in the game.",
+   "source": "Discord #suggestions: \"New maps\" by Mew, 2026-12-14",
+   "area": "gameplay",
+   "priority": "next",
+   "rank": 65,
+   "stage": "dropped",
+   "created": "2026-12-15T10:44:40+01:00",
+   "links": [
+    "https://discord.com/channels/1573994989816381571/1582150824136802474",
+    "https://claude.ai/artifact/RcnVdm2V4EWnLNV52kntPn"
+   ],
+   "suggestions": [
+    "1582150824136802474"
+   ],
+   "updated": "2026-12-15T11:11:07+01:00",
+   "history": [
+    {
+     "at": "2026-12-15T10:44:40+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-15T10:44:42+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Claude: make a workshop"
+    },
+    {
+     "at": "2026-12-15T11:11:07+01:00",
+     "by": "claude",
+     "stage": "dropped",
+     "text": "Combined into new-arena-ideas, as you asked: one workshop for both (New Maps and Arenas). Mew's suggestion is linked to that card now."
+    }
+   ],
+   "progress": "Combined into new-arena-ideas, as you asked: one workshop for both (New Maps and Arenas). Mew's suggestion is linked to that card now.",
+   "waiting": ""
+  },
+  {
+   "id": "project-bingo-re4-enemies",
+   "title": "Project Bingo (RE4 Enemies)",
+   "ask": "Mew's suggestion on Discord #suggestions: \"Project Bingo (RE4 Enemies)\"\n\nA mod released today—which seems likely to receive updates—could be a cool addition, as it features animations and voices rather than just being a simple reskin.\n\nhttps://www.nexusmods.com/residentevil5goldedition/mods/1326",
+   "source": "Discord #suggestions: \"Project Bingo (RE4 Enemies)\" by Mew, 2026-12-14",
+   "area": "gameplay",
+   "priority": "next",
+   "rank": 66,
+   "stage": "building",
+   "created": "2026-12-15T10:46:46+01:00",
+   "links": [
+    "https://discord.com/channels/1573994989816381571/1582148588601868498"
+   ],
+   "suggestions": [
+    "1582148588601868498"
+   ],
+   "updated": "2026-12-15T13:01:07+01:00",
+   "history": [
+    {
+     "at": "2026-12-15T10:46:46+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-15T10:46:48+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Claude: make a workshop"
+    },
+    {
+     "at": "2026-12-15T10:58:49+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "Nine questions on the RE4 enemies mod (Zealots, Bella Sisters, the Giant): how far to go while it's a work in progress, how players install it beside its second loader, where they appear (a cult arena, mixed in, a whole RE4 run), how early, what each of the three is to fight, what Climb and Cut does, and whether to message Cixon64 (message drafted); eight quick picks. It also needs two Nexus downloads from you in E:\\Descargas: RE4 Enemies V2 (mod 1326) and MT Framework Extender 1.1 (mod 1277)"
+    },
+    {
+     "at": "2026-12-15T11:32:39+01:00",
+     "by": "you",
+     "stage": "workshop",
+     "text": "Answered the workshop: sent to Claude to build"
+    },
+    {
+     "at": "2026-12-15T11:35:17+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "The real Zealots, Bella Sisters and Giant in runs now: a cult arena on the run map, the Sisters breaking in as a pair, the Giant as a hard boss at arena 4; offline, in any run, from one mods folder"
+    },
+    {
+     "at": "2026-12-15T11:35:17+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Opening the two downloads: what the mod's enemies are to the game, and whether its loader runs beside ours"
+    },
+    {
+     "at": "2026-12-15T11:41:09+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Read the mod's plugin: it needs no Extender (one download is enough), doesn't patch anything we patch, and lets our spawner pick each enemy and robe colour. Now building: loading it from mods\\Enemies\\Project Bingo"
+    },
+    {
+     "at": "2026-12-15T11:51:11+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Writing the build: the enemies' config, the Giant's arena and the run planning first, then the mod's loading and spawning"
+    },
+    {
+     "at": "2026-12-15T12:20:52+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "The run planning and its tests are written; now the game side: starting the mod from its folder, spawning the Zealots, the Sisters and El Gigante, and his three Cuts."
+    },
+    {
+     "at": "2026-12-15T12:30:35+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "The game side is written; compiling it and its tests now (this PC is short of memory and C: is full, so builds go slowly)"
+    },
+    {
+     "at": "2026-12-15T13:01:07+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "It all compiles and the tests pass; a fresh reader found four bugs (an arena whose files don't fit lost its own enemies; on high Ascension only one Sister came), fixed now and being tested"
+    }
+   ],
+   "progress": "It all compiles and the tests pass; a fresh reader found four bugs (an arena whose files don't fit lost its own enemies; on high Ascension only one Sister came), fixed now and being tested",
+   "workshop": {
+    "url": "https://claude.ai/artifact/CfdmXFwtSDQ98E2hLhh3Xd",
+    "title": "Project Bingo workshop"
+   },
+   "waiting": "",
+   "decisions": [
+    "How far: the real enemies, now, with their own models, moves and voices (stop and tell you if the first tests fail)",
+    "Install: both downloads (Project Bingo and MT Framework Extender) in mods\\Enemies\\Project Bingo; ROGUE MERCENARIES starts them; MOD SETTINGS says RUNNING or the one fix",
+    "Where: a cult arena on the run map, LOS ILUMINADOS: every regular enemy a Zealot, pay x1.5, at most one per four arenas. Your note: \"we will have their own maps to work with this idea from the new maps card\" (RE4 Castle, RE4 Village day, RE4 Cabin on the fan-made maps card): the cult arena takes those maps once they are in",
+    "How early: in any run, no Ascension needed (Zealots from arena 3, the Sisters from threat 3)",
+    "Zealots: black robes are the crowd (health x1.15); now and then a wine-red Leader (health x2), Zealots near him take 30% less damage while he stands",
+    "Bella Sisters: both break in together halfway through an arena, 4,000 health each; when one dies the other gets 35% faster",
+    "The Giant: a real hard boss at arena 4 beside U-8 and Popokarimu, in the Village, 15,000 health; beating it counts the same",
+    "Climb and Cut: each Cut takes a quarter of its health, three times at most",
+    "Cixon64: you send the message, I start without waiting",
+    "Quick picks do: the name EL GIGANTE, a warning line for each, Dr. Salvador / Garrador / Verdugo can break into the cult arena, check the mod's page at each release, the Giant in the Boss Arena mode (your pick over my Later; that mode's own page is not answered yet). Later: the church bell, a ? stop with the cult, Zealots' heads bursting into plagas"
+   ]
+  },
+  {
+   "id": "new-arena-ideas",
+   "title": "NEW ARENA IDEAS:",
+   "ask": "MrPatriot's suggestion on Discord #suggestions: \"NEW ARENA IDEAS:\"\n\nMain Campaign - Chapter 3-1 Islands (See on screenshots)\nMain Campaign - Ndesu Area\nMain Campaign - Oil Refinery (Double chainsaw fight area)\nMain Campaign - Josh's Elevator (Where you have to protect Josh while he activates the elevator)\nMain Campaign - Oil Refinery Dock (Where you have a countdown cause the island is about to explode)\nLost In Nightmares - Estate Entrance\nLost In Nightmares - The Sewers (Where you fight multiple of those anchor enemies)\nDesperate Escape - Literally the first area where you fight would make for a good arena.\nDesperate Escape - The Chainsaw Man arena you find not much later is pretty tight, too.\nDesperate Escape - The area where you have to dodge enemy rockets has a lot of sections that I consider good candidates, too (without the rocket turrets). (PLEASE don't add the rocket turrets).\nDesperate Escape - The Executioner arena (I think it's the area before the last arena, it's a pretty good one in my opinion).\n\nEXTRA IDEA - Maybe add the anchor monster as a possible enemy champion? That'd be cool. And scary.\n\nReplies:\n- MrPatriot: The ones Discord didn't let me upload all at once\n- Ｃｈｅｌａｓ: I'm so down to make themes for these\n- Zard: Bro that anchor guy isnt programmed for single player he just instakills no mash if you get grabbed 💔\n- Zard: I played against him in boss revenge mod and he was a dick\n- MrPatriot: Yeah I know that's why I want him only as a Champion XD\n- MrPatriot: he IS a dick\n- Zard: diabolical\n- Ｃｈｅｌａｓ: A dick but a small one, with advance movement he's slightly easier to take than the axe majini",
+   "source": "Discord #suggestions: \"NEW ARENA IDEAS:\" by MrPatriot, 2026-12-07",
+   "area": "maps",
+   "priority": "next",
+   "rank": 67,
+   "stage": "building",
+   "created": "2026-12-15T10:48:09+01:00",
+   "links": [
+    "https://discord.com/channels/1573994989816381571/1579590635244224573",
+    "https://discord.com/channels/1573994989816381571/1582150824136802474"
+   ],
+   "suggestions": [
+    "1579590635244224573",
+    "1582150824136802474"
+   ],
+   "updated": "2026-12-15T12:49:58+01:00",
+   "history": [
+    {
+     "at": "2026-12-15T10:48:09+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-15T10:48:12+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Claude: make a workshop"
+    },
+    {
+     "at": "2026-12-15T11:11:06+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Linked a player's suggestion: \"New maps\""
+    },
+    {
+     "at": "2026-12-15T11:11:06+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "Combined with the New maps card (Mew). Yes, later or no on 20 places: MrPatriot's twelve and eight more I found, each with a picture, a floor plan, its size and the catch. Then nine questions: one fight or the whole level, what happens at its edge, who fights there, the anchor monster's grab, Josh's and the dock's moments, a rule against repeated maps, fan-made maps from Nexus (12 to pick from), which pack comes first, who checks the maps. Eight quick picks, my pick marked on everything"
+    },
+    {
+     "at": "2026-12-15T11:26:58+01:00",
+     "by": "you",
+     "stage": "workshop",
+     "text": "Answered the workshop: sent to Claude to build"
+    },
+    {
+     "at": "2026-12-15T11:27:28+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Fourteen places in, one arena a fight, a pack a version with Desperate Escape first; fresh maps before repeats; fan maps from a folder; the anchor monster's grab can be mashed"
+    },
+    {
+     "at": "2026-12-15T11:29:25+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Map pack 1, Desperate Escape's four yards (Loading Yard, Burning Yard, The Gorge, Floodlight Yard): each yard its own map beside the stage it loads, the leave-the-yard count, no map twice before every other. The other packs, the fan maps and night/fog have their own cards."
+    },
+    {
+     "at": "2026-12-15T11:45:07+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "The four yards, the no-repeat rule, the NEW tag, THE BUTCHER's home, songs per map and the 3-second edge countdown are written; now building and testing them"
+    },
+    {
+     "at": "2026-12-15T12:08:47+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Both builds pass; fixing the small gaps the second read found (a ? stop could hide a new map, a map's song with a missing file, starts moved in the editor), then one more full build"
+    },
+    {
+     "at": "2026-12-15T12:27:43+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Everything written and tested (no map comes up twice on 300 test runs; each new rule proven by breaking it). The final game build is waiting for memory: several chats are compiling and C: is full"
+    },
+    {
+     "at": "2026-12-15T12:47:12+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Needs you: Is this PC (DESKTOP-EJB6M8P) free for about 20 minutes? Map pack 1 is built and every test passes. Before you get it, I need to open RE5 here and start each of the four yards once, as you picked: the stage two of them use has never been loaded by the mod. I back up what is installed and your progress first, and put both back after. Anything that hangs is set aside."
+    },
+    {
+     "at": "2026-12-15T12:49:58+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Loading check on this PC now: RE5 is opened here for the four yards, about 20 minutes. Please don't install or play here meanwhile"
+    }
+   ],
+   "progress": "Loading check on this PC now: RE5 is opened here for the four yards, about 20 minutes. Please don't install or play here meanwhile",
+   "workshop": {
+    "url": "https://claude.ai/artifact/RcnVdm2V4EWnLNV52kntPn",
+    "title": "New Maps and Arenas"
+   },
+   "waiting": "",
+   "decisions": [
+    "Places, yes: Loading Yard, Burning Yard, The Gorge, Floodlight Yard (Desperate Escape); Estate Hall, The Sewers (Lost in Nightmares); Stilt Village, Palisade Village, Oil Refinery, Oil Field Dock; Urban District, Underground Garden, Monarch Room Entrance, Virus Lab",
+    "Places, later: Control Facility (Josh's elevator), Execution Ground",
+    "Places, no: Ndesu's Square, The Labyrinth, Missile Area 1st Floor, The Pyramid",
+    "q1 A: one arena for each fight, not the whole level",
+    "q2 A: at the edge of a yard a three-second count, then you're back in the yard",
+    "q3 B (not my pick): the usual Mercenaries mix fights there, as on today's campaign maps",
+    "q4 A: the anchor monster's grab hurts and can be mashed out of (about half your health); too slow and it kills",
+    "q5 C (not my pick): only the places, never Josh's or the dock's moment",
+    "q6 A: no map twice on a run's map until every other has been used, and the last run's maps go last",
+    "q7 A: fan-made maps from mods\\Maps, each its own arena; prove it with The Alleyway first",
+    "Fan maps wanted: The Alleyway, RE4 Castle, RE4 Village day (not night), Spencer's Garden, Raccoon City Cemetery, RE4 Cabin, Night Terror (note: 'this are 2 maps'). Later: RE1 Mansion, RE4 Village night, Train Station. Skip: P4 Lab, Wesker's Assault Bomber",
+    "q8 A: a pack a version, Desperate Escape first, the repeat rule with it",
+    "q9 A: I load each stage on this PC when you say it's free, then you walk the ones that work and fix spots with F8",
+    "Do now: NEW tag on maps not fought on, new maps come up first, champions at home, a map can have its own song, thank MrPatriot and Mew, night and fog versions of today's maps. Later: a MAPS page, a vote on the next pack"
+   ]
+  },
+  {
+   "id": "mission-hourglasses",
+   "title": "mission hourglasses",
+   "ask": "we need to make them appear in all maps, not only on the base mercenaries",
+   "source": "You, 2026-12-15",
+   "area": "gameplay",
+   "priority": "next",
+   "rank": 68,
+   "stage": "testing",
+   "created": "2026-12-15T10:57:35+01:00",
+   "updated": "2026-12-15T13:04:31+01:00",
+   "history": [
+    {
+     "at": "2026-12-15T10:57:35+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-15T10:57:35+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Claude: make a workshop"
+    },
+    {
+     "at": "2026-12-15T11:08:19+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "Eight questions: how many hourglasses on the 22 maps without any, where they stand, how you tell them from chests, the cards' pay and hard cards, boss arenas, style runs, online; plus which boss missions and six quick picks. Each has my pick marked."
+    },
+    {
+     "at": "2026-12-15T11:18:07+01:00",
+     "by": "you",
+     "stage": "workshop",
+     "text": "Answered the workshop: sent to Claude to build"
+    },
+    {
+     "at": "2026-12-15T11:19:30+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Two hourglasses on every new map, drawn spots, a sign within 15 m; four boss missions; five cards get more time; solo and split screen first, online next"
+    },
+    {
+     "at": "2026-12-15T11:19:30+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "How the game makes its hourglass, so a campaign map can have one"
+    },
+    {
+     "at": "2026-12-15T11:35:33+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "The rules and the game's side are written (spots, boss missions, cards that fit, signs, the stage-end row, the achievement); tests and the first build next"
+    },
+    {
+     "at": "2026-12-15T12:06:53+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Built: x64 and Win32, every test green. A second read by a fresh reviewer is running, then it is installed on your PCs"
+    },
+    {
+     "at": "2026-12-15T12:20:55+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "The second read is back with five likely bugs (Pour It On between a boss's phases, a miss after the boss dies, player 2's start, Aheri's map without a start, the stage end's small text): checking and fixing each"
+    },
+    {
+     "at": "2026-12-15T12:27:37+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "The second read's seven points are fixed, each with a test: a boss going down between phases counts, its card's clock waits, no miss after its death, nothing at player 2's feet, Aheri's deck, the stage end's small text, the Executioner's Promise. Building and testing again, then both PCs"
+    },
+    {
+     "at": "2026-12-15T13:04:31+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Every campaign map has two hourglasses and every boss arena one, in solo and split screen, with the sign, the four boss missions, longer times for five cards, the BONUS TIME row at the stage's end and Hourglass Hunter. A second reader found seven problems before you got it, all fixed. On DESKTOP-RJC1QUT now (test DLL F5DC4234); this PC gets it when the new-maps chat is done with the game. Not seen in game yet: whether the game really puts an hourglass on a campaign map.",
+     "commit": "036e724"
+    }
+   ],
+   "progress": "Every campaign map has two hourglasses and every boss arena one, in solo and split screen, with the sign, the four boss missions, longer times for five cards, the BONUS TIME row at the stage's end and Hourglass Hunter. A second reader found seven problems before you got it, all fixed. On DESKTOP-RJC1QUT now (test DLL F5DC4234); this PC gets it when the new-maps chat is done with the game. Not seen in game yet: whether the game really puts an hourglass on a campaign map.",
+   "workshop": {
+    "url": "https://claude.ai/artifact/M17khFiFKmucWQHLpvC7JL",
+    "title": "Hourglasses everywhere"
+   },
+   "waiting": "",
+   "decisions": [
+    "Two hourglasses on every campaign map from the arena's start",
+    "Spots are drawn new each time, from the map's chest spots the chests aren't using",
+    "Within 15 m a sign shows HOURGLASS and the distance, the supply crates' kind of marker",
+    "New maps pay and punish exactly like the base maps",
+    "More seconds for five cards: Marksman 40, Chain Reaction 45, Close and Personal 50, Fire in the Hole 60, Full Combo 60; style runs keep 30",
+    "Boss arenas: one hourglass near your start, with boss missions",
+    "Boss missions: Pour It On, Untouchable, Mixed Arsenal, Show Off (Beat the Sand and Clear the Room are out)",
+    "Style runs: +30 s each, at most +45 s a stage, on every map",
+    "Solo and split screen ship first; online follows as its own card, base maps included",
+    "The base maps' own hourglasses get the same sign",
+    "A card never asks for more kills than enemies still to come",
+    "The stage's end gets a BONUS TIME row: cards done and missed, what they paid",
+    "An achievement: finish a card on 10 different maps",
+    "Later: hourglass spots in the F8 editor, a ticking sound within 10 m"
+   ],
+   "checks": [
+    {
+     "text": "A normal run on a campaign map (The Port, Savanna, Caves, Train Station ...): two pale stone hourglasses from the start. If there are none, tell me: the log says why",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Walk within 15 m of one: a gold HOURGLASS sign with the distance. On a Mercenaries map too",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Pick one up: a BONUS TIME card starts. Finish one, let one run out",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "A boss arena: one hourglass near where you start, and a boss card (Pour It On, Untouchable, Mixed Arsenal or Show Off)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "The stage's end: a BONUS TIME row, like 1 OF 2, with what it paid",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Split screen: no hourglass at either player's feet at the start",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "036e724"
+   ]
+  },
+  {
+   "id": "map-pack-2-lost-in-nightmares",
+   "title": "Map pack 2: Lost in Nightmares",
+   "ask": "The Estate Hall (the hall alone, no doors in the fight) and The Sewers as arenas, with the anchor monster at home there. His grab hurts and can be mashed out of for about half your health; too slow and it kills. After map pack 1.",
+   "source": "You, 2026-12-15, the New Maps and Arenas workshop (card new-arena-ideas): \"A pack a version, Desperate Escape first\"",
+   "area": "maps",
+   "priority": "next",
+   "rank": 69,
+   "stage": "decided",
+   "created": "2026-12-15T11:28:17+01:00",
+   "updated": "2026-12-15T11:29:25+01:00",
+   "history": [
+    {
+     "at": "2026-12-15T11:28:17+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-15T11:29:25+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Estate Hall and The Sewers, after map pack 1"
+    }
+   ],
+   "progress": "Estate Hall and The Sewers, after map pack 1",
+   "decisions": [
+    "Places: Estate Hall (the hall alone) and The Sewers: yes",
+    "The anchor monster's grab: mash out, about half your health, too slow kills",
+    "THE HANGMAN likes the Sewers (can still turn up elsewhere)",
+    "The usual Mercenaries mix of enemies",
+    "Leaving the arena: 3-second count, then put back"
+   ],
+   "waiting": ""
+  },
+  {
+   "id": "map-pack-3-the-marsh-and-the-oil-field",
+   "title": "Map pack 3: the marsh and the oil field",
+   "ask": "Stilt Village, Palisade Village, Oil Refinery and Oil Field Dock as arenas (the Control Facility with Josh's elevator: later). Only the places, no protecting Josh, no countdown. After map pack 2.",
+   "source": "You, 2026-12-15, the New Maps and Arenas workshop (card new-arena-ideas): \"A pack a version, Desperate Escape first\"",
+   "area": "maps",
+   "priority": "next",
+   "rank": 70,
+   "stage": "decided",
+   "created": "2026-12-15T11:28:18+01:00",
+   "updated": "2026-12-15T11:29:26+01:00",
+   "history": [
+    {
+     "at": "2026-12-15T11:28:18+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-15T11:29:26+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Stilt Village, Palisade Village, Oil Refinery, Oil Field Dock, after map pack 2"
+    }
+   ],
+   "progress": "Stilt Village, Palisade Village, Oil Refinery, Oil Field Dock, after map pack 2",
+   "decisions": [
+    "Places: Stilt Village, Palisade Village, Oil Refinery, Oil Field Dock: yes; Control Facility: later",
+    "Only the places: no Josh to protect, no countdown",
+    "THE WOODSMAN likes the Oil Refinery",
+    "The usual Mercenaries mix of enemies"
+   ],
+   "waiting": ""
+  },
+  {
+   "id": "map-pack-4-urban-district-underground-ga",
+   "title": "Map pack 4: Urban District, Underground Garden, Monarch Room Entrance, Virus Lab",
+   "ask": "Four more places as arenas. Execution Ground: later, once its hang is understood. After map pack 3.",
+   "source": "You, 2026-12-15, the New Maps and Arenas workshop (card new-arena-ideas): \"A pack a version, Desperate Escape first\"",
+   "area": "maps",
+   "priority": "later",
+   "rank": 37,
+   "stage": "decided",
+   "created": "2026-12-15T11:28:18+01:00",
+   "updated": "2026-12-15T11:29:26+01:00",
+   "history": [
+    {
+     "at": "2026-12-15T11:28:18+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-15T11:29:26+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Urban District, Underground Garden, Monarch Room Entrance, Virus Lab, after map pack 3"
+    }
+   ],
+   "progress": "Urban District, Underground Garden, Monarch Room Entrance, Virus Lab, after map pack 3",
+   "decisions": [
+    "Places: Urban District, Underground Garden, Monarch Room Entrance, Virus Lab: yes; Execution Ground: later",
+    "The usual Mercenaries mix of enemies"
+   ],
+   "waiting": ""
+  },
+  {
+   "id": "fan-made-maps-in-a-mods-maps-folder",
+   "title": "Fan-made maps in a mods\\Maps folder",
+   "ask": "Each fan map its own arena beside the stage it was made to replace, spawn points read from its own files, its maker named, nothing in our package. Prove it with The Alleyway first. Wanted: The Alleyway (1072), RE4 Castle (1105), RE4 Village day (1067), Spencer's Garden (1146), Raccoon City Cemetery (1063), RE4 Cabin (1224), Night Terror (765, your note: 'this are 2 maps'). Later: RE1 Mansion, RE4 Village night, Train Station. Skip: P4 Lab, Wesker's Assault Bomber.",
+   "source": "You, 2026-12-15, the New Maps and Arenas workshop (card new-arena-ideas): \"A pack a version, Desperate Escape first\"",
+   "area": "maps",
+   "priority": "next",
+   "rank": 71,
+   "stage": "decided",
+   "created": "2026-12-15T11:28:18+01:00",
+   "updated": "2026-12-15T12:55:40+01:00",
+   "history": [
+    {
+     "at": "2026-12-15T11:28:18+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-15T11:29:26+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "A mods\\Maps folder, each map its own arena; The Alleyway first"
+    },
+    {
+     "at": "2026-12-15T12:55:40+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "From project-bingo-re4-enemies (the user, 2026-12-15: 'we will have their own maps to work with this idea from the new maps card'): once the RE4 maps are in, put their map keys in configs/economy.json project_bingo.cult.maps, and Los Iluminados' arenas are fought there."
+    }
+   ],
+   "progress": "From project-bingo-re4-enemies (the user, 2026-12-15: 'we will have their own maps to work with this idea from the new maps card'): once the RE4 maps are in, put their map keys in configs/economy.json project_bingo.cult.maps, and Los Iluminados' arenas are fought there.",
+   "decisions": [
+    "Each fan map is its own arena beside the stage it replaces, spawn points from its own files",
+    "The Alleyway first as the proof",
+    "Wanted: 1072, 1105, 1067, 1146, 1063, 1224, 765 (it is 2 maps); later: 1058, 1068, 1134; skip: 1069, 844",
+    "Nothing of theirs in our package; makers credited"
+   ],
+   "waiting": ""
+  },
+  {
+   "id": "night-and-fog-versions-of-today-s-maps",
+   "title": "Night and fog versions of today's maps",
+   "ask": "The same Village at night, the Port in fog: the light and fog of a stage changed. You marked it Do now. Untried: first find out how a stage's light and fog are set.",
+   "source": "You, 2026-12-15, the New Maps and Arenas workshop (card new-arena-ideas): \"A pack a version, Desperate Escape first\"",
+   "area": "maps",
+   "priority": "next",
+   "rank": 72,
+   "stage": "decided",
+   "created": "2026-12-15T11:28:18+01:00",
+   "updated": "2026-12-15T11:29:26+01:00",
+   "history": [
+    {
+     "at": "2026-12-15T11:28:18+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-15T11:29:26+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Night and fog versions of today's maps: do now"
+    }
+   ],
+   "progress": "Night and fog versions of today's maps: do now",
+   "decisions": [
+    "Quick pick p-night: do now"
+   ],
+   "waiting": ""
+  },
+  {
+   "id": "hourglasses-online",
+   "title": "Hourglasses online",
+   "ask": "Your pick for online: solo and split screen first; online follows as its own card, base maps included.",
+   "source": "You, 2026-12-15, the Hourglasses everywhere workshop",
+   "area": "online",
+   "priority": "next",
+   "rank": 73,
+   "stage": "decided",
+   "created": "2026-12-15T13:04:16+01:00",
+   "updated": "2026-12-15T13:04:30+01:00",
+   "history": [
+    {
+     "at": "2026-12-15T13:04:16+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-15T13:04:30+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Decided with the offline part: hourglasses and BONUS TIME cards in online runs, the Mercenaries maps' own included. Today no card starts online at all and the campaign maps' new ones are left out (both logs say so)."
+    }
+   ],
+   "progress": "Decided with the offline part: hourglasses and BONUS TIME cards in online runs, the Mercenaries maps' own included. Today no card starts online at all and the campaign maps' new ones are left out (both logs say so).",
+   "workshop": {
+    "url": "https://claude.ai/artifact/M17khFiFKmucWQHLpvC7JL",
+    "title": "Hourglasses everywhere"
+   },
+   "decisions": [
+    "Online follows the solo and split screen build, as its own card",
+    "The Mercenaries maps' own hourglasses count online too"
+   ],
+   "waiting": ""
+  },
+  {
+   "id": "hourglass-spots-in-the-f8-editor",
+   "title": "Hourglass spots in the F8 editor",
+   "ask": "Your quick pick, later: place and move the hourglass spots in the map editor.",
+   "source": "You, 2026-12-15, the Hourglasses everywhere workshop",
+   "area": "maps",
+   "priority": "later",
+   "rank": 38,
+   "stage": "asked",
+   "created": "2026-12-15T13:04:16+01:00",
+   "updated": "2026-12-15T13:04:31+01:00",
+   "history": [
+    {
+     "at": "2026-12-15T13:04:16+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-15T13:04:31+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Today the spots are drawn from each map's chest spots, then its ground points; spots of your own would go first."
+    }
+   ],
+   "progress": "Today the spots are drawn from each map's chest spots, then its ground points; spots of your own would go first.",
+   "workshop": {
+    "url": "https://claude.ai/artifact/M17khFiFKmucWQHLpvC7JL",
+    "title": "Hourglasses everywhere"
+   }
+  },
+  {
+   "id": "a-ticking-sound-near-an-hourglass",
+   "title": "A ticking sound near an hourglass",
+   "ask": "Your quick pick, later: the hourglass ticks when you are within 10 m.",
+   "source": "You, 2026-12-15, the Hourglasses everywhere workshop",
+   "area": "gameplay",
+   "priority": "later",
+   "rank": 39,
+   "stage": "asked",
+   "created": "2026-12-15T13:04:17+01:00",
+   "updated": "2026-12-15T13:04:31+01:00",
+   "history": [
+    {
+     "at": "2026-12-15T13:04:17+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-15T13:04:31+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "The sign within 15 m is in; this adds a sound within 10 m."
+    }
+   ],
+   "progress": "The sign within 15 m is in; this adds a sound within 10 m.",
+   "workshop": {
+    "url": "https://claude.ai/artifact/M17khFiFKmucWQHLpvC7JL",
+    "title": "Hourglasses everywhere"
+   }
   }
  ],
  "workshops": [
+  {
+   "url": "https://claude.ai/artifact/RcnVdm2V4EWnLNV52kntPn",
+   "title": "New Maps and Arenas",
+   "date": "2026-12-15",
+   "state": "answered",
+   "about": "Combined with the New maps card (Mew). Yes, later or no on 20 places: MrPatriot's twelve and eight more I found, each with a picture, a floor plan, its size and the catch. Then nine questions: one fight or the whole level, what happens at its edge, who fights there, the anchor monster's grab, Josh's and the dock's moments, a rule against repeated maps, fan-made maps from Nexus (12 to pick from), which pack comes first, who checks the maps. Eight quick picks, my pick marked on everything"
+  },
+  {
+   "url": "https://claude.ai/artifact/M17khFiFKmucWQHLpvC7JL",
+   "title": "Hourglasses everywhere",
+   "date": "2026-12-15",
+   "state": "open",
+   "about": "Eight questions: how many hourglasses on the 22 maps without any, where they stand, how you tell them from chests, the cards' pay and hard cards, boss arenas, style runs, online; plus which boss missions and six quick picks. Each has my pick marked."
+  },
+  {
+   "url": "https://claude.ai/artifact/CfdmXFwtSDQ98E2hLhh3Xd",
+   "title": "Project Bingo workshop",
+   "date": "2026-12-15",
+   "state": "answered",
+   "about": "Nine questions on the RE4 enemies mod (Zealots, Bella Sisters, the Giant): how far to go while it's a work in progress, how players install it beside its second loader, where they appear (a cult arena, mixed in, a whole RE4 run), how early, what each of the three is to fight, what Climb and Cut does, and whether to message Cixon64 (message drafted); eight quick picks. It also needs two Nexus downloads from you in E:\\Descargas: RE4 Enemies V2 (mod 1326) and MT Framework Extender 1.1 (mod 1277)"
+  },
   {
    "url": "https://claude.ai/artifact/EZsYp2Zk1yEyTT1V12ffEC",
    "title": "Boss Arena",
