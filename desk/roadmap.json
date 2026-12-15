@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-15T13:57:40+01:00",
+ "updated": "2026-12-15T15:06:18+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -13166,9 +13166,9 @@
    "area": "maps",
    "priority": "next",
    "rank": 72,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-15T11:28:18+01:00",
-   "updated": "2026-12-15T13:39:02+01:00",
+   "updated": "2026-12-15T15:06:18+01:00",
    "history": [
     {
      "at": "2026-12-15T11:28:18+01:00",
@@ -13187,13 +13187,62 @@
      "by": "claude",
      "stage": "building",
      "text": "Finding out how a stage's light and fog are set, from the game's files and code (RE5 is not opened)"
+    },
+    {
+     "at": "2026-12-15T13:57:54+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Written: night and fog are planned on a run's maps, kept in the save, tagged on the run map and sent to the partner. Building and testing now; RE5 stays closed."
+    },
+    {
+     "at": "2026-12-15T14:46:12+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Built and tested (39 of 39 in both trees, each rule's test seen failing when it is broken). Going through the gate now; then both PCs."
+    },
+    {
+     "at": "2026-12-15T15:06:18+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Open-air maps are now and then fought at night or in thick fog (2 in 5 of them; never a boss or a ? stop), tagged NIGHT or FOG on the run map. Solo, split screen and online. On both PCs (test DLL AF9EF6D4). Not seen in game yet: how dark and how thick are my guesses, so tell me per map what is too much or too little.",
+     "commit": "66434a6"
     }
    ],
-   "progress": "Finding out how a stage's light and fog are set, from the game's files and code (RE5 is not opened)",
+   "progress": "Open-air maps are now and then fought at night or in thick fog (2 in 5 of them; never a boss or a ? stop), tagged NIGHT or FOG on the run map. Solo, split screen and online. On both PCs (test DLL AF9EF6D4). Not seen in game yet: how dark and how thick are my guesses, so tell me per map what is too much or too little.",
    "decisions": [
     "Quick pick p-night: do now"
    ],
-   "waiting": ""
+   "waiting": "",
+   "checks": [
+    {
+     "text": "In an arena on the Village, TESTER > LOOK: NIGHT, then FOG, then OFF. The light changes over a second; you can still see the enemies and where you walk. Say too dark, too thick or too weak",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "The same on Public Assembly, The Port and Shanty Town: the sky goes with it",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "In a run, NEXT ROUTE shows a NIGHT or FOG tag on some maps; pick one: the arena starts already in it and its start line says so",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "After that arena: the results, the shop, the next map and the main menu have their normal light",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Online, both PCs: the route vote tags the same maps on both, and both see the same night or fog from the start",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "66434a6"
+   ]
   },
   {
    "id": "hourglasses-online",
@@ -13292,6 +13341,34 @@
     "url": "https://claude.ai/artifact/M17khFiFKmucWQHLpvC7JL",
     "title": "Hourglasses everywhere"
    }
+  },
+  {
+   "id": "crash-mid-run-a-game-thread-lost-its-sta",
+   "title": "Crash mid-run: a game thread lost its stack",
+   "ask": "also, just got a crash",
+   "source": "chat, 2026-12-15",
+   "area": "fixes",
+   "priority": "now",
+   "rank": 24,
+   "stage": "building",
+   "created": "2026-12-15T14:22:34+01:00",
+   "updated": "2026-12-15T14:22:40+01:00",
+   "history": [
+    {
+     "at": "2026-12-15T14:22:34+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-15T14:22:40+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "The crash at 14:11 (arena 3, The Gorge) is an old bug of ours, not Project Bingo and not the new yards: the search for the HUD's name pictures read another thread's stack guard, and that thread (the game's physics) could not grow its stack any more. The search now keeps off the threads' stacks, and a guard one of our reads takes off is put back. Built and being tested in a worktree of its own."
+    }
+   ],
+   "progress": "The crash at 14:11 (arena 3, The Gorge) is an old bug of ours, not Project Bingo and not the new yards: the search for the HUD's name pictures read another thread's stack guard, and that thread (the game's physics) could not grow its stack any more. The search now keeps off the threads' stacks, and a guard one of our reads takes off is put back. Built and being tested in a worktree of its own.",
+   "waiting": ""
   }
  ],
  "workshops": [
