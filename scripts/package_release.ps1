@@ -5,7 +5,8 @@ param(
     [switch]$Manual,    # no installer: the files as they go in the game folder, copied by hand (Nexus Mods)
     [switch]$Plugin,    # by hand, as another dinput8.dll loader's plugin: plugins\RogueMercenaries.dll
     [switch]$OnlineTest, # manual package for the two-player online Rogue test with diagnostics enabled
-    [switch]$TestBuild   # a closed beta for testers: "test_build": true and configs\tests.json (see below)
+    [switch]$TestBuild,  # a closed beta for testers: "test_build": true and configs\tests.json (see below)
+    [switch]$FanMaps     # with the fan-made maps of mods\Maps, held back otherwise (see below)
 )
 
 # Builds dist\RogueMercenaries-<version>-installer.zip (not released; the user's own installs): Install.bat / Uninstall.bat (the
@@ -179,9 +180,22 @@ if (Test-Path -LiteralPath $motionsRoot) {
         Copy-Item -LiteralPath $_.FullName -Destination $target
     }
 }
+# Held back (the user, 2026-12-15, asked whether the next version carries map pack 1 only: "Yes it should and add pack 2"):
+# the fan-made maps of mods\Maps are built and on the test builds, but no package has them until the user names the version
+# that does; -FanMaps then puts them in (or take this block out). Held back: off in the package's economy.json (no fan map in
+# a run, no FAN MAPS row, none in CREDITS), no Maps folder in mods, nothing of them in its notes and README.txt.
+$stagedEconomy = Join-Path $modFiles 'configs\economy.json'
+if (-not $FanMaps) {
+    $utf8 = New-Object System.Text.UTF8Encoding($false)
+    $economyText = [System.IO.File]::ReadAllText($stagedEconomy, $utf8)
+    $fanMapsOn = [regex]'("fan_maps": \{\s+"_comment": "(?:[^"\\]|\\.)*",\s+"enabled": )true'
+    if ($fanMapsOn.Matches($economyText).Count -ne 1) { throw 'configs\economy.json: the line that switches fan_maps on is not there once; update package_release.ps1' }
+    [System.IO.File]::WriteAllText($stagedEconomy, $fanMapsOn.Replace($economyText, '${1}false'), $utf8)
+    Write-Host 'fan-made maps: held back (-FanMaps puts them in)'
+}
 # The mods folder made ready (the user, 2026-12-01: "already created directories where they only have to drop the zips? and
 # some info"): a folder for each supported download with a note in it, HOW TO ADD MODS.txt, Custom\ for one's own guns.
-& python (Join-Path $repoRoot 'scripts\mod_folders.py') (Join-Path $modFiles 'mods')
+& python (Join-Path $repoRoot 'scripts\mod_folders.py') (Join-Path $modFiles 'mods') $stagedEconomy
 if ($LASTEXITCODE -ne 0) { throw 'scripts\mod_folders.py failed' }
 # The menus' fonts (Kijuju Heat, 2026-11-29: Anton and Barlow Condensed, SIL Open Font License, their licenses beside them).
 Get-ChildItem -LiteralPath (Join-Path $repoRoot 'configs\fonts') -File | Where-Object { $_.Extension -in '.ttf', '.txt' } |
@@ -329,6 +343,12 @@ if ($Manual) {
         if (-not $readmeText.Contains($check)) { throw "installer\README.txt: '$check' is not there; update package_release.ps1" }
         $readmeText = $readmeText.Replace($check, 'check that plugins\RogueMercenaries.dll')
     }
+}
+if (-not $FanMaps) {
+    $fanMapsNote = [regex]'(?s)  Maps\\<name> is for a fan-made map.*?which wait for it\.\n'
+    if ($fanMapsNote.Matches($readmeText).Count -ne 1) { throw 'installer\README.txt: the lines on Maps\<name> are not there once; update package_release.ps1' }
+    $readmeText = $fanMapsNote.Replace($readmeText, '')
+    if ($readmeText -match '(?i)fan maps|fan-made map') { throw 'installer\README.txt names the fan-made maps elsewhere too; they are held back (-FanMaps puts them in)' }
 }
 if ($Unlocked) {
     $back = if ($Manual) { "game and copy the normal package's files over these." } else { 'game and run Install.bat from the normal package.' }

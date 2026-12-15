@@ -27,6 +27,9 @@ def write_doc(doc):
                   lambda m: f'"{m.group(1)}": [' + ', '.join(x.strip() for x in m.group(2).split(',')) + ']', text)
     text = re.sub(r'\{\s+"weight": (\d+),\s+"fields": \{([^}]*)\}\s+\}',
                   lambda m: '{"weight": ' + m.group(1) + ', "fields": {' + ', '.join(x.strip() for x in m.group(2).split(',') if x.strip()) + '}}', text)
+    # The cores' tuning (Uroboros Mkono's) on one line, as it was written by hand; the other bosses' have a line a number.
+    text = re.sub(r'"tuning": \{(\s+"core_wait"[^{}]*)\}',
+                  lambda m: '"tuning": {' + ', '.join(x.strip() for x in m.group(1).split(',')) + '}', text)
     # A boss phase's adds, one per line.
     text = re.sub(r'\{\s+"class": "(uEm\w+)",\s+"count": (\d+)\s+\}', r'{"class": "\1", "count": \2}', text)
     return text + '\n'

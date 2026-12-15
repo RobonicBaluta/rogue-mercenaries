@@ -2,11 +2,12 @@
 """The mods folder as the package ships it (the user, 2026-12-01: "a clear way for people to add the mods, the weapon ones
 too, maybe with already created directories where they only have to drop the zips? and some info").
 
-  python scripts/mod_folders.py OUT_MODS_DIR
+  python scripts/mod_folders.py OUT_MODS_DIR [ECONOMY_JSON]
 
 Writes OUT_MODS_DIR/HOW TO ADD MODS.txt, a folder for each supported download under Skins/, Weapons/, Enemies/ and Maps/ (the content's
 drop_folder) with a note in it (PUT THE DOWNLOAD HERE.txt: its page, the file to get, what it adds), and Custom/ for the
-player's own guns (its README). The game unpacks a download dropped in its folder (mod.cpp StartUnpacks) and finds the files
+player's own guns (its README). ECONOMY_JSON: the package's own (a release that holds the fan-made maps back has them off
+there, and gets no Maps folder and no word of them). The game unpacks a download dropped in its folder (mod.cpp StartUnpacks) and finds the files
 anywhere in the mods folder. Text files with Windows line endings, ASCII.
 """
 import json
@@ -52,7 +53,7 @@ def main():
     out = sys.argv[1]
     chars = json.load(open(os.path.join(ROOT, 'configs', 'characters.json'), encoding='utf-8'))
     weapons = json.load(open(os.path.join(ROOT, 'configs', 'weapons.json'), encoding='utf-8'))
-    economy = json.load(open(os.path.join(ROOT, 'configs', 'economy.json'), encoding='utf-8'))
+    economy = json.load(open(sys.argv[2] if len(sys.argv) > 2 else os.path.join(ROOT, 'configs', 'economy.json'), encoding='utf-8'))
     guns = {w['id']: w for w in weapons['weapons']}
 
     # One folder a download: the skins (and guns) that share one share its folder.
@@ -160,7 +161,7 @@ def main():
            '  Skins\\<name>\\        a costume',
            '  Weapons\\<name>\\      a gun pack',
            '  Enemies\\<name>\\      an enemy (it plays in some arenas of a run)',
-           '  Maps\\<name>\\         a fan-made map (an arena of its own in your runs)',
+           *(['  Maps\\<name>\\         a fan-made map (an arena of its own in your runs)'] if maps else []),
            '  Enhanced Movement\\   Enhanced Movement by Nutelcio (the note in it says how)',
            '  Custom\\              your own guns (see the README in it)',
            '  Motions\\             your own animation edits (see the README in it)', '',
@@ -169,9 +170,9 @@ def main():
                 'or extract the download into that folder yourself.'),
            para('3. Start the game. Rogue Mercenaries unpacks any archive and finds the files. The SKINS screen marks a skin\'s '
                 'mod as found; a gun pack\'s guns start to come in runs.'), '',
-           para('A fan-made map not listed here works too: make a folder for it in Maps and put its download there. It has '
-                'to be one that takes the place of a Mercenaries stage (its file is s400.arc to s407.arc), and its name in '
-                'the game is its download\'s. ' + patch), '',
+           *([para('A fan-made map not listed here works too: make a folder for it in Maps and put its download there. It has '
+                   'to be one that takes the place of a Mercenaries stage (its file is s400.arc to s407.arc), and its name in '
+                   'the game is its download\'s. ' + patch), ''] if maps else []),
            para('A .zip, .rar or .7z unpacks alike, on Windows and on a Steam Deck. A mod you already installed another '
                 'way is found too: unzipped anywhere in this mods folder, or put into the game\'s own folders by a mod '
                 'manager.'), '',
@@ -189,7 +190,7 @@ def main():
     for m in enemies:
         mod = m['mod']
         how.append(para(f"  {mod['drop_folder']}: {mod['name']} by {mod['author']} ({m['name']})").replace('\n', '\n    '))
-    how += ['', 'MAPS']
+    how += ['', 'MAPS'] if maps else []
     for folder, d in sorted(maps.items()):
         names = ', '.join(m['name'] for m in d['adds'])
         how.append(para(f"  {folder}: {d['mod']['name']} by {d['mod']['author']} ({names})").replace('\n', '\n    '))

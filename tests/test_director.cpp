@@ -843,8 +843,9 @@ TEST_CASE("a boss's adds come at their time from map points and never count towa
 
 // The Caves (the user, 2026-12-04: "I don't like any of the maps except the caves, that one give the same treatment as I do
 // for spawners and make sure that special enemy spawners are never behind walls only majini can climb"): in the rotation, its
-// big enemies' points the ones in its start's walkable area (scripts/special_points.py: 129 of 187; its east side is behind a
-// 90 cm ledge), its chests there too.
+// big enemies' points the ones in its start's walkable area (scripts/special_points.py; its east side is behind a 90 cm
+// ledge), its chests there too. Its points are the user's own fifteen since 2026-12-15 (the F8 editor,
+// research/map_edits/2026-12-15-caves-checkpoint-train-station.json; 187 of the game's before).
 TEST_CASE("the Caves: in the rotation, big enemies only from points they can walk from, its chests on that ground", "[director]") {
     const ContentLoadResult r = Content::LoadFromDirectory(test::ConfigDir());
     REQUIRE(r.ok());
@@ -852,17 +853,28 @@ TEST_CASE("the Caves: in the rotation, big enemies only from points they can wal
     REQUIRE(caves != nullptr);
     CHECK(caves->name == "Caves");
     CHECK(caves->rotation);
-    CHECK(caves->points.size() == 187);
-    CHECK(caves->special_points.size() == 129);
+    CHECK(caves->points.size() == 15);
+    CHECK(caves->special_points.size() == 8);
+    // The user's own mark for the big ones is among them.
+    CHECK(std::find(caves->special_points.begin(), caves->special_points.end(), std::array<double, 3>{-15345.8, 4145.1, 49755.5}) !=
+          caves->special_points.end());
     for (const auto& p : caves->special_points) {
         CHECK(std::find(caves->points.begin(), caves->points.end(), p) != caves->points.end());
     }
     // None of them on the far side of the ledge (east of x -7000 and below the start's floor, or the low pit).
     CHECK(std::none_of(caves->special_points.begin(), caves->special_points.end(), [](const auto& p) { return p[1] < 3900.0; }));
     CHECK(caves->chests.size() == 8);
-    for (const auto& c : caves->chests) {
-        CHECK(std::find(caves->special_points.begin(), caves->special_points.end(), c) != caves->special_points.end());
-    }
+    for (const auto& c : caves->chests) CHECK(c[1] > 3900.0);
+    // The same edits' other two: a point on the Civilian Checkpoint (a big one can come there), player 2's start on Train Station.
+    const std::array<double, 3> checkpoint{11926.2, 52.0, 6596.1};
+    const MapDef* s100 = r.content->FindMapByStage(100);
+    REQUIRE(s100 != nullptr);
+    CHECK(std::find(s100->points.begin(), s100->points.end(), checkpoint) != s100->points.end());
+    CHECK(std::find(s100->special_points.begin(), s100->special_points.end(), checkpoint) != s100->special_points.end());
+    const MapDef* s119 = r.content->FindMapByStage(119);
+    REQUIRE(s119 != nullptr);
+    REQUIRE(s119->start2);
+    CHECK(*s119->start2 == std::array<double, 3>{11198.8, 403.4, -8135.7});
 }
 
 // A stop's hunter into a boss arena (the user, 2026-12-04: "the threat should also spawn with the boss and I'd say, make him an

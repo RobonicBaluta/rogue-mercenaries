@@ -54,6 +54,13 @@ off), the TESTS row, and each online session's and crash's logs uploaded to the 
 (server/supabase/README.md, "Tester logs"). A lettered version the user says goes public is packaged without it, like a
 numbered one; check a zip's adapter.json for the line.
 
+**The fan-made maps are held back** (the user, 2026-12-15: the next version carries map packs 1 and 2; "a pack a version").
+Every package leaves them out by itself (off in its economy.json, no `mods\Maps` folders, nothing in README.txt), so keep
+them out of the changelog, the Nexus text and the two test lists too. When the user names the version that brings them, add
+`FanMaps=$true` to every hashtable, and thank the maps' makers there. Their own PCs' test builds have them on: after
+installing a release there, ask before the fan maps go (copying the repo's `configs/economy.json` over the package's brings
+them back, on both PCs alike or they do not pair online).
+
 Hashtable splatting is required (positional switches break). Outputs in `dist\`: `RogueMercenaries-<v>.zip` (the
 release, by hand) and `-plugin.zip`, their `-unlocked` twins, and `-installer` zips (the user's own installs, not
 for Nexus). Online co-op tests use `-OnlineTest` instead (one manual zip with `configs\adapter.online-diag.json`).
