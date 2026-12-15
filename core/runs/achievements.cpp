@@ -14,9 +14,9 @@ using json = nlohmann::json;
 
 namespace {
 
-constexpr std::array<const char*, 16> kGlobalCounters = {
+constexpr std::array<const char*, 17> kGlobalCounters = {
     "kills", "runs", "arenas", "clean_arenas", "s_ratings", "headshot_kills", "melee_kills", "explosive_kills",
-    "bosses", "credits", "dailies", "style_runs", "online_arenas", "ascension", "characters", "stops"};
+    "bosses", "credits", "dailies", "style_runs", "online_arenas", "ascension", "characters", "stops", "bonus_maps"};
 constexpr std::array<const char*, 5> kCharacterCounters = {"runs_as", "kills_as", "splus_as", "bosses_as", "marathons_as"};
 constexpr std::array<const char*, 23> kFeats = {
     "flawless_short", "chain_30", "grenade_5", "melee_arena", "handgun_short", "no_heal_long", "no_shop", "all_splus",
@@ -230,7 +230,15 @@ std::optional<Catalogue> LoadChecked(std::string_view json_text, const std::vect
             if (!KnownCounter(d.count) || d.count.find(':') != std::string::npos) return fail(d.id + " counts an unknown counter: " + d.count);
             break;
         case Tab::Feats:
-            if (!KnownFeat(d.feat)) return fail(d.id + " has an unknown feat: " + d.feat);
+            if (!d.count.empty()) {  // one that counts to a goal (Hourglass Hunter: cards done on so many maps)
+                if (!d.feat.empty()) return fail(d.id + " has both a feat and a counter");
+                if (!KnownCounter(d.count) || d.count.find(':') != std::string::npos) return fail(d.id + " counts an unknown counter: " + d.count);
+                const auto goal = a.find("target");
+                if (goal == a.end() || !goal->is_number_integer() || goal->get<std::int64_t>() < 1) return fail(d.id + " counts to no goal");
+                d.target = goal->get<std::int64_t>();
+            } else if (!KnownFeat(d.feat)) {
+                return fail(d.id + " has an unknown feat: " + d.feat);
+            }
             break;
         case Tab::Secrets:
             if (d.hint.empty()) return fail(d.id + " is a secret without a hint");
@@ -596,7 +604,7 @@ std::vector<Earned> Award(const Catalogue& cat, Profile& profile, const Live& li
             const std::int64_t v = CounterValue(profile, d.count, live);
             for (std::size_t t = 0; t < d.tiers.size(); ++t)
                 if (v >= d.tiers[t]) reach = static_cast<int>(t) + 1;
-        } else if (d.tab == Tab::Characters) {
+        } else if (d.tab == Tab::Characters || (d.target > 0 && !d.count.empty())) {
             reach = CounterValue(profile, d.count, live) >= d.target ? 1 : 0;
         } else if (!d.feat.empty()) {
             reach = feats.count(d.feat) ? 1 : 0;
@@ -717,6 +725,7 @@ std::string NearText(const Near& goal) {
     else if (c == "ascension") word = one ? "LEVEL" : "LEVELS";
     else if (c == "characters") word = one ? "CHARACTER" : "CHARACTERS";
     else if (c == "stops") word = one ? "STOP" : "STOPS";
+    else if (c == "bonus_maps") word = one ? "MAP" : "MAPS";
     else if (c == "marathons_as") word = one ? "MARATHON" : "MARATHONS";
     else word = "MORE";
     return Commas(goal.left) + " " + word + " TO GO";

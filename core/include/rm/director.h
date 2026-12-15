@@ -396,6 +396,17 @@ public:
     /// map has fewer); they stay available as chests().
     const std::vector<std::array<double, 3>>& PickChests(int count);
     [[nodiscard]] const std::vector<std::array<double, 3>>& chests() const { return chests_; }
+    /// Bonus Time hourglasses for a map that has none of its own (rm/missions.h BonusTimeConfig; the Hourglasses everywhere
+    /// workshop, 2026-12-15): `count` spots among the map's chest spots this arena's chests leave free, drawn by `seed` (its
+    /// own dice: the director's are not touched), never right at a player's start (`start`, `start2`), the second well away from
+    /// the first. One chest spot is left free (a supply crate's) while the map's own points (walkable ground, away from the
+    /// chests and the starts) can stand in. `near_start`: the free spot nearest `start` instead (a boss's arena). `taken`: spots
+    /// something else has (a stop's ring, its crate). `arrivals`: where the players stand, for a map without a `start`. Call it
+    /// after PickChests; they stay available as hourglasses().
+    const std::vector<std::array<double, 3>>& PickHourglasses(int count, std::uint64_t seed, bool near_start,
+                                                              const std::vector<std::array<double, 3>>& taken,
+                                                              const std::vector<std::array<double, 3>>& arrivals = {});
+    [[nodiscard]] const std::vector<std::array<double, 3>>& hourglasses() const { return hourglasses_; }
 
     [[nodiscard]] int budget() const { return budget_; }
     [[nodiscard]] int dead() const { return dead_; }
@@ -479,6 +490,7 @@ private:
     int last_seat_ = -1;                                                // the seat the last spawn went to
     int relocations_ = 0;
     std::vector<std::array<double, 3>> chests_;
+    std::vector<std::array<double, 3>> hourglasses_;
     std::vector<std::array<double, 3>> ground_points_;  // SetGroundPoints
     bool ground_checking_ = false;
     StringSet unavailable_;  // classes the adapter cannot create on this stage

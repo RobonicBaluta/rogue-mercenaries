@@ -280,6 +280,7 @@ if(RM_BUILD_TESTS)
         tests/test_stops.cpp
         tests/test_missions.cpp
         tests/test_bonus_time.cpp
+        tests/test_hourglasses.cpp
         tests/test_meta_menus.cpp
         tests/test_shop_shelf.cpp
         tests/test_perk_picker.cpp

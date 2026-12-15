@@ -234,6 +234,78 @@ const std::vector<std::array<double, 3>>& Director::PickChests(int count) {
     return chests_;
 }
 
+const std::vector<std::array<double, 3>>& Director::PickHourglasses(int count, std::uint64_t seed, bool near_start,
+                                                                    const std::vector<std::array<double, 3>>& taken,
+                                                                    const std::vector<std::array<double, 3>>& arrivals) {
+    using Spot = std::array<double, 3>;
+    constexpr double kFromStart = 600.0;      // "never right at your start" (engine units, 100 a metre)
+    constexpr double kNearStart = 400.0;      // a boss's: near it, still not under the player's feet
+    constexpr double kFromChest = 500.0;      // a point of the map's own ground, from a chest or anything else there
+    constexpr double kApart = 1500.0;         // between two of them, while the map allows it
+    hourglasses_.clear();
+    if (count <= 0) return hourglasses_;
+    const auto within = [](const std::vector<Spot>& list, const Spot& p, double d) {
+        return std::any_of(list.begin(), list.end(), [&](const Spot& s) { return DistanceSq(s, p) < d * d; });
+    };
+    const double least = near_start ? kNearStart : kFromStart;
+    // Where the players begin: the map's starts (player 2's too, split screen's), else where they were seen to stand.
+    std::vector<Spot> starts;
+    if (map_.start) starts.push_back(*map_.start);
+    if (map_.start2) starts.push_back(*map_.start2);
+    if (!map_.start) starts.insert(starts.end(), arrivals.begin(), arrivals.end());
+    const std::optional<Spot> start = map_.start ? map_.start : arrivals.empty() ? std::nullopt : std::optional<Spot>(arrivals.front());
+    const auto clear = [&](const Spot& p) { return !within(starts, p, least); };
+    std::vector<Spot> free;
+    std::size_t open = 0;  // the chest spots nothing stands on, the one at the start included
+    for (const Spot& p : map_.chests) {
+        if (within(chests_, p, 100.0) || within(taken, p, 100.0)) continue;
+        ++open;
+        if (clear(p)) free.push_back(p);
+    }
+    std::vector<Spot> ground;
+    for (const Spot& p : map_.points) {
+        if (!clear(p) || within(map_.chests, p, kFromChest) || within(taken, p, kFromChest) || within(map_.small_only_points, p, 50.0)) continue;
+        ground.push_back(p);
+    }
+    Rng rng(seed);
+    rng.Shuffle(free);
+    rng.Shuffle(ground);
+    if (near_start && start) {
+        const auto nearer = [&](const Spot& a, const Spot& b) { return DistanceSq(a, *start) < DistanceSq(b, *start); };
+        std::stable_sort(free.begin(), free.end(), nearer);
+        std::stable_sort(ground.begin(), ground.end(), nearer);
+    }
+    // The next one of `from`: the first far enough from those picked, else the farthest from them.
+    const auto take = [&](std::vector<Spot>& from) {
+        if (from.empty()) return false;
+        std::size_t best = 0;
+        double bestD = -1.0;
+        for (std::size_t i = 0; i < from.size() && bestD < kApart * kApart; ++i) {
+            double d = kApart * kApart;
+            for (const Spot& h : hourglasses_) d = std::min(d, DistanceSq(h, from[i]));
+            if (d > bestD) {
+                best = i;
+                bestD = d;
+            }
+        }
+        if (bestD < kFromChest * kFromChest && !hourglasses_.empty()) return false;  // never two side by side
+        hourglasses_.push_back(from[best]);
+        from.erase(from.begin() + static_cast<std::ptrdiff_t>(best));
+        return true;
+    };
+    std::size_t used = 0;  // chest spots taken here
+    while (hourglasses_.size() < static_cast<std::size_t>(count)) {
+        if (used + 1 < open && take(free)) {
+            ++used;
+            continue;
+        }
+        if (take(ground)) continue;
+        if (!take(free)) break;
+        ++used;
+    }
+    return hourglasses_;
+}
+
 void Director::SetGroundPoints(const std::vector<std::array<double, 3>>& points, bool checking) {
     ground_checking_ = checking;
     if (points != ground_points_) ground_points_ = points;  // the adapter passes them every tick

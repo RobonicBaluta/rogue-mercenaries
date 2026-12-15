@@ -713,8 +713,8 @@ public:
     /// its time comes (drawn among those `ctx` allows; the run fills in the gun types, elements, letter and stage), lets the
     /// last one go when its time is up (a miss: the streak starts again) and checks a Climb. Call it often (each frame).
     void MissionTick(double now, MissionContext ctx);
-    /// The active seat's player taunted (the game's provoke).
-    void NoteTaunt(double now);
+    /// The active seat's player taunted (the game's provoke), `boss_meters` from the arena's boss (-1: none on the field).
+    void NoteTaunt(double now, double boss_meters = -1.0);
     /// The active seat's mission now: `state` its state (empty `id`: none yet this stage), `slot` the schedule, `next_mult`
     /// the streak's multiplier for the next one done; nullopt outside a style stage or with missions off.
     struct MissionView {
@@ -726,11 +726,31 @@ public:
     [[nodiscard]] std::optional<MissionView> Mission(double now) const;
     /// Bonus Time picked up (rm/missions.h BonusTimeConfig) by the active seat: a style stage gains its seconds (up to the
     /// cap); a normal arena starts its card for that seat (a card under way ends unpaid), drawn among those `ctx` allows
-    /// (the run fills in the gun types and the stage). What happened: the seconds gained, or 1 for a card started; 0 none.
+    /// (the run fills in the gun types, the stage, the enemies left and whether it is a boss's arena). What happened: the
+    /// seconds gained, or 1 for a card started; 0 none possible now; -1 in a boss's arena before its boss is out: the card
+    /// waits for it (BonusTick starts it).
     double OnBonusTime(double now, MissionContext ctx);
-    /// A normal arena's Bonus Time card: lets it go when its time is up (missed: the next arena a little harder). Call it
-    /// often (each frame).
-    void BonusTick(double now);
+    /// The arena's boss (or champion) as the adapter sees it: on the field and open to damage, its health, and whether the
+    /// player whose card waits carries a grenade.
+    struct BonusBoss {
+        bool here = false;
+        double hp = 0.0;
+        double hp_max = 0.0;
+        bool grenades = false;
+        bool down = false;  // between two phases: what it had left counts, its health is not read till it is up again
+        bool held = false;  // it cannot be hurt now (down, a champion's pause): the card's clock waits
+    };
+    /// A normal arena's Bonus Time card: what the seconds and the boss's lost health bring, a waiting card started once the
+    /// boss is out, and the card let go when its time is up (missed: the next arena a little harder). Call it often (each
+    /// frame).
+    void BonusTick(double now, const BonusBoss& boss);
+    void BonusTick(double now) { BonusTick(now, BonusBoss{}); }
+    /// A map without a `start` of its own (Aheri's: the game puts the players at one of its entrances): the arena's hourglasses
+    /// drawn again, the same dice, away from where the players stand (and near them in a boss's arena). Call it once, before
+    /// they are placed; nothing on a map with a start.
+    void HourglassArrivals(const std::vector<std::array<double, 3>>& players);
+    /// A player's weapon hurt the arena's boss: `kind` "melee", "grenade" or the gun's type (Mixed Arsenal).
+    void NoteBonusBossHit(std::string_view kind, double now);
     /// A normal arena's Bonus Time card now (its state; `length` its time); nullopt outside a normal arena, with Bonus Time
     /// off or before the arena's first.
     [[nodiscard]] std::optional<MissionView> BonusMission(double now) const;
@@ -1245,6 +1265,8 @@ private:
     void AwardAchievementsNow(const StringSet& feats);
     void NoteAchievementKill(const KillEvent& kill);
     void NoteAchievementHit(const HitContext& hit);
+    /// A Bonus Time card done: the map counts once toward "bonus_maps" (Hourglass Hunter).
+    void NoteAchievementBonusMap();
     void AchievementArenaEnd(const ArenaResult& result, const ArenaMetrics& a, const std::string& boss_key, double par_seconds);
     void AchievementRunEnd(const RunSummary& s);
     void AchievementOnlineArena(std::string_view character, const OnlineArenaEarnings& award);
@@ -1435,13 +1457,16 @@ private:
     // an Untouched one, the active seat's taunt counts.
     void BonusOnKill(ArenaMetrics& a, const KillEvent& kill, const WeaponInstance* weapon);
     void BonusOnHit(ArenaMetrics& a, double now);
-    void BonusTaunt(double now);
+    void BonusTaunt(double now, double boss_meters);
+    [[nodiscard]] double StartBonusCard(ArenaMetrics& a, int seat, double now, MissionContext ctx);
     void BonusDone(ArenaMetrics& a, double now);
     /// A stop's hunter (Hunted): a break-in class drawn when the choice is made (its line said then), and that line.
     [[nodiscard]] std::string PickHunter() const;
     [[nodiscard]] std::string HunterLine(const std::string& unit_class) const;
     /// The gun types, elements, stage and stages of a mission's draw (the active seat's guns).
     void FillMissionContext(MissionContext& ctx) const;
+    /// The arena's hourglass dice (Director::PickHourglasses), its own: a daily's are everyone's.
+    [[nodiscard]] std::uint64_t HourglassSeed() const;
     /// The character and its skin a seat may play, or the failure (StartRun's gates).
     Status CheckPlayable(std::string_view op, std::string_view character_id, std::string_view skin_id,
                          const CharacterDef*& ch, const SkinDef*& skin, int seat) const;
@@ -1514,6 +1539,7 @@ private:
     // once at most (the arena's alive cap), the regular enemies they are drawn from (by weight, their own stream), and whether
     // the last one's fall was said. No adds as his health falls with men (they are his adds) or with StopArenaMods::no_adds.
     int guards_total_ = 0;
+    std::vector<std::array<double, 3>> hourglass_taken_;  // what a stop put on this arena's ground (its ring, its crate)
     int guards_to_come_ = 0;
     int guards_at_once_ = 0;
     std::vector<MapEnemy> guard_pool_;

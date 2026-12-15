@@ -163,6 +163,8 @@ struct ArenaMetrics {
     std::int64_t bonus_last_naira = 0;
     std::array<bool, 4> bonus_tier{};
     bool bonus_cursed = false;  // a missed card already made the next arena harder (once an arena)
+    int bonus_waiting = -1;     // a boss's arena: the seat whose card starts once the boss is out (-1: none)
+    double bonus_ticked_at = -1.0;  // the last BonusTick: a boss card's clock waits while the boss cannot be hurt
     // A style stage's clock: the seconds it gained (the cap's), the last change (+30, +15, -5) and a count of them (the
     // HUD's flash), the seconds over the cap (worth points at the run's end).
     double style_added = 0.0;
@@ -219,11 +221,13 @@ struct ArenaResult {
     int missions_given = 0;
     int missions_done = 0;
     std::int64_t mission_points = 0;
-    // Bonus Time (rm/missions.h BonusTimeConfig): a normal arena's cards given and done, and the score their share of the
-    // par added; a style stage's seconds gained.
+    // Bonus Time (rm/missions.h BonusTimeConfig): a normal arena's cards given, done and missed, the score their share of the
+    // par added and the Naira they paid (every seat's); a style stage's seconds gained.
     int bonus_given = 0;
     int bonus_done = 0;
+    int bonus_missed = 0;
     std::int64_t bonus_points = 0;
+    std::int64_t bonus_naira = 0;
     double style_added = 0.0;
     // A stop's contract on this arena (The Bounty Board; bug report 2026-12-11, "Betting Event has no follow up": the stage's
     // end never said whether it paid): its kind ("melee", "no_hit"; empty none), its target, met or not (never on an arena

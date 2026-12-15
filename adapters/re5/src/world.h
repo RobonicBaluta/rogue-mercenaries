@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <string>
 #include <utility>
@@ -54,6 +55,13 @@ int BlockedDrops();
 /// the player unit that took it, for TakeBonusPickups (the pickup hook above).
 void WatchBonusItem(int id);
 std::vector<std::uintptr_t> TakeBonusPickups();
+/// The archive a Bonus Time hourglass needs (the Mercenaries stages load it; any other map has to be given it).
+constexpr const char* kHourglassArchive = "uIt0608";
+/// Puts a Bonus Time hourglass (the game's own item 0x0608) on the floor at `pos`, as the Mercenaries maps' own ones stand:
+/// their size, and no time after which it goes. The item or 0 (its archive is not loaded, the game refused).
+std::uintptr_t PlaceHourglass(const float pos[3]);
+/// Where the hourglasses on the ground are now, the map's own and the mod's.
+std::vector<std::array<float, 3>> Hourglasses();
 
 /// Developer: logs every set record of the stage (enemies, objects, items: class, descriptor
 /// class and position), whether or not it was ever spawned. Returns the records logged.

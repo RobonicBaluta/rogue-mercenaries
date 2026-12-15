@@ -517,6 +517,10 @@ inline Built Build(const Inputs& in) {
                 card.tileLine = secret ? d.hint : std::string(MetalLabel(d.metal));
                 card.tileLineMetal = secret ? 0 : MetalRank(d.metal);
                 card.tileCount = earned ? item.detail : std::string();
+                if (!earned && !secret && d.target > 0) {  // one that counts to its goal (Hourglass Hunter's maps)
+                    card.bar = card.tileBar = detail::Share(pr.count, d.target);
+                    card.count = card.tileCount = item.detail = Count(std::min(pr.count, d.target)) + " / " + Count(d.target);
+                }
                 card.tileDone = earned;
             }
             if (d.PcCounted()) card.wear = detail::WearWord(cat, p, d.id, in.everything);

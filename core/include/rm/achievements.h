@@ -85,9 +85,9 @@ struct Def {
     std::string text;              // "{n}" the tier's goal (with thousands commas), "{name}" the character's name
     std::string text_one;          // the text when the goal is 1
     std::string hint;              // SECRETS: shown until earned
-    std::string count;             // CAREER and CHARACTERS: the counter (CounterValue)
+    std::string count;             // CAREER and CHARACTERS: the counter (CounterValue); a FEAT that counts to `target` too
     std::vector<std::int64_t> tiers;
-    std::int64_t target = 0;       // CHARACTERS: the one goal
+    std::int64_t target = 0;       // CHARACTERS, a FEAT with a `count`: the one goal
     Metal metal = Metal::Bronze;
     std::string feat;              // FEATS and SECRETS: the fact that earns it
     std::string server;            // LADDER, the server's SECRETS: the server's check
@@ -164,7 +164,7 @@ std::optional<Catalogue> LoadCatalogue(std::string_view json_text, const std::ve
 
 /// The counters CAREER and CHARACTERS read (CounterValue) and the ones the profile keeps itself (Profile::achievements
 /// .counters): "arenas", "headshot_kills", "melee_kills", "explosive_kills", "bosses", "dailies", "online_arenas",
-/// "stops", and per character "kills_as:<id>", "splus_as:<id>", "bosses_as:<id>", "marathons_as:<id>".
+/// "stops", "bonus_maps" (maps a Bonus Time card was done on; which: "bonus_map:<map id>"), and per character "kills_as:<id>", "splus_as:<id>", "bosses_as:<id>", "marathons_as:<id>".
 bool KnownCounter(std::string_view name);
 bool KnownFeat(std::string_view feat);
 
@@ -182,7 +182,7 @@ std::int64_t CounterValue(const Profile& profile, std::string_view counter, cons
 struct Progress {
     int tier = 0;
     int tiers = 1;
-    std::int64_t count = 0;        // the counter (CAREER, CHARACTERS); 0 for feats
+    std::int64_t count = 0;        // the counter (CAREER, CHARACTERS, a feat that counts); 0 for the other feats
     std::int64_t next_goal = 0;    // 0 when done
     bool done = false;
 };

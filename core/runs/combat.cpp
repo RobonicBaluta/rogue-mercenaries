@@ -120,6 +120,13 @@ OutgoingResult RunController::ComputeOutgoingMultiplier(const HitContext& hit) {
     }
     if (!run_.active || run_.phase != Phase::ArenaActive || !streams_) return out;
     NoteAchievementHit(hit);  // achievements: Sharp (a boss beaten with the knife only)
+    if (hit.target_is_boss || hit.target_is_boss_for_perks) {  // Bonus Time's Mixed Arsenal on a boss
+        const WeaponBaseDef* gun = hit.weapon_id ? content_->FindWeapon(*hit.weapon_id) : nullptr;
+        const std::string kind = hit.is_melee.value_or(false) ? std::string("melee")
+                                 : gun != nullptr             ? std::string(WeaponCategoryName(gun->category))
+                                                              : hit.weapon_id.value_or(std::string());
+        NoteBonusBossHit(kind, hit.now);
+    }
 
     const EconomyConfig& eco = content_->economy();
     const RouteDef* route = Route();

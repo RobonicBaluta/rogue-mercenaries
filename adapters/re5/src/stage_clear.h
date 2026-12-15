@@ -71,6 +71,9 @@ struct ArenaInputs {
     rm::Rating rating = rm::Rating::C;
     bool plus = false;
     int deaths = 0;
+    // Bonus Time's cards (rm::ArenaResult): none given, no row.
+    int bonusGiven = 0, bonusDone = 0, bonusMissed = 0;
+    std::int64_t bonusPoints = 0, bonusNaira = 0;
 };
 
 inline nativemenu::StageClear Arena(const ArenaInputs& in, std::uint32_t id) {
@@ -88,12 +91,23 @@ inline nativemenu::StageClear Arena(const ArenaInputs& in, std::uint32_t id) {
     else s.did.push_back(Line{"DAMAGE TAKEN", "", "", "", static_cast<std::int64_t>(std::ceil(std::max(0.0, in.damage))), -1, false});
     s.did.push_back(Line{"NAIRA", "", "", "+", in.naira, -1, true});
     s.did.push_back(Line{"CREDITS", "", "", "+", in.credits, -1, false});
+    if (in.bonusGiven > 0) {
+        // The user's quick pick (Hourglasses everywhere, 2026-12-15): "BONUS TIME: cards done and missed, and what they paid".
+        // The done of the given in the number itself: the small line is left out when a full list has no room for it.
+        std::string sub;
+        const auto add = [&sub](const std::string& part) { sub += (sub.empty() ? "" : ", ") + part; };
+        if (in.bonusMissed > 0) add(std::to_string(in.bonusMissed) + " missed");
+        if (in.bonusPoints > 0) add("+" + rm::score::FormatPoints(in.bonusPoints) + " points");
+        if (in.bonusNaira > 0) add("+" + rm::NairaText(in.bonusNaira));
+        s.did.push_back(Line{"BONUS TIME", sub, std::to_string(in.bonusDone) + " OF " + std::to_string(in.bonusGiven), "", -1, -1, false});
+    }
     const std::int64_t bonuses = in.untouched + in.quick + in.finisher;
     if (in.par > 0) {
-        s.parts.push_back({"KILL POINTS", std::max<std::int64_t>(0, in.score - bonuses)});
+        s.parts.push_back({"KILL POINTS", std::max<std::int64_t>(0, in.score - bonuses - in.bonusPoints)});
         s.parts.push_back({"UNTOUCHED", in.untouched});
         s.parts.push_back({"QUICK", in.quick});
         s.parts.push_back({"FINISHER", in.finisher});
+        if (in.bonusPoints > 0) s.parts.push_back({"BONUS TIME", in.bonusPoints});
     }
     s.points = in.score;
     s.par = in.par;

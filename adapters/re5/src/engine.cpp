@@ -134,6 +134,7 @@ bool VerifySignatures(unsigned timeoutMs) {
     g_caps.playerAddHp = SignatureOk("player_add_hp");
     g_caps.pickupItem = SignatureOk("pickup_item") && SignatureOk("item_from_handle");
     g_caps.itemDrops = SignatureOk("item_from_desc") && SignatureOk("item_discard_call");
+    g_caps.itemMake = SignatureOk("item_from_desc") && SignatureOk("item_make_at");
     g_caps.collision = SignatureOk("segment_hit");
     g_caps.dodge = SignatureOk("player_dodge_prep");
     g_caps.turn = SignatureOk("char_turn_to");

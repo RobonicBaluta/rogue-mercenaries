@@ -57,6 +57,24 @@ TEST_CASE("an arena's end: its lines, its score's parts, the marks on its par, t
     CHECK(s.rankArgb == stageclear::kRankArgb[3]);
     CHECK(s.note == "1,000 short of S");
 
+    // Bonus Time's cards (the user's quick pick, 2026-12-15): a row once one was given, its points a part of the score.
+    stageclear::ArenaInputs timed = in;
+    timed.bonusGiven = 3;
+    timed.bonusDone = 2;
+    timed.bonusMissed = 1;
+    timed.bonusPoints = 2000;
+    timed.bonusNaira = 600;
+    const nativemenu::StageClear t = stageclear::Arena(timed, 7);
+    REQUIRE(t.did.size() == 7);
+    CHECK(t.did[6].label == "BONUS TIME");
+    CHECK(t.did[6].value == "2 OF 3");
+    CHECK(t.did[6].number == -1);
+    CHECK(t.did[6].sub == "1 missed, +2,000 points, +" + rm::NairaText(600));
+    REQUIRE(t.parts.size() == 5);
+    CHECK(t.parts[0].points == 6200);
+    CHECK(t.parts[4].label == "BONUS TIME");
+    CHECK(t.parts[4].points == 2000);
+
     in.score = 14204;
     in.plus = true;
     in.rating = rm::Rating::S;

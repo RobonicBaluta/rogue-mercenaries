@@ -81,8 +81,21 @@ bool Done(MissionState& s, double now) {
 
 }  // namespace
 
+int KillsNeeded(const MissionDef& m, int count) {
+    const int n = std::max(1, count);
+    if (IsBossKind(m.kind) || m.kind == MissionKind::Climb) return 0;
+    if (m.kind == MissionKind::Double || m.kind == MissionKind::Grenade || m.kind == MissionKind::Combo) return 2 * n;
+    return n;
+}
+
 bool Possible(const MissionsConfig& c, const MissionDef& m, const MissionContext& ctx) {
+    if (IsBossKind(m.kind) != ctx.boss) return false;
+    const int count = CountFor(m, ctx.stage, ctx.stages);
+    if (ctx.enemies_left >= 0 && KillsNeeded(m, count) > ctx.enemies_left) return false;
     switch (m.kind) {
+        case MissionKind::BossBurst: return ctx.boss_hp * 100.0 > static_cast<double>(count);
+        case MissionKind::BossMixed:
+            return GunTypes(ctx).size() + (ctx.melee_reaches ? 1u : 0u) + (ctx.grenades ? 1u : 0u) >= static_cast<std::size_t>(count);
         case MissionKind::Category: return !GunTypes(ctx).empty();
         case MissionKind::Mixed: return GunTypes(ctx).size() + 1 >= static_cast<std::size_t>(CountFor(m, ctx.stage, ctx.stages));
         case MissionKind::Big: return ctx.big_alive;
@@ -143,8 +156,21 @@ void Start(MissionState& s, const MissionDef& m, int slot, int count, std::strin
     s.last_kill = -100.0;
     s.kinds.clear();
     s.step = 0;
+    s.amount = 0.0;
+    s.boss_hp = -1.0;
+    s.boss_hp_max = 0.0;
     ++s.given;
 }
+
+namespace {
+// BossBurst: all the health the boss had left when last read, lost at once.
+void TakeTheRest(MissionState& s) {
+    if (!(s.boss_hp > 0.0) || !(s.boss_hp_max > 0.0)) return;
+    s.amount += 100.0 * s.boss_hp / s.boss_hp_max;
+    s.boss_hp = 0.0;
+    s.progress = static_cast<int>(std::floor(s.amount + 1e-6));
+}
+}  // namespace
 
 bool OnKill(const MissionsConfig& c, MissionState& s, const MissionDef& m, const MissionKill& k) {
     if (!s.Open(k.now) || s.id != m.id) return false;
@@ -209,17 +235,70 @@ bool OnKill(const MissionsConfig& c, MissionState& s, const MissionDef& m, const
             if (s.step == 0 && k.melee) s.step = 1;
             else if (s.step == 1 && k.headshot) s.step = 2;
             break;
+        case MissionKind::BossBurst:  // the blow that brings it down takes all it had left
+            if (k.boss) TakeTheRest(s);
+            break;
+        case MissionKind::BossUntouched:
+        case MissionKind::BossMixed:
+        case MissionKind::BossTaunt: break;
     }
     return Done(s, k.now);
 }
 
 void OnHit(MissionState& s, const MissionDef& m, double now) {
-    if (!s.Open(now) || s.id != m.id || m.kind != MissionKind::Untouched) return;
+    if (!s.Open(now) || s.id != m.id) return;
+    if (m.kind == MissionKind::BossTaunt) {  // the seconds after the taunt start over with another taunt
+        s.step = 0;
+        s.progress = 0;
+        return;
+    }
+    if (m.kind != MissionKind::Untouched && m.kind != MissionKind::BossUntouched) return;
     s.failed = true;
     s.failed_at = now;
 }
 
-bool OnTaunt(const MissionsConfig& c, MissionState& s, const MissionDef& m, double now) {
+bool OnBossHit(MissionState& s, const MissionDef& m, std::string_view kind, double now) {
+    if (!s.Open(now) || s.id != m.id || m.kind != MissionKind::BossMixed || kind.empty()) return false;
+    if (std::find(s.kinds.begin(), s.kinds.end(), kind) != s.kinds.end()) return false;
+    s.kinds.emplace_back(kind);
+    s.progress = static_cast<int>(s.kinds.size());
+    return Done(s, now);
+}
+
+bool OnBossTick(MissionState& s, const MissionDef& m, double now, double hp, double hp_max) {
+    if (s.id.empty() || s.id != m.id || s.done || s.failed) return false;
+    if (m.kind == MissionKind::BossUntouched) {
+        s.progress = std::max(0, static_cast<int>(std::floor(now - s.started + 1e-6)));
+        return Done(s, now);
+    }
+    if (m.kind == MissionKind::BossTaunt) {
+        if (s.step != 1) return false;
+        s.progress = std::max(0, static_cast<int>(std::floor(now - s.last_kill + 1e-6)));
+        return Done(s, now);
+    }
+    if (m.kind != MissionKind::BossBurst || now >= s.ends || !(hp_max > 0.0)) return false;
+    // Only what it lost counts: a health refilled (a second phase) or given its arena's own (another most) is a new start.
+    if (s.boss_hp >= 0.0 && s.boss_hp_max == hp_max && hp < s.boss_hp) s.amount += 100.0 * (s.boss_hp - hp) / hp_max;
+    s.boss_hp = std::max(0.0, hp);
+    s.boss_hp_max = hp_max;
+    s.progress = static_cast<int>(std::floor(s.amount + 1e-6));
+    return Done(s, now);
+}
+
+bool OnBossDown(MissionState& s, const MissionDef& m, double now) {
+    if (s.id.empty() || s.id != m.id || s.done || s.failed || m.kind != MissionKind::BossBurst) return false;
+    TakeTheRest(s);
+    return Done(s, now);
+}
+
+void Hold(MissionState& s, const MissionDef& m, double seconds) {
+    if (s.id.empty() || s.id != m.id || s.done || s.failed || !IsBossKind(m.kind) || !(seconds > 0.0)) return;
+    s.started += seconds;
+    s.ends += seconds;
+    s.last_kill += seconds;  // Show Off's seconds after the taunt
+}
+
+bool OnTaunt(const MissionsConfig& c, MissionState& s, const MissionDef& m, double now, double boss_meters) {
     if (!s.Open(now) || s.id != m.id) return false;
     if (m.kind == MissionKind::Showboat && now - s.last_kill <= c.showboat_seconds) {
         ++s.progress;
@@ -227,6 +306,13 @@ bool OnTaunt(const MissionsConfig& c, MissionState& s, const MissionDef& m, doub
     } else if (m.kind == MissionKind::Combo && s.step == 2) {
         ++s.progress;
         s.step = 0;
+    } else if (m.kind == MissionKind::BossTaunt) {
+        if (s.step == 0 && boss_meters >= 0.0 && boss_meters <= c.bonus_time.boss_taunt_meters) {
+            s.step = 1;
+            s.last_kill = now;
+            s.ends = std::max(s.ends, now + static_cast<double>(s.target));  // a taunt in time keeps its seconds
+        }
+        return false;
     }
     return Done(s, now);
 }
@@ -249,6 +335,8 @@ constexpr KindNameEntry kKindNames[] = {
     {MissionKind::Edge, "edge"},           {MissionKind::Climb, "climb"},       {MissionKind::Headshots, "headshots"},
     {MissionKind::Behind, "behind"},       {MissionKind::Showboat, "showboat"}, {MissionKind::Knee, "knee"},
     {MissionKind::Combo, "combo"},         {MissionKind::Grenade, "grenade"},
+    {MissionKind::BossBurst, "boss_burst"}, {MissionKind::BossUntouched, "boss_untouched"}, {MissionKind::BossMixed, "boss_mixed"},
+    {MissionKind::BossTaunt, "boss_taunt"},
 };
 }  // namespace
 

@@ -2894,8 +2894,26 @@ void DrawStageClear(const Canvas& c, const Layout& layout, const View& v, float 
             } else {
                 valueW = Big(c, line.value, valueBox, valueSize, kPaper, 1);
             }
+            // A list too full for a line under the label (or a split screen's): the small text beside it, where the whole of it
+            // fits next to the number as it ends (a counting number grows).
+            float labelEnd = left + c.Width(line.label, labelSize);
+            if (!withSub && !line.sub.empty()) {
+                const float besideSize = small ? 10.5f : 13.0f;
+                const float subW = c.Width(line.sub, besideSize);
+                float endW = valueW;
+                if (line.letter < 0 && line.number >= 0) {
+                    endW = line.naira ? c.Width("+" + rm::NairaText(line.number), valueSize * 0.82f)
+                                      : c.Display(valueSize)->CalcTextSizeA(valueSize, FLT_MAX, 0, (line.prefix + Points(line.number)).c_str()).x;
+                } else if (line.letter >= 0) {
+                    endW = valueSize * 1.55f;
+                }
+                if (labelEnd + 10.0f + subW + 10.0f <= right - endW) {
+                    c.Line(line.sub, {labelEnd + 10.0f, top, right - endW - 10.0f, top + pitch}, besideSize, kFaint);
+                    labelEnd += 10.0f + subW;
+                }
+            }
             const float leadY = (withSub ? (top + labelBottom) * 0.5f : top + pitch * 0.5f) + labelSize * 0.3f;
-            Leader(c, left + c.Width(line.label, labelSize) + 10.0f, right - valueW - 10.0f, leadY, Fade(kMuted, 0.35f));
+            Leader(c, labelEnd + 10.0f, right - valueW - 10.0f, leadY, Fade(kMuted, 0.35f));
             MoveVertices(c, rowStart, -(1.0f - EaseOut3(shown)) * 12.0f * c.scale, 0.0f, shown);
         }
     }

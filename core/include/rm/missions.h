@@ -32,7 +32,18 @@ enum class MissionKind {
     Knee,       // `count` melee kills of an enemy shot in the leg within knee_seconds
     Combo,      // in order: a melee kill, a headshot kill, a taunt (`count` times)
     Grenade,    // `count` times two kills with one grenade (within double_seconds)
+    // Bonus Time cards of a boss's arena (the Hourglasses everywhere workshop, 2026-12-15; IsBossKind): never drawn
+    // anywhere else, as no other card is drawn there.
+    BossBurst,      // "Pour It On": `count` percent of the boss's health taken
+    BossUntouched,  // "Untouchable": `count` seconds without a hit (a hit fails it)
+    BossMixed,      // "Mixed Arsenal": the boss hurt with `count` different weapon types (melee is one, grenades one)
+    BossTaunt,      // "Show Off": a taunt within boss_taunt_meters of it, then `count` seconds without a hit (a hit: taunt again)
 };
+
+/// The four above.
+constexpr bool IsBossKind(MissionKind k) {
+    return k == MissionKind::BossBurst || k == MissionKind::BossUntouched || k == MissionKind::BossMixed || k == MissionKind::BossTaunt;
+}
 
 struct MissionDef {
     std::string id;    // "m.closeup"
@@ -56,8 +67,13 @@ struct MissionDef {
 /// A normal run: picked up, it starts a card from the style list (Climb aside) lasting its mission's `seconds`; both
 /// players' kills count, the one who picked it up is paid; a new one replaces a card under way (nothing paid). Done: a
 /// share of the arena's par on its score (at its clear), the Naira of `naira_chest_mult` chests (paid at once, as a chest
-/// pays) and the next reward a rarity better, the picker's. Missed: the next arena's enemies a little more (a small curse). The maps that have none
-/// (campaign maps) get `campaign_per_arena` from the mod.
+/// pays) and the next reward a rarity better, the picker's. Missed: the next arena's enemies a little more (a small curse).
+/// The maps that have none get theirs from the mod (the user's Hourglasses everywhere answers, 2026-12-15,
+/// https://claude.ai/artifact/M17khFiFKmucWQHLpvC7JL): `campaign_per_arena` on a campaign map, at chest spots its chests leave
+/// free, drawn anew each arena from the run's seed (Director::PickHourglasses), and `boss_per_arena` in a boss's arena, near
+/// the player's start. In a boss's (or a champion's) arena the card is one of the four boss missions (MissionKind::Boss...),
+/// and it starts once the boss is out. Anywhere else a card never asks for more kills than enemies still to come
+/// (missions::KillsNeeded). Solo and split screen.
 /// A style stage: picked up, `pickup_seconds` on its clock; a style mission done adds its `bonus_seconds`, one missed
 /// takes `miss_seconds`; the stage gains at most `stage_cap` in all, the seconds over it are worth `spare_second_points`
 /// each at the run's end; once its clock lets them, `finale_cards` more cards come, harder and paying more.
@@ -68,7 +84,12 @@ struct BonusTimeConfig {
     double naira_chest_mult = 2.0;
     double reward_tier_up = 1.0;
     double miss_enemy_mult = 1.15;
-    int campaign_per_arena = 1;
+    int campaign_per_arena = 2;
+    int boss_per_arena = 1;
+    double sign_meters = 15.0;         // within this many metres a hourglass shows its sign (0: no signs)
+    double boss_taunt_meters = 10.0;   // Show Off: how near the boss the taunt counts
+    // Bosses a knife or a kick does not reach (their classes): Mixed Arsenal never counts on melee there.
+    std::vector<std::string> no_melee_bosses;
     double pickup_seconds = 30.0;
     double stage_cap = 45.0;
     double miss_seconds = 5.0;
@@ -113,6 +134,14 @@ struct MissionContext {
     int stage = 1;
     int stages = 6;
     bool style = true;       // a style stage (a normal run's Bonus Time card: no gauge, so no Climb)
+    int enemies_left = -1;   // a Bonus Time card: the enemies still to come, those on the field included (-1: no limit)
+    // A boss's or a champion's arena (the run fills in `boss` and `melee_reaches`): the boss on the field (the adapter's; a
+    // card picked up before it waits for it), its health's share, whether the player carries a grenade.
+    bool boss = false;
+    bool boss_here = false;
+    double boss_hp = 1.0;
+    bool melee_reaches = true;
+    bool grenades = false;
 };
 
 /// One kill as a mission sees it.
@@ -127,6 +156,7 @@ struct MissionKill {
     bool behind = false;
     bool knee = false;
     bool grenade = false;
+    bool boss = false;  // the arena's boss
     double hp_fraction = 1.0;
 };
 
@@ -145,9 +175,13 @@ struct MissionState {
     bool failed = false;
     double done_at = -100.0;
     double failed_at = -100.0;
-    double last_kill = -100.0;       // Chain, Double, Grenade: the last kill; Showboat: the last melee kill
-    std::vector<std::string> kinds;  // Mixed
-    int step = 0;                    // Combo: 0 melee kill next, 1 headshot kill, 2 taunt
+    double last_kill = -100.0;       // Chain, Double, Grenade: the last kill; Showboat: the last melee kill; BossTaunt: the taunt
+    std::vector<std::string> kinds;  // Mixed, BossMixed
+    int step = 0;                    // Combo: 0 melee kill next, 1 headshot kill, 2 taunt; BossTaunt: 1 once taunted
+    // BossBurst: the percent of its health taken so far, and the boss's health as last seen (-1: not yet).
+    double amount = 0.0;
+    double boss_hp = -1.0;
+    double boss_hp_max = 0.0;
     // The stage's tally.
     int given = 0;
     int finished = 0;
@@ -178,7 +212,10 @@ MissionSlot SlotAt(const MissionsConfig& c, double t, double stage_seconds);
 /// How many slots a stage of `stage_seconds` holds, each ending inside it (three in 120 seconds).
 int SlotsIn(const MissionsConfig& c, double stage_seconds);
 
-/// Whether `m` can be finished in `ctx`.
+/// The kills `m` asks for with `count` (two a Double or a grenade; a Combo's melee and headshot kills; none for a boss's).
+int KillsNeeded(const MissionDef& m, int count);
+/// Whether `m` can be finished in `ctx`: a boss's missions only in a boss's arena (`ctx.boss`) and no other there; elsewhere
+/// never one that needs more kills than `ctx.enemies_left`.
 bool Possible(const MissionsConfig& c, const MissionDef& m, const MissionContext& ctx);
 /// The mission for a slot: by `seed` and the slot, among the possible ones but `previous` (weights), and for a Category
 /// one its gun type (`category`). Null when none is possible.
@@ -191,7 +228,17 @@ void Start(MissionState& s, const MissionDef& m, int slot, int count, std::strin
 bool OnKill(const MissionsConfig& c, MissionState& s, const MissionDef& m, const MissionKill& k);
 /// A hit taken: an Untouched mission fails.
 void OnHit(MissionState& s, const MissionDef& m, double now);
-bool OnTaunt(const MissionsConfig& c, MissionState& s, const MissionDef& m, double now);
+/// A taunt, `boss_meters` from the boss (-1: none on the field).
+bool OnTaunt(const MissionsConfig& c, MissionState& s, const MissionDef& m, double now, double boss_meters = -1.0);
+/// A hit on the boss by a player's weapon of `kind` ("melee", "grenade" or the gun's type): BossMixed.
+bool OnBossHit(MissionState& s, const MissionDef& m, std::string_view kind, double now);
+/// A boss card's clock, each frame, with the boss's health (`hp_max` 0: none on the field): what the seconds and the health
+/// lost since the last call bring. Call it before letting the card's time run out.
+bool OnBossTick(MissionState& s, const MissionDef& m, double now, double hp, double hp_max);
+/// The boss went down (between two phases, its health refilled after it): what it had left counts for BossBurst, once.
+bool OnBossDown(MissionState& s, const MissionDef& m, double now);
+/// `seconds` a boss card's clock does not run (the boss cannot be hurt: down between two phases, a champion's pause).
+void Hold(MissionState& s, const MissionDef& m, double seconds);
 bool OnLetter(const MissionsConfig& c, MissionState& s, const MissionDef& m, int letter, double now);
 
 std::string_view KindName(MissionKind k);

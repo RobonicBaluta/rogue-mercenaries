@@ -712,6 +712,74 @@ std::uintptr_t PlaceChest(const float pos[3], int seconds) {
     return unit;
 }
 
+namespace {
+
+using ItemMakeAtFn = std::uintptr_t(__thiscall*)(std::uintptr_t self, const float* pos, const float* rot, int id, int flag, int count,
+                                                int effect, float life, int a, int b);
+constexpr int kHourglassItem = 0x0608;
+constexpr float kHourglassScale = 2.0f;  // the Mercenaries maps' own records'
+
+std::uintptr_t MakeHourglass(const float* pos, const float* rot) {
+    __try {
+        const auto manager = *reinterpret_cast<std::uintptr_t*>(re5::addr::kItemManager);
+        if (!manager) return 0;
+        // As the game's one caller passes them (re5_layout.h kFnItemMakeAt): no flag, the record's amount, no end.
+        const std::uintptr_t unit =
+            reinterpret_cast<ItemMakeAtFn>(re5::addr::kFnItemMakeAt)(manager, pos, rot, kHourglassItem, -1, -1, 1, -1.0f, 0, 0xFF);
+        if (!unit) return 0;
+        for (int k = 0; k < 3; ++k) *reinterpret_cast<float*>(unit + re5::off::kUnitScale + k * 4) = kHourglassScale;
+        return unit;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0;
+    }
+}
+
+}  // namespace
+
+std::uintptr_t PlaceHourglass(const float pos[3]) {
+    if (!engine::Caps().itemMake) {
+        RM_LOGW("world: the game's ground item maker is not the one known; no hourglass placed");
+        return 0;
+    }
+    // An item whose model the stage did not load ends the game.
+    if (!resources::Available() || !resources::ArchiveLoaded(kHourglassArchive)) {
+        RM_LOGW("world: %s is not loaded on this stage; hourglass not placed (%s)", kHourglassArchive,
+                resources::RequestText(kHourglassArchive).c_str());
+        return 0;
+    }
+    alignas(16) const float at[4] = {pos[0], pos[1], pos[2], 0.0f};
+    alignas(16) const float rot[4] = {};
+    const std::uintptr_t unit = MakeHourglass(at, rot);
+    if (unit) {
+        RM_LOGI("world: hourglass %s %08X (vtable %08X) at %.0f %.0f %.0f, stands at %.0f %.0f %.0f, state %u", engine::ClassName(unit).c_str(),
+                static_cast<unsigned>(unit), static_cast<unsigned>(ReadOr<std::uintptr_t>(unit, 0)), pos[0], pos[1], pos[2],
+                ReadOr<float>(unit + re5::off::kUnitPosition, 0.0f), ReadOr<float>(unit + re5::off::kUnitPosition + 4, 0.0f),
+                ReadOr<float>(unit + re5::off::kUnitPosition + 8, 0.0f), ReadOr<std::uint32_t>(unit + re5::off::kUnitState, 0) & 7);
+    } else {
+        RM_LOGW("world: hourglass at %.0f %.0f %.0f not made", pos[0], pos[1], pos[2]);
+    }
+    return unit;
+}
+
+std::vector<std::array<float, 3>> Hourglasses() {
+    std::vector<std::array<float, 3>> out;
+    const auto manager = ReadOr<std::uintptr_t>(re5::addr::kItemManager, 0);
+    const auto units = manager ? ReadOr<std::uintptr_t>(manager + re5::off::kItemUnits, 0) : 0;
+    if (!units) return out;
+    const std::uint32_t count = std::min<std::uint32_t>(ReadOr<std::uint32_t>(manager + re5::off::kItemUnitCount, 0), 512);
+    for (std::uint32_t i = 0; i < count; ++i) {
+        const auto unit = ReadOr<std::uintptr_t>(units + i * 4, 0);
+        if (!unit || ReadOr<std::uintptr_t>(unit, 0) != re5::addr::kVtIt0608) continue;
+        const std::uint32_t state = ReadOr<std::uint32_t>(unit + re5::off::kUnitState, 0) & 7;
+        if (state != 1 && state != 2) continue;
+        std::array<float, 3> at{};
+        bool ok = true;
+        for (std::size_t k = 0; k < 3; ++k) ok = ok && SafeRead(unit + re5::off::kUnitPosition + k * 4, at[k]) && std::isfinite(at[k]);
+        if (ok) out.push_back(at);
+    }
+    return out;
+}
+
 bool RetireChest(std::uintptr_t unit, const float pos[3]) {
     // uOm0100::getDTI is AD9430. Its own opened animation at AD918B ends by
     // calling slot 0x30, which marks a live unit for ordinary engine cleanup.

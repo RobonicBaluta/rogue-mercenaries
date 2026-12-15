@@ -179,7 +179,9 @@ json ResultToJson(const ArenaResult& r) {
             {"mission_points", r.mission_points},
             {"bonus_given", r.bonus_given},
             {"bonus_done", r.bonus_done},
+            {"bonus_missed", r.bonus_missed},
             {"bonus_points", r.bonus_points},
+            {"bonus_naira", r.bonus_naira},
             {"style_added", Fin(r.style_added)},
             // A stop's contract on it (the stage's end says whether it paid).
             {"contract", r.contract},
@@ -399,7 +401,9 @@ ArenaResult ResultFromJson(const json& j) {
     r.mission_points = Get(j, "mission_points", std::int64_t{0});
     r.bonus_given = Get(j, "bonus_given", 0);
     r.bonus_done = Get(j, "bonus_done", 0);
+    r.bonus_missed = Get(j, "bonus_missed", 0);
     r.bonus_points = Get(j, "bonus_points", std::int64_t{0});
+    r.bonus_naira = Get(j, "bonus_naira", std::int64_t{0});
     r.style_added = Get(j, "style_added", 0.0);
     r.contract = Get(j, "contract", std::string());
     r.contract_target = Get(j, "contract_target", 0);

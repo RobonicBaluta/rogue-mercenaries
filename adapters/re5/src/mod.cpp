@@ -9211,6 +9211,11 @@ private:
                         in.rating = r.rating;
                         in.plus = r.plus;
                         in.deaths = r.deaths;
+                        in.bonusGiven = r.bonus_given;
+                        in.bonusDone = r.bonus_done;
+                        in.bonusMissed = r.bonus_missed;
+                        in.bonusPoints = r.bonus_points;
+                        in.bonusNaira = r.bonus_naira;
                         screen.stageClear = stageclear::Arena(in, clearId);
                         AddContractLine(screen.stageClear, r, !r.style && s.arena < s.arena_count);
                         AddBetLine(screen.stageClear, r);
@@ -19302,6 +19307,15 @@ void UpdatePreloads() {
     }
     // A character skill's borrowed list (Josh's Maximum Straight: Reunion Josh's archive, about 9 MB; 2026-12-10).
     for (const char* archive : skillArchives) extras.enemyArchives.push_back(archive);
+    // Bonus Time's hourglass on a map without any of its own (the Hourglasses everywhere workshop, 2026-12-15): its model, which
+    // only the Mercenaries stages bring. Solo and split screen; online follows as its own card.
+    if (runLoads && g->content->missions().bonus_time.enabled && CurrentMapKey() >= 100) {
+        if (!onlineLoads) {
+            extras.enemyArchives.push_back(world::kHourglassArchive);
+        } else if (static int logged = 0; logged++ < 4) {
+            RM_LOGI("online hourglasses: stage %d's left out (solo and split screen only)", CurrentMapKey());
+        }
+    }
     for (const std::string& archive : besideArchives) extras.enemyArchives.push_back(archive);
     if (!besideArchives.empty()) RM_LOGI("resources: %zu unique(s) beside their base guns load their own archives", besideArchives.size());
     for (const std::string& archive : finishArchives) extras.enemyArchives.push_back(archive);
@@ -19373,6 +19387,31 @@ void PlaceArenaChests() {
         if (world::PlaceChest(pos, 30)) ++placed;
     }
     RM_LOGI("chests: %d of %zu placed for arena %d", placed, director->chests().size(), run.state().arena_index);
+    // Bonus Time's hourglasses on a map without any of its own (Director::PickHourglasses), from the arena's start.
+    if (director->hourglasses().empty() || onlineLoads) return;
+    if (map && !map->start) {
+        // The game puts the players at one of this map's entrances (Aheri's): drawn away from where they stand.
+        std::vector<std::array<double, 3>> standing;
+        for (int seat = 0; seat < (run.SeatCount() > 1 ? 2 : 1); ++seat) {
+            const std::uintptr_t unit = seat > 0 ? engine::HumanPlayerInSlot(seat) : engine::LocalPlayer();
+            if (!unit) continue;
+            float at[3] = {};
+            UnitPosition(unit, at);
+            standing.push_back({at[0], at[1], at[2]});
+        }
+        run.HourglassArrivals(standing);
+        if (!standing.empty()) {
+            RM_LOGI("bonus time: this map has no start of its own; the hourglasses drawn from the player's %.0f %.0f %.0f", standing[0][0],
+                    standing[0][1], standing[0][2]);
+        }
+    }
+    int glasses = 0;
+    for (const auto& p : director->hourglasses()) {
+        const float pos[3] = {static_cast<float>(p[0]), static_cast<float>(p[1]), static_cast<float>(p[2])};
+        if (world::PlaceHourglass(pos)) ++glasses;
+    }
+    RM_LOGI("bonus time: %d of %zu hourglasses placed for arena %d (stage %d)", glasses, director->hourglasses().size(), run.state().arena_index,
+            CurrentMapKey());
 }
 
 void UpdateTimerPolicy() {
@@ -22403,6 +22442,7 @@ void DriveSupplyCrates(double now) {
         for (std::size_t i = 0; i < spots.size(); ++i) {
             for (const auto& chest : director->chests()) taken[i] = taken[i] || supply::Distance(spots[i], chest) < 1.0;
             for (const SupplyCrate& c : g_supply.crates) taken[i] = taken[i] || supply::Distance(spots[i], c.spot) < 1.0;
+            for (const auto& glass : director->hourglasses()) taken[i] = taken[i] || supply::Distance(spots[i], glass) < 1.0;
         }
         const supply::Point from = {at[0], at[1], at[2]};
         const auto pick = supply::PickSpot(spots, taken, from, cfg.min_distance, cfg.max_distance, SupplyRoll());
@@ -26897,6 +26937,26 @@ bool BigEnemyAlive() {
     return false;
 }
 
+// How far (metres, on the floor) `player` is from the arena's boss: its origin or its nearest bone, as the flamethrower reaches
+// a big one (U-8's origin is metres from its legs). -1: no boss on the field.
+double BossMeters(std::uintptr_t player) {
+    const std::uintptr_t boss = g->boss.unit;
+    if (!boss || g->boss.dead || !player) return -1.0;
+    float me[3], at[3];
+    UnitPosition(player, me);
+    UnitPosition(boss, at);
+    const auto flat = [&me](const float p[3]) {
+        return std::sqrt(static_cast<double>((p[0] - me[0]) * (p[0] - me[0]) + (p[2] - me[2]) * (p[2] - me[2])));
+    };
+    double best = flat(at);
+    const int bones = engine::ClassName(boss) == "uEm42" ? kAheriBones : kBigBones;
+    for (int bone = 0; bone < bones; ++bone) {
+        float b[3];
+        if (engine::JointPosition(boss, bone, b) && std::isfinite(b[0]) && std::isfinite(b[2])) best = std::min(best, flat(b));
+    }
+    return best / 100.0;
+}
+
 void DriveMissions(double now) {
     rm::RunController& run = *g->run;
     const bool inArena = g->match.inMatch && run.phase() == rm::Phase::ArenaActive && g->content->missions().enabled;
@@ -26930,8 +26990,10 @@ void DriveMissions(double now) {
             MissionSeatWatch& w = g_missionWatch[static_cast<std::size_t>(std::clamp(g_adapterSeat, 0, 3))];
             const std::string action = engine::CurrentActionName(engine::LocalPlayer());
             if (action == "cPlAction_pl_act_provoke" && w.lastAction != action) {
-                RM_LOGI("bonus time: player %d taunts", std::clamp(g_adapterSeat, 0, 3) + 1);
-                run.NoteTaunt(now);
+                const double meters = BossMeters(engine::LocalPlayer());
+                if (meters >= 0.0) RM_LOGI("bonus time: player %d taunts, %.1f m from the boss", std::clamp(g_adapterSeat, 0, 3) + 1, meters);
+                else RM_LOGI("bonus time: player %d taunts", std::clamp(g_adapterSeat, 0, 3) + 1);
+                run.NoteTaunt(now, meters);
             }
             w.lastAction = action;
         });
@@ -26978,10 +27040,41 @@ void DriveMissions(double now) {
 // Mercenaries' Bonus Time pickup in a run (rm/missions.h BonusTimeConfig; the user's Hourglass Missions answers,
 // 2026-12-04): the pickup hook keeps who took one (world::TakeBonusPickups); a normal arena starts its card for that
 // player, a style stage gains its seconds. The card's time-out each frame; its start and end in the log.
+// The arena's boss for a Bonus Time card: out, its health set (three seconds in); down between two phases (what it had left
+// counts for Pour It On, its health is refilled after) or, a champion, in its pause: the card's clock waits. Not the
+// Executioner's Promise, whose card is a fight against his men.
+rm::RunController::BonusBoss BonusBossNow(double now) {
+    rm::RunController::BonusBoss boss;
+    const std::uintptr_t unit = g->boss.unit;
+    if (!unit || g->boss.dead || now - g->boss.spawnedAt < 3.0 || g->run->ChampionGuardsLeft() >= 0) return boss;
+    boss.down = BossIsDown(unit);
+    boss.held = boss.down || g->run->ChampionPaused(now);
+    if (boss.down) return boss;
+    const auto hp = engine::ReadHp(unit);
+    if (!hp || hp->max <= 0 || hp->hp <= 0) return boss;
+    boss.here = true;
+    boss.hp = hp->hp;
+    boss.hp_max = hp->max;
+    return boss;
+}
+
+// Whether the player whose turn it is carries a grenade that hurts (a hand grenade or an incendiary).
+bool CarriesGrenade() {
+    for (const GridCell& c : ReadGrid()) {
+        if (c.record && (c.id == 0x0106 || c.id == 0x0107)) return true;
+    }
+    return false;
+}
+
+// The hourglasses on the ground, for their signs (DrawHourglassSigns): the map's own and the mod's.
+std::vector<std::array<float, 3>> g_hourglasses;
+
 void DriveBonusTime(double now) {
     rm::RunController& run = *g->run;
     const rm::BonusTimeConfig& bt = g->content->missions().bonus_time;
     const bool on = bt.enabled && run.HasActiveRun() && !OnlineArenaOwnsMatch();
+    g_hourglasses.clear();
+    if (on && bt.sign_meters > 0.0 && g->match.inMatch && run.phase() == rm::Phase::ArenaActive) g_hourglasses = world::Hourglasses();
     world::WatchBonusItem(on ? static_cast<int>(bt.game_item) : -1);
     const std::vector<std::uintptr_t> pickups = world::TakeBonusPickups();
     static int loggedGiven = -1, loggedEnd = 0;
@@ -26989,20 +27082,37 @@ void DriveBonusTime(double now) {
         for (const std::uintptr_t player : pickups) RM_LOGI("bonus time: picked up by %08X outside an arena, nothing", static_cast<unsigned>(player));
         return;
     }
+    rm::RunController::BonusBoss boss = BonusBossNow(now);
     for (const std::uintptr_t player : pickups) {
         SeatTurn turn(run.SeatCount() > 1 ? SeatTurn::OfUnit(player) : 0);
         rm::MissionContext ctx;
         ctx.big_alive = BigEnemyAlive();
         if (const auto hp = engine::ReadHp(player); hp && hp->max > 0) ctx.hp_fraction = static_cast<double>(hp->hp) / hp->max;
+        ctx.boss_here = boss.here && !boss.held;
+        if (boss.here) ctx.boss_hp = boss.hp / boss.hp_max;
+        ctx.grenades = CarriesGrenade();
         const double what = run.OnBonusTime(now, ctx);
         if (run.StyleRun()) {
             const auto left = run.ArenaTimeLeft(now);
             RM_LOGI("bonus time: player %d, %+.0f s on the stage's clock (%.0f s left)", turn.seat() + 1, what, left.value_or(0.0));
+        } else if (what < 0.0) {
+            RM_LOGI("bonus time: player %d's card waits for the boss", turn.seat() + 1);
+            g->notice = "BONUS TIME   STARTS WITH THE BOSS";
+            g->noticeUntil = now + 3.0;
         } else if (what <= 0.0) {
-            RM_LOGI("bonus time: player %d, no card (no mission possible now)", turn.seat() + 1);
+            const bool over = run.IsArenaComplete();  // the boss's fall still plays
+            RM_LOGI("bonus time: player %d, no card (%s, %d enemies left)", turn.seat() + 1, over ? "the arena is over" : "no mission possible now",
+                    run.RemainingEnemies());
+            g->notice = over ? "NO BONUS TIME CARD   THE FIGHT IS OVER" : "TOO FEW ENEMIES LEFT FOR A BONUS TIME CARD";
+            g->noticeUntil = now + 3.0;
         }
     }
-    run.BonusTick(now);
+    // A card waiting for the boss: what the player it is for carries.
+    if (const int waits = run.state().arenas.empty() ? -1 : run.state().arenas.back().bonus_waiting; waits >= 0 && boss.here) {
+        SeatTurn turn(run.SeatCount() > 1 ? waits : 0);
+        boss.grenades = CarriesGrenade();
+    }
+    run.BonusTick(now, boss);
     if (const auto card = run.StyleRun() ? std::nullopt : run.BonusMission(now)) {
         const rm::MissionState& c = card->state;
         if (c.given != loggedGiven) {
@@ -35664,7 +35774,12 @@ private:
         }
         if (!hit.attackerIsLocal) {  // grenades, bombs and barrels: a Mine Layer's bombs hit harder (MineHit), a pouch's grenades (GrenadeHit)
             std::lock_guard lock(g->mutex);
-            if (hit.enemy != 0 && hit.enemy == g->boss.unit && g->run) g->run->NoteAchievementBossBlast();  // Sharp: no knife
+            if (hit.enemy != 0 && hit.enemy == g->boss.unit && g->run) {
+                g->run->NoteAchievementBossBlast();  // Sharp: no knife
+                const std::string by = engine::ClassName(hit.attacker);  // Bonus Time's Mixed Arsenal on a boss
+                if (by == "uWp06" || by == "uWp07") g->run->NoteBonusBossHit("grenade", Now());
+                else if (by == "uWp0a") g->run->NoteBonusBossHit("proximity_bomb", Now());
+            }
             const double mult = MineHit(hit) * GrenadeHit(hit) * PerkTargetGrenadeHit(hit) * explosiveShare;
             return static_cast<float>(mult * ArmoredShare(hit.enemy, hit.damage * mult, Now()));
         }
@@ -37939,15 +38054,12 @@ void DrawSupplyTakeIn(float x0, float y0, float width, float height, float share
     arenalook::Bar(list, bar, share, arenalook::kGold);
 }
 
-// The supply crates on screen: each player's own crate marked in gold with its distance ("SUPPLY 14 M"), as the last enemies
-// are; the take's bar on the taker's. A split screen's views are the players in their order on screen: player 1's the top
-// half (the weapon cards' own rule, g_drawShiftY), player 2's below it.
-void DrawSupplyCrates() {
-    if (g_supply.crates.empty() || !g->match.inMatch) return;
-    const double now = g_supply.pausedAt >= 0.0 ? g_supply.pausedAt : Now();  // the take's clock stops with the game's pause
+// Each player's view: `fn(camera, left, top, width, height, seat, the player's place)`. A split screen's views are the
+// players in their order on screen: player 1's the top half (the weapon cards' own rule, g_drawShiftY), player 2's below it.
+template <class Fn>
+void ForEachPlayerView(Fn&& fn) {
     const auto views = engine::ReadCameraViews();
     const ImVec2 display = ImGui::GetIO().DisplaySize;
-    ImDrawList* list = ImGui::GetBackgroundDrawList();
     for (const engine::CameraView& cam : views) {
         const bool region = cam.region[2] > cam.region[0] && cam.region[3] > cam.region[1];
         const float x0 = region ? static_cast<float>(cam.region[0]) : 0.0f;
@@ -37966,6 +38078,17 @@ void DrawSupplyCrates() {
         const std::uintptr_t player = engine::HumanPlayerInSlot(seat);
         float from[3] = {cam.eye[0], cam.eye[1], cam.eye[2]};
         if (player) UnitPosition(player, from);
+        fn(cam, x0, y0, w, h, seat, from);
+    }
+}
+
+// The supply crates on screen: each player's own crate marked in gold with its distance ("SUPPLY 14 M"), as the last enemies
+// are; the take's bar on the taker's.
+void DrawSupplyCrates() {
+    if (g_supply.crates.empty() || !g->match.inMatch) return;
+    const double now = g_supply.pausedAt >= 0.0 ? g_supply.pausedAt : Now();  // the take's clock stops with the game's pause
+    ImDrawList* list = ImGui::GetBackgroundDrawList();
+    ForEachPlayerView([&](const engine::CameraView& cam, float x0, float y0, float w, float h, int seat, const float from[3]) {
         std::vector<PointMarker> marks;
         const SupplyCrate* taking = nullptr;
         for (const SupplyCrate& c : g_supply.crates) {
@@ -37974,12 +38097,32 @@ void DrawSupplyCrates() {
             marks.push_back({{static_cast<float>(c.spot[0]), static_cast<float>(c.spot[1]) + 150.0f, static_cast<float>(c.spot[2])},
                              arenalook::kGold, "SUPPLY "});
         }
-        if (marks.empty() && taking == nullptr) continue;
+        if (marks.empty() && taking == nullptr) return;
         list->PushClipRect(ImVec2(x0, y0), ImVec2(x0 + w, y0 + h), true);
         if (!marks.empty()) DrawPointMarkersIn(cam, x0, y0, w, h, marks, from);
         if (taking != nullptr) DrawSupplyTakeIn(x0, y0, w, h, static_cast<float>(supply::TakeShare(taking->take, now)));
         list->PopClipRect();
-    }
+    });
+}
+
+// The hourglasses' signs (the user's Hourglasses everywhere answers, 2026-12-15: within 15 m, "HOURGLASS" and how far, the
+// supply crates' marker; "the same sign on the base maps' own hourglasses"): each player's view shows those near that player.
+void DrawHourglassSigns() {
+    if (g_hourglasses.empty() || !g->match.inMatch || g->run->phase() != rm::Phase::ArenaActive) return;
+    const float reach = static_cast<float>(g->content->missions().bonus_time.sign_meters) * 100.0f;
+    ImDrawList* list = ImGui::GetBackgroundDrawList();
+    ForEachPlayerView([&](const engine::CameraView& cam, float x0, float y0, float w, float h, int, const float from[3]) {
+        std::vector<PointMarker> marks;
+        for (const std::array<float, 3>& at : g_hourglasses) {
+            const float dx = at[0] - from[0], dy = at[1] - from[1], dz = at[2] - from[2];
+            if (dx * dx + dy * dy + dz * dz > reach * reach) continue;
+            marks.push_back({{at[0], at[1] + 110.0f, at[2]}, arenalook::kGold, "HOURGLASS "});
+        }
+        if (marks.empty()) return;
+        list->PushClipRect(ImVec2(x0, y0), ImVec2(x0 + w, y0 + h), true);
+        DrawPointMarkersIn(cam, x0, y0, w, h, marks, from);
+        list->PopClipRect();
+    });
 }
 
 // The Signal Flare's ring on the ground (signal_flare.h): gold round its edge, brighter while someone holds it, and the flare
@@ -38908,6 +39051,7 @@ void DrawUnguarded() {
     { ProfileScope p("draw:DrawHitFlashes"); DrawHitFlashes(); }
     { ProfileScope p("draw:DrawLastEnemyMarkers"); DrawLastEnemyMarkers(); }
     { ProfileScope p("draw:DrawSupplyCrates"); DrawSupplyCrates(); }
+    { ProfileScope p("draw:DrawHourglassSigns"); DrawHourglassSigns(); }
     { ProfileScope p("draw:DrawSignalFlare"); DrawSignalFlare(); }
     { ProfileScope p("draw:DrawMiniBossTags"); DrawMiniBossTags(); }
     mapeditor::Draw({g->run.get(), CurrentMapKey(), g->match.inMatch});

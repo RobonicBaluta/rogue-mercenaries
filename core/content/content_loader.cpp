@@ -2496,8 +2496,9 @@ void ParseMissions(const Diag& file, const json& doc, MissionsConfig& out) {
         } else {
             BonusTimeConfig& b = out.bonus_time;
             CheckKeys(d, *bt, {"_comment", "enabled", "game_item", "par_share", "naira_chest_mult", "reward_tier_up", "miss_enemy_mult",
-                               "campaign_per_arena", "pickup_seconds", "stage_cap", "miss_seconds", "finale_cards", "finale_count_mult",
-                               "finale_pay_mult", "spare_second_points"});
+                               "campaign_per_arena", "boss_per_arena", "sign_meters", "boss_taunt_meters", "no_melee_bosses",
+                               "pickup_seconds", "stage_cap", "miss_seconds", "finale_cards", "finale_count_mult", "finale_pay_mult",
+                               "spare_second_points"});
             b.enabled = true;
             GetBool(d, *bt, "enabled", b.enabled, false);
             if (const json* gi = Get(*bt, "game_item")) {
@@ -2512,6 +2513,10 @@ void ParseMissions(const Diag& file, const json& doc, MissionsConfig& out) {
             number("reward_tier_up", b.reward_tier_up, 0.0, 4.0);
             number("miss_enemy_mult", b.miss_enemy_mult, 1.0, 3.0);
             GetIntRange(d, *bt, "campaign_per_arena", b.campaign_per_arena, false, 0, 4);
+            GetIntRange(d, *bt, "boss_per_arena", b.boss_per_arena, false, 0, 4);
+            number("sign_meters", b.sign_meters, 0.0, 200.0);
+            number("boss_taunt_meters", b.boss_taunt_meters, 1.0, 100.0);
+            GetStringList(d, *bt, "no_melee_bosses", b.no_melee_bosses, false);
             number("pickup_seconds", b.pickup_seconds, 0.0, 120.0);
             number("stage_cap", b.stage_cap, 0.0, 600.0);
             number("miss_seconds", b.miss_seconds, 0.0, 60.0);
@@ -2569,6 +2574,10 @@ void ParseMissions(const Diag& file, const json& doc, MissionsConfig& out) {
                 d.Error("field 'count' must be a whole number or [stage 1's, the last stage's]");
             }
             if (m.count_first < 1 || m.count_last < 1 || m.count_first > 50 || m.count_last > 50) d.Error("field 'count' must be 1 to 50");
+        }
+        // Seconds on the card itself: its time has to hold them.
+        if ((m.kind == MissionKind::BossUntouched || m.kind == MissionKind::BossTaunt) && m.seconds < std::max(m.count_first, m.count_last)) {
+            d.Error("field 'seconds' must be at least its count");
         }
         if (m.kind == MissionKind::Category && m.ask.find("{category}") == std::string::npos) d.Error("a category mission's ask needs {category}");
         if (out.Find(m.id) != nullptr) {

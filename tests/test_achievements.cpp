@@ -133,9 +133,9 @@ TEST_CASE("achievements.json loads: every tab's achievements, five mastery ones 
         default: FAIL("a tab no achievement is listed in");
         }
     }
-    // The workshop's 58: 16 CAREER, 15 FEATS, 10 LADDER, 11 SECRETS (6 EVENTS missions below); CHARACTERS five each.
+    // The workshop's 58: 16 CAREER, 15 FEATS (and Hourglass Hunter, 2026-12-15), 10 LADDER, 11 SECRETS (6 EVENTS missions below); CHARACTERS five each.
     CHECK(career == 16);
-    CHECK(feats == 15);
+    CHECK(feats == 16);
     CHECK(ladder == 10);
     CHECK(secrets == 11);
     CHECK(mastery == static_cast<int>(chars.size()) * 5);

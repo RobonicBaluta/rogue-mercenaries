@@ -622,6 +622,16 @@ constexpr std::uintptr_t kFnItemSetSpawn = 0x007C0A80;
 // Bet leaves ammo and herb drops out here (world.cpp SetDropBlock), never a discard.
 constexpr std::uintptr_t kFnItemFromDesc = 0x007BE550;
 constexpr std::uintptr_t kItemDiscardReturn = 0x007BF38A;
+// A ground item made at a place (Ghidra, 2026-12-15): thiscall on [kItemManager] (const float* pos, const float* rot, uint16
+// id, uint16 flag, int count, uint8 effect, float life, int, int), ret 0x24: the item or 0. It builds the descriptor itself
+// (the stage's own items' defaults: AutoPosition 1, so it lands on the floor; HitAuto 1) and calls kFnItemFromDesc. Its one
+// caller in the game, uOmLoadItem (0x00AE91A0), passes (pos, rot, id, -1, -1, 1, -1.0f, 0, 0xFF): no flag, the record's own
+// amount, a life of -1 that never ends (1 is the default drop's). The set spawn copies a record's scale to the item's
+// kUnitScale afterwards: the Mercenaries maps' hourglasses have 2.
+constexpr std::uintptr_t kFnItemMakeAt = 0x007C0BD0;
+// The Bonus Time hourglass on the ground (uIt0608, DTI 0x011F71FC; its one archive uIt0608.arc, which only the Mercenaries
+// stages load).
+constexpr std::uintptr_t kVtIt0608 = 0x00FBA6A0;
 // uOmHourGlass (the Mercenaries time-bonus statue, DTI 0x011FCAC0, vtable 0x00FEFFB0):
 // constructor (this; returns this), bonus seconds int16 at +0x1364 (default 60).
 constexpr std::uintptr_t kFnHourGlassCtor = 0x00AD8CB0;
@@ -1191,6 +1201,11 @@ constexpr std::size_t kUnitRotation = 0x40;       // quaternion x, y, z, w of an
 // flamethrower (scripts/test_flame_hide.sh): 0.001 there hides its tank and hose; the game sets
 // 1 again when it is equipped. The mod writes it only where it reads (1, 1, 1) or its own value.
 constexpr std::size_t kUnitScale = 0x50;
+// sItem's live items (addr::kItemManager; read by 0x007BEA20): how many, and the pointer to their pointers.
+constexpr std::size_t kItemUnitCount = 0x24;
+constexpr std::size_t kItemUnits = 0x30;
+// A unit's state (its low three bits: 1 and 2 live, 3 marked for the engine's cleanup by 0x00433C00).
+constexpr std::size_t kUnitState = 0x04;
 // sCamera and its cameras (addr::kSCameraInstance)
 constexpr std::size_t kSCameraViewports = 0x30;
 constexpr int kSCameraViewportCount = 8;
@@ -1728,6 +1743,7 @@ inline constexpr Signature kSignatures[] = {
     // (`mov ecx,[sItem]; mov [esp+0xEC],al; call kFnItemFromDesc`, returning to kItemDiscardReturn).
     {"item_from_desc", addr::kFnItemFromDesc, "56 57 8B 7C 24 0C 8B F1 0F B7 4F 74 8B 06 8B 50 44 51 6A 00 8B CE FF D2 84 C0 74 07"},
     {"item_discard_call", addr::kItemDiscardReturn - 18, "8B 0D 00 22 1B 01 88 84 24 EC 00 00 00 E8 C6 F1 FF FF"},
+    {"item_make_at", addr::kFnItemMakeAt, "55 8B EC 83 E4 F0 81 EC AC 00 00 00 56 8B F1 8D 4C 24 10 E8"},
     {"item_vtable", 0x00F635A4, "60 E7 7B 00 80 3A 7F 00 80 0A 7C 00"},
     {"hourglass_ctor", addr::kFnHourGlassCtor, "56 8B F1 E8 C8 B2 FA FF 33 C0 88 86 70 19 00 00 89 86 58 13 00 00 C7 06"},
     {"merc_match_setup", addr::kFnMercMatchSetup, "83 EC 08 A1 A4 40 23 01 8B 80 2C 04 01 00 8B 88 DC 05 00 00 8B 90 D4 05"},

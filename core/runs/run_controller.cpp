@@ -238,6 +238,7 @@ void RunController::PauseClocks(double now, double seconds) {
         for (double& t : a->seat_last_hit) p.Since(t);  // the clean streaks
         for (MissionState& m : a->missions) p.Mission(m);
         p.Mission(a->bonus);
+        if (a->bonus_ticked_at >= 0.0) p.Since(a->bonus_ticked_at);  // the pause moved the card already
     }
     ForEachSeat([&](int) {
         p.Ahead(run_.invulnerable_until);
@@ -2368,6 +2369,17 @@ Status RunController::BeginArena(double now) {
             director_.emplace(arena, budget, route->difficulty_tier, streams_->director.Next(), threat);
             if (hunter) director_->AddWave({*hunter}, now);
             director_->PickChests(content_->economy().chests.per_arena + run_.character.build.extra_chests);
+            // Bonus Time hourglasses for a map without any of its own (the user's Hourglasses everywhere answers, 2026-12-15:
+            // "in all maps, not only on the base mercenaries"): two on a campaign map at chest spots the chests leave free,
+            // one near the start in a boss's. Their own dice: the run's others are not touched, the daily's are everyone's.
+            if (const BonusTimeConfig& bt = content_->missions().bonus_time; bt.enabled && arena.stage >= 100) {
+                const MapDef* own = content_->FindMapByStage(map_stage_);
+                const bool bossMap = own != nullptr && own->boss.has_value();
+                hourglass_taken_.clear();
+                if (flare.ring) hourglass_taken_.push_back(*flare.ring);
+                if (flare.crate_spot) hourglass_taken_.push_back(*flare.crate_spot);
+                director_->PickHourglasses(bossMap ? bt.boss_per_arena : bt.campaign_per_arena, HourglassSeed(), bossMap, hourglass_taken_);
+            }
             run_.arenas.back().budget = director_->budget();  // a boss arena: the boss alone
         }
     }
@@ -2558,9 +2570,9 @@ void RunController::MissionTick(double now, MissionContext ctx) {
     emit(finale ? "finale" : "given", 0);
 }
 
-void RunController::NoteTaunt(double now) {
+void RunController::NoteTaunt(double now, double boss_meters) {
     if (!run_.style) {
-        BonusTaunt(now);
+        BonusTaunt(now, boss_meters);
         return;
     }
     const MissionsConfig& mc = content_->missions();
@@ -2607,6 +2619,17 @@ void RunController::FillMissionContext(MissionContext& ctx) const {
         if (!w.elements.empty()) ctx.element = true;
         if (std::find(w.elements.begin(), w.elements.end(), Element::Cryo) != w.elements.end()) ctx.cryo = true;
     }
+    if (ctx.style) return;
+    // A Bonus Time card: never more kills than enemies still to come, and in a boss's (a champion's) arena a boss's mission.
+    // The Executioner's Promise is a fight against his men (nothing hurts him till the last one falls, then one hit ends him):
+    // the kills' missions, his men and him still to come.
+    const int men = ChampionGuardsLeft();
+    ctx.enemies_left = RemainingEnemies() + std::max(0, men);
+    ctx.boss = men < 0 && director_ && director_->map().boss.has_value();
+    if (ctx.boss) {
+        const std::vector<std::string>& out = mc.bonus_time.no_melee_bosses;
+        ctx.melee_reaches = std::find(out.begin(), out.end(), director_->map().boss->unit_class) == out.end();
+    }
 }
 
 namespace {
@@ -2637,8 +2660,29 @@ double RunController::OnBonusTime(double now, MissionContext ctx) {
         Emit(std::move(e));
         return gained;
     }
-    if (!mc.enabled) return 0.0;
+    if (!mc.enabled || IsArenaComplete()) return 0.0;  // the boss's fall plays on after its death: no card any more
+    if (director_ && director_->map().boss && !ctx.boss_here && ChampionGuardsLeft() < 0) {
+        // A boss's arena and it isn't out yet (or can't be hurt yet): the card starts with it. One waits at most.
+        a->bonus_waiting = seat;
+        Event e = MakeEvent(EventType::PerkTriggered);
+        e.Add("source", "bonus_time").Add("trigger", "waiting").Add("seat", seat).Add("now", now);
+        Emit(std::move(e));
+        return -1.0;
+    }
+    return StartBonusCard(*a, seat, now, std::move(ctx));
+}
+
+// A normal arena's card for `seat` (the active one), a card under way ended unpaid: 1, or 0 when no mission is possible now.
+double RunController::StartBonusCard(ArenaMetrics& arena, int seat, double now, MissionContext ctx) {
+    const MissionsConfig& mc = content_->missions();
+    ArenaMetrics* a = &arena;
     MissionState& s = a->bonus;
+    ctx.style = false;
+    FillMissionContext(ctx);
+    std::string category;
+    const MissionDef* m = missions::Draw(mc, ctx, run_.seed ^ (0xB0B05EC5ull + static_cast<std::uint64_t>(a->arena) * 0x9E3779B97F4A7C15ull),
+                                         a->bonus_given, s.id, &category);
+    if (m == nullptr) return 0.0;  // a card under way goes on
     if (s.Open(now)) {  // the new one replaces it: the old card ends, nothing paid
         s.failed = true;
         s.failed_at = now;
@@ -2646,12 +2690,6 @@ double RunController::OnBonusTime(double now, MissionContext ctx) {
         e.Add("source", "bonus_time").Add("trigger", "replaced").Add("mission", s.id).Add("progress", s.progress).Add("now", now);
         Emit(std::move(e));
     }
-    ctx.style = false;
-    FillMissionContext(ctx);
-    std::string category;
-    const MissionDef* m = missions::Draw(mc, ctx, run_.seed ^ (0xB0B05EC5ull + static_cast<std::uint64_t>(a->arena) * 0x9E3779B97F4A7C15ull),
-                                         a->bonus_given, s.id, &category);
-    if (m == nullptr) return 0.0;
     missions::Start(s, *m, a->bonus_given, missions::CountFor(*m, ctx.stage, ctx.stages), category, now, now + m->seconds);
     a->bonus_owner = seat;
     ++a->bonus_given;
@@ -2662,11 +2700,55 @@ double RunController::OnBonusTime(double now, MissionContext ctx) {
     return 1.0;
 }
 
-void RunController::BonusTick(double now) {
+std::uint64_t RunController::HourglassSeed() const {
+    return Rng::Derive(run_.seed, "hourglass_" + std::to_string(run_.arena_index)).Next();
+}
+
+void RunController::HourglassArrivals(const std::vector<std::array<double, 3>>& players) {
+    if (!director_ || players.empty() || director_->map().start || director_->hourglasses().empty()) return;
+    const BonusTimeConfig& bt = content_->missions().bonus_time;
+    const MapDef* own = content_->FindMapByStage(map_stage_);
+    const bool bossMap = own != nullptr && own->boss.has_value();
+    director_->PickHourglasses(bossMap ? bt.boss_per_arena : bt.campaign_per_arena, HourglassSeed(), bossMap, hourglass_taken_, players);
+}
+
+void RunController::BonusTick(double now, const BonusBoss& boss) {
     const MissionsConfig& mc = content_->missions();
     ArenaMetrics* a = CurrentArena();
     if (!mc.bonus_time.enabled || !run_.active || run_.style || run_.phase != Phase::ArenaActive || a == nullptr) return;
+    const double last = a->bonus_ticked_at;
+    a->bonus_ticked_at = now;
+    // The last one is dead and its fall still plays (a boss's, three seconds): a card still open ends with it, neither paid
+    // nor missed.
+    if (IsArenaComplete()) return;
+    if (a->bonus_waiting >= 0 && boss.here && !boss.held && boss.hp_max > 0.0) {
+        const int seat = a->bonus_waiting;
+        a->bonus_waiting = -1;
+        MissionContext ctx;
+        ctx.boss_here = true;
+        ctx.boss_hp = boss.hp / boss.hp_max;
+        ctx.grenades = boss.grenades;
+        const int previous = ActiveSeat();
+        if (seat != previous) (void)ActivateSeat(seat);  // its guns
+        (void)StartBonusCard(*a, seat, now, std::move(ctx));
+        if (seat != previous) (void)ActivateSeat(previous);
+    }
     MissionState& s = a->bonus;
+    if (const MissionDef* m = mc.Find(s.id); m != nullptr && IsBossKind(m->kind)) {
+        const int before = s.progress;
+        if (boss.held && last >= 0.0) missions::Hold(s, *m, now - last);
+        if ((boss.down && missions::OnBossDown(s, *m, now)) ||
+            missions::OnBossTick(s, *m, now, boss.hp, boss.here ? boss.hp_max : 0.0)) {
+            BonusDone(*a, now);
+            return;
+        }
+        if (s.progress != before) {
+            Event e = MakeEvent(EventType::PerkTriggered, EventLevel::Debug);
+            e.Add("source", "bonus_time").Add("trigger", "progress").Add("mission", s.id).Add("progress", s.progress)
+                .Add("target", s.target).Add("now", now);
+            Emit(std::move(e));
+        }
+    }
     if (s.id.empty() || s.done || s.failed || now < s.ends) return;
     s.failed = true;
     s.failed_at = s.ends;
@@ -2698,6 +2780,25 @@ void RunController::BonusDone(ArenaMetrics& a, double now) {
     e.Add("source", "bonus_time").Add("trigger", "done").Add("mission", a.bonus.id).Add("seat", static_cast<int>(owner))
         .Add("naira", naira).Add("paid", paid).Add("balance", run_.supplies.balance()).Add("now", now);
     Emit(std::move(e));
+    NoteAchievementBonusMap();
+}
+
+void RunController::NoteBonusBossHit(std::string_view kind, double now) {
+    const MissionsConfig& mc = content_->missions();
+    ArenaMetrics* a = CurrentArena();
+    if (!mc.bonus_time.enabled || !run_.active || run_.style || run_.phase != Phase::ArenaActive || a == nullptr || IsArenaComplete()) return;
+    MissionState& s = a->bonus;
+    const MissionDef* m = s.Open(now) ? mc.Find(s.id) : nullptr;
+    if (m == nullptr) return;
+    const int before = s.progress;
+    const bool done = missions::OnBossHit(s, *m, kind, now);
+    if (s.progress != before) {
+        Event e = MakeEvent(EventType::PerkTriggered, EventLevel::Debug);
+        e.Add("source", "bonus_time").Add("trigger", "boss_hit").Add("mission", s.id).Add("kind", std::string(kind))
+            .Add("progress", s.progress).Add("target", s.target).Add("now", now);
+        Emit(std::move(e));
+    }
+    if (done) BonusDone(*a, now);
 }
 
 void RunController::BonusOnKill(ArenaMetrics& a, const KillEvent& kill, const WeaponInstance* weapon) {
@@ -2723,6 +2824,7 @@ void RunController::BonusOnKill(ArenaMetrics& a, const KillEvent& kill, const We
     mk.behind = kill.from_behind;
     mk.knee = kill.knee;
     mk.grenade = kill.grenade;
+    mk.boss = kill.target_is_boss;
     mk.hp_fraction = kill.killer_hp_fraction.value_or(1.0);
     const int before = s.progress;
     if (missions::OnKill(mc, s, *m, mk)) {
@@ -2739,7 +2841,7 @@ void RunController::BonusOnHit(ArenaMetrics& a, double now) {
     MissionState& s = a.bonus;
     const MissionsConfig& mc = content_->missions();
     const MissionDef* m = mc.bonus_time.enabled ? mc.Find(s.id) : nullptr;
-    if (m == nullptr || !s.Open(now)) return;
+    if (m == nullptr || !s.Open(now) || IsArenaComplete()) return;
     missions::OnHit(s, *m, now);
     if (!s.failed) return;
     ++a.bonus_missed;
@@ -2749,19 +2851,21 @@ void RunController::BonusOnHit(ArenaMetrics& a, double now) {
     Emit(std::move(e));
 }
 
-void RunController::BonusTaunt(double now) {
+void RunController::BonusTaunt(double now, double boss_meters) {
     const MissionsConfig& mc = content_->missions();
     ArenaMetrics* a = CurrentArena();
-    if (!mc.bonus_time.enabled || !run_.active || run_.phase != Phase::ArenaActive || a == nullptr) return;
+    if (!mc.bonus_time.enabled || !run_.active || run_.phase != Phase::ArenaActive || a == nullptr || IsArenaComplete()) return;
     MissionState& s = a->bonus;
     const MissionDef* m = mc.Find(s.id);
     if (m == nullptr || !s.Open(now)) return;
     const int before = s.progress;
-    if (missions::OnTaunt(mc, s, *m, now)) {
+    const int step = s.step;
+    if (missions::OnTaunt(mc, s, *m, now, boss_meters)) {
         BonusDone(*a, now);
-    } else if (s.progress != before) {
+    } else if (s.progress != before || s.step != step || m->kind == MissionKind::BossTaunt) {
         Event e = MakeEvent(EventType::PerkTriggered, EventLevel::Debug);
-        e.Add("source", "bonus_time").Add("trigger", "taunt").Add("mission", s.id).Add("progress", s.progress).Add("now", now);
+        e.Add("source", "bonus_time").Add("trigger", "taunt").Add("mission", s.id).Add("progress", s.progress)
+            .Add("boss_meters", boss_meters).Add("step", s.step).Add("now", now);
         Emit(std::move(e));
     }
 }
@@ -2770,7 +2874,7 @@ std::optional<RunController::MissionView> RunController::BonusMission(double now
     const MissionsConfig& mc = content_->missions();
     const ArenaMetrics* a = CurrentArena();
     if (!mc.enabled || !mc.bonus_time.enabled || !run_.active || run_.style || run_.phase != Phase::ArenaActive || a == nullptr ||
-        a->bonus.id.empty()) {
+        a->bonus.id.empty() || (IsArenaComplete() && !a->bonus.done && !a->bonus.failed)) {
         return std::nullopt;
     }
     MissionView v;
@@ -2925,7 +3029,8 @@ KillOutcome RunController::OnEnemyKilled(const KillEvent& kill, std::vector<Heal
             a.last_kill_melee = playerKill && kill.was_melee.value_or(false);
         }
         if (playerKill) {
-            if (!run_.style && !add && within_budget) BonusOnKill(a, kill, weapon);  // a normal arena's Bonus Time card
+            // A normal arena's Bonus Time card; the Executioner's men count too (the arena is the fight against them).
+            if (!run_.style && within_budget && (!add || ChampionGuards() > 0)) BonusOnKill(a, kill, weapon);
             ++a.player_kills;
             ++a.seat_kills[static_cast<std::size_t>(ActiveSeat())];
             if (kill.was_melee.value_or(false)) {
@@ -3886,7 +3991,9 @@ Result<ArenaResult> RunController::CompleteArena(double now, ArenaEnd end) {
     }
     result.bonus_given = a.bonus_given;
     result.bonus_done = a.bonus_done;
+    result.bonus_missed = a.bonus_missed;
     result.bonus_points = bonusTimePoints;
+    for (const std::int64_t n : a.bonus_naira) result.bonus_naira += n;
     result.style_added = a.style_added;
     std::string beatenBoss;  // "boss:<class>" when its boss was beaten here (achievements)
     if (const MapDef* map = content_->FindMapByStage(map_stage_)) {

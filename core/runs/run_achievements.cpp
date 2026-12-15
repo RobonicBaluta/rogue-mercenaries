@@ -210,6 +210,18 @@ void RunController::NoteAchievementHit(const HitContext& hit) {
     (knife ? run_.ach.boss_knife_hit : run_.ach.boss_other_hit) = true;
 }
 
+void RunController::NoteAchievementBonusMap() {
+    if (!AchievementsCount()) return;
+    const MapDef* map = content_->FindMapByStage(map_stage_);
+    if (map == nullptr) return;
+    const std::string here = "bonus_map:" + map->id;
+    const bool first = profile_.achievements.counters.count(here) == 0;
+    CountAchievement(here);
+    if (!first) return;
+    CountAchievement("bonus_maps");
+    AwardAchievementsNow({});
+}
+
 void RunController::AchievementArenaEnd(const ArenaResult& result, const ArenaMetrics& a, const std::string& boss_key, double par_seconds) {
     if (!AchievementsCount()) return;
     StringSet feats;

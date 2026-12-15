@@ -276,6 +276,13 @@ TEST_CASE("Take the bet: his 12 men from the map's regulars, refilled to the ali
     CHECK(ArenaStartedField(h.sink, "stop_guards") == 12.0);
     CHECK(atOnce >= 6);
     CHECK(atOnce <= 12);
+    // A Bonus Time picked up now starts at once: a kills' card against his men (a boss's would wait for hits he never takes).
+    REQUIRE(h.rc.OnBonusTime(t + 0.5, {}) == 1.0);
+    const auto card = h.rc.BonusMission(t + 0.5);
+    REQUIRE(card);
+    const MissionDef* mission = h.rc.content().missions().Find(card->state.id);
+    REQUIRE(mission != nullptr);
+    CHECK_FALSE(IsBossKind(mission->kind));
 
     // The first ticks: him and as many of his men as the arena holds at once, the map's regulars.
     Spawned out;
