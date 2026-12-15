@@ -117,6 +117,7 @@ struct OwnedInput {
 void SetOwnedInputs(const std::vector<OwnedInput>& inputs);
 bool RawKeyDown(int scancode);
 bool RawJoyButton(int index);
+bool RawJoySeen();  // the game has polled a DirectInput pad
 /// The primary XInput user's buttons (player 1's pad; user 0 unless set).
 unsigned short RawXInputButtons();
 /// M10 local co-op: the XInput user whose pad is player 1's (0 by default, -1 none: the keyboard);

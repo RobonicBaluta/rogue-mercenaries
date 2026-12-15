@@ -32,6 +32,7 @@ LADDERS = {'uOmf200', 'uOmf201'}
 MARGIN = 120.0         # a point this far inside the yard's edge
 CHESTS = 8
 CHEST_FROM_START = 700.0
+LEVEL = 10.0          # degrees: a 'mesh' map's chests stand on ground no steeper
 ROOM = 1500.0          # a start has the most waypoints within this
 PARTNER = (150.0, 320.0)  # player 2 stands this far from player 1
 
@@ -50,6 +51,20 @@ YARDS = {
     715: {'id': 'de_floodlight_yard', 'name': 'Floodlight Yard', 'loads': 703, 'pack': 1, 'box': (-2500, -7200, 2000, -700),
           'height': (-700, 2300), 'points': 22, 'like': 702, 'max_alive': 12, 'home_of': 'uEm20',
           'also': [(7, 'uEm20', ['uEm20', 'uWp58'])]},
+    # Map pack 2, Lost in Nightmares (2026-12-15). 'mesh': what is walked from one to the next is the stage's own walk mesh's
+    # neighbours, so an island in the box (a balcony behind a closed door) gets nothing.
+    # The hall alone, both floors and its stairs. Its doors are walls (their collision is the stage's: a player stopped at x 1282
+    # in 2026-11-18's try with the models out) and the front gate shuts at z 2499, so 'edge', what is left only by getting
+    # through one of them, lies past them all. Spencer Mansion (the whole house) stays as it is.
+    716: {'id': 'lin_estate_hall', 'name': 'Estate Hall', 'loads': 700, 'pack': 2, 'box': (-1225, -420, 1225, 2290), 'margin': 0,
+          'edge': (-1420, -620, 1420, 2620), 'height': (-300, 1100), 'points': 24, 'like': 700, 'max_alive': 10, 'mesh': True},
+    # The whole level's floor; a player gets up to its walkways overhead only over the trap rooms' lowered presses (the walk mesh
+    # has climbs to them, marked as the Mercenaries stages' are, so an enemy may take that way). The presses (om021d, four)
+    # stand on the floor when nothing has set them: out, or enemies would walk into their sides. The alcove behind the shut gate
+    # (om0875, where the level begins) is left out. THE HANGMAN's home (the workshop's p-home).
+    705: {'id': 'lin_sewers', 'name': 'The Sewers', 'loads': 705, 'pack': 2, 'box': (-3200, -2600, 2900, 2700), 'margin': 0,
+          'height': (-60, 110), 'points': 32, 'like': 700, 'max_alive': 10, 'mesh': True, 'home_of': 'uEm27',
+          'out': [(-230, -1980, 230, -1490)], 'hide': ['om021d_IDo00']},
 }
 
 
@@ -84,6 +99,47 @@ def walk_mesh(stage):
             at += 4 + 16 * struct.unpack_from('<I', body, at)[0]  # its neighbours
         return out
     raise SystemExit(f's{stage:03d}.arc has no walk mesh')
+
+
+def mesh_links(stage):
+    """The walk mesh's neighbours of each polygon. A stage's AI waypoints are its polygons' middles, in the same order."""
+    data = open(f'{sp.ARCHIVES}/s{stage:03d}.arc', 'rb').read()
+    offset = 8
+    for _ in range(struct.unpack('<H', data[6:8])[0]):
+        kind, packed, _size, start = struct.unpack('<IIII', data[offset + 64:offset + 80])
+        offset += 80
+        if kind != MESH_TYPE:
+            continue
+        body = zlib.decompress(data[start:start + packed])
+        corners, faces = struct.unpack_from('<II', body, 12)
+        at, out = 24 + 12 * corners, []
+        for _ in range(faces):
+            at += 16 + 4 * struct.unpack_from('<I', body, at + 12)[0]
+            links = struct.unpack_from('<I', body, at)[0]
+            out.append([struct.unpack_from('<I', body, at + 4 + 16 * i)[0] for i in range(links)])
+            at += 4 + 16 * links
+        return out
+    raise SystemExit(f's{stage:03d}.arc has no walk mesh')
+
+
+def mesh_areas(ways, inside, stage):
+    """The area of each waypoint, over the walk mesh's own links between those of `inside` (-1 for the others)."""
+    mesh, links = walk_mesh(stage), mesh_links(stage)
+    middles = [[sum(c[k] for c in face) / len(face) for k in range(3)] for face in mesh]
+    if len(middles) != len(ways) or any(math.dist(a, b) > 1.0 for a, b in zip(middles, ways)):
+        raise SystemExit(f's{stage:03d}: its waypoints are not its walk mesh')
+    area, within, count = [-1] * len(ways), set(inside), 0
+    for i in inside:
+        if area[i] >= 0:
+            continue
+        area[i], stack = count, [i]
+        while stack:
+            for j in links[stack.pop()]:
+                if j in within and area[j] < 0:
+                    area[j] = count
+                    stack.append(j)
+        count += 1
+    return area
 
 
 def steepness(p, mesh):
@@ -159,14 +215,16 @@ def make(key, doc):
     x0, z0, x1, z1 = y['box']
     low, high = y['height']
     ways = sp.waypoints(y['loads'])
-    area = sp.areas(ways)
-    inside = [i for i, p in enumerate(ways) if x0 + MARGIN <= p[0] <= x1 - MARGIN and z0 + MARGIN <= p[2] <= z1 - MARGIN and low < p[1] < high]
+    margin = y.get('margin', MARGIN)  # none where walls are the edge
+    inside = [i for i, p in enumerate(ways) if x0 + margin <= p[0] <= x1 - margin and z0 + margin <= p[2] <= z1 - margin and low < p[1] < high
+              and not any(o[0] <= p[0] <= o[2] and o[1] <= p[2] <= o[3] for o in y.get('out', []))]
     if not inside:
         raise SystemExit(f's{y["loads"]} has no waypoints in {y["name"]}')
     mesh = walk_mesh(y['loads'])
     steep = {i: steepness(ways[i], mesh) for i in inside}
     skip = y.get('skip', [])
     inside = [i for i in inside if steep[i] is not None and steep[i] < UPRIGHT and not any(math.dist(ways[i], s) < 60 for s in skip)]
+    area = mesh_areas(ways, inside, y['loads']) if y.get('mesh') else sp.areas(ways)
     # Its floor: the walkable area (the big ones' too) with the most waypoints in the yard.
     counts = {}
     for i in inside:
@@ -179,9 +237,10 @@ def make(key, doc):
     start = min((p for p in floor if crowd[tuple(p)] >= 0.9 * most), key=lambda p: flat(p, middle))
     beside = [p for p in floor if PARTNER[0] <= flat(p, start) <= PARTNER[1] and abs(p[1] - start[1]) < 30]
     start2 = min(beside, key=lambda p: abs(flat(p, start) - 200)) if beside else start
-    every = [ways[i] for i in inside]
+    every = floor if y.get('mesh') else [ways[i] for i in inside]
     points = spread(every, y['points'], [start])
-    chests = spread([p for p in floor if flat(p, start) >= CHEST_FROM_START], CHESTS, [start])
+    level = {tuple(ways[i]) for i in inside if not y.get('mesh') or steep[i] <= LEVEL}
+    chests = spread([p for p in floor if flat(p, start) >= CHEST_FROM_START and tuple(p) in level], CHESTS, [start])
     like = next(m for m in doc['maps'] if m['stage'] == y['like'])
     roster = [json.loads(json.dumps(r)) for r in like['roster']]
     preload = [a for a in like['preload']]
@@ -190,9 +249,11 @@ def make(key, doc):
         preload += [a for a in archives if a not in preload]
     preload += [w for w in area_weapons(y['loads']) if w not in preload]
     names = ladder_layouts(y['loads'])
+    ex0, ez0, ex1, ez1 = y.get('edge', y['box'])
     entry = {
-        'id': y['id'], 'name': y['name'], 'stage': key, 'loads': y['loads'], 'pack': y['pack'],
-        'area': [float(x0), float(low), float(z0), float(x1), float(high), float(z1)],
+        'id': y['id'], 'name': y['name'], 'stage': key, **({'loads': y['loads']} if y['loads'] != key else {}), 'pack': y['pack'],
+        # A whole stage is its own edge.
+        **({'area': [float(ex0), float(low), float(ez0), float(ex1), float(high), float(ez1)]} if y['loads'] != key else {}),
         **({'home_of': y['home_of']} if 'home_of' in y else {}),
         'start': rounded(start), 'start2': rounded(start2),
         'max_alive': y['max_alive'], 'min_player_distance': 800, 'max_player_distance': 3500,

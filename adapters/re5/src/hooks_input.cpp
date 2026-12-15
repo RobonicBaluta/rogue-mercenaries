@@ -49,6 +49,7 @@ DeviceHook g_dataHooks[2];
 // The raw input of the last polls (RawKeyDown and friends); written on the game thread.
 unsigned char g_rawKeys[256] = {};
 unsigned char g_rawJoy[32] = {};
+bool g_rawJoySeen = false;
 unsigned short g_rawXButtons = 0;
 // M10: every XInput user's last buttons and answer; player 1's pad (the primary user); the combos
 // owned on the other users' pads.
@@ -250,6 +251,7 @@ HRESULT STDMETHODCALLTYPE GetDeviceStateDetour(void* self, DWORD size, LPVOID da
     if (size == sizeof(DIJOYSTATE) || size == sizeof(DIJOYSTATE2)) {
         auto* joy = reinterpret_cast<DIJOYSTATE*>(data);
         std::memcpy(g_rawJoy, joy->rgbButtons, sizeof(g_rawJoy));
+        g_rawJoySeen = true;
         if (!blocking) {
             const unsigned hide = HideJoy(joy->rgbButtons, 32);
             for (int i = 0; i < 32; ++i) {
@@ -511,6 +513,7 @@ void SetOwnedInputs(const std::vector<OwnedInput>& inputs) {
 
 bool RawKeyDown(int scancode) { return scancode >= 0 && scancode < 256 && (g_rawKeys[scancode] & 0x80) != 0; }
 bool RawJoyButton(int index) { return index >= 0 && index < 32 && (g_rawJoy[index] & 0x80) != 0; }
+bool RawJoySeen() { return g_rawJoySeen; }
 unsigned short RawXInputButtons() { return g_rawXButtons; }
 
 void SetPrimaryPadUser(int user) {

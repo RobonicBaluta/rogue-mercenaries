@@ -189,6 +189,7 @@
 #include "rm/supply_gifts.h"
 #include "rm/unlock_all.h"
 #include "rm/yard_watch.h"
+#include "rm/grab_mash.h"
 #include "rm/telemetry.h"
 #include "rm/common.h"
 #include "rm/zip.h"
@@ -31573,6 +31574,8 @@ float DrawPadCombo(ImDrawList* list, ImFont* font, ImVec2 at, float size, const 
     return x - at.x;
 }
 
+#include "anchor_grab_drive.inc"
+
 // A special's HUD ring (bottom left, the 1280x720 canvas mapped like the menu icons; the second
 // special to the right of the first): its icon in a ring, a dark sweep over it while it recovers
 // with the seconds left, gold when ready, green while it acts; its name and binding under it.
@@ -36513,6 +36516,7 @@ private:
             WithSpecialsRun([&] { DriveArrows(now); }, true);   // Krauser's (skins round 1), online too (2026-11-30)
             DriveGuestRounds();  // a guest's headshot rounds back from the host (M11b B3)
             DriveGrabBreak(now);
+            DriveAnchorGrab(now);  // the anchor monster's grab, mashed out of (the New Maps and Arenas workshop)
             DriveGrabWatch(now);  // the grab log (Discord "Very Invisible Reaper", 2026-12-12)
             DriveJumpDown(now);
             WatchEquippedWeapon(now);
@@ -38240,6 +38244,29 @@ void DrawSupplyCrates() {
     });
 }
 
+// The anchor monster's grab: BREAK FREE in the view of each player it holds (anchor_grab_drive.inc).
+void DrawAnchorGrabs(double now) {
+    const auto held = [now](const AnchorGrab& s) { return s.action != 0 && !s.over && now - s.since >= kMashShownAfter; };
+    if (!g->match.inMatch || std::none_of(g_anchorGrabs.begin(), g_anchorGrabs.end(), held) || GamePaused()) return;
+    ImDrawList* list = ImGui::GetBackgroundDrawList();
+    ForEachPlayerView([&](const engine::CameraView&, float x0, float y0, float w, float h, int seat, const float*) {
+        if (seat < 0 || seat >= static_cast<int>(g_anchorGrabs.size())) return;
+        const AnchorGrab& s = g_anchorGrabs[static_cast<std::size_t>(seat)];
+        if (!held(s)) return;
+        // What this player may press: both when both are theirs.
+        bool pad = seat == 0 && RawJoySeen();
+        if (g->run->SeatCount() > 1) {
+            pad = PadUserOfSeat(seat) >= 0;
+        } else {
+            for (int user = 0; user < 4; ++user) pad = pad || XInputConnected(user);
+        }
+        const bool key = seat == KeyboardSeat() || !pad;
+        list->PushClipRect(ImVec2(x0, y0), ImVec2(x0 + w, y0 + h), true);
+        DrawAnchorGrabIn(x0, y0, w, h, s.mash, pad, key, now);
+        list->PopClipRect();
+    });
+}
+
 // The hourglasses' signs (the user's Hourglasses everywhere answers, 2026-12-15: within 15 m, "HOURGLASS" and how far, the
 // supply crates' marker; "the same sign on the base maps' own hourglasses"): each player's view shows those near that player.
 void DrawHourglassSigns() {
@@ -39201,6 +39228,7 @@ void DrawUnguarded() {
     { ProfileScope p("draw:DrawHourglassSigns"); DrawHourglassSigns(); }
     { ProfileScope p("draw:DrawSignalFlare"); DrawSignalFlare(); }
     { ProfileScope p("draw:DrawYardEdge"); DrawYardEdge(); }
+    { ProfileScope p("draw:DrawAnchorGrabs"); DrawAnchorGrabs(Now()); }
     { ProfileScope p("draw:DrawMiniBossTags"); DrawMiniBossTags(); }
     mapeditor::Draw({g->run.get(), CurrentMapKey(), g->match.inMatch});
     { ProfileScope p("draw:DrawSplitHud"); DrawSplitHud(); }

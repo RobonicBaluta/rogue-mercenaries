@@ -1,4 +1,5 @@
-// The New Maps and Arenas workshop (2026-12-15), map pack 1, Desperate Escape: four yards of two long campaign areas as
+// The New Maps and Arenas workshop (2026-12-15), map pack 2, Lost in Nightmares: the Estate Hall and The Sewers, with the
+// anchor monster's grab mashed out of ("anchor"); and map pack 1, Desperate Escape: four yards of two long campaign areas as
 // arenas of their own, the line a run's arenas are drawn from ("repeat": no map twice until every other has come, the last
 // run's at the back of the line, p-first: a new one at the front until it has been fought on), the NEW tag (p-new), a
 // champion's home (p-home), a song of a map's own (p-theme) and the yard's edge ("edge").
@@ -18,6 +19,7 @@
 #include "../adapters/re5/src/online_stage_ui.h"
 #include "../adapters/re5/src/run_map_view.h"
 #include "rm/albums.h"
+#include "rm/grab_mash.h"
 #include "rm/routes.h"
 #include "rm/stops.h"
 #include "rm/yard_watch.h"
@@ -87,6 +89,8 @@ struct Yard {
     int loads;
 };
 constexpr Yard kYards[] = {{712, "de_loading_yard", 702}, {713, "de_burning_yard", 702}, {714, "de_gorge", 703}, {715, "de_floodlight_yard", 703}};
+constexpr Yard kNightmares[] = {{716, "lin_estate_hall", 700}, {705, "lin_sewers", 705}};  // pack 2
+constexpr int kNewMaps = 6;
 
 }  // namespace
 
@@ -111,7 +115,7 @@ TEST_CASE("map pack 1: each yard is a map of its own on the stage it loads, ever
         CHECK(m->chests.size() >= 4);
         for (const auto& p : m->points) CHECK(m->area->Holds(p[0], p[1], p[2]));
         CHECK(m->max_alive <= static_cast<int>(m->points.size()));
-        CHECK(pictures.dump().find("\"" + std::to_string(yard.key) + "\"") != std::string::npos);
+        CHECK(pictures["pictures"].contains(std::to_string(yard.key)));
     }
     // The Gorge's gates and doors are out of the way (the user's, the F8 editor, 2026-12-15); the Floodlight Yard, on the same
     // stage, keeps its own.
@@ -120,12 +124,132 @@ TEST_CASE("map pack 1: each yard is a map of its own on the stage it loads, ever
     CHECK(content->FindMapByStage(715)->hide_models.empty());
     // Every other map is its own stage, as before, and none carries the tag.
     for (const MapDef& m : content->maps()) {
-        if (std::any_of(std::begin(kYards), std::end(kYards), [&](const Yard& y) { return y.key == m.stage; })) continue;
+        const auto same = [&](const Yard& y) { return y.key == m.stage; };
+        if (std::any_of(std::begin(kYards), std::end(kYards), same) || std::any_of(std::begin(kNightmares), std::end(kNightmares), same)) continue;
         INFO(m.id);
         CHECK(m.LoadedStage() == m.stage);
         CHECK(m.pack == 0);
         CHECK_FALSE(m.area);
     }
+}
+
+TEST_CASE("map pack 2: the estate's hall alone, and the whole of the sewers", "[map_packs]") {
+    const auto content = Shipped();
+    const json pictures = json::parse(test::ReadText(test::ConfigDir() / "map_pictures.json"));
+    for (const Yard& map : kNightmares) {
+        INFO(map.id);
+        const MapDef* m = content->FindMapByStage(map.key);
+        REQUIRE(m != nullptr);
+        CHECK(content->FindMap(map.id) == m);
+        CHECK(m->LoadedStage() == map.loads);
+        CHECK(m->pack == 2);
+        CHECK(m->rotation);
+        CHECK_FALSE(m->boss);
+        REQUIRE(m->start);
+        REQUIRE(m->start2);
+        CHECK(m->points.size() >= 20);
+        CHECK(m->chests.size() >= 6);
+        CHECK(m->max_alive <= static_cast<int>(m->points.size()));
+        CHECK(pictures["pictures"].contains(std::to_string(map.key)));
+        // The anchor monster fights there, offline only (no online copy of him is told of).
+        const auto anchor = std::find_if(m->roster.begin(), m->roster.end(), [](const auto& r) { return r.unit_class == "uEm27"; });
+        REQUIRE(anchor != m->roster.end());
+        CHECK(anchor->offline);
+    }
+    // The hall: both floors, none of the rest of the house; the house itself is still there as before.
+    const MapDef& hall = *content->FindMapByStage(716);
+    REQUIRE(hall.area);
+    CHECK(hall.area->Holds((*hall.start)[0], (*hall.start)[1], (*hall.start)[2], YardWatch::kMargin));
+    // The edge lies past its shut doors (the east one stops a player at x 1282, the front gate stands at z 2499): nobody who
+    // is still in the hall is counted out of it.
+    for (const auto& [x, z] : {std::pair{1290.0, 640.0}, {-1290.0, 440.0}, {0.0, 2500.0}, {-89.0, 2330.0}, {1290.0, -100.0}}) {
+        INFO(x << " " << z);
+        CHECK(hall.area->Holds(x, 0.0, z, 100.0));
+    }
+    int upstairs = 0;
+    for (const auto& p : hall.points) {
+        CHECK(hall.area->Holds(p[0], p[1], p[2], 120.0));
+        // Not on the balcony a shut door closes off (its walk mesh touches nothing).
+        CHECK_FALSE((p[0] > 968.0 && p[2] < 245.0 && p[1] > 400.0));
+        if (p[1] > 400.0) ++upstairs;
+    }
+    CHECK(upstairs >= 6);
+    CHECK(upstairs <= static_cast<int>(hall.points.size()) - 6);
+    REQUIRE(content->FindMapByStage(700) != nullptr);
+    CHECK_FALSE(content->FindMapByStage(700)->area);
+    // The sewers: the whole stage, so no edge to leave; on its floor, never the alcove behind the shut gate; the spiked presses
+    // that rest on the floor are out.
+    const MapDef& sewers = *content->FindMapByStage(705);
+    CHECK_FALSE(sewers.area);
+    for (const auto& p : sewers.points) {
+        CHECK(p[1] < 110.0);
+        CHECK_FALSE((p[0] > -230.0 && p[0] < 230.0 && p[2] > -1980.0 && p[2] < -1490.0));
+    }
+    CHECK(sewers.hide_models == std::vector<std::string>{"om021d_IDo00"});
+}
+
+TEST_CASE("the anchor monster's grab: presses in time free the player for about half their health", "[map_packs][anchor_grab]") {
+    const auto& cfg = Shipped()->economy().anchor_grab;
+    CHECK(cfg.enabled);
+    CHECK(cfg.hurt == Catch::Approx(0.5));
+    CHECK(cfg.presses >= 8);
+    CHECK(cfg.presses <= 15);  // about 2.5 s at the hardest
+
+    GrabMash mash(3);
+    mash.Look(true);  // down since before the grab: no press
+    CHECK(mash.Had() == 0);
+    mash.Look(true);
+    CHECK(mash.Had() == 0);
+    mash.Look(false);
+    mash.Look(true);
+    CHECK(mash.Had() == 1);
+    for (int i = 0; i < 50; ++i) mash.Look(true);  // held: still one
+    CHECK(mash.Had() == 1);
+    CHECK(mash.Share() == Catch::Approx(1.0 / 3.0));
+    CHECK_FALSE(mash.Free());
+    for (int i = 0; i < 5; ++i) {
+        mash.Look(false);
+        mash.Look(true);
+    }
+    CHECK(mash.Free());
+    GrabMash paused(3);
+    paused.Look(false);
+    paused.Rest();     // the game paused
+    paused.Look(true);  // the A that closed the pause menu, still down: no press
+    CHECK(paused.Had() == 0);
+    paused.Look(false);
+    paused.Look(true);
+    CHECK(paused.Had() == 1);
+    CHECK(mash.Had() == 3);
+    CHECK(mash.Share() == Catch::Approx(1.0));
+    CHECK_FALSE(GrabMash(0).Free());  // never free for nothing
+
+    CHECK(GrabMash::HealthAfter(1000, 1000, 0.5) == 500);
+    CHECK(GrabMash::HealthAfter(700, 1000, 0.5) == 200);
+    CHECK(GrabMash::HealthAfter(400, 1000, 0.5) == 1);  // never the last point
+    CHECK(GrabMash::HealthAfter(1, 1000, 0.5) == 1);
+    CHECK(GrabMash::HealthAfter(1000, 1000, 0.0) == 1000);
+
+    ContentSources src = ReadContentSources(test::ConfigDir());
+    const json shipped = json::parse(src.economy);
+    const auto errors = [&](const char* key, json value) {
+        json eco = shipped;
+        eco["anchor_grab"][key] = std::move(value);
+        src.economy = eco.dump();
+        return Content::LoadFromStrings(src).errors;
+    };
+    CHECK(errors("presses", 12).empty());
+    CHECK(Mentions(errors("presses", 0), "presses"));
+    CHECK(Mentions(errors("presses", 41), "presses"));
+    CHECK(Mentions(errors("hurt", 1.5), "hurt"));
+    CHECK(Mentions(errors("hurts", 0.5), "hurts"));
+    // Without its block the game's own grab is left alone.
+    json none = shipped;
+    none.erase("anchor_grab");
+    src.economy = none.dump();
+    const ContentLoadResult off = Content::LoadFromStrings(src);
+    REQUIRE(off.ok());
+    CHECK_FALSE(off.content->economy().anchor_grab.enabled);
 }
 
 TEST_CASE("the content refuses a yard that can not work", "[map_packs][content]") {
@@ -226,6 +350,7 @@ TEST_CASE("a \"?\" stop never hides a new map", "[map_packs][stops]") {
     REQUIRE(content->stops().enabled);
     std::set<int> fresh;
     for (const Yard& yard : kYards) fresh.insert(yard.key);
+    for (const Yard& map : kNightmares) fresh.insert(map.key);
     const std::vector<int> pool = Pool(*content);
     int stops = 0;
     for (std::uint64_t seed = 1; seed <= 200; ++seed) {
@@ -266,7 +391,8 @@ TEST_CASE("the shipped maps: a run's map repeats none, and the new ones are on t
             CHECK(twice == 0);
             int news = 0;
             for (const Yard& yard : kYards) news += uses.count(yard.key) != 0 ? 1 : 0;
-            CHECK(news == std::min(4, length.arenas - 1));
+            for (const Yard& map : kNightmares) news += uses.count(map.key) != 0 ? 1 : 0;
+            CHECK(news == std::min(kNewMaps, length.arenas - 1));
         }
     }
 }
@@ -367,8 +493,13 @@ TEST_CASE("THE BUTCHER is at home at the Floodlight Yard, and can still turn up 
     CHECK(home->unit_class == "uEm20");
     CHECK(ch.For(*yard) == home);  // its roster holds others too
     CHECK(ch.RouteChance(true) > ch.RouteChance(false));
+    // THE HANGMAN's is The Sewers (the workshop's "p-home").
+    const MapDef* sewers = content->FindMap("lin_sewers");
+    REQUIRE(sewers != nullptr);
+    REQUIRE(ch.Home(*sewers) != nullptr);
+    CHECK(ch.Home(*sewers)->unit_class == "uEm27");
     for (const MapDef& m : content->maps()) {
-        if (&m != yard) CHECK(ch.Home(m) == nullptr);
+        if (&m != yard && &m != sewers) CHECK(ch.Home(m) == nullptr);
     }
     const std::vector<int> pool = Pool(*content);
     test::Harness h(content);
@@ -438,8 +569,12 @@ TEST_CASE("the yards online: each its own key, both loading their stage, the gat
     const auto content = Shipped();
     om::RegisterCampaignAreas(*content);
     const auto pool = om::RoutePool(*content, true, true);
-    for (const Yard& yard : kYards) {
+    std::vector<Yard> all(std::begin(kYards), std::end(kYards));
+    all.insert(all.end(), std::begin(kNightmares), std::end(kNightmares));
+    std::set<int> codes;
+    for (const Yard& yard : all) {
         INFO(yard.id);
+        CHECK(codes.insert(om::WireCode(yard.key)).second);
         CHECK(om::IsCampaign(yard.key));
         CHECK(om::FromWire(om::WireCode(yard.key)) == yard.key);
         CHECK(om::LoadedStage(yard.key) == yard.loads);
@@ -448,6 +583,7 @@ TEST_CASE("the yards online: each its own key, both loading their stage, the gat
         CHECK(om::FromName(content->FindMapByStage(yard.key)->name) == yard.key);
         CHECK(std::find(pool.begin(), pool.end(), yard.key) != pool.end());
     }
+    CHECK(om::WireCode(716) != om::WireCode(700));  // the hall is not the house
     CHECK(om::LoadedStage(505) == 505);
     CHECK(om::NativeStage(505) == 505);
     using rmre5::host::earlygate::State;

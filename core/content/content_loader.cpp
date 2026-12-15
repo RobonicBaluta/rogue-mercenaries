@@ -3484,7 +3484,7 @@ void ParseEconomy(const Diag& file, const json& doc, EconomyConfig& eco) {
     ParseNewEnemies(d, doc, eco);
     CheckKeys(d, doc, {"schema_version", "run", "rewards", "weapon_rarity", "upgrades", "supplies",
                        "credits", "rating", "damage", "shop", "run_map", "chests", "keys", "supply_crates", "enemy_threat",
-                       "run_rosters", "ladder", "refine", "coop", "enemy_health", "enemy_damage", "elites", "champions", "break_ins", "map_looks",
+                       "run_rosters", "ladder", "refine", "coop", "enemy_health", "enemy_damage", "elites", "champions", "break_ins", "anchor_grab", "map_looks",
                        "daily", "style", "ascension", "plagas", "variants", "enemy_mods", "enemy_notes", "flash_grenades", "project_bingo",
                        "_comment"});
     if (Get(doc, "ascension") != nullptr) {
@@ -3841,6 +3841,17 @@ void ParseEconomy(const Diag& file, const json& doc, EconomyConfig& eco) {
                     }
                 }
             }
+        }
+    }
+    if (Get(doc, "anchor_grab") != nullptr) {
+        // Mashing out of the anchor monster's grab (EconomyConfig::AnchorGrab).
+        if (const json* s = Section(d, doc, "anchor_grab")) {
+            const Diag ad = d.Sub(": anchor_grab");
+            auto& a = eco.anchor_grab;
+            CheckKeys(ad, *s, {"_comment", "enabled", "presses", "hurt"});
+            GetBool(ad, *s, "enabled", a.enabled, false);
+            GetIntRange(ad, *s, "presses", a.presses, false, 1, 40);
+            if (GetNumber(ad, *s, "hurt", a.hurt, false)) CheckRange(ad, "hurt", a.hurt, 0.0, 1.0);
         }
     }
     if (Get(doc, "map_looks") != nullptr) {

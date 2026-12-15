@@ -661,7 +661,7 @@ TEST_CASE("a run plans its new enemies offline and keeps them through a resume; 
         }
     }
     // An online arena never holds an offline-only enemy (the Kijuju looks, Lost in Nightmares' Executioner).
-    for (const int stage : {0, 100, 700}) {
+    for (const int stage : {0, 100, 700, 705, 716}) {  // map pack 2's two with them
         const std::optional<MapDef> arena = online.ArenaMap(stage);
         REQUIRE(arena);
         for (const MapEnemy& e : arena->roster) CHECK_FALSE(e.offline);

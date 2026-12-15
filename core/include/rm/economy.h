@@ -437,6 +437,15 @@ struct EconomyConfig {
         }
     } champions;
 
+    /// The anchor monster's grab (uEm27, Lost in Nightmares' Executioner; the New Maps and Arenas workshop, 2026-12-15): the
+    /// game lets only a partner free the player, then it kills. `presses` of the button in time free them for `hurt` of their
+    /// most health (rm::GrabMash); too slow and it kills as the game has it.
+    struct AnchorGrab {
+        bool enabled = false;
+        int presses = 12;
+        double hurt = 0.5;
+    } anchor_grab;
+
     /// Night and fog versions of today's maps (the New Maps and Arenas workshop, 2026-12-15: "the same Village at night, the
     /// Port in fog: the light and fog of a stage changed"): an arena of a run may be fought in a look, its map's light and fog
     /// changed and nothing else (rm::PlanLooks; no boss arena, no stop). The adapter changes what the game's own light areas

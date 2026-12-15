@@ -403,6 +403,12 @@
     "warning": "You sense a hidden being.",
     "boss_elite": true
   },
+  "anchor_grab": {
+    "_comment": "The anchor monster's grab (uEm27, Lost in Nightmares' Executioner; the New Maps and Arenas workshop, 2026-12-15: mash out, about half your health, too slow kills). The game lets only a partner free the player, then it kills. presses of A (the keyboard's F) while he holds them (about 2.5 to 4 seconds, by difficulty) throw him off, for hurt of their most health, never the last point. Solo and split screen (online has no uEm27).",
+    "enabled": true,
+    "presses": 12,
+    "hurt": 0.5
+  },
   "map_looks": {
     "_comment": "Night and fog versions of today's maps (the New Maps and Arenas workshop, 2026-12-15: \"the same Village at night, the Port in fog: the light and fog of a stage changed\"). Planned with the run (rm::PlanLooks): an arena whose map is in a look's maps has chance of being fought in one, drawn by weight; never a boss arena or a ? stop. Only the stage's light and fog change: its enemies, its rewards and the rule that a map comes back last stay. The run map and the route's line name it; online the host's heartbeat does. Numbers are against what the map's own light gives each frame (adapters/re5/src/scene_look_math.h): light is the picture's brightness (0.5: half), least_light stops the game from brightening a dark scene past it, saturation and tint are the whole picture's colour; fog runs from start to end (100 a metre), hides most at its end, and is color as bright as share of the map's own fog, least at least. maps are those under an open sky by day; fog also takes the ships' night decks and the Prison. A tester changes it in the arena: TESTER, LOOK.",
     "enabled": true,
@@ -472,7 +478,7 @@
   ],
   "enemy_notes": {
     "_comment": "The ARENA INTEL box's NEW line (pq-new): the first time the profile meets a kind (a class, variant:<id>, mod:<id>, plaga:<type>), its name and how it fights.",
-    "uEm27": {"name": "Nightmare Executioner", "text": "Lost in Nightmares' Executioner: slow, and one swing of his axe can end you."},
+    "uEm27": {"name": "Nightmare Executioner", "text": "Lost in Nightmares' Executioner: slow and deadly. If he grabs you, mash to break free."},
     "uEm24": {"name": "Giant Majini", "text": "Big, hits hard, shrugs off small arms. Aim for the head."},
     "uEm1d": {"name": "Kijuju Majini", "text": "Town Majini in the campaign's clothes. They fight like the others."},
     "uEm1e": {"name": "Kijuju Majini", "text": "Town Majini in the campaign's clothes. They fight like the others."},

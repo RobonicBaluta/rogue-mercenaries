@@ -615,6 +615,36 @@
     340
    ],
    "picture": "de-load-lights: Desperate Escape: the floodlights"
+  },
+  "716": {
+   "archive": "Extra1Resource.arc",
+   "entry": "id\\jpn\\extra\\extra_18_NOMIP_BM",
+   "texture": [
+    512,
+    512
+   ],
+   "rect": [
+    6,
+    18,
+    336,
+    121
+   ],
+   "picture": "lin-mansion: Lost in Nightmares: the estate by moonlight"
+  },
+  "705": {
+   "archive": "Extra1Resource.arc",
+   "entry": "id\\jpn\\extra\\extra_18_NOMIP_BM",
+   "texture": [
+    512,
+    512
+   ],
+   "rect": [
+    96,
+    120,
+    320,
+    190
+   ],
+   "picture": "lin-cliff: Lost in Nightmares: the cliff under the estate"
   }
  }
 }
