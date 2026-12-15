@@ -3,7 +3,7 @@
 // payRun, the Season Shop): the 201 answer carries `bounty` {amount, status, why, contracts}; a failure there is logged and
 // never fails the submit (old clients ignore the field).
 import { adminClient, credentials, hashSecret, reply } from "../_shared/http.ts";
-import { type Receipt, refusal, utcDay, weekOf } from "../_shared/receipt.ts";
+import { type Receipt, refusal, refusedRun, utcDay, weekOf } from "../_shared/receipt.ts";
 import { type Bounty, payRun } from "../_shared/season.ts";
 
 const db = adminClient();
@@ -26,11 +26,7 @@ Deno.serve(async (req) => {
   const why = refusal(receipt, now, new Set((versions ?? []).map((v) => v.version as string)));
   if (why) {
     // The game drops a refused record for good: the function's log says which run it was and why.
-    const x = (typeof receipt === "object" && receipt !== null ? receipt : {}) as Record<string, unknown>;
-    console.warn("submit: refused", why, JSON.stringify({
-      player: who.id, run: String(x.run ?? "").slice(0, 64), version: String(x.version ?? "").slice(0, 16),
-      board: String(x.board ?? "").slice(0, 16), arenas: Array.isArray(x.arenas) ? x.arenas.length : null, total: Number(x.total ?? 0),
-    }));
+    console.warn("submit: refused", why, who.id, refusedRun(receipt));
     return reply(422, { ok: false, reason: why });
   }
   const r = receipt as Receipt;

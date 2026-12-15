@@ -84,8 +84,8 @@ Checked with the publishable key: board_view2 answers, and submit answers `{}` w
 
 Discord "my record in the clouds" (1582476028196950277): an Endless run of 80 arenas was answered `422 bad arenas`
 (`LIMITS.arenas` was 60), the game dropped the record as refused, and so it paid no BOUNTY. `_shared/receipt.ts` now takes
-500 arenas, and `submit` logs each refusal (`submit: refused <why> {player, run, version, board, arenas, total}`). The size
-that bounds it: board_view2's rows carry their runs' arenas, 134 bytes each on the live table, and the game stops reading an
+500 arenas and 200 perks (it was 12, and a run keeps every perk and curse), and `submit` logs each refusal (`submit: refused
+<why> <player> {run, version, board, arenas, perks, total}`). The size that bounds the arenas: board_view2's rows carry their runs' arenas, 134 bytes each on the live table, and the game stops reading an
 answer at 256 KB up to 0.3.9b (about 1,900 arenas over a board's rows), at 2 MB after it.
 
 To deploy: `submit` alone, verify_jwt off, with the live files and only these two changed. On 2026-12-15 the live submit was

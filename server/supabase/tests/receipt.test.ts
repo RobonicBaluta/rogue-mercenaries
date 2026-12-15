@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { ascensionOf, cleanName, LIMITS, refusal, utcDay, weekOf } from "../functions/_shared/receipt.ts";
+import { ascensionOf, cleanName, LIMITS, refusal, refusedRun, utcDay, weekOf } from "../functions/_shared/receipt.ts";
 
 const NOW = Date.parse("2026-12-02T10:00:00Z");
 const VERSIONS = new Set(["0.3.5"]);
@@ -69,6 +69,21 @@ test("a long Endless run posts: 80 arenas cleared and the fall in the 81st (Disc
   assert.equal(refusal(endless(LIMITS.arenas), NOW, VERSIONS), null);
   assert.match(refusal(endless(LIMITS.arenas + 1), NOW, VERSIONS)!, /bad arenas/);
   assert.match(refusal(record({ arenas: [] }), NOW, VERSIONS)!, /bad arenas/);
+});
+
+test("every perk and curse a long run ends with fits", () => {
+  const perks = (n: number) => Array.from({ length: n }, (_, i) => `perk_${i}`);
+  assert.equal(refusal(record({ perks: perks(13) }), NOW, VERSIONS), null);
+  assert.equal(refusal(record({ perks: perks(LIMITS.perks) }), NOW, VERSIONS), null);
+  assert.match(refusal(record({ perks: perks(LIMITS.perks + 1) }), NOW, VERSIONS)!, /bad perks/);
+});
+
+test("the log's line of a refused run names it, and takes any input", () => {
+  assert.deepEqual(JSON.parse(refusedRun(endless(501))), { run: "run_0007", version: "0.3.5", board: "runs", arenas: 501, perks: 1, total: 45090000 });
+  const none = { run: null, version: null, board: null, arenas: null, perks: null, total: null };
+  assert.deepEqual(JSON.parse(refusedRun({ run: { toString: 1 }, total: { valueOf: 1 }, arenas: "x" })), none);
+  assert.deepEqual(JSON.parse(refusedRun(null)), none);
+  assert.deepEqual(JSON.parse(refusedRun("text")), none);
 });
 
 test("more points than the kills can give, or kills faster than possible, are refused", () => {

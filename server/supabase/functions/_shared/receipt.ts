@@ -48,6 +48,7 @@ export const LIMITS = {
   // An Endless run has no last arena: this only keeps a record's size in bounds (about 134 bytes an arena, and a board's
   // answer carries every row's). It was 60 until a run of 80 was refused (Discord "my record in the clouds", 2026-12-15).
   arenas: 500,
+  perks: 200,             // every perk and curse it ended with; none is ever dropped, so a long Endless run holds many
   graceSeconds: 3600,     // a daily that ends this long after its day (UTC) still counts for it
   ascension: 30,          // the highest Ascension level a record may carry
 };
@@ -93,7 +94,7 @@ export function refusal(r: unknown, now: number, versions: ReadonlySet<string>):
   if (!ID.test(x.character as string) || !ID.test(x.skin as string) || (x.length !== "" && !ID.test(x.length as string))) {
     return "bad character, outfit or length";
   }
-  if (!Array.isArray(x.perks) || x.perks.length > 12 || !x.perks.every((p) => typeof p === "string" && ID.test(p))) return "bad perks";
+  if (!Array.isArray(x.perks) || x.perks.length > LIMITS.perks || !x.perks.every((p) => typeof p === "string" && ID.test(p))) return "bad perks";
   if (x.players !== 1 && x.players !== 2) return "bad players";
   if (typeof x.online !== "boolean" || typeof x.endless !== "boolean" || typeof x.completed !== "boolean") return "bad flags";
   if (x.ascension !== undefined && (!isInt(x.ascension) || x.ascension < 0 || x.ascension > LIMITS.ascension)) return "bad ascension";
@@ -135,6 +136,17 @@ export function refusal(r: unknown, now: number, versions: ReadonlySet<string>):
     return "a day on a board without days";
   }
   return null;
+}
+
+/** A refused record in one line for the function's log: which run it was. Any input: what is not of its type is left out. */
+export function refusedRun(r: unknown): string {
+  const x = (typeof r === "object" && r !== null ? r : {}) as Record<string, unknown>;
+  const text = (v: unknown) => (typeof v === "string" ? v.slice(0, 64) : null);
+  const count = (v: unknown) => (Array.isArray(v) ? v.length : null);
+  return JSON.stringify({
+    run: text(x.run), version: text(x.version), board: text(x.board), arenas: count(x.arenas), perks: count(x.perks),
+    total: isInt(x.total) ? x.total : null,
+  });
 }
 
 /** A player's chosen name: 2 to 24 letters, digits, spaces, dots, dashes or underscores, trimmed. */
