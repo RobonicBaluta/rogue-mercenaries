@@ -1498,23 +1498,18 @@ const rm::NamedWeaponDef* ShotNamedGun(const rm::RunState& state, std::string_vi
 }
 
 // A player's guns of a run's base item, records and the storage (ORGANIZE) together: does it hold `weapon`? The tagged
-// records' guns and the others in order (AssignGuns), then as many of the rest as the storage holds of the item.
+// records' guns and the others in order (AssignGuns), those a stop's weapons rule has (`away`), then as many of the rest as
+// the storage holds of the item (weaponsrule::StillTheirs).
 int RunStashCount(std::uint32_t recordId);  // with the run's storage, below
-bool HoldsRunGun(std::uintptr_t player, const rm::WeaponInstance& weapon, std::uint32_t recordId) {
-    std::vector<const rm::WeaponInstance*> rest;
+bool HoldsRunGun(std::uintptr_t player, const rm::WeaponInstance& weapon, std::uint32_t recordId, const std::vector<std::string>& away) {
     const rm::WeaponBaseDef* base = WeaponForItem(recordId);
     if (base == nullptr) return false;
-    rest = RunGunsOfBase(g->run->state(), base->id);
+    std::vector<std::string> guns, records;
+    for (const rm::WeaponInstance* gun : RunGunsOfBase(g->run->state(), base->id)) guns.push_back(gun->instance_id);
     for (const auto& [record, gun] : AssignGuns(g->run->state(), player, recordId)) {
-        if (gun == nullptr) continue;
-        if (gun->instance_id == weapon.instance_id) return true;
-        rest.erase(std::remove(rest.begin(), rest.end(), gun), rest.end());
+        if (gun != nullptr) records.push_back(gun->instance_id);
     }
-    const int stashed = RunStashCount(recordId);
-    for (int i = 0; i < static_cast<int>(rest.size()) && i < stashed; ++i) {
-        if (rest[static_cast<std::size_t>(i)]->instance_id == weapon.instance_id) return true;
-    }
-    return false;
+    return weaponsrule::StillTheirs(weapon.instance_id, guns, records, away, RunStashCount(recordId));
 }
 
 // A named gun that never runs out (Chicago Typewriter) is in the run.
@@ -13849,6 +13844,25 @@ bool WeaponsRuleHolds(std::uint32_t item) {
     return std::any_of(st.held.begin(), st.held.end(), [&](const weaponsrule::HeldItem& h) { return h.what.id == item; });
 }
 
+// One the rule could not take from the hands, still there out of the grid (HoldForRule's st.inHands).
+bool StillOutside(std::uintptr_t record, const weaponsrule::HeldItem& h) {
+    return ReadOr<std::uint8_t>(record + re5::off::kSlotValid, 0) == 1 && SlotItemId(record) == RecordItemId(h.what.id) &&
+           ReadOr<std::int32_t>(record + kSlotCell, -1) == kCellOutside;
+}
+
+// The run's guns the rule has of a player's until the arena's end, by their run ids (InventoryBridge::HoldsWeapon).
+std::vector<std::string> RuleAwayGuns(int seat) {
+    const WeaponsRuleSeat& st = g_weaponsRule[seat == 1 ? 1 : 0];
+    std::vector<std::string> out;
+    for (const weaponsrule::HeldItem& h : st.held) {
+        if (!h.what.gun.empty()) out.push_back(h.what.gun);
+    }
+    for (const auto& [record, h] : st.inHands) {
+        if (!h.what.gun.empty() && g->match.inMatch && StillOutside(record, h)) out.push_back(h.what.gun);
+    }
+    return out;
+}
+
 // Before a gun leaves the hands with the world running: the frame's shots wait for the physics step with the gun that fired
 // them (DropPausedShots: freed meanwhile, the step faults on it); dropped the way the step drops them after its pass.
 void DropOwnShots(std::uintptr_t player) {
@@ -14017,10 +14031,7 @@ void ReturnHeldForRule(WeaponsRuleSeat& st, const char* why) {
     st.inHands.clear();
     // One still in the hands, out of the grid: back to a cell with the rest (PlanGrid moves its record there, none is made).
     for (const auto& [record, h] : inHands) {
-        if (ReadOr<std::uint8_t>(record + re5::off::kSlotValid, 0) != 1 || SlotItemId(record) != RecordItemId(h.what.id) ||
-            ReadOr<std::int32_t>(record + kSlotCell, -1) != kCellOutside) {
-            continue;
-        }
+        if (!StillOutside(record, h)) continue;
         weaponsrule::HeldItem back = h;
         back.what.count = ReadOr<std::int32_t>(record + re5::off::kSlotCount, h.what.count);
         held.push_back(back);
@@ -14042,12 +14053,33 @@ void ReturnHeldForRule(WeaponsRuleSeat& st, const char* why) {
     for (const weaponsrule::Cell& c : plan.storage) KeepInRunStash(c.id, std::max(0, c.count), "no room when a weapons rule gave it back");
     RM_LOGI("weapons rule: player %d's held items back (%s): %s; %zu to the run's storage", g_adapterSeat + 1, why, text.c_str(),
             plan.storage.size());
+    // A held gun the run no longer has is back as a plain one (its level, rarity and unique gone): said on a line of its own.
+    int guns = 0;
+    std::string lost;
+    for (const weaponsrule::HeldItem& h : held) {
+        if (h.what.gun.empty()) continue;
+        ++guns;
+        if (RunGunById(g->run->state(), h.what.gun) == nullptr) lost += " " + h.what.gun;
+    }
+    if (guns > 0 && lost.empty()) RM_LOGI("weapons rule: all %d of player %d's held guns are still the run's", guns, g_adapterSeat + 1);
+    if (!lost.empty()) RM_LOGW("weapons rule: player %d's guns no longer the run's, back as plain ones:%s", g_adapterSeat + 1, lost.c_str());
     if (g_adapterSeat == 0) g->toasts.Push("Your guns are back");
 }
 
 // Every player's held items back now (the arena's end: DriveArena, before its screens).
 void ReturnWeaponsRuleNow(const char* why) {
     if (std::all_of(g_weaponsRule.begin(), g_weaponsRule.end(), [](const WeaponsRuleSeat& s) { return s.held.empty() && s.inHands.empty(); })) {
+        return;
+    }
+    if (!g->run->HasActiveRun()) {
+        // No run (quit in the rule's arena): no turn but player 1's (ForEachSeatTurn), and player 2's hold would go into the
+        // next run's grid.
+        for (std::size_t seat = 0; seat < g_weaponsRule.size(); ++seat) {
+            WeaponsRuleSeat& s = g_weaponsRule[seat];
+            if (s.held.empty() && s.inHands.empty()) continue;
+            RM_LOGI("weapons rule: player %zu's held items go with the run (%s): %s", seat + 1, why, HeldText(s.held).c_str());
+            s = {};
+        }
         return;
     }
     if (ItemScreenOpen()) return;  // the grid never changes under the item screen: DriveWeaponsRule gives them back once it closes
@@ -14568,11 +14600,14 @@ public:
         return GiveRunGun(weapon, gameItem, std::string(source).c_str());
     }
     // Beside its base gun a gun is held while a record (or the storage) is it (HoldsRunGun), not any record of the item.
+    // One a stop's weapons rule has (Wesker's Test) is still theirs: the clear asks before it is given back.
     std::optional<bool> HoldsWeapon(const rm::WeaponInstance& weapon, std::int64_t gameItem, int seat) override {
+        const std::vector<std::string> away = RuleAwayGuns(seat);
+        if (std::find(away.begin(), away.end(), weapon.instance_id) != away.end()) return true;
         const std::uintptr_t player = g->run->SeatCount() > 1 ? engine::HumanPlayerInSlot(seat) : engine::LocalPlayer();
         const std::optional<bool> any = HoldsOf(player, gameItem);
         if (!any || !*any || !GunsBeside()) return any;
-        return HoldsRunGun(player, weapon, RecordItemId(static_cast<std::uint32_t>(gameItem)));
+        return HoldsRunGun(player, weapon, RecordItemId(static_cast<std::uint32_t>(gameItem)), away);
     }
 
 private:

@@ -67,6 +67,26 @@ struct HeldItem {
     Cell what;
 };
 
+// Whether the run's gun `instance` is still the player's: one of their grid's records is it (`records`), the rule has it until
+// the arena's end (`away`: HeldItem::what.gun), or the run's storage has it. The storage keeps no run id: its `stored` records
+// of the item are the first of the base's guns (`guns`, the plain one first) that are neither in the grid nor away.
+// The clear drops every gun that is not (RunController::PruneLostWeapons) before the held ones are given back. MrPatriot,
+// 2026-12-15: "instead of giving back the beloved Thunderclap, he just gave me a normal Grenade Launcher".
+inline bool StillTheirs(std::string_view instance, const std::vector<std::string>& guns, const std::vector<std::string>& records,
+                        const std::vector<std::string>& away, int stored) {
+    const auto in = [](const std::vector<std::string>& list, std::string_view id) {
+        return std::any_of(list.begin(), list.end(), [id](const std::string& s) { return s == id; });
+    };
+    if (instance.empty()) return false;
+    if (in(records, instance) || in(away, instance)) return true;
+    for (const std::string& gun : guns) {
+        if (in(records, gun) || in(away, gun)) continue;
+        if (stored-- <= 0) return false;
+        if (gun == instance) return true;
+    }
+    return false;
+}
+
 // Where the held items go back.
 struct Return {
     Grid grid;                  // the grid with them

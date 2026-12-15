@@ -3,9 +3,14 @@
 // reloads the gun in your hands)"; "Handguns only: no shotguns, rifles or magnums next arena; 8,000 Naira"; "Hang up: walk
 // on"; Ship Deck). The next arena's weapons rule (rm/stops.h StopArenaMods::weapons) taken by its arena, its prize at the clear
 // and not for an arena ended early, the save, Wesker's Approval and its stop-only draw, the loader's checks, and the
-// adapter's rules (weapons_rule.h): what each rule holds, where held items go back, the flash grenades' clock, the card.
+// adapter's rules (weapons_rule.h): what each rule holds, where held items go back, the flash grenades' clock, the card. And
+// that the guns a rule holds are still the run's at the clear (MrPatriot, 2026-12-15: his Thunderclap came back a plain one).
 #include <algorithm>
+#include <map>
+#include <optional>
+#include <set>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <catch_amalgamated.hpp>
@@ -97,6 +102,67 @@ KillOutcome Kill(RunController& rc, double t, bool melee) {
     k.by_player = true;
     k.was_melee = melee;
     return rc.OnEnemyKilled(k);
+}
+
+// The fixture's stops with guns the inventory can place and Hammer, a shotgun's unique.
+ContentSources GunSources() {
+    ContentSources src = TestSources(kTestStops);
+    nlohmann::json weapons = nlohmann::json::parse(src.weapons);
+    for (nlohmann::json& w : weapons["weapons"]) {
+        if (w["id"] == "pistol") w["game_item"] = 0x0102;
+        if (w["id"] == "shotgun") w["game_item"] = 0x0103;
+    }
+    weapons["named"] = {{{"id", "hammer"}, {"name", "Hammer"}, {"base", "shotgun"}, {"description", "Every hit knocks down."}, {"knockdown", true}}};
+    src.weapons = weapons.dump();
+    return src;
+}
+
+// The adapter's inventory as mod.cpp's InventoryBridge answers for it (weaponsrule::StillTheirs): the guns in the grid, those a
+// weapons rule holds out of it until the clear, and the storage, which keeps no run id (so many records of a base).
+struct RulePort final : InventoryPort {
+    const RunController* rc = nullptr;
+    std::set<std::string> grid;
+    std::vector<weaponsrule::HeldItem> held;
+    std::map<std::string, int> storage;
+    int Give(std::int64_t, int count, std::string_view) override { return count; }
+    int GiveWeapon(const WeaponInstance& w, std::int64_t, std::string_view) override {
+        grid.insert(w.instance_id);
+        return 1;
+    }
+    std::optional<bool> Holds(std::int64_t, int) override { return true; }
+    std::optional<bool> HoldsWeapon(const WeaponInstance& w, std::int64_t, int) override {
+        std::vector<std::string> guns, records, away;
+        for (const bool plain : {true, false}) {
+            for (const WeaponInstance& g : rc->state().weapons) {
+                if (g.base_id != w.base_id || g.named_id.empty() != plain) continue;
+                guns.push_back(g.instance_id);
+                if (grid.count(g.instance_id) > 0) records.push_back(g.instance_id);
+            }
+        }
+        for (const weaponsrule::HeldItem& h : held) away.push_back(h.what.gun);
+        const auto stored = storage.find(w.base_id);
+        return weaponsrule::StillTheirs(w.instance_id, guns, records, away, stored != storage.end() ? stored->second : 0);
+    }
+    void Hold(const std::string& gun) {  // the rule takes it out of the grid
+        grid.erase(gun);
+        weaponsrule::HeldItem h;
+        h.cell = static_cast<int>(held.size());
+        h.what.id = 0x0103;
+        h.what.weapon = true;
+        h.what.gun = gun;
+        held.push_back(h);
+    }
+    void GiveBack() {
+        for (const weaponsrule::HeldItem& h : held) grid.insert(h.what.gun);
+        held.clear();
+    }
+};
+
+const WeaponInstance* Gun(const RunController& rc, std::string_view instance) {
+    for (const WeaponInstance& w : rc.state().weapons) {
+        if (w.instance_id == instance) return &w;
+    }
+    return nullptr;
 }
 
 std::vector<std::string> LoadErrors(const char* stops) {
@@ -323,7 +389,93 @@ TEST_CASE("a weapons rule's fields are checked when stops.json and perks.json lo
     CHECK(AnyError(r.errors, "'stop_prize' goes with 'run_only'"));
 }
 
+// MrPatriot, 2026-12-15 (Discord "Wesker Scammed Me :("): "After his knife-only challenge, instead of giving back the beloved
+// Thunderclap, he just gave me a normal Grenade Launcher". His log: at the clear the run dropped every gun nobody held
+// (weapon_lost "not_held": a Px4, an M29 and Thunderclap, in one tick) and only then were they given back, as plain guns.
+TEST_CASE("the guns a weapons rule holds are still the run's at the clear, level, rarity and unique", "[stops][wesker_test]") {
+    for (const ArenaEnd end : {ArenaEnd::Cleared, ArenaEnd::Cut}) {
+        INFO((end == ArenaEnd::Cut ? "ended from the RUN card" : "cleared"));
+        test::Harness h(test::Load(GunSources()));
+        double t = 0.0;
+        ToRuleArena(h, 0, t);
+        RulePort port;
+        port.rc = &h.rc;
+        for (const WeaponInstance& w : h.rc.state().weapons) port.grid.insert(w.instance_id);
+        h.rc.SetInventory(&port);
+        Rng rng(1);
+        const NamedWeaponDef* hammer = h.rc.content().FindNamedWeapon("hammer");
+        REQUIRE(hammer != nullptr);
+        WeaponInstance unique = MakeNamedWeapon(rng, h.rc.content(), Capabilities::All(), *hammer, "w_hammer");
+        unique.level = 2;
+        const Rarity rarity = unique.rarity;
+        REQUIRE(h.rc.DevGrantWeapon(unique).ok());
+        REQUIRE(h.rc.DevGrantWeapon(MakeStartingWeapon("pistol", "w_pistol")).ok());
+        REQUIRE(h.rc.DevGrantWeapon(MakeStartingWeapon("shotgun", "w_gone")).ok());
+        port.Hold("w_hammer");
+        port.Hold("w_pistol");
+        port.grid.erase("w_gone");  // let go of in the arena: nobody's, and the rule does not hold it
+        test::KillN(h.rc, end == ArenaEnd::Cut ? 1 : h.rc.RemainingEnemies(), t + 1.0);
+        REQUIRE(h.rc.CompleteArena(t + 60.0, end).ok());
+        // The clear asked while the rule still held them.
+        REQUIRE(Gun(h.rc, "w_hammer") != nullptr);
+        CHECK(Gun(h.rc, "w_hammer")->named_id == "hammer");
+        CHECK(Gun(h.rc, "w_hammer")->level == 2);
+        CHECK(Gun(h.rc, "w_hammer")->rarity == rarity);
+        CHECK(Gun(h.rc, "w_pistol") != nullptr);
+        CHECK(Gun(h.rc, "w_gone") == nullptr);
+        // Given back: theirs on through the rewards and the shop.
+        port.GiveBack();
+        REQUIRE(h.rc.ContinueToRewards().ok());
+        if (h.rc.phase() == Phase::RewardSelection) REQUIRE(h.rc.ChooseReward(0).ok());
+        REQUIRE(h.rc.phase() == Phase::Shop);
+        CHECK(Gun(h.rc, "w_hammer") != nullptr);
+    }
+}
+
+// The second read of that fix: the storage names no gun, so with the plain one held by the rule the stored unique stood for it,
+// and left the run.
+TEST_CASE("a unique in the storage stays the run's while the rule holds its plain base gun", "[stops][wesker_test]") {
+    test::Harness h(test::Load(GunSources()));
+    double t = 0.0;
+    ToRuleArena(h, 0, t);
+    RulePort port;
+    port.rc = &h.rc;
+    for (const WeaponInstance& w : h.rc.state().weapons) port.grid.insert(w.instance_id);
+    h.rc.SetInventory(&port);
+    Rng rng(1);
+    const NamedWeaponDef* hammer = h.rc.content().FindNamedWeapon("hammer");
+    REQUIRE(hammer != nullptr);
+    REQUIRE(h.rc.DevGrantWeapon(MakeStartingWeapon("shotgun", "w_plain")).ok());
+    REQUIRE(h.rc.DevGrantWeapon(MakeNamedWeapon(rng, h.rc.content(), Capabilities::All(), *hammer, "w_hammer")).ok());
+    port.Hold("w_plain");
+    port.grid.erase("w_hammer");
+    port.storage["shotgun"] = 1;
+    test::KillN(h.rc, h.rc.RemainingEnemies(), t + 1.0);
+    REQUIRE(h.rc.CompleteArena(t + 60.0).ok());
+    CHECK(Gun(h.rc, "w_plain") != nullptr);
+    CHECK(Gun(h.rc, "w_hammer") != nullptr);
+}
+
 // ---- the adapter's rules (weapons_rule.h) ----------------------------------------------------------------------------------
+
+TEST_CASE("weapons_rule.h: whose gun is it still: the grid's records, the rule's, then the storage's count", "[wesker_test]") {
+    using weaponsrule::StillTheirs;
+    const std::vector<std::string> one = {"w10"}, two = {"w_p", "w_u"};  // a base's guns, the plain one first
+    CHECK(StillTheirs("w10", one, {"w10"}, {}, 0));   // in the grid
+    CHECK(StillTheirs("w10", one, {}, {"w1", "w10"}, 0));  // the rule's
+    CHECK(StillTheirs("w10", one, {}, {}, 1));        // the storage's
+    CHECK_FALSE(StillTheirs("w10", one, {}, {"w1", "w2"}, 0));  // nobody's: another gun held is not it
+    CHECK_FALSE(StillTheirs("", one, {}, {""}, 1));
+    // A unique and its plain base gun, one record in the storage: the one that is neither in the grid nor the rule's.
+    CHECK(StillTheirs("w_u", two, {"w_p"}, {}, 1));
+    CHECK(StillTheirs("w_u", two, {}, {"w_p"}, 1));
+    CHECK(StillTheirs("w_p", two, {}, {"w_u"}, 1));
+    CHECK(StillTheirs("w_p", two, {}, {}, 1));        // neither: the storage's one counts as the plain one
+    CHECK_FALSE(StillTheirs("w_u", two, {}, {}, 1));
+    CHECK(StillTheirs("w_u", two, {}, {}, 2));
+    CHECK_FALSE(StillTheirs("w_u", two, {"w_p"}, {}, 0));
+    CHECK_FALSE(StillTheirs("w_u", two, {}, {"w_p"}, 0));
+}
 
 TEST_CASE("weapons_rule.h: the knife's rule holds every gun and every thrown item but the flash; handguns' every other gun", "[wesker_test]") {
     using weaponsrule::Held;
