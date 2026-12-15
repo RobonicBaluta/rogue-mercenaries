@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-15T15:41:44+01:00",
+ "updated": "2026-12-15T16:31:03+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -13031,9 +13031,9 @@
    "area": "maps",
    "priority": "next",
    "rank": 69,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-15T11:28:17+01:00",
-   "updated": "2026-12-15T15:39:42+01:00",
+   "updated": "2026-12-15T16:30:53+01:00",
    "history": [
     {
      "at": "2026-12-15T11:28:17+01:00",
@@ -13052,9 +13052,22 @@
      "by": "claude",
      "stage": "building",
      "text": "Reading the Estate Hall's and the Sewers' walk meshes to cut the two arenas"
+    },
+    {
+     "at": "2026-12-15T15:59:35+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Both maps written and their tests pass; the grab's mash is compiling, then a second read"
+    },
+    {
+     "at": "2026-12-15T16:30:53+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "The Estate Hall and The Sewers are arenas, and the anchor monster's grab can be mashed out of for half your health. Installed on both PCs (test DLL 14AA34DC). Not seen in game yet.",
+     "commit": "540c62a"
     }
    ],
-   "progress": "Reading the Estate Hall's and the Sewers' walk meshes to cut the two arenas",
+   "progress": "The Estate Hall and The Sewers are arenas, and the anchor monster's grab can be mashed out of for half your health. Installed on both PCs (test DLL 14AA34DC). Not seen in game yet.",
    "decisions": [
     "Places: Estate Hall (the hall alone) and The Sewers: yes",
     "The anchor monster's grab: mash out, about half your health, too slow kills",
@@ -13062,7 +13075,37 @@
     "The usual Mercenaries mix of enemies",
     "Leaving the arena: 3-second count, then put back"
    ],
-   "waiting": ""
+   "waiting": "",
+   "checks": [
+    {
+     "text": "Estate Hall (F8 > map list, 716): you stand in the great hall, enemies on both floors reach you, the doors stay shut, and LEAVING THE YARD never shows while you are in the hall",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "The Sewers (F8 > map list, 705): you stand on its floor, not under the level and not in black; no spiked press in the way; enemies keep coming to you",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "The anchor monster (offline, most likely as THE HANGMAN at The Sewers): let it grab you and press A or F fast: BREAK FREE and a bar, you get out with half your full health gone",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "The same grab without pressing: it still kills you",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Both new maps carry a gold NEW on the run map until you win there",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "540c62a"
+   ]
   },
   {
    "id": "map-pack-3-the-marsh-and-the-oil-field",
@@ -13138,9 +13181,9 @@
    "area": "maps",
    "priority": "next",
    "rank": 71,
-   "stage": "decided",
+   "stage": "building",
    "created": "2026-12-15T11:28:18+01:00",
-   "updated": "2026-12-15T12:55:40+01:00",
+   "updated": "2026-12-15T16:31:03+01:00",
    "history": [
     {
      "at": "2026-12-15T11:28:18+01:00",
@@ -13159,9 +13202,15 @@
      "by": "claude",
      "stage": "decided",
      "text": "From project-bingo-re4-enemies (the user, 2026-12-15: 'we will have their own maps to work with this idea from the new maps card'): once the RE4 maps are in, put their map keys in configs/economy.json project_bingo.cult.maps, and Los Iluminados' arenas are fought there."
+    },
+    {
+     "at": "2026-12-15T16:31:03+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Looking into your seven downloads: The Alleyway carries its own walk mesh and enemy sets, so its spawn points can come from its files"
     }
    ],
-   "progress": "From project-bingo-re4-enemies (the user, 2026-12-15: 'we will have their own maps to work with this idea from the new maps card'): once the RE4 maps are in, put their map keys in configs/economy.json project_bingo.cult.maps, and Los Iluminados' arenas are fought there.",
+   "progress": "Looking into your seven downloads: The Alleyway carries its own walk mesh and enemy sets, so its spawn points can come from its files",
    "decisions": [
     "Each fan map is its own arena beside the stage it replaces, spawn points from its own files",
     "The Alleyway first as the proof",
