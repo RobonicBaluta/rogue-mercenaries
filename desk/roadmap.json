@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-15T16:31:03+01:00",
+ "updated": "2026-12-15T18:23:01+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -13181,9 +13181,9 @@
    "area": "maps",
    "priority": "next",
    "rank": 71,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-15T11:28:18+01:00",
-   "updated": "2026-12-15T16:31:03+01:00",
+   "updated": "2026-12-15T18:23:01+01:00",
    "history": [
     {
      "at": "2026-12-15T11:28:18+01:00",
@@ -13208,16 +13208,77 @@
      "by": "claude",
      "stage": "building",
      "text": "Looking into your seven downloads: The Alleyway carries its own walk mesh and enemy sets, so its spawn points can come from its files"
+    },
+    {
+     "at": "2026-12-15T16:50:53+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "The map reader works on all seven downloads: spawn points and chests laid out from each maker's own files. Now putting them into the run map and the game's loader."
+    },
+    {
+     "at": "2026-12-15T17:03:29+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "The run map's rules are built and tested (own arenas, NEW first, never online/daily/style, never next to the stage they replace, Los Iluminados on the RE4 ones). Now the game's side: reading a fan map's file in its arena."
+    },
+    {
+     "at": "2026-12-15T17:23:28+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "The game's side is built too (mods\\Maps read at start, the maker's file only in its own arena, MOD SETTINGS line, credits); every test passes on both versions. A second reader checks it before it goes on the PCs."
+    },
+    {
+     "at": "2026-12-15T18:01:14+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Built and tested on both versions, the second reader's nine faults fixed; landing it on main now, then it goes on both PCs with your seven maps"
+    },
+    {
+     "at": "2026-12-15T18:23:01+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In on both PCs (test DLL 23505622): your seven maps are arenas of their own in offline runs, already lying in mods\\Maps. Not seen in game yet. Your test PC has the 4GB Patch, so all seven play there; this PC has not, so three do",
+     "commit": "ee94e45"
     }
    ],
-   "progress": "Looking into your seven downloads: The Alleyway carries its own walk mesh and enemy sets, so its spawn points can come from its files",
+   "progress": "In on both PCs (test DLL 23505622): your seven maps are arenas of their own in offline runs, already lying in mods\\Maps. Not seen in game yet. Your test PC has the 4GB Patch, so all seven play there; this PC has not, so three do",
    "decisions": [
     "Each fan map is its own arena beside the stage it replaces, spawn points from its own files",
     "The Alleyway first as the proof",
     "Wanted: 1072, 1105, 1067, 1146, 1063, 1224, 765 (it is 2 maps); later: 1058, 1068, 1134; skip: 1069, 844",
     "Nothing of theirs in our package; makers credited"
    ],
-   "waiting": ""
+   "waiting": "",
+   "checks": [
+    {
+     "text": "First start: MOD SETTINGS > FAN MAPS says UNPACKING, then RESTART THE GAME. Close the game and start it again: FAN MAPS 7 FOUND (3 FOUND on the PC without the 4GB Patch)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "START RUN (offline, a normal run): it starts on one of the fan maps with a gold NEW, and MAP BY and its maker as it starts",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Each map (F8 > the map list goes to any): it is the maker's map and not the game's stage, you stand on its floor, enemies come and reach you, the arena ends. F8 fixes spots",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "The way back: after The Alleyway play The Mines. It must be the game's own Mines again, and The Alleyway again after it",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "The end of the run names the makers of the maps you fought on; the game's own Mercenaries still has its own stages",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "ee94e45"
+   ]
   },
   {
    "id": "night-and-fog-versions-of-today-s-maps",
