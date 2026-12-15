@@ -314,7 +314,7 @@ of the newer ones are a rule with a cost. Written 2026-11-04 and waiting for a p
 | Chris | Iron Grip | Throws off whatever grabs him at once (Majini, the big axe men, chainsaws, the Village's creature, the Uroboros; not the Wesker bosses' blows), but every heal is 25 percent smaller. | 200 credits |
 | Sheva | Field Training | Each kill heals 2 percent of max health. | free, the default |
 | Sheva | Flash Tactics | Every 3 kills hand you a flash grenade. | 120 credits |
-| Sheva | Scavenger | A kill refills a third of the gun in her hands by a 30 percent chance (what she picks up stays what it is). With every gun empty and no rounds for any of them, rounds for the gun in her hands come by themselves: 10 handgun rounds after 6 s, 30 SMG rounds after 8 s, 20 machine gun rounds after 10 s, 4 shells after 12 s, 3 rifle rounds after 15 s, 2 magnum rounds after 18 s, 1 launcher round after 25 s. She takes supply crates twice as fast (1.5 s). | 150 credits |
+| Sheva | Scavenger | A kill refills a third of the gun in her hands by a 30 percent chance, with a card for each refill since 0.3.9b (what she picks up stays what it is). With every gun empty and no rounds for any of them, rounds for the gun in her hands come by themselves: 10 handgun rounds after 6 s, 30 SMG rounds after 8 s, 20 machine gun rounds after 10 s, 4 shells after 12 s, 3 rifle rounds after 15 s, 2 magnum rounds after 18 s, 1 launcher round after 25 s. She takes supply crates twice as fast (1.5 s). | 150 credits |
 | Sheva | Sharpshooter | Rifles hit 35 percent harder, rifle rounds stack twice as high. Machine guns 20 percent less. | 150 credits |
 | Jill | Battle Instinct | 15 percent of hits are critical and deal double damage. | free, the default |
 | Jill | Weapon Expert | Handguns hit 30 percent harder, handgun rounds stack twice as high. Shotguns 20 percent less. | 150 credits |
@@ -473,7 +473,7 @@ and pressing one opens the mod's page; their SKINS pictures come once the mods h
   every 6 kills, a cluster grenade: four grenades fly out of its blast and land 2.5 to 4 m around it one after another,
   from about half a second after it, each going off with the hand grenade's own explosion and hurting every enemy within
   2.5 m; guns 10 percent less) and the supply **Umbrella Ordnance** (a rocket launcher
-  that is back at every arena; it stays with Fourth Survivor's MP5). Skins: **RE2 Remake** (Fourth Survivor: an MP5 and 90 rounds alone, one kill in four refills a third of it,
+  that is back at every arena; it stays with Fourth Survivor's MP5). Skins: **RE2 Remake** (Fourth Survivor: an MP5 and 90 rounds alone, one kill in four refills a third of it and a card shows it since 0.3.9b,
   health x0.9) and **Mr. Death** (Grim Reaper: every melee kill adds damage, defence, health or crit for the run, to a cap;
   the arena's kill chain pays a hand grenade at 5, a green herb at 10, two incendiary grenades at 15, a first aid spray at
   20 and three hand grenades at 30; heals x0.75).
@@ -692,7 +692,8 @@ found by its archive's name and size (`weapons.json` `named` `mod`); `adapter.lo
 shop and style box lists, the reel, the gun card and the match's own inventory (its base gun's cut there, in its element's
 colours). The RE4 VR and REVelations packs bring their own item pictures: the game takes their cut of the gun from your copy
 of the pack. The other ten are renders of their mods' models in the manner of the game's own item pictures (`configs/guns`,
-made with Albam in Blender: `scripts/gun_pictures`).
+made with Albam in Blender: `scripts/gun_pictures`). A named
+Grenade Launcher (Thunderclap) keeps its picture whatever rounds it holds, the loaded round's shell in its corner (since 0.3.9b).
 
 **The mods folder** (2026-12-01) comes with a folder for each supported download, a note in each saying which page and which
 file to get: `mods\Skins\<name>` for a costume, `mods\Weapons\<name>` for a gun pack, `mods\Enemies\<name>` for an

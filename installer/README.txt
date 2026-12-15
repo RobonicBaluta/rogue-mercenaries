@@ -1166,6 +1166,18 @@ ONLINE LEADERBOARDS
     - New in 0.3.9a: the Majini in Kijuju's town clothes (Public Assembly, The Bridge
       and the other Town maps) spawn whole and fight like the others: none without legs,
       standing in a T-pose.
+    - New in 0.3.9b: fixed a crash at start-up, before the menu, that some PCs had in
+      0.3.9 and 0.3.9a (most likely with an antivirus that looks into the game). A
+      memory check that runs as the game starts now waits such a moment out.
+    - New in 0.3.9b: a skin put over a costume that starts with another gun holds its
+      pistol as a pistol from the run's start: Assignment Ada no longer draws her M92F
+      like a bow, and Ultimate Claire no longer grips hers like an MP5.
+    - New in 0.3.9b: a kill that refills your gun (HUNK's Fourth Survivor, Sheva's
+      Scavenger and the like) shows a card: whose refill it is, KILL REFILL, the gun's
+      picture and the rounds you got. Online runs have no kill refills.
+    - New in 0.3.9b: Thunderclap keeps its own picture whatever rounds it holds, with
+      the loaded round's shell in its corner; a Grenade Launcher with an element keeps
+      its colours and badge on any rounds too.
     - New in 0.3.6b: Ammo Belt really makes every ammo stack half again as high: handgun
       75, machine gun 225, shotgun and rifle 45, magnum and grenade rounds 18. It aimed
       below the game's own stacks and changed nothing; the other perks and skins that
