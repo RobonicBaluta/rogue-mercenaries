@@ -10677,6 +10677,7 @@
       ],
       "preload": ["uEm10", "uOm1202", "uOm1203", "uWp73", "uEm0d", "uWp75", "uWp54", "uOm1206", "uWp5a", "uWp59", "uWp55", "uEm62", "uWp3c", "uWp3d", "uWp3e", "uWp50", "uWp6c", "uWp72", "uWp51", "uEm23", "uEm10Eff", "uWp5d", "uWp84", "uOm0100", "uEm14", "uWp6d", "uWp6e", "uWp65", "uEm0e", "uEm32", "uWp68", "uWp83", "uWp52", "uWp61", "uWp6a", "uWp71", "uWp53"],
       "layouts": ["s703_IDf00_Ins"],
+      "hide_models": ["om0216F_IDo00_U227", "OM0215_IDo00_U003", "OM102C_IDo00_U070", "OM102C_IDo00_U071", "OM0215_IDo00_U002"],
       "roster": [
         {
           "class": "uEm10",

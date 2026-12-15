@@ -113,6 +113,11 @@ TEST_CASE("map pack 1: each yard is a map of its own on the stage it loads, ever
         CHECK(m->max_alive <= static_cast<int>(m->points.size()));
         CHECK(pictures.dump().find("\"" + std::to_string(yard.key) + "\"") != std::string::npos);
     }
+    // The Gorge's gates and doors are out of the way (the user's, the F8 editor, 2026-12-15); the Floodlight Yard, on the same
+    // stage, keeps its own.
+    CHECK(content->FindMapByStage(714)->hide_models ==
+          std::vector<std::string>{"om0216F_IDo00_U227", "OM0215_IDo00_U003", "OM102C_IDo00_U070", "OM102C_IDo00_U071", "OM0215_IDo00_U002"});
+    CHECK(content->FindMapByStage(715)->hide_models.empty());
     // Every other map is its own stage, as before, and none carries the tag.
     for (const MapDef& m : content->maps()) {
         if (std::any_of(std::begin(kYards), std::end(kYards), [&](const Yard& y) { return y.key == m.stage; })) continue;

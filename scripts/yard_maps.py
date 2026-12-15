@@ -44,7 +44,9 @@ YARDS = {
     713: {'id': 'de_burning_yard', 'name': 'Burning Yard', 'loads': 702, 'pack': 1, 'box': (13300, -15700, 16600, -10800),
           'height': (-1700, 300), 'points': 16, 'like': 702, 'max_alive': 9},
     714: {'id': 'de_gorge', 'name': 'The Gorge', 'loads': 703, 'pack': 1, 'box': (-3400, 500, 4600, 8450),
-          'height': (-1400, 2000), 'points': 30, 'like': 702, 'max_alive': 12, 'skip': [(-1884, 867, 4592)]},
+          'height': (-1400, 2000), 'points': 30, 'like': 702, 'max_alive': 12, 'skip': [(-1884, 867, 4592)],
+          # Its closed ways through, taken out by the user in the F8 editor (2026-12-15): two gates, two doors, one by the east path.
+          'hide': ['om0216F_IDo00_U227', 'OM0215_IDo00_U003', 'OM102C_IDo00_U070', 'OM102C_IDo00_U071', 'OM0215_IDo00_U002']},
     715: {'id': 'de_floodlight_yard', 'name': 'Floodlight Yard', 'loads': 703, 'pack': 1, 'box': (-2500, -7200, 2000, -700),
           'height': (-700, 2300), 'points': 22, 'like': 702, 'max_alive': 12, 'home_of': 'uEm20',
           'also': [(7, 'uEm20', ['uEm20', 'uWp58'])]},
@@ -195,7 +197,8 @@ def make(key, doc):
         'start': rounded(start), 'start2': rounded(start2),
         'max_alive': y['max_alive'], 'min_player_distance': 800, 'max_player_distance': 3500,
         'points': [rounded(p) for p in points], 'chests': [rounded(p) for p in chests],
-        'preload': preload, **({'layouts': names} if names else {}), 'roster': roster,
+        'preload': preload, **({'layouts': names} if names else {}),
+        **({'hide_models': y['hide']} if 'hide' in y else {}), 'roster': roster,
         'special_points': [rounded(p) for p in points if area[ways.index(p)] == home],
     }
     heights = sorted({round(p[1] / 100) for p in points})
