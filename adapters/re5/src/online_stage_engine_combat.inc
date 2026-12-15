@@ -328,6 +328,7 @@ struct OnlineStageCombat {
             static_cast<std::uint32_t>(remaining) > startup.budget) return false;
         netprobe::ArenaSnapshot snapshot{startup.epoch, ++startup.sequence, startup.budget,
                                         static_cast<std::uint32_t>(remaining), phase, startup.stage, playerDied};
+        if (const auto* session = startup.bridge ? startup.bridge->Session() : nullptr) snapshot.look = session->ArenaLook();
         if (phase == netprobe::ArenaPhase::Aborted) snapshot.wipe = wipe;
         if ((phase == netprobe::ArenaPhase::Active || phase == netprobe::ArenaPhase::Cleared) && startup.bridge) {
             if (const auto* session = startup.bridge->Session()) snapshot.earnedHealHp = session->EarnedHealHp();

@@ -1509,6 +1509,13 @@ void DrawRunMap(const Canvas& c, const Layout& panel, const View& v, const ViewR
             c.Fill(chip, Fade(kGold, std::max(alpha, 0.85f)));
             c.Centred("NEW", chip, size, kInk);
         }
+        if (!node.look.empty()) {
+            // Fought at night or in fog (rm/map_looks.h): its tag in the picture's bottom left corner, over the name.
+            const float size = std::max(8.0f, small * 0.8f), w = c.Width(node.look, size) + 8.0f;
+            const Rect chip{r.left, picture.bottom - size - 4.0f, r.left + w, picture.bottom};
+            c.Fill(chip, Fade(IM_COL32(20, 13, 8, 255), std::max(alpha, 0.85f)));
+            c.Centred(node.look, chip, size, Fade(kPaper, std::max(alpha, 0.85f)));
+        }
         if (node.state == MapNode::State::Here) {
             const char* you = "YOU ARE HERE";
             const float w = c.Width(you, small * 0.9f) + 10.0f, top = r.top - small - 6.0f;

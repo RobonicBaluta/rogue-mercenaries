@@ -3484,7 +3484,7 @@ void ParseEconomy(const Diag& file, const json& doc, EconomyConfig& eco) {
     ParseNewEnemies(d, doc, eco);
     CheckKeys(d, doc, {"schema_version", "run", "rewards", "weapon_rarity", "upgrades", "supplies",
                        "credits", "rating", "damage", "shop", "run_map", "chests", "keys", "supply_crates", "enemy_threat",
-                       "run_rosters", "ladder", "refine", "coop", "enemy_health", "enemy_damage", "elites", "champions", "break_ins",
+                       "run_rosters", "ladder", "refine", "coop", "enemy_health", "enemy_damage", "elites", "champions", "break_ins", "map_looks",
                        "daily", "style", "ascension", "plagas", "variants", "enemy_mods", "enemy_notes", "flash_grenades", "project_bingo",
                        "_comment"});
     if (Get(doc, "ascension") != nullptr) {
@@ -3841,6 +3841,81 @@ void ParseEconomy(const Diag& file, const json& doc, EconomyConfig& eco) {
                     }
                 }
             }
+        }
+    }
+    if (Get(doc, "map_looks") != nullptr) {
+        // Night and fog (EconomyConfig::MapLooks); each look's maps are checked once they are loaded.
+        if (const json* s = Section(d, doc, "map_looks")) {
+            const Diag md = d.Sub(": map_looks");
+            auto& m = eco.map_looks;
+            CheckKeys(md, *s, {"_comment", "enabled", "chance", "looks"});
+            GetBool(md, *s, "enabled", m.enabled, false);
+            if (GetNumber(md, *s, "chance", m.chance, false)) CheckRange(md, "chance", m.chance, 0.0, 1.0);
+            const auto colour = [](const Diag& cd, const json& from, const char* key, std::array<double, 3>& out) {
+                const json* v = Get(from, key);
+                if (v == nullptr) return;
+                if (!v->is_array() || v->size() != 3 ||
+                    std::any_of(v->begin(), v->end(), [](const json& c) { return !c.is_number() || !(c.get<double>() >= 0.0) || c.get<double>() > 4.0; })) {
+                    cd.Error("field " + Q(key) + " must be red, green and blue, each 0..4");
+                    return;
+                }
+                for (std::size_t i = 0; i < 3; ++i) out[i] = (*v)[i].get<double>();
+            };
+            const json* looks = Get(*s, "looks");
+            if (looks != nullptr && !looks->is_array()) {
+                md.Error("field \"looks\" must be an array of looks");
+                looks = nullptr;
+            }
+            for (std::size_t i = 0; looks != nullptr && i < looks->size(); ++i) {
+                const json& l = (*looks)[i];
+                const Diag ld = md.Sub(": looks");
+                if (!l.is_object()) {
+                    ld.Error("each look must be an object");
+                    continue;
+                }
+                CheckKeys(ld, l, {"_comment", "id", "name", "line", "weight", "maps", "light", "least_light", "saturation", "tint", "fog"});
+                EconomyConfig::MapLooks::Look look;
+                if (!ReadId(ld, l, look.id)) continue;
+                GetString(ld, l, "name", look.name, true);
+                GetString(ld, l, "line", look.line, true);
+                const Diag nd = ld.Sub(" " + Q(look.id));
+                if (m.Find(look.id) != nullptr) nd.Error("is there twice");
+                if (look.name.size() > 12) nd.Error("field \"name\" must be 12 letters at most (its tag on the run map)");
+                if (GetNumber(nd, l, "weight", look.weight, false)) CheckRange(nd, "weight", look.weight, 0.01, 100.0);
+                if (GetNumber(nd, l, "light", look.light, false)) CheckRange(nd, "light", look.light, 0.05, 4.0);
+                if (GetNumber(nd, l, "least_light", look.least_light, false)) CheckRange(nd, "least_light", look.least_light, 0.0, 10.0);
+                if (GetNumber(nd, l, "saturation", look.saturation, false)) CheckRange(nd, "saturation", look.saturation, 0.0, 2.0);
+                colour(nd, l, "tint", look.tint);
+                if (const json* f = Get(l, "fog")) {
+                    if (!f->is_object()) {
+                        nd.Error("field \"fog\" must be an object");
+                    } else {
+                        const Diag fd = nd.Sub(": fog");
+                        CheckKeys(fd, *f, {"start", "end", "most", "color", "share", "least"});
+                        if (GetNumber(fd, *f, "start", look.fog_start, true)) CheckRange(fd, "start", look.fog_start, 0.0, 100000.0);
+                        if (GetNumber(fd, *f, "end", look.fog_end, true)) CheckRange(fd, "end", look.fog_end, 100.0, 1000000.0);
+                        if (look.fog_end <= look.fog_start) fd.Error("field \"end\" must be past its start");
+                        if (GetNumber(fd, *f, "most", look.fog_most, true)) CheckRange(fd, "most", look.fog_most, 0.0, 1.0);
+                        if (GetNumber(fd, *f, "share", look.fog_share, false)) CheckRange(fd, "share", look.fog_share, 0.0, 10.0);
+                        if (GetNumber(fd, *f, "least", look.fog_least, false)) CheckRange(fd, "least", look.fog_least, 0.0, 10.0);
+                        colour(fd, *f, "color", look.fog_color);
+                    }
+                } else {
+                    nd.Error("needs its fog (start, end, most)");
+                }
+                const json* maps = Get(l, "maps");
+                if (maps == nullptr || !maps->is_array() || maps->empty()) {
+                    nd.Error("field \"maps\" must be an array of map stages");
+                } else {
+                    for (const json& k : *maps) {
+                        if (!k.is_number_integer()) nd.Error("field \"maps\" must be an array of map stages");
+                        else look.maps.push_back(k.get<int>());
+                    }
+                }
+                m.looks.push_back(std::move(look));
+            }
+            if (m.looks.size() > EconomyConfig::MapLooks::kMost) md.Error("at most " + std::to_string(EconomyConfig::MapLooks::kMost) + " looks");
+            if (m.enabled && m.looks.empty()) md.Error("enabled map_looks need at least one look");
         }
     }
     if (const json* h = Get(doc, "enemy_health")) {
@@ -4988,6 +5063,13 @@ private:
         for (const MapDef& m : c.maps_) {
             if (!m.home_of.empty() && c.economy_.champions.Home(m) == nullptr) {
                 eco_d.Error("map " + Q(m.id) + " is the home of " + m.home_of + ", which champions.classes does not list");
+            }
+        }
+        // A look's maps: each a regular arena of the game.
+        for (const auto& look : c.economy_.map_looks.looks) {
+            for (const int stage : look.maps) {
+                const MapDef* m = c.FindMapByStage(stage);
+                if (m == nullptr || m->boss) eco_d.Error("map_looks " + Q(look.id) + ": map " + std::to_string(stage) + " is no regular arena of maps.json");
             }
         }
         // A big one breaking in travels as a guest, named and sized by champions.

@@ -86,9 +86,10 @@ struct Moment {
     bool askedThisSession = false;
     double quietFor = 0.0;     // seconds the arena has run with nothing in front of the view
     bool split = false;        // split screen: two views and their rings in the frame
+    bool changed = false;      // the stage at night or in fog (rm/map_looks.h): not how its map looks
 };
 inline bool ShouldTake(const Moment& m) {
-    return m.stage >= 100 && !m.gamePicture && !m.saved && !m.askedThisSession && !m.split && m.quietFor >= kQuietSeconds;
+    return m.stage >= 100 && !m.gamePicture && !m.saved && !m.askedThisSession && !m.split && !m.changed && m.quietFor >= kQuietSeconds;
 }
 
 }  // namespace rmre5::map_picture

@@ -84,6 +84,15 @@ constexpr std::uintptr_t kVtablePlActTest = 0x01045CF8;
 // through kFnAreaCameraSet(index, 1) and returns 2. kFnAreaCameraForce(index) (thiscall, RET 4,
 // AL) is a script's or an object's "this zone's camera now" (0x0076C880, 0x00AF1470).
 constexpr std::uintptr_t kAreaCameraResource = 0x011E9F44;
+// A stage's light and fog (research/re5-engine-map.md, "A stage's light and fog"): sLightLinker (DTI 0x011B267C) holds
+// the stage's light areas (uLinker). Each frame its mix 0x007CFCB0 blends the two areas nearest each of the two views into
+// a filter block (off::kView*) at +0x100 + view * 0x4A0 (0x007C52B0) and hands it to that view's picture with
+// kFnLightApply (cdecl (view, block), its one caller 0x007CFF9E): tone map, bloom, colour steps, fog. The colour filter
+// (uColorCorrectFilter) folds its sixteen steps into one matrix in 0x00482810 (kFnColourFilterMove).
+constexpr std::uintptr_t kLightLinker = 0x011B2384;
+constexpr std::uintptr_t kFnLightApply = 0x007C9C70;
+constexpr std::uintptr_t kVtableColourFilter = 0x010AFF08;
+constexpr std::uintptr_t kFnColourFilterMove = 0x00482810;
 constexpr std::uintptr_t kFnAreaCameraCheck = 0x00841840;
 // A camera's view (uCameraBase vtable +0x34, thiscall (out matrix), ret 4): the look-at of its +0x30 (eye), +0x50
 // (target) and +0x40 (up) through 0x006D1030 (research/re5-engine-map.md "The camera"). The scene camera's hook.
@@ -1230,6 +1239,23 @@ constexpr std::size_t kCameraTarget = 0x50;
 constexpr std::size_t kWp21Firing = 0x1C10;        // uint8, set by its fire
 constexpr std::size_t kWp21AttackData = 0x1C80;
 constexpr std::size_t kWp21StreamEffect = 0x1C8C;  // uint32, the stream effect's id (0: none)
+// A view's filter block (addr::kFnLightApply): its exposure (the picture is 1 / (grey x the scene's light), the light held
+// between least and most), its fog (start, end, then red, green, blue and the most it hides; 0: none).
+constexpr std::size_t kViewLightSize = 0x4A0;
+constexpr std::size_t kLinkerViewLight = 0x100;  // in sLightLinker: each view's, made anew there every frame (2)
+constexpr std::size_t kViewMidGray = 0x48;
+constexpr std::size_t kViewLeastLight = 0x4C;
+constexpr std::size_t kViewMostLight = 0x50;
+constexpr std::size_t kViewFogStart = 0x334;
+constexpr std::size_t kViewFogEnd = 0x338;
+constexpr std::size_t kViewFogColour = 0x360;
+// sLightLinker's colour filter of each view (uColorCorrectFilter*, 2), and that filter's sixteen steps: an on byte (+4, on
+// from its constructor), a type (0 none) and a factor (3 floats). The game sets steps 0-3, 10 and 11.
+constexpr std::size_t kLinkerColourFilter = 0x74;
+constexpr std::size_t kCorrectorFirst = 0x30;
+constexpr std::size_t kCorrectorStride = 0x30;
+constexpr std::size_t kCorrectorType = 0x8;
+constexpr std::size_t kCorrectorFactor = 0x10;
 // The player camera (uCameraCtrl) and its zone camera (addr::kFnAreaCameraCheck): bit 0 of the
 // flags is a forced zone (a script's), the zone it stands in, the zone camera's index (-1 none)
 // and the one before.
@@ -1788,6 +1814,12 @@ inline constexpr Signature kSignatures[] = {
     {"area_camera_force", addr::kFnAreaCameraForce, "56 57 8B 3D 44 9F 1E 01 85 FF 8B F1 75 07 5F 32 C0 5E C2 04 00"},
     {"area_camera_set", addr::kFnAreaCameraSet, "55 8B EC 83 E4 F0 81 EC D4 00 00 00 53 56 8B 75 08 83 FE FF 8B D9 57"},
     {"rahcamera_get_dti", 0x007F71C0, "B8 4C 89 1E 01 C3"},
+    // A stage's light: the hand-over (`cmp edi, 1`, `mov eax, [0x011B2384]`, `cmp [eax+edi*4+0x5C], ebx` ...), its one call
+    // (`mov edx, [esp+0x3C]`, `push esi`, `push edx`, the call, `add esp, 0x18`: cdecl) and the colour filter's fold.
+    {"light_apply", addr::kFnLightApply, "57 8B 7C 24 08 83 FF 01 0F 87 95 02 00 00 A1 84 23 1B 01 53 33 DB 39 5C B8 5C"},
+    {"light_apply_call", 0x007CFF98, "8B 54 24 3C 56 52 E8 CD 9C FF FF 83 C4 18"},
+    {"colour_filter_move", addr::kFnColourFilterMove,
+     "55 8B EC 83 E4 F0 F3 0F 10 05 60 F8 1A 01 81 EC A4 00 00 00 53 56 8B F1 F3 0F 11 86 30 03 00 00"},
     // The camera's view: `and esp, -16`, `lea eax, [ecx+0x40]`, `lea edx, [ecx+0x50]`, `add ecx, 0x30`, then its call.
     // A material's maps: `mov ebx, [esp+8]`, `mov esi, ecx`, `mov edi, [esi+0x24]` (colour) / `[esi+0xD0]` (normal).
     // Models: the set (`mov ebx, ecx`, `mov edi, [ebx+0xA80]`, `cmp edi, [ebp+8]`), its +0x48 keeping +0x120, a layer's

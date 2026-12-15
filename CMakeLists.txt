@@ -78,6 +78,7 @@ add_library(rm_core STATIC
     core/economy/shop.cpp
     core/encounters/routes.cpp
     core/encounters/rosters.cpp
+    core/encounters/map_looks.cpp
     core/encounters/new_enemies.cpp
     core/encounters/project_bingo.cpp
     core/rewards/rewards.cpp
@@ -216,6 +217,7 @@ if(RM_BUILD_TESTS)
         tests/test_online_bosses.cpp
         tests/test_online_campaign.cpp
         tests/test_map_packs.cpp
+        tests/test_map_looks.cpp
         tests/test_online_resume.cpp
         tests/test_samurai_edge.cpp
         tests/test_made_pictures.cpp

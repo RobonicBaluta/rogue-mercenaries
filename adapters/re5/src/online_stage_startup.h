@@ -205,6 +205,9 @@ public:
     void Stop(const char* reason) { if (phase_ != Phase::Aborted) Abort(reason ? reason : "Online startup stopped."); }
     bool CanSpawn() const { return phase_ == Phase::HostReady && coordinator_ && coordinator_->CanSpawn() && session_; }
     online_run::HostSession* Session() { return phase_ == Phase::HostReady ? session_.get() : nullptr; }
+    // The arena's look (HostSession::ArenaLook) as soon as the run is made, for the Preparing heartbeats: both PCs dress the
+    // stage behind their loading cards, not in plain sight once it starts. 0 until then, and on the guest.
+    std::uint8_t PreparedLook() const { return session_ ? session_->ArenaLook() : std::uint8_t{0}; }
     online_stage::Coordinator* Coordinator() { return CanSpawn() ? coordinator_.get() : nullptr; }
 
     // A same-map route reuses live inventories. After native replay the new

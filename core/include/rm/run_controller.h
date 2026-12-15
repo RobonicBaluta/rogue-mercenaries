@@ -1119,6 +1119,8 @@ public:
     [[nodiscard]] std::vector<int> PlannedPlagas() const;
     [[nodiscard]] std::vector<std::string> PlannedVariants() const;
     [[nodiscard]] const EconomyConfig::EnemyMod* PlannedModEnemy() const;
+    /// The look that node's map is fought in (RunMapNode::look, rm::LookOf: night, fog); nullptr: as it is.
+    [[nodiscard]] const EconomyConfig::MapLooks::Look* PlannedLook() const;
     /// The first time this profile meets `key` (one EnemyNoteFor knows): true once, and it is kept (pq-new).
     bool MeetEnemy(std::string_view key);
     /// A map of a pack (MapDef::pack) this player has not won on yet: the menus' NEW tag (the New Maps and Arenas workshop,

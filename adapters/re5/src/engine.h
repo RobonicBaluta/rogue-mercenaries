@@ -106,6 +106,7 @@ struct Verified {
     bool materialMaps = false;  // a material's colour and normal map setters (TextureResource, SetMaterialMaps)
     bool models = false;        // a unit's model set, bare model units and their motions (LoadedModel, SetModel, CreateProp)
     bool areaCameras = false;   // the player camera's zone cameras (a run's campaign areas keep its own)
+    bool sceneLook = false;     // a stage's light and fog, changed as the game hands them to a view (night, fog)
     bool hitCheckProbe = false; // developer: the enemy hit check, logged (dev "hitprobe")
     bool bossGunfire = false;   // Uroboros Wesker as a run's boss takes gunfire anywhere (his own check: only his open core)
     bool bossNoRefill = false;  // Uroboros Mkono as a run's boss keeps its damage (its update refills its health)

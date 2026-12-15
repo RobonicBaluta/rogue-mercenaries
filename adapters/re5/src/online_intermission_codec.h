@@ -55,6 +55,11 @@ inline bool ValidKind(Kind k) {
            k == Kind::BuyRewardToken || k == Kind::BuyHeal || k == Kind::Upgrade || k == Kind::ChooseElement || k == Kind::Sell ||
            k == Kind::Store || k == Kind::Take || k == Kind::VoteStop || k == Kind::PickStop;
 }
+// A route row's look (kLookRoutePrefix and a name of the run map's tag).
+inline bool ValidLookRoute(const std::string& catalogId) {
+    const auto look = LookOfRoute(catalogId);
+    return !look.empty() && look.size() <= kLookNameLimit && Printable(catalogId, kCatalogLimit);
+}
 // The actions ORGANIZE sends: no view row offers them.
 constexpr bool OrganizerKind(Kind k) { return k == Kind::Sell || k == Kind::Store || k == Kind::Take; }
 // The team box: its entries in order, each a consumable with a count and an id of its own; nothing after them.
@@ -142,7 +147,7 @@ inline bool ValidView(const View& v) {
                 (random ? row.quantity != 0 : (element < 0 || element >= kElementKinds || (row.quantity & ~(kEvolvedElement | 0xFF)))) ||
                 row.price || row.purchased || !row.catalogId.empty()) return false;
         } else if (row.gameItem || row.quantity || row.purchased ||
-                   (!row.catalogId.empty() && !(row.kind == Kind::VoteRoute && row.catalogId == kStopRouteId)) ||
+                   (!row.catalogId.empty() && !(row.kind == Kind::VoteRoute && (row.catalogId == kStopRouteId || ValidLookRoute(row.catalogId)))) ||
                    (row.kind != Kind::Reroll && row.price)) return false;
     }
     return true;

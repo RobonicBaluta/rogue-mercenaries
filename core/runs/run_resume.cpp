@@ -650,7 +650,7 @@ std::string SerializeRunResume(const RunState& run) {
         for (const RunMapNode& n : layer) {
             nodes.push_back({{"map_key", n.map_key}, {"route_id", n.route_id}, {"next", n.next}, {"guests", n.guests}, {"champion", n.champion},
                              {"break_in", n.break_in}, {"stop", n.stop}, {"plagas", n.plagas}, {"variants", n.variants},
-                             {"mod_enemy", n.mod_enemy}, {"bingo", n.bingo}});
+                             {"mod_enemy", n.mod_enemy}, {"bingo", n.bingo}, {"look", n.look}});
             if (!n.bingo.empty()) {
                 nodes.back()["taken"] = {{"guests", n.taken.guests}, {"break_in", n.taken.break_in}, {"plagas", n.taken.plagas},
                                          {"variants", n.taken.variants}};
@@ -781,6 +781,7 @@ Status ParseRunResume(std::string_view text, RunState& out) {
                     node.taken.plagas = Get(taken, "plagas", std::vector<int>{});
                     node.taken.variants = Get(taken, "variants", std::vector<std::string>{});
                 }
+                node.look = Get(n, "look", std::string());
                 nodes.push_back(std::move(node));
             }
             r.run_map.layers.push_back(std::move(nodes));

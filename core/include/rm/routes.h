@@ -85,6 +85,9 @@ struct RunMapNode {
         std::vector<std::string> variants;
     };
     Taken taken;
+    /// The look its map is fought in (EconomyConfig::MapLooks, rm::PlanLooks): night, fog; empty: the map's own. Read it
+    /// with rm::LookOf.
+    std::string look;
 };
 
 /// The arenas of a run, generated when it starts: one layer per arena, the first holding only

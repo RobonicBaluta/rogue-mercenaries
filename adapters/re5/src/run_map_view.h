@@ -4,6 +4,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cctype>
 #include <functional>
 #include <string>
 #include <vector>
@@ -30,6 +31,9 @@ inline bool TagsNew(const nativemenu::MapNode& node) {
 }
 /// A route choice's line with the tag's words ("TIER 2   NEW MAP").
 inline std::string NewDetail(const std::string& detail) { return detail.empty() ? "NEW MAP" : detail + "   NEW MAP"; }
+
+/// A route choice's line with its map's look ("TIER 2   NIGHT").
+inline std::string LookDetail(const std::string& detail, const std::string& look) { return detail.empty() ? look : detail + "   " + look; }
 
 inline nativemenu::RunMap Make(const std::vector<std::vector<rm::RunMapNodeView>>& layers, const std::vector<rm::ArenaResult>& results,
                                const std::vector<rm::RouteChoice>& choices, const std::function<bool(int)>& isNew = {}) {
@@ -91,6 +95,11 @@ inline nativemenu::RunMap Make(const std::vector<std::vector<rm::RunMapNodeView>
                 if (result && !result->stop_id.empty()) node.rating.clear();
             }
             node.fresh = isNew && TagsNew(node) && isNew(node.stage);
+            if (!node.stop) {
+                node.look = v.look;
+                std::transform(node.look.begin(), node.look.end(), node.look.begin(),
+                               [](unsigned char ch) { return static_cast<char>(std::toupper(ch)); });
+            }
             out.push_back(std::move(node));
         }
         if (bossLayer) bossArenas.push_back(static_cast<int>(l) + 1);

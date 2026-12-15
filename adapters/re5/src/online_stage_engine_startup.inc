@@ -276,6 +276,7 @@ struct OnlineExperimentalStartup {
         if (host && now >= nextHeartbeat && bridge->phase() != online_startup::Phase::Aborted) {
             if (sequence == UINT32_MAX) { AnnounceAbort("Online preparation sequence exhausted."); return; }
             netprobe::ArenaSnapshot preparing{epoch, ++sequence, budget, budget, netprobe::ArenaPhase::Preparing, stage};
+            preparing.look = bridge->PreparedLook();
             if (!netprobe::PublishArenaSnapshot(preparing)) { AnnounceAbort("Online preparation heartbeat failed."); return; }
             nextHeartbeat = now + 1.0;
         }

@@ -216,6 +216,10 @@ struct ArenaSnapshot {
     std::optional<ArenaClear> result;
     std::optional<ArenaWipe> wipe; // unbanked partial earnings from this arena only
     std::array<std::uint32_t, 2> earnedHealHp{}; // cumulative owner HP earned on counted kills
+    // The look the arena is fought in (night, fog: rm/map_looks.h), so both PCs dress their stage alike: its place in
+    // economy.json's map_looks from 1 (scenelook::CodeOf; the file is in the handshake's content hash); 0: the map as it
+    // is, or not known yet while the arena is prepared. Byte 95, zero until 2026-12-15.
+    std::uint8_t look = 0;
 };
 
 namespace arena_wire {
@@ -293,9 +297,20 @@ inline bool ValidIncoming(const ArenaIncoming& in) {
     return true;
 }
 
+// Whether this heartbeat says what its arena is seen in (ArenaSnapshot::look), `known` being the arena whose look this match
+// has already (0: none yet). An arena is told while it is prepared, or with its fight at the latest (the first heartbeats are
+// before its run is made: no look in them says nothing), and then stays: the end of an arena says nothing about the next, nor
+// does the last match's, still there when a new one begins.
+inline bool SaysLook(const ArenaSnapshot& s, std::uint64_t known) {
+    if (s.epoch == 0) return false;
+    if (s.look != 0) return s.epoch == known || s.phase == ArenaPhase::Preparing || s.phase == ArenaPhase::Active;
+    return s.epoch != known && s.phase == ArenaPhase::Active;
+}
+
 inline bool Valid(const Message& m) {
     const auto& s = m.snapshot;
     if (s.hud && s.hud->guestIncoming && !ValidIncoming(*s.hud->guestIncoming)) return false;
+    if (s.look > rm::EconomyConfig::MapLooks::kMost || (s.look && s.phase == ArenaPhase::Ready)) return false;
     if (m.slot >= 16 || !m.senderChallenge || !m.recipientChallenge || !s.sequence) return false;
     if (s.playerDied && s.phase != ArenaPhase::Aborted) return false;
     const auto hp = static_cast<std::uint64_t>(s.earnedHealHp[0]) + s.earnedHealHp[1];
@@ -369,6 +384,7 @@ inline bool Encode(const Message& m, Packet& out) {
     out[46] = online_maps::WireCode(m.snapshot.stage);
     out[47] = m.snapshot.playerDied ? 1 : 0;
     out[94] = m.snapshot.fallenSeats;
+    out[95] = m.snapshot.look;
     Write32(out.data() + 124, m.snapshot.earnedHealHp[0]);
     Write32(out.data() + 128, m.snapshot.earnedHealHp[1]);
     if (m.snapshot.hud) {
@@ -537,7 +553,7 @@ inline bool Decode(const std::uint8_t* bytes, std::size_t size, Message& out) {
         bytes[4] != 'R' || bytes[5] != 'M' || bytes[6] != 'A' || bytes[7] != '2' ||
         (bytes[45] & 0xF8) != 0 || bytes[47] > 1 ||
         ((bytes[92] & ~7u) && bytes[92] != 8 && bytes[92] != 16) || bytes[93] > 4 ||
-        bytes[94] > 3 || bytes[95]) return false;
+        bytes[94] > 3) return false;
     Message value;
     value.slot = bytes[1];
     value.senderIsHost = (bytes[45] & 1) != 0;
@@ -553,6 +569,7 @@ inline bool Decode(const std::uint8_t* bytes, std::size_t size, Message& out) {
     value.snapshot.stage = online_maps::FromWire(bytes[46]);
     value.snapshot.playerDied = bytes[47] != 0;
     value.snapshot.fallenSeats = bytes[94];
+    value.snapshot.look = bytes[95];
     value.snapshot.earnedHealHp = {Read32(bytes + 124), Read32(bytes + 128)};
     {
         // Score climb's block: live with the HUD (flag 1), the clear's with a result (flag 2), else zero.

@@ -437,6 +437,42 @@ struct EconomyConfig {
         }
     } champions;
 
+    /// Night and fog versions of today's maps (the New Maps and Arenas workshop, 2026-12-15: "the same Village at night, the
+    /// Port in fog: the light and fog of a stage changed"): an arena of a run may be fought in a look, its map's light and fog
+    /// changed and nothing else (rm::PlanLooks; no boss arena, no stop). The adapter changes what the game's own light areas
+    /// give its picture every frame (adapters/re5/src/scene_look.h), so each number is against the map's own.
+    struct MapLooks {
+        struct Look {
+            std::string id;
+            std::string name;  // on the run map and the route's line: "Night"
+            std::string line;  // as the arena begins
+            double weight = 1.0;
+            std::vector<int> maps;  // the map keys it fits: those under an open sky
+            double light = 1.0;        // the picture's brightness, of the map's own (0.5: half as bright)
+            double least_light = 0.0;  // the game brightens a scene darker than this no further (in its own light units)
+            double saturation = 1.0;   // the picture's colour: 1 its own, 0 grey
+            std::array<double, 3> tint{1.0, 1.0, 1.0};  // the whole picture's red, green and blue, times this
+            // Fog from `fog_start` to `fog_end` (game units, 100 a metre), hiding at most `fog_most` of what is past it, in
+            // `fog_color` as bright as `fog_share` of the map's own fog, `fog_least` at least.
+            double fog_start = 0.0;
+            double fog_end = 10000.0;
+            double fog_most = 0.5;
+            std::array<double, 3> fog_color{1.0, 1.0, 1.0};
+            double fog_share = 1.0;
+            double fog_least = 0.0;
+        };
+        static constexpr std::size_t kMost = 8;  // the arena heartbeat names one in a byte (online_arena_codec.h)
+        bool enabled = false;
+        double chance = 0.0;  // of an arena whose map fits one
+        std::vector<Look> looks;
+        [[nodiscard]] const Look* Find(std::string_view id) const {
+            for (const Look& l : looks) {
+                if (l.id == id) return &l;
+            }
+            return nullptr;
+        }
+    } map_looks;
+
     /// Big ones breaking in (the user, 2026-11-30, on the Content Roadmap: "the big ones as events", "A Giant Majini or
     /// Chainsaw Majini breaking into an arena midway"): planned with the run (rm::PlanBreakIns), each arena from
     /// `from_arena` on at threat level `from_level` or more (no boss or champion arena) has `chance` of one: a class of

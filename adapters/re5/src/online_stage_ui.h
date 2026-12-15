@@ -53,9 +53,10 @@ class Model final : public nativemenu::Model {
 public:
     // Both devices receive the cleared arena's objective and retain their own
     // chosen character. Resolve reward art against their matching local catalog.
-    // `stage`: the arena's map (online_maps), for the vote's map of the road so far; arena 1 starts a new road.
+    // `stage`: the arena's map (online_maps), for the vote's map of the road so far; arena 1 starts a new road. `look`: what it
+    // was fought in, by name ("Night"; "" its map as it is).
     void SetArenaContext(std::shared_ptr<const rm::Content> content, std::string owner, int arena, std::string objective,
-                         int stage = -1) {
+                         int stage = -1, const std::string& look = {}) {
         std::lock_guard lock(mutex_);
         content_ = std::move(content);
         owner_ = std::move(owner);
@@ -65,6 +66,7 @@ public:
         if (arena >= 1 && arena <= 64) {
             if (road_.size() < static_cast<std::size_t>(arena)) road_.resize(static_cast<std::size_t>(arena));
             road_[static_cast<std::size_t>(arena - 1)].stage = stage;
+            road_[static_cast<std::size_t>(arena - 1)].look = look;
         }
     }
     // An online upgrade's lines (the Shop Upgrade workshop, 2026-12-07: "now -> after"): the adapter's, from this player's own
@@ -90,6 +92,7 @@ public:
     struct Played {
         int stage = -1;
         std::string rating;
+        std::string look;  // rm/map_looks.h, its name
     };
     std::vector<Played> Road() const {
         std::lock_guard lock(mutex_);
@@ -115,6 +118,7 @@ public:
             node.tier = 1;
             node.state = i + 1 == road.size() ? State::Here : State::Done;
             node.rating = road[i].rating;
+            node.look = Upper(road[i].look);
             node.next = {0};
             map.layers.push_back({node});
         }
@@ -128,6 +132,10 @@ public:
             node.item = static_cast<int>(i);
             node.stop = view.rows[i].catalogId == online_intermission::kStopRouteId;  // a "?" stop on both machines' maps
             screen.items[i].stage = node.stage;
+            if (const std::string look(online_intermission::LookOfRoute(view.rows[i].catalogId)); !look.empty()) {
+                node.look = Upper(look);
+                screen.items[i].detail = runmapview::LookDetail(screen.items[i].detail, node.look);
+            }
             node.fresh = isNew && runmapview::TagsNew(node) && isNew(node.stage);
             if (node.fresh) screen.items[i].detail = runmapview::NewDetail(screen.items[i].detail);
             choices.push_back(std::move(node));

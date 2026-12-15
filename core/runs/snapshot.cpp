@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <string>
 
+#include "rm/map_looks.h"
 #include "rm/rosters.h"
 #include "rm/run_controller.h"
 #include "rm/score.h"
@@ -405,6 +406,7 @@ RunSnapshot RunController::Snapshot(double now) const {
             v.guests_from = GuestHomes(c, node.guests);
             v.stop = node.stop;
             if (node.bingo == bingo::kCult && BingoHas(bingo::kCult)) v.cult_name = c.economy().project_bingo.cult.name;
+            if (const auto* look = LookOf(c, node)) v.look = look->name;
             v.current = static_cast<int>(l) == run_.map_layer && static_cast<int>(n) == run_.map_node;
             if (v.current) s.arena_name = v.arena_name;
             views.push_back(std::move(v));
@@ -486,6 +488,7 @@ RunSnapshot RunController::Snapshot(double now) const {
         const std::size_t next_layer = static_cast<std::size_t>(run_.map_layer) + 1;
         if (rc.node >= 0 && next_layer < layers.size() && static_cast<std::size_t>(rc.node) < layers[next_layer].size()) {
             const RunMapNode& node = layers[next_layer][static_cast<std::size_t>(rc.node)];
+            if (const auto* look = LookOf(c, node)) v.look = look->name;
             std::string then;
             for (std::size_t i = 0; i < node.next.size() && next_layer + 1 < layers.size(); ++i) {
                 const RunMapNode& after = layers[next_layer + 1][static_cast<std::size_t>(node.next[i])];

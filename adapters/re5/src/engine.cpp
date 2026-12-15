@@ -221,6 +221,7 @@ bool VerifySignatures(unsigned timeoutMs) {
     g_caps.areaCameras = SignatureOk("area_camera_check") && SignatureOk("area_camera_none") && SignatureOk("area_camera_force") &&
                          SignatureOk("area_camera_set") && SignatureOk("rahcamera_get_dti");
     g_caps.sceneCamera = SignatureOk("camera_view");
+    g_caps.sceneLook = SignatureOk("light_apply") && SignatureOk("light_apply_call") && SignatureOk("colour_filter_move");
     g_caps.materialMaps = SignatureOk("material_set_colour_map") && SignatureOk("material_set_normal_map");
     g_caps.models = SignatureOk("model_set") && SignatureOk("model_set_keep") && SignatureOk("model_set_motion") &&
                     SignatureOk("model_set_layers") && SignatureOk("prop_new") && SignatureOk("unit_register") &&

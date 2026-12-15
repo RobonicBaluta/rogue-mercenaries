@@ -14,6 +14,7 @@
 #include "file_redirect.h"
 #include "gpu_memory.h"
 #include "area_cameras.h"
+#include "scene_look.h"
 #include "stage_fixes.h"
 #include "hooks.h"
 #include "hud_names.h"
@@ -169,6 +170,7 @@ DWORD StartMod() {
         host::Install();
         areacams::Install();
         areacams::InstallSceneCamera();
+        scenelook::Install();
         stagefix::Install();
         if (settings.directStart || engine::Caps().onlineSessionActions) autopilot::Install();
     }

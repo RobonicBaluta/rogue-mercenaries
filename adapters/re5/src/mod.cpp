@@ -51,6 +51,8 @@
 #include "mod_unpack.h"
 #include "mod_extract.h"
 #include "area_cameras.h"
+#include "scene_look.h"
+#include "scene_look_math.h"
 #include "stage_fixes.h"
 #include "imgui.h"
 #include "icons.h"
@@ -222,6 +224,9 @@ double Now() {
     return static_cast<double>(counter.QuadPart) / static_cast<double>(frequency.QuadPart);
 }
 
+std::string MapLookLine(const std::string& id);  // map_look_drive.inc: what a map's look says ("" for none)
+std::string MapLookFought();                     // ... and the name of the one this match's arena is fought in
+
 // Short on-screen messages derived from core events.
 class ToastSink final : public rm::IEventSink {
 public:
@@ -262,7 +267,11 @@ public:
                 if (field("trigger") == "rule_done" || field("trigger") == "rule_cut") return;
                 text = field("source") + " (" + field("trigger") + ")";
                 break;
-            case rm::EventType::ArenaStarted: text = "Arena " + std::to_string(event.arena) + " started"; break;
+            case rm::EventType::ArenaStarted:
+                text = "Arena " + std::to_string(event.arena) + " started";
+                // Fought at night or in fog (rm/map_looks.h): its line.
+                if (const std::string look = MapLookLine(field("look")); !look.empty()) text += ". " + look;
+                break;
             case rm::EventType::ArenaCompleted: {
                 text = "Arena " + std::to_string(event.arena) + " cleared!";
                 // Score climb: the score, the letter and the bonuses it took.
@@ -550,6 +559,7 @@ void DisableMod(const char* where, const char* what) {
         SetBossKeepsLastHealth(0);
         SetGuardedUnit(0);
         SetToughUnit(0, 1.0f);
+        scenelook::Set(nullptr, 0.0);  // night or fog over the map: the game's own light from its next frame
     }
 }
 
@@ -7546,6 +7556,8 @@ struct TestElementOption {
 std::vector<TestElementOption> TestElementOptions();
 // The run's gun in the local player's hands (else the run's flamethrower, else its first gun).
 const rm::WeaponInstance* TestElementGun();
+std::string MapLookName();  // the Tester's LOOK (map_look_drive.inc): what the map is seen in, and the next one
+void NextMapLook();
 // The tester's gun screen (2026-11-22, the user: "something to select what weapon I have so I can test
 // everything"): every game weapon of the content; the pick goes into the grid and the hands on the
 // next tick (DriveTesterPick), and the others go (DriveOnlyBuildWeapons keeps the pick alone).
@@ -9685,6 +9697,10 @@ private:
                 element.help = "The element its hits carry.";
                 element.locked = gun == nullptr;
                 screen.items.push_back(std::move(element));
+                Item look;
+                look.label = "LOOK   " + MapLookName();
+                look.help = "Night or fog over this map, until the match ends.\nAgain for the next one.";
+                screen.items.push_back(std::move(look));
             }); break;
             case ScreenId::MatchTestWeapon: OwnFrame([&] {
                 const rm::WeaponInstance* gun = TestElementGun();
@@ -9785,6 +9801,7 @@ private:
                     // Its map's picture (2026-11-29, the user: "the icons for all maps I meant when selecting new stage"):
                     // the game's, or the one the mod took from the player's game (map_picture.h); none yet, the row as before.
                     item.stage = o.map_key;
+                    if (!o.look.empty()) item.detail = runmapview::LookDetail(item.detail, Upper(Plain(o.look)));
                     if (o.title != "?" && !o.boss && run.MapIsNew(o.map_key)) item.detail = runmapview::NewDetail(item.detail);
                     if (o.title == "?") {  // a "?" stop (rm/stops.h): nothing of what waits there
                         item.stage = -1;
@@ -11030,6 +11047,11 @@ private:
                     d.outcome = Outcome::Back;
                     break;
                 }
+                if (index == 3) {
+                    NextMapLook();
+                    d.outcome = Outcome::Refresh;
+                    break;
+                }
                 if (index > 0 && TestElementGun() == nullptr) {
                     d.outcome = Outcome::Denied;
                     break;
@@ -11544,6 +11566,7 @@ void LogRunMap() {
             const rm::RunMapNode& node = layers[l][n];
             line += (n > 0 ? " | " : "") + std::to_string(node.map_key) + " " + node.route_id;
             for (const std::string& guest : node.guests) line += " +" + guest;
+            if (!node.look.empty()) line += " (" + node.look + ")";
             if (!node.next.empty()) {
                 line += " ->";
                 for (const int next : node.next) line += " " + std::to_string(next);
@@ -26096,6 +26119,7 @@ netprobe::ArenaElites HostElites() {
 
 #include "signal_flare_drive.inc"
 #include "yard_edge_drive.inc"
+#include "map_look_drive.inc"
 
 // Each tick: the hits' queued perks, the launchers' wider blasts, the pistols' headshots, the rod's stuns.
 void DriveLevelHits(double now) {
@@ -34390,6 +34414,10 @@ void PollDevCommand(double now) {
         seatTurn.emplace(seat);
         RM_LOGW("dev: as seat %d: %s", seat, command.c_str());
     }
+    if (command.rfind("look ", 0) == 0) {  // before the chain: the 32-bit compiler allows it no more links
+        DevMapLook(command.substr(5));
+        return;
+    }
     if (command == "netprobe ping") {
         netprobe::SendPing();
     } else if (command == "force_complete" && run.phase() == rm::Phase::ArenaActive) {
@@ -35763,6 +35791,7 @@ void DriveMapPictures(double now) {
     m.askedThisSession = asked.count(m.stage) > 0;
     m.quietFor = now - quietSince;
     m.split = run.SeatCount() > 1 || engine::ReadCameraViews().size() > 1;  // never both halves and their rings
+    m.changed = MapLookOn();
     if (!map_picture::ShouldTake(m)) return;
     asked.insert(m.stage);
     map_capture::Request(m.stage);
@@ -36463,6 +36492,7 @@ private:
         { ProfileScope p("tick:DriveSupplyCrates"); DriveSupplyCrates(now); }
         { ProfileScope p("tick:DriveSignalFlare"); DriveSignalFlare(now); }
         { ProfileScope p("tick:DriveYardEdge"); DriveYardEdge(now); }
+        { ProfileScope p("tick:DriveMapLook"); DriveMapLook(now); }
         { ProfileScope p("tick:SettleStartingGunSwaps"); SettleStartingGunSwaps(now); }
         { ProfileScope p("tick:OpenChests"); OpenChests(now); }
         // M10: player 1's pad is the mod's primary one; each player's own turn below.

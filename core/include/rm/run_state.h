@@ -707,6 +707,7 @@ struct OfferView {
     int tier = 0;       // routes: difficulty tier
     bool boss = false;  // routes: a boss arena (titled with the boss)
     int map_key = -1;   // routes: the arena's map (its stage number), -1 unknown
+    std::string look;   // routes: its look's name ("Night"), empty: the map as it is
     bool restricted = false;  // shop weapon the skin's build cannot use (not for sale)
     std::int64_t game_item = -1;  // resolved catalog item for an equipment offer
     int quantity = 0;
@@ -737,6 +738,7 @@ struct RunMapNodeView {
     std::string guests_from;          // their home maps: "Ship Deck and Village"
     bool stop = false;                // a "?" stop (rm/stops.h): the map shows "?"
     std::string cult_name;            // Los Iluminados' arena (RunMapNode::bingo "cult"): their name; empty otherwise
+    std::string look;                 // its look's name ("Night", EconomyConfig::MapLooks); empty: the map as it is
 };
 
 /// Plain data for UI rendering; never references internal state.

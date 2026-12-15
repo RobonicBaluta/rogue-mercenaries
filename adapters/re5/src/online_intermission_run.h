@@ -284,6 +284,9 @@ inline std::optional<View> RunView(online_run::HostSession& session, int seat, d
                     st.run_map.layers[layer][static_cast<std::size_t>(choices[i].node)].stop)
                     view.rows[view.count - 1].catalogId = kStopRouteId;
             }
+            // A map at night or in fog (rm/map_looks.h): its tag on both machines' maps.
+            if (!offer.look.empty() && view.rows[view.count - 1].catalogId.empty())
+                view.rows[view.count - 1].catalogId = std::string(kLookRoutePrefix) + MenuText(offer.look, kLookNameLimit + 1);
             playable |= enabled;
         }
         if (!view.count) return std::nullopt;

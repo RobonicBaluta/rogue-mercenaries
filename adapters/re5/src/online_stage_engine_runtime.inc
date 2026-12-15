@@ -617,6 +617,7 @@ void TickOnlineMapRematch(double now) {
         }
         const auto budget = static_cast<std::uint32_t>(session->remaining());
         next = {transfer.epoch + 1, 1, budget, budget, netprobe::ArenaPhase::Preparing, destination};
+        next.look = session->ArenaLook();
         if (!netprobe::PublishArenaSnapshot(next)) { StopOnlineStage("Could not announce the new arena."); return; }
     } else {
         if (!a.hasSnapshot || a.snapshotStale) return;
@@ -990,7 +991,7 @@ void DriveOnlineStage(double now) {
             const std::string role = wave.isHost ? "P1" : "P2";
             const std::string objective = online_maps::Name(exchange.snapshot.stage);
             g_onlineStageUiHost.ViewModel().SetArenaContext(g->content, character ? role + "  " + character->name : role,
-                                                          wave.arenaNumber, objective, exchange.snapshot.stage);
+                                                          wave.arenaNumber, objective, exchange.snapshot.stage, MapLookFought());
             g_onlineStageUiHost.ViewModel().SetUpgradeLines(OnlineUpgradeSections);  // an upgrade's lines, now -> after
             g_onlineStageUiHost.ViewModel().SetNewMaps([](int key) { return g && g->run && g->run->MapIsNew(key); });  // the vote's NEW tags
             g_onlineStageUiHost.ViewModel().SetHealth(LocalHealthShare);  // this PC's health in the shop (the QoL Ideas workshop)
@@ -1082,7 +1083,8 @@ void DriveOnlineStage(double now) {
                     return;
                 }
                 const auto budget = static_cast<std::uint32_t>(session->remaining());
-                const netprobe::ArenaSnapshot next{startup.epoch + 1, 1, budget, budget, netprobe::ArenaPhase::Preparing, startup.stage};
+                netprobe::ArenaSnapshot next{startup.epoch + 1, 1, budget, budget, netprobe::ArenaPhase::Preparing, startup.stage};
+                next.look = session->ArenaLook();
                 if (!netprobe::PublishNextArena(next)) {
                     StopOnlineStage("The next arena could not be announced to the other player.");
                     return;

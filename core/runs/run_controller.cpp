@@ -6,6 +6,7 @@
 #include <stdexcept>
 #include <utility>
 
+#include "rm/map_looks.h"
 #include "rm/missions.h"
 #include "rm/rosters.h"
 #include "rm/run_resume.h"
@@ -828,6 +829,8 @@ void RunController::ExtendEndless() {
     PlanNewEnemiesAfter(run_.seed);
     if (!run_.style) MarkStops(*content_, Stops(), run_.seed, run_.run_map, static_cast<std::size_t>(from), StopsUntil(), FreshMaps());
     PlanBingo(run_.seed);
+    Rng looks = Rng::Derive(run_.seed, streams::kLook);
+    PlanLooks(*content_, looks, run_.run_map, static_cast<std::size_t>(from));
     Event e = MakeEvent(EventType::PerkTriggered);
     e.Add("source", "ladder").Add("trigger", "endless_grown").Add("arenas", to);
     Emit(std::move(e));
@@ -1666,6 +1669,9 @@ Status RunController::StartRunWith(std::string_view op, std::string_view charact
     // What's Next workshop, q-stops "next"), from its own pool and never on its last layer.
     if (!style) MarkStops(*content_, Stops(), seed, run_.run_map, 1, StopsUntil(), daily == nullptr ? FreshMaps() : std::set<int>{});
     PlanBingo(seed);  // Project Bingo's enemies, around all of it
+    // Night and fog (the New Maps and Arenas workshop): solo, together, daily and style alike.
+    Rng looks = Rng::Derive(seed, streams::kLook);
+    PlanLooks(*content_, looks, run_.run_map);
     last_summary_.reset();
     ++profile_.next_run_number;
     ++profile_.stats.runs_started;
@@ -2521,6 +2527,7 @@ Status RunController::BeginArena(double now) {
     // its prize kept, but no swarm's kill pay for the map's plain enemies.
     if (swarm && !swarmSet) run_.arenas.back().stop.kill_naira_mult = 1.0;
 
+    const auto* look = map_stage_ == PlannedMapKey() ? PlannedLook() : nullptr;  // another map (a dev's pick) as it is
     Event e = MakeEvent(EventType::ArenaStarted);
     e.Add("route", route->id).Add("tier", route->difficulty_tier).Add("budget", run_.arenas.back().budget)
         .Add("threat", director_ ? director_->threat_level() : 0).Add("threat_held_to", director_ ? director_->pick_level() : 0)
@@ -2528,6 +2535,7 @@ Status RunController::BeginArena(double now) {
         .Add("champion", champion_ != nullptr)
         .Add("guests", guests)
         .Add("break_in", breakIn)
+        .Add("look", look != nullptr ? look->id : std::string())
         .Add("par_time_seconds", route->modifiers.par_time_seconds)
         .Add("incoming_mult", route->modifiers.incoming_damage_mult)
         .Add("outgoing_mult", route->modifiers.outgoing_damage_mult).Add("now", now);
@@ -5306,6 +5314,11 @@ const RunMapNode* RunController::NodeNow() const {
     if (!run_.active || run_.map_layer < 0 || static_cast<std::size_t>(run_.map_layer) >= layers.size()) return nullptr;
     const auto& layer = layers[static_cast<std::size_t>(run_.map_layer)];
     return run_.map_node >= 0 && static_cast<std::size_t>(run_.map_node) < layer.size() ? &layer[static_cast<std::size_t>(run_.map_node)] : nullptr;
+}
+
+const EconomyConfig::MapLooks::Look* RunController::PlannedLook() const {
+    const RunMapNode* node = NodeNow();
+    return node != nullptr ? LookOf(*content_, *node) : nullptr;
 }
 
 std::vector<int> RunController::PlannedPlagas() const {

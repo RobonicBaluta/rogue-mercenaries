@@ -82,6 +82,13 @@ constexpr std::uint8_t kStopWon = 2;    // the choice's chance came up
 constexpr std::uint8_t kStopAmmoAll = 1, kStopAmmoInHand = 2;
 // A route row's catalog id when its node is a "?" stop (both machines' maps show it).
 constexpr const char* kStopRouteId = "stop";
+// A route row's catalog id when its map is fought in a look (night, fog: rm/map_looks.h): this, then the look's name, which
+// both machines' maps show as a tag.
+constexpr std::string_view kLookRoutePrefix = "look:";
+constexpr std::size_t kLookNameLimit = 12;
+inline std::string_view LookOfRoute(std::string_view catalogId) {
+    return catalogId.substr(0, kLookRoutePrefix.size()) == kLookRoutePrefix ? catalogId.substr(kLookRoutePrefix.size()) : std::string_view();
+}
 // A shop's upgrade row's catalog id when it is the character skill's (2026-12-10): no gun, its own help line.
 constexpr const char* kSkillUpgradeId = "skill";
 struct StopBlock {

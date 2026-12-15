@@ -461,6 +461,35 @@ std::vector<std::string> SupplyPerksFor(const rm::Content& content, const std::s
 
 }  // namespace
 
+// Night and fog (rm/map_looks.h): the Preparing heartbeats name the arena's look from the moment its run is made, so both PCs
+// dress the stage behind their loading cards.
+TEST_CASE("the host knows the arena's look while it is still being prepared", "[online][map_looks]") {
+    auto sources = rm::ReadContentSources(rm::test::ConfigDir());
+    auto economy = nlohmann::json::parse(sources.economy);
+    economy["map_looks"]["chance"] = 1.0;  // the first arena's map (0) takes both
+    sources.economy = economy.dump();
+    const auto content = rm::test::Load(sources);
+    TwoMachines start(content, Sel("chris", "chris_bsaa"), Sel("sheva", "sheva_bsaa"));
+    std::string why;
+    const auto guns = start.StartingGuns(why);
+    INFO("the run: " << why);
+    REQUIRE(guns);
+    NativeGrid(start.host.game, *content, (*guns)[0]);
+    NativeGrid(start.guest.game, *content, (*guns)[1]);
+    int early = 0;
+    start.betweenTicks = [&](TwoMachines& m) {
+        if (m.hostBridge->Session() == nullptr && m.hostBridge->PreparedLook() != 0) ++early;
+        CHECK(m.guestBridge->PreparedLook() == 0);  // the guest's comes with the heartbeat
+    };
+    const bool started = start.Run();
+    INFO(start.Why());
+    REQUIRE(started);
+    CHECK(early > 0);
+    REQUIRE(start.hostBridge->Session() != nullptr);
+    CHECK(start.hostBridge->Session()->ArenaLook() != 0);
+    CHECK(start.hostBridge->PreparedLook() == start.hostBridge->Session()->ArenaLook());
+}
+
 TEST_CASE("every character, skin and supply perk starts online through the same plan, apply and check", "[online][online_start_repair]") {
     const auto loaded = rm::Content::LoadFromDirectory(rm::test::ConfigDir());
     REQUIRE(loaded.ok());

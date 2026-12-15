@@ -28,6 +28,7 @@
 #include "online_chest_codec.h"
 #include "online_inventory_codec.h"
 #include "online_stop_vote.h"
+#include "scene_look_math.h"
 
 namespace rmre5::online_run {
 
@@ -255,6 +256,7 @@ public:
         run_ = std::move(candidate);
         initialStage_ = stage;
         arenaStartedAt_ = now;
+        TakeLook();
         return rm::Status::Success();
     }
 
@@ -353,6 +355,7 @@ public:
         }
         initialStage_ = stage;
         arenaStartedAt_ = now;
+        TakeLook();
         return rm::Status::Success();
     }
 
@@ -992,6 +995,7 @@ public:
         stopVote_.Close();
         lastStop_.reset();
         finishedArena_ = 0;
+        TakeLook();
         stopRouteVotes_ = {-1, -1};
         arenaStartedAt_ = now;
         startupCompensated_ = false;
@@ -1026,6 +1030,9 @@ public:
     };
     const online_stops::StopVote& StopVoteState() const { return stopVote_; }
     const std::optional<StopRecord>& LastStop() const { return lastStop_; }
+    // The look of the arena begun last for the heartbeat (netprobe::ArenaSnapshot::look), kept until the next one begins:
+    // after the route vote the run's plan is already the next arena's.
+    std::uint8_t ArenaLook() const { return arenaLook_; }
     // The result of the arena this session finished last (FinishArena: its clear or its cut), as the run holds it; null
     // before FinishArena and from the next arena's start. Not the run's last result: a "?" stop settled after the arena
     // takes the next arena number and a result of its own (core ChooseStop), and the clear's heartbeats must keep sending
@@ -1521,6 +1528,8 @@ private:
     bool cut_ = false;  // CutArena: the next FinishArena is END THIS ARENA's
     int finishedArena_ = 0;  // FinishedArenaResult: the run's number of the arena FinishArena ended (0: none since it began)
     int initialStage_ = -1;
+    std::uint8_t arenaLook_ = 0;  // ArenaLook
+    void TakeLook() { arenaLook_ = scenelook::CodeOf(run_->content().economy().map_looks, run_->PlannedLook()); }
     bool startupCompensated_ = false;
     bool directorTicked_ = false;
 };
