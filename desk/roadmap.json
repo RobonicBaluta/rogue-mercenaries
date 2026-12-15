@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-15T13:06:14+01:00",
+ "updated": "2026-12-15T13:25:07+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -12554,7 +12554,7 @@
    "suggestions": [
     "1582148588601868498"
    ],
-   "updated": "2026-12-15T13:01:07+01:00",
+   "updated": "2026-12-15T13:13:34+01:00",
    "history": [
     {
      "at": "2026-12-15T10:46:46+01:00",
@@ -12621,9 +12621,15 @@
      "by": "claude",
      "stage": "building",
      "text": "It all compiles and the tests pass; a fresh reader found four bugs (an arena whose files don't fit lost its own enemies; on high Ascension only one Sister came), fixed now and being tested"
+    },
+    {
+     "at": "2026-12-15T13:13:34+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "All the rules are tested, including with each one broken on purpose. Now putting the work on top of today's hourglasses change, then the full test run and the gate."
     }
    ],
-   "progress": "It all compiles and the tests pass; a fresh reader found four bugs (an arena whose files don't fit lost its own enemies; on high Ascension only one Sister came), fixed now and being tested",
+   "progress": "All the rules are tested, including with each one broken on purpose. Now putting the work on top of today's hourglasses change, then the full test run and the gate.",
    "workshop": {
     "url": "https://claude.ai/artifact/CfdmXFwtSDQ98E2hLhh3Xd",
     "title": "Project Bingo workshop"
@@ -12650,7 +12656,7 @@
    "area": "maps",
    "priority": "next",
    "rank": 67,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-15T10:48:09+01:00",
    "links": [
     "https://discord.com/channels/1573994989816381571/1579590635244224573",
@@ -12660,7 +12666,7 @@
     "1579590635244224573",
     "1582150824136802474"
    ],
-   "updated": "2026-12-15T12:49:58+01:00",
+   "updated": "2026-12-15T13:25:07+01:00",
    "history": [
     {
      "at": "2026-12-15T10:48:09+01:00",
@@ -12733,9 +12739,22 @@
      "by": "claude",
      "stage": "building",
      "text": "Loading check on this PC now: RE5 is opened here for the four yards, about 20 minutes. Please don't install or play here meanwhile"
+    },
+    {
+     "at": "2026-12-15T13:07:50+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Loading check done: all four yards load and fight, the edge count works. Fixed from it: enemy spots on ladders (one fell through the floor) and the count's card, which hid the enemies left. Landing it now, then it is installed"
+    },
+    {
+     "at": "2026-12-15T13:25:07+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Map pack 1 is in: Loading Yard, Burning Yard, The Gorge and Floodlight Yard, with a three-second count at each yard's edge, no map twice in a run, NEW tags, THE BUTCHER at home at the Floodlight Yard and a song per map. I loaded all four here first: they work. On both PCs (test DLL BB6CCF95).",
+     "commit": "98f6a11"
     }
    ],
-   "progress": "Loading check on this PC now: RE5 is opened here for the four yards, about 20 minutes. Please don't install or play here meanwhile",
+   "progress": "Map pack 1 is in: Loading Yard, Burning Yard, The Gorge and Floodlight Yard, with a three-second count at each yard's edge, no map twice in a run, NEW tags, THE BUTCHER at home at the Floodlight Yard and a song per map. I loaded all four here first: they work. On both PCs (test DLL BB6CCF95).",
    "workshop": {
     "url": "https://claude.ai/artifact/RcnVdm2V4EWnLNV52kntPn",
     "title": "New Maps and Arenas"
@@ -12756,6 +12775,51 @@
     "q8 A: a pack a version, Desperate Escape first, the repeat rule with it",
     "q9 A: I load each stage on this PC when you say it's free, then you walk the ones that work and fix spots with F8",
     "Do now: NEW tag on maps not fought on, new maps come up first, champions at home, a map can have its own song, thank MrPatriot and Mew, night and fog versions of today's maps. Later: a MAPS page, a vote on the next pack"
+   ],
+   "checks": [
+    {
+     "text": "START RUN (4 arenas, solo): it begins on one of the four new yards until you have fought on each. Each one loads, the enemies come at you, the chests are there and the arena ends",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Walk out of a yard: LEAVING THE YARD, BACK IN 3, 2, 1 with a red bar, under the enemies left. Turn round: it goes. Stay out: you stand where you last were inside",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "The run map: a gold NEW on the new yards, no map twice, and it is gone from a yard once you have won there. Start another run: the last run's maps don't come back first",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Floodlight Yard on a fork: THE BUTCHER waits there more often than on other maps",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Look for enemies stuck, falling or wandering out of a yard, above all in the Burning Yard and the Floodlight Yard (I moved spots there). On DESKTOP-EJB6M8P, F8 fixes a spot",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Split screen on a yard: only the player who walks out gets the count, in their own half",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Online on a yard (both PCs on this build): both load it, each sees only their own count, and the put-back shows right on the other PC",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Desk > ALBUMS: + Map on a song sets it for one map (it reaches the game with the next install)",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "98f6a11"
    ]
   },
   {
