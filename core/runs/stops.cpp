@@ -19,7 +19,7 @@ bool BossNode(const Content& content, const RunMapNode& node) {
 }  // namespace
 
 void MarkStops(const Content& content, const StopsConfig& config, std::uint64_t seed, RunMap& map, std::size_t from,
-               std::size_t until) {
+               std::size_t until, const std::set<int>& keep) {
     if (!config.enabled || config.stops.empty() || config.layer_chance <= 0.0) return;
     auto& layers = map.layers;
     // A stop's own fight never has a planned break-in (the planning runs again as an endless map grows).
@@ -45,7 +45,7 @@ void MarkStops(const Content& content, const StopsConfig& config, std::uint64_t 
         if (rng.NextDouble() >= config.layer_chance) continue;
         std::vector<std::size_t> open;
         for (std::size_t n = 0; n < layer.size(); ++n) {
-            if (!layer[n].champion) open.push_back(n);
+            if (!layer[n].champion && keep.count(layer[n].map_key) == 0) open.push_back(n);
         }
         if (open.empty()) continue;
         RunMapNode& node = layer[open[rng.Index(open.size())]];

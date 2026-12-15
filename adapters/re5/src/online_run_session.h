@@ -70,6 +70,9 @@ struct GrantBatch {
 inline rm::Profile OnlineRunProfile(const rm::Profile& host) {
     rm::Profile run;
     run.stats.bosses_beaten = host.stats.bosses_beaten;
+    // The run map's line of arenas (rm::RunMapPlan; the New Maps workshop, 2026-12-15): the host's, as the starting arena is.
+    run.stats.maps_fought = host.stats.maps_fought;
+    run.stats.last_run_maps = host.stats.last_run_maps;
     run.ascension = host.ascension;  // the host's Ascension level and pick (the user's pick for co-op: "The host's")
     return run;
 }

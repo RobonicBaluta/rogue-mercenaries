@@ -37,6 +37,7 @@ os.environ["RM_MUSIC_ROOT"] = str(TMP)  # before bugdesk and music_places are im
 COMMITTED_MUSIC = subprocess.run(["git", "-C", str(REPO), "show", "46d1756:configs/music.json"], capture_output=True, check=True).stdout
 (TMP / "configs" / "music.json").write_bytes(COMMITTED_MUSIC)
 shutil.copyfile(REPO / "configs" / "characters.json", TMP / "configs" / "characters.json")
+shutil.copyfile(REPO / "configs" / "maps.json", TMP / "configs" / "maps.json")
 
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(REPO / "scripts"))
@@ -46,6 +47,7 @@ from mutagen.flac import FLAC, Picture  # noqa: E402
 from mutagen.id3 import APIC, ID3, TALB, TIT2, TPE1  # noqa: E402
 from PIL import Image  # noqa: E402
 
+import music_places  # noqa: E402, F401 - this checkout's own, before bugdesk takes the main one's (a worktree's test)
 import bugdesk  # noqa: E402
 
 FAILS: list[str] = []
@@ -199,6 +201,13 @@ try:
     t = track(v, "resident-evil-4", "the-merchants-theme")
     check(code == 200 and t.get("places") == ["character:wesker"] and t.get("title") == "The Merchant's Theme",
           f"dropped on a character, named by its file ({t.get('title')}, {t.get('places')})")
+    code, v = call("/api/albums/places", {"album": "resident-evil-4", "track": "the-merchants-theme", "places": ["map:merc_stage_7", "character:wesker"]})
+    t = track(v, "resident-evil-4", "the-merchants-theme")
+    check(code == 200 and t.get("places") == ["character:wesker", "map:merc_stage_7"], f"set to one map too ({t.get('places')})")
+    check(any(m["id"] == "merc_stage_7" and m["name"] == "Prison" for m in v.get("maps", [])), "the maps a song can be set to are listed")
+    code, v = call("/api/albums/places", {"album": "resident-evil-4", "track": "the-merchants-theme", "places": ["map:nowhere"]})
+    check(code != 200, "a map that is not there is refused")
+    code, v = call("/api/albums/places", {"album": "resident-evil-4", "track": "the-merchants-theme", "places": ["character:wesker"]})
     code, v = upload("resident-evil-4", pack)
     t = track(v, "resident-evil-4", "bitores-mendez-3")
     check(code == 200 and t.get("places") == ["boss"], f"a .zip: its boss/ song plays in the bosses ({t.get('places')})")

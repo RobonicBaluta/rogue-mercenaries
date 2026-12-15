@@ -34,6 +34,12 @@ struct ProfileStats {
     /// The kinds this profile has met (the New Enemies workshop, pq-new: "The first time you meet a kind, the box says NEW and
     /// how it fights in one line"): EconomyConfig::enemy_notes keys.
     StringSet met_enemies;
+    /// The maps this profile has fought on and won on (MapDef ids; the New Maps and Arenas workshop, 2026-12-15): a pack's map
+    /// is NEW until a win there, and first in a run map's line until it was fought on once.
+    StringSet maps_fought;
+    StringSet maps_won;
+    /// The maps of the last run (the one going on, once its first arena began): last in the next run's line.
+    std::vector<std::string> last_run_maps;
 };
 
 /// Snapshot of the run in progress, saved at StartRun and after each arena so earned credits

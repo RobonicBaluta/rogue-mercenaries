@@ -361,6 +361,7 @@ struct MapNode {
     int item = -1;          // a choice: the screen's item it is
     std::vector<int> next;  // the next layer's nodes it leads to
     bool stop = false;      // a "?" stop (rm/stops.h): the map shows "?"
+    bool fresh = false;     // a map pack's map this player has not won on yet (RunController::MapIsNew): its NEW tag
 };
 struct RunMap {
     std::vector<std::vector<MapNode>> layers;

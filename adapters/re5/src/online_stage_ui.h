@@ -32,6 +32,7 @@
 #include "online_intermission_codec.h"
 #include "online_maps.h"
 #include "online_shop_organizer.h"
+#include "run_map_view.h"
 #include "stage_clear.h"
 #include "online_reward_codec.h"
 
@@ -80,6 +81,11 @@ public:
         std::lock_guard lock(mutex_);
         health_ = std::move(health);
     }
+    using NewMaps = std::function<bool(int)>;
+    void SetNewMaps(NewMaps isNew) {
+        std::lock_guard lock(mutex_);
+        newMaps_ = std::move(isNew);
+    }
     // The online road so far: each arena's map and letter (kept between arenas; the vote's map).
     struct Played {
         int stage = -1;
@@ -90,7 +96,9 @@ public:
         return road_;
     }
     // The vote as the run's map (Route C online): the road so far, where the players are, the choices (each row its map).
-    static void AddRoadMap(nativemenu::Screen& screen, const online_intermission::View& view, const std::vector<Played>& road) {
+    // `isNew`: a map pack's map this PC's player has not won on yet (RunController::MapIsNew): its NEW tag, each player's own.
+    static void AddRoadMap(nativemenu::Screen& screen, const online_intermission::View& view, const std::vector<Played>& road,
+                           const std::function<bool(int)>& isNew = {}) {
         using State = nativemenu::MapNode::State;
         // A row's map by its name: a Duo stage's or (2026-12-06) a campaign area's.
         const auto stageOf = [](const std::string& title) { return online_maps::FromName(title); };
@@ -120,6 +128,8 @@ public:
             node.item = static_cast<int>(i);
             node.stop = view.rows[i].catalogId == online_intermission::kStopRouteId;  // a "?" stop on both machines' maps
             screen.items[i].stage = node.stage;
+            node.fresh = isNew && runmapview::TagsNew(node) && isNew(node.stage);
+            if (node.fresh) screen.items[i].detail = runmapview::NewDetail(screen.items[i].detail);
             choices.push_back(std::move(node));
         }
         if (choices.empty() || map.layers.empty()) return;
@@ -717,7 +727,7 @@ private:
             }
             if (screen.items.empty())
                 screen.items.push_back(Item{"WAITING", intermissionRefused_ ? "The host could not accept that choice." : view.status, true});
-            if (view.phase == online_intermission::Phase::Route) AddRoadMap(screen, view, road_);
+            if (view.phase == online_intermission::Phase::Route) AddRoadMap(screen, view, road_, newMaps_);
         }
         if (intermissionRefused_) screen.empty_help = "The host could not accept that choice. Please try again.";
         else if (!view.status.empty()) screen.empty_help = view.status;
@@ -809,6 +819,7 @@ private:
     std::shared_ptr<const rm::Content> content_;
     UpgradeLines upgradeLines_;
     Health health_;
+    NewMaps newMaps_;
     std::string owner_, objective_;
     std::optional<netprobe::ArenaClear> clear_;
     nativemenu::StageClear stageClear_;  // the stage's end, played on the results (id 0: none yet)

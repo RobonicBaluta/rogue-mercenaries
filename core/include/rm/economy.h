@@ -411,8 +411,22 @@ struct EconomyConfig {
         double route_chance = 0.0;
         int route_from_arena = 2;
         double route_reward_mult = 1.5;
-        /// The champion of a map; nullptr when its roster holds none of the classes (online: none of those with `online`).
+        /// That chance for a fork with a map that is a champion's home (MapDef::home_of), and the champion is his there: "THE
+        /// BUTCHER the Floodlight Yard. They can still turn up elsewhere" (the New Maps and Arenas workshop, 2026-12-15).
+        double home_chance = 0.0;
+        [[nodiscard]] double RouteChance(bool home) const { return home ? std::max(route_chance, home_chance) : route_chance; }
+        /// The champion at home on a map (MapDef::home_of); nullptr without one.
+        [[nodiscard]] const Class* Home(const MapDef& map, bool online_run = false) const {
+            if (map.home_of.empty()) return nullptr;
+            for (const Class& c : classes) {
+                if (c.unit_class == map.home_of && (c.online || !online_run)) return &c;
+            }
+            return nullptr;
+        }
+        /// The champion of a map: the one at home there, else the first its roster holds; nullptr when it holds none of the
+        /// classes (online: none of those with `online`).
         [[nodiscard]] const Class* For(const MapDef& map, bool online_run = false) const {
+            if (const Class* home = Home(map, online_run)) return home;
             for (const Class& c : classes) {
                 if (online_run && !c.online) continue;
                 for (const MapEnemy& e : map.roster) {

@@ -45,6 +45,7 @@ rm::music::Selection g_selection;
 std::filesystem::path g_musicDir;
 std::string g_configKey;  // changes with the three
 std::vector<std::string> g_characters;  // the run's players on this PC: their character songs join the arenas' turns
+std::string g_map;                      // the next arena's map (SetMap): a song set for it plays there
 std::string g_ownFolder;                // <game>\RogueMercenaries (Context::modDir): its files are never the game's music
 
 // The game's own menu tracks (the user's runs, 2026-11-22 to 12-04: bgm003 opens at the title menu, where the Rogue menu
@@ -506,8 +507,8 @@ void PlayIn(Slot& s, const std::string& pick) {
             g_copies[static_cast<std::size_t>(s.list)].size(), s.infos.size());
 }
 
-rm::music::PlacePools CurrentPools() {
-    return rm::music::PoolsForSelection(rm::music::EffectiveSelection(g_selection, g_catalog, g_owned), g_catalog, g_owned, g_characters);
+rm::music::PlacePools CurrentPools(const std::string& map = g_map) {
+    return rm::music::PoolsForSelection(rm::music::EffectiveSelection(g_selection, g_catalog, g_owned), g_catalog, g_owned, g_characters, map);
 }
 
 std::string Joined(const rm::music::Selection& on) {
@@ -549,6 +550,8 @@ void SetCharacters(const std::vector<std::string>& characters) {
     for (const std::string& id : g_characters) who += (who.empty() ? "" : ", ") + id;
     RM_LOGI("music: the players' characters for their songs: %s", who.empty() ? "none" : who.c_str());
 }
+
+void SetMap(const std::string& map) { g_map = map; }
 
 std::filesystem::path TrackFile(const std::filesystem::path& musicDir, const rm::music::Album& album, const rm::music::AlbumTrack& track) {
     return musicDir / rm::PathFromText(album.id) / rm::PathFromText(track.file);
@@ -661,7 +664,7 @@ void NextArena(double now, const std::string& bossTrack) {
         return;
     }
     const rm::music::StreamEntry& themeEntry = Own(themeSlot);
-    const rm::music::PlacePools pools = CurrentPools();
+    rm::music::PlacePools pools = CurrentPools();
     // Each tile on is a group of tracks that can play in the theme's place: the theme, the battle themes, an album's songs
     // whose files are there (the user's Music Menu answers, 2026-12-08: "Albums take turns", "a bit more random").
     std::vector<std::string> battle;
@@ -702,6 +705,10 @@ void NextArena(double now, const std::string& bossTrack) {
         return out;
     };
     std::vector<rm::music::SongGroup> arena = groupsOf(pools.arena, false);
+    if (arena.empty() && !g_map.empty()) {  // a song set for this map whose file is not here: the turns, as on any other
+        pools = CurrentPools({});
+        arena = groupsOf(pools.arena, false);
+    }
     if (arena.empty()) arena.push_back({rm::music::kThemeTile, {g_theme}});  // an album whose files are missing: the theme
     std::string pick;
     std::vector<rm::music::SongGroup> boss;

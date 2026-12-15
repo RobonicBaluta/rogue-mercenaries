@@ -1,0 +1,573 @@
+// The New Maps and Arenas workshop (2026-12-15), map pack 1, Desperate Escape: four yards of two long campaign areas as
+// arenas of their own, the line a run's arenas are drawn from ("repeat": no map twice until every other has come, the last
+// run's at the back of the line, p-first: a new one at the front until it has been fought on), the NEW tag (p-new), a
+// champion's home (p-home), a song of a map's own (p-theme) and the yard's edge ("edge").
+#include <algorithm>
+#include <functional>
+#include <map>
+#include <set>
+#include <string>
+
+#include <catch_amalgamated.hpp>
+
+#include "../adapters/re5/src/host_early_gate.h"
+#include "../adapters/re5/src/intermission_screens.h"
+#include "../adapters/re5/src/online_arena_pool.h"
+#include "../adapters/re5/src/online_maps.h"
+#include "../adapters/re5/src/online_run_session.h"
+#include "../adapters/re5/src/online_stage_ui.h"
+#include "../adapters/re5/src/run_map_view.h"
+#include "rm/albums.h"
+#include "rm/routes.h"
+#include "rm/stops.h"
+#include "rm/yard_watch.h"
+#include "test_support.h"
+
+using namespace rm;
+using nlohmann::json;
+namespace om = rmre5::online_maps;
+
+namespace {
+
+std::shared_ptr<const Content> Shipped() {
+    const ContentLoadResult loaded = Content::LoadFromDirectory(test::ConfigDir());
+    for (const std::string& e : loaded.errors) UNSCOPED_INFO(e);
+    REQUIRE(loaded.ok());
+    return loaded.content;
+}
+
+// `count` small maps, every one fit for every node; those from `new_from` on come from pack 1.
+ContentSources ManyMaps(int count, int new_from = 1000) {
+    ContentSources src = test::FixtureSources();
+    json maps = {{"schema_version", 1}, {"maps", json::array()}};
+    for (int i = 0; i < count; ++i) {
+        json m = {{"id", "m" + std::to_string(i)}, {"name", "Map " + std::to_string(i)}, {"stage", 100 + i},
+                  {"points", {{0, 0, 0}}}, {"roster", {{{"class", "uEm10"}}}}};
+        if (i >= new_from) m["pack"] = 1;
+        maps["maps"].push_back(std::move(m));
+    }
+    src.maps = maps.dump();
+    return src;
+}
+
+std::vector<int> Pool(const Content& c) {
+    std::vector<int> out;
+    for (const MapDef& m : c.maps()) {
+        if (m.rotation && !m.boss) out.push_back(m.stage);
+    }
+    return out;
+}
+
+std::map<int, int> Uses(const RunMap& map) {
+    std::map<int, int> out;
+    for (const auto& layer : map.layers) {
+        for (const RunMapNode& n : layer) ++out[n.map_key];
+    }
+    return out;
+}
+
+// The content with maps.json changed.
+std::vector<std::string> ErrorsWith(const std::function<void(json& yard)>& edit) {
+    ContentSources src = ReadContentSources(test::ConfigDir());
+    json maps = json::parse(src.maps);
+    for (json& m : maps["maps"]) {
+        if (m["id"] == "de_floodlight_yard") edit(m);
+    }
+    src.maps = maps.dump();
+    return Content::LoadFromStrings(src).errors;
+}
+
+bool Mentions(const std::vector<std::string>& errors, const std::string& text) {
+    return std::any_of(errors.begin(), errors.end(), [&](const std::string& e) { return e.find(text) != std::string::npos; });
+}
+
+struct Yard {
+    int key;
+    const char* id;
+    int loads;
+};
+constexpr Yard kYards[] = {{712, "de_loading_yard", 702}, {713, "de_burning_yard", 702}, {714, "de_gorge", 703}, {715, "de_floodlight_yard", 703}};
+
+}  // namespace
+
+TEST_CASE("map pack 1: each yard is a map of its own on the stage it loads, everything inside its bounds", "[map_packs]") {
+    const auto content = Shipped();
+    const json pictures = json::parse(test::ReadText(test::ConfigDir() / "map_pictures.json"));
+    for (const Yard& yard : kYards) {
+        INFO(yard.id);
+        const MapDef* m = content->FindMapByStage(yard.key);
+        REQUIRE(m != nullptr);
+        CHECK(content->FindMap(yard.id) == m);
+        CHECK(m->LoadedStage() == yard.loads);
+        CHECK(m->pack == 1);
+        CHECK(m->rotation);
+        CHECK_FALSE(m->boss);
+        REQUIRE(m->area);
+        REQUIRE(m->start);
+        REQUIRE(m->start2);
+        CHECK(m->area->Holds((*m->start)[0], (*m->start)[1], (*m->start)[2], YardWatch::kMargin));
+        CHECK(m->area->Holds((*m->start2)[0], (*m->start2)[1], (*m->start2)[2], YardWatch::kMargin));
+        CHECK(m->points.size() >= 12);
+        CHECK(m->chests.size() >= 4);
+        for (const auto& p : m->points) CHECK(m->area->Holds(p[0], p[1], p[2]));
+        CHECK(m->max_alive <= static_cast<int>(m->points.size()));
+        CHECK(pictures.dump().find("\"" + std::to_string(yard.key) + "\"") != std::string::npos);
+    }
+    // Every other map is its own stage, as before, and none carries the tag.
+    for (const MapDef& m : content->maps()) {
+        if (std::any_of(std::begin(kYards), std::end(kYards), [&](const Yard& y) { return y.key == m.stage; })) continue;
+        INFO(m.id);
+        CHECK(m.LoadedStage() == m.stage);
+        CHECK(m.pack == 0);
+        CHECK_FALSE(m.area);
+    }
+}
+
+TEST_CASE("the content refuses a yard that can not work", "[map_packs][content]") {
+    CHECK(ErrorsWith([](json&) {}).empty());
+    CHECK(Mentions(ErrorsWith([](json& y) { y["loads"] = 603; }), "same chapter"));
+    CHECK(Mentions(ErrorsWith([](json& y) { y["loads"] = 715; }), "same chapter"));
+    CHECK(Mentions(ErrorsWith([](json& y) { y["stage"] = 735; }), "under its number 30"));
+    CHECK(Mentions(ErrorsWith([](json& y) { y["special_points"] = {{99999, 300, -4000}}; }), "must be inside it"));
+    CHECK(Mentions(ErrorsWith([](json& y) { y["area"] = {0, 0, 0, -1, 1, 1}; }), "'area' must be"));
+    CHECK(Mentions(ErrorsWith([](json& y) { y["points"][0] = {99999, 300, -4000}; }), "must be inside it"));
+    CHECK(Mentions(ErrorsWith([](json& y) { y["start"] = {99999, 300, -4000}; }), "needs its start inside it"));
+    CHECK(Mentions(ErrorsWith([](json& y) { y["home_of"] = "uEm99"; }), "must be a class of its roster"));
+    CHECK(Mentions(ErrorsWith([](json& y) { y["home_of"] = "uEm10"; }), "champions.classes does not list"));
+}
+
+TEST_CASE("no map comes twice on a run's map until every other has come", "[map_packs][routes]") {
+    const auto content = test::Load(ManyMaps(30));
+    const std::vector<int> pool = Pool(*content);
+    RunMapPlan plan;
+    plan.layers = 8;
+    for (std::uint64_t seed = 0; seed < 200; ++seed) {
+        Rng rng = Rng::Derive(seed, streams::kRoute);
+        const RunMap map = GenerateRunMap(*content, rng, pool, 100, plan);
+        std::size_t nodes = 0;
+        for (const auto& layer : map.layers) nodes += layer.size();
+        REQUIRE(nodes <= pool.size());
+        for (const auto& [key, times] : Uses(map)) {
+            INFO("seed " << seed << " map " << key);
+            CHECK(times == 1);  // the first arena too
+        }
+    }
+    // Fewer maps than nodes: round after round, never one a third time before the rest have come twice (a node may have to
+    // take one early, when every other would stand beside it or before it).
+    const auto few = test::Load(ManyMaps(9));
+    for (std::uint64_t seed = 0; seed < 200; ++seed) {
+        Rng rng = Rng::Derive(seed, streams::kRoute);
+        const RunMap map = GenerateRunMap(*few, rng, Pool(*few), 100, plan);
+        const auto uses = Uses(map);
+        CHECK(uses.size() == 9);
+        for (const auto& [key, times] : uses) {
+            INFO("seed " << seed << " map " << key);
+            CHECK(times <= 4);
+        }
+    }
+}
+
+TEST_CASE("the maps never fought on come first, one a layer, and a run can pass by each; the last run's come last", "[map_packs][routes]") {
+    const auto content = test::Load(ManyMaps(40));
+    const std::vector<int> pool = Pool(*content);
+    RunMapPlan plan;
+    plan.layers = 8;
+    plan.fresh = {130, 131, 132, 133};
+    plan.last = {101, 102, 103, 104, 105, 106, 107, 108};
+    std::set<std::vector<int>> orders;
+    for (std::uint64_t seed = 0; seed < 200; ++seed) {
+        INFO("seed " << seed);
+        Rng rng = Rng::Derive(seed, streams::kRoute);
+        const RunMap map = GenerateRunMap(*content, rng, pool, 100, plan);
+        const auto uses = Uses(map);
+        for (const int key : plan.fresh) CHECK(uses.count(key) == 1);
+        for (const int key : plan.last) CHECK(uses.count(key) == 0);  // 40 maps leave room to keep them all out
+        // Arenas 2 to 5 each offer one of them, each reached from the one before.
+        std::vector<int> order;
+        int at = 0;
+        for (std::size_t l = 1; l < map.layers.size(); ++l) {
+            int here = 0, node = -1;
+            for (std::size_t n = 0; n < map.layers[l].size(); ++n) {
+                if (plan.fresh.count(map.layers[l][n].map_key) == 0) continue;
+                ++here;
+                node = static_cast<int>(n);
+                order.push_back(map.layers[l][n].map_key);
+            }
+            CHECK(here == (l <= plan.fresh.size() ? 1 : 0));
+            if (here == 1) {
+                const auto& next = map.layers[l - 1][static_cast<std::size_t>(at)].next;
+                CHECK(std::find(next.begin(), next.end(), node) != next.end());
+                at = node;
+            }
+        }
+        orders.insert(order);
+    }
+    CHECK(orders.size() > 1);  // in a random order
+    // The first arena, when nothing else named it.
+    Rng rng = Rng::Derive(9, streams::kRoute);
+    CHECK(plan.fresh.count(GenerateRunMap(*content, rng, pool, -1, plan).layers[0][0].map_key) == 1);
+    // A pool of the last run's maps alone still fills the map.
+    RunMapPlan only;
+    only.layers = 4;
+    only.last = {101, 102, 103, 104};
+    const RunMap same = GenerateRunMap(*content, rng, {101, 102, 103, 104}, -1, only);
+    for (const auto& layer : same.layers) {
+        for (const RunMapNode& n : layer) CHECK(only.last.count(n.map_key) == 1);
+    }
+}
+
+TEST_CASE("a \"?\" stop never hides a new map", "[map_packs][stops]") {
+    const auto content = Shipped();
+    REQUIRE(content->stops().enabled);
+    std::set<int> fresh;
+    for (const Yard& yard : kYards) fresh.insert(yard.key);
+    const std::vector<int> pool = Pool(*content);
+    int stops = 0;
+    for (std::uint64_t seed = 1; seed <= 200; ++seed) {
+        test::Harness h(content);
+        h.rc.SetArenaPool(pool, pool[seed % pool.size()]);
+        REQUIRE(h.rc.StartRun("chris", seed).ok());
+        for (const auto& layer : h.rc.state().run_map.layers) {
+            for (const RunMapNode& n : layer) {
+                if (!n.stop) continue;
+                ++stops;
+                CHECK(fresh.count(n.map_key) == 0);
+            }
+        }
+    }
+    CHECK(stops > 50);  // still about as many
+}
+
+TEST_CASE("the shipped maps: a run's map repeats none, and the new ones are on the first run's", "[map_packs][routes]") {
+    const auto content = Shipped();
+    const std::vector<int> pool = Pool(*content);
+    for (const auto& length : content->economy().ladder.lengths) {
+        for (std::uint64_t seed = 1; seed <= 100; ++seed) {
+            Profile p;
+            for (const auto& l : content->economy().ladder.lengths) {
+                p.stats.bosses_beaten.insert(l.id + ":easy");
+                p.stats.bosses_beaten.insert(l.id + ":hard");
+            }
+            test::Harness h(content, p);
+            h.rc.SetArenaPool(pool, -1);
+            REQUIRE(h.rc.StartRun("chris", seed, "", length.id).ok());
+            const auto uses = Uses(h.rc.state().run_map);
+            int twice = 0;
+            for (const auto& [key, times] : uses) {
+                const MapDef* m = content->FindMapByStage(key);
+                REQUIRE(m != nullptr);
+                if (!m->boss && times > 1) ++twice;
+            }
+            CHECK(twice == 0);
+            int news = 0;
+            for (const Yard& yard : kYards) news += uses.count(yard.key) != 0 ? 1 : 0;
+            CHECK(news == std::min(4, length.arenas - 1));
+        }
+    }
+}
+
+TEST_CASE("an endless run's new arenas are the ones its map has not had", "[map_packs][routes][endless]") {
+    const auto content = test::Load(ManyMaps(30));
+    const std::vector<int> pool = Pool(*content);
+    for (std::uint64_t seed = 0; seed < 60; ++seed) {
+        INFO("seed " << seed);
+        Rng first = Rng::Derive(seed, "a"), again = Rng::Derive(seed, "b");
+        RunMapPlan plan;
+        plan.layers = 4;
+        RunMap map = GenerateRunMap(*content, first, pool, 100, plan);
+        const auto soFar = Uses(map);
+        plan.layers = 8;
+        plan.kept = &map.layers;
+        const RunMap grown = GenerateRunMap(*content, again, pool, 100, plan);
+        REQUIRE(grown.layers.size() == 8);
+        for (std::size_t l = 1; l < 4; ++l) {
+            for (std::size_t n = 0; n < grown.layers[l].size(); ++n) CHECK(grown.layers[l][n].map_key == map.layers[l][n].map_key);
+        }
+        for (std::size_t l = 4; l < 8; ++l) {
+            for (const RunMapNode& n : grown.layers[l]) CHECK(soFar.count(n.map_key) == 0);
+        }
+    }
+}
+
+TEST_CASE("a run notes the maps it is fought on; a new one keeps its NEW until the first win there", "[map_packs][routes]") {
+    const auto content = test::Load(ManyMaps(20, 18));  // m18 and m19 came with a pack
+    Capabilities caps = Capabilities::All();
+    caps.Remove(cap::kDirector);  // kills told by the test
+    test::Harness h(content, {}, caps);
+    h.rc.SetArenaPool(Pool(*content), 100);
+    CHECK_FALSE(h.rc.MapIsNew(100));
+    CHECK(h.rc.MapIsNew(118));
+    CHECK(h.rc.MapIsNew(119));
+    CHECK_FALSE(h.rc.MapIsNew(-1));
+    CHECK_FALSE(h.rc.MapIsNew(999));
+    CHECK(h.rc.FirstInLine(Pool(*content)) == std::vector<int>{118, 119});
+    REQUIRE(h.rc.StartRun("alpha", 3).ok());
+    // Both are on its map, at the front of the line.
+    CHECK(Uses(h.rc.state().run_map).count(118) == 1);
+    CHECK(Uses(h.rc.state().run_map).count(119) == 1);
+    h.rc.SetMapStage(118);
+    REQUIRE(h.rc.BeginArena(0.0).ok());
+    CHECK(h.rc.profile().stats.maps_fought == StringSet{"m18"});
+    CHECK(h.rc.profile().stats.last_run_maps == std::vector<std::string>{"m18"});
+    CHECK(h.rc.MapIsNew(118));  // fought, not won: the tag stays, its place at the front is gone
+    CHECK(h.rc.FirstInLine(Pool(*content)) == std::vector<int>{119});
+    test::KillN(h.rc, h.rc.RemainingEnemies(), 1.0);
+    REQUIRE(h.rc.CompleteArena(50.0).ok());
+    CHECK(h.rc.profile().stats.maps_won == StringSet{"m18"});
+    CHECK_FALSE(h.rc.MapIsNew(118));
+    // The profile file keeps all three.
+    const auto parsed = ParseProfile(SerializeProfile(h.rc.profile()));
+    REQUIRE(parsed.ok());
+    CHECK(parsed->profile.stats.maps_fought == h.rc.profile().stats.maps_fought);
+    CHECK(parsed->profile.stats.maps_won == h.rc.profile().stats.maps_won);
+    CHECK(parsed->profile.stats.last_run_maps == h.rc.profile().stats.last_run_maps);
+    // The next run's first arena starts its list over, and its map has none of the last run's.
+    REQUIRE(h.rc.AbandonRun(60.0).ok());
+    REQUIRE(h.rc.EndRun().ok());
+    h.rc.NoteMapFought(119, false);
+    CHECK(h.rc.profile().stats.last_run_maps == std::vector<std::string>{"m18", "m19"});
+    const auto line = h.rc.FirstInLine(Pool(*content));
+    CHECK(line.size() == 18);
+    CHECK(std::find(line.begin(), line.end(), 118) == line.end());
+    h.rc.SetArenaPool(Pool(*content), 100);
+    REQUIRE(h.rc.StartRun("alpha", 4).ok());
+    CHECK(Uses(h.rc.state().run_map).count(118) == 0);
+    CHECK(Uses(h.rc.state().run_map).count(119) == 0);
+    h.rc.SetMapStage(100);
+    REQUIRE(h.rc.BeginArena(100.0).ok());
+    CHECK(h.rc.profile().stats.last_run_maps == std::vector<std::string>{"m0"});
+    // Every map the last run's: all of them, rather than none.
+    CHECK(h.rc.FirstInLine({100}) == std::vector<int>{100});
+}
+
+TEST_CASE("an arena ended early is no win on its map", "[map_packs][routes]") {
+    const auto content = test::Load(ManyMaps(20, 18));
+    test::Harness h(content);
+    h.rc.SetArenaPool(Pool(*content), 118);
+    REQUIRE(h.rc.StartRun("alpha", 3).ok());
+    h.rc.SetMapStage(118);
+    REQUIRE(h.rc.BeginArena(0.0).ok());
+    REQUIRE(h.rc.CompleteArena(50.0, ArenaEnd::Cut).ok());
+    CHECK(h.rc.profile().stats.maps_fought.count("m18") == 1);
+    CHECK(h.rc.MapIsNew(118));
+}
+
+TEST_CASE("THE BUTCHER is at home at the Floodlight Yard, and can still turn up elsewhere", "[map_packs][champions]") {
+    const auto content = Shipped();
+    const auto& ch = content->economy().champions;
+    const MapDef* yard = content->FindMap("de_floodlight_yard");
+    REQUIRE(yard != nullptr);
+    const auto* home = ch.Home(*yard);
+    REQUIRE(home != nullptr);
+    CHECK(home->unit_class == "uEm20");
+    CHECK(ch.For(*yard) == home);  // its roster holds others too
+    CHECK(ch.RouteChance(true) > ch.RouteChance(false));
+    for (const MapDef& m : content->maps()) {
+        if (&m != yard) CHECK(ch.Home(m) == nullptr);
+    }
+    const std::vector<int> pool = Pool(*content);
+    test::Harness h(content);
+    int forks = 0, his = 0, otherForks = 0, others = 0, elsewhere = 0;
+    for (std::uint64_t seed = 1; seed <= 400; ++seed) {
+        h.rc.SetArenaPool(pool, pool[seed % pool.size()]);
+        REQUIRE(h.rc.StartRun("chris", seed).ok());
+        for (std::size_t l = static_cast<std::size_t>(ch.route_from_arena) - 1; l < h.rc.state().run_map.layers.size(); ++l) {
+            const auto& layer = h.rc.state().run_map.layers[l];
+            const auto& before = h.rc.state().run_map.layers[l - 1];
+            if (layer.size() < 2 || std::any_of(before.begin(), before.end(), [](const RunMapNode& n) { return n.champion; })) continue;
+            if (std::any_of(layer.begin(), layer.end(), [&](const RunMapNode& n) { return content->FindMapByStage(n.map_key)->boss.has_value(); })) continue;
+            const bool holds = std::any_of(layer.begin(), layer.end(), [&](const RunMapNode& n) { return n.map_key == yard->stage; });
+            ++(holds ? forks : otherForks);
+            for (const RunMapNode& n : layer) {
+                if (!n.champion) continue;
+                const MapDef* m = content->FindMapByStage(n.map_key);
+                if (holds) {
+                    CHECK(n.map_key == yard->stage);  // where he lives, not the other road
+                    ++his;
+                } else {
+                    ++others;
+                    if (ch.For(*m)->unit_class == "uEm20") ++elsewhere;
+                }
+            }
+        }
+        REQUIRE(h.rc.AbandonRun(0.0).ok());
+        REQUIRE(h.rc.EndRun().ok());
+    }
+    INFO(his << " of " << forks << " forks with the yard, " << others << " of " << otherForks << " without; his elsewhere " << elsewhere);
+    REQUIRE(forks > 50);
+    CHECK(his * otherForks > others * forks);  // more often there
+    CHECK(elsewhere > 0);
+}
+
+TEST_CASE("a song set for a map plays there in place of the turns, and nowhere else", "[map_packs][music]") {
+    using namespace rm::music;
+    const Catalog c = ParseCatalog(json::parse(R"({"albums": [
+      {"id": "a", "tracks": [{"id": "fight", "plays": ["battle"]}, {"id": "boss", "plays": ["boss"]}, {"id": "yard", "plays": ["map:de_gorge"]},
+                             {"id": "two", "plays": ["map:de_gorge", "map:de_burning_yard", "battle"]}]},
+      {"id": "b", "tracks": [{"id": "any"}, {"id": "gorge", "plays": ["map:de_gorge"]}]}]})"));
+    REQUIRE(c.Find("a") != nullptr);
+    CHECK(c.Find("a")->FindTrack("yard")->maps == std::vector<std::string>{"de_gorge"});
+    CHECK_FALSE(c.Find("a")->FindTrack("yard")->Unmarked());
+    const rm::StringSet owned = {"a", "b"};
+    const Selection on = {kThemeTile, "a", "b"};
+    // Elsewhere: the turns, the yard's own songs out of them.
+    for (const char* map : {"", "town"}) {
+        const PlacePools p = PoolsForSelection(on, c, owned, {}, map);
+        CHECK(GroupKeys(p.arena) == std::vector<std::string>{"album:a/fight", "album:a/two", "album:b/any"});
+    }
+    // There: its own alone, at a boss too.
+    PlacePools p = PoolsForSelection(on, c, owned, {}, "de_gorge");
+    CHECK(p.arena == std::vector<SongGroup>{{"a", {"album:a/yard", "album:a/two"}}, {"b", {"album:b/gorge"}}});
+    CHECK(p.boss == p.arena);
+    CHECK(GroupKeys(PoolsForSelection(on, c, owned, {}, "de_burning_yard").arena) == std::vector<std::string>{"album:a/two"});
+    // An album with nothing for the battles: never its map's song in the turns.
+    const Catalog few = ParseCatalog(json::parse(R"({"albums": [{"id": "c", "tracks": [{"id": "gorge", "plays": ["map:de_gorge"]}, {"id": "shop", "plays": ["shop"]}]}]})"));
+    CHECK(GroupKeys(PoolsForSelection({"c"}, few, {"c"}, {}, "town").arena) == std::vector<std::string>{"album:c/shop"});
+    CHECK(GroupKeys(PoolsForSelection({"c"}, few, {"c"}, {}, "de_gorge").arena) == std::vector<std::string>{"album:c/gorge"});
+    // Only of the albums the player has on.
+    p = PoolsForSelection({kThemeTile}, c, owned, {}, "de_gorge");
+    CHECK(p.arena == std::vector<SongGroup>{{kThemeTile, {}}});
+}
+
+TEST_CASE("the yards online: each its own key, both loading their stage, the gate by the key the setup was given", "[map_packs][online][host_early_gate]") {
+    const auto content = Shipped();
+    om::RegisterCampaignAreas(*content);
+    const auto pool = om::RoutePool(*content, true, true);
+    for (const Yard& yard : kYards) {
+        INFO(yard.id);
+        CHECK(om::IsCampaign(yard.key));
+        CHECK(om::FromWire(om::WireCode(yard.key)) == yard.key);
+        CHECK(om::LoadedStage(yard.key) == yard.loads);
+        CHECK(om::NativeStage(yard.key) == yard.loads);
+        CHECK(om::NativeRow(yard.key) == om::kCampaignCarrierRow);
+        CHECK(om::FromName(content->FindMapByStage(yard.key)->name) == yard.key);
+        CHECK(std::find(pool.begin(), pool.end(), yard.key) != pool.end());
+    }
+    CHECK(om::LoadedStage(505) == 505);
+    CHECK(om::NativeStage(505) == 505);
+    using rmre5::host::earlygate::State;
+    State gate;
+    gate.Arm(100, 715);
+    REQUIRE(gate.Setup(101, 703, true, false, 715));
+    CHECK(gate.StageKey(703) == 715);
+    CHECK(gate.StageKey(702) == -1);
+    // The other yard of the same stage was asked for: not this match.
+    gate.Arm(200, 714);
+    CHECK_FALSE(gate.Setup(201, 703, true, false, 715));
+    // The guest's setup knows the key from the host's lobby.
+    State guest;
+    CHECK_FALSE(guest.Setup(300, 702, false, true, 713));
+    CHECK(guest.StageKey(702) == 713);
+    // A Duo row: no campaign key.
+    gate.Arm(400, 0);
+    REQUIRE(gate.Setup(401, 400, true, false, -1));
+    CHECK(gate.StageKey(400) == 0);
+}
+
+TEST_CASE("an online run's map is drawn from the host's line", "[map_packs][online]") {
+    Profile host;
+    host.stats.maps_fought = {"de_gorge"};
+    host.stats.maps_won = {"de_gorge"};
+    host.stats.last_run_maps = {"de_gorge", "m1"};
+    const Profile run = rmre5::online_run::OnlineRunProfile(host);
+    CHECK(run.stats.maps_fought == host.stats.maps_fought);
+    CHECK(run.stats.last_run_maps == host.stats.last_run_maps);
+}
+
+TEST_CASE("the NEW tag: on the maps ahead, never on one played, a boss or a stop", "[map_packs][routes]") {
+    using State = rmre5::nativemenu::MapNode::State;
+    const auto node = [](const char* name, int key, std::vector<int> next, bool current = false) {
+        RunMapNodeView v;
+        v.arena_name = name;
+        v.map_key = key;
+        v.tier = 1;
+        v.next = std::move(next);
+        v.current = current;
+        return v;
+    };
+    std::vector<std::vector<RunMapNodeView>> layers = {{node("Burning Yard", 713, {0, 1}, true)},
+                                                       {node("The Gorge", 714, {0}), node("Town", 0, {0})},
+                                                       {node("Loading Yard", 712, {0})},
+                                                       {node("Lair", 715, {})}};
+    layers[3][0].boss_name = "Beast";
+    std::vector<RouteChoice> choices(2);
+    choices[0].node = 0;
+    choices[1].node = 1;
+    const auto isNew = [](int key) { return key >= 712; };
+    const auto map = rmre5::runmapview::Make(layers, {}, choices, isNew);
+    CHECK(map.layers[0][0].state == State::Here);
+    CHECK_FALSE(map.layers[0][0].fresh);
+    CHECK(map.layers[1][0].fresh);
+    CHECK_FALSE(map.layers[1][1].fresh);
+    CHECK(map.layers[2][0].fresh);
+    CHECK_FALSE(map.layers[3][0].fresh);
+    CHECK_FALSE(rmre5::runmapview::Make(layers, {}, choices).layers[1][0].fresh);
+    CHECK(rmre5::runmapview::NewDetail("TIER 2") == "TIER 2   NEW MAP");
+    CHECK(rmre5::runmapview::NewDetail("") == "NEW MAP");
+    // Online each player's own: the vote's rows and nodes.
+    namespace oi = rmre5::online_intermission;
+    using Model = rmre5::online_stage_ui::Model;
+    om::RegisterCampaignAreas(*Shipped());
+    std::vector<Model::Played> road(1);
+    road[0].stage = 0;
+    oi::View view;
+    view.phase = oi::Phase::Route;
+    view.count = 2;
+    view.rows[0] = {oi::Kind::VoteRoute, 0, true, "The Gorge", "Choose this arena"};
+    view.rows[1] = {oi::Kind::VoteRoute, 1, true, "Prison", "Choose this arena"};
+    rmre5::nativemenu::Screen screen = rmre5::intermission::ArenaVote(true, "P1");
+    for (std::size_t i = 0; i < 2; ++i) screen.items.push_back(rmre5::intermission::ArenaOption(view.rows[i].title, view.rows[i].detail, static_cast<int>(i)));
+    Model::AddRoadMap(screen, view, road, isNew);
+    REQUIRE(screen.map.layers.size() == 2);
+    CHECK(screen.map.layers[1][0].stage == 714);
+    CHECK(screen.map.layers[1][0].fresh);
+    CHECK(screen.items[0].detail.find("NEW MAP") != std::string::npos);
+    CHECK_FALSE(screen.map.layers[1][1].fresh);
+    CHECK(screen.items[1].detail.find("NEW MAP") == std::string::npos);
+}
+
+TEST_CASE("leaving the yard: three seconds to turn round, else back where the player last stood in it", "[map_packs][yard]") {
+    const MapDef::Area area{{0.0, -500.0, 0.0}, {3000.0, 500.0, 3000.0}};
+    const std::array<double, 3> start{1500.0, 0.0, 1500.0};
+    YardWatch w;
+    CHECK_FALSE(w.Outside());
+    CHECK(w.Back(start) == start);  // never stood in it yet
+    w.Look(area, {2800.0, 0.0, 1000.0}, true, 0.1);
+    CHECK_FALSE(w.Outside());
+    CHECK(w.Back(start)[0] == 2800.0);
+    w.Look(area, {2950.0, 0.0, 1000.0}, true, 0.1);  // too near the edge to be put back to
+    w.Look(area, {2700.0, 100.0, 1000.0}, false, 0.1);  // in the air
+    CHECK(w.Back(start)[0] == 2800.0);
+    // Out: the count starts whole.
+    w.Look(area, {3100.0, 0.0, 1000.0}, true, 0.1);
+    CHECK(w.Outside());
+    CHECK(w.Count() == 3);
+    CHECK(w.Left() == 1.0);
+    CHECK_FALSE(w.Due());
+    w.Look(area, {3200.0, 0.0, 1000.0}, true, 1.0);
+    CHECK(w.Count() == 2);
+    w.Look(area, {3300.0, 0.0, 1000.0}, true, 0.0);  // paused
+    CHECK(w.Count() == 2);
+    w.Look(area, {3300.0, 0.0, 1000.0}, true, 1.5);
+    CHECK(w.Count() == 1);
+    CHECK(w.Left() < 0.2);
+    // Turned round in time: it ends, and the next time is whole again.
+    w.Look(area, {2990.0, 0.0, 1000.0}, true, 0.1);
+    CHECK_FALSE(w.Outside());
+    w.Look(area, {3100.0, 0.0, 1000.0}, true, 0.1);
+    CHECK(w.Count() == 3);
+    for (int i = 0; i < 29; ++i) w.Look(area, {3500.0, 0.0, 1000.0}, true, 0.1);
+    CHECK_FALSE(w.Due());
+    w.Look(area, {3500.0, 0.0, 1000.0}, true, 0.11);
+    CHECK(w.Due());
+    CHECK(w.Count() == 1);
+    CHECK(w.Back(start)[0] == 2800.0);
+    w.Rest();
+    CHECK_FALSE(w.Outside());
+    CHECK(w.Back(start)[0] == 2800.0);
+    // A fall under it counts as leaving it.
+    w.Look(area, {1500.0, -800.0, 1500.0}, false, 0.1);
+    CHECK(w.Outside());
+    w.Forget();
+    CHECK(w.Back(start) == start);
+}

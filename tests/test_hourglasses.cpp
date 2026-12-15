@@ -192,7 +192,7 @@ TEST_CASE("every shipped campaign map has room for its hourglasses, away from th
             CHECK(seen.size() >= 2);  // not always the same place
         }
     }
-    CHECK(campaign == 20);
+    CHECK(campaign == 24);  // map pack 1's four yards with them
     CHECK(bosses == 8);
 }
 

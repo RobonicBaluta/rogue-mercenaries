@@ -354,6 +354,7 @@
     "add_at": [0.66, 0.33],
     "adds": 4,
     "route_chance": 0.3,
+    "home_chance": 0.6,
     "route_from_arena": 2,
     "route_reward_mult": 1.5,
     "adds_by_level": [2, 3, 4, 5],

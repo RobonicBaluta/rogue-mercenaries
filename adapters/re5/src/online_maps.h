@@ -14,6 +14,10 @@ namespace rmre5::online_maps {
 // the Mercenaries' own). RE5's online Mercenaries offers only its own stages, so a campaign area rides a Duo match: the
 // match setup is given the carrier row (kCampaignCarrierRow) and both machines load the area in its place, as offline
 // runs do (host.cpp). Packets carry a key as one byte (WireCode).
+// Since 2026-12-15 (the New Maps and Arenas workshop) a key need not be the stage it loads: the yards of one long campaign
+// area are maps of their own on that stage (rm::MapDef::loads, SetLoads here), their keys unused numbers of its chapter. What
+// the engine is given, or has loaded, is NativeStage(key); several keys can have the same one, so a loaded stage is checked
+// against the key the match was set up with, never turned back into a key by its number alone.
 
 struct Stage { int key; const char* name; };
 // Native Duo stages that carry the Town Majini used by the network director.
@@ -33,8 +37,6 @@ constexpr bool Supported(int key) { return IsDuo(key) || IsCampaign(key); }
 
 // The Mercenaries row the native stage screen and match setup take for `key` (-1: none).
 constexpr int NativeRow(int key) { return IsDuo(key) ? key : IsCampaign(key) ? kCampaignCarrierRow : -1; }
-// The stage number the match loads for `key` (the save's stage field after the setup).
-constexpr int NativeStage(int key) { return IsDuo(key) ? 400 + key : IsCampaign(key) ? key : -1; }
 constexpr int FromNativeStage(int stage) {
     for (const auto& candidate : kStages) if (stage == 400 + candidate.key) return candidate.key;
     return IsCampaign(stage) ? stage : -1;
@@ -57,6 +59,7 @@ namespace detail {
 struct Names {
     std::mutex mutex;
     std::map<int, std::string> campaign;  // entries are only added, never changed or erased: Name's pointers stay valid
+    std::map<int, int> loads;             // a yard's key -> the stage it loads (SetLoads)
 };
 inline Names& CampaignNames() {
     static Names names;
@@ -71,6 +74,25 @@ inline void SetCampaignName(int key, std::string name) {
     std::lock_guard lock(names.mutex);
     names.campaign.emplace(key, std::move(name));
 }
+
+// The stage a map's key loads when it is not the key itself (the content's MapDef::loads).
+inline void SetLoads(int key, int stage) {
+    if (!IsCampaign(key) || !IsCampaign(stage)) return;
+    auto& names = detail::CampaignNames();
+    std::lock_guard lock(names.mutex);
+    names.loads[key] = stage;
+}
+
+// The stage number the engine loads for a campaign area's key (any other number: itself, as the developer's "stage <n>").
+inline int LoadedStage(int key) {
+    auto& names = detail::CampaignNames();
+    std::lock_guard lock(names.mutex);
+    const auto it = names.loads.find(key);
+    return it != names.loads.end() ? it->second : key;
+}
+
+// The stage number the match loads for `key` (the save's stage field after the setup).
+inline int NativeStage(int key) { return IsDuo(key) ? 400 + key : IsCampaign(key) ? LoadedStage(key) : -1; }
 
 inline const char* Name(int key) {
     for (const auto& stage : kStages) if (stage.key == key) return stage.name;

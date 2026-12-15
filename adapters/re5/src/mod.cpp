@@ -182,6 +182,7 @@
 #include "rm/style.h"
 #include "rm/supply_gifts.h"
 #include "rm/unlock_all.h"
+#include "rm/yard_watch.h"
 #include "rm/telemetry.h"
 #include "rm/common.h"
 #include "rm/zip.h"
@@ -1617,6 +1618,7 @@ std::vector<int> MapCandidates(int level) {
 int PickMap(int avoid, int level = 0) {
     if (g_forcedNextMap >= 0) return std::exchange(g_forcedNextMap, -1);
     std::vector<int> keys = MapCandidates(level);
+    if (avoid < 0) keys = g->run->FirstInLine(keys);  // a run's first arena: drawn as its map draws the others (rm/routes.h)
     if (keys.size() > 1) std::erase(keys, avoid);
     LARGE_INTEGER counter{};
     QueryPerformanceCounter(&counter);
@@ -1672,6 +1674,12 @@ bool AutoCoopLobby() {
 // area through Mercenaries stage 0 with the host loading its stage number instead.
 std::vector<std::string> MusicCharacters();  // below, with the music
 
+// The map's own song for the next arena of an online match (the host and the guest arm their music themselves; -1: none).
+void SetOnlineArenaSong(int key) {
+    const rm::MapDef* map = key >= 0 && g->content ? g->content->FindMapByStage(key) : nullptr;
+    music::SetMap(map != nullptr ? map->id : std::string());
+}
+
 void ArmMap(int key, int costume) {
     const bool campaign = key >= kFirstCampaignStage;
     g->currentStage = key;
@@ -1692,6 +1700,7 @@ void ArmMap(int key, int costume) {
     // character songs join the arenas' turns (the Music Overlaps answers, 2026-12-07).
     const rm::MapDef* armed = g->content->FindMapByStage(key);
     music::SetCharacters(MusicCharacters());
+    music::SetMap(armed != nullptr ? armed->id : std::string());  // a song set for it (the New Maps workshop, p-theme)
     music::NextArena(Now(), armed != nullptr && armed->boss ? armed->boss->music : std::string());
 }
 
@@ -9745,6 +9754,7 @@ private:
                     // Its map's picture (2026-11-29, the user: "the icons for all maps I meant when selecting new stage"):
                     // the game's, or the one the mod took from the player's game (map_picture.h); none yet, the row as before.
                     item.stage = o.map_key;
+                    if (o.title != "?" && !o.boss && run.MapIsNew(o.map_key)) item.detail = runmapview::NewDetail(item.detail);
                     if (o.title == "?") {  // a "?" stop (rm/stops.h): nothing of what waits there
                         item.stage = -1;
                         item.detail = "?";
@@ -9765,7 +9775,7 @@ private:
                 }
                 // Route C (2026-11-29): the whole run's map over these choices (the overlay draws it; the rows stay the choices).
                 if (!s.route_offers.empty()) {
-                    screen.map = runmapview::Make(s.run_map, run.state().results, run.RouteChoices());
+                    screen.map = runmapview::Make(s.run_map, run.state().results, run.RouteChoices(), [&run](int key) { return run.MapIsNew(key); });
                     // Ascension: the run's level under the map, beside the bosses' arenas.
                     if (const int level = run.RunAscension(); level > 0) {
                         screen.map.note = "Ascension " + std::to_string(level) + (screen.map.note.empty() ? "" : "   " + screen.map.note);
@@ -9956,6 +9966,10 @@ private:
                                                     [&run](const std::string& id) {
                                                         const rm::CharacterDef* c = run.content().FindCharacter(id);
                                                         return c != nullptr ? Plain(c->name) : id;
+                                                    },
+                                                    [&run](const std::string& id) {
+                                                        const rm::MapDef* m = run.content().FindMap(id);
+                                                        return m != nullptr ? Plain(m->name) : id;
                                                     });
                 screen.header = "MUSIC";
                 screen.motion = "music";
@@ -14755,6 +14769,20 @@ bool MoveUnitToStart(std::uintptr_t unit, const std::array<double, 3>& start, fl
     return true;
 }
 
+// A map's starts for a run on this PC: the map editor's for it where it set them, else the map's own.
+struct MapStarts {
+    std::optional<std::array<double, 3>> start, start2;
+    bool edited = false, edited2 = false;
+};
+MapStarts StartsOf(const rm::MapDef& map) {
+    MapStarts s{map.start, map.start2};
+    if (const auto edit = g->run->map_edits().find(map.stage); edit != g->run->map_edits().end()) {
+        if (edit->second.start) s.start = edit->second.start, s.edited = true;
+        if (edit->second.start2) s.start2 = edit->second.start2, s.edited2 = true;
+    }
+    return s;
+}
+
 // M6.2: a campaign area starts the player at one of its entrances at random; the map's start is
 // where its points, chests and boss are, so the player goes there. Tried on the match's first
 // tick (under the loading fade, so it does not show as a teleport) and again when the arena
@@ -14764,13 +14792,7 @@ bool MoveUnitToStart(std::uintptr_t unit, const std::array<double, 3>& start, fl
 bool MoveToMapStart(const char* when) {
     const rm::MapDef* map = CurrentMap();
     if (map == nullptr) return true;
-    std::optional<std::array<double, 3>> start = map->start, start2 = map->start2;
-    bool edited = false, edited2 = false;
-    // The map editor's starts for the map, when it set them.
-    if (const auto edit = g->run->map_edits().find(CurrentMapKey()); edit != g->run->map_edits().end()) {
-        if (edit->second.start) start = edit->second.start, edited = true;
-        if (edit->second.start2) start2 = edit->second.start2, edited2 = true;
-    }
+    const auto [start, start2, edited, edited2] = StartsOf(*map);
     bool done = true;
     if (start) done = MoveUnitToStart(engine::LocalPlayer(), *start, edited ? kEditedStartTolerance : kStartTolerance, when, "player");
     if (g->run->SeatCount() > 1) {
@@ -26001,6 +26023,7 @@ netprobe::ArenaElites HostElites() {
 }
 
 #include "signal_flare_drive.inc"
+#include "yard_edge_drive.inc"
 
 // Each tick: the hits' queued perks, the launchers' wider blasts, the pistols' headshots, the rod's stuns.
 void DriveLevelHits(double now) {
@@ -36366,6 +36389,7 @@ private:
         { ProfileScope p("tick:DriveEmptyAmmo"); DriveEmptyAmmo(now); }
         { ProfileScope p("tick:DriveSupplyCrates"); DriveSupplyCrates(now); }
         { ProfileScope p("tick:DriveSignalFlare"); DriveSignalFlare(now); }
+        { ProfileScope p("tick:DriveYardEdge"); DriveYardEdge(now); }
         { ProfileScope p("tick:SettleStartingGunSwaps"); SettleStartingGunSwaps(now); }
         { ProfileScope p("tick:OpenChests"); OpenChests(now); }
         // M10: player 1's pad is the mod's primary one; each player's own turn below.
@@ -36478,7 +36502,11 @@ private:
             static bool launching = false;
             const bool firstLaunch = !mc.inMatch && !g_onlineMapRematch && g->onlineMenuMode != 0 &&
                                      entryPhase == autopilot::OnlineEntryPhase::Starting;
-            if (firstLaunch && !launching) music::NextArena(now);
+            if (firstLaunch && !launching) {
+                SetOnlineArenaSong(autopilot::OnlineEntryRole() == 1 ? online_sessions::HostLobbyStage().value_or(-1)
+                                                                     : autopilot::OnlineHostStage());
+                music::NextArena(now);
+            }
             launching = firstLaunch;
         }
         { ProfileScope p("tick:DriveOnlineWear"); DriveOnlineWear(now); }
@@ -39053,6 +39081,7 @@ void DrawUnguarded() {
     { ProfileScope p("draw:DrawSupplyCrates"); DrawSupplyCrates(); }
     { ProfileScope p("draw:DrawHourglassSigns"); DrawHourglassSigns(); }
     { ProfileScope p("draw:DrawSignalFlare"); DrawSignalFlare(); }
+    { ProfileScope p("draw:DrawYardEdge"); DrawYardEdge(); }
     { ProfileScope p("draw:DrawMiniBossTags"); DrawMiniBossTags(); }
     mapeditor::Draw({g->run.get(), CurrentMapKey(), g->match.inMatch});
     { ProfileScope p("draw:DrawSplitHud"); DrawSplitHud(); }

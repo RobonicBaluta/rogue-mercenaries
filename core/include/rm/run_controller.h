@@ -6,6 +6,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -1098,6 +1099,16 @@ public:
     [[nodiscard]] const EconomyConfig::EnemyMod* PlannedModEnemy() const;
     /// The first time this profile meets `key` (one EnemyNoteFor knows): true once, and it is kept (pq-new).
     bool MeetEnemy(std::string_view key);
+    /// A map of a pack (MapDef::pack) this player has not won on yet: the menus' NEW tag (the New Maps and Arenas workshop,
+    /// 2026-12-15, p-new: "until your first win there").
+    [[nodiscard]] bool MapIsNew(int map_key) const;
+    /// This player fights on a map (an arena begins there; `first_of_run`: a run's first) and has won there. BeginArena and
+    /// CompleteArena tell it themselves; an online run's adapter for each player's own profile. Online the caller saves.
+    void NoteMapFought(int map_key, bool first_of_run);
+    void NoteMapWon(int map_key);
+    /// Those of `keys` a run's first arena is drawn from, as its map draws the others (RunMapPlan): the pack's maps this
+    /// player has not fought on yet, else those the last run did not play, else all. Not for a daily run (everyone's same).
+    [[nodiscard]] std::vector<int> FirstInLine(const std::vector<int>& keys) const;
     /// A kind's name and line for ARENA INTEL's NEW (pq-new): an enemy_notes key (a class, "plaga:<type>"), "variant:<id>"
     /// (its kind's name and text) or "mod:<id>" (the enemy mod's). None for anything else.
     [[nodiscard]] std::optional<EconomyConfig::EnemyNote> EnemyNoteFor(std::string_view key) const;
@@ -1339,6 +1350,9 @@ private:
     [[nodiscard]] bool EndlessOpen() const;
     [[nodiscard]] std::vector<EndlessTier> EndlessTiers() const;
     [[nodiscard]] RunMap EndlessMap(int layers, Rng& rng) const;
+    /// RunMapPlan::fresh and last from this profile.
+    void LineUpMaps(RunMapPlan& plan) const;
+    [[nodiscard]] std::set<int> FreshMaps() const;
     void ExtendEndless();
     /// The run length rewards, refines and builds are paced by (endless: its paced_as length).
     [[nodiscard]] std::string PacingLengthId() const;

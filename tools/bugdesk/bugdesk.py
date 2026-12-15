@@ -3573,6 +3573,7 @@ def albums_view() -> dict:
     removed = [{"id": e.get("id"), "kind": e.get("kind"), "title": e.get("title", ""), "album_title": e.get("album_title", ""),
                 "at": e.get("at", ""), "songs": e.get("songs", 1)} for e in reversed(removed_list())]
     return {"albums": albums, "characters": [{"id": c, "name": n} for c, n in mp.characters()],
+            "maps": [{"id": m, "name": n} for m, n in mp.maps()],
             "game": {"found": bool(game), "path": str(game or ""), "same": bool(game) and not game_differs(cfg, game)},
             "removed": removed, "removed_mb": round(removed_bytes() / 1048576, 1) if removed else 0,
             "converting": CONVERTER.busy(), "mutagen": tags_available()}
@@ -3585,7 +3586,8 @@ def tags_available() -> bool:
 
 
 def set_places(b: dict) -> dict:
-    """One song's places: a list (MENU "menu", SHOP "shop", BATTLE "arena", BOSS "boss", "character:<id>"; none: nowhere),
+    """One song's places: a list (MENU "menu", SHOP "shop", BATTLE "arena", BOSS "boss", "character:<id>", "map:<id>"; none:
+    nowhere),
     or "folders": back to its album folder's."""
     mp = music_places()
     album_id, track_id, places = str(b.get("album", "")), str(b.get("track", "")), b.get("places")
@@ -3612,13 +3614,14 @@ def set_places(b: dict) -> dict:
 
 def clean_places(places) -> list[str]:
     mp = music_places()
-    characters = {c for c, _ in mp.characters()}
+    characters, maps = {c for c, _ in mp.characters()}, {m for m, _ in mp.maps()}
     if not isinstance(places, list) or len(places) > 64:
         raise DeskError("bad places")
     clean = []
     for p in places:
         p = str(p)
-        if not (p in PLACE_WORDS or (p.startswith("character:") and p[10:] in characters)):
+        if not (p in PLACE_WORDS or (p.startswith("character:") and p[10:] in characters) or
+                (p.startswith("map:") and p[4:] in maps)):
             raise DeskError(f"no such place: {p}")
         if p not in clean:
             clean.append(p)

@@ -14,8 +14,8 @@ The folders give a song its first places; Rogue Desk's Albums page sets them son
 Rogue Desk"), and a song set there keeps the desk's places ("plays_from": "desk") until "Back to its folder's places".
 The folder's name is the album's first name and a file's name the song's; the page renames both, and sets the album's
 author (the user, 2026-12-08: "make that I can choose the album and the author on the app instead of changing manually").
-In configs/music.json a song's "plays" lists "arena", "boss", "menu", "shop" and "character:<id>" (configs/characters.json
-ids); none: it fills the menus, the battles and the bosses where no song of its album is set for them (rm::music::TracksFor);
+In configs/music.json a song's "plays" lists "arena", "boss", "menu", "shop", "character:<id>" (configs/characters.json
+ids) and "map:<id>" (configs/maps.json ids: the song plays on that map in place of the arenas' turns; the desk's only); none: it fills the menus, the battles and the bosses where no song of its album is set for them (rm::music::TracksFor);
 ["nowhere"]: in no place of a run (the jukebox still lists it).
 
 Light on purpose (no audio libraries): scripts/music_pack.py and tools/bugdesk/bugdesk.py both import it.
@@ -33,6 +33,7 @@ ROOT = Path(os.environ.get("RM_MUSIC_ROOT") or Path(__file__).resolve().parent.p
 MASTERS = ROOT / "core" / "music"
 REMOVED = MASTERS / ".removed"
 CHARACTERS = ROOT / "configs" / "characters.json"
+MAPS = ROOT / "configs" / "maps.json"
 AUDIO = {".mp3", ".wav", ".flac", ".ogg", ".aif", ".aiff", ".m4a"}  # .m4a: Windows decodes it (scripts/mf_decode.py)
 IMAGES = {".jpg", ".jpeg", ".png"}
 ROLES = {"arena": "arena", "arenas": "arena", "battle": "arena", "battles": "arena", "normal": "arena", "boss": "boss",
@@ -97,6 +98,16 @@ def characters():
         if cid and cid != "tester":
             out.append((cid, name))
     return out
+
+
+def maps():
+    """The maps a song can be set to ("map:<id>": it plays there in place of the arenas' turns): [(id, name)] of
+    configs/maps.json's maps that runs use, its own order."""
+    try:
+        data = json.loads(MAPS.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    return [(m["id"], m.get("name") or m["id"]) for m in data.get("maps", []) if m.get("id") and m.get("rotation", True)]
 
 
 def character_id(folder_name, known=None):

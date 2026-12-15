@@ -38,18 +38,22 @@ struct AlbumTrack {
     std::string title;
     std::string file;          // the converted stream under <data>\music\<album id>\ ("granade-burst-tech.sngw")
     std::string source;        // the composer's file the package converts (not shipped)
-    std::vector<Plays> plays;  // where it plays; empty (and `characters`, `later` empty): where no song is marked
+    std::vector<Plays> plays;  // where it plays; empty (and `characters`, `maps`, `later` empty): where no song is marked
     // "character:<id>" places: the characters (configs\characters.json ids) whose runs it joins the arenas' turns in (the
     // user's Music Overlaps answers, 2026-12-07: "Joins the battle songs", "Per character": every costume of theirs).
     std::vector<std::string> characters;
+    // "map:<id>" places: the maps (configs\maps.json ids) whose arena it plays in, in place of the arenas' turns (the New Maps
+    // and Arenas workshop, 2026-12-15, p-theme: "A song can be set to one map. The arena playlist plays everywhere else.").
+    std::vector<std::string> maps;
     // Places this build does not know, kept so such a song stays out of the others.
     std::vector<std::string> later;
     double loop_start = -1.0;  // seconds; below 0: from the file's own LoopStart comment, else the whole track loops
     double loop_end = -1.0;
     [[nodiscard]] bool MarkedFor(Plays p) const;
     [[nodiscard]] bool ForCharacter(std::string_view character_id) const;
+    [[nodiscard]] bool ForMap(std::string_view map_id) const;
     /// Marked for nothing: it plays in the places no song of its album is marked for (TracksFor).
-    [[nodiscard]] bool Unmarked() const { return plays.empty() && characters.empty() && later.empty(); }
+    [[nodiscard]] bool Unmarked() const { return plays.empty() && characters.empty() && maps.empty() && later.empty(); }
 };
 
 struct Album {
@@ -70,7 +74,7 @@ struct Catalog {
 };
 
 /// configs\music.json: {"albums": [{id, title, composer, cover, color, price, public, tracks: [{id, title, file, source,
-/// plays: ["arena"|"battle"|"boss"|"menu"|"shop"|"character:<id>"], loop_start, loop_end}]}]}. An album or track without an
+/// plays: ["arena"|"battle"|"boss"|"menu"|"shop"|"character:<id>"|"map:<id>"], loop_start, loop_end}]}]}. An album or track without an
 /// id is skipped (`error` says so); a track without a file gets "<id>.sngw".
 Catalog ParseCatalog(const nlohmann::json& json, std::string* error = nullptr);
 
@@ -194,11 +198,13 @@ struct SongGroup {
 /// - menu: the game's menu music (kGameMenuGroup) while a game tile is on, each album's menu songs; none: each album's
 ///   unmarked songs, else all of them;
 /// - shop: each album's shop songs; none: the shops keep the game's music.
+/// On a map with songs of its own (`map`: its id, AlbumTrack::maps; the albums on and owned) those alone are `arena`, `boss` and
+/// `boss_fallback`.
 struct PlacePools {
     std::vector<SongGroup> arena, boss, boss_fallback, menu, shop;
 };
 PlacePools PoolsForSelection(const Selection& effective, const Catalog& catalog, const StringSet& owned,
-                             const std::vector<std::string>& characters = {});
+                             const std::vector<std::string>& characters = {}, std::string_view map = {});
 /// Every key of `groups`, each once, in order.
 std::vector<std::string> GroupKeys(const std::vector<SongGroup>& groups);
 

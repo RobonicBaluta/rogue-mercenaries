@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -229,9 +230,10 @@ struct StopsConfig {
 /// Marks "?" nodes on `map` from layer `from` on: never the first layer nor a boss's (a node whose map has a boss), never
 /// a champion's; at most one a layer, in a layer of two nodes or more; `min_gap` layers apart. Each layer draws from its
 /// own stream (`seed`, "stops_<layer>"): the same seed marks the same nodes (the daily: the same for everyone). No layer
-/// from `until` on gets one (an online run's last layer: a stop there would end the run at the stop).
+/// from `until` on gets one (an online run's last layer: a stop there would end the run at the stop). None on a node whose
+/// map is in `keep` (RunMapPlan::fresh: a new map is there to be fought on, not behind a "?").
 void MarkStops(const Content& content, const StopsConfig& config, std::uint64_t seed, RunMap& map, std::size_t from = 1,
-               std::size_t until = static_cast<std::size_t>(-1));
+               std::size_t until = static_cast<std::size_t>(-1), const std::set<int>& keep = {});
 
 // ---- "?" stops online (2026-12-09, the Online: What's Next workshop, q-stops "next": online stops come next) -------------
 // An online run's stops are the solo ones whose every choice works between two machines; the others are left out of its

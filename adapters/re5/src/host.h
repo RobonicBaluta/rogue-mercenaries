@@ -12,8 +12,8 @@ namespace rmre5::host {
 bool Install();
 bool Available();
 
-/// The next Mercenaries matches load stage `stage` instead of the chosen Mercenaries one
-/// (-1: no override).
+/// The next Mercenaries matches load the campaign area with map key `stage` instead of the chosen Mercenaries stage (-1: no
+/// override): the stage of that number, or the one a yard's key loads (online_maps::LoadedStage). StageOverride is the key.
 void SetStageOverride(int stage);
 int StageOverride();
 

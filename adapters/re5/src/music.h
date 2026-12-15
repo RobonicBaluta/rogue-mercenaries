@@ -45,6 +45,8 @@ void NextArena(double now, const std::string& bossTrack = {});
 /// The run's players on this PC (character ids): their character songs join the arenas' turns from the next NextArena.
 /// Tick sets it from its Context too.
 void SetCharacters(const std::vector<std::string>& characters);
+/// The map the next NextArena is for (a maps.json id; empty: none): a song set for it plays there in place of the turns.
+void SetMap(const std::string& map);
 /// The file redirects of the tracks playing in the slots, and a key that changes with them.
 std::vector<fileredirect::Redirect> Redirects();
 std::string RedirectKey();

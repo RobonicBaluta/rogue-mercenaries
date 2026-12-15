@@ -240,9 +240,9 @@ inline bool MusicBack(nativemenu::ScreenId id, int index) {
 }
 
 /// Where a song plays with its tile on (`pools`: rm::music::PoolsForSelection with the tile on): MENU, SHOP, BATTLE, BOSS,
-/// then the characters whose runs it joins (`characters`: their names). A boss arena plays the boss songs of the tiles
+/// then the characters whose runs it joins and the maps it plays on (`others`: their names). A boss arena plays the boss songs of the tiles
 /// on, else the battle songs (the Music Overlaps answer "with no boss songs, the battle songs play").
-inline std::vector<std::string> SongPlaces(const rm::music::PlacePools& pools, const std::string& key, const std::vector<std::string>& characters = {}) {
+inline std::vector<std::string> SongPlaces(const rm::music::PlacePools& pools, const std::string& key, const std::vector<std::string>& others = {}) {
     const auto in = [&key](const std::vector<rm::music::SongGroup>& groups) {
         for (const rm::music::SongGroup& g : groups) {
             if (std::find(g.keys.begin(), g.keys.end(), key) != g.keys.end()) return true;
@@ -254,7 +254,7 @@ inline std::vector<std::string> SongPlaces(const rm::music::PlacePools& pools, c
     if (in(pools.shop)) out.push_back("SHOP");
     if (in(pools.arena)) out.push_back("BATTLE");
     if (in(pools.boss.empty() ? pools.boss_fallback : pools.boss)) out.push_back("BOSS");
-    for (const std::string& c : characters) out.push_back(Caps(c));
+    for (const std::string& o : others) out.push_back(Caps(o));
     return out;
 }
 
@@ -265,10 +265,10 @@ struct MusicScreenParts {
 
 /// The MUSIC screen's tiles: the game's two, then the catalogue's albums. `on`: the tiles that play
 /// (rm::music::EffectiveSelection); `balance`: the player's Credits; `tasting`: the taste the mod's player plays
-/// ("@battle#2", "album:<album>/<track>"; empty none); `characterName`: a character's name by id.
+/// ("@battle#2", "album:<album>/<track>"; empty none); `characterName`, `mapName`: a character's and a map's name by id.
 inline MusicScreenParts MusicScreen(const rm::music::Catalog& catalog, const rm::StringSet& owned, const rm::music::Selection& on,
                                     std::int64_t balance, const std::string& tasting = {}, const TextFn& plain = Same,
-                                    const TextFn& characterName = Same) {
+                                    const TextFn& characterName = Same, const TextFn& mapName = Same) {
     using nativemenu::MusicShelf;
     MusicScreenParts out;
     int ownedTiles = 0, onTiles = 0;
@@ -345,6 +345,7 @@ inline MusicScreenParts MusicScreen(const rm::music::Catalog& catalog, const rm:
         for (const rm::music::AlbumTrack& song : a.tracks) {
             std::vector<std::string> names;
             for (const std::string& c : song.characters) names.push_back(characterName(c));
+            for (const std::string& m : song.maps) names.push_back(mapName(m));
             MusicShelf::Song row;
             row.title = Caps(plain(song.title));
             row.places = SongPlaces(pools, rm::music::TrackKey(a.id, song.id), names);

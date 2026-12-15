@@ -62,6 +62,10 @@ bool AlbumTrack::ForCharacter(std::string_view character_id) const {
     return !character_id.empty() && std::find(characters.begin(), characters.end(), character_id) != characters.end();
 }
 
+bool AlbumTrack::ForMap(std::string_view map_id) const {
+    return !map_id.empty() && std::find(maps.begin(), maps.end(), map_id) != maps.end();
+}
+
 const AlbumTrack* Album::FindTrack(std::string_view track_id) const {
     for (const AlbumTrack& t : tracks) {
         if (t.id == track_id) return &t;
@@ -119,6 +123,8 @@ Catalog ParseCatalog(const nlohmann::json& json, std::string* error) {
                             if (!track.MarkedFor(where)) track.plays.push_back(where);
                         } else if (place.rfind("character:", 0) == 0 && place.size() > 10) {
                             if (!track.ForCharacter(place.substr(10))) track.characters.push_back(place.substr(10));
+                        } else if (place.rfind("map:", 0) == 0 && place.size() > 4) {
+                            if (!track.ForMap(place.substr(4))) track.maps.push_back(place.substr(4));
                         } else if (std::find(track.later.begin(), track.later.end(), place) == track.later.end()) {
                             track.later.push_back(place);  // a place a later build plays
                         }
@@ -167,7 +173,10 @@ std::vector<const AlbumTrack*> TracksFor(const Album& album, Plays where, bool f
             if (t.Unmarked()) out.push_back(&t);
         }
         if (out.empty()) {
-            for (const AlbumTrack& t : album.tracks) out.push_back(&t);
+            // A song set for maps alone plays on those and nowhere else.
+            for (const AlbumTrack& t : album.tracks) {
+                if (t.maps.empty() || !t.plays.empty() || !t.characters.empty() || !t.later.empty()) out.push_back(&t);
+            }
         }
     }
     return out;
@@ -392,8 +401,9 @@ Setting SettingForOlderBuilds(const Selection& effective) {
 }
 
 PlacePools PoolsForSelection(const Selection& effective, const Catalog& catalog, const StringSet& owned,
-                             const std::vector<std::string>& characters) {
+                             const std::vector<std::string>& characters, std::string_view map) {
     PlacePools p;
+    std::vector<SongGroup> ownSongs;  // the map's, by album
     const auto keysOf = [](const Album& a, const std::vector<const AlbumTrack*>& tracks, std::vector<std::string> into = {}) {
         for (const AlbumTrack* t : tracks) {
             std::string key = TrackKey(a.id, t->id);
@@ -428,7 +438,13 @@ PlacePools PoolsForSelection(const Selection& effective, const Catalog& catalog,
         if (const auto menu = TracksFor(*a, Plays::Menu, false); !menu.empty()) p.menu.push_back({a->id, keysOf(*a, menu)});
         menuFallback.push_back({a->id, keysOf(*a, TracksFor(*a, Plays::Menu, true))});
         if (const auto shop = TracksFor(*a, Plays::Shop, false); !shop.empty()) p.shop.push_back({a->id, keysOf(*a, shop)});
+        std::vector<const AlbumTrack*> ofMap;
+        for (const AlbumTrack& t : a->tracks) {
+            if (t.ForMap(map)) ofMap.push_back(&t);
+        }
+        if (!ofMap.empty()) ownSongs.push_back({a->id, keysOf(*a, ofMap)});
     }
+    if (!ownSongs.empty()) p.arena = p.boss = p.boss_fallback = ownSongs;
     if (p.boss.empty()) p.boss = p.boss_fallback;
     if (p.menu.empty()) p.menu = std::move(menuFallback);
     return p;

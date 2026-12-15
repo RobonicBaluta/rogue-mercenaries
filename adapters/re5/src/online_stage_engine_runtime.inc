@@ -96,6 +96,7 @@ struct OnlineProfileWrite {
     std::optional<Continuation> resume;
     bool replay = false;  // M11b B9: the arena a saved run went on at, played again (RecordOnlineEarnings' replay)
     int ascension = 0;    // the run's Ascension level (the host's), kept with the checkpoint (RecordOnlineEarnings)
+    int map = -1;         // the arena's map key: this player has fought on it, and won there (RunController::NoteMapFought)
 };
 std::deque<OnlineProfileWrite> g_onlineProfileWrites;
 double g_onlineProfileRetryAt = 0;
@@ -110,6 +111,9 @@ void ServiceOnlineProfileWrites(double now) {
                                                 write.resume->own);
             if (status.ok()) RM_LOGI("online resume: the run's continuation is saved (arena %d next)", write.arena);
         } else if (write.award) {
+            // Saved with the earnings; noting the same arena again on a retry changes nothing.
+            g->run->NoteMapFought(write.map, write.arena == 1);
+            if (write.award->rating && !write.award->cut) g->run->NoteMapWon(write.map);
             status = g->run->RecordOnlineEarnings(write.firstEpoch, write.character, write.arena, *write.award, write.replay,
                                                   write.ascension);
         } else {
@@ -175,6 +179,7 @@ void CheckpointOnlineArena(OnlineExperimentalStartup& startup, const netprobe::A
     if (!award) return;
     OnlineProfileWrite write{startup.firstEpoch, startup.bridge->LocalCharacter(), arena, award, false};
     write.replay = arena == startup.continuedArena;
+    write.map = host::OnlineStageKey();
     // Ascension: the run's level, the host's (its session's run; the guest reads it from the host's lobby).
     if (startup.host) {
         const auto* session = startup.bridge->Session();
@@ -560,6 +565,7 @@ void TickOnlineMapRematch(double now) {
         if (now - transfer.readyAt < (startup.host ? 0.8 : 2.0)) return;
         transfer.ending = true;
         g_onlineStageUiHost.RequestClose();
+        SetOnlineArenaSong(destination);
         music::NextArena(now);
         SetMercTimerFloor(-1.0f);
         RequestMercMatchEnd();
@@ -986,6 +992,7 @@ void DriveOnlineStage(double now) {
             g_onlineStageUiHost.ViewModel().SetArenaContext(g->content, character ? role + "  " + character->name : role,
                                                           wave.arenaNumber, objective, exchange.snapshot.stage);
             g_onlineStageUiHost.ViewModel().SetUpgradeLines(OnlineUpgradeSections);  // an upgrade's lines, now -> after
+            g_onlineStageUiHost.ViewModel().SetNewMaps([](int key) { return g && g->run && g->run->MapIsNew(key); });  // the vote's NEW tags
             g_onlineStageUiHost.ViewModel().SetHealth(LocalHealthShare);  // this PC's health in the shop (the QoL Ideas workshop)
             bool begun = false;
             if (wave.isHost) {

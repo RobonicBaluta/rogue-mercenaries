@@ -1502,6 +1502,13 @@ void DrawRunMap(const Canvas& c, const Layout& panel, const View& v, const ViewR
             c.draw->AddCircle(centre, d * 0.5f * c.scale, kGreen, 18, c.scale);
             c.Centred(node.rating, {r.right - d - 3.0f, picture.top + 3.0f, r.right - 3.0f, picture.top + 3.0f + d}, d * 0.66f, kGreen);
         }
+        if (node.fresh) {
+            // A new pack's map, until this player's first win there: its tag in the picture's top left corner.
+            const float size = std::max(8.0f, small * 0.8f), w = c.Width("NEW", size) + 8.0f;
+            const Rect chip{r.left, picture.top, r.left + w, picture.top + size + 4.0f};
+            c.Fill(chip, Fade(kGold, std::max(alpha, 0.85f)));
+            c.Centred("NEW", chip, size, kInk);
+        }
         if (node.state == MapNode::State::Here) {
             const char* you = "YOU ARE HERE";
             const float w = c.Width(you, small * 0.9f) + 10.0f, top = r.top - small - 6.0f;

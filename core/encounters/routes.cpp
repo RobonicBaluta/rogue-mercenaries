@@ -11,15 +11,48 @@ namespace {
 
 bool Playable(const RouteDef& r) { return r.enabled && r.enemy_budget > 0; }
 
-// A random element of `pool` that is not in `avoid`; failing that, any element (-1 if empty).
-int DrawArena(Rng& rng, const std::vector<int>& pool, const std::set<int>& avoid) {
-    std::vector<int> fresh;
-    for (const int key : pool) {
-        if (avoid.count(key) == 0) fresh.push_back(key);
+// The line a run map's arenas are drawn from (RunMapPlan::fresh, last): the least used on the map so far, then a new one, then
+// any, then the last run's.
+class ArenaLine {
+public:
+    explicit ArenaLine(const RunMapPlan& plan) : plan_(plan) {}
+
+    // A random one of the first in line of `pool` that are not in `avoid`; failing those, of all of `pool` (-1 if empty).
+    // `offers_new`: this node takes a new map first; any other leaves the new ones for a node that does.
+    int Draw(Rng& rng, const std::vector<int>& pool, const std::set<int>& avoid, bool offers_new) {
+        std::vector<int> open;
+        for (const int key : pool) {
+            if (avoid.count(key) == 0) open.push_back(key);
+        }
+        if (open.empty()) open = pool;
+        std::vector<int> first;
+        std::pair<int, int> best{};
+        for (const int key : open) {
+            const std::pair<int, int> place{used_.count(key) != 0 ? used_[key] : 0, Turn(key, offers_new)};
+            if (first.empty() || place < best) {
+                best = place;
+                first.clear();
+            }
+            if (place == best) first.push_back(key);
+        }
+        const int key = first.empty() ? -1 : first[rng.Index(first.size())];
+        Use(key);
+        return key;
     }
-    const std::vector<int>& from = fresh.empty() ? pool : fresh;
-    return from.empty() ? -1 : from[rng.Index(from.size())];
-}
+
+    void Use(int key) {
+        if (key >= 0) ++used_[key];
+    }
+
+private:
+    [[nodiscard]] int Turn(int key, bool offers_new) const {
+        if (plan_.fresh.count(key) != 0) return offers_new ? 0 : 3;
+        return plan_.last.count(key) != 0 ? 2 : 1;
+    }
+
+    const RunMapPlan& plan_;
+    std::map<int, int> used_;
+};
 
 }  // namespace
 
@@ -96,10 +129,20 @@ RunMap GenerateRunMap(const Content& content, Rng& rng, const std::vector<int>& 
         map.layers.push_back(std::move(layer));
     };
 
+    ArenaLine line(plan);
+    // A grown endless map's node so far (nullptr: to be drawn).
+    auto kept = [&](std::size_t d, std::size_t k) -> const RunMapNode* {
+        return plan.kept != nullptr && d < plan.kept->size() && k < (*plan.kept)[d].size() ? &(*plan.kept)[d][k] : nullptr;
+    };
+
     RunMapNode start;
     start.route_id = eco.run.starting_route;
-    start.map_key = first >= 0 ? first : DrawArena(rng, fitting(1, start.route_id), {});
+    start.map_key = first >= 0 ? first : line.Draw(rng, fitting(1, start.route_id), {}, true);
+    if (first >= 0) line.Use(first);
     map.layers.push_back({start});
+    // The node of each layer that offers a new map (RunMapPlan::fresh): one a layer, reached from the layer before's, so a
+    // run can fight on each of them.
+    int newNode = 0;
 
     bool fanOut = true;  // the previous layer (the start, a boss layer) leads to every node of the next
     for (int d = 1; d < fought; ++d) {
@@ -127,6 +170,10 @@ RunMap GenerateRunMap(const Content& content, Rng& rng, const std::vector<int>& 
         const std::size_t phase = rng.Index(2);
         std::set<std::string> routes_used;
         std::set<int> arenas_used;
+        if (!plan.fresh.empty() && width > 1) {
+            newNode = fanOut ? static_cast<int>(rng.Index(static_cast<std::size_t>(width)))
+                             : std::min(newNode, width - 2) + static_cast<int>(rng.Index(2));
+        }
         for (std::size_t k = 0; k < layer.size(); ++k) {
             const int tier = (k + phase) % 2 == 0 ? low : high;
             std::vector<const RouteDef*> pool;
@@ -144,14 +191,21 @@ RunMap GenerateRunMap(const Content& content, Rng& rng, const std::vector<int>& 
             for (const RunMapNode& p : prev) {
                 if (std::find(p.next.begin(), p.next.end(), static_cast<int>(k)) != p.next.end()) avoid.insert(p.map_key);
             }
+            if (const RunMapNode* so_far = kept(static_cast<std::size_t>(d), k)) {
+                layer[k].map_key = so_far->map_key;
+                line.Use(layer[k].map_key);
+                arenas_used.insert(layer[k].map_key);
+                continue;
+            }
             const auto eligible = fitting(d + 1, layer[k].route_id);
+            const bool offersNew = static_cast<int>(k) == newNode;
             // Neighbouring nodes form the two destinations offered from a
             // fork. With just two surveyed maps, forbidding both the parent
             // and the previous node can otherwise roll identical destinations.
             if (k > 0 && normal.size() == 2 && eligible.size() == 2)
-                layer[k].map_key = DrawArena(rng, eligible, {layer[k - 1].map_key});
+                layer[k].map_key = line.Draw(rng, eligible, {layer[k - 1].map_key}, offersNew);
             else
-                layer[k].map_key = DrawArena(rng, eligible, avoid);
+                layer[k].map_key = line.Draw(rng, eligible, avoid, offersNew);
             arenas_used.insert(layer[k].map_key);
         }
         map.layers.push_back(std::move(layer));

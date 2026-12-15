@@ -2,6 +2,7 @@
 
 #include <functional>
 #include <map>
+#include <set>
 #include <span>
 #include <string>
 #include <vector>
@@ -87,7 +88,8 @@ struct RunMap {
 /// on `first` (or an arena drawn from `arenas` when -1); layer d >= 1 alternates the d-th and
 /// (d+1)-th lowest enabled tiers (the highest repeats). Arenas come from `arenas` (map keys the
 /// adapter can load; empty: every map_key stays -1), distinct within a layer and never the
-/// arena a node is reached from, while there are enough of them. Boss arenas (maps with a
+/// arena a node is reached from, while there are enough of them; none comes twice on a run's map until every other that fits
+/// its node has come (the New Maps and Arenas workshop, 2026-12-15, "repeat"). Boss arenas (maps with a
 /// boss) only fill the last layer: up to `width` of them, reached from every node before, fought
 /// with a route of the highest tier.
 RunMap GenerateRunMap(const Content& content, Rng& rng, const std::vector<int>& arenas, int first);
@@ -103,6 +105,12 @@ struct RunMapPlan {
     std::vector<int> bosses;
     int finale = -1;
     std::map<int, std::vector<int>> earlier_bosses;
+    /// The line the arenas are drawn from, among those used as often on this map: `fresh` first (a pack's maps this player has
+    /// not fought on yet, one a layer, so a run can pass by each), then the rest, then `last` (the last run's).
+    std::set<int> fresh;
+    std::set<int> last;
+    /// An endless run's map grown: its layers so far, taken as they are (so the new ones count what they hold). nullptr: none.
+    const std::vector<std::vector<RunMapNode>>* kept = nullptr;
 };
 RunMap GenerateRunMap(const Content& content, Rng& rng, const std::vector<int>& arenas, int first, const RunMapPlan& plan);
 

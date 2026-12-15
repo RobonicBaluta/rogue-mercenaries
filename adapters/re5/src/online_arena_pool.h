@@ -53,10 +53,13 @@ inline std::vector<int> RoutePool(const rm::Content& content, bool campaign, boo
     return result;
 }
 
-// Every campaign area's name, so both machines name a key the same way (logs, the route's map, the loading card).
+// Every campaign area's name, so both machines name a key the same way (logs, the route's map, the loading card), and the
+// stage a yard's key loads.
 inline void RegisterCampaignAreas(const rm::Content& content) {
     for (const auto& map : content.maps()) {
-        if (IsCampaign(map.stage)) SetCampaignName(map.stage, map.name);
+        if (!IsCampaign(map.stage)) continue;
+        SetCampaignName(map.stage, map.name);
+        if (map.loads >= 0) SetLoads(map.stage, map.loads);
     }
 }
 

@@ -3706,7 +3706,8 @@ const impliedFor = () => IMPLIED.filter((p) => !setFor(p) && (p !== 'boss' || !s
 const albCur = () => (A.data ? A.data.albums.find((a) => a.id === A.album) || A.data.albums[0] : null);
 const shown = (t) => (t.places.length ? t.places.filter((p) => p !== 'nowhere') : impliedFor());
 const charName = (id) => (A.data.characters.find((c) => c.id === id) || { name: id }).name;
-const placeName = (p) => (p.startsWith('character:') ? charName(p.slice(10)).toUpperCase() : PLACE_NAME[p] || p);
+const mapName = (id) => ((A.data.maps || []).find((m) => m.id === id) || { name: id }).name;
+const placeName = (p) => (p.startsWith('character:') ? charName(p.slice(10)).toUpperCase() : p.startsWith('map:') ? mapName(p.slice(4)).toUpperCase() : PLACE_NAME[p] || p);
 const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
 
 async function openAlbums() {
@@ -3922,6 +3923,11 @@ function songCard(a, t) {
   const pick = el('select', { 'aria-label': `Add a character for ${t.title}`, onchange: (e) => { if (e.target.value) togglePlace(t, 'character:' + e.target.value, true); } },
     el('option', { value: '', text: '+ Character' }),
     A.data.characters.filter((c) => !chars.includes(c.id)).map((c) => el('option', { value: c.id, text: c.name })));
+  // One map's song (the New Maps and Arenas workshop, 2026-12-15): it plays there, the arena playlist everywhere else.
+  const maps = now.filter((p) => p.startsWith('map:')).map((p) => p.slice(4));
+  const pickMap = el('select', { 'aria-label': `Add a map for ${t.title}`, onchange: (e) => { if (e.target.value) togglePlace(t, 'map:' + e.target.value, true); } },
+    el('option', { value: '', text: '+ Map' }),
+    (A.data.maps || []).filter((m) => !maps.includes(m.id)).map((m) => el('option', { value: m.id, text: m.name })));
   let state;
   if (nowhere) state = 'Nowhere in a run: only the jukebox plays it.';
   else if (implied && now.length) state = `No place set: it plays where no song is set (now ${now.map((p) => IMPLIED_NAME[p]).join(', ')}), not in the shops.`;
@@ -3940,7 +3946,8 @@ function songCard(a, t) {
       PLACES.map(([id, name]) => el('button', { type: 'button', class: 'place' + (implied && now.includes(id) ? ' implied' : ''), 'aria-pressed': String(now.includes(id)),
         onclick: () => togglePlace(t, id), text: name.toUpperCase() })),
       chars.map((c) => el('button', { type: 'button', class: 'place char', 'aria-pressed': 'true', title: `Take it off ${charName(c)}`, onclick: () => togglePlace(t, 'character:' + c, false), text: charName(c).toUpperCase() + ' ×' })),
-      pick),
+      maps.map((m) => el('button', { type: 'button', class: 'place char', 'aria-pressed': 'true', title: `Take it off ${mapName(m)}`, onclick: () => togglePlace(t, 'map:' + m, false), text: mapName(m).toUpperCase() + ' ×' })),
+      pick, pickMap),
     el('div', { class: 'state' + (t.desk ? ' desk' : '') }, state,
       t.desk && t.folder ? el('button', { type: 'button', class: 'linkbtn', onclick: () => setPlaces(t, 'folders'), text: 'Back to its folder\'s places' }) : null));
   card.addEventListener('dragstart', (e) => { A.drag = t.id; card.classList.add('dragging'); e.dataTransfer.setData('text/plain', t.id); e.dataTransfer.effectAllowed = 'copyMove'; });
@@ -4000,6 +4007,15 @@ function zone(place, title, what, tracks, tag) {
     if (t) togglePlace(t, place, true);
   });
   return z;
+}
+
+// The maps with a song of their own in this album; a song gets its first map from its "+ Map".
+function mapZones(a) {
+  const set = (A.data.maps || []).filter((m) => a.tracks.some((t) => t.places.includes('map:' + m.id)));
+  const box = el('div', { class: 'charzones' }, el('h3', { text: 'Maps' }));
+  box.append(set.length ? el('div', { class: 'grid' }, set.map((m) => zone('map:' + m.id, m.name, '', a.tracks, 'div')))
+    : el('p', { class: 'albnote', text: 'No map has a song of its own. "+ Map" on a song sets one: it plays there, the arena playlist everywhere else.' }));
+  return box;
 }
 
 // ---- uploads (U): one at a time, each with its progress; the desk answers with the albums as they are now.
@@ -4225,7 +4241,7 @@ function renderAlbums() {
     const uploads = U.items.filter((u) => u.album === a.id);
     const left = el('div', { class: 'albleft' },
       albumHead(a),
-      el('p', { class: 'albnote', text: 'Drag a song onto a place, or press its buttons; drag it onto another song to change the order (the game lists them so). A character\'s songs join the battle songs in that character\'s runs (every costume of theirs). ✎ edits a name. Each change is saved to configs/music.json for the next package.' }),
+      el('p', { class: 'albnote', text: 'Drag a song onto a place, or press its buttons; drag it onto another song to change the order (the game lists them so). A character\'s songs join the battle songs in that character\'s runs (every costume of theirs); a map\'s song plays on that map in their place. ✎ edits a name. Each change is saved to configs/music.json for the next package.' }),
       warns, dropBox(a), a.tracks.map((t) => songCard(a, t)), uploads.map(uploadCard));
     // Files dropped anywhere on the album's side: into the album, playing everywhere.
     left.addEventListener('dragover', (e) => { if (hasFiles(e)) { e.preventDefault(); left.classList.add('over'); } });
@@ -4239,7 +4255,8 @@ function renderAlbums() {
     const right = el('div', {},
       el('div', { class: 'zones' }, PLACES.map(([id, name, what]) => zone(id, name, what, a.tracks))),
       el('div', { class: 'charzones' }, el('h3', { text: 'Characters' }),
-        el('div', { class: 'grid' }, A.data.characters.map((c) => zone('character:' + c.id, c.name, '', a.tracks, 'div')))));
+        el('div', { class: 'grid' }, A.data.characters.map((c) => zone('character:' + c.id, c.name, '', a.tracks, 'div')))),
+      mapZones(a));
     $('#albbody').replaceChildren(el('div', { class: 'albgrid' }, left, right));
   }
   if (A.edit && A.edit.focus) {

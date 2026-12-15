@@ -540,6 +540,66 @@
     560
    ],
    "picture": "de: Desperate Escape: Jill and Josh"
+  },
+  "712": {
+   "archive": "Extra2Resource.arc",
+   "entry": "id\\jpn\\extra\\extra_22_NOMIP_BM",
+   "texture": [
+    1280,
+    720
+   ],
+   "rect": [
+    900,
+    300,
+    1268,
+    415
+   ],
+   "picture": "de-load-tanks: Desperate Escape: the yard under the facility"
+  },
+  "713": {
+   "archive": "Extra2Resource.arc",
+   "entry": "id\\jpn\\extra\\extra_22_NOMIP_BM",
+   "texture": [
+    1280,
+    720
+   ],
+   "rect": [
+    800,
+    560,
+    1280,
+    710
+   ],
+   "picture": "de-load-fire: Desperate Escape: the burning barricade"
+  },
+  "714": {
+   "archive": "Extra2Resource.arc",
+   "entry": "id\\jpn\\extra\\extra_18_NOMIP_BM",
+   "texture": [
+    512,
+    512
+   ],
+   "rect": [
+    6,
+    236,
+    336,
+    339
+   ],
+   "picture": "de-select: Desperate Escape: the facility at night between its cliffs"
+  },
+  "715": {
+   "archive": "Extra2Resource.arc",
+   "entry": "id\\jpn\\extra\\extra_22_NOMIP_BM",
+   "texture": [
+    1280,
+    720
+   ],
+   "rect": [
+    776,
+    190,
+    1256,
+    340
+   ],
+   "picture": "de-load-lights: Desperate Escape: the floodlights"
   }
  }
 }

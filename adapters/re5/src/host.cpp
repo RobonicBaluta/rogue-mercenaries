@@ -9,6 +9,7 @@
 #include <atomic>
 #include <cstdint>
 #include <mutex>
+#include <string>
 
 #include "autopilot.h"
 #include "director.h"
@@ -71,12 +72,14 @@ void __cdecl SetupDetour() {
     const int role = autopilot::OnlineEntryRole();
     // A solo campaign override can outlive its stage selection. A managed Steam session uses the stage negotiated by RE5,
     // or the online run's campaign area in place of its carrier row (both machines load the same one).
-    const int stage = role < 0 ? g_override.load() : onlineCampaign;
+    const int key = role < 0 ? g_override.load() : onlineCampaign;
+    const int stage = key >= 0 ? online_maps::LoadedStage(key) : -1;  // a yard's key loads its area's stage
     const std::uintptr_t field = SavedStageField();
     const int chosen = field ? ReadOr<std::int32_t>(field, -1) : -1;
     if (stage >= 0 && field && (role < 0 || chosen == online_maps::NativeStage(online_maps::kCampaignCarrierRow))) {
         SafeStore<std::int32_t>(field, stage);
-        RM_LOGI("host: match setup chose stage %d; loading stage %d instead%s", chosen, stage,
+        RM_LOGI("host: match setup chose stage %d; loading stage %d instead%s%s", chosen, stage,
+                key != stage ? (" (map " + std::to_string(key) + ", a yard of it)").c_str() : "",
                 role < 0 ? "" : role == 0 ? " (the online run's campaign area, as host)" : " (the online run's campaign area, as guest)");
     } else if (stage >= 0) {
         RM_LOGW("host: the online run's campaign area %d is not loaded: the setup chose stage %d, not the carrier's %d", stage,
@@ -93,7 +96,7 @@ void __cdecl SetupDetour() {
     bool acquired = false;
     {
         std::lock_guard lock(g_earlyMutex);
-        acquired = g_earlyGate.Setup(GetTickCount(), loaded, role == 0 && director::Available() && onlineHost, role == 1);
+        acquired = g_earlyGate.Setup(GetTickCount(), loaded, role == 0 && director::Available() && onlineHost, role == 1, onlineCampaign);
     }
     if (acquired) {
         director::BlockNativeSpawns(true);

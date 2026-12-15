@@ -134,6 +134,29 @@ struct MapDef {
     /// Mercenaries maps: the stage index 0..7; campaign areas: their stage number (100 and up),
     /// which the adapter's host loads in place of a Mercenaries stage.
     int stage = -1;
+    /// The stage the engine loads for it, when that is not `stage`'s own number (-1): one fight's yard of a long campaign
+    /// area is a map of its own (the user, 2026-12-15, the New Maps and Arenas workshop, "cut": one arena per fight), several
+    /// of them on one stage. `stage` stays the map's key everywhere; only what hands a stage to the engine or reads the
+    /// loaded one back asks LoadedStage.
+    int loads = -1;
+    [[nodiscard]] int LoadedStage() const { return loads >= 0 ? loads : stage; }
+    /// The yard's bounds, across the floor and in height (engine units): a player who leaves them has `seconds` to turn round
+    /// or is put back (the workshop's "edge"; rm::YardWatch). None: the whole stage is the arena.
+    struct Area {
+        std::array<double, 3> min{};
+        std::array<double, 3> max{};
+        [[nodiscard]] bool Holds(double x, double y, double z, double margin = 0.0) const {
+            return x >= min[0] + margin && x <= max[0] - margin && y >= min[1] && y <= max[1] && z >= min[2] + margin &&
+                   z <= max[2] - margin;
+        }
+    };
+    std::optional<Area> area;
+    /// The map pack that brought it (1 and up; 0: the maps before the packs). An added map carries the NEW tag until this
+    /// player's first win there and comes first in line until they have fought there once (the workshop's p-new, p-first).
+    int pack = 0;
+    /// The champion (EconomyConfig::Champions class) at home here (the workshop's p-home: THE BUTCHER at the Floodlight Yard):
+    /// this map's champion is that one, and a fork with the map offers him more often (Champions::home_chance).
+    std::string home_of;
     bool rotation = true;  // runs may pick it (false keeps it for tests)
     /// Where the player starts (campaign areas: the game picks one of the area's entrances at
     /// random, so the adapter moves the player here when an arena begins far from it).

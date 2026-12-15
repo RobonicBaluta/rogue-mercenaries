@@ -23,7 +23,7 @@ def write_doc(doc):
     """configs/maps.json's own layout (scripts/campaign_maps.py write_doc)."""
     text = json.dumps(doc, indent=2)
     text = re.sub(r'\[\s+(-?[\d.]+),\s+(-?[\d.]+),\s+(-?[\d.]+)\s+\]', r'[\1, \2, \3]', text)
-    text = re.sub(r'"(arms|preload|layouts|hide_models|attack_chance)": \[([^\]]*)\]',
+    text = re.sub(r'"(arms|preload|layouts|hide_models|attack_chance|area|montages)": \[([^\]]*)\]',
                   lambda m: f'"{m.group(1)}": [' + ', '.join(x.strip() for x in m.group(2).split(',')) + ']', text)
     text = re.sub(r'\{\s+"weight": (\d+),\s+"fields": \{([^}]*)\}\s+\}',
                   lambda m: '{"weight": ' + m.group(1) + ', "fields": {' + ', '.join(x.strip() for x in m.group(2).split(',') if x.strip()) + '}}', text)

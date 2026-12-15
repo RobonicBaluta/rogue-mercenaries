@@ -694,6 +694,8 @@ RunMap RunController::EndlessMap(int layers, Rng& rng) const {
         for (int a = every; a < layers; a += every) plan.earlier_bosses[a] = AllowedBosses(EndlessBossesAt(a));
         plan.bosses = AllowedBosses(EndlessBossesAt(layers));
     }
+    LineUpMaps(plan);
+    if (!run_.run_map.layers.empty()) plan.kept = &run_.run_map.layers;  // growing: the new arenas know the ones so far
     return GenerateRunMap(*content_, rng, MapPool(), first_arena_, plan);
 }
 
@@ -738,7 +740,7 @@ void RunController::ExtendEndless() {
     Rng breakIns = Rng::Derive(run_.seed, streams::kBreakIn);
     if (break_ins_) PlanBreakIns(*content_, breakIns, run_.run_map, AscensionBreakIns());
     PlanNewEnemiesAfter(run_.seed);
-    if (!run_.style) MarkStops(*content_, Stops(), run_.seed, run_.run_map, static_cast<std::size_t>(from), StopsUntil());
+    if (!run_.style) MarkStops(*content_, Stops(), run_.seed, run_.run_map, static_cast<std::size_t>(from), StopsUntil(), FreshMaps());
     Event e = MakeEvent(EventType::PerkTriggered);
     e.Add("source", "ladder").Add("trigger", "endless_grown").Add("arenas", to);
     Emit(std::move(e));
@@ -1544,14 +1546,14 @@ Status RunController::StartRunWith(std::string_view op, std::string_view charact
             plan.bosses = choices(*length);
             plan.finale = finale ? eco.ladder.finale.boss : -1;
         }
-        run_.run_map = GenerateRunMap(*content_, streams_->route, MapPool(), first_arena_, plan);
-    } else if (style) {
-        // Its stages, every one a regular arena (MapPool leaves the boss maps out of a style run).
-        RunMapPlan plan;
-        plan.layers = run_.arena_count;
+        if (daily == nullptr) LineUpMaps(plan);  // a daily run: the same map for everyone, whatever they played
         run_.run_map = GenerateRunMap(*content_, streams_->route, MapPool(), first_arena_, plan);
     } else {
-        run_.run_map = GenerateRunMap(*content_, streams_->route, MapPool(), first_arena_);
+        // A style run's stages, every one a regular arena (MapPool leaves the boss maps out of it), or a run with no ladder.
+        RunMapPlan plan;
+        plan.layers = run_.arena_count;
+        LineUpMaps(plan);
+        run_.run_map = GenerateRunMap(*content_, streams_->route, MapPool(), first_arena_, plan);
     }
     MarkChampions(0);
     MarkRouteChampions(seed);
@@ -1564,7 +1566,7 @@ Status RunController::StartRunWith(std::string_view op, std::string_view charact
     PlanNewEnemiesAfter(seed);  // the mods folder's enemies, plagas and variants (the New Enemies workshop)
     // "?" stops (rm/stops.h): never in a style run (the user's answers: style "no"); online since 2026-12-09 (the Online:
     // What's Next workshop, q-stops "next"), from its own pool and never on its last layer.
-    if (!style) MarkStops(*content_, Stops(), seed, run_.run_map, 1, StopsUntil());
+    if (!style) MarkStops(*content_, Stops(), seed, run_.run_map, 1, StopsUntil(), daily == nullptr ? FreshMaps() : std::set<int>{});
     last_summary_.reset();
     ++profile_.next_run_number;
     ++profile_.stats.runs_started;
@@ -2077,6 +2079,7 @@ Status RunController::BeginArena(double now) {
     run_.route_choices.clear();
     run_.route_chosen = false;
     run_.phase = Phase::ArenaActive;
+    NoteMapFought(map_stage_, run_.arena_index == 1);  // the next runs' line of maps (RunMapPlan)
 
     // The director runs the arena when the adapter can spawn and the map is known.
     director_.reset();
@@ -3788,16 +3791,19 @@ void RunController::MarkRouteChampions(std::uint64_t seed) {
     for (std::size_t d = 0; d < layers.size(); ++d) {
         const int arena = static_cast<int>(d) + 1;
         std::vector<std::size_t> eligible;
+        std::optional<std::size_t> home;  // the first node whose map is a champion's home: him, there, and more often
         bool bossLayer = false;
         for (std::size_t n = 0; n < layers[d].size(); ++n) {
             layers[d][n].champion = false;
             const MapDef* m = content_->FindMapByStage(layers[d][n].map_key);
             if (m != nullptr && m->boss) bossLayer = true;
             if (m != nullptr && !m->boss && c.For(*m, online_run_) != nullptr) eligible.push_back(n);
+            if (!home && m != nullptr && !m->boss && c.Home(*m, online_run_) != nullptr) home = eligible.size() - 1;
         }
         // Two draws a layer whatever it holds: a layer's marks never depend on another's draws.
-        const bool hit = rng.Chance(c.route_chance);
-        const std::size_t which = rng.Index(std::max<std::size_t>(1, eligible.size()));
+        const bool hit = rng.Chance(c.RouteChance(home.has_value()));
+        const std::size_t drawn = rng.Index(std::max<std::size_t>(1, eligible.size()));
+        const std::size_t which = home.value_or(drawn);
         const bool fork = layers[d].size() > 1;
         last = hit && fork && !last && !bossLayer && arena >= c.route_from_arena && which < eligible.size();
         if (last) layers[d][eligible[which]].champion = true;
@@ -3996,6 +4002,7 @@ Result<ArenaResult> RunController::CompleteArena(double now, ArenaEnd end) {
     for (const std::int64_t n : a.bonus_naira) result.bonus_naira += n;
     result.style_added = a.style_added;
     std::string beatenBoss;  // "boss:<class>" when its boss was beaten here (achievements)
+    if (!cut) NoteMapWon(map_stage_);  // a new map loses its NEW tag
     if (const MapDef* map = content_->FindMapByStage(map_stage_)) {
         result.arena_name = map->name;
         // A boss arena whose boss became its champion fight (BossToChampion) beat no boss.
@@ -5202,6 +5209,51 @@ bool RunController::MeetEnemy(std::string_view key) {
     if (!profile_.stats.met_enemies.insert(std::string(key)).second) return false;
     SaveProfile("met_enemy");
     return true;
+}
+
+bool RunController::MapIsNew(int map_key) const {
+    const MapDef* map = map_key >= 0 ? content_->FindMapByStage(map_key) : nullptr;
+    return map != nullptr && map->pack > 0 && profile_.stats.maps_won.count(map->id) == 0;
+}
+
+void RunController::NoteMapFought(int map_key, bool first_of_run) {
+    const MapDef* map = map_key >= 0 ? content_->FindMapByStage(map_key) : nullptr;
+    if (map == nullptr) return;
+    ProfileStats& s = profile_.stats;
+    if (first_of_run) s.last_run_maps.clear();
+    s.maps_fought.insert(map->id);
+    if (std::find(s.last_run_maps.begin(), s.last_run_maps.end(), map->id) == s.last_run_maps.end()) s.last_run_maps.push_back(map->id);
+}
+
+void RunController::NoteMapWon(int map_key) {
+    if (const MapDef* map = map_key >= 0 ? content_->FindMapByStage(map_key) : nullptr) profile_.stats.maps_won.insert(map->id);
+}
+
+std::set<int> RunController::FreshMaps() const {
+    std::set<int> out;
+    for (const MapDef& map : content_->maps()) {
+        if (map.pack > 0 && !map.boss && profile_.stats.maps_fought.count(map.id) == 0) out.insert(map.stage);
+    }
+    return out;
+}
+
+void RunController::LineUpMaps(RunMapPlan& plan) const {
+    const ProfileStats& s = profile_.stats;
+    plan.fresh = FreshMaps();
+    for (const MapDef& map : content_->maps()) {
+        if (std::find(s.last_run_maps.begin(), s.last_run_maps.end(), map.id) != s.last_run_maps.end()) plan.last.insert(map.stage);
+    }
+}
+
+std::vector<int> RunController::FirstInLine(const std::vector<int>& keys) const {
+    RunMapPlan plan;
+    LineUpMaps(plan);
+    std::vector<int> fresh, others;
+    for (const int key : keys) {
+        if (plan.fresh.count(key) != 0) fresh.push_back(key);
+        if (plan.last.count(key) == 0) others.push_back(key);
+    }
+    return !fresh.empty() ? fresh : !others.empty() ? others : keys;
 }
 
 std::optional<RunController::ChampionBossView> RunController::ChampionBoss() const {

@@ -4,6 +4,7 @@
 #pragma once
 
 #include <algorithm>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -22,8 +23,16 @@ inline const char* Letter(rm::Rating r) {
     }
 }
 
+/// A map not played yet that is new to this player (the New Maps workshop, p-new): tagged on the map while it lies ahead.
+inline bool TagsNew(const nativemenu::MapNode& node) {
+    using State = nativemenu::MapNode::State;
+    return !node.stop && !node.boss && node.stage >= 0 && (node.state == State::Choice || node.state == State::Later);
+}
+/// A route choice's line with the tag's words ("TIER 2   NEW MAP").
+inline std::string NewDetail(const std::string& detail) { return detail.empty() ? "NEW MAP" : detail + "   NEW MAP"; }
+
 inline nativemenu::RunMap Make(const std::vector<std::vector<rm::RunMapNodeView>>& layers, const std::vector<rm::ArenaResult>& results,
-                               const std::vector<rm::RouteChoice>& choices) {
+                               const std::vector<rm::RouteChoice>& choices, const std::function<bool(int)>& isNew = {}) {
     using State = nativemenu::MapNode::State;
     nativemenu::RunMap map;
     int hereLayer = -1, hereNode = -1;
@@ -81,6 +90,7 @@ inline nativemenu::RunMap Make(const std::vector<std::vector<rm::RunMapNodeView>
                 node.name = met ? result->stop_title : "?";
                 if (result && !result->stop_id.empty()) node.rating.clear();
             }
+            node.fresh = isNew && TagsNew(node) && isNew(node.stage);
             out.push_back(std::move(node));
         }
         if (bossLayer) bossArenas.push_back(static_cast<int>(l) + 1);

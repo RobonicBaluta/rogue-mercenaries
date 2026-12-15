@@ -2650,7 +2650,7 @@ void ParseMaps(const Diag& file, const json& doc, std::vector<MapDef>& out) {
         MapDef map;
         if (!ReadId(d, e, map.id)) continue;
         d = file.Sub(": map " + Q(map.id));
-        CheckKeys(d, e, {"id", "name", "stage", "rotation", "start", "start2", "points", "small_only_points", "special_points", "chests", "preload", "layouts", "hide_models", "no_jump_down", "roster", "boss", "max_alive", "min_player_distance", "max_player_distance", "special_after", "max_specials"});
+        CheckKeys(d, e, {"id", "name", "stage", "loads", "area", "pack", "home_of", "rotation", "start", "start2", "points", "small_only_points", "special_points", "chests", "preload", "layouts", "hide_models", "no_jump_down", "roster", "boss", "max_alive", "min_player_distance", "max_player_distance", "special_after", "max_specials"});
         if (const auto s = e.find("start"); s != e.end()) {
             if (!s->is_array() || s->size() != 3 || !(*s)[0].is_number() || !(*s)[1].is_number() || !(*s)[2].is_number()) {
                 d.Error("field 'start' must be [x, y, z]");
@@ -2671,6 +2671,36 @@ void ParseMaps(const Diag& file, const json& doc, std::vector<MapDef>& out) {
         std::int64_t stage = -1;
         if (GetInt(d, e, "stage", stage, true) && stage < 0) d.Error("field 'stage' must be >= 0");
         map.stage = static_cast<int>(stage);
+        // A yard of a longer campaign stage: its own key, the stage it loads, its bounds (MapDef::loads, area).
+        std::int64_t loads = -1;
+        if (GetInt(d, e, "loads", loads, false)) {
+            // The same chapter as its key: the engine's own chapter checks then read the key's as the loaded stage's. Under 30
+            // in it, the keys an online run's packets can name (adapters/re5/src/online_maps.h IsCampaign).
+            const auto campaign = [](std::int64_t s) { return s >= 100 && s < 800 && s / 100 != 4 && s % 100 < 30; };
+            if (!campaign(stage) || !campaign(loads) || loads / 100 != stage / 100 || loads == stage) {
+                d.Error("field 'loads' must be another campaign stage of the same chapter as 'stage', both under its number 30");
+            } else {
+                map.loads = static_cast<int>(loads);
+            }
+        }
+        if (const auto a = e.find("area"); a != e.end()) {
+            const bool numbers = a->is_array() && a->size() == 6 && std::all_of(a->begin(), a->end(), [](const json& v) { return v.is_number(); });
+            if (!numbers || (*a)[0].get<double>() >= (*a)[3].get<double>() || (*a)[1].get<double>() >= (*a)[4].get<double>() ||
+                (*a)[2].get<double>() >= (*a)[5].get<double>()) {
+                d.Error("field 'area' must be [min x, min y, min z, max x, max y, max z]");
+            } else {
+                MapDef::Area area;
+                for (std::size_t k = 0; k < 3; ++k) {
+                    area.min[k] = (*a)[k].get<double>();
+                    area.max[k] = (*a)[k + 3].get<double>();
+                }
+                map.area = area;
+            }
+        }
+        std::int64_t pack = 0;
+        if (GetInt(d, e, "pack", pack, false) && (pack < 0 || pack > 99)) d.Error("field 'pack' must be 0..99");
+        map.pack = static_cast<int>(pack);
+        GetString(d, e, "home_of", map.home_of, false);
         std::int64_t maxAlive = 8;
         if (GetInt(d, e, "max_alive", maxAlive, false) && (maxAlive < 1 || maxAlive > 40)) d.Error("field 'max_alive' must be 1..40");
         map.max_alive = static_cast<int>(maxAlive);
@@ -3028,6 +3058,17 @@ void ParseMaps(const Diag& file, const json& doc, std::vector<MapDef>& out) {
         }
         if (std::any_of(out.begin(), out.end(), [&](const MapDef& o) { return o.id == map.id || o.stage == map.stage; })) {
             d.Error("duplicate map id or stage");
+        }
+        // Whoever appears outside the yard would be where the player may not go.
+        if (map.area) {
+            const auto inside = [&](const std::array<double, 3>& p) { return map.area->Holds(p[0], p[1], p[2]); };
+            const auto all = [&](const std::vector<std::array<double, 3>>& list) { return std::all_of(list.begin(), list.end(), inside); };
+            if (!map.start || !inside(*map.start) || (map.start2 && !inside(*map.start2))) d.Error("a map with an 'area' needs its start inside it");
+            if (!all(map.points) || !all(map.small_only_points) || !all(map.special_points) || !all(map.chests)) d.Error("every point and chest of a map with an 'area' must be inside it");
+        }
+        if (!map.home_of.empty() &&
+            std::none_of(map.roster.begin(), map.roster.end(), [&](const MapEnemy& r) { return r.unit_class == map.home_of; })) {
+            d.Error("field 'home_of' must be a class of its roster");
         }
         out.push_back(std::move(map));
     }
@@ -3568,7 +3609,7 @@ void ParseEconomy(const Diag& file, const json& doc, EconomyConfig& eco) {
         if (const json* s = Section(d, doc, "champions")) {
             const Diag cd = d.Sub(": champions");
             auto& ch = eco.champions;
-            CheckKeys(cd, *s, {"_comment", "hp_mult", "add_at", "adds", "classes", "route_chance", "route_from_arena", "route_reward_mult",
+            CheckKeys(cd, *s, {"_comment", "hp_mult", "add_at", "adds", "classes", "route_chance", "home_chance", "route_from_arena", "route_reward_mult",
                                "adds_by_level", "growth_from_arena", "growth_per_arena", "growth_max", "pay_with_health", "boss"});
             GetLevelList(cd, *s, "adds_by_level", ch.adds_by_level, 12);
             GetIntRange(cd, *s, "growth_from_arena", ch.growth_from_arena, false, 1, 50);
@@ -3598,6 +3639,7 @@ void ParseEconomy(const Diag& file, const json& doc, EconomyConfig& eco) {
             if (GetNumber(cd, *s, "hp_mult", ch.hp_mult, false)) CheckRange(cd, "hp_mult", ch.hp_mult, 0.1, 20.0);
             GetIntRange(cd, *s, "adds", ch.adds, false, 0, 12);
             if (GetNumber(cd, *s, "route_chance", ch.route_chance, false)) CheckRange(cd, "route_chance", ch.route_chance, 0.0, 1.0);
+            if (GetNumber(cd, *s, "home_chance", ch.home_chance, false)) CheckRange(cd, "home_chance", ch.home_chance, 0.0, 1.0);
             GetIntRange(cd, *s, "route_from_arena", ch.route_from_arena, false, 2, 50);
             if (GetNumber(cd, *s, "route_reward_mult", ch.route_reward_mult, false))
                 CheckRange(cd, "route_reward_mult", ch.route_reward_mult, 1.0, 5.0);
@@ -4824,6 +4866,12 @@ private:
                 eco_d.Error(what + " references unknown map " + std::to_string(home));
             } else if (std::none_of(m->roster.begin(), m->roster.end(), [&](const MapEnemy& e) { return e.unit_class == unit_class; })) {
                 eco_d.Error(what + ": map " + std::to_string(home) + " (" + m->name + ") has no " + unit_class + " in its roster");
+            }
+        }
+        // A champion's home is for one of the champions.
+        for (const MapDef& m : c.maps_) {
+            if (!m.home_of.empty() && c.economy_.champions.Home(m) == nullptr) {
+                eco_d.Error("map " + Q(m.id) + " is the home of " + m.home_of + ", which champions.classes does not list");
             }
         }
         // A big one breaking in travels as a guest, named and sized by champions.

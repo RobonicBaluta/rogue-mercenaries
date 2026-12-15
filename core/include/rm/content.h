@@ -154,6 +154,13 @@ public:
         return nullptr;
     }
 
+    [[nodiscard]] const MapDef* FindMap(std::string_view id) const {
+        for (const MapDef& m : maps_) {
+            if (m.id == id) return &m;
+        }
+        return nullptr;
+    }
+
     [[nodiscard]] const PerkDef* FindPerk(std::string_view id) const;
     [[nodiscard]] const WeaponBaseDef* FindWeapon(std::string_view id) const;
     [[nodiscard]] const CharacterDef* FindCharacter(std::string_view id) const;
