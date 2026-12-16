@@ -116,6 +116,7 @@ struct Verified {
     bool em0bLetGo = false;     // a Bui Kichwa dying mid-leap lets go only of a player it holds (hooks_combat.cpp)
     bool faderState = false;    // developer: the fader's state, logged (dev "screenwatch")
     bool stage308Setup = false; // s308's setup can be kept from its null read (stage_fixes.cpp)
+    bool stage705Update = false; // s705's update can be kept from its null read (stage_fixes.cpp)
     bool onlineProbe = false;   // developer: native online custom-message ping hook
     bool onlineSessions = false; // Steam lobby create/join/search/QoS entry points
     bool onlineSessionActions = false; // native high-level host/search/join request helpers

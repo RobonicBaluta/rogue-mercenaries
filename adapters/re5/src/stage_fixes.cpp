@@ -15,6 +15,7 @@
 #include "log.h"
 #include "memory.h"
 #include "re5_layout.h"
+#include "sewers_scene.h"
 
 namespace rmre5::stagefix {
 namespace {
@@ -23,6 +24,7 @@ using SetupFn = void(__fastcall*)(std::uintptr_t scene, void* edx);
 using FindModelFn = std::uintptr_t(__thiscall*)(std::uintptr_t list, int kind, int id);
 
 SetupFn g_origS308Setup = nullptr;
+SetupFn g_origS705Update = nullptr;
 std::atomic<bool> g_inRun{false};
 
 // The player's flamethrower as the stage looks it up: the model list's uBioModel of kind 0, id 1
@@ -60,6 +62,47 @@ void __fastcall S308SetupDetour(std::uintptr_t scene, void* edx) {
     const bool ok = BaseSetup(scene);
     RM_LOGI("stage fix: s308's own setup skipped (%s); its base setup %s", inRun ? "a run's arena" : "no flamethrower",
             ok ? "ran" : "faulted");
+}
+
+// The Sewers' update, each frame: the steps that need what the map hides, or that are the story's, put back first
+// (sewers_scene.h has why).
+void __fastcall S705UpdateDetour(std::uintptr_t scene, void* edx) {
+    static bool told = false;  // this arena's line is in the log
+    SewersScene now;
+    bool read = SafeRead(scene + re5::off::kS705PressStep, now.pressStep) && SafeRead(scene + re5::off::kS705IntroStep, now.introStep);
+    for (std::size_t i = 0; i < now.presses.size(); ++i) read = read && SafeRead(scene + re5::off::kS705Presses + i * 4, now.presses[i]);
+    if (read) {
+        const auto app = ReadOr<std::uintptr_t>(re5::addr::kGameRoot, 0);
+        const auto work = app ? ReadOr<std::uintptr_t>(app + re5::off::kGameWork, 0) : 0;
+        const SewersSteps steps = SewersStepsFor(now, work && ReadOr<std::int32_t>(work + re5::off::kGameMode, -1) == 2);
+        if (steps.introSkipped) {  // the match's first update
+            told = false;
+            SafeStore<std::uint8_t>(scene + re5::off::kS705IntroStep, steps.intro);
+            RM_LOGI("stage fix: the Sewers' way in (two players getting up) left out of the match");
+        }
+        if (steps.pressHeld) {
+            SafeStore<std::uint8_t>(scene + re5::off::kS705PressStep, steps.press);
+            if (!told) {
+                told = true;
+                int there = 0;
+                for (const std::uintptr_t press : now.presses) there += press != 0 ? 1 : 0;
+                RM_LOGI("stage fix: the Sewers' presses are hidden (%d of 4 there): the count of what they crush stays off", there);
+            }
+        }
+    }
+    g_origS705Update(scene, edx);
+}
+
+bool QueueHook(std::uintptr_t address, void* detour, SetupFn* original, const char* what) {
+    auto* target = reinterpret_cast<void*>(address);
+    MH_STATUS status = MH_CreateHook(target, detour, reinterpret_cast<void**>(original));
+    if (status == MH_OK) status = MH_QueueEnableHook(target);
+    if (status != MH_OK) {
+        RM_LOGE("stage fix: hook %s at 0x%08X failed: %s", what, static_cast<unsigned>(address), MH_StatusToString(status));
+        return false;
+    }
+    RM_LOGI("stage fix: %s hook queued", what);
+    return true;
 }
 
 // Stage 100's own checks (stage_fixes.h): the bytes the game has, and the ones a run's match gets.
@@ -117,20 +160,20 @@ bool SwitchStage100(bool off) {
 }  // namespace
 
 bool Install() {
-    if (!engine::Caps().stage308Setup) {
+    bool ok = true;
+    if (engine::Caps().stage308Setup) {
+        ok = QueueHook(re5::addr::kFnS308Setup, reinterpret_cast<void*>(&S308SetupDetour), &g_origS308Setup, "s308 setup");
+    } else {
         RM_LOGW("stage fix: s308's setup signatures missing; s308 is left as it is");
-        return false;
+        ok = false;
     }
-    auto* target = reinterpret_cast<void*>(re5::addr::kFnS308Setup);
-    MH_STATUS status = MH_CreateHook(target, reinterpret_cast<void*>(&S308SetupDetour), reinterpret_cast<void**>(&g_origS308Setup));
-    if (status == MH_OK) status = MH_QueueEnableHook(target);
-    if (status != MH_OK) {
-        RM_LOGE("stage fix: hook s308 setup at 0x%08X failed: %s", static_cast<unsigned>(re5::addr::kFnS308Setup),
-                MH_StatusToString(status));
-        return false;
+    if (engine::Caps().stage705Update) {
+        ok = QueueHook(re5::addr::kFnS705Update, reinterpret_cast<void*>(&S705UpdateDetour), &g_origS705Update, "s705 update") && ok;
+    } else {
+        RM_LOGW("stage fix: s705's update signatures missing; s705 is left as it is");
+        ok = false;
     }
-    RM_LOGI("stage fix: s308 setup hook queued");
-    return true;
+    return ok;
 }
 
 void SetInRun(bool inRun, bool runWanted, bool inMatch) {

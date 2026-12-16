@@ -11,6 +11,7 @@
 #include "../adapters/re5/src/boss_holds.h"
 #include "../adapters/re5/src/online_lobby_browser.h"
 #include "../adapters/re5/src/player_rescues.h"
+#include "../adapters/re5/src/sewers_scene.h"
 #include "../adapters/re5/src/steam_ping.h"
 #include "../adapters/re5/src/stuck_enemies.h"
 #include "../adapters/re5/src/zero_health.h"
@@ -544,4 +545,83 @@ TEST_CASE("Browse Hosts' ping uses Steam's real slots and trusts slot 1 only whe
     CHECK_FALSE(steamping::RelayStatusTrusted(false, 100, 3));      // not the status's own field
     CHECK_FALSE(steamping::RelayStatusTrusted(false, 0x1234, 0x1234));  // no availability: another vtable
     CHECK_FALSE(steamping::RelayStatusTrusted(false, INT32_MIN, INT32_MIN));
+}
+
+// ---- The Sewers --------------------------------------------------------------------------------------------------------
+
+namespace {
+// The two steps of the game's own update (0x00761550) that sewers_scene.h is about, for the presses the stage has (0: hidden).
+// False when it would read a press that is not there (0x00761F42).
+bool SewersUpdate(SewersScene& scene, const std::array<std::uintptr_t, 4>& stage, int players, int& gettingUp) {
+    for (std::size_t i = 0; i < stage.size(); ++i) {
+        if (scene.presses[i] == 0) scene.presses[i] = stage[i];
+    }
+    if (scene.introStep == 0) {
+        scene.introStep = 1;
+    } else if (scene.introStep == 1) {
+        if (players == 2) scene.introStep = 2;
+    } else if (scene.introStep == 2) {
+        ++gettingUp;
+        scene.introStep = 3;
+    }
+    if (scene.pressStep == 0) {  // it looks whether they are there, and goes on either way
+        scene.pressStep = 1;
+        return true;
+    }
+    for (const std::uintptr_t press : scene.presses) {
+        if (press == 0) return false;
+    }
+    scene.pressStep = 2;
+    return true;
+}
+
+// Ten seconds of an arena, the steps put back before each update when `fixed`: the update that crashes (from 0), or -1.
+int SewersArena(SewersScene& scene, const std::array<std::uintptr_t, 4>& stage, int players, bool mercenaries, bool fixed, int& gettingUp) {
+    gettingUp = 0;
+    for (int update = 0; update < 600; ++update) {
+        if (fixed) {
+            const SewersSteps steps = SewersStepsFor(scene, mercenaries);
+            scene.pressStep = steps.press;
+            scene.introStep = steps.intro;
+        }
+        if (!SewersUpdate(scene, stage, players, gettingUp)) return update;
+    }
+    return -1;
+}
+}  // namespace
+
+TEST_CASE("The Sewers without its presses does not crash as the arena starts (Discord 1582702395186614273, 1582721704793481246)",
+          "[softlocks][sewers]") {
+    using Presses = std::array<std::uintptr_t, 4>;
+    const Presses hidden{}, there{0x1000, 0x2000, 0x3000, 0x4000}, three{0x1000, 0x2000, 0, 0x4000};
+    int gettingUp = 0;
+    SewersScene scene;
+    CHECK(SewersArena(scene, hidden, 1, true, false, gettingUp) == 1);  // without the fix: the second update
+    for (const Presses& stage : {hidden, three}) {
+        for (const int players : {1, 2}) {
+            scene = {};
+            CHECK(SewersArena(scene, stage, players, true, true, gettingUp) == -1);
+            CHECK(gettingUp == 0);
+        }
+    }
+    // The presses built (the map editor can show them again): their count runs as the game's does.
+    scene = {};
+    CHECK(SewersArena(scene, there, 1, true, true, gettingUp) == -1);
+    CHECK(scene.pressStep == 2);
+    const SewersSteps built = SewersStepsFor(SewersScene{there, 3, kSewersIntroNone}, true);
+    CHECK(built.press == 3);
+    CHECK_FALSE(built.pressHeld);
+    CHECK_FALSE(built.introSkipped);
+}
+
+TEST_CASE("The Sewers' way in is left out of a Mercenaries match, and stays the campaign's", "[softlocks][sewers]") {
+    const std::array<std::uintptr_t, 4> there{0x1000, 0x2000, 0x3000, 0x4000};
+    int gettingUp = 0;
+    SewersScene scene;
+    CHECK(SewersArena(scene, there, 2, false, true, gettingUp) == -1);
+    CHECK(gettingUp == 1);  // the campaign's two players get up, once
+    scene = {};
+    CHECK(SewersArena(scene, there, 2, true, true, gettingUp) == -1);
+    CHECK(gettingUp == 0);
+    CHECK(scene.introStep == kSewersIntroNone);
 }

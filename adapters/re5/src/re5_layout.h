@@ -155,6 +155,9 @@ constexpr std::uintptr_t kFnS308Setup = 0x0074CFB0;
 constexpr std::uintptr_t kFnSceneBaseSetup = 0x0072D240;
 constexpr std::uintptr_t kFnFindModel = 0x007F2FD0;
 constexpr std::uintptr_t kModelList = 0x011B2200;
+// The Sewers' scene (aS705, vtable 0x00F579B0, constructor 0x00760FA0): its update (slot +0x1C, fastcall (scene)), the
+// only code of the class that reads its presses (off::kS705Presses; stage_fixes.cpp, sewers_scene.h).
+constexpr std::uintptr_t kFnS705Update = 0x00761550;
 constexpr std::uintptr_t kFnPlActTestStart = 0x00C91600;
 constexpr std::uintptr_t kFnPlActTestUpdate = 0x00C76EA0;
 constexpr std::uintptr_t kFnActionDefaultDone = 0x00C71510;
@@ -1367,6 +1370,12 @@ constexpr std::size_t kHitValid = 0x48;  // uint8
 constexpr std::size_t kGameWork = 0x1042C;
 // game work
 constexpr std::size_t kGameMode = 0x58;       // int32; Mercenaries code checks 2 and 5
+// aS705 (addr::kFnS705Update): the four presses (uOmS705ceil, set ids 11 to 14; looked up until found), the step of the
+// count of the enemies they crush (uint8: 0 starts it, 2 and 3 read the presses), and the step of the story's way in
+// (uint8: 0 asks for room 0, 1 waits for two players, 2 puts both in aS705::Motion; 10 when the room is another).
+constexpr std::size_t kS705Presses = 0x658;
+constexpr std::size_t kS705PressStep = 0x6EE;
+constexpr std::size_t kS705IntroStep = 0x6EC;
 constexpr std::size_t kGameStage = 0x574;     // int32 (hypothesis: stage/area id)
 constexpr std::size_t kMercTimer = 0x680;     // float seconds remaining (display mirror, rewritten each frame)
 constexpr std::size_t kMercKills = 0x58C;     // int32 Mercenaries kill counter (150/400 cap ends the match)
@@ -1897,6 +1906,11 @@ inline constexpr Signature kSignatures[] = {
     {"em40_ctor_story_wait", 0x008AE09C, "C6 86 C0 20 00 00 01 88 9E C1 20 00 00"},
     {"em40_intel_release", 0x0099C39F, "8B 86 80 02 00 00 88 98 C0 20 00 00 C6 80 E9 1F 00 00 01"},
     {"em40_part_life_apply", 0x008AE1E0, "56 8B 74 24 08 85 F6 0F 84 B5 00 00 00 66 8B 86 E0 00 00 00 66 05 C8 00 66 85 C0 0F B7 D0 66 89 81 74 1F 00 00"},
+    // The Sewers' update: `push ebp; mov ebp, esp; and esp, -16; sub esp, 0x74; mov eax, [0x012340A4]; test [eax+0x10434], 0x500;
+    // push ebx; push esi; mov esi, ecx`; and the read that crashed: `xor ecx, ecx; lea edx, [ebx+0x658]; mov eax, [edx];
+    // mov eax, [eax+0x10E0]; cmp eax, 2`.
+    {"s705_update", addr::kFnS705Update, "55 8B EC 83 E4 F0 83 EC 74 A1 A4 40 23 01 F7 80 34 04 01 00 00 05 00 00 53 56 8B F1"},
+    {"s705_press_read", 0x00761F38, "33 C9 8D 93 58 06 00 00 8B 02 8B 80 E0 10 00 00 83 F8 02"},
     // s308's setup: `sub esp, 0x14; push ebp; mov ebp, ecx; call 0x0072D240`, `test [eax+0x10434], 0x500`;
     // its read of the flamethrower's fuel (`mov edx, [ebp+0x664]; mov eax, [edx+0x1AF8]`); the
     // model lookup; the base setup; aS308's getDTI.

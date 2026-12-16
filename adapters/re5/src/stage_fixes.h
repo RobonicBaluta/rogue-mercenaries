@@ -10,6 +10,11 @@
 // first); the stage's update checks the flamethrower before it uses it, so its fuel tanks and
 // their scenes stay off. research/re5-engine-map.md "Stage s308".
 //
+// s705 (aS705, The Sewers of Lost in Nightmares): the map hides the four spiked presses, and the scene's update
+// (0x00761550) reads all four without a check: 0.3.9c crashed two frames into every arena there (0x00761F42, 2026-12-16).
+// Before each of its updates the step that reads them is put back while one is missing, and in a Mercenaries match the
+// story's way in is left out (sewers_scene.h). With the presses there and in the campaign it runs as it is.
+//
 // s100 (Civilian Checkpoint, chapter 1-1's walk into town) holds back the player's weapon and
 // inventory with checks of the stage number itself (2026-11-21, the user: "civilian checkpoint you
 // don't spawn with weapons tho and can't access your inventory"): the player's walk without a
