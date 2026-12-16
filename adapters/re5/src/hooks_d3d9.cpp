@@ -92,7 +92,7 @@ HRESULT STDMETHODCALLTYPE SwapPresentDetour(IDirect3DSwapChain9* chain, const RE
 
 HRESULT STDMETHODCALLTYPE ResetDetour(IDirect3DDevice9* device, D3DPRESENT_PARAMETERS* params) {
     overlay::OnBeforeReset();
-    const HRESULT hr = g_origReset(device, params);
+    const HRESULT hr = ResetWhileLost(device, g_origReset(device, params), [&] { return g_origReset(device, params); });
     if (SUCCEEDED(hr)) {
         overlay::OnAfterReset();
     }

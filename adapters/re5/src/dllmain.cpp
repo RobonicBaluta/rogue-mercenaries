@@ -143,6 +143,8 @@ DWORD StartMod() {
     if (engine::Caps().buildIdentity) {
         InstallFatalErrorHook();
         InstallBufferLockHooks();
+        InstallCardWaitHook();   // a card that never answers the device reset's wait (device_lost.h)
+        InstallModelGuard();     // a model whose parts point past its vertices (model_guard.h)
         InstallShotPassGuard();  // a shot whose gun is gone (shot_guard.h)
         engine::ApplyCodeFixes();
         hudnames::InstallTabHook();  // each inventory tab its own player's name (hud_names.h)

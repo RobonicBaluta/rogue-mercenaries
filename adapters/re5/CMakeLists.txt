@@ -51,6 +51,7 @@ set(RM_RE5_SOURCES
     src/hooks_input.cpp
     src/hooks_d3d9.cpp
     src/device_lost.cpp
+    src/model_guard.cpp
     src/gpu_memory.cpp
     src/shot_guard.cpp
     src/overlay.cpp

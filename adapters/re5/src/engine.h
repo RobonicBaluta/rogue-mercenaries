@@ -94,6 +94,8 @@ struct Verified {
     bool timeBonus = false;     // time-bonus pickups and the countdown add (chests)
     bool fatalHandler = false;  // the engine's fatal error handler (its message is logged)
     bool bufferLocks = false;   // the renderer's dynamic buffer locks (a device lost there is survived)
+    bool modelLoad = false;     // rModel's loader (a model whose parts point past its vertices is mended, model_guard.h)
+    bool waitForCard = false;   // the renderer's wait for the card, made to end (device_lost.h)
     bool itemBox = false;       // the campaign Organize/Buy screen can be created (M7, research)
     bool matchSetup = false;    // the Mercenaries match setup and the save's stage field
     bool worldObjects = false;  // the object manager: set spawn, create, set records

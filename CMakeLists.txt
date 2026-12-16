@@ -309,6 +309,7 @@ if(RM_BUILD_TESTS)
         tests/test_real_blasts.cpp
         tests/test_shock_stuns.cpp
         tests/test_device_lost.cpp
+        tests/test_model_guard.cpp
         tests/test_element_looks.cpp
         tests/test_top_right_text.cpp
         tests/test_arena_tags.cpp

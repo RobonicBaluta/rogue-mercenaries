@@ -26,8 +26,9 @@ constexpr std::int32_t kOutOfVideoMemory = static_cast<std::int32_t>(0x8876017Cu
 
 /// Present out of memory. A tester's game stopped with "ERR08 : Memory overrun" on a stage's first frame, twice, as
 /// Schoolgirl Sherry (Discord "Sherry crash overrun" 1581746723901014047, 2026-12-13, 0.3.8a): the driver's Present said
-/// E_OUTOFMEMORY with 2.5 GB of the 4 GB address space free (the game large-address-aware), so the graphics memory ran out,
-/// not the game's; the game's D3D result check (0x0045B3F0) ends the game with ERR08 on E_OUTOFMEMORY and
+/// E_OUTOFMEMORY with 2.5 GB of the 4 GB address space free (the game large-address-aware) and, in a later log (0.3.9c,
+/// 2026-12-16), 221 MB of a 7,238 MB graphics budget in use: no memory had run out, the card had failed on a model whose
+/// parts point past its vertices (model_guard.h). The game's D3D result check (0x0045B3F0) ends the game with ERR08 on E_OUTOFMEMORY and
 /// D3DERR_OUTOFVIDEOMEMORY alone. Told D3DERR_DEVICELOST instead, the game takes its own way back from a lost device
 /// (0x00454F44 marks it; 0x00452E80 sees TestCooperativeLevel's D3D_OK as "reset now", releases its D3DPOOL_DEFAULT
 /// resources and resets the device), which that PC already went through about twice a session. A few in a row with no
@@ -59,6 +60,50 @@ private:
     int goodFrames_ = kCuredFrames;
     int total_ = 0;
 };
+
+/// The renderer's wait for the card (0x004559A0): it asks the card to mark the end of its work and polls until it has,
+/// without a limit. The device reset waits that way three times. Discord "black screen after arena 39.c"
+/// (1582702674384658544, 2026-12-16): Present lost the device 0.3 s into an arena, the reset began, and the driver never
+/// answered the first wait: no frame again, the screen black until the player closed the game (and once more where the
+/// device was only called lost, PresentMemory above). Nothing depends on the answer: the reset lets go of its resources and
+/// asks the driver for a new device either way. So the wait ends.
+class CardWaits {
+public:
+    static constexpr std::uint32_t kFirstMs = 3000;  // longer than Windows gives a hung card (2 s) before it restarts it
+    static constexpr std::uint32_t kNextMs = 200;    // the next ones, once the card let one pass
+    static constexpr std::uint32_t kSpinMs = 50;     // polled without a pause for so long, as the game does; then every ms
+
+    std::uint32_t LimitMs() const { return silent_ ? kNextMs : kFirstMs; }
+    void Ended(bool answered) { silent_ = !answered; }
+    void DeviceReset() { silent_ = false; }
+
+private:
+    bool silent_ = false;
+};
+
+struct CardWait {
+    bool answered = false;
+    std::uint32_t ms = 0;
+};
+
+/// How long a Reset that says the device is still lost is tried again: the game takes that answer for its fatal error,
+/// and a card that did not answer the wait above may still be restarting.
+constexpr std::uint32_t kResetAgainMs = 5000;
+
+/// Polls `busy` until it says no or `limitMs` are over on `clock` (ms, may wrap); `nap` sleeps so many ms between.
+template <class Busy, class Clock, class Nap>
+CardWait WaitForCard(Busy busy, Clock clock, Nap nap, std::uint32_t limitMs) {
+    CardWait wait;
+    const std::uint32_t start = clock();
+    while (busy()) {
+        wait.ms = clock() - start;
+        if (wait.ms >= limitMs) return wait;
+        nap(wait.ms < CardWaits::kSpinMs ? 0u : 1u);
+    }
+    wait.ms = clock() - start;
+    wait.answered = true;
+    return wait;
+}
 
 // The game's buffer (vertex and index alike, made by 0x005ECEB0 / 0x005ECFD0): +0xC flags, +0x10 the IDirect3D*Buffer9,
 // +0x14 the locked data, +0x18 its size in bytes.

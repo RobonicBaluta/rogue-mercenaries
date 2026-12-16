@@ -134,6 +134,39 @@ TEST_CASE("Present's out of memory: a cure (enough good frames) starts a new row
     CHECK(resetting.Answer(kOutOfMemory) == kOutOfMemory);
 }
 
+// "black screen after arena 39.c" (2026-12-16): the reset's first wait for the card polled for good.
+TEST_CASE("the wait for the card ends, answered or not", "[render]") {
+    std::uint32_t now = 0xFFFFFF00u;  // the tick count wraps on the way
+    std::uint32_t polls = 0, spins = 0;
+    const auto clock = [&] { return now; };
+    const auto nap = [&](std::uint32_t ms) {
+        spins += ms == 0;
+        now += ms == 0 ? 1 : ms;
+    };
+    CardWaits waits;
+    CHECK(waits.LimitMs() == CardWaits::kFirstMs);
+    const CardWait quick = WaitForCard([&] { return ++polls < 20; }, clock, nap, waits.LimitMs());
+    CHECK(quick.answered);
+    CHECK(quick.ms == 19);
+    waits.Ended(quick.answered);
+    CHECK(waits.LimitMs() == CardWaits::kFirstMs);
+
+    spins = 0;
+    const CardWait never = WaitForCard([] { return true; }, clock, nap, waits.LimitMs());
+    CHECK_FALSE(never.answered);
+    CHECK(never.ms == CardWaits::kFirstMs);
+    CHECK(spins == CardWaits::kSpinMs);  // then it leaves the processor alone
+    waits.Ended(never.answered);
+    CHECK(waits.LimitMs() == CardWaits::kNextMs);  // the reset's two others do not cost three seconds each
+    CHECK(WaitForCard([] { return true; }, clock, nap, waits.LimitMs()).ms == CardWaits::kNextMs);
+    waits.DeviceReset();
+    CHECK(waits.LimitMs() == CardWaits::kFirstMs);  // a new device answers again
+    waits.Ended(false);
+    waits.Ended(true);
+    CHECK(waits.LimitMs() == CardWaits::kFirstMs);
+    CHECK(WaitForCard([] { return false; }, clock, nap, 0).answered);
+}
+
 // The shot pass's hook (adapters/re5/src/shot_guard.h): a tester's crash at 0x007787F8 read a sold gun's vtable as
 // FC069F81 (Discord "Sherry crash overrun", 2026-12-13), the Deck's as 1.0f and once at 0x00778831 (2026-12-05).
 TEST_CASE("an object looks alive only with a vtable in the game's data and code at the slot the pass calls", "[physics]") {

@@ -681,6 +681,14 @@ constexpr std::uintptr_t kFnGameFatalError = 0x006CFEF0;
 // both (0x00458236, 0x0045823B); 0x005EC3A0 copies one vertex buffer into another; 9 and 6 callers in all.
 constexpr std::uintptr_t kFnVertexBufferLock = 0x005ECE00;
 constexpr std::uintptr_t kFnIndexBufferLock = 0x005ED080;
+// rModel's loader (thiscall(rModel, stream), `ret 4`, whether it loaded in AL; only its vtable slot 0x010B61CC names it;
+// the game's threads and its loading ones). It reads the file's mesh table, clears a mesh's merge bit when its vertex
+// range does not follow the one before it, and fills its static buffers (D3DPOOL_MANAGED): one or two of vertices, one of
+// 16-bit indices.
+constexpr std::uintptr_t kFnModelLoad = 0x0061F740;
+// "Wait for the card": the renderer in EAX, no stack arguments. An event query, then GetData(FLUSH) and Sleep(0) until it
+// is answered, without a limit. The device reset 0x00452E80 waits three times, the renderer's destructor once.
+constexpr std::uintptr_t kFnWaitForCard = 0x004559A0;
 // Class by class id (FUN_006D0690, cdecl): hash buckets at 0x012386A0, chain +0x14, id +0x20.
 constexpr std::uintptr_t kFnClassById = 0x006D0690;
 // Play menu screen (uIdStartUp01) per-frame move, and the menu input query
@@ -1833,6 +1841,11 @@ inline constexpr Signature kSignatures[] = {
      "8B 4A 0C F7 C1 00 80 00 00 74 05 33 C0 C2 04 00 8B 42 10 81 C9 00 80 00 00 85 C0 89 4A 0C 74 EB 56 8D 72 14 C7 06 00 00 00 00 F6 C1 02"},
     {"index_buffer_lock", addr::kFnIndexBufferLock,
      "8B 42 0C A9 00 80 00 00 74 03 33 C0 C3 8B 4A 10 0D 00 80 00 00 85 C9 89 42 0C 74 EE A8 02 56 8D 72 14 C7 06 00 00 00 00"},
+    {"model_load", addr::kFnModelLoad, "55 8B EC 83 E4 F0 B8 04 11 00 00 E8 F0 41 84 00 8B 45 08 53 56 57 8B F9"},
+    // `cmp word [esp+0x44], 0x99` ... the merge bit: `mov dl, [eax+0xA]; and dl, 0xFE; mov [eax+0xA], dl`.
+    {"model_load_merge_bit", 0x006205A3, "0F B7 54 0B DA 8D 04 0B 0F B7 48 2A 83 C2 01 3B D1 74 09 8A 50 0A 80 E2 FE 88 50 0A"},
+    {"wait_for_card", addr::kFnWaitForCard,
+     "51 8B 40 34 8D 14 24 52 C7 44 24 04 00 00 00 00 8B 08 6A 08 50 8B 81 D8 01 00 00 FF D0"},
     {"class_by_id", addr::kFnClassById, "8B 4C 24 04 8B C1 C1 E8 04 25 FF 0F 00 00 8B 04 85 A0 86 23 01 85 C0 74"},
     // The element count the clear loop reads: `mov eax, [ecx+0xC]; ret`.
     {"layout_element_count", 0x00CDADA0, "8B 41 0C C3"},

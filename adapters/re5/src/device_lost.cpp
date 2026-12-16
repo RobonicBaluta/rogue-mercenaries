@@ -1,4 +1,5 @@
-// The renderer's dynamic buffer locks, done the game's way except when the device is lost (device_lost.h).
+// The renderer's dynamic buffer locks and its wait for the card, done the game's way except when the device is lost or the
+// card never answers (device_lost.h).
 #include <windows.h>
 
 #include <d3d9.h>
@@ -6,6 +7,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <functional>
 #include <mutex>
 
 #include "address_space.h"
@@ -26,6 +28,7 @@ constexpr std::uintptr_t kBufferFlags = 0xC;
 constexpr std::uintptr_t kBufferObject = 0x10;
 constexpr std::uintptr_t kBufferData = 0x14;
 constexpr std::uintptr_t kBufferBytes = 0x18;
+constexpr std::uintptr_t kRendererDevice = 0x34;  // the renderer's IDirect3DDevice9
 
 using VertexLockFn = void*(__fastcall*)(void* ecx, void* buffer, char append);
 using IndexLockFn = void*(__fastcall*)(void* ecx, void* buffer);
@@ -39,6 +42,8 @@ std::atomic<unsigned> g_losses{0};       // such losses this session
 std::atomic<bool> g_presentSaidLost{false};
 std::atomic<bool> g_resetForMemory{false};  // Present's out of memory was answered as a lost device; its Reset not seen yet
 std::atomic<bool> g_tellReset{false};       // that answer was logged: its Reset is too
+std::mutex g_waitMutex;
+devicelost::CardWaits g_waits;
 std::atomic<int> g_simulatedOutOfMemory{0};  // a developer's check (present_oom_test.flag): good Presents to count as out of memory
 
 void* SpareFor(std::uintptr_t buffer, std::size_t bytes) {
@@ -102,6 +107,49 @@ void* __fastcall IndexLockDetour(void* ecx, void* buffer) {
     return LockBuffer<IDirect3DIndexBuffer9>(buffer, &IndexFlags, false, "index", [&] { return g_origIndexLock(ecx, buffer); });
 }
 
+// The game's wait (0x004559A0) step by step, but it ends (devicelost::WaitForCard), and a query that cannot be made is no
+// error (the game's ends it there, in its result check): there is nothing to wait for and the game goes on.
+void __cdecl CardWaitFor(void* renderer) {
+    auto* device = *reinterpret_cast<IDirect3DDevice9**>(reinterpret_cast<std::uintptr_t>(renderer) + kRendererDevice);
+    IDirect3DQuery9* query = nullptr;
+    const HRESULT hr = device->CreateQuery(D3DQUERYTYPE_EVENT, &query);
+    if (FAILED(hr) || !query) {
+        RM_LOGW("render: the card cannot be waited for (CreateQuery 0x%08lX): the game goes on", static_cast<unsigned long>(hr));
+        return;
+    }
+    query->Issue(D3DISSUE_END);
+    std::uint32_t limit = 0;
+    {
+        std::lock_guard<std::mutex> lock(g_waitMutex);
+        limit = g_waits.LimitMs();
+    }
+    const devicelost::CardWait wait =
+        devicelost::WaitForCard([&] { return query->GetData(nullptr, 0, D3DGETDATA_FLUSH) == S_FALSE; },
+                                [] { return static_cast<std::uint32_t>(GetTickCount()); }, Sleep, limit);
+    query->Release();
+    {
+        std::lock_guard<std::mutex> lock(g_waitMutex);
+        g_waits.Ended(wait.answered);
+    }
+    if (!wait.answered) {
+        RM_LOGW("render: the card did not answer in %u ms (the game would have waited for good, the screen black): the device "
+                "reset goes on without it",
+                wait.ms);
+    } else if (wait.ms >= 500) {
+        RM_LOGI("render: the card answered after %u ms", wait.ms);
+    }
+}
+
+// The renderer comes in EAX and there are no stack arguments: a C function cannot take its place.
+__declspec(naked) void CardWaitDetour() {
+    __asm {
+        push eax
+        call CardWaitFor
+        add esp, 4
+        ret
+    }
+}
+
 bool QueueHook(std::uintptr_t target, void* detour, void** original, const char* name) {
     auto* fn = reinterpret_cast<void*>(target);
     MH_STATUS status = MH_CreateHook(fn, detour, original);
@@ -126,6 +174,15 @@ bool InstallBufferLockHooks() {
     ok &= QueueHook(re5::addr::kFnIndexBufferLock, reinterpret_cast<void*>(&IndexLockDetour), reinterpret_cast<void**>(&g_origIndexLock),
                     "renderer's index buffer lock (a lost device is survived)");
     return ok;
+}
+
+bool InstallCardWaitHook() {
+    if (!engine::Caps().waitForCard) {
+        RM_LOGW("render: the game's wait for the card is not the known code; it stays without an end");
+        return false;
+    }
+    return QueueHook(re5::addr::kFnWaitForCard, reinterpret_cast<void*>(&CardWaitDetour), nullptr,
+                     "renderer's wait for the card (it ends)");
 }
 
 void ArmPresentOutOfMemoryTest(int count) { g_simulatedOutOfMemory = count; }
@@ -196,6 +253,20 @@ long AnswerDevicePresent(void* device, long hr) {
     return answer;
 }
 
+long ResetWhileLost(void* device, long hr, const std::function<long()>& again) {
+    if (hr != D3DERR_DEVICELOST || !device) return hr;
+    const devicelost::CardWait wait = devicelost::WaitForCard(
+        [&] {
+            if (static_cast<IDirect3DDevice9*>(device)->TestCooperativeLevel() == D3DERR_DEVICELOST) return true;
+            hr = again();
+            return hr == D3DERR_DEVICELOST;
+        },
+        [] { return static_cast<std::uint32_t>(GetTickCount()); }, [](std::uint32_t) { Sleep(20); }, devicelost::kResetAgainMs);
+    RM_LOGW("render: the device was still lost at its Reset; tried again for %u ms: 0x%08lX%s", wait.ms, static_cast<unsigned long>(hr),
+            SUCCEEDED(hr) ? "" : " (the game's own error follows)");
+    return hr;
+}
+
 void NoteDeviceReset(long hr) {
     if (g_resetForMemory.exchange(false) && g_tellReset.load()) {
         RM_LOGI("render: the device reset after Present ran out of memory: 0x%08lX%s", static_cast<unsigned long>(hr),
@@ -203,6 +274,10 @@ void NoteDeviceReset(long hr) {
     }
     if (FAILED(hr)) return;
     g_presentSaidLost = false;
+    {
+        std::lock_guard<std::mutex> lock(g_waitMutex);
+        g_waits.DeviceReset();
+    }
     const unsigned spare = g_spareLocks.exchange(0);
     if (spare == 0) return;
     std::size_t held = 0;

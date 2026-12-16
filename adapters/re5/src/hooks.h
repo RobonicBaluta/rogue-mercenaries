@@ -5,6 +5,7 @@
 
 #include <vector>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <utility>
 
@@ -303,10 +304,19 @@ bool InstallD3d9Hooks(bool gameDeviceOnly = false);
 /// device_lost.cpp: the renderer's dynamic buffer locks (0x005ECE00, 0x005ED080) as the game's, but a device lost at the
 /// lock hands the frame spare memory instead of the game's fatal error (device_lost.h). Queued with the other hooks.
 bool InstallBufferLockHooks();
+/// device_lost.cpp: the renderer's wait for the card (0x004559A0) as the game's, but it ends: a card that never answers
+/// left the screen black for good (device_lost.h, WaitForCard). Queued with the other hooks.
+bool InstallCardWaitHook();
+/// model_guard.cpp: the game's model loader (0x0061F740), each model checked as it is done with it: parts that point past
+/// the model's vertices are mended (model_guard.h). Queued with the other hooks.
+bool InstallModelGuard();
 /// The game's Present result as the game hears it (`device` an IDirect3DDevice9*): the same, but an out of memory a
 /// device reset may cure as D3DERR_DEVICELOST (device_lost.h, PresentMemory); logged. The Reset result, for the log.
 long AnswerDevicePresent(void* device, long hr);
 void NoteDeviceReset(long hr);
+/// A Reset's result `hr`: D3DERR_DEVICELOST (the game's fatal error) is tried again with `again` once the device may be reset,
+/// for devicelost::kResetAgainMs at most; any other is handed back as it is.
+long ResetWhileLost(void* device, long hr, const std::function<long()>& again);
 /// A developer's check of that way back (present_oom_test.flag in the data folder, read at each match start): the next
 /// `count` good Presents count as out of memory.
 void ArmPresentOutOfMemoryTest(int count);
