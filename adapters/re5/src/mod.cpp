@@ -68,6 +68,7 @@
 #include "majini_loads.h"
 #include "build_weapons.h"
 #include "hands_hold.h"
+#include "back_gun.h"
 #include "restock_reload.h"
 #include "online_character_pick.h"
 #include "online_drops.h"
@@ -28005,6 +28006,44 @@ void EndBossMove(std::uintptr_t local, const char* why) {
     g_boss = {};
 }
 
+// ---- The gun on the back through a borrowed motion (back_gun.h) ------------------------------------------------------------------
+// brody's report (Discord 1582742521698586717, 2026-12-16): the boss Wesker's motions, and the Uroboros form's, move the joint the
+// back gun hangs on, and no motion of the player's puts it back.
+std::vector<std::uintptr_t> g_backGunPlayers;  // each player a borrowed motion has played on: every seat's own, the partner's copy
+
+void KeepBackGun(std::uintptr_t player) {
+    const backgun::Kept kept = engine::KeepBackGun(player);
+    static int held = 0, placed = 0;
+    if (kept.held && held++ < 10) {
+        RM_LOGI("back gun: held in its place on %s's back (joints %d and %d), %.1f cm off it%s", engine::ClassName(player).c_str(), kept.rig.gun,
+                kept.rig.holder, kept.off, kept.placed ? ", put back" : "");
+    } else if (kept.placed && placed++ < 20) {
+        RM_LOGI("back gun: %.1f cm off its place on %s's back, put back", kept.off, engine::ClassName(player).c_str());
+    }
+}
+
+// Before a borrowed motion begins, and when his own model is back on him.
+void HoldBackGun(std::uintptr_t player) {
+    if (std::find(g_backGunPlayers.begin(), g_backGunPlayers.end(), player) == g_backGunPlayers.end()) g_backGunPlayers.push_back(player);
+    KeepBackGun(player);
+}
+
+// Each tick, for those still in the stage.
+void KeepBackGuns() {
+    if (g_backGunPlayers.empty()) return;
+    const engine::PlayersSnapshot players = engine::ReadPlayers();
+    std::erase_if(g_backGunPlayers, [&players](std::uintptr_t player) {
+        return std::none_of(players.players.begin(), players.players.end(), [player](const auto& p) { return p.object == player; });
+    });
+    for (const std::uintptr_t player : g_backGunPlayers) KeepBackGun(player);
+}
+
+// A borrowed motion on the body of a player, or of the online partner's copy here.
+bool PlayBorrowedMotion(std::uintptr_t unit, int slot, int index, float speed) {
+    HoldBackGun(unit);
+    return engine::PlayMotion(unit, slot, index, kBossMotionBlend, speed);
+}
+
 // Starts the borrowed version of `move` (true), or says why not (false: the caller's own way).
 bool StartBossMove(std::uintptr_t local, const std::string& move, double now) {
     const std::vector<BossStep>* steps = BossSteps(move);
@@ -28182,7 +28221,7 @@ void StepBossMove(double now) {
     }
     if (!g_boss.playing) {
         BossStepBegins(local, s, now);
-        if (!engine::PlayMotion(local, slot, s.index, kBossMotionBlend, s.speed)) {
+        if (!PlayBorrowedMotion(local, slot, s.index, s.speed)) {
             EndBossMove(local, "the motion was refused");
             return;
         }
@@ -28222,7 +28261,7 @@ void StepBossMove(double now) {
     }
     const BossStep& next = g_boss.steps[g_boss.step];
     BossStepBegins(local, next, now);
-    if (!engine::PlayMotion(local, g_boss.slots[g_boss.step], next.index, kBossMotionBlend, next.speed)) {
+    if (!PlayBorrowedMotion(local, g_boss.slots[g_boss.step], next.index, next.speed)) {
         EndBossMove(local, "the next motion was refused");
         return;
     }
@@ -28938,6 +28977,7 @@ void ShedUroboros(UroborosForm& u, std::uintptr_t player, const char* why) {
         if (player != 0 && player == u.player) {
             const auto motionBefore = engine::ReadBodyMotion(player);
             const bool back = u.ownModel && engine::SetModel(player, u.ownModel);
+            if (back) HoldBackGun(player);  // new joints, under the form's motion still playing (back_gun.h)
             ShowHeldGuns(u, player);
             const bool armThere = u.arm && engine::PropAttachedTo(u.arm, player);
             if (armThere) engine::UnlinkJoints(u.arm, ArmLinksOf(u), kUroArmLinkCount);
@@ -29788,7 +29828,7 @@ void BeginPartnerStep(PartnerLookState& p, double now) {
     if (s.arm >= 0 && p.form.worn && armList >= 0 && engine::PropAttachedTo(p.form.arm, p.unit)) {
         engine::PlayLayerMotion(p.form.arm, armList, s.arm, kUroArmBlend, s.speed, false);
     }
-    if (!engine::PlayMotion(p.unit, p.slots[p.step], s.index, kBossMotionBlend, s.speed)) {
+    if (!PlayBorrowedMotion(p.unit, p.slots[p.step], s.index, s.speed)) {
         static int told = 0;
         if (told++ < 8) RM_LOGI("partner look: %s step %zu refused on the copy", p.move.c_str(), p.step + 1);
         p.move.clear();
@@ -36752,6 +36792,7 @@ private:
         WatchLobbyPads(now);
         { ProfileScope p("tick:DriveOnlineSpecials"); DriveOnlineSpecials(now); }  // M11b B6
         { ProfileScope p("tick:StepPartnerLook"); StepPartnerLook(now); }  // his Uroboros and moves on the copy (2026-11-30)
+        { ProfileScope p("tick:KeepBackGuns"); KeepBackGuns(); }  // the back gun's place after a borrowed motion
         { ProfileScope p("tick:DriveOnlineMenuLock"); DriveOnlineMenuLock(); }  // the player still under online Rogue screens
         OnlineBossProbeWatch(now);  // M11b B8 probe (developer): both machines log the probe's boss
         WatchOnlineBoss(now);       // real bosses online (2026-12-09): the guest's PC looks at the arena's boss

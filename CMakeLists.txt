@@ -274,6 +274,7 @@ if(RM_BUILD_TESTS)
         tests/test_style.cpp
         tests/test_build_weapons.cpp
         tests/test_hands_hold.cpp
+        tests/test_back_gun.cpp
         tests/test_restock_reload.cpp
         tests/test_shared_hooks.cpp
         tests/test_stage_clear.cpp

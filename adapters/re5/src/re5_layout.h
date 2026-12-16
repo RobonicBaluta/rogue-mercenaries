@@ -1125,6 +1125,7 @@ constexpr std::size_t kMotionLayer0Speed = 0x3A4;
 constexpr std::size_t kMotionLayerStride = 0xE0;
 constexpr std::size_t kModelJointCount = 0x314;
 constexpr std::size_t kModelBoneToJoint = 0x31C;  // byte table: a motion track's bone id -> joint (0xFF none)
+constexpr std::size_t kModelRestMatrices = 0x68;  // on the model: a pointer to each joint's matrix at rest, 0x40 bytes (0x00585F60)
 constexpr std::size_t kVtableChangeAction = 0xDC;
 // An enemy's hit check (ApplyDamage asks it before any damage; thiscall: the hit's region, an amount;
 // ret 8; nonzero: the hit takes health). Uroboros Aheri's (0x008C0CD0, static 2026-11-22): a region of

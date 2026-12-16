@@ -9,6 +9,8 @@
 #include <vector>
 #include <string>
 
+#include "back_gun.h"
+
 namespace rmre5::engine {
 
 // Capability flags filled by VerifySignatures(); hooks and queries check them.
@@ -329,6 +331,9 @@ std::optional<MotionFit> CheckMotion(std::uintptr_t unit, int slot, int index);
 /// Plays motion `index` of the unit's slot on its body layer (0), once, the way enemies start
 /// theirs (re5::addr::kFnCharSetMotion). False when refused.
 bool PlayMotion(std::uintptr_t unit, int slot, int index, float blendFrames, float speed);
+/// Holds the two joints the player's back gun hangs on at rest (back_gun.h), and puts them back there when they are off it. For
+/// the mod's tick, again and again: a model put on comes with new joints. Nothing on a model without such a place.
+backgun::Kept KeepBackGun(std::uintptr_t player);
 /// The body layer's motion: its id (slot << 8 | index), current frame and length.
 struct BodyMotion {
     int id = 0xFFFF;

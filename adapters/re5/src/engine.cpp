@@ -1685,6 +1685,60 @@ void UnlinkJoints(std::uintptr_t unit, const void* links, int count) {
     }
 }
 
+namespace {
+// Where joint `number` of the unit's model is (0: no such joint).
+std::uintptr_t ModelJointAt(std::uintptr_t unit, int number) {
+    const auto joints = unit ? ReadOr<std::uintptr_t>(unit + kModelJoints, 0) : 0;
+    const auto count = unit ? ReadOr<std::uint32_t>(unit + re5::off::kModelJointCount, 0) : 0;
+    if (!joints || number < 0 || static_cast<std::uint32_t>(number) >= count || count > 256) return 0;
+    return joints + static_cast<std::size_t>(number) * kJointSize;
+}
+
+std::optional<backgun::Joint> ReadModelJoint(std::uintptr_t unit, int number) {
+    const std::uintptr_t at = ModelJointAt(unit, number);
+    backgun::JointBytes raw{};
+    if (!at || !SafeRead(at, raw)) return std::nullopt;
+    return backgun::ReadJoint(raw);
+}
+
+// The two joints the player's back gun hangs on; none on Sheva's body (the game hangs hers on the chest's own joint).
+backgun::Rig BackGunRig(std::uintptr_t player) {
+    if (!player || ReadOr<std::uint8_t>(player + re5::off::kPlayerBody, 1) != 0) return {};
+    const auto map = ReadOr<std::uintptr_t>(player + re5::off::kModelBoneToJoint, 0);
+    const auto count = ReadOr<std::uint32_t>(player + re5::off::kModelJointCount, 0);
+    if (!map || count == 0 || count > 256) return {};
+    return backgun::FindRig(ReadOr<std::uint8_t>(map + backgun::kGunBone, backgun::kNone),
+                            ReadOr<std::uint8_t>(map + backgun::kHolderBone, backgun::kNone), static_cast<int>(count),
+                            [player](int number) { return ReadModelJoint(player, number).value_or(backgun::Joint{}); });
+}
+}  // namespace
+
+backgun::Kept KeepBackGun(std::uintptr_t player) {
+    struct Joints {
+        std::uintptr_t unit = 0;
+        std::uintptr_t matrices = 0;
+        std::optional<backgun::Joint> Read(int number) const { return ReadModelJoint(unit, number); }
+        std::optional<std::array<float, 16>> Matrix(int number) const {
+            std::array<float, 16> matrix{};
+            if (!matrices || !SafeRead(matrices + static_cast<std::size_t>(number) * sizeof(matrix), matrix)) return std::nullopt;
+            return matrix;
+        }
+        bool Flags(int number, std::uint8_t value) const {
+            const std::uintptr_t at = ModelJointAt(unit, number);
+            return at && SafeStore<std::uint8_t>(at + backgun::kJointFlags, value);
+        }
+        bool Put(int number, const std::array<float, 4>& turn, const float (&place)[3]) const {
+            const std::uintptr_t at = ModelJointAt(unit, number);
+            return at && SafeWrite(at + backgun::kJointTurn, turn.data(), sizeof(turn)) &&
+                   SafeWrite(at + backgun::kJointAt, place, sizeof(place));
+        }
+    };
+    const backgun::Rig rig = BackGunRig(player);
+    if (!rig.Here()) return {};
+    const auto model = ReadOr<std::uintptr_t>(player + re5::addr::kUnitModel, 0);
+    return backgun::Keep(rig, Joints{player, model ? ReadOr<std::uintptr_t>(model + re5::off::kModelRestMatrices, 0) : 0});
+}
+
 bool ResendMercTimeUp(float countdown) {
     if (!SignatureOk("merc_end_send")) return false;
     const auto manager = ReadOr<std::uintptr_t>(re5::addr::kNetworkManagerGlobal, 0);
