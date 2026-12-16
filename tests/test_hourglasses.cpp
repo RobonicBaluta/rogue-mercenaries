@@ -12,11 +12,14 @@
 #include <catch_amalgamated.hpp>
 #include <nlohmann/json.hpp>
 
+#include "../adapters/re5/src/glass_stand.h"
 #include "rm/achievements.h"
 #include "rm/director.h"
 #include "rm/missions.h"
 #include "rm/run_resume.h"
 #include "test_support.h"
+
+#include <optional>
 
 using namespace rm;
 using nlohmann::json;
@@ -226,6 +229,129 @@ TEST_CASE("hourglass spots: free chest spots first, one left for a supply crate,
     Director with(field, 10, 1, 9), without(field, 10, 1, 9);
     with.PickHourglasses(2, 77, false, {});
     CHECK(with.PickChests(3) == without.PickChests(3));
+}
+
+// Where a hourglass stands (Discord "Unreachable Hourglasses" 1582715601405743207): the heights are the stages' own, read from
+// their two collision meshes at the spots of maps.json.
+namespace {
+
+struct Layer {
+    rmre5::StandMesh mesh;
+    double y;
+    bool water = false;
+};
+constexpr auto kWalked = rmre5::StandMesh::Walked;
+constexpr auto kSeen = rmre5::StandMesh::Seen;
+
+rmre5::GlassStand StandAt(double spot, const std::vector<Layer>& layers) {
+    return rmre5::StandGlass(static_cast<float>(spot), [&](rmre5::StandMesh mesh, float from, float to) -> std::optional<rmre5::StandHit> {
+        std::optional<rmre5::StandHit> first;
+        for (const Layer& l : layers) {
+            const float y = static_cast<float>(l.y);
+            if (l.mesh == mesh && y <= from && y >= to && (!first || y > first->y)) first = rmre5::StandHit{y, l.water};
+        }
+        return first;
+    });
+}
+
+// What the game's PICK UP prompt asks (0x00BE77E0): the item's base no more than 5 under the floor that is seen.
+bool PromptReaches(double stands, double seenFloor) { return stands + 5.0 > seenFloor; }
+
+}  // namespace
+
+TEST_CASE("a hourglass stands over the floor one sees, where its pick up prompt can be had", "[hourglass]") {
+    // The report's: the Burning Yard's by the striped wall, the Floodlight Yard's two. At the spot's own height none could be taken.
+    struct Reported { double spot, walked, seen; };
+    for (const Reported& r : {Reported{-1309.8, -1300.8, -1300.5}, Reported{-183.1, -183.6, -172.3}, Reported{667.8, 670.5, 682.3}}) {
+        INFO(r.spot);
+        CHECK_FALSE(PromptReaches(r.spot, r.seen));
+        const rmre5::GlassStand s = StandAt(r.spot, {{kWalked, r.walked}, {kSeen, r.seen}});
+        REQUIRE(s.fits);
+        CHECK(PromptReaches(s.y, r.seen));
+        CHECK_THAT(s.y, Catch::Matchers::WithinAbs(r.seen + 9.0, 0.01));
+    }
+    // A spot that floated over its floor comes down to it (Floodlight Yard, 18 cm).
+    CHECK_THAT(StandAt(699.0, {{kWalked, 680.4}, {kSeen, 682.3}}).y, Catch::Matchers::WithinAbs(691.3, 0.01));
+    // The higher of the two floors, whichever it is (Worship Area); the walked one alone (the Burning Yard's far corner).
+    CHECK_THAT(StandAt(1361.5, {{kWalked, 1400.0}, {kSeen, 1385.4}}).y, Catch::Matchers::WithinAbs(1409.0, 0.01));
+    CHECK_THAT(StandAt(-850.1, {{kWalked, -862.1}}).y, Catch::Matchers::WithinAbs(-853.1, 0.01));
+}
+
+TEST_CASE("a hourglass's floor: through water, up from under the ground, not inside a ledge", "[hourglass]") {
+    // The Sewers' water, half a metre over the floor, and over a heap under it.
+    const rmre5::GlassStand sewer = StandAt(0.1, {{kWalked, 0.2}, {kSeen, 50.0, true}, {kSeen, 0.0}});
+    CHECK(sewer.fits);
+    CHECK_THAT(sewer.y, Catch::Matchers::WithinAbs(9.2, 0.01));
+    CHECK_THAT(StandAt(0.0, {{kWalked, 0.2}, {kSeen, 50.0, true}, {kSeen, 36.2}}).y, Catch::Matchers::WithinAbs(45.2, 0.01));
+    // Water high over a spot (The Port, 1.1 m) is nothing solid.
+    CHECK(StandAt(-393.0, {{kWalked, -393.3}, {kSeen, -395.0}, {kSeen, -280.0, true}}).fits);
+    // Savanna: the spot 93 cm under the ground, which is all there is.
+    const rmre5::GlassStand savanna = StandAt(-93.4, {{kWalked, 0.0}, {kSeen, 0.0}});
+    CHECK(savanna.fits);
+    CHECK_THAT(savanna.y, Catch::Matchers::WithinAbs(9.0, 0.01));
+    // The Sewers' spot inside a ledge a metre high, Ship Deck's under a stack of pipes: refused, and it says what is over it.
+    const rmre5::GlassStand ledge = StandAt(0.0, {{kWalked, 0.2}, {kWalked, 100.5}, {kSeen, 100.0}});
+    CHECK_FALSE(ledge.fits);
+    REQUIRE(ledge.over);
+    CHECK_THAT(*ledge.over, Catch::Matchers::WithinAbs(100.5, 0.01));
+    CHECK_FALSE(StandAt(0.0, {{kWalked, 0.0}, {kSeen, 0.0}, {kSeen, 52.0}, {kSeen, 131.5}}).fits);
+    // A ceiling or a walkway a person fits under is none of it.
+    CHECK(StandAt(0.0, {{kWalked, 0.0}, {kSeen, 0.0}, {kWalked, 190.0}}).fits);
+    // The Engine Room's, which hangs 1.7 m over the only floor: refused, with nothing over it.
+    const rmre5::GlassStand none = StandAt(474.6, {{kWalked, 300.0}, {kSeen, 300.4}});
+    CHECK_FALSE(none.fits);
+    CHECK_FALSE(none.over);
+    // Worship Area's, on a top one sees but cannot get to, 2 m over where one walks: refused.
+    const rmre5::GlassStand top = StandAt(1784.4, {{kWalked, 1584.0}, {kSeen, 1781.4}});
+    CHECK_FALSE(top.fits);
+    CHECK_FALSE(top.over);
+}
+
+TEST_CASE("a hourglass spot refused: others are drawn, the refused one never again", "[hourglass]") {
+    const auto content = Maps(json::array({MeleeCard()}));
+    for (std::uint64_t seed = 1; seed <= 12; ++seed) {
+        INFO(seed);
+        test::Harness h(content);
+        Begin(h, 300, seed);
+        std::vector<Spot> refused;
+        for (int k = 0; k < 3; ++k) {
+            const std::vector<Spot> spots = h.rc.director()->hourglasses();
+            REQUIRE(spots.size() == 2);
+            for (const Spot& r : refused) CHECK(std::find(spots.begin(), spots.end(), r) == spots.end());
+            refused.push_back(spots[0]);
+            h.rc.HourglassesElsewhere({spots[0]});
+        }
+        // Nothing refused: as they are.
+        const std::vector<Spot> now = h.rc.director()->hourglasses();
+        h.rc.HourglassesElsewhere({});
+        CHECK(h.rc.director()->hourglasses() == now);
+        // Every spot refused: none, and it stays at none.
+        for (int k = 0; k < 8; ++k) h.rc.HourglassesElsewhere(h.rc.director()->hourglasses());
+        CHECK(h.rc.director()->hourglasses().empty());
+        // The next arena begun on it starts afresh.
+        REQUIRE(h.rc.AbandonRun(1.0).ok());
+        REQUIRE(h.rc.EndRun().ok());
+        Begin(h, 300, seed);
+        CHECK(h.rc.director()->hourglasses().size() == 2);
+    }
+    // Where the players stand stays kept away from (a map without a start).
+    int atTheirFeetFree = 0;
+    for (std::uint64_t seed = 1; seed < 20; ++seed) {
+        INFO("no start, seed " << seed);
+        test::Harness h(content);
+        Begin(h, 303, seed);
+        h.rc.HourglassArrivals({{100, 0, 0}});
+        const std::vector<Spot> first = h.rc.director()->hourglasses();
+        REQUIRE(first.size() == 1);
+        const std::vector<Spot>& chests = h.rc.director()->chests();
+        if (std::find(chests.begin(), chests.end(), Spot{100, 0, 0}) == chests.end()) ++atTheirFeetFree;  // the nearest of all, under them
+        h.rc.HourglassesElsewhere(first);
+        const std::vector<Spot> second = h.rc.director()->hourglasses();
+        REQUIRE(second.size() == 1);
+        CHECK(second[0] != first[0]);
+        CHECK(second[0][0] >= 900);
+    }
+    CHECK(atTheirFeetFree > 0);
 }
 
 TEST_CASE("a run's arena: two hourglasses on a campaign map, one in a boss's, none on a map with its own, none with Bonus Time off", "[hourglass]") {

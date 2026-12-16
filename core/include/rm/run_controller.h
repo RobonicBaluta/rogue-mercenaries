@@ -772,6 +772,9 @@ public:
     /// drawn again, the same dice, away from where the players stand (and near them in a boss's arena). Call it once, before
     /// they are placed; nothing on a map with a start.
     void HourglassArrivals(const std::vector<std::array<double, 3>>& players);
+    /// Spots of the arena's hourglasses where none can stand (something solid is over them): all of them drawn again, the same
+    /// dice, those left out. Before they are placed, as often as the new ones need it.
+    void HourglassesElsewhere(const std::vector<std::array<double, 3>>& refused);
     /// A player's weapon hurt the arena's boss: `kind` "melee", "grenade" or the gun's type (Mixed Arsenal).
     void NoteBonusBossHit(std::string_view kind, double now);
     /// A normal arena's Bonus Time card now (its state; `length` its time); nullopt outside a normal arena, with Bonus Time
@@ -1505,6 +1508,7 @@ private:
     void FillMissionContext(MissionContext& ctx) const;
     /// The arena's hourglass dice (Director::PickHourglasses), its own: a daily's are everyone's.
     [[nodiscard]] std::uint64_t HourglassSeed() const;
+    void DrawHourglasses();
     /// The character and its skin a seat may play, or the failure (StartRun's gates).
     Status CheckPlayable(std::string_view op, std::string_view character_id, std::string_view skin_id,
                          const CharacterDef*& ch, const SkinDef*& skin, int seat) const;
@@ -1595,7 +1599,8 @@ private:
     // once at most (the arena's alive cap), the regular enemies they are drawn from (by weight, their own stream), and whether
     // the last one's fall was said. No adds as his health falls with men (they are his adds) or with StopArenaMods::no_adds.
     int guards_total_ = 0;
-    std::vector<std::array<double, 3>> hourglass_taken_;  // what a stop put on this arena's ground (its ring, its crate)
+    std::vector<std::array<double, 3>> hourglass_taken_;  // what a stop put on this arena's ground (its ring, its crate), and refused spots
+    std::vector<std::array<double, 3>> hourglass_arrivals_;  // where the players stood, on a map without a start
     int guards_to_come_ = 0;
     int guards_at_once_ = 0;
     std::vector<MapEnemy> guard_pool_;

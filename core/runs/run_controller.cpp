@@ -2561,12 +2561,11 @@ Status RunController::BeginArena(double now) {
             // "in all maps, not only on the base mercenaries"): two on a campaign map at chest spots the chests leave free,
             // one near the start in a boss's. Their own dice: the run's others are not touched, the daily's are everyone's.
             if (const BonusTimeConfig& bt = content_->missions().bonus_time; bt.enabled && arena.NeedsHourglasses()) {
-                const MapDef* own = content_->FindMapByStage(map_stage_);
-                const bool bossMap = own != nullptr && own->boss.has_value();
                 hourglass_taken_.clear();
+                hourglass_arrivals_.clear();
                 if (flare.ring) hourglass_taken_.push_back(*flare.ring);
                 if (flare.crate_spot) hourglass_taken_.push_back(*flare.crate_spot);
-                director_->PickHourglasses(bossMap ? bt.boss_per_arena : bt.campaign_per_arena, HourglassSeed(), bossMap, hourglass_taken_);
+                DrawHourglasses();
             }
             run_.arenas.back().budget = director_->budget();  // a boss arena: the boss alone
             if (cult || sisters || bingoPart == bingo::kGiant) bingoUsed = bingoPart;
@@ -2903,12 +2902,23 @@ std::uint64_t RunController::HourglassSeed() const {
     return Rng::Derive(run_.seed, "hourglass_" + std::to_string(run_.arena_index)).Next();
 }
 
-void RunController::HourglassArrivals(const std::vector<std::array<double, 3>>& players) {
-    if (!director_ || players.empty() || director_->map().start || director_->hourglasses().empty()) return;
+void RunController::DrawHourglasses() {
     const BonusTimeConfig& bt = content_->missions().bonus_time;
     const MapDef* own = content_->FindMapByStage(map_stage_);
     const bool bossMap = own != nullptr && own->boss.has_value();
-    director_->PickHourglasses(bossMap ? bt.boss_per_arena : bt.campaign_per_arena, HourglassSeed(), bossMap, hourglass_taken_, players);
+    director_->PickHourglasses(bossMap ? bt.boss_per_arena : bt.campaign_per_arena, HourglassSeed(), bossMap, hourglass_taken_, hourglass_arrivals_);
+}
+
+void RunController::HourglassArrivals(const std::vector<std::array<double, 3>>& players) {
+    if (!director_ || players.empty() || director_->map().start || director_->hourglasses().empty()) return;
+    hourglass_arrivals_ = players;
+    DrawHourglasses();
+}
+
+void RunController::HourglassesElsewhere(const std::vector<std::array<double, 3>>& refused) {
+    if (!director_ || refused.empty() || director_->hourglasses().empty()) return;
+    hourglass_taken_.insert(hourglass_taken_.end(), refused.begin(), refused.end());
+    DrawHourglasses();
 }
 
 void RunController::BonusTick(double now, const BonusBoss& boss) {

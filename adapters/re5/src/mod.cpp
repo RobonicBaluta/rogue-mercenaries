@@ -19608,13 +19608,31 @@ void PlaceArenaChests() {
                     standing[0][1], standing[0][2]);
         }
     }
-    int glasses = 0;
-    for (const auto& p : director->hourglasses()) {
-        const float pos[3] = {static_cast<float>(p[0]), static_cast<float>(p[1]), static_cast<float>(p[2])};
-        if (world::PlaceHourglass(pos)) ++glasses;
+    // Each on the floor one sees, not at the spot's own height (glass_stand.h: under that floor it could not be picked up); a
+    // spot with something solid over it or no floor to walk on is given back and others are drawn.
+    const std::size_t wanted = director->hourglasses().size();
+    std::vector<std::pair<std::array<float, 3>, GlassStand>> stands;
+    for (int tries = 1;; ++tries) {
+        stands.clear();
+        std::vector<std::array<double, 3>> refused;
+        for (const auto& p : director->hourglasses()) {
+            const std::array<float, 3> spot = {static_cast<float>(p[0]), static_cast<float>(p[1]), static_cast<float>(p[2])};
+            const GlassStand stand = world::HourglassStand(spot.data());
+            if (stand.fits) {
+                stands.push_back({spot, stand});
+                continue;
+            }
+            refused.push_back(p);
+            RM_LOGI("bonus time: no hourglass at %.0f %.0f %.0f, %s; another spot", spot[0], spot[1], spot[2],
+                    stand.over ? ("something stands " + std::to_string(std::lround(*stand.over - spot[1])) + " over it").c_str()
+                               : "no floor to walk on");
+        }
+        if (refused.empty() || tries == 12) break;  // the last draw is the one that stands
+        run.HourglassesElsewhere(refused);
     }
-    RM_LOGI("bonus time: %d of %zu hourglasses placed for arena %d (stage %d)", glasses, director->hourglasses().size(), run.state().arena_index,
-            CurrentMapKey());
+    int glasses = 0;
+    for (const auto& [spot, stand] : stands) glasses += world::PlaceHourglass(spot.data(), stand) != 0 ? 1 : 0;
+    RM_LOGI("bonus time: %d of %zu hourglasses placed for arena %d (stage %d)", glasses, wanted, run.state().arena_index, CurrentMapKey());
 }
 
 void UpdateTimerPolicy() {

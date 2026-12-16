@@ -719,6 +719,12 @@ using ItemMakeAtFn = std::uintptr_t(__thiscall*)(std::uintptr_t self, const floa
 constexpr int kHourglassItem = 0x0608;
 constexpr float kHourglassScale = 2.0f;  // the Mercenaries maps' own records'
 
+std::string Signed(float v) {
+    char text[24];
+    std::snprintf(text, sizeof(text), "%+.1f", v);
+    return text;
+}
+
 std::uintptr_t MakeHourglass(const float* pos, const float* rot) {
     __try {
         const auto manager = *reinterpret_cast<std::uintptr_t*>(re5::addr::kItemManager);
@@ -736,7 +742,24 @@ std::uintptr_t MakeHourglass(const float* pos, const float* rot) {
 
 }  // namespace
 
-std::uintptr_t PlaceHourglass(const float pos[3]) {
+GlassStand HourglassStand(const float spot[3]) {
+    bool asked = true;
+    GlassStand stand = StandGlass(spot[1], [&](StandMesh mesh, float from, float to) -> std::optional<StandHit> {
+        const float a[3] = {spot[0], from, spot[2]};
+        const float b[3] = {spot[0], to, spot[2]};
+        const auto hit = engine::CastSegment(a, b, mesh == StandMesh::Seen ? engine::StageMesh::Seen : engine::StageMesh::Walked);
+        asked = asked && hit.has_value();
+        if (!hit || hit->flags == 0) return std::nullopt;
+        return StandHit{hit->hit[1], (hit->surface & re5::off::kSurfaceWater) != 0};
+    });
+    if (asked) return stand;
+    stand = {};  // the game's ray is not to be had: the spot's own height is all there is
+    stand.fits = true;
+    stand.y = spot[1] + kGlassLift;
+    return stand;
+}
+
+std::uintptr_t PlaceHourglass(const float spot[3], const GlassStand& stand) {
     if (!engine::Caps().itemMake) {
         RM_LOGW("world: the game's ground item maker is not the one known; no hourglass placed");
         return 0;
@@ -747,16 +770,16 @@ std::uintptr_t PlaceHourglass(const float pos[3]) {
                 resources::RequestText(kHourglassArchive).c_str());
         return 0;
     }
-    alignas(16) const float at[4] = {pos[0], pos[1], pos[2], 0.0f};
+    alignas(16) const float at[4] = {spot[0], stand.y, spot[2], 0.0f};
     alignas(16) const float rot[4] = {};
     const std::uintptr_t unit = MakeHourglass(at, rot);
     if (unit) {
-        RM_LOGI("world: hourglass %s %08X (vtable %08X) at %.0f %.0f %.0f, stands at %.0f %.0f %.0f, state %u", engine::ClassName(unit).c_str(),
-                static_cast<unsigned>(unit), static_cast<unsigned>(ReadOr<std::uintptr_t>(unit, 0)), pos[0], pos[1], pos[2],
-                ReadOr<float>(unit + re5::off::kUnitPosition, 0.0f), ReadOr<float>(unit + re5::off::kUnitPosition + 4, 0.0f),
-                ReadOr<float>(unit + re5::off::kUnitPosition + 8, 0.0f), ReadOr<std::uint32_t>(unit + re5::off::kUnitState, 0) & 7);
+        const auto floor = [&](const std::optional<float>& y) { return y ? Signed(*y - spot[1]) : std::string("none"); };
+        RM_LOGI("world: hourglass %s %08X (vtable %08X) at %.0f %.0f %.0f, over the spot's height %s (the floor walked on %s, the one seen %s)",
+                engine::ClassName(unit).c_str(), static_cast<unsigned>(unit), static_cast<unsigned>(ReadOr<std::uintptr_t>(unit, 0)), spot[0],
+                stand.y, spot[2], Signed(stand.y - spot[1]).c_str(), floor(stand.walked).c_str(), floor(stand.seen).c_str());
     } else {
-        RM_LOGW("world: hourglass at %.0f %.0f %.0f not made", pos[0], pos[1], pos[2]);
+        RM_LOGW("world: hourglass at %.0f %.0f %.0f not made", spot[0], stand.y, spot[2]);
     }
     return unit;
 }

@@ -64,6 +64,8 @@ constexpr std::uintptr_t kFnItemFromHandle = 0x007BEA20;
 // non-zero. Both load ECX = [kCollision] first: the inner query (0x004B95A0) keeps ECX as its
 // world, so the mod calls it as a thiscall on that object (a call without it faulted in game,
 // 2026-11-03).
+// The argument after out3 is the mesh: 1 what characters walk on (`sNNNh_scr`), 2 the finer one that is seen and shot
+// (`sNNNh_eff`); out3's first dword is the kind of surface (off::kSurfaceWater) (2026-12-16).
 constexpr std::uintptr_t kFnSegmentHit = 0x0076E520;
 constexpr std::uintptr_t kCollision = 0x01249C64;  // the collision singleton the query runs on (ECX)
 // Character actions (uCharacter, players and enemies alike): bool ChangeAction(int id, int,
@@ -652,7 +654,11 @@ constexpr std::uintptr_t kFnItemFromDesc = 0x007BE550;
 constexpr std::uintptr_t kItemDiscardReturn = 0x007BF38A;
 // A ground item made at a place (Ghidra, 2026-12-15): thiscall on [kItemManager] (const float* pos, const float* rot, uint16
 // id, uint16 flag, int count, uint8 effect, float life, int, int), ret 0x24: the item or 0. It builds the descriptor itself
-// (the stage's own items' defaults: AutoPosition 1, so it lands on the floor; HitAuto 1) and calls kFnItemFromDesc. Its one
+// (the stage's own items' defaults: AutoPosition 1, HitAuto 1) and calls kFnItemFromDesc. Nothing lands it on a floor:
+// AutoPosition only adds the record's SetOffset (0x00A79250), so it stands just where `pos` says. Its PICK UP prompt (the
+// check 0x00BE77E0, flags 0x101C10 for an item) needs a line from the player, 25 over their feet, to 5 over the item with
+// nothing of the seen mesh (kFnSegmentHit's 2) in it: straight down or up and then across, or across and then down. More
+// than those 5 under the floor and nobody can take it (2026-12-16, Discord 1582715601405743207; glass_stand.h). Its one
 // caller in the game, uOmLoadItem (0x00AE91A0), passes (pos, rot, id, -1, -1, 1, -1.0f, 0, 0xFF): no flag, the record's own
 // amount, a life of -1 that never ends (1 is the default drop's). The set spawn copies a record's scale to the item's
 // kUnitScale afterwards: the Mercenaries maps' hourglasses have 2.
@@ -1130,6 +1136,7 @@ constexpr std::size_t kVtableMayHurt = 0x204;
 constexpr std::size_t kVtableTurnTo = 0x154;
 constexpr std::uint32_t kCollisionMask = 0x3FFFFF00;  // the dodge picker's and the ground snap's
 constexpr std::uint32_t kSegmentBlocked = 4;          // the dodge picker's "blocked" bit
+constexpr std::uint32_t kSurfaceWater = 0xC0000;      // kFnSegmentHit's out3, its first dword: a water surface (the prompt's lines go on past it)
 // uEm10 (Majini) reactions, from its action table.
 constexpr int kEm10DmgHead = 0x6D;    // cEm10ActDmgHead: head stagger (the melee prompt's state)
 constexpr int kEm10DmgFlyoff = 0x73;  // cEm10ActDmgFlyoff: blown away

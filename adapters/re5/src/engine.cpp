@@ -371,9 +371,9 @@ namespace {
 using SegmentHitFn = unsigned(__thiscall*)(std::uintptr_t collision, const float* seg, float* hit, float* out2, void* out3,
                                            int a5, std::uint32_t mask, int a7);
 
-bool CallSegmentHit(std::uintptr_t collision, const float* seg, float* hit, float* out2, void* out3, unsigned& flags) {
+bool CallSegmentHit(std::uintptr_t collision, const float* seg, float* hit, float* out2, void* out3, StageMesh mesh, unsigned& flags) {
     __try {
-        flags = reinterpret_cast<SegmentHitFn>(re5::addr::kFnSegmentHit)(collision, seg, hit, out2, out3, 1,
+        flags = reinterpret_cast<SegmentHitFn>(re5::addr::kFnSegmentHit)(collision, seg, hit, out2, out3, static_cast<int>(mesh),
                                                                         re5::off::kCollisionMask, 1);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
@@ -435,7 +435,7 @@ std::optional<std::uint32_t> EnemyMayHurt(std::uintptr_t enemy, int region, int 
     return out & 0xFFu;  // a bool in AL (Aheri's: MOV AL,1 / XOR AL,AL)
 }
 
-std::optional<SegmentResult> CastSegment(const float from[3], const float to[3]) {
+std::optional<SegmentResult> CastSegment(const float from[3], const float to[3], StageMesh mesh) {
     if (!g_caps.collision) return std::nullopt;
     for (int k = 0; k < 3; ++k) {
         if (!Finite(from[k]) || !Finite(to[k])) return std::nullopt;
@@ -447,12 +447,13 @@ std::optional<SegmentResult> CastSegment(const float from[3], const float to[3])
     const auto collision = ReadOr<std::uintptr_t>(re5::addr::kCollision, 0);
     if (!collision) return std::nullopt;  // no world loaded
     SegmentResult r;
-    if (!CallSegmentHit(collision, seg, hit, out2, out3, r.flags)) {
+    if (!CallSegmentHit(collision, seg, hit, out2, out3, mesh, r.flags)) {
         RM_LOGW("collision: segment query faulted; casts off");
         g_caps.collision = false;
         return std::nullopt;
     }
     for (int k = 0; k < 3; ++k) r.hit[k] = hit[k];
+    std::memcpy(&r.surface, out3, sizeof r.surface);
     return r;
 }
 

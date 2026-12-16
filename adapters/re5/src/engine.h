@@ -148,12 +148,17 @@ bool SetHealth(std::uintptr_t character, int hp);
 /// A segment cast against the world with the game's own query (re5::addr::kFnSegmentHit, the
 /// mask its dodge picker uses). `flags` is its raw result: non-zero hit something,
 /// re5::off::kSegmentBlocked set is what the dodge picker treats as a wall; `hit` is where.
+/// `surface`: the kind of surface hit (re5::off::kSurfaceWater: a water surface).
 struct SegmentResult {
     unsigned flags = 0;
     float hit[3] = {};
+    std::uint32_t surface = 0;
     [[nodiscard]] bool Blocked() const;
 };
-std::optional<SegmentResult> CastSegment(const float from[3], const float to[3]);
+/// The stage has two collision meshes: `Walked` (`sNNNh_scr`, what characters stand on and walk into) and `Seen` (`sNNNh_eff`,
+/// finer: what is seen and shot, and what an item's PICK UP prompt looks through). They differ by up to some 20 cm.
+enum class StageMesh { Walked = 1, Seen = 2 };
+std::optional<SegmentResult> CastSegment(const float from[3], const float to[3], StageMesh mesh = StageMesh::Walked);
 /// Starts a character's action by id through its own ChangeAction (vtable 0xDC, one of the
 /// known implementations), with the arguments the game's dodges and co-op sync use. Only when
 /// the action instance at that id is of class `expectedClass`. False when refused or unsafe.

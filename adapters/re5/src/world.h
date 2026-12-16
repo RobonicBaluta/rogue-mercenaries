@@ -6,6 +6,8 @@
 #include <utility>
 #include <vector>
 
+#include "glass_stand.h"
+
 // World objects (ROADMAP.md, milestone M4): the stage's map objects (uOm..., children of
 // uObjModel) are created by the object manager sObjModel ([0x011B2720], vtable 0x00F65240)
 // from the stage's set records: its set spawn (slot 13, 0x007E2480) looks the record up,
@@ -57,9 +59,13 @@ void WatchBonusItem(int id);
 std::vector<std::uintptr_t> TakeBonusPickups();
 /// The archive a Bonus Time hourglass needs (the Mercenaries stages load it; any other map has to be given it).
 constexpr const char* kHourglassArchive = "uIt0608";
-/// Puts a Bonus Time hourglass (the game's own item 0x0608) on the floor at `pos`, as the Mercenaries maps' own ones stand:
-/// their size, and no time after which it goes. The item or 0 (its archive is not loaded, the game refused).
-std::uintptr_t PlaceHourglass(const float pos[3]);
+/// Where a hourglass at a map's spot stands: over the higher of the stage's two floors there, so its prompt can be had
+/// (glass_stand.h). Not `fits`: something solid stands over the spot or it has no floor to walk on, another one is to be drawn.
+GlassStand HourglassStand(const float spot[3]);
+/// Puts a Bonus Time hourglass (the game's own item 0x0608) at `spot` as `stand` says (HourglassStand), as the Mercenaries
+/// maps' own ones stand: their size, and no time after which it goes. The item or 0 (its archive is not loaded, the game
+/// refused).
+std::uintptr_t PlaceHourglass(const float spot[3], const GlassStand& stand);
 /// Where the hourglasses on the ground are now, the map's own and the mod's.
 std::vector<std::array<float, 3>> Hourglasses();
 
