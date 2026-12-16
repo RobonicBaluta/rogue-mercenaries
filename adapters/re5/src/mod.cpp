@@ -18292,6 +18292,7 @@ void DriveDirector(double now) {
 // M10 diagnostics (2026-11-21, the user: when either player falls, the other's HUD, weapons and
 // movement stop): for 20 s after a co-op player first reaches zero health, once a second, the
 // Mercenaries phase, the application flags, the camera and both players' actions and health.
+std::string SplitViews();  // whose camera each half shows, below (DriveDyingView)
 void LogCoopState(const char* tag) {
     const auto app = ReadOr<std::uintptr_t>(re5::addr::kGameRoot, 0);
     const auto work = app ? ReadOr<std::uintptr_t>(app + re5::off::kGameWork, 0) : 0;
@@ -18312,11 +18313,11 @@ void LogCoopState(const char* tag) {
                       unit ? ReadOr<std::uint32_t>(unit + re5::off::kPlayerActionFlags, 0) : 0u, where);
         seats += line;
     }
-    RM_LOGI("co-op %s: Mercenaries phase %d, app flags %08X, screen flags %08X, camera %08X %s, timer state %d%s", tag,
+    RM_LOGI("co-op %s: Mercenaries phase %d, app flags %08X, screen flags %08X, camera %08X %s, %s, timer state %d%s", tag,
             work ? ReadOr<std::int32_t>(work + re5::off::kGameWorkMercPhase, -1) : -1,
             app ? ReadOr<std::uint32_t>(app + re5::off::kAppFlags, 0) : 0u, app ? ReadOr<std::uint32_t>(app + re5::off::kAppScreenFlags, 0) : 0u,
             static_cast<unsigned>(cam), !current ? "-" : current == cam + 0xDF0 ? "own" : current == cam + 0x2DE0 ? "event" : "other",
-            ReadMercTimer().state, seats.c_str());
+            SplitViews().c_str(), ReadMercTimer().state, seats.c_str());
 }
 
 // Everyone's HUD on the right (settings hudRight; the user, 2026-11-30: "can you make everyone's hud to be the one on the
@@ -27440,6 +27441,73 @@ void DriveFallenPartnerCamera() {
         if (deathCamera != 0) engine::ResetDeathCamera();
         engine::ShowCameraInViewports(ownCamera);
         return;
+    }
+}
+
+// The split screen's two views and whose camera each shows, for the log.
+std::string SplitViews() {
+    const auto cameras = ReadOr<std::uintptr_t>(re5::addr::kSCameraInstance, 0);
+    if (!cameras) return "no views";
+    std::uintptr_t own[2] = {0, 0};
+    for (int seat = 0; seat < 2; ++seat) {
+        const auto unit = engine::HumanPlayerInSlot(seat);
+        own[seat] = unit ? ReadOr<std::uintptr_t>(unit + re5::off::kPlayerCamera, 0) : 0;
+    }
+    std::string text;
+    for (int v = 0; v < 2; ++v) {
+        const std::uintptr_t view = cameras + re5::off::kSCameraViewports + static_cast<std::size_t>(v) * re5::off::kViewportSize;
+        const auto shown = ReadOr<std::uintptr_t>(view + re5::off::kViewportCamera, 0);
+        text += (v ? ", view 1 " : "view 0 ") + std::string(!shown ? "none" : shown == own[0] ? "P1's" : shown == own[1] ? "P2's" : "another");
+    }
+    return text;
+}
+
+// Split screen: a player killed while the game still shows their dying camera in the other half (a dog's bite) leaves both
+// halves on them for the rest of the arena (player_rescues.h DyingViewLeft; Discord 1582433213698154596). Each tick of a
+// co-op run's match: such a view gets its own camera back through the game's own restore. Online has one view a PC, which
+// DriveFallenPartnerCamera hands back; this one runs first, as that one gives every view the one camera (a computer partner's
+// death in split screen: each half has its own again before it looks).
+void DriveDyingView() {
+    static int match = -1;
+    static int tries = 0, logged = 0;  // this match's, this session's
+    if (match != g->matchGeneration) {
+        match = g->matchGeneration;
+        tries = 0;
+    }
+    if (!g->match.inMatch || !g->run->HasActiveRun() || g->run->SeatCount() < 2 || OnlineArenaOwnsMatch() ||
+        !engine::Caps().dyingView || tries >= 8) return;
+    const auto cameras = ReadOr<std::uintptr_t>(re5::addr::kSCameraInstance, 0);
+    if (!cameras) return;
+    std::vector<ViewSwap> views;
+    for (int v = 0; v < re5::off::kSCameraViewportCount; ++v) {
+        const std::size_t at = static_cast<std::size_t>(v) * 4;
+        const std::uintptr_t view = cameras + re5::off::kSCameraViewports + static_cast<std::size_t>(v) * re5::off::kViewportSize;
+        const ViewSwap swap{ReadOr<std::uintptr_t>(cameras + re5::off::kSCameraSwapSaved + at, 0),
+                            ReadOr<std::uintptr_t>(cameras + re5::off::kSCameraSwapShown + at, 0),
+                            ReadOr<std::uintptr_t>(view + re5::off::kViewportCamera, 0)};
+        if (swap.saved != 0) views.push_back(swap);
+    }
+    if (views.empty()) return;
+    std::vector<DyingView> players;
+    std::vector<std::uintptr_t> units;
+    for (const auto& p : engine::ReadPlayers().players) {
+        if (!p.object) continue;
+        units.push_back(p.object);
+        players.push_back({ReadOr<std::uintptr_t>(p.object + re5::off::kPlayerCamera, 0),
+                           (ReadOr<std::uint32_t>(p.object + re5::off::kPlayerStateFlags, 0) & re5::off::kPlayerUpdateOver) != 0});
+    }
+    const int left = DyingViewLeft(views, players);
+    if (left < 0) return;
+    ++tries;
+    const std::uintptr_t fallen = units[static_cast<std::size_t>(left)];
+    const float countdown = ReadOr<float>(fallen + re5::off::kPlayerDyingViewTime, 0.0f);
+    const bool called = engine::RestoreDyingViews();
+    if (called) SafeStore<float>(fallen + re5::off::kPlayerDyingViewTime, 0.0f);
+    if (logged++ < 12) {
+        RM_LOGI("co-op: the fallen %s (%s) was still shown in the other half (%.1f s left of the game's dying camera, which a death "
+                "stops); %s (%s)",
+                engine::ClassName(fallen).c_str(), engine::CurrentActionName(fallen).c_str(), countdown,
+                called ? "each half has its own camera again" : "NOT put back", SplitViews().c_str());
     }
 }
 
@@ -36700,6 +36768,7 @@ private:
         { ProfileScope p("tick:TraceTwinShots"); TraceTwinShots(now); }
         { ProfileScope p("tick:DrivePartner"); DrivePartner(now); }
         { ProfileScope p("tick:DriveOnlineDrops"); DriveOnlineDrops(); }
+        { ProfileScope p("tick:DriveDyingView"); DriveDyingView(); }
         { ProfileScope p("tick:DriveFallenPartnerCamera"); DriveFallenPartnerCamera(); }
         { ProfileScope p("tick:DriveStops"); DriveStops(now); }
         { ProfileScope p("tick:DriveWeaponsRule"); DriveWeaponsRule(now); }

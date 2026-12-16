@@ -43,6 +43,7 @@ struct Verified {
     bool partner = false;       // a computer player added the game's way (E22: Josh's backup)
     bool partnerDeath = false;  // a partner's execution does not end the run
     bool partnerCamera = false; // a fallen computer partner's camera taken off the screen (kFnViewportsCamera)
+    bool dyingView = false;     // a dying player's camera taken out of the other half of a split screen (kFnDyingViewRestore)
     bool equipCell = false;     // the game's own change of the item in the hands
     bool physicsShots = false;  // the physics system's shots of the frame, read and dropped (QueuedShots, DropQueuedShots)
     bool weaponLevels = false;  // a gun's capacity and reload levels (a SHOP upgrade raises them)
@@ -260,6 +261,9 @@ bool ShowCameraInViewports(std::uintptr_t camera);
 /// The death camera's marks cleared (re5_layout.h kFnDeathCameraReset: sCamera +0x2FF8, app 0x200, the event word's
 /// 0x8000): false when it was not called.
 bool ResetDeathCamera();
+/// Every viewport that shows a dying player's camera given its own back (re5_layout.h kFnDyingViewRestore): false when it was
+/// not called.
+bool RestoreDyingViews();
 /// True while `prop` still looks like a bare model unit attached to `parent` (before deleting it).
 bool PropAttachedTo(std::uintptr_t prop, std::uintptr_t parent);
 /// Plays motion (slot, index) on layer 0 of any model unit through the base call (re5_layout.h kFnModelSetMotion;

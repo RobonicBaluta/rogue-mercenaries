@@ -381,6 +381,17 @@ constexpr std::uintptr_t kFnPlayerDeathEvent = 0x0076D9F0;
 // every frame the death camera is on outside the campaign.
 constexpr std::uintptr_t kFnViewportsCamera = 0x0076C770;
 constexpr std::uintptr_t kFnDeathCameraReset = 0x0076B9E0;
+// The dying camera (2026-12-16, static; Discord "Adjule (mutated dog) grab that kills breaks co-op" 1582433213698154596):
+// outside the campaign a player whose health comes to 1 (0x00B79CE0, and 0x00B738F0 for a health sent by the other PC) has
+// their own camera shown in their partner's viewport (0x0076BD60, thiscall (sCamera, viewport, camera), their only caller:
+// the viewport's own camera kept at sCamera +0x3014[viewport], the shown one at +0x3034[viewport], a bit a viewport in the
+// byte +7 of [+0x3000]) and uPlayer +0x1BA8 set to [0x011B27B4] +0x3D0 seconds. kFnDyingViewRestore (fastcall (sCamera))
+// puts every kept camera back; called when that countdown ends (0x00B7CDD0), when the health rises again, and first thing by
+// the death event. The countdown runs in uPlayer's normal update (virtual +0x1D4, 0x00B7EC00, from its state 1's
+// 0x00B5A190), and that state ends for good once +0x2D8C has 0x40000000, which the death function 0x00B7A120 sets (state 2's
+// 0x00B64B90 only asks for the game over). The dog's kill runs 0x00B7A120 on its first frame (cEm30PlEvent_NeckBiteFinTH,
+// 0x0087F590), a second or so after the bite brought the health to 1, and never calls the death event.
+constexpr std::uintptr_t kFnDyingViewRestore = 0x0076BCA0;
 // The match's game-over check (fastcall (state object), 3 callers in the main loop's states): with
 // app +0x10438 & 0x8000000 set it switches the main state to 9, the game over (M10 F6: the flag is
 // set by more than the death camera; in a split-screen match one player's death sets it).
@@ -1071,6 +1082,11 @@ constexpr std::uint32_t kPlayerDeathMark = 0x00000002;  // read by uPlayer's dea
 constexpr std::size_t kPlayerDeathFlags2 = 0x2D98;
 // uPlayer: the float the "in death" test reads beside the health (health exactly 1 and this at or under 0: in death).
 constexpr std::size_t kPlayerLastPointTimer = 0x1BAC;
+// uPlayer: the float that counts the dying camera's seconds in the partner's viewport down (addr::kFnDyingViewRestore).
+constexpr std::size_t kPlayerDyingViewTime = 0x1BA8;
+// uPlayer: a third flag word; this bit (set by the death function 0x00B7A120) ends the unit's normal update for good.
+constexpr std::size_t kPlayerStateFlags = 0x2D8C;
+constexpr std::uint32_t kPlayerUpdateOver = 0x40000000;
 constexpr std::uint32_t kActionDone = 0x10000000;
 // Motions (addr::kFnCharSetMotion): the model's motion list slots and layer count, and layer 0's
 // motion id (u16), current frame and length.
@@ -1227,6 +1243,9 @@ constexpr std::size_t kViewportActive = 0x10;
 constexpr std::size_t kViewportRegion = 0x14;
 constexpr std::size_t kSCameraDeathCamera = 0x2FF8;  // uint8, 1 while the death camera is on (addr::kFnDeathCameraReset)
 constexpr std::size_t kSCameraDeathPlayer = 0x2FFC;  // int32, the player the death event took
+// The dying camera's swaps (addr::kFnDyingViewRestore), a pointer a viewport: its own camera (0: none) and the one shown.
+constexpr std::size_t kSCameraSwapSaved = 0x3014;
+constexpr std::size_t kSCameraSwapShown = 0x3034;
 constexpr std::size_t kPlayerCamera = 0x1040;        // uPlayer: its own camera (uCameraCtrl; the virtual +0xD4 reads it)
 constexpr std::size_t kCameraFar = 0x18;
 constexpr std::size_t kCameraNear = 0x1C;
@@ -1510,6 +1529,9 @@ inline constexpr Signature kSignatures[] = {
     {"viewports_camera", addr::kFnViewportsCamera, "51 53 55 56 8B F1 80 7E 1C 00 57 75 09 80 3D 2E 9C 24 01 00 74 0A 8D 46 04 50 FF 15 F8 A0 F4 00"},
     // `push ebx; push ebp; mov ebp, [0x00F4A0F8]; push esi; mov byte [ecx+0x2FF8], 0; mov esi, [0x012340A4]; ...`.
     {"death_camera_reset", addr::kFnDeathCameraReset, "53 55 8B 2D F8 A0 F4 00 56 C6 81 F8 2F 00 00 00 8B 35 A4 40 23 01 80 7E 1C 00 57 8D 7E 1C"},
+    // `push ecx; push esi; mov esi, ecx; cmp byte [esi+0x1C], 0; jnz; cmp byte [0x01249C2E], 0; jz; lea eax, [esi+4]; push eax;
+    // call [0x00F4A0F8]; mov eax, [esi+0x3000]; test eax, eax; jz; cmp byte [eax+7], 0; jz`.
+    {"dying_view_restore", addr::kFnDyingViewRestore, "51 56 8B F1 80 7E 1C 00 75 09 80 3D 2E 9C 24 01 00 74 0A 8D 46 04 50 FF 15 F8 A0 F4 00 8B 86 00 30 00 00 85 C0 74 78 80 78 07 00"},
     {"game_over_check", addr::kFnGameOverCheck, "51 A1 A4 40 23 01 53 55 8B D9 8B 88 2C 04 01 00 83 79 58 01 56 57 89 5C"},
     {"merc_end_event", addr::kFnMercEndEvent, "8B 54 24 04 53 55 8B E9 8B 0D A4 40 23 01 8B 81 2C 04 01 00"},
     {"player_dead_or_frozen", addr::kFnPlayerDeadOrFrozen, "56 8B F1 8B 06 8B 90 5C 01 00 00 FF D2 84 C0 75 2F 66 83 BE 64 13 00 00 01"},

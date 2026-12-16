@@ -327,6 +327,30 @@ TEST_CASE("A co-op player is down 2 s into a death action, or a minute at zero w
     CHECK(SeatCountsDown(60.0, "cPlAction_pl_act_dying"));
 }
 
+TEST_CASE("A dying player's camera left in the other half of a split screen goes back once their death has run "
+          "(Discord 1582433213698154596)", "[softlocks][coop]") {
+    const std::uintptr_t p1 = 0x1000, p2 = 0x2000, event = 0x3000;
+    const std::vector<DyingView> dogKill{{p1, false}, {p2, true}};
+    // P2 bitten to death while P1's half still showed P2's dying camera.
+    CHECK(DyingViewLeft({{p1, p2, p2}}, dogKill) == 1);
+    // The other way round, P1 the one killed (P2's half is the second view; the first has no swap).
+    CHECK(DyingViewLeft({{0, 0, p1}, {p2, p1, p1}}, {{p1, true}, {p2, false}}) == 0);
+    // Still dying, so the partner can save them: the game's own countdown takes the camera back.
+    CHECK(DyingViewLeft({{p1, p2, p2}}, {{p1, false}, {p2, false}}) == -1);
+    // Dead with nothing swapped, or the view already on its own camera again.
+    CHECK(DyingViewLeft({}, dogKill) == -1);
+    CHECK(DyingViewLeft({{0, p2, p2}}, dogKill) == -1);
+    CHECK(DyingViewLeft({{p2, p2, p2}}, dogKill) == -1);
+    // A record left from a match that ended mid-swap: the view has its own camera, whatever the record says.
+    CHECK(DyingViewLeft({{p1, p2, p1}}, dogKill) == -1);
+    // Another camera is shown (an event's), or the player standing is the one shown.
+    CHECK(DyingViewLeft({{p1, event, event}}, dogKill) == -1);
+    CHECK(DyingViewLeft({{p2, p1, p1}}, dogKill) == -1);
+    // A player without a camera never matches, not even a view with none.
+    CHECK(DyingViewLeft({{p1, p2, p2}}, {{0, true}}) == -1);
+    CHECK(DyingViewLeft({{p1, 0, 0}}, {{0, true}}) == -1);
+}
+
 TEST_CASE("A jump down at a no_jump_down place is refused; one that holds a player 6 s puts them back (a6b257d)", "[softlocks][players]") {
     CHECK(JumpDownAction("cPlAction_pl_act_jump_down"));
     CHECK(JumpDownAction("cPlAction_pl_act_jump_down_end"));

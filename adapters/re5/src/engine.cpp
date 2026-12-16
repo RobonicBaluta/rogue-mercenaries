@@ -268,6 +268,7 @@ bool VerifySignatures(unsigned timeoutMs) {
     g_caps.partner = g_caps.players && g_caps.gameWork && SignatureOk("player_add") && SignatureOk("class_by_id");
     g_caps.partnerDeath = g_caps.partner && SignatureOk("player_death_event");
     g_caps.partnerCamera = g_caps.partnerDeath && SignatureOk("viewports_camera") && SignatureOk("death_camera_reset");
+    g_caps.dyingView = g_caps.players && SignatureOk("dying_view_restore");
     g_caps.equipCell = g_caps.inventory && SignatureOk("player_equip_cell");
     g_caps.physicsShots = SignatureOk("physics_shot_pass") && SignatureOk("physics_shots_clear");
     g_caps.weaponLevels = g_caps.inventory && SignatureOk("weapon_reload_levels") && SignatureOk("weapon_capacity_levels");
@@ -1676,6 +1677,18 @@ bool ResetDeathCamera() {
     __try {
         reinterpret_cast<void(__fastcall*)(std::uintptr_t)>(re5::addr::kFnDeathCameraReset)(cameras);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+    return true;
+}
+
+bool RestoreDyingViews() {
+    const auto cameras = ReadOr<std::uintptr_t>(re5::addr::kSCameraInstance, 0);
+    if (!g_caps.dyingView || !cameras) return false;
+    __try {
+        reinterpret_cast<void(__fastcall*)(std::uintptr_t)>(re5::addr::kFnDyingViewRestore)(cameras);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        g_caps.dyingView = false;  // not asked again
         return false;
     }
     return true;

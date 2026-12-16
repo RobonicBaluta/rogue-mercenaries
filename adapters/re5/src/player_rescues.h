@@ -66,6 +66,33 @@ inline bool SeatCountsDown(double atZeroFor, std::string_view action) {
     return InDeathAction(action) || atZeroFor >= kSeatDownLongest;
 }
 
+// ---- A dying player's camera left in the other half of a split screen ----------------------------------------------------
+// (Discord "Adjule (mutated dog) grab that kills breaks co-op" 1582433213698154596, 2026-12-15: "the camera locks onto
+// whoever died and takes over the screen. It stays like this until the other person dies.")
+// As a player starts dying (health 1) the game shows their camera in the partner's half too, and gives the half its own back
+// once the dying player's countdown runs out. That countdown is part of the player's normal update, which the game stops for
+// good when its death function runs: a death inside the countdown (a dog's bite kills about a second after it) left both
+// halves on the fallen player. A run goes on while the other stands, so nothing of the game's put it back.
+struct ViewSwap {            // one of the game's viewports
+    std::uintptr_t saved = 0;  // its own camera, kept while another is shown (0: no swap)
+    std::uintptr_t shown = 0;  // the camera shown in its place
+    std::uintptr_t now = 0;    // the camera the viewport has (not `shown`: a stale record, from a match that ended mid-swap)
+};
+struct DyingView {           // one of the match's players
+    std::uintptr_t camera = 0;
+    bool gone = false;  // the game's death function has run on them: their countdown is over
+};
+// The player (its index) whose camera still stands in another view with nothing left to take it back, or -1.
+inline int DyingViewLeft(const std::vector<ViewSwap>& views, const std::vector<DyingView>& players) {
+    for (const ViewSwap& view : views) {
+        if (view.saved == 0 || view.shown == 0 || view.saved == view.shown || view.now != view.shown) continue;
+        for (std::size_t i = 0; i < players.size(); ++i) {
+            if (players[i].gone && players[i].camera == view.shown) return static_cast<int>(i);
+        }
+    }
+    return -1;
+}
+
 // ---- A jump with no way down (2026-11-24, the Drilling Facilities' boat) --------------------------------------------------
 // The game's jump down started within one of the map's no_jump_down places is refused (NO WAY DOWN HERE: the player waits
 // again where they stood before it); one that holds a player kJumpStuckSeconds puts them at the arena's start (BACK ON YOUR
