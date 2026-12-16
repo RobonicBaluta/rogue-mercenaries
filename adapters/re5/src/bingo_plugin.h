@@ -60,6 +60,7 @@ struct State {
     bool tooLong = false;     // it was there, in a folder whose name is too long for it
     DWORD error = 0;          // LoadLibrary's (or the exception's code) when it did not start
     bool imports = false;     // its message box (and for a copy of ours its path) are ours
+    bool observer = false;    // its exception observer is not told of this mod's own guarded reads
 };
 const State& Now();
 
@@ -93,6 +94,9 @@ struct Facts {
     std::string complaint;       // its own words about a file it could not read
 };
 pluginmods::Status Judge(const Facts& f);
+
+/// Whether a fault at this address is this module's own (the mod's guarded reads: no crash).
+bool OurFault(const void* at);
 
 // For the test (rm_plugin_host_test): the address a module imports `name` from `dll` through; null when it does not.
 void** ImportSlot(HMODULE module, const char* dll, const char* name);

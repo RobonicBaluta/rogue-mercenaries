@@ -3299,7 +3299,8 @@ void ParseProjectBingo(const Diag& d, const json& s, EconomyConfig::ProjectBingo
     if (const json* j = part("giant")) {
         const Diag gd = d.Sub(".giant");
         auto& g = pb.giant;
-        CheckKeys(gd, *j, {"_comment", "key", "map", "length", "class", "name", "article", "line", "music", "hp", "points", "cut_share", "cuts"});
+        CheckKeys(gd, *j, {"_comment", "key", "map", "length", "class", "name", "article", "line", "music", "hp", "points", "shot_share", "cut_share", "kneel_mult", "retry_mult",
+                           "parasite_hp"});
         GetIntRange(gd, *j, "key", g.key, true, 8, 99);  // no Mercenaries stage (0..7) and no campaign area (100 and up)
         GetIntRange(gd, *j, "map", g.map, true, 0, 9999);
         GetString(gd, *j, "length", g.length, true);
@@ -3318,13 +3319,16 @@ void ParseProjectBingo(const Diag& d, const json& s, EconomyConfig::ProjectBingo
                 }
             }
         }
-        number(gd, *j, "cut_share", g.cut_share, 0.01, 1.0);
-        GetIntRange(gd, *j, "cuts", g.cuts, true, 1, 20);
+        number(gd, *j, "shot_share", g.shot_share, 0.01, 1.0);
+        number(gd, *j, "cut_share", g.cut_share, 0.05, 1.0);
+        number(gd, *j, "kneel_mult", g.kneel_mult, 0.01, 10.0);
+        number(gd, *j, "retry_mult", g.retry_mult, 0.01, 1.0);
+        GetIntRange(gd, *j, "parasite_hp", g.parasite_hp, true, 1, 8000);
     }
 }
 
 void ParseFanMaps(const Diag& d, const json& s, EconomyConfig::FanMaps& fm) {
-    CheckKeys(d, s, {"_comment", "enabled", "without_4gb_patch", "known"});
+    CheckKeys(d, s, {"_comment", "enabled", "without_4gb_patch", "floor_items", "known"});
     GetBool(d, s, "enabled", fm.enabled, true);
     if (const json* w = Section(d, s, "without_4gb_patch")) {
         const Diag wd = d.Sub(".without_4gb_patch");
@@ -3332,6 +3336,12 @@ void ParseFanMaps(const Diag& d, const json& s, EconomyConfig::FanMaps& fm) {
         if (GetNumber(wd, *w, "file_mb", fm.plain_file_mb, true)) CheckRange(wd, "file_mb", fm.plain_file_mb, 0.0, 4000.0);
         if (GetNumber(wd, *w, "textures_mb", fm.plain_textures_mb, true)) CheckRange(wd, "textures_mb", fm.plain_textures_mb, 0.0, 4000.0);
         if (GetNumber(wd, *w, "heap_mb", fm.plain_heap_mb, true)) CheckRange(wd, "heap_mb", fm.plain_heap_mb, 0.0, 4000.0);
+    }
+    if (const json* f = Section(d, s, "floor_items")) {
+        const Diag fd = d.Sub(".floor_items");
+        CheckKeys(fd, *f, {"grenades", "herbs"});
+        GetIntRange(fd, *f, "grenades", fm.floor_grenades, true, 0, 99);
+        GetIntRange(fd, *f, "herbs", fm.floor_herbs, true, 0, 99);
     }
     const json* list = ListField(d, s, "known");
     for (const json& item : list != nullptr ? *list : json::array()) {

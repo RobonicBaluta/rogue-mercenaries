@@ -321,7 +321,19 @@ struct Canvas {
         StageCut cut;
         if (!CutStage(stage, r, cut)) return false;
         draw->AddImage(cut.texture, At(r.left, r.top), At(r.right, r.bottom), {cut.u0, cut.v0}, {cut.u1, cut.v1}, tint);
+        MapMaker(stage, r, static_cast<float>(tint >> IM_COL32_A_SHIFT & 0xFF) / 255.0f);
         return true;
+    }
+    // A fan-made map's maker in its picture's bottom right corner ("by Cixon64"; the Things I've Noticed page, 2026-12-16: "I'd
+    // keep the maker's name beside each"). Not in one too small to read it in.
+    void MapMaker(int stage, Rect r, float alpha = 1.0f) const {
+        const std::string& by = portraits::MapCredit(stage);
+        if (by.empty() || r.Height() < 26.0f || alpha <= 0.0f) return;
+        const float size = std::clamp(r.Height() * 0.17f, 8.0f, 14.0f);
+        const float w = std::min(Width(by, size) + 8.0f, r.Width());
+        const Rect tag{r.right - w, r.bottom - size - 4.0f, r.right, r.bottom};
+        Fill(tag, Fade(IM_COL32(20, 13, 8, 215), alpha));
+        Line(by, {tag.left + 4.0f, tag.top, tag.right - 3.0f, tag.bottom}, size, Fade(kPaper, alpha));
     }
     // The part of a map's picture (as it fills `r`) right of the slanted edge from (xTop, r.top) to (xBottom, r.bottom):
     // the vote draw's second map. False when it has no picture.
@@ -1088,6 +1100,7 @@ void DrawDescription(const Canvas& c, const Layout& layout, const View& v, const
             } else {
                 c.draw->AddImage(static_cast<ImTextureID>(stage.texture), c.At(box.left, box.top), c.At(box.right, box.top + height),
                                  {stage.u0, stage.v0}, {stage.u1, stage.v1});
+                c.MapMaker(v.stage, {box.left, box.top, box.right, box.top + height});
             }
             c.draw->AddRect(c.At(box.left, box.top), c.At(box.right, box.top + height), kRule, 0, 0, c.scale);
             box.top += height + pad;

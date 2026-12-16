@@ -172,7 +172,7 @@ struct MapDef {
     };
     std::optional<Fan> fan;
     /// Whether the stage has no Bonus Time hourglasses of its own: the mod puts them in (the Hourglasses everywhere workshop).
-    [[nodiscard]] bool NeedsHourglasses() const { return fan ? fan->hourglasses == 0 : stage >= 100; }
+    [[nodiscard]] bool NeedsHourglasses() const { return fan ? fan->hourglasses == 0 : LoadedStage() >= 100; }
     /// Whether the other map is another file of the same stage (a fan map and the one it is made over, or two such): the game
     /// tells them apart by the stage's number alone.
     [[nodiscard]] bool SharesStage(const MapDef& other) const {

@@ -15,6 +15,7 @@ struct FanMap {
     rm::fanmaps::Entry entry;
     std::vector<fileredirect::Redirect> files;  // its stage's archive, and its "Sub" when it brings one
     std::string where;                          // under mods\Maps
+    std::filesystem::path picture;              // the menus' picture of it: ours, or its floor plan ("": neither)
     std::string out;                            // why it does not play; "": it does
     bool needsPatch = false;                    // ... a game limited to 2 GB has no room for it
 };
@@ -69,6 +70,42 @@ void WriteFanKeys(const std::filesystem::path& file, const std::map<std::string,
     }
     std::filesystem::rename(temp, file, ec);
     if (ec) RM_LOGW("fan maps: %s could not be written (%s)", rm::PathText(file.filename()).c_str(), ec.message().c_str());
+}
+
+// A fan map's picture for the menus (desk things-i-ve-noticed, 2026-12-16): the one that comes with the mod for a map it knows
+// (configs\fan_maps\<id>.jpg), else its floor plan (floor_plan.h), drawn once from the map's own walk mesh and drawn again when
+// the map's file is a newer one. Empty when it could not be kept: the menus show the picture taken from the game then.
+std::filesystem::path FanMapPicture(const Paths& paths, const rm::fanmaps::Entry& e, const std::vector<rm::fanmaps::Face>& mesh,
+                                    const std::filesystem::path& archive) {
+    std::error_code ec;
+    const std::filesystem::path ours = paths.configDir / L"fan_maps" / Widened(e.id + ".jpg");
+    if (std::filesystem::is_regular_file(ours, ec)) return ours;
+    if (paths.dataDir.empty()) return {};
+    const std::filesystem::path folder = paths.dataDir / L"map_pictures", plan = folder / floorplan::FileName(e.key);
+    if (std::filesystem::is_regular_file(plan, ec)) {
+        std::error_code ofPlan, ofMap;
+        const auto drawn = std::filesystem::last_write_time(plan, ofPlan), made = std::filesystem::last_write_time(archive, ofMap);
+        if (!ofPlan && !ofMap && drawn >= made) return plan;
+    }
+    std::vector<rm::fanmaps::Point> used = e.arena.points;
+    used.insert(used.end(), e.arena.chests.begin(), e.arena.chests.end());
+    const std::vector<std::uint8_t> bytes = floorplan::Bitmap(floorplan::Draw(mesh, used));
+    if (bytes.empty()) return {};
+    std::filesystem::create_directories(folder, ec);
+    const std::filesystem::path part = std::filesystem::path(plan.wstring() + L".part");
+    {
+        std::ofstream out(part, std::ios::binary | std::ios::trunc);
+        out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+        out.close();
+        if (!out) {
+            RM_LOGW("fan maps: the floor plan of %s could not be written", e.id.c_str());
+            return {};
+        }
+    }
+    std::filesystem::rename(part, plan, ec);
+    if (ec) return {};
+    RM_LOGI("fan maps: %s has no picture of ours: its floor plan drawn (%s)", e.id.c_str(), rm::PathText(plan.filename()).c_str());
+    return plan;
 }
 
 // The mod managers' note of a download (modinfo.ini), beside the archive or in a folder above it, up to its own folder in
@@ -154,6 +191,7 @@ std::vector<FanMap> ScanFanMaps(const Paths& paths, const rm::EconomyConfig::Fan
             if (e.key < 0) map.out = "no arena number is left";
             e.name = rm::fanmaps::ToldApart(e.name, stage, names);
             names.insert(e.name);
+            if (e.key >= 0) map.picture = FanMapPicture(paths, e, found->mesh, file);
             RM_LOGI("fan maps: %s (%s%s) from %s: arena %d on stage %d, %zu spawn points (%d its maker's), %zu chests, %d hourglass(es); "
                     "%.0f MB file, %.0f MB textures, %.0f MB heap",
                     e.id.c_str(), e.name.c_str(), e.maker.empty() ? "" : (", by " + e.maker).c_str(), map.where.c_str(), e.key, 400 + stage,
@@ -221,6 +259,9 @@ void AddFanMaps(const Paths& paths, const rm::ContentSources& sources, rm::Conte
         return;
     }
     loaded = std::move(all);
+    for (const FanMap& m : g_fanMaps) {
+        if (m.out.empty()) portraits::SetMapPicture(m.entry.key, m.picture, floorplan::Credit(Plain(m.entry.maker)));
+    }
     RM_LOGI("fan maps: %zu play in offline runs (read in %lld ms)", entries.size(),
             static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count()));
 }

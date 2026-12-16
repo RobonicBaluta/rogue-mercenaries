@@ -97,6 +97,10 @@ TEST_CASE("The shipped map pictures: every map runs use has one, each inside its
     for (const auto& [stage, s] : table) {
         INFO("stage " << stage);
         CHECK(archives.count(s.archive) == 1);
+        // A "\t" written for "\\t" in the config is a tab in the name: no such texture, and no picture (Savanna's and Train
+        // Station's, until 2026-12-16).
+        CHECK(std::none_of(s.entry.begin(), s.entry.end(), [](char c) { return static_cast<unsigned char>(c) < 32; }));
+        CHECK(std::count(s.entry.begin(), s.entry.end(), '\\') == 3);
         const StagePictureUv uv = StagePictureArea(s);
         CHECK(uv.u0 >= 0.0f);
         CHECK(uv.v0 >= 0.0f);

@@ -443,10 +443,63 @@ std::atomic<bool> g_blockAmmo{false};
 std::atomic<bool> g_blockHealing{false};
 std::atomic<int> g_blockedDrops{0};
 constexpr std::size_t kDescItemId = 0x76;  // uint16, as a ground item's (kGroundItemId)
+constexpr std::size_t kDescPosition = 0x10;
+constexpr std::size_t kSetInfoItemDesc = 0x70;  // cSetInfoItem: its item part, the descriptor
+
+// What the stage's maker put on its floor and in its crates (floor_pickups.h): the records are read anew for each item asked
+// about, so nothing is kept between two stages; a map has at most a few hundred.
+std::mutex g_floorMutex;
+floorpickups::Rule g_floorRule;
+floorpickups::Plan g_floorPlan;  // the last one said in the log
+std::atomic<int> g_floorOut{0};
+
+std::vector<floorpickups::Pickup> SetItems(std::uintptr_t manager) {
+    std::vector<floorpickups::Pickup> items;
+    const int count = std::clamp(RecordCount(manager, 0), 0, 2048);
+    items.reserve(static_cast<std::size_t>(count));
+    for (int i = 0; i < count; ++i) {
+        floorpickups::Pickup p;
+        p.id = 0xFFFF;  // a record that is no item: neither counted nor left out
+        const std::uintptr_t record = Record(manager, 0, i);
+        if (const std::uintptr_t info = record ? ReadOr<std::uintptr_t>(record + 0x10, 0) : 0) {
+            const std::uintptr_t desc = info + kSetInfoItemDesc;
+            p.id = ReadOr<std::uint16_t>(desc + kDescItemId, 0xFFFF);
+            for (std::size_t k = 0; k < 3; ++k) p.pos[k] = ReadOr<float>(desc + kDescPosition + 4 * k, 0.0f);
+        }
+        items.push_back(p);
+    }
+    return items;
+}
+
+// Whether the stage's own pickup `id`, its record's number `record`, is left out.
+bool FloorLeavesOut(std::uintptr_t manager, std::uint16_t id, int record) {
+    std::lock_guard<std::mutex> lock(g_floorMutex);
+    if (!g_floorRule.Any() || id == 0xFFFF) return false;
+    if (!g_floorRule.Capped()) return floorpickups::KindOf(id) == floorpickups::Kind::Gun;
+    const floorpickups::Plan plan = floorpickups::PlanOf(SetItems(manager), g_floorRule);
+    if (!(plan == g_floorPlan)) {
+        g_floorPlan = plan;
+        RM_LOGI("world: this map's own pickups: %d of its %d grenades and %d of its %d herbs stay; its %d guns, %d ammo boxes and %d sprays do not",
+                plan.grenadesKept, plan.grenades, plan.herbsKept, plan.herbs, plan.guns, plan.ammo, plan.sprays);
+    }
+    return plan.Out(record);
+}
 
 std::uintptr_t __fastcall ItemFromDescDetour(std::uintptr_t self, void*, std::uintptr_t desc, int a, int b, int c, int d, int e) {
+    const auto caller = reinterpret_cast<std::uintptr_t>(_ReturnAddress());
+    if (desc && engine::Caps().itemSets && (caller == re5::addr::kItemSetSpawnReturn || caller == re5::addr::kItemOfUnitReturn)) {
+        const std::uint16_t id = ReadOr<std::uint16_t>(desc + kDescItemId, 0xFFFF);
+        if (FloorLeavesOut(self, id, d)) {
+            const int n = ++g_floorOut;
+            if (n <= 40) {
+                RM_LOGI("world: the map's own %04X (%s, record %d) left out", id,
+                        caller == re5::addr::kItemSetSpawnReturn ? "on the floor" : "in a crate", d);
+            }
+            return 0;
+        }
+    }
     const bool ammo = g_blockAmmo.load(), healing = g_blockHealing.load();
-    if ((ammo || healing) && desc && reinterpret_cast<std::uintptr_t>(_ReturnAddress()) != re5::addr::kItemDiscardReturn) {
+    if ((ammo || healing) && desc && caller != re5::addr::kItemDiscardReturn) {
         const std::uint16_t id = ReadOr<std::uint16_t>(desc + kDescItemId, 0xFFFF);
         if (roundbet::Blocks(ammo, healing, id)) {
             const int n = ++g_blockedDrops;
@@ -545,6 +598,22 @@ void SetDropBlock(bool ammo, bool healing) {
 }
 
 int BlockedDrops() { return g_blockedDrops.load(); }
+
+void SetFloorRule(const floorpickups::Rule& rule) {
+    std::lock_guard<std::mutex> lock(g_floorMutex);
+    if (rule == g_floorRule) return;
+    g_floorRule = rule;
+    g_floorPlan = {};
+    g_floorOut = 0;
+    const char* off = !g_origItemFromDesc || !engine::Caps().itemSets ? "; the hook is not in, they stay" : "";
+    if (!rule.Any()) {
+        RM_LOGI("world: the maps' own pickups are the game's again%s", off);
+    } else if (!rule.Capped()) {
+        RM_LOGI("world: no guns on the maps' floors or in their crates from the next load%s", off);
+    } else {
+        RM_LOGI("world: a fan-made map next: no guns, ammo or sprays of its own, at most %d grenades and %d herbs%s", rule.grenades, rule.herbs, off);
+    }
+}
 
 bool Available() { return g_available.load(); }
 

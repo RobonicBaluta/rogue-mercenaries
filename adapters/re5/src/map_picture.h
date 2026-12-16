@@ -82,14 +82,15 @@ inline bool OldFileName(const std::wstring& name) {
 // Whether the game thread asks for this map's picture now.
 struct Moment {
     int stage = -1;
-    bool gamePicture = false;  // the game has one (StagePictureFor)
+    bool gamePicture = false;  // the game has one (StagePictureFor), or a fan-made map its own (portraits::HasMapPicture)
     bool saved = false;        // one is in the data folder
     bool askedThisSession = false;
     double quietFor = 0.0;     // seconds the arena has run with nothing in front of the view
     bool split = false;        // split screen: two views and their rings in the frame
     bool changed = false;      // the stage at night or in fog (rm/map_looks.h): not how its map looks
 };
-// A campaign area, or a fan map (fan_maps_runtime.inc): its key is its own, so its picture is never the stage's it is made over.
+// A campaign area, or a fan map (fan_maps_runtime.inc) whose own picture could not be kept: its key is its own, so its picture
+// is never the stage's it is made over.
 inline bool MayLackOne(int stage) { return stage >= 100 || (stage >= rm::fanmaps::kFirstKey && stage <= rm::fanmaps::kLastKey); }
 inline bool ShouldTake(const Moment& m) {
     return MayLackOne(m.stage) && !m.gamePicture && !m.saved && !m.askedThisSession && !m.split && !m.changed && m.quietFor >= kQuietSeconds;

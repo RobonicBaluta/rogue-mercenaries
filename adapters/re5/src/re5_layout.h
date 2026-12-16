@@ -114,6 +114,9 @@ constexpr std::uintptr_t kFnEnemyMarkDead = 0x00963660;
 // region of 0x3C and up hurts while his core part (+0x1F50) is open (its type 2, its +0x1E24
 // clear); any other drains his gauges (+0x1F9C, +0x1FA0) and does not (research/re5-engine-map.md).
 constexpr std::uintptr_t kFnEm82MayHurt = 0x009217E0;
+// The Ndesu's "may this hit hurt" (uEm45, vtable +0x204: thiscall (region, damage), ret 8): always no; it lowers what is left
+// until it kneels (+0x1F50, a float) by the damage and staggers its parasites. Project Bingo's Giant keeps it (bingo_units.cpp).
+constexpr std::uintptr_t kFnEm45MayHurt = 0x008E19E0;
 // Uroboros Wesker's second form (2026-11-22, the boss audit): thiscall (pose, apply), ret 8. It sets
 // his pose byte (off::kEm82Pose); with apply 1 it switches his model variant (0x0084DBF0) and his hit
 // shapes. The story's StageChange calls it; his brain's picker (0x009C8850) then draws his moves from
@@ -652,6 +655,11 @@ constexpr std::uintptr_t kFnItemSetSpawn = 0x007C0A80;
 // Bet leaves ammo and herb drops out here (world.cpp SetDropBlock), never a discard.
 constexpr std::uintptr_t kFnItemFromDesc = 0x007BE550;
 constexpr std::uintptr_t kItemDiscardReturn = 0x007BF38A;
+// The two callers that make what the stage's maker set (Ghidra, 2026-12-16): the set spawn's and the unit's set item's (a
+// crate's, matched by its lot and set numbers). Both give the set record's number as the fifth argument after the
+// descriptor; the record's +0x10 is a cSetInfoItem whose item part, the descriptor, is at +0x70.
+constexpr std::uintptr_t kItemSetSpawnReturn = 0x007C0B07;
+constexpr std::uintptr_t kItemOfUnitReturn = 0x007BEDD6;
 // A ground item made at a place (Ghidra, 2026-12-15): thiscall on [kItemManager] (const float* pos, const float* rot, uint16
 // id, uint16 flag, int count, uint8 effect, float life, int, int), ret 0x24: the item or 0. It builds the descriptor itself
 // (the stage's own items' defaults: AutoPosition 1, HitAuto 1) and calls kFnItemFromDesc. Nothing lands it on a floor:
@@ -1307,6 +1315,7 @@ constexpr std::size_t kCorrectorFactor = 0x10;
 constexpr std::size_t kEnemyHitRecord = 0x129C;
 constexpr std::size_t kHitRecordPending = 0x48;
 constexpr std::size_t kEnemyHitBlock = 0x1E24;
+constexpr std::size_t kEnemyWasHit = 0x1E25;  // set by uEnemy::OnHit: the brain's update then picks the reaction (0x00963C90)
 constexpr std::size_t kEnemyHitFlags = 0x18DC;
 constexpr std::size_t kEnemyHitCooldowns = 0x1DFC;
 constexpr std::uint32_t kEnemyDeathMark = 0x80;  // in kEnemyHitFlags (addr::kFnEnemyMarkDead)
@@ -1838,6 +1847,9 @@ inline constexpr Signature kSignatures[] = {
     // (`mov ecx,[sItem]; mov [esp+0xEC],al; call kFnItemFromDesc`, returning to kItemDiscardReturn).
     {"item_from_desc", addr::kFnItemFromDesc, "56 57 8B 7C 24 0C 8B F1 0F B7 4F 74 8B 06 8B 50 44 51 6A 00 8B CE FF D2 84 C0 74 07"},
     {"item_discard_call", addr::kItemDiscardReturn - 18, "8B 0D 00 22 1B 01 88 84 24 EC 00 00 00 E8 C6 F1 FF FF"},
+    // ... and the stage's own two (`push 1; push record; push 0; push 0xFF; push 0; ...; call kFnItemFromDesc`).
+    {"item_set_spawn_call", addr::kItemSetSpawnReturn - 23, "6A 01 53 6A 00 68 FF 00 00 00 6A 00 8D 57 70 52 8B CE E8 49 DA FF FF"},
+    {"item_of_unit_call", addr::kItemOfUnitReturn - 23, "52 50 56 68 FF 00 00 00 56 8D 4C 24 34 51 8B 4C 24 2C E8 7A F7 FF FF"},
     {"item_make_at", addr::kFnItemMakeAt, "55 8B EC 83 E4 F0 81 EC AC 00 00 00 56 8B F1 8D 4C 24 10 E8"},
     {"item_vtable", 0x00F635A4, "60 E7 7B 00 80 3A 7F 00 80 0A 7C 00"},
     {"hourglass_ctor", addr::kFnHourGlassCtor, "56 8B F1 E8 C8 B2 FA FF 33 C0 88 86 70 19 00 00 89 86 58 13 00 00 C7 06"},
@@ -1910,6 +1922,7 @@ inline constexpr Signature kSignatures[] = {
     // The enemy hit check: `mov ebp, [esp+8]` (the part), `cmovz eax, esi`, `mov edi, [eax+0x129C]`.
     // Uroboros Wesker's "may this hit hurt": `cmp ax, 0x3C`, `mov ecx, [esi+0x1F50]`; his getDTI.
     {"em82_may_hurt", addr::kFnEm82MayHurt, "8B 44 24 04 53 33 DB 66 3D 3C 00 56 8B F1 72 38 8B 8E 50 1F 00 00 83 C0 C4 0F B7 C0"},
+    {"em45_may_hurt", addr::kFnEm45MayHurt, "0F B7 44 24 04 83 EC 18 57 8B F9 50 8D 8F 90 12 00 00 E8 59 27 36 00 83 C0 FF 83 F8 05 77 20"},
     {"uem82_get_dti", 0x0092F860, "B8 60 12 1F 01 C3"},
     // Uroboros Mkono's update (its refill: `movzx ecx, word [esi+0x1366]`, `call [eax+0x10C]`), the
     // Uroboros' update and Mkono's getDTI.

@@ -134,6 +134,7 @@ bool VerifySignatures(unsigned timeoutMs) {
     g_caps.playerAddHp = SignatureOk("player_add_hp");
     g_caps.pickupItem = SignatureOk("pickup_item") && SignatureOk("item_from_handle");
     g_caps.itemDrops = SignatureOk("item_from_desc") && SignatureOk("item_discard_call");
+    g_caps.itemSets = g_caps.itemDrops && SignatureOk("item_set_spawn_call") && SignatureOk("item_of_unit_call");
     g_caps.itemMake = SignatureOk("item_from_desc") && SignatureOk("item_make_at");
     g_caps.collision = SignatureOk("segment_hit");
     g_caps.dodge = SignatureOk("player_dodge_prep");
@@ -206,6 +207,7 @@ bool VerifySignatures(unsigned timeoutMs) {
     g_caps.hitCheckProbe = g_caps.enemies && SignatureOk("enemy_hit_check");
     g_caps.enemyDeathMark = g_caps.enemies && SignatureOk("enemy_mark_dead");
     g_caps.bossGunfire = g_caps.enemies && SignatureOk("em82_may_hurt") && SignatureOk("uem82_get_dti");
+    g_caps.em45MayHurt = g_caps.enemies && SignatureOk("em45_may_hurt");
     g_caps.bossNoRefill = g_caps.enemies && SignatureOk("em41_update") && SignatureOk("em40_update") && SignatureOk("uem41_get_dti");
     g_caps.bossBrain = g_caps.enemies && SignatureOk("em40_can_dive") && SignatureOk("em40_ctor_story_wait") &&
                        SignatureOk("em40_intel_release") && SignatureOk("em40_part_life_apply");

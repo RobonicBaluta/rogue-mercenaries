@@ -11,6 +11,7 @@
 #include <mutex>
 #include <string>
 
+#include "bingo_units.h"
 #include "dev_audio.h"
 #include "engine.h"
 #include "hooks.h"
@@ -1040,7 +1041,9 @@ void __fastcall EnemyOnHitDetour(std::uintptr_t self, void*, std::uintptr_t hit)
         if (scope.attackerIsPlayer) scope.part = engine::ReadHitPart(self, hit);
     }
     t_hit = &scope;
+    bingounits::GiantHitBegins(self, hit);
     g_origEnemyOnHit(self, hit);
+    bingounits::GiantHitEnds();
     t_hit = scope.previous;
 
     const auto after = engine::ReadHp(self);
@@ -1104,6 +1107,13 @@ void __fastcall CharacterSubHpDetour(std::uintptr_t self, void*, std::int16_t am
     } else if (toughScale < 1.0f && toughScale > 0.0f) {
         // Damage outside a hit (a burn) on a champion tougher than his health: its share too.
         amount = static_cast<std::int16_t>(ClampDamage(amount * static_cast<double>(toughScale)));
+    }
+    if (amount > 0 && bingounits::IsGiant(self)) {
+        // El Gigante's health stands for his fight, not for the damage (bingo_cuts.h): the player's numbers show the damage.
+        const bingounits::GiantTaken took = bingounits::GiantTakes(self, amount);
+        if (scope && scope->enemy == self) scope->appliedDamage += took.counted - amount;
+        if (took.health <= 0) return;
+        amount = static_cast<std::int16_t>(took.health);
     }
     g_origCharacterSubHp(self, amount);
 }

@@ -408,6 +408,24 @@ StagePicture Captured(IDirect3DDevice9* device, int stage) {
     return {c.picture.texture, 0.0f, 0.0f, 1.0f, 1.0f};
 }
 
+// A fan-made map's own picture: set as the game starts, before any is drawn, and not changed after.
+struct MapPicture {
+    std::filesystem::path file;
+    std::string credit;
+};
+std::map<int, MapPicture> g_mapPictures;
+
+void SetMapPicture(int key, const std::filesystem::path& file, const std::string& credit) { g_mapPictures[key] = {file, credit}; }
+bool HasMapPicture(int key) {
+    const auto it = g_mapPictures.find(key);
+    return it != g_mapPictures.end() && !it->second.file.empty();
+}
+const std::string& MapCredit(int key) {
+    static const std::string none;
+    const auto it = g_mapPictures.find(key);
+    return it == g_mapPictures.end() ? none : it->second.credit;
+}
+
 StagePicture Stage(IDirect3DDevice9* device, int stage) {
     if (!device || stage < 0) return {};
     if (device != g_stageDevice) {
@@ -416,6 +434,24 @@ StagePicture Stage(IDirect3DDevice9* device, int stage) {
         g_stageDevice = device;
     }
     const auto source = StagePictureFor(stage);
+    if (!source && HasMapPicture(stage)) {
+        const std::filesystem::path& file = g_mapPictures[stage].file;
+        const std::string name = "map|" + std::to_string(stage);
+        auto it = g_stageTextures.find(name);
+        if (it == g_stageTextures.end()) {
+            Portrait p;
+            ModPortrait src;
+            src.file = file;
+            if (IDirect3DTexture9* texture = ImageTexture(device, src, p.width, p.height)) {
+                p.texture = reinterpret_cast<unsigned long long>(texture);
+                RM_LOGI("portraits: map %d shows %s (%dx%d)", stage, rm::PathText(file.filename()).c_str(), p.width, p.height);
+            } else {
+                RM_LOGW("portraits: map %d: %s could not be read", stage, rm::PathText(file).c_str());
+            }
+            it = g_stageTextures.emplace(name, p).first;
+        }
+        if (it->second.texture) return {it->second.texture, 0.0f, 0.0f, 1.0f, 1.0f};
+    }
     if (!source) return Captured(device, stage);
     const std::string key = rm::PathText(source->archive) + "|" + source->entry;
     auto it = g_stageTextures.find(key);

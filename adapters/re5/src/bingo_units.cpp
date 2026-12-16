@@ -4,8 +4,13 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <array>
+#include <atomic>
+#include <chrono>
 #include <map>
+#include <mutex>
 #include <set>
+#include <utility>
 #include <vector>
 
 #include "address_space.h"
@@ -38,8 +43,21 @@ constexpr std::uintptr_t kRvaParasiteTable = 0x120620; // the vtable it gives th
 constexpr std::uintptr_t kRvaActiveMount = 0x121A1C;   // the climb under way (its record; the Giant is its first word)
 constexpr std::uintptr_t kRvaGiantVtable = 0x127B80;   // its Giant's vtable
 constexpr std::size_t kParasiteHitSlot = 0x20C;
-// The Giant and the parasite on his back (uEm45's fifth part).
+constexpr std::size_t kMayHurtSlot = 0x204;  // the mod leaves the game's own there (kFnEm45MayHurt)
+// The Giant: his parasites (uEm45's five parts, 0 to 3 on his front and 4 on his back), what shooting him lowers until he
+// kneels, and his actions while he is down: kneeling, the parasites out, their end, his back open.
+constexpr std::size_t kGiantParts = 0x1F64;
 constexpr std::size_t kGiantRearPart = 0x1F74;
+constexpr std::size_t kGiantKneel = 0x1F50;
+constexpr int kActKneel = 0x17, kActParasites = 0x1A, kActParasitesGone = 0x19, kActOpen = 0x1B;
+constexpr std::uint32_t kGiantDown = 1u, kGiantStaggered = 4u;  // of his own flags, where a parasite has its own (kPartFlags)
+constexpr double kKneelByItself = 0.3;                          // a hit has brought him down by then
+constexpr double kKneelAgain = 0.5;
+constexpr float kKneelKept = 60000.0f;  // more than one hit takes; the game's own starts at 20,000
+constexpr int kFrontParts = 4;
+constexpr int kPartActDie = 4;
+constexpr std::size_t kHitAmount = 0x28, kHitLive = 0x48, kHitAttack = 0xA4;
+constexpr std::uint32_t kPartOut = 1u, kPartDead = 2u, kPartDying = 8u;
 constexpr std::size_t kPartOwner = 0x18;
 constexpr std::size_t kPartIndex = 0x1F58;
 constexpr std::size_t kPartCounter = 0x1F50;
@@ -152,32 +170,70 @@ std::set<std::string, std::less<>> g_failed;
 bool g_wentWithout = false;
 
 // ---- El Gigante ----
+// His hits arrive as his own update runs, which need not be the thread of our tick.
+std::recursive_mutex g_giantLock;
+std::atomic<std::uintptr_t> g_giantUnit{0};
 bool g_climbCheckHooked = false;
 using ClimbCheckFn = int(__cdecl*)(std::uintptr_t player, unsigned seat, std::uintptr_t giant);
 ClimbCheckFn g_origClimbCheck = nullptr;
 using ParasiteHitFn = std::uint32_t(__thiscall*)(std::uintptr_t self, std::uintptr_t hit);
 ParasiteHitFn g_origParasiteHit = nullptr;
+using MayHurtFn = std::uint32_t(__thiscall*)(std::uintptr_t self, std::uint32_t region, std::uint32_t amount);
+
+double Seconds() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 
 struct Giant {
     std::uintptr_t unit = 0;
     bingocuts::Climbs climbs;
-    int parasiteWas = -1;  // its health as last written or read; -1: not seen yet
-    bool ending = false;
+    bingocuts::Shooting shooting;
+    int parasiteWas = -1;        // the rear one's health as last written or read; -1: not seen yet
+    bool down = false;           // on his knees or open
+    bool cut = false;            // a climb cut him since he went down
+    bool cutting = false;        // the damage under way is a press of the Cut
+    bool parasitesDie = false;   // a flash or a blast reached them
+    bool parasiteTold = false;   // the log has a refused death
+    double knelt = -100.0;       // when he was brought down
+    double began = 0.0;
+    double nextKneel = 0.0;      // when he is brought down from here next, should no hit do it
+    bool mayHurtOurs = false;    // his answer to a hit is ours (SwapMayHurt); without it his knees stay the game's
+    std::uint32_t weapon = 0;    // of the hit under way (bingocuts::WeaponOf)
+    int hits = 0;                // ... that counted, in this round
 };
 Giant g_giant;
 
-// The fourth climb is refused as the mod itself refuses one: no prompt.
+int GiantAction(std::uintptr_t unit) { return ReadOr<std::int32_t>(unit + re5::off::kCharActionRequest, -1); }
+bool DownAction(int a) { return a == kActKneel || a == kActParasites || a == kActParasitesGone || a == kActOpen; }
+
+// One climb each time he is down: the next is refused as the mod itself refuses one, no prompt.
 int __cdecl ClimbCheckDetour(std::uintptr_t player, unsigned seat, std::uintptr_t giant) {
-    if (giant != 0 && giant == g_giant.unit && !g_giant.climbs.MayClimb()) return 0;
+    if (giant != 0 && giant == g_giantUnit.load(std::memory_order_relaxed)) {
+        std::lock_guard lock(g_giantLock);
+        if (g_giant.cut && !g_giant.climbs.climbing) return 0;
+    }
     return g_origClimbCheck(player, seat, giant);
 }
 
-// A melee blow at his open back: the mod kills the parasite at once, and him with it. Here it is a hit like any other.
+// A blow at his open back: the mod kills the parasite at once (a melee blow, a rocket), and him with it. Here it is a hit
+// like any other, and never more than the parasite can take: the climb is what cuts him.
 std::uint32_t __fastcall ParasiteHitDetour(std::uintptr_t self, void*, std::uintptr_t hit) {
-    if (g_giant.unit != 0 && ReadOr<std::uintptr_t>(self + kPartOwner, 0) == g_giant.unit &&
+    const std::uintptr_t his = g_giantUnit.load(std::memory_order_relaxed);
+    if (his != 0 && ReadOr<std::uintptr_t>(self + kPartOwner, 0) == his &&
         ReadOr<std::uint32_t>(self + kPartIndex, 0) == static_cast<std::uint32_t>(kRearIndex))
-        return ReadOr<std::uint32_t>(hit + 0x28, 0);
+        return std::min<std::uint32_t>(ReadOr<std::uint32_t>(hit + kHitAmount, 0), 1000u);
     return g_origParasiteHit(self, hit);
+}
+
+// The game's own: lowers what is left until he kneels by the hit's damage and says no, his health is not for shots. With
+// its answer yes the hit goes on to his health (hooks_combat.cpp's SubHp, GiantTakes), and only that decides when he kneels:
+// the game's far hits never bring him down, and its amounts are not the run's.
+std::uint32_t __fastcall GiantMayHurtDetour(std::uintptr_t self, void*, std::uint32_t region, std::uint32_t amount) {
+    const auto own = reinterpret_cast<MayHurtFn>(re5::addr::kFnEm45MayHurt);
+    if (self == 0 || self != g_giantUnit.load(std::memory_order_relaxed)) return own(self, region, amount);
+    std::lock_guard lock(g_giantLock);
+    (void)SafeStore(self + kGiantKneel, kKneelKept);
+    (void)own(self, region, amount);  // his parasites' own staggers
+    (void)SafeStore(self + kGiantKneel, g_giant.shooting.Kneels() ? 0.0f : kKneelKept);
+    return 1;
 }
 
 void HookClimbCheck() {
@@ -185,7 +241,7 @@ void HookClimbCheck() {
     g_climbCheckHooked = true;  // once, done or not
     const std::uintptr_t at = Base() + kRvaClimbCheck;
     if (!BytesMatch(at, "53 31 C0 83 EC 18 8B 5C 24 28 85 DB 74 39 BA")) {
-        RM_LOGW("bingo: the climb check is not the known code; a fourth climb is not refused (it takes nothing)");
+        RM_LOGW("bingo: the climb check is not the known code; a second climb while he is down is not refused");
         return;
     }
     const auto target = reinterpret_cast<void*>(at);
@@ -196,6 +252,35 @@ void HookClimbCheck() {
     } else {
         RM_LOGW("bingo: El Gigante's climb check could not be hooked (%s)", MH_StatusToString(s));
     }
+}
+
+// The slot of the mod's table for its Giant that answers for a hit: the game's own function there (its code as expected).
+bool SwapMayHurt() {
+    static bool told = false;
+    const std::uintptr_t slot = Base() + kRvaGiantVtable + kMayHurtSlot;
+    const auto mine = reinterpret_cast<std::uintptr_t>(&GiantMayHurtDetour);
+    const auto now = ReadOr<std::uintptr_t>(slot, 0);
+    if (now == mine) return true;
+    const bool known = now == re5::addr::kFnEm45MayHurt && engine::Caps().em45MayHurt;
+    const bool done = known && SafeStore(slot, mine);
+    if (std::exchange(told, true)) return done;
+    if (done) {
+        RM_LOGI("bingo: shots take El Gigante's health and bring him down");
+    } else {
+        RM_LOGW("bingo: El Gigante's answer to a hit is not the known code (%08X): shots take nothing, he kneels as in the mod itself", static_cast<unsigned>(now));
+    }
+    return done;
+}
+
+// Down without a hit: the game's brain looks at his gauge only on an update in which a bullet, a blade or a blast reached him
+// (kEnemyWasHit, cleared each update), and an element's flame, a burn or a skill is none. The action it would pick, by itself.
+void BringDown(std::uintptr_t unit) {
+    if ((ReadOr<std::uint32_t>(unit + kPartFlags, 0) & (kGiantDown | kGiantStaggered)) != 0) return;  // as the brain asks
+    const auto actions = ReadOr<std::uintptr_t>(unit + re5::off::kCharActionData, 0);
+    const auto kneel = actions != 0 ? ReadOr<std::uintptr_t>(actions + 4u * static_cast<unsigned>(kActKneel), 0) : 0;
+    const std::string name = kneel != 0 ? engine::ClassName(kneel) : std::string();
+    const bool started = !name.empty() && engine::StartAction(unit, kActKneel, name.c_str());
+    RM_LOGI("bingo: no hit brought El Gigante down, so he kneels from here (%s): %s", name.c_str(), started ? "started" : "refused");
 }
 
 // The parasites' table is filled as the mod binds the first one: looked at until it holds the mod's own answer.
@@ -230,7 +315,8 @@ bool GiantSupported() {
     const std::uintptr_t base = Base();
     if (base == 0) return false;
     const auto nt = base + ReadOr<std::uint32_t>(base + 0x3C, 0);
-    return ReadOr<std::uint32_t>(nt + 8, 0) == kKnownStamp && ImageSize(base) == kKnownImage;
+    // Without the game's own answer to a hit he could not be brought down as his rules want it (SwapMayHurt).
+    return ReadOr<std::uint32_t>(nt + 8, 0) == kKnownStamp && ImageSize(base) == kKnownImage && engine::Caps().em45MayHurt;
 }
 
 bool Possible(std::string_view part) {
@@ -306,28 +392,125 @@ int Profile(std::uintptr_t unit) {
 }
 
 void GiantBegin(std::uintptr_t unit, const GiantRules& rules) {
-    g_giant = {};
+    GiantEnd();
     if (unit == 0 || !GiantSupported()) return;
     if (ReadOr<std::uintptr_t>(unit, 0) != Base() + kRvaGiantVtable) {
-        RM_LOGW("bingo: El Gigante %08X does not wear the mod's class (vtable %08X); his Cuts are left to it", static_cast<unsigned>(unit),
+        RM_LOGW("bingo: El Gigante %08X does not wear the mod's class (vtable %08X); his fight is left to it", static_cast<unsigned>(unit),
                 static_cast<unsigned>(ReadOr<std::uintptr_t>(unit, 0)));
         return;
     }
+    std::lock_guard lock(g_giantLock);
+    const bingocuts::Rules r{rules.maxHp, rules.shot, rules.cut, rules.kneel, rules.retry, rules.parasite};
     g_giant.unit = unit;
-    g_giant.climbs.rules = {rules.maxHp, rules.share, rules.cuts};
+    g_giant.climbs.rules = r;
+    g_giant.shooting.Begin(r);
+    g_giant.began = Seconds();
+    g_giantUnit = unit;
     HookClimbCheck();
+    g_giant.mayHurtOurs = SwapMayHurt();
+    RM_LOGI("bingo: El Gigante: %d health, %.0f of damage until he kneels, then a climb; again after %.0f when it is missed", rules.maxHp,
+            g_giant.shooting.need, g_giant.shooting.need * rules.retry);
 }
 
-void GiantEnd() { g_giant = {}; }
+void GiantEnd() {
+    std::lock_guard lock(g_giantLock);
+    g_giantUnit = 0;
+    g_giant = {};
+}
+
+// By his class too: his memory may be another unit's by now.
+bool IsGiant(std::uintptr_t unit) {
+    return unit != 0 && unit == g_giantUnit.load(std::memory_order_relaxed) && ReadOr<std::uintptr_t>(unit, 0) == Base() + kRvaGiantVtable;
+}
+
+bool GiantWaits(std::uintptr_t unit) {
+    if (!IsGiant(unit)) return false;
+    std::lock_guard lock(g_giantLock);
+    return unit == g_giant.unit && g_giant.shooting.Kneels();
+}
+
+std::array<float, 4> GiantMarks() {
+    if (g_giantUnit.load(std::memory_order_relaxed) == 0) return {-1.0f, -1.0f, -1.0f, -1.0f};
+    std::lock_guard lock(g_giantLock);
+    return bingocuts::Marks(g_giant.climbs.rules);
+}
+
+void GiantHitBegins(std::uintptr_t self, std::uintptr_t hit) {
+    const std::uintptr_t his = g_giantUnit.load(std::memory_order_relaxed);
+    if (his == 0 || hit == 0 || ReadOr<std::uint8_t>(hit + kHitLive, 0) == 0) return;
+    if (self != his && ReadOr<std::uintptr_t>(self + kPartOwner, 0) != his) return;
+    const std::uint32_t weapon = bingocuts::WeaponOf(ReadOr<std::uint32_t>(hit + kHitAttack, 0));
+    std::lock_guard lock(g_giantLock);
+    if (self == his) g_giant.weapon = weapon;
+    if (g_giant.parasitesDie || !bingocuts::KillsParasites(weapon)) return;
+    const int action = GiantAction(his);
+    if ((action != kActKneel && action != kActParasites) || !bingocuts::CountsForLater(Seconds() - g_giant.knelt)) return;
+    g_giant.parasitesDie = true;
+    RM_LOGI("bingo: a blast or a flash (item %03X) reaches El Gigante's parasites: both die", weapon);
+}
+
+void GiantHitEnds() {
+    if (g_giantUnit.load(std::memory_order_relaxed) == 0) return;
+    std::lock_guard lock(g_giantLock);
+    g_giant.weapon = 0;
+}
+
+GiantTaken GiantTakes(std::uintptr_t unit, int damage) {
+    std::lock_guard lock(g_giantLock);
+    if (unit == 0 || unit != g_giant.unit || g_giant.cutting) return {damage, damage};
+    const auto hp = engine::ReadHp(unit);
+    if (!hp || hp->hp <= 0) return {0, 0};
+    const auto t = g_giant.shooting.Take(damage, hp->hp, bingocuts::IsRocket(g_giant.weapon));
+    if (t.counted > 0) ++g_giant.hits;
+    if (t.kneels) {
+        g_giant.knelt = Seconds();
+        (void)SafeStore(unit + kGiantKneel, 0.0f);
+        RM_LOGI("bingo: El Gigante is brought down at %d of %d health after %.0f s and %d hits (the last took %d%s)", hp->hp - t.health,
+                g_giant.climbs.rules.maxHp, g_giant.knelt - g_giant.began, g_giant.hits, damage, bingocuts::IsRocket(g_giant.weapon) ? ", a rocket" : "");
+    }
+    return {t.health, t.counted};
+}
+
+namespace {
+
+// The parasites on his front, while they are out: few shots each, and all of them gone once a flash or a blast reached them.
+void TendParasites(std::uintptr_t unit) {
+    for (int i = 0; i < kFrontParts; ++i) {
+        const std::uintptr_t part = ReadOr<std::uintptr_t>(unit + kGiantParts + 4u * static_cast<unsigned>(i), 0);
+        if (part == 0 || ReadOr<std::uintptr_t>(part + kPartOwner, 0) != unit) continue;
+        const auto flags = ReadOr<std::uint32_t>(part + kPartFlags, 0);
+        if ((flags & kPartOut) == 0 || (flags & (kPartDead | kPartDying)) != 0) continue;
+        if (g_giant.parasitesDie) {
+            (void)SafeStore(part + kPartCounter, static_cast<std::int32_t>(-1));
+            (void)SafeStore(part + kPartFlags, flags | kPartDying);
+            const bool started = engine::StartAction(part, kPartActDie, "cEm4502ActDie", true);
+            if (!started) (void)SafeStore(part + kPartFlags, flags);  // asked again next tick; any shot kills it meanwhile
+            if (started || !g_giant.parasiteTold) RM_LOGI("bingo: parasite %d dies (%s)", i, started ? "its own death" : "refused, asked again");
+            g_giant.parasiteTold = !started;
+        } else if (ReadOr<std::int32_t>(part + kPartCounter, 0) > g_giant.climbs.rules.parasite) {
+            (void)SafeStore(part + kPartCounter, static_cast<std::int32_t>(g_giant.climbs.rules.parasite));
+        }
+    }
+}
+
+}  // namespace
 
 GiantNow GiantTick(std::uintptr_t unit) {
     GiantNow now;
-    if (unit == 0 || unit != g_giant.unit || g_giant.ending) return now;
+    std::lock_guard lock(g_giantLock);
+    if (unit == 0 || unit != g_giant.unit) return now;
+    const auto hp = engine::ReadHp(unit);
+    if (!hp || hp->hp <= 0 || !IsGiant(unit)) {
+        RM_LOGI("bingo: El Gigante's fight is over after %d climbs that cut (%s)", g_giant.climbs.done, hp && IsGiant(unit) ? "he is dead" : "he is gone");
+        now.cuts = g_giant.climbs.done;
+        GiantEnd();
+        return now;
+    }
     SwapParasiteHit();
+    g_giant.mayHurtOurs = SwapMayHurt();
     now.cuts = g_giant.climbs.done;
     const std::uintptr_t part = ReadOr<std::uintptr_t>(unit + kGiantRearPart, 0);
-    const auto hp = engine::ReadHp(unit);
-    if (!hp || hp->hp <= 0 || part == 0 || ReadOr<std::uintptr_t>(part + kPartOwner, 0) != unit ||
+    if (part == 0 || ReadOr<std::uintptr_t>(part + kPartOwner, 0) != unit ||
         ReadOr<std::uint32_t>(part + kPartIndex, 0) != static_cast<std::uint32_t>(kRearIndex))
         return now;
     const std::uintptr_t mount = ReadOr<std::uintptr_t>(Base() + kRvaActiveMount, 0);
@@ -337,27 +520,52 @@ GiantNow GiantTick(std::uintptr_t unit) {
     const bool wasClimbing = g_giant.climbs.climbing;
     const bingocuts::Step s = bingocuts::Tick(g_giant.climbs, onBack, hp->hp, parasite, was);
     int left = parasite;
-    if (s.damage > 0) (void)director::Damage(unit, s.damage);
-    if (s.finish) {
-        // His death by the parasite's (the mod's): its health gone, its counter and flag as the mod's own last Cut leaves them.
-        (void)SafeStore(part + re5::off::kHp, static_cast<std::int16_t>(0));
-        (void)SafeStore(part + kPartCounter, static_cast<std::int32_t>(-1));
-        (void)SafeStore(part + kPartFlags, ReadOr<std::uint32_t>(part + kPartFlags, 0) | 8u);
-        g_giant.ending = true;
-        RM_LOGI("bingo: a shot at his open back ends El Gigante");
-        left = 0;
-    } else if (s.parasite >= 0) {
+    if (s.damage > 0) {
+        g_giant.cutting = true;
+        (void)director::Damage(unit, s.damage);
+        g_giant.cutting = false;
+    }
+    if (s.parasite >= 0) {
         const auto value = static_cast<std::int16_t>(s.parasite);
         (void)SafeStore(part + re5::off::kHp, value);
         (void)SafeStore(part + re5::off::kHp + 2, value);  // its full health
-        (void)SafeStore(part + kPartCounter, static_cast<std::int32_t>(value));
         left = s.parasite;
     }
+    // Shots at it lower its counter and leave its health alone: full again each tick, or they would add up to its death.
+    if (left > 0 && (ReadOr<std::uint32_t>(part + kPartFlags, 0) & (kPartDead | kPartDying)) == 0 && ReadOr<std::int32_t>(part + kPartCounter, 0) != left)
+        (void)SafeStore(part + kPartCounter, static_cast<std::int32_t>(left));
     g_giant.parasiteWas = left;
     if (onBack && !wasClimbing)
         RM_LOGI("bingo: a climb begins at %d of %d health (%d done before%s)", hp->hp, g_giant.climbs.rules.maxHp, g_giant.climbs.done,
                 g_giant.climbs.last ? ", this one may end him" : "");
-    if (s.cutDone) RM_LOGI("bingo: Cut %d took %d of his health in %d presses", g_giant.climbs.done, g_giant.climbs.taken, g_giant.climbs.presses);
+    if (s.cutDone) {
+        g_giant.cut = true;
+        RM_LOGI("bingo: Cut %d took %d of his health in %d presses", g_giant.climbs.done, g_giant.climbs.taken, g_giant.climbs.presses);
+    }
+    const int action = GiantAction(unit);
+    const bool down = DownAction(action);
+    if (down && !g_giant.down) {
+        g_giant.down = true;
+        g_giant.knelt = Seconds();
+        RM_LOGI("bingo: El Gigante is down (action %02X)", action);
+    }
+    if (g_giant.down) TendParasites(unit);
+    if (!down && g_giant.down && !g_giant.climbs.climbing) {
+        g_giant.shooting.Rise(g_giant.cut);
+        RM_LOGI("bingo: El Gigante is up again after %.1f s (action %02X), %s: %.0f of damage until he kneels", Seconds() - g_giant.knelt, action,
+                g_giant.cut ? "cut" : "no climb", g_giant.shooting.need);
+        g_giant.down = g_giant.cut = g_giant.parasitesDie = false;
+        g_giant.hits = 0;
+        g_giant.began = Seconds();
+    }
+    if (!g_giant.down && g_giant.mayHurtOurs) {
+        const bool kneels = g_giant.shooting.Kneels();
+        (void)SafeStore(unit + kGiantKneel, kneels ? 0.0f : kKneelKept);
+        if (kneels && Seconds() >= std::max(g_giant.nextKneel, g_giant.knelt + kKneelByItself)) {
+            g_giant.nextKneel = Seconds() + kKneelAgain;
+            BringDown(unit);
+        }
+    }
     now.climbing = g_giant.climbs.climbing;
     now.cutDone = s.cutDone;
     now.cuts = g_giant.climbs.done;

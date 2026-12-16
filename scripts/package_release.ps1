@@ -192,6 +192,12 @@ if (-not $FanMaps) {
     if ($fanMapsOn.Matches($economyText).Count -ne 1) { throw 'configs\economy.json: the line that switches fan_maps on is not there once; update package_release.ps1' }
     [System.IO.File]::WriteAllText($stagedEconomy, $fanMapsOn.Replace($economyText, '${1}false'), $utf8)
     Write-Host 'fan-made maps: held back (-FanMaps puts them in)'
+} else {
+    # The menus' pictures of the ones the mod knows: our own renders of them, their makers named beside each (economy.json
+    # fan_maps.known; any other map has its floor plan drawn in the game).
+    New-Item -ItemType Directory -Force -Path (Join-Path $modFiles 'configs\fan_maps') | Out-Null
+    Get-ChildItem -LiteralPath (Join-Path $repoRoot 'configs\fan_maps') -Filter '*.jpg' -File |
+        ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $modFiles 'configs\fan_maps') }
 }
 # The mods folder made ready (the user, 2026-12-01: "already created directories where they only have to drop the zips? and
 # some info"): a folder for each supported download with a note in it, HOW TO ADD MODS.txt, Custom\ for one's own guns.

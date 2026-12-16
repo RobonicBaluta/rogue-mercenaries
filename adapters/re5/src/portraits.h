@@ -30,13 +30,19 @@ struct Portrait {
 Portrait Get(IDirect3DDevice9* device, int costume);
 
 /// Render thread: a map's picture by its stage number (stage_pictures.h: the one configs/map_pictures.json names; else
-/// the one the mod took from the player's game, map_picture.h), or none (texture 0). Its picture lies between (u0, v0)
+/// a fan-made map's own, SetMapPicture; else the one the mod took from the player's game, map_picture.h), or none (texture
+/// 0). Its picture lies between (u0, v0)
 /// and (u1, v1), kStageAspect wide to 1 high.
 struct StagePicture {
     unsigned long long texture = 0;  // ImGui texture id; 0 = none
     float u0 = 0.0f, v0 = 0.0f, u1 = 1.0f, v1 = 1.0f;
 };
 StagePicture Stage(IDirect3DDevice9* device, int stage);
+/// At start: a fan-made map's picture by its key, an image of the mod's, and its maker's line for the picture's corner
+/// ("by Cixon64"; empty: not known).
+void SetMapPicture(int key, const std::filesystem::path& file, const std::string& credit);
+bool HasMapPicture(int key);
+const std::string& MapCredit(int key);
 /// Render thread: a part of a texture in one of the player's archives (an achievement's banner or emblem, configs/
 /// achievements.json's `pictures`): x0, y0, x1, y1 on a texture of width x height (a texture of another size shows the
 /// same share), read once a device; none (texture 0) when it cannot be read (logged once).

@@ -122,19 +122,19 @@
    "picture": "mp-8: Prison"
   },
   "92": {
-   "archive": "MerceResource.arc",
-   "entry": "id\\jpn\\merce\\merce_03_360_NOMIP_BM",
+   "archive": "MenuResource.arc",
+   "entry": "id\\jpn\\menu\\tm102_360_NOMIP_BM",
    "texture": [
     1024,
-    512
+    1024
    ],
    "rect": [
-    19,
-    104,
-    1005,
-    412
+    8,
+    45,
+    333,
+    147
    ],
-   "picture": "mp-3: Village (El Gigante's, economy.json project_bingo.giant.key)"
+   "picture": "t102-00: Savanna road at sunset (El Gigante's, economy.json project_bingo.giant.key)"
   },
   "100": {
    "archive": "MenuResource.arc",
@@ -213,7 +213,7 @@
   },
   "109": {
    "archive": "MenuResource.arc",
-   "entry": "id\\jpn\\menu\tm102_360_NOMIP_BM",
+   "entry": "id\\jpn\\menu\\tm102_360_NOMIP_BM",
    "texture": [
     1024,
     1024
@@ -258,7 +258,7 @@
   },
   "119": {
    "archive": "MenuResource.arc",
-   "entry": "id\\jpn\\menu\tm101_360_NOMIP_BM",
+   "entry": "id\\jpn\\menu\\tm101_360_NOMIP_BM",
    "texture": [
     1024,
     1024

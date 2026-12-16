@@ -471,6 +471,8 @@
      "mod": {"name": "William Birkin (Dead by Daylight)", "author": "Angeltitilxyz", "url": "https://www.nexusmods.com/residentevil5goldedition/mods/553", "drop_folder": "William Birkin"}},
     {"id": "salvador", "name": "Dr. Salvador", "bases": ["uEm22"], "heavy": true, "hp": 9000, "speed": 1.2, "title": "THE DOCTOR", "line": "A chainsaw sputters to life.", "text": "The RE4 chainsaw scare, 20% faster.",
      "mod": {"name": "Dr. Salvador (RE4 VR)", "author": "Angeltitilxyz", "url": "https://www.nexusmods.com/residentevil5goldedition/mods/709", "drop_folder": "Dr Salvador"}},
+    {"id": "ustanak", "name": "Ustanak", "bases": ["uEm24"], "heavy": true, "hp": 11000, "speed": 1.1, "rule": "mutate_half", "speed_after": 1.3, "title": "THE HUNTER", "line": "Heavy steps. Something has your scent.", "text": "At half health he mutates: 30% faster.",
+     "mod": {"name": "Ustanak Enemy", "author": "Nutelcio", "url": "https://www.nexusmods.com/residentevil5goldedition/mods/879", "drop_folder": "Ustanak"}},
     {"id": "requiem_licker", "name": "Requiem Licker", "bases": ["uEm32"], "heavy": false, "hp_mult": 1.3, "speed": 1.15, "text": "A Licker with 30% more health, 15% faster.",
      "mod": {"name": "Requiem Licker", "author": "Nutelcio", "url": "https://www.nexusmods.com/residentevil5goldedition/mods/906", "drop_folder": "Requiem Licker"}},
     {"id": "shrieker", "name": "Shrieker", "bases": ["uEm21"], "heavy": false, "rule": "call_two", "text": "Its call brings two more Majini. Silence it first.",
@@ -489,12 +491,13 @@
     "bingo:zealot": {"name": "Zealot", "text": "Los Iluminados in black robes, with scythes and flails. They come at you in crowds."},
     "bingo:leader": {"name": "Zealot Leader", "text": "Red robes. Zealots near him take 30% less damage while he stands. Kill him first."},
     "bingo:sisters": {"name": "Bella Sisters", "text": "Two chainsaws, always together. When one falls, the other gets faster."},
-    "bingo:el_gigante": {"name": "El Gigante", "text": "Shoot him until he kneels, climb his back and cut the parasite. Three cuts at most."}
+    "bingo:el_gigante": {"name": "El Gigante", "text": "Shoot him until he kneels, then climb his back and cut. The second cut kills him. A flash or a blast kills his parasites."}
   },
   "fan_maps": {
-    "_comment": "Fan-made maps out of the player's own mods\\Maps folder (the New Maps and Arenas workshop, 2026-12-15: each one an arena of its own beside the stage it is made over, spawn points from its own files, nothing of theirs in our package, makers credited). Read as the game starts: every Mercenaries stage's archive (s400.arc to s407.arc) below mods\\Maps is a map, in this player's own offline runs. known: the downloads the mod names itself, by their drop folder, their page's number in a folder's or archive's name, or their own name (match: which map of a download with two); any other plays under its own name. cult: an RE4 map, Los Iluminados fight there (project_bingo.cult). without_4gb_patch: the most a map may take in a game limited to 2 GB of memory (its archive, its textures, the rest of it, in MB; such a game has about 600 MB free in a menu and the heap for the rest is 210 MB): a heavier one waits for the 4GB Patch, and MOD SETTINGS says so.",
+    "_comment": "Fan-made maps out of the player's own mods\\Maps folder (the New Maps and Arenas workshop, 2026-12-15: each one an arena of its own beside the stage it is made over, spawn points from its own files, nothing of theirs in our package, makers credited). Read as the game starts: every Mercenaries stage's archive (s400.arc to s407.arc) below mods\\Maps is a map, in this player's own offline runs. known: the downloads the mod names itself, by their drop folder, their page's number in a folder's or archive's name, or their own name (match: which map of a download with two); any other plays under its own name. cult: an RE4 map, Los Iluminados fight there (project_bingo.cult). without_4gb_patch: the most a map may take in a game limited to 2 GB of memory (its archive, its textures, the rest of it, in MB; such a game has about 600 MB free in a menu and the heap for the rest is 210 MB): a heavier one waits for the 4GB Patch, and MOD SETTINGS says so. floor_items (the Things I've Noticed workshop, 2026-12-16): the most grenades (flashes and bombs too) and herbs of its maker's own such a map keeps, spread over it, beside its hourglasses; its guns, ammo and sprays never stay (no map of a run has guns lying on it).",
     "enabled": true,
     "without_4gb_patch": {"file_mb": 90, "textures_mb": 130, "heap_mb": 48},
+    "floor_items": {"grenades": 12, "herbs": 14},
     "known": [
       {"id": "fan_the_alleyway", "name": "The Alleyway", "mod": {"name": "The Alleyway", "author": "Cixon64, thehauntedsparten", "url": "https://www.nexusmods.com/residentevil5goldedition/mods/1072", "drop_folder": "The Alleyway"}},
       {"id": "fan_re4_castle", "name": "RE4 Castle", "cult": true, "mod": {"name": "RE4 Castle", "author": "WonderBoyCreations", "url": "https://www.nexusmods.com/residentevil5goldedition/mods/1105", "drop_folder": "RE4 Castle"}},
@@ -545,18 +548,21 @@
       "enrage_speed": 1.35
     },
     "giant": {
-      "_comment": "El Gigante (giant \"boss\"): a hard boss of the length length, offered beside its others once its easy boss is beaten, and beaten he counts as they do. key: his arena's own key (no stage of the game's: 8..99), a copy of the map map with him as its boss; points: where he may appear (open ground of the Village). Each Cut (climb his back, stab the parasite) takes cut_share of his health, cuts times; after the last he still goes down but cannot be climbed (cut \"quarter\").",
+      "_comment": "El Gigante (giant \"boss\"; his fight, arena and place: the user's answers on Things I've Noticed, 2026-12-16): a hard boss of the length length (arena 8), offered beside its others once its easy boss is beaten, and beaten he counts as they do. key: his arena's own key (no stage of the game's: 8..99), a copy of the map map (the Savanna, in no run's pool otherwise) with him as its boss; points: where he may appear, its most open ground. His fight: shots anywhere take shot_share of his health and he kneels; his parasites (parasite_hp each) die to shots, or both at once to a flash or any explosion; a climb takes cut_share; then the same again, and the second climb ends him. His bar stands at each mark until somebody has climbed, however big the gun. He kneels after kneel_mult times his full health in damage (about a minute at arena 8), retry_mult of that when the climb was missed; one rocket is all of it.",
       "key": 92,
-      "map": 2,
-      "length": "short",
+      "map": 109,
+      "length": "long",
       "class": "uEm45",
       "name": "El Gigante",
       "article": "",
       "line": "The ground shakes.",
       "hp": 15000,
-      "points": [[-6313.2, 0.0, 6789.1], [-6161.5, 4.5, 7694.0], [-6584.0, 0.0, 6475.9], [-5541.2, 0.0, 5492.7], [-5215.5, 0.1, 5915.0], [-6856.9, 0.0, 5356.2]],
-      "cut_share": 0.25,
-      "cuts": 3
+      "points": [[100960.9, 0.0, 220934.0], [100820.0, 0.0, 220678.8], [101094.3, 0.0, 221009.7], [100975.1, 0.0, 220725.1], [100462.7, -2.5, 220687.0], [100778.5, -0.0, 220880.8], [101504.3, -0.0, 221545.8], [99789.7, 0.4, 221929.1]],
+      "shot_share": 0.15,
+      "cut_share": 0.35,
+      "kneel_mult": 0.8,
+      "retry_mult": 0.5,
+      "parasite_hp": 1000
     }
   },
   "flash_grenades": {

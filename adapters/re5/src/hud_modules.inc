@@ -948,6 +948,7 @@ void DrawHudModules(const PanelReading& s, double now) {
         float share = 0.0f;
         int phase = 1, phases = 1;
         std::string title;  // a champion boss's (the New Enemies workshop, pq-titles): its title, affixes, a pause
+        std::array<float, 4> marks{-1.0f, -1.0f, -1.0f, -1.0f};  // where the bar stops until something is done (El Gigante's climbs)
     };
     std::optional<BossBar> bossBar;
     if (arenaMap && arenaMap->boss && g->boss.unit) {
@@ -955,6 +956,7 @@ void DrawHudModules(const PanelReading& s, double now) {
             const int phases = static_cast<int>(arenaMap->boss->phases.size()) + 1;
             bossBar = BossBar{static_cast<float>(std::clamp(static_cast<double>(hp->hp) / hp->max, 0.0, 1.0)),
                               std::min(phases, 1 + (g_bossDown.unit == g->boss.unit ? g_bossDown.index + (g_bossDown.down ? 0 : 1) : 0)), phases};
+            if (bingounits::IsGiant(g->boss.unit)) bossBar->marks = bingounits::GiantMarks();
         }
     } else if (s.champion && s.champion->max > 0) {  // online the host's reading, offline a route champion's
         bossBar = BossBar{static_cast<float>(std::clamp(static_cast<double>(s.champion->hp) / s.champion->max, 0.0, 1.0)),
@@ -974,6 +976,8 @@ void DrawHudModules(const PanelReading& s, double now) {
             const int phase = std::min(phases, bossBar->phase);
             const float share = bossBar->share;
             const std::string& title = bossBar->title;
+            const std::array<float, 4>& marks = bossBar->marks;
+            const bool marked = marks[0] > 0.0f;
             DrawHudModule(c, L.boss, 1.0f, 1.0f, [&](const HudPen& p, ImVec2) {
                 const float w = L.boss.width;
                 const float pipsW = L.boss.phases && phases > 1 ? HudPen::W(p.body, 13.0f, "PHASE") + 6.0f + static_cast<float>(phases) * 15.0f : 0.0f;
@@ -982,6 +986,14 @@ void DrawHudModules(const PanelReading& s, double now) {
                 const float bx = (width - w) * 0.5f;
                 p.Fill(bx, 0.0f, bx + w, 4.0f, IM_COL32(255, 255, 255, 36), 2.0f);
                 p.Fill(bx, 0.0f, bx + w * share, 4.0f, kHudRed, 2.0f);
+                // His bar stops at a mark until he is climbed (the user's "marks on his bar only"): gold while it is ahead or
+                // reached, gone once the bar is past it.
+                for (const float mark : marks) {
+                    if (mark <= 0.0f || share < mark - 0.01f) continue;
+                    const float mx = bx + w * mark;
+                    p.Fill(mx - 2.0f, 0.0f, mx + 2.0f, 11.0f, IM_COL32(16, 21, 18, 230));
+                    p.Fill(mx - 1.0f, 0.0f, mx + 1.0f, 10.0f, kHudGold);
+                }
                 if (pipsW > 0.0f) {
                     float x = (width - pipsW) * 0.5f;
                     x += p.Text(p.value, 13.0f, x, 8.0f, kHudDim, "PHASE", 1.0f, false) + 6.0f;
@@ -990,7 +1002,7 @@ void DrawHudModules(const PanelReading& s, double now) {
                         x += 15.0f;
                     }
                 }
-                const float below = pipsW > 0.0f ? 24.0f : 4.0f;
+                const float below = pipsW > 0.0f ? 24.0f : marked ? 11.0f : 4.0f;
                 if (!title.empty()) {
                     p.Text(p.value, 13.0f, (width - titleW) * 0.5f, below + 4.0f, kHudRed, title.c_str(), 1.0f, false);
                     return ImVec2(width, below + 20.0f);

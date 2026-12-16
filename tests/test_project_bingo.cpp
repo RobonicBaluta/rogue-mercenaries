@@ -123,28 +123,35 @@ TEST_CASE("Project Bingo: the shipped numbers are the user's answers", "[project
     CHECK(pb.sisters.hp == 4000);
     CHECK(pb.sisters.enrage_speed == Catch::Approx(1.35));
     CHECK(pb.sisters.from_level == 3);
-    // giant "boss", cut "quarter".
+    // giant "boss"; on Things I've Noticed (2026-12-16) his place "eight", his arena "savanna" and his fight "split".
     CHECK(pb.giant.hp == 15000);
-    CHECK(pb.giant.map == 2);
-    CHECK(pb.giant.length == "short");
+    CHECK(pb.giant.map == 109);
+    CHECK(pb.giant.length == "long");
     CHECK(pb.giant.name == "El Gigante");
-    CHECK(pb.giant.cut_share == Catch::Approx(0.25));
-    CHECK(pb.giant.cuts == 3);
+    CHECK(pb.giant.shot_share == Catch::Approx(0.15));
+    CHECK(pb.giant.cut_share == Catch::Approx(0.35));
+    CHECK(pb.giant.retry_mult == Catch::Approx(0.5));
+    // "less than one AK magazine kills both": 30 rounds at the 88 each one took of them in his fight of 2026-12-16.
+    CHECK(2 * ((pb.giant.parasite_hp + 87) / 88) < 30);
     // The lines (pq-lines).
     CHECK(pb.cult.line == "You hear chanting.");
     CHECK(pb.sisters.line == "Two chainsaws start at once.");
     CHECK(pb.giant.line == "The ground shakes.");
-    // His arena: the Village under a key of its own, found but never listed.
+    // His arena: the Savanna under a key of its own, found but never listed; no run goes there otherwise.
     const MapDef* arena = c->FindMapByStage(pb.giant.key);
     REQUIRE(arena != nullptr);
-    CHECK(arena->LoadedStage() == 2);
-    CHECK(arena->name == "Village");
+    CHECK(arena->LoadedStage() == 109);
+    CHECK(arena->name == "Savanna");
+    CHECK_FALSE(c->FindMapByStage(109)->rotation);
+    CHECK_FALSE(arena->rotation);
+    CHECK(arena->NeedsHourglasses());  // a campaign area, whatever its key
+    CHECK(arena->start == c->FindMapByStage(109)->start);
     REQUIRE(arena->boss);
     CHECK(arena->boss->Key() == "boss:el_gigante");
     CHECK(arena->special_points == pb.giant.points);
     CHECK(std::none_of(c->maps().begin(), c->maps().end(), [&](const MapDef& m) { return m.stage == pb.giant.key; }));
-    CHECK(c->FindMapByStage(2)->LoadedStage() == 2);
-    CHECK_FALSE(c->FindMapByStage(2)->boss);
+    CHECK(c->FindMapByStage(109)->LoadedStage() == 109);
+    CHECK_FALSE(c->FindMapByStage(109)->boss);
     for (const char* key : {"bingo:zealot", "bingo:leader", "bingo:sisters", "bingo:el_gigante"}) CHECK(c->economy().enemy_notes.count(key) == 1);
 }
 
@@ -204,7 +211,7 @@ TEST_CASE("Project Bingo: a game without the room for the Zealots plans the othe
     CHECK(giants > 0);
 }
 
-TEST_CASE("Project Bingo: the test switch puts the cult in arena 2, the Sisters in 3 and El Gigante at 4", "[project-bingo]") {
+TEST_CASE("Project Bingo: the test switch puts the cult in arena 2, the Sisters in 3 and El Gigante at 4 too", "[project-bingo]") {
     Run run(true, nullptr, {});
     run.h.rc.SetProjectBingoTest(true);
     for (std::uint64_t seed = 1; seed <= 20; ++seed) {
@@ -216,6 +223,14 @@ TEST_CASE("Project Bingo: the test switch puts the cult in arena 2, the Sisters 
         CHECK(std::any_of(layers[3].begin(), layers[3].end(), [](const RunMapNode& n) { return Shipped()->economy().project_bingo.IsGiant(n.map_key); }));
         for (const std::size_t d : {std::size_t{0}, std::size_t{3}}) {
             for (const RunMapNode& n : layers[d]) CHECK(n.bingo.empty());
+        }
+    }
+    // Without the switch a short run never meets him, whatever is beaten.
+    Run plain(true);
+    for (std::uint64_t seed = 1; seed <= 20; ++seed) {
+        REQUIRE(plain.Start(seed, "short"));
+        for (const auto& layer : plain.Layers()) {
+            for (const RunMapNode& n : layer) CHECK_FALSE(Shipped()->economy().project_bingo.IsGiant(n.map_key));
         }
     }
 }
@@ -524,28 +539,30 @@ TEST_CASE("Project Bingo: both Sisters come into a full house on a small budget"
     CHECK(d.complete());
 }
 
-TEST_CASE("Project Bingo: El Gigante stands beside the short length's hard bosses, and counts as one", "[project-bingo]") {
+TEST_CASE("Project Bingo: El Gigante stands beside the long length's hard bosses, and counts as one", "[project-bingo]") {
     const int key = Shipped()->economy().project_bingo.giant.key;
-    const auto last = [&](Run& run) {
+    const auto at = [&](Run& run, std::size_t layer) {
         std::vector<int> keys;
-        for (const RunMapNode& n : run.Layers().back()) keys.push_back(n.map_key);
+        for (const RunMapNode& n : run.Layers()[layer]) keys.push_back(n.map_key);
         return keys;
     };
-    // Not before the easy boss falls, nor without the mod.
-    Run fresh(true, nullptr, {});
-    REQUIRE(fresh.Start(1, "short"));
-    CHECK(last(fresh) == std::vector<int>{103});
-    Run off(false, nullptr, {"short:easy"});
-    REQUIRE(off.Start(1, "short"));
-    CHECK(last(off) == std::vector<int>{103, 304, 108});
-    Run on(true, nullptr, {"short:easy"});
-    REQUIRE(on.Start(1, "short"));
-    REQUIRE(last(on) == std::vector<int>{103, 304, 108, key});
-    for (const RunMapNode& n : on.Layers()[2]) CHECK(n.next == std::vector<int>{0, 1, 2, 3});
+    // Not before the easy boss falls, nor without the mod; arena 4 has U-8 and Popokarimu to itself.
+    Run fresh(true, nullptr, {"short:easy", "short:hard"});
+    REQUIRE(fresh.Start(1, "long"));
+    CHECK(at(fresh, 3) == std::vector<int>{103, 304, 108});
+    CHECK(at(fresh, 7) == std::vector<int>{308});
+    Run off(false, nullptr, {"short:easy", "short:hard", "long:easy"});
+    REQUIRE(off.Start(1, "long"));
+    CHECK(at(off, 7) == std::vector<int>{308, 511, 309});
+    Run on(true, nullptr, {"short:easy", "short:hard", "long:easy"});
+    REQUIRE(on.Start(1, "long"));
+    CHECK(at(on, 3) == std::vector<int>{103, 304, 108});
+    REQUIRE(at(on, 7) == std::vector<int>{308, 511, 309, key});
+    for (const RunMapNode& n : on.Layers()[6]) CHECK(n.next == std::vector<int>{0, 1, 2, 3});
 
-    // Beaten, he opens the long length as they do.
+    // Beaten, he opens the marathon as they do.
     RunController& rc = on.h.rc;
-    GoTo(rc, 3, 3);
+    GoTo(rc, 7, 3);
     CHECK(rc.PlannedBingo() == bingo::kGiant);
     REQUIRE(rc.BeginArena(10.0).ok());
     const auto spawns = rc.DirectorTick(11.0, std::array<double, 3>{0, 0, 0});
@@ -553,9 +570,9 @@ TEST_CASE("Project Bingo: El Gigante stands beside the short length's hard bosse
     CHECK(spawns[0].unit_class == "uEm45");
     CHECK(spawns[0].form == bingo::kElGigante);
     CHECK(spawns[0].boss);
-    CHECK(spawns[0].hp == 15000);
-    // The Village has hourglasses of its own, and in his arena theirs start a boss's mission, none that counts on a knife.
-    CHECK(rc.director()->hourglasses().empty());
+    CHECK(spawns[0].hp == 19500);  // the long length's bosses have 1.3 times theirs
+    // The Savanna has no hourglass of its own: the mod's one near the start; it starts a boss's mission, none that counts on a knife.
+    CHECK(rc.director()->hourglasses().size() == 1);
     CHECK(rc.OnBonusTime(11.5, {}) == -1.0);  // waits for him
     rc.DirectorSpawned(spawns[0].ticket, "boss");
     MissionContext card;
@@ -572,26 +589,26 @@ TEST_CASE("Project Bingo: El Gigante stands beside the short length's hard bosse
     kill.enemy_id = "boss";
     REQUIRE(rc.OnEnemyKilled(kill).counted);
     REQUIRE(rc.CompleteArena(61.0).ok());
-    CHECK(rc.profile().stats.bosses_beaten.count("short:hard") == 1);
+    CHECK(rc.profile().stats.bosses_beaten.count("long:hard") == 1);
     CHECK(rc.profile().stats.bosses_beaten.count("boss:el_gigante") == 1);
     CHECK(rc.profile().stats.bosses_beaten.count("boss:uEm45") == 0);
 }
 
 TEST_CASE("Project Bingo: El Gigante's files missing at the last moment, the map's heavyweight fights instead", "[project-bingo]") {
-    Run run(true, nullptr, {"short:easy"});
-    REQUIRE(run.Start(3, "short"));
+    Run run(true, nullptr, {"short:easy", "short:hard", "long:easy"});
+    REQUIRE(run.Start(3, "long"));
     RunController& rc = run.h.rc;
     rc.SetBingoReady({});
-    GoTo(rc, 3, 3);
+    GoTo(rc, 7, 3);
     REQUIRE(rc.BeginArena(10.0).ok());
     const auto spawns = rc.DirectorTick(11.0, std::array<double, 3>{0, 0, 0});
     REQUIRE(spawns.size() == 1);
-    CHECK(spawns[0].unit_class == "uEm24");  // the Village's Giant Majini
+    CHECK(spawns[0].unit_class == "uEm20");  // the Savanna's Executioner Majini
     CHECK(spawns[0].form.empty());
     // What the screen calls him (mod.cpp ArenaBossNow): himself, not El Gigante.
     REQUIRE(rc.BossFellBack());
     REQUIRE(rc.director()->map().boss);
-    CHECK(rc.director()->map().boss->name == "Giant Majini");
+    CHECK(rc.director()->map().boss->name == "Executioner Majini");
     rc.DirectorSpawned(spawns[0].ticket, "boss");
     KillEvent kill;
     kill.now = 60.0;
@@ -599,7 +616,7 @@ TEST_CASE("Project Bingo: El Gigante's files missing at the last moment, the map
     kill.enemy_id = "boss";
     REQUIRE(rc.OnEnemyKilled(kill).counted);
     REQUIRE(rc.CompleteArena(61.0).ok());
-    CHECK(rc.profile().stats.bosses_beaten.count("short:hard") == 0);
+    CHECK(rc.profile().stats.bosses_beaten.count("long:hard") == 0);
     CHECK(rc.profile().stats.bosses_beaten.count("boss:el_gigante") == 0);
 }
 
@@ -677,8 +694,8 @@ TEST_CASE("Project Bingo: a saved run keeps its marks, and gone on with without 
     CHECK(taken.variants == std::vector<std::string>{"shield"});
     CHECK(back.arenas.back().cult);
 
-    Run run(true, nullptr, {"short:easy"});
-    REQUIRE(run.Start(1, "short"));
+    Run run(true, nullptr, {"short:easy", "short:hard", "long:easy"});
+    REQUIRE(run.Start(1, "long"));
     REQUIRE(run.h.rc.SaveResumePoint("").ok());
     const Profile saved = run.h.rc.profile();
     for (const bool mod : {true, false}) {
@@ -715,7 +732,7 @@ TEST_CASE("Project Bingo: the loader refuses what would not work", "[project-bin
     CHECK(with([](json& p) { p["giant"]["key"] = 2; }).find("key") != std::string::npos);
     CHECK(with([](json& p) { p["giant"]["map"] = 103; }).find("has a boss of its own") != std::string::npos);
     CHECK(with([](json& p) { p["giant"]["length"] = "tiny"; }).find("no ladder length") != std::string::npos);
-    CHECK(with([](json& p) { p["giant"]["points"] = {{1, 2, 3}}; }).find("is no point of Village") != std::string::npos);
+    CHECK(with([](json& p) { p["giant"]["points"] = {{1, 2, 3}}; }).find("is no point of Savanna") != std::string::npos);
     CHECK(with([](json& p) { p["cult"]["arms"] = {"scythe"}; }).find("no hex id") != std::string::npos);
     CHECK(with([](json& p) { p["cult"]["from_arena"] = 1; }).find("from_arena") != std::string::npos);
     CHECK(with([](json& p) { p["cult"]["friends"] = {"bob"}; }).find("'bob'") != std::string::npos);
@@ -794,32 +811,50 @@ TEST_CASE("Project Bingo: an archive's header says what it takes", "[project-bin
     CHECK_FALSE(rmre5::bingomemory::Add(n, arc.data(), arc.size(), arc.size()));
 }
 
-// ---- El Gigante's Cuts (adapters/re5/src/bingo_cuts.h): "quarter", three at most ----
+// ---- El Gigante's fight (adapters/re5/src/bingo_cuts.h): "split", 15 percent by shots and 35 by a climb, twice ----
 
 namespace {
 
 namespace cuts = rmre5::bingocuts;
 
-// He, his parasite and the mod's own rule for a press: 100 of its health, 2,000 in a climb at most.
+cuts::Rules ShippedRules(int maxHp) {
+    const auto& g = Shipped()->economy().project_bingo.giant;
+    return {maxHp, g.shot_share, g.cut_share, g.kneel_mult, g.retry_mult, g.parasite_hp};
+}
+
+// He, the parasite on his back and the mod's own rule for a press: 100 of its health, 2,000 in a climb at most.
 struct Fight {
     cuts::Climbs c;
-    int hp = 15000;
+    cuts::Shooting s;
+    int hp = 0;
     int parasite = 2000;  // the mod's own
     int was = 2000;
     bool died = false;
-    cuts::Step Tick(bool onBack) {
-        const cuts::Step s = cuts::Tick(c, onBack, hp, parasite, was);
-        hp -= s.damage;
-        if (s.finish) {
-            died = true;
-            parasite = 0;
-        } else if (s.parasite >= 0) {
-            parasite = s.parasite;
-        }
-        was = parasite;
-        return s;
+    explicit Fight(int maxHp = 19500) : hp(maxHp) {
+        c.rules = ShippedRules(maxHp);
+        s.Begin(c.rules);
+        (void)Tick(false);
     }
-    // A climb of `presses`; true when the parasite emptied under the knife (the mod's own death).
+    cuts::Step Tick(bool onBack) {
+        const cuts::Step step = cuts::Tick(c, onBack, hp, parasite, was);
+        hp -= step.damage;
+        if (step.parasite >= 0) parasite = step.parasite;
+        was = parasite;
+        return step;
+    }
+    // One hit of `damage` on his body: true when it brings him down.
+    bool Shoot(double damage, bool rocket = false) {
+        const auto t = s.Take(damage, hp, rocket);
+        hp -= t.health;
+        return t.kneels;
+    }
+    // Shots of `damage` until he kneels: how many.
+    int ShootDown(double damage) {
+        for (int n = 1; n < 100000; ++n)
+            if (Shoot(damage)) return n;
+        return -1;
+    }
+    // A climb of `presses` and, unless it killed him, his getting up. True when the parasite emptied under the knife.
     bool Climb(int presses) {
         (void)Tick(true);
         for (int i = 0; i < std::min(presses, 20); ++i) {
@@ -827,59 +862,125 @@ struct Fight {
             if (parasite == 0) return died = true;
             (void)Tick(true);
         }
-        (void)Tick(false);
+        const bool cut = Tick(false).cutDone;
+        s.Rise(cut);
         return false;
     }
+    double Share() const { return static_cast<double>(hp) / c.rules.maxHp; }
 };
 
 }  // namespace
 
-TEST_CASE("Project Bingo: a Cut takes a quarter of El Gigante, three times, and the last one ends him", "[project-bingo]") {
-    Fight f;
-    f.c.rules = {15000, 0.25, 3};
-    (void)f.Tick(false);
-    CHECK(f.hp == 15000);
-    CHECK(f.parasite == cuts::kParasite);
-    CHECK_FALSE(f.Climb(20));  // every press: the mod alone would have killed him here
-    CHECK(f.hp == 11250);
-    CHECK(f.c.done == 1);
-    CHECK_FALSE(f.Climb(4));   // thrown off early: a Cut is a whole one
-    CHECK(f.hp == 7500);
-    CHECK(f.c.done == 2);
-    CHECK_FALSE(f.Climb(0));   // a climb without a press is no Cut
-    CHECK(f.hp == 7500);
-    CHECK(f.c.MayClimb());
-    SECTION("the third leaves a quarter, and nobody climbs again") {
-        CHECK_FALSE(f.Climb(20));
-        CHECK(f.hp == 3750);
-        CHECK_FALSE(f.c.MayClimb());
-    }
-    SECTION("shots brought him under a quarter: the third ends him") {
-        f.hp = 3000;
+TEST_CASE("Project Bingo: El Gigante's whole fight: shots 15, a climb 35, shots 15, and the second climb ends him", "[project-bingo]") {
+    for (const int maxHp : {15000, 19500, 22500, 32767, 1001}) {
+        INFO(maxHp << " health");
+        Fight f(maxHp);
+        const int first = f.ShootDown(90);
+        CHECK(std::abs(first - static_cast<int>(std::ceil(maxHp * f.c.rules.kneel / 90))) <= 1);
+        CHECK(f.Share() == Catch::Approx(0.85).margin(0.002));
+        // However big the gun, his bar stands until somebody has climbed.
+        for (int i = 0; i < 50; ++i) CHECK_FALSE(f.Shoot(5000));
+        CHECK(f.Share() == Catch::Approx(0.85).margin(0.002));
+        CHECK_FALSE(f.Climb(20));  // every press: the mod alone would have killed him here
+        CHECK(f.Share() == Catch::Approx(0.50).margin(0.002));
+        CHECK(std::abs(f.ShootDown(90) - first) <= 1);
+        CHECK(f.Share() == Catch::Approx(0.35).margin(0.002));
         CHECK(f.Climb(20));
-    }
-    SECTION("under a quarter but thrown off before the end: he keeps what is left") {
-        f.hp = 3000;
-        CHECK_FALSE(f.Climb(5));
-        CHECK(f.hp == 3000 - 5 * f.c.PerPress());
-        CHECK(f.c.done == 3);
+        CHECK(f.hp >= 1);  // the mod's own death takes his last
     }
 }
 
-TEST_CASE("Project Bingo: shots at El Gigante's open back are his own health, and a rocket does not end him", "[project-bingo]") {
+TEST_CASE("Project Bingo: his bar moves with every shot, never past its mark", "[project-bingo]") {
     Fight f;
-    f.c.rules = {15000, 0.25, 3};
+    const double step = f.c.rules.maxHp * f.c.rules.shot / (f.s.need / 500.0);
+    int was = f.hp;
+    for (int i = 0; i < 10; ++i) {
+        REQUIRE_FALSE(f.Shoot(500));
+        CHECK(was - f.hp == Catch::Approx(step).margin(1.5));
+        was = f.hp;
+    }
+    // Small ones count too, whatever rounds away.
+    Fight many;
+    for (int i = 0; i < 3000; ++i) CHECK_FALSE(many.Shoot(1));
+    Fight one;
+    CHECK_FALSE(one.Shoot(3000));
+    CHECK(many.hp == one.hp);
+    // A gun that would take all of him takes him to the mark.
+    Fight big;
+    CHECK(big.Shoot(30000));
+    CHECK(big.Share() == Catch::Approx(0.85).margin(0.002));
+}
+
+TEST_CASE("Project Bingo: a missed climb brings him down again after half as much, without taking more of his health", "[project-bingo]") {
+    Fight f;
+    const int first = f.ShootDown(90);
+    const int at = f.hp;
+    SECTION("nobody climbed") { f.s.Rise(false); }
+    SECTION("a climb without a press is no Cut") { CHECK_FALSE(f.Climb(0)); }
+    CHECK(f.hp == at);
+    const int again = f.ShootDown(90);
+    CHECK(std::abs(2 * again - first) <= 2);
+    CHECK(f.hp == at);
+    CHECK_FALSE(f.Climb(4));  // thrown off early: a Cut is a whole one
+    CHECK(f.Share() == Catch::Approx(0.50).margin(0.002));
+    CHECK(std::abs(f.ShootDown(90) - first) <= 1);  // and the next round is a whole one
+}
+
+TEST_CASE("Project Bingo: a rocket is all the shooting at once, and nothing at his open back", "[project-bingo]") {
+    Fight f;
+    CHECK(f.Shoot(1, true));
+    CHECK(f.Share() == Catch::Approx(0.85).margin(0.002));
+    CHECK_FALSE(f.Shoot(9000, true));  // down already
+    CHECK(f.Share() == Catch::Approx(0.85).margin(0.002));
+    f.parasite -= 10000;  // shots at the parasite while nobody climbs
     (void)f.Tick(false);
-    f.parasite -= 600;
-    (void)f.Tick(false);
-    CHECK(f.hp == 14400);
+    CHECK(f.Share() == Catch::Approx(0.85).margin(0.002));
     CHECK(f.parasite == cuts::kParasite);
-    f.parasite -= 10000;  // a rocket: more than the mod's parasite ever had
-    (void)f.Tick(false);
-    CHECK(f.hp == 4400);
-    CHECK_FALSE(f.died);
-    f.parasite -= 5000;
-    (void)f.Tick(false);
-    CHECK(f.died);
-    CHECK(f.c.done == 0);
+    CHECK_FALSE(f.Climb(20));
+    CHECK(f.Shoot(1, true));
+    CHECK(f.Share() == Catch::Approx(0.35).margin(0.002));
+}
+
+TEST_CASE("Project Bingo: thrown off in the last climb he keeps what is left, and the next one ends him", "[project-bingo]") {
+    Fight f;
+    (void)f.ShootDown(90);
+    (void)f.Climb(20);
+    (void)f.ShootDown(90);
+    CHECK_FALSE(f.Climb(12));
+    CHECK(f.hp > 1);
+    CHECK(f.Share() == Catch::Approx(0.35 * 8 / 20).margin(0.01));
+    CHECK(f.c.done == 1);  // not a Cut yet
+    const int at = f.hp;
+    CHECK(f.ShootDown(90) > 0);
+    CHECK(f.hp == at);
+    CHECK_FALSE(f.Climb(7));
+    CHECK(f.ShootDown(90) > 0);
+    CHECK(f.Climb(1));
+}
+
+TEST_CASE("Project Bingo: the marks on his bar are where it stops", "[project-bingo]") {
+    const auto marks = cuts::Marks(ShippedRules(19500));
+    CHECK(marks[0] == Catch::Approx(0.85f));
+    CHECK(marks[1] == Catch::Approx(0.35f));
+    CHECK(marks[2] < 0.0f);
+    CHECK(marks[3] < 0.0f);
+    Fight f;
+    for (const float mark : {marks[0], marks[1]}) {
+        (void)f.ShootDown(90);
+        CHECK(f.Share() == Catch::Approx(mark).margin(0.002));
+        (void)f.Climb(20);
+    }
+}
+
+TEST_CASE("Project Bingo: what kills his parasites at once, by the hit's attack class", "[project-bingo]") {
+    for (const std::uint32_t item : {0x106u, 0x107u, 0x108u, 0x10Au, 0x10Du, 0x138u, 0x125u, 0x126u, 0x13Au})
+        CHECK(cuts::KillsParasites(cuts::WeaponOf(0x07000000u | (item << 8))));
+    for (const std::uint32_t item : {0x11Du, 0x120u, 0x102u, 0x122u}) CHECK_FALSE(cuts::KillsParasites(cuts::WeaponOf(0x07000000u | (item << 8))));
+    CHECK(cuts::WeaponOf(0x03001100u) == 0u);  // a Majini's blow
+    CHECK_FALSE(cuts::KillsParasites(0));
+    CHECK(cuts::IsRocket(cuts::WeaponOf(0x07010D00u)));
+    CHECK_FALSE(cuts::IsRocket(cuts::WeaponOf(0x07010600u)));
+    // The blast that brought him down does not count for the parasites that are not out yet; one a second later does.
+    CHECK_FALSE(cuts::CountsForLater(0.1));
+    CHECK(cuts::CountsForLater(1.0));
 }

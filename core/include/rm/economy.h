@@ -883,8 +883,14 @@ struct EconomyConfig {
             std::string music;
             int hp = 0;
             std::vector<std::array<double, 3>> points;  // where he may appear, of the map's points
-            double cut_share = 0.25;  // a Cut (climb his back, stab the parasite) takes this share of his health
-            int cuts = 3;             // ... this many times; then nobody climbs him again
+            // His fight (the user's "split", 2026-12-16; adapters/re5/src/bingo_cuts.h): shots take shot_share of his health and he
+            // kneels, a climb cut_share; and again, until nothing is left. The damage it takes until he kneels: kneel_mult times
+            // his full health, retry_mult of that when the climb was missed. parasite_hp: each parasite's that comes out of him.
+            double shot_share = 0.15;
+            double cut_share = 0.35;
+            double kneel_mult = 0.8;
+            double retry_mult = 0.5;
+            int parasite_hp = 1000;
         } giant;
         [[nodiscard]] bool IsGiant(int map_key) const { return enabled && giant.key >= 0 && map_key == giant.key; }
     } project_bingo;
@@ -897,6 +903,9 @@ struct EconomyConfig {
         /// A game limited to 2 GB of memory has about 600 MB of it free in a menu: the most such a map may take there (its
         /// archive, its textures and the rest of it, MB).
         double plain_file_mb = 0.0, plain_textures_mb = 0.0, plain_heap_mb = 0.0;
+        /// The most grenades and herbs of its maker's own that such a map keeps, spread over it; its guns, ammo and sprays never
+        /// stay (the Things I've Noticed workshop, 2026-12-16).
+        int floor_grenades = 12, floor_herbs = 14;
         struct Known {
             std::string id;    // "fan_the_alleyway"
             std::string name;  // the menus'

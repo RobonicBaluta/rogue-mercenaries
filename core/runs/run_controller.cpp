@@ -565,14 +565,15 @@ bool RunController::FinaleEarned() const {
 
 std::vector<int> RunController::BossChoices(const EconomyConfig::Ladder::Length& length) const {
     std::vector<int> out{length.easy_boss};
-    if (Beaten(length.id + ":easy")) {
-        out.insert(out.end(), length.hard_bosses.begin(), length.hard_bosses.end());
-        // El Gigante beside them (the user's "boss": "a hard boss at arena 4 beside U-8 and Popokarimu").
-        const auto& giant = content_->economy().project_bingo.giant;
-        if (BingoHas(bingo::kGiant) && giant.key >= 0 && giant.length == length.id) out.push_back(giant.key);
-    } else if (const auto& giant = content_->economy().project_bingo.giant;
-               bingo_test_ && BingoHas(bingo::kGiant) && giant.key >= 0 && giant.length == length.id) {
-        out.push_back(giant.key);
+    const bool choice = Beaten(length.id + ":easy");
+    if (choice) out.insert(out.end(), length.hard_bosses.begin(), length.hard_bosses.end());
+    // El Gigante beside them (the user's "boss", at arena 8 since 2026-12-16: "beside Aheri and Jill"). His first tests offer him
+    // at the first length's end too, whatever was beaten.
+    const EconomyConfig& eco = content_->economy();
+    const auto& giant = eco.project_bingo.giant;
+    if (BingoHas(bingo::kGiant) && giant.key >= 0) {
+        const bool first = !eco.ladder.lengths.empty() && eco.ladder.lengths.front().id == length.id;
+        if (giant.length == length.id ? choice || bingo_test_ : bingo_test_ && first) out.push_back(giant.key);
     }
     return out;
 }

@@ -1,24 +1,95 @@
 #pragma once
 
-// El Gigante's Cuts as numbers (bingo_units.cpp). The mod's own: the parasite on his back has 2,000 health, each press of the
-// Cut takes 100 of it, a climb 20 presses at most, and at 0 he dies, so the first full climb would end a boss. The user's pick
-// ("quarter"): each climb takes a quarter of his health, three at most. So the parasite is kept full, at far more than the mod
-// gives it (a rocket at his open back would end him too), and the presses are counted from what it loses; only a climb that has
-// the rest of him left to take may empty it. No Windows, no game: the tests run it.
+// El Gigante's fight as numbers (bingo_units.cpp; the user's answers on "Things I've Noticed", 2026-12-16). His health goes in
+// four parts: shots anywhere take `shot` of it (15%) and he kneels; his parasites come out, die, and a climb cuts `cut` of it
+// (35%); the same again, and the second climb ends him. Until a climb his bar stands at the mark however big the gun ("split").
+// How much shooting it is has nothing to do with how much health that takes: `kneel` times his full health in damage, half that
+// when the climb was missed (`retry`), which takes no health a second time. A rocket is all of it at once ("pq-rocket").
+//
+// The mod's own climb: the parasite on his back has 2,000 health, each press takes 100 of it, a climb 20 presses at most, and
+// at 0 he dies. So the parasite is kept full, at far more than that, and the presses are counted from what it loses; only a
+// climb that has the rest of him left to take may empty it. No Windows, no game: the tests run it.
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstdint>
 
 namespace rmre5::bingocuts {
 
-inline constexpr int kPressTakes = 100;   // of the parasite's health
-inline constexpr int kPresses = 20;       // in one climb
-inline constexpr int kParasite = 30000;  // kept at (an int16; the mod itself takes 2,000 in a climb at most)
+inline constexpr int kPressTakes = 100;  // of the parasite's health
+inline constexpr int kPresses = 20;      // in one climb
+inline constexpr int kParasite = 30000;  // the one on his back is kept at (an int16; the mod itself takes 2,000 in a climb at most)
 
 struct Rules {
     int maxHp = 0;
-    double share = 0.25;
-    int cuts = 3;
+    double shot = 0.15;
+    double cut = 0.35;
+    double kneel = 0.8;
+    double retry = 0.5;
+    int parasite = 1000;  // the health of each parasite on his front (the mod's 8,000)
+};
+
+/// Where his bar stops for a climb, as shares of his health, the last one first met last; -1: none.
+inline std::array<float, 4> Marks(const Rules& r) {
+    std::array<float, 4> out{-1.0f, -1.0f, -1.0f, -1.0f};
+    double at = 1.0;
+    for (float& mark : out) {
+        at -= r.shot;
+        if (at <= 0.005) break;
+        mark = static_cast<float>(at);
+        at -= r.cut;
+        if (at <= 0.005) break;
+    }
+    return out;
+}
+
+/// The shooting. Feed it every damage he would take; it says how much of his health that is.
+struct Shooting {
+    Rules rules;
+    int round = 0;        // climbs that cut
+    bool costs = true;    // this round's shooting takes health (not again after a missed climb)
+    double need = 0.0;    // the damage until he kneels, when this round began
+    double left = 0.0;    // ... and now
+
+    void Begin(const Rules& r) {
+        rules = r;
+        round = 0;
+        costs = true;
+        need = left = std::max(1.0, r.maxHp * r.kneel);
+    }
+    /// The shares of his health this round's shooting starts at and stops at.
+    double Top() const { return std::max(0.0, 1.0 - round * (rules.shot + rules.cut)); }
+    double Mark() const { return std::max(0.0, Top() - rules.shot); }
+    int MarkHp() const { return std::max(1, static_cast<int>(std::lround(rules.maxHp * Mark()))); }
+    bool Kneels() const { return left <= 0.0; }
+
+    struct Taken {
+        int health = 0;      // of his health
+        int counted = 0;     // of the damage, for the numbers the player sees
+        bool kneels = false; // this one brings him down
+    };
+    Taken Take(double damage, int hp, bool rocket) {
+        Taken t;
+        if (damage <= 0.0 || left <= 0.0) return t;
+        const double take = rocket ? left : std::min(damage, left);
+        left -= take;
+        if (left < 0.5) left = 0.0;  // no shot for what rounding leaves
+        t.counted = static_cast<int>(std::lround(std::min(damage, 32000.0)));
+        t.kneels = left <= 0.0;
+        if (costs) {
+            const int top = static_cast<int>(std::lround(rules.maxHp * Top()));
+            const int to = t.kneels ? MarkHp() : MarkHp() + static_cast<int>(std::ceil((top - MarkHp()) * left / need));
+            t.health = std::max(0, hp - std::max(1, to));
+        }
+        return t;
+    }
+    /// He is up again. `cut`: a climb cut him; else it was missed.
+    void Rise(bool cut) {
+        if (cut) ++round;
+        costs = cut;
+        need = left = std::max(1.0, rules.maxHp * rules.kneel * (cut ? 1.0 : rules.retry));
+    }
 };
 
 /// A climb's state. Feed it the parasite's health once a tick and write back what it says.
@@ -30,27 +101,27 @@ struct Climbs {
     int taken = 0;       // of his health, in this climb
     int done = 0;        // climbs that cut
 
-    int PerPress() const { return std::max(1, static_cast<int>(std::ceil(rules.maxHp * rules.share / kPresses))); }
-    int PerClimb() const { return std::max(1, static_cast<int>(std::lround(rules.maxHp * rules.share))); }
-    bool MayClimb() const { return done < rules.cuts; }
+    int PerPress() const { return std::max(1, static_cast<int>(std::ceil(rules.maxHp * rules.cut / kPresses))); }
+    int PerClimb() const { return std::max(1, static_cast<int>(std::lround(rules.maxHp * rules.cut))); }
+    /// The climb that has the rest of him left to take (a hand's breadth over counts: what rounding leaves).
+    bool Last(int hp) const { return hp <= PerClimb() + std::max(1, rules.maxHp / 100); }
 };
 
 struct Step {
-    int damage = 0;      // take this from him now (never his last point: the mod's death or a shot does that)
+    int damage = 0;      // take this from him now (never his last point: the mod's death does that)
     int parasite = -1;   // write this to the parasite's health and counter (-1: leave it)
     bool cutDone = false;
-    bool finish = false;  // a shot at his open back took the last of him: the parasite dies, and he with it (the mod's death)
 };
 
 /// One tick. `onBack`: a player is on his back now; `hp`: his health; `parasite`: its health as read; `was`: as last written or
-/// read. Shots at the parasite while nobody climbs come out as damage too, his last point included (`shot`).
+/// read. Shots at the parasite while nobody climbs take nothing: it is full again.
 inline Step Tick(Climbs& c, bool onBack, int hp, int parasite, int was) {
     Step s;
     const int lost = std::max(0, was - parasite);
     if (onBack && !c.climbing) {
         c.climbing = true;
         c.presses = c.taken = 0;
-        c.last = hp <= c.PerClimb();
+        c.last = c.Last(hp);
         if (c.last) {
             const int need = std::clamp(static_cast<int>(std::ceil(static_cast<double>(hp) / c.PerPress())), 1, kPresses);
             s.parasite = need * kPressTakes;
@@ -72,13 +143,11 @@ inline Step Tick(Climbs& c, bool onBack, int hp, int parasite, int was) {
         }
         if (!onBack) {
             c.climbing = false;
-            if (c.presses > 0 && parasite > 0) {
-                // Thrown off or done: a Cut is a whole one (the last one only what it took).
-                if (!c.last) {
-                    const int rest = std::clamp(c.PerClimb() - c.taken, 0, std::max(0, hp - s.damage - 1));
-                    s.damage += rest;
-                    c.taken += rest;
-                }
+            if (c.presses > 0 && parasite > 0 && !c.last) {
+                // Thrown off or done: a Cut is a whole one. The last one takes only what it took, and he goes on: not a Cut yet.
+                const int rest = std::clamp(c.PerClimb() - c.taken, 0, std::max(0, hp - s.damage - 1));
+                s.damage += rest;
+                c.taken += rest;
                 ++c.done;
                 s.cutDone = true;
             }
@@ -86,16 +155,22 @@ inline Step Tick(Climbs& c, bool onBack, int hp, int parasite, int was) {
         }
         return s;
     }
-    if (lost > 0 && hp > 0) {
-        s.finish = parasite <= 0 || lost >= hp;
-        if (!s.finish) {
-            s.damage = lost;
-            s.parasite = kParasite;
-        }
-    } else if (parasite != kParasite && parasite > 0) {
-        s.parasite = kParasite;
-    }
+    if (parasite != kParasite && parasite > 0) s.parasite = kParasite;
     return s;
 }
+
+/// The weapon of a hit, from its attack class (the hit's +0xA4: 0x07 in front, the game item behind it); 0: not a weapon's.
+inline std::uint32_t WeaponOf(std::uint32_t attack) { return (attack >> 24) == 7u ? (attack >> 8) & 0xFFFFu : 0u; }
+inline bool IsRocket(std::uint32_t item) { return item == 0x010Du || item == 0x0138u; }
+/// What kills both parasites on his front at once: a flash grenade or any explosion (grenades, mines, rockets, the grenade
+/// launcher's rounds).
+inline bool KillsParasites(std::uint32_t item) {
+    return item == 0x0106u || item == 0x0107u || item == 0x0108u || item == 0x010Au || item == 0x010Cu || IsRocket(item) ||
+           (item >= 0x0125u && item <= 0x0127u) || (item >= 0x0139u && item <= 0x013Bu);
+}
+/// He is on his knees before the parasites come out: one thrown then counts as they come, but not the blast that brought him
+/// down, whose pieces still arrive.
+inline constexpr double kOwnBlast = 0.5;
+inline bool CountsForLater(double sinceKneel) { return sinceKneel >= kOwnBlast; }
 
 }  // namespace rmre5::bingocuts

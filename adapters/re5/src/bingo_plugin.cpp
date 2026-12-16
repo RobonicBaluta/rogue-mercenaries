@@ -1,8 +1,11 @@
 #include "bingo_plugin.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cstring>
 #include <mutex>
+
+extern "C" IMAGE_DOS_HEADER __ImageBase;
 
 namespace rmre5::bingoplugin {
 
@@ -76,6 +79,25 @@ SHORT WINAPI AnswerKeyState(int key) {
     return key == VK_CONTROL || key == VK_LCONTROL || key == VK_RCONTROL ? 0 : GetAsyncKeyState(key);
 }
 
+// Its observer ("gigante exception observer") writes a line into its crash log for every fault in the process, our own guarded
+// reads' too, which are no crash: 473 MB in 38 minutes on the user's PC (2026-12-16), each a write to the disk while the game
+// waits. Those of this module are kept from it; the game's and its own it has as before.
+std::atomic<PVECTORED_EXCEPTION_HANDLER> g_observer{nullptr};
+
+LONG CALLBACK Observe(EXCEPTION_POINTERS* info) {
+    const PVECTORED_EXCEPTION_HANDLER observer = g_observer.load();
+    if (observer == nullptr || info == nullptr || info->ExceptionRecord == nullptr) return EXCEPTION_CONTINUE_SEARCH;
+    return OurFault(info->ExceptionRecord->ExceptionAddress) ? EXCEPTION_CONTINUE_SEARCH : observer(info);
+}
+
+PVOID WINAPI AnswerVectoredHandler(ULONG first, PVECTORED_EXCEPTION_HANDLER handler) {
+    PVECTORED_EXCEPTION_HANDLER none = nullptr;
+    if (handler == nullptr || !g_observer.compare_exchange_strong(none, handler)) return AddVectoredExceptionHandler(first, handler);
+    const PVOID made = AddVectoredExceptionHandler(first, &Observe);
+    if (made == nullptr) g_observer = nullptr;
+    return made;
+}
+
 bool Redirect(HMODULE module, const char* dll, const char* name, void* to) {
     void** const slot = ImportSlot(module, dll, name);
     if (slot == nullptr) return false;
@@ -94,6 +116,13 @@ std::wstring Shorter(const std::wstring& root) {
 }
 
 }  // namespace
+
+bool OurFault(const void* at) {
+    const auto base = reinterpret_cast<std::uintptr_t>(&__ImageBase);
+    const auto nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(base + __ImageBase.e_lfanew);
+    const auto where = reinterpret_cast<std::uintptr_t>(at);
+    return where >= base && where - base < nt->OptionalHeader.SizeOfImage;
+}
 
 void** ImportSlot(HMODULE module, const char* dll, const char* name) {
     if (module == nullptr) return nullptr;
@@ -157,6 +186,7 @@ void Load(const std::wstring& gameDir) {
     g_state.found = !copies.empty();
     const auto take = [](HMODULE module) {
         (void)Redirect(module, "USER32.dll", "GetAsyncKeyState", reinterpret_cast<void*>(&AnswerKeyState));
+        g_state.observer = Redirect(module, "KERNEL32.dll", "AddVectoredExceptionHandler", reinterpret_cast<void*>(&AnswerVectoredHandler));
         return Redirect(module, "USER32.dll", "MessageBoxW", reinterpret_cast<void*>(&AnswerMessageBox));
     };
     if (const HMODULE there = GetModuleHandleW(std::wstring(kDll).c_str())) {
@@ -169,6 +199,7 @@ void Load(const std::wstring& gameDir) {
         g_state.root = WithSlash(gameDir);
         if (!g_state.root.empty()) g_state.root.pop_back();
         g_state.imports = take(there);
+        g_state.observer = false;  // it may have made its observer before this
         return;
     }
     DWORD oldMode = 0;

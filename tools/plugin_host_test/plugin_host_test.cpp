@@ -69,6 +69,15 @@ long Calls(const wchar_t* name) {
 
 }  // namespace
 
+// What memory.cpp's guarded read does with an address that is none.
+bool GuardedRead(std::uintptr_t at) {
+    __try {
+        return *reinterpret_cast<volatile int*>(at) != 0x12345678;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
 int wmain() {
     const std::wstring here = Here();
     const std::wstring fix = here + L"dummy_plugin.dll";
@@ -259,6 +268,13 @@ int wmain() {
         Check(number("StandinBox") == IDOK && bp::Complaint() == "Missing file: zealot.arc", "its message box is a line of ours, never a box");
         const auto set = bp::SetSpawnProfile();
         Check(set != nullptr && set(6) == 0 && set(0) == 6 && bp::ActorProfile() != nullptr, "its two helpers are there");
+        // Its exception observer (a line into its log for each fault): the mod's own guarded reads are none of its business.
+        Check(bp::Now().observer && number("StandinFaults") == 0, "its observer is asked for through us");
+        for (int i = 0; i < 100; ++i) (void)GuardedRead(0x3F800018);
+        Check(number("StandinFaults") == 0, "a hundred guarded reads of ours at no memory: it hears of none");
+        const auto own = reinterpret_cast<void (*)()>(GetProcAddress(bingo, "StandinFault"));
+        own();
+        Check(number("StandinFaults") == 1, "a fault that is not ours it hears of, as before");
     }
     Check(bp::MissingArchives(bp::Now().root, "cult").size() == 1 && bp::MissingArchives(bp::Now().root, "sisters").size() == 3 &&
               bp::MissingArchives(bp::Now().root, "").size() == 5,

@@ -1,13 +1,14 @@
 #pragma once
 
 // Project Bingo's enemies in the game (bingo_plugin.h starts the mod; desk project-bingo-re4-enemies): which class to make for
-// each of them, whether their files fit in memory, and El Gigante's three Cuts. Read statically from re4_enemies.dll V2
-// "Build 177" and the game; research/re5-engine-map.md "Project Bingo". Game thread only.
+// each of them, whether their files fit in memory, and El Gigante's fight. Read statically from re4_enemies.dll V2
+// "Build 177" and the game; research/re5-engine-map.md "Project Bingo". Game thread only, but for what says otherwise.
 //
 // The mod makes its enemies by the game's own class lookup: the call at 0x007AF666 (in the set spawn) is redirected to its
 // own, which answers the names "uEm10a" (a Zealot), "uEm22a"/"uEm22b" (the Bella Sisters) and "uEm45a" (El Gigante) with a
 // copy of the stock class wearing its models, and reads that enemy's archives the first time. This mod asks that same call.
 
+#include <array>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -51,13 +52,16 @@ inline constexpr int kProfileSisterA = 2;
 inline constexpr int kProfileSisterB = 3;
 inline constexpr int kProfileGiant = 0x10;
 
-/// El Gigante's Cuts (the user's "quarter"): a climb takes `share` of his health over its twenty presses, `cuts` climbs at
-/// most; the Cut that has the rest of his health left to take ends him with the mod's own death. Shots at his open back count
-/// as his own health.
+/// El Gigante's fight (bingo_cuts.h; the user's "split", 2026-12-16): shots anywhere take his health down to the next mark and
+/// bring him to his knees, his parasites die to a flash, any explosion or a few shots, and a climb takes the rest of the way to
+/// the next half; the second one ends him with the mod's own death.
 struct GiantRules {
     int maxHp = 0;
-    double share = 0.25;
-    int cuts = 3;
+    double shot = 0.15;
+    double cut = 0.35;
+    double kneel = 0.8;
+    double retry = 0.5;
+    int parasite = 1000;
 };
 void GiantBegin(std::uintptr_t unit, const GiantRules& rules);
 void GiantEnd();
@@ -68,5 +72,21 @@ struct GiantNow {
 };
 /// Every tick while he lives.
 GiantNow GiantTick(std::uintptr_t unit);
+
+/// This unit is the run's El Gigante (hooks_combat.cpp, mod.cpp; any thread).
+bool IsGiant(std::uintptr_t unit);
+/// He takes no shooting now: he is at a mark of his and waits for a climb.
+bool GiantWaits(std::uintptr_t unit);
+/// A hit on him or his parasites begins (the game's uEnemy::OnHit, before it) and ends: with what it was made.
+void GiantHitBegins(std::uintptr_t self, std::uintptr_t hit);
+void GiantHitEnds();
+/// Damage he would take (the game's SubHp): what of his health it is, and what the player sees of it.
+struct GiantTaken {
+    int health = 0;
+    int counted = 0;
+};
+GiantTaken GiantTakes(std::uintptr_t unit, int damage);
+/// Where his bar stops for a climb, as shares of his health (-1: none); all -1 without him.
+std::array<float, 4> GiantMarks();
 
 }  // namespace rmre5::bingounits

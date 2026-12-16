@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
 #include <filesystem>
 #include <functional>
 #include <map>
@@ -19,6 +20,7 @@
 #include "rm/routes.h"
 #include "test_support.h"
 
+#include "../adapters/re5/src/floor_plan.h"
 #include "../adapters/re5/src/stage_files.h"
 
 using namespace rm;
@@ -443,6 +445,81 @@ TEST_CASE("fan maps: the arena stands on the maker's own places, the floor fills
     CHECK_FALSE(why.empty());
 }
 
+// The Things I've Noticed workshop, 2026-12-16 (i-pics "ours"): a map the mod knows ships a picture of ours, any other has its
+// floor plan, with the maker's name beside each.
+TEST_CASE("fan maps: every known map seen has a picture of ours, any other its floor plan", "[fan_maps]") {
+    namespace plan = rmre5::floorplan;
+    for (const EconomyConfig::FanMaps::Known& k : Shipped()->economy().fan_maps.known) {
+        INFO(k.id);
+        std::ifstream in(test::ConfigDir() / "fan_maps" / (k.id + ".jpg"), std::ios::binary);
+        char head[3] = {};
+        in.read(head, 3);
+        // RE4 Cabin's download was never had here: it gets its plan.
+        CHECK((in.gcount() == 3 && head[0] == '\xFF' && head[1] == '\xD8') == (k.id != "fan_re4_cabin"));
+    }
+    CHECK(plan::Credit("Cixon64") == "by Cixon64");
+    CHECK(plan::Credit("Izacky, Kreed, Cixon64, Leolima, Kamia") == "by Izacky +4");
+    CHECK(plan::Credit("").empty());
+
+    // A yard of 20 x 5 m standing on end (its long side along z), a loft 3 m over one end of it, and a road far off that no
+    // point of the arena stands on.
+    std::vector<Quad> quads;
+    const auto add = [&](double x, double y, double z, double w, double d, std::vector<int> links) {
+        quads.push_back({{{{x, y, z}, {x + w, y, z}, {x + w, y, z + d}, {x, y, z + d}}}, std::move(links)});
+    };
+    add(0, 0, 0, 500, 1000, {1});
+    add(0, 0, 1000, 500, 1000, {0, 2});
+    add(0, 300, 1700, 500, 300, {1});
+    add(90000, 0, 90000, 500, 500, {});
+    const std::vector<fan::Face> mesh = fan::ReadMesh(Mesh(quads));
+    REQUIRE(mesh.size() == 4);
+    const std::vector<fan::Point> points = {{250, 0, 100}, {250, 0, 900}, {250, 0, 1500}};
+    const plan::Picture p = plan::Draw(mesh, points);
+    REQUIRE(p.width == plan::kWidth);
+    REQUIRE(p.bgr.size() == static_cast<std::size_t>(p.width) * p.height * 3);
+    const auto red = [&](int x, int y) { return static_cast<int>(p.bgr[(static_cast<std::size_t>(y) * p.width + static_cast<std::size_t>(x)) * 3 + 2]); };
+    int left = p.width, right = -1, top = p.height, bottom = -1;
+    for (int y = 0; y < p.height; ++y) {
+        for (int x = 0; x < p.width; ++x) {
+            if (red(x, y) < 60) continue;
+            left = std::min(left, x), right = std::max(right, x), top = std::min(top, y), bottom = std::max(bottom, y);
+        }
+    }
+    // Turned to lie along the picture, and as big as it can be: the road far away takes no room.
+    CHECK(right - left > p.width * 7 / 10);
+    CHECK(right - left == Catch::Approx(4.0 * (bottom - top)).epsilon(0.05));
+    CHECK(std::abs(left - (p.width - 1 - right)) <= 2);
+    // The loft's end is the lighter one.
+    const int mid = p.height / 2, a = red(left + 20, mid), b = red(right - 20, mid);
+    CHECK(std::abs(a - b) > 60);
+    // A road of 200 m that goes on from the yard is drawn as far as 15 m from where the arena is played, or the yard would be
+    // a speck beside it (Spencer's Garden, The Alleyway).
+    quads[1].links = {0, 2, 4};
+    add(0, 0, 2000, 500, 20000, {1});
+    const plan::Picture road = plan::Draw(fan::ReadMesh(Mesh(quads)), points);
+    REQUIRE(road.bgr.size() == p.bgr.size());
+    left = road.width, right = -1, top = road.height, bottom = -1;
+    for (int y = 0; y < road.height; ++y) {
+        for (int x = 0; x < road.width; ++x) {
+            if (road.bgr[(static_cast<std::size_t>(y) * road.width + static_cast<std::size_t>(x)) * 3 + 2] < 60) continue;
+            left = std::min(left, x), right = std::max(right, x), top = std::min(top, y), bottom = std::max(bottom, y);
+        }
+    }
+    CHECK(right - left > road.width * 7 / 10);
+    CHECK(right - left == Catch::Approx(6.0 * (bottom - top)).epsilon(0.08));
+    // No floor, no picture.
+    CHECK(plan::Draw({}, points).bgr.empty());
+    CHECK(plan::Bitmap({}).empty());
+
+    const std::vector<std::uint8_t> file = plan::Bitmap(p);
+    REQUIRE(file.size() == 54u + 512u * 3u * 160u);
+    CHECK(file[0] == 'B');
+    CHECK(file[1] == 'M');
+    CHECK(file[18] + 256 * file[19] == plan::kWidth);
+    // The last row of the file is the picture's first.
+    CHECK(std::equal(p.bgr.begin(), p.bgr.begin() + p.width * 3, file.end() - p.width * 3));
+}
+
 TEST_CASE("fan maps: names, makers and ids as the downloads give them", "[fan_maps]") {
     const fan::Info info = fan::ReadInfo("\xEF\xBB\xBFname=STAGE | The Alleyway\r\nversion=2\r\nAuthor = cixon, thehauntedsparten\r\ndescription=x=y");
     CHECK(info.name == "STAGE | The Alleyway");
@@ -461,6 +538,9 @@ TEST_CASE("fan maps: names, makers and ids as the downloads give them", "[fan_ma
 
 TEST_CASE("fan maps: a map the mod does not know is the same one whatever else is there", "[fan_maps]") {
     const EconomyConfig::FanMaps& maps = Shipped()->economy().fan_maps;
+    // How many of its maker's own pickups one keeps (the Things I've Noticed workshop, 2026-12-16; floor_pickups.h).
+    CHECK(maps.floor_grenades == 12);
+    CHECK(maps.floor_herbs == 14);
     const fan::Named known = fan::NameOf(maps, 1, "The Alleyway\\x\\s401.arc", {});
     CHECK(known.id == "fan_the_alleyway");
     CHECK(known.maker == "Cixon64, thehauntedsparten");

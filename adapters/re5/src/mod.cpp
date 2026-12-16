@@ -109,6 +109,7 @@
 #include "made_pictures.h"
 #include "portraits.h"
 #include "map_capture.h"
+#include "floor_plan.h"
 #include "map_picture.h"
 #include "run_map_view.h"
 #include "imgui_internal.h"
@@ -19580,6 +19581,15 @@ void PlaceArenaChests() {
         (g->onlineMenuMode >= 1 && g->onlineMenuMode <= 6 &&
          (autopilot::OnlineEntryStatus() != autopilot::OnlineEntryPhase::Idle || IsOnlineMercenaries()));
     world::BlockNativeChests(onlineLoads || (runLoads && map && !map->chests.empty() && run.capabilities().Has(rm::cap::kDirector)));
+    // "There should be no weapons on maps" (the user, 2026-12-16), online too, where each PC has the same rule; a fan-made map
+    // keeps some of its maker's grenades and herbs (floor_pickups.h).
+    floorpickups::Rule floor;
+    floor.guns = runLoads || onlineLoads;
+    if (runLoads && !onlineLoads && g->content && FanMapOf(CurrentMapKey()) != nullptr) {
+        floor.grenades = g->content->economy().fan_maps.floor_grenades;
+        floor.herbs = g->content->economy().fan_maps.floor_herbs;
+    }
+    world::SetFloorRule(floor);
     const rm::Director* director = run.director();
     if (!director || !run.DirectorActive() || run.phase() != rm::Phase::ArenaActive || !g->match.inMatch) return;
     const std::uint64_t key = (static_cast<std::uint64_t>(g->matchGeneration) << 8) | static_cast<std::uint64_t>(run.state().arena_index);
@@ -20642,7 +20652,8 @@ void PanelHit(int damage, bool killed, double now, int seat = -1) {
 
 void PanelNativeHit(const EnemyHitResult& hit, double now) {
     if (!hit.attackerIsLocal || OnlineArenaOwnsMatch()) return;
-    const int damage = combathud::HealthRemoved(hit.hpBefore, hit.hpAfter, hit.appliedDamage);
+    // El Gigante's health moves by his fight's rules, not by the damage.
+    const int damage = bingounits::IsGiant(hit.enemy) ? hit.appliedDamage : combathud::HealthRemoved(hit.hpBefore, hit.hpAfter, hit.appliedDamage);
     PanelHit(damage, hit.killed, now, SeatTurn::OfUnit(hit.attacker));
 }
 
@@ -23903,8 +23914,10 @@ bool BossFlameDamage(std::uintptr_t boss, double amount, double now) {
     const rm::MapDef* map = CurrentMap();
     if (map && map->boss && map->boss->unit_class == "uEm82") amount *= map->boss->Tuning("body_damage", 1.0);
     const int dmg = std::max(1, static_cast<int>(std::lround(amount)));
+    const bool giant = bingounits::IsGiant(boss);  // his numbers are the damage, his health stands for his fight
+    if (giant && bingounits::GiantWaits(boss)) return false;
     const bool done = director::Damage(boss, dmg);
-    if (done) PanelHit(std::min(dmg, hp->hp), false, now);
+    if (done) PanelHit(giant ? dmg : std::min(dmg, hp->hp), false, now);
     return done;
 }
 
@@ -27389,7 +27402,8 @@ void DriveBonusTime(double now) {
         ctx.big_alive = BigEnemyAlive();
         if (const auto hp = engine::ReadHp(player); hp && hp->max > 0) ctx.hp_fraction = static_cast<double>(hp->hp) / hp->max;
         ctx.boss_here = boss.here && !boss.held;
-        if (boss.here) ctx.boss_hp = boss.hp / boss.hp_max;
+        // Not El Gigante's: his bar stands until somebody climbs, so no card asks for a share of it (Pour It On).
+        if (boss.here && !bingounits::IsGiant(g->boss.unit)) ctx.boss_hp = boss.hp / boss.hp_max;
         ctx.grenades = CarriesGrenade();
         const double what = run.OnBonusTime(now, ctx);
         if (run.StyleRun()) {
@@ -35681,6 +35695,7 @@ void PollDevCommand(double now) {
     } else if (command == "killall") {
         // Real deaths (not the run's synthetic "kill <n>"): forces the game to refill its waves.
         int killed = 0;
+        bingounits::GiantEnd();  // his marks stop no death here
         for (const auto& e : engine::ReadEnemyStates()) killed += e.hp > 0 && director::Kill(e.object) ? 1 : 0;
         RM_LOGW("dev killall: %d enemies killed", killed);
     } else if (command == "watchers") {
@@ -36077,7 +36092,7 @@ void DriveMapPictures(double now) {
     if (quietSince < 0.0) quietSince = now;
     map_picture::Moment m;
     m.stage = CurrentMapKey();
-    m.gamePicture = StagePictureFor(m.stage).has_value();
+    m.gamePicture = StagePictureFor(m.stage).has_value() || portraits::HasMapPicture(m.stage);
     m.saved = map_capture::Has(m.stage);
     m.askedThisSession = asked.count(m.stage) > 0;
     m.quietFor = now - quietSince;
@@ -36925,7 +36940,10 @@ private:
         // Online too, on a campaign area (2026-12-06).
         const bool onlineCampaign = OnlineCampaignMap() != nullptr;
         // Also while the run's end waits for its match: the Volcano's boulder camera took the screen there (a tester, 2026-12-09).
-        areacams::SetRunWantsOff(((g->run->HasActiveRun() || RunEndWaits()) && CurrentMapKey() >= kFirstCampaignStage) || onlineCampaign);
+        // By the stage that is loaded: El Gigante's arena has a key under 100 and stands on the Savanna (2026-12-16).
+        const rm::MapDef* const camerasMap = CurrentMap();
+        const bool campaignStage = camerasMap != nullptr ? camerasMap->LoadedStage() >= kFirstCampaignStage : CurrentMapKey() >= kFirstCampaignStage;
+        areacams::SetRunWantsOff(((g->run->HasActiveRun() || RunEndWaits()) && campaignStage) || onlineCampaign);
         {
             // From the moment a run's start is armed until that run is over (a start the autopilot
             // gave up on lets go after 90 s): stage 100's story checks are off (stage_fixes.h). Online, while the online
@@ -38350,6 +38368,13 @@ void DrawMenuStage() {
     ImDrawList* list = ImGui::GetBackgroundDrawList();
     list->AddImage(static_cast<ImTextureID>(p.texture), ImVec2(ox + kLeft * k, oy + kTop * k),
                    ImVec2(ox + (kLeft + kWidth) * k, oy + (kTop + height) * k), ImVec2(p.u0, p.v0), ImVec2(p.u1, p.v1));
+    if (const std::string& by = portraits::MapCredit(key); !by.empty()) {  // a fan-made map: who made it, in the corner
+        const float size = 14.0f * k, pad = 4.0f * k;
+        const ImVec2 wide = ImGui::GetFont()->CalcTextSizeA(size, FLT_MAX, 0.0f, by.c_str());
+        const ImVec2 to(ox + (kLeft + kWidth) * k, oy + (kTop + height) * k), from(to.x - wide.x - 2.0f * pad, to.y - wide.y - pad);
+        list->AddRectFilled(from, to, IM_COL32(20, 13, 8, 215));
+        list->AddText(ImGui::GetFont(), size, ImVec2(from.x + pad, from.y + pad * 0.5f), IM_COL32(236, 218, 190, 255), by.c_str());
+    }
     list->AddRect(ImVec2(ox + kLeft * k, oy + kTop * k), ImVec2(ox + (kLeft + kWidth) * k, oy + (kTop + height) * k),
                   IM_COL32(201, 167, 94, 220), 0.0f, 0, 2.0f * k);
 }

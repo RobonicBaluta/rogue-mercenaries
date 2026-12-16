@@ -142,7 +142,7 @@ TEST_CASE("the shipped New Enemies config: plagas, variants, champions, bands, e
         }
     }
     CHECK(mods == std::set<std::string>{"nemesis", "regenerator", "verdugo", "garrador", "lisa", "birkin", "salvador",
-                                        "requiem_licker", "shrieker"});
+                                        "ustanak", "requiem_licker", "shrieker"});
     // The new ones' notes, threat and health.
     for (const char* key : {"uEm27", "uEm24", "plaga:1", "plaga:2", "plaga:4", "plaga:8"}) CHECK(eco.enemy_notes.count(key) == 1);
     CHECK(eco.enemy_threat.table.classes.at("uEm27") == 4);

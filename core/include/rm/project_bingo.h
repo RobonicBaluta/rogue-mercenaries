@@ -1,6 +1,6 @@
 // Project Bingo (desk project-bingo-re4-enemies, the user's answers of 2026-12-15): the RE4 enemies of Cixon64's mod in a run.
 // Los Iluminados (a fork's arena of Zealots and their Leader), the Bella Sisters breaking in together, and El Gigante as a hard
-// boss. Planned with the run, last, so nothing else of a run moves when the mod is there; and nothing at all without it.
+// boss (arena 8, on the Savanna, since 2026-12-16). Planned with the run, last, so nothing else of a run moves when the mod is there; and nothing at all without it.
 #pragma once
 
 #include <cstdint>

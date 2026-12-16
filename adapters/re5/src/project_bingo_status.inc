@@ -48,7 +48,8 @@ pluginmods::Status BingoStatus() {
     if (s.value != last.value) {
         std::string help = s.help;
         std::replace(help.begin(), help.end(), '\n', ' ');
-        if (s.show) RM_LOGI("project bingo: %s (%s)", s.value.c_str(), help.c_str());
+        if (s.show) RM_LOGI("project bingo: %s (%s)%s", s.value.c_str(), help.c_str(),
+                            state.observer ? "; its exception observer does not hear this mod's own reads" : "");
     }
     return last = s;
 }

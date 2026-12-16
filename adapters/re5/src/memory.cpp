@@ -6,6 +6,7 @@
 #include <cstring>
 #include <vector>
 
+#include "bad_pages.h"
 #include "crash.h"
 #include "stack_guard.h"
 
@@ -13,8 +14,10 @@ namespace rmre5 {
 
 namespace {
 
-// A read that came upon another thread's stack guard puts it back (stack_guard.h).
+// A read that came upon another thread's stack guard puts it back (stack_guard.h); a page with nothing there is asked about
+// before it is touched again (bad_pages.h).
 int CopyFailed(const EXCEPTION_POINTERS* info) {
+    badpages::Note(info->ExceptionRecord);
     stackguard::AfterFault(info->ExceptionRecord);
     return EXCEPTION_EXECUTE_HANDLER;
 }
@@ -31,6 +34,7 @@ bool GuardedCopy(void* dst, const void* src, std::size_t size) {
 }  // namespace
 
 bool SafeCopy(void* dst, std::uintptr_t src, std::size_t size) {
+    if (badpages::Refuses(src, size, false)) return false;
     SetGuardedAccess(true);
     const bool ok = GuardedCopy(dst, reinterpret_cast<const void*>(src), size);
     SetGuardedAccess(false);
@@ -38,6 +42,7 @@ bool SafeCopy(void* dst, std::uintptr_t src, std::size_t size) {
 }
 
 bool SafeWrite(std::uintptr_t dst, const void* src, std::size_t size) {
+    if (badpages::Refuses(dst, size, true)) return false;
     SetGuardedAccess(true);
     const bool ok = GuardedCopy(reinterpret_cast<void*>(dst), src, size);
     SetGuardedAccess(false);

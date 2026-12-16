@@ -6,6 +6,7 @@
 #include <utility>
 #include <vector>
 
+#include "floor_pickups.h"
 #include "glass_stand.h"
 
 // World objects (ROADMAP.md, milestone M4): the stage's map objects (uOm..., children of
@@ -53,6 +54,10 @@ void SetDropRules(const DropRules& rules);
 void SetDropBlock(bool ammo, bool healing);
 /// The drops left out since the block went on (0 while it is off).
 int BlockedDrops();
+/// What the stages loaded from now on may leave of their maker's own pickups, on the floor and in the crates
+/// (floor_pickups.h): a run's maps hold no guns, a fan-made one so many grenades and herbs. The game's own drops, a player's
+/// discard and the mod's own items are not asked.
+void SetFloorRule(const floorpickups::Rule& rule);
 /// Mercenaries' Bonus Time (rm/missions.h BonusTimeConfig): ground pickups of item `id` (-1: none watched) are kept, each
 /// the player unit that took it, for TakeBonusPickups (the pickup hook above).
 void WatchBonusItem(int id);

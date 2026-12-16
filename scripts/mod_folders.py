@@ -116,7 +116,7 @@ def main():
                  'It adds, in offline runs that are no daily run:',
                  '  - Los Iluminados: an arena of Zealots and their Leaders, paying half as much again.',
                  '  - the Bella Sisters, who break into an arena together.',
-                 '  - El Gigante, one of the bosses of arena 4 once Uroboros is beaten.', '',
+                 '  - El Gigante, one of the bosses of arena 8, out on the Savanna.', '',
                  para('The Zealots need the 4GB Patch on re5dx9.exe (a free tool, ntcore.com): their files do not fit in the '
                       'memory the game may use without it. The Sisters and El Gigante come without it when there is room.')]
         write(os.path.join(out, 'Enemies', m['drop_folder'], NOTE), lines)

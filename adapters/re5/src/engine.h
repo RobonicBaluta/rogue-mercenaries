@@ -24,6 +24,7 @@ struct Verified {
     bool playerAddHp = false;   // healing items (M8: a build's heals)
     bool pickupItem = false;    // ground item pickups (M8: a build's drops)
     bool itemDrops = false;     // the ground items the game makes (the Quartermaster's Bet leaves some out)
+    bool itemSets = false;      // ... told apart: those the stage's maker set (floor_pickups.h)
     bool itemMake = false;      // a ground item made at a place (Bonus Time's hourglass on a map without any)
     bool collision = false;     // segment casts against the world (M8: Wesker's moves)
     bool matchQuit = false;     // the match's quit state (a run's quit writes no save)
@@ -115,6 +116,7 @@ struct Verified {
     bool hitCheckProbe = false; // developer: the enemy hit check, logged (dev "hitprobe")
     bool enemyDeathMark = false; // the game's own death mark, for a dog killed outside a hit (MarkDead)
     bool bossGunfire = false;   // Uroboros Wesker as a run's boss takes gunfire anywhere (his own check: only his open core)
+    bool em45MayHurt = false;   // the Ndesu's answer to a hit is the known code (Project Bingo's Giant: bingo_units.cpp)
     bool bossNoRefill = false;  // Uroboros Mkono as a run's boss keeps its damage (its update refills its health)
     bool bossBrain = false;     // the Uroboros' own brain can be released from the story's waiting mode
     bool em0bLetGo = false;     // a Bui Kichwa dying mid-leap lets go only of a player it holds (hooks_combat.cpp)

@@ -10,6 +10,12 @@ DWORD g_small = 0;       // what a 4-character buffer gets
 DWORD g_own = 0;         // its own module's path length: never answered for
 int g_box = -1;
 int g_profile = 0;
+volatile LONG g_faults = 0;  // what its observer was told of
+
+LONG CALLBACK Observer(EXCEPTION_POINTERS*) {
+    InterlockedIncrement(&g_faults);
+    return EXCEPTION_CONTINUE_SEARCH;
+}
 
 DWORD WINAPI Work(LPVOID self) {
     GetModuleFileNameW(nullptr, g_path, MAX_PATH);
@@ -18,6 +24,7 @@ DWORD WINAPI Work(LPVOID self) {
     wchar_t own[MAX_PATH] = {};
     g_own = GetModuleFileNameW(static_cast<HMODULE>(self), own, MAX_PATH);
     (void)GetAsyncKeyState(VK_CONTROL);
+    AddVectoredExceptionHandler(1, &Observer);
     g_box = MessageBoxW(nullptr, L"Missing file:\nzealot.arc", L"RE4 Enemies", MB_OK);
     return 0;
 }
@@ -31,6 +38,14 @@ __declspec(dllexport) const wchar_t* StandinPath() { return g_path; }
 __declspec(dllexport) DWORD StandinSmall() { return g_small; }
 __declspec(dllexport) DWORD StandinOwn() { return g_own; }
 __declspec(dllexport) int StandinBox() { return g_box; }
+__declspec(dllexport) int StandinFaults() { return static_cast<int>(g_faults); }
+/// A fault of its own, caught.
+__declspec(dllexport) void StandinFault() {
+    __try {
+        *reinterpret_cast<volatile int*>(0x3F800018) = 1;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+}
 __declspec(dllexport) int Re4SetSpawnProfile(int profile) {
     const int before = g_profile;
     g_profile = profile;

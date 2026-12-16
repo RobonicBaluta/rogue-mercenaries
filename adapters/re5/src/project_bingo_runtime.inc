@@ -1,5 +1,5 @@
 // Project Bingo's enemies in an arena (desk project-bingo-re4-enemies, the user's answers of 2026-12-15): Los Iluminados' Leader
-// and the Zealots he protects, the Bella Sisters' rage, El Gigante's three Cuts, their lines, banners and credits. Part of
+// and the Zealots he protects, the Bella Sisters' rage, El Gigante's fight, their lines, banners and credits. Part of
 // mod.cpp, after DriveTraits. Offline runs only. The rules and numbers: economy.json project_bingo; the units: bingo_units.h.
 
 struct BingoUnits {
@@ -119,8 +119,11 @@ void RegisterBingo(std::uintptr_t unit, const rm::SpawnRequest& r, double now, i
         g_bingo.giant = unit;
         bingounits::GiantRules rules;
         rules.maxHp = health;
-        rules.share = cfg.giant.cut_share;
-        rules.cuts = cfg.giant.cuts;
+        rules.shot = cfg.giant.shot_share;
+        rules.cut = cfg.giant.cut_share;
+        rules.kneel = cfg.giant.kneel_mult;
+        rules.retry = cfg.giant.retry_mult;
+        rules.parasite = cfg.giant.parasite_hp;
         bingounits::GiantBegin(unit, rules);
         g->toasts.Push(cfg.giant.line);
         g->notice = Upper(Plain(cfg.giant.name)) + " - MOD BY " + Upper(Plain(cfg.author));
@@ -163,6 +166,11 @@ std::vector<std::uintptr_t> BingoLeaders() {
 }
 
 void DriveBingo(double now) {
+    // His arena is over (a win, a fall, a quit, another match): no unit made later at his address is taken for him.
+    if (g_bingo.giant != 0 && (g_bingo.generation != g->matchGeneration || !g->match.inMatch || OnlineArenaOwnsMatch() || !g->run->HasActiveRun())) {
+        g_bingo.giant = 0;
+        bingounits::GiantEnd();
+    }
     if (g_bingo.generation != g->matchGeneration) return;
     if (!g->match.inMatch || OnlineArenaOwnsMatch() || !g->run->HasActiveRun() || g->run->phase() != rm::Phase::ArenaActive || GamePaused()) return;
     for (auto it = g_bingo.zealots.begin(); it != g_bingo.zealots.end();) it = BingoAlive(it->first) ? std::next(it) : g_bingo.zealots.erase(it);
@@ -181,13 +189,6 @@ void DriveBingo(double now) {
             g_bingo.furious = true;  // both fell at once
         }
     }
-    if (g_bingo.giant != 0) {
-        const bingounits::GiantNow giant = bingounits::GiantTick(g_bingo.giant);
-        if (giant.cutDone) {
-            const auto& cfg = g->content->economy().project_bingo.giant;
-            const int left = cfg.cuts - giant.cuts;
-            g->toasts.Push(left > 0 ? "Cut " + std::to_string(giant.cuts) + " of " + std::to_string(cfg.cuts) + "."
-                                    : "That was the last Cut: he lets nobody climb again. Shoot his open back.");
-        }
-    }
+    // What he needs next stands on his bar (the user's "marks on his bar only"), not in a line of text.
+    if (g_bingo.giant != 0) (void)bingounits::GiantTick(g_bingo.giant);
 }
