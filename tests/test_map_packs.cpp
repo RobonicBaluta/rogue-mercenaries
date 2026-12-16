@@ -217,7 +217,8 @@ TEST_CASE("map pack 2: the estate's hall alone, and the whole of the sewers", "[
 }
 
 TEST_CASE("the anchor monster's grab: presses in time free the player for about half their health", "[map_packs][anchor_grab]") {
-    const auto& cfg = Shipped()->economy().anchor_grab;
+    const auto content = Shipped();  // kept: the reference below is into it
+    const auto& cfg = content->economy().anchor_grab;
     CHECK(cfg.enabled);
     CHECK(cfg.hurt == Catch::Approx(0.5));
     CHECK(cfg.presses >= 8);

@@ -167,7 +167,8 @@ TEST_CASE("a normal arena: Bonus Time starts a card; done, a share of the par, t
     CHECK(done.bonus_points > 0);
     CHECK(std::llabs(done.bonus_points - std::llround(static_cast<double>(done.score_par) * 0.1)) <= 1);  // a tenth of the par
     CHECK(done.score > plain.score);
-    const EconomyConfig& eco = test::Load(Sources(MeleeList()))->economy();
+    const auto shipped = test::Load(Sources(MeleeList()));  // kept: the reference below is into it
+    const EconomyConfig& eco = shipped->economy();
     CHECK(doneAtDone - plainAtDone == 2 * eco.chests.supplies_base);  // arena 1: twice a chest's, the moment it is done
     CHECK(doneNaira == plainNaira);                                    // and not again at the clear
     CHECK(done.supplies_awarded - plain.supplies_awarded == 2 * eco.chests.supplies_base);  // the stage's Naira counts it
