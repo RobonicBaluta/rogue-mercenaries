@@ -9,7 +9,8 @@ is the box a player may not leave (three seconds to turn round, then they are pu
 lie inside. They come from the stage's AI waypoints in the box (scripts/special_points.py's reader), spread out; the points a
 big enemy can walk to the players from become its special_points, as everywhere. A waypoint on a ladder (its walk mesh stands
 upright there: rNavigationMesh) is left out: an enemy or a chest put on one falls, through the floor at worst (seen in game,
-2026-12-15: every fall of the four yards was on one, but a walkway the game only half has: "skip"). The roster and the archives it needs are
+2026-12-15: every fall of the four yards was on one, but a walkway the game only half has: "skip"), and so is one in a
+container the story alone opens (special_points.py SEALED). The roster and the archives it needs are
 copied from a map made by campaign_maps.py ("like"), with single classes of other maps on top ("also").
 A yard made again keeps what the map editor set by hand only if its points are not asked for again: fold the edits after.
 """
@@ -238,9 +239,10 @@ def make(key, doc):
     beside = [p for p in floor if PARTNER[0] <= flat(p, start) <= PARTNER[1] and abs(p[1] - start[1]) < 30]
     start2 = min(beside, key=lambda p: abs(flat(p, start) - 200)) if beside else start
     every = floor if y.get('mesh') else [ways[i] for i in inside]
-    points = spread(every, y['points'], [start])
+    # Sampled first, then the shut containers' taken out: the points that stay are the ones seen in game.
+    points = [p for p in spread(every, y['points'], [start]) if not sp.sealed(y['loads'], p)]
     level = {tuple(ways[i]) for i in inside if not y.get('mesh') or steep[i] <= LEVEL}
-    chests = spread([p for p in floor if flat(p, start) >= CHEST_FROM_START and tuple(p) in level], CHESTS, [start])
+    chests = spread([p for p in floor if flat(p, start) >= CHEST_FROM_START and tuple(p) in level and not sp.sealed(y['loads'], p)], CHESTS, [start])
     like = next(m for m in doc['maps'] if m['stage'] == y['like'])
     roster = [json.loads(json.dumps(r)) for r in like['roster']]
     preload = [a for a in like['preload']]

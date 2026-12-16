@@ -133,6 +133,34 @@ TEST_CASE("map pack 1: each yard is a map of its own on the stage it loads, ever
     }
 }
 
+// Discord 1582702999254474824 (2026-12-16, 0.3.9c): "Majini that spawn inside a closed container". Stage 702 has two whose doors
+// only the story opens (OM092C U010, OM0925 U009): the Burning Yard's last three stood in one, 27 m from the player.
+TEST_CASE("no map of stage 702 puts anyone or anything in its two shut containers", "[map_packs]") {
+    const auto content = Shipped();
+    const auto shut = [](const std::array<double, 3>& p) {
+        const bool first = p[0] > 14966 && p[0] < 15152 && p[1] > -640 && p[1] < -400 && p[2] > -15582 && p[2] < -15036;
+        const bool second = p[0] > 15896 && p[0] < 16481 && p[1] > -680 && p[1] < -440 && p[2] > -13841 && p[2] < -13642;
+        return first || second;
+    };
+    CHECK(shut({15028.5, -566.7, -15523.2}));  // where the log has all three spawn
+    CHECK(shut({15937.0, -611.0, -13766.0}));  // where the rescues found one, behind the other door
+    int maps = 0;
+    for (const MapDef& m : content->maps()) {
+        if (m.LoadedStage() != 702) continue;
+        ++maps;
+        INFO(m.id);
+        for (const auto* list : {&m.points, &m.small_only_points, &m.special_points, &m.chests}) {
+            for (const auto& p : *list) {
+                INFO(p[0] << " " << p[1] << " " << p[2]);
+                CHECK_FALSE(shut(p));
+            }
+        }
+        if (m.start) CHECK_FALSE(shut(*m.start));
+        if (m.start2) CHECK_FALSE(shut(*m.start2));
+    }
+    CHECK(maps == 3);  // Desperate Escape, the Loading Yard, the Burning Yard
+}
+
 TEST_CASE("map pack 2: the estate's hall alone, and the whole of the sewers", "[map_packs]") {
     const auto content = Shipped();
     const json pictures = json::parse(test::ReadText(test::ConfigDir() / "map_pictures.json"));

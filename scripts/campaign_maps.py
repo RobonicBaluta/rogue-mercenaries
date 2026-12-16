@@ -28,6 +28,7 @@ import sys
 import zlib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from special_points import sealed  # noqa: E402
 from xfs_setinfo import parse_bytes  # noqa: E402
 
 ARCHIVES = 'G:/SteamLibrary/steamapps/common/Resident Evil 5/nativePC_MT/Image/Archive'
@@ -395,6 +396,7 @@ for stage in args.stages:
         points = [p for p in points if p[1] <= ABOVE[stage]]
     for x0, z0, x1, z1 in LEFT_OUT.get(stage, []):
         points = [p for p in points if not (x0 <= p[0] <= x1 and z0 <= p[2] <= z1)]
+    points = [p for p in points if not sealed(stage, p)]
     chest_points = points
     if stage in STARTS:
         sx, sy, sz = STARTS[stage]

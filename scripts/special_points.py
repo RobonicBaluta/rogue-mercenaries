@@ -44,6 +44,12 @@ SLOPE = 0.6         # and a slope (about 31 degrees)
 NEAR = 250.0        # a map point this close to a waypoint stands on its walkway
 MERC_WALKWAYS = {0: 114, 1: 107, 2: 202, 3: 302}  # a Mercenaries map's stage -> the campaign area sharing its coordinates
 CHEST_FROM_START = 800.0
+# Story containers with a walk mesh inside and doors only the story opens (its conte_open script), which a run never does: a
+# Majini spawned in one stays in it, two dozen metres from the player, and the arena waits for the stuck ones' rescue (Discord
+# 1582702999254474824, 0.3.9c: the Burning Yard's last three behind OM092C U010; behind OM0925 U009 at 15937 -611 -13766 in
+# two testers' logs). No spawn point or chest goes in: by stage, boxes x0, y0, z0, x1, y1, z1. (The Ship Deck's containers
+# with the same doors, s500, do let their Majini out: 57 spawns in the kept logs, none stuck.)
+SEALED = {702: [(14940, -640, -15610, 15180, -400, -15040), (15900, -680, -13870, 16510, -440, -13615)]}
 CHEST_APART = 1500.0
 
 
@@ -104,6 +110,11 @@ def areas(points):
                     stack.append(j)
         count += 1
     return area
+
+
+def sealed(stage, p):
+    """Whether `p` is inside one of the stage's shut containers (SEALED)."""
+    return any(b[0] <= p[0] <= b[3] and b[1] <= p[1] <= b[4] and b[2] <= p[2] <= b[5] for b in SEALED.get(stage, []))
 
 
 def nearest(points, p):
