@@ -1746,6 +1746,16 @@ int CurrentMapKey() {
 }
 const rm::MapDef* CurrentMap() { return g->content->FindMapByStage(CurrentMapKey()); }
 
+// Who is fought in this boss arena, for what the screen calls them; nullptr: no boss arena. The map's own boss, but for an arena
+// whose boss could not come and whose champion fights instead (RunController::BossToChampion): the champion. El Gigante without
+// room in memory left a Giant Majini with his name over him (Discord "El Gigante is not Big Enough" 1582728186758963300).
+const rm::MapBoss* ArenaBossNow() {
+    const rm::MapDef* map = CurrentMap();
+    if (map == nullptr || !map->boss) return nullptr;
+    const rm::Director* d = g->run->phase() == rm::Phase::ArenaActive && g->run->BossFellBack() ? g->run->director() : nullptr;
+    return d != nullptr && d->map().boss ? &*d->map().boss : &*map->boss;
+}
+
 // The map of the match a run starts in: CurrentMapKey's, unless the player chose the stage in the game's own menus (direct_start
 // off, or a run begun from the panel in a plain match): the one armed last is another run's then.
 std::uintptr_t GameWorkPtr();
@@ -15108,7 +15118,7 @@ void ArenaBegan(double now) {
     const rm::MapDef* map = CurrentMap();
     MoveToMapStart("arena start");
     std::string line = map != nullptr ? Upper(Plain(map->name)) : std::string();
-    if (map != nullptr && map->boss) line += "   BOSS " + Upper(Plain(map->boss->name));
+    if (const rm::MapBoss* boss = ArenaBossNow()) line += (g->run->BossFellBack() ? "   CHAMPION " : "   BOSS ") + Upper(Plain(boss->name));
     else if (!s.route_name.empty()) line += (line.empty() ? "" : "   ") + Upper(Plain(s.route_name));
     // The run-planned guests the director fields here (M3.3): named after the arena.
     std::vector<std::string> guests;
@@ -33016,13 +33026,12 @@ void UpdateMatchStatus() {
                 }
             }
             // A boss arena (M6): the digits are the boss's health in percent, the label its name.
-            const rm::MapDef* map = CurrentMap();
-            if (map != nullptr && map->boss) {
+            if (const rm::MapBoss* boss = ArenaBossNow()) {
                 const auto hp = g->boss.unit ? engine::ReadHp(g->boss.unit) : std::nullopt;
                 const int percent = hp && hp->max > 0 ? std::clamp((hp->hp * 100 + hp->max - 1) / hp->max, 0, 99)
                                                       : (g->boss.dead ? 0 : 99);
                 counter = digits ? percent : -1;
-                hud.center = (digits ? std::string() : std::to_string(percent) + " PERCENT ") + Upper(Plain(map->boss->name));
+                hud.center = (digits ? std::string() : std::to_string(percent) + " PERCENT ") + Upper(Plain(boss->name));
             }
             // The info panel shows the supplies and keys itself (the user, 2026-11-22: "make supplies and keys
             // appear inside the hud"); the top line keeps them where it does not show (co-op, turned off).

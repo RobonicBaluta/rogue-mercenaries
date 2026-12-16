@@ -34,6 +34,11 @@ scales all ten by 1.5 (`0x00F5F090`), and makes:
 | Global | (0/2 + 3 + 20) x 1.5 = 34.5 MB | `0x011AD87C` |
 | Havok(SYS) | 5 x 1.5 = 7.5 MB | `0x0120C74C` |
 
+`0x011AF2C0` is never null: until `0x0077E06B` (the set-up) writes the heap there it holds `0x011AF930`, the game's default
+allocator (a static object, vtable `0x010BADA8`), and the shutdown `0x0077E1ED` puts that address back. No other code writes
+it, and the pointers beside it that nothing writes (`0x0113C458`..`0x0113C464`, `0x0113C474`, `0x011AF2C8`, `0x011AF3B0`)
+still hold `0x011AF930` in a running game's dump, so it is the data section's own value (found 2026-12-16).
+
 `0x006DA960` commits the whole size at once (`VirtualAlloc(0, size, MEM_COMMIT, PAGE_READWRITE)`) and never grows it. Only
 `0x0077DE90` reads `0x010E3F18` or sMain `+0x10404` (a scan of the code for the displacement).
 
@@ -115,3 +120,19 @@ the game's own threads did not. Since then the watch's looks and every decision 
 lock is always released; after 3 s of faults in a row by KUSER_SHARED_DATA's interrupt time (`QuietClockMs`, no call) the
 watch parks rather than return through the held pages. The start line then says `memory: the start-up check met N fault(s)
 and went on; the first ... 0xC0000005 executing ...`.
+
+## Why it really never took: the default allocator (2026-12-16)
+
+Discord #bug-reports "El Gigante is not Big Enough" (1582728186758963300, MrPatriot, 0.3.9c, Windows with the 4GB Patch):
+`bingo: giant needs ... 19 MB in the resource heap ...; the heap 210 MB with 185 at its fullest ...: no room`. His every
+start, and every start of the test PC since it has the patch (2026-12-15), still said `the game made its heaps before the mod
+could change them ...; decided by the start-up watch`, after 270,000 to 2,400,000 looks. The watch was in time; its question
+was wrong: "made" was "the pointer at `0x011AF2C0` is not null", and from the unpack on it holds the default allocator
+`0x011AF930` (The heaps, above). So the first look that saw the code and the settings ended TooLate. That also explains the
+hooks' 59 sessions: the section above looked for the reason in the packer.
+
+Since then a heap is made when the pointer is neither null nor `0x011AF930` and the object there has the heaps' class (vtable
+`0x010BADD0`; `IsMadeHeap`), everywhere the heap is read. The
+allocator has no size limit near 360 MB: sizes are 32-bit counts of 16 bytes (`+0x10`, `+0x14`), bytes in use 32-bit (`+4`),
+every block of 1 MB or more in the last bucket. The log says what the game made: `memory: the game made its resource heap:
+360.0 MB`.

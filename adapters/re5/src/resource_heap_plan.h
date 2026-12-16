@@ -75,13 +75,26 @@ inline bool WatchGoesOn(std::uint32_t faultsInARow, std::uint32_t msSinceWholeLo
     return faultsInARow < kWatchFaultStreak && msSinceWholeLook < kWatchFaultMs;
 }
 
+// What the Resource heap's pointer (0x011AF2C0) holds from the unpack until the set-up makes the heap, and again after the
+// game's shutdown took it away (0x0077E1ED): the game's default allocator, a static object. Not null: only the set-up and the
+// shutdown ever write the pointer, and the pointers beside it that nothing writes hold this address too.
+inline constexpr std::uint32_t kDefaultAllocator = 0x011AF930;
+inline constexpr std::uint32_t kHeapVtable = 0x010BADD0;  // the class of the heaps the set-up makes (0x006DA960)
+
+/// Whether the Resource heap's pointer, as read, is the heap the set-up made: `vtable` is the first word of the object there (0:
+/// not readable, so a pointer half written by the packer is none). A plain "not null" took the default allocator for a made
+/// heap: every session with more than 2 GB, the watch's included, ended TooLate the moment the game was unpacked and the heap
+/// stayed 210 MB, so El Gigante had no room (Discord "El Gigante is not Big Enough" 1582728186758963300).
+inline bool IsMadeHeap(std::uint32_t pointer, std::uint32_t vtable) {
+    return pointer != 0 && pointer != kDefaultAllocator && vtable == kHeapVtable;
+}
+
 /// `codeThere`: the set-up's first bytes (0x0077DE90) are the game's. `settings`: the ten sizes as read, null when they
-/// could not be read. `heapMade`: the Resource heap's pointer is set. `importsResolved`: ImportResolved for either slot (the
-/// packer done: nothing of it runs any more that could check or copy the data again). `final`: the game is surely unpacked
-/// (the mod's start); earlier looks (the watch, the hooks) wait on what may still be packed or still in the packer's hands.
-/// The tester's sessions (2026-12-14): the hooks' looks never saw the game unpacked and the start's always saw the heap made
-/// (TooLate); the watch looks in between. The 2 GB answer waits for the same moment, so its log line shows the watch's
-/// timing on a game that is never written.
+/// could not be read. `heapMade`: the Resource heap's pointer is the set-up's heap (IsMadeHeap). `importsResolved`:
+/// ImportResolved for either slot (the packer done: nothing of it runs any more that could check or copy the data again).
+/// `final`: the game is surely unpacked (the mod's start); earlier looks (the watch, the hooks) wait on what may still be packed or still in the packer's hands.
+/// The watch looks from the packer's work to the heaps. The 2 GB answer waits for the same moment, so its log line shows the
+/// watch's timing on a game that is never written.
 inline Step StepFor(bool codeThere, const std::uint32_t (*settings)[10], bool heapMade, bool importsResolved,
                     std::uint64_t topAddress, bool final) {
     if (!codeThere || settings == nullptr) return final ? Step::NoSetup : Step::Wait;

@@ -11,7 +11,7 @@ namespace rmre5::resourceheap {
 /// DllMain, the running copy, before anything else: the game's code is still packed, so the heap setting is changed by a
 /// start-up watch (a thread that looks, yielding, from the moment the loader lets it run until the game's code and
 /// settings are unpacked, before WinMain makes the heaps) or at the game's first start-up calls (GetSystemTimeAsFileTime,
-/// GetCommandLineA: they never came in time in a tester's 59 sessions), or at once when another loader started the mod
+/// GetCommandLineA), or at once when another loader started the mod
 /// after the unpack. Nothing is logged here (the log is not open yet).
 void PrepareEarly();
 

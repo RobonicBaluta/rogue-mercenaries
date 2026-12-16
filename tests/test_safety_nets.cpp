@@ -576,6 +576,29 @@ TEST_CASE("The start-up watch raises the resource heap once the packer is done a
     CHECK(StepFor(true, nullptr, false, true, kLarge, true) == Step::NoSetup);
 }
 
+TEST_CASE("The resource heap's pointer holds the game's default allocator until the heap is made: that is no heap", "[safety-nets]") {
+    // Discord "El Gigante is not Big Enough" (1582728186758963300, MrPatriot's 0.3.9c with the 4GB Patch): "the game made its
+    // heaps before the mod could change them" in every session, the heap 210 MB, no room for him. The pointer at 0x011AF2C0
+    // is 0x011AF930 from the unpack on (the game's shutdown, 0x0077E1ED, puts it back), never null.
+    using resourceheap::IsMadeHeap;
+    using resourceheap::Step;
+    using resourceheap::StepFor;
+    constexpr std::uint64_t kLarge = 0xFFFEFFFFull;
+    constexpr std::uint32_t kDefault = 0x011AF930u, kDefaultClass = 0x010BADA8u;
+    constexpr std::uint32_t kHeap = 0x09A20010u, kHeapClass = 0x010BADD0u;  // a running game's (the dump's 0x011AF2C0)
+    CHECK_FALSE(IsMadeHeap(0, 0));
+    CHECK_FALSE(IsMadeHeap(kDefault, kDefaultClass));
+    CHECK_FALSE(IsMadeHeap(kDefault, 0));  // before its constructor ran
+    CHECK_FALSE(IsMadeHeap(0x0000F930u, 0));  // half written by the packer: nothing readable there
+    CHECK(IsMadeHeap(kHeap, kHeapClass));
+    std::uint32_t game[10];
+    std::copy(std::begin(resourceheap::kGameSettings), std::end(resourceheap::kGameSettings), game);
+    // The watch's looks at the unpacked game: the packer's imports still to come, then filled: the write, in time.
+    CHECK(StepFor(true, &game, IsMadeHeap(kDefault, kDefaultClass), false, kLarge, false) == Step::Wait);
+    CHECK(StepFor(true, &game, IsMadeHeap(kDefault, kDefaultClass), true, kLarge, false) == Step::Grow);
+    CHECK(StepFor(true, &game, IsMadeHeap(kHeap, kHeapClass), true, kLarge, false) == Step::TooLate);
+}
+
 TEST_CASE("The game's import slot is filled when it holds GetProcAddress's address or one inside another module", "[safety-nets]") {
     using resourceheap::ImportResolved;
     constexpr std::uint32_t kKernel = 0x76C04EF0;  // GetSystemTimeAsFileTime in a dump of the game (0x00F4A1EC)

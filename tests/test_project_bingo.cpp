@@ -588,6 +588,10 @@ TEST_CASE("Project Bingo: El Gigante's files missing at the last moment, the map
     REQUIRE(spawns.size() == 1);
     CHECK(spawns[0].unit_class == "uEm24");  // the Village's Giant Majini
     CHECK(spawns[0].form.empty());
+    // What the screen calls him (mod.cpp ArenaBossNow): himself, not El Gigante.
+    REQUIRE(rc.BossFellBack());
+    REQUIRE(rc.director()->map().boss);
+    CHECK(rc.director()->map().boss->name == "Giant Majini");
     rc.DirectorSpawned(spawns[0].ticket, "boss");
     KillEvent kill;
     kill.now = 60.0;

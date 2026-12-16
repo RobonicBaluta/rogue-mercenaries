@@ -25,7 +25,8 @@ namespace {
 constexpr std::uintptr_t kSettings = 0x010E3F10;         // the ten heap sizes in MB (.data, packed on disk)
 constexpr std::uintptr_t kResourceSetting = 0x010E3F18;  // the Resource heap's (140)
 constexpr std::uintptr_t kFnHeapSetup = 0x0077DE90;      // sMain's heap set-up: reads the ten, makes the heaps
-constexpr std::uintptr_t kResourceHeap = 0x011AF2C0;     // the Resource heap, null until the set-up made it
+constexpr std::uintptr_t kResourceHeap = 0x011AF2C0;     // the Resource heap; until the set-up made it, the game's default
+                                                         // allocator (resource_heap_plan.h IsMadeHeap)
 constexpr std::uintptr_t kImportTime = 0x00F4A1EC;       // the game's import slot for GetSystemTimeAsFileTime
 constexpr std::uintptr_t kImportCommand = 0x00F4A234;    // and for GetCommandLineA
 constexpr std::uintptr_t kThreadedFlag = 0x01249C2F;     // a heap with flag 4 locks while this byte is set
@@ -60,9 +61,10 @@ enum State : int {
     kNoSetup,       // the set-up's code was not found once the game is surely unpacked (another mod's change there?)
 };
 
-// Who decided (the start log says it): a tester's 59 sessions on 0.3.8-0.3.8c, Windows with the 4GB Patch and Proton alike,
-// all ended "made its heaps before the mod could change them" with both start-up hooks in: the hooks alone never decided
-// in time (Discord "wesker midnight" 1582013993936232630, 2026-12-14).
+// Who decided (the start log says it). Every session up to 0.3.9c with more than 2 GB ended "made its heaps before the mod
+// could change them", the hooks' and the watch's alike: the heap's pointer is never null (IsMadeHeap), so the first look at
+// the unpacked game took the default allocator in it for a made heap (Discord "wesker midnight" 1582013993936232630 and
+// "El Gigante is not Big Enough" 1582728186758963300).
 enum By : int {
     kByNone = 0,
     kByDllMain,  // another loader started the mod after the unpack
@@ -146,7 +148,14 @@ bool CodeMatches(std::uintptr_t va, const unsigned char* bytes, std::size_t size
 
 bool SetupCodeThere() { return CodeMatches(kFnHeapSetup, kSetupBytes, sizeof(kSetupBytes)); }
 
-bool HeapMade() { return ReadOr<std::uint32_t>(kResourceHeap, 0) != 0; }
+// The heap the set-up made; 0 before it did (and after the game's shutdown).
+std::uint32_t MadeHeap() {
+    const auto pointer = ReadOr<std::uint32_t>(kResourceHeap, 0);
+    if (pointer == 0 || pointer == kDefaultAllocator) return 0;  // the watch's usual answer, without a second read
+    return IsMadeHeap(pointer, ReadOr<std::uint32_t>(pointer, 0)) ? pointer : 0;
+}
+
+bool HeapMade() { return MadeHeap() != 0; }
 
 // An address inside a loaded module other than the exe (VirtualQuery: no loader lock, safe to call in a loop).
 bool InOtherModule(std::uint32_t address) {
@@ -283,9 +292,8 @@ LPSTR WINAPI CommandDetour() {
 
 // The start-up watch: from DllMain until the decision (the game's code and settings unpacked and its imports filled, the
 // packer's last step: before WinMain makes the heaps, in time; or the heaps made: too late), yielding between looks. The
-// hooks alone never decided in time (By), and the mod's start looks every 50 ms (engine::VerifySignatures), after the heaps
-// exist. Its thread starts once the loader has run every DllMain, so it looks while the packer unpacks. Once written, it
-// keeps looking until the heap is made and writes again if the setting is found back at the game's (the packer copying
+// mod's start looks every 50 ms (engine::VerifySignatures), maybe after the heaps exist. Its thread starts once the loader has
+// run every DllMain, so it looks while the packer unpacks. Once written, it keeps looking until the heap is made and writes again if the setting is found back at the game's (the packer copying
 // its data again: counted for the start line). Bounded: hard looks for 5 s (the unpack takes about half a second), then
 // every 20 ms until 60 s. A fault (a page another program holds for a moment: MrPatriot's DEP crash) is caught, counted for the
 // start line, waited out without a call and the looks go on (WatchGoesOn: up to 3 s of faults in a row); given up, the thread
@@ -429,10 +437,16 @@ bool Hook(const char* name, void* detour, void** original, void** target) {
 }
 
 DWORD WINAPI PeakWatch(LPVOID) {
+    bool told = false;
     for (;;) {
         Sleep(250);
-        const auto heap = ReadOr<std::uint32_t>(kResourceHeap, 0);
+        const std::uint32_t heap = MadeHeap();
         const auto used = heap ? ReadOr<std::uint32_t>(heap + kHeapUsed, 0) : 0;
+        if (heap != 0 && !told) {
+            // What the game really made: the start line may have been written before the heaps were.
+            told = true;
+            RM_LOGI("memory: the game made its resource heap: %.1f MB", Mb(ReadOr<std::uint32_t>(heap + kHeapSize, 0)));
+        }
         std::uint32_t peak = g_peak.load();
         while (used > peak && !g_peak.compare_exchange_weak(peak, used)) {
         }
@@ -533,7 +547,7 @@ void ReportStart() {
         case kGrown: {
             // Raised after the set-up had already read it (the watch or a hook a moment too late, or the packer wrote the
             // settings again): the heap says.
-            const auto heap = ReadOr<std::uint32_t>(kResourceHeap, 0);
+            const std::uint32_t heap = MadeHeap();
             const auto size = heap ? ReadOr<std::uint32_t>(heap + kHeapSize, 0) : 0;
             const auto want = static_cast<std::uint32_t>(mod * 1024.0 * 1024.0);
             const auto setting = ReadOr<std::uint32_t>(kResourceSetting, 0);
@@ -612,7 +626,7 @@ void ReportStart() {
 
 std::string UsageText(bool lock) {
     if (g_state.load() == kNotThisBuild || !LayoutKnown()) return {};
-    const auto heap = ReadOr<std::uint32_t>(kResourceHeap, 0);
+    const std::uint32_t heap = MadeHeap();
     if (!heap) return {};
     const Usage u = ReadUsage(heap, lock);
     return u.read ? resourceheap::UsageText(u.used, u.size, u.free) : std::string();
@@ -620,7 +634,7 @@ std::string UsageText(bool lock) {
 
 std::uint64_t LargestFree() {
     if (g_state.load() == kNotThisBuild || !LayoutKnown()) return 0;
-    const auto heap = ReadOr<std::uint32_t>(kResourceHeap, 0);
+    const std::uint32_t heap = MadeHeap();
     if (!heap) return 0;
     const Usage u = ReadUsage(heap, true);
     return u.read && u.free.complete ? u.free.largest : 0;
@@ -629,7 +643,7 @@ std::uint64_t LargestFree() {
 Numbers Read() {
     Numbers n;
     if (g_state.load() == kNotThisBuild || !LayoutKnown()) return n;
-    const auto heap = ReadOr<std::uint32_t>(kResourceHeap, 0);
+    const std::uint32_t heap = MadeHeap();
     if (!heap) return n;
     const Usage u = ReadUsage(heap, true);
     if (!u.read || !u.free.complete) return n;
