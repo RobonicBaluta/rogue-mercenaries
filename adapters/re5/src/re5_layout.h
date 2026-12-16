@@ -102,6 +102,11 @@ constexpr std::uintptr_t kFnAreaCameraSet = 0x0083D530;
 // The enemy hit check (research/re5-engine-map.md "Enemy hit collection"): thiscall (enemy, part
 // or 0), 1 when a pending hit goes on to OnHit. Developer probe only (dev "hitprobe").
 constexpr std::uintptr_t kFnEnemyHitCheck = 0x009E0700;
+// The game's own death mark (research/re5-engine-map.md "An enemy's death mark"): thiscall on the enemy's brain
+// (off::kEnemyBrain), no arguments. Sets bit 0x80 of the unit's off::kEnemyHitFlags, puts the brain and the unit in their
+// dying state (+0x14 = 2) and, for a networked unit this PC owns, tells the partner's PC (notice 4; its handler 0x0078CB38
+// calls this on its own copy). A killing hit calls it, then starts the death action (0x009636C0).
+constexpr std::uintptr_t kFnEnemyMarkDead = 0x00963660;
 // Uroboros Wesker's (uEm82, vtable 0x00F8D878) "may this hit hurt" (vtable +0x204, thiscall
 // (region, amount), ret 8, AL), asked by uEnemy::ApplyDamage (0x009DEA50) before any damage: a
 // region of 0x3C and up hurts while his core part (+0x1F50) is open (its type 2, its +0x1E24
@@ -1285,6 +1290,12 @@ constexpr std::size_t kHitRecordPending = 0x48;
 constexpr std::size_t kEnemyHitBlock = 0x1E24;
 constexpr std::size_t kEnemyHitFlags = 0x18DC;
 constexpr std::size_t kEnemyHitCooldowns = 0x1DFC;
+constexpr std::uint32_t kEnemyDeathMark = 0x80;  // in kEnemyHitFlags (addr::kFnEnemyMarkDead)
+constexpr std::size_t kEnemyBrain = 0x1B68;      // an enemy's brain (uEmIntelNN), and the brain's unit
+constexpr std::size_t kBrainUnit = 0x18;
+// A dog's (uEm30) head torn open: uint8, 0 from its constructor (0x00883640), 1 by cEm30ActTearHead's start (0x00885660), which
+// also sets its health to its maximum (0x0088576F).
+constexpr std::size_t kDogHeadTorn = 0x1F90;
 // Where a hit landed (2026-12-02, the user: "really check headshots, the chris gunslinger doesn't give anything back on
 // headshot"; his M29's kills went straight to cEm10ActDeadNormal, no head reaction to see). The hit record uEnemy::OnHit
 // (0x009E0840) takes has its region byte at +0x49 (ApplyDamage 0x009DEA50 passes it to the may-hurt check, vtable +0x204);
@@ -1342,6 +1353,14 @@ constexpr std::size_t kSPlayerCount = 0x34;  // uint32
 // sEnemy
 constexpr std::size_t kSEnemyCount = 0x24;  // uint32
 constexpr std::size_t kSEnemyArray = 0x30;  // uEnemy**
+// sEnemy's networked units: an entry per network id (a unit's +0xD80), its owner's slot and the unit. The game's own "is it
+// this PC's" (0x007F2930): no entry for the unit (offline), or its owner is this PC's slot (game work +0x574).
+constexpr std::size_t kSEnemyNetUnits = 0x80;
+constexpr std::size_t kNetUnitSize = 0xC;
+constexpr std::size_t kNetUnitOwner = 0x3;  // uint8
+constexpr std::size_t kNetUnitUnit = 0x8;
+constexpr std::size_t kUnitNetworkId = 0xD80;
+constexpr std::size_t kGameOwnSlot = 0x574;  // int32
 // cHit
 constexpr std::size_t kHitValid = 0x48;  // uint8
 // app object -> game work
@@ -1910,6 +1929,8 @@ inline constexpr Signature kSignatures[] = {
     {"network_request_join", addr::kFnNetworkRequestJoin,
      "33 C0 39 81 E4 12 00 00 75 2F 39 81 E0 12 00 00 75 27 39 81 F0 12 00 00 75 1F 39 41 38 75 1D C7"},
     {"enemy_hit_check", addr::kFnEnemyHitCheck, "55 8B 6C 24 08 56 85 ED 8B F1 8B C5 0F 44 C6 57 8B B8 9C 12 00 00 85 FF"},
+    {"enemy_mark_dead", addr::kFnEnemyMarkDead,
+     "53 56 57 68 4C 4F 1F 01 8B F9 E8 11 1A 11 00 8B F0 80 8E DC 18 00 00 80 33 DB 88 5F 15 88 5F 16 88 5F 17 B0 02 88 47 14"},
     // The fader's constructor: `mov [esi], 0x00F67828; mov [0x011E8804], esi; [esi+0x20..0x2C] = 0`.
     {"fader_ctor", 0x007F1B78, "33 C0 C7 06 28 78 F6 00 89 35 04 88 1E 01 89 46 20 89 46 24 89 46 28 89 46 2C"},
 };

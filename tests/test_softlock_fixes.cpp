@@ -151,6 +151,104 @@ TEST_CASE("One counted dead back at the game's floor of 1 is the same unit; full
     CHECK_FALSE(BackFromZero(1, 1000, 1500, true));     // another maximum
 }
 
+// The "skinny adjule" of Discord 1582466102049382593 (split screen, 0.3.9b, 2026-12-15): dog 06E426C0 killed by the Overcharge
+// at 11:58:00.097, its death started at 11:58:01.106, at 800 of 800 at 11:58:06.439, and never hit again.
+TEST_CASE("A dead dog that tore its head open for new health is the same dog, put back to zero", "[softlocks][enemies]") {
+    CHECK(BackFromZero(800, 800, 800, true, true));
+    CHECK(BackFromZero(640, 800, 800, true, true));         // a burn's tick on it since
+    CHECK(BackFromZero(1, 800, 800, true, false));          // the game's floor, as any enemy's
+    CHECK_FALSE(BackFromZero(800, 800, 800, true, false));  // a new dog at that address: its head is whole
+    CHECK_FALSE(BackFromZero(800, 800, 800, false, true));
+    CHECK_FALSE(BackFromZero(1600, 1600, 800, true, true));  // another maximum (an elite)
+    CHECK(TearsHeadForHealth("uEm30"));
+    CHECK_FALSE(TearsHeadForHealth("uEm32"));
+    CHECK_FALSE(TearsHeadForHealth("uEm10"));
+}
+
+TEST_CASE("A dog counted dead without the game's death mark is given its death at once, before it can tear its head", "[softlocks][enemies]") {
+    CHECK(ZeroHealthStepFor(0.05, false, "cEm30ActRun", true, false, true) == ZeroHealthStep::Wait);
+    CHECK(ZeroHealthStepFor(0.1, false, "cEm30ActRun", true, false, true) == ZeroHealthStep::StartDeath);
+    CHECK(ZeroHealthStepFor(0.5, false, "cEm30ActRun", true, false, true) == ZeroHealthStep::StartDeath);  // the other dog's, back 0.5 s on
+    CHECK(ZeroHealthStepFor(0.5, false, "cEm30ActRun", true, false, false) == ZeroHealthStep::Wait);       // marked: the game's own death
+    CHECK(ZeroHealthStepFor(0.5, false, "cEm30ActJump", false, false, true) == ZeroHealthStep::Wait);
+    CHECK(ZeroHealthStepFor(0.5, true, "cEm30ActRun", true, false, true) == ZeroHealthStep::Wait);  // in a player's hold
+    CHECK(ZeroHealthStepFor(30.0, false, "cEm30ActDmgToDie", true, true, true) == ZeroHealthStep::Wait);
+    CHECK(ZeroHealthStepFor(5.1, false, "cEm30ActRun", true, true, true) == ZeroHealthStep::TakeOut);
+}
+
+TEST_CASE("A dog thrown or lying from a hit needs only the mark: its fall ends in its death", "[softlocks][enemies]") {
+    for (const char* down : {"cEm30ActDmgButtobi", "cEm30ActDmgDown", "cEm30ActDmgRunA"}) CHECK(DogKnockedDown(down));
+    for (const char* up : {"cEm30ActRun", "cEm30ActDmgGetup", "cEm30ActDmgZuri", "cEm30ActNeckBite", "cEm30ActDmgToDie"}) {
+        CHECK_FALSE(DogKnockedDown(up));
+    }
+}
+
+TEST_CASE("The online host's dog killed outside a hit: its death, back to zero when it tears its head", "[softlocks][enemies]") {
+    const auto next = [](OnlineDog& d, int hp, bool marked, bool torn, const char* action, bool canReact, double now) {
+        return OnlineDogNext(d, 7, hp, 800, marked, true, torn, false, action, canReact, now);
+    };
+    OnlineDog dog;
+    CHECK(next(dog, 0, false, false, "cEm30ActWait", true, 1.0) == OnlineDogStep::None);  // just made, its health not read yet
+    CHECK(next(dog, 0, false, false, "cEm30ActWait", true, 2.0) == OnlineDogStep::None);
+    CHECK(next(dog, 800, false, false, "cEm30ActRun", true, 3.0) == OnlineDogStep::None);
+    CHECK(next(dog, 0, false, false, "cEm30ActRun", true, 4.0) == OnlineDogStep::None);
+    CHECK(next(dog, 0, false, false, "cEm30ActRun", true, 4.2) == OnlineDogStep::StartDeath);
+    CHECK(next(dog, 0, true, false, "cEm30ActDmgToDie", true, 4.3) == OnlineDogStep::None);
+    CHECK(next(dog, 0, true, false, "cEm30ActDmgToDie", true, 9.0) == OnlineDogStep::None);
+
+    OnlineDog refused;  // the game turned the action down: marked and still on its feet, asked again 1 s later
+    CHECK(next(refused, 800, false, false, "cEm30ActRun", true, 1.0) == OnlineDogStep::None);
+    CHECK(next(refused, 0, false, false, "cEm30ActRun", true, 2.0) == OnlineDogStep::None);
+    CHECK(next(refused, 0, false, false, "cEm30ActRun", true, 2.2) == OnlineDogStep::StartDeath);
+    CHECK(next(refused, 0, true, false, "cEm30ActRun", true, 3.0) == OnlineDogStep::None);
+    CHECK(next(refused, 0, true, false, "cEm30ActRun", true, 3.3) == OnlineDogStep::StartDeath);
+
+    OnlineDog jumper;  // in the air at zero, so its death waits, and it tears its head as it lands
+    CHECK(next(jumper, 800, false, false, "cEm30ActJump", false, 1.0) == OnlineDogStep::None);
+    CHECK(next(jumper, 0, false, false, "cEm30ActJump", false, 2.0) == OnlineDogStep::None);
+    CHECK(next(jumper, 800, false, true, "cEm30ActTearHead", true, 3.0) == OnlineDogStep::BackToZero);
+    CHECK(next(jumper, 0, false, true, "cEm30ActTearHead", true, 3.2) == OnlineDogStep::StartDeath);
+
+    OnlineDog shot;  // a hit's kill: the game marked it
+    CHECK(next(shot, 800, false, false, "cEm30ActRun", true, 1.0) == OnlineDogStep::None);
+    CHECK(next(shot, 0, true, false, "cEm30ActDmgBlowF", true, 5.0) == OnlineDogStep::None);
+
+    OnlineDog reused;  // another dog at a dead one's address: its network id differs
+    CHECK(OnlineDogNext(reused, 7, 800, 800, false, true, false, false, "cEm30ActRun", true, 1.0) == OnlineDogStep::None);
+    CHECK(OnlineDogNext(reused, 7, 0, 800, false, false, false, false, "cEm30ActNeckBite", true, 2.0) == OnlineDogStep::None);
+    CHECK(OnlineDogNext(reused, 9, 800, 800, false, true, false, false, "cEm30ActRun", true, 3.0) == OnlineDogStep::None);
+
+    OnlineDog torn;  // tore its head alive, as dogs do: nothing to put back
+    CHECK(next(torn, 300, false, false, "cEm30ActRun", true, 1.0) == OnlineDogStep::None);
+    CHECK(next(torn, 800, false, true, "cEm30ActTearHead", true, 2.0) == OnlineDogStep::None);
+    CHECK(next(torn, 800, false, true, "cEm30ActRun", true, 3.0) == OnlineDogStep::None);
+}
+
+// The game hands a dog to the PC of the player it bites (0x009DB0A0), and that PC hands it back with its own health (0x0078CA00).
+TEST_CASE("A dog at zero on the host while the guest's PC runs it dies once it is handed back", "[softlocks][enemies][online]") {
+    const auto next = [](OnlineDog& d, int hp, bool marked, bool ownedHere, const char* action, double now) {
+        return OnlineDogNext(d, 7, hp, 800, marked, ownedHere, false, false, action, true, now);
+    };
+    OnlineDog dog;
+    CHECK(next(dog, 800, false, true, "cEm30ActRun", 1.0) == OnlineDogStep::None);
+    CHECK(next(dog, 800, false, false, "cEm30ActNeckBite", 2.0) == OnlineDogStep::None);    // at the guest's throat
+    CHECK(next(dog, 0, false, false, "cEm30ActNeckBiteHit", 3.0) == OnlineDogStep::None);   // the guest's special, applied by the host
+    CHECK(next(dog, 0, false, false, "cEm30ActNeckBiteHit", 5.0) == OnlineDogStep::None);   // never marked while the guest's
+    CHECK(next(dog, 800, false, true, "cEm30ActRun", 6.0) == OnlineDogStep::BackToZero);    // handed back, whole again
+    CHECK(next(dog, 0, false, true, "cEm30ActRun", 6.2) == OnlineDogStep::StartDeath);
+    CHECK(next(dog, 0, true, true, "cEm30ActDmgToDie", 6.3) == OnlineDogStep::None);
+
+    OnlineDog still;  // handed back at zero
+    CHECK(next(still, 800, false, true, "cEm30ActRun", 1.0) == OnlineDogStep::None);
+    CHECK(next(still, 0, false, false, "cEm30ActNeckBite", 2.0) == OnlineDogStep::None);
+    CHECK(next(still, 0, false, true, "cEm30ActRun", 3.0) == OnlineDogStep::StartDeath);
+
+    OnlineDog alive;  // bit the guest and came back alive, never at zero: nothing to do
+    CHECK(next(alive, 800, false, false, "cEm30ActNeckBite", 1.0) == OnlineDogStep::None);
+    CHECK(next(alive, 400, false, true, "cEm30ActRun", 2.0) == OnlineDogStep::None);
+    CHECK(next(alive, 800, false, true, "cEm30ActRun", 3.0) == OnlineDogStep::None);
+}
+
 // ---- Enemies stuck or out of reach (a410e1a; traps 6e567fc; cannot be moved 2d5f750; missing spawns 303ca93) -----------------
 
 TEST_CASE("An enemy is moved only after 30 s unmoved far away in a quiet fight; a boss after 8 s", "[softlocks][enemies]") {

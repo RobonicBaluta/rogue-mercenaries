@@ -204,6 +204,7 @@ bool VerifySignatures(unsigned timeoutMs) {
                         SignatureOk("class_lookup") && SignatureOk("link_units");
     g_caps.timeBonus = g_caps.mercCountdown && SignatureOk("merc_add_countdown") && SignatureOk("time_bonus_action");
     g_caps.hitCheckProbe = g_caps.enemies && SignatureOk("enemy_hit_check");
+    g_caps.enemyDeathMark = g_caps.enemies && SignatureOk("enemy_mark_dead");
     g_caps.bossGunfire = g_caps.enemies && SignatureOk("em82_may_hurt") && SignatureOk("uem82_get_dti");
     g_caps.bossNoRefill = g_caps.enemies && SignatureOk("em41_update") && SignatureOk("em40_update") && SignatureOk("uem41_get_dti");
     g_caps.bossBrain = g_caps.enemies && SignatureOk("em40_can_dive") && SignatureOk("em40_ctor_story_wait") &&
@@ -488,6 +489,47 @@ bool StartAction(std::uintptr_t character, int id, const char* expectedClass, bo
         return false;
     }
     return started;
+}
+
+namespace {
+bool CallMarkDead(std::uintptr_t brain) {
+    using MarkDeadFn = void(__thiscall*)(std::uintptr_t brain);
+    __try {
+        reinterpret_cast<MarkDeadFn>(re5::addr::kFnEnemyMarkDead)(brain);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+    return true;
+}
+}  // namespace
+
+bool DeathMarked(std::uintptr_t enemy) {
+    return enemy != 0 && (ReadOr<std::uint32_t>(enemy + re5::off::kEnemyHitFlags, 0) & re5::off::kEnemyDeathMark) != 0;
+}
+
+bool MarkDead(std::uintptr_t enemy) {
+    if (!enemy) return false;
+    if (DeathMarked(enemy)) return true;
+    if (!g_caps.enemyDeathMark) return false;
+    const auto brain = ReadOr<std::uintptr_t>(enemy + re5::off::kEnemyBrain, 0);
+    if (!brain || ReadOr<std::uintptr_t>(brain + re5::off::kBrainUnit, 0) != enemy || ClassName(brain).rfind("uEmIntel", 0) != 0) return false;
+    if (!CallMarkDead(brain)) {
+        RM_LOGW("enemies: the game's death mark faulted; off");
+        g_caps.enemyDeathMark = false;
+        return false;
+    }
+    return DeathMarked(enemy);
+}
+
+bool EnemyOwnedHere(std::uintptr_t enemy) {
+    const auto manager = ReadOr<std::uintptr_t>(re5::addr::kSEnemyInstance, 0);
+    const auto units = manager ? ReadOr<std::uintptr_t>(manager + re5::off::kSEnemyNetUnits, 0) : 0;
+    const auto app = ReadOr<std::uintptr_t>(re5::addr::kGameRoot, 0);
+    const auto work = app ? ReadOr<std::uintptr_t>(app + re5::off::kGameWork, 0) : 0;
+    if (!enemy || !units || !work) return true;
+    const auto entry = units + static_cast<std::size_t>(ReadOr<std::uint32_t>(enemy + re5::off::kUnitNetworkId, 0)) * re5::off::kNetUnitSize;
+    if (ReadOr<std::uintptr_t>(entry + re5::off::kNetUnitUnit, 0) != enemy) return true;
+    return ReadOr<std::uint8_t>(entry + re5::off::kNetUnitOwner, 0) == ReadOr<std::uint32_t>(work + re5::off::kGameOwnSlot, 0);
 }
 
 std::vector<int> ActionIdsOf(std::uintptr_t character, const char* cls) {

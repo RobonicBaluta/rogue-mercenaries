@@ -109,6 +109,7 @@ struct Verified {
     bool areaCameras = false;   // the player camera's zone cameras (a run's campaign areas keep its own)
     bool sceneLook = false;     // a stage's light and fog, changed as the game hands them to a view (night, fog)
     bool hitCheckProbe = false; // developer: the enemy hit check, logged (dev "hitprobe")
+    bool enemyDeathMark = false; // the game's own death mark, for a dog killed outside a hit (MarkDead)
     bool bossGunfire = false;   // Uroboros Wesker as a run's boss takes gunfire anywhere (his own check: only his open core)
     bool bossNoRefill = false;  // Uroboros Mkono as a run's boss keeps its damage (its update refills its health)
     bool bossBrain = false;     // the Uroboros' own brain can be released from the story's waiting mode
@@ -155,6 +156,14 @@ std::optional<SegmentResult> CastSegment(const float from[3], const float to[3])
 /// the action instance at that id is of class `expectedClass`. False when refused or unsafe.
 /// A character at zero health is refused unless `atZeroHp` (the Wesker bosses fight on there).
 bool StartAction(std::uintptr_t character, int id, const char* expectedClass, bool atZeroHp = false);
+/// The game's death mark on an enemy (re5::addr::kFnEnemyMarkDead): its brain leaves it alone, no hit lands any more, and the
+/// partner's PC hears it online. A killing hit sets it by itself; one killed outside a hit has none. Start the death action
+/// right after, as the game does. True when the mark is set (already, or now).
+bool MarkDead(std::uintptr_t enemy);
+bool DeathMarked(std::uintptr_t enemy);
+/// Whether this PC runs the enemy (the game's 0x007F2930, read here): offline always; online a dog biting the partner is the
+/// partner's PC's for the while, and only its owner's PC tells the other one of its death and its actions.
+bool EnemyOwnedHere(std::uintptr_t enemy);
 /// The player's hold (cPlAction_pl_act_test, re5_layout.h kVtablePlActTest) gets a start that
 /// clears the "action done" bit after its own, like the game's other starts do. Applied once, in
 /// game memory only, when `player`'s action 0xA8 is that class with the vtable and slots expected;

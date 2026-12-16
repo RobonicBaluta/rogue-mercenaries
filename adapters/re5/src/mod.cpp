@@ -12225,7 +12225,9 @@ void ReportEnemyDeath(std::uintptr_t enemy, int maxHp, double now, const char* h
     // Counted here, killed outside a hit (a hit's kill went through EnemyHit's EnemyKillId first, with the game's own death):
     // one of g_countedDead unless a boss or a boss's add, which have their own ends (DriveBossFall, the adds' falls; some
     // count dead at 1 health).
-    const bool countedHere = g->directorUnits.count(enemy) > 0 && enemy != g->boss.unit && g_bossAddUnits.count(enemy) == 0;
+    // A fight's dog adds have no end of their own: they are DriveZeroHealth's as any dog (2026-12-16).
+    const bool countedHere = g->directorUnits.count(enemy) > 0 && enemy != g->boss.unit &&
+                             (g_bossAddUnits.count(enemy) == 0 || TearsHeadForHealth(engine::ClassName(enemy)));
     rm::KillEvent kill;
     kill.now = now;
     // An elite's pay whatever killed it (a burn, poison, a special, a head burst, a blast; the review of 2026-11-28: only
@@ -22022,6 +22024,22 @@ int DeathActionOf(std::uintptr_t unit, std::string& name) {
     return best;
 }
 
+// A dog (uEm30) whose head is torn open.
+bool DogHeadTorn(std::uintptr_t unit, std::string_view cls) {
+    return TearsHeadForHealth(cls) && ReadOr<std::uint8_t>(unit + re5::off::kDogHeadTorn, 0) == 1;
+}
+
+// The death in its own action table, started at zero health. A dog gets the game's death mark first, as the game's own killing
+// hit does it (zero_health.h): without it its brain takes it out of the death, and may tear its head open for new health.
+bool StartOwnDeath(std::uintptr_t unit, const std::string& cls, std::string& how) {
+    std::string name;
+    const int id = DeathActionOf(unit, name);
+    how = id >= 0 ? name : std::string("no death in its table");
+    if (id < 0) return false;
+    if (TearsHeadForHealth(cls)) how += engine::MarkDead(unit) ? ", its death mark set," : ", its death mark NOT set,";
+    return engine::StartAction(unit, id, name.c_str(), true);
+}
+
 void DriveZeroHealth(double now) {
     // Its lines, 16 an arena (they were 16 a session: a tester's run on 2026-12-12 had used them up by 12:37, so the Reaper's
     // at 14:27 left none in adapter.log).
@@ -22037,18 +22055,19 @@ void DriveZeroHealth(double now) {
     for (const engine::EnemyState& e : engine::ReadEnemyStates()) {
         const std::uintptr_t unit = e.object;
         if (e.hp > 0) {
-            // Counted dead and back at the game's floor of 1 (a hit the hook did not turn away): the same unit, put back to
-            // zero; it stays counted dead and its death is driven again below. Anything else alive here is another unit at
-            // that address or the game's own next form.
+            // Counted dead and back at the game's floor of 1 (a hit the hook did not turn away), or a dog that tore its head
+            // open for all its health (zero_health.h): the same unit, put back to zero; it stays counted dead and its death is
+            // driven again below. Anything else alive here is another unit at that address or the game's own next form.
             if (g_directorDead.count(unit) > 0) {
                 const auto dead = CountedDeadOf(unit);
-                if (dead && BackFromZero(e.hp, e.max, dead->max, engine::ClassName(unit) == dead->cls)) {
+                const bool torn = dead && DogHeadTorn(unit, dead->cls);
+                if (dead && BackFromZero(e.hp, e.max, dead->max, engine::ClassName(unit) == dead->cls, torn)) {
                     const bool zeroed = engine::WriteHp(unit, 0);
                     // DetectEnemyDeaths (before this, this tick) took its 1: back at 0 is no second death to count.
                     if (const auto track = g_enemyTracks.find(unit); zeroed && track != g_enemyTracks.end()) track->second.hp = 0;
                     Rescue(safetynets::Net::ZeroHealth, now,
-                           Fmt("%s %08X, counted dead, is back at %d of %d health: %s", dead->cls.c_str(), static_cast<unsigned>(unit), e.hp,
-                               e.max, zeroed ? "back to zero" : "could not be put back to zero"),
+                           Fmt("%s %08X, counted dead, is back at %d of %d health%s: %s", dead->cls.c_str(), static_cast<unsigned>(unit), e.hp,
+                               e.max, torn ? " (it tore its head open)" : "", zeroed ? "back to zero" : "could not be put back to zero"),
                            logged++ < 16);
                     if (zeroed) continue;
                 }
@@ -22072,11 +22091,22 @@ void DriveZeroHealth(double now) {
         // A player's hold (kill_credit.h: the neck snap, Excella's finisher, up to 440 frames) ends in the enemy's death by
         // itself: it is left its time (the user's style run, 2026-12-03: HUNK's three neck snaps were blown away 1 s in).
         const bool held = killcredit::HoldOf(action).held;
-        const double grace = held ? kHoldGrace : kZeroHealthGrace;
         const bool canReact = !DyingAction(action) && CanReact(unit);  // (a dying one is never asked whether it can react)
-        const ZeroHealthStep step = ZeroHealthStepFor(now - t.since, held, action, canReact, t.tried);
-        if (step == ZeroHealthStep::Wait) continue;
         const std::string cls = engine::ClassName(unit);
+        // Counted dead by a hit, the game marked it in that hit: only one killed outside a hit is unmarked.
+        const bool unmarkedDog = TearsHeadForHealth(cls) && g_directorDead.count(unit) > 0 && !engine::DeathMarked(unit);
+        const double grace = ZeroHealthGraceFor(held, unmarkedDog);
+        const ZeroHealthStep step = ZeroHealthStepFor(now - t.since, held, action, canReact, t.tried, unmarkedDog);
+        if (step == ZeroHealthStep::Wait) continue;
+        if (step == ZeroHealthStep::StartDeath && unmarkedDog && DogKnockedDown(action) && engine::MarkDead(unit)) {
+            // Its brain ends the fall in its death from here; still lying there kZeroHealthGrace on, it is given it as a dog a
+            // hit killed is.
+            Rescue(safetynets::Net::ZeroHealth, now,
+                   Fmt("%s %08X in %s at zero: its death mark set, its fall ends in its death", cls.c_str(), static_cast<unsigned>(unit),
+                       action.c_str()),
+                   logged++ < 16);
+            continue;
+        }
         if (step == ZeroHealthStep::StartDeath) {
             t.tried = true;
             bool started = false;
@@ -22085,13 +22115,10 @@ void DriveZeroHealth(double now) {
                 started = React(unit, Reaction::Flyoff, now, true, true);
                 how = "its blow-away reaction";
             } else {
-                std::string name;
-                const int id = DeathActionOf(unit, name);
-                started = id >= 0 && engine::StartAction(unit, id, name.c_str(), true);
-                how = id >= 0 ? name : std::string("no death in its table");
+                started = StartOwnDeath(unit, cls, how);
             }
             Rescue(safetynets::Net::ZeroHealth, now,
-                   Fmt("%s %08X still in %s %.0f s at zero: %s %s", cls.c_str(), static_cast<unsigned>(unit), action.c_str(), grace,
+                   Fmt("%s %08X still in %s %g s at zero: %s %s", cls.c_str(), static_cast<unsigned>(unit), action.c_str(), grace,
                        how.c_str(), started ? "started" : "refused"),
                    logged++ < 16);
         } else {
@@ -22100,7 +22127,7 @@ void DriveZeroHealth(double now) {
             if (gone || !t.toldTakeOut) {
                 t.toldTakeOut = true;
                 Rescue(safetynets::Net::ZeroHealth, now,
-                       Fmt("%s %08X still in %s %.0f s at zero: taken out (%s)", cls.c_str(), static_cast<unsigned>(unit), action.c_str(),
+                       Fmt("%s %08X still in %s %g s at zero: taken out (%s)", cls.c_str(), static_cast<unsigned>(unit), action.c_str(),
                            grace + kZeroHealthTakeOut, gone ? "ok" : "FAILED"),
                        logged++ < 16);
             }
@@ -22108,6 +22135,55 @@ void DriveZeroHealth(double now) {
         }
     }
     for (auto it = g_zeroHealth.begin(); it != g_zeroHealth.end();) it = seen.count(it->first) ? std::next(it) : g_zeroHealth.erase(it);
+}
+
+// Online, the host's dogs killed outside a hit (a special, a burn, one finished so the arena can end): DriveZeroHealth runs on
+// the local run only, and the online arena counts an enemy at zero and lets it go. The same start here (zero_health.h): the
+// game's mark and the death action, both of which the game itself sends to the partner's PC (its notice 4, its action change).
+bool OnlineArenaOwnsMatch();  // below
+std::map<std::uintptr_t, OnlineDog> g_onlineDogs;
+void DriveOnlineDogDeaths(double now) {
+    static int logged = 0;
+    if (!OnlineArenaOwnsMatch() || !g->onlineWave.isHost) {
+        g_onlineDogs.clear();
+        logged = 0;
+        return;
+    }
+    std::set<std::uintptr_t> seen;
+    for (const engine::EnemyState& e : engine::ReadEnemyStates()) {
+        const std::uintptr_t unit = e.object;
+        const std::string cls = engine::ClassName(unit);
+        if (!TearsHeadForHealth(cls) || e.max <= 0) continue;
+        seen.insert(unit);
+        OnlineDog& dog = g_onlineDogs[unit];
+        const std::string action = engine::CurrentActionName(unit);
+        const bool torn = DogHeadTorn(unit, cls), wasAway = dog.away;
+        const OnlineDogStep step =
+            OnlineDogNext(dog, ReadOr<std::uint32_t>(unit + re5::off::kUnitNetworkId, 0), e.hp, e.max, engine::DeathMarked(unit),
+                          engine::EnemyOwnedHere(unit), torn, killcredit::HoldOf(action).held, action,
+                          !DyingAction(action) && CanReact(unit), now);
+        if (!wasAway && dog.away && logged++ < 16) {
+            RM_LOGI("online host: %s %08X is at zero in %s while the guest's PC runs it: its death waits for it to come back", cls.c_str(),
+                    static_cast<unsigned>(unit), action.c_str());
+        }
+        if (step == OnlineDogStep::None) continue;
+        std::string what;
+        if (step == OnlineDogStep::BackToZero) {
+            what = Fmt("online host: %s %08X, dead, is back at %d of %d health (%s): %s", cls.c_str(), static_cast<unsigned>(unit), e.hp, e.max,
+                       torn ? "it tore its head open" : "handed back by the guest's PC",
+                       engine::WriteHp(unit, 0) ? "back to zero" : "could not be put back to zero");
+        } else if (DogKnockedDown(action) && !engine::DeathMarked(unit) && engine::MarkDead(unit)) {
+            what = Fmt("online host: %s %08X in %s at zero: its death mark set, its fall ends in its death", cls.c_str(),
+                       static_cast<unsigned>(unit), action.c_str());
+        } else {
+            std::string how;
+            const bool started = StartOwnDeath(unit, cls, how);
+            what = Fmt("online host: %s %08X still in %s at zero: %s %s", cls.c_str(), static_cast<unsigned>(unit), action.c_str(), how.c_str(),
+                       started ? "started" : "refused");
+        }
+        if (logged++ < 16) RM_LOGW("%s", safetynets::RescueLine(safetynets::Net::ZeroHealth, what).c_str());
+    }
+    for (auto it = g_onlineDogs.begin(); it != g_onlineDogs.end();) it = seen.count(it->first) ? std::next(it) : g_onlineDogs.erase(it);
 }
 
 // ---- The Perk Workshop's picks (2026-11-24) ---------------------------------------------------
@@ -36634,6 +36710,7 @@ private:
         { ProfileScope p("tick:WatchStuck"); WatchStuck(now); }  // S2: the STUCK? card
         { ProfileScope p("tick:DetectEnemyDeaths"); DetectEnemyDeaths(now); }
         { ProfileScope p("tick:DriveZeroHealth"); DriveZeroHealth(now); }
+        { ProfileScope p("tick:DriveOnlineDogDeaths"); DriveOnlineDogDeaths(now); }
         { ProfileScope p("tick:DriveHeadBursts"); DriveHeadBursts(now); }
         { ProfileScope p("tick:DriveFlashPouch"); DriveFlashPouch(now); }
         { ProfileScope p("tick:DriveEmptyAmmo"); DriveEmptyAmmo(now); }
