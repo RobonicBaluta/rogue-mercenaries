@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-15T21:29:21+01:00",
+ "updated": "2026-12-16T23:19:18+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -12794,7 +12794,7 @@
    "suggestions": [
     "1578247021599654028"
    ],
-   "updated": "2026-12-15T12:55:40+01:00",
+   "updated": "2026-12-16T22:17:54+01:00",
    "history": [
     {
      "at": "2026-12-14T16:42:13+01:00",
@@ -12819,9 +12819,15 @@
      "by": "claude",
      "stage": "workshop",
      "text": "From project-bingo-re4-enemies (the user's quick pick, 2026-12-15): El Gigante joins BOSS RUSH when Project Bingo runs. His arena is map key 92 (economy.json project_bingo.giant.key, on the Village), offered only while RunController::BingoHas(rm::bingo::kGiant)."
+    },
+    {
+     "at": "2026-12-16T22:17:54+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "From the Things I've Noticed page (2026-12-16, pq-rush: do it): in Boss Rush El Gigante has the same fight as in runs, on the Savanna (map key 92, stage 109), the same marks on his bar, a rocket takes him to the next mark, never the POUR IT ON card; economy.json project_bingo.giant, bingo_cuts.h"
     }
    ],
-   "progress": "From project-bingo-re4-enemies (the user's quick pick, 2026-12-15): El Gigante joins BOSS RUSH when Project Bingo runs. His arena is map key 92 (economy.json project_bingo.giant.key, on the Village), offered only while RunController::BingoHas(rm::bingo::kGiant).",
+   "progress": "From the Things I've Noticed page (2026-12-16, pq-rush: do it): in Boss Rush El Gigante has the same fight as in runs, on the Savanna (map key 92, stage 109), the same marks on his bar, a rocket takes him to the next mark, never the POUR IT ON card; economy.json project_bingo.giant, bingo_cuts.h",
    "workshop": {
     "url": "https://claude.ai/artifact/EZsYp2Zk1yEyTT1V12ffEC",
     "title": "Boss Arena"
@@ -12968,7 +12974,7 @@
    "suggestions": [
     "1582148588601868498"
    ],
-   "updated": "2026-12-15T21:06:15+01:00",
+   "updated": "2026-12-16T23:19:18+01:00",
    "history": [
     {
      "at": "2026-12-15T10:46:46+01:00",
@@ -13074,9 +13080,15 @@
      "stage": "testing",
      "text": "In 0.3.9c",
      "version": "0.3.9c"
+    },
+    {
+     "at": "2026-12-16T23:19:18+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "El Gigante's check here is the old fight (three quarter cuts on the Village). His new one is on the card Things I've noticed: the Savanna, two climbs. Test that one instead (main 9e405d8)."
     }
    ],
-   "progress": "In 0.3.9c",
+   "progress": "El Gigante's check here is the old fight (three quarter cuts on the Village). His new one is on the card Things I've noticed: the Savanna, two climbs. Test that one instead (main 9e405d8).",
    "workshop": {
     "url": "https://claude.ai/artifact/CfdmXFwtSDQ98E2hLhh3Xd",
     "title": "Project Bingo workshop"
@@ -13580,9 +13592,9 @@
    "area": "maps",
    "priority": "next",
    "rank": 70,
-   "stage": "decided",
+   "stage": "workshop",
    "created": "2026-12-15T11:28:18+01:00",
-   "updated": "2026-12-15T11:29:26+01:00",
+   "updated": "2026-12-16T22:38:39+01:00",
    "history": [
     {
      "at": "2026-12-15T11:28:18+01:00",
@@ -13595,16 +13607,32 @@
      "by": "claude",
      "stage": "decided",
      "text": "Stilt Village, Palisade Village, Oil Refinery, Oil Field Dock, after map pack 2"
+    },
+    {
+     "at": "2026-12-16T22:13:31+01:00",
+     "by": "you",
+     "stage": "decided",
+     "text": "Sent to Claude: make a workshop"
+    },
+    {
+     "at": "2026-12-16T22:38:39+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "Ten questions and four quick picks: the Dock's gate, the Refinery's fires, who's in the Stilt Village's water, night and fog, which champions live there, each map's menu picture, and when I may try the maps in the game"
     }
    ],
-   "progress": "Stilt Village, Palisade Village, Oil Refinery, Oil Field Dock, after map pack 2",
+   "progress": "Ten questions and four quick picks: the Dock's gate, the Refinery's fires, who's in the Stilt Village's water, night and fog, which champions live there, each map's menu picture, and when I may try the maps in the game",
    "decisions": [
     "Places: Stilt Village, Palisade Village, Oil Refinery, Oil Field Dock: yes; Control Facility: later",
     "Only the places: no Josh to protect, no countdown",
     "THE WOODSMAN likes the Oil Refinery",
     "The usual Mercenaries mix of enemies"
    ],
-   "waiting": ""
+   "waiting": "",
+   "workshop": {
+    "url": "https://claude.ai/artifact/NgbGyLSUNxSenRNCJAcNaB",
+    "title": "Map Pack 3"
+   }
   },
   {
    "id": "map-pack-4-urban-district-underground-ga",
@@ -13866,9 +13894,9 @@
    "area": "online",
    "priority": "next",
    "rank": 73,
-   "stage": "decided",
+   "stage": "workshop",
    "created": "2026-12-15T13:04:16+01:00",
-   "updated": "2026-12-15T13:04:30+01:00",
+   "updated": "2026-12-16T22:30:19+01:00",
    "history": [
     {
      "at": "2026-12-15T13:04:16+01:00",
@@ -13881,12 +13909,24 @@
      "by": "claude",
      "stage": "decided",
      "text": "Decided with the offline part: hourglasses and BONUS TIME cards in online runs, the Mercenaries maps' own included. Today no card starts online at all and the campaign maps' new ones are left out (both logs say so)."
+    },
+    {
+     "at": "2026-12-16T22:13:39+01:00",
+     "by": "you",
+     "stage": "decided",
+     "text": "Sent to Claude: make a workshop"
+    },
+    {
+     "at": "2026-12-16T22:30:19+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "Five questions: when you each take an hourglass, who gets the better reward, whose hits break Untouchable, what each of you sees, how many on a campaign map; plus six cards only two players can do and five quick picks"
     }
    ],
-   "progress": "Decided with the offline part: hourglasses and BONUS TIME cards in online runs, the Mercenaries maps' own included. Today no card starts online at all and the campaign maps' new ones are left out (both logs say so).",
+   "progress": "Five questions: when you each take an hourglass, who gets the better reward, whose hits break Untouchable, what each of you sees, how many on a campaign map; plus six cards only two players can do and five quick picks",
    "workshop": {
-    "url": "https://claude.ai/artifact/M17khFiFKmucWQHLpvC7JL",
-    "title": "Hourglasses everywhere"
+    "url": "https://claude.ai/artifact/LbwADbgAU3X1Aa29F7WN6p",
+    "title": "Hourglasses online"
    },
    "decisions": [
     "Online follows the solo and split screen build, as its own card",
@@ -14013,105 +14053,311 @@
     "131fc65"
    ],
    "version": "0.3.9c"
+  },
+  {
+   "id": "things-i-ve-noticed",
+   "title": "Things I've noticed",
+   "ask": "-There's no map icon for the new mod maps.\n-Racoon city cemetery has a big issue, there's a bunch of RPGs around and too much ammo and healing items, we need tone that down.\n-El Gigante should be on an open space, for example the road that we didn't end up using from the base maps, else he gets stuck and clips through stuff.\n-El gigante is too hard as he stands, he should open his plaga after some damage or at least you should be able to deal some small amount of damage to him even if plagas aren't there so you feel you are doing something maybe max 30% and you deal 35% and 35% with the knife, when you expolode or flash the flagas you can mount him instantly? or idk we need to work that out. and maybe he should be a stage 8 enemy? unless we can find other boss mods?",
+   "source": "You, 2026-12-16",
+   "area": "fixes",
+   "priority": "next",
+   "rank": 74,
+   "stage": "testing",
+   "created": "2026-12-16T18:08:24+01:00",
+   "updated": "2026-12-16T23:18:57+01:00",
+   "history": [
+    {
+     "at": "2026-12-16T18:08:24+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-16T18:08:24+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Claude: make a workshop"
+    },
+    {
+     "at": "2026-12-16T18:58:13+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "El Gigante's fight, how his back opens, how long it takes, the warning, his arena, when he shows up, the pickups on the mod maps, the maps' icons, four boss mods and five quick picks"
+    },
+    {
+     "at": "2026-12-16T21:44:17+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "Weapons on the floor are settled (none, on any map); the rest of the workshop waits for your answers"
+    },
+    {
+     "at": "2026-12-16T21:47:28+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Every question answered: El Gigante's shoot-cut-shoot-cut fight on the Savanna at arena 8, the fan maps' pickups like the game's own Village, our own pictures, Ustanak yes"
+    },
+    {
+     "at": "2026-12-16T21:47:28+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading El Gigante's fight and the fan maps' code before the first change"
+    },
+    {
+     "at": "2026-12-16T23:18:57+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "El Gigante's new fight on the Savanna at arena 8, no guns on any map, fewer pickups and pictures for the fan maps, Ustanak, and Project Bingo's log kept small. Test DLL 2FB47F89568F2548, on both PCs.",
+     "commit": "9e405d8"
+    }
+   ],
+   "progress": "El Gigante's new fight on the Savanna at arena 8, no guns on any map, fewer pickups and pictures for the fan maps, Ustanak, and Project Bingo's log kept small. Test DLL 2FB47F89568F2548, on both PCs.",
+   "workshop": {
+    "url": "https://claude.ai/artifact/NKVkwNo3hzX9XBJz88QKs4",
+    "title": "Things I've Noticed"
+   },
+   "waiting": "",
+   "decisions": [
+    "The fight: shots anywhere take 15%, he kneels, climb and cut 35%; the same again, the second cut kills him. His bar stops at each mark until you've climbed",
+    "Opening his back: a flash grenade or any explosion kills the parasites at once; without one, less than an AK magazine kills both",
+    "About a minute of steady shooting until he kneels; tuned after the first play",
+    "On screen: the marks on his bar only, no line of text (not my pick)",
+    "His arena: the Savanna, back for him only, at sunset (no night look)",
+    "He shows up at arena 8 beside Aheri and Jill; arena 4 goes back to U-8 and Popokarimu",
+    "Fan maps' floors: at most 12 grenades and flashes, 14 herbs and the hourglasses, spread over the map; no ammo, sprays or weapons",
+    "Fan maps' pictures: our own for the seven we know (all seven approved as they are), a floor plan from its own files for any other",
+    "Boss mods: Ustanak yes (a heavy champion, not my pick); Nemesis as a boss and Better Uroboros AI later; RE4 Wesker no",
+    "Quick picks: a rocket drops him to the next mark, Boss Rush gets the same fight; Majini in his fight and a flash in every crate later"
+   ],
+   "checks": [
+    {
+     "text": "El Gigante (on the test PC the switch offers him at arena 4 of a Short solo run; else arena 8): it loads on the Savanna, he reaches you everywhere and gets stuck on nothing",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "His fight: about a minute of shooting anywhere takes his bar to the first mark and he kneels; climb and cut takes about a third; the same again, and the second cut kills him. Note whether the minute is too long or too short",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "While he is down, a flash grenade or any grenade near him kills his parasites at once; a rocket takes him straight to the mark and to his knees",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Raccoon City Cemetery and Spencer's Garden: no guns, rocket launchers, ammo or sprays lying around; at most 12 grenades and 14 herbs, spread out; the hourglasses are still there",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Ship Deck: no rocket or grenade launchers lying there or coming out of crates",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "The fan maps have their picture in the menus and route choice, with the maker's name in the corner; RE4 Cabin shows its floor plan",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "The Savanna and Train Station have their own pictures",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Project Bingo's log: delete plugins\\debug\\re4-gigante-crash.log in its mod folder with the game closed (it has 473 MB), play, and the new one stays under 1 MB",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Ustanak (only with Nutelcio's download, Nexus 879, in mods\\Enemies\\Ustanak): he comes as a heavyweight and gets faster at half health",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "9e405d8"
+   ]
+  },
+  {
+   "id": "nemesis-as-a-boss",
+   "title": "Nemesis as a boss",
+   "ask": "Nemesis (Nexus 577 by Angeltitilxyz) is a heavy champion today. As a boss he gets a boss's bar and a place at arena 4, for players who have the mod. Underneath it is still the Gatling Majini's fight, so it needs something of its own.",
+   "source": "You, 2026-12-16, the Things I have Noticed workshop: \"Later\"",
+   "area": "bosses",
+   "priority": "later",
+   "rank": 40,
+   "stage": "asked",
+   "created": "2026-12-16T22:17:53+01:00",
+   "updated": "2026-12-16T22:17:53+01:00",
+   "history": [
+    {
+     "at": "2026-12-16T22:17:53+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    }
+   ]
+  },
+  {
+   "id": "better-uroboros-ai-nexus-1236",
+   "title": "Better Uroboros AI (Nexus 1236)",
+   "ask": "Cixon64's mod: the game's own Uroboros finds its way to you better, and the camera does not freeze when it dies. Version 0.5, still being made. It changes the same boss we change: check first that they do not clash.",
+   "source": "You, 2026-12-16, the Things I have Noticed workshop: \"Later\"",
+   "area": "bosses",
+   "priority": "later",
+   "rank": 41,
+   "stage": "asked",
+   "created": "2026-12-16T22:17:54+01:00",
+   "updated": "2026-12-16T22:17:54+01:00",
+   "history": [
+    {
+     "at": "2026-12-16T22:17:54+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    }
+   ]
+  },
+  {
+   "id": "el-gigante-majini-in-his-fight-a-flash-i",
+   "title": "El Gigante: Majini in his fight, a flash in the crates",
+   "ask": "Two quick picks left for later on the Things I have Noticed page: Majini beside him in his fight, and a flash grenade in each crate there. Decide after his new fight has been played.",
+   "source": "You, 2026-12-16, the Things I have Noticed workshop: \"Later\"",
+   "area": "bosses",
+   "priority": "later",
+   "rank": 42,
+   "stage": "asked",
+   "created": "2026-12-16T22:17:54+01:00",
+   "updated": "2026-12-16T22:17:54+01:00",
+   "history": [
+    {
+     "at": "2026-12-16T22:17:54+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    }
+   ]
   }
  ],
  "workshops": [
   {
+   "url": "https://claude.ai/artifact/NgbGyLSUNxSenRNCJAcNaB",
+   "title": "Map Pack 3",
+   "date": "2026-12-16",
+   "state": "open",
+   "about": "Ten questions and four quick picks: the Dock's gate, the Refinery's fires, who's in the Stilt Village's water, night and fog, which champions live there, each map's menu picture, and when I may try the maps in the game"
+  },
+  {
+   "url": "https://claude.ai/artifact/LbwADbgAU3X1Aa29F7WN6p",
+   "title": "Hourglasses online",
+   "date": "2026-12-16",
+   "state": "open",
+   "about": "Five questions: when you each take an hourglass, who gets the better reward, whose hits break Untouchable, what each of you sees, how many on a campaign map; plus six cards only two players can do and five quick picks"
+  },
+  {
+   "url": "https://claude.ai/artifact/NKVkwNo3hzX9XBJz88QKs4",
+   "title": "Things I've Noticed",
+   "date": "2026-12-16",
+   "state": "answered",
+   "about": "El Gigante's fight, how his back opens, how long it takes, the warning, his arena, when he shows up, the pickups on the mod maps, the maps' icons, four boss mods and five quick picks"
+  },
+  {
    "url": "https://claude.ai/artifact/RcnVdm2V4EWnLNV52kntPn",
    "title": "New Maps and Arenas",
    "date": "2026-12-15",
-   "state": "answered",
+   "state": "built",
    "about": "Combined with the New maps card (Mew). Yes, later or no on 20 places: MrPatriot's twelve and eight more I found, each with a picture, a floor plan, its size and the catch. Then nine questions: one fight or the whole level, what happens at its edge, who fights there, the anchor monster's grab, Josh's and the dock's moments, a rule against repeated maps, fan-made maps from Nexus (12 to pick from), which pack comes first, who checks the maps. Eight quick picks, my pick marked on everything"
   },
   {
    "url": "https://claude.ai/artifact/M17khFiFKmucWQHLpvC7JL",
    "title": "Hourglasses everywhere",
    "date": "2026-12-15",
-   "state": "open",
+   "state": "answered",
    "about": "Eight questions: how many hourglasses on the 22 maps without any, where they stand, how you tell them from chests, the cards' pay and hard cards, boss arenas, style runs, online; plus which boss missions and six quick picks. Each has my pick marked."
   },
   {
    "url": "https://claude.ai/artifact/CfdmXFwtSDQ98E2hLhh3Xd",
    "title": "Project Bingo workshop",
    "date": "2026-12-15",
-   "state": "answered",
+   "state": "built",
    "about": "Nine questions on the RE4 enemies mod (Zealots, Bella Sisters, the Giant): how far to go while it's a work in progress, how players install it beside its second loader, where they appear (a cult arena, mixed in, a whole RE4 run), how early, what each of the three is to fight, what Climb and Cut does, and whether to message Cixon64 (message drafted); eight quick picks. It also needs two Nexus downloads from you in E:\\Descargas: RE4 Enemies V2 (mod 1326) and MT Framework Extender 1.1 (mod 1277)"
   },
   {
    "url": "https://claude.ai/artifact/EZsYp2Zk1yEyTT1V12ffEC",
    "title": "Boss Arena",
    "date": "2026-12-14",
-   "state": "open",
+   "state": "answered",
    "about": "Twelve questions for a BOSS RUSH mode, with renders and mock-ups: fight order (tiers shuffled inside vs all shuffled vs fixed), the mini-boss warm-ups (packs, champions, both), length (Short 5 / Full 11), starting kit, what happens between fights, when it opens and which bosses are in it, what it pays and counts, time vs points ranking, its name on the main menu, the between-fight screen (tower, run map, card), Irving and Ndesu, online; plus 8 quick picks (boss practice, title cards, no-hit medals, one continue, boss-only rewards, endless, daily rush, two champions at once). My pick marked on each; nothing built until answered."
   },
   {
    "url": "https://claude.ai/artifact/NH8Q9jM5mBmnWV5ZwjqmPT",
    "title": "QoL Ideas",
    "date": "2026-12-14",
-   "state": "answered",
+   "state": "built",
    "about": "8 questions + 8 quick picks on MrPatriot's three ideas: where the daily countdown shows, what it counts before you play (ENDS IN / NEXT IN), how it reads; where the run's shop shows your health and what a heal bought near full health does (today most of it is lost); where the chest card sits, what it shows (pictures + names), and what else gets one"
   },
   {
    "url": "https://claude.ai/artifact/BtRScVekxsK9bZKwEmvjRg",
    "title": "Perk ideas",
    "date": "2026-12-14",
-   "state": "answered",
+   "state": "built",
    "about": "MrPatriot's six perks on one page: 1 where they come from (my pick: run-only finds at the ? stops; or menu SUPPORT perks; or the co-op two in the menu), 2 when the co-op two get built (now / with the team perks), then one drawn question per perk: Lazy Killer's chain (6 s / 5 s / 6 s with a x1.75 top), The Merchant (everything full price / items only / three quarters), Healthy Relationship (every hand revive / only with no healing item / Lifeline), Combo Master (melee on what your partner staggered / melee after melee / any hit), Dog Whisperer (x1.5 / x2 / every beast), Unionized (bosses + champion fights / bosses only / x1.25); 6 quick picks, an ideas box"
   },
   {
    "url": "https://claude.ai/artifact/UYbhQs8FavwbayRzqR352N",
    "title": "Twin Fury rebuilt",
    "date": "2026-12-14",
-   "state": "answered",
+   "state": "built",
    "about": "Seven questions with clips of the boss Jill's moves on Battle Suit Jill's model: the move (spin, slide, today's sweep without the wait, forward stream), where each bullet goes once it leaves the barrel, what a hit does, being hit while firing, control while firing, how it charges, online now or next; four quick picks and an ideas box. The bullets leaving the barrels (from each gun's tip along it, the hit where the tracer goes) is fixed whatever the answers."
   },
   {
    "url": "https://claude.ai/artifact/CW7c3bizbH4MKsqeLL4e2N",
    "title": "Enemy issues",
    "date": "2026-12-14",
-   "state": "open",
+   "state": "built",
    "about": "Where dogs (and the big ones) may come in so they never start behind walls only Majini climb (my pick: spots a player has stood on, out of view; your marks still win); four lines on what you saw when the spider staggered you (no decision: its death will never knock you); where banners go in the WARDROBE (my pick: own BANNERS and EMBLEMS filters) and whether unearned banners show, locked with their achievement (my pick); four quick picks"
   },
   {
    "url": "https://claude.ai/artifact/4U4p4AMHJPQt65AgzTQmqG",
    "title": "Achievements that fit",
    "date": "2026-12-13",
-   "state": "answered",
+   "state": "built",
    "about": "Where you saw it (found two overflows at extra-large MENU TEXT: the ACHIEVEMENTS panel keeps an empty bust space on every tab, so its text pages over the medal and a pad can't turn the page; STATISTICS cuts six achievement tiles in half a row); the right-hand panel (card with tiers / labelled lines / today's words fixed); the list (tiles four across / rows with bars); STATISTICS' achievements (own row / half row); 5 quick picks"
   },
   {
    "url": "https://claude.ai/artifact/RJw6yKg6kReHuAURcRSrYR",
    "title": "Easier perk picking",
    "date": "2026-12-13",
-   "state": "answered",
+   "state": "built",
    "about": "Four questions with mock-ups of Chris's real 15 perks: what PERKS opens (three columns at once / slots then a list / the SHOP tab sorted for choosing), perks you don't own (dimmed + A buys and wears / dimmed + A goes to the SHOP / hidden), what a perk shows (name + effect line / badge + name), what the SHOP's PERKS tab becomes (stays / only buys / goes); plus 7 quick picks (PERKS row shows your three, empty slots stand out, 'in place of', the skin's build, NEW, after-character step, everyone's perks follow you)"
   },
   {
    "url": "https://claude.ai/artifact/JumMLZ5qo7yXW1kxC4SKeJ",
    "title": "Achievement Looks",
    "date": "2026-12-12",
-   "state": "answered",
+   "state": "built",
    "about": "Nine questions: what a background is (plates, banners cut from the game's own pictures, or both), what an icon is (metal badges, pictures from the game, or both), how a title looks (its metal), whether platinum looks shine, who sees the looks the PC counts, one WARDROBE or sets, locked looks, CAREER tiers (badge from I, title at III, banner at V) and the 15 characters' masteries (one piece each). Then all 52 achievements and 15 masteries, each with its proposed look drawn as worn: yes, change or nothing. Quick picks and ideas."
   },
   {
    "url": "https://claude.ai/artifact/EycyN3VFWje4dFUY7uKcBB",
    "title": "New Enemies",
    "date": "2026-12-12",
-   "state": "answered",
+   "state": "built",
    "about": "Seven questions and three pick lists: the game's unused enemies (LIN's Executioner, Kipepeo/Duvalia/Bui Kichwa everywhere, Town looks, critters), how plagas spread, what a variant is and how often, champion balance (health flat all run today), what a champion boss is, how a mod enemy joins (own enemy vs reskin), which of 20 Nexus enemy mods first with their stats, how Ascension bands change the BOWs, which BOW changes; nine quick picks"
   },
   {
    "url": "https://claude.ai/artifact/RPmTYhFtrwWwStV427UU3G",
    "title": "Shop Rework",
    "date": "2026-12-12",
-   "state": "answered",
+   "state": "built",
    "about": "Nine questions with mock-ups drawn from the real items: the layout (squares + side panel / squares with data on each / showcase + strip), what a square shows, the tabs (five with filters / today's eight / Credits and BOUNTY apart), whose perks the PERKS tab shows; equipping from the SHOP, a strip of what you have on, what happens to the PERKS row; how a buy is confirmed (hold A / card / at once) and the squares' order; plus 8 quick picks (NEW, counts, dim what you can't afford, buy animation, Y closer look, mouse, the run's shop, Credits goals)"
   },
   {
    "url": "https://claude.ai/artifact/J4p9zLjrKtm5DHpriR4p6h",
    "title": "Season Shop Rework",
    "date": "2026-12-11",
-   "state": "answered",
+   "state": "built",
    "about": "Prices reworked so the top items take grinding (a live table of how long each item takes casual, regular and top players), harder weekly contracts, the testers' 3.08M and 0.3.7e earning without a shop; new things to buy: gun and knife finishes (rendered on the game's own M92F), which guns get gold, what a finish covers, when the partner sees it; hats: how they're made, who wears them, which ones; plus what joins the shop and when"
   },
   {
@@ -14125,77 +14371,77 @@
    "url": "https://claude.ai/artifact/NWFTUZG91zzd8Yzn3gWv5Z",
    "title": "Achievements",
    "date": "2026-12-10",
-   "state": "answered",
+   "state": "built",
    "about": "23 questions in five parts: where the ACHIEVEMENTS screen lives and how it looks (tiles, tier-metal medals, the pop-up), how they count (five tiers, PC vs server checks, the unlocked package, secrets with hints, ladder timing, the character unlocks), what they give (points, WARDROBE titles and Credits), seasonal events (holiday events, the first one, pickups or decorations, rewards, missed events), and the list itself: 58 named achievements to keep, leave for later or cut, plus quick picks and an ideas card"
   },
   {
    "url": "https://claude.ai/artifact/RkMDGXrCAe7ELgMxb55ebY",
    "title": "Season Shop and VIP",
    "date": "2026-12-10",
-   "state": "answered",
+   "state": "built",
    "about": "22 questions in 5 parts. Currency: its name (Bounty), how a run pays (score 1 to 1), extra pay, the season's end. Cheating: how strict (checks plus your OK on runs over 1M), a daily limit, one wallet per Steam account, what a cheater loses. Shop: season length (3 months), layout, what it sells, the summit's price (15M), whether items return. Where the flex shows. VIP: Nexus's donation rules forbid content for donations, so first how VIP stays within them (my pick: ask Nexus first), then X, tiers, whether a tier lasts, what it gives, keeping VIP out of the season shop, how a payment finds the player, which site. Plus quick picks and ideas. Store: answers/<id>, ideas/<id>."
   },
   {
    "url": "https://claude.ai/artifact/TiXH6gDsg72PpVeKSAKAdG",
    "title": "Uroboros Wesker Oomph",
    "date": "2026-12-10",
-   "state": "answered",
+   "state": "built",
    "about": "The workshop is about your Wesker's Uroboros form (the character), with one question on the final boss: how a hit feels (shake, flash, slow motion, thrown or torn apart, his voice) with a playable demo; three new moves from the boss's own animations (arm dance, leap, drill grab), each do/later/leave, and their buttons; how long the form lasts and how hard it hits"
   },
   {
    "url": "https://claude.ai/artifact/GZ9D5zdSXnpHkf1536z2xs",
    "title": "Character Skills",
    "date": "2026-12-10",
-   "state": "answered",
+   "state": "built",
    "about": "Five parts on one page: what the game can build today (the four sources of a skill, each body's own moves, paired moves and the hold), the eight ways a skill can charge (time, kills, long with kills, stock, style kills, streak, hurt, once an arena: use or not), eight rules (R1 one skill or two, R2 skins with a special, R3 co-op kills, R4 between arenas, R5 bosses, R6 when you have it, R7 upgrades, R8 the HUD), three skill options for each of the fifteen characters with a charge menu each, and your ideas. A live roster at the top shows each character's ring in its charge colour"
   },
   {
    "url": "https://claude.ai/artifact/W49xGDjuTX3zYnP9LY94dC",
    "title": "Ammo on Bosses",
    "date": "2026-12-10",
-   "state": "answered",
+   "state": "built",
    "about": "Eight questions: how a dry player gets rounds on a boss (A your reload-when-dry, B trickle, C supply crates, D hits pay), how the dry reload plays, which gun, how much, how often, where it works, Sheva's Scavenger, how the screen tells you; quick picks (full magazines at a boss's start, BOSS NEXT shop, a free chest, quarter boxes); your ideas"
   },
   {
    "url": "https://claude.ai/artifact/T2pK4pXhSwLMVtARMZnFfu",
    "title": "Next Improvements",
    "date": "2026-12-10",
-   "state": "answered",
+   "state": "built",
    "about": "Five parts on one page: gameplay (G1 how an arena plays out, G2 skills for every character, G3 late-game money, 5 quick picks), moves (A1 which animation work first, A2 how you see a move before it's built, A3 a loader for your own animation edits, 3 quick picks), tools and skills for me (T1 the first tool, T2 desk chats changing the same code, 7 quick picks), the big view (the roadmap as a run map; V1 what 1.0 is, V2 the next content after the stops, V3 how a version is put together), and eight new \"?\" stops one at a time (Chela's Dream first: 60 s of Reapers in the Mines; then the Executioner's Promise, the Signal Flare, Irving's Loan, the Quartermaster's Bet, Wesker's Test, the Chainsaw Lullaby, Crossfire), each Keep/Change/Cut with its own dials. Ideas card for your own."
   },
   {
    "url": "https://claude.ai/artifact/YEEgK7j9SRGRuGwFMLBrdk",
    "title": "Browse Hosts and the Lobby, Refined",
    "date": "2026-12-10",
-   "state": "answered",
+   "state": "built",
    "about": "Browse Hosts: layout (list+preview, big cards, table), what each host shows, ping look, order/filters, hosts on other versions; the lobby: where Steam names go, portrait size, the MODEL MISSING card (you'll see X), telling the wearer; 9 quick refinements"
   },
   {
    "url": "https://claude.ai/artifact/EWSknhyfJGPr7racsFwfMZ",
    "title": "Online: The Next Level",
    "date": "2026-12-09",
-   "state": "answered",
+   "state": "built",
    "about": "Last night's 8 tester runs on one page (5 stopped 2 s into arena 1, none past arena 3, 0 TESTS marks); the two-PC test as 13 steps with the game's stage pictures; T5 how testers follow the steps, T6 checks the logs prove; the next online work's order (starts that never stop, back together after a stop, the rest of the bosses, all 15 events, Discord lobbies, daily for two, team perks, quick messages, the label); N4 a failed start check, N5 a stopped run or a drop"
   },
   {
    "url": "https://claude.ai/artifact/59QZtjNUr1USYhLZEJFnJW",
    "title": "Online: What's Next",
    "date": "2026-12-09",
-   "state": "answered",
+   "state": "built",
    "about": "Part 1, testing with your server's testers: T1 test features (bosses, more enemies) in testers' builds, T2 how their logs reach you (upload from the game, Discord, or the ZIP by hand), T3 when logs are sent, T4 how testers know what to test. Part 2, the order of the online work (First/Next/Later/Skip: bosses, more enemies for everyone, RUN card online, ? stops, rejoin, daily for two, style online, the early-test label), then N1 where bosses fight, N2 who decides on the RUN card online, N3 who chooses at a ? stop. Ideas card."
   },
   {
    "url": "https://claude.ai/artifact/Un2cDRyXf7CSkhNPD4F3K5",
    "title": "Smaller Improvements",
    "date": "2026-12-09",
-   "state": "answered",
+   "state": "built",
    "about": "Part 1, softlocks: what catches a stuck run today and what nothing catches yet; S1 a way out you choose (my pick: a ROGUE: RUN row on the game's pause screen opening a RUN card: move me, end this arena, save and leave, abandon), S2 what happens when the mod spots a stuck run (offer the way out), S3 what a quit or crash costs (every one keeps the run), S4 a bug report button (MOD SETTINGS). Part 2, screens with their first look: U1 where menu messages show (they never do today: a strip above the buttons), U2 the top-right box (a tag), U3 the F7 window (opens the Rogue menu), U4 value rows (arrows), U5 confirmations (a card for big ones, hold for SELL), U6 arena tags in the menus' look, U7 split-screen character pick (both on one screen); quick picks: WAITING ring, STATISTICS sections, split route vote, BACK rows. The page's answer store still needs your approval: until then answers stay in the browser with a copy box."
   },
   {
    "url": "https://claude.ai/artifact/96DKtmtaSPKCmrVoN5XQHL",
    "title": "Wesker's Supply Perk: Workshop",
    "date": "2026-12-09",
-   "state": "answered",
+   "state": "built",
    "about": "Four questions: what each Wesker gets from Hand Cannon (my pick: his own magnum, the row names it for the skin worn); how the player is told (the row follows the skin + a start line); a skin already holding the perk's gun (his own gets better, said on the row); Gunslinger Chris and Classic Jill, whose supply perk gives nothing today (a gun they can hold). Made as a Claude Doc from the desk: picks are dropdowns, notes in the cell beside them, readable later from a desk chat."
   },
   {
@@ -14209,14 +14455,14 @@
    "url": "https://claude.ai/artifact/PKK5EAGo6WD3sPDjKc29Wr",
    "title": "Music Menu",
    "date": "2026-12-08",
-   "state": "answered",
+   "state": "built",
    "about": "8 questions: the MUSIC screen's look (grid of covers, record shelf, list), the button that opens it (a MUSIC row under SHOP, View anywhere), the game's own music as tiles, a switch per album or per place, how several albums on take turns, the jukebox's place, hearing an album (X taste), albums not owned yet; plus decided-without-asking with a note box"
   },
   {
    "url": "https://claude.ai/artifact/1ekgJvztxGBpNhNhN2qHPm",
    "title": "Ascension Workshop",
    "date": "2026-12-07",
-   "state": "answered",
+   "state": "built",
    "about": "11 questions (name, one ladder or per character, which wins climb, 10/15/20 levels, where you pick it, reward, co-op, how the board ranks a level, how a row shows it, what replaces the X character filter) + 16 debuff cards to put in/bench/cut and order into the ladder"
   },
   {
@@ -14237,14 +14483,14 @@
    "url": "https://claude.ai/artifact/TvtP1EhWq5hQXb3cYYWSuU",
    "title": "Shop Upgrade",
    "date": "2026-12-07",
-   "state": "answered",
+   "state": "built",
    "about": "Six questions: how an upgrade shows now -> after (only what changes / the whole gun / campaign bars), percent or the game's own figures, a tick when bought; whether a refine's new bonus stays secret until bought, the reveal (card / reel / in place), and where it plays"
   },
   {
    "url": "https://claude.ai/artifact/9FTteisdzQLqaFE5g5KkXH",
    "title": "Custom Soundtracks",
    "date": "2026-12-07",
-   "state": "answered",
+   "state": "built",
    "about": "Ten questions: how MUSIC picks the tracks (two more values, a playlist, or just joining), which arenas (bosses, menus), a track per area or any, the price, a 20 s taste in the SHOP, loop points (with a tool to set them by ear), a now-playing card, the SHOP picture (cassette, cover, badge), the composer's credit and whether it ships publicly, and whether your own MP3s fold in"
   },
   {
@@ -14300,7 +14546,7 @@
    "url": "https://claude.ai/artifact/4VmFZ5qDDRzNutzRZvvCrm",
    "title": "Content Roadmap",
    "date": "2026-11-30",
-   "state": "answered",
+   "state": "built",
    "about": "The next content updates, in rounds; rounds 1 and 2 built, round 3 asked on 2026-12-01."
   },
   {
@@ -14356,7 +14602,7 @@
    "url": "https://claude.ai/artifact/7Bc5Rog9XPegmFcpZc3MB4",
    "title": "Character Workshop",
    "date": "2026-11-30",
-   "state": "answered",
+   "state": "built",
    "about": "Business Sheva's start, better starts per skin, costume mods to add."
   },
   {
