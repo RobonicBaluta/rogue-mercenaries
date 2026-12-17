@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-17T12:28:27+01:00",
+ "updated": "2026-12-17T12:47:23+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -13953,9 +13953,9 @@
    "area": "online",
    "priority": "next",
    "rank": 73,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-15T13:04:16+01:00",
-   "updated": "2026-12-17T12:21:46+01:00",
+   "updated": "2026-12-17T12:47:23+01:00",
    "history": [
     {
      "at": "2026-12-15T13:04:16+01:00",
@@ -14022,9 +14022,16 @@
      "by": "claude",
      "stage": "building",
      "text": "The RE3Controls fix landed; my commit went on top of it without a clash (70cf77d2) and is in the gate now (both targets, every test). Then the install on both PCs."
+    },
+    {
+     "at": "2026-12-17T12:47:23+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Bonus Time online, as you picked: three hourglasses on a campaign map (two in solo and split screen), the Mercenaries maps' own, one in a boss's arena; the first to take one has it and it goes on both PCs; one card at a time, the same on both screens marked YOURS or YOUR PARTNER'S, the next one waiting under a NEXT strip; done pays the shared purse and a better reward for both, missed makes the next arena 15% bigger once; five cards for two (Tag Team, In Step, Fair Share, High Five, Double Trouble), split screen too; the BONUS TIME row and Hourglass Hunter on both PCs. Test DLL FA3B4983 with a",
+     "commit": "70cf77d2"
     }
    ],
-   "progress": "The RE3Controls fix landed; my commit went on top of it without a clash (70cf77d2) and is in the gate now (both targets, every test). Then the install on both PCs.",
+   "progress": "Bonus Time online, as you picked: three hourglasses on a campaign map (two in solo and split screen), the Mercenaries maps' own, one in a boss's arena; the first to take one has it and it goes on both PCs; one card at a time, the same on both screens marked YOURS or YOUR PARTNER'S, the next one waiting under a NEXT strip; done pays the shared purse and a better reward for both, missed makes the next arena 15% bigger once; five cards for two (Tag Team, In Step, Fair Share, High Five, Double Trouble), split screen too; the BONUS TIME row and Hourglass Hunter on both PCs. Test DLL FA3B4983 with a",
    "workshop": {
     "url": "https://claude.ai/artifact/LbwADbgAU3X1Aa29F7WN6p",
     "title": "Hourglasses online"
@@ -14040,7 +14047,72 @@
     "Hourglass Hunter counts a card finished online, for both players",
     "Later: a sign for the one your partner is next to, who did what at the stage's end, a quick message"
    ],
-   "waiting": ""
+   "waiting": "",
+   "checks": [
+    {
+     "text": "Online, on a campaign area (both PCs): three hourglasses in the same places on both screens, each with its HOURGLASS sign. One of you takes one: it goes on both screens and the same BONUS TIME card comes up on both, YOURS on one and YOUR PARTNER'S on the other, the same marks and time",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Then the guest (the second PC) takes one: the same from the other side, and both players' kills fill the card",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Take a second hourglass while a card runs: the card goes on, with NEXT and the new card's name under it; about 2.5 s after the first ends, the next starts with its full time",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Both of you walk onto the same hourglass at once: one card only, and one of you reads YOUR PARTNER TOOK THAT ONE FIRST",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Finish a card: its Naira at once in the shared purse; at the arena's end the BONUS TIME row on both screens with the same numbers, and both of you get a better reward",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Let a card run out: the next arena has about 15% more enemies, only once however many you miss",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "The cards for two (about one card in three): Tag Team (one hurts an enemy, the other finishes it), In Step (a kill each within 3 s), Fair Share (kills each), High Five (both taunt within 5 m and 3 s), Double Trouble (each takes 5% of a boss's health)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Untouchable with two players: only a hit on the one who took the hourglass fails it; the partner can be hit",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "A boss arena online: one hourglass near the start; taken before the boss is out, BONUS TIME STARTS WITH THE BOSS, then the card on both screens once he is",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "A Mercenaries map online (The Mines, the Village...): its own hourglasses start cards and disappear on both PCs when one is taken",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Split screen: the same waiting card and cards for two; Safari Chris's proximity bombs count for him on the card",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Quit an online arena with a card open: nothing paid and no bigger arena after",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "70cf77d2"
+   ]
   },
   {
    "id": "hourglass-spots-in-the-f8-editor",
@@ -14441,7 +14513,7 @@
    "rank": 76,
    "stage": "building",
    "created": "2026-12-17T10:55:03+01:00",
-   "updated": "2026-12-17T12:24:28+01:00",
+   "updated": "2026-12-17T12:43:13+01:00",
    "history": [
     {
      "at": "2026-12-17T10:55:03+01:00",
@@ -14484,9 +14556,15 @@
      "by": "claude",
      "stage": "building",
      "text": "Writing the core: a fight saved as it goes, CONTINUE RUN after a left fight (health and ammo as left, no Untouched), the crash rule, the save seal and the receipt's new fields"
+    },
+    {
+     "at": "2026-12-17T12:43:13+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Game side written (fight saved as it goes, CONTINUE RUN after leaving, crash rule, save seal, rule-file check, trainer marks, REDONE on the boards, the held/hidden card); compiling it, and writing the server's review hold, notices and the desk's review list"
     }
    ],
-   "progress": "Writing the core: a fight saved as it goes, CONTINUE RUN after a left fight (health and ammo as left, no Untouched), the crash rule, the save seal and the receipt's new fields",
+   "progress": "Game side written (fight saved as it goes, CONTINUE RUN after leaving, crash rule, save seal, rule-file check, trainer marks, REDONE on the boards, the held/hidden card); compiling it, and writing the server's review hold, notices and the desk's review list",
    "workshop": {
     "url": "https://claude.ai/artifact/71TMiAFKCJnzc1Qq5P4mer",
     "title": "Cheaters"
@@ -14516,7 +14594,7 @@
    "rank": 77,
    "stage": "testing",
    "created": "2026-12-17T10:56:36+01:00",
-   "updated": "2026-12-17T12:25:56+01:00",
+   "updated": "2026-12-17T12:43:44+01:00",
    "history": [
     {
      "at": "2026-12-17T10:56:36+01:00",
@@ -14560,9 +14638,15 @@
      "stage": "testing",
      "text": "RE3Controls (Nexus 1141, its own xinput1_3.dll) moves the game's controller calls past the one the mod listened to, so the mod saw no controller: player 2 had no cursor and START RUN fell to the game's lobby. The mod now follows those calls wherever another mod sends them, and its prompt hook waits for RE3Controls' own. Test DLL CA19402A on desktop-rjc1qut (this PC gets it when RE5 closes here); RE3Controls 1.9 is ready, not active, in the game folder's 'RE3Controls 1.9 (for the test)'",
      "commit": "e9078b0"
+    },
+    {
+     "at": "2026-12-17T12:43:44+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "The build to test is now FA3B4983 (main 70cf77d2 = this fix + Hourglasses online): on desktop-rjc1qut since 12:42; desktop-ejb6m8p gets the same from the hourglasses-online chat once another chat's RE5 check there ends. RE3Controls 1.9's folder is in both game folders."
     }
    ],
-   "progress": "RE3Controls (Nexus 1141, its own xinput1_3.dll) moves the game's controller calls past the one the mod listened to, so the mod saw no controller: player 2 had no cursor and START RUN fell to the game's lobby. The mod now follows those calls wherever another mod sends them, and its prompt hook waits for RE3Controls' own. Test DLL CA19402A on desktop-rjc1qut (this PC gets it when RE5 closes here); RE3Controls 1.9 is ready, not active, in the game folder's 'RE3Controls 1.9 (for the test)'",
+   "progress": "The build to test is now FA3B4983 (main 70cf77d2 = this fix + Hourglasses online): on desktop-rjc1qut since 12:42; desktop-ejb6m8p gets the same from the hourglasses-online chat once another chat's RE5 check there ends. RE3Controls 1.9's folder is in both game folders.",
    "waiting": "",
    "checks": [
     {
