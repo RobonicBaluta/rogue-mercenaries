@@ -126,6 +126,21 @@ struct KillEvent {
     bool knee = false;
     bool grenade = false;
     std::optional<double> killer_hp_fraction;
+    unsigned hurt_by = 0;  // two players: the seats whose hits hurt it, a bit each (Tag Team)
+    /// Online, what the host saw of the kill for the Bonus Time card alone: the fields above, the guest's gun unknown and a
+    /// thrown grenade's kill nobody's, go on deciding the score, the perks and the achievements. Each one adds to its field.
+    struct CardFacts {
+        int seat = -1;  // whose kill it is to the card when no player is credited with it (a grenade's, a hold's)
+        std::optional<std::string> weapon_id;
+        bool melee = false;
+        bool headshot = false;
+        bool from_behind = false;
+        bool knee = false;
+        bool grenade = false;
+        bool boss = false;
+        std::optional<double> hp_fraction;
+    };
+    std::optional<CardFacts> card;
     // An adapter may verify the death without verifying the player who caused
     // it. Count that death and shared supplies without giving a seat its perks.
     bool grant_seat_effects = true;
@@ -221,6 +236,9 @@ struct HitContext {
     bool target_is_boss = false;
     // Sheva's Scout's Mark (2026-12-10): the target is marked, so the hit is a critical.
     bool target_marked = false;
+    /// Online, the guest's gun as its own PC says it, for the Bonus Time card alone (the host's copy of the guest often holds none,
+    /// or its costume's: `weapon_id`, which goes on deciding the damage). Unset: the hit's `weapon_id`.
+    std::optional<std::string> card_weapon_id;
     std::optional<int> magazine_left;
     // The enemy's class (the game's name, "uEm30"; empty when unknown), for a perk that names classes (Dog Whisperer).
     std::string target_class;
@@ -736,8 +754,9 @@ public:
     /// its time comes (drawn among those `ctx` allows; the run fills in the gun types, elements, letter and stage), lets the
     /// last one go when its time is up (a miss: the streak starts again) and checks a Climb. Call it often (each frame).
     void MissionTick(double now, MissionContext ctx);
-    /// The active seat's player taunted (the game's provoke), `boss_meters` from the arena's boss (-1: none on the field).
-    void NoteTaunt(double now, double boss_meters = -1.0);
+    /// The active seat's player taunted (the game's provoke), `boss_meters` from the arena's boss (-1: none on the field) and
+    /// `partner_meters` from the other player (-1: none in the arena).
+    void NoteTaunt(double now, double boss_meters = -1.0, double partner_meters = -1.0);
     /// The active seat's mission now: `state` its state (empty `id`: none yet this stage), `slot` the schedule, `next_mult`
     /// the streak's multiplier for the next one done; nullopt outside a style stage or with missions off.
     struct MissionView {
@@ -745,16 +764,21 @@ public:
         double length = 20.0;
         double next_mult = 1.0;
         double now = 0.0;
+        // BonusMission: the seat that picked the card up, and the name of the one waiting after it ("" none).
+        int owner = 0;
+        std::string next;
     };
     [[nodiscard]] std::optional<MissionView> Mission(double now) const;
     /// Bonus Time picked up (rm/missions.h BonusTimeConfig) by the active seat: a style stage gains its seconds (up to the
-    /// cap); a normal arena starts its card for that seat (a card under way ends unpaid), drawn among those `ctx` allows
-    /// (the run fills in the gun types, the stage, the enemies left and whether it is a boss's arena). What happened: the
-    /// seconds gained, or 1 for a card started; 0 none possible now; -1 in a boss's arena before its boss is out: the card
-    /// waits for it (BonusTick starts it).
+    /// cap); a normal arena starts its card for that seat (a card under way ends unpaid; with two players the new one waits for
+    /// its end instead), drawn among those `ctx` allows (the run fills in the gun types, the stage, the players standing, the
+    /// enemies left and whether it is a boss's arena). What happened: the seconds gained, or 1 for a card started; 2 for one
+    /// that waits for the card under way; 0 none possible now; -1 in a boss's arena before its boss is out: the card waits for
+    /// it (BonusTick starts the waiting ones).
     double OnBonusTime(double now, MissionContext ctx);
     /// The arena's boss (or champion) as the adapter sees it: on the field and open to damage, its health, and whether the
     /// player whose card waits carries a grenade.
+    /// With two players `hp_fraction` and `big_alive` are the player's whose card starts next (BonusNextSeat) and the field's.
     struct BonusBoss {
         bool here = false;
         double hp = 0.0;
@@ -762,7 +786,13 @@ public:
         bool grenades = false;
         bool down = false;  // between two phases: what it had left counts, its health is not read till it is up again
         bool held = false;  // it cannot be hurt now (down, a champion's pause): the card's clock waits
+        double hp_fraction = 1.0;
+        bool big_alive = false;
     };
+    /// The seat whose card starts next (it waits for the boss or for the card under way): BonusTick wants its facts. -1 none.
+    [[nodiscard]] int BonusNextSeat() const;
+    /// The card under way and those waiting end here, neither paid nor missed (the partner left an online run).
+    void EndBonusCards(double now, const char* why);
     /// A normal arena's Bonus Time card: what the seconds and the boss's lost health bring, a waiting card started once the
     /// boss is out, and the card let go when its time is up (missed: the next arena a little harder). Call it often (each
     /// frame).
@@ -777,6 +807,11 @@ public:
     void HourglassesElsewhere(const std::vector<std::array<double, 3>>& refused);
     /// A player's weapon hurt the arena's boss: `kind` "melee", "grenade" or the gun's type (Mixed Arsenal).
     void NoteBonusBossHit(std::string_view kind, double now);
+    /// The active seat's hit took `damage` of the arena's boss's `hp_max` (Double Trouble).
+    void NoteBonusBossHurt(double damage, double hp_max, double now);
+    /// Online: a Bonus Time card done on `stage`'s map, counted in this player's own profile (Hourglass Hunter; the host
+    /// session's run has none). Saved.
+    void RecordOnlineBonusMap(int stage);
     /// A normal arena's Bonus Time card now (its state; `length` its time); nullopt outside a normal arena, with Bonus Time
     /// off or before the arena's first.
     [[nodiscard]] std::optional<MissionView> BonusMission(double now) const;
@@ -1305,6 +1340,7 @@ private:
     void NoteAchievementHit(const HitContext& hit);
     /// A Bonus Time card done: the map counts once toward "bonus_maps" (Hourglass Hunter).
     void NoteAchievementBonusMap();
+    void CountBonusMap(const MapDef* map);
     void AchievementArenaEnd(const ArenaResult& result, const ArenaMetrics& a, const std::string& boss_key, double par_seconds);
     void AchievementRunEnd(const RunSummary& s);
     void AchievementOnlineArena(std::string_view character, const OnlineArenaEarnings& award);
@@ -1494,12 +1530,16 @@ private:
     [[nodiscard]] bool EverySeatChoseReward() const;
     [[nodiscard]] bool EverySeatLeftShop() const;
     RunState::SeatStatus* ActiveSeatStatus();
-    // Bonus Time in a normal arena (OnBonusTime): the card's events. A kill of any seat's counts, a hit of any seat's fails
-    // an Untouched one, the active seat's taunt counts.
-    void BonusOnKill(ArenaMetrics& a, const KillEvent& kill, const WeaponInstance* weapon);
+    // Bonus Time in a normal arena (OnBonusTime): the card's events. A kill of any seat's counts, a hit on the one who picked
+    // it up fails an Untouched one, the active seat's taunt counts.
+    void BonusOnKill(ArenaMetrics& a, KillEvent kill, const WeaponInstance* weapon);
     void BonusOnHit(ArenaMetrics& a, double now);
-    void BonusTaunt(double now, double boss_meters);
-    [[nodiscard]] double StartBonusCard(ArenaMetrics& a, int seat, double now, MissionContext ctx);
+    void BonusTaunt(double now, double boss_meters, double partner_meters);
+    /// `drawn`: the card drawn for it when it was picked up, taken if it can still be finished (else another).
+    [[nodiscard]] double StartBonusCard(ArenaMetrics& a, int seat, double now, MissionContext ctx,
+                                        const ArenaMetrics::BonusNext* drawn = nullptr);
+    [[nodiscard]] double QueueBonusCard(ArenaMetrics& a, int seat, double now, MissionContext ctx);
+    [[nodiscard]] std::uint64_t BonusSeed(const ArenaMetrics& a) const;
     void BonusDone(ArenaMetrics& a, double now);
     /// A stop's hunter (Hunted): a break-in class drawn when the choice is made (its line said then), and that line.
     [[nodiscard]] std::string PickHunter() const;

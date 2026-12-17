@@ -83,3 +83,19 @@ TEST_CASE("split screen: a kill's perks are its killer's, a barrel's the last hu
     CHECK(k.seat == 0);
     CHECK(k.perks);
 }
+
+TEST_CASE("online: a thrown grenade is its last holder's, a proximity bomb its own holder's or the Mine Layer's", "[run][online]") {
+    const double never[2] = {-100.0, -100.0}, second[2] = {-100.0, 30.0}, both[2] = {50.0, 30.0};
+    CHECK(ExplosiveSeat("uWp06", second, never, 0) == 1);
+    CHECK(ExplosiveSeat("uWp07", both, never, 0) == 0);
+    CHECK(ExplosiveSeat("uWp06", never, second, 3) == -1);  // a bomb in hand says nothing of a grenade
+    // A bomb: who had one in hand, never who last had a grenade.
+    CHECK(ExplosiveSeat("uWp0a", second, both, 0) == 0);
+    CHECK(ExplosiveSeat("uWp0a", both, second, 1) == 1);
+    CHECK(ExplosiveSeat("uWp0a", second, never, 1) == 0);  // none seen: the Mine Layer's
+    CHECK(ExplosiveSeat("uWp0a", second, never, 2) == 1);
+    CHECK(ExplosiveSeat("uWp0a", second, never, 0) == -1);
+    // The enemies' dynamite and the stage's barrels are nobody's.
+    CHECK(ExplosiveSeat("uWp6d", both, both, 3) == -1);
+    CHECK(ExplosiveSeat("", both, both, 3) == -1);
+}

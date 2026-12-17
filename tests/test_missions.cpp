@@ -438,12 +438,12 @@ TEST_CASE("an Untouchable mission fails on a hit and takes the streak; a normal 
     CHECK_FALSE(normal.rc.Mission(10.0));
 }
 
-TEST_CASE("the shipped missions.json loads: all 17 of the workshop and the four of a boss's arena, each kind's ask fills in", "[missions]") {
+TEST_CASE("the shipped missions.json loads: all 17 of the workshop, the four of a boss's arena and the five for two, each kind's ask fills in", "[missions]") {
     const ContentLoadResult shipped = Content::LoadFromDirectory(test::ConfigDir());
     REQUIRE(shipped.ok());
     const MissionsConfig& c = shipped.content->missions();
     CHECK(c.enabled);
-    CHECK(c.missions.size() == 21);
+    CHECK(c.missions.size() == 26);
     CHECK(c.first_at == Catch::Approx(10.0));
     CHECK(c.length == Catch::Approx(30.0));
     CHECK(c.gap == Catch::Approx(5.0));
@@ -485,7 +485,7 @@ TEST_CASE("the content folder's one file list reads the stops and the missions, 
     CHECK(r.content->stops().enabled);
     CHECK(r.content->stops().stops.size() == 21);
     CHECK(r.content->missions().enabled);
-    CHECK(r.content->missions().missions.size() == 21);
+    CHECK(r.content->missions().missions.size() == 26);
     // A required file missing is named.
     std::vector<std::string> none;
     (void)ReadContentSources(test::ConfigDir() / "no-such-folder", &none);

@@ -247,6 +247,32 @@ TEST_CASE("The clear report is transmitted once earned and cannot change in a la
     CHECK_FALSE(Encode(frame, packet));
 }
 
+TEST_CASE("The clear carries the arena's Bonus Time cards (the Hourglasses online workshop)", "[online][arena][online_bonus]") {
+    auto frame = Preparing();
+    frame.snapshot.phase = ArenaPhase::Cleared;
+    frame.snapshot.remaining = 0;
+    frame.snapshot.result = ArenaClear{rm::Rating::B, 93, frame.snapshot.target, 35, 12, 8};
+    Packet plain{}, packet{};
+    Message decoded;
+    REQUIRE(Encode(frame, plain));
+    frame.snapshot.result->bonus = ArenaClearBonus{3, 2, 1, 1250, 3200};
+    REQUIRE(Encode(frame, packet));
+    CHECK(packet != plain);
+    REQUIRE(Decode(packet.data(), packet.size(), decoded));
+    CHECK(decoded.snapshot.result == frame.snapshot.result);
+    REQUIRE(Decode(plain.data(), plain.size(), decoded));
+    CHECK_FALSE(decoded.snapshot.result->bonus);  // an arena without any says nothing
+    const auto refused = [&](const ArenaClearBonus& b) {
+        auto wrong = frame;
+        wrong.snapshot.result->bonus = b;
+        return !Encode(wrong, packet);
+    };
+    CHECK(refused({0, 0, 0, 0, 0}));
+    CHECK(refused({2, 2, 1, 1250, 3200}));  // more ended than given
+    CHECK(refused({2, 0, 1, 0, 3200}));     // paid with none done
+    CHECK_FALSE(refused({2, 0, 1, 0, 0}));
+}
+
 TEST_CASE("Partial arena earnings are bound to a verified team wipe", "[online][arena]") {
     auto frame = Preparing();
     frame.snapshot.phase = ArenaPhase::Aborted;

@@ -7,6 +7,7 @@
 // the numbers; the run controller keeps a seat's state in its arena (ArenaMetrics::missions).
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -38,11 +39,24 @@ enum class MissionKind {
     BossUntouched,  // "Untouchable": `count` seconds without a hit (a hit fails it)
     BossMixed,      // "Mixed Arsenal": the boss hurt with `count` different weapon types (melee is one, grenades one)
     BossTaunt,      // "Show Off": a taunt within boss_taunt_meters of it, then `count` seconds without a hit (a hit: taunt again)
+    // Bonus Time cards for two players (the Hourglasses online workshop, 2026-12-17, https://claude.ai/artifact/LbwADbgAU3X1Aa29F7WN6p;
+    // IsPairKind): never drawn for one player, nor with the partner down.
+    PairTag,    // "Tag Team": `count` enemies hurt by one player and finished by the other
+    PairStep,   // "In Step": `count` times a kill each, within step_seconds of one another
+    PairShare,  // "Fair Share": `count` kills each
+    PairTaunt,  // "High Five": `count` times both taunt, within high_five_meters and high_five_seconds of each other
+    PairBoss,   // "Double Trouble", a boss's arena: each takes `count` percent of its health
 };
 
-/// The four above.
+/// Drawn in a boss's arena only, and nothing else is drawn there.
 constexpr bool IsBossKind(MissionKind k) {
-    return k == MissionKind::BossBurst || k == MissionKind::BossUntouched || k == MissionKind::BossMixed || k == MissionKind::BossTaunt;
+    return k == MissionKind::BossBurst || k == MissionKind::BossUntouched || k == MissionKind::BossMixed || k == MissionKind::BossTaunt ||
+           k == MissionKind::PairBoss;
+}
+/// The five for two players.
+constexpr bool IsPairKind(MissionKind k) {
+    return k == MissionKind::PairTag || k == MissionKind::PairStep || k == MissionKind::PairShare || k == MissionKind::PairTaunt ||
+           k == MissionKind::PairBoss;
 }
 
 struct MissionDef {
@@ -64,16 +78,21 @@ struct MissionDef {
 /// least 1,000 of the game's own points, research/re5-engine-map.md) as runs use it (the user's Hourglass Missions answers,
 /// 2026-12-04, https://claude.ai/artifact/6DUR1mKqdi272uCq4hNpKQ; "THE ONES THAT GIVE YOU MORE POINTS IN NORMAL MERCENARIES
 /// FOR A TIME ... THOSE are the ones I want to add missions to! and those should give more time on STYLE mode").
-/// A normal run: picked up, it starts a card from the style list (Climb aside) lasting its mission's `seconds`; both
-/// players' kills count, the one who picked it up is paid; a new one replaces a card under way (nothing paid). Done: a
-/// share of the arena's par on its score (at its clear), the Naira of `naira_chest_mult` chests (paid at once, as a chest
-/// pays) and the next reward a rarity better, the picker's. Missed: the next arena's enemies a little more (a small curse).
+/// A normal run: picked up, it starts a card from the style list (Climb aside) lasting its mission's `seconds`; a new one
+/// replaces a card under way (nothing paid). Done: a share of the arena's par on its score (at its clear), the Naira of
+/// `naira_chest_mult` chests (paid at once, as a chest pays) and the next reward a rarity better. Missed: the next arena's
+/// enemies a little more (a small curse).
+/// Two players, split screen and online (the user's Hourglasses online answers, 2026-12-17,
+/// https://claude.ai/artifact/LbwADbgAU3X1Aa29F7WN6p): both players' kills count on the one card; one picked up while it runs
+/// waits and starts with its full time `next_delay` seconds after it (the result shown first; a waiting card that never
+/// starts costs nothing); done, the next reward is better for both; only a hit on the one who picked it up fails Untouchable
+/// (Show Off: on the one who taunted). The cards for two (IsPairKind) come `pair_share` of the time, beside the others.
 /// The maps that have none get theirs from the mod (the user's Hourglasses everywhere answers, 2026-12-15,
 /// https://claude.ai/artifact/M17khFiFKmucWQHLpvC7JL): `campaign_per_arena` on a campaign map, at chest spots its chests leave
 /// free, drawn anew each arena from the run's seed (Director::PickHourglasses), and `boss_per_arena` in a boss's arena, near
 /// the player's start. In a boss's (or a champion's) arena the card is one of the four boss missions (MissionKind::Boss...),
 /// and it starts once the boss is out. Anywhere else a card never asks for more kills than enemies still to come
-/// (missions::KillsNeeded). Solo and split screen.
+/// (missions::KillsNeeded). Online a campaign map gets `online_per_arena`.
 /// A style stage: picked up, `pickup_seconds` on its clock; a style mission done adds its `bonus_seconds`, one missed
 /// takes `miss_seconds`; the stage gains at most `stage_cap` in all, the seconds over it are worth `spare_second_points`
 /// each at the run's end; once its clock lets them, `finale_cards` more cards come, harder and paying more.
@@ -85,9 +104,15 @@ struct BonusTimeConfig {
     double reward_tier_up = 1.0;
     double miss_enemy_mult = 1.15;
     int campaign_per_arena = 2;
+    int online_per_arena = 3;  // campaign_per_arena's online ("three online, two solo")
     int boss_per_arena = 1;
     double sign_meters = 15.0;         // within this many metres a hourglass shows its sign (0: no signs)
     double boss_taunt_meters = 10.0;   // Show Off: how near the boss the taunt counts
+    double pair_share = 0.34;          // two players: how often a card is one of those for two
+    double step_seconds = 3.0;         // In Step: the two kills at most this far apart
+    double high_five_meters = 5.0;     // High Five: the two taunts at most this far apart
+    double high_five_seconds = 3.0;
+    double next_delay = 2.5;           // two players: a waiting card starts this long after the one before it ended
     // Bosses a knife or a kick does not reach (their classes): Mixed Arsenal never counts on melee there.
     std::vector<std::string> no_melee_bosses;
     double pickup_seconds = 30.0;
@@ -142,11 +167,14 @@ struct MissionContext {
     double boss_hp = 1.0;
     bool melee_reaches = true;
     bool grenades = false;
+    int players = 1;  // standing in the arena (the run fills it in): the cards for two need two
 };
 
 /// One kill as a mission sees it.
 struct MissionKill {
     double now = 0.0;
+    int seat = 0;          // the killer's
+    unsigned hurt_by = 0;  // the seats whose hits hurt the enemy, a bit each (Tag Team)
     std::string kind;  // "melee" or the gun's type
     bool melee = false;
     bool big = false;
@@ -182,6 +210,11 @@ struct MissionState {
     double amount = 0.0;
     double boss_hp = -1.0;
     double boss_hp_max = 0.0;
+    // The cards for two: each player's kills (PairShare) or percent of the boss's health (PairBoss), and each one's last
+    // kill (PairStep) or taunt (PairTaunt; BossTaunt's seat is `by`).
+    std::array<double, 2> seat_amount{};
+    std::array<double, 2> seat_at{-100.0, -100.0};
+    int by = -1;  // BossTaunt: who taunted
     // The stage's tally.
     int given = 0;
     int finished = 0;
@@ -193,6 +226,8 @@ struct MissionState {
 
 namespace missions {
 
+/// The marks a mission with `count` fills: `count` from each player for PairShare and PairBoss, one for a Climb.
+int Marks(const MissionDef& m, int count);
 /// A mission's count at `stage` of `stages`: count_first to count_last in a straight line.
 int CountFor(const MissionDef& m, int stage, int stages);
 /// Its ask with the count and the gun type filled in.
@@ -212,13 +247,15 @@ MissionSlot SlotAt(const MissionsConfig& c, double t, double stage_seconds);
 /// How many slots a stage of `stage_seconds` holds, each ending inside it (three in 120 seconds).
 int SlotsIn(const MissionsConfig& c, double stage_seconds);
 
-/// The kills `m` asks for with `count` (two a Double or a grenade; a Combo's melee and headshot kills; none for a boss's).
+/// The kills `m` asks for with `count` (two a Double, a grenade, an In Step or a Fair Share; a Combo's melee and headshot
+/// kills; none for a boss's; one for a High Five: it needs an enemy still alive).
 int KillsNeeded(const MissionDef& m, int count);
 /// Whether `m` can be finished in `ctx`: a boss's missions only in a boss's arena (`ctx.boss`) and no other there; elsewhere
-/// never one that needs more kills than `ctx.enemies_left`.
+/// never one that needs more kills than `ctx.enemies_left`; one for two only with two players in the arena of a normal run.
 bool Possible(const MissionsConfig& c, const MissionDef& m, const MissionContext& ctx);
 /// The mission for a slot: by `seed` and the slot, among the possible ones but `previous` (weights), and for a Category
-/// one its gun type (`category`). Null when none is possible.
+/// one its gun type (`category`). Null when none is possible. With two players, one of those for two BonusTimeConfig's
+/// `pair_share` of the time (its own dice: one player's draws are as they were).
 const MissionDef* Draw(const MissionsConfig& c, const MissionContext& ctx, std::uint64_t seed, int slot, std::string_view previous,
                        std::string* category);
 
@@ -228,8 +265,12 @@ void Start(MissionState& s, const MissionDef& m, int slot, int count, std::strin
 bool OnKill(const MissionsConfig& c, MissionState& s, const MissionDef& m, const MissionKill& k);
 /// A hit taken: an Untouched mission fails.
 void OnHit(MissionState& s, const MissionDef& m, double now);
-/// A taunt, `boss_meters` from the boss (-1: none on the field).
-bool OnTaunt(const MissionsConfig& c, MissionState& s, const MissionDef& m, double now, double boss_meters = -1.0);
+/// A taunt of `seat`'s, `boss_meters` from the boss (-1: none on the field) and `partner_meters` from the other player (-1:
+/// none in the arena).
+bool OnTaunt(const MissionsConfig& c, MissionState& s, const MissionDef& m, double now, double boss_meters = -1.0, int seat = 0,
+             double partner_meters = -1.0);
+/// `seat`'s hits took `percent` of the boss's health: PairBoss.
+bool OnBossHurt(MissionState& s, const MissionDef& m, int seat, double percent, double now);
 /// A hit on the boss by a player's weapon of `kind` ("melee", "grenade" or the gun's type): BossMixed.
 bool OnBossHit(MissionState& s, const MissionDef& m, std::string_view kind, double now);
 /// A boss card's clock, each frame, with the boss's health (`hp_max` 0: none on the field): what the seconds and the health

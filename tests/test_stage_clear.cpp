@@ -184,6 +184,26 @@ TEST_CASE("an online arena's results play the same end once its clear is known",
     REQUIRE(screen.items.size() == 1);  // CONTINUE still goes on
 }
 
+TEST_CASE("an online arena's Bonus Time cards have their row at its end too", "[stage_clear][online][online_bonus]") {
+    auto loaded = rm::Content::LoadFromDirectory(rm::test::ConfigDir());
+    REQUIRE(loaded.ok());
+    const auto rows = [&](bool cards) {
+        online_stage_ui::Model ui;
+        ui.SetArenaContext(loaded.content, "P2  Sheva", 2, "");
+        REQUIRE(ui.BeginResults(70, 5, 70, "Choose a reward."));
+        netprobe::ArenaClear clear{rm::Rating::A, 46, 30, 18, 50, 4};
+        clear.score = netprobe::ArenaClearScore{9000, 10000, 0, 300, 500, false};
+        if (cards) clear.bonus = netprobe::ArenaClearBonus{3, 2, 1, 1000, 3200};
+        REQUIRE(ui.ShowClear(70, clear));
+        return ui.Build(nativemenu::ScreenId::MatchResults).stageClear.did;
+    };
+    const auto row = [](const auto& did) { return std::find_if(did.begin(), did.end(), [](const auto& l) { return l.label == "BONUS TIME"; }); };
+    const auto with = rows(true), without = rows(false);
+    CHECK(row(without) == without.end());
+    REQUIRE(row(with) != with.end());
+    CHECK(row(with)->sub.find("1 missed") != std::string::npos);
+}
+
 TEST_CASE("B's reel lands on the boxes' best reward, its other cards from the stage's wheel, the same on every build", "[stage_clear]") {
     auto loaded = rm::Content::LoadFromDirectory(rm::test::ConfigDir());
     REQUIRE(loaded.ok());

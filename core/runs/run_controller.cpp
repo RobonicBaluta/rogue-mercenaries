@@ -198,6 +198,7 @@ struct PauseShift {
         Since(m.last_kill);
         Since(m.done_at);
         Since(m.failed_at);
+        for (double& t : m.seat_at) Since(t);  // In Step's kills, High Five's taunts
     }
 };
 
@@ -2769,9 +2770,9 @@ void RunController::MissionTick(double now, MissionContext ctx) {
     emit(finale ? "finale" : "given", 0);
 }
 
-void RunController::NoteTaunt(double now, double boss_meters) {
+void RunController::NoteTaunt(double now, double boss_meters, double partner_meters) {
     if (!run_.style) {
-        BonusTaunt(now, boss_meters);
+        BonusTaunt(now, boss_meters, partner_meters);
         return;
     }
     const MissionsConfig& mc = content_->missions();
@@ -2824,6 +2825,8 @@ void RunController::FillMissionContext(MissionContext& ctx) const {
     // the kills' missions, his men and him still to come.
     const int men = ChampionGuardsLeft();
     ctx.enemies_left = RemainingEnemies() + std::max(0, men);
+    ctx.players = 0;
+    for (int seat = 0; seat < SeatCount(); ++seat) ctx.players += SeatDown(seat) ? 0 : 1;
     ctx.boss = men < 0 && director_ && director_->map().boss.has_value();
     if (ctx.boss) {
         const std::vector<std::string>& out = mc.bonus_time.no_melee_bosses;
@@ -2860,8 +2863,20 @@ double RunController::OnBonusTime(double now, MissionContext ctx) {
         return gained;
     }
     if (!mc.enabled || IsArenaComplete()) return 0.0;  // the boss's fall plays on after its death: no card any more
-    if (director_ && director_->map().boss && !ctx.boss_here && ChampionGuardsLeft() < 0) {
-        // A boss's arena and it isn't out yet (or can't be hurt yet): the card starts with it. One waits at most.
+    const bool together = SeatCount() > 1;
+    const bool bossOut = !(director_ && director_->map().boss && !ctx.boss_here && ChampionGuardsLeft() < 0);
+    if (together) {
+        // Two players: the new one waits for the card under way (and the moment its result shows), its full time to come; the
+        // one that waits for the boss goes first.
+        const MissionState& s = a->bonus;
+        const bool showing = s.done ? now < s.done_at + bt.next_delay : s.failed && now < s.failed_at + bt.next_delay;
+        if (a->bonus_waiting >= 0 || !a->bonus_next.empty() || s.Open(now) || (bossOut && showing)) {
+            ctx.boss_hp = bossOut ? ctx.boss_hp : 1.0;
+            return QueueBonusCard(*a, seat, now, std::move(ctx));
+        }
+    }
+    if (!bossOut) {
+        // A boss's arena and it isn't out yet (or can't be hurt yet): the card starts with it. One waits at most (solo).
         a->bonus_waiting = seat;
         Event e = MakeEvent(EventType::PerkTriggered);
         e.Add("source", "bonus_time").Add("trigger", "waiting").Add("seat", seat).Add("now", now);
@@ -2871,16 +2886,67 @@ double RunController::OnBonusTime(double now, MissionContext ctx) {
     return StartBonusCard(*a, seat, now, std::move(ctx));
 }
 
+std::uint64_t RunController::BonusSeed(const ArenaMetrics& a) const {
+    return run_.seed ^ (0xB0B05EC5ull + static_cast<std::uint64_t>(a.arena) * 0x9E3779B97F4A7C15ull);
+}
+
+// Two players, a card under way: `seat`'s (the active one) is drawn now, for the HUD's "Next:", and starts after it
+// (BonusTick). 2, or 0 when no mission is possible now.
+double RunController::QueueBonusCard(ArenaMetrics& a, int seat, double now, MissionContext ctx) {
+    const MissionsConfig& mc = content_->missions();
+    ctx.style = false;
+    FillMissionContext(ctx);
+    std::string category;
+    const std::string& previous = a.bonus_next.empty() ? a.bonus.id : a.bonus_next.back().mission;
+    const int slot = a.bonus_given + static_cast<int>(a.bonus_next.size()) + (a.bonus_waiting >= 0 ? 1 : 0);
+    const MissionDef* m = missions::Draw(mc, ctx, BonusSeed(a), slot, previous, &category);
+    if (m == nullptr) return 0.0;
+    a.bonus_next.push_back({seat, m->id, m->name, category});
+    Event e = MakeEvent(EventType::PerkTriggered);
+    e.Add("source", "bonus_time").Add("trigger", "queued").Add("mission", m->id).Add("seat", seat)
+        .Add("waiting", a.bonus_next.size()).Add("now", now);
+    Emit(std::move(e));
+    return 2.0;
+}
+
+int RunController::BonusNextSeat() const {
+    const ArenaMetrics* a = CurrentArena();
+    if (a == nullptr || run_.phase != Phase::ArenaActive) return -1;
+    if (a->bonus_waiting >= 0) return a->bonus_waiting;
+    return a->bonus_next.empty() ? -1 : a->bonus_next.front().seat;
+}
+
+void RunController::EndBonusCards(double now, const char* why) {
+    ArenaMetrics* a = CurrentArena();
+    if (a == nullptr || run_.phase != Phase::ArenaActive) return;
+    const bool open = a->bonus.Open(now);
+    if (!open && a->bonus_next.empty() && a->bonus_waiting < 0) return;
+    Event e = MakeEvent(EventType::PerkTriggered);
+    e.Add("source", "bonus_time").Add("trigger", "ended").Add("mission", open ? a->bonus.id : std::string()).Add("why", why)
+        .Add("waiting", a->bonus_next.size()).Add("now", now);
+    Emit(std::move(e));
+    if (open) a->bonus.id.clear();  // no card: neither done nor missed
+    a->bonus_next.clear();
+    a->bonus_waiting = -1;
+}
+
 // A normal arena's card for `seat` (the active one), a card under way ended unpaid: 1, or 0 when no mission is possible now.
-double RunController::StartBonusCard(ArenaMetrics& arena, int seat, double now, MissionContext ctx) {
+double RunController::StartBonusCard(ArenaMetrics& arena, int seat, double now, MissionContext ctx, const ArenaMetrics::BonusNext* drawn) {
     const MissionsConfig& mc = content_->missions();
     ArenaMetrics* a = &arena;
     MissionState& s = a->bonus;
     ctx.style = false;
     FillMissionContext(ctx);
     std::string category;
-    const MissionDef* m = missions::Draw(mc, ctx, run_.seed ^ (0xB0B05EC5ull + static_cast<std::uint64_t>(a->arena) * 0x9E3779B97F4A7C15ull),
-                                         a->bonus_given, s.id, &category);
+    const MissionDef* m = drawn != nullptr ? mc.Find(drawn->mission) : nullptr;
+    if (m != nullptr) {
+        category = drawn->category;
+        const bool carried = category.empty() || std::find(ctx.categories.begin(), ctx.categories.end(), category) != ctx.categories.end();
+        if (!carried || !missions::Possible(mc, *m, ctx)) m = nullptr;
+    }
+    // Not the last one again, nor (the one that waited for the boss) the one already drawn to follow it.
+    const std::string previous = drawn == nullptr && s.id.empty() && !a->bonus_next.empty() ? a->bonus_next.front().mission : s.id;
+    if (m == nullptr) m = missions::Draw(mc, ctx, BonusSeed(*a), a->bonus_given, previous, &category);
     if (m == nullptr) return 0.0;  // a card under way goes on
     if (s.Open(now)) {  // the new one replaces it: the old card ends, nothing paid
         s.failed = true;
@@ -2907,7 +2973,8 @@ void RunController::DrawHourglasses() {
     const BonusTimeConfig& bt = content_->missions().bonus_time;
     const MapDef* own = content_->FindMapByStage(map_stage_);
     const bool bossMap = own != nullptr && own->boss.has_value();
-    director_->PickHourglasses(bossMap ? bt.boss_per_arena : bt.campaign_per_arena, HourglassSeed(), bossMap, hourglass_taken_, hourglass_arrivals_);
+    const int count = bossMap ? bt.boss_per_arena : online_run_ ? bt.online_per_arena : bt.campaign_per_arena;
+    director_->PickHourglasses(count, HourglassSeed(), bossMap, hourglass_taken_, hourglass_arrivals_);
 }
 
 void RunController::HourglassArrivals(const std::vector<std::array<double, 3>>& players) {
@@ -2944,6 +3011,40 @@ void RunController::BonusTick(double now, const BonusBoss& boss) {
         if (seat != previous) (void)ActivateSeat(previous);
     }
     MissionState& s = a->bonus;
+    // A card for two with one player down cannot be finished: it ends here, neither paid nor missed.
+    if (const MissionDef* m = s.Open(now) ? mc.Find(s.id) : nullptr; m != nullptr && IsPairKind(m->kind)) {
+        int standing = 0;
+        for (int seat = 0; seat < SeatCount(); ++seat) standing += SeatDown(seat) ? 0 : 1;
+        if (standing < 2) {
+            Event e = MakeEvent(EventType::PerkTriggered);
+            e.Add("source", "bonus_time").Add("trigger", "ended").Add("mission", s.id).Add("why", "a player is down").Add("now", now);
+            Emit(std::move(e));
+            s.id.clear();
+        }
+    }
+    // Two players: the card that waited starts with its full time once the one before it is over and its result was shown. One
+    // that can't be finished any more (nor any other) costs nothing.
+    const bool over = s.id.empty() || s.done || s.failed;
+    const double since = s.id.empty() ? -1.0e9 : s.done ? s.done_at : s.failed_at;
+    const bool bossArena = director_ && director_->map().boss && ChampionGuardsLeft() < 0;
+    if (over && !a->bonus_next.empty() && a->bonus_waiting < 0 && now >= since + mc.bonus_time.next_delay &&
+        (!bossArena || (boss.here && !boss.held && boss.hp_max > 0.0))) {
+        const ArenaMetrics::BonusNext next = a->bonus_next.front();
+        a->bonus_next.erase(a->bonus_next.begin());
+        MissionContext ctx;
+        ctx.boss_here = boss.here;
+        if (boss.here && boss.hp_max > 0.0) ctx.boss_hp = boss.hp / boss.hp_max;
+        ctx.grenades = boss.grenades;
+        ctx.hp_fraction = boss.hp_fraction;
+        ctx.big_alive = boss.big_alive;
+        const SeatScope turn(*this, next.seat);
+        if (StartBonusCard(*a, next.seat, now, std::move(ctx), &next) == 0.0) {
+            Event e = MakeEvent(EventType::PerkTriggered);
+            e.Add("source", "bonus_time").Add("trigger", "dropped").Add("mission", next.mission).Add("seat", next.seat)
+                .Add("enemies_left", RemainingEnemies()).Add("now", now);
+            Emit(std::move(e));
+        }
+    }
     if (const MissionDef* m = mc.Find(s.id); m != nullptr && IsBossKind(m->kind)) {
         const int before = s.progress;
         if (boss.held && last >= 0.0) missions::Hold(s, *m, now - last);
@@ -2979,13 +3080,16 @@ void RunController::BonusDone(ArenaMetrics& a, double now) {
     // Twice a chest's Naira (a chest pays supplies_base, and supplies_per_arena more each arena after the first), paid at
     // once as a chest pays it: the card says "DONE +N" the moment it is done, and the Naira on the HUD has to move with it
     // (MrPatriot's report, 2026-12-08: "clock challenges don't give out the money they say, just the points"; it came at
-    // the clear, lost in the stage's own Naira). The next reward a rarity better: the picker's, at the clear.
+    // the clear, lost in the stage's own Naira). The next reward a rarity better, both players', at the clear.
     const std::int64_t chest = eco.chests.supplies_base + eco.chests.supplies_per_arena * (std::max(1, run_.arena_index) - 1);
     const auto naira = static_cast<std::int64_t>(std::llround(static_cast<double>(chest) * bt.naira_chest_mult));
     const bool paid = naira > 0 && CreditSupplies(ArenaTx(a.arena, "bonus_time" + std::to_string(a.bonus_done)), naira, "bonus_time", false);
     if (paid) a.bonus_naira[owner] += naira;
     a.bonus_last_naira = paid ? naira : 0;
-    if (bt.reward_tier_up > 0.0) a.bonus_tier[owner] = true;
+    if (bt.reward_tier_up > 0.0) {
+        a.bonus_tier[owner] = true;
+        for (int seat = 0; seat < std::min(SeatCount(), 4); ++seat) a.bonus_tier[static_cast<std::size_t>(seat)] = true;  // both
+    }
     Event e = MakeEvent(EventType::PerkTriggered);
     e.Add("source", "bonus_time").Add("trigger", "done").Add("mission", a.bonus.id).Add("seat", static_cast<int>(owner))
         .Add("naira", naira).Add("paid", paid).Add("balance", run_.supplies.balance()).Add("now", now);
@@ -3011,11 +3115,44 @@ void RunController::NoteBonusBossHit(std::string_view kind, double now) {
     if (done) BonusDone(*a, now);
 }
 
-void RunController::BonusOnKill(ArenaMetrics& a, const KillEvent& kill, const WeaponInstance* weapon) {
+void RunController::NoteBonusBossHurt(double damage, double hp_max, double now) {
+    const MissionsConfig& mc = content_->missions();
+    ArenaMetrics* a = CurrentArena();
+    if (!mc.bonus_time.enabled || !run_.active || run_.style || run_.phase != Phase::ArenaActive || a == nullptr || IsArenaComplete() ||
+        !(damage > 0.0) || !(hp_max > 0.0)) {
+        return;
+    }
+    MissionState& s = a->bonus;
+    const MissionDef* m = s.Open(now) ? mc.Find(s.id) : nullptr;
+    if (m == nullptr || m->kind != MissionKind::PairBoss) return;
+    const int before = s.progress;
+    const bool done = missions::OnBossHurt(s, *m, ActiveSeat(), 100.0 * damage / hp_max, now);
+    if (s.progress != before) {
+        Event e = MakeEvent(EventType::PerkTriggered, EventLevel::Debug);
+        e.Add("source", "bonus_time").Add("trigger", "boss_hurt").Add("mission", s.id).Add("seat", ActiveSeat())
+            .Add("progress", s.progress).Add("target", s.target).Add("now", now);
+        Emit(std::move(e));
+    }
+    if (done) BonusDone(*a, now);
+}
+
+void RunController::BonusOnKill(ArenaMetrics& a, KillEvent kill, const WeaponInstance* weapon) {
     const MissionsConfig& mc = content_->missions();
     MissionState& s = a.bonus;
     const MissionDef* m = mc.bonus_time.enabled ? mc.Find(s.id) : nullptr;
     if (m == nullptr || !s.Open(kill.now)) return;
+    if (kill.card) {  // the host's facts (online)
+        const KillEvent::CardFacts& f = *kill.card;
+        if (!kill.weapon_id) kill.weapon_id = f.weapon_id;
+        if (f.melee) kill.was_melee = true;
+        kill.headshot = kill.headshot || f.headshot;
+        kill.from_behind = kill.from_behind || f.from_behind;
+        kill.knee = kill.knee || f.knee;
+        kill.grenade = kill.grenade || f.grenade;
+        kill.target_is_boss = kill.target_is_boss || f.boss;
+        if (!kill.killer_hp_fraction) kill.killer_hp_fraction = f.hp_fraction;
+        if (weapon == nullptr && kill.weapon_id) weapon = ApplicableWeapon(kill.weapon_id, kill.was_melee, kill.weapon_instance_id);
+    }
     MissionKill mk;
     mk.now = kill.now;
     mk.melee = kill.was_melee.value_or(false);
@@ -3035,6 +3172,8 @@ void RunController::BonusOnKill(ArenaMetrics& a, const KillEvent& kill, const We
     mk.knee = kill.knee;
     mk.grenade = kill.grenade;
     mk.boss = kill.target_is_boss;
+    mk.seat = ActiveSeat();
+    mk.hurt_by = kill.hurt_by;
     mk.hp_fraction = kill.killer_hp_fraction.value_or(1.0);
     const int before = s.progress;
     if (missions::OnKill(mc, s, *m, mk)) {
@@ -3052,6 +3191,8 @@ void RunController::BonusOnHit(ArenaMetrics& a, double now) {
     const MissionsConfig& mc = content_->missions();
     const MissionDef* m = mc.bonus_time.enabled ? mc.Find(s.id) : nullptr;
     if (m == nullptr || !s.Open(now) || IsArenaComplete()) return;
+    // Two players (the user, 2026-12-17): Untouchable is the one's who picked it up, Show Off's seconds the one's who taunted.
+    if (SeatCount() > 1 && ActiveSeat() != (m->kind == MissionKind::BossTaunt ? s.by : a.bonus_owner)) return;
     missions::OnHit(s, *m, now);
     if (!s.failed) return;
     ++a.bonus_missed;
@@ -3061,7 +3202,7 @@ void RunController::BonusOnHit(ArenaMetrics& a, double now) {
     Emit(std::move(e));
 }
 
-void RunController::BonusTaunt(double now, double boss_meters) {
+void RunController::BonusTaunt(double now, double boss_meters, double partner_meters) {
     const MissionsConfig& mc = content_->missions();
     ArenaMetrics* a = CurrentArena();
     if (!mc.bonus_time.enabled || !run_.active || run_.phase != Phase::ArenaActive || a == nullptr || IsArenaComplete()) return;
@@ -3070,12 +3211,13 @@ void RunController::BonusTaunt(double now, double boss_meters) {
     if (m == nullptr || !s.Open(now)) return;
     const int before = s.progress;
     const int step = s.step;
-    if (missions::OnTaunt(mc, s, *m, now, boss_meters)) {
+    if (missions::OnTaunt(mc, s, *m, now, boss_meters, ActiveSeat(), partner_meters)) {
         BonusDone(*a, now);
-    } else if (s.progress != before || s.step != step || m->kind == MissionKind::BossTaunt) {
+    } else if (s.progress != before || s.step != step || m->kind == MissionKind::BossTaunt || m->kind == MissionKind::PairTaunt) {
         Event e = MakeEvent(EventType::PerkTriggered, EventLevel::Debug);
         e.Add("source", "bonus_time").Add("trigger", "taunt").Add("mission", s.id).Add("progress", s.progress)
-            .Add("boss_meters", boss_meters).Add("step", s.step).Add("now", now);
+            .Add("boss_meters", boss_meters).Add("partner_meters", partner_meters).Add("seat", ActiveSeat()).Add("step", s.step)
+            .Add("now", now);
         Emit(std::move(e));
     }
 }
@@ -3091,6 +3233,8 @@ std::optional<RunController::MissionView> RunController::BonusMission(double now
     v.state = a->bonus;
     v.length = std::max(1.0, a->bonus.ends - a->bonus.started);
     v.now = now;
+    v.owner = a->bonus_owner;
+    if (!a->bonus_next.empty()) v.next = a->bonus_next.front().name;
     return v;
 }
 
@@ -3238,9 +3382,17 @@ KillOutcome RunController::OnEnemyKilled(const KillEvent& kill, std::vector<Heal
             ++a.scored_kills;
             a.last_kill_melee = playerKill && kill.was_melee.value_or(false);
         }
+        // A normal arena's Bonus Time card; the Executioner's men count too (the arena is the fight against them). Online a
+        // kill nobody is credited with can be a player's to the card all the same (KillEvent::card).
+        if (!run_.style && within_budget && (!add || ChampionGuards() > 0)) {
+            if (playerKill) {
+                BonusOnKill(a, kill, weapon);
+            } else if (kill.card && kill.card->seat >= 0 && kill.card->seat < SeatCount()) {
+                const SeatScope turn(*this, kill.card->seat);
+                BonusOnKill(a, kill, nullptr);
+            }
+        }
         if (playerKill) {
-            // A normal arena's Bonus Time card; the Executioner's men count too (the arena is the fight against them).
-            if (!run_.style && within_budget && (!add || ChampionGuards() > 0)) BonusOnKill(a, kill, weapon);
             ++a.player_kills;
             ++a.seat_kills[static_cast<std::size_t>(ActiveSeat())];
             if (kill.was_melee.value_or(false)) {
@@ -3954,6 +4106,12 @@ Status RunController::BossToChampion(std::string_view champion_class, std::vecto
     std::stable_sort(champion_adds_.begin(), champion_adds_.end(), [](const MapEnemy& a, const MapEnemy& b) { return a.weight > b.weight; });
     enraged_add_.reset();
     boss_fell_back_ = true;
+    // A Bonus Time card under way was the boss's: it starts over with the champion, its full time to come.
+    if (ArenaMetrics* a = CurrentArena(); a != nullptr && a->bonus.Open(now)) {
+        if (a->bonus_waiting < 0) a->bonus_waiting = a->bonus_owner;
+        a->bonus.id.clear();
+        a->bonus_given = std::max(0, a->bonus_given - 1);
+    }
     Event e = MakeEvent(EventType::BossPhase);
     e.Add("boss", was).Add("champion", true).Add("fell_back_to", found->unit_class).Add("hp", director_->BossHp()).Add("now", now);
     Emit(std::move(e));

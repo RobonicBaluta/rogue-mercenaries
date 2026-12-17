@@ -21,6 +21,7 @@ void OnlinePickupNotice(std::string message, double now) {
 }
 
 #include "online_arena_chests.inc"
+#include "online_arena_bonus.inc"
 
 struct OnlineRematch {
     online_maps::Replay replay;
@@ -255,6 +256,10 @@ void StopOnlineStage(const char* reason) {
     if (g_onlineStageStartup && !g_onlineStageStartup->host)
         CheckpointOnlineArena(*g_onlineStageStartup, netprobe::GetArenaExchangeStatus());
     g_onlineChests.Clear(true);
+    // Bonus Time's card ends with the match: neither paid nor missed.
+    if (auto* session = g_onlineStageStartup && g_onlineStageStartup->bridge ? g_onlineStageStartup->bridge->Session() : nullptr)
+        session->WithSeatRun(0, [&](rm::RunController& run) { run.EndBonusCards(Now(), reason ? reason : "the online stage stopped"); });
+    g_onlineBonus.Clear(true);
     if (g_onlineMapRematch) {
         autopilot::EndOnlineRematch();
         ClearMercMatchEnd();
@@ -695,6 +700,7 @@ void DriveOnlineStage(double now) {
         SettleOnlineProfile();
         g_onlineStopReturn.reset();
         if (g_onlineChests.state.epoch) g_onlineChests.Clear(false);
+        if (g_onlineBonus.epoch) g_onlineBonus.Clear(false);
         g_onlineStartupHoldDeadline = 0;
         g_onlineCombatBindsHits.store(false, std::memory_order_relaxed);
         if (g_onlineStageUiHost.SuppressNormalUi()) g_onlineStageUiHost.RequestClose();
@@ -943,6 +949,7 @@ void DriveOnlineStage(double now) {
         StopOnlineStage("A chest inventory receipt could not be verified.");
         return;
     }
+    if (wave.displayPhase == 1 || wave.displayPhase == 2) g_onlineBonus.Tick(startup, wave.displayPhase == 1, now);
     if (!ServiceOnlineHeals(startup, exchange)) {
         StopOnlineStage("Healing could not be verified on its owner.");
         return;

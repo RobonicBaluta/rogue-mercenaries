@@ -180,6 +180,13 @@ public:
             in.finisher = result.score->finisher;
             in.rating = result.rating;
             in.plus = result.score->plus;
+            if (result.bonus) {  // BONUS TIME's row (the Hourglasses online workshop, 2026-12-17), as offline
+                in.bonusGiven = result.bonus->given;
+                in.bonusDone = result.bonus->done;
+                in.bonusMissed = result.bonus->missed;
+                in.bonusPoints = result.bonus->points;
+                in.bonusNaira = result.bonus->naira;
+            }
             if (content_) {
                 in.marks = content_->economy().rating.score.marks;
                 in.chainSeconds = content_->economy().rating.score.chain_seconds;

@@ -154,8 +154,16 @@ struct ArenaMetrics {
     std::array<MissionState, 4> missions{};
     // Bonus Time (rm/missions.h BonusTimeConfig). A normal arena's card (one at a time, both players' kills count) and the
     // seat that picked it up; the cards given, done and missed; the Naira the done ones paid each seat (at once, as the
-    // card says it) and the last one's; what they owe each seat at the clear (a rarity on the next reward).
+    // card says it) and the last one's; what they owe each seat at the clear (a rarity on the next reward: both players').
+    // Two players: the cards picked up while one runs wait in `bonus_next`, drawn when they are picked up (the HUD's "Next:").
+    struct BonusNext {
+        int seat = 0;  // who picked it up
+        std::string mission;
+        std::string name;
+        std::string category;
+    };
     MissionState bonus;
+    std::vector<BonusNext> bonus_next;
     int bonus_owner = 0;
     int bonus_given = 0;
     int bonus_done = 0;

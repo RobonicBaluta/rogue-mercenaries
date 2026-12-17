@@ -11918,6 +11918,27 @@ struct LegWatch {
     double until = 0.0;
 };
 std::vector<LegWatch> g_legWatches;
+void WatchLegHits(double now);  // below, with DriveMissions (an online arena's too: online_arena_bonus.inc)
+// Whether `enemy` was shot in the leg a moment ago (missions.json knee_seconds).
+bool KneeShot(std::uintptr_t enemy, double now) {
+    const auto knee = g_kneeAt.find(enemy);
+    return knee != g_kneeAt.end() && now - knee->second <= g->content->missions().knee_seconds;
+}
+// The hourglasses on the ground, for their signs (DrawHourglassSigns): the map's own and the mod's. DriveBonusTime keeps it, in an
+// online arena online_arena_bonus.inc.
+std::vector<std::array<float, 3>> g_hourglasses;
+bool CarriesGrenade();                                              // below, with DriveBonusTime
+double MetersFromBoss(std::uintptr_t player, std::uintptr_t boss);  // below, with DriveMissions
+// The spots an arena's hourglasses stand at (PlaceArenaChests): each as the run's director drew it and how it stands there.
+struct GlassSpot {
+    std::array<float, 3> spot{};
+    GlassStand stand;
+};
+std::vector<GlassSpot> HourglassStands(rm::RunController& run, const std::vector<std::array<double, 3>>& arrivals);
+// Online, the host (online_arena_bonus.inc): the guest's kill as its Bonus Time card counts it.
+std::optional<rm::KillEvent::CardFacts> OnlineCardFacts(const EnemyHitResult& hit, bool melee, double now);
+int OnlineGrenadeThrower(online_run::HostSession& session, std::string_view cls);  // whose a thrown one of `cls` is there, -1 nobody's
+void OnlineNoteHurt(std::uintptr_t enemy, int seat, int amount, int max, double now);  // a hit outside the game's own (a special, an element)
 constexpr double kGrenadeKillWindow = 5.0;  // a kill this long after a grenade was in hand, with no gun in hand: the grenade's
 
 // The moves only made from behind (the user, 2026-12-02: "special melee that can only be done from behind, like the neck
@@ -11954,9 +11975,7 @@ rm::KillEvent NativeKillEvent(const EnemyHitResult& hit, double now) {
         const bool melee = kill.was_melee.value_or(false);
         kill.headshot = !melee && hit.part == re5::off::kPartKindHead;
         kill.from_behind = melee && (BackMove(action) || FacingAway(hit.enemy, hit.attacker));
-        if (const auto knee = g_kneeAt.find(hit.enemy); melee && knee != g_kneeAt.end()) {
-            kill.knee = now - knee->second <= g->content->missions().knee_seconds;
-        }
+        kill.knee = melee && KneeShot(hit.enemy, now);
         if (!melee && !kill.weapon_id) {
             const std::uintptr_t slot = EquippedGunSlot();
             const std::uint32_t item = slot ? ReadOr<std::uint32_t>(slot + re5::off::kSlotItemId, 0) : 0;
@@ -11974,8 +11993,9 @@ rm::KillEvent NativeKillEvent(const EnemyHitResult& hit, double now) {
         }
     } else if (hit.attackerIsPlayer && hit.attacker) {
         // Another player (online the guest's copy on the host, which plays its own actions as sent): a melee kill of its own
-        // (Krauser's arrows online, 2026-11-30); its gun is the other machine's to know.
+        // (Krauser's arrows online, 2026-11-30); its gun is the other machine's to know, which says it for the Bonus Time card.
         kill.was_melee = engine::InMeleeAction(hit.attacker);
+        if (OnlineArenaOwnsMatch()) kill.card = OnlineCardFacts(hit, kill.was_melee.value_or(false), now);
     }
     return kill;
 }
@@ -12113,6 +12133,19 @@ constexpr double kVictimSeatSeconds = 30.0;  // a burn the elements keep going o
 int VictimSeat(std::uintptr_t enemy, double now) {
     const auto it = g_victimSeat.find(enemy);
     return it != g_victimSeat.end() && now - it->second.second < kVictimSeatSeconds ? it->second.first : -1;
+}
+// Split screen: the players whose hits hurt each enemy, a bit each (the Bonus Time card Tag Team: "one hurts it, the other
+// finishes it"), until it dies or the arena ends.
+std::map<std::uintptr_t, unsigned> g_hurtBy;
+void NoteHurtBy(std::uintptr_t enemy, int seat) {
+    if (g->run->SeatCount() > 1 && seat >= 0 && seat < 4) g_hurtBy[enemy] |= 1u << seat;
+}
+unsigned TakeHurtBy(std::uintptr_t enemy) {
+    const auto it = g_hurtBy.find(enemy);
+    if (it == g_hurtBy.end()) return 0;
+    const unsigned seats = it->second;
+    g_hurtBy.erase(it);
+    return seats;
 }
 
 // Each player's last kill refill (RefillHeldGun), for the reload trace (WatchReloads): when, the magazine before and after.
@@ -12275,9 +12308,7 @@ void ReportEnemyDeath(std::uintptr_t enemy, int maxHp, double now, const char* h
     }
     if (hold.held) {
         kill.from_behind = hold.back;
-        if (const auto knee = g_kneeAt.find(enemy); knee != g_kneeAt.end()) {
-            kill.knee = now - knee->second <= g->content->missions().knee_seconds;
-        }
+        kill.knee = KneeShot(enemy, now);
         if (const auto hp = engine::ReadHp(engine::LocalPlayer()); hp && hp->max > 0) {
             kill.killer_hp_fraction = static_cast<double>(hp->hp) / static_cast<double>(hp->max);
         }
@@ -12287,6 +12318,7 @@ void ReportEnemyDeath(std::uintptr_t enemy, int maxHp, double now, const char* h
         }
     }
     kill.target_is_boss = enemy == g->boss.unit;
+    kill.hurt_by = TakeHurtBy(enemy);
     if (g_bossAddUnits.erase(enemy) > 0) QueueAddFall(enemy, now);  // an add that is a boss falls as one
     kill.enemy_id = EnemyKillId(enemy, maxHp);
     if (countedHere) {
@@ -17497,6 +17529,22 @@ void ForgetPartnerHeals();
 // there each player hit takes its attacker's run multiplier from the host session: seat 0 the host's own, seat 1 a hit by
 // the other player's character. Grenades, bombs and barrels keep their own rules; the guest's own hook leaves its copy's
 // hits alone (its run is not active, x1). nullopt: not the host of a running online arena, or no player's hit.
+void OnlineNoteHurt(std::uintptr_t enemy, int seat, int amount, int max, double now) {
+    if (!g_onlineStageStartup || !g_onlineStageCombat.started || g_onlineStageCombat.cleared || !g->onlineWave.isHost) return;
+    auto* session = g_onlineStageStartup->bridge ? g_onlineStageStartup->bridge->Session() : nullptr;
+    if (session && session->active()) g_onlineStageCombat.NoteHurt(*session, enemy, seat, amount, max, now);
+}
+// A thrown grenade's or a bomb's hit on the online boss, for Bonus Time's Mixed Arsenal: its thrower's, as offline's.
+void OnlineThrownOnBoss(std::uintptr_t enemy, std::uintptr_t attacker) {
+    if (!enemy || !attacker || !g_missionFacts || !g->onlineWave.isHost) return;
+    if (enemy != OnlineBossUnit() && (g_onlineStageCombat.championUnit == 0 || enemy != g_onlineStageCombat.championUnit)) return;
+    const std::string by = engine::ClassName(attacker);
+    const char* kind = by == "uWp06" || by == "uWp07" ? "grenade" : by == "uWp0a" ? "proximity_bomb" : nullptr;
+    auto* session = g_onlineStageStartup && g_onlineStageStartup->bridge ? g_onlineStageStartup->bridge->Session() : nullptr;
+    const int seat = kind && session ? OnlineGrenadeThrower(*session, by) : -1;
+    if (seat >= 0) session->WithSeatRun(seat, [&](rm::RunController& run) { run.NoteBonusBossHit(kind, Now()); });
+}
+
 struct LevelSeatState;
 LevelSeatState& LevelSeatOf(int seat);
 double LevelPerksOnHitIn(const OutgoingHit& hit, const rm::HitContext& ctx, double multiplier, const rm::RunState& state,
@@ -17531,6 +17579,10 @@ std::optional<double> OnlineHostOutgoing(const OutgoingHit& hit) {
     ctx.target_class = engine::ClassName(hit.enemy);
     ctx.target_is_boss_for_perks =
         hit.enemy == OnlineBossUnit() || (g_onlineStageCombat.championUnit != 0 && hit.enemy == g_onlineStageCombat.championUnit);
+    // Bonus Time (2026-12-17): the guest's gun as its own PC says it, for the card's kinds of hits on a boss (Mixed Arsenal) and
+    // its leg shots (Knee Breaker; LevelPerksOnHitIn watches those of a gun known here).
+    if (const rm::WeaponBaseDef* gun = seat == 1 && !*ctx.is_melee ? OnlineGuestGun() : nullptr) ctx.card_weapon_id = gun->id;
+    if (g_missionFacts && !*ctx.is_melee && !ctx.weapon_id && g_legWatches.size() < 64) g_legWatches.push_back({hit.enemy, ctx.now + 0.5});
     const auto result = session->Outgoing(seat, ctx);
     if (!result) return std::nullopt;
     // Its gun's elements and legendary effects: applied here, on the host's enemies, for either player (DriveElements).
@@ -18203,6 +18255,7 @@ void DriveDirector(double now) {
         }
         std::string id = "dir_" + std::to_string(r.ticket);
         g->directorUnits[unit] = id;
+        g_hurtBy.erase(unit);  // whoever stood at this address before
         NotePlaced(unit, pos, now, "spawned");
         // A fast kill can remove the unit from the game's enemy list before DetectEnemyDeaths
         // gets its first live snapshot. Seed its record while the successful spawn is still here.
@@ -19511,15 +19564,13 @@ void UpdatePreloads() {
     // A character skill's borrowed list (Josh's Maximum Straight: Reunion Josh's archive, about 9 MB; 2026-12-10).
     for (const char* archive : skillArchives) extras.enemyArchives.push_back(archive);
     // Bonus Time's hourglass on a map without any of its own (the Hourglasses everywhere workshop, 2026-12-15): its model, which
-    // only the Mercenaries stages bring. Solo and split screen; online follows as its own card.
-    const rm::MapDef* hourglassMap = CurrentMap();
+    // only the Mercenaries stages bring. Online (2026-12-17) with the campaign area the session goes to, on both PCs.
+    const int hourglassStage = onlineLoads ? onlineCampaign : CurrentMapKey();
+    const rm::MapDef* hourglassMap = onlineLoads ? (hourglassStage >= 0 ? g->content->FindMapByStage(hourglassStage) : nullptr) : CurrentMap();
     if (runLoads && g->content->missions().bonus_time.enabled &&
-        (hourglassMap != nullptr ? hourglassMap->NeedsHourglasses() : CurrentMapKey() >= kFirstCampaignStage)) {
-        if (!onlineLoads) {
-            extras.enemyArchives.push_back(world::kHourglassArchive);
-        } else if (static int logged = 0; logged++ < 4) {
-            RM_LOGI("online hourglasses: stage %d's left out (solo and split screen only)", CurrentMapKey());
-        }
+        (hourglassMap != nullptr ? hourglassMap->NeedsHourglasses() : hourglassStage >= kFirstCampaignStage)) {
+        extras.enemyArchives.push_back(world::kHourglassArchive);
+        if (onlineLoads) RM_LOGI("resources: online campaign area %d has no hourglasses of its own: their model goes with the next loads", hourglassStage);
     }
     for (const std::string& archive : besideArchives) extras.enemyArchives.push_back(archive);
     if (!besideArchives.empty()) RM_LOGI("resources: %zu unique(s) beside their base guns load their own archives", besideArchives.size());
@@ -19567,6 +19618,37 @@ void UpdatePreloads() {
     resources::SetRunExtras(std::move(extras));
 }
 
+// Where the arena's hourglasses stand (Director::PickHourglasses): drawn away from `arrivals` first when the map has no start of
+// its own. Each on the floor one sees, not at the spot's own height (glass_stand.h: under that floor it could not be picked up); a
+// spot with something solid over it or no floor to walk on is given back and others are drawn.
+std::vector<GlassSpot> HourglassStands(rm::RunController& run, const std::vector<std::array<double, 3>>& arrivals) {
+    std::vector<GlassSpot> stands;
+    if (!run.director()) return stands;
+    if (!arrivals.empty()) {
+        run.HourglassArrivals(arrivals);
+        RM_LOGI("bonus time: this map has no start of its own; the hourglasses drawn from the player's %.0f %.0f %.0f", arrivals[0][0],
+                arrivals[0][1], arrivals[0][2]);
+    }
+    for (int tries = 1;; ++tries) {
+        stands.clear();
+        std::vector<std::array<double, 3>> refused;
+        for (const auto& p : run.director()->hourglasses()) {
+            const std::array<float, 3> spot = {static_cast<float>(p[0]), static_cast<float>(p[1]), static_cast<float>(p[2])};
+            const GlassStand stand = world::HourglassStand(spot.data());
+            if (stand.fits) {
+                stands.push_back({spot, stand});
+                continue;
+            }
+            refused.push_back(p);
+            RM_LOGI("bonus time: no hourglass at %.0f %.0f %.0f, %s; another spot", spot[0], spot[1], spot[2],
+                    stand.over ? ("something stands " + std::to_string(std::lround(*stand.over - spot[1])) + " over it").c_str()
+                               : "no floor to walk on");
+        }
+        if (refused.empty() || tries == 12) return stands;  // the last draw is the one that stands
+        run.HourglassesElsewhere(refused);
+    }
+}
+
 // M4.1: a run on a map with chest positions brings its own chests. The stage's time-bonus
 // statues stay off from START RUN on (they are created while the match loads); each arena
 // places the positions its director picked, once, when the match is running.
@@ -19603,9 +19685,9 @@ void PlaceArenaChests() {
     RM_LOGI("chests: %d of %zu placed for arena %d", placed, director->chests().size(), run.state().arena_index);
     // Bonus Time's hourglasses on a map without any of its own (Director::PickHourglasses), from the arena's start.
     if (director->hourglasses().empty() || onlineLoads) return;
+    std::vector<std::array<double, 3>> standing;
     if (map && !map->start) {
         // The game puts the players at one of this map's entrances (Aheri's): drawn away from where they stand.
-        std::vector<std::array<double, 3>> standing;
         for (int seat = 0; seat < (run.SeatCount() > 1 ? 2 : 1); ++seat) {
             const std::uintptr_t unit = seat > 0 ? engine::HumanPlayerInSlot(seat) : engine::LocalPlayer();
             if (!unit) continue;
@@ -19613,36 +19695,10 @@ void PlaceArenaChests() {
             UnitPosition(unit, at);
             standing.push_back({at[0], at[1], at[2]});
         }
-        run.HourglassArrivals(standing);
-        if (!standing.empty()) {
-            RM_LOGI("bonus time: this map has no start of its own; the hourglasses drawn from the player's %.0f %.0f %.0f", standing[0][0],
-                    standing[0][1], standing[0][2]);
-        }
     }
-    // Each on the floor one sees, not at the spot's own height (glass_stand.h: under that floor it could not be picked up); a
-    // spot with something solid over it or no floor to walk on is given back and others are drawn.
     const std::size_t wanted = director->hourglasses().size();
-    std::vector<std::pair<std::array<float, 3>, GlassStand>> stands;
-    for (int tries = 1;; ++tries) {
-        stands.clear();
-        std::vector<std::array<double, 3>> refused;
-        for (const auto& p : director->hourglasses()) {
-            const std::array<float, 3> spot = {static_cast<float>(p[0]), static_cast<float>(p[1]), static_cast<float>(p[2])};
-            const GlassStand stand = world::HourglassStand(spot.data());
-            if (stand.fits) {
-                stands.push_back({spot, stand});
-                continue;
-            }
-            refused.push_back(p);
-            RM_LOGI("bonus time: no hourglass at %.0f %.0f %.0f, %s; another spot", spot[0], spot[1], spot[2],
-                    stand.over ? ("something stands " + std::to_string(std::lround(*stand.over - spot[1])) + " over it").c_str()
-                               : "no floor to walk on");
-        }
-        if (refused.empty() || tries == 12) break;  // the last draw is the one that stands
-        run.HourglassesElsewhere(refused);
-    }
     int glasses = 0;
-    for (const auto& [spot, stand] : stands) glasses += world::PlaceHourglass(spot.data(), stand) != 0 ? 1 : 0;
+    for (const GlassSpot& s : HourglassStands(run, standing)) glasses += world::PlaceHourglass(s.spot.data(), s.stand) != 0 ? 1 : 0;
     RM_LOGI("bonus time: %d of %zu hourglasses placed for arena %d (stage %d)", glasses, wanted, run.state().arena_index, CurrentMapKey());
 }
 
@@ -20757,7 +20813,8 @@ struct PanelReading {
     // in the first (`bonusCard`, both players', `bonusNaira` what it pays), the clock's last change and its serial.
     std::array<std::optional<rm::RunController::MissionView>, 2> missions;
     bool bonusCard = false;
-    int bonusOwner = 0;  // the player whose pickup it pays (split screen's label)
+    int bonusOwner = 0;  // the player who picked it up (split screen's label, and online's)
+    std::string bonusNext;  // the card that waits after it (two players), "" none
     std::int64_t bonusNaira = 0;
     double clockChange = 0.0;
     int clockSerial = 0;
@@ -20843,6 +20900,14 @@ std::optional<PanelReading> ReadPanel(double now) {
                         state->champion->hp, state->champion->max, state->champion->phase, state->champion->phases,
                         g->onlineWave.isHost ? "host" : "guest");
             }
+        }
+        // Bonus Time's card, the same on both screens (the Hourglasses online workshop, 2026-12-17; online_arena_bonus.inc).
+        if (auto card = g_onlineBonus.View(now)) {
+            data.bonusCard = true;
+            data.bonusNaira = g_onlineBonus.shown.card.naira;
+            data.bonusOwner = card->owner;
+            data.bonusNext = card->next;
+            data.missions[0] = std::move(card);
         }
         // M11b B6: this player's charm counter (the Uroboros Virus's stacks), from its specials' run.
         WithSpecialsRun([&] {
@@ -20934,6 +20999,7 @@ std::optional<PanelReading> ReadPanel(double now) {
                 data.bonusCard = true;
                 // What the done card paid (RunController::BonusDone pays it at once, onto the Naira beside it).
                 data.bonusNaira = run.state().arenas.empty() ? 0 : run.state().arenas.back().bonus_last_naira;
+                data.bonusNext = card->next;
                 data.missions[0] = std::move(card);
                 data.missions[1].reset();
                 data.bonusOwner = run.state().arenas.empty() ? 0 : run.state().arenas.back().bonus_owner;
@@ -21712,12 +21778,22 @@ std::string StrikeEnemy(std::uintptr_t enemy, int damage, int reaction, double n
         if (const auto before = engine::ReadHp(enemy); before && before->hp > 0 && damage >= before->hp)
             engine::StartAction(enemy, re5::off::kEm10DmgFlyoff, ReactionClass(re5::off::kEm10DmgFlyoff));
     }
+    const auto struck = engine::ReadHp(enemy);
     if (!director::Damage(enemy, damage)) return "missed";
     ++g_move.hits;
     g_specialVictims[enemy] = now;
-    if (g_specialsSide == SpecialsSide::OnlineHost) g_onlineSpecialCredit[enemy] = {SpecialsRun().ActiveSeat(), now};
+    if (g_specialsSide == SpecialsSide::OnlineHost) {
+        g_onlineSpecialCredit[enemy] = {SpecialsRun().ActiveSeat(), now};
+        if (struck) OnlineNoteHurt(enemy, SpecialsRun().ActiveSeat(), std::min(damage, std::max(0, struck->hp)), struck->max, now);
+    }
     // Split screen: its death (seen after the seats' turns) is the player whose move it was, for their kill-charged skill too.
-    else if (!SpecialsOnline() && g->run->SeatCount() > 1) g_victimSeat[enemy] = {SpecialsRun().ActiveSeat(), now};
+    else if (!SpecialsOnline() && g->run->SeatCount() > 1) {
+        g_victimSeat[enemy] = {SpecialsRun().ActiveSeat(), now};
+        NoteHurtBy(enemy, SpecialsRun().ActiveSeat());
+        if (enemy == g->boss.unit && struck && struck->max > 0) {  // Double Trouble counts his moves as his hits
+            g->run->NoteBonusBossHurt(std::min(damage, std::max(0, struck->hp)), struck->max, now);
+        }
+    }
     const auto hp = engine::ReadHp(enemy);
     if (!hp || hp->hp <= 0) return "killed";
     if (reaction < 0) return "hit";
@@ -21887,6 +21963,7 @@ struct QueuedProc {
 };
 std::vector<QueuedProc> g_queuedProcs;
 int g_procSeat = -1;  // online: the seat of the proc being applied (ApplyProc), else -1
+int g_procLocalSeat = -1;  // split screen: the run's seat whose proc is being applied, else -1
 std::map<std::string, int> g_procLogged;  // log lines per proc kind this match
 
 // M11b B6: the arena enemies the host's elements hold now, most urgent first (frozen, burning, poisoned), as the
@@ -22031,7 +22108,13 @@ bool ElementDamage(std::uintptr_t enemy, double amount, double now, Reaction onK
     if (g->onlineWave.isHost && OnlineHostSpecialsSession()) {
         int seat = g_procSeat;
         if (const auto st = g_elementStatus.find(enemy); seat < 0 && st != g_elementStatus.end()) seat = st->second.seat;
-        if (seat == 0 || seat == 1) g_onlineSpecialCredit[enemy] = {seat, now};
+        if (seat == 0 || seat == 1) {
+            g_onlineSpecialCredit[enemy] = {seat, now};
+            OnlineNoteHurt(enemy, seat, std::min(dmg, hp->hp), hp->max, now);
+        }
+    } else if (g_procLocalSeat >= 0) {  // split screen: a chain's jump, a cloud: the player's whose proc it is
+        g_victimSeat[enemy] = {g_procLocalSeat, now};
+        NoteHurtBy(enemy, g_procLocalSeat);
     }
     // The panel's DAMAGE counts it as a hit's (the user, 2026-11-22: the flamethrower's "doesn't show
     // as dealing damage in hud"); a death it misses is DriveZeroHealth's.
@@ -23409,6 +23492,7 @@ void ApplyGuestSpecials(online_run::HostSession& session, double now) {
             g_onlineSpecialCredit[*unit] = {1, now};
             if (use.move == online_specials::Move::ArmSweep) g_meleeSpecialVictims[*unit] = now;  // Krauser's arrows back
             combat.personal[1].Damage(std::min(damage, hp->hp), now);
+            OnlineNoteHurt(*unit, 1, std::min(damage, hp->hp), hp->max, now);
             ++applied;
             kills += lethal ? 1 : 0;
             if (results.size() < 120) results += " " + std::to_string(hit.enemy) + ":" + std::to_string(hp->hp) + "->" + std::to_string(std::max(0, hp->hp - damage));
@@ -23588,6 +23672,10 @@ void ApplyProc(const QueuedProc& q, double now) {
         explicit ProcSeat(int seat) : before(g_procSeat) { g_procSeat = seat; }
         ~ProcSeat() { g_procSeat = before; }
     } procSeat(q.seat);
+    struct LocalSeat {  // split screen: what it hurts, that player hurt
+        LocalSeat(int seat) { g_procLocalSeat = seat; }
+        ~LocalSeat() { g_procLocalSeat = -1; }
+    } localSeat(q.seat < 0 && g->run->SeatCount() > 1 ? q.localSeat : -1);
     const rm::WeaponProc& p = q.proc;
     const std::string kind(rm::ProcKindName(p.kind));
     int reached = 0;
@@ -27252,9 +27340,9 @@ bool BigEnemyAlive() {
 
 // How far (metres, on the floor) `player` is from the arena's boss: its origin or its nearest bone, as the flamethrower reaches
 // a big one (U-8's origin is metres from its legs). -1: no boss on the field.
-double BossMeters(std::uintptr_t player) {
-    const std::uintptr_t boss = g->boss.unit;
-    if (!boss || g->boss.dead || !player) return -1.0;
+double BossMeters(std::uintptr_t player) { return g->boss.dead ? -1.0 : MetersFromBoss(player, g->boss.unit); }
+double MetersFromBoss(std::uintptr_t player, std::uintptr_t boss) {
+    if (!boss || !player) return -1.0;
     float me[3], at[3];
     UnitPosition(player, me);
     UnitPosition(boss, at);
@@ -27270,20 +27358,22 @@ double BossMeters(std::uintptr_t player) {
     return best / 100.0;
 }
 
-void DriveMissions(double now) {
-    rm::RunController& run = *g->run;
-    const bool inArena = g->match.inMatch && run.phase() == rm::Phase::ArenaActive && g->content->missions().enabled;
-    const bool style = inArena && run.StyleRun();
-    // A normal arena's Bonus Time card (rm/missions.h BonusTimeConfig): its leg shots and taunts count too.
-    const auto bonus = inArena && !style ? run.BonusMission(now) : std::nullopt;
-    const bool card = bonus && bonus->state.Open(now);
-    g_missionFacts = style || card;
-    if (!style && !card) {
-        g_legWatches.clear();
-        g_kneeAt.clear();
-        for (MissionSeatWatch& w : g_missionWatch) w = {};
-        return;
+// How far (metres, on the floor) the player whose turn it is stands from the other one; -1: there is none.
+double PartnerMeters() {
+    const std::uintptr_t me = engine::LocalPlayer();
+    for (int slot = 0; me && slot < 4; ++slot) {
+        const std::uintptr_t other = engine::HumanPlayerInSlot(slot);
+        if (!other || other == me) continue;
+        float a[3], b[3];
+        UnitPosition(me, a);
+        UnitPosition(other, b);
+        return std::sqrt(static_cast<double>((a[0] - b[0]) * (a[0] - b[0]) + (a[2] - b[2]) * (a[2] - b[2]))) / 100.0;
     }
+    return -1.0;
+}
+
+// The enemies hit in the leg (an enemy in DmgLeg, DmgKnee or DmgGGLeg within 0.5 s of a gun hit: g_legWatches).
+void WatchLegHits(double now) {
     for (auto it = g_legWatches.begin(); it != g_legWatches.end();) {
         const std::string action = engine::CurrentActionName(it->enemy);
         if (action.find("DmgLeg") != std::string::npos || action.find("DmgKnee") != std::string::npos ||
@@ -27297,6 +27387,24 @@ void DriveMissions(double now) {
             ++it;
         }
     }
+}
+
+void DriveMissions(double now) {
+    if (OnlineArenaOwnsMatch()) return;  // the host's session has the run there (online_arena_bonus.inc)
+    rm::RunController& run = *g->run;
+    const bool inArena = g->match.inMatch && run.phase() == rm::Phase::ArenaActive && g->content->missions().enabled;
+    const bool style = inArena && run.StyleRun();
+    // A normal arena's Bonus Time card (rm/missions.h BonusTimeConfig): its leg shots and taunts count too.
+    const auto bonus = inArena && !style ? run.BonusMission(now) : std::nullopt;
+    const bool card = bonus && bonus->state.Open(now);
+    g_missionFacts = style || card;
+    if (!style && !card) {
+        g_legWatches.clear();
+        g_kneeAt.clear();
+        for (MissionSeatWatch& w : g_missionWatch) w = {};
+        return;
+    }
+    WatchLegHits(now);
     if (!style) {
         // The card's taunts (Showboat, Full Combo): any player's.
         ForEachSeatTurn([&] {
@@ -27304,9 +27412,12 @@ void DriveMissions(double now) {
             const std::string action = engine::CurrentActionName(engine::LocalPlayer());
             if (action == "cPlAction_pl_act_provoke" && w.lastAction != action) {
                 const double meters = BossMeters(engine::LocalPlayer());
-                if (meters >= 0.0) RM_LOGI("bonus time: player %d taunts, %.1f m from the boss", std::clamp(g_adapterSeat, 0, 3) + 1, meters);
-                else RM_LOGI("bonus time: player %d taunts", std::clamp(g_adapterSeat, 0, 3) + 1);
-                run.NoteTaunt(now, meters);
+                const double partner = run.SeatCount() > 1 ? PartnerMeters() : -1.0;
+                char where[64] = "";
+                if (meters >= 0.0 && partner >= 0.0) std::snprintf(where, sizeof(where), ", %.1f m from the boss, %.1f m from the partner", meters, partner);
+                else if (meters >= 0.0 || partner >= 0.0) std::snprintf(where, sizeof(where), ", %.1f m from the %s", std::max(meters, partner), meters >= 0.0 ? "boss" : "partner");
+                RM_LOGI("bonus time: player %d taunts%s", std::clamp(g_adapterSeat, 0, 3) + 1, where);
+                run.NoteTaunt(now, meters, partner);
             }
             w.lastAction = action;
         });
@@ -27379,24 +27490,23 @@ bool CarriesGrenade() {
     return false;
 }
 
-// The hourglasses on the ground, for their signs (DrawHourglassSigns): the map's own and the mod's.
-std::vector<std::array<float, 3>> g_hourglasses;
-
 void DriveBonusTime(double now) {
+    if (OnlineArenaOwnsMatch()) return;  // online_arena_bonus.inc
     rm::RunController& run = *g->run;
     const rm::BonusTimeConfig& bt = g->content->missions().bonus_time;
-    const bool on = bt.enabled && run.HasActiveRun() && !OnlineArenaOwnsMatch();
+    const bool on = bt.enabled && run.HasActiveRun();
     g_hourglasses.clear();
     if (on && bt.sign_meters > 0.0 && g->match.inMatch && run.phase() == rm::Phase::ArenaActive) g_hourglasses = world::Hourglasses();
     world::WatchBonusItem(on ? static_cast<int>(bt.game_item) : -1);
-    const std::vector<std::uintptr_t> pickups = world::TakeBonusPickups();
+    const std::vector<world::BonusPickup> pickups = world::TakeBonusPickups();
     static int loggedGiven = -1, loggedEnd = 0;
     if (!on || !g->match.inMatch || run.phase() != rm::Phase::ArenaActive) {
-        for (const std::uintptr_t player : pickups) RM_LOGI("bonus time: picked up by %08X outside an arena, nothing", static_cast<unsigned>(player));
+        for (const world::BonusPickup& p : pickups) RM_LOGI("bonus time: picked up by %08X outside an arena, nothing", static_cast<unsigned>(p.player));
         return;
     }
     rm::RunController::BonusBoss boss = BonusBossNow(now);
-    for (const std::uintptr_t player : pickups) {
+    for (const world::BonusPickup& p : pickups) {
+        const std::uintptr_t player = p.player;
         SeatTurn turn(run.SeatCount() > 1 ? SeatTurn::OfUnit(player) : 0);
         rm::MissionContext ctx;
         ctx.big_alive = BigEnemyAlive();
@@ -27409,6 +27519,10 @@ void DriveBonusTime(double now) {
         if (run.StyleRun()) {
             const auto left = run.ArenaTimeLeft(now);
             RM_LOGI("bonus time: player %d, %+.0f s on the stage's clock (%.0f s left)", turn.seat() + 1, what, left.value_or(0.0));
+        } else if (what >= 2.0) {  // two players: after the one under way
+            const std::string next = run.state().arenas.back().bonus_next.back().name;
+            RM_LOGI("bonus time: player %d's card %s waits for the one under way (%zu waiting)", turn.seat() + 1, next.c_str(),
+                    run.state().arenas.back().bonus_next.size());
         } else if (what < 0.0) {
             RM_LOGI("bonus time: player %d's card waits for the boss", turn.seat() + 1);
             g->notice = "BONUS TIME   STARTS WITH THE BOSS";
@@ -27421,10 +27535,14 @@ void DriveBonusTime(double now) {
             g->noticeUntil = now + 3.0;
         }
     }
-    // A card waiting for the boss: what the player it is for carries.
-    if (const int waits = run.state().arenas.empty() ? -1 : run.state().arenas.back().bonus_waiting; waits >= 0 && boss.here) {
+    // A card waiting for the boss or for the one under way: what the player it is for carries, their health.
+    if (const int waits = run.BonusNextSeat(); waits >= 0) {
         SeatTurn turn(run.SeatCount() > 1 ? waits : 0);
         boss.grenades = CarriesGrenade();
+        boss.big_alive = BigEnemyAlive();
+        if (const auto hp = engine::ReadHp(engine::LocalPlayer()); hp && hp->max > 0) {
+            boss.hp_fraction = static_cast<double>(hp->hp) / static_cast<double>(hp->max);
+        }
     }
     run.BonusTick(now, boss);
     if (const auto card = run.StyleRun() ? std::nullopt : run.BonusMission(now)) {
@@ -31782,6 +31900,7 @@ void DriveSpecial(double now) {
         g_specialVictims.clear();
         g_meleeSpecialVictims.clear();
         g_victimSeat.clear();
+        g_hurtBy.clear();
         for (int slot = 0; slot < rm::kFormSlots; ++slot) g_comboHeld[slot] = SpecialComboDown(slot);
         g_busy = {};
         g_kept = {};
@@ -36201,6 +36320,7 @@ private:
         if (OnlineArenaOwnsMatch()) {
             std::lock_guard lock(g->mutex);
             if (const auto online = OnlineHostOutgoing(hit)) return static_cast<float>(*online * explosiveShare);
+            OnlineThrownOnBoss(hit.enemy, hit.attacker);
         }
         if (!hit.attackerIsLocal) {  // grenades, bombs and barrels: a Mine Layer's bombs hit harder (MineHit), a pouch's grenades (GrenadeHit)
             std::lock_guard lock(g->mutex);
@@ -36343,6 +36463,17 @@ private:
         // One of the mod's own explosions (real_blasts.h): whose blast it was, not a thrown grenade's.
         int realSeat = -1;
         const bool real = thrown && IsRealBlastGrenade(r.attacker, &realSeat);
+        // Split screen: who hurt it (Tag Team), and how much of the boss's health each player takes (Double Trouble).
+        if (g->run->SeatCount() > 1) {
+            const int hurter = r.attackerIsLocal ? SeatTurn::OfUnit(r.attacker) : !thrown ? -1 : real ? realSeat : GrenadeThrowerSeat();
+            if (hurter >= 0 && r.hpBefore > 0) {  // a body's hit marks nothing: the next enemy may stand at its address
+                NoteHurtBy(r.enemy, hurter);
+                if (r.enemy == g->boss.unit) {
+                    SeatTurn turn(hurter);
+                    g->run->NoteBonusBossHurt(std::max(0, r.hpBefore - r.hpAfter), r.maxHp, at);
+                }
+            }
+        }
         if (!r.killed && thrown) {
             g_specialVictims[r.enemy] = at;  // an incendiary's burn, a death soon after: the thrower's
             g_victimSeat[r.enemy] = {real ? realSeat : GrenadeThrowerSeat(), at};
@@ -36397,6 +36528,7 @@ private:
             }
         }
         kill.target_is_boss = r.enemy == g->boss.unit;  // before EnemyKillId forgets the boss
+        kill.hurt_by = TakeHurtBy(r.enemy);
         kill.elite = g_elites.count(r.enemy) != 0;
         kill.target_frozen = StatusActive(r.enemy, kill.now, &ElementStatus::frozenUntil);
         PlagueOnDeath(r.enemy, r.maxHp, kill.now);
@@ -38584,7 +38716,7 @@ void DrawAnchorGrabs(double now) {
 // The hourglasses' signs (the user's Hourglasses everywhere answers, 2026-12-15: within 15 m, "HOURGLASS" and how far, the
 // supply crates' marker; "the same sign on the base maps' own hourglasses"): each player's view shows those near that player.
 void DrawHourglassSigns() {
-    if (g_hourglasses.empty() || !g->match.inMatch || g->run->phase() != rm::Phase::ArenaActive) return;
+    if (g_hourglasses.empty() || !g->match.inMatch || (!OnlineArenaOwnsMatch() && g->run->phase() != rm::Phase::ArenaActive)) return;
     const float reach = static_cast<float>(g->content->missions().bonus_time.sign_meters) * 100.0f;
     ImDrawList* list = ImGui::GetBackgroundDrawList();
     ForEachPlayerView([&](const engine::CameraView& cam, float x0, float y0, float w, float h, int, const float from[3]) {

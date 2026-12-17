@@ -26,6 +26,7 @@ struct Verified {
     bool itemDrops = false;     // the ground items the game makes (the Quartermaster's Bet leaves some out)
     bool itemSets = false;      // ... told apart: those the stage's maker set (floor_pickups.h)
     bool itemMake = false;      // a ground item made at a place (Bonus Time's hourglass on a map without any)
+    bool itemNet = false;       // a ground item taken out of the game's network table (online: each PC makes its own)
     bool collision = false;     // segment casts against the world (M8: Wesker's moves)
     bool matchQuit = false;     // the match's quit state (a run's quit writes no save)
     bool saveGuard = false;     // the game's save file write (none while a run is on)

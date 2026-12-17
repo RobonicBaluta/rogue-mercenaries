@@ -2498,7 +2498,8 @@ void ParseMissions(const Diag& file, const json& doc, MissionsConfig& out) {
         } else {
             BonusTimeConfig& b = out.bonus_time;
             CheckKeys(d, *bt, {"_comment", "enabled", "game_item", "par_share", "naira_chest_mult", "reward_tier_up", "miss_enemy_mult",
-                               "campaign_per_arena", "boss_per_arena", "sign_meters", "boss_taunt_meters", "no_melee_bosses",
+                               "campaign_per_arena", "online_per_arena", "boss_per_arena", "sign_meters", "boss_taunt_meters",
+                               "no_melee_bosses", "pair_share", "step_seconds", "high_five_meters", "high_five_seconds", "next_delay",
                                "pickup_seconds", "stage_cap", "miss_seconds", "finale_cards", "finale_count_mult", "finale_pay_mult",
                                "spare_second_points"});
             b.enabled = true;
@@ -2515,9 +2516,15 @@ void ParseMissions(const Diag& file, const json& doc, MissionsConfig& out) {
             number("reward_tier_up", b.reward_tier_up, 0.0, 4.0);
             number("miss_enemy_mult", b.miss_enemy_mult, 1.0, 3.0);
             GetIntRange(d, *bt, "campaign_per_arena", b.campaign_per_arena, false, 0, 4);
+            GetIntRange(d, *bt, "online_per_arena", b.online_per_arena, false, 0, 4);
             GetIntRange(d, *bt, "boss_per_arena", b.boss_per_arena, false, 0, 4);
             number("sign_meters", b.sign_meters, 0.0, 200.0);
             number("boss_taunt_meters", b.boss_taunt_meters, 1.0, 100.0);
+            if (GetNumber(d, *bt, "pair_share", b.pair_share, false)) CheckRange(d, "pair_share", b.pair_share, 0.0, 1.0);  // 0: none
+            number("step_seconds", b.step_seconds, 0.1, 30.0);
+            number("high_five_meters", b.high_five_meters, 1.0, 100.0);
+            number("high_five_seconds", b.high_five_seconds, 0.1, 30.0);
+            if (GetNumber(d, *bt, "next_delay", b.next_delay, false)) CheckRange(d, "next_delay", b.next_delay, 0.0, 30.0);
             GetStringList(d, *bt, "no_melee_bosses", b.no_melee_bosses, false);
             number("pickup_seconds", b.pickup_seconds, 0.0, 120.0);
             number("stage_cap", b.stage_cap, 0.0, 600.0);

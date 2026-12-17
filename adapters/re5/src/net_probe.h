@@ -8,6 +8,7 @@
 #include "online_arena_codec.h"
 #include "online_inventory_codec.h"
 #include "online_chest_codec.h"
+#include "online_bonus.h"
 #include "online_specials_codec.h"
 #include "online_reward_codec.h"
 #include "online_selection_codec.h"
@@ -123,6 +124,14 @@ struct LobbyHelloHeard {
 };
 LobbyHelloHeard LatestLobbyHello();
 void ForgetLobbyHello();
+
+// Bonus Time online (the Hourglasses online workshop, 2026-12-17; online_bonus.h, "RMG1"), bound as the chest messages are: the
+// host's hourglasses and card for the guest, the guest's pickups, taunts and hands for the host. The other side's newest of
+// this arena, peeked on the game thread (an older or repeated one changes nothing).
+bool SendBonusState(const online_bonus::State& state);
+bool SendBonusReport(const online_bonus::Report& report);
+std::optional<online_bonus::State> LatestBonusState(std::uint64_t epoch);
+std::optional<online_bonus::Report> LatestBonusReport(std::uint64_t epoch);
 
 bool SendChestState(const online_chest::State& state);
 bool SendChestRequest(const online_chest::Request& request);

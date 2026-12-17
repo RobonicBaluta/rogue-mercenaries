@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 #include "rm/rng.h"
 
@@ -20,6 +21,12 @@ int CountFor(const MissionDef& m, int stage, int stages) {
     if (stages <= 1 || m.count_last == m.count_first) return std::max(1, m.count_first);
     const double t = std::clamp(static_cast<double>(stage - 1) / static_cast<double>(stages - 1), 0.0, 1.0);
     return std::max(1, static_cast<int>(std::lround(m.count_first + (m.count_last - m.count_first) * t)));
+}
+
+int Marks(const MissionDef& m, int count) {
+    if (m.kind == MissionKind::Climb) return 1;
+    const int n = std::max(1, count);
+    return m.kind == MissionKind::PairShare || m.kind == MissionKind::PairBoss ? 2 * n : n;
 }
 
 std::string Text(const MissionDef& m, int count, std::string_view category) {
@@ -84,16 +91,22 @@ bool Done(MissionState& s, double now) {
 int KillsNeeded(const MissionDef& m, int count) {
     const int n = std::max(1, count);
     if (IsBossKind(m.kind) || m.kind == MissionKind::Climb) return 0;
-    if (m.kind == MissionKind::Double || m.kind == MissionKind::Grenade || m.kind == MissionKind::Combo) return 2 * n;
+    if (m.kind == MissionKind::PairTaunt) return 1;
+    if (m.kind == MissionKind::Double || m.kind == MissionKind::Grenade || m.kind == MissionKind::Combo ||
+        m.kind == MissionKind::PairStep || m.kind == MissionKind::PairShare) {
+        return 2 * n;
+    }
     return n;
 }
 
 bool Possible(const MissionsConfig& c, const MissionDef& m, const MissionContext& ctx) {
     if (IsBossKind(m.kind) != ctx.boss) return false;
+    if (IsPairKind(m.kind) && (ctx.style || ctx.players < 2)) return false;
     const int count = CountFor(m, ctx.stage, ctx.stages);
     if (ctx.enemies_left >= 0 && KillsNeeded(m, count) > ctx.enemies_left) return false;
     switch (m.kind) {
         case MissionKind::BossBurst: return ctx.boss_hp * 100.0 > static_cast<double>(count);
+        case MissionKind::PairBoss: return ctx.boss_hp * 100.0 > 2.0 * static_cast<double>(count);
         case MissionKind::BossMixed:
             return GunTypes(ctx).size() + (ctx.melee_reaches ? 1u : 0u) + (ctx.grenades ? 1u : 0u) >= static_cast<std::size_t>(count);
         case MissionKind::Category: return !GunTypes(ctx).empty();
@@ -109,12 +122,19 @@ bool Possible(const MissionsConfig& c, const MissionDef& m, const MissionContext
 
 const MissionDef* Draw(const MissionsConfig& c, const MissionContext& ctx, std::uint64_t seed, int slot, std::string_view previous,
                        std::string* category) {
+    // Two players: one of the cards for two `pair_share` of the time (the user: "coming up beside the usual ones, about one
+    // in three"), whatever their number; never drawn among the usual ones.
+    bool pair = false;
+    if (ctx.players >= 2 && !ctx.style) {
+        Rng dice = Rng::Derive(seed, "pair_" + std::to_string(ctx.stage) + ":" + std::to_string(slot));
+        pair = dice.NextDouble() < c.bonus_time.pair_share;
+    }
     std::vector<const MissionDef*> pool;
     double total = 0.0;
-    // Not the last one again, unless it is the only one possible.
-    for (const bool again : {false, true}) {
+    // Not the last one again, unless it is the only one possible; of the kind drawn (for two or not), else of the other.
+    for (const auto& [sort, again] : {std::pair{pair, false}, std::pair{!pair, false}, std::pair{pair, true}, std::pair{!pair, true}}) {
         for (const MissionDef& m : c.missions) {
-            if (m.weight <= 0.0 || (!again && m.id == previous) || !Possible(c, m, ctx)) continue;
+            if (m.weight <= 0.0 || IsPairKind(m.kind) != sort || (!again && m.id == previous) || !Possible(c, m, ctx)) continue;
             pool.push_back(&m);
             total += m.weight;
         }
@@ -147,7 +167,7 @@ void Start(MissionState& s, const MissionDef& m, int slot, int count, std::strin
     s.name = m.name;
     s.category = std::string(category);
     s.text = Text(m, count, category);
-    s.target = m.kind == MissionKind::Climb ? 1 : std::max(1, count);
+    s.target = Marks(m, count);
     s.progress = 0;
     s.started = start;
     s.ends = end;
@@ -159,6 +179,9 @@ void Start(MissionState& s, const MissionDef& m, int slot, int count, std::strin
     s.amount = 0.0;
     s.boss_hp = -1.0;
     s.boss_hp_max = 0.0;
+    s.seat_amount = {};
+    s.seat_at = {-100.0, -100.0};
+    s.by = -1;
     ++s.given;
 }
 
@@ -169,6 +192,24 @@ void TakeTheRest(MissionState& s) {
     s.amount += 100.0 * s.boss_hp / s.boss_hp_max;
     s.boss_hp = 0.0;
     s.progress = static_cast<int>(std::floor(s.amount + 1e-6));
+}
+
+// PairShare, PairBoss: the marks both players filled, each at most half of them.
+void CountShares(MissionState& s) {
+    const double each = s.target / 2;
+    s.progress = 0;
+    for (const double n : s.seat_amount) s.progress += static_cast<int>(std::floor(std::min(each, n) + 1e-6));
+}
+
+std::size_t PairSeat(int seat) { return seat == 1 ? 1u : 0u; }
+
+// PairStep, PairTaunt: `seat` did its part now; with the other's within `seconds`, both are used up.
+bool Together(MissionState& s, int seat, double now, double seconds) {
+    const std::size_t me = PairSeat(seat);
+    s.seat_at[me] = now;
+    if (now - s.seat_at[1 - me] > seconds) return false;
+    s.seat_at = {-100.0, -100.0};
+    return true;
 }
 }  // namespace
 
@@ -238,6 +279,18 @@ bool OnKill(const MissionsConfig& c, MissionState& s, const MissionDef& m, const
         case MissionKind::BossBurst:  // the blow that brings it down takes all it had left
             if (k.boss) TakeTheRest(s);
             break;
+        case MissionKind::PairTag:
+            if ((k.hurt_by & ~(1u << PairSeat(k.seat))) != 0) ++s.progress;
+            break;
+        case MissionKind::PairStep:
+            if (Together(s, k.seat, k.now, c.bonus_time.step_seconds)) ++s.progress;
+            break;
+        case MissionKind::PairShare:
+            s.seat_amount[PairSeat(k.seat)] += 1.0;
+            CountShares(s);
+            break;
+        case MissionKind::PairTaunt:
+        case MissionKind::PairBoss:
         case MissionKind::BossUntouched:
         case MissionKind::BossMixed:
         case MissionKind::BossTaunt: break;
@@ -255,6 +308,13 @@ void OnHit(MissionState& s, const MissionDef& m, double now) {
     if (m.kind != MissionKind::Untouched && m.kind != MissionKind::BossUntouched) return;
     s.failed = true;
     s.failed_at = now;
+}
+
+bool OnBossHurt(MissionState& s, const MissionDef& m, int seat, double percent, double now) {
+    if (!s.Open(now) || s.id != m.id || m.kind != MissionKind::PairBoss || !(percent > 0.0)) return false;
+    s.seat_amount[PairSeat(seat)] += percent;
+    CountShares(s);
+    return Done(s, now);
 }
 
 bool OnBossHit(MissionState& s, const MissionDef& m, std::string_view kind, double now) {
@@ -298,7 +358,8 @@ void Hold(MissionState& s, const MissionDef& m, double seconds) {
     s.last_kill += seconds;  // Show Off's seconds after the taunt
 }
 
-bool OnTaunt(const MissionsConfig& c, MissionState& s, const MissionDef& m, double now, double boss_meters) {
+bool OnTaunt(const MissionsConfig& c, MissionState& s, const MissionDef& m, double now, double boss_meters, int seat,
+             double partner_meters) {
     if (!s.Open(now) || s.id != m.id) return false;
     if (m.kind == MissionKind::Showboat && now - s.last_kill <= c.showboat_seconds) {
         ++s.progress;
@@ -309,10 +370,16 @@ bool OnTaunt(const MissionsConfig& c, MissionState& s, const MissionDef& m, doub
     } else if (m.kind == MissionKind::BossTaunt) {
         if (s.step == 0 && boss_meters >= 0.0 && boss_meters <= c.bonus_time.boss_taunt_meters) {
             s.step = 1;
+            s.by = seat;
             s.last_kill = now;
             s.ends = std::max(s.ends, now + static_cast<double>(s.target));  // a taunt in time keeps its seconds
         }
         return false;
+    } else if (m.kind == MissionKind::PairTaunt) {
+        // The distance at the second taunt; one too far from the other is the first of the next try.
+        const bool near = partner_meters >= 0.0 && partner_meters <= c.bonus_time.high_five_meters;
+        if (!near) s.seat_at[1 - PairSeat(seat)] = -100.0;
+        if (Together(s, seat, now, c.bonus_time.high_five_seconds)) ++s.progress;
     }
     return Done(s, now);
 }
@@ -336,7 +403,8 @@ constexpr KindNameEntry kKindNames[] = {
     {MissionKind::Behind, "behind"},       {MissionKind::Showboat, "showboat"}, {MissionKind::Knee, "knee"},
     {MissionKind::Combo, "combo"},         {MissionKind::Grenade, "grenade"},
     {MissionKind::BossBurst, "boss_burst"}, {MissionKind::BossUntouched, "boss_untouched"}, {MissionKind::BossMixed, "boss_mixed"},
-    {MissionKind::BossTaunt, "boss_taunt"},
+    {MissionKind::BossTaunt, "boss_taunt"}, {MissionKind::PairTag, "pair_tag"}, {MissionKind::PairStep, "pair_step"},
+    {MissionKind::PairShare, "pair_share"}, {MissionKind::PairTaunt, "pair_taunt"}, {MissionKind::PairBoss, "pair_boss"},
 };
 }  // namespace
 

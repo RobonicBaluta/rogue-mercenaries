@@ -9,6 +9,14 @@ struct OnlineStageCombat {
         online_combat::DamageCoverage accountedHealth;
         online_stage_combat::Presence previous = online_stage_combat::Presence::Alive;
         int lastHp = -1;
+        // Bonus Time's cards (2026-12-17): the players whose hits hurt it, a bit each, the last of them and when; the player's move
+        // it was last held in (the neck snap, a throw: its end is no hit of the game's), whose and when.
+        unsigned hurtBy = 0;
+        int hurtSeat = -1;
+        double hurtAt = -100.0;
+        int heldSeat = -1;
+        bool heldFromBehind = false;
+        double heldAt = -100.0;
     };
 
     bool started = false;
@@ -378,6 +386,13 @@ struct OnlineStageCombat {
                     snapshot.result->score = netprobe::ArenaClearScore{u32(r.score), u32(r.score_par), u32(r.bonus_untouched),
                                                                        u32(r.bonus_quick), u32(r.bonus_finisher), r.plus};
                 }
+                // Its Bonus Time cards, for the BONUS TIME row on both screens.
+                const auto few = [](int n) { return static_cast<std::uint8_t>(std::clamp(n, 0, 255)); };
+                const auto paid = [](std::int64_t v) { return static_cast<std::uint32_t>(std::clamp<std::int64_t>(v, 0, UINT32_MAX)); };
+                if (r.bonus_given > 0) {
+                    snapshot.result->bonus = netprobe::ArenaClearBonus{few(r.bonus_given), few(r.bonus_done), few(r.bonus_missed),
+                                                                       paid(r.bonus_points), paid(r.bonus_naira)};
+                }
             }
         }
         if (netprobe::PublishArenaSnapshot(snapshot)) return true;
@@ -495,6 +510,54 @@ struct OnlineStageCombat {
         return hp->hp > 0 ? Presence::Alive : Presence::Dead;
     }
 
+    // `seat`'s hit took `amount` of `unit`'s health (Tag Team's two hands on one enemy; Double Trouble's share of a boss).
+    void NoteHurt(online_run::HostSession& session, std::uintptr_t unit, int seat, int amount, int max, double now) {
+        const auto* enemy = tracker && seat >= 0 && seat < 2 && amount > 0 ? tracker->Find(unit) : nullptr;
+        if (!enemy) return;
+        auto& watch = watches[enemy->ticket];
+        watch.hurtBy |= 1u << seat;
+        watch.hurtSeat = seat;
+        watch.hurtAt = now;
+        if (unit == boss.unit || unit == championUnit)
+            session.WithSeatRun(seat, [&](rm::RunController& run) { run.NoteBonusBossHurt(amount, max, now); });
+    }
+
+    // An enemy in a player's hold: the nearer player's.
+    void WatchHold(std::uintptr_t unit, Watch& watch, double now) const {
+        const auto hold = killcredit::HoldOf(engine::CurrentActionName(unit));
+        if (!hold.held) return;
+        float at[3], p[3];
+        UnitPosition(unit, at);
+        double best = 1.0e18;
+        for (int seat = 0; seat < 2; ++seat) {
+            if (!context.actors[seat].object) continue;
+            UnitPosition(context.actors[seat].object, p);
+            const double d = std::hypot(p[0] - at[0], p[2] - at[2]);
+            if (d < best) best = d, watch.heldSeat = seat;
+        }
+        watch.heldFromBehind = hold.back;
+        watch.heldAt = now;
+    }
+
+    // A death no hit of a player's made, as the Bonus Time card counts it (rm::KillEvent::card): held in a player's move, that
+    // player's melee kill; else the player's who hurt it a moment ago (a burn, a fall).
+    std::optional<rm::KillEvent::CardFacts> CardFactsOf(std::uintptr_t unit, const Watch& watch, double now) const {
+        rm::KillEvent::CardFacts f;
+        if (watch.heldSeat >= 0 && now - watch.heldAt < 3.0) {
+            f.seat = watch.heldSeat;
+            f.melee = true;
+            f.from_behind = watch.heldFromBehind;
+            f.knee = KneeShot(unit, now);
+        } else if (watch.hurtSeat >= 0 && now - watch.hurtAt < kSpecialKillCredit) {
+            f.seat = watch.hurtSeat;
+        } else {
+            return std::nullopt;
+        }
+        if (const auto hp = engine::ReadHp(context.actors[static_cast<std::size_t>(f.seat)].object); hp && hp->max > 0)
+            f.hp_fraction = static_cast<double>(hp->hp) / hp->max;
+        return f;
+    }
+
     void Scan(OnlineExperimentalStartup& startup, online_run::HostSession& session, double now) {
         using online_stage_combat::Presence;
         using online_stage_combat::Recovery;
@@ -504,6 +567,7 @@ struct OnlineStageCombat {
         for (const auto& [unit, enemy] : tracker->live()) {
             auto& watch = watches[enemy.ticket];
             const auto observed = ObserveEnemy(enemy, units, watch);
+            if (observed == Presence::Alive || observed == Presence::Dead) WatchHold(unit, watch, now);
             if (observed != watch.previous && observed != Presence::Alive) {
                 RM_LOGI("online combat: checking ticket=%llu unit=%08X id=%u state=%d last_hp=%d list_read=%d",
                         static_cast<unsigned long long>(enemy.ticket), static_cast<unsigned>(unit),
@@ -532,6 +596,7 @@ struct OnlineStageCombat {
                 if (const auto arm = g_meleeSpecialVictims.find(enemy.object); attacker && arm != g_meleeSpecialVictims.end() &&
                     now - arm->second < kSpecialKillCredit)
                     event.was_melee = true;
+                event.card = CardFactsOf(enemy.object, watches[enemy.ticket], now);
                 CountDeath(startup, session, enemy, std::move(event), attacker ? "a special" : "native health", attacker, attacker != 0);
                 if (aborted || cleared) return;
             } else if (recovery == Recovery::Replace && session.RetireMissing(enemy.ticket) && tracker->RetireMissing(enemy)) {
@@ -851,8 +916,23 @@ struct OnlineStageCombat {
             for (std::size_t i = 0; i < personal.size(); ++i)
                 if (hit.attacker == context.actors[i].object) personal[i].Damage(removed, now);
         }
-        if (hit.killed)
-            CountDeath(startup, *session, enemy, NativeKillEvent(hit, now), "native hit", hit.attacker, hit.attackerIsPlayer);
+        // A thrown grenade's or a bomb's hit names the grenade: its thrower's, for Bonus Time's card.
+        const int thrower = hit.attackerIsPlayer || hit.attacker == 0 ? -1 : OnlineGrenadeThrower(*session, engine::ClassName(hit.attacker));
+        if (removed) {
+            const int seat = !hit.attackerIsPlayer ? thrower : hit.attacker == context.actors[0].object ? 0 : hit.attacker == context.actors[1].object ? 1 : -1;
+            NoteHurt(*session, hit.enemy, seat, removed, hit.maxHp, now);
+        }
+        if (hit.killed) {
+            auto event = NativeKillEvent(hit, now);
+            if (thrower >= 0) {
+                event.card.emplace();
+                event.card->seat = thrower;
+                event.card->grenade = true;
+                if (const auto hp = engine::ReadHp(context.actors[static_cast<std::size_t>(thrower)].object); hp && hp->max > 0)
+                    event.card->hp_fraction = static_cast<double>(hp->hp) / hp->max;
+            }
+            CountDeath(startup, *session, enemy, std::move(event), "native hit", hit.attacker, hit.attackerIsPlayer);
+        }
     }
 
     void CountDeath(OnlineExperimentalStartup& startup, online_run::HostSession& session,
@@ -901,6 +981,11 @@ struct OnlineStageCombat {
         event.grant_seat_effects = event.by_player;
         event.target_frozen = FrozenNow(enemy.object, event.now);  // M11b B6: a frozen one shatters, as solo's
         event.elite = eliteTickets.count(enemy.ticket) != 0;        // M11b B6: an elite's pay, a mini-boss's key
+        event.hurt_by = watches[enemy.ticket].hurtBy;                // Bonus Time's Tag Team
+        if ((boss.unit && enemy.ticket == boss.ticket) || (championTicket && enemy.ticket == championTicket)) {
+            if (!event.card) event.card.emplace();
+            event.card->boss = true;
+        }
         const auto result = session.Killed(enemy.ticket, decision.seat, event);
         if (!result.counted || !tracker->Complete(observation)) {
             Stop(startup, "The director could not confirm a kill."); return;

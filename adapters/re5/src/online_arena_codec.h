@@ -184,6 +184,14 @@ struct ArenaHud {
     bool operator==(const ArenaHud&) const = default;
 };
 
+// Bonus Time's cards in the arena (the Hourglasses online workshop, 2026-12-17), for the BONUS TIME row of the stage's end on
+// both screens: how many came, were done and were missed, the score and the Naira the done ones brought.
+struct ArenaClearBonus {
+    std::uint8_t given = 0, done = 0, missed = 0;
+    std::uint32_t points = 0, naira = 0;
+    bool operator==(const ArenaClearBonus&) const = default;
+};
+
 struct ArenaClear {
     rm::Rating rating = rm::Rating::C;
     std::uint32_t seconds = 0, kills = 0, damage = 0;
@@ -192,6 +200,7 @@ struct ArenaClear {
     // Ended by END THIS ARENA, both players agreeing (the Online: What's Next workshop, 2026-12-09, N2 "agree"): the kills
     // pay, no clear part, a C (byte 76 of the result block, which was zero).
     bool cut = false;
+    std::optional<ArenaClearBonus> bonus;  // bytes 77..87 of the result block, zero until 2026-12-17
     bool operator==(const ArenaClear&) const = default;
 };
 
@@ -321,6 +330,10 @@ inline bool Valid(const Message& m) {
     if (s.result && (s.phase != ArenaPhase::Cleared || s.result->rating < rm::Rating::S ||
         s.result->rating > rm::Rating::C || s.result->kills > s.target ||
         s.result->credits < 0 || s.result->supplies < 0 || (s.result->cut && s.result->rating != rm::Rating::C))) return false;
+    if (s.result && s.result->bonus) {
+        const ArenaClearBonus& b = *s.result->bonus;
+        if (!b.given || b.done + b.missed > b.given || (!b.done && (b.points || b.naira))) return false;
+    }
     if (s.fallenSeats > 3 || (s.fallenSeats && (s.phase == ArenaPhase::Ready || s.phase == ArenaPhase::Preparing)) ||
         (s.fallenSeats == 3 && s.phase != ArenaPhase::Cleared && (!s.playerDied || s.phase != ArenaPhase::Aborted))) return false;
     if (s.hud) {
@@ -527,6 +540,13 @@ inline bool Encode(const Message& m, Packet& out) {
         Write32(out.data() + 68, r.kills);
         Write32(out.data() + 72, r.damage);
         out[76] = r.cut ? 1 : 0;  // END THIS ARENA online (2026-12-09)
+        if (r.bonus) {
+            out[77] = r.bonus->given;
+            out[78] = r.bonus->done;
+            out[79] = r.bonus->missed;
+            Write32(out.data() + 80, r.bonus->points);
+            Write32(out.data() + 84, r.bonus->naira);
+        }
         out[92] = 8;
         out[93] = static_cast<std::uint8_t>(1 + static_cast<int>(r.rating));
         if (r.score) {
@@ -701,10 +721,11 @@ inline bool Decode(const std::uint8_t* bytes, std::size_t size, Message& out) {
         const auto supplies = Read64(bytes + 48), credits = Read64(bytes + 56);
         if (!bytes[93] || supplies > INT64_MAX || credits > INT64_MAX) return false;
         if (bytes[76] > 1) return false;
-        for (std::size_t i = 77; i < 92; ++i) if (bytes[i]) return false;
+        for (std::size_t i = bytes[77] ? 88 : 77; i < 92; ++i) if (bytes[i]) return false;
         value.snapshot.result = ArenaClear{static_cast<rm::Rating>(bytes[93] - 1), Read32(bytes + 64),
             Read32(bytes + 68), Read32(bytes + 72), static_cast<std::int64_t>(supplies), static_cast<std::int64_t>(credits)};
         value.snapshot.result->cut = bytes[76] == 1;  // END THIS ARENA online (2026-12-09)
+        if (bytes[77]) value.snapshot.result->bonus = ArenaClearBonus{bytes[77], bytes[78], bytes[79], Read32(bytes + 80), Read32(bytes + 84)};
         if (const auto* sp = bytes + kScoreAt; sp[0] == 2) {
             value.snapshot.result->score = ArenaClearScore{Read32(sp + 4), Read32(sp + 8), Read32(sp + 12), Read32(sp + 16),
                                                            Read32(sp + 20), sp[3] != 0};

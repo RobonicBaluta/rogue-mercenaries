@@ -204,6 +204,9 @@ bool HudCanvasNow(HudCanvas& c) {
     return true;
 }
 
+// The waiting Bonus Time card's strip under the one that runs.
+constexpr float kNextStrip = 20.0f;
+
 // A mission card in `m`: `seat`'s order on a style stage, or a normal arena's Bonus Time card (in the first; `label` its
 // title). Split screen draws the Bonus Time card in each player's half (DrawSplitBonusCard), the same pulse for both.
 void DrawMissionCard(const HudCanvas& c, const hudlayout::Mission& m, const PanelReading& s, int seat, const char* label, double now) {
@@ -234,6 +237,13 @@ void DrawMissionCard(const HudCanvas& c, const hudlayout::Mission& m, const Pane
     DrawHudModule(c, m, in * out, 1.0f, [&](const HudPen& p, ImVec2) {
         const float w = m.width, slide = (1.0f - in) * -10.0f;
         const float h = 74.0f;
+        // Two players: the card that waits, on a strip under this one (the Hourglasses online workshop: "Next: Combo").
+        const bool strip = s.bonusCard && !s.bonusNext.empty();
+        if (strip) {
+            p.Slab(8.0f, slide + h + 2.0f, w, slide + h + kNextStrip, kHudSlab, 5.0f);
+            const float nw = p.Text(p.value, 11.0f, 18.0f, slide + h + 4.0f, kHudGold, "NEXT", 1.0f, false);
+            p.Text(p.value, 11.0f, 18.0f + nw + 8.0f, slide + h + 4.0f, kHudWhite, s.bonusNext.c_str(), 1.0f, false);
+        }
         p.Slab(0.0f, slide, w, slide + h, flash > 0.0f ? HudFade(kHudAccent, 0.35f + 0.65f * flash) : kHudSlab, 6.0f);
         p.Fill(6.0f, slide, w, slide + 3.0f, showMissed ? kHudRed : showDone ? kHudGood : kHudAccent);
         // ORDER, the player's, or BONUS TIME (`label`); the streak at the right.
@@ -278,7 +288,7 @@ void DrawMissionCard(const HudCanvas& c, const hudlayout::Mission& m, const Pane
             p.Fill(bx, py + 1.0f, w - 10.0f, py + 5.0f, IM_COL32(255, 255, 255, 36), 2.0f);
             p.Fill(bx, py + 1.0f, bx + (w - 10.0f - bx) * share, py + 5.0f, left <= 5.0 ? kHudRed : kHudGold, 2.0f);
         }
-        return ImVec2(w, h);
+        return ImVec2(w, strip ? h + kNextStrip : h);
     });
 }
 
@@ -374,7 +384,7 @@ void DrawSplitContract(const PanelReading& s, double now) {
         hudlayout::Contract m = g_hudLayout.contract;
         m.anchor = hudlayout::Anchor::TopLeft;
         m.x = 24.0f;
-        m.y = half == 0 ? 102.0f : 462.0f;
+        m.y = (half == 0 ? 102.0f : 462.0f) + (s.bonusCard && !s.bonusNext.empty() ? kNextStrip : 0.0f);
         DrawContractCard(c, m, s, now, half);
     }
 }
@@ -935,7 +945,9 @@ void DrawHudModules(const PanelReading& s, double now) {
     for (int seat = 0; seat < 2; ++seat) {
         hudlayout::Mission m = L.mission;
         if (s.split && !s.bonusCard) m.x += (seat == 0 ? -0.55f : 0.55f) * m.width;
-        DrawMissionCard(c, m, s, seat, s.bonusCard ? "BONUS TIME" : s.split ? (seat == 0 ? "P1 ORDER" : "P2 ORDER") : "ORDER", now);
+        // Online both screens show the same card, marked whose hourglass it was (the Hourglasses online workshop, "look" same).
+        const char* bonus = !s.online ? "BONUS TIME" : s.bonusOwner == s.owner ? "BONUS TIME   YOURS" : "BONUS TIME   YOUR PARTNER'S";
+        DrawMissionCard(c, m, s, seat, s.bonusCard ? bonus : s.split ? (seat == 0 ? "P1 ORDER" : "P2 ORDER") : "ORDER", now);
     }
 
     // ---- a "?" stop's contract (contract_card.h): what it asks and pays, for the whole arena ----

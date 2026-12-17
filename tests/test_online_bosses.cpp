@@ -243,6 +243,49 @@ TEST_CASE("An online short run fights the real Uroboros at arena 4, its bar on b
     CHECK(beaten.count("short:easy") == 1);
 }
 
+TEST_CASE("A Bonus Time card under way as the boss becomes a champion fight starts over with the champion", "[online][online_bosses][online_bonus]") {
+    const auto loaded = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(loaded.ok());
+    auto host = OnlineRun(loaded.content, "short");
+    double now = 2.0;
+    for (int arena = 1; arena < 4; ++arena) PlayArena(*host, now);
+    REQUIRE(host->Boss() != nullptr);
+    const SpawnRequest boss = BossRequest(*host, now);
+    REQUIRE(host->Spawned(boss.ticket));
+    const auto& arena = host->controller()->state().arenas.back();
+    host->WithSeatRun(1, [&](RunController& run) {
+        MissionContext ctx;
+        ctx.boss_here = true;
+        REQUIRE(run.OnBonusTime(now, ctx) == 1.0);
+    });
+    const std::string card = arena.bonus.id;
+    const double length = arena.bonus.ends - arena.bonus.started;
+    const int serial = arena.bonus.given;
+    const auto tick = [&](double t, bool here) {
+        RunController::BonusBoss b;
+        b.here = here;
+        b.hp = b.hp_max = here ? 4000.0 : 0.0;
+        host->WithSeatRun(0, [&](RunController& run) { run.BonusTick(t, b); });
+    };
+    std::string why;
+    REQUIRE(host->FallBackToChampion(ob::kFallbackChampion, ob::kFallbackAdd, now + length - 1.0, &why));
+    CHECK_FALSE(host->controller()->BonusMission(now + length - 1.0));
+    CHECK(host->controller()->BonusNextSeat() == 1);  // still its player's
+    tick(now + length + 5.0, false);                  // past the old one's end: nothing missed
+    CHECK(arena.bonus_missed == 0);
+    const double out = now + length + 9.0;
+    tick(out, true);
+    const auto view = host->controller()->BonusMission(out);
+    REQUIRE(view);
+    CHECK(view->state.id == card);
+    CHECK(view->owner == 1);
+    CHECK(view->state.ends == Catch::Approx(out + length));
+    CHECK(arena.bonus.given == serial + 1);  // a new start, told to both PCs
+    CHECK(arena.bonus_given == 1);           // and one card for the clear
+    CHECK(arena.bonus_missed == 0);
+    CHECK(host->controller()->state().stop_next.enemy_mult == 1.0);
+}
+
 TEST_CASE("A boss the guest's PC does not see becomes its arena's champion fight, and no boss is beaten", "[online][online_bosses]") {
     const auto loaded = Content::LoadFromDirectory(test::ConfigDir());
     REQUIRE(loaded.ok());

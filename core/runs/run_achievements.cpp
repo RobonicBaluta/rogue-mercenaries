@@ -210,10 +210,15 @@ void RunController::NoteAchievementHit(const HitContext& hit) {
     (knife ? run_.ach.boss_knife_hit : run_.ach.boss_other_hit) = true;
 }
 
-void RunController::NoteAchievementBonusMap() {
-    if (!AchievementsCount()) return;
-    const MapDef* map = content_->FindMapByStage(map_stage_);
-    if (map == nullptr) return;
+void RunController::NoteAchievementBonusMap() { CountBonusMap(content_->FindMapByStage(map_stage_)); }
+
+void RunController::RecordOnlineBonusMap(int stage) {
+    CountBonusMap(content_->FindMapByStage(stage));
+    if (AchievementsCount()) (void)SaveProfile("achievements");
+}
+
+void RunController::CountBonusMap(const MapDef* map) {
+    if (!AchievementsCount() || map == nullptr) return;
     const std::string here = "bonus_map:" + map->id;
     const bool first = profile_.achievements.counters.count(here) == 0;
     CountAchievement(here);

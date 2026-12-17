@@ -671,6 +671,13 @@ constexpr std::uintptr_t kItemOfUnitReturn = 0x007BEDD6;
 // amount, a life of -1 that never ends (1 is the default drop's). The set spawn copies a record's scale to the item's
 // kUnitScale afterwards: the Mercenaries maps' hourglasses have 2.
 constexpr std::uintptr_t kFnItemMakeAt = 0x007C0BD0;
+// sItem's network table (Ghidra, 2026-12-17, the Hourglasses online workshop): every item kFnItemFromDesc makes gets a slot of
+// it (0x007F4CE0; the allocator 0x007F3E10), 12 bytes each at the manager's +0x80 (how many: +0x84): the id (word), its
+// state, its owner, the item at +8; the item keeps the id at its +0xD80, 0 none. Online a player's pick-up goes to the other
+// PC as that id (0x00C6461D), which looks it up in its OWN table (0x00C64650) and has the player's copy take what stands
+// there: an item only one PC knows needs no id. This frees a slot (thiscall on [kItemManager] (slot), ret 4), as the item's
+// own removal does (0x007F3A80); the item's +0xD80 is the caller's to clear, as 0x007F4D96 does.
+constexpr std::uintptr_t kFnItemNetFree = 0x007F3180;
 // The Bonus Time hourglass on the ground (uIt0608, DTI 0x011F71FC; its one archive uIt0608.arc, which only the Mercenaries
 // stages load).
 constexpr std::uintptr_t kVtIt0608 = 0x00FBA6A0;
@@ -1267,6 +1274,12 @@ constexpr std::size_t kUnitScale = 0x50;
 // sItem's live items (addr::kItemManager; read by 0x007BEA20): how many, and the pointer to their pointers.
 constexpr std::size_t kItemUnitCount = 0x24;
 constexpr std::size_t kItemUnits = 0x30;
+// sItem's network table (addr::kFnItemNetFree): its slots, how many, a slot's size, its item; an item's id in it.
+constexpr std::size_t kItemNetTable = 0x80;
+constexpr std::size_t kItemNetCount = 0x84;
+constexpr std::size_t kItemNetSlot = 12;
+constexpr std::size_t kItemNetSlotUnit = 8;
+constexpr std::size_t kItemNetId = 0xD80;
 // A unit's state (its low three bits: 1 and 2 live, 3 marked for the engine's cleanup by 0x00433C00).
 constexpr std::size_t kUnitState = 0x04;
 // sCamera and its cameras (addr::kSCameraInstance)
@@ -1855,6 +1868,7 @@ inline constexpr Signature kSignatures[] = {
     // ... and the stage's own two (`push 1; push record; push 0; push 0xFF; push 0; ...; call kFnItemFromDesc`).
     {"item_set_spawn_call", addr::kItemSetSpawnReturn - 23, "6A 01 53 6A 00 68 FF 00 00 00 6A 00 8D 57 70 52 8B CE E8 49 DA FF FF"},
     {"item_of_unit_call", addr::kItemOfUnitReturn - 23, "52 50 56 68 FF 00 00 00 56 8D 4C 24 34 51 8B 4C 24 2C E8 7A F7 FF FF"},
+    {"item_net_free", addr::kFnItemNetFree, "56 8B 74 24 08 85 F6 57 8B F9 74 50 80 7F 1C 00"},
     {"item_make_at", addr::kFnItemMakeAt, "55 8B EC 83 E4 F0 81 EC AC 00 00 00 56 8B F1 8D 4C 24 10 E8"},
     {"item_vtable", 0x00F635A4, "60 E7 7B 00 80 3A 7F 00 80 0A 7C 00"},
     {"hourglass_ctor", addr::kFnHourGlassCtor, "56 8B F1 E8 C8 B2 FA FF 33 C0 88 86 70 19 00 00 89 86 58 13 00 00 C7 06"},

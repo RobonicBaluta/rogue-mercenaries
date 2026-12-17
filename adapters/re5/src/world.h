@@ -61,7 +61,11 @@ void SetFloorRule(const floorpickups::Rule& rule);
 /// Mercenaries' Bonus Time (rm/missions.h BonusTimeConfig): ground pickups of item `id` (-1: none watched) are kept, each
 /// the player unit that took it, for TakeBonusPickups (the pickup hook above).
 void WatchBonusItem(int id);
-std::vector<std::uintptr_t> TakeBonusPickups();
+struct BonusPickup {
+    std::uintptr_t player = 0;
+    std::array<float, 3> at{};  // where it stood
+};
+std::vector<BonusPickup> TakeBonusPickups();
 /// The archive a Bonus Time hourglass needs (the Mercenaries stages load it; any other map has to be given it).
 constexpr const char* kHourglassArchive = "uIt0608";
 /// Where a hourglass at a map's spot stands: over the higher of the stage's two floors there, so its prompt can be had
@@ -69,8 +73,13 @@ constexpr const char* kHourglassArchive = "uIt0608";
 GlassStand HourglassStand(const float spot[3]);
 /// Puts a Bonus Time hourglass (the game's own item 0x0608) at `spot` as `stand` says (HourglassStand), as the Mercenaries
 /// maps' own ones stand: their size, and no time after which it goes. The item or 0 (its archive is not loaded, the game
-/// refused).
-std::uintptr_t PlaceHourglass(const float spot[3], const GlassStand& stand);
+/// refused). `online`: each PC of a match makes its own and tells its taking itself, so this one leaves the game's network
+/// table (re5_layout.h kFnItemNetFree: its id there could be another item's on the other PC, whose copy of the player would
+/// take that one).
+std::uintptr_t PlaceHourglass(const float spot[3], const GlassStand& stand, bool online = false);
+/// Takes the hourglasses standing at `at` away (within a metre, a metre and a half in height), as the engine lets a unit go:
+/// the other player had it. How many.
+int RetireHourglasses(const std::array<float, 3>& at);
 /// Where the hourglasses on the ground are now, the map's own and the mod's.
 std::vector<std::array<float, 3>> Hourglasses();
 

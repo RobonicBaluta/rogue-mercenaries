@@ -369,7 +369,7 @@ std::uintptr_t GroundItem(int handle) {
 
 std::atomic<int> g_bonusItem{-1};
 std::mutex g_bonusMutex;
-std::vector<std::uintptr_t> g_bonusPickups;
+std::vector<BonusPickup> g_bonusPickups;
 int g_bonusHandle = -1;
 DWORD g_bonusAt = 0;
 
@@ -382,7 +382,9 @@ int __fastcall PickUpDetour(std::uintptr_t self, void*, std::uintptr_t player, i
             if (handle != g_bonusHandle || tick - g_bonusAt > 1000) {
                 g_bonusHandle = handle;
                 g_bonusAt = tick;
-                if (g_bonusPickups.size() < 8) g_bonusPickups.push_back(player);
+                BonusPickup taken{player};
+                for (std::size_t k = 0; k < 3; ++k) taken.at[k] = ReadOr<float>(item + re5::off::kUnitPosition + k * 4, 0.0f);
+                if (g_bonusPickups.size() < 8) g_bonusPickups.push_back(taken);
             }
         }
     }
@@ -749,7 +751,7 @@ std::vector<NearObject> ObjectsNear(const float pos[3], float radius, std::size_
 
 void WatchBonusItem(int id) { g_bonusItem.store(id); }
 
-std::vector<std::uintptr_t> TakeBonusPickups() {
+std::vector<BonusPickup> TakeBonusPickups() {
     std::lock_guard<std::mutex> lock(g_bonusMutex);
     return std::exchange(g_bonusPickups, {});
 }
@@ -809,6 +811,55 @@ std::uintptr_t MakeHourglass(const float* pos, const float* rot) {
     }
 }
 
+// Out of sItem's network table (kFnItemNetFree); true when the item has no slot of it any more.
+bool LeaveItemNetwork(std::uintptr_t unit) {
+    const auto manager = ReadOr<std::uintptr_t>(re5::addr::kItemManager, 0);
+    const auto table = manager ? ReadOr<std::uintptr_t>(manager + re5::off::kItemNetTable, 0) : 0;
+    const auto id = ReadOr<std::uint32_t>(unit + re5::off::kItemNetId, 0);
+    if (!id) return true;
+    if (!table || !engine::Caps().itemNet || id >= ReadOr<std::uint32_t>(manager + re5::off::kItemNetCount, 0)) return false;
+    const std::uintptr_t slot = table + id * re5::off::kItemNetSlot;
+    if (ReadOr<std::uintptr_t>(slot + re5::off::kItemNetSlotUnit, 0) != unit) return false;
+    __try {
+        *reinterpret_cast<std::uint32_t*>(unit + re5::off::kItemNetId) = 0;
+        reinterpret_cast<void(__thiscall*)(std::uintptr_t, std::uintptr_t)>(re5::addr::kFnItemNetFree)(manager, slot);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+// The hourglasses on the ground (kVtIt0608), a live unit's state 1 or 2: `f(unit, position)` for each.
+template <class F>
+void EachHourglass(F&& f) {
+    const auto manager = ReadOr<std::uintptr_t>(re5::addr::kItemManager, 0);
+    const auto units = manager ? ReadOr<std::uintptr_t>(manager + re5::off::kItemUnits, 0) : 0;
+    if (!units) return;
+    const std::uint32_t count = std::min<std::uint32_t>(ReadOr<std::uint32_t>(manager + re5::off::kItemUnitCount, 0), 512);
+    for (std::uint32_t i = 0; i < count; ++i) {
+        const auto unit = ReadOr<std::uintptr_t>(units + i * 4, 0);
+        if (!unit || ReadOr<std::uintptr_t>(unit, 0) != re5::addr::kVtIt0608) continue;
+        const std::uint32_t state = ReadOr<std::uint32_t>(unit + re5::off::kUnitState, 0) & 7;
+        if (state != 1 && state != 2) continue;
+        std::array<float, 3> at{};
+        bool ok = true;
+        for (std::size_t k = 0; k < 3; ++k) ok = ok && SafeRead(unit + re5::off::kUnitPosition + k * 4, at[k]) && std::isfinite(at[k]);
+        if (ok) f(unit, at);
+    }
+}
+
+bool RetireItem(std::uintptr_t unit) {
+    // A unit's own way out (slot 0x30, as RetireChest's): it marks a live one for the engine's ordinary cleanup.
+    constexpr std::uintptr_t retire = 0x00433C00;
+    if (ReadOr<std::uintptr_t>(re5::addr::kVtIt0608 + 0x30, 0) != retire) return false;
+    __try {
+        reinterpret_cast<void(__thiscall*)(std::uintptr_t)>(retire)(unit);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
 }  // namespace
 
 GlassStand HourglassStand(const float spot[3]) {
@@ -828,7 +879,7 @@ GlassStand HourglassStand(const float spot[3]) {
     return stand;
 }
 
-std::uintptr_t PlaceHourglass(const float spot[3], const GlassStand& stand) {
+std::uintptr_t PlaceHourglass(const float spot[3], const GlassStand& stand, bool online) {
     if (!engine::Caps().itemMake) {
         RM_LOGW("world: the game's ground item maker is not the one known; no hourglass placed");
         return 0;
@@ -847,6 +898,12 @@ std::uintptr_t PlaceHourglass(const float spot[3], const GlassStand& stand) {
         RM_LOGI("world: hourglass %s %08X (vtable %08X) at %.0f %.0f %.0f, over the spot's height %s (the floor walked on %s, the one seen %s)",
                 engine::ClassName(unit).c_str(), static_cast<unsigned>(unit), static_cast<unsigned>(ReadOr<std::uintptr_t>(unit, 0)), spot[0],
                 stand.y, spot[2], Signed(stand.y - spot[1]).c_str(), floor(stand.walked).c_str(), floor(stand.seen).c_str());
+        if (online && !LeaveItemNetwork(unit)) {
+            // Its id could be another item's on the other PC: better none than one that takes that away.
+            RM_LOGW("world: hourglass %08X keeps its place in the game's network table; taken away again", static_cast<unsigned>(unit));
+            (void)RetireItem(unit);
+            return 0;
+        }
     } else {
         RM_LOGW("world: hourglass at %.0f %.0f %.0f not made", spot[0], stand.y, spot[2]);
     }
@@ -855,21 +912,18 @@ std::uintptr_t PlaceHourglass(const float spot[3], const GlassStand& stand) {
 
 std::vector<std::array<float, 3>> Hourglasses() {
     std::vector<std::array<float, 3>> out;
-    const auto manager = ReadOr<std::uintptr_t>(re5::addr::kItemManager, 0);
-    const auto units = manager ? ReadOr<std::uintptr_t>(manager + re5::off::kItemUnits, 0) : 0;
-    if (!units) return out;
-    const std::uint32_t count = std::min<std::uint32_t>(ReadOr<std::uint32_t>(manager + re5::off::kItemUnitCount, 0), 512);
-    for (std::uint32_t i = 0; i < count; ++i) {
-        const auto unit = ReadOr<std::uintptr_t>(units + i * 4, 0);
-        if (!unit || ReadOr<std::uintptr_t>(unit, 0) != re5::addr::kVtIt0608) continue;
-        const std::uint32_t state = ReadOr<std::uint32_t>(unit + re5::off::kUnitState, 0) & 7;
-        if (state != 1 && state != 2) continue;
-        std::array<float, 3> at{};
-        bool ok = true;
-        for (std::size_t k = 0; k < 3; ++k) ok = ok && SafeRead(unit + re5::off::kUnitPosition + k * 4, at[k]) && std::isfinite(at[k]);
-        if (ok) out.push_back(at);
-    }
+    EachHourglass([&](std::uintptr_t, const std::array<float, 3>& at) { out.push_back(at); });
     return out;
+}
+
+int RetireHourglasses(const std::array<float, 3>& at) {
+    std::vector<std::uintptr_t> units;
+    EachHourglass([&](std::uintptr_t unit, const std::array<float, 3>& p) {
+        if (std::hypot(p[0] - at[0], p[2] - at[2]) <= 100.0f && std::fabs(p[1] - at[1]) <= 150.0f) units.push_back(unit);
+    });
+    int gone = 0;
+    for (const std::uintptr_t unit : units) gone += RetireItem(unit) ? 1 : 0;
+    return gone;
 }
 
 bool RetireChest(std::uintptr_t unit, const float pos[3]) {

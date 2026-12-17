@@ -40,6 +40,18 @@ inline int ThrowerSeat(const double* grenadeAt, int seats) {
     return best;
 }
 
+/// Online, the host: whose grenade or bomb of class `cls` it was, -1 nobody's known. A grenade is the player's who had one in
+/// hand last (`grenadeAt`), a proximity bomb the one's who had a bomb in hand last (`bombAt`; a time per seat, below 0 never),
+/// else the first whose build is the Mine Layer's (`mines`, a bit a seat), as offline.
+inline int ExplosiveSeat(std::string_view cls, const double (&grenadeAt)[2], const double (&bombAt)[2], unsigned mines) {
+    if (!ThrownExplosive(cls)) return -1;
+    const double (&at)[2] = cls == "uWp0a" ? bombAt : grenadeAt;
+    const int seat = ThrowerSeat(at, 2);
+    if (at[seat] >= 0.0) return seat;
+    if (cls != "uWp0a") return -1;
+    return (mines & 1u) ? 0 : (mines & 2u) ? 1 : -1;
+}
+
 /// Whose kill it is for the run's perks: the seat it runs in, and whether that seat's perks fire (Field Medic's heal, the
 /// on-kill Naira and items). The hitter's (`hitter`, -1 no player's hit); a proximity bomb's owner; a thrown grenade's
 /// thrower; else, split screen, the player who last hurt it (`lastHurt`, -1 none), and with none of those nobody's, no
