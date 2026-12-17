@@ -90,7 +90,10 @@ YARDS = {
     # The fires on its pipes are the stage's own setup: the adapter leaves it out (stage_fixes.cpp), the pipes stay cold. Its one
     # door (om1017) is locked, and both its sides are walked to another way.
     207: {'id': 'oil_refinery', 'name': 'Oil Refinery', 'loads': 207, 'pack': 3, 'box': (-600, -2900, 4800, 1900), 'margin': 0,
-          'height': (-60, 1300), 'points': 24, 'like': 204, 'max_alive': 9, 'narrow': True, 'mesh': True, 'home_of': 'uEm22', 'shut': ['OM1017']},
+          'height': (-60, 1300), 'points': 24, 'like': 204, 'max_alive': 9, 'narrow': True, 'mesh': True, 'home_of': 'uEm22', 'shut': ['OM1017'],
+          # The loading check (2026-12-17): a lone waypoint on a pipe, the player falls from it to the ground; the next pick, (2157, 558, -1251),
+          # is lone too (no other waypoint within 3 m at its height), so it goes the same way.
+          'avoid': [(2116, 714, -953, 60), (2157, 558, -1251, 60)]},
     # The gate between its two halves stands open ('hide'). The doors of its three sheds stay shut ('shut'): nothing inside them.
     209: {'id': 'oil_dock', 'name': 'Oil Field Dock', 'loads': 209, 'pack': 3, 'box': (6000, -3500, 12600, 2700), 'margin': 0,
           'height': (-60, 800), 'points': 26, 'like': 204, 'max_alive': 12, 'mesh': True, 'home_of': 'uEm13',
