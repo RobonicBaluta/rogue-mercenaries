@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-17T19:18:05+01:00",
+ "updated": "2026-12-17T20:23:15+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -15365,7 +15365,7 @@
    "rank": 78,
    "stage": "testing",
    "created": "2026-12-17T16:49:25+01:00",
-   "updated": "2026-12-17T19:18:05+01:00",
+   "updated": "2026-12-17T20:23:15+01:00",
    "history": [
     {
      "at": "2026-12-17T16:49:25+01:00",
@@ -15403,9 +15403,16 @@
      "stage": "testing",
      "text": "Rogue Launcher is built, landed (4e88d6a0) and its server is live on the Oracle VM with every version, pack and the launcher signed. Two steps only you can do come first: Oracle Cloud > SFL Bot's subnet > Security List: ingress TCP 80 and 443 from 0.0.0.0/0, and Discord Developer Portal > Wesker's Subordinate > OAuth2 > Redirects: https://152-70-9-24.sslip.io/login/done (until then the launcher says Offline). The exe is dist\\RogueLauncher.exe on desktop-ejb6m8p; both PCs have test DLL 2C253CAC (the game's card). Also back up G:/Projects/re5modbot/rm_launcher_sign_key.pem, and put RogueLauncher",
      "commit": "4e88d6a0"
+    },
+    {
+     "at": "2026-12-17T20:23:15+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Launcher 1.1: sign-in moved off sslip.io (Romania's ISPs block it) to the server's IP, nip.io second; every screen redone in the mod's look (cut-corner frames, the menus' icons, gold kickers, offline cards with TRY AGAIN); the game folder on PLAY with CHANGE, and the picker finds the game inside a Steam library. Needs Oracle's ports 80/443 open and Discord's two redirects first.",
+     "commit": "cffffdfe"
     }
    ],
-   "progress": "Rogue Launcher is built, landed (4e88d6a0) and its server is live on the Oracle VM with every version, pack and the launcher signed. Two steps only you can do come first: Oracle Cloud > SFL Bot's subnet > Security List: ingress TCP 80 and 443 from 0.0.0.0/0, and Discord Developer Portal > Wesker's Subordinate > OAuth2 > Redirects: https://152-70-9-24.sslip.io/login/done (until then the launcher says Offline). The exe is dist\\RogueLauncher.exe on desktop-ejb6m8p; both PCs have test DLL 2C253CAC (the game's card). Also back up G:/Projects/re5modbot/rm_launcher_sign_key.pem, and put RogueLauncher",
+   "progress": "Launcher 1.1: sign-in moved off sslip.io (Romania's ISPs block it) to the server's IP, nip.io second; every screen redone in the mod's look (cut-corner frames, the menus' icons, gold kickers, offline cards with TRY AGAIN); the game folder on PLAY with CHANGE, and the picker finds the game inside a Steam library. Needs Oracle's ports 80/443 open and Discord's two redirects first.",
    "workshop": {
     "url": "https://claude.ai/artifact/Bc6nVpbQTd43s1yzanDZXk",
     "title": "A mod launcher"
@@ -15430,48 +15437,39 @@
    ],
    "checks": [
     {
-     "text": "Start: RogueLauncher.exe opens a wide dark window (PLAY, VERSIONS, MODS, TOOLS), the game's folder found in the footer and 'online' at the right; on a PC with the test DLL, INSTALLED says what it can and the big button offers TAKE OVER",
+     "text": "First, once: Oracle Cloud > SFL Bot's subnet > Security List: ingress TCP 80 and 443 from 0.0.0.0/0. A minute later https://152.70.9.24 opens in the browser with no certificate warning",
      "result": "",
      "note": ""
     },
     {
-     "text": "Sign in: SIGN IN WITH DISCORD, Authorize in the browser, back in the launcher the chip reads your name · BETA TESTER and VERSIONS gets PUBLIC / TESTER BUILDS",
+     "text": "Discord Developer Portal > Wesker's Subordinate > OAuth2 > Redirects: add https://152.70.9.24/login/done and https://152-70-9-24.nip.io/login/done (remove the sslip.io one), save",
      "result": "",
      "note": ""
     },
     {
-     "text": "Versions: VERSIONS > 0.3.9b says GO BACK TO 0.3.9b with a few MB; press it, the bar runs, then PLAY starts the game on 0.3.9b; TESTER BUILDS > 0.3.9d brings it back",
+     "text": "Open dist\\RogueLauncher.exe (1.1): the footer's right reads 152.70.9.24 with a green dot; SIGN IN WITH DISCORD opens the browser, Authorize, and within seconds the chip reads YOUR NAME · BETA TESTER",
      "result": "",
      "note": ""
     },
     {
-     "text": "Switches: EVERYTHING UNLOCKED then APPLY downloads only small files and the game starts unlocked with your own progress untouched; MY OWN puts it back; the plugin layout swaps dinput8.dll for plugins\\RogueMercenaries.dll; FAN-MADE MAPS on brings the maps' pictures",
+     "text": "Every tab looks finished: PLAY (INSTALLED card, big gold button, three switch tiles), VERSIONS (tiles, the button under them), MODS (six pack cards with gun chips, the other mods on the right), TOOLS (six icon cards). Nothing overlaps or is cut off",
      "result": "",
      "note": ""
     },
     {
-     "text": "Tools: CHECK FILES on a good install says every file is right; delete RogueMercenaries\\README.txt and CHECK FILES puts it back; PUT BACK undoes the last install; SEND LOGS gives a code",
+     "text": "Game folder: CHANGE on PLAY's INSTALLED card (or in the footer) opens a picker at the game's library; pick the SteamLibrary folder itself: it still finds Resident Evil 5. Pick an unrelated folder: NOT THE GAME'S FOLDER, with how to find it in Steam",
      "result": "",
      "note": ""
     },
     {
-     "text": "Mods: INSTALL on a weapon pack puts its files in RogueMercenaries\\mods\\Weapons\\<pack> and its guns turn up in runs; REMOVE takes them out",
-     "result": "",
-     "note": ""
-    },
-    {
-     "text": "Desk: Package view > Rogue Launcher lists Everyone 0.3.9b, 0.3.9a, 0.3.9 and Testers 0.3.9d, 0.3.9c, six packs, and under Launchers seen each launcher that signed in",
-     "result": "",
-     "note": ""
-    },
-    {
-     "text": "The game's card: the next tester build sent with Send to the testers makes a game on 0.3.9d show A NEW VERSION IS OUT above the Rogue menu once; the log says 'update check: newer: <version>'",
+     "text": "Offline: unplug the network and open it: the chip says OFFLINE · TRY AGAIN, PLAY still plays the installed version, VERSIONS and MODS say THE SERVER IS QUIET; plug back in and press TRY AGAIN: the lists come back without a restart",
      "result": "",
      "note": ""
     }
    ],
    "commits": [
-    "4e88d6a0"
+    "4e88d6a0",
+    "cffffdfe"
    ],
    "links": [
     "#guides/launcher"
