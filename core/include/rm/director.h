@@ -218,7 +218,20 @@ struct MapDef {
         double radius = 0.0;
     };
     std::vector<JumpBlock> no_jump_down;
+    /// Water a share of the regular enemies come up out of (the user's pick for the Stilt Village, 2026-12-17, the Map Pack 3
+    /// workshop, "but no dogs down!"): spots on the water's own floor that the story's climb out from. They are no points of
+    /// the map, so nothing else is put there: no chest, hourglass or crate, no player sent back, no enemy moved out of a wall.
+    struct Water {
+        std::vector<std::array<double, 3>> points;
+        std::vector<std::string> classes;  // those who may; never a special, a ground-bound one or a boss
+        double share = 0.0;                // of them, 0..1
+        int attribute = 0;                 // bits added to the spawn's mAttribute (8: crouched under, then up)
+    };
+    std::optional<Water> water;
     int max_alive = 8;
+    /// Its ways are too narrow for a crowd (the Oil Refinery, the user's pick: "Nine enemies at once"): max_alive holds with two
+    /// players and Ascension's Crowded too. Only a big one breaking in, a guard or an add comes on top, as everywhere.
+    bool narrow = false;
     double min_player_distance = 800.0;  // engine units; points closer than this are avoided
     double max_player_distance = 0.0;    // > 0: points farther than this are avoided (large areas)
     double special_after = 0.25;         // share of the budget dead before specials join
@@ -444,6 +457,9 @@ public:
     /// adapter's rescue of one stuck outside (stuck_enemies.h GroundClosing). False for a unit not ours or not live. Such an
     /// add is the one add Relocate moves (to a point the ground-bound come from, nothing else of its kept).
     [[nodiscard]] bool GroundBound(const std::string& unit_id) const;
+    /// Whether one of our live units that started in the map's water (MapDef::water) is still down there at `height`, for the
+    /// adapter's rescue of one that cannot get out, however near the player stands (stuck_enemies.h StuckFar).
+    [[nodiscard]] bool InWater(const std::string& unit_id, double height) const;
     /// Picks `count` distinct chest positions of the map for this arena (all of them when the
     /// map has fewer); they stay available as chests().
     const std::vector<std::array<double, 3>>& PickChests(int count);
@@ -524,6 +540,12 @@ private:
     Rng plaga_rng_;
     Rng variant_rng_;
     void RollPlagaAndVariant(const MapEnemy& enemy, SpawnRequest& r);
+    // MapDef::water, with draws of its own as well: whether this one comes up out of it, `r` then placed there.
+    Rng water_rng_;
+    bool FromWater(const MapEnemy& enemy, const std::vector<PlayerSpot>& players, SpawnRequest& r);
+    std::set<std::uint64_t> water_tickets_;
+    int last_water_ = -1;
+    int water_stuck_ = 0;  // moved out of the water, or never in it: at kWaterStuck the rest of the arena's come on foot
     std::uint64_t next_ticket_ = 1;
     int requested_ = 0;  // spawns asked for and not failed (alive + pending + dead)
     int dead_ = 0;

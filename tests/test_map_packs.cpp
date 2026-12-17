@@ -1,3 +1,5 @@
+// The Map Pack 3 workshop (2026-12-16): the marsh's two villages, the Oil Refinery and the Oil Field Dock, a share of one's crowd
+// out of the water ("but no dogs down!"), the pipes cold, the gate open, nobody of the story's beside the players.
 // The New Maps and Arenas workshop (2026-12-15), map pack 2, Lost in Nightmares: the Estate Hall and The Sewers, with the
 // anchor monster's grab mashed out of ("anchor"); and map pack 1, Desperate Escape: four yards of two long campaign areas as
 // arenas of their own, the line a run's arenas are drawn from ("repeat": no map twice until every other has come, the last
@@ -17,7 +19,9 @@
 #include "../adapters/re5/src/online_maps.h"
 #include "../adapters/re5/src/online_run_session.h"
 #include "../adapters/re5/src/online_stage_ui.h"
+#include "../adapters/re5/src/re5_layout.h"
 #include "../adapters/re5/src/run_map_view.h"
+#include "../adapters/re5/src/stage_guests.h"
 #include "rm/albums.h"
 #include "rm/grab_mash.h"
 #include "rm/routes.h"
@@ -69,11 +73,11 @@ std::map<int, int> Uses(const RunMap& map) {
 }
 
 // The content with maps.json changed.
-std::vector<std::string> ErrorsWith(const std::function<void(json& yard)>& edit) {
+std::vector<std::string> ErrorsWith(const std::function<void(json& yard)>& edit, const char* id = "de_floodlight_yard") {
     ContentSources src = ReadContentSources(test::ConfigDir());
     json maps = json::parse(src.maps);
     for (json& m : maps["maps"]) {
-        if (m["id"] == "de_floodlight_yard") edit(m);
+        if (m["id"] == id) edit(m);
     }
     src.maps = maps.dump();
     return Content::LoadFromStrings(src).errors;
@@ -90,7 +94,16 @@ struct Yard {
 };
 constexpr Yard kYards[] = {{712, "de_loading_yard", 702}, {713, "de_burning_yard", 702}, {714, "de_gorge", 703}, {715, "de_floodlight_yard", 703}};
 constexpr Yard kNightmares[] = {{716, "lin_estate_hall", 700}, {705, "lin_sewers", 705}};  // pack 2
-constexpr int kNewMaps = 6;
+constexpr Yard kMarsh[] = {{212, "stilt_village", 200}, {213, "palisade_village", 200}, {207, "oil_refinery", 207}, {209, "oil_dock", 209}};  // pack 3
+constexpr int kNewMaps = 10;
+
+// Every map the packs brought.
+std::vector<Yard> Packs() {
+    std::vector<Yard> out(std::begin(kYards), std::end(kYards));
+    out.insert(out.end(), std::begin(kNightmares), std::end(kNightmares));
+    out.insert(out.end(), std::begin(kMarsh), std::end(kMarsh));
+    return out;
+}
 
 }  // namespace
 
@@ -123,9 +136,9 @@ TEST_CASE("map pack 1: each yard is a map of its own on the stage it loads, ever
           std::vector<std::string>{"om0216F_IDo00_U227", "OM0215_IDo00_U003", "OM102C_IDo00_U070", "OM102C_IDo00_U071", "OM0215_IDo00_U002"});
     CHECK(content->FindMapByStage(715)->hide_models.empty());
     // Every other map is its own stage, as before, and none carries the tag.
+    const std::vector<Yard> packs = Packs();
     for (const MapDef& m : content->maps()) {
-        const auto same = [&](const Yard& y) { return y.key == m.stage; };
-        if (std::any_of(std::begin(kYards), std::end(kYards), same) || std::any_of(std::begin(kNightmares), std::end(kNightmares), same)) continue;
+        if (std::any_of(packs.begin(), packs.end(), [&](const Yard& y) { return y.key == m.stage; })) continue;
         INFO(m.id);
         CHECK(m.LoadedStage() == m.stage);
         CHECK(m.pack == 0);
@@ -214,6 +227,278 @@ TEST_CASE("map pack 2: the estate's hall alone, and the whole of the sewers", "[
         CHECK_FALSE((p[0] > -230.0 && p[0] < 230.0 && p[2] > -1980.0 && p[2] < -1490.0));
     }
     CHECK(sewers.hide_models == std::vector<std::string>{"om021d_IDo00"});
+}
+
+TEST_CASE("map pack 3: two villages on the marsh, the refinery and the dock of the oil field", "[map_packs][marsh]") {
+    const auto content = Shipped();
+    const json pictures = json::parse(test::ReadText(test::ConfigDir() / "map_pictures.json"));
+    for (const Yard& map : kMarsh) {
+        INFO(map.id);
+        const MapDef* m = content->FindMapByStage(map.key);
+        REQUIRE(m != nullptr);
+        CHECK(content->FindMap(map.id) == m);
+        CHECK(m->LoadedStage() == map.loads);
+        CHECK(m->pack == 3);
+        CHECK(m->rotation);
+        CHECK_FALSE(m->boss);
+        REQUIRE(m->start);
+        REQUIRE(m->start2);
+        CHECK(m->points.size() >= 20);
+        CHECK(m->special_points.size() == m->points.size());  // one floor each, which the big ones walk too
+        CHECK(m->chests.size() == 8);
+        CHECK(m->max_alive == (map.key == 207 ? 9 : 12));  // the Refinery's walkways are narrow ("pq-crowd")
+        CHECK(pictures["pictures"].contains(std::to_string(map.key)));
+        // Whatever stands there can be reached: nobody inside a shut shed, under the decks, on a hut's roof.
+        for (const auto* list : {&m->points, &m->chests}) {
+            for (const auto& p : *list) {
+                INFO(p[0] << " " << p[1] << " " << p[2]);
+                CHECK(p[1] > 0.0);
+                if (m->area) CHECK(m->area->Holds(p[0], p[1], p[2], 400.0));
+                if (map.key == 213) CHECK(p[1] < 450.0);
+                if (map.key == 209) {
+                    CHECK_FALSE((p[0] > 11050.0 && p[0] < 11450.0 && p[2] > 1600.0));                     // behind the north door
+                    CHECK_FALSE((p[0] > 7350.0 && p[0] < 7800.0 && p[2] < -2590.0));                      // behind the south one
+                    CHECK_FALSE((p[0] > 8450.0 && p[0] < 8850.0 && p[2] > -2450.0 && p[2] < -1850.0));  // and the third
+                }
+            }
+        }
+    }
+    // The villages are water all round, so they need an edge: each inside its own, neither in the other's.
+    const MapDef& stilt = *content->FindMapByStage(212);
+    const MapDef& palisade = *content->FindMapByStage(213);
+    REQUIRE(stilt.area);
+    REQUIRE(palisade.area);
+    CHECK_FALSE(stilt.area->Holds((*palisade.start)[0], (*palisade.start)[1], (*palisade.start)[2]));
+    CHECK_FALSE(palisade.area->Holds((*stilt.start)[0], (*stilt.start)[1], (*stilt.start)[2]));
+    CHECK_FALSE(content->FindMapByStage(207)->area);
+    CHECK_FALSE(content->FindMapByStage(209)->area);
+    // The Dock: its gate is out of the way ("gate": open from the start), fights on both sides of it, dogs about.
+    const MapDef& dock = *content->FindMapByStage(209);
+    CHECK(dock.hide_models == std::vector<std::string>{"OM101F_IDo00_U002"});
+    CHECK(std::any_of(dock.points.begin(), dock.points.end(), [](const auto& p) { return p[0] < 7800.0 && p[2] > -900.0; }));
+    CHECK(std::any_of(dock.points.begin(), dock.points.end(), [](const auto& p) { return p[0] < 7800.0 && p[2] < -1100.0; }));
+    CHECK(std::any_of(dock.roster.begin(), dock.roster.end(), [](const MapEnemy& r) { return r.unit_class == "uEm30" && r.ground && r.max_alive == 2; }));
+    // Night on the oil field, fog on the marsh ("look": split).
+    for (const auto& look : content->economy().map_looks.looks) {
+        const auto has = [&](int key) { return std::find(look.maps.begin(), look.maps.end(), key) != look.maps.end(); };
+        INFO(look.id);
+        CHECK(has(207) == (look.id == "night"));
+        CHECK(has(209) == (look.id == "night"));
+        CHECK(has(212) == (look.id == "fog"));
+        CHECK(has(213) == (look.id == "fog"));
+    }
+}
+
+TEST_CASE("the Stilt Village: a share of its villagers come up out of the water, and nobody else does", "[map_packs][marsh][water]") {
+    const auto content = Shipped();
+    for (const MapDef& m : content->maps()) CHECK(m.water.has_value() == (m.stage == 212));
+    MapDef village = *content->FindMapByStage(212);
+    const MapDef::Water water = *village.water;
+    CHECK(water.classes == std::vector<std::string>{"uEm12"});
+    CHECK(water.attribute == 8);
+    CHECK(water.points.size() == 12);
+    const auto wet = [&](const std::array<double, 3>& p) { return std::find(water.points.begin(), water.points.end(), p) != water.points.end(); };
+    for (const auto& p : water.points) {
+        CHECK(p[1] == -100.0);
+        CHECK(std::find(village.points.begin(), village.points.end(), p) == village.points.end());
+    }
+    // A dog on this roster, to see it never gets in (the user: "but no dogs down!"), beside the map's own specials.
+    MapEnemy dog;
+    dog.unit_class = "uEm30";
+    dog.weight = 60.0;
+    dog.ground = true;
+    village.roster.push_back(dog);
+    const std::vector<PlayerSpot> players = {{0, *village.start}, {1, {-28400.0, 200.0, -38300.0}}};  // the second by the middle pool
+    int up = 0, villagers = 0, others = 0;
+    std::set<std::array<double, 3>> used;
+    for (std::uint64_t seed = 1; seed <= 40; ++seed) {
+        Director d(village, 40, 1, seed);
+        double now = 0.0;
+        std::array<double, 3> last{};
+        while (d.dead() < 40 && now < 400.0) {
+            now += 1.0;
+            for (const SpawnRequest& r : d.Tick(now, players)) {
+                const std::string id = "u" + std::to_string(r.ticket);
+                d.Spawned(r.ticket, id);
+                int attribute = 0;
+                for (const auto& [name, value] : r.fields) {
+                    if (name == "attribute") attribute = static_cast<int>(value);
+                }
+                if (r.unit_class == "uEm12") {
+                    ++villagers;
+                } else {
+                    ++others;
+                    CHECK_FALSE(wet(r.pos));
+                }
+                CHECK(((attribute & 8) != 0) == wet(r.pos));  // crouched under the water there, and only there
+                if (wet(r.pos)) {
+                    ++up;
+                    CHECK(r.pos != last);  // not two out of one spot in a row
+                    last = r.pos;
+                    used.insert(r.pos);
+                    for (const PlayerSpot& p : players) CHECK(std::hypot(r.pos[0] - p.pos[0], r.pos[1] - p.pos[1], r.pos[2] - p.pos[2]) >= village.min_player_distance);
+                }
+                d.Died(id);
+            }
+        }
+        CHECK(d.dead() == 40);
+    }
+    CHECK(others > 100);
+    CHECK(up > villagers / 4);
+    CHECK(up < villagers / 2);
+    CHECK(used.size() >= 6);
+    // The same arena without the water: the same enemies in the same order, the water's dice their own.
+    MapDef dry = village;
+    dry.water.reset();
+    const auto order = [&](const MapDef& map) {
+        std::vector<std::string> out;
+        Director d(map, 40, 1, 7);
+        for (double now = 1.0; d.dead() < 40 && now < 400.0; now += 1.0) {
+            for (const SpawnRequest& r : d.Tick(now, players)) {
+                const std::string id = "u" + std::to_string(r.ticket);
+                out.push_back(r.unit_class);
+                d.Spawned(r.ticket, id);
+                d.Died(id);
+            }
+        }
+        return out;
+    };
+    CHECK(order(village).size() == 40);
+    CHECK(order(village) == order(dry));
+}
+
+TEST_CASE("the Stilt Village: when two never got out of the water, the rest of the arena comes on foot", "[map_packs][marsh][water]") {
+    const auto content = Shipped();
+    MapDef village = *content->FindMapByStage(212);
+    village.water->share = 1.0;
+    const std::vector<PlayerSpot> players = {{0, *village.start}};
+    Director d(village, 60, 1, 3);
+    double now = 0.0;
+    int wetAfter = 0, moved = 0;
+    while (d.dead() < 60 && now < 600.0) {
+        now += 1.0;
+        for (const SpawnRequest& r : d.Tick(now, players)) {
+            const std::string id = "u" + std::to_string(r.ticket);
+            d.Spawned(r.ticket, id);
+            if (r.pos[1] < -50.0) {
+                if (moved < 2) {
+                    // The stuck rescue's move: onto a point of the map, never back into the water.
+                    const auto to = d.Relocate(id, players[0].pos, {}, true);
+                    REQUIRE(to);
+                    CHECK((*to)[1] > 0.0);
+                    ++moved;
+                } else {
+                    ++wetAfter;
+                }
+            }
+            d.Died(id);
+        }
+    }
+    CHECK(d.dead() == 60);
+    CHECK(moved == 2);
+    CHECK(wetAfter <= village.max_alive);  // those asked for in the same breath as the second one
+    // One whose unit was gone (Director::RetireMissing) counts as well.
+    Director gone(village, 60, 1, 3);
+    int vanished = 0, after = 0;
+    for (now = 1.0; gone.dead() < 60 && now < 600.0; now += 1.0) {
+        for (const SpawnRequest& r : gone.Tick(now, players)) {
+            const std::string id = "u" + std::to_string(r.ticket);
+            gone.Spawned(r.ticket, id);
+            if (r.pos[1] < -50.0 && vanished < 2) {
+                CHECK(gone.RetireMissing(id));
+                ++vanished;
+                continue;
+            }
+            if (r.pos[1] < -50.0) ++after;
+            gone.Died(id);
+        }
+    }
+    CHECK(gone.dead() == 60);
+    CHECK(after <= village.max_alive);
+    // One refused by the game counts as well.
+    Director refused(village, 60, 1, 3);
+    int tries = 0;
+    for (now = 1.0; now < 60.0; now += 1.0) {
+        for (const SpawnRequest& r : refused.Tick(now, players)) {
+            if (r.pos[1] < -50.0) ++tries;
+            refused.SpawnFailed(r.ticket);
+        }
+    }
+    CHECK(tries >= 2);
+    CHECK(tries <= village.max_alive);
+}
+
+TEST_CASE("the Stilt Village: one still down in its water is known, until it climbed out or was moved", "[map_packs][marsh][water]") {
+    const auto content = Shipped();
+    MapDef village = *content->FindMapByStage(212);
+    village.water->share = 1.0;
+    const std::vector<PlayerSpot> players = {{0, *village.start}};
+    Director d(village, 60, 1, 3);
+    std::string wet, dry;
+    for (double now = 1.0; now < 60.0 && (wet.empty() || dry.empty()); now += 1.0) {
+        for (const SpawnRequest& r : d.Tick(now, players)) {
+            const std::string id = "u" + std::to_string(r.ticket);
+            d.Spawned(r.ticket, id);
+            (r.pos[1] < -50.0 ? wet : dry) = id;
+            if (!wet.empty() && !dry.empty()) break;
+        }
+        if (dry.empty() && !wet.empty()) d.Died("u1");  // room for the next ones: a special comes on foot
+    }
+    REQUIRE_FALSE(wet.empty());
+    CHECK(d.InWater(wet, -100.0));
+    CHECK_FALSE(d.InWater(wet, 200.0));  // up on the deck
+    if (!dry.empty()) CHECK_FALSE(d.InWater(dry, -100.0));  // one who fell in from a hut: not this rule's
+    CHECK_FALSE(d.InWater("nobody", -100.0));
+    REQUIRE(d.Relocate(wet, players[0].pos, {}, true));
+    CHECK_FALSE(d.InWater(wet, -100.0));
+    // The map editor's CLEAR takes the water's places off with the map's.
+    MapEdit edit;
+    edit.added = {{-29400.0, 300.0, -37600.0}};
+    CHECK(ApplyMapEdit(village, edit).water);
+    edit.clear = true;
+    CHECK_FALSE(ApplyMapEdit(village, edit).water);
+    // Who steps into a pool is still in the village.
+    for (const auto& p : village.water->points) CHECK(village.area->Holds(p[0], p[1] - 10.0, p[2], 100.0));
+}
+
+TEST_CASE("the Oil Refinery: nine at once, with two players and Ascension's Crowded too", "[map_packs][marsh][run]") {
+    const auto content = Shipped();
+    for (const MapDef& m : content->maps()) CHECK(m.narrow == (m.stage == 207));
+    const auto most = [&](int stage, bool two) {
+        test::Harness h(content);
+        h.rc.SetMapStage(stage);
+        REQUIRE(h.rc.StartRun("chris", 9).ok());
+        if (two) REQUIRE(h.rc.AddSeat("sheva", "").ok());
+        REQUIRE(h.rc.BeginArena(0.0).ok());
+        REQUIRE(h.rc.director() != nullptr);
+        return h.rc.director()->map().max_alive;
+    };
+    CHECK(most(207, false) == 9);
+    CHECK(most(207, true) == 9);
+    CHECK(most(209, false) == 12);
+    CHECK(most(209, true) > 12);  // everywhere else two players bring more at once
+}
+
+TEST_CASE("the content refuses water that can not work", "[map_packs][marsh][content]") {
+    const auto with = [](const std::function<void(json& water)>& edit) { return ErrorsWith([&](json& m) { edit(m["water"]); }, "stilt_village"); };
+    CHECK(with([](json&) {}).empty());
+    CHECK(Mentions(with([](json& w) { w["points"] = json::array(); }), "at least one point"));
+    CHECK(Mentions(with([](json& w) { w["points"][0] = {0, -100, 0}; }), "inside the map's area"));
+    CHECK(Mentions(with([](json& w) { w["points"][0] = {0, 0}; }), "must be [x, y, z]"));
+    CHECK(Mentions(with([](json& w) { w["classes"] = {"uEm24"}; }), "neither special nor ground"));  // the giant
+    CHECK(Mentions(with([](json& w) { w["classes"] = {"uEm30"}; }), "neither special nor ground"));  // not on its roster
+    CHECK(Mentions(with([](json& w) { w["classes"] = json::array(); }), "at least one class"));
+    CHECK(Mentions(with([](json& w) { w["share"] = 0; }), "share"));
+    CHECK(Mentions(with([](json& w) { w["share"] = 1.5; }), "share"));
+    CHECK(Mentions(with([](json& w) { w["depth"] = 3; }), "depth"));
+}
+
+TEST_CASE("a campaign stage's own story ally is refused in a match, the mod's partners are not", "[map_packs][marsh][guests]") {
+    namespace addr = re5::addr;
+    for (const std::uintptr_t from : {0x0074170Eu, 0x00741F43u, 0x0074455Fu, 0x007452B4u}) CHECK(rmre5::StoryGuestCall(addr::kStoryGuestCalls, from));
+    CHECK_FALSE(rmre5::StoryGuestCall(addr::kStoryGuestCalls, 0x007452AFu));  // the call itself is no return address
+    CHECK_FALSE(rmre5::StoryGuestCall(addr::kStoryGuestCalls, 0x60001000u));  // out of the mod's own module
+    CHECK_FALSE(rmre5::StoryGuestCall({}, 0x007452B4u));
 }
 
 TEST_CASE("the anchor monster's grab: presses in time free the player for about half their health", "[map_packs][anchor_grab]") {
@@ -378,8 +663,7 @@ TEST_CASE("a \"?\" stop never hides a new map", "[map_packs][stops]") {
     const auto content = Shipped();
     REQUIRE(content->stops().enabled);
     std::set<int> fresh;
-    for (const Yard& yard : kYards) fresh.insert(yard.key);
-    for (const Yard& map : kNightmares) fresh.insert(map.key);
+    for (const Yard& map : Packs()) fresh.insert(map.key);
     const std::vector<int> pool = Pool(*content);
     int stops = 0;
     for (std::uint64_t seed = 1; seed <= 200; ++seed) {
@@ -419,9 +703,18 @@ TEST_CASE("the shipped maps: a run's map repeats none, and the new ones are on t
             }
             CHECK(twice == 0);
             int news = 0;
-            for (const Yard& yard : kYards) news += uses.count(yard.key) != 0 ? 1 : 0;
-            for (const Yard& map : kNightmares) news += uses.count(map.key) != 0 ? 1 : 0;
-            CHECK(news == std::min(kNewMaps, length.arenas - 1));
+            for (const Yard& map : Packs()) news += uses.count(map.key) != 0 ? 1 : 0;
+            // One on each step, as far as they go; a boss's arena has none.
+            int steps = 0;
+            for (const auto& layer : h.rc.state().run_map.layers) {
+                const bool boss = std::any_of(layer.begin(), layer.end(), [&](const RunMapNode& n) {
+                    const MapDef* m = content->FindMapByStage(n.map_key);
+                    return m != nullptr && m->boss.has_value();
+                });
+                if (!boss) ++steps;
+            }
+            CHECK(steps >= 3);
+            CHECK(news == std::min(kNewMaps, steps));
         }
     }
 }
@@ -527,8 +820,16 @@ TEST_CASE("THE BUTCHER is at home at the Floodlight Yard, and can still turn up 
     REQUIRE(sewers != nullptr);
     REQUIRE(ch.Home(*sewers) != nullptr);
     CHECK(ch.Home(*sewers)->unit_class == "uEm27");
+    // Map pack 3's three (the Map Pack 3 workshop): THE GIANT, THE WOODSMAN and THE BRUTE; the Stilt Village is nobody's.
+    const std::map<std::string, std::string> marsh = {{"palisade_village", "uEm24"}, {"oil_refinery", "uEm22"}, {"oil_dock", "uEm13"}};
     for (const MapDef& m : content->maps()) {
-        if (&m != yard && &m != sewers) CHECK(ch.Home(m) == nullptr);
+        if (const auto his = marsh.find(m.id); his != marsh.end()) {
+            INFO(m.id);
+            REQUIRE(ch.Home(m) != nullptr);
+            CHECK(ch.Home(m)->unit_class == his->second);
+        } else if (&m != yard && &m != sewers) {
+            CHECK(ch.Home(m) == nullptr);
+        }
     }
     const std::vector<int> pool = Pool(*content);
     test::Harness h(content);
@@ -598,10 +899,8 @@ TEST_CASE("the yards online: each its own key, both loading their stage, the gat
     const auto content = Shipped();
     om::RegisterCampaignAreas(*content);
     const auto pool = om::RoutePool(*content, true, true);
-    std::vector<Yard> all(std::begin(kYards), std::end(kYards));
-    all.insert(all.end(), std::begin(kNightmares), std::end(kNightmares));
     std::set<int> codes;
-    for (const Yard& yard : all) {
+    for (const Yard& yard : Packs()) {
         INFO(yard.id);
         CHECK(codes.insert(om::WireCode(yard.key)).second);
         CHECK(om::IsCampaign(yard.key));

@@ -2313,6 +2313,7 @@ Status RunController::BeginArena(double now) {
                 arena.max_alive = std::clamp(arena.max_alive + asc.alive_add, 1, 40);
                 if (threat.max_alive > 0) threat.max_alive = std::clamp(threat.max_alive + asc.alive_add, 1, 40);
             }
+            if (map->narrow) arena.max_alive = std::min(arena.max_alive, map->max_alive);
             // The New Enemies workshop (offline; the partner's PC would not load what they need): the arena's plaga forms,
             // variant kinds and enemy from the mods folder as its node planned them, Ascension's BOW elites and packs.
             const RunMapNode* planned = map_stage_ == PlannedMapKey() ? NodeNow() : nullptr;

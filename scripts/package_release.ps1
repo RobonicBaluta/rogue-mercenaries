@@ -82,6 +82,7 @@ New-Item -ItemType Directory -Force -Path (Join-Path $modFiles 'configs\portrait
 New-Item -ItemType Directory -Force -Path (Join-Path $modFiles 'configs\element_badges') | Out-Null
 New-Item -ItemType Directory -Force -Path (Join-Path $modFiles 'configs\charms') | Out-Null
 New-Item -ItemType Directory -Force -Path (Join-Path $modFiles 'configs\guns') | Out-Null
+New-Item -ItemType Directory -Force -Path (Join-Path $modFiles 'configs\map_pictures') | Out-Null
 New-Item -ItemType Directory -Force -Path (Join-Path $modFiles 'configs\fonts') | Out-Null
 New-Item -ItemType Directory -Force -Path (Join-Path $docs 'licenses') | Out-Null
 
@@ -167,6 +168,9 @@ Get-ChildItem -LiteralPath (Join-Path $repoRoot 'configs\charms') -Filter '*.png
 # item pictures (scripts/gun_pictures; shown only while that mod's files are found).
 Get-ChildItem -LiteralPath (Join-Path $repoRoot 'configs\guns') -Filter '*.png' -File |
     ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $modFiles 'configs\guns') }
+# The mod's own pictures of the maps the game's pictures don't show (map_pictures.json "file").
+Get-ChildItem -LiteralPath (Join-Path $repoRoot 'configs\map_pictures') -Filter '*.jpg' -File |
+    ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $modFiles 'configs\map_pictures') }
 # The mod's own animation edits (rm/motion_edits.h; roadmap a-loader-for-your-animation-edits): only the bytes changed
 # (configs\motions\<edit>\*.rmedit, and its edit.json), never a whole motion list, a game file.
 $motionsRoot = Join-Path $repoRoot 'configs\motions'

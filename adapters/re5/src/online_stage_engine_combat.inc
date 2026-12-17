@@ -197,7 +197,8 @@ struct OnlineStageCombat {
                 if (r.closing.AskWalls(true, false, away, now)) r.closing.Walled(WalledFromAll(watchers.players, pos), now);
                 groundStuck = r.closing.Stuck(true, false, away, now);
             }
-            const bool stuck = StuckFar(lone, false, away, now - rescueQuietSince, now - r.anchorAt) || groundStuck;  // stuck_enemies.h, as offline
+            const bool stuck = StuckFar(lone, false, away, now - rescueQuietSince, now - r.anchorAt, session.InWater(enemy.ticket, pos[1])) ||
+                               groundStuck;  // stuck_enemies.h, as offline
             if (!MoveDue(stuck, false, pull, false, now - r.lastStep, now - lastMove)) continue;
             if (maySee(pos)) continue;  // never before either player's eyes
             const float awayNow = away;

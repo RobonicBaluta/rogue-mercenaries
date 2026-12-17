@@ -10,7 +10,7 @@ lie inside. They come from the stage's AI waypoints in the box (scripts/special_
 big enemy can walk to the players from become its special_points, as everywhere. A waypoint on a ladder (its walk mesh stands
 upright there: rNavigationMesh) is left out: an enemy or a chest put on one falls, through the floor at worst (seen in game,
 2026-12-15: every fall of the four yards was on one, but a walkway the game only half has: "skip"), and so is one in a
-container the story alone opens (special_points.py SEALED). The roster and the archives it needs are
+container the story alone opens (special_points.py SEALED) or behind one of its shut doors ("shut"). The roster and the archives it needs are
 copied from a map made by campaign_maps.py ("like"), with single classes of other maps on top ("also").
 A yard made again keeps what the map editor set by hand only if its points are not asked for again: fold the edits after.
 """
@@ -33,7 +33,8 @@ LADDERS = {'uOmf200', 'uOmf201'}
 MARGIN = 120.0         # a point this far inside the yard's edge
 CHESTS = 8
 CHEST_FROM_START = 700.0
-LEVEL = 10.0          # degrees: a 'mesh' map's chests stand on ground no steeper
+DOOR = 136.0          # a shut door's width (om1004, om1017, om101f)
+LEVEL = 10.0          # degrees: a 'mesh' map's start and chests are on ground no steeper
 ROOM = 1500.0          # a start has the most waypoints within this
 PARTNER = (150.0, 320.0)  # player 2 stands this far from player 1
 
@@ -66,6 +67,34 @@ YARDS = {
     705: {'id': 'lin_sewers', 'name': 'The Sewers', 'loads': 705, 'pack': 2, 'box': (-3200, -2600, 2900, 2700), 'margin': 0,
           'height': (-60, 110), 'points': 32, 'like': 700, 'max_alive': 10, 'mesh': True, 'home_of': 'uEm27',
           'out': [(-230, -1980, 230, -1490)], 'hide': ['om021d_IDo00']},
+    # Map pack 3, the marsh and the oil field (2026-12-16, the Map Pack 3 workshop). The two villages are islands of s200's walk
+    # mesh, water all round them, so 'edge' lies out in it (and under it: 'bottom', who steps into a pool is not sent back). Both are the story's: only the places come, not what happens there.
+    # Pools under the Stilt Village's decks (y -104) are no ground for a point, a chest or the hourglass ('height'); a share of its
+    # crowd comes up out of them where the story's do ('water': set s200_em16's twelve, with their mAttribute 8, which has the
+    # game start a villager crouched under and then get up). Never the dogs or the big ones (the user: "but no dogs down!").
+    212: {'id': 'stilt_village', 'name': 'Stilt Village', 'loads': 200, 'pack': 3, 'box': (-31400, -40000, -27500, -35200), 'margin': 0,
+          'edge': (-32200, -40800, -26700, -34400), 'bottom': -250, 'height': (-60, 800), 'points': 26, 'like': 202, 'max_alive': 12, 'mesh': True,
+          # The loading check (2026-12-17): the middle's start was inside a hut, facing its wall; this deck looks over the water.
+          # Its floor has a hole by the west hut (the player fell into the water at both of those) and a spot that slid him 5 m.
+          'start_at': (-28164, 200, -38126), 'avoid': [(-31032, 300, -38969, 60), (-31019, 300, -38910, 60), (-29284, 200, -38333, 150)],
+          'water': {'points': [(-29251, -100, -39490), (-28628, -100, -37838), (-28507, -100, -36095), (-29220, -100, -39624),
+                               (-28566, -100, -37900), (-29146, -100, -39514), (-28068, -100, -39458), (-28448, -100, -35998),
+                               (-28755, -100, -37811), (-29115, -100, -39668), (-27970, -100, -39495), (-28667, -100, -37684)],
+                    'classes': ['uEm12'], 'share': 0.35, 'attribute': 8}},
+    # Its two roof corners (y 539) are a climb the story's crowd takes: no point up there.
+    213: {'id': 'palisade_village', 'name': 'Palisade Village', 'loads': 200, 'pack': 3, 'box': (16300, -85900, 20200, -78100), 'margin': 0,
+          'edge': (15500, -86800, 21000, -77300), 'bottom': -250, 'height': (-60, 900), 'points': 26, 'like': 202, 'max_alive': 12, 'mesh': True,
+          'home_of': 'uEm24', 'out': [(17560, -85420, 17750, -85230), (18170, -85500, 18360, -85310)],
+          # The loading check (2026-12-17): the player did not stay where he was put at these (one put him on a roof).
+          'avoid': [(18560, 122, -83569, 150), (19788, 202, -82052, 150), (18961, 100, -85005, 150), (19070, 100, -82127, 150), (18606, 100, -82974, 150)]},
+    # The fires on its pipes are the stage's own setup: the adapter leaves it out (stage_fixes.cpp), the pipes stay cold. Its one
+    # door (om1017) is locked, and both its sides are walked to another way.
+    207: {'id': 'oil_refinery', 'name': 'Oil Refinery', 'loads': 207, 'pack': 3, 'box': (-600, -2900, 4800, 1900), 'margin': 0,
+          'height': (-60, 1300), 'points': 24, 'like': 204, 'max_alive': 9, 'narrow': True, 'mesh': True, 'home_of': 'uEm22', 'shut': ['OM1017']},
+    # The gate between its two halves stands open ('hide'). The doors of its three sheds stay shut ('shut'): nothing inside them.
+    209: {'id': 'oil_dock', 'name': 'Oil Field Dock', 'loads': 209, 'pack': 3, 'box': (6000, -3500, 12600, 2700), 'margin': 0,
+          'height': (-60, 800), 'points': 26, 'like': 204, 'max_alive': 12, 'mesh': True, 'home_of': 'uEm13',
+          'also': [(314, 'uEm13', ['uEm13']), (500, 'uEm30', ['uEm30'])], 'hide': ['OM101F_IDo00_U002'], 'shut': ['OM1004']},
 }
 
 
@@ -123,9 +152,38 @@ def mesh_links(stage):
     raise SystemExit(f's{stage:03d}.arc has no walk mesh')
 
 
-def mesh_areas(ways, inside, stage):
-    """The area of each waypoint, over the walk mesh's own links between those of `inside` (-1 for the others)."""
+def doorways(stage, models):
+    """Where the stage's shut doors of these models stand: (x, y, z) of the hinge and of the other side, DOOR wide."""
+    out = []
+    for path, body in layouts(stage):
+        for si in parse_bytes(body) if path.endswith('_IDo00_Ins') else []:
+            info = si.get('mpInfo') if isinstance(si, dict) else None
+            if info and info['mName'].split('_IDo')[0] in models:
+                (x, y, z), turn = info['mPosition'][:3], info['mAngle'][1]
+                out.append(((x, y, z), (x + DOOR * math.cos(turn), y, z - DOOR * math.sin(turn))))
+    if not out:
+        raise SystemExit(f's{stage:03d} has no door {models}')
+    return out
+
+
+def crosses(a, b, door):
+    """Whether the step from `a` to `b` goes through the door (seen from above, on its level)."""
+    def side(p, q, r):
+        return (q[0] - p[0]) * (r[2] - p[2]) - (q[2] - p[2]) * (r[0] - p[0])
+    p, q = door
+    return abs(a[1] - p[1]) < 150 and side(p, q, a) * side(p, q, b) < 0 and side(a, b, p) * side(a, b, q) < 0
+
+
+def at_door(p, doors):
+    """Whether `p` is right at one of the doors (a chest there would stand in it)."""
+    return any(abs(p[1] - a[1]) < 150 and math.dist((p[0], p[2]), ((a[0] + b[0]) / 2, (a[2] + b[2]) / 2)) < 1.5 * DOOR for a, b in doors)
+
+
+def mesh_areas(ways, inside, stage, shut=()):
+    """The area of each waypoint, over the walk mesh's own links between those of `inside` (-1 for the others); none of the links
+    go through a door of the models `shut` (the mesh runs on through a story's shut doors)."""
     mesh, links = walk_mesh(stage), mesh_links(stage)
+    doors = doorways(stage, shut) if shut else []
     middles = [[sum(c[k] for c in face) / len(face) for k in range(3)] for face in mesh]
     if len(middles) != len(ways) or any(math.dist(a, b) > 1.0 for a, b in zip(middles, ways)):
         raise SystemExit(f's{stage:03d}: its waypoints are not its walk mesh')
@@ -135,8 +193,9 @@ def mesh_areas(ways, inside, stage):
             continue
         area[i], stack = count, [i]
         while stack:
-            for j in links[stack.pop()]:
-                if j in within and area[j] < 0:
+            at = stack.pop()
+            for j in links[at]:
+                if j in within and area[j] < 0 and not any(crosses(ways[at], ways[j], d) for d in doors):
                     area[j] = count
                     stack.append(j)
         count += 1
@@ -225,24 +284,32 @@ def make(key, doc):
     steep = {i: steepness(ways[i], mesh) for i in inside}
     skip = y.get('skip', [])
     inside = [i for i in inside if steep[i] is not None and steep[i] < UPRIGHT and not any(math.dist(ways[i], s) < 60 for s in skip)]
-    area = mesh_areas(ways, inside, y['loads']) if y.get('mesh') else sp.areas(ways)
+    area = mesh_areas(ways, inside, y['loads'], y.get('shut', ())) if y.get('mesh') else sp.areas(ways)
     # Its floor: the walkable area (the big ones' too) with the most waypoints in the yard.
     counts = {}
     for i in inside:
         counts[area[i]] = counts.get(area[i], 0) + 1
     home = max(counts, key=counts.get)
-    floor = [ways[i] for i in inside if area[i] == home]
+    # Spots seen to fail in game ('avoid': x, y, z, how near) give no point, chest or start; unlike 'skip' (out of the walk
+    # mesh's pieces too), the floor stays one piece.
+    skipped = {i for i in inside if any(math.dist(ways[i], s[:3]) < s[3] for s in y.get('avoid', []))}
+    floor = [ways[i] for i in inside if area[i] == home and i not in skipped]
     middle = ((x0 + x1) / 2, 0.0, (z0 + z1) / 2)
+    level = {tuple(ways[i]) for i in inside if not y.get('mesh') or steep[i] <= LEVEL}
     crowd = {tuple(p): sum(1 for q in floor if flat(p, q) <= ROOM) for p in floor}
     most = max(crowd.values())
-    start = min((p for p in floor if crowd[tuple(p)] >= 0.9 * most), key=lambda p: flat(p, middle))
+    if 'start_at' in y:  # a start picked in game (the loading check): the level floor's nearest
+        start = min((p for p in floor if tuple(p) in level), key=lambda p: math.dist(p, y['start_at']))
+    else:
+        start = min((p for p in floor if crowd[tuple(p)] >= 0.9 * most and tuple(p) in level), key=lambda p: flat(p, middle))
     beside = [p for p in floor if PARTNER[0] <= flat(p, start) <= PARTNER[1] and abs(p[1] - start[1]) < 30]
     start2 = min(beside, key=lambda p: abs(flat(p, start) - 200)) if beside else start
     every = floor if y.get('mesh') else [ways[i] for i in inside]
+    doors = doorways(y['loads'], y['shut']) if 'shut' in y else []
+    every = [p for p in every if not at_door(p, doors)]
     # Sampled first, then the shut containers' taken out: the points that stay are the ones seen in game.
     points = [p for p in spread(every, y['points'], [start]) if not sp.sealed(y['loads'], p)]
-    level = {tuple(ways[i]) for i in inside if not y.get('mesh') or steep[i] <= LEVEL}
-    chests = spread([p for p in floor if flat(p, start) >= CHEST_FROM_START and tuple(p) in level and not sp.sealed(y['loads'], p)], CHESTS, [start])
+    chests = spread([p for p in floor if flat(p, start) >= CHEST_FROM_START and tuple(p) in level and not sp.sealed(y['loads'], p) and not at_door(p, doors)], CHESTS, [start])
     like = next(m for m in doc['maps'] if m['stage'] == y['like'])
     roster = [json.loads(json.dumps(r)) for r in like['roster']]
     preload = [a for a in like['preload']]
@@ -255,14 +322,15 @@ def make(key, doc):
     entry = {
         'id': y['id'], 'name': y['name'], 'stage': key, **({'loads': y['loads']} if y['loads'] != key else {}), 'pack': y['pack'],
         # A whole stage is its own edge.
-        **({'area': [float(ex0), float(low), float(ez0), float(ex1), float(high), float(ez1)]} if y['loads'] != key else {}),
+        **({'area': [float(ex0), float(y.get('bottom', low)), float(ez0), float(ex1), float(high), float(ez1)]} if y['loads'] != key else {}),
         **({'home_of': y['home_of']} if 'home_of' in y else {}),
         'start': rounded(start), 'start2': rounded(start2),
-        'max_alive': y['max_alive'], 'min_player_distance': 800, 'max_player_distance': 3500,
+        'max_alive': y['max_alive'], **({'narrow': True} if y.get('narrow') else {}), 'min_player_distance': 800, 'max_player_distance': 3500,
         'points': [rounded(p) for p in points], 'chests': [rounded(p) for p in chests],
         'preload': preload, **({'layouts': names} if names else {}),
         **({'hide_models': y['hide']} if 'hide' in y else {}), 'roster': roster,
         'special_points': [rounded(p) for p in points if area[ways.index(p)] == home],
+        **({'water': {**y['water'], 'points': [rounded(p) for p in y['water']['points']]}} if 'water' in y else {}),
     }
     heights = sorted({round(p[1] / 100) for p in points})
     print(f'{y["name"]} ({key}, in s{y["loads"]}): {len(inside)} waypoints in the yard ({len(steep) - len(inside)} on ladders or skipped), {len(floor)} on its floor; start {entry["start"]}, '

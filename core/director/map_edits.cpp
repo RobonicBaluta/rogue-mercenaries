@@ -60,6 +60,7 @@ MapDef ApplyMapEdit(const MapDef& map, const MapEdit& edit) {
     }
     points.insert(points.end(), edit.added.begin(), edit.added.end());
     if (!points.empty()) out.points = std::move(points);
+    if (edit.clear) out.water.reset();  // all its own places off: the water's too
     if (edit.start) out.start = edit.start;
     if (edit.start2) out.start2 = edit.start2;
     // The special points: the map's but those taken off, and the edit's.

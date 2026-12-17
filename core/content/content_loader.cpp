@@ -2659,7 +2659,7 @@ void ParseMaps(const Diag& file, const json& doc, std::vector<MapDef>& out) {
         MapDef map;
         if (!ReadId(d, e, map.id)) continue;
         d = file.Sub(": map " + Q(map.id));
-        CheckKeys(d, e, {"id", "name", "stage", "loads", "fan", "area", "pack", "home_of", "rotation", "start", "start2", "points", "small_only_points", "special_points", "chests", "preload", "layouts", "hide_models", "no_jump_down", "roster", "boss", "max_alive", "min_player_distance", "max_player_distance", "special_after", "max_specials"});
+        CheckKeys(d, e, {"id", "name", "stage", "loads", "fan", "area", "pack", "home_of", "rotation", "start", "start2", "points", "small_only_points", "special_points", "chests", "preload", "layouts", "hide_models", "no_jump_down", "water", "roster", "boss", "max_alive", "narrow", "min_player_distance", "max_player_distance", "special_after", "max_specials"});
         if (const auto s = e.find("start"); s != e.end()) {
             if (!s->is_array() || s->size() != 3 || !(*s)[0].is_number() || !(*s)[1].is_number() || !(*s)[2].is_number()) {
                 d.Error("field 'start' must be [x, y, z]");
@@ -2733,6 +2733,7 @@ void ParseMaps(const Diag& file, const json& doc, std::vector<MapDef>& out) {
         std::int64_t maxAlive = 8;
         if (GetInt(d, e, "max_alive", maxAlive, false) && (maxAlive < 1 || maxAlive > 40)) d.Error("field 'max_alive' must be 1..40");
         map.max_alive = static_cast<int>(maxAlive);
+        GetBool(d, e, "narrow", map.narrow, false);
         if (GetNumber(d, e, "min_player_distance", map.min_player_distance, false) && map.min_player_distance < 0) {
             d.Error("field 'min_player_distance' must be >= 0");
         }
@@ -3094,6 +3095,45 @@ void ParseMaps(const Diag& file, const json& doc, std::vector<MapDef>& out) {
             const auto all = [&](const std::vector<std::array<double, 3>>& list) { return std::all_of(list.begin(), list.end(), inside); };
             if (!map.start || !inside(*map.start) || (map.start2 && !inside(*map.start2))) d.Error("a map with an 'area' needs its start inside it");
             if (!all(map.points) || !all(map.small_only_points) || !all(map.special_points) || !all(map.chests)) d.Error("every point and chest of a map with an 'area' must be inside it");
+        }
+        // The water's own rules: a spot, and those who use it are regular ones of the map that are not bound to the ground.
+        if (const auto w = e.find("water"); w != e.end()) {
+            const Diag wd = d.Sub(" water");
+            MapDef::Water water;
+            if (!w->is_object()) {
+                wd.Error("must be an object");
+            } else {
+                CheckKeys(wd, *w, {"points", "classes", "share", "attribute"});
+                const json* spots = ListField(wd, *w, "points");
+                for (const json& p : spots != nullptr ? *spots : json::array()) {
+                    if (!p.is_array() || p.size() != 3 || !p[0].is_number() || !p[1].is_number() || !p[2].is_number()) {
+                        wd.Error("every point must be [x, y, z]");
+                        continue;
+                    }
+                    water.points.push_back({p[0].get<double>(), p[1].get<double>(), p[2].get<double>()});
+                    const auto& at = water.points.back();
+                    if (map.area && !map.area->Holds(at[0], at[1], at[2])) {
+                        wd.Error("every point must be inside the map's area (its height too: who steps in there is not sent back)");
+                    }
+                }
+                if (water.points.empty()) wd.Error("needs at least one point");
+                const json* who = ListField(wd, *w, "classes");
+                for (const json& c : who != nullptr ? *who : json::array()) {
+                    const std::string name = c.is_string() ? c.get<std::string>() : std::string();
+                    const bool fits = std::any_of(map.roster.begin(), map.roster.end(), [&](const MapEnemy& r) { return r.unit_class == name; }) &&
+                                      std::none_of(map.roster.begin(), map.roster.end(),
+                                                   [&](const MapEnemy& r) { return r.unit_class == name && (r.special || r.ground); });
+                    if (!fits) {
+                        wd.Error("every class must be a regular one of the map's roster, neither special nor ground");
+                        continue;
+                    }
+                    water.classes.push_back(name);
+                }
+                if (water.classes.empty()) wd.Error("needs at least one class");
+                if (GetNumber(wd, *w, "share", water.share, true) && (water.share <= 0.0 || water.share > 1.0)) wd.Error("field 'share' must be over 0, up to 1");
+                GetIntRange(wd, *w, "attribute", water.attribute, false, 0, 0x7FFFFFFF);
+                map.water = std::move(water);
+            }
         }
         if (!map.home_of.empty() &&
             std::none_of(map.roster.begin(), map.roster.end(), [&](const MapEnemy& r) { return r.unit_class == map.home_of; })) {

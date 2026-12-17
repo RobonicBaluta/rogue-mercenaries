@@ -9,6 +9,7 @@ namespace {
 constexpr double kSpawnInterval = 0.6;   // seconds between two spawns of a refill
 constexpr double kGuardRetrySeconds = 2.0;  // a refused guard's next try (its spot may be busy for a moment)
 constexpr int kMaxPointFailures = 3;     // a point that failed this often is skipped
+constexpr int kWaterStuck = 2;           // this many of the water's own never got out: the rest of the arena comes on foot
 constexpr double kSameLevel = 150.0;     // engine units of height: the player's level
 
 double DistanceSq(const std::array<double, 3>& a, const std::array<double, 3>& b) {
@@ -113,6 +114,7 @@ std::int64_t ProfileArm(const EnemyProfile& profile) {
 Director::Director(const MapDef& map, int budget, int tier, std::uint64_t seed, ArenaThreat threat)
     : map_(map), budget_(std::max(0, budget)), tier_(std::max(1, tier)), threat_(std::move(threat)), rng_(seed),
       plaga_rng_(Rng::Derive(seed, "director_plagas")), variant_rng_(Rng::Derive(seed, "director_variants")),
+      water_rng_(Rng::Derive(seed, "director_water")),
       point_failures_(map.points.size(), 0) {
     if (map_.boss) {
         // The boss alone: the roster becomes it (with the map's own entry for its class: BossEntry), and its death is the
@@ -158,6 +160,29 @@ void Director::RollPlagaAndVariant(const MapEnemy& enemy, SpawnRequest& r) {
         SetField(r.fields, name, value);
         if (name == "arm") r.arm = static_cast<std::int64_t>(value);
     }
+}
+
+bool Director::FromWater(const MapEnemy& enemy, const std::vector<PlayerSpot>& players, SpawnRequest& r) {
+    if (!map_.water || map_.boss || enemy.special || enemy.ground || water_stuck_ >= kWaterStuck) return false;
+    const MapDef::Water& water = *map_.water;
+    if (std::find(water.classes.begin(), water.classes.end(), enemy.unit_class) == water.classes.end()) return false;
+    std::vector<int> free;
+    for (int i = 0; i < static_cast<int>(water.points.size()); ++i) {
+        if (i != last_water_ && !NearAPlayer(water.points[static_cast<std::size_t>(i)], players)) free.push_back(i);
+    }
+    const bool is = water_rng_.NextDouble() < water.share;
+    if (!is || free.empty()) return false;
+    last_water_ = free[water_rng_.Index(free.size())];
+    r.pos = water.points[static_cast<std::size_t>(last_water_)];
+    if (water.attribute != 0) {
+        std::int64_t bits = 0;
+        for (const auto& [name, value] : r.fields) {
+            if (name == "attribute") bits = static_cast<std::int64_t>(value);
+        }
+        SetField(r.fields, "attribute", static_cast<double>(bits | water.attribute));
+    }
+    water_tickets_.insert(r.ticket);
+    return true;
 }
 
 const MapEnemy* Director::PickEnemy(bool skipGround) {
@@ -617,6 +642,7 @@ std::vector<SpawnRequest> Director::Tick(double now, const std::vector<PlayerSpo
             elite_tickets_.insert(r.ticket);
         }
         if (!map_.boss) RollPlagaAndVariant(*enemy, r);
+        if (FromWater(*enemy, players, r)) point = -1;  // no map point of its own
         pending_.emplace_back(r.ticket, point);
         ticket_enemy_[r.ticket] = enemy;
         ++class_requested_[enemy->unit_class];
@@ -790,6 +816,7 @@ std::optional<std::array<double, 3>> Director::Relocate(const std::string& unit_
     if (known && nearest) point_failures_[static_cast<std::size_t>(from)] = failures;
     ticket_point_[it->second] = to;
     ++relocations_;
+    if (water_tickets_.erase(it->second) != 0) ++water_stuck_;  // stuck in the water, or since it climbed out
     return map_.points[static_cast<std::size_t>(to)];
 }
 
@@ -799,6 +826,15 @@ bool Director::GroundBound(const std::string& unit_id) const {
     if (it == alive_.end()) return false;
     const auto te = ticket_enemy_.find(it->second);
     return te != ticket_enemy_.end() && te->second != nullptr && te->second->ground && !te->second->special;
+}
+
+bool Director::InWater(const std::string& unit_id, double height) const {
+    constexpr double kOverItsFloor = 60.0;
+    if (!map_.water) return false;
+    const auto it = alive_.find(unit_id);
+    if (it == alive_.end() || water_tickets_.count(it->second) == 0) return false;
+    const auto& spots = map_.water->points;
+    return std::any_of(spots.begin(), spots.end(), [&](const std::array<double, 3>& p) { return height <= p[1] + kOverItsFloor; });
 }
 
 void Director::SpawnFailed(std::uint64_t ticket) {
@@ -816,6 +852,7 @@ void Director::SpawnFailed(std::uint64_t ticket) {
     const auto it = std::find_if(pending_.begin(), pending_.end(), [ticket](const auto& p) { return p.first == ticket; });
     if (it == pending_.end()) return;
     if (it->second >= 0 && it->second < static_cast<int>(point_failures_.size())) ++point_failures_[static_cast<std::size_t>(it->second)];
+    if (water_tickets_.erase(ticket) != 0) ++water_stuck_;
     pending_.erase(it);
     Uncount(ticket);
     ticket_enemy_.erase(ticket);
@@ -858,6 +895,7 @@ bool Director::RetireMissing(const std::string& unit_id) {
     Uncount(ticket);
     ticket_enemy_.erase(ticket);
     ticket_point_.erase(ticket);
+    if (water_tickets_.erase(ticket) != 0) ++water_stuck_;
     alive_.erase(it);
     --requested_;
     // Like a failed spawn, do not replace it in the same director tick.
@@ -936,6 +974,7 @@ bool Director::Died(const std::string& unit_id) {
     ticket_seat_.erase(it->second);
     ticket_enemy_.erase(it->second);
     ticket_point_.erase(it->second);
+    water_tickets_.erase(it->second);
     alive_.erase(it);
     ++dead_;
     return true;

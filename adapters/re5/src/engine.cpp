@@ -218,6 +218,9 @@ bool VerifySignatures(unsigned timeoutMs) {
     g_caps.stage308Setup = SignatureOk("s308_setup") && SignatureOk("s308_fuel_read") && SignatureOk("find_model") &&
                            SignatureOk("scene_base_setup") && SignatureOk("as308_get_dti");
     g_caps.stage705Update = SignatureOk("s705_update") && SignatureOk("s705_press_read");
+    g_caps.stage207Setup = SignatureOk("s207_setup") && SignatureOk("scene_base_setup");
+    g_caps.storyGuests = SignatureOk("player_add") && SignatureOk("s203_guest") && SignatureOk("s204_guest") && SignatureOk("s207_guest") &&
+                         SignatureOk("s209_guest");
     g_caps.onlineProbe = SignatureOk("network_custom_message");
     g_caps.onlineSessions = SignatureOk("network_create_session") && SignatureOk("network_join_session") &&
                             SignatureOk("network_search_sessions") && SignatureOk("network_inquire_sessions") &&

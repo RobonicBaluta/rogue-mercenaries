@@ -1304,6 +1304,8 @@ public:
     }
     /// Whether a live unit of ours is a ground-bound regular one (Director::GroundBound).
     [[nodiscard]] bool DirectorGroundBound(const std::string& unit_id) const { return director_ && director_->GroundBound(unit_id); }
+    /// Whether a live unit of ours is still down in the water it started in (Director::InWater).
+    [[nodiscard]] bool DirectorInWater(const std::string& unit_id, double height) const { return director_ && director_->InWater(unit_id, height); }
     [[nodiscard]] const Director* director() const { return director_ ? &*director_ : nullptr; }
 
     [[nodiscard]] RunSnapshot Snapshot(double now) const;

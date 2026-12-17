@@ -29,6 +29,12 @@ def main():
     os.makedirs(tmp, exist_ok=True)
     for s in a.stages:
         p = pics[s]
+        if "file" in p:  # a picture of ours, not one of the game's
+            im = Image.open(os.path.join(ROOT, "configs", "map_pictures", p["file"])).convert("RGB")
+            im.thumbnail((a.size, a.size))
+            im.save(os.path.join(a.out, f"s{s}.jpg"), quality=84)
+            print(s, p["picture"], im.size)
+            continue
         subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "arc_extract.py"), os.path.join(archives, p["archive"]), "241f5deb",
                         "--out", tmp], check=True, capture_output=True)
         name = p["entry"].replace("\\", "_") + ".241f5deb"

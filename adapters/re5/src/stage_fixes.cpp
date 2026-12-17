@@ -4,6 +4,8 @@
 
 #include <windows.h>
 
+#include <intrin.h>
+
 #include <MinHook.h>
 
 #include <atomic>
@@ -16,6 +18,7 @@
 #include "memory.h"
 #include "re5_layout.h"
 #include "sewers_scene.h"
+#include "stage_guests.h"
 
 namespace rmre5::stagefix {
 namespace {
@@ -25,7 +28,16 @@ using FindModelFn = std::uintptr_t(__thiscall*)(std::uintptr_t list, int kind, i
 
 SetupFn g_origS308Setup = nullptr;
 SetupFn g_origS705Update = nullptr;
+SetupFn g_origS207Setup = nullptr;
+using PlayerAddFn = std::uintptr_t(__fastcall*)(std::uintptr_t players, void* edx, int slot, int character, int costume, int arg);
+PlayerAddFn g_origPlayerAdd = nullptr;
 std::atomic<bool> g_inRun{false};
+
+bool Mercenaries() {
+    const auto app = ReadOr<std::uintptr_t>(re5::addr::kGameRoot, 0);
+    const auto work = app ? ReadOr<std::uintptr_t>(app + re5::off::kGameWork, 0) : 0;
+    return work && ReadOr<std::int32_t>(work + re5::off::kGameMode, -1) == 2;
+}
 
 // The player's flamethrower as the stage looks it up: the model list's uBioModel of kind 0, id 1
 // that is a uWp21 (0: none, or the lookup faulted).
@@ -72,9 +84,7 @@ void __fastcall S705UpdateDetour(std::uintptr_t scene, void* edx) {
     bool read = SafeRead(scene + re5::off::kS705PressStep, now.pressStep) && SafeRead(scene + re5::off::kS705IntroStep, now.introStep);
     for (std::size_t i = 0; i < now.presses.size(); ++i) read = read && SafeRead(scene + re5::off::kS705Presses + i * 4, now.presses[i]);
     if (read) {
-        const auto app = ReadOr<std::uintptr_t>(re5::addr::kGameRoot, 0);
-        const auto work = app ? ReadOr<std::uintptr_t>(app + re5::off::kGameWork, 0) : 0;
-        const SewersSteps steps = SewersStepsFor(now, work && ReadOr<std::int32_t>(work + re5::off::kGameMode, -1) == 2);
+        const SewersSteps steps = SewersStepsFor(now, Mercenaries());
         if (steps.introSkipped) {  // the match's first update
             told = false;
             SafeStore<std::uint8_t>(scene + re5::off::kS705IntroStep, steps.intro);
@@ -93,7 +103,34 @@ void __fastcall S705UpdateDetour(std::uintptr_t scene, void* edx) {
     g_origS705Update(scene, edx);
 }
 
-bool QueueHook(std::uintptr_t address, void* detour, SetupFn* original, const char* what) {
+// The Refinery: its pipes stay cold in a match (the user's pick, 2026-12-17), and the walk mesh open where they would burn.
+void __fastcall S207SetupDetour(std::uintptr_t scene, void* edx) {
+    if (!g_inRun.load() && !Mercenaries()) {
+        g_origS207Setup(scene, edx);
+        return;
+    }
+    const bool ok = BaseSetup(scene);
+    RM_LOGI("stage fix: the Refinery's own setup (the fires on its pipes) left out of the match; its base setup %s", ok ? "ran" : "faulted");
+}
+
+// The game's add-player: a stage's own call for its story ally is refused in a match (stage_guests.h); the mod's own partners
+// and everything else go on as they are.
+std::uintptr_t __fastcall PlayerAddDetour(std::uintptr_t players, void* edx, int slot, int character, int costume, int arg) {
+    const auto from = reinterpret_cast<std::uintptr_t>(_ReturnAddress());
+    if (StoryGuestCall(re5::addr::kStoryGuestCalls, from) && Mercenaries()) {
+        static std::uintptr_t told = 0;  // the Dock asks again each frame
+        if (told != from) {
+            told = from;
+            RM_LOGI("stage fix: the stage's own story ally (character %X, asked for at 0x%08X) left out of the match", static_cast<unsigned>(character),
+                    static_cast<unsigned>(from));
+        }
+        return 0;
+    }
+    return g_origPlayerAdd(players, edx, slot, character, costume, arg);
+}
+
+template <typename Fn>
+bool QueueHook(std::uintptr_t address, void* detour, Fn* original, const char* what) {
     auto* target = reinterpret_cast<void*>(address);
     MH_STATUS status = MH_CreateHook(target, detour, reinterpret_cast<void**>(original));
     if (status == MH_OK) status = MH_QueueEnableHook(target);
@@ -171,6 +208,18 @@ bool Install() {
         ok = QueueHook(re5::addr::kFnS705Update, reinterpret_cast<void*>(&S705UpdateDetour), &g_origS705Update, "s705 update") && ok;
     } else {
         RM_LOGW("stage fix: s705's update signatures missing; s705 is left as it is");
+        ok = false;
+    }
+    if (engine::Caps().stage207Setup) {
+        ok = QueueHook(re5::addr::kFnS207Setup, reinterpret_cast<void*>(&S207SetupDetour), &g_origS207Setup, "s207 setup") && ok;
+    } else {
+        RM_LOGW("stage fix: s207's setup signatures missing; the Refinery's pipes burn");
+        ok = false;
+    }
+    if (engine::Caps().storyGuests) {
+        ok = QueueHook(re5::addr::kFnPlayerAdd, reinterpret_cast<void*>(&PlayerAddDetour), &g_origPlayerAdd, "story allies") && ok;
+    } else {
+        RM_LOGW("stage fix: the add-player's signatures missing; a stage's story ally may stand in a match");
         ok = false;
     }
     return ok;

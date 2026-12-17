@@ -3,8 +3,9 @@
 // place picture of the game's menus: the Mercenaries stage select's panoramas and results backgrounds, its stage tiles,
 // the chapter select's tiles, the chapter end scenes and the two episodes' title pictures. configs/map_pictures.json
 // names each map's texture (archive and entry) and the box of it shown, in that texture's pixels at the menus' 3.2 to 1.
-// Nothing of the game is shipped: the pictures are read from the player's archives. A map with none takes the picture
-// the mod saves from the player's own game (map_picture.h).
+// Those are read from the player's archives. A place no picture of the game shows has one of the mod's own ("file", an image in
+// configs\map_pictures: map pack 3, the user's picks of 2026-12-17). A map with none takes the picture the mod saves from the
+// player's own game (map_picture.h).
 #pragma once
 
 #include <cmath>
@@ -26,6 +27,7 @@ struct StagePictureSource {
     std::string entry;     // the texture's entry
     int textureWidth = 0, textureHeight = 0;  // the texture's size the box was chosen on
     int x0 = 0, y0 = 0, x1 = 0, y1 = 0;       // the box shown, in that texture's pixels
+    std::string file;  // in their place: the mod's own image in configs\map_pictures, shown whole
 };
 
 struct StagePictureUv {
@@ -35,7 +37,8 @@ struct StagePictureUv {
 using StagePictureTable = std::map<int, StagePictureSource>;
 
 // configs/map_pictures.json's "pictures": {"<stage>": {"archive": "X.arc", "entry": "...", "texture": [w, h],
-// "rect": [x0, y0, x1, y1]}}. An entry that is not right is left out, its reason added to `errors`.
+// "rect": [x0, y0, x1, y1]}}, or {"<stage>": {"file": "x.jpg"}}. An entry that is not right is left out, its reason added to
+// `errors`.
 inline StagePictureTable ParseStagePictures(const nlohmann::json& doc, std::vector<std::string>* errors = nullptr) {
     StagePictureTable out;
     const auto fail = [&](const std::string& key, const std::string& why) {
@@ -56,6 +59,19 @@ inline StagePictureTable ParseStagePictures(const nlohmann::json& doc, std::vect
         }
         if (stage < 0) {
             fail(key, "not a stage number");
+            continue;
+        }
+        if (e.is_object() && e.contains("file")) {
+            const std::string name = e["file"].is_string() ? e["file"].get<std::string>() : std::string();
+            const bool plain = name.size() > 4 && name.size() < 64 && name.compare(name.size() - 4, 4, ".jpg") == 0 &&
+                               name.find_first_of("\\/:") == std::string::npos && name.find("..") == std::string::npos;
+            if (!plain || e.contains("archive")) {
+                fail(key, "file must be a .jpg's name in configs\\map_pictures, with no archive beside it");
+                continue;
+            }
+            StagePictureSource own;
+            own.file = name;
+            out[stage] = std::move(own);
             continue;
         }
         if (!e.is_object() || !e.contains("archive") || !e["archive"].is_string() || !e.contains("entry") || !e["entry"].is_string() ||
@@ -117,7 +133,8 @@ inline StagePictureTable& StagePictures() {
 }
 }  // namespace detail
 
-// The table the menus read: set once at start (ModInit), before any picture is drawn.
+// The table the menus read, the game's textures alone (the mod's own images: portraits::SetMapPicture): set once at start
+// (ModInit), before any picture is drawn.
 inline void SetStagePictures(StagePictureTable table) { detail::StagePictures() = std::move(table); }
 
 inline std::optional<StagePictureSource> StagePictureFor(int stage) {

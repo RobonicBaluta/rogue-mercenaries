@@ -36,9 +36,10 @@ inline constexpr double kCannotMoveSpacing = 5.0;
 inline constexpr float kLonePullMin = 1200.0f;
 
 // Standing unmoved far from every player: `stillFor` seconds at its spot, the fight quiet `quietFor` (a boss: its own time,
-// the fight's quiet aside). Never the very last one (`lone`: lone_enemy.h's rule).
-inline bool StuckFar(bool lone, bool boss, float away, double quietFor, double stillFor) {
-    if (lone || away <= kStuckFar) return false;
+// the fight's quiet aside). Never the very last one (`lone`: lone_enemy.h's rule). One still down in the water it started in
+// (`inWater`: rm::Director::InWater) at any distance: under the huts it stands close by and out of reach.
+inline bool StuckFar(bool lone, bool boss, float away, double quietFor, double stillFor, bool inWater = false) {
+    if (lone || (away <= kStuckFar && !inWater)) return false;
     return boss ? stillFor > kBossStuckSeconds : quietFor > kQuietBeforeMoves && stillFor > kStuckSeconds;
 }
 

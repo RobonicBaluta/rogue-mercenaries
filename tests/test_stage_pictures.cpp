@@ -71,11 +71,20 @@ TEST_CASE("A map picture that is not right is left out with its reason", "[pictu
     doc["pictures"]["8"] = Entry("MenuResource.arc", "e", 1024, 1024, {0, 0, 320, 100});
     doc["pictures"]["8"]["rect"][2] = 320.5;                                                     // not whole pixels
     doc["pictures"]["9"] = Entry("MenuResource.arc", "e", 1024, 1024, {10, 10, 330, 110});      // right
+    doc["pictures"]["10"] = {{"file", "..\\secret.jpg"}};                                       // leaves the folder
+    doc["pictures"]["11"] = {{"file", "map.png"}};                                               // only .jpg
+    doc["pictures"]["12"] = Entry("MenuResource.arc", "e", 1024, 1024, {10, 10, 330, 110});
+    doc["pictures"]["12"]["file"] = "map.jpg";                                                   // both
+    doc["pictures"]["13"] = {{"file", 13}};
+    doc["pictures"]["14"] = {{"file", "map.jpg"}};                                               // right: an image of the mod's own
     std::vector<std::string> errors;
     const StagePictureTable table = ParseStagePictures(doc, &errors);
-    CHECK(errors.size() == 9);
-    REQUIRE(table.size() == 1);
+    CHECK(errors.size() == 13);
+    REQUIRE(table.size() == 2);
     CHECK(table.count(9) == 1);
+    REQUIRE(table.count(14) == 1);
+    CHECK(table.at(14).file == "map.jpg");
+    CHECK(table.at(9).file.empty());
     CHECK(ParseStagePictures(json::object(), &errors).empty());
 }
 
@@ -94,8 +103,31 @@ TEST_CASE("The shipped map pictures: every map runs use has one, each inside its
                                              L"ChapterEnd53.arc",  L"ChapterEnd61.arc",  L"ChapterEnd62.arc",   L"ChapterEnd63.arc",
                                              L"MerceResult01.arc", L"MerceResult02.arc", L"MerceResult03.arc",  L"MerceResult04.arc",
                                              L"MerceResult05.arc", L"MerceResult06.arc", L"MerceResult07.arc",  L"MerceResult08.arc"};
+    std::set<std::string> own;
     for (const auto& [stage, s] : table) {
         INFO("stage " << stage);
+        if (!s.file.empty()) {
+            // The mod's own image (map pack 3): there, a JPEG in the menus' shape, no other map's.
+            CHECK(own.insert(s.file).second);
+            std::ifstream in(rm::test::ConfigDir() / "map_pictures" / s.file, std::ios::binary);
+            REQUIRE(in);
+            const std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            REQUIRE(bytes.size() > 10000);
+            const auto at = [&](std::size_t i) { return static_cast<unsigned char>(bytes[i]); };
+            REQUIRE((at(0) == 0xFF && at(1) == 0xD8));
+            int w = 0, h = 0;
+            for (std::size_t i = 2; i + 9 < bytes.size() && at(i) == 0xFF;) {
+                if (at(i + 1) >= 0xC0 && at(i + 1) <= 0xC2) {
+                    h = at(i + 5) * 256 + at(i + 6);
+                    w = at(i + 7) * 256 + at(i + 8);
+                    break;
+                }
+                i += 2 + static_cast<std::size_t>(at(i + 2)) * 256 + at(i + 3);
+            }
+            REQUIRE(h > 0);
+            CHECK(static_cast<float>(w) / static_cast<float>(h) == Catch::Approx(kStagePictureAspect).epsilon(kStagePictureAspectTolerance));
+            continue;
+        }
         CHECK(archives.count(s.archive) == 1);
         // A "\t" written for "\\t" in the config is a tab in the name: no such texture, and no picture (Savanna's and Train
         // Station's, until 2026-12-16).
@@ -145,7 +177,8 @@ TEST_CASE("Two maps that can meet at a route fork never show the same picture", 
     CHECK(rotation.count(300) == 1);
     // The same texture with boxes that overlap by more than half is the same picture to the eye.
     const auto same = [](const StagePictureSource& a, const StagePictureSource& b) {
-        if (a.archive != b.archive || a.entry != b.entry) return false;
+        if (a.file != b.file || a.archive != b.archive || a.entry != b.entry) return false;
+        if (!a.file.empty()) return true;
         const int w = std::min(a.x1, b.x1) - std::max(a.x0, b.x0), h = std::min(a.y1, b.y1) - std::max(a.y0, b.y0);
         return w > 0 && h > 0 && 2 * w * h > (a.x1 - a.x0) * (a.y1 - a.y0);
     };

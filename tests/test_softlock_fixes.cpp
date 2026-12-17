@@ -260,6 +260,11 @@ TEST_CASE("An enemy is moved only after 30 s unmoved far away in a quiet fight; 
     CHECK_FALSE(StuckFar(true, false, 2000.0f, 25.0, 31.0));     // the very last one: its own rule
     CHECK(StuckFar(false, true, 2000.0f, 0.0, 8.5));
     CHECK_FALSE(StuckFar(false, true, 2000.0f, 0.0, 7.5));
+    // One still down in the water it started in (the Stilt Village): close by too, the waits as ever.
+    CHECK(StuckFar(false, false, 300.0f, 25.0, 31.0, true));
+    CHECK_FALSE(StuckFar(false, false, 300.0f, 25.0, 29.0, true));
+    CHECK_FALSE(StuckFar(false, false, 300.0f, 19.0, 31.0, true));
+    CHECK_FALSE(StuckFar(true, false, 300.0f, 25.0, 31.0, true));
 }
 
 TEST_CASE("One of the last three, quiet 25 s and 15 m away, is pulled in; never a boss nor the very last", "[softlocks][enemies]") {

@@ -163,6 +163,13 @@ constexpr std::uintptr_t kModelList = 0x011B2200;
 // The Sewers' scene (aS705, vtable 0x00F579B0, constructor 0x00760FA0): its update (slot +0x1C, fastcall (scene)), the
 // only code of the class that reads its presses (off::kS705Presses; stage_fixes.cpp, sewers_scene.h).
 constexpr std::uintptr_t kFnS705Update = 0x00761550;
+// The Refinery's scene (aS207, vtable 0x00F54DB8): its setup (slot +0x18, fastcall (scene)), after the scenes' base setup,
+// lights the fires on its pipes (six effects, scene +0x650..+0x664) and shuts the walk mesh at them until the story's three
+// valves are turned (flags 0x40..0x42). Nothing of it is needed for the stage to run (stage_fixes.cpp).
+constexpr std::uintptr_t kFnS207Setup = 0x00744610;
+// The four places a stage's own code adds a story ally (kFnPlayerAdd): s203 and s204 Josh, s207 Irving, s209 Josh; each is
+// the address the call returns to (stage_guests.h).
+constexpr std::uintptr_t kStoryGuestCalls[] = {0x0074170E, 0x00741F43, 0x0074455F, 0x007452B4};
 constexpr std::uintptr_t kFnPlActTestStart = 0x00C91600;
 constexpr std::uintptr_t kFnPlActTestUpdate = 0x00C76EA0;
 constexpr std::uintptr_t kFnActionDefaultDone = 0x00C71510;
@@ -1963,6 +1970,13 @@ inline constexpr Signature kSignatures[] = {
     // push ebx; push esi; mov esi, ecx`; and the read that crashed: `xor ecx, ecx; lea edx, [ebx+0x658]; mov eax, [edx];
     // mov eax, [eax+0x10E0]; cmp eax, 2`.
     {"s705_update", addr::kFnS705Update, "55 8B EC 83 E4 F0 83 EC 74 A1 A4 40 23 01 F7 80 34 04 01 00 00 05 00 00 53 56 8B F1"},
+    // The Refinery's setup: `sub esp, 0x18; push esi; mov esi, ecx; call 0x0072D240`, `test [eax+0x10434], 0x500`. The story
+    // allies' calls: what each pushes for the add-player (slot 2, character 4 or 0x86, 0, 0).
+    {"s207_setup", addr::kFnS207Setup, "83 EC 18 56 8B F1 E8 25 8C FE FF A1 A4 40 23 01 F7 80 34 04 01 00 00 05"},
+    {"s203_guest", 0x00741701, "6A 00 6A 00 6A 04 6A 02 E8"},
+    {"s204_guest", 0x00741F3C, "6A 02 E8 0D 7B 0A 00"},
+    {"s207_guest", 0x0074454F, "6A 00 6A 00 68 86 00 00 00 6A 02 E8"},
+    {"s209_guest", 0x007452A7, "6A 00 6A 00 6A 04 6A 02 E8"},
     {"s705_press_read", 0x00761F38, "33 C9 8D 93 58 06 00 00 8B 02 8B 80 E0 10 00 00 83 F8 02"},
     // s308's setup: `sub esp, 0x14; push ebp; mov ebp, ecx; call 0x0072D240`, `test [eax+0x10434], 0x500`;
     // its read of the flamethrower's fuel (`mov edx, [ebp+0x664]; mov eax, [edx+0x1AF8]`); the

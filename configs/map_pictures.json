@@ -1,5 +1,5 @@
 {
- "_comment": "Each map's picture in the menus (run map, NEXT ROUTE rows, loading card), as the user chose them on the page \"Map Pictures\" (2026-11-29; Savanna, Train Station, Caves and Desperate Escape added 2026-12-08, the user: \"Caves has no image, from now on when we add new maps we always add image too\"): a texture of the player's own game archives (nativePC_MT\\Image\\Archive) and the box of it shown, in that texture's pixels (x0 y0 x1 y1, the menus' 3.2 to 1). Nothing of the game is shipped. Every map in maps.json has one (tests/test_stage_pictures.cpp fails otherwise: a new map comes with its picture); a map not listed (the test areas, a map from the editor not yet in maps.json) takes the picture the mod saves from the player's game (map_picture.h). \"picture\" is the page's name for it.",
+ "_comment": "Each map's picture in the menus (run map, NEXT ROUTE rows, loading card), as the user chose them on the page \"Map Pictures\" (2026-11-29; Savanna, Train Station, Caves and Desperate Escape added 2026-12-08, the user: \"Caves has no image, from now on when we add new maps we always add image too\"): a texture of the player's own game archives (nativePC_MT\\Image\\Archive) and the box of it shown, in that texture's pixels (x0 y0 x1 y1, the menus' 3.2 to 1). A place none of those shows has \"file\" in their place, the mod's own picture of it in configs\\map_pictures (map pack 3, the user's picks of 2026-12-17, shown whole). Every map in maps.json has one (tests/test_stage_pictures.cpp fails otherwise: a new map comes with its picture); a map not listed (the test areas, a map from the editor not yet in maps.json) takes the picture the mod saves from the player's game (map_picture.h). \"picture\" is the page's name for it.",
  "pictures": {
   "0": {
    "archive": "ChapterEnd11.arc",
@@ -645,6 +645,33 @@
     190
    ],
    "picture": "lin-cliff: Lost in Nightmares: the cliff under the estate"
+  },
+  "212": {
+   "file": "stilt_village.jpg",
+   "picture": "mine: the Stilt Village from its tower"
+  },
+  "213": {
+   "file": "palisade_village.jpg",
+   "picture": "mine: the Palisade Village's yard"
+  },
+  "207": {
+   "file": "oil_refinery.jpg",
+   "picture": "mine: the Refinery from its stairs"
+  },
+  "209": {
+   "archive": "ChapterEnd32.arc",
+   "entry": "id\\jpn\\chapter\\cap_end08_360_NOMIP_BM",
+   "texture": [
+    1024,
+    576
+   ],
+   "rect": [
+    0,
+    170,
+    1024,
+    490
+   ],
+   "picture": "end-32: Chapter 3-2 end: the oil field's boats"
   }
  }
 }

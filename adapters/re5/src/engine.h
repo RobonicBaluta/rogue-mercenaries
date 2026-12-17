@@ -125,6 +125,8 @@ struct Verified {
     bool faderState = false;    // developer: the fader's state, logged (dev "screenwatch")
     bool stage308Setup = false; // s308's setup can be kept from its null read (stage_fixes.cpp)
     bool stage705Update = false; // s705's update can be kept from its null read (stage_fixes.cpp)
+    bool stage207Setup = false; // s207's setup can be left out: the fires on its pipes (stage_fixes.cpp)
+    bool storyGuests = false;   // the stages' own calls for a story ally can be refused (stage_guests.h)
     bool onlineProbe = false;   // developer: native online custom-message ping hook
     bool onlineSessions = false; // Steam lobby create/join/search/QoS entry points
     bool onlineSessionActions = false; // native high-level host/search/join request helpers

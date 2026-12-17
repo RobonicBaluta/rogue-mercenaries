@@ -786,6 +786,13 @@ public:
         return found != live_.end() && run_->DirectorGroundBound(found->second);
     }
 
+    // Whether a live enemy is still down in the water it started in (rm::RunController::DirectorInWater).
+    bool InWater(std::uint64_t ticket, double height) const {
+        if (!active() || !ticket) return false;
+        const auto found = live_.find(ticket);
+        return found != live_.end() && run_->DirectorInWater(found->second, height);
+    }
+
     // The arena map's spawn points (where its floor ends: stuck_enemies.h MapFloor); none out of an arena.
     const std::vector<std::array<double, 3>>* MapPoints() const {
         return active() && run_->director() ? &run_->director()->map().points : nullptr;

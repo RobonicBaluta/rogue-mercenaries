@@ -15,6 +15,12 @@
 // Before each of its updates the step that reads them is put back while one is missing, and in a Mercenaries match the
 // story's way in is left out (sewers_scene.h). With the presses there and in the campaign it runs as it is.
 //
+// s207 (aS207, the Oil Refinery of map pack 3, 2026-12-17): its setup (0x00744610) lights the fires on its pipes, whatever the
+// game mode, and shuts the walk mesh at them; the story's valves, which end both, are not in a match. Only the base setup runs.
+//
+// s203, s204, s207 and s209 add their story ally themselves (Josh; Irving at the Refinery) with the game's add-player: refused
+// in a match (stage_guests.h). On the Dock he stood there all arena (2026-11-02's try, "leftover NPC").
+//
 // s100 (Civilian Checkpoint, chapter 1-1's walk into town) holds back the player's weapon and
 // inventory with checks of the stage number itself (2026-11-21, the user: "civilian checkpoint you
 // don't spawn with weapons tho and can't access your inventory"): the player's walk without a

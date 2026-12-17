@@ -16400,7 +16400,7 @@ void RescueStuckEnemies(double now, const std::optional<std::array<double, 3>>& 
         }
         // The very last enemy only by its own rule below (towards the player): moved as "stuck" to
         // any point in reach it was taken 36 m away, from 12 m (2026-11-18).
-        const bool stuck = StuckFar(lone, boss, away, quietFor, now - t.anchorAt) || groundStuck;
+        const bool stuck = StuckFar(lone, boss, away, quietFor, now - t.anchorAt, !boss && run.DirectorInWater(id, pos[1])) || groundStuck;
         const bool straggler = Straggler(lone, boss, remaining, quietFor, away);
         const double unhurt = now - std::max(t.hurtAt, g_stuckRemainingSince);
         const bool otherFloor = std::fabs(pos[1] - static_cast<float>(nearest[1])) > static_cast<float>(kSameFloor);

@@ -408,7 +408,8 @@ StagePicture Captured(IDirect3DDevice9* device, int stage) {
     return {c.picture.texture, 0.0f, 0.0f, 1.0f, 1.0f};
 }
 
-// A fan-made map's own picture: set as the game starts, before any is drawn, and not changed after.
+// A fan-made map's own picture, or one of the mod's for a map the game has none of (map_pictures.json "file"): set as the
+// game starts, before any is drawn, and not changed after.
 struct MapPicture {
     std::filesystem::path file;
     std::string credit;
@@ -524,6 +525,14 @@ void LoadStagePictures(const std::filesystem::path& file) {
     StagePictureTable table = ParseStagePictures(doc, &errors);
     for (const auto& e : errors) RM_LOGW("portraits: %s", e.c_str());
     RM_LOGI("portraits: map pictures for %zu maps (%zu left out)", table.size(), errors.size());
+    for (auto it = table.begin(); it != table.end();) {
+        if (it->second.file.empty()) {
+            ++it;
+            continue;
+        }
+        SetMapPicture(it->first, file.parent_path() / L"map_pictures" / it->second.file, {});
+        it = table.erase(it);
+    }
     SetStagePictures(std::move(table));
 }
 
