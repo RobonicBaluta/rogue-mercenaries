@@ -7,6 +7,7 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <cstring>
 #include <map>
 #include <mutex>
 #include <set>
@@ -198,6 +199,9 @@ struct Giant {
     bool mayHurtOurs = false;    // his answer to a hit is ours (SwapMayHurt); without it his knees stay the game's
     std::uint32_t weapon = 0;    // of the hit under way (bingocuts::WeaponOf)
     int hits = 0;                // ... that counted, in this round
+    double waitSince = -1.0;     // standing in his Wait since (up, no climb); -1: not now
+    bool stallTold = false;      // the log has why he stands (TellStall), once a fight
+    bool flameTold = false;      // the log has the flame on a parasite, once a fight
 };
 Giant g_giant;
 
@@ -296,6 +300,138 @@ void SwapParasiteHit() {
         return;
     }
     RM_LOGI("bingo: a melee blow at El Gigante's back counts as a hit, not his death");
+}
+
+// ---- His brain (the user, 2026-12-17, on the Savanna: "El gigante doesn't walk around") ----
+// There his brain never took its first step (his Move as he comes): he stood in the Wait his class starts in, while his own
+// actions ran (a kneel, its end). His brain is a unit of its own (uEmIntel45, re5_layout.h kFnEnemyBrainUpdate), moved by
+// the game apart from him. Its class's move counts the game's moves of his brain; his own move (the mod's table) moves it
+// itself once the game has not for kBrainStill of his own moves and it has never begun, and stops when the game moves it.
+constexpr std::size_t kMoveSlot = 0x18;  // a unit's move
+constexpr std::size_t kBrainMode = 0x14, kBrainStep = 0x15, kBrainThink = 0x1C, kBrainRequest = 0x28, kBrainTarget = 0x2C;
+constexpr std::size_t kBrainDistSq = 0x260, kBrainSkip = 0x270, kBrainSkipLeft = 0x274, kBrainLastAction = 0x284;
+constexpr std::size_t kUnitState = 4, kUnitFrozen = 0x1031, kUnitFrozenKept = 0x18D8, kUnitWaitDone = 0x1BA0, kUnitTarget = 0x1BA4;
+constexpr int kBrainStill = 30;     // his own moves without one of his brain's (half a second)
+constexpr double kStallTold = 4.0;  // seconds up in his Wait before the log says why
+using MoveFn = void(__thiscall*)(std::uintptr_t self);
+std::atomic<std::uintptr_t> g_giantBrain{0};
+std::atomic<std::uint32_t> g_brainMoves{0};   // the game's moves of his brain
+std::atomic<std::uint32_t> g_brainDriven{0};  // the mod's
+std::atomic<bool> g_brainDriving{false};
+std::atomic<MoveFn> g_origGiantMove{nullptr};
+bool g_brainCounted = false;  // uEmIntel45's move is ours (once a session)
+
+void __fastcall BrainMoveDetour(std::uintptr_t self, void*) {
+    if (self != 0 && self == g_giantBrain.load(std::memory_order_relaxed)) g_brainMoves.fetch_add(1, std::memory_order_relaxed);
+    reinterpret_cast<MoveFn>(re5::addr::kFnEm45BrainMove)(self);
+}
+
+bool MoveBrain(std::uintptr_t brain) {
+    __try {
+        reinterpret_cast<MoveFn>(re5::addr::kFnEnemyBrainUpdate)(brain);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+// The game's thread that moves him: one move of his brain for each of his own, the game's or this one, never both.
+void __fastcall GiantMoveDetour(std::uintptr_t self, void*) {
+    const MoveFn own = g_origGiantMove.load(std::memory_order_relaxed);
+    if (own != nullptr) own(self);
+    if (self == 0 || self != g_giantUnit.load(std::memory_order_relaxed) || !g_brainCounted) return;
+    static std::uintptr_t unit = 0;
+    static std::uint32_t seen = 0;
+    static int still = 0;
+    static bool failed = false;
+    const std::uint32_t moves = g_brainMoves.load(std::memory_order_relaxed);
+    if (unit != self) {
+        unit = self;
+        seen = moves;
+        still = 0;
+        failed = false;
+    }
+    const std::uintptr_t brain = g_giantBrain.load(std::memory_order_relaxed);
+    if (brain == 0 || failed || ReadOr<std::uintptr_t>(self + re5::off::kEnemyBrain, 0) != brain) return;
+    if (moves != seen) {
+        seen = moves;
+        still = 0;
+        if (g_brainDriving.exchange(false)) RM_LOGI("bingo: the game moves El Gigante's brain again; the mod leaves it to the game");
+        return;
+    }
+    if (!g_brainDriving.load(std::memory_order_relaxed)) {
+        if (++still < kBrainStill || ReadOr<std::uint8_t>(brain + kBrainMode, 0xFF) != 0) return;
+        g_brainDriving = true;
+        RM_LOGI("bingo: the game has not moved El Gigante's brain in %d of his moves and it never began (brain %08X): the mod moves it "
+                "with him", still, static_cast<unsigned>(brain));
+    }
+    if (MoveBrain(brain)) {
+        g_brainDriven.fetch_add(1, std::memory_order_relaxed);
+        return;
+    }
+    failed = true;
+    g_brainDriving = false;
+    RM_LOGW("bingo: El Gigante's brain faulted as the mod moved it; left to the game for this fight");
+}
+
+// uEmIntel45's move, in the game's own table: the game's moves of his brain counted, everyone else's as before.
+void CountBrainMoves() {
+    static bool tried = false;
+    if (std::exchange(tried, true)) return;
+    const auto mine = reinterpret_cast<std::uintptr_t>(&BrainMoveDetour);
+    unsigned char bytes[sizeof(mine)];
+    std::memcpy(bytes, &mine, sizeof(bytes));
+    g_brainCounted = engine::Caps().em45Brain && BytesMatch(re5::addr::kFnEm45BrainMove, "E9 BB 85 FB FF") &&
+                     engine::WriteCode(re5::addr::kVtEmIntel45 + kMoveSlot, "D0 AC 9A 00", bytes, sizeof(bytes));
+    if (g_brainCounted) {
+        RM_LOGI("bingo: El Gigante's brain's moves are counted (the mod moves it should the game not)");
+    } else {
+        RM_LOGW("bingo: El Gigante's brain is not the known code; it is left to the game");
+    }
+}
+
+// His own move, in the mod's table: the game's uEnemy move, or the mod's own.
+bool SwapGiantMove() {
+    static bool told = false;
+    const std::uintptr_t slot = Base() + kRvaGiantVtable + kMoveSlot;
+    const auto mine = reinterpret_cast<std::uintptr_t>(&GiantMoveDetour);
+    const auto now = ReadOr<std::uintptr_t>(slot, 0);
+    if (now == mine) return true;
+    const bool known = now == re5::addr::kFnEnemyMove || (now >= Base() && now < Base() + ImageSize(Base()));
+    bool done = false;
+    if (known && g_brainCounted) {
+        g_origGiantMove = reinterpret_cast<MoveFn>(now);
+        done = SafeStore(slot, mine);
+    }
+    if (std::exchange(told, true)) return done;
+    if (done) {
+        RM_LOGI("bingo: El Gigante's move is ours (%08X): his brain moves with him should the game not move it", static_cast<unsigned>(now));
+    } else if (g_brainCounted) {
+        RM_LOGW("bingo: El Gigante's move is not a known one (%08X); his brain is left to the game", static_cast<unsigned>(now));
+    }
+    return done;
+}
+
+// Once a fight, when he has stood in his Wait for kStallTold seconds: what his brain, he and the game say.
+void TellStall(std::uintptr_t unit, double seconds) {
+    const auto brain = ReadOr<std::uintptr_t>(unit + re5::off::kEnemyBrain, 0);
+    const auto app = ReadOr<std::uintptr_t>(re5::addr::kGameRoot, 0);
+    const auto word = [app](std::size_t at) { return app != 0 ? ReadOr<std::uint32_t>(app + at, 0) : 0u; };
+    RM_LOGW("bingo: El Gigante has stood in his Wait %.1f s: brain %08X (table %08X, state %u) mode %u step %u think %d request %d "
+            "target %08X dist2 %.0f skip %u/%d last %d; moves by the game %u, by the mod %u (%s%s); his state %u, frozen %u (kept %08X), "
+            "wait done %u, target %08X; app %08X, requests %08X %08X %08X %08X",
+            seconds, static_cast<unsigned>(brain), static_cast<unsigned>(ReadOr<std::uintptr_t>(brain, 0)),
+            ReadOr<std::uint32_t>(brain + kUnitState, 0) & 7u, ReadOr<std::uint8_t>(brain + kBrainMode, 0),
+            ReadOr<std::uint8_t>(brain + kBrainStep, 0), ReadOr<std::int32_t>(brain + kBrainThink, -1),
+            ReadOr<std::int32_t>(brain + kBrainRequest, -1), static_cast<unsigned>(ReadOr<std::uintptr_t>(brain + kBrainTarget, 0)),
+            static_cast<double>(ReadOr<float>(brain + kBrainDistSq, -1.0f)), ReadOr<std::uint8_t>(brain + kBrainSkip, 0),
+            ReadOr<std::int32_t>(brain + kBrainSkipLeft, 0), ReadOr<std::int32_t>(brain + kBrainLastAction, -1),
+            g_brainMoves.load(), g_brainDriven.load(), g_brainCounted ? "counted" : "not counted",
+            g_brainDriving.load() ? ", moving it" : "", ReadOr<std::uint32_t>(unit + kUnitState, 0) & 7u,
+            ReadOr<std::uint8_t>(unit + kUnitFrozen, 0), ReadOr<std::uint32_t>(unit + kUnitFrozenKept, 0),
+            ReadOr<std::uint8_t>(unit + kUnitWaitDone, 0), static_cast<unsigned>(ReadOr<std::uintptr_t>(unit + kUnitTarget, 0)),
+            word(re5::off::kAppFlags), word(re5::off::kAppFlags + 4), word(re5::off::kAppFlags + 8), word(re5::off::kAppFlags + 12),
+            word(re5::off::kAppFlags + 16));
 }
 
 }  // namespace
@@ -405,9 +541,13 @@ void GiantBegin(std::uintptr_t unit, const GiantRules& rules) {
     g_giant.climbs.rules = r;
     g_giant.shooting.Begin(r);
     g_giant.began = Seconds();
+    g_giantBrain = ReadOr<std::uintptr_t>(unit + re5::off::kEnemyBrain, 0);
+    g_brainDriving = false;
     g_giantUnit = unit;
     HookClimbCheck();
     g_giant.mayHurtOurs = SwapMayHurt();
+    CountBrainMoves();
+    (void)SwapGiantMove();
     RM_LOGI("bingo: El Gigante: %d health, %.0f of damage until he kneels, then a climb; again after %.0f when it is missed", rules.maxHp,
             g_giant.shooting.need, g_giant.shooting.need * rules.retry);
 }
@@ -415,6 +555,8 @@ void GiantBegin(std::uintptr_t unit, const GiantRules& rules) {
 void GiantEnd() {
     std::lock_guard lock(g_giantLock);
     g_giantUnit = 0;
+    g_giantBrain = 0;
+    g_brainDriving = false;
     g_giant = {};
 }
 
@@ -473,6 +615,15 @@ GiantTaken GiantTakes(std::uintptr_t unit, int damage) {
 
 namespace {
 
+// A parasite's own death, its counter spent: false while the game refuses it (its flags as they were, asked again).
+bool KillPart(std::uintptr_t part, std::uint32_t flags) {
+    (void)SafeStore(part + kPartCounter, static_cast<std::int32_t>(-1));
+    (void)SafeStore(part + kPartFlags, flags | kPartDying);
+    const bool started = engine::StartAction(part, kPartActDie, "cEm4502ActDie", true);
+    if (!started) (void)SafeStore(part + kPartFlags, flags);  // any shot kills it meanwhile
+    return started;
+}
+
 // The parasites on his front, while they are out: few shots each, and all of them gone once a flash or a blast reached them.
 void TendParasites(std::uintptr_t unit) {
     for (int i = 0; i < kFrontParts; ++i) {
@@ -481,10 +632,7 @@ void TendParasites(std::uintptr_t unit) {
         const auto flags = ReadOr<std::uint32_t>(part + kPartFlags, 0);
         if ((flags & kPartOut) == 0 || (flags & (kPartDead | kPartDying)) != 0) continue;
         if (g_giant.parasitesDie) {
-            (void)SafeStore(part + kPartCounter, static_cast<std::int32_t>(-1));
-            (void)SafeStore(part + kPartFlags, flags | kPartDying);
-            const bool started = engine::StartAction(part, kPartActDie, "cEm4502ActDie", true);
-            if (!started) (void)SafeStore(part + kPartFlags, flags);  // asked again next tick; any shot kills it meanwhile
+            const bool started = KillPart(part, flags);
             if (started || !g_giant.parasiteTold) RM_LOGI("bingo: parasite %d dies (%s)", i, started ? "its own death" : "refused, asked again");
             g_giant.parasiteTold = !started;
         } else if (ReadOr<std::int32_t>(part + kPartCounter, 0) > g_giant.climbs.rules.parasite) {
@@ -494,6 +642,34 @@ void TendParasites(std::uintptr_t unit) {
 }
 
 }  // namespace
+
+int GiantPartTakes(std::uintptr_t part, int amount) {
+    const std::uintptr_t his = g_giantUnit.load(std::memory_order_relaxed);
+    if (his == 0 || part == 0 || part == his || ReadOr<std::uintptr_t>(part + kPartOwner, 0) != his) return -1;
+    std::lock_guard lock(g_giantLock);
+    if (his != g_giant.unit) return -1;
+    int index = -1;
+    for (int i = 0; i <= kRearIndex && index < 0; ++i) {
+        if (ReadOr<std::uintptr_t>(his + kGiantParts + 4u * static_cast<unsigned>(i), 0) == part) index = i;
+    }
+    if (index < 0) return -1;
+    // His back's lives by the climb (GiantTick), and one hidden in him takes nothing, as from a shot.
+    const auto flags = ReadOr<std::uint32_t>(part + kPartFlags, 0);
+    if (index >= kFrontParts || (flags & kPartOut) == 0 || (flags & (kPartDead | kPartDying)) != 0) return 0;
+    const int counter = ReadOr<std::int32_t>(part + kPartCounter, 0);
+    const int take = std::clamp(amount, 0, std::max(counter, 0));
+    if (counter - amount > 0) {
+        (void)SafeStore(part + kPartCounter, static_cast<std::int32_t>(counter - amount));
+        if (!std::exchange(g_giant.flameTold, true))
+            RM_LOGI("bingo: the flame reaches parasite %d: %d of its counter left after %d", index, counter - amount, amount);
+        return take;
+    }
+    const bool started = KillPart(part, flags);
+    if (started || !g_giant.parasiteTold) RM_LOGI("bingo: parasite %d dies in the flame (%s)", index, started ? "its own death" : "refused, asked again");
+    g_giant.parasiteTold = !started;
+    g_giant.flameTold = true;
+    return take;
+}
 
 GiantNow GiantTick(std::uintptr_t unit) {
     GiantNow now;
@@ -508,6 +684,8 @@ GiantNow GiantTick(std::uintptr_t unit) {
     }
     SwapParasiteHit();
     g_giant.mayHurtOurs = SwapMayHurt();
+    if (const auto brain = ReadOr<std::uintptr_t>(unit + re5::off::kEnemyBrain, 0); brain != 0) g_giantBrain = brain;
+    (void)SwapGiantMove();
     now.cuts = g_giant.climbs.done;
     const std::uintptr_t part = ReadOr<std::uintptr_t>(unit + kGiantRearPart, 0);
     if (part == 0 || ReadOr<std::uintptr_t>(part + kPartOwner, 0) != unit ||
@@ -550,6 +728,17 @@ GiantNow GiantTick(std::uintptr_t unit) {
         RM_LOGI("bingo: El Gigante is down (action %02X)", action);
     }
     if (g_giant.down) TendParasites(unit);
+    // Up, no climb, and in his Wait (or none yet) too long: why, once a fight.
+    if (!down && !g_giant.climbs.climbing && (action == 0 || action == -1)) {
+        if (g_giant.waitSince < 0.0) {
+            g_giant.waitSince = Seconds();
+        } else if (!g_giant.stallTold && Seconds() - g_giant.waitSince >= kStallTold) {
+            g_giant.stallTold = true;
+            TellStall(unit, Seconds() - g_giant.waitSince);
+        }
+    } else {
+        g_giant.waitSince = -1.0;
+    }
     if (!down && g_giant.down && !g_giant.climbs.climbing) {
         g_giant.shooting.Rise(g_giant.cut);
         RM_LOGI("bingo: El Gigante is up again after %.1f s (action %02X), %s: %.0f of damage until he kneels", Seconds() - g_giant.knelt, action,

@@ -88,5 +88,10 @@ struct GiantTaken {
 GiantTaken GiantTakes(std::uintptr_t unit, int damage);
 /// Where his bar stops for a climb, as shares of his health (-1: none); all -1 without him.
 std::array<float, 4> GiantMarks();
+/// The mod's own damage (a flame, a burn, poison, a shock; mod.cpp ElementDamage) on one of his parasites: they live by a
+/// counter, not their health (the user, 2026-12-17: "the flamethrower doesn't deal damage to his plagas"). One on his front
+/// that is out loses `amount` of it and dies with it spent; his back's (the climb's) and hidden ones take nothing. What it
+/// took (0: nothing); -1: not one of his.
+int GiantPartTakes(std::uintptr_t part, int amount);
 
 }  // namespace rmre5::bingounits

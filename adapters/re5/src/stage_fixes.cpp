@@ -159,7 +159,13 @@ constexpr CodePatch kStage100[] = {
     {0x00A70C69, "74 91", "90 90", "the inventory grid on screen"},
     {0x00C6C440, "0F 84 18 0C 00 00", "66 0F 1F 44 00 00", "the inventory's opening"},
 };
-bool g_stage100Off = false;  // the patched bytes are in
+// Stage 109's (the Savanna, the story's jeep battle "S109 3-4 [jeep sen]"; stage_fixes.h): the inventory opens and the weapon
+// rings show as on every stage.
+constexpr CodePatch kStage109[] = {
+    {0x009F1040, "0F 84 CF 01 00 00", "66 0F 1F 44 00 00", "the cockpit's weapon rings"},
+    {0x00C6C449, "0F 84 0F 0C 00 00", "66 0F 1F 44 00 00", "the inventory's opening"},
+};
+bool g_stage100Off = false;  // the patched bytes are in (stage 100's and stage 109's)
 
 std::size_t HexBytes(const char* hex, unsigned char* out, std::size_t room) {
     std::size_t n = 0;
@@ -174,24 +180,29 @@ std::size_t HexBytes(const char* hex, unsigned char* out, std::size_t room) {
     return n;
 }
 
-// Every site to `off` (the run's bytes) or back; true when each one is as asked.
-bool SwitchStage100(bool off) {
+// Every site of one stage to `off` (the run's bytes) or back; true when each one is as asked.
+template <std::size_t N>
+bool SwitchStageChecks(const CodePatch (&patches)[N], const char* stage, const char* offText, bool off) {
     int done = 0;
-    for (const auto& patch : kStage100) {
+    for (const auto& patch : patches) {
         unsigned char bytes[8];
         const std::size_t size = HexBytes(off ? patch.patched : patch.original, bytes, sizeof(bytes));
         if (BytesMatch(patch.address, off ? patch.patched : patch.original) ||
             engine::WriteCode(patch.address, off ? patch.original : patch.patched, bytes, size)) {
             ++done;
         } else {
-            RM_LOGW("stage fix: s100's check of %s at 0x%08X is not as expected; left as it is", patch.what,
+            RM_LOGW("stage fix: %s's check of %s at 0x%08X is not as expected; left as it is", stage, patch.what,
                     static_cast<unsigned>(patch.address));
         }
     }
-    const int total = static_cast<int>(sizeof(kStage100) / sizeof(kStage100[0]));
-    RM_LOGI("stage fix: s100's story checks %s (%d of %d)", off ? "off for the run (weapon and inventory as on every stage)" : "back",
-            done, total);
-    return done == total;
+    RM_LOGI("stage fix: %s's story checks %s (%d of %d)", stage, off ? offText : "back", done, static_cast<int>(N));
+    return done == static_cast<int>(N);
+}
+
+bool SwitchStage100(bool off) {
+    const bool s100 = SwitchStageChecks(kStage100, "s100", "off for the run (weapon and inventory as on every stage)", off);
+    const bool s109 = SwitchStageChecks(kStage109, "s109", "off for the run (inventory and weapon rings as on every stage)", off);
+    return s100 && s109;
 }
 
 }  // namespace

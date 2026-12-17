@@ -117,6 +117,15 @@ constexpr std::uintptr_t kFnEm82MayHurt = 0x009217E0;
 // The Ndesu's "may this hit hurt" (uEm45, vtable +0x204: thiscall (region, damage), ret 8): always no; it lowers what is left
 // until it kneels (+0x1F50, a float) by the damage and staggers its parasites. Project Bingo's Giant keeps it (bingo_units.cpp).
 constexpr std::uintptr_t kFnEm45MayHurt = 0x008E19E0;
+// An enemy brain's update (uEmIntel's, thiscall on the brain, no arguments; research/re5-engine-map.md "An enemy's brain"):
+// it skips while the unit's frozen check (its vtable +0x60, 0x009D99D0) says so, the unit's state (+4 & 7) is not 1 or 2,
+// or its skip byte (+0x270) counts down; else its mode (+0x14, 0..3) picks a step (the brain's vtable +0x68..+0x74). The
+// Ndesu's brain (uEmIntel45, vtable kVtEmIntel45) is a unit of its own whose move (vtable +0x18) is a jump to it
+// (kFnEm45BrainMove). uEnemy's move (kFnEnemyMove) is the Ndesu's own move (vtable +0x18), Project Bingo's Giant's too.
+constexpr std::uintptr_t kFnEnemyBrainUpdate = 0x00963290;
+constexpr std::uintptr_t kFnEm45BrainMove = 0x009AACD0;
+constexpr std::uintptr_t kVtEmIntel45 = 0x00F96C80;
+constexpr std::uintptr_t kFnEnemyMove = 0x009E09D0;
 // Uroboros Wesker's second form (2026-11-22, the boss audit): thiscall (pose, apply), ret 8. It sets
 // his pose byte (off::kEm82Pose); with apply 1 it switches his model variant (0x0084DBF0) and his hit
 // shapes. The story's StageChange calls it; his brain's picker (0x009C8850) then draws his moves from
@@ -1949,6 +1958,10 @@ inline constexpr Signature kSignatures[] = {
     // Uroboros Wesker's "may this hit hurt": `cmp ax, 0x3C`, `mov ecx, [esi+0x1F50]`; his getDTI.
     {"em82_may_hurt", addr::kFnEm82MayHurt, "8B 44 24 04 53 33 DB 66 3D 3C 00 56 8B F1 72 38 8B 8E 50 1F 00 00 83 C0 C4 0F B7 C0"},
     {"em45_may_hurt", addr::kFnEm45MayHurt, "0F B7 44 24 04 83 EC 18 57 8B F9 50 8D 8F 90 12 00 00 E8 59 27 36 00 83 C0 FF 83 F8 05 77 20"},
+    // An enemy brain's update: `mov eax, [esi+0x2C]` (its target), `and eax, 7`, `cmp eax, 2`; uEnemy's move: `mov eax,
+    // [esi+0x1BA4]`, `xor ebx, ebx`.
+    {"enemy_brain_update", addr::kFnEnemyBrainUpdate, "56 8B F1 8B 46 2C 85 C0 74 17 8B 40 04 83 E0 07 83 F8 02 74 0C 83 F8 01"},
+    {"enemy_move", addr::kFnEnemyMove, "53 56 8B F1 8B 86 A4 1B 00 00 33 DB 3B C3 74 16 8B 40 04 83 E0 07 83 F8 02"},
     {"uem82_get_dti", 0x0092F860, "B8 60 12 1F 01 C3"},
     // Uroboros Mkono's update (its refill: `movzx ecx, word [esi+0x1366]`, `call [eax+0x10C]`), the
     // Uroboros' update and Mkono's getDTI.

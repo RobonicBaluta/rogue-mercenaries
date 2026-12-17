@@ -22253,6 +22253,11 @@ bool ElementDamage(std::uintptr_t enemy, double amount, double now, Reaction onK
     const auto hp = engine::ReadHp(enemy);
     if (!hp || hp->hp <= 0) return false;
     const int dmg = std::max(1, static_cast<int>(std::lround(amount)));
+    // El Gigante's parasites die by a counter of their own, not their health (bingo_units.h).
+    if (const int taken = bingounits::GiantPartTakes(enemy, dmg); taken >= 0) {
+        if (taken > 0) PanelHit(taken, false, now);
+        return taken > 0;
+    }
     if (dmg >= hp->hp) React(enemy, onKill, now, true);
     g_specialVictims[enemy] = now;
     // Online (M11b B6): the host's death scan credits it to the seat whose proc did it (the one being applied, or the one

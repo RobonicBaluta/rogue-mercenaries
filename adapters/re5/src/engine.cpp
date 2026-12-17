@@ -210,6 +210,7 @@ bool VerifySignatures(unsigned timeoutMs) {
     g_caps.enemyDeathMark = g_caps.enemies && SignatureOk("enemy_mark_dead");
     g_caps.bossGunfire = g_caps.enemies && SignatureOk("em82_may_hurt") && SignatureOk("uem82_get_dti");
     g_caps.em45MayHurt = g_caps.enemies && SignatureOk("em45_may_hurt");
+    g_caps.em45Brain = g_caps.enemies && SignatureOk("enemy_brain_update") && SignatureOk("enemy_move");
     g_caps.bossNoRefill = g_caps.enemies && SignatureOk("em41_update") && SignatureOk("em40_update") && SignatureOk("uem41_get_dti");
     g_caps.bossBrain = g_caps.enemies && SignatureOk("em40_can_dive") && SignatureOk("em40_ctor_story_wait") &&
                        SignatureOk("em40_intel_release") && SignatureOk("em40_part_life_apply");
