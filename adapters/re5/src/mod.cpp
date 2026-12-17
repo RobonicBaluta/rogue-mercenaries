@@ -34489,6 +34489,9 @@ void SaveFightAsItGoes(double now) {
         return;
     }
     const rm::RunState& state = run.state();
+    // Items still waiting to be given (ApplyItemGrants, once the arena's clock runs): kept once they are in the grid, so a
+    // fight played again from its state never gives them twice (ResumeRun drops the point's waiting ones).
+    if (!state.item_grants.empty()) return;
     FightSave& s = g_fightSave;
     const bool fresh = s.runId != state.run_id || s.arena != state.arena_index;
     if (!fresh && (s.failed || now - s.checkedAt < kFightSaveSeconds)) return;

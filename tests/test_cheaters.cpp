@@ -222,26 +222,33 @@ TEST_CASE("An arena played again from the moment it was left gives its start's t
     RunState point;
     REQUIRE(ParseRunResume(left.active_run->resume, point).ok());
     point.stop_next.supply_drop = {{772, 1}};
+    // And a supply perk's item still waiting at the point (it is given once the arena's clock runs).
+    point.item_grants.push_back(ItemGrant{775, 2, "perk"});
     left.active_run->resume = SerializeRunResume(point);
     const auto drops = [](RunController& rc) {
         int n = 0;
         for (const ItemGrant& g : rc.ConsumeItemGrants()) n += g.game_item == 772 ? g.count : 0;
         return n;
     };
-    // The control: a crash gives the fight back as before it, the drop with it.
+    const auto waiting = [](RunController& rc) {
+        int n = 0;
+        for (const ItemGrant& g : rc.ConsumeItemGrants()) n += g.game_item == 775 ? g.count : 0;
+        return n;
+    };
+    // The control: a crash gives the fight back as before it, the drop and the perk's item with it.
     {
         test::Harness k(test::LoadFixture(), left);
         REQUIRE(k.rc.NoteFightCrashed());
         REQUIRE(k.rc.ResumeRun().ok());
-        (void)k.rc.ConsumeItemGrants();
+        CHECK(waiting(k.rc) == 2);
         REQUIRE(k.rc.BeginArena(10.0).ok());
         CHECK(drops(k.rc) == 1);
     }
-    // Left: the grid of then has it (or had it, used) already.
+    // Left: the grid of then has them (or had them, used) already.
     {
         test::Harness k(test::LoadFixture(), left);
         REQUIRE(k.rc.ResumeRun().ok());
-        (void)k.rc.ConsumeItemGrants();
+        CHECK(waiting(k.rc) == 0);
         REQUIRE(k.rc.BeginArena(10.0).ok());
         CHECK(drops(k.rc) == 0);
     }
@@ -252,7 +259,7 @@ TEST_CASE("An arena played again from the moment it was left gives its start's t
         test::Harness k(test::LoadFixture(), early);
         REQUIRE(k.rc.ResumeRun().ok());
         CHECK_FALSE(k.rc.state().redo_carried);
-        (void)k.rc.ConsumeItemGrants();
+        CHECK(waiting(k.rc) == 2);
         REQUIRE(k.rc.BeginArena(10.0).ok());
         CHECK(drops(k.rc) == 1);
         CHECK(k.rc.state().arenas.back().redone);

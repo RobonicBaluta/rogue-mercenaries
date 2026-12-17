@@ -1390,6 +1390,9 @@ Result<std::string> RunController::ResumeRun() {
         ++r.redos;
         r.redo_arena = saved.fight_arena;
         r.redo_carried = !saved.fight_adapter.empty() || pointCarried;
+        // The items waiting at the point (a supply perk's, a reward's) were given before the fight's state was kept (the adapter
+        // keeps none while one waits): the grid of then holds them.
+        if (r.redo_carried) r.item_grants.clear();
     }
     // A trainer's marks seen in the fight are the run's whatever came of it.
     for (const auto& [kind, n] : saved.fight_marks) r.marks[kind] += n;
