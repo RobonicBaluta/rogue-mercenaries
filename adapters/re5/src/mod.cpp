@@ -37185,6 +37185,14 @@ private:
             none.noReaction = true;
             return none;
         }
+        if (NightmareSceneShields(hit.attacker, hit.damage)) {
+            // A Nightmare boss's scene (nightmare_drive.inc): the fight's other enemies are held still and hurt nobody while it
+            // plays (Discord "Nightmare U8 Cinematics": the Lickers killed players mid-scene).
+            IncomingDecision none;
+            none.multiplier = 0.0f;
+            none.noReaction = true;
+            return none;
+        }
         if (hit.attacker != 0 && engine::ClassName(hit.attacker) == "uEm0b") {
             // A dead Bui Kichwa hurts nobody (the user, 2026-12-14: "The spider enemy staggers the player on kill"): its death
             // mid-leap no longer staggers (hooks_combat.cpp's Em0bDieCatchBombDetour); any hit of its own after it died goes too.

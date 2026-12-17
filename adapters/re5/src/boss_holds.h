@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <optional>
+#include <string>
 #include <string_view>
 
 namespace rmre5 {
@@ -178,6 +179,73 @@ inline bool RefallDue(std::string_view current, int refalls) {
 // his drill grab, cEm82AtkDrillDie, killed the player or left them marked "in death", and the game dropped its time-up).
 // Only while the boss is still in the game's enemy list (the match's units go when the game ends it).
 inline bool BossFallKept(bool inMatch, bool runEndWaits, bool bossListed) { return inMatch || (runEndWaits && bossListed); }
+
+// ---- A boss's scenes hold the fight's other enemies (Discord #bug-reports "Nightmare U8 Cinematics", MrPatriot, 2026-12-17) -
+// The campaign's U-8 fights alone, so its scenes stop nothing else: a Nightmare's Lickers kept attacking through them and
+// killed players who could not move or see them. A scene is one of the boss's own scene actions, or a player in one of its
+// events on them (the boss's class as "cEm43...", ending "_Pl": the grenade's throw cEm43GrenadDamageStart_Pl, the grab,
+// its kill, its shake cEm43ActShakeAttack_Pl). While it plays and kBossSceneAfter after it, the mod's other enemies in
+// the arena are held still and their hits on players are taken away (nightmare_drive.inc). The reporter's run (0.3.9d,
+// adapter.log 21:18:46 - 21:20:17) shows the Lickers free through U-8's moves (a tongue grab at 21:20:13 under its hook,
+// the player's death); U-8 was never downed there, so its scenes themselves are not in those logs.
+struct BossScene {
+    const char* cls;
+    const char* action;
+};
+inline constexpr BossScene kBossScenes[] = {
+    {"uEm43", "cEm43ActDownStart"},          // its legs shot from under it: the camera on its fall (2.7 s)
+    {"uEm43", "cEm43ActGrenadDamageStart"},  // a grenade in its open mouth: the throw's scene (7.7 s, 2026-11-22 15:04:45)
+};
+inline constexpr double kBossSceneAfter = 0.75;     // still held this long after (the camera on its way back)
+inline constexpr double kBossSceneLongest = 15.0;   // one scene holds them no longer than this
+
+inline bool BossSceneAction(std::string_view cls, std::string_view action) {
+    for (const BossScene& s : kBossScenes) {
+        if (cls == s.cls && action == s.action) return true;
+    }
+    return false;
+}
+
+// Whether `playerAction` is one of the boss's own events on a player: "c" + its class without the "u" ("uEm43" ->
+// "cEm43"), ending "_Pl". Only the classes with scenes (kBossScenes) count.
+inline bool PlayerInBossEvent(std::string_view cls, std::string_view playerAction) {
+    bool known = false;
+    for (const BossScene& s : kBossScenes) known = known || cls == s.cls;
+    if (!known || cls.size() < 2 || cls.front() != 'u' || playerAction.size() < cls.size() + 3) return false;
+    if (playerAction.front() != 'c' || playerAction.substr(1, cls.size() - 1) != cls.substr(1)) return false;
+    const char next = playerAction[cls.size()];  // a word starts there ("cEm43Act...", "cEm43Grenad..."), not more of a class
+    if (next < 'A' || next > 'Z') return false;
+    return playerAction.substr(playerAction.size() - 3) == "_Pl";
+}
+
+// One fight's hold through its scenes.
+struct BossSceneHold {
+    std::string scene;    // the scene playing ("": none): the boss's action, or "player N in <its event>"
+    double played = 0.0;  // its game time so far
+    double after = 0.0;   // the hold's time left once it is over
+};
+
+// Each tick, with the scene playing now ("": none) and the game time since the last tick (`dt`, 0 while the game is paused,
+// so a pause uses up nothing): whether the others are held. A scene keeps the hold kBossSceneAfter past its end and lets go
+// once it has played kBossSceneLongest (a player left in one of its events, a co-op fall held in U-8's kill); another scene
+// starts its own count.
+inline bool BossSceneHolds(BossSceneHold& s, std::string_view scene, double dt) {
+    if (scene.empty()) {
+        s.scene.clear();
+        s.played = 0.0;
+    } else if (scene != s.scene) {
+        s.scene = std::string(scene);
+        s.played = 0.0;
+    } else {
+        s.played += dt;
+    }
+    if (!scene.empty() && s.played <= kBossSceneLongest) {
+        s.after = kBossSceneAfter;
+        return true;
+    }
+    s.after -= dt;
+    return s.after > 0.0;
+}
 
 // ---- A dead boss's event flags (the user, 2026-11-23: after Uroboros Wesker "the next stage never comes") ----------------
 // Cleared each tick from kDeadBossFlagsAfter after its death, while its match lasts and while the stage change waits.
