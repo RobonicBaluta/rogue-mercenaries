@@ -211,6 +211,17 @@ struct Giant {
     bool flameTold = false;      // the log has the flame on a parasite, once a fight
     double openSince = -1.0;     // his back open (kActOpen) since; -1: not now
     bool openClimbed = false;    // ... and a climb began meanwhile
+    int groundTaken = 0;         // ... and his health taken from the ground meanwhile (bingocuts::Ground)
+    bool groundTold = false;     // ... and the log has its first
+    int counterWas = -1;         // the counter of the parasite on his back as last written or read; -1: not seen yet
+    bool emptied = false;        // the last Cut from the ground emptied that parasite: Project Bingo's death is his
+    bool emptiedWaits = false;   // ... and the mod waits for it (once a fight)
+    double emptiedFor = 0.0;     // ... so long, in ticks' time (a pause is none)
+    double emptiedLast = 0.0;    // ... its last tick
+    bool backHit = false;        // a hit or the flame reached that parasite since the last tick (what it lost is no reset of the game's)
+    bool backRocket = false;     // ... and one of them a rocket's
+    bool openWas = false;        // his back open, its parasite out and alive, on the last tick
+    bool oddTold = false;        // the log has a drop too big for hits (once a fight)
 };
 Giant g_giant;
 // The mod's climb check asked and answered yes while his back is open (ClimbCheckDetour; told as it closes, GiantTick).
@@ -331,6 +342,12 @@ constexpr std::size_t kBrainDistSq = 0x260, kBrainSkip = 0x270, kBrainSkipLeft =
 constexpr std::size_t kUnitState = 4, kUnitFrozen = 0x1031, kUnitFrozenKept = 0x18D8, kUnitWaitDone = 0x1BA0, kUnitTarget = 0x1BA4;
 constexpr int kBrainStill = 30;     // his own moves without one of his brain's (half a second)
 constexpr double kStallTold = 4.0;  // seconds up in his Wait before the log says why
+// Project Bingo's death after the parasite on his back is emptied takes 16 s at most (its C5 fall falls back at 16 s, its
+// cleanup 3 s after the hold); past this the mod does what its fallback does (GiantTick).
+constexpr double kEmptiedDeath = 30.0;
+// More than this lost by the parasite on his back in one tick is no hits' (a blow at it is 1,000 at most, ParasiteHitDetour,
+// a few in a tick): a value of the game's, never counted.
+constexpr int kGroundTickMost = 10000;
 using MoveFn = void(__thiscall*)(std::uintptr_t self);
 std::atomic<std::uintptr_t> g_giantBrain{0};
 std::atomic<std::uint32_t> g_giantFight{0};   // GiantBegin's count: a new fight, even at the same address
@@ -636,6 +653,10 @@ void GiantHitBegins(std::uintptr_t self, std::uintptr_t hit) {
     const std::uint32_t weapon = bingocuts::WeaponOf(ReadOr<std::uint32_t>(hit + kHitAttack, 0));
     std::lock_guard lock(g_giantLock);
     if (self == his) g_giant.weapon = weapon;
+    else if (ReadOr<std::uint32_t>(self + kPartIndex, 0) == static_cast<std::uint32_t>(kRearIndex)) {
+        g_giant.backHit = true;
+        if (bingocuts::IsRocket(weapon)) g_giant.backRocket = true;
+    }
     if (g_giant.parasitesDie || !bingocuts::KillsParasites(weapon)) return;
     const int action = GiantAction(his);
     if ((action != kActKneel && action != kActParasites) || !bingocuts::CountsForLater(Seconds() - g_giant.knelt)) return;
@@ -705,8 +726,22 @@ int GiantPartTakes(std::uintptr_t part, int amount) {
         if (ReadOr<std::uintptr_t>(his + kGiantParts + 4u * static_cast<unsigned>(i), 0) == part) index = i;
     }
     if (index < 0) return -1;
-    // His back's lives by the climb (GiantTick), and one hidden in him takes nothing, as from a shot.
     const auto flags = ReadOr<std::uint32_t>(part + kPartFlags, 0);
+    if (index == kRearIndex) {
+        // His back open and nobody on it: the flame lowers its counter as a shot does, and GiantTick cuts him from the ground
+        // by what it lost (never the parasite's death: that is the Cut's). Closed, climbed or cut already: nothing.
+        if ((flags & kPartOut) == 0 || (flags & (kPartDead | kPartDying)) != 0 || GiantAction(his) != kActOpen || g_giant.climbs.climbing ||
+            g_giant.cut || g_giant.emptied)
+            return 0;
+        const int counter = ReadOr<std::int32_t>(part + kPartCounter, 0);
+        const int take = std::clamp(amount, 0, std::max(0, counter - 1));
+        if (take > 0) {
+            (void)SafeStore(part + kPartCounter, static_cast<std::int32_t>(counter - take));
+            g_giant.backHit = true;
+        }
+        return take;
+    }
+    // One hidden in him takes nothing, as from a shot.
     if (index >= kFrontParts || (flags & kPartOut) == 0 || (flags & (kPartDead | kPartDying)) != 0) return 0;
     const int counter = ReadOr<std::int32_t>(part + kPartCounter, 0);
     const int take = std::clamp(amount, 0, std::max(counter, 0));
@@ -739,6 +774,21 @@ GiantNow GiantTick(std::uintptr_t unit) {
     if (const auto brain = ReadOr<std::uintptr_t>(unit + re5::off::kEnemyBrain, 0); brain != 0) g_giantBrain = brain;
     (void)SwapGiantMove();
     now.cuts = g_giant.climbs.done;
+    if (g_giant.emptiedWaits) {
+        const double t = Seconds();
+        if (t - g_giant.emptiedLast < 0.5) g_giant.emptiedFor += t - g_giant.emptiedLast;
+        g_giant.emptiedLast = t;
+    }
+    if (g_giant.emptiedWaits && g_giant.emptiedFor >= kEmptiedDeath) {
+        // Project Bingo's death never came after the last Cut from the ground (its clip refused, or he got up first): its own
+        // last resort, his health to 0 (gigante_finish's "native cleanup handoff"), so the arena does not wait on him at 1.
+        g_giant.emptiedWaits = false;
+        RM_LOGW("bingo: %.0f s after the last Cut from the ground he still has %d health (action %02X): his health is set to 0, as "
+                "Project Bingo's own fallback does",
+                kEmptiedDeath, hp->hp, GiantAction(unit));
+        (void)SafeStore(unit + re5::off::kHp, static_cast<std::int16_t>(0));
+        return now;
+    }
     const std::uintptr_t part = ReadOr<std::uintptr_t>(unit + kGiantRearPart, 0);
     if (part == 0 || ReadOr<std::uintptr_t>(part + kPartOwner, 0) != unit ||
         ReadOr<std::uint32_t>(part + kPartIndex, 0) != static_cast<std::uint32_t>(kRearIndex))
@@ -748,7 +798,46 @@ GiantNow GiantTick(std::uintptr_t unit) {
     const int parasite = ReadOr<std::int16_t>(part + re5::off::kHp, 0);
     const int was = g_giant.parasiteWas < 0 ? parasite : g_giant.parasiteWas;
     const bool wasClimbing = g_giant.climbs.climbing;
-    const bingocuts::Step s = bingocuts::Tick(g_giant.climbs, onBack, hp->hp, parasite, was);
+    const int action = GiantAction(unit);
+    // His back open, nobody on it, no Cut yet while he is down: what shots and the flame took from its parasite cuts him from
+    // the ground (bingocuts::Ground; the user, 2026-12-17). A shot lowers its health by the run's damage and its counter by the
+    // game's (the flame its counter, GiantPartTakes); Project Bingo copies the counter to its health while his back is open, so
+    // the greater of the two is what it lost.
+    const int counter = ReadOr<std::int32_t>(part + kPartCounter, 0);
+    const auto partFlags = ReadOr<std::uint32_t>(part + kPartFlags, 0);
+    const bool open = action == kActOpen && (partFlags & kPartOut) != 0 && (partFlags & (kPartDead | kPartDying)) == 0;
+    // Only what a hit took, and only once it was open and out a tick already: no value the game gives it as it comes out.
+    const bool backHit = std::exchange(g_giant.backHit, false);
+    const bool backRocket = std::exchange(g_giant.backRocket, false);
+    bingocuts::GroundStep ground;
+    if (open && g_giant.openWas && backHit && !onBack && !g_giant.climbs.climbing && !g_giant.cut && !g_giant.emptied) {
+        const int byHealth = std::max(0, was - parasite);
+        const int byCounter = g_giant.counterWas > 0 && counter >= 0 ? std::max(0, g_giant.counterWas - counter) : 0;
+        int lost = std::max(byHealth, byCounter);
+        if (lost > kGroundTickMost) {
+            if (!std::exchange(g_giant.oddTold, true))
+                RM_LOGW("bingo: the parasite on his open back lost %d in one tick (health %d -> %d, counter %d -> %d): a value of the "
+                        "game's, not hits; not counted",
+                        lost, was, parasite, g_giant.counterWas, counter);
+            lost = 0;
+        }
+        if (lost > 0 || backRocket) ground = bingocuts::Ground(g_giant.climbs, hp->hp, lost, backRocket);
+        if (ground.damage > 0) {
+            g_giant.cutting = true;
+            (void)director::Damage(unit, ground.damage);
+            g_giant.cutting = false;
+            g_giant.groundTaken += ground.damage;
+            if (!std::exchange(g_giant.groundTold, true) || backRocket)
+                RM_LOGI("bingo: hits at his open back cut him from the ground: %d of his health for %d of the parasite's%s (%d of %d left%s)",
+                        ground.damage, lost, backRocket ? ", a rocket" : "", hp->hp - ground.damage, g_giant.climbs.rules.maxHp,
+                        g_giant.climbs.Last(hp->hp) ? ", this Cut may end him" : "");
+        }
+        if (ground.cutDone) {
+            g_giant.cut = true;
+            RM_LOGI("bingo: Cut %d from the ground: %d of %d health left", g_giant.climbs.done, hp->hp - ground.damage, g_giant.climbs.rules.maxHp);
+        }
+    }
+    const bingocuts::Step s = bingocuts::Tick(g_giant.climbs, onBack, hp->hp - ground.damage, parasite, was);
     int left = parasite;
     if (s.damage > 0) {
         g_giant.cutting = true;
@@ -764,7 +853,21 @@ GiantNow GiantTick(std::uintptr_t unit) {
     // Shots at it lower its counter and leave its health alone: full again each tick, or they would add up to its death.
     if (left > 0 && (ReadOr<std::uint32_t>(part + kPartFlags, 0) & (kPartDead | kPartDying)) == 0 && ReadOr<std::int32_t>(part + kPartCounter, 0) != left)
         (void)SafeStore(part + kPartCounter, static_cast<std::int32_t>(left));
+    if (ground.kills) {
+        // The last Cut from the ground: the parasite emptied, as under the last press; Project Bingo's own death ends him.
+        g_giant.emptied = true;
+        if (!std::exchange(g_giant.emptiedWaits, true)) {
+            g_giant.emptiedFor = 0.0;
+            g_giant.emptiedLast = Seconds();
+        }
+        (void)SafeStore(part + re5::off::kHp, static_cast<std::int16_t>(0));
+        left = 0;
+        RM_LOGI("bingo: the last Cut from the ground: the parasite on his back is emptied at his %d health, his death is Project Bingo's",
+                hp->hp - ground.damage);
+    }
     g_giant.parasiteWas = left;
+    g_giant.counterWas = ReadOr<std::int32_t>(part + kPartCounter, -1);
+    g_giant.openWas = open && !ground.kills;
     if (onBack && !wasClimbing)
         RM_LOGI("bingo: a climb begins at %d of %d health (%d done before%s)", hp->hp, g_giant.climbs.rules.maxHp, g_giant.climbs.done,
                 g_giant.climbs.last ? ", this one may end him" : "");
@@ -772,7 +875,6 @@ GiantNow GiantTick(std::uintptr_t unit) {
         g_giant.cut = true;
         RM_LOGI("bingo: Cut %d took %d of his health in %d presses", g_giant.climbs.done, g_giant.climbs.taken, g_giant.climbs.presses);
     }
-    const int action = GiantAction(unit);
     const bool down = DownAction(action);
     if (down && !g_giant.down) {
         g_giant.down = true;
@@ -785,6 +887,8 @@ GiantNow GiantTick(std::uintptr_t unit) {
         if (g_giant.openSince < 0.0) {
             g_giant.openSince = Seconds();
             g_giant.openClimbed = false;
+            g_giant.groundTaken = 0;
+            g_giant.groundTold = false;
             g_climbAsked.store(0, std::memory_order_relaxed);
             g_climbAllowed.store(0, std::memory_order_relaxed);
         }
@@ -792,9 +896,10 @@ GiantNow GiantTick(std::uintptr_t unit) {
     } else if (g_giant.openSince >= 0.0) {
         float at[3];
         for (int k = 0; k < 3; ++k) at[k] = ReadOr<float>(unit + re5::off::kUnitPosition + 4u * static_cast<unsigned>(k), 0.0f);
-        RM_LOGI("bingo: his back was open %.1f s (then action %02X): the climb asked %u times, allowed %u, %s; he stands %.0f m from the map's middle",
+        RM_LOGI("bingo: his back was open %.1f s (then action %02X): the climb asked %u times, allowed %u, %s; %d of his health from the "
+                "ground; he stands %.0f m from the map's middle",
                 Seconds() - g_giant.openSince, action, g_climbAsked.load(), g_climbAllowed.load(),
-                g_giant.openClimbed || g_giant.climbs.climbing ? "a climb began" : "no climb",
+                g_giant.openClimbed || g_giant.climbs.climbing ? "a climb began" : "no climb", g_giant.groundTaken,
                 std::sqrt(static_cast<double>(at[0]) * at[0] + static_cast<double>(at[1]) * at[1] + static_cast<double>(at[2]) * at[2]) / 100.0);
         g_giant.openSince = -1.0;
     }
@@ -813,9 +918,10 @@ GiantNow GiantTick(std::uintptr_t unit) {
     }
     if (!down && g_giant.down && !g_giant.climbs.climbing) {
         g_giant.shooting.Rise(g_giant.cut);
+        if (g_giant.cut) g_giant.climbs.NextRound();
         RM_LOGI("bingo: El Gigante is up again after %.1f s (action %02X), %s: %.0f of damage until he kneels", Seconds() - g_giant.knelt, action,
                 g_giant.cut ? "cut" : "no climb", g_giant.shooting.need);
-        g_giant.down = g_giant.cut = g_giant.parasitesDie = false;
+        g_giant.down = g_giant.cut = g_giant.parasitesDie = g_giant.emptied = false;
         g_giant.hits = 0;
         g_giant.began = Seconds();
     }

@@ -885,8 +885,28 @@ struct Fight {
             (void)Tick(true);
         }
         const bool cut = Tick(false).cutDone;
-        s.Rise(cut);
+        Rise(cut);
         return false;
+    }
+    // He is up again (GiantTick's): after a Cut, the next round.
+    void Rise(bool cut) {
+        s.Rise(cut);
+        if (cut) c.NextRound();
+    }
+    // One hit of `damage` at his open back from the ground (shots, the flame) while nobody climbs.
+    cuts::GroundStep Ground(double damage, bool rocket = false) {
+        const cuts::GroundStep g = cuts::Ground(c, hp, damage, rocket);
+        hp -= g.damage;
+        if (g.kills) died = true;
+        return g;
+    }
+    // Hits of `damage` at his open back until this round's Cut is whole or he dies: how many.
+    int GroundCut(double damage) {
+        for (int n = 1; n < 100000; ++n) {
+            const cuts::GroundStep g = Ground(damage);
+            if (g.cutDone || g.kills) return n;
+        }
+        return -1;
     }
     double Share() const { return static_cast<double>(hp) / c.rules.maxHp; }
 };
@@ -948,19 +968,119 @@ TEST_CASE("Project Bingo: a missed climb brings him down again after half as muc
     CHECK(std::abs(f.ShootDown(90) - first) <= 1);  // and the next round is a whole one
 }
 
-TEST_CASE("Project Bingo: a rocket is all the shooting at once, and nothing at his open back", "[project-bingo]") {
+TEST_CASE("Project Bingo: a rocket is all the shooting at once, and the parasite on his back is full again each tick", "[project-bingo]") {
     Fight f;
     CHECK(f.Shoot(1, true));
     CHECK(f.Share() == Catch::Approx(0.85).margin(0.002));
     CHECK_FALSE(f.Shoot(9000, true));  // down already
     CHECK(f.Share() == Catch::Approx(0.85).margin(0.002));
-    f.parasite -= 10000;  // shots at the parasite while nobody climbs
+    f.parasite -= 10000;  // shots at the parasite while nobody climbs: the ground's to count (Ground), not the tick's
     (void)f.Tick(false);
     CHECK(f.Share() == Catch::Approx(0.85).margin(0.002));
     CHECK(f.parasite == cuts::kParasite);
     CHECK_FALSE(f.Climb(20));
     CHECK(f.Shoot(1, true));
     CHECK(f.Share() == Catch::Approx(0.35).margin(0.002));
+}
+
+TEST_CASE("Project Bingo: shots and the flame at his open back cut him from the ground, as far as a climb's Cut goes", "[project-bingo]") {
+    // The user, 2026-12-17: "it should also count as the cut, till' the marked hp".
+    for (const int maxHp : {15000, 19500, 32767, 1001}) {
+        INFO(maxHp << " health");
+        Fight f(maxHp);
+        const int first = f.ShootDown(90);
+        const int cut = f.GroundCut(90);
+        CHECK(std::abs(cut - first) <= 2);  // a whole Cut for as much as the shooting that brought him down
+        CHECK(f.Share() == Catch::Approx(0.50).margin(0.002));
+        CHECK(f.c.done == 1);
+        CHECK(f.Ground(90).damage == 0);  // whole: no more this round
+        f.Rise(true);
+        CHECK(f.c.ground == 0);
+        CHECK(std::abs(f.ShootDown(90) - first) <= 1);
+        CHECK(f.Share() == Catch::Approx(0.35).margin(0.002));
+        CHECK(std::abs(f.GroundCut(90) - first) <= 2);
+        CHECK(f.died);
+        CHECK(f.hp == 1);  // the parasite's death takes his last
+    }
+}
+
+TEST_CASE("Project Bingo: what the ground took stays, and a climb then takes only the rest", "[project-bingo]") {
+    Fight f;
+    const int first = f.ShootDown(90);
+    for (int i = 0; i < first / 2; ++i) CHECK_FALSE(f.Ground(90).cutDone);
+    CHECK(f.Share() == Catch::Approx(0.85 - 0.35 / 2).margin(0.01));
+    f.Rise(false);  // up again, no Cut: his back closed
+    const int at = f.hp;
+    CHECK(f.ShootDown(90) > 0);
+    CHECK(f.hp == at);
+    SECTION("the ground again") {
+        CHECK(std::abs(f.GroundCut(90) - (first - first / 2)) <= 2);
+        f.Rise(true);
+    }
+    SECTION("a whole climb") {
+        CHECK_FALSE(f.Climb(20));
+    }
+    SECTION("a climb thrown off early: a Cut is a whole one") {
+        CHECK_FALSE(f.Climb(3));
+    }
+    CHECK(f.Share() == Catch::Approx(0.50).margin(0.002));
+    CHECK(f.c.done == 1);
+    CHECK(f.c.ground == 0);
+}
+
+TEST_CASE("Project Bingo: the ground's small hits add up, a big one stops where the Cut does, and a climb is no ground", "[project-bingo]") {
+    Fight many, one, big, climbing;
+    for (Fight* f : {&many, &one, &big, &climbing}) (void)f->ShootDown(90);
+    for (int i = 0; i < 4000; ++i) (void)many.Ground(1);
+    (void)one.Ground(4000);
+    CHECK(std::abs(many.hp - one.hp) <= 1);
+    CHECK(one.Share() < 0.85 - 0.05);
+    CHECK(big.Ground(30000).cutDone);
+    CHECK(big.Share() == Catch::Approx(0.50).margin(0.002));
+    (void)climbing.Tick(true);
+    const int at = climbing.hp;
+    CHECK(climbing.Ground(5000).damage == 0);
+    CHECK(climbing.hp == at);
+}
+
+TEST_CASE("Project Bingo: a rocket at his open back is the whole Cut, as a rocket is all the shooting", "[project-bingo]") {
+    for (const int maxHp : {15000, 19500, 32767, 1001}) {
+        INFO(maxHp << " health");
+        Fight f(maxHp);
+        (void)f.ShootDown(90);
+        f.Ground(90);  // some of it before
+        const auto g = f.Ground(1000, true);  // a blow at his back is 1,000 at most (ParasiteHitDetour)
+        CHECK(g.cutDone);
+        CHECK(f.Share() == Catch::Approx(0.50).margin(0.002));
+        CHECK(f.c.done == 1);
+        f.Rise(true);
+        CHECK(f.Shoot(90, true));
+        CHECK(f.Share() == Catch::Approx(0.35).margin(0.002));
+        CHECK(f.Ground(1000, true).kills);
+        CHECK(f.died);
+        CHECK(f.hp == 1);
+    }
+}
+
+TEST_CASE("Project Bingo: a climb begun as the ground's Cut ends takes nothing and is no Cut", "[project-bingo]") {
+    Fight f;
+    (void)f.ShootDown(90);
+    CHECK(f.GroundCut(90) > 0);
+    const int at = f.hp;
+    (void)f.Tick(true);
+    for (int i = 0; i < 20; ++i) {
+        f.parasite -= 100;
+        CHECK(f.Tick(true).damage == 0);
+    }
+    CHECK_FALSE(f.Tick(false).cutDone);
+    CHECK(f.hp == at);
+    CHECK(f.c.done == 1);
+    f.Rise(true);
+    SECTION("the next round's climb cuts as ever") {
+        (void)f.ShootDown(90);
+        CHECK(f.Share() == Catch::Approx(0.35).margin(0.002));
+        CHECK(f.Climb(20));
+    }
 }
 
 TEST_CASE("Project Bingo: thrown off in the last climb he keeps what is left, and the next one ends him", "[project-bingo]") {
