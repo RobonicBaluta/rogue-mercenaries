@@ -210,6 +210,8 @@
 #include "run_card.h"
 #include "preload_players.h"
 #include "send_logs_net.h"
+#include "update_check.h"
+#include "rm/launcher.h"
 #include "test_checks.h"
 #include "test_guide.h"
 #include "test_proof.h"
@@ -549,6 +551,10 @@ void TestBuildScreen(nativemenu::ScreenId id, nativemenu::Screen& screen);
 bool TestBuildDecide(nativemenu::ScreenId id, int& index, nativemenu::Decision& d, const std::function<nativemenu::Screen()>& build);
 bool TestBuildPress(nativemenu::ScreenId id, const std::string& button, int& index, nativemenu::Decision& d,
                     const std::function<nativemenu::Screen()>& build);
+// "A new version is out" (update_notice.inc, below; the "A mod launcher" workshop, 2026-12-17): its card above the Rogue menu.
+void UpdateNoticeScreen(nativemenu::ScreenId id, nativemenu::Screen& screen);
+bool UpdateNoticeDecide(nativemenu::ScreenId id, nativemenu::Decision& d);
+bool UpdateNoticePress(nativemenu::ScreenId id, const std::string& button);
 // The RUN card and the STUCK? card online (the Online: What's Next workshop, 2026-12-09, N2 "agree"): online_run_card.inc.
 bool OnlineRunCardOn();
 nativemenu::Screen OnlineRunCardScreen();
@@ -8134,6 +8140,7 @@ private:
         nativemenu::Decision d;
         if (id == ScreenId::Characters && SplitPickPress(button, index, d)) return d;  // both players' CHARACTERS
         if (TestBuildPress(id, button, index, d, [&] { return BuildLocked(id); })) return d;  // test builds' (send_logs_drive.inc)
+        if (UpdateNoticePress(id, button)) return d;  // the new version's card (update_notice.inc)
         if (button == "VIEW") {
             // The View button (the keyboard's M): the MUSIC screen from any Rogue screen, and away again (the user's Music
             // Menu answer, 2026-12-08: "the dedicated button").
@@ -8403,6 +8410,7 @@ private:
         MenuPlayerScope menuPlayer(id);
         nativemenu::Screen screen = BuildLocked(id);
         TestBuildScreen(id, screen);  // test builds' rows and screens (send_logs_drive.inc)
+        UpdateNoticeScreen(id, screen);  // "a new version is out" (update_notice.inc)
         AttachRefineReveal(id, screen);
         if (g->coopPlayers == 2 && (id == ScreenId::Characters || id == ScreenId::Skins || id == ScreenId::CreditShop ||
                                     id == ScreenId::Perks || id == ScreenId::PerkList)) {
@@ -10283,6 +10291,7 @@ private:
         nativemenu::Decision d;
         // Test builds' rows and screens (send_logs_drive.inc); the rows after theirs keep their indices here.
         if (TestBuildDecide(id, index, d, [&] { return BuildLocked(id); })) return d;
+        if (UpdateNoticeDecide(id, d)) return d;  // the new version's card (update_notice.inc)
         auto purchase = [&](rm::UnlockKind kind, const std::string& unlockId, std::int64_t cost) {
             if (run.profile().credits.balance() < cost) {
                 d.outcome = Outcome::Denied;
@@ -17705,6 +17714,7 @@ void ForgetPartnerHeals();
 #include "online_stage_intermission.inc"
 #include "online_stage_engine_runtime.inc"
 #include "send_logs_drive.inc"
+#include "update_notice.inc"
 #include "online_run_card.inc"
 
 // M11b B3 (2026-11-28, the user: "making sure the online mode works the same way as the offline one"): online, the host's
@@ -37727,6 +37737,7 @@ private:
         DriveSeason(now);  // the season's looks, the Steam link's wait, the look in the lobby
         DriveQolScreens();  // the daily countdown and the shop's health as they change (the QoL Ideas workshop)
         DriveSendLogs(now);  // test builds: the online session watched, the logs sent from the menus (send_logs_drive.inc)
+        DriveUpdateNotice();  // once a start at the menus: is a newer version out? (update_notice.inc)
         DriveTestGuide(now);  // test builds: the proofs, the guide's strip and the shop's TESTS tab (test_guide.inc)
         const bool onlineHold = BindOnlineDeathPair();
         SetCoopDeathHold(onlineHold || (g->run->HasActiveRun() && g->run->SeatCount() > 1));

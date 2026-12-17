@@ -50,6 +50,15 @@ if(MSVC)
     target_compile_options(rm_qrcodegen PRIVATE /W0 /EHsc)
 endif()
 
+# TweetNaCl (20140427, public domain; third_party/README.md): Ed25519 for Rogue Launcher's signatures (rm/launcher_sign.h).
+# Vendored unmodified, its own warning level. Only RogueLauncher.exe and the tests link it, not the game's DLL.
+enable_language(C)
+add_library(rm_tweetnacl STATIC third_party/tweetnacl/tweetnacl.c)
+target_include_directories(rm_tweetnacl SYSTEM PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/third_party/tweetnacl)
+if(MSVC)
+    target_compile_options(rm_tweetnacl PRIVATE /W0)
+endif()
+
 # --- portable core ---------------------------------------------------------------------------
 # Game-independent rules library. Must build for Win32 (linked into the RE5 adapter DLL) and
 # x64 (tests/simulator). No windows.h in public headers, no game addresses.
@@ -67,6 +76,7 @@ add_library(rm_core STATIC
     core/common/albums.cpp
     core/common/screen_fx.cpp
     core/common/dxt.cpp
+    core/launcher/launcher.cpp
     core/rng/rng.cpp
     core/content/content_loader.cpp
     core/content/rule_files.cpp
@@ -153,6 +163,13 @@ target_include_directories(rm_core PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generate
 target_link_libraries(rm_core PRIVATE rm_json rm_qrcodegen)
 rm_project_warnings(rm_core)
 
+# Rogue Launcher's signature check (rm/launcher_sign.h), apart from rm_core: the game's DLL has no use for it.
+add_library(rm_launcher_sign STATIC core/launcher/launcher_sign.cpp)
+target_include_directories(rm_launcher_sign PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/core/include)
+target_link_libraries(rm_launcher_sign PRIVATE rm_tweetnacl)
+target_compile_features(rm_launcher_sign PUBLIC cxx_std_20)
+rm_project_warnings(rm_launcher_sign)
+
 # --- archive readers for the mods folder's downloads (adapters/re5/src/mod_extract.cpp) -------
 # UnRAR 7.3.2 (its DLL project's sources, built as a library: RARDLL, UNRAR, SILENT) and the LZMA SDK 26.06's 7z decoder
 # (its 7z example's files), both vendored unmodified (third_party/README.md); their own warning levels.
@@ -213,6 +230,7 @@ if(RM_BUILD_TESTS)
         tests/test_director.cpp
         tests/test_map_edits.cpp
         tests/test_inventory_plan.cpp
+        tests/test_launcher.cpp
         tests/test_intermission_storage.cpp
         tests/test_gun_levels.cpp
         tests/test_upgrade_stats.cpp
@@ -375,7 +393,7 @@ if(RM_BUILD_TESTS)
         tests/test_test_guide.cpp
         tests/test_qol_ideas.cpp
     )
-    target_link_libraries(rm_tests PRIVATE rm_core rm_json rm_catch2)
+    target_link_libraries(rm_tests PRIVATE rm_core rm_json rm_catch2 rm_launcher_sign)
     if(WIN32)
         target_sources(rm_tests PRIVATE adapters/re5/src/online_identity.cpp tests/test_online_catalog_hash.cpp
                                         adapters/re5/src/mod_extract.cpp tests/test_mod_extract.cpp
@@ -458,6 +476,20 @@ if(WIN32)
     target_compile_definitions(rm_unpack PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
     target_compile_features(rm_unpack PRIVATE cxx_std_20)
     rm_project_warnings(rm_unpack)
+endif()
+
+# --- Rogue Launcher (tools/launcher; roadmap a-mod-launcher): installs and updates the mod -------
+# x64 only: one exe for everyone, the static CRT (no redistributable), and the tests' tree builds it.
+if(WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 8)
+    add_executable(RogueLauncher WIN32
+        tools/launcher/app/ui.cpp tools/launcher/app/engine.cpp tools/launcher/app/net.cpp tools/launcher/app/cli.cpp
+        tools/launcher/app/launcher.rc)
+    target_include_directories(RogueLauncher PRIVATE tools/launcher/app adapters/re5/src)
+    target_link_libraries(RogueLauncher PRIVATE rm_core rm_json rm_launcher_sign winhttp bcrypt crypt32 gdiplus shlwapi comctl32 ole32 shell32)
+    target_compile_definitions(RogueLauncher PRIVATE NOMINMAX UNICODE _UNICODE)
+    target_compile_features(RogueLauncher PRIVATE cxx_std_20)
+    target_link_options(RogueLauncher PRIVATE /MANIFEST:NO)  # launcher.rc carries its own (DPI, common controls)
+    rm_project_warnings(RogueLauncher)
 endif()
 
 # --- RE5 adapter (x86 only; maintained separately) -------------------------------------------

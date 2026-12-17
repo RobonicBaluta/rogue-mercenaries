@@ -3172,6 +3172,7 @@ function buildPackageView() {
     el('div', { id: 'pkgout' }),
     el('div', { class: 'pkggrid' }, el('div', { id: 'pkggroups' }), lists),
     typeof pcsSection === 'function' ? pcsSection() : null,  // pcs.js: Install on your PCs
+    typeof launcherSection === 'function' ? launcherSection() : null,  // launcher.js: Rogue Launcher
     el('section', { class: 'pkghist', id: 'pkghist' }));
 }
 
@@ -5907,5 +5908,6 @@ setInterval(() => { if (!document.hidden && S.sec === 'season') loadSeason(false
 setInterval(() => { if (!document.hidden && S.sec !== 'season') loadSeason(false); }, 600000);  // elsewhere: the badge, every 10 minutes
 </script>
 <script src="/pcs.js"></script>
+<script src="/launcher.js"></script>
 </body>
 </html>

@@ -92,6 +92,7 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 from chats import DEFAULT_MODE as CHAT_DEFAULT_MODE, MODES as CHAT_MODES, ChatError, Chats  # noqa: E402  (the page's Claude chats, beside this file)
 import pcs  # noqa: E402  (Your PCs and Deck: installs on this PC, the other PCs' Rogue PC Agent and the Deck)
+import launcher_desk  # noqa: E402  (Rogue Launcher: its server's lists, a package sent to the testers or everyone, their launchers)
 
 
 def main_checkout(repo: Path) -> Path:
@@ -5295,7 +5296,7 @@ def serve(desk: Desk, port: int, open_browser: bool) -> None:
         def run(self, fn) -> None:
             try:
                 data, code = fn(), 200
-            except (DeskError, ChatError, pcs.PcError) as e:
+            except (DeskError, ChatError, pcs.PcError, launcher_desk.LauncherError) as e:
                 data, code = {"error": str(e)}, 400
             except Exception as e:  # noqa: BLE001 - the page shows it instead of a dead request
                 data, code = {"error": f"{type(e).__name__}: {e}"}, 500
@@ -5329,6 +5330,12 @@ def serve(desk: Desk, port: int, open_browser: bool) -> None:
                 self.run(lambda: pcs.view(DIST, fresh="fresh" in q))
             elif url.path == "/api/pcs/jobs":
                 self.run(lambda: {"jobs": pcs.jobs_view()})
+            elif url.path == "/launcher.js":  # the Package view's Rogue Launcher section (launcher_desk.py's side)
+                self.reply(200, (HERE / "launcher.js").read_bytes(), "text/javascript; charset=utf-8")
+            elif url.path == "/api/launcher":
+                self.run(lambda: launcher_desk.view(DIST, fresh="fresh" in q))
+            elif url.path == "/api/launcher/jobs":
+                self.run(lambda: {"jobs": launcher_desk.jobs_view()})
             elif url.path == "/api/posts":
                 self.run(lambda: desk.posts(refresh="refresh" in q))
             elif url.path == "/api/progress":
@@ -5414,6 +5421,8 @@ def serve(desk: Desk, port: int, open_browser: bool) -> None:
             if path == "/api/pcs/install":  # a job: the page follows it on /api/pcs/jobs
                 return self.run(lambda: (lambda b: {"job": pcs.install(DIST, str(b.get("pc", "")), str(b.get("file", "")),
                                                                        bool(b.get("package_adapter"))).public()})(self.body()))
+            if path == "/api/launcher/send":  # a job: the page follows it on /api/launcher/jobs
+                return self.run(lambda: (lambda b: {"job": launcher_desk.send(DIST, str(b.get("version", "")), str(b.get("channel", ""))).public()})(self.body()))
             if path == "/api/pcs/restore":
                 return self.run(lambda: (lambda b: {"job": pcs.restore(str(b.get("pc", "")), str(b.get("backup", ""))).public()})(self.body()))
             if path == "/api/open":

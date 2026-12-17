@@ -82,7 +82,10 @@ enum class ScreenId {
     SteamLink,
     // ACHIEVEMENTS (the user's answers on the Achievements workshop, 2026-12-10, achievements_menus.h): its own row under
     // STATISTICS, the SHOP's tiles a tab each; A pins one to the profile card.
-    Achievements
+    Achievements,
+    // "A new version is out" (the user's answer on the "A mod launcher" workshop, 2026-12-17): a card above the Rogue menu,
+    // once per version (update_notice.inc). Screen::confirm.
+    UpdateNotice
 };
 
 // A style stage's boxes (rm/style.h; the user, 2026-12-01: "the better the rank less worst boxes are in the roulette and on

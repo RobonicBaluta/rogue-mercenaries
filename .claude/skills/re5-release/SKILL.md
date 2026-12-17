@@ -66,6 +66,17 @@ release, by hand) and `-plugin.zip`, their `-unlocked` twins, and `-installer` z
 for Nexus). Online co-op tests use `-OnlineTest` instead (one manual zip with `configs\adapter.online-diag.json`).
 Check a zip: its `dinput8.dll` hash equals the build's, and its configs carry the new numbers.
 
+## Rogue Launcher
+
+Once the zips are checked, the version goes to the launcher's server (`desk/guides/launcher.md`). A tester build goes to
+the testers with `python tools/launcher/publish.py version $v --channel tester`, which also posts its changelog in
+#beta-builds. A public release goes to everyone with `--channel public`, and its tester build of the same name leaves
+the tester list. The user can do the same from the desk's Package view > Rogue Launcher. Send only when the user asked
+for the package; if the run says the server could not be reached, say so in the report and leave it. For a public
+release, also remind the user that RogueLauncher.exe can sit on the Nexus page as an extra file. When
+`tools/launcher/app` changed since the last time, raise `RL_VERSION`, build the `RogueLauncher` target and run
+`publish.py launcher`.
+
 ## Install on the PC (unlocked package)
 
 Game closed. Back up `dinput8.dll` and the whole `RogueMercenaries` folder to

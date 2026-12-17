@@ -1,0 +1,93 @@
+---
+title: Rogue Launcher
+summary: RogueLauncher.exe - one download that installs, updates and switches Rogue Mercenaries for anyone (testers sign in with Discord for the tester builds); its server on the Oracle VM; a package sent to the testers or to everyone from the desk.
+order: 5
+group: Desk & release
+---
+
+# Rogue Launcher
+
+**RogueLauncher.exe** is a program you can hand to anyone. It finds Resident Evil 5, installs the newest Rogue Mercenaries, and updates it with one press. It downloads only the files that changed. Testers who sign in with Discord also get the tester builds. It is built from your answers on the "A mod launcher" workshop (2026-12-17; desk card `a-mod-launcher`).
+
+| What | Where |
+|---|---|
+| The program | `tools/launcher/app` (C++, one exe, no installer, not signed). Build target `RogueLauncher`, output `build\x64\Release\RogueLauncher.exe` |
+| Its rules (versions, manifests, switches, the plan) | `core/include/rm/launcher.h`, tested in `tests/test_launcher.cpp` |
+| The server | `server/launcher` (Node, no packages). It runs on the Oracle VM next to the Discord bot, at **https://152-70-9-24.sslip.io**, behind Caddy |
+| The publisher | `tools/launcher/publish.py`: puts a version, the launcher or the weapon packs on the server |
+| The desk's buttons | Package view, **Rogue Launcher** (`tools/bugdesk/launcher_desk.py`, `launcher.js`) |
+| The game's card | "A NEW VERSION IS OUT" above the Rogue menu, once per version (`adapters/re5/src/update_notice.inc`) |
+
+## For players and testers
+
+1. They download RogueLauncher.exe (from the server's home page, or from the mod's Nexus page once it is there as an extra file) and open it. Windows SmartScreen may warn, because the exe is not signed: **More info > Run anyway**.
+2. It finds the game itself: Steam's folders, its library list and RE5's own manifest, and on the Deck the same through Wine. If it does not, **FIND THE GAME** asks for the folder.
+3. **PLAY** starts RE5 through Steam. Otherwise the big button reads **UPDATE TO 0.3.9e**, **GO BACK TO**, **APPLY** (a switch changed), **TAKE OVER** (a copy installed by hand) or **REPAIR**.
+4. Three switches sit under it, and each applies without another download:
+   - **PROGRESS**: MY OWN, or EVERYTHING UNLOCKED (its own progress file; the normal one is never touched).
+   - **LOADS AS**: DINPUT8.DLL, or a plugin of another mod's dinput8.dll.
+   - **FAN-MADE MAPS**: on or off, for the versions that carry them.
+5. **VERSIONS** holds the newest five of each list. Going back costs no more than going forward: only the files that differ come down.
+6. **MODS** installs or removes the six weapon packs whose makers said yes.
+7. **TOOLS** has six tiles:
+   - **CHECK FILES** checks every file and puts any broken one right.
+   - **PUT BACK** restores the folder as it was before one of the last three installs.
+   - **PROGRESS COPIES** has the last ten copies of the progress; one is made before every install.
+   - **SEND LOGS** sends the logs and gives the same code as the game's button.
+   - **GAME FOLDER** shows or changes the game's folder.
+   - **MODS FOLDER** opens the mods folder.
+8. **SIGN IN WITH DISCORD** (top right) opens the browser. A member with the Beta Tester role then sees **TESTER BUILDS** in VERSIONS. Signing in sends only the Discord id and name; the launcher keeps a token of its own, protected by Windows.
+
+The launcher updates itself when it starts (RogueLauncher.exe on the server is newer). The game also tells the player: when a newer version is out (a test build counts the tester list too), a card says so above the Rogue menu, once per version.
+
+## Send a version (you)
+
+After a package is made (the re5-release skill), open the desk's **Package view > Rogue Launcher**, pick the package and press **Send to the testers…** (a `-TesterBuild` package) or **Send to everyone…** (a plain one), then **Send it**.
+
+- **Testers.** Their launchers offer the build within 10 minutes, and #beta-builds gets its changelog from the bot.
+- **Everyone.** Every launcher offers it. The tester build of the same name leaves the tester list, and a released version cannot go back to the testers. The Nexus page stays by hand.
+- Each list keeps its newest five. Files no listed version needs are deleted from the server.
+
+The same from a terminal, from the repo root:
+
+```
+python tools/launcher/publish.py version 0.3.9e --channel tester      (or --channel public)
+python tools/launcher/publish.py drop 0.3.9e --channel tester         takes it off a list
+python tools/launcher/publish.py launcher                             the exe (after RL_VERSION in tools/launcher/app/version.h goes up)
+python tools/launcher/publish.py mods                                 the weapon packs, from the game's mods folder
+python tools/launcher/publish.py status                               what the server lists
+```
+
+`--dry-run` shows what would go up and sends nothing. `--no-announce` sends a tester build without the #beta-builds post.
+
+**How a version goes up.** The publisher reads the version's six zips from `dist/` and stores each file once, by its SHA-256. When the version carries the fan-made maps, it also makes the "maps on" twins of each zip itself (economy.json's switch, the maps' pictures and notes, SHA256SUMS.txt). Every combination of the three switches is then exactly one package's files, byte for byte. Tester builds' files download only for a signed-in tester.
+
+**Signed.** The publisher signs what it sends with a key that stays on this PC (`G:/Projects/re5modbot/rm_launcher_sign_key.pem`, never in the repo): each version's file list, the launcher's exe and each weapon pack. Every launcher carries the key's public half and refuses anything the key did not sign. The server's name (`152-70-9-24.sslip.io`) is lent by sslip.io, so whoever controls that name could at worst hide versions; it could never install files of its own. Without the key nothing can be sent, and a new key would leave every launcher already out there unable to update itself, so **keep a copy of the key with the other backed-up keys** (desktop-ejb6m8p).
+
+## The server
+
+`bash server/launcher/deploy.sh` (from the repo, Git Bash) sets the VM up and is safe to run again. It does these steps:
+
+- installs Caddy;
+- adds the `rm-launcher` service (user rmbot, the bot's token from `/etc/rm-bot.env`, the rest in `/etc/rm-launcher.env`);
+- creates `/srv/rm-launcher`: `channels.json`, `versions/` and `blobs/` from the publisher, and `state/` with the sign-ins and check-ins;
+- keeps ports 80 and 443 open in the VM's own firewall;
+- sends `server.mjs` and `lib.mjs` and restarts the service.
+
+The desk's key (`G:/Projects/re5modbot/rm_launcher_desk_key.txt`, never in the repo) lets the desk read who has which version; only its hash is on the VM.
+
+Logs: `ssh -i G:/Projects/re5modbot/oracle_ssh_key ubuntu@152.70.9.24 'sudo journalctl -u rm-launcher -n 50'` (Caddy's: `-u caddy`).
+
+### Steps only you can do
+
+1. **Open ports 80 and 443 in Oracle Cloud.** Go to the instance "SFL Bot" (Frankfurt) > its subnet > Security List > Add Ingress Rules. Add source `0.0.0.0/0`, TCP, destination port `80`, and the same for `443`. Until then the server runs but nothing outside the VM reaches it. Caddy fetches its HTTPS certificate by itself a minute after the ports open.
+2. **Discord's redirect.** Open the Developer Portal > Wesker's Subordinate > OAuth2 > Redirects > Add `https://152-70-9-24.sslip.io/login/done` and save. A bot cannot set this itself.
+3. **Nexus.** Upload RogueLauncher.exe to the mod's page as an extra file, if you want players to find it there.
+4. **Back up the signing key.** Copy `G:/Projects/re5modbot/rm_launcher_sign_key.pem` to wherever the other keys are backed up. It cannot be made again: a lost key means a new launcher download for everyone.
+
+## Tests
+
+- `rm_tests "[launcher]"`: versions, manifests, switches, the plan, Steam's files, the game's card, the signatures (checked against ones Python's `cryptography` made).
+- `node --test server/launcher/test/*.test.mjs`: the server, with a fake Discord.
+- `python tools/launcher/test_publish.py`: the publisher, on made-up zips, with a key of its own.
+- `python tools/launcher/test_e2e.py`: the real 0.3.9b and 0.3.9d zips published to a local server, then the exe's `--cli` installing each switch combination into a made-up game folder, which is compared with each package byte for byte. Then a list, a pack and the launcher are changed after signing and refused. It signs with the real key, so it runs only on this PC.
