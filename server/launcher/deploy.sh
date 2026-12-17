@@ -57,7 +57,9 @@ printf '%s\n' "RL_CLIENT_ID=1573995538787860511" "RL_GUILD=1573994989816381571" 
     curl -1sLf https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt | sudo tee /etc/apt/sources.list.d/caddy-stable.list >/dev/null
     sudo apt-get update -qq >/dev/null && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq caddy >/dev/null
   fi
-  printf '%s {\n\ttls {\n\t\tissuer acme {\n\t\t\tprofile shortlived\n\t\t}\n\t}\n\treverse_proxy 127.0.0.1:8790\n}\n%s {\n\treverse_proxy 127.0.0.1:8790\n}\n' '$IP' '$NAME' \
+  # default_sni: a browser (or Windows) connecting to the bare IP sends no name, and Oracle hands the VM its private
+  # address, so Caddy would have no certificate to pick: the IP's is the default.
+  printf '{\n\tdefault_sni %s\n}\n%s {\n\ttls {\n\t\tissuer acme {\n\t\t\tprofile shortlived\n\t\t}\n\t}\n\treverse_proxy 127.0.0.1:8790\n}\n%s {\n\treverse_proxy 127.0.0.1:8790\n}\n' '$IP' '$IP' '$NAME' \
     | sudo tee /etc/caddy/Caddyfile.new >/dev/null
   if ! sudo cmp -s /etc/caddy/Caddyfile.new /etc/caddy/Caddyfile; then
     sudo mv /etc/caddy/Caddyfile.new /etc/caddy/Caddyfile && sudo systemctl reload-or-restart caddy && echo '› Caddy set to $IP and $NAME'
