@@ -251,6 +251,10 @@ TEST_CASE("launcher: the game's card names only a newer version of its own list"
     CHECK(NewerThan(R"({"public":7})", "0.3.9d", false).empty());
     CHECK(NewerThan("<html>502 Bad Gateway</html>", "0.3.9d", false).empty());
     CHECK(NewerThan("", "0.3.9d", false).empty());
+    // The card shows the version: only a plain one, never a server's own text after a '-'.
+    CHECK(NewerThan(R"({"public":"0.4.0-get it at example.com"})", "0.3.9d", false).empty());
+    CHECK(NewerThan(R"({"public":"0.4.0-Tester"})", "0.3.9d", false).empty());
+    CHECK(NewerThan(R"({"public":"V0.4.0"})", "0.3.9d", false).empty());
 }
 
 TEST_CASE("launcher: signatures are Ed25519, the same as the publisher's", "[launcher]") {

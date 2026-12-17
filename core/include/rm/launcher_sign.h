@@ -2,8 +2,8 @@
 
 // Rogue Launcher's signatures (roadmap a-mod-launcher): what the launcher installs is signed by tools/launcher/publish.py with
 // a key that stays on the desk's PC (G:/Projects/re5modbot/rm_launcher_sign_key.pem), and checked here with its public half.
-// A server reached by a name someone else controls (152-70-9-24.sslip.io's DNS) can then at worst hide versions; a file it
-// made itself is never installed. Ed25519 (TweetNaCl, third_party/tweetnacl). Its own library (rm_launcher_sign): only
+// A server reached by a name someone else controls (152-70-9-24.sslip.io's DNS) can then hide versions or offer an older
+// one of ours (the lists are not signed); a file it made itself is never installed. Ed25519 (TweetNaCl, third_party/tweetnacl). Its own library (rm_launcher_sign): only
 // RogueLauncher.exe and the tests link it, not the game's DLL.
 
 #include <cstdint>

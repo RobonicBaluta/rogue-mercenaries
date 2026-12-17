@@ -20,7 +20,7 @@ group: Desk & release
 
 ## For players and testers
 
-1. They download RogueLauncher.exe (from the server's home page, or from the mod's Nexus page once it is there as an extra file) and open it. Windows SmartScreen may warn, because the exe is not signed: **More info > Run anyway**.
+1. They download RogueLauncher.exe from the mod's Nexus page (an extra file there) and open it. The server's home page has it too, but that name belongs to sslip.io: Nexus is the download to point people at, because only a launcher already installed checks the signatures. Windows SmartScreen may warn, because the exe is not signed: **More info > Run anyway**.
 2. It finds the game itself: Steam's folders, its library list and RE5's own manifest, and on the Deck the same through Wine. If it does not, **FIND THE GAME** asks for the folder.
 3. **PLAY** starts RE5 through Steam. Otherwise the big button reads **UPDATE TO 0.3.9e**, **GO BACK TO**, **APPLY** (a switch changed), **TAKE OVER** (a copy installed by hand) or **REPAIR**.
 4. Three switches sit under it, and each applies without another download:
@@ -62,7 +62,7 @@ python tools/launcher/publish.py status                               what the s
 
 **How a version goes up.** The publisher reads the version's six zips from `dist/` and stores each file once, by its SHA-256. When the version carries the fan-made maps, it also makes the "maps on" twins of each zip itself (economy.json's switch, the maps' pictures and notes, SHA256SUMS.txt). Every combination of the three switches is then exactly one package's files, byte for byte. Tester builds' files download only for a signed-in tester.
 
-**Signed.** The publisher signs what it sends with a key that stays on this PC (`G:/Projects/re5modbot/rm_launcher_sign_key.pem`, never in the repo): each version's file list, the launcher's exe and each weapon pack. Every launcher carries the key's public half and refuses anything the key did not sign. The server's name (`152-70-9-24.sslip.io`) is lent by sslip.io, so whoever controls that name could at worst hide versions; it could never install files of its own. Without the key nothing can be sent, and a new key would leave every launcher already out there unable to update itself, so **keep a copy of the key with the other backed-up keys** (desktop-ejb6m8p).
+**Signed.** The publisher signs what it sends with a key that stays on this PC (`G:/Projects/re5modbot/rm_launcher_sign_key.pem`, never in the repo): each version's file list, the launcher's exe and each weapon pack. Every launcher carries the key's public half and refuses anything the key did not sign. The server's name (`152-70-9-24.sslip.io`) is lent by sslip.io, so whoever controls that name could hide versions or offer an older one of ours (the lists themselves are not signed), but never install a file of its own, and a DLL it calls ours must be named by that version's signed list before the launcher replaces it. Without the key nothing can be sent, and a new key would leave every launcher already out there unable to update itself, so **keep a copy of the key with the other backed-up keys** (desktop-ejb6m8p).
 
 ## The server
 
@@ -82,7 +82,7 @@ Logs: `ssh -i G:/Projects/re5modbot/oracle_ssh_key ubuntu@152.70.9.24 'sudo jour
 
 1. **Open ports 80 and 443 in Oracle Cloud.** Go to the instance "SFL Bot" (Frankfurt) > its subnet > Security List > Add Ingress Rules. Add source `0.0.0.0/0`, TCP, destination port `80`, and the same for `443`. Until then the server runs but nothing outside the VM reaches it. Caddy fetches its HTTPS certificate by itself a minute after the ports open.
 2. **Discord's redirect.** Open the Developer Portal > Wesker's Subordinate > OAuth2 > Redirects > Add `https://152-70-9-24.sslip.io/login/done` and save. A bot cannot set this itself.
-3. **Nexus.** Upload RogueLauncher.exe to the mod's page as an extra file, if you want players to find it there.
+3. **Nexus.** Upload RogueLauncher.exe (`dist\RogueLauncher.exe`) to the mod's page as an extra file: that is the first download to point players and testers at (the #beta-builds posts do).
 4. **Back up the signing key.** Copy `G:/Projects/re5modbot/rm_launcher_sign_key.pem` to wherever the other keys are backed up. It cannot be made again: a lost key means a new launcher download for everyone.
 
 ## Tests

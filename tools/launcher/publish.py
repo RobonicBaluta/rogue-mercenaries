@@ -519,7 +519,9 @@ def announce(version, notes, say):
             'title': f'🧪 {version} is in Rogue Launcher',
             'description': f'Open Rogue Launcher and press UPDATE (signed in with Discord).\n\n**New in {version}**\n{desc}',
             'color': 0xF08A24,
-            'footer': {'text': f'No launcher yet? {PUBLIC_URL}/download/RogueLauncher.exe'},
+            # The first download from the mod's Nexus page: the server's name is sslip.io's, and only an installed
+            # launcher checks signatures.
+            'footer': {'text': 'No launcher yet? RogueLauncher.exe is in the files of nexusmods.com/residentevil5goldedition/mods/1274'},
         }],
         'allowed_mentions': {'parse': []},
     }
@@ -612,7 +614,7 @@ def cmd_launcher(a, remote, say):
     h, z = blobs.add(data)
     ch = read_channels(remote)
     ch['launcher'] = {'version': version, 'h': h, 's': len(data), **({'z': z} if z else {})}
-    ch['launcher']['sig'] = sign(launcher_signed(ch['launcher']))
+    ch['launcher']['sig'] = '' if a.dry_run else sign(launcher_signed(ch['launcher']))
     say(f'Rogue Launcher {version}: {len(data) / 1e6:.1f} MB')
     send(remote, ch, {}, blobs, say, a.dry_run)
 
@@ -659,7 +661,7 @@ def cmd_mods(a, remote, say):
                 raise PublishError(f'{p["name"]}: {name} ({size} bytes) is not in {src}')
             files.append(entry(name, open(full, 'rb').read(), blobs))
         p['files'] = files
-        p['sig'] = sign(pack_signed(p))
+        p['sig'] = '' if a.dry_run else sign(pack_signed(p))
         out.append(p)
         say(f'{p["title"]} by {p["author"]}: {len(files)} file(s)')
     ch = read_channels(remote)

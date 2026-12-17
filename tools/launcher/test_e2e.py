@@ -235,6 +235,16 @@ def main():
             check(code != 0 and 'not signed by Rogue Mercenaries' in out, 'a version\'s list with no signature is refused')
             code, out = cli('launcher')
             check(code == 3 and 'not signed' in out, f'a launcher whose size changed after signing is not taken: {out.strip()}')
+
+            # The lists name another mod's dinput8.dll as 0.3.9b's: only that version's signed list would make it ours.
+            open(os.path.join(game, 'dinput8.dll'), 'wb').write(b'MZ another mod')
+            m = json.loads(text)
+            m['dll'] = hashlib.sha256(b'MZ another mod').hexdigest()
+            open(man, 'w').write(json.dumps(m))
+            json.dump(ch, open(os.path.join(server, 'channels.json'), 'w'))
+            time.sleep(2.5)
+            code, out = cli('status')
+            check("another mod's dinput8.dll" in out, f'the server calling another mod\'s dinput8.dll ours is not believed: {out.splitlines()[2] if len(out.splitlines()) > 2 else out}')
         finally:
             node.kill()
     print(f'\n{len(FAILS)} failed' if FAILS else '\nall passed')

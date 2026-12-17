@@ -331,6 +331,8 @@ std::string NewerThan(std::string_view latestJson, std::string_view installed, b
         const auto it = j.find(list);
         if (it == j.end() || !it->is_string()) continue;
         const std::string v = it->get<std::string>();
+        // A plain version only ("0.3.9e"): the card shows it, and a '-' would let the server put any text there.
+        if (v.size() > 24 || v.find_first_not_of("0123456789.abcdefghijklmnopqrstuvwxyz") != std::string::npos) continue;
         if (!ParseVersion(v) || !IsNewer(v, installed)) continue;
         if (best.empty() || IsNewer(v, best)) best = v;
     }

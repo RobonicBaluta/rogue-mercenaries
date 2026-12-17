@@ -371,14 +371,30 @@ std::optional<std::string> Engine::LocalHash(const std::string& rel) {
     return h;
 }
 
+bool Engine::OurDll(const Catalogue* cat, const std::string& hash) {
+    // The lists' `dll` is the server's word: a server someone else controls could name another mod's dinput8.dll, which
+    // would then be replaced or taken away without the question. That version's signed manifest must name it too.
+    const VersionInfo* v = cat ? cat->ByDll(hash) : nullptr;
+    if (!v) return false;
+    if (const auto it = confirmedDlls.find(hash); it != confirmedDlls.end()) return it->second;
+    std::string error;
+    const auto m = FetchManifest(v->version, error);
+    if (!m) return false;  // offline or refused: asked again next time
+    bool named = false;
+    for (const auto& f : m->files)
+        if ((f.path == "dinput8.dll" || f.path == "plugins/RogueMercenaries.dll") && f.sha256 == hash) named = true;
+    confirmedDlls[hash] = named;
+    return named;
+}
+
 Installed Engine::ReadInstalled(const Catalogue* cat) {
     Installed in;
     if (!IsGameDir(settings.game)) return in;
     const auto dll = LocalHash("plugins/RogueMercenaries.dll");
     const auto dinput = LocalHash("dinput8.dll");
     // Ours: the plugins copy every package has, or (an install from before it) a dinput8.dll that is one of our versions'.
-    // Another mod's dinput8.dll is never taken for ours.
-    const bool dinputKnown = dinput && cat && cat->ByDll(*dinput);
+    // Another mod's dinput8.dll is never taken for ours (nor on the server's word alone: OurDll).
+    const bool dinputKnown = dinput && OurDll(cat, *dinput);
     in.any = dll.has_value() || dinputKnown;
     in.dllHash = dll ? *dll : dinputKnown ? *dinput : std::string();
     std::string text;
@@ -421,7 +437,7 @@ Installed Engine::ReadInstalled(const Catalogue* cat) {
     }
     // Another mod's dinput8.dll: not the one we wrote, nor any of our versions'.
     if (dinput) {
-        bool ours = cat && cat->ByDll(*dinput);
+        bool ours = dinputKnown;
         for (const auto& f : in.files)
             if (f.path == "dinput8.dll" && f.sha256 == *dinput) ours = true;
         if (!in.dllHash.empty() && *dinput == in.dllHash) ours = true;
@@ -431,6 +447,8 @@ Installed Engine::ReadInstalled(const Catalogue* cat) {
 }
 
 // ---- the server --------------------------------------------------------------------------------------------------------
+
+static void ReadCatalogue(const json& j, Catalogue& c);  // the lists, the launcher, the packs and the news
 
 Catalogue Engine::FetchCatalogue() {
     Catalogue c;
@@ -444,6 +462,26 @@ Catalogue Engine::FetchCatalogue() {
         c.error = "the server's answer is not readable";
         return c;
     }
+    try {
+        ReadCatalogue(j, c);
+    } catch (const std::exception&) {  // a field of the wrong kind (nlohmann's value() throws)
+        Catalogue none;
+        none.error = "the server's answer is not readable";
+        return none;
+    }
+    if (j.contains("you") && j["you"].is_object()) {
+        c.signedIn = true;
+        c.you = j["you"].value("name", std::string());
+        c.isTester = j["you"].value("tester", false);
+    } else if (!token.empty()) {
+        // The server no longer knows the token (signed out elsewhere, or a year unused): forget it here too.
+        ForgetAccount();
+    }
+    c.loaded = true;
+    return c;
+}
+
+static void ReadCatalogue(const json& j, Catalogue& c) {
     auto versions = [](const json& list, std::vector<VersionInfo>& out) {
         if (!list.is_array()) return;
         for (const auto& v : list) {
@@ -504,16 +542,6 @@ Catalogue Engine::FetchCatalogue() {
     if (j.contains("news") && j["news"].is_array())
         for (const auto& n : j["news"])
             if (n.is_object()) c.news.push_back({n.value("text", std::string()), Local(n.value("at", std::string())), n.value("url", std::string())});
-    if (j.contains("you") && j["you"].is_object()) {
-        c.signedIn = true;
-        c.you = j["you"].value("name", std::string());
-        c.isTester = j["you"].value("tester", false);
-    } else if (!token.empty()) {
-        // The server no longer knows the token (signed out elsewhere, or a year unused): forget it here too.
-        ForgetAccount();
-    }
-    c.loaded = true;
-    return c;
 }
 
 std::optional<L::Manifest> Engine::FetchManifest(const std::string& version, std::string& error) {

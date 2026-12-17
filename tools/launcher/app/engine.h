@@ -193,6 +193,7 @@ private:
     std::set<std::string> Cached() const;
     void PruneCache(const std::set<std::string>& keep) const;
     std::optional<std::string> LocalHash(const std::string& rel);
+    bool OurDll(const Catalogue* cat, const std::string& hash);  // one of our versions' DLLs, by its signed manifest
     Result PutBackOne(const std::filesystem::path& dir, const Progress& p);  // one backup's files, the game not checked
     Result WriteRecord(const std::string& version, const std::string& channel, const rm::launcher::Switches& sw,
                        const std::vector<rm::launcher::FileEntry>& files, const Installed& inst);
@@ -201,6 +202,7 @@ private:
         std::string hash;
     };
     std::map<std::wstring, HashEntry> hashes_;
+    std::map<std::string, bool> confirmedDlls;  // OurDll's answers, once per hash
 };
 
 std::string Megabytes(std::uint64_t bytes);
