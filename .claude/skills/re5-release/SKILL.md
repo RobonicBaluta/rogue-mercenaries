@@ -1,6 +1,6 @@
 ---
 name: re5-release
-description: Package a Rogue Mercenaries version (closed beta letter or public release) with its changelog, install the unlocked package on the user's PC, put the normal package on their Steam Deck and update the Nexus kit page. Use when the user says "make a package", "make it 0.3.0x", "release", or asks for changelogs.
+description: Package a Rogue Mercenaries version (closed beta letter or public release) with its changelog, send it to Rogue Launcher's list and update the Nexus kit page (no package installs on the test PCs since 2026-12-17). Use when the user says "make a package", "make it 0.3.0x", "release", or asks for changelogs.
 ---
 
 # Package a version
@@ -77,7 +77,13 @@ release, also remind the user that RogueLauncher.exe can sit on the Nexus page a
 `tools/launcher/app` changed since the last time, raise `RL_VERSION`, build the `RogueLauncher` target and run
 `publish.py launcher`.
 
-## Install on the PC (unlocked package)
+## Install on the PC (unlocked package): not any more
+
+**Since 2026-12-17 a package is not installed on the test PCs** (the user: "complete packages should not be added to the
+test PC's, I will use the launcher, but to check stuff and finished cards are still required to be added"). The user
+puts a version on with Rogue Launcher; the release's part ends at the launcher's list (above). Test DLLs for fixes to
+check and finished cards are still installed (`re5-pc-test-install`). The steps below are for when the user asks for a
+package on a device by name.
 
 Game closed. Back up `dinput8.dll` and the whole `RogueMercenaries` folder to
 `build\backups\pc-before-<v>-unlocked-<time>\`, keep the installed `RogueMercenaries\adapter.json` text, expand the
@@ -92,6 +98,8 @@ Deck goes over Tailscale SSH. The user can also press Install on <device>… in 
 view). See `desk/guides/pc-agent.md`.
 
 ## Steam Deck (normal package)
+
+Not by default either (the same 2026-12-17 rule): only when the user asks for the package on the Deck.
 
 `python tools/bugdesk/pcs.py install robodeck RogueMercenaries-<v>.zip` (backup in `~/rm-backups/before-<v>-<time>/`,
 the Deck's adapter.json and mods kept, every file checked). Run it in the background: if Tailscale wants the user's OK
