@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-17T13:16:38+01:00",
+ "updated": "2026-12-17T13:44:28+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -14480,9 +14480,9 @@
    "area": "fixes",
    "priority": "next",
    "rank": 75,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-17T09:43:37+01:00",
-   "updated": "2026-12-17T12:28:27+01:00",
+   "updated": "2026-12-17T13:44:28+01:00",
    "history": [
     {
      "at": "2026-12-17T09:43:37+01:00",
@@ -14531,9 +14531,22 @@
      "by": "claude",
      "stage": "building",
      "text": "Game side wired: posters on the boss arena's route screen (Y for the full map), Nightmare skulls on the run map, second boss with its own bar, clone tint and lighter hits, mutators (swift, burning, vampiric, escort, last stand, hunter), crews and Aheri's crew ammo, Wesker transformed from the start. Static check: two Popokarimu can stand; a Jill's own death freezes every boss and asks for a game over, so the Jill who falls first leaves in a burst. Now building and a second read."
+    },
+    {
+     "at": "2026-12-17T13:19:27+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Built and both trees green; the second read's seven findings fixed with tests; landing through the gate now"
+    },
+    {
+     "at": "2026-12-17T13:44:28+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "NIGHTMARES: every boss arena offers two different bosses of its length; one is the NIGHTMARE once that arena's boss was beaten (Jill + her clone, two Popokarimu, U-8 with Lickers, Aheri with an armed crew, Uroboros Wesker transformed; Uroboros and Mkono a mutator). Two posters at the boss arena, the second boss's own bar, Epic+ reward, x1.5 Naira, a key and a run-perk pick, eight achievements. Solo and split screen only. Test DLL 95A7DAE59E4FCAC0 with economy.json and achievements.json on both PCs.",
+     "commit": "2419de1d"
     }
    ],
-   "progress": "Game side wired: posters on the boss arena's route screen (Y for the full map), Nightmare skulls on the run map, second boss with its own bar, clone tint and lighter hits, mutators (swift, burning, vampiric, escort, last stand, hunter), crews and Aheri's crew ammo, Wesker transformed from the start. Static check: two Popokarimu can stand; a Jill's own death freezes every boss and asks for a game over, so the Jill who falls first leaves in a burst. Now building and a second read.",
+   "progress": "NIGHTMARES: every boss arena offers two different bosses of its length; one is the NIGHTMARE once that arena's boss was beaten (Jill + her clone, two Popokarimu, U-8 with Lickers, Aheri with an armed crew, Uroboros Wesker transformed; Uroboros and Mkono a mutator). Two posters at the boss arena, the second boss's own bar, Epic+ reward, x1.5 Naira, a key and a run-perk pick, eight achievements. Solo and split screen only. Test DLL 95A7DAE59E4FCAC0 with economy.json and achievements.json on both PCs.",
    "workshop": {
     "url": "https://claude.ai/artifact/6J56GRnUe4pR9QsgNJAEgo",
     "title": "Boss alternative"
@@ -14554,6 +14567,46 @@
     "Two posters on the screen, the run above them; the elite is called NIGHTMARE",
     "Do now: achievements for elites, the daily run gets both options, endless from arena 24 is elite only",
     "Later: online co-op, paying to redraw the boss, an elite Midnight Wesker, elites in Boss Rush"
+   ],
+   "checks": [
+    {
+     "text": "A 4-arena run: before arena 4, two big posters instead of the map, one of them NIGHTMARE (red, a skull); Y shows the full run map and back",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Nightmare Jill (arena 8): her violet clone JOINS THE FIGHT with its own bar under hers; the first to fall leaves in a burst, the other IS ENRAGED; the arena ends when both fell, never a game over",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Nightmare Popokarimu: two of them, the second's bar under the first; both must fall",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Nightmare U-8 (Lickers in the dome, 3 at a time) and Nightmare Aheri (armed Majini on the deck, ammo when they die)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Nightmare Uroboros Wesker at arena 12: transformed from the start, gets up once more, enraged every 30 s",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "A mutator boss (Uroboros or Mkono): its chips on the poster and in the boss bar's title, and it does what they say (Swift, Burning, Vampiric, Escort, Last Stand, Hunter)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Beat a Nightmare: an Epic-or-better reward, Naira x1.5, a key, then NIGHTMARE BEATEN - PICK A RUN PERK (no reroll), and its achievement",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "2419de1d"
    ]
   },
   {
