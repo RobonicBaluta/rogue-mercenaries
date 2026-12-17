@@ -658,6 +658,7 @@ std::vector<SpawnRequest> Director::Tick(double now, const std::vector<PlayerSpo
     // A boss's adds (AddWave): all of a wave at once, each at a map point, outside the cap.
     for (auto it = adds_queued_.begin(); it != adds_queued_.end();) {
         if (unavailable_.count(it->spec.enemy.unit_class)) {  // not loaded here: dropped
+            if (it->spec.second) second_ = SecondBoss::Gone;
             it = adds_queued_.erase(it);
             continue;
         }
@@ -696,6 +697,8 @@ std::vector<SpawnRequest> Director::Tick(double now, const std::vector<PlayerSpo
         r.break_in = !it->spec.banner.empty();
         r.break_in_name = it->spec.banner;
         r.called = it->spec.called;
+        r.second_boss = it->spec.second;
+        r.crew = it->spec.crew;
         adds_pending_[r.ticket] = std::move(*it);
         it = adds_queued_.erase(it);
         if (threat_.mod_classes.count(r.unit_class) != 0) r.mod_enemy = threat_.mod_enemy;  // ArenaThreat::mod_enemy
@@ -739,8 +742,36 @@ int Director::BossHp() const {
     return map_.boss ? static_cast<int>(std::lround(map_.boss->hp * std::max(0.1, threat_.boss_hp_mult))) : 0;
 }
 
+int Director::SecondBossHp() const {
+    return second_ == SecondBoss::None ? 0 : static_cast<int>(std::lround(second_hp_ * std::max(0.1, threat_.boss_hp_mult)));
+}
+
+void Director::DropSecondBoss() {
+    second_ = SecondBoss::None;
+    std::erase_if(adds_queued_, [](const QueuedAdd& a) { return a.spec.second; });
+}
+
+bool Director::WriteOffSecondBoss() {
+    if (second_ != SecondBoss::Coming || std::erase_if(adds_queued_, [](const QueuedAdd& a) { return a.spec.second; }) == 0) return false;
+    second_ = SecondBoss::Gone;
+    return true;
+}
+
+int Director::CrewOut() const {
+    int out = static_cast<int>(crew_alive_.size());
+    for (const QueuedAdd& a : adds_queued_) out += a.spec.crew ? 1 : 0;
+    for (const auto& [ticket, a] : adds_pending_) out += a.spec.crew ? 1 : 0;
+    return out;
+}
+
 void Director::AddWave(std::vector<AddSpec> adds, double at) {
-    for (AddSpec& a : adds) adds_queued_.push_back(QueuedAdd{std::move(a), at, 0});
+    for (AddSpec& a : adds) {
+        if (a.second) {
+            second_ = SecondBoss::Coming;
+            second_hp_ = a.hp;
+        }
+        adds_queued_.push_back(QueuedAdd{std::move(a), at, 0});
+    }
 }
 
 bool Director::BossWaits(double now, const std::optional<std::array<double, 3>>& player) const {
@@ -762,6 +793,11 @@ bool Director::BossWaits(double now, const std::optional<std::array<double, 3>>&
 void Director::Spawned(std::uint64_t ticket, const std::string& unit_id) {
     if (const auto add = adds_pending_.find(ticket); add != adds_pending_.end()) {
         if (add->second.spec.enemy.ground && !add->second.spec.enemy.special) ground_adds_.insert(unit_id);
+        if (add->second.spec.crew) crew_alive_.insert(unit_id);
+        if (add->second.spec.second) {
+            second_ = SecondBoss::Standing;
+            second_unit_ = unit_id;
+        }
         adds_pending_.erase(add);
         adds_alive_[unit_id] = ticket;
         return;
@@ -846,6 +882,8 @@ void Director::SpawnFailed(std::uint64_t ticket) {
         if (++again.tries < 3) {
             again.at = last_now_ + 1.0;
             adds_queued_.push_back(std::move(again));
+        } else if (again.spec.second) {
+            second_ = SecondBoss::Gone;
         }
         return;
     }
@@ -882,6 +920,11 @@ void Director::SpawnFailed(std::uint64_t ticket) {
 int Director::GiveUp() {
     const int off = std::max(0, budget_ - requested_);
     budget_ -= off;  // == requested_: nothing more is asked for
+    // A boss never made: its second, which waits for him, never comes either.
+    if (map_.boss && requested_ == 0 && second_ == SecondBoss::Coming) {
+        second_ = SecondBoss::Gone;
+        std::erase_if(adds_queued_, [](const QueuedAdd& a) { return a.spec.second; });
+    }
     given_up_ = true;
     return off;
 }
@@ -967,6 +1010,8 @@ bool Director::Died(const std::string& unit_id) {
         ticket_seat_.erase(add->second);
         adds_alive_.erase(add);
         ground_adds_.erase(unit_id);
+        crew_alive_.erase(unit_id);
+        if (IsSecondBoss(unit_id)) second_ = SecondBoss::Fallen;
         return true;
     }
     const auto it = alive_.find(unit_id);

@@ -153,6 +153,8 @@ json ResultToJson(const ArenaResult& r) {
             {"credits_accrued", r.credits_accrued},
             {"arena_name", r.arena_name},
             {"boss", r.boss},
+            {"nightmare", r.nightmare},
+            {"nightmare_credits", r.nightmare_credits},
             // Score climb's (a daily run's score adds them up) and a style stage's (its points, par and rank).
             {"score", r.score},
             {"plus", r.plus},
@@ -379,6 +381,8 @@ ArenaResult ResultFromJson(const json& j) {
     r.credits_accrued = Get(j, "credits_accrued", std::int64_t{0});
     r.arena_name = Get(j, "arena_name", std::string());
     r.boss = Get(j, "boss", false);
+    r.nightmare = Get(j, "nightmare", std::string());
+    r.nightmare_credits = std::max<std::int64_t>(0, Get(j, "nightmare_credits", std::int64_t{0}));
     r.score = Get(j, "score", std::int64_t{0});
     r.plus = Get(j, "plus", false);
     r.score_par = Get(j, "score_par", std::int64_t{0});
@@ -589,6 +593,7 @@ std::string SerializeRunResume(const RunState& run) {
         if (!run.stop_id.empty()) j["stop_id"] = run.stop_id;
         if (run.stop_pick) j["stop_pick"] = true;
         if (run.crate_picking != 0) j["crate_picking"] = run.crate_picking;  // the Signal Flare's crate pick on screen
+        if (run.nightmare_picking != 0) j["nightmare_picking"] = run.nightmare_picking;  // a Nightmare's run perks on screen
         if (run.style) {
             json boxes = json::array();
             for (const StyleBox& b : run.style_boxes) {
@@ -651,6 +656,7 @@ std::string SerializeRunResume(const RunState& run) {
             nodes.push_back({{"map_key", n.map_key}, {"route_id", n.route_id}, {"next", n.next}, {"guests", n.guests}, {"champion", n.champion},
                              {"break_in", n.break_in}, {"stop", n.stop}, {"plagas", n.plagas}, {"variants", n.variants},
                              {"mod_enemy", n.mod_enemy}, {"bingo", n.bingo}, {"look", n.look}});
+            if (!n.nightmare.empty()) nodes.back()["nightmare"] = n.nightmare;
             if (!n.bingo.empty()) {
                 nodes.back()["taken"] = {{"guests", n.taken.guests}, {"break_in", n.taken.break_in}, {"plagas", n.taken.plagas},
                                          {"variants", n.taken.variants}};
@@ -678,6 +684,8 @@ std::string SerializeRunResume(const RunState& run) {
     j["stop_flags"] = std::vector<std::string>(run.stop_flags.begin(), run.stop_flags.end());
     j["next_reward_choices"] = run.next_reward_choices;
     if (run.crate_owed != 0) j["crate_owed"] = run.crate_owed;  // the Signal Flare's crate, its pick still to come
+    if (run.nightmares) j["nightmares"] = true;                 // its bosses planned as a simple one and a Nightmare
+    if (run.nightmare_owed != 0) j["nightmare_owed"] = run.nightmare_owed;
     if (!run.loan.lender.empty() || run.loan.Any() || run.loan_collectors > 0) {  // its lines after it too (the collectors' arena)
         j["loan"] = LoanToJson(run.loan);
         j["loan_collectors"] = run.loan_collectors;
@@ -711,6 +719,7 @@ Status ParseRunResume(std::string_view text, RunState& out) {
             r.stop_id = Get(j, "stop_id", std::string());
             r.stop_pick = Get(j, "stop_pick", false);
             r.crate_picking = std::clamp(Get(j, "crate_picking", 0), 0, 15);
+            r.nightmare_picking = std::clamp(Get(j, "nightmare_picking", 0), 0, 15);
             for (const json& b : Get(j, "style_boxes", json::array())) {
                 StyleBox box;
                 box.tier = Get(b, "tier", 0);
@@ -782,6 +791,7 @@ Status ParseRunResume(std::string_view text, RunState& out) {
                     node.taken.variants = Get(taken, "variants", std::vector<std::string>{});
                 }
                 node.look = Get(n, "look", std::string());
+                node.nightmare = Get(n, "nightmare", std::vector<std::string>{});
                 nodes.push_back(std::move(node));
             }
             r.run_map.layers.push_back(std::move(nodes));
@@ -804,6 +814,8 @@ Status ParseRunResume(std::string_view text, RunState& out) {
         for (const std::string& f : Get(j, "stop_flags", std::vector<std::string>{})) r.stop_flags.insert(f);
         r.next_reward_choices = Get(j, "next_reward_choices", 0);
         r.crate_owed = std::clamp(Get(j, "crate_owed", 0), 0, 15);
+        r.nightmares = Get(j, "nightmares", false);
+        r.nightmare_owed = std::clamp(Get(j, "nightmare_owed", 0), 0, 15);
         r.loan = LoanFromJson(Get(j, "loan", json::object()));
         r.loan_collectors = std::max(0, Get(j, "loan_collectors", 0));
         out = std::move(r);

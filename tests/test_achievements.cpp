@@ -135,7 +135,7 @@ TEST_CASE("achievements.json loads: every tab's achievements, five mastery ones 
     }
     // The workshop's 58: 16 CAREER, 15 FEATS (and Hourglass Hunter, 2026-12-15), 10 LADDER, 11 SECRETS (6 EVENTS missions below); CHARACTERS five each.
     CHECK(career == 16);
-    CHECK(feats == 16);
+    CHECK(feats == 24);  // with the seven Nightmare bosses and all of them (the Boss Alternative workshop, 2026-12-17)
     CHECK(ladder == 10);
     CHECK(secrets == 11);
     CHECK(mastery == static_cast<int>(chars.size()) * 5);

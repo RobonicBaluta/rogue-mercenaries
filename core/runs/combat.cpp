@@ -141,7 +141,7 @@ OutgoingResult RunController::ComputeOutgoingMultiplier(const HitContext& hit) {
     // A boss scaled past the game's health limit (EconomyConfig::Ladder::boss_hp_cap): it has the limit, and the player's damage
     // to it is divided by how far past it was, so the whole of its health counts.
     if (hit.target_is_boss && eco.ladder.boss_hp_cap > 0 && director_) {
-        if (const int scaled = director_->BossHp(); scaled > eco.ladder.boss_hp_cap) {
+        if (const int scaled = hit.target_is_second_boss ? director_->SecondBossHp() : director_->BossHp(); scaled > eco.ladder.boss_hp_cap) {
             b.route_mult *= static_cast<double>(eco.ladder.boss_hp_cap) / static_cast<double>(scaled);
         }
     }

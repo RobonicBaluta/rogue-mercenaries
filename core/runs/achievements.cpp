@@ -14,9 +14,10 @@ using json = nlohmann::json;
 
 namespace {
 
-constexpr std::array<const char*, 17> kGlobalCounters = {
+constexpr std::array<const char*, 18> kGlobalCounters = {
     "kills", "runs", "arenas", "clean_arenas", "s_ratings", "headshot_kills", "melee_kills", "explosive_kills",
-    "bosses", "credits", "dailies", "style_runs", "online_arenas", "ascension", "characters", "stops", "bonus_maps"};
+    "bosses", "credits", "dailies", "style_runs", "online_arenas", "ascension", "characters", "stops", "bonus_maps",
+    "nightmare_bosses"};
 constexpr std::array<const char*, 5> kCharacterCounters = {"runs_as", "kills_as", "splus_as", "bosses_as", "marathons_as"};
 constexpr std::array<const char*, 23> kFeats = {
     "flawless_short", "chain_30", "grenade_5", "melee_arena", "handgun_short", "no_heal_long", "no_shop", "all_splus",
@@ -555,6 +556,8 @@ bool KnownFeat(std::string_view feat) {
         const auto last = feat.rfind(':');
         return last > 8 && last + 1 < feat.size() && feat.substr(8, 5) == "boss:";
     }
+    // "nightmare_boss:<class>": a Nightmare boss beaten (rm/nightmare.h)
+    if (feat.substr(0, 15) == "nightmare_boss:") return feat.size() > 15;
     return In(kFeats, feat);
 }
 
@@ -569,6 +572,9 @@ std::int64_t CounterValue(const Profile& profile, std::string_view counter, cons
     else if (counter == "credits") v = s.credits_earned;
     else if (counter == "style_runs") v = profile.style_runs;
     else if (counter == "characters") v = live.characters_open;
+    else if (counter == "nightmare_bosses") {
+        for (const std::string& key : s.bosses_beaten) v += key.rfind("nightmare:", 0) == 0 ? 1 : 0;
+    }
     else if (counter == "ascension") {
         for (const auto& [id, level] : profile.ascension.won) v = std::max<std::int64_t>(v, level);
     } else if (colon != std::string_view::npos && counter.substr(0, colon) == "runs_as") {
@@ -726,6 +732,7 @@ std::string NearText(const Near& goal) {
     else if (c == "characters") word = one ? "CHARACTER" : "CHARACTERS";
     else if (c == "stops") word = one ? "STOP" : "STOPS";
     else if (c == "bonus_maps") word = one ? "MAP" : "MAPS";
+    else if (c == "nightmare_bosses") word = one ? "NIGHTMARE" : "NIGHTMARES";
     else if (c == "marathons_as") word = one ? "MARATHON" : "MARATHONS";
     else word = "MORE";
     return Commas(goal.left) + " " + word + " TO GO";
@@ -744,6 +751,7 @@ StringSet ArenaFeats(const ArenaFacts& f) {
     if (f.online && f.kills == 0 && f.partner_kills > 0) s.insert("partner_all_kills");
     if (f.local_hour == 3) s.insert("night_shift");
     if (f.boss && !f.boss_key.empty() && !f.character.empty()) s.insert("boss_as:" + f.boss_key + ":" + f.character);
+    if (f.boss && !f.nightmare_class.empty()) s.insert("nightmare_boss:" + f.nightmare_class);
     return s;
 }
 

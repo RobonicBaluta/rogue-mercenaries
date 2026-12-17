@@ -25,6 +25,7 @@ struct Layout {
     Rect details;   // the chosen arena's picture and words
     float nodeW = 0.0f, nodeH = 0.0f, pictureH = 0.0f;
     std::vector<NodeBox> nodes;
+    std::vector<Rect> posters;  // a boss arena's posters in `details` (RunMap::ShowsPosters), by RunMap::posters
 };
 
 // The panel's area for the map: the list and help columns together, between the header and the footer. `mapBottom` (split
@@ -38,9 +39,23 @@ inline Layout Make(const intermissionlayout::Layout& panel, const nativemenu::Ru
     l.labels = {left, l.legend.bottom + gap, right, l.legend.bottom + gap + labelsH};
     const float mapTop = l.labels.bottom + gap * 0.5f;
     const bool whole = mapBottom > mapTop;
-    const float mapH = whole ? mapBottom - mapTop : std::max(0.0f, (bottom - mapTop) * (compact ? 0.62f : 0.6f));
+    // A boss arena's posters take the most of it, the run above them (the Boss Alternative workshop's look "posters").
+    const bool posters = !whole && map.ShowsPosters();
+    const float mapShare = posters ? (compact ? 0.4f : 0.36f) : compact ? 0.62f : 0.6f;
+    const float mapH = whole ? mapBottom - mapTop : std::max(0.0f, (bottom - mapTop) * mapShare);
     l.map = {left, mapTop, right, mapTop + mapH};
     l.details = whole ? Rect{left, l.map.bottom, right, l.map.bottom} : Rect{left, l.map.bottom + gap * 1.5f, right, bottom};
+    if (posters) {
+        // Side by side, as wide as half the panel each (one alone in the middle).
+        const float pad = compact ? 6.0f : 12.0f, gapX = compact ? 10.0f : 20.0f;
+        const std::size_t n = std::min<std::size_t>(map.posters.size(), 2);
+        const float w = (l.details.Width() - gapX) * 0.5f;
+        float x = n == 1 ? (l.details.left + l.details.right - w) * 0.5f : l.details.left;
+        for (std::size_t i = 0; i < n; ++i) {
+            l.posters.push_back({x, l.details.top + pad, x + w, l.details.bottom});
+            x += w + gapX;
+        }
+    }
     const int layers = static_cast<int>(map.layers.size());
     if (layers <= 0) return l;
     // Nodes as wide as the columns allow (at most 110 on the full canvas, 150 on split screen's whole map), a third of a
@@ -92,6 +107,9 @@ inline SplitRoute MakeSplitRoute(int textSize, const nativemenu::RunMap& map) {
 
 // The screen's item under (x, y): a choice node's; -1 elsewhere.
 inline int ItemAt(const Layout& l, const nativemenu::RunMap& map, float x, float y) {
+    for (std::size_t i = 0; i < l.posters.size() && i < map.posters.size(); ++i) {
+        if (l.posters[i].Contains(x, y)) return map.posters[i].item;
+    }
     for (const NodeBox& box : l.nodes) {
         if (!box.rect.Contains(x, y)) continue;
         const auto& node = map.layers[static_cast<std::size_t>(box.layer)][static_cast<std::size_t>(box.index)];

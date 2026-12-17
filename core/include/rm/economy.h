@@ -574,6 +574,74 @@ struct EconomyConfig {
         int max_players = 2;
     } coop;
 
+    /// Nightmare bosses (economy.json "nightmare"; the Boss Alternative workshop, answered 2026-12-17: "you only get 2 options
+    /// 1 is simple boss and you get any of the stage options or the elite variant"). Each boss arena of an offline run offers two
+    /// different bosses of its length drawn alike (doors "two", draw "dice"): one as it is, the other a Nightmare, harder by
+    /// its own difficulty (`own`) or by a mutator drawn for it. The Nightmare shows once that arena's simple boss was beaten
+    /// (open "ladder") and is the length's ":hard" win: it opens the next length and the finale. Pay: pay "perk".
+    struct Nightmare {
+        bool enabled = false;
+        std::string name = "Nightmare";  // before the boss's name ("Nightmare Jill")
+        struct Mutator {
+            std::string id;    // one of kNightmareMutators (rm/nightmare.h)
+            std::string name;  // on its chip ("Swift")
+            std::string text;  // what it does, one sentence
+            StringSet never;   // boss classes it is never drawn for
+        };
+        std::vector<Mutator> mutators;
+        double swift_speed = 1.35;
+        double burn_seconds = 3.0;          // burning: how long a hit of its burns (the incendiary elites' fire)
+        std::string escort_class;           // escort: this many of this class at each falling share of its health
+        int escort_count = 4;
+        std::vector<double> escort_at;
+        double last_stand_at = 0.33;
+        double last_stand_speed = 1.35;
+        std::string hunter_class;           // hunter: a class of `champions` that walks in with it
+        /// A boss's own difficulty. One without has a mutator drawn instead.
+        struct Own {
+            std::string boss;  // its class ("uEm84")
+            std::string text;  // what it does, for the poster
+            /// Another boss beside it: its class and name, its share of the boss's health, the share of its hits the player
+            /// takes, and how much faster the one left goes once the other fell. Both have to fall.
+            std::string second_class;
+            std::string second_name;
+            double second_hp = 1.0;
+            double second_damage = 1.0;
+            double left_speed = 1.0;
+            bool second_tint = false;  // it wears a tint (it looks like the boss)
+            /// Enemies that hold the arena with it: `crew_alive` at once, a fallen one replaced after crew_refill seconds, as long
+            /// as a boss stands. The first crew_paid of them pay, so a boss left standing is no Naira farm.
+            std::string crew_class;
+            int crew_alive = 0;
+            double crew_refill = 0.0;
+            int crew_paid = 0;
+            double crew_ammo = 0.0;  // each of the crew's deaths gives the nearest player this share of a shop bundle of ammo
+            StringMap<std::vector<double>> tuning;  // over its map's (MapBoss::tuning)
+        };
+        std::vector<Own> own;
+        struct Pay {
+            double reward_mult = 1.5;  // its Naira
+            std::string floor = "epic";  // its reward's lowest best
+            int keys = 1;
+            int run_perks = 3;            // after the reward, a pick of this many run-only perks (0: none)
+            double last_credits_mult = 1.5;  // on a run's last arena, where no reward follows: the run's Credits times this
+        } pay;
+        int mixed_after = 13;  // past this arena of an endless run a Nightmare has a mutator on top (stack "endless"; 0: never)
+        int only_from = 24;    // from this arena of an endless run there is no simple one (p-late; 0: never)
+        [[nodiscard]] const Mutator* Find(std::string_view id) const {
+            for (const Mutator& m : mutators) {
+                if (m.id == id) return &m;
+            }
+            return nullptr;
+        }
+        [[nodiscard]] const Own* OwnOf(std::string_view unit_class) const {
+            for (const Own& o : own) {
+                if (o.boss == unit_class) return &o;
+            }
+            return nullptr;
+        }
+    } nightmare;
+
     /// The run lengths a player climbs (the user's ladder, 2026-11-07). A length first ends on its
     /// easy boss; beating it adds the hard ones as a choice; beating a hard one unlocks the length
     /// whose `unlocked_by` names it. A longer run also fights every shorter length's boss at that

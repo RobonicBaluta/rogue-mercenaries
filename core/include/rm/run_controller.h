@@ -20,6 +20,7 @@
 #include "rm/events.h"
 #include "rm/map_edits.h"
 #include "rm/new_enemies.h"
+#include "rm/nightmare.h"
 #include "rm/project_bingo.h"
 #include "rm/profile.h"
 #include "rm/rng.h"
@@ -234,6 +235,7 @@ struct HitContext {
     bool target_frozen = false;
     bool target_poisoned = false;
     bool target_is_boss = false;
+    bool target_is_second_boss = false;  // ... the Nightmare's other one (Director::second_boss): its own health for the cap
     // Sheva's Scout's Mark (2026-12-10): the target is marked, so the hit is a critical.
     bool target_marked = false;
     /// Online, the guest's gun as its own PC says it, for the Bonus Time card alone (the host's copy of the guest often holds none,
@@ -606,6 +608,33 @@ public:
     [[nodiscard]] bool ChampionPaused(double now) const { return Champion() != nullptr && now < champion_pause_until_; }
     /// The arena now (or its reward after it) is a route champion boss's.
     [[nodiscard]] bool ChampionBossNow() const;
+    /// The Nightmare boss fought now (rm/nightmare.h, EconomyConfig::Nightmare): what the adapter makes of its boss. nullopt
+    /// in any other arena.
+    struct NightmareView {
+        std::string name;                   // "Nightmare Jill"
+        std::vector<std::string> traits;    // RunMapNode::nightmare
+        std::vector<std::string> mutators;  // their names
+        std::string text;                   // what it does
+        const EconomyConfig::Nightmare::Own* own = nullptr;  // its own difficulty
+        double speed = 1.0;                 // times its motions
+        double enrage_at = 0.0;             // under this share of its health ...
+        double enrage_speed = 1.0;          // ... it goes this much faster
+        bool burning = false;
+        bool vampiric = false;
+    };
+    [[nodiscard]] const NightmareView* Nightmare() const { return nightmare_ && run_.active && run_.phase == Phase::ArenaActive ? &*nightmare_ : nullptr; }
+    /// The arena now, or its reward and shop after it, is a Nightmare boss's (its pay). Not a "?" stop taken right after it:
+    /// the run stands on the stop's node by then.
+    [[nodiscard]] bool NightmareNow() const;
+    /// Its second boss (nullopt without one); its health in this arena.
+    [[nodiscard]] Director::SecondBoss NightmareSecond() const { return director_ ? director_->second_boss() : Director::SecondBoss::None; }
+    /// The Nightmare's health is down to `share` of its maximum: its escort, when it has one. Returns how many it called.
+    int NightmareHealth(double share, double now);
+    /// The enemy classes the arena ahead needs for its Nightmare, besides the boss (nightmare::Classes): the adapter loads
+    /// them with the stage.
+    [[nodiscard]] std::vector<std::string> PlannedNightmareClasses() const;
+    /// Whether boss arenas are a simple boss and a Nightmare here (EconomyConfig::Nightmare, offline runs): the menus' words.
+    [[nodiscard]] bool NightmareRuns() const;
     /// A skin's gate: its challenge, then (a mod skin) whether its mod is installed.
     [[nodiscard]] CharacterGate SkinGate(const SkinDef& skin) const;
     [[nodiscard]] const Capabilities& capabilities() const { return caps_; }
@@ -853,6 +882,7 @@ public:
         int arenas = 0;           // without the finale's
         bool open = false;        // can be played
         bool hard_open = false;   // its hard boss is offered (its easy one beaten)
+        bool nightmares = false;  // ... which is a Nightmare (NightmareRuns)
         bool finale_possible = false;  // the finale can follow its boss (in a run beating the needs_hard bosses)
         bool easy_beaten = false;
         bool hard_beaten = false;
@@ -1584,6 +1614,24 @@ private:
     /// How many bosses a layer of `plan` may hold: the map's width, or every choice of one with El Gigante among them.
     [[nodiscard]] int BossWidth(const RunMapPlan& plan) const;
     /// A run saved with the mod and gone on with without it: El Gigante's nodes ahead become another boss of their length.
+    /// A length's bosses an offline run draws its boss arena from (rm/nightmare.h): all of them, El Gigante too when his mod
+    /// is there.
+    [[nodiscard]] std::vector<int> NightmarePool(const EconomyConfig::Ladder::Length& length) const;
+    /// The run's boss arena's two options, drawn by its seed (the same each time asked): {} for any other arena.
+    [[nodiscard]] nightmare::Offer BossOfferAt(int arena) const;
+    /// What makes each Nightmare one, on the run map's boss arenas from `from_layer` on.
+    void MarkNightmares(std::size_t from_layer);
+    /// Makes the arena's boss the Nightmare its node says (nightmare_, the boss's tuning); returns what comes with it.
+    std::vector<Director::AddSpec> BeginNightmare(MapBoss& boss, const std::vector<std::string>& traits);
+    /// Each tick: its crew refilled, and an arena no longer waiting for a second boss that can't come.
+    void DriveNightmare(double now);
+    /// Its pick of run-only perks, after the reward; false when there is none left to offer.
+    bool BuildNightmarePick();
+    /// The poster's lines of the boss arena ahead: what it pays, and where beating it leads.
+    [[nodiscard]] std::string BossPays(bool nightmare, const RouteDef* route) const;
+    [[nodiscard]] std::string BossLeads(bool nightmare) const;
+    /// After a seat's reward: what it is still owed (a crate, a Nightmare's perks), else the shop.
+    void NextPickOrShop();
     void ReplaceGiant(RunState& run) const;
     /// A run gone on with after a fan map of its was taken out of the mods folder: another map at each such node ahead.
     void ReplaceGoneMaps();
@@ -1634,6 +1682,15 @@ private:
     // Its adds: the map's regular enemies, most common first (the boss's director has none); each wave the first the
     // director can make (online: a class the adapter has not verified is unavailable).
     std::vector<MapEnemy> champion_adds_;
+    // The Nightmare fought this arena (Nightmare()): its escort's shares it fell past, when each fallen one of its crew is
+    // replaced, how many of the crew were killed, and whether its second boss was written off.
+    std::optional<NightmareView> nightmare_;
+    std::size_t nightmare_escorts_ = 0;
+    std::vector<double> nightmare_refills_;
+    bool nightmare_crew_out_ = false;  // the first of them were asked for
+    int nightmare_crew_kills_ = 0;
+    bool nightmare_second_off_ = false;
+    double nightmare_second_since_ = -1.0;  // its second boss still on its way since (DriveNightmare writes it off after a while)
     // Ascension's Enraged bosses this arena (EnragedBossHealth): its add and the boss_add_at shares it fell past.
     std::optional<MapEnemy> enraged_add_;
     std::size_t enraged_adds_used_ = 0;

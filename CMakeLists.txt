@@ -82,6 +82,8 @@ add_library(rm_core STATIC
     core/encounters/fan_maps.cpp
     core/encounters/new_enemies.cpp
     core/encounters/project_bingo.cpp
+    core/encounters/nightmare.cpp
+    core/runs/nightmares.cpp
     core/rewards/rewards.cpp
     core/runs/run_controller.cpp
     core/runs/online_progress.cpp
@@ -194,6 +196,7 @@ if(RM_BUILD_TESTS)
         tests/test_threat.cpp
         tests/test_rosters.cpp
         tests/test_new_enemies.cpp
+        tests/test_nightmare.cpp
         tests/test_project_bingo.cpp
         tests/test_ground_reach.cpp
         tests/test_ladder.cpp

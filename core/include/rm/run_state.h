@@ -266,6 +266,10 @@ struct ArenaResult {
     double held = 0.0;
     bool crate = false;
     bool crate_taken = false;
+    // A Nightmare boss's arena (rm/nightmare.h): its name ("Nightmare Jill"; empty: none), and on the run's last arena the
+    // Credits it added.
+    std::string nightmare;
+    std::int64_t nightmare_credits = 0;
 };
 
 /// A box a style stage gave (rm/style.h): its tier (0 the worst of EconomyConfig::Style::tiers), that tier's rarity, and
@@ -280,6 +284,7 @@ struct StyleBox {
 struct LadderUnlock {
     enum class Kind {
         HardBoss,  // the length's hard boss is now a choice at its arena
+        Nightmare, // the length's arena has a Nightmare boss as its second option from now on (rm/nightmare.h)
         Length,    // a length opened
         Finale,    // the length that opened can go on to the finale (its run beating the needs_hard bosses)
         Exotic,    // guns can be refined to Exotic now (economy refine.exotic_unlocked_by beaten)
@@ -489,6 +494,9 @@ struct RunState {
     std::vector<int> style_spins;
     std::vector<std::string> bosses_beaten_new;  // ladder keys this run beat for the first time
     std::vector<std::string> ladder_beaten;      // ladder keys this run beat ("short:hard"): the finale's needs_hard
+    // Its boss arenas were planned as a simple boss and a Nightmare (rm/nightmare.h): a Nightmare beaten is the length's
+    // ":hard", any other boss its ":easy". False: as before them (an online run, a run saved by an older version), by boss.
+    bool nightmares = false;
     CharacterDef character;  // the character with the skin applied
     Loadout loadout;
     std::vector<ItemGrant> item_grants;  // earned, not yet handed to the adapter
@@ -549,6 +557,9 @@ struct RunState {
     // open in the arena: after their reward), and those whose offer now is its pick (no reroll; a run-only perk allowed).
     int crate_owed = 0;
     int crate_picking = 0;
+    // A Nightmare boss beaten (rm/nightmare.h): the same for its pick of run-only perks, after the reward and any crate.
+    int nightmare_owed = 0;
+    int nightmare_picking = 0;
     std::string stop_result;
     // The last choice's roll (its chance, 1 for a sure one; won or lost): the adapter's reveal plays it. Not saved, as stop_result.
     double stop_chance = 1.0;
@@ -730,6 +741,14 @@ struct OfferView {
     std::string base_id;    // an upgrade or a refine: its gun's base (weapons.json id), for its picture
     /// A refine: its sure and secret parts (rm::DescribeRefine); `detail` keeps the secret (rm::RefineText).
     RefineSummary refine;
+    /// A boss arena's route (rm/nightmare.h), for the two posters: the arena's name, a Nightmare's mutators by name, what it
+    /// does (a simple boss: empty) and what it pays; where it leads ("The way to Midnight Wesker: 1 of 2").
+    bool nightmare = false;
+    std::string place;
+    std::vector<std::string> mutators;
+    std::string does;
+    std::string pays;
+    std::string leads;
 };
 
 struct RunMapNodeView {
@@ -747,6 +766,7 @@ struct RunMapNodeView {
     bool stop = false;                // a "?" stop (rm/stops.h): the map shows "?"
     std::string cult_name;            // Los Iluminados' arena (RunMapNode::bingo "cult"): their name; empty otherwise
     std::string look;                 // its look's name ("Night", EconomyConfig::MapLooks); empty: the map as it is
+    bool nightmare = false;           // its boss is a Nightmare (rm/nightmare.h): boss_name is the boss's own
 };
 
 /// Plain data for UI rendering; never references internal state.
@@ -819,6 +839,7 @@ struct RunSnapshot {
     std::int64_t credits_pending = 0;  // earned this run, banked at EndRun
     int reroll_tokens = 0;
     bool crate_pick = false;  // the offer is the Signal Flare's crate (RunState::crate_picking): its own header, no reroll
+    bool nightmare_pick = false;  // the offer is a Nightmare boss's run-only perks (RunState::nightmare_picking): the same
     int cheat_death_remaining = 0;
     double kill_streak_bonus = 0.0;  // current kill-streak damage bonus (fraction)
     int kill_streak_kills = 0;       // kills inside the longest owned streak window

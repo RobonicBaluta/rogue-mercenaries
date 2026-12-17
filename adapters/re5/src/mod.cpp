@@ -1754,7 +1754,9 @@ const rm::MapDef* CurrentMap() { return g->content->FindMapByStage(CurrentMapKey
 const rm::MapBoss* ArenaBossNow() {
     const rm::MapDef* map = CurrentMap();
     if (map == nullptr || !map->boss) return nullptr;
-    const rm::Director* d = g->run->phase() == rm::Phase::ArenaActive && g->run->BossFellBack() ? g->run->director() : nullptr;
+    // A Nightmare (the Boss Alternative workshop): the director's copy, named and tuned as one.
+    const rm::Director* d = g->run->phase() == rm::Phase::ArenaActive && (g->run->BossFellBack() || g->run->Nightmare() != nullptr)
+                                ? g->run->director() : nullptr;
     return d != nullptr && d->map().boss ? &*d->map().boss : &*map->boss;
 }
 
@@ -3335,6 +3337,15 @@ void ForEachSeatTurn(Fn&& fn) {
         fn();
     }
 }
+
+// A boss arena's choice shown as the whole run map instead of its posters (Y; the Boss Alternative workshop's look "posters"):
+// for this run's layer only, the posters again at the next boss arena.
+struct RouteFullMap {
+    bool on = false;
+    int layer = -1;
+    std::string run;
+};
+RouteFullMap g_routeFullMap;
 
 // M10: the route vote of this route selection (a new run or arena starts a new one).
 ModState::RouteVote& RouteVotes(rm::RunController& run) {
@@ -6373,8 +6384,9 @@ std::string Ordinal(int n) {
     return std::to_string(n) + suffix;
 }
 
-// "Beat the alternates on arenas 4 and 8 for a 13th arena": how a run earns the finale.
-std::string FinaleHowTo(const rm::EconomyConfig::Ladder& ladder) {
+// "Beat the alternates on arenas 4 and 8 for a 13th arena": how a run earns the finale (with Nightmares: "Beat the
+// Nightmares ...", the Boss Alternative workshop).
+std::string FinaleHowTo(const rm::EconomyConfig::Ladder& ladder, bool nightmares) {
     std::vector<const rm::EconomyConfig::Ladder::Length*> needs;
     for (const std::string& id : ladder.finale.needs_hard) {
         if (const auto* l = ladder.Find(id)) needs.push_back(l);
@@ -6382,7 +6394,8 @@ std::string FinaleHowTo(const rm::EconomyConfig::Ladder& ladder) {
     const auto* after = ladder.Find(ladder.finale.after);
     const std::string arena = Ordinal((after ? after->arenas : 0) + 1) + " arena";
     if (needs.empty()) return "Then a " + arena;
-    return std::string(needs.size() > 1 ? "Beat the alternates on arenas " : "Beat the alternate on arena ") + ArenaList(needs) +
+    const std::string alternate = nightmares ? "Nightmare" : "alternate";
+    return (needs.size() > 1 ? "Beat the " + alternate + "s on arenas " : "Beat the " + alternate + " on arena ") + ArenaList(needs) +
            " for a " + arena;
 }
 
@@ -6747,7 +6760,8 @@ nativemenu::Screen RunLengthScreen(rm::RunController& run) {
             // lengths' bosses on the way: "Bosses on arenas 4 and 8, the last Uroboros Mkono,
             // Uroboros Aheri or Jill."
             std::vector<int> ends{def->easy_boss};
-            if (v.hard_open) {
+            // With Nightmares every boss of the length is drawn from the first run on (the workshop's draw "dice").
+            if (v.hard_open || v.nightmares) {
                 ends.insert(ends.end(), def->hard_bosses.begin(), def->hard_bosses.end());
                 const auto& giant = g->content->economy().project_bingo.giant;  // Project Bingo's, while it runs
                 if (g->run->BingoHas(rm::bingo::kGiant) && giant.length == def->id) ends.push_back(giant.key);
@@ -6763,7 +6777,8 @@ nativemenu::Screen RunLengthScreen(rm::RunController& run) {
                 item.help += LadderBossName(ends[k]);
             }
             item.help += ".";
-            if (v.finale_possible) item.help += "\n" + FinaleHowTo(ladder) + ".";
+            if (v.finale_possible) item.help += "\n" + FinaleHowTo(ladder, v.nightmares) + ".";
+            else if (v.nightmares) item.help += v.hard_open ? "\nIts boss arena offers a Nightmare too." : "\nBeat its boss to open a Nightmare.";
             else if (!v.hard_open && !def->hard_bosses.empty()) item.help += "\nBeat it to face a harder boss next time.";
         }
         screen.items.push_back(std::move(item));
@@ -7246,6 +7261,12 @@ nativemenu::Screen RunDetailsScreen(rm::RunController& run) {
                 add("NEW BOSS   " + name, "Arena " + arenas + " of a run can now be " + boss + ".\nChoose it in the NEXT ROUTE before it.",
                     "explosion");
                 break;
+            case rm::LadderUnlock::Kind::Nightmare:
+                // The Boss Alternative workshop (open "ladder"): the arena's second poster is a Nightmare from now on.
+                add("NIGHTMARE OPEN   ARENA " + arenas,
+                    "Arena " + arenas + " now offers a Nightmare boss beside the simple one:\nharder, for an Epic reward, a key and a run perk.",
+                    "skull");
+                break;
             case rm::LadderUnlock::Kind::Length: {
                 if (g->content->economy().ladder.endless.Is(u.length_id)) {
                     add("ENDLESS OPEN", "Arenas until you fall, a boss every " +
@@ -7269,9 +7290,10 @@ nativemenu::Screen RunDetailsScreen(rm::RunController& run) {
                 for (const std::string& id : ladder.finale.needs_hard) {
                     if (const auto* l = ladder.Find(id)) needs.push_back(l);
                 }
+                const std::string alternate = run.NightmareRuns() || g->content->economy().nightmare.enabled ? "Nightmare" : "alternate";
                 const std::string beat = needs.empty() ? "Beat its boss"
-                                         : needs.size() > 1 ? "Beat the alternates on arenas " + ArenaList(needs)
-                                                            : "Beat the alternate on arena " + ArenaList(needs);
+                                         : needs.size() > 1 ? "Beat the " + alternate + "s on arenas " + ArenaList(needs)
+                                                            : "Beat the " + alternate + " on arena " + ArenaList(needs);
                 add("ONE MORE ARENA",
                     beat + " of a " + arenas + "-arena run\nfor a " + Ordinal(u.arenas + 1) + " arena, against " + boss + ".", "explosion");
                 break;
@@ -7483,6 +7505,10 @@ nativemenu::Screen RunResultsScreen(rm::RunController& run) {
             case rm::LadderUnlock::Kind::HardBoss:
                 screen.runEnd.unlocks.push_back(
                     {"NEW BOSS   " + boss, "Arena " + std::to_string(u.arenas) + " can be " + LadderBossName(u.boss) + ".", "explosion", kGold});
+                break;
+            case rm::LadderUnlock::Kind::Nightmare:
+                screen.runEnd.unlocks.push_back(
+                    {"NIGHTMARE OPEN", "Arena " + std::to_string(u.arenas) + " can be a Nightmare.", "skull", kGold});
                 break;
             case rm::LadderUnlock::Kind::Length:
                 if (eco.ladder.endless.Is(u.length_id)) {
@@ -8103,6 +8129,14 @@ private:
                     break;
             }
             if (d.outcome != Outcome::Stay) RM_LOGI("music: View on screen %d", static_cast<int>(id));
+            return d;
+        }
+        if (id == ScreenId::MatchRoute && button == "Y" && run.HasActiveRun() && run.state().nightmares && run.SeatCount() <= 1) {
+            // A boss arena's posters or the whole run map (the Boss Alternative workshop's look "posters").
+            const bool on = !(g_routeFullMap.on && g_routeFullMap.layer == run.state().map_layer && g_routeFullMap.run == run.state().run_id);
+            g_routeFullMap = {on, run.state().map_layer, run.state().run_id};
+            RM_LOGI("route: %s (Y)", on ? "the whole run map" : "the boss posters");
+            d.outcome = Outcome::Refresh;
             return d;
         }
         switch (id) {
@@ -9463,9 +9497,13 @@ private:
                     }
                     return;
                 }
-                // The Signal Flare's crate (its own pick, after the reward or for its hold): no rank note, no reroll.
-                screen.header = s.crate_pick ? std::string("THE CRATE   PICK ONE") + StashNote() : "CHOOSE A REWARD" + RankRewardNote(s) + StashNote();
+                // The Signal Flare's crate (its own pick, after the reward or for its hold): no rank note, no reroll. A Nightmare
+                // boss's run-only perks (the Boss Alternative workshop's pay "perk"): the same, after its reward.
+                screen.header = s.crate_pick       ? std::string("THE CRATE   PICK ONE") + StashNote()
+                                : s.nightmare_pick ? std::string("NIGHTMARE BEATEN   PICK A RUN PERK")
+                                                   : "CHOOSE A REWARD" + RankRewardNote(s) + StashNote();
                 if (s.crate_pick) LogOffersOnce("crate", s.reward_offers);
+                if (s.nightmare_pick) LogOffersOnce("nightmare perks", s.reward_offers);
                 screen.empty_help = "Nothing to choose. Press to continue.";
                 LogOffersOnce("rewards", s.reward_offers);
                 const bool gridFull = GridFull();
@@ -9480,7 +9518,7 @@ private:
                     }
                     screen.items.push_back(std::move(item));
                 }
-                if (s.reroll_tokens > 0 && !s.crate_pick) {
+                if (s.reroll_tokens > 0 && !s.crate_pick && !s.nightmare_pick) {
                     screen.items.push_back(intermission::RewardReroll(s.reroll_tokens));
                 }
             }); break;
@@ -9902,11 +9940,48 @@ private:
                     ++row;
                     if (o.tier == 2) item.color = 0xFFFFD27Fu;
                     if (o.tier >= 3 || o.boss) item.color = 0xFFFF7A5Cu;
+                    // A boss arena of a run with Nightmares (the Boss Alternative workshop): its poster's words as the help too
+                    // (split screen's slabs show the help, not the posters).
+                    if (o.boss && run.state().nightmares) {
+                        if (o.nightmare) {
+                            item.detail = "NIGHTMARE";
+                            item.color = 0xFFC41C3Au;
+                        }
+                        std::string help;
+                        for (const std::string* line : {&o.does, &o.pays, &o.leads}) {
+                            if (!line->empty()) help += (help.empty() ? "" : "\n") + Plain(*line);
+                        }
+                        if (!help.empty()) item.help = help;
+                    }
                     screen.items.push_back(std::move(item));
                 }
                 // Route C (2026-11-29): the whole run's map over these choices (the overlay draws it; the rows stay the choices).
                 if (!s.route_offers.empty()) {
                     screen.map = runmapview::Make(s.run_map, run.state().results, run.RouteChoices(), [&run](int key) { return run.MapIsNew(key); });
+                    // A boss arena's choice in a run with Nightmares: two posters under the run, Y the whole map (the workshop's
+                    // look "posters": "the full run map one button away").
+                    const bool bossChoice = run.state().nightmares &&
+                                            std::all_of(s.route_offers.begin(), s.route_offers.end(), [](const rm::OfferView& o) { return o.boss; });
+                    if (bossChoice) {
+                        int item = 0;
+                        for (const auto& o : s.route_offers) {
+                            nativemenu::BossPoster p;
+                            p.item = item++;
+                            p.title = Upper(Plain(o.title));
+                            p.place = Upper(Plain(o.place));
+                            for (const std::string& m : o.mutators) p.chips.push_back(Upper(Plain(m)));
+                            if (o.nightmare && p.chips.empty()) p.chips.push_back("OWN TWIST");
+                            p.does = Plain(o.does);
+                            p.pays = Plain(o.pays);
+                            p.leads = Plain(o.leads);
+                            p.stage = o.map_key;
+                            p.nightmare = o.nightmare;
+                            screen.map.posters.push_back(std::move(p));
+                        }
+                        if (g_routeFullMap.layer != run.state().map_layer || g_routeFullMap.run != run.state().run_id) g_routeFullMap = {};
+                        screen.map.full = g_routeFullMap.on;
+                        if (!voting) screen.yWord = g_routeFullMap.on ? "Posters" : "Full map";  // split screen: the map alone
+                    }
                     // Ascension: the run's level under the map, beside the bosses' arenas.
                     if (const int level = run.RunAscension(); level > 0) {
                         screen.map.note = "Ascension " + std::to_string(level) + (screen.map.note.empty() ? "" : "   " + screen.map.note);
@@ -10801,7 +10876,7 @@ private:
                         g_elementNext = d.next;
                         d.next = ScreenId::MatchElement;
                     }
-                } else if (index == offers && s.reroll_tokens > 0 && !s.crate_pick) {
+                } else if (index == offers && s.reroll_tokens > 0 && !s.crate_pick && !s.nightmare_pick) {
                     const rm::Status st = run.RerollReward();
                     Report(st, "reroll");
                     d.outcome = st.ok() ? Outcome::Refresh : Outcome::Denied;
@@ -16645,6 +16720,32 @@ void WatchEventCamera(double now) {
             app ? ReadOr<std::uint32_t>(app + re5::off::kAppFlags, 0) : 0u);
 }
 
+// Nightmare bosses (the Boss Alternative workshop; nightmare_drive.inc, below DriveTraits).
+struct NightmareBarsView {
+    std::string title;          // "NIGHTMARE JILL   SWIFT"; empty: no Nightmare
+    bool bossStanding = false;  // the Nightmare boss itself still stands
+    bool second = false;        // its second boss stands: its own bar
+    float secondShare = 0.0f;
+    std::string secondName;
+};
+NightmareBarsView NightmareBars();
+void RegisterNightmareUnit(std::uintptr_t unit, const rm::SpawnRequest& r, double now, int health);
+std::uintptr_t NightmareSecondUnit();     // its second boss while it stands (0: none)
+std::uintptr_t NightmareSecondEver();     // its second boss, standing or fallen (0: none)
+double NightmareLastFall(double bossDiedAt, double now);  // the later of the boss's fall and its second's
+bool NightmareTinted(std::uintptr_t unit);
+void NightmareHitPlayer(std::uintptr_t attacker, int seat, double now, double& multiplier);
+void DriveNightmareFight(double now);
+
+void PlayEliteLook(const std::string& element, std::uintptr_t unit);  // with the elites, below
+
+// A boss that falls while a Nightmare's other boss stands (the Boss Alternative workshop: "both must fall"): the game's own death
+// of a Jill (cEm84ActDieNormal, cEm83ActDieNormal, their DieBlow) stops every boss's brain, freezes the players and asks for the
+// game over as it begins (the static read of 2026-12-17: app flags 0x200 and 0x20000000, a death camera, AppRequest 0x8000000
+// from 0x00946F91, 0x0093384D and 0x00936ED2), which would end the fight with the other one standing. So it leaves in a burst
+// and the other fights on. Popokarimu's own fall (cEm44ActDie) touches nothing but itself: it plays.
+bool NightmareFallSafe(const std::string& cls) { return cls == "uEm44"; }
+
 void DriveBossFall(double now) {
     const std::uintptr_t unit = g->boss.fallen;
     if (!g->boss.dead || !unit) return;
@@ -16665,6 +16766,15 @@ void DriveBossFall(double now) {
     }
     const std::string cls = engine::ClassName(unit);
     const ScriptedFall* fall = FindScriptedFall(cls);
+    if (unit != g_fallDone && g->match.inMatch && NightmareSecondUnit() != 0 && !cls.empty() && !NightmareFallSafe(cls)) {
+        g_fallDone = unit;
+        PlayEliteLook("explosive", unit);
+        const bool gone = engine::DeleteUnit(unit);
+        ClearBossEventFlags(unit, "a Nightmare boss fell before its second");
+        RM_LOGI("nightmare: %s fell first, its second still stands: it leaves in a burst, no death of its own (%s)", cls.c_str(),
+                gone ? "removed" : "removal FAILED");
+        return;
+    }
     if (unit == g_fallDone) {
         // Fallen, one that fights on at zero health attacks no more (the user, 2026-11-22: "when you kill
         // wesker, he played the taking chris heart animation and said I died yet I won": after his
@@ -16752,12 +16862,19 @@ void TameAddDeaths(double now) {
             continue;
         }
         if (const auto hp = engine::ReadHp(unit); hp && hp->hp <= 0) SafeStore<std::int16_t>(unit + re5::off::kHp, 1);
+        // A Nightmare's second boss (Jill's clone, the second Popokarimu; the Boss Alternative workshop) plays its own fall
+        // (kScriptedFalls) and lies there a moment longer; an Uroboros dives into the floor.
+        const bool second = unit == NightmareSecondEver();
+        const ScriptedFall* ownFall = second && NightmareFallSafe(cls) ? FindScriptedFall(cls) : nullptr;
+        const double goneAfter = ownFall != nullptr ? 5.0 : 3.0;
+        if (second && ownFall == nullptr && !dived.count(unit)) PlayEliteLook("explosive", unit);  // Jill's clone: a burst, gone
         if (dived.insert(unit).second) {
-            const bool ok = StartActionSpec(unit, "cEm40ActDive");
-            RM_LOGI("boss add: %s is beaten: it dives into the floor (%s)", cls.c_str(), ok ? "started" : "refused, gone at once");
-            if (!ok) it->second = now - 3.0;
+            const bool ok = StartActionSpec(unit, ownFall != nullptr ? ownFall->action : "cEm40ActDive");
+            RM_LOGI("boss add: %s is beaten: %s (%s)", cls.c_str(), ownFall != nullptr ? ownFall->action : "it dives into the floor",
+                    ok ? "started" : "refused, gone at once");
+            if (!ok) it->second = now - goneAfter;
         }
-        if (now - it->second >= 3.0) {
+        if (now - it->second >= goneAfter) {
             const bool gone = engine::DeleteUnit(unit);
             RM_LOGI("boss add: %s removed after its dive: %s", cls.c_str(), gone ? "ok" : "FAILED");
             logged.erase(unit);
@@ -18164,6 +18281,15 @@ void DriveDirector(double now) {
             }
         }
     }
+    // A Nightmare boss's escort (the Boss Alternative workshop's mutator "escort"): Majini as its health falls past its shares.
+    if (g->boss.unit && run.Nightmare() != nullptr && now - g->boss.spawnedAt >= 3.0) {
+        if (const auto hp = engine::ReadHp(g->boss.unit); hp && hp->max > 0 && hp->hp > 0) {
+            if (const int called = run.NightmareHealth(static_cast<double>(hp->hp) / hp->max, now); called > 0) {
+                RM_LOGI("nightmare: the %s at %d of %d health calls in its escort, %d", run.Nightmare()->name.c_str(), hp->hp, hp->max, called);
+                g->toasts.Push(Plain(run.Nightmare()->name) + " calls its escort");
+            }
+        }
+    }
     // A moment before the first enemies: the arena's inventory, chests and carried state are
     // set up first, and the player gets their bearings.
     // A boss waits longer, counted down on screen (it came too soon, user playtest 2026-11-03).
@@ -18271,12 +18397,12 @@ void DriveDirector(double now) {
         if (forPlayer && !r.boss) SafeStore<std::uintptr_t>(unit + re5::off::kEnemyTarget, forPlayer);
         if (r.add && !r.called) {  // an enemy's call for help (the Shrieker's) brings regular enemies
             g_bossAddUnits.insert(unit);
-            if (r.hp > 0) g_addHealth.push_back({unit, r.hp, now});
+            if (r.hp > 0) g_addHealth.push_back({unit, std::min(r.hp, 32767), now});  // the game keeps health in 16 bits
             RM_LOGI("director: the boss's add %s%s", r.unit_class.c_str(), r.hp > 0 ? (", health " + std::to_string(r.hp)).c_str() : "");
         }
         // A big one breaking in (economy break_ins): its champion's health as it settles, and its banner.
         if (r.break_in) {
-            if (r.hp > 0) g_addHealth.push_back({unit, r.hp, now});
+            if (r.hp > 0) g_addHealth.push_back({unit, std::min(r.hp, 32767), now});  // 16 bits, as the adds'
             g->notice = Upper(Plain(r.break_in_name)) + " BREAKS IN";
             // A mod enemy credits its maker (the New Enemies workshop's pq-credit: "NEMESIS BREAKS IN - mod by Angeltitilxyz").
             if (const auto* mod = r.mod_enemy.empty() ? nullptr : g->content->economy().FindEnemyMod(r.mod_enemy); mod != nullptr && mod->Wears(r.unit_class)) {
@@ -18288,6 +18414,8 @@ void DriveDirector(double now) {
             RM_LOGI("break-in: the %s (%s, health %d) breaks into arena %d", r.break_in_name.c_str(), r.unit_class.c_str(), r.hp,
                     run.state().arena_index);
         }
+        // A Nightmare's second boss and crew (the Boss Alternative workshop): their traits, its name over the break-in's.
+        if ((r.second_boss || r.crew) && run.Nightmare() != nullptr) RegisterNightmareUnit(unit, r, now, std::min(r.hp, 32767));
         // Its class's own health (economy.json enemy_health: the game's Mercenaries values), as it settles.
         // A mini-boss (an elite with an affix) takes hp_mult times it (economy elites), as it settles too.
         int eliteHealth = 0;
@@ -18319,6 +18447,7 @@ void DriveDirector(double now) {
             StartBossWatch(r.unit_class);
             // A champion: its mod's numbers, a champion boss's title, affixes and enrage (q.cboss "route").
             if (run.Champion() != nullptr) RegisterChampionTraits(unit, now, health);
+            if (run.Nightmare() != nullptr) RegisterNightmareUnit(unit, r, now, health);  // the Boss Alternative workshop
             RegisterBingo(unit, r, now, health);
             RM_LOGI("director: boss %s (%s) spawned, health %d%s", r.unit_class.c_str(),
                     arenaMap && arenaMap->boss ? arenaMap->boss->name.c_str() : "?", health,
@@ -18802,7 +18931,9 @@ void DriveArena(double now) {
     // A boss's fall plays before the world stops for the results (the Uroboros' death, Wesker's
     // stagger: DriveBossFall); nothing ends the arena meanwhile, and a boss beaten stays beaten.
     const bool bossDown = g->boss.dead && run.IsArenaComplete();
-    if (bossDown && now - g->boss.diedAt < kBossFallSeconds) return;
+    // A Nightmare's second boss that fell last: its fall is the one that plays, and the arena's time ends with it.
+    const double lastFall = bossDown ? NightmareLastFall(g->boss.diedAt, now) : now;
+    if (bossDown && now - lastFall < kBossFallSeconds) return;
     // M10: in co-op a player at zero health is down (the match goes on: SetCoopDeathHold); the run
     // fails when both are.
     if (!bossDown && run.SeatCount() > 1) {
@@ -18841,7 +18972,7 @@ void DriveArena(double now) {
         const rm::StopArenaMods* bet = run.ArenaStopMods();
         const std::int64_t betPay = bet != nullptr ? bet->round_pay : 0;
         if (betPay > 0) run.NoteRoundsKept(TeamRoundsKept(run));
-        const auto result = run.CompleteArena(bossDown ? g->boss.diedAt : now, cut ? rm::ArenaEnd::Cut : rm::ArenaEnd::Cleared);
+        const auto result = run.CompleteArena(bossDown ? lastFall : now, cut ? rm::ArenaEnd::Cut : rm::ArenaEnd::Cleared);
         if (betPay > 0 && result.ok()) {
             const roundbet::End e = roundbet::Settle(result->round_pay, result->rounds_kept, result->rounds_naira, result->cut);
             RM_LOGI("bet: arena %d over: %d rounds kept at %lld a round, paid %lld Naira%s; %d drops left out", result->arena,
@@ -19260,6 +19391,9 @@ void UpdatePreloads() {
     for (const int form : plagaForms) guests.push_back("plaga " + std::to_string(form));
     for (const std::string& v : variantKinds) guests.push_back("variant " + v);
     if (const auto* mod = planned ? g->run->PlannedModEnemy() : nullptr) guests.push_back("mod " + mod->id);
+    // A Nightmare boss's own (the Boss Alternative workshop): its second boss, crew, escort and hunter.
+    const std::vector<std::string> nightmareClasses = planned && !onlineLoads ? g->run->PlannedNightmareClasses() : std::vector<std::string>{};
+    for (const std::string& c : nightmareClasses) guests.push_back(c + " (nightmare)");
     if (!bingoPart.empty()) guests.push_back("project bingo " + bingoPart);
     // Every local player's borrowed moves (split screen's player 2 too).
     const std::vector<rmre5::preloads::Player> players = runLoads ? LocalPreloadPlayers() : std::vector<rmre5::preloads::Player>{};
@@ -19503,6 +19637,19 @@ void UpdatePreloads() {
                 for (const std::int64_t arm : {0x7015F, 0x70151, 0x70168}) addArm(arm);
             } else if (bingoPart == rm::bingo::kSisters) {
                 for (const char* name : {"uEm10", "uEm22"}) addClass(name);
+            }
+            // A Nightmare boss's second boss, crew, escort and hunter (a boss among them with its home's archives, as a boss's add).
+            for (const std::string& c : nightmareClasses) {
+                const rm::BossAddSource source = rm::FindBossAdd(*g->content, c);
+                enemies.push_back(source.enemy);
+                if (source.boss && source.home != nullptr) {
+                    for (const std::string& archive : source.home->preload) {
+                        if (std::find(extras.enemyArchives.begin(), extras.enemyArchives.end(), archive) == extras.enemyArchives.end()) {
+                            extras.enemyArchives.push_back(archive);
+                        }
+                    }
+                }
+                RM_LOGI("resources: the Nightmare's %s goes with stage %d", c.c_str(), map->stage);
             }
             // Ascension's Enraged bosses: the enemy the boss calls in (the run's last regular arena's) loads with its stage.
             if (map->boss && planned && !onlineLoads) {
@@ -20598,6 +20745,11 @@ void DriveBossTuning(double now) {
     const bool arena = g->match.inMatch && g->run->HasActiveRun() && g->run->phase() == rm::Phase::ArenaActive && map != nullptr &&
                        map->boss.has_value();
     const rm::MapBoss* boss = arena ? &*map->boss : nullptr;
+    // A Nightmare's own tuning over its map's (the Boss Alternative workshop: Uroboros Wesker transformed from the start, raging
+    // twice as often): the director's copy of the boss.
+    if (boss != nullptr && g->run->Nightmare() != nullptr && g->run->director() != nullptr && g->run->director()->map().boss) {
+        boss = &*g->run->director()->map().boss;
+    }
     std::uintptr_t unit = g->boss.unit;
     // The host's online boss is tuned as solo's (the rest of the bosses online, 2026-12-10: Jill), until its death or its
     // arena's fallback to a champion fight lets it go (OnlineTunedBoss).
@@ -25396,6 +25548,8 @@ struct TraitState {
     double speedAfter = 1.0;
     bool ruled = false;            // its rule has played
     bool champion = false;
+    bool nightmare = false;        // a Nightmare boss or its second (nightmare_drive.inc): no Ascension swift, as a boss
+    double alone = 1.0;            // ... the one left once the other fell (EconomyConfig::Nightmare::Own::left_speed)
     double bornAt = 0.0;
     std::array<float, 3> base{}, wrote{-1.0f, -1.0f, -1.0f};  // its motions' speeds (ScaleMotions)
     int lastHp = -1;
@@ -25464,6 +25618,7 @@ std::array<float, 3> TintRgb(const std::string& kind) {
     if (kind == "elite_vampiric") return {1.35f, 0.55f, 0.8f};
     if (kind == "elite_volatile") return {1.4f, 0.68f, 0.45f};
     if (kind == "marked") return {1.55f, 1.25f, 0.45f};  // Sheva's Scout's Mark (2026-12-10): gold
+    if (kind == "nightmare_clone") return {1.3f, 0.55f, 1.2f};  // a Nightmare's clone (Jill's): violet, told apart from her
     return {1.0f, 1.0f, 1.0f};
 }
 
@@ -25551,6 +25706,8 @@ void DriveEnemyTints(double now) {
             kind = "poison";
         } else if (const auto elite = g_elites.find(e.object); elite != g_elites.end() && !elite->second.dead) {
             kind = "elite_" + (elite->second.affix.empty() ? elite->second.element : elite->second.affix);
+        } else if (NightmareTinted(e.object)) {
+            kind = "nightmare_clone";
         }
         if (!kind.empty()) want[e.object] = kind;
     }
@@ -26299,7 +26456,7 @@ void DriveTraits(double now) {
             const auto elite = g_elites.find(unit);
             const bool eliteSwift = elite != g_elites.end() && elite->second.affix == "swift";
             const double mult = t.speed * (t.enraged ? t.enrageSpeed : 1.0) * (t.rule == "mutate_half" && t.ruled ? t.speedAfter : 1.0) *
-                                (t.champion ? 1.0 : swift);
+                                t.alone * (t.champion || t.nightmare ? 1.0 : swift);
             if (!eliteSwift && std::fabs(mult - 1.0) > 1e-4 && !FrozenNow(unit, now)) ScaleMotions(unit, t.base, t.wrote, mult);
             if (t.regenPerSecond > 0.0) {
                 if (t.lastHp >= 0 && hp->hp < t.lastHp) t.lastHurt = now;
@@ -26334,6 +26491,7 @@ void DriveTraits(double now) {
 }
 
 #include "project_bingo_runtime.inc"
+#include "nightmare_drive.inc"  // Nightmare bosses (the Boss Alternative workshop)
 
 // The guest's copies of the host's elites (M11b B6, 2026-11-30): each one the heartbeat lists (by its network id) is
 // registered on the enemy that has that id here, its health and armor the host's as last heard; a copy whose unit now
@@ -36349,6 +36507,8 @@ private:
         }
         // The rarity remake: the target's statuses, the boss, the rounds left (Last Word).
         ctx.target_is_boss = hit.enemy != 0 && hit.enemy == g->boss.unit;
+        ctx.target_is_second_boss = hit.enemy != 0 && hit.enemy == NightmareSecondUnit();  // the Boss Alternative workshop
+        ctx.target_is_boss = ctx.target_is_boss || ctx.target_is_second_boss;
         if (hit.enemy != 0) ctx.target_class = engine::ClassName(hit.enemy);  // Dog Whisperer's classes
         // Achievements' knife-only boss: a boss hit tells whether it was the knife's (its action's name).
         if (ctx.target_is_boss) ctx.knife = engine::CurrentActionName(hit.attacker).find("pl_act_knife_attack") != std::string::npos;
@@ -36642,6 +36802,8 @@ private:
         }
         // Incendiary burns, cryo slows: not from a hit the run cancelled (untouchable: a dodge, a heal, the transformation).
         if (hit.attacker != 0 && decision.multiplier > 0.0f) EliteHitPlayer(hit.attacker, turn.seat(), ctx.now);
+        // A Nightmare's (the Boss Alternative workshop): its clone's hits lighter, a burning one's set the player on fire.
+        if (hit.attacker != 0 && decision.multiplier > 0.0f && !invulnerable) NightmareHitPlayer(hit.attacker, turn.seat(), ctx.now, decision.multiplier);
         // An explosion (a hit by no character: a bomb, a grenade, a barrel, a rocket, dynamite) on a build that takes
         // less of it (Safari Chris: the user, 2026-11-23, "he should also get less damage from explosions").
         if (hit.attacker != 0 && (g->run->HasActiveRun() || online)) {
@@ -36971,7 +37133,7 @@ private:
         { ProfileScope p("tick:DriveLevelHits"); DriveLevelHits(now); }
         { ProfileScope p("tick:DriveElites"); DriveElites(now); }
         { ProfileScope p("tick:DriveSwift"); DriveSwift(now); }
-        { ProfileScope p("tick:DriveTraits"); DriveTraits(now); }
+        { ProfileScope p("tick:DriveTraits"); DriveTraits(now); DriveNightmareFight(now); }
         { ProfileScope p("tick:DriveBingo"); DriveBingo(now); }
         {
             // The mod's real explosions (real_blasts.h): set off as soon as made once the arena is over (no waiting for a
@@ -37090,8 +37252,16 @@ private:
         SetBossTakesGunfire(g->boss.unit);
         // With a phase left, and while down, he keeps his last health point (the game's own death would
         // mark him dead).
-        SetBossKeepsLastHealth(g->boss.unit && !g->boss.dead && (g->run->BossPhasesLeft() > 0 || BossIsDown(g->boss.unit)) ? g->boss.unit
-                                                                                                                         : 0);
+        // A Nightmare boss counted fallen while its second stands keeps it too, until it leaves in its burst (DriveBossFall, the
+        // next tick): a hit meanwhile would begin the game's own death (NightmareFallSafe).
+        const std::uintptr_t fallenKept = g->boss.dead && g->boss.fallen && g->boss.fallen != g_fallDone && NightmareSecondUnit() != 0 &&
+                                                  !NightmareFallSafe(engine::ClassName(g->boss.fallen))
+                                              ? g->boss.fallen
+                                              : 0;
+        SetBossKeepsLastHealth(g->boss.unit && !g->boss.dead &&
+                                       (g->run->BossPhasesLeft() > 0 || BossIsDown(g->boss.unit) || NightmareSecondUnit() != 0)
+                                   ? g->boss.unit
+                                   : fallenKept);
         // The Executioner's Promise: while one of his men stands or is still to come, the champion takes no damage
         // (DriveGuardedChampion drops him to one hit once they are gone).
         SetGuardedUnit(g->boss.unit && !g->boss.dead && (g->run->ChampionGuardsLeft() > 0 || g->run->ChampionPaused(Now())) ? g->boss.unit : 0);

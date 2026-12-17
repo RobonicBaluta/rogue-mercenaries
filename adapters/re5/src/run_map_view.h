@@ -62,6 +62,7 @@ inline nativemenu::RunMap Make(const std::vector<std::vector<rm::RunMapNodeView>
             const auto& v = layers[l][n];
             nativemenu::MapNode node;
             node.boss = !v.boss_name.empty();
+            node.nightmare = node.boss && v.nightmare;
             bossLayer = bossLayer || node.boss;
             node.name = node.boss ? v.boss_name : !v.cult_name.empty() ? v.cult_name : !v.arena_name.empty() ? v.arena_name : v.route_name;
             node.stage = v.map_key;

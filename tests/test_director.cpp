@@ -321,6 +321,33 @@ TEST_CASE("big enemies keep off the small-only points; the small ones use them",
     CHECK(addsBelow == 0);
 }
 
+TEST_CASE("a second boss still waiting for its point can be written off; one asked for or none cannot", "[director][nightmare]") {
+    Director d(TestMap(3), 7, 1, 42);
+    CHECK_FALSE(d.WriteOffSecondBoss());  // none
+    Director::AddSpec second;
+    second.enemy = MapEnemy{"uEm83"};
+    second.hp = 1000;
+    second.with_boss = true;
+    second.second = true;
+    d.AddWave({second}, 0.0);
+    REQUIRE(d.second_boss() == Director::SecondBoss::Coming);
+    REQUIRE(d.adds_waiting() == 1);
+    CHECK(d.WriteOffSecondBoss());
+    CHECK(d.second_boss() == Director::SecondBoss::Gone);
+    CHECK(d.adds_waiting() == 0);
+    CHECK_FALSE(d.WriteOffSecondBoss());
+    // Asked of the adapter already: its spawn decides.
+    Director e(TestMap(3), 7, 1, 42);
+    e.AddWave({second}, 0.0);
+    bool asked = false;
+    for (double now = 0.0; now < 5.0 && !asked; now += 1.0) {
+        for (const auto& r : e.Tick(now, std::nullopt)) asked = asked || r.second_boss;
+    }
+    REQUIRE(asked);
+    CHECK_FALSE(e.WriteOffSecondBoss());
+    CHECK(e.second_boss() == Director::SecondBoss::Coming);
+}
+
 TEST_CASE("a stuck unit moves to another point and its point is not used again", "[director]") {
     MapDef map = TestMap(1);
     map.points = {{0, 0, 0}, {1000, 0, 0}, {0, 0, 1000}};

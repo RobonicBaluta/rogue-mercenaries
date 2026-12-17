@@ -355,6 +355,8 @@ struct SpawnRequest {
     int plaga = -1;             // ArenaThreat::plaga_forms: the mPlagaType it carries (0 none); -1: its profile's own
     std::string mod_enemy;      // ArenaThreat::mod_enemy: the mods folder's enemy it is; empty: the game's own
     bool called = false;        // an add an enemy called (AddSpec::called): the adapter treats it as a regular enemy
+    bool second_boss = false;   // the boss's second (AddSpec::second): a boss itself, with its name in break_in_name
+    bool crew = false;          // one of the boss's crew (AddSpec::crew)
     std::string form;           // MapEnemy::form, MapBoss::form: a mod's own enemy built on unit_class; empty: the game's
     double hp_mult = 1.0;       // MapEnemy::hp_mult: its health, times its class's
 };
@@ -415,7 +417,24 @@ public:
         std::string banner;     // a break-in's name for the banner (SpawnRequest::break_in_name); empty: an ordinary add
         bool with_boss = false; // waits until the boss has been asked for (a stop's hunter comes with him)
         bool called = false;    // an enemy's call for help (the Shrieker's): regular enemies outside the budget, no boss's adds
+        bool second = false;    // a second boss beside the first (a Nightmare's, rm/nightmare.h): the arena waits for it too
+        bool crew = false;      // a Nightmare's crew (CrewOut): counted apart from its other adds
     };
+    /// The second boss: none asked for, on its way, standing, fallen, or written off (three failed spawns, its class not loaded
+    /// here, the boss itself never made): the arena then clears on the first alone.
+    enum class SecondBoss { None, Coming, Standing, Fallen, Gone };
+    [[nodiscard]] SecondBoss second_boss() const { return second_; }
+    [[nodiscard]] bool IsSecondBoss(const std::string& unit_id) const { return !second_unit_.empty() && unit_id == second_unit_; }
+    /// None after all (the boss's arena became another fight, ReplaceBoss): it is not asked for any more.
+    void DropSecondBoss();
+    /// Written off while still waiting for its point (not yet asked of the adapter): Gone, the arena clears on the first.
+    /// False when it isn't waiting so (none, asked for, standing, fallen, gone).
+    bool WriteOffSecondBoss();
+    /// Its health in this arena, as BossHp (0 without one).
+    [[nodiscard]] int SecondBossHp() const;
+    /// The crew out (alive or asked for, or waiting to be).
+    [[nodiscard]] int CrewOut() const;
+    [[nodiscard]] bool IsCrew(const std::string& unit_id) const { return crew_alive_.count(unit_id) != 0; }
     /// The boss calls in `adds` from `at` on (a BossPhase): they come from map points like any spawn
     /// (outside the alive cap), but are not part of the budget, so the arena still clears on the boss.
     void AddWave(std::vector<AddSpec> adds, double at);
@@ -590,6 +609,10 @@ private:
     std::unordered_map<std::uint64_t, QueuedAdd> adds_pending_;   // ticket -> the add asked for
     StringMap<std::uint64_t> adds_alive_;                          // unit id -> ticket
     StringSet ground_adds_;                                        // the ground-bound adds alive (a champion's dogs: GroundBound)
+    StringSet crew_alive_;                                         // the crew among the adds alive (AddSpec::crew)
+    SecondBoss second_ = SecondBoss::None;
+    std::string second_unit_;  // its unit once spawned (kept after its death)
+    int second_hp_ = 0;        // AddSpec::hp
 };
 
 }  // namespace rm

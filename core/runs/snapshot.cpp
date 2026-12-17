@@ -172,6 +172,7 @@ RunSnapshot RunController::Snapshot(double now) const {
     s.credits_pending = run_.credits_pending;
     s.reroll_tokens = run_.reroll_tokens;
     s.crate_pick = run_.phase == Phase::RewardSelection && ((run_.crate_picking >> std::clamp(run_.active_seat, 0, 3)) & 1) != 0;
+    s.nightmare_pick = run_.phase == Phase::RewardSelection && ((run_.nightmare_picking >> std::clamp(run_.active_seat, 0, 3)) & 1) != 0;
     s.free_shop_rerolls = run_.phase == Phase::Shop ? run_.free_shop_rerolls : 0;
     s.restock_price = ShopRestockPrice();
     s.keys_enabled = c.economy().keys.enabled;
@@ -391,6 +392,7 @@ RunSnapshot RunController::Snapshot(double now) const {
             v.map_key = node.map_key;
             v.arena_name = ArenaName(c, node.map_key);
             v.boss_name = BossName(c, node.map_key);
+            v.nightmare = !node.nightmare.empty();
             if (node.champion) {
                 if (const MapDef* m = c.FindMapByStage(node.map_key)) {
                     if (const auto* champion = ChampionFor(*m)) v.champion_name = champion->name;
@@ -443,6 +445,22 @@ RunSnapshot RunController::Snapshot(double now) const {
         const bool cultNode = BingoHas(bingo::kCult) && rc.node >= 0 && stopLayer < layers.size() &&
                               static_cast<std::size_t>(rc.node) < layers[stopLayer].size() &&
                               layers[stopLayer][static_cast<std::size_t>(rc.node)].bingo == bingo::kCult;
+        const RunMapNode* ahead = rc.node >= 0 && stopLayer < layers.size() && static_cast<std::size_t>(rc.node) < layers[stopLayer].size()
+                                      ? &layers[stopLayer][static_cast<std::size_t>(rc.node)] : nullptr;
+        // A boss arena's two options (rm/nightmare.h): the poster's lines.
+        v.nightmare = v.boss && ahead != nullptr && !ahead->nightmare.empty();
+        if (v.boss) {
+            v.place = arena;
+            if (v.nightmare) {
+                const MapDef* m = c.FindMapByStage(rc.map_key);
+                const EconomyConfig::Nightmare& cfg = c.economy().nightmare;
+                v.title = nightmare::Name(cfg, boss);
+                v.mutators = nightmare::MutatorNames(cfg, ahead->nightmare);
+                v.does = nightmare::Text(cfg, m->boss->unit_class, ahead->nightmare);
+            }
+            v.pays = BossPays(v.nightmare, r);
+            v.leads = BossLeads(v.nightmare);
+        }
         if (stopNode) {
             v.title = "?";
             v.boss = false;
@@ -451,7 +469,9 @@ RunSnapshot RunController::Snapshot(double now) const {
         } else if (r != nullptr) {
             v.tier = r->difficulty_tier;
             char buf[200];
-            if (v.boss) {
+            if (v.nightmare) {
+                std::snprintf(buf, sizeof(buf), "Nightmare boss, rewards x%.2f", r->reward_mult * c.economy().nightmare.pay.reward_mult);
+            } else if (v.boss) {
                 std::snprintf(buf, sizeof(buf), "Boss fight, rewards x%.2f", r->reward_mult);
             } else if (!champion.empty() && boss_champion_) {
                 // The online boss probe (RunControllerOptions::boss_champion): a boss where the run's bosses would be.
@@ -492,7 +512,8 @@ RunSnapshot RunController::Snapshot(double now) const {
             std::string then;
             for (std::size_t i = 0; i < node.next.size() && next_layer + 1 < layers.size(); ++i) {
                 const RunMapNode& after = layers[next_layer + 1][static_cast<std::size_t>(node.next[i])];
-                const std::string after_boss = BossName(c, after.map_key);
+                const std::string after_boss = after.nightmare.empty() ? BossName(c, after.map_key)
+                                                                       : nightmare::Name(c.economy().nightmare, BossName(c, after.map_key));
                 const std::string name = !after_boss.empty() ? after_boss : ArenaName(c, after.map_key);
                 const RouteDef* ar = c.FindRoute(after.route_id);
                 if (!then.empty()) then += i + 1 == node.next.size() ? " or " : ", ";

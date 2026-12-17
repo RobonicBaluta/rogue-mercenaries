@@ -707,8 +707,8 @@ void Simulator::ChooseReward(RunController& rc, Rng& player, Policy policy) {
         }
         return std::make_pair(idx, top);
     };
-    // A stop's pick is not rerolled, nor the Signal Flare's crate (RunController::RerollReward refuses both).
-    if (rc.state().reroll_tokens > 0 && !rc.state().stop_pick && rc.state().crate_picking == 0) {
+    // A stop's pick is not rerolled, nor the Signal Flare's crate or a Nightmare's perks (RunController::RerollReward refuses them).
+    if (rc.state().reroll_tokens > 0 && !rc.state().stop_pick && rc.state().crate_picking == 0 && rc.state().nightmare_picking == 0) {
         const bool reroll = policy == Policy::Random ? player.Chance(0.3) : best().second < 8.0;
         if (reroll && rc.RerollReward().ok()) {
             ++s_.rerolls;

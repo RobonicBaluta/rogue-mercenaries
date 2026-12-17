@@ -9,7 +9,9 @@
 
 #include <nlohmann/json.hpp>
 
+#include "rm/nightmare.h"
 #include "rm/project_bingo.h"
+#include "rm/rosters.h"
 #include "rm/ascension.h"
 #include "rm/content.h"
 #include "rm/fan_maps.h"
@@ -2643,6 +2645,60 @@ void ParseRoutes(const Diag& file, const json& doc, std::vector<RouteDef>& out) 
     }
 }
 
+// How the adapter makes a boss harder (MapBoss::tuning, EconomyConfig::Nightmare::Own): known names, numbers in range.
+void ParseBossTuning(const Diag& d, const json& tuning, StringMap<std::vector<double>>& out) {
+    struct Known {
+        const char* key;
+        std::size_t count;
+        double min;
+        double max;
+    };
+    static constexpr Known kBossTuningKeys[] = {
+        {"second_form_at", 1, 0.0, 1.0}, {"body_damage", 1, 0.0, 1.0}, {"rage_every", 1, 5.0, 600.0},
+        {"rage_seconds", 1, 1.0, 60.0}, {"specials_every", 1, 3.0, 300.0}, {"attack_chance", 6, 0.0, 1.0},
+        {"fire_cooldown_max", 1, 0.1, 5.0}, {"melee_every", 1, 1.0, 120.0}, {"melee_range", 1, 100.0, 2000.0},
+        {"wide_fire_every", 1, 1.0, 120.0}, {"flinch_only_explosives", 1, 0.0, 1.0}, {"dodge_chance", 1, 0.0, 1.0},
+        {"dodge_aim_seconds", 1, 0.2, 10.0}, {"arm_dance", 1, 0.0, 1.0}, {"explosive_damage", 1, 0.0, 1.0},
+        // Uroboros Aheri (adapters/re5 DriveAheri): seconds she waits before her cores come out, the share
+        // of her health a break of her cores takes, and the shop bundles of ammo her adds' deaths and each
+        // break give.
+        {"core_wait", 1, 5.0, 600.0}, {"core_break_damage", 1, 0.0, 0.9}, {"slime_ammo", 1, 0.0, 5.0},
+        {"tentacle_ammo", 1, 0.0, 5.0}, {"round_ammo", 1, 0.0, 5.0},
+        // The boss Jill (adapters/re5 boss_armor.h): one in armor_every of her attacks cannot be broken by
+        // gunfire; each hit after the first in one animation takes repeat_damage of the one before, never
+        // below repeat_damage_floor (her aimed fire in full).
+        {"armor_every", 1, 1.0, 20.0}, {"repeat_damage", 1, 0.05, 1.0}, {"repeat_damage_floor", 1, 0.0, 1.0},
+        // ... and 1: no saving her (the story's rescue refused, boss_armor.h RescueStep).
+        {"no_rescue", 1, 0.0, 1.0},
+    };
+    if (!tuning.is_object()) {
+        d.Error("field 'tuning' must be an object");
+    } else {
+        for (const auto& [key, value] : tuning.items()) {
+            const Known* known = nullptr;
+            for (const Known& k : kBossTuningKeys) {
+                if (key == k.key) known = &k;
+            }
+            if (known == nullptr) {
+                d.Error("unknown tuning " + Q(key));
+                continue;
+            }
+            std::vector<double> numbers;
+            if (value.is_number()) {
+                numbers.push_back(value.get<double>());
+            } else if (value.is_array() && std::all_of(value.begin(), value.end(), [](const json& v) { return v.is_number(); })) {
+                for (const json& v : value) numbers.push_back(v.get<double>());
+            }
+            if (numbers.size() != known->count) {
+                d.Error("tuning " + Q(key) + " must be " + (known->count == 1 ? std::string("a number") : std::to_string(known->count) + " numbers"));
+                continue;
+            }
+            for (const double v : numbers) CheckRange(d, "tuning " + key, v, known->min, known->max);
+            out[key] = std::move(numbers);
+        }
+    }
+}
+
 // ---- economy -------------------------------------------------------------------------------
 
 void ParseMaps(const Diag& file, const json& doc, std::vector<MapDef>& out) {
@@ -2892,59 +2948,7 @@ void ParseMaps(const Diag& file, const json& doc, std::vector<MapDef>& out) {
                                       });
                     if (!name) bd.Error("field 'music' must be a track's file name (lower-case letters, digits and '_')");
                 }
-                // How the adapter makes it harder (MapBoss tuning): known names, numbers in range.
-                if (const json* tuning = Get(*boss, "tuning")) {
-                    struct Known {
-                        const char* key;
-                        std::size_t count;
-                        double min;
-                        double max;
-                    };
-                    static constexpr Known kBossTuningKeys[] = {
-                        {"second_form_at", 1, 0.0, 1.0}, {"body_damage", 1, 0.0, 1.0}, {"rage_every", 1, 5.0, 600.0},
-                        {"rage_seconds", 1, 1.0, 60.0}, {"specials_every", 1, 3.0, 300.0}, {"attack_chance", 6, 0.0, 1.0},
-                        {"fire_cooldown_max", 1, 0.1, 5.0}, {"melee_every", 1, 1.0, 120.0}, {"melee_range", 1, 100.0, 2000.0},
-                        {"wide_fire_every", 1, 1.0, 120.0}, {"flinch_only_explosives", 1, 0.0, 1.0}, {"dodge_chance", 1, 0.0, 1.0},
-                        {"dodge_aim_seconds", 1, 0.2, 10.0}, {"arm_dance", 1, 0.0, 1.0}, {"explosive_damage", 1, 0.0, 1.0},
-                        // Uroboros Aheri (adapters/re5 DriveAheri): seconds she waits before her cores come out, the share
-                        // of her health a break of her cores takes, and the shop bundles of ammo her adds' deaths and each
-                        // break give.
-                        {"core_wait", 1, 5.0, 600.0}, {"core_break_damage", 1, 0.0, 0.9}, {"slime_ammo", 1, 0.0, 5.0},
-                        {"tentacle_ammo", 1, 0.0, 5.0}, {"round_ammo", 1, 0.0, 5.0},
-                        // The boss Jill (adapters/re5 boss_armor.h): one in armor_every of her attacks cannot be broken by
-                        // gunfire; each hit after the first in one animation takes repeat_damage of the one before, never
-                        // below repeat_damage_floor (her aimed fire in full).
-                        {"armor_every", 1, 1.0, 20.0}, {"repeat_damage", 1, 0.05, 1.0}, {"repeat_damage_floor", 1, 0.0, 1.0},
-                        // ... and 1: no saving her (the story's rescue refused, boss_armor.h RescueStep).
-                        {"no_rescue", 1, 0.0, 1.0},
-                    };
-                    if (!tuning->is_object()) {
-                        bd.Error("field 'tuning' must be an object");
-                    } else {
-                        for (const auto& [key, value] : tuning->items()) {
-                            const Known* known = nullptr;
-                            for (const Known& k : kBossTuningKeys) {
-                                if (key == k.key) known = &k;
-                            }
-                            if (known == nullptr) {
-                                bd.Error("unknown tuning " + Q(key));
-                                continue;
-                            }
-                            std::vector<double> numbers;
-                            if (value.is_number()) {
-                                numbers.push_back(value.get<double>());
-                            } else if (value.is_array() && std::all_of(value.begin(), value.end(), [](const json& v) { return v.is_number(); })) {
-                                for (const json& v : value) numbers.push_back(v.get<double>());
-                            }
-                            if (numbers.size() != known->count) {
-                                bd.Error("tuning " + Q(key) + " must be " + (known->count == 1 ? std::string("a number") : std::to_string(known->count) + " numbers"));
-                                continue;
-                            }
-                            for (const double v : numbers) CheckRange(bd, "tuning " + key, v, known->min, known->max);
-                            b.tuning[key] = std::move(numbers);
-                        }
-                    }
-                }
+                if (const json* tuning = Get(*boss, "tuning")) ParseBossTuning(bd, *tuning, b.tuning);
                 // Its deaths before the real one (MapBoss phases).
                 if (const json* phases = Get(*boss, "phases")) {
                     if (!phases->is_array() || phases->size() > 5) {
@@ -3257,6 +3261,144 @@ void GetLevelList(const Diag& d, const json& obj, std::string_view key, std::vec
 
 bool IsAffix(std::string_view a) {
     return a == "armored" || a == "swift" || a == "regenerating" || a == "vampiric" || a == "volatile";
+}
+
+// Nightmare bosses (EconomyConfig::Nightmare); their classes are checked once everything is read.
+void ParseNightmare(const Diag& d, const json& s, EconomyConfig::Nightmare& n) {
+    CheckKeys(d, s, {"_comment", "enabled", "name", "mutators", "swift_speed", "burn_seconds", "escort", "last_stand", "hunter", "own", "pay",
+                     "mixed_after", "only_from"});
+    GetBool(d, s, "enabled", n.enabled, false);
+    GetString(d, s, "name", n.name, false);
+    const auto number = [](const Diag& at, const json& o, std::string_view key, double& out, double lo, double hi) {
+        if (GetNumber(at, o, key, out, false)) CheckRange(at, key, out, lo, hi);
+    };
+    const auto enemy = [](const Diag& at, std::string_view key, const std::string& cls) {
+        if (!cls.empty() && cls.rfind("uEm", 0) != 0) at.Error(std::string(key) + " " + Q(cls) + " is no enemy class (uEm..)");
+    };
+    const auto object = [&](const json& o, std::string_view key) -> const json* {
+        const json* v = Get(o, key);
+        if (v != nullptr && !v->is_object()) {
+            d.Error("field " + Q(std::string(key)) + " must be an object");
+            return nullptr;
+        }
+        return v;
+    };
+    if (const json* list = Get(s, "mutators")) {
+        if (!list->is_array()) {
+            d.Error("field \"mutators\" must be an array");
+        } else {
+            for (const json& m : *list) {
+                const Diag md = d.Sub(": mutators");
+                if (!m.is_object()) {
+                    md.Error("each must be an object of id, name and text");
+                    continue;
+                }
+                CheckKeys(md, m, {"id", "name", "text", "never"});
+                EconomyConfig::Nightmare::Mutator one;
+                GetString(md, m, "id", one.id, true);
+                GetString(md, m, "name", one.name, true);
+                GetString(md, m, "text", one.text, true);
+                std::vector<std::string> never;
+                GetStringList(md, m, "never", never, false);
+                for (const std::string& c : never) {
+                    enemy(md, "never", c);
+                    one.never.insert(c);
+                }
+                if (std::find(std::begin(nightmare::kMutators), std::end(nightmare::kMutators), one.id) == std::end(nightmare::kMutators))
+                    md.Error(Q(one.id) + " is no mutator the mod has");
+                else if (n.Find(one.id) != nullptr) md.Error(Q(one.id) + " is listed twice");
+                else n.mutators.push_back(std::move(one));
+            }
+        }
+    }
+    number(d, s, "swift_speed", n.swift_speed, 1.0, 3.0);
+    number(d, s, "burn_seconds", n.burn_seconds, 0.0, 20.0);
+    if (const json* e = object(s, "escort")) {
+        const Diag ed = d.Sub(": escort");
+        CheckKeys(ed, *e, {"class", "count", "at"});
+        GetString(ed, *e, "class", n.escort_class, true);
+        enemy(ed, "class", n.escort_class);
+        GetIntRange(ed, *e, "count", n.escort_count, false, 1, 12);
+        if (const json* at = Get(*e, "at")) {
+            double last = 1.0;
+            bool ok = at->is_array();
+            for (const json& v : ok ? *at : json::array()) {
+                ok = ok && v.is_number() && v.get<double>() > 0.0 && v.get<double>() < last;
+                if (!ok) break;
+                last = v.get<double>();
+                n.escort_at.push_back(last);
+            }
+            if (!ok) ed.Error("field \"at\" must be an array of falling shares in (0, 1)");
+        }
+    }
+    if (const json* l = object(s, "last_stand")) {
+        const Diag ld = d.Sub(": last_stand");
+        CheckKeys(ld, *l, {"at", "speed"});
+        number(ld, *l, "at", n.last_stand_at, 0.01, 0.95);
+        number(ld, *l, "speed", n.last_stand_speed, 1.0, 3.0);
+    }
+    GetString(d, s, "hunter", n.hunter_class, false);
+    enemy(d, "hunter", n.hunter_class);
+    if (const json* list = Get(s, "own")) {
+        if (!list->is_array()) {
+            d.Error("field \"own\" must be an array");
+        } else {
+            for (const json& o : *list) {
+                const Diag od = d.Sub(": own");
+                if (!o.is_object()) {
+                    od.Error("each must be an object of boss and text");
+                    continue;
+                }
+                CheckKeys(od, o, {"boss", "text", "second", "crew", "tuning"});
+                EconomyConfig::Nightmare::Own one;
+                GetString(od, o, "boss", one.boss, true);
+                enemy(od, "boss", one.boss);
+                GetString(od, o, "text", one.text, true);
+                if (const json* b = Get(o, "second"); b != nullptr && b->is_object()) {
+                    const Diag bd = od.Sub(": second");
+                    CheckKeys(bd, *b, {"class", "name", "hp", "damage", "left_speed", "tint"});
+                    GetString(bd, *b, "class", one.second_class, true);
+                    enemy(bd, "class", one.second_class);
+                    GetString(bd, *b, "name", one.second_name, true);
+                    number(bd, *b, "hp", one.second_hp, 0.05, 2.0);
+                    number(bd, *b, "damage", one.second_damage, 0.05, 2.0);
+                    number(bd, *b, "left_speed", one.left_speed, 1.0, 3.0);
+                    GetBool(bd, *b, "tint", one.second_tint, false);
+                } else if (b != nullptr) {
+                    od.Error("field \"second\" must be an object");
+                }
+                if (const json* c = Get(o, "crew"); c != nullptr && c->is_object()) {
+                    const Diag cd = od.Sub(": crew");
+                    CheckKeys(cd, *c, {"class", "alive", "refill", "paid", "ammo"});
+                    GetString(cd, *c, "class", one.crew_class, true);
+                    enemy(cd, "class", one.crew_class);
+                    GetIntRange(cd, *c, "alive", one.crew_alive, true, 1, 12);
+                    number(cd, *c, "refill", one.crew_refill, 0.0, 120.0);
+                    GetIntRange(cd, *c, "paid", one.crew_paid, false, 0, 200);
+                    number(cd, *c, "ammo", one.crew_ammo, 0.0, 10.0);
+                } else if (c != nullptr) {
+                    od.Error("field \"crew\" must be an object");
+                }
+                if (const json* t = Get(o, "tuning")) ParseBossTuning(od, *t, one.tuning);
+                if (n.OwnOf(one.boss) != nullptr) od.Error(Q(one.boss) + " is listed twice");
+                else n.own.push_back(std::move(one));
+            }
+        }
+    }
+    if (const json* p = object(s, "pay")) {
+        const Diag pd = d.Sub(": pay");
+        CheckKeys(pd, *p, {"reward_mult", "floor", "keys", "run_perks", "last_credits_mult"});
+        number(pd, *p, "reward_mult", n.pay.reward_mult, 1.0, 10.0);
+        if (GetString(pd, *p, "floor", n.pay.floor, false) && !ParseRarity(n.pay.floor)) pd.Error("floor " + Q(n.pay.floor) + " is no rarity");
+        GetIntRange(pd, *p, "keys", n.pay.keys, false, 0, 10);
+        GetIntRange(pd, *p, "run_perks", n.pay.run_perks, false, 0, 6);
+        number(pd, *p, "last_credits_mult", n.pay.last_credits_mult, 1.0, 10.0);
+    }
+    GetIntRange(d, s, "mixed_after", n.mixed_after, false, 0, 1000);
+    GetIntRange(d, s, "only_from", n.only_from, false, 0, 1000);
+    if (n.enabled && n.mutators.empty()) d.Error("enabled needs at least one mutator");
+    if (n.Find(nightmare::kEscort) != nullptr && (n.escort_class.empty() || n.escort_at.empty())) d.Error("the escort mutator needs \"escort\" with a class and \"at\"");
+    if (n.Find(nightmare::kHunter) != nullptr && n.hunter_class.empty()) d.Error("the hunter mutator needs \"hunter\"");
 }
 
 // Project Bingo's numbers (EconomyConfig::ProjectBingo); its map, length and friends are checked once everything is read.
@@ -3583,6 +3725,9 @@ void ParseNewEnemies(const Diag& d, const json& doc, EconomyConfig& eco) {
             }
         }
     }
+    if (Get(doc, "nightmare") != nullptr) {
+        if (const json* s = Section(d, doc, "nightmare")) ParseNightmare(d.Sub(": nightmare"), *s, eco.nightmare);
+    }
     if (Get(doc, "project_bingo") != nullptr) {
         if (const json* s = Section(d, doc, "project_bingo")) ParseProjectBingo(d.Sub(": project_bingo"), *s, eco.project_bingo);
     }
@@ -3604,7 +3749,7 @@ void ParseEconomy(const Diag& file, const json& doc, EconomyConfig& eco) {
     CheckKeys(d, doc, {"schema_version", "run", "rewards", "weapon_rarity", "upgrades", "supplies",
                        "credits", "rating", "damage", "shop", "run_map", "chests", "keys", "supply_crates", "enemy_threat",
                        "run_rosters", "ladder", "refine", "coop", "enemy_health", "enemy_damage", "elites", "champions", "break_ins", "anchor_grab", "map_looks",
-                       "daily", "style", "ascension", "plagas", "variants", "enemy_mods", "enemy_notes", "flash_grenades", "project_bingo", "fan_maps",
+                       "daily", "style", "ascension", "plagas", "variants", "enemy_mods", "enemy_notes", "flash_grenades", "project_bingo", "nightmare", "fan_maps",
                        "_comment"});
     if (Get(doc, "ascension") != nullptr) {
         // Ascension (EconomyConfig::Ascension, rm/ascension.h); its lengths are checked against the ladder later.
@@ -5211,6 +5356,23 @@ private:
                 eco_d.Error(what + " must be one of champions.classes (its name and health)");
         }
         if (c.economy_.break_ins.enabled && c.economy_.break_ins.classes.empty()) eco_d.Error("enabled break_ins need at least one class");
+        // A Nightmare's boss is some map's, its crew and escort travel as guests, its hunter is a champion that does.
+        if (const auto& nm = c.economy_.nightmare; nm.enabled) {
+            const Diag nd = eco_d.Sub(": nightmare");
+            const auto travels = [&](const std::string& what, const std::string& unit_class) {
+                if (!unit_class.empty() && !GuestEntry(c, unit_class)) nd.Error(what + " " + unit_class + " must be one of run_rosters.guests");
+            };
+            for (const auto& own : nm.own) {
+                if (std::none_of(c.maps_.begin(), c.maps_.end(), [&](const MapDef& m) { return m.boss && m.boss->unit_class == own.boss; }))
+                    nd.Error("own " + own.boss + " is no map's boss");
+                travels("crew", own.crew_class);
+            }
+            travels("escort", nm.escort_class);
+            travels("hunter", nm.hunter_class);
+            const auto& champs = c.economy_.champions.classes;
+            if (!nm.hunter_class.empty() && std::none_of(champs.begin(), champs.end(), [&](const auto& ch) { return ch.unit_class == nm.hunter_class; }))
+                nd.Error("hunter " + nm.hunter_class + " must be one of champions.classes (its name and health)");
+        }
         // A boss's adds (MapBoss phases) come from some map: a roster entry or another map's boss.
         for (const MapDef& m : c.maps_) {
             if (!m.boss) continue;

@@ -245,6 +245,7 @@ void RunController::AchievementArenaEnd(const ArenaResult& result, const ArenaMe
         f.character = SeatCharacter(0);
         f.boss = !boss_key.empty();
         f.boss_key = boss_key;
+        if (!result.nightmare.empty() && boss_key.rfind("boss:", 0) == 0) f.nightmare_class = boss_key.substr(5);
         f.no_damage = result.no_damage;
         f.splus = result.plus;
         f.best_chain = result.best_chain;

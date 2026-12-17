@@ -92,6 +92,15 @@ void GoTo(RunController& rc, std::size_t layer, std::size_t node) {
 struct Place {
     std::size_t layer = 0, node = 0;
 };
+// A long run's seed whose arena 8 has El Gigante as its simple boss (node 0; its Nightmare is node 1).
+std::uint64_t GiantSeed(Run& run) {
+    for (std::uint64_t seed = 1; seed <= 400; ++seed) {
+        if (run.Start(seed, "long") && Shipped()->economy().project_bingo.IsGiant(run.Layers()[7][0].map_key)) return seed;
+    }
+    FAIL("no seed draws El Gigante");
+    return 0;
+}
+
 std::optional<Place> Find(const std::vector<std::vector<RunMapNode>>& layers, std::string_view what) {
     for (std::size_t d = 0; d < layers.size(); ++d) {
         for (std::size_t n = 0; n < layers[d].size(); ++n) {
@@ -166,11 +175,12 @@ TEST_CASE("Project Bingo: without the mod a run is what it was; with it only its
         const auto& a = with.Layers();
         const auto& b = without.Layers();
         REQUIRE(a.size() == b.size());
+        const auto& pb = Shipped()->economy().project_bingo;
+        const int giantArena = Shipped()->economy().ladder.Find(pb.giant.length)->arenas;
         for (std::size_t d = 0; d < a.size(); ++d) {
-            const bool giantLayer = std::any_of(a[d].begin(), a[d].end(), [&](const RunMapNode& n) { return Shipped()->economy().project_bingo.IsGiant(n.map_key); });
-            CHECK(a[d].size() == b[d].size() + (giantLayer ? 1 : 0));
-            // Past the boss layer the roads come from one more node: its own dice go on from there.
-            if (giantLayer) break;
+            // El Gigante's arena draws its two bosses from him too (the Boss Alternative workshop): its nodes may be others.
+            CHECK(a[d].size() == b[d].size());
+            if (std::string_view(length) != "endless" && static_cast<int>(d) + 1 == giantArena) continue;
             for (std::size_t n = 0; n < b[d].size(); ++n) {
                 CHECK(b[d][n].bingo.empty());
                 // A marked one still knows what it was.
@@ -539,30 +549,37 @@ TEST_CASE("Project Bingo: both Sisters come into a full house on a small budget"
     CHECK(d.complete());
 }
 
-TEST_CASE("Project Bingo: El Gigante stands beside the long length's hard bosses, and counts as one", "[project-bingo]") {
+TEST_CASE("Project Bingo: El Gigante is one of arena 8's bosses, never its Nightmare, and his win is its simple one", "[project-bingo]") {
     const int key = Shipped()->economy().project_bingo.giant.key;
-    const auto at = [&](Run& run, std::size_t layer) {
-        std::vector<int> keys;
-        for (const RunMapNode& n : run.Layers()[layer]) keys.push_back(n.map_key);
-        return keys;
-    };
-    // Not before the easy boss falls, nor without the mod; arena 4 has U-8 and Popokarimu to itself.
+    // The Boss Alternative workshop (2026-12-17; t-gig "wait"): as likely as each of the others to be the simple boss, never
+    // the Nightmare, and never without the mod. Before the length's first win its arena has the simple one alone.
     Run fresh(true, nullptr, {"short:easy", "short:hard"});
     REQUIRE(fresh.Start(1, "long"));
-    CHECK(at(fresh, 3) == std::vector<int>{103, 304, 108});
-    CHECK(at(fresh, 7) == std::vector<int>{308});
+    CHECK(fresh.Layers()[3].size() == 2);
+    CHECK(fresh.Layers()[7].size() == 1);
     Run off(false, nullptr, {"short:easy", "short:hard", "long:easy"});
-    REQUIRE(off.Start(1, "long"));
-    CHECK(at(off, 7) == std::vector<int>{308, 511, 309});
     Run on(true, nullptr, {"short:easy", "short:hard", "long:easy"});
-    REQUIRE(on.Start(1, "long"));
-    CHECK(at(on, 3) == std::vector<int>{103, 304, 108});
-    REQUIRE(at(on, 7) == std::vector<int>{308, 511, 309, key});
-    for (const RunMapNode& n : on.Layers()[6]) CHECK(n.next == std::vector<int>{0, 1, 2, 3});
+    std::map<int, int> simple, hard;
+    for (std::uint64_t seed = 1; seed <= 200; ++seed) {
+        REQUIRE(on.Start(seed, "long"));
+        REQUIRE(off.Start(seed, "long"));
+        const auto& layer = on.Layers()[7];
+        REQUIRE(layer.size() == 2);
+        CHECK(layer[0].map_key != layer[1].map_key);
+        CHECK(layer[0].nightmare.empty());
+        CHECK_FALSE(layer[1].nightmare.empty());
+        ++simple[layer[0].map_key];
+        ++hard[layer[1].map_key];
+        for (const RunMapNode& n : off.Layers()[7]) CHECK(n.map_key != key);
+        for (const RunMapNode& n : on.Layers()[6]) CHECK(n.next == std::vector<int>{0, 1});
+    }
+    CHECK(simple[key] > 25);  // about one in four
+    CHECK(hard.count(key) == 0);
 
-    // Beaten, he opens the marathon as they do.
+    // Beaten, he is the length's simple win: its Nightmare opens the marathon.
     RunController& rc = on.h.rc;
-    GoTo(rc, 7, 3);
+    REQUIRE(on.Start(GiantSeed(on), "long"));
+    GoTo(rc, 7, 0);
     CHECK(rc.PlannedBingo() == bingo::kGiant);
     REQUIRE(rc.BeginArena(10.0).ok());
     const auto spawns = rc.DirectorTick(11.0, std::array<double, 3>{0, 0, 0});
@@ -589,17 +606,18 @@ TEST_CASE("Project Bingo: El Gigante stands beside the long length's hard bosses
     kill.enemy_id = "boss";
     REQUIRE(rc.OnEnemyKilled(kill).counted);
     REQUIRE(rc.CompleteArena(61.0).ok());
-    CHECK(rc.profile().stats.bosses_beaten.count("long:hard") == 1);
+    CHECK(rc.state().ladder_beaten == std::vector<std::string>{"long:easy"});
+    CHECK(rc.profile().stats.bosses_beaten.count("long:hard") == 0);
     CHECK(rc.profile().stats.bosses_beaten.count("boss:el_gigante") == 1);
     CHECK(rc.profile().stats.bosses_beaten.count("boss:uEm45") == 0);
 }
 
 TEST_CASE("Project Bingo: El Gigante's files missing at the last moment, the map's heavyweight fights instead", "[project-bingo]") {
     Run run(true, nullptr, {"short:easy", "short:hard", "long:easy"});
-    REQUIRE(run.Start(3, "long"));
+    REQUIRE(run.Start(GiantSeed(run), "long"));
     RunController& rc = run.h.rc;
     rc.SetBingoReady({});
-    GoTo(rc, 7, 3);
+    GoTo(rc, 7, 0);
     REQUIRE(rc.BeginArena(10.0).ok());
     const auto spawns = rc.DirectorTick(11.0, std::array<double, 3>{0, 0, 0});
     REQUIRE(spawns.size() == 1);
@@ -695,7 +713,9 @@ TEST_CASE("Project Bingo: a saved run keeps its marks, and gone on with without 
     CHECK(back.arenas.back().cult);
 
     Run run(true, nullptr, {"short:easy", "short:hard", "long:easy"});
-    REQUIRE(run.Start(1, "long"));
+    REQUIRE(run.Start(GiantSeed(run), "long"));
+    const std::vector<std::string> traits = run.Layers().back()[1].nightmare;
+    REQUIRE_FALSE(traits.empty());
     REQUIRE(run.h.rc.SaveResumePoint("").ok());
     const Profile saved = run.h.rc.profile();
     for (const bool mod : {true, false}) {
@@ -704,9 +724,11 @@ TEST_CASE("Project Bingo: a saved run keeps its marks, and gone on with without 
         h.rc.SetProjectBingo(mod ? kAllParts : StringSet{});
         REQUIRE(h.rc.ResumeRun().ok());
         const auto& bosses = h.rc.state().run_map.layers.back();
-        REQUIRE(bosses.size() == 4);
-        CHECK(pb.IsGiant(bosses[3].map_key) == mod);
-        if (!mod) CHECK(Shipped()->FindMapByStage(bosses[3].map_key)->boss);
+        REQUIRE(bosses.size() == 2);
+        CHECK(pb.IsGiant(bosses[0].map_key) == mod);
+        if (!mod) CHECK(Shipped()->FindMapByStage(bosses[0].map_key)->boss);
+        CHECK(bosses[0].map_key != bosses[1].map_key);
+        CHECK(bosses[1].nightmare == traits);  // the Nightmare beside him stays as it was
     }
 }
 

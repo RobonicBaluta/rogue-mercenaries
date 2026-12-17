@@ -961,6 +961,11 @@ void DrawHudModules(const PanelReading& s, double now) {
         int phase = 1, phases = 1;
         std::string title;  // a champion boss's (the New Enemies workshop, pq-titles): its title, affixes, a pause
         std::array<float, 4> marks{-1.0f, -1.0f, -1.0f, -1.0f};  // where the bar stops until something is done (El Gigante's climbs)
+        // A Nightmare's second boss (the Boss Alternative workshop: "a second boss gets its own health bar under the first with
+        // its name").
+        bool second = false;
+        float secondShare = 0.0f;
+        std::string secondName;
     };
     std::optional<BossBar> bossBar;
     if (arenaMap && arenaMap->boss && g->boss.unit) {
@@ -982,6 +987,22 @@ void DrawHudModules(const PanelReading& s, double now) {
             }
         }
     }
+    // A Nightmare boss: its name and mutators over its bar, its second boss's bar under it; the second's alone once the boss
+    // fell first.
+    if (!s.online) {
+        const NightmareBarsView nightmare = NightmareBars();
+        if (!nightmare.title.empty()) {
+            if (bossBar && nightmare.bossStanding) {
+                bossBar->title = nightmare.title;
+                bossBar->second = nightmare.second;
+                bossBar->secondShare = nightmare.secondShare;
+                bossBar->secondName = nightmare.secondName;
+            } else if (nightmare.second) {
+                bossBar = BossBar{nightmare.secondShare, 1, 1};
+                bossBar->title = nightmare.secondName;
+            }
+        }
+    }
     if (bossBar) {
         {
             const int phases = bossBar->phases;
@@ -990,11 +1011,15 @@ void DrawHudModules(const PanelReading& s, double now) {
             const std::string& title = bossBar->title;
             const std::array<float, 4>& marks = bossBar->marks;
             const bool marked = marks[0] > 0.0f;
+            const bool second = bossBar->second;
+            const float secondShare = bossBar->secondShare;
+            const std::string& secondName = bossBar->secondName;
             DrawHudModule(c, L.boss, 1.0f, 1.0f, [&](const HudPen& p, ImVec2) {
                 const float w = L.boss.width;
                 const float pipsW = L.boss.phases && phases > 1 ? HudPen::W(p.body, 13.0f, "PHASE") + 6.0f + static_cast<float>(phases) * 15.0f : 0.0f;
                 const float titleW = title.empty() ? 0.0f : HudPen::W(p.value, 13.0f, title.c_str());
-                const float width = std::max({w, pipsW, titleW});
+                const float secondW = second ? HudPen::W(p.value, 12.0f, secondName.c_str()) : 0.0f;
+                const float width = std::max({w, pipsW, titleW, secondW});
                 const float bx = (width - w) * 0.5f;
                 p.Fill(bx, 0.0f, bx + w, 4.0f, IM_COL32(255, 255, 255, 36), 2.0f);
                 p.Fill(bx, 0.0f, bx + w * share, 4.0f, kHudRed, 2.0f);
@@ -1015,11 +1040,20 @@ void DrawHudModules(const PanelReading& s, double now) {
                     }
                 }
                 const float below = pipsW > 0.0f ? 24.0f : marked ? 11.0f : 4.0f;
+                float bottom = below;
                 if (!title.empty()) {
                     p.Text(p.value, 13.0f, (width - titleW) * 0.5f, below + 4.0f, kHudRed, title.c_str(), 1.0f, false);
-                    return ImVec2(width, below + 20.0f);
+                    bottom = below + 20.0f;
                 }
-                return ImVec2(width, below);
+                if (second) {
+                    // The second boss: its name, then its own thinner bar.
+                    p.Text(p.value, 12.0f, (width - secondW) * 0.5f, bottom + 4.0f, kHudDim, secondName.c_str(), 1.0f, false);
+                    const float y = bottom + 20.0f;
+                    p.Fill(bx, y, bx + w, y + 3.0f, IM_COL32(255, 255, 255, 36), 2.0f);
+                    p.Fill(bx, y, bx + w * secondShare, y + 3.0f, kHudRed, 2.0f);
+                    bottom = y + 3.0f;
+                }
+                return ImVec2(width, bottom);
             });
         }
     }

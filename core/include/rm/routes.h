@@ -88,6 +88,9 @@ struct RunMapNode {
     /// The look its map is fought in (EconomyConfig::MapLooks, rm::PlanLooks): night, fog; empty: the map's own. Read it
     /// with rm::LookOf.
     std::string look;
+    /// A Nightmare boss (EconomyConfig::Nightmare, rm/nightmare.h): "own" (its boss's own difficulty) and the ids of its
+    /// mutators; empty: the boss as it is, or no boss arena.
+    std::vector<std::string> nightmare;
 };
 
 /// The arenas of a run, generated when it starts: one layer per arena, the first holding only

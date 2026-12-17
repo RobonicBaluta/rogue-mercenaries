@@ -419,10 +419,30 @@ TEST_CASE("the shipped 12-arena run: bosses on 4, 8 and 12, then the 13th arena'
         for (const RunMapNode& n : map.layers[layer]) out.push_back(n.map_key);
         return out;
     };
-    CHECK(keys(3) == std::vector<int>{103, 304, 108});
-    CHECK(keys(7) == std::vector<int>{308, 511, 309});
-    CHECK(keys(11) == std::vector<int>{508});
+    // Since the Boss Alternative workshop (2026-12-17): two different bosses of the length at each, the second its Nightmare;
+    // Uroboros Wesker alone at 12, as himself or as his Nightmare.
+    const auto two = [&](std::size_t layer, std::vector<int> of) {
+        const std::vector<int> k = keys(layer);
+        REQUIRE(k.size() == 2);
+        CHECK(k[0] != k[1]);
+        for (const int key : k) CHECK(std::find(of.begin(), of.end(), key) != of.end());
+        CHECK(map.layers[layer][0].nightmare.empty());
+        CHECK_FALSE(map.layers[layer][1].nightmare.empty());
+    };
+    two(3, {103, 304, 108});
+    two(7, {308, 511, 309});
+    CHECK(keys(11) == std::vector<int>{508});  // his Nightmare once he was beaten
     CHECK(keys(12) == std::vector<int>{506});
+    climbed.stats.bosses_beaten.insert("marathon:easy");
+    test::Harness again(loaded.content, climbed);
+    again.rc.SetArenaPool(pool, 0);
+    REQUIRE(again.rc.StartRun("chris", 9, "", "marathon").ok());
+    const auto& eleven = again.rc.state().run_map.layers[11];
+    REQUIRE(eleven.size() == 2);
+    CHECK(eleven[0].map_key == 508);
+    CHECK(eleven[1].map_key == 508);
+    CHECK(eleven[0].nightmare.empty());
+    CHECK(eleven[1].nightmare == std::vector<std::string>{"own"});
     for (const std::size_t layer : {std::size_t{1}, std::size_t{2}, std::size_t{4}, std::size_t{10}}) {
         for (const int key : keys(layer)) {
             const MapDef* m = loaded.content->FindMapByStage(key);
@@ -872,13 +892,18 @@ TEST_CASE("the shipped endless: opened by the 8-arena run, its bosses those of t
     climbed.stats.bosses_beaten = {"short:easy", "short:hard", "long:easy"};
     test::Harness h(loaded.content, climbed);
     REQUIRE(h.rc.StartRun("chris", 5, "", "endless").ok());
-    CHECK(h.rc.EndlessBossesAt(4) == std::vector<int>{103, 304, 108});
-    CHECK(h.rc.EndlessBossesAt(8) == std::vector<int>{308, 511, 309});
-    CHECK(h.rc.EndlessBossesAt(12) == std::vector<int>{103, 304, 108});  // marathon not open yet
-    // Past the 13th: three of the six open ones, then two, then one.
+    // Since the Boss Alternative workshop (2026-12-17): two different bosses of the turn's length, the second its Nightmare.
+    const auto of = [](const std::vector<int>& keys, std::vector<int> from) {
+        return keys.size() == 2 && keys[0] != keys[1] &&
+               std::all_of(keys.begin(), keys.end(), [&](int k) { return std::find(from.begin(), from.end(), k) != from.end(); });
+    };
+    CHECK(of(h.rc.EndlessBossesAt(4), {103, 304, 108}));
+    CHECK(of(h.rc.EndlessBossesAt(8), {308, 511, 309}));
+    CHECK(of(h.rc.EndlessBossesAt(12), {103, 304, 108}));  // marathon not open yet
+    // Past the 13th: two of the six open ones; from the 24th the Nightmare alone.
     CHECK(endless.scramble_after == 13);
-    CHECK(h.rc.EndlessBossesAt(16).size() == 3);
-    CHECK(h.rc.EndlessBossesAt(20).size() == 2);
+    CHECK(of(h.rc.EndlessBossesAt(16), {103, 304, 108, 308, 511, 309}));
+    CHECK(of(h.rc.EndlessBossesAt(20), {103, 304, 108, 308, 511, 309}));
     CHECK(h.rc.EndlessBossesAt(24).size() == 1);
     CHECK(h.rc.EndlessBossesAt(28).size() == 1);
     CHECK(loaded.content->economy().ladder.boss_hp_cap == 32767);

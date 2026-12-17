@@ -300,6 +300,11 @@ OfferContext RunController::MakeOfferContext(double rarity_shift) const {
     if (ChampionBossNow()) {
         if (const std::optional<Rarity> floor = ParseRarity(content_->economy().champions.boss.floor)) ctx.floor = *floor;
     }
+    // A Nightmare boss's is too (the answer "perk").
+    if (NightmareNow()) {
+        if (const std::optional<Rarity> floor = ParseRarity(content_->economy().nightmare.pay.floor); floor && RarityIndex(*floor) > RarityIndex(ctx.floor))
+            ctx.floor = *floor;
+    }
     ctx.installed_named = &installed_mod_weapons_;  // a pack unique only with its mod
     // More flash grenades where plagas are common (pq-flash): from the config's threat level, offline.
     const EconomyConfig::FlashGrenades& flash = content_->economy().flash_grenades;
@@ -735,13 +740,16 @@ void RunController::RecordBossBeaten(int map_key) {
         if (run_.arena_index > length->arenas && map_key == ladder.finale.boss) {
             key = "finale";
         } else if (const auto* tier = BossTier(content_->economy(), *length, run_.arena_index, map_key)) {
-            key = tier->id + (map_key == tier->easy_boss ? ":easy" : ":hard");
+            // The Nightmare is the length's hard boss, whoever it is; a run planned before there were any goes by the boss.
+            const bool hard = run_.nightmares ? NightmareNow() : map_key != tier->easy_boss;
+            key = tier->id + (hard ? ":hard" : ":easy");
         }
         if (!key.empty()) {
             run_.ladder_beaten.push_back(key);
             keys.push_back(std::move(key));
         }
     }
+    if (NightmareNow()) keys.push_back(nightmare::BeatenKey(map->boss->unit_class));  // the achievements'
     for (const std::string& key : keys) {
         if (!profile_.stats.bosses_beaten.insert(key).second) continue;
         run_.bosses_beaten_new.push_back(key);
@@ -765,13 +773,21 @@ std::vector<RunController::EndlessTier> RunController::EndlessTiers() const {
     const EconomyConfig::Ladder& ladder = content_->economy().ladder;
     std::vector<EndlessTier> out;
     for (const auto& length : ladder.lengths) {
-        if (LengthOpen(length)) out.push_back({BossChoices(length), length.boss_hp_mult});
+        if (LengthOpen(length)) out.push_back({run_.nightmares ? NightmarePool(length) : BossChoices(length), length.boss_hp_mult});
     }
     if (ladder.finale.boss >= 0 && Beaten("finale")) out.push_back({{ladder.finale.boss}, ladder.finale.boss_hp_mult});
     return out;
 }
 
 std::vector<int> RunController::EndlessBossesAt(int arena) const {
+    if (run_.nightmares) {
+        const nightmare::Offer offer = BossOfferAt(arena);
+        std::vector<int> out;
+        for (const int key : {offer.simple, offer.hard}) {
+            if (key >= 0) out.push_back(key);
+        }
+        return out;
+    }
     const EconomyConfig::Ladder::Endless& e = content_->economy().ladder.endless;
     const int every = e.boss_every;
     const std::vector<EndlessTier> tiers = EndlessTiers();
@@ -822,7 +838,7 @@ RunMap RunController::EndlessMap(int layers, Rng& rng) const {
         // Online, only the bosses made to work there (RunControllerOptions::boss_stages): a turn with none is a regular arena.
         for (int a = every; a < layers; a += every) plan.earlier_bosses[a] = AllowedBosses(EndlessBossesAt(a));
         plan.bosses = AllowedBosses(EndlessBossesAt(layers));
-        plan.boss_width = BossWidth(plan);
+        plan.boss_width = std::max(BossWidth(plan), run_.nightmares ? 2 : 0);
     }
     LineUpMaps(plan);
     if (!run_.run_map.layers.empty()) plan.kept = &run_.run_map.layers;  // growing: the new arenas know the ones so far
@@ -874,6 +890,7 @@ void RunController::ExtendEndless() {
     }
     for (int d = from; d < to; ++d) layers.push_back(std::move(grown.layers[static_cast<std::size_t>(d)]));
     run_.arena_count = to;
+    MarkNightmares(static_cast<std::size_t>(from));
     MarkChampions(static_cast<std::size_t>(from));
     MarkRouteChampions(run_.seed);
     // The guests again from the start of their own stream: the arenas already planned keep theirs.
@@ -913,8 +930,11 @@ std::vector<LadderUnlock> RunController::LadderUnlocksFor(const std::vector<std:
         return std::find(fresh_keys.begin(), fresh_keys.end(), key) != fresh_keys.end();
     };
     for (const auto& length : ladder.lengths) {
-        // The easy boss beaten for the first time: its alternates are a choice from now on.
-        if (fresh(length.id + ":easy")) {
+        // The easy boss beaten for the first time: its alternates are a choice from now on; with Nightmares, one of them all.
+        if (NightmareRuns()) {
+            if (fresh(length.id + ":easy") && !Beaten(length.id + ":hard"))
+                out.push_back({LadderUnlock::Kind::Nightmare, length.id, length.arenas, -1});
+        } else if (fresh(length.id + ":easy")) {
             for (const int hard : length.hard_bosses) out.push_back({LadderUnlock::Kind::HardBoss, length.id, length.arenas, hard});
             const auto& giant = content_->economy().project_bingo.giant;
             if (BingoHas(bingo::kGiant) && giant.key >= 0 && giant.length == length.id)
@@ -1076,7 +1096,8 @@ std::vector<RunController::LadderLengthView> RunController::LadderLengths() cons
         v.open = LengthOpen(length);
         v.easy_beaten = Beaten(length.id + ":easy");
         v.hard_beaten = Beaten(length.id + ":hard");
-        v.hard_open = !length.hard_bosses.empty() && v.easy_beaten;
+        v.nightmares = NightmareRuns();
+        v.hard_open = v.nightmares ? v.easy_beaten || v.hard_beaten : !length.hard_bosses.empty() && v.easy_beaten;
         v.finale_possible = FinalePossible(length);
         v.arenas = length.arenas;
         v.unlocked_by = length.unlocked_by;
@@ -1682,6 +1703,7 @@ Status RunController::StartRunWith(std::string_view op, std::string_view charact
     });
     SetUpSeat(*ch, *skin);
     run_.keys = eco.keys.enabled ? eco.keys.start : 0;
+    run_.nightmares = NightmareRuns();  // its boss arenas: a simple boss and a Nightmare, drawn by the seed (BossOfferAt)
     if (endless) {
         run_.run_map = EndlessMap(run_.arena_count, streams_->route);
     } else if (length != nullptr) {
@@ -1696,6 +1718,13 @@ Status RunController::StartRunWith(std::string_view op, std::string_view charact
             // Online, only the bosses made to work there (RunControllerOptions::boss_stages, 2026-12-09): a length whose
             // choices are all left out has a regular arena there, its champion fight with champions.
             const auto choices = [&](const EconomyConfig::Ladder::Length& tier) {
+                if (run_.nightmares) {
+                    const nightmare::Offer offer = BossOfferAt(tier.arenas);
+                    std::vector<int> two;
+                    if (offer.simple >= 0) two.push_back(offer.simple);
+                    if (offer.hard >= 0) two.push_back(offer.hard);
+                    return two;
+                }
                 return AllowedBosses(daily != nullptr ? DailyBossChoices(tier) : BossChoices(tier));
             };
             plan.layers += finale ? 1 : 0;
@@ -1704,7 +1733,7 @@ Status RunController::StartRunWith(std::string_view op, std::string_view charact
             }
             plan.bosses = choices(*length);
             plan.finale = finale ? eco.ladder.finale.boss : -1;
-            plan.boss_width = BossWidth(plan);
+            plan.boss_width = std::max(BossWidth(plan), run_.nightmares ? 2 : 0);
         }
         if (daily == nullptr) LineUpMaps(plan);  // a daily run: the same map for everyone, whatever they played
         run_.run_map = GenerateRunMap(*content_, streams_->route, MapPool(), first_arena_, plan);
@@ -1715,6 +1744,7 @@ Status RunController::StartRunWith(std::string_view op, std::string_view charact
         LineUpMaps(plan);
         run_.run_map = GenerateRunMap(*content_, streams_->route, MapPool(), first_arena_, plan);
     }
+    MarkNightmares(0);
     MarkChampions(0);
     MarkRouteChampions(seed);
     // Its own stream: planning the guests never shifts the run map or anything else.
@@ -2265,6 +2295,13 @@ Status RunController::BeginArena(double now) {
     enraged_add_.reset();
     boss_fell_back_ = false;
     enraged_adds_used_ = 0;
+    nightmare_.reset();
+    nightmare_escorts_ = 0;
+    nightmare_refills_.clear();
+    nightmare_crew_out_ = false;
+    nightmare_crew_kills_ = 0;
+    nightmare_second_off_ = false;
+    nightmare_second_since_ = -1.0;
     std::string guests;
     std::string breakIn;
     std::string bingoUsed;
@@ -2557,8 +2594,14 @@ Status RunController::BeginArena(double now) {
                     threat.guard = std::move(guard);
                 }
             }
+            // The Nightmare its node planned: the boss's own difficulty or its mutators, and what comes with it.
+            std::vector<Director::AddSpec> nightmareAdds;
+            if (planned != nullptr && !planned->nightmare.empty() && run_.nightmares && arena.boss && champion_ == nullptr) {
+                nightmareAdds = BeginNightmare(*arena.boss, planned->nightmare);
+            }
             director_.emplace(arena, budget, route->difficulty_tier, streams_->director.Next(), threat);
             if (hunter) director_->AddWave({*hunter}, now);
+            if (!nightmareAdds.empty()) director_->AddWave(std::move(nightmareAdds), now);
             director_->PickChests(content_->economy().chests.per_arena + run_.character.build.extra_chests);
             // Bonus Time hourglasses for a map without any of its own (the user's Hourglasses everywhere answers, 2026-12-15:
             // "in all maps, not only on the base mercenaries"): two on a campaign map at chest spots the chests leave free,
@@ -2570,7 +2613,8 @@ Status RunController::BeginArena(double now) {
                 if (flare.crate_spot) hourglass_taken_.push_back(*flare.crate_spot);
                 DrawHourglasses();
             }
-            run_.arenas.back().budget = director_->budget();  // a boss arena: the boss alone
+            // A boss arena: the boss alone, or both of a Nightmare's two.
+            run_.arenas.back().budget = director_->budget() + (director_->second_boss() != Director::SecondBoss::None ? 1 : 0);
             if (cult || sisters || bingoPart == bingo::kGiant) bingoUsed = bingoPart;
             // El Gigante could not be made ready: the map's own heavyweight in his place, which beats no boss.
             if (bingoPart == bingo::kGiant && bingo_ready_.count(bingoPart) == 0) {
@@ -2592,6 +2636,7 @@ Status RunController::BeginArena(double now) {
         .Add("threat", director_ ? director_->threat_level() : 0).Add("threat_held_to", director_ ? director_->pick_level() : 0)
         .Add("boss", director_ && director_->map().boss ? director_->map().boss->unit_class : std::string())
         .Add("champion", champion_ != nullptr)
+        .Add("nightmare", nightmare_ ? nightmare_->name : std::string())
         .Add("guests", guests)
         .Add("break_in", breakIn)
         .Add("look", look != nullptr ? look->id : std::string())
@@ -2599,6 +2644,11 @@ Status RunController::BeginArena(double now) {
         .Add("incoming_mult", route->modifiers.incoming_damage_mult)
         .Add("outgoing_mult", route->modifiers.outgoing_damage_mult).Add("now", now);
     if (!bingoUsed.empty()) e.Add("project_bingo", bingoUsed);
+    if (nightmare_) {
+        std::string traits;
+        for (const std::string& t : nightmare_->traits) traits += (traits.empty() ? "" : ",") + t;
+        e.Add("nightmare_traits", traits).Add("second_boss_hp", director_ ? director_->SecondBossHp() : 0);
+    }
     if (run_.style) e.Add("style_seconds", run_.arenas.back().style_seconds).Add("style_par", run_.arenas.back().style_par);
     if (!stopMods.collectors.empty()) {
         e.Add("loan_collectors", stopMods.collectors);
@@ -3257,7 +3307,10 @@ KillOutcome RunController::OnEnemyKilled(const KillEvent& kill, std::vector<Heal
     // Director ids are unique per spawn and counted once by the director itself, so they skip
     // the seen-id check (the engine reuses unit memory, and the adapter's ids name it).
     // A boss's add (MapBoss phases) is the director's but not part of the budget: the arena clears on the boss.
-    const bool add = director_ && kill.enemy_id && director_->IsAdd(*kill.enemy_id);
+    // A Nightmare's second boss is in the budget as the first: the arena clears on both.
+    const bool add = director_ && kill.enemy_id && director_->IsAdd(*kill.enemy_id) && !director_->IsSecondBoss(*kill.enemy_id);
+    // Its crew comes back as long as a boss stands: only so many of them pay (counted below, once the kill is the director's).
+    const bool crew = add && nightmare_ && nightmare_->own != nullptr && director_->IsCrew(*kill.enemy_id);
     const bool directorUnit = director_ && kill.enemy_id && director_->Died(*kill.enemy_id);
     if (director_ && !directorUnit) {
         out.ignored = true;
@@ -3278,11 +3331,13 @@ KillOutcome RunController::OnEnemyKilled(const KillEvent& kill, std::vector<Heal
         Emit(std::move(e));
         return out;
     }
-    const bool playerKill = kill.by_player && kill.grant_seat_effects;
-    if (!playerKill) ++a.non_player_kills;
+    // One of the crew past those that pay: no player kill either (no Credits, chain, charge or streak to farm), nor another's.
+    const bool crewUnpaid = crew && ++nightmare_crew_kills_ > nightmare_->own->crew_paid;
+    const bool playerKill = kill.by_player && kill.grant_seat_effects && !crewUnpaid;
+    if (!playerKill && !crewUnpaid) ++a.non_player_kills;
     const bool counts = playerKill || eco.run.non_player_kills_count_toward_budget || director_.has_value();
     if (counts) {
-        const bool within_budget = add || a.budget_kills < a.budget;
+        const bool within_budget = crewUnpaid ? false : add || a.budget_kills < a.budget;
         const int kill_index = add ? ++boss_add_kills_ : ++a.budget_kills;
         out.counted = true;
         // Every player kill feeds combat state (kill streaks, after-melee); only kills inside
@@ -4106,6 +4161,12 @@ Status RunController::BossToChampion(std::string_view champion_class, std::vecto
     }
     std::stable_sort(champion_adds_.begin(), champion_adds_.end(), [](const MapEnemy& a, const MapEnemy& b) { return a.weight > b.weight; });
     enraged_add_.reset();
+    // A Nightmare's boss that could not be made: nothing of it is left (its second, its crew), the champion is a plain one.
+    if (nightmare_) {
+        nightmare_.reset();
+        director_->DropSecondBoss();
+        if (ArenaMetrics* a = CurrentArena()) a->budget = director_->budget();
+    }
     boss_fell_back_ = true;
     // A Bonus Time card under way was the boss's: it starts over with the champion, its full time to come.
     if (ArenaMetrics* a = CurrentArena(); a != nullptr && a->bonus.Open(now)) {
@@ -4188,6 +4249,7 @@ double RunController::RewardMult(const RouteDef* route) const {
     const double base = route != nullptr ? route->reward_mult : 1.0;
     const EconomyConfig::Champions& c = content_->economy().champions;
     if (CultArena()) return base * content_->economy().project_bingo.cult.reward_mult;  // as a champion route
+    if (NightmareNow()) return base * content_->economy().nightmare.pay.reward_mult;
     // Its pay grows with its health (q.balance "scale").
     return RouteChampionNow() ? base * c.route_reward_mult * (c.pay_with_health ? c.Growth(run_.arena_index) : 1.0) : base;
 }
@@ -4378,8 +4440,10 @@ Result<ArenaResult> RunController::CompleteArena(double now, ArenaEnd end) {
         if (result.boss && !cut && a.written_off == 0) {
             RecordBossBeaten(map_stage_);
             beatenBoss = map->boss->Key();
+            if (nightmare_) result.nightmare = nightmare_->name;
         }
     }
+    if (result.nightmare.empty()) nightmare_.reset();  // left standing or cut short: it pays as any arena
     AchievementArenaEnd(result, a, beatenBoss, route.modifiers.par_time_seconds);
     // The run's last boss beaten after the needs_hard bosses: the finale's arena follows.
     const EconomyConfig::Ladder& ladder = eco.ladder;
@@ -4393,6 +4457,24 @@ Result<ArenaResult> RunController::CompleteArena(double now, ArenaEnd end) {
     }
     // Endless: its last arena (a boss) cleared, the map reaches boss_every arenas further.
     if (EndlessRun() && run_.arena_index >= run_.arena_count) ExtendEndless();
+    // A Nightmare beaten (the answer "perk"): a key, and a pick of run-only perks after the reward. The run's last arena has no
+    // reward after it: the run's Credits grow instead.
+    if (!result.nightmare.empty()) {
+        const EconomyConfig::Nightmare::Pay& pay = eco.nightmare.pay;
+        if (run_.arena_index < run_.arena_count) {
+            if (eco.keys.enabled) run_.keys += pay.keys;  // past the most one carries too: it is a prize
+            if (pay.run_perks > 0) run_.nightmare_owed = (1 << std::clamp(SeatCount(), 1, 4)) - 1;
+        } else if (pay.last_credits_mult > 1.0) {
+            result.nightmare_credits = RoundAmount(static_cast<double>(run_.credits_pending) * (pay.last_credits_mult - 1.0));
+            run_.credits_pending += result.nightmare_credits;
+            a.credits_accrued += result.nightmare_credits;
+            result.credits_accrued = a.credits_accrued;
+        }
+        Event n = MakeEvent(EventType::PerkTriggered);
+        n.Add("source", "nightmare").Add("trigger", "beaten").Add("boss", result.nightmare).Add("keys", run_.keys)
+            .Add("perk_picks", run_.nightmare_owed).Add("credits", result.nightmare_credits);
+        Emit(std::move(n));
+    }
     // A stop's loan: one arena fewer until the shop takes it.
     if (run_.loan.Any() && run_.loan.arenas > 0) {
         --run_.loan.arenas;
@@ -4600,7 +4682,9 @@ Status RunController::GrantRewardChoice(const RewardChoice& choice, std::string_
     converted = 0;
     switch (choice.kind) {
         case RewardKind::Perk:
-            return GrantPerk(choice.perk_id, source, CursePolicy::Exclude, source.rfind("stop", 0) == 0);
+            // A Nightmare boss's pick of run-only perks (rm/nightmare.h) takes them as a stop's does.
+            return GrantPerk(choice.perk_id, source, CursePolicy::Exclude, source.rfind("stop", 0) == 0 || source == "nightmare",
+                             source == "nightmare");
         case RewardKind::Weapon: {
             const Status placed = PlaceWeaponItem(choice.weapon, source);
             if (!placed.ok()) {
@@ -4708,6 +4792,7 @@ Status RunController::RerollReward() {
         return Fail(op, ErrorCode::WrongPhase, "reroll is only possible before choosing a reward");
     }
     if ((run_.crate_picking & SeatBit(run_)) != 0) return Fail(op, ErrorCode::WrongPhase, "the crate's pick is not rerolled");
+    if ((run_.nightmare_picking & SeatBit(run_)) != 0) return Fail(op, ErrorCode::WrongPhase, "a Nightmare's pick is not rerolled");
     if (run_.reroll_tokens <= 0) return Fail(op, ErrorCode::NoRerollTokens, "no reroll tokens");
     if (run_.stop_pick) return Fail(op, ErrorCode::WrongPhase, "a stop's pick is not rerolled");
     --run_.reroll_tokens;
@@ -4735,13 +4820,15 @@ Status RunController::ChooseReward(std::size_t index) {
     const RewardChoice choice = run_.reward_offer[index];
     std::int64_t converted_supplies = 0;
     const bool cratePick = (run_.crate_picking & SeatBit(run_)) != 0;  // the Signal Flare's crate (a run-only perk in it)
-    if (const Status s = GrantRewardChoice(choice, run_.stop_pick ? "stop_pick" : cratePick ? "stop_crate" : "reward",
-                                           ArenaTx(run_.arena_index, cratePick ? "crate" : "reward"), converted_supplies);
+    const bool nightmarePick = (run_.nightmare_picking & SeatBit(run_)) != 0;  // a Nightmare's run-only perks
+    if (const Status s = GrantRewardChoice(choice, run_.stop_pick ? "stop_pick" : cratePick ? "stop_crate" : nightmarePick ? "nightmare" : "reward",
+                                           ArenaTx(run_.arena_index, cratePick ? "crate" : nightmarePick ? "nightmare" : "reward"), converted_supplies);
         !s.ok()) {
         return Fail(op, ErrorCode::GrantFailed, s.message);
     }
     run_.reward_chosen = true;
     if (cratePick) run_.crate_picking &= ~SeatBit(run_);
+    if (nightmarePick) run_.nightmare_picking &= ~SeatBit(run_);
     Event e = MakeEvent(EventType::RewardSelected);
     e.Add("index", index).Add("kind", RewardKindName(choice.kind)).Add("rarity", RarityName(choice.rarity));
     if (choice.kind == RewardKind::Perk) e.Add("perk", choice.perk_id);
@@ -4751,6 +4838,7 @@ Status RunController::ChooseReward(std::size_t index) {
     if (choice.kind == RewardKind::Supplies) e.Add("supplies", choice.supplies);
     if (choice.kind == RewardKind::Refine) e.Add("weapon_instance", choice.target_instance_id);
     if (cratePick) e.Add("source", "stop_crate");
+    if (nightmarePick) e.Add("source", "nightmare");
     Emit(std::move(e));
 
     if (run_.arena_index >= run_.arena_count) {
@@ -4763,12 +4851,8 @@ Status RunController::ChooseReward(std::size_t index) {
             PrepareRouteChoices(true);
             run_.phase = Phase::RouteSelection;
         }
-    } else if (!cratePick && (run_.crate_owed & SeatBit(run_)) != 0) {
-        // The Signal Flare's crate, broken open in the arena: its pick after the reward, then the shop.
-        run_.crate_owed &= ~SeatBit(run_);
-        BuildCratePick();
     } else {
-        EnterShop();
+        NextPickOrShop();
     }
     return Status::Success();
 }
@@ -6509,6 +6593,7 @@ std::vector<SpawnRequest> RunController::DirectorTick(double now, const std::opt
                                                      const Director::PointFilter& prefer) {
     if (!director_ || !run_.active || run_.phase != Phase::ArenaActive) return {};
     QueueGuards(now);
+    DriveNightmare(now);
     return director_->Tick(now, player, prefer);
 }
 
@@ -6516,6 +6601,7 @@ std::vector<SpawnRequest> RunController::DirectorTick(double now, const std::vec
                                                      const Director::PointFilter& prefer) {
     if (!director_ || !run_.active || run_.phase != Phase::ArenaActive) return {};
     QueueGuards(now);
+    DriveNightmare(now);
     return director_->Tick(now, players, prefer);
 }
 

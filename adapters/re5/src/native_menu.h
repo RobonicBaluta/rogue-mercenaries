@@ -363,6 +363,20 @@ struct MapNode {
     bool stop = false;      // a "?" stop (rm/stops.h): the map shows "?"
     bool fresh = false;     // a map pack's map this player has not won on yet (RunController::MapIsNew): its NEW tag
     std::string look;       // the look it is fought in, as its tag says ("NIGHT"); empty: its map as it is
+    bool nightmare = false; // a boss arena's Nightmare (rm/nightmare.h): its NIGHTMARE tag, the boss named under it
+};
+// A boss arena's options as posters (the Boss Alternative workshop's look "posters", 2026-12-17: "Two big posters side by
+// side, the run above; the full run map one button away"): the simple boss and the Nightmare, each with what it does, what it
+// pays and where it leads.
+struct BossPoster {
+    int item = -1;                   // the screen's item it is
+    std::string title;               // "NIGHTMARE JILL", "U-8"
+    std::string place;               // its arena ("Prison")
+    std::vector<std::string> chips;  // a Nightmare's mutators by name ("Swift"), or "OWN TWIST"
+    std::string does;                // what makes it a Nightmare (empty: the boss as it is)
+    std::string pays, leads;         // "Naira x1.50, a reward Epic or better, ...", "The way to Wesker, 1 of 2"
+    int stage = -1;                  // its arena's picture
+    bool nightmare = false;
 };
 struct RunMap {
     std::vector<std::vector<MapNode>> layers;
@@ -371,6 +385,11 @@ struct RunMap {
     // A stop's loan on the map's top line, in rust before the note (Irving's Loan, the workshop's "On the run map" tag):
     // "IRVING WANTS ₦15K IN 3 ARENAS", then "IRVINGS MEN BREAK INTO THE NEXT 2 ARENAS". Empty: none.
     std::string debt;
+    // A boss arena's choice: its posters under a smaller map (none: the map and its details as always). `full`: Y showed the
+    // whole map instead.
+    std::vector<BossPoster> posters;
+    bool full = false;
+    [[nodiscard]] bool ShowsPosters() const { return !posters.empty() && !full; }
 };
 
 // The MUSIC screen (the user, 2026-12-08: "it has to be the album covers and a selector of what albums are gonna be playing";

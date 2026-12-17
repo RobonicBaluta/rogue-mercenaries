@@ -164,7 +164,8 @@ std::optional<Catalogue> LoadCatalogue(std::string_view json_text, const std::ve
 
 /// The counters CAREER and CHARACTERS read (CounterValue) and the ones the profile keeps itself (Profile::achievements
 /// .counters): "arenas", "headshot_kills", "melee_kills", "explosive_kills", "bosses", "dailies", "online_arenas",
-/// "stops", "bonus_maps" (maps a Bonus Time card was done on; which: "bonus_map:<map id>"), and per character "kills_as:<id>", "splus_as:<id>", "bosses_as:<id>", "marathons_as:<id>".
+/// "stops", "bonus_maps" (maps a Bonus Time card was done on; which: "bonus_map:<map id>"), "nightmare_bosses" (the Nightmare
+/// bosses beaten, each once: ProfileStats::bosses_beaten's "nightmare:<class>"), and per character "kills_as:<id>", "splus_as:<id>", "bosses_as:<id>", "marathons_as:<id>".
 bool KnownCounter(std::string_view name);
 bool KnownFeat(std::string_view feat);
 
@@ -244,6 +245,7 @@ struct ArenaFacts {
     double health_left = 1.0;      // the share of health at the clear
     bool knife_only = false;       // every hit on the boss was the knife's
     int local_hour = -1;           // the player's clock at the clear (0..23; -1 unknown)
+    std::string nightmare_class;   // a Nightmare boss beaten here (rm/nightmare.h): its class ("uEm84"); empty: none
 };
 StringSet ArenaFeats(const ArenaFacts& f);
 

@@ -69,6 +69,8 @@ constexpr ImU32 kSeatColour[2] = {IM_COL32(240, 138, 36, 255), IM_COL32(110, 186
 // A map's tier colours (1..3; 0 a boss's).
 constexpr ImU32 kTier[4] = {IM_COL32(226, 65, 44, 255), IM_COL32(201, 167, 138, 255), IM_COL32(233, 193, 112, 255),
                             IM_COL32(226, 65, 44, 255)};
+// A Nightmare boss's (the Boss Alternative workshop): a deep crimson, apart from the bosses' rust.
+constexpr ImU32 kNightmare = IM_COL32(196, 28, 58, 255);
 
 ImU32 Fade(ImU32 c, float alpha) {
     const float a = static_cast<float>((c >> IM_COL32_A_SHIFT) & 0xFF) * alpha;
@@ -1325,6 +1327,74 @@ void DrawTabs(const Canvas& c, const Layout& layout, const View& v, const ViewRo
 // arena's details with the other road beside them.
 // `second`: split screen's one map, player 2's cursor (in blue; `selected` is player 1's); `details`: the chosen arena's
 // box under the map (split screen draws a half per player instead).
+// A boss arena's choice as two posters under the run (the Boss Alternative workshop's look "posters", 2026-12-17): each the
+// arena's picture, the boss's name, a Nightmare's mutators as chips, what makes it one, what it pays and where it leads. The
+// cursor's poster framed gold; a Nightmare's in its red.
+void DrawBossPosters(const Canvas& c, const Layout& panel, const runmaplayout::Layout& l, const View& v, const ViewRow* selected) {
+    const float small = std::max(10.0f, panel.detailSize * 0.62f);
+    const int cursor = selected ? selected->index : -1;
+    for (std::size_t i = 0; i < l.posters.size() && i < v.map.posters.size(); ++i) {
+        const nativemenu::BossPoster& p = v.map.posters[i];
+        const Rect r = l.posters[i];
+        const bool lit = p.item == cursor;
+        const ImU32 accent = p.nightmare ? kNightmare : IM_COL32(255, 180, 160, 255);
+        if (lit) c.Slab({r.left - 4.0f, r.top - 4.0f, r.right + 4.0f, r.bottom + 4.0f}, IM_COL32(240, 138, 36, 50), kPanelSlant * 0.5f);
+        c.Slab(r, p.nightmare ? IM_COL32(34, 9, 12, 240) : Fade(kCell, 0.95f), kPanelSlant * 0.5f);
+        c.SlabFrame(r, lit ? kGold : Fade(accent, 0.7f), kPanelSlant * 0.5f, lit ? 2.0f : 1.0f);
+        const float pad = v.compact ? 6.0f : 10.0f;
+        // The arena's picture across the poster's top, darkened under a Nightmare.
+        const float picH = std::min(r.Height() * 0.36f, (r.Width() - 2.0f * pad) / portraits::kStageAspect);
+        const Rect pic{r.left + pad + kPanelSlant * 0.25f, r.top + pad, r.right - pad - kPanelSlant * 0.25f, r.top + pad + picH};
+        if (!c.Picture(p.stage, pic, p.nightmare ? IM_COL32(200, 150, 150, 255) : IM_COL32(255, 255, 255, 255))) c.Fill(pic, kCell);
+        if (p.nightmare) c.Fill(pic, IM_COL32(60, 0, 10, 70));
+        {
+            // Its kind in the picture's top left: NIGHTMARE or BOSS.
+            const char* kind = p.nightmare ? "NIGHTMARE" : "BOSS";
+            const float size = std::max(9.0f, small * 0.9f), w = c.Width(kind, size) + 12.0f;
+            const Rect chip{pic.left, pic.top, pic.left + w, pic.top + size + 6.0f};
+            c.Fill(chip, p.nightmare ? kNightmare : IM_COL32(20, 13, 8, 225));
+            c.Centred(kind, chip, size, p.nightmare ? kPaper : IM_COL32(255, 180, 160, 255));
+            c.Icon(p.nightmare ? "skull" : "crown", pic.right - size - 10.0f, pic.top + 4.0f, size + 4.0f, accent);
+        }
+        const Rect words{pic.left, pic.bottom + 6.0f, pic.right, r.bottom - pad};
+        float top = words.top;
+        const float nameSize = panel.rowSize;
+        c.Line(p.title, {words.left, top, words.right, top + nameSize + 2.0f}, nameSize, lit ? kGold : accent);
+        top += nameSize + 4.0f;
+        if (!p.place.empty()) {
+            c.Line(p.place, {words.left, top, words.right, top + small + 2.0f}, small, kMuted);
+            top += small + 6.0f;
+        }
+        if (!p.chips.empty()) {
+            float x = words.left;
+            const float size = std::max(9.0f, small * 0.85f);
+            for (const std::string& chip : p.chips) {
+                const float w = c.Width(chip, size) + 14.0f;
+                if (x + w > words.right) break;
+                const Rect box{x, top, x + w, top + size + 6.0f};
+                c.Slab(box, IM_COL32(20, 13, 8, 220), kChipSlant);
+                c.SlabFrame(box, kNightmare, kChipSlant);
+                c.Centred(chip, box, size, kPaper);
+                x += w + 6.0f;
+            }
+            top += size + 12.0f;
+        }
+        const float helpSize = panel.helpSize * 0.78f;
+        // What it pays and where it leads at the bottom; what it does above them.
+        float bottom = words.bottom;
+        if (!p.leads.empty()) {
+            c.Line(p.leads, {words.left, bottom - small - 2.0f, words.right, bottom}, small, kMuted);
+            bottom -= small + 6.0f;
+        }
+        if (!p.pays.empty()) {
+            const float h = std::min(c.WrappedHeight(p.pays, helpSize, words.Width()), std::max(0.0f, bottom - top));
+            c.Block(p.pays, {words.left, bottom - h, words.right, bottom}, helpSize, kGreen);
+            bottom -= h + 6.0f;
+        }
+        if (!p.does.empty() && bottom > top) c.Block(p.does, {words.left, top, words.right, bottom}, helpSize, kPaper);
+    }
+}
+
 void DrawRunMap(const Canvas& c, const Layout& panel, const View& v, const ViewRow* selected, const ViewRow* second = nullptr,
                 bool details = true, const runmaplayout::Layout* given = nullptr) {
     using nativemenu::MapNode;
@@ -1361,6 +1431,16 @@ void DrawRunMap(const Canvas& c, const Layout& panel, const View& v, const ViewR
         x += 19.0f;
         c.Line("BOSS", {x, l.legend.top, x + c.Width("BOSS", small) + 1.0f, l.legend.bottom}, small, kMuted);
         x += c.Width("BOSS", small) + 18.0f;
+        // A Nightmare boss on the map (the Boss Alternative workshop): its skull.
+        const bool nightmares = std::any_of(v.map.layers.begin(), v.map.layers.end(), [](const auto& layer) {
+            return std::any_of(layer.begin(), layer.end(), [](const MapNode& n) { return n.nightmare; });
+        });
+        if (nightmares) {
+            c.Icon("skull", x, mid - 7.0f, 14.0f, kNightmare);
+            x += 19.0f;
+            c.Line("NIGHTMARE", {x, l.legend.top, x + c.Width("NIGHTMARE", small) + 1.0f, l.legend.bottom}, small, kMuted);
+            x += c.Width("NIGHTMARE", small) + 18.0f;
+        }
         // A loan's tag (Irving's Loan) right-aligned, the note before it when both fit after the legend; the tag alone when not.
         float right = l.legend.right;
         if (!v.map.debt.empty()) {
@@ -1479,9 +1559,10 @@ void DrawRunMap(const Canvas& c, const Layout& panel, const View& v, const ViewR
             const float bob = node.state == MapNode::State::Later ? 1.6f * static_cast<float>(std::sin(t * 1.7)) * c.scale : 0.0f;
             TransformVertices(c.draw, glyph, c.At(midX, midY), grow, grow, rock, 0.0f, bob, 1.0f);
         } else if (node.boss) {
-            c.Fill(picture, Fade(IM_COL32(70, 22, 12, 255), alpha));
+            c.Fill(picture, Fade(node.nightmare ? IM_COL32(44, 8, 14, 255) : IM_COL32(70, 22, 12, 255), alpha));
             const float s = std::min(picture.Height() * 0.62f, 26.0f);
-            c.Icon("crown", (r.left + r.right - s) * 0.5f, (picture.top + picture.bottom - s) * 0.5f, s, Fade(IM_COL32(255, 210, 190, 255), alpha));
+            c.Icon(node.nightmare ? "skull" : "crown", (r.left + r.right - s) * 0.5f, (picture.top + picture.bottom - s) * 0.5f, s,
+                   Fade(node.nightmare ? kNightmare : IM_COL32(255, 210, 190, 255), alpha));
         } else if (!c.Picture(node.stage, picture, Fade(IM_COL32(255, 255, 255, 255), alpha))) {
             c.Fill(picture, Fade(kCell, alpha));
             c.Icon("flag", (r.left + r.right - 18.0f) * 0.5f, (picture.top + picture.bottom - 18.0f) * 0.5f, 18.0f, Fade(kMuted, alpha * 0.6f));
@@ -1522,6 +1603,13 @@ void DrawRunMap(const Canvas& c, const Layout& panel, const View& v, const ViewR
             c.Fill(chip, Fade(kGold, std::max(alpha, 0.85f)));
             c.Centred("NEW", chip, size, kInk);
         }
+        if (node.nightmare) {
+            // A Nightmare boss (the Boss Alternative workshop): its tag in the picture's top left corner.
+            const float size = std::max(8.0f, small * 0.8f), w = c.Width("NIGHTMARE", size) + 8.0f;
+            const Rect chip{r.left, picture.top, std::min(r.right, r.left + w), picture.top + size + 4.0f};
+            c.Fill(chip, Fade(kNightmare, std::max(alpha, 0.85f)));
+            c.Centred("NIGHTMARE", chip, size, kPaper);
+        }
         if (!node.look.empty()) {
             // Fought at night or in fog (rm/map_looks.h): its tag in the picture's bottom left corner, over the name.
             const float size = std::max(8.0f, small * 0.8f), w = c.Width(node.look, size) + 8.0f;
@@ -1538,6 +1626,10 @@ void DrawRunMap(const Canvas& c, const Layout& panel, const View& v, const ViewR
         }
     }
     if (!details) return;
+    if (!l.posters.empty()) {
+        DrawBossPosters(c, panel, l, v, selected);
+        return;
+    }
     // The details: the chosen arena's picture, its name, tier and help; the other road beside them.
     const Rect d = l.details;
     c.Fill({d.left, d.top - 1.0f, d.right, d.top}, kRule);
