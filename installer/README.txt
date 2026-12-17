@@ -1283,6 +1283,20 @@ ONLINE LEADERBOARDS
       Patch El Gigante has the memory he needs. A dog's kill in split screen gives the
       other half its own view back at once, and a dog killed by a special, fire or
       poison stays dead.
+    - New in 0.3.9e: El Gigante (Project Bingo) walks, chases you and can be climbed out
+      on the Savanna: there he only stood still. While he kneels with his back open,
+      shots and the flamethrower at the big parasite on it cut him too, as far as that
+      round's cut goes, so a climb is no longer the only way: the last round's cut from
+      the ground kills him.
+    - New in 0.3.9e: when a newer version is out, a card above the Rogue menu says so,
+      once per version. The game asks Rogue Launcher's server for the newest version
+      once a start and sends nothing of yours. Rogue Launcher, a download of its own,
+      installs, updates and switches the mod's versions.
+    - New in 0.3.9e: fixes from your reports. The Sewers' trap rooms no longer keep an
+      invisible floor and wall where the spiked presses were, so nobody stands on thin
+      air there. In the Nightmare U-8 fight the Lickers stand still and can't hurt you
+      while U-8 falls, takes a grenade or has you in its grab. No more crash just after
+      SAVE AND LEAVE (an enemy was still placed as the arena closed).
     - New in 0.3.6b: Ammo Belt really makes every ammo stack half again as high: handgun
       75, machine gun 225, shotgun and rifle 45, magnum and grenade rounds 18. It aimed
       below the game's own stacks and changed nothing; the other perks and skins that
