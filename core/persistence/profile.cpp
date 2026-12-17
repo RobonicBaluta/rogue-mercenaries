@@ -1,6 +1,7 @@
 #include "rm/profile.h"
 
 #include <algorithm>
+#include <tuple>
 #include <condition_variable>
 #include <cstdio>
 #include <fstream>
@@ -165,6 +166,7 @@ json Body(const Profile& p) {
     j["stats"]["maps_won"] = SetToJson(p.stats.maps_won);
     j["stats"]["last_run_maps"] = p.stats.last_run_maps;
     j["next_run_number"] = p.next_run_number;
+    if (!p.seal_id.empty()) j["seal"] = {{"id", p.seal_id}, {"serial", p.seal_serial}};
     if (p.active_run) {
         const ActiveRunCheckpoint& a = *p.active_run;
         j["active_run"] = {
@@ -178,11 +180,18 @@ json Body(const Profile& p) {
         // The resume point as nested objects (readable in the file); text that is no JSON object
         // is dropped (the run is then only settled, as before).
         for (const auto& [key, text] : {std::pair<const char*, const std::string*>{"resume", &a.resume},
-                                        std::pair<const char*, const std::string*>{"resume_adapter", &a.resume_adapter}}) {
+                                        std::pair<const char*, const std::string*>{"resume_adapter", &a.resume_adapter},
+                                        std::pair<const char*, const std::string*>{"fight_adapter", &a.fight_adapter}}) {
             if (text->empty()) continue;
             json parsed = json::parse(*text, nullptr, false);
             if (parsed.is_object()) j["active_run"][key] = std::move(parsed);
         }
+        // The fight under way and what is known of it (the Cheaters workshop): only when there is one.
+        if (a.fight_arena > 0) j["active_run"]["fight_arena"] = a.fight_arena;
+        if (a.fight_crashed) j["active_run"]["fight_crashed"] = true;
+        if (a.fight_left) j["active_run"]["fight_left"] = true;
+        if (!a.fight_marks.empty()) j["active_run"]["fight_marks"] = a.fight_marks;
+        if (a.save_mismatch) j["active_run"]["save_mismatch"] = true;
     } else {
         j["active_run"] = nullptr;
     }
@@ -394,6 +403,11 @@ Result<ParsedProfile> ParseV1(const json& doc) {
         err = "next_run_number must be >= 1";
         return fail();
     }
+    // The seal (the Cheaters workshop): a profile from before it has none.
+    if (const auto seal = doc.find("seal"); seal != doc.end() && seal->is_object()) {
+        if (const auto id = seal->find("id"); id != seal->end() && id->is_string()) p.seal_id = id->get<std::string>().substr(0, 64);
+        if (const auto n = seal->find("serial"); n != seal->end() && n->is_number_unsigned()) p.seal_serial = n->get<std::uint64_t>();
+    }
     const auto active = doc.find("active_run");
     if (active != doc.end() && !active->is_null()) {
         if (!active->is_object()) {
@@ -419,10 +433,24 @@ Result<ParsedProfile> ParseV1(const json& doc) {
         }
         a.arenas_cleared = static_cast<int>(cleared);
         for (const auto& [key, text] : {std::pair<const char*, std::string*>{"resume", &a.resume},
-                                        std::pair<const char*, std::string*>{"resume_adapter", &a.resume_adapter}}) {
+                                        std::pair<const char*, std::string*>{"resume_adapter", &a.resume_adapter},
+                                        std::pair<const char*, std::string*>{"fight_adapter", &a.fight_adapter}}) {
             const auto it = active->find(key);
             if (it != active->end() && it->is_object()) *text = it->dump();
         }
+        if (const auto it = active->find("fight_arena"); it != active->end() && it->is_number_integer()) {
+            a.fight_arena = static_cast<int>(std::clamp<std::int64_t>(it->get<std::int64_t>(), 0, 100000));
+        }
+        if (const auto it = active->find("fight_crashed"); it != active->end() && it->is_boolean()) a.fight_crashed = it->get<bool>();
+        if (const auto it = active->find("fight_left"); it != active->end() && it->is_boolean()) a.fight_left = it->get<bool>();
+        if (const auto it = active->find("fight_marks"); it != active->end() && it->is_object()) {
+            for (const auto& [kind, n] : it->items()) {
+                if (!kind.empty() && kind.size() <= 32 && n.is_number_integer()) {
+                    a.fight_marks[kind] = static_cast<int>(std::clamp<std::int64_t>(n.get<std::int64_t>(), 0, 1000000));
+                }
+            }
+        }
+        if (const auto it = active->find("save_mismatch"); it != active->end() && it->is_boolean()) a.save_mismatch = it->get<bool>();
         p.active_run = std::move(a);
     }
     if (const auto online = doc.find("online_run"); online != doc.end()) {
@@ -785,12 +813,13 @@ struct ProfileStore::Written {
     std::string backup_error;  // the .bak copy failed (the save itself may still be fine)
     std::size_t bytes = 0;
     std::int64_t credits = 0;
+    std::uint64_t serial = 0;  // the profile's seal_serial (its ProfileSaved event says it: the seal follows what is on disk)
 };
 
 struct ProfileStore::Worker {
     std::mutex mutex;
     std::condition_variable wake, idle;
-    std::optional<std::pair<std::string, std::int64_t>> pending;  // the text to write and its credits
+    std::optional<std::tuple<std::string, std::int64_t, std::uint64_t>> pending;  // the text to write, its credits, its serial
     bool busy = false;
     bool stop = false;
     std::vector<Written> finished;
@@ -835,7 +864,7 @@ void ProfileStore::SetBackground(bool on) {
             w->busy = true;
             lock.unlock();
             Written out;
-            out.status = WriteText(job.first, job.second, false, &out);
+            out.status = WriteText(std::get<0>(job), std::get<1>(job), std::get<2>(job), false, &out);
             lock.lock();
             w->busy = false;
             w->finished.push_back(std::move(out));
@@ -850,7 +879,7 @@ Status ProfileStore::SaveInBackground(const Profile& profile) {
     std::string text = SerializeProfile(profile);
     {
         std::lock_guard lock(worker_->mutex);
-        worker_->pending.emplace(std::move(text), profile.credits.balance());  // replaces one still waiting
+        worker_->pending.emplace(std::move(text), profile.credits.balance(), profile.seal_serial);  // replaces one still waiting
     }
     worker_->wake.notify_one();
     return Status::Success();
@@ -884,7 +913,7 @@ std::vector<Status> ProfileStore::PumpBackground() {
             Event e;
             e.type = EventType::ProfileSaved;
             e.level = EventLevel::Debug;
-            e.Add("path", rm::PathText(main_)).Add("credits", w.credits).Add("bytes", w.bytes).Add("background", true);
+            e.Add("path", rm::PathText(main_)).Add("credits", w.credits).Add("bytes", w.bytes).Add("background", true).Add("serial", w.serial);
             sink_->OnEvent(e);
         }
     }
@@ -973,10 +1002,10 @@ ProfileLoadResult ProfileStore::Load() {
 
 Status ProfileStore::Save(const Profile& profile) {
     Flush();  // a background save still waiting goes first
-    return WriteText(SerializeProfile(profile), profile.credits.balance(), true, nullptr);
+    return WriteText(SerializeProfile(profile), profile.credits.balance(), profile.seal_serial, true, nullptr);
 }
 
-Status ProfileStore::WriteText(const std::string& text, std::int64_t credits, bool emit, Written* out) {
+Status ProfileStore::WriteText(const std::string& text, std::int64_t credits, std::uint64_t serial, bool emit, Written* out) {
     std::error_code ec;
     if (main_.has_parent_path()) fs::create_directories(main_.parent_path(), ec);
 
@@ -1008,12 +1037,13 @@ Status ProfileStore::WriteText(const std::string& text, std::int64_t credits, bo
     if (out != nullptr) {
         out->bytes = text.size();
         out->credits = credits;
+        out->serial = serial;
     }
     if (emit && sink_ != nullptr) {
         Event e;
         e.type = EventType::ProfileSaved;
         e.level = EventLevel::Debug;
-        e.Add("path", rm::PathText(main_)).Add("credits", credits).Add("bytes", text.size());
+        e.Add("path", rm::PathText(main_)).Add("credits", credits).Add("bytes", text.size()).Add("serial", serial);
         sink_->OnEvent(e);
     }
     return Status::Success();

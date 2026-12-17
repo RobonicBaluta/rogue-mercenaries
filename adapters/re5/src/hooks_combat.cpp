@@ -1181,6 +1181,7 @@ void __fastcall PlayerSubHpDetour(std::uintptr_t self, void*, std::int16_t amoun
     result.hpBefore = hit.hp;
     result.hpAfter = after ? after->hp : 0;
     result.maxHp = after ? after->max : hit.maxHp;
+    result.rescued = decision.preventDeath;
     g_sink->PlayerHitDone(result);
 }
 

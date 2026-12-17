@@ -241,6 +241,10 @@ inline BoardScreenParts BoardScreen(const rm::Content& content, const BoardInput
             row.stats.push_back({"WHO", metamenus::Who(content, r.character_id, r.skin_id)});
             if (r.ascension > 0) row.stats.push_back({"ASCENSION " + std::to_string(r.ascension), AscensionLine(r)});
             if (!r.arenas.empty()) row.stats.push_back({"BOSS", BossesLine(r.arenas)});
+            // The Cheaters workshop (2026-12-17, "redone arenas shown on the boards").
+            if (const int redone = rm::leaderboard::RedoneArenas(r.arenas); redone > 0) {
+                row.stats.push_back({"REDONE", metamenus::Count(redone, "arena played again", "arenas played again")});
+            }
             if (r.hits >= 0) row.stats.push_back({"HITS TAKEN", rm::score::FormatPoints(r.hits) + " in " + metamenus::Count(static_cast<std::int64_t>(r.arenas.empty() ? r.arenas_cleared : static_cast<int>(r.arenas.size())), "arena", "arenas")});
             if (!r.version.empty()) row.stats.push_back({"VERSION", r.version});
             for (const auto& a : r.arenas) row.bars.push_back({plain(a.map), a.score, a.boss});
@@ -334,6 +338,7 @@ inline RunCardParts RunCards(const rm::Content& content, const RunCardInputs& in
         card.totals.push_back({"TIME", Clock(r.seconds)});
         card.totals.push_back({"KILLS", rm::score::FormatPoints(r.kills)});
         if (r.hits >= 0) card.totals.push_back({"HITS TAKEN", rm::score::FormatPoints(r.hits)});
+        if (const int redone = rm::leaderboard::RedoneArenas(r.arenas); redone > 0) card.totals.push_back({"REDONE", std::to_string(redone)});
         card.totals.push_back({"ARENAS", r.endless ? std::to_string(r.arenas_cleared) + " cleared"
                                                    : std::to_string(r.arenas_cleared) + " of " + std::to_string(r.arena_count)});
         if (!r.posted.empty()) card.totals.push_back({"POSTED", r.posted});
@@ -351,7 +356,7 @@ inline RunCardParts RunCards(const rm::Content& content, const RunCardInputs& in
         for (const auto& a : r.arenas) {
             nativemenu::BoardRun::Arena row;
             row.n = std::to_string(a.n);
-            row.map = plain(a.map);
+            row.map = plain(a.map) + (a.redo ? " (REDONE)" : "");
             row.points = rm::score::FormatPoints(a.score);
             row.time = Clock(a.seconds);
             row.kills = rm::score::FormatPoints(a.kills);

@@ -5,6 +5,7 @@
 #pragma once
 
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -30,6 +31,7 @@ struct ReceiptArena {
     int hits = 0;
     std::int64_t score = 0;
     bool cleared = true;  // false: the arena the run ended in
+    bool redo = false;    // played again after its fight was left (the boards show it; the Cheaters workshop, 2026-12-17)
     bool operator==(const ReceiptArena&) const = default;
 };
 
@@ -58,6 +60,13 @@ struct RunReceipt {
     std::string mod_version;
     bool unlocked = false;   // the unlocked package
     bool developer = false;  // developer settings were on during it (invulnerable, damage multipliers, the Tester, ...)
+    // The Cheaters workshop (2026-12-17): fights left and played again; an older save put back (the seal); rule files that are
+    // not the shipped ones (those two never post); a trainer's marks seen, each kind's count (the server holds such a run for
+    // a look). A record from before them has none.
+    int redos = 0;
+    bool save_mismatch = false;
+    bool rules_changed = false;
+    std::map<std::string, int> marks;
     bool operator==(const RunReceipt&) const = default;
 };
 
@@ -68,7 +77,7 @@ RunReceipt MakeReceipt(const RunSummary& s, const ReceiptContext& context, int p
 /// Its arenas' scores added up.
 std::int64_t ArenasTotal(const RunReceipt& r);
 /// Why it may not go on a board, empty when it may: "unlocked", "developer", "version" (none), "board" (none known),
-/// "total" (not its arenas' scores added up, or below zero).
+/// "total" (not its arenas' scores added up, or below zero), "save" (an older save was put back), "rules" (changed rule files).
 std::string ReceiptRefusal(const RunReceipt& r);
 /// One line of JSON, and back (nullopt for anything that is not a receipt of a known schema).
 std::string SerializeReceipt(const RunReceipt& r);

@@ -2738,7 +2738,16 @@ SEASON_REFUSED = {  # (action, HTTP status): what the page says when the service
     ("ignore", 404): "No such payment.",
     ("wipe", 404): "No such wallet.",
     ("discord_unclaim", 404): "Nobody on Discord has claimed that tag.",
+    ("review_approve", 404): "That run is gone.",
+    ("review_approve", 409): "That run is not held or hidden any more.",
+    ("review_hide", 404): "That run is gone.",
+    ("review_block", 404): "No such player.",
+    ("review_unblock", 404): "No such player.",
+    ("report_close", 404): "That report is gone.",
+    ("review_recheck", 409): "No season is on: there is nothing to check.",
 }
+SEASON_PLAYER = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+REVIEW_OUTCOMES = ("fine", "hidden", "blocked")
 
 
 def season_service() -> tuple[str, str]:
@@ -2887,6 +2896,32 @@ def clean_player(r) -> dict | None:
             "blocked": bool(r.get("blocked")), "wiped": bool(r.get("wiped"))}
 
 
+def clean_review_run(r) -> dict | None:
+    """A run on the review list (the Cheaters workshop, 2026-12-17: functions/_shared/review.ts): held, hidden or approved,
+    with why and whose. Its receipt never comes; the names are players' own (shown as text)."""
+    if not isinstance(r, dict) or (rid := _sid(r.get("id"))) is None or not isinstance(rid, int):
+        return None
+    player = _text(r.get("player"), 40)
+    review = _text(r.get("review"), 12)
+    return {"id": rid, "run_id": _text(r.get("run_id"), 20), "board": _text(r.get("board"), 30), "day": _text(r.get("day"), 12),
+            "total": _int(r.get("total")), "created_at": _text(r.get("created_at"), 40), "hidden": bool(r.get("hidden")),
+            "review": review if review in ("held", "hidden", "approved") else "", "why": _text(r.get("why"), 300),
+            "reviewed_at": _text(r.get("reviewed_at"), 40), "player": player if SEASON_PLAYER.match(player) else "",
+            "name": _text(r.get("name"), 60), "tag": _text(r.get("tag"), 12), "blocked": bool(r.get("blocked"))}
+
+
+def clean_report(r) -> dict | None:
+    """A player's report of a run, with the run as the list has it."""
+    if not isinstance(r, dict) or (rid := _sid(r.get("id"))) is None or not isinstance(rid, int):
+        return None
+    run = r.get("run") if isinstance(r.get("run"), dict) else {}
+    return {"id": rid, "reason": _text(r.get("reason"), 300), "created_at": _text(r.get("created_at"), 40),
+            "reporter": _text(r.get("reporter"), 60), "run": clean_review_run(run)}
+
+
+REVIEW_PARTS = (("held", clean_review_run), ("reports", clean_report), ("recent", clean_review_run))
+
+
 class SeasonRefused(DeskError):
     """The service answered an action with a 4xx other than 401: its words, kept for the page."""
 
@@ -2897,7 +2932,9 @@ class SeasonRefused(DeskError):
 
 class SeasonDesk:
     """The season-desk function for the Season tab: the held runs, the payments and the supporters read together and kept
-    SEASON_CACHE seconds (the rows read before stay when a read fails); players searched on demand; every action reads again."""
+    SEASON_CACHE seconds (the rows read before stay when a read fails); players searched on demand; every action reads again.
+    The review list (the Cheaters workshop: runs held for a look, players' reports, the fortnight's decisions) is read with
+    them; a function without it yet says so on its own part and the rest of the tab goes on."""
 
     PARTS = (("queue", clean_held), ("payments", clean_payment), ("supporters", clean_supporter))
     KIND_ORDER = ("setup", "nokey", "badkey", "down")
@@ -2906,6 +2943,8 @@ class SeasonDesk:
         self.lock = threading.Lock()  # the rows
         self.reading = threading.Lock()  # one read of the service at a time
         self.rows: dict[str, list[dict]] = {k: [] for k, _ in self.PARTS}
+        self.review: dict[str, list[dict]] = {k: [] for k, _ in REVIEW_PARTS}
+        self.review_problem: str | None = None
         self.read = self.tried = 0.0
         self.problem: TesterProblem | None = None
 
@@ -2957,8 +2996,10 @@ class SeasonDesk:
             if not force and time.time() - self.tried < SEASON_CACHE:  # read by another request while this one waited
                 return
             self.tried = time.time()
-            with concurrent.futures.ThreadPoolExecutor(len(self.PARTS)) as pool:
+            with concurrent.futures.ThreadPoolExecutor(len(self.PARTS) + 1) as pool:
                 futures = {k: pool.submit(self.call, k) for k, _ in self.PARTS}
+                futures["review_list"] = pool.submit(self.call, "review_list")
+            self.read_review(futures["review_list"])
             got, problems = {}, []
             for k, clean in self.PARTS:
                 try:
@@ -2987,13 +3028,37 @@ class SeasonDesk:
         finally:
             self.reading.release()
 
+    def read_review(self, future) -> None:
+        """The review list's answer: kept, or why it could not be read (the rows read before stay)."""
+        try:
+            got = future.result()
+        except SeasonRefused as e:
+            self.review_problem = (f"The season-desk function has no review list yet ({e}): deploy functions/season-desk with "
+                                   "functions/_shared/review.ts.")
+            return
+        except TesterProblem as e:
+            self.review_problem = str(e)
+            return
+        parts = {}
+        for k, clean in REVIEW_PARTS:
+            rows = got.get(k)
+            if not isinstance(rows, list):
+                self.review_problem = f"The review list's answer has no {k} list: the function needs a look."
+                return
+            parts[k] = [c for c in map(clean, rows[:500]) if c]
+        with self.lock:
+            self.review = parts
+        self.review_problem = None
+
     def view(self, refresh: bool = False) -> dict:
         self.refresh(refresh)
         with self.lock:
             rows = {k: list(v) for k, v in self.rows.items()}
+            review = {k: list(v) for k, v in self.review.items()}
         p = self.problem
         stamp = lambda t: dt.datetime.fromtimestamp(t).astimezone().isoformat(timespec="seconds") if t else None  # noqa: E731
-        return {**rows, **season_config(), "waiting": len(rows["queue"]),
+        return {**rows, **season_config(), "waiting": len(rows["queue"]), "review": review,
+                "review_waiting": len(review["held"]) + len(review["reports"]), "review_problem": self.review_problem,
                 "unassigned": sum(1 for x in rows["payments"] if x["status"] == "unassigned"),
                 "read": stamp(self.read), "tried": stamp(self.tried), "every": SEASON_CACHE, "keyfile": str(TESTER_KEY_FILE),
                 "problem": {"kind": p.kind, "error": str(p), "fix": p.fix} if p else None}
@@ -3060,6 +3125,33 @@ class SeasonDesk:
             tag = self.tag(b.get("tag"))
             self.act("discord_unclaim", {"tag": tag})
             return {"tag": tag}
+        # The review list (the Cheaters workshop): Approve, Hide run, Block player, a report closed, the season checked again.
+        if verb in ("review_approve", "review_hide"):
+            rid = b.get("id")
+            if not isinstance(rid, int) or isinstance(rid, bool) or rid <= 0:
+                raise DeskError("not a run id")
+            fields = {"id": rid}
+            if verb == "review_hide" and (why := one_line(str(b.get("why") or ""), 300)):
+                fields["why"] = why
+            out = self.act(verb, fields)
+            return {"id": rid, "review": _text(out.get("review"), 12), "bounty": _int(out.get("bounty")), "taken": _int(out.get("taken"))}
+        if verb in ("review_block", "review_unblock"):
+            player = str(b.get("player") or "")
+            if not SEASON_PLAYER.match(player):
+                raise DeskError("not a player id")
+            out = self.act(verb, {"player": player})
+            return {"player": player, "blocked": verb == "review_block", "hidden": _int(out.get("hidden")), "taken": _int(out.get("taken"))}
+        if verb == "report_close":
+            rid = b.get("id")
+            outcome = b.get("outcome") or "fine"
+            if not isinstance(rid, int) or isinstance(rid, bool) or rid <= 0 or outcome not in REVIEW_OUTCOMES:
+                raise DeskError("a report closes by its id, as fine, hidden or blocked")
+            self.act(verb, {"id": rid, "outcome": outcome})
+            return {"id": rid, "outcome": outcome}
+        if verb == "review_recheck":
+            out = self.act(verb, {})
+            held = out.get("held") if isinstance(out.get("held"), list) else []
+            return {"checked": _int(out.get("checked")), "held": len(held)}
         raise DeskError("no such season action")
 
 
@@ -5339,7 +5431,8 @@ def serve(desk: Desk, port: int, open_browser: bool) -> None:
             if m := re.fullmatch(r"/api/testers/(download|send|open-folder)", path):
                 act = {"download": TESTERS.download, "send": TESTERS.send, "open-folder": TESTERS.open_folder}[m.group(1)]
                 return self.run(lambda: (lambda b: {k: v for k, v in act(str(b.get("key", ""))).items() if k != "session"})(self.body()))
-            if m := re.fullmatch(r"/api/season/(decide|players|wipe|assign|refund|ignore|unclaim)", path):
+            if m := re.fullmatch(r"/api/season/(decide|players|wipe|assign|refund|ignore|unclaim|review_approve|review_hide|review_block|"
+                                 r"review_unblock|report_close|review_recheck)", path):
                 return self.run(lambda: SEASON.post(m.group(1), self.body()))
             if path.startswith("/api/roadmap/"):
                 return self.run(lambda: self.roadmap(path[len("/api/roadmap/"):], self.body()))

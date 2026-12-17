@@ -5,7 +5,9 @@ second desk on a free port reads it with a desk key in a temporary bot folder, a
 held runs, the payments (unassigned first, no raw webhook body) and the supporters read together, the tiers and limits from
 configs/season.json, no key, a wrong key and a service that is down said plainly (the rows read before kept), the 20-second
 cache and Refresh, every button's route (decide, players, wipe, assign, refund, ignore, unclaim) with its checks and its
-refusals in words, and the page's own wiring. The real desk, its chats, the service and the repo are not touched.
+refusals in words, the review list of the Cheaters workshop (held runs, reports, the fortnight's decisions; Approve, Hide
+run, Block player, Unblock, a report closed, the season checked again; a function without it said on its own part), and
+the page's own wiring. The real desk, its chats, the service and the repo are not touched.
 
     python tools/bugdesk/test_season.py          prints each check; exit 0 when all pass
 """
@@ -88,6 +90,17 @@ def reset_state() -> None:
             {"wallet": "not a wallet", "names": ["Bad"]},
         ],
         "claims": {"RM-7K2QX": "100000000000000002", "RM-ANN00": "100000000000000001"},
+        "review": {
+            "held": [{"id": 3280, "run_id": "run_0274", "board": "runs", "day": None, "total": 3458954, "created_at": "2026-12-17T10:37:16Z",
+                      "hidden": True, "review": "held", "why": "arena 18: 3,029 points a kill, the most is 3,000", "reviewed_at": None,
+                      "player": "4f1c2a7e-0000-4000-8000-000000000001", "name": "Ann <b>", "tag": "RM-ANN00", "blocked": False,
+                      "receipt": {"secret": "receipt-detail-not-for-the-page"}},
+                     {"id": "../x", "review": "held"}],
+            "reports": [{"id": 1, "run": {"id": 3160, "run_id": "run_0261", "board": "runs", "total": 900, "review": None, "hidden": False,
+                                          "player": "not a uuid", "name": "Bob"}, "reason": "reported from the game", "reporter": "Ann",
+                         "created_at": "2026-12-17T02:17:33Z"}],
+            "recent": [],
+        },
         "tags": {"RM-7K2QX": BOB_WALLET, "RM-ANN00": ANN_WALLET, "RM-ANN01": ANN_WALLET},
     })
 
@@ -143,6 +156,29 @@ class Service(BaseHTTPRequestHandler):
             return self.send(400, {"ok": False, "error": f"unknown action {a}"})
         if a in ("queue", "payments", "supporters"):
             return self.send(200, {"rows": STATE[a]})
+        if a == "review_list":
+            return self.send(200, STATE["review"])
+        if a in ("review_approve", "review_hide"):
+            row = next((r for r in STATE["review"]["held"] if r.get("id") == b.get("id")), None)
+            if not row:
+                return self.send(404, {"ok": False, "reason": "no such run"})
+            STATE["review"]["held"].remove(row)
+            row["review"] = "approved" if a == "review_approve" else "hidden"
+            STATE["review"]["recent"].append(row)
+            return self.send(200, {"id": row["id"], "review": row["review"], "bounty": 216000 if a == "review_approve" else 0,
+                                   "taken": 0 if a == "review_approve" else 9000})
+        if a in ("review_block", "review_unblock"):
+            if b.get("player") != "4f1c2a7e-0000-4000-8000-000000000001":
+                return self.send(404, {"ok": False, "reason": "no such player"})
+            return self.send(200, {"player": b["player"], "blocked": a == "review_block", "hidden": 1, "taken": 0})
+        if a == "report_close":
+            rep = next((r for r in STATE["review"]["reports"] if r.get("id") == b.get("id")), None)
+            if not rep:
+                return self.send(404, {"ok": False, "reason": "no such report"})
+            STATE["review"]["reports"].remove(rep)
+            return self.send(200, {"id": rep["id"], "outcome": b.get("outcome")})
+        if a == "review_recheck":
+            return self.send(200, {"season": 1, "checked": 3300, "held": [{"id": 3280, "run_id": "run_0274", "why": "x"}]})
         if a == "players":
             q = str(b.get("q", "")).lower()
             return self.send(200, {"rows": [p for p in STATE["players"] if any(q in x.lower() for x in p.get("names", []) + p.get("tags", []))]})
@@ -254,7 +290,7 @@ try:
     again()
     code, v = call("/api/season")
     p = v.get("problem") or {}
-    check(p.get("kind") == "badkey" and "401" in p.get("error", "") and "desk_keys" in p.get("fix", "") and len(CALLS) == 3,
+    check(p.get("kind") == "badkey" and "401" in p.get("error", "") and "desk_keys" in p.get("fix", "") and len(CALLS) == 4,
           f"a wrong key: the 401 said, desk_keys named ({p.get('error')})")
 
     # -- the right key: one read is the three lists
@@ -263,7 +299,7 @@ try:
     n = len(CALLS)
     code, v = call("/api/season")
     check(code == 200 and v["problem"] is None, "the right key (with a BOM and CRLF): read")
-    check(actions(n) == ["payments", "queue", "supporters"], f"one read: queue, payments and supporters ({actions(n)})")
+    check(actions(n) == ["payments", "queue", "review_list", "supporters"], f"one read: queue, payments, supporters and the review list ({actions(n)})")
     c = CALLS[-1]
     check(all(x["path"] == "/functions/v1/season-desk" and x["apikey"] == PUBLISHABLE and x["key"] == KEY and x["ua"] == "rm-bugdesk"
               and x["ctype"] == "application/json" for x in CALLS[n:]), "each a POST of JSON with apikey, x-desk-key, User-Agent rm-bugdesk")
@@ -302,10 +338,10 @@ try:
     call("/api/season")
     check(len(CALLS) == n, "read again within 20 seconds: no call")
     call("/api/season?refresh=1")
-    check(len(CALLS) == n + 3, "Refresh: read now")
+    check(len(CALLS) == n + 4, "Refresh: read now")
     bugdesk.SEASON.tried = time.time() - 21
     call("/api/season")
-    check(len(CALLS) == n + 6, "after 20 seconds: read again")
+    check(len(CALLS) == n + 8, "after 20 seconds: read again")
 
     # -- the POST rule
     code, _ = call("/api/season/decide", {"id": 101, "ok": True}, headers={"X-Bugdesk": "0"})
@@ -324,7 +360,7 @@ try:
           f"Pay it: decide {{id, ok: true}}, the id as the queue gave it ({CALLS[-1]['body']})")
     n = len(CALLS)
     code, v = call("/api/season")
-    check(len(CALLS) == n + 3 and [r["id"] for r in v["queue"]] == [102] and v["waiting"] == 1, "after a button the next view reads again: the run is gone")
+    check(len(CALLS) == n + 4 and [r["id"] for r in v["queue"]] == [102] and v["waiting"] == 1, "after a button the next view reads again: the run is gone")
     code, j = call("/api/season/decide", {"id": 102, "ok": False})
     check(code == 200 and j == {"status": "refused"} and CALLS[-1]["body"]["ok"] is False, "Refuse: decide {id, ok: false}")
     code, j = call("/api/season/decide", {"id": 102, "ok": True})
@@ -346,7 +382,7 @@ try:
     check([p["wallet"] for p in j["rows"]] == [ANN_WALLET], "a row whose wallet is not one is dropped")
     n = len(CALLS)
     call("/api/season")
-    check(len(CALLS) == n + 3, "(the decide before had the next view read again)")
+    check(len(CALLS) == n + 4, "(the decide before had the next view read again)")
     call("/api/season/players", {"q": "bob"})
     n = len(CALLS)
     call("/api/season")
@@ -392,6 +428,47 @@ try:
     check(code == 200 and j == {"tag": "RM-7K2QX"} and CALLS[-1]["body"] == {"tag": "RM-7K2QX", "action": "discord_unclaim"}, "Unclaim: discord_unclaim {tag}")
     code, j = call("/api/season/unclaim", {"tag": "RM-7K2QX"})
     check(code == 400 and "Nobody on Discord has claimed" in j.get("error", ""), "a tag nobody claimed: said")
+
+    # -- the review list (the Cheaters workshop): read with the rest, its buttons, a function without it said on its own part
+    reset_state()
+    again()
+    code, v = call("/api/season")
+    rv = v["review"]
+    check([r["id"] for r in rv["held"]] == [3280] and rv["held"][0]["why"].startswith("arena 18") and rv["held"][0]["name"] == "Ann <b>"
+          and rv["held"][0]["review"] == "held" and rv["held"][0]["player"].startswith("4f1c2a7e"), f"the held runs, a bad id dropped ({rv['held']})")
+    check("receipt-detail-not-for-the-page" not in json.dumps(v), "a held run's receipt stays out")
+    check(len(rv["reports"]) == 1 and rv["reports"][0]["run"]["name"] == "Bob" and rv["reports"][0]["run"]["player"] == ""
+          and rv["reports"][0]["reporter"] == "Ann", "a report with its run; a player id that is not one dropped")
+    check(v["review_waiting"] == 2 and v["review_problem"] is None, "the review list's count: 1 held + 1 report")
+    n = len(CALLS)
+    code, j = call("/api/season/review_approve", {"id": "3280"})
+    check(code == 400 and len(CALLS) == n, "Approve with an id that is not a number: refused, not sent")
+    code, j = call("/api/season/review_hide", {"id": 3280, "why": "  scores\nthe rules can't give  "})
+    check(code == 200 and CALLS[-1]["body"] == {"id": 3280, "why": "scores the rules can't give", "action": "review_hide"} and j["taken"] == 9000,
+          f"Hide run: review_hide {{id, why}}, the why on one line ({CALLS[-1]['body']})")
+    code, j = call("/api/season/review_approve", {"id": 3280})
+    check(code == 400 and "gone" in j.get("error", ""), f"Approve a run that is not held: said ({j.get('error')})")
+    STATE["review"]["held"].append({"id": 3281, "run_id": "run_0275", "review": "held"})
+    code, j = call("/api/season/review_approve", {"id": 3281})
+    check(code == 200 and j["bounty"] == 216000 and CALLS[-1]["body"] == {"id": 3281, "action": "review_approve"}, "Approve: review_approve {id}")
+    code, j = call("/api/season/review_block", {"player": "Ann"})
+    check(code == 400 and "not a player id" in j.get("error", ""), "Block with a name instead of an id: refused")
+    code, j = call("/api/season/review_block", {"player": "4f1c2a7e-0000-4000-8000-000000000001"})
+    check(code == 200 and j["blocked"] is True and j["hidden"] == 1, "Block player: review_block {player}")
+    code, j = call("/api/season/review_unblock", {"player": "4f1c2a7e-0000-4000-8000-000000000001"})
+    check(code == 200 and j["blocked"] is False, "Unblock: review_unblock {player}")
+    code, j = call("/api/season/report_close", {"id": 1, "outcome": "maybe"})
+    check(code == 400, "a report closes as fine, hidden or blocked only")
+    code, j = call("/api/season/report_close", {"id": 1})
+    check(code == 200 and CALLS[-1]["body"] == {"id": 1, "outcome": "fine", "action": "report_close"}, "Fine: report_close {id, outcome fine}")
+    code, j = call("/api/season/review_recheck", {})
+    check(code == 200 and j == {"checked": 3300, "held": 1}, f"Check the season again: how many runs, how many held ({j})")
+    MODE["refuse"] = "review_list"
+    again()
+    code, v = call("/api/season")
+    check(v["problem"] is None and "no review list yet" in (v["review_problem"] or "") and len(v["queue"]) == 2,
+          f"a function without the review list: said on its own part, the rest read ({v['review_problem']})")
+    MODE["refuse"] = ""
 
     # -- the service down, broken, or an older one: said, the rows read before kept
     reset_state()
@@ -482,7 +559,8 @@ try:
                  "'Runs to review'", "'Players'", "'Payments'", "'Supporters'", "'Pay it'", "'Refuse…'", "'Assign'", "'Refund…'", "'Ignore'",
                  "Unclaim", "'/api/season/players'", "S.sec === 'season') loadSeason(false); }, 60000)", "repeat(8, minmax(0, 1fr))",
                  "'/api/season/board'", "'Nothing needs you'", "'Top earners'", "'Needs you'", 'data-sv="overview"', 'data-sv="held"',
-                 "seasonView('held')", "seasonView('payments')"):
+                 "seasonView('held')", "seasonView('payments')", 'data-sv="fair"', "'Fair play'", "'Approve'", "'Hide run…'", "'Block player…'",
+                 "'Check the season again'", "seasonView('fair')"):
         check(want in page, f"the page has {want!r}")
     check(page.count('data-sec="') == 8, "eight tabs (the phone's tab bar is eight wide)")
 finally:

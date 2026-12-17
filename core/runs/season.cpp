@@ -713,6 +713,84 @@ std::optional<RunPay> ParseRunPay(std::string_view submit_body) {
     return pay;
 }
 
+std::string NoticesBody(const leaderboard::Identity& who) { return json{{"id", who.id}, {"secret", who.secret}}.dump(); }
+
+std::vector<Notice> ParseNotices(std::string_view body) {
+    std::vector<Notice> out;
+    const json j = json::parse(body, nullptr, false);
+    if (!j.is_object()) return out;
+    const auto list = j.find("notices");
+    if (list == j.end() || !list->is_array()) return out;
+    for (const json& e : *list) {
+        if (!e.is_object()) continue;
+        Notice n{Str(e, "run_id"), Str(e, "state"), Str(e, "why")};
+        if (n.run_id.empty() || n.run_id.size() > 64 || (n.state != "held" && n.state != "hidden" && n.state != "approved")) continue;
+        if (n.why.size() > 200) n.why.resize(200);
+        out.push_back(std::move(n));
+        if (out.size() >= 200) break;
+    }
+    return out;
+}
+
+namespace {
+
+// "run_0084" -> 84; -1 for another id.
+long RunNumber(const std::string& run_id) {
+    if (run_id.rfind("run_", 0) != 0 || run_id.size() < 5 || run_id.size() > 14) return -1;
+    const std::string digits = run_id.substr(4);
+    if (digits.find_first_not_of("0123456789") != std::string::npos) return -1;
+    return std::stol(digits);
+}
+
+std::string RunWords(const std::string& run_id) {
+    const long n = RunNumber(run_id);
+    return n >= 0 ? "run " + std::to_string(n) : run_id;
+}
+
+}  // namespace
+
+std::vector<std::string> NoticeTexts(const std::vector<Notice>& fresh) {
+    std::vector<std::string> out;
+    for (const char* state : {"held", "hidden", "approved"}) {
+        std::vector<const Notice*> of;
+        for (const Notice& n : fresh) {
+            if (n.state == state) of.push_back(&n);
+        }
+        if (of.size() <= 2) {
+            for (const Notice* n : of) out.push_back(NoticeText(*n));
+            continue;
+        }
+        long lo = -1, hi = -1;
+        for (const Notice* n : of) {
+            const long v = RunNumber(n->run_id);
+            if (v < 0) continue;
+            lo = lo < 0 ? v : std::min(lo, v);
+            hi = std::max(hi, v);
+        }
+        const std::string span = lo >= 0 && hi > lo ? " (runs " + std::to_string(lo) + " to " + std::to_string(hi) + ")" : "";
+        std::string why = of.front()->why;
+        if (!why.empty() && why.back() != '.') why += '.';
+        const std::string count = std::to_string(of.size());
+        if (std::string(state) == "held") {
+            out.push_back(count + " of your runs are held for a look" + span + (why.empty() ? std::string(".") : ": " + why));
+        } else if (std::string(state) == "hidden") {
+            out.push_back(count + " of your runs were taken off the boards" + span + (why.empty() ? std::string(".") : ": " + why));
+        } else {
+            out.push_back(count + " of your runs are back on the boards after a look" + span + ".");
+        }
+    }
+    return out;
+}
+
+std::string NoticeText(const Notice& n) {
+    const std::string run = RunWords(n.run_id);
+    std::string why = n.why;
+    if (!why.empty() && why.back() != '.') why += '.';
+    if (n.state == "held") return "Your " + run + " is held for a look" + (why.empty() ? std::string(".") : ": " + why);
+    if (n.state == "hidden") return "Your " + run + " was taken off the boards" + (why.empty() ? std::string(".") : ": " + why);
+    return "Your " + run + " is back on the boards after a look.";
+}
+
 std::string Amount(std::int64_t amount, bool short_form) {
     const bool negative = amount < 0;
     const std::uint64_t v = negative ? static_cast<std::uint64_t>(-(amount + 1)) + 1 : static_cast<std::uint64_t>(amount);

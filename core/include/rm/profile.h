@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -56,6 +57,23 @@ struct ActiveRunCheckpoint {
     /// the inventory it carries over, its storage). Empty: the run cannot go on, only be settled.
     std::string resume;
     std::string resume_adapter;
+    /// The fight under way (the Cheaters workshop, 2026-12-17, "leave": the save keeps up with you during the fight). BeginArena
+    /// sets the arena (1-based; 0 none) and SaveResumePoint clears it; the adapter's state of the fight as it goes (its health and
+    /// grid, RunController::NoteFight; JSON as resume_adapter's, empty: none yet). CONTINUE RUN after a fight left plays that
+    /// arena again from fight_adapter, no Untouched bonus; after a real crash (fight_crashed, the adapter's NoteFightCrashed)
+    /// from the resume point as before.
+    int fight_arena = 0;
+    std::string fight_adapter;
+    bool fight_crashed = false;
+    /// The fight was left (SuspendRun during it, or the next game's start found no crash in the last session's log): a crash of
+    /// a later session never turns it into one (RunController::NoteFightLeft).
+    bool fight_left = false;
+    /// A trainer's marks seen during the fight (RunController::NoteMark), each kind's count: kept with the fight, so leaving it
+    /// does not wash them away (ResumeRun adds them to the run's).
+    std::map<std::string, int> fight_marks;
+    /// The seal (Profile::seal_serial) was ahead of this profile at its load: an older save was put back. The run plays on, off
+    /// the boards (RunState::save_mismatch at its resume).
+    bool save_mismatch = false;
 };
 
 struct OnlineArenaEarnings {
@@ -184,6 +202,11 @@ struct Profile {
     StringSet emotes;     // reserved
     ProfileStats stats;
     std::int64_t next_run_number = 1;
+    /// The seal (the Cheaters workshop, 2026-12-17, "copy": a second count kept outside the save). Each save of the profile
+    /// counts one more (RunController::SaveProfile); the adapter keeps the highest count written to disk outside the profile
+    /// (the registry, by seal_id, made once). A profile behind its seal is an older one put back.
+    std::string seal_id;
+    std::uint64_t seal_serial = 0;
     std::optional<ActiveRunCheckpoint> active_run;
     std::optional<OnlineRunCheckpoint> online_run;
     /// The daily runs (rm/daily.h): the days played, oldest first (EconomyConfig::Daily::keep_days of them), and the best
@@ -273,7 +296,7 @@ public:
 private:
     struct Written;
     /// Save's file work for a serialized profile. `emit`: its events now (else into `out`).
-    Status WriteText(const std::string& text, std::int64_t credits, bool emit, Written* out);
+    Status WriteText(const std::string& text, std::int64_t credits, std::uint64_t serial, bool emit, Written* out);
     struct Worker;
     std::filesystem::path main_;
     IEventSink* sink_ = nullptr;

@@ -56,5 +56,9 @@
   "end_reason": "died",
   "version": "0.3.4b",
   "unlocked": false,
-  "developer": false
+  "developer": false,
+  "redos": 0,
+  "save_mismatch": false,
+  "rules_changed": false,
+  "marks": {}
 }

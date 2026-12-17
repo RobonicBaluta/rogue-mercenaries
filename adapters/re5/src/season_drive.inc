@@ -90,8 +90,49 @@ struct SeasonClient {
     std::vector<std::string> devFinishes;
     std::filesystem::path goalFile, devFile;
     rm::season::Look partnerLook;
+    // The Cheaters workshop's notices (2026-12-17, "tell"): the player's runs held for a look or taken off the boards, asked in
+    // the menus every ten minutes; each one's card shown once (<data>\notices_seen.json keeps which).
+    int noticesCall = 0;
+    double noticesAt = -1.0e9;
+    std::set<std::string> noticesSeen;
+    bool noticesLoaded = false;
 };
 SeasonClient g_season;
+
+std::filesystem::path NoticesSeenFile() { return g->paths.dataDir / L"notices_seen.json"; }
+
+void LoadNoticesSeen() {
+    if (std::exchange(g_season.noticesLoaded, true)) return;
+    std::ifstream in(NoticesSeenFile(), std::ios::binary);
+    const nlohmann::json j = in ? nlohmann::json::parse(in, nullptr, false) : nlohmann::json();
+    if (j.is_array()) {
+        for (const auto& e : j) {
+            if (e.is_string()) g_season.noticesSeen.insert(e.get<std::string>());
+        }
+    }
+}
+
+void SaveNoticesSeen() {
+    nlohmann::json j = nlohmann::json::array();
+    for (const std::string& k : g_season.noticesSeen) j.push_back(k);
+    std::ofstream out(NoticesSeenFile(), std::ios::binary | std::ios::trunc);
+    if (out) out << j.dump();
+}
+
+// The notices' cards, each notice once (the run's end's held answer marks its own as seen); many of one kind make one card.
+void ShowNotices(const std::vector<rm::season::Notice>& notices) {
+    LoadNoticesSeen();
+    std::vector<rm::season::Notice> fresh;
+    for (const rm::season::Notice& n : notices) {
+        if (g_season.noticesSeen.insert(rm::season::NoticeKey(n)).second) fresh.push_back(n);
+    }
+    if (fresh.empty()) return;
+    SaveNoticesSeen();
+    for (const std::string& text : rm::season::NoticeTexts(fresh)) {
+        RM_LOGI("season: notice: %s", text.c_str());
+        g->toasts.Push(text);
+    }
+}
 
 std::string SeasonNow();
 
@@ -483,6 +524,8 @@ void SeasonRunPaid(const std::string& runId, const std::string& body, double now
     g_season.pays[runId] = *pay;
     RM_LOGI("season: run %s paid %s BOUNTY (%s%s%s)%s", runId.c_str(), rm::season::Amount(pay->amount).c_str(), pay->status.c_str(),
             pay->why.empty() ? "" : ", ", pay->why.c_str(), pay->contracts.empty() ? "" : ", a contract met");
+    // A run held for a look on arrival (the Cheaters workshop: the server says why): its card now, not again from the notices.
+    if (pay->status == "held" && pay->amount == 0 && !pay->why.empty()) ShowNotices({rm::season::Notice{runId, "held", pay->why}});
     if (pay->status != "none") {
         g_season.stateCall = 0;  // an answer under way is older than this pay
         AskSeason(now, true);
@@ -496,6 +539,7 @@ std::string SeasonPayLine(const std::string& runId) {
     const rm::season::RunPay& p = it->second;
     if (p.status == "paid" && p.amount > 0)
         return "+" + rm::season::Amount(p.amount) + " BOUNTY" + (p.contracts.empty() ? std::string() : ", A CONTRACT MET");
+    if (p.status == "held" && p.amount == 0) return "HELD FOR A LOOK: NO BOUNTY UNTIL IT IS APPROVED";  // the Cheaters workshop
     if (p.status == "held") return "+" + rm::season::Amount(p.amount) + " BOUNTY, WAITING FOR A REVIEW";
     return {};
 }
@@ -646,6 +690,15 @@ bool SeasonTakes(const boardnet::Answer& a, double now) {
         if (a.status == 200) g_season.supporters = rm::season::ParseSupporters(a.body);
         return true;
     }
+    if (a.id == g_season.noticesCall) {
+        g_season.noticesCall = 0;
+        if (a.status == 200) {
+            ShowNotices(rm::season::ParseNotices(a.body));
+        } else if (a.status != 404) {
+            RM_LOGI("season: notices: answer %d", a.status);  // a server without the function answers 404: nothing to say
+        }
+        return true;
+    }
     for (std::size_t i = 0; i < g_season.boardCalls.size(); ++i) {
         if (a.id != g_season.boardCalls[i]) continue;
         g_season.boardCalls[i] = 0;
@@ -665,6 +718,11 @@ bool SeasonTakes(const boardnet::Answer& a, double now) {
 // Each tick from DriveBoards: the looks asked for, the Steam link's wait, this player's look in the lobby, the partner's.
 void DriveSeason(double now) {
     if (!g_season.catalogue) return;
+    // The Cheaters workshop's notices: in the menus, every ten minutes.
+    if (g_season.noticesCall == 0 && !g->match.inMatch && now - g_season.noticesAt >= 600.0 && SeasonBlocked().empty()) {
+        g_season.noticesAt = now;
+        g_season.noticesCall = boardnet::Post(rm::season::kNoticesPath, rm::season::NoticesBody(g_boards.who));
+    }
     // The looks of the rows shown (at most 100 a call).
     if (g_season.looksCall == 0 && !g_season.wanted.empty() && now >= g_season.looksRetryAt) {
         g_season.looksAsked.clear();

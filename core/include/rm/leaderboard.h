@@ -114,7 +114,15 @@ struct RowArena {
     std::int64_t kills = 0;
     std::int64_t hits = 0;
     bool cleared = false;
+    bool redo = false;  // played again after its fight was left (the Cheaters workshop, 2026-12-17: the boards show it)
 };
+
+/// How many of a run's arenas were played again after their fight was left.
+inline int RedoneArenas(const std::vector<RowArena>& arenas) {
+    int n = 0;
+    for (const RowArena& a : arenas) n += a.redo ? 1 : 0;
+    return n;
+}
 
 struct Row {
     std::int64_t place = 0;

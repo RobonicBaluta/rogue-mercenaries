@@ -69,6 +69,7 @@ add_library(rm_core STATIC
     core/common/dxt.cpp
     core/rng/rng.cpp
     core/content/content_loader.cpp
+    core/content/rule_files.cpp
     core/characters/characters.cpp
     core/perks/perks.cpp
     core/perks/supply_gifts.cpp
@@ -113,6 +114,42 @@ add_library(rm_core STATIC
 )
 target_include_directories(rm_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/core/include)
 target_compile_features(rm_core PUBLIC cxx_std_20)
+
+# The shipped rule files' fingerprints (rm/rule_files.h, the Cheaters workshop 2026-12-17): the first 16 hex digits of each one's
+# SHA-256 with every CR out and economy.json's fan maps switch read as on (rm::CanonicalRuleText does the same in the game).
+# Written at configure time; a change to one of these files configures again.
+set(rm_rule_lines "")
+foreach(rm_rule_file IN ITEMS perks.json weapons.json characters.json routes.json economy.json loadouts.json maps.json stops.json
+                              missions.json skills.json)
+    set(rm_rule_path "${CMAKE_CURRENT_SOURCE_DIR}/configs/${rm_rule_file}")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${rm_rule_path}")
+    file(READ "${rm_rule_path}" rm_rule_text)
+    string(REPLACE "\r" "" rm_rule_text "${rm_rule_text}")
+    if(rm_rule_file STREQUAL "economy.json")
+        string(FIND "${rm_rule_text}" "\"fan_maps\": {" rm_rule_block)
+        if(rm_rule_block GREATER -1)
+            string(SUBSTRING "${rm_rule_text}" 0 ${rm_rule_block} rm_rule_head)
+            string(SUBSTRING "${rm_rule_text}" ${rm_rule_block} -1 rm_rule_tail)
+            string(FIND "${rm_rule_tail}" "\"enabled\": " rm_rule_at)
+            if(rm_rule_at GREATER -1)
+                math(EXPR rm_rule_value "${rm_rule_at} + 11")
+                string(SUBSTRING "${rm_rule_tail}" ${rm_rule_value} 5 rm_rule_word)
+                if(rm_rule_word STREQUAL "false")
+                    string(SUBSTRING "${rm_rule_tail}" 0 ${rm_rule_value} rm_rule_before)
+                    math(EXPR rm_rule_after "${rm_rule_value} + 5")
+                    string(SUBSTRING "${rm_rule_tail}" ${rm_rule_after} -1 rm_rule_rest)
+                    set(rm_rule_tail "${rm_rule_before}true${rm_rule_rest}")
+                endif()
+            endif()
+            set(rm_rule_text "${rm_rule_head}${rm_rule_tail}")
+        endif()
+    endif()
+    string(SHA256 rm_rule_hash "${rm_rule_text}")
+    string(SUBSTRING "${rm_rule_hash}" 0 16 rm_rule_hash)
+    string(APPEND rm_rule_lines "    {\"${rm_rule_file}\", \"${rm_rule_hash}\"},\n")
+endforeach()
+file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/rm_rule_hashes.inc" CONTENT "${rm_rule_lines}" @ONLY)
+target_include_directories(rm_core PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_link_libraries(rm_core PRIVATE rm_json rm_qrcodegen)
 rm_project_warnings(rm_core)
 
@@ -329,6 +366,7 @@ if(RM_BUILD_TESTS)
         tests/test_safety_nets.cpp
         tests/test_softlock_fixes.cpp
         tests/test_send_logs.cpp
+        tests/test_cheaters.cpp
         tests/test_test_checks.cpp
         tests/test_online_run_card.cpp
         tests/test_online_rejoin.cpp

@@ -522,6 +522,10 @@ inline std::vector<std::string> Overflow(std::vector<std::string> names, std::si
 struct LastExit {
     bool known = false;    // there was a log to read
     bool crashed = false;
+    // A real crash: the mod's crash filter or the game's fatal error wrote it (the Cheaters workshop, 2026-12-17: "A real crash
+    // (the mod's crash file) gives the fight back as it was before it, as today; Alt+F4 and the Task Manager count as
+    // leaving"). A game closed without its exit (the Task Manager, a freeze closed) is no real crash.
+    bool real = false;
     std::string why;
 };
 inline LastExit ReadPreviousLog(std::string_view text) {
@@ -535,6 +539,7 @@ inline LastExit ReadPreviousLog(std::string_view text) {
     };
     if (const std::size_t at = text.find("UNHANDLED exception"); at != std::string_view::npos) {
         exit.crashed = true;
+        exit.real = true;
         std::string line = lineOf(at, at, 120);
         if (const std::size_t info = line.find(" info="); info != std::string::npos) line.resize(info);
         exit.why = "the game crashed: " + line;
@@ -542,11 +547,13 @@ inline LastExit ReadPreviousLog(std::string_view text) {
     }
     if (const std::size_t at = text.find("game fatal error (the game shows it and exits): "); at != std::string_view::npos) {
         exit.crashed = true;
+        exit.real = true;
         exit.why = "the game's fatal error: " + lineOf(at, at + 48, 120);
         return exit;
     }
     if (text.find("game fatal error") != std::string_view::npos) {
         exit.crashed = true;
+        exit.real = true;
         exit.why = "the game's fatal error";
         return exit;
     }

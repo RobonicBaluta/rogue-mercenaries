@@ -155,6 +155,7 @@ json ResultToJson(const ArenaResult& r) {
             {"boss", r.boss},
             {"nightmare", r.nightmare},
             {"nightmare_credits", r.nightmare_credits},
+            {"redone", r.redone},
             // Score climb's (a daily run's score adds them up) and a style stage's (its points, par and rank).
             {"score", r.score},
             {"plus", r.plus},
@@ -383,6 +384,7 @@ ArenaResult ResultFromJson(const json& j) {
     r.boss = Get(j, "boss", false);
     r.nightmare = Get(j, "nightmare", std::string());
     r.nightmare_credits = std::max<std::int64_t>(0, Get(j, "nightmare_credits", std::int64_t{0}));
+    r.redone = Get(j, "redone", false);
     r.score = Get(j, "score", std::int64_t{0});
     r.plus = Get(j, "plus", false);
     r.score_par = Get(j, "score_par", std::int64_t{0});
@@ -613,6 +615,13 @@ std::string SerializeRunResume(const RunState& run) {
     if (run.style) j["style"] = true;
     if (run.ascension > 0) j["ascension"] = run.ascension;
     if (run.ascension_opened > 0) j["ascension_opened"] = run.ascension_opened;
+    // The Cheaters workshop (2026-12-17): fights played again, the seal's and the rule files' word, a trainer's marks.
+    if (run.redos > 0) j["redos"] = run.redos;
+    if (run.redo_arena > 0) j["redo_arena"] = run.redo_arena;
+    if (run.redo_carried) j["redo_carried"] = true;
+    if (run.save_mismatch) j["save_mismatch"] = true;
+    if (run.rules_changed) j["rules_changed"] = true;
+    if (!run.marks.empty()) j["marks"] = run.marks;
     j["bosses_beaten_new"] = run.bosses_beaten_new;
     j["ladder_beaten"] = run.ladder_beaten;
     // The top level is player 1's (seat 0); a co-op run's other players are in "seats".
@@ -737,6 +746,12 @@ Status ParseRunResume(std::string_view text, RunState& out) {
         r.style = Get(j, "style", false);
         r.ascension = std::max(0, Get(j, "ascension", 0));
         r.ascension_opened = std::max(0, Get(j, "ascension_opened", 0));
+        r.redos = std::max(0, Get(j, "redos", 0));
+        r.redo_arena = std::max(0, Get(j, "redo_arena", 0));
+        r.redo_carried = Get(j, "redo_carried", false);
+        r.save_mismatch = Get(j, "save_mismatch", false);
+        r.rules_changed = Get(j, "rules_changed", false);
+        r.marks = Get(j, "marks", std::map<std::string, int>{});
         r.bosses_beaten_new = Get(j, "bosses_beaten_new", std::vector<std::string>{});
         r.ladder_beaten = Get(j, "ladder_beaten", std::vector<std::string>{});
         PlayerFromJson(j, r);

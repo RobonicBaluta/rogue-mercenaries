@@ -2,7 +2,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <chrono>
 #include <cstdio>
+#include <random>
 #include <stdexcept>
 #include <utility>
 
@@ -138,6 +140,8 @@ Status RunController::Fail(std::string_view operation, ErrorCode code, std::stri
 
 Status RunController::SaveProfile(std::string_view reason) {
     if (store_ == nullptr) return Status::Success();
+    // The seal (the Cheaters workshop, 2026-12-17): each save counts one more; the adapter keeps the highest one written.
+    ++profile_.seal_serial;
     for (const Status& failed : store_->PumpBackground()) EmitError("profile_save:background", failed);
     // A purchase rolls back when its save fails, so it waits for the file; the rest (a run's saves,
     // in the middle of play) go to the store's worker when it has one.
@@ -517,6 +521,13 @@ void RunController::UpdateCheckpoint() {
     if (profile_.active_run && profile_.active_run->run_id == run_.run_id) {
         cp.resume = std::move(profile_.active_run->resume);
         cp.resume_adapter = std::move(profile_.active_run->resume_adapter);
+        // ... and the fight under way (the Cheaters workshop), until SaveResumePoint writes the point after it.
+        cp.fight_arena = profile_.active_run->fight_arena;
+        cp.fight_adapter = std::move(profile_.active_run->fight_adapter);
+        cp.fight_crashed = profile_.active_run->fight_crashed;
+        cp.fight_left = profile_.active_run->fight_left;
+        cp.fight_marks = std::move(profile_.active_run->fight_marks);
+        cp.save_mismatch = profile_.active_run->save_mismatch;
     }
     profile_.active_run = std::move(cp);
 }
@@ -533,7 +544,112 @@ Status RunController::SaveResumePoint(std::string adapter_state) {
     UpdateCheckpoint();
     profile_.active_run->resume = SerializeRunResume(run_);
     profile_.active_run->resume_adapter = std::move(adapter_state);
+    // A point before or after a fight: no fight is under way from it (the Cheaters workshop); its marks are the run's, in it.
+    ForgetFight(*profile_.active_run);
     return SaveProfile("resume_point");
+}
+
+// ---- the Cheaters workshop (2026-12-17): a fight left, a crash, the seal, the rule files, a trainer's marks ----------
+
+Status RunController::NoteFight(std::string adapter_state) {
+    constexpr std::string_view op = "note_fight";
+    if (!run_.active) return Fail(op, ErrorCode::NoActiveRun, "no active run");
+    if (run_.phase != Phase::ArenaActive) return Fail(op, ErrorCode::WrongPhase, "a fight is saved during an arena");
+    if (!profile_.active_run || profile_.active_run->run_id != run_.run_id || profile_.active_run->resume.empty()) {
+        return Fail(op, ErrorCode::NotEligible, "run " + run_.run_id + " has no resume point");
+    }
+    ActiveRunCheckpoint& cp = *profile_.active_run;
+    cp.fight_arena = run_.arena_index;
+    cp.fight_crashed = false;
+    cp.fight_left = false;
+    if (!adapter_state.empty()) cp.fight_adapter = std::move(adapter_state);
+    return SaveProfile("fight");
+}
+
+void RunController::ForgetFight(ActiveRunCheckpoint& cp) {
+    cp.fight_arena = 0;
+    cp.fight_adapter.clear();
+    cp.fight_crashed = false;
+    cp.fight_left = false;
+    cp.fight_marks.clear();
+}
+
+bool RunController::NoteFightCrashed() {
+    // Only the session right after the fight's says how it ended: once it was found left (NoteFightLeft), it stays left.
+    if (run_.active || !profile_.active_run || profile_.active_run->resume.empty() || profile_.active_run->fight_arena <= 0 ||
+        profile_.active_run->fight_left || profile_.active_run->fight_crashed) {
+        return false;
+    }
+    profile_.active_run->fight_crashed = true;
+    Event e = MakeEvent(EventType::FairPlay);
+    e.Add("what", "crash").Add("arena", profile_.active_run->fight_arena).Add("run", profile_.active_run->run_id);
+    Emit(std::move(e));
+    (void)SaveProfile("fight_crashed");
+    return true;
+}
+
+bool RunController::NoteFightLeft() {
+    if (run_.active || !profile_.active_run || profile_.active_run->resume.empty() || profile_.active_run->fight_arena <= 0 ||
+        profile_.active_run->fight_left || profile_.active_run->fight_crashed) {
+        return false;
+    }
+    profile_.active_run->fight_left = true;
+    (void)SaveProfile("fight_left");
+    return true;
+}
+
+int RunController::SavedFightKind() const {
+    if (!CanResumeRun() || profile_.active_run->fight_arena <= 0) return 0;
+    return profile_.active_run->fight_crashed ? 2 : 1;
+}
+
+bool RunController::CheckSeal(std::uint64_t sealed, std::uint64_t slack) {
+    if (sealed <= profile_.seal_serial + slack) return false;
+    const std::uint64_t had = profile_.seal_serial;
+    profile_.seal_serial = sealed;  // the count catches up: the next saves are past the seal again
+    std::string run;
+    if (profile_.active_run) {
+        profile_.active_run->save_mismatch = true;
+        run = profile_.active_run->run_id;
+    }
+    if (run_.active) run_.save_mismatch = true;
+    Event e = MakeEvent(EventType::FairPlay);
+    e.Add("what", "seal").Add("profile", static_cast<std::int64_t>(had)).Add("sealed", static_cast<std::int64_t>(sealed)).Add("run", run);
+    Emit(std::move(e));
+    (void)SaveProfile("seal");
+    return true;
+}
+
+const std::string& RunController::SealId() {
+    if (profile_.seal_id.empty()) {
+        std::random_device device;
+        std::uint64_t v = (static_cast<std::uint64_t>(device()) << 32) ^ device() ^
+                          static_cast<std::uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count());
+        static constexpr char kHex[] = "0123456789abcdef";
+        for (int i = 0; i < 16; ++i, v >>= 4) profile_.seal_id += kHex[v & 15];
+    }
+    return profile_.seal_id;
+}
+
+void RunController::SetRulesChanged(std::vector<std::string> files) {
+    rules_changed_ = std::move(files);
+    if (run_.active && !rules_changed_.empty()) run_.rules_changed = true;
+}
+
+void RunController::NoteMark(std::string_view kind) {
+    if (!run_.active || kind.empty()) return;
+    const int n = ++run_.marks[std::string(kind)];
+    if (n == 1) {
+        Event e = MakeEvent(EventType::FairPlay);
+        e.Add("what", "mark").Add("mark", kind);
+        Emit(std::move(e));
+    }
+    // With the fight under way in the profile: leaving it keeps them (ResumeRun). Saved at once on a kind's first; the counts
+    // after it go with the fight's next save.
+    if (profile_.active_run && profile_.active_run->run_id == run_.run_id && !profile_.active_run->resume.empty() &&
+        profile_.active_run->fight_arena > 0) {
+        if (profile_.active_run->fight_marks[std::string(kind)]++ == 0) (void)SaveProfile("fight_mark");
+    }
 }
 
 // ---- the ladder (EconomyConfig::Ladder) ----------------------------------------------------
@@ -1262,6 +1378,25 @@ Result<std::string> RunController::ResumeRun() {
         r.route_chosen = true;
     }
     ++r.resumes;
+    // The Cheaters workshop (2026-12-17): a fight left (QUIT, RETRY, SAVE AND LEAVE, Alt+F4, the Task Manager) is played again
+    // with the health and ammo of the moment it was left (the adapter's state of it, NoteFight) and no Untouched bonus there;
+    // one a real crash ended (NoteFightCrashed) as before it. The seal's and the rule files' word go with the run.
+    const ActiveRunCheckpoint& saved = *profile_.active_run;
+    const bool fight = !between && saved.fight_arena > 0 && saved.fight_arena == r.arena_index + 1;
+    const bool redo = fight && !saved.fight_crashed;
+    if (redo) {
+        // Left again before its state was kept anew: the point is still the moment it was first left (ResumeRun put it there).
+        const bool pointCarried = r.redo_carried && r.redo_arena == saved.fight_arena;
+        ++r.redos;
+        r.redo_arena = saved.fight_arena;
+        r.redo_carried = !saved.fight_adapter.empty() || pointCarried;
+    }
+    // A trainer's marks seen in the fight are the run's whatever came of it.
+    for (const auto& [kind, n] : saved.fight_marks) r.marks[kind] += n;
+    const bool fightKept = saved.fight_arena > 0 || !saved.fight_marks.empty();
+    if (saved.save_mismatch) r.save_mismatch = true;
+    if (!rules_changed_.empty()) r.rules_changed = true;
+    std::string adapter = redo && !saved.fight_adapter.empty() ? saved.fight_adapter : saved.resume_adapter;
     run_ = std::move(r);
     if (!BingoHas(bingo::kGiant)) ReplaceGiant(run_);
     // The map it started on, as when it began: an endless run's growth draws the same arenas after a break as without one.
@@ -1287,9 +1422,19 @@ Result<std::string> RunController::ResumeRun() {
     last_summary_.reset();
     Event e = MakeEvent(EventType::RunResumed);
     e.Add("character", run_.character_id).Add("arena_index", run_.arena_index).Add("arenas_cleared", static_cast<std::int64_t>(run_.results.size()))
-        .Add("phase", PhaseName(run_.phase)).Add("resumes", run_.resumes);
+        .Add("phase", PhaseName(run_.phase)).Add("resumes", run_.resumes)
+        .Add("fight", fight ? (redo ? "left" : "crashed") : "none").Add("redos", run_.redos);
     Emit(std::move(e));
-    return profile_.active_run->resume_adapter;
+    // Its point again with what this resume added (the redo, the fight's marks, the seal's word), and a fight left its state:
+    // backing out before the arena begins brings back the same (no second redo), a crash in the redone fight too; leaving it
+    // again counts once more, never back to before.
+    if (redo || fightKept || run_.save_mismatch || run_.rules_changed) {
+        profile_.active_run->resume = SerializeRunResume(run_);
+        if (redo) profile_.active_run->resume_adapter = adapter;
+        ForgetFight(*profile_.active_run);
+        (void)SaveProfile("resume_redo");
+    }
+    return adapter;
 }
 
 Status RunController::SuspendRun(double now, std::string_view reason) {
@@ -1301,6 +1446,8 @@ Status RunController::SuspendRun(double now, std::string_view reason) {
     Event e = MakeEvent(EventType::RunSuspended);
     e.Add("phase", PhaseName(run_.phase)).Add("arena_index", run_.arena_index).Add("time", now).Add("reason", reason);
     Emit(std::move(e));
+    // QUIT, RETRY or SAVE AND LEAVE during a fight: it was left (no later crash makes it one).
+    if (run_.phase == Phase::ArenaActive && profile_.active_run->fight_arena > 0) profile_.active_run->fight_left = true;
     // The run as it was at its resume point; this arena is played again (a screen between arenas comes back as saved).
     run_ = RunState{};
     streams_.reset();
@@ -1688,6 +1835,7 @@ Status RunController::StartRunWith(std::string_view op, std::string_view charact
     fresh.ascension = daily == nullptr && !style ? AscensionPick() : 0;
     fresh.route_id = start->id;
     fresh.route_chosen = true;  // the first arena uses the starting route
+    fresh.rules_changed = !rules_changed_.empty();  // the Cheaters workshop: changed rule files keep it off the boards
     run_ = std::move(fresh);
     run_developer_ = false;  // MarkDeveloperRun: each run its own
     ach_arena_.clear();
@@ -2211,6 +2359,18 @@ Status RunController::BeginArena(double now) {
     m.route_id = route->id;
     m.budget = budget;
     m.start_time = now;
+    // The Cheaters workshop (2026-12-17): an arena played again after its fight was left (ResumeRun) is marked redone, and the
+    // fight under way is in the profile at once (the adapter's NoteFight keeps it up with the players' health and grid; a
+    // redone arena's own state stays until then: leaving again at once brings back the same).
+    m.redone = run_.redo_arena == run_.arena_index;
+    if (profile_.active_run && profile_.active_run->run_id == run_.run_id && !profile_.active_run->resume.empty()) {
+        ActiveRunCheckpoint& cp = *profile_.active_run;
+        if (cp.fight_arena != run_.arena_index) cp.fight_adapter.clear();
+        cp.fight_arena = run_.arena_index;
+        cp.fight_crashed = false;
+        cp.fight_left = false;
+        (void)SaveProfile("fight_started");
+    }
     m.seat_last_hit.fill(now);  // Score climb: every clean streak starts with the arena
     if (run_.style) {
         m.style_seconds = styleRules.seconds;
@@ -2222,12 +2382,14 @@ Status RunController::BeginArena(double now) {
     if (swarm) m.time_limit = stopMods.time_limit > 0.0 ? stopMods.time_limit : 60.0;
     m.stop = stopMods;
     bool swarmSet = false;  // the director took the swarm (its class is on this map)
+    // A redone arena from the fight's own state has its start's things in it already (its grid as it was left).
+    const bool carried = m.redone && run_.redo_carried;
     run_.arenas.push_back(std::move(m));
     // Its supply drop, and a boss's gift from a choice remembered (the soldier you helped).
     const MapDef* arenaMap = content_->FindMapByStage(map_stage_);
     const bool bossArena = arenaMap != nullptr && arenaMap->boss.has_value();
     ForEachSeat([&](int) {
-        if (!caps_.Has(cap::kInventory)) return;
+        if (!caps_.Has(cap::kInventory) || carried) return;
         for (const auto& [item, count] : stopMods.supply_drop) run_.item_grants.push_back(ItemGrant{item, count, "stop"});
         if (!bossArena) return;
         for (const StopGift& gift : Stops().gifts) {
@@ -2239,7 +2401,7 @@ Status RunController::BeginArena(double now) {
     ForEachSeat([&](int) { RefillTimedCharges(); });
     if (bossArena) {
         for (const StopGift& gift : Stops().gifts) {
-            if (run_.stop_flags.erase(gift.flag) == 0) continue;
+            if (run_.stop_flags.erase(gift.flag) == 0 || carried) continue;
             StopRequest r;
             r.kind = "notice";
             r.text = gift.text;
@@ -4301,7 +4463,7 @@ Result<ArenaResult> RunController::CompleteArena(double now, ArenaEnd end) {
     a.completed = true;
     const double elapsed = std::max(0.0, now - a.start_time);
     const double hp_max = a.hp_max_seen > 0.0 ? a.hp_max_seen : run_.player_hp_max.value_or(0.0);
-    Rating rating = ComputeRating(eco.rating, elapsed, route.modifiers.par_time_seconds, a.damage_taken, hp_max, a.deaths);
+    Rating rating = ComputeRating(eco.rating, elapsed, route.modifiers.par_time_seconds, a.JudgedDamage(), hp_max, a.deaths);
     // Score climb: the clear's bonuses, then the letter on the arena's own par (a death keeps it at C, without S+).
     score::Clear bonus;
     score::Grade grade;
@@ -4317,7 +4479,7 @@ Result<ArenaResult> RunController::CompleteArena(double now, ArenaEnd end) {
         grade.par = styleGrade.par;
     } else if (eco.rating.score.enabled) {
         if (!cut) {
-            bonus = score::ClearBonuses(eco.rating.score, a.score, a.damage_taken <= 0.0, elapsed, route.modifiers.par_time_seconds,
+            bonus = score::ClearBonuses(eco.rating.score, a.score, a.Untouched(), elapsed, route.modifiers.par_time_seconds,
                                         a.last_kill_melee);
         }
         a.score += bonus.Total();
@@ -4370,7 +4532,7 @@ Result<ArenaResult> RunController::CompleteArena(double now, ArenaEnd end) {
                     continue;
                 }
                 if (ef.kind != EffectKind::SuppliesOnArenaClear) continue;
-                if (ef.require_no_damage && a.damage_taken > 0.0) continue;
+                if (ef.require_no_damage && !a.Untouched()) continue;
                 if (CreditSupplies(ArenaTx(a.arena, "clear:perk:" + id), RoundAmount(ef.AtStacks(stacks).amount), id)) {
                     Event t = MakeEvent(EventType::PerkTriggered);
                     t.Add("source", id).Add("trigger", "arena_clear");
@@ -4398,7 +4560,8 @@ Result<ArenaResult> RunController::CompleteArena(double now, ArenaEnd end) {
     result.time_seconds = elapsed;
     result.kills = a.player_kills;
     result.damage_taken = a.damage_taken;
-    result.no_damage = a.damage_taken <= 0.0;
+    result.no_damage = a.Untouched();
+    result.redone = a.redone;
     result.deaths = a.deaths;
     result.rating = rating;
     result.supplies_awarded = a.supplies_awarded;
@@ -4496,7 +4659,7 @@ Result<ArenaResult> RunController::CompleteArena(double now, ArenaEnd end) {
         // A no-hit contract is not met by an arena cut short (END THIS ARENA): a minute of hiding then a cut was a clean arena.
         // A melee one counts its kills, which a cut arena pays as well.
         const bool done = a.stop.contract == "melee" ? a.melee_kills >= a.stop.contract_target
-                                                     : !cut && a.hits == 0 && a.damage_taken <= 0.0;
+                                                     : !cut && a.hits == 0 && a.Untouched();
         // Its result on the stage's end (the adapter's line), and in the save with the others.
         ArenaResult& paid = run_.results.back();
         paid.contract = a.stop.contract;
@@ -7403,6 +7566,13 @@ Result<RunSummary> RunController::EndRun() {
         s.unfinished_seconds += std::max(0.0, a.end_time - a.start_time);
     }
     s.run_score += s.unfinished_points;
+    for (const ArenaMetrics& a : run_.arenas) {
+        if (!a.completed && a.redone) s.unfinished_redone = true;
+    }
+    s.redos = run_.redos;
+    s.save_mismatch = run_.save_mismatch;
+    s.rules_changed = run_.rules_changed || !rules_changed_.empty();
+    s.marks = run_.marks;
     RecordDaily(s);
     RecordStyle(s);
     // Its record for the boards (rm/receipt.h); one that may post waits in the profile's outbox, saved with it below.

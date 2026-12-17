@@ -11,6 +11,7 @@ export interface ReceiptArena {
   hits: number;
   score: number;
   cleared: boolean;
+  redo?: boolean;  // played again after the player left it (the Cheaters workshop, 2026-12-17); only on those arenas
 }
 
 export interface Receipt {
@@ -38,6 +39,11 @@ export interface Receipt {
   version: string;
   unlocked: boolean;
   developer: boolean;
+  // The Cheaters workshop's (2026-12-17); a record from before them has none of these.
+  redos?: number;                  // arenas played again after leaving them
+  save_mismatch?: boolean;         // an older save was put back during the run
+  rules_changed?: boolean;         // played with rule files that are not the shipped ones
+  marks?: Record<string, number>;  // what the game noted that a trainer does (hits that took no health, ...): kind -> count
 }
 
 /** The bounds of a plausible arena. Generous on purpose: they stop made-up numbers, not good runs. */
@@ -51,6 +57,23 @@ export const LIMITS = {
   perks: 200,             // every perk and curse it ended with; none is ever dropped, so a long Endless run holds many
   graceSeconds: 3600,     // a daily that ends this long after its day (UTC) still counts for it
   ascension: 30,          // the highest Ascension level a record may carry
+};
+
+/**
+ * The ceilings a run is held for a look over (the Cheaters workshop, 2026-12-17, "ceilings"): what the rules can give at most,
+ * with room. Held, not refused: the run waits on the review list (Rogue Desk) and pays no BOUNTY until it is approved.
+ */
+export const CEILINGS = {
+  bossClear: 14125,      // a boss arena's clear: the boss, its bonuses and the clear's
+  pointsPerKill: 3000,   // the points a kill over an arena of at least `manyKills` kills
+  manyKills: 20,
+};
+
+/** The game's marks (core: fair_play.h), in the words the player and the desk read. */
+export const MARK_WORDS: Record<string, string> = {
+  hit_no_health: "hits that took no health",
+  endless_magazine: "a magazine that never emptied",
+  fast_fire: "shots faster than the gun fires",
 };
 
 /** A record's Ascension level: 0 for one from before 0.3.7. */
@@ -87,6 +110,13 @@ export function refusal(r: unknown, now: number, versions: ReadonlySet<string>):
   if (typeof x.version !== "string" || !versions.has(x.version)) return "this mod version does not post";
   if (x.unlocked === true) return "the unlocked package does not post";
   if (x.developer === true) return "played with developer settings";
+  // The Cheaters workshop: a run with changed rule files, or one an older save was put back in, plays on but never posts.
+  if (x.rules_changed !== undefined && typeof x.rules_changed !== "boolean") return "bad flags";
+  if (x.save_mismatch !== undefined && typeof x.save_mismatch !== "boolean") return "bad flags";
+  if (x.rules_changed === true) return "played with changed rule files";
+  if (x.save_mismatch === true) return "an older save was put back during the run";
+  if (x.redos !== undefined && (!isInt(x.redos) || x.redos < 0 || x.redos > LIMITS.arenas)) return "bad redos";
+  if (x.marks !== undefined && !marksOk(x.marks)) return "bad marks";
   if (x.board !== "daily" && x.board !== "style" && x.board !== "runs") return "no such board";
   for (const key of ["run", "seed", "character", "skin", "length", "end_reason", "day"]) {
     if (typeof x[key] !== "string") return "missing " + key;
@@ -113,6 +143,7 @@ export function refusal(r: unknown, now: number, versions: ReadonlySet<string>):
     if (a.n !== i + 1) return "arenas out of order";
     if (!isInt(a.score) || !isInt(a.kills) || !isInt(a.hits) || a.score < 0 || a.kills < 0 || a.hits < 0) return "bad arena numbers";
     if (typeof a.seconds !== "number" || !(a.seconds >= 0) || typeof a.cleared !== "boolean") return "bad arena";
+    if (a.redo !== undefined && typeof a.redo !== "boolean") return "bad arena";
     // Only the last arena may be the one the run ended in.
     if (!a.cleared && i !== x.arenas.length - 1) return "an unfinished arena before the last";
     if (a.score > a.kills * LIMITS.pointsPerKill + LIMITS.bonusPerArena) return "more points than the kills can give";
@@ -136,6 +167,34 @@ export function refusal(r: unknown, now: number, versions: ReadonlySet<string>):
     return "a day on a board without days";
   }
   return null;
+}
+
+function marksOk(m: unknown): boolean {
+  if (typeof m !== "object" || m === null || Array.isArray(m)) return false;
+  const entries = Object.entries(m as Record<string, unknown>);
+  return entries.length <= 16 && entries.every(([k, n]) => ID.test(k) && isInt(n) && n >= 0 && n <= 1000000);
+}
+
+const grouped = (n: number) => Math.round(n).toLocaleString("en-US");
+
+/**
+ * Why a record that passed the checks is held for a look, in the player's words ("arena 18: 3,029 points a kill, the most is
+ * 3,000"), or null when it goes on the boards. The first reason, and how many more. Run on arrival (submit) and over a
+ * season's past runs (the desk's recheck).
+ */
+export function reviewReason(r: Receipt): string | null {
+  const why: string[] = [];
+  const marks = Object.entries(r.marks ?? {}).filter(([, n]) => isInt(n) && n > 0).map(([k]) => MARK_WORDS[k] ?? k.replace(/_/g, " "));
+  if (marks.length) why.push("the game noted " + marks.join(", "));
+  for (const a of r.arenas ?? []) {
+    if (a.boss && a.cleared && a.score > CEILINGS.bossClear) {
+      why.push(`arena ${a.n}, a boss: ${grouped(a.score)} points, the most is ${grouped(CEILINGS.bossClear)}`);
+    } else if (a.kills >= CEILINGS.manyKills && a.score > a.kills * CEILINGS.pointsPerKill) {
+      why.push(`arena ${a.n}: ${grouped(a.score / a.kills)} points a kill, the most is ${grouped(CEILINGS.pointsPerKill)}`);
+    }
+  }
+  if (why.length === 0) return null;
+  return why.length === 1 ? why[0] : `${why[0]} (and ${why.length - 1} more)`;
 }
 
 /** A refused record in one line for the function's log: which run it was. Any input: what is not of its type is left out. */

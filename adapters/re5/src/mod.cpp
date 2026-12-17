@@ -58,6 +58,7 @@
 #include "icons.h"
 #include "boss_holds.h"
 #include "clear_pose.h"
+#include "fair_play.h"
 #include "coop_targets.h"
 #include "lone_enemy.h"
 #include "player_rescues.h"
@@ -185,6 +186,7 @@
 #include "rm/inventory_plan.h"
 #include "rm/profile.h"
 #include "rm/rosters.h"
+#include "rm/rule_files.h"
 #include "rm/run_controller.h"
 #include "rm/run_resume.h"
 #include "rm/style.h"
@@ -705,6 +707,14 @@ bool ContinueRun();
 // S3: the resume points of a run's start and of its screens between arenas (defined with CONTINUE RUN).
 void SaveRunStartResume(rm::RunController& run);
 void SaveBetweenArenas(double now);
+// The Cheaters workshop: the fight kept now, whatever changed (the RUN card's SAVE AND LEAVE); forgotten when a run resumes.
+void KeepFightNow();
+// The arena just begun is one played again from the fight's own state (rm::RunState::redo_carried).
+bool CarriedRedo(const rm::RunController& run) {
+    const rm::RunState& s = run.state();
+    return s.redo_carried && !s.arenas.empty() && s.arenas.back().redone;
+}
+void ForgetFightSave();
 bool NativeItemBoxReady();
 bool RunInItemBox();
 bool ItemBoxOpen();  // the game's Organize/Buy screen is up (g_itemBox)
@@ -2581,10 +2591,15 @@ rm::ContentLoadResult LoadContentWithGuns(const Paths& paths, rm::ContentSources
 #include "fan_maps_runtime.inc"
 
 // The content, with the player's own guns (mods\Custom) among its named guns and the fan maps (mods\Maps) among its maps.
+// The rule files that are not the shipped ones (rm/rule_files.h; the Cheaters workshop, 2026-12-17): read with the content,
+// told to the run controller at the start (CheckFairPlayAtStart) and named on the Play menu.
+std::vector<std::string> g_ruleChanges;
+
 rm::ContentLoadResult LoadContent(const Paths& paths) {
     // The core's own list of the folder's files (rm::ContentFiles): this one had neither stops.json nor missions.json
     // (2026-12-02, the user's Marathon on 0.3.4g: its map's two "?" were played as arenas, no stop ever came in a game).
     rm::ContentSources src = rm::ReadContentSources(paths.configDir);
+    g_ruleChanges = rm::ChangedRuleFiles(src);  // as read, before the mods folder's additions (fan maps, guns, enemies)
     rm::ContentLoadResult result = LoadContentWithGuns(paths, src);
     AddFanMaps(paths, src, result);
     return result;
@@ -7401,7 +7416,11 @@ nativemenu::RunEnd::Chip BoardsChip(const rm::RunSummary& s) {
     }
     if (!s.receipt_refusal.empty() || !s.receipt_queued) {
         chip.title = "NOT ON THE LEADERBOARDS";
-        chip.sub = s.receipt_refusal.empty() ? std::string("This run does not post.") : Capitalised(s.receipt_refusal) + ".";
+        // The Cheaters workshop's two (rm::ReceiptRefusal): an older save put back, rule files not as shipped.
+        chip.sub = s.receipt_refusal == "save"    ? std::string("An old save was put back during this run.")
+                   : s.receipt_refusal == "rules" ? std::string("The rule files are not the shipped ones.")
+                   : s.receipt_refusal.empty()    ? std::string("This run does not post.")
+                                                  : Capitalised(s.receipt_refusal) + ".";
         return chip;
     }
     if (!g_boards.loaded) {
@@ -7979,7 +7998,8 @@ private:
                             : "Ends the arena now: your kills pay as they did, with no clear\nbonus, no clear supplies and a C.";
         if (wait > 0) end.detail = "IN " + std::to_string(wait) + " S";
         screen.items.push_back(std::move(end));
-        screen.items.push_back(Item{"SAVE AND LEAVE", "Leaves for the Play menu with your run saved:\nCONTINUE RUN plays this arena again.", !active, 0,
+        // The Cheaters workshop (2026-12-17): the arena is played again with the health and ammo of the moment it was left.
+        screen.items.push_back(Item{"SAVE AND LEAVE", "Leaves with your run saved. CONTINUE RUN plays this\narena again with your health and ammo now, no Untouched.", !active, 0,
                                     "badge"});
         Item abandon{"ABANDON RUN", "Hold to end the run here. What it earned is banked\nas Credits.", !active, 0, "skull"};
         abandon.hold = kAbandonHold;
@@ -8047,6 +8067,7 @@ private:
                 d.outcome = Outcome::Close;
                 return d;
             case kSaveLeave:
+                KeepFightNow();  // the health and ammo of this moment (the Cheaters workshop)
                 g->leaveMatchWhy = "the RUN card's SAVE AND LEAVE";  // WatchArenaMatch saves it with its own reason
                 g->leaveMatchReason = safetynets::kSaveAndLeave.data();
                 RM_LOGI("run card: SAVE AND LEAVE (arena %d)", run.state().arena_index);
@@ -8514,10 +8535,22 @@ private:
                             // Saved between two arenas (S3, resume version 2 with its phase): back on the screen it was left
                             // on, with the same offers; otherwise the arena starts again.
                             const bool between = resume.is_object() && resume.value("version", 0) >= 2 && resume.contains("phase");
-                            const std::string where = between ? (second.empty() ? "You go back to the screen you left, with the same offers."
-                                                                                : "After the lobby you go back to the screen you left, with the same offers.")
-                                                              : (second.empty() ? "The arena you left starts again."
-                                                                                : "After the lobby the arena you left starts again.");
+                            // The Cheaters workshop (2026-12-17): a fight left comes back with the health and ammo of then, no
+                            // Untouched; one a crash ended as it was before it; an older save put back plays off the boards.
+                            // A fight left and backed out of before it began again: its state is the point's now (ResumeRun).
+                            const int redoAt = resume.is_object() ? resume.value("redo_arena", 0) : 0;
+                            const bool redone = !between && redoAt > 0 && redoAt == resume.value("arena_index", -1) + 1;
+                            const int fight = run.SavedFightKind() == 0 && redone ? 1 : run.SavedFightKind();
+                            std::string where = between ? (second.empty() ? "You go back to the screen you left, with the same offers."
+                                                                          : "After the lobby you go back to the screen you left, with the same offers.")
+                                              : fight == 1 ? (second.empty() ? "Again with the ammo and health you left, no Untouched."
+                                                                             : "After the lobby: as you left it, no Untouched bonus.")
+                                              : fight == 2 ? (second.empty() ? "The game crashed: the arena starts again as before."
+                                                                             : "The game crashed: after the lobby the arena restarts.")
+                                                           : (second.empty() ? "The arena you left starts again."
+                                                                             : "After the lobby the arena you left starts again.");
+                            // Two help lines of 54 characters: the older save's word takes the second.
+                            if (cp.save_mismatch) where = "An old save was put back: this run is off the boards.";
                             screen.items.push_back(Item{"CONTINUE RUN",
                                                         (who ? Plain(who->name) : std::string("Your run")) +
                                                             (second.empty() ? std::string() : " and " + second) + ", " +
@@ -8698,6 +8731,19 @@ private:
                             screen.items.push_back(Item{"CREDITS", "The people whose work is in Rogue Mercenaries:\nthe mod makers, libraries and fonts.",
                                                         false, 0, "star"});
                             break;
+                    }
+                }
+                // The Cheaters workshop (2026-12-17, "files": "the Play menu says so before you start"): rule files that are not
+                // the shipped ones put their names and what they cost on every row that starts or continues a run.
+                if (!g_ruleChanges.empty()) {
+                    std::string names;
+                    for (const std::string& f : g_ruleChanges) names += (names.empty() ? "" : ", ") + f;
+                    std::string first = "Changed rule files: " + names;
+                    if (first.size() > 54) first = first.substr(0, 51) + "...";
+                    for (Item& item : screen.items) {
+                        if (item.label != "START RUN" && item.label != "DAILY RUN" && item.label != "STYLE RUN" && item.label != "CONTINUE RUN") continue;
+                        item.help = first + "\nRuns pay Credits but never rank or pay BOUNTY.";
+                        item.detail = "CHANGED RULES";
                     }
                 }
             }); break;
@@ -15689,10 +15735,12 @@ void TryBeginArena(double now) {
         g->arenaEndRequested = false;
         if (status.ok()) {
             ArenaBegan(now);
-            ForEachSeatTurn([] {
+            // A redone arena from the fight's own state (the Cheaters workshop): a gun back each arena was in it already.
+            const bool carried = CarriedRedo(run);
+            ForEachSeatTurn([carried] {
                 ApplyBuildHealth();  // (player 1's: done by ArenaBegan) before the carried health
                 ApplyCarriedInventory();
-                RestockWeapons();
+                if (!carried) RestockWeapons();
                 RestoreCarriedHp();
             });
             for (const int seat : run.ConsumeRevivedSeats()) ReviveSeat(seat);
@@ -15713,7 +15761,18 @@ void TryBeginArena(double now) {
     Report(status, "begin arena");
     g->arenaEndRequested = false;
     if (status.ok()) ArenaBegan(now);
-    if (status.ok() && waitingFirst) ForEachSeatTurn([] { ApplyLoadoutToInventory(); });
+    if (!status.ok() || !waitingFirst) return;
+    if (CarriedRedo(run)) {
+        // Arena 1 left during its fight (the Cheaters workshop): its grid and health as they were then, not the loadout again.
+        RM_LOGI("resume: arena 1 of run %s begins with the grid and health it was left with", run.state().run_id.c_str());
+        ForEachSeatTurn([] {
+            ApplyBuildHealth();
+            ApplyCarriedInventory();
+            RestoreCarriedHp();
+        });
+    } else {
+        ForEachSeatTurn([] { ApplyLoadoutToInventory(); });
+    }
 }
 
 // The arena start's hold (the user, 2026-11-11: "when you start a stage and change weapon fast, it
@@ -34163,6 +34222,7 @@ bool ContinueRun() {
     // What the maps it still has to draw come from (a fan map taken out since, an endless run's next arenas): in a game just
     // started nothing had told the run.
     run.SetArenaPool(RotationMaps(), -1);
+    const int fight = run.SavedFightKind();  // the Cheaters workshop: a fight left (1) or one a crash ended (2)
     const auto resumed = run.ResumeRun();
     if (!resumed.ok()) {
         RM_LOGW("resume: %s", resumed.status().message.c_str());
@@ -34170,6 +34230,20 @@ bool ContinueRun() {
         return false;
     }
     if (!RestoreAdapterResumeState(*resumed)) RM_LOGW("resume: going on without the carried inventory");
+    // Played again: a fight left now (1), or one left before and backed out of since (its state is the resume point's now).
+    const rm::RunState& again = run.state();
+    const bool redone = again.redo_arena > 0 && again.redo_arena == again.arena_index + 1 && !rm::ResumesBetweenArenas(again);
+    if (fight != 2 && redone) {
+        RM_LOGI("resume: arena %d of run %s played again (left during its fight, %d times in this run): %s, no Untouched bonus there",
+                again.redo_arena, again.run_id.c_str(), again.redos, again.redo_carried ? "the health and ammo of then" : "from its start");
+        g->toasts.Push("Arena " + std::to_string(again.redo_arena) +
+                       (again.redo_carried ? " again, with the health and ammo you left it with." : " again from its start.") + " No Untouched bonus.");
+    } else if (fight == 2) {
+        RM_LOGI("resume: arena %d of run %s starts again as before its fight (the game crashed during it)", run.state().arena_index + 1,
+                run.state().run_id.c_str());
+    }
+    if (run.state().save_mismatch) g->toasts.Push("An older save was put back: this run plays on, off the boards.");
+    ForgetFightSave();
     g->coopLobbyNeeded = run.SeatCount() > 1 && engine::Caps().splitScreen;
     if (g->coopLobbyNeeded) {
         g->p1Pad = -2;  // learned again in the lobby (WatchLobbyPads)
@@ -34347,6 +34421,313 @@ void SaveBetweenArenas(double now) {
         RM_LOGW("resume: run %s NOT saved at %s after arena %d (%s): %s", state.run_id.c_str(), std::string(rm::PhaseName(state.phase)).c_str(),
                 state.arena_index, why, saved.message.c_str());
     }
+}
+
+
+// ---- the Cheaters workshop (2026-12-17): a fight saved as it goes, a real crash, the seal, a trainer's marks ----------------
+
+// The adapter's state of a fight as it goes (the workshop's "leave": "CONTINUE RUN starts the arena again with the health and
+// ammo you had when you left it ... the save keeps up with you during the fight"): each player's grid and health now, read as
+// BetweenArenasResumeState reads them but without SnapshotInventory's hand-back of a stop's weapons rule (mid-fight it would
+// take the lent guns away) or its log line. The live carried fields are put back after.
+std::string FightResumeState() {
+    struct Kept {
+        std::vector<std::pair<std::uint32_t, int>> carry;
+        std::array<std::uint32_t, 9> cells{};
+        std::array<int, 9> counts{};
+        std::array<std::string, 9> guns{};
+        int hp = -1;
+    };
+    std::array<Kept, 2> kept;
+    ForEachSeatTurn([&] {
+        Kept& k = kept[static_cast<std::size_t>(std::clamp(g_adapterSeat, 0, 1))];
+        k = {g->transition.carry, g->transition.cells, g->transition.counts, g->transition.guns, g->transition.hp};
+        g->transition.carry = ReadInventory();
+        const auto grid = ReadGrid();
+        for (std::size_t c = 0; c < grid.size() && c < g->transition.cells.size(); ++c) {
+            g->transition.cells[c] = grid[c].record ? grid[c].id : 0;
+            g->transition.counts[c] = grid[c].record ? grid[c].count : 0;
+            g->transition.guns[c] = grid[c].record && WeaponForItem(grid[c].id) != nullptr ? RecordGunId(grid[c].record) : std::string();
+        }
+        g->transition.hp = -1;
+        if (const auto local = engine::LocalPlayer()) {
+            if (const auto hp = engine::ReadHp(local)) g->transition.hp = hp->hp;
+        }
+    });
+    std::string state = AdapterResumeState();
+    ForEachSeatTurn([&] {
+        Kept& k = kept[static_cast<std::size_t>(std::clamp(g_adapterSeat, 0, 1))];
+        g->transition.carry = std::move(k.carry);
+        g->transition.cells = k.cells;
+        g->transition.counts = k.counts;
+        g->transition.guns = std::move(k.guns);
+        g->transition.hp = k.hp;
+    });
+    return state;
+}
+
+// During an arena the fight is kept in the profile (rm::RunController::NoteFight): at its start and whenever a player's health
+// or grid changed, looked at every kFightSaveSeconds. Not online (its runs are the session's), nor while the Organize/Buy
+// screen holds the run, nor while a player is down or dying (the last state stands). A stop's weapons rule lending guns: the
+// fight is marked without the grid (CONTINUE RUN then begins with the arena's start state, still played again).
+struct FightSave {
+    std::string runId;
+    int arena = -1;
+    std::uint64_t inventory = 0;
+    std::array<int, 2> hp{-2, -2};
+    double checkedAt = -100.0;
+    int saves = 0;
+    bool failed = false;
+};
+FightSave g_fightSave;
+constexpr double kFightSaveSeconds = 3.0;
+
+void SaveFightAsItGoes(double now) {
+    rm::RunController& run = *g->run;
+    if (g->settings.uiDemo || !run.HasActiveRun() || run.phase() != rm::Phase::ArenaActive || !g->match.inMatch || g->transition.pending ||
+        g->arenaEndRequested || IsOnlineMercenaries() || OnlineArenaOwnsMatch() || ItemBoxOpen() || RunInItemBox() || !engine::LocalPlayer()) {
+        return;
+    }
+    const rm::RunState& state = run.state();
+    FightSave& s = g_fightSave;
+    const bool fresh = s.runId != state.run_id || s.arena != state.arena_index;
+    if (!fresh && (s.failed || now - s.checkedAt < kFightSaveSeconds)) return;
+    s.checkedAt = now;
+    std::array<int, 2> hp{-1, -1};
+    bool down = false;
+    ForEachSeatTurn([&] {
+        const auto local = engine::LocalPlayer();
+        const auto h = local ? engine::ReadHp(local) : std::nullopt;
+        hp[static_cast<std::size_t>(std::clamp(g_adapterSeat, 0, 1))] = h ? h->hp : -1;
+        if (!h || h->hp <= re5::off::kPlayerDownAtHp) down = true;
+    });
+    bool lent = false;
+    for (const WeaponsRuleSeat& w : g_weaponsRule) lent = lent || !w.held.empty() || !w.inHands.empty();
+    const std::uint64_t inventory = lent ? 0 : InventoryFingerprint();
+    if (!fresh && (down || (inventory == s.inventory && hp == s.hp))) return;
+    const rm::Status saved = run.NoteFight(lent || down ? std::string() : FightResumeState());
+    if (fresh) s.saves = 0;
+    s.runId = state.run_id;
+    s.arena = state.arena_index;
+    if (!saved.ok()) {
+        s.failed = true;
+        RM_LOGW("fight: run %s arena %d not kept as it goes (%s): leaving it plays it again from its start state", state.run_id.c_str(),
+                state.arena_index, saved.message.c_str());
+        return;
+    }
+    s.failed = false;
+    s.inventory = inventory;
+    s.hp = hp;
+    if (++s.saves == 1) {
+        RM_LOGI("fight: run %s arena %d kept as it goes (leaving it: CONTINUE RUN plays it again with the health and ammo of then, no "
+                "Untouched)%s", state.run_id.c_str(), state.arena_index, lent ? "; a stop's rule lends guns: without the grid" : "");
+    }
+}
+
+void KeepFightNow() {
+    g_fightSave.checkedAt = -100.0;
+    g_fightSave.hp = {-2, -2};
+    g_fightSave.failed = false;
+    SaveFightAsItGoes(Now());
+}
+
+void ForgetFightSave() { g_fightSave = {}; }
+
+// The seal (the workshop's "copy": "a second count of arenas started, kept outside the save; when the two don't match the run
+// plays on, off the boards"): the profile counts its saves (Profile::seal_serial); the highest count written to disk is kept
+// here, in the registry by the profile's seal id. A profile behind it is an older one put back (rm::RunController::CheckSeal).
+constexpr wchar_t kSealKey[] = L"Software\\RogueMercenaries\\Seal";
+
+std::wstring SealValueName(const std::string& id) { return std::wstring(id.begin(), id.end()); }
+
+std::uint64_t ReadSeal(const std::string& id) {
+    HKEY key = nullptr;
+    if (id.empty() || RegOpenKeyExW(HKEY_CURRENT_USER, kSealKey, 0, KEY_QUERY_VALUE, &key) != ERROR_SUCCESS) return 0;
+    std::uint64_t value = 0;
+    DWORD size = sizeof(value), type = 0;
+    const LSTATUS st = RegQueryValueExW(key, SealValueName(id).c_str(), nullptr, &type, reinterpret_cast<BYTE*>(&value), &size);
+    RegCloseKey(key);
+    return st == ERROR_SUCCESS && type == REG_QWORD && size == sizeof(value) ? value : 0;
+}
+
+bool WriteSeal(const std::string& id, std::uint64_t value) {
+    HKEY key = nullptr;
+    if (id.empty() || RegCreateKeyExW(HKEY_CURRENT_USER, kSealKey, 0, nullptr, 0, KEY_SET_VALUE, nullptr, &key, nullptr) != ERROR_SUCCESS) {
+        return false;
+    }
+    const LSTATUS st = RegSetValueExW(key, SealValueName(id).c_str(), 0, REG_QWORD, reinterpret_cast<const BYTE*>(&value), sizeof(value));
+    RegCloseKey(key);
+    return st == ERROR_SUCCESS;
+}
+
+// Each save of the profile once on disk (the store's ProfileSaved event, with its count): the seal follows, never back.
+class SealKeeper final : public rm::IEventSink {
+public:
+    void Start(std::string id, std::uint64_t sealed) {
+        id_ = std::move(id);
+        sealed_ = sealed;
+    }
+    void OnEvent(const rm::Event& event) override {
+        if (event.type != rm::EventType::ProfileSaved || id_.empty()) return;
+        const rm::FieldValue* v = event.Find("serial");
+        const auto* n = v ? std::get_if<std::int64_t>(v) : nullptr;
+        if (n == nullptr || *n <= 0 || static_cast<std::uint64_t>(*n) <= sealed_) return;
+        sealed_ = static_cast<std::uint64_t>(*n);
+        if (!WriteSeal(id_, sealed_) && !std::exchange(warned_, true)) RM_LOGW("seal: the registry did not take %llu", static_cast<unsigned long long>(sealed_));
+    }
+
+private:
+    std::string id_;
+    std::uint64_t sealed_ = 0;
+    bool warned_ = false;
+};
+SealKeeper g_sealKeeper;
+
+// The previous session's log, its last `limit` bytes (its end says how it ended).
+std::string ReadLogTail(const std::filesystem::path& file, std::uintmax_t limit) {
+    std::error_code ec;
+    const std::uintmax_t size = std::filesystem::file_size(file, ec);
+    if (ec || size == 0) return {};
+    std::ifstream in(file, std::ios::binary);
+    if (!in) return {};
+    const std::uintmax_t from = size > limit ? size - limit : 0;
+    in.seekg(static_cast<std::streamoff>(from));
+    std::string text(static_cast<std::size_t>(size - from), '\0');
+    in.read(text.data(), static_cast<std::streamsize>(text.size()));
+    text.resize(static_cast<std::size_t>(in.gcount()));
+    return text;
+}
+
+// At the game's start: the rule files' word, the seal, and a fight the last session left (a real crash's or a leave's).
+void CheckFairPlayAtStart(const Paths& paths, rm::ProfileSource source) {
+    rm::RunController& run = *g->run;
+    if (!g_ruleChanges.empty()) {
+        run.SetRulesChanged(g_ruleChanges);
+        std::string names;
+        for (const std::string& f : g_ruleChanges) names += (names.empty() ? "" : ", ") + f;
+        RM_LOGW("rules: %s not as shipped: runs pay Credits, never rank or pay BOUNTY (the Play menu says so)", names.c_str());
+    }
+    if (g->settings.uiDemo) return;
+    const std::string id = run.SealId();
+    const std::uint64_t sealed = ReadSeal(id);
+    const std::uint64_t had = run.SealSerial();
+    // A profile read from its .bak copy is one save behind (the main file was not readable): that one save is no old save.
+    if (run.CheckSeal(sealed, source == rm::ProfileSource::Backup ? 1 : 0)) {
+        RM_LOGW("seal: the profile's count %llu is behind its seal %llu: an older save was put back; %s",
+                static_cast<unsigned long long>(had), static_cast<unsigned long long>(sealed),
+                run.interrupted_run() ? "the saved run plays on, off the boards" : "no saved run in it");
+    } else {
+        RM_LOGI("seal: %s at %llu, the profile's count %llu", id.c_str(), static_cast<unsigned long long>(sealed), static_cast<unsigned long long>(had));
+    }
+    g_sealKeeper.Start(id, sealed);
+    if (run.SavedFightKind() == 1) {
+        const auto& cp = *run.interrupted_run();
+        if (cp.fight_left) {
+            RM_LOGI("fight: run %s was left during arena %d (found before): CONTINUE RUN plays it again, no Untouched", cp.run_id.c_str(),
+                    cp.fight_arena);
+            return;
+        }
+        // Only this start (the session right after the fight's) says how it ended; from here on it is settled either way.
+        const sendlogs::LastExit exit = sendlogs::ReadPreviousLog(ReadLogTail(paths.logDir / L"adapter.prev.log", 4ull * 1024 * 1024));
+        if (exit.real && run.NoteFightCrashed()) {
+            RM_LOGI("fight: the last session crashed (%s): CONTINUE RUN plays arena %d of run %s again as it was before it",
+                    exit.why.c_str(), cp.fight_arena, cp.run_id.c_str());
+        } else {
+            (void)run.NoteFightLeft();
+            RM_LOGI("fight: run %s was left during arena %d (%s): CONTINUE RUN plays it again with the health and ammo of then, no "
+                    "Untouched", cp.run_id.c_str(), cp.fight_arena, exit.known ? (exit.crashed ? exit.why.c_str() : "the game was closed") : "no log");
+        }
+    }
+}
+
+// A trainer's marks (fair_play.h): hits that took no health, a magazine that never empties, a gun firing faster than any gun
+// can. Solo and split-screen runs during their arenas; each player's own.
+std::array<fairplay::MagazineWatch, 2> g_magazineWatch;
+std::array<int, 2> g_noHealthHits{};
+std::set<std::string> g_marksLogged;  // each kind once an arena in the log
+std::string g_marksRun;
+int g_marksArena = -1;
+
+bool MarksWatched() {
+    const rm::RunController& run = *g->run;
+    if (!run.HasActiveRun() || run.phase() != rm::Phase::ArenaActive || !g->match.inMatch || g->transition.pending || IsOnlineMercenaries() ||
+        OnlineArenaOwnsMatch()) {
+        return false;
+    }
+    if (g_marksRun != run.state().run_id || g_marksArena != run.state().arena_index) {
+        g_marksRun = run.state().run_id;
+        g_marksArena = run.state().arena_index;
+        for (auto& w : g_magazineWatch) w.Reset();
+        g_noHealthHits = {};
+        g_marksLogged.clear();
+    }
+    return true;
+}
+
+void NoteFairPlayMark(const char* kind, const std::string& what) {
+    g->run->NoteMark(kind);
+    if (g_marksLogged.insert(kind).second) {
+        RM_LOGW("fair play: %s in run %s arena %d (%s): the run's record carries it, the server holds the run for a look", kind,
+                g->run->state().run_id.c_str(), g->run->state().arena_index, what.c_str());
+    }
+}
+
+// The gun in hand of this turn's player, as the marks watch it (none: a thrown weapon, the bow, a one-round launcher).
+struct HeldGun {
+    std::uintptr_t slot = 0;
+    std::uint32_t id = 0;
+    int count = 0;
+    bool infinite = false;
+};
+HeldGun GunInHand() {
+    const std::uintptr_t slot = EquippedGunSlot();
+    const std::uint32_t id = slot ? ReadOr<std::uint32_t>(slot + re5::off::kSlotItemId, 0) : 0;
+    if (!slot || !IsWeaponItem(id) || weaponsrule::IsThrown(id) || ArrowsCounted(id) || id == 0x0121) return {};
+    if (ReadOr<std::int32_t>(slot + re5::off::kSlotMax, 0) <= 1) return {};
+    HeldGun h;
+    h.slot = slot;
+    h.id = id;
+    h.count = ReadOr<std::int32_t>(slot + re5::off::kSlotCount, 0);
+    h.infinite = (ReadOr<std::uint8_t>(slot + re5::off::kSlotLevelCapacity, 0) & re5::off::kSlotInfiniteBit) != 0 || InfiniteForRecord(slot) ||
+                 CurseInfinite();
+    return h;
+}
+
+void WatchMarks(double now) {
+    if (!MarksWatched()) return;
+    ForEachSeatTurn([&] {
+        const HeldGun gun = GunInHand();
+        // A move of the mod's (Twin Fury, Wesker's) fills or fires its own way: not watched while it plays.
+        const fairplay::Marks m = g_magazineWatch[static_cast<std::size_t>(std::clamp(g_adapterSeat, 0, 1))].Tick(now, gun.slot, gun.id, gun.count,
+                                                                                                                 gun.infinite || BossMoveActive());
+        if (m.fast) {
+            char what[64];
+            std::snprintf(what, sizeof(what), "gun %04X, over %d rounds in a second", static_cast<unsigned>(gun.id), fairplay::kFastRounds);
+            NoteFairPlayMark(fairplay::kFastFire, what);
+        }
+    });
+}
+
+// A player's gun hit on an enemy (the hook's EnemyHitDone, the mutex held, not online).
+void WatchGunHit(const EnemyHitResult& r, double now) {
+    if (!r.attackerIsLocal || r.attacker == 0 || r.rawDamage <= 0 || !MarksWatched() || BossMoveActive() || engine::InMeleeAction(r.attacker)) return;
+    SeatTurn turn(SeatTurn::OfUnit(r.attacker));
+    const HeldGun gun = GunInHand();
+    if (g_magazineWatch[static_cast<std::size_t>(std::clamp(turn.seat(), 0, 1))].Hit(now, gun.slot, gun.id, gun.count, gun.infinite).endless) {
+        char what[80];
+        std::snprintf(what, sizeof(what), "gun %04X, %d hits and not one round spent", static_cast<unsigned>(gun.id), fairplay::kEndlessHits);
+        NoteFairPlayMark(fairplay::kEndlessMagazine, what);
+    }
+}
+
+// A hit on a player the game took no health for (the hook's PlayerHitDone, the mutex held).
+void WatchPlayerHit(const PlayerHitResult& r) {
+    if (!MarksWatched() || !fairplay::HitTookNoHealth(r.appliedDamage, r.hpBefore, r.hpAfter, r.rescued, re5::off::kPlayerDownAtHp)) return;
+    const int seat = std::clamp(SeatTurn::OfUnit(r.player), 0, 1);
+    if (++g_noHealthHits[static_cast<std::size_t>(seat)] < fairplay::kNoHealthHits) return;
+    char what[96];
+    std::snprintf(what, sizeof(what), "player %d: a hit of %d left the health at %d", seat + 1, r.appliedDamage, r.hpAfter);
+    NoteFairPlayMark(fairplay::kHitNoHealth, what);
 }
 
 
@@ -36628,6 +37009,7 @@ private:
         }
         const double at = Now();
         PanelNativeHit(r, at);
+        WatchGunHit(r, at);  // the Cheaters workshop: a magazine that never empties
         // One of the mod's own explosions (real_blasts.h): whose blast it was, not a thrown grenade's.
         int realSeat = -1;
         const bool real = thrown && IsRealBlastGrenade(r.attacker, &realSeat);
@@ -36837,6 +37219,7 @@ private:
                 r.maxHp);
         if (r.appliedDamage <= 0) return;  // absorbed (developer invulnerability)
         std::lock_guard lock(g->mutex);
+        WatchPlayerHit(r);  // the Cheaters workshop: a hit that took no health
         SeatTurn turn(SeatTurn::OfUnit(r.player));
         rm::DamageEvent damage;
         damage.now = Now();
@@ -37419,6 +37802,9 @@ private:
         }
         // S3: between arenas the run's resume point follows it (its screen, offers and inventory), after this tick's changes.
         { ProfileScope p("tick:SaveBetweenArenas"); SaveBetweenArenas(now); }
+        // The Cheaters workshop: during an arena the fight is kept as it goes, and a trainer's marks are watched.
+        { ProfileScope p("tick:SaveFight"); SaveFightAsItGoes(now); }
+        { ProfileScope p("tick:WatchMarks"); WatchMarks(now); }
     }
 };
 
@@ -38456,6 +38842,7 @@ void ModInit(const Paths& paths, const Settings& settings) {
     g->fanout->AddSink(g->jsonl.get());
     g->fanout->AddSink(&g->toasts);
     g->fanout->AddSink(&g_runChanges);  // S3: the run between arenas saved as it changes (SaveBetweenArenas)
+    g->fanout->AddSink(&g_sealKeeper);  // the Cheaters workshop: each save on disk moves the seal (CheckFairPlayAtStart)
     // The menus' message strip (U1, the Smaller Improvements workshop): the newest toast while a Rogue screen is up.
     matchui::SetMenuMessageSource([]() -> matchui::MenuMessage {
         if (g == nullptr) return {};
@@ -38495,6 +38882,8 @@ void ModInit(const Paths& paths, const Settings& settings) {
     options.sink = g->fanout.get();
     options.store = g->store.get();
     g->run = std::make_unique<rm::RunController>(g->content, std::move(profile.profile), options);
+    // The Cheaters workshop: the rule files, the seal (before any save moves the profile's count), a fight the last session left.
+    CheckFairPlayAtStart(paths, profile.source);
     g->run->SetTesterCharacters(settings.testCharacter);
     g->run->SetProjectBingoTest(settings.testProjectBingo);
     g->run->SetEnvironment(RunEnvironment(paths, settings));

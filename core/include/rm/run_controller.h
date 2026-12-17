@@ -944,6 +944,39 @@ public:
     /// screen between arenas comes back as saved). `reason` goes in the RunSuspended event.
     /// Fails without a resume point (the caller abandons it instead).
     Status SuspendRun(double now, std::string_view reason = "unknown");
+
+    // --- the Cheaters workshop (2026-12-17) ----------------------------------------------------
+    /// During an arena (ArenaActive): the adapter's state of the fight as it goes (JSON as SaveResumePoint's: the players'
+    /// health and grid now) kept in the profile's active run, which is saved. CONTINUE RUN after the fight was left (QUIT,
+    /// RETRY, SAVE AND LEAVE, Alt+F4, the Task Manager) plays the arena again from it, no Untouched bonus there (ResumeRun).
+    /// Refused outside an arena or without the run's checkpoint.
+    Status NoteFight(std::string adapter_state);
+    /// At the game's start, the last session ended in a real crash (the mod's crash filter, the game's fatal error): a fight
+    /// under way in the saved run comes back as before it (ResumeRun's clean restart, as before the workshop). True when there
+    /// was such a fight. Saves the profile. Refused once the fight was found left (NoteFightLeft): a later session's crash is
+    /// not the fight's.
+    bool NoteFightCrashed();
+    /// At the game's start, the last session ended without a real crash (or SuspendRun left the fight): the fight stays left
+    /// for good. True when it was newly marked. Saves the profile.
+    bool NoteFightLeft();
+    /// What CONTINUE RUN does with the saved run: 0 nothing special (before or between arenas), 1 a fight left (played again
+    /// with its health and ammo, no Untouched), 2 a fight a crash ended (played again as before it).
+    [[nodiscard]] int SavedFightKind() const;
+    /// The seal (Profile::seal_serial; the adapter keeps the highest one written to disk outside the profile, by seal_id()):
+    /// `sealed` ahead of this profile's (by more than `slack`, 1 after a load from the .bak copy) means an older save was put
+    /// back. A run in it plays on, off the boards (RunState::save_mismatch); the profile's count catches up with the seal.
+    /// True on a mismatch. Saves the profile then.
+    bool CheckSeal(std::uint64_t sealed, std::uint64_t slack = 0);
+    /// The profile's seal id, made on first use (16 hex digits).
+    const std::string& SealId();
+    [[nodiscard]] std::uint64_t SealSerial() const { return profile_.seal_serial; }
+    /// The rule files (rm/rule_files.h) are not the shipped ones: every run of this game is marked (RunState::rules_changed):
+    /// it pays Credits, never a board. `files`: their names, for the menu and the log.
+    void SetRulesChanged(std::vector<std::string> files);
+    [[nodiscard]] const std::vector<std::string>& RulesChanged() const { return rules_changed_; }
+    /// A trainer's mark seen during the active run ("hit_no_health", "endless_magazine", "fast_fire"): counted in the run and
+    /// its record; the server holds such a run for a look. Nothing outside the game is looked at.
+    void NoteMark(std::string_view kind);
     /// A safety net caught a stuck run (the adapter's safety_nets.h, 2026-12-09: "every rescue writes why it fired in the
     /// log and the run's history"): a Rescue event with the net, why and the time, in the active run (or, after its end, the
     /// run that just ended: a run's end that never comes).
@@ -1378,6 +1411,7 @@ private:
     void AchievementOnlineArena(std::string_view character, const OnlineArenaEarnings& award);
     [[nodiscard]] std::string SeatCharacter(int seat) const;
     bool run_developer_ = false;      // MarkDeveloperRun: this run had developer settings on
+    std::vector<std::string> rules_changed_;  // SetRulesChanged: the rule files that are not the shipped ones
     std::vector<std::string> ApplyCharacterUnlocks(std::vector<Event>& events);
     /// The active seat's carried charms, as the build defines them.
     [[nodiscard]] std::vector<const CharmDef*> CarriedCharmDefs() const;
@@ -1523,6 +1557,8 @@ private:
     double KillStreakBonus(double now, int* kills_in_longest_window) const;
     int CheatDeathCharges() const;
     void UpdateCheckpoint();
+    /// No fight under way in the checkpoint any more (a point saved before or after one, or ResumeRun took it in).
+    static void ForgetFight(ActiveRunCheckpoint& cp);
     Result<RunSummary> SettleCheckpoint(const ActiveRunCheckpoint& checkpoint,
                                         std::string_view reason);
     void EnterShop();

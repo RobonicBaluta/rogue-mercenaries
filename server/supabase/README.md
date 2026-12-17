@@ -95,11 +95,39 @@ wardrobe rollout, which has its own migrations first). Read back and compared: t
 line at the end of `season.ts`, which the live one lacks. Checked with the publishable key: GET 405, `{}` 400, an unknown
 player 404. The wardrobe rollout deploys `submit` from main, which has this too.
 
+## Fair play: held runs and the review list (2026-12-17)
+
+The Cheaters workshop (https://claude.ai/artifact/71TMiAFKCJnzc1Qq5P4mer, desk `cheaters`; leaderboards-moderation folded in).
+
+- `migrations/20261217120000_review.sql`: `runs.review` (`held`, `approved`, `hidden`), `review_why`, `reviewed_at`;
+  `reports.closed_at` and `outcome` (`fine`, `hidden`, `blocked`). Applied live as `review` (20261217115613).
+- `functions/_shared/receipt.ts`: the record's new fields (`redos`, `save_mismatch`, `rules_changed`, `marks`, an arena's
+  `redo`), all optional so older records still pass. Refused: changed rule files, an older save put back. `reviewReason`
+  holds a run over the ceilings (`CEILINGS`: a boss clear over 14,125 points, over 3,000 points a kill in an arena of 20 kills
+  or more) or with the game's trainer marks, in the player's words.
+- `functions/submit`: a held run goes in hidden, `review: 'held'`, unpaid; the 201 says `held: true` and why.
+- `functions/_shared/review.ts` through `functions/season-desk` (`x-desk-key`): `review_list` (held runs, open reports, the
+  fortnight's decisions), `review_approve` (back on the boards; a BOUNTY row a hide took back returns to its `was`, a run never
+  paid is paid as on the day it was played; no pay for a blocked player), `review_hide` (its BOUNTY rows to `refused`, `was`
+  keeping what they were, the note `taken back <day>: <why>`), `review_block` / `review_unblock`, `report_close`,
+  `review_recheck` (the season's runs on the boards that a check now holds go held; their BOUNTY stays until a hide).
+- `functions/notices` (verify_jwt off): `POST {id, secret}` answers the Steam account's runs held, hidden or approved in the
+  last 60 days, newest first; the game shows them as cards.
+- `tests/review.test.ts`: the ceilings, the marks, the new fields, every desk action against the fake database.
+- Live since 2026-12-17: `submit` v11 (receipt, review), `season-desk` v5 (review), `notices` v1. Each was deployed with
+  the live copies of `http.ts`, `season.ts`, `season_data.ts`, `achievements.ts` and `achievements_data.ts` (the live state at
+  43d28898; the wardrobe rollout is not live yet), and read back against these files. One slip in submit v11's copy of
+  `season.ts`: `discordClaim` reads `tierOf(...).id` where the file has `tierOf(...)?.id`. submit never calls it; the next
+  submit deploy puts it right. The same day: JackRoanoke's runs from run_0084 on (54) and MERCENARY_15A1's run_0106 and
+  run_0107 hidden, their BOUNTY rows refused with `was = 'paid'` (11,767,860 and 2,016,948); the three reports on God_Wesker
+  closed as fine; `review_recheck` over season 1 (2,208 runs) held one run, God_Wesker's run_0274 (arena 18, 3,029 points a
+  kill).
+
 ## Not built yet
 
 - The Steam sign-in that links a player (Steam's OpenID: no key needed; a one-time code in `link_codes`).
 - The daily's draw checked against the day (the server would need the mod's draw, rm/daily.h).
-- The web board for GitHub Pages; moderation's hide and block (the reports wait in `reports`).
+- The web board for GitHub Pages.
 
 ## Tester logs (2026-12-09)
 

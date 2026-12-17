@@ -45,6 +45,7 @@ RunReceipt MakeReceipt(const RunSummary& s, const ReceiptContext& context, int p
         arena.kills = a.kills;
         arena.hits = a.hits;
         arena.score = a.score;
+        arena.redo = a.redone;
         r.arenas.push_back(std::move(arena));
     }
     if (s.unfinished) {
@@ -55,6 +56,7 @@ RunReceipt MakeReceipt(const RunSummary& s, const ReceiptContext& context, int p
         arena.kills = s.unfinished_kills;
         arena.score = s.unfinished_points;
         arena.cleared = false;
+        arena.redo = s.unfinished_redone;
         r.arenas.push_back(std::move(arena));
     }
     r.total = s.run_score;
@@ -67,6 +69,10 @@ RunReceipt MakeReceipt(const RunSummary& s, const ReceiptContext& context, int p
     r.mod_version = context.mod_version;
     r.unlocked = context.unlocked;
     r.developer = developer;
+    r.redos = std::max(0, s.redos);
+    r.save_mismatch = s.save_mismatch;
+    r.rules_changed = s.rules_changed;
+    r.marks = s.marks;
     return r;
 }
 
@@ -82,14 +88,18 @@ std::string ReceiptRefusal(const RunReceipt& r) {
     if (r.mod_version.empty()) return "version";
     if (r.board != "daily" && r.board != "style" && r.board != "runs") return "board";
     if (r.total < 0 || r.total != ArenasTotal(r)) return "total";
+    if (r.save_mismatch) return "save";
+    if (r.rules_changed) return "rules";
     return {};
 }
 
 std::string SerializeReceipt(const RunReceipt& r) {
     json arenas = json::array();
     for (const ReceiptArena& a : r.arenas) {
-        arenas.push_back({{"n", a.number}, {"map", a.map}, {"boss", a.boss}, {"seconds", a.seconds}, {"kills", a.kills},
-                          {"hits", a.hits}, {"score", a.score}, {"cleared", a.cleared}});
+        json arena = {{"n", a.number}, {"map", a.map}, {"boss", a.boss}, {"seconds", a.seconds}, {"kills", a.kills},
+                      {"hits", a.hits}, {"score", a.score}, {"cleared", a.cleared}};
+        if (a.redo) arena["redo"] = true;  // only on the arenas played again: a record keeps its size
+        arenas.push_back(std::move(arena));
     }
     const json j = {{"schema", r.schema},
                     {"board", r.board},
@@ -114,7 +124,11 @@ std::string SerializeReceipt(const RunReceipt& r) {
                     {"end_reason", r.end_reason},
                     {"version", r.mod_version},
                     {"unlocked", r.unlocked},
-                    {"developer", r.developer}};
+                    {"developer", r.developer},
+                    {"redos", r.redos},
+                    {"save_mismatch", r.save_mismatch},
+                    {"rules_changed", r.rules_changed},
+                    {"marks", r.marks}};
     return j.dump();
 }
 
@@ -151,6 +165,20 @@ std::optional<RunReceipt> ParseReceipt(std::string_view text) {
         !flag(j, "developer", r.developer)) {
         return std::nullopt;
     }
+    // The Cheaters workshop's (2026-12-17): a record from before them has none.
+    if (const auto it = j.find("redos"); it != j.end()) {
+        if (!it->is_number_integer() || it->get<std::int64_t>() < 0 || it->get<std::int64_t>() > 100000) return std::nullopt;
+        r.redos = static_cast<int>(it->get<std::int64_t>());
+    }
+    if (j.contains("save_mismatch") && !flag(j, "save_mismatch", r.save_mismatch)) return std::nullopt;
+    if (j.contains("rules_changed") && !flag(j, "rules_changed", r.rules_changed)) return std::nullopt;
+    if (const auto it = j.find("marks"); it != j.end()) {
+        if (!it->is_object()) return std::nullopt;
+        for (const auto& [kind, n] : it->items()) {
+            if (!n.is_number_integer() || n.get<std::int64_t>() < 0 || n.get<std::int64_t>() > 1000000) return std::nullopt;
+            r.marks[kind] = static_cast<int>(n.get<std::int64_t>());
+        }
+    }
     // Its Ascension level: a record from before 0.3.7 has none (level 0).
     if (const auto asc = j.find("ascension"); asc != j.end()) {
         if (!asc->is_number_integer() || asc->get<std::int64_t>() < 0 || asc->get<std::int64_t>() > 1000) return std::nullopt;
@@ -178,6 +206,7 @@ std::optional<RunReceipt> ParseReceipt(std::string_view text) {
             !num(a, "score", arena.score) || !flag(a, "cleared", arena.cleared)) {
             return std::nullopt;
         }
+        if (a.contains("redo") && !flag(a, "redo", arena.redo)) return std::nullopt;
         r.arenas.push_back(std::move(arena));
     }
     return r;

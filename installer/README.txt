@@ -253,6 +253,9 @@ ONLINE LEADERBOARDS
     - Runs wait on your PC while you are offline and go out later.
     - The unlocked package never sends runs, nor does a run played with developer
       settings (invulnerable, a damage multiplier, the Tester).
+    - Fair play: changed rule files or an older save put back keep a run off the
+      boards; one over the rules' most or with a trainer's marks waits for a look (a
+      card in the game says why).
     - Your player file is %LOCALAPPDATA%\RogueMercenaries\leaderboard.json. Keep it to
       keep your place: it holds the secret that proves your runs are yours.
 

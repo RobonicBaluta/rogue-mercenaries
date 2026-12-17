@@ -294,6 +294,7 @@ std::optional<Page> ParsePage(std::string_view body) {
                     arena.kills = a.value("kills", std::int64_t{0});
                     arena.hits = a.value("hits", std::int64_t{0});
                     arena.cleared = a.value("cleared", false);
+                    arena.redo = a.value("redo", false);
                     row.arenas.push_back(std::move(arena));
                 }
             }

@@ -119,7 +119,7 @@ RunSnapshot RunController::Snapshot(double now) const {
             if (const RouteDef* r = Route()) {
                 s.par_seconds = r->modifiers.par_time_seconds;
                 const double hp_max = a->hp_max_seen > 0.0 ? a->hp_max_seen : run_.player_hp_max.value_or(0.0);
-                s.rating_now = ComputeRating(c.economy().rating, s.arena_seconds, s.par_seconds, a->damage_taken, hp_max, a->deaths);
+                s.rating_now = ComputeRating(c.economy().rating, s.arena_seconds, s.par_seconds, a->JudgedDamage(), hp_max, a->deaths);
             }
             if (run_.style) {
                 // The style mode: the stage's points on its par, its time left, the gauge now.

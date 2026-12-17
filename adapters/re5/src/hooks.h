@@ -66,6 +66,7 @@ struct PlayerHitResult {
     int hpBefore = 0;
     int hpAfter = 0;
     int maxHp = 0;
+    bool rescued = false;  // a cheat death caught it (its health lifted or the blow cut to its share)
 };
 
 class HookSink {

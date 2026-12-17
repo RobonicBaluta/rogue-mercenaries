@@ -1,9 +1,11 @@
 // A run's record arrives: POST {id, secret, receipt}. The checks on arrival (../_shared/receipt.ts) decide whether it goes on
 // its board; one daily a player a day, the first to arrive. A run on the board then pays its BOUNTY (../_shared/season.ts
 // payRun, the Season Shop): the 201 answer carries `bounty` {amount, status, why, contracts}; a failure there is logged and
-// never fails the submit (old clients ignore the field).
+// never fails the submit (old clients ignore the field). A run over the rules' ceilings, or with the game's trainer marks
+// (receipt.ts reviewReason, the Cheaters workshop 2026-12-17), is kept held for a look: off the boards and unpaid until the
+// desk's review list approves it; its answer's bounty says so {amount 0, status "held", why}.
 import { adminClient, credentials, hashSecret, reply } from "../_shared/http.ts";
-import { type Receipt, refusal, refusedRun, utcDay, weekOf } from "../_shared/receipt.ts";
+import { type Receipt, refusal, refusedRun, reviewReason, utcDay, weekOf } from "../_shared/receipt.ts";
 import { type Bounty, payRun } from "../_shared/season.ts";
 
 const db = adminClient();
@@ -30,6 +32,7 @@ Deno.serve(async (req) => {
     return reply(422, { ok: false, reason: why });
   }
   const r = receipt as Receipt;
+  const held = reviewReason(r);
   const row = {
     player_id: who.id,
     board: r.board,
@@ -51,12 +54,17 @@ Deno.serve(async (req) => {
     completed: r.completed,
     version: r.version,
     receipt: r,
+    ...(held ? { hidden: true, review: "held", review_why: held } : {}),
   };
   const { data, error: e } = await db.from("runs").insert(row).select("id, board, day, total, ranked, online, players, created_at").single();
   if (e) {
     // 23505: this run, or a daily of that day, is on the board already.
     if (e.code === "23505") return reply(409, { ok: false, reason: r.board === "daily" ? "today's daily is posted already" : "posted already" });
     return reply(500, { ok: false, reason: "the run was not saved" });
+  }
+  if (held) {
+    console.warn("submit: held for a look", held, who.id, data.id);
+    return reply(201, { ok: true, id: data.id, held: true, bounty: { amount: 0, status: "held", why: held, contracts: [] } });
   }
   const bounty: Bounty = await payRun(db, { id: who.id, steam_id: player.steam_id ?? null, blocked: player.blocked }, data, r)
     .catch((err) => {

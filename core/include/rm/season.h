@@ -26,6 +26,8 @@ inline constexpr const char* kLooksPath = "/rest/v1/rpc/season_looks";
 inline constexpr const char* kBoardPath = "/rest/v1/rpc/season_board";
 inline constexpr const char* kProfilePath = "/rest/v1/rpc/season_profile";
 inline constexpr const char* kSupportersPath = "/rest/v1/rpc/season_supporters";
+/// A player's runs held for a look or taken off the boards (the Cheaters workshop, 2026-12-17: server/supabase/functions/notices).
+inline constexpr const char* kNoticesPath = "/functions/v1/notices";
 
 // ---- configs/season.json -----------------------------------------------------------------------------------------
 
@@ -323,6 +325,27 @@ struct RunPay {
     std::vector<std::string> earned;     // the items this run earned (their names: the Uroboros M92F)
 };
 std::optional<RunPay> ParseRunPay(std::string_view submit_body);
+
+/// What the moderation did with one of the player's runs (the Cheaters workshop, 2026-12-17, "tell": "a card in the game tells a
+/// player when a run of theirs is held or hidden and why"): `state` "held" (waiting for a look), "hidden" (taken off the boards)
+/// or "approved" (back on them after a look).
+struct Notice {
+    std::string run_id;  // the run's own id ("run_0084")
+    std::string state;
+    std::string why;
+    bool operator==(const Notice&) const = default;
+};
+/// The notices function's body: the player's id and secret.
+std::string NoticesBody(const leaderboard::Identity& who);
+/// Its answer {"notices": [{run_id, state, why}, ...]} (at most 200); unknown states and entries without a run are left out.
+std::vector<Notice> ParseNotices(std::string_view body);
+/// The card's text: "Your run 84 is held for a look: a boss clear over the rules' most."
+std::string NoticeText(const Notice& n);
+/// The cards for notices not seen yet, held first, then hidden, then approved: one each, or one for a state with more than
+/// two ("54 of your runs were taken off the boards (runs 84 to 139): <the first's why>.").
+std::vector<std::string> NoticeTexts(const std::vector<Notice>& fresh);
+/// The key a notice is shown once by: "<run_id>:<state>".
+inline std::string NoticeKey(const Notice& n) { return n.run_id + ":" + n.state; }
 
 // ---- words ---------------------------------------------------------------------------------------------------------
 

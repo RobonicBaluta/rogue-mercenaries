@@ -46,6 +46,7 @@ enum class EventType {
     PlayerJoined,       // local co-op: another player's seat joined the run (M10)
     BossPhase,          // a boss went down into its next phase instead of dying (MapBoss phases)
     Rescue,             // a safety net caught a stuck run: "net" and "why" (the adapter's safety_nets.h; RecordRescue)
+    FairPlay,           // the Cheaters workshop: a fight saved, played again, a crash's restart, the seal, the rule files, a mark
 };
 std::string_view EventTypeName(EventType type);
 

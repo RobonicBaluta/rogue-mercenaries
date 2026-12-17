@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -120,6 +121,13 @@ struct ArenaMetrics {
     int cheat_death_used = 0;
     int written_off = 0;  // enemies the director could not make, counted as killed (RunController::DirectorGiveUp)
     bool completed = false;
+    // Played again after its fight was left (the Cheaters workshop, 2026-12-17, "leave": QUIT, RETRY, SAVE AND LEAVE, Alt+F4,
+    // the Task Manager): it began with the health and ammo of the moment it was left, and no clear of it is Untouched.
+    bool redone = false;
+    /// The damage its clear is judged by (the rating, the Untouched bonus, a no-damage perk or contract): a redone arena's is
+    /// never none.
+    [[nodiscard]] double JudgedDamage() const { return redone && damage_taken <= 0.0 ? 1.0e-6 : damage_taken; }
+    [[nodiscard]] bool Untouched() const { return JudgedDamage() <= 0.0; }
     // Score climb (rm/score.h): the team's points, the scored kills' own points (x1.0) and count, the chain, when each
     // seat was last hit (from the arena's start), whether the last kill was in melee.
     std::int64_t score = 0;
@@ -207,6 +215,7 @@ struct ArenaResult {
     std::int64_t credits_accrued = 0;
     std::string arena_name;  // the maps.json name of the map it was played on, empty when unknown
     bool boss = false;       // a boss arena
+    bool redone = false;     // played again after its fight was left (ArenaMetrics::redone): the boards show it
     // Score climb: the final score (bonuses in), S+, the bonuses and the par it was graded on.
     std::int64_t score = 0;
     bool plus = false;
@@ -329,6 +338,13 @@ struct RunSummary {
     // as a daily's and a style run's are counted; that unfinished arena's points, kills and time.
     std::int64_t run_score = 0;
     bool unfinished = false;
+    // The Cheaters workshop (2026-12-17): fights left and played again, an older save put back (the seal), changed rule files
+    // (the run pays Credits, never a board), and a trainer's marks (each kind's count). RunState's, at the run's end.
+    int redos = 0;
+    bool unfinished_redone = false;  // the arena it ended in was one played again
+    bool save_mismatch = false;
+    bool rules_changed = false;
+    std::map<std::string, int> marks;
     std::int64_t unfinished_points = 0;
     int unfinished_kills = 0;
     double unfinished_seconds = 0.0;
@@ -625,6 +641,19 @@ struct RunState {
     // How many times the run went on from a resume point (RunController::ResumeRun). A resume between arenas draws its
     // streams anew by it: what a reroll or the next shop draws after it is never what an earlier one drew.
     int resumes = 0;
+    // The Cheaters workshop (2026-12-17). A fight left (ActiveRunCheckpoint::fight_arena) and played again: their count, and the
+    // arena (1-based) the last one was, which BeginArena marks redone. The seal said an older save was put back (the run plays
+    // on, off the boards); the rule files were not the shipped ones at some point of it (Credits, never a board); a trainer's
+    // marks seen during it, each kind's count (RunController::NoteMark; the server holds such a run for a look).
+    int redos = 0;
+    int redo_arena = 0;
+    // That arena goes on from the fight's own state (the health and grid of when it was left): its start's supply drop, a
+    // stop's gift and a gun back each arena are in it already, not given again. False: from its start state (left before the
+    // fight's state was kept), its start's things given as at any start.
+    bool redo_carried = false;
+    bool save_mismatch = false;
+    bool rules_changed = false;
+    std::map<std::string, int> marks;
 
     // M10 local co-op. One player: `seats` is empty. Two or more: seats[i] holds seat i's own
     // state (PlayerSeat) while another seat is active; the active seat's entry is empty, its state

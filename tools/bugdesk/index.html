@@ -616,6 +616,9 @@ textarea.plist { min-height: 380px; margin-top: 8px; }
 .spart > .hint { margin: -2px 0 10px; }
 .spart .tlist + h4 { margin: 16px 0 8px; font: 600 11.5px Bahnschrift, sans-serif; letter-spacing: .12em; text-transform: uppercase; color: var(--dim); }
 .t-held { --tc: var(--gold); } .t-pay { --tc: var(--olive); } .t-done { --tc: #8c806f; } .t-wiped { --tc: var(--red); }
+.swhy { margin: 6px 0 0; font-size: 13px; color: var(--text); overflow-wrap: anywhere; max-width: 80ch; }
+.swhy b { color: var(--gold); font-weight: 600; }
+.confirm input.whyin { width: 100%; max-width: 60ch; margin: 4px 0 8px; }
 .sfacts { display: flex; flex-wrap: wrap; gap: 3px 14px; margin-top: 5px; font-size: 13px; color: var(--dim); }
 .sfacts b { color: var(--text); font-weight: 600; }
 .sbounty { font: 600 13.5px Bahnschrift, sans-serif; letter-spacing: .04em; color: var(--gold); }
@@ -1164,6 +1167,7 @@ nav.sections .ico, .ls, .ponly, .mback, .stagetabs, .prow .mv { display: none; }
       <div class="seg" role="group" aria-label="Season view">
         <button type="button" data-sv="overview" aria-pressed="true">Overview</button>
         <button type="button" data-sv="held" aria-pressed="false" title="Runs over the review limits: they pay only when you OK them"><span class="lf">Runs to review</span><span class="ls">Review</span> <span class="c"></span></button>
+        <button type="button" data-sv="fair" aria-pressed="false" title="Fair play: runs the server held for a look (over the rules' ceilings, or with the game's trainer marks) and players' reports"><span class="lf">Fair play</span><span class="ls">Fair</span> <span class="c"></span></button>
         <button type="button" data-sv="players" aria-pressed="false">Players</button>
         <button type="button" data-sv="payments" aria-pressed="false">Payments <span class="c"></span></button>
         <button type="button" data-sv="supporters" aria-pressed="false">Supporters <span class="c"></span></button>
@@ -4851,8 +4855,8 @@ function testersSec(it) {
 // server holds for your OK, the players' wallets, the Ko-fi payments and the supporters. The desk reads them at most every
 // 20 s with the tester logs' desk key (the top earners every 60 s; Refresh reads now) and again after every button; this
 // page asks every minute while the tab is open.
-const SN = { data: null, board: null, loaded: false, players: null, q: '', searching: false, confirm: null, tags: {}, view: 'overview' };
-const SN_VIEWS = ['overview', 'held', 'players', 'payments', 'supporters'];
+const SN = { data: null, board: null, loaded: false, players: null, q: '', searching: false, confirm: null, tags: {}, whys: {}, view: 'overview' };
+const SN_VIEWS = ['overview', 'held', 'fair', 'players', 'payments', 'supporters'];
 try { const v = localStorage.getItem('rm.seasonview'); if (SN_VIEWS.includes(v)) SN.view = v; } catch { /* per browser only */ }
 const SN_PROBLEM = { nokey: 'No desk key for the Season tab yet', badkey: 'The desk key was refused', down: 'The season service could not be read', setup: 'The season service is not set up' };
 const fmtN = (n) => (Number(n) || 0).toLocaleString('en-US');
@@ -4875,7 +4879,7 @@ async function loadSeason(force) {
   }
   SN.data = j;
   SN.loaded = true;
-  const need = j.queue.length + (j.unassigned || 0);
+  const need = j.queue.length + (j.unassigned || 0) + (j.review_waiting || 0);
   $('#seasoncount').textContent = need ? String(need) : '';
   if (S.sec === 'season') renderSeason();
 }
@@ -4943,6 +4947,74 @@ function sHeld(r) {
       button('Refuse…', () => snAsk(key), 'ghost')),
     snConfirm(key, `Refuse this run's pay? ${r.name || 'The player'} gets no ${snCur()} for it (${fmtN(r.amount)}). The run itself stays on the board.`,
       'Refuse it', (e) => seasonAct(e.currentTarget, 'Refusing…', 'decide', { id: r.id, ok: false }, () => toast(`Refused: ${r.name || 'the run'}.`))));
+}
+
+// Fair play (the Cheaters workshop, 2026-12-17): a run the server held for a look, a report, or a decision of the fortnight.
+const runNo = (r) => (/^run_0*(\d+)$/.exec(r.run_id || '') || [])[1] || r.run_id || '?';
+function sFairRun(r, opts) {
+  const o = opts || {};
+  const hkey = `fhide:${o.report || ''}:${r.id}`, bkey = `fblock:${o.report || ''}:${r.id}`;
+  const who = r.name || 'The player';
+  const whyIn = el('input', { type: 'text', class: 'whyin', maxlength: '300', placeholder: 'Why, for their card in the game (optional)', 'data-k': `why:${r.id}`,
+    value: SN.whys[r.id] || '', oninput: (e) => { SN.whys[r.id] = e.target.value; } });
+  const hideBox = SN.confirm !== hkey ? null : el('div', { class: 'confirm' },
+    el('p', { text: `Take run ${runNo(r)} off the boards for good? Its ${snCur()} is taken back, and ${who} sees why in the game.` }), whyIn,
+    el('div', { class: 'row' }, button('Hide run', (e) => seasonAct(e.currentTarget, 'Hiding…', 'review_hide', { id: r.id, why: (SN.whys[r.id] || '').trim() },
+      (j) => { delete SN.whys[r.id]; toast(`Hidden: run ${runNo(r)} of ${who}${j.taken ? `, ${fmtN(j.taken)} ${snCur()} taken back` : ''}.`); }), 'danger'),
+    button('Cancel', () => { SN.confirm = null; renderSeason(); }, 'ghost')));
+  const state = r.review === 'held' ? 'held' : r.review === 'hidden' ? 'hidden' : r.review === 'approved' ? 'approved' : r.hidden ? 'hidden' : 'on the boards';
+  return el('article', { class: `trow ${r.review === 'held' ? 't-held' : r.review === 'hidden' || r.hidden ? 't-wiped' : 't-done'}`, 'data-key': `fair:${r.id}` },
+    el('div', { class: 'thead' }, el('h3', { text: `${who} · run ${runNo(r)}` }),
+      el('span', { class: 'when', title: r.created_at ? new Date(r.created_at).toLocaleString() : '', text: `${clock(r.created_at)} · ${ago(r.created_at)}` })),
+    el('div', { class: 'tchips' },
+      el('span', { class: 'chip' + (state === 'held' || state === 'hidden' ? ' flagbad' : ''), text: state }),
+      r.tag ? el('span', { class: 'chip code', text: r.tag }) : null,
+      r.blocked ? el('span', { class: 'chip flagbad', text: 'blocked' }) : null),
+    el('div', { class: 'sfacts' }, el('span', {}, 'Board ', el('b', { text: r.board || '?' })), r.day ? el('span', {}, 'Day ', el('b', { text: r.day })) : null,
+      el('span', {}, 'Score ', el('b', { text: fmtN(r.total) })),
+      r.reviewed_at ? el('span', {}, 'Decided ', el('b', { text: ago(r.reviewed_at) })) : null),
+    r.why ? el('p', { class: 'swhy' }, el('b', { text: 'Why: ' }), r.why) : null,
+    el('div', { class: 'tacts' },
+      r.review === 'held' || r.review === 'hidden' ? button(r.review === 'held' ? 'Approve' : 'Approve after all', (e) => seasonAct(e.currentTarget, 'Approving…', 'review_approve', { id: r.id },
+        (j) => toast(`Approved: run ${runNo(r)} of ${who} is back on the boards${j.bounty ? `, ${fmtN(j.bounty)} ${snCur()} paid` : ''}.`, 'good')), r.review === 'held' ? 'primary' : 'ghost') : null,
+      r.review !== 'hidden' ? button('Hide run…', () => snAsk(hkey), 'ghost') : null,
+      o.report ? button('Fine', (e) => seasonAct(e.currentTarget, 'Closing…', 'report_close', { id: o.report, outcome: 'fine' }, () => toast('Closed: the run is fine.')), r.review === 'held' ? 'ghost' : 'primary') : null,
+      r.player && !r.blocked ? button('Block player…', () => snAsk(bkey), 'ghost') : null,
+      r.player && r.blocked && !o.report ? button('Unblock…', () => snAsk(`funblock:${r.id}`), 'ghost') : null),
+    hideBox,
+    snConfirm(bkey, `Block ${who}? They post no more runs; their held runs are hidden. Their other runs stay as they are.`,
+      'Block player', (e) => seasonAct(e.currentTarget, 'Blocking…', 'review_block', { player: r.player }, (j) => toast(`Blocked: ${who}${j.hidden ? ` (${plural(j.hidden, 'held run')} hidden)` : ''}.`))),
+    snConfirm(`funblock:${r.id}`, `Unblock ${who}? They post again. Runs hidden by the block stay hidden (Approve after all puts one back).`,
+      'Unblock', (e) => seasonAct(e.currentTarget, 'Unblocking…', 'review_unblock', { player: r.player }, () => toast(`Unblocked: ${who}.`))));
+}
+
+function sReport(rep) {
+  const r = rep.run;
+  const said = el('p', { class: 'swhy' }, el('b', { text: `Reported${rep.reporter ? ` by ${rep.reporter}` : ''}: ` }), rep.reason || 'no reason given',
+    el('span', { class: 'hint', text: ` · ${ago(rep.created_at)}` }));
+  if (!r) {
+    return el('article', { class: 'trow t-done' }, el('div', { class: 'thead' }, el('h3', { text: 'A run that is gone' })), said,
+      el('div', { class: 'tacts' }, button('Close', (e) => seasonAct(e.currentTarget, 'Closing…', 'report_close', { id: rep.id, outcome: 'fine' }, () => toast('Closed.')), 'ghost')));
+  }
+  const card = sFairRun(r, { report: rep.id });
+  card.insertBefore(said, card.querySelector('.tacts'));
+  return card;
+}
+
+function sFair(d) {
+  const v = d.review || { held: [], reports: [], recent: [] };
+  const recheck = button('Check the season again', (e) => seasonAct(e.currentTarget, 'Checking…', 'review_recheck', {},
+    (j) => toast(`Checked ${plural(j.checked, 'run')} of this season: ${j.held ? `${plural(j.held, 'more run')} held for a look` : 'nothing more to hold'}.`, j.held ? '' : 'good')), 'ghost');
+  return el('section', { class: 'spart', id: 'sp-fair' },
+    el('h3', {}, 'Fair play', el('span', { class: 'c', text: d.review_waiting ? `${d.review_waiting} to look at` : '' })),
+    el('p', { class: 'hint', text: `A run over the rules' ceilings (a boss clear over 14,125, over 3,000 points a kill in an arena of 20 kills or more) or with the game's trainer marks arrives held: off the boards, no ${snCur()}. Approve puts it on the boards and pays it; Hide run takes it off for good and takes its ${snCur()} back; Block player stops them posting. The player's game shows a card saying which run and why. Players' reports land here too.` }),
+    d.review_problem ? el('div', { class: 'box stuckbox', role: 'status' }, el('div', { class: 'body', text: d.review_problem })) : null,
+    el('h4', { text: 'Held for a look' }),
+    v.held.length ? el('div', { class: 'tlist' }, v.held.map((r) => sFairRun(r))) : sEmpty('Nothing held', 'Every run of late is under the ceilings and has no marks.'),
+    el('h4', { text: 'Reports' }),
+    v.reports.length ? el('div', { class: 'tlist' }, v.reports.map(sReport)) : sEmpty('No open reports', 'A report from the game\'s run card shows here.'),
+    v.recent.length ? [el('h4', { text: 'Decided in the last two weeks' }), el('div', { class: 'tlist' }, v.recent.map((r) => sFairRun(r)))] : null,
+    el('div', { class: 'tacts' }, recheck));
 }
 
 function sPlayer(p) {
@@ -5054,6 +5126,12 @@ function sOverview(d, p) {
     needs.push(el('div', { class: 'it' }, el('div', { class: 't' }, el('b', { text: `${snCount(d.queue.length, 'run')} to review` }),
       `${fmtN(sum)} ${snCur()} waits for Pay it or Refuse.`), button('Review', () => seasonView('held'), 'primary')));
   }
+  if (d.review_waiting) {
+    const rv = d.review || { held: [], reports: [] };
+    needs.push(el('div', { class: 'it' }, el('div', { class: 't' }, el('b', { text: `${snCount(d.review_waiting, 'run')} to look at` }),
+      [rv.held.length ? `${fmtN(rv.held.length)} held by the server's checks` : '', rv.reports.length ? `${snCount(rv.reports.length, 'report')} from players` : '']
+        .filter(Boolean).join(', ') + '.'), button('Look', () => seasonView('fair'), 'primary')));
+  }
   if (open) {
     needs.push(el('div', { class: 'it' }, el('div', { class: 't' }, el('b', { text: `${snCount(open, 'Ko-fi payment')} without a tag` }),
       'Write the supporter\'s RM- tag and Assign it.'), button('Tag it', () => seasonView('payments'), 'primary')));
@@ -5062,7 +5140,7 @@ function sOverview(d, p) {
     !read ? sEmpty('Not read yet', 'The season service could not be read: see above.')
       : needs.length ? el('div', { class: 'sneed' }, needs)
         : el('div', { class: 'sclear' }, el('span', { class: 'tick', 'aria-hidden': 'true', text: '✓' }),
-          el('div', {}, el('b', { text: 'Nothing needs you' }), el('span', { text: 'Every run paid on its own, and every Ko-fi payment has its tag.' }))),
+          el('div', {}, el('b', { text: 'Nothing needs you' }), el('span', { text: 'Every run paid on its own, nothing waits for a look, and every Ko-fi payment has its tag.' }))),
     el('ul', { class: 'srules' },
       el('li', { text: `A run over ${fmtN(r.review_run)} points, or a player's day over ${fmtN(r.review_day)}, does not pay on its own: it waits in Runs to review until you Pay it or Refuse it.` }),
       el('li', { text: 'A Ko-fi payment whose message has no RM- tag waits in Payments.' })));
@@ -5082,11 +5160,11 @@ function renderSeason() {
   const sel = focus && typeof act.selectionStart === 'number' ? [act.selectionStart, act.selectionEnd] : null;
   for (const b of document.querySelectorAll('[data-sv]')) b.setAttribute('aria-pressed', String(b.dataset.sv === SN.view));
   if (!d) return fill(box, el('div', { class: 'empty spin', text: 'Reading the season…' }));
-  const counts = { held: d.queue.length, payments: d.unassigned, supporters: d.supporters.length };
+  const counts = { held: d.queue.length, fair: d.review_waiting || 0, payments: d.unassigned, supporters: d.supporters.length };
   for (const b of document.querySelectorAll('[data-sv]')) {
     const c = b.querySelector('.c');
     if (c) c.textContent = counts[b.dataset.sv] || '';
-    b.classList.toggle('hot', (b.dataset.sv === 'held' || b.dataset.sv === 'payments') && !!counts[b.dataset.sv]);
+    b.classList.toggle('hot', (b.dataset.sv === 'held' || b.dataset.sv === 'fair' || b.dataset.sv === 'payments') && !!counts[b.dataset.sv]);
   }
   $('#sread').textContent = d.read ? `read ${ago(d.read)}` : '';
   const p = d.problem, read = !(p && !d.read);
@@ -5100,6 +5178,8 @@ function renderSeason() {
       el('p', { class: 'hint', text: `A run over ${fmtN(r.review_run)} points, or a player's day over ${fmtN(r.review_day)}, does not pay on its own: it waits here. Pay it pays what it shows; Refuse pays nothing (the run stays on the board).` }),
       d.queue.length ? el('div', { class: 'tlist' }, d.queue.map(sHeld))
         : !read ? sEmpty('Not read yet', 'The season service could not be read: see above.') : sEmpty('No runs to review', 'Every run paid on its own.'));
+  } else if (SN.view === 'fair') {
+    body = sFair(d);
   } else if (SN.view === 'players') {
     const search = el('input', { type: 'search', placeholder: 'A name or a tag (RM-XXXXX)', 'aria-label': 'Search players by name or tag', 'data-k': 'sq', value: SN.q,
       oninput: (e) => { SN.q = e.target.value; }, onkeydown: (e) => { if (e.key === 'Enter') searchPlayers(); } });
