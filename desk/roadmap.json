@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-17T12:47:23+01:00",
+ "updated": "2026-12-17T13:16:38+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -13592,9 +13592,9 @@
    "area": "maps",
    "priority": "next",
    "rank": 70,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-15T11:28:18+01:00",
-   "updated": "2026-12-17T12:14:12+01:00",
+   "updated": "2026-12-17T13:16:38+01:00",
    "history": [
     {
      "at": "2026-12-15T11:28:18+01:00",
@@ -13673,9 +13673,22 @@
      "by": "claude",
      "stage": "building",
      "text": "Loading check again (this PC unused for 30 minutes): RE5 is open here for about 40 minutes for the Refinery, the Dock and the rest. If you sit down, I close it and put everything back"
+    },
+    {
+     "at": "2026-12-17T12:52:45+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Loading check done (all four maps load; the Estate Hall, The Sewers and RE4 Castle too); two lone Refinery spots avoided; landing through the gate"
+    },
+    {
+     "at": "2026-12-17T13:16:38+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Map pack 3 is in: the Stilt Village (212) and the Palisade Village (213) in the marsh, the Oil Refinery (207) and the Oil Field Dock (209), each with its own picture and a gold NEW. Majini climb out of the Stilt Village's water (never dogs); the Refinery's pipes stay cold with nine at once (in co-op too) and no Irving; the Dock's gate is gone from the start and no Josh; fog now and then on the villages, night on the oil field; THE GIANT at home in the Palisade, THE WOODSMAN in the Refinery, THE BRUTE with dogs at the Dock. I loaded all four on this PC while it sat unused (and the Estate Hall, ",
+     "commit": "21708865"
     }
    ],
-   "progress": "Loading check again (this PC unused for 30 minutes): RE5 is open here for about 40 minutes for the Refinery, the Dock and the rest. If you sit down, I close it and put everything back",
+   "progress": "Map pack 3 is in: the Stilt Village (212) and the Palisade Village (213) in the marsh, the Oil Refinery (207) and the Oil Field Dock (209), each with its own picture and a gold NEW. Majini climb out of the Stilt Village's water (never dogs); the Refinery's pipes stay cold with nine at once (in co-op too) and no Irving; the Dock's gate is gone from the start and no Josh; fog now and then on the villages, night on the oil field; THE GIANT at home in the Palisade, THE WOODSMAN in the Refinery, THE BRUTE with dogs at the Dock. I loaded all four on this PC while it sat unused (and the Estate Hall, ",
    "decisions": [
     "The Dock's gate: open from the start, one arena",
     "The Refinery's fires: none, the pipes stay cold",
@@ -13691,7 +13704,47 @@
    "workshop": {
     "url": "https://claude.ai/artifact/NgbGyLSUNxSenRNCJAcNaB",
     "title": "Map Pack 3"
-   }
+   },
+   "checks": [
+    {
+     "text": "Start runs (or F8 > the map list: 212, 213, 207, 209): each of the four loads, you stand on its floor, enemies reach you, the arena ends; its picture and NEW on the run map",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Stilt Village: about one Majini in three comes up out of the water beside the huts and climbs to you; no dog ever comes out of the water, nobody stays down there",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Oil Refinery: no fire on the pipes (walk where it would burn), never more than nine at once, also in split screen or online; nobody from the story (Irving)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Oil Field Dock: the gate between its halves is gone from the start, enemies come from both sides, nobody appears inside a shut shed, no Josh",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Now and then fog on the two villages and night on the Refinery and the Dock; a champion offered at home: THE GIANT (Palisade), THE WOODSMAN (Refinery), THE BRUTE with dogs (Dock)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Walk past a village's edge: LEAVING THE YARD, BACK IN 3, then you're put back",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Online with both PCs on this build: the same enemies from the same places on both screens; in the Stilt Village's water they stand from the start instead of coming up",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "21708865"
+   ]
   },
   {
    "id": "map-pack-4-urban-district-underground-ga",
@@ -14513,7 +14566,7 @@
    "rank": 76,
    "stage": "building",
    "created": "2026-12-17T10:55:03+01:00",
-   "updated": "2026-12-17T12:43:13+01:00",
+   "updated": "2026-12-17T12:53:15+01:00",
    "history": [
     {
      "at": "2026-12-17T10:55:03+01:00",
@@ -14562,9 +14615,15 @@
      "by": "claude",
      "stage": "building",
      "text": "Game side written (fight saved as it goes, CONTINUE RUN after leaving, crash rule, save seal, rule-file check, trainer marks, REDONE on the boards, the held/hidden card); compiling it, and writing the server's review hold, notices and the desk's review list"
+    },
+    {
+     "at": "2026-12-17T12:53:15+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Server written and tested (107 Node tests): runs over the ceilings or with trainer marks arrive held, the review list's Approve / Hide run / Block player, reports closed, the season recheck, the player's notices. Now: the review list on Rogue Desk's Season tab; the game's tests compiling"
     }
    ],
-   "progress": "Game side written (fight saved as it goes, CONTINUE RUN after leaving, crash rule, save seal, rule-file check, trainer marks, REDONE on the boards, the held/hidden card); compiling it, and writing the server's review hold, notices and the desk's review list",
+   "progress": "Server written and tested (107 Node tests): runs over the ceilings or with trainer marks arrive held, the review list's Approve / Hide run / Block player, reports closed, the season recheck, the player's notices. Now: the review list on Rogue Desk's Season tab; the game's tests compiling",
    "workshop": {
     "url": "https://claude.ai/artifact/71TMiAFKCJnzc1Qq5P4mer",
     "title": "Cheaters"
