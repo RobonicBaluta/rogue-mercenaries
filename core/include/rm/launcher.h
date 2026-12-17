@@ -36,9 +36,11 @@ inline bool IsNewer(std::string_view candidate, std::string_view installed) { re
 
 // ---- the game's "a new version is out" card ----------------------------------------------------------------------------
 
-/// Rogue Launcher's server; GET kLatestPath answers {"public": "0.3.9b", "tester": "0.3.9d", "launcher": "1.0"} (each a
-/// version or null).
-inline constexpr std::string_view kServerHost = "152-70-9-24.sslip.io";
+/// Rogue Launcher's server, tried in this order: its address itself (a Let's Encrypt certificate for the IP: no DNS at
+/// all), then a name for it (for a TLS stack that cannot check an IP's certificate, Wine's). sslip.io was the first name:
+/// Romania's ISPs answer it with a block page (2026-12-17). GET kLatestPath answers {"public": "0.3.9b", "tester":
+/// "0.3.9d", "launcher": "1.0"} (each a version or null).
+inline constexpr std::string_view kServerHosts[] = {"152.70.9.24", "152-70-9-24.nip.io"};
 inline constexpr std::string_view kLatestPath = "/api/latest";
 /// The version the card names: the newest of the public list's and, for a test build, the tester list's too, when it is
 /// newer than `installed`; "" when none is (or the answer is not the server's).

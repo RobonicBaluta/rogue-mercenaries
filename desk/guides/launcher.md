@@ -13,20 +13,20 @@ group: Desk & release
 |---|---|
 | The program | `tools/launcher/app` (C++, one exe, no installer, not signed). Build target `RogueLauncher`, output `build\x64\Release\RogueLauncher.exe` |
 | Its rules (versions, manifests, switches, the plan) | `core/include/rm/launcher.h`, tested in `tests/test_launcher.cpp` |
-| The server | `server/launcher` (Node, no packages). It runs on the Oracle VM next to the Discord bot, at **https://152-70-9-24.sslip.io**, behind Caddy |
+| The server | `server/launcher` (Node, no packages). It runs on the Oracle VM next to the Discord bot, at **https://152.70.9.24** (the address itself, a Let's Encrypt certificate for the IP) and **https://152-70-9-24.nip.io** (a name for it, for TLS stacks that cannot check an IP's certificate), behind Caddy. The launcher and the game's card try them in that order. The first name was 152-70-9-24.sslip.io: Romania's ISPs answer sslip.io with a block page (2026-12-17) |
 | The publisher | `tools/launcher/publish.py`: puts a version, the launcher or the weapon packs on the server |
 | The desk's buttons | Package view, **Rogue Launcher** (`tools/bugdesk/launcher_desk.py`, `launcher.js`) |
 | The game's card | "A NEW VERSION IS OUT" above the Rogue menu, once per version (`adapters/re5/src/update_notice.inc`) |
 
 ## For players and testers
 
-1. They download RogueLauncher.exe from the mod's Nexus page (an extra file there) and open it. The server's home page has it too, but that name belongs to sslip.io: Nexus is the download to point people at, because only a launcher already installed checks the signatures. Windows SmartScreen may warn, because the exe is not signed: **More info > Run anyway**.
-2. It finds the game itself: Steam's folders, its library list and RE5's own manifest, and on the Deck the same through Wine. If it does not, **FIND THE GAME** asks for the folder.
+1. They download RogueLauncher.exe from the mod's Nexus page (an extra file there) and open it. The server's home page has it too, but Nexus is the download to point people at, because only a launcher already installed checks the signatures. Windows SmartScreen may warn, because the exe is not signed: **More info > Run anyway**.
+2. It finds the game itself: Steam's folders, its library list and RE5's own manifest, and on the Deck the same through Wine. If it does not, **FIND THE GAME** asks for the folder. The folder shows on PLAY's INSTALLED card and in the footer, each with **CHANGE**; picking the Steam library or its `steamapps\common` folder finds the game inside it.
 3. **PLAY** starts RE5 through Steam. Otherwise the big button reads **UPDATE TO 0.3.9e**, **GO BACK TO**, **APPLY** (a switch changed), **TAKE OVER** (a copy installed by hand) or **REPAIR**.
 4. Three switches sit under it, and each applies without another download:
    - **PROGRESS**: MY OWN, or EVERYTHING UNLOCKED (its own progress file; the normal one is never touched).
    - **LOADS AS**: DINPUT8.DLL, or a plugin of another mod's dinput8.dll.
-   - **FAN-MADE MAPS**: on or off, for the versions that carry them.
+   - **FAN MAPS**: on or off, for the versions that carry them.
 5. **VERSIONS** holds the newest five of each list. Going back costs no more than going forward: only the files that differ come down.
 6. **MODS** installs or removes the six weapon packs whose makers said yes.
 7. **TOOLS** has six tiles:
@@ -62,7 +62,7 @@ python tools/launcher/publish.py status                               what the s
 
 **How a version goes up.** The publisher reads the version's six zips from `dist/` and stores each file once, by its SHA-256. When the version carries the fan-made maps, it also makes the "maps on" twins of each zip itself (economy.json's switch, the maps' pictures and notes, SHA256SUMS.txt). Every combination of the three switches is then exactly one package's files, byte for byte. Tester builds' files download only for a signed-in tester.
 
-**Signed.** The publisher signs what it sends with a key that stays on this PC (`G:/Projects/re5modbot/rm_launcher_sign_key.pem`, never in the repo): each version's file list, the launcher's exe and each weapon pack. Every launcher carries the key's public half and refuses anything the key did not sign. The server's name (`152-70-9-24.sslip.io`) is lent by sslip.io, so whoever controls that name could hide versions or offer an older one of ours (the lists themselves are not signed), but never install a file of its own, and a DLL it calls ours must be named by that version's signed list before the launcher replaces it. Without the key nothing can be sent, and a new key would leave every launcher already out there unable to update itself, so **keep a copy of the key with the other backed-up keys** (desktop-ejb6m8p).
+**Signed.** The publisher signs what it sends with a key that stays on this PC (`G:/Projects/re5modbot/rm_launcher_sign_key.pem`, never in the repo): each version's file list, the launcher's exe and each weapon pack. Every launcher carries the key's public half and refuses anything the key did not sign. The server's second address (`152-70-9-24.nip.io`) is a name lent by nip.io, so whoever controls that name could hide versions or offer an older one of ours (the lists themselves are not signed), but never install a file of its own, and a DLL it calls ours must be named by that version's signed list before the launcher replaces it. Without the key nothing can be sent, and a new key would leave every launcher already out there unable to update itself, so **keep a copy of the key with the other backed-up keys** (desktop-ejb6m8p).
 
 ## The server
 
@@ -80,8 +80,8 @@ Logs: `ssh -i G:/Projects/re5modbot/oracle_ssh_key ubuntu@152.70.9.24 'sudo jour
 
 ### Steps only you can do
 
-1. **Open ports 80 and 443 in Oracle Cloud.** Go to the instance "SFL Bot" (Frankfurt) > its subnet > Security List > Add Ingress Rules. Add source `0.0.0.0/0`, TCP, destination port `80`, and the same for `443`. Until then the server runs but nothing outside the VM reaches it. Caddy fetches its HTTPS certificate by itself a minute after the ports open.
-2. **Discord's redirect.** Open the Developer Portal > Wesker's Subordinate > OAuth2 > Redirects > Add `https://152-70-9-24.sslip.io/login/done` and save. A bot cannot set this itself.
+1. **Open ports 80 and 443 in Oracle Cloud.** Go to the instance "SFL Bot" (Frankfurt) > its subnet > Security List > Add Ingress Rules. Add source `0.0.0.0/0`, TCP, destination port `80`, and the same for `443`. Until then the server runs but nothing outside the VM reaches it, and sign-in cannot work. Caddy fetches both HTTPS certificates by itself a minute after the ports open (the IP's is a six-day one it renews on its own).
+2. **Discord's redirects.** Open the Developer Portal > Wesker's Subordinate > OAuth2 > Redirects > add `https://152.70.9.24/login/done` and `https://152-70-9-24.nip.io/login/done`, remove the sslip.io one, and save. Sign-in comes back to the address the launcher reached. A bot cannot set this itself.
 3. **Nexus.** Upload RogueLauncher.exe (`dist\RogueLauncher.exe`) to the mod's page as an extra file: that is the first download to point players and testers at (the #beta-builds posts do).
 4. **Back up the signing key.** Copy `G:/Projects/re5modbot/rm_launcher_sign_key.pem` to wherever the other keys are backed up. It cannot be made again: a lost key means a new launcher download for everyone.
 

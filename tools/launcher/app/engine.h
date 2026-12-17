@@ -24,7 +24,8 @@
 
 namespace rl {
 
-inline constexpr const char* kDefaultServer = "https://152-70-9-24.sslip.io";
+/// The server's addresses (rm/launcher.h kServerHosts), tried in order until one answers; the first that does is kept.
+inline constexpr const char* kServers[] = {"https://152.70.9.24", "https://152-70-9-24.nip.io"};
 inline constexpr const char* kNexusPage = "https://www.nexusmods.com/residentevil5goldedition/mods/1274";
 
 std::string Utf8(const std::wstring& w);
@@ -36,7 +37,7 @@ bool UnderWine();
 
 struct Settings {
     std::wstring game;
-    std::string server;            // empty: kDefaultServer
+    std::string server;            // empty: kServers, the first that answers
     std::string channel;           // "public" or "tester": the list picked ("" = the installed version's)
     rm::launcher::Switches sw;     // wanted switches
     bool swSet = false;            // the player has picked them (else the installed version's)
@@ -57,6 +58,7 @@ struct PackFile {
 struct Pack {
     std::string id, name, title, author, url, folder;
     std::vector<std::string> guns;
+    std::vector<std::string> kinds;  // each gun's kind (handgun, magnum, shotgun, smg, rifle, launcher), for its icon; may be empty
     std::vector<PackFile> files;
     std::string sig;  // publish.py's signature of id, folder and files (rm/launcher_sign.h PackSigned): checked on arrival
     std::uint64_t Bytes() const {
@@ -139,6 +141,7 @@ public:
     void LoadSettings();
     void SaveSettings() const;
     std::string Server() const;
+    std::string ServerName() const;  // its host, for the footer
     std::string token, name;  // the Discord sign-in (empty: signed out)
     void LoadAccount();
     void SaveAccount() const;
@@ -203,6 +206,7 @@ private:
     };
     std::map<std::wstring, HashEntry> hashes_;
     std::map<std::string, bool> confirmedDlls;  // OurDll's answers, once per hash
+    std::size_t serverAt = 0;                    // the kServers entry that answered last
 };
 
 std::string Megabytes(std::uint64_t bytes);

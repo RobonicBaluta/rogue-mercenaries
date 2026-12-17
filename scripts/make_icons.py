@@ -5,7 +5,8 @@ Original art made from polygons and ellipses: a light metal gradient silhouette 
 outline and a soft shadow, in the manner of the game's menu text. The adapter tints each icon
 like the row it sits on: since 2026-11-29 as badges (a hexagon with the drawing cut out; --silhouette for the
 earlier look). Run from the repository root: python scripts/make_icons.py [--sheet] [--silhouette]
-(--sheet also writes build/icons_sheet.png, every icon on a dark background, for review).
+(--sheet also writes build/icons_sheet.png, every icon on a dark background, for review; --launcher writes only
+Rogue Launcher's strip, tools/launcher/app/res/icons.png).
 """
 import math
 import os
@@ -839,7 +840,37 @@ ICONS = {
 }
 
 
+# Rogue Launcher's icons (tools/launcher/app/res/icons.png): one strip, LAUNCHER_ICONS in order, each LAUNCHER_SIZE square;
+# the top row the menus' badges, the bottom row the bare drawings, both white for the launcher to tint. Its ui.cpp IconId
+# lists the same names in the same order.
+LAUNCHER_ICONS = ['heal', 'clock', 'trophy', 'radio', 'crosshair', 'supplies', 'key', 'chain', 'flag', 'shades', 'skull',
+                  'handgun', 'rifle', 'shotgun', 'magnum', 'smg', 'launcher', 'box', 'star', 'person', 'badge', 'bolt',
+                  'shield', 'medal']
+LAUNCHER_SIZE = 64
+
+
+def render_glyph(shape):
+    """The drawing alone, white, for the launcher to tint."""
+    img = Image.new('RGBA', (CANVAS, CANVAS), (255, 255, 255, 0))
+    img.putalpha(shape.mask)
+    return img.resize((SIZE, SIZE), Image.LANCZOS)
+
+
+def launcher_strip():
+    n = len(LAUNCHER_ICONS)
+    strip = Image.new('RGBA', (n * LAUNCHER_SIZE, 2 * LAUNCHER_SIZE), (255, 255, 255, 0))
+    for i, name in enumerate(LAUNCHER_ICONS):
+        shape = ICONS[name]()
+        for row, draw in enumerate((render_badge, render_glyph)):
+            strip.alpha_composite(draw(shape).resize((LAUNCHER_SIZE, LAUNCHER_SIZE), Image.LANCZOS), (i * LAUNCHER_SIZE, row * LAUNCHER_SIZE))
+    out = os.path.join('tools', 'launcher', 'app', 'res', 'icons.png')
+    strip.save(out, optimize=True)
+    print('%d launcher icons in %s' % (n, out))
+
+
 def main():
+    if '--launcher' in sys.argv:
+        return launcher_strip()
     os.makedirs(OUT, exist_ok=True)
     images = {}
     # Badges by default (Kijuju Heat); --silhouette draws the earlier metal silhouettes.

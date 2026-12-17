@@ -64,30 +64,34 @@ std::string Ask() {
     HINTERNET session = Open(agent.c_str(), WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
     if (!session) return {};
     SetTimeouts(session, 10000, 10000, 10000, 15000);  // resolve, connect, send, receive (ms)
-    HINTERNET connection = Connect(session, Wide(rm::launcher::kServerHost).c_str(), INTERNET_DEFAULT_HTTPS_PORT, 0);
-    HINTERNET request = connection ? OpenRequest(connection, L"GET", Wide(rm::launcher::kLatestPath).c_str(), nullptr, WINHTTP_NO_REFERER,
-                                                 WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE)
-                                   : nullptr;
+    // Each of the server's addresses in turn, until one answers.
     std::string body;
     DWORD status = 0;
-    if (request && SendRequest(request, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) && ReceiveResponse(request, nullptr)) {
-        DWORD size = sizeof(status);
-        QueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &status, &size,
-                     WINHTTP_NO_HEADER_INDEX);
-        for (;;) {
-            DWORD available = 0;
-            if (!QueryDataAvailable(request, &available) || available == 0) break;
-            std::string chunk(available, '\0');
-            DWORD read = 0;
-            if (!ReadData(request, chunk.data(), available, &read) || read == 0) break;
-            body.append(chunk.data(), read);
-            if (body.size() > 16 * 1024) break;  // the answer is a few dozen bytes
+    for (const std::string_view host : rm::launcher::kServerHosts) {
+        HINTERNET connection = Connect(session, Wide(std::string(host)).c_str(), INTERNET_DEFAULT_HTTPS_PORT, 0);
+        HINTERNET request = connection ? OpenRequest(connection, L"GET", Wide(std::string(rm::launcher::kLatestPath)).c_str(), nullptr,
+                                                     WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE)
+                                       : nullptr;
+        if (request && SendRequest(request, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) && ReceiveResponse(request, nullptr)) {
+            DWORD size = sizeof(status);
+            QueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &status, &size,
+                         WINHTTP_NO_HEADER_INDEX);
+            for (;;) {
+                DWORD available = 0;
+                if (!QueryDataAvailable(request, &available) || available == 0) break;
+                std::string chunk(available, '\0');
+                DWORD read = 0;
+                if (!ReadData(request, chunk.data(), available, &read) || read == 0) break;
+                body.append(chunk.data(), read);
+                if (body.size() > 16 * 1024) break;  // the answer is a few dozen bytes
+            }
+        } else {
+            RM_LOGI("update check: no answer from %s (error %lu)", std::string(host).c_str(), GetLastError());
         }
-    } else {
-        RM_LOGI("update check: no answer from %s (error %lu)", std::string(rm::launcher::kServerHost).c_str(), GetLastError());
+        if (request) CloseHandle(request);
+        if (connection) CloseHandle(connection);
+        if (status != 0) break;  // an answer, good or not: the next address would say the same
     }
-    if (request) CloseHandle(request);
-    if (connection) CloseHandle(connection);
     CloseHandle(session);
     if (status != 0 && status != 200) RM_LOGI("update check: the server answered %lu", status);
     return status == 200 ? body : std::string();

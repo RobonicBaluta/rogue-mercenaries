@@ -5,6 +5,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { deflateSync } from 'node:zlib';
+import { request as httpRequest } from 'node:http';
 import { makeServer } from '../server.mjs';
 import {
     sha256, keyMatches, compareVersions, readChannels, blobSets, blobAccess, summary, channelsReply, latestReply, newsText, checkin,
@@ -122,7 +123,7 @@ async function setup(t) {
     const discord = fakeDiscord();
     let clock = 1_000_000;
     const s = makeServer({
-        data: dir, publicUrl: 'https://example.test', clientId: '42', guild: '7', testerRole: '999', newsChannel: '8',
+        data: dir, publicUrl: 'https://example.test, https://other.example/', clientId: '42', guild: '7', testerRole: '999', newsChannel: '8',
         deskKeySha: h('desk-key'), discord, now: () => clock, log: () => {},
     });
     const port = await s.start(0);
@@ -149,7 +150,13 @@ async function setup(t) {
         assert.equal((await get(`/api/login/poll?n=${nonce}`)).status, 404, 'a token is picked up once');
         return pb;
     }
-    return { dir, discord, get, post, signIn, pubFile, testFile, exe, s, tick: (ms) => { clock += ms; } };
+    // A request as a browser sends it through one of the server's names (fetch cannot set Host).
+    const viaHost = (p, host) => new Promise((ok, no) => {
+        const r = httpRequest({ host: '127.0.0.1', port, path: p, headers: { Host: host } }, (res) => { res.resume(); ok(res); });
+        r.on('error', no);
+        r.end();
+    });
+    return { dir, discord, get, post, signIn, viaHost, pubFile, testFile, exe, s, tick: (ms) => { clock += ms; } };
 }
 
 test('without a sign-in: public versions and files only', async (t) => {
@@ -179,6 +186,15 @@ test('the launcher download is unpacked on the way out', async (t) => {
     assert.equal(r.status, 200);
     assert.equal(await r.text(), 'MZ launcher');
     assert.match(r.headers.get('content-disposition'), /RogueLauncher\.exe/);
+});
+
+test('Discord comes back to the address the browser used, one of the server\'s own', async (t) => {
+    const x = await setup(t);
+    const at = async (host) => new URL((await x.viaHost(`/login/start?n=${'c'.repeat(32)}`, host)).headers.location).searchParams.get('redirect_uri');
+    assert.equal(await at('other.example'), 'https://other.example/login/done');
+    assert.equal(await at('OTHER.example'), 'https://other.example/login/done');
+    assert.equal(await at('example.test'), 'https://example.test/login/done');
+    assert.equal(await at('evil.example'), 'https://example.test/login/done', 'a name not its own gets the first');
 });
 
 test('a manifest comes byte for byte as publish.py signed it, with its signature', async (t) => {

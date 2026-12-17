@@ -257,7 +257,7 @@ void Engine::SaveSettings() const {
 }
 
 std::string Engine::Server() const {
-    std::string s = settings.server.empty() ? kDefaultServer : settings.server;
+    std::string s = settings.server.empty() ? kServers[serverAt % std::size(kServers)] : settings.server;
     while (!s.empty() && s.back() == '/') s.pop_back();
     return s;
 }
@@ -450,9 +450,25 @@ Installed Engine::ReadInstalled(const Catalogue* cat) {
 
 static void ReadCatalogue(const json& j, Catalogue& c);  // the lists, the launcher, the packs and the news
 
+std::string Engine::ServerName() const {
+    std::string s = Server();
+    if (const auto at = s.find("://"); at != std::string::npos) s = s.substr(at + 3);
+    return s;
+}
+
 Catalogue Engine::FetchCatalogue() {
     Catalogue c;
-    const net::Reply r = net::Get(Server() + "/api/channels", AuthHeader());
+    net::Reply r = net::Get(Server() + "/api/channels", AuthHeader());
+    // No answer at all (a name blocked or not found, a certificate refused, a port shut): the server's other addresses.
+    if (r.status == 0 && settings.server.empty())
+        for (std::size_t i = 1; i < std::size(kServers) && r.status == 0; ++i) {
+            const std::size_t at = (serverAt + i) % std::size(kServers);
+            net::Reply other = net::Get(std::string(kServers[at]) + "/api/channels", AuthHeader());
+            if (other.status != 0) {
+                serverAt = at;
+                r = std::move(other);
+            }
+        }
     if (!r.ok()) {
         c.error = r.status ? "the server answered " + std::to_string(r.status) : r.error;
         return c;
@@ -525,6 +541,9 @@ static void ReadCatalogue(const json& j, Catalogue& c) {
             if (m.contains("guns") && m["guns"].is_array())
                 for (const auto& g : m["guns"])
                     if (g.is_string()) p.guns.push_back(g.get<std::string>());
+            if (m.contains("kinds") && m["kinds"].is_array())
+                for (const auto& k : m["kinds"])
+                    if (k.is_string()) p.kinds.push_back(k.get<std::string>());
             bool safe = L::SafePath(p.folder) && p.folder.rfind(std::string(L::kModsPrefix), 0) == 0;
             if (m.contains("files") && m["files"].is_array())
                 for (const auto& f : m["files"]) {

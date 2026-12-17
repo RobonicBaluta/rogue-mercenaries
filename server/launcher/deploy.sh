@@ -9,13 +9,16 @@
 # missing) and only its SHA-256 goes to the VM. The versions and files themselves go up with tools/launcher/publish.py.
 #
 # The VM's cloud firewall (Oracle's security list) must let TCP 80 and 443 in for HTTPS to start: Caddy gets the
-# certificate for 152-70-9-24.sslip.io on its own once they are open, and keeps trying until then.
+# certificates on its own once they are open, and keeps trying until then. Two addresses: the IP itself (Let's Encrypt's
+# short-lived IP certificate: no DNS to block) and a name for it (nip.io). sslip.io was the first name: Romania's ISPs
+# answer it with a block page (2026-12-17).
 set -euo pipefail
 cd "$(dirname "$0")"
 HOST="${RL_HOST:-ubuntu@152.70.9.24}"
 KEY="${RL_KEY:-G:/Projects/re5modbot/oracle_ssh_key}"
 DESK_KEY_FILE="${RL_DESK_KEY_FILE:-G:/Projects/re5modbot/rm_launcher_desk_key.txt}"
-SITE="${RL_SITE:-152-70-9-24.sslip.io}"
+IP="${RL_IP:-152.70.9.24}"
+NAME="${RL_NAME:-152-70-9-24.nip.io}"
 SSH=(ssh -i "$KEY" -o BatchMode=yes -o ConnectTimeout=20 "$HOST")
 quiet() { grep -v "post-quantum\|store now\|server may need\|openssh.com/pq" >&2 || true; }
 
@@ -27,7 +30,7 @@ DESK_SHA=$(python -c "import hashlib,sys; print(hashlib.sha256(open(sys.argv[1])
 
 # 1. Set up (each step only does something when it is missing or changed). The env file comes over stdin.
 printf '%s\n' "RL_CLIENT_ID=1573995538787860511" "RL_GUILD=1573994989816381571" "RL_TESTER_ROLE=1574002614826172458" \
-  "RL_NEWS_CHANNEL=1574002633193029804" "RL_PUBLIC_URL=https://$SITE" "RL_DATA=/srv/rm-launcher" "RL_PORT=8790" \
+  "RL_NEWS_CHANNEL=1574002633193029804" "RL_PUBLIC_URL=https://$IP,https://$NAME" "RL_DATA=/srv/rm-launcher" "RL_PORT=8790" \
   "RL_DESK_KEY_SHA=$DESK_SHA" | "${SSH[@]}" "set -e
   sudo install -m 600 -o root -g root /dev/stdin /etc/rm-launcher.env
   id rmbot >/dev/null 2>&1 || { echo 'no rmbot user: provision the Discord bot first'; exit 1; }
@@ -54,9 +57,10 @@ printf '%s\n' "RL_CLIENT_ID=1573995538787860511" "RL_GUILD=1573994989816381571" 
     curl -1sLf https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt | sudo tee /etc/apt/sources.list.d/caddy-stable.list >/dev/null
     sudo apt-get update -qq >/dev/null && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq caddy >/dev/null
   fi
-  printf '%s {\n\treverse_proxy 127.0.0.1:8790\n}\n' '$SITE' | sudo tee /etc/caddy/Caddyfile.new >/dev/null
+  printf '%s {\n\ttls {\n\t\tissuer acme {\n\t\t\tprofile shortlived\n\t\t}\n\t}\n\treverse_proxy 127.0.0.1:8790\n}\n%s {\n\treverse_proxy 127.0.0.1:8790\n}\n' '$IP' '$NAME' \
+    | sudo tee /etc/caddy/Caddyfile.new >/dev/null
   if ! sudo cmp -s /etc/caddy/Caddyfile.new /etc/caddy/Caddyfile; then
-    sudo mv /etc/caddy/Caddyfile.new /etc/caddy/Caddyfile && sudo systemctl reload-or-restart caddy && echo '› Caddy set to $SITE'
+    sudo mv /etc/caddy/Caddyfile.new /etc/caddy/Caddyfile && sudo systemctl reload-or-restart caddy && echo '› Caddy set to $IP and $NAME'
   else sudo rm /etc/caddy/Caddyfile.new; fi
 
   sudo tee /etc/systemd/system/rm-launcher.service.new >/dev/null <<'UNIT'

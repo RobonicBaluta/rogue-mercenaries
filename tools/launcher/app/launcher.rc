@@ -1,4 +1,4 @@
-// Rogue Launcher's resources: its icon, the art, and the menus' fonts (Anton and Barlow Condensed, SIL Open Font License;
+// Rogue Launcher's resources: its icon, the art, the menus' icons (scripts/make_icons.py --launcher) and the menus' fonts (Anton and Barlow Condensed, SIL Open Font License;
 // their licenses ship in the mod's configs\fonts).
 #include <winres.h>
 #include "resource.h"
@@ -7,6 +7,7 @@
 IDI_LAUNCHER ICON "res/launcher.ico"
 IDR_HERO RCDATA "res/hero.jpg"
 IDR_ICON_PNG RCDATA "res/icon64.png"
+IDR_ICONS RCDATA "res/icons.png"
 IDR_FONT_ANTON RCDATA "../../../configs/fonts/Anton-Regular.ttf"
 IDR_FONT_SEMI RCDATA "../../../configs/fonts/BarlowCondensed-SemiBold.ttf"
 IDR_FONT_MEDIUM RCDATA "../../../configs/fonts/BarlowCondensed-Medium.ttf"
@@ -14,8 +15,8 @@ IDR_FONT_BOLD RCDATA "../../../configs/fonts/BarlowCondensed-Bold.ttf"
 1 RT_MANIFEST "launcher.manifest"
 
 VS_VERSION_INFO VERSIONINFO
- FILEVERSION 1,0,0,0
- PRODUCTVERSION 1,0,0,0
+ FILEVERSION 1,1,0,0
+ PRODUCTVERSION 1,1,0,0
  FILEFLAGSMASK 0x3fL
  FILEOS VOS_NT_WINDOWS32
  FILETYPE VFT_APP

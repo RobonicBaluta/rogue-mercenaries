@@ -26,19 +26,25 @@ struct Handle {
     Handle& operator=(const Handle&) = delete;
 };
 
+// In the player's words: what went wrong first, WinHTTP's number after (for a report). Unknown ones name the step.
 std::string LastError(const char* what) {
     const DWORD e = GetLastError();
-    const char* why = "";
+    const char* why = nullptr;
     switch (e) {
-        case ERROR_WINHTTP_TIMEOUT: why = " (timed out)"; break;
-        case ERROR_WINHTTP_NAME_NOT_RESOLVED: why = " (no such server: offline?)"; break;
-        case ERROR_WINHTTP_CANNOT_CONNECT: why = " (the server could not be reached)"; break;
-        case ERROR_WINHTTP_CONNECTION_ERROR: why = " (the connection broke)"; break;
-        case ERROR_WINHTTP_SECURE_FAILURE: why = " (the server's certificate was refused)"; break;
+        case ERROR_WINHTTP_TIMEOUT: why = "the server took too long to answer"; break;
+        case ERROR_WINHTTP_NAME_NOT_RESOLVED: why = "the server's name could not be looked up (offline?)"; break;
+        case ERROR_WINHTTP_CANNOT_CONNECT: why = "no answer from the server"; break;
+        case ERROR_WINHTTP_CONNECTION_ERROR: why = "the connection dropped"; break;
+        case ERROR_WINHTTP_SECURE_FAILURE:
+        case ERROR_WINHTTP_SECURE_CHANNEL_ERROR:
+        case ERROR_WINHTTP_SECURE_INVALID_CA:
+        case ERROR_WINHTTP_SECURE_CERT_CN_INVALID:
+        case ERROR_WINHTTP_SECURE_CERT_DATE_INVALID: why = "the server's secure connection was refused"; break;
         default: break;
     }
     char text[160];
-    std::snprintf(text, sizeof(text), "%s failed, error %lu%s", what, static_cast<unsigned long>(e), why);
+    if (why) std::snprintf(text, sizeof(text), "%s (%lu)", why, static_cast<unsigned long>(e));
+    else std::snprintf(text, sizeof(text), "%s failed, error %lu", what, static_cast<unsigned long>(e));
     return text;
 }
 

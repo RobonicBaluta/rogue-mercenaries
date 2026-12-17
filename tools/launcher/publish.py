@@ -57,7 +57,7 @@ MAIN = ROOT.split(os.sep + '.claude' + os.sep)[0]
 DATA = '/srv/rm-launcher'
 HOST = os.environ.get('RL_HOST', 'ubuntu@152.70.9.24')
 KEY = os.environ.get('RL_KEY', os.path.join(SECRETS, 'oracle_ssh_key'))
-PUBLIC_URL = os.environ.get('RL_PUBLIC_URL', 'https://152-70-9-24.sslip.io')
+PUBLIC_URL = os.environ.get('RL_PUBLIC_URL', 'https://152.70.9.24')
 BETA_BUILDS = '1574002677241872454'  # #beta-builds (re5-mod-server/state.json channels.betaBuilds)
 KEEP = 5
 ECON = 'RogueMercenaries/configs/economy.json'
@@ -462,8 +462,8 @@ def send(remote, ch, manifests, blobs, say, dry):
 # ---- signatures ----
 # What the launcher installs is signed here, with a key that never leaves this PC: each version's manifest (its bytes as the
 # server keeps them, versions/<v>.sig), the launcher's exe and each weapon pack. The launcher checks them with the public
-# half built into it (rm/launcher_sign.h kSignKey), so a server reached by a name someone else controls (sslip.io's DNS)
-# can at worst hide or hold back versions, never hand out files of its own.
+# half built into it (rm/launcher_sign.h kSignKey), so a server reached through a name someone else controls (nip.io's DNS,
+# the second address) can at worst hide or hold back versions, never hand out files of its own.
 
 SIGN_KEY = os.environ.get('RL_SIGN_KEY', os.path.join(SECRETS, 'rm_launcher_sign_key.pem'))
 
@@ -519,8 +519,8 @@ def announce(version, notes, say):
             'title': f'🧪 {version} is in Rogue Launcher',
             'description': f'Open Rogue Launcher and press UPDATE (signed in with Discord).\n\n**New in {version}**\n{desc}',
             'color': 0xF08A24,
-            # The first download from the mod's Nexus page: the server's name is sslip.io's, and only an installed
-            # launcher checks signatures.
+            # The first download from the mod's Nexus page: only an installed launcher checks signatures, and the server's
+            # page is only as safe as the address it was reached at.
             'footer': {'text': 'No launcher yet? RogueLauncher.exe is in the files of nexusmods.com/residentevil5goldedition/mods/1274'},
         }],
         'allowed_mentions': {'parse': []},
@@ -627,6 +627,17 @@ def find_game_mods():
     return None
 
 
+# Each pack gun's kind (its base gun's class), for the launcher's icon of it: handgun, magnum, shotgun, smg, rifle, launcher.
+GUN_KINDS = {
+    'm92f': 'handgun', 'sig_p226': 'handgun', 'h_and_k_p8': 'handgun', 'm93r': 'handgun', 'px4': 'handgun',
+    'm29': 'magnum', 'l_hawk': 'magnum', 'm500': 'magnum',
+    'ithaca_m37': 'shotgun', 'm3': 'shotgun', 'jail_breaker': 'shotgun', 'hydra': 'shotgun',
+    'vz61': 'smg', 'mp5': 'smg', 'sig556': 'smg', 'ak74': 'smg',
+    's75': 'rifle', 'psg1': 'rifle', 'dragunov': 'rifle',
+    'grenade_launcher': 'launcher', 'rocket_launcher': 'launcher',
+}
+
+
 def cmd_mods(a, remote, say):
     src = a.from_dir or find_game_mods()
     if not src:
@@ -647,8 +658,10 @@ def cmd_mods(a, remote, say):
             continue
         p = packs.setdefault(m['drop_folder'], {'id': f'nexus-{nexus}', 'name': m['drop_folder'], 'title': m['name'],
                                                 'author': m['author'], 'url': m['url'],
-                                                'folder': f'{MODS}Weapons/{m["drop_folder"]}', 'guns': [], 'want': {}})
+                                                'folder': f'{MODS}Weapons/{m["drop_folder"]}', 'guns': [], 'kinds': [],
+                                                'want': {}})
         p['guns'].append(n['name'])
+        p['kinds'].append(GUN_KINDS.get(n.get('base', ''), 'handgun'))
         for f in m['files']:
             p['want'][f['name']] = f['size']
     blobs = Blobs(a.cache)

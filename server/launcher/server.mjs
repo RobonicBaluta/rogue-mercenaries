@@ -16,7 +16,8 @@
 //   GET  /api/admin/testers       the check-ins, for Rogue Desk (x-desk-key)
 //
 // The environment (/etc/rm-bot.env gives DISCORD_TOKEN; /etc/rm-launcher.env the rest):
-//   RL_DATA (/srv/rm-launcher), RL_PORT (8790), RL_PUBLIC_URL (https://152-70-9-24.sslip.io), RL_CLIENT_ID (the Discord
+//   RL_DATA (/srv/rm-launcher), RL_PORT (8790), RL_PUBLIC_URL (https://152.70.9.24,https://152-70-9-24.nip.io: the
+//   addresses it answers at; Discord comes back to the one the browser used, the first if none), RL_CLIENT_ID (the Discord
 //   application's id), RL_GUILD, RL_TESTER_ROLE, RL_NEWS_CHANNEL, RL_DESK_KEY_SHA (SHA-256 of the desk's key).
 
 import { createServer as httpServer } from 'node:http';
@@ -58,7 +59,10 @@ export function discordApi(botToken, base = 'https://discord.com/api/v10') {
 
 export function makeServer(opt) {
     const data = opt.data;
-    const pub = (opt.publicUrl || '').replace(/\/+$/, '');
+    // The addresses it answers on (RL_PUBLIC_URL, comma-separated: the IP first, then a name). Discord's sign-in comes back
+    // to the one the browser used, so each needs its redirect in Discord's Developer Portal.
+    const pubs = String(opt.publicUrl || '').split(',').map((u) => u.trim().replace(/\/+$/, '')).filter(Boolean);
+    const pubFor = (req) => pubs.find((u) => u.replace(/^https?:\/\//, '') === String(req.headers.host || '').toLowerCase()) || pubs[0] || '';
     const discord = opt.discord;
     const now = opt.now || (() => Date.now());
 
@@ -278,7 +282,7 @@ export function makeServer(opt) {
             for (const l of logins.values()) if (l.ip === ip && !l.done) fromHere++;
             if (fromHere >= 10 || logins.size > 5000) return page(res, 429, loginPage('Too many sign-ins at once. Try again in a few minutes.'));
             if (!logins.has(n)) logins.set(n, { at: now(), ip });
-            const q = new URLSearchParams({ client_id: opt.clientId, response_type: 'token', scope: 'identify', redirect_uri: `${pub}/login/done`, state: n });
+            const q = new URLSearchParams({ client_id: opt.clientId, response_type: 'token', scope: 'identify', redirect_uri: `${pubFor(req)}/login/done`, state: n });
             res.writeHead(302, { ...HEAD, Location: `https://discord.com/oauth2/authorize?${q}`, 'Cache-Control': 'no-store' });
             return res.end();
         }
