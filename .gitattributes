@@ -1,0 +1,2 @@
+# Run by bash (Git Bash and the VM): LF even where core.autocrlf is on.
+server/launcher/deploy.sh text eol=lf
