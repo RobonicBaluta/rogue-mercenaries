@@ -15,6 +15,9 @@ then hand over a short test list.
    (`plugins\RogueMercenaries.dll` and `plugins\RogueMercenaries.asi`: another dinput8 loader such as Enhanced
    Movement's loads one of those instead) and each config you replace from `...\Resident Evil 5\RogueMercenaries\configs\`.
    Compare the installed configs with the repo's first (hashes): only the changed ones go in.
+   The DLL carries the hashes of its commit's 10 rule files (perks, weapons, characters, routes, economy, loadouts, maps,
+   stops, missions, skills; CRs and a BOM ignored): one whose text differs at all, a comment too, must go in with it,
+   or every run reads "changed rule files" and never ranks (the Cheaters workshop, 2026-12-17).
 4. Copy `build\win32\adapters\re5\Release\dinput8.dll` over all three copies and the changed `configs\*.json` to
    `RogueMercenaries\configs\`. Never overwrite the installed `RogueMercenaries\adapter.json`: the user's has
    `"map_editor": true` and `"test_character": true`, which packages never carry.

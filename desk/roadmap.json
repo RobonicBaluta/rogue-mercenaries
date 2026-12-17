@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-17T13:44:28+01:00",
+ "updated": "2026-12-17T14:44:28+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -1731,10 +1731,10 @@
    "area": "online",
    "priority": "later",
    "rank": 12,
-   "stage": "decided",
+   "stage": "dropped",
    "created": "2026-12-03T12:00:00+01:00",
-   "updated": "2026-12-06T16:00:00+01:00",
-   "progress": "Reports are collected; nothing acts on them yet.",
+   "updated": "2026-12-17T14:44:28+01:00",
+   "progress": "Folded into cheaters (your quick pick on the Cheaters workshop, 2026-12-17): hiding and blocking from players' reports was built there (1c9d0136) and is to test on that card, Rogue Desk's Season > Fair play. The daily's draw checked on the server was not part of it: it stays in the server's Not built yet list (server/supabase/README.md).",
    "workshop": {
     "url": "https://claude.ai/artifact/2tedTkTJJCF2sTyef3NAxN",
     "title": "Leaderboards plan"
@@ -1748,8 +1748,15 @@
      "by": "claude",
      "stage": "decided",
      "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    },
+    {
+     "at": "2026-12-17T14:44:28+01:00",
+     "by": "claude",
+     "stage": "dropped",
+     "text": "Folded into cheaters (your quick pick on the Cheaters workshop, 2026-12-17): hiding and blocking from players' reports was built there (1c9d0136) and is to test on that card, Rogue Desk's Season > Fair play. The daily's draw checked on the server was not part of it: it stays in the server's Not built yet list (server/supabase/README.md)."
     }
-   ]
+   ],
+   "waiting": ""
   },
   {
    "id": "delete-my-entries",
@@ -14617,9 +14624,9 @@
    "area": "fixes",
    "priority": "next",
    "rank": 76,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-17T10:55:03+01:00",
-   "updated": "2026-12-17T12:53:15+01:00",
+   "updated": "2026-12-17T14:44:23+01:00",
    "history": [
     {
      "at": "2026-12-17T10:55:03+01:00",
@@ -14674,9 +14681,22 @@
      "by": "claude",
      "stage": "building",
      "text": "Server written and tested (107 Node tests): runs over the ceilings or with trainer marks arrive held, the review list's Approve / Hide run / Block player, reports closed, the season recheck, the player's notices. Now: the review list on Rogue Desk's Season tab; the game's tests compiling"
+    },
+    {
+     "at": "2026-12-17T13:55:23+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Server live: submit v11, season-desk v5 (the review list), notices v1; the season recheck held one run (God_Wesker's run 274). Win32 build and tests running, then negative controls, the gate and the installs."
+    },
+    {
+     "at": "2026-12-17T14:44:23+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Built and landed (07cf728c + 1c9d0136), on both PCs as test DLL F86B47C8 with economy.json; the server parts live (submit v11, season-desk v5, notices v1). A fight left (QUIT, SAVE AND LEAVE, Alt+F4, the Task Manager) comes back on CONTINUE RUN with the health and ammo you left it with, no Untouched bonus, nothing from its start given twice, the arena REDONE on the boards; only a real crash gives it back as before. An old save put back or changed rule files keep a run off the boards (it still pays Credits). The server holds runs over the rules' ceilings or with a trainer's marks; Rogue Desk's ",
+     "commit": "1c9d0136"
     }
    ],
-   "progress": "Server written and tested (107 Node tests): runs over the ceilings or with trainer marks arrive held, the review list's Approve / Hide run / Block player, reports closed, the season recheck, the player's notices. Now: the review list on Rogue Desk's Season tab; the game's tests compiling",
+   "progress": "Built and landed (07cf728c + 1c9d0136), on both PCs as test DLL F86B47C8 with economy.json; the server parts live (submit v11, season-desk v5, notices v1). A fight left (QUIT, SAVE AND LEAVE, Alt+F4, the Task Manager) comes back on CONTINUE RUN with the health and ammo you left it with, no Untouched bonus, nothing from its start given twice, the arena REDONE on the boards; only a real crash gives it back as before. An old save put back or changed rule files keep a run off the boards (it still pays Credits). The server holds runs over the rules' ceilings or with a trainer's marks; Rogue Desk's ",
    "workshop": {
     "url": "https://claude.ai/artifact/71TMiAFKCJnzc1Qq5P4mer",
     "title": "Cheaters"
@@ -14694,6 +14714,51 @@
     "MERCENARY_15A1: runs 106 and 107 hidden and the 2,016,948 they paid taken back; the other 90 stay, no block",
     "Held runs go to a review list on Rogue Desk that shows why each was held, with Approve, Hide run and Block player; players' reports land in the same list",
     "Quick picks: the three reports against God_Wesker closed as fine; a card in the game tells a player when a run of theirs is held or hidden and why; the checks run over this season's past runs too; Leaderboard moderation folded into this card; redone arenas shown on the boards; the daily keeps the same rule (best run of the day counts); a message for JackRoanoke written for you to send; one line in"
+   ],
+   "checks": [
+    {
+     "text": "In an arena take a hit and fire some rounds, then QUIT from the pause menu. CONTINUE RUN's line says 'Again with the ammo and health you left, no Untouched.'; the arena starts again with that health and ammo, a toast says so, and clearing it without a hit gives no UNTOUCHED bonus.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "SAVE AND LEAVE on the RUN card mid-arena does the same; leave again at once after continuing: you still get the first leave's health and ammo, not a full restock. Try it in arena 1 too.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Take a '?' stop with a supply drop (or a supply perk) before an arena, leave that arena mid-fight and continue: the drop's items come once, not again.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Close the game with Alt+F4 mid-arena: same as QUIT. Only a real crash (the mod's crash file) starts the arena as it was before it.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Copy %LOCALAPPDATA%\\RogueMercenaries\\profile.json aside, play an arena, quit, put the copy back: CONTINUE RUN's line says 'An old save was put back: this run is off the boards.'",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Change one number in the game folder's RogueMercenaries\\configs\\perks.json: START RUN's help says 'Changed rule files: perks.json' and that runs never rank or pay BOUNTY. Put it back and the line goes.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Rogue Desk, Season > Fair play: God_Wesker's run 274 is held (arena 18, 3,029 points a kill, just over 3,000). It looks honest to me: Approve it if you agree.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Hide run on one of your own runs there: the game's menus show 'Your run N was taken off the boards' once; Approve it and its BOUNTY comes back.",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "1c9d0136"
    ]
   },
   {
