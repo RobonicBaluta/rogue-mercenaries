@@ -538,11 +538,20 @@ TEST_CASE("the anchor monster's grab: presses in time free the player for about 
     CHECK(mash.Share() == Catch::Approx(1.0));
     CHECK_FALSE(GrabMash(0).Free());  // never free for nothing
 
-    CHECK(GrabMash::HealthAfter(1000, 1000, 0.5) == 500);
-    CHECK(GrabMash::HealthAfter(700, 1000, 0.5) == 200);
-    CHECK(GrabMash::HealthAfter(400, 1000, 0.5) == 1);  // never the last point
-    CHECK(GrabMash::HealthAfter(1, 1000, 0.5) == 1);
-    CHECK(GrabMash::HealthAfter(1000, 1000, 0.0) == 1000);
+    // Never under the game's dying line: RE5 counts a player at exactly 1 health with no bleed-out under way as dead, and its
+    // escape then ends in die_common (Discord "Anchor Enemy No Escape", 2026-12-17: 294 -> 1 on the mash, dead 0.8 s later).
+    const int least = re5::off::kPlayerDownAtHp;
+    REQUIRE(least > 1);
+    CHECK(GrabMash::HealthAfter(1000, 1000, 0.5, least) == 500);
+    CHECK(GrabMash::HealthAfter(700, 1000, 0.5, least) == 200);
+    CHECK(GrabMash::HealthAfter(294, 1000, 0.5, least) == least);  // the report's: 294 and half of 1000 off
+    CHECK(GrabMash::HealthAfter(400, 1000, 0.5, least) == least);
+    CHECK(GrabMash::HealthAfter(1, 1000, 0.5, least) == 1);  // already down: their own
+    CHECK(GrabMash::HealthAfter(1000, 1000, 0.0, least) == 1000);
+    for (int hp = least; hp <= 1000; ++hp) {
+        INFO("health " << hp);
+        REQUIRE(GrabMash::HealthAfter(hp, 1000, 0.5, least) >= least);  // a standing player stays standing
+    }
 
     ContentSources src = ReadContentSources(test::ConfigDir());
     const json shipped = json::parse(src.economy);

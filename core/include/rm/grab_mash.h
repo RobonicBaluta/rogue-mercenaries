@@ -27,9 +27,11 @@ public:
     [[nodiscard]] int Had() const { return had_; }
     [[nodiscard]] double Share() const { return static_cast<double>(had_) / need_; }
 
-    /// The player's health once out: `hurt` of their most less, never the last point.
-    static int HealthAfter(int hp, int max, double hurt) {
-        return std::max(std::min(hp, 1), hp - static_cast<int>(std::lround(std::max(0, max) * hurt)));
+    /// The player's health once out: `hurt` of their most less, never under `least` (the engine's lowest health a standing
+    /// player keeps; one already under it keeps theirs). RE5 counts a player at exactly 1 health with no bleed-out under way
+    /// as dead (Discord "Anchor Enemy No Escape", 2026-12-17: left at 1, they died as the game's own escape ended).
+    static int HealthAfter(int hp, int max, double hurt, int least) {
+        return std::max(std::min(hp, least), hp - static_cast<int>(std::lround(std::max(0, max) * hurt)));
     }
 
 private:

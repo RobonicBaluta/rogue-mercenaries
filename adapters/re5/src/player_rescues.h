@@ -116,6 +116,14 @@ inline bool JumpHeldTooLong(double jumpingFor) { return jumpingFor >= kJumpStuck
 inline constexpr int kLiftedHealth = 2;
 inline bool LiftFromLastPointDue(int hp) { return hp > 0 && hp <= 1; }
 
+// ---- The health the mod's own hurt leaves (Discord "Anchor Enemy No Escape", 2026-12-17) ----------------------------------
+// The mod's own hurts are written straight into the health, not dealt as hits: a stop's, the Frailty curse's, an online
+// stop's, the elites' bursts, clouds, burns and blasts. Exactly 1 written that way, with no bleed-out under way, is the game's "in death" (0x00B6B380: health 1 and the
+// timer +0x1BAC at or under 0): the end of the next action that asks starts die_common. The anchor grab's mash left a
+// player at 1 and its escape's end (0x00874510) killed them 0.8 s later. So `take` comes off but never past `least`, the
+// game's dying line (re5::off::kPlayerDownAtHp); a player already at or under it keeps their own.
+inline int HealthAfterOwnHurt(int hp, int take, int least) { return std::max(std::min(hp, least), hp - std::max(0, take)); }
+
 // The flag word without the death mark (unchanged when it has none).
 constexpr std::uint32_t WithoutDeathMark(std::uint32_t flags, std::uint32_t mark) { return flags & ~mark; }
 // A living player (health above 0) still marked dying in either word.

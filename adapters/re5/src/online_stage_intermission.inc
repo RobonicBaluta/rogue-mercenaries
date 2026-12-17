@@ -401,7 +401,10 @@ private:
         if (hp && hp->max > 0 && (s.hurt || s.heal)) {
             int left = hp->hp;
             if (s.heal) left = std::min(hp->max, left + static_cast<int>(std::lround(s.heal / 100.0 * hp->max)));
-            if (s.hurt) left = std::max(1, left - static_cast<int>(std::lround(s.hurt / 100.0 * hp->max)));
+            // Never under the dying line: 1 written straight in is the game's "in death" (player_rescues.h HealthAfterOwnHurt);
+            // one at or under it before the stop (bleeding out) is never put above their own by a heal the hurt then takes.
+            if (s.hurt)
+                left = std::max(std::min(hp->hp, re5::off::kPlayerDownAtHp), left - static_cast<int>(std::lround(s.hurt / 100.0 * hp->max)));
             if (left != hp->hp && engine::WriteHp(player, left))
                 RM_LOGI("online stop: health %d -> %d (%s)", hp->hp, left, s.hurt ? "hurt" : "healed");
         }

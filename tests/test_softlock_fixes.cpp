@@ -11,6 +11,7 @@
 #include "../adapters/re5/src/boss_holds.h"
 #include "../adapters/re5/src/online_lobby_browser.h"
 #include "../adapters/re5/src/player_rescues.h"
+#include "../adapters/re5/src/re5_layout.h"
 #include "../adapters/re5/src/sewers_scene.h"
 #include "../adapters/re5/src/steam_ping.h"
 #include "../adapters/re5/src/stuck_enemies.h"
@@ -52,9 +53,17 @@ TEST_CASE("Wesker's knife-hand and the other scripted kills become a plain attac
     const ScriptedKill* drill = FindScriptedKill("uEm82", "cEm82AtkDrillDie");
     REQUIRE(drill != nullptr);
     CHECK(drill->hurt == Catch::Approx(0.35));
-    CHECK(HealthAfterScriptedKill(1000, 1000, drill->hurt) == 650);
-    CHECK(HealthAfterScriptedKill(200, 1000, drill->hurt) == 1);  // never the last point
-    CHECK(HealthAfterScriptedKill(1, 1000, drill->hurt) == 1);
+    // Never under the game's dying line: health exactly 1 written straight in is the game's "in death" (no bleed-out under
+    // way), as the anchor grab's mash found (Discord "Anchor Enemy No Escape", 2026-12-17).
+    const int least = re5::off::kPlayerDownAtHp;
+    REQUIRE(least > 1);
+    CHECK(HealthAfterScriptedKill(1000, 1000, drill->hurt, least) == 650);
+    CHECK(HealthAfterScriptedKill(200, 1000, drill->hurt, least) == least);
+    CHECK(HealthAfterScriptedKill(1, 1000, drill->hurt, least) == 1);  // already down: their own
+    for (int hp = least; hp <= 1000; ++hp) {
+        INFO("health " << hp);
+        REQUIRE(HealthAfterScriptedKill(hp, 1000, drill->hurt, least) >= least);
+    }
 }
 
 TEST_CASE("A boss at zero health that fights on is given its fall; one falling by itself is left (48e3eee)", "[softlocks][bosses]") {
@@ -478,6 +487,27 @@ TEST_CASE("A player on their last point, or alive but marked dying, is lifted so
     CHECK_FALSE(StillMarkedDying(0, 0x2, 0x2, mark));
     CHECK(WithoutDeathMark(0x7, mark) == 0x5);
     CHECK(WithoutDeathMark(0x5, mark) == 0x5);
+}
+
+TEST_CASE("The mod's own hurt never writes the game's \"in death\" health of 1 (Discord \"Anchor Enemy No Escape\")",
+          "[softlocks][players]") {
+    // A stop's hurt, the Frailty curse's drain and an online stop's: written straight in, 1 is the game's "in death" (no
+    // bleed-out under way) and the next action's end kills; the dying line keeps a standing player standing.
+    const int least = re5::off::kPlayerDownAtHp;
+    REQUIRE(least > 1);
+    CHECK(LiftFromLastPointDue(1));                               // what the game reads as death once written...
+    CHECK_FALSE(LiftFromLastPointDue(HealthAfterOwnHurt(294, 500, least)));  // ...is never what the hurt leaves
+    CHECK(HealthAfterOwnHurt(1000, 300, least) == 700);
+    CHECK(HealthAfterOwnHurt(294, 500, least) == least);
+    CHECK(HealthAfterOwnHurt(3, 1, least) == least);
+    CHECK(HealthAfterOwnHurt(500, 0, least) == 500);
+    CHECK(HealthAfterOwnHurt(500, -20, least) == 500);  // a hurt never heals
+    CHECK(HealthAfterOwnHurt(1, 100, least) == 1);       // already down (bleeding out): their own
+    CHECK(HealthAfterOwnHurt(0, 100, least) == 0);
+    for (int hp = least; hp <= 1000; ++hp) {
+        INFO("health " << hp);
+        REQUIRE(HealthAfterOwnHurt(hp, 1000, least) == least);
+    }
 }
 
 TEST_CASE("A cheat death gets the player up with its share, from low health too (Discord \"Sherry's G-Virus\")", "[players][perks]") {

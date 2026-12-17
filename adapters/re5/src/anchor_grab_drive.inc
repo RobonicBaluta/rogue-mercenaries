@@ -86,7 +86,9 @@ void DriveAnchorGrab(double now) {
     const auto hp = engine::ReadHp(local);
     int left = hp ? hp->hp : 0;
     if (hp && hp->hp > 0) {
-        left = rm::GrabMash::HealthAfter(hp->hp, hp->max, cfg.hurt);
+        // Never under the dying line: at exactly 1 the game's "in death" test (health 1, no bleed-out timer) holds, and the
+        // escape it starts ends in die_common (Discord "Anchor Enemy No Escape": 294 -> 1, dead 0.8 s later, no hit).
+        left = rm::GrabMash::HealthAfter(hp->hp, hp->max, cfg.hurt, re5::off::kPlayerDownAtHp);
         SafeStore<std::int16_t>(local + re5::off::kHp, static_cast<std::int16_t>(left));
         rm::DamageEvent damage;  // as PlayerHit tells the run of the game's own
         damage.now = now;

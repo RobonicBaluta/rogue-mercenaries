@@ -16683,7 +16683,7 @@ void TameBossKills() {
                 }
             }
             if (const auto hp = nearest ? engine::ReadHp(nearest) : std::nullopt; hp && !OnlineTestProtectsPlayer(nearest)) {
-                const int left = HealthAfterScriptedKill(hp->hp, hp->max, k.hurt);
+                const int left = HealthAfterScriptedKill(hp->hp, hp->max, k.hurt, re5::off::kPlayerDownAtHp);
                 SafeStore<std::int16_t>(nearest + re5::off::kHp, static_cast<std::int16_t>(left));
                 RM_LOGI("boss: the held player takes %d (%d -> %d)", hp->hp - left, hp->hp, left);
             }
@@ -25943,9 +25943,10 @@ void HurtPlayerBy(std::uintptr_t player, int seat, double fraction, const char* 
     const bool invulnerable = (g->settings.devInvulnerable || mapeditor::Invulnerable()) && (g_devMortalSeats & (1u << seat)) == 0;
     if (invulnerable) return;
     const auto hp = engine::ReadHp(player);
-    if (!hp || hp->hp <= 1 || hp->max <= 0) return;
+    if (!hp || hp->hp <= re5::off::kPlayerDownAtHp || hp->max <= 0) return;
     const int amount = std::max(1, static_cast<int>(std::lround(hp->max * fraction)));
-    const int wanted = std::max(1, hp->hp - amount);
+    // Never under the dying line: 1 written straight in is the game's "in death" (player_rescues.h HealthAfterOwnHurt).
+    const int wanted = HealthAfterOwnHurt(hp->hp, amount, re5::off::kPlayerDownAtHp);
     engine::WriteHp(player, wanted);
     static std::map<std::string, int> logged;
     if (logged[why]++ < 3) RM_LOGI("elites: %s: player %d's health %d -> %d", why, seat + 1, hp->hp, wanted);
@@ -27476,8 +27477,9 @@ void HurtPlayers(double fraction, const char* why) {
     for (int seat = 0; seat < 4; ++seat) {
         const auto unit = engine::HumanPlayerInSlot(seat);
         const auto hp = unit ? engine::ReadHp(unit) : std::nullopt;
-        if (!hp || hp->max <= 0 || hp->hp <= 1) continue;
-        const int left = std::max(1, hp->hp - static_cast<int>(std::lround(fraction * hp->max)));
+        if (!hp || hp->max <= 0 || hp->hp <= re5::off::kPlayerDownAtHp) continue;
+        // Never under the dying line: 1 written straight in is the game's "in death" (player_rescues.h HealthAfterOwnHurt).
+        const int left = HealthAfterOwnHurt(hp->hp, static_cast<int>(std::lround(fraction * hp->max)), re5::off::kPlayerDownAtHp);
         if (engine::WriteHp(unit, left)) RM_LOGI("stop: player %d hurt by %s, health %d -> %d", seat + 1, why, hp->hp, left);
     }
 }
@@ -27735,14 +27737,14 @@ void DriveStops(double now) {
         if (owed <= 0.0) continue;
         const auto unit = engine::HumanPlayerInSlot(seat);
         const auto hp = unit ? engine::ReadHp(unit) : std::nullopt;
-        if (!hp || hp->max <= 0 || hp->hp <= 1) {
-            owed = 0.0;  // never the last point
+        if (!hp || hp->max <= 0 || hp->hp <= re5::off::kPlayerDownAtHp) {
+            owed = 0.0;  // never under the dying line: 1 written straight in is the game's "in death"
             continue;
         }
         const int take = static_cast<int>(std::floor(owed * hp->max));
         if (take <= 0) continue;
         owed -= static_cast<double>(take) / hp->max;
-        engine::WriteHp(unit, std::max(1, hp->hp - take));
+        engine::WriteHp(unit, HealthAfterOwnHurt(hp->hp, take, re5::off::kPlayerDownAtHp));
     }
     for (const rm::StopRequest& r : run.ConsumeStopRequests()) {
         if (r.kind == "hurt") {

@@ -107,9 +107,11 @@ inline const ScriptedKill* FindScriptedKill(std::string_view cls, std::string_vi
     return nullptr;
 }
 
-// The held player's health after a scripted kill's heavy hit: `hurt` of their maximum, never the last point.
-inline int HealthAfterScriptedKill(int hp, int max, double hurt) {
-    return std::max(1, hp - static_cast<int>(std::lround(static_cast<double>(max) * hurt)));
+// The held player's health after a scripted kill's heavy hit: `hurt` of their maximum, never under `least` (the game's dying
+// line, re5::off::kPlayerDownAtHp: written straight in, health exactly 1 with no bleed-out under way is the game's "in
+// death", as the anchor grab's mash found, Discord "Anchor Enemy No Escape" 2026-12-17); one already under it keeps theirs.
+inline int HealthAfterScriptedKill(int hp, int max, double hurt, int least) {
+    return std::max(std::min(hp, least), hp - static_cast<int>(std::lround(static_cast<double>(max) * hurt)));
 }
 
 // ---- A dead boss's fall (moved from mod.cpp's DriveBossFall, 2026-12-09) --------------------------------------------------
