@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-16T23:19:18+01:00",
+ "updated": "2026-12-17T12:28:27+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -13592,9 +13592,9 @@
    "area": "maps",
    "priority": "next",
    "rank": 70,
-   "stage": "workshop",
+   "stage": "building",
    "created": "2026-12-15T11:28:18+01:00",
-   "updated": "2026-12-16T22:38:39+01:00",
+   "updated": "2026-12-17T12:14:12+01:00",
    "history": [
     {
      "at": "2026-12-15T11:28:18+01:00",
@@ -13619,14 +13619,73 @@
      "by": "claude",
      "stage": "workshop",
      "text": "Ten questions and four quick picks: the Dock's gate, the Refinery's fires, who's in the Stilt Village's water, night and fog, which champions live there, each map's menu picture, and when I may try the maps in the game"
+    },
+    {
+     "at": "2026-12-17T09:47:09+01:00",
+     "by": "you",
+     "stage": "workshop",
+     "text": "Answered the workshop: sent to Claude to build"
+    },
+    {
+     "at": "2026-12-17T09:47:24+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "All four arenas, your fourteen answers read: open gate, no fire, villagers in the water but no dogs, fog on the marsh and night on the oil field"
+    },
+    {
+     "at": "2026-12-17T09:47:24+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading how packs 1 and 2 were put in, then the four maps' spawn points"
+    },
+    {
+     "at": "2026-12-17T10:01:22+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "The four maps are in: spawn points, the water, champions, pictures, night and fog. Writing their tests, then the loading check on this PC."
+    },
+    {
+     "at": "2026-12-17T10:14:22+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "The four maps, the water, the looks and the pictures are written; the build and its tests are running and a second reader goes through the change. Then the loading check on this PC while nobody uses it."
+    },
+    {
+     "at": "2026-12-17T10:29:14+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "The second reader found six faults, all fixed with tests: nine at once in the Refinery now holds in co-op too, stepping into the village's pools no longer sends you back, an enemy stuck in the water is moved even close to you. Building again, then the loading check on this PC."
+    },
+    {
+     "at": "2026-12-17T10:57:22+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Loading check on this PC now (nobody has used it for 12 hours): RE5 is open here for about 40 minutes. Please don't install or play here meanwhile; if you sit down, I close it"
+    },
+    {
+     "at": "2026-12-17T11:52:44+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Checked in game until you came back (everything put back): both villages load and end, Majini climb out of the water, THE GIANT's fight works; the Stilt Village's start moved out of a hut and six bad spots avoided. Committed; landing waits for another chat's edits in the same files, the Refinery and the Dock's check for this PC to be left alone 30 minutes"
+    },
+    {
+     "at": "2026-12-17T12:14:12+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Loading check again (this PC unused for 30 minutes): RE5 is open here for about 40 minutes for the Refinery, the Dock and the rest. If you sit down, I close it and put everything back"
     }
    ],
-   "progress": "Ten questions and four quick picks: the Dock's gate, the Refinery's fires, who's in the Stilt Village's water, night and fog, which champions live there, each map's menu picture, and when I may try the maps in the game",
+   "progress": "Loading check again (this PC unused for 30 minutes): RE5 is open here for about 40 minutes for the Refinery, the Dock and the rest. If you sit down, I close it and put everything back",
    "decisions": [
-    "Places: Stilt Village, Palisade Village, Oil Refinery, Oil Field Dock: yes; Control Facility: later",
-    "Only the places: no Josh to protect, no countdown",
-    "THE WOODSMAN likes the Oil Refinery",
-    "The usual Mercenaries mix of enemies"
+    "The Dock's gate: open from the start, one arena",
+    "The Refinery's fires: none, the pipes stay cold",
+    "The Stilt Village's water: some of the crowd starts in it and climbs up, \"but no dogs down!\"",
+    "Looks: fog on the two villages, night on the Refinery and the Dock, beside the day",
+    "Champions at home: THE GIANT in the Palisade Village, THE BRUTE with dogs at the Dock, THE WOODSMAN in the Refinery",
+    "Menu pictures: mine with the tower (Stilt), mine of the round yard (Palisade), mine from the stairs (Refinery), the game's boats (Dock)",
+    "Loading check: by me on this PC once it has been left alone for 30 minutes, game closed if you come back",
+    "Nine enemies at once in the Refinery; ship the maps that load, one that hangs gets its own card",
+    "The Dock's trip wires: later. The Palisade Village's two roofs: left out"
    ],
    "waiting": "",
    "workshop": {
@@ -13894,9 +13953,9 @@
    "area": "online",
    "priority": "next",
    "rank": 73,
-   "stage": "workshop",
+   "stage": "building",
    "created": "2026-12-15T13:04:16+01:00",
-   "updated": "2026-12-16T22:30:19+01:00",
+   "updated": "2026-12-17T12:21:46+01:00",
    "history": [
     {
      "at": "2026-12-15T13:04:16+01:00",
@@ -13921,16 +13980,65 @@
      "by": "claude",
      "stage": "workshop",
      "text": "Five questions: when you each take an hourglass, who gets the better reward, whose hits break Untouchable, what each of you sees, how many on a campaign map; plus six cards only two players can do and five quick picks"
+    },
+    {
+     "at": "2026-12-17T09:49:24+01:00",
+     "by": "you",
+     "stage": "workshop",
+     "text": "Answered the workshop: sent to Claude to build"
+    },
+    {
+     "at": "2026-12-17T09:49:40+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "All picks as marked: the second card waits, both get the better reward, only the taker's hits break Untouchable, the same card on both screens, three on a campaign map; five cards for two in; split screen follows; Hourglass Hunter counts online"
+    },
+    {
+     "at": "2026-12-17T09:49:46+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "The core rules first: a waiting card, the reward for both, Untouchable by the taker, the five cards for two"
+    },
+    {
+     "at": "2026-12-17T10:19:05+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "The online side: both PCs place the same hourglasses, the host answers who was first, and both screens show the card. The core rules and the two-player cards are written."
+    },
+    {
+     "at": "2026-12-17T11:03:16+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Second read done: five small bugs fixed, each with a test; fourteen broken rules all caught. Last full build and tests on both targets, then landing and the install on both PCs."
+    },
+    {
+     "at": "2026-12-17T11:44:33+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Committed (46c3cc31; both targets 39 of 39). Waiting for another chat's edits in the main checkout (the RE3Controls fix) to land: they touch four of the same files. Then the gate, then the install on both PCs."
+    },
+    {
+     "at": "2026-12-17T12:21:46+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "The RE3Controls fix landed; my commit went on top of it without a clash (70cf77d2) and is in the gate now (both targets, every test). Then the install on both PCs."
     }
    ],
-   "progress": "Five questions: when you each take an hourglass, who gets the better reward, whose hits break Untouchable, what each of you sees, how many on a campaign map; plus six cards only two players can do and five quick picks",
+   "progress": "The RE3Controls fix landed; my commit went on top of it without a clash (70cf77d2) and is in the gate now (both targets, every test). Then the install on both PCs.",
    "workshop": {
     "url": "https://claude.ai/artifact/LbwADbgAU3X1Aa29F7WN6p",
     "title": "Hourglasses online"
    },
    "decisions": [
-    "Online follows the solo and split screen build, as its own card",
-    "The Mercenaries maps' own hourglasses count online too"
+    "When you each take an hourglass, the second card waits and starts with its full time when the running one ends",
+    "A finished card makes the next reward better for both players",
+    "Untouchable: only hits on the player who took it fail it; the partner's kills count",
+    "The same card on both screens, marked Yours or Your partner's",
+    "Three hourglasses on a campaign map online (solo keeps two, base maps their own)",
+    "Cards for two players: Tag Team, In Step, Fair Share, High Five and Double Trouble; not Side by Side",
+    "Split screen follows the same three rules (waiting card, reward for both, Untouchable by the taker)",
+    "Hourglass Hunter counts a card finished online, for both players",
+    "Later: a sign for the one your partner is next to, who did what at the stage's end, a quick message"
    ],
    "waiting": ""
   },
@@ -14238,21 +14346,273 @@
      "text": "Asked"
     }
    ]
+  },
+  {
+   "id": "boss-alternative",
+   "title": "boss alternative",
+   "ask": "you only get 2 options 1 is simple boss and you get any of the stage options or the elite variant which takes you to midnight wesker\nthat's gonna have a mutator, or in case of some of the enemies it will come with an extra dificulty.\nfor example jill I'd get a clone so you fight 2 of them instead of one, but the clone is slightly weaker",
+   "source": "You, 2026-12-17",
+   "area": "fixes",
+   "priority": "next",
+   "rank": 75,
+   "stage": "building",
+   "created": "2026-12-17T09:43:37+01:00",
+   "updated": "2026-12-17T12:28:27+01:00",
+   "history": [
+    {
+     "at": "2026-12-17T09:43:37+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-17T09:43:37+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Claude: make a workshop"
+    },
+    {
+     "at": "2026-12-17T10:00:43+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "Simple boss or elite at every boss arena. 11 questions: which bosses the two options show, how the boss is drawn, when the elite opens, which elites lead to Midnight Wesker, three about Jill's clone (how you tell her apart, how weak, when the fight is won), whether an elite can have both its own difficulty and a mutator, what it pays, the screen, its name. Then each other boss's own difficulty or a mutator, 9 mutators yes or no, and 7 quick picks. Nothing is built."
+    },
+    {
+     "at": "2026-12-17T10:49:04+01:00",
+     "by": "you",
+     "stage": "workshop",
+     "text": "Answered the workshop: sent to Claude to build"
+    },
+    {
+     "at": "2026-12-17T10:49:27+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Simple boss or Nightmare at every boss arena: two different bosses drawn by even luck, the Nightmare one harder and better paid"
+    },
+    {
+     "at": "2026-12-17T10:49:27+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading the boss arenas, the route screen and the boss fights before changing them"
+    },
+    {
+     "at": "2026-12-17T12:10:06+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Core done and tested: two bosses per boss arena (simple + Nightmare), mutators, Jill's clone, crews, escort, pay, perk pick, achievements; now the game side (second boss, mutators, posters)"
+    },
+    {
+     "at": "2026-12-17T12:28:27+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Game side wired: posters on the boss arena's route screen (Y for the full map), Nightmare skulls on the run map, second boss with its own bar, clone tint and lighter hits, mutators (swift, burning, vampiric, escort, last stand, hunter), crews and Aheri's crew ammo, Wesker transformed from the start. Static check: two Popokarimu can stand; a Jill's own death freezes every boss and asks for a game over, so the Jill who falls first leaves in a burst. Now building and a second read."
+    }
+   ],
+   "progress": "Game side wired: posters on the boss arena's route screen (Y for the full map), Nightmare skulls on the run map, second boss with its own bar, clone tint and lighter hits, mutators (swift, burning, vampiric, escort, last stand, hunter), crews and Aheri's crew ammo, Wesker transformed from the start. Static check: two Popokarimu can stand; a Jill's own death freezes every boss and asks for a game over, so the Jill who falls first leaves in a burst. Now building and a second read.",
+   "workshop": {
+    "url": "https://claude.ai/artifact/6J56GRnUe4pR9QsgNJAEgo",
+    "title": "Boss alternative"
+   },
+   "waiting": "",
+   "decisions": [
+    "The two options are two different bosses: two are drawn, one of them is the elite (at arena 12 both are Uroboros Wesker, the only one there)",
+    "The draw is pure luck: every boss of the arena has the same chance, every time",
+    "As today: the elite shows after that arena's first simple win, and beating the elite opens the next run length",
+    "The elites at arenas 4 and 8 lead to Midnight Wesker; arena 12's elite is only for the pay",
+    "Jill's clone is the other Jill in the game's files (walks, shoots, kicks), with a tint and CLONE on her bar, at 75% of Jill's health and damage",
+    "Both Jills have to fall; the one left gets angry, 35% faster",
+    "Own difficulties: U-8 gets Lickers in the dome (3 at a time), Popokarimu a second one with 60% of the health, Aheri an armed crew (4 at a time), Uroboros Wesker starts transformed and gets up once more",
+    "Uroboros and Mkono draw a mutator; El Gigante is simple only for now",
+    "Mutators: Swift, Burning, Vampiric, Escort, Last stand and Hunter. Not Blackout, Armored or Regenerating",
+    "Own difficulty and a mutator together only deep in endless, past arena 13",
+    "The elite pays epic or better, x1.5 Naira, a key and one of 3 run-only perks",
+    "Two posters on the screen, the run above them; the elite is called NIGHTMARE",
+    "Do now: achievements for elites, the daily run gets both options, endless from arena 24 is elite only",
+    "Later: online co-op, paying to redraw the boss, an elite Midnight Wesker, elites in Boss Rush"
+   ]
+  },
+  {
+   "id": "cheaters",
+   "title": "Cheaters",
+   "ask": "We need a way so people can't save scum (I closed and opened the game several times and I was able to re-do the match), also there's the JackRoanoke guy that dominates the leaderboards but the points seem very off... can you check that and tell me if he's legit or not?",
+   "source": "You, 2026-12-17",
+   "area": "fixes",
+   "priority": "next",
+   "rank": 76,
+   "stage": "building",
+   "created": "2026-12-17T10:55:03+01:00",
+   "updated": "2026-12-17T12:24:28+01:00",
+   "history": [
+    {
+     "at": "2026-12-17T10:55:03+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-17T10:55:03+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Claude: make a workshop"
+    },
+    {
+     "at": "2026-12-17T11:53:53+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "The verdict first: JackRoanoke has cheated since their run 84 (36 boss clears over 14,000 where the rules give at most 12,625; 40 of 114 runs over the line; 5x everyone on the same daily; 11.8M BOUNTY from those runs); MERCENARY_15A1 has two odd arenas. Then 10 questions: what leaving a fight costs, a real crash, putting an old save back; runs with changed rule files, what the server checks, trainers; JackRoanoke's runs and BOUNTY, MERCENARY_15A1, who decides a held run. Plus 8 quick picks and your ideas. Nothing hidden, blocked or taken back yet."
+    },
+    {
+     "at": "2026-12-17T12:13:33+01:00",
+     "by": "you",
+     "stage": "workshop",
+     "text": "Answered the workshop: sent to Claude to build"
+    },
+    {
+     "at": "2026-12-17T12:14:07+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Answered 17 December, every pick as marked: a fight you leave comes back as you left it, changed files and trainer marks keep a run off the boards, the server holds runs over the rules' ceilings for a review list on the desk; JackRoanoke's runs from 84 on hidden and their run BOUNTY taken back, MERCENARY_15A1's two runs the same"
+    },
+    {
+     "at": "2026-12-17T12:14:13+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading the save and resume code, the receipt and the server's submit and season review"
+    },
+    {
+     "at": "2026-12-17T12:24:28+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Writing the core: a fight saved as it goes, CONTINUE RUN after a left fight (health and ammo as left, no Untouched), the crash rule, the save seal and the receipt's new fields"
+    }
+   ],
+   "progress": "Writing the core: a fight saved as it goes, CONTINUE RUN after a left fight (health and ammo as left, no Untouched), the crash rule, the save seal and the receipt's new fields",
+   "workshop": {
+    "url": "https://claude.ai/artifact/71TMiAFKCJnzc1Qq5P4mer",
+    "title": "Cheaters"
+   },
+   "waiting": "",
+   "decisions": [
+    "Leaving a fight (QUIT, RETRY, SAVE AND LEAVE, Alt+F4, Task Manager): CONTINUE RUN starts the arena again with the health and ammo you had when you left it, and no Untouched bonus; the save keeps up with you during the fight",
+    "A real crash (the mod's crash file) gives the fight back as it was before it, as today; Alt+F4 and the Task Manager count as leaving",
+    "Putting an old save back: a second count of arenas started, kept outside the save; when the two don't match the run plays on, off the boards",
+    "Changed rule files: the run plays and pays Credits but doesn't rank or pay BOUNTY; the Play menu says so before you start",
+    "The server holds a run over the rules' ceilings (a boss clear over 14,125, or over 3,000 points a kill in an arena of 20+ kills) for your look",
+    "Trainers: the game notes their marks in a run (hits that take no health, a magazine that never empties, kills faster than the gun fires) and the server holds such a run for your look; nothing outside the game is looked at",
+    "JackRoanoke: every run from run 84 on hidden (54), the 60 before stay, no block",
+    "JackRoanoke's BOUNTY: the 11,767,860 their runs paid taken back; the 3,000,000 from contracts stays",
+    "MERCENARY_15A1: runs 106 and 107 hidden and the 2,016,948 they paid taken back; the other 90 stay, no block",
+    "Held runs go to a review list on Rogue Desk that shows why each was held, with Approve, Hide run and Block player; players' reports land in the same list",
+    "Quick picks: the three reports against God_Wesker closed as fine; a card in the game tells a player when a run of theirs is held or hidden and why; the checks run over this season's past runs too; Leaderboard moderation folded into this card; redone arenas shown on the boards; the daily keeps the same rule (best run of the day counts); a message for JackRoanoke written for you to send; one line in"
+   ]
+  },
+  {
+   "id": "bug-from-nexus",
+   "title": "Bug from nexus",
+   "ask": "Mod affected: https://www.nexusmods.com/residentevil5goldedition/mods/1141?tab=description\nI just downloaded the newest  version but player2 cannot move there controller to select a character. If I put xinput1_3.dll in plugins it sort of works. I have to se P1 controller to select the P2 person, then it says no controller found and tries to load regular mercs mode. But after clicking start it does run correctly.\nLooks like how it finds controllers does not like the mod: 2026-12-16 12:54:30.755 [INFO ] [t34324] moves: chris_bsaa plays its own motion lists (another player's archive holds their paths with other lists): rmMoves_chris_bsaa.arc (pawn\\pl\\pl00\\motion\\pl00damage) for the next loads\n2026-12-16 12:54:33.089 [INFO ] [t32140] native menu: both players' CHARACTERS: one controller, X (R) switches player, on player 2 (pads 0; opened by nothing seen from PLAYER 2's row)\n2026-12-16 12:54:33.474 [INFO ] [t34324] perf: mod cost per frame avg 320.2 us, max 85631.8 us (600 frames)\n2026-12-16 12:54:40.606 [INFO ] [t32140] menu: player 2 picks josh\n2026-12-16 12:54:40.811 [INFO ] [t27880] moves: barry_stars: 1 motion list(s) of its own: pawn\\pl\\pl00\\motion\\pl00damage -> pawn\\pl\\rm\\m79e9ea6d\\pl00damage\n2026-12-16 12:54:40.816 [INFO ] [t27880] moves: barry_stars: worked out from C:\\Program Files (x86)\\Steam\\steamapps\\common\\Resident Evil 5\\nativePC_MT\\Image\\Archive\\uPl06BarryNormal.arc beside 1 other archive(s) in 188 ms (586419 bytes)\n2026-12-16 12:54:40.821 [INFO ] [t34324] moves: barry_stars plays its own motion lists (another player's archive holds their paths with other lists): rmMoves_barry_stars.arc (pawn\\pl\\pl00\\motion\\pl00damage) for the next loads\n2026-12-16 12:54:40.980 [INFO ] [t33420] moves: josh_bsaa: 1 motion list(s) of its own: pawn\\pl\\pl00\\motion\\pl00damage -> pawn\\pl\\rm\\m2bb57ab7\\pl00damage\n2026-12-16 12:54:40.984 [INFO ] [t33420] moves: josh_bsaa: worked out from C:\\Program Files (x86)\\Steam\\steamapps\\common\\Resident Evil 5\\nativePC_MT\\Image\\Archive\\uPl04JoshCos2.arc beside 1 other archive(s) in 172 ms (586419 bytes)\n2026-12-16 12:54:40.988 [INFO ] [t34324] moves: barry_stars plays its own motion lists (another player's archive holds their paths with other lists): rmMoves_barry_stars.arc (pawn\\pl\\pl00\\motion\\pl00damage) for the next loads\n2026-12-16 12:54:40.988 [INFO ] [t34324] moves: josh_bsaa plays its own motion lists (another player's archive holds their paths with other lists): rmMoves_josh_bsaa.arc (pawn\\pl\\pl00\\motion\\pl00damage) for the next loads\n2026-12-16 12:54:41.322 [INFO ] [t32140] menu: josh wears josh_bsaa; back past CHARACTERS\n2026-12-16 12:54:41.322 [INFO ] [t32140] menu: player 2 wears josh_bsaa\n2026-12-16 12:54:41.872 [INFO ] [t32140] native menu: both players' CHARACTERS: player 1's B leaves\n2026-12-16 12:54:43.372 [INFO ] [t32140] co-op: START RUN input was not identified\n2026-12-16 12:54:43.375 [INFO ] [t34324] icons: flag loaded (128x128)\n2026-12-16 12:54:43.474 [INFO ] [t34324] perf: mod cost per frame avg 169.9 us, max 1242.6 us (600 frames)\n2026-12-16 12:54:43.855 [INFO ] [t32140] co-op: START RUN input was not identified\n2026-12-16 12:54:43.855 [INFO ] [t32140] autopilot: armed (stage 3, costume slot 16, mode 2, player 2 costume 12)\n2026-12-16 12:54:43.856 [INFO ] [t32140] music: the next arena plays sound\\bgm\\oto\\bgm\\b_bgm\\b_bgm003, @battle's turn (2 tiles, 16 tracks; swapped once no track plays)\n2026-12-16 12:54:44.993 [INFO ] [t32140] music: 0 copies of sound\\bgm\\st_bgm.stq in 595 MB of the game's memory (1125 ms): info 123ED238 (the Mercenaries theme)\n2026-12-16 12:54:44.993 [WARN ] [t32140] music: no copy of the Mercenaries theme's list in memory\n2026-12-16 12:54:44.993 [WARN ] [t32140] music: sound\\bgm\\oto\\bgm\\b_bgm\\b_bgm003 could not play in the Mercenaries theme's place; its own track plays\n2026-12-16 12:54:44.993 [INFO ] [t32140] native menu: mod menu closed (row 6)\n2026-12-16 12:54:44.993 [INFO ] [t32140] native menu: START RUN chosen",
+   "source": "You, 2026-12-17",
+   "area": "fixes",
+   "priority": "next",
+   "rank": 77,
+   "stage": "testing",
+   "created": "2026-12-17T10:56:36+01:00",
+   "updated": "2026-12-17T12:25:56+01:00",
+   "history": [
+    {
+     "at": "2026-12-17T10:56:36+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-17T10:56:36+01:00",
+     "by": "you",
+     "stage": "building",
+     "text": "Sent to Claude: build it"
+    },
+    {
+     "at": "2026-12-17T10:56:44+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading how the split screen menus count controllers"
+    },
+    {
+     "at": "2026-12-17T11:00:05+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Found it: mod 1141 is RE3Controls; it points the game's controller calls at its own function, past the one our mod listens to, so we count 0 controllers. Making the mod follow the game's calls wherever they go"
+    },
+    {
+     "at": "2026-12-17T11:45:13+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Built: the mod follows the game's controller calls when another mod (RE3Controls) moves them, and its prompt hook waits for RE3Controls' check; tests pass; second read and a negative control next"
+    },
+    {
+     "at": "2026-12-17T12:15:20+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Second read done (5 small fixes made, all tests green, negative control caught both breaks); landing through the gate, then installing on both PCs"
+    },
+    {
+     "at": "2026-12-17T12:25:56+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "RE3Controls (Nexus 1141, its own xinput1_3.dll) moves the game's controller calls past the one the mod listened to, so the mod saw no controller: player 2 had no cursor and START RUN fell to the game's lobby. The mod now follows those calls wherever another mod sends them, and its prompt hook waits for RE3Controls' own. Test DLL CA19402A on desktop-rjc1qut (this PC gets it when RE5 closes here); RE3Controls 1.9 is ready, not active, in the game folder's 'RE3Controls 1.9 (for the test)'",
+     "commit": "e9078b0"
+    }
+   ],
+   "progress": "RE3Controls (Nexus 1141, its own xinput1_3.dll) moves the game's controller calls past the one the mod listened to, so the mod saw no controller: player 2 had no cursor and START RUN fell to the game's lobby. The mod now follows those calls wherever another mod sends them, and its prompt hook waits for RE3Controls' own. Test DLL CA19402A on desktop-rjc1qut (this PC gets it when RE5 closes here); RE3Controls 1.9 is ready, not active, in the game folder's 'RE3Controls 1.9 (for the test)'",
+   "waiting": "",
+   "checks": [
+    {
+     "text": "Copy xinput1_3.dll from the game folder's 'RE3Controls 1.9 (for the test)' next to re5dx9.exe. Two controllers, PLAYERS: 2 SPLIT SCREEN, CHARACTERS: player 2's controller moves the blue cursor and picks with A; START RUN goes straight into the arena with both players (no 'no controller found', no game lobby)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Still with RE3Controls, in the arena: each controller moves its own player, and a door or item prompt shows on A (RE3Controls' own prompts work beside the mod)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Then delete xinput1_3.dll, RE3Controls.ini and RE3Controls.log from beside re5dx9.exe and play split screen with two controllers once more: everything as before this build",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "e9078b0"
+   ]
   }
  ],
  "workshops": [
   {
+   "url": "https://claude.ai/artifact/71TMiAFKCJnzc1Qq5P4mer",
+   "title": "Cheaters",
+   "date": "2026-12-17",
+   "state": "answered",
+   "about": "The verdict first: JackRoanoke has cheated since their run 84 (36 boss clears over 14,000 where the rules give at most 12,625; 40 of 114 runs over the line; 5x everyone on the same daily; 11.8M BOUNTY from those runs); MERCENARY_15A1 has two odd arenas. Then 10 questions: what leaving a fight costs, a real crash, putting an old save back; runs with changed rule files, what the server checks, trainers; JackRoanoke's runs and BOUNTY, MERCENARY_15A1, who decides a held run. Plus 8 quick picks and your ideas. Nothing hidden, blocked or taken back yet."
+  },
+  {
+   "url": "https://claude.ai/artifact/6J56GRnUe4pR9QsgNJAEgo",
+   "title": "Boss alternative",
+   "date": "2026-12-17",
+   "state": "answered",
+   "about": "Simple boss or elite at every boss arena. 11 questions: which bosses the two options show, how the boss is drawn, when the elite opens, which elites lead to Midnight Wesker, three about Jill's clone (how you tell her apart, how weak, when the fight is won), whether an elite can have both its own difficulty and a mutator, what it pays, the screen, its name. Then each other boss's own difficulty or a mutator, 9 mutators yes or no, and 7 quick picks. Nothing is built."
+  },
+  {
    "url": "https://claude.ai/artifact/NgbGyLSUNxSenRNCJAcNaB",
    "title": "Map Pack 3",
    "date": "2026-12-16",
-   "state": "open",
+   "state": "answered",
    "about": "Ten questions and four quick picks: the Dock's gate, the Refinery's fires, who's in the Stilt Village's water, night and fog, which champions live there, each map's menu picture, and when I may try the maps in the game"
   },
   {
    "url": "https://claude.ai/artifact/LbwADbgAU3X1Aa29F7WN6p",
    "title": "Hourglasses online",
    "date": "2026-12-16",
-   "state": "open",
+   "state": "answered",
    "about": "Five questions: when you each take an hourglass, who gets the better reward, whose hits break Untouchable, what each of you sees, how many on a campaign map; plus six cards only two players can do and five quick picks"
   },
   {
