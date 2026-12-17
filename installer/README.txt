@@ -87,6 +87,9 @@ THE LADDER
   character's tile in CHARACTERS shows the highest level it won. On the leaderboards a
   level's score counts 10% more a level. Online co-op plays at the host's level; daily
   and style runs have none.
+  Since 0.3.9d every boss arena offers two bosses; once you have won it, one of the two
+  is its NIGHTMARE, a harder fight that pays more (see New in 0.3.9d). Online runs have
+  no Nightmares yet.
 
 REQUIREMENTS
   - Resident Evil 5 on Steam, the current build (Steam build 11465250, re5dx9.exe 1.0.0.129).
@@ -1233,6 +1236,53 @@ ONLINE LEADERBOARDS
       Endless run you continue after starting the game again keeps its mix of enemies
       and big ones (the arenas past its next boss had only their own). Enemies in the
       Caves come from new spots around you.
+    - New in 0.3.9d: NIGHTMARES. Every boss arena offers two bosses, on two big posters
+      (Y shows the whole run map). Once you have won a boss arena, one of its two is the
+      NIGHTMARE (red, a skull): Jill with a violet clone, two Popokarimu, U-8 with
+      Lickers in the dome, Aheri with an armed crew on the deck, Uroboros Wesker
+      transformed from the start, or the Uroboros and Uroboros Mkono with a mutator
+      (Swift, Burning, Vampiric, Escort, Last Stand, Hunter). A Nightmare beaten pays an
+      Epic-or-better reward, half again the Naira, a key and a pick of three run perks,
+      and each has its achievement. Solo and split screen.
+    - New in 0.3.9d: four new arenas from Chapter 3, after MrPatriot's suggestions: the
+      Stilt Village and the Palisade Village in the marsh, the Oil Refinery and the Oil
+      Field Dock. In the Stilt Village Majini climb up out of the water; the Refinery's
+      pipes stay cold and no more than nine fight there at once; the Dock's gate is open
+      from the start. THE GIANT, THE WOODSMAN and THE BRUTE are at home there. Solo,
+      split screen and online.
+    - New in 0.3.9d: Bonus Time online. A campaign map has three hourglasses, the same
+      on both screens: the first of you to take one has it, and you both see its card,
+      YOURS or YOUR PARTNER'S. With two players (split screen too) an hourglass taken
+      while a card runs waits for it (NEXT under the card), and about one card in three
+      is for two: Tag Team, In Step, Fair Share, High Five or Double Trouble.
+    - New in 0.3.9d: fair play. A fight you leave (QUIT, SAVE AND LEAVE, closing the
+      game) is no longer played fresh: CONTINUE RUN starts it again with the health and
+      ammo you left it with, no Untouched bonus and nothing from its start given twice,
+      and the run marks the arena REDONE. Only a real crash gives the arena back as it
+      began. Changed rule files or an older save put back keep a run off the
+      leaderboards.
+    - New in 0.3.9d: El Gigante (Project Bingo) is a boss of arena 8 now, out on the
+      Savanna, with a new fight: about a minute of shooting brings him to his knees,
+      then climb him and cut; the second time, the cut kills him. A flash or any grenade
+      kills the parasites on him at once, and a rocket brings him straight to his knees.
+      Arena 4 is U-8's and Popokarimu's again.
+    - New in 0.3.9d: no map of a run has guns or launchers lying around or in its crates
+      (the Ship Deck had rocket and grenade launchers). The Savanna and the Train
+      Station have their pictures in the menus. Ustanak (Nexus mod 879, by Nutelcio)
+      joins the enemy mods, with his folder in mods\Enemies.
+    - New in 0.3.9d: Goin' Rogue has an eleventh song, Chimerical Perfection, in the
+      arenas.
+    - New in 0.3.9d: RE3Controls (Nexus mod 1141) works beside the mod: in split screen
+      player 2's controller picks and plays again, and its own action prompts show.
+    - New in 0.3.9d: fixes from your reports. Breaking free of the anchor monster under
+      half your health no longer kills you. Wesker's back gun stays on his back through
+      his abilities. The hourglasses on campaign maps no longer sink into the floor.
+      Some costume models (Sherry's, RE6 Chris, Claire Ultimate, Ada Damnation) no
+      longer leave a black screen as an arena starts. Nobody spawns in the Burning
+      Yard's shut containers. The Sewers no longer crash as they load. With the 4GB
+      Patch El Gigante has the memory he needs. A dog's kill in split screen gives the
+      other half its own view back at once, and a dog killed by a special, fire or
+      poison stays dead.
     - New in 0.3.6b: Ammo Belt really makes every ammo stack half again as high: handgun
       75, machine gun 225, shotgun and rifle 45, magnum and grenade rounds 18. It aimed
       below the game's own stacks and changed nothing; the other perks and skins that

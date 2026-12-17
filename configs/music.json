@@ -76,6 +76,18 @@
           "plays_from": "desk"
         },
         {
+          "id": "chimerical-perfection",
+          "title": "Chimerical Perfection",
+          "source": "core/music/Goin' Rogue/Chimerical Perfection.mp3",
+          "plays": [
+            "arena"
+          ],
+          "plays_from": "desk",
+          "was": [
+            "exodus-3-chimerical-perfection"
+          ]
+        },
+        {
           "id": "morpholical-ascense",
           "title": "Morpholical Ascense",
           "source": "core/music/Goin' Rogue/Morpholical Ascense.mp3",

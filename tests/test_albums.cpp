@@ -516,7 +516,8 @@ TEST_CASE("albums: the shipped catalogue is the one set on Rogue Desk", "[music]
     };
     // 2026-12-12 on the desk's Albums view: Goin' Rogue's composer is Stanley Cooper (the user: "change the credits name from
     // Chelas to Stanley Cooper"), Mutated Horizon joins the arenas and Death Club Lazarus plays in Piers's runs (0.3.8).
-    const Want want[] = {{"goin-rogue", "Goin' Rogue", "Stanley Cooper", 150, 10},
+    // 2026-12-17 on the desk's Albums view: Chimerical Perfection joins Goin' Rogue's arena songs (0.3.9d).
+    const Want want[] = {{"goin-rogue", "Goin' Rogue", "Stanley Cooper", 150, 11},
                          {"resident-evil-3-nemesis", "Resident Evil 3: Nemesis", "Saori Maeda, Masami Ueda", 250, 9},
                          {"resident-evil", "Resident Evil", "Masami Ueda", 150, 8},
                          {"resident-evil-2", "Resident Evil 2", "Shusaku Uchiyama, Masami Ueda, Shun Nishigaki", 250, 8},
@@ -546,7 +547,7 @@ TEST_CASE("albums: the shipped catalogue is the one set on Rogue Desk", "[music]
 
     const Pools g = pools("goin-rogue");
     CHECK(g.arena == Keys{key("goin-rogue", "patrols-reaper"), key("goin-rogue", "breaking-in"), key("goin-rogue", "granade-burst-tech"),
-                          key("goin-rogue", "exodus-2-mutated-horizon")});
+                          key("goin-rogue", "exodus-2-mutated-horizon"), key("goin-rogue", "chimerical-perfection")});
     const std::string lazarus = key("goin-rogue", "stanley-cooper");
     CHECK(std::find(g.arena.begin(), g.arena.end(), lazarus) == g.arena.end());
     const Pools gp = pools("goin-rogue", {"piers"});

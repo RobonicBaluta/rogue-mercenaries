@@ -1,5 +1,5 @@
 {
-  "version": "0.3.9c",
+  "version": "0.3.9d",
   "checks": [
     {
       "id": "online-bosses#1",
@@ -256,6 +256,78 @@
       "card": "browse-hosts-as-the-workshop-drew-it",
       "label": "BROWSE HOSTS #6",
       "text": "Wear a mod skin on the PC that the Deck doesn't have (e.g. HUNK RE2R): on the Deck only, the PC's card shows the slot's own model's portrait, a MODEL MISSING chip and a line naming the mod it needs; the PC's own screen says nothing about it"
+    },
+    {
+      "id": "hourglasses-online#1",
+      "card": "hourglasses-online",
+      "label": "HOURGLASSES ONLINE #1",
+      "text": "Online, on a campaign area (both PCs): three hourglasses in the same places on both screens, each with its HOURGLASS sign. One of you takes one: it goes on both screens and the same BONUS TIME card comes up on both, YOURS on one and YOUR PARTNER'S on the other, the same marks and time"
+    },
+    {
+      "id": "hourglasses-online#2",
+      "card": "hourglasses-online",
+      "label": "HOURGLASSES ONLINE #2",
+      "text": "Then the guest (the second PC) takes one: the same from the other side, and both players' kills fill the card"
+    },
+    {
+      "id": "hourglasses-online#3",
+      "card": "hourglasses-online",
+      "label": "HOURGLASSES ONLINE #3",
+      "text": "Take a second hourglass while a card runs: the card goes on, with NEXT and the new card's name under it; about 2.5 s after the first ends, the next starts with its full time"
+    },
+    {
+      "id": "hourglasses-online#4",
+      "card": "hourglasses-online",
+      "label": "HOURGLASSES ONLINE #4",
+      "text": "Both of you walk onto the same hourglass at once: one card only, and one of you reads YOUR PARTNER TOOK THAT ONE FIRST"
+    },
+    {
+      "id": "hourglasses-online#5",
+      "card": "hourglasses-online",
+      "label": "HOURGLASSES ONLINE #5",
+      "text": "Finish a card: its Naira at once in the shared purse; at the arena's end the BONUS TIME row on both screens with the same numbers, and both of you get a better reward"
+    },
+    {
+      "id": "hourglasses-online#6",
+      "card": "hourglasses-online",
+      "label": "HOURGLASSES ONLINE #6",
+      "text": "Let a card run out: the next arena has about 15% more enemies, only once however many you miss"
+    },
+    {
+      "id": "hourglasses-online#7",
+      "card": "hourglasses-online",
+      "label": "HOURGLASSES ONLINE #7",
+      "text": "The cards for two (about one card in three): Tag Team (one hurts an enemy, the other finishes it), In Step (a kill each within 3 s), Fair Share (kills each), High Five (both taunt within 5 m and 3 s), Double Trouble (each takes 5% of a boss's health)"
+    },
+    {
+      "id": "hourglasses-online#8",
+      "card": "hourglasses-online",
+      "label": "HOURGLASSES ONLINE #8",
+      "text": "Untouchable with two players: only a hit on the one who took the hourglass fails it; the partner can be hit"
+    },
+    {
+      "id": "hourglasses-online#9",
+      "card": "hourglasses-online",
+      "label": "HOURGLASSES ONLINE #9",
+      "text": "A boss arena online: one hourglass near the start; taken before the boss is out, BONUS TIME STARTS WITH THE BOSS, then the card on both screens once he is"
+    },
+    {
+      "id": "hourglasses-online#10",
+      "card": "hourglasses-online",
+      "label": "HOURGLASSES ONLINE #10",
+      "text": "A Mercenaries map online (The Mines, the Village...): its own hourglasses start cards and disappear on both PCs when one is taken"
+    },
+    {
+      "id": "hourglasses-online#11",
+      "card": "hourglasses-online",
+      "label": "HOURGLASSES ONLINE #11",
+      "text": "Split screen: the same waiting card and cards for two; Safari Chris's proximity bombs count for him on the card"
+    },
+    {
+      "id": "hourglasses-online#12",
+      "card": "hourglasses-online",
+      "label": "HOURGLASSES ONLINE #12",
+      "text": "Quit an online arena with a card open: nothing paid and no bigger arena after"
     },
     {
       "id": "stops-online#1",
