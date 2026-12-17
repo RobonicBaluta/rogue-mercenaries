@@ -126,6 +126,8 @@ struct Verified {
     bool faderState = false;    // developer: the fader's state, logged (dev "screenwatch")
     bool stage308Setup = false; // s308's setup can be kept from its null read (stage_fixes.cpp)
     bool stage705Update = false; // s705's update can be kept from its null read (stage_fixes.cpp)
+    bool stage705PressWalkMesh = false; // and its cell's walk mesh set as an empty cell's (stage_fixes.cpp)
+    bool stage705PressParts = false; // a hidden Sewers press's collision can be switched off as the game does (stage_fixes.cpp)
     bool stage207Setup = false; // s207's setup can be left out: the fires on its pipes (stage_fixes.cpp)
     bool storyGuests = false;   // the stages' own calls for a story ally can be refused (stage_guests.h)
     bool onlineProbe = false;   // developer: native online custom-message ping hook

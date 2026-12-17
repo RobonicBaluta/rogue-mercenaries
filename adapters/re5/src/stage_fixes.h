@@ -13,7 +13,11 @@
 // s705 (aS705, The Sewers of Lost in Nightmares): the map hides the four spiked presses, and the scene's update
 // (0x00761550) reads all four without a check: 0.3.9c crashed two frames into every arena there (0x00761F42, 2026-12-16).
 // Before each of its updates the step that reads them is put back while one is missing, and in a Mercenaries match the
-// story's way in is left out (sewers_scene.h). With the presses there and in the campaign it runs as it is.
+// story's way in is left out (sewers_scene.h). With the presses there and in the campaign it runs as it is. After each
+// update in a match, the stage's own collision parts of each press it did not find (a floor 1 m up and a wall across each
+// cell, 0.3.9d's "invisible platform", Discord 1583166767172419714) are switched off as the presses themselves do
+// (0x00728F90, kSewersPressParts), and the cell's walk mesh set as an empty cell's: the press's top shut, the floor open
+// (0x00BDB170, SewersEmptyCell).
 //
 // s207 (aS207, the Oil Refinery of map pack 3, 2026-12-17): its setup (0x00744610) lights the fires on its pipes, whatever the
 // game mode, and shuts the walk mesh at them; the story's valves, which end both, are not in a match. Only the base setup runs.

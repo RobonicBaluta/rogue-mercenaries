@@ -172,6 +172,30 @@ constexpr std::uintptr_t kModelList = 0x011B2200;
 // The Sewers' scene (aS705, vtable 0x00F579B0, constructor 0x00760FA0): its update (slot +0x1C, fastcall (scene)), the
 // only code of the class that reads its presses (off::kS705Presses; stage_fixes.cpp, sewers_scene.h).
 constexpr std::uintptr_t kFnS705Update = 0x00761550;
+// Switching a part of the stage's collision (2026-12-17, verified-static): `void __stdcall (int mesh, int part, int on)`, ret
+// 0xC. It takes the current stage scene ([[kLinkUnitRoot] + off::kLinkUnitManager], the aSNNN) and its mesh's handle there
+// (off::kSceneCollisionMeshes + mesh * 4; -1: none, then it returns), and hands sCollision ([0x01249C64]) 0x004B5C80, which
+// finds the mesh by the handle's low 16 bits and (0x004B0BB0) sets the on byte of each of its objects whose id (+0x10 of the
+// 0x60-byte info, after the face and vertex starts) is `part`. The stages' scenes call it ~90 times (0x00730180 to
+// 0x00760765); aS705 itself `(0, 13, 0)` at 0x00761BBB; its presses (uOmS705ceil, 0x00B323A0, 0x00B32430, 0x00B324C0) for
+// their parts (kS705PressParts).
+constexpr std::uintptr_t kFnStageCollisionPart = 0x00728F90;
+// aS705's table of its presses' collision parts (int32, 4 x {scr A, scr B, scr C, eff A, eff B}, the presses' set ids 11 to
+// 14 in order): its update copies a press's row into the press (+0x19D4..+0x19E4) once it finds it (0x007617D8). The
+// game-free copy is sewers_scene.h kSewersPressParts; the signature checks the game's.
+constexpr std::uintptr_t kS705PressParts = 0x00F57AF0;
+// The walk mesh's switch over a box (2026-12-17, verified-static), as uOmS705ceil uses it for its cell (0x00B32100 its top,
+// 0x00B32250 the floor under it): the path finder is `void* __thiscall (owner = [kPathFinderOwner], int 0)`, ret 4 (it hands
+// the owner on to the lookup of cAIPathFinding, 0x00767DD0); with its +0x14 set (the stage's walk mesh loaded),
+// `void __thiscall (finder, const box*, int open, const float* frame)`, ret 0xC, opens or shuts the links of every triangle in
+// the box (0x00BD9290 under the finder's lock). The box is the press's matrix (16 floats, its translation the press's base,
+// +0x1990 = its set position, plus 110 up for the top) and its half extents (3 floats; 310 100 310 the top, 290 40 290 the
+// floor: 0x00F676A8, 0x01031B38, 0x00F676AC, 0x010BCB4C), 16-byte aligned; the frame is kIdentity. Land (0x00B33560) opens the
+// top and shuts the floor; Rise (0x00B33750) shuts both; Fall opens the floor once the press is up.
+constexpr std::uintptr_t kFnPathFinder = 0x00727FA0;
+constexpr std::uintptr_t kPathFinderOwner = 0x011B1894;
+constexpr std::uintptr_t kFnWalkMeshBox = 0x00BDB170;
+constexpr std::uintptr_t kIdentity = 0x011AF860;  // a 4x4 identity matrix the game passes as the frame
 // The Refinery's scene (aS207, vtable 0x00F54DB8): its setup (slot +0x18, fastcall (scene)), after the scenes' base setup,
 // lights the fires on its pipes (six effects, scene +0x650..+0x664) and shuts the walk mesh at them until the story's three
 // valves are turned (flags 0x40..0x42). Nothing of it is needed for the stage to run (stage_fixes.cpp).
@@ -1433,6 +1457,10 @@ constexpr std::size_t kGameMode = 0x58;       // int32; Mercenaries code checks 
 constexpr std::size_t kS705Presses = 0x658;
 constexpr std::size_t kS705PressStep = 0x6EE;
 constexpr std::size_t kS705IntroStep = 0x6EC;
+constexpr std::size_t kPathFinderMesh = 0x14;  // the path finder: its stage walk mesh (0: none loaded)
+// A stage scene (aSNNN): its two collision meshes' handles (int32 each: sNNNh_scr, then sNNNh_eff; -1 none), as
+// addr::kFnStageCollisionPart reads them.
+constexpr std::size_t kSceneCollisionMeshes = 0x2D8;
 constexpr std::size_t kGameStage = 0x574;     // int32 (hypothesis: stage/area id)
 constexpr std::size_t kMercTimer = 0x680;     // float seconds remaining (display mirror, rewritten each frame)
 constexpr std::size_t kMercKills = 0x58C;     // int32 Mercenaries kill counter (150/400 cap ends the match)
@@ -1991,6 +2019,19 @@ inline constexpr Signature kSignatures[] = {
     {"s207_guest", 0x0074454F, "6A 00 6A 00 68 86 00 00 00 6A 02 E8"},
     {"s209_guest", 0x007452A7, "6A 00 6A 00 6A 04 6A 02 E8"},
     {"s705_press_read", 0x00761F38, "33 C9 8D 93 58 06 00 00 8B 02 8B 80 E0 10 00 00 83 F8 02"},
+    // The collision part switch: `mov eax, [0x01234578]; mov ecx, [eax+0x3830]; mov edx, [esp+4]; mov eax, [ecx+edx*4+0x2D8];
+    // cmp eax, -1; je; mov ecx, [0x01249C64]`; and the presses' table of parts (data, sewers_scene.h kSewersPressParts).
+    {"stage_collision_part", addr::kFnStageCollisionPart,
+     "A1 78 45 23 01 8B 88 30 38 00 00 8B 54 24 04 8B 84 91 D8 02 00 00 83 F8 FF 74 0F 8B 0D 64 9C 24 01"},
+    // The walk mesh's switch: the path finder's lookup (`mov eax, [esp+4]; push eax; sub esp, 0x24; mov eax, esp; mov
+    // [eax], 0x010B00D8`), the box switch's prologue, and the press's own call (`mov edx, [ebp+8]; mov ecx, [0x011B1894];
+    // push 0x011AF860; push edx; lea eax, [esp+0x68]; push eax; push 0; call`).
+    {"path_finder", addr::kFnPathFinder, "8B 44 24 04 50 83 EC 24 8B C4 C7 00 D8 00 0B 01"},
+    {"walk_mesh_box", addr::kFnWalkMeshBox, "55 8B EC 83 E4 F0 81 EC 74 01 00 00 8B 45 08 53 56 57 8B D9 50 8D 4C 24 64"},
+    {"s705_press_walk_mesh", 0x00B32220, "8B 55 08 8B 0D 94 18 1B 01 68 60 F8 1A 01 52 8D 44 24 68 50 6A 00 E8"},
+    {"s705_press_parts", addr::kS705PressParts,
+     "05 00 00 00 06 00 00 00 0B 00 00 00 03 00 00 00 0B 00 00 00 03 00 00 00 04 00 00 00 0A 00 00 00 02 00 00 00 0A 00 00 00 "
+     "01 00 00 00 02 00 00 00 09 00 00 00 01 00 00 00 09 00 00 00 07 00 00 00 08 00 00 00 0C 00 00 00 04 00 00 00 0C 00 00 00"},
     // s308's setup: `sub esp, 0x14; push ebp; mov ebp, ecx; call 0x0072D240`, `test [eax+0x10434], 0x500`;
     // its read of the flamethrower's fuel (`mov edx, [ebp+0x664]; mov eax, [edx+0x1AF8]`); the
     // model lookup; the base setup; aS308's getDTI.

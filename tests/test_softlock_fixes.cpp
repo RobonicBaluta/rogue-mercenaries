@@ -660,3 +660,220 @@ TEST_CASE("The Sewers' way in is left out of a Mercenaries match, and stays the 
     CHECK(gettingUp == 0);
     CHECK(scene.introStep == kSewersIntroNone);
 }
+
+namespace {
+// s705's two collision meshes as the stage file has them (s705h_scr, s705h_eff; every object on when the stage loads): what
+// of each press's cell is there, by part.
+struct SewersCollision {
+    std::array<std::array<bool, 16>, 2> on{};
+    SewersCollision() {
+        for (auto& mesh : on) mesh.fill(true);
+    }
+    void Switch(const StagePart& p, bool v) { on[p.mesh][p.part] = v; }
+    // An invisible floor 1 m up (A), a wall across the front (B) or rubble (C) in that cell, for walking or for shots.
+    bool CellBlocked(std::size_t press) const {
+        for (const StagePart& p : kSewersPressParts[press]) {
+            if (on[p.mesh][p.part]) return true;
+        }
+        return false;
+    }
+};
+
+// What stage_fixes.cpp PressPartsOff does with the step's plan after each of the scene's updates when `fixed`, the game's
+// switch as `stage`.
+SewersPressPlan SewersPartsAfterUpdate(SewersPressFix& fix, const SewersScene& scene, SewersCollision& stage, bool fixed,
+                                       bool newMatch = false, bool walkLoaded = true) {
+    if (!fixed) return {};
+    const SewersPressPlan plan = SewersPressStep(fix, 0x5000, scene, newMatch, [walkLoaded] { return walkLoaded; });
+    for (std::size_t i = 0; i < plan.partsOff.size(); ++i) {
+        if (!plan.partsOff[i]) continue;
+        for (const StagePart& p : kSewersPressParts[i]) stage.Switch(p, false);
+    }
+    return plan;
+}
+
+// A press that is there switches its own as it stands (0x00B323A0): A on, B and C off; for shots A on, C off.
+void PressLands(std::size_t press, SewersCollision& stage) {
+    const auto& p = kSewersPressParts[press];
+    stage.Switch(p[0], true);
+    stage.Switch(p[1], false);
+    stage.Switch(p[2], false);
+    stage.Switch(p[3], true);
+    stage.Switch(p[4], false);
+}
+}  // namespace
+
+TEST_CASE("The Sewers' presses' parts are the game's table (0x00F57AF0)", "[softlocks][sewers]") {
+    const re5::Signature* table = nullptr;
+    for (const re5::Signature& sig : re5::kSignatures) {
+        if (std::string(sig.name) == "s705_press_parts") table = &sig;
+    }
+    REQUIRE(table != nullptr);
+    CHECK(table->va == re5::addr::kS705PressParts);
+    std::vector<int> words;
+    const std::string hex = table->bytes;
+    for (std::size_t i = 0; i + 1 < hex.size(); i += 3) {
+        const int byte = std::stoi(hex.substr(i, 2), nullptr, 16);
+        if (i / 3 % 4 == 0) words.push_back(byte);
+        else CHECK(byte == 0);  // every one of them below 256
+    }
+    REQUIRE(words.size() == 20);
+    for (std::size_t press = 0; press < 4; ++press) {
+        for (std::size_t k = 0; k < 5; ++k) {
+            const StagePart& p = kSewersPressParts[press][k];
+            CHECK(p.mesh == (k < 3 ? 0 : 1));
+            CHECK(p.part == words[press * 5 + k]);
+        }
+    }
+    // Each part one press's, and none of them the scene's own (part 13 of the walls, the gate it shuts at 0x00761BBB).
+    for (std::size_t a = 0; a < 20; ++a) {
+        const StagePart& pa = kSewersPressParts[a / 5][a % 5];
+        CHECK(pa.part >= 1);
+        CHECK(pa.part <= 12);
+        for (std::size_t b = a + 1; b < 20; ++b) CHECK_FALSE(pa == kSewersPressParts[b / 5][b % 5]);
+    }
+}
+
+TEST_CASE("The Sewers' hidden presses leave no invisible floor or wall in their cells (Discord 1583166767172419714)",
+          "[softlocks][sewers]") {
+    using Presses = std::array<std::uintptr_t, 4>;
+    const Presses hidden{}, there{0x1000, 0x2000, 0x3000, 0x4000}, three{0x1000, 0x2000, 0, 0x4000};
+    int gettingUp = 0;
+    // Without the fix: the map hides the presses, and all four cells keep their floor 1 m up and their wall.
+    {
+        SewersScene scene;
+        SewersCollision stage;
+        SewersPressFix fix;
+        for (int update = 0; update < 60; ++update) {
+            const SewersSteps steps = SewersStepsFor(scene, true);
+            scene.pressStep = steps.press;
+            scene.introStep = steps.intro;
+            REQUIRE(SewersUpdate(scene, hidden, 1, gettingUp));
+            SewersPartsAfterUpdate(fix, scene, stage, false);
+        }
+        for (std::size_t i = 0; i < 4; ++i) CHECK(stage.CellBlocked(i));
+    }
+    // With it: the first update opens every cell whose press is not there; one that is stands as the game switches it.
+    for (const Presses& presses : {hidden, three, there}) {
+        SewersScene scene;
+        SewersCollision stage;
+        SewersPressFix fix;
+        for (std::size_t i = 0; i < 4; ++i) {
+            if (presses[i] != 0) PressLands(i, stage);
+        }
+        for (int update = 0; update < 60; ++update) {
+            const SewersSteps steps = SewersStepsFor(scene, true);
+            scene.pressStep = steps.press;
+            scene.introStep = steps.intro;
+            REQUIRE(SewersUpdate(scene, presses, 1, gettingUp));
+            SewersPartsAfterUpdate(fix, scene, stage, true);
+            if (update == 0) {
+                for (std::size_t i = 0; i < 4; ++i) CHECK(stage.CellBlocked(i) == (presses[i] != 0));
+            }
+        }
+        for (std::size_t i = 0; i < 4; ++i) {
+            const auto& p = kSewersPressParts[i];
+            if (presses[i] == 0) {
+                CHECK_FALSE(stage.CellBlocked(i));
+            } else {  // the press's own: standing, with no wall and no rubble
+                CHECK(stage.on[p[0].mesh][p[0].part]);
+                CHECK_FALSE(stage.on[p[1].mesh][p[1].part]);
+                CHECK_FALSE(stage.on[p[2].mesh][p[2].part]);
+            }
+        }
+        // The stage's other parts (13, the scene's gate) are not touched.
+        CHECK(stage.on[0][13]);
+        CHECK(stage.on[1][13]);
+    }
+}
+
+TEST_CASE("The Sewers' hidden presses: parts each update, the line and the walk mesh once a match", "[softlocks][sewers]") {
+    SewersPressFix fix;
+    SewersScene three;
+    three.presses = {0x1000, 0x2000, 0, 0x4000};
+    auto countOf = [](const std::array<bool, 4>& a) {
+        int n = 0;
+        for (const bool b : a) n += b ? 1 : 0;
+        return n;
+    };
+    int asked = 0;
+    auto notLoaded = [&asked] {
+        ++asked;
+        return false;
+    };
+    // The walk mesh not loaded yet: the parts go off and the line is written, the cell waits.
+    SewersPressPlan plan = SewersPressStep(fix, 0x5000, three, true, notLoaded);
+    CHECK(plan.hidden == 1);
+    CHECK(plan.partsOff[2]);
+    CHECK(countOf(plan.partsOff) == 1);
+    CHECK(plan.tell[2]);
+    CHECK(countOf(plan.walk) == 0);
+    CHECK(asked == 1);
+    plan = SewersPressStep(fix, 0x5000, three, false, [] { return true; });
+    CHECK(plan.partsOff[2]);  // each update
+    CHECK_FALSE(plan.tell[2]);  // the line once
+    CHECK(plan.walk[2]);
+    CHECK(countOf(plan.walk) == 1);
+    // Then never again this match, and the walk mesh is not even asked about.
+    asked = 0;
+    for (int update = 0; update < 100; ++update) {
+        plan = SewersPressStep(fix, 0x5000, three, false, notLoaded);
+        CHECK(plan.partsOff[2]);
+        CHECK(countOf(plan.tell) == 0);
+        CHECK(countOf(plan.walk) == 0);
+    }
+    CHECK(asked == 0);
+    // The next match on the same scene (a match ended in between), or a new scene: all again.
+    plan = SewersPressStep(fix, 0x5000, three, true, [] { return true; });
+    CHECK(plan.tell[2]);
+    CHECK(plan.walk[2]);
+    plan = SewersPressStep(fix, 0x6000, three, false, [] { return true; });
+    CHECK(plan.tell[2]);
+    CHECK(plan.walk[2]);
+    // All four there: nothing to do, nothing asked.
+    SewersScene there;
+    there.presses = {0x1000, 0x2000, 0x3000, 0x4000};
+    asked = 0;
+    plan = SewersPressStep(fix, 0x7000, there, true, notLoaded);
+    CHECK(plan.hidden == 0);
+    CHECK(countOf(plan.partsOff) + countOf(plan.tell) + countOf(plan.walk) == 0);
+    CHECK(asked == 0);
+}
+
+TEST_CASE("The Sewers' empty cells' walk mesh: the press's top shut, the floor open where the report's enemies stood",
+          "[softlocks][sewers]") {
+    // The report's spawns and chest in the cells (adapter.log 16:23:53.332, 16:25:46.222, 16:26:30.220; 16:23:50.334), x and z.
+    struct Point {
+        float x, z;
+        std::size_t press;
+    };
+    const Point inCells[] = {{1408, -2091, 0}, {-1102, 711, 2}, {1085, 1404, 3}, {1407.6f, -2091.2f, 0}};
+    for (const Point& p : inCells) {
+        const auto boxes = SewersEmptyCell(p.press);
+        const WalkMeshBox& ground = boxes[1];
+        CHECK(ground.open);
+        CHECK(p.x > ground.x - ground.halfX);
+        CHECK(p.x < ground.x + ground.halfX);
+        CHECK(p.z > ground.z - ground.halfZ);
+        CHECK(p.z < ground.z + ground.halfZ);
+        for (std::size_t other = 0; other < 4; ++other) {  // and in no other press's cell
+            if (other == p.press) continue;
+            const WalkMeshBox& o = SewersEmptyCell(other)[1];
+            CHECK((p.x < o.x - o.halfX || p.x > o.x + o.halfX || p.z < o.z - o.halfZ || p.z > o.z + o.halfZ));
+        }
+    }
+    for (std::size_t i = 0; i < 4; ++i) {
+        const auto boxes = SewersEmptyCell(i);
+        const WalkMeshBox &top = boxes[0], &ground = boxes[1];
+        CHECK_FALSE(top.open);
+        // As the press's own (0x00B32100, 0x00B32250): the top from 10 to 210 (its level at about 120), the floor -40 to 40.
+        CHECK(top.y - top.halfY == 10.0f);
+        CHECK(top.y + top.halfY == 210.0f);
+        CHECK(ground.y - ground.halfY == -40.0f);
+        CHECK(ground.y + ground.halfY == 40.0f);
+        CHECK(top.x == ground.x);
+        CHECK(top.z == ground.z);
+        CHECK(top.halfX == 310.0f);
+        CHECK(ground.halfX == 290.0f);
+    }
+}

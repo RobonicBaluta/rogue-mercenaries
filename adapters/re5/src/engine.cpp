@@ -219,6 +219,9 @@ bool VerifySignatures(unsigned timeoutMs) {
     g_caps.stage308Setup = SignatureOk("s308_setup") && SignatureOk("s308_fuel_read") && SignatureOk("find_model") &&
                            SignatureOk("scene_base_setup") && SignatureOk("as308_get_dti");
     g_caps.stage705Update = SignatureOk("s705_update") && SignatureOk("s705_press_read");
+    g_caps.stage705PressParts = g_caps.stage705Update && SignatureOk("stage_collision_part") && SignatureOk("s705_press_parts");
+    g_caps.stage705PressWalkMesh = g_caps.stage705PressParts && SignatureOk("path_finder") && SignatureOk("walk_mesh_box") &&
+                                   SignatureOk("s705_press_walk_mesh");
     g_caps.stage207Setup = SignatureOk("s207_setup") && SignatureOk("scene_base_setup");
     g_caps.storyGuests = SignatureOk("player_add") && SignatureOk("s203_guest") && SignatureOk("s204_guest") && SignatureOk("s207_guest") &&
                          SignatureOk("s209_guest");

@@ -62,7 +62,9 @@ YARDS = {
           'edge': (-1420, -620, 1420, 2620), 'height': (-300, 1100), 'points': 24, 'like': 700, 'max_alive': 10, 'mesh': True},
     # The whole level's floor; a player gets up to its walkways overhead only over the trap rooms' lowered presses (the walk mesh
     # has climbs to them, marked as the Mercenaries stages' are, so an enemy may take that way). The presses (om021d, four)
-    # stand on the floor when nothing has set them: out, or enemies would walk into their sides. The alcove behind the shut gate
+    # stand on the floor when nothing has set them: out, or enemies would walk into their sides. Their collision and their
+    # cells' walk mesh are the stage's own, all on as loaded with none there to switch them: stage_fixes.cpp sets them as an
+    # empty cell's (Discord 1583166767172419714, 2026-12-17). The alcove behind the shut gate
     # (om0875, where the level begins) is left out. THE HANGMAN's home (the workshop's p-home).
     705: {'id': 'lin_sewers', 'name': 'The Sewers', 'loads': 705, 'pack': 2, 'box': (-3200, -2600, 2900, 2700), 'margin': 0,
           'height': (-60, 110), 'points': 32, 'like': 700, 'max_alive': 10, 'mesh': True, 'home_of': 'uEm27',

@@ -8,6 +8,7 @@
 
 #include <MinHook.h>
 
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <cstdlib>
@@ -32,6 +33,7 @@ SetupFn g_origS207Setup = nullptr;
 using PlayerAddFn = std::uintptr_t(__fastcall*)(std::uintptr_t players, void* edx, int slot, int character, int costume, int arg);
 PlayerAddFn g_origPlayerAdd = nullptr;
 std::atomic<bool> g_inRun{false};
+std::atomic<bool> g_matchEnded{false};  // since the Sewers' last update: its next match sets its cells again (SewersPressStep)
 
 bool Mercenaries() {
     const auto app = ReadOr<std::uintptr_t>(re5::addr::kGameRoot, 0);
@@ -76,17 +78,109 @@ void __fastcall S308SetupDetour(std::uintptr_t scene, void* edx) {
             ok ? "ran" : "faulted");
 }
 
+using CollisionPartFn = void(__stdcall*)(int mesh, int part, int on);
+
+bool SwitchCollisionPart(const StagePart& part, bool on) {
+    __try {
+        reinterpret_cast<CollisionPartFn>(re5::addr::kFnStageCollisionPart)(part.mesh, part.part, on ? 1 : 0);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+using PathFinderFn = std::uintptr_t(__thiscall*)(std::uintptr_t owner, int which);
+using WalkMeshBoxFn = void(__thiscall*)(std::uintptr_t finder, const float* box, int open, const float* frame);
+
+// The stage's path finder once its walk mesh is loaded (0: not yet, or the lookup faulted).
+std::uintptr_t PathFinder() {
+    const auto owner = ReadOr<std::uintptr_t>(re5::addr::kPathFinderOwner, 0);
+    if (!owner) return 0;
+    std::uintptr_t finder = 0;
+    __try {
+        finder = reinterpret_cast<PathFinderFn>(re5::addr::kFnPathFinder)(owner, 0);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0;
+    }
+    return finder && ReadOr<std::uintptr_t>(finder + re5::off::kPathFinderMesh, 0) ? finder : 0;
+}
+
+bool CallWalkMeshBox(std::uintptr_t finder, const float* box, bool open) {
+    __try {
+        reinterpret_cast<WalkMeshBoxFn>(re5::addr::kFnWalkMeshBox)(finder, box, open ? 1 : 0,
+                                                                  reinterpret_cast<const float*>(re5::addr::kIdentity));
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+// One box switched as the press would (0x00B32100): its matrix unturned with the centre as translation, then the half extents.
+bool SwitchWalkMeshBox(std::uintptr_t finder, const WalkMeshBox& b) {
+    alignas(16) float box[20] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, b.x, b.y, b.z, 1, b.halfX, b.halfY, b.halfZ, 0};
+    return CallWalkMeshBox(finder, box, b.open);
+}
+
+// After the scene's update: the collision of each press it did not find goes off, and once a match that cell's walk mesh is
+// set as an empty cell's (sewers_scene.h SewersPressStep). Only in the mod's matches (a campaign stage builds all four), only
+// when the update looked for its presses (it returns first while the game holds the screens: a press there would seem gone),
+// and only on the scene the game switches parts on, with both its meshes there.
+void PressPartsOff(std::uintptr_t scene, const SewersScene& now, bool newMatch) {
+    static SewersPressFix fix;
+    if (!engine::Caps().stage705PressParts || (!g_inRun.load() && !Mercenaries())) return;
+    const auto app = ReadOr<std::uintptr_t>(re5::addr::kGameRoot, 0);
+    if (!app || (ReadOr<std::uint32_t>(app + re5::off::kAppScreenFlags, re5::off::kAppScreensPaused) & re5::off::kAppScreensPaused) != 0) return;
+    const auto root = ReadOr<std::uintptr_t>(re5::addr::kLinkUnitRoot, 0);
+    if (!root || ReadOr<std::uintptr_t>(root + re5::off::kLinkUnitManager, 0) != scene || !ReadOr<std::uintptr_t>(re5::addr::kCollision, 0)) return;
+    for (int mesh = 0; mesh < 2; ++mesh) {
+        if (ReadOr<std::int32_t>(scene + re5::off::kSceneCollisionMeshes + mesh * 4, -1) == -1) return;
+    }
+    const bool ended = g_matchEnded.exchange(false);  // read each time: on the match's first update too
+    std::uintptr_t finder = 0;
+    const SewersPressPlan plan = SewersPressStep(fix, scene, now, newMatch || ended, [&finder] {
+        finder = engine::Caps().stage705PressWalkMesh ? PathFinder() : 0;
+        return finder != 0;
+    });
+    int told = 0, faulted = 0, cells = 0, boxesFaulted = 0;
+    std::string which, walkWhich;
+    for (std::size_t i = 0; i < plan.partsOff.size(); ++i) {
+        if (!plan.partsOff[i]) continue;
+        int bad = 0;
+        for (const StagePart& part : kSewersPressParts[i]) bad += SwitchCollisionPart(part, false) ? 0 : 1;
+        if (plan.tell[i]) {
+            ++told;
+            faulted += bad;
+            which += (which.empty() ? "" : ", ") + std::to_string(11 + i);
+        }
+        if (plan.walk[i]) {
+            for (const WalkMeshBox& b : SewersEmptyCell(i)) boxesFaulted += SwitchWalkMeshBox(finder, b) ? 0 : 1;
+            ++cells;
+            walkWhich += (walkWhich.empty() ? "" : ", ") + std::to_string(11 + i);
+        }
+    }
+    if (told != 0) {
+        RM_LOGI("stage fix: the Sewers' hidden presses' collision off (%d of 4 hidden; set ids %s; %d of %d parts faulted): their cells are open floor",
+                plan.hidden, which.c_str(), faulted, told * 5);
+    }
+    if (cells != 0) {
+        RM_LOGI("stage fix: the Sewers' hidden presses' walk mesh as empty cells' (set ids %s: the top 1.2 m up shut, the floor open; %d of %d boxes faulted)",
+                walkWhich.c_str(), boxesFaulted, cells * 2);
+    }
+}
+
 // The Sewers' update, each frame: the steps that need what the map hides, or that are the story's, put back first
-// (sewers_scene.h has why).
+// (sewers_scene.h has why); after it, what stays of the presses the map hides switched off.
 void __fastcall S705UpdateDetour(std::uintptr_t scene, void* edx) {
     static bool told = false;  // this arena's line is in the log
     SewersScene now;
     bool read = SafeRead(scene + re5::off::kS705PressStep, now.pressStep) && SafeRead(scene + re5::off::kS705IntroStep, now.introStep);
     for (std::size_t i = 0; i < now.presses.size(); ++i) read = read && SafeRead(scene + re5::off::kS705Presses + i * 4, now.presses[i]);
+    bool newMatch = false;
     if (read) {
         const SewersSteps steps = SewersStepsFor(now, Mercenaries());
         if (steps.introSkipped) {  // the match's first update
             told = false;
+            newMatch = true;
             SafeStore<std::uint8_t>(scene + re5::off::kS705IntroStep, steps.intro);
             RM_LOGI("stage fix: the Sewers' way in (two players getting up) left out of the match");
         }
@@ -101,6 +195,12 @@ void __fastcall S705UpdateDetour(std::uintptr_t scene, void* edx) {
         }
     }
     g_origS705Update(scene, edx);
+    if (!read) return;
+    SewersScene after;
+    for (std::size_t i = 0; i < after.presses.size(); ++i) {
+        if (!SafeRead(scene + re5::off::kS705Presses + i * 4, after.presses[i])) return;
+    }
+    PressPartsOff(scene, after, newMatch);
 }
 
 // The Refinery: its pipes stay cold in a match (the user's pick, 2026-12-17), and the walk mesh open where they would burn.
@@ -238,6 +338,9 @@ bool Install() {
 
 void SetInRun(bool inRun, bool runWanted, bool inMatch) {
     g_inRun = inRun;
+    static bool wasInMatch = false;
+    if (wasInMatch && !inMatch) g_matchEnded = true;
+    wasInMatch = inMatch;
     if (inMatch || runWanted == g_stage100Off) return;
     SwitchStage100(runWanted);
     g_stage100Off = runWanted;  // once per change, even when a site was not as expected
