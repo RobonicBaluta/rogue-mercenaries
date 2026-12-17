@@ -887,6 +887,9 @@ constexpr std::uintptr_t kActionPromptCheckCall = 0x0076756C;
 constexpr std::uintptr_t kAppForceLock = 0x01249C2E;
 constexpr std::uintptr_t kImportEnterCriticalSection = 0x00F4A0F8;
 constexpr std::uintptr_t kImportLeaveCriticalSection = 0x00F4A164;
+// XInputGetState's import slot and the game's one jump through it (xinput_route.h: RE3Controls points the slot at itself).
+constexpr std::uintptr_t kImportXInputGetState = 0x00F4A40C;
+constexpr std::uintptr_t kXInputGetStateJump = 0x00E4F5B6;
 constexpr std::uintptr_t kFnFlowMercSetup = 0x00BF78B0;
 // The split-screen setup script (MODE SELECT row 2, M10 F0): state 0 resets both players' fields
 // (gw+0x620/+0x624 present, +0x654/+0x658 pads -1), 0xB Step(ctx, 0) the stage screen, 0xC creates
@@ -1803,6 +1806,8 @@ inline constexpr Signature kSignatures[] = {
     {"action_prompt_draw", addr::kFnActionPromptDraw, "A1 A4 40 23 01 83 EC 18 F7 80 3C 04 01 00 00 00 00 02 56 8B F1"},
     {"action_prompt_draw_calls", addr::kActionPromptUpdateDrawCalls, "8B CE E8 A9 FB FF FF 8B CE E8 72 F2 FF FF"},
     {"action_prompt_check", addr::kFnActionPromptCheck, "53 56 8B F1 8B 46 0C 32 DB 33 C9 3B C1 88 5E 05 74 52"},
+    // `jmp [0x00F4A40C]` (XInputGetState), then `jmp [0x00F4A404]` (XInputSetState).
+    {"xinput_get_state_jump", addr::kXInputGetStateJump, "FF 25 0C A4 F4 00 FF 25 04 A4 F4 00"},
     {"action_prompt_check_call", addr::kActionPromptCheckCall, "8B 53 08 52 8D 43 10 50 8B CE E8 85 F9 FF FF 3C 01 75 07"},
     {"inventory_slot_clear", addr::kFnInventorySlotClear, "8B 44 24 04 53 56 57 50 8B F1 E8 B1 EE FF FF 6A 2C 33 DB 8D"},
     {"enemy_create", addr::kFnEnemyCreate, "8B 15 50 4F 1F 01 56 8B F1 8B 4C 24 08 39 51 04 74 20 8B 41"},

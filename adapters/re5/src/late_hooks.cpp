@@ -2,6 +2,8 @@
 
 #include <windows.h>
 
+#include <psapi.h>
+
 #include <algorithm>
 #include <filesystem>
 #include <iterator>
@@ -23,7 +25,28 @@ struct Kept {
 };
 std::vector<Kept> g_kept;  // the startup thread's only
 
-bool Loaded(const sharedhooks::Checker& c) { return GetModuleHandleW(c.module) != nullptr; }
+bool Loaded(const sharedhooks::Checker& c) {
+    if (GetModuleHandleW(c.module) == nullptr) return false;
+    return !c.byLog || !ModuleLog(c.module, c.log).empty();
+}
+
+// Every loaded module of that file name, GetModuleHandle's first: a mod's xinput1_3.dll loaded from plugins\ stands behind
+// Windows' own, which the game loaded.
+std::vector<HMODULE> ModulesNamed(const wchar_t* name) {
+    std::vector<HMODULE> out;
+    if (HMODULE first = GetModuleHandleW(name)) out.push_back(first);
+    if (out.empty()) return out;
+    HMODULE all[1024];
+    DWORD bytes = 0;
+    if (!K32EnumProcessModules(GetCurrentProcess(), all, sizeof(all), &bytes)) return out;
+    const std::size_t count = std::min<std::size_t>(bytes / sizeof(HMODULE), std::size(all));
+    for (std::size_t i = 0; i < count; ++i) {
+        wchar_t path[MAX_PATH] = {};
+        if (all[i] == out.front() || GetModuleFileNameW(all[i], path, MAX_PATH) == 0) continue;
+        if (_wcsicmp(std::filesystem::path(path).filename().c_str(), name) == 0) out.push_back(all[i]);
+    }
+    return out;
+}
 
 // A file's text as written since this process started (empty when it is older or unreadable).
 std::string FileThisSession(const std::filesystem::path& file) {
@@ -47,11 +70,13 @@ std::string FileThisSession(const std::filesystem::path& file) {
 }  // namespace
 
 std::string ModuleLog(const wchar_t* module, const wchar_t* logName) {
-    HMODULE mod = GetModuleHandleW(module);
-    if (mod == nullptr) return {};
-    wchar_t path[MAX_PATH] = {};
-    if (GetModuleFileNameW(mod, path, MAX_PATH) == 0) return {};
-    return FileThisSession(std::filesystem::path(path).parent_path() / logName);
+    for (HMODULE mod : ModulesNamed(module)) {
+        wchar_t path[MAX_PATH] = {};
+        if (GetModuleFileNameW(mod, path, MAX_PATH) == 0) continue;
+        std::string text = FileThisSession(std::filesystem::path(path).parent_path() / logName);
+        if (!text.empty()) return text;
+    }
+    return {};
 }
 
 bool Waiting() {
@@ -62,7 +87,7 @@ bool Waiting() {
 MH_STATUS Queue(std::uintptr_t target, void* detour, void** original, const char* what) {
     std::vector<const sharedhooks::Checker*> by;
     for (const sharedhooks::Checker& c : sharedhooks::kCheckers) {
-        if (Loaded(c) && sharedhooks::Checks(c, target)) by.push_back(&c);
+        if (sharedhooks::Checks(c, target) && Loaded(c)) by.push_back(&c);
     }
     if (!by.empty()) {
         std::string names;
@@ -96,6 +121,8 @@ void ApplyLate() {
             }
             Sleep(250);
         }
+        // A mod that queues its hooks says so a moment before it turns them on (RE3Controls): ours come after, not between.
+        if (checked) Sleep(500);
         RM_LOGI("compat: %s %s after %lu ms", c->name, checked ? "has checked its hooks" : "said nothing", GetTickCount() - start);
     }
     RM_LOGI("compat: our %zu hook(s) another mod checks go on now, after its own", g_kept.size());

@@ -764,7 +764,9 @@ void Frame(std::uintptr_t self, bool overlayReady) {
 std::atomic<bool> g_pauseMenuOpen{false};
 
 bool SuppressContextualActions() {
-    return g_actionPromptHooksReady && g_open.load() && g_ownedModel.load() && !g_pausedByUs.load();
+    // The check's hook is made (it may wait for another mod's, late_hooks.h): else the prompts would hide while their
+    // buttons still act.
+    return g_actionPromptHooksReady && g_origActionPromptCheck != nullptr && g_open.load() && g_ownedModel.load() && !g_pausedByUs.load();
 }
 
 void __fastcall ActionPromptDrawDetour(std::uintptr_t self, void*) {
@@ -949,8 +951,10 @@ bool Install() {
         RM_LOGW("match ui: the pause screen's rows do not match: no ROGUE: RUN row (F7 opens the RUN card)");
     }
     if (engine::Caps().actionPrompts) {
-        status = QueueHook(re5::addr::kFnActionPromptCheck, reinterpret_cast<void*>(&ActionPromptCheckDetour),
-                           reinterpret_cast<void**>(&g_origActionPromptCheck));
+        // RE3Controls checks this function's first bytes before it hooks it (its A in place of X on the prompts): with it
+        // loaded, the hook comes after (late_hooks.h).
+        status = latehooks::Queue(re5::addr::kFnActionPromptCheck, reinterpret_cast<void*>(&ActionPromptCheckDetour),
+                                  reinterpret_cast<void**>(&g_origActionPromptCheck), "action prompts' check");
         if (status == MH_OK) {
             status = QueueHook(re5::addr::kFnActionPromptDraw, reinterpret_cast<void*>(&ActionPromptDrawDetour),
                                reinterpret_cast<void**>(&g_origActionPromptDraw));

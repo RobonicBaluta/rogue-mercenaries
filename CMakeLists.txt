@@ -306,6 +306,7 @@ if(RM_BUILD_TESTS)
         tests/test_plugin_mods.cpp
         tests/test_boss_armor.cpp
         tests/test_coop_pads.cpp
+        tests/test_xinput_route.cpp
         tests/test_preload_players.cpp
         tests/test_build_stacks.cpp
         tests/test_real_blasts.cpp

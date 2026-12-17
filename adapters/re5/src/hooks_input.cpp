@@ -8,15 +8,21 @@
 #include <atomic>
 #include <cstdint>
 #include <cstring>
+#include <filesystem>
 #include <mutex>
 #include <string>
 #include <vector>
 
 #include "combo_hold.h"
+#include "engine.h"
 #include "hooks.h"
 #include "log.h"
+#include "memory.h"
 #include "menu_mouse.h"
 #include "overlay.h"
+#include "re5_layout.h"
+#include "rm/common.h"
+#include "xinput_route.h"
 
 namespace rmre5 {
 
@@ -65,6 +71,11 @@ std::vector<unsigned short> g_ownedPads[4];
 std::vector<combo::Hold> g_padHolds[4];  // per combo: how its buttons are being held (combo_hold.h)
 XInputGetStateFn g_origXInputGetState = nullptr;
 XInputGetCapabilitiesFn g_origXInputGetCapabilities = nullptr;
+// Another mod's XInput in front of the hooked one (xinput_route.h, RE3Controls): the functions the game's import slot held
+// as ours went in front, and how deep in them this thread's call is (the outermost of ours does the mod's part, once).
+std::uintptr_t g_hookedXInputGetState = 0;  // the export the hook is on
+xroute::Chain<XInputGetStateFn> g_padChain;
+thread_local xroute::Depth t_padDepth;
 
 // Virtual pads (SetVirtualPad, developer mode) and the polls per user.
 std::mutex g_virtualMutex;
@@ -371,8 +382,8 @@ HRESULT STDMETHODCALLTYPE GetDeviceDataDetour(void* self, DWORD objectSize, LPDI
     return hr;
 }
 
-DWORD WINAPI XInputGetStateDetour(DWORD user, void* state) {
-    DWORD result = g_origXInputGetState(user, state);
+// The mod's part of a pad's poll: what it reads of the pad, and what the game gets of it.
+DWORD PadPolled(DWORD user, void* state, DWORD result) {
     if (user < 4) {
         g_polls[user].fetch_add(1);
         if (!g_pollLogged[user].exchange(true)) {
@@ -444,6 +455,82 @@ DWORD WINAPI XInputGetStateDetour(DWORD user, void* state) {
         if (HoldingMoves()) std::memset(static_cast<char*>(state) + sizeof(DWORD) + 4, 0, 4);
     }
     return result;
+}
+
+// The exported XInputGetState. Reached from inside the slot's function below (another mod's that asks this DLL), the mod's
+// part is the outer call's: read here too, the buttons the mod holds back would come out of the outer one as let go.
+DWORD WINAPI XInputGetStateDetour(DWORD user, void* state) {
+    return xroute::ThroughExport(t_padDepth, g_origXInputGetState, [&](DWORD result) { return PadPolled(user, state, result); }, user, state);
+}
+
+// The game's import slot for XInputGetState, once another mod pointed it past that export (FollowPadCalls; only with the
+// export hooked, so g_origXInputGetState is there).
+DWORD WINAPI XInputGetStateFromSlot(DWORD user, void* state) {
+    const auto inSlot = reinterpret_cast<XInputGetStateFn>(ReadOr<std::uintptr_t>(re5::addr::kImportXInputGetState, 0));
+    return xroute::ThroughSlot(t_padDepth, g_padChain, inSlot, &XInputGetStateFromSlot, g_origXInputGetState,
+                               [&](DWORD result) { return PadPolled(user, state, result); }, user, state);
+}
+
+// The file a function lies in, for the log.
+std::string FileOf(std::uintptr_t address) {
+    HMODULE module = nullptr;
+    wchar_t path[MAX_PATH] = {};
+    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                            reinterpret_cast<LPCWSTR>(address), &module) ||
+        GetModuleFileNameW(module, path, MAX_PATH) == 0)
+        return "no file";
+    return rm::PathText(std::filesystem::path(path));
+}
+
+// `ours` into the game's import slot while it still holds `theirs`. The slot is data; its page stays writable once made so:
+// RE3Controls opens, writes and closes it from its own thread, and closing it here could fault a write of theirs.
+bool PutInSlot(std::uintptr_t slot, std::uintptr_t theirs, std::uintptr_t ours) {
+    MEMORY_BASIC_INFORMATION page{};
+    if (VirtualQuery(reinterpret_cast<void*>(slot), &page, sizeof(page)) == 0 || page.State != MEM_COMMIT) return false;
+    constexpr DWORD kWritable = PAGE_READWRITE | PAGE_WRITECOPY | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY;
+    DWORD old = 0;
+    if ((page.Protect & kWritable) == 0 && !VirtualProtect(reinterpret_cast<void*>(slot), sizeof(void*), PAGE_READWRITE, &old)) return false;
+    __try {
+        return InterlockedCompareExchangePointer(reinterpret_cast<void* volatile*>(slot), reinterpret_cast<void*>(ours),
+                                                 reinterpret_cast<void*>(theirs)) == reinterpret_cast<void*>(theirs);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+// Game thread, four times a second: where the game's controller calls go. Past the hooked export (xinput_route.h), the mod
+// goes in front of whatever is there, and calls it.
+void FollowPadCalls(ULONGLONG now) {
+    static ULONGLONG looked = 0;
+    if (now - looked < 250) return;
+    looked = now;
+    if (!engine::Caps().padImport) return;
+    static xroute::Watch watch;
+    const auto ours = reinterpret_cast<std::uintptr_t>(&XInputGetStateFromSlot);
+    const auto slot = ReadOr<std::uintptr_t>(re5::addr::kImportXInputGetState, 0);
+    switch (watch.Look(slot, g_hookedXInputGetState, ours, now)) {
+        case xroute::Act::None: break;
+        case xroute::Act::Take:
+        {
+            const bool added = g_padChain.Add(reinterpret_cast<XInputGetStateFn>(slot));
+            const bool put = added && PutInSlot(re5::addr::kImportXInputGetState, slot, ours);
+            const DWORD error = GetLastError();
+            watch.Taken();  // a failed try counts too: the watch gives up, and says so, after a few
+            if (put) {
+                RM_LOGI("xinput: the game's controller calls went to 0x%08X in %s, past the mod's hook: the mod now listens in front of it",
+                        static_cast<unsigned>(slot), FileOf(slot).c_str());
+            } else if (watch.Takes() == 1) {
+                RM_LOGW("xinput: the game's controller calls go to 0x%08X in %s, past the mod's hook, and the mod could not go in front of "
+                        "it (%s, error %lu); it tries again",
+                        static_cast<unsigned>(slot), FileOf(slot).c_str(), added ? "the slot not written" : "too many in front", error);
+            }
+            break;
+        }
+        case xroute::Act::GiveUp:
+            RM_LOGW("xinput: the game's controller calls still go to 0x%08X in %s after %d tries: the mod sees no controller",
+                    static_cast<unsigned>(slot), FileOf(slot).c_str(), watch.Takes());
+            break;
+    }
 }
 
 DWORD WINAPI XInputGetCapabilitiesDetour(DWORD user, DWORD flags, void* caps) {
@@ -598,6 +685,7 @@ void TickGame(const char* source) {
         return;  // at most ~120 Hz
     }
     last = now;
+    FollowPadCalls(now);
     ++g_status.ticks;
     if (g_sink) {
         g_sink->GameTick();
@@ -662,6 +750,7 @@ bool InstallInputHooks(void* realDirectInput8Create) {
         if (void* target = reinterpret_cast<void*>(GetProcAddress(xinput, "XInputGetState"))) {
             g_status.xinput = HookOne(target, reinterpret_cast<void*>(&XInputGetStateDetour),
                                       reinterpret_cast<void**>(&g_origXInputGetState), "XInputGetState");
+            if (g_status.xinput) g_hookedXInputGetState = reinterpret_cast<std::uintptr_t>(target);
         }
         if (void* target = reinterpret_cast<void*>(GetProcAddress(xinput, "XInputGetCapabilities"))) {
             HookOne(target, reinterpret_cast<void*>(&XInputGetCapabilitiesDetour),

@@ -94,6 +94,7 @@ struct Verified {
     bool pauseScreen = false;   // pause screen move (host of the in-match screens)
     bool pauseRunRow = false;   // its main page's rows, labels and mouse map (the RUN card's ROGUE: RUN row)
     bool actionPrompts = false;
+    bool padImport = false;     // the import slot the game polls its controllers through (xinput_route.h)
     bool timeBonus = false;     // time-bonus pickups and the countdown add (chests)
     bool fatalHandler = false;  // the engine's fatal error handler (its message is logged)
     bool bufferLocks = false;   // the renderer's dynamic buffer locks (a device lost there is survived)

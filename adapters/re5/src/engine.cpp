@@ -199,6 +199,7 @@ bool VerifySignatures(unsigned timeoutMs) {
                          SignatureOk("pause_row_switch") && SignatureOk("pause_row_label") && SignatureOk("pause_label_table");
     g_caps.actionPrompts = SignatureOk("action_prompt_draw") && SignatureOk("action_prompt_draw_calls") &&
                            SignatureOk("action_prompt_check") && SignatureOk("action_prompt_check_call");
+    g_caps.padImport = SignatureOk("xinput_get_state_jump");
     g_caps.slotClear = g_caps.inventory && SignatureOk("inventory_slot_clear");
     g_caps.gameShop = SignatureOk("shop_create") && SignatureOk("unit_register");
     g_caps.enemySpawn = g_caps.enemies && SignatureOk("enemy_create") && SignatureOk("enemy_set_spawn") &&

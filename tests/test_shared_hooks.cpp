@@ -31,6 +31,31 @@ TEST_CASE("Enhanced Movement's log says when its checks are over", "[compat]") {
     CHECK(EnhancedMovementChecked("Runtime ready after checks = 0x00000005\nERROR: hook install failed; rollback attempted.\n"));
 }
 
+TEST_CASE("RE3Controls' log says when its checks are over", "[compat]") {
+    // Its start (v1.9's lines, from its source): nothing hooked yet, its first hooks, then the action prompts' check last.
+    CHECK_FALSE(Re3ControlsChecked(""));
+    CHECK_FALSE(Re3ControlsChecked("[12:54:01.100] RE3Controls v1.9 loading (pid 4242)\n[12:54:01.600] game code decrypted (+500 ms)\n"
+                                   "[12:54:08.000] hooking the game now (+6900 ms, 41 pad polls so far)\n"
+                                   "[12:54:08.010] hook PlayerPad::Update at 00c6e150\n"));
+    CHECK(Re3ControlsChecked("[12:54:08.011] hook ActionSlot::Check at 00766f00\n"));
+    CHECK(Re3ControlsChecked("[12:54:08.011] hook ActionSlot::Check: signature mismatch at 00766f00 - unsupported game version?\n"));
+    CHECK(Re3ControlsChecked("[12:56:01.100] game code NOT detected (unknown exe build?) - the mod stays off\n"));
+}
+
+TEST_CASE("RE3Controls keeps only the action prompts' check, and is known by its log", "[compat]") {
+    const Checker* re3 = nullptr;
+    for (const Checker& c : kCheckers) {
+        if (std::string(c.name) == "RE3Controls") re3 = &c;
+        // A file name other mods and Windows have too (xinput1_3.dll) must not count as the mod by itself.
+        CHECK(c.byLog == (std::wstring(c.module) == L"xinput1_3.dll"));
+    }
+    REQUIRE(re3 != nullptr);
+    CHECK(std::wstring(re3->log) == L"RE3Controls.log");
+    CHECK(Checks(*re3, 0x00766F00));
+    CHECK_FALSE(Checks(*re3, 0x00835C20));
+    CHECK_FALSE(Checks(*re3, 0x00A308C0));
+}
+
 TEST_CASE("each checking mod keeps only the hooks it checks", "[compat]") {
     const Checker& photo = kCheckers[0];
     const Checker& em = kCheckers[1];
