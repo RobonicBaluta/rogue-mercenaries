@@ -32,7 +32,7 @@
 // loaded, and put back after the run, so the campaign's chapter 1-1 stays as it is.
 //
 // s109 (the Savanna, the story's jeep battle, "S109 3-4 [jeep sen]"; El Gigante's arena since 2026-12-16) does the same to the
-// inventory's opening (0x00C6C446, beside s100's and s111's) and to the cockpit's weapon rings (0x009F1038): the user,
+// inventory's opening (its jump at 0x00C6C449, beside s100's and s111's) and to the cockpit's weapon rings (0x009F1040): the user,
 // 2026-12-17, "can't access inventory in the arena he's the boss". Switched with s100's, the same way.
 namespace rmre5::stagefix {
 
