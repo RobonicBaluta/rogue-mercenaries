@@ -7,6 +7,7 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstring>
 #include <map>
 #include <mutex>
@@ -43,6 +44,11 @@ constexpr std::uintptr_t kRvaParasiteHit = 0x5390;     // its answer to a melee 
 constexpr std::uintptr_t kRvaParasiteTable = 0x120620; // the vtable it gives the parasites; +0x20C is the one above, once bound
 constexpr std::uintptr_t kRvaActiveMount = 0x121A1C;   // the climb under way (its record; the Giant is its first word)
 constexpr std::uintptr_t kRvaGiantVtable = 0x127B80;   // its Giant's vtable
+// Its "a place this far from the map's middle is nonsense" (float, squared: 1e10 = 1 km), read by 40 of its tests of a place
+// or a direction: the Giant's player and walk-mesh pieces (no target and no route: his Wait every 350 ms), his climb's zone,
+// the mount, the Cut, hits, the Sisters' and the Zealots' moves. The Savanna's fight is 2.4 km out (2026-12-17).
+constexpr std::uintptr_t kRvaFarLimit = 0x40F54;
+constexpr float kFarLimitWide = 1e12f;  // 10 km: every stage of the game, and still far short of a wild value
 constexpr std::size_t kParasiteHitSlot = 0x20C;
 constexpr std::size_t kMayHurtSlot = 0x204;  // the mod leaves the game's own there (kFnEm45MayHurt)
 // The Giant: his parasites (uEm45's five parts, 0 to 3 on his front and 4 on his back), what shooting him lowers until he
@@ -203,19 +209,29 @@ struct Giant {
     double lastTick = 0.0;       // GiantTick's last: a pause (no ticks) begins the wait's measure again
     bool stallTold = false;      // the log has why he stands (TellStall), once a fight
     bool flameTold = false;      // the log has the flame on a parasite, once a fight
+    double openSince = -1.0;     // his back open (kActOpen) since; -1: not now
+    bool openClimbed = false;    // ... and a climb began meanwhile
 };
 Giant g_giant;
+// The mod's climb check asked and answered yes while his back is open (ClimbCheckDetour; told as it closes, GiantTick).
+std::atomic<unsigned> g_climbAsked{0}, g_climbAllowed{0};
 
 int GiantAction(std::uintptr_t unit) { return ReadOr<std::int32_t>(unit + re5::off::kCharActionRequest, -1); }
 bool DownAction(int a) { return a == kActKneel || a == kActParasites || a == kActParasitesGone || a == kActOpen; }
 
 // One climb each time he is down: the next is refused as the mod itself refuses one, no prompt.
 int __cdecl ClimbCheckDetour(std::uintptr_t player, unsigned seat, std::uintptr_t giant) {
-    if (giant != 0 && giant == g_giantUnit.load(std::memory_order_relaxed)) {
+    const bool his = giant != 0 && giant == g_giantUnit.load(std::memory_order_relaxed);
+    if (his) {
         std::lock_guard lock(g_giantLock);
         if (g_giant.cut && !g_giant.climbs.climbing) return 0;
     }
-    return g_origClimbCheck(player, seat, giant);
+    const int yes = g_origClimbCheck(player, seat, giant);
+    if (his && GiantAction(giant) == kActOpen) {
+        g_climbAsked.fetch_add(1, std::memory_order_relaxed);
+        if (yes != 0) g_climbAllowed.fetch_add(1, std::memory_order_relaxed);
+    }
+    return yes;
 }
 
 // A blow at his open back: the mod kills the parasite at once (a melee blow, a rocket), and him with it. Here it is a hit
@@ -447,6 +463,32 @@ void TellStall(std::uintptr_t unit, double seconds) {
 
 }  // namespace
 
+namespace {
+
+bool KnownVersion() {
+    const std::uintptr_t base = Base();
+    if (base == 0) return false;
+    const auto nt = base + ReadOr<std::uint32_t>(base + 0x3C, 0);
+    return ReadOr<std::uint32_t>(nt + 8, 0) == kKnownStamp && ImageSize(base) == kKnownImage;
+}
+
+// Its enemies act anywhere on a map, not only within 1 km of its middle (kRvaFarLimit). Once, for the version known.
+void WidenReach() {
+    static bool done = false;
+    if (done || !KnownVersion()) return;
+    done = true;
+    unsigned char wide[4];
+    std::memcpy(wide, &kFarLimitWide, sizeof(wide));
+    if (engine::WriteCode(Base() + kRvaFarLimit, "F9 02 15 50", wide, sizeof(wide))) {
+        RM_LOGI("bingo: its enemies act up to 10 km from a map's middle (it allowed 1 km; the Savanna's fight is 2.4 km out)");
+    } else {
+        RM_LOGW("bingo: its reach from a map's middle is not the known 1 km (%08X): far from it, El Gigante stands and cannot be climbed",
+                ReadOr<std::uint32_t>(Base() + kRvaFarLimit, 0));
+    }
+}
+
+}  // namespace
+
 bool Supported() {
     static bool said = false;
     const bool ok = plugin::Now().module != nullptr && plugin::SetSpawnProfile() != nullptr && plugin::ActorProfile() != nullptr && LookupTarget() != 0;
@@ -454,16 +496,14 @@ bool Supported() {
         said = true;
         RM_LOGI("bingo: the mod's class lookup is in place at %08X (image %08X, size %X, %s)", static_cast<unsigned>(LookupTarget()),
                 static_cast<unsigned>(Base()), ImageSize(Base()), GiantSupported() ? "the version this mod knows" : "another version: no El Gigante");
+        WidenReach();
     }
     return ok;
 }
 
 bool GiantSupported() {
-    const std::uintptr_t base = Base();
-    if (base == 0) return false;
-    const auto nt = base + ReadOr<std::uint32_t>(base + 0x3C, 0);
     // Without the game's own answer to a hit he could not be brought down as his rules want it (SwapMayHurt).
-    return ReadOr<std::uint32_t>(nt + 8, 0) == kKnownStamp && ImageSize(base) == kKnownImage && engine::Caps().em45MayHurt;
+    return KnownVersion() && engine::Caps().em45MayHurt;
 }
 
 bool Possible(std::string_view part) {
@@ -740,6 +780,24 @@ GiantNow GiantTick(std::uintptr_t unit) {
         RM_LOGI("bingo: El Gigante is down (action %02X)", action);
     }
     if (g_giant.down) TendParasites(unit);
+    // His back open: how the climb was answered meanwhile, each time it closes (a climb is offered only now, near his back).
+    if (action == kActOpen) {
+        if (g_giant.openSince < 0.0) {
+            g_giant.openSince = Seconds();
+            g_giant.openClimbed = false;
+            g_climbAsked.store(0, std::memory_order_relaxed);
+            g_climbAllowed.store(0, std::memory_order_relaxed);
+        }
+        if (g_giant.climbs.climbing) g_giant.openClimbed = true;
+    } else if (g_giant.openSince >= 0.0) {
+        float at[3];
+        for (int k = 0; k < 3; ++k) at[k] = ReadOr<float>(unit + re5::off::kUnitPosition + 4u * static_cast<unsigned>(k), 0.0f);
+        RM_LOGI("bingo: his back was open %.1f s (then action %02X): the climb asked %u times, allowed %u, %s; he stands %.0f m from the map's middle",
+                Seconds() - g_giant.openSince, action, g_climbAsked.load(), g_climbAllowed.load(),
+                g_giant.openClimbed || g_giant.climbs.climbing ? "a climb began" : "no climb",
+                std::sqrt(static_cast<double>(at[0]) * at[0] + static_cast<double>(at[1]) * at[1] + static_cast<double>(at[2]) * at[2]) / 100.0);
+        g_giant.openSince = -1.0;
+    }
     // Up, no climb, and in his Wait (or none yet) too long: why, once a fight. A gap in the ticks (a pause, the shop) is no wait.
     const bool ticking = Seconds() - g_giant.lastTick < 0.5;
     g_giant.lastTick = Seconds();
