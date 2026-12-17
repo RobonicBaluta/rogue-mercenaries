@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-17T16:04:34+01:00",
+ "updated": "2026-12-17T19:18:05+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -15354,9 +15354,178 @@
     "e9078b0"
    ],
    "version": "0.3.9d"
+  },
+  {
+   "id": "a-mod-launcher",
+   "title": "A mod launcher",
+   "ask": "A launcher exe that I can pass to someone and he can just get the latest version, somewhere to take it from and generally speaking a way easier way for us to make patches and to have testers change version and package types on the fly",
+   "source": "You, 2026-12-17",
+   "area": "fixes",
+   "priority": "next",
+   "rank": 78,
+   "stage": "testing",
+   "created": "2026-12-17T16:49:25+01:00",
+   "updated": "2026-12-17T19:18:05+01:00",
+   "history": [
+    {
+     "at": "2026-12-17T16:49:25+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-17T16:49:25+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Claude: make a workshop"
+    },
+    {
+     "at": "2026-12-17T17:01:29+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "13 questions with mock-ups and a clickable launcher: who gets it (players too?), where versions live (our Oracle server, GitHub or Supabase), Nexus and public updates, launcher or in-game updates, how far back testers can go, only-changed-files patches (18 MB vs 121 MB), a desk Send button, small fixes as letters or sub-patches, the window's look, PLAY, its name, tester codes, signing; plus 5 switches (public/tester, unlocked, plugin, fan maps, mods), 7 quick picks and an ideas box"
+    },
+    {
+     "at": "2026-12-17T17:11:22+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "All 25 answered (2026-12-17): Rogue Launcher for everyone, versions on the bot's Oracle server, only changed files, a desk Send button, the news look made slick, Discord sign-in for testers, every switch now"
+    },
+    {
+     "at": "2026-12-17T18:49:26+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Built and tested; the last piece (signing what the launcher installs) is done and live; a second read of it, then landing"
+    },
+    {
+     "at": "2026-12-17T19:18:05+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Rogue Launcher is built, landed (4e88d6a0) and its server is live on the Oracle VM with every version, pack and the launcher signed. Two steps only you can do come first: Oracle Cloud > SFL Bot's subnet > Security List: ingress TCP 80 and 443 from 0.0.0.0/0, and Discord Developer Portal > Wesker's Subordinate > OAuth2 > Redirects: https://152-70-9-24.sslip.io/login/done (until then the launcher says Offline). The exe is dist\\RogueLauncher.exe on desktop-ejb6m8p; both PCs have test DLL 2C253CAC (the game's card). Also back up G:/Projects/re5modbot/rm_launcher_sign_key.pem, and put RogueLauncher",
+     "commit": "4e88d6a0"
+    }
+   ],
+   "progress": "Rogue Launcher is built, landed (4e88d6a0) and its server is live on the Oracle VM with every version, pack and the launcher signed. Two steps only you can do come first: Oracle Cloud > SFL Bot's subnet > Security List: ingress TCP 80 and 443 from 0.0.0.0/0, and Discord Developer Portal > Wesker's Subordinate > OAuth2 > Redirects: https://152-70-9-24.sslip.io/login/done (until then the launcher says Offline). The exe is dist\\RogueLauncher.exe on desktop-ejb6m8p; both PCs have test DLL 2C253CAC (the game's card). Also back up G:/Projects/re5modbot/rm_launcher_sign_key.pem, and put RogueLauncher",
+   "workshop": {
+    "url": "https://claude.ai/artifact/Bc6nVpbQTd43s1yzanDZXk",
+    "title": "A mod launcher"
+   },
+   "waiting": "",
+   "decisions": [
+    "Who: everyone gets the launcher; players get public versions, Beta Testers get the tester builds too (who: all)",
+    "Where: versions live on our own server, the Oracle VM that runs the Discord bot (where: vm)",
+    "Nexus: the launcher updates everyone; Nexus keeps every public version as today, and the launcher is an extra file on the mod's Nexus page (nexus: both)",
+    "Updates: the launcher installs; the game's main menu shows a card once when a newer version is out (update: card)",
+    "Going back: the last five tester builds and the last five public versions (versions: five)",
+    "Downloads: only the files that changed, by fingerprint; a new install gets everything (patch: diff)",
+    "Sending: Send to testers / Send to everyone buttons on the desk's Package view; the bot posts in #beta-builds (publish: button)",
+    "Small fixes: every update is a version, a fix is the next letter (hotfix: letter)",
+    "Look: the launcher with news, a wider window; your note: 'wider window, maybe buttons instead of so many lines, make it looks slick' (look: news)",
+    "PLAY: starts RE5 through Steam; a crash on close offers to send its logs (play: play)",
+    "Name: Rogue Launcher, RogueLauncher.exe (name: rogue)",
+    "Tester access: sign in with Discord, the Beta Tester role opens tester builds (testers: discord; not my pick, the bot's code)",
+    "Antivirus: unsigned, source in the repo, fingerprint on Nexus (sign: open)",
+    "Switches, all yes: public/tester builds, unlocked/own progress, dinput8.dll/plugin, fan-made maps on/off, optional mods (s-maps and s-mods were my 'later')",
+    "Quick picks: send logs, put back the last install, copy progress before each install, check files, Steam Deck, the desk sees who runs what: do now; Spanish and Romanian: leave it"
+   ],
+   "checks": [
+    {
+     "text": "Start: RogueLauncher.exe opens a wide dark window (PLAY, VERSIONS, MODS, TOOLS), the game's folder found in the footer and 'online' at the right; on a PC with the test DLL, INSTALLED says what it can and the big button offers TAKE OVER",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Sign in: SIGN IN WITH DISCORD, Authorize in the browser, back in the launcher the chip reads your name · BETA TESTER and VERSIONS gets PUBLIC / TESTER BUILDS",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Versions: VERSIONS > 0.3.9b says GO BACK TO 0.3.9b with a few MB; press it, the bar runs, then PLAY starts the game on 0.3.9b; TESTER BUILDS > 0.3.9d brings it back",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Switches: EVERYTHING UNLOCKED then APPLY downloads only small files and the game starts unlocked with your own progress untouched; MY OWN puts it back; the plugin layout swaps dinput8.dll for plugins\\RogueMercenaries.dll; FAN-MADE MAPS on brings the maps' pictures",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Tools: CHECK FILES on a good install says every file is right; delete RogueMercenaries\\README.txt and CHECK FILES puts it back; PUT BACK undoes the last install; SEND LOGS gives a code",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Mods: INSTALL on a weapon pack puts its files in RogueMercenaries\\mods\\Weapons\\<pack> and its guns turn up in runs; REMOVE takes them out",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Desk: Package view > Rogue Launcher lists Everyone 0.3.9b, 0.3.9a, 0.3.9 and Testers 0.3.9d, 0.3.9c, six packs, and under Launchers seen each launcher that signed in",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "The game's card: the next tester build sent with Send to the testers makes a game on 0.3.9d show A NEW VERSION IS OUT above the Rogue menu once; the log says 'update check: newer: <version>'",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "4e88d6a0"
+   ],
+   "links": [
+    "#guides/launcher"
+   ]
+  },
+  {
+   "id": "nightamare-jill",
+   "title": "Nightamare jill",
+   "ask": "The clone is not aggressive enough and she flinches also while not attacking, also has nos synergy with the main Jill",
+   "source": "You, 2026-12-17",
+   "area": "fixes",
+   "priority": "next",
+   "rank": 79,
+   "stage": "asked",
+   "created": "2026-12-17T18:08:14+01:00",
+   "updated": "2026-12-17T18:08:14+01:00",
+   "history": [
+    {
+     "at": "2026-12-17T18:08:14+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    }
+   ]
+  },
+  {
+   "id": "hourglass-pointer",
+   "title": "Hourglass pointer",
+   "ask": "Some users say it is very distracting and annoying, maybe make it appear while you are not in combat? give me some options",
+   "source": "You, 2026-12-17",
+   "area": "fixes",
+   "priority": "next",
+   "rank": 80,
+   "stage": "asked",
+   "created": "2026-12-17T18:08:52+01:00",
+   "updated": "2026-12-17T18:08:52+01:00",
+   "history": [
+    {
+     "at": "2026-12-17T18:08:52+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    }
+   ]
   }
  ],
  "workshops": [
+  {
+   "url": "https://claude.ai/artifact/Bc6nVpbQTd43s1yzanDZXk",
+   "title": "A mod launcher",
+   "date": "2026-12-17",
+   "state": "answered",
+   "about": "13 questions with mock-ups and a clickable launcher: who gets it (players too?), where versions live (our Oracle server, GitHub or Supabase), Nexus and public updates, launcher or in-game updates, how far back testers can go, only-changed-files patches (18 MB vs 121 MB), a desk Send button, small fixes as letters or sub-patches, the window's look, PLAY, its name, tester codes, signing; plus 5 switches (public/tester, unlocked, plugin, fan maps, mods), 7 quick picks and an ideas box"
+  },
   {
    "url": "https://claude.ai/artifact/71TMiAFKCJnzc1Qq5P4mer",
    "title": "Cheaters",
