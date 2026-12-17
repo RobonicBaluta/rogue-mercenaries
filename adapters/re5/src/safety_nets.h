@@ -200,6 +200,18 @@ inline constexpr double kArenaMatchGoneSeconds = 1.0;
 /// Before the first arena and between arenas (S3): a little longer (only a quit ends it there, never the mod).
 inline constexpr double kBetweenMatchGoneSeconds = 3.0;
 
+/// The director places enemies only in a match that is still on and that the mod has not asked to leave
+/// (`leaveRequestedGeneration`: the match the application's leave request went to; SAVE AND LEAVE, a stuck stage change, a run's
+/// end the game did not take). The run stays in its arena for a moment after the match is gone (the suspend above comes
+/// kArenaMatchGoneSeconds later); an enemy made while the stage is torn down died in its first move (Discord "inflate error
+/// style run" 1583125406830305380, 0.3.9b: 0xC0000005 at 0x00729990 reading 0x2C, a uEm10 and a uEm14 placed 60 ms after
+/// the match ended, twice). A leave the game has not taken in kLeaveTakesSeconds (`sinceLeaveRequest`) was ignored: the arena
+/// goes on as before the request (SAVE AND LEAVE's match was gone in 0.6 s there).
+inline constexpr double kLeaveTakesSeconds = 5.0;
+constexpr bool DirectorPlaces(bool inMatch, int matchGeneration, int leaveRequestedGeneration, double sinceLeaveRequest) {
+    return inMatch && (matchGeneration != leaveRequestedGeneration || sinceLeaveRequest > kLeaveTakesSeconds);
+}
+
 /// The reasons a suspended run carries (RunSuspended "reason"). The mod's own leave says what asked for it.
 inline constexpr std::string_view kMatchLeft = "match_left";
 inline constexpr std::string_view kMatchRestarted = "match_restarted";

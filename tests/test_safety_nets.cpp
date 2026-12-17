@@ -307,6 +307,18 @@ TEST_CASE("A leave the mod asked for carries its own reason, not a pause quit's"
     CHECK(quit.reason == kMatchLeft);
 }
 
+TEST_CASE("No enemy is placed once the match has ended or the mod asked it to leave (Discord 1583125406830305380)", "[safety-nets]") {
+    CHECK(DirectorPlaces(true, 7, -1, 0.0));       // an arena under way
+    CHECK(DirectorPlaces(true, 7, 6, 0.1));        // a leave asked of an earlier match is not this one's
+    CHECK_FALSE(DirectorPlaces(true, 7, 7, 0.06)); // SAVE AND LEAVE asked, the match not gone yet
+    CHECK_FALSE(DirectorPlaces(true, 7, 7, kLeaveTakesSeconds));
+    CHECK_FALSE(DirectorPlaces(false, 7, 7, 0.6));
+    CHECK_FALSE(DirectorPlaces(false, 7, -1, 0.0));  // the pause menu's QUIT: the match gone, the run still in its arena
+    // A leave the game ignored: the arena goes on as before the request.
+    CHECK(DirectorPlaces(true, 7, 7, kLeaveTakesSeconds + 0.1));
+    CHECK_FALSE(DirectorPlaces(false, 7, 7, kLeaveTakesSeconds + 0.1));
+}
+
 TEST_CASE("A match the mod ends itself after a clear is no quit", "[safety-nets]") {
     ArenaMatchWatch w;
     w.Watch(4);

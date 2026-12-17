@@ -15491,6 +15491,11 @@ void WatchStageChange(double now) {
     }
 }
 
+// The match the application's leave request went to, and when (DriveDirector places no enemy in it from then on:
+// safetynets::DirectorPlaces).
+int g_leaveRequestedGeneration = -1;
+double g_leaveRequestedAt = 0.0;
+
 // The application's request to leave the match as the pause menu's QUIT does (0x10000). False without it, or on a fault.
 bool RequestLeaveMatch() {
     const auto app = ReadOr<std::uintptr_t>(re5::addr::kGameRoot, 0);
@@ -15498,10 +15503,12 @@ bool RequestLeaveMatch() {
     using RequestFn = void(__thiscall*)(std::uintptr_t app, unsigned flags);
     __try {
         reinterpret_cast<RequestFn>(re5::addr::kFnAppRequest)(app, 0x10000);
-        return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
     }
+    g_leaveRequestedGeneration = g->matchGeneration;
+    g_leaveRequestedAt = Now();
+    return true;
 }
 
 // F7 (the user's pick in the Smaller Improvements workshop, 2026-12-09, U3: "F7 opens the Rogue menu"): noted on the window's
@@ -18265,6 +18272,17 @@ void DriveDirector(double now) {
         g_stuckRemaining = -1;
     }
     if (!run.DirectorActive() || run.phase() != rm::Phase::ArenaActive || g->devQuiet || mapeditor::HoldWaves()) return;
+    // The match gone or being left with the run still in its arena (WatchArenaMatch suspends it a moment later): no enemy
+    // placed, none of the match's enemies looked at (safetynets::DirectorPlaces).
+    if (!safetynets::DirectorPlaces(g->match.inMatch, g->matchGeneration, g_leaveRequestedGeneration, now - g_leaveRequestedAt)) {
+        static int told = -1;
+        if (told != g->matchGeneration) {
+            told = g->matchGeneration;
+            RM_LOGI("director: no more enemies placed in arena %d: its match %s", run.state().arena_index,
+                    g->match.inMatch ? "is being left" : "has ended");
+        }
+        return;
+    }
     // Where a dog can walk from (ground_reach.h): learnt from the first moment of the arena, the grace too.
     if (run.director() != nullptr && g->match.inMatch) {
         std::vector<std::array<double, 3>> standing;
