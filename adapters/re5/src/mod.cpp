@@ -104,6 +104,7 @@
 #include "hud_names.h"
 #include "combat_hud.h"
 #include "hud_layout.h"
+#include "skill_keys.h"
 #include "online_combat_stats.h"
 #include "gun_looks.h"
 #include "launcher_pictures.h"
@@ -20412,16 +20413,18 @@ bool GamePaused() {
 }
 
 // Why a special cannot start now ("" when it can).
+// The screens' reasons keep the skills' buttons the mod's; the player's own (down, dying, an action) give them to the game
+// (skill_keys.h GameHasButtons).
 std::string SpecialBlocked(std::uintptr_t local) {
-    if (!local) return "no player";
-    if (matchui::IsOpen() || overlay::IsFocused()) return "a mod screen";
-    if (GamePaused()) return "paused";
-    if (ItemScreenOpen()) return "the item screen";
+    if (!local) return std::string(skillkeys::kNoPlayer);
+    if (matchui::IsOpen() || overlay::IsFocused()) return std::string(skillkeys::kModScreen);
+    if (GamePaused()) return std::string(skillkeys::kPaused);
+    if (ItemScreenOpen()) return std::string(skillkeys::kItemScreen);
     const auto hp = engine::ReadHp(local);
-    if (!hp || hp->hp <= 0) return "down";
+    if (!hp || hp->hp <= 0) return std::string(skillkeys::kDown);
     // Bleeding out: the game holds a dying player at 1 HP (its dying camera, uEfCamDying, turns on
     // at exactly 1: 0x00852B00), and the specials worked there (user playtest 2026-11-03).
-    if (hp->hp == 1) return "dying";
+    if (hp->hp == 1) return std::string(skillkeys::kDying);
     const std::string action = engine::CurrentActionName(local);
     if (!action.empty() && !ActionAllowsSpecial(action)) return action;
     return "";
@@ -21320,6 +21323,10 @@ void DrawCompactIntel(const std::vector<InfoCell>& cells, combathud::Strip strip
 }
 
 const char* AffixTitle(const std::string& affix);  // with the elites, below (the boss bar's champion boss)
+// The skill rings' block as drawn last (three or four sit two by two, skill_keys.h), in layout units: the virus meter over
+// them goes up by its second row (hud_modules.inc). Set by DrawSpecialWidget, emptied with each DrawSpecialWidgets (which
+// runs before DrawInfoPanel's modules in the same frame).
+skillkeys::Block g_specialsBlock;
 #include "hud_modules.inc"
 #include "achievements_card.inc"
 #include "test_guide.inc"  // tester builds' strip, the shop's TESTS tab and the proofs (the Online: The Next Level workshop, T5, T6)
@@ -32111,18 +32118,76 @@ void StepBusy(double now, bool arena) {
     if (kept >= 0 && arena && now - keptAt < 1.0) StartSpecial(now, kept, "kept");
 }
 
+// Each seat's skill buttons as they went at the last tick (skill_keys.h): the game's or the mod's, why, and when they came
+// back from the dying state (its grace).
+struct SkillButtons {
+    bool game = false;
+    std::string why;
+    bool sawDying = false;         // the game's since the dying state (or down) began, through what followed (getting up)
+    double backFromDying = -100.0;  // when they came back to the mod after that
+};
+std::array<SkillButtons, 4> g_skillButtons{};
+// Split screen with the keyboard on player 2 (KeyboardSeat): their keys, taken in their own turn from their state and build,
+// joined to player 1's bindings at player 1's next turn (SetOwnedInputs holds player 1's devices and the keyboard).
+std::vector<OwnedInput> g_keyboardSeatKeys;
+double g_keyboardSeatKeysAt = -100.0;
+
 // Game tick: each special's combo starts it during an arena; the move runs its course. While a
-// build with specials fights, their bindings are the mod's (hidden from the game).
+// build with specials fights, their bindings are the mod's (hidden from the game), except while the player's own state rules
+// the skills out: dying, down, held or hit, they are the game's (skill_keys.h; Discord "Jill Battlesuit's Stream Ability").
 void DriveSpecial(double now) {
     rm::RunController& run = SpecialsRun();
     const bool arena = run.HasActiveRun() && run.phase() == rm::Phase::ArenaActive && g->match.inMatch;
     const rm::SkinBuild& build = run.state().character.build;
     std::vector<OwnedInput> owned;
     AddOnlineRunCardInputs(owned);  // the partner's agree card online: its A and B while it shows (2026-12-09)
+    const int seat = std::clamp(run.ActiveSeat(), 0, 3);
+    SkillButtons& buttons = g_skillButtons[static_cast<std::size_t>(seat)];
+    std::vector<OwnedInput> skills;  // this seat's skill bindings, its keys the keyboard's player's alone (below)
     if (arena) {
-        for (int slot = 0; slot < rm::kFormSlots; ++slot) {
-            if (SpecialButtonLive(run, now, slot)) owned.push_back(OwnedFor(slot));
+        const std::string why = SpecialBlocked(engine::LocalPlayer());
+        const bool gameHas = skillkeys::GameHasButtons(why, g_busy.slot >= 0 || !g_move.kind.empty(), kHoldClass, kHitBlipClass);
+        // The line for each change; the dying state's (and down's) every time, the others (a hit, a grab) the first 60.
+        const bool dyingNow = gameHas && skillkeys::DyingReason(why), dyingBefore = buttons.game && skillkeys::DyingReason(buttons.why);
+        if (gameHas != buttons.game || dyingNow != dyingBefore) {
+            static int told = 0;
+            if (dyingNow || dyingBefore || told++ < 60) {
+                if (gameHas) RM_LOGI("special: player %d's skill buttons go to the game while %s", seat + 1, why.c_str());
+                else RM_LOGI("special: player %d's skill buttons are the mod's again", seat + 1);
+            }
         }
+        if (dyingNow) buttons.sawDying = true;
+        if (!gameHas && buttons.sawDying) {
+            buttons.backFromDying = now;
+            buttons.sawDying = false;
+        }
+        buttons.game = gameHas;
+        buttons.why = gameHas ? why : std::string();
+        for (int slot = 0; slot < rm::kFormSlots && !gameHas; ++slot) {
+            if (SpecialButtonLive(run, now, slot)) skills.push_back(OwnedFor(slot));
+        }
+    } else {
+        buttons = {};
+    }
+    // The keyboard is KeyboardSeat()'s (SpecialComboDown reads it for that seat alone): its keys follow that player's state
+    // and build. Player 2's are kept in their turn and set with player 1's bindings at player 1's (a tick later at most).
+    const int keyboardSeat = KeyboardSeat();
+    if (seat == keyboardSeat && seat != 0) {
+        g_keyboardSeatKeys.clear();
+        for (const OwnedInput& o : skills) {
+            if (o.key < 0) continue;
+            OwnedInput key;
+            key.key = o.key;
+            g_keyboardSeatKeys.push_back(key);
+        }
+        g_keyboardSeatKeysAt = now;
+    }
+    for (OwnedInput& o : skills) {
+        if (seat != keyboardSeat) o.key = -1;
+        owned.push_back(o);
+    }
+    if (seat == 0 && keyboardSeat != 0 && now - g_keyboardSeatKeysAt < 0.5) {
+        owned.insert(owned.end(), g_keyboardSeatKeys.begin(), g_keyboardSeatKeys.end());
     }
     // The map editor's L3 + R3 is not owned: held, it opens the editor (map_editor.cpp), and the game keeps its taunt.
     AddTestGuideInputs(owned);  // tester builds: the guide strip's LB+Y and LB+X while it names a step (test_guide.inc)
@@ -32170,8 +32235,13 @@ void DriveSpecial(double now) {
         const char* source = "?";
         const bool down = SpecialComboDown(slot, &source);
         if (down && !g_comboHeld[slot]) {
-            // During one of his moves (its hold) a press may be kept for its end (PressSpecial).
-            if (blocked.empty() || (blocked == kHoldClass && g_busy.slot >= 0)) {
+            // During one of his moves (its hold) a press may be kept for its end (PressSpecial). Just up from the dying state, a
+            // press is still the game's button there (skill_keys.h kBackFromDyingGrace).
+            const double sinceDying = now - buttons.backFromDying;
+            if (blocked.empty() && sinceDying < skillkeys::kBackFromDyingGrace) {
+                RM_LOGI("special: slot %d pressed %.2f s after the skill buttons came back from the dying state; not used [%s]", slot,
+                        sinceDying, source);
+            } else if (blocked.empty() || (blocked == kHoldClass && g_busy.slot >= 0)) {
                 PressSpecial(now, slot, source);
             } else {
                 static double loggedAt = -10.0;
@@ -32272,13 +32342,23 @@ void DrawSpecialWidget(int slot, int count) {
     const float ts = arenatags::TextScale(matchui::MenuTextSize());
     const float sc = (laidOut ? lay.scale : kSplitRingScale) * ts, op = laidOut ? lay.opacity : 1.0f;
     const bool labels = !laidOut || lay.labels;
-    ImVec2 c(ox + (62.0f + 70.0f * static_cast<float>(slot)) * ts * base, oy + (622.0f - 22.0f * (ts - 1.0f) + g_drawShiftY) * base);
+    // Three or four rings two by two, as wide as two (skill_keys.h; Discord "Jill Battlesuit's Stream Ability": her four in a row
+    // covered what she picked up). Split screen: 70 apart, the upper row kSplitRowPitch higher (its rings' lines and a lower
+    // ring's pips between them).
+    constexpr float kSplitRowPitch = 98.0f;
+    const skillkeys::Cell cell = skillkeys::CellOf(slot, count);
+    const int lowerRows = skillkeys::Rows(count) - 1 - cell.row;  // rows under this one
+    ImVec2 c(ox + (62.0f + 70.0f * static_cast<float>(cell.column)) * ts * base,
+             oy + (622.0f - 22.0f * (ts - 1.0f) - kSplitRowPitch * ts * static_cast<float>(lowerRows) + g_drawShiftY) * base);
     if (laidOut) {
-        const float rowWidth = 100.0f * static_cast<float>(count) + 4.0f * static_cast<float>(count - 1);
         // A character skill's line under its ring (R8) takes a row more.
         const float skillLine = run.SkillSlot() >= 0 ? 16.0f : 0.0f;
-        const hudlayout::Point at = hudlayout::Place(lay, rowWidth * sc, ((lay.labels ? 114.0f : 76.0f) + skillLine) * sc);
-        c = ImVec2(ox + (at.x + (50.0f + 104.0f * static_cast<float>(slot)) * sc) * base, oy + (at.y + 38.0f * sc) * base);
+        const float cellHeight = (lay.labels ? 114.0f : 76.0f) + skillLine;
+        const hudlayout::Point at =
+            hudlayout::Place(lay, skillkeys::BlockWidth(count) * sc, skillkeys::BlockHeight(count, cellHeight) * sc);
+        c = ImVec2(ox + (at.x + (50.0f + skillkeys::kRingPitch * static_cast<float>(cell.column)) * sc) * base,
+                   oy + (at.y + (38.0f + (cellHeight + skillkeys::kRowGap) * static_cast<float>(cell.row)) * sc) * base);
+        g_specialsBlock = {skillkeys::BlockWidth(count) * sc, cellHeight * sc, skillkeys::BlockHeight(count, cellHeight) * sc};
     }
     const float k = base * sc;
     const float r = 38.0f * k;
@@ -33379,6 +33459,7 @@ void TickMovesCard(rm::RunController& run, double now, bool arena) {
 }
 
 void DrawSpecialWidgets() {
+    g_specialsBlock = {};
     rm::RunController& run = SpecialsRun();
     if (!run.HasActiveRun() || run.phase() != rm::Phase::ArenaActive || !g->match.inMatch || matchui::IsOpen()) return;
     // Two rings, or three with a transformation of its own; while he is transformed with its own moves, the form's HUD.

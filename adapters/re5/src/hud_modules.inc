@@ -1069,7 +1069,10 @@ void DrawHudModules(const PanelReading& s, double now) {
         const std::string label = uro ? "UROBOROS" : Upper(Plain(v.charm->name)).find("VIRUS") != std::string::npos ? "VIRUS" : Upper(Plain(v.charm->name));
         const std::string value = uro ? std::to_string(static_cast<int>(std::ceil(v.transformed))) + " s"
                                 : ready ? std::string("READY") : std::to_string(v.stacks) + " / " + std::to_string(v.most);
-        DrawHudModule(c, L.virus, 1.0f, 1.0f, [&](const HudPen& p, ImVec2) {
+        // Over the skill rings: up by their second row when three or four sit two by two (skill_keys.h).
+        hudlayout::Virus virus = L.virus;
+        virus.y += skillkeys::LiftOver(L.virus, L.virus.width * L.virus.scale, L.specials, g_specialsBlock);
+        DrawHudModule(c, virus, 1.0f, 1.0f, [&](const HudPen& p, ImVec2) {
             const float w = L.virus.width;
             p.Text(p.value, 14.0f, 0.0f, 0.0f, col, label.c_str());
             const float vw = HudPen::W(p.value, 14.0f, value.c_str());

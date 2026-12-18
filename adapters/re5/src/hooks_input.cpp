@@ -585,17 +585,38 @@ void CollectTargets(Device* device, std::vector<void*>& state, std::vector<void*
 
 }  // namespace
 
+// The skills' bindings now come and go with the player's state (skill_keys.h: back to the game while dying, held or hit), so
+// a change keeps the hold of every binding the old list had too, and a binding taken while its buttons are already down
+// (LB held through a hit reaction, the knife out) leaves them to the game until they are let go (combo::Hold passed): a fresh
+// hold would hold LB back for its window and the knife would drop.
 void SetOwnedInputs(const std::vector<OwnedInput>& inputs) {
     std::lock_guard lock(g_ownedMutex);
-    const bool same = inputs.size() == g_owned.size() &&
-                      std::equal(inputs.begin(), inputs.end(), g_owned.begin(), [](const OwnedInput& a, const OwnedInput& b) {
-                          return a.key == b.key && a.xinput == b.xinput && a.joy == b.joy && a.windowMs == b.windowMs &&
-                                 a.xinputLead == b.xinputLead && a.joyLead == b.joyLead;
-                      });
+    const auto sameBinding = [](const OwnedInput& a, const OwnedInput& b) {
+        return a.key == b.key && a.xinput == b.xinput && a.joy == b.joy && a.windowMs == b.windowMs && a.xinputLead == b.xinputLead &&
+               a.joyLead == b.joyLead;
+    };
+    const bool same = inputs.size() == g_owned.size() && std::equal(inputs.begin(), inputs.end(), g_owned.begin(), sameBinding);
     if (same) return;
+    unsigned joyDown = 0;
+    for (int i = 0; i < 32; ++i) {
+        if (g_rawJoy[i] & 0x80) joyDown |= 1u << i;
+    }
+    const unsigned xDown = g_rawXButtons;
+    std::vector<combo::Hold> xHolds, joyHolds;
+    for (const OwnedInput& o : inputs) {
+        const auto old = std::find_if(g_owned.begin(), g_owned.end(), [&](const OwnedInput& was) { return sameBinding(was, o); });
+        const auto k = static_cast<std::size_t>(old - g_owned.begin());
+        if (old != g_owned.end() && k < g_xHolds.size() && k < g_joyHolds.size()) {
+            xHolds.push_back(g_xHolds[k]);
+            joyHolds.push_back(g_joyHolds[k]);
+            continue;
+        }
+        xHolds.push_back(combo::TakenHold(o.xinput, xDown));
+        joyHolds.push_back(combo::TakenHold(o.joy, joyDown));
+    }
     g_owned = inputs;
-    g_xHolds.assign(inputs.size(), combo::Hold{});
-    g_joyHolds.assign(inputs.size(), combo::Hold{});
+    g_xHolds = std::move(xHolds);
+    g_joyHolds = std::move(joyHolds);
 }
 
 bool RawKeyDown(int scancode) { return scancode >= 0 && scancode < 256 && (g_rawKeys[scancode] & 0x80) != 0; }
@@ -638,8 +659,20 @@ void SetOwnedPadInputs(int user, const std::vector<unsigned short>& combos) {
     if (user < 0 || user > 3) return;
     std::lock_guard lock(g_ownedMutex);
     if (g_ownedPads[user] == combos) return;
+    // As SetOwnedInputs: a combo the old list had keeps its hold, a new one with its buttons down leaves them to the game.
+    const unsigned down = g_rawXButtonsUser[user].load();
+    std::vector<combo::Hold> holds;
+    for (const unsigned short binding : combos) {
+        const auto old = std::find(g_ownedPads[user].begin(), g_ownedPads[user].end(), binding);
+        const auto k = static_cast<std::size_t>(old - g_ownedPads[user].begin());
+        if (old != g_ownedPads[user].end() && k < g_padHolds[user].size()) {
+            holds.push_back(g_padHolds[user][k]);
+            continue;
+        }
+        holds.push_back(combo::TakenHold(binding, down));
+    }
     g_ownedPads[user] = combos;
-    g_padHolds[user].assign(combos.size(), combo::Hold{});
+    g_padHolds[user] = std::move(holds);
 }
 
 void SetGameTauntJoy(unsigned buttons) { g_tauntJoy.store(buttons); }

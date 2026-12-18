@@ -68,4 +68,14 @@ inline unsigned Hide(unsigned all, unsigned down, unsigned game, Hold& h, std::u
     return 0;
 }
 
+// A binding the mod takes while some of its buttons are already down (a skill's buttons back from the game as a hit
+// reaction or the dying state ends, skill_keys.h): those stay the game's until every button is up, unless the rest of the
+// combo comes first (then it is the mod's, as a combo completed late). A fresh hold would hold them back for the window:
+// LB held through a hit, the knife out, dropped for a quarter second.
+inline Hold TakenHold(unsigned all, unsigned down) {
+    Hold h;
+    h.passed = (all & down) != 0;
+    return h;
+}
+
 }  // namespace rmre5::combo

@@ -392,6 +392,7 @@ if(RM_BUILD_TESTS)
         tests/test_supply_crates.cpp
         tests/test_test_guide.cpp
         tests/test_qol_ideas.cpp
+        tests/test_skill_keys.cpp
     )
     target_link_libraries(rm_tests PRIVATE rm_core rm_json rm_catch2 rm_launcher_sign)
     if(WIN32)
