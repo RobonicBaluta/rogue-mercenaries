@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-18T18:08:01+01:00",
+ "updated": "2026-12-18T18:48:17+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -16186,9 +16186,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 86,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-18T16:26:58+01:00",
-   "updated": "2026-12-18T17:11:57+01:00",
+   "updated": "2026-12-18T18:48:17+01:00",
    "history": [
     {
      "at": "2026-12-18T16:26:58+01:00",
@@ -16219,10 +16219,42 @@
      "by": "claude",
      "stage": "building",
      "text": "Built and tested (both trees, negative control, a second read: 4 fixes). Landing 93670565 through the gate (waiting for another landing), then installing on both PCs"
+    },
+    {
+     "at": "2026-12-18T18:48:17+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "The answer: they multiply. Midnight Wesker x0.7 with Predator x0.85 = x0.595, 595 health of 1000 (a bit under the 0.65 guess). The menus now say so where two meet: a perk's help in PERKS and the SHOP, the SKIN row and SKINS. Test DLL 4EE8291A on both PCs",
+     "commit": "63ab9d63"
     }
    ],
-   "progress": "Built and tested (both trees, negative control, a second read: 4 fixes). Landing 93670565 through the gate (waiting for another landing), then installing on both PCs",
-   "waiting": ""
+   "progress": "The answer: they multiply. Midnight Wesker x0.7 with Predator x0.85 = x0.595, 595 health of 1000 (a bit under the 0.65 guess). The menus now say so where two meet: a perk's help in PERKS and the SHOP, the SKIN row and SKINS. Test DLL 4EE8291A on both PCs",
+   "waiting": "",
+   "checks": [
+    {
+     "text": "PERKS as Midnight Wesker, the STYLE slot's list, Predator: under its text, 'Midnight Wesker has health x0.7, so with this it is x0.595. They multiply.' The SHOP's PERKS tab, Predator: the same line",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Wear Predator: the SKIN row in PERKS, and Midnight on SKINS, add 'With Predator x0.85 it is x0.595. They multiply.'",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "STARS or RE4 Wesker with Predator: no such line, only Predator's own '85 percent health' (nothing else changes his health)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Start a run as Midnight Wesker with Predator: adapter.log says 'build: maximum health 1000 -> 595' at the first arena (700 without Predator)",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "63ab9d63"
+   ]
   }
  ],
  "workshops": [
