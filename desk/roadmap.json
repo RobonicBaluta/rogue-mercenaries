@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-17T23:48:58+01:00",
+ "updated": "2026-12-18T09:23:24+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -15528,6 +15528,59 @@
      "stage": "asked",
      "text": "Asked"
     }
+   ]
+  },
+  {
+   "id": "background-in-leaderboards",
+   "title": "background in leaderboards",
+   "ask": "leaderboards backgrounds don't show for other users, just yourself, all cosmetics should show as they are for everyone else too",
+   "source": "You, 2026-12-18",
+   "area": "gameplay",
+   "priority": "next",
+   "rank": 81,
+   "stage": "building",
+   "created": "2026-12-18T09:08:02+01:00",
+   "updated": "2026-12-18T09:23:24+01:00",
+   "history": [
+    {
+     "at": "2026-12-18T09:08:02+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-18T09:08:02+01:00",
+     "by": "you",
+     "stage": "building",
+     "text": "Sent to Claude: build it"
+    },
+    {
+     "at": "2026-12-18T09:08:24+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading the WARDROBE-on-the-boards work (b38f250): its server half was never rolled out, so only your own rows show your looks; checking the live server"
+    },
+    {
+     "at": "2026-12-18T09:23:24+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Found it: the WARDROBE on the boards (b38f250) was never rolled out on the server, so your achievement backgrounds, titles and icons show only on your own PC's rows (nobody has a bought plate on: every background on the boards is an achievement one). Built 83a807b9: other players' looks on the boards are asked again every 2 minutes (a look put on or taken off shows to others without a restart). Test DLL F96F3F9B on this PC; staged on desktop-rjc1qut (installs once you close RE5 there). Server tests 109/109, SQL 15/15.",
+     "commit": "83a807b9"
+    },
+    {
+     "at": "2026-12-18T09:23:24+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Needs you: The fix that matters is on the server, and this chat can't run it: Supabase asks to confirm the catalogue step (it has a DELETE) and desk chats cancel that prompt by themselves (nothing ran). Can you open a terminal on desktop-ejb6m8p, run claude in G:\\Projects\\re5mod and say: roll out the WARDROBE on the boards as server/supabase/README.md 'Waiting: the WARDROBE on the boards rollout' says (six steps, about 10 minutes; balances untouched). Then send me back here and I'll hand over the checks."
+    }
+   ],
+   "progress": "Found it: the WARDROBE on the boards (b38f250) was never rolled out on the server, so your achievement backgrounds, titles and icons show only on your own PC's rows (nobody has a bought plate on: every background on the boards is an achievement one). Built 83a807b9: other players' looks on the boards are asked again every 2 minutes (a look put on or taken off shows to others without a restart). Test DLL F96F3F9B on this PC; staged on desktop-rjc1qut (installs once you close RE5 there). Server tests 109/109, SQL 15/15.",
+   "waiting": "The fix that matters is on the server, and this chat can't run it: Supabase asks to confirm the catalogue step (it has a DELETE) and desk chats cancel that prompt by themselves (nothing ran). Can you open a terminal on desktop-ejb6m8p, run claude in G:\\Projects\\re5mod and say: roll out the WARDROBE on the boards as server/supabase/README.md 'Waiting: the WARDROBE on the boards rollout' says (six steps, about 10 minutes; balances untouched). Then send me back here and I'll hand over the checks.",
+   "commits": [
+    "83a807b9"
+   ],
+   "links": [
+    "repo:server/supabase/README.md"
    ]
   }
  ],
