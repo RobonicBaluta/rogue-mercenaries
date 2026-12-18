@@ -48,6 +48,7 @@ struct Perk {
     std::string slot;          // "STYLE", "SUPPLY", "SUPPORT"
     std::string icon;          // its badge
     std::string text;          // what it does, in full (a supply perk: what this skin gets)
+    std::string health;        // how its health and the skin's or the other slots' multiply (rm::PerkHealthText), or empty
     std::uint32_t colour = 0;  // its rarity's (0xAARRGGBB; 0 none)
     bool own = false;          // the character's own (else everyone's)
     bool owned = false;        // bought, or free
@@ -66,6 +67,7 @@ struct Inputs {
     // The skin's build (the SKIN card): its name, badge and line; no card without one.
     bool skin = false;
     std::string skinName, skinIcon, skinLine;
+    std::string skinHealth;  // what the worn perks make of the skin's health (rm::SkinHealthText), or empty
 };
 
 struct Screen {
@@ -206,7 +208,7 @@ inline Screen Slots(const Inputs& in) {
             item.color = worn->colour;
             card.line = EffectLine(worn->text);
             card.who = worn->own ? in.shortName + "'s own " + word + " perk" : "A " + word + " perk for everyone";
-            item.help = worn->text + "\n" +
+            item.help = worn->text + "\n" + (worn->health.empty() ? std::string() : worn->health + "\n") +
                         (worn->trait ? in.shortName + "'s trait: it is worn while nothing else is in the slot.\n" : std::string()) +
                         "A: the " + choices + ", to change it.";
         } else {
@@ -231,6 +233,7 @@ inline Screen Slots(const Inputs& in) {
         item.label = detail::Upper(in.skinName);
         item.icon = in.skinIcon.empty() ? std::string("person") : in.skinIcon;
         item.help = (in.skinLine.empty() ? in.skinName + ": no build of its own." : in.skinLine) +
+                    (in.skinHealth.empty() ? std::string() : "\n" + in.skinHealth) +
                     "\nIt comes with the skin: A opens SKINS to change it.";
         item.detail = "SKINS";
         nativemenu::PerkPicker::Card card;
@@ -302,7 +305,7 @@ inline Screen List(const Inputs& in, const std::string& slot) {
                        " more than you have.";
             }
         }
-        item.help = perk->text + "\n" + what;
+        item.help = perk->text + "\n" + (perk->health.empty() ? std::string() : perk->health + "\n") + what;
         item.detail = card.tag;
         item.locked = !perk->owned && !card.afford;
         if (perk->worn) out.focus = item.key;

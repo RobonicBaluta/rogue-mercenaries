@@ -2,12 +2,16 @@
 // uncapped upgrades and a build's starting weapon.
 
 #include <algorithm>
+#include <cctype>
+#include <cmath>
 #include <functional>
 #include <set>
+#include <string>
 #include <string_view>
 
 #include <catch_amalgamated.hpp>
 
+#include "rm/perks.h"
 #include "rm/rewards.h"
 #include "rm/unlock_all.h"
 #include "test_support.h"
@@ -2123,4 +2127,140 @@ TEST_CASE("Hand Cannon gives every Wesker a magnum he can hold", "[builds]") {
             }
         }
     }
+}
+
+// The user's question (desk question-for-the-mod-creator, 2026-12-18): "midnight wesker has 0.7x max health, but his
+// predator perk gives 0.85x max health. which value does the game use? its a multiple, or should be". The run multiplies
+// them (ApplyPerkBuild), and the PERKS and SHOP rows say the result where two meet.
+TEST_CASE("Midnight Wesker's health and Predator's multiply, and the rows say so", "[builds]") {
+    const ContentLoadResult r = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(r.ok());
+    const Content& c = *r.content;
+    const CharacterDef* wesker = c.FindCharacter("wesker");
+    const PerkDef* predator = c.FindPerk("wesker_predator");
+    REQUIRE(wesker != nullptr);
+    REQUIRE(predator != nullptr);
+    const SkinDef* midnight = FindSkin(*wesker, "wesker_midnight");
+    const SkinDef* stars = FindSkin(*wesker, "wesker_stars");
+    REQUIRE(midnight != nullptr);
+    REQUIRE(stars != nullptr);
+    CHECK(midnight->build.max_health_mult == Catch::Approx(0.7));
+    CHECK(PerkHealthMult(*predator) == Catch::Approx(0.85));
+
+    // The run: x0.7 alone, x0.595 with Predator worn.
+    Profile open;
+    UnlockEverything(open, c);
+    const auto runMult = [&](bool wearPredator) {
+        test::Harness h(r.content, open);
+        if (wearPredator) REQUIRE(h.rc.EquipPerk("wesker", "wesker_predator").ok());
+        REQUIRE(h.rc.StartRun("wesker", 1, "wesker_midnight").ok());
+        return h.rc.state().character.build.max_health_mult;
+    };
+    CHECK(runMult(false) == Catch::Approx(0.7));
+    CHECK(runMult(true) == Catch::Approx(0.595));
+
+    // The rows.
+    CHECK(HealthMultWords(0.7 * 0.85) == "x0.595");
+    CHECK(HealthMultWords(0.7) == "x0.7");
+    CHECK(HealthMultWords(1.25) == "x1.25");
+    CHECK(HealthMultWords(1.0) == "x1");
+    CHECK(PerkHealthText(*predator, *wesker, *midnight, {}) == "Midnight Wesker has health x0.7, so with this it is x0.595. They multiply.");
+    CHECK(SkinHealthText(*midnight, {predator}) == "With Predator x0.85 it is x0.595. They multiply.");
+    CHECK(SkinHealthText(*midnight, {}).empty());
+    // STARS Wesker's health is the game's: Predator's own text ("85 percent health") says it all.
+    CHECK(PerkHealthText(*predator, *wesker, *stars, {}).empty());
+    CHECK(SkinHealthText(*stars, {predator}).empty());
+    // A perk worn in its own slot is not counted twice.
+    CHECK(PerkHealthText(*predator, *wesker, *midnight, {predator}) ==
+          "Midnight Wesker has health x0.7, so with this it is x0.595. They multiply.");
+}
+
+TEST_CASE("A perk's health row counts the other slots' health perks", "[builds]") {
+    PerkDef own;
+    own.id = "own";
+    own.name = "Own";
+    own.build = SkinBuild{};
+    own.build->max_health_mult = 0.85;
+    PerkDef other = own;
+    other.id = "other";
+    other.name = "Other";
+    other.category = PerkCategory::Support;
+    other.build->max_health_mult = 0.8;
+    PerkDef third = other;
+    third.id = "third";
+    third.name = "Third";
+    third.build->max_health_mult = 1.5;
+    PerkDef plain;
+    plain.id = "plain";
+    plain.name = "Plain";
+    CharacterDef character;
+    character.name = "Albert Wesker";
+    character.short_name = "Wesker";
+    SkinDef skin;
+    skin.name = "Midnight";
+    skin.build.max_health_mult = 0.7;
+    SkinDef game;
+    game.name = "STARS";
+    CHECK(PerkHealthText(own, character, skin, {&other, &plain, nullptr}) ==
+          "Midnight Wesker has health x0.7 and Other x0.8, so with this it is x0.476. They multiply.");
+    CHECK(PerkHealthText(own, character, game, {&other}) == "Other x0.8 already changes health, so with this it is x0.68. They multiply.");
+    CHECK(PerkHealthText(own, character, game, {&other, &third}) ==
+          "Other x0.8 and Third x1.5 already change health, so with this it is x1.02. They multiply.");
+    CHECK(PerkHealthText(own, character, game, {&plain}).empty());
+    CHECK(PerkHealthText(plain, character, skin, {&other}).empty());  // Plain leaves health alone
+    CHECK(SkinHealthText(skin, {&own, &other, &third}) == "With Own x0.85, Other x0.8 and Third x1.5 it is x0.714. They multiply.");
+    CHECK(SkinHealthText(game, {&own, &other}).empty());
+}
+
+// Every perk with a health build, worn alone on every skin of every character who may wear it: the health the row says is
+// the health the run starts with, in the menu font.
+TEST_CASE("Every health perk's row says the health its run starts with", "[builds]") {
+    const ContentLoadResult r = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(r.ok());
+    const Content& c = *r.content;
+    Profile open;
+    UnlockEverything(open, c);
+    StringSet modSkins;
+    for (const CharacterDef& ch : c.characters()) {
+        for (const SkinDef& s : ch.skins) {
+            if (s.mod) modSkins.insert(s.id);
+        }
+    }
+    const auto menuFont = [](const std::string& text) {
+        return std::all_of(text.begin(), text.end(), [](char ch) {
+            return std::isalnum(static_cast<unsigned char>(ch)) || std::string_view(" ,.-").find(ch) != std::string_view::npos;
+        });
+    };
+    int perks = 0, rows = 0;
+    for (const PerkDef& perk : c.perks()) {
+        if (!perk.enabled || std::fabs(PerkHealthMult(perk) - 1.0) < 1e-9) continue;
+        ++perks;
+        for (const CharacterDef& ch : c.characters()) {
+            if (!ch.enabled || ch.tester_only || !CharacterMayUsePerk(perk, ch)) continue;
+            for (const SkinDef& skin : ch.skins) {
+                INFO(perk.id << " on " << skin.id);
+                test::Harness h(r.content, open);
+                h.rc.SetInstalledModSkins(modSkins);
+                REQUIRE(h.rc.EquipPerk(ch.id, perk.id).ok());
+                REQUIRE(h.rc.StartRun(ch.id, 1, skin.id).ok());
+                const double run = h.rc.state().character.build.max_health_mult;
+                CHECK(run == Catch::Approx(skin.build.max_health_mult * PerkHealthMult(perk)));
+                const std::string row = PerkHealthText(perk, ch, skin, {});
+                if (std::fabs(skin.build.max_health_mult - 1.0) < 1e-9) {
+                    CHECK(row.empty());
+                    continue;
+                }
+                ++rows;
+                INFO(row);
+                CHECK(menuFont(row));
+                CHECK(row.find("so with this it is " + HealthMultWords(run) + ".") != std::string::npos);
+                CHECK(row.find(skin.name + " ") == 0);
+                const std::string skinRow = SkinHealthText(skin, {&perk});
+                CHECK(skinRow == "With " + perk.name + " " + HealthMultWords(PerkHealthMult(perk)) + " it is " + HealthMultWords(run) +
+                                     ". They multiply.");
+            }
+        }
+    }
+    CHECK(perks >= 3);  // Predator, Assassin, G-Virus
+    CHECK(rows >= 4);   // Midnight Wesker; Ada's Assignment and Damnation; Sherry's Asia and Monitor
 }

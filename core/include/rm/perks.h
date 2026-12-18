@@ -187,4 +187,22 @@ bool CharacterMayUsePerk(const PerkDef& perk, const CharacterDef& character);
 
 PerkGate CheckPerk(const PerkDef& perk, const PerkGateInput& input);
 
+// Maximum health in the PERKS and SHOP rows. The user's question (desk question-for-the-mod-creator, 2026-12-18): "midnight
+// wesker has 0.7x max health, but his predator perk gives 0.85x max health. which value does the game use? its a multiple,
+// or should be". It is: ApplyPerkBuild multiplies a worn perk's build into the skin's, so Midnight Wesker with Predator has
+// x0.595. The rows now say so where two of them meet.
+
+/// The build's health multiplier of a perk (perks.json "build" max_health_mult), 1 when it leaves health alone.
+double PerkHealthMult(const PerkDef& perk);
+/// A health multiplier in the rows' words (the menu font: letters, digits, '.'): 0.595 -> "x0.595", 0.7 -> "x0.7".
+std::string HealthMultWords(double mult);
+/// The line a perk's row adds when its health and the skin's, or another worn perk's, multiply: "Midnight Wesker has
+/// health x0.7, so with this it is x0.595. They multiply." `others`: the perks worn in the other slots (null entries and
+/// `perk` itself are skipped). Empty when the perk leaves health alone or nothing else changes it (its own text says it).
+std::string PerkHealthText(const PerkDef& perk, const CharacterDef& character, const SkinDef& skin,
+                           const std::vector<const PerkDef*>& others);
+/// The line the skin's row adds when worn perks change its health: "With Predator x0.85 it is x0.595. They multiply."
+/// Empty when the skin leaves health alone or no worn perk changes it.
+std::string SkinHealthText(const SkinDef& skin, const std::vector<const PerkDef*>& worn);
+
 }  // namespace rm

@@ -5629,6 +5629,51 @@ std::string PerkRowText(rm::RunController& run, const rm::PerkDef& perk) {
     return Plain(perk.description);
 }
 
+// The perks a run as `character` in `skin` starts with, besides `except`'s slot (every slot without one), as StartRun grants
+// them: the menu's slots (the style slot falls back to the character's trait), only those the run would grant (enabled,
+// the character's to wear, their capabilities there), and the skin's own trait (a 'skin' perk in no menu, always granted).
+std::vector<const rm::PerkDef*> WornPerks(rm::RunController& run, const rm::CharacterDef& character, const rm::SkinDef& skin,
+                                          const rm::PerkDef* except) {
+    std::vector<const rm::PerkDef*> out;
+    const auto add = [&out](const rm::PerkDef* perk) {
+        if (perk != nullptr && std::find(out.begin(), out.end(), perk) == out.end()) out.push_back(perk);
+    };
+    for (const rm::PerkCategory slot : kSlotCategories) {
+        if (except != nullptr && slot == except->category) continue;
+        const rm::PerkDef* worn = run.EquippedPerk(character.id, slot);
+        if (worn != nullptr && worn->enabled && rm::CharacterMayUsePerk(*worn, character) &&
+            run.capabilities().HasAll(worn->requires_capabilities)) {
+            add(worn);
+        }
+    }
+    if (!skin.starting_passive.empty() && skin.starting_passive != character.starting_passive) {
+        const rm::PerkDef* trait = run.content().FindPerk(skin.starting_passive);
+        if (trait != nullptr && trait->enabled) add(trait);
+    }
+    return out;
+}
+
+// The desk's question-for-the-mod-creator (2026-12-18, "midnight wesker has 0.7x max health, but his predator perk gives
+// 0.85x max health. which value does the game use?"): they multiply (ApplyPerkBuild), and a perk's row says what health
+// the character played ends with when it meets the skin's or another slot's ("... so with this it is x0.595").
+std::string PerkHealthLine(rm::RunController& run, const rm::PerkDef& perk) {
+    const rm::CharacterDef* character = run.content().FindCharacter(SelectedCharacterId(run));
+    const rm::SkinDef* skin = SelectedSkinDef(run);
+    if (character == nullptr || skin == nullptr) return {};
+    return Plain(rm::PerkHealthText(perk, *character, *skin, WornPerks(run, *character, *skin, &perk)));
+}
+
+// The skin's row: what the perks a run in it starts with make of its health ("With Predator x0.85 it is x0.595 ...").
+std::string SkinHealthLine(rm::RunController& run, const rm::CharacterDef& character, const rm::SkinDef& skin) {
+    return Plain(rm::SkinHealthText(skin, WornPerks(run, character, skin, nullptr)));
+}
+
+// A perk's help in the SHOP and the PERKS strip: its row, then how its health multiplies (PerkHealthLine).
+std::string PerkHelpText(rm::RunController& run, const rm::PerkDef& perk) {
+    const std::string health = PerkHealthLine(run, perk);
+    return PerkRowText(run, perk) + (health.empty() ? std::string() : "\n" + health);
+}
+
 // A character or skin by id: the character's name (with the skin's for a skin) and its costume
 // slot. False when the id is unknown.
 bool FindLook(const std::vector<rm::CharacterAvailability>& characters, const std::string& id, std::string& name,
@@ -5934,7 +5979,7 @@ ShopNow ShopShelfNow(rm::RunController& run) {
             good.equipped = on;
             std::string help;
             if (mayUse) {
-                help = PerkRowText(run, perk);  // what the character played gets from it
+                help = PerkHelpText(run, perk);  // what the character played gets from it, and its health
             } else {
                 const std::string gifts = rm::SupplyGunShopText(content, perk);
                 help = Plain(gifts.empty() ? perk.description : gifts);
@@ -6088,7 +6133,7 @@ ShopNow ShopShelfNow(rm::RunController& run) {
         item.icon = worn != nullptr ? worn->icon : std::string();
         item.detail = "Change";
         item.help = me == nullptr    ? "Your " + kind + " slot.\nChoose a character (CHARACTERS) to fill it."
-                    : worn != nullptr ? PerkRowText(run, *worn) + "\nA: the " + kind + " perks, to change it."
+                    : worn != nullptr ? PerkHelpText(run, *worn) + "\nA: the " + kind + " perks, to change it."
                                       : "Nothing in your " + kind + " slot.\nA: the " + kind + " perks, to choose one.";
         shelf.strip.push_back({kind, item.label, worn != nullptr ? worn->icon : std::string("medal"), worn == nullptr});
         now.strip.push_back(std::move(item));
@@ -6101,7 +6146,9 @@ ShopNow ShopShelfNow(rm::RunController& run) {
         item.label = Upper(Plain(build.name.empty() ? skinName : build.name));
         item.icon = build.icon;
         item.detail = "Skins";
-        item.help = (build.summary.empty() ? Upper(Plain(skinName)) + " has no build." : Plain(build.summary)) + "\nA: SKINS, to change it.";
+        const std::string health = me != nullptr ? SkinHealthLine(run, *me, *skin) : std::string();
+        item.help = (build.summary.empty() ? Upper(Plain(skinName)) + " has no build." : Plain(build.summary)) +
+                    (health.empty() ? std::string() : "\n" + health) + "\nA: SKINS, to change it.";
         shelf.strip.push_back({"SKIN", item.label, build.icon.empty() ? std::string("person") : build.icon, false});
         now.strip.push_back(std::move(item));
     }
@@ -6249,6 +6296,7 @@ perkpicker::Inputs PerkInputs(rm::RunController& run, bool list) {
             p.slot = metamenus::PerkTab(slot);
             p.icon = perk.icon;
             p.text = PerkRowText(run, perk);  // a supply perk: what this skin gets
+            p.health = PerkHealthLine(run, perk);
             p.colour = RarityColour(rm::RarityName(perk.rarity));
             p.own = std::find(perk.characters.begin(), perk.characters.end(), me) != perk.characters.end();
             p.owned = PerkOwned(run, perk);
@@ -6266,6 +6314,7 @@ perkpicker::Inputs PerkInputs(rm::RunController& run, bool list) {
         in.skinName = Plain(build.name.empty() ? skinName : build.name);
         in.skinIcon = build.icon;
         in.skinLine = Plain(build.summary);
+        in.skinHealth = SkinHealthLine(run, *def, *skin);
     }
     return in;
 }
@@ -10195,6 +10244,9 @@ private:
                     if (summary.empty() && skinDef != nullptr && !skinDef->starting_passive.empty()) {
                         if (const rm::PerkDef* trait = run.content().FindPerk(skinDef->starting_passive)) summary = trait->description;
                     }
+                    // How the perks worn make of its health (the desk's question-for-the-mod-creator: "... which value does
+                    // the game use?"): "With Predator x0.85 it is x0.595. They multiply." under its summary.
+                    const std::string health = def != nullptr && skinDef != nullptr ? SkinHealthLine(run, *def, *skinDef) : std::string();
                     if (skinDef != nullptr && skinDef->mod) {
                         // Every mod skin carries the MOD chip, worn, locked or missing (it was a detail the state's text
                         // replaced, 2026-11-30).
@@ -10221,7 +10273,7 @@ private:
                     } else if (s.gate == rm::CharacterGate::Selectable) {
                         const bool selected = current != nullptr && current->id == s.id;
                         if (selected) item.detail = "WEARING";
-                        item.help = !summary.empty() ? Plain(summary)
+                        item.help = !summary.empty() ? Plain(summary) + (health.empty() ? std::string() : "\n" + health)
                                     : selected       ? "Your skin for the next run."
                                                      : "Press to wear this skin.";
                     } else {
