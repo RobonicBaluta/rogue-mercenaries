@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-18T09:23:24+01:00",
+ "updated": "2026-12-18T10:43:42+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -15581,6 +15581,83 @@
    ],
    "links": [
     "repo:server/supabase/README.md"
+   ]
+  },
+  {
+   "id": "visibility-during-night",
+   "title": "Visibility during night",
+   "ask": "User said: I think night mode for maps would work 100 times better if you just changed the skybox by the one in the night terror mod or in the Desperate Escape DLC. The effect now makes half of the maps very uncomfortable.",
+   "source": "You, 2026-12-18",
+   "area": "gameplay",
+   "priority": "next",
+   "rank": 82,
+   "stage": "testing",
+   "created": "2026-12-18T09:50:49+01:00",
+   "updated": "2026-12-18T10:43:42+01:00",
+   "history": [
+    {
+     "at": "2026-12-18T09:50:49+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-18T09:50:49+01:00",
+     "by": "you",
+     "stage": "building",
+     "text": "Sent to Claude: build it"
+    },
+    {
+     "at": "2026-12-18T09:50:57+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading how night mode darkens maps now and where a night sky could come from"
+    },
+    {
+     "at": "2026-12-18T10:18:38+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Built: Desperate Escape's night clouds drawn over each night map's own sky (25 sky pictures, 10 maps), and a lighter night (light 0.7, no black shade, thin fog). Tests pass; a second read of the code runs, then the landing and the install"
+    },
+    {
+     "at": "2026-12-18T10:43:42+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Night maps now have Desperate Escape's night sky: its dark storm clouds are drawn over each night map's own sky (25 sky pictures, 10 maps; read from your own s702.arc, nothing of Capcom's ships), with the map's own horizon (trees, roofs, sea) darkened under them. The night itself is much lighter: light 0.7 instead of 0.5, no black floor under the shade, a little more colour, and the fog is a thin blue haze far off (most 45% from 500 to 12000) instead of the old 82% near-black wall. Online needs nothing new: both PCs already know the arena's look and each one darkens its own sky. Test DLL 50D78",
+     "commit": "f06ab33c"
+    }
+   ],
+   "progress": "Night maps now have Desperate Escape's night sky: its dark storm clouds are drawn over each night map's own sky (25 sky pictures, 10 maps; read from your own s702.arc, nothing of Capcom's ships), with the map's own horizon (trees, roofs, sea) darkened under them. The night itself is much lighter: light 0.7 instead of 0.5, no black floor under the shade, a little more colour, and the fog is a thin blue haze far off (most 45% from 500 to 12000) instead of the old 82% near-black wall. Online needs nothing new: both PCs already know the arena's look and each one darkens its own sky. Test DLL 50D78",
+   "waiting": "",
+   "checks": [
+    {
+     "text": "TESTER > LOOK > NIGHT on Public Assembly, then the Village and the Port: within a second or two the sky turns to Desperate Escape's dark storm clouds, with the map's own horizon (roofs, trees, sea) dark under them. LOOK > OFF brings the day sky back.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Play a night arena: enemies are easy to make out across the map, the shade is not black and the fog is only a thin blue haze in the distance. Tell me if it is now too bright or not dark enough to feel like night.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Shanty Town, the Bridge, Drilling Facilities and the oil field at night: no day-blue patches or bright strips left in the sky, and the treeline over the horizon still shows.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "A run whose arena rolls NIGHT: it starts with the night sky, and the next arena (not night) has its normal day sky.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Online, both PCs: on a night arena both see the night sky and the lighter night.",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "f06ab33c"
    ]
   }
  ],
