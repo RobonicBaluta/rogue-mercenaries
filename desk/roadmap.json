@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-18T17:11:57+01:00",
+ "updated": "2026-12-18T18:08:01+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -16113,9 +16113,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 85,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-18T15:07:15+01:00",
-   "updated": "2026-12-18T16:41:28+01:00",
+   "updated": "2026-12-18T18:08:01+01:00",
    "history": [
     {
      "at": "2026-12-18T15:07:15+01:00",
@@ -16146,10 +16146,37 @@
      "by": "claude",
      "stage": "building",
      "text": "Built and tested (both trees, every test; the new tests fail with the old code). Landing on main under the gate's lock (another chat's edits sit in mod.cpp there), then the test DLL goes on both PCs"
+    },
+    {
+     "at": "2026-12-18T18:08:01+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Found in your 13:40 session's logs: the Shrieker's call for help brought its two Majini outside the arena's count (The Port: 39 on the counter, 43 killed; Civilian Checkpoint: 28 and 32), so they died without moving the counter and the arena could end with them still standing. Now they join the count: ENEMIES LEFT goes up by 2 when it shouts, each of them takes one off, and the arena waits for them. Champion (boss) arenas unchanged. Test DLL 08FD80C8 on both PCs (no configs).",
+     "commit": "dcfc02f0"
     }
    ],
-   "progress": "Built and tested (both trees, every test; the new tests fail with the old code). Landing on main under the gate's lock (another chat's edits sit in mod.cpp there), then the test DLL goes on both PCs",
-   "waiting": ""
+   "progress": "Found in your 13:40 session's logs: the Shrieker's call for help brought its two Majini outside the arena's count (The Port: 39 on the counter, 43 killed; Civilian Checkpoint: 28 and 32), so they died without moving the counter and the arena could end with them still standing. Now they join the count: ENEMIES LEFT goes up by 2 when it shouts, each of them takes one off, and the arena waits for them. Champion (boss) arenas unchanged. Test DLL 08FD80C8 on both PCs (no configs).",
+   "waiting": "",
+   "checks": [
+    {
+     "text": "In an offline run with the Shrieker mod, when the toast says 'The Shrieker calls for help', the ENEMIES LEFT counter goes up by 2 at once (adapter.log: 'new enemies: the Shrieker ... calls 2 more (the counter: N left)')",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Kill the two Majini it called: each takes one off the counter, like any other enemy",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Play the arena out: it ends only when the counter reaches 0, with no enemy left standing (no more enemies than the counter at any point)",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "dcfc02f0"
+   ]
   },
   {
    "id": "question-for-the-mod-creator",
