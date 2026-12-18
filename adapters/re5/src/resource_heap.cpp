@@ -1,5 +1,6 @@
 // The game's Resource heap: more room at start-up, and how full it is. See resource_heap.h and resource_heap_plan.h.
 
+#include "hook_create.h"
 #include "resource_heap.h"
 
 #include <windows.h>
@@ -854,7 +855,7 @@ bool InstallGrowth(std::uint32_t testBallastMb) {
         return false;
     }
     auto* target = reinterpret_cast<void*>(kFnHeapAlloc);
-    MH_STATUS status = MH_CreateHook(target, reinterpret_cast<void*>(&AllocDetour), reinterpret_cast<void**>(&g_origAlloc));
+    MH_STATUS status = CreateHookWaiting(target, reinterpret_cast<void*>(&AllocDetour), reinterpret_cast<void**>(&g_origAlloc));
     if (status == MH_OK) status = MH_QueueEnableHook(target);
     if (status != MH_OK) {
         RM_LOGW("memory: the hook on the game's heap alloc failed (%s): a full resource heap gets no more room", MH_StatusToString(status));

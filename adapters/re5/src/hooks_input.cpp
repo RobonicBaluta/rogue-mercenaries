@@ -15,6 +15,7 @@
 
 #include "combo_hold.h"
 #include "engine.h"
+#include "hook_create.h"
 #include "hooks.h"
 #include "log.h"
 #include "memory.h"
@@ -556,7 +557,7 @@ DWORD WINAPI XInputGetCapabilitiesDetour(DWORD user, DWORD flags, void* caps) {
 }
 
 bool HookOne(void* target, void* detour, void** original, const char* name) {
-    MH_STATUS status = MH_CreateHook(target, detour, original);
+    MH_STATUS status = CreateHookWaiting(target, detour, original);
     if (status == MH_OK) {
         status = MH_QueueEnableHook(target);
     }

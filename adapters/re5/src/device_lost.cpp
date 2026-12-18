@@ -14,6 +14,7 @@
 #include "device_lost.h"
 #include "engine.h"
 #include "gpu_memory.h"
+#include "hook_create.h"
 #include "hooks.h"
 #include "log.h"
 #include "re5_layout.h"
@@ -152,7 +153,7 @@ __declspec(naked) void CardWaitDetour() {
 
 bool QueueHook(std::uintptr_t target, void* detour, void** original, const char* name) {
     auto* fn = reinterpret_cast<void*>(target);
-    MH_STATUS status = MH_CreateHook(fn, detour, original);
+    MH_STATUS status = CreateHookWaiting(fn, detour, original);
     if (status == MH_OK) status = MH_QueueEnableHook(fn);
     if (status != MH_OK) {
         RM_LOGE("hook %s at 0x%08X failed: %s", name, static_cast<unsigned>(target), MH_StatusToString(status));

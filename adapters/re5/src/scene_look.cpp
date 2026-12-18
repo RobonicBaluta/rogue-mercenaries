@@ -1,5 +1,6 @@
 // Night and fog. See scene_look.h.
 
+#include "hook_create.h"
 #include "scene_look.h"
 
 #include <windows.h>
@@ -139,7 +140,7 @@ bool Install() {
         return false;
     }
     auto* target = reinterpret_cast<void*>(re5::addr::kFnLightApply);
-    MH_STATUS status = MH_CreateHook(target, reinterpret_cast<void*>(&ApplyDetour), reinterpret_cast<void**>(&g_orig));
+    MH_STATUS status = CreateHookWaiting(target, reinterpret_cast<void*>(&ApplyDetour), reinterpret_cast<void**>(&g_orig));
     if (status == MH_OK) status = MH_QueueEnableHook(target);
     if (status != MH_OK) {
         RM_LOGE("scene look: hook at 0x%08X failed: %s", static_cast<unsigned>(re5::addr::kFnLightApply), MH_StatusToString(status));

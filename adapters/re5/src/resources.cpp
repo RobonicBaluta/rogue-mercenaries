@@ -1,5 +1,6 @@
 // Archive preloading. See resources.h.
 
+#include "hook_create.h"
 #include "resources.h"
 
 #include <windows.h>
@@ -275,7 +276,7 @@ bool Install() {
         return false;
     }
     auto* target = reinterpret_cast<void*>(re5::addr::kFnLoadListCommit);
-    MH_STATUS status = MH_CreateHook(target, reinterpret_cast<void*>(&CommitDetour), reinterpret_cast<void**>(&g_origCommit));
+    MH_STATUS status = CreateHookWaiting(target, reinterpret_cast<void*>(&CommitDetour), reinterpret_cast<void**>(&g_origCommit));
     if (status == MH_OK) status = MH_QueueEnableHook(target);
     if (status != MH_OK) {
         RM_LOGE("resources: hook on the load list commit failed: %s", MH_StatusToString(status));

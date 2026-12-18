@@ -1,3 +1,4 @@
+#include "hook_create.h"
 #include "itembox_guard.h"
 
 #include <windows.h>
@@ -188,7 +189,7 @@ bool Install() {
         return false;
     }
     auto* target = reinterpret_cast<void*>(re5::addr::kFnItemBoxPanelUpdate);
-    MH_STATUS status = MH_CreateHook(target, reinterpret_cast<void*>(&PanelUpdateDetour), reinterpret_cast<void**>(&g_origUpdate));
+    MH_STATUS status = CreateHookWaiting(target, reinterpret_cast<void*>(&PanelUpdateDetour), reinterpret_cast<void**>(&g_origUpdate));
     if (status == MH_OK) status = MH_QueueEnableHook(target);
     if (status != MH_OK) {
         RM_LOGE("itembox guard: hook failed: %s", MH_StatusToString(status));

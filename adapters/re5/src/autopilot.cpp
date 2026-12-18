@@ -8,6 +8,7 @@
 // (sounds, fades, game work writes, the loading screen) is the game's own.
 
 #include "autopilot.h"
+#include "hook_create.h"
 
 #include <windows.h>
 
@@ -1096,7 +1097,7 @@ int __fastcall LobbySeatRankDetour(std::uintptr_t lobby, void* edx, int seat) {
 
 bool QueueHook(std::uintptr_t address, void* detour, void** original) {
     auto* target = reinterpret_cast<void*>(address);
-    MH_STATUS status = MH_CreateHook(target, detour, original);
+    MH_STATUS status = CreateHookWaiting(target, detour, original);
     if (status == MH_OK) status = MH_QueueEnableHook(target);
     if (status != MH_OK) {
         RM_LOGE("autopilot: hook at 0x%08X failed: %s", static_cast<unsigned>(address), MH_StatusToString(status));

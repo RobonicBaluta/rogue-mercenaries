@@ -4,6 +4,7 @@
 #include <MinHook.h>
 
 #include "engine.h"
+#include "hook_create.h"
 #include "hooks.h"
 #include "log.h"
 #include "memory.h"
@@ -103,7 +104,7 @@ HRESULT STDMETHODCALLTYPE ResetDetour(IDirect3DDevice9* device, D3DPRESENT_PARAM
 
 // `queue`: enabled with the mod's one batch (MH_ApplyQueued); else at once (the game's device found later, after it).
 bool HookOne(void* target, void* detour, void** original, const char* name, bool queue = true) {
-    MH_STATUS status = MH_CreateHook(target, detour, original);
+    MH_STATUS status = CreateHookWaiting(target, detour, original);
     if (status == MH_OK) {
         status = queue ? MH_QueueEnableHook(target) : MH_EnableHook(target);
     }

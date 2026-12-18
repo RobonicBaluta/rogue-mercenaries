@@ -4,6 +4,7 @@
 // live screens are known. Snapshot/diff commands reveal which fields change
 // when the menu cursor moves. Developer mode only; never shipped enabled.
 
+#include "hook_create.h"
 #include "menu_probe.h"
 
 #include <windows.h>
@@ -152,7 +153,7 @@ bool Install() {
         if (hooked >= kMaxHooks) break;
         auto& slot = g_hooks[hooked];
         slot.target = reinterpret_cast<void*>(target);
-        if (MH_CreateHook(slot.target, kDetours[hooked], reinterpret_cast<void**>(&slot.original)) == MH_OK &&
+        if (CreateHookWaiting(slot.target, kDetours[hooked], reinterpret_cast<void**>(&slot.original)) == MH_OK &&
             MH_QueueEnableHook(slot.target) == MH_OK) {
             ++hooked;
         }

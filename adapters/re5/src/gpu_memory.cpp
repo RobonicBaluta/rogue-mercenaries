@@ -31,14 +31,32 @@ bool UnderWine() {
 unsigned Mb(unsigned long long bytes) { return static_cast<unsigned>(bytes >> 20); }
 double Gb(unsigned long long bytes) { return static_cast<double>(bytes) / (1024.0 * 1024.0 * 1024.0); }
 
+// A laptop's power: "; on battery (63%)", "; plugged in", with "battery saver on"; nothing for a PC with no battery. A
+// laptop tester's Mercenaries ran 100-120 fps one afternoon and 35-55 the same evening, the game's own matches too
+// (Discord "Low fps during split screen" 1582396284608974959): the log could not tell what had changed.
+std::string PowerText() {
+    SYSTEM_POWER_STATUS p{};
+    if (!GetSystemPowerStatus(&p) || p.BatteryFlag == 255 || (p.BatteryFlag & 128) != 0) return {};
+    char text[64];
+    if (p.ACLineStatus == 0) {
+        if (p.BatteryLifePercent <= 100) std::snprintf(text, sizeof(text), "; on battery (%u%%)", p.BatteryLifePercent);
+        else std::snprintf(text, sizeof(text), "; on battery");
+    } else {
+        std::snprintf(text, sizeof(text), p.ACLineStatus == 1 ? "; plugged in" : "; power unknown");
+    }
+    std::string out = text;
+    if (p.SystemStatusFlag == 1) out += ", battery saver on";
+    return out;
+}
+
 std::string SystemText() {
     MEMORYSTATUSEX m{};
     m.dwLength = sizeof(m);
-    if (!GlobalMemoryStatusEx(&m)) return "the PC's memory unknown";
+    if (!GlobalMemoryStatusEx(&m)) return "the PC's memory unknown" + PowerText();
     char text[128];
     std::snprintf(text, sizeof(text), "RAM %.1f of %.1f GB free, commit %.1f of %.1f GB free", Gb(m.ullAvailPhys),
                   Gb(m.ullTotalPhys), Gb(m.ullAvailPageFile), Gb(m.ullTotalPageFile));
-    return text;
+    return text + PowerText();
 }
 
 // "this game uses 1830 of a 2900 MB budget on card 1 and 120 of 8000 MB shared; " (Windows 10 on: IDXGIAdapter3).

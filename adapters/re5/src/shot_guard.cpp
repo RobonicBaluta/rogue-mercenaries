@@ -7,6 +7,7 @@
 #include <cstdint>
 
 #include "engine.h"
+#include "hook_create.h"
 #include "hooks.h"
 #include "log.h"
 #include "memory.h"
@@ -115,7 +116,7 @@ bool InstallShotPassGuard() {
         return false;
     }
     // Not one of the functions Photo Mode checks (scripts/photo_mode_overlap.py): hooked with the others.
-    MH_STATUS status = MH_CreateHook(reinterpret_cast<void*>(re5::addr::kFnPhysicsShotPass), reinterpret_cast<void*>(&ShotPassDetour),
+    MH_STATUS status = CreateHookWaiting(reinterpret_cast<void*>(re5::addr::kFnPhysicsShotPass), reinterpret_cast<void*>(&ShotPassDetour),
                                      reinterpret_cast<void**>(&g_origShotPass));
     if (status == MH_OK) status = MH_QueueEnableHook(reinterpret_cast<void*>(re5::addr::kFnPhysicsShotPass));
     if (status != MH_OK) {

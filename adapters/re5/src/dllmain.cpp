@@ -17,6 +17,7 @@
 #include "area_cameras.h"
 #include "scene_look.h"
 #include "stage_fixes.h"
+#include "hook_create.h"
 #include "hooks.h"
 #include "hud_names.h"
 #include "late_hooks.h"
@@ -158,6 +159,7 @@ DWORD StartMod() {
     if (settings.disableCombatHooks) {
         RM_LOGW("dev: combat hooks disabled");
     } else if (engine::Caps().buildIdentity) {
+        TestOtherProgramsPatch(paths.dataDir);  // test_hook_pages.txt only (hook_create.h)
         InstallCombatHooks();
         InstallMercHooks();
         if (settings.developerMode) InstallAttachProbe();
@@ -201,6 +203,11 @@ DWORD StartMod() {
     RM_LOGI("initialization complete");
     // The hooks a checking mod (RE5 Photo Mode) reads before it hooks: now that it has (late_hooks.h).
     latehooks::ApplyLate();
+    // A hook whose code page another program held without execute (code_pages.h): each one's own line above says which.
+    if (const int waited = HooksThatWaited(); waited > 0) {
+        RM_LOGW("hooks: %d waited for a code page another program held without execute; %d of them made", waited,
+                HooksMadeAfterWaiting());
+    }
     return 0;
 }
 

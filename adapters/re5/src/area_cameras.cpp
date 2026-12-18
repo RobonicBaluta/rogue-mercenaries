@@ -1,6 +1,7 @@
 // Area cameras. See area_cameras.h.
 
 #include "area_cameras.h"
+#include "hook_create.h"
 
 #include <windows.h>
 
@@ -166,7 +167,7 @@ void* __fastcall ViewDetour(std::uintptr_t camera, void* edx, void* out) {
 
 bool Queue(std::uintptr_t address, void* detour, void** original, const char* what) {
     auto* target = reinterpret_cast<void*>(address);
-    MH_STATUS status = MH_CreateHook(target, detour, original);
+    MH_STATUS status = CreateHookWaiting(target, detour, original);
     if (status == MH_OK) status = MH_QueueEnableHook(target);
     if (status != MH_OK) {
         RM_LOGE("area cameras: hook %s at 0x%08X failed: %s", what, static_cast<unsigned>(address), MH_StatusToString(status));

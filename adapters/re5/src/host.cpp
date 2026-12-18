@@ -1,5 +1,6 @@
 // Arena host. See host.h.
 
+#include "hook_create.h"
 #include "host.h"
 
 #include <windows.h>
@@ -118,7 +119,7 @@ bool Install() {
         return false;
     }
     auto* target = reinterpret_cast<void*>(re5::addr::kFnMercMatchSetup);
-    MH_STATUS status = MH_CreateHook(target, reinterpret_cast<void*>(&SetupDetour), reinterpret_cast<void**>(&g_origSetup));
+    MH_STATUS status = CreateHookWaiting(target, reinterpret_cast<void*>(&SetupDetour), reinterpret_cast<void**>(&g_origSetup));
     if (status == MH_OK) status = MH_QueueEnableHook(target);
     if (status != MH_OK) {
         RM_LOGE("host: hook on the match setup failed: %s", MH_StatusToString(status));

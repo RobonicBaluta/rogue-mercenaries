@@ -1,4 +1,5 @@
 #include "crash.h"
+#include "hook_create.h"
 
 #include <windows.h>
 
@@ -417,7 +418,7 @@ bool SetQuietFaults(bool quiet) {
 bool InstallFatalErrorHook() {
     if (!engine::Caps().fatalHandler) return false;
     auto* target = reinterpret_cast<void*>(re5::addr::kFnGameFatalError);
-    MH_STATUS status = MH_CreateHook(target, reinterpret_cast<void*>(&FatalDetour), reinterpret_cast<void**>(&g_origFatal));
+    MH_STATUS status = CreateHookWaiting(target, reinterpret_cast<void*>(&FatalDetour), reinterpret_cast<void**>(&g_origFatal));
     if (status == MH_OK) status = MH_QueueEnableHook(target);
     if (status != MH_OK) {
         RM_LOGE("hook on the game's fatal error handler failed: %s", MH_StatusToString(status));

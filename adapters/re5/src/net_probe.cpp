@@ -1,5 +1,7 @@
 #include "net_probe.h"
 
+#include "hook_create.h"
+
 #include <windows.h>
 #include <bcrypt.h>
 
@@ -853,7 +855,7 @@ bool Install() {
     }
 
     void* const target = reinterpret_cast<void*>(re5::addr::kFnNetworkProcessCustomMessage);
-    MH_STATUS status = MH_CreateHook(target, reinterpret_cast<void*>(&RmNetProbeCustomMessageDetour),
+    MH_STATUS status = CreateHookWaiting(target, reinterpret_cast<void*>(&RmNetProbeCustomMessageDetour),
                                      &g_RmNetProbeOriginal);
     if (status == MH_OK) status = MH_QueueEnableHook(target);
     if (status != MH_OK) {

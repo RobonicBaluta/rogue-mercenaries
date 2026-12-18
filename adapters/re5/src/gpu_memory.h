@@ -16,8 +16,8 @@ namespace rmre5::gpumem {
 void Init();
 
 /// "this game uses 1830 of a 2900 MB budget on card 1 and 120 of 8000 MB shared; RAM 3.2 of 15.9 GB free, commit 7.1
-/// of 20.4 GB free" (a card's part for each card, only where Windows tells it: IDXGIAdapter3, Windows 10 on). May throw
-/// std::bad_alloc.
+/// of 20.4 GB free; on battery (63%), battery saver on" (a card's part for each card, only where Windows tells it:
+/// IDXGIAdapter3, Windows 10 on; the power part only on a PC with a battery). May throw std::bad_alloc.
 std::string Now();
 
 }  // namespace rmre5::gpumem

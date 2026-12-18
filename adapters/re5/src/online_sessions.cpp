@@ -1,3 +1,4 @@
+#include "hook_create.h"
 #include "online_sessions.h"
 
 #include <algorithm>
@@ -871,7 +872,7 @@ bool Install() {
 
     std::size_t created = 0;
     for (const HookSpec& hook : hooks) {
-        MH_STATUS status = MH_CreateHook(reinterpret_cast<void*>(hook.address), hook.detour, hook.original);
+        MH_STATUS status = CreateHookWaiting(reinterpret_cast<void*>(hook.address), hook.detour, hook.original);
         const bool currentCreated = status == MH_OK;
         if (currentCreated) status = MH_QueueEnableHook(reinterpret_cast<void*>(hook.address));
         if (status != MH_OK) {
@@ -894,7 +895,7 @@ bool Install() {
     RM_LOGI("online sessions: lobby observers and host-privacy hook queued");
     const auto queueOptional = [](std::uintptr_t address, void* detour, void** original) {
         auto* target = reinterpret_cast<void*>(address);
-        if (MH_CreateHook(target, detour, original) != MH_OK) return false;
+        if (CreateHookWaiting(target, detour, original) != MH_OK) return false;
         if (MH_QueueEnableHook(target) == MH_OK) return true;
         MH_RemoveHook(target);
         return false;

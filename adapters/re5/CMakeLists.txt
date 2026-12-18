@@ -46,6 +46,7 @@ set(RM_RE5_SOURCES
     src/memory.cpp
     src/fault_guard.cpp
     src/engine.cpp
+    src/hook_create.cpp
     src/hooks_combat.cpp
     src/hooks_merc.cpp
     src/hooks_input.cpp

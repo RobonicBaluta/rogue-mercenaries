@@ -3,6 +3,7 @@
 // intermissions keep the game ticking. Each couch player has an independent stack, cursor and
 // controller. The game's text routine remains available as a fallback and for the fight HUD.
 
+#include "hook_create.h"
 #include "match_ui.h"
 
 #include <windows.h>
@@ -911,7 +912,7 @@ void __fastcall PauseMoveDetour(std::uintptr_t self, void*) {
 
 MH_STATUS QueueHook(std::uintptr_t address, void* detour, void** original) {
     auto* target = reinterpret_cast<void*>(address);
-    const MH_STATUS status = MH_CreateHook(target, detour, original);
+    const MH_STATUS status = CreateHookWaiting(target, detour, original);
     return status == MH_OK ? MH_QueueEnableHook(target) : status;
 }
 

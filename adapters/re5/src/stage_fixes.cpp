@@ -1,5 +1,6 @@
 // Campaign stage setup fixes. See stage_fixes.h.
 
+#include "hook_create.h"
 #include "stage_fixes.h"
 
 #include <windows.h>
@@ -232,7 +233,7 @@ std::uintptr_t __fastcall PlayerAddDetour(std::uintptr_t players, void* edx, int
 template <typename Fn>
 bool QueueHook(std::uintptr_t address, void* detour, Fn* original, const char* what) {
     auto* target = reinterpret_cast<void*>(address);
-    MH_STATUS status = MH_CreateHook(target, detour, reinterpret_cast<void**>(original));
+    MH_STATUS status = CreateHookWaiting(target, detour, reinterpret_cast<void**>(original));
     if (status == MH_OK) status = MH_QueueEnableHook(target);
     if (status != MH_OK) {
         RM_LOGE("stage fix: hook %s at 0x%08X failed: %s", what, static_cast<unsigned>(address), MH_StatusToString(status));

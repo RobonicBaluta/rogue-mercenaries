@@ -1,5 +1,7 @@
 #include "late_hooks.h"
 
+#include "hook_create.h"
+
 #include <windows.h>
 
 #include <psapi.h>
@@ -98,7 +100,7 @@ MH_STATUS Queue(std::uintptr_t target, void* detour, void** original, const char
         return MH_OK;
     }
     auto* fn = reinterpret_cast<void*>(target);
-    MH_STATUS status = MH_CreateHook(fn, detour, original);
+    MH_STATUS status = CreateHookWaiting(fn, detour, original);
     if (status == MH_OK) status = MH_QueueEnableHook(fn);
     return status;
 }
@@ -129,7 +131,7 @@ void ApplyLate() {
     int made = 0;
     for (const Kept& k : g_kept) {
         auto* fn = reinterpret_cast<void*>(k.target);
-        MH_STATUS status = MH_CreateHook(fn, k.detour, k.original);
+        MH_STATUS status = CreateHookWaiting(fn, k.detour, k.original);
         if (status == MH_OK) status = MH_QueueEnableHook(fn);
         if (status == MH_OK) {
             ++made;

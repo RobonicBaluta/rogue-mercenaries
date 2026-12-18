@@ -9,6 +9,7 @@
 #include <cstdint>
 
 #include "engine.h"
+#include "hook_create.h"
 #include "hooks.h"
 #include "log.h"
 #include "model_guard.h"
@@ -130,7 +131,7 @@ bool InstallModelGuard() {
         RM_LOGW("models: the game's model loader is not the known code; a model is drawn as its file has it");
         return false;
     }
-    MH_STATUS status = MH_CreateHook(reinterpret_cast<void*>(re5::addr::kFnModelLoad), reinterpret_cast<void*>(&ModelLoadDetour),
+    MH_STATUS status = CreateHookWaiting(reinterpret_cast<void*>(re5::addr::kFnModelLoad), reinterpret_cast<void*>(&ModelLoadDetour),
                                      reinterpret_cast<void**>(&g_origModelLoad));
     if (status == MH_OK) status = MH_QueueEnableHook(reinterpret_cast<void*>(re5::addr::kFnModelLoad));
     if (status != MH_OK) {

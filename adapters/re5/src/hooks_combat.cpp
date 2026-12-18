@@ -14,6 +14,7 @@
 #include "bingo_units.h"
 #include "dev_audio.h"
 #include "engine.h"
+#include "hook_create.h"
 #include "hooks.h"
 #include "log.h"
 #include "memory.h"
@@ -1533,7 +1534,7 @@ std::uint8_t __fastcall ChangeActionDetour(std::uintptr_t self, void* edx, int i
 
 bool Hook(std::uintptr_t target, void* detour, void** original, const char* name) {
     auto* fn = reinterpret_cast<void*>(target);
-    MH_STATUS status = MH_CreateHook(fn, detour, original);
+    MH_STATUS status = CreateHookWaiting(fn, detour, original);
     if (status == MH_OK) {
         status = MH_QueueEnableHook(fn);
     }

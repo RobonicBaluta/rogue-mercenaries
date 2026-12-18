@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "engine.h"
+#include "hook_create.h"
 #include "hooks.h"
 #include "log.h"
 #include "memory.h"
@@ -272,7 +273,7 @@ bool InstallMercHooks() {
         return false;
     }
     auto* target = reinterpret_cast<void*>(re5::addr::kFnMercUpdateCountdown);
-    MH_STATUS status = MH_CreateHook(target, reinterpret_cast<void*>(&UpdateCountdownDetour),
+    MH_STATUS status = CreateHookWaiting(target, reinterpret_cast<void*>(&UpdateCountdownDetour),
                                      reinterpret_cast<void**>(&g_origUpdate));
     if (status == MH_OK) {
         status = MH_QueueEnableHook(target);
@@ -284,7 +285,7 @@ bool InstallMercHooks() {
     RM_LOGI("hook cMercs::UpdateCountdown at 0x%08X queued", static_cast<unsigned>(re5::addr::kFnMercUpdateCountdown));
     if (engine::Caps().mercIntro) {
         auto* start = reinterpret_cast<void*>(re5::addr::kFnMercStartState);
-        MH_STATUS s = MH_CreateHook(start, reinterpret_cast<void*>(&StartStateDetour), reinterpret_cast<void**>(&g_origStartState));
+        MH_STATUS s = CreateHookWaiting(start, reinterpret_cast<void*>(&StartStateDetour), reinterpret_cast<void**>(&g_origStartState));
         if (s == MH_OK) s = MH_QueueEnableHook(start);
         if (s == MH_OK) {
             RM_LOGI("hook the Mercenaries start at 0x%08X queued (a run skips the intro)", static_cast<unsigned>(re5::addr::kFnMercStartState));
@@ -297,9 +298,9 @@ bool InstallMercHooks() {
     if (engine::Caps().timeBonus) {
         auto* addTime = reinterpret_cast<void*>(re5::addr::kFnMercAddCountdown);
         auto* action = reinterpret_cast<void*>(re5::addr::kFnTimeBonusAction);
-        MH_STATUS a = MH_CreateHook(addTime, reinterpret_cast<void*>(&AddTimeDetour), reinterpret_cast<void**>(&g_origAddTime));
+        MH_STATUS a = CreateHookWaiting(addTime, reinterpret_cast<void*>(&AddTimeDetour), reinterpret_cast<void**>(&g_origAddTime));
         if (a == MH_OK) a = MH_QueueEnableHook(addTime);
-        MH_STATUS b = MH_CreateHook(action, reinterpret_cast<void*>(&TimeBonusActionDetour), reinterpret_cast<void**>(&g_origTimeBonus));
+        MH_STATUS b = CreateHookWaiting(action, reinterpret_cast<void*>(&TimeBonusActionDetour), reinterpret_cast<void**>(&g_origTimeBonus));
         if (b == MH_OK) b = MH_QueueEnableHook(action);
         if (a == MH_OK && b == MH_OK) {
             RM_LOGI("hooks cMercs::AddTime and the time-bonus pickup queued (chests)");
@@ -310,9 +311,9 @@ bool InstallMercHooks() {
     if (engine::Caps().mercHud) {
         auto* timer = reinterpret_cast<void*>(re5::addr::kFnCockpitDrawTimer);
         auto* hud = reinterpret_cast<void*>(re5::addr::kFnMerceHudDraw);
-        MH_STATUS a = MH_CreateHook(timer, reinterpret_cast<void*>(&CockpitTimerDetour), reinterpret_cast<void**>(&g_origCockpitTimer));
+        MH_STATUS a = CreateHookWaiting(timer, reinterpret_cast<void*>(&CockpitTimerDetour), reinterpret_cast<void**>(&g_origCockpitTimer));
         if (a == MH_OK) a = MH_QueueEnableHook(timer);
-        MH_STATUS b = MH_CreateHook(hud, reinterpret_cast<void*>(&MerceHudDrawDetour), reinterpret_cast<void**>(&g_origMerceHud));
+        MH_STATUS b = CreateHookWaiting(hud, reinterpret_cast<void*>(&MerceHudDrawDetour), reinterpret_cast<void**>(&g_origMerceHud));
         if (b == MH_OK) b = MH_QueueEnableHook(hud);
         if (a == MH_OK && b == MH_OK) {
             RM_LOGI("hooks cockpit timer draw and Mercenaries HUD draw queued (clock and score)");
