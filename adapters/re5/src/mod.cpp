@@ -18500,8 +18500,9 @@ void DriveDirector(double now) {
         auto spec = NativeDirectorSpawn(r, players, player);
         // A boss senses the player across its arena: the widest search the game's own spawns use
         // (search type 1 and a circle of 8000 units, seen once in the survey; most use 1000). It
-        // walked off into a wall with its descriptor's own (user playtest 2026-11-03, the Uroboros).
-        if (r.boss || r.add) {
+        // walked off into a wall with its descriptor's own (user playtest 2026-11-03, the Uroboros). Those an enemy called in
+        // (the Shrieker's two, the budget's since 2026-12-18) too: they answer the call.
+        if (r.boss || r.add || r.called) {
             spec.fields.emplace_back("search_type", 1.0);
             spec.fields.emplace_back("search_forward", 0.0);
             spec.fields.emplace_back("search_circle", 8000.0);
@@ -26716,7 +26717,8 @@ void DriveTraits(double now) {
                 t.ruled = true;
                 const int came = g->run->CallReinforcements(2, now);
                 if (came > 0) g->toasts.Push("The " + t.name + " calls for help");
-                RM_LOGI("new enemies: the %s %08X calls %d more", t.name.c_str(), static_cast<unsigned>(unit), came);
+                RM_LOGI("new enemies: the %s %08X calls %d more (the counter: %d left)", t.name.c_str(), static_cast<unsigned>(unit), came,
+                        g->run->RemainingEnemies());
             }
             // Its speed: the variant's, the mod's, swift's, enraged, mutated; the elites' swift writer keeps an elite's.
             const auto elite = g_elites.find(unit);

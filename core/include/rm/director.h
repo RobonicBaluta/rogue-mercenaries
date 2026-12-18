@@ -3,6 +3,7 @@
 #include <set>
 #include <array>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <optional>
 #include <string>
@@ -354,7 +355,7 @@ struct SpawnRequest {
     std::string variant;        // ArenaThreat::variants: its kind's id; empty: none
     int plaga = -1;             // ArenaThreat::plaga_forms: the mPlagaType it carries (0 none); -1: its profile's own
     std::string mod_enemy;      // ArenaThreat::mod_enemy: the mods folder's enemy it is; empty: the game's own
-    bool called = false;        // an add an enemy called (AddSpec::called): the adapter treats it as a regular enemy
+    bool called = false;        // an enemy's call for help (CallIn, or an add of AddSpec::called): a regular enemy to the adapter
     bool second_boss = false;   // the boss's second (AddSpec::second): a boss itself, with its name in break_in_name
     bool crew = false;          // one of the boss's crew (AddSpec::crew)
     std::string form;           // MapEnemy::form, MapBoss::form: a mod's own enemy built on unit_class; empty: the game's
@@ -438,6 +439,14 @@ public:
     /// The boss calls in `adds` from `at` on (a BossPhase): they come from map points like any spawn
     /// (outside the alive cap), but are not part of the budget, so the arena still clears on the boss.
     void AddWave(std::vector<AddSpec> adds, double at);
+    /// An enemy's call for help in a regular arena (the Shrieker's, EnemyMod rule "call_two"; the user, 2026-12-18: "when they
+    /// died they didn't count on the enemy counter"): `count` more of `enemy` join the budget and come from `at` on, all at
+    /// once, past the alive cap and the refill pause, each at a map point. Once asked for they are the budget's like any
+    /// other (counted dead, moved when stuck, retired, written off); one whose spawn fails leaves its place to the next
+    /// spawn. How many joined: none in a boss arena (AddWave's adds there) or once the director has given up.
+    int CallIn(const MapEnemy& enemy, int count, double at);
+    /// Called in (CallIn) and not asked of the adapter yet: their places are kept from every other spawn.
+    [[nodiscard]] int calls_waiting() const { return static_cast<int>(called_queue_.size()); }
     /// True while `unit_id` is a live add.
     [[nodiscard]] bool IsAdd(const std::string& unit_id) const { return adds_alive_.count(unit_id) > 0; }
     [[nodiscard]] int adds_alive() const { return static_cast<int>(adds_alive_.size()); }
@@ -514,7 +523,7 @@ public:
     /// Spawns kept failing (the adapter's give-up, 2026-12-09: six within 30 s, as online's): no more of the budget is asked
     /// for; the arena is complete once those already out are dead. Returns how many of the budget were never made (0 when
     /// all were); a later call writes off only what was given back since (a spawn that failed after it, one retired missing).
-    /// Boss adds are not part of the budget and still come.
+    /// Boss adds are not part of the budget and still come; a call for help not asked for yet (CallIn) is written off.
     int GiveUp();
     [[nodiscard]] bool given_up() const { return given_up_; }
 
@@ -605,6 +614,12 @@ private:
         double at = 0.0;
         int tries = 0;
     };
+    struct CalledIn {
+        const MapEnemy* enemy = nullptr;  // in called_enemies_
+        double at = 0.0;
+    };
+    std::vector<CalledIn> called_queue_;   // CallIn's, not asked for yet (their budget places kept)
+    std::deque<MapEnemy> called_enemies_;  // their roster entries (a deque: ticket_enemy_ points into it)
     std::vector<QueuedAdd> adds_queued_;                           // not asked for yet
     std::unordered_map<std::uint64_t, QueuedAdd> adds_pending_;   // ticket -> the add asked for
     StringMap<std::uint64_t> adds_alive_;                          // unit id -> ticket

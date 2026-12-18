@@ -495,8 +495,38 @@ std::vector<SpawnRequest> Director::Tick(double now, const std::vector<PlayerSpo
     const bool storySpot = map_.boss && map_.boss->spawn.has_value();
     int cap = std::max(1, map_.max_alive);
     if (threat_.max_alive > 0) cap = std::min(cap, threat_.max_alive);
+    // An enemy's call for help (CallIn): all at once, past the alive cap and the refill pause, each at a map point; the
+    // budget's from then on. While one waits for a point its place is kept from the spawns below.
+    for (auto it = called_queue_.begin(); it != called_queue_.end();) {
+        if (now < it->at) {
+            ++it;
+            continue;
+        }
+        const MapEnemy& enemy = *it->enemy;
+        const std::size_t who = PickSeat(players);
+        const int point = PickPointFor(players, who, prefer, enemy.special, enemy.ground);
+        if (point < 0) break;
+        SpawnRequest r;
+        r.ticket = next_ticket_++;
+        r.unit_class = enemy.unit_class;
+        r.seat = who < players.size() ? players[who].seat : -1;
+        FillVariant(enemy, r);
+        r.pos = map_.points[static_cast<std::size_t>(point)];
+        r.called = true;
+        pending_.emplace_back(r.ticket, point);
+        ticket_enemy_[r.ticket] = &enemy;  // called_enemies_ lives as long as the director
+        ++class_requested_[enemy.unit_class];
+        if (r.seat >= 0) ticket_seat_[r.ticket] = r.seat;
+        last_seat_ = r.seat;
+        last_point_ = point;
+        ++requested_;
+        if (threat_.mod_classes.count(r.unit_class) != 0) r.mod_enemy = threat_.mod_enemy;  // ArenaThreat::mod_enemy
+        out.push_back(std::move(r));
+        it = called_queue_.erase(it);
+    }
+    const int calling = calls_waiting();
     // A guard on its own spot (ArenaThreat::guard, the Signal Flare's crate): the first spawn, past the alive cap.
-    if (threat_.guard && !guard_done_ && !map_.boss && requested_ < budget_ && now >= guard_retry_at_) {
+    if (threat_.guard && !guard_done_ && !map_.boss && requested_ + calling < budget_ && now >= guard_retry_at_) {
         const ArenaThreat::Guard& gd = *threat_.guard;
         if (unavailable_.count(gd.enemy.unit_class) != 0) {
             guard_done_ = true;
@@ -523,7 +553,7 @@ std::vector<SpawnRequest> Director::Tick(double now, const std::vector<PlayerSpo
     const bool breakInDue = threat_.break_in && (threat_.timed_seconds > 0.0
                                                      ? Elapsed() >= threat_.break_in->at * threat_.timed_seconds
                                                      : static_cast<double>(dead_) >= threat_.break_in->at * static_cast<double>(budget_));
-    if (breakInDue && !break_in_done_ && !map_.boss && requested_ < budget_) {
+    if (breakInDue && !break_in_done_ && !map_.boss && requested_ + calling < budget_) {
         const ArenaThreat::BreakIn& b = *threat_.break_in;
         if (unavailable_.count(b.enemy.unit_class) != 0) {
             break_in_done_ = true;
@@ -558,7 +588,7 @@ std::vector<SpawnRequest> Director::Tick(double now, const std::vector<PlayerSpo
     if (break_in_done_ && !partner_done_ && threat_.break_in && threat_.break_in->partner && !map_.boss) {
         const ArenaThreat::BreakIn& b = *threat_.break_in;
         const MapEnemy& with = *b.partner;
-        if (unavailable_.count(with.unit_class) != 0 || requested_ >= budget_) {
+        if (unavailable_.count(with.unit_class) != 0 || requested_ + calling >= budget_) {
             partner_done_ = true;
         } else if (now >= partner_retry_at_) {
             const std::size_t who = PickSeat(players);
@@ -593,7 +623,7 @@ std::vector<SpawnRequest> Director::Tick(double now, const std::vector<PlayerSpo
         kept = (break_in_done_ ? 0 : 1) + (partner_done_ ? 0 : 1);
         if (!break_in_done_) kept = std::clamp(budget_ - static_cast<int>(std::ceil(threat_.break_in->at * budget_)), 0, kept);
     }
-    while (!boss_waiting_ && requested_ + kept < budget_ && alive() + pending() < cap && now >= next_spawn_time_) {
+    while (!boss_waiting_ && requested_ + kept + calling < budget_ && alive() + pending() < cap && now >= next_spawn_time_) {
         const MapEnemy* enemy = PickSpecial();
         if (enemy == nullptr) enemy = PickEnemy();
         // The player it comes for; a boss with a story spot appears there, any other unit at a map point.
@@ -774,6 +804,15 @@ void Director::AddWave(std::vector<AddSpec> adds, double at) {
     }
 }
 
+int Director::CallIn(const MapEnemy& enemy, int count, double at) {
+    if (map_.boss || given_up_ || count <= 0 || enemy.unit_class.empty() || unavailable_.count(enemy.unit_class) != 0) return 0;
+    called_enemies_.push_back(enemy);
+    const MapEnemy* kept = &called_enemies_.back();
+    for (int i = 0; i < count; ++i) called_queue_.push_back(CalledIn{kept, at});
+    budget_ += count;
+    return count;
+}
+
 bool Director::BossWaits(double now, const std::optional<std::array<double, 3>>& player) const {
     if (!map_.boss || !map_.boss->spawn || requested_ > 0 || !player) return false;
     const MapBoss& b = *map_.boss;
@@ -920,6 +959,7 @@ void Director::SpawnFailed(std::uint64_t ticket) {
 int Director::GiveUp() {
     const int off = std::max(0, budget_ - requested_);
     budget_ -= off;  // == requested_: nothing more is asked for
+    called_queue_.clear();  // a call not asked for yet is part of `off`
     // A boss never made: its second, which waits for him, never comes either.
     if (map_.boss && requested_ == 0 && second_ == SecondBoss::Coming) {
         second_ = SecondBoss::Gone;

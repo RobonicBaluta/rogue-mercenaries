@@ -822,6 +822,64 @@ TEST_CASE("a boss with a story spot appears there once the player comes near", "
 }
 
 // A boss's second wind (MapBoss phases; the user, 2026-11-22, Midnight Wesker).
+// The Shrieker's call (EnemyMod rule "call_two"; the user, 2026-12-18: "there's a bunch of enemies and when they died they
+// didn't count on the enemy counter, there's more enemies than the counter"; 0.3.9f's log: The Port, budget 39, 43 kills).
+TEST_CASE("an enemy's call for help joins the arena's count: the counter goes up by two and the arena waits for them",
+          "[director]") {
+    ContentSources src = test::FixtureSources();
+    src.maps = kMapsJson;
+    const auto content = test::Load(src);
+    test::Harness h(content);
+    h.rc.SetMapStage(4);
+    REQUIRE(h.rc.StartRun("alpha", 3).ok());
+    REQUIRE(h.rc.BeginArena(0.0).ok());
+    REQUIRE(h.rc.DirectorActive());
+    const int budget = h.rc.RemainingEnemies();
+    REQUIRE(budget > 2);
+    int id = 0;
+    std::vector<std::string> regular, called;
+    const auto spawn = [&](double now) {
+        for (const SpawnRequest& r : h.rc.DirectorTick(now, std::nullopt)) {
+            CHECK_FALSE(r.add);
+            const std::string unit = "u" + std::to_string(++id);
+            h.rc.DirectorSpawned(r.ticket, unit);
+            (r.called ? called : regular).push_back(unit);
+        }
+    };
+    int kills = 0;
+    const auto kill = [&](std::vector<std::string>& units, double now) {
+        for (const std::string& unit : units) {
+            KillEvent k;
+            k.now = now;
+            k.by_player = true;
+            k.enemy_id = unit;
+            const KillOutcome out = h.rc.OnEnemyKilled(k);
+            CHECK(out.counted);
+            CHECK_FALSE(out.ignored);
+            ++kills;
+        }
+        units.clear();
+    };
+    spawn(0.0);
+    REQUIRE_FALSE(regular.empty());
+    CHECK(h.rc.CallReinforcements(2, 1.0) == 2);
+    CHECK(h.rc.RemainingEnemies() == budget + 2);  // the counter shows them at once
+    spawn(1.0);
+    CHECK(called.size() == 2);  // past the alive cap of 3
+    // Every other enemy dies first: the two called in are what is left, on the counter too.
+    for (double now = 2.0; now < 600.0 && kills < budget; now += 5.0) {
+        kill(regular, now);
+        if (kills < budget) spawn(now);
+    }
+    CHECK(kills == budget);
+    CHECK(regular.empty());
+    CHECK(h.rc.RemainingEnemies() == 2);
+    CHECK_FALSE(h.rc.IsArenaComplete());
+    kill(called, 700.0);
+    CHECK(h.rc.RemainingEnemies() == 0);
+    CHECK(h.rc.IsArenaComplete());
+}
+
 TEST_CASE("a boss's adds come at their time from map points and never count toward the budget", "[director]") {
     MapDef map = TestMap(5);
     map.boss = MapBoss{"uEm81", "Wesker", 8500};

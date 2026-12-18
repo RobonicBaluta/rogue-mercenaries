@@ -4167,20 +4167,35 @@ int RunController::CallReinforcements(int count, double now) {
         if (common == nullptr || e.weight > common->weight) common = &e;
     }
     if (common == nullptr) return 0;
-    std::vector<Director::AddSpec> adds;
-    for (int i = 0; i < count; ++i) {
-        Director::AddSpec spec;
-        spec.enemy = *common;
-        spec.enemy.max_alive = 0;
-        spec.enemy.home = -1;
-        spec.called = true;  // regular enemies, not a boss's adds
-        adds.push_back(std::move(spec));
+    MapEnemy called = *common;
+    called.max_alive = 0;
+    called.home = -1;
+    int came = 0;
+    bool joined = false;
+    if (!director_->map().boss) {
+        // A regular arena: they join its budget, so the counter shows them and the arena waits for them (the user, 2026-12-18:
+        // "when they died they didn't count on the enemy counter, there's more enemies than the counter").
+        came = director_->CallIn(called, count, now);
+        if (ArenaMetrics* a = CurrentArena(); a != nullptr && came > 0) a->budget += came;
+        joined = came > 0;
+    } else {
+        // A boss arena clears on its boss: they come as its adds, outside the budget.
+        std::vector<Director::AddSpec> adds;
+        for (int i = 0; i < count; ++i) {
+            Director::AddSpec spec;
+            spec.enemy = called;
+            spec.called = true;  // regular enemies, not a boss's adds
+            adds.push_back(std::move(spec));
+        }
+        director_->AddWave(std::move(adds), now);
+        came = count;
     }
-    director_->AddWave(std::move(adds), now);
+    if (came <= 0) return 0;
     Event e = MakeEvent(EventType::PerkTriggered);
-    e.Add("source", "enemy").Add("trigger", "call_two").Add("class", common->unit_class).Add("count", count).Add("now", now);
+    e.Add("source", "enemy").Add("trigger", "call_two").Add("class", common->unit_class).Add("count", came).Add("budget", joined)
+        .Add("remaining", RemainingEnemies()).Add("now", now);
     Emit(std::move(e));
-    return count;
+    return came;
 }
 
 std::optional<MapEnemy> RunController::EnragedBossAdd() const {

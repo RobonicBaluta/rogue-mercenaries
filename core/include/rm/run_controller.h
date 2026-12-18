@@ -560,7 +560,9 @@ public:
     /// falls past (each once), boss_adds of EnragedBossAdd come (Director::AddWave, at `now`). The adds called now; 0 none.
     int EnragedBossHealth(double share, double now);
     /// A mod enemy's call (EnemyMod rule "call_two", the Shrieker: "its call brings two more Majini"): `count` of the arena's
-    /// most common regular enemy the director can make, as adds. Offline only; how many came.
+    /// most common regular enemy the director can make. In a regular arena they join its budget (Director::CallIn: the enemy
+    /// counter goes up by them, each death takes one off, the arena waits for them); in a boss arena they are the boss's adds.
+    /// Offline only; how many came (0: none could, the director given up or no such enemy).
     int CallReinforcements(int count, double now);
     /// This arena's champion is the run's boss champion (RunControllerOptions::boss_champion), not a map's heavyweight.
     [[nodiscard]] bool BossChampionNow() const { return boss_champion_ && Champion() == boss_champion_.get(); }

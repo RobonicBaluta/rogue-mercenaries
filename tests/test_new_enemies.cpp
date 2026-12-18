@@ -490,6 +490,77 @@ TEST_CASE("an enemy's call for help brings regular enemies: the director's add s
     CHECK(bossSeen == 1);
 }
 
+// The Shrieker's call in a regular arena (the user, 2026-12-18: "there's a bunch of enemies and when they died they didn't
+// count on the enemy counter, there's more enemies than the counter"): the two it calls are the budget's, not adds.
+TEST_CASE("an enemy's call for help in a regular arena joins the budget: at once past the cap, dead as the budget's",
+          "[director]") {
+    const MapDef map = OneMajiniMap(2);
+    Director d(map, 6, 1, 3);
+    int id = 0;
+    const auto first = d.Tick(0.0, std::nullopt);
+    REQUIRE(first.size() == 2);  // the alive cap
+    for (const SpawnRequest& r : first) d.Spawned(r.ticket, "u" + std::to_string(++id));
+    CHECK(d.CallIn(map.roster.front(), 2, 1.0) == 2);
+    CHECK(d.budget() == 8);
+    CHECK(d.calls_waiting() == 2);
+    CHECK(d.Tick(0.5, std::nullopt).empty());  // not before their time
+    const auto called = d.Tick(1.0, std::nullopt);
+    REQUIRE(called.size() == 2);  // both at once, past the cap of 2
+    for (const SpawnRequest& r : called) {
+        CHECK(r.called);
+        CHECK_FALSE(r.add);
+        CHECK(r.unit_class == "uEm10");
+    }
+    CHECK(d.calls_waiting() == 0);
+    d.Spawned(called[0].ticket, "c1");
+    CHECK_FALSE(d.IsAdd("c1"));
+    d.SpawnFailed(called[1].ticket);  // its place goes back to the budget: the next spawn takes it
+    CHECK(d.Died("c1"));
+    CHECK(d.dead() == 1);
+    // Everything else until the arena is done: eight deaths, the two called in among them.
+    CHECK(d.Died("u1"));
+    CHECK(d.Died("u2"));
+    int more = 0;
+    for (double now = 2.0; now < 300.0 && !d.complete(); now += 5.0) {
+        for (const SpawnRequest& r : d.Tick(now, std::nullopt)) {
+            const std::string unit = "u" + std::to_string(++id);
+            d.Spawned(r.ticket, unit);
+            CHECK(d.Died(unit));
+            ++more;
+        }
+    }
+    CHECK(d.complete());
+    CHECK(d.dead() == 8);
+    CHECK(more == 5);  // 8 - the first two - the one called in that came
+
+    // A call waiting for its time keeps its places from the other spawns, room under the cap or not.
+    const MapDef roomy = OneMajiniMap(12);
+    Director w(roomy, 2, 1, 3);
+    REQUIRE(w.Tick(0.0, std::nullopt).size() == 2);  // the whole budget out
+    CHECK(w.CallIn(roomy.roster.front(), 2, 10.0) == 2);
+    CHECK(w.Tick(5.0, std::nullopt).empty());
+    const auto late = w.Tick(10.0, std::nullopt);
+    REQUIRE(late.size() == 2);
+    CHECK(late[0].called);
+    CHECK(late[1].called);
+
+    // One still waiting for its time when the director gives up is written off with the rest of the budget.
+    Director g(map, 6, 1, 3);
+    for (const SpawnRequest& r : g.Tick(0.0, std::nullopt)) g.Spawned(r.ticket, "g" + std::to_string(++id));
+    CHECK(g.CallIn(map.roster.front(), 2, 100.0) == 2);
+    CHECK(g.GiveUp() == 6);  // 8 - the two out
+    CHECK(g.calls_waiting() == 0);
+    CHECK(g.Tick(200.0, std::nullopt).empty());
+    CHECK(g.CallIn(map.roster.front(), 2, 200.0) == 0);  // nothing more once given up
+
+    // A boss arena clears on its boss: no call joins its budget (the run brings them as its adds).
+    MapDef bossMap = OneMajiniMap(2);
+    bossMap.boss = MapBoss{"uEm81", "Wesker", 8500};
+    Director b(bossMap, 1, 1, 3);
+    CHECK(b.CallIn(map.roster.front(), 2, 0.0) == 0);
+    CHECK(b.budget() == 1);
+}
+
 // The Kijuju Town looks spawned with the descriptor's random look stood still in a T-pose with no lower body (the user,
 // 2026-12-14, The Bridge: adapter.log "director: uEm1e still 78 s"): the game's own data names a look for every placement of
 // theirs (s100, s102), where every Mercenaries uEm10 has -1 (random). The director now names one from the entry's montages.
