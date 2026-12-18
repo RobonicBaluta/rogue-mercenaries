@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-18T16:04:56+01:00",
+ "updated": "2026-12-18T17:11:57+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -16115,7 +16115,7 @@
    "rank": 85,
    "stage": "building",
    "created": "2026-12-18T15:07:15+01:00",
-   "updated": "2026-12-18T15:13:57+01:00",
+   "updated": "2026-12-18T16:41:28+01:00",
    "history": [
     {
      "at": "2026-12-18T15:07:15+01:00",
@@ -16140,9 +16140,61 @@
      "by": "claude",
      "stage": "building",
      "text": "Found it: the Shrieker's call for help brings 2 Majini outside the arena's count (log 13:47:57 and 13:48:38, The Port: budget 39, 43 kills). Making them join the count; building and testing"
+    },
+    {
+     "at": "2026-12-18T16:41:28+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Built and tested (both trees, every test; the new tests fail with the old code). Landing on main under the gate's lock (another chat's edits sit in mod.cpp there), then the test DLL goes on both PCs"
     }
    ],
-   "progress": "Found it: the Shrieker's call for help brings 2 Majini outside the arena's count (log 13:47:57 and 13:48:38, The Port: budget 39, 43 kills). Making them join the count; building and testing",
+   "progress": "Built and tested (both trees, every test; the new tests fail with the old code). Landing on main under the gate's lock (another chat's edits sit in mod.cpp there), then the test DLL goes on both PCs",
+   "waiting": ""
+  },
+  {
+   "id": "question-for-the-mod-creator",
+   "title": "question for the mod creator.",
+   "ask": "question for the mod creator. midnight wesker has 0.7x max health, but his predator perk gives 0.85x max health. which value does the game use?\nits a multiple, or should be, so the answer should be somewhere 0,65, no?",
+   "source": "You, 2026-12-18",
+   "area": "gameplay",
+   "priority": "next",
+   "rank": 86,
+   "stage": "building",
+   "created": "2026-12-18T16:26:58+01:00",
+   "updated": "2026-12-18T17:11:57+01:00",
+   "history": [
+    {
+     "at": "2026-12-18T16:26:58+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-18T16:26:58+01:00",
+     "by": "you",
+     "stage": "building",
+     "text": "Sent to Claude: build it"
+    },
+    {
+     "at": "2026-12-18T16:27:07+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading how Midnight Wesker's 0.7x health and the Predator perk's 0.85x combine in the code"
+    },
+    {
+     "at": "2026-12-18T16:34:12+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Answer: they multiply. Midnight Wesker x0.7 with Predator x0.85 = x0.595, 595 health of 1000 (ApplyPerkBuild; the 0.65 guess is a bit high). Building: the PERKS, SHOP and skin rows say the combined health, with tests pinning it"
+    },
+    {
+     "at": "2026-12-18T17:11:57+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Built and tested (both trees, negative control, a second read: 4 fixes). Landing 93670565 through the gate (waiting for another landing), then installing on both PCs"
+    }
+   ],
+   "progress": "Built and tested (both trees, negative control, a second read: 4 fixes). Landing 93670565 through the gate (waiting for another landing), then installing on both PCs",
    "waiting": ""
   }
  ],
