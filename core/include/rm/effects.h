@@ -70,6 +70,22 @@ std::optional<Bytes> ReadArchiveEntry(const Bytes& archive, std::string_view pat
 /// archive (or not the whole table).
 std::optional<int> DropArchiveEntries(Bytes& head, const std::vector<std::string>& drop);
 
+/// A resource type's hash as archives and the game's DTI (+0x20) hold it: CRC-32 of its class name, inverted, top bit
+/// cleared ("rTexture" 0x241F5DEB, "rSoundMotionSe" 0x4CA26828).
+std::uint32_t ResourceTypeHash(std::string_view name);
+
+struct ArchiveRename {
+    std::string from;        // an entry's name (any case)
+    std::uint32_t type = 0;  // its type (ResourceTypeHash)
+    std::string to;          // its new name, at most 63 characters
+};
+
+/// Renames entries in an archive's table in place (`head` as DropArchiveEntries takes it): each entry named `from` (any
+/// case) of type `type` gets the name `to`, unless the archive already has a `to` of that type (the game would keep only
+/// one of them). Leon Definitive Edition's Jacket names its motion sounds after the Normal costume's (2026-12-18,
+/// rm::SkinModFile::rename). How many it renamed; nullopt when `head` is no archive (or not the whole table).
+std::optional<int> RenameArchiveEntries(Bytes& head, const std::vector<ArchiveRename>& renames);
+
 /// The recoloured flamethrower, by element: its stream (from wp2100), the stream's companion (from
 /// wp2104) and a small flame for a hit's look (from wp2103), at "effect\efl\wp\wp21\wp21<code><n>".
 struct FlameLook {

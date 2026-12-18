@@ -1117,7 +1117,14 @@
             "files": [
               {
                 "name": "uPl00ChrisCos2.arc",
-                "size": 90341329
+                "size": 90341329,
+                "rename": [
+                  {
+                    "from": "sound\\se\\pl\\se_pl00",
+                    "type": "rSoundMotionSe",
+                    "to": "sound\\se\\pl\\se_pl0006"
+                  }
+                ]
               }
             ],
             "portrait": {

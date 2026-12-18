@@ -269,6 +269,46 @@ TEST_CASE("a mod skin needs its mod installed", "[characters]") {
         INFO(bad);
         CHECK(has(errors([bad](json& s) { s["mod"]["files"][0]["drop"] = json::array({bad}); }), "an entry's name in the archive"));
     }
+
+    // An entry the slot's class asks for under another name (2026-12-18, Leon Jacket's motion sounds): its name, type, new name.
+    const auto rename = [](const char* from, const char* type, const char* to) {
+        return json::array({json{{"from", from}, {"type", type}, {"to", to}}});
+    };
+    CHECK(errors([&](json& s) { s["mod"]["files"][0]["rename"] = rename("sound\\se\\pl\\se_pl00", "rSoundMotionSe", "sound\\se\\pl\\se_pl0006"); })
+              .empty());
+    CHECK(has(errors([&](json& s) { s["mod"]["files"][0]["rename"] = rename("sound\\se\\pl\\se_pl00", "rSoundMotionSe", "c:x"); }),
+              "an entry's name in the archive"));
+    CHECK(has(errors([&](json& s) { s["mod"]["files"][0]["rename"] = rename("..\\x", "rSoundMotionSe", "sound\\x"); }),
+              "an entry's name in the archive"));
+    CHECK(has(errors([&](json& s) { s["mod"]["files"][0]["rename"] = rename("sound\\x", "mse", "sound\\y"); }), "a resource type's name"));
+    CHECK(has(errors([&](json& s) { s["mod"]["files"][0]["rename"] = json::array(); }), "must list {from, type, to}"));
+    CHECK(has(errors([&](json& s) { s["mod"]["files"][0]["rename"] = json::array({"sound\\x"}); }), "a rename must be an object"));
+    CHECK(has(errors([&](json& s) { s["mod"]["files"][0]["rename"] = json::array({json{{"from", "sound\\x"}, {"type", "rSoundMotionSe"}}}); }),
+              "'to'"));
+    CHECK(has(errors([&](json& s) { s["mod"]["files"][0]["rename"] = rename("sound\\x", "rSoundMotionSe", std::string(64, 'x').c_str()); }),
+              "an entry's name in the archive"));
+    CHECK(has(errors([&](json& s) {
+                  s["mod"]["files"][0]["rename"] = json::array({json{{"from", "sound\\x"}, {"type", "rSoundMotionSe"}, {"to", "sound\\y"}, {"as", 1}}});
+              }),
+              "unknown field 'as'"));
+}
+
+TEST_CASE("Leon Jacket's motion sounds are read under the name its costume's class asks for", "[characters]") {
+    // 2026-12-18, Discord "Jacket Leon has the wrong voice" (brody): the Jacket's archive (Chris's slot 2, uPl00ChrisCos2)
+    // names its motion sounds se_pl00 as DSC's does, while the Cos2 class asks for se_pl0006; DSC's voice was right.
+    const ContentLoadResult shipped = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(shipped.ok());
+    const SkinDef* jacket = FindSkin(*shipped.content->FindCharacter("leon"), "leon_jacket");
+    REQUIRE(jacket != nullptr);
+    REQUIRE(jacket->mod.has_value());
+    REQUIRE(jacket->mod->files.size() == 1);
+    CHECK(jacket->mod->files[0].name == "uPl00ChrisCos2.arc");
+    REQUIRE(jacket->mod->files[0].rename.size() == 1);
+    CHECK(jacket->mod->files[0].rename[0].from == "sound\\se\\pl\\se_pl00");
+    CHECK(jacket->mod->files[0].rename[0].type == "rSoundMotionSe");
+    CHECK(jacket->mod->files[0].rename[0].to == "sound\\se\\pl\\se_pl0006");
+    // DSC's archive (the Normal slot) names them as its class asks.
+    CHECK(FindSkin(*shipped.content->FindCharacter("leon"), "leon_dsc")->mod->files[0].rename.empty());
 }
 
 TEST_CASE("Claire Ultimate II's archive is read without its leftover model", "[characters]") {

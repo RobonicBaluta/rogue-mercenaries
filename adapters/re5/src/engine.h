@@ -252,6 +252,11 @@ std::uintptr_t LoadedModel(const char* path);
 /// Every resource in memory whose path starts with `prefix` (the table holds them in lower case: "pawn\wp\rm\fwp02gold\"),
 /// as "path (type hash)", sorted; at most `most`.
 std::vector<std::string> ResourcesUnder(const std::string& prefix, std::size_t most);
+/// The players' voice in memory (2026-12-18, Discord "Jacket Leon has the wrong voice"): every resource under
+/// sound\se\pl\se_pl and sound\bgm\emo_vo as "path type from" (type: pkg, req, motion, attr, data, stream; from: "arc"
+/// when an archive brought it, the resource's +0x48 bit 7, else "loose", the game's own file under nativePC_MT), its
+/// state byte (+0x4C) and references (+0x44); a voice stream request's first line's file. At most `most`.
+std::vector<std::string> VoiceResources(std::size_t most);
 /// The archive (rArchive) at `path` ("Image\Archive\rmFinish_fwp02gold", no extension) with a reference held for the caller
 /// (ReleaseResource): looked up, else loaded now from nativePC_MT (with every resource it holds). Only for an archive whose
 /// file is there (resources::ArchiveFileThere): a missing one ends the game. `loaded` says which. 0: none, or the DTI is not

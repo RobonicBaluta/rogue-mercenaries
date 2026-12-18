@@ -845,12 +845,39 @@ void ParseSkinMod(const Diag& md, const json& m, SkinMod& mod) {
                 md.Error("a file must be an object {name, size}");
                 continue;
             }
-            CheckKeys(md, f, {"name", "size", "sizes", "drop"});
+            CheckKeys(md, f, {"name", "size", "sizes", "drop", "rename"});
+            const auto entryName = [](const std::string& d) {
+                return !d.empty() && d.size() < 64 && d.find(':') == std::string::npos && d.find("..") == std::string::npos &&
+                       d.front() != '\\' && d.front() != '/';
+            };
             if (GetStringList(md, f, "drop", entry.drop, false)) {
                 for (const std::string& d : entry.drop) {
-                    if (d.empty() || d.size() >= 64 || d.find(':') != std::string::npos || d.find("..") != std::string::npos ||
-                        d.front() == '\\' || d.front() == '/') {
-                        md.Error("drop " + Q(d) + " must be an entry's name in the archive (\"pawn\\pl\\pl14\\model\\pl2100x\")");
+                    if (!entryName(d)) md.Error("drop " + Q(d) + " must be an entry's name in the archive (\"pawn\\pl\\pl14\\model\\pl2100x\")");
+                }
+            }
+            // An entry the costume slot's class asks for under another name (2026-12-18, Leon Jacket's motion sounds).
+            if (const json* renames = Get(f, "rename")) {
+                if (!renames->is_array() || renames->empty()) md.Error("field 'rename' must list {from, type, to} entries");
+                else {
+                    for (const json& r : *renames) {
+                        SkinModFile::Rename one;
+                        if (!r.is_object()) {
+                            md.Error("a rename must be an object {from, type, to}");
+                            continue;
+                        }
+                        CheckKeys(md, r, {"from", "type", "to"});
+                        GetString(md, r, "from", one.from, true);
+                        GetString(md, r, "type", one.type, true);
+                        GetString(md, r, "to", one.to, true);
+                        for (const std::string* name : {&one.from, &one.to}) {
+                            if (!entryName(*name)) {
+                                md.Error("rename " + Q(*name) + " must be an entry's name in the archive (\"sound\\se\\pl\\se_pl0006\")");
+                            }
+                        }
+                        if (one.type.size() < 2 || one.type.front() != 'r' || one.type.find_first_of(" \\/:.") != std::string::npos) {
+                            md.Error("rename type " + Q(one.type) + " must be a resource type's name (\"rSoundMotionSe\")");
+                        }
+                        entry.rename.push_back(std::move(one));
                     }
                 }
             }

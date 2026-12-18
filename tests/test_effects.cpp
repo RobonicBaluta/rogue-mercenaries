@@ -351,6 +351,65 @@ TEST_CASE("an archive's table can leave entries out, the others read as before",
     CHECK_FALSE(DropArchiveEntries(notArc, {"x"}).has_value());
 }
 
+// A mod's costume can name an entry otherwise than its slot's class asks (2026-12-18, Discord "Jacket Leon has the wrong
+// voice": Leon Jacket's motion sounds as "se_pl00", where the Cos2 class asks for "se_pl0006"): the archive's table with that
+// entry renamed, only that one (its type too), the rest of the file as it was.
+TEST_CASE("an archive's entry can take the name its costume's class asks for", "[fx]") {
+    CHECK(ResourceTypeHash("rTexture") == kTypeTexture);
+    CHECK(ResourceTypeHash("rEffectList") == kTypeEffectList);
+    CHECK(ResourceTypeHash("rSoundMotionSe") == 0x4CA26828u);
+    const std::uint32_t motion = ResourceTypeHash("rSoundMotionSe");
+    std::vector<ArcEntry> entries = {{"sound\\se\\pl\\se_pl00", kTypeTexture, MakeTexture()},
+                                     {"sound\\se\\pl\\se_pl00", motion, MakeAnim()},
+                                     {"sound\\se\\pl\\se_pl00", kTypeEffectList, MakeEffectList()}};
+    const Bytes arc = WriteArchive(entries);
+    REQUIRE(arc.size() > 0x8000);
+    Bytes head = arc;
+    const auto renamed = RenameArchiveEntries(head, {{"SOUND\\se\\pl\\se_pl00", motion, "sound\\se\\pl\\se_pl0006"}});  // any case
+    REQUIRE(renamed.has_value());
+    CHECK(*renamed == 1);
+    CHECK(head[6] == 3);
+    CHECK(head.size() == arc.size());
+    CHECK(std::equal(head.begin() + 8 + 3 * 80, head.end(), arc.begin() + 8 + 3 * 80));  // the data where it was
+    const auto back = ReadArchiveEntry(head, "sound\\se\\pl\\se_pl0006", motion);
+    REQUIRE(back.has_value());
+    CHECK(*back == entries[1].data);
+    CHECK_FALSE(ReadArchiveEntry(head, "sound\\se\\pl\\se_pl00", motion).has_value());
+    for (const std::size_t i : {std::size_t{0}, std::size_t{2}}) {  // the same name of other types: as they were
+        INFO(i);
+        const auto other = ReadArchiveEntry(head, entries[i].path, entries[i].type);
+        REQUIRE(other.has_value());
+        CHECK(*other == entries[i].data);
+    }
+    // Once renamed, the same rename changes nothing (the copy made again from it is the same); another type's entry of
+    // that name still can be.
+    Bytes twice = head;
+    CHECK(RenameArchiveEntries(twice, {{"sound\\se\\pl\\se_pl00", motion, "sound\\se\\pl\\se_pl0006"}}) == std::optional<int>(0));
+    CHECK(twice == head);
+    Bytes other = head;
+    CHECK(RenameArchiveEntries(other, {{"sound\\se\\pl\\se_pl00", kTypeTexture, "sound\\se\\pl\\se_pl0006"}}) == std::optional<int>(1));
+    // A rename to its own name, or to a name already there in another case: nothing changes.
+    Bytes self = arc;
+    CHECK(RenameArchiveEntries(self, {{"sound\\se\\pl\\se_pl00", motion, "SOUND\\se\\pl\\se_pl00"}}) == std::optional<int>(0));
+    CHECK(self == arc);
+    // An archive that already has the name the class asks for keeps both as they are (the game would keep one copy only).
+    entries.push_back({"sound\\se\\pl\\se_pl0006", motion, MakeTexture()});
+    Bytes taken = WriteArchive(entries);
+    const Bytes takenBefore = taken;
+    CHECK(RenameArchiveEntries(taken, {{"sound\\se\\pl\\se_pl00", motion, "sound\\se\\pl\\se_pl0006"}}) == std::optional<int>(0));
+    CHECK(RenameArchiveEntries(taken, {{"sound\\se\\pl\\se_pl00", motion, "SOUND\\SE\\PL\\SE_PL0006"}}) == std::optional<int>(0));
+    CHECK(taken == takenBefore);
+    // No such entry, a name too long for the table: nothing changes; not an archive, not the whole table: nullopt.
+    Bytes none = arc;
+    CHECK(RenameArchiveEntries(none, {{"sound\\nothing", motion, "sound\\x"}, {"sound\\se\\pl\\se_pl00", motion, std::string(64, 'x')}}) ==
+          std::optional<int>(0));
+    CHECK(none == arc);
+    Bytes cut(arc.begin(), arc.begin() + 8 + 80);
+    CHECK_FALSE(RenameArchiveEntries(cut, {{"x", motion, "y"}}).has_value());
+    Bytes notArc = {'T', 'E', 'X', 0, 0, 0, 0, 0};
+    CHECK_FALSE(RenameArchiveEntries(notArc, {{"x", motion, "y"}}).has_value());
+}
+
 // The big parts of the mod's effects load only for guns that show them (Discord "RE6 chris causes memory overrun crash",
 // 2026-12-12: a 2 GB game ran out of memory on Prison's first frame with a big costume; one archive was about 25 MB).
 TEST_CASE("the flamethrower's streams are wanted by a flamethrower whose element has one, Plague's cloud by an evolved Toxic gun", "[fx]") {

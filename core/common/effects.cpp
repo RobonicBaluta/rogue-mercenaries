@@ -6,6 +6,7 @@
 #include <cstring>
 
 #include "rm/inflate.h"
+#include "rm/zip.h"
 
 namespace rm::fx {
 namespace {
@@ -258,6 +259,44 @@ std::optional<int> DropArchiveEntries(Bytes& head, const std::vector<std::string
     head[6] = static_cast<std::uint8_t>(kept & 0xFF);
     head[7] = static_cast<std::uint8_t>(kept >> 8);
     return static_cast<int>(count - kept);
+}
+
+std::uint32_t ResourceTypeHash(std::string_view name) { return ~Crc32(name) & 0x7FFFFFFFu; }
+
+std::optional<int> RenameArchiveEntries(Bytes& head, const std::vector<ArchiveRename>& renames) {
+    if (head.size() < 8 || std::memcmp(head.data(), "ARC\0", 4) != 0) return std::nullopt;
+    const std::size_t count = U16(head.data() + 6);
+    if (8 + count * kArcEntry > head.size()) return std::nullopt;
+    const auto lower = [](std::string_view text) {
+        std::string out(text);
+        for (char& ch : out) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        return out;
+    };
+    const auto nameAt = [&](std::size_t i) {
+        const auto* name = reinterpret_cast<const char*>(head.data() + 8 + i * kArcEntry);
+        return lower(std::string_view(name, strnlen(name, kArcPath)));
+    };
+    const auto find = [&](const std::string& path, std::uint32_t type) {
+        for (std::size_t i = 0; i < count; ++i) {
+            if (U32(head.data() + 8 + i * kArcEntry + kArcPath) == type && nameAt(i) == path) return i;
+        }
+        return count;
+    };
+    int renamed = 0;
+    for (const ArchiveRename& r : renames) {
+        if (r.to.empty() || r.to.size() >= kArcPath) continue;
+        const std::string from = lower(r.from), to = lower(r.to);
+        if (from == to || find(to, r.type) != count) continue;
+        for (std::size_t i = 0; i < count; ++i) {
+            std::uint8_t* e = head.data() + 8 + i * kArcEntry;
+            if (U32(e + kArcPath) != r.type || nameAt(i) != from) continue;
+            std::fill(e, e + kArcPath, 0);
+            std::memcpy(e, r.to.data(), r.to.size());
+            ++renamed;
+            break;  // a second entry of that name and type would now be a duplicate of the first
+        }
+    }
+    return renamed;
 }
 
 std::string FlameEffectPath(char code, int part) {

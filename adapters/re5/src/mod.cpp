@@ -687,6 +687,16 @@ void ObserveMatch(double now) {
             // the card's memory (gpu_memory.h; an ERR08 with the address space half free, 2026-12-13).
             RM_LOGI("memory: %s; %s; %d stack guard(s) put back", addrspace::Now().c_str(), gpumem::Now().c_str(),
                     stackguard::PutBack());
+            // Whose voice the players' sounds are (2026-12-18, Discord "Jacket Leon has the wrong voice": a mod costume
+            // spoke with Chris's): each voice file in memory and where it came from, "arc" (the costume's archive, a
+            // mod's when it wears one) or "loose" (the game's own file). The first 8 matches of a session.
+            static int voiceLogged = 0;
+            if (voiceLogged < 8) {
+                ++voiceLogged;
+                std::string voice;
+                for (const std::string& v : engine::VoiceResources(14)) voice += (voice.empty() ? "" : "; ") + v;
+                RM_LOGI("voice: %s: %s", m.localClass.c_str(), voice.empty() ? "none in memory" : voice.c_str());
+            }
             // A developer's check of Present's out of memory and the game's reset (device_lost.cpp; TESTING.md): the file
             // present_oom_test.flag in the data folder, empty or how many failures in a row (1 to 9).
             std::error_code flagError;
@@ -2643,22 +2653,35 @@ std::filesystem::path CustomGunArchive(const CustomGun& gun, const std::string& 
 
 // A copy of a mod's archive without the entries its content drops (rm::SkinModFile::drop): a leftover the game must not
 // load (2026-12-01, the user: "claire got error on ultimate II": its pl2100x names Sheva Business's textures, and the game
-// stopped on "Failed open file ... pl0f00_33uphair_BM.tex"). Made from the player's own file once a version of it (named by
-// its size and time) in <data>\generated\mods, only its table rewritten (rm::fx::DropArchiveEntries: the data stays where
-// it was); the mod's own file is left as it is. Empty when it cannot be made: the original is read then, as before.
-std::filesystem::path ArchiveWithout(const std::filesystem::path& source, const std::vector<std::string>& drop, const std::string& tag) {
+// stopped on "Failed open file ... pl0f00_33uphair_BM.tex"); and with the entries its content renames (::rename) under the
+// names the costume slot's class asks for (2026-12-18, Discord "Jacket Leon has the wrong voice": Leon Jacket's motion
+// sounds). Made from the player's own file once a version of it (named by its size and time) in <data>\generated\mods,
+// only its table rewritten (rm::fx::DropArchiveEntries, RenameArchiveEntries: the data stays where it was); the mod's own
+// file is left as it is. Empty when it cannot be made: the original is read then, as before.
+std::filesystem::path ArchiveWithout(const std::filesystem::path& source, const rm::SkinModFile& f, const std::string& tag) {
+    const std::vector<std::string>& drop = f.drop;
+    std::vector<rm::fx::ArchiveRename> renames;
+    for (const rm::SkinModFile::Rename& r : f.rename) renames.push_back({r.from, rm::fx::ResourceTypeHash(r.type), r.to});
     std::error_code ec;
     const auto size = std::filesystem::file_size(source, ec);
     if (ec) return {};
     const auto time = std::filesystem::last_write_time(source, ec).time_since_epoch().count();
     const std::filesystem::path folder = g->paths.dataDir / L"generated" / L"mods";
-    std::string dropKey;  // another drop list makes another copy
+    std::string dropKey;  // another drop or rename list makes another copy (a drop-only list keeps its old name)
     for (const std::string& d : drop) dropKey += d + "|";
+    for (const rm::SkinModFile::Rename& r : f.rename) dropKey += "rename:" + r.from + ">" + r.type + ">" + r.to + "|";
     char key[17] = {};
     std::snprintf(key, sizeof(key), "%016llx", static_cast<unsigned long long>(rm::Fnv1a64(dropKey)));
     const std::filesystem::path dest =
         folder / rm::PathFromText(tag + "-" + std::to_string(size) + "-" + std::to_string(time) + "-" + std::string(key, 8) + ".arc");
-    if (std::filesystem::is_regular_file(dest, ec) && std::filesystem::file_size(dest, ec) == size) return dest;
+    if (std::filesystem::is_regular_file(dest, ec) && std::filesystem::file_size(dest, ec) == size) {
+        static std::set<std::string> told;  // a scan runs again when the mods folder changes: once a session
+        if (told.insert(tag).second) {
+            RM_LOGI("mods: %s: the game reads the copy of %s made before (%zu dropped, %zu renamed): %s", tag.c_str(),
+                    rm::PathText(source.filename()).c_str(), drop.size(), f.rename.size(), rm::PathText(dest).c_str());
+        }
+        return dest;
+    }
     std::filesystem::create_directories(folder, ec);
     for (const auto& old : std::filesystem::directory_iterator(folder, ec)) {  // another version's copy
         if (rm::PathText(old.path().filename()).rfind(tag + "-", 0) == 0 && old.path() != dest) std::filesystem::remove(old.path(), ec);
@@ -2669,14 +2692,18 @@ std::filesystem::path ArchiveWithout(const std::filesystem::path& source, const 
         RM_LOGW("mods: %s: no copy without its leftovers (%s); the mod's file is read as it is", tag.c_str(), ec.message().c_str());
         return {};
     }
-    std::optional<int> dropped;
+    std::optional<int> dropped, renamed;
     {
         std::fstream file(temp, std::ios::in | std::ios::out | std::ios::binary);
         rm::fx::Bytes head(8);
         if (file.read(reinterpret_cast<char*>(head.data()), 8)) {
             head.resize(8 + (static_cast<std::size_t>(head[6]) | static_cast<std::size_t>(head[7]) << 8) * 80);
             file.seekg(0);
-            if (file.read(reinterpret_cast<char*>(head.data()), static_cast<std::streamsize>(head.size()))) dropped = rm::fx::DropArchiveEntries(head, drop);
+            if (file.read(reinterpret_cast<char*>(head.data()), static_cast<std::streamsize>(head.size()))) {
+                dropped = rm::fx::DropArchiveEntries(head, drop);
+                if (dropped) renamed = rm::fx::RenameArchiveEntries(head, renames);
+                if (!renamed) dropped.reset();
+            }
             if (dropped) {
                 file.seekp(0);
                 file.write(reinterpret_cast<const char*>(head.data()), static_cast<std::streamsize>(head.size()));
@@ -2696,8 +2723,16 @@ std::filesystem::path ArchiveWithout(const std::filesystem::path& source, const 
     }
     std::string names;
     for (const std::string& d : drop) names += (names.empty() ? "" : ", ") + d;
-    RM_LOGI("mods: %s: the game reads a copy of %s without %d of its entries (%s): %s", tag.c_str(), rm::PathText(source.filename()).c_str(),
-            *dropped, names.c_str(), rm::PathText(dest).c_str());
+    std::string renamedNames;
+    for (const rm::SkinModFile::Rename& r : f.rename) renamedNames += (renamedNames.empty() ? "" : ", ") + r.from + " " + r.type + " -> " + r.to;
+    std::string what;
+    if (!drop.empty()) what = "without " + std::to_string(*dropped) + " of its entries (" + names + ")";
+    if (!f.rename.empty()) {
+        what += (what.empty() ? "" : ", ") + std::string("with ") + std::to_string(*renamed) + " of " + std::to_string(f.rename.size()) +
+                " renamed (" + renamedNames + ")";
+    }
+    RM_LOGI("mods: %s: the game reads a copy of %s %s: %s", tag.c_str(), rm::PathText(source.filename()).c_str(), what.c_str(),
+            rm::PathText(dest).c_str());
     return dest;
 }
 
@@ -2894,6 +2929,15 @@ void ScanModSkins() {
                     const auto size = std::filesystem::file_size(gameFile, own);
                     if (!own && f.Accepts(static_cast<std::int64_t>(size)) && modfiles::IsArcFile(gameFile)) {
                         inGame = true;
+                        // Its table still wants a change (drop, rename): the game reads a copy of its own file, made as a
+                        // mods folder file's (ArchiveWithout); none made, the file as it is.
+                        if (!f.drop.empty() || !f.rename.empty()) {
+                            const std::string stem = f.name.size() > 4 ? f.name.substr(0, f.name.size() - 4) : f.name;
+                            if (const std::filesystem::path cleaned = ArchiveWithout(gameFile, f, s.id + "-" + stem); !cleaned.empty()) {
+                                const std::string tail = "Image\\Archive\\" + f.name;
+                                redirects.push_back({std::wstring(tail.begin(), tail.end()), cleaned.wstring()});
+                            }
+                        }
                         continue;
                     }
                 }
@@ -2919,10 +2963,11 @@ void ScanModSkins() {
                 if (firstModSource.empty()) firstModSource = *match;
                 const std::string tail = "Image\\Archive\\" + f.name;
                 std::filesystem::path target = *match;
-                if (!f.drop.empty()) {
-                    // A leftover the game must not load: a copy of the player's file without it (ArchiveWithout).
+                if (!f.drop.empty() || !f.rename.empty()) {
+                    // A leftover the game must not load, an entry under another name than the class asks for: a copy of
+                    // the player's file without it, with it renamed (ArchiveWithout).
                     const std::string stem = f.name.size() > 4 ? f.name.substr(0, f.name.size() - 4) : f.name;
-                    if (const std::filesystem::path cleaned = ArchiveWithout(*match, f.drop, s.id + "-" + stem); !cleaned.empty()) target = cleaned;
+                    if (const std::filesystem::path cleaned = ArchiveWithout(*match, f, s.id + "-" + stem); !cleaned.empty()) target = cleaned;
                 }
                 redirects.push_back({std::wstring(tail.begin(), tail.end()), target.wstring()});
             }
@@ -3059,8 +3104,9 @@ void ScanModSkins() {
                     (missing.empty() ? (inGame ? " installed (in the game's own files)" : otherVersion ? " installed (another version: a size differs)" : " installed")
                                      : " missing" + missing) +
                     ";";
-            if (missing.empty() && s.mod->files.size() == 1 && found.count(s.id) && !found[s.id].empty()) {
-                const std::filesystem::path chosen(found[s.id].front().target);
+            // The mod's own file (not a copy made of it: ArchiveWithout's is in the data folder).
+            if (missing.empty() && s.mod->files.size() == 1 && !firstModSource.empty()) {
+                const std::filesystem::path& chosen = firstModSource;
                 line.pop_back();
                 line += " (" + rm::PathText(modfiles::PlainPath(chosen).lexically_relative(root)) + ");";
             }

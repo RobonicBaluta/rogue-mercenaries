@@ -1117,8 +1117,14 @@ MOD_SKINS += [
     {'character': 'leon', 'base': 'chris_bsaa', 'id': 'leon_dsc', 'name': 'Darkside Chronicles',
      'mod': dict(LEON_MOD, files=[{'name': 'uPl00ChrisNormal.arc', 'size': 60420703}],
                  portrait={'file': 'Leon dsc\\kreedpic.jpg', 'crop': [2020, 0, 900, 900]})},
+    # Its archive names its motion sounds as DSC's do (the Normal slot's se_pl00), where the Cos2 class asks for se_pl0006:
+    # the class read the game's loose file instead, the one way its sounds differ from DSC's, whose voice is right, and Leon
+    # spoke with Chris's voice (2026-12-18, Discord "Jacket Leon has the wrong voice", brody). The game reads a copy with the
+    # entry renamed (rm::SkinModFile::rename), as the game's own Cos2 archive names it.
     {'character': 'leon', 'base': 'chris_stars', 'id': 'leon_jacket', 'name': 'Jacket',
-     'mod': dict(LEON_MOD, files=[{'name': 'uPl00ChrisCos2.arc', 'size': 90341329}],
+     'mod': dict(LEON_MOD, files=[{'name': 'uPl00ChrisCos2.arc', 'size': 90341329,
+                                   'rename': [{'from': 'sound\\se\\pl\\se_pl00', 'type': 'rSoundMotionSe',
+                                               'to': 'sound\\se\\pl\\se_pl0006'}]}],
                  portrait={'file': 'Leon jacket\\kreedpic.jpg', 'crop': [80, 0, 1200, 1200]})},
 ]
 # Rebecca's Winter (Winter Outfit by Angeltitilxyz, 2026-11-10): her one costume's file, so it stands in

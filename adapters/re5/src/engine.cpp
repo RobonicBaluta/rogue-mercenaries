@@ -1590,6 +1590,52 @@ std::vector<std::string> ResourcesUnder(const std::string& prefix, std::size_t m
     return out;
 }
 
+std::vector<std::string> VoiceResources(std::size_t most) {
+    // Static analysis 2026-12-18 (research/re5-engine-map.md "Archives: the first copy wins"): a resource's references at
+    // +0x44, its flags at +0x48 (bit 7: made by an archive's load, 0x00448840), its state at +0x4C (bit 0 loaded); a sound
+    // stream request (rSoundStreamRequest, 'STRQ') its lines at +0x84 (0x398 bytes each, the file at +4), their count +0x88.
+    struct Kind {
+        std::uint32_t hash;
+        const char* name;
+    };
+    static constexpr Kind kKinds[] = {{0x7E33A16C, "pkg"},    {0x1BCC4966, "req"},  {0x4CA26828, "motion"},
+                                      {0x07437CCE, "attr"},   {0x2D12E086, "data"}, {0x167DBBFF, "stream"}};
+    std::vector<std::string> out;
+    const auto manager = ReadOr<std::uintptr_t>(re5::addr::kResourceManager, 0);
+    if (!manager) return out;
+    for (int i = 0; i < re5::addr::kResourceTableSlots; ++i) {
+        const auto resource = ReadOr<std::uintptr_t>(manager + re5::addr::kResourceTable + static_cast<std::size_t>(i) * 4, 0);
+        if (!resource) continue;
+        static constexpr char kSe[] = "sound\\se\\pl\\se_pl", kEmo[] = "sound\\bgm\\emo_vo";
+        const std::string head = ReadCString(resource + re5::addr::kResourcePath, sizeof kSe);
+        if (_strnicmp(head.c_str(), kSe, sizeof kSe - 1) != 0 && _strnicmp(head.c_str(), kEmo, sizeof kEmo - 1) != 0) continue;
+        const std::string path = ReadCString(resource + re5::addr::kResourcePath, 64);
+        const auto type = ReadOr<std::uint32_t>(resource + re5::addr::kResourceTypeHash, 0);
+        const char* kind = nullptr;
+        for (const Kind& k : kKinds) kind = k.hash == type ? k.name : kind;
+        char typeText[12];
+        std::snprintf(typeText, sizeof typeText, "%08X", type);
+        const auto flags = ReadOr<std::uint32_t>(resource + 0x48, 0);
+        char line[200];
+        std::snprintf(line, sizeof line, "%s %s %s state %X refs %d", path.c_str(), kind ? kind : typeText, (flags & 0x80) ? "arc" : "loose",
+                      ReadOr<std::uint32_t>(resource + 0x4C, 0) & 0xFF, ReadOr<int>(resource + 0x44, 0));
+        std::string text = line;
+        if (type == 0x167DBBFF) {
+            const auto lines = ReadOr<std::uintptr_t>(resource + 0x84, 0);
+            const int count = ReadOr<int>(resource + 0x88, 0);
+            if (lines && count > 0 && count < 4096) text += " (" + std::to_string(count) + " lines, the first " + ReadCString(lines + 4, 64) + ")";
+        }
+        out.push_back(std::move(text));
+    }
+    std::sort(out.begin(), out.end());
+    if (out.size() > most) {
+        const std::size_t more = out.size() - most;
+        out.resize(most);
+        out.push_back("and " + std::to_string(more) + " more");
+    }
+    return out;
+}
+
 std::uintptr_t ArchiveResource(const char* path, bool& loaded) {
     loaded = false;
     if (!g_caps.models || !g_caps.motions || !path) return 0;  // LoadedModel's and ReleaseResource's own checks

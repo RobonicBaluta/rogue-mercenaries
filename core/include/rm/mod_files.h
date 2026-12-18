@@ -20,6 +20,18 @@ struct SkinModFile {
     /// costume's textures (Claire Ultimate II's pl2100x, 2026-12-01). The game reads a copy of the player's file without
     /// them, made when the game starts (rm::fx::DropArchiveEntries; nothing of the mod's ships, its own file stays as it is).
     std::vector<std::string> drop;
+    /// Entries of the archive the costume slot's class asks for under another name (2026-12-18, Discord "Jacket Leon has
+    /// the wrong voice", brody): Leon Definitive Edition's Jacket (uPl00ChrisCos2.arc) carries its motion sounds as
+    /// "sound\se\pl\se_pl00" (DSC's, the Normal slot's name), while the Cos2 class asks for "sound\se\pl\se_pl0006" and
+    /// read the game's loose file instead: the one way its sounds differ from DSC's, whose voice is right. The game reads a
+    /// copy of the player's file with the entry renamed (rm::fx::RenameArchiveEntries, beside `drop`'s), made when the game
+    /// starts.
+    struct Rename {
+        std::string from;  // the entry's name in the archive
+        std::string type;  // its resource type ("rSoundMotionSe")
+        std::string to;    // the name the class asks for
+    };
+    std::vector<Rename> rename;
     [[nodiscard]] bool Accepts(std::int64_t bytes) const {
         if (!sizes.empty()) return std::find(sizes.begin(), sizes.end(), bytes) != sizes.end();
         return size <= 0 || bytes == size;
