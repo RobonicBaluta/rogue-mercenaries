@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-18T11:52:02+01:00",
+ "updated": "2026-12-18T15:15:52+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -15498,16 +15498,120 @@
    "area": "fixes",
    "priority": "next",
    "rank": 79,
-   "stage": "asked",
+   "stage": "testing",
    "created": "2026-12-17T18:08:14+01:00",
-   "updated": "2026-12-17T18:08:14+01:00",
+   "updated": "2026-12-18T15:15:52+01:00",
    "history": [
     {
      "at": "2026-12-17T18:08:14+01:00",
      "by": "you",
      "stage": "asked",
      "text": "Asked"
+    },
+    {
+     "at": "2026-12-18T13:02:54+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Claude: make a workshop"
+    },
+    {
+     "at": "2026-12-18T13:14:30+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "Why the clone feels off: none of your Jill rules reach her (she is the game's other Jill, uEm83, on the game's own brain). 4 questions: what you saw (reels at every shot, or with no one shooting), what should make her reel (Jill's rule for both, only while attacking, or every 6th hit), how she fights (gunner, brawler, or filling Jill's gap), and what happens when one falls (as today, she takes over, or she brings the other back once). Then 6 team moves to do now, later or never (cover fire, set-up and finisher, she covers Jill, crossfire, one Jill each in split screen, pincer), and an ideas bo"
+    },
+    {
+     "at": "2026-12-18T13:18:01+01:00",
+     "by": "you",
+     "stage": "workshop",
+     "text": "Answered the workshop: sent to Claude to build"
+    },
+    {
+     "at": "2026-12-18T13:20:00+01:00",
+     "by": "you",
+     "stage": "workshop",
+     "text": "Answered the workshop: sent to Claude to build"
+    },
+    {
+     "at": "2026-12-18T13:20:13+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "The clone gets Jill's rules and fights as the gunner, with six team moves; the end stays as today"
+    },
+    {
+     "at": "2026-12-18T13:20:17+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading how the clone is driven and what the game lets the mod steer (her moves, her reels, where she walks) before changing anything"
+    },
+    {
+     "at": "2026-12-18T13:34:13+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Writing the clone's rules: her config numbers (economy.json), the gunner and team-move logic with tests (jill_pair.h); next the game side"
+    },
+    {
+     "at": "2026-12-18T14:08:01+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Built: the clone's flinch rule, the gunner and all six team moves compile and pass their tests (23 cases, negative control done); a second read of the diff is running, then landing and the install on both PCs"
+    },
+    {
+     "at": "2026-12-18T15:15:52+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "The clone now plays by Jill's rules and fights as her partner: bullets never make her reel (a roll aside, sometimes with a burst, instead), explosions and big bursts do, 1 in 3 of her attacks can't be broken; she's a gunner (6-12 m off, a burst every 2-3 s, kick then roll within 2 m, never idle); the two never hurt each other; all six team moves (cover fire, finisher, guard, crossfire, pincer, split screen). Test DLL CAA959F692E77C8C + economy.json on both PCs (the earlier Bingo V3 and hourglass work is in it too).",
+     "commit": "3ddaf0d8"
     }
+   ],
+   "progress": "The clone now plays by Jill's rules and fights as her partner: bullets never make her reel (a roll aside, sometimes with a burst, instead), explosions and big bursts do, 1 in 3 of her attacks can't be broken; she's a gunner (6-12 m off, a burst every 2-3 s, kick then roll within 2 m, never idle); the two never hurt each other; all six team moves (cover fire, finisher, guard, crossfire, pincer, split screen). Test DLL CAA959F692E77C8C + economy.json on both PCs (the earlier Bingo V3 and hourglass work is in it too).",
+   "workshop": {
+    "url": "https://claude.ai/artifact/VL3LJiSawjMsuRqgjX2Cuy",
+    "title": "Nightmare Jill"
+   },
+   "waiting": "",
+   "decisions": [
+    "What you saw: she reels at every shot (the fix is her own rules, not a hunt for phantom hits)",
+    "What stops her: Jill's rule for both Jills: bullets never make her reel (a roll aside or a roll and burst instead), explosions and a big burst (5% of her health in one move, at most every 4 s) do, one in 3 of her attacks can't be broken",
+    "How she fights: the gunner: 6 to 12 m off, a burst every 2 s or so, a kick within 2 m then a roll away; Jill does the close acrobatics",
+    "When one falls: as today, the one left IS ENRAGED and 35% faster",
+    "Team moves, all do now: cover fire (Jill goes in close, the clone fires at once), set-up and finisher (the clone's kick, Jill's slide or sweep as you get up), she covers Jill (you make Jill reel, the clone rushes you firing), crossfire (both raise guns from two sides, a beat, then fire), one Jill each in split screen, and the pincer (the clone works round to your back while Jill is in front)",
+    "Also (decided on the page): the Jills can't hurt each other, she rolls from your aim and jumps down from the balcony as Jill does, never idle in sight of you, 75% of Jill's health and hits kept, every number in economy.json's clone entry, solo and split screen only, log lines for each move"
+   ],
+   "checks": [
+    {
+     "text": "Arena 4: pick NIGHTMARE JILL. Shoot the violet clone with a pistol or rifle: she should never reel, only roll aside now and then (sometimes firing after). A grenade or rocket should make her reel.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Watch her from a distance: she should keep 6-12 m off and fire a burst every 2-3 s, never stand idle. Walk within 2 m: a flying kick, then a roll back. Hold your aim on her 1.5 s: she often rolls aside.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Team moves: when Jill does a high kick/sweep/slide the clone fires at you; let the clone's kick knock you down and Jill should slide or sweep in as you get up; about every 20 s CROSSFIRE (both raise guns, a beat, both fire); about every 12 s with Jill near you the clone runs round to your back or side. Neither Jill should ever hurt the other.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Make Jill reel with a grenade: the clone should run at you and fire (she covers Jill).",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Split screen if you can: each Jill goes for a different player; with one player down both go for the other.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "If her moves look stuck (never fires, runs that stop at once), send the log: the 'jill clone:' and 'jill pair:' lines say which part failed.",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "3ddaf0d8"
    ]
   },
   {
@@ -15518,9 +15622,9 @@
    "area": "fixes",
    "priority": "next",
    "rank": 80,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-17T18:08:52+01:00",
-   "updated": "2026-12-18T13:27:30+01:00",
+   "updated": "2026-12-18T14:34:23+01:00",
    "history": [
     {
      "at": "2026-12-17T18:08:52+01:00",
@@ -15563,9 +15667,22 @@
      "by": "claude",
      "stage": "building",
      "text": "Written in a worktree (main has another chat's Bingo edits): hourglass_signs.h (fight rule, fade, seen-once arrow, the HOURGLASS SIGNS values), the new small mark and arrow in DrawHourglassSigns, hits recorded both ways, the MOD SETTINGS row, missions.json's sign_ numbers, tests; building the Win32 tree now, a second read of the diff alongside"
+    },
+    {
+     "at": "2026-12-18T14:11:59+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Built and tested (Win32 39/39, negative control done); a second read caught 7 things, all fixed (a chicken counted as an enemy, grenades and elite blasts not counted as hits, a pause running the fight's 4 s down, a 2.5 s flash between two cards, ALWAYS fading); landing through the gate now, then onto both PCs"
+    },
+    {
+     "at": "2026-12-18T14:34:23+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "The hourglass sign now waits out fights: a small gold hourglass and its metres (no word, no box) fades in once no enemy is within 8 m and no hit either way for 4 s, and out when a fight starts; behind you a small arrow until you've seen that hourglass once; none while a Bonus Time card runs or waits; MOD SETTINGS > HOURGLASS SIGNS: AFTER FIGHTS / ALWAYS (the old sign) / OFF. The second read caught 7 things, all fixed before installing: the chicken counted as an enemy, grenades and elite blasts weren't hits, a pause ran the 4 s down, a 2.5 s flash between two cards, near-hold 0 turned the rule ",
+     "commit": "b964af1a"
     }
    ],
-   "progress": "Written in a worktree (main has another chat's Bingo edits): hourglass_signs.h (fight rule, fade, seen-once arrow, the HOURGLASS SIGNS values), the new small mark and arrow in DrawHourglassSigns, hits recorded both ways, the MOD SETTINGS row, missions.json's sign_ numbers, tests; building the Win32 tree now, a second read of the diff alongside",
+   "progress": "The hourglass sign now waits out fights: a small gold hourglass and its metres (no word, no box) fades in once no enemy is within 8 m and no hit either way for 4 s, and out when a fight starts; behind you a small arrow until you've seen that hourglass once; none while a Bonus Time card runs or waits; MOD SETTINGS > HOURGLASS SIGNS: AFTER FIGHTS / ALWAYS (the old sign) / OFF. The second read caught 7 things, all fixed before installing: the chicken counted as an enemy, grenades and elite blasts weren't hits, a pause ran the 4 s down, a 2.5 s flash between two cards, near-hold 0 turned the rule ",
    "workshop": {
     "url": "https://claude.ai/artifact/2dj9tPQaDJmSW9zWuC3LK4",
     "title": "Hourglass pointer"
@@ -15580,6 +15697,41 @@
     "MOD SETTINGS row HOURGLASS SIGNS: AFTER FIGHTS (the default) / ALWAYS / OFF",
     "Quick picks: hidden while a Bonus Time card runs (do); base maps keep their signs (leave); the supply crates' marker unchanged (leave); the ticking sound later",
     "Mine, promised on the page: fades in 0.5 s / out 0.25 s; each player's view follows its own player (split screen, online); the numbers in missions.json; a boss counts as an enemy; size follows MENU TEXT"
+   ],
+   "checks": [
+    {
+     "text": "A run near an hourglass with Majini on you: no sign. Kill them or step away: within about a second a small gold hourglass with its metres (like 9 M) fades in over it, no HOURGLASS word, no box",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Shoot an enemy far off, throw a grenade at a pack 12 m away, or take a hit: the mark fades out and comes back about 4 s after the last hit. Pause mid-fight and unpause: it doesn't pop in early",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Turn away from an hourglass you haven't looked at yet: a small gold arrow with its metres at the screen's edge. Look at it a moment, turn away again: no arrow to that one any more",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Pick one up: while its card runs no other hourglass shows a mark (two players: nor while the next card waits to start)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "MOD SETTINGS > HOURGLASS SIGNS: ALWAYS gives the old HOURGLASS 12 M tag and arrow, in fights too; OFF shows none; restart the game and the choice is kept",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Split screen: each half's mark follows its own player's fight. Online (both PCs on this DLL): each PC's follows its own player",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "b964af1a"
    ]
   },
   {
@@ -15728,20 +15880,267 @@
    "area": "bosses",
    "priority": "next",
    "rank": 83,
-   "stage": "asked",
+   "stage": "testing",
    "created": "2026-12-18T11:45:41+01:00",
-   "updated": "2026-12-18T11:45:41+01:00",
+   "updated": "2026-12-18T14:24:55+01:00",
    "history": [
     {
      "at": "2026-12-18T11:45:41+01:00",
      "by": "claude",
      "stage": "asked",
      "text": "Asked"
+    },
+    {
+     "at": "2026-12-18T12:38:56+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Claude: make a workshop: walk me through what we have to do to make it work now"
+    },
+    {
+     "at": "2026-12-18T12:50:18+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "The six steps to get El Gigante working with V3, with who does each: you download V3 (Nexus won't let me), I read its file without the game, teach the build, put it on desktop-rjc1qut, you play one Short run, then it ships. Six questions: now or wait for V4, where you put the download, V2 and V3 or V3 only, what an unchecked version does, test on V3 alone or V2 first, V3's multiplayer fixes. Three quick picks: what V3 testers hear meanwhile, when it ships, asking Cixon64 to keep the names in the DLL."
+    },
+    {
+     "at": "2026-12-18T12:52:13+01:00",
+     "by": "you",
+     "stage": "workshop",
+     "text": "Answered the workshop: sent to Claude to build"
+    },
+    {
+     "at": "2026-12-18T12:52:26+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Every pick as marked, no notes: do it now on V3, you download it into E:\\Descargas, the build knows V2 and V3, an unchecked version keeps El Gigante off, one Short run on V3, online on a card for later; MOD SETTINGS alone tells V3 testers, it ships in the next tester build, and you ask Cixon64 (I write the text)."
+    },
+    {
+     "at": "2026-12-18T12:52:50+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "V3's zip is in E:\\Descargas: reading its DLL now (stamp, size, the six places by name, and the climb, Cut and death code against V2's)"
+    },
+    {
+     "at": "2026-12-18T12:58:06+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "V3 read: it kept its names, so all six places were found (the 1 km limit too), and his climb, Cut and death work as in V2. Two changes for us: the climb check has new first bytes (it now also lets only the local player climb), and V3 hooks the game's change of weapon, which our start-up check would take for a changed game. Now writing the version table, V3's numbers and the script."
+    },
+    {
+     "at": "2026-12-18T13:05:57+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "For you to send Cixon64 (Nexus 1326's comments or their Discord), as you picked: \"Hi Cixon64! I make Rogue Mercenaries (Nexus 1274), a roguelite mode for RE5. When a player has Project Bingo installed, its runs bring in your Zealots, the Bella Sisters and El Gigante as a boss. V3 works with it now (in our next tester build). Two small asks, only if they're easy for you: 1) please keep the function names in re4_enemies.dll as V2 and V3 have them. That's how I find the few places I hook for El Gigante's climb, so each new version is quick to check. 2) If you can, a short heads-up before an updat"
+    },
+    {
+     "at": "2026-12-18T13:19:59+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Built: both versions known (bingo_versions.h), the equip check lets V3's jump sit on its start, the script reads a new download. Both trees built, every test passes; the negative control caught a broken version check. The second read found no bug in the game code, three weak points in the script for a V4, all fixed. Now: the last build, landing, then V3 and the DLL on the test PC."
+    },
+    {
+     "at": "2026-12-18T13:33:44+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Landing through the gate (its first try built and passed every test but the desk file changed under it; landing again). Next: V2 moved out of the test PC's mods folder (kept), V3's download in, the new DLL on both PCs."
+    },
+    {
+     "at": "2026-12-18T13:44:17+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Landed 92d5c62a (the gate: both trees, every test). Test DLL 65034CA5233382C7 installed on desktop-ejb6m8p. desktop-rjc1qut has RE5 open since 13:40: V3's download and this DLL go in there two minutes after you close the game (V2's files moved to D:\\RE5 backups, not deleted). Until then that PC still has V2 and the last DLL."
+    },
+    {
+     "at": "2026-12-18T14:23:29+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "El Gigante works with Project Bingo V3 now, and V2 still works. Any other version runs without him, as before. Our start-up check of the game's gun-swap step now accepts V3's patch there; before, it would have turned gun swaps off. scripts/bingo_offsets.py reads the next version's download. On desktop-rjc1qut: test DLL 65034CA5233382C7 (0.3.9f + this), V3's zip in mods\\Enemies\\Project Bingo, V2's files moved to D:\\RE5 backups (kept), and the Bingo test switch back in adapter.json (a rewrite this morning had dropped it). Start RE5 from Steam: Rogue Launcher shows COPIED BY HAND and its UPDATE T",
+     "commit": "92d5c62a"
+    },
+    {
+     "at": "2026-12-18T14:24:55+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Before you test: on desktop-rjc1qut I renamed the heap test's switch to test_heap_ballast.txt.off (in %LOCALAPPDATA%\\RogueMercenaries; rename it back for that test). Your session just now shows why: with its 230 MB taken, Project Bingo had no room. 14:07 'arena 8 goes without El Gigante', 14:03 'arena 6 goes without Los Iluminados' ('the heap 424 MB with 413 at its fullest: no room'), so V3 would have failed for a reason that isn't V3. The same lines show the heap growth working: 360 MB grew to 424 MB in that session with no crash. desktop-ejb6m8p keeps its switch (no Project Bingo there)."
+    }
+   ],
+   "progress": "Before you test: on desktop-rjc1qut I renamed the heap test's switch to test_heap_ballast.txt.off (in %LOCALAPPDATA%\\RogueMercenaries; rename it back for that test). Your session just now shows why: with its 230 MB taken, Project Bingo had no room. 14:07 'arena 8 goes without El Gigante', 14:03 'arena 6 goes without Los Iluminados' ('the heap 424 MB with 413 at its fullest: no room'), so V3 would have failed for a reason that isn't V3. The same lines show the heap growth working: 360 MB grew to 424 MB in that session with no crash. desktop-ejb6m8p keeps its switch (no Project Bingo there).",
+   "workshop": {
+    "url": "https://claude.ai/artifact/PuztxQyVKE4s3opubM5AMh",
+    "title": "Project Bingo V3"
+   },
+   "waiting": "",
+   "decisions": [
+    "When: now, on V3 (not waiting for V4)",
+    "Where: you put V3's zip in E:\\Descargas on desktop-ejb6m8p, next to V2's; I copy it to the test PC in step 4",
+    "Versions: the build knows V2 and V3 (a player keeps El Gigante with either)",
+    "An unchecked version: El Gigante off until we check it, as today; a script makes each check quick",
+    "Test: one Short run on V3 (the open El Gigante checks count on V3)",
+    "V3's multiplayer fixes: a separate card for later (Project Bingo online); nothing online in this card",
+    "Meanwhile V3 testers hear only MOD SETTINGS' RUNNING, NO EL GIGANTE (no post)",
+    "Ships in the next tester build (0.3.9g) with the rest",
+    "Ask Cixon64 to keep the function names in the DLL and to give a word before an update: I write the text, you send it"
+   ],
+   "checks": [
+    {
+     "text": "First start: MOD SETTINGS' PROJECT BINGO line unpacks V3 and says RESTART THE GAME. After the restart it says RUNNING, not RUNNING, NO EL GIGANTE.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "A Short solo run: arena 2 is Los Iluminados (Zealots in robes, a wine-red LEADER) and arena 3 has the Bella Sisters breaking in, as with V2.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Arena 4, El Gigante on the Savanna: he walks to you and attacks. Steady fire brings him to his knees at the 85% mark, and his front parasites come out and die to a grenade or a few shots.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "When his back opens, climb and press the Cut: his bar drops to the next mark. Next round, shoot the big plaga from the ground: that cuts too, and the second Cut kills him.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Swap guns from the rings and the inventory in every arena: it works. On his back V3 itself won't let you swap; that is V3's own rule.",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "92d5c62a"
+   ]
+  },
+  {
+   "id": "project-bingo-online",
+   "title": "Project Bingo online",
+   "ask": "V3's \"multiplayer fixes for Giant\": Project Bingo's enemies in online runs, once the mod's own multiplayer works. Both PCs would need the mod and the same version, and the partner's screen would need to see the climb.",
+   "source": "You, 2026-12-18, the Project Bingo V3 workshop (https://claude.ai/artifact/PuztxQyVKE4s3opubM5AMh): \"A card for later\" (online)",
+   "area": "online",
+   "priority": "later",
+   "rank": 43,
+   "stage": "asked",
+   "created": "2026-12-18T13:05:47+01:00",
+   "updated": "2026-12-18T13:05:47+01:00",
+   "history": [
+    {
+     "at": "2026-12-18T13:05:47+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
     }
    ]
+  },
+  {
+   "id": "if-there-s-a-that-doesn-t-get-you-to-any",
+   "title": "if there's a \"?\" that doesn't get you to any location you don't get to choose in the map a",
+   "ask": "if there's a \"?\" that doesn't get you to any location you don't get to choose in the map and you get the first option, specially bad when you have to choose boss",
+   "source": "You, 2026-12-18",
+   "area": "gameplay",
+   "priority": "next",
+   "rank": 84,
+   "stage": "building",
+   "created": "2026-12-18T14:48:01+01:00",
+   "updated": "2026-12-18T15:10:55+01:00",
+   "history": [
+    {
+     "at": "2026-12-18T14:48:01+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-18T14:48:01+01:00",
+     "by": "you",
+     "stage": "building",
+     "text": "Sent to Claude: build it"
+    },
+    {
+     "at": "2026-12-18T14:48:09+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading the route map code: after a '?' stop with no fight, why the map's choice is skipped and the first option taken"
+    },
+    {
+     "at": "2026-12-18T14:56:18+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Found it in the logs (test PC 2026-12-18 14:06:59 Locked Case -> 14:07:03 'route: choice 1 of 2' boss 92; 2026-12-17 10:40:14 merchant Leave -> 0.56 s later 'choice 1 of 4' boss): a refine taken earlier in the run stays attached to the route screen, and the menu asks 'is the refine card playing?' instead of the stop's result card, so the press meant to close the result picks the first road"
+    },
+    {
+     "at": "2026-12-18T15:10:55+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Fixed and tested (d2febd91): a press on the map after a '?' stop's result now ends the result card instead of taking the first road; landing it through the gate (queued behind another chat's landing), then the test DLL goes on both PCs"
+    }
+   ],
+   "progress": "Fixed and tested (d2febd91): a press on the map after a '?' stop's result now ends the result card instead of taking the first road; landing it through the gate (queued behind another chat's landing), then the test DLL goes on both PCs",
+   "waiting": ""
+  },
+  {
+   "id": "check-logs-there-s-a-bunch-of-enemies-an",
+   "title": "Check logs, there's a bunch of enemies and when they died they didn't count on the enemy c",
+   "ask": "Check logs, there's a bunch of enemies and when they died they didn't count on the enemy counter, there's more enemies than the counter...",
+   "source": "You, 2026-12-18",
+   "area": "gameplay",
+   "priority": "next",
+   "rank": 85,
+   "stage": "building",
+   "created": "2026-12-18T15:07:15+01:00",
+   "updated": "2026-12-18T15:13:57+01:00",
+   "history": [
+    {
+     "at": "2026-12-18T15:07:15+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-18T15:07:15+01:00",
+     "by": "you",
+     "stage": "building",
+     "text": "Sent to Claude: build it"
+    },
+    {
+     "at": "2026-12-18T15:07:22+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading the playtest logs: which enemies died without counting on the enemy counter"
+    },
+    {
+     "at": "2026-12-18T15:13:57+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Found it: the Shrieker's call for help brings 2 Majini outside the arena's count (log 13:47:57 and 13:48:38, The Port: budget 39, 43 kills). Making them join the count; building and testing"
+    }
+   ],
+   "progress": "Found it: the Shrieker's call for help brings 2 Majini outside the arena's count (log 13:47:57 and 13:48:38, The Port: budget 39, 43 kills). Making them join the count; building and testing",
+   "waiting": ""
   }
  ],
  "workshops": [
+  {
+   "url": "https://claude.ai/artifact/VL3LJiSawjMsuRqgjX2Cuy",
+   "title": "Nightmare Jill",
+   "date": "2026-12-18",
+   "state": "answered",
+   "about": "Why the clone feels off: none of your Jill rules reach her (she is the game's other Jill, uEm83, on the game's own brain). 4 questions: what you saw (reels at every shot, or with no one shooting), what should make her reel (Jill's rule for both, only while attacking, or every 6th hit), how she fights (gunner, brawler, or filling Jill's gap), and what happens when one falls (as today, she takes over, or she brings the other back once). Then 6 team moves to do now, later or never (cover fire, set-up and finisher, she covers Jill, crossfire, one Jill each in split screen, pincer), and an ideas box. Decided without you: the Jills can't hurt each other, she rolls from your aim and jumps off the balcony as Jill does, never idle, 75% kept, numbers in the config, solo and split screen. Nothing is built."
+  },
+  {
+   "url": "https://claude.ai/artifact/2dj9tPQaDJmSW9zWuC3LK4",
+   "title": "Hourglass pointer",
+   "date": "2026-12-18",
+   "state": "answered",
+   "about": "Six questions: when the sign shows (my pick: only when you're not fighting), what counts as fighting, its look (a small hourglass mark), the arrow when it's behind you (until you've seen it), how near (15 m) and a MOD SETTINGS row (AFTER FIGHTS / ALWAYS / OFF); four quick picks (hidden while a card runs, base maps, supply crates, ticking sound) and an ideas box"
+  },
+  {
+   "url": "https://claude.ai/artifact/PuztxQyVKE4s3opubM5AMh",
+   "title": "Project Bingo V3",
+   "date": "2026-12-18",
+   "state": "answered",
+   "about": "The six steps to get El Gigante working with V3, with who does each: you download V3 (Nexus won't let me), I read its file without the game, teach the build, put it on desktop-rjc1qut, you play one Short run, then it ships. Six questions: now or wait for V4, where you put the download, V2 and V3 or V3 only, what an unchecked version does, test on V3 alone or V2 first, V3's multiplayer fixes. Three quick picks: what V3 testers hear meanwhile, when it ships, asking Cixon64 to keep the names in the DLL."
+  },
   {
    "url": "https://claude.ai/artifact/Bc6nVpbQTd43s1yzanDZXk",
    "title": "A mod launcher",
@@ -16224,13 +16623,6 @@
    "date": "2026-12-02",
    "state": "gone",
    "about": "Your tests, answers, publishing and accounts. The link no longer opens (2026-12-02)."
-  },
-  {
-   "url": "https://claude.ai/artifact/2dj9tPQaDJmSW9zWuC3LK4",
-   "title": "Hourglass pointer",
-   "date": "2026-12-18",
-   "state": "answered",
-   "about": "Six questions: when the sign shows (my pick: only when you're not fighting), what counts as fighting, its look (a small hourglass mark), the arrow when it's behind you (until you've seen it), how near (15 m) and a MOD SETTINGS row (AFTER FIGHTS / ALWAYS / OFF); four quick picks (hidden while a card runs, base maps, supply crates, ticking sound) and an ideas box"
   }
  ],
  "milestones": [
