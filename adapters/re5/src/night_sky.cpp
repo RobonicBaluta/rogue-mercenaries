@@ -3,13 +3,13 @@
 #include "night_sky.h"
 
 #include <algorithm>
-#include <chrono>
+#include <atomic>
 #include <cstring>
 #include <fstream>
-#include <future>
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <thread>
 #include <vector>
 
 #include <nlohmann/json.hpp>
@@ -17,6 +17,7 @@
 #include "log.h"
 #include "memory.h"
 #include "night_sky_math.h"
+#include "rm/common.h"
 #include "rm/inflate.h"
 #include "textures.h"
 
@@ -51,12 +52,17 @@ struct Taken {
 std::vector<Taken> g_taken;
 
 // The one picture being made: one at a time, on a thread of its own (a 2048 x 1024 sky takes 8 MB while it is made, and
-// the game's memory is small).
+// the game's memory is small). The thread is let go (never waited for: a game closed while one runs must not hang on it);
+// what it made waits in its state until the next frame takes it.
+struct JobState {
+    std::atomic<bool> done{false};
+    Made made;
+};
 struct Job {
     std::uintptr_t resource = 0;
     IDirect3DTexture9* texture = nullptr;
-    std::string look;
-    std::future<Made> made;
+    std::string path, look;
+    std::shared_ptr<JobState> state;
     ULONGLONG since = 0;
 };
 std::optional<Job> g_job;
@@ -73,7 +79,7 @@ void ReadConfig() {
     const auto file = g_configDir / L"look_skies.json";
     std::ifstream in(file);
     if (!in) {
-        RM_LOGW("night sky: no %s; every look keeps the map's own sky", file.string().c_str());
+        RM_LOGW("night sky: no %s; every look keeps the map's own sky", rm::PathText(file).c_str());
         return;
     }
     try {
@@ -125,15 +131,15 @@ std::shared_ptr<const Picture> NightPicture(const Sky& sky) {
     const auto file = g_archiveDir / (std::wstring(sky.archive.begin(), sky.archive.end()) + L".arc");
     std::vector<std::uint8_t> tex;
     if (!ReadEntry(file, sky.texture, tex)) {
-        RM_LOGW("night sky: %s has no %s that can be read: each map keeps its own sky", file.string().c_str(), sky.texture.c_str());
+        RM_LOGW("night sky: %s has no %s that can be read: each map keeps its own sky", rm::PathText(file).c_str(), sky.texture.c_str());
         return nullptr;
     }
     auto picture = std::make_shared<Picture>(DecodeTex(tex));
     if (!picture->Ok()) {
-        RM_LOGW("night sky: %s in %s is no DXT1 or DXT5 picture: each map keeps its own sky", sky.texture.c_str(), file.string().c_str());
+        RM_LOGW("night sky: %s in %s is no DXT1 or DXT5 picture: each map keeps its own sky", sky.texture.c_str(), rm::PathText(file).c_str());
         return nullptr;
     }
-    RM_LOGI("night sky: the night picture %s read from %s (%dx%d)", sky.texture.c_str(), file.string().c_str(), picture->width, picture->height);
+    RM_LOGI("night sky: the night picture %s read from %s (%dx%d)", sky.texture.c_str(), rm::PathText(file).c_str(), picture->width, picture->height);
     g_nightFailed = false;
     g_night = std::move(picture);
     return g_night;
@@ -153,13 +159,13 @@ bool LevelBlocks(IDirect3DTexture9* t, UINT level, bool dxt1, Level* read, const
     const std::size_t row = static_cast<std::size_t>(std::max<UINT>(1, (d.Width + 3) / 4)) * BlockBytes(dxt1);
     const std::size_t rows = std::max<UINT>(1, (d.Height + 3) / 4);
     if (write && write->size() != row * rows) return false;
-    D3DLOCKED_RECT locked{};
-    if (!textures::Lock(t, level, nullptr, write ? 0 : D3DLOCK_READONLY, locked)) return false;
-    if (read) {
+    if (read) {  // before the lock: nothing between it and its unlock may throw
         read->width = static_cast<int>(d.Width);
         read->height = static_cast<int>(d.Height);
         read->blocks.resize(row * rows);
     }
+    D3DLOCKED_RECT locked{};
+    if (!textures::Lock(t, level, nullptr, write ? 0 : D3DLOCK_READONLY, locked)) return false;
     bool ok = true;
     for (std::size_t i = 0; i < rows && ok; ++i) {
         const std::uintptr_t at = reinterpret_cast<std::uintptr_t>(locked.pBits) + i * static_cast<std::size_t>(locked.Pitch);
@@ -213,9 +219,10 @@ bool WriteLevels(Taken& m, const std::vector<std::vector<std::uint8_t>>& levels)
 
 void GiveBack(Taken& m) {
     if (m.written) {
-        std::vector<std::vector<std::uint8_t>> own;
-        for (const Level& l : m.original) own.push_back(l.blocks);
-        const bool ok = WriteLevels(m, own);
+        bool ok = true;  // each level from the copy kept, as it is (no copy of it made: the game's memory may be short now)
+        for (std::size_t level = 0; level < m.original.size(); ++level) {
+            ok = LevelBlocks(m.texture, static_cast<UINT>(level), m.dxt1, nullptr, &m.original[level].blocks) && ok;
+        }
         RM_LOGI("night sky: %s is the game's own again%s", m.path.c_str(), ok ? "" : " (it could not be written back)");
     }
     if (m.texture) m.texture->Release();
@@ -226,14 +233,9 @@ void GiveBack(Taken& m) {
 void FinishJob() {
     Job job = std::move(*g_job);
     g_job.reset();
-    Made made;
-    try {
-        made = job.made.get();
-    } catch (const std::exception& e) {
-        made.how = e.what();
-    }
+    Made made = std::move(job.state->made);
     const auto it = std::find_if(g_taken.begin(), g_taken.end(), [&](const Taken& m) {
-        return m.resource == job.resource && m.texture == job.texture && m.look == job.look;
+        return m.resource == job.resource && m.texture == job.texture && m.path == job.path && m.look == job.look;
     });
     if (it == g_taken.end()) return;  // gone, or the look with it
     if (made.levels.empty()) {
@@ -255,24 +257,26 @@ void StartJob(const Sky& sky) {
         Job job;
         job.resource = m.resource;
         job.texture = m.texture;
+        job.path = m.path;
         job.look = m.look;
         job.since = GetTickCount64();
+        job.state = std::make_shared<JobState>();
         try {
-            job.made = std::async(std::launch::async, [own = m.original, dxt1 = m.dxt1, sky, target = m.target]() {
+            std::thread([state = job.state, own = m.original, dxt1 = m.dxt1, sky, target = m.target]() {
                 Made made;
                 try {
-                    const auto night = NightPicture(sky);
-                    if (!night) {
-                        made.how = "the night picture could not be read";
-                        return made;
-                    }
-                    made = MakeNight(own, dxt1, *night, sky, target);
+                    if (const auto night = NightPicture(sky)) made = MakeNight(own, dxt1, *night, sky, target);
+                    else made.how = "the night picture could not be read";
                 } catch (const std::exception& e) {
                     made.levels.clear();
                     made.how = e.what();
+                } catch (...) {
+                    made.levels.clear();
+                    made.how = "an unknown error";
                 }
-                return made;
-            });
+                state->made = std::move(made);
+                state->done.store(true, std::memory_order_release);
+            }).detach();
         } catch (const std::exception& e) {
             m.failed = true;
             RM_LOGW("night sky: %s: no thread to make it on (%s)", m.path.c_str(), e.what());
@@ -301,20 +305,20 @@ void Want(const std::string& look) {
     g_changed = true;
 }
 
-void OnDraw(IDirect3DDevice9* device) {
-    if (!device) return;
-    std::lock_guard lock(g_mutex);
-    if (g_job && g_job->made.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+namespace {
+
+void DrawLocked() {
+    if (g_job && g_job->state->done.load(std::memory_order_acquire)) {
         FinishJob();
         g_changed = true;  // the next one at once
     }
-    if (g_want.empty() && g_taken.empty()) {
-        if (!g_job && g_nightHeld) {
-            g_nightHeld = false;
-            DropNightPicture();
-        }
-        return;
+    // The night picture's 8 MB back once no picture waits for it (the next stage's read it again).
+    if (!g_job && g_nightHeld &&
+        std::none_of(g_taken.begin(), g_taken.end(), [](const Taken& m) { return !m.written && !m.failed && m.look == g_want; })) {
+        g_nightHeld = false;
+        DropNightPicture();
     }
+    if (g_want.empty() && g_taken.empty()) return;
     // Looked at twice a second (a stage's pictures load as it does; released with it), at once when the look changed.
     const ULONGLONG now = GetTickCount64();
     if (!g_changed && now - g_lastLook < 500) return;
@@ -356,10 +360,6 @@ void OnDraw(IDirect3DDevice9* device) {
         if (Take(m)) g_taken.push_back(std::move(m));
     }
     if (!g_job) StartJob(*sky);
-    if (!g_job && g_nightHeld) {  // every picture made: the night picture's 8 MB back until the next stage wants it
-        g_nightHeld = false;
-        DropNightPicture();
-    }
     // What the look found on this stage, once (the log says whether the sky changed).
     if (!g_told && now - g_wantSince > 8000 && !g_job) {
         g_told = true;
@@ -371,6 +371,19 @@ void OnDraw(IDirect3DDevice9* device) {
         }
         RM_LOGI("night sky: %s on this stage: %d of its %zu sky pictures night%s%s", g_want.c_str(), made, g_taken.size(),
                 found.empty() ? "; none of look_skies.json's pictures is loaded here" : ": ", found.c_str());
+    }
+}
+
+}  // namespace
+
+void OnDraw(IDirect3DDevice9* device) {
+    if (!device) return;
+    std::lock_guard lock(g_mutex);
+    try {
+        DrawLocked();
+    } catch (const std::exception& e) {  // out of memory, most likely: the sky waits, the mod goes on
+        static int told = 0;
+        if (told++ < 3) RM_LOGW("night sky: %s", e.what());
     }
 }
 
