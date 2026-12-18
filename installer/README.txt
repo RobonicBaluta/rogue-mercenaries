@@ -1297,6 +1297,18 @@ ONLINE LEADERBOARDS
       air there. In the Nightmare U-8 fight the Lickers stand still and can't hurt you
       while U-8 falls, takes a grenade or has you in its grab. No more crash just after
       SAVE AND LEAVE (an enemy was still placed as the arena closed).
+    - New in 0.3.9f: a Night arena has a real night sky: Desperate Escape's dark storm
+      clouds over the map, with the map's own horizon (roofs, trees, sea) dark under
+      them. It is drawn from your own game's files, and the day sky comes back with the
+      next arena. The night itself is lighter, so enemies are easy to make out: the
+      shade is no longer black, and the fog is only a thin blue haze in the distance.
+    - New in 0.3.9f: fixes from your reports. When the game's memory for loaded files
+      is full as a stage loads (split screen comes closest), the mod gives it more room
+      and the run goes on, where the game stopped with "inflate: ??? : -2". While you
+      are dying, held or hit, your skill keys are the game's again: Battle Suit Jill's V
+      works in the dying state and still fires the Stream once she stands. Three or
+      four skill rings sit two by two in the corner, so they no longer cover what you
+      pick up.
     - New in 0.3.6b: Ammo Belt really makes every ammo stack half again as high: handgun
       75, machine gun 225, shotgun and rifle 45, magnum and grenade rounds 18. It aimed
       below the game's own stacks and changed nothing; the other perks and skins that
