@@ -410,15 +410,15 @@
     "hurt": 0.5
   },
   "map_looks": {
-    "_comment": "Night and fog versions of today's maps (the New Maps and Arenas workshop, 2026-12-15: \"the same Village at night, the Port in fog: the light and fog of a stage changed\"). Planned with the run (rm::PlanLooks): an arena whose map is in a look's maps has chance of being fought in one, drawn by weight; never a boss arena or a ? stop. Only the stage's light and fog change: its enemies, its rewards and the rule that a map comes back last stay. The run map and the route's line name it; online the host's heartbeat does. Numbers are against what the map's own light gives each frame (adapters/re5/src/scene_look_math.h): light is the picture's brightness (0.5: half), least_light stops the game from brightening a dark scene past it, saturation and tint are the whole picture's colour; fog runs from start to end (100 a metre), hides most at its end, and is color as bright as share of the map's own fog, least at least. maps are those under an open sky by day; fog also takes the ships' night decks, the Prison and map pack 3's two marsh villages, night its oil field (the Map Pack 3 workshop, 2026-12-17). A tester changes it in the arena: TESTER, LOOK.",
+    "_comment": "Night and fog versions of today's maps (the New Maps and Arenas workshop, 2026-12-15: \"the same Village at night, the Port in fog: the light and fog of a stage changed\"). Planned with the run (rm::PlanLooks): an arena whose map is in a look's maps has chance of being fought in one, drawn by weight; never a boss arena or a ? stop. Only the stage's light and fog change: its enemies, its rewards and the rule that a map comes back last stay. The run map and the route's line name it; online the host's heartbeat does. Numbers are against what the map's own light gives each frame (adapters/re5/src/scene_look_math.h): light is the picture's brightness (0.5: half), least_light stops the game from brightening a dark scene past it, saturation and tint are the whole picture's colour; fog runs from start to end (100 a metre), hides most at its end, and is color as bright as share of the map's own fog, least at least. maps are those under an open sky by day; fog also takes the ships' night decks, the Prison and map pack 3's two marsh villages, night its oil field (the Map Pack 3 workshop, 2026-12-17). Night is Desperate Escape's night sky over the map (configs/look_skies.json) with a light darkening (desk visibility-during-night, the user 2026-12-18: \"The effect now makes half of the maps very uncomfortable\"): the game's own least light, so shade is not black, and a thin blue fog like Desperate Escape's own (s702: most 0.54). A tester changes it in the arena: TESTER, LOOK.",
     "enabled": true,
     "chance": 0.4,
     "looks": [
       {
         "id": "night", "name": "Night", "line": "Night has fallen here.", "weight": 1.0,
         "maps": [0, 2, 100, 104, 105, 113, 202, 204, 207, 209],
-        "light": 0.5, "least_light": 0.35, "saturation": 0.6, "tint": [0.62, 0.72, 0.95],
-        "fog": { "start": 0, "end": 9000, "most": 0.82, "color": [0.45, 0.7, 1.2], "share": 0.05, "least": 0.02 }
+        "light": 0.7, "least_light": 0.0, "saturation": 0.75, "tint": [0.8, 0.88, 1.0],
+        "fog": { "start": 500, "end": 12000, "most": 0.45, "color": [0.75, 0.9, 1.15], "share": 0.12, "least": 0.05 }
       },
       {
         "id": "fog", "name": "Fog", "line": "Thick fog has rolled in.", "weight": 1.0,

@@ -107,6 +107,7 @@
 #include "skill_keys.h"
 #include "online_combat_stats.h"
 #include "gun_looks.h"
+#include "night_sky.h"
 #include "launcher_pictures.h"
 #include "made_pictures.h"
 #include "portraits.h"
@@ -38936,6 +38937,7 @@ void ModInit(const Paths& paths, const Settings& settings) {
     overlay::SetToggleHandler(&OnToggleKey);  // F7: the Rogue menu or the RUN card (U3)
     hudnames::SetDirectory(paths.configDir / L"hud_names");
     gunlooks::SetDirectory(paths.configDir);
+    nightsky::SetDirectories(paths.configDir, paths.gameDir);  // the night's sky (look_skies.json)
     SetFlameStreamSound(settings.flameStreamSound);
     gunlooks::SetOptions({settings.gunPictures, settings.gunModels, settings.gunPictureTint, settings.gunModelTint, settings.gunEvolvedExtra});
     portraits::SetGameDirectory(paths.gameDir);
@@ -40352,6 +40354,7 @@ void DrawUnguarded() {
     DrawLabImgui();    // developer: the UI lab's overlay showcase
     hudnames::OnDraw(overlay::FrameDevice());  // the HUD's names (its own lock)
     gunlooks::OnDraw(overlay::FrameDevice());  // the element guns' pictures and models (its own lock)
+    nightsky::OnDraw(overlay::FrameDevice());  // the night's sky pictures (its own lock)
     if (menuVisible && !overlay::IsFocused()) return;
     std::lock_guard lock(g->mutex);
     { ProfileScope p("draw:DrawElementArcs"); DrawElementArcs(); }

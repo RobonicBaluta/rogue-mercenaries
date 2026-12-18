@@ -277,6 +277,7 @@ if(RM_BUILD_TESTS)
         tests/test_online_campaign.cpp
         tests/test_map_packs.cpp
         tests/test_map_looks.cpp
+        tests/test_night_sky.cpp
         tests/test_fan_maps.cpp
         tests/test_online_resume.cpp
         tests/test_samurai_edge.cpp

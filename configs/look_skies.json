@@ -1,0 +1,40 @@
+{
+  "_comment": "A look's own sky (economy.json map_looks; desk visibility-during-night, the user 2026-12-18: \"night mode for maps would work 100 times better if you just changed the skybox by the one in the night terror mod or in the Desperate Escape DLC\"). While the arena is in that look, each picture below that the stage has loaded is drawn again in memory (adapters/re5/src/night_sky_math.h), from the night sky in the player's own archive (texture, its own sky down to horizon of its height); the game's own comes back when the look goes. fill sky: the night's clouds from the top of the picture down to its horizon (the share of its height where its sky meets land or sea), its own land under it made night (ground times the night's brightness), and with keep [band, dark, light] its own shapes in that band over the horizon kept by their brightness (dark or darker its own, light or brighter the night's: the Village's trees). fill grade: its own picture in the night's colours and brightness (colour: how much of its own colour stays); land: the same times ground. The maps: Public Assembly s400, Village s402, the Checkpoint s100, the Bridge s104, Shanty Town s105, the Port s113, Village (campaign) s202, Drilling Facilities s204, map pack 3's Oil Refinery s207 and Oil Field Dock s209: every map night falls on (tests/test_night_sky.cpp checks the list against economy.json).",
+  "looks": {
+    "night": {
+      "_comment": "Desperate Escape's night sky (s702, the Loading Yard and the Burning Yard): dark storm clouds over a flat horizon.",
+      "archive": "s702",
+      "texture": "stage\\s702\\scr\\scr01\\s509_sky_BM",
+      "horizon": 0.885,
+      "ground": 0.6,
+      "colour": 0.25,
+      "pictures": [
+        {"texture": "stage\\s400\\scr\\scr01\\y-s400-skyA_BM", "fill": "sky", "horizon": 0.84},
+        {"texture": "stage\\s402\\scr\\scr00\\s202_sky15_BM", "fill": "sky", "horizon": 0.89, "keep": [0.1, 110, 150]},
+        {"texture": "stage\\s100\\scr\\scr00\\n-sky_IM", "fill": "sky", "horizon": 1.0},
+        {"texture": "stage\\s100\\scr\\scr00\\ENV_SKY_IM", "fill": "grade"},
+        {"texture": "stage\\s100\\scr\\scr00\\sky_new_ev_IM", "fill": "grade"},
+        {"texture": "stage\\s104\\scr\\scr01\\y_umisora_BM", "fill": "sky", "horizon": 0.635},
+        {"texture": "stage\\s104\\scr\\scr01\\y_umisora1_BM", "fill": "grade"},
+        {"texture": "stage\\s104\\scr\\scr01\\y_s103_urayama_BM", "fill": "land"},
+        {"texture": "stage\\s104\\scr\\scr01\\s103_y_hayasi_BM", "fill": "land"},
+        {"texture": "stage\\s104\\scr\\scr01\\O-enkei03_BM", "fill": "land"},
+        {"texture": "stage\\s104\\scr\\scr01\\y_s103_haikeiA_BM", "fill": "land"},
+        {"texture": "stage\\s105\\scr\\scr00\\s-sky00_BM", "fill": "sky", "horizon": 0.79},
+        {"texture": "stage\\s105\\scr\\scr00\\s-sky02_BM", "fill": "grade"},
+        {"texture": "stage\\s105\\scr\\scr00\\s-sky01_NUKI", "fill": "land"},
+        {"texture": "stage\\s105\\scr\\scr00\\s-yama_BM", "fill": "land"},
+        {"texture": "stage\\s113\\scr\\scr00\\n-skya_BM", "fill": "sky", "horizon": 0.62},
+        {"texture": "stage\\s113\\scr\\scr00\\n-skyalp_BM", "fill": "grade"},
+        {"texture": "stage\\s113\\scr\\scr00\\N-SKY_IM", "fill": "grade"},
+        {"texture": "stage\\s202\\scr\\scr00\\s202_sky15_BM", "fill": "sky", "horizon": 0.89, "keep": [0.1, 110, 150]},
+        {"texture": "stage\\s204\\scr\\scr00\\y_sora2b_kumoriB_BM", "fill": "sky", "horizon": 0.905, "keep": [0.02, 60, 90]},
+        {"texture": "stage\\s204\\scr\\scr00\\y_sora2b_kumoriBu_BM", "fill": "sky", "horizon": 0.91},
+        {"texture": "stage\\s204\\scr\\scr00\\Y_SORA2B_KUMORIC_BM", "fill": "grade"},
+        {"texture": "stage\\s204\\scr\\scr03\\m-cloudy00_BM", "fill": "sky", "horizon": 0.905, "keep": [0.015, 60, 95]},
+        {"texture": "stage\\s207\\scr\\scr00\\m-cloudy00_BM", "fill": "sky", "horizon": 0.905, "keep": [0.015, 60, 95]},
+        {"texture": "stage\\s209\\scr\\scr00\\m-cloudy00_BM", "fill": "sky", "horizon": 0.905, "keep": [0.015, 60, 95]}
+      ]
+    }
+  }
+}

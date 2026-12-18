@@ -57,6 +57,7 @@ void DriveMapLook(double now) {
         if (!g_mapLook.shown.empty()) RM_LOGI("map look: the match is over, the game's own light again");
         if (g_mapLook.generation != -1) g_mapLook = {};
         scenelook::Set(nullptr, 0.0);
+        nightsky::Want({});
         scenelook::Settle();
         return;
     }
@@ -74,6 +75,7 @@ void DriveMapLook(double now) {
         // With the stage itself at the match's start (behind its loading card; online, while its first arena is prepared),
         // else over a second.
         scenelook::Set(look, now - g_mapLook.since < 1.5 || g_mapLook.preparing ? 0.0 : 1.0);
+        nightsky::Want(look != nullptr ? look->id : std::string());  // its own sky, when look_skies.json gives it one
         g_mapLook.preparing = false;
     }
     scenelook::Settle();
