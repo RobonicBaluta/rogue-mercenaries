@@ -2678,6 +2678,19 @@ void ParseBossTuning(const Diag& d, const json& tuning, StringMap<std::vector<do
         {"armor_every", 1, 1.0, 20.0}, {"repeat_damage", 1, 0.05, 1.0}, {"repeat_damage_floor", 1, 0.0, 1.0},
         // ... and 1: no saving her (the story's rescue refused, boss_armor.h RescueStep).
         {"no_rescue", 1, 0.0, 1.0},
+        // Jill's clone in Nightmare Jill (a Nightmare's "second": {"tuning"}; adapters/re5 jill_pair.h, the Nightmare Jill
+        // workshop, 2026-12-18). The gunner (1): she keeps range_near to range_far (cm) from her player, pauses fire_every s
+        // after each burst, kicks within kick_range (at most every kick_every s) and rolls back after, rolls at most every
+        // roll_every s, never idle past idle_max s. The team moves (0: off): cover fire as Jill goes in close (at most every
+        // cover_every s), Jill's finisher on a player the clone's kick hit within finisher_range, the clone rushing whoever
+        // made Jill reel (at most every guard_every s), both firing together every crossfire_every s after a beat of
+        // crossfire_beat s, one Jill for each player in split screen (split_players), and the clone running to the player's
+        // back or side, pincer_distance from them, every pincer_every s for at most pincer_seconds.
+        {"gunner", 1, 0.0, 1.0}, {"range_near", 1, 100.0, 3000.0}, {"range_far", 1, 200.0, 5000.0}, {"kick_range", 1, 0.0, 800.0},
+        {"kick_every", 1, 0.5, 60.0}, {"fire_every", 1, 0.5, 30.0}, {"idle_max", 1, 0.3, 10.0}, {"roll_every", 1, 0.5, 30.0},
+        {"cover_every", 1, 0.0, 60.0}, {"finisher_range", 1, 0.0, 2000.0}, {"guard_every", 1, 0.0, 120.0},
+        {"crossfire_every", 1, 0.0, 300.0}, {"crossfire_beat", 1, 0.2, 5.0}, {"split_players", 1, 0.0, 1.0},
+        {"pincer_every", 1, 0.0, 300.0}, {"pincer_distance", 1, 200.0, 2000.0}, {"pincer_seconds", 1, 1.0, 15.0},
     };
     if (!tuning.is_object()) {
         d.Error("field 'tuning' must be an object");
@@ -3364,7 +3377,7 @@ void ParseNightmare(const Diag& d, const json& s, EconomyConfig::Nightmare& n) {
                 GetString(od, o, "text", one.text, true);
                 if (const json* b = Get(o, "second"); b != nullptr && b->is_object()) {
                     const Diag bd = od.Sub(": second");
-                    CheckKeys(bd, *b, {"class", "name", "hp", "damage", "left_speed", "tint"});
+                    CheckKeys(bd, *b, {"class", "name", "hp", "damage", "left_speed", "tint", "tuning"});
                     GetString(bd, *b, "class", one.second_class, true);
                     enemy(bd, "class", one.second_class);
                     GetString(bd, *b, "name", one.second_name, true);
@@ -3372,6 +3385,9 @@ void ParseNightmare(const Diag& d, const json& s, EconomyConfig::Nightmare& n) {
                     number(bd, *b, "damage", one.second_damage, 0.05, 2.0);
                     number(bd, *b, "left_speed", one.left_speed, 1.0, 3.0);
                     GetBool(bd, *b, "tint", one.second_tint, false);
+                    if (const json* t = Get(*b, "tuning")) ParseBossTuning(bd, *t, one.second_tuning);
+                    if (one.SecondTuning("range_near", 0.0) > 0.0 && one.SecondTuning("range_far", 1.0e9) <= one.SecondTuning("range_near", 0.0))
+                        bd.Error("tuning range_far must be more than range_near");
                 } else if (b != nullptr) {
                     od.Error("field \"second\" must be an object");
                 }

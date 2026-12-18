@@ -609,6 +609,13 @@ struct EconomyConfig {
             double second_damage = 1.0;
             double left_speed = 1.0;
             bool second_tint = false;  // it wears a tint (it looks like the boss)
+            /// The second boss's own tuning (the boss tuning keys; Jill's clone: the Nightmare Jill workshop, 2026-12-18: Jill's
+            /// flinch rule, the gunner, the team moves). Empty: the game's own behaviour.
+            StringMap<std::vector<double>> second_tuning;
+            double SecondTuning(const std::string& key, double fallback) const {
+                const auto it = second_tuning.find(key);
+                return it != second_tuning.end() && !it->second.empty() ? it->second.front() : fallback;
+            }
             /// Enemies that hold the arena with it: `crew_alive` at once, a fallen one replaced after crew_refill seconds, as long
             /// as a boss stands. The first crew_paid of them pay, so a boss left standing is no Naira farm.
             std::string crew_class;

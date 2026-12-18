@@ -21,6 +21,7 @@
 #include "late_hooks.h"
 #include "launcher_pictures.h"
 #include "boss_armor.h"
+#include "jill_pair.h"
 #include "give_guard.h"
 #include "player_rescues.h"
 #include "online_survivors.h"
@@ -1005,6 +1006,45 @@ int ClampDamage(double value) {
     return static_cast<int>(std::lround(value));
 }
 
+}  // namespace
+
+// A hit's attacker is `unit`, something attached to it (its gun in her hand: the parent), or a weapon or shot whose owner
+// chain (+0xFDC: a shot's gun, a gun's holder) leads to it.
+bool HitComesFrom(std::uintptr_t by, std::uintptr_t unit) {
+    if (by == 0 || unit == 0) return false;
+    std::uintptr_t at = by;
+    for (int depth = 0; depth < 3 && at != 0; ++depth) {
+        if (at == unit || ReadOr<std::uintptr_t>(at + re5::off::kUnitAttachParent, 0) == unit) return true;
+        if (engine::ClassName(at).rfind("uWp", 0) != 0) return false;  // only a weapon or a shot names an owner
+        at = ReadOr<std::uintptr_t>(at + re5::off::kWeaponOwner, 0);
+    }
+    return false;
+}
+
+namespace {
+
+std::atomic<std::uintptr_t> g_pairA{0}, g_pairB{0};
+std::atomic<int> g_pairHitsDropped{0};
+std::atomic<int> g_pairHitLines{0};
+
+bool PairHit(std::uintptr_t self, std::uintptr_t hit) {
+    const std::uintptr_t a = g_pairA.load(std::memory_order_relaxed), b = g_pairB.load(std::memory_order_relaxed);
+    if (a == 0 || b == 0 || (self != a && self != b)) return false;
+    const std::uintptr_t partner = self == a ? b : a;
+    const std::uintptr_t by = engine::HitAttacker(hit);
+    if (by == 0 || engine::IsKindOf(by, re5::addr::kDtiUPlayer)) return false;
+    const std::uintptr_t parent = ReadOr<std::uintptr_t>(by + re5::off::kUnitAttachParent, 0);
+    const bool partners = HitComesFrom(by, partner);
+    // Who else hits a Jill that is no player (the first few): what her partner's hits come as, if not her or her gun.
+    if (g_pairHitLines.fetch_add(1, std::memory_order_relaxed) < 8) {
+        RM_LOGI("jill pair: a hit on %s %08X by %s %08X (parent %08X): %s", engine::ClassName(self).c_str(), static_cast<unsigned>(self),
+                engine::ClassName(by).c_str(), static_cast<unsigned>(by), static_cast<unsigned>(parent),
+                partners ? "her partner's, dropped" : "not her partner's, taken");
+    }
+    if (partners) g_pairHitsDropped.fetch_add(1, std::memory_order_relaxed);
+    return partners;
+}
+
 void __fastcall EnemyOnHitDetour(std::uintptr_t self, void*, std::uintptr_t hit) {
     ++g_status.enemyHits;
     const auto before = engine::ReadHp(self);
@@ -1030,6 +1070,9 @@ void __fastcall EnemyOnHitDetour(std::uintptr_t self, void*, std::uintptr_t hit)
         }
         return;
     }
+    // The two Jills of Nightmare Jill never hurt each other (SetJillPair; the Nightmare Jill workshop, 2026-12-18): a hit on one
+    // by the other, or by what the other holds (her gun: attached, its parent the other), is dropped whole: no damage, no reel.
+    if (hit && PairHit(self, hit)) return;
     HitScope scope;
     scope.enemy = self;
     scope.previous = t_hit;
@@ -1436,10 +1479,24 @@ std::atomic<int> g_armorRefusals{0};
 std::atomic<std::uintptr_t> g_noRescueUnit{0};
 std::atomic<int> g_rescueRefusals{0};
 
+// Nightmare Jill's clone (SetCloneRules, jill_pair.h; the Nightmare Jill workshop, 2026-12-18: Jill's flinch rule for her too):
+// her reels (cEm83ActDmg...) refused unless an explosion or the mod's own flinch allows one (AllowCloneHurt, until a tick
+// count), all of them in an armoured attack (SetCloneArmor), and a player's grab of her refused (no_rescue, as Jill's). The mod
+// turns a refused reel into a roll (mod.cpp DriveJillClone).
+std::atomic<std::uintptr_t> g_cloneUnit{0};
+std::atomic<bool> g_cloneShrug{false};
+std::atomic<bool> g_cloneNoGrab{false};
+std::atomic<bool> g_cloneArmoured{false};
+std::atomic<std::uint64_t> g_cloneHurtUntil{0};
+std::atomic<int> g_cloneShrugRefusals{0};
+std::atomic<int> g_cloneArmorRefusals{0};
+std::atomic<int> g_cloneGrabRefusals{0};
+
 std::uint8_t __fastcall ChangeActionDetour(std::uintptr_t self, void* edx, int id, int net, std::uintptr_t other, int priority, int extra) {
     const std::uintptr_t armored = g_armoredUnit.load(std::memory_order_relaxed);
     const std::uintptr_t noRescue = g_noRescueUnit.load(std::memory_order_relaxed);
-    if (id >= 0 && self != 0 && (self == armored || self == noRescue)) {
+    const std::uintptr_t clone = g_cloneUnit.load(std::memory_order_relaxed);
+    if (id >= 0 && self != 0 && (self == armored || self == noRescue || self == clone)) {
         const auto count = ReadOr<std::uint32_t>(self + re5::off::kCharActionCount, 0);
         const auto data = ReadOr<std::uintptr_t>(self + re5::off::kCharActionData, 0);
         const auto action = static_cast<std::uint32_t>(id) < count && count <= 512 && data
@@ -1453,6 +1510,22 @@ std::uint8_t __fastcall ChangeActionDetour(std::uintptr_t self, void* edx, int i
         if (self == armored && bossarmor::HurtReaction(name)) {
             g_armorRefusals.fetch_add(1, std::memory_order_relaxed);
             return 0;
+        }
+        if (self == clone) {
+            if (g_cloneNoGrab.load(std::memory_order_relaxed) && jillpair::GrabStep(name)) {
+                g_cloneGrabRefusals.fetch_add(1, std::memory_order_relaxed);
+                return 0;
+            }
+            if (jillpair::HurtReaction(name) && jillpair::Refused(engine::CurrentActionName(self), name)) {
+                if (g_cloneArmoured.load(std::memory_order_relaxed)) {
+                    g_cloneArmorRefusals.fetch_add(1, std::memory_order_relaxed);
+                    return 0;
+                }
+                if (g_cloneShrug.load(std::memory_order_relaxed) && GetTickCount64() >= g_cloneHurtUntil.load(std::memory_order_relaxed)) {
+                    g_cloneShrugRefusals.fetch_add(1, std::memory_order_relaxed);
+                    return 0;
+                }
+            }
         }
     }
     return g_origChangeAction(self, edx, id, net, other, priority, extra);
@@ -1765,6 +1838,32 @@ void SetActionArmor(std::uintptr_t unit) { g_armoredUnit.store(unit, std::memory
 int TakeArmorRefusals() { return g_armorRefusals.exchange(0, std::memory_order_relaxed); }
 
 void SetNoRescue(std::uintptr_t unit) { g_noRescueUnit.store(unit, std::memory_order_relaxed); }
+
+void SetCloneRules(std::uintptr_t unit, bool shrug, bool noGrab) {
+    g_cloneShrug.store(shrug, std::memory_order_relaxed);
+    g_cloneNoGrab.store(noGrab, std::memory_order_relaxed);
+    if (unit == 0) g_cloneArmoured.store(false, std::memory_order_relaxed);
+    g_cloneUnit.store(unit, std::memory_order_relaxed);
+}
+
+void SetCloneArmor(bool on) { g_cloneArmoured.store(on, std::memory_order_relaxed); }
+
+void AllowCloneHurt(unsigned ms) { g_cloneHurtUntil.store(GetTickCount64() + ms, std::memory_order_relaxed); }
+
+CloneRefusals TakeCloneRefusals() {
+    CloneRefusals r;
+    r.shrugged = g_cloneShrugRefusals.exchange(0, std::memory_order_relaxed);
+    r.armoured = g_cloneArmorRefusals.exchange(0, std::memory_order_relaxed);
+    r.grabs = g_cloneGrabRefusals.exchange(0, std::memory_order_relaxed);
+    return r;
+}
+
+void SetJillPair(std::uintptr_t a, std::uintptr_t b) {
+    g_pairA.store(a, std::memory_order_relaxed);
+    g_pairB.store(b, std::memory_order_relaxed);
+}
+
+int TakePairHitsDropped() { return g_pairHitsDropped.exchange(0, std::memory_order_relaxed); }
 
 int TakeRescueRefusals() { return g_rescueRefusals.exchange(0, std::memory_order_relaxed); }
 

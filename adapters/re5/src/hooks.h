@@ -262,6 +262,22 @@ int TakeArmorRefusals();
 /// stagger that opens the prompt, being caught or pinned, the device torn off) is refused. The refusals since the last call.
 void SetNoRescue(std::uintptr_t unit);
 int TakeRescueRefusals();
+/// Nightmare Jill's clone (jill_pair.h; 0: none). shrug: her reels (cEm83ActDmg...) refused unless AllowCloneHurt allows one
+/// (an explosion, the mod's own flinch); noGrab: a player's grab of her refused; SetCloneArmor: every reel refused (an
+/// armoured attack). The refusals since the last call: each a reel the mod turns into a roll (mod.cpp DriveJillClone).
+void SetCloneRules(std::uintptr_t unit, bool shrug, bool noGrab);
+void SetCloneArmor(bool on);
+void AllowCloneHurt(unsigned ms);
+struct CloneRefusals {
+    int shrugged = 0, armoured = 0, grabs = 0;
+};
+CloneRefusals TakeCloneRefusals();
+/// The two Jills of Nightmare Jill (0, 0: none): a hit on one by the other or by what she holds is dropped whole (no
+/// damage, no reel). The hits dropped since the last call.
+void SetJillPair(std::uintptr_t a, std::uintptr_t b);
+int TakePairHitsDropped();
+/// A hit's attacker is `unit`, attached to it (a gun in its hand) or a weapon or shot whose owner chain leads to it.
+bool HitComesFrom(std::uintptr_t by, std::uintptr_t unit);
 /// The run's boss while he has a phase left (0: none): no damage takes his last health point, so the
 /// game's own death never marks him dead (its mark turns every later hit away); the mod puts him down.
 void SetBossKeepsLastHealth(std::uintptr_t unit);

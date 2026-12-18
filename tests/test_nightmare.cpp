@@ -187,6 +187,21 @@ TEST_CASE("Nightmares: the shipped numbers are the user's answers", "[nightmare]
     CHECK(jill->second_damage == Catch::Approx(0.75));
     CHECK(jill->left_speed == Catch::Approx(1.35));
     CHECK(jill->second_tint);
+    // The Nightmare Jill workshop (2026-12-18): flinch "jill" (her rule for the clone too), role "gunner", every team move "do".
+    CHECK(jill->SecondTuning("flinch_only_explosives", 0.0) == 1.0);
+    CHECK(jill->SecondTuning("armor_every", 0.0) == 3.0);
+    CHECK(jill->SecondTuning("gunner", 0.0) == 1.0);
+    CHECK(jill->SecondTuning("range_near", 0.0) == 600.0);
+    CHECK(jill->SecondTuning("range_far", 0.0) == 1200.0);
+    CHECK(jill->SecondTuning("kick_range", 0.0) == 200.0);
+    CHECK(jill->SecondTuning("fire_every", 0.0) == 1.5);  // the pause after each burst: a burst every 2 s or so
+    CHECK(jill->SecondTuning("idle_max", 0.0) == 1.5);
+    for (const char* team : {"cover_every", "finisher_range", "guard_every", "crossfire_every", "split_players", "pincer_every"}) {
+        INFO(team);
+        CHECK(jill->SecondTuning(team, 0.0) > 0.0);
+    }
+    CHECK(jill->SecondTuning("crossfire_every", 0.0) == 20.0);
+    CHECK(pop->second_tuning.empty());  // the second Popokarimu: the game's own
     const auto* wesker = n.OwnOf("uEm82");
     REQUIRE(wesker != nullptr);
     CHECK(wesker->tuning.at("second_form_at") == std::vector<double>{1.0});

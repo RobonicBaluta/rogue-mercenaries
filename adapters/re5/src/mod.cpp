@@ -175,6 +175,7 @@
 #include "plugin_mods.h"
 #include "late_hooks.h"
 #include "boss_armor.h"
+#include "jill_pair.h"
 #include "build_stacks.h"
 #include "coop_pads.h"
 
@@ -16824,7 +16825,7 @@ std::uintptr_t NightmareSecondUnit();     // its second boss while it stands (0:
 std::uintptr_t NightmareSecondEver();     // its second boss, standing or fallen (0: none)
 double NightmareLastFall(double bossDiedAt, double now);  // the later of the boss's fall and its second's
 bool NightmareTinted(std::uintptr_t unit);
-void NightmareHitPlayer(std::uintptr_t attacker, int seat, double now, double& multiplier);
+void NightmareHitPlayer(std::uintptr_t attacker, std::uintptr_t player, int seat, double now, double& multiplier);
 void DriveNightmareFight(double now);
 
 void PlayEliteLook(const std::string& element, std::uintptr_t unit);  // with the elites, below
@@ -17043,6 +17044,7 @@ BossDown g_bossDown;
 struct BossLastHit {
     double at = -1.0e9;
     bool explosive = false;
+    std::uintptr_t by = 0;  // who hit her (Nightmare Jill's clone rushes them when Jill reels)
 } g_bossLastHit;
 
 bool BossIsDown(std::uintptr_t unit) {
@@ -20664,6 +20666,10 @@ void DriveUroborosWesker(const rm::MapBoss& boss, std::uintptr_t unit, const std
     }
 }
 
+// The player the boss Jill fights: the nearest standing, or in Nightmare Jill's split screen the one she took (the Nightmare
+// Jill workshop, 2026-12-18: one Jill each; nightmare_drive.inc).
+std::uintptr_t JillFightsPlayer(std::uintptr_t jill, float& distance);
+
 void DriveJill(const rm::MapBoss& boss, std::uintptr_t unit, const std::string& action, double now) {
     BossTuning& t = g_bossTuning;
     // Her flinches (boss_armor.h; the user, 2026-12-04: "make it that one in X attacks are not broken by shooting at her, and
@@ -20703,7 +20709,7 @@ void DriveJill(const rm::MapBoss& boss, std::uintptr_t unit, const std::string& 
         }
     }
     float distance = 0.0f;
-    const std::uintptr_t player = NearestStanding(unit, distance);
+    const std::uintptr_t player = JillFightsPlayer(unit, distance);
     // Free to start something: not attacking, hurt, climbing, grabbed or dying.
     const bool free = !ContainsAny(action, {"Atck", "Dmg", "Die", "Climb", "Jump", "Hang", "Handrail", "Catch", "Caught", "Pinion",
                                             "Strip", "Sleep", "Appear", "Provoke", "WideFire", "Roll"});
@@ -36967,7 +36973,7 @@ private:
                     launcher = w != nullptr && w->category == rm::WeaponCategory::Launcher;
                 }
                 const bool explosive = !byPlayer || launcher;
-                g_bossLastHit = {Now(), explosive};
+                g_bossLastHit = {Now(), explosive, hit.attacker};
                 const rm::MapDef* map = onlineBoss ? OnlineBossMap() : CurrentMap();
                 if (explosive && map && map->boss) explosiveShare = map->boss->Tuning("explosive_damage", 1.0);
                 // The boss Jill: an explosion breaks even an armoured attack; a gun's hits after the first in one animation
@@ -36988,6 +36994,8 @@ private:
                     }
                 }
             }
+            // Nightmare Jill's clone (nightmare_drive.inc): Jill's flinch rule for her too, an explosion lets her reel.
+            if (hit.enemy == g_jillClone.unit) CloneHitTaken(hit);
         }
         // Online (M11b B3): the host takes each player hit's attacker's run multiplier, and its online boss's share (Jill's
         // explosions and repeat hits, above; 1 for any other enemy).
@@ -37338,7 +37346,7 @@ private:
         // Incendiary burns, cryo slows: not from a hit the run cancelled (untouchable: a dodge, a heal, the transformation).
         if (hit.attacker != 0 && decision.multiplier > 0.0f) EliteHitPlayer(hit.attacker, turn.seat(), ctx.now);
         // A Nightmare's (the Boss Alternative workshop): its clone's hits lighter, a burning one's set the player on fire.
-        if (hit.attacker != 0 && decision.multiplier > 0.0f && !invulnerable) NightmareHitPlayer(hit.attacker, turn.seat(), ctx.now, decision.multiplier);
+        if (hit.attacker != 0 && decision.multiplier > 0.0f && !invulnerable) NightmareHitPlayer(hit.attacker, hit.player, turn.seat(), ctx.now, decision.multiplier);
         // An explosion (a hit by no character: a bomb, a grenade, a barrel, a rocket, dynamite) on a build that takes
         // less of it (Safari Chris: the user, 2026-11-23, "he should also get less damage from explosions").
         if (hit.attacker != 0 && (g->run->HasActiveRun() || online)) {

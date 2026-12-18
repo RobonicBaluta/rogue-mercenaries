@@ -1116,6 +1116,15 @@ constexpr std::size_t kCharYaw = 0x1904;
 constexpr std::size_t kEnemyTarget = 0x1BA4;
 // A Bui Kichwa's hold of a player (cEm0bActAtkCatchHit_PL, its let-go check 0x00853BD0): the Bui Kichwa (the player at +0x20).
 constexpr std::size_t kEm0bHoldGrabber = 0x24;
+// Jill's clone (uEm83, Nightmare Jill's second boss; verified-static 2026-12-18 from the dump, the Nightmare Jill workshop):
+// the heading her moves turn her body toward (float radians as kCharYaw: cEm83ActRun's update 0x00931E30 and Ready's
+// 0x009327E0 and Fire's 0x00932B60 turn her to it at 40 a frame through 0x00931090; cEm83ActBack's start 0x00934F40 adds pi
+// to it and wraps it, 0x00CDDAF0). Her gun object (its vtable +0xDC(10, ...) fires a shot from Fire's update).
+constexpr std::size_t kEm83Heading = 0x1B74;
+constexpr std::size_t kEm83Gun = 0x1B6C;
+// cEm83ActAvoid (vtable 0x00F8E65C, start 0x009352D0): which roll its start plays (dword): 0 forward (em83act 0x0E, 3.6 m),
+// 1 to her +x side (0x0F, 3.7 m), 2 back (0x11, 3.3 m), 3 to her -x side (0x10, 3.7 m).
+constexpr std::size_t kEm83AvoidWay = 0x10;
 // An enemy's AI object: its unit (verified-static 2026-11-30: the Majini search 0x00973920 and the Executioner's
 // 0x009CDF80 read [ai + 0x280] as the unit whose +0x1BA4 they write; the AI keeps its own copy of the target at +0x2C).
 constexpr std::size_t kEnemyAiUnit = 0x280;
@@ -1306,6 +1315,9 @@ constexpr std::size_t kGrenadeAttackIds = 0x1C9C;   // 4 x s32: its blast attack
 constexpr std::size_t kGrenadeGoneOff = 0x1C98;     // byte: set as it goes off
 constexpr std::size_t kEnemyArmId = 0x1BE4;       // uEm10 weapon id copied from the descriptor (+4: count)
 constexpr std::size_t kUnitRotation = 0x40;       // quaternion x, y, z, w of any uCoord unit (MT uCoord layout)
+// A uCoord unit attached to another (a gun in a hand): its parent and the parent's joint (the attach, uCoord vtable +0x34,
+// 0x00489860, writes them).
+constexpr std::size_t kUnitAttachParent = 0x18;
 // x, y, z scale of a uCoord unit: MT's uCoord keeps position, rotation, scale, then its local
 // matrix (+0x60) and world matrix (+0xA0, read by 0x00B56650). Seen 2026-11-08 on the
 // flamethrower (scripts/test_flame_hide.sh): 0.001 there hides its tank and hose; the game sets
