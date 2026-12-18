@@ -1309,6 +1309,31 @@ ONLINE LEADERBOARDS
       works in the dying state and still fires the Stream once she stands. Three or
       four skill rings sit two by two in the corner, so they no longer cover what you
       pick up.
+    - New in 0.3.9g: Nightmare Jill's clone fights as Jill's partner. She keeps
+      6 to 12 m off and fires a burst every few seconds, kicks you when you come close,
+      rolls aside from bullets (only a blast makes her reel) and never stands idle. The
+      two cover each other: the clone fires while Jill kicks, Jill comes in as you get
+      up, both raise their guns and fire at once (CROSSFIRE), and the clone runs round
+      to your side or back. They never hurt each other, and in split screen each goes
+      for a different player.
+    - New in 0.3.9g: hourglass signs wait out the fighting. Once no enemy is within 8 m
+      and nobody has been hit for 4 seconds, a small gold hourglass and its metres fade
+      in over each hourglass, and an arrow at the screen's edge points to one you have
+      not seen yet. MOD SETTINGS > HOURGLASS SIGNS: AFTER FIGHTS (new), ALWAYS (the old
+      sign, in fights too) or OFF.
+    - New in 0.3.9g: El Gigante (Project Bingo) also comes with V3, the version on its
+      Nexus page now; V2 still works.
+    - New in 0.3.9g: where two health changes meet, the menus say what you get: they
+      multiply (Midnight Wesker's x0.7 with Predator's x0.85 is x0.595), in a perk's
+      text in PERKS and the SHOP, on the SKIN row and in SKINS.
+    - New in 0.3.9g: fixes from your reports. The two Majini a Shrieker calls count on
+      ENEMIES LEFT, so an arena no longer ends with them still standing. A press while a
+      "?" stop's result plays over the run map only closes it, no longer taking the
+      first road. The boss Jill no longer stands still after her entrance. When another
+      program changes the game's code as it starts, the mod waits and hooks anyway,
+      where split screen could play as the plain Mercenaries match. The flame from a
+      fire hit goes out when the burn ends. Jacket Leon (Leon Definitive Edition) speaks
+      with Leon's voice.
     - New in 0.3.6b: Ammo Belt really makes every ammo stack half again as high: handgun
       75, machine gun 225, shotgun and rifle 45, magnum and grenade rounds 18. It aimed
       below the game's own stacks and changed nothing; the other perks and skins that
