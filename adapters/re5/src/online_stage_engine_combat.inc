@@ -765,6 +765,7 @@ struct OnlineStageCombat {
                     RegisterElite(unit, request.elite, now, want);
                 }
                 if (isBoss) boss.Spawned(unit, id, request.ticket, request.hp, request.unit_class, ownBoss->name, now);
+                if (isBoss) NotePlaced(unit, spec.pos, now, "spawned");  // where the boss Jill's overdue entrance puts her back
                 if (isChampion) {
                     championUnit = unit;
                     championTicket = request.ticket;

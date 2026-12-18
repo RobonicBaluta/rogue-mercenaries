@@ -175,6 +175,7 @@
 #include "plugin_mods.h"
 #include "late_hooks.h"
 #include "boss_armor.h"
+#include "boss_entrance.h"
 #include "jill_pair.h"
 #include "build_stacks.h"
 #include "coop_pads.h"
@@ -17717,6 +17718,44 @@ bool OnlineWaveConditions(double now, bool& localHost, std::vector<rm::PlayerSpo
 
 constexpr double kDirectorGraceSeconds = 3.0;
 
+// A boss whose entrance carries it back (boss_entrance.h: the boss Jill's back flip off the story's balcony, her clone's slide)
+// faces a way with floor all along that path behind it: the way it was to face first, then turned 30 degrees further at a time.
+// The boss Jill's flip off a corridor's edge dropped her 6.5 m and her entrance waited for a landing for three minutes
+// (Discord "jill static in boss fight", 2026-12-17). Each turn is a few of the game's segment casts, at a boss's spawn: a floor
+// within a step (1.5 m, as Wesker's moves' FloorAt) of its feet.
+void FaceEntranceOntoFloor(const std::string& cls, const float pos[3], float& facing) {
+    const bossentrance::Entrance* entrance = bossentrance::EntranceOf(cls);
+    if (entrance == nullptr) return;
+    constexpr float kStep = 150.0f;
+    bool asked = true;
+    const auto floorBehind = [&](float x, float z) {
+        const float from[3] = {x, pos[1] + kStep, z};
+        const float to[3] = {x, pos[1] - 2.0f * kStep, z};
+        const auto r = engine::CastSegment(from, to);
+        if (!r) asked = false;  // no collision query: nothing to go by
+        return !asked || (r->flags != 0 && std::fabs(r->hit[1] - pos[1]) <= kStep);
+    };
+    int tried = 0;
+    const auto picked = bossentrance::PickFacing(*entrance, pos[0], pos[2], facing, floorBehind, &tried);
+    if (!asked) {
+        RM_LOGW("boss entrance: %s at %.0f %.0f %.0f: no collision query, it faces the way it was to", cls.c_str(), pos[0], pos[1], pos[2]);
+        return;
+    }
+    if (!picked) {
+        RM_LOGW("boss entrance: %s at %.0f %.0f %.0f: no way has %.1f m of floor behind it; it faces the way it was to (an entrance "
+                "past its length is ended)", cls.c_str(), pos[0], pos[1], pos[2], entrance->reach / 100.0f);
+        return;
+    }
+    if (tried == 1) {
+        RM_LOGI("boss entrance: %s at %.0f %.0f %.0f: %.1f m of floor behind it the way it was to face", cls.c_str(), pos[0], pos[1], pos[2],
+                entrance->reach / 100.0f);
+    } else {
+        RM_LOGI("boss entrance: %s at %.0f %.0f %.0f: turned %.0f degrees from the way it was to face, for %.1f m of floor behind it",
+                cls.c_str(), pos[0], pos[1], pos[2], bossentrance::DegreesApart(facing, *picked), entrance->reach / 100.0f);
+    }
+    facing = *picked;
+}
+
 director::SpawnSpec NativeDirectorSpawn(const rm::SpawnRequest& request, std::span<const rm::PlayerSpot> players,
                                        std::optional<std::array<double, 3>> towards = std::nullopt) {
     director::SpawnSpec spec;
@@ -17727,6 +17766,7 @@ director::SpawnSpec NativeDirectorSpawn(const rm::SpawnRequest& request, std::sp
     }
     if (towards) spec.facing = static_cast<float>(std::atan2((*towards)[0] - request.pos[0], (*towards)[2] - request.pos[2]));
     if (request.facing) spec.facing = static_cast<float>(*request.facing);
+    if (spec.facing) FaceEntranceOntoFloor(request.unit_class, spec.pos, *spec.facing);
     spec.weapon = static_cast<int>(request.arm);
     spec.fields = request.fields;
     return spec;
@@ -20614,6 +20654,10 @@ struct BossTuning {
     bossarmor::Chain chain;   // the hits on her since the animation they began in (Outgoing)
     int rescueRefused = 0;    // steps of her rescue refused (no_rescue), logged every few seconds
     double nextRescueLog = 0.0;
+    double entranceTickAt = -1.0;    // Jill in her entrance (boss_entrance.h): its last tick; -1: out of it
+    double entranceLive = 0.0;       // its seconds with the world running
+    int entranceTries = 0;           // her Wait asked for
+    double entranceTriedAt = -1.0e9;
 } g_bossTuning;
 
 bool WriteProtectedFloats(std::uintptr_t address, const float* values, std::size_t count) {
@@ -20773,6 +20817,53 @@ void DriveUroborosWesker(const rm::MapBoss& boss, std::uintptr_t unit, const std
 // Jill workshop, 2026-12-18: one Jill each; nightmare_drive.inc).
 std::uintptr_t JillFightsPlayer(std::uintptr_t jill, float& distance);
 
+// Her entrance past its length (boss_entrance.h; Discord "jill static in boss fight", 2026-12-17: her back flip off a corridor's
+// edge dropped her 6.5 m, her entrance waited for a landing that never came, and moved back onto the floor she stood three minutes
+// in it). Counted with the world running and her motion playing (a pause, the mod's screens and HoldStill hold it: the second
+// read caught a Wesker's 4 s transformation scene, which holds every enemy, cutting a normal entrance short); past
+// bossentrance::kOverdue she goes back to the point she was placed at when she fell under it, then to her Wait, as her entrance
+// ends itself (0x00947240's last step).
+void DriveJillEntrance(std::uintptr_t unit, const std::string& action, double now) {
+    BossTuning& t = g_bossTuning;
+    if (!bossentrance::InEntrance(action)) {
+        if (t.entranceTickAt >= 0.0 && t.entranceTries > 0) {
+            RM_LOGI("boss tuning: Jill's entrance over after %.1f s (%s now)", t.entranceLive, action.c_str());
+        }
+        t.entranceTickAt = -1.0;
+        t.entranceLive = 0.0;
+        t.entranceTries = 0;
+        return;
+    }
+    // Her body's motion held (HoldStill: a transformation's scene, a big form's hit; the game's freezes) is no time played.
+    if (t.entranceTickAt >= 0.0) {
+        t.entranceLive += bossentrance::LiveSeconds(now - t.entranceTickAt, GamePaused() || matchui::IsOpen(),
+                                                    ReadOr<float>(unit + re5::off::kMotionLayer0Speed, 1.0f));
+    }
+    t.entranceTickAt = now;
+    const UnitPlaced* placed = nullptr;
+    if (g_unitPlacedGeneration == g->matchGeneration) {
+        if (const auto p = g_unitPlaced.find(unit); p != g_unitPlaced.end()) placed = &p->second;
+    }
+    float pos[3];
+    for (int k = 0; k < 3; ++k) pos[k] = ReadOr<float>(unit + re5::off::kUnitPosition + k * 4, 0.0f);
+    const auto step = bossentrance::Next(t.entranceLive, placed != nullptr, pos[1], placed ? placed->pos[1] : 0.0f, t.entranceTries,
+                                         now - t.entranceTriedAt);
+    if (step == bossentrance::Step::Wait) return;
+    char back[160] = "";
+    if (step == bossentrance::Step::PutBackAndEnd) {
+        const float to[3] = {placed->pos[0], placed->pos[1], placed->pos[2]};  // NotePlaced rewrites this record
+        const int copies = engine::WarpUnit(unit, to);
+        std::snprintf(back, sizeof(back), "; %.1f m under the point she was %s at, moved back to %.0f %.0f %.0f (%d copies)",
+                      (to[1] - pos[1]) / 100.0f, placed->how, to[0], to[1], to[2], copies);
+        if (copies > 0) NotePlaced(unit, to, now, "moved back (her entrance fell under the floor)");
+    }
+    const bool ok = StartActionSpec(unit, "cEm84ActWait");
+    ++t.entranceTries;
+    t.entranceTriedAt = now;
+    RM_LOGW("boss tuning: Jill still in her entrance %.1f s at %.0f %.0f %.0f (it takes about 4.3 s; waiting for a landing)%s: her Wait %s "
+            "(try %d of %d)", t.entranceLive, pos[0], pos[1], pos[2], back, ok ? "started" : "REFUSED", t.entranceTries, bossentrance::kTries);
+}
+
 void DriveJill(const rm::MapBoss& boss, std::uintptr_t unit, const std::string& action, double now) {
     BossTuning& t = g_bossTuning;
     // Her flinches (boss_armor.h; the user, 2026-12-04: "make it that one in X attacks are not broken by shooting at her, and
@@ -20811,6 +20902,7 @@ void DriveJill(const rm::MapBoss& boss, std::uintptr_t unit, const std::string& 
             RM_LOGI("boss tuning: Jill's armoured attack ended (%s now): %d hurt reaction(s) refused", action.c_str(), refused);
         }
     }
+    DriveJillEntrance(unit, action, now);
     float distance = 0.0f;
     const std::uintptr_t player = JillFightsPlayer(unit, distance);
     // Free to start something: not attacking, hurt, climbing, grabbed or dying.
