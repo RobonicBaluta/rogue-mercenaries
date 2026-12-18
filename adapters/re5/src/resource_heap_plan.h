@@ -163,4 +163,123 @@ inline bool IsOutOfRoomInflate(std::string_view fatalText) {
     return fatalText.rfind("inflate:", 0) == 0 && fatalText.find(": -2") != std::string_view::npos;
 }
 
+// ---- More room when the heap is full (Discord #bug-reports "Game crashed after loading the second stage", 1583199976970911914,
+// Hemlok, 2026-12-17: "inflate: ??? : -2" on the loading screen after a run's first arena, Windows; their other report is
+// about split screen). In other testers' logs split screen's stages take 178 to 209 MB of a 210 MB heap (a game without the
+// 4GB Patch keeps 210: its room is the address space), and their crashes came as a stage loaded. The game's alloc (0x006DABF0)
+// returns null when no free block is big enough and the heap never grows (research/resource-heap.md). The mod then gives
+// the heap another region, laid out as the game's constructor (0x006DA960) lays out its first, and asks the alloc again.
+// The game's free (0x006DADD0) gives a block back to the block it was cut after, never to the heap's first region, so a
+// region added stays the heap's and is used again by the next loads.
+//
+// A block's header, 0x20 bytes before what the alloc hands out: +0x00 the block it was cut after (0 for a region's own
+// header, which is never given back), +0x04 the block cut after it, +0x08 and +0x0C its neighbours in the free chain while
+// it has free room after it (+0x08 is 0 when it is not in the chain), +0x10 its units of 16 bytes (the pad before it, the
+// header and its unused tail included), +0x14 the free units after it, +0x18 (16 bits) the pad before it, +0x1A (16 bits)
+// its unused tail, +0x1C a count only the game's debug pages show.
+inline constexpr std::uint32_t kHeaderBytes = 0x20;
+inline constexpr std::uint32_t kNodePrev = 0x08;
+inline constexpr std::uint32_t kBlockUnits = 0x10;
+inline constexpr std::uint32_t kFirstBucket = 0x3C;  // the heap object's first bucket node; 18 of them, 0x20 apart
+inline constexpr std::uint32_t kBucketStride = 0x20;
+inline constexpr std::uint32_t kMaxInsertSteps = 1000000;  // a chain longer than this is no chain (nothing is written)
+
+/// The free chain's bucket of a block with `units` free units after it (0x006DAE90; the alloc picks where to start looking
+/// the same way): log2 rounded down, which the game reads from a float's exponent, and 16 from 0x10000 units (1 MB) on.
+inline std::uint32_t BucketOf(std::uint32_t units) {
+    if (units >= 0x10000) return 16;
+    std::uint32_t k = 0;
+    while (units >>= 1) ++k;
+    return k;
+}
+
+/// The units the alloc takes for `size` bytes aligned to `align` (0x006DABF0): the header, the pad and the tail included.
+inline std::uint64_t UnitsFor(std::uint32_t size, std::uint32_t align) {
+    return (static_cast<std::uint64_t>(size) + align + 0x2F) >> 4;
+}
+
+inline constexpr std::uint32_t kGrowStepBytes = 16u << 20;        // a region is at least this big
+inline constexpr std::uint32_t kGrowRoundBytes = 64u << 10;       // VirtualAlloc's granularity
+inline constexpr std::uint64_t kGrowCapBytes = 256ull << 20;      // the most the mod adds in a session, with more than 2 GB
+inline constexpr std::uint64_t kGrowCapTwoGbBytes = 128ull << 20;  // and in 2 GB, where the room left is Direct3D's
+
+/// The bytes of the region the mod adds for a request the heap had no room for: the region's own header and the request's
+/// units, at least kGrowStepBytes, in VirtualAlloc's steps; 0 for a request no region could hold.
+inline std::uint32_t RegionBytesFor(std::uint32_t size, std::uint32_t align) {
+    const std::uint64_t need = kHeaderBytes + UnitsFor(size, align) * 16;
+    if (align == 0 || (align & (align - 1)) != 0 || align > kGrowRoundBytes || need > (1ull << 30)) return 0;
+    const std::uint64_t rounded = (need + kGrowRoundBytes - 1) / kGrowRoundBytes * kGrowRoundBytes;
+    return static_cast<std::uint32_t>(rounded > kGrowStepBytes ? rounded : kGrowStepBytes);
+}
+
+/// The most the mod adds to the heap in a session, in a process whose highest address is `topAddress`.
+inline std::uint64_t GrowCapFor(std::uint64_t topAddress) {
+    return topAddress > 0x80000000ull ? kGrowCapBytes : kGrowCapTwoGbBytes;
+}
+
+/// Whether a region of `bytes` may be added when `grown` bytes were added already this session.
+inline bool MayGrow(std::uint64_t grown, std::uint32_t bytes, std::uint64_t cap) {
+    return bytes != 0 && grown + bytes <= cap;
+}
+
+/// Puts the block whose header is at `node` into the heap's free chain where the game's own insert (0x006DAE90) puts a block
+/// with free room after it: just before the next bucket's node, and in the buckets above 4 among their blocks by address.
+/// `read(address, value)` / `write(address, value)` take one 32-bit word (false: it could not); every read comes before the
+/// first write, so a failed read changes nothing. False when a read or a write failed or the chain did not end.
+template <class Read, class Write>
+bool InsertFree(std::uint32_t heap, std::uint32_t node, Read&& read, Write&& write) {
+    std::uint32_t units = 0;
+    if (!read(node + kNodeUnits, units)) return false;
+    const std::uint32_t k = BucketOf(units);
+    const std::uint32_t bucket = heap + kFirstBucket + k * kBucketStride;
+    std::uint32_t before = bucket + kBucketStride;  // the next bucket's node
+    if (k > 4) {
+        std::uint32_t at = 0;
+        if (!read(before + kNodePrev, at)) return false;
+        for (std::uint32_t steps = 0; at != bucket && node <= at; ++steps) {
+            if (steps >= kMaxInsertSteps) return false;
+            before = at;
+            if (!read(at + kNodePrev, at)) return false;
+        }
+    }
+    std::uint32_t prev = 0;
+    if (!read(before + kNodePrev, prev) || prev == 0) return false;
+    return write(node + kNodeNext, before) && write(node + kNodePrev, prev) && write(prev + kNodeNext, node) &&
+           write(before + kNodePrev, node);
+}
+
+/// Makes the `bytes` at `region` (16-byte aligned, writable) a region of the heap at `heap`, as the game's constructor makes
+/// its first (0x006DA960): a header of 2 units (itself) with everything after it free, cut after nothing; then into the free
+/// chain (InsertFree). False: nothing usable was added (the region's memory is the caller's to give back).
+template <class Read, class Write>
+bool AddRegion(std::uint32_t heap, std::uint32_t region, std::uint32_t bytes, Read&& read, Write&& write) {
+    if (bytes < 2 * kHeaderBytes || (region & 0xFu) != 0 || region == 0) return false;
+    const std::uint32_t header[8] = {0, 0, 0, 0, 2, (bytes - kHeaderBytes) >> 4, 0, 0};
+    for (std::uint32_t i = 0; i < 8; ++i) {
+        if (!write(region + i * 4, header[i])) return false;
+    }
+    return InsertFree(heap, region, read, write);
+}
+
+/// The test switch (test_heap_ballast.txt in the mod's data folder, a number of MB): that much of the heap is taken for the
+/// session at its first alloc after the mod's start, so that a run's loads fill it and the mod's regions are seen in game.
+/// 0 (no switch) for anything but a whole number from 1 to 300 at the text's start.
+inline std::uint32_t TestBallastMb(std::string_view text) {
+    std::size_t i = 0;
+    while (i < text.size() && (text[i] == ' ' || text[i] == '\t' || text[i] == '\xEF' || text[i] == '\xBB' || text[i] == '\xBF')) ++i;
+    std::uint32_t mb = 0;
+    std::size_t digits = 0;
+    for (; i < text.size() && text[i] >= '0' && text[i] <= '9' && digits < 4; ++i, ++digits) mb = mb * 10 + static_cast<std::uint32_t>(text[i] - '0');
+    if (digits == 0 || (i < text.size() && text[i] >= '0' && text[i] <= '9')) return 0;
+    return mb >= 1 && mb <= 300 ? mb : 0;
+}
+
+/// "the mod added a 16 MB region (16 MB added this session, in 1 region; the most it adds is 128 MB)": the growth's log part.
+inline std::string GrowText(std::uint32_t bytes, std::uint64_t grown, std::uint32_t regions, std::uint64_t cap) {
+    char buf[160];
+    std::snprintf(buf, sizeof(buf), "the mod added a %.0f MB region (%.0f MB added this session, in %u region%s; the most it adds is %.0f MB)",
+                  Mb(bytes), Mb(grown), regions, regions == 1 ? "" : "s", Mb(cap));
+    return buf;
+}
+
 }  // namespace rmre5::resourceheap

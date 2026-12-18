@@ -5,8 +5,10 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <cstring>
 #include <iterator>
 #include <map>
+#include <random>
 #include <set>
 #include <string>
 #include <variant>
@@ -675,6 +677,370 @@ TEST_CASE("\"inflate: ??? : -2\" is a full resource heap; a damaged file's infla
     CHECK_FALSE(resourceheap::IsOutOfRoomInflate("inflate: incorrect data check : -3\n"));
     CHECK_FALSE(resourceheap::IsOutOfRoomInflate("Failed open file. D:\\x.mod 183"));
     CHECK_FALSE(resourceheap::IsOutOfRoomInflate("ERR08 : Memory overrun."));
+}
+
+// ---- More room when the resource heap is full (resource_heap_plan.h AddRegion; Discord "Game crashed after loading the second
+// stage" 1583199976970911914) ----
+
+namespace {
+
+// The game's own heap code, ported instruction by instruction from build 11465250 (research/resource-heap.md): the constructor's
+// buckets and first region (0x006DA960), the alloc (0x006DABF0), the free (0x006DADD0) and the free chain's insert
+// (0x006DAE90). A word never written reads as a fault (`bad`), as garbage would in the game.
+struct GameHeap {
+    std::map<std::uint32_t, std::uint32_t> words;
+    std::uint32_t heap = 0x10000000;
+    std::uint32_t used = 0;  // the heap's +0x04
+    bool bad = false;
+
+    std::uint32_t Get(std::uint32_t at) {
+        const auto it = words.find(at);
+        if (it == words.end()) {
+            bad = true;
+            return 0;
+        }
+        return it->second;
+    }
+    void Set(std::uint32_t at, std::uint32_t value) { words[at] = value; }
+    std::uint32_t Get16(std::uint32_t at) { return (at & 2) != 0 ? Get(at & ~3u) >> 16 : Get(at & ~3u) & 0xFFFFu; }
+    void Set16(std::uint32_t at, std::uint32_t value) {
+        const auto it = words.find(at & ~3u);
+        std::uint32_t w = it == words.end() ? 0 : it->second;
+        w = (at & 2) != 0 ? (w & 0xFFFFu) | ((value & 0xFFFFu) << 16) : (w & 0xFFFF0000u) | (value & 0xFFFFu);
+        words[at & ~3u] = w;
+    }
+    std::uint32_t Node(int k) const { return heap + 0x3C + static_cast<std::uint32_t>(k) * 0x20; }
+    auto Reader() {
+        return [this](std::uint32_t at, std::uint32_t& value) {
+            const auto it = words.find(at);
+            if (it == words.end()) return false;
+            value = it->second;
+            return true;
+        };
+    }
+    auto Writer() {
+        return [this](std::uint32_t at, std::uint32_t value) {
+            words[at] = value;
+            return true;
+        };
+    }
+
+    // The bucket as the game reads it: a float's exponent (fild, fstp, shr 0x17, sub 0x7F), 16 from 0x10000 units on.
+    static std::uint32_t GameBucket(std::uint32_t units) {
+        if (units >= 0x10000) return 0x10;
+        const float f = static_cast<float>(units);
+        std::uint32_t bits = 0;
+        std::memcpy(&bits, &f, sizeof(bits));
+        return (bits >> 23) - 0x7F;
+    }
+
+    GameHeap(std::uint32_t region, std::uint32_t bytes) {
+        for (std::uint32_t at = heap + 0x3C; at < heap + 0x3C + 0x240; at += 4) Set(at, 0);
+        for (int k = 0; k < 16; ++k) {
+            Set(Node(k + 1) + 8, Node(k));
+            Set(Node(k) + 0xC, Node(k + 1));
+        }
+        Set(region + 4, 0);
+        Set(region, 0);
+        Set(region + 0xC, 0);
+        Set(region + 8, 0);
+        Set16(region + 0x18, 0);
+        Set(region + 0x1C, 0);
+        Set16(region + 0x1A, 0);
+        Set(region + 0x10, 2);
+        Set(region + 0x14, (bytes - 0x20) >> 4);
+        Set(region + 8, Node(16));
+        Set(Node(17) + 8, region);
+        Set(Node(16) + 0xC, region);
+        Set(region + 0xC, Node(17));
+    }
+
+    void Insert(std::uint32_t esi) {
+        const std::uint32_t k = GameBucket(Get(esi + 0x14));
+        std::uint32_t edx = heap + k * 0x20;
+        std::uint32_t ecx = edx + 0x5C;
+        edx += 0x3C;
+        if (k > 4) {
+            std::uint32_t eax = Get(ecx + 8);
+            while (eax != edx) {
+                if (esi > eax) break;
+                ecx = eax;
+                eax = Get(eax + 8);
+            }
+        }
+        Set(esi + 0xC, ecx);
+        Set(esi + 8, Get(ecx + 8));
+        Set(Get(ecx + 8) + 0xC, esi);
+        Set(ecx + 8, esi);
+    }
+
+    std::uint32_t Alloc(std::uint32_t size, std::uint32_t align) {
+        const std::uint32_t edi = (size + align + 0x2F) >> 4;
+        std::uint32_t ebx = heap + GameBucket(edi) * 0x20 + 0x3C;
+        std::uint32_t eax = Get(ebx + 0xC);
+        for (;;) {
+            if (eax == 0) return 0;
+            if (Get(eax + 0x14) >= edi) break;
+            ebx = eax;
+            eax = Get(eax + 0xC);
+        }
+        const std::uint32_t pad = Get16(eax + 0x18);
+        const std::uint32_t units = Get(eax + 0x10) << 4;
+        const std::uint32_t ebp = 0u - align;
+        std::uint32_t esi = ~ebp;
+        esi -= pad;
+        esi += units;
+        esi = (esi + eax + 0x20) & ebp;
+        esi -= 0x20;
+        const std::uint32_t gap = esi - units - eax;
+        const std::uint32_t child = Get(eax + 4);
+        Set(esi + 4, child);
+        if (child != 0) Set(child, esi);
+        Set16(esi + 0x18, pad + gap);
+        Set(esi, eax);
+        Set(esi + 0x10, edi);
+        Set(esi + 0x14, Get(eax + 0x14) - edi);
+        Set16(esi + 0x1A, (edi << 4) - size);
+        const std::uint32_t next = Get(eax + 0xC);
+        Set(eax + 4, esi);
+        Set(eax + 0x14, 0);
+        Set(eax + 8, 0);
+        Set(ebx + 0xC, next);
+        Set(next + 8, ebx);
+        if (Get(esi + 0x14) != 0) {
+            Insert(esi);
+        } else {
+            Set(esi + 8, 0);
+        }
+        used += edi << 4;
+        return esi + 0x20;
+    }
+
+    void Free(std::uint32_t edi) {
+        if (edi == 0) return;
+        const std::uint32_t child = Get(edi - 0x1C);
+        const std::uint32_t esi = Get(edi - 0x20);
+        used -= Get(edi - 0x10) << 4;
+        if (esi == 0) return;
+        Set(esi + 0x14, Get(esi + 0x14) + Get(edi - 0xC) + Get(edi - 0x10));
+        const std::uint32_t after = Get(edi - 0x1C);
+        Set(edi - 0x20, 0);
+        if (after == 0) {
+            Set(esi + 4, 0);
+        } else {
+            Set(esi + 4, after);
+            Set(child, esi);
+        }
+        const std::uint32_t prev = Get(edi - 0x18);
+        const std::uint32_t next = Get(edi - 0x14);
+        if (prev != 0) {
+            Set(prev + 0xC, next);
+            Set(next + 8, prev);
+        }
+        if (Get(esi + 8) != 0) {
+            Set(Get(esi + 8) + 0xC, Get(esi + 0xC));
+            Set(Get(esi + 0xC) + 8, Get(esi + 8));
+        }
+        Insert(esi);
+    }
+
+    // The free chain: both ways linked, every bucket node in order, each block between its own bucket's node and the next
+    // one's, by address in the buckets above 4; it ends at the 18th node.
+    bool ChainConsistent() {
+        std::uint32_t at = Node(0);
+        int bucket = 0;
+        std::uint32_t last = 0;
+        for (int steps = 0; steps < 200000; ++steps) {
+            const std::uint32_t next = Get(at + 0xC);
+            if (at == Node(17)) return next == 0 && !bad;
+            if (next == 0 || Get(next + 8) != at) return false;
+            if (next == Node(bucket + 1)) {
+                ++bucket;
+                last = 0;
+            } else {
+                const std::uint32_t units = Get(next + 0x14);
+                if (units == 0 || resourceheap::BucketOf(units) != static_cast<std::uint32_t>(bucket)) return false;
+                if (bucket > 4 && next < last) return false;
+                last = next;
+            }
+            at = next;
+        }
+        return false;
+    }
+
+    // A region's blocks from its own header on (+0x04 each): each begins where the last one's free room ends (its pad before it),
+    // the last one's free room ends at the region's end.
+    bool RegionTiles(std::uint32_t region, std::uint32_t bytes) {
+        std::uint32_t at = region;
+        std::uint32_t end = region + 0x20;  // the region's own header: 2 units, no pad
+        if (Get(region) != 0 || Get(region + 0x10) != 2) return false;
+        for (int steps = 0; steps < 200000; ++steps) {
+            const std::uint32_t after = end + (Get(at + 0x14) << 4);
+            const std::uint32_t child = Get(at + 4);
+            if (child == 0) return after == region + bytes && !bad;
+            if (Get(child) != at || child - Get16(child + 0x18) != after) return false;
+            end = child - Get16(child + 0x18) + (Get(child + 0x10) << 4);
+            at = child;
+        }
+        return false;
+    }
+};
+
+}  // namespace
+
+TEST_CASE("The free chain's bucket is the game's: a float's exponent below 0x10000 units, 16 above", "[safety-nets]") {
+    for (std::uint32_t units = 1; units < 0x10000; ++units) {
+        if (resourceheap::BucketOf(units) != GameHeap::GameBucket(units)) FAIL("units " << units);
+    }
+    CHECK(resourceheap::BucketOf(0x10000) == 16);
+    CHECK(resourceheap::BucketOf(0xFFFFFFFFu) == 16);
+    CHECK(resourceheap::UnitsFor(100u << 10, 0x10) == 6403);
+}
+
+TEST_CASE("The mod's insert into the free chain writes what the game's own does", "[safety-nets]") {
+    // Two heaps alike; blocks of every size class put back by the game's insert in one and by InsertFree in the other, at
+    // addresses out of order (the buckets above 4 keep theirs sorted).
+    GameHeap game(0x20000000, 210u << 20);
+    GameHeap mod(0x20000000, 210u << 20);
+    const std::uint32_t blocks[][2] = {{0x21000000, 3},       {0x20800000, 3},      {0x23000000, 40},     {0x22000000, 40},
+                                       {0x22800000, 40},      {0x24000000, 0x8000}, {0x23800000, 0xFFFF}, {0x25000000, 0x10000},
+                                       {0x1F000000, 0x40000}, {0x26000000, 17}};
+    for (const auto& b : blocks) {
+        game.Set(b[0] + 0x14, b[1]);
+        mod.Set(b[0] + 0x14, b[1]);
+        game.Insert(b[0]);
+        REQUIRE(resourceheap::InsertFree(mod.heap, b[0], mod.Reader(), mod.Writer()));
+    }
+    CHECK(game.words == mod.words);
+    CHECK(mod.ChainConsistent());
+    CHECK_FALSE(game.bad);
+    // A read that fails changes nothing.
+    GameHeap cut(0x20000000, 210u << 20);
+    cut.Set(0x30000000 + 0x14, 0x20000);
+    cut.words.erase(cut.Node(17) + 8);
+    const auto before = cut.words;
+    CHECK_FALSE(resourceheap::InsertFree(cut.heap, 0x30000000, cut.Reader(), cut.Writer()));
+    CHECK(cut.words == before);
+}
+
+TEST_CASE("A full resource heap given a region takes the request there, and all comes back to its region when freed "
+          "(Discord 1583199976970911914)",
+          "[safety-nets]") {
+    constexpr std::uint32_t kFirst = 0x20000000;
+    constexpr std::uint32_t kFirstBytes = 1u << 20;
+    GameHeap g(kFirst, kFirstBytes);
+    std::vector<std::uint32_t> blocks;
+    // Filled with 100 KB files (a sound bank asks with 16-byte alignment) until the game's alloc has nothing: the tester's
+    // "inflate: ??? : -2".
+    constexpr std::uint32_t kFile = 100u << 10;
+    for (std::uint32_t p = g.Alloc(kFile, 0x10); p != 0; p = g.Alloc(kFile, 0x10)) blocks.push_back(p);
+    REQUIRE(blocks.size() == 10);
+    CHECK(g.Alloc(kFile, 0x10) == 0);
+
+    // The mod's region, 16 MB: the same request is then met inside it.
+    const std::uint32_t bytes = resourceheap::RegionBytesFor(kFile, 0x10);
+    CHECK(bytes == resourceheap::kGrowStepBytes);
+    constexpr std::uint32_t kSecond = 0x30000000;
+    REQUIRE(resourceheap::AddRegion(g.heap, kSecond, bytes, g.Reader(), g.Writer()));
+    const std::uint32_t there = g.Alloc(kFile, 0x10);
+    REQUIRE(there != 0);
+    CHECK(there >= kSecond + 0x40);
+    CHECK(there + kFile <= kSecond + bytes);
+    blocks.push_back(there);
+
+    // A file bigger than a region gets one as big as it; this one lies below the others and joins the chain by address.
+    constexpr std::uint32_t kBig = 40u << 20;
+    CHECK(g.Alloc(kBig, 0x10) == 0);
+    const std::uint32_t bigBytes = resourceheap::RegionBytesFor(kBig, 0x10);
+    constexpr std::uint32_t kThird = 0x28000000;
+    REQUIRE(resourceheap::AddRegion(g.heap, kThird, bigBytes, g.Reader(), g.Writer()));
+    const std::uint32_t big = g.Alloc(kBig, 0x10);
+    REQUIRE(big != 0);
+    CHECK(big >= kThird);
+    CHECK(big + kBig <= kThird + bigBytes);
+    blocks.push_back(big);
+
+    // Many more of all sizes and alignments, wherever the game puts them.
+    for (std::uint32_t i = 0; i < 300; ++i) {
+        const std::uint32_t align = (i % 3 == 0) ? 0x10 : (i % 3 == 1) ? 0x20 : 0x80;
+        if (const std::uint32_t p = g.Alloc(64 + i * 211, align)) blocks.push_back(p);
+    }
+    CHECK(blocks.size() > 250);
+    CHECK(g.ChainConsistent());
+    CHECK(g.RegionTiles(kFirst, kFirstBytes));
+    CHECK(g.RegionTiles(kSecond, bytes));
+    CHECK(g.RegionTiles(kThird, bigBytes));
+    CHECK_FALSE(g.bad);
+
+    // Freed in a shuffled order, half first and some given out again: every region whole and free once more.
+    std::mt19937 rng(1583199976u);
+    std::shuffle(blocks.begin(), blocks.end(), rng);
+    const std::size_t half = blocks.size() / 2;
+    for (std::size_t i = 0; i < half; ++i) g.Free(blocks[i]);
+    blocks.erase(blocks.begin(), blocks.begin() + static_cast<std::ptrdiff_t>(half));
+    for (std::uint32_t i = 0; i < 60; ++i) {
+        if (const std::uint32_t p = g.Alloc(5000 + i * 1009, 0x10)) blocks.push_back(p);
+    }
+    CHECK(g.ChainConsistent());
+    std::shuffle(blocks.begin(), blocks.end(), rng);
+    for (const std::uint32_t p : blocks) g.Free(p);
+    CHECK(g.used == 0);
+    CHECK(g.ChainConsistent());
+    CHECK(g.RegionTiles(kFirst, kFirstBytes));
+    CHECK(g.RegionTiles(kSecond, bytes));
+    CHECK(g.RegionTiles(kThird, bigBytes));
+    const resourceheap::FreeSummary free = resourceheap::WalkFree(g.Node(0), g.Reader(), 100000);
+    CHECK(free.complete);
+    CHECK(free.blocks == 3);
+    CHECK(free.total == (kFirstBytes - 0x20ull) + (bytes - 0x20ull) + (bigBytes - 0x20ull));
+    CHECK(free.largest == bigBytes - 0x20ull);
+    CHECK_FALSE(g.bad);
+}
+
+TEST_CASE("A region the heap cannot take is refused before the chain is touched", "[safety-nets]") {
+    GameHeap g(0x20000000, 1u << 20);
+    const auto before = g.words;
+    CHECK_FALSE(resourceheap::AddRegion(g.heap, 0x30000008, 16u << 20, g.Reader(), g.Writer()));  // not 16-byte aligned
+    CHECK_FALSE(resourceheap::AddRegion(g.heap, 0x30000000, 0x30, g.Reader(), g.Writer()));       // no room after its header
+    CHECK_FALSE(resourceheap::AddRegion(g.heap, 0, 16u << 20, g.Reader(), g.Writer()));
+    CHECK(g.words == before);
+}
+
+TEST_CASE("The mod adds 16 MB at a time, more for a bigger file, at most 128 MB in 2 GB and 256 MB with more", "[safety-nets]") {
+    using namespace resourceheap;
+    CHECK(RegionBytesFor(100, 0x10) == 16u << 20);
+    CHECK(RegionBytesFor(100u << 10, 0x10) == 16u << 20);
+    // A region's header and the file's own push a 16 MB file just over: the next 64 KB step.
+    CHECK(RegionBytesFor(16u << 20, 0x10) == (16u << 20) + (64u << 10));
+    CHECK(RegionBytesFor(40u << 20, 0x10) == (40u << 20) + (64u << 10));
+    CHECK(RegionBytesFor(100, 0) == 0);
+    CHECK(RegionBytesFor(100, 24) == 0);
+    CHECK(RegionBytesFor(0x7FFFFFFFu, 0x10) == 0);
+    CHECK(GrowCapFor(0x7FFEFFFFull) == 128ull << 20);
+    CHECK(GrowCapFor(0xFFFEFFFFull) == 256ull << 20);
+    CHECK(MayGrow(0, 16u << 20, 128ull << 20));
+    CHECK(MayGrow(112ull << 20, 16u << 20, 128ull << 20));
+    CHECK_FALSE(MayGrow(120ull << 20, 16u << 20, 128ull << 20));
+    CHECK_FALSE(MayGrow(0, 0, 128ull << 20));
+    CHECK(GrowText(16u << 20, 32ull << 20, 2, 128ull << 20) ==
+          "the mod added a 16 MB region (32 MB added this session, in 2 regions; the most it adds is 128 MB)");
+    CHECK(GrowText(16u << 20, 16ull << 20, 1, 256ull << 20) ==
+          "the mod added a 16 MB region (16 MB added this session, in 1 region; the most it adds is 256 MB)");
+}
+
+TEST_CASE("The heap's test switch takes a whole number of MB from 1 to 300, nothing else", "[safety-nets]") {
+    using resourceheap::TestBallastMb;
+    CHECK(TestBallastMb("100") == 100);
+    CHECK(TestBallastMb("80\r") == 80);
+    CHECK(TestBallastMb(" 230 MB") == 230);
+    CHECK(TestBallastMb("\xEF\xBB\xBF" "120") == 120);  // Notepad's UTF-8 mark
+    CHECK(TestBallastMb("300") == 300);
+    CHECK(TestBallastMb("") == 0);
+    CHECK(TestBallastMb("0") == 0);
+    CHECK(TestBallastMb("301") == 0);
+    CHECK(TestBallastMb("99999") == 0);
+    CHECK(TestBallastMb("-50") == 0);
+    CHECK(TestBallastMb("lots") == 0);
 }
 
 TEST_CASE("The start-up watch waits out a page held for a moment, and stops after 3 s of faults or 20000 in a row (MrPatriot's "

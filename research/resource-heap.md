@@ -136,3 +136,42 @@ Since then a heap is made when the pointer is neither null nor `0x011AF930` and 
 allocator has no size limit near 360 MB: sizes are 32-bit counts of 16 bytes (`+0x10`, `+0x14`), bytes in use 32-bit (`+4`),
 every block of 1 MB or more in the last bucket. The log says what the game made: `memory: the game made its resource heap:
 360.0 MB`.
+
+## A region more when it is full (2026-12-18)
+
+Discord #bug-reports "Game crashed after loading the second stage" (1583199976970911914, Hemlok, 2026-12-17, no logs, a photo
+of `inflate: ??? : -2` over the loading screen's History of RESIDENT EVIL page, Windows; their other report is about split
+screen). Across the logs in user-logs/ the heap's peak per stage is 150-185 MB solo and 178-209 MB in split screen on a
+210 MB heap (scratchpad scan of every `memory: the game's resource heap as the stage loads` line), and its largest free block
+falls from about 120 MB to 28-40 MB over a session. The 360 MB raise needs more than 2 GB (the 4GB Patch, Proton); a 2 GB game
+keeps 210 MB, where a split-screen run has a few MB to spare at best.
+
+What the heap code does with a block (from the disassembly, `0x006DABF0`, `0x006DADD0`, `0x006DAE90`, `0x006DAD60`):
+
+| Where | What |
+|---|---|
+| Header (0x20 before the block) | `+0x00` the block it was cut after (0: a region's own header), `+0x04` the one cut after it, `+0x08`/`+0x0C` free chain prev/next while it has room after it (`+0x08` 0 when not in the chain), `+0x10` units (pad, header and tail), `+0x14` free units after it, `+0x18` u16 pad before it, `+0x1A` u16 unused tail |
+| Alloc `0x006DABF0` | units = (size + align + 0x2F) >> 4; starts at bucket floor(log2(units)) (16 from 0x10000), walks `+0x0C` to the first block with that much free room after it; the new block's header right after that block's end, aligned; the rest of the room becomes the new block's, which goes into the chain if not 0 |
+| Free `0x006DADD0` | the block's units and room are added to the room of the block it was cut after, the physical links mended, both taken out of the chain and that block put back (`0x006DAE90`); `this` is used only for its lock and `+0x04` |
+| Insert `0x006DAE90` (esi block, edx heap) | before bucket k+1's node; for k > 4 sorted by address between nodes k and k+1 |
+| Size `0x006DAD60` | `+0x10` * 16 - `+0x1A` |
+| Vtable `0x010BADD0` (10 slots) | dtor, 0, 1, debug fields (`mRealSize` +0x27C, `mBreakNo` +0x280, `CalledNo` region +0x1C), DTI, alloc, free, size, `0x004340C0`, new. Nothing in it asks whether a block lies in the first region (`+0x38`) |
+| Largest free `0x006DAF00` (eax heap) | follows the first region's blocks from `+0x38` by `+0x04` only: a region of the mod's is not in its answer. Its one caller, `0x0061E7EC`, is on a Resource alloc that returned null (the value to `0x01249C6C`, then a write through the null block): reached only when the mod adds no region |
+| Size - used `0x006DA3B0` | `+0x0C` - `+0x04`, named for the debug pages only (its one reference, a constant at `0x006DA728`); below 0 once a region holds blocks |
+
+So a heap can be given another region: a header of 2 units with all after it free, cut after nothing, put into the chain as
+the insert puts a block. Blocks cut from it are freed back into it, never across regions. The mod's hook on the alloc
+(resource_heap.cpp `AllocDetour`, from the mod's start in the one batch of hooks) calls the game's; only when it returned null
+for the Resource heap (`0x011AF2C0`) does it take the heap's lock as the game does, ask once more, and then add a region
+(`VirtualAlloc`, 16 MB or as big as the request in 64 KB steps; 128 MB a session at most in 2 GB, 256 MB with more) with
+`AddRegion` (resource_heap_plan.h) and ask again. Regions are never given back: the next loads use them. The alloc's first
+128 bytes, its take, the free and the insert must be the bytes build 11465250 has, or nothing is hooked. Tests
+(test_safety_nets.cpp) run the game's constructor, alloc, free and insert ported from the disassembly on a heap the mod grows.
+
+Logs: at the start `memory: a full resource heap gets more room: a region of 16 MB (or as big as the file) at a time, 128 MB at
+most this session`; when it happens `memory: the game's resource heap had no room for X MB (<usage before>): the mod added a
+16 MB region (...) at <address>; the game goes on`; every usage line after it ends `(N MB of it added by the mod in M
+regions)`; the growth line ends with the address space (`its address space: N of 2048 MB free (largest free piece M MB)`), so
+an "ERR08 : Memory overrun" after growth in a 2 GB game shows what the regions took (no reserve is kept for Direct3D: a
+refusal is the fatal error now). A refusal (the cap, a file no region holds, no address space) is an ERROR line saying why,
+five a session at most; one that ends growth for the session (the chain refused the region, the alloc still null) always.

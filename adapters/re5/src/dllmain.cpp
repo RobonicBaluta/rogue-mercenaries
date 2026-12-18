@@ -3,6 +3,7 @@
 #include <MinHook.h>
 
 #include <cstdio>
+#include <fstream>
 #include <string>
 
 #include "crash.h"
@@ -31,6 +32,7 @@
 #include "director.h"
 #include "resources.h"
 #include "resource_heap.h"
+#include "resource_heap_plan.h"
 #include "world.h"
 #include "host.h"
 #include "mod.h"
@@ -142,6 +144,10 @@ DWORD StartMod() {
     gpumem::Init();  // the card and its memory, for the logs (gpu_memory.h)
     if (engine::Caps().buildIdentity) {
         InstallFatalErrorHook();
+        // A full resource heap gets a region more ("inflate: ??? : -2", resource_heap.h); test_heap_ballast.txt fills it on purpose.
+        std::string ballast;
+        if (std::ifstream in(paths.dataDir / L"test_heap_ballast.txt", std::ios::binary); in) std::getline(in, ballast);
+        resourceheap::InstallGrowth(resourceheap::TestBallastMb(ballast));
         InstallBufferLockHooks();
         InstallCardWaitHook();   // a card that never answers the device reset's wait (device_lost.h)
         InstallModelGuard();     // a model whose parts point past its vertices (model_guard.h)

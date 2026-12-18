@@ -1453,7 +1453,9 @@ KNOWN ISSUES (ALPHA)
     with it or without it. Its log says which (adapter.log: "memory: the game may use
     ... MB"). With it (and always on the Steam Deck), the mod also gives the game's
     memory for loaded files 360 MB instead of 210 MB: a run loads more than the game's
-    own Mercenaries does, and a full one stops the game with "inflate: ??? : -2".
+    own Mercenaries does. When that memory is full all the same (split screen without
+    the patch comes close to 210 MB), the mod adds 16 MB to it at a time (128 MB at most
+    without the patch, 256 MB with it) where the game would stop with "inflate: ??? : -2".
   - The mod does not need the Extra Content DLC or The Mercenaries unlocked, but it has
     only been played on one full save, with those simulated for the rest. If "Rogue
     Mercenaries" shows at the top right but something is missing, send your logs.
@@ -1501,7 +1503,8 @@ WHEN SOMETHING BREAKS
   damaged: in Steam, right-click Resident Evil 5, Properties, Installed Files, "Verify
   integrity of game files". If it happens again, send your logs: they list the archives
   the game was reading and check each one. "inflate: ??? : -2" is not a damaged file:
-  the game ran out of memory for loaded files (see KNOWN ISSUES, Memory); send your logs.
+  the game ran out of memory for loaded files and the mod could not add more (see KNOWN
+  ISSUES, Memory); send your logs.
   Please send:
     - what you were doing, the character and skin, and the stage;
     - rogue-mercenaries-bug-report.zip: MOD SETTINGS > MAKE A BUG REPORT makes it and
