@@ -123,6 +123,41 @@ The Cheaters workshop (https://claude.ai/artifact/71TMiAFKCJnzc1Qq5P4mer, desk `
   closed as fine; `review_recheck` over season 1 (2,208 runs) held one run, God_Wesker's run_0274 (arena 18, 3,029 points a
   kill).
 
+## Waiting: the WARDROBE on the boards rollout (2026-12-14, asked again 2026-12-18)
+
+Desk cards `wardrobe` and `background-in-leaderboards` (the user, 2026-12-18: "leaderboards backgrounds don't show for other
+users, just yourself, all cosmetics should show as they are for everyone else too"). Until it is live, a player's
+achievement looks (titles, plates and banners, badges and emblems, name colours) show only on their own PC's boards; no one
+has a season plate on, so every background on the boards is one of these. Desk `-p` chats can't run step 1: its
+`delete from public.season_tiers` asks for Supabase's confirm, which they cancel at once (2026-12-14, 2026-12-18). A
+terminal `claude` on desktop-ejb6m8p has gone through with no prompt (2026-12-10, 2026-12-12). Don't reword the SQL to dodge
+the check.
+
+Checked on 2026-12-18: `node --test server/supabase/tests/*.ts` 109 of 109, `season_sql.mjs` 15 of 15 on PGlite (it has a
+case for exactly this: "the WARDROBE on the boards (20261214120000)"). Live then: the catalogue's 47 rows equal the first 47
+of `20261211100100_season_catalogue.sql` (so applying it again only adds the 13 hidden achievement items), `looks` without
+`pc`, `season` v4 = 7e8402e's files, `submit` v11 and `season-desk` v5 from 2026-12-17 with 7e8402e's `season.ts` and its
+data files.
+
+1. Read-only first: `select wallet, status, sum(amount) from ledger where id <= (select max(id) from ledger) group by 1, 2
+   order by 1, 2`, `select count(*) from owned`, `select count(*) from catalogue` (47), `list_migrations`.
+2. `apply_migration` `season_catalogue_achievement_looks` = `migrations/20261211100100_season_catalogue.sql` as it is
+   (catalogue 60 after). It must go before the deploys: `award` and `giveMissingLooks` give its new items, and `owned.item`
+   points at the catalogue.
+3. `apply_migration` `wardrobe_boards` = `migrations/20261214120000_wardrobe_boards.sql` (`looks.pc`, `season_pc_shown`,
+   `season_looks` and `season_link` replaced; it touches nothing of `review`).
+4. Deploy from main, verify_jwt off, entrypoint `<slug>/index.ts`, each file as `<path under functions/>`:
+   - `season`: `season/index.ts`, `_shared/http.ts`, `season.ts`, `season_data.ts`, `achievements.ts`,
+     `achievements_data.ts`, `receipt.ts`;
+   - `submit`: `submit/index.ts` and the same six `_shared` files (it also fixes submit v11's `tierOf(...).id` slip);
+   - `season-desk`: `season-desk/index.ts`, those six, `review.ts` and `notices.ts`.
+   `kofi` and `steam-link` (v2) import `season.ts` too but need nothing of this: `season_link` is SQL (step 3).
+5. Read each function back (`get_edge_function` lands in a tool-results file: parse its `files`, compare with the repo's
+   after CRLF to LF). Then step 1's queries again: the same sums per wallet and status for the ids up to step 1's maximum,
+   owned only grown by LADDER looks given to those who earned them (`via = 'achievement'`), catalogue 60.
+6. A state ask from the game now answers `pc`: a normal package wearing an achievement look logs `season: the boards show
+   your achievement looks: ...` once; `select wallet, pc from looks where pc <> '{}'` lists it.
+
 ## Not built yet
 
 - The Steam sign-in that links a player (Steam's OpenID: no key needed; a one-time code in `link_codes`).

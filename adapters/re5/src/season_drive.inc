@@ -29,10 +29,14 @@ struct SeasonClient {
     std::optional<rm::season::LinkStart> link;
     std::string linkStatus;
     double linkAskedAt = -1.0e9;
-    // Other players' looks (the boards, the profile card), by player id, and the call under way.
+    // Other players' looks (the boards, the profile card), by player id, and the call under way. A look is asked again once
+    // kLooksStale old while its row shows (the desk card background-in-leaderboards, 2026-12-18, the user: "all cosmetics
+    // should show as they are for everyone else too"): a look someone puts on or takes off shows here within minutes, not
+    // at the next start. The old one stays on the row until the new one comes.
     std::map<std::string, std::shared_ptr<const namelook::Look>> looks;
-    std::set<std::string> wanted;  // asked for, not answered yet
-    std::set<std::string> asked;   // asked this session (never twice)
+    std::set<std::string> wanted;            // to ask, not asked yet
+    std::map<std::string, double> lookAskedAt;  // when each player's look was last asked
+    static constexpr double kLooksStale = 120.0;
     int looksCall = 0;
     std::vector<std::string> looksAsked;
     double looksRetryAt = 0.0;  // after a failed call: its players are asked again from then
@@ -454,13 +458,14 @@ bool SeasonAction(const std::string& kind, const std::string& item, const std::s
 }
 
 // A player's look for the boards' rows and the run card: the own one, a known one, else asked for (none until it comes).
+// A known one is asked again once it is kLooksStale old (it shows meanwhile).
 std::shared_ptr<const namelook::Look> SeasonLookOf(const std::string& player) {
     if (player.empty() || !g_season.catalogue) return nullptr;
     if (player == g_boards.who.id) return g_season.own;
+    const auto at = g_season.lookAskedAt.find(player);
+    if (at == g_season.lookAskedAt.end() || Now() - at->second >= SeasonClient::kLooksStale) g_season.wanted.insert(player);
     const auto it = g_season.looks.find(player);
-    if (it != g_season.looks.end()) return it->second;
-    if (!g_season.asked.count(player)) g_season.wanted.insert(player);
-    return nullptr;
+    return it != g_season.looks.end() ? it->second : nullptr;
 }
 
 // A look as the lobby carries it (rm::season::LookWire), resolved; none for a plain one.
@@ -655,7 +660,7 @@ bool SeasonTakes(const boardnet::Answer& a, double now) {
             // Asked again in half a minute (one hiccup must not leave the names plain for the session).
             RM_LOGW("season: looks did not load: %d %.200s", a.status, a.body.c_str());
             for (const std::string& p : g_season.looksAsked) {
-                g_season.asked.erase(p);
+                g_season.lookAskedAt.erase(p);
                 g_season.wanted.insert(p);
             }
             g_season.looksAsked.clear();
@@ -732,7 +737,7 @@ void DriveSeason(double now) {
         }
         for (const std::string& p : g_season.looksAsked) {
             g_season.wanted.erase(p);
-            g_season.asked.insert(p);
+            g_season.lookAskedAt[p] = now;
         }
         g_season.looksCall = boardnet::Post(rm::season::kLooksPath, rm::season::LooksBody(g_season.looksAsked));
     }
