@@ -186,8 +186,11 @@ void DriveSignalFlare(double now) {
                 g_flare.burnAt = now + kFlareBurnEvery;
                 const float at[3] = {r.at[0], r.at[1] + 20.0f, r.at[2]};
                 std::string shown;
+                // A loop until stopped (TimedLook in mod.cpp): each burn stopped a moment after the next one starts.
                 for (const std::string& path : Alternatives(kFlareBurnLook)) {
-                    if (engine::StartEffectAt(path.c_str(), at, 1.0f) != 0) {
+                    if (!LooksStoppable()) break;
+                    if (const std::uint32_t id = engine::StartEffectAt(path.c_str(), at, 1.0f)) {
+                        StopLookAt(id, now + kFlareBurnEvery + 0.3);
                         shown = path;
                         break;
                     }

@@ -23472,6 +23472,75 @@ std::vector<std::string> Alternatives(const std::string& value) {
     return out;
 }
 
+// ---- The looks the mod starts are stopped (2026-12-18) ----------------------------------------------------------------------
+// Discord "Fire effect funny when hit by Uroboros with fire attributes" (1583489757663727696): "Valve leaking lool, it stays like
+// this even after the burn damage goes off", a flame jetting from Excella's neck for good. The elements' looks are the
+// flamethrower's pilot light (wp2103) and the mod's recolours of it (wp21f3 fire, wp21c3 Cryo, wp21d3 Toxic): the
+// flamethrower's update (0x00BA4EC0) starts it once while aiming, keeps its id at +0x1C90 and stops it (0x007712C0) when the
+// aim ends; it never ends by itself. A burning player (an incendiary elite's hit, a burning Nightmare's) had one started every
+// 0.5 s and none was ever stopped; so had an elite each heal or armor break, and the flare's spot every 1.5 s of its hold. So
+// each look the mod starts is stopped by its id: a flash after its seconds (StopDueLooks, every tick), a player's burn when
+// the burn ends (DriveElites). An id is the effect manager's counter (+0x25C, one up a start, 0x007710B0), never handed out
+// again, and the stop of an id no effect has does nothing. Without the game's stop (effect_stop's signature) none is started.
+struct TimedLook {
+    std::uint32_t id = 0;
+    double stopAt = 0.0;
+};
+std::vector<TimedLook> g_timedLooks;
+constexpr double kLookFlashSeconds = 1.2;
+constexpr std::size_t kMostTimedLooks = 256;
+
+// Whether a look started now could be stopped: the game's stop, and room in the list.
+bool LooksStoppable() {
+    if (!engine::Caps().effects || !engine::Caps().effectStop) return false;
+    if (g_timedLooks.size() < kMostTimedLooks) return true;
+    static bool logged = false;
+    if (!logged) {
+        logged = true;
+        RM_LOGW("looks: %zu flashes still on; no more started until they stop", g_timedLooks.size());
+    }
+    return false;
+}
+
+// The first of `paths` ("a|b") in memory started on `unit`: its id (0: none started). Stopped by the caller. StartEffect's 1
+// is the game's id 0: its manager made no effect (the stop refuses 1), so none.
+std::uint32_t StartStoppableLook(const std::string& paths, std::uintptr_t unit, std::string* played = nullptr) {
+    if (!unit || paths.empty() || !LooksStoppable()) return 0;
+    for (const std::string& path : Alternatives(paths)) {
+        const std::uint32_t id = engine::StartEffect(path.c_str(), unit, -1);
+        if (id == 1) return 0;
+        if (id != 0) {
+            if (played) *played = path;
+            return id;
+        }
+    }
+    return 0;
+}
+
+// A look stopped at `stopAt`.
+void StopLookAt(std::uint32_t id, double stopAt) {
+    if (id != 0) g_timedLooks.push_back({id, stopAt});
+}
+
+// The first of `paths` in memory on `unit` for `seconds`: the path started ("" none).
+std::string FlashLook(const std::string& paths, std::uintptr_t unit, double now, double seconds = kLookFlashSeconds) {
+    std::string played;
+    StopLookAt(StartStoppableLook(paths, unit, &played), now + seconds);
+    return played;
+}
+
+// The flashes whose time is up, stopped.
+void StopDueLooks(double now) {
+    for (auto it = g_timedLooks.begin(); it != g_timedLooks.end();) {
+        if (now < it->stopAt) {
+            ++it;
+            continue;
+        }
+        engine::StopEffect(it->id);
+        it = g_timedLooks.erase(it);
+    }
+}
+
 // An element's look on `unit` (settings element_effects, by proc kind; an evolved element's own
 // "<kind>_evolved" first): at most once a second for the same enemy and kind.
 void PlayLook(const rm::WeaponProc& p, std::uintptr_t unit, double now) {
@@ -23487,13 +23556,7 @@ void PlayLook(const rm::WeaponProc& p, std::uintptr_t unit, double now) {
     if (now - at < 1.0 && at > 0.0) return;
     at = now;
     static std::map<std::string, int> logged;
-    std::string played;
-    for (const std::string& path : Alternatives(it->second)) {
-        if (engine::PlayEffect(path.c_str(), unit)) {
-            played = path;
-            break;
-        }
-    }
+    const std::string played = FlashLook(it->second, unit, now);
     if (logged[it->second]++ < 3) {
         RM_LOGI("elements: look for %s: %s", kind.c_str(), played.empty() ? ("none in memory of " + it->second).c_str() : played.c_str());
     }
@@ -25902,13 +25965,27 @@ void DriveEnemyTints(double now) {
 int g_eliteGeneration = -1;
 struct PlayerElementState {
     double burnUntil = -1.0, nextBurn = 0.0, chillUntil = -1.0;
+    // The burn's look on them (the fire look loops: stopped when the burn ends or another body is theirs) and on which.
+    std::uint32_t burnLook = 0;
+    std::uintptr_t burnLookOn = 0;
+    double burnLookTry = 0.0;  // when a look that would not start is tried again
 };
 std::array<PlayerElementState, 4> g_playerElements;
+
+void StopBurnLook(PlayerElementState& st, std::size_t seat, const char* why) {
+    if (st.burnLook == 0) return;
+    const bool stopped = engine::StopEffect(st.burnLook);
+    static int logged = 0;
+    if (logged++ < 8) RM_LOGI("elites: player %zu's burn look (effect %u) %s: %s", seat + 1, st.burnLook, stopped ? "stopped" : "NOT stopped", why);
+    st.burnLook = 0;
+    st.burnLookOn = 0;
+}
 
 void ResetElitesFor(int generation) {
     if (g_eliteGeneration == generation) return;
     g_eliteGeneration = generation;
     g_elites.clear();
+    for (std::size_t seat = 0; seat < g_playerElements.size(); ++seat) StopBurnLook(g_playerElements[seat], seat, "another match");
     g_playerElements = {};
 }
 
@@ -26059,21 +26136,18 @@ std::string ElementHitLook(const std::string& element) {
     return look == g->settings.elementEffects.end() ? std::string() : look->second;
 }
 
-void PlayEliteLook(const std::string& element, std::uintptr_t unit) {
-    if (!unit || !engine::Caps().effects) return;
-    std::string paths;
-    if (const auto own = g->settings.elementEffects.find("elite_" + element); own != g->settings.elementEffects.end()) {
-        paths = own->second;
-    } else if (element == "explosive") {
-        paths = "effect\\efl\\wp\\wp21\\wp2103";
-    } else {
-        paths = ElementHitLook(element);
-    }
-    if (paths.empty()) return;
-    for (const std::string& path : Alternatives(paths)) {
-        if (engine::PlayEffect(path.c_str(), unit)) return;
-    }
+std::string EliteLookPaths(const std::string& element) {
+    if (const auto own = g->settings.elementEffects.find("elite_" + element); own != g->settings.elementEffects.end()) return own->second;
+    if (element == "explosive") return "effect\\efl\\wp\\wp21\\wp2103";
+    return ElementHitLook(element);
 }
+
+// A flash of it for `seconds` (these looks loop until stopped: TimedLook, above).
+void PlayEliteLookFor(const std::string& element, std::uintptr_t unit, double seconds) {
+    if (!unit) return;
+    FlashLook(EliteLookPaths(element), unit, Now(), seconds);
+}
+void PlayEliteLook(const std::string& element, std::uintptr_t unit) { PlayEliteLookFor(element, unit, kLookFlashSeconds); }
 
 // Online (M11b B6, 2026-11-30): this machine's own player's untouchable windows as its incoming hits see them (a dash, a
 // burst, a transformation, a big heal's seconds): the host's on its session's seat 0, the guest's on its shadow run.
@@ -26179,6 +26253,11 @@ void DriveSwift(double now) {
 }
 
 void DriveElites(double now) {
+    StopDueLooks(now);
+    for (std::size_t seat = 0; seat < g_playerElements.size(); ++seat) {
+        PlayerElementState& st = g_playerElements[seat];
+        if (st.burnLook != 0 && now >= st.burnUntil) StopBurnLook(st, seat, "the burn is over");
+    }
     if (g_eliteGeneration != g->matchGeneration) {
         ResetElitesFor(g->matchGeneration);
         return;
@@ -26224,7 +26303,7 @@ void DriveElites(double now) {
             UnitPosition(unit, e.at);
             if (g->settings.elementLights && now >= e.nextAura) {  // else its colour (DriveEnemyTints)
                 e.nextAura = now + el.aura_every;
-                PlayEliteLook(e.element, unit);
+                PlayEliteLookFor(e.element, unit, el.aura_every);
             }
             const double dt = e.lastTick < 0.0 ? 0.0 : std::clamp(now - e.lastTick, 0.0, 0.25);
             e.lastTick = now;
@@ -26336,7 +26415,22 @@ void DriveElites(double now) {
         if (now < st.burnUntil && now >= st.nextBurn) {
             st.nextBurn = now + 0.5;
             HurtPlayerBy(p.unit, p.seat, el.burn_fraction * 0.5, "burning (an incendiary elite's hit)");
-            PlayEliteLook("incendiary", p.unit);
+        }
+        if (now < st.burnUntil) {
+            const std::size_t seat = static_cast<std::size_t>(std::clamp(p.seat, 0, 3));
+            if (st.burnLook != 0 && st.burnLookOn != p.unit) StopBurnLook(st, seat, "another body");
+            if (st.burnLook == 0 && now >= st.burnLookTry) {
+                st.burnLookTry = now + 0.5;
+                std::string played;
+                st.burnLook = StartStoppableLook(EliteLookPaths("incendiary"), p.unit, &played);
+                st.burnLookOn = st.burnLook != 0 ? p.unit : 0;
+                static int logged = 0;
+                if (logged++ < 8) {
+                    RM_LOGI("elites: player %zu burns for %.1f s: %s", seat + 1, st.burnUntil - now,
+                            st.burnLook != 0 ? ("its look " + played + " (effect " + std::to_string(st.burnLook) + "), stopped with the burn").c_str()
+                                             : "no look (not in memory, or the game's effect stop is off)");
+                }
+            }
         }
     }
 }
