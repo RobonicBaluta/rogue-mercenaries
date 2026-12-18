@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-18T15:15:52+01:00",
+ "updated": "2026-12-18T16:04:56+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -16040,9 +16040,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 84,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-18T14:48:01+01:00",
-   "updated": "2026-12-18T15:10:55+01:00",
+   "updated": "2026-12-18T16:04:56+01:00",
    "history": [
     {
      "at": "2026-12-18T14:48:01+01:00",
@@ -16073,10 +16073,37 @@
      "by": "claude",
      "stage": "building",
      "text": "Fixed and tested (d2febd91): a press on the map after a '?' stop's result now ends the result card instead of taking the first road; landing it through the gate (queued behind another chat's landing), then the test DLL goes on both PCs"
+    },
+    {
+     "at": "2026-12-18T16:04:56+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Fixed: after a \"?\" stop with no fight, the stop's result card plays over the map, and a press while it plays now only closes the card; it no longer takes the first road. The cause was a refine's card, once taken, staying on every later screen closed and taking the press's turn; the press now goes to the card actually showing, and a refine's card ends with its arena. Checked: a new test plus a negative control (5 checks fail with the old order), both builds and every test in the gate, and a second read (no bugs; it found that split screen's shared map never shows the stop's card, which was alre",
+     "commit": "92daa233"
     }
    ],
-   "progress": "Fixed and tested (d2febd91): a press on the map after a '?' stop's result now ends the result card instead of taking the first road; landing it through the gate (queued behind another chat's landing), then the test DLL goes on both PCs",
-   "waiting": ""
+   "progress": "Fixed: after a \"?\" stop with no fight, the stop's result card plays over the map, and a press while it plays now only closes the card; it no longer takes the first road. The cause was a refine's card, once taken, staying on every later screen closed and taking the press's turn; the press now goes to the card actually showing, and a refine's card ends with its arena. Checked: a new test plus a negative control (5 checks fail with the old order), both builds and every test in the gate, and a second read (no bugs; it found that split screen's shared map never shows the stop's card, which was alre",
+   "waiting": "",
+   "checks": [
+    {
+     "text": "In a solo run take a refine early, then a \"?\" stop whose choice is no fight (The Locked Case, or Leave at The Back-Room Merchant), best the one right before a boss arena. While the result card plays over NEXT ROUTE, press A: the card goes, nothing is chosen, the cursor stays on the first poster.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Then move to the second poster (the NIGHTMARE) and press A: that one is taken. adapter.log shows 'match ui: a press ended the stop's result on screen N (nothing chosen)' and then 'route: choice 2 of 2'.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Wait for the card to go on its own at another stop: A then chooses the road under the cursor as before, and a refine's own card still takes the first press while it is open.",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "92daa233"
+   ]
   },
   {
    "id": "check-logs-there-s-a-bunch-of-enemies-an",
