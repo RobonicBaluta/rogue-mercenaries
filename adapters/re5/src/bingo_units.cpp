@@ -18,6 +18,7 @@
 #include "address_space.h"
 #include "bingo_cuts.h"
 #include "bingo_plugin.h"
+#include "bingo_versions.h"
 #include "director.h"
 #include "engine.h"
 #include "log.h"
@@ -35,19 +36,12 @@ using bingomemory::Needs;
 using bingomemory::Room;
 using bingomemory::Verdict;
 
-// ---- The version whose insides this mod knows (El Gigante's) ----
-constexpr std::uint32_t kKnownStamp = 0x6B2021A0;  // V2 "Build 177"
-constexpr std::uint32_t kKnownImage = 0x163000;
-// Offsets in its module.
-constexpr std::uintptr_t kRvaClimbCheck = 0x12D90;     // bool __cdecl(player, seat, giant): may he be climbed now
-constexpr std::uintptr_t kRvaParasiteHit = 0x5390;     // its answer to a melee blow at a parasite (thiscall(hit)): the rear one dies
-constexpr std::uintptr_t kRvaParasiteTable = 0x120620; // the vtable it gives the parasites; +0x20C is the one above, once bound
-constexpr std::uintptr_t kRvaActiveMount = 0x121A1C;   // the climb under way (its record; the Giant is its first word)
-constexpr std::uintptr_t kRvaGiantVtable = 0x127B80;   // its Giant's vtable
-// Its "a place this far from the map's middle is nonsense" (float, squared: 1e10 = 1 km), read by 40 of its tests of a place
-// or a direction: the Giant's player and walk-mesh pieces (no target and no route: his Wait every 350 ms), his climb's zone,
-// the mount, the Cut, hits, the Sisters' and the Zealots' moves. The Savanna's fight is 2.4 km out (2026-12-17).
-constexpr std::uintptr_t kRvaFarLimit = 0x40F54;
+// ---- The versions whose insides this mod knows (El Gigante's): bingo_versions.h ----
+using Version = bingoversions::Version;
+// Its "a place this far from the map's middle is nonsense" (Version::farLimit; float, squared: 1e10 = 1 km), read by 40 of
+// its tests of a place or a direction in V2 and V3 alike: the Giant's player and walk-mesh pieces (no target and no route: his
+// Wait every 350 ms), his climb's zone, the mount, the Cut, hits, the Sisters' and the Zealots' moves. The Savanna's fight is
+// 2.4 km out (2026-12-17).
 constexpr float kFarLimitWide = 1e12f;  // 10 km: every stage of the game, and still far short of a wild value
 constexpr std::size_t kParasiteHitSlot = 0x20C;
 constexpr std::size_t kMayHurtSlot = 0x204;  // the mod leaves the game's own there (kFnEm45MayHurt)
@@ -76,6 +70,23 @@ std::uintptr_t Base() { return reinterpret_cast<std::uintptr_t>(plugin::Now().mo
 std::uint32_t ImageSize(std::uintptr_t base) {
     const auto nt = base + ReadOr<std::uint32_t>(base + 0x3C, 0);
     return ReadOr<std::uint32_t>(nt + 0x50, 0);
+}
+
+std::uint32_t Stamp(std::uintptr_t base) {
+    const auto nt = base + ReadOr<std::uint32_t>(base + 0x3C, 0);
+    return ReadOr<std::uint32_t>(nt + 8, 0);
+}
+
+// The version running, if this mod knows its insides (by its header); null for any other.
+const Version* Known() {
+    const std::uintptr_t base = Base();
+    return base != 0 ? bingoversions::Find(Stamp(base), ImageSize(base)) : nullptr;
+}
+
+// Where the version running keeps `what`, in its module; 0 when this mod does not know the version.
+std::uintptr_t At(std::uintptr_t Version::*what) {
+    const Version* v = Known();
+    return v != nullptr ? Base() + v->*what : 0;
 }
 
 // ---- The class lookup ----
@@ -271,8 +282,9 @@ std::uint32_t __fastcall GiantMayHurtDetour(std::uintptr_t self, void*, std::uin
 void HookClimbCheck() {
     if (g_climbCheckHooked) return;
     g_climbCheckHooked = true;  // once, done or not
-    const std::uintptr_t at = Base() + kRvaClimbCheck;
-    if (!BytesMatch(at, "53 31 C0 83 EC 18 8B 5C 24 28 85 DB 74 39 BA")) {
+    const Version* v = Known();
+    const std::uintptr_t at = At(&Version::climbCheck);
+    if (v == nullptr || !BytesMatch(at, v->climbCheckBytes)) {
         RM_LOGW("bingo: the climb check is not the known code; a second climb while he is down is not refused");
         return;
     }
@@ -289,7 +301,9 @@ void HookClimbCheck() {
 // The slot of the mod's table for its Giant that answers for a hit: the game's own function there (its code as expected).
 bool SwapMayHurt() {
     static bool told = false;
-    const std::uintptr_t slot = Base() + kRvaGiantVtable + kMayHurtSlot;
+    const std::uintptr_t table = At(&Version::giantVtable);
+    if (table == 0) return false;
+    const std::uintptr_t slot = table + kMayHurtSlot;
     const auto mine = reinterpret_cast<std::uintptr_t>(&GiantMayHurtDetour);
     const auto now = ReadOr<std::uintptr_t>(slot, 0);
     if (now == mine) return true;
@@ -318,8 +332,9 @@ void BringDown(std::uintptr_t unit) {
 // The parasites' table is filled as the mod binds the first one: looked at until it holds the mod's own answer.
 void SwapParasiteHit() {
     if (g_origParasiteHit != nullptr) return;
-    const std::uintptr_t slot = Base() + kRvaParasiteTable + kParasiteHitSlot;
-    const std::uintptr_t own = Base() + kRvaParasiteHit;
+    const std::uintptr_t table = At(&Version::parasiteTable), own = At(&Version::parasiteHit);
+    if (table == 0 || own == 0) return;
+    const std::uintptr_t slot = table + kParasiteHitSlot;
     if (ReadOr<std::uintptr_t>(slot, 0) != own) return;
     g_origParasiteHit = reinterpret_cast<ParasiteHitFn>(own);
     const auto mine = reinterpret_cast<std::uintptr_t>(&ParasiteHitDetour);
@@ -437,7 +452,9 @@ void CountBrainMoves() {
 // His own move, in the mod's table: the game's uEnemy move, or the mod's own.
 bool SwapGiantMove() {
     static bool told = false;
-    const std::uintptr_t slot = Base() + kRvaGiantVtable + kMoveSlot;
+    const std::uintptr_t table = At(&Version::giantVtable);
+    if (table == 0) return false;
+    const std::uintptr_t slot = table + kMoveSlot;
     const auto mine = reinterpret_cast<std::uintptr_t>(&GiantMoveDetour);
     const auto now = ReadOr<std::uintptr_t>(slot, 0);
     if (now == mine) return true;
@@ -482,25 +499,21 @@ void TellStall(std::uintptr_t unit, double seconds) {
 
 namespace {
 
-bool KnownVersion() {
-    const std::uintptr_t base = Base();
-    if (base == 0) return false;
-    const auto nt = base + ReadOr<std::uint32_t>(base + 0x3C, 0);
-    return ReadOr<std::uint32_t>(nt + 8, 0) == kKnownStamp && ImageSize(base) == kKnownImage;
-}
+bool KnownVersion() { return Known() != nullptr; }
 
-// Its enemies act anywhere on a map, not only within 1 km of its middle (kRvaFarLimit). Once, for the version known.
+// Its enemies act anywhere on a map, not only within 1 km of its middle (Version::farLimit). Once, for a version known.
 void WidenReach() {
     static bool done = false;
-    if (done || !KnownVersion()) return;
+    const std::uintptr_t at = At(&Version::farLimit);
+    if (done || at == 0) return;
     done = true;
     unsigned char wide[4];
     std::memcpy(wide, &kFarLimitWide, sizeof(wide));
-    if (engine::WriteCode(Base() + kRvaFarLimit, "F9 02 15 50", wide, sizeof(wide))) {
+    if (engine::WriteCode(at, "F9 02 15 50", wide, sizeof(wide))) {
         RM_LOGI("bingo: its enemies act up to 10 km from a map's middle (it allowed 1 km; the Savanna's fight is 2.4 km out)");
     } else {
         RM_LOGW("bingo: its reach from a map's middle is not the known 1 km (%08X): far from it, El Gigante stands and cannot be climbed",
-                ReadOr<std::uint32_t>(Base() + kRvaFarLimit, 0));
+                ReadOr<std::uint32_t>(at, 0));
     }
 }
 
@@ -511,8 +524,10 @@ bool Supported() {
     const bool ok = plugin::Now().module != nullptr && plugin::SetSpawnProfile() != nullptr && plugin::ActorProfile() != nullptr && LookupTarget() != 0;
     if (ok && !said) {
         said = true;
-        RM_LOGI("bingo: the mod's class lookup is in place at %08X (image %08X, size %X, %s)", static_cast<unsigned>(LookupTarget()),
-                static_cast<unsigned>(Base()), ImageSize(Base()), GiantSupported() ? "the version this mod knows" : "another version: no El Gigante");
+        const Version* v = Known();
+        RM_LOGI("bingo: the mod's class lookup is in place at %08X (image %08X, size %X, stamp %08X: %s%s)", static_cast<unsigned>(LookupTarget()),
+                static_cast<unsigned>(Base()), ImageSize(Base()), Stamp(Base()), v != nullptr ? v->name : "another version",
+                GiantSupported() ? ", a version this mod knows" : v != nullptr ? ", El Gigante's hit is not the game's known code" : ": no El Gigante");
         WidenReach();
     }
     return ok;
@@ -598,7 +613,7 @@ int Profile(std::uintptr_t unit) {
 void GiantBegin(std::uintptr_t unit, const GiantRules& rules) {
     GiantEnd();
     if (unit == 0 || !GiantSupported()) return;
-    if (ReadOr<std::uintptr_t>(unit, 0) != Base() + kRvaGiantVtable) {
+    if (ReadOr<std::uintptr_t>(unit, 0) != At(&Version::giantVtable)) {
         RM_LOGW("bingo: El Gigante %08X does not wear the mod's class (vtable %08X); his fight is left to it", static_cast<unsigned>(unit),
                 static_cast<unsigned>(ReadOr<std::uintptr_t>(unit, 0)));
         return;
@@ -631,7 +646,8 @@ void GiantEnd() {
 
 // By his class too: his memory may be another unit's by now.
 bool IsGiant(std::uintptr_t unit) {
-    return unit != 0 && unit == g_giantUnit.load(std::memory_order_relaxed) && ReadOr<std::uintptr_t>(unit, 0) == Base() + kRvaGiantVtable;
+    const std::uintptr_t table = At(&Version::giantVtable);
+    return unit != 0 && table != 0 && unit == g_giantUnit.load(std::memory_order_relaxed) && ReadOr<std::uintptr_t>(unit, 0) == table;
 }
 
 bool GiantWaits(std::uintptr_t unit) {
@@ -793,7 +809,8 @@ GiantNow GiantTick(std::uintptr_t unit) {
     if (part == 0 || ReadOr<std::uintptr_t>(part + kPartOwner, 0) != unit ||
         ReadOr<std::uint32_t>(part + kPartIndex, 0) != static_cast<std::uint32_t>(kRearIndex))
         return now;
-    const std::uintptr_t mount = ReadOr<std::uintptr_t>(Base() + kRvaActiveMount, 0);
+    const std::uintptr_t mountAt = At(&Version::activeMount);
+    const std::uintptr_t mount = mountAt != 0 ? ReadOr<std::uintptr_t>(mountAt, 0) : 0;
     const bool onBack = mount != 0 && ReadOr<std::uintptr_t>(mount, 0) == unit;
     const int parasite = ReadOr<std::int16_t>(part + re5::off::kHp, 0);
     const int was = g_giant.parasiteWas < 0 ? parasite : g_giant.parasiteWas;

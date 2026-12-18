@@ -123,7 +123,8 @@ SETTINGS shows "!" then. The log says `enhanced movement: runs from ...; its mov
 answers of 2026-12-15): its own Zealots, Bella Sisters and Giant in our runs, from the player's own download in
 `RogueMercenaries\mods\Enemies\Project Bingo`, never in our package. `bingo_plugin.cpp` starts its `re4_enemies.dll` from there
 and answers its one path call with that folder, so nothing is copied into the game and the MT Framework Extender its page asks
-for is not needed. Offline runs that are no daily only:
+for is not needed. El Gigante comes with the versions it knows, V2 "Build 177" and V3 (since 0.3.9g; `bingo_versions.h`,
+and `scripts/bingo_offsets.py` reads a new one); with another version the mod runs without him. Offline runs that are no daily only:
 
 | What | Where | Numbers (`configs/economy.json` `project_bingo`) |
 |---|---|---|

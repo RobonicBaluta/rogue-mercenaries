@@ -1659,7 +1659,10 @@ inline constexpr Signature kSignatures[] = {
     {"player_in_death", addr::kFnPlayerInDeath, "56 8B F1 8B 06 8B 90 5C 01 00 00 FF D2 84 C0 74 04 B0 01 5E C3 66 83 BE 64 13 00 00 01"},
     {"app_request_word", addr::kFnAppRequestWord,
      "56 8B F1 80 7E 1C 00 75 09 80 3D 2E 9C 24 01 00 74 0A 8D 46 04 50 FF 15 F8 A0 F4 00 0F B6 4C 24 0C 8B 54 24 08 09 94 8E 3C 04 01 00"},
-    {"player_equip_cell", addr::kFnPlayerEquipCell, "56 57 8B 7C 24 0C 83 FF 0F 8B F1 75 13 57 8D 8E A0 21 00 00 E8 97 7F 0D 00"},
+    // Project Bingo V3 (re4_enemies.dll, 2026-12-18) hooks its start: a jump over its first 6 bytes (`push esi; push edi;
+    // mov edi, [esp+0xC]`, which its hook runs before it comes back at +6) that refuses a change of weapon to the player on
+    // its El Gigante's back and lets every other one through. V2 left it alone.
+    {"player_equip_cell", addr::kFnPlayerEquipCell, "56 57 8B 7C 24 0C 83 FF 0F 8B F1 75 13 57 8D 8E A0 21 00 00 E8 97 7F 0D 00", 6},
     // The shot pass reads the count at +0x3C (`cmp dword [edi+0x3C], 0`) after its lock; the clear walks +0x3C/+0x48.
     {"physics_shot_pass", addr::kFnPhysicsShotPass, "55 8B EC 83 E4 F0 81 EC 24 04 00 00 53 56 57 8B F9 8B 4F 24 89 7C 24 40"},
     {"physics_shots_clear", addr::kFnPhysicsShotsClear,

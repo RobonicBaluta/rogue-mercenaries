@@ -106,7 +106,7 @@ def main():
     if bingo.get('enabled') and bingo.get('mod'):
         m = bingo['mod']
         lines = [f"{m['name']}, by {', '.join(m['credits'])}", f"Its page: {m['url']}",
-                 'On its Files tab, get its main file, RE4 Enemies V2 (the Manual download button).', '',
+                 'On its Files tab, get its main file, RE4 Enemies V3 (the Manual download button); V2 works too.', '',
                  para('Put the download into this folder as it is (.zip, .rar or .7z), or extract it here yourself. That is all: '
                       'nothing goes into the game\'s own folders, and the MT Framework Extender its page asks for is not needed '
                       'here: Rogue Mercenaries starts the mod itself, from here. It unpacks the download when the game starts '

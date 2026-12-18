@@ -2,7 +2,7 @@
 
 // Project Bingo (RE4 Enemies) beside Rogue Mercenaries (desk project-bingo-re4-enemies, the user's answers of 2026-12-15,
 // install "one": its download goes in RogueMercenaries\mods\Enemies\Project Bingo as it comes, ROGUE starts it from there, and
-// MOD SETTINGS says RUNNING or the one thing to do). Cixon64's mod (Nexus 1326; V2 "Build 177", read statically) is
+// MOD SETTINGS says RUNNING or the one thing to do). Cixon64's mod (Nexus 1326; V2 "Build 177" and V3, read statically) is
 // plugins\re4_enemies.dll and its archives in mods\re4 enemies beside that plugins folder. Its page asks for the MT Framework
 // Extender to load it; the DLL is an ordinary plugin (KERNEL32, msvcrt, USER32), so this mod loads it itself.
 // It builds every path (its archives, its ini files, its logs) from one call, GetModuleFileNameW(NULL): for a copy in our mods
@@ -80,7 +80,7 @@ std::string Complaint();
 struct Facts {
     bool running = false;
     bool supported = true;       // its class lookup and helpers are where this mod knows them (checked once the game runs)
-    bool giantSupported = true;  // ... and it is the version whose Giant this mod knows
+    bool giantSupported = true;  // ... and it is a version whose Giant this mod knows (bingo_versions.h)
     bool foundAtStart = false;
     bool foundNow = false;
     bool tooLong = false;

@@ -2,7 +2,7 @@
 
 // Project Bingo's enemies in the game (bingo_plugin.h starts the mod; desk project-bingo-re4-enemies): which class to make for
 // each of them, whether their files fit in memory, and El Gigante's fight. Read statically from re4_enemies.dll V2
-// "Build 177" and the game; research/re5-engine-map.md "Project Bingo". Game thread only, but for what says otherwise.
+// "Build 177" and V3 (bingo_versions.h) and the game; research/re5-engine-map.md "Project Bingo". Game thread only, but for what says otherwise.
 //
 // The mod makes its enemies by the game's own class lookup: the call at 0x007AF666 (in the set spawn) is redirected to its
 // own, which answers the names "uEm10a" (a Zealot), "uEm22a"/"uEm22b" (the Bella Sisters) and "uEm45a" (El Gigante) with a
@@ -19,7 +19,7 @@ namespace rmre5::bingounits {
 
 /// The mod runs and its lookup is in place (its own thread puts it there once the game's code is unpacked).
 bool Supported();
-/// ... and it is the version whose Giant this mod knows (his climb, his parasite): another one's Giant is left out.
+/// ... and it is a version whose Giant this mod knows (bingo_versions.h: his climb, his parasite): another one's Giant is left out.
 bool GiantSupported();
 
 /// A part (rm::bingo's kCult, kSisters, kGiant) may come in this game at all: its files are there and, for the Zealots, the

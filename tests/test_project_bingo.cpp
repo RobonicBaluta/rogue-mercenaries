@@ -2,6 +2,7 @@
 // Iluminados' arenas, the Bella Sisters breaking in as a pair, and El Gigante as a hard boss of the short length; offline
 // runs with the mod there only, and a run without it is what it was.
 #include <algorithm>
+#include <cctype>
 #include <cstring>
 #include <map>
 #include <set>
@@ -13,6 +14,7 @@
 
 #include "../adapters/re5/src/bingo_cuts.h"
 #include "../adapters/re5/src/bingo_memory.h"
+#include "../adapters/re5/src/bingo_versions.h"
 #include "rm/director.h"
 #include "rm/profile.h"
 #include "rm/project_bingo.h"
@@ -1125,4 +1127,62 @@ TEST_CASE("Project Bingo: what kills his parasites at once, by the hit's attack 
     // The blast that brought him down does not count for the parasites that are not out yet; one a second later does.
     CHECK_FALSE(cuts::CountsForLater(0.1));
     CHECK(cuts::CountsForLater(1.0));
+}
+
+// ---- Which versions' El Gigante this mod knows (adapters/re5/src/bingo_versions.h; the Project Bingo V3 workshop,
+// 2026-12-18: "V2 and V3", and a version not checked keeps him out) ----
+
+TEST_CASE("Project Bingo: V2 and V3 are known, each by its own header, with the places read from its DLL", "[project-bingo]") {
+    namespace bv = rmre5::bingoversions;
+    const bv::Version* v2 = bv::Find(0x6B2021A0, 0x163000);
+    REQUIRE(v2 != nullptr);
+    CHECK(std::string(v2->name) == "V2 \"Build 177\"");
+    CHECK(v2->climbCheck == 0x12D90);
+    CHECK(v2->parasiteHit == 0x5390);
+    CHECK(v2->parasiteTable == 0x120620);
+    CHECK(v2->activeMount == 0x121A1C);
+    CHECK(v2->giantVtable == 0x127B80);
+    CHECK(v2->farLimit == 0x40F54);
+    const bv::Version* v3 = bv::Find(0x6B24F0A2, 0x169000);
+    REQUIRE(v3 != nullptr);
+    CHECK(std::string(v3->name) == "V3");
+    CHECK(v3->climbCheck == 0x12A80);
+    CHECK(v3->parasiteHit == 0x5510);
+    CHECK(v3->parasiteTable == 0x124720);
+    CHECK(v3->activeMount == 0x125D84);
+    CHECK(v3->giantVtable == 0x12CE00);
+    CHECK(v3->farLimit == 0x4315C);
+    // V3's climb check begins otherwise (three registers kept, the climber's seat read): V2's bytes are not V3's.
+    CHECK(std::string(v3->climbCheckBytes) != v2->climbCheckBytes);
+}
+
+TEST_CASE("Project Bingo: a version not checked is not known, even with a known version's stamp or size", "[project-bingo]") {
+    namespace bv = rmre5::bingoversions;
+    CHECK(bv::Find(0x6B24F0A2, 0x163000) == nullptr);  // V3's stamp, V2's size
+    CHECK(bv::Find(0x6B2021A0, 0x169000) == nullptr);  // V2's stamp, V3's size
+    CHECK(bv::Find(0x6B2A0000, 0x170000) == nullptr);  // a V4
+    CHECK(bv::Find(0, 0) == nullptr);
+}
+
+TEST_CASE("Project Bingo: every known version's places lie in its module and its climb check's bytes are whole", "[project-bingo]") {
+    namespace bv = rmre5::bingoversions;
+    std::set<std::uint32_t> stamps;
+    for (const bv::Version& v : bv::kKnown) {
+        INFO(v.name);
+        CHECK(stamps.insert(v.stamp).second);
+        for (const std::uintptr_t at : {v.climbCheck, v.parasiteHit, v.parasiteTable, v.activeMount, v.giantVtable, v.farLimit}) {
+            CHECK(at > 0x1000);
+            CHECK(at < v.image);
+        }
+        CHECK(v.farLimit % 4 == 0);
+        CHECK(v.activeMount % 4 == 0);
+        // "AB CD ...": pairs of hex digits, one space between (bingo_units.cpp gives them to BytesMatch).
+        const std::string bytes = v.climbCheckBytes;
+        REQUIRE(bytes.size() >= 14);
+        CHECK((bytes.size() + 1) % 3 == 0);
+        for (std::size_t i = 0; i < bytes.size(); ++i) {
+            if (i % 3 == 2) CHECK(bytes[i] == ' ');
+            else CHECK(std::isxdigit(static_cast<unsigned char>(bytes[i])) != 0);
+        }
+    }
 }
