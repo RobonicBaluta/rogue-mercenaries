@@ -349,6 +349,7 @@ if(RM_BUILD_TESTS)
         tests/test_bonus_time.cpp
         tests/test_floor_pickups.cpp
         tests/test_hourglasses.cpp
+        tests/test_hourglass_signs.cpp
         tests/test_pair_cards.cpp
         tests/test_online_bonus.cpp
         tests/test_meta_menus.cpp

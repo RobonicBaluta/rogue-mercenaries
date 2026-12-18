@@ -2500,7 +2500,9 @@ void ParseMissions(const Diag& file, const json& doc, MissionsConfig& out) {
         } else {
             BonusTimeConfig& b = out.bonus_time;
             CheckKeys(d, *bt, {"_comment", "enabled", "game_item", "par_share", "naira_chest_mult", "reward_tier_up", "miss_enemy_mult",
-                               "campaign_per_arena", "online_per_arena", "boss_per_arena", "sign_meters", "boss_taunt_meters",
+                               "campaign_per_arena", "online_per_arena", "boss_per_arena", "sign_meters", "sign_fight_meters",
+                               "sign_hit_seconds", "sign_near_seconds", "sign_seen_seconds", "sign_fade_in", "sign_fade_out",
+                               "boss_taunt_meters",
                                "no_melee_bosses", "pair_share", "step_seconds", "high_five_meters", "high_five_seconds", "next_delay",
                                "pickup_seconds", "stage_cap", "miss_seconds", "finale_cards", "finale_count_mult", "finale_pay_mult",
                                "spare_second_points"});
@@ -2521,6 +2523,12 @@ void ParseMissions(const Diag& file, const json& doc, MissionsConfig& out) {
             GetIntRange(d, *bt, "online_per_arena", b.online_per_arena, false, 0, 4);
             GetIntRange(d, *bt, "boss_per_arena", b.boss_per_arena, false, 0, 4);
             number("sign_meters", b.sign_meters, 0.0, 200.0);
+            number("sign_fight_meters", b.sign_fight_meters, 0.0, 100.0);  // 0: no enemy is near enough
+            number("sign_hit_seconds", b.sign_hit_seconds, 0.0, 60.0);     // 0: hits never hide it
+            number("sign_near_seconds", b.sign_near_seconds, 0.0, 60.0);
+            number("sign_seen_seconds", b.sign_seen_seconds, 0.0, 10.0);
+            number("sign_fade_in", b.sign_fade_in, 0.0, 5.0);    // 0: at once
+            number("sign_fade_out", b.sign_fade_out, 0.0, 5.0);
             number("boss_taunt_meters", b.boss_taunt_meters, 1.0, 100.0);
             if (GetNumber(d, *bt, "pair_share", b.pair_share, false)) CheckRange(d, "pair_share", b.pair_share, 0.0, 1.0);  // 0: none
             number("step_seconds", b.step_seconds, 0.1, 30.0);

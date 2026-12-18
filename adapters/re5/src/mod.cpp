@@ -100,6 +100,7 @@
 #include "bag_reload.h"
 #include "twin_boss.h"
 #include "signal_flare.h"
+#include "hourglass_signs.h"
 #include "organize_rows.h"
 #include "hud_names.h"
 #include "combat_hud.h"
@@ -7793,7 +7794,8 @@ private:
     }
 
     // MOD SETTINGS' value rows (value_rows.h): `step` -1 (left) or +1 (right, A), each going round. SNIPER AIM 0, MENU TEXT
-    // 1, LEADERBOARDS 2 (the unlocked package never sends: it stays), TOP RIGHT TEXT 5, HIT SHAKE 6; any other row: Stay.
+    // 1, LEADERBOARDS 2 (the unlocked package never sends: it stays), TOP RIGHT TEXT 5, HIT SHAKE 6, HOURGLASS SIGNS 7; any
+    // other row: Stay.
     nativemenu::Decision StepModSetting(int index, int step) {
         nativemenu::Decision d;
         if (index == 2) {
@@ -7821,6 +7823,9 @@ private:
         } else if (index == 6) {
             g->settings.hitShake = !g->settings.hitShake;
             RM_LOGI("hit shake: %s (MOD SETTINGS)", g->settings.hitShake ? "on" : "off");
+        } else if (index == 7) {
+            g->settings.hourglassSigns = valuerows::Step(hgsigns::Clamp(g->settings.hourglassSigns), step, 3);
+            RM_LOGI("hourglass signs: %s (MOD SETTINGS)", hgsigns::Key(g->settings.hourglassSigns));
         } else {
             return d;
         }
@@ -8800,6 +8805,11 @@ private:
                                                 g->settings.hitShake ? "Uroboros Wesker's big hits shake the camera\nand flash where they land."
                                                                      : "No camera shake or flash on Uroboros Wesker's hits.",
                                                 {"ON", "OFF"}, g->settings.hitShake ? 0 : 1, "explosion", false));
+                // The Bonus Time hourglasses' signs (the Hourglass pointer workshop, 2026-12-18; hourglass_signs.h).
+                screen.items.push_back(valueRow("HOURGLASS SIGNS", hgsigns::Help(g->settings.hourglassSigns),
+                                                {hgsigns::Value(hgsigns::kAfterFights), hgsigns::Value(hgsigns::kAlways),
+                                                 hgsigns::Value(hgsigns::kOff)},
+                                                hgsigns::Clamp(g->settings.hourglassSigns), "clock", false));
                 // Enhanced Movement, when something of it is there (plugin_mods.h): whether it runs, or the one thing to do.
                 if (const pluginmods::Status em = EmStatus(); em.show) {
                     Item item{"ENHANCED MOVEMENT   " + em.value, em.help, false, 0, "boot"};
@@ -10640,10 +10650,10 @@ private:
                 break;
             }
             case ScreenId::ModSettings: {
-                // After MUSIC, TOP RIGHT TEXT and HIT SHAKE: ENHANCED MOVEMENT's line when it shows (it only tells), the
-                // Season Shop's SEASON TAG and STEAM LINK, MAKE A BUG REPORT, then BACK.
+                // After MUSIC, TOP RIGHT TEXT, HIT SHAKE and HOURGLASS SIGNS: ENHANCED MOVEMENT's line when it shows (it only
+                // tells), the Season Shop's SEASON TAG and STEAM LINK, MAKE A BUG REPORT, then BACK.
                 // ENEMY MODS' and FAN MAPS' lines after it when they show (they only tell too).
-                int next = 7;
+                int next = 8;
                 const int emRow = EmStatus().show ? next++ : -1;
                 const int bingoRow = BingoStatus().show ? next++ : -1;  // PROJECT BINGO's
                 const int enemyRow = EnemyModsRowShown() ? next++ : -1;
@@ -12059,6 +12069,9 @@ bool KneeShot(std::uintptr_t enemy, double now) {
 // The hourglasses on the ground, for their signs (DrawHourglassSigns): the map's own and the mod's. DriveBonusTime keeps it, in an
 // online arena online_arena_bonus.inc.
 std::vector<std::array<float, 3>> g_hourglasses;
+// Each player's last hit either way, by their unit (EnemyHit: they hit an enemy; PlayerHit: one hit them): their hourglass
+// signs hide that long (hourglass_signs.h). Forgotten between arenas (ForgetHourglassSigns).
+std::map<std::uintptr_t, double> g_signHits;
 bool CarriesGrenade();                                              // below, with DriveBonusTime
 double MetersFromBoss(std::uintptr_t player, std::uintptr_t boss);  // below, with DriveMissions
 // The spots an arena's hourglasses stand at (PlaceArenaChests): each as the run's director drew it and how it stands there.
@@ -26033,6 +26046,7 @@ double OnlineLocalExplosionShare() {
 // end a run on their own), as the developer's invulnerability allows.
 void HurtPlayerBy(std::uintptr_t player, int seat, double fraction, const char* why) {
     if (!player || fraction <= 0.0 || OnlineTestProtectsPlayer(player)) return;
+    g_signHits[player] = Now();  // fighting: their hourglass signs wait (hourglass_signs.h)
     // Not while the run keeps that player untouchable (a dodge, a big heal, Wesker's transformation); online, this machine's
     // own player's windows (M11b B6).
     if (OnlineArenaOwnsMatch()) {
@@ -37115,6 +37129,16 @@ private:
         const bool thrown = killcredit::ThrownExplosive(thrownBy);
         if (!r.killed && !r.attackerIsLocal && !thrown && !r.onlineBinding.epoch) return;
         std::lock_guard lock(g->mutex);
+        // Fighting: their hourglass signs wait (hourglass_signs.h); a grenade or a bomb is its thrower's hit.
+        if (r.attackerIsLocal && r.attacker) {
+            g_signHits[r.attacker] = Now();
+        } else if (thrown) {
+            int by = -1;
+            const int seat = IsRealBlastGrenade(r.attacker, &by) ? by : GrenadeThrowerSeat();
+            std::uintptr_t thrower = seat >= 0 ? engine::HumanPlayerInSlot(seat) : 0;
+            if (!thrower && seat == 0) thrower = engine::LocalPlayer();
+            if (thrower) g_signHits[thrower] = Now();
+        }
         const bool online = OnlineArenaOwnsMatch();
         if (r.onlineBinding.epoch || online) {
             if (r.onlineBinding.epoch && online) OnlineStageHit(r, Now());
@@ -37348,6 +37372,7 @@ private:
         damage.hp_before = r.hpBefore;
         damage.hp_after = r.hpAfter;
         damage.hp_max = r.maxHp;
+        g_signHits[r.player] = damage.now;  // fighting: their hourglass signs wait (hourglass_signs.h)
         g->run->OnPlayerDamaged(damage);
     }
 
@@ -39403,22 +39428,220 @@ void DrawAnchorGrabs(double now) {
     });
 }
 
-// The hourglasses' signs (the user's Hourglasses everywhere answers, 2026-12-15: within 15 m, "HOURGLASS" and how far, the
-// supply crates' marker; "the same sign on the base maps' own hourglasses"): each player's view shows those near that player.
-void DrawHourglassSigns() {
-    if (g_hourglasses.empty() || !g->match.inMatch || (!OnlineArenaOwnsMatch() && g->run->phase() != rm::Phase::ArenaActive)) return;
-    const float reach = static_cast<float>(g->content->missions().bonus_time.sign_meters) * 100.0f;
+// The hourglasses' signs (hourglass_signs.h). First drawn for the user's Hourglasses everywhere answers (2026-12-15: within
+// 15 m, "HOURGLASS" and how far, the supply crates' marker, the base maps' own too); since their Hourglass pointer answers
+// (2026-12-18, of the testers: "very distracting and annoying, maybe make it appear while you are not in combat?") MOD SETTINGS'
+// HOURGLASS SIGNS says how. AFTER FIGHTS: a small gold hourglass and its metres over each within sign_meters once the fighting
+// stops, fading in and out; one behind them an arrow at the edge until it stood on their screen with its mark. ALWAYS: the
+// HOURGLASS tag and its arrow as before, in fights too. Neither while a Bonus Time card runs. OFF: none. Each player's view its
+// own player's (split screen; online each PC its own: nothing goes between the PCs).
+std::array<hgsigns::Viewer, 4> g_signViewers;
+struct SignLog {
+    int wanted = -1;  // the state last logged: 1 shown, 0 hidden
+    int lines = 0;    // this arena's lines (at most kSignLogLines)
+};
+std::array<SignLog, 4> g_signLog;
+bool g_signArenaLogged = false;
+constexpr int kSignLogLines = 8;
+
+void ForgetHourglassSigns() {
+    g_signViewers = {};
+    g_signLog = {};
+    g_signHits.clear();
+    g_signArenaLogged = false;
+}
+
+hgsigns::Rules HourglassSignRules() {
+    const rm::BonusTimeConfig& bt = g->content->missions().bonus_time;
+    hgsigns::Rules r;
+    r.fight_meters = bt.sign_fight_meters;
+    r.hit_seconds = bt.sign_hit_seconds;
+    r.near_seconds = bt.sign_near_seconds;
+    r.seen_seconds = bt.sign_seen_seconds;
+    r.fade_in = bt.sign_fade_in;
+    r.fade_out = bt.sign_fade_out;
+    return r;
+}
+
+// Whether a Bonus Time card runs now (online the host's, as this PC shows it), or one waits to start: after the one before it
+// (two players, its result shown first) or for the boss to come out.
+bool BonusCardRunning(double now) {
+    if (OnlineArenaOwnsMatch()) {
+        const auto view = g_onlineBonus.View(now);
+        return view && (view->state.Open(now) || g_onlineBonus.shown.next != 0);
+    }
+    if (!g->run->HasActiveRun() || g->run->StyleRun()) return false;
+    if (g->run->BonusNextSeat() >= 0) return true;
+    const auto card = g->run->BonusMission(now);
+    return card && card->state.Open(now);
+}
+
+// The nearest living enemy to `at` (the boss too), in metres; a long way with none.
+float NearestEnemyMeters(const float at[3]) {
+    float best = 1.0e9f;
+    for (const engine::EnemyState& e : engine::ReadEnemyStates()) {
+        if (e.hp <= 0 || !e.object) continue;
+        float p[3];
+        UnitPosition(e.object, p);
+        const float dx = p[0] - at[0], dy = p[1] - at[1], dz = p[2] - at[2];
+        const float d = std::sqrt(dx * dx + dy * dy + dz * dz);
+        if (d >= best || engine::ClassName(e.object) == "uEm62") continue;  // the chicken: wildlife, no fight
+        best = d;
+    }
+    return best / 100.0f;
+}
+
+// A small hourglass standing on (cx, bottom): its two bars and two bulbs in `fill`, framed in `edge`.
+void DrawGlassGlyph(ImDrawList* list, float cx, float bottom, float px, ImU32 fill, ImU32 edge) {
+    const float tall = 15.0f * px, half = 5.0f * px, bar = 2.0f * px, in = 1.0f * px, waist = 0.9f * px, frame = 1.5f * px;
+    const float top = bottom - tall, mid = top + tall * 0.5f;
+    for (int pass = 0; pass < 2; ++pass) {
+        const float grow = pass == 0 ? frame : 0.0f;
+        const ImU32 c = pass == 0 ? edge : fill;
+        list->AddRectFilled({cx - half - grow, top - grow}, {cx + half + grow, top + bar + grow}, c);
+        list->AddRectFilled({cx - half - grow, bottom - bar - grow}, {cx + half + grow, bottom + grow}, c);
+        list->AddQuadFilled({cx - half + in - grow, top + bar}, {cx + half - in + grow, top + bar}, {cx + waist + grow, mid}, {cx - waist - grow, mid}, c);
+        list->AddQuadFilled({cx - waist - grow, mid}, {cx + waist + grow, mid}, {cx + half - in + grow, bottom - bar}, {cx - half + in - grow, bottom - bar}, c);
+    }
+}
+
+// AFTER FIGHTS' look in one view: over each of `marks` on the screen a small gold hourglass with its metres under it; one off
+// the screen, when it has `arrow`, an arrow on the ring round the middle (the last enemies' ring) with its metres behind it.
+// `alpha` the fade; `shown[i]` whether mark i stood on the screen.
+struct GlassMark {
+    std::array<float, 3> at{};  // the point over the hourglass
+    bool arrow = false;
+};
+void DrawHourglassMarksIn(const engine::CameraView& cam, float x0, float y0, float width, float height, const std::vector<GlassMark>& marks,
+                          const float from[3], float alpha, std::vector<char>& shown) {
+    const rm::screenfx::Mat4 viewProj =
+        rm::screenfx::Multiply(rm::screenfx::LookAtRH(cam.eye, cam.target, cam.up),
+                               rm::screenfx::PerspectiveFovRH(cam.fov, cam.aspect, cam.nearPlane, cam.farPlane));
     ImDrawList* list = ImGui::GetBackgroundDrawList();
-    ForEachPlayerView([&](const engine::CameraView& cam, float x0, float y0, float w, float h, int, const float from[3]) {
-        std::vector<PointMarker> marks;
+    const float facing = std::atan2(cam.target[0] - cam.eye[0], cam.target[2] - cam.eye[2]);
+    const float px = arenalook::DisplayScale() * arenatags::TextScale(matchui::MenuTextSize());
+    const float textPx = arenatags::kTagSmall * px;
+    ImFont* body = arenalook::Body(textPx);
+    const ImU32 gold = arenalook::Fade(arenalook::kGold, alpha), ink = arenalook::Fade(arenalook::kInk, alpha);
+    shown.assign(marks.size(), 0);
+    for (std::size_t i = 0; i < marks.size(); ++i) {
+        const float* e = marks[i].at.data();
+        const float meters = std::sqrt((e[0] - from[0]) * (e[0] - from[0]) + (e[2] - from[2]) * (e[2] - from[2])) / 100.0f;
+        char label[16];
+        std::snprintf(label, sizeof(label), "%.0f M", meters);
+        const auto p = rm::screenfx::Project(viewProj, e, width, height);
+        if (p && p->x >= 20.0f && p->x <= width - 20.0f && p->y >= 20.0f && p->y <= height - 20.0f) {
+            shown[i] = 1;
+            const float cx = x0 + p->x, base = y0 + p->y;
+            arenalook::Centred(list, body, textPx, cx, base - textPx * 0.55f, arenalook::kPaper, label, alpha);
+            DrawGlassGlyph(list, cx, base - textPx - 2.0f * px, px, gold, ink);
+            continue;
+        }
+        if (!marks[i].arrow) continue;
+        // Off screen: a small arrow on the ring round the middle, pointing its way (as DrawPointMarkersIn's, without the chip).
+        const float angle = std::atan2(e[0] - cam.eye[0], e[2] - cam.eye[2]) - facing;
+        const float sx = -std::sin(angle), sy = -std::cos(angle);
+        const arenatags::EdgeArrow a = arenatags::MakeEdgeArrow(sx, sy, x0, y0, width, height, 30.0f * px);
+        const ImVec2 c(a.x, a.y);
+        const float point = 12.0f * px, wide = 7.5f * px, edge = 1.6f * px;
+        const ImVec2 tip(c.x + sx * point, c.y + sy * point);
+        const ImVec2 side(-sy * wide, sx * wide), sideOut(-sy * (wide + edge), sx * (wide + edge));
+        list->AddTriangleFilled({tip.x + sx * edge, tip.y + sy * edge}, {c.x + sideOut.x - sx * edge, c.y + sideOut.y - sy * edge},
+                                {c.x - sideOut.x - sx * edge, c.y - sideOut.y - sy * edge}, ink);
+        list->AddTriangleFilled(tip, {c.x + side.x, c.y + side.y}, {c.x - side.x, c.y - side.y}, gold);
+        const float w = arenalook::Width(body, textPx, label);
+        arenalook::Centred(list, body, textPx, c.x - sx * (wide + w * 0.5f + 5.0f * px), c.y - sy * (wide + textPx * 0.5f + 5.0f * px),
+                           arenalook::kPaper, label, alpha);
+    }
+}
+
+void DrawHourglassSigns() {
+    if (g_hourglasses.empty() || !g->match.inMatch) {
+        ForgetHourglassSigns();  // between arenas: the next one's are new
+        return;
+    }
+    const int mode = hgsigns::Clamp(g->settings.hourglassSigns);
+    if (mode == hgsigns::kOff || (!OnlineArenaOwnsMatch() && g->run->phase() != rm::Phase::ArenaActive)) return;
+    const double now = Now();
+    const bool paused = GamePaused();  // drawn as they stand, no time passing (the fight's clocks wait too)
+    const rm::BonusTimeConfig& bt = g->content->missions().bonus_time;
+    const hgsigns::Rules rules = HourglassSignRules();
+    const bool card = BonusCardRunning(now);
+    const float reach = static_cast<float>(bt.sign_meters) * 100.0f;
+    if (!g_signArenaLogged) {
+        g_signArenaLogged = true;
+        RM_LOGI("hourglass signs: %s (MOD SETTINGS), %zu hourglasses, within %.0f m; hidden within %.0f m of an enemy, %.0f s after a hit",
+                hgsigns::Value(mode), g_hourglasses.size(), bt.sign_meters, rules.fight_meters, rules.hit_seconds);
+    }
+    ImDrawList* list = ImGui::GetBackgroundDrawList();
+    ForEachPlayerView([&](const engine::CameraView& cam, float x0, float y0, float w, float h, int seat, const float viewFrom[3]) {
+        if (seat < 0 || seat >= static_cast<int>(g_signViewers.size())) return;
+        hgsigns::Viewer& v = g_signViewers[static_cast<std::size_t>(seat)];
+        SignLog& log = g_signLog[static_cast<std::size_t>(seat)];
+        const double dt = hgsigns::Step(v, now, paused);
+        // This view's player (online the guest's own can sit in another of the game's slots than the first).
+        std::uintptr_t me = engine::HumanPlayerInSlot(seat);
+        if (!me && seat == 0) me = engine::LocalPlayer();
+        float from[3] = {viewFrom[0], viewFrom[1], viewFrom[2]};
+        if (me) UnitPosition(me, from);
+        std::vector<std::array<float, 3>> inReach;
         for (const std::array<float, 3>& at : g_hourglasses) {
             const float dx = at[0] - from[0], dy = at[1] - from[1], dz = at[2] - from[2];
-            if (dx * dx + dy * dy + dz * dz > reach * reach) continue;
-            marks.push_back({{at[0], at[1] + 110.0f, at[2]}, arenalook::kGold, "HOURGLASS "});
+            if (dx * dx + dy * dy + dz * dz <= reach * reach) inReach.push_back(at);
         }
-        if (marks.empty()) return;
+        if (inReach.empty()) {
+            hgsigns::Fade(v, false, rules, dt);  // none near: the next one fades in afresh
+            return;
+        }
+        if (me) {
+            if (const auto hit = g_signHits.find(me); hit != g_signHits.end()) v.lastHit = std::max(v.lastHit, hit->second);
+        }
+        float enemy = -1.0f;
+        if (mode == hgsigns::kAfterFights && rules.fight_meters > 0.0) {
+            enemy = NearestEnemyMeters(from);
+            if (enemy <= rules.fight_meters) v.lastNear = now;
+        }
+        const bool wanted = hgsigns::Wanted(mode, hgsigns::Fighting(v, rules, now), card);
+        if (log.wanted != (wanted ? 1 : 0) && log.lines < kSignLogLines) {
+            ++log.lines;
+            if (wanted) {
+                RM_LOGI("hourglass signs: player %d: shown (%zu within %.0f m)", seat + 1, inReach.size(), bt.sign_meters);
+            } else if (card) {
+                RM_LOGI("hourglass signs: player %d: hidden while a Bonus Time card runs", seat + 1);
+            } else {
+                RM_LOGI("hourglass signs: player %d: hidden in a fight (the nearest enemy %.1f m, the last hit %.1f s ago)", seat + 1,
+                        static_cast<double>(enemy), now - v.lastHit);
+            }
+        }
+        log.wanted = wanted ? 1 : 0;
+        const double alpha = hgsigns::Alpha(mode, v, wanted, rules, dt);
+        if (alpha <= 0.01) return;
         list->PushClipRect(ImVec2(x0, y0), ImVec2(x0 + w, y0 + h), true);
-        DrawPointMarkersIn(cam, x0, y0, w, h, marks, from);
+        if (mode == hgsigns::kAlways) {
+            // The sign as it was (no fade: Alpha cuts it in and out).
+            std::vector<PointMarker> marks;
+            for (const std::array<float, 3>& at : inReach) marks.push_back({{at[0], at[1] + 110.0f, at[2]}, arenalook::kGold, "HOURGLASS "});
+            DrawPointMarkersIn(cam, x0, y0, w, h, marks, from);
+        } else {
+            for (const std::array<float, 3>& at : inReach) hgsigns::GlassAt(v, at);  // each known before any is held (the list grows)
+            std::vector<hgsigns::Viewer::Glass*> glasses;
+            std::vector<GlassMark> marks;
+            for (const std::array<float, 3>& at : inReach) {
+                hgsigns::Viewer::Glass& glass = hgsigns::GlassAt(v, at);
+                glasses.push_back(&glass);
+                marks.push_back({{at[0], at[1] + 110.0f, at[2]}, hgsigns::Arrow(mode, glass)});
+            }
+            std::vector<char> shown;
+            DrawHourglassMarksIn(cam, x0, y0, w, h, marks, from, static_cast<float>(alpha), shown);
+            for (std::size_t i = 0; i < glasses.size(); ++i) {
+                if (!shown[i]) continue;
+                const bool before = glasses[i]->seen;
+                if (hgsigns::NoteOnScreen(*glasses[i], alpha, dt, rules) && !before) {
+                    RM_LOGI("hourglass signs: player %d saw the hourglass at %.0f %.0f %.0f: no arrow to it from now on", seat + 1,
+                            glasses[i]->at[0], glasses[i]->at[1], glasses[i]->at[2]);
+                }
+            }
+        }
         list->PopClipRect();
     });
 }

@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "hourglass_signs.h"
 #include "top_right_text.h"
 
 namespace rmre5 {
@@ -208,6 +209,9 @@ struct Settings {
     // MOD SETTINGS > HIT SHAKE (the Uroboros Wesker Oomph workshop, 2026-12-10, "an off switch in MOD SETTINGS"): his Uroboros
     // form's big hits shake the camera and flash where they land; off, neither.
     bool hitShake = true;
+    // MOD SETTINGS > HOURGLASS SIGNS (the Hourglass pointer workshop, 2026-12-18; hourglass_signs.h): hgsigns::kAfterFights
+    // (the default), kAlways (the sign as it was before) or kOff.
+    int hourglassSigns = hgsigns::kDefault;
     // The mod's own effects (rm/effects.h, effects_pack.h): <data>\\generated\\rmEffects.arc built from
     // the game's archives at start and loaded with a run's. Off: the game's own looks only.
     bool customEffects = true;

@@ -15518,16 +15518,68 @@
    "area": "fixes",
    "priority": "next",
    "rank": 80,
-   "stage": "asked",
+   "stage": "building",
    "created": "2026-12-17T18:08:52+01:00",
-   "updated": "2026-12-17T18:08:52+01:00",
+   "updated": "2026-12-18T13:27:30+01:00",
    "history": [
     {
      "at": "2026-12-17T18:08:52+01:00",
      "by": "you",
      "stage": "asked",
      "text": "Asked"
+    },
+    {
+     "at": "2026-12-18T13:02:50+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Claude: make a workshop"
+    },
+    {
+     "at": "2026-12-18T13:11:58+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "Six questions: when the sign shows (my pick: only when you're not fighting), what counts as fighting, its look (a small hourglass mark), the arrow when it's behind you (until you've seen it), how near (15 m) and a MOD SETTINGS row (AFTER FIGHTS / ALWAYS / OFF); four quick picks (hidden while a card runs, base maps, supply crates, ticking sound) and an ideas box"
+    },
+    {
+     "at": "2026-12-18T13:18:11+01:00",
+     "by": "you",
+     "stage": "workshop",
+     "text": "Answered the workshop: sent to Claude to build"
+    },
+    {
+     "at": "2026-12-18T13:18:23+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Every pick as marked, no notes or ideas: the sign hides while you fight, becomes a small hourglass mark, its arrow shows until you've seen it, 15 m, a MOD SETTINGS row, and no signs while a card runs"
+    },
+    {
+     "at": "2026-12-18T13:18:28+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading the sign's code (DrawHourglassSigns, the marker drawing, MOD SETTINGS rows) to plan: fight state per player, the small mark, seen-once arrows, the HOURGLASS SIGNS row, hidden during a card"
+    },
+    {
+     "at": "2026-12-18T13:27:30+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Written in a worktree (main has another chat's Bingo edits): hourglass_signs.h (fight rule, fade, seen-once arrow, the HOURGLASS SIGNS values), the new small mark and arrow in DrawHourglassSigns, hits recorded both ways, the MOD SETTINGS row, missions.json's sign_ numbers, tests; building the Win32 tree now, a second read of the diff alongside"
     }
+   ],
+   "progress": "Written in a worktree (main has another chat's Bingo edits): hourglass_signs.h (fight rule, fade, seen-once arrow, the HOURGLASS SIGNS values), the new small mark and arrow in DrawHourglassSigns, hits recorded both ways, the MOD SETTINGS row, missions.json's sign_ numbers, tests; building the Win32 tree now, a second read of the diff alongside",
+   "workshop": {
+    "url": "https://claude.ai/artifact/2dj9tPQaDJmSW9zWuC3LK4",
+    "title": "Hourglass pointer"
+   },
+   "waiting": "",
+   "decisions": [
+    "When: only when you're not fighting; it fades back a moment after the fight",
+    "Fighting = any enemy within 8 m, or a hit either way (you hit an enemy or one hits you) in the last 4 seconds",
+    "Look: a small gold hourglass mark with the metres under it, no word, no box",
+    "Behind you: the arrow points to it until it has been on your screen once; after that only the mark over it",
+    "Reach: 15 m, as today",
+    "MOD SETTINGS row HOURGLASS SIGNS: AFTER FIGHTS (the default) / ALWAYS / OFF",
+    "Quick picks: hidden while a Bonus Time card runs (do); base maps keep their signs (leave); the supply crates' marker unchanged (leave); the ticking sound later",
+    "Mine, promised on the page: fades in 0.5 s / out 0.25 s; each player's view follows its own player (split screen, online); the numbers in missions.json; a boss counts as an enemy; size follows MENU TEXT"
    ]
   },
   {
@@ -16172,6 +16224,13 @@
    "date": "2026-12-02",
    "state": "gone",
    "about": "Your tests, answers, publishing and accounts. The link no longer opens (2026-12-02)."
+  },
+  {
+   "url": "https://claude.ai/artifact/2dj9tPQaDJmSW9zWuC3LK4",
+   "title": "Hourglass pointer",
+   "date": "2026-12-18",
+   "state": "answered",
+   "about": "Six questions: when the sign shows (my pick: only when you're not fighting), what counts as fighting, its look (a small hourglass mark), the arrow when it's behind you (until you've seen it), how near (15 m) and a MOD SETTINGS row (AFTER FIGHTS / ALWAYS / OFF); four quick picks (hidden while a card runs, base maps, supply crates, ticking sound) and an ideas box"
   }
  ],
  "milestones": [

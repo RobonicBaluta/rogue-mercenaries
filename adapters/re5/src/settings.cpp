@@ -57,6 +57,8 @@ Settings LoadSettings(const Paths& paths, std::string* error) {
                 settings.sendLogsAuto = json.value("send_logs", std::string("auto")) != "off";
                 settings.testGuide = json.value("test_guide", settings.testGuide);  // MOD SETTINGS' TEST GUIDE (T5 "ingame")
                 settings.hitShake = json.value("hit_shake", settings.hitShake);     // MOD SETTINGS' HIT SHAKE
+                // MOD SETTINGS' HOURGLASS SIGNS; not there (a file from 0.3.9f or before): AFTER FIGHTS, the default.
+                settings.hourglassSigns = hgsigns::FromKey(json.value("hourglass_signs", std::string()), settings.hourglassSigns);
             } catch (const std::exception&) {
                 // A broken per-user file leaves adapter.json's values and defaults in place.
             }
@@ -119,6 +121,7 @@ bool SaveMenuSettings(const Paths& paths, const Settings& settings) {
         {"send_logs", settings.sendLogsAuto ? "auto" : "off"},  // MOD SETTINGS' SEND LOGS (test builds)
         {"test_guide", settings.testGuide},  // MOD SETTINGS' TEST GUIDE (test builds)
         {"hit_shake", settings.hitShake},    // MOD SETTINGS' HIT SHAKE (his Uroboros form's big hits)
+        {"hourglass_signs", hgsigns::Key(settings.hourglassSigns)},  // MOD SETTINGS' HOURGLASS SIGNS
     };
     if (settings.musicOnSaved) json["music_on"] = settings.musicOn;  // the MUSIC screen's tiles on
     out << json.dump(2) << "\n";

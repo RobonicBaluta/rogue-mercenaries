@@ -852,6 +852,13 @@ TEST_CASE("the shipped cards' times and the boss's four", "[hourglass]") {
     is("bm_taunt", MissionKind::BossTaunt, 5, 30);
     CHECK(c.bonus_time.boss_taunt_meters == Catch::Approx(10.0));
     CHECK(c.bonus_time.sign_meters == Catch::Approx(15.0));
+    // The Hourglass pointer answers (2026-12-18): hidden within 8 m of an enemy or 4 s after a hit, its arrow till seen.
+    CHECK(c.bonus_time.sign_fight_meters == Catch::Approx(8.0));
+    CHECK(c.bonus_time.sign_hit_seconds == Catch::Approx(4.0));
+    CHECK(c.bonus_time.sign_near_seconds == Catch::Approx(1.0));
+    CHECK(c.bonus_time.sign_seen_seconds == Catch::Approx(0.5));
+    CHECK(c.bonus_time.sign_fade_in == Catch::Approx(0.5));
+    CHECK(c.bonus_time.sign_fade_out == Catch::Approx(0.25));
     // Each boss named out of a knife's reach is a boss of the maps.
     std::set<std::string> bosses;
     for (const MapDef& m : shipped.content->maps()) {
@@ -865,4 +872,22 @@ TEST_CASE("the shipped cards' times and the boss's four", "[hourglass]") {
     ContentSources src = test::FixtureSources();
     src.missions = json{{"schema_version", 1}, {"enabled", true}, {"missions", json::array({bad})}, {"bonus_time", BonusSection()}}.dump();
     CHECK_FALSE(Content::LoadFromStrings(src).ok());
+    // The signs' numbers: read as given, refused out of range.
+    const auto withSign = [&](const char* key, double value) {
+        json section = BonusSection();
+        section[key] = value;
+        ContentSources s = test::FixtureSources();
+        s.missions = json{{"schema_version", 1}, {"enabled", true}, {"missions", json::array({MeleeCard(), Untouched()})}, {"bonus_time", section}}.dump();
+        return Content::LoadFromStrings(s);
+    };
+    const ContentLoadResult fight = withSign("sign_fight_meters", 6.0);
+    REQUIRE(fight.ok());
+    CHECK(fight.content->missions().bonus_time.sign_fight_meters == Catch::Approx(6.0));
+    CHECK(fight.content->missions().bonus_time.sign_hit_seconds == Catch::Approx(4.0));  // not given: the default
+    CHECK_FALSE(withSign("sign_fight_meters", -1.0).ok());
+    CHECK_FALSE(withSign("sign_hit_seconds", 61.0).ok());
+    CHECK_FALSE(withSign("sign_near_seconds", -0.5).ok());
+    CHECK_FALSE(withSign("sign_seen_seconds", 11.0).ok());
+    CHECK_FALSE(withSign("sign_fade_in", 6.0).ok());
+    CHECK_FALSE(withSign("sign_fade_out", -0.1).ok());
 }

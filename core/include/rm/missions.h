@@ -107,6 +107,15 @@ struct BonusTimeConfig {
     int online_per_arena = 3;  // campaign_per_arena's online ("three online, two solo")
     int boss_per_arena = 1;
     double sign_meters = 15.0;         // within this many metres a hourglass shows its sign (0: no signs)
+    // The sign hides while you fight (the user's Hourglass pointer answers, 2026-12-18; the adapter's hourglass_signs.h): an
+    // enemy within sign_fight_meters (and sign_near_seconds after it left), or a hit either way in the last sign_hit_seconds.
+    // Its arrow, while it is behind you, stops once it stood on your screen with its mark for sign_seen_seconds.
+    double sign_fight_meters = 8.0;
+    double sign_hit_seconds = 4.0;
+    double sign_near_seconds = 1.0;
+    double sign_seen_seconds = 0.5;
+    double sign_fade_in = 0.5;    // AFTER FIGHTS's fade in and out (ALWAYS cuts, as the sign always did)
+    double sign_fade_out = 0.25;
     double boss_taunt_meters = 10.0;   // Show Off: how near the boss the taunt counts
     double pair_share = 0.34;          // two players: how often a card is one of those for two
     double step_seconds = 3.0;         // In Step: the two kills at most this far apart
