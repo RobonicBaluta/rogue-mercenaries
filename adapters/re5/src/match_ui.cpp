@@ -654,11 +654,9 @@ bool FrameHost(std::uintptr_t self, int h, int mouseSeat, bool overlayReady) {
     // The other player can take this storage entry in the same frame. Display the replacement
     // before accepting a new controller press. A click already matched its visible row identity.
     if (host.focusReplaced && keyDecide && !click) host.latch = true;
-    // The stage's end or a box reel still playing (2026-12-01): a press ends it; the next one goes on.
-    const std::uint32_t playing = host.screen.stageClear.id != 0   ? host.screen.stageClear.id
-                                  : host.screen.roulette.id != 0     ? host.screen.roulette.id
-                                  : host.screen.refineReveal.id != 0 ? host.screen.refineReveal.id  // a refine's card: A or B
-                                                                     : host.screen.stopReveal.id;  // a stop's reveal
+    // The stage's end, a box reel, a refine's card (A or B) or a stop's reveal still playing (2026-12-01): a press ends it; the
+    // next one goes on. The one the panel draws now (a closed refine's card no longer stands for a stop's reveal under it).
+    const std::uint32_t playing = intermissionnav::PressTarget(host.screen, PlayingNow(h));
     const bool cardBack = cancel && playing != 0 && playing == host.screen.refineReveal.id;
     // A row chosen by holding A (SELL, hold_press.h): while A stays down its bar fills; full, the row is chosen; let go
     // early (a tap) or moved off, nothing happens.
@@ -690,6 +688,7 @@ bool FrameHost(std::uintptr_t self, int h, int mouseSeat, bool overlayReady) {
         host.latch = true;
         EndAnimation(h, playing);
         nativemenu::Sound(nativemenu::SoundKind::Move, self);
+        if (playing == host.screen.stopReveal.id) RM_LOGI("match ui: a press ended the stop's result on screen %d (nothing chosen)", static_cast<int>(id));
     } else if (decide && !host.latch && level->cursor >= 0 && level->cursor < n &&
                host.screen.items[static_cast<std::size_t>(level->cursor)].hold > 0.0f) {
         // A hold row: the press starts its bar; it is chosen once full.

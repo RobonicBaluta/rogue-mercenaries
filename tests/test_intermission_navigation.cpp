@@ -269,3 +269,24 @@ TEST_CASE("A skin picked closes SKINS and CHARACTERS; from PERKS just SKINS; a n
     screen.focus = "jill_bsaa";
     CHECK(intermissionnav::FocusIndex(screen) == -1);
 }
+
+TEST_CASE("A press after a stop ends its reveal over the route's map, not a closed refine card's turn", "[menu][stops]") {
+    // The user, 2026-12-18: "if there's a "?" that doesn't get you to any location you don't get to choose in the map and you
+    // get the first option, specially bad when you have to choose boss". A refine taken earlier in the run left its card
+    // (closed) on the screens between arenas; the press that ended the stop's result chose the first road under it.
+    using intermissionnav::PressTarget;
+    nativemenu::Screen route;
+    route.refineReveal.id = 0x11;  // the refine's card: closed, the panel no longer draws it
+    route.stopReveal.id = 0x23;    // the stop's result over the map
+    CHECK(PressTarget(route, 0x23) == 0x23u);  // the panel draws the reveal: the press ends it
+    CHECK(PressTarget(route, 0x11) == 0x11u);  // the card still open, drawn over the reveal: it takes the press first
+    CHECK(PressTarget(route, 0) == 0u);        // nothing playing: the press chooses a road
+    CHECK(PressTarget(route, 0x99) == 0u);     // the screen before's animation, marked a moment ago: not this screen's
+    // Each animation a screen can carry.
+    nativemenu::Screen other;
+    other.runEnd.id = 1;
+    other.stageClear.id = 2;
+    other.roulette.id = 3;
+    for (const std::uint32_t id : {1u, 2u, 3u}) CHECK(PressTarget(other, id) == id);
+    CHECK(PressTarget(nativemenu::Screen{}, 0x23) == 0u);  // a screen with none: a stale mark ends nothing
+}

@@ -47,6 +47,8 @@ void DrawIntermissionPanel(const View& view, int seat);
 /// The stage's end or a box reel (2026-12-01) is playing on `seat`'s screen now (`id`: nativemenu::StageClear's or
 /// Roulette's). A press then ends it (EndAnimation) rather than going on; the next press goes on.
 bool AnimationPlaying(int seat, std::uint32_t id);
+/// The animation playing on `seat`'s screen now (the last the panel drew), else 0: intermissionnav::PressTarget's `drawn`.
+std::uint32_t PlayingNow(int seat);
 void EndAnimation(int seat, std::uint32_t id);
 
 }  // namespace rmre5::matchui

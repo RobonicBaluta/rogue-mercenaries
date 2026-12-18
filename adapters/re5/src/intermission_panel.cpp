@@ -5266,6 +5266,12 @@ bool AnimationPlaying(int seat, std::uint32_t id) {
     return id != 0 && g_playing[s].load() == id && SteadyMs() - g_playingAt[s].load() < 300;
 }
 
+std::uint32_t PlayingNow(int seat) {
+    const int s = seat == 1 ? 1 : 0;
+    const std::uint32_t id = g_playing[s].load();
+    return AnimationPlaying(s, id) ? id : 0u;
+}
+
 void EndAnimation(int seat, std::uint32_t id) { g_endId[seat == 1 ? 1 : 0].store(id); }
 
 // When this seat's roulette started (a new id starts it again; a refresh of the screen does not).

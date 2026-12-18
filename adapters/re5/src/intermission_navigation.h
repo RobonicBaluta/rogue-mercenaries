@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <initializer_list>
 #include <string>
 #include <vector>
 
@@ -73,6 +75,21 @@ inline int CategoryJump(const nativemenu::Screen& screen, int cursor, bool forwa
         if (screen.items[static_cast<std::size_t>(i)].category == order[static_cast<std::size_t>(k)]) return i;
     }
     return -1;
+}
+
+// The animation over a screen that a press ends instead of going on (the next press goes on): the one of this screen's that
+// the panel draws now (`drawn`: matchui::PlayingNow, the last one it marked playing), else none (0). The panel draws a refine's
+// card over a stop's reveal, so an open card takes the press first. A card that has closed stays on the screens between
+// arenas, and a fixed order (the refine's card before the stop's reveal) asked whether the closed card played: the press meant
+// to end a stop's result picked the route's first road under it (the user, 2026-12-18: "if there's a "?" that doesn't get you
+// to any location you don't get to choose in the map and you get the first option, specially bad when you have to choose
+// boss").
+inline std::uint32_t PressTarget(const nativemenu::Screen& screen, std::uint32_t drawn) {
+    if (drawn == 0) return 0;
+    for (const std::uint32_t id : {screen.runEnd.id, screen.stageClear.id, screen.roulette.id, screen.refineReveal.id, screen.stopReveal.id}) {
+        if (id == drawn) return id;
+    }
+    return 0;
 }
 
 enum class Direction { Up, Down, Left, Right };

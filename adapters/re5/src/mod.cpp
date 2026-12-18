@@ -5391,6 +5391,7 @@ struct PendingRefineReveal {
     nativemenu::RefineReveal reveal;
     int seat = 0;
     std::string runId;
+    int generation = 0;  // the match it was taken in: the next arena's match drops it (no screen is built in a fight)
 };
 PendingRefineReveal g_refineReveal;
 
@@ -5400,6 +5401,7 @@ void QueueRefineReveal(const rm::RunController& run, const std::vector<rm::Offer
     PendingRefineReveal p;
     p.seat = run.ActiveSeat();
     p.runId = run.state().run_id;
+    p.generation = g->matchGeneration;
     p.reveal.id = static_cast<std::uint32_t>(rm::Fnv1a64(p.runId + "/refine/" + std::to_string(++serial)) | 1u);
     for (const rm::OfferView& o : refines) {
         p.reveal.cards.push_back(RefineCardOf(o));
@@ -8435,7 +8437,9 @@ private:
     void AttachRefineReveal(ScreenId id, nativemenu::Screen& screen) {
         const rm::RunController& run = *g->run;
         if (g_refineReveal.reveal.id == 0) return;
-        if (!run.HasActiveRun() || run.phase() == rm::Phase::ArenaActive || run.state().run_id != g_refineReveal.runId) {
+        // A card from an earlier intermission (its match over) goes too: it stayed on every screen between arenas after it.
+        if (!run.HasActiveRun() || run.phase() == rm::Phase::ArenaActive || run.state().run_id != g_refineReveal.runId ||
+            g->matchGeneration != g_refineReveal.generation) {
             g_refineReveal = {};
             return;
         }
