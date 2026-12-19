@@ -140,6 +140,10 @@ struct Settings {
     // host asks before their name is posted"): "ask" (not answered yet: the next public online play asks), "name", "anon" or
     // "off" (lobby_post.h Consent). Every build: a public lobby counts on ONLINE CO-OP whatever this says.
     std::string discordLobbies = "ask";
+    // MOD SETTINGS > ONLINE LOGS (the same workshop's P1 "ask", public builds): "ask" (a public build's first online try of the
+    // day asks HELP THE ONLINE WORK?), "always" (every online try's and session's logs go by themselves) or "off" (never
+    // asked again) (online_ask.h Consent). Test builds have SEND LOGS instead.
+    std::string onlineLogs = "ask";
     // M11b B6 (2026-11-30): elites and mini-bosses online, once the host's profile opens them (economy.json elites): on by
     // default; adapter.json "online_elites": false keeps them out of the host's online runs.
     bool onlineElites = true;

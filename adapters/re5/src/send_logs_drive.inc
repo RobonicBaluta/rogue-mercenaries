@@ -13,8 +13,28 @@
 // checks and their marks, test_checks.h. Here: the game thread's side, and the rows the Rogue menus show for it (Model's
 // Build, Decide and Press pass through TestBuildScreen, TestBuildDecide and TestBuildPress first).
 
+// An online try's or session's upload held until its card is answered (online_ask.h: I1's WHAT HAPPENED? in test builds,
+// P1's HELP THE ONLINE WORK? in public ones). The card opens above the Rogue menu by itself (nativemenu::OpenAbove); its
+// Build marks it shown, its Decide the answer; the game thread's tick settles it (DriveHeldUpload).
+struct HeldUpload {
+    enum class Card { None, What, Help };
+    Card card = Card::None;
+    std::optional<sendlogs::PackRequest> request;
+    onlinetry::Notes notes;  // a try's steps (WHAT HAPPENED?'s answer goes into its `ended`); empty: a session's upload
+    double since = 0.0;
+    double shownAt = -1.0;   // the tick that first saw it shown
+    bool seen = false;       // a tick saw it on screen
+    std::atomic<bool> shown{false};  // the card was built (the menu's thread)
+    std::atomic<int> answer{-3};     // its row once chosen (the menu's thread); -3 none yet
+    std::uint64_t shownTick = 0;     // GetTickCount64 when it was built: A is taken only kAnswerAfterMs later
+};
+inline constexpr std::uint64_t kAnswerAfterMs = 750;  // a card that opened by itself takes no A pressed for what was below it
+inline constexpr int kHeldNoAnswer = -3;
+inline constexpr int kHeldNotShown = -2;  // settled without the card: not asked
+inline constexpr int kHeldSkipped = -1;   // B, or the menu left with the card up
+
 struct SendLogsState {
-    bool started = false;     // the first tick of a test build ran (its files read, the start's check queued)
+    bool started = false;     // the first tick ran (its files read; a test build's start's check queued)
     bool noticeSeen = false;  // the first time's card was shown: nothing automatic goes before it
     std::string blockedDay;   // a 429's UTC day: nothing more goes that day
     std::string lastCode;     // the last upload's code (SEND LOGS NOW's detail)
@@ -32,6 +52,11 @@ struct SendLogsState {
     onlinetry::Gate tryGate;      // which tries go, this start's (onlinetry::kMaxPerStart at most, no repeats)
     int triesSeen = 0;            // this start's
     std::uint32_t tryWritten = 0;  // the notes' revision last kept in the session file
+    std::string whatDay;   // the UTC day WHAT HAPPENED? last showed (I1: at most once a day)
+    std::string helpDay;   // the UTC day HELP THE ONLINE WORK? last showed (P1: a day's first online try)
+    HeldUpload held;
+    std::string tryFrom;      // the log's local time when this try started (a public build's upload: its lines from here)
+    std::string sessionFrom;  // the same for the session
 };
 SendLogsState g_sendLogs;
 
@@ -41,10 +66,16 @@ constexpr char kTestRowTests[] = "testbuild:tests";       // ONLINE CO-OP: TESTS
 constexpr char kTestRowSendLogs[] = "testbuild:sendlogs"; // MOD SETTINGS: SEND LOGS < AUTO / OFF >
 constexpr char kTestRowSendNow[] = "testbuild:sendnow";   // MOD SETTINGS and the RUN card: SEND LOGS NOW
 constexpr char kTestRowGuide[] = "testbuild:guide";       // MOD SETTINGS: TEST GUIDE < ON / OFF > (T5 "ingame", test_guide.inc)
+constexpr char kTestRowOnlineLogs[] = "testbuild:onlinelogs";  // MOD SETTINGS: ONLINE LOGS < ASK / ALWAYS / OFF > (P1, public builds)
 constexpr char kTestsCheckKey[] = "tests/";               // TESTS: a check's row ("tests/<id>")
 constexpr char kTestsBackKey[] = "tests:back";
 
 bool TestBuild() { return g->settings.TestBuild(); }
+// P1 "ask" (online_ask.h): a public build's MOD SETTINGS > ONLINE LOGS.
+onlineask::Consent OnlineLogsConsent() { return onlineask::ConsentOf(g->settings.onlineLogs); }
+// The online session's or try's file, kept while it runs so a game closed on it sends it at the next start: test builds on
+// SEND LOGS AUTO (a public build sends nothing it wasn't asked for, never at a start).
+bool KeepSessionFile() { return TestBuild() && g->settings.sendLogsAuto; }
 bool TestBuildRow(const nativemenu::Item& item) { return item.key.rfind(kTestRowPrefix, 0) == 0; }
 
 std::filesystem::path SendLogsFile(const wchar_t* name) { return g->paths.dataDir / name; }
@@ -75,13 +106,23 @@ bool WriteSmallFile(const std::filesystem::path& p, const std::string& text) {
 }
 
 void SaveSendLogsState() {
-    const nlohmann::json json = {{"notice_seen", g_sendLogs.noticeSeen}, {"blocked_day", g_sendLogs.blockedDay}, {"last_code", g_sendLogs.lastCode}};
+    const nlohmann::json json = {{"notice_seen", g_sendLogs.noticeSeen}, {"blocked_day", g_sendLogs.blockedDay}, {"last_code", g_sendLogs.lastCode},
+                                 {"what_day", g_sendLogs.whatDay}, {"help_day", g_sendLogs.helpDay}};
     WriteSmallFile(SendLogsFile(L"send_logs.json"), json.dump(2) + "\n");
 }
 
 void SaveTestMarks() { WriteSmallFile(SendLogsFile(L"test_marks.json"), testchecks::MarksJson(g_sendLogs.marks).dump(2) + "\n"); }
 
 std::string UtcDay() { return sendlogs::IsoTime(static_cast<std::int64_t>(std::time(nullptr)), true); }
+
+// The log's own clock (log.cpp: the local time), as its lines start: "YYYY-MM-DD HH:MM:SS".
+std::string LogTimeNow() {
+    SYSTEMTIME t{};
+    GetLocalTime(&t);
+    char text[32];
+    std::snprintf(text, sizeof(text), "%04u-%02u-%02u %02u:%02u:%02u", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
+    return text;
+}
 
 // The Windows user names to take out of the paths (the user's decision: "the Windows user name in paths becomes USER"): the
 // profile folder's own, and the account's when it differs.
@@ -140,13 +181,17 @@ sendlogs::PackRequest PackRequestFor(const char* kind) {
     sendlogs::PackRequest r;
     r.meta.install = g_sendLogs.install;
     r.meta.steam = SteamName();
-    r.meta.version = kModVersion;
+    r.meta.version = TestBuild() ? std::string(kModVersion) : onlineask::PublicVersion(kModVersion);
     r.meta.kind = kind;
     r.logDir = g->paths.logDir;
     r.configDir = g->paths.configDir;
     // As MAKE A BUG REPORT packs them: the run's save and the menu settings (never leaderboard.json: send_logs.h Forbidden).
-    r.extra = {g->paths.dataDir / std::string(rm::ProfileFileName(g->settings.everythingUnlocked)), g->paths.dataDir / L"menu_settings.json",
-               SendLogsFile(L"test_marks.json")};
+    // A public build's (P1): what its card says, the logs, the settings and the Steam name; no save.
+    if (TestBuild())
+        r.extra = {g->paths.dataDir / std::string(rm::ProfileFileName(g->settings.everythingUnlocked)), g->paths.dataDir / L"menu_settings.json",
+                   SendLogsFile(L"test_marks.json")};
+    else
+        r.extra = {g->paths.dataDir / L"menu_settings.json"};
     r.users = WindowsUserNames();
     if (!g_boards.who.secret.empty()) r.secrets.push_back(g_boards.who.secret);  // overwritten in a crash dump, never sent
     r.summary = std::string("mod ") + kModVersion + " adapter " + kAdapterVersion + "\ncapabilities " + g->run->capabilities().ToString() +
@@ -155,6 +200,7 @@ sendlogs::PackRequest PackRequestFor(const char* kind) {
                 "online tries this start: " + std::to_string(g_sendLogs.triesSeen) + " (" + std::to_string(g_sendLogs.tryGate.sent()) +
                 " sent by themselves)\n";
     if (g->onlineIdentity.valid()) r.summary += "online identity config_sha256=" + g->onlineIdentity.configSha256 + "\n";
+    if (!TestBuild()) r.summary += std::string("a public build (MOD SETTINGS > ONLINE LOGS ") + onlineask::Label(OnlineLogsConsent()) + ")\n";
     return r;
 }
 
@@ -179,9 +225,23 @@ void StartSendLogs() {
             s.noticeSeen = state.value("notice_seen", false);
             s.blockedDay = state.value("blocked_day", std::string());
             s.lastCode = state.value("last_code", std::string());
+            s.whatDay = state.value("what_day", std::string());
+            s.helpDay = state.value("help_day", std::string());
         }
     }
     s.install = LoadInstallId();
+    if (!TestBuild()) {
+        // P1: a public build sends only online tries and sessions, each with a yes; nothing at a start (no crash's logs, no
+        // session the game closed on: its file, from a test build before, goes unsent).
+        // Its own outbox: what a test build left in send_logs_outbox (a crash, SEND LOGS NOW) never goes from a public build.
+        sendlogs::Configure(SendLogsFile(L"send_logs_outbox_public"), ThisDllPath());
+        std::error_code ec;
+        std::filesystem::remove(SendLogsFile(L"send_logs_session.json"), ec);
+        RM_LOGI("online logs: a public build: its online tries and sessions watched (MOD SETTINGS > ONLINE LOGS %s)",
+                onlineask::Label(OnlineLogsConsent()));
+        s.wantFlush = true;  // what a yes packed before goes at the first quiet moment in the menus
+        return;
+    }
     {
         const auto file = g->paths.configDir / L"tests.json";
         const std::string text = ReadSmallFile(file);
@@ -280,6 +340,140 @@ void TakeSendLogsEvents() {
     }
 }
 
+// ---- the question after an online try (online_ask.h, I1 and P1) ----------------------------------------------------------
+nativemenu::ScreenId HeldCardScreen(HeldUpload::Card c) {
+    return c == HeldUpload::Card::What ? nativemenu::ScreenId::OnlineTryAsk : nativemenu::ScreenId::OnlineLogsAsk;
+}
+const char* HeldCardName(HeldUpload::Card c) { return c == HeldUpload::Card::What ? "WHAT HAPPENED?" : "HELP THE ONLINE WORK?"; }
+
+// The held upload settled: `answer` the card's row, kHeldSkipped (B), kHeldNotShown (never on screen). WHAT HAPPENED?'s
+// always goes (its answer in `ended`, or none); HELP THE ONLINE WORK?'s only with a yes, and its answer is kept.
+void SettleHeldUpload(int answer, const char* by = nullptr) {
+    auto& s = g_sendLogs;
+    auto& h = s.held;
+    const HeldUpload::Card card = h.card;
+    if (card == HeldUpload::Card::None) return;
+    nativemenu::CancelOpenAbove(HeldCardScreen(card));
+    std::optional<sendlogs::PackRequest> request = std::move(h.request);
+    const onlinetry::Notes notes = std::move(h.notes);
+    h.card = HeldUpload::Card::None;
+    h.request.reset();
+    h.notes = {};
+    h.shown = false;
+    h.answer = kHeldNoAnswer;
+    // A test build's held try kept its session file (a game closed on it sends it at the next start): gone now it is packed,
+    // unless a newer try or session has written its own there.
+    if (card == HeldUpload::Card::What && !s.watch.active() && !s.tries.active()) {
+        std::error_code ec;
+        std::filesystem::remove(SendLogsFile(L"send_logs_session.json"), ec);
+    }
+    if (!request) return;
+    sendlogs::PackRequest r = std::move(*request);
+    const std::string how = by != nullptr ? std::string(by) : answer >= 0 ? "answered" : answer == kHeldSkipped ? "skipped (B)" : "not shown: the Rogue menu didn't open";
+    if (card == HeldUpload::Card::What) {
+        if (TestBuild() && !g->settings.sendLogsAuto) {
+            RM_LOGI("send logs: WHAT HAPPENED? %s; SEND LOGS is OFF now, nothing sent", how.c_str());
+            return;
+        }
+        const bool known = answer >= 0 && answer < static_cast<int>(onlineask::kWhat.size());
+        if (!notes.empty()) r.meta.ended = onlineask::EndedSaid(known ? answer : answer == kHeldSkipped ? kHeldSkipped : kHeldNotShown, notes);
+        r.summary += std::string("WHAT HAPPENED? ") + (known ? onlineask::kWhat[static_cast<std::size_t>(answer)].said : how.c_str()) + "\n";
+        RM_LOGI("send logs: WHAT HAPPENED? %s%s%s: packing the try's logs (%s)", how.c_str(), known ? ": " : "",
+                known ? onlineask::kWhat[static_cast<std::size_t>(answer)].said : "", r.meta.ended.c_str());
+        sendlogs::Pack(std::move(r));
+        return;
+    }
+    const onlineask::HelpAnswer a = onlineask::AnswerHelp(answer);
+    if (answer == 1 || answer == 3) {  // ALWAYS and NEVER are kept; SEND THIS ONE and NOT NOW leave ONLINE LOGS as it is
+        g->settings.onlineLogs = onlineask::Key(a.consent);
+        if (!SaveMenuSettings(g->paths, g->settings)) RM_LOGW("menu settings: could not save ONLINE LOGS");
+    }
+    RM_LOGI("online logs: HELP THE ONLINE WORK? %s%s%s; ONLINE LOGS %s; %s", how.c_str(), answer >= 0 ? ": " : "",
+            answer >= 0 && answer < static_cast<int>(onlineask::kHelp.size()) ? onlineask::kHelp[static_cast<std::size_t>(answer)].label : "",
+            onlineask::Label(onlineask::ConsentOf(g->settings.onlineLogs)), a.send ? "packing its logs" : "nothing sent");
+    if (!a.send) return;
+    r.summary += std::string("HELP THE ONLINE WORK? ") + onlineask::kHelp[static_cast<std::size_t>(answer)].label + "\n";
+    sendlogs::Pack(std::move(r));
+}
+
+// Held for its card: one at a time (one already held is settled as never shown). A test build's held try keeps its session
+// file meanwhile (`kept`), so a game closed before the card sends it at the next start, as before.
+void HoldUpload(double now, HeldUpload::Card card, sendlogs::PackRequest r, onlinetry::Notes notes,
+                const std::optional<sendlogs::Session>& kept = std::nullopt) {
+    auto& h = g_sendLogs.held;
+    if (h.card != HeldUpload::Card::None) SettleHeldUpload(kHeldNotShown);
+    if (kept && KeepSessionFile()) WriteSmallFile(SendLogsFile(L"send_logs_session.json"), sendlogs::SessionJson(*kept).dump() + "\n");
+    h.card = card;
+    h.request = std::move(r);
+    h.notes = std::move(notes);
+    h.since = now;
+    h.shownAt = -1.0;
+    h.seen = false;
+    h.shown = false;
+    h.answer = kHeldNoAnswer;
+    h.shownTick = 0;
+    nativemenu::OpenAbove(HeldCardScreen(card));
+    RM_LOGI("send logs: the upload held for %s (it opens above the Rogue menu's main screen or ONLINE CO-OP)", HeldCardName(card));
+}
+
+// Each tick: an answer settles it; the card left without one (B, the menu closed) is skipped; never shown in kHeldFor,
+// settled without it.
+void DriveHeldUpload(double now) {
+    auto& h = g_sendLogs.held;
+    if (h.card == HeldUpload::Card::None) return;
+    if (const int answer = h.answer.load(); answer != kHeldNoAnswer) {
+        SettleHeldUpload(answer);
+        return;
+    }
+    const bool showing = nativemenu::IsShowing(HeldCardScreen(h.card));
+    if (showing) h.seen = true;
+    if (h.shown && h.shownAt < 0.0) h.shownAt = now;
+    if (h.shown && !showing && (h.seen || now - h.shownAt > 3.0)) {
+        SettleHeldUpload(kHeldSkipped);
+        return;
+    }
+    if (onlineask::GiveUp(h.since, h.shown, now)) SettleHeldUpload(kHeldNotShown);
+}
+
+// What a public build does with an online try's or session's upload (P1): sent with ONLINE LOGS ALWAYS, held for the card
+// on the day's first with ASK, else nothing. `what` names it in the log.
+void PublicOnlineUpload(double now, sendlogs::PackRequest r, onlinetry::Notes notes, const char* what, const std::string& from) {
+    auto& s = g_sendLogs;
+    // This try's or session's own lines of the log, nothing else (online_ask.h: "Sends this try's logs").
+    r.onlineOnly = true;
+    r.logFrom = from;
+    r.logTo = LogTimeNow();
+    // A card already waits (a session's, then the steps after it as a try): this one goes with it, its lines and steps added.
+    if (auto& h = s.held; h.card == HeldUpload::Card::Help && !h.shown && h.request) {
+        sendlogs::PackRequest& held = *h.request;
+        const std::string earliest = held.logFrom.empty() || (!from.empty() && from < held.logFrom) ? from : held.logFrom;
+        if (r.meta.arenas > held.meta.arenas) {
+            // A session that played arenas: it becomes the upload; the one before it said in its summary.
+            r.summary += "before it: " + held.meta.ended + "\n";
+            r.logFrom = earliest;
+            held = std::move(r);
+        } else {
+            held.logTo = r.logTo;
+            held.logFrom = earliest;
+            held.summary += std::string("then ") + what + " (" + r.meta.ended + ")" + (notes.empty() ? "\n" : ":\n" + notes.List());
+        }
+        RM_LOGI("online logs: %s ended (%s); it goes with the upload HELP THE ONLINE WORK? waits for", what, h.request->meta.ended.c_str());
+        return;
+    }
+    const onlineask::Public p = onlineask::PublicEnd(OnlineLogsConsent(), s.helpDay == UtcDay());
+    if (p == onlineask::Public::Nothing) {
+        RM_LOGI("online logs: %s ended (%s); ONLINE LOGS %s%s, nothing sent", what, r.meta.ended.c_str(), onlineask::Label(OnlineLogsConsent()),
+                OnlineLogsConsent() == onlineask::Consent::Ask ? " (asked today already)" : "");
+        return;
+    }
+    if (p == onlineask::Public::Ask) {
+        HoldUpload(now, HeldUpload::Card::Help, std::move(r), std::move(notes));
+        return;
+    }
+    RM_LOGI("online logs: %s ended (%s); ONLINE LOGS ALWAYS: packing its logs", what, r.meta.ended.c_str());
+    sendlogs::Pack(std::move(r));
+}
+
 // An online try (online_try.h, the user's ask of 2026-12-19): from the online flow's start until it has been off 10 s. Its
 // steps go as an upload of their own ("session", 0 arenas, the steps in `ended` and summary.txt), unless a session in it sent
 // them already; kept in the session file while it runs, in case the game closes on it (sent at the next start as "previous").
@@ -300,11 +494,12 @@ void DriveOnlineTry(double now, const sendlogs::SessionTick& t, const std::files
     if (step == onlinetry::Watch::Step::Started) {
         ++s.triesSeen;
         s.tryWritten = 0;
+        s.tryFrom = LogTimeNow();
         RM_LOGI("send logs: an online try started (%s; try %d this start)", tr.role.empty() ? "role not known yet" : tr.role.c_str(), s.triesSeen);
     }
     if (step != onlinetry::Watch::Step::Ended) {
         // Kept while it runs and has steps (a session's own file stands while one is on).
-        if (s.tries.active() && !tt.session && g->settings.sendLogsAuto && tt.revision != 0 && tt.revision != s.tryWritten) {
+        if (s.tries.active() && !tt.session && KeepSessionFile() && tt.revision != 0 && tt.revision != s.tryWritten) {
             s.tryWritten = tt.revision;
             sendlogs::Session kept;
             kept.host = tr.role == "host";
@@ -327,8 +522,14 @@ void DriveOnlineTry(double now, const sendlogs::SessionTick& t, const std::files
         RM_LOGI("send logs: the online try ended with nothing noted%s; nothing sent", tr.afterSession ? " after the session that sent" : "");
         return;
     }
-    if (!g->settings.sendLogsAuto) {
+    if (TestBuild() && !g->settings.sendLogsAuto) {
         RM_LOGI("send logs: the online try ended (%s); SEND LOGS is OFF, nothing sent", ended.c_str());
+        return;
+    }
+    const bool helpWaits = s.held.card == HeldUpload::Card::Help && !s.held.shown;
+    if (!TestBuild() && !helpWaits && onlineask::PublicEnd(OnlineLogsConsent(), s.helpDay == UtcDay()) == onlineask::Public::Nothing) {
+        RM_LOGI("online logs: the online try ended (%s); ONLINE LOGS %s%s, nothing sent", ended.c_str(), onlineask::Label(OnlineLogsConsent()),
+                OnlineLogsConsent() == onlineask::Consent::Ask ? " (asked today already)" : "");
         return;
     }
     if (const std::string why = s.tryGate.Take(notes); !why.empty()) {
@@ -343,18 +544,35 @@ void DriveOnlineTry(double now, const sendlogs::SessionTick& t, const std::files
     r.meta.ended = ended;
     r.summary += "online try, no arena (" + (tr.role.empty() ? std::string("role not known") : tr.role) +
                  (tr.afterSession ? "; the steps after a session that sent its own" : "") + "):\n" + notes.List();
-    RM_LOGI("send logs: the online try ended (%s; %zu step(s), %s, partner %s, lobby %s): packing its logs (%d of %d this start)",
+    RM_LOGI("send logs: the online try ended (%s; %zu step(s), %s, partner %s, lobby %s): its logs %d of %d this start",
             ended.c_str(), notes.size(), tr.role.empty() ? "role not known" : tr.role.c_str(), tr.partner.empty() ? "not known" : "known",
             r.meta.lobby.empty() ? "not read" : r.meta.lobby.c_str(), s.tryGate.sent(), onlinetry::kMaxPerStart);
+    if (!TestBuild()) {
+        PublicOnlineUpload(now, std::move(r), notes, "the online try", s.tryFrom);
+        return;
+    }
+    // I1: back at the menus after a try that reached no arena (not the steps after a session that sent), once a day.
+    if (!tr.afterSession && onlineask::WhatDue(s.whatDay, UtcDay())) {
+        sendlogs::Session kept;
+        kept.host = tr.role == "host";
+        kept.role = tr.role.empty() ? "none" : tr.role;
+        kept.lobby = tr.lobby;
+        kept.epoch = tr.epoch;
+        kept.partner = tr.partner;
+        kept.ended = onlinetry::EndedKept(notes);
+        HoldUpload(now, HeldUpload::Card::What, std::move(r), notes, kept);
+        return;
+    }
     sendlogs::Pack(std::move(r));
 }
 
 // The game thread, each tick (after the leaderboards'): the session watched, the outbox sent from the menus.
 void DriveSendLogs(double now) {
-    if (!TestBuild()) return;
     auto& s = g_sendLogs;
+    // A public build (P1 "ask"): its online play watched unless ONLINE LOGS was OFF at the start; nothing else of this.
+    if (!TestBuild() && !s.started && OnlineLogsConsent() == onlineask::Consent::Off) return;
     if (!s.started) StartSendLogs();
-    online_sessions::SetHostTestBuild(g->settings.testBuildOnline);  // the hosted lobby says so (the guest's card)
+    if (TestBuild()) online_sessions::SetHostTestBuild(g->settings.testBuildOnline);  // the hosted lobby says so (the guest's card)
     const bool onlineMenus = g->onlineMenuMode >= 1 && g->onlineMenuMode <= 6;
     // Each player's Steam name in the lobby: DriveOnlineWear, every build (the lobby cards' titles, 2026-12-10).
     // The online session (T3: "every online session"): from its first match to the menus again.
@@ -378,12 +596,13 @@ void DriveSendLogs(double now) {
     const auto marker = SendLogsFile(L"send_logs_session.json");
     switch (s.watch.Observe(t)) {
         case sendlogs::SessionWatch::Step::Started:
+            s.sessionFrom = LogTimeNow();
             RM_LOGI("send logs: an online session started (%s, lobby %s)", s.watch.session().host ? "host" : "guest",
                     s.watch.session().lobby ? std::to_string(s.watch.session().lobby).c_str() : "not read yet");
             [[fallthrough]];
         case sendlogs::SessionWatch::Step::Changed:
             // Kept in case the game closes before the menus (T3: sent at the next start as "previous").
-            if (g->settings.sendLogsAuto) WriteSmallFile(marker, sendlogs::SessionJson(s.watch.session()).dump() + "\n");
+            if (KeepSessionFile()) WriteSmallFile(marker, sendlogs::SessionJson(s.watch.session()).dump() + "\n");
             break;
         case sendlogs::SessionWatch::Step::Ended: {
             const sendlogs::Session& session = s.watch.session();
@@ -394,8 +613,17 @@ void DriveSendLogs(double now) {
                 RM_LOGI("send logs: the online session ended (%s) with no arena played; the online try it was in sends", session.ended.c_str());
                 onlinetry::Note("a match loaded, " + session.ended);
                 s.tries.SessionUnsent(session.lobby, session.epoch);  // the two sides' tries paired as the session would be
-            } else if (!g->settings.sendLogsAuto) {
+            } else if (TestBuild() && !g->settings.sendLogsAuto) {
                 RM_LOGI("send logs: the online session ended (%s); SEND LOGS is OFF, nothing sent", session.ended.c_str());
+            } else if (!TestBuild()) {
+                // P1: as a try's, sent with a yes (the steps before it in its summary).
+                sendlogs::PackRequest r = PackRequestFor(sendlogs::kSession);
+                FillSessionMeta(r.meta, session);
+                if (const onlinetry::Notes steps = onlinetry::Take(); !steps.empty())
+                    r.summary += "online steps before and in it:\n" + steps.List();
+                s.tries.SessionSent();
+                s.tryWritten = 0;
+                PublicOnlineUpload(now, std::move(r), {}, "the online session", s.tryFrom.empty() ? s.sessionFrom : s.tryFrom);
             } else {
                 sendlogs::PackRequest r = PackRequestFor(sendlogs::kSession);
                 FillSessionMeta(r.meta, session);
@@ -412,6 +640,7 @@ void DriveSendLogs(double now) {
         case sendlogs::SessionWatch::Step::None: break;
     }
     DriveOnlineTry(now, t, marker);
+    DriveHeldUpload(now);
     // Never during a fight (the user's decision): uploads go from the menus only, and one under way stops if a fight starts.
     sendlogs::SetMayUpload(t.atMenus);
     if (t.atMenus && !s.menus) {
@@ -423,7 +652,8 @@ void DriveSendLogs(double now) {
     if (s.wantFlush && t.atMenus && now - s.menusSince >= 2.0 && sendlogs::Pending() == 0) {
         s.wantFlush = false;
         if (s.blockedDay == UtcDay()) return;  // a 429 today: tomorrow
-        sendlogs::Upload(g->settings.sendLogsAuto && s.noticeSeen, testchecks::UploadTests(s.sheet, s.marks));
+        // A public build's outbox holds only what a yes packed (P1).
+        sendlogs::Upload(TestBuild() ? g->settings.sendLogsAuto && s.noticeSeen : true, testchecks::UploadTests(s.sheet, s.marks));
     }
 }
 
@@ -525,6 +755,34 @@ nativemenu::Screen TestBuildNoticeScreen() {
     return screen;
 }
 
+// The question after an online try (online_ask.h): WHAT HAPPENED? (I1, test builds) or HELP THE ONLINE WORK? (P1, public
+// builds), a list as the DISCORD LOBBIES card is; A answers, B skips (DriveHeldUpload sees it gone). Built: it counts as asked
+// today.
+nativemenu::Screen OnlineAskScreen(bool what) {
+    auto& s = g_sendLogs;
+    nativemenu::Screen screen;
+    screen.motion = what ? "online try ask" : "online logs ask";
+    screen.header = what ? onlineask::kWhatHeader : onlineask::kHelpHeader;
+    const auto& choices = what ? onlineask::kWhat : onlineask::kHelp;
+    for (std::size_t i = 0; i < choices.size(); ++i) {
+        const onlineask::Choice& c = choices[i];
+        nativemenu::Item row{c.label, what ? std::string(c.help) + "\n" + onlineask::kWhatNote : std::string(onlineask::kHelpWhat) + "\n" + c.help,
+                             false, 0, ""};
+        row.key = std::string(what ? "onlineask:what/" : "onlineask:help/") + std::to_string(i);
+        screen.items.push_back(std::move(row));
+    }
+    auto& h = s.held;
+    const HeldUpload::Card card = what ? HeldUpload::Card::What : HeldUpload::Card::Help;
+    if (!what) screen.focus = "onlineask:help/2";  // NOT NOW under the cursor: a yes is never an A pressed by chance
+    if (h.card == card && !h.shown.exchange(true)) {
+        h.shownTick = GetTickCount64();
+        (what ? s.whatDay : s.helpDay) = UtcDay();
+        SaveSendLogsState();
+        RM_LOGI("%s: the card %s shown", what ? "send logs" : "online logs", HeldCardName(card));
+    }
+    return screen;
+}
+
 // Model::Build's: the test build's rows on ONLINE CO-OP, MOD SETTINGS and the RUN card, its own screens, Main's first time's
 // card and the lobby's chip.
 void TestBuildScreen(nativemenu::ScreenId id, nativemenu::Screen& screen) {
@@ -547,9 +805,23 @@ void TestBuildScreen(nativemenu::ScreenId id, nativemenu::Screen& screen) {
         }
         case ScreenId::TestBuildNotice: screen = TestBuildNoticeScreen(); return;
         case ScreenId::OnlineTests: screen = TestsScreen(); return;
+        case ScreenId::OnlineTryAsk: screen = OnlineAskScreen(true); return;
+        case ScreenId::OnlineLogsAsk: screen = OnlineAskScreen(false); return;
         default: break;
     }
-    if (!TestBuild()) return;
+    if (!TestBuild()) {
+        // P1 "ask": a public build's switch, after MAKE A BUG REPORT.
+        if (id != ScreenId::ModSettings) return;
+        const onlineask::Consent c = OnlineLogsConsent();
+        const int now = c == onlineask::Consent::Always ? 1 : c == onlineask::Consent::Off ? 2 : 0;
+        screen.items.insert(screen.items.begin() + static_cast<std::ptrdiff_t>(TestRowsAt(screen, "MAKE A BUG REPORT")),
+                            TestValueRow("ONLINE LOGS",
+                                         c == onlineask::Consent::Always ? "Your online tries' and sessions' logs go to the mod's developer\nby themselves, to fix online play. Never solo play's."
+                                         : c == onlineask::Consent::Off ? "Your logs never go anywhere by themselves.\nMAKE A BUG REPORT still packs them for Discord."
+                                                                        : "After the day's first online try, a card asks whether its\nlogs may go to the mod's developer, to fix online play.",
+                                         {"ASK", "ALWAYS", "OFF"}, now, "radio", kTestRowOnlineLogs));
+        return;
+    }
     if (id == ScreenId::ModSettings) {
         // After MAKE A BUG REPORT: the switch (T3) and the press (T2).
         const auto at = static_cast<std::ptrdiff_t>(TestRowsAt(screen, "MAKE A BUG REPORT"));
@@ -594,7 +866,22 @@ bool TestBuildMenu(nativemenu::ScreenId id) {
 // A row of the test build's, chosen (A, `step` 1) or stepped (left -1, right +1).
 nativemenu::Decision TestRowDecide(nativemenu::ScreenId id, const std::string& key, int step) {
     nativemenu::Decision d;
-    if (key == kTestRowSendLogs) {
+    if (key == kTestRowOnlineLogs) {
+        constexpr onlineask::Consent kOrder[] = {onlineask::Consent::Ask, onlineask::Consent::Always, onlineask::Consent::Off};
+        const onlineask::Consent c = OnlineLogsConsent();
+        const int now = c == onlineask::Consent::Always ? 1 : c == onlineask::Consent::Off ? 2 : 0;
+        const onlineask::Consent next = kOrder[valuerows::Step(now, step, 3)];
+        g->settings.onlineLogs = onlineask::Key(next);
+        if (!SaveMenuSettings(g->paths, g->settings)) RM_LOGW("menu settings: could not save the ONLINE LOGS switch");
+        RM_LOGI("online logs: ONLINE LOGS %s (MOD SETTINGS)", onlineask::Label(next));
+        if (next == onlineask::Consent::Off && g_sendLogs.started) sendlogs::DropAutomatic();  // what a yes packed and waits is deleted
+        if (next == onlineask::Consent::Always) g_sendLogs.wantFlush = true;
+        // A card waiting to ask: the switch answers it (OFF: nothing goes; ALWAYS: it goes), ASK leaves it to ask.
+        if (g_sendLogs.held.card == HeldUpload::Card::Help && next != onlineask::Consent::Ask)
+            SettleHeldUpload(next == onlineask::Consent::Off ? 3 : 1, "settled by MOD SETTINGS > ONLINE LOGS");
+        d.outcome = nativemenu::Outcome::Refresh;
+        d.focus = key;
+    } else if (key == kTestRowSendLogs) {
         g->settings.sendLogsAuto = !g->settings.sendLogsAuto;  // two values: either way flips it
         if (!SaveMenuSettings(g->paths, g->settings)) RM_LOGW("menu settings: could not save the SEND LOGS switch");
         RM_LOGI("send logs: SEND LOGS %s (MOD SETTINGS)", g->settings.sendLogsAuto ? "AUTO" : "OFF");
@@ -668,7 +955,20 @@ bool TestBuildDecide(nativemenu::ScreenId id, int& index, nativemenu::Decision& 
         d = TestsMark(index, "A");
         return true;
     }
-    if (!TestBuild() || !TestBuildMenu(id)) return false;
+    if (id == nativemenu::ScreenId::OnlineTryAsk || id == nativemenu::ScreenId::OnlineLogsAsk) {
+        // The answer: the game thread's tick settles the held upload with it (DriveHeldUpload).
+        auto& h = g_sendLogs.held;
+        const HeldUpload::Card card = id == nativemenu::ScreenId::OnlineTryAsk ? HeldUpload::Card::What : HeldUpload::Card::Help;
+        if (h.card == card && h.shownTick != 0 && GetTickCount64() - h.shownTick < kAnswerAfterMs) {
+            d.outcome = nativemenu::Outcome::Stay;  // the card just opened by itself: that A was meant for the screen below
+            return true;
+        }
+        if (h.card == card && index >= 0 && index < 4) h.answer = index;
+        else RM_LOGI("send logs: %s answered (row %d) with nothing held", HeldCardName(card), index);
+        d.outcome = nativemenu::Outcome::Back;
+        return true;
+    }
+    if (!TestBuildMenu(id) || (!TestBuild() && id != nativemenu::ScreenId::ModSettings)) return false;
     const std::unique_ptr<nativemenu::Screen> built(new nativemenu::Screen(build()));
     TestBuildScreen(id, *built);
     if (index < 0 || index >= static_cast<int>(built->items.size())) return false;
@@ -685,12 +985,15 @@ bool TestBuildDecide(nativemenu::ScreenId id, int& index, nativemenu::Decision& 
 bool TestBuildPress(nativemenu::ScreenId id, const std::string& button, int& index, nativemenu::Decision& d,
                     const std::function<nativemenu::Screen()>& build) {
     if (id == nativemenu::ScreenId::TestBuildNotice) return button != "VIEW";
+    if (id == nativemenu::ScreenId::OnlineTryAsk || id == nativemenu::ScreenId::OnlineLogsAsk) return true;  // View too: MUSIC over it would skip it
     if (id == nativemenu::ScreenId::OnlineTests) {
         if (button != "X" && button != "Y") return button != "VIEW";
         d = TestsMark(index, button);
         return true;
     }
-    if (!TestBuild() || !TestBuildMenu(id) || (button != "LEFT" && button != "RIGHT" && button != "X" && button != "Y")) return false;
+    if (!TestBuildMenu(id) || (!TestBuild() && id != nativemenu::ScreenId::ModSettings) ||
+        (button != "LEFT" && button != "RIGHT" && button != "X" && button != "Y"))
+        return false;
     const std::unique_ptr<nativemenu::Screen> built(new nativemenu::Screen(build()));
     TestBuildScreen(id, *built);
     if (index < 0 || index >= static_cast<int>(built->items.size())) return false;

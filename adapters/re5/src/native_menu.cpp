@@ -105,6 +105,7 @@ std::atomic<bool> g_modMenu{false};      // the mod's screens are showing
 std::atomic<int> g_visibleScreen{static_cast<int>(ScreenId::Main)};
 std::atomic<bool> g_resetRequested{false};
 std::atomic<int> g_openOnMenu{-1};       // screen to open by itself at the next Play menu (-1 = none)
+std::atomic<int> g_openAbove{-1};        // a card to open above Main or ONLINE CO-OP by itself (OpenAbove; -1 = none)
 std::atomic<bool> g_devDecideMercenaries{false};  // DecideMercenariesOnPlayMenu
 // Play menu inside its draw on this thread. The engine runs menu move() on
 // job threads, and the label/help helpers are shared by every menu.
@@ -945,6 +946,21 @@ bool ModMenuFrame(std::uintptr_t self, bool readInput) {
         return true;
     }
     if (g_refreshRequested.exchange(false) && !g_stack.empty()) Rebuild();
+    // A card asked for by itself (OpenAbove): over Main or ONLINE CO-OP only, never over a screen in the middle of something.
+    if (int card = g_openAbove.load(); card >= 0 && !g_stack.empty() &&
+                                       (g_stack.back().id == ScreenId::Main || g_stack.back().id == ScreenId::OnlineCoop) &&
+                                       g_openAbove.compare_exchange_strong(card, -1)) {
+        const ScreenId below = g_stack.back().id;
+        g_stack.push_back(Level{static_cast<ScreenId>(card)});
+        Rebuild();
+        if (const int at = intermissionnav::FocusIndex(g_screen); at >= 0) {  // the card's own starting row (HELP: NOT NOW)
+            g_stack.back().cursor = at;
+            g_stack.back().selectedKey = g_screen.focus;
+        }
+        SetBallIndex(self, std::min(g_stack.back().cursor, kMaxRows - 1));
+        g_buttonLatch = true;  // a button still held acts only once released
+        RM_LOGI("native menu: screen %d opened above screen %d by itself", card, static_cast<int>(below));
+    }
     Level* level = &g_stack.back();
     const int n = static_cast<int>(g_screen.items.size());
     const bool showPanel = g_model.load() && overlay::MenuRendererReady();
@@ -1924,6 +1940,11 @@ void RequestRefresh() { g_refreshRequested.store(true); }
 void RequestStartNativeMercenaries() { g_startNativeRequested.store(true); }
 void OpenOnPlayMenu(ScreenId screen) { g_openOnMenu = static_cast<int>(screen); }
 void CancelOpenOnPlayMenu() { g_openOnMenu = -1; }
+void OpenAbove(ScreenId card) { g_openAbove = static_cast<int>(card); }
+void CancelOpenAbove(ScreenId card) {
+    int was = static_cast<int>(card);
+    g_openAbove.compare_exchange_strong(was, -1);
+}
 void DecideMercenariesOnPlayMenu() { g_devDecideMercenaries = true; }
 bool TakeChosen() { return g_chosen.exchange(false); }
 bool Chosen() { return g_chosen.load(); }

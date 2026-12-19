@@ -775,4 +775,29 @@ private:
     Session s_;
 };
 
+/// A public build's online upload (the Online: The Next Things workshop's P1: "this try's logs"): only the lines of the log
+/// whose time ("YYYY-MM-DD HH:MM:SS", the logger's local time at each line's start) falls in [from, to]; a line with no time
+/// of its own (a wrapped one) goes with the line before it. Empty `from` or `to`: that side is open.
+inline std::string CutLogWindow(std::string_view log, std::string_view from, std::string_view to) {
+    const auto stamp = [](std::string_view line) -> std::string_view {
+        if (line.size() < 19 || line[4] != '-' || line[7] != '-' || line[10] != ' ' || line[13] != ':' || line[16] != ':') return {};
+        for (const std::size_t i : {0u, 1u, 2u, 3u, 5u, 6u, 8u, 9u, 11u, 12u, 14u, 15u, 17u, 18u}) {
+            if (line[i] < '0' || line[i] > '9') return {};
+        }
+        return line.substr(0, 19);
+    };
+    std::string out;
+    bool keep = false;
+    std::size_t at = 0;
+    while (at < log.size()) {
+        const std::size_t end = log.find('\n', at);
+        const std::size_t next = end == std::string_view::npos ? log.size() : end + 1;
+        const std::string_view line = log.substr(at, next - at);
+        if (const std::string_view t = stamp(line); !t.empty()) keep = (from.empty() || t >= from) && (to.empty() || t <= to);
+        if (keep) out.append(line);
+        at = next;
+    }
+    return out;
+}
+
 }  // namespace rmre5::sendlogs

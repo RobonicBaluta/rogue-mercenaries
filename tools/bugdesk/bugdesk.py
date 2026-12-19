@@ -2142,6 +2142,19 @@ def local_day(iso: str) -> str:
         return dt.date.today().isoformat()
 
 
+# An online try's answer to WHAT HAPPENED? (test builds, online_ask.h, the Online: The Next Things workshop's I1): its
+# `ended` reads "no arena (said: Couldn't join): <steps>" or "no arena (skipped the question): <steps>".
+TRY_SAID = re.compile(r"^no arena \(([^)]*)\):")
+
+
+def try_said(ended: str) -> str:
+    """What the player said after an online try ("Couldn't join", "skipped the question"), else ""."""
+    m = TRY_SAID.match(ended or "")
+    if not m:
+        return ""
+    return m.group(1)[len("said: "):] if m.group(1).startswith("said: ") else m.group(1)
+
+
 def tester_session(key: str, ups: list[dict]) -> dict:
     """One row of the Tester logs view (and of `testers`): who, when, version, how it ended, arenas, the marks summed."""
     first, last = ups[0], ups[-1]
@@ -2155,7 +2168,12 @@ def tester_session(key: str, ups: list[dict]) -> dict:
     host, guest = name("host", "guest"), name("guest", "host")
     online = bool(lobby) or (first["kind"] == "session" and bool(first["role"]))
     # An online try that reached no arena (online_try.h, 2026-12-19): a "session" upload with 0 arenas, "no arena: ..." its end.
-    tried = all(u["kind"] == "session" and not u["arenas"] and u["ended"].startswith("no arena:") for u in ups)
+    tried = all(u["kind"] == "session" and not u["arenas"] and (u["ended"].startswith("no arena:") or TRY_SAID.match(u["ended"]))
+                for u in ups)
+    said: list[str] = []  # "Fay: Nobody to play with", each side's answer once
+    for u in ups:
+        if (x := try_said(u["ended"])) and (item := f"{u['steam'] or u['role'] or '?'}: {x}") not in said:
+            said.append(item)
     if online:
         title = f"{'Online try' if tried else 'Online'} · {host or '?'} hosts, {guest or '?'} joins"
     else:
@@ -2182,7 +2200,7 @@ def tester_session(key: str, ups: list[dict]) -> dict:
         taken.add(stem)
         files.append(stem)
     return {"key": key, "title": title, "online": online, "lobby": lobby, "at": last["created_at"], "first": first["created_at"],
-            "versions": versions, "arenas": arenas, "ended": ended_text, "line": line,
+            "versions": versions, "arenas": arenas, "ended": ended_text, "line": line, "said": said,
             "marks": {k: marks.get(k, 0) for k in MARKS}, "host": host, "guest": guest,
             "sides": [{"role": r, "name": host if r == "host" else guest, "sent": bool(side[r])} for r in ("host", "guest")] if online else [],
             "kinds": sorted({u["kind"] for u in ups}), "codes": [u["code"] for u in ups if u["code"]],

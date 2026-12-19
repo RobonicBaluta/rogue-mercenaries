@@ -85,7 +85,11 @@ enum class ScreenId {
     Achievements,
     // "A new version is out" (the user's answer on the "A mod launcher" workshop, 2026-12-17): a card above the Rogue menu,
     // once per version (update_notice.inc). Screen::confirm.
-    UpdateNotice
+    UpdateNotice,
+    // One question after an online try (the Online: The Next Things workshop, 2026-12-19, online_ask.h; opened by OpenAbove):
+    // WHAT HAPPENED? in test builds after a try with no arena (I1), HELP THE ONLINE WORK? in public builds (P1).
+    OnlineTryAsk,
+    OnlineLogsAsk
 };
 
 // A style stage's boxes (rm/style.h; the user, 2026-12-01: "the better the rank less worst boxes are in the roulette and on
@@ -962,6 +966,11 @@ std::string GameItemName(std::uint32_t item);
 /// The next time the Play menu waits for input, the mod menu opens by itself on `screen`
 /// (above its main screen), as if ROGUE MERCENARIES had been chosen: a finished run's results.
 void OpenOnPlayMenu(ScreenId screen);
+/// A card opened above the Rogue menu by itself (online_ask.h's questions after an online try): at the next menu frame where
+/// the top screen is Main or ONLINE CO-OP, whenever that is (the menu open now, or the next time it opens). One at a time;
+/// CancelOpenAbove takes it back if it has not opened yet.
+void OpenAbove(ScreenId card);
+void CancelOpenAbove(ScreenId card);
 /// Developer mode (M10 F0): at the next Play menu waiting for input, the game's own decide on its
 /// Mercenaries row, with no run (the game's Mercenaries menu, played as the game plays it).
 void DecideMercenariesOnPlayMenu();

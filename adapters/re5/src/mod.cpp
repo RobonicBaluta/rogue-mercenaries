@@ -221,6 +221,7 @@
 #include "online_try.h"
 #include "lobby_post.h"
 #include "online_join_reason.h"
+#include "online_ask.h"
 #include "test_guide.h"
 #include "test_proof.h"
 

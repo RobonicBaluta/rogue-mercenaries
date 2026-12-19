@@ -30,6 +30,10 @@ struct PackRequest {
     bool startCheck = false;
     std::filesystem::path previousLog;
     std::optional<Session> session;
+    // A public build's online upload (P1): logs/adapter.log alone, its lines from `logFrom` to `logTo` (local time,
+    // "YYYY-MM-DD HH:MM:SS"; CutLogWindow); no other log, no crash dump.
+    bool onlineOnly = false;
+    std::string logFrom, logTo;
 };
 
 struct Event {

@@ -4689,6 +4689,7 @@ function openTesters(rest) {
 // The line under a row's title: version, arenas, how it ended, the TESTS marks summed.
 function tLine(s) {
   const parts = [s.versions.join(' / '), s.arenas ? `${s.arenas} arena${s.arenas === 1 ? '' : 's'}` : '', s.ended].filter(Boolean).map((t) => el('span', { text: t }));
+  if ((s.said || []).length) parts.splice(1, 0, el('span', {}, el('span', { class: 'tl', text: 'THEY SAID ' }), s.said.join('; ')));  // WHAT HAPPENED? (I1)
   const m = s.marks;
   if (m.worked || m.didnt) {
     parts.push(el('span', {}, el('span', { class: 'tl', text: 'TESTS ' }), m.worked ? el('span', { class: 'mk-worked', text: `${m.worked} worked` }) : null,

@@ -191,8 +191,22 @@ Event DoPack(PackRequest& r) {
         for (const std::string& user : r.users) data = Scrub(data, user);
         parts.push_back(Part{folder + file, std::move(data)});
     };
-    for (const fs::path& p : Files(r.logDir, {".jsonl", ".log", ".txt"})) add(p, "logs/");
-    if (CarriesCrashDump(r.meta.kind)) {
+    if (r.onlineOnly) {
+        // A public build's (P1): this try's lines of this start's log, nothing else of the logs folder.
+        std::string data;
+        if (ReadBytes(r.logDir / L"adapter.log", data, 64ull * 1024 * 1024)) {
+            data = CutLogWindow(data, r.logFrom, r.logTo);
+            for (const std::string& user : r.users) data = Scrub(data, user);
+            parts.push_back(Part{"logs/adapter.log", std::move(data)});
+            notes.push_back("logs/adapter.log: only " + (r.logFrom.empty() ? std::string("its start") : r.logFrom) + " to " +
+                            (r.logTo.empty() ? std::string("its end") : r.logTo) + " (a public build's online upload)");
+        } else {
+            notes.push_back("logs/adapter.log: unreadable or over 64 MB");
+        }
+    } else {
+        for (const fs::path& p : Files(r.logDir, {".jsonl", ".log", ".txt"})) add(p, "logs/");
+    }
+    if (!r.onlineOnly && CarriesCrashDump(r.meta.kind)) {
         // The previous start's crash dump (crash.cpp), with the crash report or the button: binary, so the names are
         // overwritten in place (ScrubBytes), which only works for plain ASCII names.
         std::vector<std::string> dumps;
@@ -217,7 +231,7 @@ Event DoPack(PackRequest& r) {
     for (std::string& note : FitToCap(parts, kCapBytes - kRoom)) notes.push_back(std::move(note));
     r.meta.at = IsoTime(NowMs() / 1000);
     const nlohmann::json meta = MetaJson(r.meta);
-    std::string summary = "Rogue Mercenaries logs (test build)\nmod_version: " + std::string(kModVersion) + "\nkind: " + r.meta.kind +
+    std::string summary = std::string("Rogue Mercenaries logs (") + (r.onlineOnly ? "public build, online" : "test build") + ")\nmod_version: " + std::string(kModVersion) + "\nkind: " + r.meta.kind +
                           "\nended: " + r.meta.ended + "\n\n" + r.summary + "\n";
     if (!notes.empty()) {
         summary += "\nleft out or cut:\n";
