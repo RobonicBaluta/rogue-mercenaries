@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-18T19:43:04+01:00",
+ "updated": "2026-12-19T11:29:16+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -16303,9 +16303,124 @@
     "63ab9d63"
    ],
    "version": "0.3.9g"
+  },
+  {
+   "id": "interactive-leaderboard",
+   "title": "interactive leaderboard",
+   "ask": "make a interactive leaderboard for rogue desk, also suspicious runs and calculations for the sus runs",
+   "source": "You, 2026-12-19",
+   "area": "gameplay",
+   "priority": "next",
+   "rank": 87,
+   "stage": "testing",
+   "created": "2026-12-19T10:14:11+01:00",
+   "updated": "2026-12-19T11:29:16+01:00",
+   "history": [
+    {
+     "at": "2026-12-19T10:14:11+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-19T10:14:11+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Claude: make a workshop"
+    },
+    {
+     "at": "2026-12-19T10:29:52+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "Where the board goes on the desk (a Boards tab, Fair play moved in?), how it looks (board and run side by side, one table, or the game's own), how a run is judged (a sum of signs, two signs together, or the ceilings only), where the line goes (30/50/80), how the sums read, what a run over the line does, and quick picks for each sign, held runs on the board, a player page, trusted players, and 0.3.9b stopping posting. The top of the page shows the list as it would read today, from the 3,676 runs on the boards"
+    },
+    {
+     "at": "2026-12-19T10:33:43+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Answered 2026-12-19: every answer the marked pick, no notes or ideas"
+    },
+    {
+     "at": "2026-12-19T10:38:13+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Boards tab on the desk (boards.py + boards.js): the game's boards with filters, the suspicious list with each run's sum written out, players; Fair play moves into it; Fine/Hold buttons; the receipt's NIGHTMARE flag"
+    },
+    {
+     "at": "2026-12-19T11:29:16+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Rogue Desk has a Boards tab: the game's boards with filters, a sum of signs on every run with its calculation written out, a run's page, a player's page and Suspicious (Season's Fair play moved in). Fine and Hold for a look are on the server but not deployed yet; the game's record marks NIGHTMARE arenas from the version after 0.3.9g.",
+     "commit": "390482ea"
+    }
+   ],
+   "progress": "Rogue Desk has a Boards tab: the game's boards with filters, a sum of signs on every run with its calculation written out, a run's page, a player's page and Suspicious (Season's Fair play moved in). Fine and Hold for a look are on the server but not deployed yet; the game's record marks NIGHTMARE arenas from the version after 0.3.9g.",
+   "workshop": {
+    "url": "https://claude.ai/artifact/6yuPBU8QJw6NMkjqt8Zbmu",
+    "title": "Interactive Leaderboard"
+   },
+   "waiting": "",
+   "decisions": [
+    "Place: a Boards tab on the desk with Fair play moved in (Boards, Suspicious, Players); Season keeps only the money, with a link from its overview",
+    "Look: the board and the run side by side (the run opens over the board on a phone)",
+    "Judging: a sum of signs, each shown with its arithmetic, the list sorted by the total",
+    "The line: 50 or more is worth a look",
+    "The sums written out, one line per sign with the real numbers",
+    "A run over the line only shows on the desk: you decide (Fine, Hold for a look, Hide run); it stays on the boards until then",
+    "Signs on: points a kill and kills a minute against the other players, untouched fights, the daily's gap, a board's leader far ahead, a jump over their own best",
+    "Held and hidden runs greyed in their place on the board (a switch takes them off); a page for each player; no trusted players",
+    "0.3.9b stops posting a week after the next public version is out"
+   ],
+   "checks": [
+    {
+     "text": "Boards (after the desk restarts): the game's tabs, DAILY, SHORT, LONG, MARATHON, ENDLESS, CO-OP, STYLE, ranked as in game; the period, character and version filters change the rows; each row's sum sits at its right (red from 50); held runs stay greyed in their place",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Click a run: it opens beside the board (over it on a phone, Back returns) with the sum's parts, each with its calculation, its arenas with ×x against the other players' best, and Fine / Hold for a look… / Hide run… / Block",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Boards > Suspicious: How the sum works, held runs, open reports, runs over 50 (a switch shows the ones under it), called fine, the last two weeks' decisions, Check the season again; Season no longer has Fair play, and its overview's Look opens this",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Boards > Players: search a name; their page lists their runs with board and date, their best place and a chart",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Before the server deploy, a line over the board says 'The public boards only.', and Fine and Hold refuse, naming the deploy. After it the line is gone; Fine keeps a run on the boards and off the list; Hold takes it off the boards with its BOUNTY until Approve (BOUNTY back) or Hide",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "On a phone: the tab bar fits (Roadmap reads 'Road') and the board's rows don't run off the screen",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "From the version after 0.3.9g: a NIGHTMARE boss clear worth up to two bosses' points is not held for a look",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "390482ea"
+   ]
   }
  ],
  "workshops": [
+  {
+   "url": "https://claude.ai/artifact/6yuPBU8QJw6NMkjqt8Zbmu",
+   "title": "Interactive Leaderboard",
+   "date": "2026-12-19",
+   "state": "answered",
+   "about": "Where the board goes on the desk (a Boards tab, Fair play moved in?), how it looks (board and run side by side, one table, or the game's own), how a run is judged (a sum of signs, two signs together, or the ceilings only), where the line goes (30/50/80), how the sums read, what a run over the line does, and quick picks for each sign, held runs on the board, a player page, trusted players, and 0.3.9b stopping posting. The top of the page shows the list as it would read today, from the 3,676 runs on the boards"
+  },
   {
    "url": "https://claude.ai/artifact/VL3LJiSawjMsuRqgjX2Cuy",
    "title": "Nightmare Jill",
