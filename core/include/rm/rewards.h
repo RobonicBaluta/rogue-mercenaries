@@ -100,8 +100,16 @@ bool OwnsBase(const OfferContext& ctx, std::string_view base_id);
 /// The run holds the unique `named_id`.
 bool OwnsNamed(const OfferContext& ctx, std::string_view named_id);
 
-/// A named gun can be offered here: not a pack unique whose mod was not found.
+/// A named gun can be offered here: not a pack unique whose mod was not found, and online (ctx.online) one whose traits
+/// all work there (NamedWorksOnline).
 bool NamedAvailable(const OfferContext& ctx, const NamedWeaponDef& named);
+
+/// Every trait of `named` works in an online run (2026-12-11, the Online: Next Moves workshop: "Named guns online come as
+/// solo's"): the host plays each hit's trait for both players (its pierce, knock-down, headshot kill, bomblets, its uniques
+/// and damage); a trait that changes its owner's own gun record (rounds more in the magazine, rounds back on a kill, never
+/// running out, Bottomless' refill, Last Word's) is its owner's run alone, and online neither machine runs one: those named
+/// guns stay solo (the Striker, the Chicago Typewriter).
+bool NamedWorksOnline(const Content& content, const NamedWeaponDef& named);
 
 /// The equipment the build hands out for `e` (its items_as), else `e`.
 const EquipmentDef* ItemAs(const OfferContext& ctx, const EquipmentDef* e);

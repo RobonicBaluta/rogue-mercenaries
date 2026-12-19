@@ -222,7 +222,13 @@ public:
 
     DeliveryCallbacks Bind() {
         return {
-            [](const online_reward::Offer& offer) { return offer.kind == "item" || offer.kind == "supplies"; },
+            // Items, Naira and guns (M11b B5's gun delivery; a named gun, 2026-12-11, is its base gun's item in the grid, the
+            // host playing its traits), and the refine card (2026-12-19: the host's run refines the gun, as the online shop's
+            // refine; nothing reaches the grid). Perks stay off the online reward screen.
+            [](const online_reward::Offer& offer) {
+                return offer.kind == "item" || offer.kind == "supplies" || offer.kind == "weapon" || offer.kind == "named" ||
+                       offer.kind == "refine";
+            },
             [this](int seat, const online_reward::Offer& offer, const rm::RunSnapshot& selected, const std::optional<online_run::GrantBatch>& grants,
                    std::uint32_t& revision) {
                 if (!host_ || failed_ || seat < 0 || seat > 1 || selected_[seat] ||

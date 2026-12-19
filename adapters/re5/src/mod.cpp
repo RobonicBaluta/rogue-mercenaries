@@ -12370,6 +12370,8 @@ bool FacingAway(std::uintptr_t enemy, std::uintptr_t player) {
     return len > 1.0f && (fx * dx + fz * dz) / len < -0.3f;  // the player more than about 107 degrees off its facing
 }
 
+const rm::WeaponBaseDef* OnlineGuestGun();  // online_arena_bonus.inc: the guest's gun as its PC says it (the host's; else none)
+
 // Shared native kill facts. The dispatch path adds director identity and
 // verifies credit before submitting the event to its run controller.
 rm::KillEvent NativeKillEvent(const EnemyHitResult& hit, double now) {
@@ -12409,6 +12411,9 @@ rm::KillEvent NativeKillEvent(const EnemyHitResult& hit, double now) {
         // (Krauser's arrows online, 2026-11-30); its gun is the other machine's to know, which says it for the Bonus Time card.
         kill.was_melee = engine::InMeleeAction(hit.attacker);
         if (OnlineArenaOwnsMatch()) kill.card = OnlineCardFacts(hit, kill.was_melee.value_or(false), now);
+        // ... and on the host the gun it fired, as its own PC says it (OnlineGuestGun: none elsewhere): a named gun's kill trait
+        // (Blacktail's Bloodthirst) is its own (2026-12-20).
+        if (const rm::WeaponBaseDef* gun = !kill.was_melee.value_or(false) ? OnlineGuestGun() : nullptr) kill.weapon_id = gun->id;
     }
     return kill;
 }
@@ -18248,6 +18253,9 @@ std::optional<double> OnlineHostOutgoing(const OutgoingHit& hit) {
     ctx.now = Now();
     ctx.weapon_id = EquippedWeaponBaseIdOf(hit.attacker);
     ctx.is_melee = engine::InMeleeAction(hit.attacker);
+    // The guest's gun as its own PC says it (Bonus Time's report, OnlineGuestGun): this machine's copy of its hands often holds
+    // none, or its costume's, so its hits were its gun's by chance; a named gun's traits need the real one (2026-12-20).
+    if (const rm::WeaponBaseDef* held = seat == 1 && !*ctx.is_melee ? OnlineGuestGun() : nullptr) ctx.weapon_id = held->id;
     ctx.base_damage = hit.damage;
     ctx.target_hp = hit.targetHp;
     ctx.target_hp_max = hit.targetMaxHp;
@@ -25715,6 +25723,7 @@ struct HeadshotCheck {
     double until = 0.0;
     double chance = 0.0;
     std::string gun;
+    int seat = -1;  // online (2026-12-11): the shooter's seat on the host, whose kill a named gun's headshot kill is (g_procSeat)
 };
 std::vector<HeadshotCheck> g_headshotChecks;
 
@@ -25751,13 +25760,15 @@ double LevelPerksOnHit(const OutgoingHit& hit, const rm::HitContext& ctx, double
     if (hit.enemy == 0 || !g->run->HasActiveRun() || g->run->phase() != rm::Phase::ArenaActive) return 1.0;
     return LevelPerksOnHitIn(hit, ctx, multiplier, g->run->state(), LevelSeat(), true);
 }
-void NoteLauncherBlast(const rm::NamedWeaponDef& named, std::uintptr_t enemy, const float at[3], double damage, double now);  // below
+void NoteLauncherBlast(const rm::NamedWeaponDef& named, std::uintptr_t enemy, const float at[3], double damage, double now,
+                       int seat);  // below
 
 double LevelPerksOnHitIn(const OutgoingHit& hit, const rm::HitContext& ctx, double multiplier, const rm::RunState& state,
                          LevelSeatState& seat, bool shooterHere) {
     if (hit.enemy == 0) return 1.0;
     const double now = ctx.now;
-    const bool boss = hit.enemy == g->boss.unit;
+    // Online the host's boss and champion fight (OnlineHostOutgoing's target_is_boss_for_perks): g->boss is solo's alone.
+    const bool boss = hit.enemy == g->boss.unit || ctx.target_is_boss_for_perks;
     double mult = 1.0;
     {
         const GunLevel rod = GunLevelIn(state, "stun_rod");
@@ -25841,7 +25852,14 @@ double LevelPerksOnHitIn(const OutgoingHit& hit, const rm::HitContext& ctx, doub
         }
     }
     // A named gun's traits (weapons.json "named"): its pierce, its knock-down, its headshot that kills, a launcher's bomblets.
+    // Online (2026-12-11, the Online: Next Moves workshop: "Named guns online come as solo's") the host plays them for both
+    // seats' hits on its enemies, their kills the shooter's (`namedSeat`, g_procSeat).
+    const int namedSeat = OnlineHostSpecialsSession() != nullptr ? static_cast<int>(&seat - g_levelSeats.data()) : -1;
     if (const rm::NamedWeaponDef* named = !melee ? ShotNamedGun(state, gun, ctx.weapon_instance_id) : nullptr) {
+        if (namedSeat >= 0 && LevelLog("named_online:" + named->id + ":" + std::to_string(namedSeat))) {
+            RM_LOGI("named: online, seat %d's %s hits %s: the host plays its trait", namedSeat, named->name.c_str(),
+                    engine::ClassName(hit.enemy).c_str());
+        }
         const double hitDamage = hit.damage * multiplier * mult;
         float where[3];
         UnitPosition(hit.enemy, where);
@@ -25862,11 +25880,14 @@ double LevelPerksOnHitIn(const OutgoingHit& hit, const rm::HitContext& ctx, doub
             h.count = std::max(1, named->pierce_count);
             h.gun = gun;
             h.named = named->id;
+            h.seat = namedSeat;
             g_levelHits.push_back(std::move(h));
         }
-        if (named->headshot_kill && !boss && shooterHere) {
+        // Its headshot kill needs no record of the shooter's (the enemy's own head reaction): online the guest's too.
+        if (named->headshot_kill && !boss) {
             HeadshotCheck c;
             c.kill = true;
+            c.seat = namedSeat;
             c.enemy = hit.enemy;
             c.actionAtHit = engine::CurrentActionId(hit.enemy);
             c.part = hit.part;
@@ -25877,7 +25898,8 @@ double LevelPerksOnHitIn(const OutgoingHit& hit, const rm::HitContext& ctx, doub
                                    g_headshotChecks.end());
             g_headshotChecks.push_back(std::move(c));
         }
-        if (named->bomblets > 0 && (gun == "grenade_launcher" || gun == "rocket_launcher")) NoteLauncherBlast(*named, hit.enemy, where, hitDamage, now);
+        if (named->bomblets > 0 && (gun == "grenade_launcher" || gun == "rocket_launcher"))
+            NoteLauncherBlast(*named, hit.enemy, where, hitDamage, now, namedSeat);
     }
     const GunLevel lv = ShotGunLevel(state, gun, ctx.weapon_instance_id);
     if (lv.base == nullptr || lv.steps <= 0 || !lv.perks().Any()) return mult;
@@ -25982,6 +26004,7 @@ struct MineBlast {
     bool open = false;
     double at = 0.0, damage = 0.0, radius = 0.0, fraction = 0.0;
     int bomblets = 0;
+    int seat = -1;  // online: the shooter's seat on the host (a named launcher's), whose kills its blast and bomblets are
     double bombletFraction = 0.0, bombletRadius = 0.0;
     std::vector<std::pair<std::uintptr_t, std::array<float, 3>>> victims;
 };
@@ -25990,11 +26013,13 @@ MineBlast g_grenadeBlast;
 MineBlast g_launcherBlast;  // a named launcher's (Thunderclap): its bomblets let out where the blast landed
 
 // A named launcher's hit (Thunderclap): its blast's enemies and biggest hit, the bomblets it lets out (DriveLevelHits lands it).
-void NoteLauncherBlast(const rm::NamedWeaponDef& named, std::uintptr_t enemy, const float at[3], double damage, double now) {
+void NoteLauncherBlast(const rm::NamedWeaponDef& named, std::uintptr_t enemy, const float at[3], double damage, double now,
+                       int seat) {
     if (!g_launcherBlast.open) {
         g_launcherBlast = {};
         g_launcherBlast.open = true;
         g_launcherBlast.at = now;
+        g_launcherBlast.seat = seat;
         g_launcherBlast.bomblets = named.bomblets;
         g_launcherBlast.bombletFraction = named.bomblet_fraction;
         g_launcherBlast.bombletRadius = named.bomblet_radius_m * 100.0;
@@ -26012,6 +26037,7 @@ struct Bomblet {
     double damage = 0.0;
     float radius = 0.0f;
     std::uintptr_t prop = 0, parent = 0;  // the grenade drawn on its way (a bare model unit on the player), 0 none
+    int seat = -1;  // online: its blast's shooter's seat on the host (MineBlast::seat)
 };
 std::vector<Bomblet> g_bomblets;
 // The hand grenade (uWp06.arc, loaded with every run's stage as every gun and item is); its own explosion is RealBlast's.
@@ -27571,6 +27597,11 @@ void DriveLevelHits(double now) {
     const auto land = [&](MineBlast& blast, const char* what) {
         if (!blast.open || now - blast.at < kBlastWindow) return;
         blast.open = false;
+        struct BlastSeat {  // online: its kills the shooter's (a named launcher's; -1 the others, as before)
+            int before;
+            explicit BlastSeat(int seat) : before(g_procSeat) { g_procSeat = seat; }
+            ~BlastSeat() { g_procSeat = before; }
+        } blastSeat(blast.seat);
         std::set<std::uintptr_t> taken;
         for (const auto& v : blast.victims) taken.insert(v.first);
         int reached = 0;
@@ -27615,6 +27646,7 @@ void DriveLevelHits(double now) {
                 }
                 b.damage = blast.damage * blast.bombletFraction;
                 b.radius = static_cast<float>(blast.bombletRadius);
+                b.seat = blast.seat;
                 if (g_bombletModel && local) {
                     b.prop = engine::CreateProp(g_bombletModel, local, -1);
                     if (b.prop) {
@@ -27694,12 +27726,15 @@ void DriveLevelHits(double now) {
         }
         const auto reached = EnemiesNear(at.data(), it->radius, 0);
         int hurt = 0;
+        const int procBefore = g_procSeat;
+        g_procSeat = it->seat;  // online: its kills its shooter's
         for (const auto& [enemy, d] : reached) {
             (void)d;
             DotDamage(enemy, it->damage, now, Reaction::Flyoff);
             if (alive(enemy)) React(enemy, Reaction::Yoroke, now, true);
             ++hurt;
         }
+        g_procSeat = procBefore;
         if (LevelLog("bomblet")) {
             RM_LOGI("grenades: a bomblet went off %.2f s after it was thrown, %.1f m from its blast (%s), %d enemies within %.1f m took %.0f",
                     t, std::hypot(at[0] - it->from[0], at[2] - it->from[2]) / 100.0,
@@ -27744,10 +27779,13 @@ void DriveLevelHits(double now) {
             if (head && alive(it->enemy)) {
                 const auto hp = engine::ReadHp(it->enemy);
                 const double left = hp ? static_cast<double>(hp->hp) + 1.0 : 100000.0;
+                const int procBefore = g_procSeat;
+                g_procSeat = it->seat;  // online: the kill its shooter's
                 DotDamage(it->enemy, left, now, Reaction::HeadBurst);
+                g_procSeat = procBefore;
                 if (LevelLog("named_headshot")) {
-                    RM_LOGI("named: a %s headshot on %s (%s) kills it, %.0f damage", it->gun.c_str(), engine::ClassName(it->enemy).c_str(),
-                            action.c_str(), left);
+                    RM_LOGI("named: a %s headshot on %s (%s) kills it, %.0f damage%s", it->gun.c_str(), engine::ClassName(it->enemy).c_str(),
+                            action.c_str(), left, it->seat == 1 ? " (online: the guest's shot)" : it->seat == 0 ? " (online: the host's shot)" : "");
                 }
             }
             it = g_headshotChecks.erase(it);

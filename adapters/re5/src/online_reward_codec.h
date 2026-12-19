@@ -52,6 +52,34 @@ struct Message {
 inline bool Text(const std::string& s, std::size_t limit, bool required) {
     return (!required || !s.empty()) && s.size() < limit && wiretext::Allowed(s);
 }
+
+// A presentation line cut to fit a field of `limit` bytes (its text below `limit`): at a whole bonus ("; ") or word when one
+// ends past half of it, never inside the Naira sign, "..." after it. Text that fits stays as it is.
+inline std::string Clip(std::string s, std::size_t limit) {
+    if (s.size() < limit || limit < 8) return s;
+    const std::size_t room = limit - 4;  // "..." and the field's terminator
+    std::size_t cut = room;
+    if (const std::size_t semi = s.rfind("; ", room); semi != std::string::npos && semi > limit / 2) cut = semi;
+    else if (const std::size_t space = s.rfind(' ', room); space != std::string::npos && space > limit / 2) cut = space;
+    while (cut > 0 && (static_cast<unsigned char>(s[cut]) & 0xC0) == 0x80) --cut;  // a UTF-8 sequence's middle
+    s.resize(cut);
+    return s + "...";
+}
+
+// The wire's offer of one of the core's reward choices (rm::OfferView's fields). A named gun (weapons.json "named", 2026-12-11,
+// the Online: Next Moves workshop: "Named guns online come as solo's") goes as kind "named" with its named id, so each
+// screen shows it as solo's: its base gun's item and picture, its own name, WEAPON under it. A gun's bonuses (its detail) are
+// cut to the field: presentation only, its identity is its kind and id. A refine (the refine card, 2026-12-19, desk online-2's
+// o-parity) goes with its gun's base id (`baseId`) in place of the run's instance id, which only the host's run knows: both
+// screens show the gun's own picture; the host's run refines the gun the offer names.
+inline Offer OfferOf(const std::string& kind, const std::string& id, const std::string& title, const std::string& detail,
+                     const std::string& rarity, const std::string& namedId, const std::string& baseId = {}) {
+    const bool gun = kind == "weapon";
+    const bool named = gun && !namedId.empty();
+    const bool refine = kind == "refine";
+    const std::string shown = named ? namedId : refine && !baseId.empty() ? baseId : id.empty() ? kind : id;
+    return {named ? std::string("named") : kind, shown, Clip(title, 64), gun || refine ? Clip(detail, 128) : detail, rarity};
+}
 inline bool Empty(const Offer& o) { return o.kind.empty() && o.id.empty() && o.title.empty() && o.detail.empty() && o.rarity.empty(); }
 inline bool Valid(const Message& m) {
     if (m.senderSlot >= 16 || m.ownerSlot >= 16 || !m.senderChallenge || !m.recipientChallenge || !m.epoch || !m.offerId) return false;

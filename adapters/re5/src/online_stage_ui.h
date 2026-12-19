@@ -378,6 +378,16 @@ public:
         if (resultsAcked_) phase_ = Phase::Rewards;
         return true;
     }
+    // The named guns among this machine's reward choices ("Longshot (Legendary) [longshot]", comma-separated; empty: none) and
+    // the offer they are in, for the log (2026-12-11).
+    std::pair<std::uint64_t, std::string> NamedOffers() const {
+        std::lock_guard lock(mutex_);
+        std::string out;
+        for (std::size_t i = 0; i < offerCount_; ++i) {
+            if (offers_[i].kind == "named") out += (out.empty() ? "" : ", ") + offers_[i].title + " [" + offers_[i].id + "]";
+        }
+        return {offerId_, out};
+    }
     bool ConfirmResultsReady(std::uint64_t epoch, std::uint8_t ownerSlot, std::uint64_t resultsId) {
         std::lock_guard lock(mutex_);
         if (epoch != epoch_ || ownerSlot != ownerSlot_ || resultsId != resultsId_ ||
@@ -435,11 +445,7 @@ public:
             case Phase::Rewards:
                 screen.panel = Panel::Reward;
                 screen.header = "CHOOSE A REWARD";
-                for (std::size_t i = 0; i < offerCount_; ++i) {
-                    const auto& offer = offers_[i];
-                    screen.items.push_back(intermission::Reward(content_.get(), offer.kind, offer.id, offer.title,
-                                                               offer.detail, offer.rarity, i));
-                }
+                for (std::size_t i = 0; i < offerCount_; ++i) screen.items.push_back(RewardRow(offers_[i], i));
                 if (rerollTokens_) screen.items.push_back(intermission::RewardReroll(rerollTokens_));
                 break;
             case Phase::WaitingForChoiceAck:
@@ -790,6 +796,25 @@ private:
         }
         screen.empty_help = stop ? stop->scene : view.status;
         if (!view.status.empty()) screen.empty_help += "\n" + view.status;
+    }
+    // A reward choice's row as solo's reward screen draws it. A named gun (kind "named", its id the named gun's; 2026-12-11, the
+    // Online: Next Moves workshop: "the guest's screen show it like solo's"): its base gun's row (item, picture, WEAPON) under
+    // its own name, its own picture while its mod is found.
+    nativemenu::Item RewardRow(const online_reward::Offer& offer, std::size_t choice) const {
+        if (offer.kind == "refine") {  // the refine card (2026-12-19): its gun's own picture (the offer's id is its base gun)
+            auto row = intermission::Reward(content_.get(), offer.kind, offer.id, offer.title, offer.detail, offer.rarity, choice);
+            if (const rm::WeaponBaseDef* gun = content_ ? content_->FindWeapon(offer.id) : nullptr; gun && gun->game_item > 0)
+                row.gameItem = static_cast<std::uint32_t>(gun->game_item);
+            return row;
+        }
+        if (offer.kind != "named")
+            return intermission::Reward(content_.get(), offer.kind, offer.id, offer.title, offer.detail, offer.rarity, choice);
+        const rm::NamedWeaponDef* named = content_ ? content_->FindNamedWeapon(offer.id) : nullptr;
+        auto row = intermission::Reward(content_.get(), "weapon", named ? named->base : std::string(), offer.title, offer.detail,
+                                        offer.rarity, choice);
+        row.key = "reward/named/" + offer.id + "/" + std::to_string(choice);
+        row.namedGun = offer.id;
+        return row;
     }
     // The seat's own pick after the stop.
     void BuildPick(nativemenu::Screen& screen, const online_intermission::View& view) const {

@@ -92,7 +92,7 @@ public:
             offers_[seat] = {};
             for (std::size_t i = 0; i < s->reward_offers.size(); ++i) {
                 const auto& v = s->reward_offers[i];
-                online_reward::Offer o{v.kind, v.id.empty() ? v.kind : v.id, v.title, v.detail, v.rarity};
+                online_reward::Offer o = online_reward::OfferOf(v.kind, v.id, v.title, v.detail, v.rarity, v.named_id, v.base_id);
                 if (!net_.Supports(o)) continue;
                 if (!online_reward::Text(o.kind, 16, true) || !online_reward::Text(o.id, 32, true) ||
                     !online_reward::Text(o.title, 64, true) || !online_reward::Text(o.detail, 128, false) ||

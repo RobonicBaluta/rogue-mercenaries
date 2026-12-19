@@ -292,13 +292,21 @@ OfferContext RunController::MakeOfferContext(double rarity_shift) const {
     ctx.shop_weapons = !run_.style;
     ctx.online = online_run_ || online != nullptr;
     ctx.beside = GunsBesideBase();
-    // Named guns (EconomyConfig::Rewards::named): likelier after a boss and a champion.
+    // Named guns (EconomyConfig::Rewards::named): likelier after a boss and a champion. Online (champions_) the champion
+    // fights where a boss would be, and a boss that became its champion fight, are a champion's (2026-12-11, the Online: Next
+    // Moves workshop: "after a boss half the time, a champion about a third").
     if (named_guns_ && !content_->named_weapons().empty()) {
         const auto& named = content_->economy().rewards.named;
         const bool boss = !run_.results.empty() && run_.results.back().boss;
         // A champion boss: the story boss's chance (pq-named).
         const bool asBoss = ChampionBossNow() && content_->economy().champions.boss.named_as_boss;
-        ctx.named_chance = boss || asBoss ? named.boss : RouteChampionNow() ? named.champion : named.other;
+        const auto& layers = run_.run_map.layers;
+        const auto layer = static_cast<std::size_t>(run_.map_layer);
+        const auto node = static_cast<std::size_t>(run_.map_node);
+        const bool championFight = online_run_ && (boss_fell_back_ || (champions_ && run_.map_layer >= 0 && run_.map_node >= 0 &&
+                                                                       layer < layers.size() && node < layers[layer].size() &&
+                                                                       layers[layer][node].champion));
+        ctx.named_chance = boss || asBoss ? named.boss : RouteChampionNow() || championFight ? named.champion : named.other;
     }
     // A champion boss's reward is at least its floor (q.cboss "route": "It always gives epic or better").
     if (ChampionBossNow()) {
@@ -6374,8 +6382,8 @@ void RunController::BuildStopPick(const StopOutcome& o) {
         } else if (const auto r = ParseRarity(o.gun)) {
             rarity = *r;
         }
-        // Named guns only where the run has them (online: off until the wire carries them; there The Locked Case offers
-        // Legendary guns, as below).
+        // Named guns only where the run has them (online those whose traits work there, NamedAvailable; with none open The
+        // Locked Case offers Legendary guns, as below).
         if (o.named_gun && named_guns_) {
             std::vector<const NamedWeaponDef*> named;
             for (const NamedWeaponDef& n : content_->named_weapons()) {

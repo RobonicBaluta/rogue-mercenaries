@@ -1028,6 +1028,27 @@ void DriveOnlineStage(double now) {
             return;
         }
         g_onlineStageResults->Tick(now);
+        {   // A named gun among this machine's reward choices (2026-12-11): once an offer, on the machine that shows it. Which
+            // named guns can come online, once a game (from this machine's content: the same on both).
+            static bool toldPool = false;
+            if (!toldPool && g->content) {
+                toldPool = true;
+                std::string in, solo;
+                for (const rm::NamedWeaponDef& n : g->content->named_weapons()) {
+                    if (n.custom || n.needs_mod) continue;  // a player's own gun, a pack unique: never offered online
+                    std::string& to = rm::NamedWorksOnline(*g->content, n) ? in : solo;
+                    to += (to.empty() ? "" : ", ") + n.id;
+                }
+                RM_LOGI("online reward: named guns online: %s; solo only (a trait on its owner's own gun): %s; pack uniques solo only",
+                        in.empty() ? "none" : in.c_str(), solo.empty() ? "none" : solo.c_str());
+            }
+            static std::uint64_t toldOffer = 0;
+            const auto [offer, named] = g_onlineStageUiHost.ViewModel().NamedOffers();
+            if (offer && offer != toldOffer && !named.empty()) {
+                toldOffer = offer;
+                RM_LOGI("online reward: a named gun among your choices: %s", named.c_str());
+            }
+        }
         {   // M11b A2: a reward whose items could not be written was paid as Naira; once each in the log.
             static std::uint64_t toldEpoch = 0;
             static std::array<bool, 2> told{};

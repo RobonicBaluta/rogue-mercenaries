@@ -220,7 +220,9 @@ public:
         options.boss_champion = bossChampion_;
         options.elites = elites_;  // SetElites (M11b B6): off until the adapter's arena plays them
         options.break_ins = false;  // no big ones breaking in online yet
-        options.named_guns = false;  // named guns stay offline until the wire carries them
+        // Named guns as solo's (2026-12-11, the Online: Next Moves workshop): after a boss half the time, a champion about a
+        // third; each seat's own offer, never a gun it holds; only those whose traits work online (rm::NamedWorksOnline).
+        options.named_guns = true;
         options.online = true;       // its rewards reach the players as items and Naira only
         // Intentionally do not accept a store or an event sink from the caller.
         auto candidate = std::make_unique<rm::RunController>(content_, profile_, options);
@@ -306,7 +308,7 @@ public:
         options.boss_champion = bossChampion_;
         options.elites = elites_;  // as Start
         options.break_ins = false;
-        options.named_guns = false;
+        options.named_guns = true;  // as Start
         options.online = true;  // as Start: its stops are the online pool's, so the same stop comes back (2026-12-09)
         auto candidate = std::make_unique<rm::RunController>(content_, std::move(profile), options);
         for (int seat = 0; seat < 2; ++seat) {

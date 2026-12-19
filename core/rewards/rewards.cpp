@@ -174,8 +174,19 @@ bool OfferAvoided(const OfferContext& ctx, std::string_view kind, std::string_vi
     return ctx.avoid->count(key) != 0;
 }
 
+bool NamedWorksOnline(const Content& content, const NamedWeaponDef& named) {
+    if (named.magazine > 0 || named.reload_on_kill > 0 || named.infinite_ammo) return false;  // its owner's own record
+    for (const std::string& id : named.uniques) {
+        const UniqueAffixDef* u = content.FindUnique(id);
+        if (u == nullptr || u->kind == AffixKind::UniqueBottomless || u->kind == AffixKind::UniqueLastWord) return false;
+    }
+    return true;
+}
+
 bool NamedAvailable(const OfferContext& ctx, const NamedWeaponDef& named) {
     if (named.custom) return false;  // a player's own gun: not by chance yet (the tester hands it)
+    if (ctx.online && ctx.content != nullptr && !NamedWorksOnline(*ctx.content, named)) return false;
+    if (ctx.online && named.needs_mod) return false;  // a pack unique: the partner's PC may not have its mod's files
     return !named.needs_mod || (ctx.installed_named != nullptr && ctx.installed_named->count(named.id) != 0);
 }
 
