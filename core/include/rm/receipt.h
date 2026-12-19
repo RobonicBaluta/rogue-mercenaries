@@ -32,6 +32,9 @@ struct ReceiptArena {
     std::int64_t score = 0;
     bool cleared = true;  // false: the arena the run ended in
     bool redo = false;    // played again after its fight was left (the boards show it; the Cheaters workshop, 2026-12-17)
+    // A Nightmare boss's arena (rm/nightmare.h: a second boss or a crew beside it): the server's boss ceiling is higher for
+    // it (the Interactive Leaderboard workshop, 2026-12-19). Only on those arenas.
+    bool nightmare = false;
     bool operator==(const ReceiptArena&) const = default;
 };
 

@@ -581,3 +581,39 @@ TEST_CASE("The last session's end: the mod's crash file and the game's fatal err
     const LastExit closed = ReadPreviousLog("12:00 [I] arena 3 started\n12:01 [I] season: asked\n");
     CHECK_FALSE(closed.real);
 }
+
+TEST_CASE("A Nightmare boss's arena is marked in the run's record, and only that arena", "[cheaters][nightmare]") {
+    // The Interactive Leaderboard workshop (2026-12-19): the server's boss ceiling is higher for a Nightmare's arena (a second
+    // boss or a crew beside it), so the record says which arena was one.
+    RunSummary s;
+    ArenaResult fight;
+    fight.arena = 1;
+    fight.arena_name = "Village";
+    fight.kills = 30;
+    fight.score = 30000;
+    fight.time_seconds = 200.0;
+    ArenaResult boss;
+    boss.arena = 2;
+    boss.arena_name = "Mining Area";
+    boss.boss = true;
+    boss.kills = 2;
+    boss.score = 25000;
+    boss.time_seconds = 150.0;
+    boss.nightmare = "Nightmare Jill";
+    s.arenas = {fight, boss};
+    s.run_score = 55000;
+    const RunReceipt r = MakeReceipt(s, ReceiptContext{"0.3.9h"}, 1, false, false);
+    REQUIRE(r.arenas.size() == 2);
+    CHECK_FALSE(r.arenas[0].nightmare);
+    CHECK(r.arenas[1].nightmare);
+    const json record = json::parse(SerializeReceipt(r));
+    CHECK_FALSE(record["arenas"][0].contains("nightmare"));  // a record keeps its size
+    CHECK(record["arenas"][1]["nightmare"] == true);
+    const auto parsed = ParseReceipt(record.dump());
+    REQUIRE(parsed.has_value());
+    CHECK_FALSE(parsed->arenas[0].nightmare);
+    CHECK(parsed->arenas[1].nightmare);
+    json bad = record;
+    bad["arenas"][1]["nightmare"] = "yes";
+    CHECK_FALSE(ParseReceipt(bad.dump()).has_value());
+}

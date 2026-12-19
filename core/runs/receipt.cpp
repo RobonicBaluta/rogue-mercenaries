@@ -46,6 +46,7 @@ RunReceipt MakeReceipt(const RunSummary& s, const ReceiptContext& context, int p
         arena.hits = a.hits;
         arena.score = a.score;
         arena.redo = a.redone;
+        arena.nightmare = !a.nightmare.empty();
         r.arenas.push_back(std::move(arena));
     }
     if (s.unfinished) {
@@ -99,6 +100,7 @@ std::string SerializeReceipt(const RunReceipt& r) {
         json arena = {{"n", a.number}, {"map", a.map}, {"boss", a.boss}, {"seconds", a.seconds}, {"kills", a.kills},
                       {"hits", a.hits}, {"score", a.score}, {"cleared", a.cleared}};
         if (a.redo) arena["redo"] = true;  // only on the arenas played again: a record keeps its size
+        if (a.nightmare) arena["nightmare"] = true;  // only on a Nightmare boss's arena
         arenas.push_back(std::move(arena));
     }
     const json j = {{"schema", r.schema},
@@ -207,6 +209,7 @@ std::optional<RunReceipt> ParseReceipt(std::string_view text) {
             return std::nullopt;
         }
         if (a.contains("redo") && !flag(a, "redo", arena.redo)) return std::nullopt;
+        if (a.contains("nightmare") && !flag(a, "nightmare", arena.nightmare)) return std::nullopt;
         r.arenas.push_back(std::move(arena));
     }
     return r;
