@@ -123,8 +123,10 @@ void SubmitBrowserPointer(online_lobby::PointerRequest request);
 void CompleteOnlineBrowser();
 /// Browse Hosts' empty list (q-empty, 2026-12-10): HOST PUBLIC leaves the search; the menus then host a public lobby
 /// (TakeHostPublicRequest, once).
-void RequestHostPublic();
-bool TakeHostPublicRequest();
+/// Quick Join's settled search with nobody to join asks the same by itself (`fromQuickJoin`; F1 "post", the Online: The Next
+/// Things workshop, 2026-12-19): the lobby then says so on its empty seat.
+void RequestHostPublic(bool fromQuickJoin = false);
+bool TakeHostPublicRequest(bool* fromQuickJoin = nullptr);
 /// Menu input bits added to the game's menu input query (kFnMenuInput) on this thread until
 /// replaced. Returns the previous bits so a caller can restore them after one move().
 unsigned InjectMenuBits(unsigned bits);

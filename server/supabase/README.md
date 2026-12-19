@@ -164,6 +164,25 @@ data files.
 - The daily's draw checked against the day (the server would need the mod's draw, rm/daily.h).
 - The web board for GitHub Pages.
 
+## Public lobbies (2026-12-19)
+
+Desk online-2, the Online: The Next Things workshop's F1 "post": a hosts count on ONLINE CO-OP, Quick Join that hosts when
+nobody is, and the Discord post per public lobby through this server and the bot (L1). The game never talks to Discord.
+
+- `migrations/20261219230000_lobbies.sql`: `lobbies` (one row a public Rogue lobby: the Steam lobby id, the SHA-256 of the
+  host's own random token, its build value and version, open / full / playing and the arena, the run's length and Ascension,
+  the host's character, whether the host let the bot post it and, only then and only if they chose it, their Steam name; and
+  `client`, the caller's address as an HMAC under the project's secret key, for the cap below, gone with the row).
+  Row-level security on, no policies, `anon` and `authenticated` revoked.
+- `functions/lobbies` (verify_jwt off, with `_shared/http.ts` and `_shared/lobbies.ts`): the game's POST with the publishable
+  key. `up` (every 60 s while a public host's lobby is open, at once on a change: its token must match the row's), `down`
+  (the same token), `count` (`{hosts, joinable, playing, versions}`: open seats now, the asker's build among them). A row
+  unseen 150 s is no longer live; rows unseen 10 minutes are swept by the next `up`; at most 200 live at once and 3 from one
+  address (429). Lobby ids must be Steam matchmaking lobbies' (top half 0x01860000); the build value is the game's, in
+  capitals. The first `up` of a lobby is made only if nobody made it first (two at once: the second token gets 403).
+- `season-desk` action `lobbies` (the bot's desk key): the live lobbies their hosts let it post, no tokens.
+- `node --test server/supabase/tests/lobbies.test.ts`: 10 cases against the fake database.
+
 ## Tester logs (2026-12-09)
 
 The user's Online: What's Next workshop (https://claude.ai/artifact/59QZtjNUr1USYhLZEJFnJW): T2 "upload", T3 "auto", T4 "card".

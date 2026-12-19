@@ -1369,6 +1369,8 @@ bool HostLobbyTestBuild() {
 
 std::uint64_t CurrentLobbyId() { return g_discoveryLayout.load() ? CurrentLobby() : 0; }
 
+std::string DiscoveryBuild() { return DiscoveryTag(); }
+
 // ---- Each player's Steam name in the lobby's member data (test builds' logs, 2026-12-09) -----------------------------------
 namespace {
 constexpr char kLobbyNameKey[] = "RogueMercenariesName";

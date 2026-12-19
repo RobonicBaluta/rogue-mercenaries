@@ -136,6 +136,10 @@ struct Settings {
     // MOD SETTINGS > TEST GUIDE (the Online: The Next Level workshop, T5 "ingame", test builds): the strip at the top of online
     // arenas that names the step to look at. ON by default; OFF hides it (the shop's TESTS tab and ONLINE CO-OP > TESTS stay).
     bool testGuide = true;
+    // MOD SETTINGS > DISCORD LOBBIES (the Online: The Next Things workshop, 2026-12-19, F1 "post"; L1: "A player's first public
+    // host asks before their name is posted"): "ask" (not answered yet: the next public online play asks), "name", "anon" or
+    // "off" (lobby_post.h Consent). Every build: a public lobby counts on ONLINE CO-OP whatever this says.
+    std::string discordLobbies = "ask";
     // M11b B6 (2026-11-30): elites and mini-bosses online, once the host's profile opens them (economy.json elites): on by
     // default; adapter.json "online_elites": false keeps them out of the host's online runs.
     bool onlineElites = true;

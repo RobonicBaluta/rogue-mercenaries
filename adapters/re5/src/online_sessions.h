@@ -74,6 +74,9 @@ bool HostLobbyTestBuild();
 // The Steam lobby RE5's session is in (0: none): both machines of one session see the same id (test builds' logs pair the
 // two PCs' uploads by it, send_logs.h).
 std::uint64_t CurrentLobbyId();
+// This build's lobby value (online_handshake_codec.h LobbyCompatibilityTag; "" before the identity is known): two lobbies with
+// the same one play together. The public lobbies' server counts by it (lobby_post.h).
+std::string DiscoveryBuild();
 // Test builds' logs (T2): each player's Steam name in its lobby member data (send_logs.h EncodeName), so each upload names the
 // partner. Game thread, about twice a second while the online menus run (`active`); PartnerName is the other's as last read.
 void DriveNames(const std::string& localName, bool active);

@@ -56,6 +56,8 @@ Settings LoadSettings(const Paths& paths, std::string* error) {
                 settings.testBuildOnline = json.value("test_build_online", settings.testBuildOnline);
                 settings.sendLogsAuto = json.value("send_logs", std::string("auto")) != "off";
                 settings.testGuide = json.value("test_guide", settings.testGuide);  // MOD SETTINGS' TEST GUIDE (T5 "ingame")
+                if (const std::string d = json.value("discord_lobbies", std::string("ask")); d == "name" || d == "anon" || d == "off")
+                    settings.discordLobbies = d;  // MOD SETTINGS' DISCORD LOBBIES (F1 "post"); anything else: ask
                 settings.hitShake = json.value("hit_shake", settings.hitShake);     // MOD SETTINGS' HIT SHAKE
                 // MOD SETTINGS' HOURGLASS SIGNS; not there (a file from 0.3.9f or before): AFTER FIGHTS, the default.
                 settings.hourglassSigns = hgsigns::FromKey(json.value("hourglass_signs", std::string()), settings.hourglassSigns);
@@ -120,6 +122,7 @@ bool SaveMenuSettings(const Paths& paths, const Settings& settings) {
         {"test_build_online", settings.testBuildOnline},  // ONLINE CO-OP's TEST BUILD (test builds)
         {"send_logs", settings.sendLogsAuto ? "auto" : "off"},  // MOD SETTINGS' SEND LOGS (test builds)
         {"test_guide", settings.testGuide},  // MOD SETTINGS' TEST GUIDE (test builds)
+        {"discord_lobbies", settings.discordLobbies},  // MOD SETTINGS' DISCORD LOBBIES (F1 "post")
         {"hit_shake", settings.hitShake},    // MOD SETTINGS' HIT SHAKE (his Uroboros form's big hits)
         {"hourglass_signs", hgsigns::Key(settings.hourglassSigns)},  // MOD SETTINGS' HOURGLASS SIGNS
     };

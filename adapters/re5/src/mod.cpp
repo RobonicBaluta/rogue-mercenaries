@@ -219,6 +219,7 @@
 #include "rm/launcher.h"
 #include "test_checks.h"
 #include "online_try.h"
+#include "lobby_post.h"
 #include "test_guide.h"
 #include "test_proof.h"
 
@@ -4521,12 +4522,63 @@ void AddContractLine(nativemenu::StageClear& sc, const rm::ArenaResult& r, bool 
     }
 }
 
+// Public Rogue lobbies on the leaderboards' server (lobby_post.h; the Online: The Next Things workshop, 2026-12-19, F1 "post"):
+// the host's lobby kept up there, ONLINE CO-OP's count. Driven by DriveLobbyPost; their answers come through DriveBoards.
+struct LobbyPostState {
+    lobbypost::Poster poster;
+    lobbypost::Counter counter;
+    int upCall = 0;
+    double upAt = 0.0;
+    lobbypost::Poster::Call call;
+    int countCall = 0;
+    double countAt = 0.0;
+    std::uint64_t loggedLobby = 0;
+    // The public lobby this machine opened as the host (kept through the run's arenas, whose starts clear the entry's role),
+    // a rejoin's lobby (never posted: its run's partner alone), and whether the hosted lobby's run has started, at which arena.
+    std::uint64_t hostedLobby = 0;
+    std::uint64_t rejoinLobby = 0;
+    bool played = false;
+    int arena = 0;
+} g_lobbyPost;
+
+// A lobby call's answer (true: it was one; `refresh` when ONLINE CO-OP's rows change).
+bool LobbyPostTakes(const boardnet::Answer& a, double now, bool& refresh) {
+    if (a.id == g_lobbyPost.upCall && a.id != 0) {
+        g_lobbyPost.upCall = 0;
+        g_lobbyPost.poster.Answered(g_lobbyPost.call, a.status);
+        const bool up = g_lobbyPost.call.kind == lobbypost::Poster::Kind::Up;
+        if (a.status != 200) {
+            RM_LOGW("lobbies: the lobby's %s was not taken: %s %.160s", up ? "up" : "down",
+                    a.status == 0 ? a.error.c_str() : std::to_string(a.status).c_str(), a.body.c_str());
+        } else if (g_lobbyPost.loggedLobby != g_lobbyPost.call.lobby || !up) {
+            g_lobbyPost.loggedLobby = up ? g_lobbyPost.call.lobby : 0;
+            RM_LOGI("lobbies: the public lobby %llu is %s on the server (%.1f s)", static_cast<unsigned long long>(g_lobbyPost.call.lobby),
+                    up ? "up" : "gone", a.seconds);
+        }
+        return true;
+    }
+    if (a.id == g_lobbyPost.countCall && a.id != 0) {
+        g_lobbyPost.countCall = 0;
+        if (g_lobbyPost.counter.Answered(now, a.status, a.body)) {
+            refresh = true;
+            if (const auto c = g_lobbyPost.counter.Shown(now))
+                RM_LOGI("lobbies: %d Rogue host(s) with an open seat, %d of this build, %d run(s) under way", c->hosts, c->joinable, c->playing);
+        } else if (a.status != 200) {
+            RM_LOGW("lobbies: the hosts count did not come: %s", a.status == 0 ? a.error.c_str() : std::to_string(a.status).c_str());
+        }
+        return true;
+    }
+    return false;
+}
+
 // Each tick: the answers that came, then the next name or record to send (from the menus only, never in a match).
 void DriveBoards(double now) {
     if (!g_boards.loaded) return;
     using rm::leaderboard::Answer;
     bool refresh = false;
     for (boardnet::Answer& a : boardnet::TakeAnswers()) {
+        // The public lobbies' calls (F1 "post").
+        if (LobbyPostTakes(a, now, refresh)) continue;
         // The season's calls (season_drive.inc).
         if (SeasonTakes(a, now)) {
             refresh = true;
@@ -6628,7 +6680,31 @@ void DropOnlineContinue() {
 
 // HOST PUBLIC (ONLINE CO-OP's row, and Browse Hosts' empty list since 2026-12-10): the public host handed to RE5's flow
 // (nullptr), else why not.
+bool g_lobbyFromQuickJoin = false;  // this public lobby opened as Quick Join found nobody to join (F1 "post", 2026-12-19)
+bool g_discordAskedThisStart = false;  // DISCORD LOBBIES' question asked this start (NOT NOW: asked again the next start)
+
+// MOD SETTINGS' DISCORD LOBBIES (F1 "post", lobby_post.h Consent): its value's place (WITH MY NAME, WITHOUT MY NAME, OFF, ASK ME)
+// and what it says.
+int DiscordLobbiesIndex() {
+    switch (lobbypost::ConsentOf(g->settings.discordLobbies)) {
+        case lobbypost::Consent::Name: return 0;
+        case lobbypost::Consent::Anon: return 1;
+        case lobbypost::Consent::Off: return 2;
+        case lobbypost::Consent::Ask: break;
+    }
+    return 3;
+}
+std::string DiscordLobbiesHelp() {
+    switch (lobbypost::ConsentOf(g->settings.discordLobbies)) {
+        case lobbypost::Consent::Name: return "Your public lobbies show on the mod's Discord while\nopen, with your Steam name.";
+        case lobbypost::Consent::Anon: return "Your public lobbies show on the mod's Discord while\nopen, as \"A player\".";
+        case lobbypost::Consent::Off: return "Your lobbies are never posted on the mod's Discord.";
+        case lobbypost::Consent::Ask: break;
+    }
+    return "Your first public online play asks whether your\nlobbies show on the mod's Discord.";
+}
 const char* BeginPublicHost() {
+    g_lobbyFromQuickJoin = false;
     g->onlineMenuMode = 3;
     if (!autopilot::OnlineFlowAvailable() || !online_sessions::RogueDiscoveryAvailable()) {
         onlinetry::Note("HOST PUBLIC: public lobby unavailable");
@@ -7898,8 +7974,8 @@ private:
     }
 
     // MOD SETTINGS' value rows (value_rows.h): `step` -1 (left) or +1 (right, A), each going round. SNIPER AIM 0, MENU TEXT
-    // 1, LEADERBOARDS 2 (the unlocked package never sends: it stays), TOP RIGHT TEXT 5, HIT SHAKE 6, HOURGLASS SIGNS 7; any
-    // other row: Stay.
+    // 1, LEADERBOARDS 2 (the unlocked package never sends: it stays), TOP RIGHT TEXT 5, HIT SHAKE 6, HOURGLASS SIGNS 7, DISCORD
+    // LOBBIES 8; any other row: Stay.
     nativemenu::Decision StepModSetting(int index, int step) {
         nativemenu::Decision d;
         if (index == 2) {
@@ -7930,6 +8006,12 @@ private:
         } else if (index == 7) {
             g->settings.hourglassSigns = valuerows::Step(hgsigns::Clamp(g->settings.hourglassSigns), step, 3);
             RM_LOGI("hourglass signs: %s (MOD SETTINGS)", hgsigns::Key(g->settings.hourglassSigns));
+        } else if (index == 8) {
+            // DISCORD LOBBIES: WITH MY NAME, WITHOUT MY NAME, OFF, ASK ME (F1 "post").
+            static constexpr lobbypost::Consent kOrder[] = {lobbypost::Consent::Name, lobbypost::Consent::Anon, lobbypost::Consent::Off,
+                                                            lobbypost::Consent::Ask};
+            g->settings.discordLobbies = lobbypost::Key(kOrder[valuerows::Step(DiscordLobbiesIndex(), step, 4)]);
+            RM_LOGI("discord lobbies: %s (MOD SETTINGS)", g->settings.discordLobbies.c_str());
         } else {
             return d;
         }
@@ -7943,7 +8025,7 @@ private:
     // The confirm card (ScreenId::Confirm; the user's pick in the Smaller Improvements workshop, 2026-12-09, U5: "a card
     // for the big ones", A to go on, B to keep): a new run over the saved one, today's DAILY, abandoning the saved online
     // run. What it goes on to, set as it opens.
-    enum class ConfirmKind { None, NewRun, NewRunLength, Daily, Style, AbandonOnline };
+    enum class ConfirmKind { None, NewRun, NewRunLength, Daily, Style, AbandonOnline, DiscordLobby };
     ConfirmKind confirmKind_ = ConfirmKind::None;
     std::string confirmLength_;
 
@@ -7999,6 +8081,28 @@ private:
                 go = "ABANDON";
                 break;
             }
+            case ConfirmKind::DiscordLobby: {
+                // F1 "post" (L1: "A player's first public host asks before their name is posted"): asked once, before the
+                // first public online play (Quick Join and Browse Hosts can host too). Drawn as a list, not as the two-button
+                // card: three answers and NOT NOW (goes on, asked again next start); B goes back to ONLINE CO-OP.
+                screen.confirm = false;
+                screen.header = "POST LOBBIES ON DISCORD?";
+                text = "When you host a public lobby, the mod's Discord shows it\nwhile it's open (your character, the run, the seats) so\n"
+                       "others find you. MOD SETTINGS > DISCORD LOBBIES changes it.";
+                for (const lobbypost::Consent c : {lobbypost::Consent::Name, lobbypost::Consent::Anon, lobbypost::Consent::Off}) {
+                    const std::string name = c == lobbypost::Consent::Name ? "POST WITH MY NAME" : c == lobbypost::Consent::Anon
+                                                                                                   ? "POST WITHOUT MY NAME"
+                                                                                                   : "DON'T POST";
+                    const std::string help = c == lobbypost::Consent::Name ? text + "\nYour Steam name shows on the post."
+                                           : c == lobbypost::Consent::Anon ? text + "\nThe post says \"A player\" instead of your name."
+                                                                           : std::string("Your lobbies are never posted.\n"
+                                                                                         "MOD SETTINGS > DISCORD LOBBIES changes it.");
+                    screen.items.push_back(Item{name, help, false, 0, ""});
+                }
+                screen.items.push_back(Item{"NOT NOW", "Nothing is posted and nothing is kept: this is asked again\nthe next time the game starts.",
+                                            false, 0, ""});
+                return screen;
+            }
             case ConfirmKind::None:
                 screen.header = "NOTHING TO CONFIRM";
                 text = "Press B to go back.";
@@ -8007,6 +8111,47 @@ private:
         screen.items.push_back(Item{go, text, false, 0, ""});
         screen.items.push_back(Item{keep, text, false, 0, ""});
         return screen;
+    }
+
+    // ONLINE CO-OP's QUICK JOIN ("quick"), BROWSE HOSTS ("browse") and HOST PUBLIC ("host"): into RE5's flow, else why not.
+    nativemenu::Decision OnlinePublicRow(const std::string& which) {
+        nativemenu::Decision d;
+        if (which == "host") {
+            if (const char* why = BeginPublicHost()) {
+                g->onlineMenuMessage = why;
+                d.outcome = Outcome::Push;
+                d.next = ScreenId::OnlineStatus;
+            } else {
+                d.outcome = Outcome::StartNativeMercenaries;
+            }
+            return d;
+        }
+        const bool quick = which == "quick";
+        host::CancelEarlyOnlineGate();
+        if (!autopilot::OnlineFlowAvailable() || !online_sessions::RogueWorldwideSearchAvailable()) {
+            g->onlineMenuMessage = "PUBLIC SEARCH UNAVAILABLE";
+            onlinetry::Note(quick ? "Quick Join: public search unavailable" : "Browse: public search unavailable");
+            d.outcome = Outcome::Push;
+            d.next = ScreenId::OnlineStatus;
+            return d;
+        }
+        g_lobbyFromQuickJoin = false;
+        g->onlineMenuMode = quick ? 1 : 2;
+        g->onlineMenuMessage.clear();
+        online_sessions::ResetSearchStatus();
+        online_sessions::ClearPrivateHostIntent();
+        autopilot::SetOnlineMercenariesRole(1);
+        autopilot::SetOnlineGuestMode(quick, false);
+        RM_LOGI("online lobby: %s requested", quick ? "Quick Join" : "Browse");
+        onlinetry::Note(quick ? "Quick Join" : "Browse");
+        d.outcome = Outcome::StartNativeMercenaries;
+        return d;
+    }
+    // Whether the DISCORD LOBBIES card asks before this row: not answered yet, not asked this start, and the row can go.
+    static bool DiscordAskDue(const std::string& which) {
+        if (lobbypost::ConsentOf(g->settings.discordLobbies) != lobbypost::Consent::Ask || g_discordAskedThisStart) return false;
+        if (!autopilot::OnlineFlowAvailable()) return false;
+        return which == "host" ? online_sessions::RogueDiscoveryAvailable() : online_sessions::RogueWorldwideSearchAvailable();
     }
 
     // A new run on the first length open (START RUN with one length).
@@ -8057,6 +8202,21 @@ private:
     nativemenu::Decision ConfirmDecide(rm::RunController& run, int index) {
         nativemenu::Decision d;
         const ConfirmKind kind = confirmKind_;
+        if (kind == ConfirmKind::DiscordLobby) {
+            // The answer kept (NOT NOW: nothing kept, asked again next start), then the ONLINE CO-OP row the player pressed goes on.
+            confirmKind_ = ConfirmKind::None;
+            if (index >= 0 && index <= 2) {
+                const lobbypost::Consent c = index == 0 ? lobbypost::Consent::Name : index == 1 ? lobbypost::Consent::Anon
+                                                                                                : lobbypost::Consent::Off;
+                g->settings.discordLobbies = lobbypost::Key(c);
+                if (!SaveMenuSettings(g->paths, g->settings))
+                    RM_LOGW("menu settings: could not save %s", rm::PathText(g->paths.dataDir / L"menu_settings.json").c_str());
+            }
+            RM_LOGI("discord lobbies: asked before %s: %s", confirmLength_.c_str(),
+                    index >= 0 && index <= 2 ? g->settings.discordLobbies.c_str() : "not now");
+            g_discordAskedThisStart = true;
+            return OnlinePublicRow(confirmLength_);
+        }
         if (index != 0 || kind == ConfirmKind::None) {
             RM_LOGI("menu: the confirm card kept things as they are (kind %d)", static_cast<int>(kind));
             confirmKind_ = ConfirmKind::None;
@@ -8916,6 +9076,11 @@ private:
                                                 {hgsigns::Value(hgsigns::kAfterFights), hgsigns::Value(hgsigns::kAlways),
                                                  hgsigns::Value(hgsigns::kOff)},
                                                 hgsigns::Clamp(g->settings.hourglassSigns), "clock", false));
+                // Public lobbies on the mod's Discord (the Online: The Next Things workshop, 2026-12-19, F1 "post"; lobby_post.h).
+                screen.items.push_back(valueRow("DISCORD LOBBIES", DiscordLobbiesHelp(),
+                                                {lobbypost::Label(lobbypost::Consent::Name), lobbypost::Label(lobbypost::Consent::Anon),
+                                                 lobbypost::Label(lobbypost::Consent::Off), lobbypost::Label(lobbypost::Consent::Ask)},
+                                                DiscordLobbiesIndex(), "radio", false));
                 // Enhanced Movement, when something of it is there (plugin_mods.h): whether it runs, or the one thing to do.
                 if (const pluginmods::Status em = EmStatus(); em.show) {
                     Item item{"ENHANCED MOVEMENT   " + em.value, em.help, false, 0, "boot"};
@@ -9053,8 +9218,16 @@ private:
                     if (part && saved->host) go.stage = part->stage;
                     screen.items.push_back(std::move(go));
                 }
-                screen.items.push_back(Item{"QUICK JOIN", "Join the first compatible Rogue lobby. In the\nlobby you choose your character and perks.", !publicAvailable, 0, "radio"});
-                screen.items.push_back(Item{"BROWSE HOSTS", "Choose a compatible Rogue host on Steam. In the\nlobby you choose your character and perks.", !publicAvailable, 0, "radio"});
+                // F1 "post" (2026-12-19): Quick Join hosts when nobody is; both rows say how many Rogue hosts are up now (the
+                // lobbies' server, asked as this menu shows and every 30 s while it does; nothing shown until it answers).
+                Item quickRow{"QUICK JOIN", "Join the first compatible Rogue lobby. Nobody\nhosting: your own public lobby opens and waits.", !publicAvailable, 0, "radio"};
+                Item browseRow{"BROWSE HOSTS", "Choose a compatible Rogue host on Steam. In the\nlobby you choose your character and perks.", !publicAvailable, 0, "radio"};
+                if (const auto counts = g_lobbyPost.counter.Shown(Now()); counts && publicAvailable) {
+                    quickRow.detail = lobbypost::QuickJoinDetail(*counts);
+                    browseRow.detail = lobbypost::BrowseDetail(*counts);
+                }
+                screen.items.push_back(std::move(quickRow));
+                screen.items.push_back(std::move(browseRow));
                 screen.items.push_back(Item{"HOST PUBLIC", "Open a Rogue lobby for two players. In the lobby\nyou both choose characters and perks, then READY.", !publicAvailable, 0, "radio"});
                 screen.items.push_back(Item{"PRIVATE PARTY", "Host an invite-only lobby or join a friend.\nSteam handles the invitation.", !available, 0, "person"});
                 screen.items.push_back(Item{std::string("HOST ARENA   ") + Upper(online_maps::Name(autopilot::OnlineHostStage())),
@@ -9246,6 +9419,7 @@ private:
                                                                                                                             : "LISTED WORLDWIDE";
                         other.footnote = invite ? "RB opens Steam to invite a friend." :
                                          rejoinHost ? "Their game finds this lobby and rejoins with one press." :
+                                         g_lobbyFromQuickJoin ? "Nobody was hosting, so Quick Join opened your lobby: the next player to press Quick Join or Browse Hosts finds you." :
                                                       "Your partner can join with Browse Hosts or Quick Join.";
                     }
                     lobby.cards.push_back(std::move(other));
@@ -10615,35 +10789,11 @@ private:
                     d.outcome = Outcome::Back;
                     break;
                 }
-                if (row == 0 || row == 1) {
-                    host::CancelEarlyOnlineGate();
-                    if (!autopilot::OnlineFlowAvailable() || !online_sessions::RogueWorldwideSearchAvailable()) {
-                        g->onlineMenuMessage = "PUBLIC SEARCH UNAVAILABLE";
-                        onlinetry::Note(row == 0 ? "Quick Join: public search unavailable" : "Browse: public search unavailable");
-                        d.outcome = Outcome::Push;
-                        d.next = ScreenId::OnlineStatus;
-                        break;
-                    }
-                    const bool quick = row == 0;
-                    g->onlineMenuMode = quick ? 1 : 2;
-                    g->onlineMenuMessage.clear();
-                    online_sessions::ResetSearchStatus();
-                    online_sessions::ClearPrivateHostIntent();
-                    autopilot::SetOnlineMercenariesRole(1);
-                    autopilot::SetOnlineGuestMode(quick, false);
-                    RM_LOGI("online lobby: %s requested", quick ? "Quick Join" : "Browse");
-                    onlinetry::Note(quick ? "Quick Join" : "Browse");
-                    d.outcome = Outcome::StartNativeMercenaries;
-                    break;
-                }
-                if (row == 2) {
-                    if (const char* why = BeginPublicHost()) {
-                        g->onlineMenuMessage = why;
-                        d.outcome = Outcome::Push;
-                        d.next = ScreenId::OnlineStatus;
-                    } else {
-                        d.outcome = Outcome::StartNativeMercenaries;
-                    }
+                if (row == 0 || row == 1 || row == 2) {
+                    const std::string which = row == 0 ? "quick" : row == 1 ? "browse" : "host";
+                    // DISCORD LOBBIES not answered yet: the confirm card asks once before the first public online play (F1
+                    // "post"; Quick Join and Browse Hosts can end up hosting), then the row goes on (ConfirmDecide).
+                    d = DiscordAskDue(which) ? AskFirst(ConfirmKind::DiscordLobby, which) : OnlinePublicRow(which);
                     break;
                 }
                 if (row == 3) {
@@ -10768,7 +10918,7 @@ private:
                 // After MUSIC, TOP RIGHT TEXT, HIT SHAKE and HOURGLASS SIGNS: ENHANCED MOVEMENT's line when it shows (it only
                 // tells), the Season Shop's SEASON TAG and STEAM LINK, MAKE A BUG REPORT, then BACK.
                 // ENEMY MODS' and FAN MAPS' lines after it when they show (they only tell too).
-                int next = 8;
+                int next = 9;  // DISCORD LOBBIES is 8 (2026-12-19)
                 const int emRow = EmStatus().show ? next++ : -1;
                 const int bingoRow = BingoStatus().show ? next++ : -1;  // PROJECT BINGO's
                 const int enemyRow = EnemyModsRowShown() ? next++ : -1;
@@ -19698,11 +19848,92 @@ void DriveOnlineWear(double now) {
     online_sessions::DriveNames(sendlogs::EncodeName(SteamName()), active);
 }
 
+// The public lobby this machine hosts now, as the lobbies' server keeps it (F1 "post"): a public host's own lobby (HOST PUBLIC,
+// Browse Hosts' empty list or Quick Join finding nobody), never a private party's, an invite's or a rejoin's. It becomes this
+// machine's while the entry says it hosts (before the first arena) and stays so while it is the lobby this game is in: an
+// arena's start ends the entry (its role -1) and the rematch between arenas starts another, neither ends the lobby.
+std::optional<lobbypost::Lobby> HostedPublicLobby() {
+    LobbyPostState& s = g_lobbyPost;
+    const std::uint64_t id = g && g->run && g->onlineMenuMode == 3 ? online_sessions::CurrentLobbyId() : 0;
+    if (!id || id == s.rejoinLobby || online_sessions::RoguePrivateLobbyId() != 0 || online_sessions::HostRejoin() != 0) {
+        if (id != s.hostedLobby) s.hostedLobby = 0;
+        return std::nullopt;
+    }
+    if (id != s.hostedLobby) {
+        if (!autopilot::OnlineEntryIsHost()) return std::nullopt;
+        s.hostedLobby = id;
+        s.played = false;
+        s.arena = 0;
+    }
+    lobbypost::Lobby l;
+    l.id = id;
+    l.build = online_sessions::DiscoveryBuild();
+    if (l.build.empty()) return std::nullopt;
+    l.version = kModVersion;
+    l.test = g->settings.TestBuild();
+    // Playing from the first arena on, between arenas too (the arena last seen); before it, full once the partner is in.
+    if (g->match.inMatch && IsOnlineMercenaries()) {
+        s.played = true;
+        if (g->onlineWave.arenaNumber > 0) s.arena = std::clamp(g->onlineWave.arenaNumber, 0, 999);
+    }
+    if (s.played) {
+        l.state = lobbypost::State::Playing;
+        l.arena = s.arena;
+    } else {
+        l.state = autopilot::RogueLobbyPartnerState() >= 0 ? lobbypost::State::Full : lobbypost::State::Open;
+    }
+    l.stage = autopilot::OnlineHostStage();
+    l.arenas = std::clamp(OnlineRunArenas(*g->run), 0, 99);
+    l.ascension = std::clamp(g->run->AscensionPick(), 0, 99);
+    const auto characters = g->run->Characters();
+    if (g->selectedCharacter >= 0 && g->selectedCharacter < static_cast<int>(characters.size())) {
+        const auto& c = characters[static_cast<std::size_t>(g->selectedCharacter)];
+        if (const rm::SkinAvailability* skin = SelectedSkin(c)) l.wear = WearText(c.id, skin->id);
+    }
+    l.consent = lobbypost::ConsentOf(g->settings.discordLobbies);
+    if (l.consent == lobbypost::Consent::Name) l.name = SteamName();
+    return l;
+}
+
+// Each tick: the hosted public lobby kept up on the server (or ended there), and ONLINE CO-OP's count while it shows. The
+// answers come through DriveBoards, which runs only with the leaderboards loaded: without them nothing is sent either.
+void DriveLobbyPost(double now) {
+    LobbyPostState& s = g_lobbyPost;
+    // A rejoin's lobby, noted every tick while it is one (the arena's start clears HostRejoin, the lobby stays).
+    if (online_sessions::HostRejoin() != 0)
+        if (const std::uint64_t id = online_sessions::CurrentLobbyId()) s.rejoinLobby = id;
+    if (!g_boards.loaded) return;
+    // A call whose answer never came is forgotten (a late one matches nothing), so the next one goes.
+    constexpr double kForget = lobbypost::kAnswerWait + 15.0;
+    if (s.upCall && now - s.upAt > kForget) s.upCall = 0;
+    if (s.countCall && now - s.countAt > kForget) s.countCall = 0;
+    static double nextLook = 0.0;  // the hosted lobby read once a second
+    if (!s.upCall && now >= nextLook) {
+        nextLook = now + 1.0;
+        if (auto call = s.poster.Tick(now, HostedPublicLobby())) {
+            s.call = std::move(*call);
+            s.upCall = boardnet::Post(lobbypost::kPath, s.call.body);
+            s.upAt = now;
+        }
+    }
+    if (!s.countCall) {
+        const bool showing = nativemenu::IsShowing(nativemenu::ScreenId::OnlineCoop);
+        if (auto body = s.counter.Tick(now, showing, online_sessions::DiscoveryBuild())) {
+            s.countCall = boardnet::Post(lobbypost::kPath, *body);
+            s.countAt = now;
+        }
+    }
+}
+
 // Browse Hosts' empty list (q-empty, 2026-12-10): its HOST PUBLIC left the search; once ONLINE CO-OP is back (in 30 s), the
 // same as that menu's HOST PUBLIC row.
 void DriveHostPublicNext(double now) {
     static double wantedAt = -1.0;
-    if (autopilot::TakeHostPublicRequest()) wantedAt = now;
+    static bool fromQuick = false;
+    if (bool quick = false; autopilot::TakeHostPublicRequest(&quick)) {
+        wantedAt = now;
+        fromQuick = quick;
+    }
     if (wantedAt < 0.0) return;
     if (now - wantedAt > 30.0) {
         wantedAt = -1.0;
@@ -19714,9 +19945,10 @@ void DriveHostPublicNext(double now) {
         return;
     wantedAt = -1.0;
     if (const char* why = BeginPublicHost()) {
-        g->toasts.Push(std::string("Host Public not started: ") + why);
+        g->toasts.Push(std::string(fromQuick ? "Nobody was hosting, and your lobby could not open: " : "Host Public not started: ") + why);
         return;
     }
+    g_lobbyFromQuickJoin = fromQuick;  // its empty seat says why the player is hosting
     nativemenu::RequestStartNativeMercenaries();
 }
 
@@ -38178,6 +38410,7 @@ private:
         autopilot::OnGameTick();
         { ProfileScope p("tick:DriveOnlineRejoin"); DriveOnlineRejoin(now); }  // N5 "press": back to the saved run by itself
         DriveHostPublicNext(now);  // Browse Hosts' empty list: its HOST PUBLIC (2026-12-10)
+        DriveLobbyPost(now);  // a public host's lobby on the lobbies' server, ONLINE CO-OP's count (F1 "post")
         if (g->settings.uiDemo) {
             DriveUiDemo(now);
         } else {
@@ -40904,6 +41137,7 @@ void DriveRogueLobby(std::uintptr_t menu) {
         g_rogueLobby.screen.reset();
         RM_LOGI("online lobby: left from the Rogue lobby");
         onlinetry::Note("left the lobby");
+        g_lobbyFromQuickJoin = false;
         autopilot::CancelOnlineEntry();
         return;
     }

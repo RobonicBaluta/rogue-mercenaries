@@ -163,6 +163,7 @@ std::uint64_t g_quickAt = 0;
 online_lobby::Row g_joiningRow;
 // The empty list's A (q-empty: HOST PUBLIC): the entry is cancelled and the menus host a public lobby (TakeHostPublicRequest).
 std::atomic<bool> g_hostPublicWanted{false};
+std::atomic<bool> g_hostPublicFromQuick{false};  // that request came from Quick Join finding nobody (F1 "post")
 std::uint64_t g_shownInviteLobby = 0; // game menu thread only
 // M10 local co-op (Plan::mode, costume2, skip_lobby; SetLobby).
 std::atomic<int> g_mode{0};
@@ -885,7 +886,12 @@ void __fastcall Move26Detour(std::uintptr_t self, void*) {
     // Nobody to join (q-empty): the empty list, or Quick Join's list of other versions only. Its A hosts a public lobby, Y (or
     // SEARCH NOW) searches again, and the search goes again by itself every 5 s.
     const bool noneToJoin = emptyList || (quick && listKnown && joinable == 0);
-    if (phase == OnlineEntryPhase::Connecting && noneToJoin && (buttons & confirm) && !(buttons & cancel)) {
+    if (phase == OnlineEntryPhase::Connecting && noneToJoin && quick && !(buttons & cancel)) {
+        // F1 "post" (the Online: The Next Things workshop, 2026-12-19: "Quick Join with nobody hosting opens your own public
+        // lobby and waits, so the next player to press it finds you"): its first settled search with nobody to join hosts.
+        onlinetry::Note("Quick Join found nobody to join: hosting");
+        RequestHostPublic(true);
+    } else if (phase == OnlineEntryPhase::Connecting && noneToJoin && (buttons & confirm) && !(buttons & cancel)) {
         nativemenu::Sound(nativemenu::SoundKind::Decide, self);
         RequestHostPublic();
     }
@@ -1478,12 +1484,18 @@ void SubmitBrowserPointer(online_lobby::PointerRequest request) {
         (!g_browserPointer.Matches(g_browser) || g_browserPointer.action == online_lobby::PointerAction::Focus))
         g_browserPointer = request;
 }
-void RequestHostPublic() {
+void RequestHostPublic(bool fromQuickJoin) {
+    g_hostPublicFromQuick = fromQuickJoin;
     g_hostPublicWanted = true;
-    RM_LOGI("online lobby: HOST PUBLIC from the empty host list");
+    RM_LOGI("online lobby: HOST PUBLIC from the empty host list%s", fromQuickJoin ? " (Quick Join found nobody to join)" : "");
     CancelOnlineEntry();
 }
-bool TakeHostPublicRequest() { return g_hostPublicWanted.exchange(false); }
+bool TakeHostPublicRequest(bool* fromQuickJoin) {
+    const bool wanted = g_hostPublicWanted.exchange(false);
+    const bool quick = g_hostPublicFromQuick.exchange(false);
+    if (fromQuickJoin) *fromQuickJoin = wanted && quick;
+    return wanted;
+}
 void CompleteOnlineBrowser() {
     g_onlineBrowserWanted = false;
     g_onlineQuick = false;
