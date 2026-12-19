@@ -12,6 +12,7 @@
 #include "map_capture.h"
 #include "engine.h"
 #include "bingo_plugin.h"
+#include "em_bingo_chain.h"
 #include "file_redirect.h"
 #include "gpu_memory.h"
 #include "area_cameras.h"
@@ -89,6 +90,9 @@ DWORD StartMod() {
     }
     RM_LOGI("game dir: %s", rm::PathText(paths.gameDir).c_str());
     RM_LOGI("data dir: %s", rm::PathText(paths.dataDir).c_str());
+    // Enhanced Movement beside Project Bingo: the game calls both change, kept for Enhanced Movement's check, then chained
+    // (em_bingo_chain.h). Its own thread, from now: Bingo patches about 3 s after the start.
+    embingo::StartWatch();
     if (!settingsError.empty()) {
         RM_LOGW("%s", settingsError.c_str());
     }

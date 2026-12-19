@@ -336,6 +336,7 @@ if(RM_BUILD_TESTS)
         tests/test_back_gun.cpp
         tests/test_restock_reload.cpp
         tests/test_shared_hooks.cpp
+        tests/test_em_bingo.cpp
         tests/test_stage_clear.cpp
         tests/test_contract_card.cpp
         tests/test_round_bet.cpp

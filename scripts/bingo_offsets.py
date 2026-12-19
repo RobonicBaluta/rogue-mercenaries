@@ -37,6 +37,13 @@ NAMES = {  # bingo_versions.h's fields, by the names its DLL keeps
     "giantVtable": "_gigante_actor_vtable",
 }
 FAR_LIMIT = bytes.fromhex("F9021550")  # 1e10f: its only one in .rdata
+# Its reaches of the game's two functions Enhanced Movement takes calls of too (adapters/re5/src/em_bingo_chain.h): each an
+# `add eax, imm32` with the function's offset from the game's base, in the functions named here (bingo_versions.h's
+# messageReach, then cameraReaches in this order).
+REACHES = (
+    ("messageReach", 0x3D6C80, ("_gigante_prompt_message",)),
+    ("cameraReaches", 0x437D30, ("@update_mount_view@12", "@warning_view@12")),
+)
 
 
 def read_dll(path):
@@ -150,6 +157,25 @@ def function_of(pe, rva):
         if tva <= at <= rva and (best is None or at > best[1]):
             best = (name, at)
     return best
+
+
+def reaches(pe, code, tva):
+    """{field: [its add eax, imm32's RVAs]} in the named functions (in REACHES' order), or {field: None} when a name is
+    missing. Found as bytes (05 and the offset) inside each function, up to the next name."""
+    starts = sorted(at for at in pe.syms.values() if tva <= at < tva + len(code))
+    out = {}
+    for field, offset, names in REACHES:
+        found = []
+        for name in names:
+            at = pe.syms.get(name)
+            if at is None:
+                found = None
+                break
+            end = next((s for s in starts if s > at), tva + len(code))
+            body = code[at - tva:end - tva]
+            found += [at + m.start() for m in re.finditer(re.escape(b"\x05" + struct.pack("<I", offset)), body)]
+        out[field] = found
+    return out
 
 
 def known_rows():
@@ -364,6 +390,17 @@ def main():
     for va, at, fn, name, how in refs:
         print(f"  0x{va:08X} at 0x{at:08X} in {fn}: {how}; our check '{name}'")
 
+    found = reaches(pe, code, tva)
+    for field, offset, names in REACHES:
+        rvas = found[field]
+        print(f"  {field:14} " + ("NOT FOUND (a name is missing: " + ", ".join(names) + ")" if rvas is None else
+                                   ", ".join(f"{r:#x}" for r in rvas) + f"  add eax, {offset:#x} in " + " and ".join(names)))
+    good = found["messageReach"] is not None and len(found["messageReach"]) == 1 and \
+        found["cameraReaches"] is not None and len(found["cameraReaches"]) == 4
+    if not good:
+        print("  the reaches are not one and four (V2, V3): read them by hand (em_bingo_chain.h); without them Enhanced Movement "
+              "keeps the calls both change")
+
     rows = known_rows()
     known = next((r for r in rows if r[1] == pe.stamp and r[2] == pe.image), None)
     if known:
@@ -372,9 +409,11 @@ def main():
         print("not found by name: " + ", ".join(missing) + ": read it by hand before it goes in bingo_versions.h")
     else:
         f = places
+        reach = (f'0x{found["messageReach"][0]:X}, {{{", ".join(f"0x{r:X}" for r in found["cameraReaches"])}}}' if good
+                 else "0 /* messageReach: read by hand */, {0, 0, 0, 0}")
         print("new to bingo_versions.h; its row, once its climb, Cut and death are read and the same:")
         print(f'    {{"V?", 0x{pe.stamp:08X}, 0x{pe.image:X}, 0x{f["climbCheck"]:X}, 0x{f["parasiteHit"]:X}, 0x{f["parasiteTable"]:X}, '
-              f'0x{f["activeMount"]:X}, 0x{f["giantVtable"]:X}, 0x{f["farLimit"]:X},\n     "{climb}"}},')
+              f'0x{f["activeMount"]:X}, 0x{f["giantVtable"]:X}, 0x{f["farLimit"]:X},\n     "{climb}", {reach}}},')
 
 
 if __name__ == "__main__":
