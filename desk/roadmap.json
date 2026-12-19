@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-19T21:18:37+01:00",
+ "updated": "2026-12-19T22:23:24+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -10219,9 +10219,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 46,
-   "stage": "testing",
+   "stage": "building",
    "created": "2026-12-10T23:39:22+01:00",
-   "updated": "2026-12-19T21:18:37+01:00",
+   "updated": "2026-12-19T22:06:24+01:00",
    "history": [
     {
      "at": "2026-12-10T23:39:22+01:00",
@@ -10289,28 +10289,53 @@
      "stage": "testing",
      "text": "Beta players' online play now reaches us: a test build sends every online try's logs, arena or not (hosting, Browse, Quick Join, an invite), with its steps in words on the desk's Tester logs row (\"no arena: Browse; 0 hosts listed; HOST PUBLIC; the lobby up (hosting); a partner joined; no Rogue hello from the partner in 6 s: refused\"). A try runs until the online flow has been off 10 s; at most 3 a start, no repeats; a game closed in a lobby sends it at the next start. Why nothing came since 0.3.7f: logs went only after an arena, and every tester try ended before one. A second read found 7 issu",
      "commit": "b80ea036"
+    },
+    {
+     "at": "2026-12-19T21:24:33+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "First: fix what stopped the 11 Dec evening's online starts; Next: finding a partner (in game plus the Discord post), keeping players without the mod out (hidden from RE5's own search), a failed join that says why, then the 11 Dec moves; testers get one question after a try with no arena; public players are asked once"
+    },
+    {
+     "at": "2026-12-19T21:24:39+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "First: the 11 Dec evening's online starts: reading both PCs' logs for \"advertised enemy budget differs\" (the host's run 63 enemies, its lobby 50) and \"starting weapon could not be prepared\""
+    },
+    {
+     "at": "2026-12-19T21:33:41+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "First, both 11 Dec stops fixed and tested (Ascension's Crowded budget at the host's level; Business Sheva's start without an M92F): landing through the gate"
+    },
+    {
+     "at": "2026-12-19T21:52:23+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Next, finding a partner: built and tested (Quick Join hosts when nobody is; QUICK JOIN and BROWSE HOSTS show the hosts up now; the lobbies server function; the bot's #co-op-lobbies posts with a one-time ask in game, MOD SETTINGS > DISCORD LOBBIES); a second read is on it. The start fixes landed 16c89db9"
+    },
+    {
+     "at": "2026-12-19T22:06:24+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Finding a partner: the second read's six findings fixed (every up was refused over the hash's capitals, the post came down at each arena, the ask showed 2 of its 3 answers, the bot's stale posts, the server's flood and race holes); landing it through the gate now, then both PCs"
     }
    ],
-   "progress": "Beta players' online play now reaches us: a test build sends every online try's logs, arena or not (hosting, Browse, Quick Join, an invite), with its steps in words on the desk's Tester logs row (\"no arena: Browse; 0 hosts listed; HOST PUBLIC; the lobby up (hosting); a partner joined; no Rogue hello from the partner in 6 s: refused\"). A try runs until the online flow has been off 10 s; at most 3 a start, no repeats; a game closed in a lobby sends it at the next start. Why nothing came since 0.3.7f: logs went only after an arena, and every tester try ended before one. A second read found 7 issu",
+   "progress": "Finding a partner: the second read's six findings fixed (every up was refused over the hash's capitals, the post came down at each arena, the ask showed 2 of its 3 answers, the bot's stale posts, the server's flood and race holes); landing it through the gate now, then both PCs",
    "workshop": {
     "url": "https://claude.ai/artifact/Mtt1fAAf4hLrjkNE7m4QKm",
     "title": "Online: The Next Things"
    },
    "waiting": "",
    "decisions": [
-    "G1 build: I build now; the next tester build waits for one two-PC session of yours (PC hosts, Deck joins, a Short run to arena 4 with a drop and rejoin)",
-    "Order FIRST: solo's boss-arena extras online: supply crates and Supply Line, named guns as rewards, the refine card",
-    "Order NEXT: the last three bosses online (Uroboros Aheri, Uroboros Wesker, Wesker); the other 8 \"?\" stops online; what your partner sees of you (your real guns on their copy, your gun looks when they have the pack)",
-    "Order LATER: DAILY RUN for two, STYLE RUN for two, lobbies posted on Discord, team perks, quick messages, the host removing a player, online without the early-test label",
-    "B1 startat: test builds' ONLINE CO-OP gets START AT (arena 1, 4, 8 or 12): the run opens at that boss with a loadout for its place and posts nothing",
-    "S1 both: both see both crates (yours gold, your partner's blue); only the owner takes theirs, a partner breaking it puts it back",
-    "E1 easier: Josh's partner online reads \"Josh's team clears the way: the next arena is one tier easier\"",
-    "E2 team: the Bounty Board online is the team's contract: 18 melee kills between you, or neither of you hit; deposit and pay the team's, a pick each",
-    "D1 pair (when DAILY for two comes): the day draws a pair, the partner seat gets a second character and outfit",
-    "Y1 showdown (when STYLE for two comes): each player's own gauge, points and rank; stages won decide; split screen and online; a SHOWDOWN board",
-    "L1 post (when Discord lobbies come): a post per public lobby through the server and the bot, updated as it fills, gone when the run ends, JOIN if RE5 takes Steam's join link",
-    "M1 lines (when quick messages come): four lines and a marker: NEED AMMO, WAIT FOR ME, OVER HERE, GO",
-    "P1 team perks (when they come): Crossfire, Back to Back, Shared Supplies, Spotter and Avenger do (Avenger: your pick over my maybe); Lifeline maybe"
+    "Order FIRST: fix what stopped the 11 Dec evening's tries (\"advertised enemy budget differs\" 63 vs 50 three times, \"starting weapon could not be prepared\" once)",
+    "Order NEXT, in the page's order: finding a partner; keep players without the mod out; a failed join that says why; solo's boss-arena extras online (11 Dec First); the last three bosses with START AT; the other 8 stops; what your partner sees of you",
+    "Order LATER: the rest of the 11 Dec Later list (DAILY and STYLE for two, team perks, quick messages, the early-test label)",
+    "F1 post (not my pick, the online hour): in the game a hosts count on ONLINE CO-OP and Quick Join that hosts when nobody is, plus the Discord post per public lobby through the server and the bot (L1)",
+    "V1 hide: Rogue lobbies hidden from RE5's own Mercenaries search, only Rogue's Quick Join and Browse Hosts find them; invites still work; Ghidra first, removing after the check as the fallback",
+    "I1 ask: test builds ask WHAT HAPPENED? after a try with no arena (NOBODY TO PLAY WITH, COULDN'T JOIN, MY PARTNER LEFT OR DROPPED, JUST LOOKING), at most once a day, the answer with that try's logs and on the desk's row",
+    "P1 ask: a public build's first online try asks HELP THE ONLINE WORK? SEND THIS ONE / ALWAYS SEND ONLINE LOGS / NOT NOW / NEVER ASK AGAIN, a MOD SETTINGS switch, online only",
+    "Your idea: \"lower the amount of enemies in online by a bit\" (its own card)"
    ],
    "checks": [
     {
@@ -16461,6 +16486,109 @@
    "commits": [
     "390482ea"
    ]
+  },
+  {
+   "id": "enhanced-movement-doesn-t-work-with-bing",
+   "title": "Enhanced movement doesn't work with bingo project, something we can do?",
+   "ask": "Enhanced movement doesn't work with bingo project, something we can do?",
+   "source": "You, 2026-12-19",
+   "area": "gameplay",
+   "priority": "next",
+   "rank": 88,
+   "stage": "testing",
+   "created": "2026-12-19T21:24:05+01:00",
+   "updated": "2026-12-19T22:23:24+01:00",
+   "history": [
+    {
+     "at": "2026-12-19T21:24:05+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-19T21:24:05+01:00",
+     "by": "you",
+     "stage": "building",
+     "text": "Sent to Claude: build it"
+    },
+    {
+     "at": "2026-12-19T21:24:13+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Finding why Enhanced Movement and Project Bingo clash (both mods' code and our loader)"
+    },
+    {
+     "at": "2026-12-19T21:42:11+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Cause found (static read of EM 3.5/4.0 and Bingo V2/V3, tester taroataro's logs today: EM RUNNING alone, TURNED ITSELF OFF in every start with Bingo V3): both rewrite the same three game calls (0x007DC758 and 0x007DE1CF, the action prompts' messages; 0x00842911, the player camera's update) and both refuse to patch unless they see the game's own bytes. Bingo patches ~3 s after start, EM checks at ~6.5 s, finds Bingo's calls and switches itself off. Building: Rogue holds those three calls for EM's check, then chains them game -> Bingo -> EM -> game."
+    },
+    {
+     "at": "2026-12-19T22:13:01+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Built and tested (18 cases, negative controls); a second read caught three things, fixed: Enhanced Movement taking its hooks back, an unknown Bingo version (now hands off), a failed write counted as chained. Landing through the gate, then installing on both PCs."
+    },
+    {
+     "at": "2026-12-19T22:23:24+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Enhanced Movement and Project Bingo now run together. Both mods take the same three game calls (an action prompt's message, twice, and the player camera's update); Bingo was first, so Enhanced Movement found its calls and turned itself off (taroataro's 0.3.9g logs). Now the game's calls are kept for Enhanced Movement's check, then chained: the game -> Bingo -> Enhanced Movement -> the game, so both work. If Enhanced Movement hooks first, Bingo gets 20 s to patch; if it turns itself off, Bingo gets its calls back; a Bingo version the mod doesn't know is left as before. The second read caught th",
+     "commit": "83315c70"
+    }
+   ],
+   "progress": "Enhanced Movement and Project Bingo now run together. Both mods take the same three game calls (an action prompt's message, twice, and the player camera's update); Bingo was first, so Enhanced Movement found its calls and turned itself off (taroataro's 0.3.9g logs). Now the game's calls are kept for Enhanced Movement's check, then chained: the game -> Bingo -> Enhanced Movement -> the game, so both work. If Enhanced Movement hooks first, Bingo gets 20 s to patch; if it turns itself off, Bingo gets its calls back; a Bingo version the mod doesn't know is left as before. The second read caught th",
+   "waiting": "",
+   "checks": [
+    {
+     "text": "Put Enhanced Movement 4.0 in RogueMercenaries\\mods\\Enhanced Movement beside Project Bingo V3 (on desktop-rjc1qut its download is in Downloads: ENHANCED MOVEMENT 1142 4.0 ... .7z) and start the game: MOD SETTINGS says ENHANCED MOVEMENT: RUNNING, and Project Bingo runs (adapter.log: em+bingo: settled after N ms: 3 of 3 calls chained)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "In a run, Enhanced Movement's moves play and its page in OPTIONS works",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "El Gigante's fight (the test switch's arena 4 on desktop-rjc1qut): his climb prompt shows, you climb on him and the camera follows on his back; doors and items still show their prompts",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Start the game three or four times: RUNNING every time (the two mods hook in their own time each start)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Take Enhanced Movement out again: Project Bingo plays as before and adapter.log has no em+bingo: line",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "83315c70"
+   ]
+  },
+  {
+   "id": "fewer-enemies-online",
+   "title": "Fewer enemies online",
+   "ask": "lower the amount of enemies in online by a bit",
+   "source": "You, 2026-12-19, on the Online: The Next Things workshop: \"lower the amount of enemies in online by a bit\"",
+   "area": "online",
+   "priority": "next",
+   "rank": 89,
+   "stage": "asked",
+   "created": "2026-12-19T21:24:34+01:00",
+   "updated": "2026-12-19T21:24:34+01:00",
+   "history": [
+    {
+     "at": "2026-12-19T21:24:34+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    }
+   ]
   }
  ],
  "workshops": [
@@ -16468,7 +16596,7 @@
    "url": "https://claude.ai/artifact/Mtt1fAAf4hLrjkNE7m4QKm",
    "title": "Online: The Next Things",
    "date": "2026-12-19",
-   "state": "open",
+   "state": "answered",
    "about": "Where online stands from the testers' uploads (0 online sessions since 12 Dec, 4 of 7 tries on 11 Dec evening stopped at arena 1, Browse with 0 hosts on 18-19 Dec, a player without the mod in a tester's lobby, the 11 Dec order never built); the order of the next online work (fix the 11 Dec stops, finding a partner, keeping players without the mod out, a failed join that says why, then the 11 Dec FIRST and NEXT, the LATER list); F1 finding a partner, V1 players without the mod, I1 one question after a try with no arena, P1 public players' online logs"
   },
   {
