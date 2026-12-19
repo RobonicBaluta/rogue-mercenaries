@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-19T20:50:26+01:00",
+ "updated": "2026-12-19T21:18:37+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -10219,9 +10219,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 46,
-   "stage": "workshop",
+   "stage": "testing",
    "created": "2026-12-10T23:39:22+01:00",
-   "updated": "2026-12-19T20:50:26+01:00",
+   "updated": "2026-12-19T21:18:37+01:00",
    "history": [
     {
      "at": "2026-12-10T23:39:22+01:00",
@@ -10282,9 +10282,16 @@
      "by": "claude",
      "stage": "workshop",
      "text": "Where online stands from the testers' uploads (0 online sessions since 12 Dec, 4 of 7 tries on 11 Dec evening stopped at arena 1, Browse with 0 hosts on 18-19 Dec, a player without the mod in a tester's lobby, the 11 Dec order never built); the order of the next online work (fix the 11 Dec stops, finding a partner, keeping players without the mod out, a failed join that says why, then the 11 Dec FIRST and NEXT, the LATER list); F1 finding a partner, V1 players without the mod, I1 one question after a try with no arena, P1 public players' online logs"
+    },
+    {
+     "at": "2026-12-19T21:18:37+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Beta players' online play now reaches us: a test build sends every online try's logs, arena or not (hosting, Browse, Quick Join, an invite), with its steps in words on the desk's Tester logs row (\"no arena: Browse; 0 hosts listed; HOST PUBLIC; the lobby up (hosting); a partner joined; no Rogue hello from the partner in 6 s: refused\"). A try runs until the online flow has been off 10 s; at most 3 a start, no repeats; a game closed in a lobby sends it at the next start. Why nothing came since 0.3.7f: logs went only after an arena, and every tester try ended before one. A second read found 7 issu",
+     "commit": "b80ea036"
     }
    ],
-   "progress": "Where online stands from the testers' uploads (0 online sessions since 12 Dec, 4 of 7 tries on 11 Dec evening stopped at arena 1, Browse with 0 hosts on 18-19 Dec, a player without the mod in a tester's lobby, the 11 Dec order never built); the order of the next online work (fix the 11 Dec stops, finding a partner, keeping players without the mod out, a failed join that says why, then the 11 Dec FIRST and NEXT, the LATER list); F1 finding a partner, V1 players without the mod, I1 one question after a try with no arena, P1 public players' online logs",
+   "progress": "Beta players' online play now reaches us: a test build sends every online try's logs, arena or not (hosting, Browse, Quick Join, an invite), with its steps in words on the desk's Tester logs row (\"no arena: Browse; 0 hosts listed; HOST PUBLIC; the lobby up (hosting); a partner joined; no Rogue hello from the partner in 6 s: refused\"). A try runs until the online flow has been off 10 s; at most 3 a start, no repeats; a game closed in a lobby sends it at the next start. Why nothing came since 0.3.7f: logs went only after an arena, and every tester try ended before one. A second read found 7 issu",
    "workshop": {
     "url": "https://claude.ai/artifact/Mtt1fAAf4hLrjkNE7m4QKm",
     "title": "Online: The Next Things"
@@ -10304,6 +10311,31 @@
     "L1 post (when Discord lobbies come): a post per public lobby through the server and the bot, updated as it fills, gone when the run ends, JOIN if RE5 takes Steam's join link",
     "M1 lines (when quick messages come): four lines and a marker: NEED AMMO, WAIT FOR ME, OVER HERE, GO",
     "P1 team perks (when they come): Crossfire, Back to Back, Shared Supplies, Spotter and Avenger do (Avenger: your pick over my maybe); Lifeline maybe"
+   ],
+   "checks": [
+    {
+     "text": "Browse Hosts with nobody hosting, back out to the menus: about 10 s later LOGS SENT with a code, and Rogue Desk's Tester logs shows an \"Online try\" row reading \"no arena: Browse; 0 hosts listed\"",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Browse, then HOST PUBLIC from the empty list, wait a moment, LEAVE: one Online try row (not two) with Browse, 0 hosts listed, HOST PUBLIC, the lobby up (hosting), left the lobby",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Two PCs: host on one, join from the other, leave the lobby before READY: both PCs send, one row with both sides, the host's steps say a partner joined and their Rogue Mercenaries version",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Play an online arena to the end: the session's upload as before (arenas, how it ended) and no extra Online try row for it",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "b80ea036"
    ]
   },
   {
