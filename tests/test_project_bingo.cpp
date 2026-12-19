@@ -15,6 +15,7 @@
 #include "../adapters/re5/src/bingo_cuts.h"
 #include "../adapters/re5/src/bingo_memory.h"
 #include "../adapters/re5/src/bingo_versions.h"
+#include "../adapters/re5/src/run_map_view.h"
 #include "rm/director.h"
 #include "rm/profile.h"
 #include "rm/project_bingo.h"
@@ -399,6 +400,37 @@ TEST_CASE("Project Bingo: the cult's arena is all Zealots with one Leader at a t
     REQUIRE(id == 10);
     REQUIRE(ordinary > 0);
     CHECK(static_cast<double>(cult) / static_cast<double>(ordinary) == Catch::Approx(1.5).margin(0.05));
+}
+
+// MrPatriot's report of 2026-12-19 ("Los Iluminados" where the map's name goes): the run map names the cult's arena by its map,
+// with the cult as a tag on its picture.
+TEST_CASE("Project Bingo: the run map names Los Iluminados' arena by its map, the cult a tag", "[project-bingo]") {
+    Run run(true);
+    std::optional<Place> at;
+    for (std::uint64_t seed = 1; seed < 50 && !at; ++seed) {
+        REQUIRE(run.Start(seed, "short"));
+        at = Find(run.Layers(), bingo::kCult);
+    }
+    REQUIRE(at);
+    const RunSnapshot s = run.h.rc.Snapshot(1.0);
+    const auto map = rmre5::runmapview::Make(s.run_map, {}, {});
+    const RunMapNode& planned = run.Layers()[at->layer][at->node];
+    const MapDef* m = Shipped()->FindMapByStage(planned.map_key);
+    REQUIRE(m != nullptr);
+    const auto& node = map.layers[at->layer][at->node];
+    CHECK(node.name == m->name);
+    CHECK(node.name != Shipped()->economy().project_bingo.cult.name);
+    CHECK(node.event == "LOS ILUMINADOS");
+    for (std::size_t d = 0; d < map.layers.size(); ++d) {
+        for (std::size_t n = 0; n < map.layers[d].size(); ++n) {
+            if (d != at->layer || n != at->node) CHECK(map.layers[d][n].event.empty());
+        }
+    }
+    // With the mod gone (a saved run gone on with without it), the same run's map has no tag.
+    run.h.rc.SetProjectBingo({});
+    const auto plain = rmre5::runmapview::Make(run.h.rc.Snapshot(1.0).run_map, {}, {});
+    CHECK(plain.layers[at->layer][at->node].event.empty());
+    CHECK(plain.layers[at->layer][at->node].name == m->name);
 }
 
 TEST_CASE("Project Bingo: an arena whose part does not fit, or whose mod is gone, is the one it would have been", "[project-bingo]") {

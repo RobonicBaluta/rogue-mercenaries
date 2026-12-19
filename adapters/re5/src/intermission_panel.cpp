@@ -1596,12 +1596,23 @@ void DrawRunMap(const Canvas& c, const Layout& panel, const View& v, const ViewR
             c.draw->AddCircle(centre, d * 0.5f * c.scale, kGreen, 18, c.scale);
             c.Centred(node.rating, {r.right - d - 3.0f, picture.top + 3.0f, r.right - 3.0f, picture.top + 3.0f + d}, d * 0.66f, kGreen);
         }
+        float tagLeft = r.left;  // where the picture's next top tag starts
         if (node.fresh) {
             // A new pack's map, until this player's first win there: its tag in the picture's top left corner.
             const float size = std::max(8.0f, small * 0.8f), w = c.Width("NEW", size) + 8.0f;
             const Rect chip{r.left, picture.top, r.left + w, picture.top + size + 4.0f};
             c.Fill(chip, Fade(kGold, std::max(alpha, 0.85f)));
             c.Centred("NEW", chip, size, kInk);
+            tagLeft = chip.right;
+        }
+        // A played arena's letter keeps its corner: the tag stops short of it.
+        const float tagRight = node.rating.empty() ? r.right : r.right - std::min(18.0f, l.pictureH * 0.45f) - 5.0f;
+        if (!node.event.empty() && tagLeft + 12.0f < tagRight) {
+            // Los Iluminados' arena: their tag after NEW, in the Leader's wine red, shortened to the room there is.
+            const float size = std::max(8.0f, small * 0.8f), w = c.Width(node.event, size) + 8.0f;
+            const Rect chip{tagLeft, picture.top, std::min(tagRight, tagLeft + w), picture.top + size + 4.0f};
+            c.Fill(chip, Fade(IM_COL32(114, 24, 48, 255), std::max(alpha, 0.85f)));
+            c.Centred(node.event, {chip.left + 2.0f, chip.top, chip.right - 2.0f, chip.bottom}, size, Fade(kPaper, std::max(alpha, 0.85f)));
         }
         if (node.nightmare) {
             // A Nightmare boss (the Boss Alternative workshop): its tag in the picture's top left corner.

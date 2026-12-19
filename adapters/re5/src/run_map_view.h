@@ -64,7 +64,13 @@ inline nativemenu::RunMap Make(const std::vector<std::vector<rm::RunMapNodeView>
             node.boss = !v.boss_name.empty();
             node.nightmare = node.boss && v.nightmare;
             bossLayer = bossLayer || node.boss;
-            node.name = node.boss ? v.boss_name : !v.cult_name.empty() ? v.cult_name : !v.arena_name.empty() ? v.arena_name : v.route_name;
+            node.name = node.boss ? v.boss_name : !v.arena_name.empty() ? v.arena_name : v.route_name;
+            // Los Iluminados' arena: its map's name as any other, the cult a tag on its picture (the route's help says it too).
+            if (!node.boss && !v.stop && !v.cult_name.empty()) {
+                node.event = v.cult_name;
+                std::transform(node.event.begin(), node.event.end(), node.event.begin(),
+                               [](unsigned char ch) { return static_cast<char>(std::toupper(ch)); });
+            }
             node.stage = v.map_key;
             node.tier = std::clamp(v.tier, 1, 3);
             node.next = v.next;

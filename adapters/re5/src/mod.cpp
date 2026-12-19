@@ -11897,6 +11897,7 @@ void LogRunMap() {
             line += (n > 0 ? " | " : "") + std::to_string(node.map_key) + " " + node.route_id;
             for (const std::string& guest : node.guests) line += " +" + guest;
             if (!node.look.empty()) line += " (" + node.look + ")";
+            if (!node.bingo.empty()) line += " !" + node.bingo;  // Project Bingo's part planned there ("!cult": Los Iluminados)
             if (!node.next.empty()) {
                 line += " ->";
                 for (const int next : node.next) line += " " + std::to_string(next);

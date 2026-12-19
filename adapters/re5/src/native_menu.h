@@ -367,6 +367,9 @@ struct MapNode {
     bool fresh = false;     // a map pack's map this player has not won on yet (RunController::MapIsNew): its NEW tag
     std::string look;       // the look it is fought in, as its tag says ("NIGHT"); empty: its map as it is
     bool nightmare = false; // a boss arena's Nightmare (rm/nightmare.h): its NIGHTMARE tag, the boss named under it
+    // What the arena holds besides its map, as its tag says ("LOS ILUMINADOS", Project Bingo's cult): a tag on the picture,
+    // never the node's name (the map keeps that; MrPatriot's report of 2026-12-19). Empty: none.
+    std::string event;
 };
 // A boss arena's options as posters (the Boss Alternative workshop's look "posters", 2026-12-17: "Two big posters side by
 // side, the run above; the full run map one button away"): the simple boss and the Nightmare, each with what it does, what it
