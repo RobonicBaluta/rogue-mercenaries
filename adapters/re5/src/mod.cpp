@@ -22235,17 +22235,38 @@ const char* ReactionClass(int id) {
 // Online (M11b B6) the host applies its own player's hits here; a guest's go to the host (QueueOnlineSpecialHit), the
 // damage authority, and the replica it sees is never touched.
 std::string QueueOnlineSpecialHit(std::uintptr_t enemy, int damage, int reaction, double now);  // below
+bool CanReact(std::uintptr_t enemy);                                                            // below
 std::string StrikeEnemy(std::uintptr_t enemy, int damage, int reaction, double now) {
     if (g_specialsSide == SpecialsSide::OnlineGuest) {
         ++g_move.hits;
         return QueueOnlineSpecialHit(enemy, damage, reaction, now);
     }
-    if (g_specialsSide == SpecialsSide::OnlineHost) {
-        // A killing blow's blow-away first: a dead one takes no action, and online has no zero-health watch to drop it.
-        if (const auto before = engine::ReadHp(enemy); before && before->hp > 0 && damage >= before->hp)
-            engine::StartAction(enemy, re5::off::kEm10DmgFlyoff, ReactionClass(re5::off::kEm10DmgFlyoff));
-    }
+    // A killing blow's blow-away first: a dead one takes no action of its own, so it went on with the one it was in (a walk,
+    // its swing at the player) until DriveZeroHealth blew it away 1 s on. MrPatriot's report (Discord 1583782922308296845,
+    // 2026-12-19: Josh's Maximum Straight "makes the enemies react too late, so you end up being hurt"): his run of
+    // 2026-12-15, 14:36:26.445 a Majini the punch killed, still in cEm10ActAtkOneHand, hit him 0.27 s later and cut the move;
+    // at least 9 of his 14 punch kills that day stood 1 s at zero. The host always (online has no zero-health watch to drop
+    // it); here not the boss (DriveBossFall's), an add with a scripted fall (QuietAdd), one held in a player's neck snap or
+    // throw (its death is that move's and counts as its melee: kill_credit.h) nor one that cannot react now (it holds the
+    // player, climbs): those are the zero-health watch's, as before.
     const auto struck = engine::ReadHp(enemy);
+    const bool kills = struck && struck->hp > 0 && damage >= struck->hp;
+    const std::string was = kills ? engine::CurrentActionName(enemy) : std::string();
+    if (kills && (g_specialsSide == SpecialsSide::OnlineHost ||
+                  (enemy != g->boss.unit && !QuietAdd(enemy) && !killcredit::HoldOf(was).held && CanReact(enemy)))) {
+        const bool away = engine::StartAction(enemy, re5::off::kEm10DmgFlyoff, ReactionClass(re5::off::kEm10DmgFlyoff));
+        static int told = 0, toldGeneration = -1;
+        if (toldGeneration != g->matchGeneration) {
+            toldGeneration = g->matchGeneration;
+            told = 0;
+        }
+        if (g_specialsSide == SpecialsSide::Local && told++ < 8) {
+            // (No move's name: a blast goes off after its move, g_move is another's by then.)
+            RM_LOGI("special: a killing blow (%d on %d health): %s %08X %s from %s", damage, struck->hp, engine::ClassName(enemy).c_str(),
+                    static_cast<unsigned>(enemy),
+                    away ? "blown away at once" : "not blown away (no such reaction: the zero-health watch's)", was.c_str());
+        }
+    }
     if (!director::Damage(enemy, damage)) return "missed";
     ++g_move.hits;
     g_specialVictims[enemy] = now;
@@ -28378,9 +28399,12 @@ struct BossStep {
 // in research/re5-modding-tools.md's notes); each blow lands where its limb reaches furthest from the hips, read off the
 // motions offline (scratch script reach.py over the stick-figure reader scripts/motion_sheet.py): Chris's Straight 0x12 at
 // 25 percent, Hook 0x0A 23, Haymaker 0x0F 57; Jill's Sweep Kick 0x0C 45, Flip Kick 0x0D 22; Wesker's Cobra Strike 0x12 24,
-// Jaguar Kick 0x11 28, Panther Fang 0x0A 30; Josh's Maximum Straight 0x16 26 (Reunion Josh's list, uPl04JoshCos2.arc,
+// Jaguar Kick 0x11 28, Panther Fang 0x0A 30; Josh's Maximum Straight 0x16 29 (Reunion Josh's list, uPl04JoshCos2.arc,
 // loaded with a Josh run; his own list is Chris's, so without it Chris's straight); Excella's Disco Spin 0x0E 48. The first
-// blows are cut once they have landed, so the chain flows.
+// blows are cut once they have landed, so the chain flows. Josh's was read again 2026-12-19 (MrPatriot's report): the 26 was
+// his stepping foot (bone 23, furthest ahead at frame 27 as he steps in); his fist (bone 31) is cocked at his hip until
+// frame 30, flies out from 15 to 164 cm ahead of where he began by frame 38 and is fully out at 48. At 29 percent (frame 35)
+// it is about 1.1 m out, where it meets a Majini in front of him.
 constexpr const char* kChrisAction = "pawn\\pl\\pl00\\motion\\pl00action";        // Chris's, and Josh's own (the same moves)
 constexpr const char* kJillAction = "pawn\\pl\\pl01\\motion\\pl02action";
 constexpr const char* kWeskerAction = "pawn\\pl\\pl00\\motion\\pl03action";
@@ -28419,7 +28443,7 @@ const std::vector<SkillChain>& SkillChains() {
           {0x0A, 1.4f, kWeskerAction, -1, 0, 0.30f}},
          {{260.0f, 0.7f, 2, kHead, 0.6f}, {260.0f, 0.7f, 2, kHead, 0.6f}, {280.0f, 0.6f, 3, kFly, 1.0f}},
          {104.0f, 106.0f, 96.0f}},
-        {"max_straight", kJoshReunionArchive, {{0x16, 1.2f, kJoshReunionAction, -1, 0, 0.26f}}, {{320.0f, 0.6f, 3, kFly, 1.0f}}, {120.0f}},
+        {"max_straight", kJoshReunionArchive, {{0x16, 1.2f, kJoshReunionAction, -1, 0, 0.29f}}, {{320.0f, 0.6f, 3, kFly, 1.0f}}, {120.0f}},
         {"max_straight_own", nullptr, {{0x12, 1.2f, kChrisAction, -1, 0, 0.25f}}, {{320.0f, 0.6f, 3, kFly, 1.0f}}, {110.0f}},
         {"disco_spin", nullptr, {{0x0E, 1.3f, kExcellaAction, -1, 0, 0.48f}}, {{300.0f, -1.0f, 8, kFly, 1.0f}}, {141.0f}},
     };
