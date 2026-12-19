@@ -629,12 +629,18 @@ struct Session {
     std::vector<int> arenas;  // the arenas fought, by number
     std::string ended;        // how it ended, in words ("" not yet)
     int rank = 0;             // what `ended` is: 3 the run's end, 2 a team wipe, 1 a stop; 0 none yet
+    std::string role;         // an online try's kept in the session file (online_try.h): "host", "guest" or "none" (never
+                              // known); "" a session's, read from `host`
 };
+/// The upload's role: a try's own ("none" is the service's ""), else a session's by `host`.
+inline std::string RoleOf(const Session& s) {
+    return s.role == "none" ? std::string() : !s.role.empty() ? s.role : s.host ? std::string("host") : std::string("guest");
+}
 
 inline nlohmann::json SessionJson(const Session& s) {
     return {{"host", s.host}, {"lobby", s.lobby ? std::to_string(s.lobby) : std::string()}, {"partner", s.partner},
             {"arenas", s.arenas}, {"ended", s.ended}, {"rank", s.rank},
-            {"epoch", s.epoch ? std::to_string(s.epoch) : std::string()}};
+            {"epoch", s.epoch ? std::to_string(s.epoch) : std::string()}, {"role", s.role}};
 }
 /// The upload's `lobby`, what the desk pairs a session's two sides by: the Steam lobby, else (it could not be read: every
 /// session of 2026-12-09 evening) the first arena's epoch, which both machines hold.
@@ -668,6 +674,8 @@ inline Session SessionFromJson(const nlohmann::json& json) {
     }
     s.ended = json.value("ended", std::string());
     s.rank = json.value("rank", 0);
+    s.role = json.value("role", std::string());
+    if (s.role != "host" && s.role != "guest" && s.role != "none") s.role.clear();
     return s;
 }
 

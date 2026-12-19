@@ -163,9 +163,9 @@ Event DoPack(PackRequest& r) {
             return e;
         }
         if (r.session) {
-            r.meta.role = r.session->host ? "host" : "guest";
+            r.meta.role = RoleOf(*r.session);    // a try's own role kept (online_try.h), else by `host`
             r.meta.partner = r.session->partner;
-            r.meta.lobby = r.session->lobby ? std::to_string(r.session->lobby) : std::string();
+            r.meta.lobby = PairKey(*r.session);  // the lobby, else the first arena's epoch
             r.meta.arenas = static_cast<int>(r.session->arenas.size());
         }
     }

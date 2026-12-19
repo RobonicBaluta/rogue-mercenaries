@@ -52,7 +52,7 @@ def free_port() -> int:
 # ---- the pretend service
 NOW = dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
 ago = lambda **kw: (NOW - dt.timedelta(**kw)).isoformat()  # noqa: E731
-LOBBY, LOBBY2 = "109775241234567890", "109775249999999999"
+LOBBY, LOBBY2, LOBBY3 = "109775241234567890", "109775249999999999", "109775241111111111"
 PUBLISHABLE, KEY = "sb_publishable_pretend", "desk-key-right"
 SVC = free_port()
 SVC_BASE = f"http://127.0.0.1:{SVC}"
@@ -78,6 +78,9 @@ UPLOADS = [
     upload("u-e", "D4N0", ago(days=2), "Dan", "inst-dan", role="host", lobby=LOBBY2, version="0.3.7a", arenas=3,
            ended="the run was won", tests=[("online-bosses#1", "worked"), ("online-bosses#3", "worked"), ("online-campaign#1", "worked")]),
     upload("u-f", "OLD1", ago(days=31), "Old", "inst-old", kind="button"),  # past the 30 days: the desk drops it too
+    # An online try that reached no arena (online_try.h, 2026-12-19): a session upload with 0 arenas.
+    upload("u-try", "TRY1", ago(minutes=15), "Fay", "inst-fay", role="host", lobby=LOBBY3,
+           ended="no arena: HOST PUBLIC; the lobby up (hosting); a partner joined; no Rogue hello from the partner in 6 s: refused (no mod?)"),
     {"id": "", "code": "NOID", "created_at": ago(minutes=5)},  # no id: dropped
     upload("u-h", "BAD1", ago(minutes=30), "Eve", "inst-eve", kind="button"),  # its address is another host's
 ]
@@ -236,8 +239,8 @@ try:
     text = json.dumps(v)
     check(KEY not in text and "signed-secret" not in text and PUBLISHABLE not in text, "the page gets no key and no signed address")
     keys = [s["key"] for s in v["sessions"]]
-    check(keys == [f"{LOBBY}-2", "Z9Z9", "BAD1", LOBBY, LOBBY2], f"sessions newest first, a lobby's second session apart ({keys})")
-    check(v["count"] == 6, f"the 31-day-old upload and the one with no id are left out ({v['count']} uploads)")
+    check(keys == [f"{LOBBY}-2", LOBBY3, "Z9Z9", "BAD1", LOBBY, LOBBY2], f"sessions newest first, a lobby's second session apart ({keys})")
+    check(v["count"] == 7, f"the 31-day-old upload and the one with no id are left out ({v['count']} uploads)")
     s = session(v, LOBBY)
     check(s.get("title") == "Online · Bob hosts, Ann joins", f"host and guest side by side: {s.get('title')}")
     check(s.get("line") == "0.3.7b · 6 arenas · stopped in arena 6: the partner left · TESTS 4 worked, 1 didn't",
@@ -256,6 +259,9 @@ try:
     d = session(v, LOBBY2)
     check(d.get("title") == "Online · Dan hosts, ? joins" and "0.3.7a" in d.get("line", ""), f"no partner named: ? ({d.get('title')})")
     check(s["folder"].endswith(f"-{LOBBY}") and c["folder"].endswith("-Z9Z9"), "the folder: <date>-<lobby or code>")
+    tr = session(v, LOBBY3)
+    check(tr.get("title") == "Online try · Fay hosts, ? joins" and "no arena: HOST PUBLIC" in tr.get("line", "")
+          and "arena" not in tr.get("line", "").split(" · ")[0], f"an online try with no arena: said so ({tr.get('title')}; {tr.get('line')})")
 
     # -- the tallies: each tester's latest mark, the newest version only
     t = v["tallies"]

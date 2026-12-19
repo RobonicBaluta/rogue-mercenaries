@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-19T11:29:16+01:00",
+ "updated": "2026-12-19T20:50:26+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -10219,9 +10219,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 46,
-   "stage": "building",
+   "stage": "workshop",
    "created": "2026-12-10T23:39:22+01:00",
-   "updated": "2026-12-11T10:08:41+01:00",
+   "updated": "2026-12-19T20:50:26+01:00",
    "history": [
     {
      "at": "2026-12-10T23:39:22+01:00",
@@ -10264,12 +10264,30 @@
      "by": "claude",
      "stage": "building",
      "text": "Building in four worktrees at once: (1) solo's boss-arena extras online: supply crates both PCs see, Supply Line, named guns as rewards, the refine card, Ruins' fourth reward row; (2) Uroboros Aheri, Uroboros Wesker and Wesker online + START AT in test builds; (3) the other stops online: Uroboros Sample, Elite Ambush, The Champion, Chela's Dream, the Bounty Board as a team contract, Josh's team clears the way, Hunted; (4) your real guns and gun looks on your partner's copy. Then the merge gate, a second read, both PCs"
+    },
+    {
+     "at": "2026-12-19T20:34:29+01:00",
+     "by": "you",
+     "stage": "building",
+     "text": "Back to Claude: make a workshop for the next things for online also make so people that are on the beta when they play online get us logs and information if they don't already so we can continue working on the online aspect"
+    },
+    {
+     "at": "2026-12-19T20:37:24+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Finding why beta players' online play sends no logs since 0.3.7f (crashes still do): the upload waits for an arena, and their tries end before one (a partner without the mod refused, Browse with 0 hosts). Building: every online try sends its logs and a short online summary; then the workshop for the next online things"
+    },
+    {
+     "at": "2026-12-19T20:50:26+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "Where online stands from the testers' uploads (0 online sessions since 12 Dec, 4 of 7 tries on 11 Dec evening stopped at arena 1, Browse with 0 hosts on 18-19 Dec, a player without the mod in a tester's lobby, the 11 Dec order never built); the order of the next online work (fix the 11 Dec stops, finding a partner, keeping players without the mod out, a failed join that says why, then the 11 Dec FIRST and NEXT, the LATER list); F1 finding a partner, V1 players without the mod, I1 one question after a try with no arena, P1 public players' online logs"
     }
    ],
-   "progress": "Building in four worktrees at once: (1) solo's boss-arena extras online: supply crates both PCs see, Supply Line, named guns as rewards, the refine card, Ruins' fourth reward row; (2) Uroboros Aheri, Uroboros Wesker and Wesker online + START AT in test builds; (3) the other stops online: Uroboros Sample, Elite Ambush, The Champion, Chela's Dream, the Bounty Board as a team contract, Josh's team clears the way, Hunted; (4) your real guns and gun looks on your partner's copy. Then the merge gate, a second read, both PCs",
+   "progress": "Where online stands from the testers' uploads (0 online sessions since 12 Dec, 4 of 7 tries on 11 Dec evening stopped at arena 1, Browse with 0 hosts on 18-19 Dec, a player without the mod in a tester's lobby, the 11 Dec order never built); the order of the next online work (fix the 11 Dec stops, finding a partner, keeping players without the mod out, a failed join that says why, then the 11 Dec FIRST and NEXT, the LATER list); F1 finding a partner, V1 players without the mod, I1 one question after a try with no arena, P1 public players' online logs",
    "workshop": {
-    "url": "https://claude.ai/artifact/U371pzpy7CfqQi25sbirEP",
-    "title": "Online: Next Moves"
+    "url": "https://claude.ai/artifact/Mtt1fAAf4hLrjkNE7m4QKm",
+    "title": "Online: The Next Things"
    },
    "waiting": "",
    "decisions": [
@@ -16414,6 +16432,13 @@
   }
  ],
  "workshops": [
+  {
+   "url": "https://claude.ai/artifact/Mtt1fAAf4hLrjkNE7m4QKm",
+   "title": "Online: The Next Things",
+   "date": "2026-12-19",
+   "state": "open",
+   "about": "Where online stands from the testers' uploads (0 online sessions since 12 Dec, 4 of 7 tries on 11 Dec evening stopped at arena 1, Browse with 0 hosts on 18-19 Dec, a player without the mod in a tester's lobby, the 11 Dec order never built); the order of the next online work (fix the 11 Dec stops, finding a partner, keeping players without the mod out, a failed join that says why, then the 11 Dec FIRST and NEXT, the LATER list); F1 finding a partner, V1 players without the mod, I1 one question after a try with no arena, P1 public players' online logs"
+  },
   {
    "url": "https://claude.ai/artifact/6yuPBU8QJw6NMkjqt8Zbmu",
    "title": "Interactive Leaderboard",

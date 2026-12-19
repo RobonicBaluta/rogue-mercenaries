@@ -2154,10 +2154,13 @@ def tester_session(key: str, ups: list[dict]) -> dict:
         return next((u["partner"] for u in reversed(side[other]) if u["partner"]), "")
     host, guest = name("host", "guest"), name("guest", "host")
     online = bool(lobby) or (first["kind"] == "session" and bool(first["role"]))
+    # An online try that reached no arena (online_try.h, 2026-12-19): a "session" upload with 0 arenas, "no arena: ..." its end.
+    tried = all(u["kind"] == "session" and not u["arenas"] and u["ended"].startswith("no arena:") for u in ups)
     if online:
-        title = f"Online · {host or '?'} hosts, {guest or '?'} joins"
+        title = f"{'Online try' if tried else 'Online'} · {host or '?'} hosts, {guest or '?'} joins"
     else:
-        title = {"crash": "Crash", "previous": "Earlier run", "button": "Sent by hand"}.get(first["kind"], "Run") + f" · {first['steam']}"
+        title = {"crash": "Crash", "previous": "Earlier run", "button": "Sent by hand",
+                 "session": "Online try" if tried else "Online"}.get(first["kind"], "Run") + f" · {first['steam']}"
         if first["role"]:
             title += f" ({first['role']}" + (f", with {first['partner']})" if first["partner"] else ")")
     versions = list(dict.fromkeys(u["version"] for u in ups if u["version"]))

@@ -1,5 +1,6 @@
 #include "hook_create.h"
 #include "online_sessions.h"
+#include "online_try.h"
 
 #include <algorithm>
 #include <array>
@@ -739,6 +740,7 @@ int __fastcall CreateSessionDetour(std::uintptr_t manager, void*, std::uintptr_t
             RM_LOGI("online lobby: published Rogue build and gameplay match filter");
         } else {
             RM_LOGW("online lobby: Steam could not advertise the Rogue lobby");
+            onlinetry::Note("Steam could not list the lobby");
             autopilot::FailOnlineEntry();
         }
     }
@@ -754,7 +756,10 @@ int __fastcall SearchSessionsDetour(std::uintptr_t manager, void*, std::uintptr_
         g_searchFiltered = filtered;
         if (rogue) {
             if (filtered) RM_LOGI("online lobby: searching Steam worldwide for matching Rogue hosts");
-            else RM_LOGW("online lobby: compatibility filter unavailable, public selection disabled");
+            else {
+                RM_LOGW("online lobby: compatibility filter unavailable, public selection disabled");
+                onlinetry::Note("the search's version filter unavailable");
+            }
         }
         std::lock_guard lock(g_statusMutex);
         g_status.searchComplete = false;

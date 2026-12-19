@@ -30,6 +30,7 @@
 #include "native_menu.h"
 #include "online_maps.h"
 #include "online_sessions.h"
+#include "online_try.h"
 #include "re5_layout.h"
 
 namespace rmre5::autopilot {
@@ -137,6 +138,20 @@ DWORD g_browserProgressAt = 0; // protected by g_browserMutex
 std::uint64_t g_listSettledAt = 0;
 std::vector<online_lobby::Listing> g_listings;
 std::uint64_t g_listingsAt = 0;
+// The hosts count last logged (and noted for the online try's upload, online_try.h): set again by each settled search, so a
+// second search with the same count still says it.
+std::size_t g_loggedHosts = static_cast<std::size_t>(-1);
+std::ptrdiff_t g_loggedGreyed = -1;
+void LogHostsListed(const std::vector<online_lobby::Listing>& listings) {
+    const auto greyed = std::count_if(listings.begin(), listings.end(),
+                                      [](const online_lobby::Listing& x) { return x.fit != online_lobby::Fit::Joinable; });
+    g_loggedHosts = listings.size();
+    g_loggedGreyed = greyed;
+    RM_LOGI("online lobby: %u host(s) listed, %d of another version or other files (greyed, CAN'T JOIN)",
+            static_cast<unsigned>(g_loggedHosts), static_cast<int>(greyed));
+    onlinetry::Note(std::to_string(g_loggedHosts) + (g_loggedHosts == 1 ? " host listed" : " hosts listed") +
+                    (greyed > 0 ? " (" + std::to_string(greyed) + " of another version)" : std::string()));
+}
 // Browse Hosts as the workshop drew it (the user's answers, 2026-12-10). Game menu thread only:
 // - the player moved the cursor in this list (until then it stays on the best connection, B4);
 bool g_browseMoved = false;
@@ -964,6 +979,9 @@ void __fastcall Move26Detour(std::uintptr_t self, void*) {
         RM_LOGW("online lobby: native %s join failed (dialog=%d, code=%08X, step=%u)",
                 invited ? "invite" : "public", ReadOr<int>(self + 0x16C, -1),
                 ReadOr<unsigned>(self + 0x180, 0), static_cast<unsigned>(substate));
+        char code[16];
+        std::snprintf(code, sizeof(code), "%08X", ReadOr<unsigned>(self + 0x180, 0));
+        onlinetry::Note(std::string(invited ? "the invite's join failed (code " : "the join failed (code ") + code + ")");
     }
     if (invited && before == 10 && state == 80)
         RM_LOGI("online invite: RE5 accepted the guest into the Mercenaries ready lobby");
@@ -975,6 +993,7 @@ void __fastcall Move26Detour(std::uintptr_t self, void*) {
         g_listSettledAt = GetTickCount64();
         g_listings = online_sessions::ListedHosts();
         g_listingsAt = g_listSettledAt;
+        LogHostsListed(g_listings);  // each settled search says its count
         for (const auto& l : g_listings) {
             RM_LOGI("online lobby: listed \"%s\": arena %d, pick %s, ping %s", l.name.c_str(), l.stage, l.wear.empty() ? "-" : l.wear.c_str(),
                     l.ping >= 0 ? (std::to_string(l.ping) + " ms").c_str() : online_sessions::PingStillMeasuring() ? "still measured" : "unknown");
@@ -1013,14 +1032,7 @@ void __fastcall Move26Detour(std::uintptr_t self, void*) {
             g_listingsAt = GetTickCount64();
             const auto greyed = std::count_if(g_listings.begin(), g_listings.end(),
                                               [](const online_lobby::Listing& x) { return x.fit != online_lobby::Fit::Joinable; });
-            static std::size_t loggedHosts = static_cast<std::size_t>(-1);
-            static std::ptrdiff_t loggedGreyed = -1;
-            if (g_listings.size() != loggedHosts || greyed != loggedGreyed) {
-                loggedHosts = g_listings.size();
-                loggedGreyed = greyed;
-                RM_LOGI("online lobby: %u host(s) listed, %d of another version or other files (greyed, CAN'T JOIN)",
-                        static_cast<unsigned>(loggedHosts), static_cast<int>(greyed));
-            }
+            if (g_listings.size() != g_loggedHosts || greyed != g_loggedGreyed) LogHostsListed(g_listings);
         }
         for (int i = 0; i < view.count; ++i) {
             const auto address = self + 0x1A0 + 0x30 * i;
@@ -1061,6 +1073,8 @@ void __fastcall Move26Detour(std::uintptr_t self, void*) {
         if (OnlineEntryStatus() == OnlineEntryPhase::Connecting)
             RM_LOGW("online lobby: native %s timed out, Back can cancel it",
                     view.state == online_lobby::State::Searching ? "search" : "join");
+        if (OnlineEntryStatus() == OnlineEntryPhase::Connecting)
+            onlinetry::Note(view.state == online_lobby::State::Searching ? "the search timed out" : "the join timed out");
         if (view.state == online_lobby::State::Searching) view.timedOut = true;
         FailOnlineEntry();
     }

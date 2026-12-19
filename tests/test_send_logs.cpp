@@ -499,3 +499,185 @@ TEST_CASE("A host known late is a host; the first arena's epoch pairs the sides 
     CHECK(PairKey(withLobby) == "109775241234567890");
     CHECK(SessionFromJson(nlohmann::json::parse(R"({"epoch":"12x"})")).epoch == 0);
 }
+
+// ---- an online try that reaches no arena (adapters/re5/src/online_try.h; the user's ask on the desk's "online" card,
+// 2026-12-19: the beta's online play sent no logs since 0.3.7f, every try in the testers' logs ending before an arena) ----
+#include "../adapters/re5/src/online_try.h"
+
+namespace onlinetry = rmre5::onlinetry;
+namespace {
+
+onlinetry::Tick TryOnline(double now, const char* role = "", std::uint64_t lobby = 0, std::string partner = {}) {
+    onlinetry::Tick t;
+    t.now = now;
+    t.online = true;
+    t.role = role;
+    t.lobby = lobby;
+    t.partner = std::move(partner);
+    return t;
+}
+onlinetry::Tick TryOff(double now, std::uint32_t revision = 0) {
+    onlinetry::Tick t;
+    t.now = now;
+    t.revision = revision;
+    t.noted = revision != 0;
+    return t;
+}
+}  // namespace
+
+TEST_CASE("An online try's steps: in order, a repeat counted, one line for the desk", "[send-logs][online-try]") {
+    onlinetry::Notes n;
+    CHECK(n.empty());
+    CHECK(n.revision() == 0);
+    n.Add("HOST PUBLIC");
+    n.Add("the lobby up (hosting)");
+    n.Add("a partner joined");
+    n.Add("no Rogue hello from the partner in 6 s: refused (no mod?)");
+    n.Add("the partner left (refused)");
+    n.Add("a partner joined");
+    n.Add("a partner joined");  // the same step again: counted
+    n.Add("");                  // nothing
+    CHECK(n.size() == 6);
+    CHECK(n.revision() == 7);
+    CHECK(n.Line(500) == "HOST PUBLIC; the lobby up (hosting); a partner joined; no Rogue hello from the partner in 6 s: refused (no mod?); "
+                         "the partner left (refused); a partner joined (x2)");
+    CHECK(n.List() == "  HOST PUBLIC\n  the lobby up (hosting)\n  a partner joined\n"
+                      "  no Rogue hello from the partner in 6 s: refused (no mod?)\n  the partner left (refused)\n  a partner joined (x2)\n");
+    // Too long: the first whole steps that fit, then how it ended.
+    CHECK(n.Line(80) == "HOST PUBLIC; the lobby up (hosting); a partner joined ... a partner joined (x2)");
+    CHECK(n.Line(80).size() <= 80);
+    // The upload's `ended`: the service keeps 160 characters.
+    const std::string ended = onlinetry::Ended(n);
+    CHECK(ended.rfind("no arena: HOST PUBLIC; ", 0) == 0);
+    CHECK(ended.size() <= 160);
+    const std::string tail = " ... a partner joined (x2)";
+    CHECK(ended.compare(ended.size() - tail.size(), tail.size(), tail) == 0);
+}
+
+TEST_CASE("An online try's steps past 40: the first ten and the last thirty kept, the rest counted", "[send-logs][online-try]") {
+    onlinetry::Notes n;
+    for (int i = 1; i <= 45; ++i) n.Add(std::to_string(i) + " hosts listed");
+    CHECK(n.size() == onlinetry::Notes::kKeep);
+    const std::string list = n.List();
+    CHECK(list.find("  10 hosts listed\n  (5 more steps left out)\n  16 hosts listed\n") != std::string::npos);
+    CHECK(list.rfind("  45 hosts listed\n") == list.size() - 18);
+    CHECK(n.Line(1000).find("10 hosts listed; (5 more); 16 hosts listed") != std::string::npos);
+}
+
+TEST_CASE("An online try runs from the online flow's start until it has been off 10 s", "[send-logs][online-try]") {
+    using Step = onlinetry::Watch::Step;
+    onlinetry::Watch w;
+    CHECK(w.Observe(TryOff(0)) == Step::None);
+    CHECK(w.Observe(TryOnline(1, "guest")) == Step::Started);  // Browse
+    CHECK(w.Observe(TryOnline(2, "guest")) == Step::None);
+    // Browse's empty list: HOST PUBLIC leaves the search and ONLINE CO-OP comes back first (the flow off a few seconds).
+    CHECK(w.Observe(TryOff(3)) == Step::None);
+    CHECK(w.Observe(TryOff(8)) == Step::None);
+    CHECK(w.Observe(TryOnline(9, "host", 42, "Partner")) == Step::None);  // the same try goes on as the host's
+    CHECK(w.Observe(TryOnline(10, "guest")) == Step::None);               // a host stays a host
+    CHECK(w.Observe(TryOff(11)) == Step::None);
+    CHECK(w.Observe(TryOff(20.9)) == Step::None);
+    CHECK(w.Observe(TryOff(21)) == Step::Ended);  // 10 s off
+    CHECK_FALSE(w.active());
+    CHECK(w.current().role == "host");
+    CHECK(w.current().lobby == 42);
+    CHECK(w.current().partner == "Partner");
+    CHECK(onlinetry::PairKey(w.current()) == "42");
+    CHECK(w.Observe(TryOff(40)) == Step::None);
+
+    // A step noted with the flow off ("PUBLIC SEARCH UNAVAILABLE"): a try of its own, ended 10 s later; a new step (the row
+    // pressed again) keeps it going, so the presses are one try.
+    onlinetry::Watch off;
+    CHECK(off.Observe(TryOff(100, 1)) == Step::Started);
+    CHECK(off.Observe(TryOff(105, 1)) == Step::None);
+    CHECK(off.Observe(TryOff(108, 2)) == Step::None);  // pressed again
+    CHECK(off.Observe(TryOff(117, 2)) == Step::None);
+    CHECK(off.Observe(TryOff(118, 2)) == Step::Ended);
+    CHECK(off.current().role.empty());
+    // Not at the menus (an offline run started): it still ends (the 18 Dec review: a late note kept a try open through one).
+    onlinetry::Watch run;
+    run.Observe(TryOff(0, 1));
+    CHECK(run.Observe(TryOff(10, 1)) == Step::Ended);
+}
+
+TEST_CASE("An online try with a session in it: what the session sent is not sent again; a loaded match pairs it", "[send-logs][online-try]") {
+    using Step = onlinetry::Watch::Step;
+    onlinetry::Watch w;
+    w.Observe(TryOnline(0, "guest", 7));
+    onlinetry::Tick match = TryOnline(1, "guest", 7);
+    match.session = true;
+    CHECK(w.Observe(match) == Step::None);
+    onlinetry::Tick menusInSession = TryOff(2);
+    menusInSession.session = true;  // the session not ended yet: the try goes on
+    CHECK(w.Observe(menusInSession) == Step::None);
+    w.SessionSent();                              // its upload took the steps so far
+    CHECK(w.Observe(TryOff(12)) == Step::None);   // the session over: 10 s from here
+    CHECK(w.Observe(TryOff(22)) == Step::Ended);
+    CHECK(w.current().afterSession);
+
+    // A match that loaded and played no arena sent nothing of its own: the try sends, paired by the match's epoch when no
+    // lobby was read (the 18 Dec review).
+    onlinetry::Watch unsent;
+    unsent.Observe(TryOnline(0, "host"));
+    unsent.SessionUnsent(0, 139095929226866ull);
+    CHECK(onlinetry::PairKey(unsent.current()) == "139095929226866");
+    unsent.SessionUnsent(55, 1);  // the first epoch kept; a lobby read wins
+    CHECK(onlinetry::PairKey(unsent.current()) == "55");
+    CHECK_FALSE(unsent.current().afterSession);
+}
+
+TEST_CASE("Which tries go: steps needed, three a start, never the same steps twice running", "[send-logs][online-try]") {
+    onlinetry::Gate g;
+    onlinetry::Notes none;
+    CHECK(g.Take(none) == "nothing noted");
+    onlinetry::Notes a, b, c, d;
+    a.Add("Quick Join: public search unavailable");
+    b.Add("Browse");
+    b.Add("0 hosts listed");
+    c.Add("HOST PUBLIC");
+    d.Add("a Steam invite");
+    CHECK(g.Take(a).empty());
+    CHECK(g.Take(a) == "the same steps as the last try sent");  // the row pressed again later
+    CHECK(g.Take(b).empty());
+    CHECK(g.Take(a).empty());  // not the last one: it goes
+    CHECK(g.sent() == 3);
+    CHECK(g.Take(c) == "3 tries sent this start already");
+    CHECK(g.Take(d) == "3 tries sent this start already");
+}
+
+TEST_CASE("A try kept in the session file keeps its role, and a closed game says how far it got", "[send-logs][online-try]") {
+    onlinetry::Notes n;
+    for (int i = 0; i < 12; ++i) n.Add("step number " + std::to_string(i) + " of a long try");
+    Session kept;
+    kept.role = "none";  // never known
+    kept.ended = onlinetry::EndedKept(n);
+    CHECK(kept.ended.size() <= 110);
+    const Session back = SessionFromJson(SessionJson(kept));
+    CHECK(RoleOf(back).empty());  // the service's "" (was "guest")
+    CHECK(SessionWatch::ClosedOn(back).size() <= 160);  // "; the game closed before its logs went" fits the service's 160
+    kept.role = "host";
+    CHECK(RoleOf(SessionFromJson(SessionJson(kept))) == "host");
+    Session session;  // a session's: by `host`
+    session.host = true;
+    CHECK(RoleOf(SessionFromJson(SessionJson(session))) == "host");
+    session.host = false;
+    CHECK(RoleOf(session) == "guest");
+    CHECK(SessionFromJson(nlohmann::json::parse(R"({"role":"admin"})")).role.empty());
+}
+
+TEST_CASE("The online try's store: nothing kept before a test build enables it; taken whole", "[send-logs][online-try]") {
+    onlinetry::Take();
+    onlinetry::Note("Browse");  // a public build never enables it
+    CHECK_FALSE(onlinetry::Waiting());
+    CHECK(onlinetry::Revision() == 0);
+    onlinetry::Enable();
+    onlinetry::Note("Browse");
+    onlinetry::Note("0 hosts listed");
+    CHECK(onlinetry::Waiting());
+    CHECK(onlinetry::Revision() == 2);
+    CHECK(onlinetry::Peek().size() == 2);
+    const onlinetry::Notes taken = onlinetry::Take();
+    CHECK(taken.Line(160) == "Browse; 0 hosts listed");
+    CHECK_FALSE(onlinetry::Waiting());
+    CHECK(onlinetry::Revision() == 0);
+}

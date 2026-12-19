@@ -28,6 +28,10 @@ struct SendLogsState {
     bool wantFlush = false;   // the outbox goes at the next quiet moment in the menus
     bool failureShown = false;  // an automatic upload's failure said once a start (the button's always)
     std::uint64_t chipLobby = 0;  // the lobby whose host's TEST BUILD was logged
+    onlinetry::Watch tries;       // an online try, the flow's start until it is off 10 s (online_try.h): its own upload
+    onlinetry::Gate tryGate;      // which tries go, this start's (onlinetry::kMaxPerStart at most, no repeats)
+    int triesSeen = 0;            // this start's
+    std::uint32_t tryWritten = 0;  // the notes' revision last kept in the session file
 };
 SendLogsState g_sendLogs;
 
@@ -147,7 +151,9 @@ sendlogs::PackRequest PackRequestFor(const char* kind) {
     if (!g_boards.who.secret.empty()) r.secrets.push_back(g_boards.who.secret);  // overwritten in a crash dump, never sent
     r.summary = std::string("mod ") + kModVersion + " adapter " + kAdapterVersion + "\ncapabilities " + g->run->capabilities().ToString() +
                 "\nonline more enemies " + (g->settings.onlineMoreEnemies ? "on" : "off") + ", bosses " +
-                (g->settings.onlineBosses ? "on" : "off") + " (TEST BUILD row " + (g->settings.testBuildOnline ? "ON" : "OFF") + ")\n";
+                (g->settings.onlineBosses ? "on" : "off") + " (TEST BUILD row " + (g->settings.testBuildOnline ? "ON" : "OFF") + ")\n" +
+                "online tries this start: " + std::to_string(g_sendLogs.triesSeen) + " (" + std::to_string(g_sendLogs.tryGate.sent()) +
+                " sent by themselves)\n";
     if (g->onlineIdentity.valid()) r.summary += "online identity config_sha256=" + g->onlineIdentity.configSha256 + "\n";
     return r;
 }
@@ -166,6 +172,7 @@ bool SendLogsAtMenus() { return nativemenu::MenuAtInput() && !g->match.inMatch; 
 void StartSendLogs() {
     auto& s = g_sendLogs;
     s.started = true;
+    onlinetry::Enable();  // the online flow's steps noted from here (online_try.h)
     {
         const nlohmann::json state = nlohmann::json::parse(ReadSmallFile(SendLogsFile(L"send_logs.json")), nullptr, false);
         if (state.is_object()) {
@@ -273,6 +280,75 @@ void TakeSendLogsEvents() {
     }
 }
 
+// An online try (online_try.h, the user's ask of 2026-12-19): from the online flow's start until it has been off 10 s. Its
+// steps go as an upload of their own ("session", 0 arenas, the steps in `ended` and summary.txt), unless a session in it sent
+// them already; kept in the session file while it runs, in case the game closes on it (sent at the next start as "previous").
+void DriveOnlineTry(double now, const sendlogs::SessionTick& t, const std::filesystem::path& marker) {
+    auto& s = g_sendLogs;
+    onlinetry::Tick tt;
+    tt.now = now;
+    tt.online = t.online;
+    tt.session = s.watch.active();
+    tt.noted = onlinetry::Waiting();
+    tt.revision = onlinetry::Revision();
+    const int mode = g->onlineMenuMode;
+    tt.role = mode == 3 || mode == 4 ? "host" : mode >= 1 && mode <= 6 ? "guest" : t.host ? "host" : "";
+    tt.lobby = t.lobby;
+    tt.partner = t.partner;
+    const auto step = s.tries.Observe(tt);
+    const onlinetry::Try& tr = s.tries.current();
+    if (step == onlinetry::Watch::Step::Started) {
+        ++s.triesSeen;
+        s.tryWritten = 0;
+        RM_LOGI("send logs: an online try started (%s; try %d this start)", tr.role.empty() ? "role not known yet" : tr.role.c_str(), s.triesSeen);
+    }
+    if (step != onlinetry::Watch::Step::Ended) {
+        // Kept while it runs and has steps (a session's own file stands while one is on).
+        if (s.tries.active() && !tt.session && g->settings.sendLogsAuto && tt.revision != 0 && tt.revision != s.tryWritten) {
+            s.tryWritten = tt.revision;
+            sendlogs::Session kept;
+            kept.host = tr.role == "host";
+            kept.role = tr.role.empty() ? "none" : tr.role;
+            kept.lobby = tr.lobby;
+            kept.epoch = tr.epoch;
+            kept.partner = tr.partner;
+            kept.ended = onlinetry::EndedKept(onlinetry::Peek());
+            WriteSmallFile(marker, sendlogs::SessionJson(kept).dump() + "\n");
+        }
+        return;
+    }
+    const onlinetry::Notes notes = onlinetry::Take();
+    {
+        std::error_code ec;
+        std::filesystem::remove(marker, ec);
+    }
+    const std::string ended = onlinetry::Ended(notes);
+    if (notes.empty()) {
+        RM_LOGI("send logs: the online try ended with nothing noted%s; nothing sent", tr.afterSession ? " after the session that sent" : "");
+        return;
+    }
+    if (!g->settings.sendLogsAuto) {
+        RM_LOGI("send logs: the online try ended (%s); SEND LOGS is OFF, nothing sent", ended.c_str());
+        return;
+    }
+    if (const std::string why = s.tryGate.Take(notes); !why.empty()) {
+        RM_LOGI("send logs: the online try ended (%s); %s, nothing sent", ended.c_str(), why.c_str());
+        return;
+    }
+    sendlogs::PackRequest r = PackRequestFor(sendlogs::kSession);
+    r.meta.role = tr.role;
+    r.meta.partner = tr.partner;
+    r.meta.lobby = onlinetry::PairKey(tr);
+    r.meta.arenas = 0;
+    r.meta.ended = ended;
+    r.summary += "online try, no arena (" + (tr.role.empty() ? std::string("role not known") : tr.role) +
+                 (tr.afterSession ? "; the steps after a session that sent its own" : "") + "):\n" + notes.List();
+    RM_LOGI("send logs: the online try ended (%s; %zu step(s), %s, partner %s, lobby %s): packing its logs (%d of %d this start)",
+            ended.c_str(), notes.size(), tr.role.empty() ? "role not known" : tr.role.c_str(), tr.partner.empty() ? "not known" : "known",
+            r.meta.lobby.empty() ? "not read" : r.meta.lobby.c_str(), s.tryGate.sent(), onlinetry::kMaxPerStart);
+    sendlogs::Pack(std::move(r));
+}
+
 // The game thread, each tick (after the leaderboards'): the session watched, the outbox sent from the menus.
 void DriveSendLogs(double now) {
     if (!TestBuild()) return;
@@ -314,12 +390,19 @@ void DriveSendLogs(double now) {
             std::error_code ec;
             std::filesystem::remove(marker, ec);
             if (!sendlogs::WorthSending(session)) {
-                RM_LOGI("send logs: the online session ended (%s) with no arena played; nothing sent", session.ended.c_str());
+                // Not its own upload: the try it was part of sends (online_try.h), this said among its steps.
+                RM_LOGI("send logs: the online session ended (%s) with no arena played; the online try it was in sends", session.ended.c_str());
+                onlinetry::Note("a match loaded, " + session.ended);
+                s.tries.SessionUnsent(session.lobby, session.epoch);  // the two sides' tries paired as the session would be
             } else if (!g->settings.sendLogsAuto) {
                 RM_LOGI("send logs: the online session ended (%s); SEND LOGS is OFF, nothing sent", session.ended.c_str());
             } else {
                 sendlogs::PackRequest r = PackRequestFor(sendlogs::kSession);
                 FillSessionMeta(r.meta, session);
+                if (const onlinetry::Notes steps = onlinetry::Take(); !steps.empty())
+                    r.summary += "online steps before and in it:\n" + steps.List();
+                s.tries.SessionSent();  // the steps so far went with it; the try's upload has only what follows
+                s.tryWritten = 0;
                 RM_LOGI("send logs: the online session ended (%s; %zu arena(s), %s, partner %s, lobby %s): packing its logs", session.ended.c_str(),
                         session.arenas.size(), r.meta.role.c_str(), session.partner.empty() ? "not known" : "known", r.meta.lobby.c_str());
                 sendlogs::Pack(std::move(r));
@@ -328,6 +411,7 @@ void DriveSendLogs(double now) {
         }
         case sendlogs::SessionWatch::Step::None: break;
     }
+    DriveOnlineTry(now, t, marker);
     // Never during a fight (the user's decision): uploads go from the menus only, and one under way stops if a fight starts.
     sendlogs::SetMayUpload(t.atMenus);
     if (t.atMenus && !s.menus) {
@@ -351,6 +435,9 @@ void SendLogsNow(const char* from) {
     if (s.watch.active()) {
         FillSessionMeta(r.meta, s.watch.session());
         r.meta.ended = "SEND LOGS NOW during the session";
+    }
+    if (s.tries.active()) {
+        if (const onlinetry::Notes steps = onlinetry::Peek(); !steps.empty()) r.summary += "the online try so far:\n" + steps.List();
     }
     sendlogs::Pack(std::move(r));
     s.wantFlush = true;
@@ -468,7 +555,7 @@ void TestBuildScreen(nativemenu::ScreenId id, nativemenu::Screen& screen) {
         const auto at = static_cast<std::ptrdiff_t>(TestRowsAt(screen, "MAKE A BUG REPORT"));
         std::vector<nativemenu::Item> rows;
         rows.push_back(TestValueRow("SEND LOGS",
-                                    g->settings.sendLogsAuto ? "Test build: your online sessions' and crashes' logs go to\nthe mod's developer by themselves."
+                                    g->settings.sendLogsAuto ? "Test build: the logs of your online play and crashes go to\nthe mod's developer by themselves."
                                                              : "Only SEND LOGS NOW sends your logs.",
                                     {"AUTO", "OFF"}, g->settings.sendLogsAuto ? 0 : 1, "radio", kTestRowSendLogs));
         rows.push_back(SendNowRow(false));

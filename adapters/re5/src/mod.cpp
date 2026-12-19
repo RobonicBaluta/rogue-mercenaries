@@ -218,6 +218,7 @@
 #include "update_check.h"
 #include "rm/launcher.h"
 #include "test_checks.h"
+#include "online_try.h"
 #include "test_guide.h"
 #include "test_proof.h"
 
@@ -6629,7 +6630,11 @@ void DropOnlineContinue() {
 // (nullptr), else why not.
 const char* BeginPublicHost() {
     g->onlineMenuMode = 3;
-    if (!autopilot::OnlineFlowAvailable() || !online_sessions::RogueDiscoveryAvailable()) return "PUBLIC LOBBY UNAVAILABLE";
+    if (!autopilot::OnlineFlowAvailable() || !online_sessions::RogueDiscoveryAvailable()) {
+        onlinetry::Note("HOST PUBLIC: public lobby unavailable");
+        return "PUBLIC LOBBY UNAVAILABLE";
+    }
+    onlinetry::Note("HOST PUBLIC");
     online_sessions::ClearPrivateHostIntent();
     host::ArmEarlyOnlineGate(autopilot::OnlineHostStage());
     autopilot::SetOnlineMercenariesRole(0);
@@ -10614,6 +10619,7 @@ private:
                     host::CancelEarlyOnlineGate();
                     if (!autopilot::OnlineFlowAvailable() || !online_sessions::RogueWorldwideSearchAvailable()) {
                         g->onlineMenuMessage = "PUBLIC SEARCH UNAVAILABLE";
+                        onlinetry::Note(row == 0 ? "Quick Join: public search unavailable" : "Browse: public search unavailable");
                         d.outcome = Outcome::Push;
                         d.next = ScreenId::OnlineStatus;
                         break;
@@ -10626,6 +10632,7 @@ private:
                     autopilot::SetOnlineMercenariesRole(1);
                     autopilot::SetOnlineGuestMode(quick, false);
                     RM_LOGI("online lobby: %s requested", quick ? "Quick Join" : "Browse");
+                    onlinetry::Note(quick ? "Quick Join" : "Browse");
                     d.outcome = Outcome::StartNativeMercenaries;
                     break;
                 }
@@ -10653,12 +10660,14 @@ private:
                     g->onlineMenuMode = 4;
                     if (!autopilot::OnlineFlowAvailable() || !online_sessions::ArmPrivateHost()) {
                         g->onlineMenuMessage = "PRIVATE PARTY UNAVAILABLE";
+                        onlinetry::Note("HOST PRIVATE: private party unavailable");
                         d.outcome = Outcome::Push;
                         d.next = ScreenId::OnlineStatus;
                     } else {
                         host::ArmEarlyOnlineGate(autopilot::OnlineHostStage());
                         autopilot::SetOnlineMercenariesRole(0);
                         RM_LOGI("online menu: invite-only Host intent handed into RE5's Duo lobby flow");
+                        onlinetry::Note("HOST PRIVATE");
                         d.outcome = Outcome::StartNativeMercenaries;
                     }
                 } else if (index == 1) {
@@ -10666,6 +10675,7 @@ private:
                     if (!autopilot::OnlineInviteFlowAvailable()) {
                         g->onlineMenuMode = 0;
                         g->onlineMenuMessage = "STEAM INVITES UNAVAILABLE";
+                        onlinetry::Note("a Steam invite: invites unavailable");
                         d.outcome = Outcome::Push;
                         d.next = ScreenId::OnlineStatus;
                         break;
@@ -10676,6 +10686,7 @@ private:
                     autopilot::SetOnlineMercenariesRole(1);
                     autopilot::SetOnlineGuestMode(false, true);
                     RM_LOGI("online menu: friend invite handed to RE5's native Steam join flow");
+                    onlinetry::Note("a Steam invite");
                     d.outcome = Outcome::StartNativeMercenaries;
                 } else if (index == 2) {
                     d.outcome = Outcome::Back;
@@ -40700,6 +40711,7 @@ void DriveRogueLobby(std::uintptr_t menu) {
             g_rogueLobby.latch = true;
             g_lobbyHeardPartner = -2;
             RM_LOGI("online lobby: the Rogue lobby is up (host %d)", autopilot::OnlineEntryIsHost() ? 1 : 0);
+            onlinetry::Note(autopilot::OnlineEntryIsHost() ? "the lobby up (hosting)" : "in the host's lobby");
         }
         level = g_rogueLobby.stack.back();
         pointerRow = std::exchange(g_rogueLobby.pointerRow, -1);
@@ -40891,6 +40903,7 @@ void DriveRogueLobby(std::uintptr_t menu) {
         g_rogueLobby.stack.clear();
         g_rogueLobby.screen.reset();
         RM_LOGI("online lobby: left from the Rogue lobby");
+        onlinetry::Note("left the lobby");
         autopilot::CancelOnlineEntry();
         return;
     }
