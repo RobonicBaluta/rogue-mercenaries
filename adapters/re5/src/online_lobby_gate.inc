@@ -50,6 +50,16 @@ void DriveOnlineLobbyGate(double now) {
             RM_LOGI("online lobby: the host's Rogue hello heard (Rogue Mercenaries %s, this PC %s)", heard.modVersion.c_str(),
                     g->onlineIdentity.modVersion.c_str());
             onlinetry::Note("the host has Rogue Mercenaries " + heard.modVersion);
+            // o-why: two versions can't play together; the player sees which one updates.
+            if (const std::string why = joinreason::VersionsApart("The host", heard.modVersion, g->onlineIdentity.modVersion); !why.empty()) {
+                g->toasts.Push(why);
+            } else if (const std::string files = joinreason::BuildsApart("The host", online_sessions::HostLobbyBuild(),
+                                                                          online_sessions::DiscoveryBuild(), true);
+                       !files.empty()) {
+                RM_LOGW("online lobby: the host's lobby is another build of the same version (%.80s)",
+                        online_sessions::HostLobbyBuild().c_str());
+                g->toasts.Push(files);
+            }
         }
         return;
     }
@@ -92,13 +102,16 @@ void DriveOnlineLobbyGate(double now) {
                     g->onlineIdentity.modVersion.c_str(), was == Verdict::Refused ? "; no longer refused" : "");
             onlinetry::Note("the partner has Rogue Mercenaries " + heard.modVersion);
             if (was == Verdict::Refused) g->toasts.Push("Your partner's Rogue Mercenaries answered: the arena can start.");
+            // o-why: two versions can't play together; the host sees which one updates.
+            if (const std::string why = joinreason::VersionsApart("Your partner", heard.modVersion, g->onlineIdentity.modVersion);
+                !why.empty())
+                g->toasts.Push(why);
             break;
         case Verdict::Refused:
             RM_LOGW("online lobby: the partner said no Rogue hello in %.0f s (partner state %d): refused, the arena will not start with them",
                     kGraceSeconds, autopilot::RogueLobbyPartnerState());
             onlinetry::Note("no Rogue hello from the partner in " + std::to_string(static_cast<int>(kGraceSeconds)) + " s: refused (no mod?)");
-            g->toasts.Push("A player without Rogue Mercenaries joined your lobby: refused. The arena will not start with them; "
-                           "LEAVE and host again to free the seat.");
+            g->toasts.Push(joinreason::kPartnerNoMod);
             break;
     }
 }

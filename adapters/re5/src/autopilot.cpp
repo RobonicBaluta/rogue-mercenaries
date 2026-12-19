@@ -28,6 +28,7 @@
 #include "log.h"
 #include "memory.h"
 #include "native_menu.h"
+#include "online_join_reason.h"
 #include "online_maps.h"
 #include "online_sessions.h"
 #include "online_try.h"
@@ -164,6 +165,13 @@ online_lobby::Row g_joiningRow;
 // The empty list's A (q-empty: HOST PUBLIC): the entry is cancelled and the menus host a public lobby (TakeHostPublicRequest).
 std::atomic<bool> g_hostPublicWanted{false};
 std::atomic<bool> g_hostPublicFromQuick{false};  // that request came from Quick Join finding nobody (F1 "post")
+// Why the last join failed, in the player's words (o-why; TakeJoinFailure, once).
+std::mutex g_joinFailureMutex;
+std::string g_joinFailure;
+void SetJoinFailure(std::string why) {
+    std::lock_guard lock(g_joinFailureMutex);
+    g_joinFailure = std::move(why);
+}
 std::uint64_t g_shownInviteLobby = 0; // game menu thread only
 // M10 local co-op (Plan::mode, costume2, skip_lobby; SetLobby).
 std::atomic<int> g_mode{0};
@@ -988,6 +996,10 @@ void __fastcall Move26Detour(std::uintptr_t self, void*) {
         char code[16];
         std::snprintf(code, sizeof(code), "%08X", ReadOr<unsigned>(self + 0x180, 0));
         onlinetry::Note(std::string(invited ? "the invite's join failed (code " : "the join failed (code ") + code + ")");
+        // o-why: RE5's own dialog says nothing of why; Steam's answer to the entry does when one came.
+        const int response = online_sessions::LastEnterResponse();
+        RM_LOGI("online lobby: Steam's answer to the lobby entry: %d", response);
+        SetJoinFailure(joinreason::JoinFailed(response));
     }
     if (invited && before == 10 && state == 80)
         RM_LOGI("online invite: RE5 accepted the guest into the Mercenaries ready lobby");
@@ -1079,8 +1091,10 @@ void __fastcall Move26Detour(std::uintptr_t self, void*) {
         if (OnlineEntryStatus() == OnlineEntryPhase::Connecting)
             RM_LOGW("online lobby: native %s timed out, Back can cancel it",
                     view.state == online_lobby::State::Searching ? "search" : "join");
-        if (OnlineEntryStatus() == OnlineEntryPhase::Connecting)
+        if (OnlineEntryStatus() == OnlineEntryPhase::Connecting) {
             onlinetry::Note(view.state == online_lobby::State::Searching ? "the search timed out" : "the join timed out");
+            SetJoinFailure(view.state == online_lobby::State::Searching ? joinreason::kSearchNoAnswer : joinreason::kNoAnswer);
+        }
         if (view.state == online_lobby::State::Searching) view.timedOut = true;
         FailOnlineEntry();
     }
@@ -1490,6 +1504,11 @@ void RequestHostPublic(bool fromQuickJoin) {
     RM_LOGI("online lobby: HOST PUBLIC from the empty host list%s", fromQuickJoin ? " (Quick Join found nobody to join)" : "");
     CancelOnlineEntry();
 }
+std::string TakeJoinFailure() {
+    std::lock_guard lock(g_joinFailureMutex);
+    return std::exchange(g_joinFailure, std::string());
+}
+
 bool TakeHostPublicRequest(bool* fromQuickJoin) {
     const bool wanted = g_hostPublicWanted.exchange(false);
     const bool quick = g_hostPublicFromQuick.exchange(false);

@@ -755,11 +755,19 @@ void __fastcall InviteLobbyDataDetour(std::uintptr_t listener, void*, const void
     g_originalLobbyDataUpdate(listener, event);
 }
 
+// Steam's last answer to a lobby entry and when (o-why: a join that fails says why; LastEnterResponse).
+std::atomic<int> g_lastEnterResponse{-1};
+std::atomic<ULONGLONG> g_lastEnterAt{0};
+
 void __fastcall LobbyEnterDetour(std::uintptr_t transport, void*, const void* event, bool ioFailure) {
     const auto expected = g_invitedLobby.load();
     const auto address = reinterpret_cast<std::uintptr_t>(event);
     const auto entered = ReadOr<std::uint64_t>(address, 0);
     const int response = ReadOr<int>(address + 0x10, -1);  // LobbyEnter_t's m_EChatRoomEnterResponse, 1 a success
+    g_lastEnterResponse = ioFailure ? -1 : response;
+    g_lastEnterAt = GetTickCount64();
+    if (response != 1 || ioFailure)
+        RM_LOGI("online lobby: Steam refused the lobby entry (response %d, io_failure %d)", response, static_cast<int>(ioFailure));
     if (g_inviteQueued.load() && expected && entered == expected) {
         RM_LOGI("online invite: Steam lobby entry response=%d io_failure=%d", response, static_cast<int>(ioFailure));
     }
@@ -1539,6 +1547,13 @@ bool HostLobbyTestBuild() {
 std::uint64_t CurrentLobbyId() { return g_discoveryLayout.load() ? CurrentLobby() : 0; }
 
 std::string DiscoveryBuild() { return DiscoveryTag(); }
+
+int LastEnterResponse() {
+    const ULONGLONG at = g_lastEnterAt.load();
+    return at && GetTickCount64() - at <= 60000 ? g_lastEnterResponse.load() : -1;
+}
+
+std::string HostLobbyBuild() { return ReadLobbyText(CurrentLobby(), kLobbyKey, kBuildLimit); }
 
 void KeepRogueLobbiesHidden() {
     if (!g_installed.load() || !g_discoveryLayout.load()) return;

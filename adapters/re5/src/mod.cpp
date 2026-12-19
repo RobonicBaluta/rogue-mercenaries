@@ -220,6 +220,7 @@
 #include "test_checks.h"
 #include "online_try.h"
 #include "lobby_post.h"
+#include "online_join_reason.h"
 #include "test_guide.h"
 #include "test_proof.h"
 
@@ -38412,6 +38413,11 @@ private:
         DriveHostPublicNext(now);  // Browse Hosts' empty list: its HOST PUBLIC (2026-12-10)
         DriveLobbyPost(now);  // a public host's lobby on the lobbies' server, ONLINE CO-OP's count (F1 "post")
         online_sessions::KeepRogueLobbiesHidden();  // Rogue lobbies out of RE5's own search once Steam is up (V1 "hide")
+        // A failed join says why (o-why): RE5's own error dialog says nothing of it.
+        if (const std::string why = autopilot::TakeJoinFailure(); !why.empty()) {
+            RM_LOGI("online lobby: the player is told: %s", why.c_str());
+            g->toasts.Push(why);
+        }
         if (g->settings.uiDemo) {
             DriveUiDemo(now);
         } else {

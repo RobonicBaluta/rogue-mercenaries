@@ -81,6 +81,11 @@ std::string DiscoveryBuild();
 // Rogue lobbies out of RE5's own search (V1 "hide", lobby_seats.h): Steam's matchmaking calls taken over once Steam is up.
 // Each tick (cheap once done); a create and a search also do it first.
 void KeepRogueLobbiesHidden();
+// A failed join that says why (o-why, online_join_reason.h): Steam's answer to this game's last lobby entry in the last
+// minute (LobbyEnter_t's EChatRoomEnterResponse: 1 entered, 4 full...; -1 none or no hook), and the joined lobby's build
+// value as its host published it ("" none; a rejoin's has its run after it).
+int LastEnterResponse();
+std::string HostLobbyBuild();
 // Test builds' logs (T2): each player's Steam name in its lobby member data (send_logs.h EncodeName), so each upload names the
 // partner. Game thread, about twice a second while the online menus run (`active`); PartnerName is the other's as last read.
 void DriveNames(const std::string& localName, bool active);

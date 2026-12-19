@@ -4,6 +4,7 @@
 // autopilot.cpp.
 
 #include <cstdint>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -127,6 +128,9 @@ void CompleteOnlineBrowser();
 /// Things workshop, 2026-12-19): the lobby then says so on its empty seat.
 void RequestHostPublic(bool fromQuickJoin = false);
 bool TakeHostPublicRequest(bool* fromQuickJoin = nullptr);
+/// Why the last join failed, in the player's words (online_join_reason.h; once, empty when none): RE5's own error dialog
+/// with Steam's answer to the entry, or the join's or the search's timeout. mod.cpp shows it.
+std::string TakeJoinFailure();
 /// Menu input bits added to the game's menu input query (kFnMenuInput) on this thread until
 /// replaced. Returns the previous bits so a caller can restore them after one move().
 unsigned InjectMenuBits(unsigned bits);
