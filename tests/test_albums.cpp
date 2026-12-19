@@ -506,7 +506,8 @@ TEST_CASE("albums: the shipped catalogue is the one set on Rogue Desk", "[music]
     const Catalog c = ParseCatalog(nlohmann::json::parse(rm::test::ReadText(rm::test::ConfigDir() / "music.json")), &error);
     CHECK(error.empty());
     // 2026-12-13 on the desk's Albums view: Resident Evil Code: Veronica X, twelve songs at 350 Credits (0.3.8b).
-    REQUIRE(c.albums.size() == 5);
+    // 2026-12-19 on the desk's Albums view: BLACKOUT PROTOCOL, six songs at 150 Credits, not public (closed betas only; 0.3.9h).
+    REQUIRE(c.albums.size() == 6);
     struct Want {
         const char* id;
         const char* title;
@@ -521,8 +522,9 @@ TEST_CASE("albums: the shipped catalogue is the one set on Rogue Desk", "[music]
                          {"resident-evil-3-nemesis", "Resident Evil 3: Nemesis", "Saori Maeda, Masami Ueda", 250, 9},
                          {"resident-evil", "Resident Evil", "Masami Ueda", 150, 8},
                          {"resident-evil-2", "Resident Evil 2", "Shusaku Uchiyama, Masami Ueda, Shun Nishigaki", 250, 8},
-                         {"resident-evil-code-veronica", "Resident Evil Code: Veronica X", "Takeshi Miura, Hijiri Anze, Sanae Kasahara", 350, 12}};
-    for (std::size_t i = 0; i < 5; ++i) {
+                         {"resident-evil-code-veronica", "Resident Evil Code: Veronica X", "Takeshi Miura, Hijiri Anze, Sanae Kasahara", 350, 12},
+                         {"blackout-protocol", "BLACKOUT PROTOCOL", "OsoLibertoso, IA generated", 150, 6}};
+    for (std::size_t i = 0; i < 6; ++i) {
         const Album& a = c.albums[i];
         INFO(want[i].id);
         CHECK(a.id == want[i].id);
@@ -531,7 +533,7 @@ TEST_CASE("albums: the shipped catalogue is the one set on Rogue Desk", "[music]
         CHECK(a.price == want[i].price);
         CHECK(a.tracks.size() == want[i].songs);
         CHECK(a.cover == "cover.png");
-        CHECK(a.public_release);  // as set on the album's form
+        CHECK(a.public_release == (i < 5));  // as set on the album's form (BLACKOUT PROTOCOL not public)
         for (const AlbumTrack& t : a.tracks) {
             INFO(t.id);
             CHECK(t.source.rfind("core/music/", 0) == 0);

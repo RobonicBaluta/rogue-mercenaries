@@ -1334,6 +1334,27 @@ ONLINE LEADERBOARDS
       where split screen could play as the plain Mercenaries match. The flame from a
       fire hit goes out when the burn ends. Jacket Leon (Leon Definitive Edition) speaks
       with Leon's voice.
+    - New in 0.3.9h: finding a partner online. QUICK JOIN opens your own public lobby
+      when nobody is hosting, so the next player to look finds you. A join that fails
+      says why on screen: the lobby is full or gone, the host's game did not answer, you
+      and the host are on different versions (and which of you updates in Rogue
+      Launcher), or your partner has no Rogue Mercenaries. Players without the mod no
+      longer find your public lobby in the game's own search (a Steam invite still
+      reaches anyone). Online runs no longer stop at the start when the host plays an
+      Ascension level with Crowded, or when a costume starts without the M92F.
+    - New in 0.3.9h: Enhanced Movement and Project Bingo run together. With both in the
+      mods folder, Enhanced Movement no longer turns itself off: its moves and its page
+      in OPTIONS work, and El Gigante's climb prompt, doors and items still show theirs.
+    - New in 0.3.9h (tester builds): BLACKOUT PROTOCOL, a new album of six songs for 150
+      Credits in the SHOP's MUSIC tab: its own menu and shop songs, two for the arenas
+      and two for the bosses.
+    - New in 0.3.9h: fixes from your reports. The boss Jill's entrance flip no longer
+      carries her through walls or stairs, and a boss is no longer moved while she
+      fights you in view. The chests on the campaign maps stand on floor you can walk to
+      (46 moved off ledges, roofs and thin air). The run map names Los Iluminados' arena
+      by its map, with the cult a red tag on its picture. What Josh's Maximum Straight
+      kills flies away at once, and the blow lands with his fist. Chris's One-Two
+      Haymaker turns to its enemy and stops at it, so the last punch lands.
     - New in 0.3.6b: Ammo Belt really makes every ammo stack half again as high: handgun
       75, machine gun 225, shotgun and rifle 45, magnum and grenade rounds 18. It aimed
       below the game's own stacks and changed nothing; the other perks and skins that

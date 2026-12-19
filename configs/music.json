@@ -529,6 +529,74 @@
         }
       ],
       "cover_from": "drop"
+    },
+    {
+      "id": "blackout-protocol",
+      "title": "BLACKOUT PROTOCOL",
+      "composer": "OsoLibertoso, IA generated",
+      "folder": "BLACKOUT PROTOCOL",
+      "cover": "cover.png",
+      "cover_source": "core/music/BLACKOUT PROTOCOL/cover.png",
+      "color": "#9E1B1B",
+      "price": 150,
+      "public": false,
+      "tracks": [
+        {
+          "id": "the-quartermasters-rest",
+          "title": "The Quartermasters Rest",
+          "source": "core/music/BLACKOUT PROTOCOL/the quartermasters rest.mp3",
+          "plays": [
+            "shop"
+          ],
+          "plays_from": "desk"
+        },
+        {
+          "id": "briefing-room-protocol",
+          "title": "Briefing Room Protocol",
+          "source": "core/music/BLACKOUT PROTOCOL/briefing room protocol.mp3",
+          "plays": [
+            "menu"
+          ],
+          "plays_from": "desk"
+        },
+        {
+          "id": "hardened-perimeter",
+          "title": "Hardened Perimeter",
+          "source": "core/music/BLACKOUT PROTOCOL/hardened perimeter.mp3",
+          "plays": [
+            "arena"
+          ],
+          "plays_from": "desk"
+        },
+        {
+          "id": "mercenary-edge",
+          "title": "Mercenary Edge",
+          "source": "core/music/BLACKOUT PROTOCOL/mercenary edge.mp3",
+          "plays": [
+            "arena"
+          ],
+          "plays_from": "desk"
+        },
+        {
+          "id": "apex-of-the-siege",
+          "title": "Apex Of The Siege",
+          "source": "core/music/BLACKOUT PROTOCOL/apex of the siege.mp3",
+          "plays": [
+            "boss"
+          ],
+          "plays_from": "desk"
+        },
+        {
+          "id": "terminal-barricade",
+          "title": "Terminal Barricade",
+          "source": "core/music/BLACKOUT PROTOCOL/terminal barricade.mp3",
+          "plays": [
+            "boss"
+          ],
+          "plays_from": "desk"
+        }
+      ],
+      "cover_from": "drop"
     }
   ]
 }
