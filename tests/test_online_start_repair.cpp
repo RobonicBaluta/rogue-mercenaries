@@ -770,3 +770,32 @@ TEST_CASE("the team box's Flash Rounds still have an item rule with none held", 
     CHECK(rule->allowed);
     CHECK(rule->maxCount >= 1);
 }
+
+// The 11 Dec evening's other stop (2026-12-19, Online: The Next Things, o-fix "first"): Business Sheva starts with a pistol in
+// hand, but her costume's Mercenaries grid has no M92F, and the guest's start stopped with "Local starting weapon could not
+// be prepared" (lobby 109775242883467522). As offline, a handgun of the costume's takes the hands, else the gun in hand.
+TEST_CASE("a run that starts with a pistol in hand online takes the costume's handgun when it has no M92F", "[online][online_start_repair]") {
+    const auto loaded = rm::Content::LoadFromDirectory(rm::test::ConfigDir());
+    REQUIRE(loaded.ok());
+    const rm::Content& content = *loaded.content;
+    constexpr std::uint32_t kM92F = 0x0102, kVz61 = 0x0103, kP8 = 0x0110, kPx4 = 0x011F;
+    Inventory grid{};
+    grid[0] = Cell{static_cast<std::uint16_t>(kVz61), 30, 0, 0, true};  // the costume's gun in hand
+    grid[1] = Cell{0x0203, 50, 0, 0, false};
+    grid[2] = Cell{static_cast<std::uint16_t>(kP8), 8, 0, 0, false};    // its handgun
+    CHECK(start_items::StartingPistolCell(content, grid, kM92F) == 2);
+    grid[3] = Cell{static_cast<std::uint16_t>(kPx4), 13, 0, 0, false};
+    CHECK(start_items::StartingPistolCell(content, grid, kM92F) == 2);  // the first handgun
+    grid[0].equipped = false;
+    grid[3].equipped = true;
+    CHECK(start_items::StartingPistolCell(content, grid, kM92F) == 3);  // the one in hand first
+    grid[5] = Cell{static_cast<std::uint16_t>(kM92F), 15, 0, 0, false};
+    CHECK(start_items::StartingPistolCell(content, grid, kM92F) == 5);  // the run's own pistol wins
+    grid[6] = Cell{static_cast<std::uint16_t>(kM92F), 15, 0, 0, false};
+    CHECK(start_items::StartingPistolCell(content, grid, kM92F) == -2);  // twice: the start stops, as before
+    Inventory noHandgun{};
+    noHandgun[0] = Cell{static_cast<std::uint16_t>(kVz61), 30, 0, 0, true};
+    noHandgun[1] = Cell{0x0203, 50, 0, 0, false};
+    CHECK(start_items::StartingPistolCell(content, noHandgun, kM92F) == -1);  // the run starts with the gun in hand
+    CHECK(start_items::StartingPistolCell(content, Inventory{}, kM92F) == -1);
+}

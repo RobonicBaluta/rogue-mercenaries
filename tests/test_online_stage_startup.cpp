@@ -1307,3 +1307,101 @@ TEST_CASE("CONTINUE ONLINE RUN refuses another partner, a host without its save 
     CHECK(bridge.error() == "The saved run's characters are not these two players'.");
     CHECK(applies == 0);
 }
+
+// The 11 Dec evening's stop (2026-12-19, Online: The Next Things, o-fix "first"): a host at Ascension 8 (Crowded among its
+// debuffs) had its first arena of 63 refused, "Advertised enemy budget differs: the run's 63, advertised 50", as both sides
+// reckoned the first budget without Ascension. Every online try that host made stopped there.
+namespace {
+// The host's start up to its session (as the first test above), the host's run at Ascension `profileLevel`, the start's own
+// reckoning at `bridgeLevel`. Returns the bridge's phase once arena 1 should run, and its session's enemies.
+std::pair<Phase, int> HostStartAtAscension(const std::shared_ptr<const rm::Content>& content, int profileLevel, int bridgeLevel,
+                                           std::string* error = nullptr) {
+    int applies = 0;
+    bool grantSeen = false;
+    FakeWire wire(true);
+    wire.peer = Peer(Sel("sheva", "sheva_bsaa"));
+    auto callbacks = TestCallbacks(applies, grantSeen);
+    callbacks.ascension = bridgeLevel;
+    callbacks.makeSandboxProfile = [profileLevel](const auto& host, const auto& guest, const auto&) -> std::optional<SandboxSetup> {
+        SandboxSetup setup;
+        setup.profile.ascension.open = profileLevel;  // the host's Ascension, as OnlineRunProfile copies it (pick -1: the highest)
+        setup.host.unlocked_perks.insert("supply_grenades");
+        setup.host.equipped = host.equipped;
+        setup.guest.equipped = guest.equipped;
+        return setup;
+    };
+    const auto budget = FirstCoopBudget(*content, bridgeLevel);
+    if (!budget) return {Phase::Idle, -1};
+    wire.arena.snapshot.target = wire.arena.snapshot.remaining = *budget;
+    Bridge<FakeWire> bridge(wire, std::move(callbacks));
+    if (!bridge.Begin(content, rm::Capabilities::All(), Sel("chris", "chris_bsaa"), 55, *budget, 0.0)) return {Phase::Idle, -1};
+    bridge.Tick(0.0);
+    wire.selection.ownAccepted = true;
+    wire.selection.ownPending = false;
+    online_inventory::Message snapshot;
+    snapshot.revision = 1;
+    wire.snapshot = snapshot;
+    bridge.Tick(1.0);
+    bridge.Tick(2.0);
+    wire.inventory.acknowledged = 1;
+    bridge.Tick(3.0);
+    snapshot.revision = 2;
+    wire.snapshot = snapshot;
+    bridge.Tick(3.1);
+    wire.arena.snapshot.phase = netprobe::ArenaPhase::Active;
+    bridge.Tick(4.0);
+    if (error) *error = bridge.error();
+    return {bridge.phase(), bridge.Session() ? bridge.Session()->remaining() : -1};
+}
+}  // namespace
+
+TEST_CASE("a host at an Ascension level with Crowded starts its online run (the first budget counts Ascension)",
+          "[online][online_startup][ascension]") {
+    const auto content = rm::Content::LoadFromDirectory(rm::test::ConfigDir());
+    REQUIRE(content.ok());
+    const auto& asc = content.content->economy().ascension;
+    int crowded = -1;  // the first level whose debuffs crowd the arenas
+    for (int level = 1; level <= asc.Levels() && crowded < 0; ++level) {
+        if (rm::ResolveAscension(asc, level).budget_mult > 1.0) crowded = level;
+    }
+    REQUIRE(crowded > 0);
+    REQUIRE(crowded <= 8);  // the 11 Dec host's level had it
+    const auto plain = FirstCoopBudget(*content.content, 0);
+    const auto crowd = FirstCoopBudget(*content.content, crowded);
+    REQUIRE(plain);
+    REQUIRE(crowd);
+    CHECK(*plain == kCoopBudget);
+    CHECK(FirstCoopBudget(*content.content, crowded - 1) == plain);  // the levels below it leave the arena as it was
+    CHECK(*crowd == static_cast<std::uint32_t>(std::lround(kCoopBudget * rm::ResolveAscension(asc, crowded).budget_mult)));
+    CHECK(*crowd != *plain);
+    CHECK(FirstCoopBudget(*content.content, 8) == crowd);  // the 11 Dec host's 63 (Crowded 1.25)
+    CHECK_FALSE(FirstCoopBudget(*content.content, -1));
+
+    SECTION("the host's start reckons at its own level: arena 1 runs with the Crowded budget") {
+        std::string error;
+        const auto [phase, remaining] = HostStartAtAscension(content.content, 8, 8, &error);
+        INFO(error);
+        CHECK(phase != Phase::Aborted);
+        CHECK(remaining == static_cast<int>(*crowd));
+    }
+    SECTION("reckoned without Ascension, as before: the 11 Dec stop") {
+        std::string error;
+        const auto [phase, remaining] = HostStartAtAscension(content.content, 8, 0, &error);
+        CHECK(phase == Phase::Aborted);
+        CHECK(error.find("Advertised enemy budget differs") != std::string::npos);
+        CHECK(error.find("the run's " + std::to_string(*crowd) + ", advertised " + std::to_string(*plain)) != std::string::npos);
+    }
+    SECTION("a host at level 0 starts as it always did") {
+        const auto [phase, remaining] = HostStartAtAscension(content.content, 0, 0);
+        CHECK(phase != Phase::Aborted);
+        CHECK(remaining == static_cast<int>(kCoopBudget));
+    }
+    SECTION("the guest finds the level from the host's advertised budget, its lobby's first") {
+        CHECK(FirstCoopAscension(*content.content, *crowd, 8) == 8);
+        CHECK(FirstCoopAscension(*content.content, *crowd, 0) == crowded);  // a lobby that says nothing: the lowest level that makes it
+        CHECK(FirstCoopAscension(*content.content, *plain, 8) == 0);        // a host whose level is not the lobby's
+        CHECK(FirstCoopAscension(*content.content, *plain, 0) == 0);
+        CHECK_FALSE(FirstCoopAscension(*content.content, 999, 0));          // no level's: the guest waits, and says so
+        CHECK_FALSE(FirstCoopAscension(*content.content, 0, 0));
+    }
+}

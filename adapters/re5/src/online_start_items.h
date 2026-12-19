@@ -70,6 +70,31 @@ inline const rm::WeaponBaseDef* WeaponFor(const rm::Content& content, std::uint3
     return nullptr;
 }
 
+// The cell whose gun a run that starts with a pistol in hand takes in hand online (the adapter's OnlineStartingWeapon): the
+// run's pistol's own; else, in a costume without one (Business Sheva's: 11 Dec, lobby 109775242883467522, the guest's start
+// stopped with "Local starting weapon could not be prepared"), a handgun of the costume's, the one in hand first, as offline's
+// StripToPistol. -1: no handgun at all (the run starts with the gun in hand); -2: the pistol twice (the start stops).
+inline int StartingPistolCell(const rm::Content& content, const online_inventory::Inventory& cells, std::uint32_t pistol) {
+    int cell = -1;
+    for (std::size_t i = 0; i < cells.size(); ++i) {
+        if (cells[i].item != pistol) continue;
+        if (cell >= 0) return -2;
+        cell = static_cast<int>(i);
+    }
+    if (cell >= 0) return cell;
+    const auto handgun = [&](std::size_t i) {
+        const rm::WeaponBaseDef* w = cells[i].item ? WeaponFor(content, cells[i].item) : nullptr;
+        return w != nullptr && w->category == rm::WeaponCategory::Handgun;
+    };
+    for (std::size_t i = 0; i < cells.size(); ++i) {
+        if (cells[i].equipped && handgun(i)) return static_cast<int>(i);
+    }
+    for (std::size_t i = 0; i < cells.size(); ++i) {
+        if (handgun(i)) return static_cast<int>(i);
+    }
+    return -1;
+}
+
 // One item record of the game's table, as the start reads it: a gun's (IsWeaponRecord) and its word at +8 (a gun's
 // magazine, an item's pickup amount).
 struct Record {

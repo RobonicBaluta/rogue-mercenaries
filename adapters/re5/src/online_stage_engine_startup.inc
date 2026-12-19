@@ -30,6 +30,7 @@ struct OnlineExperimentalStartup {
     bool host = false;
     double nextHeartbeat = 0.0;
     double nextEnemyLog = 0.0;
+    std::uint32_t loggedBudget = 0;  // the host's advertised first budget last logged by a guest's Begin
     std::optional<double> routeChosenAt;
     std::string message;
     bool abortAnnounced = false;
@@ -92,7 +93,33 @@ struct OnlineExperimentalStartup {
         const auto arena = netprobe::GetArenaExchangeStatus();
         // M11b B9: a saved run going on opens with its own next arena's budget, not a new run's first.
         const auto* going = g->onlineContinue ? &*g->onlineContinue : nullptr;
-        const auto expectedBudget = going ? std::optional<std::uint32_t>(1) : online_startup::FirstCoopBudget(*g->content);
+        // A new run's first arena: the host's budget at its own Ascension pick (its session's run plays at it); the guest's,
+        // the host's advertised one when a level of this content makes it, the host's lobby's level first (2026-12-19: a host
+        // at Ascension 8 had its Crowded arena of 63 refused against the 50 both sides reckoned without it).
+        int ascension = 0;
+        std::optional<std::uint32_t> expectedBudget;
+        if (going) {
+            expectedBudget = 1;
+        } else if (arena.localIsHost) {
+            ascension = g->run->AscensionPick();
+            expectedBudget = online_startup::FirstCoopBudget(*g->content, ascension);
+        } else if (arena.hasSnapshot && !arena.snapshotStale && arena.snapshot.phase == netprobe::ArenaPhase::Preparing) {
+            const int lobby = online_sessions::HostLobbyAscension();
+            if (const auto level = online_startup::FirstCoopAscension(*g->content, arena.snapshot.target, lobby)) {
+                ascension = *level;
+                expectedBudget = arena.snapshot.target;
+                if (*level != lobby && loggedBudget != arena.snapshot.target) {
+                    loggedBudget = arena.snapshot.target;
+                    RM_LOGI("online startup: the host's first arena (%u enemies) is Ascension %d's; its lobby says %d",
+                            arena.snapshot.target, *level, lobby);
+                }
+            } else if (loggedBudget != arena.snapshot.target) {
+                loggedBudget = arena.snapshot.target;
+                RM_LOGW("online startup: the host's first arena (%u enemies) is no Ascension level's of this version (its lobby says %d)",
+                        arena.snapshot.target, lobby);
+                onlinetry::Note("the host's first arena (" + std::to_string(arena.snapshot.target) + " enemies) fits no Ascension level here");
+            }
+        }
         const auto builtCatalog = OnlineBuildStartupCatalog();
         if (!arena.armed || !arena.localReady || !arena.peerReady || !expectedBudget || !builtCatalog) return false;
         bool actualHost = false;
@@ -185,6 +212,7 @@ struct OnlineExperimentalStartup {
         callbacks.bossChampion = OnlineBossChampion();
         callbacks.champions = g->settings.onlineBosses || callbacks.bossChampion.has_value();
         callbacks.elites = g->settings.onlineElites;  // M11b B6: the host's profile opens them, as offline
+        callbacks.ascension = ascension;  // the first arena's Ascension level (FirstCoopBudget), as reckoned above
         // Real bosses online (2026-12-09, the Online: What's Next workshop, q-bosses "first", N1 "own"): with Settings::onlineBosses
         // the boss arenas fight the bosses made to work online; the rest stay champion fights (the probe's boss, if on).
         callbacks.bossStages = OnlineBossStages();

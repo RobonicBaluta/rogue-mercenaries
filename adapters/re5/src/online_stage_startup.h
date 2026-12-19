@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "net_probe.h"
+#include "rm/ascension.h"
 #include "online_arena_pool.h"
 #include "online_inventory_plan.h"
 #include "online_run_session.h"
@@ -25,16 +26,36 @@ enum class Phase { Idle, Selection, PreparingInventory, Inventory, HostPrepared,
 enum class Apply { Applied, AlreadyApplied, Refused, Partial };
 enum class Prepare { Pending, Ready, Failed };
 
-inline std::optional<std::uint32_t> FirstCoopBudget(const rm::Content& content) {
+// The first arena's co-op budget at the host's Ascension level, rounded step by step as RunController::BeginArena does (the
+// ladder's, then co-op's, then Crowded's budget_mult). Until 2026-12-19 it left Ascension out: a host at a level with Crowded
+// could never start (11 Dec, CUMLORD [MLG] at level 8: "Advertised enemy budget differs: the run's 63, advertised 50").
+inline std::optional<std::uint32_t> FirstCoopBudget(const rm::Content& content, int ascension = 0) {
     const auto& economy = content.economy();
     const auto* route = content.FindRoute(economy.run.starting_route);
     if (!route || !route->enabled || route->enemy_budget <= 0 || economy.coop.max_players < 2 ||
-        !std::isfinite(economy.coop.enemy_mult) || economy.coop.enemy_mult <= 0.0) return std::nullopt;
+        !std::isfinite(economy.coop.enemy_mult) || economy.coop.enemy_mult <= 0.0 || ascension < 0) return std::nullopt;
     const double base = static_cast<double>(route->enemy_budget) +
                         static_cast<double>(economy.ladder.budget_per_arena) * economy.ladder.Steps(1);
     const double scaled = base * economy.coop.enemy_mult;
     if (!std::isfinite(scaled) || scaled <= 0.0 || scaled > 1000.0) return std::nullopt;
-    return static_cast<std::uint32_t>(std::max(1L, std::lround(scaled)));
+    const long coop = std::max(1L, std::lround(scaled));
+    const double crowd = rm::ResolveAscension(economy.ascension, ascension).budget_mult;
+    const double crowded = static_cast<double>(coop) * crowd;
+    if (!std::isfinite(crowded) || crowded <= 0.0 || crowded > 1000.0) return std::nullopt;
+    return static_cast<std::uint32_t>(std::max(1L, std::lround(crowded)));
+}
+
+// The Ascension level whose first co-op budget is `target`, `preferred` first (the guest's reading of the host's lobby), then
+// the levels from 0 up: the guest takes the host's advertised budget when some level of this content makes it, so a lobby
+// that says nothing (a host before 0.3.7) or says it late cannot leave the start waiting.
+inline std::optional<int> FirstCoopAscension(const rm::Content& content, std::uint32_t target, int preferred) {
+    if (!target) return std::nullopt;
+    if (preferred >= 0 && FirstCoopBudget(content, preferred) == target) return preferred;
+    const int levels = content.economy().ascension.Levels();
+    for (int level = 0; level <= levels; ++level) {
+        if (FirstCoopBudget(content, level) == target) return level;
+    }
+    return std::nullopt;
 }
 
 // Whether the start still compares this machine's own grid with the one both acknowledged (each Preparing tick; the guest
@@ -127,6 +148,9 @@ struct Callbacks {
     std::vector<int> bossStages;
     // Elites (M11b B6, 2026-11-30): the host's session makes them as offline's run does (its profile opens them).
     bool elites = false;
+    // The Ascension level a new run's first arena plays at (FirstCoopBudget): the host's pick (its session's profile is the
+    // host's, OnlineRunProfile), on the guest the level that makes the host's advertised budget (FirstCoopAscension).
+    int ascension = 0;
     // M11b B9, CONTINUE ONLINE RUN: a saved run goes on. The host's session comes from `resume` (HostSession::SaveResume's
     // JSON; empty on the guest) instead of a new run, its first arena with the saved run's own budget (the host's from its
     // save, the guest's the host's Preparing target), its two seats the two players' characters and skins. Each owner puts
@@ -149,7 +173,7 @@ public:
             !std::isfinite(now) || now < 0 || !online_selection::Valid(local) || !callbacks_.validateSelection ||
             !callbacks_.readOwnGrid || !callbacks_.applyOwn || local.capabilities != CapabilityMask(caps) ||
             !callbacks_.validateSelection(local, false, caps)) return false;
-        const auto budget = FirstCoopBudget(*content);
+        const auto budget = FirstCoopBudget(*content, callbacks_.ascension);
         if ((!callbacks_.continued && (!budget || *budget != expectedBudget)) || !online_maps::Supported(loadedStage)) return false;
         const auto arena = wire_.Arena();
         if (callbacks_.continued && arena.localIsHost && callbacks_.resume.empty()) return false;

@@ -60,6 +60,7 @@ struct OnlineStartingWeapon {
     bool testHydra = false;
     bool sidearm = false;  // the run starts with the M92F in hand (else with whatever the hands hold)
     bool kitPrepared = false;
+    bool noPistolLogged = false;  // the costume had no M92F: said once
     int refusals = 0;
     std::uintptr_t owner = 0;
     ULONGLONG startedAt = 0;
@@ -99,17 +100,36 @@ struct OnlineStartingWeapon {
             RM_LOGI("online startup: local maxed test Hydra prepared, 10 loaded and reserve shells verified");
         }
         int cell = -1;
-        for (std::size_t i = 0; i < view.cells.size(); ++i) {
-            if (view.cells[i].item != weapon) continue;
-            if (cell >= 0) return Prepare::Failed;
-            cell = static_cast<int>(i);
+        if (testHydra) {
+            for (std::size_t i = 0; i < view.cells.size(); ++i) {
+                if (view.cells[i].item != weapon) continue;
+                if (cell >= 0) return Prepare::Failed;
+                cell = static_cast<int>(i);
+            }
+        } else {
+            // A costume with no M92F of its own (Business Sheva's: 11 Dec, lobby 109775242883467522, the guest's start stopped
+            // with "Local starting weapon could not be prepared"): as offline, a handgun of the costume's takes the hands, else
+            // the run starts with the gun in hand; the start no longer stops on it.
+            cell = start_items::StartingPistolCell(*g->content, view.cells, weapon);
+            if (cell == -2) return Prepare::Failed;
+            if (!noPistolLogged && (cell < 0 || view.cells[static_cast<std::size_t>(cell)].item != weapon)) {
+                noPistolLogged = true;
+                if (cell >= 0) {
+                    RM_LOGI("online startup: no M92F in this costume's grid: its handgun %04X takes the hands",
+                            static_cast<unsigned>(view.cells[static_cast<std::size_t>(cell)].item));
+                } else {
+                    RM_LOGI("online startup: no M92F or other handgun in this costume's grid: the run starts with the gun in hand");
+                }
+            }
+            if (cell < 0) return Prepare::Ready;
         }
         if (cell < 0) {
             RM_LOGW("online startup: local starting weapon %04X missing", static_cast<unsigned>(weapon));
             return Prepare::Failed;
         }
+        const auto target = view.cells[static_cast<std::size_t>(cell)].item;
         if (view.cells[static_cast<std::size_t>(cell)].equipped) {
-            if (lastRequest) RM_LOGI("online startup: local weapon %04X equipped and weapon change finished", static_cast<unsigned>(weapon));
+            if (lastRequest) RM_LOGI("online startup: local weapon %04X equipped and weapon change finished", static_cast<unsigned>(target));
             return Prepare::Ready;
         }
         if (lastRequest && now - lastRequest < 1500) return Prepare::Pending;
@@ -117,7 +137,7 @@ struct OnlineStartingWeapon {
         if (!engine::Caps().actions || !guard(context, epoch, 1, generation, owner)) return Prepare::Failed;
         lastRequest = now;
         const bool switched = ChangeWeaponTo(owner, cell);
-        RM_LOGI("online startup: local %04X switch requested for cell %d (%s)", static_cast<unsigned>(weapon), cell + 1, switched ? "started" : "refused");
+        RM_LOGI("online startup: local %04X switch requested for cell %d (%s)", static_cast<unsigned>(target), cell + 1, switched ? "started" : "refused");
         // A developer's test kit (adapter.json "online_test_hydra") never stops a run (2026-11-29: the Deck's switch to it was
         // refused 8 times and the arena never started): the run starts as it would without it.
         if (!switched && testHydra && ++refusals >= 3) {
