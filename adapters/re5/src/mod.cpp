@@ -38411,6 +38411,7 @@ private:
         { ProfileScope p("tick:DriveOnlineRejoin"); DriveOnlineRejoin(now); }  // N5 "press": back to the saved run by itself
         DriveHostPublicNext(now);  // Browse Hosts' empty list: its HOST PUBLIC (2026-12-10)
         DriveLobbyPost(now);  // a public host's lobby on the lobbies' server, ONLINE CO-OP's count (F1 "post")
+        online_sessions::KeepRogueLobbiesHidden();  // Rogue lobbies out of RE5's own search once Steam is up (V1 "hide")
         if (g->settings.uiDemo) {
             DriveUiDemo(now);
         } else {

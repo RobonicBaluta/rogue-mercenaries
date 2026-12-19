@@ -399,6 +399,7 @@ if(RM_BUILD_TESTS)
         tests/test_qol_ideas.cpp
         tests/test_skill_keys.cpp
         tests/test_lobby_post.cpp
+        tests/test_lobby_seats.cpp
     )
     target_link_libraries(rm_tests PRIVATE rm_core rm_json rm_catch2 rm_launcher_sign)
     if(WIN32)

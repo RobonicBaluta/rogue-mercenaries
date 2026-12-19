@@ -16,6 +16,7 @@
 
 #include "engine.h"
 #include "autopilot.h"
+#include "lobby_seats.h"
 #include "log.h"
 #include "memory.h"
 #include "online_handshake_codec.h"
@@ -151,6 +152,154 @@ bool FilterRogueSearch() {
     else filter(matchmaking, kLobbyListedKey, "1", 0);
     if (rejoin) RM_LOGI("online rejoin: searching Steam for the saved run %llu's lobby only", static_cast<unsigned long long>(rejoin));
     return true;
+}
+
+// ---- Rogue lobbies out of RE5's own search (V1 "hide", 2026-12-19; the rules and what the dump says: lobby_seats.h) -------
+// The host's side and every read: ISteamMatchmaking's GetLobbyData (+0x4C) and SetLobbyData (+0x50), taken over in Steam's
+// own table of them, so every caller (RE5's three seat writes and its seat count, the mod's own calls) goes through the
+// rules: a Rogue host's seats move to RogueMercenariesOpen, every read of SlotPublicOpen gives them back. A host whose game
+// could not take them over keeps RE5's seats and says them under RogueMercenariesOpen as well (MirrorSeats), so Rogue
+// searches still find it (RE5's own search too, then). The search's side needs no takeover: SearchSessionsDetour lowers
+// RE5's own floor in its search conditions and asks for RogueMercenariesOpen itself.
+using NumericalFilterFn = void(__thiscall*)(std::uintptr_t, const char*, int, int);
+std::atomic<GetLobbyDataFn> g_steamGetLobbyData{nullptr};
+std::atomic<SetLobbyDataFn> g_steamSetLobbyData{nullptr};
+std::atomic<int> g_seatHooks{0};                // 0 not yet (Steam not up), 1 in place, -1 could not
+std::atomic<std::uint64_t> g_hiddenLobby{0};    // the Rogue lobby this game made: its seats under RogueMercenariesOpen
+std::atomic<std::uint64_t> g_mirroredLobby{0};  // the Rogue lobby this game made without the takeover: its seats copied
+std::atomic<bool> g_seatFloor{false};           // RE5's search reads its floor where the Steam build does (0x0040EC5C)
+// RE5's search conditions in the session manager (0x00413820 copies them; 0x0040EC5C reads the floor): flag 8 makes the
+// value after it the floor of "SlotPublicOpen", else 1.
+constexpr std::uintptr_t kSearchFlags = 0x13230, kSearchFloor = 0x13234;
+constexpr std::uint8_t kSearchFloorFlag = 0x08;
+
+const char* __fastcall SeatGetLobbyData(std::uintptr_t self, void*, std::uint64_t lobby, const char* key) {
+    const auto steam = g_steamGetLobbyData.load();
+    if (key && lobbyseats::ReadsRogueSeats(key)) {
+        const char* seats = steam(self, lobby, lobbyseats::kRogueSeatKey);
+        if (seats && *seats) return seats;
+    }
+    return steam(self, lobby, key);
+}
+
+bool __fastcall SeatSetLobbyData(std::uintptr_t self, void*, std::uint64_t lobby, const char* key, const char* value) {
+    const auto steam = g_steamSetLobbyData.load();
+    const bool hidden = lobby != 0 && lobby == g_hiddenLobby.load();
+    const auto writes = lobbyseats::HostWrites(key ? std::string_view(key) : std::string_view(),
+                                               value ? std::string_view(value) : std::string_view(), hidden);
+    if (writes.empty()) return steam(self, lobby, key, value);
+    bool ok = true;
+    for (const auto& w : writes) ok = steam(self, lobby, w.key.c_str(), w.value.c_str()) && ok;
+    return ok;
+}
+
+HMODULE ModuleOf(const void* address) {
+    HMODULE module = nullptr;
+    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                       static_cast<LPCWSTR>(address), &module);
+    return module;
+}
+
+// Steam's table taken over once Steam is up (KeepRogueLobbiesHidden each tick until then, and before a create or a search).
+// The three calls must be in one module that isn't this one (steamclient.dll, or Proton's lsteamclient), else nothing moves.
+bool HookSeats() {
+    const int state = g_seatHooks.load();
+    if (state != 0) return state > 0;
+    const auto matchmaking = Matchmaking();
+    const auto table = matchmaking ? ReadOr<std::uintptr_t>(matchmaking, 0) : 0;
+    if (!table) return false;  // Steam not up yet
+    constexpr std::uintptr_t kGetSlot = 0x4C, kSetSlot = 0x50;
+    const auto get = ReadOr<GetLobbyDataFn>(table + kGetSlot, nullptr);
+    const auto set = ReadOr<SetLobbyDataFn>(table + kSetSlot, nullptr);
+    const HMODULE steam = get ? ModuleOf(reinterpret_cast<const void*>(get)) : nullptr;
+    const HMODULE self = ModuleOf(reinterpret_cast<const void*>(&HookSeats));
+    if (!get || !set || !steam || steam == self || ModuleOf(reinterpret_cast<const void*>(set)) != steam) {
+        g_seatHooks = -1;
+        RM_LOGW("online lobby: Steam's matchmaking calls are not where they should be; Rogue lobbies stay in RE5's own search");
+        onlinetry::Note("Rogue lobbies not hidden from RE5's search");
+        return false;
+    }
+    g_steamGetLobbyData = get;
+    g_steamSetLobbyData = set;
+    auto* first = reinterpret_cast<void*>(table + kGetSlot);
+    const SIZE_T span = kSetSlot + sizeof(void*) - kGetSlot;
+    DWORD old = 0;
+    if (!VirtualProtect(first, span, PAGE_EXECUTE_READWRITE, &old)) {
+        g_seatHooks = -1;
+        RM_LOGW("online lobby: Steam's matchmaking table could not be written (%lu); Rogue lobbies stay in RE5's own search",
+                GetLastError());
+        onlinetry::Note("Rogue lobbies not hidden from RE5's search");
+        return false;
+    }
+    *reinterpret_cast<void**>(table + kGetSlot) = reinterpret_cast<void*>(&SeatGetLobbyData);
+    *reinterpret_cast<void**>(table + kSetSlot) = reinterpret_cast<void*>(&SeatSetLobbyData);
+    DWORD unused = 0;
+    VirtualProtect(first, span, old, &unused);
+    g_seatHooks = 1;
+    RM_LOGI("online lobby: Rogue lobbies' seats are kept out of RE5's own search (Steam's matchmaking calls taken over)");
+    return true;
+}
+
+// A Rogue search (RE5's state-0 call, its Rogue filter on): RE5's own floor on SlotPublicOpen goes to 0 for this call (every
+// Rogue lobby says 0 there) and the floor RE5 meant is asked of RogueMercenariesOpen (lobby_seats.h SearchFilters). Returns
+// whether the conditions were changed (put back after the call).
+struct SeatSearch {
+    bool changed = false;
+    std::uint8_t flags = 0;
+    int floor = 0;
+};
+SeatSearch BeginRogueSeatSearch(std::uintptr_t manager) {
+    SeatSearch s;
+    std::uint8_t flags = 0;
+    int floor = 1;
+    if (!g_seatFloor.load() || !SafeRead(manager + kSearchFlags, flags) || !SafeRead(manager + kSearchFloor, floor)) return s;
+    const auto matchmaking = Matchmaking();
+    const auto methods = ReadOr<std::uintptr_t>(matchmaking, 0);
+    const auto filter = ReadOr<NumericalFilterFn>(methods + 0x18, nullptr);
+    if (!filter) return s;
+    const int meant = (flags & kSearchFloorFlag) ? floor : 1;
+    const auto filters = lobbyseats::SearchFilters(lobbyseats::kSeatKey, meant, lobbyseats::kAtLeast, true);
+    if (filters.size() != 2 || !SafeStore<std::uint8_t>(manager + kSearchFlags, static_cast<std::uint8_t>(flags | kSearchFloorFlag)))
+        return s;
+    if (!SafeStore<int>(manager + kSearchFloor, filters[0].value)) {
+        SafeStore<std::uint8_t>(manager + kSearchFlags, flags);
+        return s;
+    }
+    filter(matchmaking, filters[1].key.c_str(), filters[1].value, filters[1].comparison);
+    s.changed = true;
+    s.flags = flags;
+    s.floor = floor;
+    return s;
+}
+void EndRogueSeatSearch(std::uintptr_t manager, const SeatSearch& s) {
+    if (!s.changed) return;
+    SafeStore<std::uint8_t>(manager + kSearchFlags, s.flags);
+    SafeStore<int>(manager + kSearchFloor, s.floor);
+}
+
+// A host whose game could not take Steam's calls over: its lobby's seats, as RE5 says them, copied to RogueMercenariesOpen
+// once a second while this game is in it.
+void MirrorSeats(std::uint64_t current) {
+    static std::uint64_t lastLobby = 0;
+    static std::string last;
+    static ULONGLONG nextAt = 0;
+    const auto lobby = g_mirroredLobby.load();
+    if (!lobby || lobby != current) return;
+    const ULONGLONG now = GetTickCount64();
+    if (now < nextAt) return;
+    nextAt = now + 1000;
+    const auto matchmaking = Matchmaking();
+    const auto methods = ReadOr<std::uintptr_t>(matchmaking, 0);
+    const auto get = ReadOr<GetLobbyDataFn>(methods + 0x4C, nullptr);
+    const auto set = ReadOr<SetLobbyDataFn>(methods + 0x50, nullptr);
+    if (!get || !set) return;
+    const char* seats = get(matchmaking, lobby, lobbyseats::kSeatKey);
+    const std::string value = seats ? seats : "";
+    if (value.empty() || (lobby == lastLobby && value == last)) return;
+    if (set(matchmaking, lobby, lobbyseats::kRogueSeatKey, value.c_str())) {
+        lastLobby = lobby;
+        last = value;
+    }
 }
 
 // The host's starting arena beside the build tag (2026-11-29): the joined player's Rogue lobby shows its picture.
@@ -732,6 +881,15 @@ int __fastcall CreateSessionDetour(std::uintptr_t manager, void*, std::uintptr_t
     const bool rogueCreated = autopilot::OnlineEntryRole() == 0 && g_discoveryLayout.load() &&
         ReadOr<std::uint32_t>(request, UINT32_MAX) == 1 && ReadOr<std::uint32_t>(manager + kSteamResult, 0) == 1;
     const auto lobby = rogueCreated ? ReadOr<std::uint64_t>(manager + kLobbyId, 0) : 0;
+    // V1 "hide": RE5 writes the lobby's seats in this very call; a Rogue lobby's go where only Rogue searches look. Without
+    // the takeover they stay RE5's and are copied where Rogue searches look (MirrorSeats).
+    if (lobby && HookSeats()) {
+        if (g_hiddenLobby.exchange(lobby) != lobby)
+            RM_LOGI("online lobby: lobby %llu's seats are hidden from RE5's own search", static_cast<unsigned long long>(lobby));
+    } else if (lobby && g_mirroredLobby.exchange(lobby) != lobby) {
+        RM_LOGW("online lobby: lobby %llu stays in RE5's own search (its seats copied for Rogue searches)",
+                static_cast<unsigned long long>(lobby));
+    }
     const int result = g_originalCreate(manager, request);
     if (rogueCreated && result == 1) {
         if (AdvertiseRogueLobby(lobby)) {
@@ -767,7 +925,14 @@ int __fastcall SearchSessionsDetour(std::uintptr_t manager, void*, std::uintptr_
     }
     Observe(Operation::Search, manager, request, true);
     const auto previous = std::exchange(t_worldwideSearch, state == 0 && g_searchFiltered.load());
+    // V1 "hide": a Rogue search asks for the seats where Rogue lobbies keep them (lobby_seats.h SearchFilters).
+    const SeatSearch seats = state == 0 && g_searchFiltered.load() ? BeginRogueSeatSearch(manager) : SeatSearch{};
+    if (state == 0 && g_searchFiltered.load() && !seats.changed) {
+        RM_LOGW("online lobby: the search's seat floor could not be moved; Rogue hosts of this version may not be listed");
+        onlinetry::Note("the search's seat floor unavailable");
+    }
     const int result = g_originalSearch(manager, request);
+    EndRogueSeatSearch(manager, seats);
     t_worldwideSearch = previous;
     Observe(Operation::Search, manager, request, true);
     return result;
@@ -861,6 +1026,10 @@ bool Install() {
         BytesMatch(0x0040E87E, "8B 3D 6C A4 F4 00 8B 83 BC 41 01 00 85 C0") &&
         BytesMatch(0x0040EA55, "52 8B 93 EC 31 01 00 68 88 34 0A 01 52 51 8B C8 8B 46 50 FF D0") &&
         BytesMatch(0x0040EA49, "8B 8B E8 31 01 00");
+    // RE5's search reads its seat floor from its conditions (V1 "hide": a Rogue search lowers it for its own call).
+    g_seatFloor = g_discoveryLayout.load() &&
+        BytesMatch(0x0040EC5C, "F6 83 30 32 01 00 08 74 08 8B BB 34 32 01 00 EB 05 BF 01 00 00 00 FF D6 8B 10 6A 02 57 8B C8 8B 42 18 "
+                               "68 68 34 0A 01 FF D0");
 
     const std::array<HookSpec, 5> hooks{{
         {re5::addr::kFnNetworkCreateSession, reinterpret_cast<void*>(&CreateSessionDetour),
@@ -1370,6 +1539,12 @@ bool HostLobbyTestBuild() {
 std::uint64_t CurrentLobbyId() { return g_discoveryLayout.load() ? CurrentLobby() : 0; }
 
 std::string DiscoveryBuild() { return DiscoveryTag(); }
+
+void KeepRogueLobbiesHidden() {
+    if (!g_installed.load() || !g_discoveryLayout.load()) return;
+    if (g_seatHooks.load() == 0) HookSeats();
+    if (g_mirroredLobby.load()) MirrorSeats(CurrentLobby());
+}
 
 // ---- Each player's Steam name in the lobby's member data (test builds' logs, 2026-12-09) -----------------------------------
 namespace {
