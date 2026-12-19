@@ -21722,6 +21722,12 @@ struct SpecialMove {
     std::size_t landed = 0;
     std::vector<double> landAt;
     std::string results;
+    // ... its enemy (SkillChainStepBegins): each blow turns him to it, and its motions carry him no nearer to it than his fist's
+    // reach (HoldChainAtEnemy: his place the tick before, the ticks it held him there).
+    std::uintptr_t chainEnemy = 0;
+    float chainLast[3] = {};
+    bool chainLastSet = false;
+    int chainHeld = 0;
 };
 SpecialMove g_move;
 
@@ -29877,7 +29883,9 @@ void MutatedArmLands(std::uintptr_t local, double now) {
     MutatedArmStrike(local, g_mutatedArmPower > 0 ? g_mutatedArmPower : g_move.damage, now);
 }
 
+void SkillChainStepBegins(std::uintptr_t local);  // a character skill's blow begins (below)
 void BossStepBegins(std::uintptr_t local, const BossStep& s, double now) {
+    if (local != 0) SkillChainStepBegins(local);
     if (local == 0 || local != g_uro.player) return;
     if (s.form > 0) WearUroboros(local, now);
     if (s.form < 0) ShedUroboros(local, "its end");
@@ -31106,6 +31114,15 @@ void StartPerfectDodge(double now, const rm::SkinSpecial& sp, std::uintptr_t loc
 // the host's player with it); the host sends the guest's count back in the heartbeat (ArenaSkills) and its own heals of
 // the guest there too.
 constexpr float kSkillFaceRange = 450.0f;    // a chain turns him to the nearest enemy ahead this close
+// A chain's enemy (Discord #bug-reports "Chris' Active Ability (Tried on Chris Warrior)", MrPatriot, 2026-12-19: "One-two
+// Haymaker active ability has no hitbox (or a very weird one) so it basically does nothing"). The Haymaker's motion (pl00action
+// 0x0F, its root track read offline) carries Chris 3.7 m straight ahead before its blow lands, 6 m over the whole chain, and
+// each blow struck from wherever that left him: an enemy the Straight and the Hook had reeled off his line was run past and
+// the Haymaker landed on air 4 m on (his 0.3.9f daily, 2026-12-18 15:19:16, Chris Warrior: "[1] reacts [2] nobody [3] nobody",
+// 5.8 m from where it began; 3 of his 6 uses ended 4.1 to 5.8 m on). Now each blow turns him to the chain's enemy (the one
+// he faced at the press; dead or gone, the nearest ahead) and its motion carries him no nearer to it than his fist's reach.
+constexpr float kSkillChaseRange = 600.0f;  // the chain keeps its enemy this close (the Haymaker's run-up and its reach)
+constexpr float kSkillStopAt = 100.0f;      // ... and stops him this far from it (his fist lands 80 to 90 cm ahead of him)
 constexpr float kScoutMarkRange = 2500.0f;   // Scout's Mark: the nearest enemies within 25 m
 constexpr float kDemolitionRadius = 500.0f;  // Barry's charge: all within 5 m
 constexpr float kUmbrellaReach = 1000.0f;    // HUNK's strike: the spot up to 10 m where he aims
@@ -31216,7 +31233,80 @@ void StepSkillBlasts(double now, int seat) {
     }
 }
 
-// One blow of a chain: the enemies in its reach, the nearest first.
+// The chain's enemy `enemy`, alive, on his floor and within kSkillChaseRange: how far (cm); else -1.
+float ChainEnemyDistance(std::uintptr_t local, std::uintptr_t enemy) {
+    if (enemy == 0) return -1.0f;
+    float at[3], e[3];
+    UnitPosition(local, at);
+    for (const auto& [other, d] : EnemiesAround(local, kSkillChaseRange, -1.0f, 0.0f, 1.0f)) {
+        if (other != enemy) continue;
+        UnitPosition(other, e);
+        return std::fabs(e[1] - at[1]) <= kMaxStep ? d : -1.0f;
+    }
+    return -1.0f;
+}
+
+// The nearest enemy ahead of him (within 90 degrees of his facing) on his floor within kSkillFaceRange, 0 none.
+std::uintptr_t NearestChainEnemy(std::uintptr_t local, float& distance) {
+    float fx = 0.0f, fz = 1.0f;
+    PlayerFacing(local, fx, fz);
+    float at[3], e[3];
+    UnitPosition(local, at);
+    std::uintptr_t nearest = 0;
+    distance = kSkillFaceRange + 1.0f;
+    for (const auto& [enemy, d] : EnemiesAround(local, kSkillFaceRange, 0.0f, fx, fz)) {
+        UnitPosition(enemy, e);
+        if (d < distance && std::fabs(e[1] - at[1]) <= kMaxStep) {
+            distance = d;
+            nearest = enemy;
+        }
+    }
+    return nearest;
+}
+
+// As each of a chain's motions begins (BossStepBegins): he turns to its enemy, or to the nearest ahead once it is down or gone.
+void SkillChainStepBegins(std::uintptr_t local) {
+    if (g_move.chain == nullptr || g_boss.move != g_move.chain->kind) return;
+    float d = ChainEnemyDistance(local, g_move.chainEnemy);
+    const char* which = "its enemy";
+    if (d < 0.0f) {
+        which = g_move.chainEnemy != 0 ? "the nearest ahead, its enemy down or gone" : "the nearest ahead";
+        g_move.chainEnemy = NearestChainEnemy(local, d);
+    }
+    char toward[64];
+    if (g_move.chainEnemy != 0) {
+        float e[3];
+        UnitPosition(g_move.chainEnemy, e);
+        FacePoint(local, e);
+        std::snprintf(toward, sizeof(toward), "%s, %.1f m away", engine::ClassName(g_move.chainEnemy).c_str(), d / 100.0f);
+    } else {
+        std::snprintf(toward, sizeof(toward), "nobody ahead within %.1f m", kSkillFaceRange / 100.0f);
+    }
+    RM_LOGI("skill: %s blow %zu of %zu toward %s (%s)", g_move.chain->kind, g_boss.step + 1, g_boss.steps.size(), toward, which);
+}
+
+// Each tick a chain's motion plays: it carries him no nearer to its enemy than kSkillStopAt (the Haymaker's run-up stops at
+// it, where it ran on past). Only his own steps toward it are undone: one that walks up to him does not push him away.
+void HoldChainAtEnemy(std::uintptr_t local) {
+    float p[3];
+    UnitPosition(local, p);
+    const float d = ChainEnemyDistance(local, g_move.chainEnemy);
+    if (d >= 0.0f && d < kSkillStopAt && g_move.chainLastSet) {
+        float e[3];
+        UnitPosition(g_move.chainEnemy, e);
+        if (d < Horizontal(g_move.chainLast, e) - 0.5f) {
+            const float to[3] = {g_move.chainLast[0], p[1], g_move.chainLast[2]};
+            if (engine::WarpUnit(local, to) > 0) {
+                ++g_move.chainHeld;
+                return;
+            }
+        }
+    }
+    for (int k = 0; k < 3; ++k) g_move.chainLast[k] = p[k];
+    g_move.chainLastSet = true;
+}
+
+// One blow of a chain: the enemies in its reach, the chain's enemy first, then the nearest.
 void LandSkillStrike(std::uintptr_t local, std::size_t index, double now) {
     const SkillChain* chain = g_move.chain;
     if (chain == nullptr || index >= chain->strikes.size() || index < g_move.landed) return;
@@ -31228,7 +31318,11 @@ void LandSkillStrike(std::uintptr_t local, std::size_t index, double now) {
     float fx = 0.0f, fz = 1.0f;
     PlayerFacing(local, fx, fz);
     auto in = EnemiesAround(local, std::max(k.reach, k.behind), -1.0f, 0.0f, 1.0f);
-    std::sort(in.begin(), in.end(), [](const auto& a, const auto& b) { return a.second < b.second; });
+    const std::uintptr_t mine = g_move.chainEnemy;
+    std::sort(in.begin(), in.end(), [mine](const auto& a, const auto& b) {
+        return (a.first == mine) != (b.first == mine) ? a.first == mine : a.second < b.second;
+    });
+    const float mineAt = ChainEnemyDistance(local, mine);
     const online_specials::Move before = g_specialsMove;
     g_specialsMove = online_specials::Move::Skill;
     int struck = 0;
@@ -31246,7 +31340,9 @@ void LandSkillStrike(std::uintptr_t local, std::size_t index, double now) {
     }
     g_specialsMove = before;
     if (struck > 0) Rumble(PadUserOfSeat(SpecialsRun().ActiveSeat()), index + 1 == chain->strikes.size() ? 0.6f : 0.35f, 0.12, now);
-    g_move.results += " [" + std::to_string(index + 1) + "]" + (results.empty() ? std::string(" nobody") : results);
+    char where[32] = "";
+    if (mineAt >= 0.0f) std::snprintf(where, sizeof(where), " (its enemy %.1f m)", mineAt / 100.0f);
+    g_move.results += " [" + std::to_string(index + 1) + "]" + where + (results.empty() ? std::string(" nobody") : results);
 }
 
 // BossStepLands: a chain's blow lands at its frame.
@@ -31261,12 +31357,16 @@ bool SkillChainLands(std::uintptr_t local, double now) {
 void StepSkillChain(double now, std::uintptr_t local) {
     const SkillChain& c = *g_move.chain;
     if (g_move.borrowed) {
-        if (g_boss.move == c.kind && now - g_move.start <= kBossMoveLimit) return;
+        if (g_boss.move == c.kind && now - g_move.start <= kBossMoveLimit) {
+            if (g_boss.playing) HoldChainAtEnemy(local);
+            return;
+        }
     } else {
         while (g_move.landed < g_move.landAt.size() && now >= g_move.landAt[g_move.landed]) LandSkillStrike(local, g_move.landed, now);
         if (g_move.landed < c.strikes.size() && now < g_move.until) return;
     }
-    RM_LOGI("skill: %s over, %zu of %zu blows:%s", c.kind, g_move.landed, c.strikes.size(), g_move.results.c_str());
+    RM_LOGI("skill: %s over, %zu of %zu blows:%s; held at its enemy's reach %d ticks", c.kind, g_move.landed, c.strikes.size(),
+            g_move.results.c_str(), g_move.chainHeld);
     EndSpecialMove(g_move.landed >= c.strikes.size() ? "done" : "cut short");
 }
 
@@ -31312,16 +31412,8 @@ void StartSkillChain(double now, const rm::SkinSpecial& sp, std::uintptr_t local
     QueueGuestSkillUse(sp.kind, 0, now);
     EndSpecialMove("replaced");
     BeginBusy(slot, false, sp.kind, now, busy, false);
-    float fx = 0.0f, fz = 1.0f;
-    PlayerFacing(local, fx, fz);
-    std::uintptr_t target = 0;
-    float nearest = kSkillFaceRange + 1.0f;
-    for (const auto& [enemy, d] : EnemiesAround(local, kSkillFaceRange, 0.0f, fx, fz)) {
-        if (d < nearest) {
-            nearest = d;
-            target = enemy;
-        }
-    }
+    float nearest = 0.0f;
+    const std::uintptr_t target = NearestChainEnemy(local, nearest);
     if (target) {
         float at[3];
         UnitPosition(target, at);
@@ -31334,6 +31426,7 @@ void StartSkillChain(double now, const rm::SkinSpecial& sp, std::uintptr_t local
     for (int k = 0; k < 3; ++k) g_move.origin[k] = ReadOr<float>(local + re5::off::kUnitPosition + k * 4, 0.0f);
     PlayerFacing(local, g_move.dirX, g_move.dirZ);
     g_move.chain = chain;
+    g_move.chainEnemy = target;
     g_move.move = chain->kind;
     g_move.borrowed = StartBossMove(local, chain->kind, now);
     if (!g_move.borrowed && own != nullptr && chain != own) {
@@ -31355,9 +31448,11 @@ void StartSkillChain(double now, const rm::SkinSpecial& sp, std::uintptr_t local
     }
     g->notice = Upper(Plain(sp.name));
     g->noticeUntil = now + 1.5;
+    char facing[64];
+    if (target) std::snprintf(facing, sizeof(facing), "%s, %.1f m away", engine::ClassName(target).c_str(), nearest / 100.0f);
+    else std::snprintf(facing, sizeof(facing), "nobody ahead within %.1f m", kSkillFaceRange / 100.0f);
     RM_LOGI("skill: %s (%s), %d a full blow, %s; facing %s [%s]", sp.kind.c_str(), chain->kind, g_move.damage,
-            g_move.borrowed ? "its motions playing" : "no motions, the blows on the clock", target ? engine::ClassName(target).c_str() : "nobody near",
-            source);
+            g_move.borrowed ? "its motions playing" : "no motions, the blows on the clock", facing, source);
 }
 
 // Field Surgery's and G-Virus Surge's heal of a player here: `share` of their health (1: full), their burns and chills gone.
