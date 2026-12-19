@@ -218,7 +218,7 @@
     "max": 3
   },
   "supply_crates": {
-    "_comment": "Supply crates (the Ammo on Bosses workshop, 2026-12-10; adapters/re5/src/supply_crates.h): a player with every gun empty and none of their rounds in the case, in a boss arena (any arena with the Supply Line perk), gets a crate after wait_seconds at a free chest spot between min_distance and max_distance of them (engine units, 100 a metre), marked on their screen. Breaking it with them within reach starts the take: standing still (within still_radius) for take_seconds (Scavenger: half) gives rounds for one of their guns drawn at random, by its class (Scavenger's own amounts); a step away, a hit or going down cancels it and the crate stands again. One crate per player at a time; solo and split screen only.",
+    "_comment": "Supply crates (the Ammo on Bosses workshop, 2026-12-10; adapters/re5/src/supply_crates.h): a player with every gun empty and none of their rounds in the case, in a boss arena (any arena with the Supply Line perk), gets a crate after wait_seconds at a free chest spot between min_distance and max_distance of them (engine units, 100 a metre), marked on their screen. Breaking it with them within reach starts the take: standing still (within still_radius) for take_seconds (Scavenger: half) gives rounds for one of their guns drawn at random, by its class (Scavenger's own amounts); a step away, a hit or going down cancels it and the crate stands again. One crate per player at a time. Online, each PC its own player's (adapters/re5/src/online_supply_drive.inc): the partner sees it in blue with its owner's name and only its owner takes it.",
     "enabled": true,
     "wait_seconds": 2,
     "take_seconds": 3,

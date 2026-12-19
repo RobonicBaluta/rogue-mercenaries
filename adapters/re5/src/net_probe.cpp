@@ -49,6 +49,8 @@ constexpr std::uint16_t kRunCardProtocol = online_runcard::kProtocol;  // the RU
 constexpr std::uint16_t kLobbyHelloProtocol = online_lobby_gate::kProtocol;  // the Rogue lobby's hello (2026-12-10)
 constexpr std::uint16_t kBonusProtocol = online_bonus::kProtocol;  // Bonus Time's hourglasses and card (online_bonus.h, 2026-12-17)
 static_assert(online_bonus::kProtocol == 22 && online_bonus::kPacketSize == 192, "Update the native bonus packet check as well");
+constexpr std::uint16_t kSupplyProtocol = online_supply::kProtocol;  // supply crates online (online_supply.h, 2026-12-19)
+static_assert(online_supply::kProtocol == 23 && online_supply::kPacketSize == 64, "Update the native supply packet check as well");
 static_assert(online_lobby_gate::kProtocol == 21 && online_lobby_gate::kPacketSize == 40, "Update the native lobby hello check as well");
 static_assert(online_runcard::kProtocol == 20 && online_runcard::kPacketSize == 80, "Update the native run card packet check as well");
 static_assert(online_chest::Packet{}.size() == 88, "Update the native chest packet check as well");
@@ -156,6 +158,7 @@ online_chest::Exchange g_chests;
 online_specials::Inbox g_specialsIn;  // the host's: the guest's special uses
 online_runcard::Inbox g_runCardIn;    // each machine's: the partner's RUN card side (2026-12-09)
 online_bonus::Inbox g_bonusIn;        // the guest's: the host's hourglasses and card; the host's: the guest's report (2026-12-17)
+online_supply::Inbox g_supplyIn;      // each machine's: the partner's supply crate (2026-12-19)
 // The partner's last hello in the Rogue lobby (online_lobby_gate.h, 2026-12-10, the 9 Dec tester logs): when it came
 // (GetTickCount, 0 none) and what it said. g_statusMutex.
 LobbyHelloHeard g_lobbyHello;
@@ -163,6 +166,7 @@ LobbyHelloHeard g_lobbyHello;
 void ResetArenaStreamsLocked() {
     g_inventory = {}; g_reward = {}; g_selection = {}; g_intermission = {}; g_chests = {}; g_specialsIn = {}; g_runCardIn = {};
     g_bonusIn = {};
+    g_supplyIn = {};
 }
 void ResetArenaLocked() { g_arena = {}; ResetArenaStreamsLocked(); }
 
@@ -306,6 +310,19 @@ void ReceiveRunCard(std::uintptr_t manager, const std::uint8_t* bytes, std::uint
     const auto binding = ChestBindingLocked(live, host, GetTickCount());
     online_runcard::Message message;
     if (binding && online_runcard::Decode(*binding, packet, message) && message.fromHost != host) (void)g_runCardIn.Accept(message);
+}
+
+// Supply crates online (2026-12-19): the partner's crate (the chest messages' binding; the direction must be the partner's).
+void ReceiveSupply(std::uintptr_t manager, const std::uint8_t* bytes, std::uint32_t size) {
+    online_supply::Packet packet{};
+    LiveSession live;
+    bool host = false;
+    if (!bytes || size != packet.size() || !SafeCopy(packet.data(), reinterpret_cast<std::uintptr_t>(bytes), size) ||
+        !ReadLiveSession(live) || live.manager != manager || !ReadArenaRole(host)) return;
+    std::lock_guard lock(g_statusMutex);
+    const auto binding = ChestBindingLocked(live, host, GetTickCount());
+    online_supply::Message message;
+    if (binding && online_supply::Decode(*binding, packet, message) && message.fromHost != host) (void)g_supplyIn.Accept(message);
 }
 
 // Bonus Time online (2026-12-17): the host's state on the guest, the guest's report on the host (the chest messages' binding).
@@ -670,6 +687,10 @@ void ReceivePing(std::uintptr_t manager, const std::uint8_t* bytes, std::uint32_
         ReceiveBonus(manager, bytes, size);
         return;
     }
+    if (protocol == kSupplyProtocol) {
+        ReceiveSupply(manager, bytes, size);
+        return;
+    }
     if (size != kPingSize) {
         RM_LOGW("online probe: malformed ping discarded (size=%u)", size);
         return;
@@ -756,6 +777,8 @@ extern "C" __declspec(naked) void RmNetProbeCustomMessageDetour() {
         je check_lobby_hello_size
         cmp word ptr [edi + 2], 22
         je check_bonus_size
+        cmp word ptr [edi + 2], 23
+        je check_supply_size
         cmp word ptr [edi + 2], 3
         jne forward_to_game
         cmp dword ptr [esp + 4], 152
@@ -815,6 +838,12 @@ extern "C" __declspec(naked) void RmNetProbeCustomMessageDetour() {
         cmp dword ptr [esp + 4], 192
         jne forward_to_game
         cmp dword ptr [edi + 4], 31474D52h  // "RMG1": Bonus Time's hourglasses and card (2026-12-17)
+        jne forward_to_game
+        jmp consume_probe
+    check_supply_size:
+        cmp dword ptr [esp + 4], 64
+        jne forward_to_game
+        cmp dword ptr [edi + 4], 31554D52h  // "RMU1": supply crates online (2026-12-19)
         jne forward_to_game
         jmp consume_probe
     check_intermission_size:
@@ -1239,6 +1268,30 @@ bool SendRunCard(const online_runcard::Message& message) {
     using SendFn = void(__thiscall*)(std::uintptr_t, const void*, unsigned, int);
     reinterpret_cast<SendFn>(live.sendAddress)(live.session, packet.data(), static_cast<unsigned>(packet.size()), -2);
     return true;
+}
+
+bool SendSupply(const online_supply::Message& message) {
+    LiveSession live;
+    bool host = false;
+    if (!ReadLiveSession(live) || !ReadArenaRole(host) || host != message.fromHost) return false;
+    online_supply::Packet packet{};
+    {
+        std::lock_guard lock(g_statusMutex);
+        const auto binding = ChestBindingLocked(live, host, GetTickCount());
+        if (!binding || binding->epoch != message.epoch || !online_supply::Encode(*binding, message, packet)) return false;
+    }
+    using SendFn = void(__thiscall*)(std::uintptr_t, const void*, unsigned, int);
+    reinterpret_cast<SendFn>(live.sendAddress)(live.session, packet.data(), static_cast<unsigned>(packet.size()), -2);
+    return true;
+}
+
+std::optional<online_supply::Message> LatestSupply(std::uint64_t epoch) {
+    LiveSession live;
+    bool host = false;
+    if (!epoch || !ReadLiveSession(live) || !ReadArenaRole(host)) return std::nullopt;
+    std::lock_guard lock(g_statusMutex);
+    if (g_supplyIn.epoch != epoch || !g_supplyIn.sequence || g_supplyIn.latest.fromHost == host) return std::nullopt;
+    return g_supplyIn.latest;
 }
 
 std::optional<online_runcard::Message> LatestRunCard(std::uint64_t epoch) {

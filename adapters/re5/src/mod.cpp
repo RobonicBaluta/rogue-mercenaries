@@ -18197,6 +18197,12 @@ void ForgetPartnerHeals();
 #include "online_stage_engine_startup.inc"
 #include "online_stage_engine_combat.inc"
 #include "online_stage_intermission.inc"
+// Supply crates online (online_supply_drive.inc, below with solo's crates): the arena's tick, a statue broken, the arena gone.
+void DriveOnlineSupply(OnlineExperimentalStartup& startup, bool active, double now);
+bool OnlineSupplyBroken(std::uintptr_t unit, double now);
+void ClearOnlineSupply(bool retire);
+bool OnlineSupplyActive();
+bool OnlineSupplyGiving();
 #include "online_stage_engine_runtime.inc"
 #include "send_logs_drive.inc"
 #include "update_notice.inc"
@@ -23508,8 +23514,7 @@ void DriveEmptyAmmo(double now) {
 // half) gives the rounds of one of their guns, drawn at random, by its class (economy.json supply_crates.rounds, Scavenger's
 // amounts); a step away, a hit or going down cancels it, nothing given, and the crate stands again where it was. One crate a
 // player at a time, again whenever they are dry. The screen stays quiet: the crate's marker and the take's bar, nothing when you
-// run dry. Solo and split screen: an online match leaves them out (each PC's grid takes guarded deliveries, the chests are the
-// host's, and Aheri's rounds and Scavenger's trickle are solo too).
+// run dry. Solo and split screen here; online, each PC runs its own player's crate (online_supply_drive.inc, after these).
 struct SupplyCrate {
     int seat = 0;                  // whose crate it is (the marker is on their screen)
     std::array<double, 3> spot{};  // its chest spot
@@ -23529,7 +23534,6 @@ struct SupplyCrates {
     double pausedAt = -1.0;
     bool noSpotLogged = false;
     std::array<bool, 4> fullLogged{};  // "dry with a full grid", once an arena a player
-    int onlineLogged = -1;  // the online match the "left out" line was logged for
 };
 SupplyCrates g_supply;
 constexpr int kSupplyTries = 5;
@@ -23555,25 +23559,26 @@ void ClearSupplyCrates(const char* why) {
 }
 
 // This turn's player: dry, and no gun of theirs never runs out (a unique's or the build's infinite ammo, a curse's).
-// `room`: a grid cell is free for the rounds (dry, none of their rounds are in it to stack on).
+// `room`: a grid cell is free for the rounds (dry, none of their rounds are in it to stack on). Online, this PC's player; this
+// PC's own run is no online run's, so neither its curse nor its guns' infinite ammo is asked (a gun that never runs out never
+// empties: never dry).
 bool SupplyDry(bool* room = nullptr) {
-    if (CurseInfinite()) return false;
+    const bool online = OnlineArenaOwnsMatch();
+    if (!online && CurseInfinite()) return false;
     std::vector<supply::Cell> cells;
     const auto grid = ReadGrid();
     if (room) *room = std::any_of(grid.begin(), grid.end(), [](const GridCell& c) { return c.record == 0; });
     for (const GridCell& c : grid) {
         if (!c.record) continue;
-        if (supply::IsGun(c.id) && AmmoItemForGun(c.id) != 0 && InfiniteForRecord(c.record)) return false;
+        if (!online && supply::IsGun(c.id) && AmmoItemForGun(c.id) != 0 && InfiniteForRecord(c.record)) return false;
         cells.push_back({c.id, c.count});
     }
     return supply::IsDry(cells, [](std::uint32_t id) { return AmmoItemForGun(id); });
 }
 
-// The take's end: the rounds of one of the taker's guns (each kind of rounds once, as Aheri's), drawn at random, by its class,
-// into the grid or the run's storage.
-void GiveSupplyCrate(int seat) {
-    const auto& cfg = g->content->economy().supply_crates;
-    SeatTurn turn(seat);
+// A crate's rounds for this turn's player (online: this PC's): one of their guns (each kind of rounds once, as Aheri's),
+// drawn at random, by its class. `kinds`: the kinds of rounds they carry guns for.
+std::optional<supply::Gift> DrawSupplyGift(std::size_t& kinds) {
     std::vector<supply::Gun> guns;
     for (const GridCell& c : ReadGrid()) {
         if (!c.record || !supply::IsGun(c.id)) continue;
@@ -23585,15 +23590,23 @@ void GiveSupplyCrate(int seat) {
                                      : RecordItemId(c.id) == kItemGrenadeLauncher || IsLauncherRoundsItem(c.id) ? "launcher" : "";
         guns.push_back({ammo, category});
     }
-    const auto gift = supply::PickGift(guns, cfg.rounds, SupplyRoll());
+    kinds = guns.size();
+    return supply::PickGift(guns, g->content->economy().supply_crates.rounds, SupplyRoll());
+}
+
+// The take's end: the rounds of one of the taker's guns (DrawSupplyGift) into the grid or the run's storage.
+void GiveSupplyCrate(int seat) {
+    SeatTurn turn(seat);
+    std::size_t kinds = 0;
+    const auto gift = DrawSupplyGift(kinds);
     if (!gift) {
-        RM_LOGW("supply: seat %d took a crate, but carries no gun the crates have rounds for (%zu kinds of rounds)", seat, guns.size());
+        RM_LOGW("supply: seat %d took a crate, but carries no gun the crates have rounds for (%zu kinds of rounds)", seat, kinds);
         return;
     }
     const int inGrid = std::max(0, GiveItem("supply crate", gift->ammo, gift->count));
     const int stored = inGrid < gift->count ? KeepInRunStash(gift->ammo, gift->count - inGrid, "did not fit") : 0;
     RM_LOGI("supply: seat %d took a crate: %d of %04X (%s, one of %zu kinds carried; %d in the grid, %d to the storage)", seat,
-            gift->count, static_cast<unsigned>(gift->ammo), gift->category.c_str(), guns.size(), inGrid, stored);
+            gift->count, static_cast<unsigned>(gift->ammo), gift->category.c_str(), kinds, inGrid, stored);
     // The chest card (the QoL Ideas workshop): the rounds' picture and the count given, in place of the messages. Nothing
     // given (no room anywhere): no card, as there was no message.
     const int given = inGrid + std::max(0, stored);
@@ -23650,13 +23663,9 @@ bool SupplyCrateBroken(std::uintptr_t unit, const float pos[3], double now) {
 void DriveSupplyCrates(double now) {
     rm::RunController& run = *g->run;
     const auto& cfg = g->content->economy().supply_crates;
-    if (OnlineArenaOwnsMatch() || IsOnlineMercenaries()) {
+    if (OnlineArenaOwnsMatch() || IsOnlineMercenaries()) {  // online's are each PC's own: online_supply_drive.inc
         ClearSupplyCrates("an online match");
         g_supply.key = ~0ull;
-        if (cfg.enabled && g->match.inMatch && g_supply.onlineLogged != g->matchGeneration) {
-            g_supply.onlineLogged = g->matchGeneration;
-            RM_LOGI("supply crates: an online match: left out (solo and split screen only)");
-        }
         return;
     }
     const rm::Director* director = run.director();
@@ -23812,6 +23821,8 @@ void DriveSupplyCrates(double now) {
         ++it;
     }
 }
+
+#include "online_supply_drive.inc"
 
 // The starting guns a supply perk's gun of their kind replaced (g_startGunSwaps): once the new gun is in the grid
 // the hands take it, and the old one goes once it is out of them (the game hangs when a record it holds goes).
@@ -40214,9 +40225,35 @@ void ForEachPlayerView(Fn&& fn) {
     }
 }
 
+// Online (online_supply_drive.inc): this PC's crate in gold, the partner's in blue with their name ("ROBO'S SUPPLY 14 M"),
+// the take's bar while this PC's player takes theirs. One view: this PC's player's.
+constexpr ImU32 kPartnerSupplyBlue = IM_COL32(96, 168, 240, 255);
+void DrawOnlineSupply() {
+    const OnlineSupply& s = g_onlineSupply;
+    const bool mine = s.mine.state == online_supply::State::Standing && s.unit != 0;
+    const bool taking = s.mine.state == online_supply::State::Taking;
+    if (!s.epoch || !g->match.inMatch || (!mine && !taking && !s.partnerUnit)) return;
+    const auto views = engine::ReadCameraViews();
+    if (views.empty()) return;
+    const engine::CameraView& cam = views.front();
+    const ImVec2 display = ImGui::GetIO().DisplaySize;
+    std::vector<PointMarker> marks;
+    if (mine) marks.push_back({{s.mine.at[0], s.mine.at[1] + 150.0f, s.mine.at[2]}, arenalook::kGold, "SUPPLY "});
+    if (s.partnerUnit) marks.push_back({{s.partnerAt[0], s.partnerAt[1] + 150.0f, s.partnerAt[2]}, kPartnerSupplyBlue, s.partnerLabel.c_str()});
+    const auto player = engine::LocalPlayer();
+    float from[3] = {cam.eye[0], cam.eye[1], cam.eye[2]};
+    if (player) UnitPosition(player, from);
+    if (!marks.empty()) DrawPointMarkersIn(cam, 0.0f, 0.0f, display.x, display.y, marks, from);
+    if (taking) DrawSupplyTakeIn(0.0f, 0.0f, display.x, display.y, static_cast<float>(supply::TakeShare(s.take, Now())));
+}
+
 // The supply crates on screen: each player's own crate marked in gold with its distance ("SUPPLY 14 M"), as the last enemies
 // are; the take's bar on the taker's.
 void DrawSupplyCrates() {
+    if (OnlineArenaOwnsMatch()) {
+        DrawOnlineSupply();
+        return;
+    }
     if (g_supply.crates.empty() || !g->match.inMatch) return;
     const double now = g_supply.pausedAt >= 0.0 ? g_supply.pausedAt : Now();  // the take's clock stops with the game's pause
     ImDrawList* list = ImGui::GetBackgroundDrawList();

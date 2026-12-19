@@ -1,0 +1,179 @@
+#pragma once
+
+// Supply crates in online co-op (desk online-2, the Online: Next Moves workshop of 2026-12-10/11: o-parity "Solo's boss-arena
+// extras online", S1 "both": "Both see both crates. Your crate is gold on your screen and blue on your partner's (HOST 1'S
+// SUPPLY). Only its owner takes it; your partner breaking it puts it back, as in split screen.")
+//
+// Each PC runs its own player's crate as solo does (supply_crates.h: dry, a crate at a free chest spot a walk away, break it,
+// stand still, the rounds into its own grid through the online guarded delivery) and tells the partner about it about three
+// times a second: this message (protocol 23, "RMU1", bound to the session and the arena as the chest messages are,
+// online_chest_codec.h). The partner's PC stands a statue of its own at that spot while the crate stands, marks it blue with
+// the owner's name, and puts it back when its own player breaks it. The host's message also carries what only the host's run
+// knows (it keeps both seats' perks and the stops; the guest's PC has no copy of them): a boss or champion fight, the guest's
+// Supply Line, the Quartermaster's Bet, the guest's take length (Scavenger). No engine, no transport.
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+
+#include "online_inventory_codec.h"
+
+namespace rmre5::online_supply {
+
+inline constexpr std::uint16_t kProtocol = 23;
+inline constexpr std::size_t kPacketSize = 64;
+using Packet = std::array<std::uint8_t, kPacketSize>;
+using online_inventory::Binding;
+
+enum class State : std::uint8_t { None, Standing, Taking };
+
+/// One player's crate as its owner's PC has it.
+struct Crate {
+    State state = State::None;
+    std::uint8_t spot = 0;         // its chest spot: the arena map's chests (maps.json), by index
+    std::uint8_t progress = 0;     // a take's share, 0..100 (Taking only)
+    std::array<float, 3> at{};     // the spot (the receiving PC checks it against its own map)
+    bool operator==(const Crate&) const = default;
+};
+
+struct Message {
+    std::uint64_t epoch = 0;     // the arena's
+    std::uint32_t sequence = 0;  // newer replaces older
+    bool fromHost = false;
+    Crate crate;
+    // The host's only (the guest's message has none of them):
+    bool fightArena = false;            // a boss or a champion fight: crates for both
+    bool guestSupplyLine = false;       // the guest's seat has Supply Line: crates for it in every arena
+    bool noAmmoDrops = false;           // the Quartermaster's Bet keeps ammo out of this arena: no crates for either
+    std::uint8_t guestTakePercent = 0;  // the guest's take, percent of take_seconds (Scavenger: 50); 1..255
+    bool operator==(const Message&) const = default;
+};
+
+inline constexpr std::size_t kMaxSpots = 64;
+
+inline bool Valid(const Crate& c) {
+    if (c.state > State::Taking || c.progress > 100 || c.spot >= kMaxSpots) return false;
+    if (c.state == State::None) return c.spot == 0 && c.progress == 0 && c.at == std::array<float, 3>{};
+    if (c.state == State::Standing && c.progress != 0) return false;
+    return std::all_of(c.at.begin(), c.at.end(), [](float v) { return std::isfinite(v) && std::fabs(v) < 1.0e7f; });
+}
+inline bool Valid(const Message& m) {
+    if (!m.epoch || !m.sequence || !Valid(m.crate)) return false;
+    if (m.fromHost) return m.guestTakePercent != 0;
+    return !m.fightArena && !m.guestSupplyLine && !m.noAmmoDrops && m.guestTakePercent == 0;
+}
+
+namespace detail {
+inline std::uint32_t Bits(float v) {
+    std::uint32_t b = 0;
+    std::memcpy(&b, &v, sizeof(b));
+    return b;
+}
+inline float Float(std::uint32_t b) {
+    float v = 0.0f;
+    std::memcpy(&v, &b, sizeof(v));
+    return v;
+}
+}  // namespace detail
+
+/// The wire: 15, the slot, protocol 23, 0, "RMU1", the two challenges, the arena's epoch, the sequence; the direction (1 the
+/// host's, 2 the guest's), the crate's state, spot and progress, its position; the host's flags (1 a fight, 2 the guest's Supply
+/// Line, 4 the Bet) and the guest's take percent.
+/// Every other byte is 0 (Decode encodes again and compares).
+inline bool Encode(const Binding& b, const Message& m, Packet& p) {
+    using namespace online_inventory;
+    if (!online_inventory::Valid(b) || m.epoch != b.epoch || !Valid(m)) return false;
+    p.fill(0);
+    p[0] = 15; p[1] = b.localSlot; p[2] = static_cast<std::uint8_t>(kProtocol); p[3] = 0;
+    p[4] = 'R'; p[5] = 'M'; p[6] = 'U'; p[7] = '1';
+    Write64(p.data() + 8, b.localChallenge);
+    Write64(p.data() + 16, b.peerChallenge);
+    Write64(p.data() + 24, m.epoch);
+    Write32(p.data() + 32, m.sequence);
+    p[36] = m.fromHost ? 1 : 2;
+    p[37] = static_cast<std::uint8_t>(m.crate.state);
+    p[38] = m.crate.spot;
+    p[39] = m.crate.progress;
+    for (std::size_t i = 0; i < 3; ++i) Write32(p.data() + 40 + i * 4, detail::Bits(m.crate.at[i]));
+    p[52] = static_cast<std::uint8_t>((m.fightArena ? 1 : 0) | (m.guestSupplyLine ? 2 : 0) | (m.noAmmoDrops ? 4 : 0));
+    p[53] = m.guestTakePercent;
+    return true;
+}
+
+/// Decoded with this machine's binding, then encoded again as the peer would have: the envelope, the direction and every
+/// unused byte must match.
+inline bool Decode(const Binding& b, const Packet& p, Message& out) {
+    using namespace online_inventory;
+    if (p[36] != 1 && p[36] != 2) return false;
+    Message m;
+    m.epoch = b.epoch;
+    m.sequence = Read32(p.data() + 32);
+    m.fromHost = p[36] == 1;
+    m.crate.state = static_cast<State>(p[37]);
+    m.crate.spot = p[38];
+    m.crate.progress = p[39];
+    for (std::size_t i = 0; i < 3; ++i) m.crate.at[i] = detail::Float(Read32(p.data() + 40 + i * 4));
+    m.fightArena = (p[52] & 1) != 0;
+    m.guestSupplyLine = (p[52] & 2) != 0;
+    m.noAmmoDrops = (p[52] & 4) != 0;
+    m.guestTakePercent = p[53];
+    Packet expected{};
+    const Binding peer{b.peerSlot, b.localSlot, b.peerChallenge, b.localChallenge, b.epoch};
+    if (!Encode(peer, m, expected) || p != expected) return false;
+    out = m;
+    return true;
+}
+
+/// The receiving side: the peer's newest message of this arena (an older or a repeated one changes nothing).
+struct Inbox {
+    std::uint64_t epoch = 0;
+    std::uint32_t sequence = 0;
+    Message latest{};
+    bool Accept(const Message& m) {
+        if (!Valid(m)) return false;
+        if (m.epoch != epoch) {
+            *this = {};
+            epoch = m.epoch;
+        } else if (m.sequence <= sequence) {
+            return m.sequence == sequence && m == latest;
+        }
+        sequence = m.sequence;
+        latest = m;
+        return true;
+    }
+};
+
+// ---- the rules ----------------------------------------------------------------------------------------------------------
+/// Where crates drop online: as solo (supply::CratesHere), a fight arena for everyone (online's boss arenas: a real boss or a
+/// champion fight, as the host's run has it) and every arena for a player with Supply Line; none while the Quartermaster's
+/// Bet keeps ammo out ("nothing drops ammo: not kills, not crates").
+inline bool CratesOnline(bool enabled, bool fightArena, bool supplyLine, bool noAmmoDrops) {
+    return enabled && !noAmmoDrops && (fightArena || supplyLine);
+}
+
+/// A take multiplier (SkinBuild::supply_take_mult) on the wire, and back: percent, 1..255.
+inline std::uint8_t TakePercent(double mult) {
+    if (!std::isfinite(mult)) return 100;
+    return static_cast<std::uint8_t>(std::clamp(std::lround(mult * 100.0), 1L, 255L));
+}
+inline double TakeMult(std::uint8_t percent) { return percent ? percent / 100.0 : 1.0; }
+
+/// The partner's crate, shown on this PC: a statue of this PC's own while it stands (a take under way: the owner broke it).
+/// `onMap`: its spot is the arena map's chest spot `spot` here too (a PC with another map file shows nothing).
+inline bool ShowPartnerCrate(const Crate& c, bool onMap) { return c.state == State::Standing && onMap; }
+
+/// The partner's crate is at the spot of this PC's own: the guest's moves (the host's stays), so the two never share a statue.
+inline bool MustMove(const Crate& mine, const Crate& partner, bool localIsHost) {
+    return !localIsHost && mine.state != State::None && partner.state != State::None && mine.spot == partner.spot;
+}
+
+/// A message spot's position matches this PC's map spot (within 4 units, as the chest sites are checked).
+inline bool SameSpot(const std::array<float, 3>& a, const std::array<double, 3>& b) {
+    for (std::size_t i = 0; i < 3; ++i) {
+        if (!std::isfinite(a[i]) || std::fabs(static_cast<double>(a[i]) - b[i]) > 4.0) return false;
+    }
+    return true;
+}
+
+}  // namespace rmre5::online_supply

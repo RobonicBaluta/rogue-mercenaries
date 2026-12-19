@@ -58,7 +58,10 @@ struct OnlineArenaChests {
             float pos[3]{};
             if (!TakeTimeBonusPosition(pos, &unit) || !active || !unit) continue;
             const auto found = std::find(statues.begin(), statues.end(), unit);
-            if (found == statues.end()) continue;
+            if (found == statues.end()) {
+                (void)OnlineSupplyBroken(unit, now);  // a supply crate's (online_supply_drive.inc), or nothing of ours
+                continue;
+            }
             const auto site = static_cast<unsigned>(found - statues.begin());
             if (site >= map.chests.size()) continue;
             const auto& expected = map.chests[site];
@@ -89,7 +92,15 @@ struct OnlineArenaChests {
         if (!count) return 0;
         if (grantSince < 0) grantSince = now;
         if (now - grantSince >= 5.0) return 0;
-        const auto revision = site + 1;
+        return Grant(site + 1, item, count, grants, "chest");
+    }
+
+    // `count` of `item` into this PC's player's grid, guarded as a chest's (the supply crates' too: online_supply_drive.inc,
+    // with their own `journal` and revisions): the units given, verified; none: not now (busy, unreadable, changed
+    // meanwhile); -1: a partial apply that could not be verified.
+    std::optional<int> Grant(std::uint32_t revision, std::uint16_t item, std::uint32_t count, online_inventory::Journal& journal,
+                             const char* why) {
+        if (!count) return 0;
         if (!OwnerGuard(this, state.epoch, revision, generation, owner)) return std::nullopt;
         const auto action = engine::CurrentActionName(owner);
         if (!(ReadOr<std::uint32_t>(owner + re5::off::kPlayerActionFlags, 0) & re5::off::kActionDone) &&
@@ -98,7 +109,7 @@ struct OnlineArenaChests {
         OnlineInventoryLocalView before;
         if (!ReadOnlineInventoryLocal(owner, before)) return std::nullopt;
         OnlineStartingGridRules rules{&before, 0, 0};
-        const auto plan = online_stage::PlanRewardGrid(before.cells, {{item, static_cast<int>(count), "chest"}},
+        const auto plan = online_stage::PlanRewardGrid(before.cells, {{item, static_cast<int>(count), why}},
             OnlineStartingItemCapacity, &rules, CanCreateOnlineRewardItem);
         if (!plan || plan->target == before.cells) return 0;
         auto total = [&](const OnlineInventoryLocalView& view) -> std::optional<int> {
@@ -115,7 +126,7 @@ struct OnlineArenaChests {
         const auto previous = total(before);
         if (!previous) return std::nullopt;
         const auto applied = ApplyOnlineInventoryCommand(plan->target, state.epoch, revision, generation, true,
-                                                         OwnerGuard, this, &before.cells, &grants);
+                                                         OwnerGuard, this, &before.cells, &journal);
         if (applied.status == OnlineInventoryApplyStatus::ChangedBeforeApply) return std::nullopt;
         if (applied.status == OnlineInventoryApplyStatus::Applied || applied.status == OnlineInventoryApplyStatus::AlreadyApplied)
             return static_cast<int>(count) - plan->overflowCounts[0];

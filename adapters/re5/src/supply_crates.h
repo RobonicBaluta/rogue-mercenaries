@@ -153,8 +153,8 @@ inline const char* StepName(Step s) {
     return "?";
 }
 
-// Where crates drop: a boss arena for everyone, any arena with the Supply Line perk; never online (an online run's chests are
-// the host's, each PC's grid takes guarded deliveries, and Aheri's rounds and Scavenger's trickle are solo too).
+// Where crates drop: a boss arena for everyone, any arena with the Supply Line perk. Online's: online_supply.h's CratesOnline
+// (each PC its own player's, online_supply_drive.inc); `online` here is always false.
 inline bool CratesHere(bool enabled, bool boss_arena, bool everywhere_perk, bool online) {
     return enabled && !online && (boss_arena || everywhere_perk);
 }

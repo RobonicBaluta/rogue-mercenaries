@@ -1,0 +1,173 @@
+// Supply crates in online co-op (desk online-2: the Online: Next Moves workshop's o-parity and S1 "both"; adapters/re5/src/
+// online_supply.h): the crate message each PC sends about its own player's crate, what it refuses, and the rules both PCs
+// follow (where crates drop, which crate moves when both draw the same spot, when the partner's shows).
+#include <cmath>
+#include <limits>
+#include <tuple>
+
+#include <catch_amalgamated.hpp>
+
+#include "../adapters/re5/src/online_supply.h"
+
+namespace supply = rmre5::online_supply;
+using supply::State;
+
+namespace {
+
+const supply::Binding kHost{4, 9, 345, 678, 12}, kGuest{9, 4, 678, 345, 12};
+
+supply::Message HostMessage() {
+    supply::Message m;
+    m.epoch = 12;
+    m.sequence = 7;
+    m.fromHost = true;
+    m.crate = {State::Standing, 5, 0, {1200.5f, -30.0f, 845.25f}};
+    m.fightArena = true;
+    m.guestSupplyLine = true;
+    m.guestTakePercent = 50;
+    return m;
+}
+
+supply::Message GuestMessage() {
+    supply::Message m;
+    m.epoch = 12;
+    m.sequence = 3;
+    m.fromHost = false;
+    m.crate = {State::Taking, 9, 64, {-400.0f, 10.0f, 77.0f}};
+    return m;
+}
+
+}  // namespace
+
+TEST_CASE("online supply: each PC's crate message goes across as it was sent", "[online-supply]") {
+    for (const auto& [from, to, sent] : {std::tuple{kHost, kGuest, HostMessage()}, std::tuple{kGuest, kHost, GuestMessage()}}) {
+        supply::Packet p{};
+        REQUIRE(supply::Encode(from, sent, p));
+        CHECK(p[2] == supply::kProtocol);
+        supply::Message got;
+        REQUIRE(supply::Decode(to, p, got));
+        CHECK(got == sent);
+        // Only the arena's other machine reads it: this PC's own binding (its slot first) refuses it.
+        supply::Message mine;
+        CHECK_FALSE(supply::Decode(from, p, mine));
+    }
+    // The host's flags, each alone, and the Bet.
+    supply::Message bet = HostMessage();
+    bet.fightArena = false;
+    bet.guestSupplyLine = false;
+    bet.noAmmoDrops = true;
+    bet.guestTakePercent = 100;
+    supply::Packet p{};
+    REQUIRE(supply::Encode(kHost, bet, p));
+    supply::Message got;
+    REQUIRE(supply::Decode(kGuest, p, got));
+    CHECK(got.noAmmoDrops);
+    CHECK_FALSE(got.fightArena);
+    CHECK_FALSE(got.guestSupplyLine);
+    CHECK(got.guestTakePercent == 100);
+    // A crate gone: state None, nothing else.
+    supply::Message none = GuestMessage();
+    none.crate = {};
+    REQUIRE(supply::Encode(kGuest, none, p));
+    REQUIRE(supply::Decode(kHost, p, got));
+    CHECK(got.crate.state == State::None);
+}
+
+TEST_CASE("online supply: a message that is not one whole is refused", "[online-supply]") {
+    supply::Packet good{};
+    REQUIRE(supply::Encode(kHost, HostMessage(), good));
+    supply::Message out;
+    // Every byte changed alone is refused, save the sequence's (any sequence is a message), the position's floats (any
+    // finite one) and the guest's take percent (any of 1..255).
+    for (std::size_t i = 0; i < good.size(); ++i) {
+        if ((i >= 32 && i < 36) || (i >= 40 && i < 52) || i == 53) continue;
+        supply::Packet bad = good;
+        bad[i] ^= 0x40;
+        INFO("byte " << i);
+        CHECK_FALSE(supply::Decode(kGuest, bad, out));
+    }
+    // Another arena's binding (its epoch) refuses it.
+    supply::Binding later = kGuest;
+    later.epoch = 13;
+    CHECK_FALSE(supply::Decode(later, good, out));
+    // A guest's message carrying the host's facts is refused, sent or received.
+    supply::Message guest = GuestMessage();
+    guest.guestSupplyLine = true;
+    supply::Packet p{};
+    CHECK_FALSE(supply::Encode(kGuest, guest, p));
+    REQUIRE(supply::Encode(kGuest, GuestMessage(), p));
+    p[52] = 2;
+    CHECK_FALSE(supply::Decode(kHost, p, out));
+    // The host's message always says the guest's take.
+    supply::Message host = HostMessage();
+    host.guestTakePercent = 0;
+    CHECK_FALSE(supply::Encode(kHost, host, p));
+}
+
+TEST_CASE("online supply: a crate is one of three states and its numbers fit them", "[online-supply]") {
+    CHECK(supply::Valid(supply::Crate{}));
+    CHECK(supply::Valid(supply::Crate{State::Standing, 63, 0, {1.0f, 2.0f, 3.0f}}));
+    CHECK(supply::Valid(supply::Crate{State::Taking, 0, 100, {1.0f, 2.0f, 3.0f}}));
+    CHECK_FALSE(supply::Valid(supply::Crate{State::Standing, 64, 0, {1.0f, 2.0f, 3.0f}}));  // the map's first 64 spots
+    CHECK_FALSE(supply::Valid(supply::Crate{State::Standing, 3, 20, {1.0f, 2.0f, 3.0f}}));  // standing: no take under way
+    CHECK_FALSE(supply::Valid(supply::Crate{State::Taking, 3, 101, {1.0f, 2.0f, 3.0f}}));
+    CHECK_FALSE(supply::Valid(supply::Crate{State::None, 3, 0, {}}));  // none: nothing else
+    CHECK_FALSE(supply::Valid(supply::Crate{static_cast<State>(3), 3, 0, {1.0f, 2.0f, 3.0f}}));
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    CHECK_FALSE(supply::Valid(supply::Crate{State::Standing, 3, 0, {nan, 2.0f, 3.0f}}));
+    CHECK_FALSE(supply::Valid(supply::Crate{State::Standing, 3, 0, {1.0f, 2.0e8f, 3.0f}}));
+}
+
+TEST_CASE("online supply: the partner's newest message of the arena is the one kept", "[online-supply]") {
+    supply::Inbox in;
+    supply::Message m = GuestMessage();
+    REQUIRE(in.Accept(m));
+    supply::Message older = m;
+    older.sequence = 2;
+    older.crate = {};
+    CHECK_FALSE(in.Accept(older));
+    CHECK(in.latest == m);
+    CHECK(in.Accept(m));  // the same again: no change
+    supply::Message newer = m;
+    newer.sequence = 4;
+    newer.crate = {};
+    REQUIRE(in.Accept(newer));
+    CHECK(in.latest.crate.state == State::None);
+    // A new arena starts again from its first.
+    supply::Message next = GuestMessage();
+    next.epoch = 13;
+    next.sequence = 1;
+    REQUIRE(in.Accept(next));
+    CHECK(in.epoch == 13);
+}
+
+TEST_CASE("online supply: where crates drop, the take's length, which crate moves", "[online-supply]") {
+    // As solo: a fight arena for both, any arena with Supply Line; the Bet keeps them out; off in economy.json is off.
+    CHECK(supply::CratesOnline(true, true, false, false));
+    CHECK(supply::CratesOnline(true, false, true, false));
+    CHECK_FALSE(supply::CratesOnline(true, false, false, false));
+    CHECK_FALSE(supply::CratesOnline(true, true, true, true));
+    CHECK_FALSE(supply::CratesOnline(false, true, true, false));
+    // Scavenger's half, and a plain take, there and back.
+    CHECK(supply::TakePercent(0.5) == 50);
+    CHECK(supply::TakePercent(1.0) == 100);
+    CHECK(supply::TakeMult(supply::TakePercent(0.5)) == Catch::Approx(0.5));
+    CHECK(supply::TakePercent(0.0) == 1);
+    CHECK(supply::TakePercent(9.0) == 255);
+    CHECK(supply::TakePercent(std::numeric_limits<double>::quiet_NaN()) == 100);
+    CHECK(supply::TakeMult(0) == Catch::Approx(1.0));
+    // Both drew the same spot: the guest's moves, the host's stays.
+    const supply::Crate a{State::Standing, 4, 0, {1.0f, 2.0f, 3.0f}};
+    const supply::Crate b{State::Taking, 4, 30, {1.0f, 2.0f, 3.0f}};
+    CHECK(supply::MustMove(a, b, false));
+    CHECK_FALSE(supply::MustMove(a, b, true));
+    CHECK_FALSE(supply::MustMove(a, supply::Crate{State::Standing, 5, 0, {1.0f, 2.0f, 3.0f}}, false));
+    CHECK_FALSE(supply::MustMove(a, supply::Crate{}, false));
+    // The partner's shows while it stands at a spot this PC's map has too; not while they take it.
+    CHECK(supply::ShowPartnerCrate(a, true));
+    CHECK_FALSE(supply::ShowPartnerCrate(a, false));
+    CHECK_FALSE(supply::ShowPartnerCrate(b, true));
+    CHECK_FALSE(supply::ShowPartnerCrate(supply::Crate{}, true));
+    CHECK(supply::SameSpot({1200.5f, -30.0f, 845.25f}, {1200.0, -31.0, 848.0}));
+    CHECK_FALSE(supply::SameSpot({1200.5f, -30.0f, 845.25f}, {1200.0, -31.0, 850.0}));
+}

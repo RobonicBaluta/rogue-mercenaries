@@ -260,6 +260,7 @@ void StopOnlineStage(const char* reason) {
     if (auto* session = g_onlineStageStartup && g_onlineStageStartup->bridge ? g_onlineStageStartup->bridge->Session() : nullptr)
         session->WithSeatRun(0, [&](rm::RunController& run) { run.EndBonusCards(Now(), reason ? reason : "the online stage stopped"); });
     g_onlineBonus.Clear(true);
+    ClearOnlineSupply(true);
     if (g_onlineMapRematch) {
         autopilot::EndOnlineRematch();
         ClearMercMatchEnd();
@@ -701,6 +702,7 @@ void DriveOnlineStage(double now) {
         g_onlineStopReturn.reset();
         if (g_onlineChests.state.epoch) g_onlineChests.Clear(false);
         if (g_onlineBonus.epoch) g_onlineBonus.Clear(false);
+        if (OnlineSupplyActive()) ClearOnlineSupply(false);
         g_onlineStartupHoldDeadline = 0;
         g_onlineCombatBindsHits.store(false, std::memory_order_relaxed);
         if (g_onlineStageUiHost.SuppressNormalUi()) g_onlineStageUiHost.RequestClose();
@@ -950,6 +952,7 @@ void DriveOnlineStage(double now) {
         return;
     }
     if (wave.displayPhase == 1 || wave.displayPhase == 2) g_onlineBonus.Tick(startup, wave.displayPhase == 1, now);
+    if (wave.displayPhase == 1 || wave.displayPhase == 2) DriveOnlineSupply(startup, wave.displayPhase == 1, now);  // the supply crates
     if (!ServiceOnlineHeals(startup, exchange)) {
         StopOnlineStage("Healing could not be verified on its owner.");
         return;
@@ -972,8 +975,8 @@ void DriveOnlineStage(double now) {
             }
             StopOnlineStage("The other player disconnected during the arena results."); return;
         }
-        // Both votes prove both owners settled their final chest before travel.
-        if (g_onlineChests.AwaitingDelivery()) return;
+        // Both votes prove both owners settled their final chest before travel (and a supply crate's rounds being given).
+        if (g_onlineChests.AwaitingDelivery() || OnlineSupplyGiving()) return;
         // Only the first host clear heartbeat can precede FinishArena. Guests
         // wait for its verified result before acknowledging a reward or travel.
         if (!wave.isHost && startup.checkpointArena != wave.arenaNumber) {

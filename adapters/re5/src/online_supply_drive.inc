@@ -1,0 +1,395 @@
+// Supply crates online (desk online-2: the Online: Next Moves workshop's o-parity, "Solo's boss-arena extras online", and its
+// S1 "both": "Both see both crates. Your crate is gold on your screen and blue on your partner's (HOST 1'S SUPPLY). Only its
+// owner takes it; your partner breaking it puts it back, as in split screen."). online_supply.h has the message and the rules.
+//
+// Called on the game thread with the run mutex, beside the chests and the hourglasses (online_stage_engine_runtime.inc). Each
+// PC runs its own player's crate as solo's DriveSupplyCrates does (dry, wait_seconds, a free chest spot of the map a walk away,
+// break it, stand still), its rounds go into its own grid through the chests' guarded grant (OnlineArenaChests::Grant), and it
+// shows the partner's crate as a statue of its own that stands again when broken. What only the host's run knows (a fight
+// arena, each seat's Supply Line and take length, the Quartermaster's Bet) rides in the host's message. Every step logs a
+// line beginning "online supply:".
+struct OnlineSupply {
+    using State = online_supply::State;
+    std::uint64_t epoch = 0;
+    int generation = -1;
+    bool host = false;
+    std::string partnerLabel;  // "<NAME>'S SUPPLY " (the partner's crate's marker)
+    // What the host's run says: the host reads its session, the guest hears it in the host's message.
+    bool heard = false;            // known for this arena (the guest: a host message came)
+    bool fight = false;            // a boss or a champion fight (once seen, the arena's)
+    bool line = false;             // this PC's player has Supply Line
+    bool noAmmo = false;           // the Quartermaster's Bet keeps ammo out
+    double takeMult = 1.0;         // this PC's player's take length (Scavenger 0.5)
+    bool guestLine = false;        // the host: the guest's Supply Line
+    std::uint8_t guestTake = 100;  // the host: the guest's take, percent
+    double nextFacts = 0.0;
+    int toldHere = -1;  // the "crates on/off" line logged (0/1)
+    // This PC's own crate.
+    online_supply::Crate mine;
+    std::uintptr_t unit = 0;  // its statue standing
+    double placeAt = 0.0;     // when it stands (again); 0 while it stands or is being taken
+    int failures = 0;
+    supply::Take take;
+    double drySince = -1.0;
+    bool fullLogged = false, noSpotLogged = false;
+    // Its rounds once taken: the chests' guarded grant, tried for five seconds; the crate taken (it stands again when none
+    // were given).
+    std::optional<supply::Gift> gift;
+    online_supply::Crate giftCrate;
+    std::size_t giftKinds = 0;
+    double giftSince = -1.0;
+    std::uint32_t taken = 0;  // crates taken this arena (each grant's revision)
+    online_inventory::Journal grants;
+    // The partner's crate as its newest message has it, and this PC's statue of it.
+    online_supply::Crate partner;
+    std::uintptr_t partnerUnit = 0;
+    std::array<float, 3> partnerAt{};
+    int partnerSpot = -1;  // the spot this PC's statue is for
+    double partnerPlaceAt = 0.0;
+    int partnerFailures = 0;
+    // The messages.
+    std::uint32_t sequence = 0;
+    online_supply::Message sent{};
+    double nextSend = 0.0, retryAt = 0.0;
+
+    static const rm::EconomyConfig::SupplyCrates& Config() { return g->content->economy().supply_crates; }
+    const char* Side() const { return host ? "host" : "guest"; }
+    static void Retire(std::uintptr_t& u, const std::array<float, 3>& at) {
+        if (!u) return;
+        const float p[3] = {at[0], at[1], at[2]};
+        world::RetireChest(u, p);
+        u = 0;
+    }
+
+    void Clear(bool retire) {
+        if (retire && generation == g->matchGeneration && g->match.inMatch) {
+            Retire(unit, mine.at);
+            Retire(partnerUnit, partnerAt);
+        }
+        if (epoch && (mine.state != State::None || gift)) {
+            RM_LOGI("online supply: %s: the arena is over: your crate is gone%s", Side(), gift ? " (its rounds not given)" : "");
+        }
+        *this = {};
+    }
+
+    // The host's run: a fight, each seat's Supply Line and take length, the Bet (twice a second).
+    void Facts(online_run::HostSession& session, double now) {
+        if (now < nextFacts) return;
+        nextFacts = now + 0.5;
+        fight = fight || session.Champion() != nullptr || session.Boss() != nullptr;
+        bool bet = false;
+        for (int seat = 0; seat < 2; ++seat) {
+            session.WithSeatRun(seat, [&](rm::RunController& run) {
+                const bool has = run.HasPerkEffect(rm::EffectKind::SupplyCratesEverywhere);
+                const double mult = run.state().character.build.supply_take_mult;
+                if (seat == 0) {
+                    line = has;
+                    takeMult = mult;
+                } else {
+                    guestLine = has;
+                    guestTake = online_supply::TakePercent(mult);
+                }
+                const rm::StopArenaMods* mods = run.HasActiveRun() ? run.ArenaStopMods() : nullptr;
+                bet = bet || (mods != nullptr && mods->no_ammo_drops);
+            });
+        }
+        noAmmo = bet;
+        heard = true;
+    }
+
+    // The partner's newest message: its crate; the guest's facts from the host's.
+    void Hear() {
+        const auto m = netprobe::LatestSupply(epoch);
+        if (!m || m->fromHost == host) return;
+        partner = m->crate;
+        if (host) return;
+        heard = true;
+        fight = fight || m->fightArena;
+        line = m->guestSupplyLine;
+        noAmmo = m->noAmmoDrops;
+        takeMult = online_supply::TakeMult(m->guestTakePercent);
+    }
+
+    // The chest spots a new crate may not take: a chest of the arena standing there, the partner's crate, an hourglass.
+    std::vector<bool> TakenSpots(const rm::MapDef& map) const {
+        const auto& spots = map.chests;
+        std::vector<bool> out(spots.size(), false);
+        const auto& glasses = g_onlineBonus.shown;
+        for (std::size_t i = 0; i < spots.size(); ++i) {
+            if (i >= online_supply::kMaxSpots) {
+                out[i] = true;  // the message's spots
+                continue;
+            }
+            const auto bit = UINT64_C(1) << i;
+            out[i] = ((g_onlineChests.state.sites & bit) && !(g_onlineChests.state.opened & bit)) ||
+                     (partner.state != State::None && partner.spot == i);
+            for (std::size_t s = 0; s < std::min<std::size_t>(glasses.siteCount, glasses.sites.size()); ++s) {
+                const auto& at = glasses.sites[s].at;
+                out[i] = out[i] || std::hypot(at[0] - spots[i][0], at[2] - spots[i][2]) < 100.0;
+            }
+        }
+        return out;
+    }
+
+    void DriveMine(const rm::MapDef& map, bool active, double now) {
+        const auto& cfg = Config();
+        if (!active) {
+            if (mine.state != State::None) {
+                Retire(unit, mine.at);
+                RM_LOGI("online supply: %s: the arena's fight is over: your crate is gone", Side());
+                mine = {};
+            }
+            drySince = -1.0;
+            return;
+        }
+        const std::uintptr_t player = engine::LocalPlayer();
+        const auto hp = player ? engine::ReadHp(player) : std::nullopt;
+        // The partner drew the same spot meanwhile: the guest's moves (a new spot at once), the host's stays.
+        if (mine.state == State::Standing && online_supply::MustMove(mine, partner, host)) {
+            Retire(unit, mine.at);
+            RM_LOGI("online supply: guest: your crate and your partner's drew chest spot %u; yours moves", mine.spot);
+            mine = {};
+            drySince = now - cfg.wait_seconds;
+        }
+        // Dry long enough with no crate: one drops at a free chest spot a walk away.
+        if (mine.state == State::None && !gift) {
+            const bool here = heard && online_supply::CratesOnline(cfg.enabled, fight, line, noAmmo);
+            bool room = false;
+            if (!here || !player || !hp || hp->hp <= 0 || !SupplyDry(&room)) {
+                drySince = -1.0;
+            } else if (!room) {
+                drySince = -1.0;
+                if (!std::exchange(fullLogged, true)) RM_LOGI("online supply: %s: dry with a full grid: no crate until a cell is free", Side());
+            } else if (drySince < 0.0) {
+                drySince = now;
+            } else if (now - drySince >= cfg.wait_seconds) {
+                drySince = -1.0;
+                float at[3] = {};
+                UnitPosition(player, at);
+                const supply::Point from = {at[0], at[1], at[2]};
+                const auto pick = supply::PickSpot(map.chests, TakenSpots(map), from, cfg.min_distance, cfg.max_distance, SupplyRoll());
+                if (!pick) {
+                    if (!std::exchange(noSpotLogged, true)) {
+                        RM_LOGW("online supply: %s: dry, but no chest spot of the map is free (%zu spots)", Side(), map.chests.size());
+                    }
+                } else {
+                    const auto& spot = map.chests[*pick];
+                    mine = {State::Standing, static_cast<std::uint8_t>(*pick), 0,
+                            {static_cast<float>(spot[0]), static_cast<float>(spot[1]), static_cast<float>(spot[2])}};
+                    placeAt = now;
+                    failures = 0;
+                    RM_LOGI("online supply: %s: dry; your crate at chest spot %zu of %zu, %.0f m away", Side(), *pick, map.chests.size(),
+                            supply::Distance(from, spot) / 100.0);
+                }
+            }
+        }
+        // It stands (new, or again after a break or a cancelled take); one that never stands is given up.
+        if (mine.state == State::Standing && !unit && placeAt > 0.0 && now >= placeAt) {
+            const float pos[3] = {mine.at[0], mine.at[1], mine.at[2]};
+            unit = world::PlaceChest(pos, 30);
+            if (unit) {
+                placeAt = 0.0;
+                failures = 0;
+                RM_LOGI("online supply: %s: your crate stands at %.0f %.0f %.0f -> %08X", Side(), pos[0], pos[1], pos[2],
+                        static_cast<unsigned>(unit));
+            } else if (++failures >= kSupplyTries) {
+                RM_LOGW("online supply: %s: your crate never stood at %.0f %.0f %.0f (%d tries); given up", Side(), pos[0], pos[1], pos[2],
+                        failures);
+                mine = {};
+            } else {
+                placeAt = now + 2.5;
+                if (failures == 1) RM_LOGW("online supply: %s: your crate was not placed at %.0f %.0f %.0f; trying again", Side(), pos[0], pos[1], pos[2]);
+            }
+        }
+        // The take: standing still to the end gives the rounds; a step away, a hit or going down puts the crate back.
+        if (mine.state == State::Taking) {
+            float p[3] = {};
+            if (player) UnitPosition(player, p);
+            const int health = hp ? hp->hp : 0;
+            const supply::Step step = supply::StepTake(take, now, {p[0], p[1], p[2]}, health, cfg.still_radius);
+            if (step == supply::Step::Running) {
+                take.hp = health;  // a heal meanwhile is the new mark
+                mine.progress = static_cast<std::uint8_t>(std::clamp(std::lround(supply::TakeShare(take, now) * 100.0), 0L, 100L));
+            } else if (step == supply::Step::Done) {
+                ++taken;
+                gift = DrawSupplyGift(giftKinds);
+                giftSince = now;
+                giftCrate = {State::Standing, mine.spot, 0, mine.at};
+                mine = {};
+                if (!gift) RM_LOGW("online supply: %s: took a crate, but carries no gun the crates have rounds for (%zu kinds)", Side(), giftKinds);
+            } else {
+                RM_LOGI("online supply: %s: your take cancelled (%s) after %.1f s; the crate stands again", Side(), supply::StepName(step),
+                        now - take.started);
+                mine.state = State::Standing;
+                mine.progress = 0;
+                placeAt = now + 2.5;
+            }
+        }
+    }
+
+    // The taken crate's rounds into this PC's grid, guarded as a chest's; given up after five seconds (busy, the grid changing).
+    // None given (no cell for them now, or not given in time): the crate stands again where it was, to be taken again.
+    void DriveGift(double now) {
+        if (!gift) return;
+        const auto got = g_onlineChests.Grant(0x100u + taken, static_cast<std::uint16_t>(gift->ammo), static_cast<std::uint32_t>(gift->count),
+                                              grants, "supply crate");
+        if (!got && now - giftSince < 5.0) return;
+        const int given = got ? std::max(0, *got) : 0;
+        RM_LOGI("online supply: %s: took a crate: %d of %d %04X (%s, one of %zu kinds carried)%s", Side(), given, gift->count,
+                static_cast<unsigned>(gift->ammo), gift->category.c_str(), giftKinds,
+                !got ? ": not given in 5 s" : *got < 0 ? ": the grid could not be checked after" : *got == 0 ? ": no room" : "");
+        if (!got || *got == 0) {
+            if (got) OnlinePickupNotice("No room for the supply crate's rounds: free a cell", now);
+            if (mine.state == State::None && giftCrate.state == State::Standing) {
+                mine = giftCrate;
+                placeAt = now + 0.5;
+                failures = 0;
+                RM_LOGI("online supply: %s: nothing given: your crate stands again at chest spot %u", Side(), mine.spot);
+            }
+            gift.reset();
+            return;
+        }
+        if (given > 0) {
+            // The chest card (the QoL Ideas workshop), as solo's.
+            lootcard::Card card;
+            card.kind = lootcard::Kind::Crate;
+            card.title = "SUPPLY CRATE";
+            if (given < gift->count) card.note = std::to_string(gift->count - given) + " LOST: NO ROOM";
+            lootcard::Part rounds;
+            rounds.item = gift->ammo;
+            rounds.name = Upper(GridItemName(gift->ammo));
+            rounds.count = "x" + std::to_string(given);
+            card.parts.push_back(std::move(rounds));
+            PushLoot(0, std::move(card), now);
+        }
+        gift.reset();
+    }
+
+    // The partner's crate here: a statue of this PC's own at its spot while it stands there (not while they take it, and never
+    // on this PC's own crate's spot: the guest's moves).
+    void DrivePartner(const rm::MapDef& map, bool active, double now) {
+        const bool onMap = partner.spot < map.chests.size() && online_supply::SameSpot(partner.at, map.chests[partner.spot]);
+        const bool mineThere = mine.state != State::None && mine.spot == partner.spot;
+        const bool show = active && online_supply::ShowPartnerCrate(partner, onMap) && !mineThere;
+        if (partnerUnit && (!show || partnerSpot != partner.spot)) Retire(partnerUnit, partnerAt);
+        if (!show) {
+            partnerFailures = 0;  // taken, gone or moved: its next standing gets its tries again
+            return;
+        }
+        if (partnerSpot != partner.spot) {
+            partnerSpot = partner.spot;
+            partnerFailures = 0;
+            partnerPlaceAt = now;
+            const auto& spot = map.chests[partner.spot];
+            partnerAt = {static_cast<float>(spot[0]), static_cast<float>(spot[1]), static_cast<float>(spot[2])};
+            RM_LOGI("online supply: %s: your partner's crate at chest spot %u", Side(), partner.spot);
+        }
+        if (partnerUnit || now < partnerPlaceAt || partnerFailures >= kSupplyTries) return;
+        const float pos[3] = {partnerAt[0], partnerAt[1], partnerAt[2]};
+        partnerUnit = world::PlaceChest(pos, 30);
+        if (partnerUnit) {
+            partnerFailures = 0;
+            return;
+        }
+        partnerPlaceAt = now + 2.5;
+        if (++partnerFailures == 1 || partnerFailures == kSupplyTries) {
+            RM_LOGW("online supply: %s: your partner's crate was not placed at %.0f %.0f %.0f (try %d of %d)", Side(), pos[0], pos[1], pos[2],
+                    partnerFailures, kSupplyTries);
+        }
+    }
+
+    // This PC's crate to the partner: at once when it changes, else three times a second.
+    void Send(double now) {
+        online_supply::Message m;
+        m.epoch = epoch;
+        m.fromHost = host;
+        m.crate = mine;
+        if (host) {
+            m.fightArena = fight;
+            m.guestSupplyLine = guestLine;
+            m.noAmmoDrops = noAmmo;
+            m.guestTakePercent = guestTake ? guestTake : 100;
+        }
+        const bool changed = !sent.sequence || m.crate.state != sent.crate.state || m.crate.spot != sent.crate.spot ||
+                             m.fightArena != sent.fightArena || m.guestSupplyLine != sent.guestSupplyLine ||
+                             m.noAmmoDrops != sent.noAmmoDrops || m.guestTakePercent != sent.guestTakePercent;
+        if (now < retryAt || (!changed && now < nextSend)) return;
+        m.sequence = ++sequence;
+        if (netprobe::SendSupply(m)) {
+            sent = m;
+            nextSend = now + 0.33;
+        } else {
+            retryAt = now + 0.25;  // no binding yet: a moment later
+        }
+    }
+
+    void Tick(OnlineExperimentalStartup& startup, bool active, double now) {
+        auto* session = startup.host && startup.bridge ? startup.bridge->Session() : nullptr;
+        const auto* map = g->content->FindMapByStage(startup.stage);
+        if (!map || (startup.host && !session)) return;
+        if (epoch != startup.epoch) {
+            Clear(true);
+            epoch = startup.epoch;
+            generation = g->matchGeneration;
+            host = startup.host;
+            partnerLabel = Upper(online_lobby::ShowableName(sendlogs::DecodeName(online_sessions::PartnerName()), "PARTNER")) + "'S SUPPLY ";
+        }
+        if (session) Facts(*session, now);
+        Hear();
+        if (heard) {
+            const auto& cfg = Config();
+            const int here = online_supply::CratesOnline(cfg.enabled, fight, line, noAmmo) ? 1 : 0;
+            if (here != toldHere && (here || fight || line || toldHere == 1)) {
+                RM_LOGI("online supply: %s: arena epoch=%llu: crates %s for this PC's player (%s%s%s)", Side(),
+                        static_cast<unsigned long long>(epoch), here ? "on" : "off", fight ? "a fight arena" : "not a fight arena",
+                        line ? ", Supply Line" : "", noAmmo ? ", the Quartermaster's Bet keeps ammo out" : "");
+            }
+            toldHere = here;
+        }
+        DriveMine(*map, active, now);
+        DriveGift(now);
+        DrivePartner(*map, active, now);
+        Send(now);
+    }
+
+    // A time statue broke here that is no chest's (OnlineArenaChests::Collect, which has its handle, as the chests are found):
+    // this PC's crate starts its take, its player within reach (broken farther: a shot, it stands again); the partner's statue
+    // stands again (only its owner takes it). False: neither.
+    bool Broken(std::uintptr_t u, double now) {
+        const auto& cfg = Config();
+        if (!u) return false;
+        if (mine.state == State::Standing && u == unit) {
+            unit = 0;
+            const std::uintptr_t player = engine::LocalPlayer();
+            const auto hp = player ? engine::ReadHp(player) : std::nullopt;
+            float p[3] = {};
+            if (player) UnitPosition(player, p);
+            const double reach = supply::Distance({p[0], p[1], p[2]}, {mine.at[0], mine.at[1], mine.at[2]});
+            if (!player || !hp || hp->hp <= 0 || reach > cfg.reach) {
+                placeAt = now + 2.5;
+                RM_LOGI("online supply: %s: your crate broke with you %.0f m away (a shot); it stands again", Side(), reach / 100.0);
+                return true;
+            }
+            mine.state = State::Taking;
+            mine.progress = 0;
+            placeAt = 0.0;
+            take = {now, supply::TakeSeconds(cfg.take_seconds, takeMult), {p[0], p[1], p[2]}, hp->hp};
+            RM_LOGI("online supply: %s: you break your crate: stand still %.2f s", Side(), take.seconds);
+            return true;
+        }
+        if (u == partnerUnit) {
+            partnerUnit = 0;
+            partnerPlaceAt = now + 2.5;
+            RM_LOGI("online supply: %s: your partner's crate broke here (only its owner takes it); it stands again", Side());
+            return true;
+        }
+        return false;
+    }
+};
+OnlineSupply g_onlineSupply;
+
+void DriveOnlineSupply(OnlineExperimentalStartup& startup, bool active, double now) { g_onlineSupply.Tick(startup, active, now); }
+bool OnlineSupplyBroken(std::uintptr_t unit, double now) { return g_onlineSupply.Broken(unit, now); }
+void ClearOnlineSupply(bool retire) { g_onlineSupply.Clear(retire); }
+bool OnlineSupplyActive() { return g_onlineSupply.epoch != 0; }
+bool OnlineSupplyGiving() { return g_onlineSupply.gift.has_value(); }

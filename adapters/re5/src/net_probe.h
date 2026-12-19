@@ -9,6 +9,7 @@
 #include "online_inventory_codec.h"
 #include "online_chest_codec.h"
 #include "online_bonus.h"
+#include "online_supply.h"
 #include "online_specials_codec.h"
 #include "online_reward_codec.h"
 #include "online_selection_codec.h"
@@ -132,6 +133,12 @@ bool SendBonusState(const online_bonus::State& state);
 bool SendBonusReport(const online_bonus::Report& report);
 std::optional<online_bonus::State> LatestBonusState(std::uint64_t epoch);
 std::optional<online_bonus::Report> LatestBonusReport(std::uint64_t epoch);
+
+// Supply crates online (desk online-2, S1 "both"; online_supply.h, "RMU1"), bound as the chest messages are: each machine sends
+// its own player's crate about three times a second while an arena runs; the partner's newest of this arena, peeked on the
+// game thread (an older or repeated one changes nothing).
+bool SendSupply(const online_supply::Message& message);
+std::optional<online_supply::Message> LatestSupply(std::uint64_t epoch);
 
 bool SendChestState(const online_chest::State& state);
 bool SendChestRequest(const online_chest::Request& request);
