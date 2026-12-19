@@ -858,8 +858,8 @@ nav.sections .ico, .ls, .ponly, .mback, .stagetabs, .prow .mv { display: none; }
   .bell { width: 42px; height: 40px; }
 
   /* the sections: a tab bar at the bottom, in reach of a thumb */
-  nav.sections { position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; height: var(--navh); margin: 0; padding: 0 2px env(safe-area-inset-bottom, 0px); display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 0; background: #110e0b; border-top: 1px solid var(--line); }
-  nav.sections button { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-width: 0; padding: 6px 0 5px; border-radius: 0; color: var(--faint); font: 600 11px/1.1 Bahnschrift, system-ui, sans-serif; letter-spacing: .02em; text-transform: none; }
+  nav.sections { position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; height: var(--navh); margin: 0; padding: 0 2px env(safe-area-inset-bottom, 0px); display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 0; background: #110e0b; border-top: 1px solid var(--line); }
+  nav.sections button { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-width: 0; padding: 6px 0 5px; border-radius: 0; color: var(--faint); font: 600 10.5px/1.1 Bahnschrift, system-ui, sans-serif; letter-spacing: 0; text-transform: none; }
   nav.sections button .l { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   nav.sections button[aria-current="true"] { background: transparent; color: var(--gold); }
   nav.sections button[aria-current="true"]::before { content: ""; position: absolute; top: -1px; left: 22%; right: 22%; height: 2px; border-radius: 0 0 2px 2px; background: var(--gold); }
@@ -1086,7 +1086,8 @@ nav.sections .ico, .ls, .ponly, .mback, .stagetabs, .prow .mv { display: none; }
       <button type="button" data-sec="ideas" aria-current="false" title="Suggestions: the players' ideas from Discord's #suggestions, and ones you add. Plan them onto the roadmap, get Claude's take, answer the player. The number is what needs you: the inbox, and the done ones to tell"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 18h5M10.5 21h3"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.7.6 1.1 1.4 1.1 2.3V16h5v-.1c0-.9.4-1.7 1.1-2.3A6 6 0 0 0 12 3z"/></svg><span class="l"><span class="lf">Suggestions</span><span class="ls">Ideas</span></span><span class="badge" id="ideacount"></span></button>
       <button type="button" data-sec="testers" aria-current="false" title="Tester logs: what test builds upload on their own (online sessions, crashes); the number is what came since you last looked"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4.5" y="4" width="15" height="17" rx="2"/><path d="M9 4V2.8h6V4M8.5 12.5l2.4 2.4 4.6-4.8"/></svg><span class="l"><span class="lf">Tester logs</span><span class="ls">Testers</span></span><span class="badge" id="testcount"></span></button>
       <button type="button" data-sec="season" aria-current="false" title="Season: the season's standing, runs to review, players, Ko-fi payments and supporters; the number is what needs you (runs to review, payments without a tag)"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3h8l-1.6 5.2M8 3l1.6 5.2"/><circle cx="12" cy="14.5" r="6.5"/><path d="m12 11.2 1 2 2.2.3-1.6 1.5.4 2.2-2-1-2 1 .4-2.2-1.6-1.5 2.2-.3z"/></svg><span class="l">Season</span><span class="badge" id="seasoncount"></span></button>
-      <button type="button" data-sec="roadmap" aria-current="false" title="Roadmap: the number is what waits on you"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="9.5" y="4" width="5" height="11" rx="1.5"/><rect x="16" y="4" width="5" height="7" rx="1.5"/></svg><span class="l">Roadmap</span><span class="badge" id="roadcount"></span></button>
+      <button type="button" data-sec="boards" aria-current="false" title="Boards: the game's leaderboards, the runs worth a look (each with its sum written out) and the players; the number is what needs you: held runs, reports and runs over the line"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 20.5h17M5 20.5v-6h4.5v6M9.5 20.5V9h5v11.5M14.5 20.5v-8.5H19v8.5"/><path d="m12 3.2.8 1.6 1.7.3-1.2 1.2.3 1.7-1.6-.8-1.6.8.3-1.7-1.2-1.2 1.7-.3z"/></svg><span class="l">Boards</span><span class="badge" id="boardcount"></span></button>
+      <button type="button" data-sec="roadmap" aria-current="false" title="Roadmap: the number is what waits on you"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="9.5" y="4" width="5" height="11" rx="1.5"/><rect x="16" y="4" width="5" height="7" rx="1.5"/></svg><span class="l"><span class="lf">Roadmap</span><span class="ls">Road</span></span><span class="badge" id="roadcount"></span></button>
       <button type="button" data-sec="guides" aria-current="false"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 5h6a2.5 2.5 0 0 1 2.5 2.5V20a2 2 0 0 0-2-2H3.5zM20.5 5h-6A2.5 2.5 0 0 0 12 7.5V20a2 2 0 0 1 2-2h6.5z"/></svg><span class="l">Guides</span></button>
       <button type="button" data-sec="walkthroughs" aria-current="false" aria-label="Walkthroughs"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 6h10.5M10 12h10.5M10 18h10.5M3.5 6l1.6 1.6L8 4.6M3.5 12l1.6 1.6L8 10.6M3.5 18l1.6 1.6L8 16.6"/></svg><span class="l"><span class="lf">Walkthroughs</span><span class="ls">Walks</span></span></button>
       <button type="button" data-sec="albums" aria-current="false" title="Where each album song plays: menus, shops, battles, bosses, characters"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5.5l11-2.5v13"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/></svg><span class="l">Albums</span></button>
@@ -1167,7 +1168,6 @@ nav.sections .ico, .ls, .ponly, .mback, .stagetabs, .prow .mv { display: none; }
       <div class="seg" role="group" aria-label="Season view">
         <button type="button" data-sv="overview" aria-pressed="true">Overview</button>
         <button type="button" data-sv="held" aria-pressed="false" title="Runs over the review limits: they pay only when you OK them"><span class="lf">Runs to review</span><span class="ls">Review</span> <span class="c"></span></button>
-        <button type="button" data-sv="fair" aria-pressed="false" title="Fair play: runs the server held for a look (over the rules' ceilings, or with the game's trainer marks) and players' reports"><span class="lf">Fair play</span><span class="ls">Fair</span> <span class="c"></span></button>
         <button type="button" data-sv="players" aria-pressed="false">Players</button>
         <button type="button" data-sv="payments" aria-pressed="false">Payments <span class="c"></span></button>
         <button type="button" data-sv="supporters" aria-pressed="false">Supporters <span class="c"></span></button>
@@ -1176,6 +1176,19 @@ nav.sections .ico, .ls, .ponly, .mback, .stagetabs, .prow .mv { display: none; }
       <span class="tread" id="sread"></span>
     </div>
     <div class="tbody" id="sbody"><div class="empty spin">Reading the season…</div></div>
+  </section>
+  <section class="sec boards" id="sec-boards" hidden>
+    <div class="bar">
+      <span class="label">Boards</span>
+      <div class="seg" role="group" aria-label="Boards view">
+        <button type="button" data-bv="boards" aria-pressed="true" title="The game's leaderboards, with the desk's filters">Boards</button>
+        <button type="button" data-bv="suspicious" aria-pressed="false" title="The runs worth a look: held runs, players' reports and runs whose sum is over the line">Suspicious <span class="c"></span></button>
+        <button type="button" data-bv="players" aria-pressed="false">Players</button>
+      </div>
+      <span class="grow"></span>
+      <span class="tread" id="bdread"></span>
+    </div>
+    <div class="bdmain" id="bdmain"><div class="bdlist" id="bdlist"><div class="empty spin">Reading the boards…</div></div><div class="bdside" id="bdside" hidden></div></div>
   </section>
   <section class="sec road" id="sec-road" hidden>
     <div class="bar roadbar">
@@ -2156,6 +2169,7 @@ $('#refresh').addEventListener('click', () => {
   if (S.sec === 'albums') return loadAlbums();
   if (S.sec === 'testers') return loadTesters(true);
   if (S.sec === 'season') return loadSeason(true);
+  if (S.sec === 'boards') return loadBoards(true);
   if (S.sec === 'ideas') return loadIdeas(true).then(() => { if (I.open && I.open !== 'new') openIdea(I.open, true); });
   D.sec = null;  // the page list again, then the page
   openDocRoute(S.sec, D.path);
@@ -2321,9 +2335,10 @@ function showSection(sec) {
   $('#sec-chats').hidden = sec !== 'chats';
   $('#sec-testers').hidden = sec !== 'testers';
   $('#sec-season').hidden = sec !== 'season';
+  $('#sec-boards').hidden = sec !== 'boards';
   $('#sec-ideas').hidden = sec !== 'ideas';
   if (sec !== 'chats') { clearTimeout(C.timer); C.gen++; $('#chatdetail').dataset.chat = ''; }
-  $('#sec-docs').hidden = ['bugs', 'roadmap', 'albums', 'chats', 'testers', 'season', 'ideas'].includes(sec);
+  $('#sec-docs').hidden = ['bugs', 'roadmap', 'albums', 'chats', 'testers', 'season', 'boards', 'ideas'].includes(sec);
   if (sec !== 'albums') { const a = $('#albaudio'); if (a && !a.paused) { a.pause(); A.playing = null; } }
   $('#package').hidden = sec !== 'bugs';
   if (sec !== 'roadmap') $('#drawer').hidden = true;
@@ -4857,7 +4872,7 @@ function testersSec(it) {
 // 20 s with the tester logs' desk key (the top earners every 60 s; Refresh reads now) and again after every button; this
 // page asks every minute while the tab is open.
 const SN = { data: null, board: null, loaded: false, players: null, q: '', searching: false, confirm: null, tags: {}, whys: {}, view: 'overview' };
-const SN_VIEWS = ['overview', 'held', 'fair', 'players', 'payments', 'supporters'];
+const SN_VIEWS = ['overview', 'held', 'players', 'payments', 'supporters'];  // Fair play moved to the Boards tab (a stored 'fair' opens the overview)
 try { const v = localStorage.getItem('rm.seasonview'); if (SN_VIEWS.includes(v)) SN.view = v; } catch { /* per browser only */ }
 const SN_PROBLEM = { nokey: 'No desk key for the Season tab yet', badkey: 'The desk key was refused', down: 'The season service could not be read', setup: 'The season service is not set up' };
 const fmtN = (n) => (Number(n) || 0).toLocaleString('en-US');
@@ -4880,7 +4895,7 @@ async function loadSeason(force) {
   }
   SN.data = j;
   SN.loaded = true;
-  const need = j.queue.length + (j.unassigned || 0) + (j.review_waiting || 0);
+  const need = j.queue.length + (j.unassigned || 0);  // held runs and reports count on the Boards tab's badge
   $('#seasoncount').textContent = need ? String(need) : '';
   if (S.sec === 'season') renderSeason();
 }
@@ -4914,12 +4929,14 @@ function tierChip(id) {
 function snConfirm(key, text, label, fn) {
   if (SN.confirm !== key) return null;
   return el('div', { class: 'confirm' }, el('p', { text }),
-    el('div', { class: 'row' }, button(label, fn, 'danger'), button('Cancel', () => { SN.confirm = null; renderSeason(); }, 'ghost')));
+    el('div', { class: 'row' }, button(label, fn, 'danger'), button('Cancel', () => { SN.confirm = null; reRender(); }, 'ghost')));
 }
 function snAsk(key) {
   SN.confirm = key;
-  renderSeason();
+  reRender();
 }
+// The Season tab's rows show on the Boards tab too (Fair play moved there): a confirm box redraws whichever is open.
+const reRender = () => (S.sec === 'boards' && typeof renderBoards === 'function' ? renderBoards() : renderSeason());
 
 function seasonAct(btn, label, path, body, done) {
   return busy(btn, label, async () => {
@@ -4927,6 +4944,7 @@ function seasonAct(btn, label, path, body, done) {
     SN.confirm = null;
     if (done) await done(j);
     await loadSeason(true);
+    if (typeof loadBoards === 'function' && (S.sec === 'boards' || BD.data.suspicious)) await loadBoards(false);
   });
 }
 
@@ -4962,8 +4980,8 @@ function sFairRun(r, opts) {
     el('p', { text: `Take run ${runNo(r)} off the boards for good? Its ${snCur()} is taken back, and ${who} sees why in the game.` }), whyIn,
     el('div', { class: 'row' }, button('Hide run', (e) => seasonAct(e.currentTarget, 'Hiding…', 'review_hide', { id: r.id, why: (SN.whys[r.id] || '').trim() },
       (j) => { delete SN.whys[r.id]; toast(`Hidden: run ${runNo(r)} of ${who}${j.taken ? `, ${fmtN(j.taken)} ${snCur()} taken back` : ''}.`); }), 'danger'),
-    button('Cancel', () => { SN.confirm = null; renderSeason(); }, 'ghost')));
-  const state = r.review === 'held' ? 'held' : r.review === 'hidden' ? 'hidden' : r.review === 'approved' ? 'approved' : r.hidden ? 'hidden' : 'on the boards';
+    button('Cancel', () => { SN.confirm = null; reRender(); }, 'ghost')));
+  const state = r.review === 'held' ? 'held' : r.review === 'hidden' ? 'hidden' : r.review === 'approved' ? 'approved' : r.review === 'fine' ? 'called fine' : r.hidden ? 'hidden' : 'on the boards';
   return el('article', { class: `trow ${r.review === 'held' ? 't-held' : r.review === 'hidden' || r.hidden ? 't-wiped' : 't-done'}`, 'data-key': `fair:${r.id}` },
     el('div', { class: 'thead' }, el('h3', { text: `${who} · run ${runNo(r)}` }),
       el('span', { class: 'when', title: r.created_at ? new Date(r.created_at).toLocaleString() : '', text: `${clock(r.created_at)} · ${ago(r.created_at)}` })),
@@ -5000,22 +5018,6 @@ function sReport(rep) {
   const card = sFairRun(r, { report: rep.id });
   card.insertBefore(said, card.querySelector('.tacts'));
   return card;
-}
-
-function sFair(d) {
-  const v = d.review || { held: [], reports: [], recent: [] };
-  const recheck = button('Check the season again', (e) => seasonAct(e.currentTarget, 'Checking…', 'review_recheck', {},
-    (j) => toast(`Checked ${plural(j.checked, 'run')} of this season: ${j.held ? `${plural(j.held, 'more run')} held for a look` : 'nothing more to hold'}.`, j.held ? '' : 'good')), 'ghost');
-  return el('section', { class: 'spart', id: 'sp-fair' },
-    el('h3', {}, 'Fair play', el('span', { class: 'c', text: d.review_waiting ? `${d.review_waiting} to look at` : '' })),
-    el('p', { class: 'hint', text: `A run over the rules' ceilings (a boss clear over 14,125, over 3,000 points a kill in an arena of 20 kills or more) or with the game's trainer marks arrives held: off the boards, no ${snCur()}. Approve puts it on the boards and pays it; Hide run takes it off for good and takes its ${snCur()} back; Block player stops them posting. The player's game shows a card saying which run and why. Players' reports land here too.` }),
-    d.review_problem ? el('div', { class: 'box stuckbox', role: 'status' }, el('div', { class: 'body', text: d.review_problem })) : null,
-    el('h4', { text: 'Held for a look' }),
-    v.held.length ? el('div', { class: 'tlist' }, v.held.map((r) => sFairRun(r))) : sEmpty('Nothing held', 'Every run of late is under the ceilings and has no marks.'),
-    el('h4', { text: 'Reports' }),
-    v.reports.length ? el('div', { class: 'tlist' }, v.reports.map(sReport)) : sEmpty('No open reports', 'A report from the game\'s run card shows here.'),
-    v.recent.length ? [el('h4', { text: 'Decided in the last two weeks' }), el('div', { class: 'tlist' }, v.recent.map((r) => sFairRun(r)))] : null,
-    el('div', { class: 'tacts' }, recheck));
 }
 
 function sPlayer(p) {
@@ -5131,7 +5133,7 @@ function sOverview(d, p) {
     const rv = d.review || { held: [], reports: [] };
     needs.push(el('div', { class: 'it' }, el('div', { class: 't' }, el('b', { text: `${snCount(d.review_waiting, 'run')} to look at` }),
       [rv.held.length ? `${fmtN(rv.held.length)} held by the server's checks` : '', rv.reports.length ? `${snCount(rv.reports.length, 'report')} from players` : '']
-        .filter(Boolean).join(', ') + '.'), button('Look', () => seasonView('fair'), 'primary')));
+        .filter(Boolean).join(', ') + '.'), button('Look', () => { location.hash = 'boards/suspicious'; }, 'primary')));
   }
   if (open) {
     needs.push(el('div', { class: 'it' }, el('div', { class: 't' }, el('b', { text: `${snCount(open, 'Ko-fi payment')} without a tag` }),
@@ -5161,11 +5163,11 @@ function renderSeason() {
   const sel = focus && typeof act.selectionStart === 'number' ? [act.selectionStart, act.selectionEnd] : null;
   for (const b of document.querySelectorAll('[data-sv]')) b.setAttribute('aria-pressed', String(b.dataset.sv === SN.view));
   if (!d) return fill(box, el('div', { class: 'empty spin', text: 'Reading the season…' }));
-  const counts = { held: d.queue.length, fair: d.review_waiting || 0, payments: d.unassigned, supporters: d.supporters.length };
+  const counts = { held: d.queue.length, payments: d.unassigned, supporters: d.supporters.length };
   for (const b of document.querySelectorAll('[data-sv]')) {
     const c = b.querySelector('.c');
     if (c) c.textContent = counts[b.dataset.sv] || '';
-    b.classList.toggle('hot', (b.dataset.sv === 'held' || b.dataset.sv === 'fair' || b.dataset.sv === 'payments') && !!counts[b.dataset.sv]);
+    b.classList.toggle('hot', (b.dataset.sv === 'held' || b.dataset.sv === 'payments') && !!counts[b.dataset.sv]);
   }
   $('#sread').textContent = d.read ? `read ${ago(d.read)}` : '';
   const p = d.problem, read = !(p && !d.read);
@@ -5179,8 +5181,6 @@ function renderSeason() {
       el('p', { class: 'hint', text: `A run over ${fmtN(r.review_run)} points, or a player's day over ${fmtN(r.review_day)}, does not pay on its own: it waits here. Pay it pays what it shows; Refuse pays nothing (the run stays on the board).` }),
       d.queue.length ? el('div', { class: 'tlist' }, d.queue.map(sHeld))
         : !read ? sEmpty('Not read yet', 'The season service could not be read: see above.') : sEmpty('No runs to review', 'Every run paid on its own.'));
-  } else if (SN.view === 'fair') {
-    body = sFair(d);
   } else if (SN.view === 'players') {
     const search = el('input', { type: 'search', placeholder: 'A name or a tag (RM-XXXXX)', 'aria-label': 'Search players by name or tag', 'data-k': 'sq', value: SN.q,
       oninput: (e) => { SN.q = e.target.value; }, onkeydown: (e) => { if (e.key === 'Enter') searchPlayers(); } });
@@ -5802,7 +5802,7 @@ for (const b of document.querySelectorAll('[data-if]')) b.addEventListener('clic
 const PHONE = matchMedia('(max-width: 820px), (max-height: 520px) and (pointer: coarse)');  // the CSS's phone @media
 const isPhone = () => PHONE.matches;
 const M = { prev: null, cur: null, scroll: {} };
-const PANE = { bugs: '#list', guides: '#doclist', walkthroughs: '#doclist', chats: '#chatlist', testers: '#tbody', season: '#sbody', ideas: '#ilist' };
+const PANE = { bugs: '#list', guides: '#doclist', walkthroughs: '#doclist', chats: '#chatlist', testers: '#tbody', season: '#sbody', boards: '#bdlist', ideas: '#ilist' };
 try { R.mstage = localStorage.getItem('rm.mstage') || null; } catch { /* per browser only */ }
 
 function showPost(id) {
@@ -5818,6 +5818,7 @@ function closePost() {
 }
 function listHash() {
   if (S.sec === 'roadmap') return R.view === 'board' ? 'roadmap' : `roadmap/${R.view}`;
+  if (S.sec === 'boards' && typeof boardsListHash === 'function') return boardsListHash();
   return S.sec || 'bugs';
 }
 // Back to the section's list: the browser's Back when the list is the page before, so the phone's Back button agrees.
@@ -5833,7 +5834,8 @@ function syncPhone() {
     : sec === 'guides' || sec === 'walkthroughs' ? !!D.path
       : sec === 'chats' ? !!C.open
         : sec === 'ideas' ? !!I.open
-          : sec === 'roadmap' ? !$('#drawer').hidden : false;
+          : sec === 'roadmap' ? !$('#drawer').hidden
+            : sec === 'boards' ? typeof BD !== 'undefined' && !!BD.open : false;
   const body = document.body;
   const pane = PANE[sec] && $(PANE[sec]);
   const was = body.classList.contains('m-detail') && body.dataset.sec === sec;
@@ -5843,7 +5845,7 @@ function syncPhone() {
   body.dataset.sec = sec || '';
   if (pane && !detail && was && M.scroll[sec] != null) pane.scrollTop = M.scroll[sec];
   $('#mback').hidden = !detail;
-  $('#mbacklbl').textContent = { bugs: 'Bugs', roadmap: 'Roadmap', guides: 'Guides', walkthroughs: 'Walks', chats: 'Chats', testers: 'Testers', season: 'Season', ideas: 'Ideas' }[sec] || 'Back';
+  $('#mbacklbl').textContent = { bugs: 'Bugs', roadmap: 'Roadmap', guides: 'Guides', walkthroughs: 'Walks', chats: 'Chats', testers: 'Testers', season: 'Season', boards: 'Boards', ideas: 'Ideas' }[sec] || 'Back';
 }
 $('#mback').addEventListener('click', goList);
 PHONE.addEventListener('change', () => { syncPhone(); if (S.sec === 'roadmap') renderRoad(); });
@@ -5862,6 +5864,7 @@ function route() {
   if (h === 'chats' || h.startsWith('chats/')) return openChats(h.slice(6));
   if (h === 'testers' || h.startsWith('testers/')) return openTesters(h.slice(8));
   if (h === 'season') return openSeason();
+  if (h === 'boards' || h.startsWith('boards/')) return typeof openBoards === 'function' ? openBoards(h.slice(7)) : showSection('boards');
   if (h === 'ideas' || h.startsWith('ideas/')) return openIdeas(h.slice(6));
   if (h === 'ideas') { location.replace('#roadmap/plan'); return; }  // the old Ideas page is the Plan view's lanes now
   if (h === 'package') { location.replace('#roadmap/package'); return; }  // packages are made on the board now
@@ -5881,7 +5884,9 @@ for (const b of document.querySelectorAll('[data-sec]')) {
   b.addEventListener('click', () => {
     const sec = b.dataset.sec;
     if (isPhone() && sec === S.sec && document.body.classList.contains('m-detail')) return goList();
-    const want = sec === 'roadmap' ? roadHash() : sec === 'chats' ? chatHash() : sec === 'ideas' ? ideaHash() : sec !== 'bugs' ? sec : S.view === 'post' && S.current ? S.current : 'bugs';
+    const want = sec === 'roadmap' ? roadHash() : sec === 'chats' ? chatHash() : sec === 'ideas' ? ideaHash()
+      : sec === 'boards' && typeof BD !== 'undefined' ? `boards/${BD.view}${BD.open ? `/${BD.open.kind}/${encodeURIComponent(BD.open.id)}` : ''}`
+        : sec !== 'bugs' ? sec : S.view === 'post' && S.current ? S.current : 'bugs';
     if (location.hash.slice(1) === want) route(); else location.hash = want;
   });
 }
@@ -5909,5 +5914,6 @@ setInterval(() => { if (!document.hidden && S.sec !== 'season') loadSeason(false
 </script>
 <script src="/pcs.js"></script>
 <script src="/launcher.js"></script>
+<script src="/boards.js"></script>
 </body>
 </html>

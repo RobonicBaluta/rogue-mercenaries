@@ -77,6 +77,13 @@ release, also remind the user that RogueLauncher.exe can sit on the Nexus page a
 `tools/launcher/app` changed since the last time, raise `RL_VERSION`, build the `RogueLauncher` target and run
 `publish.py launcher`.
 
+**The previous public version stops posting a week after a public release** (the Interactive Leaderboard workshop,
+2026-12-19, quick pick "week": 0.3.9b had none of the fair-play checks the tester builds have). Put a TASKS line dated a
+week after the release day: "<previous public version> stops posting: `delete from public.versions where version =
+'<previous>'`" (the server answers the game "this mod version does not post", and its records wait in the outbox for a
+version that posts; it needs the user's OK in a session with the Supabase tools). The tester builds of the new version's
+letters can go the same day.
+
 ## Install on the PC (unlocked package): not any more
 
 **Since 2026-12-17 a package is not installed on the test PCs** (the user: "complete packages should not be added to the

@@ -12,6 +12,7 @@ export interface ReceiptArena {
   score: number;
   cleared: boolean;
   redo?: boolean;  // played again after the player left it (the Cheaters workshop, 2026-12-17); only on those arenas
+  nightmare?: boolean;  // a Nightmare boss's arena (a second boss or a crew beside it; the game marks it from the version after 0.3.9g); only on those arenas
 }
 
 export interface Receipt {
@@ -65,6 +66,10 @@ export const LIMITS = {
  */
 export const CEILINGS = {
   bossClear: 14125,      // a boss arena's clear: the boss, its bonuses and the clear's
+  // A Nightmare boss's arena (its record says so from the version after 0.3.9g): two boss clears and the points a kill for each kill in it
+  // (the Interactive Leaderboard workshop, 2026-12-19: Nightmares paid 14,175 and 15,888 on 0.3.9d and 0.3.9f, over the
+  // plain ceiling). A Nightmare's arena in an older record has no mark and is held as before, for the desk to approve.
+  nightmareBosses: 2,
   pointsPerKill: 3000,   // the points a kill over an arena of at least `manyKills` kills
   manyKills: 20,
 };
@@ -144,6 +149,7 @@ export function refusal(r: unknown, now: number, versions: ReadonlySet<string>):
     if (!isInt(a.score) || !isInt(a.kills) || !isInt(a.hits) || a.score < 0 || a.kills < 0 || a.hits < 0) return "bad arena numbers";
     if (typeof a.seconds !== "number" || !(a.seconds >= 0) || typeof a.cleared !== "boolean") return "bad arena";
     if (a.redo !== undefined && typeof a.redo !== "boolean") return "bad arena";
+    if (a.nightmare !== undefined && typeof a.nightmare !== "boolean") return "bad arena";
     // Only the last arena may be the one the run ended in.
     if (!a.cleared && i !== x.arenas.length - 1) return "an unfinished arena before the last";
     if (a.score > a.kills * LIMITS.pointsPerKill + LIMITS.bonusPerArena) return "more points than the kills can give";
@@ -177,6 +183,11 @@ function marksOk(m: unknown): boolean {
 
 const grouped = (n: number) => Math.round(n).toLocaleString("en-US");
 
+/** The most a boss arena's clear gives: a Nightmare's (marked in its record) two boss clears and its kills' points. */
+export function bossCeiling(a: ReceiptArena): number {
+  return a.nightmare === true ? CEILINGS.nightmareBosses * CEILINGS.bossClear + a.kills * CEILINGS.pointsPerKill : CEILINGS.bossClear;
+}
+
 /**
  * Why a record that passed the checks is held for a look, in the player's words ("arena 18: 3,029 points a kill, the most is
  * 3,000"), or null when it goes on the boards. The first reason, and how many more. Run on arrival (submit) and over a
@@ -187,8 +198,9 @@ export function reviewReason(r: Receipt): string | null {
   const marks = Object.entries(r.marks ?? {}).filter(([, n]) => isInt(n) && n > 0).map(([k]) => MARK_WORDS[k] ?? k.replace(/_/g, " "));
   if (marks.length) why.push("the game noted " + marks.join(", "));
   for (const a of r.arenas ?? []) {
-    if (a.boss && a.cleared && a.score > CEILINGS.bossClear) {
-      why.push(`arena ${a.n}, a boss: ${grouped(a.score)} points, the most is ${grouped(CEILINGS.bossClear)}`);
+    const most = bossCeiling(a);
+    if (a.boss && a.cleared && a.score > most) {
+      why.push(`arena ${a.n}, a boss: ${grouped(a.score)} points, the most is ${grouped(most)}`);
     } else if (a.kills >= CEILINGS.manyKills && a.score > a.kills * CEILINGS.pointsPerKill) {
       why.push(`arena ${a.n}: ${grouped(a.score / a.kills)} points a kill, the most is ${grouped(CEILINGS.pointsPerKill)}`);
     }

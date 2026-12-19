@@ -557,12 +557,17 @@ try:
                  "$('#sec-season').hidden = sec !== 'season';", "if (S.sec === 'season') return loadSeason(true);",
                  "Takes back this season's Bounty and items and hides this season's runs. Past seasons stay.",
                  "'Runs to review'", "'Players'", "'Payments'", "'Supporters'", "'Pay it'", "'Refuse…'", "'Assign'", "'Refund…'", "'Ignore'",
-                 "Unclaim", "'/api/season/players'", "S.sec === 'season') loadSeason(false); }, 60000)", "repeat(8, minmax(0, 1fr))",
+                 "Unclaim", "'/api/season/players'", "S.sec === 'season') loadSeason(false); }, 60000)",
                  "'/api/season/board'", "'Nothing needs you'", "'Top earners'", "'Needs you'", 'data-sv="overview"', 'data-sv="held"',
-                 "seasonView('held')", "seasonView('payments')", 'data-sv="fair"', "'Fair play'", "'Approve'", "'Hide run…'", "'Block player…'",
-                 "'Check the season again'", "seasonView('fair')"):
+                 "seasonView('held')", "seasonView('payments')", "'Approve'", "'Hide run…'", "'Block player…'",
+                 "location.hash = 'boards/suspicious'"):
         check(want in page, f"the page has {want!r}")
-    check(page.count('data-sec="') == 8, "eight tabs (the phone's tab bar is eight wide)")
+    # Fair play moved to the Boards tab (the Interactive Leaderboard workshop, 2026-12-19): boards.js has its view.
+    check('data-sv="fair"' not in page and "seasonView('fair')" not in page, "Fair play is no Season view any more")
+    bjs = (HERE / "boards.js").read_text(encoding="utf-8")
+    for want in ("'Check the season again'", "'Held for a look'", "'Reports'", "sFairRun(r)", "sReport(rep)", "'review_fine'", "'review_hold'"):
+        check(want in bjs, f"boards.js has {want!r}")
+    check(page.count('data-sec="') == 10 and "repeat(10, minmax(0, 1fr))" in page, "ten tabs, and the phone's tab bar is ten wide")
 finally:
     shutil.rmtree(TMP, ignore_errors=True)
 

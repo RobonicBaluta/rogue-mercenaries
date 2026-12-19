@@ -93,6 +93,7 @@ if str(HERE) not in sys.path:
 from chats import DEFAULT_MODE as CHAT_DEFAULT_MODE, MODES as CHAT_MODES, ChatError, Chats  # noqa: E402  (the page's Claude chats, beside this file)
 import pcs  # noqa: E402  (Your PCs and Deck: installs on this PC, the other PCs' Rogue PC Agent and the Deck)
 import launcher_desk  # noqa: E402  (Rogue Launcher: its server's lists, a package sent to the testers or everyone, their launchers)
+import boards  # noqa: E402  (the Boards tab: the leaderboards, the suspicious runs and their sums, the players)
 
 
 def main_checkout(repo: Path) -> Path:
@@ -2746,6 +2747,12 @@ SEASON_REFUSED = {  # (action, HTTP status): what the page says when the service
     ("review_unblock", 404): "No such player.",
     ("report_close", 404): "That report is gone.",
     ("review_recheck", 409): "No season is on: there is nothing to check.",
+    ("review_fine", 404): "That run is gone.",
+    ("review_fine", 409): "That run is held or hidden: Approve puts it back on the boards.",
+    ("review_hold", 404): "That run is gone.",
+    ("review_hold", 409): "That run is off the boards already.",
+    ("review_fine", 400): "The season-desk function has no Fine yet: deploy functions/season-desk with functions/_shared/review.ts.",
+    ("review_hold", 400): "The season-desk function has no Hold for a look yet: deploy functions/season-desk with functions/_shared/review.ts.",
 }
 SEASON_PLAYER = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 REVIEW_OUTCOMES = ("fine", "hidden", "blocked")
@@ -2906,7 +2913,7 @@ def clean_review_run(r) -> dict | None:
     review = _text(r.get("review"), 12)
     return {"id": rid, "run_id": _text(r.get("run_id"), 20), "board": _text(r.get("board"), 30), "day": _text(r.get("day"), 12),
             "total": _int(r.get("total")), "created_at": _text(r.get("created_at"), 40), "hidden": bool(r.get("hidden")),
-            "review": review if review in ("held", "hidden", "approved") else "", "why": _text(r.get("why"), 300),
+            "review": review if review in ("held", "hidden", "approved", "fine") else "", "why": _text(r.get("why"), 300),
             "reviewed_at": _text(r.get("reviewed_at"), 40), "player": player if SEASON_PLAYER.match(player) else "",
             "name": _text(r.get("name"), 60), "tag": _text(r.get("tag"), 12), "blocked": bool(r.get("blocked"))}
 
@@ -3126,21 +3133,26 @@ class SeasonDesk:
             tag = self.tag(b.get("tag"))
             self.act("discord_unclaim", {"tag": tag})
             return {"tag": tag}
-        # The review list (the Cheaters workshop): Approve, Hide run, Block player, a report closed, the season checked again.
-        if verb in ("review_approve", "review_hide"):
+        # The review list (the Cheaters workshop): Approve, Hide run, Block player, a report closed, the season checked again;
+        # the Boards tab's Fine and Hold for a look (the Interactive Leaderboard workshop, 2026-12-19).
+        if verb in ("review_approve", "review_hide", "review_fine", "review_hold"):
             rid = b.get("id")
             if not isinstance(rid, int) or isinstance(rid, bool) or rid <= 0:
                 raise DeskError("not a run id")
             fields = {"id": rid}
-            if verb == "review_hide" and (why := one_line(str(b.get("why") or ""), 300)):
+            if verb in ("review_hide", "review_hold") and (why := one_line(str(b.get("why") or ""), 300)):
                 fields["why"] = why
             out = self.act(verb, fields)
-            return {"id": rid, "review": _text(out.get("review"), 12), "bounty": _int(out.get("bounty")), "taken": _int(out.get("taken"))}
+            review = _text(out.get("review"), 12) or {"review_approve": "approved", "review_hide": "hidden", "review_fine": "fine",
+                                                      "review_hold": "held"}[verb]
+            BOARDS.mark(rid, review)
+            return {"id": rid, "review": review, "bounty": _int(out.get("bounty")), "taken": _int(out.get("taken"))}
         if verb in ("review_block", "review_unblock"):
             player = str(b.get("player") or "")
             if not SEASON_PLAYER.match(player):
                 raise DeskError("not a player id")
             out = self.act(verb, {"player": player})
+            BOARDS.mark(0, player=player, blocked=verb == "review_block")
             return {"player": player, "blocked": verb == "review_block", "hidden": _int(out.get("hidden")), "taken": _int(out.get("taken"))}
         if verb == "report_close":
             rid = b.get("id")
@@ -3157,6 +3169,54 @@ class SeasonDesk:
 
 
 SEASON = SeasonDesk()
+
+BOARDS_REST = ""  # empty: https://<kHost>/rest/v1/ (the desk's test points it at a pretend one)
+
+
+def boards_call(action: str, fields: dict) -> dict:
+    """The season-desk function for the Boards tab, its problems in boards' terms."""
+    try:
+        return SEASON.call(action, fields)
+    except SeasonRefused as e:
+        raise boards.Refused(e.code, e.said) from None
+    except TesterProblem as e:
+        raise boards.Unreachable(str(e)) from None
+
+
+def boards_review() -> dict:
+    """The review list as the Season tab read it (at most SEASON_CACHE seconds old)."""
+    v = SEASON.view()
+    p = v.get("problem")
+    return {**v["review"], "problem": v.get("review_problem") or (p["error"] if p else None)}
+
+
+def boards_rest(path: str) -> list:
+    """The project's public REST, with the game's own key: the runs on the boards and the players, as the game reads them."""
+    try:
+        text = LEADERBOARD_H.read_text(encoding="utf-8")
+    except OSError:
+        text = ""
+    host = re.search(r'kHost\s*=\s*"([^"]+)"', text)
+    key = re.search(r'kPublishableKey\s*=\s*"([^"]+)"', text)
+    if not key or not (host or BOARDS_REST):
+        raise boards.Unreachable(f"{repo_rel(LEADERBOARD_H)} does not name the project and its publishable key")
+    base = BOARDS_REST or f"https://{host.group(1)}/rest/v1/"
+    req = urllib.request.Request(base + path, headers={"apikey": key.group(1), "Accept": "application/json", "User-Agent": "rm-bugdesk"})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            data = json.loads(r.read(64 << 20) or b"null")
+    except urllib.error.HTTPError as e:
+        raise boards.Unreachable(f"the leaderboards server answered {e.code}") from None
+    except (urllib.error.URLError, OSError) as e:
+        raise boards.Unreachable(f"cannot reach the leaderboards server: {getattr(e, 'reason', e)}") from None
+    except ValueError:
+        raise boards.Unreachable("the leaderboards server's answer is not JSON") from None
+    if not isinstance(data, list):
+        raise boards.Unreachable("the leaderboards server's answer is not a list of rows")
+    return data
+
+
+BOARDS = boards.Boards(lambda a, f: boards_call(a, f), lambda: boards_review(), lambda p: boards_rest(p), REPO / "configs" / "economy.json")
 
 
 SEASON_BOARD_API = ""  # empty: https://<kHost>/rest/v1/rpc/season_board (the desk's test points it at a pretend one)
@@ -5296,7 +5356,7 @@ def serve(desk: Desk, port: int, open_browser: bool) -> None:
         def run(self, fn) -> None:
             try:
                 data, code = fn(), 200
-            except (DeskError, ChatError, pcs.PcError, launcher_desk.LauncherError) as e:
+            except (DeskError, ChatError, pcs.PcError, launcher_desk.LauncherError, boards.BoardsError) as e:
                 data, code = {"error": str(e)}, 400
             except Exception as e:  # noqa: BLE001 - the page shows it instead of a dead request
                 data, code = {"error": f"{type(e).__name__}: {e}"}, 500
@@ -5330,6 +5390,22 @@ def serve(desk: Desk, port: int, open_browser: bool) -> None:
                 self.run(lambda: pcs.view(DIST, fresh="fresh" in q))
             elif url.path == "/api/pcs/jobs":
                 self.run(lambda: {"jobs": pcs.jobs_view()})
+            elif url.path == "/boards.js":  # the Boards tab (boards.py's side)
+                self.reply(200, (HERE / "boards.js").read_bytes(), "text/javascript; charset=utf-8")
+            elif url.path == "/api/boards":  # a board as the game ranks it, with the desk's filters; ?refresh=1 reads everything now
+                one = lambda k, d="": (q.get(k) or [d])[0]  # noqa: E731
+                self.run(lambda: BOARDS.board_view(one("tab"), one("period", "all"), one("day"), one("character"), one("version"),
+                                                   one("every") == "1", one("greyed", "1") == "1", refresh="refresh" in q))
+            elif url.path == "/api/boards/head":  # the counts for the tab's badge
+                self.run(lambda: BOARDS.head_view(refresh="refresh" in q))
+            elif url.path == "/api/boards/suspicious":
+                self.run(lambda: BOARDS.suspicious_view((q.get("every") or [""])[0] == "1", refresh="refresh" in q))
+            elif url.path == "/api/boards/players":
+                self.run(lambda: BOARDS.players_view((q.get("q") or [""])[0], refresh="refresh" in q))
+            elif url.path == "/api/boards/player":
+                self.run(lambda: BOARDS.player_view((q.get("id") or [""])[0][:40]))
+            elif url.path == "/api/boards/run":
+                self.run(lambda: BOARDS.run_view(boards._int((q.get("id") or ["0"])[0][:12])))
             elif url.path == "/launcher.js":  # the Package view's Rogue Launcher section (launcher_desk.py's side)
                 self.reply(200, (HERE / "launcher.js").read_bytes(), "text/javascript; charset=utf-8")
             elif url.path == "/api/launcher":
@@ -5441,7 +5517,7 @@ def serve(desk: Desk, port: int, open_browser: bool) -> None:
                 act = {"download": TESTERS.download, "send": TESTERS.send, "open-folder": TESTERS.open_folder}[m.group(1)]
                 return self.run(lambda: (lambda b: {k: v for k, v in act(str(b.get("key", ""))).items() if k != "session"})(self.body()))
             if m := re.fullmatch(r"/api/season/(decide|players|wipe|assign|refund|ignore|unclaim|review_approve|review_hide|review_block|"
-                                 r"review_unblock|report_close|review_recheck)", path):
+                                 r"review_unblock|report_close|review_recheck|review_fine|review_hold)", path):
                 return self.run(lambda: SEASON.post(m.group(1), self.body()))
             if path.startswith("/api/roadmap/"):
                 return self.run(lambda: self.roadmap(path[len("/api/roadmap/"):], self.body()))

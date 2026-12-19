@@ -3,7 +3,8 @@
 // known key. Actions: queue, decide, players, wipe, payments, assign, refund, ignore, supporters, discord_claim,
 // discord_unclaim, discord_tiers (../_shared/season.ts deskAction); the review list's review_list, review_approve,
 // review_hide, review_block, review_unblock, report_close and review_recheck (../_shared/review.ts deskReview, the Cheaters
-// workshop 2026-12-17).
+// workshop 2026-12-17); the Boards tab's review_fine, review_hold and runs_page (the Interactive Leaderboard workshop,
+// 2026-12-19).
 import { adminClient, reply } from "../_shared/http.ts";
 import { deskReview } from "../_shared/review.ts";
 import { deskAction, deskKeyKnown } from "../_shared/season.ts";

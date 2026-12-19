@@ -3,6 +3,10 @@
 // (receipt.ts reviewReason) arrives held, off the boards and unpaid; the desk's review list shows why, with Approve, Hide run
 // and Block player; players' reports land in the same list. The player learns of it from the notices function (./notices.ts).
 // The season-desk function routes the review_* and report_* actions here (deskReview); the submit function holds on arrival.
+// The Interactive Leaderboard workshop (2026-12-19, https://claude.ai/artifact/6yuPBU8QJw6NMkjqt8Zbmu): the desk's Boards tab
+// reads every run with runs_page (held and hidden ones too, receipts in) and works out its own sums; a run over its line is
+// called Fine (review_fine: review 'fine', on the boards, the recheck and the notices leave it) or held for a look
+// (review_hold: off the boards, its BOUNTY taken back until an approve), or hidden as before.
 import { type Admin, type Answer, payRun, type PlayerRow, type RunRow } from "./season.ts";
 import { HIDDEN_WHY } from "./notices.ts";
 import { type Receipt, reviewReason } from "./receipt.ts";
@@ -26,6 +30,7 @@ const RUN_FIELDS = "id, player_id, run_id, board, day, total, ranked, online, pl
 const PAGE = 1000;
 
 export const BLOCKED_WHY = "the player was blocked";
+export const HELD_WHY = "held for a look at the run";
 
 function runId(v: unknown): number | null {
   return typeof v === "number" && Number.isSafeInteger(v) && v > 0 ? v : null;
@@ -69,13 +74,14 @@ function shown(run: Row, players: Map<string, Row>): Row {
   };
 }
 
-/** The review list: the held runs (oldest first), the open reports, and the last fortnight's decisions (to undo one). */
+/** The review list: the held runs (oldest first), the open reports, and the last fortnight's decisions (to undo one; a Fine
+ * is one too). */
 async function reviewList(db: Admin, now: number): Promise<Answer> {
   const held: Row[] = await q(db.from("runs").select(RUN_FIELDS).eq("review", "held").order("id").limit(500));
   const reports: Row[] = await q(db.from("reports").select("id, run, reason, reporter, created_at").is("closed_at", null).order("id").limit(500));
   const since = new Date(now - 14 * 86400000).toISOString();
   const recent: Row[] = await q(
-    db.from("runs").select(RUN_FIELDS).in("review", ["hidden", "approved"]).gte("reviewed_at", since)
+    db.from("runs").select(RUN_FIELDS).in("review", ["hidden", "approved", "fine"]).gte("reviewed_at", since)
       .order("reviewed_at", { ascending: false }).limit(200),
   );
   const reported = await runsById(db, (reports ?? []).map((r) => r.run));
@@ -135,6 +141,20 @@ async function approve(db: Admin, id: number, now: number): Promise<Answer> {
   return ok({ id, review: "approved", bounty: bounty.amount, status: bounty.status, why: bounty.why });
 }
 
+/** A run's BOUNTY rows, paid or held, refused with a note: what was paid, in Bounty. `was` keeps each row's status for an
+ * approve to give back exactly that. */
+async function takeBack(db: Admin, runId: number, text: string, at: string): Promise<number> {
+  let taken = 0;
+  const paid: Row[] = await q(db.from("ledger").select("id, amount, status").eq("ref", `run:${runId}`).in("status", ["paid", "held"]));
+  for (const l of paid ?? []) {
+    await q(db.from("ledger").update({
+      status: "refused", was: l.status, decided_at: at, note: `${TAKEN_BACK}${at.slice(0, 10)}: ${text}`.slice(0, 300),
+    }).eq("id", l.id));
+    if (l.status === "paid") taken += Number(l.amount ?? 0);
+  }
+  return taken;
+}
+
 /** Hide: off the boards for good (until approved), its BOUNTY taken back. */
 async function hideRuns(db: Admin, runs: Row[], why: string | null, now: number, outcome = "hidden"): Promise<number> {
   const at = new Date(now).toISOString();
@@ -142,14 +162,7 @@ async function hideRuns(db: Admin, runs: Row[], why: string | null, now: number,
   for (const run of runs) {
     const text = why ?? run.review_why ?? HIDDEN_WHY;
     await q(db.from("runs").update({ hidden: true, review: "hidden", review_why: text, reviewed_at: at }).eq("id", run.id));
-    const paid: Row[] = await q(db.from("ledger").select("id, amount, status").eq("ref", `run:${run.id}`).in("status", ["paid", "held"]));
-    for (const l of paid ?? []) {
-      // `was` keeps what it was, for an approve to give back exactly that.
-      await q(db.from("ledger").update({
-        status: "refused", was: l.status, decided_at: at, note: `${TAKEN_BACK}${at.slice(0, 10)}: ${text}`.slice(0, 300),
-      }).eq("id", l.id));
-      if (l.status === "paid") taken += Number(l.amount ?? 0);
-    }
+    taken += await takeBack(db, run.id, text, at);
   }
   await closeReports(db, runs.map((r) => r.id), outcome, now);
   return taken;
@@ -160,6 +173,60 @@ async function hide(db: Admin, id: number, why: string | null, now: number): Pro
   if (!run) return no(404, "no such run");
   const taken = await hideRuns(db, [run], why, now);
   return ok({ id, review: "hidden", taken });
+}
+
+/**
+ * Fine (the Boards tab's "Fine"): a run on the boards that the desk's sums put over the line, looked at and left there. Its
+ * review is 'fine': the desk's sums and the recheck leave it alone, and the player hears nothing (it never left the boards);
+ * its open reports close as fine. A held or hidden run is approved instead (409 here), which also pays it.
+ */
+async function fine(db: Admin, id: number, now: number): Promise<Answer> {
+  const run: Row | null = await q(db.from("runs").select(RUN_FIELDS).eq("id", id).maybeSingle());
+  if (!run) return no(404, "no such run");
+  if (run.hidden || run.review === "held" || run.review === "hidden") return no(409, "held or hidden: approve it");
+  await q(db.from("runs").update({ review: "fine", reviewed_at: new Date(now).toISOString() }).eq("id", id));
+  await closeReports(db, [id], "fine", now);
+  return ok({ id, review: "fine" });
+}
+
+/**
+ * Hold for a look (the Boards tab): a run on the boards goes off them, held with why (the player's game says so, as with
+ * the ceilings), its BOUNTY taken back until an approve gives it back; Hide run then hides it for good. Its reports stay open.
+ */
+async function hold(db: Admin, id: number, why: string | null, now: number): Promise<Answer> {
+  const run: Row | null = await q(db.from("runs").select(RUN_FIELDS).eq("id", id).maybeSingle());
+  if (!run) return no(404, "no such run");
+  if (run.hidden || run.review === "held" || run.review === "hidden") return no(409, "off the boards already");
+  const at = new Date(now).toISOString();
+  const text = why ?? HELD_WHY;
+  await q(db.from("runs").update({ hidden: true, review: "held", review_why: text, reviewed_at: at }).eq("id", id));
+  const taken = await takeBack(db, id, text, at);
+  return ok({ id, review: "held", taken });
+}
+
+const PAGE_FIELDS = RUN_FIELDS + ", version, ascension, receipt";
+
+/**
+ * Every run for the Boards tab, held and hidden ones too, receipts in: `limit` (at most 1000) after the id `after`, oldest
+ * first; each page with its players (name, tag, blocked, verified: never the Steam id) and the seasons (none a test).
+ */
+async function runsPage(db: Admin, body: Record<string, unknown>): Promise<Answer> {
+  const after = body.after === undefined || body.after === 0 ? 0 : runId(body.after);
+  if (after === null) return no(400, "bad after");
+  const want = body.limit === undefined ? PAGE : runId(body.limit);
+  if (want === null) return no(400, "bad limit");
+  const limit = Math.min(PAGE, want);
+  const rows: Row[] = await q(db.from("runs").select(PAGE_FIELDS).gt("id", after).order("id").limit(limit));
+  const players = await playersById(db, (rows ?? []).map((r) => r.player_id));
+  const seasons: Row[] = await q(db.from("seasons").select("id, name, year, starts_at, ends_at, test").order("id"));
+  return ok({
+    rows: rows ?? [],
+    players: [...players.values()].map((p) => ({
+      id: p.id, name: p.name ?? null, tag: p.tag ?? null, blocked: !!p.blocked, verified: typeof p.steam_id === "string" && p.steam_id !== "",
+    })),
+    seasons: (seasons ?? []).filter((s) => !s.test).map((s) => ({ id: s.id, name: s.name, year: s.year, starts_at: s.starts_at, ends_at: s.ends_at })),
+    more: (rows ?? []).length === limit,
+  });
 }
 
 /** Block: the player posts no more; their held runs are hidden. Their other runs stay as they are. */
@@ -229,6 +296,16 @@ export async function deskReview(db: Admin, body: Record<string, unknown>, now =
       const id = runId(body.id);
       return id ? await hide(db, id, cleanWhy(body.why), now) : no(400, "bad run id");
     }
+    case "review_fine": {
+      const id = runId(body.id);
+      return id ? await fine(db, id, now) : no(400, "bad run id");
+    }
+    case "review_hold": {
+      const id = runId(body.id);
+      return id ? await hold(db, id, cleanWhy(body.why), now) : no(400, "bad run id");
+    }
+    case "runs_page":
+      return await runsPage(db, body);
     case "review_block":
       return await block(db, body.player, now, false);
     case "review_unblock":
