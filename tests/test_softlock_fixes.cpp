@@ -276,6 +276,47 @@ TEST_CASE("An enemy is moved only after 30 s unmoved far away in a quiet fight; 
     CHECK_FALSE(StuckFar(true, false, 300.0f, 25.0, 31.0, true));
 }
 
+// Discord "Jill Boss Has No-Clip, ban her! She's Cheating!" (MrPatriot, 0.3.9f, 2026-12-18): "she teleported mid-attack". The
+// stuck rescue moved Nightmare Jill three times as she fought from 11-24 m: each moment from their log.
+TEST_CASE("A boss in the fight is not stuck: a clear line to the player, and hurt in the last 8 s or attacking in the last 12 s",
+          "[softlocks][enemies]") {
+    // 17:55:42 "uEm84 stuck 8 s at -983 1 971, 20 m from the player": her aim (cEm84ActReady) after her sweep, unhurt since she
+    // came (19500/19500 from 17:55:17).
+    CHECK(BossAttacking("uEm84", "cEm84ActReady"));
+    CHECK(BossInFight(25.0, 0.0, true) == BossFight::Attacking);
+    // 17:56:07 "stuck 13 s at -348 1 1255": her roll and burst, poisoned (Plague), her health going down every half second.
+    CHECK(BossAttacking("uEm84", "cEm84ActRollFire"));
+    CHECK(BossInFight(0.5, 0.0, true) == BossFight::Hurt);
+    // 17:56:27 "stuck 12 s at -369 37 -735, 24 m from the player": mid-sweep (cEm84ActWideFire), unhurt 17 s.
+    CHECK(BossAttacking("uEm84", "cEm84ActWideFire"));
+    CHECK(BossInFight(17.0, 0.0, true) == BossFight::Attacking);
+    // Between her bursts or sweeps (waiting, turning): still in the fight for a while after her last attack.
+    CHECK(BossInFight(17.0, 3.0, true) == BossFight::Attacking);
+    CHECK(BossInFight(17.0, kBossAttackMemory - 0.1, true) == BossFight::Attacking);
+    CHECK(BossInFight(17.0, kBossAttackMemory, true) == BossFight::Out);
+    CHECK(kBossAttackMemory > 10.0);  // the mod's sweep every 10 s (maps.json wide_fire_every) is within it
+    // Behind a wall: stuck as before, firing at it or poisoned (Toxic's stacks tick until death) as it may be.
+    CHECK(BossInFight(17.0, 0.0, false) == BossFight::Out);
+    CHECK(BossInFight(0.2, 0.0, false) == BossFight::Out);
+    // Standing about unhurt with nothing between: as before too.
+    CHECK(BossInFight(kBossStuckSeconds, 1.0e9, true) == BossFight::Out);
+    CHECK(BossInFight(kBossStuckSeconds - 0.1, 1.0e9, true) == BossFight::Hurt);
+    // Her other attacks count; her standing, turning, entrance and reels do not.
+    for (const char* a : {"cEm84ActAtckHiKick", "cEm84ActAtckSliding", "cEm84ActDash", "cEm84ActFire", "cEm84ActReadyBgn", "cEm84ActHang_Fire"}) {
+        INFO(a);
+        CHECK(BossAttacking("uEm84", a));
+    }
+    for (const char* a : {"cEm84ActWait", "cEm84ActTurn", "cEm84ActAppear", "cEm84ActDmgNormalU", "cEm84ActRoll", "cEm84ActWalk"}) {
+        INFO(a);
+        CHECK_FALSE(BossAttacking("uEm84", a));
+    }
+    // Other bosses by their action's name; the Uroboros walking into a door (the rule's first case) is no attack.
+    CHECK(BossAttacking("uEm41", "cEm41ActAtckTail"));
+    CHECK(BossAttacking("uEm43", "cEm43ActShakeAttack_Pl"));
+    CHECK_FALSE(BossAttacking("uEm40", "cEm40ActWalk"));
+    CHECK(BossInFight(30.0, 1.0e9, false) == BossFight::Out);
+}
+
 TEST_CASE("One of the last three, quiet 25 s and 15 m away, is pulled in; never a boss nor the very last", "[softlocks][enemies]") {
     CHECK(Straggler(false, false, 3, 26.0, 1600.0f));
     CHECK_FALSE(Straggler(false, false, 4, 26.0, 1600.0f));

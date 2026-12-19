@@ -5,7 +5,10 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <string_view>
 #include <vector>
+
+#include "boss_armor.h"
 
 namespace rmre5 {
 
@@ -41,6 +44,33 @@ inline constexpr float kLonePullMin = 1200.0f;
 inline bool StuckFar(bool lone, bool boss, float away, double quietFor, double stillFor, bool inWater = false) {
     if (lone || (away <= kStuckFar && !inWater)) return false;
     return boss ? stillFor > kBossStuckSeconds : quietFor > kQuietBeforeMoves && stillFor > kStuckSeconds;
+}
+
+// ---- A boss in the fight ----------------------------------------------------------------------------------------------------
+// The boss Jill is a gunner: she stands 10 to 20 m off and fires (her sweep, her aim, her roll and burst), and "still" 8 s
+// while she fought she was moved as a stuck one the moment the player looked away: three times in a tester's Nightmare Jill
+// (Discord "Jill Boss Has No-Clip, ban her! She's Cheating!", MrPatriot, 0.3.9f, 2026-12-18 17:55:42 in her aim after a sweep,
+// 17:56:07 in her roll and burst while poisoned and losing health, 17:56:27 mid-sweep): "she teleported mid-attack". A boss
+// with nothing between it and the nearest player (a level cast at body height) that was hurt within kBossStuckSeconds or
+// attacked within kBossAttackMemory (her sweep comes every 10 s, her bursts 1.4 s apart at most: between them she waits or
+// turns) is in the fight: its stillness starts over. One behind a wall still goes, hurt or not (a poison's stacks tick until
+// death; its fire hits the wall).
+inline constexpr double kBossAttackMemory = 12.0;
+
+enum class BossFight { Out, Hurt, Attacking };
+
+inline BossFight BossInFight(double unhurtFor, double sinceAttack, bool openToPlayer) {
+    if (!openToPlayer) return BossFight::Out;
+    if (unhurtFor < kBossStuckSeconds) return BossFight::Hurt;
+    if (sinceAttack < kBossAttackMemory) return BossFight::Attacking;
+    return BossFight::Out;
+}
+
+// A boss's attack: the boss Jill's (boss_armor.h: her kicks, slide, sweep, roll and burst, dash, and her aim and shots); any
+// other boss's by its action's name (cEm..ActAtck..., ...Attack...).
+inline bool BossAttacking(std::string_view cls, std::string_view action) {
+    if (cls == "uEm84") return bossarmor::Attack(action) || bossarmor::FocusedFire(action);
+    return action.find("Atck") != std::string_view::npos || action.find("Attack") != std::string_view::npos;
 }
 
 // One of the last few, quiet and far: comes nearer (never a boss, never the very last).

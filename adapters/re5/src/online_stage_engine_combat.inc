@@ -698,7 +698,7 @@ struct OnlineStageCombat {
                     Stop(startup, isChampion ? "The champion's class is not in memory on this stage." : "The director requested an unverified enemy variant.");
                     return;
                 }
-                auto spec = NativeDirectorSpawn(request, spots);
+                auto spec = NativeDirectorSpawn(request, spots, std::nullopt, session->DirectorMap());
                 if (!std::all_of(std::begin(spec.pos), std::end(spec.pos), [](float v) { return std::isfinite(v); }) ||
                     (spec.facing && !std::isfinite(*spec.facing))) {
                     session->SpawnFailed(request.ticket);

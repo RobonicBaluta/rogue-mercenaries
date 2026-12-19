@@ -798,6 +798,9 @@ public:
         return active() && run_->director() ? &run_->director()->map().points : nullptr;
     }
 
+    // The arena map itself (its points and their rules: mod.cpp PlaceEntrance); none out of an arena.
+    const rm::MapDef* DirectorMap() const { return active() && run_->director() ? &run_->director()->map() : nullptr; }
+
     // The run's outgoing multiplier for a hit by `seat`'s player (M11b B3): the host applies each hit's damage, the guest's
     // included, so the attacker's perks, build, streak and crit count there, once.
     std::optional<rm::OutgoingResult> Outgoing(int seat, const rm::HitContext& hit) {

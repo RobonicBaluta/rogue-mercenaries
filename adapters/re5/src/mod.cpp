@@ -16105,6 +16105,7 @@ struct StuckTrack {
     int lonePulls = 0;        // pulls towards the player as the very last enemy
     int lastHp = -1;
     double hurtAt = 0.0;      // the last time its health went down
+    double attackAt = -1.0e9; // a boss: the last check it was in an attack (stuck_enemies.h BossAttacking)
     int falls = 0;            // times it fell out of the map (stuck_enemies.h FellOut)
     bool onMapKnown = false;  // its last spot on the map, its action there and when (a fall's log line)
     float onMap[3] = {};
@@ -16651,6 +16652,28 @@ void RescueStuckEnemies(double now, const std::optional<std::array<double, 3>>& 
                 for (int k = 0; k < 3; ++k) t.anchor[k] = pos[k];
                 t.anchorAt = now;
                 continue;
+            }
+            // In the fight (stuck_enemies.h BossInFight; Discord "Jill Boss Has No-Clip", 2026-12-19: the boss Jill moved mid-attack
+            // three times): nothing between it and a standing player (the nearest first; split screen: the other too, it may fight
+            // the farther one), and hurt in the last kBossStuckSeconds or attacking in the last kBossAttackMemory. Its stillness
+            // starts over; the line is cast only once it would count as stuck.
+            const std::string cls = engine::ClassName(unit);
+            if (BossAttacking(cls, doing)) t.attackAt = now;
+            if (away > kStuckFar && moved <= kStuckMove && now - t.anchorAt > kBossStuckSeconds) {
+                const std::array<double, 3> at{pos[0], pos[1], pos[2]};
+                bool open = OpenToPlayer(nearest, at);
+                for (std::size_t w = 0; !open && w < watchers.players.size(); ++w) open = w != nearestIndex && OpenToPlayer(watchers.players[w], at);
+                const BossFight fight = BossInFight(now - t.hurtAt, now - t.attackAt, open);
+                if (fight != BossFight::Out) {
+                    RM_LOGI("director: boss %s still %.0f s at %.0f %.0f %.0f, %.0f m from the player, but in the fight (%s, a clear line to "
+                            "a player; in %s): not moved", cls.c_str(), now - t.anchorAt, pos[0], pos[1], pos[2], away / 100.0f,
+                            fight == BossFight::Hurt ? Fmt("hurt %.1f s ago", now - t.hurtAt).c_str() : Fmt("attacked %.1f s ago", now - t.attackAt).c_str(),
+                            doing.c_str());
+                    for (int k = 0; k < 3; ++k) t.anchor[k] = pos[k];
+                    t.anchorAt = now;
+                    t.seenNoted = false;
+                    continue;
+                }
             }
         }
         const bool lone = remaining == 1 && !boss;
@@ -17720,45 +17743,183 @@ bool OnlineWaveConditions(double now, bool& localHost, std::vector<rm::PlayerSpo
 constexpr double kDirectorGraceSeconds = 3.0;
 
 // A boss whose entrance carries it back (boss_entrance.h: the boss Jill's back flip off the story's balcony, her clone's slide)
-// faces a way with floor all along that path behind it: the way it was to face first, then turned 30 degrees further at a time.
+// faces a way clear all along that path behind it: the way it was to face first, then turned 30 degrees further at a time.
 // The boss Jill's flip off a corridor's edge dropped her 6.5 m and her entrance waited for a landing for three minutes
-// (Discord "jill static in boss fight", 2026-12-17). Each turn is a few of the game's segment casts, at a boss's spawn: a floor
-// within a step (1.5 m, as Wesker's moves' FloorAt) of its feet.
-void FaceEntranceOntoFloor(const std::string& cls, const float pos[3], float& facing) {
-    const bossentrance::Entrance* entrance = bossentrance::EntranceOf(cls);
-    if (entrance == nullptr) return;
-    constexpr float kStep = 150.0f;
-    bool asked = true;
+// (Discord "jill static in boss fight", 2026-12-17); flipped into the Monarch Room's staircase rising behind her she went
+// through the steps and came out under them (Discord "Jill Boss Has No-Clip", 2026-12-19). Clear: nothing at her knees or
+// chest to her landing (two level casts, WallReach long; a water surface is no wall), and a floor that fits (FloorFits: no
+// more than a step above her feet, a metre below at most) every quarter metre. Each turn is a few of the game's segment casts, at
+// a boss's spawn. A point with no way clear (the stairs) gives way to the nearest of the map's points around it that has one
+// (bossentrance::EntrancePoints, under the director's rules for a boss's point), and so does a boss's point within 3 m of
+// another boss put there moments ago (her clone, a hunter); her entrance is never cut short (boss_entrance.h: its start takes
+// her collision away).
+struct EntranceCheck {
+    bool asked = true;            // false: no collision query, nothing to go by
+    std::optional<float> facing;  // the first way clear
+    int tried = 0, walled = 0, floorless = 0;
+    int casts = 0;                // the game's segment casts it took
+};
+
+EntranceCheck CheckEntrance(const bossentrance::Entrance& entrance, const float pos[3], float towards) {
+    constexpr float kAbove = 150.0f;  // a floor cast starts this far over its feet and ends twice as far under them
+    EntranceCheck c;
     const auto floorBehind = [&](float x, float z) {
-        const float from[3] = {x, pos[1] + kStep, z};
-        const float to[3] = {x, pos[1] - 2.0f * kStep, z};
+        const float from[3] = {x, pos[1] + kAbove, z};
+        const float to[3] = {x, pos[1] - 2.0f * kAbove, z};
         const auto r = engine::CastSegment(from, to);
-        if (!r) asked = false;  // no collision query: nothing to go by
-        return !asked || (r->flags != 0 && std::fabs(r->hit[1] - pos[1]) <= kStep);
+        ++c.casts;
+        if (!r) c.asked = false;
+        const bool fits = !c.asked || (r->flags != 0 && bossentrance::FloorFits(r->hit[1], pos[1]));
+        if (!fits) ++c.floorless;  // a way stops at its first sample without
+        return fits;
     };
-    int tried = 0;
-    const auto picked = bossentrance::PickFacing(*entrance, pos[0], pos[2], facing, floorBehind, &tried);
-    if (!asked) {
-        RM_LOGW("boss entrance: %s at %.0f %.0f %.0f: no collision query, it faces the way it was to", cls.c_str(), pos[0], pos[1], pos[2]);
-        return;
-    }
-    if (!picked) {
-        RM_LOGW("boss entrance: %s at %.0f %.0f %.0f: no way has %.1f m of floor behind it; it faces the way it was to (an entrance "
-                "past its length is ended)", cls.c_str(), pos[0], pos[1], pos[2], entrance->reach / 100.0f);
-        return;
-    }
-    if (tried == 1) {
-        RM_LOGI("boss entrance: %s at %.0f %.0f %.0f: %.1f m of floor behind it the way it was to face", cls.c_str(), pos[0], pos[1], pos[2],
-                entrance->reach / 100.0f);
-    } else {
-        RM_LOGI("boss entrance: %s at %.0f %.0f %.0f: turned %.0f degrees from the way it was to face, for %.1f m of floor behind it",
-                cls.c_str(), pos[0], pos[1], pos[2], bossentrance::DegreesApart(facing, *picked), entrance->reach / 100.0f);
-    }
-    facing = *picked;
+    const auto blocked = [&](float bx, float bz) {
+        for (const float h : bossentrance::kWallHeights) {
+            float from[3], to[3];
+            bossentrance::WallSegment(entrance, pos, bx, bz, h, from, to);
+            const auto r = engine::CastSegment(from, to);
+            ++c.casts;
+            if (!r) {
+                c.asked = false;
+                return false;
+            }
+            // A water surface is no wall (its bits, as world.cpp's stand check reads them).
+            if (r->flags != 0 && (r->surface & re5::off::kSurfaceWater) == 0) {
+                ++c.walled;
+                return true;
+            }
+        }
+        return false;
+    };
+    c.facing = bossentrance::PickFacing(entrance, pos[0], pos[2], towards, floorBehind, blocked, &c.tried);
+    return c;
 }
 
+// Where bosses were put moments ago (PlaceEntrance; bossentrance::kApart): Nightmare Jill and her clone, a boss and its hunter
+// come in one director tick, each point picked before either is put anywhere (the second read, 2026-12-19).
+struct BossSpot {
+    std::array<double, 3> pos;
+    double at;
+};
+std::vector<BossSpot> g_bossSpots;
+constexpr double kBossSpotSeconds = 10.0;
+// The casts one spawn may take trying other points (each point: up to twelve ways of 2 level and 16 floor casts).
+constexpr int kEntranceCastBudget = 800;
+
+double EntranceClock() { return static_cast<double>(GetTickCount64()) / 1000.0; }
+
+const char* Nth(int n) { return n == 1 ? "st" : n == 2 ? "nd" : n == 3 ? "rd" : "th"; }
+
+// `bossLike`: a boss, a second boss or a hunter (kept bossentrance::kApart from another put moments ago); `map`: the arena's
+// (its points, min_player_distance, a boss map's level rule; null: none known, nowhere else to go).
+void PlaceEntrance(const std::string& cls, bool bossLike, float pos[3], float& facing, std::span<const rm::PlayerSpot> players,
+                   const rm::MapDef* map) {
+    const double now = EntranceClock();
+    std::erase_if(g_bossSpots, [now](const BossSpot& s) { return now - s.at > kBossSpotSeconds || now < s.at; });
+    bossentrance::PointRules rules;
+    if (map != nullptr) {
+        rules.playerGap = std::max(bossentrance::kPlayerGap, map->min_player_distance);
+        rules.sameLevel = map->boss.has_value();
+    }
+    for (const BossSpot& s : g_bossSpots) rules.taken.push_back(s.pos);
+    const auto note = [&]() {
+        if (bossLike) g_bossSpots.push_back(BossSpot{{pos[0], pos[1], pos[2]}, now});
+    };
+    const bossentrance::Entrance* entrance = bossentrance::EntranceOf(cls);
+    const bool taken = bossLike && bossentrance::Taken(rules, pos[0], pos[1], pos[2]);
+    if (entrance == nullptr && !taken) {
+        note();
+        return;
+    }
+    const char* what = entrance != nullptr ? "boss entrance" : "boss spawn";
+    const float reach = entrance != nullptr ? entrance->reach / 100.0f : 0.0f;
+    LARGE_INTEGER t0{}, t1{}, freq{};
+    QueryPerformanceCounter(&t0);
+    const auto ms = [&]() {
+        QueryPerformanceCounter(&t1);
+        QueryPerformanceFrequency(&freq);
+        return freq.QuadPart > 0 ? static_cast<double>(t1.QuadPart - t0.QuadPart) * 1000.0 / static_cast<double>(freq.QuadPart) : 0.0;
+    };
+    EntranceCheck here;
+    std::string why;
+    if (taken) {
+        why = Fmt("another boss was put within %.0f m of it moments ago", bossentrance::kApart / 100.0);
+    } else {
+        here = CheckEntrance(*entrance, pos, facing);
+        if (!here.asked) {
+            RM_LOGW("boss entrance: %s at %.0f %.0f %.0f: no collision query, it faces the way it was to", cls.c_str(), pos[0], pos[1], pos[2]);
+            note();
+            return;
+        }
+        if (here.facing && here.tried == 1) {
+            RM_LOGI("boss entrance: %s at %.0f %.0f %.0f: %.1f m clear behind it (no wall, a floor that fits) the way it was to face",
+                    cls.c_str(), pos[0], pos[1], pos[2], reach);
+            note();
+            return;
+        }
+        if (here.facing) {
+            RM_LOGI("boss entrance: %s at %.0f %.0f %.0f: turned %.0f degrees from the way it was to face, for %.1f m clear behind it (%d "
+                    "ways with a wall, railing or steps, %d with no floor that fits; %d casts, %.1f ms)",
+                    cls.c_str(), pos[0], pos[1], pos[2], bossentrance::DegreesApart(facing, *here.facing), reach, here.walled,
+                    here.floorless, here.casts, ms());
+            facing = *here.facing;
+            note();
+            return;
+        }
+        why = Fmt("no way clear %.1f m behind it (of %d ways, %d with a wall, railing or steps at its knees or chest, %d with no floor "
+                  "that fits)", reach, bossentrance::kTurns, here.walled, here.floorless);
+    }
+    // Elsewhere: the nearest of the map's points around it with a way clear (a boss without an entrance: any), facing its
+    // nearest player, as the director's own boss points: a clear line to that player, no trap spot, no small-only point.
+    std::vector<std::array<double, 3>> standing;
+    for (const auto& p : players) standing.push_back(p.pos);
+    int checked = 0;
+    int casts = here.casts;
+    bool spent = false;
+    const auto accept = [&](const std::array<double, 3>& p) {
+        if (NearTrap(p)) return false;
+        if (map != nullptr && std::any_of(map->small_only_points.begin(), map->small_only_points.end(), [&](const std::array<double, 3>& q) {
+                return bossentrance::Distance(q, p[0], p[1], p[2]) <= 50.0;
+            }))
+            return false;
+        const auto* nearest = bossentrance::NearestPlayer(standing, p);
+        ++casts;
+        return nearest == nullptr || OpenToPlayer(*nearest, p);
+    };
+    const auto check = [&](const float at[3], float towards) {
+        if (entrance == nullptr) return bossentrance::Tried{true, towards};
+        if (casts >= kEntranceCastBudget) {
+            spent = true;
+            return bossentrance::Tried{false, std::nullopt};
+        }
+        const EntranceCheck c = CheckEntrance(*entrance, at, towards);
+        casts += c.casts;
+        return bossentrance::Tried{c.asked, c.facing};
+    };
+    const auto placed = map != nullptr ? bossentrance::PlaceElsewhere(map->points, pos, facing, standing, rules, accept, check, &checked)
+                                       : std::nullopt;
+    if (placed) {
+        const auto& p = map->points[placed->index];
+        RM_LOGI("%s: %s at %.0f %.0f %.0f: %s; spawned at the map's point %.0f %.0f %.0f instead (%.1f m away, the %d%s of the points "
+                "near it), turned %.0f degrees from the player (%d casts, %.1f ms)",
+                what, cls.c_str(), pos[0], pos[1], pos[2], why.c_str(), p[0], p[1], p[2], std::hypot(p[0] - pos[0], p[2] - pos[2]) / 100.0,
+                checked, Nth(checked), bossentrance::DegreesApart(placed->towards, placed->facing), casts, ms());
+        for (int k = 0; k < 3; ++k) pos[k] = static_cast<float>(p[k]);
+        facing = placed->facing;
+        note();
+        return;
+    }
+    RM_LOGW("%s: %s at %.0f %.0f %.0f: %s, nor at the %d of the map's points near it tried%s; it is put there as it was (%d casts, "
+            "%.1f ms)%s",
+            what, cls.c_str(), pos[0], pos[1], pos[2], why.c_str(), checked, spent ? " (the casts' budget spent)" : "", casts, ms(),
+            entrance != nullptr ? "; an entrance past its length is ended" : "");
+    note();
+}
+
+// `map`: the arena's (a boss with an entrance, or one put where another boss was put moments ago, may be put on another of its
+// points, PlaceEntrance); null: none known.
 director::SpawnSpec NativeDirectorSpawn(const rm::SpawnRequest& request, std::span<const rm::PlayerSpot> players,
-                                       std::optional<std::array<double, 3>> towards = std::nullopt) {
+                                       std::optional<std::array<double, 3>> towards = std::nullopt, const rm::MapDef* map = nullptr) {
     director::SpawnSpec spec;
     spec.unitClass = request.unit_class;
     for (std::size_t i = 0; i < request.pos.size(); ++i) spec.pos[i] = static_cast<float>(request.pos[i]);
@@ -17767,7 +17928,8 @@ director::SpawnSpec NativeDirectorSpawn(const rm::SpawnRequest& request, std::sp
     }
     if (towards) spec.facing = static_cast<float>(std::atan2((*towards)[0] - request.pos[0], (*towards)[2] - request.pos[2]));
     if (request.facing) spec.facing = static_cast<float>(*request.facing);
-    if (spec.facing) FaceEntranceOntoFloor(request.unit_class, spec.pos, *spec.facing);
+    const bool bossLike = request.boss || request.second_boss || (request.add && request.break_in);  // a boss, its second, a hunter
+    if (spec.facing) PlaceEntrance(request.unit_class, bossLike, spec.pos, *spec.facing, players, map);
     spec.weapon = static_cast<int>(request.arm);
     spec.fields = request.fields;
     return spec;
@@ -18590,7 +18752,7 @@ void DriveDirector(double now) {
     }
     if (players.empty() && player) players.push_back(rm::PlayerSpot{0, *player});
     for (const rm::SpawnRequest& r : run.DirectorTick(now, players, prefer)) {
-        auto spec = NativeDirectorSpawn(r, players, player);
+        auto spec = NativeDirectorSpawn(r, players, player, run.director() ? &run.director()->map() : nullptr);
         // A boss senses the player across its arena: the widest search the game's own spawns use
         // (search type 1 and a circle of 8000 units, seen once in the survey; most use 1000). It
         // walked off into a wall with its descriptor's own (user playtest 2026-11-03, the Uroboros). Those an enemy called in
