@@ -345,7 +345,9 @@ test("season_start: clears the test season's rows, items and looks of its items,
   assert.equal((await one(`select count(*)::int n from public.looks where finishes <> '{}'::jsonb`)).n, 0);
   const s = await one(`select test, starts_at = '2026-12-20T00:00:00Z' as moved from public.seasons where id = 1`);
   assert.deepEqual(s, { test: false, moved: true });
-  assert.equal((await q(`select * from public.season_current()`)).length, 0); // starts on the 20th
+  // season_current() answers it from its start on the 20th to its end (2027-03-01), whatever day the test runs.
+  const running = Date.parse("2026-12-20T00:00:00Z") <= Date.now() && Date.now() < Date.parse("2027-03-01T00:00:00Z");
+  assert.equal((await q(`select * from public.season_current()`)).length, running ? 1 : 0);
   await assert.rejects(q(`select public.season_start(1, now())`), /not a test season/);
   await assert.rejects(q(`select public.season_start(9, now())`), /no season/);
   // The catalogue migration again keeps the start and the cleared test mark.

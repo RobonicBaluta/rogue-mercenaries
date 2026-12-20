@@ -134,63 +134,63 @@ The Cheaters workshop (https://claude.ai/artifact/71TMiAFKCJnzc1Qq5P4mer, desk `
   call's text turns a written `\u2028` into the character itself (the first try's bundle failed on `lobbies.ts`' regex), so
   `lobbies.ts`' `\u2028\u2029` went in typed as `\u005cu2028\u005cu2029`; the control-character escapes pass as they are.
 
-## Waiting on the server: one terminal session (2026-12-20)
+## Rolled out: the wardrobe on the boards, the Interactive Leaderboard, public lobbies (2026-12-20)
 
-Four parts of main are not live, and `season-desk` from main needs all of them, so they go up together, in this order. Desk
-`-p` chats can't do it: the catalogue's `delete from public.season_tiers` and review_fine's `drop constraint` ask for
-Supabase's confirm, which they cancel at once (2026-12-14, 2026-12-18), and some have no Supabase sign-in at all. A terminal
-`claude` on desktop-ejb6m8p has gone through with no prompt (2026-12-10, 2026-12-12). Don't reword the SQL to dodge the check.
+The four parts of main that waited on the server went up together in one terminal `claude` session on desktop-ejb6m8p (after
+the user's `/mcp` sign-in), in the order this section used to list; no Supabase confirm prompt on any step. Desk `-p` chats
+still can't do such a rollout (they cancel the confirm the catalogue's `delete from public.season_tiers` and a `drop
+constraint` ask for, and some have no sign-in); don't reword SQL to dodge the check.
 
 - **The WARDROBE on the boards** (desk `wardrobe`, `background-in-leaderboards`; the user, 2026-12-18: "leaderboards
-  backgrounds don't show for other users, just yourself, all cosmetics should show as they are for everyone else too"):
-  until it is live, a player's achievement looks (titles, plates and banners, badges and emblems, name colours) show only on
-  their own PC's boards; no one has a season plate on, so every background on the boards is one of these.
-- **The Interactive Leaderboard** (desk `interactive-leaderboard`): `review_fine`, `review_hold`, `runs_page`, the
-  NIGHTMARE boss ceiling in `receipt.ts`. **Live 2026-12-20** in `season-desk` v7 with the review_fine migration ("Fair
-  play" above); the NIGHTMARE ceiling on arrival still waits on `submit` from main (step 7).
-- **Public lobbies** (desk `online-2`, F1 "post"): the `lobbies` table and function, `season-desk`'s `lobbies` (the bot's
-  VM deploy is separate).
-- **0.3.9h on the boards**: the tester build is out with leaderboards on, but `0.3.9h` is not in `versions`, so its runs wait
-  in the players' outboxes. **Done 2026-12-20**: `0.3.9h` in `versions` with `bounty` true.
+  backgrounds don't show for other users, just yourself, all cosmetics should show as they are for everyone else too"): the
+  catalogue's 13 hidden achievement items, `looks.pc`, `season` `wear_pc`, `season_looks` showing the PC's looks over the
+  season's.
+- **The Interactive Leaderboard** (desk `interactive-leaderboard`): `review_fine`, `review_hold`, `runs_page` (in
+  `season-desk` since v7, "Fair play" above), and now the NIGHTMARE boss ceiling on arrival (`submit` from main).
+- **Public lobbies** (desk `online-2`, F1 "post"): the `lobbies` table, the `lobbies` function, `season-desk`'s `lobbies`.
+  The bot's VM deploy is separate and still the user's (`npm run deploy`).
+- **0.3.9h on the boards**: `0.3.9h` in `versions` with `bounty` true (done earlier the same day).
 
-Checked: 2026-12-18 `season_sql.mjs` 15 of 15 on PGlite (with "the WARDROBE on the boards (20261214120000)"); 2026-12-20
-`node --test server/supabase/tests/*.ts` 123 of 123 on main, `season_sql.mjs` not run again (this PC was out of memory: C:
-full). Live on 2026-12-18: the catalogue's 47 rows equal the first 47 of `20261211100100_season_catalogue.sql` (applying it
-again only adds the 13 hidden achievement items), `looks` without `pc`, `season` v4 = 7e8402e's files, `submit` v11 and
-`season-desk` v5 from 2026-12-17 with 7e8402e's `season.ts` and its data files.
+What was done, each step checked:
 
-0. Tests: `node --test server/supabase/tests/*.ts` and `season_sql.mjs` (its header says how; PGlite is in
-   `G:/Projects/night-chronicle/node_modules/.pnpm/@electric-sql+pglite@0.4.3/node_modules/@electric-sql/pglite/dist/index.js`).
-   Stop on a failure.
-1. Read-only: `list_migrations`, `list_edge_functions` (anything newer than the versions above: read it back and compare
-   before replacing it); `select wallet, status, sum(amount) from ledger where id <= (select max(id) from ledger) group by 1,
-   2 order by 1, 2` (keep the maximum id), `select count(*) from owned`, `select count(*) from catalogue` (47).
-2. `insert into public.versions (version, bounty) values ('0.3.9h', true) on conflict (version) do update set bounty = true;`
-   (done 2026-12-20)
-3. `apply_migration` `season_catalogue_achievement_looks` = `migrations/20261211100100_season_catalogue.sql` as it is
-   (catalogue 60 after). Before the deploys: `award` and `giveMissingLooks` give its new items, and `owned.item` points at
-   the catalogue.
-4. `apply_migration` `wardrobe_boards` = `migrations/20261214120000_wardrobe_boards.sql`.
-5. `apply_migration` `review_fine` = `migrations/20261219120000_review_fine.sql` (done 2026-12-20, live as
-   20261220095930).
-6. `apply_migration` `lobbies` = `migrations/20261219230000_lobbies.sql`.
-7. Deploy from main, verify_jwt off, entrypoint `<slug>/index.ts`, each file as its path under `functions/`:
-   - `season`: `season/index.ts`, `_shared/http.ts`, `_shared/season.ts`, `_shared/season_data.ts`,
-     `_shared/achievements.ts`, `_shared/achievements_data.ts`, `_shared/receipt.ts`;
-   - `submit`: `submit/index.ts` and the same six `_shared` files (it also fixes submit v11's `tierOf(...).id` slip);
-   - `season-desk`: `season-desk/index.ts`, those six, `_shared/review.ts`, `_shared/notices.ts`, `_shared/lobbies.ts`;
-   - `lobbies` (new): `lobbies/index.ts`, `_shared/http.ts`, `_shared/lobbies.ts`.
-   `kofi`, `steam-link` and `notices` need nothing of this (`season_link` is SQL, step 4).
-8. Read each function back (`get_edge_function` lands in a tool-results file: parse its `files`, compare with the repo's
-   after CRLF to LF). Then step 1's queries again: the same sums per wallet and status up to step 1's maximum id, owned only
-   grown by LADDER looks given to those who earned them (`via = 'achievement'`), catalogue 60, `looks` has `pc`.
-9. Smoke, with the publishable key: `season` GET 405 and `{}` 400; `lobbies` `{"action":"count"}` 200; `submit` `{}` 400.
-10. Report on the desk: `python tools/bugdesk/bugdesk.py work background-in-leaderboards note "server rolled out: ..."`
-    (and a note on `interactive-leaderboard` and `online-2`), a line in TASKS under each, and this section moved to a dated
-    "Rolled out" one.
+0. Tests: `node --test server/supabase/tests/*.ts` 123 of 123; `season_sql.mjs` on PGlite 15 of 15, after one fix to the
+   test itself: `season_start`'s case started season 1 on 2026-12-20 and expected `season_current()` empty ("starts on the
+   20th"), which stopped holding on the 20th; it now expects the season running from that day to its end.
+1. Before: migrations up to `review_fine`; `season` v4 (7e8402e's files), `submit` v12, `season-desk` v7, `notices` v2.
+   `submit` v12 (2026-12-18 18:47 UTC, not written down before) read back: 07cf728c's `submit/index.ts` and `receipt.ts`
+   with 7e8402e's season files and the old `tierOf(...).id` slip, nothing newer than the repo. Ledger up to id 3,153: 85
+   wallet/status sums (paid 192,141,495, refused 13,784,808), kept as an md5; owned 56 (19 by achievement); catalogue 47,
+   equal column for column to the file's first 47 rows (md5); tiers bronze to diamond; season 1 a test season from
+   2026-12-10 15:39 UTC.
+2. `0.3.9h` in `versions` (earlier).
+3. `season_catalogue_achievement_looks` = `migrations/20261211100100_season_catalogue.sql` as it is, live as
+   20261220111919: catalogue 60, all 60 equal to the file (md5), the same tiers, season 1's start and test mark unchanged.
+4. `wardrobe_boards` = `migrations/20261214120000_wardrobe_boards.sql`, live as 20261220112029: `looks.pc`;
+   `season_pc_shown`, `season_looks` and `season_link`'s bodies equal to the file's (md5), their grants as it sets them.
+5. `review_fine` (earlier, live as 20261220095930).
+6. `lobbies` = `migrations/20261219230000_lobbies.sql`, live as 20261220112049: 16 columns, 12 checks, its two indexes,
+   row-level security with no policies, nothing for `anon`.
+7. Deploys from main, verify_jwt off, entrypoint `<slug>/index.ts`, each file as its path under `functions/`:
+   - `lobbies` v1 (11:23 UTC): `lobbies/index.ts`, `_shared/http.ts`, `_shared/lobbies.ts`;
+   - `season` v5 (11:30 UTC): `season/index.ts` and `_shared/` `http.ts`, `season.ts`, `season_data.ts`, `achievements.ts`,
+     `achievements_data.ts`, `receipt.ts`;
+   - `submit` v14 (11:37 UTC): `submit/index.ts` and the same six (v13, six minutes before, lacked `season.ts`' last empty
+     line; it fixes submit v11's `tierOf(...).id` slip);
+   - `season-desk` v9 (11:41 UTC): `season-desk/index.ts`, those six, `_shared/review.ts`, `notices.ts`, `lobbies.ts` (v8,
+     three minutes before, lacked the same empty line).
+   `kofi`, `steam-link`, `notices` (v2) and the rest unchanged. `lobbies.ts`' `\u2028\u2029` went in typed as
+   `\u005cu2028\u005cu2029` (a tool call's text decodes a written `\u2028`; the control-character escapes pass as they are).
+8. Read back: every file of the four functions equal to main's after CRLF to LF, no file more or less. After: the same 85
+   ledger sums (the same md5, no row past 3,153 yet), owned the same 56 rows (md5), catalogue 60, `looks` has `pc` (none
+   worn yet: a game sends its looks with its next state ask).
+9. Smoke, with the publishable key: `season` GET 405 and `{}` 400; `lobbies` `{"action":"count"}` 200 (`hosts` 0); `submit`
+   `{}` 400. With the desk key: `season-desk` `runs_page {limit: 1}` 200 (a row with its record), `review_fine {}` 400
+   "bad run id", `lobbies` 200 (`rows` empty), `review_list` 200.
+10. Reported on the desk cards `background-in-leaderboards`, `interactive-leaderboard` and `online-2`, and in TASKS.
 
 Afterwards a normal package wearing an achievement look logs `season: the boards show your achievement looks: ...` once and
-`select wallet, pc from looks where pc <> '{}'` lists it; other PCs' boards show it within two minutes (83a807b9).
+`select wallet, pc from looks where pc <> '{}'` lists it; other PCs' boards show it within two minutes (83a807b9). A player
+whose achievements give LADDER looks gets them in `owned` (`via = 'achievement'`) at their next state ask.
 
 ## Not built yet
 
@@ -216,6 +216,7 @@ nobody is, and the Discord post per public lobby through this server and the bot
   capitals. The first `up` of a lobby is made only if nobody made it first (two at once: the second token gets 403).
 - `season-desk` action `lobbies` (the bot's desk key): the live lobbies their hosts let it post, no tokens.
 - `node --test server/supabase/tests/lobbies.test.ts`: 10 cases against the fake database.
+- Live since 2026-12-20 ("Rolled out" above): the migration, `lobbies` v1 and `season-desk` v9; the bot's VM deploy waits.
 
 ## Tester logs (2026-12-09)
 
