@@ -122,6 +122,17 @@ The Cheaters workshop (https://claude.ai/artifact/71TMiAFKCJnzc1Qq5P4mer, desk `
   run_0107 hidden, their BOUNTY rows refused with `was = 'paid'` (11,767,860 and 2,016,948); the three reports on God_Wesker
   closed as fine; `review_recheck` over season 1 (2,208 runs) held one run, God_Wesker's run_0274 (arena 18, 3,029 points a
   kill).
+- Live since 2026-12-20 10:17 UTC (desk `the-season-desk-function-has-no-fine-yet`, staged in build/deploy/season-desk-fine):
+  migration `review_fine` (20261219120000, live as 20261220095930: `runs_review_check` takes `fine`) and `season-desk` v7,
+  verify_jwt off: main's
+  `season-desk/index.ts`, `review.ts`, `receipt.ts`, `notices.ts` and `lobbies.ts` with 7e8402e's `http.ts`, `season.ts`,
+  `season_data.ts`, `achievements.ts` and `achievements_data.ts` (the wardrobe rollout is still not live); read back, all ten
+  files as these after CRLF to LF. It replaced a v6 not written down here (07cf728c's index, review, receipt and notices with
+  7e8402e's season files, updated 2026-12-18 18:47 UTC, the same moment as `submit` v12 and `notices` v2). Probed with the desk
+  key: `runs_page {limit: 1}` answers a row with its record, `review_fine` and `review_hold` without an id 400 "bad run id",
+  `review_list` as before; `lobbies` answers 500 until migration `20261219230000_lobbies` is applied. Deploying by hand: the
+  call's text turns a written `\u2028` into the character itself (the first try's bundle failed on `lobbies.ts`' regex), so
+  `lobbies.ts`' `\u2028\u2029` went in typed as `\u005cu2028\u005cu2029`; the control-character escapes pass as they are.
 
 ## Waiting on the server: one terminal session (2026-12-20)
 
@@ -135,11 +146,12 @@ Supabase's confirm, which they cancel at once (2026-12-14, 2026-12-18), and some
   until it is live, a player's achievement looks (titles, plates and banners, badges and emblems, name colours) show only on
   their own PC's boards; no one has a season plate on, so every background on the boards is one of these.
 - **The Interactive Leaderboard** (desk `interactive-leaderboard`): `review_fine`, `review_hold`, `runs_page`, the
-  NIGHTMARE boss ceiling in `receipt.ts`.
+  NIGHTMARE boss ceiling in `receipt.ts`. **Live 2026-12-20** in `season-desk` v7 with the review_fine migration ("Fair
+  play" above); the NIGHTMARE ceiling on arrival still waits on `submit` from main (step 7).
 - **Public lobbies** (desk `online-2`, F1 "post"): the `lobbies` table and function, `season-desk`'s `lobbies` (the bot's
   VM deploy is separate).
 - **0.3.9h on the boards**: the tester build is out with leaderboards on, but `0.3.9h` is not in `versions`, so its runs wait
-  in the players' outboxes.
+  in the players' outboxes. **Done 2026-12-20**: `0.3.9h` in `versions` with `bounty` true.
 
 Checked: 2026-12-18 `season_sql.mjs` 15 of 15 on PGlite (with "the WARDROBE on the boards (20261214120000)"); 2026-12-20
 `node --test server/supabase/tests/*.ts` 123 of 123 on main, `season_sql.mjs` not run again (this PC was out of memory: C:
@@ -154,11 +166,13 @@ again only adds the 13 hidden achievement items), `looks` without `pc`, `season`
    before replacing it); `select wallet, status, sum(amount) from ledger where id <= (select max(id) from ledger) group by 1,
    2 order by 1, 2` (keep the maximum id), `select count(*) from owned`, `select count(*) from catalogue` (47).
 2. `insert into public.versions (version, bounty) values ('0.3.9h', true) on conflict (version) do update set bounty = true;`
+   (done 2026-12-20)
 3. `apply_migration` `season_catalogue_achievement_looks` = `migrations/20261211100100_season_catalogue.sql` as it is
    (catalogue 60 after). Before the deploys: `award` and `giveMissingLooks` give its new items, and `owned.item` points at
    the catalogue.
 4. `apply_migration` `wardrobe_boards` = `migrations/20261214120000_wardrobe_boards.sql`.
-5. `apply_migration` `review_fine` = `migrations/20261219120000_review_fine.sql`.
+5. `apply_migration` `review_fine` = `migrations/20261219120000_review_fine.sql` (done 2026-12-20, live as
+   20261220095930).
 6. `apply_migration` `lobbies` = `migrations/20261219230000_lobbies.sql`.
 7. Deploy from main, verify_jwt off, entrypoint `<slug>/index.ts`, each file as its path under `functions/`:
    - `season`: `season/index.ts`, `_shared/http.ts`, `_shared/season.ts`, `_shared/season_data.ts`,
