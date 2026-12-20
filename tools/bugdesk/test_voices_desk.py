@@ -171,6 +171,56 @@ try:
           and V.CONFIG.read_bytes() == config_before, "busy: an option is not kept")
     del V.JOBS[busy.id]
 
+    # The voice maker: mixes, a voice described in words, variations near it, kept for a pack.
+    check(V.clean_mix({"am_onyx": 1, "bm_george": 3}) == {"bm_george": 75, "am_onyx": 25}, "a mix in whole percents, the heaviest first")
+    check(sum(V.clean_mix({"am_onyx": 1, "bm_george": 1, "bm_lewis": 1}).values()) == 100, "a mix of three adds up to 100")
+    check(V.clean_mix({"am_onyx": 5}) == {} and V.clean_mix(None) == {}, "one voice is no mix")
+    check("three" in raises(V.clean_mix, {"am_onyx": 1, "bm_george": 1, "bm_lewis": 1, "af_sky": 1}), "a mix is at most three voices")
+    check("Kokoro" in raises(V.clean_mix, {"someone": 50, "am_onyx": 50}), "a mix only of Kokoro's voices")
+    mixed = V.clean_voice({"mix": {"am_onyx": 30, "bm_george": 70}, "voice": "af_sky", "fx": "machine"})
+    check(mixed["voice"] == "bm_george" and mixed["mix"] == {"bm_george": 70, "am_onyx": 30} and mixed["fx"] == "machine",
+          "a mixed voice speaks in its heaviest voice's accent; the machine sound")
+    villain, read = V.describe("a deep, cold British man over a facility PA")
+    check(all(v.startswith("bm_") for v in villain["mix"]) and villain["fx"] == "pa" and villain["pitch"] < 0 and villain["speed"] < 1,
+          "described: British men, lower, slower, over a PA")
+    check(read[:2] == ["a man", "British"], "and what it read is told back")
+    radio, _ = V.describe("calm woman on the radio")
+    check(all(v[1] == "f" for v in radio["mix"]) and radio["fx"] == "radio", "a calm woman on the radio")
+    robot, _ = V.describe("a robotic AI voice")
+    check(robot["fx"] == "machine", "an AI voice gets the machine sound")
+    check("words" in raises(V.describe, "purple elephant"), "words it doesn't know are said so")
+    near = V.variations(villain, 6, 7)
+    check(len(near) == 6 and near[0] == villain and len({json.dumps(v, sort_keys=True) for v in near}) == 6, "six different voices, the first the described one")
+    check(all(v["voice"][1] == "m" and v["fx"] == "pa" and all(k[1] == "m" for k in v.get("mix", {})) for v in near),
+          "each near it: men only, the same sound")
+    asked = len(ASKED)
+    V.make_designs({"text": "Arena twelve. No survivors.", "describe": "a deep, cold British man over a facility PA", "count": 6})
+    run = ASKED[-1]
+    to = Path(run[run.index("--to") + 1])
+    specs = json.loads((to / "specs.json").read_text(encoding="utf-8"))
+    check(len(ASKED) == asked + 1 and run[0] == "designs" and "--specs" in run and sorted(specs) == [f"v{i}" for i in range(1, 7)],
+          "the maker makes six voices in one job (make_voices.py --specs)")
+    (to / "v1.wav").write_bytes(b"RIFF")
+    (to / "v2.wav").write_bytes(b"RIFF")
+    made = next(s_ for s_ in V.view()["options"] if s_["set"] == to.name)
+    check([f["voice"] for f in made["files"]] == ["v1", "v2"] and "%" in made["files"][0]["label"] and made["read"][0] == "a man",
+          "the page lists the voices made so far, each with its mix")
+    check(bool(V.file_bytes(f"{to.name}/v1.wav")[0]), "a made voice is served")
+    V.keep_option({"set": to.name, "voice": "v2", "as": "voice", "pack": "hype"})
+    check(next(p for p in V.read_config()["packs"] if p["id"] == "hype")["voice"] == specs["v2"], "a made voice kept as a pack's voice, its mix too")
+    check("among" in raises(V.keep_option, {"set": to.name, "voice": "v7", "as": "voice", "pack": "hype"}), "a voice not made is refused")
+    check("mix" in raises(V.make_designs, {"text": "Arena one."}), "nothing to make from is said so")
+    V.make_designs({"text": "Arena one.", "base": {"mix": {"am_onyx": 60, "bm_lewis": 40}, "fx": "arena"}, "count": 1})
+    one = json.loads((Path(ASKED[-1][ASKED[-1].index("--to") + 1]) / "specs.json").read_text(encoding="utf-8"))
+    check(list(one) == ["v1"] and one["v1"]["mix"] == {"am_onyx": 60, "bm_lewis": 40}, "hear just this mix: exactly it")
+
+    # RE4's Merchant: his own recordings, read-only here.
+    re4 = next(p for p in V.view()["packs"] if p["id"] == "re4_merchant")
+    check(re4["voice"]["model"] == "files" and [m["moment"] for m in re4["moments"]] == V.MERCHANT_MOMENTS, "RE4's Merchant is listed with his six moments")
+    check("recordings" in raises(V.set_line, {"pack": "re4_merchant", "moment": "buy", "key": "1", "text": "Hello."}), "his words can't change")
+    check("recordings" in raises(V.make_pack, "re4_merchant"), "nor be made again")
+    check("recordings" in raises(V.set_voice, {"pack": "re4_merchant", "voice": "am_onyx"}), "nor his voice")
+
     data, ctype = V.file_bytes("courier/greet/1.wav")
     check(data.startswith(b"RIFF") and ctype == "audio/wav", "a take is served")
     check(bool(V.file_bytes("0123456789ab/bm_fable.wav")[0]), "an option is served")

@@ -6,7 +6,11 @@
 // Loaded after the page's own script: el, api, busy, toast, ago, R and $ are the page's.
 const VO = { data: null, at: 0, loading: false, err: '', jobs: [], started: new Set(), poll: null, open: '', voice: {},
   fresh: { kind: 'merchant', name: '', who: '', price: 150, color: '#888888', voice: 'bm_george', speed: 1, pitch: 0, fx: 'room' },
-  text: 'Arena five. Subjects released.', pick: new Set(['am_onyx', 'bf_isabella', 'bm_george', 'am_fenrir']), speed: 1, pitch: 0, fx: 'none' };
+  text: 'Arena five. Subjects released.', pick: new Set(['am_onyx', 'bf_isabella', 'bm_george', 'am_fenrir']), speed: 1, pitch: 0, fx: 'none',
+  // The voice maker (the user, 20 Dec: "I want to get an AI voice maker ... so I can make announcers not directly from
+  // Wesker"): a voice described in words, or Kokoro's voices mixed by hand, made in variations to pick from.
+  design: { describe: 'a deep, cold British man over a facility PA', text: 'Arena twelve. No survivors.',
+    mix: [{ voice: 'bm_lewis', w: 55 }, { voice: 'bm_george', w: 30 }, { voice: 'bm_daniel', w: 15 }], speed: 0.94, pitch: -3, fx: 'pa' } };
 
 document.head.append(el('style', {}, `
 .vo .vohow { max-width: 92ch; }
@@ -32,6 +36,10 @@ document.head.append(el('style', {}, `
 .vo .votake input { width: 100%; font: inherit; font-size: 13px; }
 .vo .votake .stale { color: #f0b2a4; font-size: 11px; }
 .vo .vosets { display: grid; gap: 12px; }
+.vo .vomix { display: grid; grid-template-columns: minmax(150px, 220px) minmax(100px, 1fr) 3.5em; gap: 4px 8px; align-items: center; font-size: 13px; }
+.vo .vomix output { color: var(--dim); text-align: right; }
+.vo .voread { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 6px; }
+.vo .voread span { font-size: 11px; padding: 2px 7px; border-radius: 9px; background: rgba(201,162,39,.16); color: var(--gold, #c9a227); }
 @media (max-width: 700px) { .vo .voopt, .vo .votake { grid-template-columns: 1fr; } }
 `));
 
@@ -90,7 +98,23 @@ async function voStart(btn, label, path, body) {
 
 const voFile = (f) => '/api/voices/file?f=' + encodeURIComponent(f) + '&t=' + VO.at;
 const voVoiceName = (id) => ((VO.data && VO.data.voices.find((v) => v.id === id)) || { label: id }).label;
-const voFacts = (v) => [voVoiceName(v.voice), `speed ${v.speed}`, `pitch ${v.pitch > 0 ? '+' : ''}${v.pitch}`, ((VO.data || {}).fx || {})[v.fx] || v.fx].join(' · ');
+const voMixName = (v) => (v.mix && Object.keys(v.mix).length >= 2
+  ? Object.entries(v.mix).map(([k, w]) => `${w}% ${k.slice(3, 4).toUpperCase()}${k.slice(4)}`).join(' + ') : voVoiceName(v.voice));
+const voFacts = (v) => [voMixName(v), `speed ${v.speed}`, `pitch ${v.pitch > 0 ? '+' : ''}${v.pitch}`, ((VO.data || {}).fx || {})[v.fx] || v.fx].join(' · ');
+// The maker's mixer as a voice: {voice, mix, speed, pitch, fx} (a mix of one is that voice).
+function voDesignVoice() {
+  const g = VO.design;
+  const rows = g.mix.filter((r) => r.voice && r.w > 0);
+  const mix = Object.fromEntries(rows.map((r) => [r.voice, r.w]));
+  const voice = rows.length ? rows.slice().sort((a, b) => b.w - a.w)[0].voice : 'am_onyx';
+  return { voice, mix: rows.length >= 2 ? mix : {}, speed: g.speed, pitch: g.pitch, fx: g.fx };
+}
+// A made voice into the mixer, to make variations of it.
+function voToMixer(spec) {
+  const mix = spec.mix && Object.keys(spec.mix).length ? Object.entries(spec.mix).map(([voice, w]) => ({ voice, w })) : [{ voice: spec.voice, w: 100 }];
+  while (mix.length < 3) mix.push({ voice: '', w: 20 });
+  Object.assign(VO.design, { mix, speed: spec.speed, pitch: spec.pitch, fx: spec.fx });
+}
 
 function voPaint() {
   if (S.sec !== 'roadmap' || R.view !== 'voices' || R.open) return;
@@ -107,11 +131,11 @@ function voPaint() {
   const packs = d.packs.filter((p) => !q || [p.name, p.who, p.id].some((x) => String(x || '').toLowerCase().includes(q)));
   body.replaceChildren(el('div', { class: 'vo' },
     el('div', { class: 'wtools' },
-      el('span', { class: 'hint vohow', text: 'The Merchant\'s and the announcer\'s voices, made on this PC by Kokoro (an open-source voice model with voices of its own: no actor\'s voice is copied). Hear the packs, make a line in several voices and keep the one you like, change what they say. Changes go in the next package (configs/voices.json and build/voices).' }),
+      el('span', { class: 'hint vohow', text: 'The Merchant\'s and the announcer\'s voices, made on this PC by Kokoro (an open-source voice model with voices of its own: no actor\'s voice is copied). Make a new voice (describe it, or mix Kokoro\'s voices into one that is nobody\'s), hear the packs, keep the voice you like for a pack, change what they say. Changes go in the next package (configs/voices.json and build/voices).' }),
       el('button', { type: 'button', class: 'btn', onclick: (e) => busy(e.target, 'Reading…', voLoad) }, 'Read again')),
     !d.ready ? el('p', { class: 'hint warn', text: 'Kokoro is not set up on this PC (E:\\Tools\\kokoro-venv): the lines can be heard, not made.' }) : null,
     running ? el('p', { class: 'vojob', text: `${running.label}: ${running.step}` }) : null,
-    el('div', { class: 'wgrid' }, voMakeCard(d), voNewPackCard(d)),
+    el('div', { class: 'wgrid' }, voDesignCard(d), voMakeCard(d), voNewPackCard(d)),
     d.options.length ? el('h3', { text: 'Options made' }) : null,
     el('div', { class: 'vosets' }, d.options.map((s) => voOptionSet(d, s))),
     el('h3', { text: `Packs (${d.packs.length})` }),
@@ -119,8 +143,11 @@ function voPaint() {
 }
 
 function voVoiceFields(v, onChange) {
-  const sel = el('select', { 'aria-label': 'Voice', onchange: (e) => onChange('voice', e.target.value) },
-    VO.data.voices.map((o) => el('option', { value: o.id, selected: o.id === v.voice, text: o.label })));
+  const mixed = v.mix && Object.keys(v.mix).length >= 2;
+  // A mixed voice shows its mix; picking one voice instead drops it.
+  const sel = el('select', { 'aria-label': 'Voice', onchange: (e) => { if (e.target.value === '') return; onChange('mix', {}); onChange('voice', e.target.value); } },
+    mixed ? el('option', { value: '', selected: true, text: `Mix: ${voMixName(v)}` }) : null,
+    VO.data.voices.map((o) => el('option', { value: o.id, selected: !mixed && o.id === v.voice, text: o.label })));
   const fx = el('select', { 'aria-label': 'Sound', onchange: (e) => onChange('fx', e.target.value) },
     Object.entries(VO.data.fx).map(([k, label]) => el('option', { value: k, selected: k === v.fx, text: label })));
   const speed = el('input', { type: 'number', min: '0.6', max: '1.6', step: '0.02', value: String(v.speed), style: 'width: 5em', onchange: (e) => onChange('speed', +e.target.value) });
@@ -152,20 +179,66 @@ function voMakeCard(d) {
       onclick: (e) => voStart(e.target, 'Starting…', '/api/voices/options', { text: VO.text, voices: [...VO.pick], speed: VO.speed, pitch: VO.pitch, fx: VO.fx }) }, 'Make the options')));
 }
 
+function voDesignCard(d) {
+  const g = VO.design;  // kept while the page repaints
+  const describe = el('textarea', { 'aria-label': 'Describe the voice', maxlength: '200', placeholder: 'a deep, cold British man over a facility PA',
+    oninput: (e) => { g.describe = e.target.value; } });
+  describe.value = g.describe;
+  const line = el('input', { 'aria-label': 'The line', maxlength: '160', value: g.text, oninput: (e) => { g.text = e.target.value; } });
+  const mixer = el('div', { class: 'vomix' }, g.mix.map((r, i) => {
+    const out = el('output', { text: r.voice ? `${r.w}%` : '' });
+    return [
+      el('select', { 'aria-label': `Voice ${i + 1}`, onchange: (e) => { r.voice = e.target.value; out.textContent = r.voice ? `${r.w}%` : ''; } },
+        el('option', { value: '', selected: !r.voice, text: i ? '(none)' : '(pick a voice)' }),
+        d.voices.map((o) => el('option', { value: o.id, selected: o.id === r.voice, text: o.label }))),
+      el('input', { type: 'range', min: '5', max: '100', step: '5', value: String(r.w), 'aria-label': `Voice ${i + 1}'s share`,
+        oninput: (e) => { r.w = +e.target.value; out.textContent = r.voice ? `${r.w}%` : ''; } }),
+      out,
+    ];
+  }));
+  const how = el('div', { class: 'vorow' },
+    el('label', {}, 'Speed', el('input', { type: 'number', min: '0.6', max: '1.6', step: '0.02', value: String(g.speed), style: 'width: 5em', onchange: (e) => { g.speed = +e.target.value; } })),
+    el('label', {}, 'Pitch', el('input', { type: 'number', min: '-6', max: '6', step: '0.5', value: String(g.pitch), style: 'width: 5em', onchange: (e) => { g.pitch = +e.target.value; } })),
+    el('label', {}, 'Sound', el('select', { onchange: (e) => { g.fx = e.target.value; } },
+      Object.entries(d.fx).map(([k, label]) => el('option', { value: k, selected: k === g.fx, text: label })))));
+  const make = (btn, body) => voStart(btn, 'Starting…', '/api/voices/design', { text: g.text, ...body });
+  return el('div', { class: 'wcard vomake' },
+    el('h4', { text: '＋ Make a new voice' }),
+    el('p', { class: 'hint', text: 'Describe the voice in a few words (deep, cold, calm, warm, rough, old, young, bright, excited; British or American; a man or a woman; slow or fast; a hall, a PA, a radio, a machine) and get 6 voices near it, or mix up to three of Kokoro\'s voices yourself. A mix is a new voice, nobody\'s. Keep the one you like for a pack, or put it back in the mixer to make more like it. About 5 s a voice.' }),
+    describe,
+    el('div', {}, el('button', { type: 'button', class: 'btn primary', disabled: !d.ready,
+      onclick: (e) => make(e.target, { describe: g.describe, count: 6 }) }, 'Make 6 from my words')),
+    el('b', { class: 'hint', text: 'Or mix it yourself' }), mixer, how,
+    el('label', { class: 'vorow' }, 'What they say', line),
+    el('div', { class: 'vorow' },
+      el('button', { type: 'button', class: 'btn', disabled: !d.ready, onclick: (e) => make(e.target, { base: voDesignVoice(), count: 6 }) }, 'Make 6 near this mix'),
+      el('button', { type: 'button', class: 'btn', disabled: !d.ready, onclick: (e) => make(e.target, { base: voDesignVoice(), count: 1 }) }, 'Hear just this mix')));
+}
+
 function voOptionSet(d, s) {
-  const packOpts = (kind) => d.packs.filter((p) => !kind || p.kind === kind).map((p) => el('option', { value: p.id, text: p.name }));
-  const momentOpts = d.packs.flatMap((p) => p.moments.filter((m) => m.list).map((m) => el('option', { value: `${p.id}|${m.moment}`, text: `${p.name}: ${m.name}` })));
+  const madeHere = d.packs.filter((p) => !(p.voice || {}).model || p.voice.model === 'kokoro');  // not RE4's recordings
+  const packOpts = (kind) => madeHere.filter((p) => !kind || p.kind === kind).map((p) => el('option', { value: p.id, text: p.name }));
+  const momentOpts = madeHere.flatMap((p) => p.moments.filter((m) => m.list).map((m) => el('option', { value: `${p.id}|${m.moment}`, text: `${p.name}: ${m.name}` })));
   return el('div', { class: 'wcard' },
     el('div', { class: 'top' }, el('span', { class: 'wstate', text: `“${s.text}”` }), el('span', { text: ago(new Date(s.at * 1000).toISOString()) })),
-    el('p', { class: 'vofacts', text: `speed ${s.speed} · pitch ${s.pitch} · ${d.fx[s.fx] || s.fx}` }),
+    s.specs
+      ? [s.describe ? el('p', { class: 'vofacts', text: `Made from: “${s.describe}”` }) : el('p', { class: 'vofacts', text: 'Made near a mix' }),
+        (s.read || []).length ? el('div', { class: 'voread' }, s.read.map((r) => el('span', { text: r }))) : null]
+      : el('p', { class: 'vofacts', text: `speed ${s.speed} · pitch ${s.pitch} · ${d.fx[s.fx] || s.fx}` }),
     s.files.length ? null : el('p', { class: 'hint', text: 'Being made…' }),
     el('div', { class: 'voopt' }, s.files.map((f) => {
       const pack = el('select', { 'aria-label': 'Pack' }, packOpts());
       const where = el('select', { 'aria-label': 'Moment' }, momentOpts);
+      const made = f.spec ? [
+        el('button', { type: 'button', class: 'btn', title: 'This voice in the mixer above, to make more like it',
+          onclick: () => { voToMixer(f.spec); voPaint(); toast('In the mixer: change it or make 6 near it', 'good'); } }, 'Put in the mixer'),
+        el('button', { type: 'button', class: 'btn', title: 'A new Merchant or announcer with this voice (the card on the right)',
+          onclick: () => { Object.assign(VO.fresh, { voice: f.spec.voice, mix: f.spec.mix || {}, speed: f.spec.speed, pitch: f.spec.pitch, fx: f.spec.fx }); voPaint(); toast('The new pack card has this voice: name it and add it', 'good'); } }, 'New pack with it'),
+      ] : [];
       return [
-        el('b', { text: voVoiceName(f.voice) }),
+        el('b', { text: f.label || voVoiceName(f.voice), title: f.voice }),
         el('audio', { controls: true, preload: 'none', src: voFile(f.file) }),
-        el('div', { class: 'voacts' },
+        el('div', { class: 'voacts' }, made,
           pack, el('button', { type: 'button', class: 'btn', title: 'This voice, speed, pitch and sound for the whole pack (its lines made again)',
             onclick: (e) => voStart(e.target, 'Keeping…', '/api/voices/keep', { set: s.set, voice: f.voice, as: 'voice', pack: pack.value }) }, 'Use as its voice'),
           where, el('button', { type: 'button', class: 'btn', title: 'This line as a new take of that moment (said in the pack\'s own voice)',
@@ -181,31 +254,33 @@ function voPackCard(d, p) {
   const open = VO.open === p.id;
   const v = VO.voice[p.id] || (VO.voice[p.id] = { ...p.voice });  // kept while the page repaints
   const kind = p.kind === 'merchant' ? 'Merchant' : 'Announcer';
+  const recorded = (p.voice || {}).model && p.voice.model !== 'kokoro';  // RE4's Merchant: his own recordings
   const made = p.moments.flatMap((m) => m.takes).filter((t) => t.file).length;
   const all = p.moments.flatMap((m) => m.takes).length;
   const takeRow = (m, t, edit) => el('div', { class: 'votake' },
-    edit ? el('input', { value: edit.text, maxlength: '160', 'aria-label': `${m.name}: ${edit.label}`, title: edit.label,
+    edit && !recorded ? el('input', { value: edit.text, maxlength: '160', 'aria-label': `${m.name}: ${edit.label}`, title: edit.label,
       onchange: (e) => { e.target.blur(); return voStart(null, '', '/api/voices/line', { pack: p.id, moment: m.moment, key: edit.key, text: e.target.value }); } })
-      : el('span', { text: t.text }),
+      : el('span', { text: (t || edit).text }),
     t && t.file ? el('div', {}, el('audio', { controls: true, preload: 'none', src: voFile(t.file) }), t.stale ? el('div', { class: 'stale', text: 'Not made since its line changed' }) : null)
       : el('span', { class: 'hint', text: t ? 'Not made yet' : '' }));
   const moment = (m) => el('div', { class: 'vomoment' },
     el('b', { text: m.name }),
     m.list
       ? [m.takes.map((t, i) => takeRow(m, t, m.edits[i])),
-        el('div', { class: 'votake' }, el('input', { placeholder: '＋ Another take (Enter)', maxlength: '160', 'aria-label': `${m.name}: another take`,
+        recorded ? null : el('div', { class: 'votake' }, el('input', { placeholder: '＋ Another take (Enter)', maxlength: '160', 'aria-label': `${m.name}: another take`,
           onchange: (e) => { e.target.blur(); return e.target.value.trim() && voStart(null, '', '/api/voices/line', { pack: p.id, moment: m.moment, key: 'new', text: e.target.value }); } }), el('span'))]
       : [m.edits.map((e) => takeRow(m, null, e)), m.takes.map((t) => takeRow(m, t, null))]);
   return el('article', { class: 'wcard vopack', style: `--pc: ${p.color || '#888'}` },
     el('div', { class: 'top' }, el('span', { class: 'wstate', text: kind }), el('span', { text: p.starter ? 'Everyone has it' : `${p.price} Credits in the SHOP` })),
     el('h4', { text: p.name }),
     el('p', { text: p.who }),
-    el('p', { class: 'vofacts', text: `${voFacts(v)} · ${made} of ${all} lines made` }),
+    el('p', { class: 'vofacts', text: recorded ? `Recordings: ${p.voice.from || 'the game\'s own files'} · ${made} of ${all} lines` : `${voFacts(v)} · ${made} of ${all} lines made` }),
     el('div', { class: 'wfoot' },
-      el('button', { type: 'button', class: 'btn', 'aria-expanded': String(open), onclick: () => { VO.open = open ? '' : p.id; voPaint(); } }, open ? 'Close' : 'Its lines and voice'),
-      el('button', { type: 'button', class: 'btn', disabled: !d.ready, title: 'Make the lines whose text or voice changed (the rest are kept)',
+      el('button', { type: 'button', class: 'btn', 'aria-expanded': String(open), onclick: () => { VO.open = open ? '' : p.id; voPaint(); } }, open ? 'Close' : (recorded ? 'Its lines' : 'Its lines and voice')),
+      recorded ? null : el('button', { type: 'button', class: 'btn', disabled: !d.ready, title: 'Make the lines whose text or voice changed (the rest are kept)',
         onclick: (e) => voStart(e.target, 'Starting…', '/api/voices/make', { pack: p.id }) }, 'Make again')),
-    open ? [
+    open && recorded ? p.moments.map(moment) : null,
+    open && !recorded ? [
       el('div', { class: 'vomoment' }, el('b', { text: 'Its voice' }),
         voVoiceFields(v, (k, val) => { v[k] = val; }),
         el('button', { type: 'button', class: 'btn', disabled: !d.ready, onclick: async (e) => {

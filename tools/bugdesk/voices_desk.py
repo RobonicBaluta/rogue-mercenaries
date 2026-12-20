@@ -46,10 +46,52 @@ MOMENT_NAMES = {
 VOICES = ["af_heart", "af_bella", "af_nicole", "af_sarah", "af_sky", "am_adam", "am_echo", "am_eric", "am_fenrir", "am_liam",
           "am_michael", "am_onyx", "am_puck", "bf_alice", "bf_emma", "bf_isabella", "bf_lily", "bm_daniel", "bm_fable",
           "bm_george", "bm_lewis"]
-FX = {"none": "Dry", "room": "A small room", "pa": "A PA in a hall", "radio": "A radio", "arena": "A big hall"}
+FX = {"none": "Dry", "room": "A small room", "pa": "A PA in a hall", "radio": "A radio", "arena": "A big hall",
+      "machine": "A machine voice"}
+# The voice maker's reading of Kokoro's voices (by ear, 2026-12-20): what each leans to, 1-3. A described voice starts
+# from the three that match its words best.
+TRAITS = {
+    "am_onyx": {"deep": 3, "calm": 2}, "bm_lewis": {"deep": 3, "cold": 2}, "bm_george": {"deep": 2, "old": 2, "calm": 2, "cold": 1},
+    "am_fenrir": {"deep": 2, "rough": 3}, "am_michael": {"warm": 2}, "am_adam": {"rough": 1}, "am_echo": {"calm": 1},
+    "am_eric": {"bright": 1}, "bm_daniel": {"calm": 3, "cold": 1}, "bm_fable": {"warm": 2, "old": 1},
+    "am_liam": {"young": 3, "bright": 2}, "am_puck": {"young": 2, "bright": 3, "hype": 2},
+    "af_bella": {"warm": 3}, "af_heart": {"warm": 2, "calm": 1}, "af_sarah": {"calm": 1}, "af_sky": {"young": 2, "bright": 2},
+    "af_nicole": {"soft": 3, "calm": 2}, "bf_emma": {"calm": 2, "cold": 1}, "bf_isabella": {"warm": 1}, "bf_alice": {"cold": 2},
+    "bf_lily": {"young": 2, "bright": 1},
+}
+# Kokoro's own grades of its voices (its VOICES.md), the tie-break: the better-trained voice first.
+QUALITY = ["af_heart", "af_bella", "af_nicole", "bf_emma", "am_fenrir", "am_michael", "am_puck", "af_sarah", "bm_george",
+           "bm_fable", "af_sky", "bf_isabella", "bm_lewis", "bm_daniel", "am_onyx", "am_echo", "am_eric", "am_liam", "bf_alice",
+           "bf_lily", "am_adam"]
+# Words a description may use: (pattern, what it changes, the page's note).
+WORDS = [
+    (r"wom[ae]n|female|lady|girl|she|her", {"gender": "f"}, "a woman"),
+    (r"m[ae]n|male|guy|he|him|gentleman", {"gender": "m"}, "a man"),
+    (r"british|english|uk|posh|london", {"accent": "b"}, "British"),
+    (r"american|usa?|yank", {"accent": "a"}, "American"),
+    (r"deep|low|bass|baritone|heavy|dark|gravelly|gravel", {"trait": "deep", "pitch": -2.0}, "deep: lower"),
+    (r"cold|menacing|villain\w*|sinister|evil|threatening|icy|calculating|mastermind|ominous", {"trait": "cold", "pitch": -1.0, "speed": -0.06}, "cold: lower, slower"),
+    (r"calm|measured|smooth|quiet|steady|composed", {"trait": "calm", "speed": -0.04}, "calm: slower"),
+    (r"warm|friendly|kind|cosy|cozy", {"trait": "warm"}, "warm"),
+    (r"rough|raspy|gritty|gruff|growl\w*|hoarse", {"trait": "rough"}, "rough"),
+    (r"old|older|elderly|veteran|wise", {"trait": "old", "pitch": -0.5, "speed": -0.04}, "older"),
+    (r"young|teen\w*|youthful|kid", {"trait": "young", "pitch": 1.0}, "younger: higher"),
+    (r"bright|cheerful|happy|upbeat|chirpy", {"trait": "bright"}, "bright"),
+    (r"hype\w*|excited|energetic|loud|shout\w*|sports?|fighting", {"trait": "hype", "speed": 0.1}, "excited: faster"),
+    (r"soft|whisper\w*|gentle|breathy", {"trait": "soft"}, "soft"),
+    (r"slow|slowly|drawl\w*", {"speed": -0.1}, "slow"),
+    (r"fast|quick|quickly|rapid", {"speed": 0.1}, "fast"),
+    (r"high|higher|squeaky|high-pitched", {"pitch": 2.0}, "higher"),
+    (r"lower", {"pitch": -1.0}, "lower"),
+    (r"hall|arena|stadium|cathedral|colosseum|echo\w*", {"fx": "arena"}, "a big hall"),
+    (r"pa|speakers?|intercom|loudspeaker|facility|tannoy|announcements?", {"fx": "pa"}, "over a PA"),
+    (r"radio|comms|walkie|headset|transmission|hq", {"fx": "radio"}, "on a radio"),
+    (r"room|close|intimate|studio", {"fx": "room"}, "a small room"),
+    (r"robot\w*|machine|computer|ai|synthetic|android|cyborg|digital|artificial", {"fx": "machine"}, "a machine voice"),
+]
 ID = re.compile(r"[a-z][a-z0-9_]{1,30}")
 COLOUR = re.compile(r"#[0-9A-Fa-f]{6}")
-FILE = re.compile(r"(?:[a-z0-9_]{2,31}/[a-z]{3,8}/[A-Za-z0-9_]{1,12}|[0-9a-f]{12}/[a-z]{2}_[a-z]{2,12})\.(?:wav|ogg)")
+FILE = re.compile(r"(?:[a-z0-9_]{2,31}/[a-z]{3,8}/[A-Za-z0-9_]{1,12}|[0-9a-f]{12}/(?:[a-z]{2}_[a-z]{2,12}|v[1-8]))\.(?:wav|ogg)")
 
 JOBS: dict[str, pcs.Job] = {}
 JOBS_LOCK = threading.Lock()
@@ -64,6 +106,13 @@ def voice_label(v: str) -> str:
     accent = {"a": "American", "b": "British"}.get(v[:1], "")
     who = {"f": "woman", "m": "man"}.get(v[1:2], "")
     return f"{v[3:].capitalize()} ({accent} {who})"
+
+
+def spec_label(v: dict) -> str:
+    """A voice in a line: "60% George + 40% Onyx · speed 0.92 · pitch -2 · A machine voice"."""
+    mix = v.get("mix") or {}
+    who = " + ".join(f"{w}% {k[3:].capitalize()}" for k, w in mix.items()) if len(mix) >= 2 else voice_label(str(v.get("voice", "")))
+    return f"{who} · speed {v.get('speed', 1.0):g} · pitch {v.get('pitch', 0.0):+g} · {FX.get(v.get('fx', 'none'), v.get('fx'))}"
 
 
 # ------------------------------------------------------------------------------------------------------------ the config
@@ -110,8 +159,36 @@ def find_pack(cfg: dict, pack: str) -> dict:
     raise VoicesError(f"no pack {pack!r} in configs/voices.json")
 
 
+def clean_mix(mix) -> dict:
+    """A mix of Kokoro's voices as {voice: whole percent}, the heaviest first, summing to 100; {} for fewer than two."""
+    if mix in (None, {}, []):
+        return {}
+    if not isinstance(mix, dict):
+        raise VoicesError("a mix is a list of Kokoro's voices with a weight each")
+    kept = {}
+    for v, w in mix.items():
+        if v not in VOICES:
+            raise VoicesError(f"{v!r} is not one of Kokoro's voices")
+        try:
+            w = float(w)
+        except (TypeError, ValueError) as e:
+            raise VoicesError("a mix's weights are numbers") from e
+        if w > 0:
+            kept[v] = w
+    if len(kept) > 3:
+        raise VoicesError("a mix is at most three voices")
+    if len(kept) < 2:
+        return {}
+    total = sum(kept.values())
+    out = {v: max(5, round(w * 100 / total)) for v, w in sorted(kept.items(), key=lambda kv: (-kv[1], VOICES.index(kv[0])))}
+    first = next(iter(out))
+    out[first] += 100 - sum(out.values())  # whole percents that add up
+    return out
+
+
 def clean_voice(body: dict) -> dict:
-    voice = str(body.get("voice", ""))
+    mix = clean_mix(body.get("mix"))
+    voice = next(iter(mix)) if mix else str(body.get("voice", ""))  # a mix speaks in its heaviest voice's accent
     if voice not in VOICES:
         raise VoicesError(f"{voice!r} is not one of Kokoro's voices")
     fx = str(body.get("fx", "none"))
@@ -124,7 +201,11 @@ def clean_voice(body: dict) -> dict:
         raise VoicesError("the speed and pitch are numbers") from e
     if not 0.6 <= speed <= 1.6 or not -6.0 <= pitch <= 6.0:
         raise VoicesError("the speed goes from 0.6 to 1.6, the pitch from -6 to +6 semitones")
-    return {"model": "kokoro", "voice": voice, "speed": speed, "pitch": pitch, "fx": fx}
+    out = {"model": "kokoro", "voice": voice}
+    if mix:
+        out["mix"] = mix
+    out.update({"speed": speed, "pitch": pitch, "fx": fx})
+    return out
 
 
 ONES = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen",
@@ -212,7 +293,12 @@ def view() -> dict:
                 facts = json.loads((d / "made.json").read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 continue
-            facts["files"] = [{"voice": v, "file": f"{d.name}/{v}.wav"} for v in facts.get("voices", []) if (d / f"{v}.wav").is_file()]
+            if facts.get("specs"):
+                facts["files"] = [{"voice": k, "file": f"{d.name}/{k}.wav", "spec": v, "label": spec_label(v)}
+                                  for k, v in facts["specs"].items() if (d / f"{k}.wav").is_file()]
+            else:
+                facts["files"] = [{"voice": v, "file": f"{d.name}/{v}.wav", "label": voice_label(v)}
+                                  for v in facts.get("voices", []) if (d / f"{v}.wav").is_file()]
             sets.append(facts)
     return {"packs": packs, "voices": [{"id": v, "label": voice_label(v)} for v in VOICES], "fx": FX, "options": sets,
             "jobs": jobs_view(), "ready": KOKORO.is_file(), "arena_max": arena_max}
@@ -278,8 +364,14 @@ def _start(kind: str, label: str, args: list[str], after=None) -> pcs.Job:
     return job
 
 
+def recorded(p: dict) -> bool:
+    """A pack whose lines are recordings (RE4's Merchant: "model": "files"), not made by Kokoro."""
+    return (p.get("voice") or {}).get("model", "kokoro") != "kokoro"
+
+
 def make_pack(pack: str) -> pcs.Job:
-    find_pack(read_config(), pack)
+    if recorded(find_pack(read_config(), pack)):
+        raise VoicesError(f"{pack}'s lines are recordings (scripts/voices/{pack}.py makes them from the game's files), not made here")
     return _start("pack", f"making {pack}'s lines", ["--pack", pack, "--out", str(SOUNDS), "--config", str(CONFIG)])
 
 
@@ -293,13 +385,7 @@ def make_options(body: dict) -> pcs.Job:
         raise VoicesError("pick a voice or more")
     recipe = clean_voice({**body, "voice": voices[0]})
     _idle()
-    OPTIONS.mkdir(parents=True, exist_ok=True)
-    for old in sorted((d for d in OPTIONS.iterdir() if d.is_dir()), key=lambda d: d.stat().st_mtime, reverse=True)[12:]:
-        shutil.rmtree(old, ignore_errors=True)  # the last dozen sets stay
-    import uuid
-    name = uuid.uuid4().hex[:12]
-    to = OPTIONS / name
-    to.mkdir()
+    name, to = _new_set()
     (to / "made.json").write_text(json.dumps({"set": name, "text": text, "voices": voices, "speed": recipe["speed"], "pitch": recipe["pitch"],
                                               "fx": recipe["fx"], "at": time.time()}, ensure_ascii=False), encoding="utf-8")
     try:
@@ -308,6 +394,121 @@ def make_options(body: dict) -> pcs.Job:
                        "--fx", recipe["fx"], "--to", str(to)], after=lambda: {"set": name})
     except VoicesError:
         shutil.rmtree(to, ignore_errors=True)  # no job: no empty set left on the page
+        raise
+
+
+# ------------------------------------------------------------------------------------------------------------ the voice maker
+
+def describe(words: str) -> tuple[dict, list[str]]:
+    """A voice from a few words ("a deep, cold British man over a facility PA"): the three of Kokoro's voices that match
+    them best, mixed 55/30/15, with the pitch, speed and sound the words ask for. Returns the voice and what was read."""
+    text = words.lower()
+    want: dict = {"traits": []}
+    read: list[str] = []
+    pitch, speed, fx = 0.0, 1.0, "none"
+    for pattern, does, note in WORDS:
+        if not re.search(rf"\b(?:{pattern})\b", text):
+            continue
+        if "gender" in does and "gender" in want:
+            continue  # the first one named
+        if "accent" in does and "accent" in want:
+            continue
+        for k, v in does.items():
+            if k == "trait":
+                want["traits"].append(v)
+            elif k == "pitch":
+                pitch += v
+            elif k == "speed":
+                speed += v
+            elif k == "fx":
+                fx = v if fx == "none" else fx  # the first place named
+            else:
+                want[k] = v
+        read.append(note)
+    if not read:
+        raise VoicesError("no words the voice maker knows: try deep, cold, calm, warm, rough, old, young, bright, excited, "
+                          "British, American, a man or a woman, slow or fast, a hall, a PA, a radio, a machine")
+
+    def score(v: str) -> tuple:
+        gender_ok = "gender" not in want or v[1] == want["gender"]
+        s = (3 if want.get("accent") == v[0] else 0) + sum(TRAITS.get(v, {}).get(t, 0) for t in want["traits"])
+        return (gender_ok, s, -QUALITY.index(v))
+    ranked = sorted(VOICES, key=score, reverse=True)
+    if "gender" not in want:
+        ranked = [v for v in ranked if v[1] == ranked[0][1]]  # one gender in a mix
+    top = ranked[:3]
+    voice = clean_voice({"mix": dict(zip(top, (55, 30, 15))), "speed": max(0.6, min(1.6, round(speed / 0.02) * 0.02)),
+                         "pitch": max(-6.0, min(6.0, round(pitch * 2) / 2)), "fx": fx})
+    return voice, read
+
+
+def variations(base: dict, count: int, seed: int) -> list[dict]:
+    """The base and count-1 voices near it: the mix's weights moved, sometimes its lightest voice swapped (or a third
+    added) for another of the same gender, the pitch within a semitone, the speed within 0.04. The sound stays."""
+    import random
+    rng = random.Random(seed)
+    out = [base]
+    mix0 = base.get("mix") or {base["voice"]: 100}
+    gender = base["voice"][1]
+    tries = 0
+    while len(out) < count and tries < 200:
+        tries += 1
+        mix = {v: w * rng.uniform(0.6, 1.5) for v, w in mix0.items()}
+        others = [v for v in VOICES if v[1] == gender and v not in mix]
+        if others and (len(mix) < 2 or rng.random() < 0.5):
+            if len(mix) >= 3:
+                del mix[min(mix, key=mix.get)]
+            mix[rng.choice(others)] = rng.uniform(15, 35)
+        v = clean_voice({"mix": mix, "voice": base["voice"], "fx": base["fx"],
+                         "speed": max(0.6, min(1.6, round((base["speed"] + rng.choice([-0.04, -0.02, 0.0, 0.02, 0.04])) / 0.02) * 0.02)),
+                         "pitch": max(-6.0, min(6.0, base["pitch"] + rng.choice([-1.0, -0.5, 0.0, 0.5, 1.0])))})
+        if v not in out:
+            out.append(v)
+    return out
+
+
+def _new_set() -> tuple[str, Path]:
+    """A new options folder (build/voices-options/<12 hex>); the last dozen kept."""
+    import uuid
+    OPTIONS.mkdir(parents=True, exist_ok=True)
+    for old in sorted((d for d in OPTIONS.iterdir() if d.is_dir()), key=lambda d: d.stat().st_mtime, reverse=True)[12:]:
+        shutil.rmtree(old, ignore_errors=True)
+    name = uuid.uuid4().hex[:12]
+    to = OPTIONS / name
+    to.mkdir()
+    return name, to
+
+
+def make_designs(body: dict) -> pcs.Job:
+    """The voice maker: one line in up to 8 made voices, from a description ("describe") or around a voice ("base", a
+    mix or one of Kokoro's), each a file to hear and keep: build/voices-options/<set>/v1..v8.wav."""
+    text = clean_text(body.get("text", ""))
+    if not text:
+        raise VoicesError("write the line they should say first")
+    try:
+        count = max(1, min(8, int(body.get("count", 6))))
+    except (TypeError, ValueError) as e:
+        raise VoicesError("how many voices is a number (1 to 8)") from e
+    words = " ".join(str(body.get("describe", "")).split())[:200]
+    read: list[str] = []
+    if body.get("base"):
+        base = clean_voice(body["base"])
+    elif words:
+        base, read = describe(words)
+    else:
+        raise VoicesError("describe the voice, or set a mix, first")
+    specs = {f"v{i + 1}": v for i, v in enumerate(variations(base, count, int(time.time() * 1000) & 0x7FFFFFFF))}
+    _idle()
+    name, to = _new_set()
+    (to / "specs.json").write_text(json.dumps(specs), encoding="utf-8")
+    (to / "made.json").write_text(json.dumps({"set": name, "kind": "designs", "text": text, "describe": words, "read": read,
+                                              "specs": specs, "at": time.time()}, ensure_ascii=False), encoding="utf-8")
+    label = f"{len(specs)} voice{'s' if len(specs) > 1 else ''} for \"{text[:40]}\""
+    try:
+        return _start("designs", label, ["--options", text, "--specs", str(to / "specs.json"), "--to", str(to)],
+                      after=lambda: {"set": name})
+    except VoicesError:
+        shutil.rmtree(to, ignore_errors=True)
         raise
 
 
@@ -320,8 +521,8 @@ def set_voice(body: dict) -> pcs.Job:
     with CONFIG_LOCK:
         cfg = read_config()
         p = find_pack(cfg, pack)
-        if (p.get("voice") or {}).get("model", "kokoro") != "kokoro":
-            raise VoicesError(f"{pack}'s lines are files of its own, not made here")
+        if recorded(p):
+            raise VoicesError(f"{pack}'s lines are recordings, not made here: its voice can't change")
         p["voice"] = clean_voice(body)
         write_config(cfg)
     return make_pack(pack)
@@ -337,6 +538,8 @@ def set_line(body: dict) -> pcs.Job | None:
     with CONFIG_LOCK:
         cfg = read_config()
         p = find_pack(cfg, pack)
+        if recorded(p):
+            raise VoicesError(f"{pack}'s lines are recordings: their words can't be changed")
         moments = MERCHANT_MOMENTS if p.get("kind") == "merchant" else ANNOUNCER_MOMENTS
         if moment not in moments:
             raise VoicesError(f"{moment!r} is not one of a {p.get('kind')}'s moments")
@@ -421,6 +624,12 @@ def keep_option(body: dict) -> pcs.Job:
     except (OSError, ValueError) as e:
         raise VoicesError("those options are gone") from e
     voice = str(body.get("voice", ""))
+    if facts.get("specs"):  # the voice maker's: each its own mix, pitch, speed and sound
+        if voice not in facts["specs"]:
+            raise VoicesError(f"{voice} is not among those options")
+        if body.get("as") == "voice":
+            return set_voice({"pack": body.get("pack"), **facts["specs"][voice]})
+        return set_line({"pack": body.get("pack"), "moment": body.get("moment"), "key": "new", "text": facts["text"]})
     if voice not in facts.get("voices", []):
         raise VoicesError(f"{voice} is not among those options")
     if body.get("as") == "voice":

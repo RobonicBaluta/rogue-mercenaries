@@ -5528,7 +5528,7 @@ def serve(desk: Desk, port: int, open_browser: bool) -> None:
                 return self.run(lambda: remove_move(self.body()))
             voices_actions = {"/api/voices/options": voices_desk.make_options, "/api/voices/voice": voices_desk.set_voice,
                               "/api/voices/line": voices_desk.set_line, "/api/voices/new": voices_desk.new_pack,
-                              "/api/voices/keep": voices_desk.keep_option,
+                              "/api/voices/keep": voices_desk.keep_option, "/api/voices/design": voices_desk.make_designs,
                               "/api/voices/make": lambda b: voices_desk.make_pack(str(b.get("pack", "")))}
             if path in voices_actions:  # a job (or none): the page follows it on /api/voices/jobs
                 return self.run(lambda: (lambda job: {"job": job.public() if job else None})(voices_actions[path](self.body())))

@@ -43,6 +43,19 @@
       }
     },
     {
+      "id": "re4_merchant", "kind": "merchant", "name": "The Merchant (RE4)", "price": 250, "color": "#5B3F8C",
+      "who": "The hooded trader from Resident Evil 4, in his own voice: \"What're ya buyin'?\"",
+      "voice": {"model": "files", "from": "Resident Evil 4 (2005): BIO4\\snd\\bio4evt.xwb, by scripts/voices/re4_merchant.py"},
+      "lines": {
+        "greet": ["Welcome!", "What're ya buyin'?", "Got some rare things on sale, stranger!", "Got a selection of good things on sale, stranger."],
+        "buy": ["Thank you!"],
+        "sell": ["Ahhh, I'll buy it at a high price.", "What're ya sellin'?"],
+        "refine": ["Stranger, stranger, now that's a weapon!"],
+        "broke": ["Not enough cash, stranger."],
+        "leave": ["Is that all, stranger?"]
+      }
+    },
+    {
       "id": "tricell_pa", "kind": "announcer", "name": "Tricell's PA", "starter": true, "price": 0, "color": "#B22222",
       "who": "The cold voice of a Tricell test site: you are the subject in its arena.",
       "voice": {"model": "kokoro", "voice": "bf_isabella", "speed": 0.9, "pitch": -1.0, "fx": "pa"},

@@ -151,14 +151,20 @@ TEST_CASE("a moment never says the same take twice running when it has two or mo
     CHECK(seen.size() == 3);
 }
 
-TEST_CASE("the shipped configs/voices.json: three Merchants and three announcers, a free starter each, lines for every moment", "[voices]") {
+TEST_CASE("the shipped configs/voices.json: four Merchants (RE4's among them) and three announcers, a free starter each, lines for every moment", "[voices]") {
     std::ifstream in(RM_SOURCE_DIR "/configs/voices.json");
     REQUIRE(in);
     const nlohmann::json j = nlohmann::json::parse(in);
     std::string error;
     const Catalog c = ParseCatalog(j, &error);
     CHECK(error.empty());
-    CHECK(c.packs.size() == 6);
+    CHECK(c.packs.size() == 7);
+    // RE4's Merchant in his own voice (scripts/voices/re4_merchant.py makes his files from the player's RE4): sold, not given.
+    const Pack* re4 = c.Find("re4_merchant");
+    REQUIRE(re4 != nullptr);
+    CHECK(re4->kind == Kind::Merchant);
+    CHECK_FALSE(re4->starter);
+    CHECK(re4->price > 0);
     REQUIRE(c.Starter(Kind::Merchant) != nullptr);
     REQUIRE(c.Starter(Kind::Announcer) != nullptr);
     CHECK(c.Starter(Kind::Merchant)->id == "courier");

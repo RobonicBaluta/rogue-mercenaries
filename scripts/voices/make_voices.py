@@ -14,8 +14,11 @@ Runs with the Kokoro environment (E:\\Tools\\kokoro-venv: torch 2.6 CPU, kokoro 
     E:\\Tools\\kokoro-venv\\Scripts\\python scripts\\voices\\make_voices.py [--out build\\voices] [--pack ID ...] [--force]
     ... make_voices.py --say "Arena five." --voice am_onyx [--speed 1 --pitch 0 --fx pa] --to file.wav   one line
     ... make_voices.py --options "Arena five." --voices am_onyx,bm_george --to dir                         one line, each voice
+    ... make_voices.py --options "Arena five." --specs specs.json --to dir    one line, each made voice ({name: voice})
 
-Rogue Desk's Voices view runs the last two to make a line's options and keeps the one picked.
+A voice may be a mix of Kokoro's voices ("mix": {"bm_george": 60, "am_onyx": 40}: their style vectors weighted, a voice
+that is none of them and nobody's; "voice" is the heaviest, whose accent the words are read in). Rogue Desk's Voices view
+runs the last three to make a line's options and the voice maker's variations, and keeps the one picked.
 """
 from __future__ import annotations
 
@@ -36,7 +39,7 @@ PEAK = 0.89  # -1 dBFS
 VOICES = ["af_heart", "af_bella", "af_nicole", "af_sarah", "af_sky", "am_adam", "am_echo", "am_eric", "am_fenrir", "am_liam",
           "am_michael", "am_onyx", "am_puck", "bf_alice", "bf_emma", "bf_isabella", "bf_lily", "bm_daniel", "bm_fable",
           "bm_george", "bm_lewis"]
-FX = ["none", "room", "pa", "radio", "arena"]
+FX = ["none", "room", "pa", "radio", "arena", "machine"]
 ONES = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen",
         "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"]
 TENS = ["", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"]
@@ -109,12 +112,28 @@ def resample(x: np.ndarray, src: int, dst: int) -> np.ndarray:
     return resample_poly(x, dst // g, src // g).astype(np.float32)
 
 
-def speak(text: str, voice: str, speed: float, pitch: float) -> np.ndarray:
+def clean_mix(mix) -> dict[str, float]:
+    """A voice's mix as {Kokoro voice: weight}, known voices only, at most 3, positive weights; {} for none."""
+    if not isinstance(mix, dict):
+        return {}
+    out = {v: float(w) for v, w in mix.items() if v in VOICES and isinstance(w, (int, float)) and w > 0}
+    return dict(sorted(out.items(), key=lambda kv: -kv[1])[:3])
+
+
+def style(p, voice: str, mix: dict[str, float]):
+    """The voice Kokoro speaks in: its name, or the mix's style vectors weighted into one (a torch tensor)."""
+    if len(mix) < 2:
+        return voice
+    total = sum(mix.values())
+    return sum(p.load_single_voice(v) * (w / total) for v, w in mix.items())
+
+
+def speak(text: str, voice: str, speed: float, pitch: float, mix: dict[str, float] | None = None) -> np.ndarray:
     """The line at RATE_TTS. A pitch in semitones shifts by resampling: the model speaks faster (or slower) by the same
     factor first, so the line keeps its speed."""
     f = 2.0 ** (pitch / 12.0)
     p = pipeline("b" if voice.startswith("b") else "a")
-    parts = [r.audio.numpy() for r in p(say_numbers(text), voice=voice, speed=max(0.5, min(2.0, speed / f)))]
+    parts = [r.audio.numpy() for r in p(say_numbers(text), voice=style(p, voice, clean_mix(mix)), speed=max(0.5, min(2.0, speed / f)))]
     x = np.concatenate(parts).astype(np.float32) if parts else np.zeros(RATE_TTS // 4, np.float32)
     if abs(pitch) > 0.01:
         # Played f times faster: the pitch up f, the length 1/f (an FFT resample: any ratio, no long filter).
@@ -189,6 +208,17 @@ def apply_fx(x: np.ndarray, fx: str, rate: int) -> np.ndarray:
         x = biquad(x, "hp", 80, rate)
         x = compress(x, 2.5)
         return reverb(x, rate, 1.8, 0.26)
+    if fx == "machine":
+        # A facility's synthetic voice: a faint ring (the voice times a 60 Hz tone, a third of it), a narrower band, a
+        # second copy 9 ms behind (a metallic edge) and a short bright room.
+        t = np.arange(len(x), dtype=np.float32) / rate
+        x = x * 0.7 + x * np.sin(2 * np.pi * 60.0 * t).astype(np.float32) * 0.3
+        x = biquad(biquad(x, "hp", 160, rate), "lp", 6500, rate)
+        d = int(rate * 0.009)
+        y = np.concatenate([x, np.zeros(d, np.float32)])
+        y[d:] += x * 0.35
+        y = compress(y, 2.0)
+        return reverb(y, rate, 0.5, 0.12)
     return x
 
 
@@ -214,7 +244,7 @@ def render(text: str, voice: dict) -> np.ndarray:
     v = voice.get("voice", "am_onyx")
     if v not in VOICES:
         raise SystemExit(f"unknown voice {v!r} (one of {', '.join(VOICES)})")
-    x = speak(text, v, float(voice.get("speed", 1.0)), float(voice.get("pitch", 0.0)))
+    x = speak(text, v, float(voice.get("speed", 1.0)), float(voice.get("pitch", 0.0)), voice.get("mix"))
     x = apply_fx(x, voice.get("fx", "none"), RATE_TTS)
     return finish(x, RATE_TTS)
 
@@ -241,6 +271,8 @@ def write_ogg(wav: Path, x: np.ndarray | None = None) -> None:
 
 def recipe(text: str, voice: dict) -> str:
     keep = {k: voice.get(k) for k in ("model", "voice", "speed", "pitch", "fx")}
+    if clean_mix(voice.get("mix")):
+        keep["mix"] = clean_mix(voice.get("mix"))  # a voice without one keeps its old recipe (its files are kept)
     return hashlib.sha1(json.dumps([text, keep, RATE_OUT, 2], sort_keys=True).encode()).hexdigest()[:16]
 
 
@@ -310,11 +342,18 @@ def main() -> int:
     ap.add_argument("--speed", type=float, default=1.0)
     ap.add_argument("--pitch", type=float, default=0.0)
     ap.add_argument("--fx", default="none", choices=FX)
+    ap.add_argument("--specs", help="with --options: a JSON file {name: voice}, each made as <to>/<name>.wav")
     ap.add_argument("--to")
     a = ap.parse_args()
     if a.say is not None:
         write(Path(a.to), render(a.say, {"voice": a.voice, "speed": a.speed, "pitch": a.pitch, "fx": a.fx}))
         print(f"made {a.to}", flush=True)
+        return 0
+    if a.options is not None and a.specs:
+        to = Path(a.to)
+        for name, spec in json.loads(Path(a.specs).read_text(encoding="utf-8")).items():
+            write(to / f"{name}.wav", render(a.options, spec))
+            print(f"made {name}", flush=True)
         return 0
     if a.options is not None:
         to = Path(a.to)

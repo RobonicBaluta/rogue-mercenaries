@@ -351,6 +351,9 @@ TEST_CASE("The shipped credits.json reads: its maker, who gave permission, the l
     CHECK(what.count("Dear ImGui") == 1);
     CHECK(what.count("Resident Evil 5") == 1);
     CHECK(what.count("Anton") == 1);
+    // RE4's Merchant in the SHOP's VOICES (desk merchant-x-announcer-voice, 2026-12-20): his voice is Capcom's; Kokoro makes the rest.
+    CHECK(std::any_of(file.thanks.begin(), file.thanks.end(), [](const auto& l) { return l.name == "Capcom" && l.what.rfind("Resident Evil 4", 0) == 0; }));
+    CHECK(std::any_of(file.thanks.begin(), file.thanks.end(), [](const auto& l) { return l.what.rfind("Kokoro", 0) == 0; }));
     for (const auto& l : file.thanks) {
         if (!l.url.empty()) CHECK(metamenus::AllowedCreditsPage(l.url));
     }

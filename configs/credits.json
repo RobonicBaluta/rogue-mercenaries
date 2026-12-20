@@ -19,6 +19,8 @@
   ],
   "thanks": [
     {"name": "Capcom", "what": "Resident Evil 5", "kind": "game"},
+    {"name": "Capcom", "what": "Resident Evil 4: the Merchant's own voice (The Merchant (RE4) in the SHOP's VOICES)", "kind": "game"},
+    {"name": "hexgrad", "what": "Kokoro: the voice model the Merchants and announcers are made with", "kind": "library", "url": "https://github.com/hexgrad/kokoro"},
     {"name": "Tsuda Kageyu", "what": "MinHook", "kind": "library", "url": "https://github.com/TsudaKageyu/minhook"},
     {"name": "Omar Cornut", "what": "Dear ImGui", "kind": "library", "url": "https://github.com/ocornut/imgui"},
     {"name": "Niels Lohmann", "what": "JSON for Modern C++", "kind": "library", "url": "https://github.com/nlohmann/json"},
