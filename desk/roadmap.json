@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-20T14:08:10+01:00",
+ "updated": "2026-12-20T15:27:24+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -10499,9 +10499,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 46,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-10T23:39:22+01:00",
-   "updated": "2026-12-20T13:54:56+01:00",
+   "updated": "2026-12-20T15:01:14+01:00",
    "history": [
     {
      "at": "2026-12-10T23:39:22+01:00",
@@ -10746,9 +10746,16 @@
      "by": "claude",
      "stage": "building",
      "text": "DAILY FOR TWO (the LATER list's first): built and tested offline - ONLINE CO-OP's DAILY FOR TWO row hosts today's co-op daily (the day picks both characters, outfits, perks, first map and length; each PC its own try, its own record on the DAILY screen). Second read and the landing next; the co-op board itself needs a server change after."
+    },
+    {
+     "at": "2026-12-20T15:01:14+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "DAILY FOR TWO (the LATER list's first): ONLINE CO-OP's new DAILY FOR TWO row hosts today's co-op daily. The day picks both seats (the host plays the day's own character, the guest a second one, never the same), each seat's perks, the first map and the length, at no Ascension. Each PC gets one try a day apart from its solo daily, and keeps its own record (DAILY RUN: FOR TWO TODAY, BEST FOR TWO). A saved co-op daily goes on under its day. No co-op leaderboard yet: online runs post no scores today, it needs a server change. Test DLL D2E97FE6 on both PCs.",
+     "commit": "e5ac2bd1"
     }
    ],
-   "progress": "DAILY FOR TWO (the LATER list's first): built and tested offline - ONLINE CO-OP's DAILY FOR TWO row hosts today's co-op daily (the day picks both characters, outfits, perks, first map and length; each PC its own try, its own record on the DAILY screen). Second read and the landing next; the co-op board itself needs a server change after.",
+   "progress": "DAILY FOR TWO (the LATER list's first): ONLINE CO-OP's new DAILY FOR TWO row hosts today's co-op daily. The day picks both seats (the host plays the day's own character, the guest a second one, never the same), each seat's perks, the first map and the length, at no Ascension. Each PC gets one try a day apart from its solo daily, and keeps its own record (DAILY RUN: FOR TWO TODAY, BEST FOR TWO). A saved co-op daily goes on under its day. No co-op leaderboard yet: online runs post no scores today, it needs a server change. Test DLL D2E97FE6 on both PCs.",
    "workshop": {
     "url": "https://claude.ai/artifact/Mtt1fAAf4hLrjkNE7m4QKm",
     "title": "Online: The Next Things"
@@ -10766,22 +10773,22 @@
    ],
    "checks": [
     {
-     "text": "Online, carry guns your costume doesn't start with: a few seconds into an arena, the gun in your partner's hands on your screen is the one their screen shows, and each switch shows their real gun",
+     "text": "Host: ONLINE CO-OP > DAILY FOR TWO to ON. Its help names today's two; HOST ARENA and RUN LENGTH show the day's and are locked. Then HOST PUBLIC with the other PC joining",
      "result": "",
      "note": ""
     },
     {
-     "text": "Buy or pick up a gun mid-arena and switch to it: your partner sees it in your hands within a second or so",
+     "text": "Lobby on both PCs: a DAILY FOR TWO chip; your card is your seat of the day (host the day's character, guest the partner's) with the day's perks; CHARACTER and PERKS locked; after READY each wears it",
      "result": "",
      "note": ""
     },
     {
-     "text": "With a named gun's weapon pack on both PCs, take that named gun: it wears the pack's model on both screens (yours and your copy on the partner's)",
+     "text": "Play past the first arena: both characters right on both screens. Afterwards on each PC DAILY RUN shows FOR TWO TODAY: PLAYED (or the score once the run is banked), ONLINE CO-OP's row says PLAYED TODAY, and the solo daily is still open",
      "result": "",
      "note": ""
     },
     {
-     "text": "adapter.log: 'online looks: your grid to the partner's copy of you (pass 1)' and 'the partner's copy's hands take the new ... done'; never 'could not be sent', 'NOT done' or 'could not be put on'",
+     "text": "Same day, the other PC hosts a daily for this one: here READY does nothing and the note says You played today's co-op daily: LEAVE",
      "result": "",
      "note": ""
     }
@@ -10795,7 +10802,8 @@
     "a0c7a28e",
     "a66c245f",
     "90a0fdd1",
-    "ede0b1c6"
+    "ede0b1c6",
+    "e5ac2bd1"
    ],
    "version": "0.3.9h"
   },
@@ -18048,9 +18056,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 95,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-20T12:40:55+01:00",
-   "updated": "2026-12-20T13:49:22+01:00",
+   "updated": "2026-12-20T15:27:24+01:00",
    "history": [
     {
      "at": "2026-12-20T12:40:55+01:00",
@@ -18087,9 +18095,28 @@
      "by": "claude",
      "stage": "building",
      "text": "The HUD, the menus' health and the RUN card are written; first build and its tests"
+    },
+    {
+     "at": "2026-12-20T14:21:46+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "The HUD is built and tested; the second read's findings and your new ask (MOD SETTINGS in tabs, HUD = ours or the game's there) going in"
+    },
+    {
+     "at": "2026-12-20T14:59:20+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Built and tested: landing on main, then installing on both PCs"
+    },
+    {
+     "at": "2026-12-20T15:27:24+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "The mod's own fight HUD (your health as a number and a ring, your partner's, the ammo, the enemies left, your perks at work) and MOD SETTINGS in six tabs, with HUD = ROGUE or RE5. Test DLL DC6868B9 on both PCs. Nobody has seen it in the game yet: only offline pictures",
+     "commit": "e1d584da"
     }
    ],
-   "progress": "The HUD, the menus' health and the RUN card are written; first build and its tests",
+   "progress": "The mod's own fight HUD (your health as a number and a ring, your partner's, the ammo, the enemies left, your perks at work) and MOD SETTINGS in six tabs, with HUD = ROGUE or RE5. Test DLL DC6868B9 on both PCs. Nobody has seen it in the game yet: only offline pictures",
    "workshop": {
     "url": "https://claude.ai/artifact/2J4DeWw6kPhs3RLnXXD1K6",
     "title": "Custom UI"
@@ -18105,6 +18132,71 @@
     "Confusing: the health ring, and your perks and health gains (a perk's icon beside your health while it is doing something). Fine as they are: ammo, enemies left, the clock and its line, the score, kills/damage/taken, the skill ring, split screen's look",
     "Quick picks, Do it: the number beside it, show it when max health changes, what a hit took stays red for a moment, a way back to the game's ring (MOD SETTINGS' HUD row: ROGUE or RE5), its own size setting (HUD SIZE)",
     "Quick picks, Leave it: bosses in blocks, the orange digits on the counter"
+   ],
+   "checks": [
+    {
+     "text": "Solo, any arena: the game's health ring is gone and ours stands in its place, with your gun, its rounds, your name and your health as a number. The grid, pickups, aiming and button prompts still look like the game's",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Wear a skin or perk that changes your health (Midnight, Predator): the number says it (700 / 700) with a small x0.7 beside it, and the ring is as long as ever. Buy or lose max health in a run: +N MAX shows for 3 seconds",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Get hit: what the hit took stays red for a moment, then drains. Under a quarter the whole ring is red; down, the seconds count in it",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "A perk doing something (Last Stand under 30 percent health, a kill streak): its icon comes up to the right of the ring and goes when it stops",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Top of the screen: the enemies left in the mod's letters, a boss's percent and name, or a timed fight's seconds",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Quiet: only the arena, Naira and keys stay in the line. The clock shows near the par, the score when you rank up, a skill's name when it is ready. Pause, RUN, THIS ARENA has the rest",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "It hides with the game's HUD: a cutscene, the pause menu, the results, Photo Mode",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "MOD SETTINGS: LB and RB (Q and E, or a click on a name) go round HUD, GAME, SOUND, ONLINE and HELP (MODS too with another mod there). Every setting you know is in one of them; B goes back",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "MOD SETTINGS, HUD: RE5 brings the game's own ring and orange digits back at once, ROGUE ours; HUD SIZE grows only the fight's parts",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "SKINS, PERKS, the SHOP, the run's shop and a ? stop that heals or hurts all say health in points with the small tag, no percents",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Split screen: each half has its own ring with the partner's small panel above it, and nothing covers anything. Tell me if it is too small",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Online (both PCs on this build), one of you wearing a perk that raises max health: each PC shows the other's real number and maximum above your ring, and the guest sees their own perks' icons",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "e1d584da"
    ]
   }
  ],
