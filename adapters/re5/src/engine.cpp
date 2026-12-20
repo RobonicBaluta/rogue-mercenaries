@@ -285,6 +285,7 @@ bool VerifySignatures(unsigned timeoutMs) {
     g_caps.partnerCamera = g_caps.partnerDeath && SignatureOk("viewports_camera") && SignatureOk("death_camera_reset");
     g_caps.dyingView = g_caps.players && SignatureOk("dying_view_restore");
     g_caps.equipCell = g_caps.inventory && SignatureOk("player_equip_cell");
+    g_caps.coopSendRecord = g_caps.inventory && SignatureOk("coop_send_record");
     g_caps.physicsShots = SignatureOk("physics_shot_pass") && SignatureOk("physics_shots_clear");
     g_caps.weaponLevels = g_caps.inventory && SignatureOk("weapon_reload_levels") && SignatureOk("weapon_capacity_levels");
     g_caps.infiniteAmmo = g_caps.inventory && SignatureOk("weapon_infinite_check") && SignatureOk("shot_infinite_check");

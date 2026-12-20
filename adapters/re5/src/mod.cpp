@@ -140,6 +140,8 @@
 #include "online_inventory_native.h"
 #include "online_intermission_run.h"
 #include "online_shop_heals.h"
+#include "online_grid_mirror.h"
+#include "online_gun_looks.h"
 #include "online_stage_combat_tracker.h"
 #include "online_stage_results_runtime.h"
 #include "online_stage_reward_inventory.h"
@@ -1942,6 +1944,15 @@ void BingoArenaBegan();
 // The uniques held beside their base guns whose own archive is built and redirected (UpdateModRedirects): named id -> the
 // path their model loads at (besidepack::ModelPath).
 std::map<std::string, std::string> g_besideModels;
+// Online (o-looks, 2026-12-20): each seat's named guns as the host's heartbeat has said this online run (a mask over
+// weapons.json's "named" list, online_gun_looks.h): UpdateModRedirects builds their own archives beside their base guns',
+// DriveNamedLooks (online_gun_looks.inc) dresses both players' records.
+std::array<std::uint32_t, 2> g_onlineNamedSeen{};
+// The host's heartbeat's masks (online_stage_engine_combat.inc Publish): each seat's from its run, the last one kept for a tick
+// the seat's run cannot be read.
+std::array<std::uint32_t, 2> g_hostNamedMasks{};
+// An online run's loads (UpdatePreloads' onlineLoads): the ONLINE CO-OP screens and their arenas.
+bool OnlineLooksRun() { return g->onlineMenuMode >= 1 && g->onlineMenuMode <= 6; }
 // The season's gun finishes (the Season Shop Rework, desk card seasonal-shop, 2026-12-11): one worn by this player or the
 // online partner (season_drive.inc SeasonFinishesWorn), and by finish id (rm::gunfinish::FinishId) the path its painted model
 // loads at once its archive is built and redirected (UpdateModRedirects; loaded with the stage's loads, put on the gun by
@@ -3949,6 +3960,28 @@ std::vector<std::filesystem::path> ShownArchives(const std::vector<std::string>&
 // The redirects of the skins chosen or played now (each tick; only a change touches them). Two
 // players wear two skins; a later player in the costume slot of an earlier one in another skin wears its own look beside
 // it (rm/costume_looks.h): never that slot's redirect.
+// A unique's own archive beside its base gun's (research/beside.md; besidepack: its model and textures under paths of their
+// own), built from its weapon mod's copy of the base gun's archive (uWpNN.arc) and redirected under its own name for the loads
+// from now on, its model's path in `models`. False until it is built (the base gun's look until then).
+bool BesideArchiveFor(const std::string& namedId, const rm::WeaponBaseDef& base, const std::vector<fileredirect::Redirect>& modFiles,
+                      std::vector<fileredirect::Redirect>& redirects, std::map<std::string, std::string>& models) {
+    const std::string archiveName = GunArchiveName(base);
+    const std::string baseModel = rm::gunmodel::BaseModelPath(archiveName);
+    const std::wstring wantTail = fileredirect::NormaliseTail(std::wstring(archiveName.begin(), archiveName.end()));
+    std::filesystem::path source;
+    for (const fileredirect::Redirect& r : modFiles) {
+        const std::wstring tail = fileredirect::NormaliseTail(r.tail);
+        if (tail.size() >= wantTail.size() && tail.compare(tail.size() - wantTail.size(), wantTail.size(), wantTail) == 0) source = r.target;
+    }
+    besidepack::Request(g->paths, namedId, source, baseModel);
+    const std::filesystem::path built = besidepack::Ready(namedId);
+    if (built.empty()) return false;
+    const std::string tail = "Image\\Archive\\" + rm::gunmodel::BesideArchiveName(namedId) + ".arc";
+    redirects.push_back({fileredirect::NormaliseTail(std::wstring(tail.begin(), tail.end())), built.wstring()});
+    models[namedId] = besidepack::ModelPath(namedId);
+    return true;
+}
+
 void UpdateModRedirects() {
     if (g_devRedirects) return;
     const std::filesystem::path effects = effectspack::Ready(rm::fx::kEffectsArchive);  // the mod's own effects (effects_pack.h)
@@ -3985,21 +4018,21 @@ void UpdateModRedirects() {
                     continue;
                 }
                 beside.push_back(w.named_id);
-                // Its mod's copy of the base gun's archive (uWpNN.arc), the one its model is built from.
-                const std::string archiveName = GunArchiveName(*base);
-                const std::string baseModel = rm::gunmodel::BaseModelPath(archiveName);
-                const std::wstring wantTail = fileredirect::NormaliseTail(std::wstring(archiveName.begin(), archiveName.end()));
-                std::filesystem::path source;
-                for (const fileredirect::Redirect& r : it->second) {
-                    const std::wstring tail = fileredirect::NormaliseTail(r.tail);
-                    if (tail.size() >= wantTail.size() && tail.compare(tail.size() - wantTail.size(), wantTail.size(), wantTail) == 0) source = r.target;
-                }
-                besidepack::Request(g->paths, w.named_id, source, baseModel);
-                const std::filesystem::path built = besidepack::Ready(w.named_id);
-                if (built.empty()) continue;  // the base gun's look until it is built (from the loads after that)
-                const std::string tail = "Image\\Archive\\" + rm::gunmodel::BesideArchiveName(w.named_id) + ".arc";
-                redirects.push_back({fileredirect::NormaliseTail(std::wstring(tail.begin(), tail.end())), built.wstring()});
-                besideModels[w.named_id] = besidepack::ModelPath(w.named_id);
+                (void)BesideArchiveFor(w.named_id, *base, it->second, redirects, besideModels);  // the base gun's look until built
+            }
+        }
+    } else if (OnlineLooksRun()) {
+        // Online (o-looks, 2026-12-20): each player's named guns as the host's heartbeat has said this run, each in its own
+        // archive beside its base gun's (the other player's plain gun of that base keeps the game's look); none whose mod is
+        // not in this mods folder (its base gun's look; DriveNamedLooks says so).
+        for (std::size_t seat = 0; seat < g_onlineNamedSeen.size(); ++seat) {
+            for (const online_gun_looks::Held& h : online_gun_looks::HeldOf(*g->content, g_onlineNamedSeen[seat])) {
+                const std::string& id = h.named->id;
+                const auto it = g_modWeaponFiles.find(id);
+                const rm::WeaponBaseDef* base = g->content->FindWeapon(h.named->base);
+                if (it == g_modWeaponFiles.end() || base == nullptr || std::find(beside.begin(), beside.end(), id) != beside.end()) continue;
+                beside.push_back(id);
+                (void)BesideArchiveFor(id, *base, it->second, redirects, besideModels);
             }
         }
     }
@@ -8002,6 +8035,7 @@ bool LoadsGun(const GridCell& from, const GridCell& to);  // rounds on the gun t
 bool IsWeaponItem(std::uint32_t id);
 void DriveBesideModels(double now);  // a unique beside its base gun wears its own model (below)
 void DriveFinishModels(double now);  // the season's gun finishes on the guns (below)
+void DriveOnlineGunLooks(double now);  // o-looks: your grid to the partner's copy, its hands, both players' named guns (below)
 // The uniques beside their base guns whose picture shows in a spare spot of the item picture sheet (UpdateCharms:
 // gun_looks.h kSpareSpotXY): (seat, instance) -> spot. Their item's cut stays their base gun's (UpdateGunLooks).
 std::map<std::pair<int, std::string>, int> g_besideSpots;
@@ -39453,6 +39487,7 @@ private:
         DriveHandsHold(now);
         PublishBesidePictures();
         DriveFinishModels(now);
+        DriveOnlineGunLooks(now);
         { ProfileScope p("tick:DriveScope"); DriveRunScopes(now); }
         if (g->settings.developerMode) ProbeScene();
         PollDevCommand(now);
@@ -40359,6 +40394,8 @@ void DriveFinishModels(double now) {
         }
     }
 }
+
+#include "online_gun_looks.inc"  // o-looks: your grid to the partner's copy, its hands, both players' named guns
 
 // The seats' records with a picture of their own (DriveBesideModels, this tick's turns) to the HUD's hooks; told when they change.
 void PublishBesidePictures() {

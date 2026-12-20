@@ -89,6 +89,7 @@ struct Verified {
     bool playerGameOver = false;  // M10: uPlayer's own game over (a co-op fall does not set it)
     bool wpSlotUiVisible = false;  // M10: the inventory grid's visibility (a co-op fall keeps the other's)
     bool inventory = false;     // uPlayer inventory layout and add helpers
+    bool coopSendRecord = false;  // o-looks: co-op message 0x11 sends a cell of this PC's grid to the partner's copy of it
     bool resultsScreen = false; // Mercenaries results screen move (auto-accept between stages)
     bool gameoverScreen = false; // game-over screen move and decide (a run's death answers "no")
     bool gameoverDraw = false;   // game-over overlay draw (a queued co-op stage hides it)

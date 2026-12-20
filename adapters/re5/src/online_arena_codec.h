@@ -218,6 +218,9 @@ struct ArenaHud {
     std::optional<ArenaSkills> skills;
     // 2026-12-20: the arena's "?" stop fight and contract, and each seat's max health share (ArenaStop).
     std::optional<ArenaStop> stop;
+    // 2026-12-20 (what your partner sees of you, o-looks): each seat's named guns, a mask over weapons.json's "named" list
+    // (online_gun_looks.h), so each PC dresses both players' guns in their mods' models.
+    std::array<std::uint32_t, 2> named{};
     bool operator==(const ArenaHud&) const = default;
 };
 
@@ -291,8 +294,10 @@ constexpr std::size_t kSkillsAt = kElitesAt + kElitesSize;  // 380 until 2026-12
 constexpr std::size_t kSkillsSize = 8;                      // flag, charges, fill, level, long seconds, heal serial, percent, 0
 constexpr std::size_t kStopAt = kSkillsAt + kSkillsSize;    // 388 until 2026-12-20 (448 since sixteen elites); then the stop (ArenaStop):
 constexpr std::size_t kStopSize = 16;  // flag, fight, contract, lost 1 | hunter 2; time limit 2, time left 2, melee kills 2, target 2, max health 2 x 2
-constexpr std::size_t kPacketSize = kStopAt + kStopSize;
-static_assert(kPacketSize == 464, "the arena packet's size (net_probe.cpp checks it)");
+constexpr std::size_t kGunsAt = kStopAt + kStopSize;  // 464 until 2026-12-20 (o-looks); then each seat's named guns:
+constexpr std::size_t kGunsSize = 8;                  // the host's mask 4, the guest's 4 (online_gun_looks.h)
+constexpr std::size_t kPacketSize = kGunsAt + kGunsSize;
+static_assert(kPacketSize == 472, "the arena packet's size (net_probe.cpp checks it)");
 static_assert(36 + ArenaIncoming::kLowHp * 4 + 12 == kIncomingSize, "the incoming block's last field ends it");
 constexpr std::uint32_t kMaxEnemies = 1000;
 using Packet = std::array<std::uint8_t, kPacketSize>;
@@ -556,6 +561,8 @@ inline bool Encode(const Message& m, Packet& out) {
             Write16(p + 12, st.maxHealth[0]);
             Write16(p + 14, st.maxHealth[1]);
         }
+        Write32(out.data() + kGunsAt, h.named[0]);
+        Write32(out.data() + kGunsAt + 4, h.named[1]);
         if (h.look) {
             auto* p = out.data() + kLookAt;
             p[0] = 1;
@@ -744,6 +751,7 @@ inline bool Decode(const std::uint8_t* bytes, std::size_t size, Message& out) {
         } else if (std::any_of(tp, tp + kStopSize, [](std::uint8_t b) { return b != 0; })) {
             return false;
         }
+        h.named = {Read32(bytes + kGunsAt), Read32(bytes + kGunsAt + 4)};
         if (const auto* lp = bytes + kLookAt; lp[0] == 1 && !lp[5] && !lp[6] && !lp[7]) {
             h.look = wesker::Look{lp[1], static_cast<wesker::Move>(lp[2]), lp[3], lp[4]};
             if (!wesker::Valid(*h.look)) return false;

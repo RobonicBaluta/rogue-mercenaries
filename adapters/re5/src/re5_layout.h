@@ -355,6 +355,17 @@ constexpr std::uintptr_t kFnNetGiveItem = 0x00C65750;
 // ret 0xC. It sends back the receiver's record held out in exchange (state 3) in cells 0..8 and makes the item in its cell;
 // else it tops up the item's stacks, makes it in a free cell, or sends it back to the giver (message 8) when none is free.
 constexpr std::uintptr_t kFnNetReceiveItem = 0x00C65A10;
+// Co-op message 0x11, one cell of a player's grid to the other PC (static 2026-12-20, o-looks; research "The partner's copy's
+// grid"): thiscall on the player's network part (the pointer at uPlayer + off::kPlayerNetPart, whose +4 is the player), (cell),
+// ret 4. It sends nothing offline (game work +0x56C), for a copy of the other PC's player (+0x2DA8 == 2) or while aGame's +0x58
+// is set; else 0x00792E70 (thiscall on [0x01249C1C]: player, 0x11, cell) -> 0x0078BB80 sends 20 bytes for a cell below 12: the
+// player's number, the cell, the record's state (+0x1C), item, count and nine level bytes (+0x20..+0x28), the launcher's round
+// kind. The game sends it only for a giver's cell after a give (0x00C65750). The receiving PC's 0x0078BC90 (the co-op
+// dispatcher 0x00793C40's type 0x11) writes it into its copy of that player: no item clears the cell's record with its gun
+// (0x00C4C4E0 (1)), the same item takes the count, another clears it and makes the record anew (0x00C4B480 with the cell, the
+// levels, the player and its hand joint +0x2628/+0x262C), then the state. Its copy's hands follow the game's own stream
+// (0x00C65450: the cell in the hands, 4 bits; 0x00B73B50 (cell, 0) when it changes), not the record.
+constexpr std::uintptr_t kFnCoopSendRecord = 0x00C64EB0;
 // uWp21's hand link (static 2026-12-03): its pre action-update hook (0x00BA4FF0, from the vtable's 0x0102D25C) ties two of
 // its joints to the player every frame through two links (0x0085D530, thiscall: parent, joint, offset, turn), the gun's
 // at +0x1CD0 to the player's hand and the tank's at +0x1D00 to joint 2. The hand is the player's +0x2628 (Chris's) or
@@ -1234,6 +1245,9 @@ constexpr int kPlayerHandsMotionSlot = 5;
 constexpr std::size_t kPlayerBody = 0x1AF8;     // uint8: 0 Chris's body, else Sheva's (the character table's +0x14)
 constexpr std::size_t kPlayerNumber = 0x2D9C;   // uint8, copied into enemy+0x136C on hit
 constexpr std::size_t kPlayerControl = 0x2DA8;  // int32 from game work +0x480 + slot*4: 0 the local player, 1 a computer one
+// uPlayer's network part (a pointer; its +4 is the player): the give action's online call `mov ecx, [ecx+0x2F30]` before
+// 0x00C65750 (0x00C74803), addr::kFnCoopSendRecord. verified-static (2026-12-20)
+constexpr std::size_t kPlayerNetPart = 0x2F30;
 // uPlayer's partner link: addr::kFnPlayerPartner (1) returns it while it is a live player (0x007E6370) and clears it when
 // not; the cockpit's partner (its SetPlayer 0x009ED920), the may-take-item and the may-act checks ask that lookup.
 // verified-static (2026-12-02)
@@ -1675,6 +1689,7 @@ inline constexpr Signature kSignatures[] = {
     // mov edi, [esp+0xC]`, which its hook runs before it comes back at +6) that refuses a change of weapon to the player on
     // its El Gigante's back and lets every other one through. V2 left it alone.
     {"player_equip_cell", addr::kFnPlayerEquipCell, "56 57 8B 7C 24 0C 83 FF 0F 8B F1 75 13 57 8D 8E A0 21 00 00 E8 97 7F 0D 00", 6},
+    {"coop_send_record", addr::kFnCoopSendRecord, "A1 A4 40 23 01 56 8B F1 8B 88 2C 04 01 00 80 B9 6C 05 00 00 00 74 42 8B 56 04 83 BA A8 2D 00 00"},
     // The shot pass reads the count at +0x3C (`cmp dword [edi+0x3C], 0`) after its lock; the clear walks +0x3C/+0x48.
     {"physics_shot_pass", addr::kFnPhysicsShotPass, "55 8B EC 83 E4 F0 81 EC 24 04 00 00 53 56 57 8B F9 8B 4F 24 89 7C 24 40"},
     {"physics_shots_clear", addr::kFnPhysicsShotsClear,

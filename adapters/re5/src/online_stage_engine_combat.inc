@@ -374,6 +374,15 @@ struct OnlineStageCombat {
                 if (const auto guest = netprobe::TakeGuestSpecials(startup.epoch)) specials.guestAck = guest->applied;
                 specials.ally = OnlineAllySlotForHeartbeat(startup.epoch);  // Josh's backup partner's slot (desk josh-online)
                 snapshot.hud->specials = specials;
+                // o-looks (2026-12-20): each seat's named guns, for both PCs to dress them in their mods' models. A seat
+                // whose run can't be read this tick keeps its last mask (g_hostNamedMasks), so no look comes off for one tick.
+                for (int seat = 0; seat < 2; ++seat) {
+                    auto& mask = g_hostNamedMasks[static_cast<std::size_t>(seat)];
+                    (void)session->WithSeatRun(seat, [&](rm::RunController& run) {
+                        mask = online_gun_looks::Mask(*g->content, run.state().weapons);
+                    });
+                }
+                snapshot.hud->named = g_hostNamedMasks;
                 // The enemies its elements hold, for the guest's tints (M11b B6).
                 if (auto statuses = OnlineElementStatuses(now); statuses.count) snapshot.hud->statuses = statuses;
                 // How the host's own player looks, for the guest's copy of him (2026-11-30: his Uroboros, his moves, his bursts).
