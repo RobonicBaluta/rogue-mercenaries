@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-20T17:50:14+01:00",
+ "updated": "2026-12-20T18:33:03+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -6961,7 +6961,7 @@
      "note": ""
     },
     {
-     "text": "Arena 4 on the tester build: a strip at the top names the step (\"TEST ... · LB+Y WORKED LB+X DIDN'T\"); hold LB and press Y: it turns green. The shop after it has a TESTS tab with the steps just played; MOD SETTINGS > TEST GUIDE OFF hides the strip. Once the session's logs upload, the desk's cards say PROVED BY LOGS or FAILED IN LOGS.",
+     "text": "Arena 4 on the tester build: a strip at the top names the step (\"TEST ... · LB+Y WORKED LB+X DIDN'T\"); hold LB and press Y: it turns green. After the run YOUR ONLINE RUN asks about what was played (the shop has no TESTS tab any more); MOD SETTINGS > TEST GUIDE OFF hides the strip. Once the session's logs upload, the desk's cards say PROVED BY LOGS or FAILED IN LOGS.",
      "result": "",
      "note": ""
     }
@@ -18290,7 +18290,7 @@
    "suggestions": [
     "1582915546628755636"
    ],
-   "updated": "2026-12-20T17:50:14+01:00",
+   "updated": "2026-12-20T17:58:26+01:00",
    "history": [
     {
      "at": "2026-12-20T10:20:42+01:00",
@@ -18398,9 +18398,15 @@
      "stage": "testing",
      "text": "New: your own sound files as voice lines on Rogue Desk (dropped on a moment, a line or a pack, or picked from a phone; a pack can be your recordings alone), and RE4's Merchant says \"Welcome!\" in his full voice instead of the radio one, with \"Come back any time.\" as a second goodbye. The voice files are on both PCs; adding your own files starts once the desk has restarted, which waits until no chat is working.",
      "commit": "7a194324"
+    },
+    {
+     "at": "2026-12-20T17:58:26+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Building what you asked on 20 Dec (\"can I also take out or deactivate existing ones?\"): any voice, moment or line turned off and on again on the Voices view, and a Remove on every line"
     }
    ],
-   "progress": "New: your own sound files as voice lines on Rogue Desk (dropped on a moment, a line or a pack, or picked from a phone; a pack can be your recordings alone), and RE4's Merchant says \"Welcome!\" in his full voice instead of the radio one, with \"Come back any time.\" as a second goodbye. The voice files are on both PCs; adding your own files starts once the desk has restarted, which waits until no chat is working.",
+   "progress": "Building what you asked on 20 Dec (\"can I also take out or deactivate existing ones?\"): any voice, moment or line turned off and on again on the Voices view, and a Remove on every line",
    "workshop": {
     "url": "https://claude.ai/artifact/W4UzXGamYxhWEEw7bmBQkZ",
     "title": "Merchant and announcer voice"
@@ -18953,9 +18959,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 97,
-   "stage": "workshop",
+   "stage": "building",
    "created": "2026-12-20T17:19:29+01:00",
-   "updated": "2026-12-20T17:45:55+01:00",
+   "updated": "2026-12-20T18:31:58+01:00",
    "history": [
     {
      "at": "2026-12-20T17:19:29+01:00",
@@ -18974,14 +18980,40 @@
      "by": "claude",
      "stage": "workshop",
      "text": "Five questions: what may move to make room for a new gun, which gun goes on which button, where grenades go, what happens when you change between pad and keyboard, and how you set it. At the top, the same run plays in two bags, today and with your answers."
+    },
+    {
+     "at": "2026-12-20T17:53:25+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Guns go to 2 4 6 8 or 1 2 3 4 when those cells are free, in the order you get them; the guns you spawn with come first"
+    },
+    {
+     "at": "2026-12-20T17:53:25+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "The bag you spawn with first, then new guns and grenades, then the setting"
+    },
+    {
+     "at": "2026-12-20T18:31:58+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Built and passing its tests; a second reader is on the code, then it goes on both PCs"
     }
    ],
-   "progress": "Five questions: what may move to make room for a new gun, which gun goes on which button, where grenades go, what happens when you change between pad and keyboard, and how you set it. At the top, the same run plays in two bags, today and with your answers.",
+   "progress": "Built and passing its tests; a second reader is on the code, then it goes on both PCs",
    "workshop": {
     "url": "https://claude.ai/artifact/68Ac1973CsvaxLxQ1p33H5",
     "title": "Weapons where your hand is"
    },
-   "waiting": ""
+   "waiting": "",
+   "decisions": [
+    "The most important (your idea): \"take into account the guns on spawn, that's the most important\". The bag you start with is laid out guns first: on the D-pad's cells with a controller, on keys 1 to 4 with a keyboard",
+    "W1, making room: only into a free cell. Ammo and healing never move for a gun that comes in later",
+    "W2: in the order you get them. Controller up, left, right, down; keyboard 1, 2, 3, 4",
+    "W3: grenades, mines and flashes take what guns leave free, and step aside when a fourth gun comes",
+    "W4: only new guns follow when you change between pad and keyboard. No SORT button",
+    "W5: one row in MOD SETTINGS, GAME: GUNS GO TO, with AUTO (the default), CONTROLLER, KEYBOARD, OFF"
+   ]
   },
   {
    "id": "the-online-questionnaire-out-of-the-shop",
@@ -18991,9 +19023,9 @@
    "area": "online",
    "priority": "next",
    "rank": 98,
-   "stage": "decided",
+   "stage": "testing",
    "created": "2026-12-20T17:19:30+01:00",
-   "updated": "2026-12-20T17:48:38+01:00",
+   "updated": "2026-12-20T18:33:03+01:00",
    "history": [
     {
      "at": "2026-12-20T17:19:30+01:00",
@@ -19024,9 +19056,22 @@
      "by": "claude",
      "stage": "decided",
      "text": "All four picks as marked, no notes. Building it."
+    },
+    {
+     "at": "2026-12-20T17:51:55+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "The four picks as marked: YOUR ONLINE RUN opens once after an online run, with one list; the arena's line stays; a thing answered isn't asked again until a build changes it."
+    },
+    {
+     "at": "2026-12-20T18:33:03+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "The shop has no test questions any more. After an online run, back in ONLINE CO-OP, one screen (YOUR ONLINE RUN) opens once and asks only about what you just played; ALL OF IT WORKED is its first row. What you answer isn't asked again until a build changes it. On both PCs (DLL A5AC57AE).",
+     "commit": "946166c2"
     }
    ],
-   "progress": "All four picks as marked, no notes. Building it.",
+   "progress": "The shop has no test questions any more. After an online run, back in ONLINE CO-OP, one screen (YOUR ONLINE RUN) opens once and asks only about what you just played; ALL OF IT WORKED is its first row. What you answer isn't asked again until a build changes it. On both PCs (DLL A5AC57AE).",
    "workshop": {
     "url": "https://claude.ai/artifact/98ipmUjirpMzKbipRR3FPQ",
     "title": "Questions out of the shop"
@@ -19037,7 +19082,87 @@
     "L1: one list, ALL OF IT WORKED as its first row",
     "T1: the line at the top of the arena stays as it is",
     "R1: the same thing is asked once, until a build changes that part"
+   ],
+   "checks": [
+    {
+     "text": "Online, the shop between two arenas: no TESTS tab; LEAVE SHOP is the last tile. Nothing about tests opens between arenas.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Finish a short online run (won, lost, or SAVE AND LEAVE): back in ONLINE CO-OP, YOUR ONLINE RUN opens by itself once on each PC, with only what that PC played. A on ALL OF IT WORKED closes it and LOGS SENT comes.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "In its first second a button you were still pressing does nothing: the screen doesn't close or mark anything by accident.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Answer one by one: A says WORKED, X DIDN'T, Y DON'T KNOW, and the cursor goes to the next one. THE REST WORKED then marks only what you haven't answered. ONLINE CO-OP > TESTS shows the same marks.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "B on the screen skips it: it doesn't come back for that run, LOGS SENT still comes, and what you left open is still in ONLINE CO-OP > TESTS.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Answer one on the line at the top of an arena (hold LB, press Y): after the run that one isn't asked. Play another run: nothing you already answered is asked again.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Cut one PC's network for about 20 s in arena 2 or later: both games go back into the run by themselves and no questions open on top. The questions come once, when that run is over.",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "946166c2"
    ]
+  },
+  {
+   "id": "nightamare-u-8",
+   "title": "nightamare U-8",
+   "ask": "Lickers keep spawning and they still don't stay still when something else happens, like when the U-8 goes to the ceiling and you can't do much",
+   "source": "You, 2026-12-20",
+   "area": "gameplay",
+   "priority": "next",
+   "rank": 99,
+   "stage": "building",
+   "created": "2026-12-20T18:10:58+01:00",
+   "updated": "2026-12-20T18:24:01+01:00",
+   "history": [
+    {
+     "at": "2026-12-20T18:10:58+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-20T18:10:58+01:00",
+     "by": "you",
+     "stage": "building",
+     "text": "Sent to Claude: build it"
+    },
+    {
+     "at": "2026-12-20T18:11:05+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading how the U-8 Nightmare spawns its Lickers and what the logs of your last fight show"
+    },
+    {
+     "at": "2026-12-20T18:24:01+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Found it in your 18:08 fight: the ceiling trip isn't one of the scenes that stop the Lickers (a tongue took 890 of your 1000 health under the first one, and three more Lickers came during two later ones). Writing the fix"
+    }
+   ],
+   "progress": "Found it in your 18:08 fight: the ceiling trip isn't one of the scenes that stop the Lickers (a tongue took 890 of your 1000 health under the first one, and three more Lickers came during two later ones). Writing the fix",
+   "waiting": ""
   }
  ],
  "workshops": [
@@ -19045,7 +19170,7 @@
    "url": "https://claude.ai/artifact/68Ac1973CsvaxLxQ1p33H5",
    "title": "Weapons where your hand is",
    "date": "2026-12-20",
-   "state": "open",
+   "state": "answered",
    "about": "Five questions: what may move to make room for a new gun, which gun goes on which button, where grenades go, what happens when you change between pad and keyboard, and how you set it. At the top, the same run plays in two bags, today and with your answers."
   },
   {
