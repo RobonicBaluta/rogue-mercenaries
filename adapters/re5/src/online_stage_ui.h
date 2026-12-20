@@ -12,6 +12,7 @@
 // normal model's per-tick SetModel while it is active, restore it after close, and
 // prevent the normal run's idle-screen cleanup from closing this online screen.
 // Native matchui supplies keyboard, controller and mouse navigation and latches.
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstdlib>
@@ -224,6 +225,31 @@ public:
         content_.reset(); clear_.reset(); owner_.clear(); objective_.clear(); arena_ = 0;
         stageClear_ = {};
         organizer_ = {};
+        offeredRefines_.clear();
+        refineReveal_ = {};
+        refineNote_.reset();
+    }
+    // The REFINED card's line for the log, once a card is queued (2026-12-20): taken once.
+    std::optional<std::string> TakeRefineNote() {
+        std::lock_guard lock(mutex_);
+        auto note = std::move(refineNote_);
+        refineNote_.reset();
+        return note;
+    }
+    // The tier the latest view gives one of this player's guns (its item), for ORGANIZE's sale price; none when it does not.
+    std::optional<rm::Rarity> GunTier(std::uint32_t item) const {
+        std::lock_guard lock(mutex_);
+        if (!intermissionView_ || (item >> 8) != 1) return std::nullopt;
+        for (std::size_t i = 0; i < intermissionView_->gunTierCount && i < intermissionView_->gunTiers.size(); ++i) {
+            const auto& t = intermissionView_->gunTiers[i];
+            if (t.gun == (item & 0xFF) && t.rarity < rm::kRarityCount) return rm::kAllRarities[t.rarity];
+        }
+        return std::nullopt;
+    }
+    // The share of a price this player's sales pay, as the latest view says (the half when it does not).
+    double SaleShare() const {
+        std::lock_guard lock(mutex_);
+        return intermissionView_ && intermissionView_->salePercent ? intermissionView_->salePercent / 100.0 : 0.5;
     }
     Phase CurrentPhase() const { std::lock_guard lock(mutex_); return phase_; }
     /// The online SHOP (or the ORGANIZE opened from it) is this player's screen: the shop songs play (the user's Shop Songs
@@ -345,16 +371,27 @@ public:
             if (view.revision < intermissionView_->revision) return false;
             if (view.revision == intermissionView_->revision) return view == *intermissionView_;
         }
+        const std::optional<online_intermission::View> before = std::move(intermissionView_);
         intermissionView_ = view;
         if (view.phase != online_intermission::Phase::Shop) organizer_ = {};
         if (intermissionPending_ && view.acknowledged == intermissionPending_->request && view.receipt != Receipt::None) {
             intermissionRefused_ = view.receipt == Receipt::Refused;
+            // A refine bought in the shop or picked after a stop (2026-12-20): its card, from the row as it was offered.
+            if (view.receipt == Receipt::Accepted && before &&
+                (intermissionPending_->kind == online_intermission::Kind::Upgrade || intermissionPending_->kind == online_intermission::Kind::PickStop)) {
+                for (std::size_t i = 0; i < before->count && i < before->rows.size(); ++i) {
+                    const auto& row = before->rows[i];
+                    if (row.kind == intermissionPending_->kind && row.choice == intermissionPending_->choice && row.refined.known)
+                        QueueRefineCard(row.title, row.gameItem, OfferedHeld(row), row.refined);
+                }
+            }
             if (intermissionPending_->kind == online_intermission::Kind::Sell)
                 organizer_.SaleSettled(view.receipt == Receipt::Accepted, view.status);
             else if (intermissionPending_->kind == online_intermission::Kind::Store || intermissionPending_->kind == online_intermission::Kind::Take)
                 organizer_.BoxSettled(intermissionPending_->kind == online_intermission::Kind::Take, view.receipt == Receipt::Accepted, view.status);
             intermissionPending_.reset();
         }
+        NoteOfferedRefines(view);
         return true;
     }
 
@@ -413,6 +450,12 @@ public:
         pending_.reset();
         phase_ = accepted ? Phase::Done : Phase::Failed;
         if (!accepted) error_ = "THE REWARD COULD NOT BE APPLIED";
+        // A refine taken (2026-12-20): its card over the screens after it, as solo's.
+        if (accepted && choice < offerCount_ && offers_[choice].kind == "refine" && offers_[choice].refined.known) {
+            const auto& o = offers_[choice];
+            const rm::WeaponBaseDef* gun = content_ ? content_->FindWeapon(o.id) : nullptr;
+            QueueRefineCard(o.title, gun && gun->game_item > 0 ? static_cast<std::uint32_t>(gun->game_item) : 0u, o.gun, o.refined);
+        }
         return true;
     }
     // The coordinator may open the exit only after the host confirms that both
@@ -452,6 +495,9 @@ public:
             case Phase::Rewards:
                 screen.panel = Panel::Reward;
                 screen.header = "CHOOSE A REWARD";
+                // The rank's floor as solo's header says it ("S: ONE RARE OR BETTER"; 2026-12-20): the host's run lifts a gun first.
+                if (content_ && clear_)
+                    screen.header += intermission::RankRewardNote(*content_, clear_->rating, clear_->score && clear_->score->plus);
                 for (std::size_t i = 0; i < offerCount_; ++i) screen.items.push_back(RewardRow(offers_[i], i));
                 if (rerollTokens_) screen.items.push_back(intermission::RewardReroll(rerollTokens_));
                 break;
@@ -485,6 +531,9 @@ public:
                 screen.empty_help = "Waiting for the arena result.";
                 break;
         }
+        // A refine's card over the screens between arenas after it was bought or taken (solo's AttachRefineReveal); the next
+        // arena's Reset drops it.
+        if (phase_ == Phase::Done && refineReveal_.id) screen.refineReveal = refineReveal_;
         return screen;
     }
     nativemenu::Decision Decide(nativemenu::ScreenId, int index) override {
@@ -612,6 +661,9 @@ private:
             // M11b B5: a gun refined to Epic takes its element first, as solo (MatchElement): two offered and a random one.
             screen.panel = nativemenu::Panel::Reward;
             screen.header = "CHOOSE AN ELEMENT";
+            // Its gun named, as solo's (2026-12-20): the rows carry its weapons.json id.
+            if (const rm::WeaponBaseDef* gun = content_ && !view.rows[0].catalogId.empty() ? content_->FindWeapon(view.rows[0].catalogId) : nullptr)
+                screen.header += "   " + Upper(intermission::PlainText(gun->name));
             for (int i = 0; i < view.count; ++i) {
                 const auto& row = view.rows[i];
                 const int element = online_intermission::ElementOf(row.quantity);
@@ -652,6 +704,12 @@ private:
                     const auto* weapon = content_ && !row.catalogId.empty() ? content_->FindWeapon(row.catalogId) : nullptr;
                     item.icon = weapon ? intermission::WeaponIconFor(*weapon) : CategoryIcon(row.gameItem);
                     item.gameItem = row.gameItem;
+                    // Every trait, as solo's shop writes them (2026-12-20): from its traits on this PC's own content; a gun the
+                    // build cannot use says so under them.
+                    if (row.gun.known && content_) {
+                        const bool restricted = row.detail.rfind("Your build cannot", 0) == 0;
+                        item.help = intermission::PlainText(online_traits::Detail(row.gun, *content_)) + (restricted ? "\n" + row.detail : std::string());
+                    }
                 } else {
                     item.key = "offer/item/" + (row.catalogId.empty() ? std::to_string(row.gameItem) + "/" +
                         std::to_string(row.choice) : row.catalogId);
@@ -662,6 +720,7 @@ private:
                 }
                 item.detail = row.purchased ? "BOUGHT" : rm::NairaText(row.price);
                 item.price = row.purchased ? -1 : row.price;
+                item.color = RowColour(row);  // its tier's colour, as solo's (2026-12-20)
                 const bool gun = row.kind == Kind::Purchase && (row.gameItem >> 8) == 1 && !online_inventory::ShopConsumable(row.gameItem);
                 item.category = intermission::ShopCategory(row.kind == Kind::BuyHeal ? "heal" : row.kind == Kind::BuyRewardToken ? "reroll" :
                                                            gun ? "weapon" : "item", item.icon);
@@ -673,7 +732,10 @@ private:
                 // M11b B5: an upgrade or a refine of one of your guns, done in the host's run (Shop B's UPGRADES tab).
                 item.key = "offer/upgrade/" + std::to_string(row.choice);
                 item.icon = "star";
-                const bool skill = row.catalogId == online_intermission::kSkillUpgradeId;  // the character skill's (2026-12-10)
+                const bool skill = online_intermission::IsSkillUpgrade(row.catalogId);  // the character skill's (2026-12-10)
+                // The skill's own icon, as solo's (2026-12-20).
+                if (skill) item.icon = intermission::OfferIcon(content_.get(), "skill", std::string(online_intermission::SkillIconOf(row.catalogId)));
+                item.color = RowColour(row);
                 item.gameItem = row.gameItem;  // its gun's picture, the star in its corner (the Shop Upgrade workshop)
                 item.category = "UPGRADES";
                 for (char& c : item.label) c = static_cast<char>(c >= 'a' && c <= 'z' ? c - 'a' + 'A' : c);
@@ -689,6 +751,15 @@ private:
                     }
                 } else {
                     item.help = row.detail.empty() ? std::string("Raises a gun one rarity.") : row.detail;
+                    // A refine as solo's shop draws it (2026-12-20, R1 "solo"): its tier before -> after, its bonuses' growth, its new
+                    // bonus "? ? ?" until bought, its element; its gun as it was offered once bought (the row's gun is the refined
+                    // one then). A bought one seen only after it was bought keeps its line.
+                    const online_traits::Gun held = OfferedHeld(row);
+                    if (row.refined.known && content_ && (held.known || !row.purchased)) {
+                        const rm::RefineSummary summary = online_traits::Refine(held, row.refined, *content_);
+                        item.sections = intermission::RefineSectionsOf(summary, row.purchased, "buy");
+                        item.help = intermission::PlainText(rm::RefineText(summary, *content_, false, "revealed when you buy it"));
+                    }
                 }
                 item.detail = row.purchased ? "BOUGHT" : rm::NairaText(row.price);
                 item.price = row.purchased ? -1 : row.price;
@@ -699,6 +770,11 @@ private:
                 item.icon = "supplies";
                 item.button = "X";
                 item.detail = row.price ? rm::NairaText(row.price) : "FREE";
+                // Solo's lines (2026-12-20): the free restocks a build has left, else that it costs more each time.
+                item.help = "Replaces the offers above, a weapon upgrade among them.\n" +
+                            (row.price == 0 && view.freeRestocks
+                                 ? std::to_string(view.freeRestocks) + (view.freeRestocks == 1 ? " free restock" : " free restocks") + " left at this shop."
+                                 : std::string("Dearer each time at this shop."));
             } else if (row.kind == Kind::LeaveShop) {
                 item.key = "shop:leave";
                 item.icon = "flag";
@@ -823,7 +899,17 @@ private:
             auto row = intermission::Reward(content_.get(), offer.kind, offer.id, offer.title, offer.detail, offer.rarity, choice);
             if (const rm::WeaponBaseDef* gun = content_ ? content_->FindWeapon(offer.id) : nullptr; gun && gun->game_item > 0)
                 row.gameItem = static_cast<std::uint32_t>(gun->game_item);
+            // Its lines as solo's reward draws them (2026-12-20, R1 "solo"): its new bonus "? ? ?" until it is taken.
+            if (offer.refined.known && content_)
+                row.sections = intermission::RefineSectionsOf(online_traits::Refine(offer.gun, offer.refined, *content_), false, "take");
             return row;
+        }
+        if ((offer.kind == "weapon" || offer.kind == "named") && offer.gun.known && content_) {
+            // Every trait (2026-12-20), past the wire's cut detail: from its traits on this PC's own content.
+            online_reward::Offer whole = offer;
+            whole.detail = online_traits::Detail(offer.gun, *content_);
+            whole.gun = {};
+            return RewardRow(whole, choice);
         }
         if (offer.kind == "perk" && offerCount_ > 3 && offer.detail.size() > 3 && offer.detail.ends_with("...")) {
             // A perk's detail cut to the wire's four-row layout (Shade in the Ruins' Pray, 2026-12-20): its whole description
@@ -854,6 +940,13 @@ private:
             item.help = row.detail;
             item.key = "stoppick/" + std::to_string(row.choice);
             item.locked = !row.enabled || intermissionPending_.has_value();
+            // Solo's look (2026-12-20): its tier's colour, its picture, a gun's traits, a refine's lines.
+            item.color = RowColour(row);
+            if (row.gameItem) item.gameItem = row.gameItem;
+            if (row.refined.known && content_)
+                item.sections = intermission::RefineSectionsOf(online_traits::Refine(row.gun, row.refined, *content_), false, "take");
+            else if (row.gun.known && content_)
+                item.help = intermission::PlainText(online_traits::Detail(row.gun, *content_));
             if (intermissionPending_ && intermissionPending_->kind == row.kind && intermissionPending_->choice == row.choice) item.detail = "CONFIRMING";
             screen.items.push_back(std::move(item));
         }
@@ -877,6 +970,43 @@ private:
     static std::string Upper(std::string s) {
         for (char& ch : s) ch = static_cast<char>(ch >= 'a' && ch <= 'z' ? ch - 32 : ch);
         return s;
+    }
+    // ---- solo's look online (2026-12-20, the "Online: the same run as solo" workshop, R1 "solo") ----
+    static std::uint32_t RowColour(const online_intermission::Row& row) {
+        if (!row.rarity || row.rarity > rm::kRarityCount) return 0;
+        return intermission::RarityColour(rm::RarityName(rm::kAllRarities[row.rarity - 1u]));
+    }
+    // The gun as it was held when the refine was offered (kept by its refined gun): the row's own until it is bought, the kept
+    // one after (the row's gun is the refined gun then); none when it was bought before this PC saw it.
+    online_traits::Gun OfferedHeld(const online_intermission::Row& row) const {
+        for (const auto& [after, held] : offeredRefines_)
+            if (after == row.refined) return held;
+        return row.purchased ? online_traits::Gun{} : row.gun;
+    }
+    void NoteOfferedRefines(const online_intermission::View& view) {
+        for (std::size_t i = 0; i < view.count && i < view.rows.size(); ++i) {
+            const auto& row = view.rows[i];
+            if (!row.refined.known || row.purchased) continue;
+            const auto it = std::find_if(offeredRefines_.begin(), offeredRefines_.end(), [&](const auto& kept) { return kept.first == row.refined; });
+            if (it != offeredRefines_.end()) {
+                it->second = row.gun;
+                continue;
+            }
+            if (offeredRefines_.size() >= 16) offeredRefines_.erase(offeredRefines_.begin());
+            offeredRefines_.emplace_back(row.refined, row.gun);
+        }
+    }
+    // The REFINED card over the next screens (solo's QueueRefineReveal): `title` the offer's ("Refine H&K P8").
+    void QueueRefineCard(const std::string& title, std::uint32_t gameItem, const online_traits::Gun& held, const online_traits::Gun& refined) {
+        if (!content_ || !refined.known) return;
+        const rm::RefineSummary summary = online_traits::Refine(held, refined, *content_);
+        const std::string gun = Upper(title.rfind("Refine ", 0) == 0 ? title.substr(7) : title);
+        refineReveal_.id = static_cast<std::uint32_t>(((epoch_ * 2654435761u) ^ (++refineSerial_ * 2246822519u) ^ 0x5EF1u) | 1u);
+        refineReveal_.cards = {intermission::RefineCardOf(summary, gun, gameItem, {})};
+        std::string gains;
+        for (const auto& gain : summary.gains) gains += (gains.empty() ? "" : "; ") + gain.text;
+        refineNote_ = "the card for " + gun + ", " + std::string(rm::RarityName(summary.from)) + " -> " + std::string(rm::RarityName(summary.to)) +
+                      ", revealing " + (gains.empty() ? std::string("nothing new") : gains) + (held.known ? "" : " (its gun as held unknown)");
     }
     std::vector<Played> road_;
     mutable std::mutex mutex_;
@@ -905,5 +1035,9 @@ private:
     std::optional<online_intermission::View> intermissionView_;
     std::optional<online_intermission::Action> intermissionPending_;
     ShopOrganizer organizer_;
+    std::vector<std::pair<online_traits::Gun, online_traits::Gun>> offeredRefines_;  // (refined, as held when offered)
+    nativemenu::RefineReveal refineReveal_;  // the REFINED card over the screens between arenas (id 0: none)
+    std::uint32_t refineSerial_ = 0;
+    std::optional<std::string> refineNote_;  // its log line, once
 };
 }  // namespace rmre5::online_stage_ui

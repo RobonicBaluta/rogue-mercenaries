@@ -148,6 +148,23 @@ std::vector<StatChange> GunTableChanges(const GunLevelTables& t, const GunStatLe
     return out;
 }
 
+// A gun's lines: its element first (evolved on a Legendary gun, or the choice it waits for), then its legendary effects, then
+// its bonuses.
+std::vector<std::string> WeaponLines(const WeaponInstance& w, const Content& content) {
+    std::vector<std::string> out;
+    for (Element e : w.elements) out.push_back(DescribeElement(e, &content, w.element_evolved));
+    if (w.elements.empty() && !w.element_offer.empty()) {
+        out.push_back("Element to choose: " + OfferNames(w.element_offer, content) + ", or a random one");
+    }
+    for (const Affix& a : w.affixes) {
+        if (IsUniqueAffix(a.kind)) out.push_back(DescribeAffix(a, &content));
+    }
+    for (const Affix& a : w.affixes) {
+        if (!IsUniqueAffix(a.kind)) out.push_back(DescribeAffix(a, &content));
+    }
+    return out;
+}
+
 RefineSummary DescribeRefine(const WeaponInstance* now, const WeaponInstance& refined, const Content& content) {
     RefineSummary r;
     r.to = refined.rarity;

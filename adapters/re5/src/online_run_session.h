@@ -618,6 +618,13 @@ public:
         return std::move(pending.front());
     }
 
+    // The seat's share of a price its sales pay (The Merchant's, else the half), for its ORGANIZE's prices (2026-12-20).
+    double SeatSaleShare(int seat) {
+        if (!run_ || seat < 0 || seat >= 2) return 0.5;
+        rm::SeatScope scope(*run_, seat);
+        return scope.ok() ? run_->SaleShare() : 0.5;
+    }
+
     // The seat's gun of that instance, as the run holds it (its element after a choice).
     std::optional<rm::WeaponInstance> SeatWeapon(int seat, std::string_view instance) {
         if (!run_ || seat < 0 || seat >= 2) return std::nullopt;

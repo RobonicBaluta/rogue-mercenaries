@@ -21,33 +21,6 @@ std::string Percent(double fraction) {
     return buf;
 }
 
-// "Incendiary or Toxic" (an element offer's names).
-std::string OfferNames(const std::vector<Element>& offer, const Content& content) {
-    std::string out;
-    for (std::size_t i = 0; i < offer.size(); ++i) {
-        const ElementDef* d = content.FindElement(offer[i]);
-        out += (i == 0 ? "" : i + 1 == offer.size() ? " or " : ", ") + (d != nullptr ? d->name : std::string(ElementName(offer[i])));
-    }
-    return out;
-}
-
-// A gun's lines: its element first (evolved on a Legendary gun, or the choice it waits for), then
-// its legendary effects, then its bonuses.
-std::vector<std::string> WeaponLines(const WeaponInstance& w, const Content& content) {
-    std::vector<std::string> out;
-    for (Element e : w.elements) out.push_back(DescribeElement(e, &content, w.element_evolved));
-    if (w.elements.empty() && !w.element_offer.empty()) {
-        out.push_back("Element to choose: " + OfferNames(w.element_offer, content) + ", or a random one");
-    }
-    for (const Affix& a : w.affixes) {
-        if (IsUniqueAffix(a.kind)) out.push_back(DescribeAffix(a, &content));
-    }
-    for (const Affix& a : w.affixes) {
-        if (!IsUniqueAffix(a.kind)) out.push_back(DescribeAffix(a, &content));
-    }
-    return out;
-}
-
 std::string JoinAffixes(const WeaponInstance& w, const Content& content) {
     std::string out;
     for (const std::string& line : WeaponLines(w, content)) {
@@ -237,6 +210,7 @@ RunSnapshot RunController::Snapshot(double now) const {
                 v.named = !r.weapon.named_id.empty();
                 v.named_id = r.weapon.named_id;
                 v.detail = JoinAffixes(r.weapon, c);
+                v.weapon = r.weapon;
                 break;
             case RewardKind::Supplies:
                 v.id = "supplies";
@@ -251,6 +225,8 @@ RunSnapshot RunController::Snapshot(double now) const {
                 }
                 v.title = "Refine " + WeaponName(r.weapon, c);
                 FillRefine(v, held, r.weapon, c, "revealed when you take it");
+                v.weapon = r.weapon;
+                if (held != nullptr) v.held = *held;
                 v.named_id = held != nullptr ? held->named_id : r.weapon.named_id;
                 break;
             }
@@ -333,6 +309,7 @@ RunSnapshot RunController::Snapshot(double now) const {
                 v.named = !o.weapon.named_id.empty();
                 v.named_id = o.weapon.named_id;
                 v.detail = JoinAffixes(o.weapon, c);
+                v.weapon = o.weapon;
                 break;
             case ShopOfferKind::Refine: {
                 v.id = o.target_instance_id;
@@ -342,6 +319,8 @@ RunSnapshot RunController::Snapshot(double now) const {
                 }
                 v.title = "Refine " + WeaponName(o.weapon, c);
                 FillRefine(v, held, o.weapon, c, "revealed when you buy it");
+                v.weapon = o.weapon;
+                if (held != nullptr) v.held = *held;
                 v.named_id = held != nullptr ? held->named_id : o.weapon.named_id;
                 break;
             }

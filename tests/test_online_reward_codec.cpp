@@ -23,7 +23,7 @@ TEST_CASE("Online reward offer and guest choice are bound and exactly once", "[o
     REQUIRE(host.PendingOffer());
     Packet bytes{};
     REQUIRE(Encode(*host.PendingOffer(), bytes));
-    REQUIRE(bytes.size() == 832);
+    REQUIRE(bytes.size() == 1016);  // 832 until one offer's gun traits (2026-12-20)
     Message offered;
     REQUIRE(Decode(bytes.data(), bytes.size(), offered));
     CHECK(offered.offers == Choices());
@@ -152,7 +152,7 @@ TEST_CASE("Online reward codec rejects malformed and oversized offer data", "[on
 }
 
 // Shade in the Ruins' Pray online (2026-12-20, the Online: Next Moves workshop: "the online reward screen gets a fourth row"):
-// four choices in the same 832 bytes, their titles and details cut to the four-row layout (Fit); three keep theirs.
+// four choices in the same 1016 bytes, their titles and details cut to the four-row layout (Fit); three keep theirs.
 TEST_CASE("Online rewards: four choices cross the wire in the same packet, the reroll the fifth index", "[online][online_reward]") {
     const std::string longDetail(120, 'd');  // a perk's long description: fits three rows, not four
     std::array<Offer, kMaxChoices> four{{{"perk", "fast_reload", "Fast Reload", longDetail, "Common"},
@@ -179,7 +179,7 @@ TEST_CASE("Online rewards: four choices cross the wire in the same packet, the r
     CHECK_FALSE(host.Begin(57, four, 5));
     REQUIRE(host.Begin(57, four, 4, 1));
     REQUIRE(Encode(*host.PendingOffer(), bytes));
-    CHECK(bytes.size() == 832);  // the packet keeps its size (the game's send and receive as before)
+    CHECK(bytes.size() == 1016);  // the packet keeps its size (the game's send and receive as before)
     Message offered;
     REQUIRE(Decode(bytes.data(), bytes.size(), offered));
     CHECK(offered.count == 4);

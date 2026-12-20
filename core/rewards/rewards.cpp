@@ -277,9 +277,10 @@ void ApplyRank(const Rng& reward_rng, const OfferContext& ctx, const Capabilitie
             unclash(c);
         }
     };
-    // Online only items and Naira reach the player (online_stage_reward_inventory.h): the rank's rules are Naira's alone there.
-    const auto liftable = [&ctx](const RewardChoice& c) {
-        return c.kind == RewardKind::Supplies || (!ctx.online && c.kind == RewardKind::Weapon);
+    // A gun or Naira, online too since guns reach the players there (online_stage_reward_inventory.h; 2026-12-20, the "Online: the
+    // same run as solo" workshop, desk next-online-work: "a good rank lifts a gun first", as solo).
+    const auto liftable = [](const RewardChoice& c) {
+        return c.kind == RewardKind::Supplies || c.kind == RewardKind::Weapon;
     };
     if (rank.enabled && marks < rank.legendary_from) {
         for (RewardChoice& c : out) {
@@ -294,9 +295,9 @@ void ApplyRank(const Rng& reward_rng, const OfferContext& ctx, const Capabilitie
     Rarity floor = rank.enabled ? rank.floor[static_cast<std::size_t>(marks)] : Rarity::Common;
     if (RarityIndex(ctx.floor) > RarityIndex(floor)) floor = ctx.floor;  // a champion boss's (OfferContext::floor)
     if (floor == Rarity::Common) return;
-    // Online only items and Naira reach the player (online_stage_reward_inventory.h): there the floor is Naira's alone.
+    // Perks stay off the online reward screen (online_stage_reward_inventory.h): there a gun or Naira meets the floor.
     const auto counts = [&ctx, &liftable](const RewardChoice& c) {
-        return ctx.online ? c.kind == RewardKind::Supplies : liftable(c) || c.kind == RewardKind::Perk;
+        return liftable(c) || (!ctx.online && c.kind == RewardKind::Perk);
     };
     const RewardChoice* best = nullptr;
     for (const RewardChoice& c : out) {
@@ -314,9 +315,9 @@ void ApplyRank(const Rng& reward_rng, const OfferContext& ctx, const Capabilitie
         }
         return found;
     };
-    // Offline a gun first, then Naira; online Naira only.
-    RewardChoice* lift = ctx.online ? bestOf(RewardKind::Supplies) : bestOf(RewardKind::Weapon);
-    if (lift == nullptr && !ctx.online) lift = bestOf(RewardKind::Supplies);
+    // A gun first, then Naira (online as offline).
+    RewardChoice* lift = bestOf(RewardKind::Weapon);
+    if (lift == nullptr) lift = bestOf(RewardKind::Supplies);
     // None of those: an item becomes Naira, else the lowest perk (a perk keeps its own rarity).
     RewardChoice* made = nullptr;
     for (auto it = out.rbegin(); made == nullptr && it != out.rend(); ++it) {

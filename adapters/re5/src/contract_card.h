@@ -4,8 +4,9 @@
 // card on the arena's HUD while it runs (what it asks, what it pays, how far it is, met or broken) and a line on the stage's
 // end (paid, or failed and the deposit lost). Bug report 2026-12-11 (MrPatriot, "Betting Event has no follow up"): "after the
 // match is over, I should know If I got the extra money or failed ... it would be cool to have a little challenge text just
-// to know it's on". The run decides it (rm::ArenaResult::contract_done); solo and split screen only, as The Bounty Board is left
-// out of online runs (rm::StopOnlineGap). No engine or drawing here (hud_modules.inc draws the card).
+// to know it's on". The run decides it (rm::ArenaResult::contract_done). Online (since 2026-12-20, desk next-online-work's
+// fixes) the host's heartbeat says its kind, count and target, and each PC reads what it pays from its own stops.json
+// (OnlineTerms). No engine or drawing here (hud_modules.inc draws the card).
 
 #include <algorithm>
 #include <cstdint>
@@ -32,6 +33,30 @@ struct Terms {
 
 inline Terms From(const rm::StopArenaMods& m) {
     return Terms{m.contract, m.contract_target, m.contract_naira, m.contract_reward, m.contract_deposit};
+}
+
+// An online arena's contract (2026-12-20, desk next-online-work's fixes: online it was a line of text, never solo's card):
+// the host's heartbeat names only its kind and a melee one's target, so its pay comes from this PC's own stops (both PCs
+// have the same file: the handshake's content hash), the online version of the choice that sets that contract; its deposit
+// is that choice's cost, as the run takes it (RunController::ChooseStop). None found: the kind and target with no pay.
+inline Terms OnlineTerms(const rm::StopsConfig& stops, const std::string& kind, int target) {
+    Terms t;
+    t.kind = kind;
+    t.target = kind == "melee" ? target : 0;
+    for (const rm::StopDef& def : stops.stops) {
+        const rm::StopDef online = rm::OnlineVersion(def);
+        for (const rm::StopChoice& choice : online.choices) {
+            for (const rm::StopOutcome* outcome : {&choice.win, &choice.lose}) {
+                const rm::StopArenaMods& next = outcome->next;
+                if (next.contract != kind || (kind == "melee" && next.contract_target != target)) continue;
+                t.naira = next.contract_naira;
+                t.reward = next.contract_reward;
+                t.deposit = choice.cost_naira;
+                return t;
+            }
+        }
+    }
+    return t;
 }
 
 inline std::string Upper(std::string s) {

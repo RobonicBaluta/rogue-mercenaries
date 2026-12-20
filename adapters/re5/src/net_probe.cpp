@@ -59,7 +59,7 @@ static_assert(online_runcard::kProtocol == 20 && online_runcard::kPacketSize == 
 static_assert(online_chest::Packet{}.size() == 88, "Update the native chest packet check as well");
 static_assert(online_specials::kPacketSize == 384, "Update the native specials packet check as well");
 static_assert(arena_wire::kPacketSize == 480, "Update the native arena packet check as well");
-static_assert(online_reward::kPacketSize == 832, "Update the native reward packet check as well");
+static_assert(online_reward::kPacketSize == 1016, "Update the native reward packet check as well");
 static_assert(online_selection::kPacketSize == 464, "Update the native selection packet check as well");
 static_assert(online_intermission::wire::kPacketSize == 576, "Update the native intermission packet check as well");
 constexpr DWORD kHandshakeTimeoutMs = 30000;
@@ -155,6 +155,16 @@ struct IntermissionExchange {
     online_intermission::wire::ActionInbox actions;
     std::optional<online_intermission::View> sentView;
     std::optional<online_intermission::Action> sentAction;
+    // In place (2026-12-20): `= {}` built a whole exchange on the stack first, 17 KB with format 12's view.
+    void Reset() {
+        armed = false;
+        host = false;
+        epoch = 0;
+        views.Clear();
+        actions.Clear();
+        sentView.reset();
+        sentAction.reset();
+    }
 };
 IntermissionExchange g_intermission;
 online_chest::Exchange g_chests;
@@ -170,7 +180,7 @@ online_stuck::Inbox g_stuckIn;
 LobbyHelloHeard g_lobbyHello;
 
 void ResetArenaStreamsLocked() {
-    g_inventory = {}; g_reward = {}; g_selection = {}; g_intermission = {}; g_chests = {}; g_specialsIn = {}; g_runCardIn = {};
+    g_inventory = {}; g_reward = {}; g_selection = {}; g_intermission.Reset(); g_chests = {}; g_specialsIn = {}; g_runCardIn = {};
     g_bonusIn = {};
     g_supplyIn = {};
 }
@@ -854,7 +864,7 @@ extern "C" __declspec(naked) void RmNetProbeCustomMessageDetour() {
         jne forward_to_game
         jmp consume_probe
     check_reward_size:
-        cmp dword ptr [esp + 4], 832
+        cmp dword ptr [esp + 4], 1016  // 832 until one offer's gun traits (2026-12-20)
         jne forward_to_game
         cmp dword ptr [edi + 4], 31524D52h  // "RMR1": online reward offer/choice
         jne forward_to_game
@@ -1205,7 +1215,7 @@ bool ArmIntermissionExchange(std::uint64_t epoch) {
     if (!window.hasSnapshot || window.lastSnapshot.epoch != epoch || window.lastSnapshot.phase != ArenaPhase::Cleared ||
         (!host && now - g_arena.snapshotAt > kArenaHeartbeatMs)) return false;
     if (g_intermission.armed) return g_intermission.epoch == epoch && IntermissionBoundLocked(live, host, now);
-    g_intermission = {};
+    g_intermission.Reset();
     g_intermission.armed = true;
     g_intermission.host = host;
     g_intermission.epoch = epoch;

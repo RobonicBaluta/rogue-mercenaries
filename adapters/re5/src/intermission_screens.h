@@ -1,5 +1,10 @@
 #pragma once
 
+#include <algorithm>
+#include <cctype>
+#include <string>
+#include <vector>
+
 #include "intermission_item_icons.h"
 #include "native_menu.h"
 #include "rm/content.h"
@@ -285,6 +290,101 @@ inline nativemenu::Item ArenaOption(const std::string& name, const std::string& 
     nativemenu::Item row{name, description, false, 0, "flag"};
     row.key = "arena/" + std::to_string(choice);
     return row;
+}
+
+// Text in the game font's letters (its help line where the overlay does not draw): signs said as words, no colon, semicolon or
+// apostrophe. Solo's Plain (mod.cpp) and the online screens' since 2026-12-20.
+inline std::string PlainText(const std::string& s) {
+    std::string out;
+    for (std::size_t i = 0; i < s.size(); ++i) {
+        const char c = s[i];
+        const bool digitNext = i + 1 < s.size() && std::isdigit(static_cast<unsigned char>(s[i + 1]));
+        // A sign starts a number; inside a name ("AK-74", "PSG-1") the hyphen stays (the font has it).
+        const bool wordBefore = i > 0 && std::isalnum(static_cast<unsigned char>(s[i - 1]));
+        if (c == '%') out += " percent";
+        else if (c == '+' && digitNext) out += "plus ";
+        else if (c == '-' && digitNext && !wordBefore) out += "minus ";
+        else if (c == ':' || c == ';') out += ",";  // the font has no colon or semicolon
+        else if (c == '/') out += " or ";
+        else if (c == '\'') continue;
+        else out += c;
+    }
+    return out;
+}
+
+// ---- a refine's lines and its card (the user's Shop Upgrade workshop, 2026-12-07): solo's (mod.cpp) and, since 2026-12-20, the
+// online shop's and rewards' (online_stage_ui.h; the "Online: the same run as solo" workshop, R1 "solo") ----
+inline std::vector<nativemenu::StatRow> StatRowsOf(const std::vector<rm::StatChange>& lines) {
+    std::vector<nativemenu::StatRow> rows;
+    for (const rm::StatChange& c : lines) rows.push_back({c.label, c.now, c.after});
+    return rows;
+}
+inline std::string CapitalFirst(std::string s) {
+    if (!s.empty() && s[0] >= 'a' && s[0] <= 'z') s[0] = static_cast<char>(s[0] - 'a' + 'A');
+    return s;
+}
+inline std::string UpperText(std::string s) {
+    for (char& c : s) c = static_cast<char>(c >= 'a' && c <= 'z' ? c - 'a' + 'A' : c);
+    return s;
+}
+// Its tier, its bonuses now -> after, its gains ("? ? ?" until it is bought or picked: `revealed`), then its element (the
+// choice at Epic, the evolution at Legendary). `take`: "buy" in the shop, "take" for a reward.
+inline std::vector<nativemenu::StatSection> RefineSectionsOf(const rm::RefineSummary& r, bool revealed, const char* take) {
+    std::vector<nativemenu::StatSection> out;
+    const std::string from(rm::RarityName(r.from)), to(rm::RarityName(r.to));
+    out.push_back({"", {{"RARITY", CapitalFirst(from), CapitalFirst(to), RarityColour(from), RarityColour(to)}}, ""});
+    if (!r.grow.empty()) out.push_back({"ITS BONUSES GROW", StatRowsOf(r.grow), ""});
+    if (!r.gains.empty()) {
+        const bool effects = std::all_of(r.gains.begin(), r.gains.end(), [](const auto& gain) { return gain.effect; });
+        nativemenu::StatSection gains{r.gains.size() > 1 ? "NEW BONUSES" : effects ? "NEW EFFECT" : "NEW BONUS", {}, ""};
+        for (const auto& gain : r.gains) {
+            if (revealed) gains.rows.push_back({"", gain.text, "", RarityColour(to)});
+            else gains.rows.push_back({"", "? ? ?", std::string("Revealed when you ") + take + " it", 0, 0, true});
+        }
+        out.push_back(std::move(gains));
+    }
+    if (!r.element.empty()) out.push_back({r.element_choice ? "THEN" : "ITS ELEMENT", {}, r.element + "."});
+    return out;
+}
+// Its card over the next screen once it is bought or picked: `gun` its name as the card writes it.
+inline nativemenu::RefineCard RefineCardOf(const rm::RefineSummary& r, std::string gun, std::uint32_t gameItem, std::string namedGun) {
+    nativemenu::RefineCard card;
+    card.gun = std::move(gun);
+    card.gameItem = gameItem;
+    card.namedGun = std::move(namedGun);
+    const std::string from(rm::RarityName(r.from)), to(rm::RarityName(r.to));
+    card.from = UpperText(from);
+    card.to = UpperText(to);
+    card.fromArgb = RarityColour(from);
+    card.toArgb = RarityColour(to);
+    card.grow = StatRowsOf(r.grow);
+    for (const auto& gain : r.gains) card.gains.push_back({gain.effect ? "NEW EFFECT" : "NEW BONUS", gain.text, ""});
+    if (!r.element_choice) card.element = r.element;
+    card.next = r.element_choice ? "Choose its element" : "Continue";
+    return card;
+}
+// The game font's help for the same lines (the overlay draws the rows; the game's own menu, without it, these).
+inline std::string SectionsText(const std::vector<nativemenu::StatSection>& sections) {
+    std::string out;
+    for (const auto& s : sections) {
+        for (const auto& r : s.rows) {
+            std::string label = r.label;
+            for (std::size_t i = 1; i < label.size(); ++i) label[i] = static_cast<char>(std::tolower(static_cast<unsigned char>(label[i])));
+            out += (out.empty() ? "" : "\n") + label + " " + r.now + (r.after.empty() ? "" : " to " + r.after);
+        }
+    }
+    return out;
+}
+// "   S: ONE RARE OR BETTER", the rank's floor on the reward screen's header (solo's RankRewardNote; online since 2026-12-20,
+// the "Online: the same run as solo" workshop: "a good rank lifts a gun first, and the header says so"); "" with none.
+inline std::string RankRewardNote(const rm::Content& content, rm::Rating rating, bool plus) {
+    const auto& rank = content.economy().rewards.rank;
+    if (!rank.enabled) return "";
+    const int marks = plus ? 5 : 4 - static_cast<int>(rm::RatingIndex(rating));
+    const rm::Rarity floor = rank.floor[static_cast<std::size_t>(std::clamp(marks, 0, 5))];
+    if (floor == rm::Rarity::Common) return "";
+    return "   " + (plus ? std::string("S+") : std::string(rm::RatingName(rating))) + ": ONE " + UpperText(std::string(rm::RarityName(floor))) +
+           " OR BETTER";
 }
 
 }  // namespace rmre5::intermission

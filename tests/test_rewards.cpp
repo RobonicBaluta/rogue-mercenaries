@@ -94,9 +94,10 @@ TEST_CASE("the arena's rank sets its offer's floor: S+ Epic or better, S Rare, A
     CHECK(legendaryUnranked > 0);  // no rank (the shop, a chest): the plain rolls, Legendary possible
 }
 
-TEST_CASE("the rank draws from a stream of its own and online lifts only Naira", "[rewards]") {
+TEST_CASE("the rank draws from a stream of its own and online lifts a gun first, as offline", "[rewards]") {
     // An online seat's rank once shifted the other seat's offer (test_online_run_session's results bridge): the rank must
-    // leave the reward stream where it found it, and online (items and Naira only reach the players) leave guns as rolled.
+    // leave the reward stream where it found it. Online it lifted only Naira while guns did not reach the players; they do
+    // now, so a good rank lifts a gun first there too (2026-12-20, desk next-online-work), never a perk (none online).
     auto content = test::Load(test::EditFixture([](nlohmann::json&, nlohmann::json&, nlohmann::json&, nlohmann::json&, nlohmann::json& economy) {
         economy["rewards"]["rank"] = {{"floor", {{"A", "uncommon"}, {"S", "rare"}, {"S+", "epic"}}}, {"floor_legendary", 0.33},
                                       {"splus_no_common", true}, {"legendary_from", "A"}};
@@ -120,7 +121,7 @@ TEST_CASE("the rank draws from a stream of its own and online lifts only Naira",
         for (const RewardChoice& c : GenerateRewardOffer(rng, ctx, [&serial] { return "w" + std::to_string(++serial); })) got.push_back(full(c));
         return got;
     };
-    int changed = 0, onlineLifted = 0;
+    int changed = 0, onlineLifted = 0, onlineGuns = 0;
     for (int marks : {0, 1, 3, 4, 5}) {
         for (std::uint64_t seed = 1; seed <= 150; ++seed) {
             INFO("marks " << marks << " seed " << seed);
@@ -139,24 +140,44 @@ TEST_CASE("the rank draws from a stream of its own and online lifts only Naira",
 
             OfferContext online = ranked;
             online.online = true;
+            OfferContext onlineUnranked = plain;
+            onlineUnranked.online = true;
             Rng c = Rng::Derive(seed, streams::kReward);
             int serialC = 0;
             Rng d = Rng::Derive(seed, streams::kReward);
             int serialD = 0;
-            const auto onlinePlain = GenerateRewardOffer(d, plain, [&serialD] { return "w" + std::to_string(++serialD); });
+            const auto onlinePlain = GenerateRewardOffer(d, onlineUnranked, [&serialD] { return "w" + std::to_string(++serialD); });
             const auto onlineRanked = GenerateRewardOffer(c, online, [&serialC] { return "w" + std::to_string(++serialC); });
+            CHECK(c.draws() == d.draws());
             REQUIRE(onlinePlain.size() == onlineRanked.size());
-            for (std::size_t i = 0; i < onlinePlain.size(); ++i) {
-                if (onlinePlain[i].kind == RewardKind::Weapon) CHECK(full(onlineRanked[i]) == full(onlinePlain[i]));
-                if (full(onlineRanked[i]) != full(onlinePlain[i])) {
-                    CHECK(onlineRanked[i].kind == RewardKind::Supplies);
-                    ++onlineLifted;
-                }
+            bool gunLifted = false, nairaLifted = false, hadGun = false, perksOnly = true;
+            for (const RewardChoice& choice : onlinePlain) {
+                hadGun |= choice.kind == RewardKind::Weapon;
+                perksOnly &= choice.kind == RewardKind::Perk;
             }
+            for (std::size_t i = 0; i < onlinePlain.size(); ++i) {
+                if (full(onlineRanked[i]) == full(onlinePlain[i])) continue;
+                // A gun remade at the floor keeps its instance id; Naira takes a new sum; a perk is never lifted (none reach the
+                // online reward screen), only made Naira at the floor when the offer has nothing else.
+                CHECK((onlinePlain[i].kind != RewardKind::Perk || (perksOnly && onlineRanked[i].kind == RewardKind::Supplies)));
+                if (onlineRanked[i].kind == RewardKind::Weapon) {
+                    CHECK(onlineRanked[i].weapon.instance_id == onlinePlain[i].weapon.instance_id);
+                    gunLifted = true;
+                } else {
+                    CHECK(onlineRanked[i].kind == RewardKind::Supplies);
+                    nairaLifted = true;
+                }
+                ++onlineLifted;
+            }
+            onlineGuns += gunLifted ? 1 : 0;
+            // The floor's lift goes to a gun when the offer has one (Naira changes beside it only by the Legendary cap or
+            // S+'s no-Common rule, which marks 0 and 5 test; at A and S the floor alone moves Naira).
+            if ((marks == 3 || marks == 4) && hadGun && nairaLifted) CHECK(gunLifted);
         }
     }
     CHECK(changed > 0);       // the rank did change offers
-    CHECK(onlineLifted > 0);  // and online it lifted Naira
+    CHECK(onlineLifted > 0);  // and online it lifted something
+    CHECK(onlineGuns > 0);    // a gun among them
 }
 
 TEST_CASE("reward offers are distinct and respect pools", "[rewards]") {

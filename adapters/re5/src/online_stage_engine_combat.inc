@@ -66,7 +66,10 @@ struct OnlineStageCombat {
         std::uint64_t ticket = 0;
         int hp = 0;
         double spawnedAt = 0.0;
+        bool elite = true;
+        std::string unitClass;  // a regular enemy's, said once a class an arena
     };
+    std::set<std::string> healthToldClasses;  // the classes whose health this arena has said
     std::vector<EliteHealth> eliteHealth;
     // A "?" stop's arena online (2026-12-20, the other 8 stops online): Hunted's big one breaking in (its unit, its health
     // set while it settles as the champion's is), and what the log said of the arena's contract.
@@ -872,20 +875,25 @@ struct OnlineStageCombat {
                     continue;  // the batch's other enemies still come
                 }
                 lastActivity = now;
-                if (!request.elite.empty()) {
-                    // M11b B6 (2026-11-30): an elite as offline's director spawn makes it: a mini-boss's health hp_mult times its
-                    // class's (economy enemy_health, else its own) as it settles (ObserveElites), its looks and tricks
-                    // (RegisterElite: its arena's, listed to the guest in the heartbeat), its kill paid as an elite's.
-                    const double mult = EliteHpMult(request.elite);
+                // Its class's own health (economy.json enemy_health: the game's Mercenaries values) as solo's director spawn
+                // sets it, for every regular enemy and add without a health of its own (2026-12-20, desk next-online-work's
+                // fixes: online left every big Majini at RE5's 1,000), set while it settles (ObserveElites). An elite as offline's
+                // makes it (M11b B6, 2026-11-30): a mini-boss's health hp_mult times its class's (else its own), its looks and
+                // tricks (RegisterElite: its arena's, listed to the guest in the heartbeat), its kill paid as an elite's.
+                if (!request.boss && request.hp <= 0) {
+                    const bool elite = !request.elite.empty();
+                    const double mult = elite ? EliteHpMult(request.elite) : 1.0;
                     int own = 0;
                     if (const auto it = g->content->economy().enemy_health.find(request.unit_class); it != g->content->economy().enemy_health.end())
                         own = it->second;
-                    else if (const auto hp = engine::ReadHp(unit); hp && hp->max > 0)
-                        own = hp->max;
-                    const int want = own > 0 && mult != 1.0 ? static_cast<int>(std::clamp<long>(std::lround(own * mult), 1, 32000)) : 0;
-                    eliteTickets[request.ticket] = request.elite;
-                    if (want > 0) eliteHealth.push_back({unit, request.ticket, want, now});
-                    RegisterElite(unit, request.elite, now, want);
+                    else if (mult != 1.0)
+                        if (const auto hp = engine::ReadHp(unit); hp && hp->max > 0) own = hp->max;
+                    const int want = own > 0 ? static_cast<int>(std::clamp<long>(std::lround(own * mult), 1, 32000)) : 0;
+                    if (want > 0) eliteHealth.push_back({unit, request.ticket, want, now, elite, request.unit_class});
+                    if (elite) {
+                        eliteTickets[request.ticket] = request.elite;
+                        RegisterElite(unit, request.elite, now, mult != 1.0 ? want : 0);
+                    }
                 }
                 if (isBoss) boss.Spawned(unit, id, request.ticket, request.hp, request.unit_class, ownBoss->name, now);
                 if (isBoss) SayBoss();  // the announcer's warning on the host's PC (the guest's from the boss bar)
@@ -1123,15 +1131,21 @@ struct OnlineStageCombat {
         lastActivity = now;
     }
 
-    // An elite's health (M11b B6): set while it settles (its first updates may still write its own), then left alone.
+    // An enemy's health (M11b B6; every enemy since 2026-12-20): set while it settles (its first updates may still write its
+    // own), then left alone.
     void ObserveElites(double now) {
         for (auto it = eliteHealth.begin(); it != eliteHealth.end();) {
             const auto* tracked = tracker ? tracker->Find(it->unit) : nullptr;
             const bool same = tracked && tracked->ticket == it->ticket;
             if (same) {
                 const auto hp = engine::ReadHp(it->unit);
-                if (hp && hp->hp > 0 && hp->max != it->hp && engine::SetHealth(it->unit, it->hp))
-                    RM_LOGI("online combat: elite ticket=%llu health %d/%d -> %d", static_cast<unsigned long long>(it->ticket), hp->hp, hp->max, it->hp);
+                if (hp && hp->hp > 0 && hp->max != it->hp && engine::SetHealth(it->unit, it->hp)) {
+                    if (it->elite)
+                        RM_LOGI("online combat: elite ticket=%llu health %d/%d -> %d", static_cast<unsigned long long>(it->ticket), hp->hp, hp->max, it->hp);
+                    else if (healthToldClasses.insert(it->unitClass).second)
+                        RM_LOGI("online combat: %s ticket=%llu health %d/%d -> %d (its class's, economy enemy_health; said once a class an arena)",
+                                it->unitClass.c_str(), static_cast<unsigned long long>(it->ticket), hp->hp, hp->max, it->hp);
+                }
             }
             it = !same || now - it->spawnedAt > 3.0 ? eliteHealth.erase(it) : std::next(it);
         }

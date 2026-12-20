@@ -5630,11 +5630,7 @@ void LogOffersOnce(const char* what, const std::vector<rm::OfferView>& offers) {
 // what changes, in percent; numbers tick over on buying; a refine's new bonus secret until bought or picked; a card reveals
 // it, at every refine between arenas (a chest's in the arena keeps its line) ----
 
-std::vector<nativemenu::StatRow> StatRows(const std::vector<rm::StatChange>& lines) {
-    std::vector<nativemenu::StatRow> rows;
-    for (const rm::StatChange& c : lines) rows.push_back({c.label, c.now, c.after});
-    return rows;
-}
+std::vector<nativemenu::StatRow> StatRows(const std::vector<rm::StatChange>& lines) { return intermission::StatRowsOf(lines); }
 
 // An upgrade's lines: every stat it moves, now -> after: its damage first, then the game's own tables' (rounds, reload, fire
 // rate, piercing, critical), then its level extras.
@@ -5655,23 +5651,9 @@ std::vector<nativemenu::StatSection> UpgradeSections(const rm::OfferView& o) {
 
 // A refine's lines: its tier, its bonuses now -> after, its gains ("? ? ?" until it is bought or picked: `revealed`), then its
 // element (the choice at Epic, the evolution at Legendary). `take`: "buy" in the shop, "take" for a reward.
+// (intermission::RefineSectionsOf: the online screens draw the same since 2026-12-20.)
 std::vector<nativemenu::StatSection> RefineSections(const rm::OfferView& o, bool revealed, const char* take) {
-    const rm::RefineSummary& r = o.refine;
-    std::vector<nativemenu::StatSection> out;
-    const std::string from(rm::RarityName(r.from)), to(rm::RarityName(r.to));
-    out.push_back({"", {{"RARITY", Capitalised(from), Capitalised(to), RarityColour(from), RarityColour(to)}}, ""});
-    if (!r.grow.empty()) out.push_back({"ITS BONUSES GROW", StatRows(r.grow), ""});
-    if (!r.gains.empty()) {
-        const bool effects = std::all_of(r.gains.begin(), r.gains.end(), [](const auto& gain) { return gain.effect; });
-        nativemenu::StatSection gains{r.gains.size() > 1 ? "NEW BONUSES" : effects ? "NEW EFFECT" : "NEW BONUS", {}, ""};
-        for (const auto& gain : r.gains) {
-            if (revealed) gains.rows.push_back({"", gain.text, "", RarityColour(to)});
-            else gains.rows.push_back({"", "? ? ?", std::string("Revealed when you ") + take + " it", 0, 0, true});
-        }
-        out.push_back(std::move(gains));
-    }
-    if (!r.element.empty()) out.push_back({r.element_choice ? "THEN" : "ITS ELEMENT", {}, r.element + "."});
-    return out;
+    return intermission::RefineSectionsOf(o.refine, revealed, take);
 }
 
 // A shop refine as it was offered (its gun as it was then): kept while it is not bought, returned once it is; nullptr when
@@ -5696,35 +5678,14 @@ void RefineReward(nativemenu::Item& item, const rm::OfferView& o) {
 }
 
 // The game font's help for the same lines (the overlay draws the rows; the game's own menu, without it, these).
-std::string SectionsHelp(const std::vector<nativemenu::StatSection>& sections) {
-    std::string out;
-    for (const auto& s : sections) {
-        for (const auto& r : s.rows) {
-            std::string label = r.label;
-            for (std::size_t i = 1; i < label.size(); ++i) label[i] = static_cast<char>(std::tolower(static_cast<unsigned char>(label[i])));
-            out += (out.empty() ? "" : "\n") + label + " " + r.now + (r.after.empty() ? "" : " to " + r.after);
-        }
-    }
-    return Plain(out);
-}
+std::string SectionsHelp(const std::vector<nativemenu::StatSection>& sections) { return Plain(intermission::SectionsText(sections)); }
 
 // A refine's card from its offer (as offered: the snapshot before it was bought or picked).
 nativemenu::RefineCard RefineCardOf(const rm::OfferView& o) {
-    nativemenu::RefineCard card;
-    card.gun = Upper(o.title.rfind("Refine ", 0) == 0 ? o.title.substr(7) : o.title);
+    std::uint32_t gameItem = 0;
     if (const rm::WeaponBaseDef* base = g->content->FindWeapon(o.base_id); base != nullptr && base->game_item > 0)
-        card.gameItem = static_cast<std::uint32_t>(base->game_item);
-    card.namedGun = o.named_id;
-    const std::string from(rm::RarityName(o.refine.from)), to(rm::RarityName(o.refine.to));
-    card.from = Upper(from);
-    card.to = Upper(to);
-    card.fromArgb = RarityColour(from);
-    card.toArgb = RarityColour(to);
-    card.grow = StatRows(o.refine.grow);
-    for (const auto& gain : o.refine.gains) card.gains.push_back({gain.effect ? "NEW EFFECT" : "NEW BONUS", gain.text, ""});
-    if (!o.refine.element_choice) card.element = o.refine.element;
-    card.next = o.refine.element_choice ? "Choose its element" : "Continue";
-    return card;
+        gameItem = static_cast<std::uint32_t>(base->game_item);
+    return intermission::RefineCardOf(o.refine, Upper(o.title.rfind("Refine ", 0) == 0 ? o.title.substr(7) : o.title), gameItem, o.named_id);
 }
 
 // The refines just bought or picked, played over the next screens of the seat that took them until a press closes them (the
@@ -5787,23 +5748,7 @@ std::string Plural(std::int64_t n, const char* unit) {
 }
 
 // The game's menu font has no '%', '+', ':' or '/' glyphs; spell them out.
-std::string Plain(const std::string& s) {
-    std::string out;
-    for (std::size_t i = 0; i < s.size(); ++i) {
-        const char c = s[i];
-        const bool digitNext = i + 1 < s.size() && std::isdigit(static_cast<unsigned char>(s[i + 1]));
-        // A sign starts a number; inside a name ("AK-74", "PSG-1") the hyphen stays (the font has it).
-        const bool wordBefore = i > 0 && std::isalnum(static_cast<unsigned char>(s[i - 1]));
-        if (c == '%') out += " percent";
-        else if (c == '+' && digitNext) out += "plus ";
-        else if (c == '-' && digitNext && !wordBefore) out += "minus ";
-        else if (c == ':' || c == ';') out += ",";  // the font has no colon or semicolon
-        else if (c == '/') out += " or ";
-        else if (c == '\'') continue;
-        else out += c;
-    }
-    return out;
-}
+std::string Plain(const std::string& s) { return intermission::PlainText(s); }  // the online screens' too
 
 // The skin the next run wears: the chosen one if it is unlocked, else the
 // character's default.
@@ -7646,14 +7591,7 @@ std::string StyleRankName(int marks) { return marks > 0 ? rm::score::MarkLetter(
 // floor (B, C).
 std::string RankRewardNote(const rm::RunSnapshot& s) {
     if (!s.last_result || s.last_result->style || !g || !g->content) return "";
-    const auto& rank = g->content->economy().rewards.rank;
-    if (!rank.enabled) return "";
-    const rm::ArenaResult& r = *s.last_result;
-    const int marks = r.plus ? 5 : 4 - static_cast<int>(rm::RatingIndex(r.rating));
-    const rm::Rarity floor = rank.floor[static_cast<std::size_t>(std::clamp(marks, 0, 5))];
-    if (floor == rm::Rarity::Common) return "";
-    return "   " + (r.plus ? std::string("S+") : std::string(rm::RatingName(r.rating))) + ": ONE " +
-           Upper(std::string(rm::RarityName(floor))) + " OR BETTER";
+    return intermission::RankRewardNote(*g->content, s.last_result->rating, s.last_result->plus);
 }
 
 // "2 min", "90 s": a style stage's length.
@@ -22374,7 +22312,8 @@ struct PanelReading {
 };
 
 // A stop's contract while its arena runs (contract_card.h; bug report 2026-12-11, "Betting Event has no follow up"): what it
-// asks said once an arena, and met or broken as it turns, in the log and the messages. `who`: "solo" or "split screen".
+// asks said once an arena, and met or broken as it turns, in the log and the messages. `who`: "solo", "split screen",
+// "online, host" or "online, guest".
 void NoteContract(const contract::Terms& t, int melee, int hits, const char* who) {
     static int generation = -2, arena = -2;
     static std::uint64_t epoch = 0;
@@ -22456,6 +22395,25 @@ std::optional<PanelReading> ReadPanel(double now) {
         WithSpecialsRun([&] {
             if (SpecialsOnline()) data.seats[static_cast<std::size_t>(data.owner)].charm = CharmCounter(now);
         });
+        // A stop's contract online (2026-12-20, desk next-online-work's fixes: solo's card in place of a line of text): the
+        // host's heartbeat's kind, count and target, its pay from this PC's own stops.json (contract::OnlineTerms, kept for the
+        // arena: it reads every stop's online version).
+        if (state->stop && state->stop->contract != netprobe::ArenaStop::kNoContract) {
+            const auto& st = *state->stop;
+            const std::string kind = st.contract == netprobe::ArenaStop::kMelee ? "melee" : "no_hit";
+            static std::string termsKind;
+            static int termsTarget = -1;
+            static contract::Terms terms;
+            if (termsKind != kind || termsTarget != st.contractTarget) {
+                termsKind = kind;
+                termsTarget = st.contractTarget;
+                terms = contract::OnlineTerms(g->content->stops(), kind, st.contractTarget);
+            }
+            data.contract = terms;
+            data.contractMelee = st.contractCount;
+            data.contractHits = st.contractLost ? 1 : 0;
+            NoteContract(terms, data.contractMelee, data.contractHits, g->onlineWave.isHost ? "online, host" : "online, guest");
+        }
         // Both players' curses, as the host's run has them (its supply message on the guest's PC).
         if (std::array<std::uint32_t, 2> wire{}; OnlineSeatCurses(wire)) {
             data.cursesKnown = true;
@@ -35665,7 +35623,8 @@ void UpdateMatchStatus() {
                                (st.contractCount >= st.contractTarget ? " DONE" : "");
                 else if (st.contract == netprobe::ArenaStop::kNoHit)
                     contract = st.contractLost ? "NO HIT CONTRACT LOST" : "NO HIT CONTRACT";
-                if (!contract.empty()) hud.right += (hud.right.empty() ? "" : "   ") + contract;
+                // Solo's CONTRACT card says it when the fight HUD draws it (2026-12-20, desk next-online-work's fixes).
+                if (!contract.empty() && (!CombatIntelEnabled() || !g_hudLayout.contract.on)) hud.right += (hud.right.empty() ? "" : "   ") + contract;
             }
         } else {
             hud.notice = wave.displayPhase == 2 ? "ARENA CLEARED" : "PREPARING ARENA";
@@ -39069,10 +39028,15 @@ private:
             if (hit.enemy == g_jillClone.unit) CloneHitTaken(hit);
         }
         // Online (M11b B3): the host takes each player hit's attacker's run multiplier, and its online boss's share (Jill's
-        // explosions and repeat hits, above; 1 for any other enemy).
+        // explosions and repeat hits, above; 1 for any other enemy). An armored mini-boss's armor takes its share of the hit as
+        // solo's does (2026-12-20, desk next-online-work's fixes: online, gun hits went straight through it; only explosions,
+        // below, wore it down); the guest's copies are remote (1).
         if (OnlineArenaOwnsMatch()) {
             std::lock_guard lock(g->mutex);
-            if (const auto online = OnlineHostOutgoing(hit)) return static_cast<float>(*online * explosiveShare);
+            if (const auto online = OnlineHostOutgoing(hit)) {
+                const double mult = *online * explosiveShare;
+                return static_cast<float>(mult * ArmoredShare(hit.enemy, hit.damage * mult, Now()));
+            }
             OnlineThrownOnBoss(hit.enemy, hit.attacker);
         }
         if (!hit.attackerIsLocal) {  // grenades, bombs and barrels: a Mine Layer's bombs hit harder (MineHit), a pouch's grenades (GrenadeHit)

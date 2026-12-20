@@ -101,6 +101,7 @@ public:
                 offers_[seat][count_[seat]++] = std::move(o);
             }
             if (!count_[seat]) return Fail("NO ITEM OR NAIRA REWARDS AVAILABLE IN THIS TEST");
+            AttachTraits(offers_[seat], count_[seat], *s, sourceIndex_[seat]);
             // Four choices (Shade in the Ruins' Pray, 2026-12-20) go to the guest in the wire's four-row layout: each title and
             // detail cut to it (the guest's screen fills a cut perk's detail back from its own perks.json).
             if (seat == 1)
@@ -112,6 +113,33 @@ public:
             offered_[seat] = true;
         }
         return true;
+    }
+
+    // Solo's look (2026-12-20, the "Online: the same run as solo" workshop, R1 "solo"): one offer's gun traits go with the
+    // offer, a refine's first (its panel, then the REFINED card once taken), else a gun's (every trait, past its cut detail).
+    static void AttachTraits(std::array<online_reward::Offer, online_reward::kMaxChoices>& offers, std::size_t count,
+                             const rm::RunSnapshot& s, const std::array<std::size_t, online_reward::kMaxChoices>& source) {
+        for (const bool refine : {true, false}) {
+            for (std::size_t i = 0; i < count && i < offers.size(); ++i) {
+                if (source[i] >= s.reward_offers.size()) continue;
+                const auto& v = s.reward_offers[source[i]];
+                online_reward::Offer with = offers[i];
+                if (refine && v.kind == "refine") {
+                    with.refined = online_traits::FromWeapon(v.weapon);
+                    if (with.refined.known && v.held) with.gun = online_traits::FromWeapon(*v.held);
+                } else if (!refine && v.kind == "weapon") {
+                    with.gun = online_traits::FromWeapon(v.weapon);
+                } else {
+                    continue;
+                }
+                // Both guns too big: the refined gun alone still draws its lines and its card (nothing grows on them).
+                if (with.gun.known && with.refined.known && 1 + online_reward::TraitsBytes(with) > online_reward::kTraitsSize) with.gun = {};
+                if (online_reward::HasTraits(with) && 1 + online_reward::TraitsBytes(with) <= online_reward::kTraitsSize) {
+                    offers[i] = std::move(with);
+                    return;
+                }
+            }
+        }
     }
 
     // Guest input must come from PendingRewardChoice after transport binding.

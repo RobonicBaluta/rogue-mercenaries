@@ -1,5 +1,8 @@
 #pragma once
 
+// View format 12 (2026-12-20, the "Online: the same run as solo" workshop, desk next-online-work: eight packets; twenty rows
+// in place of thirteen; each row's tier and its gun's traits (online_gun_traits.h), the shop's free restocks and the seat's
+// guns' tiers after the "?" stop's block).
 // View format 11 (2026-12-09: a "?" stop's block after the voted maps, the Stop and Pick phases and the VoteStop and PickStop
 // actions; the Online: What's Next workshop, q-stops "next", N3 "vote").
 // View format 10 (2026-12-06: the maps as online_maps::WireCode, so a campaign area fits a byte; format 9 the key itself).
@@ -28,7 +31,7 @@ using online_inventory::Write32;
 using online_inventory::Write16;
 using online_inventory::Write64;
 constexpr std::size_t kHeader = 48, kChunk = 528, kPacketSize = kHeader + kChunk;
-constexpr std::size_t kViewChunks = 4;
+constexpr std::size_t kViewChunks = 8;  // 4 until format 12
 constexpr std::size_t kBodySize = kChunk * kViewChunks;
 constexpr std::size_t kRowsOffset = 16 + 1 + kStatusLimit + 1 + kOwnerLimit;
 constexpr std::size_t kRowSize = 143;
@@ -40,9 +43,17 @@ constexpr std::size_t kPartnerVoteOffset = kBoxOffset + 1 + kBoxSlots * kBoxEntr
 constexpr std::size_t kVoteStagesOffset = kPartnerVoteOffset + 1;  // P1's and P2's voted maps plus one (0: none)
 constexpr std::size_t kStopOffset = kVoteStagesOffset + 2;  // the "?" stop's block (StopBlock)
 constexpr std::size_t kStopSize = 13;
-constexpr std::size_t kSpareOffset = kStopOffset + kStopSize;  // zero up to the destination byte
-constexpr std::uint8_t kViewFormat = 11;
-static_assert(kSpareOffset <= kBodySize - 1, "the team box ends before the destination byte");
+constexpr std::size_t kRarityOffset = kStopOffset + kStopSize;  // each row's tier plus one (Row::rarity)
+constexpr std::size_t kFreeRestocksOffset = kRarityOffset + kMaxRows;
+constexpr std::size_t kGunTiersOffset = kFreeRestocksOffset + 1;  // count, then (gun, rarity) pairs
+constexpr std::size_t kSalePercentOffset = kGunTiersOffset + 1 + kMaxGunTiers * 2;
+constexpr std::size_t kTraitsOffset = kSalePercentOffset + 1;
+// The rows' traits, in row order: each row's mask (1 its gun, 2 its refined gun), then those guns (online_traits::Put); zero
+// after them up to the destination byte.
+constexpr std::size_t kTraitsRoom = kBodySize - 1 - kTraitsOffset;
+constexpr std::uint8_t kTraitGun = 1, kTraitRefined = 2;
+constexpr std::uint8_t kViewFormat = 12;
+static_assert(kTraitsOffset + 512 <= kBodySize - 1, "room for the rows' traits before the destination byte");
 static_assert(10 + online_inventory::kPacketSize <= kChunk);
 using Packet = std::array<std::uint8_t, kPacketSize>;
 using Body = std::array<std::uint8_t, kBodySize>;
@@ -96,8 +107,40 @@ inline bool ValidStop(const View& v) {
         return false;
     return v.phase != Phase::Stop || !s.chosen;
 }
+// The bytes the rows' traits take (a mask for each row, then its guns).
+inline std::size_t TraitsBytes(const View& v) {
+    std::size_t n = 0;
+    for (std::size_t i = 0; i < v.count && i < kMaxRows; ++i) n += 1 + online_traits::Size(v.rows[i].gun) + online_traits::Size(v.rows[i].refined);
+    return n;
+}
+// Drops traits from the last rows that have them until they fit (those rows keep their text): the host's view always sends.
+inline void FitTraits(View& v) {
+    for (std::size_t i = std::min<std::size_t>(v.count, kMaxRows); i-- > 0 && TraitsBytes(v) > kTraitsRoom;) {
+        v.rows[i].gun = {};
+        v.rows[i].refined = {};
+    }
+}
+// A row's tier and traits: a gun's on a gun for sale, a refine (or an upgrade's gun), a stop's pick; a refined gun on a refine
+// or a stop's pick.
+inline bool ValidTraits(const Row& row) {
+    if (row.rarity > rm::kRarityCount || !online_traits::Valid(row.gun) || !online_traits::Valid(row.refined)) return false;
+    if (row.gun.known && row.kind != Kind::Purchase && row.kind != Kind::Upgrade && row.kind != Kind::PickStop) return false;
+    return !row.refined.known || row.kind == Kind::Upgrade || row.kind == Kind::PickStop;
+}
+inline bool ValidGunTiers(const View& v) {
+    if (v.gunTierCount > kMaxGunTiers) return false;
+    for (std::size_t i = 0; i < kMaxGunTiers; ++i) {
+        const auto& t = v.gunTiers[i];
+        if (i >= v.gunTierCount ? !(t == GunTier{}) : (!t.gun || t.rarity >= rm::kRarityCount)) return false;
+        for (std::size_t j = 0; j < i && i < v.gunTierCount; ++j)
+            if (v.gunTiers[j].gun == t.gun) return false;
+    }
+    return true;
+}
 inline bool ValidView(const View& v) {
-    if (v.gunStepCount > kMaxGunSteps || !ValidBox(v) || !ValidStop(v)) return false;
+    if (v.gunStepCount > kMaxGunSteps || !ValidBox(v) || !ValidStop(v) || !ValidGunTiers(v)) return false;
+    if (v.freeRestocks && v.phase != Phase::Shop) return false;
+    if (v.salePercent && (v.salePercent < 50 || v.salePercent > 100)) return false;
     for (std::size_t i = 0; i < kMaxGunSteps; ++i) {
         const auto& step = v.gunSteps[i];
         if (i >= v.gunStepCount ? !(step == GunStep{}) : (!step.gun || !step.steps || step.steps > 60)) return false;
@@ -119,7 +162,8 @@ inline bool ValidView(const View& v) {
     for (std::size_t i = 0; i < kMaxRows; ++i) {
         const auto& row = v.rows[i];
         if (i >= v.count) { if (!(row == Row{})) return false; continue; }
-        if (!ValidKind(row.kind) || row.kind == Kind::ReadyForMap || OrganizerKind(row.kind) || row.title.empty() || !Printable(row.title, kTitleLimit) || !Printable(row.detail, kDetailLimit)) return false;
+        if (!ValidKind(row.kind) || row.kind == Kind::ReadyForMap || OrganizerKind(row.kind) || row.title.empty() || !Printable(row.title, kTitleLimit) || !Printable(row.detail, kDetailLimit) ||
+            !ValidTraits(row)) return false;
         if (row.kind == Kind::Purchase) {
             if (!row.gameItem || !row.quantity || row.quantity > online_inventory::kMaxCount ||
                 (row.purchased && row.enabled) || !Printable(row.catalogId, kCatalogLimit)) return false;
@@ -129,7 +173,8 @@ inline bool ValidView(const View& v) {
             // The gun it is for (its item, for its picture), no count, no catalog id.
             // A character skill's upgrade (2026-12-10) has no gun and the catalog id kSkillUpgradeId.
             if (v.phase != Phase::Shop || (row.gameItem && (row.gameItem < 0x0100 || row.gameItem > 0x01FF)) || row.quantity ||
-                (!row.catalogId.empty() && (row.catalogId != kSkillUpgradeId || row.gameItem)) || (row.purchased && row.enabled))
+                (!row.catalogId.empty() && (!IsSkillUpgrade(row.catalogId) || row.gameItem || !Printable(row.catalogId, kCatalogLimit))) ||
+                (row.purchased && row.enabled))
                 return false;
         } else if (row.kind == Kind::VoteStop) {
             // A stop's choice: its cost (price), the item it hands over (gameItem), nothing bought.
@@ -139,18 +184,18 @@ inline bool ValidView(const View& v) {
             if (v.phase != Phase::Pick || row.quantity > online_inventory::kMaxCount || row.purchased ||
                 !Printable(row.catalogId, kCatalogLimit)) return false;
         } else if (row.kind == Kind::ChooseElement) {
-            // The refined gun's item, the element offered (none for the random one), never bought or priced. Also after a
-            // stop's element re-pick (Phase::Pick).
+            // The refined gun's item, the element offered (none for the random one), never bought or priced; its catalog id the
+            // gun's (weapons.json id: its screen names it, 2026-12-20). Also after a stop's element re-pick (Phase::Pick).
             const int element = ElementOf(row.quantity);
             const bool random = row.choice == kRandomElement;
             if ((v.phase != Phase::Shop && v.phase != Phase::Pick) || row.choice > kRandomElement || (row.gameItem && (row.gameItem < 0x0100 || row.gameItem > 0x01FF)) ||
                 (random ? row.quantity != 0 : (element < 0 || element >= kElementKinds || (row.quantity & ~(kEvolvedElement | 0xFF)))) ||
-                row.price || row.purchased || !row.catalogId.empty()) return false;
+                row.price || row.purchased || !Printable(row.catalogId, kCatalogLimit)) return false;
         } else if (row.gameItem || row.quantity || row.purchased ||
                    (!row.catalogId.empty() && !(row.kind == Kind::VoteRoute && (row.catalogId == kStopRouteId || ValidLookRoute(row.catalogId)))) ||
                    (row.kind != Kind::Reroll && row.price)) return false;
     }
-    return true;
+    return TraitsBytes(v) <= kTraitsRoom;
 }
 inline bool ValidAction(const Action& a) {
     return a.epoch && a.request && a.viewRevision && ValidKind(a.kind) &&
@@ -207,6 +252,26 @@ inline bool EncodeBody(const View& v, Body& body) {
         s[7] = v.stop.heal; s[8] = v.stop.hurt; s[9] = v.stop.ammo;
         Write16(s + 10, v.stop.takeItem);
     }
+    // Format 12: the rows' tiers, the free restocks, the guns' tiers, the rows' traits.
+    for (std::size_t i = 0; i < v.count; ++i) body[kRarityOffset + i] = v.rows[i].rarity;
+    body[kFreeRestocksOffset] = v.freeRestocks;
+    body[kGunTiersOffset] = v.gunTierCount;
+    for (std::size_t i = 0; i < v.gunTierCount; ++i) {
+        body[kGunTiersOffset + 1 + i * 2] = v.gunTiers[i].gun;
+        body[kGunTiersOffset + 2 + i * 2] = v.gunTiers[i].rarity;
+    }
+    body[kSalePercentOffset] = v.salePercent;
+    {
+        std::uint8_t* t = body.data() + kTraitsOffset;
+        const std::uint8_t* end = body.data() + kBodySize - 1;
+        for (std::size_t i = 0; i < v.count; ++i) {
+            const auto& row = v.rows[i];
+            if (t >= end) return false;
+            *t++ = static_cast<std::uint8_t>((row.gun.known ? kTraitGun : 0) | (row.refined.known ? kTraitRefined : 0));
+            if (row.gun.known && !online_traits::Put(t, end, row.gun)) return false;
+            if (row.refined.known && !online_traits::Put(t, end, row.refined)) return false;
+        }
+    }
     body.back() = code(v.destination);
     Write64(body.data() + 4, v.supplies); Write32(body.data() + 12, v.acknowledged);
     PutText(body.data() + 16, v.status, kStatusLimit);
@@ -256,8 +321,27 @@ inline bool DecodeBody(const Body& body, std::uint64_t epoch, std::uint32_t revi
         row.gameItem = Read16(q + 138);
         row.quantity = Read16(q + 140);
         row.purchased = q[142] != 0;
+        row.rarity = body[kRarityOffset + i];
     }
-    if (std::any_of(body.begin() + kSpareOffset, body.end() - 1, [](auto b) { return b != 0; })) return false;
+    for (std::size_t i = v.count; i < kMaxRows; ++i)
+        if (body[kRarityOffset + i]) return false;
+    v.freeRestocks = body[kFreeRestocksOffset];
+    v.gunTierCount = body[kGunTiersOffset];
+    if (v.gunTierCount > kMaxGunTiers) return false;
+    for (std::size_t i = 0; i < kMaxGunTiers; ++i) v.gunTiers[i] = {body[kGunTiersOffset + 1 + i * 2], body[kGunTiersOffset + 2 + i * 2]};
+    v.salePercent = body[kSalePercentOffset];
+    {
+        const std::uint8_t* t = body.data() + kTraitsOffset;
+        const std::uint8_t* end = body.data() + kBodySize - 1;
+        for (std::size_t i = 0; i < v.count; ++i) {
+            if (t >= end) return false;
+            const std::uint8_t mask = *t++;
+            if (mask & ~(kTraitGun | kTraitRefined)) return false;
+            if ((mask & kTraitGun) && !online_traits::Get(t, end, v.rows[i].gun)) return false;
+            if ((mask & kTraitRefined) && !online_traits::Get(t, end, v.rows[i].refined)) return false;
+        }
+        if (std::any_of(t, end, [](auto b) { return b != 0; })) return false;
+    }
     v.gunStepCount = body[kGunStepsOffset];
     if (v.gunStepCount > kMaxGunSteps) return false;
     for (std::size_t i = 0; i < kMaxGunSteps; ++i) {
@@ -354,6 +438,15 @@ public:
         complete_ = std::move(v); completePackets_ = pending_; return true;
     }
     const std::optional<View>& Latest() const { return complete_; }
+    // Empty again, in place: a fresh inbox built and assigned is one more inbox on the game thread's stack (format 12's eight
+    // packets made the arena's reset 17 KB, over scripts/stack_frames.py's budget).
+    void Clear() {
+        pendingRevision_ = 0;
+        have_.fill(false);
+        for (auto& packet : pending_) packet.fill(0);
+        for (auto& packet : completePackets_) packet.fill(0);
+        complete_.reset();
+    }
 private:
     std::uint32_t pendingRevision_ = 0;
     std::array<bool, kViewChunks> have_{};
@@ -370,6 +463,7 @@ public:
         latest_ = a; return true;
     }
     const std::optional<Action>& Latest() const { return latest_; }
+    void Clear() { latest_.reset(); }
 private:
     std::optional<Action> latest_;
 };

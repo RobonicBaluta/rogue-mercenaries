@@ -1,15 +1,19 @@
 #pragma once
 
+#include "online_gun_traits.h"
 #include "online_inventory_codec.h"
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <string_view>
 
 namespace rmre5::online_intermission {
 
-constexpr std::size_t kMaxRows = 13;  // 10 until 2026-11-29 (M11b B5: guns, upgrades and refines join the stock)
+// 20 since 2026-12-20 (the "Online: the same run as solo" workshop: "the 13-row shop cap goes"; a shop past 13 rows had no view
+// at all); 13 since 2026-11-29 (M11b B5: guns, upgrades and refines join the stock), 10 before.
+constexpr std::size_t kMaxRows = 20;
 constexpr std::size_t kTitleLimit = 36;
 constexpr std::size_t kDetailLimit = 56;
 constexpr std::size_t kStatusLimit = 72;
@@ -72,6 +76,12 @@ struct Row {
     std::uint16_t gameItem = 0;
     std::uint16_t quantity = 0;
     bool purchased = false;
+    // Solo's look online (2026-12-20, the "Online: the same run as solo" workshop, R1 "solo"): the offer's tier plus one (0:
+    // none) for its colour, and its gun's traits, from which each PC writes solo's own lines: a gun for sale (`gun`), a refine
+    // (`gun` as it is now, `refined` after it; a refine row is one with `refined` known).
+    std::uint8_t rarity = 0;
+    online_traits::Gun gun;
+    online_traits::Gun refined;
     bool operator==(const Row&) const = default;
 };
 
@@ -89,8 +99,17 @@ constexpr std::size_t kLookNameLimit = 12;
 inline std::string_view LookOfRoute(std::string_view catalogId) {
     return catalogId.substr(0, kLookRoutePrefix.size()) == kLookRoutePrefix ? catalogId.substr(kLookRoutePrefix.size()) : std::string_view();
 }
-// A shop's upgrade row's catalog id when it is the character skill's (2026-12-10): no gun, its own help line.
+// A shop's upgrade row's catalog id when it is the character skill's (2026-12-10): no gun, its own help line. Since 2026-12-20
+// the skill's own icon after kSkillIconPrefix ("skill/bolt"), as solo's shop draws it.
 constexpr const char* kSkillUpgradeId = "skill";
+constexpr std::string_view kSkillIconPrefix = "skill/";
+inline bool IsSkillUpgrade(std::string_view catalogId) {
+    return catalogId == kSkillUpgradeId ||
+           (catalogId.size() > kSkillIconPrefix.size() && catalogId.substr(0, kSkillIconPrefix.size()) == kSkillIconPrefix);
+}
+inline std::string_view SkillIconOf(std::string_view catalogId) {
+    return IsSkillUpgrade(catalogId) && catalogId != kSkillUpgradeId ? catalogId.substr(kSkillIconPrefix.size()) : std::string_view();
+}
 struct StopBlock {
     std::uint8_t index = 0;               // the stop's index plus one (0: no stop)
     std::array<std::uint8_t, 2> votes{};  // P1's and P2's vote plus one (0: none yet)
@@ -111,6 +130,14 @@ struct GunStep {
     std::uint8_t gun = 0;
     std::uint8_t steps = 0;
     bool operator==(const GunStep&) const = default;
+};
+// One of the seat's guns and its tier (2026-12-20): ORGANIZE prices its sale at it, as the host pays (the guest's showed a
+// Common gun's price with a "+"). `gun` the low byte of its item, `rarity` rm::RarityIndex.
+constexpr std::size_t kMaxGunTiers = 8;
+struct GunTier {
+    std::uint8_t gun = 0;
+    std::uint8_t rarity = 0;
+    bool operator==(const GunTier&) const = default;
 };
 
 struct View {
@@ -137,6 +164,10 @@ struct View {
     // user's pick C "Slant Split", 2026-11-30).
     std::array<int, 2> voteStages{-1, -1};
     StopBlock stop;  // the intermission's "?" stop (2026-12-09)
+    std::uint8_t freeRestocks = 0;  // the shop's free NEW STOCKs left (a build's), as solo's NEW STOCK says (2026-12-20)
+    std::uint8_t gunTierCount = 0;  // the seat's guns' tiers (2026-12-20)
+    std::array<GunTier, kMaxGunTiers> gunTiers{};
+    std::uint8_t salePercent = 0;   // the seat's share of a price its sales pay, in percent (The Merchant's 75; 0: not said, 50)
     bool operator==(const View&) const = default;
 };
 

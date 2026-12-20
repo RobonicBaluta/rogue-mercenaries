@@ -699,7 +699,7 @@ TEST_CASE("The partner's vote rides in the view while the route is voted on or c
     REQUIRE(oi::wire::ValidView(view));
     oi::wire::Body body{};
     REQUIRE(oi::wire::EncodeBody(view, body));
-    CHECK(body[3] == 11);  // format 11: a "?" stop's block (2026-12-09; format 10: the maps as wire codes, 2026-12-06)
+    CHECK(body[3] == 12);  // format 12: the rows' tiers and guns (2026-12-20); 11 a "?" stop's block (2026-12-09; 10 the maps as wire codes)
     CHECK(body[oi::wire::kPartnerVoteOffset] == 2);
     oi::View back;
     REQUIRE(oi::wire::DecodeBody(body, view.epoch, view.revision, back));
@@ -1172,4 +1172,187 @@ TEST_CASE("A shop row the team's Naira cannot pay calls the Merchant's \"short\"
     CHECK(ui.Decide(nativemenu::ScreenId::MatchShop, 1).outcome == nativemenu::Outcome::Denied);
     CHECK(shorts == 2);  // bought: not short
     CHECK_FALSE(ui.PendingIntermissionAction());  // nothing sent
+}
+
+// Solo's look in the online shop (2026-12-20, the "Online: the same run as solo" workshop, desk next-online-work, R1 "solo").
+namespace {
+rm::WeaponInstance ShopGun(rm::Rarity rarity, double damage) {
+    rm::WeaponInstance w;
+    w.base_id = "m92f";
+    w.rarity = rarity;
+    w.affixes = {{rm::AffixKind::DamagePct, damage, 0.0, ""}};
+    return w;
+}
+int ItemIndex(const nativemenu::Screen& screen, const std::string& key) {
+    for (std::size_t i = 0; i < screen.items.size(); ++i)
+        if (screen.items[i].key == key) return static_cast<int>(i);
+    return -1;
+}
+void OpenShop(Model& ui) {
+    REQUIRE(ui.BeginResults(10, 1, 20, "CLEAR"));
+    REQUIRE(ui.EnableIntermission(10, 1));
+    REQUIRE(ui.Decide(nativemenu::ScreenId::MatchResults, 0).outcome == nativemenu::Outcome::Refresh);
+    REQUIRE(ui.ConfirmResultsReady(10, 1, 20));
+}
+}  // namespace
+
+TEST_CASE("The online shop draws solo's refine tile, gun lines, restocks and skill icon, and the REFINED card once bought",
+          "[online][online_stage_ui]") {
+    namespace oi = rmre5::online_intermission;
+    namespace ot = rmre5::online_traits;
+    auto loaded = rm::Content::LoadFromDirectory(rm::test::ConfigDir());
+    REQUIRE(loaded.ok());
+    const rm::Content& content = *loaded.content;
+    const rm::WeaponBaseDef* m92f = content.FindWeapon("m92f");
+    REQUIRE(m92f != nullptr);
+    const auto gunItem = static_cast<std::uint16_t>(m92f->game_item);
+    Model ui;
+    ui.SetArenaContext(loaded.content, "P2 - Sheva", 2, "The Mines");
+    OpenShop(ui);
+    REQUIRE(ui.SetOffers(10, 1, 30, Offers(), 3));
+    REQUIRE(ui.Decide(nativemenu::ScreenId::MatchRewards, 0).outcome == nativemenu::Outcome::Refresh);
+    REQUIRE(ui.ResolveReward(10, 1, 30, 0, true));
+
+    rm::WeaponInstance refinedGun = ShopGun(rm::Rarity::Epic, 15.0);
+    refinedGun.affixes.push_back({rm::AffixKind::CritChance, 0.05, 0.0, ""});
+    const ot::Gun held = ot::FromWeapon(ShopGun(rm::Rarity::Rare, 10.0)), refined = ot::FromWeapon(refinedGun),
+                  sale = ot::FromWeapon(ShopGun(rm::Rarity::Rare, 8.0));
+    oi::View view;
+    view.epoch = 10; view.revision = 1; view.phase = oi::Phase::Shop; view.supplies = 5000;
+    view.count = 5; view.owner = "P2 - Sheva";
+    view.rows[0] = {oi::Kind::Purchase, 0, true, "M92F", "cut short", "m92f", 900, gunItem, 1};
+    view.rows[0].rarity = 3;  // Rare
+    view.rows[0].gun = sale;
+    view.rows[1] = {oi::Kind::Upgrade, 1, true, "Refine M92F", "Becomes Epic.", "", 1200, gunItem, 0};
+    view.rows[1].rarity = 4;  // Epic
+    view.rows[1].gun = held;
+    view.rows[1].refined = refined;
+    view.rows[2] = {oi::Kind::Upgrade, 2, true, "Bolt to Lv 2", "Stronger.", "skill/bolt", 800};
+    view.rows[3] = {oi::Kind::Reroll, 0, true, "NEW STOCK", "Replace your current offers."};
+    view.rows[4] = {oi::Kind::LeaveShop, 0, true, "LEAVE SHOP", "Continue"};
+    view.freeRestocks = 2;
+    view.gunTierCount = 1;
+    view.gunTiers[0] = {static_cast<std::uint8_t>(gunItem & 0xFF), 2};
+    view.salePercent = 60;
+    REQUIRE(ui.ShowIntermission(10, 1, view));
+    auto screen = ui.Build(nativemenu::ScreenId::MatchShop);
+    // A gun for sale: its tier's colour, every trait as solo's lines.
+    const int gunTile = ItemIndex(screen, "offer/weapon/m92f");
+    REQUIRE(gunTile >= 0);
+    CHECK(screen.items[gunTile].color == intermission::RarityColour("rare"));
+    CHECK(screen.items[gunTile].help.rfind(intermission::PlainText(ot::Detail(sale, content)), 0) == 0);
+    CHECK(screen.items[gunTile].help.find("cut short") == std::string::npos);
+    // The refine: Rare -> Epic, its bonuses' growth, its new bonus "? ? ?" until bought.
+    const rm::RefineSummary summary = ot::Refine(held, refined, content);
+    REQUIRE_FALSE(summary.gains.empty());
+    const int refineTile = ItemIndex(screen, "offer/upgrade/1");
+    REQUIRE(refineTile >= 0);
+    CHECK(screen.items[refineTile].color == intermission::RarityColour("epic"));
+    CHECK(screen.items[refineTile].sections == intermission::RefineSectionsOf(summary, false, "buy"));
+    CHECK_FALSE(screen.items[refineTile].sections.empty());
+    CHECK(screen.items[refineTile].help == intermission::PlainText(rm::RefineText(summary, content, false, "revealed when you buy it")));
+    CHECK(screen.items[refineTile].help.find(summary.gains.front().text) == std::string::npos);
+    // The skill's own icon; the free restocks.
+    const int skillTile = ItemIndex(screen, "offer/upgrade/2");
+    REQUIRE(skillTile >= 0);
+    CHECK(screen.items[skillTile].icon == "bolt");
+    const int restock = ItemIndex(screen, "shop:restock");
+    REQUIRE(restock >= 0);
+    CHECK(screen.items[restock].detail == "FREE");
+    CHECK(screen.items[restock].help.find("2 free restocks left") != std::string::npos);
+    // ORGANIZE's prices: the gun's own tier, this player's share.
+    CHECK(ui.GunTier(gunItem) == rm::Rarity::Rare);
+    CHECK_FALSE(ui.GunTier(static_cast<std::uint32_t>(gunItem + 1)));
+    CHECK(ui.SaleShare() == Catch::Approx(0.6));
+    CHECK_FALSE(screen.refineReveal.id);
+    CHECK_FALSE(ui.TakeRefineNote());
+
+    // Bought: its card once the host accepts.
+    REQUIRE(ui.Decide(nativemenu::ScreenId::MatchShop, refineTile).outcome == nativemenu::Outcome::Refresh);
+    const auto buy = ui.PendingIntermissionAction();
+    REQUIRE(buy);
+    CHECK(buy->kind == oi::Kind::Upgrade);
+    CHECK(buy->choice == 1);
+    CHECK_FALSE(ui.Build(nativemenu::ScreenId::MatchShop).refineReveal.id);  // not before the host says so
+    auto bought = view;
+    bought.revision = 2;
+    bought.acknowledged = buy->request;
+    bought.receipt = oi::Receipt::Accepted;
+    bought.supplies -= 1200;
+    bought.rows[1].purchased = true;
+    bought.rows[1].enabled = false;
+    bought.rows[1].gun = refined;  // the gun as it is now
+    REQUIRE(ui.ShowIntermission(10, 1, bought));
+    screen = ui.Build(nativemenu::ScreenId::MatchShop);
+    REQUIRE(screen.refineReveal.id != 0);
+    REQUIRE(screen.refineReveal.cards.size() == 1);
+    CHECK(screen.refineReveal.cards[0] == intermission::RefineCardOf(summary, "M92F", gunItem, {}));
+    const auto note = ui.TakeRefineNote();
+    REQUIRE(note);
+    CHECK(note->find("the card for M92F") != std::string::npos);
+    CHECK(note->find(summary.gains.front().text) != std::string::npos);
+    CHECK_FALSE(ui.TakeRefineNote());
+    // The bought tile shows what it revealed, from its gun as it was offered.
+    const int boughtTile = ItemIndex(screen, "offer/upgrade/1");
+    REQUIRE(boughtTile >= 0);
+    CHECK(screen.items[boughtTile].sections == intermission::RefineSectionsOf(summary, true, "buy"));
+    CHECK(screen.items[boughtTile].detail == "BOUGHT");
+    // The next view: no second card.
+    const auto card = screen.refineReveal.id;
+    auto later = bought;
+    later.revision = 3;
+    REQUIRE(ui.ShowIntermission(10, 1, later));
+    CHECK(ui.Build(nativemenu::ScreenId::MatchShop).refineReveal.id == card);
+    CHECK_FALSE(ui.TakeRefineNote());
+
+    // Its element next: the screen names the gun.
+    oi::View element;
+    element.epoch = 10; element.revision = 4; element.phase = oi::Phase::Shop; element.supplies = 3800;
+    element.acknowledged = buy->request; element.receipt = oi::Receipt::Accepted;
+    element.count = 3;
+    element.rows[0] = {oi::Kind::ChooseElement, 0, true, "SHOCK", "", "m92f", 0, gunItem, oi::ElementCode(1, false)};
+    element.rows[1] = {oi::Kind::ChooseElement, 1, true, "CRYO", "", "m92f", 0, gunItem, oi::ElementCode(2, false)};
+    element.rows[2] = {oi::Kind::ChooseElement, oi::kRandomElement, true, "RANDOM", "", "m92f", 0, gunItem, 0};
+    REQUIRE(ui.ShowIntermission(10, 1, element));
+    CHECK(ui.Build(nativemenu::ScreenId::MatchShop).header == "CHOOSE AN ELEMENT   M92F");
+}
+
+TEST_CASE("An online refine reward draws solo's lines and its REFINED card once taken, under the rank's floor",
+          "[online][online_stage_ui]") {
+    namespace ot = rmre5::online_traits;
+    auto loaded = rm::Content::LoadFromDirectory(rm::test::ConfigDir());
+    REQUIRE(loaded.ok());
+    const rm::Content& content = *loaded.content;
+    Model ui;
+    ui.SetArenaContext(loaded.content, "P2 - Sheva", 2, "The Mines");
+    REQUIRE(ui.BeginResults(10, 1, 20, "CLEAR"));
+    REQUIRE(ui.ShowClear(10, netprobe::ArenaClear{rm::Rating::S, 46, 30, 18, 50, 4}));
+    REQUIRE(ui.EnableIntermission(10, 1));
+    REQUIRE(ui.Decide(nativemenu::ScreenId::MatchResults, 0).outcome == nativemenu::Outcome::Refresh);
+    REQUIRE(ui.ConfirmResultsReady(10, 1, 20));
+    rm::WeaponInstance refinedGun = ShopGun(rm::Rarity::Epic, 15.0);
+    refinedGun.affixes.push_back({rm::AffixKind::CritChance, 0.05, 0.0, ""});
+    const ot::Gun held = ot::FromWeapon(ShopGun(rm::Rarity::Rare, 10.0)), refined = ot::FromWeapon(refinedGun);
+    auto offers = Offers();
+    offers[1] = {"refine", "m92f", "Refine M92F", "Becomes Epic.", "Epic", held, refined};
+    REQUIRE(ui.SetOffers(10, 1, 30, offers, 3));
+    auto screen = ui.Build(nativemenu::ScreenId::MatchRewards);
+    // The rank's floor on the header, as solo's (S: a gun lifted first online too).
+    const std::string floor = intermission::RankRewardNote(content, rm::Rating::S, false);
+    CHECK_FALSE(floor.empty());
+    CHECK(screen.header == "CHOOSE A REWARD" + floor);
+    REQUIRE(screen.items.size() >= 3);
+    const rm::RefineSummary summary = ot::Refine(held, refined, content);
+    CHECK(screen.items[1].sections == intermission::RefineSectionsOf(summary, false, "take"));
+    CHECK_FALSE(screen.items[1].sections.empty());
+    REQUIRE(ui.Decide(nativemenu::ScreenId::MatchRewards, 1).outcome == nativemenu::Outcome::Refresh);
+    CHECK_FALSE(ui.Build(nativemenu::ScreenId::MatchRewards).refineReveal.id);
+    REQUIRE(ui.ResolveReward(10, 1, 30, 1, true));
+    screen = ui.Build(nativemenu::ScreenId::MatchResults);
+    REQUIRE(screen.refineReveal.id != 0);
+    CHECK(screen.refineReveal.cards.at(0) ==
+          intermission::RefineCardOf(summary, "M92F", static_cast<std::uint32_t>(content.FindWeapon("m92f")->game_item), {}));
+    const auto note = ui.TakeRefineNote();
+    REQUIRE(note);
+    CHECK(note->find("the card for M92F") != std::string::npos);
 }

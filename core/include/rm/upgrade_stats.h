@@ -49,6 +49,9 @@ struct RefineSummary {
     std::string element;          // the sure element part: "Choose its element: ...", "Incendiary evolves into ..." ("" none)
     bool element_choice = false;  // an element to choose after it (RunController::ChooseElement)
 };
+/// A gun's lines as the menus write them: its element first (evolved, or the choice it waits for), then its legendary
+/// effects, then its bonuses (the shop's and the rewards' gun detail, joined; the online screens write them on each PC).
+std::vector<std::string> WeaponLines(const WeaponInstance& w, const Content& content);
 /// `now` is the gun as it is (nullptr: unknown, nothing grows), `refined` the gun one tier up (rm::RefineWeapon).
 RefineSummary DescribeRefine(const WeaponInstance* now, const WeaponInstance& refined, const Content& content);
 /// The refine in one text, for the rewards' and the shop's line, the online rows and the logs: "Becomes Epic." then its

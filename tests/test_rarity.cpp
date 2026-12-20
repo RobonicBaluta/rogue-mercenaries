@@ -344,6 +344,11 @@ TEST_CASE("rarity remake: refines from the rewards, the shop and chests", "[weap
         for (const auto& gain : view.refine.gains) CHECK(view.detail.find(gain.text) == std::string::npos);
         CHECK(view.refine.from == Rarity::Rare);
         CHECK(view.refine.to == Rarity::Epic);
+        // Online (2026-12-20, desk next-online-work): the view carries the refined gun and the gun as held, for the wire.
+        CHECK(view.weapon.rarity == Rarity::Epic);
+        REQUIRE(view.held);
+        CHECK(view.held->instance_id == "w_sg");
+        CHECK(view.held->rarity == Rarity::Rare);
         REQUIRE(h.rc.ContinueToRewards().ok());
         REQUIRE(h.rc.ChooseReward(2).ok());
         const auto it = std::find_if(h.rc.state().weapons.begin(), h.rc.state().weapons.end(),

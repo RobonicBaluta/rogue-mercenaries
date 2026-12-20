@@ -787,6 +787,11 @@ struct OfferView {
     std::string base_id;    // an upgrade or a refine: its gun's base (weapons.json id), for its picture
     /// A refine: its sure and secret parts (rm::DescribeRefine); `detail` keeps the secret (rm::RefineText).
     RefineSummary refine;
+    /// A gun for sale or among the rewards: the gun itself. A refine: the gun after it (`weapon`) and as it is now (`held`,
+    /// empty when the run no longer holds it). The online screens send them, so each PC writes solo's own lines from its own
+    /// content (2026-12-20, the "Online: the same run as solo" workshop, desk next-online-work: R1 "solo").
+    WeaponInstance weapon;
+    std::optional<WeaponInstance> held;
     /// A boss arena's route (rm/nightmare.h), for the two posters: the arena's name, a Nightmare's mutators by name, what it
     /// does (a simple boss: empty) and what it pays; where it leads ("The way to Midnight Wesker: 1 of 2").
     bool nightmare = false;

@@ -470,6 +470,21 @@ TEST_CASE("online session continues the same core run through shop route and a s
     CHECK(host.SnapshotForSeat(0, 202.0)->supplies == afterRestock->supplies);
     auto shop = intermission::RunView(host, 0, 202.0);
     REQUIRE(shop);
+    // Solo's look online (2026-12-20, desk next-online-work): each gun for sale carries its traits, a refine its refined gun
+    // and the gun as held, each row its tier; the seat's guns' tiers and its sale share ride along.
+    for (std::size_t i = 0; i < shop->count; ++i) {
+        const auto& row = shop->rows[i];
+        if (row.kind != intermission::Kind::Purchase && row.kind != intermission::Kind::Upgrade) continue;
+        REQUIRE(row.choice < afterRestock->shop_offers.size());
+        const auto& offer = afterRestock->shop_offers[row.choice];
+        CHECK(row.rarity == intermission::RarityCode(offer.rarity));
+        if (offer.kind == "weapon") CHECK(row.gun == rmre5::online_traits::FromWeapon(offer.weapon));
+        if (offer.kind == "refine") {
+            CHECK(row.refined == rmre5::online_traits::FromWeapon(offer.weapon));
+            if (offer.held) CHECK(row.gun == rmre5::online_traits::FromWeapon(*offer.held));
+        }
+    }
+    CHECK(shop->salePercent == std::clamp<long>(std::lround(host.SeatSaleShare(0) * 100.0), 50L, 100L));
     const auto itemRow = std::find_if(shop->rows.begin(), shop->rows.begin() + shop->count, [](const auto& row) {
         return row.kind == intermission::Kind::Purchase && row.enabled && ShopConsumable(row.gameItem);  // not a gun (M11b B5)
     });

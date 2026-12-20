@@ -1,10 +1,12 @@
 #pragma once
 
 #include <algorithm>
+#include <cmath>
 #include <limits>
 #include <optional>
 #include <string_view>
 
+#include "online_intermission_codec.h"
 #include "online_intermission_messages.h"
 #include "online_inventory_codec.h"
 #include "online_run_session.h"
@@ -58,6 +60,22 @@ inline void FillStop(View& view, online_run::HostSession& session, int seat) {
     view.stop = s;
 }
 
+// An offer's tier on the wire (Row::rarity): rm::RarityIndex plus one, 0 for none.
+inline std::uint8_t RarityCode(std::string_view rarity) {
+    const auto r = rm::ParseRarity(rarity);
+    return r ? static_cast<std::uint8_t>(rm::RarityIndex(*r) + 1) : std::uint8_t{0};
+}
+// A gun or refine offer's traits on its row (solo's look online, 2026-12-20, the "Online: the same run as solo" workshop, R1
+// "solo"): a gun its own; a refine its gun as held and after.
+inline void PutGunTraits(Row& row, const rm::OfferView& offer) {
+    row.rarity = RarityCode(offer.rarity);
+    if (offer.kind == "weapon") row.gun = online_traits::FromWeapon(offer.weapon);
+    if (offer.kind == "refine") {
+        row.refined = online_traits::FromWeapon(offer.weapon);
+        if (row.refined.known && offer.held) row.gun = online_traits::FromWeapon(*offer.held);
+    }
+}
+
 inline std::optional<View> RunView(online_run::HostSession& session, int seat, double now,
                                    std::optional<int> loadedStage = std::nullopt) {
     const auto run = session.SnapshotForSeat(seat, now);
@@ -83,6 +101,22 @@ inline std::optional<View> RunView(online_run::HostSession& session, int seat, d
         for (std::size_t gun = 1; gun < steps.size() && view.gunStepCount < kMaxGunSteps; ++gun) {
             if (steps[gun] > 0) view.gunSteps[view.gunStepCount++] = {static_cast<std::uint8_t>(gun), static_cast<std::uint8_t>(steps[gun])};
         }
+    }
+    // The seat's guns' tiers (2026-12-20): its ORGANIZE prices a gun's sale at its own, as the host's Sell pays.
+    {
+        std::array<int, 256> tiers;
+        tiers.fill(-1);
+        for (const auto& w : run->weapons) {
+            const auto* base = session.controller()->content().FindWeapon(w.base_id);
+            const auto rarity = rm::ParseRarity(w.rarity);
+            if (!base || !rarity || base->game_item < 0x0100 || base->game_item > 0x01FF) continue;
+            auto& t = tiers[static_cast<std::size_t>(base->game_item & 0xFF)];
+            t = std::max(t, static_cast<int>(rm::RarityIndex(*rarity)));
+        }
+        for (std::size_t gun = 1; gun < tiers.size() && view.gunTierCount < kMaxGunTiers; ++gun) {
+            if (tiers[gun] >= 0) view.gunTiers[view.gunTierCount++] = {static_cast<std::uint8_t>(gun), static_cast<std::uint8_t>(tiers[gun])};
+        }
+        view.salePercent = static_cast<std::uint8_t>(std::clamp(std::lround(session.SeatSaleShare(seat) * 100.0), 50L, 100L));
     }
     // The team box, the same in both seats' views.
     for (const auto& entry : session.TeamBox()) {
@@ -137,6 +171,7 @@ inline std::optional<View> RunView(online_run::HostSession& session, int seat, d
                 row.quantity = static_cast<std::uint16_t>(std::clamp<int>(o.quantity, 1, online_inventory::kMaxCount));
             }
             if (o.kind == "supplies") row.price = static_cast<std::uint64_t>(std::max<std::int64_t>(0, o.amount));
+            PutGunTraits(row, o);
         }
         if (!view.count) return std::nullopt;
         view.status = "Your own pick from the stop.";
@@ -163,9 +198,13 @@ inline std::optional<View> RunView(online_run::HostSession& session, int seat, d
         }
         if (!add(Kind::ChooseElement, kRandomElement, true, "RANDOM ELEMENT", "Any element, each as likely.")) return std::nullopt;
         view.rows[view.count - 1].gameItem = gun;
+        // Its screen names the gun, as solo's (2026-12-20): its weapons.json id on each row.
+        if (element->base_id.size() <= kCatalogLimit && wiretext::Allowed(element->base_id))
+            for (std::size_t i = 0; i < view.count; ++i) view.rows[i].catalogId = element->base_id;
         view.status = MenuText("Choose the element for " + name + ".", kStatusLimit);
     } else if (hasShop && !run->shop_done) {
         view.phase = Phase::Shop;
+        view.freeRestocks = static_cast<std::uint8_t>(std::clamp(run->free_shop_rerolls, 0, 255));
         for (std::size_t i = 0; i < run->shop_offers.size(); ++i) {
             const auto& offer = run->shop_offers[i];
             if ((offer.kind == "reroll" || offer.kind == "heal") && offer.price >= 0) {
@@ -189,7 +228,13 @@ inline std::optional<View> RunView(online_run::HostSession& session, int seat, d
                 view.rows[view.count - 1].price = static_cast<std::uint64_t>(offer.price);
                 view.rows[view.count - 1].purchased = offer.purchased;
                 view.rows[view.count - 1].gameItem = offer.kind == "skill" ? 0 : gun;
-                if (offer.kind == "skill") view.rows[view.count - 1].catalogId = kSkillUpgradeId;  // the character skill's (2026-12-10)
+                // The character skill's (2026-12-10), with its own icon since 2026-12-20 (the offer's id is it).
+                if (offer.kind == "skill") {
+                    const std::string withIcon = std::string(kSkillIconPrefix) + offer.id;
+                    view.rows[view.count - 1].catalogId =
+                        !offer.id.empty() && withIcon.size() <= kCatalogLimit && wiretext::Allowed(withIcon) ? withIcon : std::string(kSkillUpgradeId);
+                }
+                PutGunTraits(view.rows[view.count - 1], offer);
                 continue;
             }
             if (offer.kind == "weapon" && offer.price >= 0) {
@@ -205,6 +250,7 @@ inline std::optional<View> RunView(online_run::HostSession& session, int seat, d
                 row.gameItem = static_cast<std::uint16_t>(base->game_item);
                 row.quantity = 1;
                 row.purchased = offer.purchased;
+                PutGunTraits(row, offer);
                 continue;
             }
             if (offer.kind != "item" || offer.price < 0 || offer.game_item <= 0 || offer.game_item > UINT16_MAX ||
@@ -222,6 +268,7 @@ inline std::optional<View> RunView(online_run::HostSession& session, int seat, d
             row.gameItem = static_cast<std::uint16_t>(offer.game_item);
             row.quantity = static_cast<std::uint16_t>(offer.quantity);
             row.purchased = offer.purchased;
+            row.rarity = RarityCode(offer.rarity);
         }
         if (run->restock_price >= 0) {
             if (!add(Kind::Reroll, 0, run->restock_price <= run->supplies, "NEW STOCK",
@@ -322,6 +369,7 @@ inline std::optional<View> RunView(online_run::HostSession& session, int seat, d
         for (const auto& name : session.LastStop()->gained[static_cast<std::size_t>(seat)]) gained += (gained.empty() ? "" : ", ") + name;
         if (!gained.empty()) view.status = MenuText("From the stop: " + gained + ".", kStatusLimit);
     }
+    wire::FitTraits(view);  // what does not fit stays text (a row's own detail)
     return view;
 }
 

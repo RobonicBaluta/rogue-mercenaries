@@ -478,6 +478,22 @@ private:
         // Capture the pending request before ShowIntermission clears its receipt.
         const auto pending = model.PendingIntermissionAction();
         if (!model.ShowIntermission(epoch_, local_, view)) return false;
+        // A refine bought or taken (2026-12-20, desk next-online-work): its REFINED card, once on this machine (a reward's comes
+        // with the first view after it).
+        if (const auto note = model.TakeRefineNote()) RM_LOGI("online refine: %s: %s", session_ ? "host" : "guest", note->c_str());
+        if (view.phase == online_intermission::Phase::Shop && !shopTraitsTold_) {  // the shop's look, said once an intermission
+            shopTraitsTold_ = true;
+            int guns = 0, refines = 0, tinted = 0;
+            for (std::size_t i = 0; i < view.count; ++i) {
+                guns += view.rows[i].kind == online_intermission::Kind::Purchase && view.rows[i].gun.known;
+                refines += view.rows[i].refined.known;
+                tinted += view.rows[i].rarity > 1;
+            }
+            RM_LOGI("online shop: %s: %u rows, %d gun(s) with traits, %d refine(s) with traits, %d in a tier's colour, %u free restock(s), "
+                    "%u gun tier(s), sales at %u%%", session_ ? "host" : "guest", static_cast<unsigned>(view.count), guns, refines, tinted,
+                    static_cast<unsigned>(view.freeRestocks), static_cast<unsigned>(view.gunTierCount),
+                    static_cast<unsigned>(view.salePercent ? view.salePercent : 50));
+        }
         // "?" stops (2026-12-09): met, said once; settled, done once on this machine.
         if (view.phase == online_intermission::Phase::Stop && lastPhase_ != online_intermission::Phase::Stop) {
             const auto* stop = g->content && view.stop.index <= g->content->stops().stops.size() ? &g->content->stops().stops[view.stop.index - 1u] : nullptr;
@@ -799,6 +815,7 @@ private:
     online_inventory::Inventory stopGrid_{};
     std::uint32_t stopGridRevision_ = 0;
     std::uint16_t stopApplied_ = 0;
+    bool shopTraitsTold_ = false;
     std::uint32_t sentStop_ = 0;
     online_intermission::Phase lastPhase_ = online_intermission::Phase::Shop;
 };

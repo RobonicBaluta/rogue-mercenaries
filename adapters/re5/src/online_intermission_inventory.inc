@@ -37,7 +37,7 @@ public:
                     return Fail("inventory load could not be read back");
                 move.reset();
                 changed = loaded < 0;
-                if (ui.UpdateOrganizer(view.cells, OrganizerLabels(view), true, changed, OrganizerIcons(view), OrganizerInfo(view)))
+                if (ui.UpdateOrganizer(view.cells, OrganizerLabels(view), true, changed, OrganizerIcons(view), OrganizerInfo(view, ui)))
                     g_onlineStageUiHost.RequestRefresh();
                 return true;
             }
@@ -63,7 +63,7 @@ public:
                     return Fail("equipped inventory slot did not match after the move");
             }
         }
-        if (ui.UpdateOrganizer(view.cells, OrganizerLabels(view), move.has_value(), changed, OrganizerIcons(view), OrganizerInfo(view)))
+        if (ui.UpdateOrganizer(view.cells, OrganizerLabels(view), move.has_value(), changed, OrganizerIcons(view), OrganizerInfo(view, ui)))
             g_onlineStageUiHost.RequestRefresh();
         return true;
     }
@@ -80,18 +80,21 @@ public:
             if (view.cells[i].item) icons[i] = GridItemIcon(view.cells[i].item);
         return icons;
     }
-    // Each cell's gun's rounds (the "load" hint), what it sells for (M11b B5: the content's value; a gun at Common, the host
-    // pays its own rarity's), and which cells it combines with (a herb mix, a stack with room, rounds and their gun).
-    static online_stage_ui::OrganizerCellInfo OrganizerInfo(const OnlineInventoryLocalView& view) {
+    // Each cell's gun's rounds (the "load" hint), what it sells for (M11b B5: the content's value; since 2026-12-20 a gun at the
+    // tier the shop's view gives it and every item at the seat's share, as the host's Sell pays; a gun the view does not name at
+    // Common, "+"), and which cells it combines with (a herb mix, a stack with room, rounds and their gun).
+    static online_stage_ui::OrganizerCellInfo OrganizerInfo(const OnlineInventoryLocalView& view, const online_stage_ui::Model& ui) {
         online_stage_ui::OrganizerCellInfo info;
+        const double share = ui.SaleShare();
         for (std::size_t i = 0; i < view.cells.size(); ++i) {
             const auto& a = view.cells[i];
             if (!a.item) continue;
             info.ammo[i] = static_cast<std::uint16_t>(AmmoItemForGun(a.item));
             const bool gun = IsWeaponItem(a.item) && !IsKnifeItem(a.item);
             if (a.item != re5::addr::kItemKnife && a.item != re5::addr::kItemUnarmed) {
-                info.prices[i] = rm::ItemSaleValue(*g->content, MakeItemId(RecordItemId(a.item)), a.count, rm::Rarity::Common);
-                info.atLeast[i] = gun && info.prices[i] > 0;
+                const std::optional<rm::Rarity> tier = gun ? ui.GunTier(a.item) : std::nullopt;
+                info.prices[i] = rm::ItemSaleValue(*g->content, MakeItemId(RecordItemId(a.item)), a.count, tier.value_or(rm::Rarity::Common), share);
+                info.atLeast[i] = gun && !tier && info.prices[i] > 0;
             }
             for (std::size_t j = 0; j < view.cells.size(); ++j) {
                 const auto& b = view.cells[j];
