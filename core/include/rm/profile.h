@@ -96,6 +96,9 @@ struct OnlineArenaEarnings {
     /// A "?" stop's Credits banked with this arena (2026-12-20, The Champion online: its fight's 30, its lair's 15): one of
     /// the stops' own amounts (each PC knows the settled stop: no packet names it). Set by name.
     std::int64_t stop_credits = 0;
+    /// DAILY FOR TWO (2026-12-20): the arena's score as the clear showed it (Score climb's, bonuses in), the co-op daily's
+    /// sum. Set by name.
+    std::int64_t score = 0;
     bool operator==(const OnlineArenaEarnings&) const = default;
 };
 
@@ -103,6 +106,8 @@ struct OnlineRunCheckpoint {
     std::uint64_t first_epoch = 0;
     std::string character_id;
     std::vector<OnlineArenaEarnings> arenas;
+    /// DAILY FOR TWO (2026-12-20): the day when this run is that day's co-op daily ("2026-12-20"), else empty.
+    std::string daily_date;
     /// M11b B9 (2026-11-30, the user: "a way to continue playing the same run together after someone dropped"): where the
     /// run goes on from when it stopped before its end, both players choosing CONTINUE in ONLINE CO-OP. `host`: this player
     /// hosted it; `partner`: the other player's name; `resume`: the host's session save (HostSession::SaveResume; the
@@ -222,6 +227,10 @@ struct Profile {
     /// score ever with its day.
     std::vector<DailyRecord> daily;
     std::optional<DailyRecord> daily_best;
+    /// DAILY FOR TWO (2026-12-20, the Online: Next Moves workshop's D1: "its own try, apart from your solo one"): the co-op
+    /// daily runs, as `daily` keeps the solo ones (this player's seat's character in each), and the best.
+    std::vector<DailyRecord> coop_daily;
+    std::optional<DailyRecord> coop_daily_best;
     /// The style runs (rm/style.h): how many ended, and the best by points.
     std::int64_t style_runs = 0;
     std::optional<StyleRecord> style_best;
@@ -236,6 +245,8 @@ struct Profile {
     [[nodiscard]] bool IsRunBanked(std::string_view run_id) const;
     /// That day's daily record; nullptr when it was not played.
     [[nodiscard]] const DailyRecord* DailyFor(std::string_view date) const;
+    /// That day's co-op daily record (DAILY FOR TWO); nullptr when it was not played together.
+    [[nodiscard]] const DailyRecord* CoopDailyFor(std::string_view date) const;
     [[nodiscard]] std::vector<std::string> BankedRunIds() const;
 };
 

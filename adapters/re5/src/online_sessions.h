@@ -76,6 +76,11 @@ bool HostLobbyTestBuild();
 // published none), for the guest's lobby card and its start (online_start_at.h).
 void SetHostStartAt(int arena);
 int HostLobbyStartAt();
+// DAILY FOR TWO (2026-12-20, online_daily_two.h): the day this player's hosted runs play as the co-op daily ("2026-12-20";
+// "" off), and the joined lobby's as its host published it ("" when it published none).
+void SetHostDaily(const std::string& date);
+std::string HostDaily();
+std::string HostLobbyDaily();
 // The Steam lobby RE5's session is in (0: none): both machines of one session see the same id (test builds' logs pair the
 // two PCs' uploads by it, send_logs.h).
 std::uint64_t CurrentLobbyId();

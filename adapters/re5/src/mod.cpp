@@ -72,6 +72,7 @@
 #include "back_gun.h"
 #include "restock_reload.h"
 #include "online_character_pick.h"
+#include "online_daily_two.h"
 #include "online_drops.h"
 #include "supply_crates.h"
 #include "u8_grenade.h"
@@ -6920,8 +6921,12 @@ bool ArmOnlineContinue(const rm::RunController& run, const rm::OnlineRunCheckpoi
         if (characters[i].id != part->character) continue;
         for (const auto& skin : characters[i].skins) {
             if (skin.id != part->skin) continue;
-            g->selectedCharacter = static_cast<int>(i);
-            g->selectedSkin = skin.id;
+            // A saved co-op daily's seat was the day's to lend (it may be locked here): the menu's pick stays, the lobby and
+            // the start take the saved seat (OnlineSavedDailySeat).
+            if (saved.daily_date.empty()) {
+                g->selectedCharacter = static_cast<int>(i);
+                g->selectedSkin = skin.id;
+            }
             g->onlineContinue.emplace();
             g->onlineContinue->id = saved.first_epoch;
             g->onlineContinue->host = saved.host;
@@ -7407,6 +7412,8 @@ int OutfitPortrait(const std::string& characterId, const std::string& skinId) {
 // The day's outfit's bust (-1: none).
 int DailyPortrait(const rm::DailyPlan& plan) { return OutfitPortrait(plan.character_id, plan.skin_id); }
 
+#include "online_daily_two.inc"  // DAILY FOR TWO: ONLINE CO-OP's row, each seat's pick of the day, the lobby's card
+
 // The run CONTINUE RUN would go on with is a daily run of `day`.
 bool DailyResumable(rm::RunController& run, const std::string& day) {
     const auto& cp = run.interrupted_run();
@@ -7503,6 +7510,27 @@ nativemenu::Screen DailyScreen(rm::RunController& run) {
         }
         row("TODAY'S PERKS", Upper(Plural(static_cast<std::int64_t>(names.size()), "perk")),
             metamenus::Join(names) + ".\nEveryone plays these today, whatever they picked.", "medal", screen.portrait);
+    }
+    // DAILY FOR TWO (online_daily_two.h): today's pair and this player's own try at it, then its best.
+    if (plan.has_partner()) {
+        const rm::DailyRecord* two = profile.CoopDailyFor(today);
+        const std::string pair = DailyWho(plan.character_id, plan.skin_id) + " (the host) and " +
+                                 DailyWho(plan.partner_character_id, plan.partner_skin_id) + " (the partner)";
+        if (two != nullptr && two->finished) {
+            row("FOR TWO TODAY", rm::score::FormatPoints(two->score), DailyWho(two->character_id, two->skin_id) + ", online.\n" + DailyReach(*two) + ".",
+                "person", OutfitPortrait(two->character_id, two->skin_id));
+        } else if (two != nullptr && two->attempts > 0) {
+            row("FOR TWO TODAY", "PLAYED", "Your co-op daily goes on or was cut off.\n" + pair + ".", "person",
+                OutfitPortrait(two->character_id, two->skin_id));
+        } else {
+            row("FOR TWO TODAY", "IN ONLINE CO-OP", pair + ".\nHost it with DAILY FOR TWO in ONLINE CO-OP: its own try.", "person",
+                OutfitPortrait(plan.partner_character_id, plan.partner_skin_id));
+        }
+    }
+    if (profile.coop_daily_best) {
+        const rm::DailyRecord& b = *profile.coop_daily_best;
+        row("BEST FOR TWO", rm::score::FormatPoints(b.score), rm::DailyLabel(b.date) + ": " + DailyWho(b.character_id, b.skin_id) + ", online.\n" +
+            DailyReach(b) + ".", "trophy", portraitOf(b));
     }
     if (profile.daily_best) {
         const rm::DailyRecord& b = *profile.daily_best;
@@ -9516,16 +9544,44 @@ private:
                 screen.items.push_back(std::move(browseRow));
                 screen.items.push_back(Item{"HOST PUBLIC", "Open a Rogue lobby for two players. In the lobby\nyou both choose characters and perks, then READY.", !publicAvailable, 0, "radio"});
                 screen.items.push_back(Item{"PRIVATE PARTY", "Host an invite-only lobby or join a friend.\nSteam handles the invitation.", !available, 0, "person"});
+                // DAILY FOR TWO (online_daily_two.inc): while on, the day's first map and length, both locked.
+                KeepOnlineDaily(run);
+                const rm::DailyPlan dailyTwo = OnlineDailyPlan(OnlineDailyHere(true));
                 screen.items.push_back(Item{std::string("HOST ARENA   ") + Upper(online_maps::Name(autopilot::OnlineHostStage())),
-                                            "Choose the starting arena for your public or private lobby.", !available, 0, "flag"});
+                                            dailyTwo.valid() ? "Today's co-op daily opens on this map." :
+                                                               "Choose the starting arena for your public or private lobby.",
+                                            !available || dailyTwo.valid(), 0, "flag"});
                 screen.items.back().stage = autopilot::OnlineHostStage();
                 // M11b B1 (2026-11-29): the length of the runs this player hosts, as START RUN's RUN LENGTH; its lobby publishes it.
                 online_sessions::SetHostRunArenas(OnlineRunArenas(run));
                 online_sessions::SetHostRunAscension(run.AscensionPick());  // Ascension: the host's level, for the guest
                 online_sessions::SetHostBossProbe(g->settings.onlineBossProbe);  // M11b B8's probe, for the guest's loads
-                screen.items.push_back(Item{"RUN LENGTH   " + OnlineRunLengthLabel(run),
-                                            "Choose how many arenas your hosted runs have.\nOnline arenas have no boss yet.", !available, 0,
-                                            "badge"});
+                KeepOnlineDaily(run);  // the day's length and no Ascension over those two
+                screen.items.push_back(Item{"RUN LENGTH   " + (dailyTwo.valid() ? OnlineDailyLengthLabel(dailyTwo) : OnlineRunLengthLabel(run)),
+                                            dailyTwo.valid() ? "Today's co-op daily is this long." :
+                                                               "Choose how many arenas your hosted runs have.\nOnline arenas have no boss yet.",
+                                            !available || dailyTwo.valid(), 0, "badge"});
+                {
+                    // The Online: Next Moves workshop's D1 "pair": the runs this player hosts are today's co-op daily.
+                    const std::string today = DailyToday();
+                    const std::string blocked = OnlineDailyBlocked(run, today);
+                    Item daily{"DAILY FOR TWO", "", !available || (!g_onlineDaily.on && !blocked.empty()), 0, "clock"};
+                    daily.key = "online:daily";
+                    if (g_onlineDaily.on) {
+                        daily.detail = "ON";
+                        daily.help = DailyWho(dailyTwo.character_id, dailyTwo.skin_id) + " (you host) and " +
+                                     DailyWho(dailyTwo.partner_character_id, dailyTwo.partner_skin_id) +
+                                     " (your partner).\nThe day picks your perks and the map. One try a day.";
+                    } else if (!blocked.empty()) {
+                        daily.detail = blocked;
+                        daily.help = blocked == "PLAYED TODAY" ? "You played today's co-op daily. A new one comes\nat midnight UTC."
+                                                               : "This version's daily has no second character.";
+                    } else {
+                        daily.detail = "OFF";
+                        daily.help = "Host today's co-op daily: the day picks both characters,\nyour perks and the map. Its own try, apart from DAILY RUN.";
+                    }
+                    screen.items.push_back(std::move(daily));
+                }
                 // Character and perks are chosen in the Rogue lobby once both players are in (the user, 2026-11-29: "not
                 // after we already are both in the lobby"); only the host's arena comes before (RE5 makes the session with it).
                 // M11b B9: an online run kept to go on together (it stopped before its end) can be banked instead.
@@ -9578,7 +9634,13 @@ private:
                 // The part this lobby goes on with (a guest's may be the one before its newest).
                 const auto part = going == LobbyContinue::Continuing && g->onlineContinue ? ReadSavedOnlineRun(g->onlineContinue->own)
                                                                                           : std::nullopt;
-                const bool locked = ready || going == LobbyContinue::Continuing;
+                // DAILY FOR TWO (online_daily_two.inc): the day picks each seat's character, outfit and perks; a PC that has
+                // played today's co-op daily cannot READY.
+                const std::string dailyDay = going == LobbyContinue::Continuing ? std::string() : OnlineDailyHere(host);
+                const rm::DailyPlan dailyPlan = OnlineDailyPlan(dailyDay);
+                const bool dailyTwo = dailyPlan.has_partner();
+                const bool dailyPlayed = dailyTwo && !run.CoopDailyOpen(dailyDay);
+                const bool locked = ready || going == LobbyContinue::Continuing || dailyTwo;
                 // Lobby B (the canvas "Your picks, refined", 2026-11-29): the arena's banner, the two players' cards, and
                 // the items below as its action bar (each with its button; their order is Decide's).
                 nativemenu::Lobby& lobby = screen.lobby;
@@ -9592,11 +9654,13 @@ private:
                 lobby.chips.push_back(host && partner < 0 ? "1 OF 2 PLAYERS" : "2 OF 2 PLAYERS");
                 if (host) lobby.chips.push_back("YOU HOST");
                 if (part) lobby.chips.push_back("SAVED RUN   ARENA " + std::to_string(part->arena));
-                if (host) lobby.chips.push_back("RUN   " + OnlineRunLengthLabel(run));  // M11b B1
+                if (dailyTwo) lobby.chips.push_back(online_daily::Chip(dailyDay));
+                if (host && dailyTwo) lobby.chips.push_back("RUN   " + OnlineDailyLengthLabel(dailyPlan));
+                else if (host) lobby.chips.push_back("RUN   " + OnlineRunLengthLabel(run));  // M11b B1
                 else if (const auto arenas = online_sessions::HostLobbyRunArenas())  // the host's, as its lobby says
                     lobby.chips.push_back("RUN   " + (*arenas ? std::to_string(*arenas) + " ARENAS" : std::string("ENDLESS")));
                 // Ascension: the host's level (the user's pick for co-op: "The host's").
-                if (const int level = host ? run.AscensionPick() : online_sessions::HostLobbyAscension(); level > 0)
+                if (const int level = dailyTwo ? 0 : host ? run.AscensionPick() : online_sessions::HostLobbyAscension(); level > 0)
                     lobby.chips.push_back("ASCENSION   " + std::to_string(level));
                 {
                     nativemenu::LobbyCard you;
@@ -9624,6 +9688,14 @@ private:
                     you.footnote = ready ? (starting || going == LobbyContinue::Continuing ? "Locked in: this is who you play this run."
                                                                                            : "Ready. Y again to unready and change picks.") :
                                    you.perks.empty() ? "No perks chosen. X opens PERKS." : "Choose with A and X, then Y when you are set.";
+                    if (const auto saved = going == LobbyContinue::Continuing ? OnlineSavedDailySeat() : std::nullopt)
+                        FillSeatCard(you, *saved, nullptr);  // a saved co-op daily: its lent seat, not the menu's pick
+                    if (dailyTwo) {
+                        FillDailyCard(you, dailyPlan, host);
+                        you.footnote = dailyPlayed ? std::string(online_daily::kPlayedNote) + "." :
+                                       ready ? "Ready for today's co-op daily. Y again to unready." :
+                                               "Today's co-op daily picks who you play and your perks. Y when you are set.";
+                    }
                     lobby.cards.push_back(std::move(you));
                 }
                 {
@@ -9715,6 +9787,7 @@ private:
                     lobby.note = "Refused: your partner has no Rogue Mercenaries";
                 else if (host && ready && partner == 2 && OnlineLobbyGateVerdict() == online_lobby_gate::Verdict::Checking)
                     lobby.note = "Checking your partner's Rogue Mercenaries";
+                if (dailyPlayed && !ready) lobby.note = online_daily::kPlayedNote;
                 if (going == LobbyContinue::Mismatch)
                     lobby.note = g_lobbyContinueWhy.rfind("the host goes on at arena", 0) == 0
                                      ? "Your saved run and your host's are at different arenas: LEAVE"
@@ -9734,12 +9807,20 @@ private:
                                                      ready ? "\nYou are ready. Unready (Y) to change it." : "\nPress to choose who you play this run."),
                                    locked, 0, "person"};
                     character.portrait = you.portrait;
+                    if (const auto seat = dailyTwo ? online_daily::SeatOf(dailyPlan, host) : std::nullopt) {
+                        character.help = DailyWho(seat->character, seat->skin) + "\nToday's co-op daily picks who you play.";
+                        character.portrait = OutfitPortrait(seat->character, seat->skin);
+                    } else if (const auto saved = going == LobbyContinue::Continuing ? OnlineSavedDailySeat() : std::nullopt) {
+                        character.help = DailyWho(saved->character, saved->skin) + "\nYour saved co-op daily goes on as this character.";
+                        character.portrait = OutfitPortrait(saved->character, saved->skin);
+                    }
                     character.key = "lobby/character";
                     character.label = "CHARACTER";
                     character.button = "A";
                     screen.items.push_back(std::move(character));
                 }
-                Item perks{"PERKS", part ? "Your saved run keeps the perks it began with." :
+                Item perks{"PERKS", dailyTwo ? "Today's co-op daily gives you its perks for your\ncharacter." :
+                                    part ? "Your saved run keeps the perks it began with." :
                                     ready ? "You are ready: these perks go into the run.\nUnready (Y) to change them." :
                                            "The perks you take into the run. Locked ones are\nbought with credits.",
                            locked, 0, "medal"};
@@ -11041,6 +11122,7 @@ private:
                 // M11b B9: CONTINUE ONLINE RUN is the first row while a run is kept; the other rows keep their order.
                 const auto* saved = run.OnlineContinue();
                 if (saved != nullptr && index == 0) {
+                    SetOnlineDaily(run, false, "CONTINUE ONLINE RUN");  // the saved run goes on as it was
                     const auto part = ReadSavedOnlineRun(*saved);
                     if (!part || !ArmOnlineContinue(run, *saved)) {
                         g->onlineMenuMessage = "SAVED RUN UNREADABLE";
@@ -11063,7 +11145,12 @@ private:
                     break;
                 }
                 const int row = index - (saved != nullptr ? 1 : 0);
-                if (row != 4 && row != 5) DropOnlineContinue();  // another way online (or none): a new run
+                if (row != 4 && row != 5 && row != 6) DropOnlineContinue();  // another way online (or none): a new run
+                // While DAILY FOR TWO is on, the day chose the map and the length.
+                if ((row == 4 || row == 5) && g_onlineDaily.on) {
+                    d.outcome = Outcome::Denied;
+                    break;
+                }
                 if (row == 4) {
                     d.outcome = Outcome::Push;
                     d.next = ScreenId::OnlineHostArena;
@@ -11074,12 +11161,17 @@ private:
                     d.next = ScreenId::OnlineRunLength;
                     break;
                 }
+                if (row == 6) {  // DAILY FOR TWO (online_daily_two.inc)
+                    d.outcome = SetOnlineDaily(run, !g_onlineDaily.on, "ONLINE CO-OP") ? Outcome::Refresh : Outcome::Denied;
+                    d.focus = "online:daily";
+                    break;
+                }
                 // M11b B9: ABANDON SAVED RUN (when one is kept) sits before BACK.
-                if (saved != nullptr && row == 6) {
+                if (saved != nullptr && row == 7) {
                     d = AskFirst(ConfirmKind::AbandonOnline);  // the confirm card asks first (U5)
                     break;
                 }
-                if (row == (saved != nullptr ? 7 : 6)) {
+                if (row == (saved != nullptr ? 8 : 7)) {
                     host::CancelEarlyOnlineGate();
                     d.outcome = Outcome::Back;
                     break;
@@ -11141,8 +11233,11 @@ private:
             case ScreenId::OnlineLobby: {
                 const bool ready = autopilot::RogueLobbyReady();
                 const LobbyContinue going = OnlineLobbyContinue(run, autopilot::OnlineEntryIsHost());  // M11b B9
-                if ((index == 1 || index == 2) && (ready || going == LobbyContinue::Continuing)) {
-                    d.outcome = Outcome::Denied;  // a saved run keeps its character and perks
+                // DAILY FOR TWO: the day's seat, and whether this PC has played today's co-op daily.
+                const std::string dailyDay = going == LobbyContinue::Continuing ? std::string() : OnlineDailyHere(autopilot::OnlineEntryIsHost());
+                const auto dailySeat = dailyDay.empty() ? std::nullopt : online_daily::SeatOf(OnlineDailyPlan(dailyDay), autopilot::OnlineEntryIsHost());
+                if ((index == 1 || index == 2) && (ready || going == LobbyContinue::Continuing || dailySeat)) {
+                    d.outcome = Outcome::Denied;  // a saved run keeps its character and perks; the day picks them
                 } else if ((index == 1 || index == 2) && !ready) {  // CHARACTER, PERKS: the solo screens, back to the lobby
                     g->menuPlayer = 0;
                     d.outcome = Outcome::Push;
@@ -11159,6 +11254,18 @@ private:
                     d.outcome = autopilot::TakeBackRogueLobbyReady() ? Outcome::Refresh : Outcome::Denied;
                 } else if (index == 4 && !ready && going == LobbyContinue::Mismatch) {
                     d.outcome = Outcome::Denied;  // not this player's saved run (the lobby's note says so)
+                } else if (index == 4 && !ready && dailySeat && !run.CoopDailyOpen(dailyDay)) {
+                    RM_LOGI("online daily: READY refused: this PC has played the co-op daily of %s", dailyDay.c_str());
+                    d.outcome = Outcome::Denied;  // one try a day (the lobby's note says so)
+                } else if (index == 4 && !ready && dailySeat) {
+                    // The day's seat: its outfit's costume slot on this machine's seat, as below.
+                    const int costume = online_daily::CostumeOf(*g->content, *dailySeat);
+                    const int seat = costume >= 0 ? autopilot::WearLobbyCostume(costume) : -1;
+                    RM_LOGI("online daily: READY as the day's %s (%s) of %s, costume slot %d %s", dailySeat->character.c_str(),
+                            dailySeat->skin.c_str(), dailyDay.c_str(), costume, seat >= 0 ? "worn" : "NOT worn");
+                    if (seat < 0) g->toasts.Push("Rogue Mercenaries: your character could not be sent; you play the lobby's");
+                    autopilot::SetRogueLobbyReady();
+                    d.outcome = Outcome::Refresh;
                 } else if (index == 4 && !ready) {
                     // The chosen skin's costume slot goes on this machine's seat the way RE5's lobby changes it, and the
                     // partner is told (autopilot::WearLobbyCostume; the guest's had gone to the host's seat, 2026-11-29).
@@ -20274,6 +20381,18 @@ void DriveOnlineWear(double now) {
         // The perks go with the pick (the partner's card, a host's Browse Hosts preview; 2026-12-10, q-perks).
         for (rm::PerkCategory category : kSlotCategories) {
             if (const rm::PerkDef* perk = g->run->EquippedPerk(c.id, category)) perks += (perks.empty() ? "" : ",") + perk->id;
+        }
+    }
+    // DAILY FOR TWO: the day's seat and its perks, in an online lobby that plays it.
+    if (g->onlineMenuMode >= 1 && g->onlineMenuMode <= 6) {
+        const bool host = autopilot::OnlineEntryIsHost();
+        const rm::DailyPlan plan = OnlineDailyPlan(OnlineDailyHere(host));
+        if (const auto seat = online_daily::SeatOf(plan, host)) {
+            wear = WearText(seat->character, seat->skin);
+            perks.clear();
+            for (const std::string& id : online_daily::SeatPerks(plan, host)) perks += (perks.empty() ? "" : ",") + id;
+        } else if (const auto saved = OnlineSavedDailySeat()) {
+            wear = WearText(saved->character, saved->skin);  // a saved co-op daily going on: its lent seat
         }
     }
     const bool active = g->onlineMenuMode >= 1 && g->onlineMenuMode <= 6;
@@ -41871,6 +41990,10 @@ void WearLobbyPick() {
         const auto characters = g->run->Characters();
         if (g->selectedCharacter >= 0 && g->selectedCharacter < static_cast<int>(characters.size()))
             costume = CostumeOf(characters, static_cast<std::size_t>(g->selectedCharacter));
+        // DAILY FOR TWO: the day's seat for this PC; a saved co-op daily going on, its saved seat (a lent character's outfit
+        // would not be the menu's pick).
+        if (const auto seat = OnlineDailySeat(autopilot::OnlineEntryIsHost())) costume = online_daily::CostumeOf(*g->content, *seat);
+        else if (const auto saved = OnlineSavedDailySeat()) costume = online_daily::CostumeOf(*g->content, *saved);
     }
     static int tried = -1;
     static double triedAt = -1.0e9;

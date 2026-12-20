@@ -1,5 +1,8 @@
+#include <algorithm>
+
 #include <catch_amalgamated.hpp>
 
+#include "../adapters/re5/src/online_daily_two.h"
 #include "../adapters/re5/src/online_enemy_list.h"
 #include "../adapters/re5/src/online_stage_startup.h"
 #include "../adapters/re5/src/online_stage_netprobe.h"
@@ -1494,4 +1497,163 @@ TEST_CASE("START AT: the host opens at Aheri's arena 8 with her alone, and the g
         CHECK_FALSE(GuestBegins(content.content, 8, 511, kCoopBudget));
         CHECK(GuestBegins(content.content, 0, 511, kCoopBudget));
     }
+}
+
+// DAILY FOR TWO (desk online-2, the Online: Next Moves workshop's D1 "pair", 2026-12-20): the host's bridge hands the day to
+// its session (Callbacks::daily -> HostSession::SetDaily), which starts the day's co-op daily when the two selections are the
+// day's seats (each PC's online_daily::SeatOf: the host the day's own, the guest the partner's) at no Ascension's budget;
+// another pair stops the start on both sides, and a saved run going on never takes the day.
+namespace {
+struct DailyStart {
+    bool begun = false;
+    Phase phase = Phase::Idle;
+    std::string error, daily, seed;
+    int remaining = -1;
+    std::vector<std::string> seat0, seat1;
+};
+DailyStart HostStartsDaily(const std::shared_ptr<const rm::Content>& content, const std::string& date,
+                           const online_selection::Selection& local, const online_selection::Selection& peer) {
+    DailyStart out;
+    int applies = 0;
+    bool grantSeen = false;
+    FakeWire wire(true);
+    wire.peer = Peer(peer);
+    // The adapter's real start: native rematch, the session's pool the route pool (campaign areas too), the stage loaded the
+    // day's first map of the start maps (the host's ONLINE CO-OP row's draw).
+    const rm::DailyPlan plan = rm::PlanDaily(*content, date);
+    const int stage = plan.has_partner() ? rm::DailyFirstStage(plan, online_maps::ArenaPool(*content)) : 0;
+    wire.arena.snapshot.stage = stage;
+    auto callbacks = TestCallbacks(applies, grantSeen);
+    callbacks.arenaPool = online_maps::RoutePool(*content, true, true);
+    callbacks.daily = date;
+    callbacks.runLength = date.empty() ? "" : "long";  // a length this profile has not opened: the day's rules in a daily
+    Bridge<FakeWire> bridge(wire, std::move(callbacks));
+    out.begun = bridge.Begin(content, rm::Capabilities::All(), local, 55, kCoopBudget, 0.0, stage, true);
+    if (!out.begun) return out;
+    bridge.Tick(0.0);
+    wire.selection.ownAccepted = true;
+    wire.selection.ownPending = false;
+    online_inventory::Message snapshot;
+    snapshot.revision = 1;
+    wire.snapshot = snapshot;
+    bridge.Tick(1.0);
+    bridge.Tick(2.0);
+    wire.inventory.acknowledged = 1;
+    bridge.Tick(3.0);
+    snapshot.revision = 2;
+    wire.snapshot = snapshot;
+    bridge.Tick(3.1);
+    wire.arena.snapshot.phase = netprobe::ArenaPhase::Active;
+    bridge.Tick(4.0);
+    out.phase = bridge.phase();
+    out.error = bridge.error();
+    if (auto* session = bridge.Session()) {
+        out.remaining = session->remaining();
+        if (const auto* run = session->controller()) {
+            out.daily = run->state().daily_date;
+            out.seed = std::to_string(run->state().seed);
+        }
+        for (int seat = 0; seat < 2; ++seat) {
+            (void)session->WithSeatRun(seat, [&](rm::RunController& run) {
+                auto& perks = seat == 0 ? out.seat0 : out.seat1;
+                for (const auto& [id, stacks] : run.state().perks) perks.push_back(id);
+            });
+        }
+    }
+    return out;
+}
+online_selection::Selection SeatSel(const OnlinePick& pick) { return Sel(pick.character.c_str(), pick.skin.c_str()); }
+}  // namespace
+
+TEST_CASE("DAILY FOR TWO: the host's bridge starts the day's co-op daily with the day's two seats, and nothing else",
+          "[online][online_startup][daily-two]") {
+    const auto loaded = rm::Content::LoadFromDirectory(rm::test::ConfigDir());
+    REQUIRE(loaded.ok());
+    const std::string date = GENERATE(std::string("2026-12-20"), std::string("2026-12-24"), std::string("2027-01-03"));
+    INFO(date);
+    const rm::DailyPlan plan = rm::PlanDaily(*loaded.content, date);
+    REQUIRE(plan.has_partner());
+    const auto hostSeat = online_daily::SeatOf(plan, true), guestSeat = online_daily::SeatOf(plan, false);
+    REQUIRE(hostSeat);
+    REQUIRE(guestSeat);
+    REQUIRE(FirstCoopBudget(*loaded.content, 0) == kCoopBudget);  // a daily plays at no Ascension: the plain first budget
+    SECTION("the day's two seats: the day's run, seed and perks for each seat") {
+        const auto out = HostStartsDaily(loaded.content, date, SeatSel(*hostSeat), SeatSel(*guestSeat));
+        INFO(out.error);
+        REQUIRE(out.begun);
+        CHECK(out.phase != Phase::Aborted);
+        CHECK(out.daily == date);
+        CHECK(out.seed == std::to_string(plan.seed));
+        CHECK(out.remaining == static_cast<int>(kCoopBudget));
+        for (const std::string& id : plan.perks) CHECK(std::count(out.seat0.begin(), out.seat0.end(), id) == 1);
+        for (const std::string& id : plan.partner_perks) CHECK(std::count(out.seat1.begin(), out.seat1.end(), id) == 1);
+    }
+    SECTION("the seats swapped, or a guest in its own pick: the start stops") {
+        const auto swapped = HostStartsDaily(loaded.content, date, SeatSel(*guestSeat), SeatSel(*hostSeat));
+        CHECK(swapped.phase == Phase::Aborted);
+        CHECK(swapped.error.find("the daily run for two of " + date) != std::string::npos);  // SetDaily took the day; Start refused the pair
+        const auto own = HostStartsDaily(loaded.content, date, SeatSel(*hostSeat), Sel("chris", "chris_bsaa"));
+        if (guestSeat->character != "chris") CHECK(own.phase == Phase::Aborted);
+    }
+    SECTION("a day with no daily: SetDaily refuses and the start stops") {
+        const auto out = HostStartsDaily(loaded.content, "2026-02-30", SeatSel(*hostSeat), SeatSel(*guestSeat));
+        CHECK(out.phase == Phase::Aborted);
+        CHECK(out.error.find("DAILY FOR TWO") != std::string::npos);
+    }
+    SECTION("no day: the same two make a normal run") {
+        const auto out = HostStartsDaily(loaded.content, "", Sel("chris", "chris_bsaa"), Sel("sheva", "sheva_bsaa"));
+        INFO(out.error);
+        CHECK(out.phase != Phase::Aborted);
+        CHECK(out.daily.empty());
+    }
+}
+
+TEST_CASE("DAILY FOR TWO: the lobby's day, each PC's seat and its pick at the startup", "[online][daily-two]") {
+    const auto loaded = rm::Content::LoadFromDirectory(rm::test::ConfigDir());
+    REQUIRE(loaded.ok());
+    const auto& content = *loaded.content;
+    // The lobby carries the day as digits (online_sessions' values are digits only), and back.
+    CHECK(online_daily::LobbyValue("2026-12-20") == 20261220u);
+    CHECK(online_daily::DateOf(20261220u) == "2026-12-20");
+    CHECK(online_daily::DateOf(online_daily::LobbyValue("2028-02-29")) == "2028-02-29");
+    CHECK(online_daily::LobbyValue("") == 0u);
+    CHECK(online_daily::LobbyValue("2026-02-30") == 0u);
+    CHECK(online_daily::LobbyValue("20261220") == 0u);
+    CHECK(online_daily::DateOf(0).empty());
+    CHECK(online_daily::DateOf(20260230u).empty());
+    CHECK(online_daily::DateOf(2026122u).empty());
+    CHECK(online_daily::DateOf(202612201u).empty());
+    CHECK(online_daily::Chip("2026-12-20") == "DAILY FOR TWO   20 DEC 2026");
+    // The seats: the host the day's own, the guest the partner's, each with the day's perks for it; none without a partner.
+    const rm::DailyPlan plan = rm::PlanDaily(content, "2026-12-20");
+    REQUIRE(plan.has_partner());
+    const auto host = online_daily::SeatOf(plan, true), guest = online_daily::SeatOf(plan, false);
+    REQUIRE(host);
+    REQUIRE(guest);
+    CHECK(host->character == plan.character_id);
+    CHECK(host->skin == plan.skin_id);
+    CHECK(guest->character == plan.partner_character_id);
+    CHECK(guest->skin == plan.partner_skin_id);
+    CHECK(&online_daily::SeatPerks(plan, true) == &plan.perks);
+    CHECK(&online_daily::SeatPerks(plan, false) == &plan.partner_perks);
+    CHECK_FALSE(online_daily::SeatOf(rm::DailyPlan{}, true));
+    // Each seat's costume slot: what RE5's lobby wears for it; the two never share one.
+    const int a = online_daily::CostumeOf(content, *host), b = online_daily::CostumeOf(content, *guest);
+    CHECK(a >= 0);
+    CHECK(b >= 0);
+    CHECK(a != b);
+    CHECK(online_daily::CostumeOf(content, OnlinePick{"chris", "no-such-outfit"}) == -1);
+    // The pick at the startup: the seat, when the player's class shows it (a locked character is the day's to lend).
+    std::string why;
+    const auto picked = online_daily::PickDaily(content, guest->character, *guest, why);
+    REQUIRE(picked);
+    CHECK(picked->character == guest->character);
+    CHECK(picked->skin == guest->skin);
+    const std::string other = guest->character == "chris" ? "sheva" : "chris";
+    if (!ClassShows(content, other, guest->character, guest->skin)) {
+        CHECK_FALSE(online_daily::PickDaily(content, other, *guest, why));
+        CHECK(why.find("not the day's") != std::string::npos);
+    }
+    CHECK_FALSE(online_daily::PickDaily(content, "", *guest, why));
+    CHECK_FALSE(online_daily::PickDaily(content, "chris", OnlinePick{"chris", "no-such-outfit"}, why));
 }

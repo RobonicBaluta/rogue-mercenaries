@@ -1798,6 +1798,66 @@ Status RunController::StartDailyRun(std::string_view date, std::string_view char
     return Status::Success();
 }
 
+Status RunController::StartCoopDailyRun(std::string_view date) {
+    constexpr std::string_view op = "start_coop_daily_run";
+    if (run_.active) return Fail(op, ErrorCode::RunInProgress, "run " + run_.run_id + " has not ended");
+    if (!online_run_) return Fail(op, ErrorCode::NotEligible, "a co-op daily is played online");
+    const DailyPlan plan = Daily(date);
+    if (!plan.has_partner()) return Fail(op, ErrorCode::NotEligible, "no daily run for two for '" + std::string(date) + "'");
+    // Seat 0 the day's character (StartRunWith takes the plan's, opened or not), seat 1 the partner's, both before the run's
+    // first arena; each seat's perks the day's for it (EquipSeat).
+    if (Status s = StartRunWith(op, plan.character_id, plan.seed, plan.skin_id, plan.length_id, &plan); !s.ok()) return s;
+    // A refused partner leaves the run half made: its caller (HostSession::Start) throws the whole controller away.
+    return AddSeatAs(op, plan.partner_character_id, plan.partner_skin_id, &plan);
+}
+
+bool RunController::CoopDailyOpen(std::string_view date) const {
+    if (!Daily(date).has_partner()) return false;
+    const DailyRecord* played = profile_.CoopDailyFor(date);
+    return played == nullptr || played->attempts == 0 || content_->economy().daily.retries;
+}
+
+Status RunController::CountCoopDaily(std::string_view date, int seat) {
+    constexpr std::string_view op = "count_coop_daily";
+    const DailyPlan plan = Daily(date);
+    if (!plan.has_partner() || (seat != 0 && seat != 1))
+        return Fail(op, ErrorCode::NotEligible, "no daily run for two for '" + std::string(date) + "'");
+    if (!CoopDailyOpen(date)) return Fail(op, ErrorCode::NotEligible, "the daily run for two of " + plan.date + " was played already");
+    const EconomyConfig& eco = content_->economy();
+    const Profile previous = profile_;
+    DailyRecord* record = nullptr;
+    for (DailyRecord& r : profile_.coop_daily) {
+        if (r.date == plan.date) record = &r;
+    }
+    if (record == nullptr) {
+        profile_.coop_daily.push_back(DailyRecord{});
+        record = &profile_.coop_daily.back();
+        record->date = plan.date;
+    }
+    ++record->attempts;
+    if (!record->finished) {
+        record->character_id = seat == 0 ? plan.character_id : plan.partner_character_id;
+        record->skin_id = seat == 0 ? plan.skin_id : plan.partner_skin_id;
+        record->length_id = plan.length_id;
+        const auto* length = eco.ladder.enabled ? eco.ladder.Find(plan.length_id) : nullptr;
+        record->arena_count = length != nullptr ? length->arenas : 0;
+    }
+    std::sort(profile_.coop_daily.begin(), profile_.coop_daily.end(), [](const DailyRecord& a, const DailyRecord& b) { return a.date < b.date; });
+    const auto keep = static_cast<std::size_t>(std::max(1, eco.daily.keep_days));
+    if (profile_.coop_daily.size() > keep)
+        profile_.coop_daily.erase(profile_.coop_daily.begin(), profile_.coop_daily.end() - static_cast<std::ptrdiff_t>(keep));
+    const Status saved = store_ ? store_->Save(profile_) : Status::Success();
+    if (!saved.ok()) {
+        profile_ = previous;
+        return saved;
+    }
+    Event e = MakeEvent(EventType::PerkTriggered);
+    e.Add("source", "daily").Add("trigger", "coop_daily_started").Add("date", plan.date).Add("seat", seat)
+        .Add("character", seat == 0 ? plan.character_id : plan.partner_character_id).Add("length", plan.length_id);
+    Emit(std::move(e));
+    return Status::Success();
+}
+
 Status RunController::StartStyleRun(std::string_view character_id, std::uint64_t seed, std::string_view skin_id) {
     constexpr std::string_view op = "start_style_run";
     if (!content_->economy().style.enabled) return Fail(op, ErrorCode::NotEligible, "the style mode is off in economy.json");
@@ -2116,20 +2176,24 @@ void RunController::EquipSeat(const CharacterDef& character) {
     // own trait); the skin's trait is granted separately below.
     std::vector<std::string> equipped;
     bool dayPerks = false;
-    if (const OnlineSeatContext* online = OnlineContext(run_.active_seat)) {
-        for (std::size_t i = 0; i < online->equipped.size(); ++i) {
-            const std::string& id = i == 0 && online->equipped[i].empty() ? ch->starting_passive : online->equipped[i];
-            if (!id.empty()) equipped.push_back(id);
+    // A daily run with the day's perks (EconomyConfig::Daily::fixed_perks): those, whatever the menu's; DAILY FOR TWO's
+    // partner seat (seat 1 of an online daily) the day's for the partner, whatever its player's lobby picks were.
+    if (!run_.daily_date.empty() && content_->economy().daily.fixed_perks) {
+        const DailyPlan day = PlanDaily(*content_, run_.daily_date);
+        const bool partnerSeat = online_run_ && run_.active_seat == 1;
+        if (const auto& perks = partnerSeat ? day.partner_perks : day.perks; !perks.empty()) {
+            equipped = perks;
+            dayPerks = true;
         }
-    } else {
-        equipped = EquippedPerks(ch->id);
-        // A daily run with the day's perks (EconomyConfig::Daily::fixed_perks): those, whatever the menu's.
-        if (!run_.daily_date.empty() && content_->economy().daily.fixed_perks) {
-            const DailyPlan day = PlanDaily(*content_, run_.daily_date);
-            if (!day.perks.empty()) {
-                equipped = day.perks;
-                dayPerks = true;
+    }
+    if (!dayPerks) {
+        if (const OnlineSeatContext* online = OnlineContext(run_.active_seat)) {
+            for (std::size_t i = 0; i < online->equipped.size(); ++i) {
+                const std::string& id = i == 0 && online->equipped[i].empty() ? ch->starting_passive : online->equipped[i];
+                if (!id.empty()) equipped.push_back(id);
             }
+        } else {
+            equipped = EquippedPerks(ch->id);
         }
     }
     // The trait granted below: a skin's own trait (a 'skin' perk, in no menu) always; the character's own only while the
@@ -2236,9 +2300,15 @@ Status RunController::ActivateSeat(int seat) {
 }
 
 Status RunController::AddSeat(std::string_view character_id, std::string_view skin_id) {
-    constexpr std::string_view op = "add_seat";
+    return AddSeatAs("add_seat", character_id, skin_id, nullptr);
+}
+
+Status RunController::AddSeatAs(std::string_view op, std::string_view character_id, std::string_view skin_id, const DailyPlan* day) {
     if (!run_.active) return Fail(op, ErrorCode::NoActiveRun, "no active run");
-    if (!run_.daily_date.empty()) return Fail(op, ErrorCode::NotEligible, "a daily run is played alone");
+    // A daily run is played alone, but DAILY FOR TWO's partner seat (StartCoopDailyRun): online, the plan's own partner.
+    const bool coopPartner = day != nullptr && online_run_ && run_.daily_date == day->date && day->has_partner() &&
+                             character_id == day->partner_character_id && skin_id == day->partner_skin_id;
+    if (!run_.daily_date.empty() && !coopPartner) return Fail(op, ErrorCode::NotEligible, "a daily run is played alone");
     if (run_.style) return Fail(op, ErrorCode::NotEligible, "a style run is played alone");
     if (run_.phase != Phase::Idle || run_.arena_index != 0) {
         return Fail(op, ErrorCode::WrongPhase, "a player joins before the run's first arena");
@@ -2249,7 +2319,15 @@ Status RunController::AddSeat(std::string_view character_id, std::string_view sk
     }
     const CharacterDef* ch = nullptr;
     const SkinDef* skin = nullptr;
-    if (Status s = CheckPlayable(op, character_id, skin_id, ch, skin, count); !s.ok()) return s;
+    if (coopPartner) {
+        // The day's partner and outfit, opened or not (as StartRunWith takes the day's own): a tester's or a mod's is never drawn.
+        ch = content_->FindCharacter(character_id);
+        skin = ch != nullptr ? FindSkin(*ch, skin_id) : nullptr;
+        if (ch == nullptr || skin == nullptr || !ch->enabled || ch->tester_only || skin->mod)
+            return Fail(op, ErrorCode::UnknownId, "the daily run's partner '" + std::string(character_id) + "' (" + std::string(skin_id) + ") is not playable");
+    } else if (Status s = CheckPlayable(op, character_id, skin_id, ch, skin, count); !s.ok()) {
+        return s;
+    }
     // Two outfits in one game costume slot are worn together: the slot's first player wears its archive and a later one their
     // own look beside it (rm/costume_looks.h; 2026-12-07, Piers, a mod in S.T.A.R.S. Barry's slot 16, with Barry), on one
     // machine and online alike.

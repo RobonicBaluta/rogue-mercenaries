@@ -25,6 +25,7 @@
 #include "rm/shop.h"
 #include "curse_toll.h"
 #include "online_arena_codec.h"
+#include "online_arena_pool.h"
 #include "online_bosses.h"
 #include "online_chest_codec.h"
 #include "online_inventory_codec.h"
@@ -212,6 +213,24 @@ public:
     }
     int StartAt() const { return startAt_; }
 
+    // DAILY FOR TWO (2026-12-20, the Online: Next Moves workshop's o-daily and D1 "pair"): Start begins that day's co-op
+    // daily (RunController::StartCoopDailyRun: the day's seed and length, seat 0 the day's character, seat 1 the partner's,
+    // each with the day's perks), on the day's first map of the pool (rm::DailyFirstStage), when the two players are the
+    // day's pair; anything else is refused. Empty: a normal run. Before Start; never with START AT. The first map is drawn from
+    // online_maps::ArenaPool (the maps an online run starts on), whatever the session's route pool.
+    rm::Status SetDaily(std::string_view date) {
+        if (run_) return rm::Status::Error(rm::ErrorCode::InvalidArgument, "set the daily before starting");
+        if (date.empty()) {
+            daily_.clear();
+            return rm::Status::Success();
+        }
+        if (!content_ || !rm::PlanDaily(*content_, date).has_partner())
+            return rm::Status::Error(rm::ErrorCode::NotEligible, "no daily run for two for " + std::string(date));
+        daily_ = std::string(date);
+        return rm::Status::Success();
+    }
+    const std::string& Daily() const { return daily_; }
+
     // A boss's phases online (2026-12-11, the two Weskers): the arena's own boss would die now; with a phase left that phase
     // starts instead (RunController::BossWouldDie: its adds come from the director). Only while the arena fights its boss.
     std::optional<rm::RunController::BossPhaseStart> BossWouldDie(double now) {
@@ -250,6 +269,20 @@ public:
             return rm::Status::Error(rm::ErrorCode::InvalidArgument, "online run requires a known stage and verified director and kill hooks");
         std::string startLength(length);
         rm::Profile profile = profile_;
+        // DAILY FOR TWO: the day's pair on the day's first map, never with START AT.
+        std::optional<rm::DailyPlan> day;
+        if (!daily_.empty()) {
+            day = rm::PlanDaily(*content_, daily_);
+            // The day's first map: one of the maps an online run starts on (HOST ARENA's list, online_maps::ArenaPool), as the
+            // host's ONLINE CO-OP row draws it; the route pool (campaign areas too) is where later arenas go.
+            const std::vector<int> pool = online_maps::ArenaPool(*content_);
+            if (startAt || !day->has_partner() || host.character != day->character_id || host.skin != day->skin_id ||
+                guest.character != day->partner_character_id || guest.skin != day->partner_skin_id ||
+                rm::DailyFirstStage(*day, pool) != stage)
+                return rm::Status::Error(rm::ErrorCode::NotEligible, "the daily run for two of " + daily_ + " is " + day->character_id + "/" +
+                                         day->skin_id + " with " + day->partner_character_id + "/" + day->partner_skin_id + " on stage " +
+                                         std::to_string(rm::DailyFirstStage(*day, pool)));
+        }
         if (startAt) {
             startLength = online_start_at::Length(content_->economy(), startAt_, length);
             if (startLength.empty()) return rm::Status::Error(rm::ErrorCode::InvalidArgument, "no run length reaches the START AT arena");
@@ -281,9 +314,9 @@ public:
         const int first = startAt && arenaPool_ && !arenaPool_->empty() ? arenaPool_->front() : stage;
         candidate->SetArenaPool(arenaPool_ ? *arenaPool_ : std::vector<int>{stage}, first);
         candidate->SetMapStage(stage);
-        rm::Status status = candidate->StartRun(host.character, seed, host.skin, startLength);
+        rm::Status status = day ? candidate->StartCoopDailyRun(daily_) : candidate->StartRun(host.character, seed, host.skin, startLength);
         if (!status.ok()) return status;
-        status = candidate->AddSeat(guest.character, guest.skin);
+        if (!day) status = candidate->AddSeat(guest.character, guest.skin);
         if (!status.ok()) return status;
         if (startAt) {
             status = candidate->StartAtArena(startAt_, stage);
@@ -1702,6 +1735,7 @@ private:
     }
     int startAt_ = 0;       // SetStartAt: the arena the run opens at (0: its first)
     int startStage_ = -1;   // and its boss's stage
+    std::string daily_;     // SetDaily: DAILY FOR TWO's day (empty: a normal run)
     // Real bosses online (SetBosses): their own classes and the champion fight a boss arena falls back to.
     std::vector<int> bossStages_;
     bool BossClass(const std::string& cls) const {

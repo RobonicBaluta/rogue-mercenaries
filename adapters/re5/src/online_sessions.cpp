@@ -19,6 +19,7 @@
 #include "lobby_seats.h"
 #include "log.h"
 #include "memory.h"
+#include "online_daily_two.h"
 #include "online_handshake_codec.h"
 #include "online_maps.h"
 #include "online_rejoin.h"
@@ -327,6 +328,10 @@ std::atomic<bool> g_hostTestBuild{false};
 // A test build's START AT (2026-12-11): the arena the host's runs open at, published only past arena 1 ("4", "8" or "12").
 constexpr char kLobbyStartAtKey[] = "RogueMercenariesStartAt";
 std::atomic<int> g_hostStartAt{1};
+// DAILY FOR TWO (2026-12-20, online_daily_two.h): the day this host's runs play as the co-op daily, as digits ("20261220"),
+// published only while ONLINE CO-OP's DAILY FOR TWO row is on.
+constexpr char kLobbyDailyKey[] = "RogueMercenariesDaily";
+std::atomic<std::uint32_t> g_hostDaily{0};
 
 // ---- Each player's pick and Steam's relay network (2026-12-06) ----------------------------------------------------------
 // The pick ("character/skin", online_character_pick.h WearText): the player's lobby member data, the host's in the lobby's
@@ -637,6 +642,12 @@ bool AdvertiseRogueLobby(std::uint64_t lobby) {
             RM_LOGI("start at: the lobby says the run opens at arena %d for the guest", startAt);
         else RM_LOGW("start at: the lobby's START AT could not be published (%d)", startAt);
     }
+    if (const std::uint32_t day = g_hostDaily.load()) {
+        const std::string value = std::to_string(day);
+        if (set(matchmaking, lobby, kLobbyDailyKey, value.c_str()))
+            RM_LOGI("online daily: the lobby says DAILY FOR TWO of %s for the guest", online_daily::DateOf(day).c_str());
+        else RM_LOGW("online daily: the lobby's DAILY FOR TWO could not be published (%s)", value.c_str());
+    }
     if (const auto run = g_hostContinue.load()) {
         const std::string id = std::to_string(run);
         const std::string arena = std::to_string(g_hostContinueArena.load());
@@ -666,7 +677,7 @@ std::string ReadLobbyDigits(std::uint64_t lobby, const char* key) {
 }
 
 constexpr const char* kInviteValueKeys[] = {kLobbyMapKey, kLobbyArenasKey, kLobbyContinueKey, kLobbyContinueArenaKey, kLobbyBossProbeKey,
-                                            kLobbyAscensionKey, kLobbyTestBuildKey, kLobbyStartAtKey};
+                                            kLobbyAscensionKey, kLobbyTestBuildKey, kLobbyStartAtKey, kLobbyDailyKey};
 
 std::string ReadLobbyTag(std::uint64_t lobby) {
     const auto matchmaking = Matchmaking();
@@ -1559,6 +1570,15 @@ void SetHostStartAt(int arena) { g_hostStartAt = online_start_at::Valid(arena) ?
 int HostLobbyStartAt() {
     const auto arena = Digits(HostLobbyValue(kLobbyStartAtKey), 2);
     return arena && online_start_at::Valid(static_cast<int>(*arena)) ? static_cast<int>(*arena) : 1;
+}
+
+void SetHostDaily(const std::string& date) { g_hostDaily = online_daily::LobbyValue(date); }
+
+std::string HostDaily() { return online_daily::DateOf(g_hostDaily.load()); }
+
+std::string HostLobbyDaily() {
+    const auto day = Digits(HostLobbyValue(kLobbyDailyKey), 8);
+    return day ? online_daily::DateOf(*day) : std::string();
 }
 
 std::uint64_t CurrentLobbyId() { return g_discoveryLayout.load() ? CurrentLobby() : 0; }

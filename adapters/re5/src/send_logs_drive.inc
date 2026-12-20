@@ -908,7 +908,8 @@ void TestBuildScreen(nativemenu::ScreenId id, nativemenu::Screen& screen) {
                                                 choices.size() <= 1 ? "Test build: turn TEST BUILD on to open your hosted run at a boss."
                                                                     : "Test build: your hosted run opens at this boss, guns at its level\nand Naira for one shop. It posts nothing.",
                                                 labels, static_cast<int>(online_start_at::IndexOf(choices, StartAtNow())), "flag", kTestRowStartAt);
-        startAt.locked = choices.size() <= 1;
+        startAt.locked = choices.size() <= 1 || g_onlineDaily.on;  // DAILY FOR TWO opens at arena 1
+        if (g_onlineDaily.on) startAt.help = "Test build: DAILY FOR TWO is on: today's co-op daily\nopens at its first arena.";
         rows.push_back(std::move(startAt));
         const auto& s = g_sendLogs;
         nativemenu::Item tests{"TESTS", "This version's online checks: mark each WORKED, DIDN'T\nor NOT TRIED. The marks go with your next logs.",
@@ -978,7 +979,7 @@ nativemenu::Decision TestRowDecide(nativemenu::ScreenId id, const std::string& k
         d.focus = key;
     } else if (key == kTestRowStartAt) {
         const auto choices = StartAtChoices();
-        if (choices.size() <= 1) {
+        if (choices.size() <= 1 || g_onlineDaily.on) {  // DAILY FOR TWO opens at arena 1
             d.outcome = nativemenu::Outcome::Denied;
             return d;
         }

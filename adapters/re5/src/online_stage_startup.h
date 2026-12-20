@@ -161,6 +161,9 @@ struct Callbacks {
     // the boss's stage both machines loaded; 0 or 1: its first), the host's from its menu, the guest's from the host's lobby.
     // Both expect online_start_at::kBudget (its boss alone); the host's session opens there (HostSession::SetStartAt).
     int startAt = 0;
+    // DAILY FOR TWO (online_daily_two.h): the day a new run plays as the co-op daily ("" a normal run); the host's session
+    // starts it with the day's pair, seed, length and perks (HostSession::SetDaily).
+    std::string daily;
 };
 
 // Transport supplies the identically named methods used below. Tests can use
@@ -526,7 +529,8 @@ private:
             refused("the boss champion", session_->SetBossChampion(callbacks_.bossChampion)) ||
             refused("the online bosses", session_->SetBosses(callbacks_.bossStages)) ||
             refused("elites", session_->SetElites(callbacks_.elites)) ||
-            refused("START AT", session_->SetStartAt(callbacks_.continued ? 0 : callbacks_.startAt, loadedStage_))) {
+            refused("START AT", session_->SetStartAt(callbacks_.continued ? 0 : callbacks_.startAt, loadedStage_)) ||
+            refused("DAILY FOR TWO", session_->SetDaily(callbacks_.continued ? std::string() : callbacks_.daily))) {
             return false;
         }
         if (callbacks_.continued) {

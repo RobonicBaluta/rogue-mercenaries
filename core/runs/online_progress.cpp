@@ -67,12 +67,13 @@ bool MatchesEconomy(const Content& content, const OnlineArenaEarnings& a) {
 }
 
 Status RunController::RecordOnlineEarnings(std::uint64_t epoch, std::string_view character, int arena,
-                                          const OnlineArenaEarnings& award, bool replay, int ascension) {
-    if (!epoch || arena < 1 || !content_->FindCharacter(character) || !MatchesEconomy(*content_, award))
+                                          const OnlineArenaEarnings& award, bool replay, int ascension, std::string_view daily) {
+    if (!epoch || arena < 1 || !content_->FindCharacter(character) || !MatchesEconomy(*content_, award) ||
+        award.score < 0 || award.score > 1000000000000LL || (!daily.empty() && !ValidDailyDate(daily)))
         return Status::Error(ErrorCode::InvalidArgument, "online award does not match the run economy");
     if (profile_.IsRunBanked(OnlineBankId(epoch))) return Status::Success();
     auto& cp = profile_.online_run;
-    if (cp && (cp->first_epoch != epoch || cp->character_id != character))
+    if (cp && (cp->first_epoch != epoch || cp->character_id != character || cp->daily_date != daily))
         return Status::Error(ErrorCode::RunInProgress, "another online run owns the checkpoint");
     const auto index = static_cast<std::size_t>(arena - 1);
     const auto count = cp ? cp->arenas.size() : 0;
@@ -93,7 +94,9 @@ Status RunController::RecordOnlineEarnings(std::uint64_t epoch, std::string_view
     }
     if (!cp) {
         cp.emplace(OnlineRunCheckpoint{epoch, std::string(character), {}});
-        cp->ascension = std::clamp(ascension, 0, std::max(0, AscensionLevels()));
+        // DAILY FOR TWO: that day's co-op daily, with no level ("The daily and style runs have no levels").
+        cp->daily_date = std::string(daily);
+        cp->ascension = daily.empty() ? std::clamp(ascension, 0, std::max(0, AscensionLevels())) : 0;
     }
     cp->arenas.push_back(award);
     const Status saved = store_ ? store_->Save(profile_) : Status::Success();
@@ -232,8 +235,10 @@ Result<RunSummary> RunController::BankOnlineEarnings(std::uint64_t epoch, bool c
         const MapDef* map = stage >= 0 && cp->arenas[i].rating ? content_->FindMapByStage(stage) : nullptr;
         if (map == nullptr || !map->boss) continue;
         std::vector<std::string> keys{"boss:" + map->boss->unit_class};
+        // A co-op daily's bosses open the ladder only when a solo daily's do (EconomyConfig::Daily::ladder).
+        const bool ladderCounts = cp->daily_date.empty() || economy.daily.ladder;
         for (const auto& tier : economy.ladder.lengths) {
-            if (!economy.ladder.enabled || tier.arenas != static_cast<int>(i) + 1) continue;
+            if (!economy.ladder.enabled || !ladderCounts || tier.arenas != static_cast<int>(i) + 1) continue;
             if (stage == tier.easy_boss) keys.push_back(tier.id + ":easy");
             else if (tier.IsHard(stage)) keys.push_back(tier.id + ":hard");
         }
@@ -242,6 +247,42 @@ Result<RunSummary> RunController::BankOnlineEarnings(std::uint64_t epoch, bool c
         }
     }
     for (auto& unlock : LadderUnlocksFor(fresh)) s.ladder_unlocks.push_back(std::move(unlock));
+    // DAILY FOR TWO (2026-12-20): the day's co-op record, as RecordDaily keeps a solo daily's: its score the arenas' sum (the
+    // clears' scores, an unfinished arena's none), its best kept, apart from the solo daily's.
+    if (!cp->daily_date.empty()) {
+        std::int64_t score = 0;
+        for (const auto& a : cp->arenas) score += a.score;
+        s.daily_date = cp->daily_date;
+        s.daily_score = score;
+        s.daily_best_before = profile_.coop_daily_best ? profile_.coop_daily_best->score : 0;
+        DailyRecord* record = nullptr;
+        for (DailyRecord& r : profile_.coop_daily) {
+            if (r.date == cp->daily_date) record = &r;
+        }
+        if (record == nullptr) {  // counted at its start on this PC (CountCoopDaily), or its day trimmed away since
+            profile_.coop_daily.push_back(DailyRecord{});
+            record = &profile_.coop_daily.back();
+            record->date = cp->daily_date;
+            record->attempts = 1;
+            record->character_id = s.character_id;
+            const DailyPlan plan = PlanDaily(*content_, cp->daily_date);
+            record->skin_id = s.character_id == plan.character_id ? plan.skin_id : plan.partner_skin_id;
+            record->length_id = plan.length_id;
+            std::sort(profile_.coop_daily.begin(), profile_.coop_daily.end(),
+                      [](const DailyRecord& a, const DailyRecord& b) { return a.date < b.date; });
+            for (DailyRecord& r : profile_.coop_daily) {
+                if (r.date == cp->daily_date) record = &r;
+            }
+        }
+        s.daily_day_best_before = record->finished ? record->score : 0;
+        if (!record->finished || score > record->score) {
+            record->score = score;
+            record->arenas_cleared = s.arenas_cleared;
+            record->completed = completed;
+        }
+        record->finished = true;
+        if (!profile_.coop_daily_best || score > profile_.coop_daily_best->score) profile_.coop_daily_best = *record;
+    }
     profile_.online_run.reset();
     std::vector<Event> unlocks;
     s.unlocked = ApplyCharacterUnlocks(unlocks);

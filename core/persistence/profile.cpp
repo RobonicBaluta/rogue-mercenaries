@@ -13,6 +13,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "rm/daily.h"
 #include "rm/events.h"
 #include "rm/rng.h"
 
@@ -207,11 +208,13 @@ json Body(const Profile& p) {
             if (arena.plus) row["plus"] = true;  // achievements (2026-12-10); absent in older saves
             if (arena.own_kills >= 0) row["own_kills"] = arena.own_kills;
             if (arena.stop_credits > 0) row["stop_credits"] = arena.stop_credits;  // a "?" stop's Credits (2026-12-20)
+            if (arena.score > 0) row["score"] = arena.score;  // DAILY FOR TWO's arena score (2026-12-20)
             rows.push_back(std::move(row));
         }
         j["online_run"] = {{"first_epoch", cp.first_epoch}, {"character", cp.character_id}, {"arenas", std::move(rows)}};
         if (cp.ascension > 0) j["online_run"]["ascension"] = cp.ascension;
         if (cp.ach_counted > 0) j["online_run"]["ach_counted"] = cp.ach_counted;
+        if (!cp.daily_date.empty()) j["online_run"]["daily"] = cp.daily_date;  // DAILY FOR TWO (2026-12-20)
         if (!cp.own.empty()) {
             j["online_run"]["continue"] = {{"host", cp.host}, {"partner", cp.partner}, {"resume", cp.resume}, {"own", cp.own}};
             if (!cp.previous_own.empty()) j["online_run"]["continue"]["previous_own"] = cp.previous_own;
@@ -223,6 +226,13 @@ json Body(const Profile& p) {
         for (const DailyRecord& r : p.daily) days.push_back(DailyToJson(r));
         j["daily"] = {{"days", std::move(days)}};
         if (p.daily_best) j["daily"]["best"] = DailyToJson(*p.daily_best);
+    }
+    // DAILY FOR TWO's co-op daily runs (2026-12-20), written once one was played.
+    if (!p.coop_daily.empty() || p.coop_daily_best) {
+        json days = json::array();
+        for (const DailyRecord& r : p.coop_daily) days.push_back(DailyToJson(r));
+        j["coop_daily"] = {{"days", std::move(days)}};
+        if (p.coop_daily_best) j["coop_daily"]["best"] = DailyToJson(*p.coop_daily_best);
     }
     // The style runs (rm/style.h), written once one ended.
     if (p.style_runs > 0 || p.style_best) {
@@ -512,6 +522,12 @@ Result<ParsedProfile> ParseV1(const json& doc) {
                 }
                 a.stop_credits = stop->get<std::int64_t>();
             }
+            if (const auto score = row.find("score"); score != row.end()) {
+                if (!score->is_number_integer() || score->get<std::int64_t>() < 0 || score->get<std::int64_t>() > 1000000000000LL) {
+                    err = "invalid online arena score"; return fail();
+                }
+                a.score = score->get<std::int64_t>();
+            }
             cp.arenas.push_back(a);
         }
         if (const auto asc = online->find("ascension"); asc != online->end()) {
@@ -523,6 +539,13 @@ Result<ParsedProfile> ParseV1(const json& doc) {
         }
         if (const auto counted = online->find("ach_counted"); counted != online->end() && counted->is_number_integer())
             cp.ach_counted = static_cast<int>(std::clamp<std::int64_t>(counted->get<std::int64_t>(), 0, 100000));
+        if (const auto day = online->find("daily"); day != online->end()) {
+            if (!day->is_string() || !ValidDailyDate(day->get_ref<const std::string&>())) {
+                err = "invalid online run daily";
+                return fail();
+            }
+            cp.daily_date = day->get<std::string>();
+        }
         if (const auto go = online->find("continue"); go != online->end()) {
             const auto host = go->find("host"), partner = go->find("partner"), resume = go->find("resume"), own = go->find("own");
             if (!go->is_object() || host == go->end() || !host->is_boolean() || partner == go->end() || !partner->is_string() ||
@@ -559,6 +582,23 @@ Result<ParsedProfile> ParseV1(const json& doc) {
             DailyRecord r;
             if (!DailyFromJson(*best, r, err)) return fail();
             p.daily_best = std::move(r);
+        }
+    }
+    if (const auto coop = doc.find("coop_daily"); coop != doc.end()) {
+        const auto days = coop->is_object() ? coop->find("days") : coop->end();
+        if (!coop->is_object() || days == coop->end() || !days->is_array()) {
+            err = "field 'coop_daily' must be an object with its days";
+            return fail();
+        }
+        for (const json& day : *days) {
+            DailyRecord r;
+            if (!DailyFromJson(day, r, err)) return fail();
+            p.coop_daily.push_back(std::move(r));
+        }
+        if (const auto best = coop->find("best"); best != coop->end()) {
+            DailyRecord r;
+            if (!DailyFromJson(*best, r, err)) return fail();
+            p.coop_daily_best = std::move(r);
         }
     }
     if (const auto style = doc.find("style"); style != doc.end()) {
@@ -772,6 +812,13 @@ bool Profile::IsRunBanked(std::string_view run_id) const { return credits.Contai
 
 const DailyRecord* Profile::DailyFor(std::string_view date) const {
     for (const DailyRecord& r : daily) {
+        if (r.date == date) return &r;
+    }
+    return nullptr;
+}
+
+const DailyRecord* Profile::CoopDailyFor(std::string_view date) const {
+    for (const DailyRecord& r : coop_daily) {
         if (r.date == date) return &r;
     }
     return nullptr;

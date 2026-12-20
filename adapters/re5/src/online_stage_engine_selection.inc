@@ -95,9 +95,12 @@ bool OnlineValidateStartupSelection(const online_selection::Selection& selection
     return true;
 }
 
+// `dailySeat` (DAILY FOR TWO, online_daily_two.h): the day's seat for this PC, played in place of the menu's pick, with no
+// perks of the profile's (the host's session gives each seat the day's).
 std::optional<online_selection::Selection> OnlineCaptureStartupSelection(const OnlineStartupCatalog& catalog,
                                                                         const rm::Capabilities& localCaps,
-                                                                        bool* prepareSidearm = nullptr) {
+                                                                        bool* prepareSidearm = nullptr,
+                                                                        const OnlinePick* dailySeat = nullptr) {
     if (!g || !g->run) return std::nullopt;
     const auto actor = OnlineStartupActor(false);
     if (!actor) return std::nullopt;
@@ -117,9 +120,11 @@ std::optional<online_selection::Selection> OnlineCaptureStartupSelection(const O
         const auto gw = ReadOr<std::uintptr_t>(ReadOr<std::uintptr_t>(re5::addr::kGameRoot, 0) + re5::off::kGameWork, 0);
         const int seat = std::clamp<int>(ReadOr<std::uint8_t>(*actor + re5::off::kPlayerNumber, 0), 0, 3);
         const int costume = gw ? ReadOr<std::int32_t>(gw + re5::off::kGameWorkCharacter + static_cast<std::size_t>(seat) * 4, -1) : -1;
-        const auto pick = PickOnlineCharacter(*g->content, characters, engine::CharacterIdForClass(cls), chosenCharacter, chosenSkin, costume, why);
+        const auto pick = dailySeat ? online_daily::PickDaily(*g->content, engine::CharacterIdForClass(cls), *dailySeat, why)
+                                    : PickOnlineCharacter(*g->content, characters, engine::CharacterIdForClass(cls), chosenCharacter, chosenSkin, costume, why);
         static std::string logged;
-        const std::string line = pick ? cls + " plays " + pick->character + " (" + pick->skin + ")" : cls + ": " + why;
+        const std::string line = pick ? cls + " plays " + pick->character + " (" + pick->skin + ")" + (dailySeat ? " for the co-op daily" : "")
+                                      : cls + ": " + why;
         if (line != logged) {
             logged = line;
             RM_LOGI("online startup: %s (menu %s/%s, seat %d costume slot %d)", line.c_str(), chosenCharacter.empty() ? "-" : chosenCharacter.c_str(),
@@ -139,7 +144,7 @@ std::optional<online_selection::Selection> OnlineCaptureStartupSelection(const O
     const std::vector<std::string> unlockedWeapons(profile.unlocked_weapons.begin(), profile.unlocked_weapons.end());
     if (!online_selection::BuildBits(catalog.perks, unlockedPerks, selection.unlockedPerks) ||
         !online_selection::BuildBits(catalog.weapons, unlockedWeapons, selection.unlockedWeapons)) return std::nullopt;
-    if (const auto found = profile.equipped_perks.find(selection.character); found != profile.equipped_perks.end()) {
+    if (const auto found = profile.equipped_perks.find(selection.character); found != profile.equipped_perks.end() && !dailySeat) {
         for (const auto& id : found->second) {
             const auto* perk = g->content->FindPerk(id);
             if (!perk) return std::nullopt;

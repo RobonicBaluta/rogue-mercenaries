@@ -757,8 +757,11 @@ public:
     }
     /// `replay`: a saved run that went on plays `arena` again; its earnings replace those recorded for it and after it.
     /// `ascension`: the run's level (the host's), kept with the checkpoint as it is made (BankOnlineEarnings pays it).
+    /// `daily`: DAILY FOR TWO's day when the run is that day's co-op daily (kept with the checkpoint as it is made; a run
+    /// whose checkpoint names another day, or none, is another run).
     Status RecordOnlineEarnings(std::uint64_t first_epoch, std::string_view character, int arena,
-                                const OnlineArenaEarnings& earnings, bool replay = false, int ascension = 0);
+                                const OnlineArenaEarnings& earnings, bool replay = false, int ascension = 0,
+                                std::string_view daily = {});
     /// Bank this owner's durable online checkpoint once. Only a verified final uses the completion rate.
     Result<RunSummary> BankOnlineEarnings(std::uint64_t first_epoch, bool completed);
 
@@ -784,6 +787,20 @@ public:
     Status StartDailyRun(std::string_view date, std::string_view character_id = {}, std::string_view skin_id = {});
     /// The active run is a daily run.
     [[nodiscard]] bool DailyRun() const { return run_.active && !run_.daily_date.empty(); }
+    /// DAILY FOR TWO (2026-12-20, the Online: Next Moves workshop's D1 "pair"; online only): starts that day's co-op daily on
+    /// an online run's controller (RunControllerOptions::online, online_run_session.h HostSession): the plan's seed and
+    /// length, seat 0 the day's character and outfit and seat 1 the partner's (DailyPlan::partner_*), each with the day's
+    /// perks for them, whatever either player has opened or equipped. No attempt is counted here: each PC counts its own
+    /// (CountCoopDaily).
+    Status StartCoopDailyRun(std::string_view date);
+    /// The active run is a co-op daily (StartCoopDailyRun).
+    [[nodiscard]] bool CoopDailyRun() const { return DailyRun() && online_run_; }
+    /// DAILY FOR TWO on this player's own profile: the day can be played together now (a plan with a partner seat, and no
+    /// co-op attempt that day unless EconomyConfig::Daily::retries; apart from the solo daily's try).
+    [[nodiscard]] bool CoopDailyOpen(std::string_view date) const;
+    /// Counts this player's co-op attempt of that day as its run starts (`seat` 0 the host's character, 1 the partner's),
+    /// saved at once; refused when the day is not open (CoopDailyOpen).
+    Status CountCoopDaily(std::string_view date, int seat);
 
     // --- the style mode (rm/style.h; the user's design on the Content Roadmap's round 2, 2026-12-01) ----------------------
     /// Starts a style run (EconomyConfig::Style), alone, gated as StartRun gates the character and skin: Style::stages
@@ -892,6 +909,8 @@ public:
     /// (gated as StartRun gates them). Two skins of one game costume slot are taken: the later
     /// player wears their own look beside the slot's (rm/costume_looks.h).
     Status AddSeat(std::string_view character_id, std::string_view skin_id);
+    /// AddSeat's body. `day`: a co-op daily's partner seat, its character and outfit the plan's, opened or not.
+    Status AddSeatAs(std::string_view op, std::string_view character_id, std::string_view skin_id, const DailyPlan* day);
     /// Makes `seat` the one the player-facing calls act for. Cheap (swaps); no event.
     Status ActivateSeat(int seat);
     [[nodiscard]] bool SeatDown(int seat) const;

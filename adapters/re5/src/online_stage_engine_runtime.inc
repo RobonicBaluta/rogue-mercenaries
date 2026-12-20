@@ -98,6 +98,7 @@ struct OnlineProfileWrite {
     bool replay = false;  // M11b B9: the arena a saved run went on at, played again (RecordOnlineEarnings' replay)
     int ascension = 0;    // the run's Ascension level (the host's), kept with the checkpoint (RecordOnlineEarnings)
     int map = -1;         // the arena's map key: this player has fought on it, and won there (RunController::NoteMapFought)
+    std::string daily;    // DAILY FOR TWO: the co-op daily's day the run is kept under (RecordOnlineEarnings; "" none)
 };
 std::deque<OnlineProfileWrite> g_onlineProfileWrites;
 double g_onlineProfileRetryAt = 0;
@@ -116,7 +117,7 @@ void ServiceOnlineProfileWrites(double now) {
             g->run->NoteMapFought(write.map, write.arena == 1);
             if (write.award->rating && !write.award->cut) g->run->NoteMapWon(write.map);
             status = g->run->RecordOnlineEarnings(write.firstEpoch, write.character, write.arena, *write.award, write.replay,
-                                                  write.ascension);
+                                                  write.ascension, write.daily);
         } else {
             const auto receipt = g->run->BankOnlineEarnings(write.firstEpoch, write.complete);
             status = receipt.status();
@@ -153,6 +154,7 @@ void CheckpointOnlineArena(OnlineExperimentalStartup& startup, const netprobe::A
             award = rm::OnlineArenaEarnings{static_cast<int>(startup.budget), result.kills, result.credits_accrued,
                                             result.rating, result.no_damage};
             award->cut = result.cut;  // END THIS ARENA online (2026-12-09)
+            award->score = result.score;  // the arena's points (a co-op daily's score is their sum)
             if (result.boss && !result.cut) award->boss = host::OnlineStageKey();  // real bosses online (2026-12-09): its own boss beaten
             // Achievements (rm/achievements.h): S+ and this player's own kills (the host's seat 0).
             award->plus = result.plus;
@@ -172,6 +174,7 @@ void CheckpointOnlineArena(OnlineExperimentalStartup& startup, const netprobe::A
         // arena (the clear's snapshot has none; none seen: unknown, the team's count stands in).
         if (award && exchange.snapshot.result) {
             award->plus = exchange.snapshot.result->score && exchange.snapshot.result->score->plus;
+            if (exchange.snapshot.result->score) award->score = exchange.snapshot.result->score->score;  // the host's clear's points
             if (exchange.snapshot.hud) award->own_kills = static_cast<int>(exchange.snapshot.hud->seats[1].creditedKills);
             else if (startup.guestOwnKills >= 0 && startup.guestOwnKillsEpoch == exchange.snapshot.epoch)
                 award->own_kills = startup.guestOwnKills;
@@ -197,6 +200,7 @@ void CheckpointOnlineArena(OnlineExperimentalStartup& startup, const netprobe::A
         OnlineProfileWrite write{startup.firstEpoch, startup.bridge->LocalCharacter(), arena, award, false};
         write.replay = arena == startup.continuedArena;
         write.map = host::OnlineStageKey();
+        write.daily = startup.daily;
         // Ascension: the run's level, the host's (its session's run; the guest reads it from the host's lobby).
         if (startup.host) {
             const auto* session = startup.bridge->Session();
@@ -916,6 +920,7 @@ void DriveOnlineStage(double now) {
             wave.displayPhase = 1;
             wave.message = "Online Rogue arena in progress.";
             SayArenaBegan(wave.arenaNumber);  // the announcer on the guest's PC
+            startup.CountDailyTry();          // DAILY FOR TWO: the guest's try, its first arena active
         } else {
             startup.Tick(now);
             if (startup.bridge->phase() == online_startup::Phase::Aborted) { StopOnlineStage(startup.message.c_str()); return; }
@@ -930,6 +935,7 @@ void DriveOnlineStage(double now) {
                 }
                 g_onlineStartupHoldDeadline = 0;
                 g->toasts.Push("Online Rogue arena started.");
+                startup.CountDailyTry();  // DAILY FOR TWO: the host's try, its combat begun
             }
         }
     }

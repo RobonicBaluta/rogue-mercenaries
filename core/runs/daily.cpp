@@ -42,6 +42,28 @@ int Digits(std::string_view text) {
     return v;
 }
 
+// The day's perks for `character` (fixed_perks; the user's pick on the leaderboards plan, 2026-12-02: "The day draws the
+// perks too": everyone plays the same build, unlocked or not): one a slot, Style, Supply, Support, among the enabled perks
+// for that character or for everyone; never its own trait (a run has it anyway) nor one exclusive with a perk drawn before.
+// On the dice of `stream`, so the character, outfit and length stay what each day drew before.
+std::vector<std::string> DrawPerks(const Content& content, const CharacterDef& character, std::uint64_t seed, std::string_view stream) {
+    std::vector<std::string> out;
+    Rng perks = Rng::Derive(seed, stream);
+    for (const PerkCategory slot : {PerkCategory::Style, PerkCategory::Supply, PerkCategory::Support}) {
+        std::vector<const PerkDef*> choices;
+        for (const PerkDef& p : content.perks()) {
+            if (!p.enabled || p.run_only || p.category != slot || p.id == character.starting_passive) continue;
+            if (!p.characters.empty() && std::find(p.characters.begin(), p.characters.end(), character.id) == p.characters.end()) continue;
+            const bool clash = std::any_of(out.begin(), out.end(), [&](const std::string& taken) {
+                return std::find(p.exclusive_with.begin(), p.exclusive_with.end(), taken) != p.exclusive_with.end();
+            });
+            if (!clash) choices.push_back(&p);
+        }
+        if (!choices.empty()) out.push_back(choices[perks.Index(choices.size())]->id);
+    }
+    return out;
+}
+
 }  // namespace
 
 std::string DailyDate(std::int64_t unix_seconds) {
@@ -104,27 +126,27 @@ DailyPlan PlanDaily(const Content& content, std::string_view date) {
     plan.character_id = who.character->id;
     plan.skin_id = skin->id;
     plan.length_id = daily.lengths[length].first;
-    // The day's perks (fixed_perks; the user's pick on the leaderboards plan, 2026-12-02: "The day draws the perks too":
-    // everyone plays the same build, unlocked or not): one a slot, Style, Supply, Support, among the enabled perks for its
-    // character or for everyone; never its own trait (a run has it anyway) nor one exclusive with a perk drawn before.
-    // Their own stream, so the character, outfit and length stay what each day drew before.
-    if (daily.fixed_perks) {
-        Rng perks = Rng::Derive(plan.seed, streams::kDailyPerks);
-        for (const PerkCategory slot : {PerkCategory::Style, PerkCategory::Supply, PerkCategory::Support}) {
-            std::vector<const PerkDef*> choices;
-            for (const PerkDef& p : content.perks()) {
-                if (!p.enabled || p.run_only || p.category != slot || p.id == who.character->starting_passive) continue;
-                if (!p.characters.empty() &&
-                    std::find(p.characters.begin(), p.characters.end(), plan.character_id) == p.characters.end()) continue;
-                const bool clash = std::any_of(plan.perks.begin(), plan.perks.end(), [&](const std::string& taken) {
-                    return std::find(p.exclusive_with.begin(), p.exclusive_with.end(), taken) != p.exclusive_with.end();
-                });
-                if (!clash) choices.push_back(&p);
-            }
-            if (!choices.empty()) plan.perks.push_back(choices[perks.Index(choices.size())]->id);
-        }
+    if (daily.fixed_perks) plan.perks = DrawPerks(content, *who.character, plan.seed, streams::kDailyPerks);
+    // DAILY FOR TWO: the partner seat, from the same pool less the day's character, on its own dice (the solo draws above
+    // are untouched: the day's solo plan is the same as before for everyone).
+    std::vector<const Who*> partners;
+    for (const Who& other : pool) {
+        if (other.character != who.character) partners.push_back(&other);
+    }
+    if (!partners.empty()) {
+        Rng pick = Rng::Derive(plan.seed, streams::kDailyPartner);
+        const Who& partner = *partners[pick.Index(partners.size())];
+        plan.partner_character_id = partner.character->id;
+        plan.partner_skin_id = partner.skins[pick.Index(partner.skins.size())]->id;
+        if (daily.fixed_perks) plan.partner_perks = DrawPerks(content, *partner.character, plan.seed, streams::kDailyPartnerPerks);
     }
     return plan;
+}
+
+int DailyFirstStage(const DailyPlan& plan, const std::vector<int>& pool) {
+    if (!plan.valid() || pool.empty()) return -1;
+    Rng rng = Rng::Derive(plan.seed, streams::kDailyMap);
+    return pool[rng.Index(pool.size())];
 }
 
 std::string DailyLabel(std::string_view date) {

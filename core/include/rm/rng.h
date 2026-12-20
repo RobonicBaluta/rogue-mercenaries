@@ -28,6 +28,11 @@ inline constexpr std::string_view kChampionRoute = "champion_route";  // offline
 inline constexpr std::string_view kLook = "look";  // the maps' looks, night and fog (EconomyConfig::MapLooks)
 inline constexpr std::string_view kDaily = "daily";  // the day's character, outfit and length (rm/daily.h), from the day's seed
 inline constexpr std::string_view kDailyPerks = "daily_perks";  // the day's perks, one a slot (EconomyConfig::Daily::fixed_perks)
+// DAILY FOR TWO (2026-12-20, the Online: Next Moves workshop's D1 "pair"): the partner seat's character, outfit and perks,
+// and the online run's first map; dice of their own, so the solo daily's draws stay as they were.
+inline constexpr std::string_view kDailyPartner = "daily_partner";
+inline constexpr std::string_view kDailyPartnerPerks = "daily_partner_perks";
+inline constexpr std::string_view kDailyMap = "daily_map";
 }  // namespace streams
 
 std::uint64_t SplitMix64(std::uint64_t& state);
