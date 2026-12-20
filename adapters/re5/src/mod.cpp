@@ -431,6 +431,12 @@ struct ModState {
     std::string dailyCharacterId, dailySkinId;  // the day's character and skin when it fixes who ("": the menu's pick)
     bool stylePending = false;   // STYLE RUN armed (rm/style.h): the run starts as a style run with the match
     std::string onlineRunLength;  // M11b B1: the length of the online runs this player hosts (empty = the first)
+    // START AT (test builds' ONLINE CO-OP row under TEST BUILD, B1 of the Online: Next Moves workshop, 2026-12-11): the arena
+    // the runs this player hosts open at (1: a normal run; 4, 8 or 12) and its boss's stage, which the row makes the HOST
+    // ARENA; the HOST ARENA before it, put back at arena 1. Not saved: each game starts at arena 1.
+    int onlineStartAt = 1;
+    int onlineStartAtBoss = -1;
+    int onlineStartAtWas = -1;
     // M11b B9: CONTINUE ONLINE RUN armed (the menu on either machine, or a guest's lobby finding its saved run): the run's
     // id (its first epoch), this player's own part and, the host, its session's save, all from the profile's checkpoint.
     // The next online startup takes it; leaving online play drops it.
@@ -10718,7 +10724,16 @@ private:
             }
             case ScreenId::OnlineHostArena: {
                 const auto stages = online_maps::ArenaPool(*g->content);
-                if (index >= 0 && static_cast<std::size_t>(index) < stages.size()) autopilot::SetOnlineHostStage(stages[index]);
+                if (index >= 0 && static_cast<std::size_t>(index) < stages.size()) {
+                    autopilot::SetOnlineHostStage(stages[index]);
+                    // A HOST ARENA chosen ends a START AT (test builds' B1: its boss's stage was the HOST ARENA).
+                    if (g->onlineStartAt > 1) {
+                        RM_LOGI("start at: START AT back to ARENA 1 (HOST ARENA %s chosen)", online_maps::Name(stages[index]));
+                        g->onlineStartAt = 1;
+                        g->onlineStartAtBoss = g->onlineStartAtWas = -1;
+                        online_sessions::SetHostStartAt(1);
+                    }
+                }
                 d.outcome = Outcome::Back;
                 break;
             }
@@ -21482,7 +21497,13 @@ void DriveBossTuning(double now) {
     // arena's fallback to a champion fight lets it go (OnlineTunedBoss).
     if (boss == nullptr) boss = OnlineTunedBoss(unit);
     PatchJillTables(boss != nullptr && boss->unit_class == "uEm84" && !boss->tuning.empty() ? boss : nullptr);
-    SetBossBodyShare(boss != nullptr && boss->unit_class == "uEm82" ? static_cast<float>(boss->Tuning("body_damage", 1.0)) : 1.0f);
+    // His body hits' share is checked where the shot is fired (the PC that fires runs his hit check): the guest's PC takes it
+    // from its own copy of the boss's map (both PCs hold the same maps.json) for the host's boss it watches (2026-12-20).
+    const rm::MapBoss* shareBoss = boss;
+    if (shareBoss == nullptr && OnlineArenaOwnsMatch() && !g->onlineWave.isHost && OnlineGunfireBoss() != 0) {
+        if (const rm::MapDef* online = OnlineBossMap()) shareBoss = &*online->boss;
+    }
+    SetBossBodyShare(shareBoss != nullptr && shareBoss->unit_class == "uEm82" ? static_cast<float>(shareBoss->Tuning("body_damage", 1.0)) : 1.0f);
     BossTuning& t = g_bossTuning;
     if (!boss || !unit || boss->tuning.empty()) {
         if (t.armoured) SetActionArmor(0);
@@ -25054,10 +25075,25 @@ void GiveAheriAmmo(double bundles, const char* why) {
     if (placed > 0) g->toasts.Push("+" + std::to_string(placed) + " " + GridItemName(item));
 }
 
+void PaceAheri(std::uintptr_t boss, const rm::MapBoss& tune, double now, bool online);
+
 void DriveAheri(double now) {
+    if (OnlineArenaOwnsMatch()) {
+        // Online (2026-12-20, the Online: Next Moves workshop's o-bosses): the host's Aheri keeps solo's pace (her cores out
+        // after core_wait, core_break_damage at each break); her actions reach the guest's copy by the game's own messages.
+        // Her slimes', tentacles' and breaks' rounds stay solo's (the supply crates carry rounds online).
+        std::uintptr_t unit = 0;
+        const rm::MapBoss* tune = g->onlineWave.isHost && g->match.inMatch ? OnlineTunedBoss(unit) : nullptr;
+        if (!tune || !unit || tune->unit_class != "uEm42") {
+            g_aheriPace = {};
+            return;
+        }
+        PaceAheri(unit, *tune, now, true);
+        return;
+    }
     const rm::MapDef* map = CurrentMap();
     if (!map || !map->boss || map->boss->unit_class != "uEm42" || !g->match.inMatch || !g->run->HasActiveRun() ||
-        g->run->phase() != rm::Phase::ArenaActive || OnlineArenaOwnsMatch()) {
+        g->run->phase() != rm::Phase::ArenaActive) {
         g_aheriPace = {};
         return;
     }
@@ -25082,6 +25118,11 @@ void DriveAheri(double now) {
     }
     const std::uintptr_t boss = AheriBoss();
     if (!boss) return;
+    PaceAheri(boss, tune, now, false);
+}
+
+// Her pace on `boss` (solo's, or the online host's: `online`, no rounds given and no panel).
+void PaceAheri(std::uintptr_t boss, const rm::MapBoss& tune, double now, bool online) {
     const std::string action = engine::CurrentActionName(boss);
     if (boss != g_aheriPace.boss || action != g_aheriPace.action) {
         // A break of her cores: her death beat.
@@ -25091,10 +25132,11 @@ void DriveAheri(double now) {
             if (hp && hp->hp > 1 && share > 0.0) {
                 const int take = std::min(hp->hp - 1, static_cast<int>(std::lround(hp->max * share)));
                 const bool done = take > 0 && director::Damage(boss, take);
-                if (done) PanelHit(take, false, now);
-                RM_LOGI("aheri: her cores broke: %d of her health (%.0f%% of %d) %s", take, share * 100.0, hp->max, done ? "taken" : "NOT taken");
+                if (done && !online) PanelHit(take, false, now);
+                RM_LOGI("aheri: her cores broke%s: %d of her health (%.0f%% of %d) %s", online ? " (online host)" : "", take, share * 100.0,
+                        hp->max, done ? "taken" : "NOT taken");
             }
-            const double round = tune.Tuning("round_ammo", 0.0);
+            const double round = online ? 0.0 : tune.Tuning("round_ammo", 0.0);
             if (round > 0.0) ForEachSeatTurn([&] { GiveAheriAmmo(round, "the break of her cores"); });
         }
         g_aheriPace.boss = boss;
@@ -25118,7 +25160,7 @@ void DriveAheri(double now) {
         return;
     }
     const bool started = StartActionSpec(boss, "cEm42ActCoreEnter");
-    RM_LOGI("aheri: her cores come out after %.0f s of waiting: %s", wait, started ? "started" : "refused");
+    RM_LOGI("aheri: her cores come out after %.0f s of waiting%s: %s", wait, online ? " (online host)" : "", started ? "started" : "refused");
 }
 
 void AheriFlameHit(std::uintptr_t boss, int region, double amount, double now) {
@@ -38666,8 +38708,9 @@ private:
             const bool runWanted = g->run->HasActiveRun() || now - runStartArmedAt < 90.0 || onlineRun;
             stagefix::SetInRun(g->run->HasActiveRun() || onlineCampaign, runWanted, g->match.inMatch);
         }
-        // The run's boss takes gunfire where its own check would refuse it (Uroboros Wesker).
-        SetBossTakesGunfire(g->boss.unit);
+        // The run's boss takes gunfire where its own check would refuse it (Uroboros Wesker); online (2026-12-20) the host's
+        // boss and the guest's copy of it (OnlineGunfireBoss).
+        SetBossTakesGunfire(g->boss.unit ? g->boss.unit : OnlineGunfireBoss());
         // With a phase left, and while down, he keeps his last health point (the game's own death would
         // mark him dead).
         // A Nightmare boss counted fallen while its second stands keeps it too, until it leaves in its burst (DriveBossFall, the
@@ -38676,10 +38719,14 @@ private:
                                                   !NightmareFallSafe(engine::ClassName(g->boss.fallen))
                                               ? g->boss.fallen
                                               : 0;
+        // Online (2026-12-20, the two Weskers): the host's phased boss and the guest's copy of it (OnlineKeepsLastHealth).
         SetBossKeepsLastHealth(g->boss.unit && !g->boss.dead &&
                                        (g->run->BossPhasesLeft() > 0 || BossIsDown(g->boss.unit) || NightmareSecondUnit() != 0)
                                    ? g->boss.unit
-                                   : fallenKept);
+                                   : fallenKept ? fallenKept : OnlineKeepsLastHealth());
+        // Online (2026-12-20, Uroboros Aheri): her own death refused on both PCs, alive or counted dead (OnlineLastPointBoss).
+        SetDeathRefused(OnlineLastPointBoss());
+        KeepStartAtWithHostArena();  // START AT ends when the HOST ARENA leaves its boss's stage some other way
         // The Executioner's Promise: while one of his men stands or is still to come, the champion takes no damage
         // (DriveGuardedChampion drops him to one hit once they are gone).
         SetGuardedUnit(g->boss.unit && !g->boss.dead && (g->run->ChampionGuardsLeft() > 0 || g->run->ChampionPaused(Now())) ? g->boss.unit : 0);
@@ -38954,9 +39001,12 @@ void DrawHud(const rm::RunSnapshot& s) {
         if (!g->onlineWave.message.empty()) tag.cardLines.push_back(g->onlineWave.message);
         if (g_onlineStopReturn && !g_onlineStopReturn->ending) {  // M11b A6
             const bool kept = g_onlineStageStartup && g_onlineStageStartup->continuationQueued && !g_onlineStageStartup->confirmedWipe;
+            const bool startAt = g_onlineStageStartup && g_onlineStageStartup->startAt > 1;  // B1: it posts nothing
             const int left = std::max(1, static_cast<int>(std::ceil(g_onlineStopReturn->at - Now())));
             // N5 "press": a kept run is hosted again or looked for by itself once ONLINE CO-OP opens (online_rejoin.inc).
-            tag.cardLines.push_back((kept ? KeptRunStopLine() : std::string("The run is banked. ")) +
+            tag.cardLines.push_back((startAt ? std::string("A START AT run: nothing banked. ")
+                                     : kept  ? KeptRunStopLine()
+                                             : std::string("The run is banked. ")) +
                                     "Back to the online menu in " + std::to_string(left) + " s.");
         }
     } else if (OnlineArenaOwnsMatch()) {

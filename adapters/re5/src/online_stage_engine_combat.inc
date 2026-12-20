@@ -48,6 +48,15 @@ struct OnlineStageCombat {
     // Real bosses online (2026-12-09, the Online: What's Next workshop, q-bosses "first", N1 "own"): the arena's own boss
     // (online_boss_runtime.inc), its health, its spawn and the guest's sight of it.
     OnlineBossFight boss;
+    // A boss's phases online (2026-12-20, the last bosses: the two Weskers): its downs as solo's BossGoesDown/DriveBossDown, and
+    // the last hit a player gave it (the kill's, when it is counted dead at its last point with no phase left).
+    online_bosses::HostPhases bossPhases;
+    std::optional<EnemyHitResult> lastBossHit;
+    // The boss counted dead with its phases' adds alive (Wesker's finale): its adds go first, then it counts (CountDeath).
+    bool bossFalling = false;
+    double bossFellAt = -1.0;
+    std::uintptr_t bossKiller = 0;
+    std::optional<rm::KillEvent> bossKill;
     // Elites (M11b B6, 2026-11-30): their tickets (CountDeath pays them as elites, a mini-boss's key with it) and a
     // mini-boss's health, set while it settles as offline's director spawn sets it.
     std::unordered_map<std::uint64_t, std::string> eliteTickets;
@@ -581,6 +590,14 @@ struct OnlineStageCombat {
             else resolved.emplace_back(enemy, recovery);
         }
         for (const auto& [enemy, recovery] : resolved) {
+            if (recovery == Recovery::CountDeath && boss.unit && enemy.ticket == boss.ticket && BossKeepsLastPoint(session)) {
+                // A phase left (or down), or a boss that counts at its last point: at 0 by something outside the hits'
+                // last-point rule; back to 1, it goes down or counts there (DriveBossPhases).
+                SafeStore<std::int16_t>(enemy.object + re5::off::kHp, 1);
+                RM_LOGW("online boss: host: the %s read 0 while its last point is kept: back to 1 (%s)", boss.name.c_str(),
+                        online_bosses::CountsAtLastPoint(boss.cls) ? "it counts dead there" : "it goes down");
+                continue;
+            }
             if (recovery == Recovery::CountDeath) {
                 rm::KillEvent event;
                 event.now = now;
@@ -673,15 +690,25 @@ struct OnlineStageCombat {
                 // A champion fight: the champion (the arena's boss, its health its own) and its adds (its map's regular enemies).
                 const auto* champion = session->Champion();
                 const bool isChampion = request.boss && champion != nullptr && request.unit_class == champion->unit_class && request.hp > 0;
-                const bool isAdd = request.add && !request.boss && request.hp <= 0 && champion != nullptr;
                 // Real bosses online (2026-12-09): the arena's own boss, its health its own; one this PC cannot make turns
                 // its arena into a champion fight at once.
                 const rm::MapBoss* ownBoss = session->Boss();
+                // A champion's adds, and a real boss's phase adds (2026-12-20, Wesker's: the director's AddWave as solo's).
+                const bool isAdd = request.add && !request.boss && request.hp <= 0 && (champion != nullptr || ownBoss != nullptr);
                 const bool isBoss = request.boss && ownBoss != nullptr && request.unit_class == ownBoss->unit_class && request.hp > 0;
                 if (isBoss && !OnlineSpawnableClass(request.unit_class)) {
                     session->SpawnFailed(request.ticket);
                     BossFallBack(startup, *session, now, "its archive is not in memory on the host");
                     break;
+                }
+                if (request.add && !request.boss && request.hp <= 0 && ownBoss != nullptr && !OnlineSpawnableClass(request.unit_class)) {
+                    // A boss phase's add this stage cannot make here (not in memory, or no class of this online run): left out
+                    // for this arena, as solo's director drops a class whose archive is not loaded.
+                    session->SpawnFailed(request.ticket);
+                    session->ClassUnavailable(request.unit_class);
+                    RM_LOGW("online boss: host: the %s's add %s cannot be made on this stage; left out for this arena", ownBoss->name.c_str(),
+                            request.unit_class.c_str());
+                    continue;
                 }
                 if (g->settings.onlineMoreEnemies && request.unit_class != "uEm10" && !request.boss && !request.add && request.hp <= 0 &&
                     !OnlineSpawnableClass(request.unit_class)) {
@@ -778,7 +805,7 @@ struct OnlineStageCombat {
                 RM_LOGI("online combat: spawned ticket=%llu unit=%08X id=%u%s%s%s", static_cast<unsigned long long>(request.ticket),
                         static_cast<unsigned>(unit), static_cast<unsigned>(id),
                         request.unit_class == "uEm10" ? "" : (" " + request.unit_class + " (more enemies)").c_str(),
-                        isChampion ? " (the champion)" : isBoss ? " (the boss)" : isAdd ? " (the champion's add)" : "",
+                        isChampion ? " (the champion)" : isBoss ? " (the boss)" : isAdd ? (champion ? " (the champion's add)" : " (the boss's add)") : "",
                         request.elite.empty() ? "" : (" (an elite: " + request.elite + ")").c_str());
             }
         }
@@ -810,7 +837,11 @@ struct OnlineStageCombat {
     // tamed by solo's own rules through OnlineBossUnit), its health for both players' boss bar, and the guest's sight of it:
     // not seen moving within 15 s, its arena turns into a champion fight (online_bosses::SightCheck).
     void DriveBoss(OnlineExperimentalStartup& startup, online_run::HostSession& session, double now) {
-        if (!boss.unit || !tracker) return;
+        if (!boss.unit || !tracker) {
+            g_onlineHostKeep = 0;  // no boss of its own now (beaten, gone or its champion fallback)
+            TakeDeathRefusals();   // a dead boss's refused deaths count for no boss to come
+            return;
+        }
         const auto* enemy = tracker->Find(boss.unit);
         if (!enemy || enemy->ticket != boss.ticket) {
             if (!boss.fellBack && !boss.beaten) {
@@ -829,6 +860,8 @@ struct OnlineStageCombat {
         }
         session.ObserveBoss(std::max(0, hp->hp), hp->max);
         WakeUroborosUnit(boss.unit);
+        DriveBossPhases(startup, session, hp->hp, hp->max, now);
+        if (aborted || cleared || !boss.unit) return;
         if (boss.sight.verdict() != online_bosses::Verdict::Waiting) return;
         const auto guest = netprobe::TakeGuestSpecials(startup.epoch);
         const auto seen = guest && guest->bossSeen <= 2 ? static_cast<online_bosses::Seen>(guest->bossSeen) : online_bosses::Seen::None;
@@ -840,6 +873,119 @@ struct OnlineStageCombat {
             const std::string why = "the guest's PC did not see it move within " + std::to_string(static_cast<int>(online_bosses::kSightSeconds)) +
                                     " s; its last report: " + online_bosses::SeenText(boss.sight.last());
             BossFallBack(startup, session, now, why.c_str());
+        }
+    }
+
+    // Whether the arena's boss keeps its last health point now: a phased boss with a phase left, or down; a boss that counts
+    // at its last point (Uroboros Aheri: online_bosses::CountsAtLastPoint) always.
+    bool BossKeepsLastPoint(const online_run::HostSession& session) const {
+        const rm::MapBoss* own = session.Boss();
+        if (!own) return false;
+        if (online_bosses::CountsAtLastPoint(boss.cls)) return true;
+        return !own->phases.empty() && (session.BossPhasesLeft() > 0 || bossPhases.down());
+    }
+
+    // A boss's phases online (2026-12-20, the Online: Next Moves workshop's o-bosses: "Uroboros Wesker at 12 (his
+    // transformation, drill and last fall), then Wesker's finale"): solo's BossGoesDown and DriveBossDown on the host's own
+    // boss (online_bosses::HostPhases). With a phase left it keeps its last point (the hooks: OnlineKeepsLastHealth); at it,
+    // it goes down for the phase's seconds (a transformation: while the story's plays, at most 20 s), then gets up with the
+    // phase's health and its rise action while the director brings the phase's adds. Its actions reach the guest's copy by the
+    // game's own action messages. With no phase left, at its last point it is dead (Wesker's own hits stop there): counted as
+    // the last player's hit on it, and its fall is the dead boss's (DriveOnlineBossFall). Uroboros Aheri (no phases) counts
+    // at her last point too, or at once when the game asks for her own death and the hooks refuse it (her rocket one-shot).
+    void DriveBossPhases(OnlineExperimentalStartup& startup, online_run::HostSession& session, int hp, int maxHp, double now) {
+        const rm::MapBoss* own = session.Boss();
+        const bool phased = own && !own->phases.empty();
+        const bool lastPoint = online_bosses::CountsAtLastPoint(boss.cls);
+        g_onlineHostKeep = BossKeepsLastPoint(session) ? boss.unit : 0;
+        g_onlineHostKeepGeneration = g->matchGeneration;
+        const int refusals = TakeDeathRefusals();
+        if (!phased && !lastPoint) return;
+        const std::string action = engine::CurrentActionName(boss.unit);
+        const int left = session.BossPhasesLeft();
+        if (refusals > 0 && lastPoint)
+            RM_LOGW("online boss: host: the game asked for the %s's own death at %d of %d health (%d refused, in %s): counted dead now",
+                    boss.name.c_str(), hp, maxHp, refusals, action.c_str());
+        // Counted once already with its adds alive: counted again each tick until they are gone (CountDeath).
+        const auto step = bossFalling ? online_bosses::PhaseStep::CountDead
+                          : phased   ? bossPhases.Step(now, phased, hp, left, action)
+                                     : online_bosses::LastPointStep(hp, refusals > 0);
+        switch (step) {
+            case online_bosses::PhaseStep::Nothing: return;
+            case online_bosses::PhaseStep::GoDown: {
+                const auto start = session.BossWouldDie(now);
+                if (!start) return;
+                ClearElementStatus(boss.unit);  // its burns and poisons end with the phase, as solo's
+                SafeStore<std::int16_t>(boss.unit + re5::off::kHp, 1);
+                const bool down = StartActionSpec(boss.unit, start->phase.down_action);
+                if (start->phase.transform && !down) TakeSecondForm(boss.unit, "its down action was refused (online host)");
+                online_bosses::PhaseDown phase;
+                phase.index = start->index;
+                phase.count = start->count;
+                phase.seconds = start->phase.down_seconds;
+                phase.downAction = start->phase.down_action;
+                phase.riseAction = start->phase.rise_action;
+                phase.transform = start->phase.transform;
+                phase.hp = start->hp;
+                bossPhases.WentDown(now, phase, down);
+                g_onlineHostKeep = boss.unit;
+                std::string adds;
+                for (const rm::BossAdd& a : start->phase.adds)
+                    adds += " " + a.unit_class + "x" + std::to_string(a.count) + (online_bosses::PhaseAddOnline(a.unit_class) ? "" : " (left out online)");
+                RM_LOGI("online boss: host: the %s goes down, phase %d of %d (%s %s, %.0f s; then %d health, %s, adds:%s)", boss.name.c_str(),
+                        start->index + 1, start->count, start->phase.down_action.empty() ? "no action" : start->phase.down_action.c_str(),
+                        down ? "started" : "refused", start->phase.down_seconds, start->hp,
+                        start->phase.rise_action.empty() ? "no rise action" : start->phase.rise_action.c_str(), adds.empty() ? " none" : adds.c_str());
+                return;
+            }
+            case online_bosses::PhaseStep::HoldDown:
+                if (hp <= 0) SafeStore<std::int16_t>(boss.unit + re5::off::kHp, 1);
+                return;
+            case online_bosses::PhaseStep::KeepDown:
+                bossPhases.KeptDown(now);
+                StartActionSpec(boss.unit, bossPhases.phase().downAction);
+                if (hp <= 0) SafeStore<std::int16_t>(boss.unit + re5::off::kHp, 1);
+                return;
+            case online_bosses::PhaseStep::Rise: {
+                const auto& phase = bossPhases.phase();
+                if (phase.transform) {
+                    if (bossPhases.ranOut())
+                        RM_LOGW("online boss: host: the %s's %s ran %.0f s; its form is taken without it", boss.name.c_str(),
+                                std::string(online_bosses::ActionName(phase.downAction)).c_str(), online_bosses::kTransformSeconds);
+                    ClearTransformFlags("after its transformation (online host)");
+                    TakeSecondForm(boss.unit, bossPhases.ranOut() ? "its transformation ran out (online host)" : "its transformation ended (online host)");
+                }
+                // The game's dead mark (+0x18DC bit 0x80) turns every hit away: cleared, as solo's.
+                if (const auto flags = ReadOr<std::uint32_t>(boss.unit + re5::off::kEnemyHitFlags, 0); flags & 0x80u) {
+                    SafeStore<std::uint32_t>(boss.unit + re5::off::kEnemyHitFlags, flags & ~0x80u);
+                    RM_LOGW("online boss: host: the %s carried the game's dead mark (flags %08X): cleared", boss.name.c_str(), flags);
+                }
+                const bool healed = engine::SetHealth(boss.unit, phase.hp);
+                const bool rose = StartActionSpec(boss.unit, phase.riseAction);
+                bossPhases.Rose();
+                RM_LOGI("online boss: host: the %s gets up, phase %d of %d: health %d %s, %s %s", boss.name.c_str(), phase.index + 2,
+                        phase.count + 1, phase.hp, healed ? "set" : "NOT set", phase.riseAction.empty() ? "no rise action" : phase.riseAction.c_str(),
+                        phase.riseAction.empty() ? "" : rose ? "started" : "refused");
+                return;
+            }
+            case online_bosses::PhaseStep::CountDead: {
+                const auto* enemy = tracker->Find(boss.unit);
+                if (!enemy || enemy->ticket != boss.ticket) return;
+                const auto copy = *enemy;
+                rm::KillEvent event;
+                if (lastBossHit && lastBossHit->enemy == boss.unit) event = NativeKillEvent(*lastBossHit, now);
+                event.now = now;
+                if (!event.enemy_class || event.enemy_class->empty()) event.enemy_class = boss.cls;
+                if (event.target_hp_max <= 0) event.target_hp_max = maxHp;
+                const bool byPlayer = lastBossHit && lastBossHit->enemy == boss.unit && lastBossHit->attackerIsPlayer;
+                const std::uintptr_t attacker = byPlayer ? lastBossHit->attacker : 0;
+                if (!bossFalling)
+                    RM_LOGI("online boss: host: the %s is at its last point with no phase left (%s): counted dead, %s", boss.name.c_str(),
+                            action.c_str(), byPlayer ? (attacker == context.actors[0].object ? "the host's hit" : "the guest's hit") : "no player's hit known");
+                g_onlineHostKeep = 0;
+                CountDeath(startup, session, copy, std::move(event), "the boss at its last point", attacker, byPlayer);
+                return;
+            }
         }
     }
 
@@ -924,6 +1070,15 @@ struct OnlineStageCombat {
             const int seat = !hit.attackerIsPlayer ? thrower : hit.attacker == context.actors[0].object ? 0 : hit.attacker == context.actors[1].object ? 1 : -1;
             NoteHurt(*session, hit.enemy, seat, removed, hit.maxHp, now);
         }
+        if (boss.unit && hit.enemy == boss.unit && hit.attackerIsPlayer) lastBossHit = hit;
+        if (hit.killed && boss.unit && enemy.ticket == boss.ticket && BossKeepsLastPoint(*session)) {
+            // A phase left (or down): it goes down instead (DriveBossPhases), never counted here; a boss that counts at its
+            // last point (Uroboros Aheri) is counted there.
+            SafeStore<std::int16_t>(hit.enemy + re5::off::kHp, 1);
+            RM_LOGW("online boss: host: a hit took the %s to 0 while its last point is kept: back to 1 (%s)", boss.name.c_str(),
+                    online_bosses::CountsAtLastPoint(boss.cls) ? "it counts dead there" : "it goes down");
+            return;
+        }
         if (hit.killed) {
             auto event = NativeKillEvent(hit, now);
             if (thrower >= 0) {
@@ -956,6 +1111,33 @@ struct OnlineStageCombat {
                 }
             }
             return;
+        }
+        // The arena's own boss counted with its phases' adds alive (2026-12-20, Wesker's finale): as a champion's, its adds go
+        // first (their deaths counted by the scans), then it counts (DriveBossPhases asks again each tick, the scan finds it dead):
+        // its arena's clear wants none left.
+        if (boss.unit && enemy.ticket == boss.ticket && tracker->size() > 1) {
+            if (attackerIsPlayer && attacker && !bossKiller) {
+                bossKiller = attacker;
+                bossKill = event;
+            }
+            bossFalling = true;
+            if (bossFellAt < 0.0 || event.now - bossFellAt >= 2.0) {
+                if (bossFellAt < 0.0) RM_LOGI("online boss: host: the %s fell; its %zu adds go with it", boss.name.c_str(), tracker->size() - 1);
+                bossFellAt = event.now;
+                for (const auto& [unit, other] : tracker->live()) {
+                    if (other.ticket == boss.ticket) continue;
+                    if (const auto hp = engine::ReadHp(unit); hp && hp->hp > 0) (void)director::Damage(unit, hp->hp);
+                }
+            }
+            return;
+        }
+        if (boss.unit && enemy.ticket == boss.ticket && bossKiller && bossKill && !attackerIsPlayer) {
+            const double when = event.now;
+            event = *bossKill;
+            event.now = when;
+            attacker = bossKiller;
+            attackerIsPlayer = true;
+            evidence = "native hit, counted after its adds";
         }
         // The champion counted after its adds: its killer as the hit named it.
         if (championTicket && enemy.ticket == championTicket && championKiller && championKill && !attackerIsPlayer) {

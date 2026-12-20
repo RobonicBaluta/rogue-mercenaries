@@ -274,6 +274,7 @@ if(RM_BUILD_TESTS)
         tests/test_online_team_box.cpp
         tests/test_online_champions.cpp
         tests/test_online_bosses.cpp
+        tests/test_online_start_at.cpp
         tests/test_online_campaign.cpp
         tests/test_map_packs.cpp
         tests/test_map_looks.cpp

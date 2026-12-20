@@ -157,6 +157,10 @@ struct Callbacks {
     // its own saved grid back first (prepareOwnInventory), and the targets are both grids as restored: no starting kit.
     bool continued = false;
     std::string resume;
+    // START AT (test builds, the Online: Next Moves workshop's B1, 2026-12-11): the arena the new run opens at (4, 8 or 12 on
+    // the boss's stage both machines loaded; 0 or 1: its first), the host's from its menu, the guest's from the host's lobby.
+    // Both expect online_start_at::kBudget (its boss alone); the host's session opens there (HostSession::SetStartAt).
+    int startAt = 0;
 };
 
 // Transport supplies the identically named methods used below. Tests can use
@@ -173,7 +177,8 @@ public:
             !std::isfinite(now) || now < 0 || !online_selection::Valid(local) || !callbacks_.validateSelection ||
             !callbacks_.readOwnGrid || !callbacks_.applyOwn || local.capabilities != CapabilityMask(caps) ||
             !callbacks_.validateSelection(local, false, caps)) return false;
-        const auto budget = FirstCoopBudget(*content, callbacks_.ascension);
+        const auto budget = callbacks_.startAt > 1 ? std::optional<std::uint32_t>(online_start_at::kBudget)
+                                                   : FirstCoopBudget(*content, callbacks_.ascension);
         if ((!callbacks_.continued && (!budget || *budget != expectedBudget)) || !online_maps::Supported(loadedStage)) return false;
         const auto arena = wire_.Arena();
         if (callbacks_.continued && arena.localIsHost && callbacks_.resume.empty()) return false;
@@ -520,7 +525,8 @@ private:
             refused("champion fights", session_->SetChampions(callbacks_.champions)) ||
             refused("the boss champion", session_->SetBossChampion(callbacks_.bossChampion)) ||
             refused("the online bosses", session_->SetBosses(callbacks_.bossStages)) ||
-            refused("elites", session_->SetElites(callbacks_.elites))) {
+            refused("elites", session_->SetElites(callbacks_.elites)) ||
+            refused("START AT", session_->SetStartAt(callbacks_.continued ? 0 : callbacks_.startAt, loadedStage_))) {
             return false;
         }
         if (callbacks_.continued) {

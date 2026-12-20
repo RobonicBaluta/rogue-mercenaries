@@ -5,6 +5,7 @@
 // fights (the rest stay champion fights), the champion a boss arena falls back to, and the check that the guest's PC sees
 // the boss: "A boss the guest's PC doesn't see moving within 15 s turns into that arena's champion fight, and both logs say
 // so." No game or network calls here; the adapter's online arena runs them (online_stage_engine_combat.inc).
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -26,28 +27,35 @@ struct Boss {
     bool online = false;
     const char* why = "";  // online: what the host does for it as solo does; else why not yet
 };
-// The rest of the bosses (2026-12-10, the order's NEXT): Jill joins the four, her tuning run by the host as solo's. Aheri and
-// the two Weskers stay champion fights: each needs the guest's PC to do something of solo's that nothing here can check
-// without two PCs playing it (the reasons below), so a Long run fights Mkono or Jill at 8 and a Marathon a champion at 12.
+// The rest of the bosses (2026-12-10, the order's NEXT): Jill joins the four, her tuning run by the host as solo's. The last
+// ones (2026-12-11, the Online: Next Moves workshop: "Uroboros Aheri at arena 8 ..., Uroboros Wesker at 12 ..., then Wesker's
+// finale"): the two Weskers join, their phases run by the host (HostPhases) and their copies kept by the guest's PC
+// (GuestKeepsLastHealth, TransformWatch, the gunfire and form rules on both PCs); Aheri joins with her death refused and her
+// corpse as her fall (CountsAtLastPoint, below).
 inline constexpr std::array<Boss, 8> kBosses{{
     {103, "uEm40", "Uroboros", true, "its brain released on the host as solo's (WakeUroboros), its grabs let go as solo's"},
     {304, "uEm43", "U-8", true, "its catch-kill turned into a plain attack on the host as solo's (TameBossKills)"},
     {108, "uEm44", "Popokarimu", true, "the game's own fight; no script of the mod's"},
-    {308, "uEm41", "Uroboros Mkono", true, "the game's own fight from its trigger, its grabs let go as solo's"},
-    {511, "uEm42", "Uroboros Aheri", false,
-     "her fight is over parts each PC makes for itself (her four cores, slimes and tentacles: no network path checked), her "
-     "ammo drops would fill the guest's grid from the host, and a one-shot death (hers begun with health left) crashed solo "
-     "until it was counted and its story flags cleared, which the guest's PC does not do"},
+    {308, "uEm41", "Uroboros Mkono", true,
+     "the game's own fight from its trigger, its grabs let go as solo's; its full-health refill lifted on both PCs (2026-12-11)"},
+    {511, "uEm42", "Uroboros Aheri", true,
+     "her parts are the host's (her slime maker and her cores' health run only where game work +0x574 == +0x578, the slime "
+     "announced as any enemy: 0x008BE6D0, 0x008BF0B0); her cores out after core_wait and each break's core_break_damage on "
+     "the host as solo's (DriveAheri); her own death (0x008C0ED0: the story's flags, a fade, her removal) refused on both PCs, "
+     "her last point kept on both, counted dead at it and laid down as the game's corpse (cEm42ActDeadLock); her slimes' and "
+     "tentacles' rounds are solo's only (the supply crates carry rounds online)"},
     {309, "uEm84", "Jill", true,
      "her tuning on the host as solo's (DriveBossTuning: her tables, armour, kicks, sweeps, dodges and jumps down; her hit "
      "rules), her rescue refused on both PCs"},
-    {508, "uEm82", "Uroboros Wesker", false,
-     "his transformation and last fall are the story's (application flags that held solo's next stage until cleared), he "
-     "fights on at zero health with his drill's kill, and his own hit check turns body shots away on the PC that fires them: "
-     "none of it checked on the guest's PC"},
-    {506, "uEm81", "Wesker", false,
-     "the finale follows a beaten Uroboros Wesker at arena 12, who is not online; his phases call six classes (Uroboros Mkono "
-     "a boss among his adds) and he fights on at zero health (his Shrink falls)"},
+    {508, "uEm82", "Uroboros Wesker", true,
+     "his phase on the host as solo's (HostPhases: kept at his last point, down into his transformation, its flags cleared, "
+     "his second form taken); the guest's PC keeps its copy's last point while a phase is left, clears the transformation's "
+     "flags when its copy leaves it and takes the form too; body shots reach him on both PCs (his hit check's refusal lifted "
+     "for the boss's unit on each); his drill's kill and his last fall as solo's (boss_holds.h)"},
+    {506, "uEm81", "Wesker", true,
+     "the finale after a beaten Uroboros Wesker (13th with both alternates); his two phases on the host as solo's, their adds "
+     "the online director's but Uroboros Mkono (PhaseAddOnline); counted dead at his last point (his own hits stop there) "
+     "and his Shrink started as his fall"},
 }};
 
 inline const Boss* Find(int stage) {
@@ -226,5 +234,185 @@ private:
     bool fell_ = false, over_ = false;
     int refalls_ = 0;
 };
+
+// --- a boss's phases online (2026-12-11, the Online: Next Moves workshop: the two Weskers) ---------------------------------
+// The adds a boss's phases call that an online arena leaves out (HostSession leaves them out of its director): a boss among
+// them. Uroboros Mkono as Wesker's add is solo's rules for an add that is a boss itself (its refill lifted for the add, its
+// last point kept, its death's dive and removal: mod.cpp TameAddDeaths, QueueAddFall), none of which runs online; his
+// phases call the rest (Town Majini, Base Majini, the Big Man, Armoured Majini), which both PCs load with his stage.
+inline constexpr std::array<std::string_view, 1> kNoPhaseAdds{"uEm41"};
+inline bool PhaseAddOnline(std::string_view unit_class) {
+    return !unit_class.empty() && std::find(kNoPhaseAdds.begin(), kNoPhaseAdds.end(), unit_class) == kNoPhaseAdds.end();
+}
+
+// The name of an action spec ("name" or "name#n").
+inline std::string_view ActionName(std::string_view spec) { return spec.substr(0, spec.find('#')); }
+
+// One phase as the host starts it (RunController::BossWouldDie): its down, its rise and its health then.
+struct PhaseDown {
+    int index = 0, count = 0;  // 0-based, and the boss's phases in all
+    double seconds = 0.0;      // BossPhase::down_seconds
+    std::string downAction, riseAction;
+    bool transform = false;    // BossPhase::transform: the story's transformation plays while down
+    int hp = 0;                // its health when it gets up
+};
+inline constexpr double kTransformSeconds = 20.0;  // a transformation never holds a down longer (solo's DriveBossDown)
+inline constexpr double kKeepDownEvery = 0.4;      // the down action started again at most this often
+
+// What the host does for its boss this tick (HostPhases::Step).
+enum class PhaseStep {
+    Nothing,
+    GoDown,     // at its last point with a phase left: start the phase (BossWouldDie) and put it down (WentDown)
+    HoldDown,   // down: keep its last point
+    KeepDown,   // down, but doing something else: its down action again (KeptDown), and its last point
+    Rise,       // the down is over: its health, its rise action, the form (Rose)
+    CountDead,  // no phase left and at its last point, where its own hits stop (Wesker's): its health to 0, counted dead
+};
+inline const char* PhaseStepText(PhaseStep s) {
+    switch (s) {
+        case PhaseStep::Nothing: return "nothing";
+        case PhaseStep::GoDown: return "go down";
+        case PhaseStep::HoldDown: return "hold down";
+        case PhaseStep::KeepDown: return "keep down";
+        case PhaseStep::Rise: return "rise";
+        case PhaseStep::CountDead: return "count dead";
+    }
+    return "?";
+}
+
+// The host's own boss as solo's BossDown (mod.cpp BossGoesDown, DriveBossDown), for a boss with phases (MapBoss phases): with
+// a phase left it keeps its last health point (hooks_combat SetBossKeepsLastHealth); at it, it goes down instead of dying,
+// for down_seconds (a transformation: while the story's transformation plays, at most kTransformSeconds), then gets up with
+// the phase's health and its rise action while the director brings the phase's adds. With none left, a boss at its last
+// point is dead (solo's DetectEnemyDeaths counts a boss at 1). The unit's actions reach the guest's PC by the game's own
+// action messages (engine::StartAction, net flag 0).
+class HostPhases {
+public:
+    void Reset() { *this = {}; }
+    bool down() const { return down_; }
+    const PhaseDown& phase() const { return phase_; }
+    double downAt() const { return downAt_; }
+    bool transformSeen() const { return seen_; }
+
+    // `phased`: its map gives it phases; `hp` its health now; `phasesLeft` the run's (BossPhasesLeft); `action` its action.
+    PhaseStep Step(double now, bool phased, int hp, int phasesLeft, std::string_view action) {
+        if (!phased) return PhaseStep::Nothing;
+        if (!down_) {
+            if (hp <= 1 && phasesLeft > 0) return PhaseStep::GoDown;
+            if (hp == 1 && phasesLeft <= 0) return PhaseStep::CountDead;
+            return PhaseStep::Nothing;
+        }
+        const std::string_view downName = ActionName(phase_.downAction);
+        if (phase_.transform) {
+            // The story's transformation plays to its own end (its end clears the flags its start set); never cut short, never
+            // started again; at most kTransformSeconds.
+            if (!downName.empty() && action == downName) seen_ = true;
+            const bool done = seen_ && action != downName;
+            if ((!done || now < until_) && now - downAt_ < kTransformSeconds) return PhaseStep::HoldDown;
+            ranOut_ = !done;
+            return PhaseStep::Rise;
+        }
+        if (now < until_) {
+            // Kept down: anything but its down action or a hurt reaction gives way to it.
+            if (!downName.empty() && action != downName && action.find("Dmg") == std::string_view::npos && now - keptAt_ >= kKeepDownEvery)
+                return PhaseStep::KeepDown;
+            return PhaseStep::HoldDown;
+        }
+        return PhaseStep::Rise;
+    }
+    // GoDown done: the phase BossWouldDie started, and whether its down action started (a transformation's refused: nothing to
+    // wait for but its seconds).
+    void WentDown(double now, PhaseDown phase, bool downStarted) {
+        phase_ = std::move(phase);
+        down_ = true;
+        downAt_ = keptAt_ = now;
+        until_ = now + phase_.seconds;
+        seen_ = phase_.transform && !downStarted;
+        ranOut_ = false;
+    }
+    void KeptDown(double now) { keptAt_ = now; }
+    // Rise done (its health set, its rise action asked for). Whether its transformation ran out (kTransformSeconds) stays in
+    // ranOut() until the next down.
+    void Rose() { down_ = false; }
+    bool ranOut() const { return ranOut_; }
+
+private:
+    PhaseDown phase_;
+    bool down_ = false, seen_ = false, ranOut_ = false;
+    double downAt_ = 0.0, until_ = 0.0, keptAt_ = 0.0;
+};
+
+// The guest's PC keeps its copy of a phased boss at its last point for the whole of its own fight (the host's boss bar shows
+// it: its `phase` of `phases`, phases = its MapBoss phases + 1): the game's own enemy death at 0 marks a unit dead (+0x18DC bit
+// 0x80) and turns every later hit on it away (hooks_combat g_lastHealthBoss), and nothing raises the copy's health again (the
+// host's rise is a write on its own unit), so a copy that reached 0 on the guest's PC would take none of its player's shots
+// for the rest of the fight. Its death is the host's to count (the second read, 2026-12-20: kept only while a phase was left,
+// the guest's first hit after the last rise could mark it dead).
+inline bool GuestKeepsLastHealth(int phase, int phases) { return phases > 1 && phase >= 1; }
+// Whether `action` is one of the phases' down actions.
+inline bool InPhaseDown(std::string_view action, const std::vector<std::string>& downActions) {
+    for (const auto& spec : downActions)
+        if (!spec.empty() && action == ActionName(spec)) return true;
+    return false;
+}
+
+// Uroboros Wesker's transformation as the guest's PC sees its copy play it (cEm82ActStageChange: its start sets the
+// application's event flags 0x100000|0x80000000|0x20000000 and 0x200, its exit clears them; 0x0092C6A0, 0x0092C990): once
+// the copy has left it, the flags are cleared if anything left them set (solo's ClearTransformFlags) and the copy takes the
+// second form if it has not (solo's TakeSecondForm). True once for each time it played.
+inline constexpr std::string_view kTransformAction = "cEm82ActStageChange";
+class TransformWatch {
+public:
+    void Reset() { *this = {}; }
+    bool Observe(std::string_view action) {
+        if (action == kTransformAction) {
+            in_ = true;
+            return false;
+        }
+        if (!in_ || action.empty()) return false;
+        in_ = false;
+        ++ended_;
+        return true;
+    }
+    bool in() const { return in_; }
+    int ended() const { return ended_; }
+
+private:
+    bool in_ = false;
+    int ended_ = 0;
+};
+
+// --- Uroboros Aheri online (2026-12-20, the Online: Next Moves workshop's o-bosses: "Uroboros Aheri at arena 8 (her cores,
+// slimes and tentacles on both PCs)") -------------------------------------------------------------------------------------
+// Her fight is the game's own co-op fight (the story's s511 is played by two): her slime maker and her cores' health run on
+// the host and reach the guest's PC as any enemy's. Her death is the part an online arena cannot let play: its start
+// (cEm42ActDead, 0x008C0ED0) sets the application's event flags 0x100000|0x80000000 and 0x200 and the story's progress, its
+// update fades the screen out (0x008BF3D0, the fader at 0x011E8804) under the results, and its end (slot 8, 0x008BF5D0,
+// which the action step runs whenever she leaves it) marks her for removal (+0x14 = 3), the removal solo's crash at
+// 0x007F3B4B read a dangling core's network id in. So online she never begins it: the request is refused on both PCs (the
+// hooks' ChangeAction, RefusedDeath), her last health point is kept on both (her copy too), and at it the host counts her dead
+// (or at once, when the game asks for her death with health left: the rocket's one shot, as solo's DetectEnemyDeaths). Her
+// fall is cEm42ActDeadLock (0x008C1F70): the corpse the game itself keeps, her dead mark and her cores', their gauges
+// emptied, the dead colour; no flags, no fade, no removal, an empty update and end (0x008BDFB0, 0x00A75400). Started on the
+// host, it reaches the guest's copy by the game's own action message.
+inline constexpr std::array<std::string_view, 1> kLastPointBosses{"uEm42"};
+inline bool CountsAtLastPoint(std::string_view unitClass) {
+    return !unitClass.empty() && std::find(kLastPointBosses.begin(), kLastPointBosses.end(), unitClass) != kLastPointBosses.end();
+}
+// The deaths refused online (an action's class name as the unit's action table gives it).
+inline constexpr std::array<std::string_view, 1> kRefusedDeaths{"cEm42ActDead"};
+inline bool RefusedDeath(std::string_view actionClass) {
+    return !actionClass.empty() && std::find(kRefusedDeaths.begin(), kRefusedDeaths.end(), actionClass) != kRefusedDeaths.end();
+}
+// Her fall online: the corpse, at once (an attack gives way to it again, as any fall's: DeadBoss).
+inline constexpr ScriptedFall kAheriCorpse{"uEm42", "cEm42ActDeadLock", 0.0};
+inline const ScriptedFall* OnlineFall(std::string_view unitClass) {
+    if (unitClass == kAheriCorpse.cls) return &kAheriCorpse;
+    return FindScriptedFall(unitClass);
+}
+// The host's boss that counts at its last point, this tick: at it (`hp` <= 1), or its own death asked for and refused.
+inline PhaseStep LastPointStep(int hp, bool deathRefused) {
+    return hp <= 1 || deathRefused ? PhaseStep::CountDead : PhaseStep::Nothing;
+}
 
 }  // namespace rmre5::online_bosses

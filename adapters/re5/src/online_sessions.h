@@ -71,6 +71,11 @@ std::optional<int> HostLobbyBossProbe();
 // lobby's as its host published it, so the guest's lobby card says so ("Your partner gets your choice").
 void SetHostTestBuild(bool on);
 bool HostLobbyTestBuild();
+// START AT (test builds, the Online: Next Moves workshop's B1, 2026-12-11): the arena this player's hosted runs open at (1: a
+// normal run; 4, 8 or 12: that boss, its stage the lobby's arena), and the joined lobby's as its host published it (1 when it
+// published none), for the guest's lobby card and its start (online_start_at.h).
+void SetHostStartAt(int arena);
+int HostLobbyStartAt();
 // The Steam lobby RE5's session is in (0: none): both machines of one session see the same id (test builds' logs pair the
 // two PCs' uploads by it, send_logs.h).
 std::uint64_t CurrentLobbyId();

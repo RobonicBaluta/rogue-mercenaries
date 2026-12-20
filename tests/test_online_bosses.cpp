@@ -115,8 +115,9 @@ TEST_CASE("Online bosses: the bosses made to work online, in the ladder's order,
     const auto loaded = Content::LoadFromDirectory(test::ConfigDir());
     REQUIRE(loaded.ok());
     const auto& content = *loaded.content;
-    // Jill joined the first four (2026-12-10, the order's NEXT); Aheri and the Weskers stay champion fights.
-    CHECK(ob::SupportedStages() == std::vector<int>{103, 304, 108, 308, 309});
+    // Jill joined the first four (2026-12-10, the order's NEXT); Aheri and the Weskers the last (2026-12-20, the Online: Next
+    // Moves workshop's o-bosses): every boss arena online.
+    CHECK(ob::SupportedStages() == std::vector<int>{103, 304, 108, 308, 511, 309, 508, 506});
     // Every boss arena of maps.json is listed, with its own class; each that stays off says why.
     std::set<int> listed;
     for (const auto& b : ob::kBosses) {
@@ -134,9 +135,9 @@ TEST_CASE("Online bosses: the bosses made to work online, in the ladder's order,
     }
     CHECK(ob::SupportedOnline(103));
     CHECK(ob::SupportedOnline(309));
-    CHECK_FALSE(ob::SupportedOnline(511));
-    CHECK_FALSE(ob::SupportedOnline(508));
-    CHECK_FALSE(ob::SupportedOnline(506));
+    CHECK(ob::SupportedOnline(511));
+    CHECK(ob::SupportedOnline(508));
+    CHECK(ob::SupportedOnline(506));
     CHECK_FALSE(ob::SupportedOnline(0));
     // A boss stage only.
     HostSession session(loaded.content, Profile{}, Capabilities::All());
@@ -146,29 +147,33 @@ TEST_CASE("Online bosses: the bosses made to work online, in the ladder's order,
     CHECK_FALSE(session.PlaysBoss(304));
 }
 
-TEST_CASE("An online marathon plans the online bosses at 4 and 8, a champion fight at 12 and no finale", "[online][online_bosses]") {
+TEST_CASE("An online marathon plans the bosses at 4, 8 and 12 and Wesker's finale after them", "[online][online_bosses]") {
     const auto loaded = Content::LoadFromDirectory(test::ConfigDir());
     REQUIRE(loaded.ok());
     Profile profile;
     for (const char* key : {"short:easy", "short:hard", "long:easy", "long:hard", "marathon:easy"}) profile.stats.bosses_beaten.insert(key);
     auto host = OnlineRun(loaded.content, "marathon", profile);
     const auto& layers = host->controller()->state().run_map.layers;
-    REQUIRE(layers.size() == 12);  // no finale: Wesker is no online boss yet
-    std::set<int> four, eight;
+    REQUIRE(layers.size() == 13);  // both lengths' hard bosses beaten: Wesker's finale after arena 12 (2026-12-20)
+    std::set<int> four, eight, twelve, finale;
     for (const auto& node : layers[3]) four.insert(node.map_key);
     for (const auto& node : layers[7]) eight.insert(node.map_key);
-    CHECK(four == std::set<int>{103, 304, 108});  // Short's easy and hard bosses, all online
-    CHECK(eight == std::set<int>{308, 309});      // Long's Mkono and Jill (2026-12-10); Aheri stays off
-    for (const auto& node : layers[11]) {
-        INFO(node.map_key);
-        const MapDef* map = loaded.content->FindMapByStage(node.map_key);
-        REQUIRE(map != nullptr);
-        CHECK_FALSE(map->boss);  // Uroboros Wesker stays off: arena 12 is its champion fight
-        CHECK(node.champion);
+    for (const auto& node : layers[11]) twelve.insert(node.map_key);
+    for (const auto& node : layers[12]) finale.insert(node.map_key);
+    CHECK(four == std::set<int>{103, 304, 108});   // Short's easy and hard bosses, all online
+    CHECK(eight == std::set<int>{308, 511, 309});  // Long's Mkono, Aheri and Jill (Aheri 2026-12-20)
+    CHECK(twelve == std::set<int>{508});           // Uroboros Wesker (2026-12-20)
+    CHECK(finale == std::set<int>{506});           // Wesker
+    for (const std::size_t i : {std::size_t{3}, std::size_t{7}, std::size_t{11}, std::size_t{12}}) {
+        for (const auto& node : layers[i]) {
+            INFO(node.map_key);
+            CHECK(loaded.content->FindMapByStage(node.map_key)->boss);
+            CHECK_FALSE(node.champion);
+        }
     }
     // No other layer holds a boss or a champion.
     for (std::size_t i = 0; i < layers.size(); ++i) {
-        if (i == 3 || i == 7 || i == 11) continue;
+        if (i == 3 || i == 7 || i == 11 || i == 12) continue;
         for (const auto& node : layers[i]) {
             CHECK_FALSE(loaded.content->FindMapByStage(node.map_key)->boss);
             CHECK_FALSE(node.champion);
@@ -464,10 +469,10 @@ TEST_CASE("An online run banks the bosses its players beat as solo's wins keep t
 
 // ---- The rest of the bosses (2026-12-10, the order's NEXT: "Uroboros Aheri and Jill at arena 8 (beside Mkono), Uroboros
 // Wesker at arena 12, then Wesker himself") -------------------------------------------------------------------------------
-// Jill came online; Aheri and both Weskers stay champion fights (online_bosses.h kBosses says why). The ladder online is
-// solo's but for them.
+// Jill came online; Aheri and both Weskers followed (2026-12-20, the Online: Next Moves workshop's o-bosses). The ladder
+// online is solo's.
 
-TEST_CASE("An online long run fights Mkono at 8 until it is beaten, then Mkono or Jill, never Aheri", "[online][online_bosses]") {
+TEST_CASE("An online long run fights Mkono at 8 until it is beaten, then Mkono, Aheri or Jill", "[online][online_bosses]") {
     const auto loaded = Content::LoadFromDirectory(test::ConfigDir());
     REQUIRE(loaded.ok());
     Profile open;  // the Long opened by a Short's hard boss
@@ -479,15 +484,15 @@ TEST_CASE("An online long run fights Mkono at 8 until it is beaten, then Mkono o
     Profile mkono = open;
     mkono.stats.bosses_beaten.insert("long:easy");
     auto second = OnlineRun(loaded.content, "long", mkono);
-    CHECK(StagesAt(*second, 8) == std::set<int>{308, 309});
+    CHECK(StagesAt(*second, 8) == std::set<int>{308, 511, 309});
     for (const std::size_t arena : {std::size_t{4}, std::size_t{8}}) {
         for (const auto& node : second->controller()->state().run_map.layers[arena - 1]) CHECK_FALSE(node.champion);
     }
-    // Solo's ladder (every boss stage) offers Aheri there too: the online ladder is solo's without her.
+    // Solo's ladder (every boss stage) is the online one now.
     std::vector<int> every;
     for (const auto& b : ob::kBosses) every.push_back(b.stage);
     auto solo = OnlineRun(loaded.content, "long", mkono, every);
-    CHECK(StagesAt(*solo, 8) == std::set<int>{308, 511, 309});
+    CHECK(StagesAt(*solo, 8) == StagesAt(*second, 8));
 }
 
 TEST_CASE("An online long run fights the real Jill at arena 8, her bar on both machines, and her win opens the Marathon",
@@ -531,14 +536,13 @@ TEST_CASE("An online long run fights the real Jill at arena 8, her bar on both m
     const auto& beaten = host->controller()->profile().stats.bosses_beaten;
     CHECK(beaten.count("boss:uEm84") == 1);
     CHECK(beaten.count("long:hard") == 1);  // the Long's hard boss: the Marathon opens (unlocked_by long:hard)
-    // That Marathon online: Mkono or Jill at 8, and a champion fight at 12 (Uroboros Wesker stays off) with no finale.
+    // That Marathon online: Mkono, Aheri or Jill at 8, Uroboros Wesker at 12 and Wesker's finale after him (2026-12-20).
     auto marathon = OnlineRun(loaded.content, "marathon", host->controller()->profile());
-    REQUIRE(marathon->controller()->state().run_map.layers.size() == 12);
-    CHECK(StagesAt(*marathon, 8) == std::set<int>{308, 309});
-    for (const auto& node : marathon->controller()->state().run_map.layers[11]) {
-        CHECK_FALSE(loaded.content->FindMapByStage(node.map_key)->boss);
-        CHECK(node.champion);
-    }
+    REQUIRE(marathon->controller()->state().run_map.layers.size() == 13);
+    CHECK(StagesAt(*marathon, 8) == std::set<int>{308, 511, 309});
+    CHECK(StagesAt(*marathon, 12) == std::set<int>{508});
+    CHECK(StagesAt(*marathon, 13) == std::set<int>{506});
+    for (const auto& node : marathon->controller()->state().run_map.layers[11]) CHECK_FALSE(node.champion);
 }
 
 TEST_CASE("Jill's arena falls back to its champion fight as any boss's", "[online][online_bosses]") {
@@ -571,7 +575,7 @@ TEST_CASE("Jill's arena falls back to its champion fight as any boss's", "[onlin
     CHECK(host->controller()->profile().stats.bosses_beaten.count("long:hard") == 0);  // no boss beaten
 }
 
-TEST_CASE("An online endless run turns through the online bosses: Short's at 4, then Mkono or Jill at 8", "[online][online_bosses]") {
+TEST_CASE("An online endless run turns through the online bosses: Short's at 4, then the Long's at 8", "[online][online_bosses]") {
     const auto loaded = Content::LoadFromDirectory(test::ConfigDir());
     REQUIRE(loaded.ok());
     Profile profile;  // Endless opened by Mkono (unlocked_by long:easy); the Marathon not yet
@@ -581,7 +585,7 @@ TEST_CASE("An online endless run turns through the online bosses: Short's at 4, 
     double now = 2.0;
     for (int arena = 1; arena <= 4; ++arena) PlayArena(*host, now);
     REQUIRE(host->controller()->state().run_map.layers.size() >= 8);  // grown past its first boss
-    CHECK(StagesAt(*host, 8) == std::set<int>{308, 309});  // the Long's turn without Aheri
+    CHECK(StagesAt(*host, 8) == std::set<int>{308, 511, 309});  // the Long's turn, Aheri too (2026-12-20)
 }
 
 TEST_CASE("The dead boss: its fall if it fights on at zero, again when it attacks, its story flags while the match lasts",

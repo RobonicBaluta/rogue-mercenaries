@@ -12,6 +12,30 @@ std::vector<int> OnlineBossStages() {
     return online_bosses::SupportedStages();
 }
 
+// START AT (test builds, the Online: Next Moves workshop's B1, 2026-12-11): the arena this machine's new online run opens at, 1
+// for a normal run. The host's: its row's boss when that boss's stage is the one loaded (its HOST ARENA); the guest's: its
+// host's lobby value when the stage both loaded is a boss of that arena (online_start_at::Fits). Anything else is a normal
+// run on this machine, and its log says so once.
+int OnlineStartAtHere(bool host, int loadedStage) {
+    if (!g->content) return 1;
+    const int arena = host ? (g->settings.TestBuild() && g->onlineStartAt > 1 ? g->onlineStartAt : 1) : online_sessions::HostLobbyStartAt();
+    if (arena <= 1) return 1;
+    // The guest's own bosses may be off (its partner's choice rules): the bosses made to work online.
+    const auto online = host ? OnlineBossStages() : online_bosses::SupportedStages();
+    const bool fits = online_start_at::Fits(g->content->economy(), arena, loadedStage, online) && (!host || loadedStage == g->onlineStartAtBoss);
+    static int logged = -1;
+    const int key = arena * 1000 + loadedStage + (host ? 500 : 0);
+    if (logged != key) {
+        logged = key;
+        if (fits)
+            RM_LOGI("start at: %s: arena %d on stage %d (%s)", host ? "host" : "guest", arena, loadedStage, online_maps::Name(loadedStage));
+        else
+            RM_LOGW("start at: %s: START AT arena %d, but stage %d (%s) is not its boss%s: a normal run", host ? "host" : "guest", arena,
+                    loadedStage, online_maps::Name(loadedStage), host ? " (the HOST ARENA changed?)" : " (the bosses off on this PC?)");
+    }
+    return fits ? arena : 1;
+}
+
 // A class the online director may ask for in a boss arena: a planned boss's own, and the champion fight it falls back to.
 bool OnlineBossClass(const std::string& cls) {
     const auto stages = OnlineBossStages();
@@ -60,6 +84,11 @@ const rm::MapBoss* OnlineTunedBoss(std::uintptr_t& unit) {
     return &*map->boss;
 }
 
+// The host's phased boss while it keeps its last health point (a phase left, or down: OnlineStageCombat::DriveBossPhases),
+// for the hooks (OnlineKeepsLastHealth); 0: none.
+std::uintptr_t g_onlineHostKeep = 0;
+int g_onlineHostKeepGeneration = -1;
+
 // --- the boss after its death (online_bosses::DeadBoss) ------------------------------------------------------------------
 // The host's (OnlineBossFight::Beaten): its fall and its story flags as solo's DriveBossFall and ClearDeadBossFlags, on its
 // own unit, every tick while the match lasts (the results and the shop are in it). The guest's PC clears its own flags
@@ -78,7 +107,7 @@ void DriveOnlineBossFall(double now) {
     bool listed = false;
     for (const engine::EnemyState& e : engine::ReadEnemyStates()) listed = listed || e.object == d.unit();
     const std::string cls = listed ? engine::ClassName(d.unit()) : std::string();
-    const ScriptedFall* fall = listed ? FindScriptedFall(cls) : nullptr;
+    const ScriptedFall* fall = listed ? online_bosses::OnlineFall(cls) : nullptr;  // Uroboros Aheri's: her corpse
     const std::string current = fall ? engine::CurrentActionName(d.unit()) : std::string();
     const auto step = d.Step(now, fall, current, listed);
     if (!listed) {
@@ -94,6 +123,12 @@ void DriveOnlineBossFall(double now) {
     const auto ids = engine::ActionIdsOf(d.unit(), fall->action);
     if (ids.empty() || !engine::StartAction(d.unit(), ids.front(), fall->action, true)) return;
     d.Started(step);
+    if (fall == &online_bosses::kAheriCorpse) {
+        // Her planned end online (her own death refused): no rescue.
+        RM_LOGI("online boss: host: Uroboros Aheri lies down as her corpse (%s) %.2f s after her death%s", fall->action, now - d.diedAt(),
+                step == online_bosses::AfterDeath::Refall ? Fmt(", again after %s (%d)", current.c_str(), d.refalls()).c_str() : "");
+        return;
+    }
     RM_LOGW("%s", safetynets::RescueLine(safetynets::Net::ZeroHealth,
                                          step == online_bosses::AfterDeath::Fall
                                              ? Fmt("online boss: host: the %s fights on at zero health: %s %.2f s after its death (it was in %s)",
@@ -157,6 +192,12 @@ struct OnlineBossWatch {
     std::uintptr_t unit = 0;              // this PC's copy of the boss, as last seen
     std::uintptr_t noRescue = 0;          // the copy whose rescue this PC refuses (SetNoRescue), 0: none
     online_bosses::DeadBoss dead;         // its death on this PC: its story flags cleared while the match lasts
+    // A phased boss's copy (2026-12-20, the two Weskers): kept at its last point while the host's bar shows a phase left or a
+    // down plays (online_bosses::GuestKeepsLastHealth), and Uroboros Wesker's transformation seen through on this PC.
+    std::uintptr_t keep = 0;
+    online_bosses::TransformWatch transform;
+    int barPhase = 0, barPhases = 0;      // the host's boss bar's, as last heard
+    bool formTaken = false;               // Uroboros Wesker's copy: its second form seen to at the bar's last phase
 };
 OnlineBossWatch g_onlineBossWatch;
 
@@ -164,6 +205,50 @@ OnlineBossWatch g_onlineBossWatch;
 void EndOnlineBossWatch(OnlineBossWatch& w) {
     if (w.noRescue) SetNoRescue(0);
     w = {};
+}
+
+// The guest's copy of a phased boss (2026-12-20, the two Weskers; WatchOnlineBoss each tick): kept at its last point while
+// the host's bar shows a phase left or the copy plays one of its phases' downs (the game's own death at 0 would mark it dead,
+// +0x18DC bit 0x80, and turn this player's every later shot away), its dead mark cleared if it carries one anyway, and
+// Uroboros Wesker's transformation seen through as the host's (its flags cleared, his second form taken).
+void WatchOnlineBossPhases(OnlineBossWatch& w, const rm::MapBoss& boss) {
+    const std::uintptr_t unit = w.real && !w.fellBack && !w.dead.unit() ? w.unit : 0;
+    if (!unit || boss.phases.empty()) {
+        w.keep = 0;
+        return;
+    }
+    const std::string action = engine::CurrentActionName(unit);
+    std::vector<std::string> downs;
+    for (const rm::BossPhase& phase : boss.phases) downs.push_back(phase.down_action);
+    const bool keep = online_bosses::GuestKeepsLastHealth(w.barPhase, w.barPhases);
+    if (keep != (w.keep != 0))
+        RM_LOGI("online boss: guest: the %s's copy %s its last point (bar phase %d of %d, %s)", boss.name.c_str(), keep ? "keeps" : "no longer keeps",
+                w.barPhase, w.barPhases, action.empty() ? "-" : action.c_str());
+    w.keep = keep ? unit : 0;
+    if (keep) {
+        if (const auto flags = ReadOr<std::uint32_t>(unit + re5::off::kEnemyHitFlags, 0); flags & 0x80u) {
+            SafeStore<std::uint32_t>(unit + re5::off::kEnemyHitFlags, flags & ~0x80u);
+            RM_LOGW("online boss: guest: the %s's copy carried the game's dead mark in its fight (flags %08X): cleared", boss.name.c_str(),
+                    flags);
+        }
+    }
+    if (boss.unit_class == "uEm82" && w.transform.Observe(action)) {
+        ClearTransformFlags("after his transformation on the guest's PC");
+        TakeSecondForm(unit, "his transformation ended on the guest's PC");
+        w.formTaken = true;
+        RM_LOGI("online boss: guest: the %s's copy left his transformation (%d so far)", boss.name.c_str(), w.transform.ended());
+    }
+    // His phase's down is the core's hurt (maps.json's cEm82ActDmgCore, a transform phase), and the host takes his second form
+    // through the game's switch as it gets up (solo's TakeSecondForm), which no message carries: the copy takes it too once the
+    // host's bar shows his last phase and the copy has left its down (the game's own change, if it came, is kept).
+    if (boss.unit_class == "uEm82" && !w.formTaken && w.barPhases > 1 && w.barPhase >= w.barPhases && !action.empty() &&
+        !online_bosses::InPhaseDown(action, downs) && action != online_bosses::kTransformAction) {
+        w.formTaken = true;
+        const bool had = ReadOr<std::uint8_t>(unit + re5::off::kEm82Pose, 0) == 1;
+        if (!had) TakeSecondForm(unit, "the host's boss bar shows his last phase (guest)");
+        RM_LOGI("online boss: guest: the %s's copy at the bar's last phase (%s): %s", boss.name.c_str(), action.empty() ? "-" : action.c_str(),
+                had ? "it had his second form already" : "his second form taken");
+    }
 }
 
 void WatchOnlineBoss(double now) {
@@ -191,12 +276,18 @@ void WatchOnlineBoss(double now) {
         }
     }
     if (w.dead.FlagsDue(now, g->match.inMatch)) ClearBossEventFlags(w.dead.unit(), "after the online boss's death on the guest's PC");
+    WatchOnlineBossPhases(w, *map->boss);
+    if (const int refused = TakeDeathRefusals(); refused > 0)
+        RM_LOGW("online boss: guest: the %s's copy was asked for its own death %d time(s): refused (the host counts it; its corpse comes "
+                "from the host)", map->boss->name.c_str(), refused);
     if (now < w.nextLook) return;
     w.nextLook = now + 0.5;
     // The host's boss bar: its own boss, or the champion fight the host's check turned it into (this PC's log says so).
     if (const auto hud = OnlineCombatHud(); hud && hud->champion) {
         if (hud->champion->kind == netprobe::kRealBossKind) {
             w.real = true;
+            w.barPhase = hud->champion->phase;
+            w.barPhases = hud->champion->phases;
         } else if (w.real && !w.fellBack) {
             w.fellBack = true;
             const auto& classes = g->content->economy().champions.classes;
@@ -266,4 +357,50 @@ void NoteOnlineBossBar(const netprobe::ArenaChampion& bar) {
     g->toasts.Push("Boss: " + name);
     RM_LOGI("online boss: %s's boss bar shows the %s, health %u/%u, phase %u of %u", g->onlineWave.isHost ? "host" : "guest", name.c_str(),
             bar.hp, bar.max, bar.phase, bar.phases);
+}
+
+// --- the bosses' hooks on both PCs (2026-12-20, the last bosses) ----------------------------------------------------------
+// The unit the hooks treat as the run's boss (hooks_combat SetBossTakesGunfire; solo's is g->boss.unit): Uroboros Wesker's
+// body shots taken where his own check refuses them (the PC that fires checks them), his giant form's model kept off,
+// Uroboros Mkono's full-health refill lifted, the Uroboros' dive. Online: the host's own boss (dead too, while its fall
+// plays) and the guest's copy of it, while the arena fights it (not its champion fallback).
+std::uintptr_t OnlineGunfireBoss() {
+    if (!g->match.inMatch) return 0;
+    if (g->onlineWave.isHost) {
+        if (const std::uintptr_t unit = OnlineBossUnit()) return unit;
+        return g_onlineDeadBoss.generation() == g->matchGeneration ? g_onlineDeadBoss.unit() : 0;
+    }
+    const auto& w = g_onlineBossWatch;
+    return w.generation == g->matchGeneration && w.real && !w.fellBack ? w.unit : 0;
+}
+
+// The arena's boss that counts at its last point (online_bosses::CountsAtLastPoint: Uroboros Aheri), alive or counted dead:
+// the host's own unit, the guest's copy while the host's bar shows the boss's own fight. Its last point is kept and its own
+// death refused (hooks_combat SetDeathRefused) on each PC while the match lasts, so the game never begins it; 0: none.
+std::uintptr_t OnlineLastPointBoss() {
+    if (!g->match.inMatch) return 0;
+    std::uintptr_t unit = 0;
+    if (g->onlineWave.isHost) {
+        unit = OnlineBossUnit();
+        if (!unit && g_onlineDeadBoss.generation() == g->matchGeneration) unit = g_onlineDeadBoss.unit();
+    } else {
+        const auto& w = g_onlineBossWatch;
+        if (w.generation == g->matchGeneration && w.real && !w.fellBack) unit = w.unit;
+    }
+    return unit && online_bosses::CountsAtLastPoint(engine::ClassName(unit)) ? unit : 0;
+}
+
+// The boss whose last health point the hooks keep (hooks_combat SetBossKeepsLastHealth; solo's: the run's boss with a phase
+// left): the host's phased boss with a phase left or down, the guest's copy while its bar shows one (WatchOnlineBossPhases),
+// and on both a boss that counts at its last point (OnlineLastPointBoss).
+std::uintptr_t OnlineKeepsLastHealth() {
+    if (!g->match.inMatch) return 0;
+    std::uintptr_t keep = 0;
+    if (g->onlineWave.isHost) {
+        keep = g_onlineHostKeepGeneration == g->matchGeneration ? g_onlineHostKeep : 0;
+    } else {
+        const auto& w = g_onlineBossWatch;
+        keep = w.generation == g->matchGeneration ? w.keep : 0;
+    }
+    return keep ? keep : OnlineLastPointBoss();
 }

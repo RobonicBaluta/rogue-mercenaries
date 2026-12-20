@@ -63,6 +63,7 @@ SendLogsState g_sendLogs;
 constexpr char kTestRowPrefix[] = "testbuild:";
 constexpr char kTestRowOnline[] = "testbuild:online";     // ONLINE CO-OP: TEST BUILD < ON / OFF >
 constexpr char kTestRowTests[] = "testbuild:tests";       // ONLINE CO-OP: TESTS
+constexpr char kTestRowStartAt[] = "testbuild:startat";   // ONLINE CO-OP: START AT < ARENA 1 / ARENA 4 UROBOROS / ... > (B1)
 constexpr char kTestRowSendLogs[] = "testbuild:sendlogs"; // MOD SETTINGS: SEND LOGS < AUTO / OFF >
 constexpr char kTestRowSendNow[] = "testbuild:sendnow";   // MOD SETTINGS and the RUN card: SEND LOGS NOW
 constexpr char kTestRowGuide[] = "testbuild:guide";       // MOD SETTINGS: TEST GUIDE < ON / OFF > (T5 "ingame", test_guide.inc)
@@ -783,6 +784,58 @@ nativemenu::Screen OnlineAskScreen(bool what) {
     return screen;
 }
 
+// START AT (the Online: Next Moves workshop's B1, 2026-12-11: "Test builds' ONLINE CO-OP gets a START AT row under TEST
+// BUILD: arena 1 (a normal run), 4, 8 or 12. The run opens at that boss with a loadout for its place (guns at its level, Naira
+// for one shop) and posts nothing"; o-bosses: "B1 is how we test them"). The row's values: a normal run, then each boss the
+// host's online runs fight at its own arena (online_start_at::Choices: ARENA 8 is Mkono, Aheri or Jill); none but arena 1
+// while the host's bosses are off (TEST BUILD OFF).
+std::vector<online_start_at::Choice> StartAtChoices() {
+    if (!g->content) return {online_start_at::Choice{}};
+    return online_start_at::Choices(g->content->economy(), OnlineBossStages());
+}
+online_start_at::Choice StartAtNow() { return {g->onlineStartAt, g->onlineStartAt > 1 ? g->onlineStartAtBoss : -1}; }
+std::string StartAtLabel(const online_start_at::Choice& c) {
+    const rm::MapDef* map = c.arena > 1 && g->content ? g->content->FindMapByStage(c.stage) : nullptr;
+    return online_start_at::Label(c, map && map->boss ? map->boss->name : std::string());
+}
+// The row's choice made (`why` for the log): the HOST ARENA follows it (the boss's own stage, both machines load it; arena 1
+// puts back the HOST ARENA from before) and the host's lobby publishes the arena for the guest (online_sessions).
+void ChooseStartAt(const online_start_at::Choice& c, const char* why) {
+    const auto before = StartAtNow();
+    if (c == before) return;
+    if (c.arena > 1) {
+        const int was = autopilot::OnlineHostStage();
+        autopilot::SetOnlineHostStage(c.stage);
+        if (autopilot::OnlineHostStage() != c.stage) {
+            // The HOST ARENA cannot change now (an online entry under way): START AT stays as it was.
+            RM_LOGW("start at: START AT %s refused (%s): the HOST ARENA cannot change now (it stays %s)", StartAtLabel(c).c_str(), why,
+                    online_maps::Name(autopilot::OnlineHostStage()));
+            return;
+        }
+        if (before.arena <= 1) g->onlineStartAtWas = was;
+    } else {
+        if (g->onlineStartAtWas >= 0) autopilot::SetOnlineHostStage(g->onlineStartAtWas);
+        g->onlineStartAtWas = -1;
+    }
+    g->onlineStartAt = c.arena > 1 ? c.arena : 1;
+    g->onlineStartAtBoss = c.arena > 1 ? c.stage : -1;
+    online_sessions::SetHostStartAt(g->onlineStartAt);
+    RM_LOGI("start at: START AT %s (%s); the HOST ARENA is %s (stage %d)", StartAtLabel(StartAtNow()).c_str(), why,
+            online_maps::Name(autopilot::OnlineHostStage()), autopilot::OnlineHostStage());
+}
+
+// START AT follows the HOST ARENA it set (2026-12-20, the second read): one changed some other way (a rejoin's saved run)
+// ends it, so the lobby never tells the guest of a boss start the host would not make. Every tick, cheap.
+void KeepStartAtWithHostArena() {
+    if (g->onlineStartAt <= 1 || autopilot::OnlineHostStage() == g->onlineStartAtBoss) return;
+    RM_LOGI("start at: the HOST ARENA is %s (stage %d), not START AT's boss stage %d: START AT back to ARENA 1",
+            online_maps::Name(autopilot::OnlineHostStage()), autopilot::OnlineHostStage(), g->onlineStartAtBoss);
+    g->onlineStartAt = 1;
+    g->onlineStartAtBoss = -1;
+    g->onlineStartAtWas = -1;
+    online_sessions::SetHostStartAt(1);
+}
+
 // Model::Build's: the test build's rows on ONLINE CO-OP, MOD SETTINGS and the RUN card, its own screens, Main's first time's
 // card and the lobby's chip.
 void TestBuildScreen(nativemenu::ScreenId id, nativemenu::Screen& screen) {
@@ -796,7 +849,9 @@ void TestBuildScreen(nativemenu::ScreenId id, nativemenu::Screen& screen) {
             const bool host = autopilot::OnlineEntryIsHost();
             const bool on = host ? TestBuild() && g->settings.testBuildOnline : online_sessions::HostLobbyTestBuild();
             if (!on) return;
-            screen.lobby.chips.push_back(testbuild::kLobbyChip);
+            // B1: a START AT run says so on both cards, in place of MORE ENEMIES.
+            const int startAt = host ? (g->onlineStartAt > 1 ? g->onlineStartAt : 1) : online_sessions::HostLobbyStartAt();
+            screen.lobby.chips.push_back(startAt > 1 ? online_start_at::LobbyChip(startAt) : std::string(testbuild::kLobbyChip));
             if (const std::uint64_t lobby = online_sessions::CurrentLobbyId(); !host && lobby != g_sendLogs.chipLobby) {
                 g_sendLogs.chipLobby = lobby;
                 RM_LOGI("test build: the host's lobby says TEST BUILD ON: bosses and champion fights");
@@ -844,6 +899,17 @@ void TestBuildScreen(nativemenu::ScreenId id, nativemenu::Screen& screen) {
         std::vector<nativemenu::Item> rows;
         rows.push_back(TestValueRow(testbuild::kRowLabel, testbuild::kRowHelp, {"ON", "OFF"}, g->settings.testBuildOnline ? 0 : 1, "skull",
                                     kTestRowOnline));
+        // B1: START AT, under TEST BUILD.
+        const auto choices = StartAtChoices();
+        if (choices.size() <= 1 && g->onlineStartAt > 1) ChooseStartAt({}, "the host's bosses are off");
+        std::vector<std::string> labels;
+        for (const auto& c : choices) labels.push_back(StartAtLabel(c));
+        nativemenu::Item startAt = TestValueRow("START AT",
+                                                choices.size() <= 1 ? "Test build: turn TEST BUILD on to open your hosted run at a boss."
+                                                                    : "Test build: your hosted run opens at this boss, guns at its level\nand Naira for one shop. It posts nothing.",
+                                                labels, static_cast<int>(online_start_at::IndexOf(choices, StartAtNow())), "flag", kTestRowStartAt);
+        startAt.locked = choices.size() <= 1;
+        rows.push_back(std::move(startAt));
         const auto& s = g_sendLogs;
         nativemenu::Item tests{"TESTS", "This version's online checks: mark each WORKED, DIDN'T\nor NOT TRIED. The marks go with your next logs.",
                                s.sheet.checks.empty(), 0, "flag"};
@@ -904,9 +970,19 @@ nativemenu::Decision TestRowDecide(nativemenu::ScreenId id, const std::string& k
         g->settings.testBuildOnline = !g->settings.testBuildOnline;
         g->settings.onlineBosses = testbuild::Bosses(g->settings.onlineBossesConfig, TestBuild(), g->settings.testBuildOnline);
         online_sessions::SetHostTestBuild(g->settings.testBuildOnline);
+        if (!g->settings.onlineBosses && g->onlineStartAt > 1) ChooseStartAt({}, "TEST BUILD OFF");
         if (!SaveMenuSettings(g->paths, g->settings)) RM_LOGW("menu settings: could not save the TEST BUILD row");
         RM_LOGI("test build: TEST BUILD %s (ONLINE CO-OP): the host's online runs' bosses and champion fights %s",
                 g->settings.testBuildOnline ? "ON" : "OFF", g->settings.onlineBosses ? "on" : "off");
+        d.outcome = nativemenu::Outcome::Refresh;
+        d.focus = key;
+    } else if (key == kTestRowStartAt) {
+        const auto choices = StartAtChoices();
+        if (choices.size() <= 1) {
+            d.outcome = nativemenu::Outcome::Denied;
+            return d;
+        }
+        ChooseStartAt(online_start_at::Step(choices, StartAtNow(), step), "ONLINE CO-OP");
         d.outcome = nativemenu::Outcome::Refresh;
         d.focus = key;
     } else if (key == kTestRowTests) {

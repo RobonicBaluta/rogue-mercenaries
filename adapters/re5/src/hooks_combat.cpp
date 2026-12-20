@@ -27,6 +27,7 @@
 #include "player_rescues.h"
 #include "online_survivors.h"
 #include "online_map_rematch.h"
+#include "online_bosses.h"
 
 namespace rmre5 {
 
@@ -1479,6 +1480,10 @@ std::atomic<int> g_armorRefusals{0};
 // The boss Jill who cannot be saved (SetNoRescue): every step of the story's rescue refused (boss_armor.h RescueStep).
 std::atomic<std::uintptr_t> g_noRescueUnit{0};
 std::atomic<int> g_rescueRefusals{0};
+// An online arena's boss whose own death is refused (SetDeathRefused; online_bosses.h RefusedDeath, 2026-12-20: Uroboros
+// Aheri's cEm42ActDead, whose end removes her under the results).
+std::atomic<std::uintptr_t> g_deathRefusedUnit{0};
+std::atomic<int> g_deathRefusals{0};
 
 // Nightmare Jill's clone (SetCloneRules, jill_pair.h; the Nightmare Jill workshop, 2026-12-18: Jill's flinch rule for her too):
 // her reels (cEm83ActDmg...) refused unless an explosion or the mod's own flinch allows one (AllowCloneHurt, until a tick
@@ -1497,13 +1502,18 @@ std::uint8_t __fastcall ChangeActionDetour(std::uintptr_t self, void* edx, int i
     const std::uintptr_t armored = g_armoredUnit.load(std::memory_order_relaxed);
     const std::uintptr_t noRescue = g_noRescueUnit.load(std::memory_order_relaxed);
     const std::uintptr_t clone = g_cloneUnit.load(std::memory_order_relaxed);
-    if (id >= 0 && self != 0 && (self == armored || self == noRescue || self == clone)) {
+    const std::uintptr_t deathRefused = g_deathRefusedUnit.load(std::memory_order_relaxed);
+    if (id >= 0 && self != 0 && (self == armored || self == noRescue || self == clone || self == deathRefused)) {
         const auto count = ReadOr<std::uint32_t>(self + re5::off::kCharActionCount, 0);
         const auto data = ReadOr<std::uintptr_t>(self + re5::off::kCharActionData, 0);
         const auto action = static_cast<std::uint32_t>(id) < count && count <= 512 && data
                                 ? ReadOr<std::uintptr_t>(data + static_cast<std::size_t>(id) * 4, 0)
                                 : 0;
         const std::string name = action ? engine::ClassName(action) : std::string();
+        if (self == deathRefused && rmre5::online_bosses::RefusedDeath(name)) {
+            g_deathRefusals.fetch_add(1, std::memory_order_relaxed);
+            return 0;
+        }
         if (self == noRescue && bossarmor::RescueStep(name)) {
             g_rescueRefusals.fetch_add(1, std::memory_order_relaxed);
             return 0;
@@ -1839,6 +1849,7 @@ void SetActionArmor(std::uintptr_t unit) { g_armoredUnit.store(unit, std::memory
 int TakeArmorRefusals() { return g_armorRefusals.exchange(0, std::memory_order_relaxed); }
 
 void SetNoRescue(std::uintptr_t unit) { g_noRescueUnit.store(unit, std::memory_order_relaxed); }
+void SetDeathRefused(std::uintptr_t unit) { g_deathRefusedUnit.store(unit, std::memory_order_relaxed); }
 
 void SetCloneRules(std::uintptr_t unit, bool shrug, bool noGrab) {
     g_cloneShrug.store(shrug, std::memory_order_relaxed);
@@ -1867,6 +1878,7 @@ void SetJillPair(std::uintptr_t a, std::uintptr_t b) {
 int TakePairHitsDropped() { return g_pairHitsDropped.exchange(0, std::memory_order_relaxed); }
 
 int TakeRescueRefusals() { return g_rescueRefusals.exchange(0, std::memory_order_relaxed); }
+int TakeDeathRefusals() { return g_deathRefusals.exchange(0, std::memory_order_relaxed); }
 
 bool InstallAttachProbe() {
     if (!engine::Caps().twinGuns) return false;  // the unit_attach signature with the others

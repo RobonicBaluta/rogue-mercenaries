@@ -27,6 +27,7 @@
 #include "online_bosses.h"
 #include "online_chest_codec.h"
 #include "online_inventory_codec.h"
+#include "online_start_at.h"
 #include "online_stop_vote.h"
 #include "scene_look_math.h"
 
@@ -186,6 +187,38 @@ public:
     bool PlaysBosses() const { return !bossStages_.empty(); }
     bool PlaysBoss(int stage) const { return std::find(bossStages_.begin(), bossStages_.end(), stage) != bossStages_.end(); }
 
+    // START AT (test builds' ONLINE CO-OP row, the Online: Next Moves workshop's B1, 2026-12-11: "arena 1 (a normal run), 4,
+    // 8 or 12. The run opens at that boss with a loadout for its place (guns at its level, Naira for one shop) and posts
+    // nothing"): Start opens the run at `arena` on `stage`, the boss arena both machines loaded, which must be a boss of that
+    // arena's length among the online bosses (online_start_at::Fits; SetBosses first). Its length is the host's if it reaches
+    // that arena, else the shortest that does (online_start_at::Length); it plans with online_start_at::PlanProfile (every
+    // shorter length's bosses beaten, its own easy one too, so the run map offers its hard ones), never saved; the run itself
+    // is RunController::StartAtArena's. Arena 1 (or 0): a normal run. Before Start.
+    rm::Status SetStartAt(int arena, int stage) {
+        if (run_) return rm::Status::Error(rm::ErrorCode::InvalidArgument, "set START AT before starting");
+        if (arena <= 1) {
+            startAt_ = 0;
+            startStage_ = -1;
+            return rm::Status::Success();
+        }
+        const rm::MapDef* map = content_ ? content_->FindMapByStage(stage) : nullptr;
+        if (!online_start_at::Valid(arena) || !map || !map->boss || !PlaysBoss(stage) ||
+            !online_start_at::Fits(content_->economy(), arena, stage, bossStages_))
+            return rm::Status::Error(rm::ErrorCode::InvalidArgument, "START AT needs arena 4, 8 or 12 on an online boss's stage");
+        startAt_ = arena;
+        startStage_ = stage;
+        return rm::Status::Success();
+    }
+    int StartAt() const { return startAt_; }
+
+    // A boss's phases online (2026-12-11, the two Weskers): the arena's own boss would die now; with a phase left that phase
+    // starts instead (RunController::BossWouldDie: its adds come from the director). Only while the arena fights its boss.
+    std::optional<rm::RunController::BossPhaseStart> BossWouldDie(double now) {
+        if (Boss() == nullptr || !std::isfinite(now)) return std::nullopt;
+        return run_->BossWouldDie(now);
+    }
+    int BossPhasesLeft() const { return Boss() != nullptr ? run_->BossPhasesLeft() : 0; }
+
     // Elites online (M11b B6, 2026-11-30): RunControllerOptions::elites, so the host's profile (its bosses beaten, the
     // online run's) opens them as offline's does; the adapter's arena plays them on both machines. Before Start.
     rm::Status SetElites(bool on) {
@@ -208,10 +241,19 @@ public:
     rm::Status Start(const Player& host, const Player& guest, std::uint64_t seed, int stage, double now,
                      std::string_view length = {}) {
         if (run_) return rm::Status::Error(rm::ErrorCode::RunInProgress, "online run already started");
+        const bool startAt = startAt_ > 1;  // SetStartAt: its boss's stage, no map of the pool
         if (!content_ || !std::isfinite(now) || now < 0.0 || !capabilities_.Has(rm::cap::kDirector) ||
             !capabilities_.Has(rm::cap::kKillEvents) || !content_->FindMapByStage(stage) ||
-            (arenaPool_ && std::find(arenaPool_->begin(), arenaPool_->end(), stage) == arenaPool_->end()))
+            (startAt && stage != startStage_) ||
+            (!startAt && arenaPool_ && std::find(arenaPool_->begin(), arenaPool_->end(), stage) == arenaPool_->end()))
             return rm::Status::Error(rm::ErrorCode::InvalidArgument, "online run requires a known stage and verified director and kill hooks");
+        std::string startLength(length);
+        rm::Profile profile = profile_;
+        if (startAt) {
+            startLength = online_start_at::Length(content_->economy(), startAt_, length);
+            if (startLength.empty()) return rm::Status::Error(rm::ErrorCode::InvalidArgument, "no run length reaches the START AT arena");
+            profile = online_start_at::PlanProfile(std::move(profile), content_->economy(), startAt_);
+        }
         rm::RunControllerOptions options;
         options.capabilities = capabilities_;
         options.bosses = PlaysBosses();  // SetBosses (2026-12-09): the bosses made to work online, the rest champion fights
@@ -225,7 +267,7 @@ public:
         options.named_guns = true;
         options.online = true;       // its rewards reach the players as items and Naira only
         // Intentionally do not accept a store or an event sink from the caller.
-        auto candidate = std::make_unique<rm::RunController>(content_, profile_, options);
+        auto candidate = std::make_unique<rm::RunController>(content_, std::move(profile), options);
         for (int seat = 0; seat < 2; ++seat) {
             const auto& context = seatContexts_[static_cast<std::size_t>(seat)];
             if (context) {
@@ -233,12 +275,18 @@ public:
                 if (!status.ok()) return status;
             }
         }
-        candidate->SetArenaPool(arenaPool_ ? *arenaPool_ : std::vector<int>{stage}, stage);
+        // START AT: the run's first layer is any map of the pool (never played); the run opens on its boss's layer.
+        const int first = startAt && arenaPool_ && !arenaPool_->empty() ? arenaPool_->front() : stage;
+        candidate->SetArenaPool(arenaPool_ ? *arenaPool_ : std::vector<int>{stage}, first);
         candidate->SetMapStage(stage);
-        rm::Status status = candidate->StartRun(host.character, seed, host.skin, length);
+        rm::Status status = candidate->StartRun(host.character, seed, host.skin, startLength);
         if (!status.ok()) return status;
         status = candidate->AddSeat(guest.character, guest.skin);
         if (!status.ok()) return status;
+        if (startAt) {
+            status = candidate->StartAtArena(startAt_, stage);
+            if (!status.ok()) return status;
+        }
         status = candidate->BeginArena(now);
         if (!status.ok()) return status;
         if (!candidate->DirectorActive())
@@ -249,12 +297,15 @@ public:
                 return rm::Status::Error(rm::ErrorCode::NotEligible, "boss arenas require separate online verification");
             bool eligible = false;
             for (const auto& enemy : map.roster) {
-                if (!allowedClasses_->count(enemy.unit_class)) candidate->DirectorClassUnavailable(enemy.unit_class);
+                // START AT's boss arena: its boss alone, allowed as BeginNextArena allows it.
+                if (!(startAt ? Allowed(enemy.unit_class) : allowedClasses_->count(enemy.unit_class) != 0))
+                    candidate->DirectorClassUnavailable(enemy.unit_class);
                 else if (enemy.weight > 0.0) eligible = true;
             }
             if (!eligible && !map.boss)
                 return rm::Status::Error(rm::ErrorCode::InvalidEncounter, "stage has no allowed enemy class");
         }
+        LeaveOutBossAdds(*candidate);
         run_ = std::move(candidate);
         initialStage_ = stage;
         arenaStartedAt_ = now;
@@ -339,6 +390,7 @@ public:
                 for (const auto& enemy : *roster)
                     if (!Allowed(enemy.unit_class)) candidate->DirectorClassUnavailable(enemy.unit_class);
         }
+        LeaveOutBossAdds(*candidate);
         std::vector<BoxItem> box;
         const nlohmann::json session = nlohmann::json::parse(own.value(), nullptr, false);
         if (session.is_object() && session.contains("box") && session["box"].is_array()) {
@@ -996,6 +1048,7 @@ public:
             for (const auto* roster : {&run_->director()->map().roster, &map->roster})
                 for (const auto& enemy : *roster)
                     if (!Allowed(enemy.unit_class)) run_->DirectorClassUnavailable(enemy.unit_class);
+        LeaveOutBossAdds(*run_);
         resultsReady_.fill(false);
         championHealth_ = {};
         health_ = {};
@@ -1521,6 +1574,18 @@ private:
     bool Allowed(const std::string& cls) const {
         return !allowedClasses_ || allowedClasses_->count(cls) || (bossChampion_ && cls == bossChampion_->unit_class) || BossClass(cls);
     }
+    // A boss's phase adds an online arena cannot play leave its director (2026-12-11, the two Weskers): a boss among them
+    // (online_bosses::PhaseAddOnline), or a class outside the allowlist (one neither PC's director makes online). The
+    // director drops an add wave's unavailable class (Director::Unavailable), so the phases call the rest.
+    void LeaveOutBossAdds(rm::RunController& run) const {
+        if (!run.DirectorActive() || !run.director()->map().boss || run.Champion() != nullptr) return;
+        for (const auto& phase : run.director()->map().boss->phases)
+            for (const auto& add : phase.adds)
+                if (!online_bosses::PhaseAddOnline(add.unit_class) || (allowedClasses_ && !allowedClasses_->count(add.unit_class)))
+                    run.DirectorClassUnavailable(add.unit_class);
+    }
+    int startAt_ = 0;       // SetStartAt: the arena the run opens at (0: its first)
+    int startStage_ = -1;   // and its boss's stage
     // Real bosses online (SetBosses): their own classes and the champion fight a boss arena falls back to.
     std::vector<int> bossStages_;
     bool BossClass(const std::string& cls) const {

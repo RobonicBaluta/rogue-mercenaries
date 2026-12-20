@@ -262,6 +262,10 @@ int TakeArmorRefusals();
 /// stagger that opens the prompt, being caught or pinned, the device torn off) is refused. The refusals since the last call.
 void SetNoRescue(std::uintptr_t unit);
 int TakeRescueRefusals();
+/// An online arena's boss whose own death is refused (online_bosses.h RefusedDeath: Uroboros Aheri's cEm42ActDead; 0: none),
+/// whoever asks for it. The refusals since the last call.
+void SetDeathRefused(std::uintptr_t unit);
+int TakeDeathRefusals();
 /// Nightmare Jill's clone (jill_pair.h; 0: none). shrug: her reels (cEm83ActDmg...) refused unless AllowCloneHurt allows one
 /// (an explosion, the mod's own flinch); noGrab: a player's grab of her refused; SetCloneArmor: every reel refused (an
 /// armoured attack). The refusals since the last call: each a reel the mod turns into a roll (mod.cpp DriveJillClone).

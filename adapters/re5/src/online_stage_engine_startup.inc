@@ -19,7 +19,10 @@ struct OnlineExperimentalStartup {
     bool confirmedWipe = false;
     bool continuationQueued = false;  // M11b B9: a map travel recorded where this run goes on from
     int continuedArena = 0;           // M11b B9: the arena a saved run went on at (its earnings replace an earlier attempt's)
-    bool refused = false;             // Begin refused this match for good: the stage stops with `message`
+    // START AT (test builds, 2026-12-11): the arena this run opened at (0: its first). Such a run posts nothing on either PC:
+    // no earnings, banking, continuation, unlocks or achievements (CheckpointOnlineArena, SettleOnlineProfile).
+    int startAt = 0;
+    bool refused = false;            // Begin refused this match for good: the stage stops with `message`
     std::uint32_t budget = 0;
     std::uint32_t sequence = 0;
     int generation = -1;
@@ -96,10 +99,18 @@ struct OnlineExperimentalStartup {
         // A new run's first arena: the host's budget at its own Ascension pick (its session's run plays at it); the guest's,
         // the host's advertised one when a level of this content makes it, the host's lobby's level first (2026-12-19: a host
         // at Ascension 8 had its Crowded arena of 63 refused against the 50 both sides reckoned without it).
+        // START AT (test builds, the Online: Next Moves workshop's B1, 2026-12-11): a new run opens at its boss when the host
+        // chose it and both loaded that boss's stage (the host's: its START AT boss; the guest's: a boss arena under its host's
+        // lobby value), else a normal run on both; both then expect its boss alone (online_start_at::kBudget).
+        const int loadedStage = rmre5::host::OnlineStageKey();
+        const int opensAt = going ? 0 : OnlineStartAtHere(arena.localIsHost, loadedStage);
         int ascension = 0;
         std::optional<std::uint32_t> expectedBudget;
         if (going) {
             expectedBudget = 1;
+        } else if (opensAt > 1) {
+            expectedBudget = online_start_at::kBudget;
+            ascension = arena.localIsHost ? g->run->AscensionPick() : online_sessions::HostLobbyAscension();
         } else if (arena.localIsHost) {
             ascension = g->run->AscensionPick();
             expectedBudget = online_startup::FirstCoopBudget(*g->content, ascension);
@@ -125,7 +136,6 @@ struct OnlineExperimentalStartup {
         bool actualHost = false;
         std::vector<rm::PlayerSpot> spots;
         if (!OnlineWaveConditions(now, actualHost, spots) || actualHost != arena.localIsHost) return false;
-        const int loadedStage = rmre5::host::OnlineStageKey();
         if (!online_maps::Supported(loadedStage)) return false;
         stage = loadedStage;
         host = actualHost;
@@ -249,6 +259,7 @@ struct OnlineExperimentalStartup {
             callbacks.resume = host ? going->resume : std::string();
             callbacks.prepareOwnInventory = std::move(restoreOwn);
         }
+        callbacks.startAt = opensAt;
         auto candidate = std::make_unique<online_startup::Bridge<online_startup::NetProbePort>>(transport, std::move(callbacks));
         const auto bind = [&] { return candidate->Begin(g->content, localCaps, *localSelection, epoch, budget, now, stage,
                                                         autopilot::CanChangeStage() && autopilot::OnlineFlowAvailable()); };
@@ -282,10 +293,21 @@ struct OnlineExperimentalStartup {
                 RM_LOGW("online resume: the part going on could not be kept: %s", kept.message.c_str());
             g->onlineContinue.reset();
         }
+        this->startAt = opensAt > 1 ? opensAt : 0;
+        if (opensAt > 1) {
+            g->onlineWave.arenaNumber = opensAt;
+            const rm::MapDef* map = g->content->FindMapByStage(loadedStage);
+            RM_LOGI("start at: %s: the run opens at arena %d on %s (%s); guns at level %d, Naira for one shop (%lld); it posts "
+                    "nothing",
+                    host ? "host" : "guest", opensAt, online_maps::Name(stage), map && map->boss ? map->boss->name.c_str() : "?",
+                    rm::StartAtGunLevel(g->content->economy(), opensAt),
+                    static_cast<long long>(rm::StartAtNaira(g->content->economy(), 2)));
+        }
         // M11b B9: an online run kept to go on together, while another one starts, is banked first (its checkpoint would
         // keep the new run's earnings out).
+        // A START AT run writes nothing, so a saved run stays saved.
         if (const auto* kept = g->run ? g->run->profile().online_run ? &*g->run->profile().online_run : nullptr : nullptr;
-            kept && kept->first_epoch != firstEpoch) {
+            kept && kept->first_epoch != firstEpoch && this->startAt == 0) {
             const std::uint64_t old = kept->first_epoch;
             const auto receipt = g->run->BankOnlineEarnings(old, false);
             RM_LOGI("online resume: a new online run starts; the saved one (%llu) %s", static_cast<unsigned long long>(old),

@@ -22,6 +22,7 @@
 #include "online_handshake_codec.h"
 #include "online_maps.h"
 #include "online_rejoin.h"
+#include "online_start_at.h"
 #include "re5_layout.h"
 #include "steam_ping.h"
 #include "test_proof.h"
@@ -323,6 +324,9 @@ std::atomic<int> g_hostBossProbe{-1};
 // A test build's TEST BUILD row ON (the user's T1 "beta", 2026-12-09): "1" in the host's lobby, for the guest's lobby card.
 constexpr char kLobbyTestBuildKey[] = "RogueMercenariesTestBuild";
 std::atomic<bool> g_hostTestBuild{false};
+// A test build's START AT (2026-12-11): the arena the host's runs open at, published only past arena 1 ("4", "8" or "12").
+constexpr char kLobbyStartAtKey[] = "RogueMercenariesStartAt";
+std::atomic<int> g_hostStartAt{1};
 
 // ---- Each player's pick and Steam's relay network (2026-12-06) ----------------------------------------------------------
 // The pick ("character/skin", online_character_pick.h WearText): the player's lobby member data, the host's in the lobby's
@@ -627,6 +631,12 @@ bool AdvertiseRogueLobby(std::uint64_t lobby) {
         if (set(matchmaking, lobby, kLobbyTestBuildKey, "1")) RM_LOGI("test build: the lobby says bosses and champion fights (TEST BUILD ON) for the guest");
         else RM_LOGW("test build: the lobby's TEST BUILD could not be published");
     }
+    if (const int startAt = g_hostStartAt.load(); startAt > 1) {
+        const std::string arena = std::to_string(startAt);
+        if (set(matchmaking, lobby, kLobbyStartAtKey, arena.c_str()))
+            RM_LOGI("start at: the lobby says the run opens at arena %d for the guest", startAt);
+        else RM_LOGW("start at: the lobby's START AT could not be published (%d)", startAt);
+    }
     if (const auto run = g_hostContinue.load()) {
         const std::string id = std::to_string(run);
         const std::string arena = std::to_string(g_hostContinueArena.load());
@@ -656,7 +666,7 @@ std::string ReadLobbyDigits(std::uint64_t lobby, const char* key) {
 }
 
 constexpr const char* kInviteValueKeys[] = {kLobbyMapKey, kLobbyArenasKey, kLobbyContinueKey, kLobbyContinueArenaKey, kLobbyBossProbeKey,
-                                            kLobbyAscensionKey, kLobbyTestBuildKey};
+                                            kLobbyAscensionKey, kLobbyTestBuildKey, kLobbyStartAtKey};
 
 std::string ReadLobbyTag(std::uint64_t lobby) {
     const auto matchmaking = Matchmaking();
@@ -1542,6 +1552,13 @@ void SetHostTestBuild(bool on) { g_hostTestBuild = on; }
 bool HostLobbyTestBuild() {
     const auto on = Digits(HostLobbyValue(kLobbyTestBuildKey), 1);
     return on && *on == 1;
+}
+
+void SetHostStartAt(int arena) { g_hostStartAt = online_start_at::Valid(arena) ? arena : 1; }
+
+int HostLobbyStartAt() {
+    const auto arena = Digits(HostLobbyValue(kLobbyStartAtKey), 2);
+    return arena && online_start_at::Valid(static_cast<int>(*arena)) ? static_cast<int>(*arena) : 1;
 }
 
 std::uint64_t CurrentLobbyId() { return g_discoveryLayout.load() ? CurrentLobby() : 0; }

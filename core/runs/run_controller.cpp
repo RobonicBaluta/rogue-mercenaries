@@ -1849,6 +1849,7 @@ Status RunController::StartRunWith(std::string_view op, std::string_view charact
     fresh.rules_changed = !rules_changed_.empty();  // the Cheaters workshop: changed rule files keep it off the boards
     run_ = std::move(fresh);
     run_developer_ = false;  // MarkDeveloperRun: each run its own
+    run_start_at_ = 0;       // StartAtArena: each run its own
     ach_arena_.clear();
     ach_run_.clear();
     streams_.emplace(Streams{
@@ -7339,6 +7340,62 @@ Status RunController::DevSetWeaponLevel(std::string_view base_id, int level) {
     it->level = level;
     Event e = MakeEvent(EventType::PerkAcquired, EventLevel::Debug);
     e.Add("weapon", it->base_id).Add("weapon_instance", it->instance_id).Add("from_level", before).Add("to_level", level).Add("source", "dev_level");
+    Emit(std::move(e));
+    return Status::Success();
+}
+
+int StartAtGunLevel(const EconomyConfig& economy, int arena) {
+    return std::clamp(1 + std::max(0, arena) / 4, 1, std::max(1, economy.upgrades.max_level));
+}
+
+std::int64_t StartAtNaira(const EconomyConfig& economy, int seats) {
+    return (std::max<std::int64_t>(0, economy.shop.weapon_reference_price) + std::max<std::int64_t>(0, economy.shop.heal_price)) *
+           std::max(1, seats);
+}
+
+Status RunController::StartAtArena(int arena, int stage) {
+    constexpr std::string_view op = "start_at_arena";
+    if (!run_.active) return Fail(op, ErrorCode::NoActiveRun, "no active run");
+    if (run_.phase != Phase::Idle || run_.arena_index != 0 || !run_.arenas.empty())
+        return Fail(op, ErrorCode::WrongPhase, "a run opens at a later arena before its first arena begins");
+    const auto& layers = run_.run_map.layers;
+    if (arena < 2 || arena > run_.arena_count || static_cast<std::size_t>(arena) > layers.size())
+        return Fail(op, ErrorCode::InvalidArgument, "arena " + std::to_string(arena) + " is not in this run of " +
+                                                        std::to_string(run_.arena_count));
+    const auto& nodes = layers[static_cast<std::size_t>(arena - 1)];
+    const auto node = std::find_if(nodes.begin(), nodes.end(), [stage](const RunMapNode& n) { return n.map_key == stage && !n.stop; });
+    if (node == nodes.end()) return Fail(op, ErrorCode::InvalidEncounter, "arena " + std::to_string(arena) + " has no stage " + std::to_string(stage));
+    const RouteDef* route = content_->FindRoute(node->route_id);
+    if (route == nullptr || !route->enabled) return Fail(op, ErrorCode::InvalidEncounter, "the arena's route is not playable");
+    const EconomyConfig& eco = content_->economy();
+    // Each shorter length's boss, beaten for the plan (its hard one: the finale's needs_hard).
+    std::string beaten;
+    if (eco.ladder.enabled) {
+        for (const auto* tier : eco.ladder.BossTiers(run_.length_id)) {
+            if (tier->arenas >= arena) continue;
+            const std::string key = tier->id + ":hard";
+            if (std::find(run_.ladder_beaten.begin(), run_.ladder_beaten.end(), key) == run_.ladder_beaten.end()) run_.ladder_beaten.push_back(key);
+            beaten += (beaten.empty() ? "" : " ") + key;
+        }
+    }
+    run_.arena_index = arena - 1;
+    run_.map_layer = arena - 1;
+    run_.map_node = static_cast<int>(node - nodes.begin());
+    run_.route_id = route->id;
+    run_.route_chosen = true;
+    run_.phase = Phase::RouteSelection;
+    // Its loadout: every seat's guns at the arena's level.
+    const int level = StartAtGunLevel(eco, arena);
+    ForEachSeat([&](int) {
+        for (WeaponInstance& w : run_.weapons) w.level = std::max(w.level, level);
+    });
+    const std::int64_t naira = StartAtNaira(eco, SeatCount());
+    const bool paid = naira > 0 && CreditSupplies("start_at", naira, "start_at", false);
+    run_start_at_ = arena;
+    MarkDeveloperRun();  // a test's run: it posts nothing
+    Event e = MakeEvent(EventType::PerkTriggered);
+    e.Add("source", "start_at").Add("trigger", "start_at").Add("arena", arena).Add("map", stage).Add("route", route->id)
+        .Add("gun_level", level).Add("naira", paid ? naira : 0).Add("beaten", beaten);
     Emit(std::move(e));
     return Status::Success();
 }

@@ -478,6 +478,12 @@ struct BossAddSource {
 };
 BossAddSource FindBossAdd(const Content& content, const std::string& unit_class);
 
+/// START AT (RunController::StartAtArena): the level a run's guns have when it opens at `arena`, a SHOP upgrade every four
+/// arenas (arena 4: 2, 8: 3, 12: 4; never past upgrades.max_level), and the Naira the team gets for one shop: a gun at the
+/// shop's reference price and a heal for each of its `seats` players.
+int StartAtGunLevel(const EconomyConfig& economy, int arena);
+std::int64_t StartAtNaira(const EconomyConfig& economy, int seats);
+
 class RunController {
 public:
     RunController(std::shared_ptr<const Content> content, Profile profile,
@@ -657,6 +663,16 @@ public:
         if (run_.active) run_developer_ = true;
     }
     [[nodiscard]] bool DeveloperRun() const { return run_developer_; }
+    /// START AT (test builds' ONLINE CO-OP row, the Online: Next Moves workshop's B1, 2026-12-11: "The run opens at that boss
+    /// with a loadout for its place (guns at its level, Naira for one shop) and posts nothing"): a run just started (StartRun,
+    /// its seats added, no arena begun) opens at arena `arena` (2 or more) on the boss arena `stage` of its map's layer
+    /// arena - 1. The layers before it are skipped; each shorter length's boss counts as beaten for the plan (its ":hard" in
+    /// RunState::ladder_beaten, so a 12-arena run's finale can follow); every seat's guns go to StartAtGunLevel(arena) and the
+    /// team's Naira gets StartAtNaira; the run is marked a developer run (nothing of it posts). The next BeginArena plays
+    /// it. Refused (nothing changed) for any other phase, an arena outside the run, or a stage its layer does not hold.
+    Status StartAtArena(int arena, int stage);
+    /// The arena StartAtArena opened this run at; 0 for a run that began at its first.
+    [[nodiscard]] int StartedAt() const { return run_.active ? run_start_at_ : 0; }
 
     // --- achievements (rm/achievements.h) ------------------------------------------------
     /// The catalogue (configs/achievements.json). Without one, or with the unlocked package (ReceiptContext::unlocked),
@@ -1414,6 +1430,7 @@ private:
     [[nodiscard]] std::string SeatCharacter(int seat) const;
     bool run_developer_ = false;      // MarkDeveloperRun: this run had developer settings on
     std::vector<std::string> rules_changed_;  // SetRulesChanged: the rule files that are not the shipped ones
+    int run_start_at_ = 0;            // StartAtArena: the arena this run opened at (0: its first)
     std::vector<std::string> ApplyCharacterUnlocks(std::vector<Event>& events);
     /// The active seat's carried charms, as the build defines them.
     [[nodiscard]] std::vector<const CharmDef*> CarriedCharmDefs() const;

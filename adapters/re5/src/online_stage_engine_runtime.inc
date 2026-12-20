@@ -178,20 +178,29 @@ void CheckpointOnlineArena(OnlineExperimentalStartup& startup, const netprobe::A
         }
     }
     if (!award) return;
-    OnlineProfileWrite write{startup.firstEpoch, startup.bridge->LocalCharacter(), arena, award, false};
-    write.replay = arena == startup.continuedArena;
-    write.map = host::OnlineStageKey();
-    // Ascension: the run's level, the host's (its session's run; the guest reads it from the host's lobby).
-    if (startup.host) {
-        const auto* session = startup.bridge->Session();
-        const auto* run = session ? session->controller() : nullptr;
-        write.ascension = run ? run->RunAscension() : 0;
+    if (startup.startAt > 1) {
+        // START AT (test builds, the Online: Next Moves workshop's B1, 2026-12-11: "... and posts nothing"): no earnings, so no
+        // Credits, maps, unlocks or achievements, on either PC.
+        RM_LOGI("start at: %s: arena %d's earnings are not recorded (%d kills, %lld Credits, %s): a START AT run posts nothing",
+                startup.host ? "host" : "guest", arena, award->kills, static_cast<long long>(award->credits),
+                award->rating ? "cleared" : "a wipe");
+        startup.checkpointArena = arena;
     } else {
-        write.ascension = online_sessions::HostLobbyAscension();
+        OnlineProfileWrite write{startup.firstEpoch, startup.bridge->LocalCharacter(), arena, award, false};
+        write.replay = arena == startup.continuedArena;
+        write.map = host::OnlineStageKey();
+        // Ascension: the run's level, the host's (its session's run; the guest reads it from the host's lobby).
+        if (startup.host) {
+            const auto* session = startup.bridge->Session();
+            const auto* run = session ? session->controller() : nullptr;
+            write.ascension = run ? run->RunAscension() : 0;
+        } else {
+            write.ascension = online_sessions::HostLobbyAscension();
+        }
+        g_onlineProfileWrites.push_back(std::move(write));
+        startup.checkpointArena = arena;
+        ServiceOnlineProfileWrites(Now());
     }
-    g_onlineProfileWrites.push_back(std::move(write));
-    startup.checkpointArena = arena;
-    ServiceOnlineProfileWrites(Now());
     // A clear always has a rating. Only the core's two-seat failure or its
     // verified, owner-bound wire receipt can generate an unrated award.
     if (!award->rating) {
@@ -206,6 +215,13 @@ void SettleOnlineProfile() {
     auto& startup = *g_onlineStageStartup;
     CheckpointOnlineArena(startup, netprobe::GetArenaExchangeStatus());
     if (startup.checkpointArena == 0 || startup.settlementQueued) return;
+    if (startup.startAt > 1) {
+        // START AT: nothing recorded, so nothing to bank or keep (a saved online run from before stays saved).
+        startup.settlementQueued = true;
+        RM_LOGI("start at: %s: the run ends at arena %d; nothing banked or kept (a START AT run posts nothing)",
+                startup.host ? "host" : "guest", startup.checkpointArena);
+        return;
+    }
     const bool complete = startup.checkpointArena == g->onlineWave.arenaNumber &&
                           g_onlineStageResults && g_onlineStageResults->finished();
     // M11b B9 (2026-11-30, the user: "a way to continue playing the same run together after someone dropped"): a run that
@@ -430,6 +446,10 @@ void ContinueOnlineArena(OnlineExperimentalStartup& startup, const netprobe::Are
 // gear it carries now, its character and skin, the next arena) and, the host, its session's save between arenas.
 void SaveOnlineContinuation(OnlineExperimentalStartup& startup, const OnlineMapGear& gear, int stage) {
     if (!startup.bridge || !startup.firstEpoch || !g->run) return;
+    if (startup.startAt > 1) {  // START AT: no CONTINUE ONLINE RUN for a run that posts nothing
+        RM_LOGI("start at: the run's continuation before %s is not saved (a START AT run posts nothing)", online_maps::Name(stage));
+        return;
+    }
     OnlineProfileWrite::Continuation c;
     c.host = startup.host;
     if (startup.host) {

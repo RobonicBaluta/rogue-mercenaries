@@ -1405,3 +1405,91 @@ TEST_CASE("a host at an Ascension level with Crowded starts its online run (the 
         CHECK_FALSE(FirstCoopAscension(*content.content, 0, 0));
     }
 }
+
+// START AT (desk online-2, the Online: Next Moves workshop's B1, 2026-12-20): both bridges expect the boss alone
+// (online_start_at::kBudget) on the boss's stage both loaded; the host's session opens at that arena with its boss.
+namespace {
+struct StartAtOutcome {
+    bool begun = false;
+    Phase phase = Phase::Idle;
+    int remaining = -1, startedAt = -1, arena = -1;
+    std::string boss, error;
+};
+StartAtOutcome HostStartsAt(const std::shared_ptr<const rm::Content>& content, int startAt, int stage, std::uint32_t budget) {
+    StartAtOutcome out;
+    int applies = 0;
+    bool grantSeen = false;
+    FakeWire wire(true);
+    wire.peer = Peer(Sel("sheva", "sheva_bsaa"));
+    wire.arena.snapshot.stage = stage;
+    wire.arena.snapshot.target = wire.arena.snapshot.remaining = budget;
+    auto callbacks = TestCallbacks(applies, grantSeen);
+    callbacks.startAt = startAt;
+    callbacks.bossStages = rmre5::online_bosses::SupportedStages();
+    callbacks.runLength = "short";
+    Bridge<FakeWire> bridge(wire, std::move(callbacks));
+    out.begun = bridge.Begin(content, rm::Capabilities::All(), Sel("chris", "chris_bsaa"), 55, budget, 0.0, stage);
+    if (!out.begun) return out;
+    bridge.Tick(0.0);
+    wire.selection.ownAccepted = true;
+    wire.selection.ownPending = false;
+    online_inventory::Message snapshot;
+    snapshot.revision = 1;
+    wire.snapshot = snapshot;
+    bridge.Tick(1.0);
+    bridge.Tick(2.0);
+    wire.inventory.acknowledged = 1;
+    bridge.Tick(3.0);
+    snapshot.revision = 2;
+    wire.snapshot = snapshot;
+    bridge.Tick(3.1);
+    wire.arena.snapshot.phase = netprobe::ArenaPhase::Active;
+    bridge.Tick(4.0);
+    out.phase = bridge.phase();
+    out.error = bridge.error();
+    if (const auto* session = bridge.Session()) {
+        out.remaining = session->remaining();
+        out.startedAt = session->controller() ? session->controller()->StartedAt() : -1;
+        out.arena = session->controller() ? session->controller()->state().arena_index : -1;
+        out.boss = session->Boss() ? session->Boss()->unit_class : std::string();
+    }
+    return out;
+}
+bool GuestBegins(const std::shared_ptr<const rm::Content>& content, int startAt, int stage, std::uint32_t budget) {
+    int applies = 0;
+    bool grantSeen = false;
+    FakeWire wire(false);
+    wire.arena.snapshot.stage = stage;
+    wire.arena.snapshot.target = wire.arena.snapshot.remaining = budget;
+    auto callbacks = TestCallbacks(applies, grantSeen);
+    callbacks.startAt = startAt;
+    Bridge<FakeWire> bridge(wire, std::move(callbacks));
+    return bridge.Begin(content, rm::Capabilities::All(), Sel("sheva", "sheva_bsaa"), 55, budget, 0.0, stage);
+}
+}  // namespace
+
+TEST_CASE("START AT: the host opens at Aheri's arena 8 with her alone, and the guest expects the same one enemy",
+          "[online][online_startup][online_start_at]") {
+    const auto content = rm::Content::LoadFromDirectory(rm::test::ConfigDir());
+    REQUIRE(content.ok());
+    const auto kBudget = rmre5::online_start_at::kBudget;
+    SECTION("the host's start: arena 8, her alone, a developer run") {
+        const auto out = HostStartsAt(content.content, 8, 511, kBudget);
+        INFO(out.error);
+        REQUIRE(out.begun);
+        CHECK(out.phase != Phase::Aborted);
+        CHECK(out.startedAt == 8);
+        CHECK(out.arena == 8);
+        CHECK(out.boss == "uEm42");
+        CHECK(out.remaining == static_cast<int>(kBudget));
+    }
+    SECTION("a host without START AT on the same lobby budget is refused at once (no run with one enemy by mistake)") {
+        CHECK_FALSE(HostStartsAt(content.content, 0, 511, kBudget).begun);
+    }
+    SECTION("the guest: START AT from the host's lobby expects the boss alone; without it, the normal budget") {
+        CHECK(GuestBegins(content.content, 8, 511, kBudget));
+        CHECK_FALSE(GuestBegins(content.content, 0, 511, kBudget));  // a guest that missed the lobby's value waits, and says so
+        CHECK_FALSE(GuestBegins(content.content, 8, 511, kCoopBudget));
+        CHECK(GuestBegins(content.content, 0, 511, kCoopBudget));
+    }
+}
