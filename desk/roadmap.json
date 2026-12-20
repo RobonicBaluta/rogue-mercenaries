@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-20T17:49:59+01:00",
+ "updated": "2026-12-20T17:50:14+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -18290,7 +18290,7 @@
    "suggestions": [
     "1582915546628755636"
    ],
-   "updated": "2026-12-20T17:49:59+01:00",
+   "updated": "2026-12-20T17:50:14+01:00",
    "history": [
     {
      "at": "2026-12-20T10:20:42+01:00",
@@ -18391,6 +18391,13 @@
      "stage": "testing",
      "text": "New: your own sound files as voice lines on Rogue Desk (dropped on a moment, a line or a pack, or picked from a phone; a pack can be your recordings alone), and RE4's Merchant says \"Welcome!\" in his full voice instead of the radio one, with \"Come back any time.\" as a second goodbye. The voice files are on both PCs; adding your own files starts once the desk has restarted, which waits until no chat is working.",
      "commit": "7a194324"
+    },
+    {
+     "at": "2026-12-20T17:50:14+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "New: your own sound files as voice lines on Rogue Desk (dropped on a moment, a line or a pack, or picked from a phone; a pack can be your recordings alone), and RE4's Merchant says \"Welcome!\" in his full voice instead of the radio one, with \"Come back any time.\" as a second goodbye. The voice files are on both PCs; adding your own files starts once the desk has restarted, which waits until no chat is working.",
+     "commit": "7a194324"
     }
    ],
    "progress": "New: your own sound files as voice lines on Rogue Desk (dropped on a moment, a line or a pack, or picked from a phone; a pack can be your recordings alone), and RE4's Merchant says \"Welcome!\" in his full voice instead of the radio one, with \"Come back any time.\" as a second goodbye. The voice files are on both PCs; adding your own files starts once the desk has restarted, which waits until no chat is working.",
@@ -18411,6 +18418,66 @@
     "Your idea: \"a posibility to add more merchants and announcers in shop and we need to get the RE4 merchant audio, we do ship it, there's no issue with us using that voice. Also prepare for me a way to have different options and generate voicelines using AI based on the games so I can have them say what we need.\""
    ],
    "checks": [
+    {
+     "text": "Start a run and walk into the SHOP: the Merchant greets you once; buy something and he answers; upgrade a gun and he says a refine line; press a row you can't afford and he says you're short; leave to the map and he says goodbye",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Sell something in ORGANIZE or the ITEM BOX at the Merchant: he says a sell line",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Begin an arena: Tricell's PA calls \"Arena N\" and the words are stamped at the top centre of the screen",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Chain kills past 10, 25, 50 and 100: each milestone is called once; a boss's arrival is called; clearing the arena gets a line, an S or S+ rank its own",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Win a run and lose one: the announcer says the win and that the run is over (nothing when you quit from the menu)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "MOD SETTINGS > MERCHANT VOICE and ANNOUNCER: each step speaks at the new loudness; OFF silences that voice",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "SHOP > VOICES: Y on a square opens its closer look and plays a sample (not again as it closes); A buys The Stranger for 150 Credits and he is your Merchant from then on; A on a pack you own puts it in use",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Style Run: no announcer (Wesker's own caller as before); the Merchant still speaks in its shops",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Online (both PCs on this build): each PC hears its own buys and sales; both hear the arena number, the boss, the clear and the wipe",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "SHOP > VOICES > MERCHANTS: buy The Merchant (RE4) for 250 Credits; in the run's SHOP he says \"Welcome!\" or \"What're ya buyin'?\", \"Thank you!\" on a buy, \"Ahhh, I'll buy it at a high price.\" or \"What're ya sellin'?\" on a sale, \"Stranger, stranger, now that's a weapon!\" on an upgrade, \"Not enough cash, stranger.\" when short, \"Is that all, stranger?\" leaving",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Rogue Desk > Voices (once the desk has restarted): play any pack's lines (RE4's Merchant's are shown read-only); make one line in three voices and compare them; keep one as a new take (the pack is made again)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Rogue Desk > Voices > Make a new voice: type \"a deep, cold British man over a facility PA\" and press Make 6 from my words: six voices come out with what it read as tags; keep one as Tricell's PA's voice (its lines are made again) or press New pack with it; then try your own mix in the mixer (Make 6 near this mix, Hear just this mix)",
+     "result": "",
+     "note": ""
+    },
     {
      "text": "SHOP > VOICES > MERCHANTS > The Merchant (RE4) in use, then enter a run's SHOP a few times: \"Welcome!\" is his full, close voice, not a radio; leaving, he sometimes says \"Come back any time.\"",
      "result": "",
