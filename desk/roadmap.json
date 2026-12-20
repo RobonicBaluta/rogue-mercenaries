@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-20T19:06:54+01:00",
+ "updated": "2026-12-20T19:09:03+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -18987,9 +18987,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 97,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-20T17:19:29+01:00",
-   "updated": "2026-12-20T18:53:00+01:00",
+   "updated": "2026-12-20T19:09:03+01:00",
    "history": [
     {
      "at": "2026-12-20T17:19:29+01:00",
@@ -19032,9 +19032,16 @@
      "by": "claude",
      "stage": "building",
      "text": "Second read done, its findings fixed; waiting for its turn to merge, then both PCs"
+    },
+    {
+     "at": "2026-12-20T19:09:03+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "On both PCs. The bag you spawn with is laid out guns first on the cells you reach, the gun in your hands on the first; new guns take the next free one. GUNS GO TO is in MOD SETTINGS, GAME. Online it starts once the online-3 fix for seeing your partner is in.",
+     "commit": "7d138c92"
     }
    ],
-   "progress": "Second read done, its findings fixed; waiting for its turn to merge, then both PCs",
+   "progress": "On both PCs. The bag you spawn with is laid out guns first on the cells you reach, the gun in your hands on the first; new guns take the next free one. GUNS GO TO is in MOD SETTINGS, GAME. Online it starts once the online-3 fix for seeing your partner is in.",
    "workshop": {
     "url": "https://claude.ai/artifact/68Ac1973CsvaxLxQ1p33H5",
     "title": "Weapons where your hand is"
@@ -19047,6 +19054,61 @@
     "W3: grenades, mines and flashes take what guns leave free, and step aside when a fourth gun comes",
     "W4: only new guns follow when you change between pad and keyboard. No SORT button",
     "W5: one row in MOD SETTINGS, GAME: GUNS GO TO, with AUTO (the default), CONTROLLER, KEYBOARD, OFF"
+   ],
+   "checks": [
+    {
+     "text": "Controller, new run: press a pad button before you start. In the first second your gun is on the D-pad's up (cell 2), other guns on left, right, down, grenades on what is left of those, ammo and healing around them, and the gun in your hands doesn't change",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Keyboard, new run: press a key before you start. The same on keys 1, 2, 3, 4, your gun on 1",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Get a gun later (shop, chest, reward): it takes the next free one of the four. With ammo or healing on it, that stays and the gun goes elsewhere",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Grenades on the last of the four, then a fourth gun: the gun takes that button and the grenades step aside",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Move a gun or grenades yourself in ORGANIZE: they stay there when more guns come, also after SAVE AND LEAVE and CONTINUE RUN",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Pick up the other device mid-run: nothing moves, only the next new gun goes by it",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "MOD SETTINGS, GAME, GUNS GO TO: OFF files guns as RE5 does; CONTROLLER and KEYBOARD hold whatever you press",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Draw the knife or use a herb just as a gun comes in: the same gun is back in your hands after",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Split screen: each player's guns go by their own device",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Online, after the online-3 fix is in: your guns go to your buttons, and your partner sees the gun you hold",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "7d138c92"
    ]
   },
   {
