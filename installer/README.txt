@@ -44,12 +44,14 @@ ONLINE CO-OP (AN EARLY TEST, NOT FINISHED)
   regular arenas; ENDLESS goes on until both of you fall. At the end each player banks
   the Credits they earned.
   Test builds (closed betas), or "online_bosses": true in adapter.json on both PCs,
-  bring real bosses: arena 4 is the Uroboros (later also U-8 or Popokarimu) and arena 8
-  Uroboros Mkono or Jill, fought on both screens with the boss bar; a boss beaten counts
-  for both of you. The other bosses, and arena 12 (endless: every 4th), are CHAMPION
-  fights for now: the stage's own heavyweight with a boss bar, calling in Majini as it
-  weakens.
-  A test build's host can turn the bosses off with TEST BUILD in ONLINE CO-OP.
+  bring real bosses: arena 4 is the Uroboros (later also U-8 or Popokarimu), arena 8
+  Uroboros Mkono, Uroboros Aheri or Jill, and arena 12 Uroboros Wesker (then Wesker, if
+  you beat both alternates), fought on both screens with the boss bar; a boss beaten
+  counts for both of you. Nightmares are for offline runs.
+  A test build's host can turn the bosses off with TEST BUILD in ONLINE CO-OP, and open
+  a run at any of them with START AT (it banks and posts nothing).
+  DAILY FOR TWO, in ONLINE CO-OP, hosts today's daily for two: the day picks both
+  characters, their perks, the first map and the length; one try a day each.
   "?" stops come up on the run's map: each of you has one vote for its choices, a split
   vote is drawn at random, and what a stop gives goes to each of you (Naira once,
   shared).
@@ -215,7 +217,8 @@ PLAY
                    Credits; A on the worn one takes it off.
     SHOP         - spend your Credits: the guns and the perks for sale, a tab each kind
                    (LB and RB, or Q and E, change tabs). MUSIC, when the package has
-                   albums: the Rogue soundtracks; Y plays a taste of each song.
+                   albums: the Rogue soundtracks; Y plays a taste of each song. VOICES:
+                   who the Merchant and the announcer are; Y lets one speak.
     STATISTICS   - your records, the best daily and style runs, and your last run.
     LEADERBOARDS - the online leaderboards: today's daily, solo runs by length, endless,
                    co-op and style runs, everyone's best and your own place, a tab each
@@ -1364,6 +1367,51 @@ ONLINE LEADERBOARDS
       by its map, with the cult a red tag on its picture. What Josh's Maximum Straight
       kills flies away at once, and the blow lands with his fist. Chris's One-Two
       Haymaker turns to its enemy and stops at it, so the last punch lands.
+    - New in 0.3.9i: the mod's own fight HUD. Your health is a ring where the game's is,
+      always the same length, with your gun and its rounds in it and the number beside
+      it (1,200 / 1,500). What a hit took stays red, then drains; at a quarter or less
+      the whole ring is red. Your partner's panel is above it, the icons of the perks at
+      work beside it, the enemies left at the top. The line at the top keeps only the
+      arena, Naira and keys; the pause screen's RUN card has the rest. The menus and
+      shops say health in points too. MOD SETTINGS > HUD > RE5 brings the game's own
+      ring and numbers back.
+    - New in 0.3.9i: MOD SETTINGS is in tabs, HUD, GAME, SOUND, ONLINE, MODS and HELP
+      (LB and RB, Q and E, or click one). HUD SIZE changes the fight HUD alone.
+    - New in 0.3.9i: voices. The Merchant speaks in the run's shops (a greeting, a buy,
+      a sale, an upgrade, a goodbye, and when you are short), and an announcer calls
+      each arena, your combos of 10, 25, 50 and 100, the boss, the clear and the run's
+      end. Style runs keep their own caller. The SHOP's new VOICES tab has more of both:
+      The Stranger, The BSAA Quartermaster, The Arena Announcer and BSAA HQ for 150
+      Credits each, and Resident Evil 4's Merchant in his own voice for 250. Y lets one
+      speak. MOD SETTINGS > SOUND sets how loud each is, or OFF.
+    - New in 0.3.9i: curses say what they do. The first arena a curse is fought in opens
+      with a card: its name, where it came from and its text; after that a small CURSED
+      tag stays. The pause screen's RUN card lists them.
+    - New in 0.3.9i: Frailty and Empty Pockets only take now. Your guns use ammo and
+      reload as always and kills heal nothing: every 1,000 damage your guns deal costs
+      half a percent of your health under Frailty (down to a last sliver, it never kills
+      you by itself), every 100 costs 10 Naira under Empty Pockets. The knife, melee,
+      grenades and skills are free. An Ascension run left or lost before you clear an
+      arena gives the next one the same curse.
+    - New in 0.3.9i: fewer enemies with two players, online and on a split screen: an
+      arena has twice a solo one's (it was two and a half times) and half again as many
+      at once.
+    - New in 0.3.9i: DAILY FOR TWO. ONLINE CO-OP hosts today's daily for the two of you:
+      the day picks both characters, their perks, the first map and the length. One try
+      a day each, apart from your solo daily, with a record of its own on the DAILY RUN
+      screen. It has no leaderboard yet.
+    - New in 0.3.9i: more of the solo run online. Eight more "?" stops come up (16 of
+      21): Uroboros Sample, Elite Ambush, The Champion, Shade in the Ruins, The Bounty
+      Board, Josh on the Radio, Hunted and Chela's Dream. Run dry on a boss and a supply
+      crate drops for you; your partner sees it in blue, only you can take it. Rewards
+      can be named guns after a boss or a champion, and a refine shows its card.
+    - New in 0.3.9i: your partner sees the guns you really carry, not your costume's
+      own, and a named gun in its weapon pack's look when they have the pack. Josh's
+      Call for Backup brings Sheva online, on both screens.
+    - New in 0.3.9i (tester builds): the last three bosses online. Uroboros Aheri can be
+      arena 8, Uroboros Wesker is arena 12, and Wesker waits after him in a run that
+      beat both alternate bosses. START AT, under TEST BUILD in ONLINE CO-OP, opens a
+      run at any boss to try it; such a run banks and posts nothing.
     - New in 0.3.6b: Ammo Belt really makes every ammo stack half again as high: handgun
       75, machine gun 225, shotgun and rifle 45, magnum and grenade rounds 18. It aimed
       below the game's own stacks and changed nothing; the other perks and skins that
@@ -1479,8 +1527,8 @@ TWO PLAYERS (SPLIT SCREEN) - NEW IN ALPHA.28, MADE PLAYABLE IN ALPHA.29 AND ALPH
   Player 1 plays on the top half, player 2 on the bottom half.
     - Each player has their own character, skin build, perks, weapons, inventory and
       health. The supplies are shared.
-    - An arena has half again as many enemies, more of them at once, and a boss has more
-      health.
+    - An arena has twice a solo one's enemies, half again as many at once, and a boss has
+      more health.
     - Each player's skin special uses their own controller (LB+RB, both sticks).
       Their half shows their own combat stats and active effects. The divider shows
       the arena, enemies left, time, grade and shared supplies. Keys appear once
@@ -1605,4 +1653,6 @@ LICENSES
   of resulting package.
   The menus' fonts, Anton and Barlow Condensed, are free under the SIL Open Font License;
   their licenses are beside them in RogueMercenaries\configs\fonts.
-  No game files are included in this package.
+  The Merchant's and the announcer's voices were made with Kokoro-82M (Apache License
+  2.0); no actor was copied. The Merchant (RE4)'s ten lines are Capcom's, from Resident
+  Evil 4. No other file of that game is in this package.

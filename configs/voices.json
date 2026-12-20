@@ -6,7 +6,7 @@
     {
       "id": "courier", "kind": "merchant", "name": "The Back-Room Courier", "starter": true, "price": 0, "color": "#C9A227",
       "who": "The Tricell courier from the Back-Room Merchant: low, quick, a bit nervous.",
-      "voice": {"model": "kokoro", "voice": "am_onyx", "speed": 1.08, "pitch": -1.0, "fx": "room"},
+      "voice": {"model": "kokoro", "voice": "am_onyx", "speed": 0.92, "pitch": -1.0, "fx": "room"},
       "lines": {
         "greet": ["Keep it down. What do you need?", "In here, quick. What'll it be?", "You look like you need a gun."],
         "buy": ["You didn't get that from me.", "Don't ask where it came from.", "Good choice. Quietly now."],
@@ -86,7 +86,7 @@
     {
       "id": "bsaa_hq", "kind": "announcer", "name": "BSAA HQ", "price": 150, "color": "#3A6EA5",
       "who": "A BSAA radio operator, with the radio's crackle.",
-      "voice": {"model": "kokoro", "voice": "am_eric", "speed": 1.05, "pitch": 0.0, "fx": "radio"},
+      "voice": {"model": "kokoro", "voice": "am_eric", "speed": 0.86, "pitch": 0.0, "fx": "radio"},
       "lines": {
         "arena": {"each": "Alpha, arena {n} is hot. Go.", "endless": "Alpha, you're in deep. Endless arena. Go."},
         "combo": {"each": "{n} down. Keep it up."},

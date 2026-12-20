@@ -1,5 +1,5 @@
 {
-  "version": "0.3.9h",
+  "version": "0.3.9i",
   "checks": [
     {
       "id": "online-bosses#1",
@@ -328,6 +328,36 @@
       "card": "hourglasses-online",
       "label": "HOURGLASSES ONLINE #12",
       "text": "Quit an online arena with a card open: nothing paid and no bigger arena after"
+    },
+    {
+      "id": "fewer-enemies-online#1",
+      "card": "fewer-enemies-online",
+      "label": "FEWER ENEMIES ONLINE #1",
+      "text": "Online, arena 1: 40 enemies (was 50), never more than 9 standing at once. The host's adapter.log reads 'online combat: started epoch=... enemies=40 at once 9'."
+    },
+    {
+      "id": "fewer-enemies-online#2",
+      "card": "fewer-enemies-online",
+      "label": "FEWER ENEMIES ONLINE #2",
+      "text": "Online, later arenas: an Assault 60 (was 75), a Push 56 (70), up to 15 at once on most maps (18); a Siege 76 (95) and a Gauntlet 68 (85), up to 18 at once (22). Each arena should feel about a fifth smaller and end sooner, still busy."
+    },
+    {
+      "id": "fewer-enemies-online#3",
+      "card": "fewer-enemies-online",
+      "label": "FEWER ENEMIES ONLINE #3",
+      "text": "Split screen, arena 1: also 40 enemies and up to 9 at once (rm_events.jsonl arena_started: \"budget\":40 and \"max_alive\":9)."
+    },
+    {
+      "id": "fewer-enemies-online#4",
+      "card": "fewer-enemies-online",
+      "label": "FEWER ENEMIES ONLINE #4",
+      "text": "Unchanged: a boss's health and its adds, champions, break-ins. Online Chela's Dream: still 5 Reapers at once (half the dream: 3, was 4)."
+    },
+    {
+      "id": "fewer-enemies-online#5",
+      "card": "fewer-enemies-online",
+      "label": "FEWER ENEMIES ONLINE #5",
+      "text": "A host at an Ascension level with Crowded still starts the online run: arena 1 has 50 (40 x 1.25), no 'Advertised enemy budget differs'."
     },
     {
       "id": "stops-online#1",
