@@ -15,6 +15,14 @@ Runs with the Kokoro environment (E:\\Tools\\kokoro-venv: torch 2.6 CPU, kokoro 
     ... make_voices.py --say "Arena five." --voice am_onyx [--speed 1 --pitch 0 --fx pa] --to file.wav   one line
     ... make_voices.py --options "Arena five." --voices am_onyx,bm_george --to dir                         one line, each voice
     ... make_voices.py --options "Arena five." --specs specs.json --to dir    one line, each made voice ({name: voice})
+    ... make_voices.py --check file.mp3                                        a recording's facts as JSON, or why not
+
+A pack may hold recordings (the user, 2026-12-20: "a way to add myself voices like audio, like we do with albums"): its
+"recordings" say which file of the masters folder (core/voices, not in the public repository) is heard for a take,
+{"greet/2": {"file": "courier/greet-1a2b3c4d5e.mp3", "name": "what it was called", "fx": "none"}}. It replaces the made line of
+that take; a numbered moment's "each" ("arena/each") is heard for every number without one of its own. A pack whose voice is
+"model": "files" has recordings alone (RE4's Merchant: scripts/voices/re4_merchant.py takes his from the game). Read with
+libsndfile (.wav .mp3 .flac .ogg .opus .aif), .m4a with Windows' own decoder (scripts/mf_decode.py).
 
 A voice may be a mix of Kokoro's voices ("mix": {"bm_george": 60, "am_onyx": 40}: their style vectors weighted, a voice
 that is none of them and nobody's; "voice" is the heaviest, whose accent the words are read in). Rogue Desk's Voices view
@@ -28,6 +36,7 @@ import json
 import os
 import re
 import sys
+import time
 from pathlib import Path
 
 import numpy as np
@@ -40,6 +49,8 @@ VOICES = ["af_heart", "af_bella", "af_nicole", "af_sarah", "af_sky", "am_adam", 
           "am_michael", "am_onyx", "am_puck", "bf_alice", "bf_emma", "bf_isabella", "bf_lily", "bm_daniel", "bm_fable",
           "bm_george", "bm_lewis"]
 FX = ["none", "room", "pa", "radio", "arena", "machine"]
+MASTERS = REPO / "core" / "voices"  # the recordings as they came (Rogue Desk's Voices view puts them there)
+RECORDING_MOST = 20.0  # seconds, the quiet at its ends not counted: a line is heard in a fight or a shop
 ONES = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen",
         "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"]
 TENS = ["", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"]
@@ -83,6 +94,26 @@ def pack_lines(pack: dict, arena_max: int, marks: list[int]) -> list[tuple[str, 
         elif isinstance(lines, list):
             for i, text in enumerate(lines, 1):
                 out.append((moment, str(i), text))
+    return out
+
+
+def pack_files(pack: dict, arena_max: int, marks: list[int]) -> list[tuple[str, str, str, dict | None]]:
+    """(moment, file stem, text, recording) for every file a pack has: the recording heard for it, or None for a made line."""
+    recs = {k: v for k, v in (pack.get("recordings") or {}).items() if isinstance(v, dict) and v.get("file")}
+    texts = {(m, s): t for m, s, t in pack_lines(pack, arena_max, marks)}
+    numbered = {"arena": [f"{n:02d}" for n in range(1, arena_max + 1)] + ["endless"], "combo": [str(m) for m in marks],
+                "rank": ["S", "S_plus"]}
+    for key in recs:  # a number with a recording and no made line
+        moment, stem = key.split("/", 1)
+        for s in (numbered.get(moment, []) if stem == "each" else [stem]):
+            if s in numbered.get(moment, []):
+                texts.setdefault((moment, s), recs.get(f"{moment}/{s}", recs[key]).get("name", ""))
+    out = []
+    only_files = (pack.get("voice") or {}).get("model", "kokoro") != "kokoro"
+    for (moment, stem), text in texts.items():
+        rec = recs.get(f"{moment}/{stem}") or (recs.get(f"{moment}/each") if moment in numbered else None)
+        if rec is not None or not only_files:
+            out.append((moment, stem, text, rec))
     return out
 
 
@@ -249,12 +280,63 @@ def render(text: str, voice: dict) -> np.ndarray:
     return finish(x, RATE_TTS)
 
 
+def read_recording(path: Path) -> tuple[np.ndarray, int]:
+    """A recording in mono and its rate; an error in words when it can't be a line."""
+    import soundfile as sf
+    try:
+        if path.suffix.lower() == ".m4a":
+            sys.path.insert(0, str(REPO / "scripts"))
+            import mf_decode
+            x, rate = mf_decode.read(path)
+        else:
+            x, rate = sf.read(str(path), dtype="float32", always_2d=True)
+    except Exception as e:  # noqa: BLE001 - each decoder has its own errors; the page shows one line
+        raise ValueError("it can't be read as a sound file") from e
+    x = np.nan_to_num(np.asarray(x, np.float32)).mean(axis=1)
+    level = float(np.max(np.abs(x))) if len(x) else 0.0
+    if level < 0.002:
+        raise ValueError("there is no sound in it")
+    loud = np.where(np.abs(x) > 0.02 * level)[0]
+    seconds = (loud[-1] - loud[0]) / rate
+    if seconds > RECORDING_MOST:
+        raise ValueError(f"it is {seconds:.0f} seconds long: a line is {RECORDING_MOST:.0f} at most")
+    return x, int(rate)
+
+
+def render_recording(path: Path, fx: str) -> np.ndarray:
+    """A recording as a take: its ends trimmed, its sound ("none": as it was recorded), at the packs' level and rate."""
+    x, rate = read_recording(path)
+    if fx not in FX:
+        raise ValueError(f"unknown sound {fx!r}")
+    if fx != "none":  # the sounds are tuned at the made lines' rate, on a line whose peak is near full scale
+        x = resample(x, rate, RATE_TTS) if rate != RATE_TTS else x
+        rate = RATE_TTS
+        x = apply_fx(x * (PEAK / (float(np.max(np.abs(x))) or 1.0)), fx, rate)
+    return finish(x, rate)
+
+
+def recording_recipe(path: Path, fx: str) -> str:
+    return hashlib.sha1(json.dumps(["recording", hashlib.sha1(path.read_bytes()).hexdigest(), fx, RATE_OUT, 1]).encode()).hexdigest()[:16]
+
+
+def swap(src: Path, dst: Path) -> None:
+    """os.replace, waiting for a reader: Windows refuses it (PermissionError) while Rogue Desk's page is reading the file."""
+    until = time.monotonic() + 5
+    while True:
+        try:
+            return os.replace(src, dst)
+        except PermissionError:
+            if time.monotonic() > until:
+                raise
+            time.sleep(0.01)
+
+
 def write(path: Path, x: np.ndarray) -> None:
     import soundfile as sf
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp.wav")
     sf.write(str(tmp), x, RATE_OUT, subtype="PCM_16")
-    os.replace(tmp, path)
+    swap(tmp, path)
     write_ogg(path, x)
 
 
@@ -266,7 +348,7 @@ def write_ogg(wav: Path, x: np.ndarray | None = None) -> None:
         x, _ = sf.read(str(wav), dtype="float32")
     tmp = wav.with_suffix(".tmp.ogg")
     sf.write(str(tmp), x, RATE_OUT, format="OGG", subtype="VORBIS")
-    os.replace(tmp, wav.with_suffix(".ogg"))
+    swap(tmp, wav.with_suffix(".ogg"))
 
 
 def recipe(text: str, voice: dict) -> str:
@@ -282,10 +364,10 @@ def save_index(path: Path, index: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(index, indent=1, ensure_ascii=False), encoding="utf-8")
-    os.replace(tmp, path)
+    swap(tmp, path)
 
 
-def make_packs(cfg: dict, out: Path, only: list[str], force: bool) -> int:
+def make_packs(cfg: dict, out: Path, only: list[str], force: bool, masters: Path = MASTERS) -> int:
     index_path = out / "index.json"
     try:
         index = json.loads(index_path.read_text(encoding="utf-8"))
@@ -294,28 +376,39 @@ def make_packs(cfg: dict, out: Path, only: list[str], force: bool) -> int:
     arena_max = int(cfg.get("arena_max", 40))
     marks = [int(m) for m in cfg.get("combo_marks", [10, 25, 50, 100])]
     made = kept = 0
+    failed: list[str] = []
     for pack in cfg.get("packs", []):
         pid = pack["id"]
         if only and pid not in only:
             continue
         voice = pack.get("voice") or {}
-        if voice.get("model", "kokoro") != "kokoro":
-            print(f"{pid}: its voice comes from files of its own ({voice.get('model')}), not made here", flush=True)
-            continue
         entry = index.setdefault(pid, {})
         wanted = set()
-        for moment, stem, text in pack_lines(pack, arena_max, marks):
+        for moment, stem, text, rec in pack_files(pack, arena_max, marks):
             key = f"{moment}/{stem}"
             wanted.add(key)
             path = out / pid / moment / f"{stem}.wav"
-            r = recipe(text, voice)
+            master = masters / rec["file"] if rec else None
+            if master is not None and not master.is_file():
+                if path.exists() and entry.get(key, {}).get("file") == rec["file"]:  # made before on this PC: it stays as it is
+                    kept += 1
+                    print(f"{pid}/{key}: {rec['file']} is not in {masters}; the file made before stays", flush=True)
+                else:
+                    failed.append(f"{pid}/{key}: {rec['file']} is not in {masters}")
+                continue
+            r = recording_recipe(master, rec.get("fx", "none")) if rec else recipe(text, voice)
             if not force and path.exists() and entry.get(key, {}).get("recipe") == r:
                 if not path.with_suffix(".ogg").exists():
                     write_ogg(path)  # a take made before the packages' .ogg
+                entry[key]["text"] = text  # a recording's words may change, its sound stays
                 kept += 1
                 continue
-            write(path, render(text, voice))
-            entry[key] = {"text": text, "recipe": r}
+            try:
+                write(path, render_recording(master, rec.get("fx", "none")) if rec else render(text, voice))
+            except ValueError as e:  # one bad recording does not stop the others
+                failed.append(f"{pid}/{key}: {rec.get('name') if rec else text}: {e}")
+                continue
+            entry[key] = {"text": text, "recipe": r, **({"file": rec["file"], "fx": rec.get("fx", "none")} if rec else {})}
             made += 1
             print(f"{pid}/{key}: {text}", flush=True)
             save_index(index_path, index)  # kept file by file: a run cut short goes on from here
@@ -326,15 +419,19 @@ def make_packs(cfg: dict, out: Path, only: list[str], force: bool) -> int:
             del entry[key]
         save_index(index_path, index)
     print(f"voices: {made} made, {kept} kept, in {out}", flush=True)
-    return 0
+    for why in failed:
+        print(f"Error: {why}", flush=True)
+    return 1 if failed else 0
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--config", default=str(REPO / "configs" / "voices.json"))
     ap.add_argument("--out", default=str(REPO / "build" / "voices"))
+    ap.add_argument("--masters", default=str(MASTERS), help="the recordings' folder")
     ap.add_argument("--pack", action="append", default=[])
     ap.add_argument("--force", action="store_true")
+    ap.add_argument("--check", help="a recording: its facts as JSON, or why it can't be a line")
     ap.add_argument("--say")
     ap.add_argument("--options")
     ap.add_argument("--voice", default="am_onyx")
@@ -345,6 +442,14 @@ def main() -> int:
     ap.add_argument("--specs", help="with --options: a JSON file {name: voice}, each made as <to>/<name>.wav")
     ap.add_argument("--to")
     a = ap.parse_args()
+    if a.check is not None:
+        try:
+            x, rate = read_recording(Path(a.check))
+        except ValueError as e:
+            print(json.dumps({"error": str(e)}), flush=True)
+            return 1
+        print(json.dumps({"seconds": round(len(finish(x, rate)) / RATE_OUT, 2), "rate": rate}), flush=True)
+        return 0
     if a.say is not None:
         write(Path(a.to), render(a.say, {"voice": a.voice, "speed": a.speed, "pitch": a.pitch, "fx": a.fx}))
         print(f"made {a.to}", flush=True)
@@ -362,7 +467,7 @@ def main() -> int:
             print(f"made {v}", flush=True)
         return 0
     cfg = json.loads(Path(a.config).read_text(encoding="utf-8"))
-    return make_packs(cfg, Path(a.out), a.pack, a.force)
+    return make_packs(cfg, Path(a.out), a.pack, a.force, Path(a.masters))
 
 
 if __name__ == "__main__":

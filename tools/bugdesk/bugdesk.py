@@ -5529,7 +5529,10 @@ def serve(desk: Desk, port: int, open_browser: bool) -> None:
             voices_actions = {"/api/voices/options": voices_desk.make_options, "/api/voices/voice": voices_desk.set_voice,
                               "/api/voices/line": voices_desk.set_line, "/api/voices/new": voices_desk.new_pack,
                               "/api/voices/keep": voices_desk.keep_option, "/api/voices/design": voices_desk.make_designs,
-                              "/api/voices/make": lambda b: voices_desk.make_pack(str(b.get("pack", "")))}
+                              "/api/voices/make": lambda b: voices_desk.make_pack(str(b.get("pack", ""))),
+                              "/api/voices/recording": voices_desk.set_recording, "/api/voices/remove-pack": voices_desk.remove_pack}
+            if path == "/api/voices/upload":  # a sound file for a pack: the file itself is the body
+                return self.run(lambda: voices_desk.upload(self.rfile, self.headers, urllib.parse.parse_qs(url.query)))
             if path in voices_actions:  # a job (or none): the page follows it on /api/voices/jobs
                 return self.run(lambda: (lambda job: {"job": job.public() if job else None})(voices_actions[path](self.body())))
             if path == "/api/open-dist":

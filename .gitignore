@@ -41,6 +41,8 @@ re5_nexus_api_key.txt
 
 # The composers' masters for the Rogue soundtracks (not public: scripts/music_pack.py converts them for packages)
 /core/music/
+# The voice packs' recordings as they came (Rogue Desk's Voices view; scripts/voices/make_voices.py makes the game's files)
+/core/voices/
 
 # Python bytecode caches (any folder)
 __pycache__/

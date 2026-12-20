@@ -231,13 +231,15 @@ foreach ($line in 'transform', 'end') {
 }
 # The Merchant's and the announcer's voices (configs\voices.json, voice_out.cpp; the Merchant and announcer workshop,
 # 2026-12-20): every pack's lines, made offline by scripts\voices\make_voices.py into build\voices\<pack>\<moment>\<take>.ogg
-# (synthesized voices, no actor's; the .ogg beside each .wav master, a tenth of its size), and RE4's Merchant (his own
-# recordings, "model": "files": scripts\voices\re4_merchant.py takes them from this PC's Resident Evil 4, 2005). No package
-# goes without every pack the SHOP sells.
+# (synthesized voices, no actor's; the .ogg beside each .wav master, a tenth of its size) or from sound files added on Rogue
+# Desk (core\voices; RE4's Merchant's come from this PC's Resident Evil 4, 2005, by scripts\voices\re4_merchant.py). No
+# package goes without every pack the SHOP sells.
 $voices = Join-Path $repoRoot 'build\voices'
 foreach ($pack in (Get-Content -LiteralPath (Join-Path $repoRoot 'configs\voices.json') -Raw | ConvertFrom-Json).packs) {
     $made = Join-Path $voices $pack.id
-    $maker = if ($pack.voice -and $pack.voice.model -and $pack.voice.model -ne 'kokoro') { "scripts\voices\$($pack.id).py (from the game's own files)" } else { "scripts\voices\make_voices.py --pack $($pack.id)" }
+    $maker = if ($pack.id -eq 're4_merchant') { 'scripts\voices\re4_merchant.py (from the game''s own files)' }
+        elseif ($pack.voice -and $pack.voice.model -eq 'files') { "Rogue Desk's Voices view (its sound files, or Remove it there)" }
+        else { "scripts\voices\make_voices.py --pack $($pack.id)" }
     if (-not (Test-Path -LiteralPath $made)) {
         throw "build\voices\$($pack.id) is missing: make it with $maker (E:\Tools\kokoro-venv)"
     }

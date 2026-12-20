@@ -158,13 +158,30 @@ TEST_CASE("the shipped configs/voices.json: four Merchants (RE4's among them) an
     std::string error;
     const Catalog c = ParseCatalog(j, &error);
     CHECK(error.empty());
-    CHECK(c.packs.size() == 7);
+    // Rogue Desk adds packs (a made voice, or the user's own sound files): the seven of 0.3.9i stay, more may come.
+    for (const char* id : {"courier", "stranger", "quartermaster", "re4_merchant", "tricell_pa", "hype", "bsaa_hq"}) {
+        INFO(id);
+        CHECK(c.Find(id) != nullptr);
+    }
+    CHECK(c.packs.size() >= 7);
     // RE4's Merchant in his own voice (scripts/voices/re4_merchant.py makes his files from the player's RE4): sold, not given.
     const Pack* re4 = c.Find("re4_merchant");
     REQUIRE(re4 != nullptr);
     CHECK(re4->kind == Kind::Merchant);
     CHECK_FALSE(re4->starter);
     CHECK(re4->price > 0);
+    // His "Welcome!" is the one in his full voice (em18's), not the shop scene's radio one (the user, 20 Dec 2026: "there
+    // should be a welcome from RE4 merchant that is not over the radio"); each of his lines has its recording.
+    for (const nlohmann::json& p : j["packs"]) {
+        if (p["id"] != "re4_merchant") continue;
+        CHECK(p["recordings"]["greet/1"]["file"] == "re4_merchant/em18-006.wav");
+        for (const auto& [moment, takes] : p["lines"].items()) {
+            for (std::size_t n = 1; n <= takes.size(); ++n) {
+                INFO(moment << "/" << n);
+                CHECK(p["recordings"].contains(moment + "/" + std::to_string(n)));
+            }
+        }
+    }
     REQUIRE(c.Starter(Kind::Merchant) != nullptr);
     REQUIRE(c.Starter(Kind::Announcer) != nullptr);
     CHECK(c.Starter(Kind::Merchant)->id == "courier");
@@ -172,6 +189,8 @@ TEST_CASE("the shipped configs/voices.json: four Merchants (RE4's among them) an
     CHECK(c.Starter(Kind::Merchant)->price == 0);
     for (const nlohmann::json& p : j["packs"]) {
         const Kind kind = *KindFromId(p["kind"].get<std::string>());
+        // A pack of the user's own sound files may be silent in a moment; a made voice says something in each.
+        if (p["id"] != "re4_merchant" && p.contains("voice") && p["voice"].value("model", "") == "files") continue;
         for (int i = 0; i < kMomentCount; ++i) {
             const Moment m = static_cast<Moment>(i);
             if (KindOf(m) != kind) continue;

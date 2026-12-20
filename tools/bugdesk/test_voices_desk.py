@@ -5,12 +5,15 @@ not touched); Kokoro is never run (the jobs' runner is replaced by one that reco
 own layout says the same as the real file and writes it back unchanged; the view lists every pack and moment with its
 takes; a line changed, added and taken out (and the refusals: a pattern without {n}, the last take, an unknown moment); a
 pack's voice; a new pack starting from its kind's starter; an option kept as a voice and as a take; the files served only
-from the two folders; the desk's routes (the page's header needed to change anything) and the page's Voices button.
+from the two folders; the desk's routes (the page's header needed to change anything) and the page's Voices button; the user's
+own sound files (2026-12-20): where a file goes by its name, the uploads, takes that move down with their recordings, a pack
+of recordings alone, and, where Kokoro's Python is (this PC), make_voices.py itself making them.
 
     python tools/bugdesk/test_voices_desk.py      prints each check; exit 0 when all pass
 """
 from __future__ import annotations
 
+import io
 import json
 import shutil
 import socket
@@ -51,6 +54,10 @@ REAL = (REPO / "configs" / "voices.json").read_text(encoding="utf-8")
 V.CONFIG = TMP / "voices.json"
 V.SOUNDS = TMP / "sounds"
 V.OPTIONS = TMP / "options"
+V.MASTERS, V.INCOMING, V.REMOVED = TMP / "masters", TMP / "masters" / ".incoming", TMP / "masters" / ".removed"
+V.shipped_ids = lambda: {p["id"] for p in json.loads(REAL)["packs"]}
+REAL_CHECK, REAL_KOKORO = V._check, V.KOKORO
+V._check = lambda path: {"seconds": 1.0}
 (V.SOUNDS / "courier" / "greet").mkdir(parents=True)
 (V.SOUNDS / "courier" / "greet" / "1.wav").write_bytes(b"RIFF....WAVE")
 (V.SOUNDS / "index.json").write_text(json.dumps({"courier": {"greet/1": {"text": "Keep it down. What do you need?"}}}), encoding="utf-8")
@@ -214,12 +221,160 @@ try:
     one = json.loads((Path(ASKED[-1][ASKED[-1].index("--to") + 1]) / "specs.json").read_text(encoding="utf-8"))
     check(list(one) == ["v1"] and one["v1"]["mix"] == {"am_onyx": 60, "bm_lewis": 40}, "hear just this mix: exactly it")
 
-    # RE4's Merchant: his own recordings, read-only here.
+    # RE4's Merchant: recordings alone, like a pack of the user's own files.
     re4 = next(p for p in V.view()["packs"] if p["id"] == "re4_merchant")
     check(re4["voice"]["model"] == "files" and [m["moment"] for m in re4["moments"]] == V.MERCHANT_MOMENTS, "RE4's Merchant is listed with his six moments")
-    check("recordings" in raises(V.set_line, {"pack": "re4_merchant", "moment": "buy", "key": "1", "text": "Hello."}), "his words can't change")
-    check("recordings" in raises(V.make_pack, "re4_merchant"), "nor be made again")
-    check("recordings" in raises(V.set_voice, {"pack": "re4_merchant", "voice": "am_onyx"}), "nor his voice")
+    check(re4["own"] and re4["moments"][0]["takes"][0]["rec"]["name"] == "em18-006.wav" and re4["moments"][0]["takes"][0]["text"] == "Welcome!",
+          "his Welcome is the one in his full voice (em18's, not bio4evt's radio one)")
+    check("add a sound file" in raises(V.set_line, {"pack": "re4_merchant", "moment": "buy", "key": "new", "text": "Hello."}), "a made line can't join recordings")
+    check("recordings" in raises(V.set_voice, {"pack": "re4_merchant", "voice": "am_onyx"}), "nor has he a made voice to change")
+
+    # Where a file goes, by its folder or its name.
+    guesses = {"buy_1.mp3": "buy", "greet/hello there.wav": "greet", "Goodbye.ogg": "leave", "not enough cash.mp3": "broke", "upgrade 2.m4a": "refine", "line7.wav": ""}
+    check({f: V.guess_moment("merchant", f) for f in guesses} == guesses, "a Merchant's file goes where its folder or name says")
+    guesses = {"arena 05.wav": "arena", "arena clear.mp3": "clear", "boss.ogg": "boss", "Combo25.wav": "combo", "rank S+.mp3": "rank", "run over.wav": "over", "you win.wav": "won"}
+    check({f: V.guess_moment("announcer", f) for f in guesses} == guesses, "and an announcer's (arena clear is the clear)")
+    marks = [10, 25, 50, 100]
+    said = [("arena", "arena 5.wav", "05"), ("arena", "Arena40.mp3", "40"), ("arena", "arena 41.mp3", ""), ("arena", "endless arena.ogg", "endless"), ("arena", "every arena.ogg", "each"),
+            ("arena", "arena.ogg", ""), ("combo", "combo 25.wav", "25"), ("combo", "combo 30.wav", ""), ("rank", "rank S.wav", "S"), ("rank", "S+.wav", "S_plus"), ("rank", "s_plus.wav", "S_plus"), ("rank", "rank A.wav", "")]
+    check([V.guess_number(m, f, 40, marks) for m, f, _ in said] == [k for *_, k in said], "and which number its name says")
+
+    def up(pack: str, name: str, data: bytes = b"sound", **more) -> dict:
+        return V.upload(io.BytesIO(data), {"Content-Length": str(len(data))}, {"pack": [pack], "name": [name], **{k: [v] for k, v in more.items()}})
+
+    def pack_now(pid: str) -> dict:
+        return next(p for p in V.read_config()["packs"] if p["id"] == pid)
+
+    # A new take, a line's made voice replaced, and both undone; the recordings move down with their lines.
+    had = list(pack_now("courier")["lines"]["buy"])
+    r = up("courier", "buy_thanks_friend.mp3", b"one")
+    check((r["moment"], r["key"]) == ("buy", str(len(had) + 1)) and pack_now("courier")["lines"]["buy"] == [*had, "buy thanks friend"], "a file named for the buy is a new take of it, its name the words")
+    r = up("courier", "me.wav", b"two", moment="buy", key="1")
+    courier = pack_now("courier")
+    check(courier["lines"]["buy"][0] == had[0] and "own" not in courier["recordings"]["buy/1"] and (V.MASTERS / courier["recordings"]["buy/1"]["file"]).read_bytes() == b"two",
+          "a file on a line takes its made voice's place, the words stay")
+    up("courier", "third.wav", b"three", moment="buy")
+    check(json.loads(V.dump_config(V.read_config())) == V.read_config(), "the config's layout keeps the recordings")
+    row = V.view()["packs"][0]["moments"][1]
+    check([bool(t["rec"]) for t in row["takes"]] == [True, *[False] * (len(had) - 1), True, True] and row["takes"][-1]["rec"]["own"] and not row["takes"][0]["rec"]["own"],
+          "the view says which takes are the user's files")
+    V.set_line({"pack": "courier", "moment": "buy", "key": str(len(had) + 1), "text": ""})
+    courier = pack_now("courier")
+    check(courier["lines"]["buy"] == [*had, "third"] and courier["recordings"][f"buy/{len(had) + 1}"]["name"] == "third.wav" and len(courier["recordings"]) == 2,
+          "a take taken out: the one after it moves down with its recording")
+    check([f.read_bytes() for f in V.REMOVED.iterdir()] == [b"one"], "its file waits in .removed")
+    V.set_recording({"pack": "courier", "moment": "buy", "key": "1", "fx": "radio"})
+    check(pack_now("courier")["recordings"]["buy/1"]["fx"] == "radio" and ASKED[-1][:3] == ["pack", "--pack", "courier"], "a recording's sound changed, the pack made again")
+    V.set_recording({"pack": "courier", "moment": "buy", "key": "1", "remove": True})
+    V.set_recording({"pack": "courier", "moment": "buy", "key": str(len(had) + 1), "remove": True})
+    check(pack_now("courier")["lines"]["buy"] == had and "recordings" not in pack_now("courier"), "the made line back in its place, the added take gone")
+    V._set_recordings(p := pack_now("courier"), {})
+    check("recordings" not in p, "a made pack without recordings says nothing of them")
+
+    # A numbered moment: the number in the name, the one picked, every number at once.
+    up("tricell_pa", "arena 5.wav", b"five")
+    up("tricell_pa", "whatever.wav", b"ten", moment="combo", key="10")
+    arena = next(m for m in next(p for p in V.view()["packs"] if p["id"] == "tricell_pa")["moments"] if m["moment"] == "arena")
+    check(arena["takes"][0]["key"] == "05" and arena["takes"][0]["rec"] and [t["key"] for t in arena["takes"]].count("05") == 1, "arena 5's own file, shown once")
+    up("tricell_pa", "every.wav", b"all", moment="arena")
+    arena = next(m for m in next(p for p in V.view()["packs"] if p["id"] == "tricell_pa")["moments"] if m["moment"] == "arena")
+    check([t["key"] for t in arena["takes"]] == ["each", "05"], "one file for every arena: only the files are heard")
+    check("nothing in its name" in raises(up, "tricell_pa", "hello.wav", b"x"), "a file that says nothing is refused with the way out")
+    check("which arena" in raises(lambda: up("tricell_pa", "arena.wav", b"x")), "an arena file without its number: which one")
+
+    # A pack of the user's own files.
+    before = len(ASKED)
+    check(V.new_pack({"kind": "merchant", "name": "My Trader", "price": 10, "color": "#112233", "own": True}) is None and len(ASKED) == before
+          and pack_now("my_trader")["voice"] == {"model": "files"} and pack_now("my_trader")["lines"] == {}, "a pack of recordings alone starts empty, nothing made")
+    check(json.loads(V.dump_config(V.read_config())) == V.read_config(), "and the layout keeps it")
+    up("my_trader", "welcome.wav", b"hi")
+    V.set_recording({"pack": "my_trader", "moment": "greet", "key": "1", "remove": True})
+    check(pack_now("my_trader")["lines"]["greet"] == [] and pack_now("my_trader")["recordings"] == {}, "its last take can go (silent there)")
+    for n in range(V.TAKES_MOST):
+        up("my_trader", f"sell {n}.wav", str(n).encode())
+    check("takes already" in raises(lambda: up("my_trader", "sell more.wav")), f"at most {V.TAKES_MOST} takes a moment")
+    check("in the game already" in raises(V.remove_pack, {"pack": "stranger"}) and "in the game already" in raises(V.remove_pack, {"pack": "courier"}), "a pack of a version can't be taken out")
+    V.remove_pack({"pack": "my_trader"})
+    check("no pack" in raises(lambda: V.find_pack(V.read_config(), "my_trader")) and not any((V.MASTERS / "my_trader").iterdir()), "one made here can, its files to .removed")
+
+    # Refusals leave nothing behind.
+    was, files = V.CONFIG.read_bytes(), sorted(f.name for f in (V.MASTERS / "courier").iterdir())
+    check("not a sound file" in raises(lambda: up("courier", "buy.exe")), "only sound files")
+    check("over the 30 MB" in raises(lambda: V.upload(io.BytesIO(b""), {"Content-Length": str(31 << 20)}, {"pack": ["courier"], "name": ["buy.wav"]})), "at most 30 MB")
+    check("stopped" in raises(lambda: V.upload(io.BytesIO(b"ab"), {"Content-Length": "5"}, {"pack": ["courier"], "name": ["buy.wav"]})), "a file cut short")
+    check("no pack" in raises(lambda: up("../evil", "buy.wav")) and "moments" in raises(lambda: up("courier", "buy.wav", moment="../x")), "no pack or moment of another name")
+    check(V.CONFIG.read_bytes() == was and sorted(f.name for f in (V.MASTERS / "courier").iterdir()) == files and not any(V.INCOMING.iterdir()), "nothing kept of any of them")
+
+    # The real maker on real sound files (this PC's Kokoro Python; no voice model is loaded for recordings).
+    kokoro = Path(r"E:\Tools\kokoro-venv\Scripts\python.exe")
+    if kokoro.is_file():
+        import math
+        import os
+        import struct
+        import subprocess
+        import wave
+
+        def tone(seconds: float, gain: float, rate: int = 44100, quiet: float = 0.5) -> bytes:
+            buf = io.BytesIO()
+            with wave.open(buf, "wb") as w:
+                w.setnchannels(2); w.setsampwidth(2); w.setframerate(rate)  # noqa: E702
+                q = b"\0\0\0\0" * int(rate * quiet)
+                w.writeframes(q + b"".join(struct.pack("<hh", *[int(32767 * gain * math.sin(i * 0.05))] * 2) for i in range(int(rate * seconds))) + q)
+            return buf.getvalue()
+        V._check, V.KOKORO = REAL_CHECK, kokoro
+        V.new_pack({"kind": "announcer", "name": "My Voice", "price": 5, "own": True})
+        good = up("my_voice", "every arena.wav", tone(0.6, 0.1))
+        check(0.5 < good["seconds"] < 0.9, f"a real file is checked, the quiet at its ends not counted ({good['seconds']} s)")
+        up("my_voice", "arena 3.wav", tone(0.3, 0.5, 22050))
+        up("my_voice", "boss.wav", tone(0.4, 0.05))
+        check("no sound" in raises(lambda: up("my_voice", "clear.wav", tone(0.5, 0.0))), "a silent file is refused")
+        check("seconds long" in raises(lambda: up("my_voice", "clear.wav", tone(21, 0.2, 8000))), "and one of 21 seconds")
+        check("can't be read" in raises(lambda: up("my_voice", "clear.mp3", b"not an mp3 at all")), "and one that is no sound")
+
+        def make() -> tuple[int, str]:
+            r = subprocess.run([str(kokoro), str(V.MAKER), "--pack", "my_voice", "--out", str(V.SOUNDS), "--config", str(V.CONFIG), "--masters", str(V.MASTERS)],
+                               capture_output=True, text=True, env={**os.environ, **V.KOKORO_ENV}, timeout=300)
+            return r.returncode, r.stdout + r.stderr
+        code, out = make()
+        arenas = sorted(f.stem for f in (V.SOUNDS / "my_voice" / "arena").glob("*.ogg"))
+        check(code == 0 and len(arenas) == 41 and "43 made" not in out and "42 made" in out, f"one file for every arena makes each number's, arena 3 its own ({out.strip().splitlines()[-1]})")
+        with wave.open(str(V.SOUNDS / "my_voice" / "boss" / "1.wav")) as w:
+            peak = max(abs(x) for x in struct.unpack(f"<{w.getnframes()}h", w.readframes(w.getnframes())))
+            check((w.getnchannels(), w.getframerate()) == (1, 22050) and 0.85 < peak / 32768 < 0.93 and w.getnframes() / 22050 < 0.6, "a quiet stereo file comes out at the packs' level, mono, trimmed")
+        sizes = {s: (V.SOUNDS / "my_voice" / "arena" / f"{s}.wav").stat().st_size for s in ("02", "03", "endless")}
+        check(sizes["02"] == sizes["endless"] != sizes["03"], "arena 3 is its own file's")
+        v = next(p for p in V.view()["packs"] if p["id"] == "my_voice")
+        check(all(t["file"] and not t["stale"] for m in v["moments"] for t in m["takes"]), "the page finds each made and up to date")
+        code, out = make()
+        check(code == 0 and "0 made, 42 kept" in out, "made again: every file kept")
+        cfg_ = V.read_config()
+        V.find_pack(cfg_, "my_voice")["recordings"]["boss/1"]["fx"] = "pa"
+        V.write_config(cfg_)
+        v = next(p for p in V.view()["packs"] if p["id"] == "my_voice")
+        check(next(m for m in v["moments"] if m["moment"] == "boss")["takes"][0]["stale"], "another sound: the page says it is not made yet")
+        code, out = make()
+        check(code == 0 and "1 made, 41 kept" in out, "and only that one is made")
+        # The page reads index.json while a pack is made: Windows refuses to replace a file being read, the maker waits.
+        stop = threading.Event()
+
+        def reading() -> None:
+            while not stop.is_set():
+                with open(V.SOUNDS / "index.json", "rb"):
+                    time.sleep(0.03)
+                time.sleep(0.005)
+        reader = threading.Thread(target=reading, daemon=True)
+        reader.start()
+        shutil.rmtree(V.SOUNDS / "my_voice")
+        code, out = make()
+        stop.set()
+        reader.join()
+        check(code == 0 and "42 made" in out, f"made while the page reads its index ({out.strip().splitlines()[-1]})")
+        (V.MASTERS / V.find_pack(cfg_, "my_voice")["recordings"]["arena/03"]["file"]).unlink()
+        code, out = make()
+        check(code == 0 and "stays" in out, "a file gone from core/voices: the one made before stays")
+        V._check, V.KOKORO = (lambda path: {"seconds": 1.0}), Path(sys.executable)
+    else:
+        print("skip the maker itself: Kokoro's Python is not on this PC")
 
     data, ctype = V.file_bytes("courier/greet/1.wav")
     check(data.startswith(b"RIFF") and ctype == "audio/wav", "a take is served")
@@ -271,6 +426,21 @@ try:
     check(code == 200 and j["job"]["kind"] == "voices" and ASKED[-1][:3] == ["pack", "--pack", "courier"], "POST /api/voices/make starts a job")
     code, j = call("/api/voices/line", {"pack": "courier", "moment": "nope", "key": "1", "text": "x"})
     check(code == 400 and "moments" in j["error"], "a refusal comes back as the page's error")
+    def send(path: str, data: bytes, page: bool = True) -> tuple[int, dict]:
+        req = urllib.request.Request(base + path, data=data, headers={"X-Bugdesk": "1"} if page else {}, method="POST")
+        try:
+            with urllib.request.urlopen(req, timeout=10) as r:
+                return r.status, json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            raw_ = e.read()
+            return e.code, json.loads(raw_) if raw_.startswith(b"{") else {}
+
+    code, j = send("/api/voices/upload?pack=stranger&name=goodbye%20friend.mp3", b"bye")
+    check(code == 200 and j["moment"] == "leave" and j["where"] == "Goodbye" and pack_now("stranger")["lines"]["leave"][-1] == "goodbye friend", "POST /api/voices/upload adds the file")
+    was = V.CONFIG.read_bytes()
+    code, j = send("/api/voices/upload?pack=stranger&name=photo.png", b"x" * 300000)
+    check(code == 400 and "not a sound file" in j["error"] and V.CONFIG.read_bytes() == was, "a refusal after the body comes back in words")
+    check(send("/api/voices/upload?pack=stranger&name=buy.wav", b"x", page=False)[0] == 403 and V.CONFIG.read_bytes() == was, "nor without the page's header")
     code, raw = call("/voices.js")
     check(code == 200 and b"function renderVoices" in raw, "the page's script is served")
     page = (HERE / "index.html").read_text(encoding="utf-8")

@@ -5,7 +5,12 @@ them say what we need", and "more merchants and announcers in shop"). The Roadma
 - every pack of configs/voices.json with its lines, each take playable (build/voices, made by scripts/voices/make_voices.py);
 - a line made in several voices at once (its options), to hear them side by side and keep one: as a pack's voice, or as a
   take of a pack's moment;
-- a pack's lines and voice changed, a new pack (a Merchant or an announcer, sold in the game's SHOP), the pack made again.
+- a pack's lines and voice changed, a new pack (a Merchant or an announcer, sold in the game's SHOP), the pack made again;
+- the user's own sound files as lines (2026-12-20: "a way to add myself voices like audio, like we do with albums"): dropped
+  on a moment as a new take, on a line in place of its made voice, on a pack (sorted by their names or folders), or a pack
+  of recordings alone. They are kept as they came in core/voices/<pack>/ (not in the public repository, as the albums'
+  masters are not); configs/voices.json's "recordings" says which take each is heard for; make_voices.py makes the game's
+  files from them. One taken out waits in core/voices/.removed/.
 
 The voices are Kokoro's own (hexgrad/Kokoro-82M, Apache 2.0, offline on this PC in E:/Tools/kokoro-venv): no actor's voice
 is copied. A change to configs/voices.json stays uncommitted in the main checkout and rides in the next package's release
@@ -13,6 +18,7 @@ commit, as a desk-made album does; the package takes build/voices' .ogg files.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -29,6 +35,12 @@ REPO = HERE.parents[1]
 CONFIG = REPO / "configs" / "voices.json"
 SOUNDS = REPO / "build" / "voices"
 OPTIONS = REPO / "build" / "voices-options"
+MASTERS = REPO / "core" / "voices"  # the recordings as they came: <pack>/<moment>-<10 hex>.<ext>
+INCOMING = MASTERS / ".incoming"  # uploads as they arrive (the same drive: they move in, not copy)
+REMOVED = MASTERS / ".removed"
+AUDIO_TYPES = (".wav", ".mp3", ".m4a", ".flac", ".ogg", ".opus", ".aif", ".aiff")
+SOUND_MOST = 30 << 20
+TAKES_MOST = 8
 MAKER = REPO / "scripts" / "voices" / "make_voices.py"
 KOKORO = Path(r"E:\Tools\kokoro-venv\Scripts\python.exe")
 KOKORO_ENV = {"HF_HOME": r"E:\Tools\hf-home", "TMP": r"E:\Tools\tmp", "TEMP": r"E:\Tools\tmp"}
@@ -41,6 +53,17 @@ MOMENT_NAMES = {
     "greet": "Greeting", "buy": "A buy", "sell": "A sale", "refine": "A refine or upgrade", "broke": "Not enough Naira",
     "leave": "Goodbye", "arena": "The arena's number", "combo": "Combo milestones", "boss": "A boss comes", "clear": "Arena clear",
     "won": "Run won", "over": "Run over", "rank": "S and S+ ranks",
+}
+NUMBERED = ("arena", "combo", "rank")  # a file per number (or letter), not a list of takes
+# The words of a file's or folder's name that say which moment it is for, in the order they are looked for ("arena clear" is
+# the clear, "arena 5" the arena).
+NAMES = {
+    "merchant": [("greet", "greet greeting greetings welcome hello enter"), ("broke", "broke short poor nomoney cash"),
+                 ("refine", "refine upgrade refined upgraded"), ("sell", "sell selling sale sold"), ("buy", "buy buying bought purchase thank thanks"),
+                 ("leave", "leave leaving bye goodbye exit")],
+    "announcer": [("boss", "boss warning"), ("clear", "clear cleared"), ("won", "won win victory complete"),
+                  ("over", "over lose lost defeat dead gameover"), ("combo", "combo combos chain"), ("rank", "rank ranks rated"),
+                  ("arena", "arena arenas round stage")],
 }
 # Kokoro's English voices: a = American, b = British; f woman, m man.
 VOICES = ["af_heart", "af_bella", "af_nicole", "af_sarah", "af_sky", "am_adam", "am_echo", "am_eric", "am_fenrir", "am_liam",
@@ -132,15 +155,29 @@ def dump_config(cfg: dict) -> str:
     """configs/voices.json in its own layout (a pack's facts on a line, its voice on one, a moment's lines on one)."""
     head = [f"  {_one(k)}: {_one(v)}" for k, v in cfg.items() if k != "packs"]
     packs = []
+    skip = ("id", "kind", "name", "starter", "price", "color", "recordings", "lines")
     for p in cfg.get("packs", []):
         facts = ", ".join(f"{_one(k)}: {_one(p[k])}" for k in ("id", "kind", "name", "starter", "price", "color") if k in p)
         rows = [f"      {facts}"]
-        rows += [f"      {_one(k)}: {_one(v)}" for k, v in p.items() if k not in ("id", "kind", "name", "starter", "price", "color", "lines")]
-        lines = p.get("lines") or {}
-        moments = ",\n".join(f"        {_one(m)}: {_one(v)}" for m, v in lines.items())
-        rows.append('      "lines": {\n' + moments + "\n      }")
+        rows += [f"      {_one(k)}: {_one(v)}" for k, v in p.items() if k not in skip]
+        for block in ("recordings", "lines"):  # a recording a line, a moment a line
+            if block in p:
+                inside = ",\n".join(f"        {_one(k)}: {_one(v)}" for k, v in p[block].items())
+                rows.append(f'      "{block}": ' + ("{\n" + inside + "\n      }" if inside else "{}"))
         packs.append("    {\n" + ",\n".join(rows) + "\n    }")
     return "{\n" + ",\n".join(head + ['  "packs": [\n' + ",\n".join(packs) + "\n  ]"]) + "\n}\n"
+
+
+def swap(src: Path, dst: Path) -> None:
+    """os.replace, waiting for a reader: Windows refuses it (PermissionError) while another request is reading the file."""
+    until = time.monotonic() + 5
+    while True:
+        try:
+            return os.replace(src, dst)
+        except PermissionError:
+            if time.monotonic() > until:
+                raise
+            time.sleep(0.01)
 
 
 def write_config(cfg: dict) -> None:
@@ -149,7 +186,7 @@ def write_config(cfg: dict) -> None:
         raise VoicesError("configs/voices.json's layout lost something: not written")
     tmp = CONFIG.with_suffix(".tmp")
     tmp.write_text(text, encoding="utf-8", newline="\n")
-    os.replace(tmp, CONFIG)
+    swap(tmp, CONFIG)
 
 
 def find_pack(cfg: dict, pack: str) -> dict:
@@ -233,10 +270,28 @@ def clean_text(text: str) -> str:
 
 # ----------------------------------------------------------------------------------------------------------------- the view
 
+def numbers(moment: str, arena_max: int, marks: list[int]) -> list[tuple[str, str]]:
+    """What a recording of a numbered moment can be heard for: (its key, the page's name)."""
+    if moment == "arena":
+        return [("each", "Every arena"), *((f"{n:02d}", f"Arena {n}") for n in range(1, arena_max + 1)), ("endless", f"Past arena {arena_max}")]
+    if moment == "combo":
+        return [("each", "Every milestone"), *((str(m), f"{m} combo") for m in marks)]
+    return [("S", "An S"), ("S_plus", "An S+")] if moment == "rank" else []
+
+
+def rec_facts(pack: dict, key: str) -> dict | None:
+    """A take's recording as the page shows it; "own": it came as a take of its own (not in a made line's place)."""
+    r = (pack.get("recordings") or {}).get(key)
+    if not isinstance(r, dict):
+        return None
+    return {"name": r.get("name", ""), "fx": r.get("fx", "none"), "own": recorded(pack) or bool(r.get("own")), "here": (MASTERS / r["file"]).is_file()}
+
+
 def takes(pack: dict, arena_max: int, marks: list[int], index: dict) -> list[dict]:
     """Each moment of the pack with its lines: what each says, its file (if made) and how its text is kept."""
     pid = pack["id"]
     made = index.get(pid, {})
+    recs = pack.get("recordings") or {}
     out = []
     lines = pack.get("lines") or {}
     for moment in (MERCHANT_MOMENTS if pack.get("kind") == "merchant" else ANNOUNCER_MOMENTS):
@@ -246,9 +301,26 @@ def takes(pack: dict, arena_max: int, marks: list[int], index: dict) -> list[dic
         def take(stem: str, text: str, said: str | None = None) -> dict:
             # `text` as the page shows it (digits); `said` as make_voices made it (the numbers in words).
             f = SOUNDS / pid / moment / f"{stem}.wav"
-            return {"stem": stem, "text": text, "file": f"{pid}/{moment}/{stem}.wav" if f.is_file() else "",
-                    "stale": f.is_file() and made.get(f"{moment}/{stem}", {}).get("text") != (text if said is None else said)}
-        if moment == "arena":
+            was = made.get(f"{moment}/{stem}", {})
+            key = f"{moment}/{stem}" if f"{moment}/{stem}" in recs or moment not in NUMBERED else f"{moment}/each"
+            r = recs.get(key)
+            stale = (was.get("file"), was.get("fx", "none")) != (r["file"], r.get("fx", "none")) if r else \
+                "file" in was or was.get("text") != (text if said is None else said)
+            return {"stem": stem, "key": stem, "text": text, "file": f"{pid}/{moment}/{stem}.wav" if f.is_file() else "",
+                    "stale": f.is_file() and stale, "rec": rec_facts(pack, f"{moment}/{stem}")}
+
+        if moment in NUMBERED:
+            row["numbers"] = [{"key": k, "label": label} for k, label in numbers(moment, arena_max, marks)]
+        if moment in NUMBERED and (recorded(pack) or any(k.startswith(f"{moment}/") for k in recs)):
+            # The recordings first: each number's, then the one heard for the rest; the made ones only where none is.
+            names = dict(numbers(moment, arena_max, marks))
+            mine = [k.split("/", 1)[1] for k in recs if k.startswith(f"{moment}/")]
+            for stem in sorted((s for s in mine if s in names), key=list(names).index):
+                heard = stem if stem != "each" else next((s for s in names if s != "each" and s not in mine), "each")
+                row["takes"].append({**take(heard, names[stem]), "key": stem, "rec": rec_facts(pack, f"{moment}/{stem}")})
+        if moment in NUMBERED and recorded(pack):
+            pass  # recordings alone: no pattern to say
+        elif moment == "arena":
             v = v if isinstance(v, dict) else {}
             row["edits"] = [{"key": "each", "label": "Each arena ({n} is its number)", "text": v.get("each", "")},
                             {"key": "endless", "label": f"Past arena {arena_max}", "text": v.get("endless", "")}]
@@ -269,12 +341,27 @@ def takes(pack: dict, arena_max: int, marks: list[int], index: dict) -> list[dic
             row["edits"] = [{"key": str(i), "label": f"Take {i}", "text": t} for i, t in enumerate(v, 1)]
             row["takes"] = [take(str(i), t) for i, t in enumerate(v, 1)]
             row["list"] = True
+        if moment in NUMBERED:
+            row["takes"] = _once(row["takes"], f"{moment}/each" in recs)
         out.append(row)
+    return out
+
+
+def _once(rows: list[dict], each: bool) -> list[dict]:
+    """A numbered moment's rows: a number shown once (its recording before its made line), no made line when one recording
+    is heard for every number."""
+    seen, out = set(), []
+    for t in rows:
+        if t["key"] in seen or (each and t["rec"] is None):
+            continue
+        seen.add(t["key"])
+        out.append(t)
     return out
 
 
 def view() -> dict:
     cfg = read_config()
+    shipped = shipped_ids()
     try:
         index = json.loads((SOUNDS / "index.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -285,6 +372,7 @@ def view() -> dict:
     for p in cfg.get("packs", []):
         packs.append({"id": p["id"], "kind": p.get("kind"), "name": p.get("name"), "who": p.get("who", ""), "color": p.get("color", ""),
                       "price": p.get("price", 0), "starter": bool(p.get("starter")), "voice": p.get("voice") or {},
+                      "own": recorded(p), "removable": not p.get("starter") and p["id"] not in shipped,
                       "moments": takes(p, arena_max, marks, index)})
     sets = []
     if OPTIONS.is_dir():
@@ -301,7 +389,7 @@ def view() -> dict:
                                   for v in facts.get("voices", []) if (d / f"{v}.wav").is_file()]
             sets.append(facts)
     return {"packs": packs, "voices": [{"id": v, "label": voice_label(v)} for v in VOICES], "fx": FX, "options": sets,
-            "jobs": jobs_view(), "ready": KOKORO.is_file(), "arena_max": arena_max}
+            "jobs": jobs_view(), "ready": KOKORO.is_file(), "arena_max": arena_max, "types": list(AUDIO_TYPES), "most": SOUND_MOST}
 
 
 def file_bytes(rel: str) -> tuple[bytes, str]:
@@ -365,14 +453,14 @@ def _start(kind: str, label: str, args: list[str], after=None) -> pcs.Job:
 
 
 def recorded(p: dict) -> bool:
-    """A pack whose lines are recordings (RE4's Merchant: "model": "files"), not made by Kokoro."""
+    """A pack of recordings alone (RE4's Merchant, one of the user's own files: "model": "files"), none made by Kokoro."""
     return (p.get("voice") or {}).get("model", "kokoro") != "kokoro"
 
 
 def make_pack(pack: str) -> pcs.Job:
-    if recorded(find_pack(read_config(), pack)):
-        raise VoicesError(f"{pack}'s lines are recordings (scripts/voices/{pack}.py makes them from the game's files), not made here")
-    return _start("pack", f"making {pack}'s lines", ["--pack", pack, "--out", str(SOUNDS), "--config", str(CONFIG)])
+    p = find_pack(read_config(), pack)
+    return _start("pack", f"making {p.get('name') or pack}'s lines",
+                  ["--pack", pack, "--out", str(SOUNDS), "--config", str(CONFIG), "--masters", str(MASTERS)])
 
 
 def make_options(body: dict) -> pcs.Job:
@@ -522,7 +610,7 @@ def set_voice(body: dict) -> pcs.Job:
         cfg = read_config()
         p = find_pack(cfg, pack)
         if recorded(p):
-            raise VoicesError(f"{pack}'s lines are recordings, not made here: its voice can't change")
+            raise VoicesError(f"{pack}'s lines are recordings, not made here: it has no made voice to change")
         p["voice"] = clean_voice(body)
         write_config(cfg)
     return make_pack(pack)
@@ -533,18 +621,19 @@ def set_line(body: dict) -> pcs.Job | None:
     patterns ("each", "endless"), a rank's ("S", "S_plus"). `make`: the pack made again after it."""
     pack, moment, key = str(body.get("pack", "")), str(body.get("moment", "")), str(body.get("key", ""))
     text = clean_text(body.get("text", ""))
+    gone = ""
     if body.get("make", True):
         _idle()
     with CONFIG_LOCK:
         cfg = read_config()
         p = find_pack(cfg, pack)
-        if recorded(p):
-            raise VoicesError(f"{pack}'s lines are recordings: their words can't be changed")
         moments = MERCHANT_MOMENTS if p.get("kind") == "merchant" else ANNOUNCER_MOMENTS
         if moment not in moments:
             raise VoicesError(f"{moment!r} is not one of a {p.get('kind')}'s moments")
         lines = p.setdefault("lines", {})
-        if moment in ("arena", "combo", "rank"):
+        if recorded(p) and (moment in NUMBERED or key == "new"):
+            raise VoicesError(f"{p.get('name') or pack}'s lines are recordings: add a sound file")
+        if moment in NUMBERED:
             allowed = {"arena": ("each", "endless"), "combo": ("each",), "rank": ("S", "S_plus")}[moment]
             if key not in allowed:
                 raise VoicesError(f"{moment}'s lines are {', '.join(allowed)}")
@@ -562,25 +651,273 @@ def set_line(body: dict) -> pcs.Job | None:
             if key == "new":
                 if not text:
                     raise VoicesError("write the new take first")
-                if len(takes_) >= 8:
-                    raise VoicesError("at most 8 takes a moment")
+                if len(takes_) >= TAKES_MOST:
+                    raise VoicesError(f"at most {TAKES_MOST} takes a moment")
                 takes_.append(text)
             elif key.isdigit() and 1 <= int(key) <= len(takes_):
                 if text:
                     takes_[int(key) - 1] = text
-                elif len(takes_) == 1:
+                elif len(takes_) == 1 and not recorded(p):
                     raise VoicesError("a moment keeps one take at least")
                 else:
-                    del takes_[int(key) - 1]
+                    gone = _take_out(p, moment, int(key))
             else:
                 raise VoicesError(f"{moment} has no take {key}")
         write_config(cfg)
+        _retire(cfg, gone)
     return make_pack(pack) if body.get("make", True) else None
 
 
-def new_pack(body: dict) -> pcs.Job:
+# ------------------------------------------------------------------------------------------------------- the user's own files
+
+def _take_out(p: dict, moment: str, n: int) -> str:
+    """A list moment's take `n` out of the pack: the recordings after it move down with their lines. Its own recording's
+    file, or ""."""
+    del p["lines"][moment][n - 1]
+    recs, gone = {}, ""
+    for key, r in (p.get("recordings") or {}).items():
+        m, _, stem = key.partition("/")
+        if m == moment and stem.isdigit():
+            if int(stem) == n:
+                gone = r["file"]
+                continue
+            if int(stem) > n:
+                key = f"{moment}/{int(stem) - 1}"
+        recs[key] = r
+    _set_recordings(p, recs)
+    return gone
+
+
+def _set_recordings(p: dict, recs: dict) -> None:
+    if recs or recorded(p):
+        p["recordings"] = recs
+    else:
+        p.pop("recordings", None)
+
+
+def _retire(cfg: dict, file: str) -> None:
+    """A recording no take uses any more moves to core/voices/.removed/ (never deleted here)."""
+    if not file or any(r.get("file") == file for p in cfg.get("packs", []) for r in (p.get("recordings") or {}).values()):
+        return
+    src = MASTERS / file
+    if src.is_file():
+        REMOVED.mkdir(parents=True, exist_ok=True)
+        swap(src, REMOVED / f"{time.strftime('%Y%m%d-%H%M%S')}-{src.parent.name}-{src.name}")
+
+
+def _words_of(name: str) -> list[str]:
+    return re.findall(r"[a-z]+|\d+", name.lower())
+
+
+def guess_moment(kind: str, path: str) -> str:
+    """The moment a file's folder or name says ("buy/thanks.mp3", "arena 05.wav", "boss.ogg"), or ""."""
+    parts = [x for x in path.replace("\\", "/").split("/") if x]
+    if not parts:
+        return ""
+    for part in [*reversed(parts[:-1]), Path(parts[-1]).stem]:  # its folder first, then its own name
+        words_ = set(_words_of(part))
+        for moment, names in NAMES.get(kind, []):
+            if words_ & set(names.split()):
+                return moment
+    return ""
+
+
+def guess_number(moment: str, name: str, arena_max: int, marks: list[int]) -> str:
+    """Which number of a numbered moment a file's name says ("arena 5.wav": "05", "S+.mp3": "S_plus"), or ""."""
+    stem = Path(name).stem.lower()
+    words_ = _words_of(stem)
+    if moment == "rank":
+        if re.search(r"(?<![a-z])s\s*(?:\+|[ _-]?plus)", stem):
+            return "S_plus"
+        return "S" if "s" in words_ else ""
+    if moment == "arena" and "endless" in words_:
+        return "endless"
+    n = next((int(w) for w in words_ if w.isdigit()), None)
+    if n is None:
+        return "each" if {"each", "every", "any", "all"} & set(words_) else ""
+    if moment == "arena":
+        return f"{n:02d}" if 1 <= n <= arena_max else ""
+    return str(n) if n in marks else ""
+
+
+def _check(path: Path) -> dict:
+    """The sound file as make_voices.py reads it: its length, or why it can't be a line."""
+    try:
+        r = subprocess.run([str(KOKORO), str(MAKER), "--check", str(path)], cwd=str(REPO), env={**os.environ, **KOKORO_ENV}, timeout=120,
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        facts = json.loads(r.stdout.strip().splitlines()[-1])
+    except (OSError, ValueError, IndexError, subprocess.TimeoutExpired) as e:
+        raise VoicesError("the sound file could not be checked") from e
+    if facts.get("error"):
+        raise VoicesError(facts["error"])
+    return facts
+
+
+def upload(stream, headers, q: dict) -> dict:
+    """POST /api/voices/upload?pack=ID&name=FILE[&path=REL][&moment=M][&key=K], the file as the body, from whichever PC or
+    phone the page is open on. No moment: the file's folder or name says it. A list moment: a new take, or in the place of
+    take `key`; a numbered one: for number `key`, or the one its name says. The page makes the pack's lines after its last
+    file (a sound file added while a job runs waits for the next one)."""
+    arg = lambda k: str((q.get(k) or [""])[0])  # noqa: E731
+    name = Path(arg("name").replace("\\", "/")).name
+    ext = Path(name).suffix.lower()
+    try:
+        n = int(headers.get("Content-Length") or -1)
+    except ValueError:
+        n = -1
+    if n < 0:
+        raise VoicesError("the upload has no length")
+    if n > SOUND_MOST:
+        raise VoicesError(f"{name}: {n / 1048576:.0f} MB, over the {SOUND_MOST >> 20} MB a line may be")
+    INCOMING.mkdir(parents=True, exist_ok=True)
+    if shutil.disk_usage(INCOMING).free < n + (512 << 20):
+        raise VoicesError(f"{name}: the desk's PC is short of disk space")
+    tmp = INCOMING / f"{os.urandom(8).hex()}{ext if ext in AUDIO_TYPES else '.bin'}"
+    try:
+        digest = hashlib.sha1()
+        with open(tmp, "wb") as fh:  # the whole body first: a refusal before it is read drops the page's connection
+            left = n
+            while left > 0:
+                chunk = stream.read(min(1 << 20, left))
+                if not chunk:
+                    raise VoicesError(f"{name}: the upload stopped before its end")
+                fh.write(chunk)
+                digest.update(chunk)
+                left -= len(chunk)
+        if ext not in AUDIO_TYPES:
+            raise VoicesError(f"{name or 'That file'}: not a sound file ({' '.join(AUDIO_TYPES)})")
+        if not KOKORO.is_file():
+            raise VoicesError(f"Kokoro's Python is not set up on this PC ({KOKORO} is missing): it makes the game's files")
+        _place(read_config(), arg("pack"), arg("moment"), arg("key"), arg("path") or name, name)  # refused before the check
+        try:
+            seconds = _check(tmp).get("seconds", 0)
+        except VoicesError as e:
+            raise VoicesError(f"{name}: {e}") from e
+        with CONFIG_LOCK:
+            cfg = read_config()
+            p, moment, key = _place(cfg, arg("pack"), arg("moment"), arg("key"), arg("path") or name, name)
+            file = f"{p['id']}/{moment}-{digest.hexdigest()[:10]}{ext}"
+            (MASTERS / p["id"]).mkdir(parents=True, exist_ok=True)
+            swap(tmp, MASTERS / file)
+            says = clean_text(re.sub(r"[_\s]+", " ", Path(name).stem)[:160])
+            recs = dict(p.get("recordings") or {})
+            was = recs.get(f"{moment}/{key}") or {}
+            rec = {"file": file, "name": name[:120], "fx": was.get("fx", "none")}
+            if moment not in NUMBERED:
+                list_ = p.setdefault("lines", {}).setdefault(moment, [])
+                if int(key) > len(list_):
+                    list_.append(says)
+                    rec["own"] = True
+                elif was.get("own") or recorded(p):
+                    list_[int(key) - 1] = says
+                    rec["own"] = True
+            recs[f"{moment}/{key}"] = rec
+            _set_recordings(p, recs)
+            write_config(cfg)
+            _retire(cfg, was.get("file", ""))
+    finally:
+        tmp.unlink(missing_ok=True)
+    return {"pack": p["id"], "moment": moment, "key": key, "name": name, "seconds": seconds,
+            "where": f"{MOMENT_NAMES[moment]}{'' if moment not in NUMBERED else ' (' + dict(numbers(moment, 99, _marks(cfg))).get(key, key) + ')'}"}
+
+
+def _marks(cfg: dict) -> list[int]:
+    return [int(m) for m in cfg.get("combo_marks", [10, 25, 50, 100])]
+
+
+def _place(cfg: dict, pack: str, moment: str, key: str, path: str, name: str) -> tuple[dict, str, str]:
+    """Where an uploaded file goes: its pack, its moment and the take (a list moment's number, a numbered one's key)."""
+    p = find_pack(cfg, pack)
+    moments = MERCHANT_MOMENTS if p.get("kind") == "merchant" else ANNOUNCER_MOMENTS
+    moment = moment or guess_moment(str(p.get("kind")), path)
+    if not moment:
+        raise VoicesError(f"{name}: nothing in its name says when it is heard. Drop it on the moment itself, or name it after one ({', '.join(moments)})")
+    if moment not in moments:
+        raise VoicesError(f"{moment!r} is not one of a {p.get('kind')}'s moments")
+    if moment in NUMBERED:
+        arena_max, marks = int(cfg.get("arena_max", 40)), _marks(cfg)
+        key = key or guess_number(moment, name, arena_max, marks)
+        if key not in dict(numbers(moment, arena_max, marks)):
+            which = {"arena": f"which arena (1 to {arena_max}, \"endless\" or \"every\")", "combo": f"which milestone ({', '.join(map(str, marks))} or \"every\")",
+                     "rank": "S or S+"}[moment]
+            raise VoicesError(f"{name}: say {which}: pick it beside Add audio, or put it in the file's name")
+        return p, moment, key
+    have = len((p.get("lines") or {}).get(moment) or [])
+    if key and key != "new":
+        if not key.isdigit() or not 1 <= int(key) <= have:
+            raise VoicesError(f"{moment} has no take {key}")
+        return p, moment, str(int(key))
+    if have >= TAKES_MOST:
+        raise VoicesError(f"{name}: {MOMENT_NAMES[moment]} has {TAKES_MOST} takes already")
+    return p, moment, str(have + 1)
+
+
+def set_recording(body: dict) -> pcs.Job:
+    """A recording's sound ("fx"), or the recording taken out ("remove"): a made line goes back to its voice, a take that
+    came as a recording goes with it."""
+    pack, moment, key = str(body.get("pack", "")), str(body.get("moment", "")), str(body.get("key", ""))
+    _idle()
+    with CONFIG_LOCK:
+        cfg = read_config()
+        p = find_pack(cfg, pack)
+        recs = dict(p.get("recordings") or {})
+        rec = recs.get(f"{moment}/{key}")
+        if rec is None:
+            raise VoicesError("no recording there")
+        gone = ""
+        if body.get("remove"):
+            if moment not in NUMBERED and (recorded(p) or rec.get("own")):
+                if len(p["lines"][moment]) == 1 and not recorded(p):
+                    raise VoicesError("a moment keeps one take at least")
+                gone = _take_out(p, moment, int(key))
+            else:
+                gone = recs.pop(f"{moment}/{key}")["file"]
+                _set_recordings(p, recs)
+        else:
+            fx = str(body.get("fx", "none"))
+            if fx not in FX:
+                raise VoicesError(f"{fx!r} is not a sound ({', '.join(FX)})")
+            recs[f"{moment}/{key}"] = {**rec, "fx": fx}
+            _set_recordings(p, recs)
+        write_config(cfg)
+        _retire(cfg, gone)
+    return make_pack(pack)
+
+
+_shipped: dict = {"at": 0.0, "ids": None}
+
+
+def shipped_ids() -> set[str]:
+    """The packs of the committed configs/voices.json: players may own them, so the page never takes one out."""
+    if _shipped["ids"] is None or time.time() - _shipped["at"] > 60:
+        try:
+            r = subprocess.run(["git", "show", "HEAD:configs/voices.json"], cwd=str(REPO), capture_output=True, timeout=20,
+                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            ids = {p["id"] for p in json.loads(r.stdout.decode("utf-8"))["packs"]}
+        except (OSError, ValueError, KeyError, subprocess.TimeoutExpired):
+            ids = {p["id"] for p in read_config().get("packs", [])}  # not known: none can go
+        _shipped.update(at=time.time(), ids=ids)
+    return _shipped["ids"]
+
+
+def remove_pack(body: dict) -> None:
+    """A pack made here and in no version yet, taken out: its recordings to core/voices/.removed/, its made files gone."""
+    _idle()
+    with CONFIG_LOCK:
+        cfg = read_config()
+        p = find_pack(cfg, str(body.get("pack", "")))
+        if p.get("starter") or p["id"] in shipped_ids():
+            raise VoicesError(f"{p.get('name')} is in the game already: players may have bought it")
+        cfg["packs"] = [x for x in cfg["packs"] if x is not p]
+        write_config(cfg)
+        for r in (p.get("recordings") or {}).values():
+            _retire(cfg, r.get("file", ""))
+        shutil.rmtree(SOUNDS / p["id"], ignore_errors=True)
+
+
+def new_pack(body: dict) -> pcs.Job | None:
     """A new Merchant or announcer for the SHOP: its name, who it is, price, colour and voice; its lines start as the
-    starter's of its kind (change them here)."""
+    starter's of its kind (change them here). "own": a pack of the user's own sound files alone, empty until they come."""
     kind = str(body.get("kind", ""))
     if kind not in KINDS:
         raise VoicesError("a pack is a merchant or an announcer")
@@ -599,18 +936,23 @@ def new_pack(body: dict) -> pcs.Job:
         raise VoicesError("its price is a number of Credits") from e
     if not 1 <= price <= 100000:
         raise VoicesError("its price is 1 to 100,000 Credits")
-    _idle()
+    own = bool(body.get("own"))
+    voice = {"model": "files"} if own else clean_voice(body)
+    if not own:
+        _idle()
     with CONFIG_LOCK:
         cfg = read_config()
         if any(p.get("id") == pid for p in cfg.get("packs", [])):
             raise VoicesError(f"there is a pack {pid} already")
         starter = next((p for p in cfg.get("packs", []) if p.get("kind") == kind and p.get("starter")), None)
         pack = {"id": pid, "kind": kind, "name": name, "price": price, "color": color.upper(),
-                "who": clean_text(body.get("who", "")) or name, "voice": clean_voice(body),
-                "lines": json.loads(json.dumps((starter or {}).get("lines") or {}))}
+                "who": clean_text(body.get("who", "")) or name, "voice": voice}
+        if own:
+            pack["recordings"] = {}
+        pack["lines"] = {} if own else json.loads(json.dumps((starter or {}).get("lines") or {}))
         cfg.setdefault("packs", []).append(pack)
         write_config(cfg)
-    return make_pack(pid)
+    return None if own else make_pack(pid)
 
 
 def keep_option(body: dict) -> pcs.Job:
