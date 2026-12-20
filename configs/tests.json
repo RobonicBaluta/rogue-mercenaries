@@ -1,6 +1,6 @@
 {
-  "version": "0.3.9i",
-  "made": "2026-12-20T16:07:24+01:00",
+  "version": "0.3.9j",
+  "made": "2026-12-20T21:07:36+01:00",
   "checks": [
     {
       "id": "online-bosses#1",
@@ -9,7 +9,7 @@
       "text": "Host a Short run with TEST BUILD ON (ONLINE CO-OP), a partner joins: arena 4 is the Uroboros, on its own stage on both PCs",
       "moment": "boss",
       "proof": "boss_stage_both",
-      "since": "0.3.9i"
+      "since": "0.3.9j"
     },
     {
       "id": "online-bosses#2",
@@ -20,7 +20,7 @@
       "proof": "boss_moves_guest",
       "eyes": true,
       "step": "{boss} moves and attacks on both screens",
-      "since": "0.3.9i"
+      "since": "0.3.9j"
     },
     {
       "id": "online-bosses#3",
@@ -38,7 +38,7 @@
       "text": "The boss stays the boss: 15 s into arena 4 it does not turn into a Big Man Majini champion fight (that would mean the guest's PC did not see it)",
       "moment": "boss",
       "proof": "boss_stays",
-      "since": "0.3.9i"
+      "since": "0.3.9j"
     },
     {
       "id": "online-bosses#5",
@@ -167,7 +167,7 @@
       "text": "From arena 2 on, SAVE AND LEAVE agreed by the partner: both leave, and CONTINUE ONLINE RUN in ONLINE CO-OP starts that arena again",
       "moment": "run_card",
       "proof": "continue_same_arena",
-      "since": "0.3.9i"
+      "since": "0.3.9j"
     },
     {
       "id": "online-work#9",
@@ -203,35 +203,35 @@
       "text": "Arena 1 starts with no stop for each pick: your Deck as Krauser (Face Paint) with Spare Quiver, then Claire with Grenadier, Sheva BSAA with Close Support, Wesker Midnight. A toast like \"Your Longbow: 35 -> 1, as the host has it.\" is fine; a stop at arena 1 is not.",
       "moment": "arena1",
       "proof": "arena1_began",
-      "since": "0.3.9i"
+      "since": "0.3.9j"
     },
     {
       "id": "online#2",
       "card": "online",
       "label": "ONLINE #2",
       "text": "On arena 2 or later, cut one PC's network for about 20 s: both games go back to ONLINE CO-OP by themselves, the PC's lobby opens, the Deck shows WAITING FOR <host>, then REJOIN <host>'S RUN; A puts both READY and the stopped arena starts again. B on that card says NOT NOW and CONTINUE ONLINE RUN stays.",
-      "since": "0.3.9i"
+      "since": "0.3.9j"
     },
     {
       "id": "online#3",
       "card": "online",
       "label": "ONLINE #3",
       "text": "Close the Deck's RE5 mid-run (arena 2 or later), restart it, press CONTINUE ONLINE RUN: the REJOIN card shows and A carries on the same run. Close the PC's RE5 instead: the Deck waits with a 5:00 countdown until the PC's CONTINUE ONLINE RUN.",
-      "since": "0.3.9i"
+      "since": "0.3.9j"
     },
     {
       "id": "online#4",
       "card": "online",
       "label": "ONLINE #4",
       "text": "Arena 4 is a real boss (Uroboros, U-8 or Popokarimu) on both screens, never the Wesker probe. In a Long run, arena 7's route offers Mkono or Jill, never Aheri; Jill kicks, sweeps, rolls and jumps down on both screens, nobody can rescue her, and once killed she clears the arena and stays down.",
-      "since": "0.3.9i"
+      "since": "0.3.9j"
     },
     {
       "id": "online#5",
       "card": "online",
       "label": "ONLINE #5",
       "text": "The Deck joins the PC's Rogue lobby: READY starts as before. With the Deck's mod off (its dinput8.dll moved out), the PC shows NO ROGUE MOD and the arena never starts with it.",
-      "since": "0.3.9i"
+      "since": "0.3.9j"
     },
     {
       "id": "online#6",
@@ -247,8 +247,8 @@
       "id": "online#7",
       "card": "online",
       "label": "ONLINE #7",
-      "text": "Arena 4 on the tester build: a strip at the top names the step (\"TEST ... · LB+Y WORKED LB+X DIDN'T\"); hold LB and press Y: it turns green. The shop after it has a TESTS tab with the steps just played; MOD SETTINGS > TEST GUIDE OFF hides the strip. Once the session's logs upload, the desk's cards say PROVED BY LOGS or FAILED IN LOGS.",
-      "since": "0.3.9i"
+      "text": "Arena 4 on the tester build: a strip at the top names the step (\"TEST ... · LB+Y WORKED LB+X DIDN'T\"); hold LB and press Y: it turns green. After the run YOUR ONLINE RUN asks about what was played (the shop has no TESTS tab any more); MOD SETTINGS > TEST GUIDE OFF hides the strip. Once the session's logs upload, the desk's cards say PROVED BY LOGS or FAILED IN LOGS.",
+      "since": "0.3.9j"
     },
     {
       "id": "browse-hosts-as-the-workshop-drew-it#1",
@@ -283,7 +283,7 @@
       "card": "browse-hosts-as-the-workshop-drew-it",
       "label": "BROWSE HOSTS #5",
       "text": "Host before the Deck joins: the empty seat says WAITING m:ss counting up and how the lobby is listed (LISTED WORLDWIDE); a sound plays when the Deck comes in and again when it readies up",
-      "since": "0.3.9i"
+      "since": "0.3.9j"
     },
     {
       "id": "browse-hosts-as-the-workshop-drew-it#6",
@@ -410,6 +410,55 @@
       "label": "FEWER ENEMIES ONLINE #5",
       "text": "A host at an Ascension level with Crowded still starts the online run: arena 1 has 50 (40 x 1.25), no 'Advertised enemy budget differs'.",
       "since": "0.3.9i"
+    },
+    {
+      "id": "the-online-questionnaire-out-of-the-shop#1",
+      "card": "the-online-questionnaire-out-of-the-shop",
+      "label": "ONLINE QUESTIONNAIRE OUT #1",
+      "text": "Online, the shop between two arenas: no TESTS tab; LEAVE SHOP is the last tile. Nothing about tests opens between arenas.",
+      "since": "0.3.9j"
+    },
+    {
+      "id": "the-online-questionnaire-out-of-the-shop#2",
+      "card": "the-online-questionnaire-out-of-the-shop",
+      "label": "ONLINE QUESTIONNAIRE OUT #2",
+      "text": "Finish a short online run (won, lost, or SAVE AND LEAVE): back in ONLINE CO-OP, YOUR ONLINE RUN opens by itself once on each PC, with only what that PC played. A on ALL OF IT WORKED closes it and LOGS SENT comes.",
+      "since": "0.3.9j"
+    },
+    {
+      "id": "the-online-questionnaire-out-of-the-shop#3",
+      "card": "the-online-questionnaire-out-of-the-shop",
+      "label": "ONLINE QUESTIONNAIRE OUT #3",
+      "text": "In its first second a button you were still pressing does nothing: the screen doesn't close or mark anything by accident.",
+      "since": "0.3.9j"
+    },
+    {
+      "id": "the-online-questionnaire-out-of-the-shop#4",
+      "card": "the-online-questionnaire-out-of-the-shop",
+      "label": "ONLINE QUESTIONNAIRE OUT #4",
+      "text": "Answer one by one: A says WORKED, X DIDN'T, Y DON'T KNOW, and the cursor goes to the next one. THE REST WORKED then marks only what you haven't answered. ONLINE CO-OP > TESTS shows the same marks.",
+      "since": "0.3.9j"
+    },
+    {
+      "id": "the-online-questionnaire-out-of-the-shop#5",
+      "card": "the-online-questionnaire-out-of-the-shop",
+      "label": "ONLINE QUESTIONNAIRE OUT #5",
+      "text": "B on the screen skips it: it doesn't come back for that run, LOGS SENT still comes, and what you left open is still in ONLINE CO-OP > TESTS.",
+      "since": "0.3.9j"
+    },
+    {
+      "id": "the-online-questionnaire-out-of-the-shop#6",
+      "card": "the-online-questionnaire-out-of-the-shop",
+      "label": "ONLINE QUESTIONNAIRE OUT #6",
+      "text": "Answer one on the line at the top of an arena (hold LB, press Y): after the run that one isn't asked. Play another run: nothing you already answered is asked again.",
+      "since": "0.3.9j"
+    },
+    {
+      "id": "the-online-questionnaire-out-of-the-shop#7",
+      "card": "the-online-questionnaire-out-of-the-shop",
+      "label": "ONLINE QUESTIONNAIRE OUT #7",
+      "text": "Cut one PC's network for about 20 s in arena 2 or later: both games go back into the run by themselves and no questions open on top. The questions come once, when that run is over.",
+      "since": "0.3.9j"
     },
     {
       "id": "stops-online#1",

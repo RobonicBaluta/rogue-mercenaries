@@ -85,7 +85,7 @@
     {
       "id": "hype", "kind": "announcer", "name": "The Arena Announcer", "price": 150, "color": "#F08A24",
       "who": "Loud and pumped, like an arcade fighter's announcer.",
-      "voice": {"model": "kokoro", "voice": "am_fenrir", "speed": 1.0, "pitch": -1.5, "fx": "arena"},
+      "voice": {"model": "kokoro", "voice": "am_fenrir", "speed": 0.8, "pitch": -1.5, "fx": "arena"},
       "lines": {
         "arena": {"each": "Arena {n}! Fight!", "endless": "Endless arena! Fight!"},
         "combo": {"each": "{n} combo!"},

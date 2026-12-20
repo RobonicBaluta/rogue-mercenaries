@@ -230,7 +230,8 @@ PLAY
                    run, ROGUE (the mod) or RE5 (the game); HUD SIZE, MENU TEXT, and TOP
                    RIGHT TEXT: the "Rogue Mercenaries" line ALWAYS, on the MENUS ONLY
                    (from the start: gone while you play) or HIDDEN.
-                   GAME: sniper aim, hit shake, the hourglass signs.
+                   GAME: sniper aim, hit shake, the hourglass signs, and GUNS GO TO: where
+                   new guns go in the bag (the D-pad's or the keys' first four).
                    SOUND: MUSIC opens the MUSIC screen (below); the two voices.
                    ONLINE: NAME (yours on the leaderboards, picked a letter at a time),
                    LEADERBOARDS ON or OFF, and the rest of online play.
@@ -1414,6 +1415,38 @@ ONLINE LEADERBOARDS
       arena 8, Uroboros Wesker is arena 12, and Wesker waits after him in a run that
       beat both alternate bosses. START AT, under TEST BUILD in ONLINE CO-OP, opens a
       run at any boss to try it; such a run banks and posts nothing.
+    - New in 0.3.9j: guns go where your hand is. A run's first bag puts your guns on the
+      four cells you reach first: a controller's D-pad up, left, right and down, a
+      keyboard's 1, 2, 3 and 4, the gun in your hands on the first, grenades on what is
+      left of them, ammo and healing around them. A gun you get later takes the next
+      free one of the four (ammo and healing there stay put); what you move yourself in
+      ORGANIZE stays where you put it for the run. MOD SETTINGS > GAME > GUNS GO TO:
+      AUTO (what you pressed last), CONTROLLER, KEYBOARD or OFF (as RE5 files them).
+      Split screen goes by each player's own device, and online too.
+    - New in 0.3.9j: online fixes from the testers' logs. DAILY FOR TWO starts (it sent
+      both of you back), and the Uroboros in the Furnace comes (it stayed on "preparing
+      arena"). An online run starts with the same guns, bag and health as that outfit
+      and supply perk solo, and your partner holds the guns they really have. The run is
+      saved as each arena is won, so a connection lost on the rewards comes back to the
+      same reward, paid once. A lobby with the other seat still empty says WAITING, not
+      NO ROGUE MOD. A reward that doesn't fit your bag pays its shop price, not 30 times
+      it for 30 rounds.
+    - New in 0.3.9j: an online arena that never starts loads again by itself on both PCs
+      after 20 seconds; stuck again, the host picks ANOTHER ARENA, TRY AGAIN or STOP AND
+      KEEP THE RUN, and the partner sees the host is choosing.
+    - New in 0.3.9j: online, Iron Grip, Chemist, Neck Snap and Regeneration no longer
+      cost anything, until what they give works online too.
+    - New in 0.3.9j (tester builds): the shop has no TESTS tab any more. After an online
+      run, back in ONLINE CO-OP, YOUR ONLINE RUN asks once about what you played. If
+      your health, guns or perks online differ from what solo would give you, an ONLINE
+      CHECK card says what is off.
+    - New in 0.3.9j: in the Nightmare U-8 fight the Lickers freeze while U-8 is up on
+      the ceiling or down the shaft, and while you are on the floor from its hit: none
+      of them hurts you, one holding you lets go, and no new one comes until U-8 is
+      back. A Licker left alone no longer drops dead with a new one in its place.
+    - New in 0.3.9j: The Merchant (RE4) says "Welcome!" in his full voice, not over a
+      radio, and sometimes "Come back any time." as you leave. The Arena Announcer
+      speaks a little slower.
     - New in 0.3.6b: Ammo Belt really makes every ammo stack half again as high: handgun
       75, machine gun 225, shotgun and rifle 45, magnum and grenade rounds 18. It aimed
       below the game's own stacks and changed nothing; the other perks and skins that
