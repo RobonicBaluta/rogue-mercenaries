@@ -484,6 +484,13 @@ float CurseWrapped(const HudPen& p, ImFont* f, float size, float x, float y, flo
     return sz.y;
 }
 
+// A curse that takes something for shooting, `kind` of it (Frailty's health, Empty Pockets' Naira): its tag blinks as it does.
+bool CurseTakes(const cursecard::Held& curse, rm::EffectKind kind) {
+    const rm::PerkDef* def = g->content->FindPerk(curse.id);
+    return def != nullptr && std::any_of(def->effects.begin(), def->effects.end(), [&](const rm::EffectDef& e) { return e.kind == kind; });
+}
+constexpr ImU32 kHudBlood = IM_COL32(246, 84, 60, 255);  // the cost's number: kHudRed, brighter to read over the fight
+
 void DrawCurseCard(const HudCanvas& c, const hudlayout::Curse& m, const PanelReading& s, double now, int seat, int ascension) {
     if (!m.on) return;
     const std::size_t mine = static_cast<std::size_t>(std::clamp(seat, 0, 1));
@@ -537,6 +544,14 @@ void DrawCurseCard(const HudCanvas& c, const hudlayout::Curse& m, const PanelRea
                 if (!from.empty()) p.Text(p.value, 11.0f, w - 12.0f - HudPen::W(p.value, 11.0f, from.c_str()), y, kHudWarn, from.c_str(), 1.0f, false);
                 const std::string name = cursecard::Upper(curse.name);
                 p.Text(p.display, CurseFit(p.display, 18.0f, name, textW), 10.0f, y + 11.0f, kHudWhite, name.c_str());
+                // Split screen: what the shots cost, while the card is up (then beside the tag, below).
+                if (s.split && CurseTakes(curse, rm::EffectKind::HealthPerDamage)) {
+                    const cursetoll::Pop& toll = g_curseTolls[mine];
+                    if (const float alpha = toll.At(now).alpha; alpha > 0.0f) {
+                        const std::string cost = cursetoll::Text(toll.share);
+                        p.Text(p.display, 15.0f, w - 12.0f - HudPen::W(p.display, 15.0f, cost.c_str()), y + 13.0f, kHudBlood, cost.c_str(), alpha);
+                    }
+                }
                 y += 33.0f + CurseWrapped(p, p.value, 12.0f, 10.0f, y + 33.0f, textW, kHudDim, curse.text) + 6.0f;
             }
             // Online: the partner's, under yours (the quick pick: "PARTNER: DULL BLADES: SHOTGUNS, with its text").
@@ -558,16 +573,30 @@ void DrawCurseCard(const HudCanvas& c, const hudlayout::Curse& m, const PanelRea
     if (look.tag > 0.0f) {
         DrawHudModule(c, m, look.tag, 1.0f, [&](const HudPen& p, ImVec2) {
             float y = 0.0f, most = 0.0f;
-            const auto row = [&](const char* label, ImU32 labelColour, const std::string& name, ImU32 nameColour) {
+            // `blink`: red through the tag as the curse takes something; `cost`: split screen's number, beside it.
+            const auto row = [&](const char* label, ImU32 labelColour, const std::string& name, ImU32 nameColour, float blink = 0.0f,
+                                 const std::string& cost = {}, float costAlpha = 0.0f) {
                 const float lw = HudPen::W(p.value, 11.0f, label), nw = HudPen::W(p.value, 12.0f, name.c_str());
-                const float rw = 8.0f + lw + 6.0f + nw + 12.0f;
+                float rw = 8.0f + lw + 6.0f + nw + 12.0f;
                 p.Slab(0.0f, y, rw, y + 18.0f, kHudSlab, 4.0f);
+                if (blink > 0.0f) {
+                    p.Slab(0.0f, y, rw, y + 18.0f, IM_COL32(226, 65, 44, static_cast<int>(190.0f * blink)), 4.0f);
+                    labelColour = blink > 0.5f ? kHudWhite : labelColour;
+                }
                 p.Text(p.value, 11.0f, 8.0f, y + 3.0f, labelColour, label, 1.0f, false);
                 p.Text(p.value, 12.0f, 8.0f + lw + 6.0f, y + 2.0f, nameColour, name.c_str(), 1.0f, false);
+                if (!cost.empty() && costAlpha > 0.0f) rw += 8.0f + p.Text(p.display, 15.0f, rw + 4.0f, y, kHudBlood, cost.c_str(), costAlpha);
                 most = std::max(most, rw);
                 y += 21.0f;
             };
-            for (const auto& curse : own) row("CURSED", kHudRed, cursecard::Upper(curse.name), kHudWhite);
+            const cursetoll::Pop& toll = g_curseTolls[mine];
+            for (const auto& curse : own) {
+                const bool health = CurseTakes(curse, rm::EffectKind::HealthPerDamage);
+                const bool takes = health || CurseTakes(curse, rm::EffectKind::SuppliesPerDamage);
+                const float costAlpha = health && s.split ? toll.At(now).alpha : 0.0f;
+                row("CURSED", kHudRed, cursecard::Upper(curse.name), kHudWhite, takes ? toll.Blink(now) : 0.0f,
+                    costAlpha > 0.0f ? cursetoll::Text(toll.share) : std::string(), costAlpha);
+            }
             for (const auto& curse : partner) row("PARTNER", kHudDim, cursecard::Upper(curse.name), kHudDim);
             return ImVec2(most, y - 3.0f);
         });
@@ -1104,6 +1133,19 @@ void DrawHudModules(const PanelReading& s, double now) {
         const bool samePlace = m.anchor == L.contract.anchor && m.x == L.contract.x && m.y == L.contract.y;
         if (samePlace && L.contract.on && (s.contract || s.bet || s.ruleCards[0])) m.y += 56.0f * L.contract.scale * c.text + 8.0f;
         DrawCurseCard(c, m, s, now, s.owner, ascension);
+    }
+
+    // ---- Frailty: what the last shots cost, rising off the health ring (curse_toll.h). Split screen: beside each player's tag ----
+    {
+        const cursetoll::Pop& pop = g_curseTolls[static_cast<std::size_t>(std::clamp(s.owner, 0, 1))];
+        if (const cursetoll::Pop::Look look = pop.At(now); look.alpha > 0.0f) {
+            hudlayout::Toll m = L.toll;
+            m.y += look.lift * m.scale;  // anchored to the bottom: up
+            const std::string text = cursetoll::Text(pop.share);
+            DrawHudModule(c, m, look.alpha, 1.0f, [&](const HudPen& p, ImVec2) {
+                return ImVec2(p.Text(p.display, 24.0f, 0.0f, 0.0f, kHudBlood, text.c_str()), 28.0f);
+            });
+        }
     }
 
     // ---- the boss bar: its health and phase, under the game's counter (online: a champion fight's, the host's reading) ----

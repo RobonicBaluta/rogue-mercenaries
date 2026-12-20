@@ -232,10 +232,11 @@ json Body(const Profile& p) {
     // The online leaderboards' outbox (rm/receipt.h), written while it holds a record.
     if (!p.leaderboard_outbox.empty()) j["leaderboard"] = {{"outbox", p.leaderboard_outbox}};
     // Ascension (rm/ascension.h), written once a level is open or picked.
-    if (p.ascension.open > 0 || p.ascension.pick >= 0 || !p.ascension.won.empty()) {
+    if (p.ascension.open > 0 || p.ascension.pick >= 0 || !p.ascension.won.empty() || !p.ascension.kept_curse.empty()) {
         json won = json::object();
         for (const auto& [id, level] : p.ascension.won) won[id] = level;
         j["ascension"] = {{"open", p.ascension.open}, {"pick", p.ascension.pick}, {"won", std::move(won)}};
+        if (!p.ascension.kept_curse.empty()) j["ascension"]["kept_curse"] = p.ascension.kept_curse;
     }
     // Achievements (rm/achievements.h), written once anything is counted, earned, pinned or worn.
     if (const AchievementsRecord& a = p.achievements; a != AchievementsRecord{}) {
@@ -610,6 +611,15 @@ Result<ParsedProfile> ParseV1(const json& doc) {
                 }
                 p.ascension.won[id] = static_cast<int>(level.get<std::int64_t>());
             }
+        }
+        // Each seat's curse kept for its next Cursed start (optional: profiles from before 2026-12-20 have none). One that no
+        // longer exists is drawn anew (GrantAscensionCurse).
+        if (const auto kept = asc->find("kept_curse"); kept != asc->end()) {
+            if (!kept->is_array() || kept->size() > 4 || !std::all_of(kept->begin(), kept->end(), [](const json& c) { return c.is_string(); })) {
+                err = "field 'ascension.kept_curse' must be a list of at most four curse ids";
+                return fail();
+            }
+            p.ascension.kept_curse = kept->get<std::vector<std::string>>();
         }
     }
     // Achievements (rm/achievements.h; optional: profiles from before 2026-12-10 have none).

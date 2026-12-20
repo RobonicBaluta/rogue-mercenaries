@@ -1180,6 +1180,8 @@ struct OnlineStageCombat {
             const int seat = !hit.attackerIsPlayer ? thrower : allySeat >= 0 ? allySeat : hit.attacker == context.actors[0].object ? 0 :
                              hit.attacker == context.actors[1].object ? 1 : -1;
             NoteHurt(*session, hit.enemy, seat, removed, hit.maxHp, now);
+            // Frailty online (the Frailty Rework workshop, "each player pays for their own shots"); Sheva's hits are no one's gun.
+            if (hit.attackerIsPlayer && allySeat < 0) OnlineChargeGunHit(*session, seat, hit.attacker, removed, hit.rawDamage);
         }
         if (boss.unit && hit.enemy == boss.unit && hit.attackerIsPlayer && allySeat < 0) lastBossHit = hit;
         if (hit.killed && boss.unit && enemy.ticket == boss.ticket && BossKeepsLastPoint(*session)) {

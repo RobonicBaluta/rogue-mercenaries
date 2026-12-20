@@ -36,9 +36,10 @@ enum class EffectKind {
     // The "?" stops' run-only perks and curses (research/run-stops-design.md, 2026-12-02):
     SuppliesKillMult,  // kills pay `value` more Naira (an additive fraction: 0.6 = +60 %)
     MaxHealthMult,     // the player's max health changes by `value` (an additive fraction: -0.2 = a fifth less)
-    InfiniteAmmo,      // guns spend no ammo (the adapter's)
-    SelfDamagePerShot, // each shot fired takes `fraction` of the player's max health (never the last point; the adapter's)
-    SuppliesPerDamage, // each point of gun damage dealt costs `value` Naira; with no Naira left the guns spend ammo again
+    // The two curses that charge for shooting (the Frailty Rework workshop, 2026-12-20), by the health the player's guns take
+    // off enemies (RunController::GunDamageToll): a miss and the damage past a kill are free.
+    HealthPerDamage,   // Frailty: every kTollDamage of it costs `fraction` of the player's max health (the adapter takes it)
+    SuppliesPerDamage, // Empty Pockets: each point of it costs `value` Naira, down to none
     BreakInEachArena,  // a big one breaks into every arena (not a boss's or a champion's)
     NoCrits,           // no critical hits
     ShopDiscount,      // the shop's prices are `value` lower (0.25 = a quarter off)
@@ -51,6 +52,8 @@ enum class EffectKind {
     ChainSeconds,  // Lazy Killer: a kill keeps the score chain going `value` seconds (the longest held; else the economy's)
     SaleFraction,  // The Merchant: selling pays `value` of an item's price (the most held; else the half every sale pays)
 };
+/// HealthPerDamage's unit: `fraction` of the max health for this much health taken off enemies ("every 1,000 damage").
+inline constexpr double kTollDamage = 1000.0;
 std::string_view EffectKindName(EffectKind k);
 std::optional<EffectKind> ParseEffectKind(std::string_view name);
 

@@ -152,11 +152,14 @@ struct StyleRecord {
 
 /// Ascension (rm/ascension.h), as the profile keeps it: the highest level open (0 until Uroboros Wesker is beaten), the
 /// level START RUN plays at (-1: the highest open; it moves up as a new level opens), and each character's highest level
-/// won in a climbing run (the select tiles' badge; characters without one are absent).
+/// won in a climbing run (the select tiles' badge; characters without one are absent). `kept_curse`: the curse each player
+/// (by seat) drew at a Cursed start and cleared no arena with yet: their next such run starts with the same one, so leaving
+/// or dying at once never rerolls it (the Frailty Rework workshop, 2026-12-20, "It sticks until you clear an arena").
 struct AscensionRecord {
     int open = 0;
     int pick = -1;
     StringMap<int> won;
+    std::vector<std::string> kept_curse;
     bool operator==(const AscensionRecord&) const = default;
 };
 

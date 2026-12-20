@@ -177,8 +177,7 @@ TEST_CASE("Curse card: an online run's Cursed start gives each player a curse th
             CHECK(held[0].source == "ascension");
             CHECK(cc::From(held[0], 11) == "ASCENSION 11");
             seen.insert(held[0].id);
-            // Frailty, Empty Pockets and Marked do nothing online (PerkWorksOnline): never drawn there.
-            CHECK(held[0].id != "curse_frailty");
+            // Empty Pockets and Marked do nothing online (PerkWorksOnline): never drawn there.
             CHECK(held[0].id != "curse_empty_pockets");
             CHECK(held[0].id != "curse_marked");
             REQUIRE(host.controller()->phase() == Phase::ArenaActive);
@@ -196,7 +195,8 @@ TEST_CASE("Curse card: an online run's Cursed start gives each player a curse th
             CHECK(back[0].fresh == held[0].fresh);
         }
     }
-    CHECK(seen.size() >= 2);  // Dull Blades' and Shaky Hands both come
+    CHECK(seen.size() >= 3);  // Frailty, Dull Blades' and Shaky Hands all come
+    CHECK(seen.count("curse_frailty") == 1);
 }
 
 TEST_CASE("Curse card: offline, Cursed start draws from all nine, Ascension's first in the card", "[curse_card]") {

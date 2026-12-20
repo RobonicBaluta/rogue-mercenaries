@@ -40,7 +40,7 @@ struct Held {
     std::uint32_t id = 0;
     int count = 0;
     std::uint32_t takes = 0;
-    bool free = false;  // a gun that never runs out (its unique's, the build's or a curse's infinite ammo)
+    bool free = false;  // a gun that never runs out (its unique's or the build's infinite ammo)
 };
 
 // The rounds a grid holds: every ammo item by its count (the bag), and the rounds loaded in each gun that takes ammo. Grenades,

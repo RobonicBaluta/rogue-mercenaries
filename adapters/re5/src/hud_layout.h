@@ -56,6 +56,10 @@ struct Loot : Module {};
 // The run's curses (curse_card.h; the Curse HUD Notification workshop, 2026-12-20): a card in the contract card's place as an
 // arena opens with a curse new to it (`seconds`), which then shrinks into a small CURSED tag that stays for the arena.
 struct Curse : Module { float width = 250.0f; float seconds = 10.0f; };
+// What a shot just cost under Frailty (curse_toll.h; the Frailty Rework workshop, 2026-12-20: "what a shot just cost you rises
+// off the health ring in red"): its place as it starts, at the ring's upper left shoulder (the ring's middle is at 1040, 583,
+// its radius 90), from where it rises.
+struct Toll : Module {};
 
 struct Layout {
     Strip strip;
@@ -77,6 +81,7 @@ struct Layout {
     Contract contract;
     Loot loot;
     Curse curse;
+    Toll toll;
 };
 
 inline Layout Defaults() {
@@ -101,6 +106,7 @@ inline Layout Defaults() {
     at(l.contract, Anchor::TopLeft, 42, 172);  // the arena's column, under the details and the credits' pop
     at(l.loot, Anchor::TopCenter, 0, 58);       // under the HUD's top line; its three cards end above the boss bar (y 196)
     at(l.curse, Anchor::TopLeft, 42, 172);      // the contract card's place (under it when one shows: hud_modules.inc)
+    at(l.toll, Anchor::BottomRight, 328, 172);  // left of the game's health ring; risen, still under the weapon card
     l.gameline.on = false;  // the strip has the arena
     return l;
 }
@@ -230,6 +236,7 @@ inline Layout Parse(const nlohmann::json& doc, std::vector<std::string>* errors 
     common("partner", l.partner, true);
     if (const auto* m = common("contract", l.contract, true)) number(*m, "contract", "width", 160.0f, 500.0f, l.contract.width);
     common("loot", l.loot, true);
+    common("toll", l.toll, true);
     if (const auto* m = common("curse", l.curse, true)) {
         number(*m, "curse", "width", 160.0f, 500.0f, l.curse.width);
         number(*m, "curse", "seconds", 2.0f, 30.0f, l.curse.seconds);
@@ -237,7 +244,7 @@ inline Layout Parse(const nlohmann::json& doc, std::vector<std::string>* errors 
     for (const auto& [key, value] : mods.items()) {
         static const char* const kKnown[] = {"strip", "score", "next", "details", "credits", "rank", "boss",
                                              "virus", "specials", "weapon", "messages", "gameline", "style", "mission", "nowplaying",
-                                             "partner", "contract", "loot", "curse"};
+                                             "partner", "contract", "loot", "curse", "toll"};
         if (std::find_if(std::begin(kKnown), std::end(kKnown), [&](const char* k) { return key == k; }) == std::end(kKnown))
             note("hud layout: no module \"" + key + "\"");
         (void)value;

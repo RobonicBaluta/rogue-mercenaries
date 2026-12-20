@@ -23,6 +23,7 @@
 #include "rm/run_controller.h"
 #include "rm/routes.h"
 #include "rm/shop.h"
+#include "curse_toll.h"
 #include "online_arena_codec.h"
 #include "online_bosses.h"
 #include "online_chest_codec.h"
@@ -627,6 +628,11 @@ public:
         return credit;
     }
 
+    // A curse's cost for this seat's shots, charged now and off its player's health a moment later, on their own PC.
+    void ExpectToll(int seat, double share, double now) {
+        if (active() && seat >= 0 && seat < 2) tolls_[static_cast<std::size_t>(seat)].Add(share, now);
+    }
+
     // RE5 synchronizes both actors' health on the host. Record net losses on the bound
     // actors, including a guest hit that only ran the game's local damage hook on the guest.
     void ObserveHealth(int seat, int hp, int max, double now) {
@@ -637,7 +643,12 @@ public:
         const double share = MaxHealthShare(seat);
         const int cap = static_cast<int>(std::lround(max * share));
         const bool shareClamp = share < 1.0 && prior.second == max && prior.first > cap && hp == cap;
-        if (prior.second == max && hp < prior.first && !shareClamp) {
+        // What Frailty just took for this seat's own shots (curse_toll.h) is no hit either.
+        auto& toll = tolls_[static_cast<std::size_t>(seat)];
+        // Field Medkit's larger maximum may not be seen here: its player pays the share of it.
+        const int full = static_cast<int>(std::lround(max * std::max(1.0, share)));
+        const bool tolled = prior.second == max && hp < prior.first && !shareClamp && toll.Explains(prior.first - hp, full, now);
+        if (prior.second == max && hp < prior.first && !shareClamp && !tolled) {
             rm::SeatScope scope(*run_, seat);
             if (scope.ok()) run_->OnPlayerDamaged({now, static_cast<double>(prior.first - hp),
                 static_cast<double>(prior.first), static_cast<double>(hp), static_cast<double>(max)});
@@ -1140,6 +1151,7 @@ public:
         resultsReady_.fill(false);
         championHealth_ = {};
         health_ = {};
+        tolls_ = {};
         earnedHealHp_ = {};
         unpricedKillHeals_ = {};
         openedChests_ = 0;
@@ -1653,6 +1665,7 @@ private:
     std::array<std::optional<rm::OnlineSeatContext>, 2> seatContexts_{};
     std::unique_ptr<rm::RunController> run_;
     std::array<std::pair<int, int>, 2> health_{};
+    std::array<cursetoll::Expected, 2> tolls_{};  // what Frailty is about to take from each
     struct PendingChest {
         unsigned site = 0;
         std::uint32_t count = 0;

@@ -96,6 +96,7 @@
 #include "stage_clear.h"
 #include "contract_card.h"
 #include "curse_card.h"
+#include "curse_toll.h"
 #include "guards_card.h"
 #include "round_bet.h"
 #include "weapons_rule.h"
@@ -292,6 +293,8 @@ public:
                 if (field("source") == "achievement") return;
                 // A stop's weapons rule at its arena's end: the stage's end says it (AddRuleLine), with its own message.
                 if (field("trigger") == "rule_done" || field("trigger") == "rule_cut") return;
+                // The same curse as the run before's: "Cursed: ..." and the curse card say it.
+                if (field("trigger") == "curse_kept") return;
                 text = field("source") + " (" + field("trigger") + ")";
                 break;
             case rm::EventType::ArenaStarted:
@@ -1628,30 +1631,31 @@ bool InfiniteForRecord(std::uintptr_t record) {
     return build.infinite_ammo.Allows(w->id, rm::WeaponCategoryName(w->category));
 }
 
-// A stop's curse (Frailty, Empty Pockets): every gun never runs out; Empty Pockets' only while the run has Naira to shoot.
-bool CurseInfinite() {
-    if (!g->run->HasPerkEffect(rm::EffectKind::InfiniteAmmo)) return false;
-    return !g->run->HasPerkEffect(rm::EffectKind::SuppliesPerDamage) || g->run->state().supplies.balance() > 0;
+// The turn's player holds a curse that charges for shooting (Frailty, Empty Pockets; curse_toll.h).
+bool CurseCharges() {
+    return g->run->HasPerkEffect(rm::EffectKind::HealthPerDamage) || g->run->HasPerkEffect(rm::EffectKind::SuppliesPerDamage);
 }
+
+bool BowKeptEndless(std::uintptr_t record);  // below: a longbow the arrows' count marked (DriveArrows)
 
 void KeepInfiniteGuns() {
     if (!engine::Caps().infiniteAmmo || !g->run->HasActiveRun() || RunInItemBox()) return;
-    const bool cursed = g->run->HasPerkEffect(rm::EffectKind::InfiniteAmmo);
+    const bool cursed = CurseCharges();
     if (g->run->state().character.build.infinite_ammo.Empty() && !AnyNamedInfinite() && !cursed) return;
-    const bool curseOn = CurseInfinite();
     for (const GridCell& c : ReadGrid()) {
         if (!c.record || WeaponForItem(c.id) == nullptr) continue;
         const bool own = InfiniteForRecord(c.record);
         const std::uintptr_t at = c.record + re5::off::kSlotLevelCapacity;
         const std::uint8_t level = ReadOr<std::uint8_t>(at, 0);
-        // Empty Pockets with no Naira left: the guns spend ammo again (a gun infinite of its own stays so).
-        if (cursed && !curseOn && !own && (level & re5::off::kSlotInfiniteBit)) {
+        // Before 2026-12-20 these two curses made every gun endless (the Frailty Rework workshop took that out): a run saved
+        // then has guns that still carry the mark. They spend ammo again; a gun infinite of its own stays so.
+        if (cursed && !own && (level & re5::off::kSlotInfiniteBit) && !BowKeptEndless(c.record)) {
             if (SafeStore<std::uint8_t>(at, static_cast<std::uint8_t>(level & ~re5::off::kSlotInfiniteBit))) {
-                RM_LOGI("infinite ammo: %04X %s spends ammo again (no Naira to shoot)", c.id, GridItemName(c.id).c_str());
+                RM_LOGI("infinite ammo: %04X %s spends ammo again (the curse makes no gun endless now)", c.id, GridItemName(c.id).c_str());
             }
             continue;
         }
-        if (!own && !curseOn) continue;
+        if (!own) continue;
         if (level & re5::off::kSlotInfiniteBit) continue;
         if (!SafeStore<std::uint8_t>(at, static_cast<std::uint8_t>(level | re5::off::kSlotInfiniteBit))) continue;
         const int max = ReadOr<std::int32_t>(c.record + re5::off::kSlotMax, 0);
@@ -13374,7 +13378,6 @@ std::uint32_t HeldAmmoItem() {
 // ammo and the rounds loaded in each gun that takes ammo.
 int RoundsHeldBy(std::uintptr_t player) {
     if (!engine::Caps().inventory || !player) return -1;  // not read (NoteRoundsKept keeps the last count)
-    const bool cursed = CurseInfinite();
     std::vector<roundbet::Held> held;
     const auto inv = player + re5::off::kPlayerInventory;
     for (int i = 0; i < re5::off::kInventorySlots; ++i) {
@@ -13385,7 +13388,7 @@ int RoundsHeldBy(std::uintptr_t player) {
         const std::uint32_t id = SlotItemId(slot);
         const std::uint32_t takes = (id >> 8) == 1 ? AmmoItemForGun(id) : 0u;
         held.push_back(roundbet::Held{id, ReadOr<std::int32_t>(slot + re5::off::kSlotCount, 0), takes,
-                                      takes != 0 && (cursed || InfiniteForRecord(slot))});
+                                      takes != 0 && InfiniteForRecord(slot)});
     }
     return roundbet::Rounds(held);
 }
@@ -13396,7 +13399,7 @@ int TeamRoundsKept(const rm::RunController& run) {
     if (run.SeatCount() <= 1) return RoundsHeldBy(engine::LocalPlayer());
     int rounds = 0;
     for (int seat = 0; seat < run.SeatCount() && seat < 2; ++seat) {
-        SeatTurn turn(seat);  // their own build, perks and guns (InfiniteForRecord, CurseInfinite)
+        SeatTurn turn(seat);  // their own build, perks and guns (InfiniteForRecord)
         const int held = RoundsHeldBy(engine::HumanPlayerInSlot(seat));
         if (held < 0) return -1;
         rounds += held;
@@ -14077,6 +14080,8 @@ void UpdateBowLaser() {
     g_bowLaser.on = want;
     RM_LOGI("bow laser: the longbow's laser sight %s (its record's mbLaserSight %d -> %d)", want ? "on" : "as the game has it", now, to);
 }
+
+bool BowKeptEndless(std::uintptr_t record) { return g_arrows.marked.count(record) > 0; }
 
 bool OnlineStartHoldsOwnGrid();  // below
 
@@ -18573,6 +18578,29 @@ void ForgetPartnerHeals();
 // backup partner `unit` is (-1: not her), and her player slot for the arena `epoch`'s heartbeat (0: none).
 int OnlineAllySeatOf(std::uintptr_t unit);
 std::uint8_t OnlineAllySlotForHeartbeat(std::uint64_t epoch);
+// A curse that charges for shooting (curse_toll.h; the Frailty Rework workshop, 2026-12-20; below with the stops): the health
+// each seat owes, taken by DriveCurseBlood (online only this PC's player's, in its own seat: the host's 0, the guest's 1), and
+// what the HUD shows of it. Online the host counts both players' gun hits.
+std::array<cursetoll::Blood, 4> g_curseBlood;
+std::array<cursetoll::Pop, 2> g_curseTolls;
+void OnlineChargeGunHit(online_run::HostSession& session, int seat, std::uintptr_t attacker, int taken, int raw);
+void DriveCurseBlood(double now);
+// A gun's damage the mod deals itself, outside the game's hit: the flamethrower's stream, a shot gone through to the next one,
+// an exploding arrow, a launcher's wider blast and bomblets, a headshot that kills. While one of these is open ElementDamage
+// and BossFlameDamage charge what they take off to its player (ChargeModShot). An element's burn, poison and jumps, a
+// grenade's and a skill's damage open none: they are free.
+struct ModShot {
+    int payer = -1;  // the run's seat (online the session's), -1 nobody's
+    std::string gun;
+} g_modShot;
+struct ModShotScope {
+    ModShotScope(int payer, std::string gun) : before(std::exchange(g_modShot, ModShot{payer, std::move(gun)})) {}
+    ~ModShotScope() { g_modShot = std::move(before); }
+    ModShotScope(const ModShotScope&) = delete;
+    ModShotScope& operator=(const ModShotScope&) = delete;
+    ModShot before;
+};
+void ChargeModShot(int taken);
 
 #include "online_boss_runtime.inc"
 #include "online_arena_runtime.inc"
@@ -18585,6 +18613,8 @@ bool OnlineSupplyBroken(std::uintptr_t unit, double now);
 void ClearOnlineSupply(bool retire);
 bool OnlineSupplyActive();
 bool OnlineSupplyGiving();
+void OnlineGuestOwes(double share);  // what the guest's guns cost it (Frailty), to its PC with the supply message
+void OnlineCrateTollTaken(int points);  // Frailty took health while this PC's player takes a crate: no hit on them
 #include "online_stage_engine_runtime.inc"
 #include "send_logs_drive.inc"
 #include "update_notice.inc"
@@ -22787,7 +22817,7 @@ constexpr int kBackupDamage = 150;
 
 // The gun in hand reloaded from the rounds in the inventory's grid, as the game's own reload does (bag_reload.h: the smallest
 // stacks first, an emptied one gone): Twin Fury's end. Nothing carried, nothing loaded. A gun that never runs out (its own
-// mark, a unique's, the build's, a curse's) is filled as before: its rounds are never counted.
+// mark, a unique's, the build's) is filled as before: its rounds are never counted.
 void ReloadHeldGunFromGrid(const char* why) {
     const std::uintptr_t slot = EquippedGunSlot();
     const std::uint32_t id = slot ? ReadOr<std::uint32_t>(slot + re5::off::kSlotItemId, 0) : 0;
@@ -22799,7 +22829,7 @@ void ReloadHeldGunFromGrid(const char* why) {
         return;
     }
     const bool infinite = (ReadOr<std::uint8_t>(slot + re5::off::kSlotLevelCapacity, 0) & re5::off::kSlotInfiniteBit) != 0 ||
-                          InfiniteForRecord(slot) || CurseInfinite();
+                          InfiniteForRecord(slot);
     if (infinite) {
         if (SafeStore<std::int32_t>(slot + re5::off::kSlotCount, max) && LevelLog(why)) {
             RM_LOGI("%s: reloads %04X %d -> %d of %d (it never runs out)", why, id, count, max, max);
@@ -23428,7 +23458,10 @@ bool ElementDamage(std::uintptr_t enemy, double amount, double now, Reaction onK
     // El Gigante's parasites die by a counter of their own, not their health (bingo_units.h); false: no reaction asked of one
     // (a blast's throw, a shatter's freeze would hold its death).
     if (const int taken = bingounits::GiantPartTakes(enemy, dmg); taken >= 0) {
-        if (taken > 0) PanelHit(taken, false, now);
+        if (taken > 0) {
+            PanelHit(taken, false, now);
+            ChargeModShot(taken);
+        }
         return false;
     }
     if (dmg >= hp->hp) React(enemy, onKill, now, true);
@@ -23449,7 +23482,11 @@ bool ElementDamage(std::uintptr_t enemy, double amount, double now, Reaction onK
     // The panel's DAMAGE counts it as a hit's (the user, 2026-11-22: the flamethrower's "doesn't show
     // as dealing damage in hud"); a death it misses is DriveZeroHealth's.
     const bool done = director::Damage(enemy, dmg);
-    if (done) PanelHit(std::min(dmg, hp->hp), dmg >= hp->hp, now);
+    if (done) {
+        PanelHit(std::min(dmg, hp->hp), dmg >= hp->hp, now);
+        const auto after = engine::ReadHp(enemy);  // what came off: one that lets nothing through costs nothing
+        ChargeModShot(combathud::HealthRemoved(hp->hp, after ? after->hp : 0, dmg));
+    }
     return done;
 }
 
@@ -23980,13 +24017,12 @@ void ClearSupplyCrates(const char* why) {
     g_supply.crates.clear();
 }
 
-// This turn's player: dry, and no gun of theirs never runs out (a unique's or the build's infinite ammo, a curse's).
+// This turn's player: dry, and no gun of theirs never runs out (a unique's or the build's infinite ammo).
 // `room`: a grid cell is free for the rounds (dry, none of their rounds are in it to stack on). Online, this PC's player; this
-// PC's own run is no online run's, so neither its curse nor its guns' infinite ammo is asked (a gun that never runs out never
-// empties: never dry).
+// PC's own run is no online run's, so its guns' infinite ammo is not asked (a gun that never runs out never empties: never
+// dry).
 bool SupplyDry(bool* room = nullptr) {
     const bool online = OnlineArenaOwnsMatch();
-    if (!online && CurseInfinite()) return false;
     std::vector<supply::Cell> cells;
     const auto grid = ReadGrid();
     if (room) *room = std::any_of(grid.begin(), grid.end(), [](const GridCell& c) { return c.record == 0; });
@@ -25411,7 +25447,12 @@ bool BossFlameDamage(std::uintptr_t boss, double amount, double now) {
     const bool giant = bingounits::IsGiant(boss);  // his numbers are the damage, his health stands for his fight
     if (giant && bingounits::GiantWaits(boss)) return false;
     const bool done = director::Damage(boss, dmg);
-    if (done) PanelHit(giant ? dmg : std::min(dmg, hp->hp), false, now);
+    if (done) {
+        PanelHit(giant ? dmg : std::min(dmg, hp->hp), false, now);
+        // What came off: a champion guarded by his men, or one whose health stands for more, takes less than the damage.
+        const auto after = engine::ReadHp(boss);
+        ChargeModShot(giant ? dmg : combathud::HealthRemoved(hp->hp, after ? after->hp : 0, dmg));
+    }
     return done;
 }
 
@@ -25718,6 +25759,7 @@ void DriveFlameStream(double now) {
     }
     if (now >= nextStreamHit) {
         nextStreamHit = now + kStreamHitEvery;
+        const ModShotScope stream(seat, "flamethrower");  // its damage is the gun's own; its burns below are free
         for (const auto& [enemy, dist] : inFlame) {
             (void)dist;
             const double amount = StreamDpsOf(enemy) * kStreamHitEvery * StreamMultiplier(enemy, now);
@@ -26152,6 +26194,7 @@ struct LevelHit {
     std::string gun;
     std::string named;  // the unique that fired (a pierce's log: the Red9 beside its SIG P226 is told from it)
     int seat = -1;  // online (M11b B3): the shooter's seat on the host, whose kills these are (g_procSeat)
+    int payer = -1;  // whose shot it was, online or not: a curse that charges for it (ModShotScope)
 };
 std::vector<LevelHit> g_levelHits;
 
@@ -26167,6 +26210,7 @@ struct HeadshotCheck {
     double chance = 0.0;
     std::string gun;
     int seat = -1;  // online (2026-12-11): the shooter's seat on the host, whose kill a named gun's headshot kill is (g_procSeat)
+    int payer = -1;  // whose shot it was, online or not (ModShotScope)
 };
 std::vector<HeadshotCheck> g_headshotChecks;
 
@@ -26204,7 +26248,7 @@ double LevelPerksOnHit(const OutgoingHit& hit, const rm::HitContext& ctx, double
     return LevelPerksOnHitIn(hit, ctx, multiplier, g->run->state(), LevelSeat(), true);
 }
 void NoteLauncherBlast(const rm::NamedWeaponDef& named, std::uintptr_t enemy, const float at[3], double damage, double now,
-                       int seat);  // below
+                       int seat, int payer);  // below
 
 double LevelPerksOnHitIn(const OutgoingHit& hit, const rm::HitContext& ctx, double multiplier, const rm::RunState& state,
                          LevelSeatState& seat, bool shooterHere) {
@@ -26298,6 +26342,7 @@ double LevelPerksOnHitIn(const OutgoingHit& hit, const rm::HitContext& ctx, doub
     // Online (2026-12-11, the Online: Next Moves workshop: "Named guns online come as solo's") the host plays them for both
     // seats' hits on its enemies, their kills the shooter's (`namedSeat`, g_procSeat).
     const int namedSeat = OnlineHostSpecialsSession() != nullptr ? static_cast<int>(&seat - g_levelSeats.data()) : -1;
+    const int payer = static_cast<int>(&seat - g_levelSeats.data());
     if (const rm::NamedWeaponDef* named = !melee ? ShotNamedGun(state, gun, ctx.weapon_instance_id) : nullptr) {
         if (namedSeat >= 0 && LevelLog("named_online:" + named->id + ":" + std::to_string(namedSeat))) {
             RM_LOGI("named: online, seat %d's %s hits %s: the host plays its trait", namedSeat, named->name.c_str(),
@@ -26324,6 +26369,7 @@ double LevelPerksOnHitIn(const OutgoingHit& hit, const rm::HitContext& ctx, doub
             h.gun = gun;
             h.named = named->id;
             h.seat = namedSeat;
+            h.payer = payer;
             g_levelHits.push_back(std::move(h));
         }
         // Its headshot kill needs no record of the shooter's (the enemy's own head reaction): online the guest's too.
@@ -26331,6 +26377,7 @@ double LevelPerksOnHitIn(const OutgoingHit& hit, const rm::HitContext& ctx, doub
             HeadshotCheck c;
             c.kill = true;
             c.seat = namedSeat;
+            c.payer = payer;
             c.enemy = hit.enemy;
             c.actionAtHit = engine::CurrentActionId(hit.enemy);
             c.part = hit.part;
@@ -26342,7 +26389,7 @@ double LevelPerksOnHitIn(const OutgoingHit& hit, const rm::HitContext& ctx, doub
             g_headshotChecks.push_back(std::move(c));
         }
         if (named->bomblets > 0 && (gun == "grenade_launcher" || gun == "rocket_launcher"))
-            NoteLauncherBlast(*named, hit.enemy, where, hitDamage, now, namedSeat);
+            NoteLauncherBlast(*named, hit.enemy, where, hitDamage, now, namedSeat, payer);
     }
     const GunLevel lv = ShotGunLevel(state, gun, ctx.weapon_instance_id);
     if (lv.base == nullptr || lv.steps <= 0 || !lv.perks().Any()) return mult;
@@ -26363,6 +26410,7 @@ double LevelPerksOnHitIn(const OutgoingHit& hit, const rm::HitContext& ctx, doub
         LevelHit h;
         h.kind = kind;
         h.seat = seatIndex;
+        h.payer = payer;
         h.enemy = hit.enemy;
         std::copy(at, at + 3, h.at);
         h.damage = damage;
@@ -26448,6 +26496,7 @@ struct MineBlast {
     double at = 0.0, damage = 0.0, radius = 0.0, fraction = 0.0;
     int bomblets = 0;
     int seat = -1;  // online: the shooter's seat on the host (a named launcher's), whose kills its blast and bomblets are
+    int payer = -1;  // a named launcher's: whose shot it was, online or not (ModShotScope); a grenade's and a bomb's nobody's
     double bombletFraction = 0.0, bombletRadius = 0.0;
     std::vector<std::pair<std::uintptr_t, std::array<float, 3>>> victims;
 };
@@ -26457,12 +26506,13 @@ MineBlast g_launcherBlast;  // a named launcher's (Thunderclap): its bomblets le
 
 // A named launcher's hit (Thunderclap): its blast's enemies and biggest hit, the bomblets it lets out (DriveLevelHits lands it).
 void NoteLauncherBlast(const rm::NamedWeaponDef& named, std::uintptr_t enemy, const float at[3], double damage, double now,
-                       int seat) {
+                       int seat, int payer) {
     if (!g_launcherBlast.open) {
         g_launcherBlast = {};
         g_launcherBlast.open = true;
         g_launcherBlast.at = now;
         g_launcherBlast.seat = seat;
+        g_launcherBlast.payer = payer;
         g_launcherBlast.bomblets = named.bomblets;
         g_launcherBlast.bombletFraction = named.bomblet_fraction;
         g_launcherBlast.bombletRadius = named.bomblet_radius_m * 100.0;
@@ -26481,6 +26531,7 @@ struct Bomblet {
     float radius = 0.0f;
     std::uintptr_t prop = 0, parent = 0;  // the grenade drawn on its way (a bare model unit on the player), 0 none
     int seat = -1;  // online: its blast's shooter's seat on the host (MineBlast::seat)
+    int payer = -1;  // ... and whose shot it was (MineBlast::payer)
 };
 std::vector<Bomblet> g_bomblets;
 // The hand grenade (uWp06.arc, loaded with every run's stage as every gun and item is); its own explosion is RealBlast's.
@@ -27959,7 +28010,10 @@ void DriveLevelHits(double now) {
                 const std::size_t reach = std::min(behind.size(), static_cast<std::size_t>(std::max(1, h.count)));
                 for (std::size_t k = 0; k < reach; ++k) {
                     const std::uintptr_t enemy = behind[k].second;
-                    DotDamage(enemy, h.damage, now, Reaction::Flyoff);
+                    {
+                        const ModShotScope shot(h.payer, h.gun);
+                        DotDamage(enemy, h.damage, now, Reaction::Flyoff);
+                    }
                     // The one behind is seen to be hit (the user, 2026-12-07: the Red9's pierce showed nothing): a stagger, its
                     // knees where its class has no stagger; a kill blows it away already (DotDamage).
                     bool reacted = false;
@@ -27974,6 +28028,7 @@ void DriveLevelHits(double now) {
             }
             case LevelHitKind::ArrowBlast: {
                 int reached = 0;
+                const ModShotScope shot(h.payer, h.gun);
                 if (alive(h.enemy)) DotDamage(h.enemy, h.damage, now, Reaction::Flyoff);
                 for (const auto& [enemy, d] : EnemiesNear(h.at, static_cast<float>(h.radius), h.enemy)) {
                     (void)d;
@@ -28015,6 +28070,7 @@ void DriveLevelHits(double now) {
         const int blastSeat = OnlineHostSpecialsSession() != nullptr ? static_cast<int>(&s - g_levelSeats.data()) : -1;
         const int procBefore = g_procSeat;
         g_procSeat = blastSeat;  // online: the blast's kills are its shooter's
+        const ModShotScope shot(static_cast<int>(&s - g_levelSeats.data()), s.blastGun);
         std::set<std::uintptr_t> taken;
         for (const auto& v : s.blastVictims) taken.insert(v.first);
         int reached = 0;
@@ -28045,6 +28101,7 @@ void DriveLevelHits(double now) {
             explicit BlastSeat(int seat) : before(g_procSeat) { g_procSeat = seat; }
             ~BlastSeat() { g_procSeat = before; }
         } blastSeat(blast.seat);
+        const ModShotScope shot(blast.payer, "launcher");
         std::set<std::uintptr_t> taken;
         for (const auto& v : blast.victims) taken.insert(v.first);
         int reached = 0;
@@ -28090,6 +28147,7 @@ void DriveLevelHits(double now) {
                 b.damage = blast.damage * blast.bombletFraction;
                 b.radius = static_cast<float>(blast.bombletRadius);
                 b.seat = blast.seat;
+                b.payer = blast.payer;
                 if (g_bombletModel && local) {
                     b.prop = engine::CreateProp(g_bombletModel, local, -1);
                     if (b.prop) {
@@ -28171,6 +28229,7 @@ void DriveLevelHits(double now) {
         int hurt = 0;
         const int procBefore = g_procSeat;
         g_procSeat = it->seat;  // online: its kills its shooter's
+        const ModShotScope shot(it->payer, "launcher");
         for (const auto& [enemy, d] : reached) {
             (void)d;
             DotDamage(enemy, it->damage, now, Reaction::Flyoff);
@@ -28224,6 +28283,7 @@ void DriveLevelHits(double now) {
                 const double left = hp ? static_cast<double>(hp->hp) + 1.0 : 100000.0;
                 const int procBefore = g_procSeat;
                 g_procSeat = it->seat;  // online: the kill its shooter's
+                const ModShotScope shot(it->payer, it->gun);
                 DotDamage(it->enemy, left, now, Reaction::HeadBurst);
                 g_procSeat = procBefore;
                 if (LevelLog("named_headshot")) {
@@ -28989,23 +29049,135 @@ void GuestFollowsAlly(std::uint8_t slot, std::uint64_t epoch, double now) {
 
 
 // ---- "?" stops in the match (rm/stops.h; research/run-stops-design.md) -----------------------------------------------------
-// Frailty's health owed by each seat's gun hits (a share of max health), taken by DriveStops.
-std::array<double, 4> g_curseHurt{};
+// A curse that charges for shooting (curse_toll.h; its state, g_curseBlood and g_curseTolls, above with the online arena's).
+void LogGunToll(const char* who, int seat, const std::string& gun, int taken, const rm::RunController::GunToll& toll, std::int64_t left) {
+    static std::map<std::string, int> logged;  // twelve lines a curse and side
+    if (toll.health > 0.0 && logged[std::string(who) + " health"]++ < 12) {
+        RM_LOGI("curse: %splayer %d's %s takes off %d: Frailty owes %.2f%% of their health", who, seat + 1, gun.c_str(), taken, toll.health * 100.0);
+    }
+    if (toll.naira > 0 && logged[std::string(who) + " naira"]++ < 12) {
+        RM_LOGI("curse: %splayer %d's %s takes off %d: Empty Pockets takes %lld Naira (%lld left)", who, seat + 1, gun.c_str(), taken,
+                static_cast<long long>(toll.naira), static_cast<long long>(left));
+    }
+}
 
-// A gun hit under a stop's curse: Frailty (self_damage_per_shot) owes a share of health, Empty Pockets (supplies_per_damage)
-// pays Naira for the damage. The game has no shot event the mod reads, so a hit is what costs (a miss is free).
-void CurseGunHit(int seat, double damage) {
-    const double self = g->run->PerkEffectSum(rm::EffectKind::SelfDamagePerShot, &rm::EffectParams::fraction);
-    if (self > 0.0) g_curseHurt[static_cast<std::size_t>(std::clamp(seat, 0, 3))] += self;
-    const double perDamage = g->run->PerkEffectSum(rm::EffectKind::SuppliesPerDamage, &rm::EffectParams::value);
-    if (perDamage > 0.0 && damage > 0.0) {
-        const auto cost = static_cast<std::int64_t>(std::ceil(damage * perDamage));
-        const bool paid = g->run->PayShot(cost);
+// The seat whose turn it is pays for what its gun took off (offline).
+void ChargeSeat(int seat, const std::string& gun, int taken) {
+    const auto toll = g->run->GunDamageToll(taken);
+    g_curseBlood[static_cast<std::size_t>(std::clamp(seat, 0, 3))].Add(toll.health);
+    if (toll.naira > 0) g_curseTolls[static_cast<std::size_t>(std::clamp(seat, 0, 1))].Touch(Now());
+    LogGunToll("", seat, gun, taken, toll, g->run->state().supplies.balance());
+}
+
+// A player's landed hit offline (the hook's EnemyHitDone, the mutex held): a gun's costs by the health it took off, as the HUD's
+// DAMAGE counts it (PanelNativeHit): a miss and the damage past a kill are free.
+void ChargeGunHit(const EnemyHitResult& r) {
+    if (!r.attackerIsLocal || r.attacker == 0) return;
+    const int taken = bingounits::IsGiant(r.enemy) ? r.appliedDamage : combathud::HealthRemoved(r.hpBefore, r.hpAfter, r.appliedDamage);
+    if (taken <= 0) return;
+    const int seat = SeatTurn::OfUnit(r.attacker);
+    SeatTurn turn(seat);
+    if (!CurseCharges()) return;
+    const auto held = EquippedWeaponBaseId();
+    const rm::WeaponBaseDef* gun = held ? g->content->FindWeapon(*held) : nullptr;
+    const bool rocket = cursetoll::RocketHit(Now() - LevelSeat().rocketHeldAt < kRocketHitWindow, gun, r.rawDamage);
+    if (!cursetoll::Costs(engine::InMeleeAction(r.attacker), gun, rocket)) return;
+    ChargeSeat(seat, rocket ? "rocket_launcher" : *held, taken);
+}
+
+// Online the host's note of who held a rocket launcher when (solo's is LevelSeatState::rocketHeldAt).
+std::array<double, 2> g_onlineRocketAt{-100.0, -100.0};
+
+// The gun a seat's player holds, online, as the host knows it: the guest's as its own PC says it, this machine's copy of its
+// hands often holding none.
+const rm::WeaponBaseDef* OnlineGunOf(int seat, std::uintptr_t unit) {
+    if (const rm::WeaponBaseDef* gun = seat == 1 ? OnlineGuestGun() : nullptr) return gun;
+    const auto held = EquippedWeaponBaseIdOf(unit);
+    return held ? g->content->FindWeapon(*held) : nullptr;
+}
+
+void OnlineChargeSeat(online_run::HostSession& session, int seat, const std::string& gun, int taken) {
+    rm::RunController::GunToll toll;
+    session.WithSeatRun(seat, [&](rm::RunController& run) { toll = run.GunDamageToll(taken); });
+    if (toll.health <= 0.0) return;
+    if (seat == 0) g_curseBlood[0].Add(toll.health);
+    else OnlineGuestOwes(toll.health);
+    session.ExpectToll(seat, toll.health, Now());  // the drop to come is no hit on them
+    LogGunToll("online: host: ", seat, gun, taken, toll, 0);
+}
+
+// Online, the host: a hit of either player's landed (`taken`: what OnlineStageCombat credits them). The seat's run says what
+// it costs; the host's player pays here, the guest's on their own PC (the supply message's total, online_supply.h).
+void OnlineChargeGunHit(online_run::HostSession& session, int seat, std::uintptr_t attacker, int taken, int raw) {
+    if (seat < 0 || seat > 1 || taken <= 0) return;
+    const rm::WeaponBaseDef* gun = OnlineGunOf(seat, attacker);
+    // A rocket's blast, its launcher gone; or a guest's hit before its PC first said its gun: no kick, so a gun's.
+    const bool rocket = cursetoll::RocketHit(Now() - g_onlineRocketAt[static_cast<std::size_t>(seat)] < kRocketHitWindow, gun, raw);
+    const bool unsaid = seat == 1 && gun == nullptr;
+    if (!cursetoll::Costs(engine::InMeleeAction(attacker), gun, rocket || unsaid)) return;
+    OnlineChargeSeat(session, seat, rocket ? "rocket_launcher" : gun ? gun->id : "gun", taken);
+}
+
+// ... and a gun's damage the mod dealt itself (ModShotScope).
+void ChargeModShot(int taken) {
+    if (g_modShot.payer < 0 || taken <= 0) return;
+    if (OnlineArenaOwnsMatch()) {
+        auto* session = OnlineHostSpecialsSession();
+        if (session != nullptr && g_modShot.payer < 2) OnlineChargeSeat(*session, g_modShot.payer, g_modShot.gun, taken);
+        return;
+    }
+    SeatTurn turn(g_modShot.payer);
+    if (CurseCharges()) ChargeSeat(g_modShot.payer, g_modShot.gun, taken);
+}
+
+// Each tick of a match: the health Frailty is owed comes off, whole points at a time, never under the dying line.
+void DriveCurseBlood(double now) {
+    static int generation = -1;
+    if (generation != g->matchGeneration) {
+        generation = g->matchGeneration;
+        g_curseBlood = {};
+        g_curseTolls = {};
+        g_onlineRocketAt = {-100.0, -100.0};
+    }
+    const bool online = OnlineArenaOwnsMatch();
+    if (online && g->onlineWave.isHost) {
+        for (int seat = 0; seat < 2; ++seat) {
+            const std::uintptr_t unit = g_onlineStageCombat.context.actors[static_cast<std::size_t>(seat)].object;
+            const rm::WeaponBaseDef* gun = unit ? OnlineGunOf(seat, unit) : nullptr;
+            if (gun != nullptr && gun->id == "rocket_launcher") g_onlineRocketAt[static_cast<std::size_t>(seat)] = now;
+        }
+    }
+    const std::size_t own = online && !g->onlineWave.isHost ? 1 : 0;
+    for (std::size_t seat = 0; seat < g_curseBlood.size(); ++seat) {
+        cursetoll::Blood& blood = g_curseBlood[seat];
+        if (blood.owed <= 0.0) continue;
+        const std::uintptr_t unit = !online ? engine::HumanPlayerInSlot(static_cast<int>(seat)) : seat == own ? engine::LocalPlayer() : 0;
+        const auto hp = unit ? engine::ReadHp(unit) : std::nullopt;
+        if (!hp || (ReadOr<std::uint32_t>(unit + re5::off::kPlayerActionFlags, 0) & re5::off::kPlayerDeathMark) != 0) {
+            blood = {};
+            continue;
+        }
+        const int take = blood.Take(hp->hp, hp->max, re5::off::kPlayerDownAtHp);
+        if (take <= 0) continue;
+        // Never under the dying line: 1 written straight in is the game's "in death" (player_rescues.h HealthAfterOwnHurt).
+        const int left = HealthAfterOwnHurt(hp->hp, take, re5::off::kPlayerDownAtHp);
+        if (!engine::WriteHp(unit, left)) continue;
+        g_curseTolls[std::min<std::size_t>(seat, 1)].Add(static_cast<double>(hp->hp - left) / hp->max, now);
+        // A supply crate being taken: the curse's cost is no hit on them (supply_crates.h StepTake).
+        if (online) {
+            OnlineCrateTollTaken(hp->hp - left);
+        } else {
+            for (SupplyCrate& crate : g_supply.crates) {
+                if (crate.taking && crate.taker == static_cast<int>(seat)) crate.take.hp -= hp->hp - left;
+            }
+        }
         static int logged = 0;
-        if (logged < 20) {
-            ++logged;
-            RM_LOGI("curse: a gun hit of %.0f damage costs %lld Naira (%s; %lld left)", damage, static_cast<long long>(cost),
-                    paid ? "paid" : "not enough", static_cast<long long>(g->run->state().supplies.balance()));
+        static double floorTold = -100.0;
+        const bool floor = left <= re5::off::kPlayerDownAtHp && now - floorTold > 20.0;
+        if (floor) floorTold = now;
+        if (logged++ < 24 || floor) {
+            RM_LOGI("curse: %sFrailty takes %d of player %d's health, %d -> %d of %d%s", online ? "online: " : "", hp->hp - left,
+                    static_cast<int>(seat) + 1, hp->hp, left, hp->max, left <= re5::off::kPlayerDownAtHp ? " (a sliver left: it stops here)" : "");
         }
     }
 }
@@ -29277,20 +29449,7 @@ void DriveBonusTime(double now) {
 void DriveStops(double now) {
     rm::RunController& run = *g->run;
     if (!run.HasActiveRun() || !g->match.inMatch) return;
-    for (int seat = 0; seat < 4; ++seat) {
-        double& owed = g_curseHurt[static_cast<std::size_t>(seat)];
-        if (owed <= 0.0) continue;
-        const auto unit = engine::HumanPlayerInSlot(seat);
-        const auto hp = unit ? engine::ReadHp(unit) : std::nullopt;
-        if (!hp || hp->max <= 0 || hp->hp <= re5::off::kPlayerDownAtHp) {
-            owed = 0.0;  // never under the dying line: 1 written straight in is the game's "in death"
-            continue;
-        }
-        const int take = static_cast<int>(std::floor(owed * hp->max));
-        if (take <= 0) continue;
-        owed -= static_cast<double>(take) / hp->max;
-        engine::WriteHp(unit, HealthAfterOwnHurt(hp->hp, take, re5::off::kPlayerDownAtHp));
-    }
+    DriveCurseBlood(now);
     for (const rm::StopRequest& r : run.ConsumeStopRequests()) {
         if (r.kind == "hurt") {
             HurtPlayers(r.fraction, "a stop");
@@ -36384,8 +36543,7 @@ HeldGun GunInHand() {
     h.slot = slot;
     h.id = id;
     h.count = ReadOr<std::int32_t>(slot + re5::off::kSlotCount, 0);
-    h.infinite = (ReadOr<std::uint8_t>(slot + re5::off::kSlotLevelCapacity, 0) & re5::off::kSlotInfiniteBit) != 0 || InfiniteForRecord(slot) ||
-                 CurseInfinite();
+    h.infinite = (ReadOr<std::uint8_t>(slot + re5::off::kSlotLevelCapacity, 0) & re5::off::kSlotInfiniteBit) != 0 || InfiniteForRecord(slot);
     return h;
 }
 
@@ -38667,8 +38825,6 @@ private:
         if (!*ctx.is_melee && hit.enemy != 0 && build.overcharge.every > 0 && g->run->UseOvercharge(ctx.now)) {
             g_overchargeBolts.push_back({hit.enemy, hit.attacker, ctx.now});
         }
-        // A stop's curses on a gun hit (Frailty's health, Empty Pockets' Naira by the damage).
-        if (!*ctx.is_melee && ctx.weapon_id) CurseGunHit(SeatTurn::OfUnit(hit.attacker), hit.damage * mult);
         return static_cast<float>(mult * BingoGuardShare(hit.enemy) * ArmoredShare(hit.enemy, hit.damage * mult, ctx.now));
     }
 
@@ -38719,6 +38875,7 @@ private:
         const double at = Now();
         PanelNativeHit(r, at);
         WatchGunHit(r, at);  // the Cheaters workshop: a magazine that never empties
+        ChargeGunHit(r);     // Frailty's health, Empty Pockets' Naira
         // One of the mod's own explosions (real_blasts.h): whose blast it was, not a thrown grenade's.
         int realSeat = -1;
         const bool real = thrown && IsRealBlastGrenade(r.attacker, &realSeat);

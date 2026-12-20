@@ -119,9 +119,9 @@ bool PerkWorksOnline(const PerkDef& perk) {
             // share (online_run::HostSession::MaxHealthShare), each PC sets its own player's. Supply Line too: supply crates
             // are online since 31ab404c (online_supply_drive.inc reads each seat's), the workshop's "Supply Line joins the
             // online stops' perks once crates are online".
-            case EffectKind::InfiniteAmmo:       // the solo adapter's run keeps its guns full
-            case EffectKind::SelfDamagePerShot:  // ... and charges a gun hit in health
-            case EffectKind::SuppliesPerDamage:  // ... or in Naira
+            // Frailty (HealthPerDamage) works online since its rework (2026-12-20): the host counts what each seat's guns take
+            // off, each PC takes its own player's health (online_supply.h, guestToll). Empty Pockets' Naira stays solo's.
+            case EffectKind::SuppliesPerDamage:  // the solo adapter charges a gun hit in Naira
             case EffectKind::BreakInEachArena:   // online runs have no planned break-ins (RunControllerOptions::break_ins)
             case EffectKind::ReloadOnMeleeKill:  // a melee kill is told apart online only for Krauser's arm
             case EffectKind::ItemOnKill:         // items mid-arena reach no player online

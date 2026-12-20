@@ -1202,14 +1202,13 @@ public:
     /// charm's craft.
     [[nodiscard]] bool StopKeepsItemOut(std::int64_t game_item) const;
     /// Whether `stop` can be met in this run: one that turns drops off (StopTurnsDropsOff, the Quartermaster's Bet) needs
-    /// the adapter's drop control (SetStopDropsWork), the inventory capability (its count of the rounds) and no curse whose
-    /// guns never run out (every round would be kept for nothing).
+    /// the adapter's drop control (SetStopDropsWork) and the inventory capability (its count of the rounds).
     [[nodiscard]] bool StopAvailable(const StopDef& stop) const;
     /// The adapter's word that it can keep ammo and herb drops off for an arena (the RE5 adapter: its item-maker hook).
     void SetStopDropsWork(bool works) { stop_drops_work_ = works; }
     /// The sum of `field` over the active seat's perks' effects of `kind` (their stacks in): e.g. MaxHealthMult's value.
     [[nodiscard]] double PerkEffectSum(EffectKind kind, double EffectParams::* field) const;
-    /// Whether the active seat holds a perk with an effect of `kind` (InfiniteAmmo, NoCrits ...).
+    /// Whether the active seat holds a perk with an effect of `kind` (HealthPerDamage, NoCrits ...).
     [[nodiscard]] bool HasPerkEffect(EffectKind kind) const;
     /// A curse the active seat holds, as the HUD's curse card and the pause screen's RUN card name it (the Curse HUD
     /// Notification workshop, 2026-12-20).
@@ -1233,8 +1232,15 @@ public:
     /// active seat's perks whose condition names the target (Dog Whisperer's classes, Unionized's bosses; each x(1 + value),
     /// as OutgoingBreakdown::target_mult).
     [[nodiscard]] double TargetDamageMult(std::string_view target_class, bool target_is_boss) const;
-    /// A shot paid in Naira (a stop's curse, Empty Pockets): `amount` from the run's Naira; false when there is not enough.
-    bool PayShot(std::int64_t amount);
+    /// What the active seat's guns have just cost it under a curse (the Frailty Rework workshop, 2026-12-20): `taken` is the
+    /// health a gun's hit took off an enemy, so a miss and the damage past a kill are free. Health: Frailty's, a share of the
+    /// player's max health the adapter takes (never the last of it). Naira: Empty Pockets', paid here; with less than it
+    /// costs the rest is taken, with none nothing.
+    struct GunToll {
+        double health = 0.0;
+        std::int64_t naira = 0;
+    };
+    GunToll GunDamageToll(int taken);
 
     /// The arenas (map keys) the next StartRun builds its run map from, and the one it starts
     /// on (-1: drawn from them). Without a pool every node's map key is -1. An online run's stops keep to it (a stop's fight on
@@ -1464,6 +1470,8 @@ private:
     void RecordAscensionWin();
     /// Ascension's Cursed start: one of the stops' curses for the active seat (an online run's: one that works online).
     void GrantAscensionCurse();
+    /// An arena of a run with a Cursed start cleared: its curse sticks no longer (AscensionRecord::kept_curse).
+    void ReleaseKeptCurse();
     /// Every seat's curses not yet fought in: this arena (arena_index) is their first (CurseNote::arena).
     void StampCurses();
     /// Ascension's Break-ins and threat for PlanBreakIns (none at level 0).
@@ -1754,6 +1762,7 @@ private:
     std::shared_ptr<const StopsConfig> online_stops_;  // an online run's stops (Stops())
     std::vector<std::pair<std::string, std::string>> stops_left_out_;
     std::int64_t shot_payments_ = 0;  // shots paid in Naira (a stop's curse): their transaction ids
+    std::array<double, 4> toll_naira_{};  // each seat's part of a Naira owed to Empty Pockets, till it makes a whole one
     std::shared_ptr<const EconomyConfig::Champions::Class> boss_champion_;  // RunControllerOptions::boss_champion
     const EconomyConfig::Champions::Class* champion_ = nullptr;  // this arena's champion (a champion fight)
     std::size_t champion_adds_used_ = 0;                         // the add_at shares it fell past

@@ -151,18 +151,20 @@ TEST_CASE("Online stops: the pool is the stops whose every choice works between 
     // the solo adapter's. The Executioner's Promise (2026-12-13) is two fights and a break-in: solo only.
     CHECK(left == std::set<std::string>{"irving", "quartermaster", "wesker", "flare", "executioner"});
     CHECK(in.size() + left.size() == content->stops().stops.size());
-    // Perks the solo adapter's run alone applies are left out online (endless ammo, a hit's own health or Naira, break-ins, a
-    // melee kill online); a max health change works since the o-stops (each PC sets its own player's from the heartbeat).
+    // Perks the solo adapter's run alone applies are left out online (a hit's own Naira, break-ins, a melee kill online); a max
+    // health change works since the o-stops (each PC sets its own player's from the heartbeat), and Frailty since its rework
+    // (2026-12-20: the host counts each seat's shots, test_curse_toll.cpp).
     CHECK(PerkWorksOnline(*content->FindPerk("stop_uroboros_strain")));
     CHECK_FALSE(PerkWorksOnline(*content->FindPerk("stop_brawler")));
-    CHECK_FALSE(PerkWorksOnline(*content->FindPerk("curse_frailty")));
+    CHECK(PerkWorksOnline(*content->FindPerk("curse_frailty")));
     CHECK_FALSE(PerkWorksOnline(*content->FindPerk("curse_empty_pockets")));
     CHECK_FALSE(PerkWorksOnline(*content->FindPerk("curse_marked")));
     CHECK(PerkWorksOnline(*content->FindPerk("stop_last_breath")));
     CHECK(PerkWorksOnline(*content->FindPerk("curse_dull_rifle")));
     CHECK(std::none_of(online.curses.begin(), online.curses.end(), [](const std::string& c) {
-        return c == "curse_frailty" || c == "curse_empty_pockets" || c == "curse_marked";
+        return c == "curse_empty_pockets" || c == "curse_marked";
     }));
+    CHECK(std::find(online.curses.begin(), online.curses.end(), "curse_frailty") != online.curses.end());
     CHECK_FALSE(online.curses.empty());
     CHECK(online.gifts.empty());  // a remembered gift comes at a boss arena: none online
 }

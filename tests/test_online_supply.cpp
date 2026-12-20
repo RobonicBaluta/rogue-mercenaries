@@ -28,6 +28,7 @@ supply::Message HostMessage() {
     // The curse card's (curse_wire.h): the host's Ascension curse, the stops' ninth, fought for the first time this arena; the
     // guest's the fifth, a stop's from an earlier arena.
     m.curses = {rmre5::cursecard::Pack({1u << 8, 1u << 8, 9}), rmre5::cursecard::Pack({1u << 4, 0, 0, 1u << 4})};
+    m.guestToll = 0x1234;  // what the guest's shots cost it under Frailty (curse_toll.h)
     return m;
 }
 
@@ -81,9 +82,10 @@ TEST_CASE("online supply: a message that is not one whole is refused", "[online-
     REQUIRE(supply::Encode(kHost, HostMessage(), good));
     supply::Message out;
     // Every byte changed alone is refused, save the sequence's (any sequence is a message), the position's floats (any
-    // finite one), the guest's take percent (any of 1..255) and the seats' curses (any set of the nine; checked below).
+    // finite one), the guest's take percent (any of 1..255), the seats' curses (any set of the nine; checked below) and the
+    // guest's toll (any).
     for (std::size_t i = 0; i < good.size(); ++i) {
-        if ((i >= 32 && i < 36) || (i >= 40 && i < 52) || i == 53 || (i >= 54 && i < 62)) continue;
+        if ((i >= 32 && i < 36) || (i >= 40 && i < 52) || i == 53 || i >= 54) continue;
         supply::Packet bad = good;
         bad[i] ^= 0x40;
         INFO("byte " << i);

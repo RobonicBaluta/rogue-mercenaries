@@ -796,25 +796,27 @@ for pid, (name, desc, effects) in skin_traits.items():
 # ---- Curses: a "?" stop's price or bad luck (configs/stops.json; the user's Run Events Workshop answers, 2026-12-02:
 # Frailty "When you shoot it deals damage to you, but when you kill you heal more, and you don't use ammo anymore"; Dull
 # Blades "A specific weapon type deal less damage"; Empty Pockets "Your weapons use naira to shoot, the more damage it deals
-# the more naira it uses"; Marked and Shaky Hands kept as drawn). Routes' curse_chance stays 0. ----
+# the more naira it uses"; Marked and Shaky Hands kept as drawn). Routes' curse_chance stays 0. Frailty and Empty Pockets
+# reworked 2026-12-20 (the Frailty Rework workshop: endless ammo and a heal on every kill made them the way to arena 80 and
+# 210): Frailty "Shooting takes your blood" at half a percent of the full health for every 1,000 damage the guns deal, Empty
+# Pockets 10 Naira for every 100; both by the health the hits take off (a miss and the damage past a kill are free), guns
+# use their ammo as always and kills heal nothing. ----
 def dull(category, label):
     return perk('curse_dull_' + category, 'Dull Blades: ' + label, 'Curse. Your ' + label.lower() + ' deal 30 percent less damage.', 'curse',
                 [{'kind': 'outgoing_damage_mult', 'value': -0.30, 'condition': {'type': 'weapon_category', 'category': category}}], tags=['curse'])
 
 
 perks += [
-    perk('curse_frailty', 'Frailty', 'Curse. Your guns use no ammo, but each gun hit costs 1 percent of your health. Kills heal 3 percent.',
-         'curse', [{'kind': 'infinite_ammo'}, {'kind': 'self_damage_per_shot', 'fraction': 0.01},
-                   {'kind': 'heal_on_kill', 'amount_fraction_of_max': 0.03}], tags=['curse']),
+    perk('curse_frailty', 'Frailty', 'Curse. Every 1,000 damage your guns deal costs half a percent of your health.',
+         'curse', [{'kind': 'health_per_1000_damage', 'fraction': 0.005}], tags=['curse']),
     perk('curse_dull_blades', 'Dull Blades: Handguns', 'Curse. Your handguns deal 30 percent less damage.', 'curse',
          [{'kind': 'outgoing_damage_mult', 'value': -0.30, 'condition': {'type': 'weapon_category', 'category': 'handgun'}}], tags=['curse']),
     dull('shotgun', 'Shotguns'),
     dull('smg', 'Machine Pistols'),
     dull('rifle', 'Rifles'),
     dull('magnum', 'Magnums'),
-    perk('curse_empty_pockets', 'Empty Pockets', 'Curse. Your guns shoot Naira, not ammo: about 15 Naira for every 100 damage. '
-         'With no Naira left they use ammo again.', 'curse', [{'kind': 'infinite_ammo'}, {'kind': 'supplies_per_damage', 'value': 0.15}],
-         tags=['curse']),
+    perk('curse_empty_pockets', 'Empty Pockets', 'Curse. Every 100 damage your guns deal costs 10 Naira.',
+         'curse', [{'kind': 'supplies_per_damage', 'value': 0.1}], tags=['curse']),
     perk('curse_marked', 'Marked', 'Curse. A big one breaks into every arena.', 'curse', [{'kind': 'break_in_each_arena'}], tags=['curse']),
     perk('curse_shaky_hands', 'Shaky Hands', 'Curse. No critical hits.', 'curse', [{'kind': 'no_crits'}], tags=['curse']),
 ]

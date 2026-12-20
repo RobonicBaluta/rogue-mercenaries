@@ -50,6 +50,9 @@ perks that are not already in the game": a new effect, not one the shop's perks 
 ## Curses
 
 - Marked (a big one breaks into every arena) and Shaky Hands (no crits): kept.
-- Frailty, changed: shooting hurts you, kills heal you more, and you use no ammo.
+- Frailty, changed: shooting hurts you, kills heal you more, and you use no ammo. Reworked 2026-12-20 (the Frailty Rework
+  workshop; the endless ammo and the heal made it a buff that carried endless runs): every 1,000 damage the guns deal costs
+  0.5% of the player's health, down to 2 of 1,000, never killing; ammo as always, no heal.
 - Dull Blades, changed: one weapon type deals less damage.
-- Empty Pockets, changed: your guns spend Naira to shoot; the more damage, the more Naira.
+- Empty Pockets, changed: your guns spend Naira to shoot; the more damage, the more Naira. Reworked with Frailty: ammo as
+  always, and every 100 damage costs 10 Naira while there is any.

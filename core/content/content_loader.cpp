@@ -368,12 +368,11 @@ std::vector<ParamRule> EffectRules(EffectKind kind, ConditionKind cond) {
             break;
         case EffectKind::SuppliesKillMult: rules.push_back({"value", true, -0.95, 10.0, false}); break;
         case EffectKind::MaxHealthMult: rules.push_back({"value", true, -0.9, 5.0, false}); break;
-        case EffectKind::SelfDamagePerShot: rules.push_back({"fraction", true, 0.0, 0.5, true}); break;
+        case EffectKind::HealthPerDamage: rules.push_back({"fraction", true, 0.0, 0.5, true}); break;
         case EffectKind::SuppliesPerDamage: rules.push_back({"value", true, 0.0, 100.0, true}); break;
         case EffectKind::ShopDiscount: rules.push_back({"value", true, 0.0, 0.9, true}); break;
         case EffectKind::ChainSeconds: rules.push_back({"value", true, 0.5, 30.0, false}); break;
         case EffectKind::SaleFraction: rules.push_back({"value", true, 0.0, 1.0, true}); break;
-        case EffectKind::InfiniteAmmo:
         case EffectKind::BreakInEachArena:
         case EffectKind::NoCrits:
         case EffectKind::SupplyCratesEverywhere:
@@ -429,7 +428,7 @@ bool ParseEffect(const Diag& d, const json& obj, EffectDef& effect) {
     if (!ReadEnum(d, obj, "kind", effect.kind, ParseEffectKind,
                   "outgoing_damage_mult, incoming_damage_mult, crit, heal_on_kill, supplies_on_kill, "
                   "supplies_on_arena_clear, cheat_death, item_on_kill, item_on_arena_clear, item_on_start, "
-                  "supplies_kill_mult, max_health_mult, infinite_ammo, self_damage_per_shot, supplies_per_damage, "
+                  "supplies_kill_mult, max_health_mult, health_per_1000_damage, supplies_per_damage, "
                   "break_in_each_arena, no_crits, shop_discount, supply_crates_everywhere, reload_on_melee_kill, "
                   "chain_seconds, sale_fraction")) {
         return false;

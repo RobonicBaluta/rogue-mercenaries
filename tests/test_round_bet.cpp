@@ -340,7 +340,7 @@ TEST_CASE("a round: the bag's ammo and the rounds loaded in guns that take ammo;
     CHECK(roundbet::Rounds(grid) == 12 + 50 + 5 + 20);
     CHECK(roundbet::Rounds({}) == 0);
     CHECK(roundbet::Rounds({{0x0201, -3, 0}, {0x0102, 0, 0x0201}}) == 0);
-    // A gun that never runs out (a unique's, the build's, a curse's infinite ammo): neither its rounds nor the bag's of its
+    // A gun that never runs out (a unique's, the build's infinite ammo): neither its rounds nor the bag's of its
     // ammo count, even beside another gun of that ammo; other ammo still does.
     CHECK(roundbet::Rounds({{0x0102, 12, 0x0201, true}, {0x0201, 50, 0}}) == 0);
     CHECK(roundbet::Rounds({{0x0102, 12, 0x0201, true}, {0x0103, 8, 0x0201}, {0x0201, 50, 0}, {0x0104, 5, 0x0203},

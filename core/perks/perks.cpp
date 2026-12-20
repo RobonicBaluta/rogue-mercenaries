@@ -72,8 +72,7 @@ std::string_view EffectKindName(EffectKind k) {
         case EffectKind::ItemOnRunStart: return "item_on_start";
         case EffectKind::SuppliesKillMult: return "supplies_kill_mult";
         case EffectKind::MaxHealthMult: return "max_health_mult";
-        case EffectKind::InfiniteAmmo: return "infinite_ammo";
-        case EffectKind::SelfDamagePerShot: return "self_damage_per_shot";
+        case EffectKind::HealthPerDamage: return "health_per_1000_damage";
         case EffectKind::SuppliesPerDamage: return "supplies_per_damage";
         case EffectKind::BreakInEachArena: return "break_in_each_arena";
         case EffectKind::NoCrits: return "no_crits";
@@ -91,8 +90,8 @@ std::optional<EffectKind> ParseEffectKind(std::string_view name) {
                          EffectKind::Crit, EffectKind::HealOnKill, EffectKind::SuppliesOnKill,
                          EffectKind::SuppliesOnArenaClear, EffectKind::CheatDeath, EffectKind::ItemOnKill,
                          EffectKind::ItemOnArenaClear, EffectKind::ItemOnRunStart, EffectKind::SuppliesKillMult,
-                         EffectKind::MaxHealthMult, EffectKind::InfiniteAmmo, EffectKind::SelfDamagePerShot,
-                         EffectKind::SuppliesPerDamage, EffectKind::BreakInEachArena, EffectKind::NoCrits,
+                         EffectKind::MaxHealthMult, EffectKind::HealthPerDamage, EffectKind::SuppliesPerDamage,
+                         EffectKind::BreakInEachArena, EffectKind::NoCrits,
                          EffectKind::ShopDiscount, EffectKind::SupplyCratesEverywhere, EffectKind::ReloadOnMeleeKill,
                          EffectKind::ChainSeconds, EffectKind::SaleFraction}) {
         if (EffectKindName(k) == name) return k;
@@ -180,8 +179,7 @@ std::vector<std::string> ImpliedCapabilities(const EffectDef& effect) {
         case EffectKind::ItemOnRunStart: add(cap::kInventory); break;
         case EffectKind::SuppliesKillMult: add(cap::kKillEvents); break;
         case EffectKind::MaxHealthMult: break;
-        case EffectKind::InfiniteAmmo: add(cap::kInventory); break;
-        case EffectKind::SelfDamagePerShot: break;
+        case EffectKind::HealthPerDamage: add(cap::kOutgoingDamage); break;
         case EffectKind::SuppliesPerDamage: add(cap::kOutgoingDamage); break;
         case EffectKind::BreakInEachArena: break;
         case EffectKind::NoCrits: add(cap::kOutgoingDamage); break;

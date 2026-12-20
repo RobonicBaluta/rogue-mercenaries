@@ -26,6 +26,10 @@ struct OnlineSupply {
     // Each seat's curses (cursecard::Pack; 0 the host's, 1 the guest's) for the curse card and the RUN card: the host's from its
     // run (Facts), the guest's from the host's message (Hear). Known with `heard`.
     std::array<std::uint32_t, 2> curses{};
+    // Frailty (curse_toll.h): the host's count of what the guest's guns cost it this arena (a share of its full health); the
+    // guest's of what it heard of it.
+    double guestOwes = 0.0;
+    cursetoll::Heard toll;
     int toldHere = -1;  // the "crates on/off" line logged (0/1)
     // This PC's own crate.
     online_supply::Crate mine;
@@ -114,6 +118,7 @@ struct OnlineSupply {
         noAmmo = m->noAmmoDrops;
         takeMult = online_supply::TakeMult(m->guestTakePercent);
         curses = m->curses;
+        if (const double fresh = toll.Fresh(m->guestToll); fresh > 0.0) g_curseBlood[1].Add(fresh);
     }
 
     // The chest spots a new crate may not take: a chest of the arena standing there, the partner's crate, an hourglass.
@@ -316,6 +321,7 @@ struct OnlineSupply {
             m.noAmmoDrops = noAmmo;
             m.guestTakePercent = guestTake ? guestTake : 100;
             m.curses = curses;
+            m.guestToll = cursetoll::ToWire(guestOwes);  // with the next message: three times a second, not one a shot
         }
         const bool changed = !sent.sequence || m.crate.state != sent.crate.state || m.crate.spot != sent.crate.spot ||
                              m.fightArena != sent.fightArena || m.guestSupplyLine != sent.guestSupplyLine ||
@@ -400,6 +406,12 @@ bool OnlineSupplyBroken(std::uintptr_t unit, double now) { return g_onlineSupply
 void ClearOnlineSupply(bool retire) { g_onlineSupply.Clear(retire); }
 bool OnlineSupplyActive() { return g_onlineSupply.epoch != 0; }
 bool OnlineSupplyGiving() { return g_onlineSupply.gift.has_value(); }
+void OnlineCrateTollTaken(int points) {
+    if (g_onlineSupply.mine.state == online_supply::State::Taking) g_onlineSupply.take.hp -= points;
+}
+void OnlineGuestOwes(double share) {
+    if (g_onlineSupply.host && std::isfinite(share) && share > 0.0) g_onlineSupply.guestOwes += share;
+}
 bool OnlineSeatCurses(std::array<std::uint32_t, 2>& out) {
     if (!g_onlineSupply.epoch || !g_onlineSupply.heard) return false;
     out = g_onlineSupply.curses;

@@ -1013,7 +1013,10 @@ void DriveOnlineStage(double now) {
         return;
     }
     if (wave.displayPhase == 1 || wave.displayPhase == 2) g_onlineBonus.Tick(startup, wave.displayPhase == 1, now);
-    if (wave.displayPhase == 1 || wave.displayPhase == 2) DriveOnlineSupply(startup, wave.displayPhase == 1, now);  // the supply crates
+    if (wave.displayPhase == 1 || wave.displayPhase == 2) {
+        DriveOnlineSupply(startup, wave.displayPhase == 1, now);  // the supply crates; the guest hears what its guns cost it
+        DriveCurseBlood(now);                                     // ... and this PC's player pays (Frailty, curse_toll.h)
+    }
     if (!ServiceOnlineHeals(startup, exchange)) {
         StopOnlineStage("Healing could not be verified on its owner.");
         return;

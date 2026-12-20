@@ -2172,7 +2172,8 @@ void RunController::EquipSeat(const CharacterDef& character) {
 void RunController::GrantAscensionCurse() {
     std::vector<std::vector<std::string>> kinds;
     std::vector<std::string> names;
-    // Stops(): an online run's own (OnlineStops: only the curses that work between two machines, Dull Blades and Shaky Hands).
+    // Stops(): an online run's own (OnlineStops: only the curses that work between two machines, Frailty, Dull Blades and
+    // Shaky Hands).
     for (const std::string& id : Stops().curses) {
         const PerkDef* def = content_->FindPerk(id);
         if (def == nullptr || CheckPerk(*def, MakeGateInput(CursePolicy::Only)) != PerkGate::Eligible) continue;
@@ -2188,8 +2189,33 @@ void RunController::GrantAscensionCurse() {
     if (kinds.empty()) return;
     Rng rng = Rng::Derive(run_.seed, "ascension_curse:" + std::to_string(run_.active_seat));
     const auto& kind = kinds[rng.Index(kinds.size())];
-    const std::string& curse = kind[rng.Index(kind.size())];
+    std::string curse = kind[rng.Index(kind.size())];
+    // The last one drawn with no arena cleared since comes again (the Frailty Rework workshop, "It sticks until you clear an
+    // arena"). An online run draws its own: the host's copy of the profile is never saved.
+    if (!online_run_) {
+        auto& kept = profile_.ascension.kept_curse;
+        const auto seat = static_cast<std::size_t>(std::max(0, run_.active_seat));
+        if (kept.size() <= seat) kept.resize(seat + 1);
+        const bool stands = std::any_of(kinds.begin(), kinds.end(), [&](const std::vector<std::string>& k) {
+            return std::find(k.begin(), k.end(), kept[seat]) != k.end();
+        });
+        if (stands) {
+            curse = kept[seat];
+            Event e = MakeEvent(EventType::PerkTriggered);
+            e.Add("source", "ascension").Add("trigger", "curse_kept").Add("perk", curse).Add("seat", run_.active_seat);
+            Emit(std::move(e));
+        }
+        kept[seat] = curse;
+    }
     if (const Status st = GrantPerk(curse, "ascension", CursePolicy::Only, true); !st.ok()) EmitError("ascension_curse", st);
+}
+
+void RunController::ReleaseKeptCurse() {
+    if (online_run_ || !Ascension().cursed_start) return;  // another run's clear leaves it for the next Cursed start
+    // Its own players': a solo run's clear leaves a split-screen partner's.
+    auto& kept = profile_.ascension.kept_curse;
+    for (std::size_t seat = 0; seat < kept.size() && static_cast<int>(seat) < SeatCount(); ++seat) kept[seat].clear();
+    while (!kept.empty() && kept.back().empty()) kept.pop_back();
 }
 
 // ---- local co-op (ROADMAP M10) -------------------------------------------------------------
@@ -4747,6 +4773,7 @@ Result<ArenaResult> RunController::CompleteArena(double now, ArenaEnd end) {
     if (fightStop != nullptr) result.stop_title = fightStop->title;
     run_.results.push_back(result);
     if (!cut) RecordAscensionWin();  // Ascension: a climbing run's winning arena opens the next level (not one cut short)
+    if (!cut) ReleaseKeptCurse();
 
     // A stop's contract (The Bounty Board) and a stop's fight: what they pay now, and the pick in place of the usual one.
     const StopOutcome* arenaPick = nullptr;
@@ -6783,7 +6810,7 @@ bool RunController::StopKeepsItemOut(std::int64_t game_item) const {
 
 bool RunController::StopAvailable(const StopDef& stop) const {
     if (!StopTurnsDropsOff(stop)) return true;
-    return stop_drops_work_ && caps_.Has(cap::kInventory) && !HasPerkEffect(EffectKind::InfiniteAmmo);
+    return stop_drops_work_ && caps_.Has(cap::kInventory);
 }
 
 double RunController::PerkEffectSum(EffectKind kind, double EffectParams::* field) const {
@@ -6891,11 +6918,23 @@ void RunController::StampCurses() {
     }
 }
 
-bool RunController::PayShot(std::int64_t amount) {
-    if (!run_.active || amount <= 0) return amount <= 0;
-    if (run_.supplies.balance() < amount) return false;
-    ++shot_payments_;
-    return DebitSupplies("shot:" + std::to_string(run_.arena_index) + ":" + std::to_string(shot_payments_), amount, "shot") == TxResult::Applied;
+RunController::GunToll RunController::GunDamageToll(int taken) {
+    GunToll toll;
+    if (!run_.active || run_.phase != Phase::ArenaActive || taken <= 0) return toll;
+    toll.health = PerkEffectSum(EffectKind::HealthPerDamage, &EffectParams::fraction) * taken / kTollDamage;
+    const double perDamage = PerkEffectSum(EffectKind::SuppliesPerDamage, &EffectParams::value);
+    if (perDamage <= 0.0) return toll;
+    double& owed = toll_naira_[static_cast<std::size_t>(std::clamp(run_.active_seat, 0, 3))];
+    owed += perDamage * taken;
+    const auto whole = static_cast<std::int64_t>(std::floor(owed + 1e-9));
+    if (whole <= 0) return toll;
+    owed = std::max(0.0, owed - static_cast<double>(whole));
+    const std::int64_t pays = std::min(whole, run_.supplies.balance());
+    if (pays <= 0) return toll;  // no Naira left: nothing to take, and nothing owed later
+    // Its number is the arena's: a run is saved between arenas, so one continued never counts an arena's twice.
+    const std::string tx = "shot:" + std::to_string(run_.arena_index) + ":" + std::to_string(++shot_payments_);
+    if (DebitSupplies(tx, pays, "shot") == TxResult::Applied) toll.naira = pays;
+    return toll;
 }
 
 Status RunController::DevGrantPerk(std::string_view perk_id, bool run_only) {

@@ -11,7 +11,8 @@
 // the owner's name, and puts it back when its own player breaks it. The host's message also carries what only the host's run
 // knows (it keeps both seats' perks and the stops; the guest's PC has no copy of them): a boss or champion fight, the guest's
 // Supply Line, the Quartermaster's Bet, the guest's take length (Scavenger), and each seat's curses for the curse card (the
-// Curse HUD Notification workshop, 2026-12-20: the guest's own, and online "your partner's curse under yours"; curse_wire.h).
+// Curse HUD Notification workshop, 2026-12-20: the guest's own, and online "your partner's curse under yours"; curse_wire.h),
+// and what the guest's shots cost it under Frailty (the Frailty Rework workshop; curse_toll.h: the host settles its hits).
 // No engine, no transport.
 #include <algorithm>
 #include <array>
@@ -51,6 +52,7 @@ struct Message {
     bool noAmmoDrops = false;           // the Quartermaster's Bet keeps ammo out of this arena: no crates for either
     std::uint8_t guestTakePercent = 0;  // the guest's take, percent of take_seconds (Scavenger: 50); 1..255
     std::array<std::uint32_t, 2> curses{};  // each seat's curses (cursecard::Pack of a Wire; seat 0 the host's, 1 the guest's)
+    std::uint16_t guestToll = 0;            // the health the guest's guns cost it this arena so far (cursetoll::ToWire)
     bool operator==(const Message&) const = default;
 };
 
@@ -69,7 +71,8 @@ inline bool Valid(const Message& m) {
                    return c < (1u << 31) && cursecard::Valid(cursecard::Unpack(c));
                });
     }
-    return !m.fightArena && !m.guestSupplyLine && !m.noAmmoDrops && m.guestTakePercent == 0 && m.curses == std::array<std::uint32_t, 2>{};
+    return !m.fightArena && !m.guestSupplyLine && !m.noAmmoDrops && m.guestTakePercent == 0 && m.curses == std::array<std::uint32_t, 2>{} &&
+           m.guestToll == 0;
 }
 
 namespace detail {
@@ -87,7 +90,8 @@ inline float Float(std::uint32_t b) {
 
 /// The wire: 15, the slot, protocol 23, 0, "RMU1", the two challenges, the arena's epoch, the sequence; the direction (1 the
 /// host's, 2 the guest's), the crate's state, spot and progress, its position; the host's flags (1 a fight, 2 the guest's Supply
-/// Line, 4 the Bet), the guest's take percent, and each seat's curses in four bytes (54-57 the host's, 58-61 the guest's).
+/// Line, 4 the Bet), the guest's take percent, each seat's curses in four bytes (54-57 the host's, 58-61 the guest's), and
+/// what the guest's guns cost it in two (62-63).
 /// Every other byte is 0 (Decode encodes again and compares).
 inline bool Encode(const Binding& b, const Message& m, Packet& p) {
     using namespace online_inventory;
@@ -109,6 +113,8 @@ inline bool Encode(const Binding& b, const Message& m, Packet& p) {
     for (std::size_t s = 0; s < 2; ++s) {
         for (std::size_t i = 0; i < 4; ++i) p[54 + s * 4 + i] = static_cast<std::uint8_t>((m.curses[s] >> (8 * i)) & 0xFFu);
     }
+    p[62] = static_cast<std::uint8_t>(m.guestToll & 0xFFu);
+    p[63] = static_cast<std::uint8_t>(m.guestToll >> 8);
     return true;
 }
 
@@ -133,6 +139,7 @@ inline bool Decode(const Binding& b, const Packet& p, Message& out) {
         m.curses[s] = static_cast<std::uint32_t>(p[54 + s * 4]) | (static_cast<std::uint32_t>(p[55 + s * 4]) << 8) |
                       (static_cast<std::uint32_t>(p[56 + s * 4]) << 16) | (static_cast<std::uint32_t>(p[57 + s * 4]) << 24);
     }
+    m.guestToll = static_cast<std::uint16_t>(p[62] | (p[63] << 8));
     Packet expected{};
     const Binding peer{b.peerSlot, b.localSlot, b.peerChallenge, b.localChallenge, b.epoch};
     if (!Encode(peer, m, expected) || p != expected) return false;
