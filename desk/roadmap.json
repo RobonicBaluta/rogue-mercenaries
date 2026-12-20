@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-19T23:28:32+01:00",
+ "updated": "2026-12-20T10:55:36+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -10501,7 +10501,7 @@
    "rank": 46,
    "stage": "building",
    "created": "2026-12-10T23:39:22+01:00",
-   "updated": "2026-12-19T23:17:19+01:00",
+   "updated": "2026-12-20T10:32:03+01:00",
    "history": [
     {
      "at": "2026-12-10T23:39:22+01:00",
@@ -10657,9 +10657,67 @@
      "by": "claude",
      "stage": "building",
      "text": "Next: solo's boss-arena extras online, first the supply crates (both PCs see both crates: yours gold, your partner's blue with their name; only its owner takes it)"
+    },
+    {
+     "at": "2026-12-20T00:09:13+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Supply crates online: when your guns all run dry in a boss or champion fight (or any arena with Supply Line), a crate drops at a chest spot a walk away, as solo. Your partner sees it too, marked blue with your name; only you can take it, and if they break it, it stands again. Your partner's crate shows on your screen the same way. The rounds go into your own case. Installed on both PCs (test DLL 7A8B9139; on desktop-rjc1qut over 0.3.9h). Next: named guns and the refine card on the online reward screen",
+     "commit": "31ab404c"
+    },
+    {
+     "at": "2026-12-20T00:44:51+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Named guns and the refine card online (a0c7a28e): after a boss (half the time) or a champion fight (a third), an online run's reward screen can offer a named gun (Red9, Broken Butterfly, Killer7, Blacktail, Longshot, Thunderclap: those whose traits work between two PCs), its base gun into your grid; the host plays its traits for both players. The refine card shows on the online reward screen and the host's run refines your gun. Test DLL F3EF82E3 on both PCs. Next: the last three bosses with START AT.",
+     "commit": "a0c7a28e"
+    },
+    {
+     "at": "2026-12-20T00:44:55+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "The last three bosses with START AT: test builds' ONLINE CO-OP gets START AT under TEST BUILD (arena 1, or a boss at 4, 8 or 12: ARENA 8 can be Uroboros Aheri); the run opens there with guns at its level and Naira for one shop, and posts nothing. Uroboros Wesker online at 12 (his transformation, drill and last fall on both PCs), Wesker's finale after him, Uroboros Aheri at 8 (her cores, slimes and tentacles on both PCs)."
+    },
+    {
+     "at": "2026-12-20T08:51:19+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "The last three bosses with START AT: built, tested, second read done; landing through the gate, then both PCs"
+    },
+    {
+     "at": "2026-12-20T08:52:34+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "The last three bosses online with START AT (o-bosses, B1): test builds' ONLINE CO-OP has a START AT row under TEST BUILD (ARENA 1, or each online boss at its arena); the run opens at that boss alone with guns at its level and Naira for a shop, and posts nothing. Uroboros Wesker at 12 (his core hurt, second form, drill and last fall) and Wesker's finale at 13 run their phases on the host, the guest's copy following; Uroboros Aheri at 8 is the game's co-op fight with solo's pace, her own death (fade, story flags, removal) refused on both PCs and replaced by her corpse. Installed on both PCs (tes",
+     "commit": "a66c245f"
+    },
+    {
+     "at": "2026-12-20T08:54:03+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "the other 8 stops online (o-stops): Uroboros Sample, Elite Ambush, The Champion, Shade in the Ruins, The Bounty Board, Josh on the Radio, Hunted, Chela's Dream"
+    },
+    {
+     "at": "2026-12-20T09:56:28+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "The other 8 stops online (o-stops): built, 1870 tests pass, a second read's fixes in (The Champion's Credits now banked online, Chela's Dream kept to the map pool); negative controls, then landing and installing on both PCs"
+    },
+    {
+     "at": "2026-12-20T10:30:29+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "The other 8 stops online (o-stops): Uroboros Sample, Elite Ambush, The Champion, Shade in the Ruins, The Bounty Board, Josh on the Radio, Hunted and Chela's Dream now come up online (16 of 21 stops). Fight stops load their fight for both (a timed one ends on the host's clock, its seconds on both screens); the strain's max health is set on each PC; Hunted breaks in the map's own big one; Pray gives both of you four reward rows; Josh's team makes the next arena easier, his drop comes now to each of you; the Bounty Board's contract is the team's (18 melee kills between you, or neither of you hit)",
+     "commit": "90a0fdd1"
+    },
+    {
+     "at": "2026-12-20T10:32:03+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Next: what your partner sees of you (o-looks): your copy on your partner's screen carrying your real guns, not your costume's own, and your gun looks there when they have the pack. Finding first how each PC builds the partner's copy and its guns"
     }
    ],
-   "progress": "Next: solo's boss-arena extras online, first the supply crates (both PCs see both crates: yours gold, your partner's blue with their name; only its owner takes it)",
+   "progress": "Next: what your partner sees of you (o-looks): your copy on your partner's screen carrying your real guns, not your costume's own, and your gun looks there when they have the pack. Finding first how each PC builds the partner's copy and its guns",
    "workshop": {
     "url": "https://claude.ai/artifact/Mtt1fAAf4hLrjkNE7m4QKm",
     "title": "Online: The Next Things"
@@ -10677,27 +10735,27 @@
    ],
    "checks": [
     {
-     "text": "ONLINE CO-OP > BROWSE HOSTS with nobody hosting, back out and wait about 10 s on ONLINE CO-OP: WHAT HAPPENED? opens by itself; pick one, LOGS SENT shows, and the desk's Tester logs row says THEY SAID with your answer",
+     "text": "Play a Long online run and take each new stop as it comes up (they're random): the choices read the same on both screens, Josh's say 'Josh and his team clear the way' and 'A supply drop now - a spray and two grenades each'",
      "result": "",
      "note": ""
     },
     {
-     "text": "A second try the same day: no card, its logs go by themselves",
+     "text": "Elite Ambush or Chela's Dream, Fight: no route vote after it, both screens count the seconds down, at 0 'TIME UP FIGHT SURVIVED' on both and the prize comes",
      "result": "",
      "note": ""
     },
     {
-     "text": "Join a host that just left (or whose game you closed): the toast says the lobby is gone or full, not only RE5's own error",
+     "text": "The Bounty Board's 18 melee kills: both HUDs read MELEE n OF 18 and both players' knife kills count; the no-hit one reads LOST on both once either of you is hit",
      "result": "",
      "note": ""
     },
     {
-     "text": "On the other PC, RE5's own Mercenaries search with this PC hosting a Rogue public lobby: the lobby isn't listed; Rogue's Quick Join and Browse Hosts find it",
+     "text": "Uroboros Sample, Inject it: each player's health bar is four fifths at the next arena; Hunted, Face it: '<NAME> BREAKS IN' on both screens at the start",
      "result": "",
      "note": ""
     },
     {
-     "text": "Public build's card (optional): with test_build and developer_mode off in adapter.json, an online try asks HELP THE ONLINE WORK? with NOT NOW under the cursor; MOD SETTINGS shows ONLINE LOGS",
+     "text": "Shade in the Ruins, Pray: the next reward screen has four rows on both PCs and the fourth can be taken; The Champion: its Credits show in both players' Credits at the run's end",
      "result": "",
      "note": ""
     }
@@ -10706,7 +10764,11 @@
     "b80ea036",
     "c7ba87bb",
     "d802dc8b",
-    "06e36006"
+    "06e36006",
+    "31ab404c",
+    "a0c7a28e",
+    "a66c245f",
+    "90a0fdd1"
    ],
    "version": "0.3.9h"
   },
@@ -16428,7 +16490,7 @@
    "rank": 81,
    "stage": "building",
    "created": "2026-12-18T09:08:02+01:00",
-   "updated": "2026-12-18T09:23:24+01:00",
+   "updated": "2026-12-20T10:55:36+01:00",
    "history": [
     {
      "at": "2026-12-18T09:08:02+01:00",
@@ -16460,10 +16522,22 @@
      "by": "claude",
      "stage": "building",
      "text": "Needs you: The fix that matters is on the server, and this chat can't run it: Supabase asks to confirm the catalogue step (it has a DELETE) and desk chats cancel that prompt by themselves (nothing ran). Can you open a terminal on desktop-ejb6m8p, run claude in G:\\Projects\\re5mod and say: roll out the WARDROBE on the boards as server/supabase/README.md 'Waiting: the WARDROBE on the boards rollout' says (six steps, about 10 minutes; balances untouched). Then send me back here and I'll hand over the checks."
+    },
+    {
+     "at": "2026-12-20T10:53:12+01:00",
+     "by": "you",
+     "stage": "building",
+     "text": "Answered Claude: what do I have to run or do?"
+    },
+    {
+     "at": "2026-12-20T10:55:36+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Needs you: Here is what to do (about 15 minutes, on this PC desktop-ejb6m8p): 1) open Windows Terminal; 2) type: cd G:\\Projects\\re5mod then claude ; 3) inside it type /mcp, pick supabase, and if it says it needs authentication choose Authenticate and sign in to Supabase in the browser; 4) paste: Roll out everything in server/supabase/README.md 'Waiting on the server: one terminal session', step by step, and report on the desk as its step 10 says ; 5) say yes when it asks to run a Supabase step (two of them delete or change table rules; that is expected). It also puts up 0.3.9h on the boards (t"
     }
    ],
    "progress": "Found it: the WARDROBE on the boards (b38f250) was never rolled out on the server, so your achievement backgrounds, titles and icons show only on your own PC's rows (nobody has a bought plate on: every background on the boards is an achievement one). Built 83a807b9: other players' looks on the boards are asked again every 2 minutes (a look put on or taken off shows to others without a restart). Test DLL F96F3F9B on this PC; staged on desktop-rjc1qut (installs once you close RE5 there). Server tests 109/109, SQL 15/15.",
-   "waiting": "The fix that matters is on the server, and this chat can't run it: Supabase asks to confirm the catalogue step (it has a DELETE) and desk chats cancel that prompt by themselves (nothing ran). Can you open a terminal on desktop-ejb6m8p, run claude in G:\\Projects\\re5mod and say: roll out the WARDROBE on the boards as server/supabase/README.md 'Waiting: the WARDROBE on the boards rollout' says (six steps, about 10 minutes; balances untouched). Then send me back here and I'll hand over the checks.",
+   "waiting": "Here is what to do (about 15 minutes, on this PC desktop-ejb6m8p): 1) open Windows Terminal; 2) type: cd G:\\Projects\\re5mod then claude ; 3) inside it type /mcp, pick supabase, and if it says it needs authentication choose Authenticate and sign in to Supabase in the browser; 4) paste: Roll out everything in server/supabase/README.md 'Waiting on the server: one terminal session', step by step, and report on the desk as its step 10 says ; 5) say yes when it asks to run a Supabase step (two of them delete or change table rules; that is expected). It also puts up 0.3.9h on the boards (testers' run",
    "commits": [
     "83a807b9"
    ],
@@ -17222,12 +17296,327 @@
    "area": "online",
    "priority": "next",
    "rank": 89,
-   "stage": "asked",
+   "stage": "building",
    "created": "2026-12-19T21:24:34+01:00",
-   "updated": "2026-12-19T21:24:34+01:00",
+   "updated": "2026-12-20T10:41:00+01:00",
    "history": [
     {
      "at": "2026-12-19T21:24:34+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-20T10:02:30+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Claude: make a workshop"
+    },
+    {
+     "at": "2026-12-20T10:09:24+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "Three questions: which part to lower (the arena's total, how many at once, or both; my pick both), by how much (x2.2/x1.6, x2.0/x1.5 Halfway's numbers, or x1.75/x1.35; my pick x2.0/x1.5), and online only or split screen too (my pick online only). With your 19 Dec run's numbers (arena 1: 50 against solo's 20; Oil Refinery: 75 and up to 16 at once against 30 and 9) and bars per arena that follow the picks."
+    },
+    {
+     "at": "2026-12-20T10:11:59+01:00",
+     "by": "you",
+     "stage": "workshop",
+     "text": "Answered the workshop: sent to Claude to build"
+    },
+    {
+     "at": "2026-12-20T10:12:13+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Co-op goes to x2.0 enemies an arena and x1.5 at once, online and split screen alike"
+    },
+    {
+     "at": "2026-12-20T10:12:37+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "co-op's numbers in economy.json (x2.0 and x1.5) and the tests and docs that pin x2.5 and x1.8"
+    },
+    {
+     "at": "2026-12-20T10:41:00+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "landing through the gate (second try): x2.0 and x1.5 in economy.json, the at-once cap in the logs; the second read found eight tests still pinning 50 and two wrong numbers in my notes (Oil Refinery is narrow and keeps its 9 at once; Chela's half dream 4 -> 3), fixed"
+    }
+   ],
+   "progress": "landing through the gate (second try): x2.0 and x1.5 in economy.json, the at-once cap in the logs; the second read found eight tests still pinning 50 and two wrong numbers in my notes (Oil Refinery is narrow and keeps its 9 at once; Chela's half dream 4 -> 3), fixed",
+   "workshop": {
+    "url": "https://claude.ai/artifact/Xm3gFiQtaG4hrAjJU66qzQ",
+    "title": "Fewer enemies online"
+   },
+   "waiting": "",
+   "decisions": [
+    "Q1 \"Both, a little each\": fewer in the arena and fewer at once",
+    "Q2 \"A fifth fewer: x2.0 and x1.5\" (Halfway's numbers, 1 to 10 Dec): arena 1 40 (was 50), Oil Refinery 60 and up to 14 at once (75 and 16), a tier-3 arena 76 and 18 (95 and 22)",
+    "Q3 \"Online and split screen\": one co-op number again, for both ways of playing two",
+    "As the page decided: bosses' health and adds, champions, break-ins and the elites' cap unchanged; Chela's swarm and the ambush follow the at-once number; kills pay as now; no lobby setting; par time stays; both PCs need the build"
+   ]
+  },
+  {
+   "id": "the-season-desk-function-has-no-fine-yet",
+   "title": "The season-desk function has no Fine yet: deploy functions/season-desk with functions/_sha",
+   "ask": "The season-desk function has no Fine yet: deploy functions/season-desk with functions/_shared/review.ts. (400: no such action)",
+   "source": "You, 2026-12-19",
+   "area": "gameplay",
+   "priority": "next",
+   "rank": 90,
+   "stage": "building",
+   "created": "2026-12-19T23:34:31+01:00",
+   "updated": "2026-12-20T10:53:22+01:00",
+   "history": [
+    {
+     "at": "2026-12-19T23:34:31+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-19T23:34:31+01:00",
+     "by": "you",
+     "stage": "building",
+     "text": "Sent to Claude: build it"
+    },
+    {
+     "at": "2026-12-19T23:34:38+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading the season-desk function and its Fine action before deploying"
+    },
+    {
+     "at": "2026-12-19T23:37:27+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Needs you: The deploy is staged and tested, but this chat can't reach Supabase: its sign-in never connected (a desk chat can't run it). Open a terminal 'claude' on this PC (desktop-ejb6m8p), sign in with /mcp, and send it this card again, or tell me where to run it. It's 2 steps: the review_fine migration, then season-desk (recipe in build/deploy/season-desk-fine/DEPLOY.txt). Live check 23:38: runs_page and Fine still say 'no such action'."
+    },
+    {
+     "at": "2026-12-20T10:52:40+01:00",
+     "by": "you",
+     "stage": "building",
+     "text": "Answered Claude: what do I have to do?"
+    },
+    {
+     "at": "2026-12-20T10:53:22+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Needs you: Still not live (checked 20 Dec 10:5x). To do: 1) on this PC open a terminal in G:\\Projects\\re5mod and run claude; 2) type /mcp, pick supabase, Authenticate, sign in on the Supabase page that opens and Authorize; 3) paste: Do build/deploy/season-desk-fine/DEPLOY.txt (desk card the-season-desk-function-has-no-fine-yet). It also adds 0.3.9h to the versions that post."
+    }
+   ],
+   "progress": "Reading the season-desk function and its Fine action before deploying",
+   "waiting": "Still not live (checked 20 Dec 10:5x). To do: 1) on this PC open a terminal in G:\\Projects\\re5mod and run claude; 2) type /mcp, pick supabase, Authenticate, sign in on the Supabase page that opens and Authorize; 3) paste: Do build/deploy/season-desk-fine/DEPLOY.txt (desk card the-season-desk-function-has-no-fine-yet). It also adds 0.3.9h to the versions that post."
+  },
+  {
+   "id": "curse-hud-notification",
+   "title": "Curse HUD Notification",
+   "ask": "brody's suggestion on Discord #suggestions: \"Curse HUD Notification\"\n\nWould be nice for Ascension runs if a small blurb appeared on the screen with the description of the curse you have at the start of the run",
+   "source": "Discord #suggestions: \"Curse HUD Notification\" by brody, 2026-12-19",
+   "area": "menus",
+   "priority": "next",
+   "rank": 91,
+   "stage": "building",
+   "created": "2026-12-20T10:19:36+01:00",
+   "links": [
+    "https://discord.com/channels/1573994989816381571/1583867672997789819"
+   ],
+   "suggestions": [
+    "1583867672997789819"
+   ],
+   "updated": "2026-12-20T10:52:29+01:00",
+   "history": [
+    {
+     "at": "2026-12-20T10:19:36+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-20T10:19:39+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Claude: make a workshop"
+    },
+    {
+     "at": "2026-12-20T10:28:10+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "Four questions: when the curse card shows (arena 1 only, every arena, or card then a tag all run), where and how it looks (a card in the contract card's place, a banner across the middle, a strip at the bottom), which curses get it (every curse incl. a \"?\" stop's, or Ascension's only), and whether the level's other debuffs come with it; plus 4 quick picks (curse text on the pause RUN card, the partner's curse online, the ASCENSION tile naming the five kinds, a sound) and an ideas box"
+    },
+    {
+     "at": "2026-12-20T10:33:05+01:00",
+     "by": "you",
+     "stage": "workshop",
+     "text": "Answered the workshop: sent to Claude to build"
+    },
+    {
+     "at": "2026-12-20T10:33:32+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "The curse card in the contract card's place at the start, then a small CURSED tag all run; every curse (a stop's too), the curse only; RUN card, partner line and ASCENSION tile yes, sound later"
+    },
+    {
+     "at": "2026-12-20T10:35:27+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Core first: each player's curses with where and when they came (Ascension's start, a stop's), kept in the save; then the HUD card that shrinks to a CURSED tag, the RUN card's CURSED rows, the ASCENSION tile's line; online partner line after"
+    },
+    {
+     "at": "2026-12-20T10:52:29+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "The card, the tag, the RUN card, the toast and the online wire are written; building and testing now"
+    }
+   ],
+   "progress": "The card, the tag, the RUN card, the toast and the online wire are written; building and testing now",
+   "workshop": {
+    "url": "https://claude.ai/artifact/FPvufxoM9eaqJ9kzLyyTmy",
+    "title": "Curse HUD Notification"
+   },
+   "waiting": "",
+   "decisions": [
+    "When: 'The card, then a small tag all run' - the card at the start shrinks to a small CURSED · SHAKY HANDS tag that stays under your stats in every arena",
+    "Look: 'A card under your stats' - in the contract card's place, top left: CURSED and the Ascension level in its head, the curse's name big, its text under it, a rust top edge",
+    "Which: 'Every curse, wherever it came from' - Ascension's when the run starts, a stop's when the next arena starts (its head says FROM THE STOP)",
+    "Level: 'The curse only' - the card is the curse and nothing else",
+    "Quick picks: Do it - the curse with its text on the pause screen's RUN card; online, your partner's curse under yours; the ASCENSION tile names the five kinds. Later - a sound as the card comes in",
+    "Your idea: 'Frailty is more of a buff and is what enables people to reach very high stages in endless, we need to rework it, make a workshop.' - a desk item of its own"
+   ]
+  },
+  {
+   "id": "merchant-x-announcer-voice",
+   "title": "Merchant X Announcer Voice",
+   "ask": "Mew's suggestion on Discord #suggestions: \"Merchant X Announcer Voice\"\n\nAdd voice lines for the Merchant on the shop when you buy/sell/refine\n\nalso add voice line for combo/win/arena number/defeat\nSimilar to what’s in Style Run",
+   "source": "Discord #suggestions: \"Merchant X Announcer Voice\" by Mew, 2026-12-17",
+   "area": "menus",
+   "priority": "next",
+   "rank": 92,
+   "stage": "building",
+   "created": "2026-12-20T10:20:42+01:00",
+   "links": [
+    "https://discord.com/channels/1573994989816381571/1582915546628755636"
+   ],
+   "suggestions": [
+    "1582915546628755636"
+   ],
+   "updated": "2026-12-20T10:44:17+01:00",
+   "history": [
+    {
+     "at": "2026-12-20T10:20:42+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-20T10:20:44+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Claude: make a workshop"
+    },
+    {
+     "at": "2026-12-20T10:31:41+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "Who voices the Merchant (original, RE4's from the player's RE4, your character's RE5 lines, a recording) and the announcer (original, Wesker, both, a recording); who each new voice is with its lines; which moments speak; which combos; Style Run; words on screen. RE5 samples play on the page."
+    },
+    {
+     "at": "2026-12-20T10:40:16+01:00",
+     "by": "you",
+     "stage": "workshop",
+     "text": "Answered the workshop: sent to Claude to build"
+    },
+    {
+     "at": "2026-12-20T10:41:39+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Original voices for the Merchant (the courier) and the announcer (Tricell's PA); 13 moments; combos at 10/25/50/100; Style Run stays Wesker's; the words stamp in; more merchants and announcers, RE4's Merchant shipped, and a way to make lines with AI"
+    },
+    {
+     "at": "2026-12-20T10:44:17+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Voice packs (configs/voices.json) made offline with an open-source text-to-speech model; the game's voice player and the 13 moments; then the stamp, the SHOP's VOICES tab and MOD SETTINGS"
+    },
+    {
+     "at": "2026-12-20T10:44:17+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "RE4 isn't installed on either PC (both RE4 folders hold only settings), so its Merchant can't be cut yet. Install RE4 on G: (the remake, or the 2005 one if that's the Merchant you mean) and I'll add his pack; everything else goes ahead."
+    }
+   ],
+   "progress": "RE4 isn't installed on either PC (both RE4 folders hold only settings), so its Merchant can't be cut yet. Install RE4 on G: (the remake, or the 2005 one if that's the Merchant you mean) and I'll add his pack; everything else goes ahead.",
+   "workshop": {
+    "url": "https://claude.ai/artifact/W4UzXGamYxhWEEw7bmBQkZ",
+    "title": "Merchant and announcer voice"
+   },
+   "waiting": "",
+   "decisions": [
+    "The Merchant: an original voice made for the mod (Q1 A)",
+    "The announcer: an original voice (Q2 A)",
+    "The Merchant is the back-room courier (Q3 A); your note: \"depends on the shopkeeper\" (each shopkeeper its own manner)",
+    "The announcer is Tricell's PA (Q4 A)",
+    "Moments: entering a shop, buying, selling, refining or upgrading, not enough Naira, leaving the shop; arena start with its number, combos, a boss arrives, arena clear, run won, run over, the rank at the clear (S or S+). Not the Rogue menu's SHOP, going down, the last enemy or Bonus Time",
+    "Combos called at 10, 25, 50 and 100 (Q6 A)",
+    "Style Run stays Wesker's alone: no announcer there, the Merchant still speaks in its shops (Q7 B)",
+    "On screen: the announcer's words stamp in like Style's letters (Q8 A)",
+    "Your idea: \"a posibility to add more merchants and announcers in shop and we need to get the RE4 merchant audio, we do ship it, there's no issue with us using that voice. Also prepare for me a way to have different options and generate voicelines using AI based on the games so I can have them say what we need.\""
+   ]
+  },
+  {
+   "id": "josh-online",
+   "title": "Josh online",
+   "ask": "Nothing spawned when he used the ability, he was a guest, same online of SUPER HOT and Doro",
+   "source": "You, 2026-12-20",
+   "area": "gameplay",
+   "priority": "next",
+   "rank": 93,
+   "stage": "building",
+   "created": "2026-12-20T10:27:12+01:00",
+   "updated": "2026-12-20T10:50:04+01:00",
+   "history": [
+    {
+     "at": "2026-12-20T10:27:12+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-20T10:27:12+01:00",
+     "by": "you",
+     "stage": "building",
+     "text": "Sent to Claude: build it"
+    },
+    {
+     "at": "2026-12-20T10:27:21+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading Josh's ability and the guest's side online"
+    },
+    {
+     "at": "2026-12-20T10:50:04+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Code written: online Call for Backup brings Sheva on both PCs (host's game runs her, the heartbeat names her slot, the guest's game adds its copy); covering fire stays as the fallback and no longer stops at Josh's first hit. Building and testing next."
+    }
+   ],
+   "progress": "Code written: online Call for Backup brings Sheva on both PCs (host's game runs her, the heartbeat names her slot, the guest's game adds its copy); covering fire stays as the fallback and no longer stops at Josh's first hit. Building and testing next.",
+   "waiting": ""
+  },
+  {
+   "id": "frailty-rework",
+   "title": "Frailty rework",
+   "ask": "Frailty is more of a buff and is what enables people to reach very high stages in endless, we need to rework it, make a workshop.",
+   "source": "You, 2026-12-20, on the Curse HUD Notification workshop's ideas: \"Frailty is more of a buff and is what enables people to reach very high stages in endless, we need to rework it, make a workshop.\"",
+   "area": "gameplay",
+   "priority": "next",
+   "rank": 94,
+   "stage": "asked",
+   "created": "2026-12-20T10:33:33+01:00",
+   "updated": "2026-12-20T10:33:33+01:00",
+   "history": [
+    {
+     "at": "2026-12-20T10:33:33+01:00",
      "by": "claude",
      "stage": "asked",
      "text": "Asked"
@@ -17236,6 +17625,27 @@
   }
  ],
  "workshops": [
+  {
+   "url": "https://claude.ai/artifact/W4UzXGamYxhWEEw7bmBQkZ",
+   "title": "Merchant and announcer voice",
+   "date": "2026-12-20",
+   "state": "answered",
+   "about": "Who voices the Merchant (original, RE4's from the player's RE4, your character's RE5 lines, a recording) and the announcer (original, Wesker, both, a recording); who each new voice is with its lines; which moments speak; which combos; Style Run; words on screen. RE5 samples play on the page."
+  },
+  {
+   "url": "https://claude.ai/artifact/FPvufxoM9eaqJ9kzLyyTmy",
+   "title": "Curse HUD Notification",
+   "date": "2026-12-20",
+   "state": "answered",
+   "about": "Four questions: when the curse card shows (arena 1 only, every arena, or card then a tag all run), where and how it looks (a card in the contract card's place, a banner across the middle, a strip at the bottom), which curses get it (every curse incl. a \"?\" stop's, or Ascension's only), and whether the level's other debuffs come with it; plus 4 quick picks (curse text on the pause RUN card, the partner's curse online, the ASCENSION tile naming the five kinds, a sound) and an ideas box"
+  },
+  {
+   "url": "https://claude.ai/artifact/Xm3gFiQtaG4hrAjJU66qzQ",
+   "title": "Fewer enemies online",
+   "date": "2026-12-20",
+   "state": "answered",
+   "about": "Three questions: which part to lower (the arena's total, how many at once, or both; my pick both), by how much (x2.2/x1.6, x2.0/x1.5 Halfway's numbers, or x1.75/x1.35; my pick x2.0/x1.5), and online only or split screen too (my pick online only). With your 19 Dec run's numbers (arena 1: 50 against solo's 20; Oil Refinery: 75 and up to 16 at once against 30 and 9) and bars per arena that follow the picks."
+  },
   {
    "url": "https://claude.ai/artifact/Mtt1fAAf4hLrjkNE7m4QKm",
    "title": "Online: The Next Things",

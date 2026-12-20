@@ -123,40 +123,60 @@ The Cheaters workshop (https://claude.ai/artifact/71TMiAFKCJnzc1Qq5P4mer, desk `
   closed as fine; `review_recheck` over season 1 (2,208 runs) held one run, God_Wesker's run_0274 (arena 18, 3,029 points a
   kill).
 
-## Waiting: the WARDROBE on the boards rollout (2026-12-14, asked again 2026-12-18)
+## Waiting on the server: one terminal session (2026-12-20)
 
-Desk cards `wardrobe` and `background-in-leaderboards` (the user, 2026-12-18: "leaderboards backgrounds don't show for other
-users, just yourself, all cosmetics should show as they are for everyone else too"). Until it is live, a player's
-achievement looks (titles, plates and banners, badges and emblems, name colours) show only on their own PC's boards; no one
-has a season plate on, so every background on the boards is one of these. Desk `-p` chats can't run step 1: its
-`delete from public.season_tiers` asks for Supabase's confirm, which they cancel at once (2026-12-14, 2026-12-18). A
-terminal `claude` on desktop-ejb6m8p has gone through with no prompt (2026-12-10, 2026-12-12). Don't reword the SQL to dodge
-the check.
+Four parts of main are not live, and `season-desk` from main needs all of them, so they go up together, in this order. Desk
+`-p` chats can't do it: the catalogue's `delete from public.season_tiers` and review_fine's `drop constraint` ask for
+Supabase's confirm, which they cancel at once (2026-12-14, 2026-12-18), and some have no Supabase sign-in at all. A terminal
+`claude` on desktop-ejb6m8p has gone through with no prompt (2026-12-10, 2026-12-12). Don't reword the SQL to dodge the check.
 
-Checked on 2026-12-18: `node --test server/supabase/tests/*.ts` 109 of 109, `season_sql.mjs` 15 of 15 on PGlite (it has a
-case for exactly this: "the WARDROBE on the boards (20261214120000)"). Live then: the catalogue's 47 rows equal the first 47
-of `20261211100100_season_catalogue.sql` (so applying it again only adds the 13 hidden achievement items), `looks` without
-`pc`, `season` v4 = 7e8402e's files, `submit` v11 and `season-desk` v5 from 2026-12-17 with 7e8402e's `season.ts` and its
-data files.
+- **The WARDROBE on the boards** (desk `wardrobe`, `background-in-leaderboards`; the user, 2026-12-18: "leaderboards
+  backgrounds don't show for other users, just yourself, all cosmetics should show as they are for everyone else too"):
+  until it is live, a player's achievement looks (titles, plates and banners, badges and emblems, name colours) show only on
+  their own PC's boards; no one has a season plate on, so every background on the boards is one of these.
+- **The Interactive Leaderboard** (desk `interactive-leaderboard`): `review_fine`, `review_hold`, `runs_page`, the
+  NIGHTMARE boss ceiling in `receipt.ts`.
+- **Public lobbies** (desk `online-2`, F1 "post"): the `lobbies` table and function, `season-desk`'s `lobbies` (the bot's
+  VM deploy is separate).
+- **0.3.9h on the boards**: the tester build is out with leaderboards on, but `0.3.9h` is not in `versions`, so its runs wait
+  in the players' outboxes.
 
-1. Read-only first: `select wallet, status, sum(amount) from ledger where id <= (select max(id) from ledger) group by 1, 2
-   order by 1, 2`, `select count(*) from owned`, `select count(*) from catalogue` (47), `list_migrations`.
-2. `apply_migration` `season_catalogue_achievement_looks` = `migrations/20261211100100_season_catalogue.sql` as it is
-   (catalogue 60 after). It must go before the deploys: `award` and `giveMissingLooks` give its new items, and `owned.item`
-   points at the catalogue.
-3. `apply_migration` `wardrobe_boards` = `migrations/20261214120000_wardrobe_boards.sql` (`looks.pc`, `season_pc_shown`,
-   `season_looks` and `season_link` replaced; it touches nothing of `review`).
-4. Deploy from main, verify_jwt off, entrypoint `<slug>/index.ts`, each file as `<path under functions/>`:
-   - `season`: `season/index.ts`, `_shared/http.ts`, `season.ts`, `season_data.ts`, `achievements.ts`,
-     `achievements_data.ts`, `receipt.ts`;
+Checked: 2026-12-18 `season_sql.mjs` 15 of 15 on PGlite (with "the WARDROBE on the boards (20261214120000)"); 2026-12-20
+`node --test server/supabase/tests/*.ts` 123 of 123 on main, `season_sql.mjs` not run again (this PC was out of memory: C:
+full). Live on 2026-12-18: the catalogue's 47 rows equal the first 47 of `20261211100100_season_catalogue.sql` (applying it
+again only adds the 13 hidden achievement items), `looks` without `pc`, `season` v4 = 7e8402e's files, `submit` v11 and
+`season-desk` v5 from 2026-12-17 with 7e8402e's `season.ts` and its data files.
+
+0. Tests: `node --test server/supabase/tests/*.ts` and `season_sql.mjs` (its header says how; PGlite is in
+   `G:/Projects/night-chronicle/node_modules/.pnpm/@electric-sql+pglite@0.4.3/node_modules/@electric-sql/pglite/dist/index.js`).
+   Stop on a failure.
+1. Read-only: `list_migrations`, `list_edge_functions` (anything newer than the versions above: read it back and compare
+   before replacing it); `select wallet, status, sum(amount) from ledger where id <= (select max(id) from ledger) group by 1,
+   2 order by 1, 2` (keep the maximum id), `select count(*) from owned`, `select count(*) from catalogue` (47).
+2. `insert into public.versions (version, bounty) values ('0.3.9h', true) on conflict (version) do update set bounty = true;`
+3. `apply_migration` `season_catalogue_achievement_looks` = `migrations/20261211100100_season_catalogue.sql` as it is
+   (catalogue 60 after). Before the deploys: `award` and `giveMissingLooks` give its new items, and `owned.item` points at
+   the catalogue.
+4. `apply_migration` `wardrobe_boards` = `migrations/20261214120000_wardrobe_boards.sql`.
+5. `apply_migration` `review_fine` = `migrations/20261219120000_review_fine.sql`.
+6. `apply_migration` `lobbies` = `migrations/20261219230000_lobbies.sql`.
+7. Deploy from main, verify_jwt off, entrypoint `<slug>/index.ts`, each file as its path under `functions/`:
+   - `season`: `season/index.ts`, `_shared/http.ts`, `_shared/season.ts`, `_shared/season_data.ts`,
+     `_shared/achievements.ts`, `_shared/achievements_data.ts`, `_shared/receipt.ts`;
    - `submit`: `submit/index.ts` and the same six `_shared` files (it also fixes submit v11's `tierOf(...).id` slip);
-   - `season-desk`: `season-desk/index.ts`, those six, `review.ts` and `notices.ts`.
-   `kofi` and `steam-link` (v2) import `season.ts` too but need nothing of this: `season_link` is SQL (step 3).
-5. Read each function back (`get_edge_function` lands in a tool-results file: parse its `files`, compare with the repo's
-   after CRLF to LF). Then step 1's queries again: the same sums per wallet and status for the ids up to step 1's maximum,
-   owned only grown by LADDER looks given to those who earned them (`via = 'achievement'`), catalogue 60.
-6. A state ask from the game now answers `pc`: a normal package wearing an achievement look logs `season: the boards show
-   your achievement looks: ...` once; `select wallet, pc from looks where pc <> '{}'` lists it.
+   - `season-desk`: `season-desk/index.ts`, those six, `_shared/review.ts`, `_shared/notices.ts`, `_shared/lobbies.ts`;
+   - `lobbies` (new): `lobbies/index.ts`, `_shared/http.ts`, `_shared/lobbies.ts`.
+   `kofi`, `steam-link` and `notices` need nothing of this (`season_link` is SQL, step 4).
+8. Read each function back (`get_edge_function` lands in a tool-results file: parse its `files`, compare with the repo's
+   after CRLF to LF). Then step 1's queries again: the same sums per wallet and status up to step 1's maximum id, owned only
+   grown by LADDER looks given to those who earned them (`via = 'achievement'`), catalogue 60, `looks` has `pc`.
+9. Smoke, with the publishable key: `season` GET 405 and `{}` 400; `lobbies` `{"action":"count"}` 200; `submit` `{}` 400.
+10. Report on the desk: `python tools/bugdesk/bugdesk.py work background-in-leaderboards note "server rolled out: ..."`
+    (and a note on `interactive-leaderboard` and `online-2`), a line in TASKS under each, and this section moved to a dated
+    "Rolled out" one.
+
+Afterwards a normal package wearing an achievement look logs `season: the boards show your achievement looks: ...` once and
+`select wallet, pc from looks where pc <> '{}'` lists it; other PCs' boards show it within two minutes (83a807b9).
 
 ## Not built yet
 
