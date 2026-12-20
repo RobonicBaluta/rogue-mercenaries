@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-20T19:09:03+01:00",
+ "updated": "2026-12-20T19:33:33+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -782,12 +782,14 @@
     {
      "text": "Host a Short run with TEST BUILD ON (ONLINE CO-OP), a partner joins: arena 4 is the Uroboros, on its own stage on both PCs",
      "result": "",
-     "note": ""
+     "note": "",
+     "again": "0.3.9j"
     },
     {
      "text": "Arena 4: both screens show \"Boss: Uroboros\" and its boss bar, and on the guest's screen it moves and attacks (not frozen, not invisible)",
      "result": "",
-     "note": ""
+     "note": "",
+     "again": "0.3.9j"
     },
     {
      "text": "Shoot the Uroboros from either PC: its bar goes down on both screens; when it dies the arena clears on both and the run goes on",
@@ -797,7 +799,8 @@
     {
      "text": "The boss stays the boss: 15 s into arena 4 it does not turn into a Big Man Majini champion fight (that would mean the guest's PC did not see it)",
      "result": "",
-     "note": ""
+     "note": "",
+     "again": "0.3.9j"
     },
     {
      "text": "After a Short run won, a new Short run's arena 4 can also be U-8 or Popokarimu: that boss fights on both screens too",
@@ -6737,7 +6740,8 @@
     {
      "text": "From arena 2 on, SAVE AND LEAVE agreed by the partner: both leave, and CONTINUE ONLINE RUN in ONLINE CO-OP starts that arena again",
      "result": "",
-     "note": ""
+     "note": "",
+     "again": "0.3.9j"
     },
     {
      "text": "Stand still for 90 s with enemies left: the STUCK? card shows on both screens; holding Y moves only you",
@@ -6933,27 +6937,32 @@
     {
      "text": "Arena 1 starts with no stop for each pick: your Deck as Krauser (Face Paint) with Spare Quiver, then Claire with Grenadier, Sheva BSAA with Close Support, Wesker Midnight. A toast like \"Your Longbow: 35 -> 1, as the host has it.\" is fine; a stop at arena 1 is not.",
      "result": "",
-     "note": ""
+     "note": "",
+     "again": "0.3.9j"
     },
     {
      "text": "On arena 2 or later, cut one PC's network for about 20 s: both games go back to ONLINE CO-OP by themselves, the PC's lobby opens, the Deck shows WAITING FOR <host>, then REJOIN <host>'S RUN; A puts both READY and the stopped arena starts again. B on that card says NOT NOW and CONTINUE ONLINE RUN stays.",
      "result": "",
-     "note": ""
+     "note": "",
+     "again": "0.3.9j"
     },
     {
      "text": "Close the Deck's RE5 mid-run (arena 2 or later), restart it, press CONTINUE ONLINE RUN: the REJOIN card shows and A carries on the same run. Close the PC's RE5 instead: the Deck waits with a 5:00 countdown until the PC's CONTINUE ONLINE RUN.",
      "result": "",
-     "note": ""
+     "note": "",
+     "again": "0.3.9j"
     },
     {
      "text": "Arena 4 is a real boss (Uroboros, U-8 or Popokarimu) on both screens, never the Wesker probe. In a Long run, arena 7's route offers Mkono or Jill, never Aheri; Jill kicks, sweeps, rolls and jumps down on both screens, nobody can rescue her, and once killed she clears the arena and stays down.",
      "result": "",
-     "note": ""
+     "note": "",
+     "again": "0.3.9j"
     },
     {
      "text": "The Deck joins the PC's Rogue lobby: READY starts as before. With the Deck's mod off (its dinput8.dll moved out), the PC shows NO ROGUE MOD and the arena never starts with it.",
      "result": "",
-     "note": ""
+     "note": "",
+     "again": "0.3.9j"
     },
     {
      "text": "On the Deck, an elite's or mini-boss's health tag is full, not empty. Put Flash Rounds in ORGANIZE's TEAM BOX and take them back out with none left in your bag: they come back, no \"There is no room\".",
@@ -7172,7 +7181,8 @@
     {
      "text": "Host before the Deck joins: the empty seat says WAITING m:ss counting up and how the lobby is listed (LISTED WORLDWIDE); a sound plays when the Deck comes in and again when it readies up",
      "result": "",
-     "note": ""
+     "note": "",
+     "again": "0.3.9j"
     },
     {
      "text": "Wear a mod skin on the PC that the Deck doesn't have (e.g. HUNK RE2R): on the Deck only, the PC's card shows the slot's own model's portrait, a MODEL MISSING chip and a line naming the mod it needs; the PC's own screen says nothing about it",
@@ -11061,12 +11071,14 @@
     {
      "text": "Lobby on both PCs: a DAILY FOR TWO chip; your card is your seat of the day (host the day's character, guest the partner's) with the day's perks; CHARACTER and PERKS locked; after READY each wears it",
      "result": "",
-     "note": ""
+     "note": "",
+     "again": "0.3.9j"
     },
     {
      "text": "Play past the first arena: both characters right on both screens. Afterwards on each PC DAILY RUN shows FOR TWO TODAY: PLAYED (or the score once the run is banked), ONLINE CO-OP's row says PLAYED TODAY, and the solo daily is still open",
      "result": "",
-     "note": ""
+     "note": "",
+     "again": "0.3.9j"
     },
     {
      "text": "Same day, the other PC hosts a daily for this one: here READY does nothing and the note says You played today's co-op daily: LEAVE",
@@ -18928,9 +18940,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 96,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-20T16:51:57+01:00",
-   "updated": "2026-12-20T17:19:45+01:00",
+   "updated": "2026-12-20T19:32:56+01:00",
    "history": [
     {
      "at": "2026-12-20T16:51:57+01:00",
@@ -18961,9 +18973,22 @@
      "by": "claude",
      "stage": "building",
      "text": "The first build: the daily's costume, Furnace and stuck arenas, the run kept at each clear, outfit health, solo's starting bag, the partner's real guns, the ONLINE CHECK card"
+    },
+    {
+     "at": "2026-12-20T19:11:18+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Built, its tests pass, read twice by fresh eyes; merging it now, then both PCs"
+    },
+    {
+     "at": "2026-12-20T19:32:56+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "First build on both PCs: the daily and Furnace start, a stuck arena loads again by itself, the run is kept as each arena is won, an online run has solo's bag and your outfit's health, and your partner's copy holds their real guns. The 29 perks come in the second build.",
+     "commit": "f50bd643"
     }
    ],
-   "progress": "The first build: the daily's costume, Furnace and stuck arenas, the run kept at each clear, outfit health, solo's starting bag, the partner's real guns, the ONLINE CHECK card",
+   "progress": "First build on both PCs: the daily and Furnace start, a stuck arena loads again by itself, the run is kept as each arena is won, an online run has solo's bag and your outfit's health, and your partner's copy holds their real guns. The 29 perks come in the second build.",
    "workshop": {
     "url": "https://claude.ai/artifact/4a2khzYkdL5mFTgTsZPZn2",
     "title": "Online: what broke"
@@ -18977,6 +19002,56 @@
     "S1 off: test builds show an ONLINE CHECK card only when health, guns or perks differ from what they should be, and it goes to the desk with the logs",
     "O1 two: the first build has the starts, the saved run, health, bags and the partner's guns; the second the 29 perks",
     "Their idea: \"the online questionaire in the shop is annoying as hell, I would rather have it separate and that's it\" (its own card)"
+   ],
+   "checks": [
+    {
+     "text": "Daily: the host sets DAILY FOR TWO to ON, the partner joins, READY on both. Arena 1 starts with each of you as the day's character and outfit; nobody is sent back.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Furnace online (START AT ARENA 4 UROBOROS, or reach it as arena 4): the Uroboros comes on both screens. \"Preparing arena\" never stays.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "On the host: start a run with an outfit that has its own gun, and a supply perk. Same guns and same health as that outfit solo, and no ONLINE CHECK card at the left. If the card shows, it names what is off.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "On the guest: the same, with another outfit that has its own gun and a supply perk. Same guns and health as solo, no ONLINE CHECK card.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Look at your partner on each screen: they hold the gun they really have, also after they change guns.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Win arena 1 and cut one PC's network on the reward screen. CONTINUE ONLINE RUN says ARENA 1'S REWARD and you are both back at the same reward, with the money paid once.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "A stuck arena, on purpose: in the host's adapter.json, inside \"dev\", add \"online_test_stuck\": 2. Arena 1 stands still 20 s and loads again by itself on both PCs. 20 s later the host gets ANOTHER ARENA, TRY AGAIN, STOP AND KEEP THE RUN, and the guest reads that the host is choosing. Leave it 20 s: another arena loads and starts.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "The same once more (restart the host's game first), choosing STOP: both are back in ONLINE CO-OP and nothing starts by itself. Then take online_test_stuck out again.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Host a lobby and stay alone in it: the other seat is empty and says WAITING, never NO ROGUE MOD. When the partner joins, their card comes up as before.",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "f50bd643"
    ]
   },
   {
@@ -19230,7 +19305,7 @@
    "rank": 99,
    "stage": "building",
    "created": "2026-12-20T18:10:58+01:00",
-   "updated": "2026-12-20T18:48:08+01:00",
+   "updated": "2026-12-20T19:15:34+01:00",
    "history": [
     {
      "at": "2026-12-20T18:10:58+01:00",
@@ -19267,9 +19342,48 @@
      "by": "claude",
      "stage": "building",
      "text": "The second read found another reason they keep coming: a rule for an arena's last enemy finished far, unhurt Lickers by itself, and new ones came for them. Fixing that too, then building again"
+    },
+    {
+     "at": "2026-12-20T19:15:34+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Built and tested (both trees, 39 of 39; with the old behaviour put back the new tests fail). Waiting its turn at the gate to land, then installing"
     }
    ],
-   "progress": "The second read found another reason they keep coming: a rule for an arena's last enemy finished far, unhurt Lickers by itself, and new ones came for them. Fixing that too, then building again",
+   "progress": "Built and tested (both trees, 39 of 39; with the old behaviour put back the new tests fail). Waiting its turn at the gate to land, then installing",
+   "waiting": ""
+  },
+  {
+   "id": "online-the-29-perks",
+   "title": "Online: the 29 perks",
+   "ask": "Perks don't seem to work (the second build of Online: what broke: the 29 perks that fall short online, and 7 outfits' traits, made to work as they do solo)",
+   "source": "You, 2026-12-20: \"Perks don't seem to work\"; the Online: what broke workshop's O1 \"Two builds: starts first, then perks\"",
+   "area": "online",
+   "priority": "next",
+   "rank": 101,
+   "stage": "decided",
+   "created": "2026-12-20T19:33:27+01:00",
+   "updated": "2026-12-20T19:33:33+01:00",
+   "history": [
+    {
+     "at": "2026-12-20T19:33:27+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-20T19:33:33+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "The second build, after your try of the first: 29 perks and 7 outfits' traits made to work online as they do solo"
+    }
+   ],
+   "progress": "The second build, after your try of the first: 29 perks and 7 outfits' traits made to work online as they do solo",
+   "decisions": [
+    "P1 quiet: no badges in the PERKS list; they are just made to work",
+    "O1 two: it comes after the first build's test, and what you find there goes into it",
+    "My call, as the page said: your own grenade kills count for your perks online, and Clean Sweep goes by the hits you take yourself"
+   ],
    "waiting": ""
   }
  ],
