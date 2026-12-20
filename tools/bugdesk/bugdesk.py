@@ -41,7 +41,11 @@ Discord claim (Unclaim). It reads them at most every 20 seconds (the top earners
                                                         code>/<host|guest>-<steam>.zip, unpacked beside it, with SESSION.md
     python tools/bugdesk/bugdesk.py tests-config [--version V] [--out FILE]   the checks the game's TESTS screen shows, from
                                          the online cards being built or tested (default: the next package's version,
-                                         configs/tests.json)
+                                         configs/tests.json); each says since which version its part is the same, so a
+                                         tester's answer stands until a build changes it
+    python tools/bugdesk/bugdesk.py reask CARD#N... [--version V]   the build being made changes what these checks look at:
+                                         testers are asked again (a check's own card built again, or its words changed,
+                                         asks again by itself)
     python tools/bugdesk/bugdesk.py album-files ALBUM...   each song of the albums (configs/music.json ids) named as the
                                          song: its file in core/music/, its id, its converted file and the names inside
                                          it (a rename on the Albums page does it for that song)
@@ -1493,7 +1497,11 @@ def claude_work(item_id: str, stage: str, text: str, workshop: str = "", title: 
             if it.get("workshop"):
                 rm_workshop(doc, it["workshop"]["url"], state="answered")
         if tests:
+            again = {c.get("text"): c["again"] for c in it.get("checks") or [] if c.get("again")}  # reask's, kept with the same words
             it["checks"] = [{"text": one_line(t, 400), "result": "", "note": ""} for t in tests]
+            for c in it["checks"]:
+                if c["text"] in again:
+                    c["again"] = again[c["text"]]
         elif stage == "testing":
             for c in it.get("checks") or []:
                 c["result"], c["note"] = "", ""
@@ -1533,7 +1541,8 @@ def cli_roadmap(item_id: str = "") -> None:
             print("\nChecks for the user's test:")
             for c in it["checks"]:
                 mark = {"pass": "PASS", "fail": "FAIL"}.get(c.get("result"), "----")
-                print(f"  [{mark}] {c['text']}" + (f"  (their note: {c['note']})" if c.get("note") else ""))
+                print(f"  [{mark}] {c['text']}" + (f"  (their note: {c['note']})" if c.get("note") else "")
+                      + (f"  (asked again from {c['again']})" if c.get("again") else ""))
         for key, label in (("links", "Links"), ("commits", "Commits")):
             if it.get(key):
                 print(f"\n{label}: " + ", ".join(it[key]))
@@ -3372,16 +3381,60 @@ def next_package_version() -> str:
         return next_version(mod_version())
 
 
+def check_since(item: dict, check: dict, cid: str, version: str, before: dict) -> str:
+    """The version that last changed what a check looks at: a tester's answer from it on still stands (the user's R1 "once",
+    the Questions out of the shop workshop, 2026-12-20: "It's asked again only when a build changes that part, or when
+    something you marked DIDN'T gets a fix"). `before` is the last package's tests.json. This package's own version when the
+    check is new there, its words changed, or its card was built again since (a commit noted on it after that sheet was
+    "made"); else what the last one said. `reask` (the check's "again") can only make it later."""
+    last = str(before.get("version") or "")
+    old = next((c for c in before.get("checks") or [] if isinstance(c, dict) and c.get("id") == cid), None)
+    since = version
+    made = iso_ts(str(before.get("made") or ""))  # 0 (a sheet from before it was written): asked again
+    if old and made and VERSION_ARG.match(last) and old.get("text") == one_line(str(check.get("text", "")), 1000):
+        if not any(h.get("commit") and iso_ts(h.get("at")) > made for h in item.get("history") or []):
+            since = str(old.get("since") or last)
+    again = str(check.get("again") or "")
+    if VERSION_ARG.match(again) and version_key(again) > version_key(since):
+        since = again
+    return since if version_key(since) <= version_key(version) else version
+
+
+def reask(cids: list[str], version: str = "") -> str:
+    """The build being made changes what these checks look at, though it is another card's work: testers are asked again."""
+    version = (version or "").strip() or next_package_version()
+    if not VERSION_ARG.match(version):
+        raise DeskError(f"the version looks like 0.3.7b, not {version!r}")
+
+    def go(doc):
+        for cid in cids:
+            card, _, n = cid.rpartition("#")
+            checks = rm_find(doc, card).get("checks") or [] if card else []
+            if not n.isdigit() or not 1 <= int(n) <= len(checks):
+                raise DeskError(f"no such check: {cid} (a card's id, # and the check's number: online-work#2)")
+            checks[int(n) - 1]["again"] = version
+        return cids
+    change_roadmap(go)
+    return f"reask: {', '.join(cids)}: testers are asked again from {version}"
+
+
 def tests_config(version: str = "", out: Path | None = None) -> tuple[Path, dict]:
     """configs/tests.json: the checks of the online cards (area online, and the card online-work) that are Building or To
     test, in the board's order, each with its id <card>#<n>, a short label and its full text; and, from desk/check_guide.json
     (T5 "ingame", T6 "desk"), the moment of the run the in-game guide asks it at, the proof key its logs write, whether it
-    needs the tester's eyes, and the strip's short words for it."""
+    needs the tester's eyes, and the strip's short words for it; and since which version its part is the same (check_since,
+    from the last package's configs/tests.json)."""
     version = (version or "").strip() or next_package_version()
     if not VERSION_ARG.match(version):
         raise DeskError(f"the version looks like 0.3.7b, not {version!r}")
     doc = load_roadmap()
     guide = load_guide()
+    try:
+        before = json.loads(TESTS_JSON.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        before = {}
+    if not isinstance(before, dict):
+        before = {}
     pri = {p: n for n, p in enumerate(PRIORITIES)}
     cards = [it for it in doc["items"] if (it.get("area") == TEST_AREA or it.get("id") == TEST_CARD)
              and it.get("stage") in TEST_STAGES and it.get("checks")]
@@ -3394,8 +3447,9 @@ def tests_config(version: str = "", out: Path | None = None) -> tuple[Path, dict
             cid = f"{it['id']}#{n}"
             checks.append({"id": cid, "card": it["id"],
                            "label": test_label(str(it.get("title") or it["id"]), TEST_LABEL_MOST - len(suffix)) + suffix,
-                           "text": one_line(str(c.get("text", "")), 1000), **guide.get(cid, {})})
-    cfg = {"version": version, "checks": checks}
+                           "text": one_line(str(c.get("text", "")), 1000), **guide.get(cid, {}),
+                           "since": check_since(it, c, cid, version, before)})
+    cfg = {"version": version, "made": now_iso(), "checks": checks}
     path = Path(out) if out else TESTS_JSON
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
@@ -5832,6 +5886,13 @@ def main(argv: list[str]) -> int:
             print(f"tests-config: {len(cfg['checks'])} check(s) for {cfg['version']} written to {repo_rel(Path(os.path.abspath(path)))}")
             for c in cfg["checks"]:
                 print(f"  {c['id']:34} {c['label']:28}  {clip(c['text'], 90)}")
+            return 0
+        if args and args[0] == "reask":
+            version = option(args, "--version")
+            if len(args) < 2:
+                print("usage: bugdesk.py reask CARD#N... [--version V]   (the build being made changes what these checks look at)")
+                return 2
+            print(reask(args[1:], version))
             return 0
         desk = Desk()
         if not args or args[0] == "serve":

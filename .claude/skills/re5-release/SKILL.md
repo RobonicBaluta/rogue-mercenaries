@@ -48,7 +48,8 @@ foreach ($c in @(@{Version=$v}, @{Version=$v;Unlocked=$true}, @{Version=$v;Manua
 
 **A closed beta is a test build** (the user's Online: What's Next workshop, 2026-12-09, T1 "beta" and T3 "auto"): first
 `python tools/bugdesk/bugdesk.py tests-config --version $v` (configs/tests.json: the version's online checks for the game's
-TESTS screen; commit it with the version), then add `TestBuild=$true` to every hashtable above. That package's adapter.json
+TESTS screen; commit it with the version; its "since" per check says from which version a tester's answer still stands: a card
+built again asks its own checks again, and `bugdesk.py reask CARD#N` before this names other cards' checks the build changed), then add `TestBuild=$true` to every hashtable above. That package's adapter.json
 gets `"test_build": true`: online bosses, more enemy types and champion fights for the host (the TEST BUILD row turns them
 off), the TESTS row, and each online session's and crash's logs uploaded to the desk's TESTER LOGS view on their own
 (server/supabase/README.md, "Tester logs"). A lettered version the user says goes public is packaged without it, like a

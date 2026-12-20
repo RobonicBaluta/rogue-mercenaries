@@ -2,8 +2,9 @@
 // The user's picks in the Online: The Next Level workshop (2026-12-10):
 //   T5 "ingame": in tester builds a thin strip at the top of an online arena names the step for this moment of the run
 //      ("The Uroboros moves and attacks on both screens"), with LB+Y for WORKED and LB+X for DIDN'T (the user's LB+A would be
-//      the knife's slash in RE5's RE4-style Type A controls: test_guide.h). Between arenas the shop lists the steps just
-//      played in a TESTS tab, each marked in one press. TESTS keeps the whole list; MOD SETTINGS > TEST GUIDE hides the strip.
+//      the knife's slash in RE5's RE4-style Type A controls: test_guide.h). After the run YOUR ONLINE RUN asks what was
+//      played and not answered (run_questions.h; the shop's own TESTS tab came out: "I would rather have it separate"); ONLINE
+//      CO-OP > TESTS keeps the whole list; MOD SETTINGS > TEST GUIDE hides the strip.
 //   T6 "desk": the adapter writes `test proof: <key> pass|fail <detail>` where it sees each check's fact, on the host or the
 //      guest; the desk reads the uploads for them. Most of them are read here, by watching the arena's state each tick, so
 //      the online code itself stays as it was; the few facts only a local flow knows say so themselves (testproof::Prove: the
@@ -40,7 +41,6 @@ struct TestGuideState {
     // The intermission's last view: a "?" stop on screen.
     bool atStop = false;
     tg::StopRecall stops;
-    tg::Played played;
     // The strip: the check it names (its index in the sheet, -1 none), its words, whether its buttons are owned or wait for
     // another binding (Midnight Wesker's form moves), the pad last tick, and the mark just made (shown for 2 s).
     int strip = -1;
@@ -69,12 +69,12 @@ std::string TestGuideWho() {
     return me + ", partner " + (peer.empty() ? std::string("?") : peer);
 }
 
-// A mark made on the strip or in the shop: kept with the TESTS screen's (test_marks.json), said in the log, shown for 2 s.
+// A mark made on the strip: kept with the TESTS screen's (test_marks.json), said in the log, shown for 2 s.
 void TestGuideMark(int index, testchecks::Mark mark, const char* from, double now) {
     auto& s = g_sendLogs;
     if (index < 0 || index >= static_cast<int>(s.sheet.checks.size())) return;
     const testchecks::Check& c = s.sheet.checks[static_cast<std::size_t>(index)];
-    if (testchecks::SetMark(s.marks, s.sheet.version, c.id, mark)) SaveTestMarks();
+    if (testchecks::SetStanding(s.marks, s.sheet, c, mark)) SaveTestMarks();
     RM_LOGI("tests: %s marked %s from %s (%d of %zu marked)", c.id.c_str(), testchecks::Key(mark), from,
             testchecks::MarkedCount(s.sheet, s.marks), s.sheet.checks.size());
     g_tg.markedText = std::string(testchecks::Word(mark)) + ": " + tg::StepText(c, g_tg.lastBoss);
@@ -101,7 +101,7 @@ void TestGuideMenuProofs() {
     if (s.marks != t.marks) {
         t.marks = s.marks;
         if (++t.marksChanges <= 40) {
-            // Read back at once: what TESTS, the strip or the shop marked is what the file now holds.
+            // Read back at once: what TESTS, the strip or YOUR ONLINE RUN marked is what the file now holds.
             const testchecks::Marks kept = testchecks::ParseMarks(ReadSmallFile(SendLogsFile(L"test_marks.json")));
             const int n = testchecks::MarkedCount(s.sheet, s.marks);
             TestGuideProve("marks_kept", kept == s.marks,
@@ -206,7 +206,6 @@ void TestGuideArenaProofs(double now) {
             t.fought = true;
             t.fightAt = now;
             t.atStop = false;
-            t.played.NextArena();  // what the shop listed goes; a stop met after it stays for the next shop
         } else if (phase == 3 && wave.message != kOrcLeaveReason) {
             const std::string& msg = wave.message;
             if (!t.fought) {
@@ -300,7 +299,6 @@ void TestGuideSawView(const online_intermission::View& view, bool host) {
     const char* side = host ? "host" : "guest";
     const bool atStop = view.phase == Phase::Stop;
     t.atStop = atStop || (view.phase == Phase::Pick && view.stop.index > 0);
-    if (t.atStop) t.played.See(tg::Moment::Stop);
     const std::string scope = std::to_string(view.epoch);
     if (view.phase == Phase::Route) {
         int stops = 0;
@@ -311,6 +309,8 @@ void TestGuideSawView(const online_intermission::View& view, bool host) {
                            scope);
     }
     const auto& s = view.stop;
+    // YOUR ONLINE RUN asks what a "?" stop gave only once one settled: opened and left is nothing to judge.
+    if (s.chosen && s.index > 0) g_sendLogs.met.Meet(tg::Moment::Stop);
     const std::string stopScope = scope + ":" + std::to_string(s.index);
     if (atStop && s.votes[0] && s.votes[1])
         TestGuideProve("stop_votes_seen", true,
@@ -338,7 +338,7 @@ void TestGuideSawView(const online_intermission::View& view, bool host) {
     }
 }
 
-// ---- The strip and the shop's rows -----------------------------------------------------------------------------------------
+// ---- The strip ---------------------------------------------------------------------------------------------------------------
 
 // The moments live now (test_guide.h Moment).
 unsigned TestGuideLive(double now) {
@@ -383,24 +383,7 @@ void TestGuideStrip(double now, unsigned live) {
     }
 }
 
-// The shop's TESTS tab: the steps needing eyes of the moments just played, with their marks; the marks made there.
-void TestGuideShop(double now) {
-    auto& t = g_tg;
-    auto& s = g_sendLogs;
-    std::vector<tg::ShopRow> rows;
-    for (const int i : t.played.Checks(s.sheet)) {
-        const testchecks::Check& c = s.sheet.checks[static_cast<std::size_t>(i)];
-        rows.push_back({c.id, tg::StepText(c, t.lastBoss), c.text, testchecks::MarkOf(s.marks, s.sheet.version, c.id)});
-    }
-    if (g_testGuideShop.Offer(std::move(rows)) && OnlineShopShowing()) matchui::RequestRefresh();
-    if (g_testGuideShop.TakeShown()) t.played.Shown();
-    for (const auto& [id, mark] : g_testGuideShop.TakeChosen()) {
-        for (std::size_t i = 0; i < s.sheet.checks.size(); ++i)
-            if (s.sheet.checks[i].id == id) TestGuideMark(static_cast<int>(i), mark, "the shop's TESTS tab", now);
-    }
-}
-
-// The game thread, each tick (after DriveSendLogs): proofs on, the facts watched, the strip and the shop's rows.
+// The game thread, each tick (after DriveSendLogs): proofs on, the facts watched, what the run's questions are about, the strip.
 void DriveTestGuide(double now) {
     const bool on = TestBuild();
     testproof::SetOn(on);
@@ -426,9 +409,8 @@ void DriveTestGuide(double now) {
     TestGuideMenuProofs();
     TestGuideArenaProofs(now);
     const unsigned live = TestGuideLive(now);
-    t.played.SeeAll(live);
+    s.met.See(live, now, t.lastBoss);  // YOUR ONLINE RUN asks about what was met (send_logs_drive.inc)
     TestGuideStrip(now, live);
-    TestGuideShop(now);
 }
 
 // DriveSpecial's bindings: the strip's two combos while it names a check (owned at once, no wait: a lone LB still readies
@@ -476,7 +458,7 @@ void DrawTestGuide(double now) {
     std::string step = marked ? t.markedText : t.stripText;
     if (step.size() > 72) step = step.substr(0, 69) + "...";
     const std::string keys = marked ? std::string()
-                             : !pad ? std::string("MARK IT IN THE SHOP'S TESTS TAB")
+                             : !pad ? std::string("YOU'RE ASKED AFTER THE RUN")
                              : t.yield ? std::string("MARK IT ONCE THE FORM ENDS")
                                        : std::string(tg::kWorkedKeys) + " WORKED   " + tg::kDidntKeys + " DIDN'T";
     constexpr float kSize = 13.0f, kH = 24.0f;

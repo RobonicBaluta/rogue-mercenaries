@@ -16,6 +16,8 @@
 
 #include <nlohmann/json.hpp>
 
+#include "rm/launcher.h"  // the versions' order
+
 namespace rmre5::testbuild {
 
 /// Test-build behaviour (the four rows, the notice, the logs sent by themselves): adapter.json "test_build", or the developer's
@@ -55,11 +57,14 @@ struct Check {
     std::string text;   // the help: what to do and what you should see
     // The test guide's (the Online: The Next Level workshop, T5 "ingame"; test_guide.h), from desk/check_guide.json through
     // tests-config, each optional: when the guide shows the check, the key its proof is logged under, whether it needs the
-    // tester's eyes (only those are asked on the strip and in the shop), and the strip's short words.
+    // tester's eyes (only those are asked, on the strip and after the run: run_questions.h), and the strip's short words.
     std::string moment;
     std::string proof;
     bool eyes = false;
     std::string step;
+    // The version that last changed this part (tests-config; the Questions out of the shop workshop's R1 "once", 2026-12-20):
+    // a mark made in it or in a later version still stands. Empty: only this version's marks count.
+    std::string since;
 };
 
 struct Sheet {
@@ -94,6 +99,7 @@ inline Sheet ParseSheet(std::string_view text, std::string* error = nullptr) {
         check.proof = field("proof");
         check.eyes = c.is_object() && c.contains("eyes") && c["eyes"].is_boolean() && c["eyes"].get<bool>();
         check.step = field("step");
+        check.since = field("since");
         if (check.id.empty() || check.label.empty() || !seen.insert(check.id).second) {
             ++skipped;
             continue;
@@ -174,16 +180,44 @@ inline bool SetMark(Marks& marks, const std::string& version, const std::string&
     }
     return true;
 }
-/// The upload's "tests": every check of this sheet with its mark (NOT TRIED when unmarked), in the sheet's order.
+/// The mark that stands for a check, and the version it was made in (R1 "once": "WORKED counts for later versions too. It's
+/// asked again only when a build changes that part, or when something you marked DIDN'T gets a fix"): this version's own,
+/// else the newest one made since the part last changed. Neither: NOT TRIED.
+struct Standing {
+    Mark mark = Mark::NotTried;
+    std::string version;
+};
+inline Standing StandingOf(const Marks& marks, const Sheet& sheet, const Check& c) {
+    if (const Mark own = MarkOf(marks, sheet.version, c.id); own != Mark::NotTried) return {own, sheet.version};
+    Standing best;
+    if (c.since.empty()) return best;
+    for (const auto& [version, ids] : marks) {
+        const auto m = ids.find(c.id);
+        if (m == ids.end() || m->second == Mark::NotTried || rm::launcher::CompareVersions(version, c.since) < 0) continue;
+        if (best.mark == Mark::NotTried || rm::launcher::CompareVersions(version, best.version) > 0) best = {m->second, version};
+    }
+    return best;
+}
+/// Marks a check in this version. NOT TRIED takes back every mark that stands for it, an earlier version's too. True when
+/// something changed.
+inline bool SetStanding(Marks& marks, const Sheet& sheet, const Check& c, Mark m) {
+    if (m != Mark::NotTried) return SetMark(marks, sheet.version, c.id, m);
+    bool changed = false;
+    for (Standing s = StandingOf(marks, sheet, c); s.mark != Mark::NotTried; s = StandingOf(marks, sheet, c))
+        changed = SetMark(marks, s.version, c.id, Mark::NotTried) || changed;
+    return changed;
+}
+/// The upload's "tests": every check of this sheet with the mark that stands for it (NOT TRIED when none), in the sheet's
+/// order. One made in an earlier version counts as this one's, so the desk's tally doesn't start over with each build.
 inline nlohmann::json UploadTests(const Sheet& sheet, const Marks& marks) {
     nlohmann::json tests = nlohmann::json::array();
-    for (const Check& c : sheet.checks) tests.push_back({{"id", c.id}, {"mark", Key(MarkOf(marks, sheet.version, c.id))}});
+    for (const Check& c : sheet.checks) tests.push_back({{"id", c.id}, {"mark", Key(StandingOf(marks, sheet, c).mark)}});
     return tests;
 }
 /// How many of the sheet's checks are marked (WORKED or DIDN'T).
 inline int MarkedCount(const Sheet& sheet, const Marks& marks) {
     int n = 0;
-    for (const Check& c : sheet.checks) n += MarkOf(marks, sheet.version, c.id) != Mark::NotTried ? 1 : 0;
+    for (const Check& c : sheet.checks) n += StandingOf(marks, sheet, c).mark != Mark::NotTried ? 1 : 0;
     return n;
 }
 

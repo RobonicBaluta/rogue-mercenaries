@@ -72,7 +72,9 @@ TEST BUILDS (CLOSED BETAS)
   and shows LOGS SENT with a short code: give that code with your report. MOD
   SETTINGS > SEND LOGS turns it off; SEND LOGS NOW sends them by hand. ONLINE CO-OP >
   TESTS lists the version's online checks: mark each WORKED, DIDN'T or NOT TRIED, and
-  your marks go with your logs.
+  your marks go with your logs. After an online run, back in ONLINE CO-OP, YOUR ONLINE
+  RUN asks once about what you just played: A on ALL OF IT WORKED, or mark each; B skips
+  it. What you answered isn't asked again until a version changes it.
 
 THE LADDER
   Your first runs are 4 arenas long and end on a boss. Beating bosses opens harder

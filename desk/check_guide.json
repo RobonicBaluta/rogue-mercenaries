@@ -1,5 +1,5 @@
 {
-  "about": "The test guide's data per check (the Online: The Next Level workshop, T5 \"ingame\" and T6 \"desk\", 2026-12-10). tests-config merges it into configs/tests.json; the cards' checks in desk/roadmap.json stay as they are. moment: when the game's guide shows it (lobby, arena1, arena, boss, run_card, stuck, stop, menus). proof: the key the adapter logs as `test proof: <key> pass|fail <detail>` once it sees the fact. eyes: the check needs a tester's mark (the strip and the shop ask only these). step: the strip's short words ({boss} is the arena's boss).",
+  "about": "The test guide's data per check (the Online: The Next Level workshop, T5 \"ingame\" and T6 \"desk\", 2026-12-10). tests-config merges it into configs/tests.json; the cards' checks in desk/roadmap.json stay as they are. moment: when the game's guide shows it (lobby, arena1, arena, boss, run_card, stuck, stop, menus). proof: the key the adapter logs as `test proof: <key> pass|fail <detail>` once it sees the fact. eyes: the check needs a tester's mark (only these are asked: on the arena's strip, and on YOUR ONLINE RUN after the run; an answer stands until a build changes that part: tests-config's since). step: the strip's short words ({boss} is the arena's boss).",
   "checks": {
     "online-bosses#1": {"moment": "boss", "proof": "boss_stage_both"},
     "online-bosses#2": {"moment": "boss", "proof": "boss_moves_guest", "eyes": true, "step": "{boss} moves and attacks on both screens"},
@@ -24,7 +24,7 @@
     "stops-online#3": {"moment": "stop", "proof": "stop_draw_same"},
     "stops-online#4": {"moment": "stop", "proof": "stop_items_each", "eyes": true, "step": "What the stop gave reached each of you"},
     "stops-online#5": {"moment": "stop", "proof": "stop_resumed"},
-    "online#1": {"moment": "arena1", "eyes": true, "step": "Arena 1 began with no stop"},
+    "online#1": {"moment": "arena1", "proof": "arena1_began"},
     "online#6": {"moment": "arena", "eyes": true, "step": "Elites' health tags are full, not empty"}
   }
 }

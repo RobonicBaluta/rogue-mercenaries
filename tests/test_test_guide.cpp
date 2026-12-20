@@ -1,5 +1,5 @@
 // The test guide (the user's picks in the Online: The Next Level workshop, 2026-12-10): T5 "ingame", the strip that names
-// the step for this moment of an online run with its two buttons, the shop's TESTS tab of the steps just played, and T6
+// the step for this moment of an online run with its two buttons, and T6
 // "desk", the proof lines the adapter writes where it sees a check's fact (adapters/re5/src/test_guide.h; the game's side is
 // test_guide.inc, the data desk/check_guide.json through tests-config).
 #include <catch_amalgamated.hpp>
@@ -43,28 +43,6 @@ testchecks::Sheet GuideSheet() {
         {"id": "online-work#4", "card": "online-work", "label": "ONLINE WORK #4", "text": "Marks kept.", "eyes": "yes"}
     ]})");
 }
-
-// The online stage's model as the shop shows it: three rows of its own, and what it was asked.
-struct FakeShop final : nativemenu::Model {
-    bool shop = true;
-    std::vector<int> decided;
-    std::vector<std::string> pressed;
-    nativemenu::Screen Build(nativemenu::ScreenId) override {
-        nativemenu::Screen s;
-        s.panel = shop ? nativemenu::Panel::Shop : nativemenu::Panel::Reward;
-        s.header = shop ? "SHOP   SHARED" : "CHOOSE A REWARD";
-        for (const char* label : {"HANDGUN AMMO", "ORGANIZE INVENTORY", "LEAVE SHOP"}) s.items.push_back(nativemenu::Item{label, "", false});
-        return s;
-    }
-    nativemenu::Decision Decide(nativemenu::ScreenId, int index) override {
-        decided.push_back(index);
-        return {nativemenu::Outcome::Push};
-    }
-    nativemenu::Decision Press(nativemenu::ScreenId, const std::string& button, int) override {
-        pressed.push_back(button);
-        return {nativemenu::Outcome::Refresh};
-    }
-};
 
 }  // namespace
 
@@ -125,7 +103,8 @@ TEST_CASE("The strip names the first unmarked step that needs eyes at this momen
     CHECK(tg::StripCheck(sheet, marks, tg::Bit(tg::Moment::Arena)) == 2);
     CHECK(tg::StripCheck(sheet, marks, 0) == -1);
     CHECK(tg::StripCheck(sheet, marks, tg::Bit(tg::Moment::Lobby)) == -1);
-    // Marked in this version: the strip goes on to the next one; a mark from another version does not count.
+    // Marked in this version: the strip goes on to the next one; a mark from another version does not count on a check that
+    // does not say since when its part is the same (test_run_questions.cpp has those that do).
     testchecks::SetMark(marks, "0.3.7d", "online-bosses#2", Mark::Worked);
     CHECK(tg::StripCheck(sheet, marks, bossArena) == 1);
     testchecks::SetMark(marks, "0.3.7e", "online-bosses#2", Mark::Didnt);
@@ -150,65 +129,6 @@ TEST_CASE("The strip's buttons are LB then Y or X; A stays the knife's, and the 
     CHECK(tg::StripYields({0x0100 | 0x1000, 0x0100 | 0x4000}));
     CHECK_FALSE(tg::StripYields({0x0100 | 0x0200, 0x0100 | 0x0080}));
     CHECK_FALSE(tg::StripYields({}));
-}
-
-TEST_CASE("The shop lists the steps just played; the next arena forgets those it listed, a later stop's waits", "[test-guide]") {
-    const auto sheet = GuideSheet();
-    tg::Played played;
-    played.SeeAll(tg::Bit(tg::Moment::Arena) | tg::Bit(tg::Moment::Boss));
-    CHECK(played.Checks(sheet) == std::vector<int>{1, 2});
-    played.Shown();                     // the shop listed them
-    played.See(tg::Moment::Stop);       // then the route went to a "?" stop
-    played.NextArena();
-    CHECK(played.Checks(sheet) == std::vector<int>{3});
-    played.NextArena();                 // not listed yet: it stays
-    CHECK(played.Checks(sheet) == std::vector<int>{3});
-}
-
-TEST_CASE("The shop's TESTS tab: two rows per step after the shop's own, one press each; the rest goes to the shop", "[test-guide]") {
-    FakeShop inner;
-    tg::ShopTests shop;
-    shop.Wrap(&inner);
-    CHECK(shop.Wraps(&inner));
-    CHECK_FALSE(shop.Wraps(nullptr));
-    // Nothing offered: the shop as it is.
-    CHECK(shop.Build(nativemenu::ScreenId::MatchResults).items.size() == 3);
-    CHECK_FALSE(shop.TakeShown());
-    CHECK(shop.Offer({{"online-bosses#2", "Uroboros moves and attacks on both screens", "It moves on the guest's.", Mark::NotTried}}));
-    CHECK_FALSE(shop.Offer({{"online-bosses#2", "Uroboros moves and attacks on both screens", "It moves on the guest's.", Mark::NotTried}}));
-    const auto screen = shop.Build(nativemenu::ScreenId::MatchResults);
-    REQUIRE(screen.items.size() == 5);
-    CHECK(screen.items[3].label == "WORKED: UROBOROS MOVES AND ATTACKS ON BOTH SCREENS");
-    CHECK(screen.items[4].label == "DIDN'T: UROBOROS MOVES AND ATTACKS ON BOTH SCREENS");
-    CHECK(screen.items[3].category == "TESTS");
-    CHECK(screen.items[3].key == "guide/online-bosses#2/worked");
-    CHECK(screen.items[3].detail.empty());
-    CHECK(shop.TakeShown());
-    CHECK_FALSE(shop.TakeShown());
-    // The shop's own rows are its own; ours make the mark.
-    CHECK(shop.Decide(nativemenu::ScreenId::MatchResults, 1).outcome == nativemenu::Outcome::Push);
-    CHECK(inner.decided == std::vector<int>{1});
-    const auto d = shop.Decide(nativemenu::ScreenId::MatchResults, 4);
-    CHECK(d.outcome == nativemenu::Outcome::Refresh);
-    CHECK(d.focus == "guide/online-bosses#2/didnt");
-    CHECK(inner.decided.size() == 1);
-    CHECK(shop.Build(nativemenu::ScreenId::MatchResults).items[4].detail == "MARKED");
-    (void)shop.DecideFor(nativemenu::ScreenId::MatchResults, 3, 0);
-    const auto chosen = shop.TakeChosen();
-    REQUIRE(chosen.size() == 2);
-    CHECK(chosen[0] == std::pair<std::string, Mark>{"online-bosses#2", Mark::Didnt});
-    CHECK(chosen[1] == std::pair<std::string, Mark>{"online-bosses#2", Mark::Worked});
-    CHECK(shop.TakeChosen().empty());
-    // A press with the cursor on our row is nothing of the shop's; on its own rows it is.
-    CHECK(shop.Press(nativemenu::ScreenId::MatchResults, "X", 3).outcome == nativemenu::Outcome::Stay);
-    CHECK(shop.Press(nativemenu::ScreenId::MatchResults, "X", 0).outcome == nativemenu::Outcome::Refresh);
-    CHECK(inner.pressed == std::vector<std::string>{"X"});
-    // Another screen (a reward's): no rows of ours, every index the shop's.
-    inner.shop = false;
-    CHECK(shop.Build(nativemenu::ScreenId::MatchResults).items.size() == 3);
-    (void)shop.Decide(nativemenu::ScreenId::MatchResults, 3);
-    CHECK(inner.decided.back() == 3);
-    CHECK(shop.TakeChosen().empty());
 }
 
 TEST_CASE("A stop left at its vote must come back the same once the saved run goes on", "[test-guide]") {

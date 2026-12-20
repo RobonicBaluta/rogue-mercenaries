@@ -36,6 +36,12 @@ void NoteOnlineRunKept(bool host, std::uint64_t run, bool leftByChoice) {
                          : "back in ONLINE CO-OP this game looks for its host's lobby");
 }
 
+// The stopped run goes on by itself, or is about to (the landing in ONLINE CO-OP, the host's lobby, the partner's search):
+// YOUR ONLINE RUN waits for that (send_logs_drive.inc), as a card above ONLINE CO-OP would keep the landing from starting it.
+bool OnlineRunGoesOn() {
+    return (g_rejoin.stop.noted && !g_rejoin.stop.leftByChoice) || g_rejoin.hosting || g_rejoin.searching || g_rejoin.inLobby;
+}
+
 // The card's facts from the saved run: the other player's name, the arena it goes on at, and the team (the host's first).
 void FillRejoinCard(const rm::OnlineRunCheckpoint& saved) {
     auto& card = g_rejoin.card;

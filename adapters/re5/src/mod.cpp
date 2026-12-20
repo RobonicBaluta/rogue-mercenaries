@@ -234,6 +234,7 @@
 #include "online_join_reason.h"
 #include "online_ask.h"
 #include "test_guide.h"
+#include "run_questions.h"
 #include "test_proof.h"
 
 namespace rmre5 {
@@ -22614,7 +22615,7 @@ nativemenu::Item ThisArenaItem(double now, int seat) {
 }
 #include "achievements_card.inc"
 #include "announcer_stamp.inc"  // the announcer's words on the HUD (voice_out.h)
-#include "test_guide.inc"  // tester builds' strip, the shop's TESTS tab and the proofs (the Online: The Next Level workshop, T5, T6)
+#include "test_guide.inc"  // tester builds' strip, what the run's questions are about, the proofs (the Online: The Next Level workshop, T5, T6)
 
 void DrawInfoPanel(double now) {
     if (matchui::IsOpen() || matchui::PauseMenuOpen() || overlay::IsFocused() || mapeditor::Open() || !g->settings.infoPanel || !PreparePanelStats()) return;
@@ -39848,7 +39849,7 @@ private:
         DriveQolScreens();  // the daily countdown and the shop's health as they change (the QoL Ideas workshop)
         DriveSendLogs(now);  // test builds: the online session watched, the logs sent from the menus (send_logs_drive.inc)
         DriveUpdateNotice();  // once a start at the menus: is a newer version out? (update_notice.inc)
-        DriveTestGuide(now);  // test builds: the proofs, the guide's strip and the shop's TESTS tab (test_guide.inc)
+        DriveTestGuide(now);  // test builds: the proofs, the guide's strip, what the run's questions are about (test_guide.inc)
         const bool onlineHold = BindOnlineDeathPair();
         SetCoopDeathHold(onlineHold || (g->run->HasActiveRun() && g->run->SeatCount() > 1));
         if (!onlineHold) SetOnlineDeathPair(0, -1, 0, -1, false);

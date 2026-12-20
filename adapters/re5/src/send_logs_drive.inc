@@ -14,14 +14,16 @@
 // Build, Decide and Press pass through TestBuildScreen, TestBuildDecide and TestBuildPress first).
 
 // An online try's or session's upload held until its card is answered (online_ask.h: I1's WHAT HAPPENED? in test builds,
-// P1's HELP THE ONLINE WORK? in public ones). The card opens above the Rogue menu by itself (nativemenu::OpenAbove); its
-// Build marks it shown, its Decide the answer; the game thread's tick settles it (DriveHeldUpload).
+// P1's HELP THE ONLINE WORK? in public ones; run_questions.h: YOUR ONLINE RUN after a test build's run). The card opens above
+// the Rogue menu by itself (nativemenu::OpenAbove); its Build marks it shown, its Decide the answer; the game thread's tick
+// settles it (DriveHeldUpload).
 struct HeldUpload {
-    enum class Card { None, What, Help };
+    enum class Card { None, What, Help, Run };
     Card card = Card::None;
-    std::optional<sendlogs::PackRequest> request;
+    std::optional<sendlogs::PackRequest> request;  // none: YOUR ONLINE RUN with no logs waiting (SEND LOGS OFF, or gone before)
     onlinetry::Notes notes;  // a try's steps (WHAT HAPPENED?'s answer goes into its `ended`); empty: a session's upload
     double since = 0.0;
+    bool asked = false;      // OpenAbove was called (YOUR ONLINE RUN waits while the run goes on by itself: a rejoin)
     double shownAt = -1.0;   // the tick that first saw it shown
     bool seen = false;       // a tick saw it on screen
     std::atomic<bool> shown{false};  // the card was built (the menu's thread)
@@ -55,6 +57,13 @@ struct SendLogsState {
     std::string whatDay;   // the UTC day WHAT HAPPENED? last showed (I1: at most once a day)
     std::string helpDay;   // the UTC day HELP THE ONLINE WORK? last showed (P1: a day's first online try)
     HeldUpload held;
+    // YOUR ONLINE RUN (run_questions.h): what this PC's player met in the session (test_guide.inc feeds it); `metStays`: its
+    // questions went unasked (the run went on), so they are asked after the next session, whatever comes of that one; the
+    // questions on the screen; and whether the try now ending had them waiting (then no WHAT HAPPENED? too).
+    runquestions::Met met;
+    bool metStays = false;
+    runquestions::Questions questions;
+    bool tryHadRunCard = false;
     std::string tryFrom;      // the log's local time when this try started (a public build's upload: its lines from here)
     std::string sessionFrom;  // the same for the session
 };
@@ -341,26 +350,59 @@ void TakeSendLogsEvents() {
     }
 }
 
-// ---- the question after an online try (online_ask.h, I1 and P1) ----------------------------------------------------------
+// ---- the questions after an online try or run (online_ask.h, I1 and P1; run_questions.h) ------------------------------------
 nativemenu::ScreenId HeldCardScreen(HeldUpload::Card c) {
-    return c == HeldUpload::Card::What ? nativemenu::ScreenId::OnlineTryAsk : nativemenu::ScreenId::OnlineLogsAsk;
+    return c == HeldUpload::Card::What ? nativemenu::ScreenId::OnlineTryAsk
+           : c == HeldUpload::Card::Run ? nativemenu::ScreenId::OnlineRunAsk
+                                        : nativemenu::ScreenId::OnlineLogsAsk;
 }
-const char* HeldCardName(HeldUpload::Card c) { return c == HeldUpload::Card::What ? "WHAT HAPPENED?" : "HELP THE ONLINE WORK?"; }
+const char* HeldCardName(HeldUpload::Card c) {
+    return c == HeldUpload::Card::What ? "WHAT HAPPENED?" : c == HeldUpload::Card::Run ? runquestions::kHeader : "HELP THE ONLINE WORK?";
+}
+
+// YOUR ONLINE RUN's logs go now, with the answers so far (its marks were kept as they were made). The session file was theirs
+// while they waited (DriveOnlineTry leaves it alone), so it goes too: a game closed next must not send them again.
+void PackRunLogs(const std::string& how) {
+    auto& s = g_sendLogs;
+    const std::string line = runquestions::Line(s.questions, s.sheet, s.marks);
+    if (!s.held.request) {
+        RM_LOGI("run questions: %s: %s: no logs wait for them (the answers go with the next ones)", how.c_str(), line.c_str());
+        return;
+    }
+    sendlogs::PackRequest r = std::move(*s.held.request);
+    s.held.request.reset();
+    std::error_code ec;
+    std::filesystem::remove(SendLogsFile(L"send_logs_session.json"), ec);
+    if (!g->settings.sendLogsAuto) {
+        RM_LOGI("run questions: %s: %s: SEND LOGS is OFF now, nothing sent", how.c_str(), line.c_str());
+        return;
+    }
+    r.summary += std::string(runquestions::kHeader) + " " + how + ": " + line + "\n";
+    RM_LOGI("run questions: %s: %s: packing the session's logs", how.c_str(), line.c_str());
+    sendlogs::Pack(std::move(r));
+}
 
 // The held upload settled: `answer` the card's row, kHeldSkipped (B), kHeldNotShown (never on screen). WHAT HAPPENED?'s
-// always goes (its answer in `ended`, or none); HELP THE ONLINE WORK?'s only with a yes, and its answer is kept.
+// always goes (its answer in `ended`, or none), and YOUR ONLINE RUN's; HELP THE ONLINE WORK?'s only with a yes, and its
+// answer is kept.
 void SettleHeldUpload(int answer, const char* by = nullptr) {
     auto& s = g_sendLogs;
     auto& h = s.held;
     const HeldUpload::Card card = h.card;
     if (card == HeldUpload::Card::None) return;
     nativemenu::CancelOpenAbove(HeldCardScreen(card));
+    const std::string how = by != nullptr ? std::string(by) : answer >= 0 ? "answered" : answer == kHeldSkipped ? "skipped (B)" : "not shown: the Rogue menu didn't open";
+    if (card == HeldUpload::Card::Run) {
+        if (answer == kHeldNotShown) s.metStays = true;  // never asked: after the next session
+        PackRunLogs(how);
+    }
     std::optional<sendlogs::PackRequest> request = std::move(h.request);
     const onlinetry::Notes notes = std::move(h.notes);
     h.card = HeldUpload::Card::None;
     h.request.reset();
     h.notes = {};
     h.shown = false;
+    h.asked = false;
     h.answer = kHeldNoAnswer;
     // A test build's held try kept its session file (a game closed on it sends it at the next start): gone now it is packed,
     // unless a newer try or session has written its own there.
@@ -370,7 +412,6 @@ void SettleHeldUpload(int answer, const char* by = nullptr) {
     }
     if (!request) return;
     sendlogs::PackRequest r = std::move(*request);
-    const std::string how = by != nullptr ? std::string(by) : answer >= 0 ? "answered" : answer == kHeldSkipped ? "skipped (B)" : "not shown: the Rogue menu didn't open";
     if (card == HeldUpload::Card::What) {
         if (TestBuild() && !g->settings.sendLogsAuto) {
             RM_LOGI("send logs: WHAT HAPPENED? %s; SEND LOGS is OFF now, nothing sent", how.c_str());
@@ -398,8 +439,9 @@ void SettleHeldUpload(int answer, const char* by = nullptr) {
 }
 
 // Held for its card: one at a time (one already held is settled as never shown). A test build's held try keeps its session
-// file meanwhile (`kept`), so a game closed before the card sends it at the next start, as before.
-void HoldUpload(double now, HeldUpload::Card card, sendlogs::PackRequest r, onlinetry::Notes notes,
+// file meanwhile (`kept`), so a game closed before the card sends it at the next start, as before. No upload (`r`): the card
+// alone.
+void HoldUpload(double now, HeldUpload::Card card, std::optional<sendlogs::PackRequest> r, onlinetry::Notes notes,
                 const std::optional<sendlogs::Session>& kept = std::nullopt) {
     auto& h = g_sendLogs.held;
     if (h.card != HeldUpload::Card::None) SettleHeldUpload(kHeldNotShown);
@@ -408,13 +450,31 @@ void HoldUpload(double now, HeldUpload::Card card, sendlogs::PackRequest r, onli
     h.request = std::move(r);
     h.notes = std::move(notes);
     h.since = now;
+    h.asked = card != HeldUpload::Card::Run || !OnlineRunGoesOn();
     h.shownAt = -1.0;
     h.seen = false;
     h.shown = false;
     h.answer = kHeldNoAnswer;
     h.shownTick = 0;
-    nativemenu::OpenAbove(HeldCardScreen(card));
-    RM_LOGI("send logs: the upload held for %s (it opens above the Rogue menu's main screen or ONLINE CO-OP)", HeldCardName(card));
+    if (h.asked) nativemenu::OpenAbove(HeldCardScreen(card));
+    RM_LOGI("send logs: %s %s (%s)", h.request ? "the upload held for" : "nothing to send, but", HeldCardName(card),
+            h.asked ? "it opens above the Rogue menu's main screen or ONLINE CO-OP" : "it waits: the stopped run goes on by itself");
+}
+
+// A session over: YOUR ONLINE RUN asks about what was met and is not answered yet, with `r`, the session's logs, waiting for
+// the answers (none: SEND LOGS is OFF, or this session had no arena and the one before it left its questions). Nothing to ask:
+// the logs go at once.
+void AskAfterRun(double now, std::optional<sendlogs::PackRequest> r, const sendlogs::Session& session) {
+    auto& s = g_sendLogs;
+    s.metStays = false;
+    s.questions = runquestions::Ask(s.sheet, s.marks, s.met.met(), s.met.boss());
+    if (s.questions.empty()) {
+        if (r) sendlogs::Pack(std::move(*r));
+        return;
+    }
+    RM_LOGI("run questions: %s", runquestions::Line(s.questions, s.sheet, s.marks).c_str());
+    const auto kept = r ? std::optional<sendlogs::Session>(session) : std::nullopt;
+    HoldUpload(now, HeldUpload::Card::Run, std::move(r), {}, kept);
 }
 
 // Each tick: an answer settles it; the card left without one (B, the menu closed) is skipped; never shown in kHeldFor,
@@ -426,11 +486,24 @@ void DriveHeldUpload(double now) {
         SettleHeldUpload(answer);
         return;
     }
+    // YOUR ONLINE RUN opens once the run is over: a stopped one goes on by itself first (online_rejoin.inc), and a card above
+    // ONLINE CO-OP would keep it from doing so.
+    if (!h.asked && !OnlineRunGoesOn()) {
+        h.asked = true;
+        nativemenu::OpenAbove(HeldCardScreen(h.card));
+        RM_LOGI("run questions: the stopped run is over: %s opens", HeldCardName(h.card));
+    }
     const bool showing = nativemenu::IsShowing(HeldCardScreen(h.card));
     if (showing) h.seen = true;
     if (h.shown && h.shownAt < 0.0) h.shownAt = now;
     if (h.shown && !showing && (h.seen || now - h.shownAt > 3.0)) {
         SettleHeldUpload(kHeldSkipped);
+        return;
+    }
+    // "The run's logs wait for your answers, 10 minutes at most": they go then, and the questions stay, on the screen or still
+    // to open (what is marked later goes with the next logs).
+    if (h.card == HeldUpload::Card::Run) {
+        if (h.request && now - h.since >= runquestions::kWaitMost) PackRunLogs("10 minutes without the answers");
         return;
     }
     if (onlineask::GiveUp(h.since, h.shown, now)) SettleHeldUpload(kHeldNotShown);
@@ -492,6 +565,12 @@ void DriveOnlineTry(double now, const sendlogs::SessionTick& t, const std::files
     tt.partner = t.partner;
     const auto step = s.tries.Observe(tt);
     const onlinetry::Try& tr = s.tries.current();
+    // A session's logs wait for YOUR ONLINE RUN: the file is theirs until they go (PackRunLogs), through this try's steps or a
+    // later one's (a rejoin).
+    const bool runAsks = s.held.card == HeldUpload::Card::Run;
+    const bool sessionsFile = runAsks && s.held.request.has_value();
+    if (step == onlinetry::Watch::Step::Started) s.tryHadRunCard = false;
+    s.tryHadRunCard = s.tryHadRunCard || runAsks;
     if (step == onlinetry::Watch::Step::Started) {
         ++s.triesSeen;
         s.tryWritten = 0;
@@ -500,7 +579,7 @@ void DriveOnlineTry(double now, const sendlogs::SessionTick& t, const std::files
     }
     if (step != onlinetry::Watch::Step::Ended) {
         // Kept while it runs and has steps (a session's own file stands while one is on).
-        if (s.tries.active() && !tt.session && KeepSessionFile() && tt.revision != 0 && tt.revision != s.tryWritten) {
+        if (s.tries.active() && !tt.session && !sessionsFile && KeepSessionFile() && tt.revision != 0 && tt.revision != s.tryWritten) {
             s.tryWritten = tt.revision;
             sendlogs::Session kept;
             kept.host = tr.role == "host";
@@ -514,7 +593,7 @@ void DriveOnlineTry(double now, const sendlogs::SessionTick& t, const std::files
         return;
     }
     const onlinetry::Notes notes = onlinetry::Take();
-    {
+    if (!sessionsFile) {
         std::error_code ec;
         std::filesystem::remove(marker, ec);
     }
@@ -552,8 +631,9 @@ void DriveOnlineTry(double now, const sendlogs::SessionTick& t, const std::files
         PublicOnlineUpload(now, std::move(r), notes, "the online try", s.tryFrom);
         return;
     }
-    // I1: back at the menus after a try that reached no arena (not the steps after a session that sent), once a day.
-    if (!tr.afterSession && onlineask::WhatDue(s.whatDay, UtcDay())) {
+    // I1: back at the menus after a try that reached no arena (not the steps after a session that sent), once a day; never
+    // with YOUR ONLINE RUN (a run that could not be gone on with): one screen after one try.
+    if (!tr.afterSession && !s.tryHadRunCard && onlineask::WhatDue(s.whatDay, UtcDay())) {
         sendlogs::Session kept;
         kept.host = tr.role == "host";
         kept.role = tr.role.empty() ? "none" : tr.role;
@@ -598,6 +678,11 @@ void DriveSendLogs(double now) {
     switch (s.watch.Observe(t)) {
         case sendlogs::SessionWatch::Step::Started:
             s.sessionFrom = LogTimeNow();
+            // The run went on (a rejoin) or another began before YOUR ONLINE RUN was shown: the logs go now, and what was met
+            // is asked about after this session (metStays, until AskAfterRun).
+            if (s.held.card == HeldUpload::Card::Run) SettleHeldUpload(s.held.shown ? kHeldSkipped : kHeldNotShown, "another session began");
+            if (!s.metStays) s.met = {};
+            s.questions.clear();
             RM_LOGI("send logs: an online session started (%s, lobby %s)", s.watch.session().host ? "host" : "guest",
                     s.watch.session().lobby ? std::to_string(s.watch.session().lobby).c_str() : "not read yet");
             [[fallthrough]];
@@ -614,8 +699,10 @@ void DriveSendLogs(double now) {
                 RM_LOGI("send logs: the online session ended (%s) with no arena played; the online try it was in sends", session.ended.c_str());
                 onlinetry::Note("a match loaded, " + session.ended);
                 s.tries.SessionUnsent(session.lobby, session.epoch);  // the two sides' tries paired as the session would be
+                if (TestBuild() && s.metStays) AskAfterRun(now, std::nullopt, session);  // the run before it was never asked about
             } else if (TestBuild() && !g->settings.sendLogsAuto) {
                 RM_LOGI("send logs: the online session ended (%s); SEND LOGS is OFF, nothing sent", session.ended.c_str());
+                AskAfterRun(now, std::nullopt, session);  // the marks are kept for the next logs all the same
             } else if (!TestBuild()) {
                 // P1: as a try's, sent with a yes (the steps before it in its summary).
                 sendlogs::PackRequest r = PackRequestFor(sendlogs::kSession);
@@ -634,7 +721,7 @@ void DriveSendLogs(double now) {
                 s.tryWritten = 0;
                 RM_LOGI("send logs: the online session ended (%s; %zu arena(s), %s, partner %s, lobby %s): packing its logs", session.ended.c_str(),
                         session.arenas.size(), r.meta.role.c_str(), session.partner.empty() ? "not known" : "known", r.meta.lobby.c_str());
-                sendlogs::Pack(std::move(r));
+                AskAfterRun(now, std::move(r), session);
             }
             break;
         }
@@ -731,11 +818,13 @@ nativemenu::Screen TestsScreen() {
     screen.xWord = "Didn't";
     screen.yWord = "Not tried";
     for (const testchecks::Check& c : s.sheet.checks) {
-        const testchecks::Mark mark = testchecks::MarkOf(s.marks, s.sheet.version, c.id);
+        const testchecks::Standing standing = testchecks::StandingOf(s.marks, s.sheet, c);
+        const testchecks::Mark mark = standing.mark;
         nativemenu::Item row{c.label, c.text + (c.text.empty() ? "" : "\n") + "A: it worked. X: it didn't. Y: not tried.", false, 0,
                              mark == testchecks::Mark::Worked ? "star" : mark == testchecks::Mark::Didnt ? "skull" : "flag"};
         row.key = kTestsCheckKey + c.id;
         row.detail = testchecks::Word(mark);
+        if (mark != testchecks::Mark::NotTried && standing.version != s.sheet.version) row.detail += " IN " + standing.version;  // it still stands
         screen.items.push_back(std::move(row));
     }
     nativemenu::Item back{"BACK", "Your marks go with your next logs.", false, 0, ""};
@@ -789,6 +878,37 @@ nativemenu::Screen OnlineAskScreen(bool what) {
         RM_LOGI("%s: the card %s shown", what ? "send logs" : "online logs", HeldCardName(card));
     }
     return screen;
+}
+
+// YOUR ONLINE RUN (run_questions.h): this run's questions with their marks. Built: the held logs wait for its answers.
+nativemenu::Screen RunQuestionsScreen() {
+    auto& s = g_sendLogs;
+    auto& h = s.held;
+    if (h.card == HeldUpload::Card::Run && !h.shown.exchange(true))
+        RM_LOGI("run questions: %s shown (%zu question(s))", runquestions::kHeader, s.questions.size());
+    return runquestions::Build(s.questions, s.sheet, s.marks);
+}
+
+// A, X or Y on it: the marks kept at once (test_marks.json), as TESTS keeps its own; closing it lets the logs go
+// (DriveHeldUpload, as B does).
+nativemenu::Decision RunQuestionsPress(int index, const std::string& button) {
+    auto& s = g_sendLogs;
+    nativemenu::Decision d;
+    const runquestions::Pressed p = runquestions::Press(s.questions, s.sheet, s.marks, button, index);
+    if (!p.made.empty()) {
+        SaveTestMarks();
+        for (const auto& [id, mark] : p.made)
+            RM_LOGI("tests: %s marked %s on %s (%d of %zu marked)", id.c_str(), testchecks::Key(mark), runquestions::kHeader,
+                    testchecks::MarkedCount(s.sheet, s.marks), s.sheet.checks.size());
+    }
+    if (p.close) {
+        if (s.held.card == HeldUpload::Card::Run) s.held.answer = index;
+        d.outcome = nativemenu::Outcome::Back;
+    } else if (p.refresh) {
+        d.outcome = nativemenu::Outcome::Refresh;
+        d.focus = p.focus;
+    }
+    return d;
 }
 
 // START AT (the Online: Next Moves workshop's B1, 2026-12-11: "Test builds' ONLINE CO-OP gets a START AT row under TEST
@@ -869,6 +989,7 @@ void TestBuildScreen(nativemenu::ScreenId id, nativemenu::Screen& screen) {
         case ScreenId::OnlineTests: screen = TestsScreen(); return;
         case ScreenId::OnlineTryAsk: screen = OnlineAskScreen(true); return;
         case ScreenId::OnlineLogsAsk: screen = OnlineAskScreen(false); return;
+        case ScreenId::OnlineRunAsk: screen = RunQuestionsScreen(); return;
         default: break;
     }
     if (!TestBuild()) {
@@ -1021,7 +1142,7 @@ nativemenu::Decision TestsMark(int index, const std::string& button) {
     const auto mark = testchecks::MarkForButton(button);
     if (!mark) return d;
     const testchecks::Check& c = s.sheet.checks[static_cast<std::size_t>(index)];
-    if (testchecks::SetMark(s.marks, s.sheet.version, c.id, *mark)) {
+    if (testchecks::SetStanding(s.marks, s.sheet, c, *mark)) {
         SaveTestMarks();
         RM_LOGI("tests: %s marked %s (%d of %zu marked)", c.id.c_str(), testchecks::Key(*mark), testchecks::MarkedCount(s.sheet, s.marks),
                 s.sheet.checks.size());
@@ -1040,6 +1161,10 @@ bool TestBuildDecide(nativemenu::ScreenId id, int& index, nativemenu::Decision& 
     }
     if (id == nativemenu::ScreenId::OnlineTests) {
         d = TestsMark(index, "A");
+        return true;
+    }
+    if (id == nativemenu::ScreenId::OnlineRunAsk) {
+        d = RunQuestionsPress(index, "A");
         return true;
     }
     if (id == nativemenu::ScreenId::OnlineTryAsk || id == nativemenu::ScreenId::OnlineLogsAsk) {
@@ -1073,6 +1198,10 @@ bool TestBuildPress(nativemenu::ScreenId id, const std::string& button, int& ind
                     const std::function<nativemenu::Screen()>& build) {
     if (id == nativemenu::ScreenId::TestBuildNotice) return button != "VIEW";
     if (id == nativemenu::ScreenId::OnlineTryAsk || id == nativemenu::ScreenId::OnlineLogsAsk) return true;  // View too: MUSIC over it would skip it
+    if (id == nativemenu::ScreenId::OnlineRunAsk) {
+        if (button == "X" || button == "Y") d = RunQuestionsPress(index, button);
+        return true;  // View too, as above
+    }
     if (id == nativemenu::ScreenId::OnlineTests) {
         if (button != "X" && button != "Y") return button != "VIEW";
         d = TestsMark(index, button);

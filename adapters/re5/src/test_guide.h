@@ -2,17 +2,17 @@
 
 // The test guide (the user's picks in the Online: The Next Level workshop, 2026-12-10):
 //   T5 "ingame": in tester builds a thin strip at the top names the step for this moment of the run, with two buttons for
-//      WORKED and DIDN'T; between arenas the shop shows the steps just played, each marked in one press; TESTS keeps the
-//      whole list; MOD SETTINGS' TEST GUIDE hides the strip.
+//      WORKED and DIDN'T; after the run YOUR ONLINE RUN asks what was played and not answered (run_questions.h; the shop no
+//      longer asks: the user, 2026-12-20: "the online questionaire in the shop is annoying as hell, I would rather have it
+//      separate and that's it"); ONLINE CO-OP > TESTS keeps the whole list; MOD SETTINGS' TEST GUIDE hides the strip.
 //   T6 "desk": each upload is read for the checks its logs prove. The adapter writes one line per fact it sees, on whichever
 //      machine sees it: `test proof: <key> pass|fail <detail>`. Testers mark only what needs eyes (Check::eyes), so the guide
 //      asks them fewer things; a tester's DIDN'T still wins over a pass in the logs (the desk's rule).
-// The pure rules: the moments, the proof line, which check the strip names, the steps just played, the shop's rows and the
-// stop a continued run must meet again. The game's side is test_guide.inc; the checks and marks are test_checks.h's.
+// The pure rules: the moments, the proof line, which check the strip names and the stop a continued run must
+// meet again. The game's side is test_guide.inc; the checks and marks are test_checks.h's.
 
 #include <array>
 #include <cstdint>
-#include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -135,15 +135,15 @@ inline bool StripYields(const std::vector<unsigned short>& owned) {
     return false;
 }
 
-/// The check the strip names now: the first one needing eyes and not yet marked in this version, of the live moments
-/// (`live`, Bit() of each) in kStripOrder, in the sheet's order. -1: none.
+/// The check the strip names now: the first one needing eyes that no mark stands for (test_checks.h StandingOf), of the live
+/// moments (`live`, Bit() of each) in kStripOrder, in the sheet's order. -1: none.
 inline int StripCheck(const testchecks::Sheet& sheet, const testchecks::Marks& marks, unsigned live) {
     for (const Moment m : kStripOrder) {
         if (!(live & Bit(m))) continue;
         for (std::size_t i = 0; i < sheet.checks.size(); ++i) {
             const testchecks::Check& c = sheet.checks[i];
             if (c.eyes && MomentFromKey(c.moment) == m &&
-                testchecks::MarkOf(marks, sheet.version, c.id) == testchecks::Mark::NotTried)
+                testchecks::StandingOf(marks, sheet, c).mark == testchecks::Mark::NotTried)
                 return static_cast<int>(i);
         }
     }
@@ -158,190 +158,6 @@ inline std::string StepText(const testchecks::Check& c, std::string_view boss) {
         text.replace(at, 6, name);
     return text;
 }
-
-// ---- The steps just played -------------------------------------------------------------------------------------------------
-
-/// The moments played since the shop last listed them (T5: "between arenas, the shop shows the steps just played"). The shop
-/// showing them marks them shown; the next arena's start forgets the shown ones, so a "?" stop met after the shop waits for
-/// the next one.
-class Played {
-public:
-    void See(Moment m) { seen_ |= Bit(m); }
-    void SeeAll(unsigned live) { seen_ |= live; }
-    unsigned seen() const { return seen_; }
-    void Shown() { shown_ |= seen_; }
-    void NextArena() {
-        seen_ &= ~shown_;
-        shown_ = 0;
-    }
-    /// The checks needing eyes of the moments played, in the sheet's order (marked or not: the shop can change a mark).
-    std::vector<int> Checks(const testchecks::Sheet& sheet) const {
-        std::vector<int> out;
-        for (std::size_t i = 0; i < sheet.checks.size(); ++i) {
-            const testchecks::Check& c = sheet.checks[i];
-            if (c.eyes && (seen_ & Bit(MomentFromKey(c.moment)))) out.push_back(static_cast<int>(i));
-        }
-        return out;
-    }
-
-private:
-    unsigned seen_ = 0, shown_ = 0;
-};
-
-// ---- The shop's rows ---------------------------------------------------------------------------------------------------
-
-/// A step the shop lists: two rows, WORKED and DIDN'T, each one press (the online shop's X and Y are its RESTOCK and
-/// ORGANIZE, and LB and RB jump between its tabs, so A on a row is the one press left).
-struct ShopRow {
-    std::string id;    // the check's
-    std::string step;  // StepText's
-    std::string text;  // the check's full words (the row's help)
-    testchecks::Mark mark = testchecks::Mark::NotTried;
-    bool operator==(const ShopRow& o) const { return id == o.id && step == o.step && text == o.text && mark == o.mark; }
-};
-inline constexpr char kShopCategory[] = "TESTS";
-inline constexpr char kShopKey[] = "guide/";
-
-inline std::string Upper(std::string s) {
-    for (char& c : s) c = static_cast<char>(c >= 'a' && c <= 'z' ? c - 'a' + 'A' : c);
-    return s;
-}
-
-/// The shop's two rows for a step.
-inline std::array<nativemenu::Item, 2> ShopItems(const ShopRow& r) {
-    std::array<nativemenu::Item, 2> items;
-    for (int k = 0; k < 2; ++k) {
-        const bool worked = k == 0;
-        const testchecks::Mark mine = worked ? testchecks::Mark::Worked : testchecks::Mark::Didnt;
-        nativemenu::Item& item = items[static_cast<std::size_t>(k)];
-        item.label = std::string(worked ? "WORKED: " : "DIDN'T: ") + Upper(r.step);
-        item.help = r.text + (r.text.empty() ? "" : "\n") + (worked ? "A: mark it WORKED." : "A: mark it DIDN'T.") +
-                    " Your marks go with your next logs.";
-        item.icon = worked ? "star" : "skull";
-        item.key = std::string(kShopKey) + r.id + (worked ? "/worked" : "/didnt");
-        item.detail = r.mark == mine ? "MARKED" : "";
-        item.category = kShopCategory;
-    }
-    return items;
-}
-
-/// The online shop's model with the steps just played after its own rows (T5 "ingame"). It wraps the online stage's model
-/// (online_stage_ui_host.inc): every other screen and every row of the shop's own goes to it unchanged. The game thread
-/// offers the rows and takes the marks made; the menu's thread builds and decides (both under this lock).
-class ShopTests final : public nativemenu::Model {
-public:
-    void Wrap(nativemenu::Model* inner) {
-        std::lock_guard lock(mutex_);
-        inner_ = inner;
-    }
-    bool Wraps(const nativemenu::Model* inner) const {
-        std::lock_guard lock(mutex_);
-        return inner_ != nullptr && inner_ == inner;
-    }
-    /// The rows to list at the shop's next build (none: the shop as it is). True when they changed.
-    bool Offer(std::vector<ShopRow> rows) {
-        std::lock_guard lock(mutex_);
-        if (rows == offered_) return false;
-        offered_ = std::move(rows);
-        return true;
-    }
-    /// The marks chosen in the shop since the last call, in order.
-    std::vector<std::pair<std::string, testchecks::Mark>> TakeChosen() {
-        std::lock_guard lock(mutex_);
-        return std::exchange(chosen_, {});
-    }
-    /// True once after a shop's build listed the rows (the game thread then counts them shown).
-    bool TakeShown() {
-        std::lock_guard lock(mutex_);
-        return std::exchange(shownFlag_, false);
-    }
-
-    nativemenu::Screen Build(nativemenu::ScreenId id) override {
-        nativemenu::Model* inner = Inner();
-        if (!inner) return {};
-        nativemenu::Screen screen = inner->Build(id);
-        Add(screen);
-        return screen;
-    }
-    nativemenu::Screen BuildFor(nativemenu::ScreenId id, int seat) override {
-        nativemenu::Model* inner = Inner();
-        if (!inner) return {};
-        nativemenu::Screen screen = inner->BuildFor(id, seat);
-        Add(screen);
-        return screen;
-    }
-    nativemenu::Decision Decide(nativemenu::ScreenId id, int index) override {
-        if (auto d = Mine(index)) return *d;
-        nativemenu::Model* inner = Inner();
-        return inner ? inner->Decide(id, index) : nativemenu::Decision{};
-    }
-    nativemenu::Decision DecideFor(nativemenu::ScreenId id, int index, int seat) override {
-        if (auto d = Mine(index)) return *d;
-        nativemenu::Model* inner = Inner();
-        return inner ? inner->DecideFor(id, index, seat) : nativemenu::Decision{};
-    }
-    nativemenu::Decision Press(nativemenu::ScreenId id, const std::string& button, int index) override {
-        nativemenu::Model* inner = Inner();
-        if (!inner) return {};
-        {
-            std::lock_guard lock(mutex_);
-            if (!listed_.empty() && index >= built_) return {};  // the cursor on a row of ours: nothing of the shop's
-        }
-        return inner->Press(id, button, index);
-    }
-    int SplitSeats() override {
-        nativemenu::Model* inner = Inner();
-        return inner ? inner->SplitSeats() : 1;
-    }
-    nativemenu::ScreenId SeatScreen(int seat, nativemenu::ScreenId current) override {
-        nativemenu::Model* inner = Inner();
-        return inner ? inner->SeatScreen(seat, current) : current;
-    }
-
-    /// The online shop's screen (Shop B: its panel, its header "SHOP ...").
-    static bool IsShop(const nativemenu::Screen& screen) {
-        return screen.panel == nativemenu::Panel::Shop && screen.header.rfind("SHOP", 0) == 0;
-    }
-
-private:
-    nativemenu::Model* Inner() const {
-        std::lock_guard lock(mutex_);
-        return inner_;
-    }
-    void Add(nativemenu::Screen& screen) {
-        std::lock_guard lock(mutex_);
-        built_ = static_cast<int>(screen.items.size());
-        listed_.clear();
-        if (!IsShop(screen) || offered_.empty()) return;
-        listed_ = offered_;
-        for (const ShopRow& r : listed_)
-            for (nativemenu::Item& item : ShopItems(r)) screen.items.push_back(std::move(item));
-        shownFlag_ = true;
-    }
-    std::optional<nativemenu::Decision> Mine(int index) {
-        std::lock_guard lock(mutex_);
-        if (listed_.empty() || index < built_ || index >= built_ + 2 * static_cast<int>(listed_.size())) return std::nullopt;
-        const auto row = static_cast<std::size_t>((index - built_) / 2);
-        const bool worked = (index - built_) % 2 == 0;
-        const testchecks::Mark mark = worked ? testchecks::Mark::Worked : testchecks::Mark::Didnt;
-        ShopRow& r = listed_[row];
-        r.mark = mark;
-        for (ShopRow& o : offered_)
-            if (o.id == r.id) o.mark = mark;
-        chosen_.emplace_back(r.id, mark);
-        nativemenu::Decision d;
-        d.outcome = nativemenu::Outcome::Refresh;
-        d.focus = std::string(kShopKey) + r.id + (worked ? "/worked" : "/didnt");
-        return d;
-    }
-
-    mutable std::mutex mutex_;
-    nativemenu::Model* inner_ = nullptr;
-    std::vector<ShopRow> offered_, listed_;
-    int built_ = 0;  // the inner screen's rows at the last build: ours come after them
-    std::vector<std::pair<std::string, testchecks::Mark>> chosen_;
-    bool shownFlag_ = false;
-};
 
 // ---- stops-online#5: the stop a continued run meets again --------------------------------------------------------------
 

@@ -1,5 +1,6 @@
 {
   "version": "0.3.9i",
+  "made": "2026-12-20T16:07:24+01:00",
   "checks": [
     {
       "id": "online-bosses#1",
@@ -7,7 +8,8 @@
       "label": "BOSSES ONLINE #1",
       "text": "Host a Short run with TEST BUILD ON (ONLINE CO-OP), a partner joins: arena 4 is the Uroboros, on its own stage on both PCs",
       "moment": "boss",
-      "proof": "boss_stage_both"
+      "proof": "boss_stage_both",
+      "since": "0.3.9i"
     },
     {
       "id": "online-bosses#2",
@@ -17,7 +19,8 @@
       "moment": "boss",
       "proof": "boss_moves_guest",
       "eyes": true,
-      "step": "{boss} moves and attacks on both screens"
+      "step": "{boss} moves and attacks on both screens",
+      "since": "0.3.9i"
     },
     {
       "id": "online-bosses#3",
@@ -25,7 +28,8 @@
       "label": "BOSSES ONLINE #3",
       "text": "Shoot the Uroboros from either PC: its bar goes down on both screens; when it dies the arena clears on both and the run goes on",
       "moment": "boss",
-      "proof": "boss_beaten"
+      "proof": "boss_beaten",
+      "since": "0.3.9i"
     },
     {
       "id": "online-bosses#4",
@@ -33,7 +37,8 @@
       "label": "BOSSES ONLINE #4",
       "text": "The boss stays the boss: 15 s into arena 4 it does not turn into a Big Man Majini champion fight (that would mean the guest's PC did not see it)",
       "moment": "boss",
-      "proof": "boss_stays"
+      "proof": "boss_stays",
+      "since": "0.3.9i"
     },
     {
       "id": "online-bosses#5",
@@ -41,7 +46,8 @@
       "label": "BOSSES ONLINE #5",
       "text": "After a Short run won, a new Short run's arena 4 can also be U-8 or Popokarimu: that boss fights on both screens too",
       "moment": "boss",
-      "proof": "alt_boss_moves_guest"
+      "proof": "alt_boss_moves_guest",
+      "since": "0.3.9i"
     },
     {
       "id": "online-bosses#6",
@@ -49,7 +55,8 @@
       "label": "BOSSES ONLINE #6",
       "text": "A Long run: arena 8 is Uroboros Mkono, fighting on both screens",
       "moment": "boss",
-      "proof": "arena8_boss_moves_guest"
+      "proof": "arena8_boss_moves_guest",
+      "since": "0.3.9i"
     },
     {
       "id": "online-browse-hosts#1",
@@ -57,31 +64,36 @@
       "label": "BROWSE HOSTS WITH MAP",
       "text": "Enter online from the Rogue menu on the PC (HOST PUBLIC, then QUICK JOIN): no Runtime Error. PC log: online ping: Steam's relay network measuring (SteamNetworkingUtils004, relay status N), and no steamclient.dll first-chance line",
       "moment": "lobby",
-      "proof": "relay_measuring"
+      "proof": "relay_measuring",
+      "since": "0.3.9i"
     },
     {
       "id": "online-more-enemies#1",
       "card": "online-more-enemies",
       "label": "MORE ENEMY TYPES ONLINE #1",
-      "text": "Host online with ONLINE CO-OP's TEST BUILD < OFF > (a partner joins): the arenas still bring other enemies besides the town Majini (Executioners, Chainsaw Majini, elites), on both screens"
+      "text": "Host online with ONLINE CO-OP's TEST BUILD < OFF > (a partner joins): the arenas still bring other enemies besides the town Majini (Executioners, Chainsaw Majini, elites), on both screens",
+      "since": "0.3.9i"
     },
     {
       "id": "online-more-enemies#2",
       "card": "online-more-enemies",
       "label": "MORE ENEMY TYPES ONLINE #2",
-      "text": "Same run, TEST BUILD OFF: arena 4 is a regular arena (no Uroboros, no champion fight with a boss bar)"
+      "text": "Same run, TEST BUILD OFF: arena 4 is a regular arena (no Uroboros, no champion fight with a boss bar)",
+      "since": "0.3.9i"
     },
     {
       "id": "online-more-enemies#3",
       "card": "online-more-enemies",
       "label": "MORE ENEMY TYPES ONLINE #3",
-      "text": "A route can lead to the Village, Ancient Village, Worship Area or Power Station with TEST BUILD OFF, and both PCs load it with its own enemies"
+      "text": "A route can lead to the Village, Ancient Village, Worship Area or Power Station with TEST BUILD OFF, and both PCs load it with its own enemies",
+      "since": "0.3.9i"
     },
     {
       "id": "online-more-enemies#4",
       "card": "online-more-enemies",
       "label": "MORE ENEMY TYPES ONLINE #4",
-      "text": "TEST BUILD < ON >: arena 4 is the Uroboros again, as in 0.3.7d"
+      "text": "TEST BUILD < ON >: arena 4 is the Uroboros again, as in 0.3.7d",
+      "since": "0.3.9i"
     },
     {
       "id": "online-work#1",
@@ -89,7 +101,8 @@
       "label": "ONLINE WORK #1",
       "text": "Host's ONLINE CO-OP shows TEST BUILD < ON > and TESTS; the guest's lobby card reads TEST BUILD · BOSSES · MORE ENEMIES",
       "moment": "lobby",
-      "proof": "lobby_chip_guest"
+      "proof": "lobby_chip_guest",
+      "since": "0.3.9i"
     },
     {
       "id": "online-work#2",
@@ -99,7 +112,8 @@
       "moment": "arena",
       "proof": "more_enemies_guest",
       "eyes": true,
-      "step": "Other enemies than Majini, none frozen or invisible"
+      "step": "Other enemies than Majini, none frozen or invisible",
+      "since": "0.3.9i"
     },
     {
       "id": "online-work#3",
@@ -107,7 +121,8 @@
       "label": "ONLINE WORK #3",
       "text": "After an online session, back in the menus: LOGS SENT and a 4-letter code (MOD SETTINGS > SEND LOGS NOW does the same by hand)",
       "moment": "menus",
-      "proof": "logs_sent"
+      "proof": "logs_sent",
+      "since": "0.3.9i"
     },
     {
       "id": "online-work#4",
@@ -115,7 +130,8 @@
       "label": "ONLINE WORK #4",
       "text": "TESTS: mark a check WORKED, DIDN'T or NOT TRIED; it keeps its mark when you leave and come back",
       "moment": "menus",
-      "proof": "marks_kept"
+      "proof": "marks_kept",
+      "since": "0.3.9i"
     },
     {
       "id": "online-work#5",
@@ -123,7 +139,8 @@
       "label": "ONLINE WORK #5",
       "text": "In an online arena, START > ROGUE: RUN (or F7): MOVE ME moves only you; your partner stays where they are",
       "moment": "run_card",
-      "proof": "move_me_seen"
+      "proof": "move_me_seen",
+      "since": "0.3.9i"
     },
     {
       "id": "online-work#6",
@@ -131,7 +148,8 @@
       "label": "ONLINE WORK #6",
       "text": "After a minute without a kill, END THIS ARENA on the RUN card: your partner gets an agree card; when they hold A, both see ARENA ENDED NO CLEAR BONUS, then results with a C",
       "moment": "run_card",
-      "proof": "end_arena_agreed"
+      "proof": "end_arena_agreed",
+      "since": "0.3.9i"
     },
     {
       "id": "online-work#7",
@@ -139,7 +157,8 @@
       "label": "ONLINE WORK #7",
       "text": "Ask END THIS ARENA again and the partner presses B (or waits 20 s): the arena goes on and you are told",
       "moment": "run_card",
-      "proof": "end_arena_declined"
+      "proof": "end_arena_declined",
+      "since": "0.3.9i"
     },
     {
       "id": "online-work#8",
@@ -147,7 +166,8 @@
       "label": "ONLINE WORK #8",
       "text": "From arena 2 on, SAVE AND LEAVE agreed by the partner: both leave, and CONTINUE ONLINE RUN in ONLINE CO-OP starts that arena again",
       "moment": "run_card",
-      "proof": "continue_same_arena"
+      "proof": "continue_same_arena",
+      "since": "0.3.9i"
     },
     {
       "id": "online-work#9",
@@ -155,7 +175,8 @@
       "label": "ONLINE WORK #9",
       "text": "Stand still for 90 s with enemies left: the STUCK? card shows on both screens; holding Y moves only you",
       "moment": "stuck",
-      "proof": "stuck_card_both"
+      "proof": "stuck_card_both",
+      "since": "0.3.9i"
     },
     {
       "id": "online-work#10",
@@ -163,7 +184,8 @@
       "label": "ONLINE WORK #10",
       "text": "Start online runs with Sheva BSAA and Close Support, HUNK RE2R or Wesker Midnight, on the host's side and on the guest's: arena 1 begins on both screens, no stopped card in its first seconds",
       "moment": "arena1",
-      "proof": "arena1_began"
+      "proof": "arena1_began",
+      "since": "0.3.9i"
     },
     {
       "id": "online-work#11",
@@ -171,7 +193,8 @@
       "label": "ONLINE WORK #11",
       "text": "If an online start does stop, the message \"Online Rogue stage stopped: ...\" says which side stopped it (the host or the guest), not \"timed out\"",
       "moment": "arena1",
-      "proof": "stop_named_side"
+      "proof": "stop_named_side",
+      "since": "0.3.9i"
     },
     {
       "id": "online#1",
@@ -179,32 +202,36 @@
       "label": "ONLINE #1",
       "text": "Arena 1 starts with no stop for each pick: your Deck as Krauser (Face Paint) with Spare Quiver, then Claire with Grenadier, Sheva BSAA with Close Support, Wesker Midnight. A toast like \"Your Longbow: 35 -> 1, as the host has it.\" is fine; a stop at arena 1 is not.",
       "moment": "arena1",
-      "eyes": true,
-      "step": "Arena 1 began with no stop"
+      "proof": "arena1_began",
+      "since": "0.3.9i"
     },
     {
       "id": "online#2",
       "card": "online",
       "label": "ONLINE #2",
-      "text": "On arena 2 or later, cut one PC's network for about 20 s: both games go back to ONLINE CO-OP by themselves, the PC's lobby opens, the Deck shows WAITING FOR <host>, then REJOIN <host>'S RUN; A puts both READY and the stopped arena starts again. B on that card says NOT NOW and CONTINUE ONLINE RUN stays."
+      "text": "On arena 2 or later, cut one PC's network for about 20 s: both games go back to ONLINE CO-OP by themselves, the PC's lobby opens, the Deck shows WAITING FOR <host>, then REJOIN <host>'S RUN; A puts both READY and the stopped arena starts again. B on that card says NOT NOW and CONTINUE ONLINE RUN stays.",
+      "since": "0.3.9i"
     },
     {
       "id": "online#3",
       "card": "online",
       "label": "ONLINE #3",
-      "text": "Close the Deck's RE5 mid-run (arena 2 or later), restart it, press CONTINUE ONLINE RUN: the REJOIN card shows and A carries on the same run. Close the PC's RE5 instead: the Deck waits with a 5:00 countdown until the PC's CONTINUE ONLINE RUN."
+      "text": "Close the Deck's RE5 mid-run (arena 2 or later), restart it, press CONTINUE ONLINE RUN: the REJOIN card shows and A carries on the same run. Close the PC's RE5 instead: the Deck waits with a 5:00 countdown until the PC's CONTINUE ONLINE RUN.",
+      "since": "0.3.9i"
     },
     {
       "id": "online#4",
       "card": "online",
       "label": "ONLINE #4",
-      "text": "Arena 4 is a real boss (Uroboros, U-8 or Popokarimu) on both screens, never the Wesker probe. In a Long run, arena 7's route offers Mkono or Jill, never Aheri; Jill kicks, sweeps, rolls and jumps down on both screens, nobody can rescue her, and once killed she clears the arena and stays down."
+      "text": "Arena 4 is a real boss (Uroboros, U-8 or Popokarimu) on both screens, never the Wesker probe. In a Long run, arena 7's route offers Mkono or Jill, never Aheri; Jill kicks, sweeps, rolls and jumps down on both screens, nobody can rescue her, and once killed she clears the arena and stays down.",
+      "since": "0.3.9i"
     },
     {
       "id": "online#5",
       "card": "online",
       "label": "ONLINE #5",
-      "text": "The Deck joins the PC's Rogue lobby: READY starts as before. With the Deck's mod off (its dinput8.dll moved out), the PC shows NO ROGUE MOD and the arena never starts with it."
+      "text": "The Deck joins the PC's Rogue lobby: READY starts as before. With the Deck's mod off (its dinput8.dll moved out), the PC shows NO ROGUE MOD and the arena never starts with it.",
+      "since": "0.3.9i"
     },
     {
       "id": "online#6",
@@ -213,151 +240,176 @@
       "text": "On the Deck, an elite's or mini-boss's health tag is full, not empty. Put Flash Rounds in ORGANIZE's TEAM BOX and take them back out with none left in your bag: they come back, no \"There is no room\".",
       "moment": "arena",
       "eyes": true,
-      "step": "Elites' health tags are full, not empty"
+      "step": "Elites' health tags are full, not empty",
+      "since": "0.3.9i"
     },
     {
       "id": "online#7",
       "card": "online",
       "label": "ONLINE #7",
-      "text": "Arena 4 on the tester build: a strip at the top names the step (\"TEST ... · LB+Y WORKED LB+X DIDN'T\"); hold LB and press Y: it turns green. The shop after it has a TESTS tab with the steps just played; MOD SETTINGS > TEST GUIDE OFF hides the strip. Once the session's logs upload, the desk's cards say PROVED BY LOGS or FAILED IN LOGS."
+      "text": "Arena 4 on the tester build: a strip at the top names the step (\"TEST ... · LB+Y WORKED LB+X DIDN'T\"); hold LB and press Y: it turns green. The shop after it has a TESTS tab with the steps just played; MOD SETTINGS > TEST GUIDE OFF hides the strip. Once the session's logs upload, the desk's cards say PROVED BY LOGS or FAILED IN LOGS.",
+      "since": "0.3.9i"
     },
     {
       "id": "browse-hosts-as-the-workshop-drew-it#1",
       "card": "browse-hosts-as-the-workshop-drew-it",
       "label": "BROWSE HOSTS #1",
-      "text": "PC hosts publicly, the Deck opens BROWSE HOSTS: a list on the left (arena picture, portrait, your Steam name, character and outfit, run and arena, ping bars with ms) and the highlighted host's preview on the right with its perks and A JOIN; A joins"
+      "text": "PC hosts publicly, the Deck opens BROWSE HOSTS: a list on the left (arena picture, portrait, your Steam name, character and outfit, run and arena, ping bars with ms) and the highlighted host's preview on the right with its perks and A JOIN; A joins",
+      "since": "0.3.9i"
     },
     {
       "id": "browse-hosts-as-the-workshop-drew-it#2",
       "card": "browse-hosts-as-the-workshop-drew-it",
       "label": "BROWSE HOSTS #2",
-      "text": "With nobody hosting, BROWSE HOSTS says NO HOSTS RIGHT NOW with 'Searching again in N s'; Y searches at once, A HOST PUBLIC hosts a public lobby"
+      "text": "With nobody hosting, BROWSE HOSTS says NO HOSTS RIGHT NOW with 'Searching again in N s'; Y searches at once, A HOST PUBLIC hosts a public lobby",
+      "since": "0.3.9i"
     },
     {
       "id": "browse-hosts-as-the-workshop-drew-it#3",
       "card": "browse-hosts-as-the-workshop-drew-it",
       "label": "BROWSE HOSTS #3",
-      "text": "QUICK JOIN with the PC hosting: the picked host shows with JOINING IN 2 for 2 seconds (B in that time leaves), then the JOINING card shows the host and the steps"
+      "text": "QUICK JOIN with the PC hosting: the picked host shows with JOINING IN 2 for 2 seconds (B in that time leaves), then the JOINING card shows the host and the steps",
+      "since": "0.3.9i"
     },
     {
       "id": "browse-hosts-as-the-workshop-drew-it#4",
       "card": "browse-hosts-as-the-workshop-drew-it",
       "label": "BROWSE HOSTS #4",
-      "text": "The lobby: two portraits face to face with CO-OP between them, each Steam name as the big title under its portrait; the partner's card shows their perks and the ping in ms"
+      "text": "The lobby: two portraits face to face with CO-OP between them, each Steam name as the big title under its portrait; the partner's card shows their perks and the ping in ms",
+      "since": "0.3.9i"
     },
     {
       "id": "browse-hosts-as-the-workshop-drew-it#5",
       "card": "browse-hosts-as-the-workshop-drew-it",
       "label": "BROWSE HOSTS #5",
-      "text": "Host before the Deck joins: the empty seat says WAITING m:ss counting up and how the lobby is listed (LISTED WORLDWIDE); a sound plays when the Deck comes in and again when it readies up"
+      "text": "Host before the Deck joins: the empty seat says WAITING m:ss counting up and how the lobby is listed (LISTED WORLDWIDE); a sound plays when the Deck comes in and again when it readies up",
+      "since": "0.3.9i"
     },
     {
       "id": "browse-hosts-as-the-workshop-drew-it#6",
       "card": "browse-hosts-as-the-workshop-drew-it",
       "label": "BROWSE HOSTS #6",
-      "text": "Wear a mod skin on the PC that the Deck doesn't have (e.g. HUNK RE2R): on the Deck only, the PC's card shows the slot's own model's portrait, a MODEL MISSING chip and a line naming the mod it needs; the PC's own screen says nothing about it"
+      "text": "Wear a mod skin on the PC that the Deck doesn't have (e.g. HUNK RE2R): on the Deck only, the PC's card shows the slot's own model's portrait, a MODEL MISSING chip and a line naming the mod it needs; the PC's own screen says nothing about it",
+      "since": "0.3.9i"
     },
     {
       "id": "hourglasses-online#1",
       "card": "hourglasses-online",
       "label": "HOURGLASSES ONLINE #1",
-      "text": "Online, on a campaign area (both PCs): three hourglasses in the same places on both screens, each with its HOURGLASS sign. One of you takes one: it goes on both screens and the same BONUS TIME card comes up on both, YOURS on one and YOUR PARTNER'S on the other, the same marks and time"
+      "text": "Online, on a campaign area (both PCs): three hourglasses in the same places on both screens, each with its HOURGLASS sign. One of you takes one: it goes on both screens and the same BONUS TIME card comes up on both, YOURS on one and YOUR PARTNER'S on the other, the same marks and time",
+      "since": "0.3.9i"
     },
     {
       "id": "hourglasses-online#2",
       "card": "hourglasses-online",
       "label": "HOURGLASSES ONLINE #2",
-      "text": "Then the guest (the second PC) takes one: the same from the other side, and both players' kills fill the card"
+      "text": "Then the guest (the second PC) takes one: the same from the other side, and both players' kills fill the card",
+      "since": "0.3.9i"
     },
     {
       "id": "hourglasses-online#3",
       "card": "hourglasses-online",
       "label": "HOURGLASSES ONLINE #3",
-      "text": "Take a second hourglass while a card runs: the card goes on, with NEXT and the new card's name under it; about 2.5 s after the first ends, the next starts with its full time"
+      "text": "Take a second hourglass while a card runs: the card goes on, with NEXT and the new card's name under it; about 2.5 s after the first ends, the next starts with its full time",
+      "since": "0.3.9i"
     },
     {
       "id": "hourglasses-online#4",
       "card": "hourglasses-online",
       "label": "HOURGLASSES ONLINE #4",
-      "text": "Both of you walk onto the same hourglass at once: one card only, and one of you reads YOUR PARTNER TOOK THAT ONE FIRST"
+      "text": "Both of you walk onto the same hourglass at once: one card only, and one of you reads YOUR PARTNER TOOK THAT ONE FIRST",
+      "since": "0.3.9i"
     },
     {
       "id": "hourglasses-online#5",
       "card": "hourglasses-online",
       "label": "HOURGLASSES ONLINE #5",
-      "text": "Finish a card: its Naira at once in the shared purse; at the arena's end the BONUS TIME row on both screens with the same numbers, and both of you get a better reward"
+      "text": "Finish a card: its Naira at once in the shared purse; at the arena's end the BONUS TIME row on both screens with the same numbers, and both of you get a better reward",
+      "since": "0.3.9i"
     },
     {
       "id": "hourglasses-online#6",
       "card": "hourglasses-online",
       "label": "HOURGLASSES ONLINE #6",
-      "text": "Let a card run out: the next arena has about 15% more enemies, only once however many you miss"
+      "text": "Let a card run out: the next arena has about 15% more enemies, only once however many you miss",
+      "since": "0.3.9i"
     },
     {
       "id": "hourglasses-online#7",
       "card": "hourglasses-online",
       "label": "HOURGLASSES ONLINE #7",
-      "text": "The cards for two (about one card in three): Tag Team (one hurts an enemy, the other finishes it), In Step (a kill each within 3 s), Fair Share (kills each), High Five (both taunt within 5 m and 3 s), Double Trouble (each takes 5% of a boss's health)"
+      "text": "The cards for two (about one card in three): Tag Team (one hurts an enemy, the other finishes it), In Step (a kill each within 3 s), Fair Share (kills each), High Five (both taunt within 5 m and 3 s), Double Trouble (each takes 5% of a boss's health)",
+      "since": "0.3.9i"
     },
     {
       "id": "hourglasses-online#8",
       "card": "hourglasses-online",
       "label": "HOURGLASSES ONLINE #8",
-      "text": "Untouchable with two players: only a hit on the one who took the hourglass fails it; the partner can be hit"
+      "text": "Untouchable with two players: only a hit on the one who took the hourglass fails it; the partner can be hit",
+      "since": "0.3.9i"
     },
     {
       "id": "hourglasses-online#9",
       "card": "hourglasses-online",
       "label": "HOURGLASSES ONLINE #9",
-      "text": "A boss arena online: one hourglass near the start; taken before the boss is out, BONUS TIME STARTS WITH THE BOSS, then the card on both screens once he is"
+      "text": "A boss arena online: one hourglass near the start; taken before the boss is out, BONUS TIME STARTS WITH THE BOSS, then the card on both screens once he is",
+      "since": "0.3.9i"
     },
     {
       "id": "hourglasses-online#10",
       "card": "hourglasses-online",
       "label": "HOURGLASSES ONLINE #10",
-      "text": "A Mercenaries map online (The Mines, the Village...): its own hourglasses start cards and disappear on both PCs when one is taken"
+      "text": "A Mercenaries map online (The Mines, the Village...): its own hourglasses start cards and disappear on both PCs when one is taken",
+      "since": "0.3.9i"
     },
     {
       "id": "hourglasses-online#11",
       "card": "hourglasses-online",
       "label": "HOURGLASSES ONLINE #11",
-      "text": "Split screen: the same waiting card and cards for two; Safari Chris's proximity bombs count for him on the card"
+      "text": "Split screen: the same waiting card and cards for two; Safari Chris's proximity bombs count for him on the card",
+      "since": "0.3.9i"
     },
     {
       "id": "hourglasses-online#12",
       "card": "hourglasses-online",
       "label": "HOURGLASSES ONLINE #12",
-      "text": "Quit an online arena with a card open: nothing paid and no bigger arena after"
+      "text": "Quit an online arena with a card open: nothing paid and no bigger arena after",
+      "since": "0.3.9i"
     },
     {
       "id": "fewer-enemies-online#1",
       "card": "fewer-enemies-online",
       "label": "FEWER ENEMIES ONLINE #1",
-      "text": "Online, arena 1: 40 enemies (was 50), never more than 9 standing at once. The host's adapter.log reads 'online combat: started epoch=... enemies=40 at once 9'."
+      "text": "Online, arena 1: 40 enemies (was 50), never more than 9 standing at once. The host's adapter.log reads 'online combat: started epoch=... enemies=40 at once 9'.",
+      "since": "0.3.9i"
     },
     {
       "id": "fewer-enemies-online#2",
       "card": "fewer-enemies-online",
       "label": "FEWER ENEMIES ONLINE #2",
-      "text": "Online, later arenas: an Assault 60 (was 75), a Push 56 (70), up to 15 at once on most maps (18); a Siege 76 (95) and a Gauntlet 68 (85), up to 18 at once (22). Each arena should feel about a fifth smaller and end sooner, still busy."
+      "text": "Online, later arenas: an Assault 60 (was 75), a Push 56 (70), up to 15 at once on most maps (18); a Siege 76 (95) and a Gauntlet 68 (85), up to 18 at once (22). Each arena should feel about a fifth smaller and end sooner, still busy.",
+      "since": "0.3.9i"
     },
     {
       "id": "fewer-enemies-online#3",
       "card": "fewer-enemies-online",
       "label": "FEWER ENEMIES ONLINE #3",
-      "text": "Split screen, arena 1: also 40 enemies and up to 9 at once (rm_events.jsonl arena_started: \"budget\":40 and \"max_alive\":9)."
+      "text": "Split screen, arena 1: also 40 enemies and up to 9 at once (rm_events.jsonl arena_started: \"budget\":40 and \"max_alive\":9).",
+      "since": "0.3.9i"
     },
     {
       "id": "fewer-enemies-online#4",
       "card": "fewer-enemies-online",
       "label": "FEWER ENEMIES ONLINE #4",
-      "text": "Unchanged: a boss's health and its adds, champions, break-ins. Online Chela's Dream: still 5 Reapers at once (half the dream: 3, was 4)."
+      "text": "Unchanged: a boss's health and its adds, champions, break-ins. Online Chela's Dream: still 5 Reapers at once (half the dream: 3, was 4).",
+      "since": "0.3.9i"
     },
     {
       "id": "fewer-enemies-online#5",
       "card": "fewer-enemies-online",
       "label": "FEWER ENEMIES ONLINE #5",
-      "text": "A host at an Ascension level with Crowded still starts the online run: arena 1 has 50 (40 x 1.25), no 'Advertised enemy budget differs'."
+      "text": "A host at an Ascension level with Crowded still starts the online run: arena 1 has 50 (40 x 1.25), no 'Advertised enemy budget differs'.",
+      "since": "0.3.9i"
     },
     {
       "id": "stops-online#1",
@@ -365,7 +417,8 @@
       "label": "STOPS ONLINE #1",
       "text": "The run map shows the same \"?\" stops on both screens, never on the first layer or a boss's",
       "moment": "stop",
-      "proof": "stop_on_map"
+      "proof": "stop_on_map",
+      "since": "0.3.9i"
     },
     {
       "id": "stops-online#2",
@@ -373,7 +426,8 @@
       "label": "STOPS ONLINE #2",
       "text": "Vote the route onto a \"?\": nobody travels; both see the stop's choices and each other's vote",
       "moment": "stop",
-      "proof": "stop_votes_seen"
+      "proof": "stop_votes_seen",
+      "since": "0.3.9i"
     },
     {
       "id": "stops-online#3",
@@ -381,7 +435,8 @@
       "label": "STOPS ONLINE #3",
       "text": "Pick different choices at a stop: \"Drawn at random\" shows and both of you get the same outcome",
       "moment": "stop",
-      "proof": "stop_draw_same"
+      "proof": "stop_draw_same",
+      "since": "0.3.9i"
     },
     {
       "id": "stops-online#4",
@@ -391,7 +446,8 @@
       "moment": "stop",
       "proof": "stop_items_each",
       "eyes": true,
-      "step": "What the stop gave reached each of you"
+      "step": "What the stop gave reached each of you",
+      "since": "0.3.9i"
     },
     {
       "id": "stops-online#5",
@@ -399,7 +455,8 @@
       "label": "STOPS ONLINE #5",
       "text": "Quit during a stop's vote, then CONTINUE ONLINE RUN: the same stop comes back with the same choices",
       "moment": "stop",
-      "proof": "stop_resumed"
+      "proof": "stop_resumed",
+      "since": "0.3.9i"
     }
   ]
 }

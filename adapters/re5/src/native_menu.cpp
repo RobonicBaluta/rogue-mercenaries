@@ -106,6 +106,7 @@ std::atomic<int> g_visibleScreen{static_cast<int>(ScreenId::Main)};
 std::atomic<bool> g_resetRequested{false};
 std::atomic<int> g_openOnMenu{-1};       // screen to open by itself at the next Play menu (-1 = none)
 std::atomic<int> g_openAbove{-1};        // a card to open above Main or ONLINE CO-OP by itself (OpenAbove; -1 = none)
+std::uint64_t g_openedAloneAt = 0;       // GetTickCount64 as one opened (0: none lately); g_menuMutex's
 std::atomic<bool> g_devDecideMercenaries{false};  // DecideMercenariesOnPlayMenu
 // Play menu inside its draw on this thread. The engine runs menu move() on
 // job threads, and the label/help helpers are shared by every menu.
@@ -963,6 +964,7 @@ bool ModMenuFrame(std::uintptr_t self, bool readInput) {
         }
         SetBallIndex(self, std::min(g_stack.back().cursor, kMaxRows - 1));
         g_buttonLatch = true;  // a button still held acts only once released
+        g_openedAloneAt = GetTickCount64();
         RM_LOGI("native menu: screen %d opened above screen %d by itself", card, static_cast<int>(below));
     }
     Level* level = &g_stack.back();
@@ -972,6 +974,15 @@ bool ModMenuFrame(std::uintptr_t self, bool readInput) {
     if (showPanel && !overlay::MenuSurfaceReady()) {
         readInput = false;
         g_buttonLatch = true;
+    }
+    // A card that opened by itself takes no button for its first second (kOpenedAloneMs), then only new presses.
+    if (g_openedAloneAt != 0) {
+        if (GetTickCount64() - g_openedAloneAt < kOpenedAloneMs) {
+            readInput = false;
+            g_buttonLatch = true;
+        } else {
+            g_openedAloneAt = 0;
+        }
     }
     KeepSplitPadHeld();  // player 2's pad back to the game's menu once the press that left their screen is over
     // Both players' CHARACTERS (split_pick.h): its own input, both cursors at once.
@@ -1286,7 +1297,7 @@ bool ModMenuFrame(std::uintptr_t self, bool readInput) {
     }
     if (showPanel) {
         auto view = matchui::MenuView(g_screen, level->cursor, level->offset, false, matchui::MenuTextSize());
-        view.backAction = "Back";
+        view.backAction = g_screen.backWord.empty() ? "Back" : g_screen.backWord;
         view.musicButton = level->id != ScreenId::Music && level->id != ScreenId::Jukebox && level->id != ScreenId::LeaderboardName;
         matchui::ObserveDevice(-2, true);
         matchui::ApplyControlHints(view);  // the prompts as the device in use shows them (2026-11-29)

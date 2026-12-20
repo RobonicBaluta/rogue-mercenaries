@@ -138,7 +138,8 @@ struct Settings {
     // themselves (after the first time's notice); OFF only when SEND LOGS NOW is pressed.
     bool sendLogsAuto = true;
     // MOD SETTINGS > TEST GUIDE (the Online: The Next Level workshop, T5 "ingame", test builds): the strip at the top of online
-    // arenas that names the step to look at. ON by default; OFF hides it (the shop's TESTS tab and ONLINE CO-OP > TESTS stay).
+    // arenas that names the step to look at. ON by default; OFF hides it (YOUR ONLINE RUN after a run and ONLINE CO-OP > TESTS
+    // stay).
     bool testGuide = true;
     // MOD SETTINGS > DISCORD LOBBIES (the Online: The Next Things workshop, 2026-12-19, F1 "post"; L1: "A player's first public
     // host asks before their name is posted"): "ask" (not answered yet: the next public online play asks), "name", "anon" or

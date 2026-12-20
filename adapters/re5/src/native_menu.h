@@ -89,7 +89,10 @@ enum class ScreenId {
     // One question after an online try (the Online: The Next Things workshop, 2026-12-19, online_ask.h; opened by OpenAbove):
     // WHAT HAPPENED? in test builds after a try with no arena (I1), HELP THE ONLINE WORK? in public builds (P1).
     OnlineTryAsk,
-    OnlineLogsAsk
+    OnlineLogsAsk,
+    // A test build's questions after an online run (the Questions out of the shop workshop, 2026-12-20, run_questions.h; opened
+    // by OpenAbove): YOUR ONLINE RUN, ALL OF IT WORKED first.
+    OnlineRunAsk
 };
 
 // A style stage's boxes (rm/style.h; the user, 2026-12-01: "the better the rank less worst boxes are in the roulette and on
@@ -843,6 +846,7 @@ struct Screen {
     // The footer's words for A, X and Y on a screen whose buttons do their own thing (TESTS: "Worked", "Didn't", "Not tried";
     // Model::Press takes X and Y); empty: the usual ones.
     std::string chooseWord, xWord, yWord;
+    std::string backWord;  // B's word on such a screen (YOUR ONLINE RUN: "Skip"); empty: "Back"
 };
 
 enum class Outcome {
@@ -974,7 +978,9 @@ std::string GameItemName(std::uint32_t item);
 void OpenOnPlayMenu(ScreenId screen);
 /// A card opened above the Rogue menu by itself (online_ask.h's questions after an online try): at the next menu frame where
 /// the top screen is Main or ONLINE CO-OP, whenever that is (the menu open now, or the next time it opens). One at a time;
-/// CancelOpenAbove takes it back if it has not opened yet.
+/// CancelOpenAbove takes it back if it has not opened yet. It takes no button for its first kOpenedAloneMs: a press meant for
+/// the screen below, or for the game, never answers it.
+inline constexpr std::uint64_t kOpenedAloneMs = 1000;
 void OpenAbove(ScreenId card);
 void CancelOpenAbove(ScreenId card);
 /// Developer mode (M10 F0): at the next Play menu waiting for input, the game's own decide on its

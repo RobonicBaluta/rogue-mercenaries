@@ -72,7 +72,8 @@ quick picks, the answers store and a copy box for when the store can't be reache
 
 Build as the other skills say (`re5-build-test`, `re5-reverse-engineering` before touching the game's code,
 `re5-pc-test-install` to install). Then `work ID testing "what changed" --test ... --commit HASH`: one `--test` per thing
-the user can check in game, each with what they should see. Add the TESTING.md row too. The user ticks each check on the
+the user can check in game, each with what they should see. If this build changes what another online card's check looks at
+(desk/check_guide.json's "eyes" ones are asked in game, and an answer stands until then), name it: `bugdesk.py reask CARD#N`. Add the TESTING.md row too. The user ticks each check on the
 card; "Not yet" sends you the failed checks with their notes (read the logs first: `re5-playtest-logs`).
 
 ## Rules that stay

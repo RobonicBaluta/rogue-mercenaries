@@ -315,8 +315,60 @@ try:
     check(code == 0 and cfg["online-bosses#2"].get("moment") == "boss" and cfg["online-bosses#2"].get("proof") == "boss_moves_guest"
           and cfg["online-bosses#2"].get("eyes") is True and cfg["online-bosses#2"].get("step") == "{boss} moves and attacks on both screens",
           "tests-config: a guided check carries its moment, proof, eyes and step")
-    check(set(cfg["online-work#3"]) == {"id", "card", "label", "text"} and "eyes" not in cfg["online-bosses#1"],
-          "a check the guide does not cover is as before; no eyes unless the guide says so")
+    check(set(cfg["online-work#3"]) == {"id", "card", "label", "text", "since"} and "eyes" not in cfg["online-bosses#1"],
+          "a check the guide does not cover has no guide fields; no eyes unless the guide says so")
+
+    # -- an answer stands until a build changes that part (the user's R1 "once", 2026-12-20): each check's "since"
+    def since(version: str) -> dict[str, str]:
+        with contextlib.redirect_stdout(io.StringIO()):
+            assert bugdesk.main(["tests-config", "--version", version]) == 0
+        return {c["id"]: c["since"] for c in json.loads(bugdesk.TESTS_JSON.read_text(encoding="utf-8"))["checks"]}
+
+    def card(cid: str) -> dict:
+        return bugdesk.rm_find(bugdesk.load_roadmap(), cid)
+
+    clock = [dt.datetime(2099, 1, 1, tzinfo=dt.timezone.utc)]
+
+    def tick() -> str:  # each time asked, a minute on: what came before what is never the same second
+        clock[0] += dt.timedelta(minutes=1)
+        return clock[0].isoformat(timespec="seconds")
+    bugdesk.now_iso = tick
+
+    first = since("0.9.1")
+    check(set(first.values()) == {"0.9.1"}, f"the first sheet: every check since its own version ({first})")
+    check(json.loads(bugdesk.TESTS_JSON.read_text(encoding="utf-8")).get("made", "").startswith("2099-01-01T"), "the sheet says when it was made")
+    for cid in ("online-bosses", "online-work"):  # the package's notes come after its sheet, and no note at all is no change either
+        bugdesk.claude_work(cid, "testing", "In 0.9.1", version="0.9.1")
+    second = since("0.9.1a")
+    check(set(second.values()) == {"0.9.1"}, f"nothing built: a new package keeps every since ({second})")
+    bugdesk.claude_work("online-work", "testing", "the enemies' fix", commit="abc1234")
+    third = since("0.9.1b")
+    check(all(v == ("0.9.1b" if k.startswith("online-work#") else "0.9.1") for k, v in third.items()),
+          f"a card built again asks its checks again, the others stand ({third})")
+    check(since("0.9.1b") == third, "written twice for one version: the same")
+    with contextlib.redirect_stdout(io.StringIO()) as said:
+        code = bugdesk.main(["reask", "online-bosses#2", "--version", "0.9.1c"])
+    check(code == 0 and "asked again from 0.9.1c" in said.getvalue() and card("online-bosses")["checks"][1].get("again") == "0.9.1c",
+          "reask: another card's build changes what a check looks at")
+    fourth = since("0.9.1c")
+    check(fourth["online-bosses#2"] == "0.9.1c" and fourth["online-bosses#1"] == "0.9.1" and fourth["online-work#1"] == "0.9.1b",
+          f"only that check is asked again ({fourth})")
+
+    texts = [c["text"] for c in card("online-bosses")["checks"]]
+    bugdesk.claude_work("online-bosses", "testing", "the same checks handed over again", tests=texts)
+    check([c.get("again") for c in card("online-bosses")["checks"]] == [None, "0.9.1c"] + [None] * (len(texts) - 2),
+          "a card's checks written again keep their reask")
+
+    def reword(doc):
+        bugdesk.rm_find(doc, "online-bosses")["checks"][0]["text"] += " (both PCs)"
+    bugdesk.change_roadmap(reword)
+    check(since("0.9.1d")["online-bosses#1"] == "0.9.1d", "a check whose words changed is a new question")
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        try:
+            code = bugdesk.main(["reask", "online-bosses#99"])
+        except SystemExit as e:
+            code = e.code
+    check(code not in (0, None), "reask refuses a check that isn't there")
 
     # -- the page: the words it shows
     page = (HERE / "index.html").read_text(encoding="utf-8")
