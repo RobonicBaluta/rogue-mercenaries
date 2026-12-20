@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-20T18:33:03+01:00",
+ "updated": "2026-12-20T19:06:54+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -18290,7 +18290,7 @@
    "suggestions": [
     "1582915546628755636"
    ],
-   "updated": "2026-12-20T17:58:26+01:00",
+   "updated": "2026-12-20T19:06:54+01:00",
    "history": [
     {
      "at": "2026-12-20T10:20:42+01:00",
@@ -18404,9 +18404,16 @@
      "by": "claude",
      "stage": "testing",
      "text": "Building what you asked on 20 Dec (\"can I also take out or deactivate existing ones?\"): any voice, moment or line turned off and on again on the Voices view, and a Remove on every line"
+    },
+    {
+     "at": "2026-12-20T19:06:54+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "New: any voice, moment or line can be turned off and on again on Rogue Desk's Voices view, made lines removed, and Put them in my game copies your changes into this PC's RE5 without waiting for a package. The game's side is on both PCs (test DLL BAD587DE); the page's buttons start once the desk has restarted.",
+     "commit": "dbe6e737"
     }
    ],
-   "progress": "Building what you asked on 20 Dec (\"can I also take out or deactivate existing ones?\"): any voice, moment or line turned off and on again on the Voices view, and a Remove on every line",
+   "progress": "New: any voice, moment or line can be turned off and on again on Rogue Desk's Voices view, made lines removed, and Put them in my game copies your changes into this PC's RE5 without waiting for a package. The game's side is on both PCs (test DLL BAD587DE); the page's buttons start once the desk has restarted.",
    "workshop": {
     "url": "https://claude.ai/artifact/W4UzXGamYxhWEEw7bmBQkZ",
     "title": "Merchant and announcer voice"
@@ -18475,7 +18482,7 @@
      "note": ""
     },
     {
-     "text": "Rogue Desk > Voices (once the desk has restarted): play any pack's lines (RE4's Merchant's are shown read-only); make one line in three voices and compare them; keep one as a new take (the pack is made again)",
+     "text": "Rogue Desk > Voices (once the desk has restarted): play any pack's lines; make one line in three voices and compare them; keep one as a new take (the pack is made again)",
      "result": "",
      "note": ""
     },
@@ -18498,12 +18505,33 @@
      "text": "Rogue Desk > Voices > A new Merchant or announcer: tick \"All its lines are my own sound files\", add it, and drop several files named for when they are heard (boss, arena 5, every arena, rank S+): each lands in its place, and one whose name says nothing is listed as not added",
      "result": "",
      "note": ""
+    },
+    {
+     "text": "Rogue Desk > Roadmap > Voices (after the desk's restart): Turn off on The Stranger, then Put them in my game (RE5 closed) and start RE5 on this PC: he is gone from SHOP > VOICES; turn him on again, put them in the game again, and he is back (yours still, if you had bought him)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Turn off a whole moment of the announcer you use (Combo milestones, say) and put them in the game: that moment is silent, with no words on the HUD; the others still speak",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Turn off one line of a moment, then Remove another: the first stays there crossed out and can still be played on the page; the second is gone for good",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Turn off The Back-Room Courier: it asks who everyone begins with instead; pick one, and it is free for everyone while the Courier is off",
+     "result": "",
+     "note": ""
     }
    ],
    "commits": [
     "a7aeacb2",
     "b029dc39",
-    "7a194324"
+    "7a194324",
+    "dbe6e737"
    ],
    "version": "0.3.9i"
   },
@@ -18961,7 +18989,7 @@
    "rank": 97,
    "stage": "building",
    "created": "2026-12-20T17:19:29+01:00",
-   "updated": "2026-12-20T18:31:58+01:00",
+   "updated": "2026-12-20T18:53:00+01:00",
    "history": [
     {
      "at": "2026-12-20T17:19:29+01:00",
@@ -18998,9 +19026,15 @@
      "by": "claude",
      "stage": "building",
      "text": "Built and passing its tests; a second reader is on the code, then it goes on both PCs"
+    },
+    {
+     "at": "2026-12-20T18:53:00+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Second read done, its findings fixed; waiting for its turn to merge, then both PCs"
     }
    ],
-   "progress": "Built and passing its tests; a second reader is on the code, then it goes on both PCs",
+   "progress": "Second read done, its findings fixed; waiting for its turn to merge, then both PCs",
    "workshop": {
     "url": "https://claude.ai/artifact/68Ac1973CsvaxLxQ1p33H5",
     "title": "Weapons where your hand is"
@@ -19134,7 +19168,7 @@
    "rank": 99,
    "stage": "building",
    "created": "2026-12-20T18:10:58+01:00",
-   "updated": "2026-12-20T18:24:01+01:00",
+   "updated": "2026-12-20T18:48:08+01:00",
    "history": [
     {
      "at": "2026-12-20T18:10:58+01:00",
@@ -19159,9 +19193,21 @@
      "by": "claude",
      "stage": "building",
      "text": "Found it in your 18:08 fight: the ceiling trip isn't one of the scenes that stop the Lickers (a tongue took 890 of your 1000 health under the first one, and three more Lickers came during two later ones). Writing the fix"
+    },
+    {
+     "at": "2026-12-20T18:33:39+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Written: while U-8 is on the ceiling or down the shaft the Lickers stand still, hurt nobody, let go of you, and no new one comes. Building and testing it now"
+    },
+    {
+     "at": "2026-12-20T18:48:08+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "The second read found another reason they keep coming: a rule for an arena's last enemy finished far, unhurt Lickers by itself, and new ones came for them. Fixing that too, then building again"
     }
    ],
-   "progress": "Found it in your 18:08 fight: the ceiling trip isn't one of the scenes that stop the Lickers (a tongue took 890 of your 1000 health under the first one, and three more Lickers came during two later ones). Writing the fix",
+   "progress": "The second read found another reason they keep coming: a rule for an arena's last enemy finished far, unhurt Lickers by itself, and new ones came for them. Fixing that too, then building again",
    "waiting": ""
   }
  ],
