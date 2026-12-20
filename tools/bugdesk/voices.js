@@ -16,11 +16,17 @@ document.head.append(el('style', {}, `
 .vo .vohow { max-width: 92ch; }
 .vo .vojob { color: var(--blue); font-size: 13px; margin: 0 0 10px; }
 .vo .vojob::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 7px; border-radius: 50%; background: var(--blue); animation: pulse 1.3s ease-in-out infinite; }
-.vo .vomake { display: grid; gap: 8px; }
-.vo .vomake textarea { width: 100%; min-height: 44px; font: inherit; }
+.vo .vomakers { grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); align-items: start; padding-bottom: 12px; }
+.vo .vomake { --wc: var(--gold); gap: 10px; }
+.vo .vomake textarea { min-height: 62px; resize: vertical; }
+.vo .vomake textarea, .vo .vomake input:not([type]) { box-sizing: border-box; width: 100%; }
+.vo textarea, .vo select, .vo input:not([type]), .vo input[type="number"] { box-sizing: border-box; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 5px 8px; font: 13px "Segoe UI", system-ui, sans-serif; }
+.vo input[type="range"] { width: 100%; min-width: 0; accent-color: var(--gold); }
+.vo > h3 { margin: 14px 18px 0; }
+.vo > .hint, .vo > .vojob { margin-left: 18px; margin-right: 18px; }
 .vo .vochips { display: flex; flex-wrap: wrap; gap: 4px; }
-.vo .vochips button { font-size: 12px; padding: 3px 8px; }
-.vo .vochips button[aria-pressed="true"] { background: var(--gold, #c9a227); color: #111; }
+.vo .vochips button { font-size: 12px; padding: 3px 8px; background: var(--raised); color: var(--text); border: 1px solid var(--line); border-radius: 4px; }
+.vo .vochips button[aria-pressed="true"] { background: var(--gold, #c9a227); color: #111; border-color: var(--gold, #c9a227); }
 .vo .vorow { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; font-size: 13px; }
 .vo .vorow label { display: flex; gap: 6px; align-items: center; }
 .vo audio { height: 30px; max-width: 100%; }
@@ -28,19 +34,23 @@ document.head.append(el('style', {}, `
 .vo .voopt .voacts { display: flex; flex-wrap: wrap; gap: 4px; }
 .vo .voopt select, .vo .vopack select { max-width: 200px; }
 .vo .vopack { border-left: 4px solid var(--pc, #888); }
+.vo .vopacks { grid-auto-flow: dense; }
+.vo .vopack.open { grid-column: 1 / -1; }
 .vo .vopack h4 { margin: 4px 0; }
 .vo .vofacts { color: var(--dim); font-size: 12px; margin: 0 0 6px; }
 .vo .vomoment { border-top: 1px solid rgba(255,255,255,.08); padding: 6px 0; }
 .vo .vomoment > b { font-size: 12px; color: var(--dim); text-transform: uppercase; letter-spacing: .04em; }
-.vo .votake { display: grid; grid-template-columns: minmax(0, 1fr) minmax(140px, 220px); gap: 4px 8px; align-items: center; font-size: 13px; margin: 3px 0; }
-.vo .votake input { width: 100%; font: inherit; font-size: 13px; }
+.vo .votake { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 300px); gap: 4px 8px; align-items: center; font-size: 13px; margin: 3px 0; }
+.vo .votake input { width: 100%; }
 .vo .votake .stale { color: #f0b2a4; font-size: 11px; }
-.vo .vosets { display: grid; gap: 12px; }
-.vo .vomix { display: grid; grid-template-columns: minmax(150px, 220px) minmax(100px, 1fr) 3.5em; gap: 4px 8px; align-items: center; font-size: 13px; }
+.vo .vosets { display: grid; gap: 12px; padding: 12px 18px 0; }
+.vo .vosets:empty { display: none; }
+.vo .vomix { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) 3em; gap: 6px 10px; align-items: center; font-size: 13px; }
+.vo .vomix select { width: 100%; min-width: 0; }
 .vo .vomix output { color: var(--dim); text-align: right; }
 .vo .voread { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 6px; }
 .vo .voread span { font-size: 11px; padding: 2px 7px; border-radius: 9px; background: rgba(201,162,39,.16); color: var(--gold, #c9a227); }
-@media (max-width: 700px) { .vo .voopt, .vo .votake { grid-template-columns: 1fr; } }
+@media (max-width: 700px) { .vo .voopt, .vo .votake { grid-template-columns: minmax(0, 1fr); } .vo > h3 { margin: 12px 12px 0; } .vo > .hint, .vo > .vojob { margin-left: 12px; margin-right: 12px; } .vo .vosets { padding: 10px 12px 0; } .vo .vochips button { min-height: 34px; padding: 4px 10px; } }
 `));
 
 function renderVoices() {
@@ -135,11 +145,11 @@ function voPaint() {
       el('button', { type: 'button', class: 'btn', onclick: (e) => busy(e.target, 'Reading…', voLoad) }, 'Read again')),
     !d.ready ? el('p', { class: 'hint warn', text: 'Kokoro is not set up on this PC (E:\\Tools\\kokoro-venv): the lines can be heard, not made.' }) : null,
     running ? el('p', { class: 'vojob', text: `${running.label}: ${running.step}` }) : null,
-    el('div', { class: 'wgrid' }, voDesignCard(d), voMakeCard(d), voNewPackCard(d)),
+    el('div', { class: 'wgrid vomakers' }, voDesignCard(d), voMakeCard(d), voNewPackCard(d)),
     d.options.length ? el('h3', { text: 'Options made' }) : null,
     el('div', { class: 'vosets' }, d.options.map((s) => voOptionSet(d, s))),
     el('h3', { text: `Packs (${d.packs.length})` }),
-    el('div', { class: 'wgrid' }, packs.map((p) => voPackCard(d, p)))));
+    el('div', { class: 'wgrid vopacks' }, packs.map((p) => voPackCard(d, p)))));
 }
 
 function voVoiceFields(v, onChange) {
@@ -218,7 +228,8 @@ function voDesignCard(d) {
 function voOptionSet(d, s) {
   const madeHere = d.packs.filter((p) => !(p.voice || {}).model || p.voice.model === 'kokoro');  // not RE4's recordings
   const packOpts = (kind) => madeHere.filter((p) => !kind || p.kind === kind).map((p) => el('option', { value: p.id, text: p.name }));
-  const momentOpts = madeHere.flatMap((p) => p.moments.filter((m) => m.list).map((m) => el('option', { value: `${p.id}|${m.moment}`, text: `${p.name}: ${m.name}` })));
+  // Made for each row: one list of nodes would move from row to row and stay only in the last.
+  const momentOpts = () => madeHere.flatMap((p) => p.moments.filter((m) => m.list).map((m) => el('option', { value: `${p.id}|${m.moment}`, text: `${p.name}: ${m.name}` })));
   return el('div', { class: 'wcard' },
     el('div', { class: 'top' }, el('span', { class: 'wstate', text: `“${s.text}”` }), el('span', { text: ago(new Date(s.at * 1000).toISOString()) })),
     s.specs
@@ -228,7 +239,7 @@ function voOptionSet(d, s) {
     s.files.length ? null : el('p', { class: 'hint', text: 'Being made…' }),
     el('div', { class: 'voopt' }, s.files.map((f) => {
       const pack = el('select', { 'aria-label': 'Pack' }, packOpts());
-      const where = el('select', { 'aria-label': 'Moment' }, momentOpts);
+      const where = el('select', { 'aria-label': 'Moment' }, momentOpts());
       const made = f.spec ? [
         el('button', { type: 'button', class: 'btn', title: 'This voice in the mixer above, to make more like it',
           onclick: () => { voToMixer(f.spec); voPaint(); toast('In the mixer: change it or make 6 near it', 'good'); } }, 'Put in the mixer'),
@@ -270,7 +281,7 @@ function voPackCard(d, p) {
         recorded ? null : el('div', { class: 'votake' }, el('input', { placeholder: '＋ Another take (Enter)', maxlength: '160', 'aria-label': `${m.name}: another take`,
           onchange: (e) => { e.target.blur(); return e.target.value.trim() && voStart(null, '', '/api/voices/line', { pack: p.id, moment: m.moment, key: 'new', text: e.target.value }); } }), el('span'))]
       : [m.edits.map((e) => takeRow(m, null, e)), m.takes.map((t) => takeRow(m, t, null))]);
-  return el('article', { class: 'wcard vopack', style: `--pc: ${p.color || '#888'}` },
+  return el('article', { class: 'wcard vopack' + (open ? ' open' : ''), style: `--pc: ${p.color || '#888'}` },
     el('div', { class: 'top' }, el('span', { class: 'wstate', text: kind }), el('span', { text: p.starter ? 'Everyone has it' : `${p.price} Credits in the SHOP` })),
     el('h4', { text: p.name }),
     el('p', { text: p.who }),

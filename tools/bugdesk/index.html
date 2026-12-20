@@ -923,7 +923,7 @@ nav.sections .ico, .ls, .ponly, .mback, .stagetabs, .prow .mv { display: none; }
   .sec.road[hidden] { display: none; }
   .roadbody { overflow: visible; padding-bottom: 76px; }
   .roadbar { padding: 8px 12px; }
-  .roadbar > .seg { flex: 1 1 100%; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .roadbar > .seg { flex: 1 1 100%; flex-wrap: wrap; overflow: hidden; }  /* wraps: a tab off the side (Voices, Milestones, Status) was never found */
   .roadbar > .seg button { flex: 0 0 auto; white-space: nowrap; }
   .roadbar > select { flex: 0 1 42%; min-width: 0; }
   .roadbar input[type=search] { flex: 1 1 50%; min-width: 0; max-width: none; }
