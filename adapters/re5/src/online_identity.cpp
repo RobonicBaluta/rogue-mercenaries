@@ -10,6 +10,8 @@
 #include <limits>
 #include <vector>
 
+#include "rm/rule_files.h"
+
 namespace rmre5::online {
 namespace {
 
@@ -97,6 +99,7 @@ Identity ComputeIdentity(const std::filesystem::path& configDir, const char* mod
         identity.error = "no JSON config files found";
         return identity;
     }
+    const std::size_t configCount = files.size();
     // The adapter's own bytes: two builds that differ only in code never match.
     if (!binary.empty()) {
         if (!std::filesystem::is_regular_file(binary, ec) || ec) {
@@ -145,14 +148,42 @@ Identity ComputeIdentity(const std::filesystem::path& configDir, const char* mod
     const std::uint32_t count = static_cast<std::uint32_t>(files.size());
     bool ok = FeedU32(hash, count);
     std::array<char, 64 * 1024> buffer{};
-    for (const auto& file : files) {
+    for (std::size_t i = 0; i < files.size(); ++i) {
+        const auto& file = files[i];
         if (!ok) break;
-        const std::string relative = file.filename().generic_string();
+        // The adapter's file under one name whatever it is installed as: Rogue Launcher's PLUGIN switch puts the same bytes in
+        // plugins\RogueMercenaries.dll (or .asi) instead of dinput8.dll, and the loader may give the name in other capitals.
+        const std::string relative = i < configCount ? file.filename().generic_string() : std::string("adapter");
         if (relative.size() > std::numeric_limits<std::uint32_t>::max()) {
             ok = false;
             break;
         }
         const std::uint32_t pathLength = static_cast<std::uint32_t>(relative.size());
+        if (i < configCount) {
+            // A config's text as the rule files' fingerprints read it (rm::CanonicalRuleText): its CRs and a BOM out, and
+            // economy.json's fan maps switch read as on. Fan maps play only offline (RunController::FanMapsPlay), and Rogue
+            // Launcher's FAN MAPS switch turns that line: two testers' 0.3.9j installs, one with it on, saw each other as OTHER
+            // FILES and could not join (2026-12-20).
+            const std::uint64_t size = std::filesystem::file_size(file, ec);
+            std::ifstream input(file, std::ios::binary);
+            if (ec || !input || size > (64ull << 20)) {
+                ok = false;
+                break;
+            }
+            std::string text(static_cast<std::size_t>(size), '\0');
+            if (size > 0 && (!input.read(text.data(), static_cast<std::streamsize>(size)) ||
+                             input.gcount() != static_cast<std::streamsize>(size))) {
+                ok = false;  // a short read is no identity: never half a file's hash
+                break;
+            }
+            const std::string canonical = rm::CanonicalRuleText(relative, text);
+            if (!FeedU32(hash, pathLength) || !feed(relative.data(), relative.size()) || !FeedU64(hash, canonical.size()) ||
+                !feed(canonical.data(), canonical.size())) {
+                ok = false;
+                break;
+            }
+            continue;
+        }
         const std::uint64_t fileSize = std::filesystem::file_size(file, ec);
         if (ec || !FeedU32(hash, pathLength) || !feed(relative.data(), relative.size()) || !FeedU64(hash, fileSize)) {
             ok = false;

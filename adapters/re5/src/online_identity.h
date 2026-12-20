@@ -19,7 +19,8 @@ struct Identity {
 };
 
 /// Build the stable compatibility identity used by the online preflight.
-/// The fingerprint covers the shared gameplay JSON paths and bytes, and `binary` (the adapter DLL itself, when given: test
+/// The fingerprint covers the shared gameplay JSON files' names and texts as the rule files' fingerprints read them
+/// (rm::CanonicalRuleText: CRs and a BOM out, economy.json's offline-only fan maps switch read as on), and `binary` (the adapter DLL's bytes, whatever its file is called, when given: test
 /// builds share one version string, M11b A4); local adapter settings and UI art are excluded.
 Identity ComputeIdentity(const std::filesystem::path& configDir, const char* modVersion, const char* adapterVersion,
                          const std::filesystem::path& binary = {});

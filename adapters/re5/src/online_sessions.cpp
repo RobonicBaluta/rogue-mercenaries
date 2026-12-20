@@ -1512,6 +1512,7 @@ std::vector<online_lobby::Listing> ListedHosts() {
         const std::string build = ReadLobbyText(lobby, kLobbyKey, kBuildLimit);
         listing.fit = online_lobby::FitOf(build, ours);
         if (listing.fit == online_lobby::Fit::OtherVersion) listing.version = online_lobby::TagVersion(build);
+        if (listing.fit != online_lobby::Fit::Joinable) listing.files = online_lobby::TagFiles(build);
         if (const auto arenas = Digits(ReadLobbyDigits(lobby, kLobbyArenasKey), 2)) listing.arenas = static_cast<int>(*arenas);
         if (const auto level = Digits(ReadLobbyDigits(lobby, kLobbyAscensionKey), 2)) listing.ascension = static_cast<int>(*level);
         if (const auto run = Digits(ReadLobbyDigits(lobby, kLobbyContinueKey), 20); run && *run) {

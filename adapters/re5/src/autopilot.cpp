@@ -1023,8 +1023,17 @@ void __fastcall Move26Detour(std::uintptr_t self, void*) {
         g_listingsAt = g_listSettledAt;
         LogHostsListed(g_listings);  // each settled search says its count
         for (const auto& l : g_listings) {
-            RM_LOGI("online lobby: listed \"%s\": arena %d, pick %s, ping %s", l.name.c_str(), l.stage, l.wear.empty() ? "-" : l.wear.c_str(),
-                    l.ping >= 0 ? (std::to_string(l.ping) + " ms").c_str() : online_sessions::PingStillMeasuring() ? "still measured" : "unknown");
+            // A greyed host says why: its version, or its gameplay files' hash beside this machine's (two testers' 0.3.9j
+            // installs saw each other greyed on 2026-12-20 and the log said neither).
+            std::string why;
+            if (l.fit == online_lobby::Fit::OtherVersion)
+                why = ", CAN'T JOIN: version " + (l.version.empty() ? std::string("?") : l.version);
+            else if (l.fit == online_lobby::Fit::OtherFiles)
+                why = ", CAN'T JOIN: other files (theirs " + (l.files.empty() ? std::string("?") : l.files) + ", this PC's " +
+                      online_lobby::TagFiles(online_sessions::DiscoveryBuild()) + ")";
+            RM_LOGI("online lobby: listed \"%s\": arena %d, pick %s, ping %s%s", l.name.c_str(), l.stage, l.wear.empty() ? "-" : l.wear.c_str(),
+                    l.ping >= 0 ? (std::to_string(l.ping) + " ms").c_str() : online_sessions::PingStillMeasuring() ? "still measured" : "unknown",
+                    why.c_str());
         }
     }
     // B4: RE5's list steps through its own order; the cursor goes the same way through the order shown (best ping first).

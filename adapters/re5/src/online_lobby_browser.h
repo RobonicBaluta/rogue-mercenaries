@@ -29,6 +29,7 @@ struct Listing {
     int ping = -1;      // Steam's estimate from this machine in ms (-1 unknown)
     Fit fit = Fit::Joinable;
     std::string version;  // the host's Rogue version when it is another (Fit::OtherVersion)
+    std::string files;    // the host's gameplay files' hash, 8 hex digits, when it cannot be joined (TagFiles; the logs)
     int arenas = -1;      // the host's run length in arenas (0 endless, -1 not said)
     int ascension = 0;    // the host's Ascension level (0 none)
     int savedArena = 0;   // the arena the host's saved run goes on at (0: a new run)
@@ -100,6 +101,15 @@ inline std::string TagVersion(const std::string& tag) {
         version.push_back(c);
     }
     return version;
+}
+
+// The first 8 hex digits of the gameplay files' SHA-256 a build value carries (after its two versions and their dashes), for
+// the logs: two machines' "OTHER FILES" are told apart by it (and by each one's "online identity:" line). Empty when not one.
+inline std::string TagFiles(const std::string& tag) {
+    const auto first = tag.find('-');
+    const auto second = first == std::string::npos ? std::string::npos : tag.find('-', first + 1);
+    if (second == std::string::npos || tag.size() < second + 1 + 8) return {};
+    return tag.substr(second + 1, 8);
 }
 
 // A listed host against this machine's build value: the same value joins; another version, or the same version with other

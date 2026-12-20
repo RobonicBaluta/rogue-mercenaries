@@ -980,6 +980,12 @@ TEST_CASE("A listed host's build value says whether it can be joined", "[online]
     CHECK(FitLabel(Fit::OtherVersion, "") == "OTHER VERSION   CAN'T JOIN");
     CHECK(FitLabel(Fit::OtherFiles, "") == "OTHER FILES   CAN'T JOIN");
     CHECK(FitLabel(Fit::Joinable, "x").empty());
+    // The logs' 8 digits of the files' hash (a greyed host's line beside this PC's).
+    CHECK(TagFiles(tag) == "AAAAAAAA");
+    CHECK(TagFiles(netprobe::wire::LobbyCompatibilityTag(files)) == "CCCCCCCC");
+    CHECK(TagFiles(rejoin) == "AAAAAAAA");
+    CHECK(TagFiles("").empty());
+    CHECK(TagFiles("30-31-ABC").empty());  // too short to be a hash
 }
 
 TEST_CASE("Browse Hosts' ping bars and run lengths", "[online][online_lobby]") {
