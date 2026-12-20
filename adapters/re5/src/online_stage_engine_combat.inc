@@ -506,7 +506,8 @@ struct OnlineStageCombat {
         g->onlineWave.displayPhase = 1;
         g->onlineWave.displayRemaining = session->remaining();
         g->onlineWave.message = "Online Rogue arena in progress.";
-        RM_LOGI("online combat: started epoch=%llu enemies=%d", static_cast<unsigned long long>(context.epoch), session->remaining());
+        RM_LOGI("online combat: started epoch=%llu enemies=%d at once %d", static_cast<unsigned long long>(context.epoch), session->remaining(),
+                session->alive_cap());
         return true;
     }
 

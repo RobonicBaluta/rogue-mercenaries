@@ -110,10 +110,10 @@ TEST_CASE("The first online wave can use an enemy manager with no allocated list
 }
 
 namespace {
-// The shipped first arena's co-op budget: its route's 20 enemies times economy.json coop.enemy_mult (2.5 since 2026-12-10,
-// the Next Improvements workshop's "co-op the rest of the way"; 2.0 from 2026-12-01, 1.5 before), as FirstCoopBudget reads
-// it (checked below).
-constexpr std::uint32_t kCoopBudget = 50;
+// The shipped first arena's co-op budget: its route's 20 enemies times economy.json coop.enemy_mult (2.0 since 2026-12-20,
+// the Fewer Enemies Online workshop; 2.5 from 2026-12-10, 2.0 from 2026-12-01, 1.5 before), as FirstCoopBudget reads it
+// (checked below).
+constexpr std::uint32_t kCoopBudget = 40;
 
 online_selection::Selection Sel(const char* character, const char* skin) {
     online_selection::Selection s;
@@ -239,6 +239,8 @@ TEST_CASE("startup bridge gates real host controller on local and remote loadout
     REQUIRE(bridge.CanSpawn());
     REQUIRE(bridge.Session());
     CHECK(bridge.Session()->remaining() == kCoopBudget);
+    // Up to 9 at once (arena 1's threat cap of 6, times co-op's 1.5 since 2026-12-20), as "online combat: started" logs it.
+    CHECK(bridge.Session()->alive_cap() == 9);
     REQUIRE(bridge.Session()->SnapshotForSeat(0, 4.0));
     CHECK(bridge.Session()->SnapshotForSeat(0, 4.0)->arena_seconds == 0.0);
     CHECK_FALSE(bridge.Session()->CompensateStartup(5.0));
@@ -1374,7 +1376,7 @@ TEST_CASE("a host at an Ascension level with Crowded starts its online run (the 
     CHECK(FirstCoopBudget(*content.content, crowded - 1) == plain);  // the levels below it leave the arena as it was
     CHECK(*crowd == static_cast<std::uint32_t>(std::lround(kCoopBudget * rm::ResolveAscension(asc, crowded).budget_mult)));
     CHECK(*crowd != *plain);
-    CHECK(FirstCoopBudget(*content.content, 8) == crowd);  // the 11 Dec host's 63 (Crowded 1.25)
+    CHECK(FirstCoopBudget(*content.content, 8) == crowd);  // the 11 Dec host's level (63 then, at 2.5; 50 at 2.0, Crowded 1.25)
     CHECK_FALSE(FirstCoopBudget(*content.content, -1));
 
     SECTION("the host's start reckons at its own level: arena 1 runs with the Crowded budget") {

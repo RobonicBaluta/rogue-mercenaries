@@ -2841,6 +2841,7 @@ Status RunController::BeginArena(double now) {
     Event e = MakeEvent(EventType::ArenaStarted);
     e.Add("route", route->id).Add("tier", route->difficulty_tier).Add("budget", run_.arenas.back().budget)
         .Add("threat", director_ ? director_->threat_level() : 0).Add("threat_held_to", director_ ? director_->pick_level() : 0)
+        .Add("max_alive", director_ ? director_->alive_cap() : 0)
         .Add("boss", director_ && director_->map().boss ? director_->map().boss->unit_class : std::string())
         .Add("champion", champion_ != nullptr)
         .Add("nightmare", nightmare_ ? nightmare_->name : std::string())

@@ -507,6 +507,12 @@ public:
     [[nodiscard]] int budget() const { return budget_; }
     [[nodiscard]] int dead() const { return dead_; }
     [[nodiscard]] int alive() const { return static_cast<int>(alive_.size()); }
+    /// How many may stand at once: the map's cap, under the threat level's (each already times co-op's alive_mult with two
+    /// players). Logged at an arena's start (arena_started's max_alive; online, "online combat: started").
+    [[nodiscard]] int alive_cap() const {
+        const int map = map_.max_alive > 1 ? map_.max_alive : 1;
+        return threat_.max_alive > 0 && threat_.max_alive < map ? threat_.max_alive : map;
+    }
     [[nodiscard]] int pending() const { return static_cast<int>(pending_.size()); }
     /// A boss with a story spot that waits for the player to come near (as of the last Tick).
     [[nodiscard]] bool WaitingForPlayer() const { return boss_waiting_; }

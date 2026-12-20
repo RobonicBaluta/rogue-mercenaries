@@ -427,6 +427,8 @@ public:
 
     bool active() const { return run_ && run_->phase() == rm::Phase::ArenaActive; }
     int remaining() const { return run_ ? run_->RemainingEnemies() : 0; }
+    // How many of them may stand at once (the arena director's cap, co-op's alive_mult in it): for the log.
+    int alive_cap() const { return run_ && run_->director() ? run_->director()->alive_cap() : 0; }
     rm::Phase phase() const { return run_ ? run_->phase() : rm::Phase::Idle; }
     const rm::RunController* controller() const { return run_.get(); }
     // The character and skin a seat plays (M11b B9: a resumed run's two players must be its own). Empty without a run.

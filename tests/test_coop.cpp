@@ -4,6 +4,7 @@
 #include <cmath>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <catch_amalgamated.hpp>
@@ -236,6 +237,33 @@ TEST_CASE("co-op: more enemies an arena", "[run]") {
     CHECK(duo.rc.state().arenas.back().budget ==
           static_cast<int>(std::lround(solo_budget * duo.rc.content().economy().coop.enemy_mult)));
     CHECK(duo.rc.state().arenas.back().budget > solo_budget);
+}
+
+// The Fewer Enemies Online workshop (2026-12-20; the user, 19 Dec: "lower the amount of enemies in online by a bit"): both
+// numbers a fifth lower, x2.0 an arena and x1.5 at once, split screen and online alike (one co-op number). Their 19 Dec online
+// run's arena 1 had 50 and up to 11 at once; now 40 and 9 (solo: 20 and 6).
+TEST_CASE("co-op's shipped numbers: twice a solo arena's enemies and 1.5 times as many at once", "[run][coop]") {
+    ContentLoadResult loaded = Content::LoadFromDirectory(test::ConfigDir());
+    for (const std::string& e : loaded.errors) UNSCOPED_INFO(e);
+    REQUIRE(loaded.ok());
+    CHECK(loaded.content->economy().coop.enemy_mult == 2.0);
+    CHECK(loaded.content->economy().coop.alive_mult == 1.5);
+
+    const auto first = [&](bool two) {
+        test::Harness h(loaded.content);
+        h.rc.SetMapStage(0);  // Public Assembly: 12 at once on its own
+        REQUIRE(h.rc.StartRun("chris", 9).ok());
+        if (two) REQUIRE(h.rc.AddSeat("sheva", "").ok());
+        REQUIRE(h.rc.BeginArena(0.0).ok());
+        REQUIRE(h.rc.director() != nullptr);
+        return std::pair<int, int>{h.rc.state().arenas.back().budget, h.rc.director()->alive_cap()};
+    };
+    const auto [soloBudget, soloCap] = first(false);
+    const auto [duoBudget, duoCap] = first(true);
+    CHECK(soloBudget == 20);  // the Patrol
+    CHECK(soloCap == 6);      // threat level 1's cap, under the map's 12
+    CHECK(duoBudget == 40);
+    CHECK(duoCap == 9);       // 6 x 1.5, under the map's 18
 }
 
 TEST_CASE("co-op: a finished run counts for both players' characters", "[run]") {

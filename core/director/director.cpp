@@ -493,8 +493,7 @@ std::vector<SpawnRequest> Director::Tick(double now, const std::vector<PlayerSpo
     boss_waiting_ = players.empty() ? BossWaits(now, std::nullopt)
                                     : std::all_of(players.begin(), players.end(), [&](const PlayerSpot& p) { return BossWaits(now, p.pos); });
     const bool storySpot = map_.boss && map_.boss->spawn.has_value();
-    int cap = std::max(1, map_.max_alive);
-    if (threat_.max_alive > 0) cap = std::min(cap, threat_.max_alive);
+    const int cap = alive_cap();
     // An enemy's call for help (CallIn): all at once, past the alive cap and the refill pause, each at a map point; the
     // budget's from then on. While one waits for a point its place is kept from the spawns below.
     for (auto it = called_queue_.begin(); it != called_queue_.end();) {
