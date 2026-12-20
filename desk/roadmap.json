@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-20T14:06:55+01:00",
+ "updated": "2026-12-20T14:08:10+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -17933,9 +17933,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 94,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-20T10:33:33+01:00",
-   "updated": "2026-12-20T12:40:21+01:00",
+   "updated": "2026-12-20T14:08:10+01:00",
    "history": [
     {
      "at": "2026-12-20T10:33:33+01:00",
@@ -17966,9 +17966,16 @@
      "by": "claude",
      "stage": "building",
      "text": "Core first: the curses' new effects (health and Naira by the damage your guns deal, ammo used again), the curse that sticks until an arena is cleared; then the HUD's cost, then online"
+    },
+    {
+     "at": "2026-12-20T14:08:10+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Built to your answers and on both PCs: your guns' damage costs health (Frailty) or Naira (Empty Pockets), ammo as always, no heal on kills; it stops at a sliver. The cost rises off the health ring in red. A curse you run from comes back. Frailty works online too. Also costing: the flamethrower, rockets and shots that go through to the next enemy; an element's burns stay free.",
+     "commit": "91194dd3"
     }
    ],
-   "progress": "Core first: the curses' new effects (health and Naira by the damage your guns deal, ammo used again), the curse that sticks until an arena is cleared; then the HUD's cost, then online",
+   "progress": "Built to your answers and on both PCs: your guns' damage costs health (Frailty) or Naira (Empty Pockets), ammo as always, no heal on kills; it stops at a sliver. The cost rises off the health ring in red. A curse you run from comes back. Frailty works online too. Also costing: the flamethrower, rockets and shots that go through to the next enemy; an element's burns stay free.",
    "workshop": {
     "url": "https://claude.ai/artifact/VGyJ8FRVN9NVD2tXx5ApFx",
     "title": "Frailty rework"
@@ -17981,6 +17988,56 @@
     "Empty Pockets: 'Same rule: it only takes' - guns use ammo as always, every 100 damage costs 10 Naira",
     "Restarting: 'It sticks until you clear an arena' - quit or die before clearing one and the next Ascension run starts with the same curse",
     "Quick picks: Do it - what a shot cost rises off the health ring and the CURSED tag blinks; Frailty in online runs too. Leave - a new name, the old deal as a rare perk, marking the old runs on the boards"
+   ],
+   "checks": [
+    {
+     "text": "Frailty, solo (Ascension 11 or higher): guns use ammo and reload as always, kills heal nothing, and your health goes down slowly as you shoot (about 1 point for every 200 damage)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "What it cost: a small red number (-0.5%) rises off your health ring at the bottom right, a burst adding up into one number, and the CURSED tag blinks with it. Tell me if the number sits badly",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "At the last sliver your own shots stop costing: they never down you, an enemy's hit still does",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Empty Pockets: 10 Naira for every 100 damage, the tag blinking; with no Naira left nothing more happens and the guns shoot on",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "The flamethrower, a launcher and a rocket cost too; the knife, melee, grenades and your character's skills cost nothing",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "The curse sticks: note it, quit or die before clearing arena 1, start again at Ascension 11+: the same curse. Clear an arena, leave, start again: drawn anew",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "A run saved with Frailty or Empty Pockets before this build: CONTINUE RUN, its guns use ammo again (a unique's own endless gun stays endless)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Split screen: each player pays for their own shots, the number beside their own CURSED tag",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Online (both PCs on this build), Ascension 11+: Frailty can be drawn; each player's shots cost their own health, and the results count only enemies' hits as hits",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "91194dd3"
    ]
   },
   {
