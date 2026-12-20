@@ -101,6 +101,10 @@ public:
                 offers_[seat][count_[seat]++] = std::move(o);
             }
             if (!count_[seat]) return Fail("NO ITEM OR NAIRA REWARDS AVAILABLE IN THIS TEST");
+            // Four choices (Shade in the Ruins' Pray, 2026-12-20) go to the guest in the wire's four-row layout: each title and
+            // detail cut to it (the guest's screen fills a cut perk's detail back from its own perks.json).
+            if (seat == 1)
+                for (std::size_t i = 0; i < count_[seat]; ++i) offers_[seat][i] = online_reward::Fit(std::move(offers_[seat][i]), count_[seat]);
             if (seat == 0) {
                 if (!ui_.ViewModel().SetOffers(epoch_, slots_[0], offerId_[0], offers_[0], count_[0], s->reroll_tokens)) return Fail();
                 ui_.RequestRefresh();

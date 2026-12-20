@@ -1,6 +1,15 @@
 // "?" stops online (2026-12-09, the Online: What's Next workshop, q-stops "next", N3 "vote"): stops passed since the last
 // arena (each counts as its layer's arena: ContinueOnlineArena adds them), and solo's hand-over (mod.cpp).
 int g_onlineStopArenas = 0;
+// A "?" stop's Credits online (2026-12-20, The Champion: its fight's 30, its lair's 15): each PC notes the settled stop's,
+// its fight's prize held until that fight's arena is cleared, and banks them with the arena after the stop
+// (CheckpointOnlineArena: OnlineArenaEarnings::stop_credits, which the profile checks against the stops' own amounts).
+struct OnlineStopCredits {
+    std::uint64_t run = 0;      // the online run's first epoch they belong to
+    std::int64_t now = 0;       // paid at the stop
+    std::int64_t onClear = 0;   // its fight's prize, paid if its arena is cleared
+};
+OnlineStopCredits g_onlineStopCredits;
 int TakeAmmo(std::uint32_t ammo, int want);
 // The test guide sees each view this machine shows (test_guide.inc: the "?" stops' proofs, the Online: The Next Level
 // workshop, T6 "desk").
@@ -23,9 +32,19 @@ public:
         static bool told = false;
         if (!told && g && g->content) {
             told = true;
+            // The host's: its run's own pool (its allowlist and map pool decide the fights); the guest's: as its own settings
+            // would have it.
             std::vector<std::pair<std::string, std::string>> out;
-            const auto pool = rm::OnlineStops(*g->content, g->content->stops(), &out);
-            RM_LOGI("online stop: %zu of %zu stops can come up online", pool.stops.size(), g->content->stops().stops.size());
+            std::size_t in = 0;
+            if (session_ && session_->controller()) {
+                out = session_->controller()->StopsLeftOut();
+                in = session_->controller()->Stops().stops.size();
+            } else {
+                const rm::OnlineLimits limits{OnlineEnemyClasses(), OnlineRoutePool()};
+                in = rm::OnlineStops(*g->content, g->content->stops(), &out, &limits).stops.size();
+            }
+            RM_LOGI("online stop: %zu of %zu stops can come up online (%s)", in, g->content->stops().stops.size(),
+                    session_ ? "the host's run" : "this PC's settings");
             for (const auto& [id, why] : out) RM_LOGI("online stop: \"%s\" left out online: %s", id.c_str(), why.c_str());
         }
     }
@@ -395,7 +414,16 @@ private:
     // hands over; the run's arena numbers count the stop.
     void ApplyLocalStop(const online_intermission::View& view) {
         const auto& s = view.stop;
-        ++g_onlineStopArenas;
+        // The choice as an online run has it (rm::OnlineVersion, 2026-12-20).
+        const auto stop = g->content && s.index && s.index <= g->content->stops().stops.size()
+                              ? std::optional{rm::OnlineVersion(g->content->stops().stops[s.index - 1u])} : std::nullopt;
+        const auto* choice = stop && s.chosen && s.chosen <= stop->choices.size() ? &stop->choices[s.chosen - 1u] : nullptr;
+        const bool won = (s.flags & online_intermission::kStopWon) != 0;
+        const rm::StopOutcome* outcome = choice ? (won ? &choice->win : &choice->lose) : nullptr;
+        const std::string fight = outcome ? outcome->next.fight : std::string();
+        // A stop counts as its layer's arena, but a fight's stop is the next arena itself (core ChooseStop: no arena number of
+        // its own).
+        if (fight.empty()) ++g_onlineStopArenas;
         const auto player = engine::LocalPlayer();
         const auto hp = player ? engine::ReadHp(player) : std::nullopt;
         if (hp && hp->max > 0 && (s.hurt || s.heal)) {
@@ -412,12 +440,33 @@ private:
             const int taken = TakeAmmo(s.takeItem, 1);
             RM_LOGI("online stop: %04X %s handed over (%d)", static_cast<unsigned>(s.takeItem), GridItemName(s.takeItem).c_str(), taken);
         }
-        const auto* stop = g->content && s.index <= g->content->stops().stops.size() ? &g->content->stops().stops[s.index - 1u] : nullptr;
-        const auto* choice = stop && s.chosen <= stop->choices.size() ? &stop->choices[s.chosen - 1u] : nullptr;
-        RM_LOGI("online stop: %s settled on choice %u \"%s\" (P1 %u, P2 %u: %s; %s)", session_ ? "host" : "guest",
+        const char* who = session_ ? "host" : "guest";
+        RM_LOGI("online stop: %s settled on choice %u \"%s\" (P1 %u, P2 %u: %s; %s)", who,
                 static_cast<unsigned>(s.chosen), choice ? choice->label.c_str() : "?", static_cast<unsigned>(s.votes[0]),
                 static_cast<unsigned>(s.votes[1]), (s.flags & online_intermission::kStopDrawn) ? "split, drawn at random" : "agreed",
-                (s.flags & online_intermission::kStopWon) ? "won" : "lost");
+                won ? "won" : "lost");
+        if (outcome) {
+            if (g_onlineStopCredits.run != run_) g_onlineStopCredits = {run_};
+            const std::int64_t prize = fight.empty() ? 0 : choice->fight_win.credits;
+            g_onlineStopCredits.now += outcome->credits;
+            g_onlineStopCredits.onClear += prize;
+            if (outcome->credits > 0 || prize > 0)
+                RM_LOGI("online stop: %s: %lld Credits now and %lld for its fight's clear, banked with the next arena", who,
+                        static_cast<long long>(outcome->credits), static_cast<long long>(prize));
+            // The next arena's part of it (2026-12-20, the other 8 stops online): what both PCs expect there.
+            const auto& next = outcome->next;
+            if (!fight.empty())
+                RM_LOGI("online stop: %s: the \"%s\" fight (%s%s) is the next arena, for both PCs", who, stop->title.c_str(), fight.c_str(),
+                        next.time_limit > 0.0 ? (", " + std::to_string(static_cast<int>(next.time_limit)) + " s").c_str() : "");
+            if (next.contract == "melee")
+                RM_LOGI("online stop: %s: the next arena's contract: %d melee kills between both players (the host counts them)", who,
+                        next.contract_target);
+            else if (next.contract == "no_hit")
+                RM_LOGI("online stop: %s: the next arena's contract: no hit on either player (the host watches both)", who);
+            if (next.easier) RM_LOGI("online stop: %s: the next arena is one tier easier", who);
+            if (next.break_in_start) RM_LOGI("online stop: %s: a big one breaks in at the next arena's start (its map's own heavyweight)", who);
+            if (!outcome->items.empty()) RM_LOGI("online stop: %s: %zu kind(s) of item for each player", who, outcome->items.size());
+        }
         if (choice) g->toasts.Push((s.flags & online_intermission::kStopDrawn) ? "Drawn at random: " + choice->label : "Both players chose: " + choice->label);
     }
 
@@ -431,6 +480,13 @@ private:
             const auto* stop = g->content && view.stop.index <= g->content->stops().stops.size() ? &g->content->stops().stops[view.stop.index - 1u] : nullptr;
             RM_LOGI("online stop: %s meets \"%s\" (%u choices): each choice one vote for both, a split vote drawn", session_ ? "host" : "guest",
                     stop ? stop->title.c_str() : "?", static_cast<unsigned>(view.count));
+            if (stop) {
+                const rm::StopDef online = rm::OnlineVersion(*stop);
+                for (std::size_t i = 0; i < online.choices.size(); ++i)
+                    if (online.choices[i].label != stop->choices[i].label)
+                        RM_LOGI("online stop: %s: choice %zu online reads \"%s\" (solo: \"%s\")", session_ ? "host" : "guest", i + 1,
+                                online.choices[i].label.c_str(), stop->choices[i].label.c_str());
+            }
         }
         lastPhase_ = view.phase;
         TestGuideSawView(view, session_ != nullptr);

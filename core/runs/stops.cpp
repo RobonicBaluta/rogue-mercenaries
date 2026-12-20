@@ -114,12 +114,15 @@ bool PerkWorksOnline(const PerkDef& perk) {
         // A melee kill is told apart online only for Krauser's arm: a perk that waits for one would hardly ever work there.
         if (e.condition == ConditionKind::AfterMelee || e.melee_only) return false;
         switch (e.kind) {
-            case EffectKind::MaxHealthMult:      // the solo adapter's run sets the player's max health
-            case EffectKind::InfiniteAmmo:       // ... and keeps its guns full
+            // A max health change works online (2026-12-20, the Online: Next Moves workshop: "Uroboros Sample's strain: the
+            // host applies it as solo does. Your max health changes on your own PC"): the host's heartbeat sends each seat's
+            // share (online_run::HostSession::MaxHealthShare), each PC sets its own player's. Supply Line too: supply crates
+            // are online since 31ab404c (online_supply_drive.inc reads each seat's), the workshop's "Supply Line joins the
+            // online stops' perks once crates are online".
+            case EffectKind::InfiniteAmmo:       // the solo adapter's run keeps its guns full
             case EffectKind::SelfDamagePerShot:  // ... and charges a gun hit in health
             case EffectKind::SuppliesPerDamage:  // ... or in Naira
-            case EffectKind::BreakInEachArena:   // online runs have no break-ins (RunControllerOptions::break_ins)
-            case EffectKind::SupplyCratesEverywhere:  // supply crates are solo and split screen (supply_crates.h)
+            case EffectKind::BreakInEachArena:   // online runs have no planned break-ins (RunControllerOptions::break_ins)
             case EffectKind::ReloadOnMeleeKill:  // a melee kill is told apart online only for Krauser's arm
             case EffectKind::ItemOnKill:         // items mid-arena reach no player online
             case EffectKind::ItemOnArenaClear:
@@ -139,14 +142,30 @@ bool PerkWorksOnline(const PerkDef& perk) {
 
 namespace {
 
-// Why one outcome cannot go online (empty: it can).
-std::string OutcomeOnlineGap(const Content& content, const StopsConfig& config, const StopOutcome& o) {
-    if (!o.next.fight.empty()) return "a fight: an online arena ends only when every enemy is gone, and a stop's own fight is not wired online";
+template <class T>
+bool Holds(const std::vector<T>& list, const T& value) {
+    return list.empty() || std::find(list.begin(), list.end(), value) != list.end();
+}
+
+// Why one outcome cannot go online (empty: it can). Since 2026-12-20 (the Online: Next Moves workshop's "the other 8 '?'
+// stops online"): an ambush, a champion and a swarm are an online arena for both PCs (a timed one ends on the host's clock
+// on both, HostSession::EndOnTime), Hunted's big one breaking in at the start is the arena map's own heavyweight through the
+// champion's spawn (RunController::BeginArena), and either player's melee kill counts for a melee contract on the host.
+std::string OutcomeOnlineGap(const Content& content, const StopsConfig& config, const StopOutcome& o, const OnlineLimits* limits) {
     if (o.next.partner) return "the computer partner cannot join an online match";
+    if (!o.next.fight.empty()) {
+        if (o.next.fight != "ambush" && o.next.fight != "champion" && o.next.fight != "swarm")
+            return "its " + o.next.fight + " fight is not wired online";
+        if (o.next.fight == "champion" && (o.next.guards > 0 || o.next.no_adds || o.next.champion_hp_mult != 1.0))
+            return "a champion with his men, alone or with more health is not wired online";
+        if (limits != nullptr && o.next.map >= 0 && !Holds(limits->maps, o.next.map))
+            return "its fight's map (stage " + std::to_string(o.next.map) + ") is not in the online map pool";
+        if (limits != nullptr && o.next.fight == "swarm" && !Holds(limits->classes, o.next.swarm_class))
+            return "its swarm's " + o.next.swarm_class + " is not among the enemies an online arena makes";
+    }
     if (!o.next.supply_drop.empty()) return "the next arena's supply drop is not delivered online";
-    if (o.next.break_in_start || !o.next.break_in_class.empty()) return "big ones never break in online";
+    if (!o.next.break_in_class.empty()) return "a named hunter comes from another stage, and an online run loads none";
     if (o.loan.Any()) return "a loan's collectors break in when it goes unpaid, and big ones never break in online";
-    if (o.next.contract == "melee") return "a melee kill is told apart online only for Krauser's arm, so its contract could hardly be done";
     if (o.next.no_ammo_drops || o.next.no_herb_drops || o.next.round_pay > 0)
         return "the host makes an online arena's drops and each PC its own rounds: the bet's drops and its count are not wired online";
     if (!o.next.weapons.empty()) return "the guns held for an arena are the solo adapter's (" + o.next.weapons + " only)";
@@ -157,7 +176,7 @@ std::string OutcomeOnlineGap(const Content& content, const StopsConfig& config, 
         if (p == nullptr || !PerkWorksOnline(*p)) return "the perk " + (p ? p->name : o.next.clear_perk) + " only works in a solo run";
     }
     if (o.next_reward_choices > kOnlineRewardChoices || o.reward_choices > kOnlineRewardChoices)
-        return "the online reward screen shows three choices at most";
+        return "the online reward screen shows four choices at most";
     if (!o.perk.empty() && o.perk != "random") {
         const PerkDef* p = content.FindPerk(o.perk);
         if (p == nullptr || !PerkWorksOnline(*p)) return "the perk " + (p ? p->name : o.perk) + " only works in a solo run";
@@ -186,10 +205,25 @@ std::string OutcomeOnlineGap(const Content& content, const StopsConfig& config, 
 
 }  // namespace
 
-std::string StopOnlineGap(const Content& content, const StopDef& stop) {
-    for (const StopChoice& c : stop.choices) {
+StopDef OnlineVersion(const StopDef& stop) {
+    StopDef out = stop;
+    for (StopChoice& c : out.choices) {
+        if (!c.online) continue;
+        const StopChoiceOnline online = *c.online;
+        if (!online.label.empty()) c.label = online.label;
+        if (online.win) c.win = *online.win;
+        if (online.lose) c.lose = *online.lose;
+        if (online.fight_win) c.fight_win = *online.fight_win;
+        c.online.reset();
+    }
+    return out;
+}
+
+std::string StopOnlineGap(const Content& content, const StopDef& stop, const OnlineLimits* limits) {
+    const StopDef online = OnlineVersion(stop);
+    for (const StopChoice& c : online.choices) {
         for (const StopOutcome* o : {&c.win, &c.lose, &c.fight_win}) {
-            std::string why = OutcomeOnlineGap(content, content.stops(), *o);
+            std::string why = OutcomeOnlineGap(content, content.stops(), *o, limits);
             if (!why.empty()) return "\"" + c.label + "\": " + why;
         }
     }
@@ -197,13 +231,13 @@ std::string StopOnlineGap(const Content& content, const StopDef& stop) {
 }
 
 StopsConfig OnlineStops(const Content& content, const StopsConfig& config,
-                        std::vector<std::pair<std::string, std::string>>* left_out) {
+                        std::vector<std::pair<std::string, std::string>>* left_out, const OnlineLimits* limits) {
     StopsConfig online = config;
     online.stops.clear();
     for (const StopDef& s : config.stops) {
-        std::string why = StopOnlineGap(content, s);
+        std::string why = StopOnlineGap(content, s, limits);
         if (why.empty()) {
-            online.stops.push_back(s);
+            online.stops.push_back(OnlineVersion(s));
         } else if (left_out != nullptr) {
             left_out->emplace_back(s.id, std::move(why));
         }

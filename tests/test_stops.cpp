@@ -285,10 +285,12 @@ TEST_CASE("the shipped stops.json loads: twenty-one stops of three choices, thei
         INFO(s.id);
         CHECK(s.choices.size() == 3);
         for (const StopChoice& c : s.choices) {
-            // The game's menu font: letters, digits, space, comma, period, hyphen.
-            CHECK(std::all_of(c.label.begin(), c.label.end(), [](char ch) {
-                return std::isalnum(static_cast<unsigned char>(ch)) || ch == ' ' || ch == ',' || ch == '.' || ch == '-';
-            }));
+            // The game's menu font: letters, digits, space, comma, period, hyphen; an online label too (2026-12-20).
+            for (const std::string* label : {&c.label, c.online ? &c.online->label : &c.label}) {
+                CHECK(std::all_of(label->begin(), label->end(), [](char ch) {
+                    return std::isalnum(static_cast<unsigned char>(ch)) || ch == ' ' || ch == ',' || ch == '.' || ch == '-';
+                }));
+            }
         }
     }
     for (const std::string& id : stops.curses) {

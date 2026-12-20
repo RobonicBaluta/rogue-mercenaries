@@ -141,18 +141,19 @@ TEST_CASE("Online stops: the pool is the stops whose every choice works between 
         left.insert(id);
         CHECK_FALSE(why.empty());
     }
-    CHECK(in == std::set<std::string>{"cache", "merchant", "stranger", "soldier", "dice", "bench", "case", "nest"});
-    // Chela's Dream (2026-12-10) is a fight: solo only. Irving's Loan (2026-12-13): unpaid, his men break in: solo only. The
-    // Quartermaster's Bet (2026-12-13): the host makes an online arena's drops and each PC counts its own rounds, so it stays
-    // solo and split screen. Wesker's Test (2026-12-13) holds guns: the solo adapter's. The Signal Flare (2026-12-13): a hold
-    // fight, a crate with its elite and a blinding, all the solo adapter's. The Executioner's Promise (2026-12-13) is two
-    // fights and a break-in: solo only.
-    CHECK(left == std::set<std::string>{"sample", "ambush", "champion", "ruins", "bounty", "radio", "hunted", "chela", "irving",
-                                        "quartermaster", "wesker", "flare", "executioner"});
+    // The other 8 stops online (2026-12-20, the Online: Next Moves workshop's o-stops): Uroboros Sample, Elite Ambush, The
+    // Champion, Shade in the Ruins, The Bounty Board, Josh on the Radio, Hunted and Chela's Dream join the first 8.
+    CHECK(in == std::set<std::string>{"cache", "merchant", "stranger", "soldier", "dice", "bench", "case", "nest", "sample",
+                                      "ambush", "champion", "ruins", "bounty", "radio", "hunted", "chela"});
+    // Irving's Loan (2026-12-13): unpaid, his men break in: solo only. The Quartermaster's Bet (2026-12-13): the host makes an
+    // online arena's drops and each PC counts its own rounds, so it stays solo and split screen. Wesker's Test (2026-12-13)
+    // holds guns: the solo adapter's. The Signal Flare (2026-12-13): a hold fight, a crate with its elite and a blinding, all
+    // the solo adapter's. The Executioner's Promise (2026-12-13) is two fights and a break-in: solo only.
+    CHECK(left == std::set<std::string>{"irving", "quartermaster", "wesker", "flare", "executioner"});
     CHECK(in.size() + left.size() == content->stops().stops.size());
-    // Perks the solo adapter's run alone applies are left out online (max health, endless ammo, a hit's own health or Naira,
-    // break-ins, a melee kill online).
-    CHECK_FALSE(PerkWorksOnline(*content->FindPerk("stop_uroboros_strain")));
+    // Perks the solo adapter's run alone applies are left out online (endless ammo, a hit's own health or Naira, break-ins, a
+    // melee kill online); a max health change works since the o-stops (each PC sets its own player's from the heartbeat).
+    CHECK(PerkWorksOnline(*content->FindPerk("stop_uroboros_strain")));
     CHECK_FALSE(PerkWorksOnline(*content->FindPerk("stop_brawler")));
     CHECK_FALSE(PerkWorksOnline(*content->FindPerk("curse_frailty")));
     CHECK_FALSE(PerkWorksOnline(*content->FindPerk("curse_empty_pockets")));
@@ -168,7 +169,12 @@ TEST_CASE("Online stops: the pool is the stops whose every choice works between 
 
 TEST_CASE("Online stops: an online run marks them from its own pool, never on its first or last layer", "[online-stops]") {
     const auto content = LoadContent();
-    const StopsConfig online = OnlineStops(*content, content->stops());
+    // Its pool keeps to what the run may field (rm::OnlineLimits, 2026-12-20): with Majini alone, no Reapers' dream.
+    const OnlineLimits majini{{"uEm10"}, {}};
+    std::vector<std::pair<std::string, std::string>> out;
+    const StopsConfig online = OnlineStops(*content, content->stops(), &out, &majini);
+    CHECK(std::any_of(out.begin(), out.end(), [](const auto& o) { return o.first == "chela"; }));
+    CHECK(OnlineStops(*content, content->stops()).stops.size() == online.stops.size() + 1);
     int withStops = 0;
     for (std::uint64_t seed = 1; seed <= 60; ++seed) {
         HostSession host(content, Profile{}, Capabilities::All());

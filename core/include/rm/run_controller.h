@@ -401,6 +401,9 @@ struct RunControllerOptions {
     /// An online run (online_run_session.h HostSession): its rewards reach the players as items and Naira only, so the
     /// rank's floor lifts Naira (OfferContext::online).
     bool online = false;
+    /// With online: the enemy classes and maps the online run may field (HostSession's allowlist and map pool; empty: any).
+    /// Its "?" stops' fights keep to them (rm::OnlineStops), and so do a stop's champion, swarm and big one breaking in.
+    OnlineLimits online_limits;
 };
 
 /// Ephemeral online eligibility for a single seat. The adapter must bind the
@@ -1219,11 +1222,9 @@ public:
     bool PayShot(std::int64_t amount);
 
     /// The arenas (map keys) the next StartRun builds its run map from, and the one it starts
-    /// on (-1: drawn from them). Without a pool every node's map key is -1.
-    void SetArenaPool(std::vector<int> arenas, int first) {
-        arena_pool_ = std::move(arenas);
-        first_arena_ = first;
-    }
+    /// on (-1: drawn from them). Without a pool every node's map key is -1. An online run's stops keep to it (a stop's fight on
+    /// a named map outside it is left out: OnlineLimits::maps, 2026-12-20).
+    void SetArenaPool(std::vector<int> arenas, int first);
     /// The map key of the run map node being played, or of the next one once a route is
     /// chosen (-1: none or unknown).
     [[nodiscard]] int PlannedMapKey() const;
@@ -1593,7 +1594,9 @@ private:
     void BuildCratePick();
     /// MarkStops' `until`: an online run's last layer (no stop there), else none.
     [[nodiscard]] std::size_t StopsUntil() const;
-    void ExtendRewardOffer();
+    /// The active seat's offer grown to `want` choices (a stop's "your next reward offers four choices"): every seat's, so
+    /// the caller clears run_.next_reward_choices once all seats have theirs.
+    void ExtendRewardOffer(int want);
     void OfferElementSwap();
     void ForceBreakIn(RunMapNode& node, int arena);
     /// A stop's loan (StopLoan) once due: the shop takes it before anything is bought, or every Naira and the lender's
@@ -1723,6 +1726,9 @@ private:
     bool break_ins_ = true;   // RunControllerOptions::break_ins
     bool named_guns_ = true;  // RunControllerOptions::named_guns
     bool online_run_ = false;  // RunControllerOptions::online
+    OnlineLimits online_limits_;  // RunControllerOptions::online_limits
+    /// Whether an online run may spawn `unit_class` (online_limits_; anything offline).
+    [[nodiscard]] bool OnlineAllows(const std::string& unit_class) const;
     bool stop_drops_work_ = true;  // SetStopDropsWork
     std::vector<int> boss_stages_;  // RunControllerOptions::boss_stages
     bool boss_fell_back_ = false;   // this arena's boss became its champion fight (BossToChampion)

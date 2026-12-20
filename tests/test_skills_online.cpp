@@ -130,8 +130,8 @@ TEST_CASE("the guest's skill comes back in the heartbeat's skills block", "[skil
     aw::Message m = Heartbeat(hud);
     aw::Packet packet{};
     REQUIRE(aw::Encode(m, packet));
-    CHECK(packet.size() == 388);  // 380 until the skills (2026-12-10)
-    CHECK(aw::kSkillsAt == 380);
+    CHECK(packet.size() == 464);  // 380 until the skills (2026-12-10), 388 until the stop block (2026-12-20)
+    CHECK(aw::kSkillsAt == 440);  // after sixteen elites (2026-12-20; 380 with six)
     CHECK(packet[aw::kSkillsAt] == 1);
     aw::Message copy;
     REQUIRE(aw::Decode(packet.data(), packet.size(), copy));
@@ -159,7 +159,8 @@ TEST_CASE("the guest's skill comes back in the heartbeat's skills block", "[skil
     for (std::size_t i = aw::kSkillsAt; i < aw::kSkillsAt + aw::kSkillsSize; ++i) CHECK(packet[i] == 0);
     REQUIRE(aw::Decode(packet.data(), packet.size(), copy));
     CHECK_FALSE(copy.snapshot.hud->skills);
-    CHECK(aw::kPacketSize == aw::kSkillsAt + aw::kSkillsSize);
+    CHECK(aw::kStopAt == aw::kSkillsAt + aw::kSkillsSize);  // the stop block after it (2026-12-20), the packet's last
+    CHECK(aw::kPacketSize == aw::kStopAt + aw::kStopSize);
 }
 
 TEST_CASE("the skills' chains play on the partner's copy by name", "[skills][online][wesker]") {

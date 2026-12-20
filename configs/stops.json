@@ -121,10 +121,16 @@
       "choices": [
         {"label": "12 melee kills next arena - 2,000 deposit", "cost_naira": 2000,
          "win": {"next": {"contract": "melee", "contract_target": 12, "contract_naira": 8000, "contract_reward": "epic"},
-                 "text": "Next arena, 12 melee kills. Done, 8,000 Naira and an Epic pick."}},
+                 "text": "Next arena, 12 melee kills. Done, 8,000 Naira and an Epic pick."},
+         "online": {"label": "18 melee kills between you next arena - 2,000 deposit",
+                    "win": {"next": {"contract": "melee", "contract_target": 18, "contract_naira": 8000, "contract_reward": "epic"},
+                            "text": "Next arena, 18 melee kills between you. Done, 8,000 Naira and an Epic pick each."}}},
         {"label": "Next arena without a hit - 2,000 deposit", "cost_naira": 2000,
          "win": {"next": {"contract": "no_hit", "contract_naira": 12000, "contract_reward": "legendary"},
-                 "text": "Clear the next arena untouched. Done, 12,000 Naira and a Legendary pick."}},
+                 "text": "Clear the next arena untouched. Done, 12,000 Naira and a Legendary pick."},
+         "online": {"label": "Next arena, neither of you hit - 2,000 deposit",
+                    "win": {"next": {"contract": "no_hit", "contract_naira": 12000, "contract_reward": "legendary"},
+                            "text": "Clear the next arena with neither of you touched. Done, 12,000 Naira and a Legendary pick each."}}},
         {"label": "Decline", "win": {"text": "Not today."}}
       ]
     },
@@ -132,8 +138,12 @@
       "id": "radio", "kind": "HELP", "title": "Josh on the Radio",
       "scene": "I cannot come myself, Josh says. I can send someone.",
       "choices": [
-        {"label": "A partner for the next arena", "win": {"next": {"partner": true}, "text": "Sheva will meet you at the next arena."}},
-        {"label": "A supply drop at the next arena", "win": {"next": {"supply_drop": [[772, 1], [262, 2]]}, "text": "A spray and two grenades will be waiting."}},
+        {"label": "A partner for the next arena", "win": {"next": {"partner": true}, "text": "Sheva will meet you at the next arena."},
+         "online": {"label": "Josh and his team clear the way - an easier next arena",
+                    "win": {"next": {"easier": true}, "text": "Josh and his team go in ahead of you. The next arena is one tier easier."}}},
+        {"label": "A supply drop at the next arena", "win": {"next": {"supply_drop": [[772, 1], [262, 2]]}, "text": "A spray and two grenades will be waiting."},
+         "online": {"label": "A supply drop now - a spray and two grenades each",
+                    "win": {"items": [[772, 1], [262, 2]], "text": "The drop is here. A spray and two grenades for each of you."}}},
         {"label": "No thanks", "win": {"text": "Stay safe, Josh says."}}
       ]
     },

@@ -2490,7 +2490,7 @@ void ParseStops(const Diag& file, const json& doc, StopsConfig& out) {
             const json& c = (*choices)[i];
             const Diag cd = d.Sub(": choice " + std::to_string(i + 1));
             StopChoice choice;
-            CheckKeys(cd, c, {"label", "odds", "chance", "cost_naira", "needs_item", "needs_item_name", "win", "lose", "fight_win"});
+            CheckKeys(cd, c, {"label", "odds", "chance", "cost_naira", "needs_item", "needs_item_name", "win", "lose", "fight_win", "online"});
             GetString(cd, c, "label", choice.label, true);
             GetString(cd, c, "odds", choice.odds, false);
             if (GetNumber(cd, c, "chance", choice.chance, false)) CheckRange(cd, "chance", choice.chance, 0.0, 1.0, true);
@@ -2503,6 +2503,34 @@ void ParseStops(const Diag& file, const json& doc, StopsConfig& out) {
             if (choice.chance < 1.0 && choice.odds.empty()) cd.Error("a chance under 1 needs its 'odds' in words");
             if (!choice.win.next.fight.empty() && !choice.win.OffersPick() && choice.fight_win.text.empty()) {
                 cd.Error("a fight needs its 'fight_win' prize");
+            }
+            // The choice in an online run (rm::StopChoiceOnline; the Online: Next Moves workshop, E1 and E2): its label and
+            // any of its outcomes in place of the solo ones.
+            if (const json* on = Get(c, "online")) {
+                const Diag od = cd.Sub(".online");
+                if (!on->is_object()) {
+                    od.Error("must be an object");
+                } else {
+                    CheckKeys(od, *on, {"label", "win", "lose", "fight_win"});
+                    StopChoiceOnline online;
+                    GetString(od, *on, "label", online.label, false);
+                    const auto outcome = [&](const char* key, std::optional<StopOutcome>& into) {
+                        if (const json* o = Get(*on, key)) {
+                            StopOutcome parsed;
+                            ParseStopOutcome(od.Sub(std::string(".") + key), *o, parsed);
+                            into = std::move(parsed);
+                        }
+                    };
+                    outcome("win", online.win);
+                    outcome("lose", online.lose);
+                    outcome("fight_win", online.fight_win);
+                    if (online.label.empty() && !online.win && !online.lose && !online.fight_win) od.Error("changes nothing");
+                    if (online.lose && choice.chance >= 1.0) od.Error("a sure choice has no 'lose'");
+                    const StopOutcome& win = online.win ? *online.win : choice.win;
+                    const StopOutcome& prize = online.fight_win ? *online.fight_win : choice.fight_win;
+                    if (!win.next.fight.empty() && !win.OffersPick() && prize.text.empty()) od.Error("a fight needs its 'fight_win' prize");
+                    choice.online = std::move(online);
+                }
             }
             s.choices.push_back(std::move(choice));
         }
@@ -5127,7 +5155,13 @@ private:
                 }
                 for (std::size_t i = 0; i < s.choices.size(); ++i) {
                     const Diag d = stops_d.Sub(": stop " + Q(s.id) + ": choice " + std::to_string(i + 1));
-                    for (const StopOutcome* o : {&s.choices[i].win, &s.choices[i].lose, &s.choices[i].fight_win}) {
+                    // The solo outcomes and the online ones (a choice's "online": the same checks).
+                    std::vector<const StopOutcome*> outcomes{&s.choices[i].win, &s.choices[i].lose, &s.choices[i].fight_win};
+                    if (const auto& online = s.choices[i].online) {
+                        for (const auto* o : {&online->win, &online->lose, &online->fight_win})
+                            if (*o) outcomes.push_back(&**o);
+                    }
+                    for (const StopOutcome* o : outcomes) {
                         perkOk(d, o->perk, false);
                         if ((o->crate || o->next.crate) && !c.stops_.crate.Any()) d.Error("a crate needs stops.json's 'crate' (its pick)");
                         perkOk(d.Sub(".next.clear_perk"), o->next.clear_perk, false);

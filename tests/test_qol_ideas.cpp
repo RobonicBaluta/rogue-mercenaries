@@ -116,7 +116,7 @@ TEST_CASE("The online shop shows this PC's health and refuses the heal at full",
     REQUIRE(ui.EnableIntermission(10, 1));
     REQUIRE(ui.Decide(nativemenu::ScreenId::MatchResults, 0).outcome == nativemenu::Outcome::Refresh);
     REQUIRE(ui.ConfirmResultsReady(10, 1, 20));
-    const std::array<online_reward::Offer, 3> offers{{{"item", "ammo", "AMMO X30", "Handgun ammunition", "Common"},
+    const std::array<online_reward::Offer, online_reward::kMaxChoices> offers{{{"item", "ammo", "AMMO X30", "Handgun ammunition", "Common"},
                                                        {"perk", "speed", "SPEED", "Move faster", "Rare"},
                                                        {"supplies", "supplies", "50 SUPPLIES", "", ""}}};
     REQUIRE(ui.SetOffers(10, 1, 30, offers, 3));

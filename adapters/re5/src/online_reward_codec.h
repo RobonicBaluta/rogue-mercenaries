@@ -18,13 +18,30 @@
 namespace rmre5::online_reward {
 using online_inventory::Binding;
 using online_inventory::Decision;
-constexpr std::size_t kMaxChoices = 3;
+// Four since 2026-12-20: Shade in the Ruins' Pray ("your next reward offers four choices") online too (the Online: Next Moves
+// workshop: "the online reward screen gets a fourth row"). The packet keeps its 832 bytes (under 0x400, as every message of
+// ours, so the game's send and receive treat it as before): three rows of 256 bytes, or, for an offer of four, four of 192
+// with a shorter title and detail (RowLayout). Identity (kind, id) and rarity keep their fields.
+constexpr std::size_t kMaxChoices = 4;
 constexpr std::uint8_t kReroll = kMaxChoices;
 inline std::uint64_t NextOffer(std::uint64_t id) { return id == UINT64_MAX ? 1 : id + 1; }
 constexpr std::size_t kHeaderSize = 64;
 constexpr std::size_t kChoiceSize = 256;
-constexpr std::size_t kPacketSize = kHeaderSize + kMaxChoices * kChoiceSize;
+constexpr std::size_t kRowsSize = 3 * kChoiceSize;
+constexpr std::size_t kPacketSize = kHeaderSize + kRowsSize;
 using Packet = std::array<std::uint8_t, kPacketSize>;
+// An offer's rows on the wire: kind 16, id 32, title, detail, rarity 16.
+struct RowLayout {
+    std::size_t rows, size, title, detail;
+    std::size_t TitleAt() const { return 48; }
+    std::size_t DetailAt() const { return 48 + title; }
+    std::size_t RarityAt() const { return size - 16; }
+};
+constexpr RowLayout LayoutFor(std::size_t count) {
+    return count <= 3 ? RowLayout{3, kChoiceSize, 64, 128} : RowLayout{4, kRowsSize / 4, 48, 80};
+}
+static_assert(LayoutFor(3).rows * LayoutFor(3).size == kRowsSize && LayoutFor(4).rows * LayoutFor(4).size == kRowsSize);
+static_assert(48 + LayoutFor(4).title + LayoutFor(4).detail + 16 == LayoutFor(4).size);
 
 struct Offer {
     std::string kind;    // strictly bounded printable presentation fields
@@ -81,6 +98,13 @@ inline Offer OfferOf(const std::string& kind, const std::string& id, const std::
     return {named ? std::string("named") : kind, shown, Clip(title, 64), gun || refine ? Clip(detail, 128) : detail, rarity};
 }
 inline bool Empty(const Offer& o) { return o.kind.empty() && o.id.empty() && o.title.empty() && o.detail.empty() && o.rarity.empty(); }
+// An offer cut to an offer of `count` rows (its title and detail to that layout's fields): presentation only.
+inline Offer Fit(Offer o, std::size_t count) {
+    const RowLayout l = LayoutFor(count);
+    o.title = Clip(std::move(o.title), l.title);
+    o.detail = Clip(std::move(o.detail), l.detail);
+    return o;
+}
 inline bool Valid(const Message& m) {
     if (m.senderSlot >= 16 || m.ownerSlot >= 16 || !m.senderChallenge || !m.recipientChallenge || !m.epoch || !m.offerId) return false;
     if (m.type != Type::Offers && m.type != Type::Choice && m.type != Type::Accepted && m.type != Type::Rejected &&
@@ -88,11 +112,12 @@ inline bool Valid(const Message& m) {
     if ((m.type == Type::Choice || m.type == Type::ResultsReady) != (m.senderSlot == m.ownerSlot)) return false;
     if (m.type == Type::Offers) {
         if (!m.count || m.count > kMaxChoices || m.intentId || m.choice != 0xFF) return false;
+        const RowLayout l = LayoutFor(m.count);
         for (std::size_t i = 0; i < kMaxChoices; ++i) {
             const auto& o = m.offers[i];
             if (i >= m.count) { if (!Empty(o)) return false; continue; }
-            if (!Text(o.kind, 16, true) || !Text(o.id, 32, true) || !Text(o.title, 64, true) ||
-                !Text(o.detail, 128, false) || !Text(o.rarity, 16, false)) return false;
+            if (!Text(o.kind, 16, true) || !Text(o.id, 32, true) || !Text(o.title, l.title, true) ||
+                !Text(o.detail, l.detail, false) || !Text(o.rarity, 16, false)) return false;
         }
     } else {
         const bool results = m.type == Type::ResultsReady || m.type == Type::ResultsReadyAck;
@@ -121,11 +146,12 @@ inline bool Encode(const Message& m, Packet& p) {
     online_inventory::Write64(p.data() + 40, m.intentId);
     p[48] = m.ownerSlot; p[49] = static_cast<std::uint8_t>(m.type); p[50] = m.count; p[51] = m.choice;
     online_inventory::Write32(p.data() + 52, m.rerollTokens);
-    for (std::size_t i = 0; i < kMaxChoices; ++i) {
-        auto* q = p.data() + kHeaderSize + i * kChoiceSize;
+    const RowLayout l = LayoutFor(m.count);
+    for (std::size_t i = 0; i < l.rows; ++i) {
+        auto* q = p.data() + kHeaderSize + i * l.size;
         WriteText(q, m.offers[i].kind); WriteText(q + 16, m.offers[i].id);
-        WriteText(q + 48, m.offers[i].title); WriteText(q + 112, m.offers[i].detail);
-        WriteText(q + 240, m.offers[i].rarity);
+        WriteText(q + l.TitleAt(), m.offers[i].title); WriteText(q + l.DetailAt(), m.offers[i].detail);
+        WriteText(q + l.RarityAt(), m.offers[i].rarity);
     }
     return true;
 }
@@ -139,11 +165,13 @@ inline bool Decode(const std::uint8_t* p, std::size_t size, Message& out) {
     m.offerId = online_inventory::Read64(p + 32); m.intentId = online_inventory::Read64(p + 40);
     m.ownerSlot = p[48]; m.type = static_cast<Type>(p[49]); m.count = p[50]; m.choice = p[51];
     m.rerollTokens = online_inventory::Read32(p + 52);
-    for (std::size_t i = 0; i < kMaxChoices; ++i) {
-        const auto* q = p + kHeaderSize + i * kChoiceSize;
+    if (m.count > kMaxChoices) return false;
+    const RowLayout l = LayoutFor(m.count);
+    for (std::size_t i = 0; i < l.rows; ++i) {
+        const auto* q = p + kHeaderSize + i * l.size;
         auto& o = m.offers[i];
-        if (!ReadText(q, 16, o.kind) || !ReadText(q + 16, 32, o.id) || !ReadText(q + 48, 64, o.title) ||
-            !ReadText(q + 112, 128, o.detail) || !ReadText(q + 240, 16, o.rarity)) return false;
+        if (!ReadText(q, 16, o.kind) || !ReadText(q + 16, 32, o.id) || !ReadText(q + l.TitleAt(), l.title, o.title) ||
+            !ReadText(q + l.DetailAt(), l.detail, o.detail) || !ReadText(q + l.RarityAt(), 16, o.rarity)) return false;
     }
     if (!Valid(m)) return false;
     out = std::move(m);

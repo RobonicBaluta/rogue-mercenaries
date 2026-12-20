@@ -261,11 +261,12 @@ public:
         options.champions = champions_;
         options.boss_champion = bossChampion_;
         options.elites = elites_;  // SetElites (M11b B6): off until the adapter's arena plays them
-        options.break_ins = false;  // no big ones breaking in online yet
+        options.break_ins = false;  // no planned big ones breaking in online (Hunted's hunter: the map's own heavyweight)
         // Named guns as solo's (2026-12-11, the Online: Next Moves workshop): after a boss half the time, a champion about a
         // third; each seat's own offer, never a gun it holds; only those whose traits work online (rm::NamedWorksOnline).
         options.named_guns = true;
         options.online = true;       // its rewards reach the players as items and Naira only
+        options.online_limits = Limits();  // its stops' fights keep to the allowlist and the map pool (2026-12-20)
         // Intentionally do not accept a store or an event sink from the caller.
         auto candidate = std::make_unique<rm::RunController>(content_, std::move(profile), options);
         for (int seat = 0; seat < 2; ++seat) {
@@ -361,6 +362,7 @@ public:
         options.break_ins = false;
         options.named_guns = true;  // as Start
         options.online = true;  // as Start: its stops are the online pool's, so the same stop comes back (2026-12-09)
+        options.online_limits = Limits();
         auto candidate = std::make_unique<rm::RunController>(content_, std::move(profile), options);
         for (int seat = 0; seat < 2; ++seat) {
             const auto& context = seatContexts_[static_cast<std::size_t>(seat)];
@@ -628,7 +630,12 @@ public:
     void ObserveHealth(int seat, int hp, int max, double now) {
         if (!active() || seat < 0 || seat >= 2 || max <= 0 || max > INT16_MAX || hp < 0 || hp > max || !std::isfinite(now)) return;
         auto& prior = health_[static_cast<std::size_t>(seat)];
-        if (prior.second == max && hp < prior.first) {
+        // A max health share (a stop's Uroboros Strain, 2026-12-20) set on the player's own PC: health falling to that share
+        // of the same max is the share's clamp, never a hit (this PC may not see that PC's max change).
+        const double share = MaxHealthShare(seat);
+        const int cap = static_cast<int>(std::lround(max * share));
+        const bool shareClamp = share < 1.0 && prior.second == max && prior.first > cap && hp == cap;
+        if (prior.second == max && hp < prior.first && !shareClamp) {
             rm::SeatScope scope(*run_, seat);
             if (scope.ok()) run_->OnPlayerDamaged({now, static_cast<double>(prior.first - hp),
                 static_cast<double>(prior.first), static_cast<double>(hp), static_cast<double>(max)});
@@ -751,7 +758,38 @@ public:
             sc.lastGain = static_cast<std::uint16_t>(std::clamp<std::int64_t>(snapshot.score_last_gain, 0, 65535));
             sc.gainSerial = static_cast<std::uint16_t>(snapshot.score_gain_serial & 0xFFFF);
         }
+        if (auto stop = StopHud(now)) hud.stop = *stop;
         return hud;
+    }
+
+    // The heartbeat's stop block (2026-12-20, the other 8 "?" stops online): the arena's stop fight and its time, its
+    // contract, each seat's max health share; none when there is nothing to say.
+    std::optional<netprobe::ArenaStop> StopHud(double now) const {
+        using S = netprobe::ArenaStop;
+        if (!active() || run_->state().arenas.empty()) return std::nullopt;
+        S st;
+        const auto& arena = run_->state().arenas.back();
+        const rm::StopArenaMods& stop = arena.stop;
+        st.fight = stop.fight == "ambush" ? S::kAmbush : stop.fight == "champion" ? S::kChampion : stop.fight == "swarm" ? S::kSwarm : S::kNoFight;
+        if (st.fight == S::kAmbush || st.fight == S::kSwarm) {
+            st.timeLimit = static_cast<std::uint16_t>(std::clamp<long>(std::lround(arena.time_limit), 1L, 600L));
+            const double left = TimeLeft(now).value_or(0.0);
+            st.timeLeftTenths = static_cast<std::uint16_t>(std::clamp<long>(std::lround(left * 10.0), 0L, static_cast<long>(st.timeLimit) * 10L));
+        }
+        if (stop.contract == "melee" && stop.contract_target > 0) {
+            st.contract = S::kMelee;
+            st.contractTarget = static_cast<std::uint16_t>(std::clamp(stop.contract_target, 1, 500));
+            st.contractCount = static_cast<std::uint16_t>(std::clamp(ContractMeleeKills(), 0, 1000));
+        } else if (stop.contract == "no_hit") {
+            st.contract = S::kNoHit;
+            st.contractLost = ContractLost();
+        }
+        st.hunterIn = hunterIn_;
+        for (int seat = 0; seat < 2; ++seat)
+            st.maxHealth[static_cast<std::size_t>(seat)] =
+                static_cast<std::uint16_t>(std::clamp<long>(std::lround(MaxHealthShare(seat) * 1000.0), 100L, 4000L));
+        if (st == S{}) return std::nullopt;
+        return st;
     }
 
     // A seat's incoming damage for the wire, while its arena runs.
@@ -792,7 +830,10 @@ public:
         if (!active() || !std::isfinite(now)) return {};
         directorTicked_ = true;
         auto requests = run_->DirectorTick(now, players);
-        for (const auto& request : requests) pending_.insert(request.ticket);
+        for (const auto& request : requests) {
+            pending_.insert(request.ticket);
+            if (request.break_in && !request.add && !request.boss) breakInTicket_ = request.ticket;  // Hunted's online (2026-12-20)
+        }
         return requests;
     }
 
@@ -801,6 +842,7 @@ public:
         const std::string id = UnitId(ticket);
         run_->DirectorSpawned(ticket, id);
         live_.emplace(ticket, id);
+        if (ticket == breakInTicket_) hunterIn_ = true;
         return true;
     }
 
@@ -888,21 +930,65 @@ public:
     }
 
     rm::Result<rm::ArenaResult> FinishArena(double now) {
-        if (!active() || !std::isfinite(now) || (!cut_ && (!run_->IsArenaComplete() || !live_.empty() || !pending_.empty())))
+        if (!active() || !std::isfinite(now) || (!cut_ && !timeUp_ && (!run_->IsArenaComplete() || !live_.empty() || !pending_.empty())))
             return rm::Status::Error(rm::ErrorCode::ArenaNotComplete, "online arena is not complete");
         auto result = run_->CompleteArena(now, cut_ ? rm::ArenaEnd::Cut : rm::ArenaEnd::Cleared);
         if (result.ok()) {
             lastCompletedAt_ = now;
             finishedArena_ = result->arena;
-            // A cut arena's enemies left standing are the adapter's to put down; none of them counts any more.
-            if (cut_) {
+            // A cut arena's enemies left standing, and a timed fight's, are the adapter's to put down; none of them counts
+            // any more.
+            if (cut_ || timeUp_) {
                 live_.clear();
                 pending_.clear();
             }
             cut_ = false;
+            timeUp_ = false;
         }
         return result;
     }
+
+    // ---- A "?" stop's arena online (2026-12-20, the Online: Next Moves workshop, "the other 8 '?' stops online") --------
+    // What a stop put on the running arena (its fight, its contract), null when none runs.
+    const rm::StopArenaMods* ArenaStop() const {
+        return active() && !run_->state().arenas.empty() ? &run_->state().arenas.back().stop : nullptr;
+    }
+    // A timed fight's time left (an ambush, a swarm), by the run's own clock; none for any other arena.
+    std::optional<double> TimeLeft(double now) const {
+        const auto* stop = ArenaStop();
+        if (!stop || (stop->fight != "ambush" && stop->fight != "swarm") || !std::isfinite(now)) return std::nullopt;
+        return run_->ArenaTimeLeft(now);
+    }
+    // A timed fight's time is up: its next FinishArena ends it as cleared (its prize paid, as solo's: the enemies left
+    // standing count for nothing). False before its time, and for any other arena.
+    bool EndOnTime(double now) {
+        if (!TimeLeft(now) || !run_->ArenaTimeUp(now)) return false;
+        timeUp_ = true;
+        return true;
+    }
+    bool endingOnTime() const { return timeUp_; }
+    // The running arena's contract: done so far (a melee one: both players' melee kills, counted on the host) or lost (a
+    // no-hit one: either player was hit).
+    int ContractMeleeKills() const {
+        const auto* stop = ArenaStop();
+        return stop && stop->contract == "melee" ? run_->state().arenas.back().melee_kills : 0;
+    }
+    bool ContractLost() const {
+        const auto* stop = ArenaStop();
+        if (!stop || stop->contract != "no_hit") return false;
+        const auto& a = run_->state().arenas.back();
+        return a.hits > 0 || !a.Untouched();
+    }
+    // A seat's max health as a share of its game's (its perks': a stop's Uroboros Strain, a Field Medkit), at least a
+    // tenth; 1 unchanged. Each PC sets its own player's from the heartbeat (netprobe::ArenaStop::maxHealth).
+    double MaxHealthShare(int seat) const {
+        if (!run_ || seat < 0 || seat > 1) return 1.0;
+        rm::SeatScope scope(*run_, seat);
+        if (!scope.ok()) return 1.0;
+        return std::max(0.1, 1.0 + run_->PerkEffectSum(rm::EffectKind::MaxHealthMult, &rm::EffectParams::value));
+    }
+    // Hunted's big one online has broken in this arena (the director's break-in, spawned).
+    bool hunterIn() const { return hunterIn_; }
 
     // END THIS ARENA online (the Online: What's Next workshop, 2026-12-09, N2 "agree": both players agreed): the arena's
     // next FinishArena ends it the cut way (rm::ArenaEnd::Cut: the kills pay, no clear bonus or supplies, a C, a boss left
@@ -1062,6 +1148,10 @@ public:
         finishedArena_ = 0;
         TakeLook();
         stopRouteVotes_ = {-1, -1};
+        stopResolvedRoute_ = -1;
+        timeUp_ = false;
+        breakInTicket_ = 0;
+        hunterIn_ = false;
         arenaStartedAt_ = now;
         startupCompensated_ = false;
         return rm::Status::Success();
@@ -1092,6 +1182,7 @@ public:
         std::array<std::vector<std::string>, 2> gained;     // each seat's perks and curses gained (their names)
         std::array<std::size_t, 2> items{};                // each seat's items queued
         std::string split;        // online_stops::Describe of the outcome
+        std::string fight;        // its fight ("ambush", "champion", "swarm"): the next arena is the stop's own, no route vote
     };
     const online_stops::StopVote& StopVoteState() const { return stopVote_; }
     const std::optional<StopRecord>& LastStop() const { return lastStop_; }
@@ -1372,6 +1463,7 @@ private:
         else if (run_->phase() == rm::Phase::Stop) {
             // A "?" stop (2026-12-09): no travel yet; its vote opens, and the route is voted on again after it.
             stopRouteVotes_ = routeVotes_;
+            stopResolvedRoute_ = resolved;  // a fight's choice goes on there (SettleStop)
             routeVotes_.fill(-1);
             stopVote_.Open(static_cast<std::uint32_t>(run_->state().stops_met.size()));
             holds_ = {};
@@ -1448,6 +1540,11 @@ private:
             }
             record.items[static_cast<std::size_t>(s)] = QueueSeatGrants(s);
         }
+        // A fight (2026-12-20, the Online: Next Moves workshop: "Fight stops online load their fight for both"): the stop's
+        // own node is the next arena (core ChooseStop chose its route), so the route the players voted for to reach the stop
+        // goes on as chosen, to the fight's map (PlannedMapKey: the stop's own, or a named one as Chela's Dream's The Mines).
+        record.fight = state.stop_next.fight;
+        if (!record.fight.empty() && run_->phase() == rm::Phase::RouteSelection && state.route_chosen) resolvedRouteVote_ = stopResolvedRoute_;
         lastStop_ = std::move(record);
         return rm::Status::Success();
     }
@@ -1538,6 +1635,10 @@ private:
     online_stops::StopVote stopVote_;
     std::optional<StopRecord> lastStop_;
     std::array<int, 2> stopRouteVotes_{-1, -1};
+    int stopResolvedRoute_ = -1;  // the route the votes went to when it led to the stop (a fight goes on there)
+    bool timeUp_ = false;         // EndOnTime: the next FinishArena ends a timed fight on its time
+    std::uint64_t breakInTicket_ = 0;  // the arena's big one breaking in (the director's request)...
+    bool hunterIn_ = false;            // ... spawned
     std::array<bool, 2> holds_{};
     std::array<std::vector<rm::ItemGrant>, 2> stopQueue_;
     std::array<std::vector<std::vector<rm::HealRequest>>, 2> unpricedKillHeals_;
@@ -1598,6 +1699,18 @@ private:
         return false;
     }
     bool elites_ = false;  // SetElites
+    // What the run's "?" stops may field (rm::RunControllerOptions::online_limits, 2026-12-20): the allowlist (with the boss
+    // probe's boss), an empty list without one. Their maps: the run's arena pool (RunController::SetArenaPool, the pool or
+    // the one stage).
+    rm::OnlineLimits Limits() const {
+        rm::OnlineLimits limits;
+        if (allowedClasses_) {
+            limits.classes.assign(allowedClasses_->begin(), allowedClasses_->end());
+            if (bossChampion_) limits.classes.push_back(bossChampion_->unit_class);
+            std::sort(limits.classes.begin(), limits.classes.end());
+        }
+        return limits;
+    }
     std::pair<int, int> championHealth_{};  // the champion's health and its most, as the host last read them
     std::array<std::string, 2> observedWeapons_{};
     double arenaStartedAt_ = 0.0;

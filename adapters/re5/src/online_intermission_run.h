@@ -253,6 +253,12 @@ inline std::optional<View> RunView(online_run::HostSession& session, int seat, d
         else if (mine && theirs)
             view.status = MenuText("Split vote, drawn at random: " + std::string(chosen == *mine ? "your pick, " : "your partner's pick, ") +
                                    title(chosen) + ".", kStatusLimit);
+        // A stop's fight (2026-12-20): the stop's own arena comes next, for both, with no vote of its own.
+        if (const auto& last = session.LastStop(); last && !last->fight.empty() && !mine && !theirs) {
+            const auto* stop = session.controller()->Stops().Find(last->id);
+            view.status = MenuText((stop ? stop->title : std::string("The fight")) + ": " +
+                                   (run->arena_name.empty() ? std::string("the next arena") : run->arena_name), kStatusLimit);
+        }
         const int destination = session.controller()->PlannedMapKey();
         if (online_maps::Supported(destination) && (!loadedStage || online_maps::Supported(*loadedStage))) view.destination = destination;
         else if (loadedStage && destination != *loadedStage) {

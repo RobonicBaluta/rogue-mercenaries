@@ -257,7 +257,7 @@ TEST_CASE("the online shop shows upgrades as solo does and a refined gun's eleme
     REQUIRE(ui.EnableIntermission(10, 1));
     REQUIRE(ui.Decide(nativemenu::ScreenId::MatchResults, 0).outcome == nativemenu::Outcome::Refresh);
     REQUIRE(ui.ConfirmResultsReady(10, 1, 20));
-    std::array<rmre5::online_reward::Offer, 3> offers{{{"supplies", "supplies", "50 SUPPLIES", "", ""}}};
+    std::array<rmre5::online_reward::Offer, rmre5::online_reward::kMaxChoices> offers{{{"supplies", "supplies", "50 SUPPLIES", "", ""}}};
     REQUIRE(ui.SetOffers(10, 1, 30, offers, 1));
     REQUIRE(ui.Decide(nativemenu::ScreenId::MatchRewards, 0).outcome == nativemenu::Outcome::Refresh);
     REQUIRE(ui.ResolveReward(10, 1, 30, 0, true));

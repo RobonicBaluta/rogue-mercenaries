@@ -178,6 +178,14 @@ void CheckpointOnlineArena(OnlineExperimentalStartup& startup, const netprobe::A
         }
     }
     if (!award) return;
+    // A "?" stop's Credits (2026-12-20): with the arena after it, a fight's prize only if that arena was cleared.
+    if (const auto stopCredits = std::exchange(g_onlineStopCredits, {});
+        stopCredits.run == startup.firstEpoch && (stopCredits.now > 0 || stopCredits.onClear > 0)) {
+        award->stop_credits = stopCredits.now + (award->rating && !award->cut ? stopCredits.onClear : 0);
+        RM_LOGI("online stop: %s: arena %d banks %lld Credits from the stop before it (%lld at the stop, its fight's %lld %s)",
+                startup.host ? "host" : "guest", arena, static_cast<long long>(award->stop_credits), static_cast<long long>(stopCredits.now),
+                static_cast<long long>(stopCredits.onClear), award->rating && !award->cut ? "paid" : "not won");
+    }
     if (startup.startAt > 1) {
         // START AT (test builds, the Online: Next Moves workshop's B1, 2026-12-11: "... and posts nothing"): no earnings, so no
         // Credits, maps, unlocks or achievements, on either PC.
@@ -966,6 +974,36 @@ void DriveOnlineStage(double now) {
         wave.hudReceivedAt = now;
     }
     wave.fallenSeats = wave.combatHud ? exchange.snapshot.fallenSeats : 0;
+    // Each player's max health share (a stop's Uroboros Strain, 2026-12-20): this PC sets its own player's from the host's
+    // heartbeat while the arena runs (no stop block: the game's own).
+    if (wave.displayPhase == 1 && currentHud)
+        ApplyOnlineMaxHealth(currentHud->stop ? currentHud->stop->maxHealth[wave.isHost ? 0 : 1] : netprobe::ArenaStop::kFullHealth);
+    // A "?" stop's moments on the guest's screen too (2026-12-20; the host's combat shows its own): Hunted's big one breaking
+    // in (the arena map's own heavyweight, named from this PC's content as the host's run chose it), a timed fight's end.
+    if (!wave.isHost) {
+        static struct {
+            std::uint64_t epoch = 0;
+            bool hunter = false, timed = false, timeUp = false;
+        } seen;
+        if (seen.epoch != startup.epoch) seen = {startup.epoch};
+        if (currentHud && currentHud->stop) {
+            const auto& st = *currentHud->stop;
+            seen.timed = st.timeLimit > 0;
+            if (st.hunterIn && !seen.hunter) {
+                seen.hunter = true;
+                const auto* map = g->content ? g->content->FindMapByStage(host::OnlineStageKey()) : nullptr;
+                const auto* heavy = map ? g->content->economy().champions.For(*map, true) : nullptr;
+                const std::string name = heavy ? heavy->name : std::string("A big one");
+                OnlinePickupNotice(Upper(name) + " BREAKS IN", now);
+                RM_LOGI("online stop: guest: the host's hunter (%s) broke in", name.c_str());
+            }
+        }
+        if (wave.displayPhase == 2 && seen.timed && !seen.timeUp) {
+            seen.timeUp = true;
+            OnlinePickupNotice("TIME UP   FIGHT SURVIVED", now);
+            RM_LOGI("online stop: guest: the timed fight ended on the host's time");
+        }
+    }
     if ((wave.displayPhase == 1 || wave.displayPhase == 2) &&
         !g_onlineChests.Tick(startup, wave.displayPhase == 1, now)) {
         StopOnlineStage("A chest inventory receipt could not be verified.");

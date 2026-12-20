@@ -205,6 +205,7 @@ json Body(const Profile& p) {
             if (arena.cut) row["cut"] = true;  // END THIS ARENA online (2026-12-09); absent in older saves
             if (arena.plus) row["plus"] = true;  // achievements (2026-12-10); absent in older saves
             if (arena.own_kills >= 0) row["own_kills"] = arena.own_kills;
+            if (arena.stop_credits > 0) row["stop_credits"] = arena.stop_credits;  // a "?" stop's Credits (2026-12-20)
             rows.push_back(std::move(row));
         }
         j["online_run"] = {{"first_epoch", cp.first_epoch}, {"character", cp.character_id}, {"arenas", std::move(rows)}};
@@ -501,6 +502,12 @@ Result<ParsedProfile> ParseV1(const json& doc) {
             if (const auto plus = row.find("plus"); plus != row.end() && plus->is_boolean()) a.plus = plus->get<bool>() && a.rating;
             if (const auto own = row.find("own_kills"); own != row.end() && own->is_number_integer()) {
                 a.own_kills = static_cast<int>(std::clamp<std::int64_t>(own->get<std::int64_t>(), -1, 100000));
+            }
+            if (const auto stop = row.find("stop_credits"); stop != row.end()) {
+                if (!stop->is_number_integer() || stop->get<std::int64_t>() < 0 || stop->get<std::int64_t>() > 1000000) {
+                    err = "invalid online arena stop credits"; return fail();
+                }
+                a.stop_credits = stop->get<std::int64_t>();
             }
             cp.arenas.push_back(a);
         }

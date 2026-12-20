@@ -1,4 +1,5 @@
 #include "rm/run_controller.h"
+#include "rm/stops.h"
 
 #include <algorithm>
 #include <cmath>
@@ -11,10 +12,30 @@ bool Fits(std::int64_t balance, std::int64_t increase) {
     return increase >= 0 && balance >= 0 && increase <= INT64_MAX - balance;
 }
 
+// A "?" stop's Credits with an arena online (OnlineArenaEarnings::stop_credits): none, or one of the stops' own amounts (an
+// outcome's, a fight's prize, or both of one choice; solo's or the online version's), never an arbitrary one.
+bool StopCreditsFit(const Content& content, std::int64_t credits) {
+    if (credits == 0) return true;
+    if (credits < 0) return false;
+    for (const StopDef& solo : content.stops().stops) {
+        const StopDef online = OnlineVersion(solo);
+        for (const StopDef* s : {&solo, &online}) {
+            for (const StopChoice& c : s->choices) {
+                if (credits == c.fight_win.credits) return true;
+                for (const StopOutcome* o : {&c.win, &c.lose}) {
+                    if (o->credits > 0 && (credits == o->credits || credits == o->credits + c.fight_win.credits)) return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
 // The owner has the same economy and routes as the host. A packet can never
 // mint an arbitrary amount: one of those routes must pay exactly these credits
 // for these credited kills and this grade, using EndArena / FailRun's rounding.
 bool MatchesEconomy(const Content& content, const OnlineArenaEarnings& a) {
+    if (!StopCreditsFit(content, a.stop_credits)) return false;
     if (a.target <= 0 || a.kills < 0 || a.kills > a.target || a.credits < 0 ||
         (a.rating ? RatingIndex(*a.rating) >= kRatingCount : a.no_damage)) return false;
     // A boss beaten (real bosses online, 2026-12-09): a boss arena's stage, in a cleared arena.
@@ -141,9 +162,9 @@ Result<RunSummary> RunController::BankOnlineEarnings(std::uint64_t epoch, bool c
     s.end_reason = completed ? "complete" : wiped ? "died" : "interrupted";
     std::int64_t clean = 0, ranks = 0;
     for (const auto& a : cp->arenas) {
-        if (!Fits(s.credits_pending, a.credits) || !Fits(s.total_kills, a.kills))
+        if (!Fits(s.credits_pending, a.credits) || !Fits(s.credits_pending + a.credits, a.stop_credits) || !Fits(s.total_kills, a.kills))
             return Status::Error(ErrorCode::InvalidAmount, "online earnings exceed the profile limits");
-        s.credits_pending += a.credits;
+        s.credits_pending += a.credits + a.stop_credits;
         s.total_kills += a.kills;
         if (a.rating) {
             ++s.arenas_cleared;

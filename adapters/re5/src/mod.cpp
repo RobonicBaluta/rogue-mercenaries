@@ -15320,6 +15320,49 @@ void ApplyBuildHealth() {
     b.appliedMax = target;
 }
 
+// This player's max health share online (2026-12-20, the Online: Next Moves workshop: "Uroboros Sample's strain: the host
+// applies it as solo does. Your max health changes on your own PC"): the host's heartbeat names each seat's share
+// (netprobe::ArenaStop::maxHealth, per mille of the game's); this PC sets its own player's as ApplyBuildHealth sets a build's,
+// from the game's own maximum of the match (a maximum this PC set before, come along with the player, is not taken for the
+// game's), health never past it and only raised by a rise.
+struct OnlineMaxHealthState {
+    int generation = -1;
+    int baseMax = 0;     // the game's own maximum this match
+    int appliedMax = 0;  // what this PC made of it
+};
+OnlineMaxHealthState g_onlineMaxHealth;
+
+void ApplyOnlineMaxHealth(std::uint16_t perMille) {
+    const auto local = engine::LocalPlayer();
+    const auto hp = local ? engine::ReadHp(local) : std::nullopt;
+    if (!hp || hp->max <= 0 || hp->hp <= 0) return;  // still loading, or down
+    OnlineMaxHealthState& b = g_onlineMaxHealth;
+    if (b.generation != g->matchGeneration) {
+        const int base = b.appliedMax > 0 && b.appliedMax != b.baseMax && hp->max == b.appliedMax ? b.baseMax : hp->max;
+        b = {g->matchGeneration, base, hp->max};
+    }
+    if (hp->max != b.appliedMax && hp->max != b.baseMax) {
+        RM_LOGI("online stop: the game's max health changed to %d (was %d, this PC's %d); the share goes on from it", hp->max, b.baseMax,
+                b.appliedMax);
+        b.baseMax = hp->max;
+        b.appliedMax = hp->max;
+    }
+    const double share = std::clamp(perMille / 1000.0, 0.1, 4.0);
+    const int target = std::clamp(static_cast<int>(std::lround(b.baseMax * share)), 1, 32767);
+    if (hp->max == target) {
+        b.appliedMax = target;
+        // Health past it (a heal reckoned against the game's maximum somewhere): back to it, as the game keeps its own.
+        if (hp->hp > target) SafeStore<std::int16_t>(local + re5::off::kHp, static_cast<std::int16_t>(target));
+        return;
+    }
+    const int health = std::clamp(hp->hp + std::max(0, target - hp->max), 1, target);
+    SafeStore<std::int16_t>(local + re5::off::kMaxHp, static_cast<std::int16_t>(target));
+    SafeStore<std::int16_t>(local + re5::off::kHp, static_cast<std::int16_t>(health));
+    RM_LOGI("online stop: %s's max health %d -> %d (x%.2f of the game's %d; health %d -> %d)", g->onlineWave.isHost ? "host" : "guest",
+            hp->max, target, share, b.baseMax, hp->hp, health);
+    b.appliedMax = target;
+}
+
 // A kill's build effects in the HUD's top line (keys, Excella's stats).
 void BuildKillNotice(const rm::KillOutcome& outcome, double now) {
     const rm::RunState& state = g->run->state();
@@ -34512,6 +34555,7 @@ void UpdateMatchStatus() {
             hud.notice = "NEXT STAGE LOADING";
         }
     }
+    int onlineCounter = g->onlineWave.displayRemaining;  // the game's digits online: the enemies left, or a timed fight's seconds
     if (g->settings.nativeMatchUi && OnlineArenaOwnsMatch()) {
         const auto& wave = g->onlineWave;
         hud.left = "ARENA " + std::to_string(wave.arenaNumber);
@@ -34529,6 +34573,24 @@ void UpdateMatchStatus() {
                         hud.right += "   " + Upper(Plural(intel->keys, "key"));
                 }
             }
+            // A "?" stop's arena online (2026-12-20, the other 8 stops online): a timed fight's clock in place of the enemies
+            // left (the game's digits count its seconds down on both PCs, from the host's heartbeat), and its contract (the
+            // team's melee kills, or a no-hit one) at the line's right.
+            if (const auto intel = OnlineCombatHud(); intel && intel->stop) {
+                const auto& st = *intel->stop;
+                if (st.timeLimit > 0) {
+                    const double left = std::max(0.0, st.timeLeftTenths / 10.0 - std::max(0.0, Now() - wave.hudReceivedAt));
+                    onlineCounter = digits ? static_cast<int>(std::ceil(left)) : -1;
+                    hud.center = digits ? std::string("SECONDS LEFT") : Clock(left) + " LEFT";
+                }
+                std::string contract;
+                if (st.contract == netprobe::ArenaStop::kMelee)
+                    contract = "MELEE " + std::to_string(st.contractCount) + " OF " + std::to_string(st.contractTarget) +
+                               (st.contractCount >= st.contractTarget ? " DONE" : "");
+                else if (st.contract == netprobe::ArenaStop::kNoHit)
+                    contract = st.contractLost ? "NO HIT CONTRACT LOST" : "NO HIT CONTRACT";
+                if (!contract.empty()) hud.right += (hud.right.empty() ? "" : "   ") + contract;
+            }
         } else {
             hud.notice = wave.displayPhase == 2 ? "ARENA CLEARED" : "PREPARING ARENA";
             // END THIS ARENA online (2026-12-09): "ARENA ENDED   NO CLEAR BONUS" for its 4 s.
@@ -34540,7 +34602,7 @@ void UpdateMatchStatus() {
     if (!hud.split && CombatIntelEnabled() && !g_hudLayout.gameline.on && (hud.left.rfind("ARENA", 0) == 0 || hud.left.rfind("STAGE", 0) == 0))
         hud.left.clear();
     matchui::SetPlayerPads(g->p1Pad, g->p2Pad, g->run->SeatCount() > 1 ? g->keyboardSeat : -1);
-    SetMercHudCounter(OnlineArenaOwnsMatch() ? g->onlineWave.displayRemaining : counter);
+    SetMercHudCounter(OnlineArenaOwnsMatch() ? onlineCounter : counter);
     g_splitHud = hud;
     matchui::SetHud(hud);
 }

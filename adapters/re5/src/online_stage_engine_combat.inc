@@ -2,6 +2,7 @@
 // gating and must retain startup (and its bridge) for this object's lifetime.
 // Only the host runs this director; no damage hook is modified here.
 std::atomic<bool> g_onlineCombatBindsHits{false};
+void OnlinePickupNotice(std::string message, double now);  // online_stage_engine_runtime.inc
 
 struct OnlineStageCombat {
     struct Watch {
@@ -67,6 +68,11 @@ struct OnlineStageCombat {
         double spawnedAt = 0.0;
     };
     std::vector<EliteHealth> eliteHealth;
+    // A "?" stop's arena online (2026-12-20, the other 8 stops online): Hunted's big one breaking in (its unit, its health
+    // set while it settles as the champion's is), and what the log said of the arena's contract.
+    EliteHealth hunter;
+    bool contractLostTold = false;
+    int contractToldAt = 0;
 
     // M11b A3 (2026-11-29): stuck and last enemies as offline (RescueStuckEnemies, lone_enemy.h). One standing still far from
     // both players (kStuckFar) for kStuckSeconds with no kill for kQuietBeforeMoves is moved near the nearer player out of
@@ -668,6 +674,16 @@ struct OnlineStageCombat {
             Scan(startup, *session, now);
             if (aborted || cleared) return;
         }
+        // A "?" stop's timed fight (an ambush, Chela's swarm; 2026-12-20): the host's clock ends it on both PCs.
+        if (session->EndOnTime(now)) {
+            EndTimedFight(startup, *session, now);
+            return;
+        }
+        ObserveHunter(now);
+        if (session->ContractLost() && !contractLostTold) {
+            contractLostTold = true;
+            RM_LOGI("online stop: host: a player was hit: the no-hit contract is lost (hits %d)", session->controller()->state().arenas.back().hits);
+        }
         RescueEnemies(*session, now);
         RetargetFromFallen(now);
         ObserveChampion(*session, now);
@@ -696,6 +712,19 @@ struct OnlineStageCombat {
                 // A champion's adds, and a real boss's phase adds (2026-12-20, Wesker's: the director's AddWave as solo's).
                 const bool isAdd = request.add && !request.boss && request.hp <= 0 && (champion != nullptr || ownBoss != nullptr);
                 const bool isBoss = request.boss && ownBoss != nullptr && request.unit_class == ownBoss->unit_class && request.hp > 0;
+                // Hunted's big one online (2026-12-20): the director's break-in at the start, the map's own heavyweight (it
+                // loads with the stage on both PCs), its health its own (ObserveHunter).
+                const auto* arenaStop = session->ArenaStop();
+                const bool isBreakIn = request.break_in && !request.boss && !request.add && request.hp > 0 && request.elite.empty() &&
+                                       arenaStop != nullptr && arenaStop->break_in_start;
+                if (isBreakIn && !OnlineSpawnableClass(request.unit_class)) {
+                    // Its class is not in memory here: the arena goes on without it (the director takes it as made no more).
+                    session->SpawnFailed(request.ticket);
+                    session->ClassUnavailable(request.unit_class);
+                    RM_LOGW("online stop: host: the hunter %s (%s) is not in memory on this stage; the arena goes on without it",
+                            request.unit_class.c_str(), request.break_in_name.c_str());
+                    continue;
+                }
                 if (isBoss && !OnlineSpawnableClass(request.unit_class)) {
                     session->SpawnFailed(request.ticket);
                     BossFallBack(startup, *session, now, "its archive is not in memory on the host");
@@ -720,7 +749,8 @@ struct OnlineStageCombat {
                 }
                 // An elite (M11b B6) is a regular enemy only, as the director makes them.
                 if (!OnlineSpawnableClass(request.unit_class) || (request.boss && !isChampion && !isBoss) || (request.add && !isAdd) ||
-                    (request.hp > 0 && !isChampion && !isBoss) || (!request.elite.empty() && (request.boss || request.add || request.hp > 0))) {
+                    (request.hp > 0 && !isChampion && !isBoss && !isBreakIn) ||
+                    (!request.elite.empty() && (request.boss || request.add || request.hp > 0))) {
                     session->SpawnFailed(request.ticket);
                     Stop(startup, isChampion ? "The champion's class is not in memory on this stage." : "The director requested an unverified enemy variant.");
                     return;
@@ -792,6 +822,12 @@ struct OnlineStageCombat {
                     RegisterElite(unit, request.elite, now, want);
                 }
                 if (isBoss) boss.Spawned(unit, id, request.ticket, request.hp, request.unit_class, ownBoss->name, now);
+                if (isBreakIn) {
+                    hunter = {unit, request.ticket, request.hp, now};
+                    OnlinePickupNotice(Upper(request.break_in_name) + " BREAKS IN", now);
+                    RM_LOGI("online stop: host: the hunter %s (%s) breaks in, ticket=%llu, health %d (it counts as one of the arena's kills)",
+                            request.unit_class.c_str(), request.break_in_name.c_str(), static_cast<unsigned long long>(request.ticket), request.hp);
+                }
                 if (isBoss) NotePlaced(unit, spec.pos, now, "spawned");  // where the boss Jill's overdue entrance puts her back
                 if (isChampion) {
                     championUnit = unit;
@@ -1034,6 +1070,64 @@ struct OnlineStageCombat {
         }
     }
 
+    // Hunted's big one online (2026-12-20, the Online: Next Moves workshop: "the break-in comes through the champion's
+    // spawn"): the director's break-in, the arena map's own heavyweight, gets solo's break-in health as it settles (its first
+    // updates may still write its own), as the champion's does.
+    void ObserveHunter(double now) {
+        if (!hunter.unit || !tracker) return;
+        const auto* tracked = tracker->Find(hunter.unit);
+        if (!tracked || tracked->ticket != hunter.ticket || now - hunter.spawnedAt > 3.0) {
+            hunter = {};
+            return;
+        }
+        const auto hp = engine::ReadHp(hunter.unit);
+        if (hp && hp->hp > 0 && hp->max != hunter.hp && engine::SetHealth(hunter.unit, hunter.hp))
+            RM_LOGI("online stop: host: the hunter ticket=%llu's health %d/%d -> %d", static_cast<unsigned long long>(hunter.ticket), hp->hp,
+                    hp->max, hunter.hp);
+    }
+
+    // A "?" stop's timed fight online (an ambush, Chela's swarm; 2026-12-20, the Online: Next Moves workshop: "Fight stops
+    // online load their fight for both"): its time is up on the host's run clock, so its arena ends as cleared
+    // (HostSession::EndOnTime: the Cleared frame, both PCs' results, its prize paid once by FinishArena) and the enemies left
+    // standing go down by the game's own death, counting for nothing, as END THIS ARENA's do (CutOnlineArena).
+    void EndTimedFight(OnlineExperimentalStartup& startup, online_run::HostSession& session, double now) {
+        ObserveFalls(session, now);
+        if (falls.mask == 3) {
+            playerDied = true;
+            Stop(startup, "Both players fell. The Rogue run is over.");
+            return;
+        }
+        const auto* stop = session.ArenaStop();
+        const std::string fight = stop ? stop->fight : std::string("timed");
+        const auto& arena = session.controller()->state().arenas.back();
+        std::uint8_t incapacitated = 0;  // as CountDeath's clear: a player at zero health goes into the next arena's recovery
+        for (int seat = 0; seat < 2; ++seat) {
+            const auto hp = engine::ReadHp(context.actors[static_cast<std::size_t>(seat)].object);
+            if (hp && hp->max > 0 && hp->hp <= 0) incapacitated |= static_cast<std::uint8_t>(1u << seat);
+        }
+        clearRecovery = incapacitated;
+        if (!Publish(startup, netprobe::ArenaPhase::Cleared, 0)) {
+            Stop(startup, "The fight's end could not be confirmed.");
+            return;
+        }
+        cleared = true;
+        clearedAt = now;
+        g_onlineCombatBindsHits.store(false, std::memory_order_relaxed);
+        g->onlineWave.displayPhase = 2;
+        g->onlineWave.displayRemaining = 0;
+        g->onlineWave.message = "Online Rogue fight survived.";
+        int standing = 0, downed = 0;
+        for (const auto& [unit, enemy] : tracker->live()) {
+            (void)enemy;
+            ++standing;
+            if (const auto hp = engine::ReadHp(unit); hp && hp->hp > 0 && director::Kill(unit)) ++downed;
+        }
+        OnlinePickupNotice("TIME UP   FIGHT SURVIVED", now);
+        RM_LOGI("online stop: host: the %s fight ends on its time (%.0f s): %d kills (seat 1 %d, seat 2 %d), %d enemies left standing, "
+                "%d put down; its prize is paid with the results",
+                fight.c_str(), arena.time_limit, arena.player_kills, arena.seat_kills[0], arena.seat_kills[1], standing, downed);
+    }
+
     void RefreshActiveSnapshot(OnlineExperimentalStartup& startup, const online_run::HostSession& session, double now) {
         if (now < nextSnapshot) return;
         if (!Publish(startup, netprobe::ArenaPhase::Active, session.remaining())) {
@@ -1170,9 +1264,20 @@ struct OnlineStageCombat {
             if (!event.card) event.card.emplace();
             event.card->boss = true;
         }
+        const bool meleeKill = event.was_melee.value_or(false) || (event.card && event.card->melee);
         const auto result = session.Killed(enemy.ticket, decision.seat, event);
         if (!result.counted || !tracker->Complete(observation)) {
             Stop(startup, "The director could not confirm a kill."); return;
+        }
+        // The Bounty Board's melee contract online (2026-12-20, the Online: Next Moves workshop, E2 "team"): either player's
+        // melee kill counts for the team's (the guest's as its copy here plays its melee move, or holds the enemy).
+        if (const auto* stop = session.ArenaStop(); meleeKill && stop && stop->contract == "melee") {
+            const int count = session.ContractMeleeKills();
+            if (count != contractToldAt) {
+                contractToldAt = count;
+                RM_LOGI("online stop: host: a melee kill (seat=%d) counts for the team's contract: %d of %d%s", decision.seat, count,
+                        stop->contract_target, count == stop->contract_target ? ", done" : "");
+            }
         }
         // The arena's own boss counted (2026-12-10, the order's NEXT): its arena ends here, and the host keeps it in its fall
         // and clears its death's story flags while the match lasts (OnlineBossFight::Beaten, DriveOnlineBossFall).

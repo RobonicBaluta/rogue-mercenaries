@@ -166,6 +166,14 @@ struct StopOutcome {
     }
 };
 
+/// What a choice is in an online run instead (stops.json "online"; the Online: Next Moves workshop, 2026-12-11, E1 and E2):
+/// its label and any of its outcomes, each in place of the solo one (Josh on the Radio: a partner cannot join an online
+/// match, so his team clears the way; the Bounty Board's contracts for two players). Unset fields keep the solo ones.
+struct StopChoiceOnline {
+    std::string label;
+    std::optional<StopOutcome> win, lose, fight_win;
+};
+
 struct StopChoice {
     std::string label;
     std::string odds;              // "likely", "maybe", "a long shot" (empty: sure)
@@ -175,6 +183,7 @@ struct StopChoice {
     std::string needs_item_name;
     StopOutcome win, lose;
     StopOutcome fight_win;         // a fight's prize, paid when its arena is cleared
+    std::optional<StopChoiceOnline> online;  // the choice in an online run (OnlineVersion)
 };
 
 struct StopDef {
@@ -239,23 +248,45 @@ void MarkStops(const Content& content, const StopsConfig& config, std::uint64_t 
 // An online run's stops are the solo ones whose every choice works between two machines; the others are left out of its
 // pool (and said so in the log), never half-working.
 
-/// Whether a perk works in an online run: none of its effects is one the solo adapter applies to its own run only (the
-/// player's max health, guns that never run out, a hit's own health or Naira, a big one breaking in: online runs have no
-/// local run and no break-ins).
+/// Whether a perk works in an online run: none of its effects is one the solo adapter applies to its own run only (guns
+/// that never run out, a hit's own health or Naira, a big one breaking in every arena, items mid-arena). A max health change
+/// works since 2026-12-20 (the Online: Next Moves workshop's "Uroboros Sample's strain: the host applies it as solo does.
+/// Your max health changes on your own PC"): the host's heartbeat names each seat's share, each PC sets its own player's.
 bool PerkWorksOnline(const PerkDef& perk);
 
-/// The online reward screen's most choices (online_reward::kMaxChoices): a stop asking for more cannot go online.
-constexpr int kOnlineRewardChoices = 3;
+/// The online reward screen's most choices (online_reward::kMaxChoices): a stop asking for more cannot go online. Four since
+/// 2026-12-20 (the workshop's "Shade in the Ruins' Pray: the online reward screen gets a fourth row").
+constexpr int kOnlineRewardChoices = 4;
 
-/// Why `stop` cannot go in an online run's pool: empty when every choice works online, else the first thing that does not
-/// (a fight, the computer partner, a supply drop at the next arena, a big one breaking in, a fourth reward choice, a perk
-/// or curse that only works solo).
-std::string StopOnlineGap(const Content& content, const StopDef& stop);
+/// A timed fight online (an ambush, a swarm) has this budget in place of solo's endless one: the online heartbeat counts
+/// at most 1000 enemies (online_arena_codec.h kMaxEnemies). It ends on its time all the same.
+constexpr int kOnlineTimedBudget = 999;
 
-/// An online run's stops: `config` without the stops StopOnlineGap refuses and without the curses that only work solo
-/// (a random curse draws from the rest). `left_out` gets each stop left out and why.
+/// An online ambush keeps at most this many elites alive at once (co-op's numbers up to it): the heartbeat lists the host's
+/// live elites for the partner's PC, their looks and their threats (online_arena_codec.h ArenaElites::kMax).
+constexpr int kOnlineAmbushMostAlive = 16;
+
+/// What an online run may field (RunControllerOptions::online_limits, from the host session's allowlist and map pool): a
+/// stop's fight needs its swarm's class and its named map among them. Empty lists: anything.
+struct OnlineLimits {
+    std::vector<std::string> classes;  // the enemy classes the online run may spawn
+    std::vector<int> maps;             // the maps (stage keys) its arenas may load
+};
+
+/// `stop` as an online run has it: each choice's "online" label and outcomes in place of the solo ones.
+StopDef OnlineVersion(const StopDef& stop);
+
+/// Why `stop` cannot go in an online run's pool: empty when every choice of its online version (OnlineVersion) works
+/// online, else the first thing that does not (the computer partner, a supply drop at the next arena, a named hunter or a
+/// loan's collectors, a fight kind not wired online, a fifth reward choice, a perk or curse that only works solo, a fight on
+/// a map or of a class `limits` leave out).
+std::string StopOnlineGap(const Content& content, const StopDef& stop, const OnlineLimits* limits = nullptr);
+
+/// An online run's stops, each its online version: `config` without the stops StopOnlineGap refuses and without the curses
+/// that only work solo (a random curse draws from the rest). `left_out` gets each stop left out and why.
 StopsConfig OnlineStops(const Content& content, const StopsConfig& config,
-                        std::vector<std::pair<std::string, std::string>>* left_out = nullptr);
+                        std::vector<std::pair<std::string, std::string>>* left_out = nullptr,
+                        const OnlineLimits* limits = nullptr);
 
 /// The stop met at `layer`: drawn by weight from its own stream (`seed`, "stop_<layer>"), one not yet met this run when
 /// there is one, among those whose `after_bosses` the run has passed (`bosses_passed` boss layers behind it), whose

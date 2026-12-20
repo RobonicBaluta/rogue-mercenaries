@@ -76,11 +76,14 @@ RunController::RunController(std::shared_ptr<const Content> content, Profile pro
       elites_(options.elites),
       break_ins_(options.break_ins),
       named_guns_(options.named_guns),
-      online_run_(options.online) {
+      online_run_(options.online),
+      online_limits_(std::move(options.online_limits)) {
     if (content_ == nullptr) throw std::invalid_argument("RunController requires loaded content");
     // "?" stops online (2026-12-09, the Online: What's Next workshop, q-stops "next"): only the stops whose every choice
-    // works between two machines.
-    if (online_run_) online_stops_ = std::make_shared<const StopsConfig>(OnlineStops(*content_, content_->stops(), &stops_left_out_));
+    // works between two machines, each its online version (2026-12-20, the Online: Next Moves workshop, E1 and E2), their
+    // fights within what the online run may field.
+    if (online_run_)
+        online_stops_ = std::make_shared<const StopsConfig>(OnlineStops(*content_, content_->stops(), &stops_left_out_, &online_limits_));
     // Challenges added after a profile was written, or met by an older build, unlock on load.
     if (!EvaluateCharacterUnlocks().empty()) (void)SaveProfile("character_unlocks");
 }
@@ -2360,7 +2363,9 @@ Status RunController::BeginArena(double now) {
     // Ascension's Crowded: more enemies an arena.
     const AscensionMods& asc = Ascension();
     budget = std::max(1, static_cast<int>(std::lround(static_cast<double>(budget) * asc.budget_mult)));
-    if (ambush || swarm || hold) budget = 100000;  // the ambush, the swarm and the hold end on their time, whatever is left
+    // The ambush, the swarm and the hold end on their time, whatever is left; online at most what the heartbeat counts
+    // (kOnlineTimedBudget), as no two players kill that many in a fight's time.
+    if (ambush || swarm || hold) budget = online_run_ ? kOnlineTimedBudget : 100000;
     // A style stage (EconomyConfig::Style) ends on its time: its budget only has to outlast it (the director's spawns go on
     // until then), its par by its length and its threat level.
     const EconomyConfig::Style& styleRules = content_->economy().style;
@@ -2525,6 +2530,12 @@ Status RunController::BeginArena(double now) {
                 if (threat.max_alive > 0) threat.max_alive = std::clamp(threat.max_alive + asc.alive_add, 1, 40);
             }
             if (map->narrow) arena.max_alive = std::min(arena.max_alive, map->max_alive);
+            // An online ambush (2026-12-20, the Online: Next Moves workshop: "Fight stops online load their fight for both,
+            // at co-op's numbers"): co-op's crowd of elites, up to the ones the heartbeat lists for the partner's PC.
+            if (online_run_ && ambush) {
+                arena.max_alive = std::min(arena.max_alive, kOnlineAmbushMostAlive);
+                threat.max_alive = threat.max_alive > 0 ? std::min(threat.max_alive, kOnlineAmbushMostAlive) : kOnlineAmbushMostAlive;
+            }
             // The New Enemies workshop (offline; the partner's PC would not load what they need): the arena's plaga forms,
             // variant kinds and enemy from the mods folder as its node planned them, Ascension's BOW elites and packs.
             const RunMapNode* planned = map_stage_ == PlannedMapKey() ? NodeNow() : nullptr;
@@ -2574,7 +2585,9 @@ Status RunController::BeginArena(double now) {
                                       ((champions_ || (bosses_ && content_->economy().champions.route_chance > 0.0)) &&
                                        layer < layers.size() && nodeIndex < layers[layer].size() && layers[layer][nodeIndex].champion));
             if (championNode && !arena.boss) {
-                if (const auto* champion = ChampionFor(arena)) {
+                // A stop's champion online: a heavyweight the online run may spawn (else the map's own fight, its prize kept).
+                if (const auto* champion = ChampionFor(arena);
+                    champion != nullptr && (stopMods.fight != "champion" || OnlineAllows(champion->unit_class))) {
                     MapBoss boss;
                     boss.unit_class = champion->unit_class;
                     boss.name = champion->name;
@@ -2688,6 +2701,26 @@ Status RunController::BeginArena(double now) {
                     breakIn = big->unit_class;
                 }
             }
+            // Hunted online (2026-12-20, the Online: Next Moves workshop: "Hunted's break-in: the host applies it as solo does.
+            // The break-in comes through the champion's spawn"): an online run loads no guests from other stages, so its hunter
+            // is the arena map's own heavyweight (its champion class, loaded with the stage on both PCs), at the start, with
+            // solo's break-in health.
+            if (online_run_ && stopMods.break_in_start && !threat.break_in && !hunter && !arena.boss && !swarm && !ambush) {
+                const auto* heavy = content_->economy().champions.For(*map, true);
+                const auto entry = heavy == nullptr ? map->roster.end()
+                    : std::find_if(map->roster.begin(), map->roster.end(), [&](const MapEnemy& e) { return e.unit_class == heavy->unit_class; });
+                if (entry != map->roster.end() && OnlineAllows(heavy->unit_class)) {
+                    ArenaThreat::BreakIn b;
+                    b.enemy = *entry;
+                    b.enemy.max_alive = 0;
+                    const double hp = heavy->hp * content_->economy().break_ins.hp_mult * (together ? coop.boss_hp_mult : 1.0);
+                    b.hp = std::clamp(static_cast<int>(std::lround(hp)), 1, 32000);
+                    b.at = 0.0;
+                    b.name = heavy->name;
+                    threat.break_in = std::move(b);
+                    breakIn = heavy->unit_class;
+                }
+            }
             // The Bella Sisters in its place (EconomyConfig::ProjectBingo::Sisters): both of them, unless a stop, a curse or a
             // loan sent another big one here.
             const bool sisters = bingoPart == bingo::kSisters && bingo_ready_.count(bingoPart) != 0 && !arena.boss && !threat.break_in;
@@ -2702,7 +2735,7 @@ Status RunController::BeginArena(double now) {
             if (swarm && !arena.boss) {
                 std::vector<MapEnemy> only;
                 for (MapEnemy e : arena.roster) {
-                    if (e.unit_class != stopMods.swarm_class) continue;
+                    if (e.unit_class != stopMods.swarm_class || !OnlineAllows(e.unit_class)) continue;
                     e.special = false;
                     e.weight = std::max(1.0, e.weight);
                     e.max_alive = 0;
@@ -3622,6 +3655,9 @@ KillOutcome RunController::OnEnemyKilled(const KillEvent& kill, std::vector<Heal
                 BonusOnKill(a, kill, nullptr);
             }
         }
+        // Online a kill nobody is credited with that a player held in a move (KillEvent::card's melee) is that player's melee
+        // kill for a stop's melee contract (the Bounty Board online, 2026-12-20: both players' melee kills count).
+        if (!playerKill && online_run_ && kill.card && kill.card->melee) ++a.melee_kills;
         if (playerKill) {
             ++a.player_kills;
             ++a.seat_kills[static_cast<std::size_t>(ActiveSeat())];
@@ -4393,6 +4429,23 @@ void RunController::MarkChampions(std::size_t from_layer) {
     }
 }
 
+void RunController::SetArenaPool(std::vector<int> arenas, int first) {
+    arena_pool_ = std::move(arenas);
+    first_arena_ = first;
+    // An online run's maps are its pool (a session without one plays its one stage): a stop's fight on another map would
+    // ask the session for a stage it cannot load (Chela's Dream's The Mines, 2026-12-20).
+    if (online_run_ && !arena_pool_.empty()) {
+        online_limits_.maps = arena_pool_;
+        stops_left_out_.clear();
+        online_stops_ = std::make_shared<const StopsConfig>(OnlineStops(*content_, content_->stops(), &stops_left_out_, &online_limits_));
+    }
+}
+
+bool RunController::OnlineAllows(const std::string& unit_class) const {
+    const auto& classes = online_limits_.classes;
+    return !online_run_ || classes.empty() || std::find(classes.begin(), classes.end(), unit_class) != classes.end();
+}
+
 const EconomyConfig::Champions::Class* RunController::ChampionFor(const MapDef& map) const {
     return boss_champion_ ? boss_champion_.get() : content_->economy().champions.For(map, online_run_);
 }
@@ -4790,6 +4843,7 @@ Result<ArenaResult> RunController::CompleteArena(double now, ArenaEnd end) {
     // Each seat's own offer (its perks, weapons and build decide what it may get).
     const auto sure_rating = ParseRating(eco.refine.reward_rating);
     const double rated_chance = RefineChance(eco.refine, eco.refine.reward_rated_chance, PacingArenas());
+    bool extended = false;  // a stop's four choices went to every seat's offer (cleared after the last seat's)
     ForEachSeat([&](int) {
         run_.reward_rarity_shift = route.rarity_bonus + eco.rewards.rating_rarity_bonus[RatingIndex(rating)];
         // The rank on the offer (EconomyConfig::Rewards::Rank): marks C 1 .. S 4, S+ 5.
@@ -4816,10 +4870,14 @@ Result<ArenaResult> RunController::CompleteArena(double now, ArenaEnd end) {
             offer.rank_marks = run_.reward_rank_marks;
             run_.reward_offer = GenerateRewardOffer(streams_->reward, offer, [this] { return NextInstanceId(); });
             AddRefineReward(run_.reward_refine_sure);
-            ExtendRewardOffer();  // a stop's "your next reward offers four choices"
+            // A stop's "your next reward offers four choices": online each seat's offer (both players, not the first alone);
+            // solo and split screen as before (the first offer made).
+            ExtendRewardOffer(online_run_ ? run_.next_reward_choices : std::exchange(run_.next_reward_choices, 0));
+            extended = true;
         }
         run_.reward_chosen = false;
     });
+    if (extended) run_.next_reward_choices = 0;
     run_.phase = Phase::ArenaResults;
     UpdateCheckpoint();
     (void)SaveProfile("arena_completed");
@@ -6432,8 +6490,7 @@ void RunController::BuildStopPick(const StopOutcome& o) {
     }
 }
 
-void RunController::ExtendRewardOffer() {
-    const int want = std::exchange(run_.next_reward_choices, 0);
+void RunController::ExtendRewardOffer(int want) {
     if (want <= static_cast<int>(run_.reward_offer.size())) return;
     OfferContext offer = MakeOfferContext(run_.reward_rarity_shift);
     offer.rank_marks = run_.reward_rank_marks;

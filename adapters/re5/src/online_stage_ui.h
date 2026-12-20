@@ -757,11 +757,14 @@ private:
 
     // ---- "?" stops online (2026-12-09, the Online: What's Next workshop, q-stops "next", N3 "vote") -----------------------
     // The stop's screen as solo's (MatchStop): its title, scene and choices from this player's own content (the same on both
-    // machines: stops.json is a gameplay file), each choice's odds and cost, and who voted for it.
-    const rm::StopDef* ViewStop(const online_intermission::View& view) const {
-        if (!content_ || !view.stop.index) return nullptr;
+    // machines: stops.json is a gameplay file), each choice's odds and cost, and who voted for it. Its online version
+    // (rm::OnlineVersion, 2026-12-20): what an online run's choice says and does in place of solo's (Josh's team, the
+    // contracts for two).
+    std::optional<rm::StopDef> ViewStop(const online_intermission::View& view) const {
+        if (!content_ || !view.stop.index) return std::nullopt;
         const auto& stops = content_->stops().stops;
-        return view.stop.index <= stops.size() ? &stops[view.stop.index - 1u] : nullptr;
+        if (view.stop.index > stops.size()) return std::nullopt;
+        return rm::OnlineVersion(stops[view.stop.index - 1u]);
     }
     int LocalSeat(const online_intermission::View& view) const {
         return view.owner.size() > 1 && view.owner[0] == 'P' && view.owner[1] == '2' ? 1 : 0;
@@ -770,7 +773,7 @@ private:
         screen.panel = nativemenu::Panel::Reward;
         screen.owner = view.owner;
         screen.money = view.supplies;
-        const rm::StopDef* stop = ViewStop(view);
+        const auto stop = ViewStop(view);
         screen.header = stop ? Upper(stop->title) : std::string("?");
         if (!road_.empty()) screen.stage = road_.back().stage;
         screen.stopScene.id = static_cast<std::uint32_t>((epoch_ * 2654435761u) ^ (view.stop.index * 40503u)) | 1u;
@@ -807,6 +810,12 @@ private:
                 row.gameItem = static_cast<std::uint32_t>(gun->game_item);
             return row;
         }
+        if (offer.kind == "perk" && offerCount_ > 3 && offer.detail.size() > 3 && offer.detail.ends_with("...")) {
+            // A perk's detail cut to the wire's four-row layout (Shade in the Ruins' Pray, 2026-12-20): its whole description
+            // from this PC's own perks.json (the same on both: a gameplay file).
+            if (const rm::PerkDef* perk = content_ ? content_->FindPerk(offer.id) : nullptr; perk && !perk->description.empty())
+                return intermission::Reward(content_.get(), offer.kind, offer.id, offer.title, perk->description, offer.rarity, choice);
+        }
         if (offer.kind != "named")
             return intermission::Reward(content_.get(), offer.kind, offer.id, offer.title, offer.detail, offer.rarity, choice);
         const rm::NamedWeaponDef* named = content_ ? content_->FindNamedWeapon(offer.id) : nullptr;
@@ -838,7 +847,7 @@ private:
     // The settled stop's reveal over the screens after it (a gamble's needle, LUCKY or NO LUCK, then what came of it).
     nativemenu::StopReveal StopRevealOf(const online_intermission::View& view) const {
         nativemenu::StopReveal r;
-        const rm::StopDef* stop = ViewStop(view);
+        const auto stop = ViewStop(view);
         if (!stop || !view.stop.chosen || view.stop.chosen > stop->choices.size()) return r;
         const rm::StopChoice& c = stop->choices[view.stop.chosen - 1u];
         const bool won = (view.stop.flags & online_intermission::kStopWon) != 0;

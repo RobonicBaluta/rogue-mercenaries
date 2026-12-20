@@ -1,0 +1,623 @@
+// The other 8 "?" stops online (2026-12-20, the Online: Next Moves workshop's o-stops: Uroboros Sample, Elite Ambush, The
+// Champion, Shade in the Ruins, The Bounty Board, Josh on the Radio, Hunted and Chela's Dream). The decisions: "Fight stops
+// online (Elite Ambush, The Champion, Chela's Dream) load their fight for both, at co-op's numbers"; "Uroboros Sample's strain
+// and Hunted's break-in: the host applies them as solo does. Your max health changes on your own PC; the break-in comes
+// through the champion's spawn"; "Shade in the Ruins' Pray: the online reward screen gets a fourth row"; E1 "easier": "Josh's
+// team clears the way: the next arena is one tier easier"; E2 "team": "One contract for both: 18 melee kills between you (12
+// times 1.5), or neither of you hit. The deposit and the pay are the team's; each of you gets the pick."
+#include <catch_amalgamated.hpp>
+#include <nlohmann/json.hpp>
+
+#include <algorithm>
+#include <array>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "../adapters/re5/src/online_arena_codec.h"
+#include "../adapters/re5/src/online_run_session.h"
+#include "rm/content.h"
+#include "rm/stops.h"
+#include "test_support.h"
+
+using namespace rm;
+using namespace rmre5::online_run;
+namespace aw = rmre5::netprobe::arena_wire;
+using rmre5::netprobe::ArenaStop;
+
+namespace {
+
+// The shipped content with the stop `id` alone, on every layer that may have one, at any point of the run.
+std::shared_ptr<const Content> OnlyStop(const std::string& id) {
+    std::vector<std::string> errors;
+    ContentSources src = ReadContentSources(test::ConfigDir(), &errors);
+    REQUIRE(errors.empty());
+    nlohmann::json stops = nlohmann::json::parse(src.stops);
+    nlohmann::json kept = nlohmann::json::array();
+    for (nlohmann::json s : stops["stops"]) {
+        if (s["id"] != id) continue;
+        s.erase("after_bosses");
+        kept.push_back(std::move(s));
+    }
+    REQUIRE(kept.size() == 1);
+    stops["stops"] = std::move(kept);
+    stops["layer_chance"] = 1.0;
+    src.stops = stops.dump();
+    const ContentLoadResult loaded = Content::LoadFromStrings(src);
+    for (const std::string& e : loaded.errors) UNSCOPED_INFO(e);
+    REQUIRE(loaded.ok());
+    return loaded.content;
+}
+
+bool HasStop(const std::vector<RunMapNode>& layer) {
+    return std::any_of(layer.begin(), layer.end(), [](const RunMapNode& n) { return n.stop; });
+}
+
+const std::vector<PlayerSpot> kPlayers{{0, {0, 0, 0}}, {1, {100, 0, 0}}};
+
+// Spawns what the director asks for from `from` on, a second at a time, until it has asked for `want` (or its arena is
+// done); the tickets spawned.
+std::vector<SpawnRequest> SpawnSome(HostSession& host, double& now, std::size_t want) {
+    std::vector<SpawnRequest> spawned;
+    for (int n = 0; n < 200 && spawned.size() < want && host.remaining(); ++n, now += 1.0) {
+        for (const auto& request : host.Tick(now, kPlayers)) {
+            REQUIRE(host.Spawned(request.ticket));
+            spawned.push_back(request);
+        }
+    }
+    return spawned;
+}
+
+// A two-player online run with the stop on its second layer, played to the route vote after its first arena.
+struct OnlineStopRun {
+    std::shared_ptr<const Content> content;
+    std::unique_ptr<HostSession> host;
+    std::array<std::uint32_t, 2> revision{0, 0};
+    std::size_t stopRoute = 0;
+    double now = 2.0;
+
+    explicit OnlineStopRun(std::shared_ptr<const Content> c, std::vector<int> pool = {}) : content(std::move(c)) {
+        bool found = false;
+        for (std::uint64_t seed = 1; seed < 400 && !found; ++seed) {
+            host = std::make_unique<HostSession>(content, Profile{}, Capabilities::All());
+            if (!pool.empty()) REQUIRE(host->SetArenaPool(pool).ok());
+            if (!host->Start({"chris", "chris_bsaa"}, {"sheva", "sheva_bsaa"}, seed, 0, 1).ok()) continue;
+            const auto& layers = host->controller()->state().run_map.layers;
+            found = layers.size() > 2 && HasStop(layers[1]);
+        }
+        REQUIRE(found);
+        ClearAll();
+        REQUIRE(host->FinishArena(now).ok());
+        ToRoute();
+        const auto& layer = host->controller()->state().run_map.layers[1];
+        const auto& choices = host->controller()->RouteChoices();
+        bool routed = false;
+        for (std::size_t i = 0; i < choices.size() && !routed; ++i) {
+            if (choices[i].node >= 0 && layer[static_cast<std::size_t>(choices[i].node)].stop) {
+                stopRoute = i;
+                routed = true;
+            }
+        }
+        REQUIRE(routed);
+    }
+    CommandOutcome Do(int seat, CommandKind kind, std::size_t choice = 0, bool holds = false) {
+        return host->ApplyCommand({seat, ++revision[static_cast<std::size_t>(seat)], kind, choice, holds});
+    }
+    // Every enemy of the arena killed, by the players in turn (`melee`: in a melee move).
+    void ClearAll(bool melee = false) {
+        for (int n = 0; n < 600 && host->remaining(); ++n, now += 1.0) {
+            for (const auto& request : host->Tick(now, kPlayers)) {
+                REQUIRE(host->Spawned(request.ticket));
+                KillEvent kill;
+                kill.now = now + 0.1;
+                kill.by_player = true;
+                kill.was_melee = melee;
+                kill.enemy_class = request.unit_class;
+                REQUIRE(host->Killed(request.ticket, static_cast<int>(request.ticket % 2), kill).counted);
+            }
+        }
+        REQUIRE(host->remaining() == 0);
+    }
+    // After a clear: both ready, both rewards taken, the shop left.
+    void ToRoute() {
+        now += 1.0;
+        REQUIRE(Do(0, CommandKind::ResultsReady).status.ok());
+        REQUIRE(Do(1, CommandKind::ResultsReady).status.ok());
+        REQUIRE(Do(0, CommandKind::ChooseReward).status.ok());
+        REQUIRE(Do(1, CommandKind::ChooseReward).status.ok());
+        for (int s = 0; s < 2; ++s) {
+            if (const auto rewards = host->PendingGrantsForSeat(s)) REQUIRE(host->AcknowledgeGrants(s, rewards->revision));
+        }
+        REQUIRE(Do(0, CommandKind::LeaveShop).status.ok());
+        REQUIRE(Do(1, CommandKind::LeaveShop).status.ok());
+        REQUIRE(host->phase() == Phase::RouteSelection);
+    }
+    void Deliver() {
+        for (int s = 0; s < 2; ++s) {
+            for (int n = 0; n < 32 && host->StopGrantsPending(s); ++n) {
+                const auto batch = host->NextStopGrant(s);
+                REQUIRE(batch);
+                REQUIRE(host->AcknowledgeGrants(s, batch->revision));
+            }
+        }
+    }
+    // Both vote for `choice` at the stop.
+    void Choose(std::size_t choice) {
+        REQUIRE(Do(0, CommandKind::VoteRoute, stopRoute).status.ok());
+        REQUIRE(Do(1, CommandKind::VoteRoute, stopRoute).status.ok());
+        REQUIRE(host->phase() == Phase::Stop);
+        REQUIRE(host->controller()->StopChoiceOpen(choice, false));
+        REQUIRE(Do(0, CommandKind::VoteStop, choice).status.ok());
+        REQUIRE(Do(1, CommandKind::VoteStop, choice).status.ok());
+        REQUIRE(host->LastStop());
+        CHECK(host->LastStop()->choice == static_cast<int>(choice));
+        Deliver();
+    }
+    // The next arena: a fight's goes on at once (its route chosen with the stop), any other after a route vote.
+    void NextArena() {
+        REQUIRE(host->phase() == Phase::RouteSelection);
+        if (!host->controller()->state().route_chosen) {
+            for (int seat = 0; seat < 2; ++seat) {
+                if (host->PendingElementChoice(seat)) REQUIRE(Do(seat, CommandKind::ChooseElement, 2).status.ok());
+            }
+            // A route to an arena (the layer after may have stops of its own).
+            const auto& state = host->controller()->state();
+            const auto& next = state.run_map.layers.at(static_cast<std::size_t>(state.map_layer + 1));
+            const auto& choices = host->controller()->RouteChoices();
+            std::size_t route = choices.size();
+            for (std::size_t i = 0; i < choices.size() && route == choices.size(); ++i) {
+                if (choices[i].node < 0 || !next[static_cast<std::size_t>(choices[i].node)].stop) route = i;
+            }
+            REQUIRE(route < choices.size());
+            REQUIRE(Do(0, CommandKind::VoteRoute, route).status.ok());
+            REQUIRE(Do(1, CommandKind::VoteRoute, route).status.ok());
+        }
+        REQUIRE(host->ResolvedRouteVote());
+        now += 10.0;
+        REQUIRE(host->BeginNextArena(host->controller()->PlannedMapKey(), now).ok());
+    }
+};
+
+}  // namespace
+
+TEST_CASE("Online stop fights: a choice's online version, and the loader's checks on it", "[online-stops][online-stop-fights]") {
+    const auto content = OnlyStop("bounty");
+    const StopDef* bounty = content->stops().Find("bounty");
+    REQUIRE(bounty);
+    const StopDef online = OnlineVersion(*bounty);
+    CHECK(bounty->choices[0].win.next.contract_target == 12);  // solo's own stays
+    CHECK(online.choices[0].label == "18 melee kills between you next arena - 2,000 deposit");
+    CHECK(online.choices[0].win.next.contract == "melee");
+    CHECK(online.choices[0].win.next.contract_target == 18);
+    CHECK(online.choices[0].cost_naira == 2000);
+    CHECK(online.choices[1].win.next.contract == "no_hit");
+    CHECK(online.choices[2].label == bounty->choices[2].label);  // no "online": as solo
+    CHECK(std::none_of(online.choices.begin(), online.choices.end(), [](const StopChoice& c) { return c.online.has_value(); }));
+    // Josh on the Radio: his team clears the way, the drop now for each.
+    const auto shipped = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(shipped.ok());
+    const StopDef radio = OnlineVersion(*shipped.content->stops().Find("radio"));
+    CHECK(radio.choices[0].win.next.easier);
+    CHECK_FALSE(radio.choices[0].win.next.partner);
+    CHECK(radio.choices[1].win.next.supply_drop.empty());
+    CHECK(radio.choices[1].win.items == std::vector<std::pair<std::int64_t, int>>{{772, 1}, {262, 2}});
+    CHECK(StopOnlineGap(*shipped.content, *shipped.content->stops().Find("radio")).empty());
+    StopDef soloRadio = *shipped.content->stops().Find("radio");
+    for (auto& c : soloRadio.choices) c.online.reset();
+    CHECK(StopOnlineGap(*shipped.content, soloRadio).find("partner") != std::string::npos);  // solo's own would not go
+
+    const auto loads = [](const std::string& choice) {
+        ContentSources src = test::FixtureSources();
+        src.stops = R"({"schema_version": 1, "stops": [{"id": "x", "kind": "DEAL", "title": "X", "scene": "X.", "choices": [)" + choice +
+                    R"(, {"label": "No", "win": {}}]}]})";
+        return Content::LoadFromStrings(src).ok();
+    };
+    CHECK(loads(R"({"label": "A", "win": {"naira": 1}, "online": {"label": "B", "win": {"naira": 2}}})"));
+    CHECK_FALSE(loads(R"({"label": "A", "win": {"naira": 1}, "online": 3})"));                     // not an object
+    CHECK_FALSE(loads(R"({"label": "A", "win": {"naira": 1}, "online": {}})"));                    // changes nothing
+    CHECK_FALSE(loads(R"({"label": "A", "win": {"naira": 1}, "online": {"lose": {"naira": 0}}})"));  // a sure choice's lose
+    CHECK_FALSE(loads(R"({"label": "A", "win": {"naira": 1}, "online": {"label": "B", "pay": 3}})"));  // an unknown key
+    CHECK_FALSE(loads(R"({"label": "A", "win": {"naira": 1}, "online": {"win": {"next": {"fight": "ambush", "time_limit": 30}}}})"));
+    CHECK(loads(R"({"label": "A", "win": {"naira": 1}, "online": {"win": {"next": {"fight": "ambush", "time_limit": 30}},
+                   "fight_win": {"naira": 5, "text": "Won."}}})"));
+    CHECK_FALSE(loads(R"({"label": "A", "win": {"naira": 1}, "online": {"win": {"perk": "no_such_perk"}}})"));  // its perk checked
+}
+
+TEST_CASE("Online stop fights: a fight's swarm and map keep to what the online run may field", "[online-stops][online-stop-fights]") {
+    const auto shipped = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(shipped.ok());
+    const StopDef* chela = shipped.content->stops().Find("chela");
+    REQUIRE(chela);
+    CHECK(StopOnlineGap(*shipped.content, *chela).empty());
+    const OnlineLimits majini{{"uEm10"}, {}};
+    CHECK(StopOnlineGap(*shipped.content, *chela, &majini).find("uEm34") != std::string::npos);
+    const OnlineLimits assembly{{}, {0}};
+    CHECK(StopOnlineGap(*shipped.content, *chela, &assembly).find("stage 1") != std::string::npos);
+    const OnlineLimits both{{"uEm10", "uEm34"}, {0, 1}};
+    CHECK(StopOnlineGap(*shipped.content, *chela, &both).empty());
+    // Not wired online: a champion with his guards, Wesker's Test's guns, the Signal Flare's hold.
+    for (const char* id : {"executioner", "wesker", "flare", "irving", "quartermaster"}) {
+        INFO(id);
+        CHECK_FALSE(StopOnlineGap(*shipped.content, *shipped.content->stops().Find(id)).empty());
+    }
+}
+
+TEST_CASE("Online stop fights: the stop block crosses in the heartbeat", "[online][online-stop-fights]") {
+    aw::Message m;
+    m.slot = 0;
+    m.senderIsHost = true;
+    m.resourcesReady = true;
+    m.senderChallenge = 21;
+    m.recipientChallenge = 42;
+    m.snapshot.phase = rmre5::netprobe::ArenaPhase::Active;
+    m.snapshot.sequence = 1;
+    m.snapshot.epoch = 99;
+    m.snapshot.target = 30;
+    m.snapshot.remaining = 30;
+    m.snapshot.hud = rmre5::netprobe::ArenaHud{};
+    ArenaStop st;
+    st.fight = ArenaStop::kAmbush;
+    st.timeLimit = 90;
+    st.timeLeftTenths = 655;
+    st.contract = ArenaStop::kMelee;
+    st.contractTarget = 18;
+    st.contractCount = 7;
+    st.hunterIn = true;
+    st.maxHealth = {800, 1000};
+    m.snapshot.hud->stop = st;
+    aw::Packet packet{};
+    REQUIRE(aw::Encode(m, packet));
+    CHECK(aw::kPacketSize == 464);
+    CHECK(packet[aw::kStopAt] == 1);
+    aw::Message copy;
+    REQUIRE(aw::Decode(packet.data(), packet.size(), copy));
+    REQUIRE(copy.snapshot.hud);
+    REQUIRE(copy.snapshot.hud->stop);
+    CHECK(*copy.snapshot.hud->stop == st);
+    // A no-hit contract lost.
+    st.contract = ArenaStop::kNoHit;
+    st.contractTarget = 0;
+    st.contractCount = 0;
+    st.contractLost = true;
+    m.snapshot.hud->stop = st;
+    REQUIRE(aw::Encode(m, packet));
+    REQUIRE(aw::Decode(packet.data(), packet.size(), copy));
+    CHECK(*copy.snapshot.hud->stop == st);
+
+    // Refused: a timed fight without its time, time left past it, a melee contract without its target, a count without
+    // one, a lost melee contract, a max health past the ends, an unknown fight.
+    const auto refused = [&](auto&& change) {
+        auto bad = m;
+        change(*bad.snapshot.hud->stop);
+        aw::Packet out{};
+        return !aw::Encode(bad, out);
+    };
+    CHECK(refused([](ArenaStop& s) { s.timeLimit = 0; s.timeLeftTenths = 0; }));
+    CHECK(refused([](ArenaStop& s) { s.timeLeftTenths = 901; }));
+    CHECK(refused([](ArenaStop& s) { s.contract = ArenaStop::kMelee; s.contractLost = false; }));
+    CHECK(refused([](ArenaStop& s) { s.contractCount = 3; }));
+    CHECK(refused([](ArenaStop& s) { s.contract = ArenaStop::kMelee; s.contractTarget = 18; }));
+    CHECK(refused([](ArenaStop& s) { s.maxHealth[1] = 99; }));
+    CHECK(refused([](ArenaStop& s) { s.maxHealth[0] = 4001; }));
+    CHECK(refused([](ArenaStop& s) { s.fight = 4; }));
+    auto stray = packet;
+    stray[aw::kStopAt + 3] = 4;  // an unknown flag
+    CHECK_FALSE(aw::Decode(stray.data(), stray.size(), copy));
+    stray = packet;
+    stray[aw::kStopAt + 1] = 9;  // an unknown fight
+    CHECK_FALSE(aw::Decode(stray.data(), stray.size(), copy));
+    // None sent: the block empty, and a stray byte in an empty block refused.
+    m.snapshot.hud->stop.reset();
+    REQUIRE(aw::Encode(m, packet));
+    for (std::size_t i = aw::kStopAt; i < aw::kStopAt + aw::kStopSize; ++i) CHECK(packet[i] == 0);
+    REQUIRE(aw::Decode(packet.data(), packet.size(), copy));
+    CHECK_FALSE(copy.snapshot.hud->stop);
+    packet[aw::kStopAt + 5] = 1;
+    CHECK_FALSE(aw::Decode(packet.data(), packet.size(), copy));
+}
+
+TEST_CASE("Online stop fights: Elite Ambush loads its fight for both and ends on the host's time with its prize",
+          "[online-stops][online-stop-fights]") {
+    OnlineStopRun run(OnlyStop("ambush"));
+    auto& host = *run.host;
+    const int arenaBefore = host.controller()->state().arena_index;
+    run.Choose(0);
+    REQUIRE(host.LastStop()->fight == "ambush");
+    // No route vote after it: the stop's own node is the next arena, the route voted to reach it goes on.
+    CHECK(host.phase() == Phase::RouteSelection);
+    CHECK(host.controller()->state().route_chosen);
+    run.NextArena();
+    CHECK(host.controller()->state().arena_index == arenaBefore + 1);
+    const StopArenaMods* stop = host.ArenaStop();
+    REQUIRE(stop);
+    CHECK(stop->fight == "ambush");
+    const double start = run.now;
+    REQUIRE(host.TimeLeft(start + 10.0));
+    CHECK(*host.TimeLeft(start + 10.0) == Catch::Approx(80.0).margin(0.5));
+    CHECK_FALSE(host.EndOnTime(start + 10.0));
+    // The heartbeat names the fight and its time for the partner's PC.
+    const auto hud = host.CombatHud(start + 10.0);
+    REQUIRE(hud);
+    REQUIRE(hud->stop);
+    CHECK(hud->stop->fight == ArenaStop::kAmbush);
+    CHECK(hud->stop->timeLimit == 90);
+    CHECK(hud->stop->timeLeftTenths == Catch::Approx(800).margin(5));
+    CHECK(rmre5::netprobe::ValidStop(*hud->stop));
+    // Its enemies: an online run's budget, co-op's crowd up to what the heartbeat lists.
+    CHECK(host.controller()->state().arenas.back().budget == kOnlineTimedBudget);
+    double t = start;
+    const auto spawned = SpawnSome(host, t, 8);
+    CHECK_FALSE(spawned.empty());
+    CHECK(host.remaining() > 0);
+    CHECK(host.FinishArena(start + 20.0).code() == ErrorCode::ArenaNotComplete);
+    // Its time up: cleared with the enemies left standing, its prize paid.
+    const std::int64_t before = host.controller()->state().supplies.balance();
+    REQUIRE(host.EndOnTime(start + 91.0));
+    CHECK(host.endingOnTime());
+    const auto done = host.FinishArena(start + 91.0);
+    REQUIRE(done.ok());
+    CHECK_FALSE(host.endingOnTime());
+    CHECK(host.controller()->state().supplies.balance() >= before + 4000);
+    CHECK(host.phase() == Phase::ArenaResults);
+    // The next arena is an ordinary one.
+    run.now = start + 92.0;
+    run.ToRoute();
+    run.NextArena();
+    CHECK(host.ArenaStop()->fight.empty());
+    CHECK_FALSE(host.TimeLeft(run.now + 1.0));
+    CHECK_FALSE(host.EndOnTime(run.now + 1000.0));
+}
+
+TEST_CASE("Online stop fights: Chela's Dream on The Mines, Reapers alone, at co-op's numbers", "[online-stops][online-stop-fights]") {
+    {
+        // A session without a map pool plays its one stage: no dream on The Mines (BeginNextArena could not load it).
+        HostSession lone(OnlyStop("chela"), Profile{}, Capabilities::All());
+        bool started = false;
+        for (std::uint64_t seed = 1; seed < 20 && !started; ++seed)
+            started = lone.Start({"chris", "chris_bsaa"}, {"sheva", "sheva_bsaa"}, seed, 0, 1).ok();
+        REQUIRE(started);
+        CHECK(lone.controller()->Stops().stops.empty());
+        REQUIRE(lone.controller()->StopsLeftOut().size() == 1);
+        CHECK(lone.controller()->StopsLeftOut()[0].second.find("stage 1") != std::string::npos);
+    }
+    OnlineStopRun run(OnlyStop("chela"), {0, 1});
+    auto& host = *run.host;
+    run.Choose(1);  // half the dream: 30 seconds
+    REQUIRE(host.LastStop()->fight == "swarm");
+    CHECK(host.controller()->PlannedMapKey() == 1);
+    run.NextArena();
+    REQUIRE(host.ArenaStop());
+    CHECK(host.ArenaStop()->fight == "swarm");
+    CHECK(*host.TimeLeft(run.now) == Catch::Approx(30.0).margin(0.5));
+    double t = run.now;
+    const auto spawned = SpawnSome(host, t, 6);
+    REQUIRE_FALSE(spawned.empty());
+    for (const auto& r : spawned) CHECK(r.unit_class == "uEm34");
+    const auto hud = host.CombatHud(t);
+    REQUIRE(hud);
+    REQUIRE(hud->stop);
+    CHECK(hud->stop->fight == ArenaStop::kSwarm);
+    CHECK(hud->stop->timeLimit == 30);
+    REQUIRE(host.EndOnTime(run.now + 31.0));
+    REQUIRE(host.FinishArena(run.now + 31.0).ok());
+}
+
+TEST_CASE("Online stop fights: Shade in the Ruins' Pray gives both players four choices, once", "[online-stops][online-stop-fights]") {
+    OnlineStopRun run(OnlyStop("ruins"));
+    auto& host = *run.host;
+    run.Choose(1);
+    CHECK(host.controller()->state().next_reward_choices == 4);
+    run.NextArena();
+    run.ClearAll();
+    REQUIRE(host.FinishArena(run.now).ok());
+    REQUIRE(run.Do(0, CommandKind::ResultsReady).status.ok());
+    REQUIRE(run.Do(1, CommandKind::ResultsReady).status.ok());
+    for (int seat = 0; seat < 2; ++seat) {
+        INFO("seat " << seat);
+        const auto snapshot = host.SnapshotForSeat(seat, run.now);
+        REQUIRE(snapshot);
+        CHECK(snapshot->reward_offers.size() == 4);
+    }
+    CHECK(host.controller()->state().next_reward_choices == 0);
+    REQUIRE(run.Do(0, CommandKind::ChooseReward, 3).status.ok());  // the fourth row
+    REQUIRE(run.Do(1, CommandKind::ChooseReward, 3).status.ok());
+    for (int s = 0; s < 2; ++s) {
+        if (const auto rewards = host.PendingGrantsForSeat(s)) REQUIRE(host.AcknowledgeGrants(s, rewards->revision));
+    }
+    REQUIRE(run.Do(0, CommandKind::LeaveShop).status.ok());
+    REQUIRE(run.Do(1, CommandKind::LeaveShop).status.ok());
+}
+
+TEST_CASE("Online stop fights: the Bounty Board's melee contract counts both players' melee kills", "[online-stops][online-stop-fights]") {
+    OnlineStopRun run(OnlyStop("bounty"));
+    auto& host = *run.host;
+    const std::int64_t before = host.controller()->state().supplies.balance();
+    run.Choose(0);
+    CHECK(host.controller()->state().supplies.balance() == before - 2000);  // the deposit, once for the team
+    run.NextArena();
+    REQUIRE(host.ArenaStop());
+    CHECK(host.ArenaStop()->contract == "melee");
+    CHECK(host.ArenaStop()->contract_target == 18);
+    // The host's melee kill, then the guest's (no player credited; the kill the host saw held in a melee move).
+    double t = run.now;
+    auto spawned = SpawnSome(host, t, 2);
+    REQUIRE(spawned.size() >= 2);
+    KillEvent mine;
+    mine.now = t;
+    mine.by_player = true;
+    mine.was_melee = true;
+    mine.enemy_class = spawned[0].unit_class;
+    REQUIRE(host.Killed(spawned[0].ticket, 0, mine).counted);
+    CHECK(host.ContractMeleeKills() == 1);
+    KillEvent theirs;
+    theirs.now = t + 0.1;
+    theirs.enemy_class = spawned[1].unit_class;
+    theirs.grant_seat_effects = false;  // nobody's kill (OnlineStageCombat::CountDeath), its card the guest's
+    theirs.card = KillEvent::CardFacts{};
+    theirs.card->seat = 1;
+    theirs.card->melee = true;
+    REQUIRE(host.Killed(spawned[1].ticket, -1, theirs).counted);
+    CHECK(host.ContractMeleeKills() == 2);
+    const auto hud = host.CombatHud(t);
+    REQUIRE(hud);
+    REQUIRE(hud->stop);
+    CHECK(hud->stop->contract == ArenaStop::kMelee);
+    CHECK(hud->stop->contractCount == 2);
+    CHECK(hud->stop->contractTarget == 18);
+    CHECK(hud->stop->fight == ArenaStop::kNoFight);
+    CHECK(hud->stop->timeLimit == 0);
+    // The rest in melee: done at 18 or more, the team's pay.
+    for (std::size_t i = 2; i < spawned.size(); ++i) {
+        KillEvent kill;
+        kill.now = t + 0.2;
+        kill.by_player = true;
+        kill.was_melee = true;
+        kill.enemy_class = spawned[i].unit_class;
+        REQUIRE(host.Killed(spawned[i].ticket, static_cast<int>(i % 2), kill).counted);
+    }
+    CHECK(host.ContractMeleeKills() == static_cast<int>(spawned.size()));
+    run.now = t + 1.0;
+    run.ClearAll(true);
+    const int count = host.ContractMeleeKills();
+    const std::int64_t mid = host.controller()->state().supplies.balance();
+    REQUIRE(host.FinishArena(run.now).ok());
+    if (count >= 18) CHECK(host.controller()->state().supplies.balance() >= mid + 8000);
+    else CHECK(host.controller()->state().supplies.balance() < mid + 8000);
+}
+
+TEST_CASE("Online stop fights: the Bounty Board's no-hit contract is lost when either player is hit", "[online-stops][online-stop-fights]") {
+    OnlineStopRun run(OnlyStop("bounty"));
+    auto& host = *run.host;
+    run.Choose(1);
+    run.NextArena();
+    REQUIRE(host.ArenaStop());
+    CHECK(host.ArenaStop()->contract == "no_hit");
+    CHECK_FALSE(host.ContractLost());
+    host.ObserveHealth(1, 1000, 1000, run.now);
+    host.ObserveHealth(1, 1000, 1000, run.now + 0.5);
+    CHECK_FALSE(host.ContractLost());
+    auto hud = host.CombatHud(run.now + 0.5);
+    REQUIRE(hud);
+    REQUIRE(hud->stop);
+    CHECK(hud->stop->contract == ArenaStop::kNoHit);
+    CHECK_FALSE(hud->stop->contractLost);
+    host.ObserveHealth(1, 900, 1000, run.now + 1.0);  // the guest hit
+    CHECK(host.ContractLost());
+    hud = host.CombatHud(run.now + 1.0);
+    REQUIRE(hud);
+    CHECK(hud->stop->contractLost);
+}
+
+TEST_CASE("Online stop fights: Uroboros Sample's strain sets each player's max health, its clamp no hit", "[online-stops][online-stop-fights]") {
+    OnlineStopRun run(OnlyStop("sample"));
+    auto& host = *run.host;
+    CHECK(host.MaxHealthShare(0) == 1.0);
+    run.Choose(0);
+    CHECK(host.MaxHealthShare(0) == Catch::Approx(0.8));
+    CHECK(host.MaxHealthShare(1) == Catch::Approx(0.8));
+    run.NextArena();
+    const auto hud = host.CombatHud(run.now);
+    REQUIRE(hud);
+    REQUIRE(hud->stop);
+    CHECK(hud->stop->maxHealth == std::array<std::uint16_t, 2>{800, 800});
+    CHECK(hud->stop->fight == ArenaStop::kNoFight);
+    CHECK(rmre5::netprobe::ValidStop(*hud->stop));
+    // The guest's PC lowers its player's health to the share: no hit on the host.
+    const auto hits = [&](int seat) {
+        int n = -1;
+        REQUIRE(host.WithSeatRun(seat, [&](const RunController& rc) { n = rc.state().arenas.back().hits; }));
+        return n;
+    };
+    host.ObserveHealth(1, 1000, 1000, run.now);
+    host.ObserveHealth(1, 800, 1000, run.now + 0.2);
+    CHECK(hits(1) == 0);
+    host.ObserveHealth(1, 700, 1000, run.now + 0.4);  // then a hit is one
+    CHECK(hits(1) == 1);
+}
+
+TEST_CASE("Online stop fights: Hunted's big one breaks in at the start, the arena map's own heavyweight", "[online-stops][online-stop-fights]") {
+    OnlineStopRun run(OnlyStop("hunted"));
+    auto& host = *run.host;
+    run.Choose(0);
+    run.NextArena();
+    CHECK_FALSE(host.hunterIn());
+    double t = run.now;
+    bool sawHunter = false;
+    for (int n = 0; n < 20 && !sawHunter; ++n, t += 1.0) {
+        for (const auto& request : host.Tick(t, kPlayers)) {
+            REQUIRE(host.Spawned(request.ticket));
+            if (request.break_in) {
+                sawHunter = true;
+                CHECK(request.hp > 0);
+                CHECK_FALSE(request.break_in_name.empty());
+                const auto* map = host.controller()->content().FindMapByStage(0);  // the run's one stage (no map pool)
+                REQUIRE(map);
+                const auto* heavy = host.controller()->content().economy().champions.For(*map, true);
+                REQUIRE(heavy);
+                CHECK(request.unit_class == heavy->unit_class);
+            }
+        }
+    }
+    REQUIRE(sawHunter);
+    CHECK(host.hunterIn());
+    const auto hud = host.CombatHud(t);
+    REQUIRE(hud);
+    REQUIRE(hud->stop);
+    CHECK(hud->stop->hunterIn);
+}
+
+TEST_CASE("Online stop fights: Josh's drop is each player's, now", "[online-stops][online-stop-fights]") {
+    OnlineStopRun run(OnlyStop("radio"));
+    auto& host = *run.host;
+    REQUIRE(run.Do(0, CommandKind::VoteRoute, run.stopRoute).status.ok());
+    REQUIRE(run.Do(1, CommandKind::VoteRoute, run.stopRoute).status.ok());
+    REQUIRE(run.Do(0, CommandKind::VoteStop, 1).status.ok());
+    REQUIRE(run.Do(1, CommandKind::VoteStop, 1).status.ok());
+    REQUIRE(host.LastStop());
+    CHECK(host.LastStop()->items[0] > 0);
+    CHECK(host.LastStop()->items[1] > 0);
+    CHECK(host.controller()->state().stop_next.supply_drop.empty());
+    run.Deliver();
+    CHECK_FALSE(host.StopGrantsPending(0));
+    CHECK_FALSE(host.StopGrantsPending(1));
+}
+
+// The Champion's Credits online (2026-12-20): each PC banks a stop's Credits with the arena after it (its fight's prize when
+// that arena is cleared), and a profile takes only the stops' own amounts.
+TEST_CASE("Online stop fights: a stop's Credits bank with the arena after it, only the stops' own amounts",
+          "[online-stops][online-stop-fights][persistence]") {
+    const auto loaded = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(loaded.ok());
+    const auto& economy = loaded.content->economy().credits;
+    const auto credits = std::llround((economy.per_kill * 10.0 + economy.per_arena_clear * economy.rating_mult[3]) *
+                                      loaded.content->routes().front().credit_mult);
+    test::TempDir dir("online-stop-credits");
+    ProfileStore store(dir.path() / "profile.json");
+    constexpr std::uint64_t epoch = 5151;
+    {
+        test::Harness h(loaded.content, {}, Capabilities::All(), &store);
+        OnlineArenaEarnings forged{10, 10, credits, Rating::C, false};
+        forged.stop_credits = 31;  // no stop pays that
+        CHECK_FALSE(h.rc.RecordOnlineEarnings(epoch, "chris", 1, forged).ok());
+        forged.stop_credits = -15;
+        CHECK_FALSE(h.rc.RecordOnlineEarnings(epoch, "chris", 1, forged).ok());
+        REQUIRE(h.rc.RecordOnlineEarnings(epoch, "chris", 1, OnlineArenaEarnings{10, 10, credits, Rating::C, false}).ok());
+        OnlineArenaEarnings lair{10, 10, credits, Rating::C, false};
+        lair.stop_credits = 15;  // The Champion's lair marked for the BSAA
+        REQUIRE(h.rc.RecordOnlineEarnings(epoch, "chris", 2, lair).ok());
+        OnlineArenaEarnings fight{10, 10, credits, Rating::C, false};
+        fight.stop_credits = 30;  // its fight won
+        REQUIRE(h.rc.RecordOnlineEarnings(epoch, "chris", 3, fight).ok());
+    }
+    const auto reloaded = store.Load();
+    REQUIRE(reloaded.profile.online_run);
+    const auto& arenas = reloaded.profile.online_run->arenas;
+    REQUIRE(arenas.size() == 3);
+    CHECK(arenas[0].stop_credits == 0);
+    CHECK(arenas[1].stop_credits == 15);
+    CHECK(arenas[2].stop_credits == 30);
+    test::Harness h(loaded.content, reloaded.profile, Capabilities::All(), &store);
+    const auto receipt = h.rc.BankOnlineEarnings(epoch, false);
+    REQUIRE(receipt.ok());
+    CHECK(receipt->credits_pending == 3 * credits + 45);
+}

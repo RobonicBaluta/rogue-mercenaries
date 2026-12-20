@@ -14,7 +14,7 @@ using namespace rmre5;
 using namespace rmre5::online_stage_ui;
 
 namespace {
-std::array<online_reward::Offer, 3> Offers() {
+std::array<online_reward::Offer, online_reward::kMaxChoices> Offers() {
     return {{{"item", "ammo", "AMMO X30", "Handgun ammunition", "Common"},
              {"perk", "speed", "SPEED", "Move faster", "Rare"},
              {"supplies", "supplies", "50 SUPPLIES", "", ""}}};

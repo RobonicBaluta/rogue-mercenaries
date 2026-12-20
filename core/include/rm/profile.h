@@ -93,6 +93,9 @@ struct OnlineArenaEarnings {
     /// Achievements (2026-12-10): the arena rated S+, and this player's own kills of the team's (-1 unknown). Set by name.
     bool plus = false;
     int own_kills = -1;
+    /// A "?" stop's Credits banked with this arena (2026-12-20, The Champion online: its fight's 30, its lair's 15): one of
+    /// the stops' own amounts (each PC knows the settled stop: no packet names it). Set by name.
+    std::int64_t stop_credits = 0;
     bool operator==(const OnlineArenaEarnings&) const = default;
 };
 

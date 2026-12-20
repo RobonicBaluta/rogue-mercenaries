@@ -125,7 +125,8 @@ struct ArenaElite {
     bool operator==(const ArenaElite&) const = default;
 };
 struct ArenaElites {
-    static constexpr std::size_t kMax = 6;
+    // 6 until 2026-12-20; an online Elite Ambush keeps co-op's crowd of elites (rm::kOnlineAmbushMostAlive).
+    static constexpr std::size_t kMax = 16;
     std::uint8_t count = 0;
     std::array<ArenaElite, kMax> list{};
     bool operator==(const ArenaElites&) const = default;
@@ -158,6 +159,33 @@ struct ArenaSkills {
 inline bool ValidSkills(const ArenaSkills& s) {
     return s.level <= 2 && s.charges <= 9 && s.healPercent <= 100 && (s.healSerial == 0 || s.healPercent > 0);
 }
+// The "?" stops online (2026-12-20, the Online: Next Moves workshop, "the other 8 '?' stops online"): the arena's stop fight
+// (its kind, its time limit and the time left when sent: the host's clock ends it on both PCs), its contract (the team's melee
+// kills toward the target, or a no-hit one lost), Hunted's big one in, and each seat's max health as a share of the game's
+// (per mille: a stop's Uroboros Strain), which each PC sets on its own player.
+struct ArenaStop {
+    static constexpr std::uint16_t kFullHealth = 1000;
+    enum Fight : std::uint8_t { kNoFight = 0, kAmbush = 1, kChampion = 2, kSwarm = 3 };
+    enum Contract : std::uint8_t { kNoContract = 0, kMelee = 1, kNoHit = 2 };
+    std::uint8_t fight = kNoFight;
+    std::uint8_t contract = kNoContract;
+    bool contractLost = false;           // a no-hit contract: a player was hit
+    bool hunterIn = false;               // Hunted's big one has broken in
+    std::uint16_t timeLimit = 0;         // seconds; a timed fight's (an ambush, a swarm)
+    std::uint16_t timeLeftTenths = 0;    // its time left when sent
+    std::uint16_t contractCount = 0;     // a melee contract: both players' melee kills so far
+    std::uint16_t contractTarget = 0;    // ... and its target
+    std::array<std::uint16_t, 2> maxHealth{kFullHealth, kFullHealth};
+    bool operator==(const ArenaStop&) const = default;
+};
+inline bool ValidStop(const ArenaStop& s) {
+    const bool timed = s.fight == ArenaStop::kAmbush || s.fight == ArenaStop::kSwarm;
+    if (s.fight > ArenaStop::kSwarm || s.contract > ArenaStop::kNoHit || timed != (s.timeLimit > 0) || s.timeLimit > 600 ||
+        s.timeLeftTenths > s.timeLimit * 10u) return false;
+    if ((s.contract == ArenaStop::kMelee) != (s.contractTarget > 0) || s.contractTarget > 500 || s.contractCount > 1000 ||
+        (s.contract != ArenaStop::kMelee && s.contractCount) || (s.contractLost && s.contract != ArenaStop::kNoHit)) return false;
+    return std::all_of(s.maxHealth.begin(), s.maxHealth.end(), [](std::uint16_t h) { return h >= 100 && h <= 4000; });
+}
 struct ArenaHud {
     std::int64_t supplies = 0, creditsPending = 0;
     std::int32_t keys = 0;
@@ -181,6 +209,8 @@ struct ArenaHud {
     std::optional<ArenaElites> elites;
     // 2026-12-10: the guest's skill as the host counts it (ArenaSkills).
     std::optional<ArenaSkills> skills;
+    // 2026-12-20: the arena's "?" stop fight and contract, and each seat's max health share (ArenaStop).
+    std::optional<ArenaStop> stop;
     bool operator==(const ArenaHud&) const = default;
 };
 
@@ -249,10 +279,13 @@ constexpr std::size_t kArrowsSize = 4;                   // flag, 0, the count s
 constexpr std::size_t kRoundsAt = kArrowsAt + kArrowsSize;  // 320 until 2026-11-30; then the guest's rounds back:
 constexpr std::size_t kRoundsSize = 4 + ArenaRounds::kMax * 4;  // flag, count, 0, 0; each gun's item 2, its total 2
 constexpr std::size_t kElitesAt = kRoundsAt + kRoundsSize;  // 340 until 2026-11-30; then the host's elites (M11b B6):
-constexpr std::size_t kElitesSize = 4 + ArenaElites::kMax * 6;  // flag, count, 0, 0; each enemy 2, kind, health, armor, 0
-constexpr std::size_t kSkillsAt = kElitesAt + kElitesSize;  // 380 until 2026-12-10; then the guest's skill (ArenaSkills):
+constexpr std::size_t kElitesSize = 4 + ArenaElites::kMax * 6;  // flag, count, 0, 0; each enemy 2, kind, health, armor, 0 (6 until 2026-12-20)
+constexpr std::size_t kSkillsAt = kElitesAt + kElitesSize;  // 380 until 2026-12-10 (440 since sixteen elites); then the guest's skill:
 constexpr std::size_t kSkillsSize = 8;                      // flag, charges, fill, level, long seconds, heal serial, percent, 0
-constexpr std::size_t kPacketSize = kSkillsAt + kSkillsSize;
+constexpr std::size_t kStopAt = kSkillsAt + kSkillsSize;    // 388 until 2026-12-20 (448 since sixteen elites); then the stop (ArenaStop):
+constexpr std::size_t kStopSize = 16;  // flag, fight, contract, lost 1 | hunter 2; time limit 2, time left 2, melee kills 2, target 2, max health 2 x 2
+constexpr std::size_t kPacketSize = kStopAt + kStopSize;
+static_assert(kPacketSize == 464, "the arena packet's size (net_probe.cpp checks it)");
 static_assert(36 + ArenaIncoming::kLowHp * 4 + 12 == kIncomingSize, "the incoming block's last field ends it");
 constexpr std::uint32_t kMaxEnemies = 1000;
 using Packet = std::array<std::uint8_t, kPacketSize>;
@@ -350,6 +383,7 @@ inline bool Valid(const Message& m) {
         if (h.statuses && !ValidStatuses(*h.statuses)) return false;
         if (h.elites && !ValidElites(*h.elites)) return false;
         if (h.skills && !ValidSkills(*h.skills)) return false;
+        if (h.stop && !ValidStop(*h.stop)) return false;
         if (h.look && !wesker::Valid(*h.look)) return false;
         if (s.phase != ArenaPhase::Active || h.keys < 0 || h.supplies < 0 || h.creditsPending < 0 ||
             (h.rating && (*h.rating < rm::Rating::S || *h.rating > rm::Rating::C)) ||
@@ -498,6 +532,20 @@ inline bool Encode(const Message& m, Packet& out) {
             p[4] = h.skills->longLeft;
             p[5] = h.skills->healSerial;
             p[6] = h.skills->healPercent;
+        }
+        if (h.stop) {
+            const ArenaStop& st = *h.stop;
+            auto* p = out.data() + kStopAt;
+            p[0] = 1;
+            p[1] = st.fight;
+            p[2] = st.contract;
+            p[3] = static_cast<std::uint8_t>((st.contractLost ? 1 : 0) | (st.hunterIn ? 2 : 0));
+            Write16(p + 4, st.timeLimit);
+            Write16(p + 6, st.timeLeftTenths);
+            Write16(p + 8, st.contractCount);
+            Write16(p + 10, st.contractTarget);
+            Write16(p + 12, st.maxHealth[0]);
+            Write16(p + 14, st.maxHealth[1]);
         }
         if (h.look) {
             auto* p = out.data() + kLookAt;
@@ -678,6 +726,13 @@ inline bool Decode(const std::uint8_t* bytes, std::size_t size, Message& out) {
             h.skills = ArenaSkills{kp[1], kp[2], kp[3], kp[4], kp[5], kp[6]};
             if (!ValidSkills(*h.skills)) return false;
         } else if (std::any_of(kp, kp + kSkillsSize, [](std::uint8_t b) { return b != 0; })) {
+            return false;
+        }
+        if (const auto* tp = bytes + kStopAt; tp[0] == 1 && tp[3] <= 3) {
+            h.stop = ArenaStop{tp[1], tp[2], (tp[3] & 1) != 0, (tp[3] & 2) != 0, Read16(tp + 4), Read16(tp + 6), Read16(tp + 8),
+                               Read16(tp + 10), {Read16(tp + 12), Read16(tp + 14)}};
+            if (!ValidStop(*h.stop)) return false;
+        } else if (std::any_of(tp, tp + kStopSize, [](std::uint8_t b) { return b != 0; })) {
             return false;
         }
         if (const auto* lp = bytes + kLookAt; lp[0] == 1 && !lp[5] && !lp[6] && !lp[7]) {

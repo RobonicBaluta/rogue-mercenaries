@@ -141,13 +141,76 @@ TEST_CASE("Online reward codec rejects malformed and oversized offer data", "[on
     SECTION("bad magic") { packet[7] = '2'; }
     SECTION("nonzero reserved") { packet[60] = 1; }
     SECTION("unknown message") { packet[49] = 9; }
-    SECTION("four offers") { packet[50] = 4; }
+    SECTION("five offers") { packet[50] = 5; }
+    SECTION("four offers on three rows") { packet[50] = 4; }  // the four-row layout reads other bytes: refused
     SECTION("zero offer identity") { for (int i = 32; i < 40; ++i) packet[i] = 0; }
     SECTION("missing string terminator") { for (int i = 0; i < 16; ++i) packet[kHeaderSize + i] = 'x'; }
     SECTION("invisible control char") { packet[kHeaderSize] = 1; }
     SECTION("offer claims selection") { packet[51] = 0; }
     SECTION("noncanonical padding") { packet[kHeaderSize + 5] = 1; }
     CHECK_FALSE(Decode(packet.data(), packet.size(), decoded));
+}
+
+// Shade in the Ruins' Pray online (2026-12-20, the Online: Next Moves workshop: "the online reward screen gets a fourth row"):
+// four choices in the same 832 bytes, their titles and details cut to the four-row layout (Fit); three keep theirs.
+TEST_CASE("Online rewards: four choices cross the wire in the same packet, the reroll the fifth index", "[online][online_reward]") {
+    const std::string longDetail(120, 'd');  // a perk's long description: fits three rows, not four
+    std::array<Offer, kMaxChoices> four{{{"perk", "fast_reload", "Fast Reload", longDetail, "Common"},
+                                         {"item", "handgun_ammo", "Handgun Ammo x30", "Inventory item", ""},
+                                         {"supplies", "supplies", "+50 supplies", "", ""},
+                                         {"named", "longshot", "The Longshot (Legendary)", "Pierces up to 6 enemies.", "Legendary"}}};
+    Host unfit(HostBinding(), 0);
+    CHECK_FALSE(unfit.Begin(55, four, 4));  // a detail longer than the four-row field is refused, never cut on the wire
+    Host three(HostBinding(), 0);
+    std::array<Offer, kMaxChoices> threeOnly = four;
+    threeOnly[3] = {};
+    REQUIRE(three.Begin(56, threeOnly, 3));  // three rows keep the long detail
+    Packet bytes{};
+    REQUIRE(Encode(*three.PendingOffer(), bytes));
+    Message decodedThree;
+    REQUIRE(Decode(bytes.data(), bytes.size(), decodedThree));
+    CHECK(decodedThree.offers[0].detail == longDetail);
+    for (auto& o : four) o = Fit(o, 4);
+    CHECK(four[0].detail.size() < LayoutFor(4).detail);
+    CHECK(four[0].detail.ends_with("..."));
+    CHECK(four[1] == Offer{"item", "handgun_ammo", "Handgun Ammo x30", "Inventory item", ""});  // short ones stay as they are
+    Host host(HostBinding(), 0);
+    Guest guest(GuestBinding(), 0);
+    CHECK_FALSE(host.Begin(57, four, 5));
+    REQUIRE(host.Begin(57, four, 4, 1));
+    REQUIRE(Encode(*host.PendingOffer(), bytes));
+    CHECK(bytes.size() == 832);  // the packet keeps its size (the game's send and receive as before)
+    Message offered;
+    REQUIRE(Decode(bytes.data(), bytes.size(), offered));
+    CHECK(offered.count == 4);
+    CHECK(offered.offers == four);
+    REQUIRE(guest.Observe(offered) == Decision::New);
+    CHECK(kReroll == 4);
+    REQUIRE(guest.Choose(3, 40));  // the fourth row
+    REQUIRE(Encode(*guest.PendingChoice(), bytes));
+    Message choice;
+    REQUIRE(Decode(bytes.data(), bytes.size(), choice));
+    CHECK(choice.choice == 3);
+    REQUIRE(host.Inspect(choice) == Decision::New);
+    REQUIRE(host.Commit(choice, true));
+    Message ack;
+    REQUIRE(host.Acknowledge(choice, ack));
+    REQUIRE(Encode(ack, bytes));
+    Message reply;
+    REQUIRE(Decode(bytes.data(), bytes.size(), reply));
+    REQUIRE(guest.OnResponse(reply));
+    CHECK(guest.Accepted());
+    // A reroll of four: the fifth index; no sixth.
+    Host again(HostBinding(), 0);
+    Guest other(GuestBinding(), 0);
+    REQUIRE(again.Begin(70, four, 4, 1));
+    REQUIRE(other.Observe(*again.PendingOffer()) == Decision::New);
+    CHECK_FALSE(other.Choose(5, 41));
+    REQUIRE(other.Choose(kReroll, 42));
+    REQUIRE(Encode(*other.PendingChoice(), bytes));
+    REQUIRE(Decode(bytes.data(), bytes.size(), choice));
+    CHECK(choice.choice == 4);
+    CHECK(again.Inspect(choice) == Decision::New);
 }
 
 TEST_CASE("Online rewards only accept offers from the bound host", "[online][online_reward]") {

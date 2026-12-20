@@ -142,5 +142,5 @@ TEST_CASE("the shipped supply crates: on, Scavenger's amounts, Supply Line rare 
     CHECK(line->rarity == rm::Rarity::Rare);
     REQUIRE(line->effects.size() == 1);
     CHECK(line->effects[0].kind == rm::EffectKind::SupplyCratesEverywhere);
-    CHECK_FALSE(rm::PerkWorksOnline(*line));
+    CHECK(rm::PerkWorksOnline(*line));  // crates are online since 31ab404c: Supply Line joins the online stops' perks (2026-12-20)
 }

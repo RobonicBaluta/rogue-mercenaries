@@ -965,7 +965,7 @@ struct FakeResultsTransport : stage::ResultsTransport {
     bool Arm(std::uint64_t) override { return true; }
     bool Supports(const rmre5::online_reward::Offer& offer) override { return !filter || filter(offer); }
     bool AckResults(std::uint64_t) override { ++resultsAcks; return true; }
-    bool Offer(std::uint64_t, const std::array<rmre5::online_reward::Offer, 3>&, std::uint8_t, std::uint32_t) override { return true; }
+    bool Offer(std::uint64_t, const std::array<rmre5::online_reward::Offer, rmre5::online_reward::kMaxChoices>&, std::uint8_t, std::uint32_t) override { return true; }
     bool BeginDelivery(int seat, const rmre5::online_reward::Offer&, const RunSnapshot&, const std::optional<GrantBatch>&, std::uint32_t& rev) override {
         rev = static_cast<std::uint32_t>(seat + 2); return true;
     }
