@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-20T13:08:40+01:00",
+ "updated": "2026-12-20T14:06:55+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -10501,7 +10501,7 @@
    "rank": 46,
    "stage": "building",
    "created": "2026-12-10T23:39:22+01:00",
-   "updated": "2026-12-20T12:43:18+01:00",
+   "updated": "2026-12-20T13:54:56+01:00",
    "history": [
     {
      "at": "2026-12-10T23:39:22+01:00",
@@ -10733,9 +10733,22 @@
      "by": "claude",
      "stage": "building",
      "text": "server rolled out 2026-12-20: migration lobbies (the table, RLS on, no policies), the lobbies function v1 (up/down/count) and season-desk v9 with its lobbies action, all read back equal to main. Smoke: lobbies {action:count} 200 (hosts 0), season-desk lobbies 200 (rows empty). The game's hosts count, Quick Join and public lobbies now have their server; the Discord bot's VM deploy (npm run deploy) still waits on the user."
+    },
+    {
+     "at": "2026-12-20T13:11:23+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "What your partner sees of you (o-looks): your copy on your partner's screen now carries your real guns, not your costume's own. Each PC sends its own grid to the partner's game through the game's own co-op message (a few seconds into each arena, on a change, every 10 s), and the partner's copy takes a new gun into its hands. Named guns (Red9, Broken Butterfly, Killer7, Blacktail, Longshot, Thunderclap) wear their weapon pack's model on both screens when that PC has the pack; without it, the base gun. Both PCs need this DLL (the heartbeat grew). Installed on both PCs.",
+     "commit": "ede0b1c6"
+    },
+    {
+     "at": "2026-12-20T13:54:56+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "DAILY FOR TWO (the LATER list's first): built and tested offline - ONLINE CO-OP's DAILY FOR TWO row hosts today's co-op daily (the day picks both characters, outfits, perks, first map and length; each PC its own try, its own record on the DAILY screen). Second read and the landing next; the co-op board itself needs a server change after."
     }
    ],
-   "progress": "server rolled out 2026-12-20: migration lobbies (the table, RLS on, no policies), the lobbies function v1 (up/down/count) and season-desk v9 with its lobbies action, all read back equal to main. Smoke: lobbies {action:count} 200 (hosts 0), season-desk lobbies 200 (rows empty). The game's hosts count, Quick Join and public lobbies now have their server; the Discord bot's VM deploy (npm run deploy) still waits on the user.",
+   "progress": "DAILY FOR TWO (the LATER list's first): built and tested offline - ONLINE CO-OP's DAILY FOR TWO row hosts today's co-op daily (the day picks both characters, outfits, perks, first map and length; each PC its own try, its own record on the DAILY screen). Second read and the landing next; the co-op board itself needs a server change after.",
    "workshop": {
     "url": "https://claude.ai/artifact/Mtt1fAAf4hLrjkNE7m4QKm",
     "title": "Online: The Next Things"
@@ -10753,27 +10766,22 @@
    ],
    "checks": [
     {
-     "text": "Play a Long online run and take each new stop as it comes up (they're random): the choices read the same on both screens, Josh's say 'Josh and his team clear the way' and 'A supply drop now - a spray and two grenades each'",
+     "text": "Online, carry guns your costume doesn't start with: a few seconds into an arena, the gun in your partner's hands on your screen is the one their screen shows, and each switch shows their real gun",
      "result": "",
      "note": ""
     },
     {
-     "text": "Elite Ambush or Chela's Dream, Fight: no route vote after it, both screens count the seconds down, at 0 'TIME UP FIGHT SURVIVED' on both and the prize comes",
+     "text": "Buy or pick up a gun mid-arena and switch to it: your partner sees it in your hands within a second or so",
      "result": "",
      "note": ""
     },
     {
-     "text": "The Bounty Board's 18 melee kills: both HUDs read MELEE n OF 18 and both players' knife kills count; the no-hit one reads LOST on both once either of you is hit",
+     "text": "With a named gun's weapon pack on both PCs, take that named gun: it wears the pack's model on both screens (yours and your copy on the partner's)",
      "result": "",
      "note": ""
     },
     {
-     "text": "Uroboros Sample, Inject it: each player's health bar is four fifths at the next arena; Hunted, Face it: '<NAME> BREAKS IN' on both screens at the start",
-     "result": "",
-     "note": ""
-    },
-    {
-     "text": "Shade in the Ruins, Pray: the next reward screen has four rows on both PCs and the fourth can be taken; The Champion: its Credits show in both players' Credits at the run's end",
+     "text": "adapter.log: 'online looks: your grid to the partner's copy of you (pass 1)' and 'the partner's copy's hands take the new ... done'; never 'could not be sent', 'NOT done' or 'could not be put on'",
      "result": "",
      "note": ""
     }
@@ -10786,7 +10794,8 @@
     "31ab404c",
     "a0c7a28e",
     "a66c245f",
-    "90a0fdd1"
+    "90a0fdd1",
+    "ede0b1c6"
    ],
    "version": "0.3.9h"
   },
@@ -17666,7 +17675,7 @@
    "suggestions": [
     "1582915546628755636"
    ],
-   "updated": "2026-12-20T13:08:40+01:00",
+   "updated": "2026-12-20T14:06:55+01:00",
    "history": [
     {
      "at": "2026-12-20T10:20:42+01:00",
@@ -17734,9 +17743,22 @@
      "stage": "testing",
      "text": "The Merchant speaks in the run's SHOP, the Back-Room Merchant and the online SHOP (greet, buy, refine, sell, short, goodbye); an announcer calls the arena number with a stamp at the top, the combo milestones (10/25/50/100), a boss, the clear, an S or S+, the win and the run over; no announcer in Style Run. Six original voice packs (Kokoro's own voices): The Back-Room Courier and Tricell's PA to start, four more for 150 Credits in the SHOP's new VOICES tab; MOD SETTINGS' MERCHANT VOICE and ANNOUNCER volumes; Rogue Desk's Voices view to hear every line, make a line in several voices, keep one as",
      "commit": "a7aeacb2"
+    },
+    {
+     "at": "2026-12-20T13:18:48+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "The user, 20 Dec: \"RE4 is installed, check that, I don't want to take Wesker's voice I want to get an AI voice maker help me with that, so I can make announcers not directly from Wesker\". RE4 (2005 UHD) found on this PC; the Merchant's lines are in BIO4\\snd\\bio4evt.xwb (plain PCM), identified with an offline speech recognizer. Building: the RE4 Merchant pack from the player's own RE4 files, and a voice maker on the Desk (mix Kokoro's voices into new ones, describe a voice in words, variations to pick from)"
+    },
+    {
+     "at": "2026-12-20T14:06:55+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Added: RE4's Merchant in his own voice (The Merchant (RE4), 250 Credits in the SHOP's VOICES: ten of his shop lines from your Resident Evil 4, found with an offline speech recognizer) and a voice maker on Rogue Desk (describe a voice in words, or mix up to three of Kokoro's voices into one that is nobody's; six voices to hear; keep one for a pack or start a new pack with it; a new machine-voice sound for AI announcers). Installed on both PCs (voices.json, credits.json and his 10 files; the DLL unchanged). The first nine checks are the voices from before, still to try.",
+     "commit": "b029dc39"
     }
    ],
-   "progress": "The Merchant speaks in the run's SHOP, the Back-Room Merchant and the online SHOP (greet, buy, refine, sell, short, goodbye); an announcer calls the arena number with a stamp at the top, the combo milestones (10/25/50/100), a boss, the clear, an S or S+, the win and the run over; no announcer in Style Run. Six original voice packs (Kokoro's own voices): The Back-Room Courier and Tricell's PA to start, four more for 150 Credits in the SHOP's new VOICES tab; MOD SETTINGS' MERCHANT VOICE and ANNOUNCER volumes; Rogue Desk's Voices view to hear every line, make a line in several voices, keep one as",
+   "progress": "Added: RE4's Merchant in his own voice (The Merchant (RE4), 250 Credits in the SHOP's VOICES: ten of his shop lines from your Resident Evil 4, found with an offline speech recognizer) and a voice maker on Rogue Desk (describe a voice in words, or mix up to three of Kokoro's voices into one that is nobody's; six voices to hear; keep one for a pack or start a new pack with it; a new machine-voice sound for AI announcers). Installed on both PCs (voices.json, credits.json and his 10 files; the DLL unchanged). The first nine checks are the voices from before, still to try.",
    "workshop": {
     "url": "https://claude.ai/artifact/W4UzXGamYxhWEEw7bmBQkZ",
     "title": "Merchant and announcer voice"
@@ -17800,13 +17822,24 @@
      "note": ""
     },
     {
-     "text": "Rogue Desk > Voices (once the desk has restarted): play any pack's lines; make one line in three voices and compare them; keep one as a new take (the pack is made again)",
+     "text": "SHOP > VOICES > MERCHANTS: buy The Merchant (RE4) for 250 Credits; in the run's SHOP he says \"Welcome!\" or \"What're ya buyin'?\", \"Thank you!\" on a buy, \"Ahhh, I'll buy it at a high price.\" or \"What're ya sellin'?\" on a sale, \"Stranger, stranger, now that's a weapon!\" on an upgrade, \"Not enough cash, stranger.\" when short, \"Is that all, stranger?\" leaving",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Rogue Desk > Voices (once the desk has restarted): play any pack's lines (RE4's Merchant's are shown read-only); make one line in three voices and compare them; keep one as a new take (the pack is made again)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Rogue Desk > Voices > Make a new voice: type \"a deep, cold British man over a facility PA\" and press Make 6 from my words: six voices come out with what it read as tags; keep one as Tricell's PA's voice (its lines are made again) or press New pack with it; then try your own mix in the mixer (Make 6 near this mix, Hear just this mix)",
      "result": "",
      "note": ""
     }
    ],
    "commits": [
-    "a7aeacb2"
+    "a7aeacb2",
+    "b029dc39"
    ]
   },
   {
@@ -17958,9 +17991,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 95,
-   "stage": "workshop",
+   "stage": "building",
    "created": "2026-12-20T12:40:55+01:00",
-   "updated": "2026-12-20T12:56:42+01:00",
+   "updated": "2026-12-20T13:49:22+01:00",
    "history": [
     {
      "at": "2026-12-20T12:40:55+01:00",
@@ -17979,14 +18012,43 @@
      "by": "claude",
      "stage": "workshop",
      "text": "Our own health, ammo and enemy counter instead of the game's: what confuses you on today's screen (9 things to mark), then 6 questions: how much becomes ours, how max health shows, its shape and place, the vibe, how much stays on screen, max health in the menus; 7 quick picks and your own ideas. Nothing built yet."
+    },
+    {
+     "at": "2026-12-20T13:15:37+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Our own ring with a number and a tag, Kijuju Heat, quiet until something happens"
+    },
+    {
+     "at": "2026-12-20T13:15:38+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading how the HUD and the game's cockpit draw, then the ring"
+    },
+    {
+     "at": "2026-12-20T13:49:22+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "The HUD, the menus' health and the RUN card are written; first build and its tests"
     }
    ],
-   "progress": "Our own health, ammo and enemy counter instead of the game's: what confuses you on today's screen (9 things to mark), then 6 questions: how much becomes ours, how max health shows, its shape and place, the vibe, how much stays on screen, max health in the menus; 7 quick picks and your own ideas. Nothing built yet.",
+   "progress": "The HUD, the menus' health and the RUN card are written; first build and its tests",
    "workshop": {
     "url": "https://claude.ai/artifact/2J4DeWw6kPhs3RLnXXD1K6",
     "title": "Custom UI"
    },
-   "waiting": ""
+   "waiting": "",
+   "decisions": [
+    "How much becomes ours: everything you read in a fight (your health and ammo, your partner's, the enemy counter); the inventory grid and the button prompts stay the game's",
+    "Max health: a number and a tag (the arc always the same length; 1,200 / 1,500 and a small x1.5)",
+    "Shape and place: our own ring, where the game's is",
+    "The vibe: Kijuju Heat",
+    "How much stays on screen: quiet until something happens (arena, Naira and keys stay; the score when the rank goes up, the clock when par is about to be missed, the skill's name when it is ready; STYLE RUN keeps its clock and gauge)",
+    "Max health in the menus: the same picture as the fight (skins, perks, the shop, the ? stops)",
+    "Confusing: the health ring, and your perks and health gains (a perk's icon beside your health while it is doing something). Fine as they are: ammo, enemies left, the clock and its line, the score, kills/damage/taken, the skill ring, split screen's look",
+    "Quick picks, Do it: the number beside it, show it when max health changes, what a hit took stays red for a moment, a way back to the game's ring (MOD SETTINGS' HUD row: ROGUE or RE5), its own size setting (HUD SIZE)",
+    "Quick picks, Leave it: bosses in blocks, the orange digits on the counter"
+   ]
   }
  ],
  "workshops": [
@@ -17994,7 +18056,7 @@
    "url": "https://claude.ai/artifact/2J4DeWw6kPhs3RLnXXD1K6",
    "title": "Custom UI",
    "date": "2026-12-20",
-   "state": "open",
+   "state": "answered",
    "about": "Our own health, ammo and enemy counter instead of the game's: what confuses you on today's screen (9 things to mark), then 6 questions: how much becomes ours, how max health shows, its shape and place, the vibe, how much stays on screen, max health in the menus; 7 quick picks and your own ideas. Nothing built yet."
   },
   {
