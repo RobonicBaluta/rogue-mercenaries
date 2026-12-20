@@ -21,6 +21,7 @@ Profile SampleProfile() {
     p.unlocked_perks = {"jackpot"};
     p.unlocked_weapons = {"rifle"};
     p.unlocked_albums = {"chelas-test"};
+    p.unlocked_voices = {"stranger"};
     p.cosmetics = {"hat"};
     p.stats = {3, 1, 1, 3, 77};
     p.stats.credits_earned = 195;
@@ -40,6 +41,7 @@ void CheckEqual(const Profile& a, const Profile& b) {
     CHECK(a.unlocked_perks == b.unlocked_perks);
     CHECK(a.unlocked_weapons == b.unlocked_weapons);
     CHECK(a.unlocked_albums == b.unlocked_albums);
+    CHECK(a.unlocked_voices == b.unlocked_voices);
     CHECK(a.cosmetics == b.cosmetics);
     CHECK(a.emotes == b.emotes);
     CHECK(a.stats.runs_started == b.stats.runs_started);

@@ -1136,3 +1136,34 @@ TEST_CASE("Browse Hosts' rows and preview take the mouse where they are drawn", 
     CHECK(matchui::MenuHit(view, screen, l.preview.left + 30, l.preview.top + 5) == -1);  // the picture: nothing
 }
 
+
+TEST_CASE("A shop row the team's Naira cannot pay calls the Merchant's \"short\" once a press", "[online][online_stage_ui][voices]") {
+    // The Merchant and announcer workshop (2026-12-20): online, each PC voices its own player's shop; a press on a row the
+    // shared Naira cannot pay says the Merchant's "you're short" (voice_out.h), one already bought says nothing.
+    namespace oi = rmre5::online_intermission;
+    Model ui;
+    int shorts = 0;
+    ui.SetShort([&] { ++shorts; });
+    REQUIRE(ui.BeginResults(10, 1, 20, "CLEAR"));
+    REQUIRE(ui.EnableIntermission(10, 1));
+    REQUIRE(ui.Decide(nativemenu::ScreenId::MatchResults, 0).outcome == nativemenu::Outcome::Refresh);
+    REQUIRE(ui.ConfirmResultsReady(10, 1, 20));
+    REQUIRE(ui.SetOffers(10, 1, 30, Offers(), 3));
+    REQUIRE(ui.Decide(nativemenu::ScreenId::MatchRewards, 0).outcome == nativemenu::Outcome::Refresh);
+    REQUIRE(ui.ResolveReward(10, 1, 30, 0, true));
+    oi::View view;
+    view.epoch = 10; view.revision = 1; view.phase = oi::Phase::Shop; view.supplies = 30;
+    view.count = 3; view.owner = "P2 - Sheva";
+    view.rows[0] = {oi::Kind::Purchase, 7, false, "AMMO", "Goes straight into your inventory", "handgun_ammo", 40, 0x0201, 30};
+    view.rows[1] = {oi::Kind::Purchase, 8, false, "MORE AMMO", "Goes straight into your inventory", "handgun_ammo", 45, 0x0201, 10, true};  // bought already (dearer than the Naira too)
+    view.rows[2] = {oi::Kind::LeaveShop, 0, true, "LEAVE SHOP", "Continue"};
+    REQUIRE(ui.ShowIntermission(10, 1, view));
+    ui.Build(nativemenu::ScreenId::MatchShop);
+    CHECK(ui.Decide(nativemenu::ScreenId::MatchShop, 0).outcome == nativemenu::Outcome::Denied);
+    CHECK(shorts == 1);
+    CHECK(ui.Decide(nativemenu::ScreenId::MatchShop, 0).outcome == nativemenu::Outcome::Denied);
+    CHECK(shorts == 2);  // each press
+    CHECK(ui.Decide(nativemenu::ScreenId::MatchShop, 1).outcome == nativemenu::Outcome::Denied);
+    CHECK(shorts == 2);  // bought: not short
+    CHECK_FALSE(ui.PendingIntermissionAction());  // nothing sent
+}

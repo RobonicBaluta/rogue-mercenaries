@@ -43,6 +43,7 @@ std::string_view UnlockKindName(UnlockKind k) {
         case UnlockKind::Perk: return "perk";
         case UnlockKind::Weapon: return "weapon";
         case UnlockKind::Album: return "album";
+        case UnlockKind::Voice: return "voice";
     }
     return "character";
 }
@@ -1569,13 +1570,18 @@ Result<UnlockReceipt> RunController::PurchaseUnlock(UnlockKind kind, std::string
             }
             break;
         case UnlockKind::Album:
-            break;  // PurchaseAlbum: its price is not in the content
+        case UnlockKind::Voice:
+            break;  // PurchaseAlbum, PurchaseVoice: their prices are not in the content
     }
     return BuyUnlock(kind, id, cost, enabled, target);
 }
 
 Result<UnlockReceipt> RunController::PurchaseAlbum(std::string_view id, std::int64_t cost) {
     return BuyUnlock(UnlockKind::Album, id, cost, !id.empty(), &profile_.unlocked_albums);
+}
+
+Result<UnlockReceipt> RunController::PurchaseVoice(std::string_view id, std::int64_t cost) {
+    return BuyUnlock(UnlockKind::Voice, id, cost, !id.empty(), &profile_.unlocked_voices);
 }
 
 Result<UnlockReceipt> RunController::BuyUnlock(UnlockKind kind, std::string_view id, std::int64_t cost, bool enabled, StringSet* target) {

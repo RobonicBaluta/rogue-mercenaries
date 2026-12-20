@@ -130,6 +130,32 @@ TEST_CASE("a Rogue soundtrack album is bought once, for its price, between runs"
     CHECK(h.rc.profile().credits.balance() == 850);
 }
 
+TEST_CASE("a Merchant's or announcer's voice pack is bought once, for its price, between runs", "[economy][voices]") {
+    // The Merchant and announcer workshop (2026-12-20): more Merchants and announcers in the SHOP (configs\voices.json).
+    Profile poor;
+    poor.credits = Ledger(100);
+    test::Harness broke(test::LoadFixture(), poor);
+    CHECK(broke.rc.PurchaseVoice("stranger", 150).code() == ErrorCode::InsufficientFunds);
+    CHECK(broke.rc.profile().unlocked_voices.empty());
+
+    Profile rich;
+    rich.credits = Ledger(1000);
+    test::Harness h(test::LoadFixture(), rich);
+    CHECK(h.rc.PurchaseVoice("", 150).code() == ErrorCode::Disabled);
+    const Result<UnlockReceipt> receipt = h.rc.PurchaseVoice("stranger", 150);
+    REQUIRE(receipt.ok());
+    CHECK(h.rc.profile().credits.balance() == 850);
+    CHECK(h.rc.profile().unlocked_voices == StringSet{"stranger"});
+    CHECK(h.rc.profile().unlocked_albums.empty());
+    CHECK(h.rc.profile().credits.Contains("unlock:voice:stranger"));
+    CHECK(h.rc.PurchaseVoice("stranger", 150).code() == ErrorCode::AlreadyUnlocked);
+    CHECK(h.rc.PurchaseVoice("courier", 0).code() == ErrorCode::NotUnlockable);  // a starter is everyone's
+    CHECK(h.rc.profile().credits.balance() == 850);
+
+    REQUIRE(h.rc.StartRun("alpha", 1).ok());
+    CHECK(h.rc.PurchaseVoice("hype", 150).code() == ErrorCode::RunInProgress);
+}
+
 TEST_CASE("developer supplies are credited once per call", "[economy]") {
     test::Harness h(test::LoadFixture());
     CHECK(h.rc.DevGrantSupplies(50).code == ErrorCode::NoActiveRun);

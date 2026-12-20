@@ -1,0 +1,88 @@
+{
+  "_comment": "Voices (desk merchant-x-announcer-voice; the user's workshop answers, 2026-12-20, https://claude.ai/artifact/W4UzXGamYxhWEEw7bmBQkZ): each pack is one Merchant (the shops: greet, buy, sell, refine, broke, leave) or one announcer (the arenas: arena, combo, boss, clear, won, over, rank). The game reads only the sound files, <game>\\RogueMercenaries\\sounds\\voices\\<pack>\\<moment>\\<take>.wav; scripts/voices/make_voices.py makes them from these lines with an offline text-to-speech model (no actor's voice copied), the voice and its sound from each pack's voice. A numbered moment has its own file per number: arena 01..arena_max (each's text with {n} as words) and endless past it, combo one per combo_marks, rank S and S_plus. A starter is everyone's; the others are bought in the SHOP's VOICES tab for their price in Credits. Rogue Desk's Voices view makes lines and their options.",
+  "arena_max": 40,
+  "combo_marks": [10, 25, 50, 100],
+  "packs": [
+    {
+      "id": "courier", "kind": "merchant", "name": "The Back-Room Courier", "starter": true, "price": 0, "color": "#C9A227",
+      "who": "The Tricell courier from the Back-Room Merchant: low, quick, a bit nervous.",
+      "voice": {"model": "kokoro", "voice": "am_onyx", "speed": 1.08, "pitch": -1.0, "fx": "room"},
+      "lines": {
+        "greet": ["Keep it down. What do you need?", "In here, quick. What'll it be?", "You look like you need a gun."],
+        "buy": ["You didn't get that from me.", "Don't ask where it came from.", "Good choice. Quietly now."],
+        "sell": ["I'll take it. Don't ask where it goes.", "I know a buyer.", "Fell off a truck, right?"],
+        "refine": ["Better than new. Tricell parts.", "Tuned with the good stuff.", "That's lab grade now."],
+        "broke": ["Come back with more Naira.", "Not on credit. Not here.", "You're short."],
+        "leave": ["You were never here.", "Watch your back out there.", "Don't get caught with that."]
+      }
+    },
+    {
+      "id": "stranger", "kind": "merchant", "name": "The Stranger", "price": 150, "color": "#7A3B8F",
+      "who": "A hooded, cheerful dealer who calls you stranger.",
+      "voice": {"model": "kokoro", "voice": "bm_fable", "speed": 0.94, "pitch": -2.5, "fx": "room"},
+      "lines": {
+        "greet": ["Ahh, come in, stranger! Rare things today.", "Welcome, welcome! Have a look, stranger.", "Heheh. Got some fine wares today."],
+        "buy": ["Heheh, a fine choice.", "A fine piece. Use it well.", "Heheh, thank you!"],
+        "sell": ["I'll give you a good price for that.", "Ahh, I'll take that off your hands.", "Heh, a fair price for you."],
+        "refine": ["Sharper than the day it was made!", "Heheh, it'll bite harder now.", "Better than new, stranger!"],
+        "broke": ["Not enough Naira, stranger.", "Come back when you've got the money.", "Heh, a little short, aren't we?"],
+        "leave": ["Come back alive, eh?", "Come back any time, stranger.", "Heheh. Don't die out there!"]
+      }
+    },
+    {
+      "id": "quartermaster", "kind": "merchant", "name": "The BSAA Quartermaster", "price": 150, "color": "#4F6B3A",
+      "who": "A BSAA supply officer, brisk and military, on the same radio as HQ.",
+      "voice": {"model": "kokoro", "voice": "am_michael", "speed": 1.1, "pitch": -0.5, "fx": "radio"},
+      "lines": {
+        "greet": ["Supply. Go ahead.", "Quartermaster. What do you need?", "Supply line's open."],
+        "buy": ["Signed out. Bring it back in one piece.", "Issued. Make it count.", "It's yours. Sign here."],
+        "sell": ["Logged and stowed.", "Returned to stock.", "Noted. Credited to you."],
+        "refine": ["Tuned up. It'll hit harder.", "Upgrade complete.", "Serviced and ready."],
+        "broke": ["Request denied. Not enough Naira.", "Can't authorize that. Funds are short.", "Insufficient funds."],
+        "leave": ["Good hunting.", "Stay sharp out there.", "Supply out."]
+      }
+    },
+    {
+      "id": "tricell_pa", "kind": "announcer", "name": "Tricell's PA", "starter": true, "price": 0, "color": "#B22222",
+      "who": "The cold voice of a Tricell test site: you are the subject in its arena.",
+      "voice": {"model": "kokoro", "voice": "bf_isabella", "speed": 0.9, "pitch": -1.0, "fx": "pa"},
+      "lines": {
+        "arena": {"each": "Arena {n}. Subjects released.", "endless": "Endless arena. Subjects released."},
+        "combo": {"each": "Combo: {n}."},
+        "boss": ["Warning. B.O.W. approaching.", "Warning. Containment breach.", "Alert. Priority specimen released."],
+        "clear": ["Arena clear. Performance logged.", "Arena secured. Subjects neutralized.", "All subjects terminated."],
+        "won": ["Run complete. Exceptional subject.", "Test concluded. The subject survived.", "Run complete. Results exceed projections."],
+        "over": ["Subject terminated.", "Subject lost. Test concluded.", "Vital signs lost. Run over."],
+        "rank": {"S": "Rating: S.", "S_plus": "Rating: S plus. Exceptional."}
+      }
+    },
+    {
+      "id": "hype", "kind": "announcer", "name": "The Arena Announcer", "price": 150, "color": "#F08A24",
+      "who": "Loud and pumped, like an arcade fighter's announcer.",
+      "voice": {"model": "kokoro", "voice": "am_fenrir", "speed": 1.0, "pitch": -1.5, "fx": "arena"},
+      "lines": {
+        "arena": {"each": "Arena {n}! Fight!", "endless": "Endless arena! Fight!"},
+        "combo": {"each": "{n} combo!"},
+        "boss": ["Here comes the boss!", "Big one incoming!", "Boss fight!"],
+        "clear": ["Arena clear!", "Cleared! Nice!", "That's a clear!"],
+        "won": ["You win!", "Run complete! Unstoppable!", "Victory!"],
+        "over": ["Run over!", "Game over!", "Down and out!"],
+        "rank": {"S": "S rank!", "S_plus": "S plus! Incredible!"}
+      }
+    },
+    {
+      "id": "bsaa_hq", "kind": "announcer", "name": "BSAA HQ", "price": 150, "color": "#3A6EA5",
+      "who": "A BSAA radio operator, with the radio's crackle.",
+      "voice": {"model": "kokoro", "voice": "am_eric", "speed": 1.05, "pitch": 0.0, "fx": "radio"},
+      "lines": {
+        "arena": {"each": "Alpha, arena {n} is hot. Go.", "endless": "Alpha, you're in deep. Endless arena. Go."},
+        "combo": {"each": "{n} down. Keep it up."},
+        "boss": ["Heads up: big contact inbound.", "Large B.O.W. on your position.", "Contact! Big one, coming your way."],
+        "clear": ["Area secure.", "Area clear. Good work.", "Hostiles down. Area secure."],
+        "won": ["Mission complete. Outstanding work.", "That's the last of them. Mission complete.", "Outstanding. Bring it home."],
+        "over": ["We've lost them. HQ out.", "Alpha's down. Mission failed.", "No signal. We lost them."],
+        "rank": {"S": "Rated S. Outstanding.", "S_plus": "Rated S plus. Textbook."}
+      }
+    }
+  ]
+}

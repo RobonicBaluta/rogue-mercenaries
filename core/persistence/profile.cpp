@@ -138,6 +138,7 @@ json Body(const Profile& p) {
     j["unlocked_perks"] = SetToJson(p.unlocked_perks);
     j["unlocked_weapons"] = SetToJson(p.unlocked_weapons);
     j["unlocked_albums"] = SetToJson(p.unlocked_albums);
+    j["unlocked_voices"] = SetToJson(p.unlocked_voices);
     {
         json equipped = json::object();
         for (const auto& [character, perks] : p.equipped_perks) {
@@ -335,6 +336,7 @@ Result<ParsedProfile> ParseV1(const json& doc) {
         !StringSetField(doc, "unlocked_perks", p.unlocked_perks, err) ||
         !StringSetField(doc, "unlocked_weapons", p.unlocked_weapons, err) ||
         !StringSetField(doc, "unlocked_albums", p.unlocked_albums, err, false) ||
+        !StringSetField(doc, "unlocked_voices", p.unlocked_voices, err, false) ||
         !StringSetField(doc, "cosmetics", p.cosmetics, err, false) ||
         !StringSetField(doc, "emotes", p.emotes, err, false)) {
         return fail();

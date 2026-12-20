@@ -284,6 +284,7 @@ void WatchOnlineBoss(double now) {
     w.nextLook = now + 0.5;
     // The host's boss bar: its own boss, or the champion fight the host's check turned it into (this PC's log says so).
     if (const auto hud = OnlineCombatHud(); hud && hud->champion) {
+        SayBoss();  // the announcer's warning on the guest's PC, as the host's boss bar comes
         if (hud->champion->kind == netprobe::kRealBossKind) {
             w.real = true;
             w.barPhase = hud->champion->phase;

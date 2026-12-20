@@ -198,6 +198,9 @@ struct Profile {
     StringSet unlocked_weapons;
     /// The Rogue soundtracks bought in the SHOP's MUSIC tab (configs\music.json's album ids; rm/albums.h).
     StringSet unlocked_albums;
+    /// The Merchant's and announcer's voice packs bought in the SHOP's VOICES tab (configs\voices.json's pack ids;
+    /// rm/voices.h). The starters are everyone's without a purchase.
+    StringSet unlocked_voices;
     /// Perks chosen in the menu, per character id: at most one per category (style, supply,
     /// support); a missing style slot means the character's own starting trait.
     StringMap<std::vector<std::string>> equipped_perks;

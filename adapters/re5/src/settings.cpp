@@ -61,6 +61,11 @@ Settings LoadSettings(const Paths& paths, std::string* error) {
                 if (const std::string o = json.value("online_logs", std::string("ask")); o == "always" || o == "off")
                     settings.onlineLogs = o;  // MOD SETTINGS' ONLINE LOGS (P1 "ask", public builds); anything else: ask
                 settings.hitShake = json.value("hit_shake", settings.hitShake);     // MOD SETTINGS' HIT SHAKE
+                // The voices (rm/voices.h): the SHOP's VOICES picks and MOD SETTINGS' VOICES volumes.
+                settings.voiceMerchant = json.value("voice_merchant", settings.voiceMerchant);
+                settings.voiceAnnouncer = json.value("voice_announcer", settings.voiceAnnouncer);
+                settings.voiceMerchantVolume = std::clamp(json.value("voice_merchant_volume", settings.voiceMerchantVolume), 0, 10);
+                settings.voiceAnnouncerVolume = std::clamp(json.value("voice_announcer_volume", settings.voiceAnnouncerVolume), 0, 10);
                 // MOD SETTINGS' HOURGLASS SIGNS; not there (a file from 0.3.9f or before): AFTER FIGHTS, the default.
                 settings.hourglassSigns = hgsigns::FromKey(json.value("hourglass_signs", std::string()), settings.hourglassSigns);
             } catch (const std::exception&) {
@@ -128,6 +133,10 @@ bool SaveMenuSettings(const Paths& paths, const Settings& settings) {
         {"online_logs", settings.onlineLogs},  // MOD SETTINGS' ONLINE LOGS (P1 "ask", public builds)
         {"hit_shake", settings.hitShake},    // MOD SETTINGS' HIT SHAKE (his Uroboros form's big hits)
         {"hourglass_signs", hgsigns::Key(settings.hourglassSigns)},  // MOD SETTINGS' HOURGLASS SIGNS
+        {"voice_merchant", settings.voiceMerchant},      // the SHOP's VOICES tab (rm/voices.h)
+        {"voice_announcer", settings.voiceAnnouncer},
+        {"voice_merchant_volume", std::clamp(settings.voiceMerchantVolume, 0, 10)},  // MOD SETTINGS' VOICES
+        {"voice_announcer_volume", std::clamp(settings.voiceAnnouncerVolume, 0, 10)},
     };
     if (settings.musicOnSaved) json["music_on"] = settings.musicOn;  // the MUSIC screen's tiles on
     out << json.dump(2) << "\n";

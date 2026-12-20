@@ -94,6 +94,7 @@ from chats import DEFAULT_MODE as CHAT_DEFAULT_MODE, MODES as CHAT_MODES, ChatEr
 import pcs  # noqa: E402  (Your PCs and Deck: installs on this PC, the other PCs' Rogue PC Agent and the Deck)
 import launcher_desk  # noqa: E402  (Rogue Launcher: its server's lists, a package sent to the testers or everyone, their launchers)
 import boards  # noqa: E402  (the Boards tab: the leaderboards, the suspicious runs and their sums, the players)
+import voices_desk  # noqa: E402  (the Roadmap's Voices view: the Merchant's and announcer's packs, a line's options in many voices)
 
 
 def main_checkout(repo: Path) -> Path:
@@ -5377,7 +5378,7 @@ def serve(desk: Desk, port: int, open_browser: bool) -> None:
         def run(self, fn) -> None:
             try:
                 data, code = fn(), 200
-            except (DeskError, ChatError, pcs.PcError, launcher_desk.LauncherError, boards.BoardsError) as e:
+            except (DeskError, ChatError, pcs.PcError, launcher_desk.LauncherError, boards.BoardsError, voices_desk.VoicesError) as e:
                 data, code = {"error": str(e)}, 400
             except Exception as e:  # noqa: BLE001 - the page shows it instead of a dead request
                 data, code = {"error": f"{type(e).__name__}: {e}"}, 500
@@ -5452,6 +5453,18 @@ def serve(desk: Desk, port: int, open_browser: bool) -> None:
                 self.run(albums_view)
             elif url.path == "/api/moves":
                 self.run(moves_view)
+            elif url.path == "/voices.js":  # the Roadmap's Voices view (voices_desk.py's side)
+                self.reply(200, (HERE / "voices.js").read_bytes(), "text/javascript; charset=utf-8")
+            elif url.path == "/api/voices":
+                self.run(voices_desk.view)
+            elif url.path == "/api/voices/jobs":
+                self.run(lambda: {"jobs": voices_desk.jobs_view()})
+            elif url.path == "/api/voices/file":  # a take or an option, to hear (?f=<pack>/<moment>/<take>.wav)
+                try:
+                    data, ctype = voices_desk.file_bytes(q.get("f", [""])[0])
+                except voices_desk.VoicesError as e:
+                    return self.reply(404, str(e).encode("utf-8"), "text/plain; charset=utf-8")
+                self.reply(200, data, ctype)
             elif m := re.fullmatch(r"/api/moves/file/([a-z0-9.\-]{1,90})", url.path):  # a clip's video or poster
                 try:
                     path, ctype = move_file(m.group(1))
@@ -5513,6 +5526,12 @@ def serve(desk: Desk, port: int, open_browser: bool) -> None:
                 return self.run(lambda: package_forget(str(self.body().get("version", ""))))
             if path == "/api/moves/remove":
                 return self.run(lambda: remove_move(self.body()))
+            voices_actions = {"/api/voices/options": voices_desk.make_options, "/api/voices/voice": voices_desk.set_voice,
+                              "/api/voices/line": voices_desk.set_line, "/api/voices/new": voices_desk.new_pack,
+                              "/api/voices/keep": voices_desk.keep_option,
+                              "/api/voices/make": lambda b: voices_desk.make_pack(str(b.get("pack", "")))}
+            if path in voices_actions:  # a job (or none): the page follows it on /api/voices/jobs
+                return self.run(lambda: (lambda job: {"job": job.public() if job else None})(voices_actions[path](self.body())))
             if path == "/api/open-dist":
                 return self.run(lambda: (os.startfile(str(DIST)), {"ok": True})[1])
             if path == "/api/pcs/install":  # a job: the page follows it on /api/pcs/jobs

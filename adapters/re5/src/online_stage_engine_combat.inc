@@ -505,6 +505,7 @@ struct OnlineStageCombat {
         nextSnapshot = now; // publish the newly activated run, including its HUD
         lastActivity = now;
         g->onlineWave.displayPhase = 1;
+        SayArenaBegan(g->onlineWave.arenaNumber);  // the announcer on the host's PC (the guest's as its arena goes active)
         g->onlineWave.displayRemaining = session->remaining();
         g->onlineWave.message = "Online Rogue arena in progress.";
         RM_LOGI("online combat: started epoch=%llu enemies=%d at once %d", static_cast<unsigned long long>(context.epoch), session->remaining(),
@@ -824,6 +825,7 @@ struct OnlineStageCombat {
                     RegisterElite(unit, request.elite, now, want);
                 }
                 if (isBoss) boss.Spawned(unit, id, request.ticket, request.hp, request.unit_class, ownBoss->name, now);
+                if (isBoss) SayBoss();  // the announcer's warning on the host's PC (the guest's from the boss bar)
                 if (isBreakIn) {
                     hunter = {unit, request.ticket, request.hp, now};
                     OnlinePickupNotice(Upper(request.break_in_name) + " BREAKS IN", now);

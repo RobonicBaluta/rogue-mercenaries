@@ -212,6 +212,12 @@ struct Settings {
     // (rm::music::SelectionFromSetting); `music` is still saved beside it for older builds.
     std::vector<std::string> musicOn;
     bool musicOnSaved = false;
+    // Voices (rm/voices.h; the Merchant and announcer workshop, 2026-12-20): the packs picked in the SHOP's VOICES tab
+    // ("" the kind's starter) and MOD SETTINGS' VOICES rows, 0 (off) to 10.
+    std::string voiceMerchant;
+    std::string voiceAnnouncer;
+    int voiceMerchantVolume = 7;
+    int voiceAnnouncerVolume = 7;
     // MOD SETTINGS > TOP RIGHT TEXT (top_right_text.h): toprighttext::kAlways, kMenusOnly (the default) or kHidden.
     int topRightText = toprighttext::kDefault;
     // MOD SETTINGS > HIT SHAKE (the Uroboros Wesker Oomph workshop, 2026-12-10, "an off switch in MOD SETTINGS"): his Uroboros

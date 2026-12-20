@@ -83,6 +83,13 @@ public:
         std::lock_guard lock(mutex_);
         health_ = std::move(health);
     }
+    // A shop row pressed that the team's Naira cannot pay (the Merchant's "you're short", voice_out.h); none set (the tests):
+    // nothing said.
+    using Short = std::function<void()>;
+    void SetShort(Short shortOf) {
+        std::lock_guard lock(mutex_);
+        short_ = std::move(shortOf);
+    }
     using NewMaps = std::function<bool(int)>;
     void SetNewMaps(NewMaps isNew) {
         std::lock_guard lock(mutex_);
@@ -562,6 +569,10 @@ public:
                 return {Outcome::Denied};
             }
             if (view.phase == online_intermission::Phase::Waiting || view.phase == online_intermission::Phase::Chosen) return {Outcome::Denied};
+            if (index < view.count && !view.rows[index].enabled && view.phase == online_intermission::Phase::Shop && short_ &&
+                !view.rows[index].purchased && view.rows[index].price > view.supplies) {
+                short_();
+            }
             if (index >= view.count || !view.rows[index].enabled ||
                 intermissionRequest_ == std::numeric_limits<std::uint32_t>::max()) return {Outcome::Denied};
             const auto& row = view.rows[index];
@@ -868,6 +879,7 @@ private:
     std::shared_ptr<const rm::Content> content_;
     UpgradeLines upgradeLines_;
     Health health_;
+    Short short_;
     NewMaps newMaps_;
     std::string owner_, objective_;
     std::optional<netprobe::ArenaClear> clear_;

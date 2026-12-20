@@ -21,6 +21,7 @@ namespace rmre5::shopshelf {
 inline constexpr const char* kGuns = "GUNS";
 inline constexpr const char* kPerks = "PERKS";
 inline constexpr const char* kMusic = "MUSIC";
+inline constexpr const char* kVoices = "VOICES";  // the Merchant's and the announcer's packs (voice_out.h, 2026-12-20)
 inline constexpr const char* kSeason = "SEASON";
 inline constexpr const char* kWardrobe = "WARDROBE";
 inline constexpr const char* kAll = "ALL";

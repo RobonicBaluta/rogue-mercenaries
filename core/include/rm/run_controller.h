@@ -331,7 +331,7 @@ struct IncomingProfile {
 /// hit would kill and a charge is left (the caller counts the charge). Inactive: x1.
 IncomingResult ApplyIncomingProfile(const IncomingProfile& profile, const IncomingContext& incoming, const EconomyConfig& economy);
 
-enum class UnlockKind { Character, Perk, Weapon, Album };
+enum class UnlockKind { Character, Perk, Weapon, Album, Voice };
 std::string_view UnlockKindName(UnlockKind k);
 
 struct UnlockReceipt {
@@ -735,6 +735,9 @@ public:
     /// Spends `cost` credits on a Rogue soundtrack album (tx "unlock:album:<id>"; its price is configs\music.json's, which
     /// the content does not hold), as PurchaseUnlock does.
     Result<UnlockReceipt> PurchaseAlbum(std::string_view id, std::int64_t cost);
+    /// Spends `cost` credits on a Merchant's or announcer's voice pack (tx "unlock:voice:<id>"; its price is
+    /// configs\voices.json's), as PurchaseAlbum does.
+    Result<UnlockReceipt> PurchaseVoice(std::string_view id, std::int64_t cost);
     /// A crash-interrupted run left in the profile (see ActiveRunCheckpoint).
     [[nodiscard]] const std::optional<ActiveRunCheckpoint>& interrupted_run() const;
     /// Banks an interrupted run's pending credits at the death rate (idempotent by run id).

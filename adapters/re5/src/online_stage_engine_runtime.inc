@@ -212,6 +212,7 @@ void CheckpointOnlineArena(OnlineExperimentalStartup& startup, const netprobe::A
     // A clear always has a rating. Only the core's two-seat failure or its
     // verified, owner-bound wire receipt can generate an unrated award.
     if (!award->rating) {
+        if (!startup.confirmedWipe) voiceout::Say(rm::voices::Moment::Over);  // the announcer: the team wiped, on both PCs
         startup.confirmedWipe = true;
         if (autopilot::BeginOnlineMatchReturn(startup.host, true))
             RM_LOGI("online return: verified team wipe, awaiting native defeat sequence");
@@ -914,6 +915,7 @@ void DriveOnlineStage(double now) {
             g_onlineStartupHoldDeadline = 0;
             wave.displayPhase = 1;
             wave.message = "Online Rogue arena in progress.";
+            SayArenaBegan(wave.arenaNumber);  // the announcer on the guest's PC
         } else {
             startup.Tick(now);
             if (startup.bridge->phase() == online_startup::Phase::Aborted) { StopOnlineStage(startup.message.c_str()); return; }
@@ -968,6 +970,7 @@ void DriveOnlineStage(double now) {
         currentHud->seats[wave.isHost ? 0 : 1].keysNeeded)
         PushLoot(0, KeyFoundCard(currentHud->keys), now);  // the chest card (the QoL Ideas workshop)
     wave.combatHud = currentHud;
+    if (currentHud && wave.displayPhase == 1) SayChain(currentHud->seats[wave.isHost ? 0 : 1].offense.chain);  // this player's combos
     if (!currentHud) wave.hudSequence = 0;
     else if (wave.hudSequence != exchange.snapshot.sequence) {
         wave.hudSequence = exchange.snapshot.sequence;
@@ -1063,6 +1066,7 @@ void DriveOnlineStage(double now) {
             g_onlineStageUiHost.ViewModel().SetUpgradeLines(OnlineUpgradeSections);  // an upgrade's lines, now -> after
             g_onlineStageUiHost.ViewModel().SetNewMaps([](int key) { return g && g->run && g->run->MapIsNew(key); });  // the vote's NEW tags
             g_onlineStageUiHost.ViewModel().SetHealth(LocalHealthShare);  // this PC's health in the shop (the QoL Ideas workshop)
+            g_onlineStageUiHost.ViewModel().SetShort([] { voiceout::Say(rm::voices::Moment::Broke); });  // the Merchant: "you're short"
             bool begun = false;
             if (wave.isHost) {
                 auto* session = startup.bridge->Session();
@@ -1076,8 +1080,12 @@ void DriveOnlineStage(double now) {
                 exchange = netprobe::GetArenaExchangeStatus();
         }
         CheckpointOnlineArena(startup, exchange);
-        if (exchange.snapshot.result && g_onlineStageUiHost.ViewModel().ShowClear(startup.epoch, *exchange.snapshot.result))
+        if (exchange.snapshot.result && g_onlineStageUiHost.ViewModel().ShowClear(startup.epoch, *exchange.snapshot.result)) {
             g_onlineStageUiHost.RequestRefresh();
+            // The announcer on both PCs, once a clear: its words, an S or S+ after them (the run's win comes with its end).
+            const auto& r = *exchange.snapshot.result;
+            SayCleared(false, r.rating == rm::Rating::S, r.score && r.score->plus);
+        }
         // Only the guest's grid uses the network inventory stream. Its reward owns revisions
         // 2/3 until delivered. The host's local shop can be serviced in parallel.
         if (!g_onlineStageResults->ShopReady(1) && !g_onlineStageResults->finished() && !g_onlineStageRewardGrid->Tick(now)) {
@@ -1086,6 +1094,13 @@ void DriveOnlineStage(double now) {
             return;
         }
         g_onlineStageResults->Tick(now);
+        {   // The run won (both players cleared the final arena): the announcer's line once, on both PCs.
+            static std::uint64_t wonSaid = 0;
+            if (g_onlineStageResults->finished() && wonSaid != startup.epoch) {
+                wonSaid = startup.epoch;
+                voiceout::Say(rm::voices::Moment::Won, 0, false, true);
+            }
+        }
         {   // A named gun among this machine's reward choices (2026-12-11): once an offer, on the machine that shows it. Which
             // named guns can come online, once a game (from this machine's content: the same on both).
             static bool toldPool = false;

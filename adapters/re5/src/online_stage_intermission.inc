@@ -421,6 +421,7 @@ private:
         const bool won = (s.flags & online_intermission::kStopWon) != 0;
         const rm::StopOutcome* outcome = choice ? (won ? &choice->win : &choice->lose) : nullptr;
         const std::string fight = outcome ? outcome->next.fight : std::string();
+        if (stop && stop->id == "merchant" && choice && choice->cost_naira > 0) voiceout::Say(rm::voices::Moment::Buy);  // his sale, on both PCs
         // A stop counts as its layer's arena, but a fight's stop is the next arena itself (core ChooseStop: no arena number of
         // its own).
         if (fight.empty()) ++g_onlineStopArenas;
@@ -505,6 +506,17 @@ private:
             view.receipt == online_intermission::Receipt::Accepted) {
             TakeOutOfCell(pending->choice, pending->buyerGrid[pending->choice], pending->kind == online_intermission::Kind::Store);
             g_onlineStageUiHost.RequestRefresh();
+        }
+        // The Merchant's word on this PC's own buy, upgrade or sale in the online SHOP (each PC its own player's).
+        if (pending && view.acknowledged == pending->request && view.receipt == online_intermission::Receipt::Accepted) {
+            switch (pending->kind) {
+                case online_intermission::Kind::Purchase:
+                case online_intermission::Kind::BuyHeal:
+                case online_intermission::Kind::BuyRewardToken: voiceout::Say(rm::voices::Moment::Buy); break;
+                case online_intermission::Kind::Upgrade: voiceout::Say(rm::voices::Moment::Refine); break;
+                case online_intermission::Kind::Sell: voiceout::Say(rm::voices::Moment::Sell); break;
+                default: break;
+            }
         }
         if (pending && pending->kind == online_intermission::Kind::Take && view.acknowledged == pending->request &&
             view.receipt == online_intermission::Receipt::Accepted) {

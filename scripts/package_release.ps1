@@ -229,6 +229,28 @@ foreach ($line in 'transform', 'end') {
     }
     Copy-Item -LiteralPath $clip -Destination (Join-Path (Join-Path $modFiles 'sounds\uroboros') "$line.wav")
 }
+# The Merchant's and the announcer's voices (configs\voices.json, voice_out.cpp; the Merchant and announcer workshop,
+# 2026-12-20): every pack's lines, made offline by scripts\voices\make_voices.py into build\voices\<pack>\<moment>\<take>.ogg
+# (synthesized voices, no actor's; the .ogg beside each .wav master, a tenth of its size). No package goes without every pack
+# the SHOP sells.
+$voices = Join-Path $repoRoot 'build\voices'
+foreach ($pack in (Get-Content -LiteralPath (Join-Path $repoRoot 'configs\voices.json') -Raw | ConvertFrom-Json).packs) {
+    $made = Join-Path $voices $pack.id
+    if (-not (Test-Path -LiteralPath $made)) {
+        throw "build\voices\$($pack.id) is missing: make it with scripts\voices\make_voices.py --pack $($pack.id) (E:\Tools\kokoro-venv)"
+    }
+    $count = 0
+    Get-ChildItem -LiteralPath $made -Directory | ForEach-Object {
+        $into = Join-Path $modFiles "sounds\voices\$($pack.id)\$($_.Name)"
+        New-Item -ItemType Directory -Force -Path $into | Out-Null
+        Get-ChildItem -LiteralPath $_.FullName -Filter '*.ogg' -File | ForEach-Object {
+            Copy-Item -LiteralPath $_.FullName -Destination $into
+            $count++
+        }
+    }
+    if ($count -eq 0) { throw "build\voices\$($pack.id) has no lines: make it with scripts\voices\make_voices.py --pack $($pack.id)" }
+    Write-Host "voices: $($pack.id), $count lines"
+}
 # The Rogue soundtracks (configs\music.json, rm/albums.h; the user, 2026-12-07): each album's songs and cover, made from the
 # composer's masters by scripts\music_pack.py into build\music\<album>\ (the masters are not in the public repository). A
 # closed beta (a lettered version, 0.3.7a) has every album; a public release only those whose composer said yes to public

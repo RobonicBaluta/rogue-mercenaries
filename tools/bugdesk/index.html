@@ -1198,6 +1198,7 @@ nav.sections .ico, .ls, .ponly, .mback, .stagetabs, .prow .mv { display: none; }
         <button type="button" data-view="package" aria-pressed="false" title="Make a package: the number is what waits for a test since the last version">Package <span class="c" id="pkgc"></span></button>
         <button type="button" data-view="workshops" aria-pressed="false">Workshops <span class="c" id="wscount"></span></button>
         <button type="button" data-view="moves" aria-pressed="false" title="Moves previewed on the real model: clips rendered in Blender from your game files (scripts/move_clip.py), kept on this PC">Moves <span class="c" id="mvcount"></span></button>
+        <button type="button" data-view="voices" aria-pressed="false" title="The Merchant's and the announcer's voices: hear the packs, make a line in several voices, keep one (voices.js)">Voices</button>
         <button type="button" data-view="milestones" aria-pressed="false">Milestones</button>
         <button type="button" data-view="status" aria-pressed="false">Status</button>
       </div>
@@ -2527,7 +2528,7 @@ const RSEND = {
 };
 const WSTATE_SHORT = { open: 'Open', answered: 'Answered', built: 'Built', closed: 'Closed', gone: 'Gone', reference: 'Reference' };
 const WSTATE = { open: 'Waiting on your answers', answered: 'Answered', built: 'Built', closed: 'Closed', gone: 'Link no longer opens', reference: 'Reference page' };
-const ROAD_VIEWS = ['board', 'plan', 'package', 'workshops', 'moves', 'milestones', 'status'];
+const ROAD_VIEWS = ['board', 'plan', 'package', 'workshops', 'moves', 'voices', 'milestones', 'status'];
 const R = {
   data: null, stamp: '', loaded: false, view: 'board', when: 'soon', area: '', q: '', open: null, focus: null, showDone: false,
   planDone: false, shelfOpen: false, ws: 'all', prompts: {}, drag: null, editing: false, stale: false, status: null, askWhen: 'next',
@@ -2719,7 +2720,7 @@ function syncRoadBar() {
   for (const b of document.querySelectorAll('[data-view]')) b.setAttribute('aria-pressed', String(b.dataset.view === R.view));
   for (const b of document.querySelectorAll('[data-when]')) b.setAttribute('aria-pressed', String(b.dataset.when === R.when));
   $('#roadwhen').hidden = R.view !== 'board';
-  $('#roadarea').hidden = ['milestones', 'status', 'package', 'moves'].includes(R.view);
+  $('#roadarea').hidden = ['milestones', 'status', 'package', 'moves', 'voices'].includes(R.view);
   $('#roadq').hidden = ['milestones', 'status', 'package'].includes(R.view);
 }
 
@@ -2734,7 +2735,8 @@ function renderRoad() {
   if (!R.data || S.sec !== 'roadmap') return;
   renderRoadCount();
   renderOnYou();
-  ({ board: renderBoard, plan: renderPlan, package: renderPackageView, workshops: renderWorkshops, moves: renderMoves, milestones: renderMilestones, status: renderStatus })[R.view]();
+  ({ board: renderBoard, plan: renderPlan, package: renderPackageView, workshops: renderWorkshops, moves: renderMoves, milestones: renderMilestones, status: renderStatus,
+    voices: () => (typeof renderVoices === 'function' ? renderVoices() : $('#roadbody').replaceChildren(el('div', { class: 'empty', text: 'voices.js did not load' }))) })[R.view]();
 }
 
 function renderOnYou() {
@@ -5916,5 +5918,6 @@ setInterval(() => { if (!document.hidden && S.sec !== 'season') loadSeason(false
 <script src="/pcs.js"></script>
 <script src="/launcher.js"></script>
 <script src="/boards.js"></script>
+<script src="/voices.js"></script>
 </body>
 </html>

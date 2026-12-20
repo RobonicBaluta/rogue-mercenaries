@@ -81,6 +81,7 @@
 #include "kill_credit.h"
 #include "style_call.h"
 #include "style_voice.h"
+#include "voice_out.h"
 #include "leaderboard_net.h"
 #include "meta_menus.h"
 #include "perk_picker.h"
@@ -5177,6 +5178,143 @@ bool DriveShopSongs(double now, const std::string& finished) {
     return fadeGame;
 }
 
+// ---- The Merchant's and the announcer's voices (voice_out.h; the Merchant and announcer workshop, 2026-12-20) ----
+// The user's answers: original voices (the Tricell courier as the Merchant, the Tricell PA as the announcer), every moment
+// (the Merchant's greeting, buy, sell, refine, broke and goodbye; the announcer's arena number, combo milestones 10/25/50/100,
+// boss, clear, run won, run over and an S rank), Style Run Wesker's alone (the announcer stays out; the Merchant still
+// speaks in its shops), the announcer's words stamped on the HUD. More Merchants and announcers in the SHOP's VOICES tab.
+// Online: each PC voices its own player's shop and combos, and the arena, boss, clear and the run's end on both (each PC
+// from what it already shows: no wire change). Split screen: one voice for both players.
+
+// The packs bought in the SHOP (the starters are everyone's; the unlocked package owns them all through Active's flag).
+rm::StringSet OwnedVoices() {
+    rm::StringSet owned;
+    if (g->run) owned = g->run->profile().unlocked_voices;
+    return owned;
+}
+
+// Who speaks now: the picks (MOD SETTINGS' volumes, the SHOP's VOICES), the packs owned, Style Run.
+voiceout::Setup VoiceSetup() {
+    voiceout::Setup s;
+    const rm::voices::Catalog& c = voiceout::Packs();
+    const rm::StringSet owned = OwnedVoices();
+    if (const rm::voices::Pack* p = rm::voices::Active(c, rm::voices::Kind::Merchant, g->settings.voiceMerchant, owned, g->settings.everythingUnlocked)) s.merchant = p->id;
+    if (const rm::voices::Pack* p = rm::voices::Active(c, rm::voices::Kind::Announcer, g->settings.voiceAnnouncer, owned, g->settings.everythingUnlocked)) s.announcer = p->id;
+    s.merchantVolume = g->settings.voiceMerchantVolume;
+    s.announcerVolume = g->settings.voiceAnnouncerVolume;
+    s.styleRun = g->run && g->run->StyleRun();
+    return s;
+}
+
+// A place the Merchant stands in: the run's SHOP, the Back-Room Merchant, the online SHOP (not the Rogue menu's SHOP).
+bool MerchantHere(ShopPlace p) { return p == ShopPlace::RunShop || p == ShopPlace::Merchant || p == ShopPlace::OnlineShop; }
+// Left for the run's way on (his goodbye); leaving to the menus or the run's end is silent.
+bool LeftForTheRun(ShopPlace p) {
+    return p == ShopPlace::RunMap || p == ShopPlace::Stop || p == ShopPlace::Leaving || p == ShopPlace::OnlineMap || p == ShopPlace::OnlineLeaving;
+}
+
+bool OnlineArenaOwnsMatch();  // below
+void SayChain(int chain);
+
+struct ShopVoice {
+    bool in = false;          // in one of the Merchant's places
+    long long visit = 0;      // each visit's number (one greeting a visit)
+    double awayFrom = -1.0;   // off his places since (a rebuild between two screens is no leave)
+    bool configured = false;
+    voiceout::Setup last;
+    bool failed = false;      // the run seen failed (its "run over" said once)
+};
+ShopVoice g_shopVoice;
+
+// Each tick (DriveMusicPlayer's caller): the setup to the player, the Merchant's greeting and goodbye.
+void DriveVoices(double now) {
+    ShopVoice& s = g_shopVoice;
+    const voiceout::Setup setup = VoiceSetup();
+    if (!s.configured || setup.merchant != s.last.merchant || setup.announcer != s.last.announcer ||
+        setup.merchantVolume != s.last.merchantVolume || setup.announcerVolume != s.last.announcerVolume || setup.styleRun != s.last.styleRun) {
+        voiceout::Configure(setup);
+        RM_LOGI("voices: Merchant %s at %d, announcer %s at %d%s", setup.merchant.empty() ? "none" : setup.merchant.c_str(), setup.merchantVolume,
+                setup.announcer.empty() ? "none" : setup.announcer.c_str(), setup.announcerVolume, setup.styleRun ? " (Style Run: the announcer out)" : "");
+        s.last = setup;
+        s.configured = true;
+    }
+    const ShopPlace place = CurrentShopPlace();
+    if (MerchantHere(place)) {
+        s.awayFrom = -1.0;
+        if (!s.in) {
+            s.in = true;
+            ++s.visit;
+            voiceout::Say(rm::voices::Moment::Greet, 0, false, false, s.visit);
+        }
+    } else if (s.in) {
+        if (s.awayFrom < 0.0) s.awayFrom = now;
+        if (now - s.awayFrom >= kShopSongLeave) {
+            s.in = false;
+            s.awayFrom = -1.0;
+            if (LeftForTheRun(place)) voiceout::Say(rm::voices::Moment::Leave);
+        }
+    }
+    // The run lost (a death; leaving it is no defeat). An online run's end: OnlineRunLost.
+    const bool failed = g->run && g->run->HasActiveRun() && g->run->phase() == rm::Phase::RunFailed;
+    if (failed && !s.failed && g->run->state().end_reason != "abandoned") voiceout::Say(rm::voices::Moment::Over);
+    s.failed = failed;
+    // The run's chain offline (an online arena's comes from the heartbeat, OnlineStageTick).
+    if (g->run && g->run->HasActiveRun() && g->run->phase() == rm::Phase::ArenaActive && !OnlineArenaOwnsMatch() &&
+        !g->run->state().arenas.empty()) {
+        SayChain(g->run->state().arenas.back().chain);
+    }
+}
+
+// MOD SETTINGS' two rows: OFF, then 1 to 10.
+std::vector<std::string> VoiceVolumeValues() {
+    std::vector<std::string> v{"OFF"};
+    for (int i = 1; i <= rm::voices::kVolumeMax; ++i) v.push_back(std::to_string(i));
+    return v;
+}
+std::string VoiceRowHelp(rm::voices::Kind kind) {
+    const bool merchant = kind == rm::voices::Kind::Merchant;
+    const voiceout::Setup s = VoiceSetup();
+    const rm::voices::Pack* p = voiceout::Packs().Find(merchant ? s.merchant : s.announcer);
+    std::string help = merchant ? "The Merchant's voice in the run's SHOP and the\nBack-Room Merchant's (buy, sell, refine)."
+                                : "The announcer: the arena, combos, the boss, the\nclear and the run's end. Not in Style Run.";
+    help += "\nVoice: " + (p != nullptr ? Upper(Plain(p->name)) : std::string("none")) + " (more in the SHOP's VOICES)";
+    return help;
+}
+
+// The Merchant's word on a buy in his places: a gun refined or upgraded is Refine's, the rest Buy's.
+void SayBought(std::string_view kind) {
+    voiceout::Say(kind == "refine" || kind == "upgrade" ? rm::voices::Moment::Refine : rm::voices::Moment::Buy);
+}
+
+// The announcer's arena: its number as the fight begins, the boss once, the combo milestones of this PC's player.
+struct ArenaVoice {
+    int chain = 0;      // the chain last seen (ComboMark's "before")
+    bool boss = false;  // the boss called
+};
+ArenaVoice g_arenaVoice;
+
+void SayArenaBegan(int arena) {
+    g_arenaVoice = {};
+    if (arena > 0) voiceout::Say(rm::voices::Moment::Arena, arena);
+}
+// A boss (or a champion boss) in: after the arena's number if that still plays.
+void SayBoss() {
+    if (g_arenaVoice.boss) return;
+    g_arenaVoice.boss = true;
+    voiceout::Say(rm::voices::Moment::Boss, 0, false, true);
+}
+// The chain now (offline the run's, online this player's seat's): a milestone passed is called.
+void SayChain(int chain) {
+    const int mark = rm::voices::ComboMark(g_arenaVoice.chain, chain, voiceout::Packs().combo_marks);
+    g_arenaVoice.chain = chain;
+    if (mark > 0) voiceout::Say(rm::voices::Moment::Combo, mark);
+}
+// The arena cleared: its clear, or the run won at the last one; an S or S+ after it.
+void SayCleared(bool runWon, bool rankedS, bool plus) {
+    voiceout::Say(runWon ? rm::voices::Moment::Won : rm::voices::Moment::Clear);
+    if (rankedS) voiceout::Say(rm::voices::Moment::Rank, 0, plus, true);
+}
+
 // ---- the menus' song (the user's Music Overlaps answers, 2026-12-07; desk item music-overlaps) ---------------------------
 // "One menu song throughout": once the game opens its menu music out of a match (the results screen's, the stage
 // screen's or the title menu's: after a run, or as the game starts), a menu song of the album plays through the mod's own
@@ -5868,6 +6006,11 @@ std::optional<CreditGood> FindCreditGood(const rm::RunController& run, const std
         if (a == nullptr || a->price <= 0) return std::nullopt;
         return CreditGood{a->title, a->price, OwnedAlbums().count(a->id) > 0};
     }
+    if (key.rfind("voice/", 0) == 0) {
+        const rm::voices::Pack* p = voiceout::Packs().Find(key.substr(6));
+        if (p == nullptr || p->starter || p->price <= 0) return std::nullopt;
+        return CreditGood{p->name, p->price, rm::voices::Owns(*p, OwnedVoices(), g->settings.everythingUnlocked)};
+    }
     return std::nullopt;
 }
 
@@ -5958,6 +6101,8 @@ std::vector<std::string> ShopCreditKeys(const rm::RunController& run) {
     for (const rm::PerkDef& p : run.content().perks())
         if (p.enabled && !p.run_only && p.unlock_cost_credits > 0) keys.push_back("perk/" + p.id);
     for (const rm::music::Album& a : g->albums.albums) keys.push_back("album/" + a.id);
+    for (const rm::voices::Pack& p : voiceout::Packs().packs)
+        if (!p.starter && p.price > 0) keys.push_back("voice/" + p.id);
     return keys;
 }
 
@@ -6138,6 +6283,46 @@ ShopNow ShopShelfNow(rm::RunController& run) {
         in.goods.push_back(std::move(good));
     }
 
+    // VOICES (the Merchant and announcer workshop's idea, 2026-12-20: "more merchants and announcers in shop"): a pack a
+    // square, MERCHANTS and ANNOUNCERS its filters; A buys it (in use at once), then puts it in use; Y lets it speak.
+    {
+        const voiceout::Setup using_ = VoiceSetup();
+        const rm::StringSet ownedVoices = OwnedVoices();
+        for (const rm::voices::Pack& p : voiceout::Packs().packs) {
+            const bool merchant = p.kind == rm::voices::Kind::Merchant;
+            shopshelf::Good good;
+            good.item.key = "voice/" + p.id;
+            good.item.label = Upper(Plain(p.name));
+            good.item.icon = merchant ? "person" : "radio";
+            good.item.color = metamenus::HexColour(p.color);
+            good.tab = shopshelf::kVoices;
+            good.kind = merchant ? "MERCHANTS" : "ANNOUNCERS";
+            const bool owned = rm::voices::Owns(p, ownedVoices, g->settings.everythingUnlocked);
+            const bool inUse = p.id == (merchant ? using_.merchant : using_.announcer);
+            good.equipped = inUse;
+            good.square.line = merchant ? "THE MERCHANT" : "THE ANNOUNCER";
+            good.square.who = Plain(p.who);
+            std::string help = Plain(p.who);
+            if (!owned) {
+                help += std::string("\nOnce bought it is in use at once: ") + (merchant ? "it speaks in the run's SHOP." : "it calls your arenas.") +
+                        shortBy(p.price);
+                good.square.action = "Buy";
+            } else if (inUse) {
+                help += merchant ? "\nIn use: the Merchant you hear." : "\nIn use: the announcer you hear.";
+                good.square.chip = "IN USE";
+            } else {
+                help += "\nYours. A puts it in use.";
+                good.square.action = "Use";
+            }
+            const int volume = merchant ? g->settings.voiceMerchantVolume : g->settings.voiceAnnouncerVolume;
+            if (volume <= 0) help += merchant ? "\nMERCHANT VOICE is OFF in MOD SETTINGS." : "\nANNOUNCER is OFF in MOD SETTINGS.";
+            help += "\nY: a closer look, and hear it.";
+            good.item.help = std::move(help);
+            priced(good, p.starter ? 0 : p.price, owned);
+            in.goods.push_back(std::move(good));
+        }
+    }
+
     // SEASON and WARDROBE: the Season Shop's rows (season_drive.inc), BOUNTY's; its contracts first. The WARDROBE's NEW marks
     // first, for this visit of its tab (season_drive.inc), so its rows carry them.
     if (g_season.catalogue) {
@@ -6179,6 +6364,7 @@ ShopNow ShopShelfNow(rm::RunController& run) {
     // The tabs, the PERKS faces and filters, the order.
     in.tabs = {shopshelf::kGuns, shopshelf::kPerks};
     if (!g->albums.albums.empty()) in.tabs.push_back(shopshelf::kMusic);
+    if (!voiceout::Packs().packs.empty()) in.tabs.push_back(shopshelf::kVoices);
     if (g_season.catalogue) {
         in.tabs.push_back(shopshelf::kSeason);
         in.tabs.push_back(shopshelf::kWardrobe);
@@ -6201,7 +6387,7 @@ ShopNow ShopShelfNow(rm::RunController& run) {
     const auto f = g_shop.filter.find(g_shop.tab);
     in.filter = f != g_shop.filter.end() ? f->second : std::string(shopshelf::kAll);
     in.kindOrder = {"HANDGUNS", "SHOTGUNS", "MACHINE GUNS", "RIFLES", "MAGNUMS", "OTHER", "STYLE", "SUPPLY", "SUPPORT",
-                    "FINISHES", "BACKGROUNDS", "TITLES", "ICONS", "COLOURS", "ALBUMS", "SETS"};
+                    "FINISHES", "BACKGROUNDS", "TITLES", "ICONS", "COLOURS", "ALBUMS", "SETS", "MERCHANTS", "ANNOUNCERS"};
     in.bandOrder = {"BANNERS", "PLATES"};  // BACKGROUNDS: banners first (the Enemy issues workshop, q2 C)
     if (g_shop.view == in.tab + "/" + in.filter) in.order = g_shop.order;
     now.r = shopshelf::Build(in);
@@ -8016,7 +8202,7 @@ private:
 
     // MOD SETTINGS' value rows (value_rows.h): `step` -1 (left) or +1 (right, A), each going round. SNIPER AIM 0, MENU TEXT
     // 1, LEADERBOARDS 2 (the unlocked package never sends: it stays), TOP RIGHT TEXT 5, HIT SHAKE 6, HOURGLASS SIGNS 7, DISCORD
-    // LOBBIES 8; any other row: Stay.
+    // LOBBIES 8, MERCHANT VOICE 9, ANNOUNCER 10; any other row: Stay.
     nativemenu::Decision StepModSetting(int index, int step) {
         nativemenu::Decision d;
         if (index == 2) {
@@ -8053,6 +8239,16 @@ private:
                                                             lobbypost::Consent::Ask};
             g->settings.discordLobbies = lobbypost::Key(kOrder[valuerows::Step(DiscordLobbiesIndex(), step, 4)]);
             RM_LOGI("discord lobbies: %s (MOD SETTINGS)", g->settings.discordLobbies.c_str());
+        } else if (index == 9 || index == 10) {
+            // MERCHANT VOICE, ANNOUNCER: OFF, 1 .. 10; a step lets the voice say a line at its new loudness.
+            int& volume = index == 9 ? g->settings.voiceMerchantVolume : g->settings.voiceAnnouncerVolume;
+            volume = valuerows::Step(std::clamp(volume, 0, rm::voices::kVolumeMax), step, rm::voices::kVolumeMax + 1);
+            RM_LOGI("voices: %s at %d (MOD SETTINGS)", index == 9 ? "the Merchant" : "the announcer", volume);
+            DriveVoices(Now());  // the new loudness to the player first
+            if (volume > 0) {
+                const voiceout::Setup s = VoiceSetup();
+                voiceout::Preview(index == 9 ? s.merchant : s.announcer, volume);
+            }
         } else {
             return d;
         }
@@ -8602,6 +8798,7 @@ private:
                     // The closer look; on an album a taste of its next song too (the MUSIC screen's X moved here).
                     g_shop.inspect = !g_shop.inspect;
                     if (g_shop.inspect && key.rfind("album/", 0) == 0) TasteNext(key.substr(6));
+                    if (g_shop.inspect && key.rfind("voice/", 0) == 0) voiceout::Preview(key.substr(6));  // a voice: it speaks
                     d.outcome = Outcome::Refresh;
                     d.focus = key;
                 } else if (button == "X" && square.pin) {
@@ -9127,6 +9324,11 @@ private:
                                                 {lobbypost::Label(lobbypost::Consent::Name), lobbypost::Label(lobbypost::Consent::Anon),
                                                  lobbypost::Label(lobbypost::Consent::Off), lobbypost::Label(lobbypost::Consent::Ask)},
                                                 DiscordLobbiesIndex(), "radio", false));
+                // The Merchant's and the announcer's voices (the Merchant and announcer workshop, 2026-12-20): OFF or 1 to 10.
+                screen.items.push_back(valueRow("MERCHANT VOICE", VoiceRowHelp(rm::voices::Kind::Merchant), VoiceVolumeValues(),
+                                                std::clamp(g->settings.voiceMerchantVolume, 0, rm::voices::kVolumeMax), "person", false));
+                screen.items.push_back(valueRow("ANNOUNCER", VoiceRowHelp(rm::voices::Kind::Announcer), VoiceVolumeValues(),
+                                                std::clamp(g->settings.voiceAnnouncerVolume, 0, rm::voices::kVolumeMax), "radio", false));
                 // Enhanced Movement, when something of it is there (plugin_mods.h): whether it runs, or the one thing to do.
                 if (const pluginmods::Status em = EmStatus(); em.show) {
                     Item item{"ENHANCED MOVEMENT   " + em.value, em.help, false, 0, "boot"};
@@ -10970,10 +11172,10 @@ private:
                 break;
             }
             case ScreenId::ModSettings: {
-                // After MUSIC, TOP RIGHT TEXT, HIT SHAKE and HOURGLASS SIGNS: ENHANCED MOVEMENT's line when it shows (it only
+                // After MUSIC, TOP RIGHT TEXT, HIT SHAKE, HOURGLASS SIGNS and the two VOICES rows: ENHANCED MOVEMENT's line when it shows (it only
                 // tells), the Season Shop's SEASON TAG and STEAM LINK, MAKE A BUG REPORT, then BACK.
                 // ENEMY MODS' and FAN MAPS' lines after it when they show (they only tell too).
-                int next = 9;  // DISCORD LOBBIES is 8 (2026-12-19)
+                int next = 11;  // DISCORD LOBBIES is 8 (2026-12-19), MERCHANT VOICE 9 and ANNOUNCER 10 (2026-12-20)
                 const int emRow = EmStatus().show ? next++ : -1;
                 const int bingoRow = BingoStatus().show ? next++ : -1;  // PROJECT BINGO's
                 const int enemyRow = EnemyModsRowShown() ? next++ : -1;
@@ -11288,6 +11490,9 @@ private:
                         RM_LOGI("shop: bought %s %s (%s) for %lld", o.kind.c_str(), o.title.c_str(), o.rarity.c_str(),
                                 static_cast<long long>(o.price));
                         if (o.kind == "refine") QueueRefineReveal(run, {o});  // its card over the shop (or its element)
+                        SayBought(o.kind);
+                    } else if (st.code == rm::ErrorCode::InsufficientFunds) {
+                        voiceout::Say(rm::voices::Moment::Broke);
                     }
                     d.outcome = st.ok() ? Outcome::Refresh : Outcome::Denied;
                     if (st.ok() && !run.PendingElementChoices().empty()) {  // refined to Epic: its element, then back here
@@ -11302,6 +11507,7 @@ private:
                     const rm::Status st = run.RerollShop();
                     Report(st, "reroll shop");
                     if (st.ok()) RM_LOGI("shop: new stock (%lld supplies)", static_cast<long long>(s.restock_price));
+                    if (st.code == rm::ErrorCode::InsufficientFunds) voiceout::Say(rm::voices::Moment::Broke);
                     d.outcome = st.ok() ? Outcome::Refresh : Outcome::Denied;
                     break;
                 }
@@ -11492,6 +11698,9 @@ private:
                 const bool has = choice.needs_item < 0 || GridHolds(static_cast<std::uint32_t>(choice.needs_item));
                 if (!run.StopChoiceOpen(static_cast<std::size_t>(pick), has)) {
                     g->routeVote.stop_picks.fill(-1);
+                    if (stop->id == "merchant" && choice.cost_naira > 0 && run.state().supplies.balance() < choice.cost_naira) {
+                        voiceout::Say(rm::voices::Moment::Broke);  // the Back-Room Merchant's "you're short"
+                    }
                     g->toasts.Push(choice.cost_naira > 0 && run.state().supplies.balance() < choice.cost_naira ? std::string("Not enough Naira")
                                    : (choice.win.loan.Any() || choice.lose.loan.Any()) && (run.state().loan.Any() || run.state().loan_collectors > 0)
                                        ? Plain(rm::LoanLine(run.state().loan, run.state().loan_collectors)) + " first"
@@ -11500,6 +11709,7 @@ private:
                     break;
                 }
                 const std::string stopId = stop->id, stopTitle = stop->title, label = choice.label;
+                const bool paid = choice.cost_naira > 0;
                 const rm::Status st = run.ChooseStop(static_cast<std::size_t>(pick), has, Now());
                 Report(st, "choose stop");
                 if (!st.ok()) {
@@ -11507,6 +11717,7 @@ private:
                     d.outcome = Outcome::Denied;
                     break;
                 }
+                if (stopId == "merchant" && paid) voiceout::Say(rm::voices::Moment::Buy);  // the Back-Room Merchant's sale
                 RM_LOGI("stop: %s, choice %d (%s): %s; now %s", stopId.c_str(), pick + 1, label.c_str(), run.state().stop_result.c_str(),
                         std::string(rm::PhaseName(run.phase())).c_str());
                 if (!run.state().stop_result.empty()) g->toasts.Push(Plain(run.state().stop_result));
@@ -11909,6 +12120,32 @@ private:
                         SaveMusicSelection(rm::music::WithAlbum(PlayingSelection(nowOwned), album->id, g->albums, nowOwned), "bought in the SHOP");
                     }
                     d.outcome = receipt.ok() ? Outcome::Refresh : Outcome::Denied;
+                } else if (key.rfind("voice/", 0) == 0) {
+                    const rm::voices::Pack* pack = voiceout::Packs().Find(key.substr(6));
+                    if (pack == nullptr) {
+                        d.outcome = Outcome::Denied;
+                        break;
+                    }
+                    if (!rm::voices::Owns(*pack, OwnedVoices(), g->settings.everythingUnlocked)) {
+                        if (run.profile().credits.balance() < pack->price) {
+                            d.outcome = Outcome::Denied;
+                            break;
+                        }
+                        const auto receipt = run.PurchaseVoice(pack->id, pack->price);
+                        Report(receipt.ok() ? rm::Status::Success() : receipt.status(), ("menu voice " + pack->id).c_str());
+                        if (!receipt.ok()) {
+                            d.outcome = Outcome::Denied;
+                            break;
+                        }
+                    }
+                    // Bought or owned: in use (a bought one at once), and it says so.
+                    (pack->kind == rm::voices::Kind::Merchant ? g->settings.voiceMerchant : g->settings.voiceAnnouncer) = pack->id;
+                    if (!SaveMenuSettings(g->paths, g->settings))
+                        RM_LOGW("menu settings: could not save %s", rm::PathText(g->paths.dataDir / L"menu_settings.json").c_str());
+                    RM_LOGI("voices: %s in use (the SHOP)", pack->id.c_str());
+                    DriveVoices(Now());
+                    voiceout::Preview(pack->id);
+                    d.outcome = Outcome::Refresh;
                 }
                 // The goal bought: unpinned.
                 if (wasGoal && d.outcome == Outcome::Refresh) {
@@ -15669,6 +15906,7 @@ void ArenaBegan(double now) {
     const rm::RunSnapshot s = g->run->Snapshot(now);
     const rm::MapDef* map = CurrentMap();
     MoveToMapStart("arena start");
+    SayArenaBegan(s.arena);  // the announcer: "Arena 5" (voice_out.h)
     std::string line = map != nullptr ? Upper(Plain(map->name)) : std::string();
     if (const rm::MapBoss* boss = ArenaBossNow()) line += (g->run->BossFellBack() ? "   CHAMPION " : "   BOSS ") + Upper(Plain(boss->name));
     else if (!s.route_name.empty()) line += (line.empty() ? "" : "   ") + Upper(Plain(s.route_name));
@@ -19141,6 +19379,7 @@ void DriveDirector(double now) {
             const int health = std::min(r.hp, 32767);
             g->boss = {unit, health, now};
             StartBossWatch(r.unit_class);
+            SayBoss();  // the announcer's warning, once an arena
             // A champion: its mod's numbers, a champion boss's title, affixes and enrage (q.cboss "route").
             if (run.Champion() != nullptr) RegisterChampionTraits(unit, now, health);
             if (run.Nightmare() != nullptr) RegisterNightmareUnit(unit, r, now, health);  // the Boss Alternative workshop
@@ -19697,6 +19936,10 @@ void DriveArena(double now) {
                     result->arena, static_cast<long long>(result->score), static_cast<long long>(result->score_par),
                     StyleRankName(result->style_marks).c_str(), rm::style::kLetters[static_cast<std::size_t>(std::clamp(result->style_peak, 0, 4))],
                     result->kills, result->damage_taken, boxes.empty() ? "none (the last stage)" : boxes.c_str());
+        }
+        if (result.ok() && !cut) {
+            // The announcer: the clear (the run won at its last arena), an S or S+ after it.
+            SayCleared(run.phase() == rm::Phase::RunComplete, result->rating == rm::Rating::S && !result->style, result->plus);
         }
         if (result.ok()) {
             SetStatus("arena cleared in " + std::to_string(static_cast<int>(result->time_seconds)) + " s");
@@ -22098,6 +22341,7 @@ const char* AffixTitle(const std::string& affix);  // with the elites, below (th
 skillkeys::Block g_specialsBlock;
 #include "hud_modules.inc"
 #include "achievements_card.inc"
+#include "announcer_stamp.inc"  // the announcer's words on the HUD (voice_out.h)
 #include "test_guide.inc"  // tester builds' strip, the shop's TESTS tab and the proofs (the Online: The Next Level workshop, T5, T6)
 
 void DrawInfoPanel(double now) {
@@ -35476,6 +35720,7 @@ std::int64_t PaySale(std::uint32_t id, int count, const std::string& gun = {}) {
     const std::int64_t value = g->run->SaleValue(MakeItemId(RecordItemId(id)), std::max(0, count));
     if (IsWeaponItem(id)) Report(g->run->DropWeapon(MakeItemId(RecordItemId(id)), "sold", gun), "gun sold");
     if (value > 0) Report(g->run->AdjustSupplies(value, "sold"), "sale");
+    if (value > 0 && MerchantHere(CurrentShopPlace())) voiceout::Say(rm::voices::Moment::Sell);  // ORGANIZE's sale in his shop
     RM_LOGI("organize: player %d sold %04X x%d for %lld", g->run->ActiveSeat() + 1, id, count, static_cast<long long>(value));
     return value;
 }
@@ -36375,6 +36620,7 @@ void TakeRunFromSave(std::uintptr_t save) {
     RM_LOGI("itembox: gold %lld -> %lld, worth %lld -> %lld: supplies %+lld", static_cast<long long>(g_runInBox.gold),
             static_cast<long long>(gold), static_cast<long long>(g_runInBox.worth), static_cast<long long>(worth),
             static_cast<long long>(delta));
+    if (delta > 0 && MerchantHere(CurrentShopPlace())) voiceout::Say(rm::voices::Moment::Sell);  // the game's ITEM BOX
     if (delta > 0) {
         g->toasts.Push("Sold for " + rm::NairaText(delta) +
                        (share > 0.5 ? " (" + std::to_string(std::lround(share * 100.0)) + "% of the shop's price, The Merchant)"
@@ -39040,6 +39286,7 @@ private:
             mc.now = now;
             music::Tick(mc);
             DriveMusicPlayer(now);
+            DriveVoices(now);
             // The first native Duo launch begins after the partner is ready. A map
             // replay queues its own track while the previous match is still playing.
             static bool launching = false;
@@ -40276,6 +40523,7 @@ void ModInit(const Paths& paths, const Settings& settings) {
     portraits::LoadStagePictures(paths.configDir / L"map_pictures.json");
     LoadHudLayout(paths.configDir / L"hud.json");
     LoadAlbums(paths);
+    voiceout::Init(paths.modDir);  // the Merchant's and the announcer's packs (configs\voices.json, sounds\voices)
     icons::SetMusicDirectory(paths.modDir / L"music");
     musicplayer::Configure(paths.dataDir);
     LoadJoypadMapping();
@@ -41934,6 +42182,7 @@ void DrawUnguarded() {
     DrawStuckOffer(Now());  // S2
     DrawOnlineRunCards(Now());  // online: the partner's agree card, STUCK? and the asker's wait (2026-12-09)
     DrawTestGuide(Now());       // test builds: the guide's strip at the top (test_guide.inc)
+    DrawAnnouncerStamp();       // the announcer's words as it speaks (announcer_stamp.inc)
     if (g->run->SeatCount() > 1) {
         ForEachSeatTurn([] {  // M10: each player's card on their half
             g_drawShiftY = g->run->ActiveSeat() == 0 ? -kSplitHalfLines : 0.0f;
