@@ -1636,6 +1636,18 @@ constexpr std::size_t kU8CaughtUnit = 0x1BA4;
 // cEm43GrenadDamageStart_Pl on that player). verified-static (2026-11-29, u8_grenade.h)
 constexpr std::size_t kU8MouthOpen = 0x216C;
 constexpr std::size_t kU8VtableGrenadeStart = 0x234;
+// uEm43: the level it is on (0 the ceiling, 1 the platform's edge, 2 the shaft under it; heights at +0x2158, +0x215C, +0x2160).
+// Its setup (0x008CDD90) writes 1; a cEm43ActShift writes the level it went to (0x00F809A0 by action id - 3, +0xC) as it ends.
+// verified-static (2026-12-20, boss_holds.h U8Away)
+constexpr std::size_t kU8Level = 0x2184;
+// uEm32 (the Licker): its tongue, a unit of its own (uEm32::Tongue, a uPawn with no health) with actions of its own
+// (cEm32TongueActWait 0, Attack 1, Catch 2-3, Release 4-5, Damage 6); the Licker's attack starts it (0x00888530), and it goes
+// back to Wait (hidden, no collision) by itself. Its state flags: 0x8 off the ground (each of its leaps, falls and blows back
+// sets it on leaving the ground and clears it as it lands); 0x90000 hurt (cEm32ActDmgS's start writes 0x10000: a player's
+// tongue or pounce event ends on either). verified-static (2026-12-20)
+constexpr std::size_t kLickerTongue = 0x1FDC;
+constexpr std::size_t kLickerState = 0x1BB4;
+constexpr std::uint32_t kLickerOffGround = 0x8;
 constexpr std::uintptr_t kFnU8GrenadeStart = 0x008CE820;
 // The ready lobby's characters (uIdStartUp24): each seat's costume slot is game work +0x600 + 4 * seat (the lobby's copy at
 // +0x62C + 4 * seat, its own seat at +0x188). Its left/right (0x00A43C30) writes both, calls kFnLobbySeatCostume (thiscall

@@ -177,6 +177,8 @@ std::optional<SegmentResult> CastSegment(const float from[3], const float to[3],
 /// the action instance at that id is of class `expectedClass`. False when refused or unsafe.
 /// A character at zero health is refused unless `atZeroHp` (the Wesker bosses fight on there).
 bool StartAction(std::uintptr_t character, int id, const char* expectedClass, bool atZeroHp = false);
+/// The same for a part of a character that is a unit with actions of its own and no health (a Licker's tongue).
+bool StartPartAction(std::uintptr_t part, int id, const char* expectedClass);
 /// The game's death mark on an enemy (re5::addr::kFnEnemyMarkDead): its brain leaves it alone, no hit lands any more, and the
 /// partner's PC hears it online. A killing hit sets it by itself; one killed outside a hit has none. Start the death action
 /// right after, as the game does. True when the mark is set (already, or now).

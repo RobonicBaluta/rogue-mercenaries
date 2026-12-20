@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -198,6 +199,7 @@ inline constexpr BossScene kBossScenes[] = {
 };
 inline constexpr double kBossSceneAfter = 0.75;     // still held this long after (the camera on its way back)
 inline constexpr double kBossSceneLongest = 15.0;   // one scene holds them no longer than this
+inline constexpr double kBossAwayLongest = 40.0;    // ... and one trip out of the player's reach (below) no longer than this
 
 inline bool BossSceneAction(std::string_view cls, std::string_view action) {
     for (const BossScene& s : kBossScenes) {
@@ -227,9 +229,9 @@ struct BossSceneHold {
 
 // Each tick, with the scene playing now ("": none) and the game time since the last tick (`dt`, 0 while the game is paused,
 // so a pause uses up nothing): whether the others are held. A scene keeps the hold kBossSceneAfter past its end and lets go
-// once it has played kBossSceneLongest (a player left in one of its events, a co-op fall held in U-8's kill); another scene
-// starts its own count.
-inline bool BossSceneHolds(BossSceneHold& s, std::string_view scene, double dt) {
+// once it has played `longest` (a player left in one of its events, a co-op fall held in U-8's kill); another scene starts
+// its own count.
+inline bool BossSceneHolds(BossSceneHold& s, std::string_view scene, double dt, double longest = kBossSceneLongest) {
     if (scene.empty()) {
         s.scene.clear();
         s.played = 0.0;
@@ -239,12 +241,95 @@ inline bool BossSceneHolds(BossSceneHold& s, std::string_view scene, double dt) 
     } else {
         s.played += dt;
     }
-    if (!scene.empty() && s.played <= kBossSceneLongest) {
+    if (!scene.empty() && s.played <= longest) {
         s.after = kBossSceneAfter;
         return true;
     }
     s.after -= dt;
     return s.after > 0.0;
+}
+
+// ---- U-8 out of the player's reach (the user, 2026-12-20: "Lickers keep spawning and they still don't stay still when
+// something else happens, like when the U-8 goes to the ceiling and you can't do much") ------------------------------------
+// U-8 is on one of three levels (re5::off::kU8Level; static 2026-12-20, and 114 trips in 42 saved logs): the ceiling it drops
+// its young from, the platform's edge where it is fought, the shaft under the platform. Its cEm43ActShift moves it, and the
+// action's id says to which level (the game's own table, 0x00F809A0); the level is written as the move ends. So it is out of
+// reach from the start of a Shift that leaves the platform to the end of the one that comes back: 9 s mostly, up to 31 s when it
+// goes by the shaft to the ceiling. The scenes above go by an action's name and miss it: its moves along the platform's edge
+// are cEm43ActShift too.
+inline constexpr int kU8Ceiling = 0;
+inline constexpr int kU8Platform = 1;
+inline constexpr int kU8Shaft = 2;
+
+// The level a cEm43ActShift of action id `id` ends on; none for an id that is not one.
+inline std::optional<int> U8ShiftTo(int id) {
+    constexpr int kTo[] = {kU8Platform, kU8Platform, kU8Platform, kU8Platform,  // 3-6: along the platform's edge
+                           kU8Ceiling,  kU8Ceiling,  kU8Ceiling,  kU8Ceiling,   // 7-10: along the ceiling
+                           kU8Shaft,    kU8Shaft,    kU8Shaft,    kU8Shaft,     // 11-14: along the shaft
+                           kU8Ceiling,  kU8Platform, kU8Shaft,    kU8Platform, kU8Ceiling};  // 15-19: from one to another
+    constexpr int kFirst = 3;
+    constexpr int kCount = static_cast<int>(sizeof(kTo) / sizeof(kTo[0]));
+    if (id < kFirst || id >= kFirst + kCount) return std::nullopt;
+    return kTo[id - kFirst];
+}
+
+// Where U-8 is when it is out of the player's reach (for the log), nullptr while it is not. A level that is none of the three
+// (a read gone wrong) is no trip.
+inline const char* U8Away(int level, std::string_view action, int id) {
+    if (level == kU8Platform && action == "cEm43ActShift") level = U8ShiftTo(id).value_or(kU8Platform);
+    if (level == kU8Ceiling) return "up on the ceiling";
+    if (level == kU8Shaft) return "down the shaft";
+    return nullptr;
+}
+
+// ---- A player the boss itself knocked down (the same report: U-8's hook, 314 damage and 2.7 s on the floor under the event
+// camera, 18:08:57.9) ------------------------------------------------------------------------------------------------------
+inline constexpr double kKnockedDownAfter = 4.0;  // the fall and the getting up follow the boss's hit within this
+
+// Whether `playerAction` is the fall or the getting up after a hit of the boss's `sinceHit` seconds ago (game time: a pause is
+// no time on the floor). Only the classes with scenes (kBossScenes) count.
+inline bool KnockedDownByBoss(std::string_view cls, std::string_view playerAction, double sinceHit) {
+    const bool known = std::any_of(std::begin(kBossScenes), std::end(kBossScenes), [&](const BossScene& s) { return cls == s.cls; });
+    if (!known || sinceHit < 0.0 || sinceHit > kKnockedDownAfter) return false;
+    const auto is = [&](std::string_view name) { return playerAction.rfind(name, 0) == 0; };
+    return is("cPlAction_pl_act_damage_blow") || is("cPlAction_pl_act_damage_get_up") || is("cPlAction_pl_act_damage_knock_down");
+}
+
+// ---- What a Nightmare's scene does with each enemy it holds ----------------------------------------------------------------
+// Holding one still stops its motion, not its mind: a Licker's brain starts its next attack from where it stands. The attack
+// itself goes no further than its first frame (each of its steps waits for its motion: static 2026-12-20), but its tongue is a
+// unit of its own that strikes as the attack starts (re5::off::kLickerTongue: pulled back in, nightmare_drive.inc). And one held
+// with a player in its grab would never let go: the player's event ends on the Licker's own flag, which its hurt action sets,
+// and the grab's damage goes on.
+enum class SceneHold {
+    Still,     // held where it is
+    LetGo,     // it has a player in its grab: it is made to let go, and runs till it has
+    LetLand,   // off the ground as the scene began, or thrown off its player: it lands first
+    StopMove,  // in an attack as the scene began: that ended, then held (else it would land as the scene is over)
+};
+
+inline constexpr double kSceneLandLongest = 1.5;  // off the ground at most this long before it is held anyway
+
+// A Licker with someone in its grab, by its action's name (its tongue's catch, its pounce on one lying down).
+inline bool LickerGrabs(std::string_view action) {
+    const auto is = [&](std::string_view name) { return action.rfind(name, 0) == 0; };
+    return is("cEm32ActTongueCatch") || is("cEm32ActTongueRelease") || is("cEm32ActMountHold") || is("cEm32ActMountFinish");
+}
+
+// A Licker's attack (its brain's choice), by its action's name.
+inline bool LickerAttacks(std::string_view action) { return action.rfind("cEm32ActAtk", 0) == 0; }
+
+// `holdsPlayer`: a player is in an event of its (a grab, whatever its class). For a Licker: `offGround` its flag
+// (re5::off::kLickerOffGround: a leap, a fall, thrown back), `inAir` how long it has been set in this scene; `stood`, held still
+// already at the last tick (an attack of it then has only just begun). `sinceLetGo`: since it was last made to let go of a player
+// (another enemy has no such flag: it gets that long for its throw back). Both in game time.
+inline SceneHold SceneHoldFor(std::string_view cls, std::string_view action, bool holdsPlayer, bool offGround, double inAir, bool stood,
+                              double sinceLetGo = 1.0e9) {
+    const bool licker = cls == "uEm32";
+    if (holdsPlayer || (licker && LickerGrabs(action))) return SceneHold::LetGo;
+    if (!licker) return sinceLetGo < kSceneLandLongest ? SceneHold::LetLand : SceneHold::Still;
+    if (offGround && inAir < kSceneLandLongest) return SceneHold::LetLand;
+    return !stood && LickerAttacks(action) ? SceneHold::StopMove : SceneHold::Still;
 }
 
 // ---- A dead boss's event flags (the user, 2026-11-23: after Uroboros Wesker "the next stage never comes") ----------------

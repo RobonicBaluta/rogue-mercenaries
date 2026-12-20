@@ -439,6 +439,9 @@ public:
     /// The boss calls in `adds` from `at` on (a BossPhase): they come from map points like any spawn
     /// (outside the alive cap), but are not part of the budget, so the arena still clears on the boss.
     void AddWave(std::vector<AddSpec> adds, double at);
+    /// No add comes while held (a Nightmare's boss out of the player's reach or in a scene): those asked for wait, and come
+    /// once let go. A second boss is never held: the arena waits for it.
+    void HoldAdds(bool held) { adds_held_ = held; }
     /// An enemy's call for help in a regular arena (the Shrieker's, EnemyMod rule "call_two"; the user, 2026-12-18: "when they
     /// died they didn't count on the enemy counter"): `count` more of `enemy` join the budget and come from `at` on, all at
     /// once, past the alive cap and the refill pause, each at a map point. Once asked for they are the budget's like any
@@ -627,6 +630,7 @@ private:
     std::vector<CalledIn> called_queue_;   // CallIn's, not asked for yet (their budget places kept)
     std::deque<MapEnemy> called_enemies_;  // their roster entries (a deque: ticket_enemy_ points into it)
     std::vector<QueuedAdd> adds_queued_;                           // not asked for yet
+    bool adds_held_ = false;                                       // HoldAdds
     std::unordered_map<std::uint64_t, QueuedAdd> adds_pending_;   // ticket -> the add asked for
     StringMap<std::uint64_t> adds_alive_;                          // unit id -> ticket
     StringSet ground_adds_;                                        // the ground-bound adds alive (a champion's dogs: GroundBound)

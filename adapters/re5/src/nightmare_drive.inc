@@ -17,13 +17,22 @@ struct NightmareFight {
     bool secondGone = false;  // its second never came (written off): the boss goes faster in its place
     std::set<std::uintptr_t> crew;  // its crew alive (their deaths give ammo where the crew does)
     int crewDeaths = 0;
-    // Its scenes (boss_holds.h kBossScenes: U-8's fall and grenade, a player in one of its events): the others held still.
+    // Its scenes (boss_holds.h: kBossScenes, U-8's fall and grenade; a player in one of its events or on the floor from its
+    // hit; U-8 out of reach, U8Away): the others held still.
+    struct Held {
+        bool stood = false;         // held still at the last tick
+        double inAir = 0.0;         // off the ground this long (SceneHold::LetLand; game time)
+        double sinceFree = 1.0e9;   // since the last try to make it let go of a player (game time)
+        int freeTries = 0;
+    };
     BossSceneHold scene;
-    std::set<std::uintptr_t> sceneHeld;  // held now: their hits on players are taken away
+    std::map<std::uintptr_t, Held> sceneHeld;  // held now: their hits on players are taken away
+    std::array<double, 4> sinceBossHit{1.0e9, 1.0e9, 1.0e9, 1.0e9};  // the boss's last hit on each human player (game time)
     std::string sceneWhat;               // what began this hold, for its end's line
     double sceneFrom = -1.0;
     double sceneTickAt = -1.0;           // the last tick's time (the hold counts game time: none while paused)
     int sceneHits = 0;                   // hits taken away this hold
+    int sceneFreed = 0, sceneStopped = 0;  // grabs let go, attacks ended this hold
     int scenesLogged = 0;
     std::set<std::string> cameraSeen;    // the event camera on outside a known scene (logged once each)
 };
@@ -173,10 +182,13 @@ void RegisterNightmareUnit(std::uintptr_t unit, const rm::SpawnRequest& r, doubl
 void NightmareHitPlayer(std::uintptr_t attacker, std::uintptr_t player, int seat, double now, double& multiplier) {
     const auto* view = NightmareNowOffline();
     if (attacker == 0 || view == nullptr || multiplier <= 0.0) return;
-    const NightmareFight& f = NightmareFightNow();
+    NightmareFight& f = NightmareFightNow();
     // The clone's gun's and its shots' hits are hers too (hooks HitComesFrom: attached to her, or their owner chain).
     const bool second = HitComesFrom(attacker, f.second);
     const bool boss = !second && attacker == f.boss;
+    if (const int slot = boss && player ? engine::HumanPlayerSlot(player) : -1; slot >= 0 && slot < static_cast<int>(f.sinceBossHit.size())) {
+        f.sinceBossHit[static_cast<std::size_t>(slot)] = 0.0;  // the fall after it: KnockedDownByBoss
+    }
     if (!second && !boss) return;
     // Set-up and finisher: the clone's kick landed on this human player (Jill comes in as they are up again: DriveJillClone).
     const int human = player ? engine::HumanPlayerSlot(player) : -1;
@@ -239,15 +251,75 @@ double NightmareLastFall(double bossDiedAt, double now) {
     return g->run->NightmareSecond() == rm::Director::SecondBoss::Fallen ? std::max(bossDiedAt, now) : bossDiedAt;
 }
 
+// The enemy whose event a player is in (0: none, a plain action of the player's own).
+std::uintptr_t EventGrabber(std::uintptr_t player) {
+    const auto action = player ? ReadOr<std::uintptr_t>(player + re5::off::kPlayerAction, 0) : 0;
+    if (!action) return 0;
+    const std::string name = engine::ClassName(action);
+    return name.empty() || name.rfind("cPlAction_", 0) == 0 ? 0 : HoldGrabber(action, player);
+}
+
+// A Licker's tongue back in its mouth (a unit of its own: it strikes while the Licker is held). False when it is in already.
+bool PullTongueBack(std::uintptr_t licker) {
+    const auto tongue = ReadOr<std::uintptr_t>(licker + re5::off::kLickerTongue, 0);
+    if (!tongue || engine::ClassName(tongue) != "uEm32::Tongue" || engine::CurrentActionName(tongue) == "cEm32TongueActWait") return false;
+    const auto ids = engine::ActionIdsOf(tongue, "cEm32TongueActWait");
+    return !ids.empty() && engine::StartPartAction(tongue, ids.front(), "cEm32TongueActWait");
+}
+
+// One enemy of the fight through the Nightmare's scene (boss_holds.h SceneHoldFor); `grabbed` is the player in its grab (0: none),
+// `dt` the game time since the last tick.
+void HoldInScene(NightmareFight& f, std::uintptr_t unit, std::uintptr_t grabbed, double now, double dt) {
+    NightmareFight::Held& h = f.sceneHeld[unit];
+    const std::string cls = engine::ClassName(unit), action = engine::CurrentActionName(unit);
+    const bool licker = cls == "uEm32";
+    const bool offGround = licker && (ReadOr<std::uint32_t>(unit + re5::off::kLickerState, 0) & re5::off::kLickerOffGround) != 0;
+    h.inAir = offGround ? h.inAir + dt : 0.0;
+    h.sinceFree += dt;
+    const SceneHold step = SceneHoldFor(cls, action, grabbed != 0, offGround, h.inAir, h.stood, h.sinceFree);
+    h.stood = step == SceneHold::Still || step == SceneHold::StopMove;
+    if (step == SceneHold::LetGo && h.freeTries < 4 && h.sinceFree >= 0.5) {
+        // A Licker as the game frees a tongue's victim (0x00888C90): its hurt action, whose flag ends the player's event. Any other
+        // thrown off as Iron Grip does it.
+        const std::string held = grabbed ? engine::CurrentActionName(grabbed) : std::string();
+        const bool freed = licker ? StartActionSpec(unit, "cEm32ActDmgS") : ThrowOffGrabber(grabbed, unit);
+        if (licker) PullTongueBack(unit);
+        h.sinceFree = 0.0;
+        ++h.freeTries;
+        if (f.sceneFreed++ < 4) {
+            RM_LOGI("nightmare: %s %08X had someone in %s (the player in %s): made to let go (%s)", cls.c_str(), static_cast<unsigned>(unit),
+                    action.c_str(), held.empty() ? "-" : held.c_str(), freed ? "ok" : "REFUSED");
+        }
+    }
+    if (!h.stood) return;
+    h.freeTries = 0;
+    if (licker) {
+        const bool stopped = step == SceneHold::StopMove && StartActionSpec(unit, "cEm32ActWait");
+        const bool tongue = PullTongueBack(unit);
+        if ((stopped || tongue) && f.sceneStopped++ < 4) {
+            RM_LOGI("nightmare: uEm32 %08X held in %s%s%s", static_cast<unsigned>(unit), action.c_str(), stopped ? ": ended" : "",
+                    tongue ? ", its tongue pulled back in" : "");
+        }
+    }
+    HoldStill(unit, now + 0.2, "the Nightmare's scene");
+}
+
 // The Nightmare's scenes (Discord #bug-reports "Nightmare U8 Cinematics", MrPatriot, 2026-12-17: "They don't stop the Lickers,
 // so they can kill you mid-scene when you drop U8's leg or hurt him"). The campaign's U-8 fights alone, so its scenes stop
 // nothing else. While the boss plays one (boss_holds.h kBossScenes) or a player is in one of its own events, and
 // kBossSceneAfter after, the mod's other enemies of the fight (its crew, an escort, a hunter) are held still (HoldStill) and
 // their hits on players taken away (NightmareSceneShields). Never the boss, its second, or the game's own units (U-8's young).
+// So too while U-8 is out of the player's reach, up on the ceiling or down the shaft (U8Away), and while a player is on the
+// floor from its hit (KnockedDownByBoss); and none of its others comes meanwhile (HoldNightmareAdds). The user, 2026-12-20:
+// "Lickers keep spawning and they still don't stay still when something else happens, like when the U-8 goes to the ceiling and
+// you can't do much" (their fight of 18:08: a tongue took 890 of 1000 health under its first trip up, three more Lickers came
+// during two later ones).
 void DriveNightmareScenes(NightmareFight& f, const rm::RunController::NightmareView& view, double now) {
     const double dt = f.sceneTickAt < 0.0 || GamePaused() ? 0.0 : std::clamp(now - f.sceneTickAt, 0.0, 0.25);
     f.sceneTickAt = now;
+    for (double& since : f.sinceBossHit) since += dt;
     std::string key, what;  // the scene (BossSceneHold::scene) and the log's words for it
+    double longest = kBossSceneLongest;
     std::string cls, action;
     if (f.boss != 0 && !f.bossFell && g->boss.unit == f.boss) {
         cls = engine::ClassName(f.boss);
@@ -263,6 +335,21 @@ void DriveNightmareScenes(NightmareFight& f, const rm::RunController::NightmareV
             key = "player " + std::to_string(slot + 1) + " in " + pa;
             what = key + ", the boss in " + action;
         }
+        // U-8 out of reach: one scene for the whole trip, whatever it does on it.
+        const int level = cls == "uEm43" ? ReadOr<std::int32_t>(f.boss + re5::off::kU8Level, kU8Platform) : kU8Platform;
+        const char* away = cls == "uEm43" ? U8Away(level, action, engine::CurrentActionId(f.boss)) : nullptr;
+        if (key.empty() && away != nullptr) {
+            key = "out of reach";
+            what = std::string("the boss ") + away;
+            longest = kBossAwayLongest;
+        }
+        for (int slot = 0; slot < 4 && key.empty(); ++slot) {
+            const auto p = engine::HumanPlayerInSlot(slot);
+            const std::string pa = p ? engine::CurrentActionName(p) : std::string();
+            if (!KnockedDownByBoss(cls, pa, f.sinceBossHit[static_cast<std::size_t>(slot)])) continue;
+            key = "player " + std::to_string(slot + 1) + " down";
+            what = key + " from the boss's hit";
+        }
     }
     // The game's event camera on with no scene known here: logged (what the boss and the player were doing), so a scene this
     // list lacks shows in the next playtest (the Lickers' own grabs use it too).
@@ -277,12 +364,15 @@ void DriveNightmareScenes(NightmareFight& f, const rm::RunController::NightmareV
             }
         }
     }
-    const bool held = BossSceneHolds(f.scene, key, dt);
+    const bool held = BossSceneHolds(f.scene, key, dt, longest);
+    g->run->HoldNightmareAdds(held);
+    constexpr int kSceneLines = 40;
     if (!held) {
         if (f.sceneFrom >= 0.0) {
-            if (f.scenesLogged <= 12) {
-                RM_LOGI("nightmare: %s's scene over after %.1f s (%s): %zu enemies go on, %d of their hits taken away", view.name.c_str(),
-                        now - f.sceneFrom, f.sceneWhat.c_str(), f.sceneHeld.size(), f.sceneHits);
+            if (f.scenesLogged <= kSceneLines) {
+                RM_LOGI("nightmare: %s's scene over after %.1f s (%s): %zu enemies go on and more may come; %d of their hits taken away, %d "
+                        "tries at a grab, %d attacks ended",
+                        view.name.c_str(), now - f.sceneFrom, f.sceneWhat.c_str(), f.sceneHeld.size(), f.sceneHits, f.sceneFreed, f.sceneStopped);
             }
             f.sceneFrom = -1.0;
         }
@@ -293,35 +383,57 @@ void DriveNightmareScenes(NightmareFight& f, const rm::RunController::NightmareV
     if (begins) {
         f.sceneFrom = now;
         f.sceneWhat = what.empty() ? "its end" : what;
-        f.sceneHits = 0;
+        f.sceneHits = f.sceneFreed = f.sceneStopped = 0;
+    }
+    // One that fell or went is held no more.
+    std::erase_if(f.sceneHeld, [](const auto& h) {
+        const auto hp = g->directorUnits.count(h.first) != 0 ? engine::ReadHp(h.first) : std::nullopt;
+        return !hp || hp->hp <= 0;
+    });
+    std::map<std::uintptr_t, std::uintptr_t> grabbed;  // the grabber -> the player it has
+    for (int slot = 0; slot < 4; ++slot) {
+        const auto p = engine::HumanPlayerInSlot(slot);
+        if (const auto by = EventGrabber(p)) grabbed[by] = p;
     }
     const std::size_t before = f.sceneHeld.size();
     for (const auto& [unit, id] : g->directorUnits) {
         if (unit == f.boss || unit == f.second || unit == g->boss.unit) continue;
         const auto hp = engine::ReadHp(unit);
         if (!hp || hp->hp <= 0) continue;
-        HoldStill(unit, now + 0.2, "the Nightmare's scene");
-        f.sceneHeld.insert(unit);
+        const auto has = grabbed.find(unit);
+        HoldInScene(f, unit, has != grabbed.end() ? has->second : 0, now, dt);
     }
-    if (begins && f.scenesLogged++ < 12) {
-        RM_LOGI("nightmare: %s's scene (%s): %zu enemies held still, their hits on players taken away", view.name.c_str(),
+    if (begins && f.scenesLogged++ < kSceneLines) {
+        RM_LOGI("nightmare: %s's scene (%s): %zu enemies held still, their hits on players taken away, no more come", view.name.c_str(),
                 f.sceneWhat.c_str(), f.sceneHeld.size());
-    } else if (!begins && !what.empty() && what != f.sceneWhat && f.scenesLogged++ < 12) {
+    } else if (!begins && !what.empty() && what != f.sceneWhat && f.scenesLogged++ < kSceneLines) {
         f.sceneWhat = what;
         RM_LOGI("nightmare: %s's scene goes on (%s): %zu enemies held", view.name.c_str(), what.c_str(), f.sceneHeld.size());
-    } else if (!begins && f.sceneHeld.size() > before && f.scenesLogged <= 12) {
+    } else if (!begins && f.sceneHeld.size() > before && f.scenesLogged <= kSceneLines) {
         RM_LOGI("nightmare: one more enemy held in %s's scene (%zu now)", view.name.c_str(), f.sceneHeld.size());
     }
 }
 
-// A hit on a player by an enemy the Nightmare's scene holds: taken away (IncomingImpl, before the run counts it).
-bool NightmareSceneShields(std::uintptr_t attacker, int damage) {
-    if (attacker == 0 || NightmareNowOffline() == nullptr) return false;
+// A hit on a player by an enemy the Nightmare's scene holds: taken away (IncomingImpl, before the run counts it). Its tongue's
+// and its weapon's too, and a grab's damage (it names no one) while it has the player.
+bool NightmareSceneShields(std::uintptr_t attacker, std::uintptr_t player, int damage) {
+    if (NightmareNowOffline() == nullptr) return false;
     NightmareFight& f = NightmareFightNow();
-    if (f.sceneFrom < 0.0 || f.sceneHeld.count(attacker) == 0) return false;
+    if (f.sceneFrom < 0.0) return false;
+    std::uintptr_t by = 0;
+    if (attacker == 0) {
+        const std::uintptr_t grabber = EventGrabber(player);
+        if (f.sceneHeld.count(grabber) != 0) by = grabber;
+    } else {
+        for (const auto& [unit, h] : f.sceneHeld) {
+            const bool tongue = engine::ClassName(unit) == "uEm32" && ReadOr<std::uintptr_t>(unit + re5::off::kLickerTongue, 0) == attacker;
+            if (tongue || HitComesFrom(attacker, unit)) by = unit;
+        }
+    }
+    if (by == 0) return false;
     if (f.sceneHits++ < 6) {
-        RM_LOGI("nightmare: a hit of %d by %s %08X on a player in the scene taken away", damage, engine::ClassName(attacker).c_str(),
-                static_cast<unsigned>(attacker));
+        RM_LOGI("nightmare: a hit of %d by %s %08X (%s) on a player in the scene taken away", damage, engine::ClassName(by).c_str(),
+                static_cast<unsigned>(by), attacker == by ? "its own" : attacker == 0 ? "its grab" : engine::ClassName(attacker).c_str());
     }
     return true;
 }
@@ -851,6 +963,7 @@ void DriveJillClone(NightmareFight& f, const rm::RunController::NightmareView& v
 void DriveNightmareFight(double now) {
     const auto* view = NightmareNowOffline();
     if (view == nullptr || !g->match.inMatch) {
+        g->run->HoldNightmareAdds(false);
         ReleaseJillClone();
         return;
     }

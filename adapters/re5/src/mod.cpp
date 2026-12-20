@@ -17414,7 +17414,9 @@ void RescueStuckEnemies(double now, const std::optional<std::array<double, 3>>& 
                 }
             }
         }
-        const bool lone = remaining == 1 && !boss;
+        // A boss's adds are no part of the count (its boss alone, or both): never "the last one" (lone_enemy.h VeryLast).
+        const bool outsideCount = men == 0 && arenaDirector && arenaDirector->IsAdd(id) && !arenaDirector->IsSecondBoss(id);
+        const bool lone = VeryLast(remaining, boss, outsideCount);
         // A dog stuck outside (the user, 2026-12-14: "no nearer to anyone for 10 s and out of reach, moved in out of view"):
         // stuck_enemies.h GroundClosing, its pacing about no matter.
         bool groundStuck = false;
@@ -17692,6 +17694,8 @@ double NightmareLastFall(double bossDiedAt, double now);  // the later of the bo
 bool NightmareTinted(std::uintptr_t unit);
 void NightmareHitPlayer(std::uintptr_t attacker, std::uintptr_t player, int seat, double now, double& multiplier);
 void DriveNightmareFight(double now);
+std::uintptr_t HoldGrabber(std::uintptr_t action, std::uintptr_t player);  // with the grab log, below
+bool ThrowOffGrabber(std::uintptr_t player, std::uintptr_t grabber);       // with grab immunity, below
 
 void PlayEliteLook(const std::string& element, std::uintptr_t unit);  // with the elites, below
 
@@ -33965,6 +33969,21 @@ bool StartPlayerAction(std::uintptr_t player, int id) {
     return engine::StartAction(player, id, names[static_cast<std::size_t>(id)].c_str());
 }
 
+// `grabber` thrown off the player it holds, as grab immunity does it (a Nightmare's scene: nightmare_drive.inc). False for a hold
+// the mod does not know, a kill already under way, or a reaction refused.
+bool ThrowOffGrabber(std::uintptr_t player, std::uintptr_t grabber) {
+    const std::string name = engine::CurrentActionName(player);
+    if (name == "cEm20ActAtkExecKill_PL") return false;
+    const std::string family = name.substr(0, 5);
+    for (const GrabFamily& f : kGrabFamilies) {
+        if (family != f.family) continue;
+        const bool reacted = !StartGrabberReaction(grabber, f).empty();
+        const bool released = f.releaseAction >= 0 && StartPlayerAction(player, f.releaseAction);
+        return reacted || released;
+    }
+    return false;
+}
+
 void DriveGrabBreak(double now) {
     rm::RunController& run = *g->run;
     if (!run.HasActiveRun() || run.phase() != rm::Phase::ArenaActive || (!run.BreaksGrabs(now) && !g->devBreakGrabs)) {
@@ -39350,7 +39369,7 @@ private:
             none.noReaction = true;
             return none;
         }
-        if (NightmareSceneShields(hit.attacker, hit.damage)) {
+        if (NightmareSceneShields(hit.attacker, hit.player, hit.damage)) {
             // A Nightmare boss's scene (nightmare_drive.inc): the fight's other enemies are held still and hurt nobody while it
             // plays (Discord "Nightmare U8 Cinematics": the Lickers killed players mid-scene).
             IncomingDecision none;

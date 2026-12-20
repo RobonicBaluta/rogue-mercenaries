@@ -2614,6 +2614,8 @@ Status RunController::BeginArena(double now) {
     nightmare_crew_kills_ = 0;
     nightmare_second_off_ = false;
     nightmare_second_since_ = -1.0;
+    nightmare_held_ = false;
+    nightmare_tick_at_ = -1.0;
     std::string guests;
     std::string breakIn;
     std::string bingoUsed;

@@ -21,3 +21,12 @@ TEST_CASE("The last enemy is pulled once when far, then finished; anywhere after
     CHECK(LastEnemyStep(60.0, 800.0f, false, 0, 1000.0) == LoneStep::Finish);
     CHECK(LastEnemyStep(60.0, 100.0f, false, 0, 0.0) == LoneStep::Finish);
 }
+
+// A Nightmare U-8's arena counts U-8 alone (1): two of its Lickers were finished as "the last one" 48 s into the fight and two
+// more came for them (Discord "Nightmare U8 Cinematics", 2026-12-17 21:19:34).
+TEST_CASE("A boss's adds are never the last enemy of its arena", "[director]") {
+    CHECK_FALSE(VeryLast(1, false, true));   // a Licker, U-8 standing
+    CHECK_FALSE(VeryLast(1, true, false));   // U-8
+    CHECK(VeryLast(1, false, false));        // a regular arena's last, a champion's last man, a second boss
+    CHECK_FALSE(VeryLast(2, false, false));
+}

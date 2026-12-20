@@ -649,6 +649,9 @@ public:
     /// The arena now, or its reward and shop after it, is a Nightmare boss's (its pay). Not a "?" stop taken right after it:
     /// the run stands on the stop's node by then.
     [[nodiscard]] bool NightmareNow() const;
+    /// Its boss is out of the player's reach or in a scene (the adapter, each tick: U-8 up on the ceiling): until let go none
+    /// of what it calls in comes, and the wait for its fallen crew's places (crew_refill) stands still.
+    void HoldNightmareAdds(bool held) { nightmare_held_ = held; }
     /// Its second boss (nullopt without one); its health in this arena.
     [[nodiscard]] Director::SecondBoss NightmareSecond() const { return director_ ? director_->second_boss() : Director::SecondBoss::None; }
     /// The Nightmare's health is down to `share` of its maximum: its escort, when it has one. Returns how many it called.
@@ -1818,6 +1821,8 @@ private:
     bool nightmare_crew_out_ = false;  // the first of them were asked for
     int nightmare_crew_kills_ = 0;
     bool nightmare_second_off_ = false;
+    bool nightmare_held_ = false;      // HoldNightmareAdds
+    double nightmare_tick_at_ = -1.0;  // DriveNightmare's last tick (the refills wait while held)
     double nightmare_second_since_ = -1.0;  // its second boss still on its way since (DriveNightmare writes it off after a while)
     // Ascension's Enraged bosses this arena (EnragedBossHealth): its add and the boss_add_at shares it fell past.
     std::optional<MapEnemy> enraged_add_;

@@ -472,9 +472,13 @@ std::optional<SegmentResult> CastSegment(const float from[3], const float to[3],
 }
 
 bool StartAction(std::uintptr_t character, int id, const char* expectedClass, bool atZeroHp) {
-    if (!g_caps.actions || !character || id < 0) return false;
-    const auto hp = ReadHp(character);
+    const auto hp = character ? ReadHp(character) : std::nullopt;
     if (!hp || hp->hp < 0 || (hp->hp == 0 && !atZeroHp)) return false;
+    return StartPartAction(character, id, expectedClass);
+}
+
+bool StartPartAction(std::uintptr_t character, int id, const char* expectedClass) {
+    if (!g_caps.actions || !character || id < 0) return false;
     const auto count = ReadOr<std::uint32_t>(character + re5::off::kCharActionCount, 0);
     const auto data = ReadOr<std::uintptr_t>(character + re5::off::kCharActionData, 0);
     if (static_cast<std::uint32_t>(id) >= count || count > 512 || !data) return false;

@@ -165,6 +165,13 @@ std::vector<Director::AddSpec> RunController::BeginNightmare(MapBoss& boss, cons
 }
 
 void RunController::DriveNightmare(double now) {
+    const bool held = nightmare_held_ && nightmare_.has_value();
+    if (director_) director_->HoldAdds(held);
+    const double passed = nightmare_tick_at_ < 0.0 ? 0.0 : std::max(0.0, now - nightmare_tick_at_);
+    nightmare_tick_at_ = now;
+    if (held) {
+        for (double& at : nightmare_refills_) at += passed;
+    }
     if (!nightmare_ || !director_ || !run_.active || run_.phase != Phase::ArenaActive) return;
     ArenaMetrics& a = *CurrentArena();
     // A second boss still waiting for a point long after the fight began (a map whose points it can't take): written off, as

@@ -549,6 +549,115 @@ TEST_CASE("Nightmare U-8: Lickers hold the dome, 3 at a time, back 8 s after one
     CHECK(rc.RemainingEnemies() == 1);  // the crew is no part of the arena's count
 }
 
+// The user, 2026-12-20: "Lickers keep spawning and they still don't stay still when something else happens, like when the U-8
+// goes to the ceiling and you can't do much".
+TEST_CASE("Nightmare U-8: no Licker comes while U-8 is out of reach, and the wait for one stands still", "[nightmare]") {
+    Run run({"short:easy", "short:hard"});
+    const std::uint64_t seed = SeedWhere(run, "long", 3, [](const RunMapNode& n) { return n.map_key == 304; });
+    REQUIRE(run.Start(seed, "long"));
+    RunController& rc = run.h.rc;
+    GoTo(rc, 3, 1);
+    rc.HoldNightmareAdds(true);  // left over from a fight before: a new arena starts without it
+    REQUIRE(rc.BeginArena(10.0).ok());
+    std::vector<std::string> crew;
+    const auto tick = [&](double now) {
+        int came = 0;
+        for (const SpawnRequest& s : rc.DirectorTick(now, kNoOne)) {
+            const std::string id = s.boss ? std::string("u8") : "crew" + std::to_string(s.ticket);
+            rc.DirectorSpawned(s.ticket, id);
+            if (!s.crew) continue;
+            crew.push_back(id);
+            ++came;
+        }
+        return came;
+    };
+    const auto kill = [&](double now) {
+        KillEvent k;
+        k.now = now;
+        k.by_player = true;
+        k.enemy_id = crew.front();
+        crew.erase(crew.begin());
+        REQUIRE(rc.OnEnemyKilled(k).counted);
+    };
+    const auto until = [&](double from, double to) {  // ticks of half a second
+        int came = 0;
+        for (double t = from; t < to - 0.001; t += 0.5) came += tick(t);
+        return came;
+    };
+    REQUIRE(tick(11.0) == 3);
+    // One falls at 12 (its place 8 s from the next tick); U-8 goes up at 15, with 5 s of it left, and stays 20 s.
+    kill(12.0);
+    CHECK(until(12.0, 15.0) == 0);
+    rc.HoldNightmareAdds(true);
+    CHECK(until(15.0, 25.0) == 0);
+    // Another falls while it is up there: its place waits too.
+    kill(25.0);
+    CHECK(until(25.0, 35.0) == 0);
+    CHECK(rc.director()->CrewOut() == 1);
+    // Back in reach at 35: the first place has some 5 s left, the second its whole 8.
+    rc.HoldNightmareAdds(false);
+    CHECK(until(35.0, 39.0) == 0);
+    CHECK(until(39.0, 41.5) == 1);
+    CHECK(until(41.5, 42.0) == 0);
+    CHECK(until(42.0, 44.5) == 1);
+    CHECK(rc.director()->CrewOut() == 3);
+    // One asked for as the hold began (its place due that very moment) waits for its end, and comes then.
+    kill(50.0);
+    CHECK(until(50.0, 57.5) == 0);
+    rc.HoldNightmareAdds(true);
+    CHECK(until(57.5, 70.0) == 0);
+    rc.HoldNightmareAdds(false);
+    CHECK(until(70.0, 72.0) == 1);
+    // One already asked of the game whose spawn fails is asked for again a second later: not while held.
+    kill(80.0);
+    CHECK(until(80.0, 88.0) == 0);
+    std::vector<SpawnRequest> asked;
+    for (double t = 88.0; t < 90.0 && asked.empty(); t += 0.5) asked = rc.DirectorTick(t, kNoOne);
+    REQUIRE(asked.size() == 1);
+    rc.DirectorSpawnFailed(asked.front().ticket);
+    rc.HoldNightmareAdds(true);
+    CHECK(until(90.0, 100.0) == 0);
+    rc.HoldNightmareAdds(false);
+    CHECK(until(100.0, 101.0) == 1);
+}
+
+TEST_CASE("Nightmares: an escort called while the boss is out of reach comes once it is back; a second boss is never held", "[nightmare]") {
+    Run run({"short:easy", "short:hard"});
+    const std::uint64_t seed = SeedWhere(run, "long", 3, [](const RunMapNode& n) { return nightmare::Has(n.nightmare, nightmare::kEscort); });
+    REQUIRE(run.Start(seed, "long"));
+    RunController& rc = run.h.rc;
+    GoTo(rc, 3, 1);
+    REQUIRE(rc.BeginArena(10.0).ok());
+    const auto adds = [&](double now) {
+        int came = 0;
+        for (const SpawnRequest& s : rc.DirectorTick(now, kNoOne)) {
+            rc.DirectorSpawned(s.ticket, "unit" + std::to_string(s.ticket));
+            came += s.add && !s.crew && !s.break_in ? 1 : 0;
+        }
+        return came;
+    };
+    for (double t = 10.5; t < 13.0; t += 0.5) (void)adds(t);
+    rc.HoldNightmareAdds(true);
+    REQUIRE(rc.NightmareHealth(0.6, 13.0) == 4);
+    CHECK(adds(13.5) == 0);
+    CHECK(adds(20.0) == 0);
+    rc.HoldNightmareAdds(false);
+    CHECK(adds(20.5) == 4);
+
+    // A second boss asked for while held comes all the same: the arena waits for it.
+    Run two({"short:easy", "short:hard", "long:easy"});
+    const std::uint64_t jill = SeedWhere(two, "long", 7, [](const RunMapNode& n) { return n.map_key == 309; });
+    REQUIRE(two.Start(jill, "long"));
+    RunController& pair = two.h.rc;
+    GoTo(pair, 7, 1);
+    REQUIRE(pair.BeginArena(10.0).ok());
+    pair.HoldNightmareAdds(true);
+    for (int i = 0; i < 4; ++i) {
+        for (const SpawnRequest& s : pair.DirectorTick(11.0 + i, kNoOne)) pair.DirectorSpawned(s.ticket, s.boss ? "jill" : "clone");
+    }
+    CHECK(pair.NightmareSecond() == Director::SecondBoss::Standing);
+}
+
 TEST_CASE("Nightmares: an escort calls 4 Majini at two thirds and one third of its health", "[nightmare]") {
     Run run({"short:easy", "short:hard"});
     const std::uint64_t seed = SeedWhere(run, "long", 3, [](const RunMapNode& n) { return nightmare::Has(n.nightmare, nightmare::kEscort); });

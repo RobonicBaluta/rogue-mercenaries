@@ -3,6 +3,9 @@
 // finished after 92 s). It is pulled nearer once when far and unhurt for a while, then finished; and anywhere, unhurt for
 // kLoneGiveUpSeconds, it is finished (an enemy that can be found and reached gets hurt in a minute; the last-enemy markers
 // show it after kMarkLastQuiet). Finishing is invisible; teleports in sight were the complaint (2026-11-04, 2026-11-18).
+// Only an enemy the arena waits for (VeryLast). A boss's arena counts its boss alone, so each of a Nightmare's Lickers was "the
+// last one" all through the fight: finished after 35 to 49 s unhurt, and three more came 8 s later with nobody having shot them
+// (Discord "Nightmare U8 Cinematics", 2026-12-17 21:19:34; the user, 2026-12-20: "Lickers keep spawning").
 #pragma once
 
 namespace rmre5 {
@@ -15,6 +18,10 @@ constexpr float kLoneNear = 1000.0f;
 constexpr double kLonePullEvery = 20.0;      // seconds between two steps (30 until 2026-11-29)
 constexpr int kMaxLonePulls = 1;             // then, still far and unhurt, it is finished (2 until 2026-11-29)
 constexpr double kLoneGiveUpSeconds = 60.0;  // unhurt this long anywhere: finished
+
+// `outsideCount`: one of a boss's adds, which the arena does not wait for (a second boss is waited for; a champion's men are the
+// count while one stands).
+inline bool VeryLast(int remaining, bool boss, bool outsideCount) { return remaining == 1 && !boss && !outsideCount; }
 
 enum class LoneStep { Wait, Pull, Finish };
 

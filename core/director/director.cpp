@@ -691,7 +691,7 @@ std::vector<SpawnRequest> Director::Tick(double now, const std::vector<PlayerSpo
             it = adds_queued_.erase(it);
             continue;
         }
-        if (now < it->at || (it->spec.with_boss && requested_ == 0)) {
+        if (now < it->at || (it->spec.with_boss && requested_ == 0) || (adds_held_ && !it->spec.second)) {
             ++it;
             continue;
         }
