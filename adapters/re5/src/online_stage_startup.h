@@ -213,6 +213,8 @@ public:
     std::string PeerSkin() const { return peer_ ? peer_->skin : std::string(); }
     // M11b B6: this machine's own selection and the capabilities both share (a guest's shadow run of its seat).
     const online_selection::Selection& LocalSelection() const { return local_; }
+    // The partner's, once the selections met (nullptr before).
+    const online_selection::Selection* PeerSelection() const { return peer_ ? &*peer_ : nullptr; }
     const rm::Capabilities& SharedCapabilities() const { return sharedCaps_; }
     bool MatchesArena(const netprobe::ArenaExchangeStatus& arena) const {
         const auto& snap = arena.snapshot;
@@ -547,8 +549,8 @@ private:
             Abort("Rogue run refused", local_.character + "/" + local_.skin + " with " + peer_->character + "/" + peer_->skin, started);
             return false;
         }
-        if (session_->remaining() != static_cast<int>(budget_)) {
-            Abort("Advertised enemy budget differs", "the run's " + std::to_string(session_->remaining()) + ", advertised " +
+        if (session_->OpeningBudget() != budget_) {
+            Abort("Advertised enemy budget differs", "the run's " + std::to_string(session_->OpeningBudget()) + ", advertised " +
                   std::to_string(budget_));
             return false;
         }

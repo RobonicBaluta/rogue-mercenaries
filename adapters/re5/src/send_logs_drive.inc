@@ -661,7 +661,7 @@ void DriveSendLogs(double now) {
     t.inMatch = InRogueOnlineMatch();
     t.online = onlineMenus || t.inMatch;
     t.atMenus = SendLogsAtMenus();
-    t.host = autopilot::OnlineEntryIsHost() || g->onlineWave.isHost;
+    t.host = OnlineLobbyRole() == 0 || g->onlineWave.isHost;
     if (const std::uint64_t lobby = online_sessions::CurrentLobbyId(); lobby != 0) s.lastLobby = lobby;
     else if (!t.online) s.lastLobby = 0;
     t.lobby = s.lastLobby;

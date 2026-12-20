@@ -31,7 +31,9 @@ struct State {
     /// still loading or dead is left alone.
     std::optional<Write> Step(int gen, int hp, int max, std::uint16_t perMille) {
         if (max <= 0 || hp <= 0) return std::nullopt;
+        bool first = false;
         if (generation != gen) {
+            first = true;
             const int base = appliedMax > 0 && appliedMax != baseMax && max == appliedMax ? baseMax : max;
             *this = {gen, base, max};
         }
@@ -51,7 +53,11 @@ struct State {
             return w;
         }
         w.maxToo = true;
-        w.hp = std::clamp(hp + std::max(0, w.max - max), 1, w.max);  // more room comes filled
+        // More room comes filled; but the match's first raise keeps the health's share of the maximum: an outfit of 1,500 that
+        // was at 900 goes into the next map's match at 600 of the game's 1,000 (online_survivors.h RestoredHp) and is at 900
+        // again here, while a new run's full 1,000 is a full 1,500 (2026-12-20, the outfits' health online).
+        w.hp = first && w.max > max ? static_cast<int>(std::lround(static_cast<double>(hp) * w.max / max)) : hp + std::max(0, w.max - max);
+        w.hp = std::clamp(w.hp, 1, w.max);
         return w;
     }
 };

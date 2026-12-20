@@ -4,6 +4,7 @@ struct OnlineMapGear {
     online_inventory::Inventory cells{};
     std::array<int, online_inventory::kCells> maxima{};
     int hp = 0;
+    int hpMax = 0;  // the maximum `hp` was of (online_survivors.h RestoredHp)
     bool fallen = false;
     bool layoutApplied = false;
     int equipped = -1;
@@ -24,6 +25,7 @@ struct OnlineMapGear {
         cells = before.cells;
         maxima = before.maxima;
         hp = health->hp;
+        hpMax = health->max;
         for (int i = 0; i < kGridCells; ++i) if (cells[i].equipped) equipped = i;
         // The knife or bare hands held: the next map starts with the grid's first gun in hand (Restore switches to it), so
         // the player is not left with the knife.
@@ -119,7 +121,7 @@ struct OnlineMapGear {
         OnlineInventoryLocalView after;
         if (ReadOnlineInventoryLocal(player, after) && after.cells == cells && after.maxima == maxima) {
             const auto health = engine::ReadHp(player);
-            const int target = health ? online_survivors::RestoredHp(fallen, hp, health->max, g->content->economy().coop.revive_health) : 0;
+            const int target = health ? online_survivors::RestoredHp(fallen, hp, health->max, g->content->economy().coop.revive_health, hpMax) : 0;
             if (!health || !target) return Prepare::Failed;
             if (health->hp != target && (!valid() || !engine::WriteHp(player, target))) return Prepare::Failed;
             const auto verified = engine::ReadHp(player);

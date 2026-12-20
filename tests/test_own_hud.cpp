@@ -8,6 +8,7 @@
 
 #include "../adapters/re5/src/hud_layout.h"
 #include "../adapters/re5/src/online_max_health.h"
+#include "../adapters/re5/src/online_survivors.h"
 #include "../adapters/re5/src/own_hud.h"
 #include "../adapters/re5/src/own_hud_perks.h"
 #include "../adapters/re5/src/settings.h"
@@ -131,14 +132,44 @@ TEST_CASE("What a shot cost rises beside the mod's ring as it does beside the ga
     CHECK(hudlayout::BesideRing(mine, 800.0f, 500.0f).x == mine.x);
 }
 
+TEST_CASE("A max health raised inside a match comes filled; the match's own first one keeps the health's share", "[ownhud][online]") {
+    // Barry's S.T.A.R.S. outfit (x1.5) on a new run's full 1,000: a full 1,500, as a solo run starts.
+    onlinemax::State s;
+    auto w = s.Step(1, 1000, 1000, 1500);
+    REQUIRE(w);
+    CHECK(w->max == 1500);
+    CHECK(w->hp == 1500);
+    // Midnight Wesker's 0.7: a full 700.
+    onlinemax::State low;
+    w = low.Step(1, 1000, 1000, 700);
+    REQUIRE(w);
+    CHECK(w->max == 700);
+    CHECK(w->hp == 700);
+    // A perk taken later in the same match: its room comes filled (solo's own rule), the hurt stays.
+    w = s.Step(1, 900, 1500, 1800);
+    REQUIRE(w);
+    CHECK(w->hp == 1200);
+    // The next map: 900 of 1,500 goes in as 600 of the game's 1,000, and is 900 of 1,500 again.
+    const int in = online_survivors::RestoredHp(false, 900, 1000, 0.5, 1500);
+    CHECK(in == 600);
+    onlinemax::State next;
+    w = next.Step(2, in, 1000, 1500);
+    REQUIRE(w);
+    CHECK(w->hp == 900);
+    // Saved without its maximum (an older save), or with one no larger than this one's: as it was.
+    CHECK(online_survivors::RestoredHp(false, 900, 1000, 0.5) == 900);
+    CHECK(online_survivors::RestoredHp(false, 650, 1000, 0.5, 700) == 650);
+    CHECK(online_survivors::RestoredHp(true, 0, 1000, 0.5, 1500) == 500);
+}
+
 TEST_CASE("A max health share online is of the game's own maximum, never added twice", "[ownhud][online]") {
     onlinemax::State s;
-    // Field Medkit's x1.2 on a partner's copy at 900 of 1,000: 1,200, the new room filled.
+    // Field Medkit's x1.2 on a partner's copy at 900 of 1,000: 1,200, at the same nine tenths of it.
     auto w = s.Step(1, 900, 1000, 1200);
     REQUIRE(w);
     CHECK(w->maxToo);
     CHECK(w->max == 1200);
-    CHECK(w->hp == 1100);
+    CHECK(w->hp == 1080);
     CHECK(s.Shared(1));
     CHECK_FALSE(s.Shared(2));
     // Every heartbeat says it again: nothing more to write.

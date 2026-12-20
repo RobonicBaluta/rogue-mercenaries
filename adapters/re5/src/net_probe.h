@@ -9,6 +9,7 @@
 #include "online_inventory_codec.h"
 #include "online_chest_codec.h"
 #include "online_bonus.h"
+#include "online_stuck.h"
 #include "online_supply.h"
 #include "online_specials_codec.h"
 #include "online_reward_codec.h"
@@ -139,6 +140,11 @@ std::optional<online_bonus::Report> LatestBonusReport(std::uint64_t epoch);
 // game thread (an older or repeated one changes nothing).
 bool SendSupply(const online_supply::Message& message);
 std::optional<online_supply::Message> LatestSupply(std::uint64_t epoch);
+
+// An arena that does not start (desk online-3, 2026-12-20; online_stuck.h, "RMQ1"), bound to the two games' handshake and not
+// to an arena: the host's word for the guest, the guest's answer for the host; the partner's newest of this match.
+bool SendStuck(const online_stuck::Message& message);
+std::optional<online_stuck::Message> LatestStuck();
 
 bool SendChestState(const online_chest::State& state);
 bool SendChestRequest(const online_chest::Request& request);

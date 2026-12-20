@@ -105,9 +105,11 @@ void SetRogueLobbyReady();
 /// (the host's) is then cancelled in the lobby's input (entry::Input). False once RE5 is starting the arena.
 bool TakeBackRogueLobbyReady();
 /// The host's start held while its lobby partner is not known to have Rogue Mercenaries (online_lobby_gate.h, 2026-12-10,
-/// the 9 Dec tester logs): RE5's start is not pressed for them, and a start prompt already up goes back (entry::Input).
-void HoldHostStart(bool hold);
-/// RE5's own value for the partner in the ready lobby (+0x670): -1 none seen, 2 ready.
+/// the 9 Dec tester logs), or while a seat does not hold the costume its player readied (online_costume_watch.h,
+/// 2026-12-20): RE5's start is not pressed, and a start prompt already up goes back (entry::Input). `until`: what the log
+/// says it waits for.
+void HoldHostStart(bool hold, const char* until = "the partner's Rogue hello is heard");
+/// The partner in the ready lobby: -1 nobody in the seat, 1 choosing, 2 ready (RE5's +0x670, whose 0 is an empty seat).
 int RogueLobbyPartnerState();
 /// The partner seat's costume slot in RE5's ready lobby (game work +0x600 + 4 * that seat; -1 none). It is the partner's
 /// current pick once it reached this machine (each pick is worn as it is made, and sent again once both are here);
@@ -115,10 +117,16 @@ int RogueLobbyPartnerState();
 int RogueLobbyPartnerCostume();
 /// Inside the Rogue lobby's driver (game thread): this machine's seat wears costume slot `costume` the way RE5's lobby
 /// changes it (game work +0x600 + 4 * seat and the lobby's copy, the partner sent the change). The seat, or -1 when it
-/// could not.
-int WearLobbyCostume(int costume);
+/// could not. `quiet`: no log line (the sends every few seconds while both wait).
+int WearLobbyCostume(int costume, bool quiet = false);
 /// The costume slot this machine's seat last wore in this lobby (-1: none yet).
 int WornLobbyCostume();
+/// The costume slot RE5's lobby holds for this machine's own seat now (-1: not read).
+int LobbySeatCostume();
+/// The costume slot of the pick the partner published in the Steam lobby (-1: none known), for the host's start
+/// (online_lobby_gate.inc) and the match's setup (host.cpp).
+void SetPartnerPickCostume(int costume);
+int PartnerPickCostume();
 online_lobby::Browser GetOnlineBrowser();
 void SubmitBrowserPointer(online_lobby::PointerRequest request);
 void CompleteOnlineBrowser();

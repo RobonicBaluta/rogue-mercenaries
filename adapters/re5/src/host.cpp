@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <mutex>
 #include <string>
+#include <utility>
 
 #include "autopilot.h"
 #include "director.h"
@@ -18,6 +19,7 @@
 #include "host_early_gate.h"
 #include "log.h"
 #include "memory.h"
+#include "online_costume_watch.h"
 #include "online_sessions.h"
 #include "re5_layout.h"
 
@@ -67,6 +69,21 @@ void __cdecl SetupDetour() {
             if (voted >= 0 && SafeStore<int>(before->object + re5::off::kGameWorkStage, online_maps::NativeRow(voted)) && host)
                 ArmEarlyOnlineGate(voted);
             if (const int stage = OnlineSetupStage(host); online_maps::IsCampaign(stage)) onlineCampaign = stage;
+            // Both seats load the match in what their players readied in the lobby (online_costume_watch.h, 2026-12-20): RE5
+            // had put the host's seat back to Chris after its READY as Jill. A map travel's seats are the running match's.
+            if (voted < 0) {
+                const int partnerSeat = 1 - localSeat;
+                for (const auto& [seat, wanted] : {std::pair<int, int>{localSeat, autopilot::WornLobbyCostume()},
+                                                   std::pair<int, int>{partnerSeat, autopilot::PartnerPickCostume()}}) {
+                    if (seat < 0 || seat > 1) continue;
+                    const std::uintptr_t at = before->object + re5::off::kGameWorkCharacter + static_cast<std::size_t>(seat) * 4;
+                    const int held = ReadOr<std::int32_t>(at, -1);
+                    const int costume = online_costume::SetupCostume(wanted, held);
+                    if (costume >= 0 && SafeStore<std::int32_t>(at, costume))
+                        RM_LOGW("host: seat %d (the %s's) goes into the match in costume slot %d, as its player chose; RE5 had slot %d",
+                                seat, seat == localSeat ? "player" : "partner", costume, held);
+                }
+            }
         }
     }
     g_origSetup();

@@ -1,5 +1,6 @@
 #include "hook_create.h"
 #include "online_sessions.h"
+#include "online_save_mark.h"
 #include "online_try.h"
 
 #include <algorithm>
@@ -1515,7 +1516,7 @@ std::vector<online_lobby::Listing> ListedHosts() {
         if (const auto level = Digits(ReadLobbyDigits(lobby, kLobbyAscensionKey), 2)) listing.ascension = static_cast<int>(*level);
         if (const auto run = Digits(ReadLobbyDigits(lobby, kLobbyContinueKey), 20); run && *run) {
             const auto arena = Digits(ReadLobbyDigits(lobby, kLobbyContinueArenaKey), 3);
-            listing.savedArena = arena && *arena ? static_cast<int>(*arena) : 1;
+            listing.savedArena = arena && *arena ? std::max(1, savemark::Arena(static_cast<int>(*arena))) : 1;
         }
         listing.perks = ReadLobbyText(lobby, kLobbyPerksKey, kPerksLimit);
         listing.look = ReadLobbyText(lobby, kLobbyLookKey, kLookLimit);
@@ -1582,6 +1583,14 @@ std::string HostLobbyDaily() {
 }
 
 std::uint64_t CurrentLobbyId() { return g_discoveryLayout.load() ? CurrentLobby() : 0; }
+
+int LobbyMembers() {
+    const auto lobby = CurrentLobbyId();
+    const auto matchmaking = lobby ? Matchmaking() : 0;
+    const auto methods = matchmaking ? ReadOr<std::uintptr_t>(matchmaking, 0) : 0;
+    const auto memberCount = methods ? ReadOr<GetMemberCountFn>(methods + 0x44, nullptr) : nullptr;
+    return memberCount ? std::clamp(memberCount(matchmaking, lobby), 0, 8) : -1;
+}
 
 std::string DiscoveryBuild() { return DiscoveryTag(); }
 

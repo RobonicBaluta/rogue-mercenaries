@@ -6,6 +6,7 @@
 #include "../adapters/re5/src/online_shop_heals.h"
 #include "../adapters/re5/src/online_arena_codec.h"
 #include "../adapters/re5/src/online_character_pick.h"
+#include "../adapters/re5/src/online_check.h"
 #include "../adapters/re5/src/online_stage_results_bridge.h"
 #include "../adapters/re5/src/online_stage_results_runtime.h"
 #include "../adapters/re5/src/online_stage_reward_inventory.h"
@@ -605,8 +606,8 @@ TEST_CASE("online session continues the same core run through shop route and a s
 TEST_CASE("online reward overflow settles once at the core catalog price", "[online][online_run][online_reward_overflow]") {
     const auto loaded = Content::LoadFromDirectory(test::ConfigDir());
     REQUIRE(loaded.ok());
-    bool exercised = false;
-    for (std::uint64_t seed = 1; seed <= 50 && !exercised; ++seed) {
+    bool whole = false, one = false;  // a bundle with no room at all, one unit of one
+    for (std::uint64_t seed = 1; seed <= 80 && !(whole && one); ++seed) {
         HostSession host(loaded.content, {}, Capabilities::All());
         REQUIRE(host.AllowOnlyClasses({"uEm10"}).ok());
         REQUIRE(host.Start({"chris", ""}, {"sheva", ""}, seed, 0, 1.0).ok());
@@ -635,9 +636,13 @@ TEST_CASE("online reward overflow settles once at the core catalog price", "[onl
         const auto catalog = std::find_if(loaded.content->loadouts().equipment.begin(), loaded.content->loadouts().equipment.end(),
             [&](const auto& entry) { return entry.game_item == index->game_item && entry.price > 0; });
         REQUIRE(catalog != loaded.content->loadouts().equipment.end());
+        // The catalog's price is the bundle's (30 handgun rounds for 600), as the shop sells it: never 600 a round.
+        const int left = whole ? 1 : index->count;
+        const std::int64_t pays = std::max<std::int64_t>(1, catalog->price * left / std::max(1, catalog->bundle));
+        if (index->count == catalog->bundle && left == index->count) CHECK(pays == catalog->price);
         const auto before = host.SnapshotForSeat(1, 202.0)->supplies;
         std::vector<int> counts(batch->items.size(), 0);
-        counts[static_cast<std::size_t>(index - batch->items.begin())] = 1;
+        counts[static_cast<std::size_t>(index - batch->items.begin())] = left;
         CHECK_FALSE(host.SettleRewardGrants(1, batch->revision + 1, counts));
         CHECK_FALSE(host.SettleRewardGrants(1, batch->revision, {-1}));
         auto tooMany = counts;
@@ -646,20 +651,22 @@ TEST_CASE("online reward overflow settles once at the core catalog price", "[onl
         CHECK(host.SnapshotForSeat(1, 202.0)->supplies == before);
         REQUIRE(host.PendingGrantsForSeat(1));
         REQUIRE(host.SettleRewardGrants(1, batch->revision, counts));
-        CHECK(host.SnapshotForSeat(1, 202.0)->supplies == before + catalog->price);
+        CHECK(host.SnapshotForSeat(1, 202.0)->supplies == before + pays);
         CHECK_FALSE(host.PendingGrantsForSeat(1));
         CHECK(host.SettleRewardGrants(1, batch->revision, counts));
         CHECK_FALSE(host.SettleRewardGrants(1, batch->revision, {}));
-        CHECK(host.SnapshotForSeat(1, 202.0)->supplies == before + catalog->price);
+        CHECK(host.SnapshotForSeat(1, 202.0)->supplies == before + pays);
         if (const auto other = host.PendingGrantsForSeat(0)) {
             const auto after = host.SnapshotForSeat(0, 202.0)->supplies;
             REQUIRE(host.SettleRewardGrants(0, other->revision, {}));
             CHECK(host.SettleRewardGrants(0, other->revision, std::vector<int>(other->items.size(), 0)));
             CHECK(host.SnapshotForSeat(0, 202.0)->supplies == after);
         }
-        exercised = true;
+        if (catalog->bundle > 1 && left == index->count && left > 1) whole = true;
+        else if (catalog->bundle > 1 && left == 1) one = true;
     }
-    REQUIRE(exercised);
+    REQUIRE(whole);
+    REQUIRE(one);
 }
 
 TEST_CASE("online combat HUD uses the real team wallet, private kill credit and actual net health loss", "[online][combat_hud]") {
@@ -1664,6 +1671,188 @@ TEST_CASE("online heals: the host's seat in the session, the guest's numbers in 
     hit.now = 7.5;
     CHECK(host.Incoming(0, hit)->multiplier > 0.0);
     CHECK_FALSE(host.Healed(2, spray));
+}
+
+// Desk online-3 (the 0.3.9i logs: "perks don't seem to work"): an outfit's health never reached an online run, only its
+// perks' did. The share each PC puts on a player is now the outfit's, the perks' and the run's together, as a solo start's.
+TEST_CASE("online max health: the outfit's own health as a solo run has it", "[online][online_run][online_health]") {
+    const auto loaded = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(loaded.ok());
+    int outfits = 0, changed = 0;
+    for (const CharacterDef& ch : loaded.content->characters()) {
+        for (const SkinDef& skin : ch.skins) {
+            INFO(ch.id << " " << skin.id);
+            HostSession host(loaded.content, {}, Capabilities::All());
+            OnlineSeatContext seat;
+            seat.unlocked_characters = {ch.id, skin.id, "chris", "chris_bsaa"};
+            if (skin.mod) seat.installed_mod_skins.insert(skin.id);
+            REQUIRE(host.SetSeatContext(0, seat).ok());
+            REQUIRE(host.SetSeatContext(1, seat).ok());
+            REQUIRE(host.AllowOnlyClasses({"uEm10"}).ok());
+            const auto started = host.Start({ch.id, skin.id}, {"chris", "chris_bsaa"}, 5, 0, 1.0);
+            if (ch.tester_only || !ch.enabled) continue;  // never online
+            INFO(started.message);
+            REQUIRE(started.ok());
+            ++outfits;
+            double build = 0.0, run = 0.0;
+            REQUIRE(host.WithSeatRun(0, [&](const RunController& rc) {
+                build = rc.state().character.build.max_health_mult;
+                run = rc.state().stats.max_health;
+            }));
+            CHECK(host.MaxHealthShare(0) == Catch::Approx(build * (1.0 + run)));
+            changed += std::abs(build - 1.0) > 0.001;
+            // The ONLINE CHECK card reckons the same from a run of its own.
+            const auto solo = rmre5::online_check::WantOf(loaded.content, seat, Capabilities::All(), ch.id, skin.id, 0);
+            REQUIRE(solo);
+            CHECK(solo->health == Catch::Approx(host.MaxHealthShare(0)));
+            CHECK(solo->guns.empty());  // no start gun given: none asked for
+            const auto hud = host.CombatHud(2.0);
+            REQUIRE(hud);
+            // The wire says it only when a seat's is not the game's own.
+            const bool said = hud->stop && hud->stop->maxHealth[0] != 1000;
+            CHECK(said == (std::abs(host.MaxHealthShare(0) - 1.0) > 0.0005));
+        }
+    }
+    CHECK(outfits > 40);
+    CHECK(changed >= 2);  // Barry's S.T.A.R.S. armour and Midnight Wesker at least
+}
+
+// Desk online-3, S1: the ONLINE CHECK card names what differs from solo and nothing else.
+TEST_CASE("online check: health, guns and perks that differ from solo are named, nothing when they agree", "[online][online_run][online_check]") {
+    namespace check = rmre5::online_check;
+    const auto loaded = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(loaded.ok());
+    const auto& content = *loaded.content;
+    const auto record = [&](const char* id) { return check::RecordOf(content, id); };
+    const std::uint32_t px4 = record("px4"), mp5 = record("h_and_k_mp5"), m92f = record("m92f");
+    REQUIRE(px4);
+    REQUIRE(mp5);
+    check::Want want;
+    want.health = 1.5;
+    want.guns = {px4};
+    want.perks = {"barry_magnum_specialist"};
+    check::Have have;
+    have.baseMax = 1000;
+    have.max = 1500;
+    have.guns = {{px4, 0x0201u, rmre5::start_items::kKnife}};
+    have.perks = std::set<std::string>{"barry_magnum_specialist"};
+    CHECK(check::Differences(content, want, have).empty());
+    have.max = 1000;
+    have.guns = {{mp5, 0x0202u}};
+    have.perks->clear();
+    const auto rows = check::Differences(content, want, have);
+    REQUIRE(rows.size() == 3);
+    CHECK(rows[0] == check::Row{"Health 1,000", "should be 1,500"});
+    CHECK(rows[1].bad == content.FindWeapon("px4")->name + " missing");
+    CHECK(rows[1].should == content.FindWeapon("h_and_k_mp5")->name + " instead");
+    CHECK(rows[2].bad.ends_with(" missing"));
+    CHECK(check::Line(rows).find("Health 1,000 (should be 1,500); ") == 0);
+    // A gun too many, and the partner's rows carry their name.
+    have = {};
+    have.guns = {{px4, m92f}};
+    const auto extra = check::Differences(content, want, have, "Sheva: ");
+    REQUIRE(extra.size() == 1);
+    CHECK(extra[0].bad == "Sheva: " + content.FindWeapon("m92f")->name);
+    // What could not be read is not held against anybody.
+    CHECK(check::Differences(content, want, {}).empty());
+    CHECK(check::Thousands(12345678) == "12,345,678");
+    CHECK(check::Thousands(700) == "700");
+}
+
+// An equipped perk is at work in the host's run of that seat, each one of every character's.
+TEST_CASE("online check: every perk a player can equip is in the host's run of their seat", "[online][online_run][online_check]") {
+    const auto loaded = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(loaded.ok());
+    std::set<std::string> perks;
+    for (const CharacterDef& ch : loaded.content->characters()) {
+        if (ch.tester_only || !ch.enabled || ch.skins.empty()) continue;
+        for (const PerkDef& perk : loaded.content->perks()) {
+            const int slot = perk.category == PerkCategory::Style ? 0 : perk.category == PerkCategory::Supply ? 1 : perk.category == PerkCategory::Support ? 2 : -1;
+            if (slot < 0 || !perk.enabled || perk.run_only) continue;
+            if (!perk.characters.empty() && std::find(perk.characters.begin(), perk.characters.end(), ch.id) == perk.characters.end()) continue;
+            INFO(ch.id << " " << perk.id);
+            OnlineSeatContext seat;
+            seat.unlocked_characters = {ch.id, ch.skins.front().id, "chris", "chris_bsaa"};
+            if (ch.skins.front().mod) seat.installed_mod_skins.insert(ch.skins.front().id);
+            seat.unlocked_perks = {perk.id};
+            seat.equipped[static_cast<std::size_t>(slot)] = perk.id;
+            HostSession host(loaded.content, {}, Capabilities::All());
+            REQUIRE(host.SetSeatContext(0, seat).ok());
+            OnlineSeatContext partner = seat;  // Chris, with no perk of his own
+            partner.equipped = {};
+            REQUIRE(host.SetSeatContext(1, partner).ok());
+            REQUIRE(host.AllowOnlyClasses({"uEm10"}).ok());
+            REQUIRE(host.Start({ch.id, ch.skins.front().id}, {"chris", "chris_bsaa"}, 5, 0, 1.0).ok());
+            const auto want = rmre5::online_check::WantOf(loaded.content, seat, Capabilities::All(), ch.id, ch.skins.front().id, 0);
+            REQUIRE(want);
+            rmre5::online_check::Have have;
+            have.perks.emplace();
+            REQUIRE(host.WithSeatRun(0, [&](const RunController& rc) {
+                for (const auto& [id, stacks] : rc.state().perks)
+                    if (stacks > 0) have.perks->insert(id);
+            }));
+            CHECK(want->perks.count(perk.id) == 1);
+            CHECK(rmre5::online_check::Differences(*loaded.content, *want, have).empty());
+            perks.insert(perk.id);
+        }
+    }
+    for (const PerkDef& perk : loaded.content->perks()) {  // every perk there is to equip was looked at
+        if (perk.enabled && !perk.run_only && (perk.category == PerkCategory::Style || perk.category == PerkCategory::Supply || perk.category == PerkCategory::Support)) {
+            INFO(perk.id);
+            CHECK(perks.count(perk.id) == 1);
+        }
+    }
+}
+
+// Desk online-3: the four perks whose good half only solo runs have do not weaken the heals online.
+TEST_CASE("online heals: a perk that only works solo does not cost the heals", "[online][online_run][online_combat]") {
+    const auto loaded = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(loaded.ok());
+    const struct { const char* character; const char* perk; } cases[] = {
+        {"chris", "chris_iron_grip"}, {"rebecca", "rebecca_chemist"}, {"hunk", "hunk_neck_snap"}, {"sherry", "sherry_regeneration"}};
+    for (const auto& c : cases) {
+        INFO(c.perk);
+        const PerkDef* perk = loaded.content->FindPerk(c.perk);
+        REQUIRE(perk != nullptr);
+        REQUIRE(perk->build);
+        CHECK(perk->build->heal_mult < 1.0);  // solo keeps its cost
+        const SkinBuild online = OnlinePerkBuild(*perk->build);
+        CHECK(online.heal_mult == 1.0);
+        CHECK(online.break_grabs == perk->build->break_grabs);
+        OnlineSeatContext seat;
+        const CharacterDef* character = loaded.content->FindCharacter(c.character);
+        REQUIRE(character != nullptr);
+        const std::string skin = character->skins.front().id;
+        seat.unlocked_characters = {c.character, skin};
+        if (character->skins.front().mod) seat.installed_mod_skins.insert(skin);
+        seat.unlocked_perks.insert(c.perk);
+        seat.equipped[0] = c.perk;
+        HostSession host(loaded.content, {}, Capabilities::All());
+        REQUIRE(host.SetSeatContext(0, seat).ok());
+        REQUIRE(host.SetSeatContext(1, seat).ok());
+        REQUIRE(host.AllowOnlyClasses({"uEm10"}).ok());
+        const auto started = host.Start({c.character, skin}, {c.character, skin}, 5, 0, 1.0);
+        INFO(started.message);
+        REQUIRE(started.ok());
+        for (const int s : {0, 1}) {
+            bool worn = false;
+            double heals = 0.0;
+            REQUIRE(host.WithSeatRun(s, [&](const RunController& rc) {
+                worn = rc.state().perks.count(c.perk) > 0;
+                heals = rc.state().character.build.heal_mult;
+            }));
+            CHECK(worn);
+            CHECK(heals >= 1.0);
+        }
+    }
+    // A perk whose weaker heals pay for something online has too keeps them.
+    for (const PerkDef& p : loaded.content->perks()) {
+        if (!p.build || p.build->heal_mult >= 1.0) continue;
+        const SkinBuild& b = *p.build;
+        const bool soloOnly = b.break_grabs || !b.pickup_as.empty() || b.melee_execute_below > 0.0 || b.regen.per_second > 0.0;
+        INFO(p.id);
+        CHECK(OnlinePerkBuild(b).heal_mult == (soloOnly ? 1.0 : b.heal_mult));
+    }
 }
 
 // M11b B2: the online run opens what the host has opened (its bosses beaten), and nothing else of the host's profile.

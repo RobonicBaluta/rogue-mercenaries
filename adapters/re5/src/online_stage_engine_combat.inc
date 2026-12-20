@@ -485,6 +485,10 @@ struct OnlineStageCombat {
         RM_LOGW("online combat: stopped: %s", error.c_str());
     }
 
+    // A saved run back at a won arena's reward (OnlineExperimentalStartup::wonStart): how long it is "running" on the wire.
+    static constexpr double kWonStartSeconds = 2.0;
+    double wonUntil = 0.0;
+
     bool Begin(OnlineExperimentalStartup& startup, double now) {
         if (started || aborted || !startup.host || !startup.bridge ||
             startup.bridge->phase() != online_startup::Phase::HostPrepared || !startup.epoch ||
@@ -503,8 +507,23 @@ struct OnlineStageCombat {
         }
         startup.bridge->Tick(now);
         auto* session = startup.bridge->Session();
-        if (!session || !session->active() || session->remaining() != static_cast<int>(startup.budget)) {
+        if (session && session->ResumedCleared() != startup.wonStart) session = nullptr;
+        if (!session || (!startup.wonStart && !session->active()) || session->OpeningBudget() != startup.budget) {
             Stop(startup, "The online run could not start."); return false;
+        }
+        if (startup.wonStart) {
+            // A won arena's save: the guest's start needs an arena running, so it is told so for a moment, then won (Tick).
+            started = true;
+            startedAt = now;
+            wonUntil = now + kWonStartSeconds;
+            nextSnapshot = now;
+            lastActivity = now;
+            g->onlineWave.displayPhase = 1;
+            g->onlineWave.displayRemaining = 0;
+            g->onlineWave.message = "Back to your arena's reward.";
+            RM_LOGI("online resume: host: arena %d was won before the save (epoch %llu): its reward comes back in %.0f s", g->onlineWave.arenaNumber,
+                    static_cast<unsigned long long>(context.epoch), kWonStartSeconds);
+            return true;
         }
         for (int seat = 0; seat < 2; ++seat) {
             const auto hp = engine::ReadHp(context.actors[seat].object);
@@ -656,8 +675,37 @@ struct OnlineStageCombat {
         }
     }
 
+    // The won arena's few moments of "running" on the wire, then its clear again: the same result, nothing spawned or paid.
+    void TickWonStart(OnlineExperimentalStartup& startup, double now) {
+        auto* session = startup.bridge ? startup.bridge->Session() : nullptr;
+        if (!session || !session->ResumedCleared()) {
+            Stop(startup, "The saved run's reward could not be opened."); return;
+        }
+        if (now < wonUntil) {
+            if (now < nextSnapshot) return;
+            if (!Publish(startup, netprobe::ArenaPhase::Active, static_cast<int>(startup.budget))) {
+                Stop(startup, "Arena state could not be sent."); return;
+            }
+            nextSnapshot = now + 0.4;
+            return;
+        }
+        if (!Publish(startup, netprobe::ArenaPhase::Cleared, 0)) {
+            Stop(startup, "The arena's end could not be confirmed."); return;
+        }
+        cleared = true;
+        clearedAt = now;
+        g->onlineWave.displayPhase = 2;
+        g->onlineWave.displayRemaining = 0;
+        g->onlineWave.message = "Online Rogue arena cleared.";
+        RM_LOGI("online resume: host: arena %d's reward opens again", g->onlineWave.arenaNumber);
+    }
+
     void Tick(OnlineExperimentalStartup& startup, double now) {
         if (!started || aborted || cleared) return;
+        if (startup.wonStart) {
+            TickWonStart(startup, now);
+            return;
+        }
         std::vector<rm::PlayerSpot> spots;
         auto* session = startup.bridge ? startup.bridge->Session() : nullptr;
         if (!session || !session->active()) {

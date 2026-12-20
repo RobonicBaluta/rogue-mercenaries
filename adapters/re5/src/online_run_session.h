@@ -354,15 +354,35 @@ public:
     // as JSON. Empty when the run is not between arenas.
     std::optional<std::string> SaveResume() {
         if (!run_ || run_->phase() != rm::Phase::RouteSelection || !run_->state().route_chosen) return std::nullopt;
+        return WriteResume({});
+    }
+
+    // The run the moment its arena was won (the Online: what broke workshop, 2026-12-20: "the run is saved the moment an arena
+    // is cleared"; until then only the next map's load saved it, and a drop on the results lost the arena): the same save with
+    // the arena's result and both seats' reward offers as CompleteArena drew them, before either player took one. Resume then
+    // comes back to that reward on the won arena's map, with nothing left to fight. Empty once a seat has gone on from the
+    // results (its reward is in its bag by then), and for the run's last arena (nothing comes after it). `budget`: the
+    // arena's enemies as the host announced them, which the resumed arena opens with again.
+    std::optional<std::string> SaveCleared(std::uint32_t budget) {
+        if (!run_ || run_->phase() != rm::Phase::ArenaResults || finishedArena_ <= 0 || budget == 0 ||
+            run_->state().arena_index >= run_->state().arena_count || resultsReady_[0] || resultsReady_[1]) return std::nullopt;
+        return WriteResume({{"cleared", finishedArena_}, {"budget", budget}});
+    }
+
+private:
+    std::optional<std::string> WriteResume(const nlohmann::json& more) {
         nlohmann::json own = {{"box", nlohmann::json::array()}};
         for (const auto& b : box_) own["box"].push_back({{"item", b.item}, {"count", b.count}});
         if (!run_->SaveResumePoint(own.dump()).ok() || !run_->profile().active_run) return std::nullopt;
         const auto& cp = *run_->profile().active_run;
-        const nlohmann::json saved = {{"run_id", cp.run_id}, {"character", cp.character_id}, {"seed", cp.seed},
-                                      {"arenas_cleared", cp.arenas_cleared}, {"kills", cp.kills},
-                                      {"credits_pending", cp.credits_pending}, {"run", cp.resume}, {"session", cp.resume_adapter}};
+        nlohmann::json saved = {{"run_id", cp.run_id}, {"character", cp.character_id}, {"seed", cp.seed},
+                                {"arenas_cleared", cp.arenas_cleared}, {"kills", cp.kills},
+                                {"credits_pending", cp.credits_pending}, {"run", cp.resume}, {"session", cp.resume_adapter}};
+        if (more.is_object()) saved.update(more);
         return saved.dump();
     }
+
+public:
 
     // The run again from SaveResume's JSON, at the arena it was saved before (its planned map), with Start's checks: the
     // seats' contexts, the class allowlist, the map pool and champion fights set first. The team box comes back too.
@@ -416,17 +436,26 @@ public:
             return rm::Status::Error(rm::ErrorCode::NotEligible, "the saved run's next arena is not in the online map pool");
         candidate->SetArenaPool(arenaPool_ ? *arenaPool_ : std::vector<int>{stage}, stage);
         candidate->SetMapStage(stage);
-        rm::Status status = candidate->BeginArena(now);
-        if (!status.ok()) return status;
-        if (!candidate->DirectorActive())
+        // A save made as its arena was won (SaveCleared): back at that arena's results, no fight and no director.
+        const int cleared = j.contains("cleared") && j["cleared"].is_number_integer() ? j["cleared"].get<int>() : 0;
+        const auto budget = j.contains("budget") && j["budget"].is_number_unsigned() ? j["budget"].get<std::uint32_t>() : 0u;
+        if (cleared > 0) {
+            const auto& results = candidate->state().results;
+            const bool won = std::any_of(results.begin(), results.end(), [&](const auto& r) { return r.arena == cleared && r.stop_id.empty(); });
+            if (candidate->phase() != rm::Phase::ArenaResults || candidate->state().arena_index != cleared || !won || budget == 0)
+                return rm::Status::Error(rm::ErrorCode::InvalidArgument, "the saved run's won arena cannot be read");
+        } else if (const rm::Status status = candidate->BeginArena(now); !status.ok()) {
+            return status;
+        } else if (!candidate->DirectorActive()) {
             return rm::Status::Error(rm::ErrorCode::InvalidEncounter, "online arena director was not created");
-        if (allowedClasses_) {
+        }
+        if (cleared == 0 && allowedClasses_) {
             // A champion fight's director holds its champion alone: its map's own classes (the adds) are marked too.
             for (const auto* roster : {&candidate->director()->map().roster, &content_->FindMapByStage(stage)->roster})
                 for (const auto& enemy : *roster)
                     if (!Allowed(enemy.unit_class)) candidate->DirectorClassUnavailable(enemy.unit_class);
         }
-        LeaveOutBossAdds(*candidate);
+        if (cleared == 0) LeaveOutBossAdds(*candidate);
         std::vector<BoxItem> box;
         const nlohmann::json session = nlohmann::json::parse(own.value(), nullptr, false);
         if (session.is_object() && session.contains("box") && session["box"].is_array()) {
@@ -445,13 +474,24 @@ public:
         }
         initialStage_ = stage;
         arenaStartedAt_ = now;
+        if (cleared > 0) {
+            finishedArena_ = cleared;
+            lastCompletedAt_ = now;
+            resumedCleared_ = true;
+            clearedBudget_ = budget;
+        }
         TakeLook();
         return rm::Status::Success();
     }
+    // Resume from SaveCleared: the arena this session opened on is won already. Until FinishArena gives its result.
+    bool ResumedCleared() const { return run_ && resumedCleared_ && !resultTaken_; }
+    // The enemies the host announces for it (the won arena's own, as it was announced).
+    std::uint32_t OpeningBudget() const { return ResumedCleared() ? clearedBudget_ : static_cast<std::uint32_t>(std::max(0, remaining())); }
 
     // Once the inventory barrier is fully acknowledged, exclude the elapsed
     // preparation time from this arena's time/rating. Never apply it twice.
     bool CompensateStartup(double now) {
+        if (ResumedCleared() && !startupCompensated_ && std::isfinite(now)) return startupCompensated_ = true;  // no clock runs
         if (!active() || startupCompensated_ || !std::isfinite(now) || now < arenaStartedAt_ ||
             now - arenaStartedAt_ > 3600.0) return false;
         run_->PauseArenaClock(now - arenaStartedAt_);
@@ -529,7 +569,10 @@ public:
         }
         rm::SeatScope scope(*run_, seat);
         if (!scope.ok()) return rm::Status::Error(rm::ErrorCode::InvalidIndex, "no such player seat");
-        const auto status = run_->SwapStartingWeapon(id);
+        // An outfit that starts with its own guns only keeps the one in hand beside a supply perk's of its kind (as offline,
+        // where the costume's gun is the one replaced).
+        const auto& build = run_->state().character.build;
+        const auto status = run_->SwapStartingWeapon(id, build.only_build_weapons && build.starting_weapon == id);
         if (status.ok()) observed = id;
         return status;
     }
@@ -978,6 +1021,13 @@ public:
     }
 
     rm::Result<rm::ArenaResult> FinishArena(double now) {
+        if (ResumedCleared()) {  // won before the save: its result as it was, once
+            const rm::ArenaResult* won = FinishedArenaResult();
+            if (!won || !std::isfinite(now)) return rm::Status::Error(rm::ErrorCode::ArenaNotComplete, "the won arena's result is gone");
+            resultTaken_ = true;
+            lastCompletedAt_ = std::max(lastCompletedAt_, now);
+            return *won;
+        }
         if (!active() || !std::isfinite(now) || (!cut_ && !timeUp_ && (!run_->IsArenaComplete() || !live_.empty() || !pending_.empty())))
             return rm::Status::Error(rm::ErrorCode::ArenaNotComplete, "online arena is not complete");
         auto result = run_->CompleteArena(now, cut_ ? rm::ArenaEnd::Cut : rm::ArenaEnd::Cleared);
@@ -1027,13 +1077,17 @@ public:
         const auto& a = run_->state().arenas.back();
         return a.hits > 0 || !a.Untouched();
     }
-    // A seat's max health as a share of its game's (its perks': a stop's Uroboros Strain, a Field Medkit), at least a
-    // tenth; 1 unchanged. Each PC sets its own player's from the heartbeat (netprobe::ArenaStop::maxHealth).
+    // A seat's max health as a share of its game's, as solo's ApplyBuildHealth has it: its outfit's (Barry S.T.A.R.S. half as
+    // much again, Midnight Wesker seven tenths; until 2026-12-20 left out online, the Online: what broke workshop), what the run
+    // gained it (Excella's and HUNK Mr. Death's melee kills) and its perks' (a stop's Uroboros Strain, a Field Medkit, at least
+    // a tenth); 1 unchanged. Each PC sets its own player's from the heartbeat (netprobe::ArenaStop::maxHealth).
     double MaxHealthShare(int seat) const {
         if (!run_ || seat < 0 || seat > 1) return 1.0;
         rm::SeatScope scope(*run_, seat);
         if (!scope.ok()) return 1.0;
-        return std::max(0.1, 1.0 + run_->PerkEffectSum(rm::EffectKind::MaxHealthMult, &rm::EffectParams::value));
+        const auto& state = run_->state();
+        return state.character.build.max_health_mult * (1.0 + state.stats.max_health) *
+               std::max(0.1, 1.0 + run_->PerkEffectSum(rm::EffectKind::MaxHealthMult, &rm::EffectParams::value));
     }
     // Hunted's big one online has broken in this arena (the director's break-in, spawned).
     bool hunterIn() const { return hunterIn_; }
@@ -1201,6 +1255,7 @@ public:
         timeUp_ = false;
         breakInTicket_ = 0;
         hunterIn_ = false;
+        resumedCleared_ = false;
         arenaStartedAt_ = now;
         startupCompensated_ = false;
         return rm::Status::Success();
@@ -1344,8 +1399,8 @@ public:
     }
 
     // Settle the owner's confirmed reward delivery. Only quantities proven not
-    // to fit are converted, at the core catalog's per-unit reward fallback
-    // price. A prior successful settlement is retryable only with the same
+    // to fit are converted, at their share of the core catalog's price, which is
+    // the bundle's (desk online-3: 30 rounds with no room paid 30 times it). A prior successful settlement is retryable only with the same
     // quantities. Shop and startup deliveries never use this path.
     bool SettleRewardGrants(int seat, std::uint32_t revision, const std::vector<int>& overflowCounts) {
         if (!run_ || !content_ || seat < 0 || seat >= 2 || !revision) return false;
@@ -1367,6 +1422,7 @@ public:
             if (count < 0 || count > grant.count || grant.count <= 0) return false;
             if (!count) continue;
             std::optional<std::int64_t> price;
+            int bundle = 1;  // what the price buys
             if (IsGunItem(grant.game_item)) {
                 // M11b B5: a gun with no free cell (solo would store it; online has no storage yet) is paid at its shop
                 // price for its rarity, and leaves the run below.
@@ -1381,9 +1437,10 @@ public:
                 if (item.game_item != grant.game_item) continue;
                 if (item.price <= 0 || (price && *price != item.price)) return false;
                 price = item.price;
+                bundle = std::max(1, item.bundle);
             }
             if (!price || *price > (std::numeric_limits<std::int64_t>::max() - credit) / count) return false;
-            credit += *price * count;
+            credit += std::max<std::int64_t>(1, *price * count / bundle);
         }
         if (credit > std::numeric_limits<std::int64_t>::max() - run_->state().supplies.balance() ||
             credit > std::numeric_limits<std::int64_t>::max() - run_->state().supplies_earned) return false;
@@ -1768,6 +1825,8 @@ private:
     double lastCompletedAt_ = 0.0;
     bool cut_ = false;  // CutArena: the next FinishArena is END THIS ARENA's
     int finishedArena_ = 0;  // FinishedArenaResult: the run's number of the arena FinishArena ended (0: none since it began)
+    bool resumedCleared_ = false, resultTaken_ = false;  // ResumedCleared
+    std::uint32_t clearedBudget_ = 0;
     int initialStage_ = -1;
     std::uint8_t arenaLook_ = 0;  // ArenaLook
     void TakeLook() { arenaLook_ = scenelook::CodeOf(run_->content().economy().map_looks, run_->PlannedLook()); }
@@ -1777,20 +1836,22 @@ private:
 
 // M11b B9, CONTINUE ONLINE RUN: the enemy budget a saved run's next arena opens with on `loaded`, as a session made the
 // bridge's way opens it (the host publishes it before the two selections meet). `pool`: the online map pool (empty: none).
-// Empty when the save cannot go on there.
+// Empty when the save cannot go on there. A save made as its arena was won (SaveCleared) opens with that arena's own again,
+// and `*cleared` says so.
 inline std::optional<std::uint32_t> ResumedArenaBudget(std::shared_ptr<const rm::Content> content, rm::Profile profile,
                                                        rm::Capabilities caps, std::vector<int> pool,
                                                        const std::vector<std::string>& classes, bool champions,
                                                        std::string_view saved, int loaded, double now, bool elites = false,
                                                        std::optional<rm::EconomyConfig::Champions::Class> bossChampion = std::nullopt,
-                                                       std::vector<int> bossStages = {}) {
+                                                       std::vector<int> bossStages = {}, bool* cleared = nullptr) {
     HostSession scratch(std::move(content), std::move(profile), std::move(caps));
     if ((!pool.empty() && !scratch.SetArenaPool(std::move(pool)).ok()) || !scratch.AllowOnlyClasses(classes).ok() ||
         !scratch.SetChampions(champions).ok() || !scratch.SetBossChampion(std::move(bossChampion)).ok() ||
         !scratch.SetBosses(std::move(bossStages)).ok() || !scratch.SetElites(elites).ok() || !scratch.Resume(saved, now, loaded).ok() ||
-        scratch.remaining() <= 0)
+        scratch.OpeningBudget() == 0)
         return std::nullopt;
-    return static_cast<std::uint32_t>(scratch.remaining());
+    if (cleared) *cleared = scratch.ResumedCleared();
+    return scratch.OpeningBudget();
 }
 
 }  // namespace rmre5::online_run

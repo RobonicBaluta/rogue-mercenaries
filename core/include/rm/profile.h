@@ -139,6 +139,9 @@ struct DailyRecord {
     bool completed = false;
     bool finished = false;  // a run of that day has ended (score set); false while it goes on or was cut off
     int attempts = 0;
+    // A co-op daily (DAILY FOR TWO) whose first arena is not over yet: a fault that ends it there (the connection, a start that
+    // never came, a crash) gives the try back; the arena's end or a player leaving by choice closes it (desk online-3).
+    bool open = false;
     bool operator==(const DailyRecord&) const = default;
 };
 

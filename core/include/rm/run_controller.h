@@ -812,7 +812,11 @@ public:
     [[nodiscard]] bool CoopDailyOpen(std::string_view date) const;
     /// Counts this player's co-op attempt of that day as its run starts (`seat` 0 the host's character, 1 the partner's),
     /// saved at once; refused when the day is not open (CoopDailyOpen).
+    /// The try stays open until its first arena is over (RecordOnlineEarnings: cleared or wiped) or SpendCoopDaily: until then
+    /// the day can be started again and is not counted twice (a fault inside arena 1 gives the try back; desk online-3).
     Status CountCoopDaily(std::string_view date, int seat);
+    /// This player left the day's co-op daily by choice: its try is used up. Nothing without an open one.
+    Status SpendCoopDaily(std::string_view date);
 
     // --- the style mode (rm/style.h; the user's design on the Content Roadmap's round 2, 2026-12-01) ----------------------
     /// Starts a style run (EconomyConfig::Style), alone, gated as StartRun gates the character and skin: Style::stages
@@ -1355,7 +1359,10 @@ public:
     Status AdjustSupplies(std::int64_t delta, std::string_view reason);
     /// The adapter found another gun in the player's hands at match start: it becomes the
     /// run's starting weapon (replacing the rolled one), so upgrades and the shop follow it.
-    Status SwapStartingWeapon(std::string_view base_id);
+    /// `own_stays`: the gun is the build's own, in the hands as the run starts (online, where an only_build_weapons outfit
+    /// takes its own gun first): a supply perk's gun of its kind comes beside it, and the perk's gun that is the build's own
+    /// still becomes the better one.
+    Status SwapStartingWeapon(std::string_view base_id, bool own_stays = false);
     /// The run's guns that come back every arena (WeaponBaseDef::restocks), as game items: the
     /// adapter hands out one of each the player does not hold.
     [[nodiscard]] std::vector<std::int64_t> RestockWeaponItems() const;
@@ -1497,7 +1504,7 @@ private:
     [[nodiscard]] const RunState::SpecialUse& UseOf(double now, int slot) const;
     /// A supply perk's gun of the starting gun's kind takes its place, better (StartingGunReplacedBy); the build's own gun of
     /// another kind that is the perk's too (RE4 Wesker's Lightning Hawk) only becomes the better one.
-    void SettleStartingGuns();
+    void SettleStartingGuns(bool own_stays = false);
     // The ladder (EconomyConfig::Ladder): what the profile has beaten and opened.
     [[nodiscard]] bool Beaten(std::string_view key) const;
     /// Ascension: a climbing run's win as its winning arena is cleared (RecordAscensionWin's comment in the .cpp).

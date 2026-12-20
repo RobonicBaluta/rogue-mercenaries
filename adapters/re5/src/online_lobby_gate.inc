@@ -5,7 +5,38 @@
 namespace {
 online_lobby_gate::Gate g_lobbyGate;
 online_lobby_gate::Verdict g_lobbyGateVerdict = online_lobby_gate::Verdict::NoPartner;
+online_costume::Hold g_lobbySeatHold = online_costume::Hold::None;
+double g_lobbyPickAt = -1.0e9;  // the host's own last pick worn (online_costume::kPickSettles)
 }  // namespace
+
+// The host's start waits for a seat to hold the costume its player readied (online_costume_watch.h); for the lobby's note.
+online_costume::Hold OnlineLobbySeatHold() { return g_lobbySeatHold; }
+
+// The two seats' costumes against what the two players readied (2026-12-20: the daily's host loaded as Chris, not the day's
+// Jill, and both were sent back to ONLINE CO-OP): while one differs the host's start waits here, in the lobby, where the
+// costume goes out again, instead of a match whose start is refused. Every tick of the Rogue lobby, both roles (the partner's
+// published costume is also what the match's setup corrects its seat with).
+online_costume::Hold CheckLobbySeats(bool host, double now) {
+    static std::string wear;
+    static int wearCostume = -1;
+    static double bothReadySince = -1.0;
+    if (const std::string published = online_sessions::PartnerWear(); published != wear) {
+        wear = published;
+        const auto pick = ParseWear(wear);
+        wearCostume = pick && g->content ? static_cast<int>(SkinCostume(*g->content, pick->skin)) : -1;
+    }
+    autopilot::SetPartnerPickCostume(wearCostume);  // each tick: a new lobby forgets it (SetEntryPhase)
+    static int worn = -1;
+    if (const int now_ = autopilot::WornLobbyCostume(); std::exchange(worn, now_) != now_) g_lobbyPickAt = now;
+    if (!host) return online_costume::Hold::None;
+    const bool bothReady = autopilot::RogueLobbyReady() && autopilot::RogueLobbyPartnerState() == 2;
+    if (!bothReady) bothReadySince = -1.0;
+    else if (bothReadySince < 0.0) bothReadySince = now;
+    if (autopilot::RogueLobbyPartnerState() < 0) return online_costume::Hold::None;  // nobody to start with
+    return online_costume::StartHold(autopilot::WornLobbyCostume(), autopilot::LobbySeatCostume(), autopilot::PartnerPickCostume(),
+                                     autopilot::RogueLobbyPartnerCostume(), !OnlineDailyHere(true).empty(),
+                                     bothReady ? now - bothReadySince : 0.0);
+}
 
 // What the host's lobby shows of its partner (the partner card and the lobby's note); NoPartner outside the host's lobby.
 online_lobby_gate::Verdict OnlineLobbyGateVerdict() { return g_lobbyGateVerdict; }
@@ -21,10 +52,11 @@ void DriveOnlineLobbyGate(double now) {
     static bool toldOff = false, toldNoSession = false, toldHostHeard = false;
     const bool lobby = autopilot::RogueLobbyActive() && g->onlineMenuMode >= 1 && g->onlineMenuMode <= 6;
     if (!lobby) {
-        if (g_lobbyGateVerdict != Verdict::NoPartner || lastSent >= 0.0 || heardAt >= 0.0) {
+        if (g_lobbyGateVerdict != Verdict::NoPartner || lastSent >= 0.0 || heardAt >= 0.0 || g_lobbySeatHold != online_costume::Hold::None) {
             autopilot::HoldHostStart(false);
             netprobe::ForgetLobbyHello();
         }
+        g_lobbySeatHold = online_costume::Hold::None;
         g_lobbyGate = {};
         g_lobbyGateVerdict = Verdict::NoPartner;
         nextHello = 0.0;
@@ -35,6 +67,26 @@ void DriveOnlineLobbyGate(double now) {
     }
     const bool host = autopilot::OnlineEntryIsHost();
     const bool partnerHere = !host || autopilot::RogueLobbyPartnerState() >= 0;
+    const online_costume::Hold seats = CheckLobbySeats(host, now);
+    if (seats != g_lobbySeatHold) {
+        const auto was = std::exchange(g_lobbySeatHold, seats);
+        if (seats == online_costume::Hold::None)
+            RM_LOGI("online lobby: both seats hold what their players chose (this seat's slot %d, the partner's %d)%s", autopilot::LobbySeatCostume(),
+                    autopilot::RogueLobbyPartnerCostume(), was == online_costume::Hold::None ? "" : "; the start can go on");
+        else
+            RM_LOGW("online lobby: the %s seat holds costume slot %d, not the chosen %d: the start waits for it",
+                    seats == online_costume::Hold::Own ? "host's" : "partner's",
+                    seats == online_costume::Hold::Own ? autopilot::LobbySeatCostume() : autopilot::RogueLobbyPartnerCostume(),
+                    seats == online_costume::Hold::Own ? autopilot::WornLobbyCostume() : autopilot::PartnerPickCostume());
+    }
+    const auto holdStart = [&](bool gate) {
+        // The partner's game sets this seat by the pick this PC published, which reaches it up to a second after RE5's own word.
+        const bool settling = now - g_lobbyPickAt < online_costume::kPickSettles;
+        autopilot::HoldHostStart(gate || settling || seats != online_costume::Hold::None,
+                                 gate ? "the partner's Rogue hello is heard"
+                                      : settling && seats == online_costume::Hold::None ? "the partner's game has this seat's last pick"
+                                                                                       : "both seats hold what their players chose");
+    };
     if (partnerHere && now >= nextHello && g->onlineIdentity.valid()) {
         nextHello = now + 1.0;
         if (netprobe::SendLobbyHello(g->onlineIdentity.modVersion)) lastSent = now;
@@ -68,7 +120,7 @@ void DriveOnlineLobbyGate(double now) {
             toldOff = true;
             RM_LOGI("online lobby: the partner check is off (adapter.json online_lobby_check false); the start does not wait for it");
         }
-        autopilot::HoldHostStart(false);
+        holdStart(false);
         g_lobbyGateVerdict = Verdict::NoPartner;
         return;
     }
@@ -82,9 +134,9 @@ void DriveOnlineLobbyGate(double now) {
             onlinetry::Note("the partner check stood aside (no session to send the hello on)");
         }
         verdict = Verdict::Checking;
-        autopilot::HoldHostStart(false);
+        holdStart(false);
     } else {
-        autopilot::HoldHostStart(HoldsStart(verdict));
+        holdStart(HoldsStart(verdict));
     }
     if (verdict == g_lobbyGateVerdict) return;
     const Verdict was = std::exchange(g_lobbyGateVerdict, verdict);

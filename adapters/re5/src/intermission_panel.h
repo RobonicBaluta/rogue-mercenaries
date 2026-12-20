@@ -39,6 +39,20 @@ struct StuckCard {
 };
 void DrawStuckCard(const StuckCard& card);
 
+/// Test builds' ONLINE CHECK card (the Online: what broke workshop's S1, 2026-12-20): at the left, what this player's health,
+/// guns or perks are beside what they should be, a line each; nothing to press.
+struct CheckCard {
+    std::string title;
+    struct Row {
+        std::string bad, should;  // "Health 1,000", "should be 1,500"
+    };
+    std::vector<Row> rows;
+    std::string foot;
+    float left = 1.0f;  // 1..0
+    float age = 1.0f;   // seconds shown (it slides in)
+};
+void DrawCheckCard(const CheckCard& card);
+
 struct View;
 /// Split screen's vote on one map: the map across the screen, each player's half under it (either view may be null: that
 /// player has voted and waits, or is not on the vote).

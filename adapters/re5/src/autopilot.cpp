@@ -28,6 +28,7 @@
 #include "log.h"
 #include "memory.h"
 #include "native_menu.h"
+#include "online_costume_watch.h"
 #include "online_join_reason.h"
 #include "online_maps.h"
 #include "online_sessions.h"
@@ -109,14 +110,13 @@ std::atomic<int> g_wornCostume{-1};           // the costume slot this machine's
 // costume wear checks this, not the hooked bytes (2026-11-30: both machines' "costume change is not the known code" once
 // the hook went in, so the lobby's character never went on; da68ea1).
 std::atomic<bool> g_seatCostumeCode{false};
-// The ready lobby's update: when the partner came, when READY was pressed, when the last pick was worn, the sends again since.
-// Shared, not per thread: RE5 runs the lobby's update on whichever worker thread (2026-11-30: five threads each sent their own
-// four, `costume slot 17 sent again to the partner (1 of 4)` from t32600, t90472, t96396 and t78016 in one second).
-std::atomic<int> t_lastPartner{-1};
-std::atomic<DWORD> t_partnerSince{0}, t_readyAt{0}, t_wornAt{0};
-std::atomic<int> t_lastWorn{-1};
-std::atomic<int> t_resends{0};
-std::atomic<bool> t_wasReady{false};
+std::atomic<int> g_ownSeatCostume{-1};        // the costume slot RE5's lobby holds for this machine's own seat now
+std::atomic<int> g_partnerPickCostume{-1};    // the costume slot of the pick the partner published (SetPartnerPickCostume)
+// The ready lobby's own seat: when its costume goes out again and when it is put back (online_costume_watch.h). Shared, not per
+// thread: RE5 runs the lobby's update on whichever worker thread (2026-11-30: five threads each sent their own four, `costume
+// slot 17 sent again to the partner (1 of 4)` from t32600, t90472, t96396 and t78016 in one second).
+std::mutex g_costumeWatchMutex;
+online_costume::Watch g_costumeWatch;
 std::atomic<DWORD> g_returnLobbyAt{0};        // when a return first found RE5's ready lobby (0: not yet)
 std::atomic<bool> g_onlineBrowserWanted{false};
 std::atomic<bool> g_onlineQuick{false};
@@ -199,6 +199,8 @@ void SetEntryPhase(OnlineEntryPhase phase) {
         g_lobbyPartner = -1;
         g_lobbyPartnerCostume = -1;
         g_wornCostume = -1;
+        g_ownSeatCostume = -1;
+        g_partnerPickCostume = -1;
     }
     g_entryPhaseAt = GetTickCount();
     g_returnLobbyAt = 0;
@@ -773,13 +775,18 @@ void __fastcall MoveReadyLobbyDetour(std::uintptr_t self, void*) {
         }
     }
     if (InManagedDuoSetup()) {
-        g_lobbyPartner = ReadOr<int>(self + 0x670, -1);
+        // 0 is an empty seat, not a partner (online_costume_watch.h).
+        g_lobbyPartner = online_costume::PartnerState(ReadOr<int>(self + 0x670, -1));
         {
             // The partner's seat is the other of the two; its costume is what the lobby's receiver last wrote for it.
             const int seat = ReadOr<std::int32_t>(self + re5::off::kLobbySeat, -1);
             const auto gw = seat == 0 || seat == 1 ? GameWork() : 0;
-            const int costume = gw ? ReadOr<std::int32_t>(gw + re5::off::kGameWorkCharacter + static_cast<std::size_t>(1 - seat) * 4, -1) : -1;
-            g_lobbyPartnerCostume = costume >= 0 && costume <= 31 ? costume : -1;
+            const auto costumeOf = [&](int of) {
+                const int costume = gw ? ReadOr<std::int32_t>(gw + re5::off::kGameWorkCharacter + static_cast<std::size_t>(of) * 4, -1) : -1;
+                return costume >= 0 && costume <= 31 ? costume : -1;
+            };
+            g_lobbyPartnerCostume = costumeOf(1 - seat);
+            g_ownSeatCostume = costumeOf(seat);
         }
         DriveEntry(self, g_origReadyLobby, entry::Screen::Lobby);
         if (const auto driver = g_lobbyDriver.load(); driver && RogueLobbyActive()) {
@@ -789,27 +796,30 @@ void __fastcall MoveReadyLobbyDetour(std::uintptr_t self, void*) {
         }
         // A pick worn before the partner came went to nobody (2026-11-29, the user: "when I press ready before the other player
         // joins he doesn't see my character": each machine sends only its own seat, and a joining seat starts at its
-        // default): once both are here, this seat's costume goes again 1, 3, 5 and 7 s after the latest of the partner's
-        // coming, READY and the last pick worn (each pick is worn as it is made since 2026-11-30, the user: "on the deck I
-        // couldn't see the selected character from the host").
-        const int partner = g_lobbyPartner.load();
-        const bool ready = g_rogueReady.load();
-        const DWORD tick = GetTickCount();
-        if (partner >= 0 && t_lastPartner.load() < 0) { t_partnerSince = tick; t_resends = 0; }
-        if (ready && !t_wasReady.load()) { t_readyAt = tick; t_resends = 0; }
-        t_lastPartner = partner;
-        t_wasReady = ready;
+        // default), and RE5 puts a seat back to a costume of its own as the partner comes (2026-12-20, the daily loaded as
+        // Chris): online_costume_watch.h says when this seat's costume goes out again or back on.
         const int worn = g_wornCostume.load();
-        if (worn != t_lastWorn.load()) { t_lastWorn = worn; t_wornAt = tick; t_resends = 0; }
-        const DWORD from = std::max(t_partnerSince.load(), std::max(t_readyAt.load(), t_wornAt.load()));
-        const int resends = t_resends.load();
-        if (partner >= 0 && worn >= 0 && resends < 4 && RogueLobbyActive() &&
-            tick - from >= 1000u + 2000u * static_cast<DWORD>(resends)) {
-            t_resends = resends + 1;
-            t_lobbyMenu = self;
-            const int seat = WearLobbyCostume(worn);
-            t_lobbyMenu = 0;
-            RM_LOGI("online lobby: costume slot %d sent again to the partner (%d of 4%s)", worn, resends + 1, seat >= 0 ? "" : ", NOT sent");
+        const int held = g_ownSeatCostume.load();
+        if (RogueLobbyActive()) {
+            online_costume::Send send;
+            int sends, putBacks;
+            {
+                std::lock_guard lock(g_costumeWatchMutex);
+                send = g_costumeWatch.Step(GetTickCount(), g_lobbyPartner.load() > 0, g_rogueReady.load(), worn, held);
+                sends = g_costumeWatch.sends();
+                putBacks = g_costumeWatch.putBacks();
+            }
+            if (send != online_costume::Send::No) {
+                t_lobbyMenu = self;
+                const int seat = WearLobbyCostume(worn, send == online_costume::Send::Repeat);
+                t_lobbyMenu = 0;
+                if (seat >= 0) g_ownSeatCostume = worn;
+                const char* failed = seat >= 0 ? "" : ", NOT sent";
+                if (send == online_costume::Send::Again)
+                    RM_LOGI("online lobby: costume slot %d sent again to the partner (%d of %d%s)", worn, sends, online_costume::Watch::kSends, failed);
+                else if (send == online_costume::Send::PutBack && putBacks <= 12)
+                    RM_LOGW("online lobby: RE5 gave this seat costume slot %d; slot %d put back on it and sent (%d%s)", held, worn, putBacks, failed);
+            }
         }
     } else {
         g_origReadyLobby(self);
@@ -1395,14 +1405,17 @@ bool TakeBackRogueLobbyReady() {
     return true;
 }
 int RogueLobbyPartnerState() { return g_lobbyPartner.load(); }
-void HoldHostStart(bool hold) {
+void HoldHostStart(bool hold, const char* until) {
     if (g_hostStartHeld.exchange(hold) != hold)
-        RM_LOGI("online lobby: the host's start %s", hold ? "held until the partner's Rogue hello is heard" : "no longer held");
+        RM_LOGI("online lobby: the host's start %s%s", hold ? "held until " : "no longer held", hold ? until : "");
 }
 int RogueLobbyPartnerCostume() { return g_lobbyPartnerCostume.load(); }
 int WornLobbyCostume() { return g_wornCostume.load(); }
+int LobbySeatCostume() { return g_ownSeatCostume.load(); }
+void SetPartnerPickCostume(int costume) { g_partnerPickCostume = costume; }
+int PartnerPickCostume() { return g_partnerPickCostume.load(); }
 
-int WearLobbyCostume(int costume) {
+int WearLobbyCostume(int costume, bool quiet) {
     const std::uintptr_t lobby = t_lobbyMenu;
     if (!lobby || costume < 0 || costume > 31) return -1;
     // RE5's own change (0x00A43C30): the two writes, the seat's +0x610, then the message to the partner.
@@ -1428,7 +1441,7 @@ int WearLobbyCostume(int costume) {
     reinterpret_cast<SeatFn>(re5::off::kFnLobbySeatCostume)(lobby, nullptr, seat);
     const auto network = ReadOr<std::uintptr_t>(re5::addr::kNetworkManagerGlobal, 0);
     if (network) reinterpret_cast<SeatFn>(re5::off::kFnSendSeatCostume)(network, nullptr, seat);
-    RM_LOGI("online lobby: seat %d wears costume slot %d (%s)", seat, costume, network ? "sent to the partner" : "no network to send it");
+    if (!quiet) RM_LOGI("online lobby: seat %d wears costume slot %d (%s)", seat, costume, network ? "sent to the partner" : "no network to send it");
     if (network) g_wornCostume = costume;
     return network ? seat : -1;
 }

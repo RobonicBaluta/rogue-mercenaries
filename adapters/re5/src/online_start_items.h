@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "rm/content.h"
+#include "build_weapons.h"
 #include "online_intermission_run.h"
 #include "online_inventory_plan.h"
 #include "online_run_session.h"
@@ -70,29 +71,79 @@ inline const rm::WeaponBaseDef* WeaponFor(const rm::Content& content, std::uint3
     return nullptr;
 }
 
-// The cell whose gun a run that starts with a pistol in hand takes in hand online (the adapter's OnlineStartingWeapon): the
-// run's pistol's own; else, in a costume without one (Business Sheva's: 11 Dec, lobby 109775242883467522, the guest's start
-// stopped with "Local starting weapon could not be prepared"), a handgun of the costume's, the one in hand first, as offline's
-// StripToPistol. -1: no handgun at all (the run starts with the gun in hand); -2: the pistol twice (the start stops).
-inline int StartingPistolCell(const rm::Content& content, const online_inventory::Inventory& cells, std::uint32_t pistol) {
-    int cell = -1;
-    for (std::size_t i = 0; i < cells.size(); ++i) {
-        if (cells[i].item != pistol) continue;
-        if (cell >= 0) return -2;
-        cell = static_cast<int>(i);
-    }
-    if (cell >= 0) return cell;
-    const auto handgun = [&](std::size_t i) {
-        const rm::WeaponBaseDef* w = cells[i].item ? WeaponFor(content, cells[i].item) : nullptr;
-        return w != nullptr && w->category == rm::WeaponCategory::Handgun;
+// The gun a seat has in hand before its start is planned, as offline's StripToPistol leaves it (mod.cpp; build_weapons.h
+// RunGunTakesTheHands). Until 2026-12-20 an online start took whatever the costume's Mercenaries loadout held: an outfit with
+// a gun of its own started with the borrowed costume's instead (Agent Ada with BSAA Sheva's VZ61 for her Px4, HUNK's Fourth
+// Survivor with the S.T.A.R.S. costume's SIG 556 beside his MP5; the Online: what broke workshop, B1 "solo": online starts
+// with the same bag as solo). Each player's own PC does it on its own grid (OnlineStartingWeapon), before the host plans.
+struct StartHands {
+    std::string runGun;                 // the run's starting gun (its loadout's: the pistol); "" not known: the hands keep theirs
+    bool pistolInHand = false;          // SkinBuild::pistol_in_hand
+    bool onlyBuild = false;             // SkinBuild::only_build_weapons
+    std::vector<std::string> buildGuns;  // the outfit's own, its starting one first
+    // The supply perk's gun that takes `gun`'s place as the starting gun (RunController::StartingGunReplacedBy), "" none.
+    std::function<std::string(const std::string& gun)> replacedBy;
+};
+struct HandsPlan {
+    int cell = -1;           // the cell whose gun the hands take; the one in hand already: nothing to do
+    std::uint32_t make = 0;  // the record to make first (then its cell)
+    const char* why = "";
+    bool Keep() const { return cell < 0 && make == 0; }
+};
+// `canMake`: whether a gun of this record can be made in the grid now (a free cell, its model loaded).
+inline HandsPlan PlanStartingHands(const rm::Content& content, const StartHands& hands, const online_inventory::Inventory& cells,
+                                   const std::function<bool(std::uint32_t)>& canMake) {
+    const auto recordOf = [&](const std::string& id) -> std::uint32_t {
+        const rm::WeaponBaseDef* w = id.empty() ? nullptr : content.FindWeapon(id);
+        return w && w->game_item >= 0 ? RecordItemId(static_cast<std::uint32_t>(w->game_item)) : 0;
     };
+    const rm::WeaponBaseDef* held = nullptr;
+    int heldCell = -1, handgunCell = -1;
     for (std::size_t i = 0; i < cells.size(); ++i) {
-        if (cells[i].equipped && handgun(i)) return static_cast<int>(i);
+        const rm::WeaponBaseDef* w = cells[i].item && !IsKnife(cells[i].item) ? WeaponFor(content, cells[i].item) : nullptr;
+        if (!w) continue;
+        if (cells[i].equipped) {
+            held = w;
+            heldCell = static_cast<int>(i);
+        } else if (handgunCell < 0 && w->category == rm::WeaponCategory::Handgun) {
+            handgunCell = static_cast<int>(i);
+        }
     }
-    for (std::size_t i = 0; i < cells.size(); ++i) {
-        if (handgun(i)) return static_cast<int>(i);
+    const auto take = [&](std::uint32_t record, const char* why) {
+        HandsPlan plan;
+        if (!record) return plan;
+        plan.why = why;
+        for (std::size_t i = 0; i < cells.size(); ++i) {
+            if (cells[i].item != record || (plan.cell >= 0 && !cells[i].equipped)) continue;
+            plan.cell = static_cast<int>(i);
+        }
+        if (plan.cell < 0 && canMake && canMake(record)) plan.make = record;
+        return plan;
+    };
+    const auto settled = [&](HandsPlan plan) { return plan.cell >= 0 && plan.cell == heldCell ? HandsPlan{} : plan; };
+    if (hands.onlyBuild && !hands.buildGuns.empty()) return settled(take(recordOf(hands.buildGuns.front()), "the outfit starts with its own guns only"));
+    const auto isHandgun = [](const rm::WeaponBaseDef* w) { return w != nullptr && w->category == rm::WeaponCategory::Handgun; };
+    const rm::WeaponBaseDef* run = hands.runGun.empty() ? nullptr : content.FindWeapon(hands.runGun);
+    const rm::WeaponBaseDef* gun = held;
+    HandsPlan plan;
+    const bool buildGun = held && std::find(hands.buildGuns.begin(), hands.buildGuns.end(), held->id) != hands.buildGuns.end();
+    if (run && (!held || RunGunTakesTheHands(recordOf(held->id), recordOf(run->id), isHandgun(held), buildGun, hands.pistolInHand,
+                                             !hands.buildGuns.empty(), false))) {
+        plan = take(recordOf(run->id), !held ? "no gun in hand" : hands.pistolInHand ? "the outfit starts with a pistol" : "the outfit has a gun of its own");
+        gun = run;
+        if (plan.make && !isHandgun(run)) plan = {};
+        if (plan.Keep() && handgunCell >= 0) {  // no room for it: a handgun of the costume's, as offline
+            plan.cell = handgunCell;
+            plan.why = "the run's own gun could not be made: the costume's handgun";
+            gun = WeaponFor(content, cells[static_cast<std::size_t>(handgunCell)].item);
+        }
+        if (plan.Keep()) gun = held;
     }
-    return -1;
+    const std::string better = gun && hands.replacedBy ? hands.replacedBy(gun->id) : std::string();
+    if (!better.empty() && better != gun->id) {
+        if (const auto swap = take(recordOf(better), "a supply perk's gun of its kind takes its place"); !swap.Keep()) return settled(swap);
+    }
+    return settled(plan);
 }
 
 // One item record of the game's table, as the start reads it: a gun's (IsWeaponRecord) and its word at +8 (a gun's
@@ -251,7 +302,15 @@ inline SeatPlan PlanStartingSeat(const rm::Content& content, const Facts& facts,
         plan.log = seatName + " needs a starting weapon replacement";
         return plan;
     }
-    const auto ammo = AmmoFor(weapon->category);
+    // The costume's own stack of the starting gun's rounds stays, unless the outfit hands over its own count of them or has its
+    // own guns only (build_weapons.h StartKeepsCostumeRounds, as offline; 2026-12-20).
+    auto ammo = AmmoFor(weapon->category);
+    session.WithSeatRun(seat, [&](const rm::RunController& run) {
+        const rm::SkinBuild& build = run.state().character.build;
+        std::vector<std::uint32_t> buildItems;
+        for (const auto& [item, count] : build.starting_items) buildItems.push_back(static_cast<std::uint32_t>(item));
+        if (!StartKeepsCostumeRounds(ammo, build.only_build_weapons, buildItems)) ammo = 0;
+    });
     // The run's other guns: a supply perk's (Hand Cannon's M500, Chris's Ithaca, ...) comes among its item grants and is
     // made a fresh gun below, as offline. Any other one (a perk that changed the starting gun itself) needs the unverified
     // equip/swap path: refused, and said.

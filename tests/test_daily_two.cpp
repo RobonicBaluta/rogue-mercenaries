@@ -235,6 +235,16 @@ TEST_CASE("DAILY FOR TWO: each PC counts its own co-op try, apart from its solo 
         REQUIRE(h.rc.CoopDailyOpen(date));
         CHECK_FALSE(h.rc.CountCoopDaily(date, 2).ok());
         REQUIRE(h.rc.CountCoopDaily(date, 1).ok());  // the guest: the partner's seat
+        // Its first arena not over yet: a fault there gives the try back (desk online-3), counted once all the same.
+        CHECK(h.rc.CoopDailyOpen(date));
+        REQUIRE(h.rc.CountCoopDaily(date, 1).ok());
+        CHECK(h.rc.profile().CoopDailyFor(date)->attempts == 1);
+        REQUIRE(store.Load().profile.CoopDailyFor(date) != nullptr);
+        CHECK(store.Load().profile.CoopDailyFor(date)->open);  // a crash in arena 1 keeps it open too
+        // Left by choice: used.
+        REQUIRE(h.rc.SpendCoopDaily(Day(8)).ok());  // another day's: nothing
+        CHECK(h.rc.CoopDailyOpen(date));
+        REQUIRE(h.rc.SpendCoopDaily(date).ok());
         CHECK_FALSE(h.rc.CoopDailyOpen(date));
         CHECK_FALSE(h.rc.CountCoopDaily(date, 1).ok());  // once a day
         CHECK(h.rc.DailyOpen(date));                       // the solo daily's try is its own
@@ -249,7 +259,26 @@ TEST_CASE("DAILY FOR TWO: each PC counts its own co-op try, apart from its solo 
     CHECK(record->skin_id == plan.partner_skin_id);
     CHECK(record->length_id == plan.length_id);
     CHECK_FALSE(record->finished);
+    CHECK_FALSE(record->open);
     CHECK(reloaded.profile.DailyFor(date) == nullptr);
+}
+
+TEST_CASE("DAILY FOR TWO: the try is used once its first arena is over, cleared or wiped", "[daily][daily-two][persistence]") {
+    const auto loaded = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(loaded.ok());
+    const std::string date = Day(12);
+    const DailyPlan plan = PlanDaily(*loaded.content, date);
+    REQUIRE(plan.has_partner());
+    for (const bool cleared : {true, false}) {
+        INFO("cleared " << cleared);
+        test::Harness h(loaded.content, {}, Capabilities::All());
+        REQUIRE(h.rc.CountCoopDaily(date, 0).ok());
+        CHECK(h.rc.CoopDailyOpen(date));
+        const OnlineArenaEarnings award = cleared ? ClearAward(*loaded.content, 500) : OnlineArenaEarnings{10, 0, 0, {}, false};
+        REQUIRE(h.rc.RecordOnlineEarnings(901, plan.character_id, 1, award, false, 0, date).ok());
+        CHECK_FALSE(h.rc.CoopDailyOpen(date));
+        CHECK(h.rc.profile().CoopDailyFor(date)->attempts == 1);
+    }
 }
 
 TEST_CASE("DAILY FOR TWO: the online checkpoint keeps the day; banked, the co-op record takes the arenas' scores",

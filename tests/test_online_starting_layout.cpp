@@ -61,6 +61,28 @@ TEST_CASE("Online starting layout gives a starting item over its stack's size ce
     CHECK(item == 0x0304);
 }
 
+// 2026-12-20 (Leon's Matilda, his outfit's 50 rounds and the perk's 30): the costume's stack goes (the outfit hands over its
+// own count) and its cell takes one of the two new ones. The fullest, or the game would add the other's rounds to it.
+TEST_CASE("Online starting layout puts the fullest of an item's stacks where the costume's was", "[online][online_starting_layout]") {
+    const KeepStartingItem heldOnly = [](void*, const Cell& c) { return c.equipped; };
+    auto input = Initial();
+    input[1] = {};
+    input[2] = {0x0201, 50, 0, 0, false};
+    const auto result = MakeStartingLayout(input, {{0x0201, 50}, {0x0201, 30}}, heldOnly, Capacity);
+    REQUIRE(result);
+    CHECK((*result)[2].count == 50);
+    CHECK((*result)[1].item == 0x0201);
+    CHECK((*result)[1].count == 30);
+    const FindItemRule rule = [](void*, std::uint16_t id) -> std::optional<ItemRule> {
+        ItemRule r;
+        r.id = id;
+        r.maxCount = 50;
+        r.allowed = r.modelAvailable = r.allowEmptyCount = true;
+        return r;
+    };
+    CHECK(PlanInventory(input, *result, true, true, rule).ok());
+}
+
 TEST_CASE("Online starting layout refuses ambiguous or impossible proposals", "[online][online_starting_layout]") {
     const auto input = Initial();
     CHECK_FALSE(MakeStartingLayout(input, {{0xFFFF, 1}}, Keep, Capacity));

@@ -19,6 +19,9 @@ struct OnlineExperimentalStartup {
     bool confirmedWipe = false;
     bool continuationQueued = false;  // M11b B9: a map travel recorded where this run goes on from
     int continuedArena = 0;           // M11b B9: the arena a saved run went on at (its earnings replace an earlier attempt's)
+    // The saved run goes on at a won arena's reward (2026-12-20, online_save_mark.h): nothing to fight, its results open once
+    // both bags are back. Until the next arena.
+    bool wonStart = false;
     // START AT (test builds, 2026-12-11): the arena this run opened at (0: its first). Such a run posts nothing on either PC:
     // no earnings, banking, continuation, unlocks or achievements (CheckpointOnlineArena, SettleOnlineProfile).
     int startAt = 0;
@@ -26,6 +29,7 @@ struct OnlineExperimentalStartup {
     // kept under it (RecordOnlineEarnings); a new one's try counted once its first arena starts (CountCoopDaily).
     std::string daily;
     bool dailyToCount = false;
+    bool dailyOpen = false;  // counted, its first arena not over yet (EndDailyTry)
     bool refused = false;            // Begin refused this match for good: the stage stops with `message`
     std::uint32_t budget = 0;
     std::uint32_t sequence = 0;
@@ -43,13 +47,21 @@ struct OnlineExperimentalStartup {
     bool abortAnnounced = false;
     int abortAttempts = 0;
 
+    // What the start waits for, for the log (ExistingOpponentsCleared's last answer).
+    std::string waitingFor;
+
+    // No enemy is left from before (a Duo stage's Mercenaries ones, an ended arena's). A campaign room's own units do not count
+    // (online_room_units.h): nothing in that room makes them go.
     bool ExistingOpponentsCleared() {
+        LookAtOnlineRoom();
         const auto list = ReadOnlineArenaEnemyList();
+        waitingFor = "the enemy list, which could not be read";
         if (!list) return false;
         for (std::uint32_t i = 0; i < list->count; ++i) {
             std::uintptr_t object = 0;
             if (!SafeRead(list->array + static_cast<std::size_t>(i) * sizeof(object), object)) return false;
-            if (!object) continue;
+            if (!object || g_onlineRoomUnits.Own(object)) continue;
+            waitingFor = OnlineUnitText(object);
             if (!engine::IsKindOf(object, re5::addr::kDtiUEnemy)) return false;
             const auto cls = engine::ClassName(object);
             if (cls.empty()) return false;
@@ -57,6 +69,7 @@ struct OnlineExperimentalStartup {
             const auto hp = engine::ReadHp(object);
             if (!hp || hp->hp > 0) return false;
         }
+        waitingFor.clear();
         return true;
     }
 
@@ -173,8 +186,8 @@ struct OnlineExperimentalStartup {
                 const auto manager = ReadOr<std::uintptr_t>(re5::addr::kSEnemyInstance, 0);
                 const auto count = manager ? ReadOr<std::int32_t>(manager + re5::off::kSEnemyCount, -1) : -1;
                 const auto array = manager ? ReadOr<std::uintptr_t>(manager + re5::off::kSEnemyArray, 0) : 0;
-                RM_LOGI("online startup: waiting for opponents/list (manager=%08X count=%d array=%08X)",
-                        static_cast<unsigned>(manager), count, static_cast<unsigned>(array));
+                RM_LOGI("online startup: waiting for opponents/list (manager=%08X count=%d array=%08X): %s",
+                        static_cast<unsigned>(manager), count, static_cast<unsigned>(array), waitingFor.c_str());
             }
             message = g->onlineWave.armedAt > 0 && now - g->onlineWave.armedAt > 120.0
                           ? "Preparation timed out: remaining opponents or enemy list unavailable."
@@ -191,12 +204,13 @@ struct OnlineExperimentalStartup {
         if (going && host) {
             // The host's budget is the saved run's, from a session made as the bridge will make it.
             const bool pool = autopilot::CanChangeStage() && autopilot::OnlineFlowAvailable();  // the bind's nativeRematch
+            bool won = false;
             const auto resumed = online_run::ResumedArenaBudget(g->content, online_run::OnlineRunProfile(g->run->profile()), localCaps,
                                                                 pool ? OnlineRoutePool() : std::vector<int>{},
                                                                 OnlineEnemyClasses(), g->settings.onlineBosses || OnlineBossChampion(),
                                                                 going->resume, loadedStage, now, g->settings.onlineElites, OnlineBossChampion(),
-                                                                OnlineBossStages());
-            if (!resumed) {
+                                                                OnlineBossStages(), &won);
+            if (!resumed || won != savemark::Won(OnlineSaveMark(going->own))) {
                 refused = true;
                 message = "Your saved online run could not go on here.";
                 return false;
@@ -218,9 +232,7 @@ struct OnlineExperimentalStartup {
             RM_LOGI("online daily: %s: refused, this PC has played the co-op daily of %s", host ? "host" : "guest", dailyHere.c_str());
             return false;
         }
-        bool prepareSidearm = false;
-        const auto localSelection = OnlineCaptureStartupSelection(catalog, localCaps, &prepareSidearm,
-                                                                  dailySeat ? &*dailySeat : savedDailySeat ? &*savedDailySeat : nullptr);
+        const auto localSelection = OnlineCaptureStartupSelection(catalog, localCaps, dailySeat ? &*dailySeat : savedDailySeat ? &*savedDailySeat : nullptr);
         if (!localSelection) { message = "Local character, outfit or capabilities are unsupported."; return false; }
         if (host) {
             // Caller must generate a fresh session-specific nonzero epoch and
@@ -277,7 +289,10 @@ struct OnlineExperimentalStartup {
         callbacks.makeSandboxProfile = [this](const auto& local, const auto& peer, const rm::Capabilities& shared) {
             return OnlineMakeStartupSandbox(local, peer, catalog, shared);
         };
-        SetOnlineStartingGridCallbacks(callbacks, epoch, generation, &OnlineExperimentalStartup::Guard, this, prepareSidearm);
+        SetOnlineStartingGridCallbacks(callbacks, epoch, generation, &OnlineExperimentalStartup::Guard, this,
+                                       going ? start_items::StartHands{}
+                                             : OnlineStartHandsOf(*localSelection, catalog, localCaps,
+                                                                  dailySeat ? &online_daily::SeatPerks(dailyPlan, host) : nullptr));
         if (going) {
             callbacks.continued = true;
             callbacks.resume = host ? going->resume : std::string();
@@ -321,8 +336,12 @@ struct OnlineExperimentalStartup {
             continuationQueued = true;
             g->onlineWave.arenaNumber = std::max(1, ownInt("arena", 1));
             continuedArena = g->onlineWave.arenaNumber;
-            RM_LOGI("online resume: the saved run %llu goes on at arena %d on %s (budget %u)", static_cast<unsigned long long>(going->id),
-                    g->onlineWave.arenaNumber, online_maps::Name(stage), budget);
+            // A won arena's save: its earnings are in the checkpoint already, its reward comes back.
+            const int mark = OnlineSaveMark(going->own);
+            wonStart = savemark::Won(mark);
+            if (wonStart) checkpointArena = g->onlineWave.arenaNumber;
+            RM_LOGI("online resume: the saved run %llu goes on at %s on %s (budget %u%s)", static_cast<unsigned long long>(going->id),
+                    savemark::Name(mark).c_str(), online_maps::Name(stage), budget, wonStart ? "; nothing to fight, the same reward cards" : "");
             // The part going on is the one kept: a guest's other part (an arena its host's save never reached) goes.
             if (const auto kept = g->run->KeepOnlinePart(going->id, going->own); !kept.ok())
                 RM_LOGW("online resume: the part going on could not be kept: %s", kept.message.c_str());
@@ -362,8 +381,22 @@ struct OnlineExperimentalStartup {
         if (!dailyToCount) return;
         dailyToCount = false;
         const auto counted = g->run->CountCoopDaily(daily, host ? 0 : 1);
-        if (counted.ok()) RM_LOGI("online daily: %s: today's co-op daily (%s) counted: one try", host ? "host" : "guest", daily.c_str());
+        dailyOpen = counted.ok();
+        if (counted.ok()) RM_LOGI("online daily: %s: today's co-op daily (%s) counted: one try, used once arena 1 is over", host ? "host" : "guest", daily.c_str());
         else RM_LOGW("online daily: %s: the co-op daily's try could not be counted: %s", host ? "host" : "guest", counted.message.c_str());
+    }
+
+    // The co-op daily ended inside its first arena, neither cleared nor wiped (desk online-3: "a fault inside arena 1 gives the
+    // try back"): this player leaving uses the try, anything else leaves the day open (RunController::CountCoopDaily).
+    void EndDailyTry(bool byChoice) {
+        if (!std::exchange(dailyOpen, false)) return;
+        if (byChoice) {
+            (void)g->run->SpendCoopDaily(daily);
+            RM_LOGI("online daily: %s: this player left the co-op daily of %s in its first arena: the day's try is used", host ? "host" : "guest", daily.c_str());
+            return;
+        }
+        RM_LOGI("online daily: %s: a fault ended the co-op daily of %s in its first arena: the day's try comes back", host ? "host" : "guest", daily.c_str());
+        g->toasts.Push("DAILY FOR TWO was cut short: today's try is yours again.");
     }
 
     void Tick(double now) {

@@ -64,9 +64,8 @@ void FillRejoinCard(const rm::OnlineRunCheckpoint& saved) {
     card.team = a.empty() || b.empty() ? a + b : a + " + " + b;
     const auto part = ReadSavedOnlineRun(saved.own);
     const auto before = part && !saved.host && !saved.previous_own.empty() ? ReadSavedOnlineRun(saved.previous_own) : std::nullopt;
-    if (before && before->arena != part->arena)
-        card.arena = "ARENA " + std::to_string(std::min(before->arena, part->arena)) + " OR " + std::to_string(std::max(before->arena, part->arena));
-    else if (part) card.arena = "ARENA " + std::to_string(part->arena);
+    if (before && before->Mark() != part->Mark()) card.arena = savemark::Either(before->Mark(), part->Mark());
+    else if (part) card.arena = savemark::Label(part->Mark());
     card.name = online_rejoin::ShownName(g_rejoin.steamName, Plain(saved.partner), !saved.host);
 }
 
@@ -84,14 +83,15 @@ const char* BeginOnlineRejoin(const rm::OnlineRunCheckpoint& saved, const SavedO
         online_sessions::SetRejoinSearch(0);
         autopilot::SetOnlineHostStage(part.stage);
         if (part.arenas >= 0) online_sessions::SetHostRunArenas(part.arenas);
-        online_sessions::SetHostContinue(saved.first_epoch, part.arena);  // its partner goes on at this arena
+        online_sessions::SetHostContinue(saved.first_epoch, part.Mark());  // its partner goes on from this same point
         online_sessions::SetHostRejoin(saved.first_epoch);
         host::ArmEarlyOnlineGate(part.stage);
         autopilot::SetOnlineMercenariesRole(0);
         g_rejoin.hosting = true;
         g_rejoin.searching = false;
-        RM_LOGI("online rejoin: %s hosts the saved run %llu again at arena %d on %s, for the partner's rejoin search only",
-                automatic ? "back in ONLINE CO-OP, this game" : "CONTINUE ONLINE RUN", id, part.arena, online_maps::Name(part.stage));
+        RM_LOGI("online rejoin: %s hosts the saved run %llu again at %s on %s, for the partner's rejoin search only",
+                automatic ? "back in ONLINE CO-OP, this game" : "CONTINUE ONLINE RUN", id, savemark::Name(part.Mark()).c_str(),
+                online_maps::Name(part.stage));
     } else {
         host::CancelEarlyOnlineGate();
         if (!autopilot::OnlineFlowAvailable() || !online_sessions::RogueWorldwideSearchAvailable()) {

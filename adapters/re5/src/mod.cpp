@@ -72,6 +72,7 @@
 #include "back_gun.h"
 #include "restock_reload.h"
 #include "online_character_pick.h"
+#include "online_costume_watch.h"
 #include "online_daily_two.h"
 #include "online_drops.h"
 #include "supply_crates.h"
@@ -139,6 +140,7 @@
 #include "online_inventory_journal.h"
 #include "online_inventory_plan.h"
 #include "online_inventory_apply.h"
+#include "online_check.h"
 #include "online_max_health.h"
 #include "online_start_items.h"
 #include "online_start_repair.h"
@@ -155,10 +157,13 @@
 #include "online_stage_reward_inventory.h"
 #include "online_starting_layout.h"
 #include "online_maps.h"
+#include "online_room_units.h"
 #include "online_survivors.h"
 #include "online_map_rematch.h"
 #include "online_lobby_screen.h"
 #include "online_lobby_gate.h"
+#include "online_lobby_role.h"
+#include "online_save_mark.h"
 #include "online_stage_ui_host.h"
 #include "autopilot.h"
 #include "native_menu.h"
@@ -603,6 +608,10 @@ nativemenu::Decision OnlineRunCardDecide(int index);
 // The RUN cards' THIS ARENA (after hud_modules.inc): the fight's numbers the quiet HUD leaves out; `seat`: whose in split screen.
 nativemenu::Item ThisArenaItem(double now, int seat);
 bool OnlineRunCardSaveBeforeNext(double now);  // SAVE AND LEAVE's save before the next arena on one map
+void OnlineRunCardSaveWon(double now);          // the run saved as an arena is won, before its reward is taken
+void OnlineRunCardSaveAtStop(const char* why);  // ... the host's, when the match stops before the partner's was heard of
+void OnlineRunCardWonIsPast(std::uint64_t epoch);  // ... and none once the next arena is here
+int OnlineSaveMark(const std::string& own);     // where a saved run's part goes on (online_save_mark.h; 0 unreadable)
 const char* OnlineRunCardLeaving();             // SAVE AND LEAVE agreed: the stop's reason (nullptr: not leaving)
 // Online: each seat's curses as the host's supply message carries them (online_supply_drive.inc; 0 the host's, 1 the guest's);
 // false until known this arena.
@@ -3845,6 +3854,8 @@ PlayerRow PlayerRowOf(rm::RunController& run, int player) {
 
 OnlinePick OnlinePartnerPick();  // below, with the online startup
 online_lobby_gate::Verdict OnlineLobbyGateVerdict();  // the host's check of its lobby partner (online_lobby_gate.inc)
+online_costume::Hold OnlineLobbySeatHold();            // the seat the host's start waits for (online_lobby_gate.inc)
+int OnlineLobbyRole();                                 // this PC's side of its lobby, 0 host, 1 guest, -1 none (online_lobby_role.h)
 std::vector<std::string> WornSkinsHere();
 std::string g_partnerSkinWorn;  // the online partner's skin among WornSkins' (its files read here too), "" none
 
@@ -6902,6 +6913,8 @@ std::string OnlineRunLengthLabel(const rm::RunController& run) {
 struct SavedOnlineRun {
     std::string character, skin;
     int stage = -1, arena = 0, arenas = -1;
+    bool won = false;  // saved as `arena` was won: it goes on at that arena's reward (else before the arena)
+    int Mark() const { return savemark::Of(arena, won); }
 };
 std::optional<SavedOnlineRun> ReadSavedOnlineRun(const std::string& part) {
     SavedOnlineRun out;
@@ -6913,11 +6926,16 @@ std::optional<SavedOnlineRun> ReadSavedOnlineRun(const std::string& part) {
         out.stage = own.value("stage", -1);
         out.arena = own.value("arena", 0);
         out.arenas = own.value("arenas", -1);
+        out.won = own.value("won", false);
     } catch (const std::exception&) {
         return std::nullopt;
     }
-    if (out.character.empty() || !online_maps::Supported(out.stage) || out.arena < 1) return std::nullopt;
+    if (out.character.empty() || !online_maps::Supported(out.stage) || out.Mark() < 1) return std::nullopt;
     return out;
+}
+int OnlineSaveMark(const std::string& own) {
+    const auto part = ReadSavedOnlineRun(own);
+    return part ? part->Mark() : 0;
 }
 // The newest part of a saved run.
 std::optional<SavedOnlineRun> ReadSavedOnlineRun(const rm::OnlineRunCheckpoint& saved) { return ReadSavedOnlineRun(saved.own); }
@@ -7094,18 +7112,22 @@ LobbyContinue OnlineLobbyContinue(const rm::RunController& run, bool host) {
     if (const auto hostArena = online_sessions::HostLobbyContinueArena()) {
         const auto newest = ReadSavedOnlineRun(saved->own);
         const auto before = saved->previous_own.empty() ? std::nullopt : ReadSavedOnlineRun(saved->previous_own);
-        if (before && before->arena == *hostArena && !(newest && newest->arena == *hostArena)) own = &saved->previous_own;
-        else if (!newest || newest->arena != *hostArena) {
-            return mismatch("the host goes on at arena " + std::to_string(*hostArena) + ", your save at arena " +
-                            (newest ? std::to_string(newest->arena) : std::string("?")) +
-                            (before ? " (and " + std::to_string(before->arena) + ")" : ""));
+        // Both for that arena (one that would not start gave way to another, online_stuck.h): the one on the host's map.
+        const auto hostStage = online_sessions::HostLobbyStage();
+        const bool beforeOnMap = before && newest && before->Mark() == newest->Mark() && hostStage && before->stage == *hostStage &&
+                                 newest->stage != *hostStage;
+        if (before && before->Mark() == *hostArena && (!newest || newest->Mark() != *hostArena || beforeOnMap)) own = &saved->previous_own;
+        else if (!newest || newest->Mark() != *hostArena) {
+            return mismatch("the host goes on at " + savemark::Name(*hostArena) + ", your save at " +
+                            (newest ? savemark::Name(newest->Mark()) : std::string("?")) +
+                            (before ? " (and " + savemark::Name(before->Mark()) + ")" : ""));
         }
     }
     if (!g->onlineContinue || g->onlineContinue->id != *hostRun || g->onlineContinue->own != *own) {
         if (!ArmOnlineContinue(run, *saved, own)) return mismatch("your saved run names a character or skin this content lacks");
         const auto part = ReadSavedOnlineRun(*own);
-        RM_LOGI("online resume: the host's lobby goes on with this player's saved run %llu at arena %d%s",
-                static_cast<unsigned long long>(*hostRun), part ? part->arena : 0,
+        RM_LOGI("online resume: the host's lobby goes on with this player's saved run %llu at %s%s",
+                static_cast<unsigned long long>(*hostRun), savemark::Name(part ? part->Mark() : 0).c_str(),
                 own == &saved->previous_own ? " (its part before the newest: the host could not follow to the newest)" : "");
     }
     g_lobbyContinueWhy.clear();
@@ -7531,7 +7553,7 @@ nativemenu::Screen DailyScreen(rm::RunController& run) {
         if (two != nullptr && two->finished) {
             row("FOR TWO TODAY", rm::score::FormatPoints(two->score), DailyWho(two->character_id, two->skin_id) + ", online.\n" + DailyReach(*two) + ".",
                 "person", OutfitPortrait(two->character_id, two->skin_id));
-        } else if (two != nullptr && two->attempts > 0) {
+        } else if (two != nullptr && two->attempts > 0 && !two->open) {
             row("FOR TWO TODAY", "PLAYED", "Your co-op daily goes on or was cut off.\n" + pair + ".", "person",
                 OutfitPortrait(two->character_id, two->skin_id));
         } else {
@@ -9589,15 +9611,14 @@ private:
                                                               : "Find your host's lobby of your saved run and\nrejoin it with one press (up to 5 minutes).",
                             !available || !part, 0, "flag"};
                     go.key = "online:continue";
-                    if (part) go.detail = "ARENA " + std::to_string(part->arena);
+                    if (part) go.detail = savemark::Label(part->Mark());
                     // A guest's part before its newest (its host could not follow to the newest's map): it goes on at whichever
                     // its host's save is at.
                     const auto before = part && !saved->host && !saved->previous_own.empty() ? ReadSavedOnlineRun(saved->previous_own)
                                                                                            : std::nullopt;
-                    if (before && before->arena != part->arena) {
-                        go.detail = "ARENA " + std::to_string(std::min(before->arena, part->arena)) + " OR " +
-                                    std::to_string(std::max(before->arena, part->arena));
-                        go.help = "Find your host's lobby of your saved run and go\non at the arena your host's save is at.";
+                    if (before && before->Mark() != part->Mark()) {
+                        go.detail = savemark::Either(before->Mark(), part->Mark());
+                        go.help = "Find your host's lobby of your saved run and go\non from where your host's save is.";
                     }
                     if (part && saved->host) go.stage = part->stage;
                     screen.items.push_back(std::move(go));
@@ -9714,7 +9735,7 @@ private:
                 // Lobby B (the canvas "Your picks, refined", 2026-11-29): the arena's banner, the two players' cards, and
                 // the items below as its action bar (each with its button; their order is Decide's).
                 nativemenu::Lobby& lobby = screen.lobby;
-                lobby.title = (part ? "ARENA " + std::to_string(part->arena) : std::string("FIRST ARENA")) + "   " +
+                lobby.title = (part ? savemark::Label(part->Mark()) : std::string("FIRST ARENA")) + "   " +
                               (map ? Upper(online_maps::Name(*map)) : std::string("THE HOST'S CHOICE"));
                 if (map) lobby.stage = *map;
                 // N5 "press": a rejoin's lobby is listed to its partner's search alone (online_rejoin.inc).
@@ -9723,7 +9744,7 @@ private:
                                                 online_sessions::RoguePrivateLobbyId() != 0 ? "PRIVATE LOBBY   INVITE ONLY" : "PUBLIC LOBBY");
                 lobby.chips.push_back(host && partner < 0 ? "1 OF 2 PLAYERS" : "2 OF 2 PLAYERS");
                 if (host) lobby.chips.push_back("YOU HOST");
-                if (part) lobby.chips.push_back("SAVED RUN   ARENA " + std::to_string(part->arena));
+                if (part) lobby.chips.push_back("SAVED RUN   " + savemark::Label(part->Mark()));
                 if (dailyTwo) lobby.chips.push_back(online_daily::Chip(dailyDay));
                 if (host && dailyTwo) lobby.chips.push_back("RUN   " + OnlineDailyLengthLabel(dailyPlan));
                 else if (host) lobby.chips.push_back("RUN   " + OnlineRunLengthLabel(run));  // M11b B1
@@ -9857,6 +9878,9 @@ private:
                     lobby.note = "Refused: your partner has no Rogue Mercenaries";
                 else if (host && ready && partner == 2 && OnlineLobbyGateVerdict() == online_lobby_gate::Verdict::Checking)
                     lobby.note = "Checking your partner's Rogue Mercenaries";
+                else if (host && ready && partner == 2 && OnlineLobbySeatHold() != online_costume::Hold::None)
+                    lobby.note = OnlineLobbySeatHold() == online_costume::Hold::Own ? "Putting your character on your seat"
+                                                                                  : "Waiting for your partner's character";
                 if (dailyPlayed && !ready) lobby.note = online_daily::kPlayedNote;
                 if (going == LobbyContinue::Mismatch)
                     lobby.note = g_lobbyContinueWhy.rfind("the host goes on at arena", 0) == 0
@@ -12530,6 +12554,7 @@ lootcard::Card ChestCard(const rm::ChestReward& chest) {
 }
 
 #include "online_stage_ui_host.inc"
+#include "online_stuck_ui.inc"  // an online arena that does not start: the host's card (2026-12-20)
 
 // The online SHOP is this player's screen (the shop songs, DriveShopSongs).
 bool OnlineShopShowing() { return g_onlineStageUiHost.ViewModel().ShowingShop(); }
@@ -12658,7 +12683,7 @@ void JoinPlayerTwo(rm::RunController& run) {
 void HandleNativeMenu(double now) {
     nativemenu::SetModel(&g_menuModel);
     autopilot::SetLobbyDriver(&DriveRogueLobby);  // the Rogue lobby's screens in RE5's ready lobby (2026-11-29)
-    if (!g_onlineStageUiHost.SuppressNormalUi()) matchui::SetModel(&g_menuModel);
+    if (!OnlineOwnsMatchMenu()) matchui::SetModel(&g_menuModel);
     matchui::SetMusicModel(&g_menuModel);  // the MUSIC screen over every host's screens (online's own too)
     if (nativemenu::TakeChosen()) {
         g->rogueModePending = true;
@@ -18770,6 +18795,7 @@ struct ModShotScope {
 };
 void ChargeModShot(int taken);
 
+online_room::Units g_onlineRoomUnits;  // the loaded campaign room's own units (LookAtOnlineRoom, online_arena_runtime.inc)
 #include "online_boss_runtime.inc"
 #include "online_arena_runtime.inc"
 #include "online_stage_engine_startup.inc"
@@ -18787,6 +18813,7 @@ void OnlineCrateTollTaken(int points);  // Frailty took health while this PC's p
 #include "send_logs_drive.inc"
 #include "update_notice.inc"
 #include "online_run_card.inc"
+#include "online_check.inc"  // test builds: health, guns and perks online against solo's (2026-12-20)
 
 // M11b B3 (2026-11-28, the user: "making sure the online mode works the same way as the offline one"): online, the host's
 // damage hook runs for both players' hits (the guest's arrive with local=0 and the host's health is the one that counts), so
@@ -19206,7 +19233,7 @@ void OnlineBossProbeWatch(double now) {
 void DriveOnlineMenuLock() {
     auto& lock = g_onlineMenuLock;
     const auto player = engine::LocalPlayer();
-    const bool ending = g_onlineMapRematch && g_onlineMapRematch->ending;
+    const bool ending = OnlineTravelEnding();
     const auto hp = player ? engine::ReadHp(player) : std::nullopt;
     const bool want = g->match.inMatch && OnlineArenaOwnsMatch() && matchui::IsOpen() && !ending && player && hp && hp->hp > 0 &&
                       ReadOr<int>(player + re5::off::kPlayerControl, -1) == 0;
@@ -20437,12 +20464,26 @@ OnlinePick OnlinePartnerPick() {
     return pick;
 }
 
+int OnlineLobbyRole() {
+    static online_lobby::Role role;
+    return role.Seen(autopilot::OnlineEntryRole(), online_sessions::CurrentLobbyId());
+}
+
 // Each player's pick in the Steam lobby (2026-12-06): this player's published, the partner's read and Steam's relay network
 // measured for the ping estimates (online_sessions::DriveWear), twice a second while the online menus run.
 void DriveOnlineWear(double now) {
     static double next = 0.0;
     if (now < next) return;
     next = now + 0.5;
+    // Who is still in the Steam lobby while a match runs (desk online-3: a session closed and neither log said who left first).
+    if (InRogueOnlineMatch()) {
+        static int members = -2, generation = -1;
+        if (const int here = online_sessions::LobbyMembers(); here != members || generation != g->matchGeneration) {
+            members = here;
+            generation = g->matchGeneration;
+            RM_LOGI("online lobby: %d player(s) in the Steam lobby during the match", here);
+        }
+    }
     std::string wear, perks;
     const auto characters = g->run->Characters();
     if (g->selectedCharacter >= 0 && g->selectedCharacter < static_cast<int>(characters.size())) {
@@ -20455,7 +20496,7 @@ void DriveOnlineWear(double now) {
     }
     // DAILY FOR TWO: the day's seat and its perks, in an online lobby that plays it.
     if (g->onlineMenuMode >= 1 && g->onlineMenuMode <= 6) {
-        const bool host = autopilot::OnlineEntryIsHost();
+        const bool host = OnlineLobbyRole() == 0;  // the entry's own is gone once the match loads
         const rm::DailyPlan plan = OnlineDailyPlan(OnlineDailyHere(host));
         if (const auto seat = online_daily::SeatOf(plan, host)) {
             wear = WearText(seat->character, seat->skin);
@@ -21131,9 +21172,7 @@ void UpdateTimerPolicy() {
     const rm::Phase phase = g->run->phase();
     const bool alive = g->run->HasActiveRun() && phase != rm::Phase::RunComplete && phase != rm::Phase::RunFailed;
     const bool hold = alive && !g->transition.pending;
-    const bool endingForTravel = g_onlineMapRematch && g_onlineMapRematch->ending &&
-        g->matchGeneration == g_onlineMapRematch->replay.previousGeneration;
-    const bool endingOnline = endingForTravel || (g_onlineStageReturn && g_onlineStageReturn->ending);
+    const bool endingOnline = OnlineTravelEnding() || (g_onlineStageReturn && g_onlineStageReturn->ending);
     const bool online = OnlineArenaOwnsMatch();
     SetMercTimerFloor(endingOnline ? -1.0f : online ? 60.0f : hold ? g->settings.timerHoldSeconds : -1.0f);
     // A run has no clock and no score on screen, from the first arena to the stage changes
@@ -32031,14 +32070,18 @@ wesker::Look WeskerLocalLook() {
     return l;
 }
 
+// The partner's player on this PC in an online arena: the network's copy (control 2). Until 2026-12-20 this looked among the
+// players a pad or keyboard drives here (HumanPlayerInSlot, control 0), where the partner never is, so it was always 0: their
+// grid, named guns, finishes and Wesker's form were never sent or shown (the Online: what broke workshop).
 std::uintptr_t OnlinePartnerUnit() {
     if (!OnlineArenaOwnsMatch() || !g->match.inMatch) return 0;
-    const auto local = engine::LocalPlayer();
-    for (int slot = 0; slot < 2; ++slot) {
-        const auto unit = engine::HumanPlayerInSlot(slot);
-        if (unit && unit != local) return unit;
+    const std::uintptr_t unit = OnlineOtherPlayer();
+    static int told = -1;
+    if (unit && told != g->matchGeneration) {
+        told = g->matchGeneration;
+        RM_LOGI("online partner: their player on this PC is %08X (%s)", static_cast<unsigned>(unit), engine::ClassName(unit).c_str());
     }
-    return 0;
+    return unit;
 }
 
 // The partner's look as last heard: the guest's from its specials message (on the host), the host's from the heartbeat.
@@ -35488,7 +35531,7 @@ void UpdateMatchStatus() {
     // arena ends, before the results' screen wants the stack.
     const bool onlineCard = g->runCardOpen && IsOnlineMercenaries() && matchui::IsOpen();
     if (onlineCard && !OnlineRunCardOn()) matchui::Close();
-    if (!onlineCard && !g_onlineStageUiHost.SuppressNormalUi() && matchui::IsOpen() &&
+    if (!onlineCard && !OnlineOwnsMatchMenu() && matchui::IsOpen() &&
         (!run.HasActiveRun() || (!between && !elementPick) || !g->match.inMatch)) matchui::Close();
     matchui::Hud hud;
     int counter = -1;
@@ -39400,6 +39443,7 @@ private:
             g_onlineStageUiLost = true;
             RM_LOGW("online stage UI: screen ownership was lost; coordinator must stop the session");
         }
+        ServiceOnlineStuckUi();  // the host's card over an arena that does not start (online_stuck_ui.inc)
         if (g->onlineTestAutoExportRequested) {
             g->onlineTestAutoExportRequested = false;
             ++g->onlineTestAutoExportAttempts;
@@ -39495,7 +39539,7 @@ private:
             g->matchUiOpenRequested = true;
         }
         const auto entryPhase = autopilot::OnlineEntryStatus();
-        if (!g_onlineMapRematch && !autopilot::ReturningFromOnlineMatch() && (entryPhase == autopilot::OnlineEntryPhase::Returning ||
+        if (!OnlineMapTravelOn() && !autopilot::ReturningFromOnlineMatch() && (entryPhase == autopilot::OnlineEntryPhase::Returning ||
             (entryPhase == autopilot::OnlineEntryPhase::Idle && !g->match.inMatch))) {
             g->onlineMenuMode = 0;
         }
@@ -39557,9 +39601,11 @@ private:
                 RM_LOGI("online compatibility: diagnostic status %d", current);
             }
         }
+        LookAtOnlineRoom();  // a campaign room's own units, before its first arena (online_room_units.h)
         DriveOnlineStage(now);
         WatchOnlinePlayers(now);
         { ProfileScope p("tick:TickOnlineRunCard"); TickOnlineRunCard(now); }  // the RUN card and STUCK? online (2026-12-09)
+        TickOnlineCheck(now);  // test builds: this player against what solo gives them (2026-12-20)
         if (g->onlineTestAutoPending) {
             if (now >= g->onlineTestAutoDeadline) {
                 g->onlineTestAutoPending = false;
@@ -39595,7 +39641,7 @@ private:
             if (const rm::MapDef* area = OnlineCampaignMap(); area && MoveOnlineToCampaignStart(*area, "online match start"))
                 g_onlineStartMovedGeneration = g->matchGeneration;
         }
-        if (!g_onlineMapRematch && !autopilot::ReturningFromOnlineMatch() && autopilot::OnlineEntryStatus() != autopilot::OnlineEntryPhase::Idle &&
+        if (!OnlineMapTravelOn() && !autopilot::ReturningFromOnlineMatch() && autopilot::OnlineEntryStatus() != autopilot::OnlineEntryPhase::Idle &&
             g->match.inMatch && IsOnlineMercenaries()) {
             autopilot::FinishOnlineEntry();
         }
@@ -39625,7 +39671,7 @@ private:
             // A run's match starts without the announcer's intro; an online Rogue arena too (2026-11-29, the user: "when it
             // says loading you have to press A": its camera shots waited for a press under the STARTING ARENA screen).
             ProfileScope p("tick:SkipMercIntro");
-            const bool onlineStart = autopilot::OnlineEntryStatus() == autopilot::OnlineEntryPhase::Starting || g_onlineMapRematch.has_value() ||
+            const bool onlineStart = autopilot::OnlineEntryStatus() == autopilot::OnlineEntryPhase::Starting || OnlineMapTravelOn() ||
                                      OnlineArenaOwnsMatch();
             SkipMercIntro(g->run->HasActiveRun() || onlineStart);
             static bool loggedOnline = false;
@@ -39758,7 +39804,7 @@ private:
             mc.selection = PlayingSelection(ownedAlbums);
             mc.musicDir = MusicDir();
             mc.modDir = g->paths.modDir;
-            mc.inRun = g->run->HasActiveRun() || OnlineArenaOwnsMatch() || g_onlineMapRematch.has_value();
+            mc.inRun = g->run->HasActiveRun() || OnlineArenaOwnsMatch() || OnlineMapTravelOn();
             mc.inMatch = g->match.inMatch;
             mc.dataDir = g->paths.dataDir;
             mc.characters = MusicCharacters();
@@ -39769,7 +39815,7 @@ private:
             // The first native Duo launch begins after the partner is ready. A map
             // replay queues its own track while the previous match is still playing.
             static bool launching = false;
-            const bool firstLaunch = !mc.inMatch && !g_onlineMapRematch && g->onlineMenuMode != 0 &&
+            const bool firstLaunch = !mc.inMatch && !OnlineMapTravelOn() && g->onlineMenuMode != 0 &&
                                      entryPhase == autopilot::OnlineEntryPhase::Starting;
             if (firstLaunch && !launching) {
                 SetOnlineArenaSong(autopilot::OnlineEntryRole() == 1 ? online_sessions::HostLobbyStage().value_or(-1)
@@ -40090,7 +40136,9 @@ void DrawHud(const rm::RunSnapshot& s) {
         tag.line = g->settings.everythingUnlocked ? "EVERYTHING UNLOCKED   PLAY MENU OR F7" : "PLAY MENU OR F7";
     }
     for (const auto& toast : g->toasts.Active()) tag.messages.push_back(toast.text);
-    if (g->onlineWave.displayPhase == 1) {
+    if (g->onlineWave.displayPhase == 1 && g_onlineStageStartup && g_onlineStageStartup->wonStart) {
+        tag.cardTitle = "BACK TO ARENA " + std::to_string(g->onlineWave.arenaNumber) + "'S REWARD";
+    } else if (g->onlineWave.displayPhase == 1) {
         tag.cardTitle = "ROGUE ARENA " + std::to_string(g->onlineWave.arenaNumber) + "   " +
                         std::to_string(g->onlineWave.displayRemaining) + " ENEMIES LEFT";
         if (const auto resources = OnlineCombatHud()) {
@@ -40110,7 +40158,9 @@ void DrawHud(const rm::RunSnapshot& s) {
             const bool startAt = g_onlineStageStartup && g_onlineStageStartup->startAt > 1;  // B1: it posts nothing
             const int left = std::max(1, static_cast<int>(std::ceil(g_onlineStopReturn->at - Now())));
             // N5 "press": a kept run is hosted again or looked for by itself once ONLINE CO-OP opens (online_rejoin.inc).
-            tag.cardLines.push_back((startAt ? std::string("A START AT run: nothing banked. ")
+            const std::string stuckStop = OnlineStuckStopLine();  // STOP over an arena that would not start
+            tag.cardLines.push_back((!stuckStop.empty() ? stuckStop
+                                     : startAt ? std::string("A START AT run: nothing banked. ")
                                      : kept  ? KeptRunStopLine()
                                              : std::string("The run is banked. ")) +
                                     "Back to the online menu in " + std::to_string(left) + " s.");
@@ -42480,7 +42530,7 @@ bool DrawOnlineLobby() {
                                   autopilot::OnlineRematchStage(), browser, online_sessions::InviteProgress(),
                                   online_sessions::HostLobbyStage().value_or(-1), rejoin ? &*rejoin : nullptr, &looks);
     // A map change's loading card plays the route vote's draw first (the user's pick C "Slant Split", 2026-11-30).
-    if (screen.loading && autopilot::OnlineRematchStage() >= 0) screen.draw = OnlineVoteDrawFor(autopilot::OnlineRematchStage());
+    if (screen.loading && autopilot::OnlineRematchStage() >= 0 && !g_onlineReloading) screen.draw = OnlineVoteDrawFor(autopilot::OnlineRematchStage());
     // The online loading card: both players under the map, each in their look (qp-loading; the host P1).
     if (screen.loading && !online_sessions::PartnerName().empty()) {
         nativemenu::Screen::LoadingPlayer me{online_lobby::ShowableName(SteamName(), "YOU"), g_season.shown};
@@ -42510,7 +42560,7 @@ bool DrawOnlineLobby() {
         else if (mouse.rightPresses) RogueLobbyPointer(-1, false, true);
     } else if (mouse.rightPresses && phase != OnlineEntryPhase::Starting && phase != OnlineEntryPhase::Returning) {
         if (browsing) autopilot::SubmitBrowserPointer({browser.revision, online_lobby::PointerAction::Back});
-        else autopilot::CancelOnlineEntry();
+        else if (!g_onlineReloading) autopilot::CancelOnlineEntry();  // a stuck arena's load comes over live play: that press was an aim
     } else if (mouse.valid && mouse.wheelSteps && hosts && !order.empty()) {
         const int at = std::clamp(shownCursor - mouse.wheelSteps, 0, static_cast<int>(order.size()) - 1);
         autopilot::SubmitBrowserPointer({browser.revision, online_lobby::PointerAction::Focus, order[static_cast<std::size_t>(at)]});
@@ -42672,6 +42722,8 @@ void DrawUnguarded() {
     { ProfileScope p("draw:DrawInfoPanel"); DrawInfoPanel(Now()); }
     DrawStuckOffer(Now());  // S2
     DrawOnlineRunCards(Now());  // online: the partner's agree card, STUCK? and the asker's wait (2026-12-09)
+    DrawOnlineStuckCard(Now());  // ... an arena that does not start: the host is choosing (2026-12-20)
+    DrawOnlineCheck(Now());      // test builds: the ONLINE CHECK card, when something is off (online_check.inc)
     DrawTestGuide(Now());       // test builds: the guide's strip at the top (test_guide.inc)
     DrawAnnouncerStamp();       // the announcer's words as it speaks (announcer_stamp.inc)
     if (g->run->SeatCount() > 1) {

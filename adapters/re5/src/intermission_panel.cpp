@@ -5838,11 +5838,44 @@ void DrawStuckCard(const StuckCard& card) {
     c.Fill({foot.left, foot.top, foot.left + (foot.right - foot.left) * std::clamp(card.left, 0.0f, 1.0f), foot.bottom}, Fade(kShort, 0.9f * rise));
 }
 
+constexpr ImU32 kRust = IM_COL32(226, 65, 44, 255);
+
+void DrawCheckCard(const CheckCard& card) {
+    const ImVec2 display = ImGui::GetIO().DisplaySize;
+    const float k = std::min(display.x / 1280.0f, display.y / 720.0f);
+    if (k <= 0.0f || card.title.empty() || card.rows.empty()) return;
+    const Canvas c{ImGui::GetBackgroundDrawList(), k, 0.0f, (display.y - 720.0f * k) * 0.5f};
+    const int step = std::clamp(MenuTextSize(), 0, 2);
+    const float titleSize = 22.0f + step * 3.0f, rowSize = 16.0f + step * 2.0f, footSize = 12.0f + step * 1.5f;
+    const float in = std::clamp(card.age / 0.25f, 0.0f, 1.0f);
+    const auto a = [&](ImU32 col) { return Fade(col, in); };
+    float w = std::max(c.Width(card.title, titleSize) * 1.1f, c.Width(card.foot, footSize));
+    for (const CheckCard::Row& r : card.rows) w = std::max(w, c.Width(r.bad, rowSize) + (r.bad.empty() ? 0.0f : 12.0f) + c.Width(r.should, rowSize));
+    const float left = 24.0f - (1.0f - in) * 60.0f, top = 250.0f;
+    const Rect box{left, top, left + w + 2.0f * kRowSlant + 34.0f, top + titleSize + static_cast<float>(card.rows.size()) * (rowSize + 7.0f) + footSize + 36.0f};
+    c.Slab(box, a(kPanel), kRowSlant);
+    c.SlabFrame(box, a(kShort), kRowSlant, 2.0f);
+    c.Stripes({box.left + kRowSlant, box.top, box.right, box.top + 6.0f}, Fade(kShort, 0.85f * in));
+    const float inner = box.left + kRowSlant + 12.0f, right = box.right - kRowSlant - 8.0f;
+    c.Title(card.title, {inner, box.top + 10.0f, right, box.top + 10.0f + titleSize}, titleSize, a(kGold));
+    float y = box.top + 18.0f + titleSize;
+    for (const CheckCard::Row& r : card.rows) {
+        float x = inner;
+        if (!r.bad.empty()) {
+            c.Line(r.bad, {x, y, right, y + rowSize + 2.0f}, rowSize, a(kRust));
+            x += c.Width(r.bad, rowSize) + 12.0f;
+        }
+        c.Line(r.should, {x, y, right, y + rowSize + 2.0f}, rowSize, a(kPaper));
+        y += rowSize + 7.0f;
+    }
+    c.Line(card.foot, {inner, y + 2.0f, right, y + 4.0f + footSize}, footSize, a(kDust));
+    const Rect foot{box.left + kRowSlant, box.bottom - 4.0f, box.right - kRowSlant, box.bottom - 1.0f};
+    c.Fill({foot.left, foot.top, foot.left + (foot.right - foot.left) * std::clamp(card.left, 0.0f, 1.0f), foot.bottom}, Fade(kShort, 0.9f * in));
+}
+
 // ---- Browse Hosts as the workshop drew it (the user's answers, 2026-12-10) ------------------------------------------------
 // The hosts' rows with the cursor's host previewed (B1 "list"); the search's and the empty list's status (q-empty); the
 // joining card (q-joining, q-quick). browselayout's boxes draw it and take the mouse (intermission_view.h MenuRowAt).
-
-constexpr ImU32 kRust = IM_COL32(226, 65, 44, 255);
 
 // A turning ring centred at (cx, cy).
 void DrawRing(const Canvas& c, float cx, float cy, float radius) {

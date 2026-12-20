@@ -12,6 +12,7 @@
 #include <cstring>
 #include <mutex>
 #include <optional>
+#include <string>
 
 #include "MinHook.h"
 #include "engine.h"
@@ -23,7 +24,7 @@
 #include "re5_layout.h"
 
 extern "C" void* g_RmNetProbeOriginal = nullptr;
-extern "C" void __cdecl RmNetProbeCaptureManager(std::uintptr_t manager);
+extern "C" void __cdecl RmNetProbeCaptureManager(std::uintptr_t manager, const std::uint8_t* bytes, std::uint32_t size);
 extern "C" void __cdecl RmNetProbeReceivePing(std::uintptr_t manager, const std::uint8_t* bytes,
                                                 std::uint32_t size);
 
@@ -51,6 +52,8 @@ constexpr std::uint16_t kBonusProtocol = online_bonus::kProtocol;  // Bonus Time
 static_assert(online_bonus::kProtocol == 22 && online_bonus::kPacketSize == 192, "Update the native bonus packet check as well");
 constexpr std::uint16_t kSupplyProtocol = online_supply::kProtocol;  // supply crates online (online_supply.h, 2026-12-19)
 static_assert(online_supply::kProtocol == 23 && online_supply::kPacketSize == 64, "Update the native supply packet check as well");
+constexpr std::uint16_t kStuckProtocol = online_stuck::kProtocol;  // an arena that does not start (online_stuck.h, 2026-12-20)
+static_assert(online_stuck::kProtocol == 24 && online_stuck::kPacketSize == 64, "Update the native stuck arena packet check as well");
 static_assert(online_lobby_gate::kProtocol == 21 && online_lobby_gate::kPacketSize == 40, "Update the native lobby hello check as well");
 static_assert(online_runcard::kProtocol == 20 && online_runcard::kPacketSize == 80, "Update the native run card packet check as well");
 static_assert(online_chest::Packet{}.size() == 88, "Update the native chest packet check as well");
@@ -159,6 +162,9 @@ online_specials::Inbox g_specialsIn;  // the host's: the guest's special uses
 online_runcard::Inbox g_runCardIn;    // each machine's: the partner's RUN card side (2026-12-09)
 online_bonus::Inbox g_bonusIn;        // the guest's: the host's hourglasses and card; the host's: the guest's report (2026-12-17)
 online_supply::Inbox g_supplyIn;      // each machine's: the partner's supply crate (2026-12-19)
+// Each machine's: the partner's word on an arena that does not start (2026-12-20). The handshake's, not an arena's: it goes
+// with the handshake (ResetHandshake, BeginHandshake) and stays through an arena's end.
+online_stuck::Inbox g_stuckIn;
 // The partner's last hello in the Rogue lobby (online_lobby_gate.h, 2026-12-10, the 9 Dec tester logs): when it came
 // (GetTickCount, 0 none) and what it said. g_statusMutex.
 LobbyHelloHeard g_lobbyHello;
@@ -170,6 +176,9 @@ void ResetArenaStreamsLocked() {
 }
 void ResetArenaLocked() { g_arena = {}; ResetArenaStreamsLocked(); }
 
+// One line when the pair's connection is lost, with what RE5 itself said of it (g_statusMutex held).
+void SayConnectionLostLocked(const char* what, bool liveNow, std::uintptr_t manager, std::uintptr_t session);
+
 bool IsGameCode(std::uintptr_t address) {
     return address >= re5::kImageBase && address < re5::kImageBase + re5::kExpectedSizeOfImage;
 }
@@ -180,6 +189,21 @@ struct LiveSession {
     std::uintptr_t sendAddress = 0;
     std::uint8_t localMember = 0xFF;
 };
+
+// RE5's own custom messages as they come in (desk online-3: its session closed 4.4 s after arena 1's clear on 2026-12-20 and no
+// log line said who ended it): the last one that ends a session (kind 8, TerminateSession) and the last of any kind.
+constexpr std::uint8_t kNativeTerminateSession = 8;
+std::atomic<DWORD> g_nativeTerminateAt{0}, g_nativeMessageAt{0};
+std::atomic<int> g_nativeMessageKind{-1};
+
+void NoteNativeMessage(const std::uint8_t* bytes, std::uint32_t size) {
+    std::uint8_t kind = 0;
+    if (!bytes || size == 0 || !SafeRead(reinterpret_cast<std::uintptr_t>(bytes), kind) || kind == kProbeMessageKind) return;
+    const DWORD now = std::max<DWORD>(GetTickCount(), 1);
+    g_nativeMessageAt = now;
+    g_nativeMessageKind = kind;
+    if (kind == kNativeTerminateSession) g_nativeTerminateAt = now;
+}
 
 bool ReadLiveSession(LiveSession& live) {
     const auto facade = ReadOr<std::uintptr_t>(re5::addr::kNetworkManagerGlobal, 0);
@@ -633,6 +657,27 @@ void CaptureManager(std::uintptr_t manager) {
     if (manager >= 0x10000) g_manager.store(manager, std::memory_order_release);
 }
 
+// The two compatible games' own binding, with no arena in it: an arena that sticks may never have had one (g_statusMutex held).
+std::optional<online_inventory::Binding> HandshakeBindingLocked(const LiveSession& live, DWORD now) {
+    if (!g_handshakeArmed || g_handshake.compatibility != Compatibility::Compatible || !g_handshakeLastReceived ||
+        now - g_handshakeLastReceived > kHeartbeatTimeoutMs || g_handshakeManager != live.manager || g_handshakeSession != live.session ||
+        g_handshake.peerSlot >= 16 || g_handshake.peerSlot == live.localMember || !g_localChallenge || !g_peerChallenge) return std::nullopt;
+    return online_inventory::Binding{live.localMember, g_handshake.peerSlot, g_localChallenge, g_peerChallenge, online_stuck::kBindingEpoch};
+}
+
+// An arena that does not start (2026-12-20): the host's word for the guest, the guest's answer for the host.
+void ReceiveStuck(std::uintptr_t manager, const std::uint8_t* bytes, std::uint32_t size) {
+    online_stuck::Packet packet{};
+    LiveSession live;
+    bool host = false;
+    if (!bytes || size != packet.size() || !SafeCopy(packet.data(), reinterpret_cast<std::uintptr_t>(bytes), size) ||
+        !ReadLiveSession(live) || live.manager != manager || !ReadArenaRole(host)) return;
+    std::lock_guard lock(g_statusMutex);
+    const auto binding = HandshakeBindingLocked(live, GetTickCount());
+    online_stuck::Message message;
+    if (binding && online_stuck::Decode(*binding, packet, message) && message.fromHost != host) (void)g_stuckIn.Accept(message);
+}
+
 void ReceivePing(std::uintptr_t manager, const std::uint8_t* bytes, std::uint32_t size) {
     CaptureManager(manager);
     if (bytes == nullptr || size < kPingSize || bytes[0] != kProbeMessageKind) {
@@ -691,6 +736,10 @@ void ReceivePing(std::uintptr_t manager, const std::uint8_t* bytes, std::uint32_
         ReceiveSupply(manager, bytes, size);
         return;
     }
+    if (protocol == kStuckProtocol) {
+        ReceiveStuck(manager, bytes, size);
+        return;
+    }
     if (size != kPingSize) {
         RM_LOGW("online probe: malformed ping discarded (size=%u)", size);
         return;
@@ -716,8 +765,9 @@ void ReceivePing(std::uintptr_t manager, const std::uint8_t* bytes, std::uint32_
 
 }  // namespace
 
-void CaptureManagerFromDetour(std::uintptr_t manager) {
+void CaptureManagerFromDetour(std::uintptr_t manager, const std::uint8_t* bytes, std::uint32_t size) {
     CaptureManager(manager);
+    NoteNativeMessage(bytes, size);
 }
 
 void ReceivePingFromDetour(std::uintptr_t manager, const std::uint8_t* bytes, std::uint32_t size) {
@@ -726,8 +776,8 @@ void ReceivePingFromDetour(std::uintptr_t manager, const std::uint8_t* bytes, st
 
 }  // namespace rmre5::netprobe
 
-extern "C" void __cdecl RmNetProbeCaptureManager(std::uintptr_t manager) {
-    rmre5::netprobe::CaptureManagerFromDetour(manager);
+extern "C" void __cdecl RmNetProbeCaptureManager(std::uintptr_t manager, const std::uint8_t* bytes, std::uint32_t size) {
+    rmre5::netprobe::CaptureManagerFromDetour(manager, bytes, size);
 }
 
 extern "C" void __cdecl RmNetProbeReceivePing(std::uintptr_t manager, const std::uint8_t* bytes,
@@ -744,9 +794,12 @@ extern "C" __declspec(naked) void RmNetProbeCustomMessageDetour() {
         // Native ABI: manager in EAX, packet in EDI, packet length at [ESP+4].
         // Preserve the full register set around the helper before either forwarding or consuming.
         pushad
+        mov ecx, dword ptr [esp + 36]  // the length, under the eight registers and the return address
+        push ecx
+        push edi
         push eax
         call RmNetProbeCaptureManager
-        add esp, 4
+        add esp, 12
         popad
 
         test edi, edi
@@ -779,6 +832,8 @@ extern "C" __declspec(naked) void RmNetProbeCustomMessageDetour() {
         je check_bonus_size
         cmp word ptr [edi + 2], 23
         je check_supply_size
+        cmp word ptr [edi + 2], 24
+        je check_stuck_size
         cmp word ptr [edi + 2], 3
         jne forward_to_game
         cmp dword ptr [esp + 4], 152
@@ -844,6 +899,12 @@ extern "C" __declspec(naked) void RmNetProbeCustomMessageDetour() {
         cmp dword ptr [esp + 4], 64
         jne forward_to_game
         cmp dword ptr [edi + 4], 31554D52h  // "RMU1": supply crates online (2026-12-19)
+        jne forward_to_game
+        jmp consume_probe
+    check_stuck_size:
+        cmp dword ptr [esp + 4], 64
+        jne forward_to_game
+        cmp dword ptr [edi + 4], 31514D52h  // "RMQ1": an online arena that does not start (2026-12-20)
         jne forward_to_game
         jmp consume_probe
     check_intermission_size:
@@ -959,6 +1020,7 @@ void BeginTest() {
     const bool hookInstalled = g_status.hookInstalled;
     g_status = {};
     ResetArenaLocked();
+    g_stuckIn = {};
     g_identity = {};
     g_handshake = {};
     g_handshakeArmed = false;
@@ -982,6 +1044,7 @@ bool BeginHandshake(const online::Identity& identity) {
                                                    sizeof(challenge), BCRYPT_USE_SYSTEM_PREFERRED_RNG) >= 0 && challenge != 0;
     std::lock_guard lock(g_statusMutex);
     ResetArenaLocked();
+    g_stuckIn = {};
     g_handshake = {};
     g_identity = {};
     g_handshakeManager = g_handshakeSession = 0;
@@ -1004,6 +1067,7 @@ bool BeginHandshake(const online::Identity& identity) {
 void ResetHandshake() {
     std::lock_guard lock(g_statusMutex);
     ResetArenaLocked();
+    g_stuckIn = {};
     g_handshake = {};
     g_identity = {};
     g_handshakeManager = g_handshakeSession = 0;
@@ -1033,6 +1097,7 @@ bool SendHandshake() {
             g_handshakeSession = live.session;
         } else if (g_handshakeManager != live.manager || g_handshakeSession != live.session) {
             g_handshake.compatibility = Compatibility::SessionChanged;
+            SayConnectionLostLocked("RE5's session is another one", true, live.manager, live.session);
             ResetArenaLocked();
             RM_LOGW("online handshake: live session changed; exchange stopped");
             return false;
@@ -1062,6 +1127,7 @@ HandshakeStatus GetHandshakeStatus() {
         g_handshake.compatibility != Compatibility::TimedOut) {
         if (g_handshakeManager && (!liveNow || live.manager != g_handshakeManager || live.session != g_handshakeSession)) {
             g_handshake.compatibility = Compatibility::SessionChanged;
+            SayConnectionLostLocked(liveNow ? "RE5's session is another one" : "RE5 closed its session", liveNow, live.manager, live.session);
             ResetArenaLocked();
             return g_handshake;
         }
@@ -1069,11 +1135,30 @@ HandshakeStatus GetHandshakeStatus() {
         if ((!g_handshakeLastReceived && now - g_handshakeStarted > kHandshakeTimeoutMs) ||
             (g_handshakeLastReceived && now - g_handshakeLastReceived > kHeartbeatTimeoutMs)) {
             g_handshake.compatibility = Compatibility::TimedOut;
+            SayConnectionLostLocked(g_handshakeLastReceived ? "the partner's game stopped answering" : "the partner's game never answered",
+                                    liveNow, live.manager, live.session);
             ResetArenaLocked();
         }
     }
     return g_handshake;
 }
+
+namespace {
+void SayConnectionLostLocked(const char* what, bool liveNow, std::uintptr_t manager, std::uintptr_t session) {
+    if (!g_arena.armed && !g_handshakeLastReceived) return;  // no pair yet: the lobby's own messages say it
+    const DWORD now = GetTickCount();
+    const auto ago = [now](DWORD at) { return at ? std::to_string(now - at) + " ms ago" : std::string("never"); };
+    const auto root = ReadOr<std::uintptr_t>(re5::addr::kGameRoot, 0);
+    const auto gw = root ? ReadOr<std::uintptr_t>(root + re5::off::kGameWork, 0) : 0;
+    RM_LOGW("online connection: lost: %s; the partner's last word %s, RE5's last own message kind %d %s, its \"end the session\" %s; "
+            "session %08X:%08X, now %s%08X:%08X; online flag %d, host %d, local %d",
+            what, ago(g_handshakeLastReceived).c_str(), g_nativeMessageKind.load(), ago(g_nativeMessageAt.load()).c_str(),
+            ago(g_nativeTerminateAt.load()).c_str(), static_cast<unsigned>(g_handshakeManager), static_cast<unsigned>(g_handshakeSession),
+            liveNow ? "" : "none ", static_cast<unsigned>(manager), static_cast<unsigned>(session),
+            gw ? ReadOr<std::uint8_t>(gw + 0x56C, 0) : -1, gw ? ReadOr<std::int32_t>(gw + 0x574, -1) : -1,
+            gw ? ReadOr<std::int32_t>(gw + 0x578, -1) : -1);
+}
+}  // namespace
 
 bool ArmArenaExchange(bool localIsHost) {
     if (GetHandshakeStatus().compatibility != Compatibility::Compatible) return false;
@@ -1283,6 +1368,30 @@ bool SendSupply(const online_supply::Message& message) {
     using SendFn = void(__thiscall*)(std::uintptr_t, const void*, unsigned, int);
     reinterpret_cast<SendFn>(live.sendAddress)(live.session, packet.data(), static_cast<unsigned>(packet.size()), -2);
     return true;
+}
+
+bool SendStuck(const online_stuck::Message& message) {
+    LiveSession live;
+    bool host = false;
+    if (!g_RmNetProbeOriginal || !ReadLiveSession(live) || !ReadArenaRole(host) || host != message.fromHost) return false;
+    online_stuck::Packet packet{};
+    {
+        std::lock_guard lock(g_statusMutex);
+        const auto binding = HandshakeBindingLocked(live, GetTickCount());
+        if (!binding || !online_stuck::Encode(*binding, message, packet)) return false;
+    }
+    using SendFn = void(__thiscall*)(std::uintptr_t, const void*, unsigned, int);
+    reinterpret_cast<SendFn>(live.sendAddress)(live.session, packet.data(), static_cast<unsigned>(packet.size()), -2);
+    return true;
+}
+
+std::optional<online_stuck::Message> LatestStuck() {
+    LiveSession live;
+    bool host = false;
+    if (!ReadLiveSession(live) || !ReadArenaRole(host)) return std::nullopt;
+    std::lock_guard lock(g_statusMutex);
+    if (!g_stuckIn.latest.sequence || g_stuckIn.latest.fromHost == host) return std::nullopt;
+    return g_stuckIn.latest;
 }
 
 std::optional<online_supply::Message> LatestSupply(std::uint64_t epoch) {
@@ -2040,7 +2149,13 @@ ArenaExchangeStatus GetArenaExchangeStatus() {
     std::lock_guard lock(g_statusMutex);
     const DWORD now = GetTickCount();
     if (!available || !ArenaBoundLocked(live, localHost, now)) {
-        if (g_arena.armed) ResetArenaLocked();
+        if (g_arena.armed) {
+            // Not said yet: the handshake still stands, so RE5's role or the arena's binding went.
+            if (handshake.compatibility == Compatibility::Compatible)
+                SayConnectionLostLocked(available ? "the arena's pair no longer matches" : "RE5 no longer says who hosts", live.session != 0,
+                                        live.manager, live.session);
+            ResetArenaLocked();
+        }
         return {};
     }
     ArenaExchangeStatus result;

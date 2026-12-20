@@ -54,13 +54,24 @@ bool PrepareOnlineTestHydra(std::uintptr_t owner, OnlineInventoryLocalView& view
     return view.cells[index] == expected && view.maxima[index] == full[1] && !MissingHydraReserve(view.cells);
 }
 
-// The game swaps part way through the animation. Wait for the equipped
-// flag and the action to finish before planning any clears.
+// The record solo's start would leave in this player's hands here, with every gun's model in memory (the ONLINE CHECK card,
+// online_check.inc); 0 until a new run's start has looked.
+std::uint32_t g_onlineSoloStartGun = 0;
+
+// The gun this player starts with in hand, as offline (online_start_items.h PlanStartingHands): made where the costume has none
+// of it, then taken with the game's own change of weapon. The game swaps part way through the animation: wait for the equipped
+// flag and the action to finish before planning any clears. A gun that cannot be made or taken never stops a start: the run
+// then starts with the gun in hand.
 struct OnlineStartingWeapon {
     bool testHydra = false;
-    bool sidearm = false;  // the run starts with the M92F in hand (else with whatever the hands hold)
+    start_items::StartHands hands;
     bool kitPrepared = false;
-    bool noPistolLogged = false;  // the costume had no M92F: said once
+    // The plan, made once (a perk's gun in the hands is no reason to plan again): the record the hands take, 0 they keep theirs.
+    bool planned = false;
+    std::uint32_t want = 0;
+    bool made = false;        // this PC made it
+    bool makeFailed = false;  // it could not be made: planned again without making one
+    bool lateTold = false;
     int refusals = 0;
     std::uintptr_t owner = 0;
     ULONGLONG startedAt = 0;
@@ -69,25 +80,32 @@ struct OnlineStartingWeapon {
     online_startup::Prepare Tick(std::uint64_t epoch, int generation, OnlineInventoryGuard guard, void* context) {
         using online_startup::Prepare;
         const auto now = GetTickCount64();
+        if (!startedAt) startedAt = now;
         const auto player = OnlineStartupActor(false);
         if (!player || !guard || !guard(context, epoch, 1, generation, *player) ||
-            !OnlineRemoteCachesDisjoint(*player) || (owner && owner != *player)) return Prepare::Failed;
-        if (!owner) {
-            owner = *player;
-            startedAt = now;
+            !OnlineRemoteCachesDisjoint(*player) || (owner && owner != *player)) {
+            // Every start comes here since 2026-12-20: what is not ready yet is waited for, as the grid's own read does.
+            return owner || now - startedAt >= 6000 ? Prepare::Failed : Prepare::Pending;
         }
+        if (!owner) owner = *player;
         OnlineInventoryLocalView view;
         const bool gridReadable = ReadOnlineInventoryLocal(owner, view);
         const auto action = engine::CurrentActionName(owner);
         const auto actionFlags = ReadOr<std::uint32_t>(owner + re5::off::kPlayerActionFlags, 0);
-        const auto weapon = testHydra ? online_inventory::kMaxHydra.item : re5::addr::kItemM92F;
-        if (now - startedAt >= (testHydra ? 12000 : 6000)) {
-            RM_LOGW("online startup: weapon %04X change deadline (grid=%d action=%s flags=%08X)",
-                    static_cast<unsigned>(weapon), gridReadable ? 1 : 0, action.c_str(), static_cast<unsigned>(actionFlags));
-            return Prepare::Failed;
+        const auto weapon = online_inventory::kMaxHydra.item;
+        const bool changing = action == "cPlAction_pl_act_weapon_change" && !(actionFlags & re5::off::kActionDone);
+        const bool late = now - startedAt >= (testHydra ? 12000 : 8000);
+        if (late) {
+            if (!std::exchange(lateTold, true))
+                RM_LOGW("online startup: the starting gun's change deadline (%s %04X; grid=%d action=%s flags=%08X)",
+                        testHydra ? "the test Hydra" : "wanted", static_cast<unsigned>(testHydra ? weapon : want), gridReadable ? 1 : 0,
+                        action.c_str(), static_cast<unsigned>(actionFlags));
+            // A settled grid starts with the gun in hand; one that cannot be read, or a change still playing, gets 6 s more.
+            if (gridReadable && !changing && !testHydra) return Prepare::Ready;
+            if (testHydra || now - startedAt >= 14000) return Prepare::Failed;
         }
         if (!gridReadable) return Prepare::Pending;
-        if (action == "cPlAction_pl_act_weapon_change" && !(actionFlags & re5::off::kActionDone)) return Prepare::Pending;
+        if (changing) return Prepare::Pending;
         const bool canSwitch = action == "cPlAction_pl_act_wait" || action == "cPlAction_pl_act_relax" ||
                                action == "cPlAction_pl_act_walk" || action == "cPlAction_pl_act_run";
         if (testHydra && !kitPrepared) {
@@ -107,21 +125,47 @@ struct OnlineStartingWeapon {
                 cell = static_cast<int>(i);
             }
         } else {
-            // A costume with no M92F of its own (Business Sheva's: 11 Dec, lobby 109775242883467522, the guest's start stopped
-            // with "Local starting weapon could not be prepared"): as offline, a handgun of the costume's takes the hands, else
-            // the run starts with the gun in hand; the start no longer stops on it.
-            cell = start_items::StartingPistolCell(*g->content, view.cells, weapon);
-            if (cell == -2) return Prepare::Failed;
-            if (!noPistolLogged && (cell < 0 || view.cells[static_cast<std::size_t>(cell)].item != weapon)) {
-                noPistolLogged = true;
-                if (cell >= 0) {
-                    RM_LOGI("online startup: no M92F in this costume's grid: its handgun %04X takes the hands",
-                            static_cast<unsigned>(view.cells[static_cast<std::size_t>(cell)].item));
-                } else {
-                    RM_LOGI("online startup: no M92F or other handgun in this costume's grid: the run starts with the gun in hand");
+            if (!planned) {
+                const bool room = std::any_of(view.cells.begin(), view.cells.end(), [](const auto& c) { return c.item == 0; });
+                const auto heldNow = [&view] {
+                    const auto cell = std::find_if(view.cells.begin(), view.cells.end(), [](const auto& c) { return c.equipped; });
+                    return cell == view.cells.end() ? 0u : static_cast<unsigned>(cell->item);
+                };
+                if (!g_onlineSoloStartGun) {
+                    const auto solo = start_items::PlanStartingHands(*g->content, hands, view.cells, [room](std::uint32_t) { return room; });
+                    g_onlineSoloStartGun = solo.make ? solo.make : solo.cell >= 0 ? view.cells[static_cast<std::size_t>(solo.cell)].item : heldNow();
                 }
+                bool loading = false;
+                const auto plan = start_items::PlanStartingHands(*g->content, hands, view.cells, [&](std::uint32_t record) {
+                    if (!room || makeFailed) return false;
+                    if (WeaponModelLoaded(record)) return true;
+                    loading = loading || now - startedAt < 3000;  // its model may still come with the stage's load
+                    return false;
+                });
+                if (loading) return Prepare::Pending;
+                planned = true;
+                want = plan.make ? plan.make : plan.cell >= 0 ? view.cells[static_cast<std::size_t>(plan.cell)].item : 0;
+                const unsigned held = heldNow();
+                if (want)
+                    RM_LOGI("online startup: %04X takes the hands from %04X (%s%s)", static_cast<unsigned>(want), held, plan.why,
+                            plan.make ? "; made here" : "");
+                else
+                    RM_LOGI("online startup: the run starts with the gun in hand, %04X", held);
             }
-            if (cell < 0) return Prepare::Ready;
+            if (!want) return Prepare::Ready;
+            for (std::size_t i = 0; i < view.cells.size(); ++i)
+                if (view.cells[i].item == want && (cell < 0 || view.cells[i].equipped)) cell = static_cast<int>(i);
+            if (cell < 0) {
+                if (!canSwitch) return Prepare::Pending;
+                if (!guard(context, epoch, 1, generation, owner)) return Prepare::Failed;
+                if (made || GiveItem("online start", want, 1) != 1) {
+                    RM_LOGW("online startup: %04X could not be made for the hands", static_cast<unsigned>(want));
+                    makeFailed = true;
+                    planned = false;
+                }
+                made = true;
+                return Prepare::Pending;  // read again: its cell takes the hands next
+            }
         }
         if (cell < 0) {
             RM_LOGW("online startup: local starting weapon %04X missing", static_cast<unsigned>(weapon));
@@ -141,12 +185,11 @@ struct OnlineStartingWeapon {
         // A developer's test kit (adapter.json "online_test_hydra") never stops a run (2026-11-29: the Deck's switch to it was
         // refused 8 times and the arena never started): the run starts as it would without it.
         if (!switched && testHydra && ++refusals >= 3) {
-            RM_LOGW("online startup: the test Hydra could not be taken in hand; the run starts with %s", sidearm ? "the M92F" : "the gun in hand");
+            RM_LOGW("online startup: the test Hydra could not be taken in hand; the run starts without it");
             testHydra = false;
             startedAt = now;
             lastRequest = 0;
             refusals = 0;
-            if (!sidearm) return Prepare::Ready;
         }
         return Prepare::Pending;
     }
@@ -212,9 +255,10 @@ OnlineInventoryLocalView ProvisionalOnlineGuestView(const online_inventory::Inve
 // separately. Captured guard context and model must outlive the startup bridge.
 void SetOnlineStartingGridCallbacks(online_startup::Callbacks& callbacks, std::uint64_t epoch,
                                     int generation, OnlineInventoryGuard guard, void* guardContext,
-                                    bool prepareSidearm) {
-    if (prepareSidearm || g->settings.devOnlineTestHydra) {
-        callbacks.prepareOwnInventory = [=, weapon = OnlineStartingWeapon{g->settings.devOnlineTestHydra, prepareSidearm}]() mutable {
+                                    start_items::StartHands hands) {
+    g_onlineSoloStartGun = 0;
+    if (!hands.runGun.empty() || !hands.buildGuns.empty() || g->settings.devOnlineTestHydra) {
+        callbacks.prepareOwnInventory = [=, weapon = OnlineStartingWeapon{g->settings.devOnlineTestHydra, std::move(hands)}]() mutable {
             return weapon.Tick(epoch, generation, guard, guardContext);
         };
     }

@@ -77,8 +77,7 @@ std::optional<rm::OnlineSeatContext> OnlineStartupSeatContext(const online_selec
 }
 
 bool OnlineValidateStartupSelection(const online_selection::Selection& selection, bool peer,
-                                    const OnlineStartupCatalog& catalog, const rm::Capabilities& sharedCaps,
-                                    bool* prepareSidearm = nullptr) {
+                                    const OnlineStartupCatalog& catalog, const rm::Capabilities& sharedCaps) {
     if (!g || !g->content || !OnlineStartupActorMatches(selection, peer)) return false;
     const auto context = OnlineStartupSeatContext(selection, catalog);
     if (!context) return false;
@@ -88,18 +87,65 @@ bool OnlineValidateStartupSelection(const online_selection::Selection& selection
     options.capabilities = sharedCaps;
     rm::RunController sandbox(g->content, {}, options);
     if (!sandbox.SetOnlineSeatContext(0, *context).ok() || !sandbox.StartRun(selection.character, 1, selection.skin).ok()) return false;
-    if (prepareSidearm) {
-        *prepareSidearm = sandbox.state().character.build.pistol_in_hand && g->content->loadouts().budget == 0 &&
-                          sandbox.state().loadout.weapon_id == "m92f";
-    }
     return true;
+}
+
+// A seat as the host's session makes it. `dayPerks`: the co-op daily's perks of this seat (the host's session gives them; the
+// selection has none).
+std::optional<rm::OnlineSeatContext> OnlineStartContext(const online_selection::Selection& selection, const OnlineStartupCatalog& catalog,
+                                                        const std::vector<std::string>* dayPerks) {
+    auto context = OnlineStartupSeatContext(selection, catalog);
+    if (!context || !dayPerks) return context;
+    context->equipped = {};
+    for (const std::string& id : *dayPerks) {
+        const rm::PerkDef* perk = g->content->FindPerk(id);
+        const int slot = !perk ? -1 : perk->category == rm::PerkCategory::Style ? 0 : perk->category == rm::PerkCategory::Supply ? 1 :
+                         perk->category == rm::PerkCategory::Support ? 2 : -1;
+        if (slot < 0) continue;
+        context->equipped[static_cast<std::size_t>(slot)] = id;
+        context->unlocked_perks.insert(id);
+    }
+    return context;
+}
+
+// What this PC's player has in hand as the run starts (online_start_items.h StartHands), from a run of its own made as the
+// host's session makes the seat's: the outfit's rules, the run's pistol, and the supply perk's gun that takes a starting gun's
+// place.
+start_items::StartHands OnlineStartHandsOf(const online_selection::Selection& selection, const OnlineStartupCatalog& catalog,
+                                           const rm::Capabilities& caps, const std::vector<std::string>* dayPerks) {
+    start_items::StartHands hands;
+    const auto context = OnlineStartContext(selection, catalog, dayPerks);
+    if (!context) return hands;
+    const auto run = [content = g->content, ctx = *context, caps, character = selection.character, skin = selection.skin] {
+        rm::RunControllerOptions options;
+        options.capabilities = caps;
+        auto made = std::make_unique<rm::RunController>(content, rm::Profile{}, options);
+        if (!made->SetOnlineSeatContext(0, ctx).ok() || !made->StartRun(character, 1, skin).ok()) made.reset();
+        return made;
+    };
+    const auto sandbox = run();
+    if (!sandbox) return hands;
+    const rm::SkinBuild& build = sandbox->state().character.build;
+    // A rolled loadout (none since the pistol-only start) could differ from the host's: the hands then keep theirs.
+    const rm::WeaponBaseDef* start = g->content->FindWeapon(sandbox->state().loadout.weapon_id);
+    if (g->content->loadouts().budget == 0 || (start && start->id == build.starting_weapon)) hands.runGun = sandbox->state().loadout.weapon_id;
+    hands.pistolInHand = build.pistol_in_hand;
+    hands.onlyBuild = build.only_build_weapons;
+    hands.buildGuns = build.more_starting_weapons;
+    if (!build.starting_weapon.empty()) hands.buildGuns.insert(hands.buildGuns.begin(), build.starting_weapon);
+    hands.replacedBy = [run, known = std::make_shared<std::map<std::string, std::string>>()](const std::string& gun) {
+        if (const auto it = known->find(gun); it != known->end()) return it->second;
+        const auto probe = run();
+        const std::string by = probe && probe->SwapStartingWeapon(gun).ok() ? probe->StartingGunReplacedBy() : std::string();
+        return (*known)[gun] = by;
+    };
+    return hands;
 }
 
 // `dailySeat` (DAILY FOR TWO, online_daily_two.h): the day's seat for this PC, played in place of the menu's pick, with no
 // perks of the profile's (the host's session gives each seat the day's).
 std::optional<online_selection::Selection> OnlineCaptureStartupSelection(const OnlineStartupCatalog& catalog,
                                                                         const rm::Capabilities& localCaps,
-                                                                        bool* prepareSidearm = nullptr,
                                                                         const OnlinePick* dailySeat = nullptr) {
     if (!g || !g->run) return std::nullopt;
     const auto actor = OnlineStartupActor(false);
@@ -154,7 +200,7 @@ std::optional<online_selection::Selection> OnlineCaptureStartupSelection(const O
             selection.equipped[static_cast<std::size_t>(slot)] = id;
         }
     }
-    if (!OnlineValidateStartupSelection(selection, false, catalog, localCaps, prepareSidearm)) return std::nullopt;
+    if (!OnlineValidateStartupSelection(selection, false, catalog, localCaps)) return std::nullopt;
     return selection;
 }
 

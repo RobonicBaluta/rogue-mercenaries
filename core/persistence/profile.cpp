@@ -48,7 +48,7 @@ json SetToJson(const StringSet& s) {
 }
 
 json DailyToJson(const DailyRecord& r) {
-    return {{"date", r.date},
+    json j = {{"date", r.date},
             {"character", r.character_id},
             {"skin", r.skin_id},
             {"length", r.length_id},
@@ -58,6 +58,8 @@ json DailyToJson(const DailyRecord& r) {
             {"completed", r.completed},
             {"finished", r.finished},
             {"attempts", r.attempts}};
+    if (r.open) j["open"] = true;
+    return j;
 }
 
 // A daily record as DailyToJson writes it; false (and `err`) when it is not one.
@@ -92,6 +94,7 @@ bool DailyFromJson(const json& j, DailyRecord& r, std::string& err) {
     r.arenas_cleared = static_cast<int>(cleared);
     r.arena_count = static_cast<int>(count);
     r.attempts = static_cast<int>(attempts);
+    (void)flag("open", r.open);  // written while a co-op daily's first arena runs
     return true;
 }
 

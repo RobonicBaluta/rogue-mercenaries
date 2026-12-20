@@ -410,8 +410,13 @@ if(RM_BUILD_TESTS)
         tests/test_skill_keys.cpp
         tests/test_lobby_post.cpp
         tests/test_lobby_seats.cpp
+        tests/test_online_costume_watch.cpp
+        tests/test_online_lobby_role.cpp
+        tests/test_online_save_mark.cpp
+        tests/test_online_room_units.cpp
         tests/test_online_join_reason.cpp
         tests/test_online_ask.cpp
+        tests/test_online_stuck.cpp
         tests/test_online_supply.cpp
         tests/test_online_named.cpp
         tests/test_curse_card.cpp

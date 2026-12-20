@@ -194,6 +194,7 @@ public:
     }
     bool failed() const { return failed_; }
     bool Delivered(int seat) const { return Seat(seat) && delivered_[seat]; }
+    bool Chosen(int seat) const { return Seat(seat) && chosen_[seat]; }
     bool PaidAsNaira(int seat) const { return Seat(seat) && paidAsNaira_[seat]; }
     bool runFinished() const { return begun_ && !failed_ && run_.phase() == rm::Phase::RunComplete; }
     const std::string& failure() const { return failure_; }

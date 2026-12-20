@@ -97,15 +97,15 @@ std::string OrcPartnerName() {
     return orc::ShortName(def ? def->name : std::string());
 }
 
-// The arena CONTINUE ONLINE RUN starts on this machine's save of the run (0: none, or not this run's).
-int OrcKeptArena() {
+// Where CONTINUE ONLINE RUN goes on from on this machine's save of the run, as its mark (online_save_mark.h; 0: none, or not
+// this run's).
+int OrcKeptMark() {
     if (!g_onlineStageStartup || !g->run) return 0;
     const auto& startup = *g_onlineStageStartup;
     if (!startup.continuationQueued || startup.confirmedWipe || !startup.firstEpoch) return 0;
     const auto& cp = g->run->profile().online_run;
     if (!cp || cp->first_epoch != startup.firstEpoch || cp->own.empty()) return 0;
-    const auto part = ReadSavedOnlineRun(cp->own);
-    return part ? std::clamp(part->arena, 0, 65535) : 0;
+    return OnlineSaveMark(cp->own);
 }
 
 bool OrcPeerFresh(double now) { return g_orc.peer && g_orc.peerHeardAt >= 0.0 && now - g_orc.peerHeardAt <= kOrcStaleSeconds; }
@@ -134,7 +134,7 @@ OrcCard OrcRead(double now) {
     OrcCard s;
     s.fresh = OrcPeerFresh(now);
     s.endWait = OrcEndWait(now);
-    s.mine = OrcKeptArena();
+    s.mine = OrcKeptMark();
     s.theirs = g_orc.peer ? g_orc.peer->kept : 0;
     s.saveOpen = s.mine > 0 && s.mine == s.theirs;
     s.q = g_orc.seen;
@@ -290,7 +290,7 @@ bool OnlineRunCardSaveBeforeNext(double now) {
     if (g_orcSavedEpoch == startup.epoch) return true;
     const auto& cp = g->run->profile().online_run;
     if (!startup.bridge || !startup.firstEpoch || startup.confirmedWipe || !cp || cp->first_epoch != startup.firstEpoch) return true;
-    const int next = g->onlineWave.arenaNumber + 1;
+    const int next = g->onlineWave.arenaNumber + 1 + g_onlineStopArenas;  // as SaveOnlineContinuation numbers it
     if (startup.host) {
         const bool guestSaved = g_orc.epoch == startup.epoch && g_orc.peer && !g_orc.peer->fromHost && g_orc.peer->kept == next;
         if (!guestSaved) {
@@ -307,6 +307,138 @@ bool OnlineRunCardSaveBeforeNext(double now) {
     }
     OrcSaveSameMap(startup, "the guest's, as the next arena comes");
     return true;
+}
+
+// ---- The run saved as each arena is won (the Online: what broke workshop, 2026-12-20) --------------------------------------
+
+// Until then only the next arena's start saved the run, so a drop on the results lost it (20 Dec 16:47: the session closed 4 s
+// after arena 1's clear, the run was banked at one arena). Now both PCs save at the clear, where a rejoin comes back to the
+// same reward cards: the host takes its session as it stands before either reward is taken, each PC its own bag before its own
+// reward, the guest writes first, and the host once the guest's message says it has the same save (a host ahead of its guest
+// could not go on; a guest ahead keeps the part before, 2026-11-30).
+struct OrcWonSave {
+    std::uint64_t epoch = 0;
+    double since = 0.0;
+    std::string session;  // the host's run (HostSession::SaveCleared)
+    std::optional<OnlineProfileWrite::Continuation> part;
+    bool done = false;    // written, or nothing to save here
+    bool waits = false;   // the host's wait for the guest's was said
+    std::string why;      // why the bag could not be read, last time
+};
+OrcWonSave g_orcWon;
+
+void OrcWriteWon(OnlineExperimentalStartup& startup, const char* how) {
+    const int arena = g->onlineWave.arenaNumber;
+    g_onlineProfileWrites.push_back({startup.firstEpoch, startup.bridge->LocalCharacter(), arena, {}, false, *g_orcWon.part});
+    startup.continuationQueued = true;
+    g_orcWon.done = true;
+    ServiceOnlineProfileWrites(Now());
+    g_orc.nextSend = 0.0;  // the partner hears of it at once
+    RM_LOGI("online resume: the run is saved as arena %d is won (%s)", arena, how);
+}
+
+// The next arena's epoch is here and its number is not: a stop now finds nothing of the won arena to save.
+void OnlineRunCardWonIsPast(std::uint64_t epoch) {
+    g_orcWon = OrcWonSave{};
+    g_orcWon.epoch = epoch;
+    g_orcWon.done = true;
+}
+
+// The arena just won: whether there is anything to save, and the host's run as it stands.
+void OrcBeginWon(OnlineExperimentalStartup& startup, double now) {
+    OrcWonSave& s = g_orcWon;
+    const int arena = g->onlineWave.arenaNumber;
+    s = OrcWonSave{};
+    s.epoch = startup.epoch;
+    s.since = now;
+    const auto length = online_sessions::HostLobbyRunArenas();
+    // A START AT run keeps nothing, a run that came back to this reward is saved here already, and after the last arena
+    // there is nothing to come back to.
+    if (startup.startAt > 1 || startup.confirmedWipe || startup.wonStart || !startup.firstEpoch || (length && *length > 0 && arena >= *length)) {
+        s.done = true;
+        return;
+    }
+    if (!startup.host) return;
+    auto* session = startup.bridge ? startup.bridge->Session() : nullptr;
+    auto saved = session ? session->SaveCleared(startup.budget) : std::nullopt;
+    if (!saved) {
+        s.done = true;
+        RM_LOGI("online resume: no save at arena %d's clear: the run's last arena, or its results were left already", arena);
+        return;
+    }
+    s.session = std::move(*saved);
+}
+
+// Each tick of the results, after the arena's earnings are kept and before this PC's reward can be in its bag.
+void OnlineRunCardSaveWon(double now) {
+    if (!g_onlineStageStartup || !g->run) return;
+    auto& startup = *g_onlineStageStartup;
+    OrcWonSave& s = g_orcWon;
+    const int arena = g->onlineWave.arenaNumber;
+    if (s.epoch != startup.epoch) OrcBeginWon(startup, now);
+    if (s.done || startup.checkpointArena != arena) return;
+    const auto& cp = g->run->profile().online_run;
+    if (!cp || cp->first_epoch != startup.firstEpoch) return;  // the earnings wait for the disk: so does the save
+    if (!s.part) {
+        if (g_onlineStageResults && g_onlineStageResults->OwnRewardTaken()) {
+            s.done = true;
+            RM_LOGW("online resume: no save at arena %d's clear here: this player's items could not be read before the reward (%s)", arena,
+                    s.why.empty() ? "not asked in time" : s.why.c_str());
+            return;
+        }
+        OnlineMapGear gear;
+        const char* why = nullptr;
+        const auto exchange = netprobe::GetArenaExchangeStatus();
+        if (!gear.Capture(startup.owner, (exchange.snapshot.fallenSeats & (1u << (startup.host ? 0 : 1))) != 0, &why)) {
+            s.why = why ? why : "no capture";
+            return;
+        }
+        s.part = OnlineContinuationPart(startup, gear, startup.stage, arena, true);
+        s.part->resume = s.session;
+    }
+    if (!startup.host) {
+        OrcWriteWon(startup, "this player's part; the host's follows");
+        return;
+    }
+    const int mark = savemark::Of(arena, true);
+    if (g_orc.epoch == startup.epoch && g_orc.peer && !g_orc.peer->fromHost && g_orc.peer->kept == mark) {
+        OrcWriteWon(startup, "the host's, after the guest's");
+    } else if (!s.waits && now - s.since > 5.0) {
+        s.waits = true;
+        RM_LOGW("online resume: arena %d's save waits for the guest's, not heard of in 5 s", arena);
+    }
+}
+
+// The match stops while the host's save of a won arena still waits for the guest's: with nothing older to go on from it is
+// written anyway (the guest has most likely made its own, and without it the run is only banked); else the older one stays,
+// which the guest has too.
+void OnlineRunCardSaveAtStop(const char* why) {
+    if (!g_onlineStageStartup || !g->run) return;
+    auto& startup = *g_onlineStageStartup;
+    OrcWonSave& s = g_orcWon;
+    if (startup.confirmedWipe || !startup.bridge) return;
+    // The match can stop between the clear and the results' first tick (the guest's; the host's results are not finished until
+    // its own chests and supplies are delivered, and before that there is nothing to save).
+    if (s.epoch != startup.epoch && startup.checkpointArena == g->onlineWave.arenaNumber) OrcBeginWon(startup, Now());
+    if (s.epoch != startup.epoch || s.done) return;
+    // The bag not read yet (a gun changing hands): once more, while this player is still in the match.
+    if (OnlineMapGear gear; !s.part && startup.checkpointArena == g->onlineWave.arenaNumber && engine::LocalPlayer() == startup.owner &&
+                            !(g_onlineStageResults && g_onlineStageResults->OwnRewardTaken()) && gear.Capture(startup.owner, false)) {
+        s.part = OnlineContinuationPart(startup, gear, startup.stage, g->onlineWave.arenaNumber, true);
+        s.part->resume = s.session;
+    }
+    if (!s.part) return;
+    if (!startup.host) {
+        OrcWriteWon(startup, "as the match stops");
+        return;
+    }
+    if (startup.continuationQueued) {
+        RM_LOGI("online resume: the match stops (%s) before the guest's save of arena %d's win was heard of: the run goes on from %s", why ? why : "",
+                g->onlineWave.arenaNumber, savemark::Name(OrcKeptMark()).c_str());
+        s.done = true;
+        return;
+    }
+    OrcWriteWon(startup, "as the match stops; the guest's not heard of");
 }
 
 // ---- The STUCK? watch of the team (the host's) ---------------------------------------------------------------------------
@@ -413,8 +545,8 @@ void OrcObserve(const orc::AskView& before, const orc::AskView& now_, double now
         // The host leaves once the guest has seen it (or after a moment); the guest goes with the host's stop, or after 3 s.
         g_orc.leaveAt = now + (g_orc.host ? orc::kLeaveGraceSeconds : 3.0);
         g_orc.nextSend = 0.0;
-        RM_LOGI("online run card: SAVE AND LEAVE agreed (arena %d): both leave; CONTINUE ONLINE RUN starts arena %d again", arena,
-                OrcKeptArena());
+        RM_LOGI("online run card: SAVE AND LEAVE agreed (arena %d): both leave; CONTINUE ONLINE RUN %s", arena,
+                savemark::GoesOn(OrcKeptMark()).c_str());
         if (g->runCardOpen && matchui::IsOpen()) {
             matchui::Close();
             g->runCardOpen = false;
@@ -490,7 +622,7 @@ void TickOnlineRunCard(double now) {
         if (!g_orc.host && g_orc.guestDesk.Observe(m->host)) g_orc.viewAt = now;
     }
     const bool fresh = OrcPeerFresh(now);
-    const int mineKept = OrcKeptArena();
+    const int mineKept = OrcKeptMark();
     const bool saveOpen = mineKept > 0 && g_orc.peer && g_orc.peer->kept == mineKept;
     orc::AskView view;
     if (g_orc.host) {
@@ -533,8 +665,8 @@ void TickOnlineRunCard(double now) {
     if (g_orc.leaveSerial) {
         const bool go = g_orc.host ? g_orc.hostDesk.GuestSaw(g_orc.leaveSerial) || now >= g_orc.leaveAt : now >= g_orc.leaveAt;
         if (go) {
-            RM_LOGI("online run card: SAVE AND LEAVE: this player leaves the match (%s); the run kept for arena %d", g_orc.host ? "the host" : "the guest",
-                    mineKept);
+            RM_LOGI("online run card: SAVE AND LEAVE: this player leaves the match (%s); the run kept for %s", g_orc.host ? "the host" : "the guest",
+                    savemark::Name(mineKept).c_str());
             g_orc.leaveSerial = 0;
             StopOnlineStage(kOrcLeaveReason);
             return;
@@ -638,7 +770,7 @@ void DrawOnlineRunCards(double now) {
         const std::string asker = partner;
         matchui::StuckCard card;
         card.title = orc::Wants(g_orc.seen.kind, asker);
-        card.line = orc::AnswerLine(g_orc.seen.kind, g_orc.cardLeft, OrcKeptArena());
+        card.line = orc::AnswerLine(g_orc.seen.kind, g_orc.cardLeft, OrcKeptMark());
         matchui::StuckCard::Choice yes{'A', "Y", "TO AGREE", g_orc.agreeHeld};
         matchui::StuckCard::Choice no{'B', "N", "NO", 0.0f};
         no.hold = false;
@@ -731,8 +863,8 @@ nativemenu::Screen OnlineRunCardScreen() {
         save.locked = true;
         save.help = "SAVE AND LEAVE asked: " + partner + " has " + std::to_string(left) + " s to hold A on their card.\nNo answer: nothing changes.";
     } else if (saveTheirs) {
-        save.help = partner + " asked to save and leave: choose it to agree (or hold A\non their card). CONTINUE ONLINE RUN starts arena " +
-                    std::to_string(s.mine) + " again.";
+        save.help = partner + " asked to save and leave: choose it to agree (or hold A\non their card). CONTINUE ONLINE RUN " +
+                    savemark::GoesOn(s.mine) + ".";
     } else if (s.waiting || s.myAsk) {
         save.locked = true;
         save.help = "Another question waits: " + std::string(orc::KindName(s.q.kind)) + ".";
@@ -741,14 +873,14 @@ nativemenu::Screen OnlineRunCardScreen() {
         save.help = partner + "'s machine is not answering.";
     } else if (s.mine == 0) {
         save.locked = true;
-        save.help = "Opens from the run's second arena: the run is saved between arenas,\nand there is no save before the first is over.";
+        save.help = "Opens from the run's second arena: the run is saved as each arena is won,\nand there is no save before the first is over.";
     } else if (!s.saveOpen) {
         save.locked = true;
-        save.help = "Your saves differ (arena " + std::to_string(s.mine) + " here, " + std::to_string(s.theirs) + " on " + partner +
+        save.help = "Your saves differ (" + savemark::Name(s.mine) + " here, " + savemark::Name(s.theirs) + " on " + partner +
                     "'s):\nit opens after this arena.";
     } else {
-        save.help = "Asks " + partner + " to leave together with the run saved: CONTINUE ONLINE\nRUN in ONLINE CO-OP starts arena " +
-                    std::to_string(s.mine) + " again.";
+        save.help = "Asks " + partner + " to leave together with the run saved: CONTINUE ONLINE\nRUN in ONLINE CO-OP " +
+                    savemark::GoesOn(s.mine) + ".";
     }
     if (!on) save.locked = true;
     screen.items.push_back(std::move(save));
@@ -802,9 +934,9 @@ nativemenu::Screen OnlineRunCardScreen() {
         const std::size_t mine = g->onlineWave.isHost ? 0 : 1;
         const auto& list = g->content->stops().curses;
         const auto own = cursecard::FromWire(cursecard::Unpack(wire[mine]), list, *g->content);
-        const auto partner = cursecard::FromWire(cursecard::Unpack(wire[1 - mine]), list, *g->content);
+        const auto theirs = cursecard::FromWire(cursecard::Unpack(wire[1 - mine]), list, *g->content);
         curseCount = own.size();
-        for (auto& section : CurseSections(own, partner, online_sessions::HostLobbyAscension())) build.sections.push_back(std::move(section));
+        for (auto& section : CurseSections(own, theirs, online_sessions::HostLobbyAscension())) build.sections.push_back(std::move(section));
     }
     build.help = std::to_string(gunCount) + " guns" + (session ? ", " + std::to_string(perkCount) + " bonuses" : std::string()) +
                  (curseCount ? ", " + std::to_string(curseCount) + (curseCount == 1 ? " curse." : " curses.") : std::string("."));

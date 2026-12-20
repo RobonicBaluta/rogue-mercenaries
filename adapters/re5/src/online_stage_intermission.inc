@@ -6,6 +6,7 @@ int g_onlineStopArenas = 0;
 // (CheckpointOnlineArena: OnlineArenaEarnings::stop_credits, which the profile checks against the stops' own amounts).
 struct OnlineStopCredits {
     std::uint64_t run = 0;      // the online run's first epoch they belong to
+    int arena = 0;              // the arena they are banked with: the next one after the stop
     std::int64_t now = 0;       // paid at the stop
     std::int64_t onClear = 0;   // its fight's prize, paid if its arena is cleared
 };
@@ -448,6 +449,7 @@ private:
                 won ? "won" : "lost");
         if (outcome) {
             if (g_onlineStopCredits.run != run_) g_onlineStopCredits = {run_};
+            g_onlineStopCredits.arena = g->onlineWave.arenaNumber + 1 + g_onlineStopArenas;  // as SaveOnlineContinuation numbers it
             const std::int64_t prize = fight.empty() ? 0 : choice->fight_win.credits;
             g_onlineStopCredits.now += outcome->credits;
             g_onlineStopCredits.onClear += prize;

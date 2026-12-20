@@ -303,6 +303,7 @@ void WatchOnlineBoss(double now) {
     std::uintptr_t unit = 0;
     for (const engine::EnemyState& e : engine::ReadEnemyStates()) {
         if (engine::ClassName(e.object) != map->boss->unit_class) continue;
+        if (g_onlineRoomUnits.Own(e.object)) continue;  // the room's own (online_room_units.h), not the host's boss
         id = static_cast<std::uint16_t>(ReadOr<std::uint32_t>(e.object + 0xD80, 0) & 0xFFFFu);
         for (int k = 0; k < 3; ++k) at[static_cast<std::size_t>(k)] = ReadOr<float>(e.object + re5::off::kUnitPosition + k * 4, 0.0f);
         action = engine::CurrentActionName(e.object);

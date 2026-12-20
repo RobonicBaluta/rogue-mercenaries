@@ -27,8 +27,8 @@ void Order(HostSession& host, int seat, CommandKind kind, std::size_t choice = 0
     REQUIRE(host.ApplyCommand({seat, *revision, kind, choice}).status.ok());
 }
 
-// The arena played to its end, both players through results, rewards and the shop, the vote resolved: between arenas.
-void PlayToVote(HostSession& host, double& now) {
+// The arena played to its last enemy.
+void FightToTheEnd(HostSession& host, double& now) {
     const std::vector<PlayerSpot> players{{0, {0, 0, 0}}, {1, {100, 0, 0}}};
     for (const double until = now + 300.0; now < until && host.remaining(); now += 1.0) {
         for (const auto& request : host.Tick(now, players)) {
@@ -41,7 +41,10 @@ void PlayToVote(HostSession& host, double& now) {
         }
     }
     REQUIRE(host.remaining() == 0);
-    REQUIRE(host.FinishArena(now).ok());
+}
+
+// Its results behind it: both players through the rewards and the shop, the vote resolved: between arenas.
+void ResultsToVote(HostSession& host) {
     for (int seat = 0; seat < 2; ++seat) Order(host, seat, CommandKind::ResultsReady);
     for (int seat = 0; seat < 2; ++seat) Order(host, seat, CommandKind::ChooseReward);
     for (int seat = 0; seat < 2; ++seat) {
@@ -51,7 +54,140 @@ void PlayToVote(HostSession& host, double& now) {
     for (int seat = 0; seat < 2; ++seat) Order(host, seat, CommandKind::VoteRoute, 0);
     REQUIRE(host.ResolvedRouteVote());
 }
+
+// The arena played to its end, both players through results, rewards and the shop, the vote resolved: between arenas.
+void PlayToVote(HostSession& host, double& now) {
+    FightToTheEnd(host, now);
+    REQUIRE(host.FinishArena(now).ok());
+    ResultsToVote(host);
+}
+
+// Each seat's reward offer as its screen shows it.
+std::vector<std::string> Offers(HostSession& host, int seat, double now) {
+    std::vector<std::string> out;
+    const auto view = host.SnapshotForSeat(seat, now);
+    REQUIRE(view);
+    for (const auto& o : view->reward_offers) out.push_back(o.kind + "/" + o.id + "/" + o.title + "/" + o.detail + "/" + o.rarity);
+    return out;
+}
 }  // namespace
+
+// The Online: what broke workshop (2026-12-20, the user's run lost on the results 4 s after arena 1's clear): the run is saved
+// the moment an arena is won, and comes back to that same reward.
+TEST_CASE("An online run saved as its arena is won comes back to that arena's reward", "[online][online_resume]") {
+    const auto loaded = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(loaded.ok());
+    auto host = NewSession(loaded.content);
+    REQUIRE(host->Start({"chris", "chris_bsaa"}, {"sheva", "sheva_bsaa"}, 108, 0, 1.0, "short").ok());
+    const auto budget = static_cast<std::uint32_t>(host->remaining());
+    REQUIRE(budget > 0);
+    CHECK(host->OpeningBudget() == budget);
+    CHECK_FALSE(host->ResumedCleared());
+    double now = 2.0;
+    FightToTheEnd(*host, now);
+    CHECK_FALSE(host->SaveCleared(budget));  // not before the arena's end is counted
+    const auto won = host->FinishArena(now);
+    REQUIRE(won.ok());
+    CHECK_FALSE(host->SaveCleared(0));
+    const auto saved = host->SaveCleared(budget);
+    REQUIRE(saved);
+    const int stage = host->controller()->PlannedMapKey();
+    const auto supplies = host->controller()->state().supplies.balance();
+    const std::array<std::vector<std::string>, 2> offers{Offers(*host, 0, now), Offers(*host, 1, now)};
+    REQUIRE_FALSE(offers[0].empty());
+    REQUIRE_FALSE(offers[1].empty());
+
+    // The budget both PCs open with is the won arena's own, and the host knows there is nothing left to fight.
+    bool cleared = false;
+    const auto opens = ResumedArenaBudget(loaded.content, Profile{}, Capabilities::All(), rmre5::online_maps::ArenaPool(*loaded.content),
+                                          {"uEm10"}, false, *saved, stage, 500.0, false, std::nullopt, {}, &cleared);
+    REQUIRE(opens);
+    CHECK(*opens == budget);
+    CHECK(cleared);
+
+    auto elsewhere = NewSession(loaded.content);
+    CHECK_FALSE(elsewhere->Resume(*saved, 500.0, stage == 0 ? 1 : 0).ok());  // the won arena's own map
+    auto again = NewSession(loaded.content);
+    REQUIRE(again->Resume(*saved, 500.0, stage).ok());
+    CHECK(again->ResumedCleared());
+    CHECK_FALSE(again->active());  // nothing spawns and nothing counts
+    CHECK(again->OpeningBudget() == budget);
+    CHECK(again->Tick(501.0, {{0, {0, 0, 0}}, {1, {100, 0, 0}}}).empty());
+    CHECK(again->CompensateStartup(502.0));
+    CHECK_FALSE(again->CompensateStartup(503.0));
+    const auto& after = again->controller()->state();
+    CHECK(after.arena_index == 1);
+    CHECK(after.supplies.balance() == supplies);  // the clear is not paid twice
+
+    const auto back = again->FinishArena(504.0);
+    REQUIRE(back.ok());
+    CHECK(back->arena == won->arena);
+    CHECK(back->kills == won->kills);
+    CHECK(back->rating == won->rating);
+    CHECK(back->score == won->score);
+    CHECK(back->supplies_awarded == won->supplies_awarded);
+    CHECK(back->credits_accrued == won->credits_accrued);
+    REQUIRE(again->FinishedArenaResult() != nullptr);  // what the clear's heartbeats send the guest
+    CHECK(again->FinishedArenaResult()->arena == won->arena);
+    CHECK_FALSE(again->ResumedCleared());
+    CHECK_FALSE(again->FinishArena(505.0).ok());  // once
+    CHECK(Offers(*again, 0, 505.0) == offers[0]);  // the same cards, each player's own
+    CHECK(Offers(*again, 1, 505.0) == offers[1]);
+
+    // On from there as from any clear: rewards, shop, vote, arena 2.
+    ResultsToVote(*again);
+    const int next = again->controller()->PlannedMapKey();
+    REQUIRE(again->BeginNextArena(next, 600.0).ok());
+    CHECK(again->active());
+    CHECK(again->controller()->state().arena_index == 2);
+    CHECK(again->OpeningBudget() == static_cast<std::uint32_t>(again->remaining()));
+    double later = 601.0;
+    FightToTheEnd(*again, later);
+    const auto second = again->FinishArena(later);
+    REQUIRE(second.ok());
+    CHECK(second->arena == 2);
+}
+
+TEST_CASE("No save at the clear once a player has gone on from the results, nor for the run's last arena", "[online][online_resume]") {
+    const auto loaded = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(loaded.ok());
+    auto host = NewSession(loaded.content);
+    REQUIRE(host->Start({"chris", "chris_bsaa"}, {"sheva", "sheva_bsaa"}, 108, 0, 1.0, "short").ok());
+    double now = 2.0;
+    for (int arena = 1;; ++arena) {
+        const auto budget = static_cast<std::uint32_t>(host->remaining());
+        FightToTheEnd(*host, now);
+        REQUIRE(host->FinishArena(now).ok());
+        if (arena == host->controller()->state().arena_count) {
+            CHECK_FALSE(host->SaveCleared(budget));  // the last: nothing to come back to
+            break;
+        }
+        REQUIRE(host->SaveCleared(budget));
+        Order(*host, 1, CommandKind::ResultsReady);
+        CHECK_FALSE(host->SaveCleared(budget));  // the partner is at its cards: its reward may be in its bag
+        Order(*host, 0, CommandKind::ResultsReady);
+        for (int seat = 0; seat < 2; ++seat) Order(*host, seat, CommandKind::ChooseReward);
+        for (int seat = 0; seat < 2; ++seat)
+            if (const auto grants = host->PendingGrantsForSeat(seat)) REQUIRE(host->AcknowledgeGrants(seat, grants->revision));
+        for (int seat = 0; seat < 2; ++seat) Order(*host, seat, CommandKind::LeaveShop);
+        for (int seat = 0; seat < 2; ++seat) Order(*host, seat, CommandKind::VoteRoute, 0);
+        now += 5.0;
+        REQUIRE(host->BeginNextArena(host->controller()->PlannedMapKey(), now).ok());
+        REQUIRE(arena < 12);
+    }
+    // A save that names a won arena the run does not hold is refused.
+    auto first = NewSession(loaded.content);
+    REQUIRE(first->Start({"chris", "chris_bsaa"}, {"sheva", "sheva_bsaa"}, 108, 0, 1.0, "short").ok());
+    now = 2.0;
+    FightToTheEnd(*first, now);
+    REQUIRE(first->FinishArena(now).ok());
+    auto saved = first->SaveCleared(20);
+    REQUIRE(saved);
+    const auto at = saved->find("\"cleared\":1");
+    REQUIRE(at != std::string::npos);
+    saved->replace(at, 11, "\"cleared\":3");
+    CHECK_FALSE(NewSession(loaded.content)->Resume(*saved, 5.0).ok());
+}
 
 TEST_CASE("An online run saved between arenas goes on from there in a new session, both players and the team box with it",
           "[online][online_resume]") {

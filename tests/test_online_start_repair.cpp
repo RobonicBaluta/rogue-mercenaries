@@ -16,6 +16,7 @@
 
 #include "../adapters/re5/src/build_stacks.h"
 #include "../adapters/re5/src/online_character_pick.h"
+#include "../adapters/re5/src/online_check.h"
 #include "../adapters/re5/src/online_inventory_apply.h"
 #include "../adapters/re5/src/online_stage_startup.h"
 #include "../adapters/re5/src/online_start_items.h"
@@ -307,6 +308,145 @@ rm::OnlineSeatContext SeatContext(const rm::Content& content, const online_selec
     return context;
 }
 
+// What a seat's outfit and perks say of its starting hands, as the adapter's OnlineStartHandsOf makes it: from a run of its own.
+start_items::StartHands HandsOf(const std::shared_ptr<const rm::Content>& content, const online_selection::Selection& s) {
+    start_items::StartHands hands;
+    const auto run = [content, s] {
+        rm::RunControllerOptions options;
+        options.capabilities = rm::Capabilities::All();
+        auto made = std::make_unique<rm::RunController>(content, rm::Profile{}, options);
+        if (!made->SetOnlineSeatContext(0, SeatContext(*content, s)).ok() || !made->StartRun(s.character, 1, s.skin).ok()) made.reset();
+        return made;
+    };
+    const auto sandbox = run();
+    REQUIRE(sandbox);
+    const rm::SkinBuild& build = sandbox->state().character.build;
+    hands.runGun = sandbox->state().loadout.weapon_id;
+    hands.pistolInHand = build.pistol_in_hand;
+    hands.onlyBuild = build.only_build_weapons;
+    hands.buildGuns = build.more_starting_weapons;
+    if (!build.starting_weapon.empty()) hands.buildGuns.insert(hands.buildGuns.begin(), build.starting_weapon);
+    hands.replacedBy = [run](const std::string& gun) {
+        const auto probe = run();
+        return probe && probe->SwapStartingWeapon(gun).ok() ? probe->StartingGunReplacedBy() : std::string();
+    };
+    return hands;
+}
+
+// The adapter's OnlineStartingWeapon on the fake game: the planned gun made where the grid has none, then in the hands.
+void TakeStartingHands(FakeGame& game, const rm::Content& content, const start_items::StartHands& hands) {
+    const auto cells = game.Cells();
+    const bool room = std::any_of(cells.begin(), cells.end(), [](const Cell& c) { return c.item == 0; });
+    const auto plan = start_items::PlanStartingHands(content, hands, cells, [room](std::uint32_t) { return room; });
+    if (plan.Keep()) return;
+    int cell = plan.cell;
+    if (plan.make) {
+        for (int i = 0; i < static_cast<int>(kCells) && cell < 0; ++i)
+            if (!cells[static_cast<std::size_t>(i)].item) cell = i;
+        const auto* t = FindTable(start_items::MakeItemId(plan.make));
+        REQUIRE(t);
+        auto* made = game.At(game.Create(start_items::MakeItemId(plan.make), t->plus8));
+        REQUIRE(made);
+        made->cell = cell;
+    }
+    for (auto& r : game.records)
+        if (r.valid) r.equipped = r.cell == cell;
+}
+
+// Solo's starting bag (mod.cpp StripToPistol, the grants, DriveOnlyBuildWeapons), item by item, from the same Mercenaries
+// grid: the guns, each ammo's count and the rest, without the knife and the hands.
+std::map<std::uint16_t, int> SoloBag(const std::shared_ptr<const rm::Content>& content, const online_selection::Selection& s,
+                                     const Inventory& native) {
+    rm::RunControllerOptions options;
+    options.capabilities = rm::Capabilities::All();
+    rm::RunController run(content, rm::Profile{}, options);
+    REQUIRE(run.SetOnlineSeatContext(0, SeatContext(*content, s)).ok());
+    REQUIRE(run.StartRun(s.character, 1, s.skin).ok());
+    const rm::SkinBuild build = run.state().character.build;
+    const auto recordOf = [&](const std::string& id) {
+        const auto* w = content->FindWeapon(id);
+        return w && w->game_item >= 0 ? start_items::RecordItemId(static_cast<std::uint32_t>(w->game_item)) : 0u;
+    };
+    const auto isHandgun = [&](std::uint32_t id) {
+        const auto* w = start_items::WeaponFor(*content, id);
+        return w && w->category == rm::WeaponCategory::Handgun;
+    };
+    std::vector<std::string> buildGuns = build.more_starting_weapons;
+    if (!build.starting_weapon.empty()) buildGuns.insert(buildGuns.begin(), build.starting_weapon);
+    std::uint32_t held = 0, pistol = recordOf(run.state().loadout.weapon_id);
+    for (const auto& c : native)
+        if (c.equipped) held = c.item;
+    const auto isBuild = [&](std::uint32_t id) {
+        const auto* w = start_items::WeaponFor(*content, id);
+        return w && std::find(buildGuns.begin(), buildGuns.end(), w->id) != buildGuns.end();
+    };
+    if (RunGunTakesTheHands(held, pistol, isHandgun(held), isBuild(held), build.pistol_in_hand, !build.starting_weapon.empty(), build.only_build_weapons)) {
+        // The run's gun where the costume has it, or made when it is a handgun; else a handgun of the costume's; else the gun
+        // in hand stays (Josh's SIG 556 in a costume that is not his).
+        const auto has = [&](const auto& test) {
+            const auto it = std::find_if(native.begin(), native.end(), [&](const Cell& c) { return c.item && test(c.item); });
+            return it == native.end() ? 0u : static_cast<std::uint32_t>(it->item);
+        };
+        const auto own = has([&](std::uint32_t id) { return id == pistol; });
+        const auto costume = has(isHandgun);
+        if (own || isHandgun(pistol)) held = pistol;
+        else if (costume) held = costume;
+    }
+    const auto* start = start_items::WeaponFor(*content, held);
+    REQUIRE(start);
+    REQUIRE(run.SwapStartingWeapon(start->id).ok());
+    const std::uint32_t replaced = recordOf(run.StartingGunReplacedBy());
+    std::vector<std::uint32_t> buildItems;
+    for (const auto& [item, count] : build.starting_items) buildItems.push_back(static_cast<std::uint32_t>(item));
+    const auto ammo = start_items::AmmoFor(start->category);
+    std::map<std::uint16_t, int> bag;
+    bag[static_cast<std::uint16_t>(held)] = 1;
+    if (StartKeepsCostumeRounds(ammo, build.only_build_weapons, buildItems))
+        for (const auto& c : native)
+            if (c.item == ammo && ammo) bag[c.item] += c.count;
+    for (const auto& item : run.state().loadout.items)
+        if (item.game_item >= 0) bag[static_cast<std::uint16_t>(start_items::RecordItemId(static_cast<std::uint32_t>(item.game_item)))] += item.count;
+    bool granted = false;  // the gun in hand is a perk's too (Close Support's VZ61 in a costume that holds one): it stays
+    for (const auto& grant : run.ConsumeItemGrants()) {
+        const auto record = start_items::RecordItemId(static_cast<std::uint32_t>(grant.game_item));
+        granted = granted || record == held;
+        if (start_items::WeaponFor(*content, record)) bag[static_cast<std::uint16_t>(record)] = 1;
+        else bag[static_cast<std::uint16_t>(record)] += static_cast<int>(grant.count);
+    }
+    if (replaced && !build.only_build_weapons) bag.erase(static_cast<std::uint16_t>(held));  // SettleStartingGunSwaps
+    if (build.only_build_weapons && !buildGuns.empty() && !isBuild(held) && !granted) bag.erase(static_cast<std::uint16_t>(held));
+    return bag;
+}
+std::map<std::uint16_t, int> BagOf(const rm::Content& content, const Inventory& cells) {
+    std::map<std::uint16_t, int> bag;
+    for (const auto& c : cells) {
+        if (!c.item || start_items::IsKnife(c.item) || c.item == start_items::kUnarmed) continue;
+        if (start_items::WeaponFor(content, c.item)) bag[c.item] += 1;
+        else bag[c.item] += c.count;
+    }
+    return bag;
+}
+std::string BagText(const std::map<std::uint16_t, int>& bag) {
+    std::ostringstream text;
+    for (const auto& [item, count] : bag) text << " " << std::hex << item << std::dec << "x" << count;
+    return text.str();
+}
+
+// A borrowed costume's loadout: its long gun in hand (the M3 and shells, or the VZ61 and its rounds), an M92F and its rounds
+// beside it where `pistol`, grenades and a herb the start clears.
+void CostumeGrid(FakeGame& game, bool shotgun, bool pistol) {
+    game.Put(0, shotgun ? Cell{0x0105, 6, 0, 0, true} : Cell{0x0103, 50, 0, 0, true});
+    game.Put(1, shotgun ? Cell{0x0203, 20} : Cell{0x0202, 100});
+    if (pistol) {
+        game.Put(2, {0x0102, 10});
+        game.Put(3, {0x0201, 30});
+    }
+    game.Put(4, {0x0106, 3});
+    game.Put(5, {0x0301, 1});
+    game.Put(9, {start_items::kKnife, 1});
+    game.Put(10, {start_items::kUnarmed, 0});
+}
+
 // A native Mercenaries grid as the online start finds it: the run's starting gun in hand with its magazine, its ammo at a
 // new slot's size, a hand grenade and a herb the start clears, and the knife and the hands in their own cells.
 void NativeGrid(FakeGame& game, const rm::Content& content, const std::string& weaponId) {
@@ -495,7 +635,7 @@ TEST_CASE("every character, skin and supply perk starts online through the same 
     REQUIRE(loaded.ok());
     const auto& content = *loaded.content;
     int starts = 0, repaired = 0;
-    std::set<std::string> skins, fallbacks;
+    std::set<std::string> skins, fallbacks, mended;
     for (const auto& character : content.characters()) {
         // The Tester (tester_only) is never online: an online session's runs never take SetTesterCharacters.
         if (character.tester_only || !character.enabled) continue;
@@ -513,6 +653,8 @@ TEST_CASE("every character, skin and supply perk starts online through the same 
                     REQUIRE(guns);
                     NativeGrid(start.host.game, content, (*guns)[0]);
                     NativeGrid(start.guest.game, content, (*guns)[1]);
+                    TakeStartingHands(start.host.game, content, HandsOf(loaded.content, start.hostSel));
+                    TakeStartingHands(start.guest.game, content, HandsOf(loaded.content, start.guestSel));
                     const bool started = start.Run();
                     INFO(start.Why());
                     REQUIRE(started);
@@ -528,7 +670,10 @@ TEST_CASE("every character, skin and supply perk starts online through the same 
                     CheckNamed(content, start.hostRepairs, true);
                     CheckNamed(content, start.guestRepairs, false);
                     ++starts;
-                    if (!start.hostRepairs.empty() || !start.guestRepairs.empty()) ++repaired;
+                    if (!start.hostRepairs.empty() || !start.guestRepairs.empty()) {
+                        ++repaired;
+                        mended.insert(skin.id + " + " + supply + " in seat " + std::to_string(seat) + ": " + start.Why());
+                    }
                 }
             }
         }
@@ -536,17 +681,12 @@ TEST_CASE("every character, skin and supply perk starts online through the same 
     INFO(repaired << " of " << starts << " starts were repaired");
     CHECK(skins.size() >= 48);
     CHECK(starts >= 2 * 48);
-    // A supply perk's gun of the starting gun's kind replaces it once the gun in hand is observed
-    // (RunController::SettleStartingGuns): online that needs the gun in hand swapped, a path nobody has checked in game, so
-    // these seats start with their own Mercenaries grid (2026-12-10, found by this test; before N4 "repair" each stopped its
-    // start). Any other seat that cannot be laid out fails here.
-    const std::set<std::string> known{
-        "chris_gunslinger + chris_shotgun: it needs another starting weapon",
-        "leon_dsc + leon_matilda: it needs another starting weapon",
-        "leon_jacket + leon_matilda: it needs another starting weapon",
-    };
-    CHECK(fallbacks == known);
+    // Until 2026-12-20 a supply perk's gun of the starting gun's kind (Leon's Matilda) needed the gun in hand swapped and its
+    // seat started with its own Mercenaries grid: now the hands hold it before the start is planned (PlanStartingHands).
+    INFO("fallbacks: " << [&] { std::string all; for (const auto& f : fallbacks) all += f + "; "; return all; }());
+    CHECK(fallbacks.empty());
     // With both machines' item tables the game's own, every start is the planned one: nothing to repair.
+    INFO("repaired: " << [&] { std::string all; for (const auto& m : mended) all += m + "; "; return all; }());
     CHECK(repaired == 0);
 }
 
@@ -771,31 +911,94 @@ TEST_CASE("the team box's Flash Rounds still have an item rule with none held", 
     CHECK(rule->maxCount >= 1);
 }
 
-// The 11 Dec evening's other stop (2026-12-19, Online: The Next Things, o-fix "first"): Business Sheva starts with a pistol in
-// hand, but her costume's Mercenaries grid has no M92F, and the guest's start stopped with "Local starting weapon could not
-// be prepared" (lobby 109775242883467522). As offline, a handgun of the costume's takes the hands, else the gun in hand.
-TEST_CASE("a run that starts with a pistol in hand online takes the costume's handgun when it has no M92F", "[online][online_start_repair]") {
+// B1 "solo" (the Online: what broke workshop, 2026-12-20): online starts with the same bag as solo, for every outfit and supply
+// perk, in a borrowed costume that holds a long gun, with and without an M92F of its own, in either seat.
+TEST_CASE("every outfit and supply perk starts online with solo's bag", "[online][online_start_repair][online_bag]") {
+    const auto loaded = rm::Content::LoadFromDirectory(rm::test::ConfigDir());
+    REQUIRE(loaded.ok());
+    const auto& content = *loaded.content;
+    int starts = 0;
+    for (const auto& character : content.characters()) {
+        if (character.tester_only || !character.enabled) continue;
+        const auto partner = character.id == "chris" ? Sel("sheva", "sheva_bsaa") : Sel("chris", "chris_bsaa");
+        for (const auto& skin : character.skins) {
+            for (const auto& supply : SupplyPerksFor(content, character.id)) {
+                for (int kind = 0; kind < 4; ++kind) {
+                    const int seat = kind & 1;
+                    const bool shotgun = (kind & 2) != 0, pistol = kind != 3;
+                    const auto own = Sel(character.id, skin.id, supply);
+                    TwoMachines start(loaded.content, seat == 0 ? own : partner, seat == 0 ? partner : own);
+                    INFO(character.id << "/" << skin.id << " with " << (supply.empty() ? "no supply perk" : supply) << " in seat " << seat
+                                      << ", the costume's " << (shotgun ? "M3" : "VZ61") << (pistol ? " and M92F" : ""));
+                    CostumeGrid((seat == 0 ? start.host : start.guest).game, shotgun, pistol);
+                    NativeGrid((seat == 0 ? start.guest : start.host).game, content, "m92f");
+                    const auto want = SoloBag(loaded.content, own, (seat == 0 ? start.host : start.guest).game.Cells());
+                    TakeStartingHands(start.host.game, content, HandsOf(loaded.content, start.hostSel));
+                    TakeStartingHands(start.guest.game, content, HandsOf(loaded.content, start.guestSel));
+                    std::uint32_t inHand = 0;  // what solo's start leaves in hand (the ONLINE CHECK card's start gun)
+                    for (const auto& c : (seat == 0 ? start.host : start.guest).game.Cells())
+                        if (c.equipped) inHand = c.item;
+                    const bool started = start.Run();
+                    INFO(start.Why());
+                    REQUIRE(started);
+                    REQUIRE(start.plans[seat].grid.has_value());
+                    const auto got = BagOf(content, (seat == 0 ? start.host : start.guest).game.Cells());
+                    INFO("solo:" << BagText(want) << "; online:" << BagText(got));
+                    CHECK(got == want);
+                    // The ONLINE CHECK card has nothing to say on a right start, and names a gun that is gone.
+                    const auto solo = online_check::WantOf(loaded.content, SeatContext(content, own), rm::Capabilities::All(), character.id,
+                                                           skin.id, inHand);
+                    REQUIRE(solo);
+                    online_check::Have have;
+                    have.guns.emplace();
+                    for (const auto& [item, count] : got) have.guns->push_back(item);
+                    const auto off = online_check::Differences(content, *solo, have);
+                    INFO("the check: " << online_check::Line(off));
+                    CHECK(off.empty());
+                    REQUIRE_FALSE(solo->guns.empty());
+                    std::erase(*have.guns, solo->guns.front());
+                    const auto gone = online_check::Differences(content, *solo, have);
+                    REQUIRE(gone.size() == 1);
+                    CHECK(gone.front().bad.ends_with(" missing"));
+                    ++starts;
+                }
+            }
+        }
+    }
+    CHECK(starts >= 4 * 48);
+}
+
+// Which gun an outfit's hands take (PlanStartingHands), by hand: the cases testers met.
+TEST_CASE("the hands an online start leaves: the outfit's own gun, not the borrowed costume's", "[online][online_start_repair][online_bag]") {
     const auto loaded = rm::Content::LoadFromDirectory(rm::test::ConfigDir());
     REQUIRE(loaded.ok());
     const rm::Content& content = *loaded.content;
-    constexpr std::uint32_t kM92F = 0x0102, kVz61 = 0x0103, kP8 = 0x0110, kPx4 = 0x011F;
+    constexpr std::uint16_t kM92F = 0x0102, kVz61 = 0x0103, kP8 = 0x0110;
+    const auto always = [](std::uint32_t) { return true; };
+    const auto never = [](std::uint32_t) { return false; };
     Inventory grid{};
-    grid[0] = Cell{static_cast<std::uint16_t>(kVz61), 30, 0, 0, true};  // the costume's gun in hand
-    grid[1] = Cell{0x0203, 50, 0, 0, false};
-    grid[2] = Cell{static_cast<std::uint16_t>(kP8), 8, 0, 0, false};    // its handgun
-    CHECK(start_items::StartingPistolCell(content, grid, kM92F) == 2);
-    grid[3] = Cell{static_cast<std::uint16_t>(kPx4), 13, 0, 0, false};
-    CHECK(start_items::StartingPistolCell(content, grid, kM92F) == 2);  // the first handgun
+    grid[0] = Cell{kVz61, 30, 0, 0, true};
+    grid[1] = Cell{0x0202, 50, 0, 0, false};
+    const auto ada = HandsOf(loaded.content, Sel("ada", "ada_agent"));
+    CHECK(start_items::PlanStartingHands(content, ada, grid, always).make == content.FindWeapon("px4")->game_item);
+    grid[2] = Cell{kP8, 9, 0, 0, false};
+    const auto full = start_items::PlanStartingHands(content, ada, grid, never);  // no room: the costume's own handgun, as offline
+    CHECK(full.cell == 2);
+    CHECK(full.make == 0);
+    // HUNK's Fourth Survivor: his own guns only.
+    const auto hunk = HandsOf(loaded.content, Sel("hunk", "hunk_re2r"));
+    CHECK(start_items::PlanStartingHands(content, hunk, grid, always).make ==
+          static_cast<std::uint32_t>(content.FindWeapon("h_and_k_mp5")->game_item));
+    grid[3] = Cell{static_cast<std::uint16_t>(content.FindWeapon("h_and_k_mp5")->game_item), 30, 0, 0, false};
+    CHECK(start_items::PlanStartingHands(content, hunk, grid, always).cell == 3);
+    // An outfit without a gun of its own keeps its costume's; a handgun in hand stays.
+    const auto sheva = HandsOf(loaded.content, Sel("sheva", "sheva_bsaa"));
+    CHECK(start_items::PlanStartingHands(content, sheva, grid, always).Keep());
     grid[0].equipped = false;
-    grid[3].equipped = true;
-    CHECK(start_items::StartingPistolCell(content, grid, kM92F) == 3);  // the one in hand first
-    grid[5] = Cell{static_cast<std::uint16_t>(kM92F), 15, 0, 0, false};
-    CHECK(start_items::StartingPistolCell(content, grid, kM92F) == 5);  // the run's own pistol wins
-    grid[6] = Cell{static_cast<std::uint16_t>(kM92F), 15, 0, 0, false};
-    CHECK(start_items::StartingPistolCell(content, grid, kM92F) == -2);  // twice: the start stops, as before
-    Inventory noHandgun{};
-    noHandgun[0] = Cell{static_cast<std::uint16_t>(kVz61), 30, 0, 0, true};
-    noHandgun[1] = Cell{0x0203, 50, 0, 0, false};
-    CHECK(start_items::StartingPistolCell(content, noHandgun, kM92F) == -1);  // the run starts with the gun in hand
-    CHECK(start_items::StartingPistolCell(content, Inventory{}, kM92F) == -1);
+    grid[2].equipped = true;
+    CHECK(start_items::PlanStartingHands(content, ada, grid, always).Keep());
+    // Nothing in hand (a knife's costume): the run's pistol.
+    grid[2].equipped = false;
+    grid[4] = Cell{kM92F, 10, 0, 0, false};
+    CHECK(start_items::PlanStartingHands(content, sheva, grid, always).cell == 4);
 }

@@ -42,6 +42,7 @@ struct Settings {
     bool devInvulnerable = false;
     bool devOnlineLocalInvulnerable = false;  // test only the human on this machine in Rogue online
     bool devOnlineTestHydra = false; // local owner's online starting weapon, on either seat
+    int devOnlineTestStuck = 0;      // the host's first so many loads of an online arena never start (online_stuck.h: 1 its retry, 2 the card)
     bool devHideLabel = false;  // dev "hide_label": no status line at the top right (screenshots for the mod page)
     float devOutgoingMultiplier = 1.0f;
     float devIncomingMultiplier = 1.0f;

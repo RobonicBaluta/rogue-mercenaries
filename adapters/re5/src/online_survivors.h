@@ -54,9 +54,13 @@ inline int HeldExecution(int eventPlayer, const ExecutionSide& owner, const Exec
     return sides[1 - victim]->Standing() ? victim : -1;
 }
 
-inline int RestoredHp(bool fallen, int saved, int maximum, double fraction) {
+// `savedMax`: the maximum the saved health was of (0: not known). An outfit's or a perk's larger one is not on the new match's
+// player yet (online_max_health.h puts it on as the arena runs, keeping the share), so the health comes as its share of it.
+inline int RestoredHp(bool fallen, int saved, int maximum, double fraction, int savedMax = 0) {
     if (maximum <= 0 || !std::isfinite(fraction)) return 0;
     if (fallen) return std::max(1, static_cast<int>(std::lround(maximum * std::clamp(fraction, 0., 1.))));
+    if (saved > 0 && savedMax > maximum)
+        return std::clamp(static_cast<int>(std::lround(static_cast<double>(saved) * maximum / savedMax)), 1, maximum);
     return saved > 0 ? std::min(saved, maximum) : 0;
 }
 } // namespace rmre5::online_survivors

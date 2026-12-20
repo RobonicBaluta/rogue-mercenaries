@@ -99,8 +99,15 @@ Status RunController::RecordOnlineEarnings(std::uint64_t epoch, std::string_view
         cp->ascension = daily.empty() ? std::clamp(ascension, 0, std::max(0, AscensionLevels())) : 0;
     }
     cp->arenas.push_back(award);
+    // The co-op daily's first arena is over, cleared or wiped: its try is used (CountCoopDaily).
+    DailyRecord* opened = nullptr;
+    for (DailyRecord& r : profile_.coop_daily) {
+        if (!daily.empty() && r.date == daily && r.open) opened = &r;
+    }
+    if (opened != nullptr) opened->open = false;
     const Status saved = store_ ? store_->Save(profile_) : Status::Success();
     if (!saved.ok()) {
+        if (opened != nullptr) opened->open = true;
         cp->arenas.pop_back();
         cp->arenas.insert(cp->arenas.end(), dropped.begin(), dropped.end());
         if (cp->arenas.empty()) cp.reset();
@@ -281,6 +288,7 @@ Result<RunSummary> RunController::BankOnlineEarnings(std::uint64_t epoch, bool c
             record->completed = completed;
         }
         record->finished = true;
+        record->open = false;
         if (!profile_.coop_daily_best || score > profile_.coop_daily_best->score) profile_.coop_daily_best = *record;
     }
     profile_.online_run.reset();

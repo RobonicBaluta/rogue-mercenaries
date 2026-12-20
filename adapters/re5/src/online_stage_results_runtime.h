@@ -98,6 +98,8 @@ public:
     const std::string& failure() const { return failure_; }
     bool completed() const { return begun_ && !failed_ && (host_ ? gate_->phase() == Phase::Complete : choiceConfirmed_); }
     bool ShopReady(int seat) const { return begun_ && !failed_ && (host_ ? bridge_->Delivered(seat) : seat == 1 && choiceConfirmed_); }
+    // This PC's player has taken a reward: its bag changes from here on (the save of a won arena is the bag before it).
+    bool OwnRewardTaken() const { return begun_ && (host_ ? bridge_->Chosen(0) : choiceStarted_ || choiceConfirmed_); }
     bool PaidAsNaira(int seat) const { return begun_ && host_ && bridge_ && bridge_->PaidAsNaira(seat); }
     bool leaveRequested() const { return leave_; }
     bool finished() const { return finished_; }

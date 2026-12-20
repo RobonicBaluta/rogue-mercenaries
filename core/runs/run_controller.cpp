@@ -1375,7 +1375,7 @@ Result<std::string> RunController::ResumeRun() {
         view.character = ApplySkin(*ch, *skin);
         for (const auto& [id, stacks] : view.perks) {
             const PerkDef* def = content_->FindPerk(id);
-            if (def != nullptr && def->build) ApplyPerkBuild(view.character.build, *def->build);
+            if (def != nullptr && def->build) ApplyPerkBuild(view.character.build, online_run_ ? OnlinePerkBuild(*def->build) : *def->build);
         }
         ApplyCharmSpecial(view.character.build);
         return true;
@@ -1815,7 +1815,18 @@ Status RunController::StartCoopDailyRun(std::string_view date) {
 bool RunController::CoopDailyOpen(std::string_view date) const {
     if (!Daily(date).has_partner()) return false;
     const DailyRecord* played = profile_.CoopDailyFor(date);
-    return played == nullptr || played->attempts == 0 || content_->economy().daily.retries;
+    return played == nullptr || played->attempts == 0 || played->open || content_->economy().daily.retries;
+}
+
+Status RunController::SpendCoopDaily(std::string_view date) {
+    for (DailyRecord& r : profile_.coop_daily) {
+        if (r.date != date || !r.open) continue;
+        r.open = false;
+        const Status saved = store_ ? store_->Save(profile_) : Status::Success();
+        if (!saved.ok()) r.open = true;
+        return saved;
+    }
+    return Status::Success();
 }
 
 Status RunController::CountCoopDaily(std::string_view date, int seat) {
@@ -1835,7 +1846,8 @@ Status RunController::CountCoopDaily(std::string_view date, int seat) {
         record = &profile_.coop_daily.back();
         record->date = plan.date;
     }
-    ++record->attempts;
+    if (!record->open) ++record->attempts;  // the same try again after a fault in its first arena
+    record->open = true;
     if (!record->finished) {
         record->character_id = seat == 0 ? plan.character_id : plan.partner_character_id;
         record->skin_id = seat == 0 ? plan.skin_id : plan.partner_skin_id;
@@ -2219,7 +2231,7 @@ void RunController::EquipSeat(const CharacterDef& character) {
     // A perk's rule with its cost changes the run's build (Boulder Puncher, Superior Being).
     for (const auto& [id, stacks] : run_.perks) {
         const PerkDef* def = content_->FindPerk(id);
-        if (def != nullptr && def->build) ApplyPerkBuild(run_.character.build, *def->build);
+        if (def != nullptr && def->build) ApplyPerkBuild(run_.character.build, online_run_ ? OnlinePerkBuild(*def->build) : *def->build);
     }
     // Ascension's Cursed start: one of the "?" stops' curses, each player its own; a kind first (Frailty, Dull Blades, Empty
     // Pockets, Marked, Shaky Hands: a curse's name before its ':'), then one of that kind.
@@ -7207,12 +7219,12 @@ bool RunController::CreditChestOverflow(int chestNumber, std::int64_t amount) {
     return CreditSupplies("chest_overflow:" + std::to_string(chestNumber), amount, "chest", false);
 }
 
-Status RunController::SwapStartingWeapon(std::string_view base_id) {
+Status RunController::SwapStartingWeapon(std::string_view base_id, bool own_stays) {
     if (!run_.active) return Status::Error(ErrorCode::NoActiveRun, "no active run");
     const WeaponBaseDef* base = content_->FindWeapon(base_id);
     if (base == nullptr) return Status::Error(ErrorCode::UnknownId, "unknown weapon '" + std::string(base_id) + "'");
     if (run_.loadout.weapon_id == base->id) {
-        SettleStartingGuns();  // the hands hold the rolled gun (most costumes' pistol): the perks' guns still settle
+        SettleStartingGuns(own_stays);  // the hands hold the rolled gun (most costumes' pistol): the perks' guns still settle
         return Status::Success();
     }
     const std::string previous = run_.loadout.weapon_id;
@@ -7226,7 +7238,7 @@ Status RunController::SwapStartingWeapon(std::string_view base_id) {
     Event e = MakeEvent(EventType::PerkAcquired, EventLevel::Debug);
     e.Add("starting_weapon", base->id).Add("replaced", previous);
     Emit(std::move(e));
-    SettleStartingGuns();
+    SettleStartingGuns(own_stays);
     return Status::Success();
 }
 
@@ -7235,7 +7247,7 @@ Status RunController::SwapStartingWeapon(std::string_view base_id) {
 // type, then take the normal weapon and give a way better version of the weapon you are giving to them"): a supply
 // perk's gun of the starting gun's kind takes its place, rare, or epic when the build's damage favours that kind
 // (category_damage above 0). Its own gun (Sheva's VZ61 and Close Support's) only becomes the better one.
-void RunController::SettleStartingGuns() {
+void RunController::SettleStartingGuns(bool own_stays) {
     run_.starting_gun_replaced_by.clear();
     const WeaponBaseDef* start = content_->FindWeapon(run_.loadout.weapon_id);
     if (start == nullptr) return;
@@ -7253,7 +7265,7 @@ void RunController::SettleStartingGuns() {
             // Of another kind than the starting gun, the build's own gun that is the perk's too only becomes the better one, the
             // starting gun staying (MrPatriot, 2026-12-08: "Both S.T.A.R.S. and RE4 Weskers are given no magnum": RE4 Wesker's
             // rare Lightning Hawk was Hand Cannon's gun as well, so the perk gave him 6 rounds alone).
-            const bool sameKind = gun->category == start->category;
+            const bool sameKind = !own_stays && gun->category == start->category;
             const bool ownGun = held != run_.weapons.end() && held->named_id.empty() &&
                                 (build.starting_weapon == gun->id ||
                                  std::find(build.more_starting_weapons.begin(), build.more_starting_weapons.end(), gun->id) !=

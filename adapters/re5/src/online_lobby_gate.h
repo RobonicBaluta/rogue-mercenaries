@@ -73,7 +73,8 @@ inline const char* Name(Verdict v) {
     return "?";
 }
 
-// Fed each tick while the host's Rogue lobby is up: whether RE5's lobby shows a partner (its partner state >= 0) and when
+// Fed each tick while the host's Rogue lobby is up: whether RE5's lobby shows a partner (autopilot::RogueLobbyPartnerState,
+// -1 for an empty seat: until 2026-12-20 RE5's 0, nobody, was read as a partner and every empty lobby was "refused") and when
 // the partner's last hello was heard (seconds on the same clock; negative: none yet). A partner who leaves starts over; a
 // late hello turns a refusal back (the refusal only holds the start, so nothing is lost).
 struct Gate {

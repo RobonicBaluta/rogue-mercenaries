@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <utility>
 #include <vector>
 
 #include "online_inventory_plan.h"
@@ -111,6 +112,16 @@ inline std::optional<Inventory> MakeStartingLayout(const Inventory& current,
             const auto put = static_cast<std::uint16_t>(std::min<unsigned>(left, limit));
             result[free] = {add.item, put, 0, 0, false};
             left -= put;
+        }
+    }
+    // Where a stack the old grid held goes on in its cell (its native count replaced, not kept) beside new ones of its item, the
+    // fullest is that one: the game adds a new stack's rounds to any stack of it with room, so the apply makes one only beside
+    // full ones (PlanInventory's AmbiguousStack; 2026-12-20, Leon's Matilda: 30 rounds in the costume's cell, 50 in a new one).
+    for (std::size_t i = 0; i < kCells; ++i) {
+        if (kept[i] || Empty(result[i]) || current[i].item != result[i].item || (result[i].item >> 8) == 1) continue;
+        for (std::size_t j = 0; j < kCells; ++j) {
+            if (kept[j] || result[j].item != result[i].item || current[j].item == result[j].item || result[j].count <= result[i].count) continue;
+            std::swap(result[i].count, result[j].count);
         }
     }
     about = 0;

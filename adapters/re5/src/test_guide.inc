@@ -276,7 +276,7 @@ void TestGuideArenaProofs(double now) {
     // SAVE AND LEAVE agreed: the arena kept; CONTINUE ONLINE RUN must start that one.
     if (g_orcLeavingGeneration == g->matchGeneration && t.leftGen != g->matchGeneration) {
         t.leftGen = g->matchGeneration;
-        t.leftArena = OrcKeptArena();
+        t.leftArena = savemark::Arena(OrcKeptMark());
         t.leftRun = g_onlineStageStartup ? g_onlineStageStartup->firstEpoch : 0;
     }
     if (t.leftArena > 0 && g_onlineStageStartup && g_onlineStageStartup->generation == g->matchGeneration &&

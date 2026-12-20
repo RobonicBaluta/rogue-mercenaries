@@ -23,6 +23,7 @@
 #include <string_view>
 
 #include "online_inventory_codec.h"
+#include "online_save_mark.h"
 
 namespace rmre5::online_runcard {
 
@@ -457,10 +458,10 @@ inline const char* TakenName(Taken t) {
 inline std::string Wants(Kind kind, std::string_view who) {
     return std::string(who) + (kind == Kind::SaveAndLeave ? " WANTS TO SAVE AND LEAVE" : " WANTS TO END THE ARENA");
 }
-/// What agreeing does. `keptArena`: the arena CONTINUE ONLINE RUN starts again (SAVE AND LEAVE).
+/// What agreeing does. `keptArena`: where CONTINUE ONLINE RUN goes on from (SAVE AND LEAVE; online_save_mark.h).
 inline std::string WhatItDoes(Kind kind, int keptArena) {
     if (kind == Kind::SaveAndLeave)
-        return keptArena > 0 ? "Both leave; CONTINUE ONLINE RUN starts arena " + std::to_string(keptArena) + " again."
+        return keptArena > 0 ? "Both leave; CONTINUE ONLINE RUN " + savemark::GoesOn(keptArena) + "."
                              : "Both leave; CONTINUE ONLINE RUN picks the run up.";
     return "The kills pay, no clear bonus, a C.";
 }

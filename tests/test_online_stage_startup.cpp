@@ -1135,13 +1135,15 @@ TEST_CASE("paired online owners carry one run and both inventories through selec
 
 namespace {
 // A two-player online run played through its first arena to the vote, and saved there (HostSession::SaveResume): what
-// the host's checkpoint holds for CONTINUE ONLINE RUN.
-std::string SavedOnlineRun(const std::shared_ptr<const rm::Content>& content, int& nextStage, std::string& runId) {
+// the host's checkpoint holds for CONTINUE ONLINE RUN. `won`: saved as the arena was won instead (SaveCleared), and `nextStage`
+// is that arena's own map.
+std::string SavedOnlineRun(const std::shared_ptr<const rm::Content>& content, int& nextStage, std::string& runId, bool won = false) {
     online_run::HostSession host(content, rm::Profile{}, rm::Capabilities::All());
     REQUIRE(host.SetArenaPool(online_maps::ArenaPool(*content)).ok());
     REQUIRE(host.AllowOnlyClasses({"uEm10"}).ok());
     REQUIRE(host.Start({"chris", "chris_bsaa"}, {"sheva", "sheva_bsaa"}, 108, 0, 1.0, "short").ok());
     const std::vector<rm::PlayerSpot> players{{0, {0, 0, 0}}, {1, {100, 0, 0}}};
+    const std::uint32_t opened = host.OpeningBudget();
     double now = 2.0;
     for (; now < 300.0 && host.remaining(); now += 1.0) {
         for (const auto& request : host.Tick(now, players)) {
@@ -1154,6 +1156,13 @@ std::string SavedOnlineRun(const std::shared_ptr<const rm::Content>& content, in
         }
     }
     REQUIRE(host.FinishArena(now).ok());
+    if (won) {
+        nextStage = host.controller()->PlannedMapKey();
+        runId = host.controller()->state().run_id;
+        const auto cleared = host.SaveCleared(opened);
+        REQUIRE(cleared);
+        return *cleared;
+    }
     const auto order = [&](int seat, online_run::CommandKind kind) {
         const auto revision = host.NextCommandRevision(seat);
         REQUIRE(revision);
@@ -1176,9 +1185,12 @@ std::string SavedOnlineRun(const std::shared_ptr<const rm::Content>& content, in
 TEST_CASE("CONTINUE ONLINE RUN starts the saved run again with both players' own saved grids", "[online][online_startup][online_resume]") {
     const auto content = rm::Content::LoadFromDirectory(rm::test::ConfigDir());
     REQUIRE(content.ok());
+    // Saved at the map travel, or the moment arena 1 was won (desk online-3: both PCs come back to its reward).
+    const bool won = GENERATE(false, true);
+    CAPTURE(won);
     int nextStage = -1;
     std::string runId;
-    const auto saved = SavedOnlineRun(content.content, nextStage, runId);
+    const auto saved = SavedOnlineRun(content.content, nextStage, runId, won);
     REQUIRE(online_maps::Supported(nextStage));
     // The host publishes the saved run's next arena's budget, from a session made the bridge's way.
     const auto budget = online_run::ResumedArenaBudget(content.content, rm::Profile{}, rm::Capabilities::All(),
@@ -1188,7 +1200,7 @@ TEST_CASE("CONTINUE ONLINE RUN starts the saved run again with both players' own
     const auto first = FirstCoopBudget(*content.content);
     REQUIRE(first);
     CHECK(*first == kCoopBudget);  // the shipped first arena's co-op budget the tests above start from
-    CHECK(*budget != *first);  // the second arena's, not a new run's first
+    CHECK((*budget == *first) == won);  // the second arena's, not a new run's first; a won one's own again
     CHECK_FALSE(online_run::ResumedArenaBudget(content.content, rm::Profile{}, rm::Capabilities::All(),
                                                online_maps::ArenaPool(*content.content), {"uEm10"}, false, saved,
                                                nextStage == 0 ? 1 : 0, 0.0));  // another map than the saved run's
@@ -1261,10 +1273,19 @@ TEST_CASE("CONTINUE ONLINE RUN starts the saved run again with both players' own
     REQUIRE(host.CanSpawn());
     auto* session = host.Session();
     REQUIRE(session);
-    CHECK(session->remaining() == static_cast<int>(*budget));
+    CHECK(session->OpeningBudget() == *budget);
+    CHECK(session->ResumedCleared() == won);
+    CHECK(session->active() == !won);  // a won arena has nothing left to fight
     const auto& state = session->controller()->state();
     CHECK(state.run_id == runId);
-    CHECK(state.arena_index == 2);
+    CHECK(state.arena_index == (won ? 1 : 2));
+    if (won) {
+        CHECK(session->Tick(now + 1.0, {{0, {0, 0, 0}}, {1, {100, 0, 0}}}).empty());
+        const auto result = session->FinishArena(now + 2.0);  // its result as it was, then each player's reward
+        REQUIRE(result.ok());
+        CHECK(result->arena == 1);
+        CHECK_FALSE(session->ResumedCleared());
+    }
     const auto one = session->SeatPlayer(0), two = session->SeatPlayer(1);
     REQUIRE(one); REQUIRE(two);
     CHECK(one->character == "chris");

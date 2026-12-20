@@ -33,9 +33,52 @@ struct OnlineRematch {
     bool left = false;  // the match being left ended on this PC (TickOnlineMapRematch's Loading)
 };
 std::optional<OnlineRematch> g_onlineMapRematch;
-// An online run's next arena is armed (the vote's) and its match not begun: the menus on the way are no stretch of menus
-// (DriveMenuSongs), as offline's music::ArenaOnItsWay.
-bool OnlineMapTravelOn() { return g_onlineMapRematch.has_value(); }
+// An arena that did not start loads again (online_stuck.inc), the same one or another in its place.
+struct OnlineReload {
+    online_maps::Replay replay;
+    bool host = false;
+    int stuck = -1;         // the arena that did not start
+    double armedAt = 0.0;
+    double readyAt = -1.0;  // the host: the guest said its game can load
+    bool ending = false;    // this PC asked the old match's end
+    bool left = false;      // ... and that match ended here
+    double arrivedAt = -1.0, inMatchAt = -1.0;  // the new match is here (its partner is waited for), and this player last in it
+    std::uint64_t id = 0;   // the saved run that goes on in it (0: a new run's first arena)
+    std::optional<std::string> resume, own;  // the host's save on another arena, written once the guest is ready
+};
+std::optional<OnlineReload> g_onlineReload;
+std::atomic<bool> g_onlineReloading{false};  // the same for the menu's drawing, which has no g->mutex
+void SetOnlineReload(std::optional<OnlineReload> reload) {
+    g_onlineReload = std::move(reload);
+    g_onlineReloading = g_onlineReload.has_value();
+}
+// A load that failed stopped this match: whether its run is saved (the stop card's words; its start was gone already).
+struct {
+    int generation = -1;
+    bool keeps = false;
+} g_onlineReloadStop;
+// The match an arena loaded again in, both players back in it, until its start begins: a partner lost there leaves nothing that
+// would stop the match by itself (StopOnReloadPartnerLost).
+struct {
+    int generation = -1;
+    bool host = false;
+    std::uint64_t id = 0;  // the saved run going on in it (0: a new run's first arena)
+} g_onlineReloadBack;
+// STOP chosen over an arena that would not start, in which match, and whether the run goes on later.
+struct OnlineStuckLeft {
+    int generation = -1;
+    bool stopped = false, keeps = false;
+    bool Here(int now) const { return stopped && generation == now; }
+};
+OnlineStuckLeft g_onlineStuckLeft;
+// An online run's next arena is armed (the vote's, or one that loads again) and its match not begun: the menus on the way are
+// no stretch of menus (DriveMenuSongs), as offline's music::ArenaOnItsWay.
+bool OnlineMapTravelOn() { return g_onlineMapRematch.has_value() || g_onlineReload.has_value(); }
+// ... and this match's end was asked for it: its countdown runs out.
+bool OnlineTravelEnding() {
+    if (g_onlineReload) return g_onlineReload->ending && g->matchGeneration == g_onlineReload->replay.previousGeneration;
+    return g_onlineMapRematch && g_onlineMapRematch->ending && g->matchGeneration == g_onlineMapRematch->replay.previousGeneration;
+}
 struct OnlineStageReturn {
     double startedAt = 0, nextSend = 0;
     std::optional<double> peerReadyAt;
@@ -111,7 +154,7 @@ void ServiceOnlineProfileWrites(double now) {
         if (write.resume) {
             status = g->run->RecordOnlineResume(write.firstEpoch, write.resume->host, write.resume->partner, write.resume->resume,
                                                 write.resume->own);
-            if (status.ok()) RM_LOGI("online resume: the run's continuation is saved (arena %d next)", write.arena);
+            if (status.ok()) RM_LOGI("online resume: the run's continuation is saved (%s)", savemark::GoesOn(OnlineSaveMark(write.resume->own)).c_str());
         } else if (write.award) {
             // Saved with the earnings; noting the same arena again on a retry changes nothing.
             g->run->NoteMapFought(write.map, write.arena == 1);
@@ -223,10 +266,21 @@ void CheckpointOnlineArena(OnlineExperimentalStartup& startup, const netprobe::A
     }
 }
 
+constexpr char kOnlineStoppedByHost[] = "Stopped by host.";  // the developer window's stop
+
+// When this player last had RE5's pause menu open, and the last stop's reason: whether an ended arena was left by choice.
+double g_onlinePauseSeenAt = -1.0e9;
+std::string g_onlineStopReason;
+
+bool OnlineLeftByChoice(double now) {
+    return OnlineRunCardLeaving() != nullptr || g_onlineStopReason == kOnlineStoppedByHost || now - g_onlinePauseSeenAt < 4.0;
+}
+
 void SettleOnlineProfile() {
     if (!g_onlineStageStartup) return;
     auto& startup = *g_onlineStageStartup;
     CheckpointOnlineArena(startup, netprobe::GetArenaExchangeStatus());
+    if (startup.checkpointArena == 0) startup.EndDailyTry(OnlineLeftByChoice(Now()));
     if (startup.checkpointArena == 0 || startup.settlementQueued) return;
     if (startup.startAt > 1) {
         // START AT: nothing recorded, so nothing to bank or keep (a saved online run from before stays saved).
@@ -237,6 +291,8 @@ void SettleOnlineProfile() {
     }
     const bool complete = startup.checkpointArena == g->onlineWave.arenaNumber &&
                           g_onlineStageResults && g_onlineStageResults->finished();
+    // However the match ended on the results: the won arena's save if it still waits (online_run_card.inc).
+    if (!complete) OnlineRunCardSaveAtStop("the match ended");
     // M11b B9 (2026-11-30, the user: "a way to continue playing the same run together after someone dropped"): a run that
     // stopped before its end, with where it goes on from recorded at a map travel, is kept for CONTINUE ONLINE RUN instead
     // of banked (ABANDON there banks it); a finished run or a team wipe is banked as before.
@@ -245,7 +301,7 @@ void SettleOnlineProfile() {
         RM_LOGI("online resume: the run stopped before its end; kept for CONTINUE ONLINE RUN, not banked");
         // N5 "press" (2026-12-10): back in ONLINE CO-OP the host's game hosts the run again and the partner's looks for it,
         // unless both chose SAVE AND LEAVE (online_rejoin.inc).
-        const bool leaving = OnlineRunCardLeaving() != nullptr;
+        const bool leaving = OnlineRunCardLeaving() != nullptr || g_onlineStuckLeft.Here(g->matchGeneration);
         NoteOnlineRunKept(startup.host, startup.firstEpoch, leaving);
         g->toasts.Push(leaving ? "Run saved: CONTINUE ONLINE RUN in ONLINE CO-OP picks it up with your partner."
                        : startup.host ? "Run saved: back in ONLINE CO-OP your game hosts it again for your partner."
@@ -281,7 +337,12 @@ void ServiceOnlineStopReturn(double now) {
 
 void StopOnlineStage(const char* reason) {
     auto& wave = g->onlineWave;
+    g_onlineStopReason = reason ? reason : "";
     const bool owned = wave.ownsMatch;
+    // A stop on the way is the match's this player is in now: with the old one's number the stage's clean-up would take the
+    // way back with it, and the player stayed alone in a plain Duo match.
+    const bool onTheWay = g_onlineMapRematch || g_onlineReload;
+    if (onTheWay && g->match.inMatch) wave.generation = g->matchGeneration;
     if (g_onlineStageStartup && !g_onlineStageStartup->host)
         CheckpointOnlineArena(*g_onlineStageStartup, netprobe::GetArenaExchangeStatus());
     g_onlineChests.Clear(true);
@@ -296,7 +357,28 @@ void StopOnlineStage(const char* reason) {
         g_onlineMapRematch.reset();
         host::CancelEarlyOnlineGate();
         host::ResetRogueOnlineHostMatch();
-        g->onlineMenuMode = 0;
+        if (!g->match.inMatch) g->onlineMenuMode = 0;
+    }
+    const bool back = std::exchange(g_onlineReloadBack.generation, -1) == g->matchGeneration &&
+                      !(g_onlineStageStartup && g_onlineStageStartup->bridge);
+    if (g_onlineReload || back) {
+        const bool hosted = g_onlineReload ? g_onlineReload->host : g_onlineReloadBack.host;
+        const std::uint64_t run = g_onlineReload ? g_onlineReload->id : g_onlineReloadBack.id;
+        g_onlineReloadStop = {g->matchGeneration, run != 0};
+        if (g_onlineReload) {
+            SetOnlineReload(std::nullopt);
+            autopilot::EndOnlineRematch();
+            ClearMercMatchEnd();
+        }
+        host::CancelEarlyOnlineGate();
+        host::ResetRogueOnlineHostMatch();
+        if (!g->match.inMatch) g->onlineMenuMode = 0;
+        // Its start went as the load was armed, so the run's save is all there is to say.
+        if (run) {
+            const bool leaving = g_onlineStuckLeft.Here(g->matchGeneration);
+            NoteOnlineRunKept(hosted, run, leaving);
+            g->toasts.Push("Run saved: CONTINUE ONLINE RUN in ONLINE CO-OP picks it up with your partner.");
+        }
     }
     g_onlineStartupHoldDeadline = 0;
     g_onlineCombatBindsHits.store(false, std::memory_order_relaxed);
@@ -306,6 +388,7 @@ void StopOnlineStage(const char* reason) {
         else if (!g_onlineStageCombat.cleared)
             g_onlineStageStartup->AnnounceAbort(reason);
     }
+    OnlineRunCardSaveAtStop(reason);  // a won arena's save still waiting for the partner's (online_run_card.inc)
     SettleOnlineProfile();
     if (safetynets::OnlineStopReturns(owned, g->match.inMatch, g_onlineStopReturn.has_value(),
                                       g_onlineStageStartup && g_onlineStageStartup->confirmedWipe, autopilot::ReturningFromOnlineMatch())) {
@@ -328,6 +411,8 @@ void StopOnlineStage(const char* reason) {
     g->toasts.Push("Online Rogue stage stopped: " + wave.message);
     RM_LOGW("online stage: stopped: %s", wave.message.c_str());
 }
+
+#include "online_stuck.inc"
 
 void OnlineStageHit(const EnemyHitResult& hit, double now) {
     if (g_onlineStageStartup) g_onlineStageCombat.Hit(*g_onlineStageStartup, hit, now);
@@ -398,14 +483,19 @@ std::function<online_startup::Prepare()> OnlineContinueRestore(OnlineExperimenta
             gear->maxima[i] = own["maxima"][i].get<int>();
         }
         gear->hp = own.value("hp", 0);
+        gear->hpMax = own.value("hp_max", 0);
         gear->fallen = own.value("fallen", false);
         gear->equipped = own.value("equipped", -1);
     } catch (const std::exception&) {
         return {};
     }
     if (gear->hp <= 0 && !gear->fallen) return {};
-    RM_LOGI("online resume: this player's saved items go back on (%d cells)",
-            static_cast<int>(std::count_if(gear->cells.begin(), gear->cells.end(), [](const auto& c) { return c.item != 0; })));
+    static int said = -1;  // asked every tick until the arena begins: said once a match
+    if (said != startup.generation) {
+        said = startup.generation;
+        RM_LOGI("online resume: this player's saved items go back on (%d cells)",
+                static_cast<int>(std::count_if(gear->cells.begin(), gear->cells.end(), [](const auto& c) { return c.item != 0; })));
+    }
     return [gear, &startup] { return gear->Restore(startup); };
 }
 
@@ -427,9 +517,11 @@ void ContinueOnlineArena(OnlineExperimentalStartup& startup, const netprobe::Are
     startup.nextHeartbeat = now + 1.0;
     startup.routeChosenAt.reset();
     online_startup::Callbacks callbacks;
-    SetOnlineStartingGridCallbacks(callbacks, startup.epoch, startup.generation, &OnlineExperimentalStartup::Guard, &startup, false);
+    SetOnlineStartingGridCallbacks(callbacks, startup.epoch, startup.generation, &OnlineExperimentalStartup::Guard, &startup, {});
     if (!startup.bridge->Continue(preparing.epoch, preparing.target, now, std::move(callbacks.readOwnGrid),
                                   preparing.stage, std::move(restoreOwner))) {
+        // The stop is the new arena's, and its number is still the won one's: that one's save was made, reward and all after it.
+        OnlineRunCardWonIsPast(startup.epoch);
         StopOnlineStage("The next arena could not bind to both players' inventories.");
         return;
     }
@@ -439,6 +531,7 @@ void ContinueOnlineArena(OnlineExperimentalStartup& startup, const netprobe::Are
         if (const auto kept = g->run->KeepOnlinePart(startup.firstEpoch, newest); !kept.ok())
             RM_LOGW("online resume: the newest part could not be kept alone: %s", kept.message.c_str());
     }
+    startup.wonStart = false;
     wave.armedAt = now;
     wave.displayPhase = 0;
     wave.displayRemaining = static_cast<int>(preparing.target);
@@ -457,14 +550,34 @@ void ContinueOnlineArena(OnlineExperimentalStartup& startup, const netprobe::Are
 // M11b B9 (2026-11-30, the user: "maybe a way to continue playing the same run together after someone dropped instead of
 // playing alone"): at each map travel each player records where the run goes on from in its own profile: its own part (the
 // gear it carries now, its character and skin, the next arena) and, the host, its session's save between arenas.
+// This player's part of a save (OnlineProfileWrite::Continuation; the host's session part is put in by the caller): its bag and
+// health, who plays, and where the run goes on: `arena`, before it or (`won`) at its reward.
+OnlineProfileWrite::Continuation OnlineContinuationPart(const OnlineExperimentalStartup& startup, const OnlineMapGear& gear, int stage, int arena,
+                                                        bool won) {
+    OnlineProfileWrite::Continuation c;
+    c.host = startup.host;
+    const std::string peer = startup.bridge->PeerCharacter();
+    const auto* peerDef = peer.empty() ? nullptr : g->content->FindCharacter(peer);
+    c.partner = peerDef ? peerDef->name : peer;
+    nlohmann::json cells = nlohmann::json::array();
+    for (const auto& cell : gear.cells) cells.push_back({cell.item, cell.count, cell.levels0, cell.levels1, cell.equipped});
+    nlohmann::json own = {{"stage", stage}, {"arena", arena}, {"character", startup.bridge->LocalCharacter()},
+                          {"skin", startup.bridge->LocalSkin()}, {"partner_character", peer}, {"partner_skin", startup.bridge->PeerSkin()},
+                          {"hp", gear.hp}, {"hp_max", gear.hpMax}, {"fallen", gear.fallen}, {"equipped", gear.equipped}, {"cells", std::move(cells)},
+                          {"maxima", gear.maxima}, {"arenas", online_sessions::HostLobbyRunArenas().value_or(-1)}};
+    if (won) own["won"] = true;
+    c.own = own.dump();
+    return c;
+}
+
 void SaveOnlineContinuation(OnlineExperimentalStartup& startup, const OnlineMapGear& gear, int stage) {
     if (!startup.bridge || !startup.firstEpoch || !g->run) return;
     if (startup.startAt > 1) {  // START AT: no CONTINUE ONLINE RUN for a run that posts nothing
         RM_LOGI("start at: the run's continuation before %s is not saved (a START AT run posts nothing)", online_maps::Name(stage));
         return;
     }
-    OnlineProfileWrite::Continuation c;
-    c.host = startup.host;
+    const int arena = g->onlineWave.arenaNumber + 1 + g_onlineStopArenas;
+    OnlineProfileWrite::Continuation c = OnlineContinuationPart(startup, gear, stage, arena, false);
     if (startup.host) {
         auto* session = startup.bridge->Session();
         const auto saved = session ? session->SaveResume() : std::nullopt;
@@ -474,17 +587,7 @@ void SaveOnlineContinuation(OnlineExperimentalStartup& startup, const OnlineMapG
         }
         c.resume = *saved;
     }
-    const std::string peer = startup.bridge->PeerCharacter();
-    const auto* peerDef = peer.empty() ? nullptr : g->content->FindCharacter(peer);
-    c.partner = peerDef ? peerDef->name : peer;
-    nlohmann::json cells = nlohmann::json::array();
-    for (const auto& cell : gear.cells) cells.push_back({cell.item, cell.count, cell.levels0, cell.levels1, cell.equipped});
-    nlohmann::json own = {{"stage", stage}, {"arena", g->onlineWave.arenaNumber + 1 + g_onlineStopArenas}, {"character", startup.bridge->LocalCharacter()},
-                          {"skin", startup.bridge->LocalSkin()}, {"partner_character", peer}, {"partner_skin", startup.bridge->PeerSkin()},
-                          {"hp", gear.hp}, {"fallen", gear.fallen}, {"equipped", gear.equipped}, {"cells", std::move(cells)},
-                          {"maxima", gear.maxima}, {"arenas", online_sessions::HostLobbyRunArenas().value_or(-1)}};
-    c.own = own.dump();
-    g_onlineProfileWrites.push_back({startup.firstEpoch, startup.bridge->LocalCharacter(), g->onlineWave.arenaNumber + 1 + g_onlineStopArenas, {}, false, c});
+    g_onlineProfileWrites.push_back({startup.firstEpoch, startup.bridge->LocalCharacter(), arena, {}, false, c});
     startup.continuationQueued = true;
     ServiceOnlineProfileWrites(Now());
 }
@@ -625,6 +728,8 @@ void TickOnlineMapRematch(double now) {
         return;
     }
     if (!g->onlineHandshakeRunning || netprobe::GetHandshakeStatus().compatibility != netprobe::Compatibility::Compatible) return;
+    if (OnlineStuckStep(now, startup.host)) return;  // the new match does not start (`transfer` is gone once it loads again)
+    if (startup.host && OnlineTestStuckHolds()) return;
     bool hostRole = false;
     std::vector<rm::PlayerSpot> players;
     if (!OnlineWaveConditions(now, hostRole, players)) return;
@@ -718,7 +823,9 @@ bool ServiceOnlineStageReturn(double now) {
 
 void DriveOnlineStage(double now) {
     auto& wave = g->onlineWave;
+    if (wave.ownsMatch && matchui::PauseMenuOpen()) g_onlinePauseSeenAt = now;
     ServiceOnlineProfileWrites(now);
+    if (DriveOnlineStuck(now)) return;  // an arena that does not start: loading again, or the host choosing
     if (g_onlineMapRematch) {
         if (g_onlineStageStopRequested.exchange(false)) StopOnlineStage("Travel cancelled.");
         else TickOnlineMapRematch(now);
@@ -732,6 +839,8 @@ void DriveOnlineStage(double now) {
             host::ResetRogueOnlineHostMatch();
         }
         SettleOnlineProfile();
+        OnlineStuckMatchOver();
+        g_onlineStopReason.clear();
         g_onlineStopReturn.reset();
         if (g_onlineChests.state.epoch) g_onlineChests.Clear(false);
         if (g_onlineBonus.epoch) g_onlineBonus.Clear(false);
@@ -760,7 +869,7 @@ void DriveOnlineStage(double now) {
         return;
     }
     if (g_onlineStageStopRequested.exchange(false) && OnlineArenaOwnsMatch()) {
-        StopOnlineStage("Stopped by host.");
+        StopOnlineStage(kOnlineStoppedByHost);
         return;
     }
     if (wave.disabled) {
@@ -808,9 +917,11 @@ void DriveOnlineStage(double now) {
             return;
         }
         if (wave.ownsMatch) StopOnlineStage("Connection or mod compatibility was lost.");
+        else if (StopOnReloadPartnerLost()) return;
         else if (wave.exchangeArmed) wave = {};
         return;
     }
+    if (OnlineStuckStep(now, host::RogueOnlineHostMatch())) return;  // the host's 20 s
     bool localHost = false;
     std::vector<rm::PlayerSpot> spots;
     const bool active = g_onlineStageCombat.started ||
@@ -874,6 +985,7 @@ void DriveOnlineStage(double now) {
     exchange = netprobe::GetArenaExchangeStatus();
     if (!g_onlineStageStartup) g_onlineStageStartup = std::make_unique<OnlineExperimentalStartup>();
     auto& startup = *g_onlineStageStartup;
+    if (wave.isHost && !startup.bridge && OnlineTestStuckHolds()) return;
     if (!startup.bridge && !startup.epoch) {
         if (now - wave.armedAt > 120.0) { StopOnlineStage("Preparation timed out; enemy list or both players were not ready."); return; }
         if (!ready || !exchange.localReady || !exchange.peerReady) return;
@@ -886,6 +998,9 @@ void DriveOnlineStage(double now) {
         if (startup.Begin(now, epoch, OnlineContinueRestore(startup))) {
             // A deadline in the input hook also releases controls if game ticks stop.
             g_onlineStartupHoldDeadline = GetTickCount64() + 100000;
+            // Back before a "?" stop settled after the save (the won arena's reward, or that arena itself): the stop is played
+            // again, with its Credits. Those on their way to the very arena that starts here stay.
+            if (g_onlineStopCredits.arena != wave.arenaNumber) g_onlineStopCredits = {};
             wave.message = "Preparing both players' inventories. Please wait.";
             RM_LOGI("online stage: preparing epoch=%llu", static_cast<unsigned long long>(startup.epoch));
         } else if (startup.epoch || startup.refused) {
@@ -918,8 +1033,8 @@ void DriveOnlineStage(double now) {
             }
             g_onlineStartupHoldDeadline = 0;
             wave.displayPhase = 1;
-            wave.message = "Online Rogue arena in progress.";
-            SayArenaBegan(wave.arenaNumber);  // the announcer on the guest's PC
+            wave.message = startup.wonStart ? "Back to your arena's reward." : "Online Rogue arena in progress.";
+            if (!startup.wonStart) SayArenaBegan(wave.arenaNumber);  // the announcer on the guest's PC
             startup.CountDailyTry();          // DAILY FOR TWO: the guest's try, its first arena active
         } else {
             startup.Tick(now);
@@ -934,7 +1049,7 @@ void DriveOnlineStage(double now) {
                     return;
                 }
                 g_onlineStartupHoldDeadline = 0;
-                g->toasts.Push("Online Rogue arena started.");
+                g->toasts.Push(startup.wonStart ? "Back to your arena's reward." : "Online Rogue arena started.");
                 startup.CountDailyTry();  // DAILY FOR TWO: the host's try, its combat begun
             }
         }
@@ -983,7 +1098,7 @@ void DriveOnlineStage(double now) {
         wave.hudReceivedAt = now;
     }
     wave.fallenSeats = wave.combatHud ? exchange.snapshot.fallenSeats : 0;
-    // Each player's max health share (a stop's Uroboros Strain, 2026-12-20): this PC sets its own player's, and the partner's
+    // Each player's max health share (their outfit's and perks'; a stop's Uroboros Strain, 2026-12-20): this PC sets its own player's, and the partner's
     // copy's, from the host's heartbeat while the arena runs (no stop block: the game's own).
     if (wave.displayPhase == 1 && currentHud)
         ApplyOnlineMaxHealth(currentHud->stop ? currentHud->stop->maxHealth : netprobe::ArenaStop{}.maxHealth);
@@ -1013,14 +1128,15 @@ void DriveOnlineStage(double now) {
             RM_LOGI("online stop: guest: the timed fight ended on the host's time");
         }
     }
+    const bool fighting = wave.displayPhase == 1 && !startup.wonStart;  // a won arena's reward coming back: nothing placed
     if ((wave.displayPhase == 1 || wave.displayPhase == 2) &&
-        !g_onlineChests.Tick(startup, wave.displayPhase == 1, now)) {
+        !g_onlineChests.Tick(startup, fighting, now)) {
         StopOnlineStage("A chest inventory receipt could not be verified.");
         return;
     }
-    if (wave.displayPhase == 1 || wave.displayPhase == 2) g_onlineBonus.Tick(startup, wave.displayPhase == 1, now);
+    if (wave.displayPhase == 1 || wave.displayPhase == 2) g_onlineBonus.Tick(startup, fighting, now);
     if (wave.displayPhase == 1 || wave.displayPhase == 2) {
-        DriveOnlineSupply(startup, wave.displayPhase == 1, now);  // the supply crates; the guest hears what its guns cost it
+        DriveOnlineSupply(startup, fighting, now);  // the supply crates; the guest hears what its guns cost it
         DriveCurseBlood(now);                                     // ... and this PC's player pays (Frailty, curse_toll.h)
     }
     if (!ServiceOnlineHeals(startup, exchange)) {
@@ -1084,16 +1200,17 @@ void DriveOnlineStage(double now) {
                     startup.epoch, exchange.localSlot, exchange.peerSlot, *session, *coordinator, g_onlineStageCombat.clearedAt);
             } else begun = g_onlineStageResults->BeginGuest(startup.epoch, exchange.localSlot, exchange.peerSlot);
             if (!begun) { StopOnlineStage("The arena results could not be opened."); return; }
-            BeginClearPose(now, true);  // this PC's player taunts first; the results open as it ends (clear_pose.h)
+            if (!startup.wonStart) BeginClearPose(now, true);  // this PC's player taunts first; the results open as it ends (clear_pose.h)
             if (wave.isHost && g_onlineStageCombat.Publish(startup, netprobe::ArenaPhase::Cleared, 0))
                 exchange = netprobe::GetArenaExchangeStatus();
         }
         CheckpointOnlineArena(startup, exchange);
+        OnlineRunCardSaveWon(now);  // the run saved as the arena is won, each PC's bag before its reward (online_save_mark.h)
         if (exchange.snapshot.result && g_onlineStageUiHost.ViewModel().ShowClear(startup.epoch, *exchange.snapshot.result)) {
             g_onlineStageUiHost.RequestRefresh();
             // The announcer on both PCs, once a clear: its words, an S or S+ after them (the run's win comes with its end).
             const auto& r = *exchange.snapshot.result;
-            SayCleared(false, r.rating == rm::Rating::S, r.score && r.score->plus);
+            if (!startup.wonStart) SayCleared(false, r.rating == rm::Rating::S, r.score && r.score->plus);
         }
         // Only the guest's grid uses the network inventory stream. Its reward owns revisions
         // 2/3 until delivered. The host's local shop can be serviced in parallel.
