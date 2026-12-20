@@ -12,6 +12,11 @@
 // <game>\RogueMercenaries\sounds\voices\<pack>\<moment>\<take>.wav (16-bit PCM): a moment's takes "1.wav", "2.wav"...,
 // a numbered moment's file by its number (arena\05.wav, combo\25.wav, rank\S.wav). The starter of each kind is
 // everyone's; the others are bought in the SHOP's VOICES tab for Credits and picked there.
+//
+// voices.json also says which of those files are heard (the user, 2026-12-20: "can I also take out or deactivate existing
+// ones?", Rogue Desk's Voices view): a take its "lines" and "recordings" do not list is not, whatever an older version left
+// in the folder; a moment or take in "off_lines" ("combo", "greet/2") is silent till it is taken off that list; a pack with
+// "off" is not in the game at all, the one everyone begins with naming who takes its place meanwhile ("off": "stranger").
 
 #include <array>
 #include <cstdint>
@@ -50,10 +55,19 @@ struct Pack {
     Kind kind = Kind::Merchant;
     std::int64_t price = 0;  // Credits; 0: everyone's
     bool starter = false;    // the one each player hears until they pick another
+    bool listed = false;     // voices.json says which files it has (`files`); else whatever its folder holds is heard
+    StringSet files;         // "greet/1", "arena/05": the ones listed
+    StringSet off;           // "greet/2", or a whole moment, "combo": silent for now
+
+    /// Whether the file `take` of `m` is heard: listed, and neither it nor its moment turned off.
+    [[nodiscard]] bool Heard(Moment m, std::string_view take) const;
+    /// Nothing of `m` is heard: turned off, or no take of it listed.
+    [[nodiscard]] bool Silent(Moment m) const;
 };
 
 struct Catalog {
-    std::vector<Pack> packs;
+    std::vector<Pack> packs;                     // the ones in the game
+    std::vector<std::string> off;                // the ids of those turned off
     int arena_max = 40;                          // arenas 1..arena_max have their own file; past it "endless"
     std::vector<int> combo_marks = {10, 25, 50, 100};  // the chains called (the workshop's Q6 pick)
 
@@ -62,8 +76,16 @@ struct Catalog {
     [[nodiscard]] const Pack* Starter(Kind k) const;
 };
 
-/// configs\voices.json's packs (an unknown kind or a duplicate id is an error; lines are the voice tool's, not read here).
+/// configs\voices.json's packs, without those turned off (an unknown kind or a duplicate id is an error; of the lines only
+/// which there are: their words are the voice tool's).
 Catalog ParseCatalog(const nlohmann::json& json, std::string* error = nullptr);
+
+/// A numbered moment's files in order: arena "01".."40" and "endless", the combo marks, rank "S" and "S_plus"; none for a
+/// moment whose files are its takes.
+std::vector<std::string> NumberedTakes(const Catalog& c, Moment m);
+/// The moment a closer look at the pack plays (the SHOP's "let it speak"): its greeting or its arena, or when that is
+/// silent the pack's next moment that is not; nullopt when all are.
+std::optional<Moment> SampleMoment(const Pack& p);
 
 /// The arena's file: "01".."40" up to `arena_max`, past it "endless" (the workshop: "past 40 ... 'Endless arena'").
 std::string ArenaTake(int arena, int arena_max);

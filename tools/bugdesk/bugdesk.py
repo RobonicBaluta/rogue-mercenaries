@@ -5584,7 +5584,8 @@ def serve(desk: Desk, port: int, open_browser: bool) -> None:
                               "/api/voices/line": voices_desk.set_line, "/api/voices/new": voices_desk.new_pack,
                               "/api/voices/keep": voices_desk.keep_option, "/api/voices/design": voices_desk.make_designs,
                               "/api/voices/make": lambda b: voices_desk.make_pack(str(b.get("pack", ""))),
-                              "/api/voices/recording": voices_desk.set_recording, "/api/voices/remove-pack": voices_desk.remove_pack}
+                              "/api/voices/recording": voices_desk.set_recording, "/api/voices/remove-pack": voices_desk.remove_pack,
+                              "/api/voices/switch-pack": voices_desk.switch_pack, "/api/voices/switch-line": voices_desk.switch_line}
             if path == "/api/voices/upload":  # a sound file for a pack: the file itself is the body
                 return self.run(lambda: voices_desk.upload(self.rfile, self.headers, urllib.parse.parse_qs(url.query)))
             if path in voices_actions:  # a job (or none): the page follows it on /api/voices/jobs

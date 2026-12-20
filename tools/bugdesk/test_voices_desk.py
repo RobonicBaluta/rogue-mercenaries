@@ -7,7 +7,8 @@ takes; a line changed, added and taken out (and the refusals: a pattern without 
 pack's voice; a new pack starting from its kind's starter; an option kept as a voice and as a take; the files served only
 from the two folders; the desk's routes (the page's header needed to change anything) and the page's Voices button; the user's
 own sound files (2026-12-20): where a file goes by its name, the uploads, takes that move down with their recordings, a pack
-of recordings alone, and, where Kokoro's Python is (this PC), make_voices.py itself making them.
+of recordings alone, and, where Kokoro's Python is (this PC), make_voices.py itself making them; a voice, a moment and a line
+turned off and on again, the one everyone begins with replaced meanwhile, and the package's script leaving out what is off.
 
     python tools/bugdesk/test_voices_desk.py      prints each check; exit 0 when all pass
 """
@@ -21,6 +22,7 @@ import sys
 import tempfile
 import threading
 import time
+import traceback
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -80,6 +82,22 @@ try:
     check(json.loads(V.dump_config(cfg)) == json.loads(REAL), "the config's own layout says what configs/voices.json says")
     check(V.dump_config(cfg) == REAL.replace("\r\n", "\n"), "and writes the shipped file back byte for byte")
 
+    # From here the test's own words: what the user takes out, turns off or rewrites on the page is theirs to do.
+    merchant = {"greet": ["Keep it down. What do you need?", "In here, quick.", "You look like you need a gun."], "buy": ["You didn't get that from me.", "Don't ask where it came from.", "Good choice. Quietly now."],
+                "sell": ["I'll take it.", "I know a buyer."], "refine": ["Better than new."], "broke": ["Come back with more Naira.", "Not on credit.", "You're short."], "leave": ["You were never here."]}
+    caller = {"arena": {"each": "Arena {n}. Subjects released.", "endless": "Endless arena."}, "combo": {"each": "Combo: {n}."}, "boss": ["Warning."], "clear": ["Arena clear."], "won": ["Run complete."],
+              "over": ["Run over."], "rank": {"S": "Rated S.", "S_plus": "Rated S plus."}}
+    seven = ["courier", "stranger", "quartermaster", "re4_merchant", "tricell_pa", "hype", "bsaa_hq"]
+    cfg["packs"] = [p for p in cfg["packs"] if p["id"] in seven]
+    for p in cfg["packs"]:
+        for k in ("off", "off_lines", "recordings"):
+            p.pop(k, None)
+        p["lines"] = json.loads(json.dumps(merchant if p["kind"] == "merchant" else caller))
+        if p["id"] == "re4_merchant":
+            p["lines"] = {"greet": ["Welcome!"]}
+            p["recordings"] = {"greet/1": {"file": "re4_merchant/em18-006.wav", "name": "em18-006.wav", "fx": "none", "own": True}}
+    V.write_config(cfg)
+
     view = V.view()
     ids = [p["id"] for p in view["packs"]]
     check(ids == [p["id"] for p in cfg["packs"]] and len(ids) >= 6, "the view lists every pack in order")
@@ -108,8 +126,8 @@ try:
           "a Merchant has no arena line")
     V.set_line({"pack": "courier", "moment": "broke", "key": "1", "text": ""})
     V.set_line({"pack": "courier", "moment": "broke", "key": "1", "text": ""})
-    check("one take" in raises(V.set_line, {"pack": "courier", "moment": "broke", "key": "1", "text": ""}),
-          "the last take of a moment stays")
+    check("turn the moment off" in raises(V.set_line, {"pack": "courier", "moment": "broke", "key": "1", "text": ""}),
+          "the last take of a moment stays: its moment is turned off instead")
     check("160" in raises(V.set_line, {"pack": "courier", "moment": "buy", "key": "1", "text": "x" * 161}), "a line is at most 160 characters")
 
     V.set_voice({"pack": "stranger", "voice": "bm_george", "speed": 0.9, "pitch": -3, "fx": "pa"})
@@ -279,6 +297,10 @@ try:
     up("tricell_pa", "every.wav", b"all", moment="arena")
     arena = next(m for m in next(p for p in V.view()["packs"] if p["id"] == "tricell_pa")["moments"] if m["moment"] == "arena")
     check([t["key"] for t in arena["takes"]] == ["each", "05"], "one file for every arena: only the files are heard")
+    up("bsaa_hq", "any combo.wav", b"any", moment="combo", key="each")
+    combo = next(m for m in next(p for p in V.view()["packs"] if p["id"] == "bsaa_hq")["moments"] if m["moment"] == "combo")
+    check([(t["key"], bool(t["rec"])) for t in combo["takes"]] == [("each", True)], "one file for every milestone: its row, with the way back")
+    V.set_recording({"pack": "bsaa_hq", "moment": "combo", "key": "each", "remove": True})
     check("nothing in its name" in raises(up, "tricell_pa", "hello.wav", b"x"), "a file that says nothing is refused with the way out")
     check("which arena" in raises(lambda: up("tricell_pa", "arena.wav", b"x")), "an arena file without its number: which one")
 
@@ -296,6 +318,104 @@ try:
     check("in the game already" in raises(V.remove_pack, {"pack": "stranger"}) and "in the game already" in raises(V.remove_pack, {"pack": "courier"}), "a pack of a version can't be taken out")
     V.remove_pack({"pack": "my_trader"})
     check("no pack" in raises(lambda: V.find_pack(V.read_config(), "my_trader")) and not any((V.MASTERS / "my_trader").iterdir()), "one made here can, its files to .removed")
+
+    # A line, a moment and a voice off, and on again (the user, 20 Dec: "can I also take out or deactivate existing ones?").
+    def moment_now(pid: str, moment: str) -> dict:
+        return next(m for m in next(p for p in V.view()["packs"] if p["id"] == pid)["moments"] if m["moment"] == moment)
+
+    def line(pid: str, moment: str, key: str, off: bool) -> str:
+        return raises(V.switch_line, {"pack": pid, "moment": moment, "key": key, "off": off})
+
+    asked, words_ = len(ASKED), json.dumps(pack_now("quartermaster")["lines"])
+    line("quartermaster", "greet", "3", True)
+    line("quartermaster", "greet", "2", True)
+    line("quartermaster", "leave", "", True)
+    check(pack_now("quartermaster")["off_lines"] == ["greet/2", "greet/3", "leave"] and json.dumps(pack_now("quartermaster")["lines"]) == words_ and len(ASKED) == asked,
+          "two lines and a moment off: their words stay, nothing is made again")
+    check([t["off"] for t in moment_now("quartermaster", "greet")["takes"]] == [False, True, True] and not moment_now("quartermaster", "greet")["off"]
+          and moment_now("quartermaster", "leave")["off"], "the view says which are off")
+    check(json.loads(V.dump_config(V.read_config())) == V.read_config(), "the layout keeps them")
+    V.set_line({"pack": "quartermaster", "moment": "greet", "key": "1", "text": ""})
+    check(pack_now("quartermaster")["off_lines"] == ["greet/1", "greet/2", "leave"], "a take taken out: the ones off after it are still the ones off")
+    V.set_line({"pack": "quartermaster", "moment": "greet", "key": "1", "text": ""})
+    check(pack_now("quartermaster")["off_lines"] == ["greet/1", "leave"] and len(pack_now("quartermaster")["lines"]["greet"]) == 1, "one that is off taken out: its switch goes with it")
+    r = up("quartermaster", "goodbye.wav", b"so long")
+    check("off" in r["where"] and "leave" in pack_now("quartermaster")["off_lines"], "a file added to a moment that is off: it says so, and stays off")
+    line("quartermaster", "greet", "1", False)
+    line("quartermaster", "leave", "", False)
+    check("off_lines" not in pack_now("quartermaster"), "all on again: nothing said of it")
+    line("hype", "combo", "10", True)
+    line("hype", "rank", "S_plus", True)
+    line("hype", "arena", "07", True)
+    check([(t["key"], t["off"]) for t in moment_now("hype", "combo")["takes"]] == [("10", True), ("25", False), ("50", False), ("100", False)], "one milestone off")
+    check([t["key"] for t in moment_now("hype", "arena")["takes"] if t["off"]] == ["07"], "an arena off is listed even when it is none of the examples")
+    check(all("has no" in line(pid, m, k, True) for pid, m, k in (("hype", "arena", "41"), ("hype", "arena", "each"), ("hype", "boss", "9"), ("hype", "boss", "01"), ("hype", "combo", "30"), ("hype", "boss", "../x")))
+          and "moments" in line("hype", "greet", "1", True), "a line that isn't there is refused")
+
+    # A page read before a line was taken out acts on its number: what it showed must still be there.
+    was = V.read_config()
+    sells = pack_now("stranger")["lines"]["sell"]
+    behind = {"pack": "stranger", "moment": "sell", "key": "1", "was": sells[1]}
+    check(all("has changed" in raises(fn, {**behind, **more}) for fn, more in ((V.set_line, {"text": ""}), (V.set_line, {"text": "New."}), (V.switch_line, {"off": True})))
+          and "has changed" in raises(V.set_line, {**behind, "key": "9", "text": ""}) and "has changed" in raises(lambda: up("stranger", "mine.wav", b"mine", moment="sell", key="1", was=sells[1]))
+          and V.read_config() == was, "a page that is behind changes nothing")
+    V.switch_line({**behind, "was": sells[0], "off": True})
+    V.switch_line({**behind, "was": sells[0], "off": False})
+    check(V.read_config() == was, "one that isn't does")
+    up("stranger", "mine.wav", b"mine", moment="sell", key="1", was=sells[0])
+    check("has changed" in raises(V.set_recording, {**behind, "remove": True}) and pack_now("stranger")["recordings"]["sell/1"]["name"] == "mine.wav", "nor a recording's")
+    V.set_recording({**behind, "was": sells[0], "remove": True})
+
+    def turn(pid: str, off: bool, instead: str = "") -> str:
+        return raises(V.switch_pack, {"pack": pid, "off": off, "instead": instead})
+
+    def begins(kind: str) -> list[str]:
+        return [p["id"] for p in V.view()["packs"] if p["kind"] == kind and p["starter"]]
+
+    was = V.read_config()
+    asked = len(ASKED)
+    check(turn("hype", True) == "" and pack_now("hype")["off"] is True and len(ASKED) == asked, "a voice of a version off")
+    check(next(p for p in V.view()["packs"] if p["id"] == "hype")["off"], "the view says so, and still lists its lines")
+    turn("hype", False)
+    check(V.read_config() == was, "on again: as it was")
+    check("takes its place" in turn("courier", True) and "takes its place" in turn("courier", True, "hype") and "takes its place" in turn("courier", True, "courier") and V.read_config() == was,
+          "the one everyone begins with: only with another Merchant in its place")
+    turn("courier", True, "stranger")
+    v = {p["id"]: p for p in V.view()["packs"]}
+    check(pack_now("courier")["off"] == "stranger" and begins("merchant") == ["stranger"] and v["stranger"]["stands_for"] == pack_now("courier")["name"] and begins("announcer") == ["tricell_pa"]
+          and v["tricell_pa"]["stands_for"] == "", "the Stranger in the Courier's place")
+    check("takes its place" in turn("stranger", True), "which then can't just go either")
+    turn("stranger", True, "quartermaster")
+    check((pack_now("courier")["off"], pack_now("stranger")["off"], begins("merchant")) == ("quartermaster", True, ["quartermaster"]), "a third in both their places")
+    turn("re4_merchant", True)
+    check("one stays" in turn("quartermaster", True, "stranger") and next(p for p in V.view()["packs"] if p["id"] == "quartermaster")["last"], "the last Merchant stays on")
+    for pid in ("re4_merchant", "courier", "stranger"):
+        turn(pid, False)
+    check(V.read_config() == was and begins("merchant") == ["courier"], "all on again: the Courier begins, the others at their prices")
+    V.new_pack({"kind": "announcer", "name": "Stand In", "price": 5, "own": True})
+    turn("tricell_pa", True, "stand_in")
+    check("with another in its place" in raises(V.remove_pack, {"pack": "stand_in"}) and not next(p for p in V.view()["packs"] if p["id"] == "stand_in")["removable"],
+          "one made here can't be removed while everyone begins with it")
+    turn("tricell_pa", False)
+    V.remove_pack({"pack": "stand_in"})
+    check(V.read_config() == was, "and can after")
+
+    # The package's own step (scripts/package_release.ps1) on what is off: a voice, a moment and a line left out.
+    import subprocess as sp
+    ps1 = (REPO / "scripts" / "package_release.ps1").read_text(encoding="utf-8-sig")
+    step = ps1[ps1.index("$voices = Join-Path $repoRoot 'build\\voices'"):ps1.index("# The Rogue soundtracks (configs\\music.json")]
+    fake = TMP / "package"
+    for rel in ("courier/greet/1", "courier/greet/2", "courier/buy/1", "hype/boss/1", "tricell_pa/combo/10", "tricell_pa/combo/25"):
+        f = fake / "build" / "voices" / f"{rel}.ogg"
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_bytes(b"OggS")
+    (fake / "configs").mkdir()
+    two = {"packs": [{"id": "courier", "off_lines": ["greet/2", "buy"]}, {"id": "hype", "off": True}, {"id": "tricell_pa", "off_lines": ["combo/10"]}]}
+    (fake / "configs" / "voices.json").write_text(json.dumps(two), encoding="utf-8")
+    (fake / "step.ps1").write_text(f"$ErrorActionPreference = 'Stop'\n$repoRoot = '{fake}'\n$modFiles = '{fake / 'out'}'\n{step}", encoding="utf-8-sig")
+    r = sp.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(fake / "step.ps1")], capture_output=True, text=True, timeout=120)
+    out = sorted(f.relative_to(fake / "out" / "sounds" / "voices").with_suffix("").as_posix() for f in (fake / "out").rglob("*.ogg"))
+    check(r.returncode == 0 and out == ["courier/greet/1", "tricell_pa/combo/25"], f"the package leaves out what is off {out} {r.stderr.strip()[:200]}")
 
     # Refusals leave nothing behind.
     was, files = V.CONFIG.read_bytes(), sorted(f.name for f in (V.MASTERS / "courier").iterdir())
@@ -355,12 +475,16 @@ try:
         code, out = make()
         check(code == 0 and "1 made, 41 kept" in out, "and only that one is made")
         # The page reads index.json while a pack is made: Windows refuses to replace a file being read, the maker waits.
-        stop = threading.Event()
+        stop, refused = threading.Event(), []
 
         def reading() -> None:
             while not stop.is_set():
-                with open(V.SOUNDS / "index.json", "rb"):
-                    time.sleep(0.03)
+                try:
+                    V.read_now(V.SOUNDS / "index.json")  # the page's own way: it waits out the swap
+                    with open(V.SOUNDS / "index.json", "rb"):
+                        time.sleep(0.03)
+                except PermissionError as e:  # this open's own instant, not read_now's
+                    refused.extend([e] if "read_now" in "".join(traceback.format_tb(e.__traceback__)) else [])
                 time.sleep(0.005)
         reader = threading.Thread(target=reading, daemon=True)
         reader.start()
@@ -368,7 +492,7 @@ try:
         code, out = make()
         stop.set()
         reader.join()
-        check(code == 0 and "42 made" in out, f"made while the page reads its index ({out.strip().splitlines()[-1]})")
+        check(code == 0 and "42 made" in out and not refused, f"made while the page reads its index ({out.strip().splitlines()[-1]})")
         (V.MASTERS / V.find_pack(cfg_, "my_voice")["recordings"]["arena/03"]["file"]).unlink()
         code, out = make()
         check(code == 0 and "stays" in out, "a file gone from core/voices: the one made before stays")
@@ -424,6 +548,10 @@ try:
     check(code == 403 and len(ASKED) == before, "a change without the page's header is refused")
     code, j = call("/api/voices/make", {"pack": "courier"})
     check(code == 200 and j["job"]["kind"] == "voices" and ASKED[-1][:3] == ["pack", "--pack", "courier"], "POST /api/voices/make starts a job")
+    code, j = call("/api/voices/switch-pack", {"pack": "bsaa_hq", "off": True})
+    check(code == 200 and j == {"job": None} and pack_now("bsaa_hq")["off"] is True, "POST /api/voices/switch-pack turns a voice off")
+    code, j = call("/api/voices/switch-line", {"pack": "bsaa_hq", "moment": "boss", "key": "", "off": True})
+    check(code == 200 and pack_now("bsaa_hq")["off_lines"] == ["boss"], "POST /api/voices/switch-line a moment")
     code, j = call("/api/voices/line", {"pack": "courier", "moment": "nope", "key": "1", "text": "x"})
     check(code == 400 and "moments" in j["error"], "a refusal comes back as the page's error")
     def send(path: str, data: bytes, page: bool = True) -> tuple[int, dict]:

@@ -145,20 +145,22 @@ struct StampState {
 
 std::string Key(const std::string& pack, Moment m) { return pack + "/" + std::string(rm::voices::MomentId(m)); }
 
-// A moment's take stems ("1", "2"...), from its folder, in their numbers' order. Worker thread.
-const std::vector<std::string>& TakesOf(const std::string& pack, Moment m) {
-    const std::string key = Key(pack, m);
+// A moment's take stems ("1", "2"...), from its folder, in their numbers' order: the ones voices.json lists and has on (a
+// take taken out in a later version may still be in the folder). Worker thread.
+const std::vector<std::string>& TakesOf(const rm::voices::Pack& pack, Moment m) {
+    const std::string key = Key(pack.id, m);
     auto it = g_takes.find(key);
     if (it != g_takes.end()) return it->second;
     std::vector<std::pair<int, std::string>> found;
     std::error_code ec;
-    const std::filesystem::path dir = g_sounds / pack / std::string(rm::voices::MomentId(m));
+    const std::filesystem::path dir = g_sounds / pack.id / std::string(rm::voices::MomentId(m));
     for (const auto& e : std::filesystem::directory_iterator(dir, ec)) {
         if (!e.is_regular_file(ec) || (e.path().extension() != L".ogg" && e.path().extension() != L".wav")) continue;
         const std::wstring wide = e.path().stem().wstring();
         if (wide.empty() || wide.size() > 6 || !std::all_of(wide.begin(), wide.end(), [](wchar_t c) { return c >= L'0' && c <= L'9'; })) continue;
         std::string stem;  // digits only
         for (const wchar_t c : wide) stem += static_cast<char>(c);
+        if (!pack.Heard(m, stem)) continue;
         found.emplace_back(std::atoi(stem.c_str()), stem);
     }
     std::sort(found.begin(), found.end());
@@ -257,15 +259,21 @@ void Handle(const Command& cmd, const Setup& setup, std::mt19937& rng) {
     const bool preview = !cmd.preview.empty();
     const rm::voices::Pack* pack = nullptr;
     Moment m = cmd.m;
-    int number = cmd.number;
+    const int number = cmd.number;
     if (preview) {
         pack = g_catalog.Find(cmd.preview);
         if (pack == nullptr) return;
-        m = pack->kind == Kind::Merchant ? Moment::Greet : Moment::Arena;
-        number = 1;
+        const std::optional<Moment> sample = rm::voices::SampleMoment(*pack);
+        if (!sample) return;
+        m = *sample;
     } else {
         pack = g_catalog.Find(rm::voices::KindOf(m) == Kind::Merchant ? setup.merchant : setup.announcer);
         if (pack == nullptr) return;
+        // Turned off (or never given a line): silent, before it takes the Merchant's one greeting or starts his gap.
+        if (pack->Silent(m)) {
+            if (g_missing.insert(Key(pack->id, m)).second) RM_LOGI("voices: %s is silent (voices.json)", Key(pack->id, m).c_str());
+            return;
+        }
     }
     const Kind kind = pack->kind;
     const int volume = kind == Kind::Merchant ? setup.merchantVolume : setup.announcerVolume;
@@ -282,18 +290,27 @@ void Handle(const Command& cmd, const Setup& setup, std::mt19937& rng) {
         }
     }
     std::string stem;
-    switch (m) {
-        case Moment::Arena: stem = rm::voices::ArenaTake(number, g_catalog.arena_max); break;
-        case Moment::Combo: stem = std::to_string(number); break;
-        case Moment::Rank: stem = rm::voices::RankTake('S', cmd.plus); break;
-        default: {
-            const std::vector<std::string>& takes = TakesOf(pack->id, m);
-            const int pick = g_caller.Pick(m, static_cast<int>(takes.size()), rng());
-            if (pick >= 0) stem = takes[static_cast<std::size_t>(pick)];
+    if (!rm::voices::Numbered(m)) {
+        const std::vector<std::string>& takes = TakesOf(*pack, m);
+        const int pick = g_caller.Pick(m, static_cast<int>(takes.size()), rng());
+        if (pick >= 0) stem = takes[static_cast<std::size_t>(pick)];
+    } else if (preview) {
+        for (const std::string& take : rm::voices::NumberedTakes(g_catalog, m)) {  // its first: arena 1
+            if (!pack->Heard(m, take)) continue;
+            stem = take;
+            break;
         }
+    } else {
+        stem = m == Moment::Arena ? rm::voices::ArenaTake(number, g_catalog.arena_max)
+             : m == Moment::Combo ? std::to_string(number)
+                                  : rm::voices::RankTake('S', cmd.plus);
+    }
+    const std::string what = Key(pack->id, m) + (stem.empty() ? std::string() : "/" + stem);
+    if (!stem.empty() && !pack->Heard(m, stem)) {
+        if (g_missing.insert(what).second) RM_LOGI("voices: %s is silent (voices.json)", what.c_str());
+        return;
     }
     const Clip* clip = stem.empty() ? nullptr : ClipOf(pack->id, m, stem);
-    const std::string what = Key(pack->id, m) + (stem.empty() ? std::string() : "/" + stem);
     if (clip == nullptr) {
         if (g_missing.insert(what).second) RM_LOGW("voices: no sound for %s (in %ls)", what.c_str(), g_sounds.c_str());
         return;
@@ -375,7 +392,9 @@ void Init(const std::filesystem::path& modDir) {
     } else {
         RM_LOGW("voices: no configs\\voices.json: no Merchant or announcer");
     }
-    RM_LOGI("voices: %zu packs, sounds in %ls", g_catalog.packs.size(), g_sounds.c_str());
+    std::string off;
+    for (const std::string& id : g_catalog.off) off += (off.empty() ? ", turned off: " : ", ") + id;
+    RM_LOGI("voices: %zu packs%s, sounds in %ls", g_catalog.packs.size(), off.c_str(), g_sounds.c_str());
     std::thread(Worker).detach();
 }
 

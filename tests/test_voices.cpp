@@ -1,6 +1,8 @@
 // Voices (core/include/rm/voices.h; desk merchant-x-announcer-voice, the user's workshop answers, 2026-12-20): the packs'
 // catalogue, the numbered moments' files, the combo marks (10, 25, 50, 100), Style Run kept for Wesker, the Merchant's gap,
-// one greeting a visit, never the same take twice running, and the shipped configs\voices.json.
+// one greeting a visit, never the same take twice running, voices, moments and lines turned off (20 Dec: "can I also take
+// out or deactivate existing ones?"), and the shipped configs\voices.json.
+#include <algorithm>
 #include <fstream>
 #include <set>
 #include <string>
@@ -55,6 +57,128 @@ TEST_CASE("a player hears their pick when they own it, else the starter; everyth
     CHECK(Active(c, Kind::Announcer, "", none, false)->id == "tricell_pa");
     CHECK(Owns(*c.Find("courier"), none, false));  // a starter is everyone's
     CHECK_FALSE(Owns(*c.Find("hype"), none, false));
+}
+
+TEST_CASE("a voice turned off is out of the catalogue: whoever picked it hears the starter, and has it back when it is on", "[voices]") {
+    nlohmann::json j = Sample();
+    const rm::StringSet bought{"stranger"};
+    j["packs"][1]["off"] = true;  // the stranger
+    const Catalog c = ParseCatalog(j);
+    CHECK(c.Find("stranger") == nullptr);
+    CHECK(c.packs.size() == 3);
+    CHECK(c.off == std::vector<std::string>{"stranger"});
+    CHECK(Active(c, Kind::Merchant, "stranger", bought, false)->id == "courier");
+    CHECK(Active(c, Kind::Merchant, "stranger", bought, true)->id == "courier");  // everything unlocked too
+    j["packs"][1]["off"] = "";  // as the desk and the package read it: on
+    CHECK(ParseCatalog(j).Find("stranger") != nullptr);
+    j["packs"][1]["off"] = false;
+    const Catalog on = ParseCatalog(j);
+    CHECK(Active(on, Kind::Merchant, "stranger", bought, false)->id == "stranger");
+    CHECK(on.off.empty());
+}
+
+TEST_CASE("the starter turned off names who takes its place: everyone's and free meanwhile, sold again after", "[voices]") {
+    nlohmann::json j = Sample();
+    const rm::StringSet none;
+    j["packs"][0]["off"] = "stranger";  // the courier: the Stranger in its place, listed after it
+    std::string error;
+    Catalog c = ParseCatalog(j, &error);
+    CHECK(c.Find("courier") == nullptr);
+    REQUIRE(c.Starter(Kind::Merchant) != nullptr);
+    CHECK(c.Starter(Kind::Merchant)->id == "stranger");
+    CHECK(c.Find("stranger")->price == 0);
+    CHECK(Owns(*c.Find("stranger"), none, false));
+    CHECK(Active(c, Kind::Merchant, "", none, false)->id == "stranger");
+    CHECK(Active(c, Kind::Merchant, "courier", none, false)->id == "stranger");
+    CHECK(c.Starter(Kind::Announcer)->id == "tricell_pa");  // the other kind as it was
+    CHECK(error.find("takes its place") == std::string::npos);
+
+    // Edited by hand, naming nobody: the kind still has a voice, and the log says so.
+    j["packs"][0]["off"] = true;
+    c = ParseCatalog(j, &error);
+    REQUIRE(c.Starter(Kind::Merchant) != nullptr);
+    CHECK(c.Starter(Kind::Merchant)->id == "stranger");
+    CHECK(error.find("takes its place") != std::string::npos);
+    // The one named is off itself, and it was the last: no Merchant, silent.
+    j["packs"][0]["off"] = "stranger";
+    j["packs"][1]["off"] = true;
+    c = ParseCatalog(j, &error);
+    CHECK(c.Starter(Kind::Merchant) == nullptr);
+    CHECK(Active(c, Kind::Merchant, "stranger", none, true) == nullptr);
+
+    j["packs"][0].erase("off");
+    j["packs"][1].erase("off");
+    c = ParseCatalog(j);
+    CHECK(c.Starter(Kind::Merchant)->id == "courier");
+    CHECK(c.Find("stranger")->price == 150);  // for sale again
+}
+
+TEST_CASE("only the lines voices.json lists are heard, less the ones turned off", "[voices]") {
+    const nlohmann::json j = nlohmann::json::parse(R"({
+      "arena_max": 12, "combo_marks": [10, 25],
+      "packs": [
+        {"id": "m", "kind": "merchant", "off_lines": ["greet/2", "sell", "buy/1"],
+         "lines": {"greet": ["a", "b", "c"], "buy": ["a"], "sell": ["a", "b"], "refine": []}},
+        {"id": "a", "kind": "announcer", "off_lines": ["combo/10", "arena/05"],
+         "lines": {"arena": {"each": "Arena {n}."}, "combo": {"each": "{n}."}, "rank": {"S": "Rated S."}, "boss": ["a"]}},
+        {"id": "own", "kind": "announcer", "voice": {"model": "files"}, "lines": {"boss": ["a", "b"], "arena": {"each": "unused {n}"}},
+         "recordings": {"combo/each": {"file": "x"}, "boss/2": {"file": "y"}, "arena/07": {"file": "z"}}},
+        {"id": "hand", "kind": "merchant", "off_lines": ["buy"]}
+      ]})");
+    const Catalog c = ParseCatalog(j);
+    const Pack& m = *c.Find("m");
+    CHECK(m.Heard(Moment::Greet, "1"));
+    CHECK_FALSE(m.Heard(Moment::Greet, "2"));  // off
+    CHECK(m.Heard(Moment::Greet, "3"));
+    CHECK_FALSE(m.Heard(Moment::Greet, "4"));  // a file an older version left in the folder
+    CHECK_FALSE(m.Silent(Moment::Greet));
+    CHECK(m.Silent(Moment::Sell));  // the whole moment off
+    CHECK_FALSE(m.Heard(Moment::Sell, "1"));
+    CHECK(m.Silent(Moment::Buy));  // its only take off
+    CHECK(m.Silent(Moment::Refine));
+    CHECK(m.Silent(Moment::Leave));  // nothing said of it
+    CHECK(SampleMoment(m) == Moment::Greet);
+
+    const Pack& a = *c.Find("a");
+    CHECK(a.Heard(Moment::Arena, "01"));
+    CHECK(a.Heard(Moment::Arena, "12"));
+    CHECK_FALSE(a.Heard(Moment::Arena, "05"));
+    CHECK_FALSE(a.Heard(Moment::Arena, "13"));
+    CHECK_FALSE(a.Heard(Moment::Arena, "endless"));  // no line of its own
+    CHECK_FALSE(a.Heard(Moment::Combo, "10"));
+    CHECK(a.Heard(Moment::Combo, "25"));
+    CHECK(a.Heard(Moment::Rank, "S"));
+    CHECK_FALSE(a.Heard(Moment::Rank, "S_plus"));
+
+    const Pack& own = *c.Find("own");
+    CHECK(own.Heard(Moment::Combo, "10"));  // one recording for every milestone
+    CHECK(own.Heard(Moment::Combo, "25"));
+    CHECK_FALSE(own.Heard(Moment::Boss, "1"));  // a line without its recording: no made voice to say it
+    CHECK(own.Heard(Moment::Boss, "2"));
+    CHECK(own.Heard(Moment::Arena, "07"));
+    CHECK_FALSE(own.Heard(Moment::Arena, "01"));
+    CHECK(SampleMoment(own) == Moment::Arena);
+
+    // A pack put in by hand, without its lines: whatever its folder holds, but what is off.
+    const Pack& hand = *c.Find("hand");
+    CHECK(hand.Heard(Moment::Greet, "9"));
+    CHECK_FALSE(hand.Silent(Moment::Greet));
+    CHECK(hand.Silent(Moment::Buy));
+    CHECK_FALSE(hand.Heard(Moment::Buy, "1"));
+
+    CHECK(NumberedTakes(c, Moment::Arena).size() == 13);
+    CHECK(NumberedTakes(c, Moment::Arena).back() == "endless");
+    CHECK(NumberedTakes(c, Moment::Combo) == std::vector<std::string>{"10", "25"});
+    CHECK(NumberedTakes(c, Moment::Rank) == std::vector<std::string>{"S", "S_plus"});
+    CHECK(NumberedTakes(c, Moment::Greet).empty());
+
+    // With its first moments off, a closer look plays the next one; with all of them off, nothing.
+    nlohmann::json quiet = j;
+    quiet["packs"][0]["off_lines"] = {"greet", "buy", "sell"};
+    quiet["packs"][1]["off_lines"] = {"arena"};
+    const Catalog q = ParseCatalog(quiet);
+    CHECK_FALSE(SampleMoment(*q.Find("m")).has_value());
+    CHECK(SampleMoment(*q.Find("a")) == Moment::Combo);
 }
 
 TEST_CASE("the moments: thirteen, the Merchant's six and the announcer's seven, by their folders", "[voices]") {
@@ -158,23 +282,21 @@ TEST_CASE("the shipped configs/voices.json: four Merchants (RE4's among them) an
     std::string error;
     const Catalog c = ParseCatalog(j, &error);
     CHECK(error.empty());
-    // Rogue Desk adds packs (a made voice, or the user's own sound files): the seven of 0.3.9i stay, more may come.
+    // Rogue Desk adds packs (a made voice, or the user's own sound files) and turns some off: the seven of 0.3.9i stay
+    // listed, on or off (players bought them), more may come.
+    const auto isOff = [&](const std::string& id) { return std::find(c.off.begin(), c.off.end(), id) != c.off.end(); };
     for (const char* id : {"courier", "stranger", "quartermaster", "re4_merchant", "tricell_pa", "hype", "bsaa_hq"}) {
         INFO(id);
-        CHECK(c.Find(id) != nullptr);
+        CHECK((c.Find(id) != nullptr) != isOff(id));
     }
-    CHECK(c.packs.size() >= 7);
+    CHECK(c.packs.size() + c.off.size() >= 7);
     // RE4's Merchant in his own voice (scripts/voices/re4_merchant.py makes his files from the player's RE4): sold, not given.
-    const Pack* re4 = c.Find("re4_merchant");
-    REQUIRE(re4 != nullptr);
-    CHECK(re4->kind == Kind::Merchant);
-    CHECK_FALSE(re4->starter);
-    CHECK(re4->price > 0);
-    // His "Welcome!" is the one in his full voice (em18's), not the shop scene's radio one (the user, 20 Dec 2026: "there
-    // should be a welcome from RE4 merchant that is not over the radio"); each of his lines has its recording.
+    // Each of his lines has its recording (which ones they are is the user's to say on Rogue Desk).
     for (const nlohmann::json& p : j["packs"]) {
         if (p["id"] != "re4_merchant") continue;
-        CHECK(p["recordings"]["greet/1"]["file"] == "re4_merchant/em18-006.wav");
+        CHECK(p["kind"] == "merchant");
+        CHECK_FALSE(p.value("starter", false));
+        CHECK(p["price"].get<int>() > 0);
         for (const auto& [moment, takes] : p["lines"].items()) {
             for (std::size_t n = 1; n <= takes.size(); ++n) {
                 INFO(moment << "/" << n);
@@ -184,9 +306,16 @@ TEST_CASE("the shipped configs/voices.json: four Merchants (RE4's among them) an
     }
     REQUIRE(c.Starter(Kind::Merchant) != nullptr);
     REQUIRE(c.Starter(Kind::Announcer) != nullptr);
-    CHECK(c.Starter(Kind::Merchant)->id == "courier");
-    CHECK(c.Starter(Kind::Announcer)->id == "tricell_pa");
-    CHECK(c.Starter(Kind::Merchant)->price == 0);
+    for (const auto& [kind, id] : {std::pair<Kind, std::string>{Kind::Merchant, "courier"}, {Kind::Announcer, "tricell_pa"}}) {
+        INFO(id);
+        CHECK(c.Starter(kind)->price == 0);
+        CHECK((c.Starter(kind)->id == id) != isOff(id));  // 0.3.9i's, or while it is off the one in its place
+    }
+    for (const Pack& p : c.packs) {  // each in the game says something (a closer look in the SHOP has a line to play)
+        INFO(p.id);
+        CHECK(p.listed);
+        CHECK(SampleMoment(p).has_value());
+    }
     for (const nlohmann::json& p : j["packs"]) {
         const Kind kind = *KindFromId(p["kind"].get<std::string>());
         // A pack of the user's own sound files may be silent in a moment; a made voice says something in each.

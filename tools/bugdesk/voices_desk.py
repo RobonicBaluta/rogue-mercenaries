@@ -11,6 +11,9 @@ them say what we need", and "more merchants and announcers in shop"). The Roadma
   of recordings alone. They are kept as they came in core/voices/<pack>/ (not in the public repository, as the albums'
   masters are not); configs/voices.json's "recordings" says which take each is heard for; make_voices.py makes the game's
   files from them. One taken out waits in core/voices/.removed/.
+- a voice, a moment or a line turned off and on again (2026-12-20: "can I also take out or deactivate existing ones?"): a
+  pack's "off" and "off_lines", which the game itself reads, so what is off stays here, its files made, to hear and to turn
+  on again. The one everyone begins with goes off with another named in its place ("off": "stranger").
 
 The voices are Kokoro's own (hexgrad/Kokoro-82M, Apache 2.0, offline on this PC in E:/Tools/kokoro-venv): no actor's voice
 is copied. A change to configs/voices.json stays uncommitted in the main checkout and rides in the next package's release
@@ -41,6 +44,7 @@ REMOVED = MASTERS / ".removed"
 AUDIO_TYPES = (".wav", ".mp3", ".m4a", ".flac", ".ogg", ".opus", ".aif", ".aiff")
 SOUND_MOST = 30 << 20
 TAKES_MOST = 8
+LAST_TAKE = "it is the moment's last take: turn the moment off instead, to have nothing said there"
 MAKER = REPO / "scripts" / "voices" / "make_voices.py"
 KOKORO = Path(r"E:\Tools\kokoro-venv\Scripts\python.exe")
 KOKORO_ENV = {"HF_HOME": r"E:\Tools\hf-home", "TMP": r"E:\Tools\tmp", "TEMP": r"E:\Tools\tmp"}
@@ -140,9 +144,21 @@ def spec_label(v: dict) -> str:
 
 # ------------------------------------------------------------------------------------------------------------ the config
 
+def read_now(path: Path) -> bytes:
+    """A file swap() replaces, read while it may be doing so: Windows refuses that instant too."""
+    until = time.monotonic() + 5
+    while True:
+        try:
+            return path.read_bytes()
+        except PermissionError:
+            if time.monotonic() > until:
+                raise
+            time.sleep(0.01)
+
+
 def read_config() -> dict:
     try:
-        return json.loads(CONFIG.read_text(encoding="utf-8"))
+        return json.loads(read_now(CONFIG).decode("utf-8"))
     except (OSError, ValueError) as e:
         raise VoicesError(f"configs/voices.json could not be read: {e}") from e
 
@@ -155,9 +171,10 @@ def dump_config(cfg: dict) -> str:
     """configs/voices.json in its own layout (a pack's facts on a line, its voice on one, a moment's lines on one)."""
     head = [f"  {_one(k)}: {_one(v)}" for k, v in cfg.items() if k != "packs"]
     packs = []
-    skip = ("id", "kind", "name", "starter", "price", "color", "recordings", "lines")
+    facts_of = ("id", "kind", "name", "starter", "price", "color", "off")
+    skip = (*facts_of, "recordings", "lines")
     for p in cfg.get("packs", []):
-        facts = ", ".join(f"{_one(k)}: {_one(p[k])}" for k in ("id", "kind", "name", "starter", "price", "color") if k in p)
+        facts = ", ".join(f"{_one(k)}: {_one(p[k])}" for k in facts_of if k in p)
         rows = [f"      {facts}"]
         rows += [f"      {_one(k)}: {_one(v)}" for k, v in p.items() if k not in skip]
         for block in ("recordings", "lines"):  # a recording a line, a moment a line
@@ -194,6 +211,21 @@ def find_pack(cfg: dict, pack: str) -> dict:
         if p.get("id") == pack:
             return p
     raise VoicesError(f"no pack {pack!r} in configs/voices.json")
+
+
+def on_packs(cfg: dict, kind: str) -> list[dict]:
+    return [p for p in cfg.get("packs", []) if p.get("kind") == kind and not p.get("off")]
+
+
+def starter_of(cfg: dict, kind: str) -> dict | None:
+    """The pack every player begins with: the kind's starter, or while it is off the one in its place (as the game reads
+    it, core/common/voices.cpp's ParseCatalog)."""
+    first = next((p for p in cfg.get("packs", []) if p.get("kind") == kind and p.get("starter")), None)
+    on = on_packs(cfg, kind)
+    if first is not None and not first.get("off"):
+        return first
+    named = next((p for p in on if first is not None and p.get("id") == first["off"]), None)
+    return named or next((p for p in on if not p.get("price")), on[0] if on and first is not None else None)
 
 
 def clean_mix(mix) -> dict:
@@ -292,11 +324,12 @@ def takes(pack: dict, arena_max: int, marks: list[int], index: dict) -> list[dic
     pid = pack["id"]
     made = index.get(pid, {})
     recs = pack.get("recordings") or {}
+    off = pack.get("off_lines") or []
     out = []
     lines = pack.get("lines") or {}
     for moment in (MERCHANT_MOMENTS if pack.get("kind") == "merchant" else ANNOUNCER_MOMENTS):
         v = lines.get(moment)
-        row = {"moment": moment, "name": MOMENT_NAMES.get(moment, moment), "edits": [], "takes": []}
+        row = {"moment": moment, "name": MOMENT_NAMES.get(moment, moment), "off": moment in off, "edits": [], "takes": []}
 
         def take(stem: str, text: str, said: str | None = None) -> dict:
             # `text` as the page shows it (digits); `said` as make_voices made it (the numbers in words).
@@ -331,11 +364,11 @@ def takes(pack: dict, arena_max: int, marks: list[int], index: dict) -> list[dic
         elif moment == "combo":
             v = v if isinstance(v, dict) else {}
             row["edits"] = [{"key": "each", "label": "Each milestone ({n} is the combo)", "text": v.get("each", "")}]
-            row["takes"] = [take(str(m), v.get("each", "").replace("{n}", str(m)), v.get("each", "").replace("{n}", words(m))) for m in marks]
+            row["takes"] += [take(str(m), v.get("each", "").replace("{n}", str(m)), v.get("each", "").replace("{n}", words(m))) for m in marks]
         elif moment == "rank":
             v = v if isinstance(v, dict) else {}
             row["edits"] = [{"key": "S", "label": "An S", "text": v.get("S", "")}, {"key": "S_plus", "label": "An S+", "text": v.get("S_plus", "")}]
-            row["takes"] = [take(k, v[k]) for k in ("S", "S_plus") if v.get(k)]
+            row["takes"] += [take(k, v[k]) for k in ("S", "S_plus") if v.get(k)]
         else:
             v = v if isinstance(v, list) else []
             row["edits"] = [{"key": str(i), "label": f"Take {i}", "text": t} for i, t in enumerate(v, 1)]
@@ -343,6 +376,13 @@ def takes(pack: dict, arena_max: int, marks: list[int], index: dict) -> list[dic
             row["list"] = True
         if moment in NUMBERED:
             row["takes"] = _once(row["takes"], f"{moment}/each" in recs)
+            names = dict(numbers(moment, arena_max, marks))
+            shown = {t["key"] for t in row["takes"]}
+            for stem in names:  # a number turned off is always listed, or nothing here would say why it is silent
+                if f"{moment}/{stem}" in off and stem not in shown:
+                    row["takes"].append(take(stem, names[stem], made.get(f"{moment}/{stem}", {}).get("text")))
+        for t in row["takes"]:
+            t["off"] = f"{moment}/{t['key']}" in off
         out.append(row)
     return out
 
@@ -363,16 +403,21 @@ def view() -> dict:
     cfg = read_config()
     shipped = shipped_ids()
     try:
-        index = json.loads((SOUNDS / "index.json").read_text(encoding="utf-8"))
+        index = json.loads(read_now(SOUNDS / "index.json").decode("utf-8"))
     except (OSError, ValueError):
         index = {}
     arena_max = int(cfg.get("arena_max", 40))
     marks = [int(m) for m in cfg.get("combo_marks", [10, 25, 50, 100])]
     packs = []
+    begins = {kind: starter_of(cfg, kind) for kind in KINDS}
     for p in cfg.get("packs", []):
-        packs.append({"id": p["id"], "kind": p.get("kind"), "name": p.get("name"), "who": p.get("who", ""), "color": p.get("color", ""),
-                      "price": p.get("price", 0), "starter": bool(p.get("starter")), "voice": p.get("voice") or {},
-                      "own": recorded(p), "removable": not p.get("starter") and p["id"] not in shipped,
+        first = begins.get(p.get("kind")) is p
+        away = next((x for x in cfg["packs"] if x.get("kind") == p.get("kind") and x.get("starter") and x.get("off")), None)
+        packs.append({"off": bool(p.get("off")), "stands_for": away.get("name", "") if first and away is not None else "",
+                      "last": on_packs(cfg, p.get("kind")) == [p],
+                      "id": p["id"], "kind": p.get("kind"), "name": p.get("name"), "who": p.get("who", ""), "color": p.get("color", ""),
+                      "price": p.get("price", 0), "starter": first, "voice": p.get("voice") or {},
+                      "own": recorded(p), "removable": not p.get("starter") and not first and p["id"] not in shipped,
                       "moments": takes(p, arena_max, marks, index)})
     sets = []
     if OPTIONS.is_dir():
@@ -389,7 +434,7 @@ def view() -> dict:
                                   for v in facts.get("voices", []) if (d / f"{v}.wav").is_file()]
             sets.append(facts)
     return {"packs": packs, "voices": [{"id": v, "label": voice_label(v)} for v in VOICES], "fx": FX, "options": sets,
-            "jobs": jobs_view(), "ready": KOKORO.is_file(), "arena_max": arena_max, "types": list(AUDIO_TYPES), "most": SOUND_MOST}
+            "jobs": jobs_view(), "ready": KOKORO.is_file(), "arena_max": arena_max, "types": list(AUDIO_TYPES), "most": SOUND_MOST, "switches": True}
 
 
 def file_bytes(rel: str) -> tuple[bytes, str]:
@@ -400,7 +445,7 @@ def file_bytes(rel: str) -> tuple[bytes, str]:
     f = root / rel
     if not f.is_file():
         raise VoicesError("no such voice file")
-    return f.read_bytes(), "audio/ogg" if rel.endswith(".ogg") else "audio/wav"
+    return read_now(f), "audio/ogg" if rel.endswith(".ogg") else "audio/wav"
 
 
 # ------------------------------------------------------------------------------------------------------------------ the jobs
@@ -616,6 +661,16 @@ def set_voice(body: dict) -> pcs.Job:
     return make_pack(pack)
 
 
+def _same_line(p: dict, moment: str, key: str, body: dict) -> None:
+    """The line the page showed ("was") is still take `key`: takes are told by their number, and a page read before
+    another line was taken out (a second tab, a phone left open) would change the one after it."""
+    if "was" not in body or moment in NUMBERED or not key.isdigit():
+        return
+    takes_ = (p.get("lines") or {}).get(moment) or []
+    if not 1 <= int(key) <= len(takes_) or takes_[int(key) - 1] != body["was"]:
+        raise VoicesError("that line has changed since this page was read: nothing done. It is read again now")
+
+
 def set_line(body: dict) -> pcs.Job | None:
     """A moment's line: a take's text ("1", "2"...; "new" adds one; empty text takes it out), the arena's and combo's
     patterns ("each", "endless"), a rank's ("S", "S_plus"). `make`: the pack made again after it."""
@@ -630,6 +685,7 @@ def set_line(body: dict) -> pcs.Job | None:
         moments = MERCHANT_MOMENTS if p.get("kind") == "merchant" else ANNOUNCER_MOMENTS
         if moment not in moments:
             raise VoicesError(f"{moment!r} is not one of a {p.get('kind')}'s moments")
+        _same_line(p, moment, key, body)
         lines = p.setdefault("lines", {})
         if recorded(p) and (moment in NUMBERED or key == "new"):
             raise VoicesError(f"{p.get('name') or pack}'s lines are recordings: add a sound file")
@@ -658,7 +714,7 @@ def set_line(body: dict) -> pcs.Job | None:
                 if text:
                     takes_[int(key) - 1] = text
                 elif len(takes_) == 1 and not recorded(p):
-                    raise VoicesError("a moment keeps one take at least")
+                    raise VoicesError(LAST_TAKE)
                 else:
                     gone = _take_out(p, moment, int(key))
             else:
@@ -685,7 +741,30 @@ def _take_out(p: dict, moment: str, n: int) -> str:
                 key = f"{moment}/{int(stem) - 1}"
         recs[key] = r
     _set_recordings(p, recs)
+    off = []  # and those turned off with them
+    for key in p.get("off_lines") or []:
+        m, _, stem = key.partition("/")
+        if m == moment and stem.isdigit():
+            if int(stem) == n:
+                continue
+            if int(stem) > n:
+                key = f"{moment}/{int(stem) - 1}"
+        off.append(key)
+    _set_off(p, off)
     return gone
+
+
+def _set_off(p: dict, off: list[str]) -> None:
+    """The pack's moments and takes turned off, in the moments' order; none: nothing said of it."""
+    order = [*MERCHANT_MOMENTS, *ANNOUNCER_MOMENTS]
+
+    def place(key: str) -> tuple:
+        m, _, stem = key.partition("/")
+        return order.index(m) if m in order else 99, int(stem) if stem.isdigit() else (0 if not stem else 999), stem
+    if off:
+        p["off_lines"] = sorted(set(off), key=place)
+    else:
+        p.pop("off_lines", None)
 
 
 def _set_recordings(p: dict, recs: dict) -> None:
@@ -796,6 +875,8 @@ def upload(stream, headers, q: dict) -> dict:
         with CONFIG_LOCK:
             cfg = read_config()
             p, moment, key = _place(cfg, arg("pack"), arg("moment"), arg("key"), arg("path") or name, name)
+            if arg("key") and "was" in q:
+                _same_line(p, moment, key, {"was": arg("was")})
             file = f"{p['id']}/{moment}-{digest.hexdigest()[:10]}{ext}"
             (MASTERS / p["id"]).mkdir(parents=True, exist_ok=True)
             swap(tmp, MASTERS / file)
@@ -818,7 +899,8 @@ def upload(stream, headers, q: dict) -> dict:
     finally:
         tmp.unlink(missing_ok=True)
     return {"pack": p["id"], "moment": moment, "key": key, "name": name, "seconds": seconds,
-            "where": f"{MOMENT_NAMES[moment]}{'' if moment not in NUMBERED else ' (' + dict(numbers(moment, 99, _marks(cfg))).get(key, key) + ')'}"}
+            "where": f"{MOMENT_NAMES[moment]}{'' if moment not in NUMBERED else ' (' + dict(numbers(moment, 99, _marks(cfg))).get(key, key) + ')'}"
+                     f"{', which is off' if {moment, f'{moment}/{key}'} & set(p.get('off_lines') or []) else ''}"}
 
 
 def _marks(cfg: dict) -> list[int]:
@@ -864,11 +946,12 @@ def set_recording(body: dict) -> pcs.Job:
         rec = recs.get(f"{moment}/{key}")
         if rec is None:
             raise VoicesError("no recording there")
+        _same_line(p, moment, key, body)
         gone = ""
         if body.get("remove"):
             if moment not in NUMBERED and (recorded(p) or rec.get("own")):
                 if len(p["lines"][moment]) == 1 and not recorded(p):
-                    raise VoicesError("a moment keeps one take at least")
+                    raise VoicesError(LAST_TAKE)
                 gone = _take_out(p, moment, int(key))
             else:
                 gone = recs.pop(f"{moment}/{key}")["file"]
@@ -882,6 +965,60 @@ def set_recording(body: dict) -> pcs.Job:
         write_config(cfg)
         _retire(cfg, gone)
     return make_pack(pack)
+
+
+# ---------------------------------------------------------------------------------------------------------------- on and off
+
+def switch_line(body: dict) -> None:
+    """A moment ("key" empty), or one of its takes or numbers, off or on again: its words and files stay, the game says
+    nothing there (no words on the HUD either). Nothing is made again."""
+    pack, moment, key = str(body.get("pack", "")), str(body.get("moment", "")), str(body.get("key", ""))
+    with CONFIG_LOCK:
+        cfg = read_config()
+        p = find_pack(cfg, pack)
+        if moment not in (MERCHANT_MOMENTS if p.get("kind") == "merchant" else ANNOUNCER_MOMENTS):
+            raise VoicesError(f"{moment!r} is not one of a {p.get('kind')}'s moments")
+        _same_line(p, moment, key, body)
+        line = f"{moment}/{key}" if key else moment
+        off = [k for k in p.get("off_lines") or [] if k != line]
+        if body.get("off"):
+            if key and moment in NUMBERED:
+                known = key != "each" and key in dict(numbers(moment, int(cfg.get("arena_max", 40)), _marks(cfg)))
+            else:
+                known = not key or (key.isdigit() and key == str(int(key)) and 1 <= int(key) <= len((p.get("lines") or {}).get(moment) or []))
+            if not known:
+                raise VoicesError(f"{moment} has no {key}")
+            off.append(line)
+        _set_off(p, off)
+        write_config(cfg)
+
+
+def switch_pack(body: dict) -> None:
+    """A voice out of the game's SHOP, or back in it. Players who bought it keep it in their save: while it is off they hear
+    the one everyone begins with, and they have it again when it is on. That one goes off only with another in its place
+    ("instead"), everyone's and free meanwhile; turned on again it has its place back, and the other its price."""
+    with CONFIG_LOCK:
+        cfg = read_config()
+        p = find_pack(cfg, str(body.get("pack", "")))
+        kind, name = p.get("kind"), p.get("name") or p["id"]
+        if not body.get("off"):
+            p.pop("off", None)
+            return write_config(cfg)
+        if p.get("off"):
+            return None
+        others = [x for x in on_packs(cfg, kind) if x is not p]
+        if not others:
+            raise VoicesError(f"{name} is the last {kind} on: one stays (a player turns the {kind}'s voice off in MOD SETTINGS)")
+        if starter_of(cfg, kind) is p:
+            instead = next((x for x in others if x["id"] == body.get("instead")), None)
+            if instead is None:
+                raise VoicesError(f"everyone begins with {name}: pick who takes its place")
+            p["off"] = True
+            first = next((x for x in cfg["packs"] if x.get("kind") == kind and x.get("starter")), p)  # p, or the one p stood in for
+            first["starter"], first["off"] = True, instead["id"]
+        else:
+            p["off"] = True
+        return write_config(cfg)
 
 
 _shipped: dict = {"at": 0.0, "ids": None}
@@ -907,7 +1044,9 @@ def remove_pack(body: dict) -> None:
         cfg = read_config()
         p = find_pack(cfg, str(body.get("pack", "")))
         if p.get("starter") or p["id"] in shipped_ids():
-            raise VoicesError(f"{p.get('name')} is in the game already: players may have bought it")
+            raise VoicesError(f"{p.get('name')} is in the game already: players may have bought it. Turn it off instead")
+        if starter_of(cfg, p.get("kind")) is p:
+            raise VoicesError(f"everyone begins with {p.get('name')} now: turn it off first, with another in its place")
         cfg["packs"] = [x for x in cfg["packs"] if x is not p]
         write_config(cfg)
         for r in (p.get("recordings") or {}).values():

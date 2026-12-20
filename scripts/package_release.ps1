@@ -233,9 +233,15 @@ foreach ($line in 'transform', 'end') {
 # 2026-12-20): every pack's lines, made offline by scripts\voices\make_voices.py into build\voices\<pack>\<moment>\<take>.ogg
 # (synthesized voices, no actor's; the .ogg beside each .wav master, a tenth of its size) or from sound files added on Rogue
 # Desk (core\voices; RE4's Merchant's come from this PC's Resident Evil 4, 2005, by scripts\voices\re4_merchant.py). No
-# package goes without every pack the SHOP sells.
+# package goes without every pack the SHOP sells. What is turned off there ("off", "off_lines") is left out; the game skips it
+# by the same voices.json.
 $voices = Join-Path $repoRoot 'build\voices'
 foreach ($pack in (Get-Content -LiteralPath (Join-Path $repoRoot 'configs\voices.json') -Raw | ConvertFrom-Json).packs) {
+    if ($pack.off) {
+        Write-Host "voices: $($pack.id) is turned off, left out"
+        continue
+    }
+    $off = @($pack.off_lines)
     $made = Join-Path $voices $pack.id
     $maker = if ($pack.id -eq 're4_merchant') { 'scripts\voices\re4_merchant.py (from the game''s own files)' }
         elseif ($pack.voice -and $pack.voice.model -eq 'files') { "Rogue Desk's Voices view (its sound files, or Remove it there)" }
@@ -244,15 +250,16 @@ foreach ($pack in (Get-Content -LiteralPath (Join-Path $repoRoot 'configs\voices
         throw "build\voices\$($pack.id) is missing: make it with $maker (E:\Tools\kokoro-venv)"
     }
     $count = 0
-    Get-ChildItem -LiteralPath $made -Directory | ForEach-Object {
-        $into = Join-Path $modFiles "sounds\voices\$($pack.id)\$($_.Name)"
+    Get-ChildItem -LiteralPath $made -Directory | Where-Object { $off -notcontains $_.Name } | ForEach-Object {
+        $moment = $_.Name
+        $into = Join-Path $modFiles "sounds\voices\$($pack.id)\$moment"
         New-Item -ItemType Directory -Force -Path $into | Out-Null
-        Get-ChildItem -LiteralPath $_.FullName -Filter '*.ogg' -File | ForEach-Object {
+        Get-ChildItem -LiteralPath $_.FullName -Filter '*.ogg' -File | Where-Object { $off -notcontains "$moment/$($_.BaseName)" } | ForEach-Object {
             Copy-Item -LiteralPath $_.FullName -Destination $into
             $count++
         }
     }
-    if ($count -eq 0) { throw "build\voices\$($pack.id) has no lines: make it with $maker" }
+    if ($count -eq 0) { throw "build\voices\$($pack.id) has no lines: make it with $maker, or turn it off on Rogue Desk's Voices view" }
     Write-Host "voices: $($pack.id), $count lines"
 }
 # The Rogue soundtracks (configs\music.json, rm/albums.h; the user, 2026-12-07): each album's songs and cover, made from the

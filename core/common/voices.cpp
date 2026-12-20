@@ -20,6 +20,46 @@ void Note(std::string* error, const std::string& why) {
     *error += why;
 }
 
+bool Has(const nlohmann::json* obj, const std::string& key) {
+    if (obj == nullptr || !obj->is_object()) return false;
+    const auto it = obj->find(key);
+    return it != obj->end() && it->is_object();
+}
+
+// The files a pack's "lines" and "recordings" list, as make_voices.py's pack_files() makes them: a list moment's take per
+// line; a numbered moment's by its pattern (a made voice) or by a recording, its own or the one for every number.
+void ListFiles(const nlohmann::json& pj, const Catalog& c, Pack& p) {
+    const auto lines = pj.find("lines"), recs = pj.find("recordings");
+    const nlohmann::json* said = lines != pj.end() && lines->is_object() ? &*lines : nullptr;
+    const nlohmann::json* recorded = recs != pj.end() && recs->is_object() ? &*recs : nullptr;
+    p.listed = said != nullptr || recorded != nullptr;
+    if (!p.listed) return;
+    const auto voice = pj.find("voice");
+    const bool made = voice == pj.end() || !voice->is_object() || Text(*voice, "model", "kokoro") == "kokoro";
+    for (int i = 0; i < kMomentCount; ++i) {
+        const Moment m = static_cast<Moment>(i);
+        if (KindOf(m) != p.kind) continue;
+        const std::string id(MomentId(m));
+        const nlohmann::json* own = nullptr;
+        if (said != nullptr) {
+            if (const auto it = said->find(id); it != said->end()) own = &*it;
+        }
+        const auto add = [&](const std::string& take, bool line) {
+            const std::string key = id + "/" + take;
+            if ((line && made) || Has(recorded, key) || (Numbered(m) && Has(recorded, id + "/each"))) p.files.insert(key);
+        };
+        if (!Numbered(m)) {
+            for (std::size_t n = 1; own != nullptr && own->is_array() && n <= own->size(); ++n) add(std::to_string(n), true);
+            continue;
+        }
+        const bool pattern = own != nullptr && own->is_object();
+        for (const std::string& take : NumberedTakes(c, m)) {
+            const bool said_itself = m == Moment::Rank || take == "endless";  // a line of its own, not the pattern's
+            add(take, pattern && (!said_itself || !Text(*own, take.c_str()).empty()));
+        }
+    }
+}
+
 }  // namespace
 
 std::string_view MomentId(Moment m) {
@@ -45,6 +85,23 @@ std::optional<Kind> KindFromId(std::string_view id) {
 }
 
 bool Numbered(Moment m) { return m == Moment::Arena || m == Moment::Combo || m == Moment::Rank; }
+
+bool Pack::Heard(Moment m, std::string_view take) const {
+    const std::string moment(MomentId(m));
+    const std::string key = moment + "/" + std::string(take);
+    return off.count(moment) == 0 && off.count(key) == 0 && (!listed || files.count(key) > 0);
+}
+
+bool Pack::Silent(Moment m) const {
+    const std::string moment(MomentId(m));
+    if (off.count(moment) > 0) return true;
+    if (!listed) return false;  // its folder says
+    const std::string prefix = moment + "/";
+    for (auto it = files.lower_bound(prefix); it != files.end() && it->compare(0, prefix.size(), prefix) == 0; ++it) {
+        if (off.count(*it) == 0) return false;
+    }
+    return true;
+}
 
 const Pack* Catalog::Find(std::string_view id) const {
     for (const Pack& p : packs) {
@@ -80,6 +137,7 @@ Catalog ParseCatalog(const nlohmann::json& json, std::string* error) {
         std::sort(out.combo_marks.begin(), out.combo_marks.end());
         out.combo_marks.erase(std::unique(out.combo_marks.begin(), out.combo_marks.end()), out.combo_marks.end());
     }
+    std::vector<std::pair<std::string, std::string>> standIns;  // a starter turned off and who takes its place
     for (const nlohmann::json& pj : *list) {
         if (!pj.is_object()) continue;
         Pack p;
@@ -99,9 +157,58 @@ Catalog ParseCatalog(const nlohmann::json& json, std::string* error) {
         p.color = Text(pj, "color", "#C9A227");
         if (const auto v = pj.find("price"); v != pj.end() && v->is_number_integer()) p.price = std::max<std::int64_t>(0, v->get<std::int64_t>());
         if (const auto v = pj.find("starter"); v != pj.end() && v->is_boolean()) p.starter = v->get<bool>();
+        if (const auto v = pj.find("off_lines"); v != pj.end() && v->is_array()) {
+            for (const nlohmann::json& line : *v) {
+                if (line.is_string()) p.off.insert(line.get<std::string>());
+            }
+        }
+        ListFiles(pj, out, p);
+        if (const auto v = pj.find("off"); v != pj.end() && ((v->is_string() && !v->get_ref<const std::string&>().empty()) || (v->is_boolean() && v->get<bool>()))) {
+            out.off.push_back(p.id);
+            if (p.starter) standIns.emplace_back(p.id, v->is_string() ? v->get<std::string>() : std::string());
+        }
         out.packs.push_back(std::move(p));
     }
+    // The packs turned off leave only now: their ids stay taken, and a stand-in may be listed after the one it replaces.
+    const auto isOff = [&](const std::string& id) { return std::find(out.off.begin(), out.off.end(), id) != out.off.end(); };
+    for (const auto& [id, in] : standIns) {
+        const Kind kind = out.Find(id)->kind;
+        Pack* next = nullptr;
+        for (Pack& p : out.packs) {  // the one named; else a free one, else the first there is: the kind keeps a voice
+            if (p.kind != kind || isOff(p.id)) continue;
+            if (p.id == in) {
+                next = &p;
+                break;
+            }
+            if (next == nullptr || (next->price > 0 && p.price <= 0)) next = &p;
+        }
+        if (next == nullptr || next->id != in) Note(error, id + " is off and " + (in.empty() ? "nobody" : in) + " takes its place");
+        if (next == nullptr) continue;
+        next->starter = true;
+        next->price = 0;  // everyone's, while it stands in
+    }
+    out.packs.erase(std::remove_if(out.packs.begin(), out.packs.end(), [&](const Pack& p) { return isOff(p.id); }), out.packs.end());
     return out;
+}
+
+std::vector<std::string> NumberedTakes(const Catalog& c, Moment m) {
+    std::vector<std::string> out;
+    if (m == Moment::Arena) {
+        for (int n = 1; n <= c.arena_max + 1; ++n) out.push_back(ArenaTake(n, c.arena_max));
+    } else if (m == Moment::Combo) {
+        for (const int mark : c.combo_marks) out.push_back(std::to_string(mark));
+    } else if (m == Moment::Rank) {
+        out = {RankTake('S', false), RankTake('S', true)};
+    }
+    return out;
+}
+
+std::optional<Moment> SampleMoment(const Pack& p) {
+    for (int i = 0; i < kMomentCount; ++i) {
+        const Moment m = static_cast<Moment>(i);
+        if (KindOf(m) == p.kind && !p.Silent(m)) return m;
+    }
+    return std::nullopt;
 }
 
 std::string ArenaTake(int arena, int arena_max) {

@@ -4,11 +4,12 @@
 // them say what we need", and "more merchants and announcers in shop"). Every pack's lines to hear and change, a line made
 // in several voices at once to keep the best, a new pack for the SHOP. Each making is a job this page follows. The user's own
 // sound files are lines too (20 Dec: "a way to add myself voices like audio, like we do with albums"): dropped on a moment, on
-// a line in place of its made voice, or on a pack, which sorts them by their names.
+// a line in place of its made voice, or on a pack, which sorts them by their names. A voice, a moment or a line is turned off
+// and on again ("can I also take out or deactivate existing ones?", 20 Dec): what is off stays here to hear, the game skips it.
 // Loaded after the page's own script: el, api, busy, toast, ago, R and $ are the page's.
 const VO = { data: null, at: 0, loading: false, err: '', jobs: [], started: new Set(), poll: null, open: '', voice: {},
   fresh: { kind: 'merchant', name: '', who: '', price: 150, color: '#888888', own: false, voice: 'bm_george', speed: 1, pitch: 0, fx: 'room' },
-  up: { items: [], running: false, done: 0, failed: [] }, num: {},
+  up: { items: [], running: false, done: 0, failed: [] }, num: {}, standIn: { of: '', by: '' },
   text: 'Arena five. Subjects released.', pick: new Set(['am_onyx', 'bf_isabella', 'bm_george', 'am_fenrir']), speed: 1, pitch: 0, fx: 'none',
   // The voice maker (the user, 20 Dec: "I want to get an AI voice maker ... so I can make announcers not directly from
   // Wesker"): a voice described in words, or Kokoro's voices mixed by hand, made in variations to pick from.
@@ -61,6 +62,12 @@ document.head.append(el('style', {}, `
 .vo .votake { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 300px) auto; gap: 4px 8px; align-items: center; font-size: 13px; margin: 3px 0; }
 .vo .votake input { width: 100%; }
 .vo .votake .stale { color: #f0b2a4; font-size: 11px; }
+.vo .voacts { display: flex; flex-wrap: wrap; gap: 4px; }
+.vo .vooff { font-size: 11px; padding: 2px 7px; border-radius: 9px; background: rgba(192,74,48,.2); color: #f0b2a4; white-space: nowrap; text-transform: none; letter-spacing: 0; }
+.vo .vopack.off { --pc: #5a5148 !important; }
+.vo .vopack.off > h4, .vo .vopack.off > p, .vo .votake.off > input, .vo .votake.off > span, .vo .vomoment.off .votake > input, .vo .vomoment.off .votake > span { color: var(--dim); }
+.vo .votake.off > input, .vo .votake.off > span:first-child, .vo .vomoment.off .votake > input { text-decoration: line-through; }
+.vo .vostand { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; font-size: 13px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; }
 .vo .vosets { display: grid; gap: 12px; padding: 12px 18px 0; }
 .vo .vosets:empty { display: none; }
 .vo .vomix { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) 3em; gap: 6px 10px; align-items: center; font-size: 13px; }
@@ -70,6 +77,9 @@ document.head.append(el('style', {}, `
 .vo .voread span { font-size: 11px; padding: 2px 7px; border-radius: 9px; background: rgba(201,162,39,.16); color: var(--gold, #c9a227); }
 @media (max-width: 700px) { .vo .voopt, .vo .votake { grid-template-columns: minmax(0, 1fr); } .vo .btn.small { min-height: 36px; padding: 5px 12px; } .vo > h3 { margin: 12px 12px 0; } .vo > .hint, .vo > .vojob { margin-left: 12px; margin-right: 12px; } .vo .vosets { padding: 10px 12px 0; } .vo .vochips button { min-height: 34px; padding: 4px 10px; } }
 `));
+
+// Left behind by a field being typed in: painted once it is left (after the click that left it).
+document.addEventListener('focusout', () => { if (VO.behind) setTimeout(() => { if (VO.behind && !S.busy) voPaint(); }, 400); });
 
 function renderVoices() {
   if (!VO.loading && (!VO.data || Date.now() - VO.at > 20000)) voLoad();
@@ -99,7 +109,7 @@ function voJobs(jobs) {
       VO.started.delete(j.id);
       ended = true;
       if (j.state === 'failed') toast(`Voices: ${j.label} did not work. ${j.error}`, 'err');
-      else toast(`Voices: ${j.label}: done`, 'good');
+      else if (!document.querySelector('.toast.err')) toast(`Voices: ${j.label}: done`, 'good');  // a refusal on the page stays
     }
   }
   VO.jobs = jobs;
@@ -113,13 +123,28 @@ function voJobs(jobs) {
   }
 }
 
+// One thing at a time: a click just after a line was edited waits for the edit instead of being lost (busy() drops it).
+async function voIdle() {
+  for (let i = 0; i < 100 && S.busy; i++) await new Promise((ok) => setTimeout(ok, 100));
+}
+
 async function voStart(btn, label, path, body) {
+  await voIdle();
   const j = await busy(btn, label, () => api(path, body));
-  if (!j) return;
+  if (!j) return voLoad();  // refused: the page may be behind what is there
   if (j.job) {
     VO.started.add(j.job.id);
     voJobs([j.job, ...VO.jobs.filter((o) => o.id !== j.job.id)]);
   }
+  VO.at = 0;
+  await voLoad();
+}
+
+// A voice, moment or line turned off or on: the config alone changes, nothing is made.
+async function voSwitch(btn, path, body, said) {
+  await voIdle();
+  if (!await busy(btn, '…', () => api(path, body))) return voLoad();
+  toast(said, 'good');
   VO.at = 0;
   await voLoad();
 }
@@ -152,14 +177,18 @@ function voPaint() {
     return;
   }
   // A field being typed in keeps its place: the page is painted again only between edits.
-  if (document.activeElement && body.contains(document.activeElement) && ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) return;
+  if (document.activeElement && body.contains(document.activeElement) && ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) {
+    VO.behind = true;
+    return;
+  }
+  VO.behind = false;
   const d = VO.data;
   const running = VO.jobs.find((j) => j.state === 'running');
   const q = R.q.toLowerCase();
   const packs = d.packs.filter((p) => !q || [p.name, p.who, p.id].some((x) => String(x || '').toLowerCase().includes(q)));
   body.replaceChildren(el('div', { class: 'vo' },
     el('div', { class: 'wtools' },
-      el('span', { class: 'hint vohow', text: 'The Merchant\'s and the announcer\'s voices, made on this PC by Kokoro (an open-source voice model with voices of its own: no actor\'s voice is copied). Make a new voice (describe it, or mix Kokoro\'s voices into one that is nobody\'s), hear the packs, keep the voice you like for a pack, change what they say. Or add your own sound files: open a pack and drop them in, or make a pack of your own recordings. Changes go in the next package (configs/voices.json, build/voices; your files stay in core/voices).' }),
+      el('span', { class: 'hint vohow', text: 'The Merchant\'s and the announcer\'s voices, made on this PC by Kokoro (an open-source voice model with voices of its own: no actor\'s voice is copied). Make a new voice (describe it, or mix Kokoro\'s voices into one that is nobody\'s), hear the packs, keep the voice you like for a pack, change what they say. Or add your own sound files: open a pack and drop them in, or make a pack of your own recordings. Turn off a whole voice, a moment or one line, and on again when you like: what is off stays here, the game skips it. Changes go in the next package (configs/voices.json, build/voices; your files stay in core/voices).' }),
       el('button', { type: 'button', class: 'btn', onclick: (e) => busy(e.target, 'Reading…', voLoad) }, 'Read again')),
     !d.ready ? el('p', { class: 'hint warn', text: 'Kokoro is not set up on this PC (E:\\Tools\\kokoro-venv): the lines can be heard, not made.' }) : null,
     running ? el('p', { class: 'vojob', text: `${running.label}: ${running.step}` }) : null,
@@ -205,7 +234,7 @@ async function voPump() {
       const it = u.items[0];
       voPaint();
       try {
-        const q = new URLSearchParams({ pack: it.pack, name: it.name, path: it.path, moment: it.moment || '', key: it.key || '' });
+        const q = new URLSearchParams({ pack: it.pack, name: it.name, path: it.path, moment: it.moment || '', key: it.key || '', ...(it.key ? { was: it.was } : {}) });
         const r = await fetch(`/api/voices/upload?${q}`, { method: 'POST', headers: { 'X-Bugdesk': '1', 'Content-Type': 'application/octet-stream' }, body: it.file });
         const j = await r.json().catch(() => ({ error: r.statusText }));
         if (!r.ok) throw new Error(j.error || r.statusText);
@@ -383,23 +412,45 @@ function voPackCard(d, p) {
   const recRow = (m, t) => el('div', { class: 'vorec' },
     el('span', { class: 'file', text: `Your file: ${t.rec.name}`, title: t.rec.here ? 'Kept in core/voices' : 'Its file is not on this PC' }),
     el('label', {}, 'Sound ', el('select', { 'aria-label': `${t.rec.name}: its sound`, disabled: !d.ready,
-      onchange: (e) => { e.target.blur(); return voStart(null, '', '/api/voices/recording', { pack: p.id, moment: m.moment, key: t.key, fx: e.target.value }); } },
+      onchange: (e) => { e.target.blur(); return voStart(null, '', '/api/voices/recording', { pack: p.id, moment: m.moment, key: t.key, was: t.text, fx: e.target.value }); } },
       Object.entries(d.fx).map(([k, label]) => el('option', { value: k, selected: k === t.rec.fx, text: k === 'none' ? 'As recorded' : label })))),
     el('button', { type: 'button', class: 'btn small', disabled: !d.ready, title: 'The file moves to core/voices/.removed',
-      onclick: (e) => voStart(e.target, 'Removing…', '/api/voices/recording', { pack: p.id, moment: m.moment, key: t.key, remove: true }) },
+      onclick: (e) => voStart(e.target, 'Removing…', '/api/voices/recording', { pack: p.id, moment: m.moment, key: t.key, was: t.text, remove: true }) },
     t.rec.own ? 'Remove' : 'Back to the made voice'));
+  // Off and on again, and a made line taken out. A pattern's row ("Each arena") has neither: its moment's switch is above it.
+  const lineActs = (m, t) => {
+    if (!t) return null;
+    const said = (t.text || '').length > 60 ? `${t.text.slice(0, 57)}…` : t.text;
+    const list = [];
+    if (d.switches && t.key !== 'each' && !m.off) list.push(el('button', { type: 'button', class: 'btn small', 'aria-pressed': String(Boolean(t.off)),
+      title: t.off ? 'The game says it again, from the next package' : 'The game skips it, from the next package; it stays here',
+      onclick: (e) => voSwitch(e.target, '/api/voices/switch-line', { pack: p.id, moment: m.moment, key: t.key, was: t.text, off: !t.off }, t.off ? `On again: “${said}”` : `Off: “${said}”`) },
+    t.off ? 'Turn on' : 'Turn off'));
+    if (m.list && !recorded && !(t.rec && t.rec.own)) {
+      const last = m.takes.length === 1;
+      list.push(el('button', { type: 'button', class: 'btn small', disabled: !d.ready || last, title: last ? 'The moment\'s last take: turn the moment off instead' : 'Take the line out for good (Turn off keeps it here)',
+        onclick: (e) => confirm(`Take out “${t.text}”? Turn off keeps it here instead.`) && voStart(e.target, 'Removing…', '/api/voices/line', { pack: p.id, moment: m.moment, key: t.key, was: t.text, text: '' }) }, 'Remove'));
+    }
+    return list;
+  };
   const takeRow = (m, t, edit) => {
-    const row = el('div', { class: 'votake' }, takeParts(m, t, edit));
-    return t ? voDropOn(row, { pack: p.id, moment: m.moment, key: t.key }) : row;
+    const row = el('div', { class: 'votake' + (t && t.off ? ' off' : '') }, takeParts(m, t, edit));
+    return t ? voDropOn(row, { pack: p.id, moment: m.moment, key: t.key, was: t.text }) : row;
   };
   const takeParts = (m, t, edit) => [
     edit ? el('input', { value: edit.text, maxlength: '160', 'aria-label': `${m.name}: ${edit.label}`, title: edit.label,
-      onchange: (e) => { e.target.blur(); return voStart(null, '', '/api/voices/line', { pack: p.id, moment: m.moment, key: edit.key, text: e.target.value }); } })
+      onchange: (e) => {
+        e.target.blur();
+        const was = edit.text;
+        edit.text = e.target.value.trim().split(/\s+/).join(' ');  // what its row's buttons act on, till the page is read again
+        if (t) t.text = edit.text;
+        return voStart(null, '', '/api/voices/line', { pack: p.id, moment: m.moment, key: edit.key, was, text: e.target.value });
+      } })
       : el('span', { text: (t || edit).text }),
     t && t.file ? el('div', {}, el('audio', { controls: true, preload: 'none', src: voFile(t.file) }), t.stale ? el('div', { class: 'stale', text: 'Not made since it changed' }) : null)
       : el('span', { class: 'hint', text: t ? 'Not made yet' : '' }),
-    t && can ? el('button', { type: 'button', class: 'btn small', disabled: !d.ready, title: t.rec ? 'Another sound file in its place' : 'A sound file of yours in place of the made voice (or drop one on the line)',
-      onclick: () => voChoose({ pack: p.id, moment: m.moment, key: t.key }, false) }, t.rec ? 'Replace' : 'Use my audio') : el('span'),
+    el('div', { class: 'voacts' }, t && can ? el('button', { type: 'button', class: 'btn small', disabled: !d.ready, title: t.rec ? 'Another sound file in its place' : 'A sound file of yours in place of the made voice (or drop one on the line)',
+      onclick: () => voChoose({ pack: p.id, moment: m.moment, key: t.key, was: t.text }, false) }, t.rec ? 'Replace' : 'Use my audio') : null, lineActs(m, t)),
     t && t.rec ? recRow(m, t) : null];
   const addTo = (m) => {
     if (!can) return null;
@@ -410,32 +461,63 @@ function voPackCard(d, p) {
     el('button', { type: 'button', class: 'btn small', disabled: !d.ready, title: 'Your own sound files (or drop them here)',
       onclick: () => voChoose(() => ({ pack: p.id, moment: m.moment, key: VO.num[slot] || '' }), !VO.num[slot]) }, '＋ Add audio')];
   };
-  const moment = (m) => voDropOn(el('div', { class: 'vomoment' },
-    el('div', { class: 'vohead' }, el('b', { text: m.name }), addTo(m)),
+  const momentSwitch = (m) => (!d.switches || !(m.takes.length || m.off) ? null : el('button', { type: 'button', class: 'btn small', 'aria-pressed': String(Boolean(m.off)),
+    title: m.off ? 'The game says these again, from the next package' : 'The game says nothing here, from the next package; the lines stay',
+    onclick: (e) => voSwitch(e.target, '/api/voices/switch-line', { pack: p.id, moment: m.moment, key: '', off: !m.off }, `${p.name}, ${m.name.toLowerCase()}: ${m.off ? 'on again' : 'off'}`) },
+  m.off ? 'Turn on' : 'Turn off'));
+  const moment = (m) => voDropOn(el('div', { class: 'vomoment' + (m.off ? ' off' : '') },
+    el('div', { class: 'vohead' }, el('b', {}, m.name, m.off ? [' ', el('span', { class: 'vooff', text: 'Off: silent in the game' })] : null), momentSwitch(m), addTo(m)),
     recorded && !m.takes.length ? el('p', { class: 'hint', text: 'Nothing yet: silent in the game.' }) : null,
     m.list
       ? [m.takes.map((t, i) => takeRow(m, t, m.edits[i])),
         recorded ? null : el('div', { class: 'votake' }, el('input', { placeholder: '＋ Another take in its made voice (Enter)', maxlength: '160', 'aria-label': `${m.name}: another take`,
           onchange: (e) => { e.target.blur(); return e.target.value.trim() && voStart(null, '', '/api/voices/line', { pack: p.id, moment: m.moment, key: 'new', text: e.target.value }); } }), el('span'))]
       : [m.edits.map((e) => takeRow(m, null, e)), m.takes.map((t) => takeRow(m, t, null))]), { pack: p.id, moment: m.moment });
-  const silent = recorded ? p.moments.filter((m) => !m.takes.length).map((m) => m.name.toLowerCase()) : [];
+  const silent = p.moments.filter((m) => m.off || !m.takes.length || (m.moment !== 'arena' && m.takes.every((t) => t.off))).map((m) => m.name.toLowerCase());
+  const offLines = p.moments.filter((m) => !m.off).flatMap((m) => m.takes).filter((t) => t.off).length;
+  const quiet = `${silent.length ? ` · silent: ${silent.join(', ')}` : ''}${offLines ? ` · ${offLines} line${offLines > 1 ? 's' : ''} off` : ''}`;
+  // The whole voice, off or on. The one everyone begins with asks who takes its place first.
+  const others = d.packs.filter((o) => o.kind === p.kind && o.id !== p.id && !o.off);
+  const turn = (btn, body, said) => voSwitch(btn, '/api/voices/switch-pack', { pack: p.id, ...body }, said);
+  const packSwitch = !d.switches ? null : p.off
+    ? el('button', { type: 'button', class: 'btn primary', title: 'Back in the game\'s SHOP from the next package; whoever bought it has it again', onclick: (e) => turn(e.target, { off: false }, `${p.name} is on again: in the game from the next package`) }, 'Turn on')
+    : el('button', { type: 'button', class: 'btn', disabled: p.last, 'aria-expanded': p.starter && !p.last ? String(VO.standIn.of === p.id) : null,
+      title: p.last ? `The last ${kind} on: one stays` : 'Out of the game from the next package, kept here; whoever bought it hears the one everyone begins with until it is on again',
+      onclick: (e) => {
+        if (!p.starter) return turn(e.target, { off: true }, `${p.name} is off: out of the game from the next package`);
+        VO.standIn = VO.standIn.of === p.id ? { of: '', by: '' } : { of: p.id, by: others[0].id };
+        voPaint();
+      } }, 'Turn off');
+  const standIn = !d.switches || VO.standIn.of !== p.id || !p.starter || p.off || !others.length ? null : el('div', { class: 'vostand' },
+    el('label', {}, 'Everyone begins with this one. In its place, free while it is off: ',
+      el('select', { 'aria-label': 'In its place', onchange: (e) => { VO.standIn.by = e.target.value; e.target.blur(); } }, others.map((o) => el('option', { value: o.id, selected: o.id === VO.standIn.by, text: o.name })))),
+    el('button', { type: 'button', class: 'btn primary', onclick: async (e) => {
+      const by = others.find((o) => o.id === VO.standIn.by) || others[0];
+      await turn(e.target, { off: true, instead: by.id }, `${p.name} is off: everyone begins with ${by.name} from the next package`);
+      VO.standIn = { of: '', by: '' };
+      voPaint();
+    } }, 'Turn it off'),
+    el('button', { type: 'button', class: 'btn', onclick: () => { VO.standIn = { of: '', by: '' }; voPaint(); } }, 'Keep it on'));
   const dropAll = () => !can ? el('p', { class: 'hint', text: 'Adding your own sound files starts with the desk\'s next restart.' }) : voDropOn(el('div', { class: 'vodrop' },
     el('div', {}, el('b', { text: 'Drop sound files here' }),
       el('span', { text: `${d.types.join(' ')}, from the PC or phone you're on. Each goes where its name or folder says (${kind === 'Merchant' ? 'greet, buy, sell, refine, broke, leave' : 'arena 5, combo 25, boss, clear, won, over, rank S'}); or drop it on the moment itself, or on a line to take its place.` })),
     el('button', { type: 'button', class: 'btn', disabled: !d.ready, onclick: () => voChoose({ pack: p.id }, true) }, 'Choose files')), { pack: p.id });
-  const card = el('article', { class: 'wcard vopack' + (open ? ' open' : ''), style: `--pc: ${p.color || '#888'}` },
-    el('div', { class: 'top' }, el('span', { class: 'wstate', text: kind }), el('span', { text: p.starter ? 'Everyone has it' : `${p.price} Credits in the SHOP` })),
+  const card = el('article', { class: 'wcard vopack' + (open ? ' open' : '') + (p.off ? ' off' : ''), style: `--pc: ${p.color || '#888'}` },
+    el('div', { class: 'top' }, el('span', { class: 'wstate', text: kind }), p.off ? el('span', { class: 'vooff', text: 'Off: not in the game' })
+      : el('span', { text: p.starter ? `Everyone has it${p.stands_for ? `, in ${p.stands_for}'s place` : ''}` : `${p.price} Credits in the SHOP` })),
     el('h4', { text: p.name }),
     el('p', { text: p.who }),
-    el('p', { class: 'vofacts', text: recorded ? `Recordings${p.voice.from ? `: ${p.voice.from}` : ' of your own'} · ${made} of ${all} lines${silent.length ? ` · silent: ${silent.join(', ')}` : ''}` : `${voFacts(v)} · ${made} of ${all} lines made` }),
+    el('p', { class: 'vofacts', text: recorded ? `Recordings${p.voice.from ? `: ${p.voice.from}` : ' of your own'} · ${made} of ${all} lines${quiet}` : `${voFacts(v)} · ${made} of ${all} lines made${quiet}` }),
     el('div', { class: 'wfoot' },
       el('button', { type: 'button', class: 'btn', 'aria-expanded': String(open), onclick: () => { VO.open = open ? '' : p.id; voPaint(); } }, open ? 'Close' : (recorded ? 'Its lines and files' : 'Its lines and voice')),
       el('button', { type: 'button', class: 'btn', disabled: !d.ready, title: 'Make the lines whose text or voice changed (the rest are kept)',
         onclick: (e) => voStart(e.target, 'Starting…', '/api/voices/make', { pack: p.id }) }, 'Make again'),
+      packSwitch,
       p.removable ? el('button', { type: 'button', class: 'btn', title: 'It is in no version yet: its files go to core/voices/.removed', onclick: async (e) => {
         if (!confirm(`Remove ${p.name}? Its sound files move to core/voices/.removed on the desk's PC.`)) return;
         await voStart(e.target, 'Removing…', '/api/voices/remove-pack', { pack: p.id });
       } }, 'Remove') : null),
+    standIn,
     open ? dropAll() : null,
     open && recorded ? p.moments.map(moment) : null,
     open && !recorded ? [
@@ -446,7 +528,7 @@ function voPackCard(d, p) {
           delete VO.voice[p.id];  // from the config again
           voPaint();
         } }, 'Use this voice (makes every line again)')),
-      el('p', { class: 'hint', text: 'Change a line and press Enter (or leave the box): the pack is made again with it. An empty take is taken out.' }),
+      el('p', { class: 'hint', text: 'Change a line and press Enter (or leave the box): the pack is made again with it. Turn off leaves a line or a whole moment out of the game and keeps it here; Remove takes it out.' }),
       p.moments.map(moment)] : null);
   return open ? card : voDropOn(card, { pack: p.id });
 }
