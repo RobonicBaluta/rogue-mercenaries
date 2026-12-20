@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-20T19:33:33+01:00",
+ "updated": "2026-12-20T19:54:34+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -19303,9 +19303,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 99,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-20T18:10:58+01:00",
-   "updated": "2026-12-20T19:15:34+01:00",
+   "updated": "2026-12-20T19:54:34+01:00",
    "history": [
     {
      "at": "2026-12-20T18:10:58+01:00",
@@ -19348,10 +19348,47 @@
      "by": "claude",
      "stage": "building",
      "text": "Built and tested (both trees, 39 of 39; with the old behaviour put back the new tests fail). Waiting its turn at the gate to land, then installing"
+    },
+    {
+     "at": "2026-12-20T19:54:34+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "While U-8 is up on the ceiling or down the shaft, or you are on the floor from its hit, the Lickers freeze, can't hurt you and let go of you, and no new one comes. Also fixed: Lickers you left alone died by themselves and new ones came for them. Still 3 at a time, the next one 8 s of U-8 in reach after one falls. On both PCs; not seen in game yet",
+     "commit": "97216325"
     }
    ],
-   "progress": "Built and tested (both trees, 39 of 39; with the old behaviour put back the new tests fail). Waiting its turn at the gate to land, then installing",
-   "waiting": ""
+   "progress": "While U-8 is up on the ceiling or down the shaft, or you are on the floor from its hit, the Lickers freeze, can't hurt you and let go of you, and no new one comes. Also fixed: Lickers you left alone died by themselves and new ones came for them. Still 3 at a time, the next one 8 s of U-8 in reach after one falls. On both PCs; not seen in game yet",
+   "waiting": "",
+   "checks": [
+    {
+     "text": "Nightmare U-8: when it goes up to the ceiling the Lickers freeze where they are until it is back (one in mid-leap lands first), and nothing they do hurts you",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Kill a Licker just before or during a ceiling trip: no new one comes while U-8 is away; the next comes up to 8 s after it is back",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "If a Licker's tongue has you when U-8 goes up, it lets go of you at once",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Let U-8's hook knock you down: the Lickers stand still until you are up again",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "With U-8 on the platform the Lickers attack as before and come back 3 at a time; one you leave alone for a minute no longer drops dead by itself",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "97216325"
+   ]
   },
   {
    "id": "online-the-29-perks",
