@@ -406,6 +406,7 @@ if(RM_BUILD_TESTS)
         tests/test_online_ask.cpp
         tests/test_online_supply.cpp
         tests/test_online_named.cpp
+        tests/test_curse_card.cpp
     )
     target_link_libraries(rm_tests PRIVATE rm_core rm_json rm_catch2 rm_launcher_sign)
     if(WIN32)

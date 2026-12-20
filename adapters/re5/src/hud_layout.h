@@ -53,6 +53,9 @@ struct Contract : Module { float width = 236.0f; };
 // The chest card (loot_cards.h; the QoL Ideas workshop, 2026-12-14: "top middle, where the line is now"): what a chest, a key,
 // a build's melee kill and a supply crate give, with the game's pictures.
 struct Loot : Module {};
+// The run's curses (curse_card.h; the Curse HUD Notification workshop, 2026-12-20): a card in the contract card's place as an
+// arena opens with a curse new to it (`seconds`), which then shrinks into a small CURSED tag that stays for the arena.
+struct Curse : Module { float width = 250.0f; float seconds = 10.0f; };
 
 struct Layout {
     Strip strip;
@@ -73,6 +76,7 @@ struct Layout {
     Partner partner;
     Contract contract;
     Loot loot;
+    Curse curse;
 };
 
 inline Layout Defaults() {
@@ -96,6 +100,7 @@ inline Layout Defaults() {
     at(l.partner, Anchor::BottomRight, 40, 290);
     at(l.contract, Anchor::TopLeft, 42, 172);  // the arena's column, under the details and the credits' pop
     at(l.loot, Anchor::TopCenter, 0, 58);       // under the HUD's top line; its three cards end above the boss bar (y 196)
+    at(l.curse, Anchor::TopLeft, 42, 172);      // the contract card's place (under it when one shows: hud_modules.inc)
     l.gameline.on = false;  // the strip has the arena
     return l;
 }
@@ -225,10 +230,14 @@ inline Layout Parse(const nlohmann::json& doc, std::vector<std::string>* errors 
     common("partner", l.partner, true);
     if (const auto* m = common("contract", l.contract, true)) number(*m, "contract", "width", 160.0f, 500.0f, l.contract.width);
     common("loot", l.loot, true);
+    if (const auto* m = common("curse", l.curse, true)) {
+        number(*m, "curse", "width", 160.0f, 500.0f, l.curse.width);
+        number(*m, "curse", "seconds", 2.0f, 30.0f, l.curse.seconds);
+    }
     for (const auto& [key, value] : mods.items()) {
         static const char* const kKnown[] = {"strip", "score", "next", "details", "credits", "rank", "boss",
                                              "virus", "specials", "weapon", "messages", "gameline", "style", "mission", "nowplaying",
-                                             "partner", "contract", "loot"};
+                                             "partner", "contract", "loot", "curse"};
         if (std::find_if(std::begin(kKnown), std::end(kKnown), [&](const char* k) { return key == k; }) == std::end(kKnown))
             note("hud layout: no module \"" + key + "\"");
         (void)value;

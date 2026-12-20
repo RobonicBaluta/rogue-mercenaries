@@ -817,7 +817,7 @@
       {"id": "threat", "name": "Higher threat", "text": "Every arena is one threat level up: Big Men, chainsaws and Gatlings come sooner.", "threat_add": 1},
       {"id": "hides", "name": "Thick hides", "text": "Enemies have 25% more health.", "hp_mult": 1.25},
       {"id": "bosses", "name": "Enraged bosses", "text": "Bosses have 30% more health and call in enemies as their health falls.", "hp_mult": 1.30, "add_at": [0.66, 0.33], "adds": 4},
-      {"id": "cursed", "name": "Cursed start", "text": "The run starts with one of the \"?\" stops' curses, drawn at random."},
+      {"id": "cursed", "name": "Cursed start", "text": "The run starts with a curse drawn at random: Frailty, Dull Blades, Empty Pockets, Marked or Shaky Hands (online: Dull Blades or Shaky Hands)."},
       {"id": "breakins", "name": "Marked arenas", "text": "A big one can break in from the second arena, and more often (60%).", "from_arena": 2, "chance": 0.60, "from_level": 1},
       {"id": "swift", "name": "Swift", "text": "Regular enemies move 15% faster.", "speed": 1.15},
       {"id": "keys", "name": "Rusty locks", "text": "Keys drop half as often.", "drop_mult": 0.5},

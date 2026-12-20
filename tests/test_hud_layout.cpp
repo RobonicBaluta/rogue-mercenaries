@@ -109,6 +109,26 @@ TEST_CASE("The now-playing card (the Rogue soundtracks) is a module: bottom cent
     CHECK(l.nowplaying.seconds == 6.0f);
 }
 
+TEST_CASE("The curse card (the Curse HUD Notification workshop) is a module: the contract card's place, 10 s, moved or hidden", "[hud]") {
+    const auto d = hudlayout::Defaults();
+    CHECK(d.curse.on);
+    CHECK(d.curse.anchor == d.contract.anchor);
+    CHECK(d.curse.x == d.contract.x);
+    CHECK(d.curse.y == d.contract.y);
+    CHECK(d.curse.seconds == 10.0f);
+    std::vector<std::string> errors;
+    const auto l = hudlayout::Parse(nlohmann::json::parse(R"({"modules": {"curse": {"on": false, "x": 60, "width": 280, "seconds": 6}}})"), &errors);
+    CHECK(errors.empty());
+    CHECK_FALSE(l.curse.on);
+    CHECK(l.curse.x == 60.0f);
+    CHECK(l.curse.width == 280.0f);
+    CHECK(l.curse.seconds == 6.0f);
+    // A card shown for under 2 s or past 30 s is left out, with its reason.
+    const auto off = hudlayout::Parse(nlohmann::json::parse(R"({"modules": {"curse": {"seconds": 1}}})"), &errors);
+    CHECK(off.curse.seconds == 10.0f);
+    CHECK(errors.size() == 1);
+}
+
 TEST_CASE("The contract card (a stop's contract, bug report 2026-12-11) is a module: the arena's column, moved or hidden by the layout", "[hud]") {
     const hudlayout::Layout d = hudlayout::Defaults();
     CHECK(d.contract.on);

@@ -25,6 +25,9 @@ supply::Message HostMessage() {
     m.fightArena = true;
     m.guestSupplyLine = true;
     m.guestTakePercent = 50;
+    // The curse card's (curse_wire.h): the host's Ascension curse, the stops' ninth, fought for the first time this arena; the
+    // guest's the fifth, a stop's from an earlier arena.
+    m.curses = {rmre5::cursecard::Pack({1u << 8, 1u << 8, 9}), rmre5::cursecard::Pack({1u << 4, 0, 0, 1u << 4})};
     return m;
 }
 
@@ -78,9 +81,9 @@ TEST_CASE("online supply: a message that is not one whole is refused", "[online-
     REQUIRE(supply::Encode(kHost, HostMessage(), good));
     supply::Message out;
     // Every byte changed alone is refused, save the sequence's (any sequence is a message), the position's floats (any
-    // finite one) and the guest's take percent (any of 1..255).
+    // finite one), the guest's take percent (any of 1..255) and the seats' curses (any set of the nine; checked below).
     for (std::size_t i = 0; i < good.size(); ++i) {
-        if ((i >= 32 && i < 36) || (i >= 40 && i < 52) || i == 53) continue;
+        if ((i >= 32 && i < 36) || (i >= 40 && i < 52) || i == 53 || (i >= 54 && i < 62)) continue;
         supply::Packet bad = good;
         bad[i] ^= 0x40;
         INFO("byte " << i);
@@ -102,6 +105,22 @@ TEST_CASE("online supply: a message that is not one whole is refused", "[online-
     supply::Message host = HostMessage();
     host.guestTakePercent = 0;
     CHECK_FALSE(supply::Encode(kHost, host, p));
+    // The curses: only the host says them; a fresh one it does not hold, Ascension's not held, a stop's not held or Ascension's
+    // said a stop's too, a tenth curse or a bit past the stop's are refused, sent or received.
+    supply::Message guestCursed = GuestMessage();
+    guestCursed.curses[1] = rmre5::cursecard::Pack({1u, 0, 0});
+    CHECK_FALSE(supply::Encode(kGuest, guestCursed, p));
+    for (const std::uint32_t bad : {rmre5::cursecard::Pack({1u, 2u, 0}), rmre5::cursecard::Pack({1u, 0, 2}), rmre5::cursecard::Pack({1u << 9, 0, 0}),
+                                    rmre5::cursecard::Pack({1u, 0, 10}), rmre5::cursecard::Pack({1u, 0, 0, 2u}),
+                                    rmre5::cursecard::Pack({1u, 0, 1, 1u}), std::uint32_t{1u << 31}}) {
+        supply::Message h = HostMessage();
+        h.curses[0] = bad;
+        INFO("curses " << bad);
+        CHECK_FALSE(supply::Encode(kHost, h, p));
+    }
+    REQUIRE(supply::Encode(kHost, HostMessage(), p));
+    p[55] |= 0x04;  // seat 0: packed bit 10, the second curse fresh without being held
+    CHECK_FALSE(supply::Decode(kGuest, p, out));
 }
 
 TEST_CASE("online supply: a crate is one of three states and its numbers fit them", "[online-supply]") {

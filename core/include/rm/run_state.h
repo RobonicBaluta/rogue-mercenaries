@@ -405,6 +405,14 @@ struct SpecialUse {
     int level = 0;
 };
 
+/// Where a curse a player holds came from, and the arena it was first fought in (the Curse HUD Notification workshop,
+/// 2026-12-20, brody's "a small blurb ... with the description of the curse you have at the start of the run"): the HUD's
+/// card names it at the start of that arena (its head says where it came from), then a small tag keeps it in sight.
+struct CurseNote {
+    std::string source;  // "ascension" (Cursed start), "stop" (a "?" stop's), "route" (a route's) or "dev" (a tester's)
+    int arena = 0;       // the arena (arena_index) it was first fought in; 0: not yet
+};
+
 /// One player's own part of a run (M10, local co-op, 2026-11-17). RunState's fields of these names
 /// hold the active seat's (RunController::ActivateSeat); the other seats wait in RunState::seats.
 /// What is not here (the seed, the run map, the route, supplies, keys, chests, the arenas'
@@ -422,6 +430,7 @@ struct PlayerSeat {
     double damage_buff_until = -1.0;
     std::array<SpecialUse, kSpecialSlots> specials{};
     StringMap<int> perks;
+    StringMap<CurseNote> curse_notes;
     std::vector<WeaponInstance> weapons;
     int reroll_tokens = 0;
     int cheat_death_used_total = 0;
@@ -540,6 +549,7 @@ struct RunState {
     std::int64_t credits_pending = 0;
 
     StringMap<int> perks;  // perk id -> stacks
+    StringMap<CurseNote> curse_notes;  // each curse in perks: where it came from, the arena it was first fought in
     std::vector<WeaponInstance> weapons;
     int next_weapon_serial = 1;
     int reroll_tokens = 0;
@@ -683,6 +693,7 @@ inline void SwapSeat(RunState& run, PlayerSeat& seat) {
     swap(run.damage_buff_until, seat.damage_buff_until);
     swap(run.specials, seat.specials);
     swap(run.perks, seat.perks);
+    swap(run.curse_notes, seat.curse_notes);
     swap(run.weapons, seat.weapons);
     swap(run.reroll_tokens, seat.reroll_tokens);
     swap(run.cheat_death_used_total, seat.cheat_death_used_total);

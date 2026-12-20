@@ -456,8 +456,15 @@ Status RunController::GrantPerk(std::string_view perk_id, std::string_view sourc
                              "perk '" + def->id + "' is not eligible: " + std::string(PerkGateName(gate)));
     }
     const int stacks = ++run_.perks[def->id];
+    // A curse: where it came from, for the HUD's card (the first grant's, if one were ever taken twice).
+    if (def->IsCurse() && run_.curse_notes.find(def->id) == run_.curse_notes.end()) {
+        const std::string_view from = source == "ascension" ? "ascension" : source.rfind("stop", 0) == 0 ? "stop"
+                                      : source == "route_curse"                        ? "route"
+                                                                                       : "dev";
+        run_.curse_notes[def->id] = CurseNote{std::string(from), 0};
+    }
     Event e = MakeEvent(EventType::PerkAcquired);
-    e.Add("perk", def->id).Add("stacks", stacks).Add("source", source)
+    e.Add("perk", def->id).Add("name", def->name).Add("stacks", stacks).Add("source", source)
         .Add("rarity", RarityName(def->rarity)).Add("category", PerkCategoryName(def->category));
     if (def->heal_on_take > 0.0) e.Add("heal", def->heal_on_take);
     Emit(std::move(e));
@@ -2159,7 +2166,8 @@ void RunController::EquipSeat(const CharacterDef& character) {
 void RunController::GrantAscensionCurse() {
     std::vector<std::vector<std::string>> kinds;
     std::vector<std::string> names;
-    for (const std::string& id : content_->stops().curses) {
+    // Stops(): an online run's own (OnlineStops: only the curses that work between two machines, Dull Blades and Shaky Hands).
+    for (const std::string& id : Stops().curses) {
         const PerkDef* def = content_->FindPerk(id);
         if (def == nullptr || CheckPerk(*def, MakeGateInput(CursePolicy::Only)) != PerkGate::Eligible) continue;
         const std::string kind = def->name.substr(0, def->name.find(':'));
@@ -2349,6 +2357,7 @@ Status RunController::BeginArena(double now) {
         return Fail(op, ErrorCode::InvalidEncounter, "route '" + run_.route_id + "' is not playable");
     }
     ++run_.arena_index;
+    StampCurses();  // the curses this arena is the first fight of: the HUD's card names them
     const EconomyConfig::Ladder& ladder = content_->economy().ladder;
     const EconomyConfig::Coop& coop = content_->economy().coop;
     const bool together = SeatCount() > 1;
@@ -6823,6 +6832,59 @@ bool RunController::HasPerkEffect(EffectKind kind) const {
     return false;
 }
 
+std::string RunController::CurseText(const PerkDef& curse) {
+    std::string_view text = curse.description;
+    if (text.rfind("Curse.", 0) == 0) text.remove_prefix(6);
+    while (!text.empty() && text.front() == ' ') text.remove_prefix(1);
+    return std::string(text);
+}
+
+std::vector<RunController::HeldCurse> RunController::HeldCurses() const {
+    std::vector<HeldCurse> out;
+    std::vector<int> firstArena;
+    if (!run_.active) return out;
+    for (const auto& [id, stacks] : run_.perks) {
+        const PerkDef* def = content_->FindPerk(id);
+        if (def == nullptr || stacks <= 0 || !def->IsCurse()) continue;
+        const auto note = run_.curse_notes.find(id);
+        HeldCurse c;
+        c.id = def->id;
+        c.name = def->name;
+        c.text = CurseText(*def);
+        if (note != run_.curse_notes.end()) {
+            c.source = note->second.source;
+            c.fresh = run_.phase == Phase::ArenaActive && note->second.arena > 0 && note->second.arena == run_.arena_index;
+        }
+        firstArena.push_back(note != run_.curse_notes.end() && note->second.arena > 0 ? note->second.arena : 1 << 30);
+        out.push_back(std::move(c));
+    }
+    // Ascension's first, then the order they were first fought in, then by id (perks' own order).
+    std::vector<std::size_t> order(out.size());
+    for (std::size_t i = 0; i < order.size(); ++i) order[i] = i;
+    std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) {
+        const bool ascA = out[a].source == "ascension", ascB = out[b].source == "ascension";
+        if (ascA != ascB) return ascA;
+        return firstArena[a] < firstArena[b];
+    });
+    std::vector<HeldCurse> sorted;
+    sorted.reserve(out.size());
+    for (const std::size_t i : order) sorted.push_back(std::move(out[i]));
+    return sorted;
+}
+
+void RunController::StampCurses() {
+    const auto stamp = [this](const StringMap<int>& perks, StringMap<CurseNote>& notes) {
+        for (auto& [id, note] : notes) {
+            const auto held = perks.find(id);
+            if (note.arena == 0 && held != perks.end() && held->second > 0) note.arena = run_.arena_index;
+        }
+    };
+    stamp(run_.perks, run_.curse_notes);
+    for (std::size_t i = 0; i < run_.seats.size(); ++i) {
+        if (static_cast<int>(i) != run_.active_seat) stamp(run_.seats[i].perks, run_.seats[i].curse_notes);
+    }
+}
+
 bool RunController::PayShot(std::int64_t amount) {
     if (!run_.active || amount <= 0) return amount <= 0;
     if (run_.supplies.balance() < amount) return false;
@@ -7129,6 +7191,7 @@ Status RunController::MirrorOnlineArena(int arena, bool active, double now) {
     run_.arena_index = arena;
     run_.phase = active ? Phase::ArenaActive : Phase::RouteSelection;
     if (begun) RefillTimedCharges();
+    if (begun) StampCurses();
     return Status::Success();
 }
 

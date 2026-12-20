@@ -94,6 +94,7 @@
 #include "loot_cards.h"
 #include "stage_clear.h"
 #include "contract_card.h"
+#include "curse_card.h"
 #include "guards_card.h"
 #include "round_bet.h"
 #include "weapons_rule.h"
@@ -271,7 +272,13 @@ public:
         switch (event.type) {
             case rm::EventType::PerkAcquired:
                 if (event.level != rm::EventLevel::Info) return;
-                text = !field("perk").empty() ? "New perk: " + field("perk") : "New weapon: " + field("weapon");
+                if (field("perk").empty()) {
+                    text = "New weapon: " + field("weapon");
+                } else {
+                    // A curse (a stop's, a route's, Ascension's Cursed start) said as one: the curse card shows its text.
+                    const std::string name = field("name").empty() ? field("perk") : field("name");
+                    text = (field("category") == "curse" ? "Cursed: " : "New perk: ") + name;
+                }
                 break;
             case rm::EventType::PerkTriggered:
                 // Per-kill triggers would flood the screen; show the notable ones.
@@ -576,6 +583,32 @@ nativemenu::Screen OnlineRunCardScreen();
 nativemenu::Decision OnlineRunCardDecide(int index);
 bool OnlineRunCardSaveBeforeNext(double now);  // SAVE AND LEAVE's save before the next arena on one map
 const char* OnlineRunCardLeaving();             // SAVE AND LEAVE agreed: the stop's reason (nullptr: not leaving)
+// Online: each seat's curses as the host's supply message carries them (online_supply_drive.inc; 0 the host's, 1 the guest's);
+// false until known this arena.
+bool OnlineSeatCurses(std::array<std::uint32_t, 2>& out);
+
+// The RUN card's curses (the Curse HUD Notification workshop's quick pick, 2026-12-20: "curses with their text on the pause
+// screen's RUN card"): one section each, CURSED and where it came from over its name (rust) and its text; online the
+// partner's after.
+std::vector<nativemenu::StatSection> CurseSections(const std::vector<cursecard::Held>& own, const std::vector<cursecard::Held>& partner,
+                                                   int ascension) {
+    std::vector<nativemenu::StatSection> out;
+    constexpr std::uint32_t kRust = 0xFFE2412Cu;
+    for (const auto& c : own) {
+        const std::string from = cursecard::From(c, ascension);
+        nativemenu::StatSection section{from.empty() ? std::string("CURSED") : "CURSED   " + from, {}, c.text};
+        nativemenu::StatRow row{cursecard::Upper(c.name), {}, {}};
+        row.nowArgb = kRust;
+        section.rows.push_back(std::move(row));
+        out.push_back(std::move(section));
+    }
+    for (const auto& c : partner) {
+        nativemenu::StatSection section{"YOUR PARTNER'S CURSE", {}, c.text};
+        section.rows.push_back(nativemenu::StatRow{cursecard::Upper(c.name), {}, {}});
+        out.push_back(std::move(section));
+    }
+    return out;
+}
 
 void DisableMod(const char* where, const char* what) {
     if (!g->disabled.exchange(true)) {
@@ -8303,13 +8336,18 @@ private:
         if (guns.rows.empty()) guns.text = "None.";
         nativemenu::StatSection perks{"BONUSES", {}, {}};
         for (const auto& p : snap.perks) {
+            if (p.category == "curse") continue;  // in their own sections, with their text (CurseSections)
             nativemenu::StatRow row{Upper(Plain(p.name)), p.stacks > 1 ? "x" + std::to_string(p.stacks) : std::string(), {}};
             row.nowArgb = RarityColour(p.rarity);
             perks.rows.push_back(std::move(row));
         }
         if (perks.rows.empty()) perks.text = "None yet.";
+        const std::size_t bonusCount = perks.rows.size();
         build.sections = {std::move(guns), std::move(perks)};
-        build.help = std::to_string(snap.weapons.size()) + " guns, " + std::to_string(snap.perks.size()) + " bonuses.";
+        const std::vector<cursecard::Held> curses = run.HeldCurses();
+        for (auto& section : CurseSections(curses, {}, run.RunAscension())) build.sections.push_back(std::move(section));
+        build.help = std::to_string(snap.weapons.size()) + " guns, " + std::to_string(bonusCount) + " bonuses" +
+                     (curses.empty() ? std::string(".") : ", " + std::to_string(curses.size()) + (curses.size() == 1 ? " curse." : " curses."));
         screen.items.push_back(std::move(build));
         screen.items.push_back(Item{"BACK", "Back to the fight.", false, 0, ""});
         return screen;
@@ -21771,6 +21809,12 @@ struct PanelReading {
     int betRounds = 0;
     // A stop's weapons rule on this arena (Wesker's Test, weapons_rule.h): each player's card (its flash clock is theirs).
     std::array<std::optional<contract::Card>, 2> ruleCards;
+    // The run's curses (curse_card.h; the Curse HUD Notification workshop): each player's (online: 0 the host's, 1 the guest's),
+    // Ascension's first; known once read (online: once the host's run or its message says, this arena). `curseRun`: the run
+    // they are of (offline its id, online "online"), for the card a continued run shows again in its first arena this session.
+    std::array<std::vector<cursecard::Held>, 2> curses;
+    bool cursesKnown = false;
+    std::string curseRun;
 };
 
 // A stop's contract while its arena runs (contract_card.h; bug report 2026-12-11, "Betting Event has no follow up"): what it
@@ -21856,6 +21900,12 @@ std::optional<PanelReading> ReadPanel(double now) {
         WithSpecialsRun([&] {
             if (SpecialsOnline()) data.seats[static_cast<std::size_t>(data.owner)].charm = CharmCounter(now);
         });
+        // Both players' curses, as the host's run has them (its supply message on the guest's PC).
+        if (std::array<std::uint32_t, 2> wire{}; OnlineSeatCurses(wire)) {
+            data.cursesKnown = true;
+            data.curseRun = "online";  // the first online arena this game session shows the card (a continued online run)
+            for (std::size_t i = 0; i < 2; ++i) data.curses[i] = cursecard::FromWire(cursecard::Unpack(wire[i]), g->content->stops().curses, *g->content);
+        }
         for (int i = 0; i < 2; ++i) {
             data.seats[i].kills = static_cast<int>(state->seats[i].creditedKills);
             data.seats[i].taken = state->seats[i].damageTaken;
@@ -21976,7 +22026,10 @@ std::optional<PanelReading> ReadPanel(double now) {
             data.seats[i] = {data.split ? arena.seat_kills[i] : s.kills,
                              data.split ? arena.seat_damage_taken[i] : s.damage_taken,
                              s.keys_enabled && !down && !run.state().character.build.chest_keys_exempt, CharmCounter(now), down};
+            data.curses[static_cast<std::size_t>(i)] = run.HeldCurses();
         }
+        data.cursesKnown = true;
+        data.curseRun = run.state().run_id;
     }
     return data;
 }
@@ -22160,6 +22213,7 @@ void DrawInfoPanel(double now) {
     DrawSplitBonusCard(s, now);  // hud_modules.inc
     DrawSplitContract(s, now);   // hud_modules.inc
     DrawSplitBet(s, now);        // hud_modules.inc
+    DrawSplitCurse(s, now);      // hud_modules.inc
 }
 
 // The move in progress.

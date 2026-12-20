@@ -10,13 +10,16 @@
 // online_chest_codec.h). The partner's PC stands a statue of its own at that spot while the crate stands, marks it blue with
 // the owner's name, and puts it back when its own player breaks it. The host's message also carries what only the host's run
 // knows (it keeps both seats' perks and the stops; the guest's PC has no copy of them): a boss or champion fight, the guest's
-// Supply Line, the Quartermaster's Bet, the guest's take length (Scavenger). No engine, no transport.
+// Supply Line, the Quartermaster's Bet, the guest's take length (Scavenger), and each seat's curses for the curse card (the
+// Curse HUD Notification workshop, 2026-12-20: the guest's own, and online "your partner's curse under yours"; curse_wire.h).
+// No engine, no transport.
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
 
+#include "curse_wire.h"
 #include "online_inventory_codec.h"
 
 namespace rmre5::online_supply {
@@ -47,6 +50,7 @@ struct Message {
     bool guestSupplyLine = false;       // the guest's seat has Supply Line: crates for it in every arena
     bool noAmmoDrops = false;           // the Quartermaster's Bet keeps ammo out of this arena: no crates for either
     std::uint8_t guestTakePercent = 0;  // the guest's take, percent of take_seconds (Scavenger: 50); 1..255
+    std::array<std::uint32_t, 2> curses{};  // each seat's curses (cursecard::Pack of a Wire; seat 0 the host's, 1 the guest's)
     bool operator==(const Message&) const = default;
 };
 
@@ -60,8 +64,12 @@ inline bool Valid(const Crate& c) {
 }
 inline bool Valid(const Message& m) {
     if (!m.epoch || !m.sequence || !Valid(m.crate)) return false;
-    if (m.fromHost) return m.guestTakePercent != 0;
-    return !m.fightArena && !m.guestSupplyLine && !m.noAmmoDrops && m.guestTakePercent == 0;
+    if (m.fromHost) {
+        return m.guestTakePercent != 0 && std::all_of(m.curses.begin(), m.curses.end(), [](std::uint32_t c) {
+                   return c < (1u << 31) && cursecard::Valid(cursecard::Unpack(c));
+               });
+    }
+    return !m.fightArena && !m.guestSupplyLine && !m.noAmmoDrops && m.guestTakePercent == 0 && m.curses == std::array<std::uint32_t, 2>{};
 }
 
 namespace detail {
@@ -79,7 +87,7 @@ inline float Float(std::uint32_t b) {
 
 /// The wire: 15, the slot, protocol 23, 0, "RMU1", the two challenges, the arena's epoch, the sequence; the direction (1 the
 /// host's, 2 the guest's), the crate's state, spot and progress, its position; the host's flags (1 a fight, 2 the guest's Supply
-/// Line, 4 the Bet) and the guest's take percent.
+/// Line, 4 the Bet), the guest's take percent, and each seat's curses in four bytes (54-57 the host's, 58-61 the guest's).
 /// Every other byte is 0 (Decode encodes again and compares).
 inline bool Encode(const Binding& b, const Message& m, Packet& p) {
     using namespace online_inventory;
@@ -98,6 +106,9 @@ inline bool Encode(const Binding& b, const Message& m, Packet& p) {
     for (std::size_t i = 0; i < 3; ++i) Write32(p.data() + 40 + i * 4, detail::Bits(m.crate.at[i]));
     p[52] = static_cast<std::uint8_t>((m.fightArena ? 1 : 0) | (m.guestSupplyLine ? 2 : 0) | (m.noAmmoDrops ? 4 : 0));
     p[53] = m.guestTakePercent;
+    for (std::size_t s = 0; s < 2; ++s) {
+        for (std::size_t i = 0; i < 4; ++i) p[54 + s * 4 + i] = static_cast<std::uint8_t>((m.curses[s] >> (8 * i)) & 0xFFu);
+    }
     return true;
 }
 
@@ -118,6 +129,10 @@ inline bool Decode(const Binding& b, const Packet& p, Message& out) {
     m.guestSupplyLine = (p[52] & 2) != 0;
     m.noAmmoDrops = (p[52] & 4) != 0;
     m.guestTakePercent = p[53];
+    for (std::size_t s = 0; s < 2; ++s) {
+        m.curses[s] = static_cast<std::uint32_t>(p[54 + s * 4]) | (static_cast<std::uint32_t>(p[55 + s * 4]) << 8) |
+                      (static_cast<std::uint32_t>(p[56 + s * 4]) << 16) | (static_cast<std::uint32_t>(p[57 + s * 4]) << 24);
+    }
     Packet expected{};
     const Binding peer{b.peerSlot, b.localSlot, b.peerChallenge, b.localChallenge, b.epoch};
     if (!Encode(peer, m, expected) || p != expected) return false;

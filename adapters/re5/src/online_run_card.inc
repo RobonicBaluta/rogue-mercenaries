@@ -773,12 +773,13 @@ nativemenu::Screen OnlineRunCardScreen() {
             guns.rows.push_back(std::move(row));
         }
         for (const auto& p : snap->perks) {
+            if (p.category == "curse") continue;  // in their own sections (CurseSections, below)
             nativemenu::StatRow row{Upper(Plain(p.name)), p.stacks > 1 ? "x" + std::to_string(p.stacks) : std::string(), {}};
             row.nowArgb = RarityColour(p.rarity);
             perks.rows.push_back(std::move(row));
         }
         gunCount = snap->weapons.size();
-        perkCount = snap->perks.size();
+        perkCount = perks.rows.size();
         if (perks.rows.empty()) perks.text = "None yet.";
     } else {
         OnlineInventoryLocalView local;
@@ -794,7 +795,18 @@ nativemenu::Screen OnlineRunCardScreen() {
     }
     if (guns.rows.empty()) guns.text = "None.";
     build.sections = {std::move(guns), std::move(perks)};
-    build.help = std::to_string(gunCount) + " guns" + (session ? ", " + std::to_string(perkCount) + " bonuses." : ".");
+    // Both players' curses as the host's run has them (the guest's PC: its supply message; the Curse HUD Notification workshop).
+    std::size_t curseCount = 0;
+    if (std::array<std::uint32_t, 2> wire{}; OnlineSeatCurses(wire)) {
+        const std::size_t mine = g->onlineWave.isHost ? 0 : 1;
+        const auto& list = g->content->stops().curses;
+        const auto own = cursecard::FromWire(cursecard::Unpack(wire[mine]), list, *g->content);
+        const auto partner = cursecard::FromWire(cursecard::Unpack(wire[1 - mine]), list, *g->content);
+        curseCount = own.size();
+        for (auto& section : CurseSections(own, partner, online_sessions::HostLobbyAscension())) build.sections.push_back(std::move(section));
+    }
+    build.help = std::to_string(gunCount) + " guns" + (session ? ", " + std::to_string(perkCount) + " bonuses" : std::string()) +
+                 (curseCount ? ", " + std::to_string(curseCount) + (curseCount == 1 ? " curse." : " curses.") : std::string("."));
     screen.items.push_back(std::move(build));
     Item back{"BACK", "Back to the fight (it never stopped: online has no pause).", false, 0, ""};
     back.key = "back";

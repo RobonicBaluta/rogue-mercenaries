@@ -469,6 +469,12 @@ void PlayerToJson(const RunState& run, json& j, bool offers) {
     }
     j["specials"] = std::move(specials);
     j["perks"] = MapToJson(run.perks);
+    // Each curse's note (CurseNote): where it came from and the arena it was first fought in. A save without them: none.
+    if (!run.curse_notes.empty()) {
+        json notes = json::object();
+        for (const auto& [id, n] : run.curse_notes) notes[id] = {{"source", n.source}, {"arena", n.arena}};
+        j["curse_notes"] = std::move(notes);
+    }
     json weapons = json::array();
     for (const WeaponInstance& w : run.weapons) weapons.push_back(WeaponToJson(w));
     j["weapons"] = std::move(weapons);
@@ -529,6 +535,12 @@ void PlayerFromJson(const json& j, RunState& r) {
         r.specials[i].level = std::clamp(Get(sp[i], "level", 0), 0, 2);
     }
     MapFromJson(Get(j, "perks", json::object()), r.perks);
+    if (const json notes = Get(j, "curse_notes", json::object()); notes.is_object()) {
+        for (const auto& [id, n] : notes.items()) {
+            if (!n.is_object()) continue;
+            r.curse_notes[id] = CurseNote{Get(n, "source", std::string()), std::max(0, Get(n, "arena", 0))};
+        }
+    }
     for (const json& w : Get(j, "weapons", json::array())) r.weapons.push_back(WeaponFromJson(w));
     r.reroll_tokens = Get(j, "reroll_tokens", 0);
     r.cheat_death_used_total = Get(j, "cheat_death_used_total", 0);

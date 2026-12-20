@@ -23,6 +23,9 @@ struct OnlineSupply {
     bool guestLine = false;        // the host: the guest's Supply Line
     std::uint8_t guestTake = 100;  // the host: the guest's take, percent
     double nextFacts = 0.0;
+    // Each seat's curses (cursecard::Pack; 0 the host's, 1 the guest's) for the curse card and the RUN card: the host's from its
+    // run (Facts), the guest's from the host's message (Hear). Known with `heard`.
+    std::array<std::uint32_t, 2> curses{};
     int toldHere = -1;  // the "crates on/off" line logged (0/1)
     // This PC's own crate.
     online_supply::Crate mine;
@@ -91,6 +94,8 @@ struct OnlineSupply {
                 }
                 const rm::StopArenaMods* mods = run.HasActiveRun() ? run.ArenaStopMods() : nullptr;
                 bet = bet || (mods != nullptr && mods->no_ammo_drops);
+                // The stops' list (the shipped one, the same file on both PCs) numbers the curses on the wire.
+                curses[static_cast<std::size_t>(seat)] = cursecard::Pack(cursecard::ToWire(run.HeldCurses(), g->content->stops().curses));
             });
         }
         noAmmo = bet;
@@ -108,6 +113,7 @@ struct OnlineSupply {
         line = m->guestSupplyLine;
         noAmmo = m->noAmmoDrops;
         takeMult = online_supply::TakeMult(m->guestTakePercent);
+        curses = m->curses;
     }
 
     // The chest spots a new crate may not take: a chest of the arena standing there, the partner's crate, an hourglass.
@@ -309,10 +315,11 @@ struct OnlineSupply {
             m.guestSupplyLine = guestLine;
             m.noAmmoDrops = noAmmo;
             m.guestTakePercent = guestTake ? guestTake : 100;
+            m.curses = curses;
         }
         const bool changed = !sent.sequence || m.crate.state != sent.crate.state || m.crate.spot != sent.crate.spot ||
                              m.fightArena != sent.fightArena || m.guestSupplyLine != sent.guestSupplyLine ||
-                             m.noAmmoDrops != sent.noAmmoDrops || m.guestTakePercent != sent.guestTakePercent;
+                             m.noAmmoDrops != sent.noAmmoDrops || m.guestTakePercent != sent.guestTakePercent || m.curses != sent.curses;
         if (now < retryAt || (!changed && now < nextSend)) return;
         m.sequence = ++sequence;
         if (netprobe::SendSupply(m)) {
@@ -393,3 +400,8 @@ bool OnlineSupplyBroken(std::uintptr_t unit, double now) { return g_onlineSupply
 void ClearOnlineSupply(bool retire) { g_onlineSupply.Clear(retire); }
 bool OnlineSupplyActive() { return g_onlineSupply.epoch != 0; }
 bool OnlineSupplyGiving() { return g_onlineSupply.gift.has_value(); }
+bool OnlineSeatCurses(std::array<std::uint32_t, 2>& out) {
+    if (!g_onlineSupply.epoch || !g_onlineSupply.heard) return false;
+    out = g_onlineSupply.curses;
+    return true;
+}

@@ -449,6 +449,150 @@ void DrawSplitBet(const PanelReading& s, double now) {
     }
 }
 
+// ---- The curse card (curse_card.h; the Curse HUD Notification workshop, 2026-12-20) -------------------------------------------
+// The user's picks: an arena that is the first fight of a curse (Ascension's when the run starts, a stop's at the next arena)
+// opens with the card in the contract card's place (CURSED and where it came from, the name big, its text, a rust top edge, a
+// bar running down its seconds); then it shrinks into a small CURSED tag that stays for the arena. Every other arena shows the
+// tag alone. Online the partner's curses follow yours (PARTNER: ...). Per player and arena, as the contract's moments.
+struct CurseMoments {
+    int generation = -2, arena = -2;
+    std::uint64_t epoch = 0;
+    bool decided = false, card = false;
+    double since = -100.0;
+    double drawnAt = -100.0;  // the last frame it was drawn: the pause menu holds its time (nothing is drawn meanwhile)
+};
+std::array<CurseMoments, 2> g_curseMoments;
+// The run whose curses each player's screen has shown this game session: a run continued from a save shows its card again.
+std::array<std::string, 2> g_curseRunSeen;
+
+std::string CurseNames(const std::vector<cursecard::Held>& v) {
+    std::string out;
+    for (const auto& c : v) out += (out.empty() ? "" : ", ") + c.name + (c.fresh ? " (new)" : "");
+    return out.empty() ? std::string("none") : out;
+}
+
+// A one-line text's size brought down to fit `width` (a long name: DULL BLADES: MACHINE PISTOLS).
+float CurseFit(ImFont* f, float size, const std::string& text, float width) {
+    const float w = HudPen::W(f, size, text.c_str());
+    return w > width && w > 0.0f ? size * width / w : size;
+}
+
+// Text wrapped to `width` (layout units); its height.
+float CurseWrapped(const HudPen& p, ImFont* f, float size, float x, float y, float width, ImU32 colour, const std::string& text) {
+    const ImVec2 sz = f->CalcTextSizeA(size, FLT_MAX, width, text.c_str());
+    if (p.list) p.list->AddText(f, p.S(size), p.P(x, y), HudFade(colour, p.alpha), text.c_str(), nullptr, p.S(width));
+    return sz.y;
+}
+
+void DrawCurseCard(const HudCanvas& c, const hudlayout::Curse& m, const PanelReading& s, double now, int seat, int ascension) {
+    if (!m.on) return;
+    const std::size_t mine = static_cast<std::size_t>(std::clamp(seat, 0, 1));
+    static const std::vector<cursecard::Held> kNone;
+    const std::vector<cursecard::Held>& own = s.curses[mine];
+    const std::vector<cursecard::Held>& partner = s.online ? s.curses[1 - mine] : kNone;
+    if (!s.cursesKnown || (own.empty() && partner.empty())) return;
+    CurseMoments& mo = g_curseMoments[mine];
+    if (mo.generation != g_panel.generation || mo.arena != g_panel.arena || mo.epoch != g_panel.epoch) {
+        mo = {};
+        mo.generation = g_panel.generation;
+        mo.arena = g_panel.arena;
+        mo.epoch = g_panel.epoch;
+    }
+    // The pause menu or a screen over the arena draws nothing: the card's time waits for it.
+    if (mo.decided && now - mo.drawnAt > 0.25) mo.since += now - mo.drawnAt;
+    mo.drawnAt = now;
+    const bool firstSeen = !s.curseRun.empty() && s.curseRun != g_curseRunSeen[mine];
+    const bool card = cursecard::CardHere(own, partner, firstSeen);
+    // Decided as the arena's first reading comes; a card the first two seconds learn of (online: the host's run read a moment
+    // late) still opens.
+    if (!mo.decided || (!mo.card && card && now - mo.since < 2.0)) {
+        RM_LOGI("curse card: arena %d, %s: %s; yours: %s%s%s", g_panel.arena, s.split ? (mine == 0 ? "player 1" : "player 2") : "you",
+                card ? "the card" : "the tag", CurseNames(own).c_str(), s.online ? "; your partner's: " : "",
+                s.online ? CurseNames(partner).c_str() : "");
+        mo.decided = true;
+        mo.card = card;
+        mo.since = now;
+        g_curseRunSeen[mine] = s.curseRun;
+    }
+    const cursecard::Look look = cursecard::At(now - mo.since, mo.card, m.seconds);
+    const float w = m.width, textW = m.width - 20.0f;
+    if (look.card > 0.0f) {
+        DrawHudModule(c, m, look.card, 1.0f - 0.25f * look.shrink, [&](const HudPen& p, ImVec2 size) {
+            // Drawing, DrawHudModule gives the measured size: the slab and its rust edge go under the text.
+            if (size.y > 0.0f) {
+                p.Slab(0.0f, 0.0f, w, size.y, kHudSlab, 6.0f);
+                p.Fill(6.0f, 0.0f, w, 3.0f, kHudRed);
+            }
+            float y = 6.0f;
+            bool first = true;
+            for (const auto& curse : own) {
+                if (!first) {
+                    p.Fill(10.0f, y, w - 10.0f, y + 1.0f, IM_COL32(255, 255, 255, 40));
+                    y += 6.0f;
+                }
+                first = false;
+                // CURSED and where it came from, the name big, its text.
+                p.Text(p.value, 11.0f, 10.0f, y, kHudGold, "CURSED", 1.0f, false);
+                const std::string from = cursecard::From(curse, ascension);
+                if (!from.empty()) p.Text(p.value, 11.0f, w - 12.0f - HudPen::W(p.value, 11.0f, from.c_str()), y, kHudWarn, from.c_str(), 1.0f, false);
+                const std::string name = cursecard::Upper(curse.name);
+                p.Text(p.display, CurseFit(p.display, 18.0f, name, textW), 10.0f, y + 11.0f, kHudWhite, name.c_str());
+                y += 33.0f + CurseWrapped(p, p.value, 12.0f, 10.0f, y + 33.0f, textW, kHudDim, curse.text) + 6.0f;
+            }
+            // Online: the partner's, under yours (the quick pick: "PARTNER: DULL BLADES: SHOTGUNS, with its text").
+            for (const auto& curse : partner) {
+                if (!first) {
+                    p.Fill(10.0f, y, w - 10.0f, y + 1.0f, IM_COL32(255, 255, 255, 40));
+                    y += 6.0f;
+                }
+                first = false;
+                const std::string head = "PARTNER: " + cursecard::Upper(curse.name);
+                p.Text(p.display, CurseFit(p.display, 14.0f, head, textW), 10.0f, y, kHudDim, head.c_str());
+                y += 18.0f + CurseWrapped(p, p.value, 11.0f, 10.0f, y + 18.0f, textW, kHudDim, curse.text) + 6.0f;
+            }
+            const float h = y + 4.0f;
+            p.Fill(10.0f, h - 5.0f, 10.0f + (w - 20.0f) * look.timer, h - 3.0f, kHudRed, 1.0f);
+            return ImVec2(w, h);
+        });
+    }
+    if (look.tag > 0.0f) {
+        DrawHudModule(c, m, look.tag, 1.0f, [&](const HudPen& p, ImVec2) {
+            float y = 0.0f, most = 0.0f;
+            const auto row = [&](const char* label, ImU32 labelColour, const std::string& name, ImU32 nameColour) {
+                const float lw = HudPen::W(p.value, 11.0f, label), nw = HudPen::W(p.value, 12.0f, name.c_str());
+                const float rw = 8.0f + lw + 6.0f + nw + 12.0f;
+                p.Slab(0.0f, y, rw, y + 18.0f, kHudSlab, 4.0f);
+                p.Text(p.value, 11.0f, 8.0f, y + 3.0f, labelColour, label, 1.0f, false);
+                p.Text(p.value, 12.0f, 8.0f + lw + 6.0f, y + 2.0f, nameColour, name.c_str(), 1.0f, false);
+                most = std::max(most, rw);
+                y += 21.0f;
+            };
+            for (const auto& curse : own) row("CURSED", kHudRed, cursecard::Upper(curse.name), kHudWhite);
+            for (const auto& curse : partner) row("PARTNER", kHudDim, cursecard::Upper(curse.name), kHudDim);
+            return ImVec2(most, y - 3.0f);
+        });
+    }
+}
+
+// Split screen's curse cards: each player's own in their half, under the contract's (or the bet's) when one shows.
+void DrawSplitCurse(const PanelReading& s, double now) {
+    if (!s.cursesKnown || (s.curses[0].empty() && s.curses[1].empty())) return;
+    HudCanvas c;
+    if (!HudCanvasNow(c)) return;
+    const int ascension = g->run->HasActiveRun() ? g->run->RunAscension() : 0;
+    const hudlayout::Contract& contractModule = g_hudLayout.contract;
+    const float under = 56.0f * contractModule.scale * c.text + 8.0f;
+    for (int half = 0; half < 2; ++half) {
+        hudlayout::Curse m = g_hudLayout.curse;
+        m.anchor = hudlayout::Anchor::TopLeft;
+        m.x = 24.0f;
+        // Under the Bonus Time card's waiting strip, and under the contract's (or the bet's) card when one shows.
+        m.y = (half == 0 ? 102.0f : 462.0f) + (s.bonusCard && !s.bonusNext.empty() ? kNextStrip : 0.0f);
+        if (contractModule.on && (s.contract || s.ruleCards[static_cast<std::size_t>(half)] || s.bet)) m.y += under;
+        DrawCurseCard(c, m, s, now, half, ascension);
+    }
+}
+
 // ---- The chest card (loot_cards.h; the QoL Ideas workshop, 2026-12-14) -------------------------------------------------------
 // Each player's cards at the top middle (the HUD layout's "loot"): the newest whole, a square for each thing with its picture,
 // its count in the corner and its name under it; the older ones a line each under it. Split screen: each player's in their own
@@ -953,6 +1097,14 @@ void DrawHudModules(const PanelReading& s, double now) {
     // ---- a "?" stop's contract (contract_card.h): what it asks and pays, for the whole arena ----
     DrawContractCard(c, L.contract, s, now);
     DrawBetCard(c, L.contract, s, now);  // the Quartermaster's Bet, in the same place (never with a contract)
+
+    // ---- the run's curses (curse_card.h): in the contract card's place, under it when one shows there ----
+    {
+        hudlayout::Curse m = L.curse;
+        const bool samePlace = m.anchor == L.contract.anchor && m.x == L.contract.x && m.y == L.contract.y;
+        if (samePlace && L.contract.on && (s.contract || s.bet || s.ruleCards[0])) m.y += 56.0f * L.contract.scale * c.text + 8.0f;
+        DrawCurseCard(c, m, s, now, s.owner, ascension);
+    }
 
     // ---- the boss bar: its health and phase, under the game's counter (online: a champion fight's, the host's reading) ----
     const rm::MapDef* arenaMap = s.online ? nullptr : CurrentMap();

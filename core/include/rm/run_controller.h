@@ -1208,6 +1208,18 @@ public:
     [[nodiscard]] double PerkEffectSum(EffectKind kind, double EffectParams::* field) const;
     /// Whether the active seat holds a perk with an effect of `kind` (InfiniteAmmo, NoCrits ...).
     [[nodiscard]] bool HasPerkEffect(EffectKind kind) const;
+    /// A curse the active seat holds, as the HUD's curse card and the pause screen's RUN card name it (the Curse HUD
+    /// Notification workshop, 2026-12-20).
+    struct HeldCurse {
+        std::string id, name;
+        std::string text;    // what it does: its description without the "Curse." it starts with (CurseText)
+        std::string source;  // CurseNote::source; "" for one a save from before the notes holds
+        bool fresh = false;  // the arena under way is the first it is fought in: the card names it at its start
+    };
+    /// The active seat's curses: Ascension's first, then in the order they were first fought in, then by id.
+    [[nodiscard]] std::vector<HeldCurse> HeldCurses() const;
+    /// A curse's description without the "Curse." it starts with ("No critical hits.").
+    [[nodiscard]] static std::string CurseText(const PerkDef& curse);
     /// Lazy Killer (EffectKind::ChainSeconds): how long a kill of `seat` (-1: the active one) keeps the score chain going,
     /// the longest of its chain_seconds perks, else the economy's rating.score.chain_seconds.
     [[nodiscard]] double ChainSeconds(int seat = -1) const;
@@ -1447,8 +1459,10 @@ private:
     [[nodiscard]] bool Beaten(std::string_view key) const;
     /// Ascension: a climbing run's win as its winning arena is cleared (RecordAscensionWin's comment in the .cpp).
     void RecordAscensionWin();
-    /// Ascension's Cursed start: one of the stops' curses for the active seat.
+    /// Ascension's Cursed start: one of the stops' curses for the active seat (an online run's: one that works online).
     void GrantAscensionCurse();
+    /// Every seat's curses not yet fought in: this arena (arena_index) is their first (CurseNote::arena).
+    void StampCurses();
     /// Ascension's Break-ins and threat for PlanBreakIns (none at level 0).
     [[nodiscard]] BreakInOverrides AscensionBreakIns() const;
     /// The active run's Credits, times this for its level (1 for an online run: BankOnlineEarnings pays it).
