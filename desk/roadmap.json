@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-20T12:13:14+01:00",
+ "updated": "2026-12-20T12:43:29+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -10501,7 +10501,7 @@
    "rank": 46,
    "stage": "building",
    "created": "2026-12-10T23:39:22+01:00",
-   "updated": "2026-12-20T12:02:50+01:00",
+   "updated": "2026-12-20T12:43:18+01:00",
    "history": [
     {
      "at": "2026-12-10T23:39:22+01:00",
@@ -10727,9 +10727,15 @@
      "by": "claude",
      "stage": "building",
      "text": "What your partner sees of you (o-looks): built and tested (all 1879 tests, a second read's fixes in, negative controls); waiting for the merge gate behind another card, then landing and installing on both PCs"
+    },
+    {
+     "at": "2026-12-20T12:43:18+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "server rolled out 2026-12-20: migration lobbies (the table, RLS on, no policies), the lobbies function v1 (up/down/count) and season-desk v9 with its lobbies action, all read back equal to main. Smoke: lobbies {action:count} 200 (hosts 0), season-desk lobbies 200 (rows empty). The game's hosts count, Quick Join and public lobbies now have their server; the Discord bot's VM deploy (npm run deploy) still waits on the user."
     }
    ],
-   "progress": "What your partner sees of you (o-looks): built and tested (all 1879 tests, a second read's fixes in, negative controls); waiting for the merge gate behind another card, then landing and installing on both PCs",
+   "progress": "server rolled out 2026-12-20: migration lobbies (the table, RLS on, no policies), the lobbies function v1 (up/down/count) and season-desk v9 with its lobbies action, all read back equal to main. Smoke: lobbies {action:count} 200 (hosts 0), season-desk lobbies 200 (rows empty). The game's hosts count, Quick Join and public lobbies now have their server; the Discord bot's VM deploy (npm run deploy) still waits on the user.",
    "workshop": {
     "url": "https://claude.ai/artifact/Mtt1fAAf4hLrjkNE7m4QKm",
     "title": "Online: The Next Things"
@@ -16500,9 +16506,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 81,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-18T09:08:02+01:00",
-   "updated": "2026-12-20T10:55:36+01:00",
+   "updated": "2026-12-20T12:43:29+01:00",
    "history": [
     {
      "at": "2026-12-18T09:08:02+01:00",
@@ -16546,15 +16552,44 @@
      "by": "claude",
      "stage": "building",
      "text": "Needs you: Here is what to do (about 15 minutes, on this PC desktop-ejb6m8p): 1) open Windows Terminal; 2) type: cd G:\\Projects\\re5mod then claude ; 3) inside it type /mcp, pick supabase, and if it says it needs authentication choose Authenticate and sign in to Supabase in the browser; 4) paste: Roll out everything in server/supabase/README.md 'Waiting on the server: one terminal session', step by step, and report on the desk as its step 10 says ; 5) say yes when it asks to run a Supabase step (two of them delete or change table rules; that is expected). It also puts up 0.3.9h on the boards (t"
+    },
+    {
+     "at": "2026-12-20T12:43:17+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "server rolled out 2026-12-20 (server/supabase/README.md 'Rolled out'): migrations season_catalogue_achievement_looks (catalogue 47 -> 60, the 13 hidden achievement items) and wardrobe_boards (looks.pc, season_looks shows the PC's achievement looks over the season's), then season v5, submit v14 and season-desk v9 from main, every file read back equal; ledger sums and owned rows unchanged. Smoke: season GET 405 / {} 400, submit {} 400. Nobody wears a look in looks.pc yet: a game sends its looks with its next state ask; then other PCs' boards show them within two minutes. To check: a normal packa"
+    },
+    {
+     "at": "2026-12-20T12:43:29+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Built and live: the game's part (83a807b9: other players' looks on the boards asked again every 2 minutes) and, since 2026-12-20, the server's (the WARDROBE on the boards: catalogue 60, looks.pc, season v5 / submit v14 / season-desk v9 from main, all read back equal). Your achievement look reaches the server with your game's next state ask."
     }
    ],
-   "progress": "Found it: the WARDROBE on the boards (b38f250) was never rolled out on the server, so your achievement backgrounds, titles and icons show only on your own PC's rows (nobody has a bought plate on: every background on the boards is an achievement one). Built 83a807b9: other players' looks on the boards are asked again every 2 minutes (a look put on or taken off shows to others without a restart). Test DLL F96F3F9B on this PC; staged on desktop-rjc1qut (installs once you close RE5 there). Server tests 109/109, SQL 15/15.",
-   "waiting": "Here is what to do (about 15 minutes, on this PC desktop-ejb6m8p): 1) open Windows Terminal; 2) type: cd G:\\Projects\\re5mod then claude ; 3) inside it type /mcp, pick supabase, and if it says it needs authentication choose Authenticate and sign in to Supabase in the browser; 4) paste: Roll out everything in server/supabase/README.md 'Waiting on the server: one terminal session', step by step, and report on the desk as its step 10 says ; 5) say yes when it asks to run a Supabase step (two of them delete or change table rules; that is expected). It also puts up 0.3.9h on the boards (testers' run",
+   "progress": "Built and live: the game's part (83a807b9: other players' looks on the boards asked again every 2 minutes) and, since 2026-12-20, the server's (the WARDROBE on the boards: catalogue 60, looks.pc, season v5 / submit v14 / season-desk v9 from main, all read back equal). Your achievement look reaches the server with your game's next state ask.",
+   "waiting": "",
    "commits": [
     "83a807b9"
    ],
    "links": [
     "repo:server/supabase/README.md"
+   ],
+   "checks": [
+    {
+     "text": "Wear an achievement background (WARDROBE) on one PC and open the boards: adapter.log says 'season: the boards show your achievement looks: ...' once",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "On the other PC (or the Deck), within two minutes your row on the boards shows that background, title and icon",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "A look taken off goes from the other PC's boards within two minutes",
+     "result": "",
+     "note": ""
+    }
    ]
   },
   {
@@ -17103,7 +17138,7 @@
    "rank": 87,
    "stage": "testing",
    "created": "2026-12-19T10:14:11+01:00",
-   "updated": "2026-12-19T23:16:08+01:00",
+   "updated": "2026-12-20T12:43:17+01:00",
    "history": [
     {
      "at": "2026-12-19T10:14:11+01:00",
@@ -17148,9 +17183,15 @@
      "stage": "testing",
      "text": "In 0.3.9h",
      "version": "0.3.9h"
+    },
+    {
+     "at": "2026-12-20T12:43:17+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "server rolled out 2026-12-20: submit v14 from main is live, so the NIGHTMARE boss ceiling now holds a run on arrival (receipt.ts from 390482ea); season-desk v9 (main's index, review, receipt, notices, lobbies + main's season files) keeps Fine, Hold for a look and runs_page: runs_page 200 with a row, review_fine {} 400 'bad run id', review_list 200. Nothing left on the server for this card."
     }
    ],
-   "progress": "In 0.3.9h",
+   "progress": "server rolled out 2026-12-20: submit v14 from main is live, so the NIGHTMARE boss ceiling now holds a run on arrival (receipt.ts from 390482ea); season-desk v9 (main's index, review, receipt, notices, lobbies + main's season files) keeps Fine, Hold for a look and runs_page: runs_page 200 with a row, review_fine {} 400 'bad run id', review_list 200. Nothing left on the server for this card.",
    "workshop": {
     "url": "https://claude.ai/artifact/6yuPBU8QJw6NMkjqt8Zbmu",
     "title": "Interactive Leaderboard"
@@ -17483,7 +17524,7 @@
    "area": "menus",
    "priority": "next",
    "rank": 91,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-20T10:19:36+01:00",
    "links": [
     "https://discord.com/channels/1573994989816381571/1583867672997789819"
@@ -17491,7 +17532,7 @@
    "suggestions": [
     "1583867672997789819"
    ],
-   "updated": "2026-12-20T11:34:24+01:00",
+   "updated": "2026-12-20T12:19:40+01:00",
    "history": [
     {
      "at": "2026-12-20T10:19:36+01:00",
@@ -17540,9 +17581,16 @@
      "by": "claude",
      "stage": "building",
      "text": "Built and tested (all 39 Win32 test groups; the second read's 4 catches fixed); landing through the gate, queued behind another landing; then the install on both PCs"
+    },
+    {
+     "at": "2026-12-20T12:19:40+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Curse card built, landed 87147388 and installed on both PCs (test DLL DD0994A034FEBB68 + economy.json). An arena that is a curse's first fight opens with a card under your stats at the top left, in the contract card's place: CURSED and ASCENSION n (or FROM THE STOP) at its head, the curse's name big, its text, a rust edge and a bar running down 10 s; then it shrinks into a small CURSED <NAME> tag that stays all run (every later arena shows the tag alone). Split screen: each half its own. Online: the host's supply message carries both seats' curses; each PC shows PARTNER: <NAME> under yours. Th",
+     "commit": "87147388"
     }
    ],
-   "progress": "Built and tested (all 39 Win32 test groups; the second read's 4 catches fixed); landing through the gate, queued behind another landing; then the install on both PCs",
+   "progress": "Curse card built, landed 87147388 and installed on both PCs (test DLL DD0994A034FEBB68 + economy.json). An arena that is a curse's first fight opens with a card under your stats at the top left, in the contract card's place: CURSED and ASCENSION n (or FROM THE STOP) at its head, the curse's name big, its text, a rust edge and a bar running down 10 s; then it shrinks into a small CURSED <NAME> tag that stays all run (every later arena shows the tag alone). Split screen: each half its own. Online: the host's supply message carries both seats' curses; each PC shows PARTNER: <NAME> under yours. Th",
    "workshop": {
     "url": "https://claude.ai/artifact/FPvufxoM9eaqJ9kzLyyTmy",
     "title": "Curse HUD Notification"
@@ -17555,6 +17603,51 @@
     "Level: 'The curse only' - the card is the curse and nothing else",
     "Quick picks: Do it - the curse with its text on the pause screen's RUN card; online, your partner's curse under yours; the ASCENSION tile names the five kinds. Later - a sound as the card comes in",
     "Your idea: 'Frailty is more of a buff and is what enables people to reach very high stages in endless, we need to rework it, make a workshop.' - a desk item of its own"
+   ],
+   "checks": [
+    {
+     "text": "Ascension 11 or higher, solo: arena 1 opens with the card under your stats (CURSED / ASCENSION 11, the curse's name, its text, a rust bar running down 10 s), then it shrinks to a small CURSED <NAME> tag; arena 2 on shows the tag only. adapter.log: 'curse card: arena 1, you: the card; yours: <Name> (new)'.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Take a curse from a \"?\" stop (the Stranger's 'Take it', or lose the Dice): the next arena you fight opens with the card reading FROM THE STOP; the arena after shows the tag.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Pause the game while the card shows: its bar holds still and it keeps its time when you come back.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Pause > RUN > YOUR GUNS AND BONUSES: the curse is listed with its text in its own section, no longer under BONUSES. The toast when you get it reads 'Cursed: <Name>'.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "SAVE AND LEAVE mid-run, then CONTINUE RUN: the first arena of the session shows the card again, then the tag.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Split screen with a curse: each player's card and tag sit in their own half and don't cover the Bonus Time NEXT strip.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Online on both PCs, Ascension Cursed: each PC gets only Dull Blades or Shaky Hands; each card shows PARTNER: <NAME> and its text under yours; the RUN card shows YOUR PARTNER'S CURSE.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "The ASCENSION tile's Cursed text names the five kinds (Frailty, Dull Blades, Empty Pockets, Marked, Shaky Hands; online: Dull Blades or Shaky Hands).",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "87147388"
    ]
   },
   {
@@ -17662,9 +17755,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 93,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-20T10:27:12+01:00",
-   "updated": "2026-12-20T11:48:29+01:00",
+   "updated": "2026-12-20T12:38:11+01:00",
    "history": [
     {
      "at": "2026-12-20T10:27:12+01:00",
@@ -17695,10 +17788,47 @@
      "by": "claude",
      "stage": "building",
      "text": "built and tested in a worktree (Sheva on both PCs through the game's own add-player, the host's game drives her; the guest's call crosses as a use); waiting for the gate behind two other landings that hold the same files"
+    },
+    {
+     "at": "2026-12-20T12:38:11+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Josh's Call for Backup works online. The host's game adds Sheva beside whoever called, and the guest's game adds the same Sheva in her slot, moved by the host's game; a guest's call goes to the host first. Her kills count for the player who called her, hits don't down her online, and an execution leaves her lying while the match goes on. Covering fire (only when she can't come, and solo) no longer stops at Josh's first hit. Both PCs have test DLL 99F25AD0.",
+     "commit": "5eeefc3d"
     }
    ],
-   "progress": "built and tested in a worktree (Sheva on both PCs through the game's own add-player, the host's game drives her; the guest's call crosses as a use); waiting for the gate behind two other landings that hold the same files",
-   "waiting": ""
+   "progress": "Josh's Call for Backup works online. The host's game adds Sheva beside whoever called, and the guest's game adds the same Sheva in her slot, moved by the host's game; a guest's call goes to the host first. Her kills count for the player who called her, hits don't down her online, and an execution leaves her lying while the match goes on. Covering fire (only when she can't come, and solo) no longer stops at Josh's first hit. Both PCs have test DLL 99F25AD0.",
+   "waiting": "",
+   "checks": [
+    {
+     "text": "Online, the guest plays a Josh skin with Call for Backup and uses it: BACKUP CALLED, then SHEVA JOINS YOU on the guest; SHEVA JOINS YOUR PARTNER on the host; Sheva stands beside the guest's Josh on both screens",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Watch Sheva for half a minute on both screens: she should move and shoot in the same places on both. If she stands still or stays in one spot on the guest's screen, tell me: that part could not be proven without playing",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "The host plays Josh and calls Backup: SHEVA JOINS YOU on the host, SHEVA JOINS YOUR PARTNER on the guest, Sheva on both screens",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Let enemies hit Sheva: she doesn't go down; the kill counter goes up for her kills and the arena still ends when it's cleared",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Solo Josh: Call for Backup brings Sheva as before",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "5eeefc3d"
+   ]
   },
   {
    "id": "frailty-rework",
@@ -17708,9 +17838,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 94,
-   "stage": "asked",
+   "stage": "building",
    "created": "2026-12-20T10:33:33+01:00",
-   "updated": "2026-12-20T12:13:14+01:00",
+   "updated": "2026-12-20T12:40:21+01:00",
    "history": [
     {
      "at": "2026-12-20T10:33:33+01:00",
@@ -17723,15 +17853,80 @@
      "by": "you",
      "stage": "asked",
      "text": "Sent to Claude: make a workshop"
+    },
+    {
+     "at": "2026-12-20T12:24:10+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "Five questions: what Frailty does (shooting takes your blood, less max health, half healing, or the same no-ammo deal at an honest price), how much it takes, where it stops (a sliver, a quarter, or it can kill), whether Empty Pockets gets the same fix (it has the same no-ammo hole and holds the deepest endless run, 210 arenas), and what happens when a player restarts until they draw a curse they like; plus 5 quick picks (show what a shot costs, online runs, a new name, the old deal as a rare perk, marking the old runs on the boards) and an ideas box"
+    },
+    {
+     "at": "2026-12-20T12:40:15+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Shooting costs health (soft: 0.5% per 1,000 damage), guns use ammo again, kills heal nothing; stops at a sliver; Empty Pockets only takes too; the drawn curse sticks until an arena is cleared; works online and shows what a shot cost"
+    },
+    {
+     "at": "2026-12-20T12:40:21+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Core first: the curses' new effects (health and Naira by the damage your guns deal, ammo used again), the curse that sticks until an arena is cleared; then the HUD's cost, then online"
+    }
+   ],
+   "progress": "Core first: the curses' new effects (health and Naira by the damage your guns deal, ammo used again), the curse that sticks until an arena is cleared; then the HUD's cost, then online",
+   "workshop": {
+    "url": "https://claude.ai/artifact/VGyJ8FRVN9NVD2tXx5ApFx",
+    "title": "Frailty rework"
+   },
+   "waiting": "",
+   "decisions": [
+    "What: 'Shooting takes your blood' - every 1,000 damage your guns deal costs health; guns use ammo as always and kills heal nothing",
+    "How much: 'Soft' - 0.5% per 1,000 damage (arena 10 costs 36% if you shoot everything; not my pick, middle)",
+    "Where it stops: 'At a sliver, as today' - your own shots never finish you",
+    "Empty Pockets: 'Same rule: it only takes' - guns use ammo as always, every 100 damage costs 10 Naira",
+    "Restarting: 'It sticks until you clear an arena' - quit or die before clearing one and the next Ascension run starts with the same curse",
+    "Quick picks: Do it - what a shot cost rises off the health ring and the CURSED tag blinks; Frailty in online runs too. Leave - a new name, the old deal as a rare perk, marking the old runs on the boards"
+   ]
+  },
+  {
+   "id": "custom-ui",
+   "title": "custom UI",
+   "ask": "The UI Right now can be a bit confusing with MAX HP, the general vibe of the mod and a couple of other things, can we make it ourselves? make a bunch of options on how to tacke this problem.",
+   "source": "You, 2026-12-20",
+   "area": "gameplay",
+   "priority": "next",
+   "rank": 95,
+   "stage": "asked",
+   "created": "2026-12-20T12:40:55+01:00",
+   "updated": "2026-12-20T12:40:55+01:00",
+   "history": [
+    {
+     "at": "2026-12-20T12:40:55+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-20T12:40:55+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Claude: make a workshop"
     }
    ],
    "sent": {
     "what": "workshop",
-    "at": "2026-12-20T12:13:14+01:00"
+    "at": "2026-12-20T12:40:55+01:00"
    }
   }
  ],
  "workshops": [
+  {
+   "url": "https://claude.ai/artifact/VGyJ8FRVN9NVD2tXx5ApFx",
+   "title": "Frailty rework",
+   "date": "2026-12-20",
+   "state": "answered",
+   "about": "Five questions: what Frailty does (shooting takes your blood, less max health, half healing, or the same no-ammo deal at an honest price), how much it takes, where it stops (a sliver, a quarter, or it can kill), whether Empty Pockets gets the same fix (it has the same no-ammo hole and holds the deepest endless run, 210 arenas), and what happens when a player restarts until they draw a curse they like; plus 5 quick picks (show what a shot costs, online runs, a new name, the old deal as a rare perk, marking the old runs on the boards) and an ideas box"
+  },
   {
    "url": "https://claude.ai/artifact/W4UzXGamYxhWEEw7bmBQkZ",
    "title": "Merchant and announcer voice",
