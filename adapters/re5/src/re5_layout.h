@@ -1269,6 +1269,10 @@ constexpr std::size_t kEm82Flags = 0x1BB4;
 constexpr std::uint32_t kEm82RageBit = 0x1000;
 constexpr std::size_t kEm82RageTimer = 0x1F90;
 constexpr std::size_t kPlayerWeaponCell = 0x2DD8;  // int32: the grid cell of what is in the hands
+// int32: the grid cell the hands go back to once the knife or an item is put away: kept as they take it (the weapon change's
+// start 0x00C8C350, 0x00C8D0B0, 0x00C8D2E0; the knife of a melee 0x00B7AAD1), read back by 0x00B5A780, 0x00B6C4E8, 0x00B7AB38
+// (9, the knife's own: bare hands). Static analysis 2026-12-20: the cells moved meanwhile, it names another gun (gun_cells.h).
+constexpr std::size_t kPlayerReturnCell = 0x2630;
 // The motion slot (kMotionLists) of the hold of the gun in the hands: the change of weapon 0x00B73B50 puts the gun's own list
 // there (0x00B5A7A0 (cell, 5): the gun's unit slot 1 for Chris's body, 2 for Sheva's, by the byte below), and leaves the old
 // one there, without a word, while 0x00C4D9B0 finds the gun's unit not live. Slot 6: the gun being drawn (the weapon_change

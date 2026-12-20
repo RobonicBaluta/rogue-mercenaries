@@ -104,6 +104,8 @@
 #include "bag_reload.h"
 #include "twin_boss.h"
 #include "signal_flare.h"
+#include "gun_cells.h"
+#include "give_guard.h"
 #include "hourglass_signs.h"
 #include "organize_rows.h"
 #include "hud_names.h"
@@ -8331,6 +8333,9 @@ private:
         } else if (key == st::kHourglass) {
             g->settings.hourglassSigns = valuerows::Step(hgsigns::Clamp(g->settings.hourglassSigns), step, 3);
             RM_LOGI("hourglass signs: %s (MOD SETTINGS)", hgsigns::Key(g->settings.hourglassSigns));
+        } else if (key == st::kGunCells) {
+            g->settings.gunsGoTo = valuerows::Step(guncells::Clamp(g->settings.gunsGoTo), step, guncells::kModes);
+            RM_LOGI("gun cells: GUNS GO TO %s (MOD SETTINGS)", guncells::Key(g->settings.gunsGoTo));
         } else if (key == st::kLobbies) {
             // DISCORD LOBBIES: WITH MY NAME, WITHOUT MY NAME, OFF, ASK ME (F1 "post").
             static constexpr lobbypost::Consent kOrder[] = {lobbypost::Consent::Name, lobbypost::Consent::Anon, lobbypost::Consent::Off,
@@ -9437,6 +9442,11 @@ private:
                                              {hgsigns::Value(hgsigns::kAfterFights), hgsigns::Value(hgsigns::kAlways),
                                               hgsigns::Value(hgsigns::kOff)},
                                              hgsigns::Clamp(g->settings.hourglassSigns), "clock", false));
+                // Which cells of the bag a new gun goes to ("Weapons where your hand is", 2026-12-20; gun_cells.h).
+                add(st::kGunCells, valueRow("GUNS GO TO", guncells::Help(g->settings.gunsGoTo),
+                                            {guncells::Value(guncells::kAuto), guncells::Value(guncells::kController),
+                                             guncells::Value(guncells::kKeyboard), guncells::Value(guncells::kOff)},
+                                            guncells::Clamp(g->settings.gunsGoTo), "handgun", false));
                 // Public lobbies on the mod's Discord (the Online: The Next Things workshop, 2026-12-19, F1 "post"; lobby_post.h).
                 add(st::kLobbies, valueRow("DISCORD LOBBIES", DiscordLobbiesHelp(),
                                            {lobbypost::Label(lobbypost::Consent::Name), lobbypost::Label(lobbypost::Consent::Anon),
@@ -13770,6 +13780,16 @@ void StripToPistol() {
 // in this match only (build_weapons.h); -1 until a run starts here (a resumed run carries its guns as they were).
 int g_buildStartGeneration = -1;
 
+// Guns on the cells the hand reaches (gun_cells_drive.inc): this player's grid was laid out for this match, the run's first
+// (`start`: the bag it starts with, which is placed) or as it was carried (nothing in it moves); the player themselves laid it
+// out (RE5's own item box); they put something in `cell` (ORGANIZE).
+void GunCellsLaidOut(bool start);
+void GunCellsByHand();
+void GunCellsHand(int cell);
+// The cells they put things in themselves, each seat's a bit a cell: saved with the run and given back to it.
+std::array<unsigned, 2> GunCellsOwn();
+void KeepGunCells(const std::string& run, std::array<unsigned, 2> cells);
+
 // The rolled loadout's equipment, at the first arena. Items without a game id stay run-only.
 void ApplyLoadoutToInventory() {
     if (!engine::Caps().inventory || !engine::LocalPlayer()) {
@@ -13781,6 +13801,7 @@ void ApplyLoadoutToInventory() {
     for (const rm::LoadoutItem& item : g->run->state().loadout.items) {
         if (item.game_item >= 0) GiveItem(("loadout " + item.id).c_str(), item.game_item, item.count);
     }
+    GunCellsLaidOut(true);
 }
 
 // Items perks earned since the last tick.
@@ -14884,6 +14905,7 @@ void ApplyCarriedInventory() {
         const int cell = ReadOr<std::int32_t>(slot + kSlotCell, -1);
         if (cell >= 0 && cell < kGridCells && ++inCell[static_cast<std::size_t>(cell)] == 2) RM_LOGW("inventory: cell %d holds two records", cell + 1);
     }
+    GunCellsLaidOut(false);
 }
 
 // Health carries over a stage change (a new match starts at full health).
@@ -24542,6 +24564,8 @@ void SettleStartingGunSwaps(double now) {
         it = g_startGunSwaps.erase(it);
     }
 }
+
+#include "gun_cells_drive.inc"
 
 // A head a player's shot bursts is a kill (the user, 2026-11-24: "if the crit explodes the head,
 // there's a chance that they still have enough hp to go by, that shouldn't be the case, its
@@ -36119,7 +36143,11 @@ int PlaceStashInCell(int index, int cell, std::string& why) {
             for (int i = static_cast<int>(g_runInBox.stash.size()) - 1; i >= 0; --i) {
                 const auto& r = g_runInBox.stash[static_cast<std::size_t>(i)];
                 if (static_cast<std::uint32_t>(r[0] | (r[1] << 8)) != target.id) continue;
-                TakeFromStash(i, ignored);
+                if (TakeFromStash(i, ignored)) {
+                    const int back = NewGridCell(before);
+                    if (back >= 0 && back != cell && !ReadGrid()[static_cast<std::size_t>(cell)].record) SwapGridCells(back, cell);
+                    GunCellsHand(cell);  // where it was: nothing new came in
+                }
                 break;
             }
         }
@@ -36134,6 +36162,7 @@ int PlaceStashInCell(int index, int cell, std::string& why) {
     } else {
         RM_LOGI("organize: player %d put the stored %04X in cell %d", seat, id, cell + 1);
     }
+    GunCellsHand(cell);
     return 1;
 }
 
@@ -36222,6 +36251,7 @@ std::string AdapterResumeState() {
     j["counts"] = g->transition.counts;
     j["guns"] = g->transition.guns;
     j["hp"] = g->transition.hp;
+    j["own_cells"] = GunCellsOwn();  // what the player put where themselves stays there (gun_cells.h)
     nlohmann::json stash = nlohmann::json::array();
     // This run's storage only (S3: the run's start is saved too, while another run's may still be held here).
     const bool ownStash = g_runInBox.runId == g->run->state().run_id;
@@ -36271,6 +36301,8 @@ bool RestoreAdapterResumeState(const std::string& text) {
         if (j.contains("counts")) g->transition.counts = j.at("counts").get<std::array<int, 9>>();
         if (j.contains("guns")) g->transition.guns = j.at("guns").get<std::array<std::string, 9>>();
         g->transition.hp = j.value("hp", -1);
+        KeepGunCells(g->run->state().run_id,
+                     j.contains("own_cells") ? j.at("own_cells").get<std::array<unsigned, 2>>() : std::array<unsigned, 2>{});
         g_runInBox.runId = g->run->state().run_id;
         g_runInBox.remainder = j.value("remainder", std::int64_t{0});
         g_runInBox.stash.clear();
@@ -37052,6 +37084,7 @@ void TakeRunFromSave(std::uintptr_t save) {
     const std::int64_t worth = SaleWorth(after);
     // What the match cannot take (a gun whose model is not loaded here) goes to the stash.
     ApplyCarriedInventory();
+    GunCellsByHand();  // where they put things there, they stay
     const auto gold = static_cast<std::int64_t>(ReadOr<std::uint32_t>(save + kSaveGold, 0));
     std::int64_t delta = 0;
     // The Merchant (SaleShare 0.75): up to half again what the game paid, as the shop's half becomes three quarters.
@@ -39626,6 +39659,7 @@ private:
         // M10: player 1's pad is the mod's primary one; each player's own turn below.
         SetPrimaryPadUser(g->run->HasActiveRun() && g->run->SeatCount() > 1 ? PadUserOfSeat(0) : 0);
         WatchLobbyPads(now);
+        WatchHandDevices(now);  // what each player plays with (gun_cells_drive.inc)
         { ProfileScope p("tick:DriveOnlineSpecials"); DriveOnlineSpecials(now); }  // M11b B6
         { ProfileScope p("tick:StepPartnerLook"); StepPartnerLook(now); }  // his Uroboros and moves on the copy (2026-11-30)
         { ProfileScope p("tick:KeepBackGuns"); KeepBackGuns(); }  // the back gun's place after a borrowed motion
@@ -39889,10 +39923,13 @@ private:
                 ApplyItemGrants();
                 DriveTesterPick(now);
                 DriveBesideModels(now);
+                DriveGunCells(now);  // new guns on the cells the hand reaches: what was handed out is in, the hands not asked yet
                 DriveOnlyBuildWeapons(now);
                 DriveWeaponLevels(now);
                 DriveStanceFix();
                 KeepInfiniteGuns();
+            } else {
+                DriveGunCells(now);
             }
         });
         DriveHandsHold(now);

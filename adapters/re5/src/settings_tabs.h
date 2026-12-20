@@ -31,6 +31,7 @@ inline constexpr const char* kTopRight = "set/top-right";
 inline constexpr const char* kSniper = "set/sniper";
 inline constexpr const char* kHitShake = "set/hit-shake";
 inline constexpr const char* kHourglass = "set/hourglass";
+inline constexpr const char* kGunCells = "set/gun-cells";
 inline constexpr const char* kMusic = "set/music";
 inline constexpr const char* kMerchant = "set/merchant";
 inline constexpr const char* kAnnouncer = "set/announcer";
@@ -51,7 +52,7 @@ struct Place {
 };
 inline constexpr Place kPlaces[] = {
     {kHud, kHudTab},          {kHudSize, kHudTab},       {kMenuText, kHudTab},     {kTopRight, kHudTab},
-    {kSniper, kGameTab},      {kHitShake, kGameTab},     {kHourglass, kGameTab},
+    {kGunCells, kGameTab},    {kSniper, kGameTab},       {kHitShake, kGameTab},    {kHourglass, kGameTab},
     {kMusic, kSoundTab},      {kMerchant, kSoundTab},    {kAnnouncer, kSoundTab},
     {kName, kOnlineTab},      {kBoards, kOnlineTab},     {kLobbies, kOnlineTab},   {kSeasonTag, kOnlineTab}, {kSteamLink, kOnlineTab},
     {kMovement, kModsTab},    {kBingo, kModsTab},        {kEnemyMods, kModsTab},   {kFanMaps, kModsTab},

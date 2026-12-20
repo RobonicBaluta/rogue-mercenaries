@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "gun_cells.h"
 #include "hourglass_signs.h"
 #include "top_right_text.h"
 
@@ -231,6 +232,9 @@ struct Settings {
     // MOD SETTINGS > HOURGLASS SIGNS (the Hourglass pointer workshop, 2026-12-18; hourglass_signs.h): hgsigns::kAfterFights
     // (the default), kAlways (the sign as it was before) or kOff.
     int hourglassSigns = hgsigns::kDefault;
+    // MOD SETTINGS > GUNS GO TO (the user's answers on "Weapons where your hand is", 2026-12-20; gun_cells.h):
+    // guncells::kAuto (the default), kController, kKeyboard or kOff.
+    int gunsGoTo = guncells::kDefault;
     // The mod's own effects (rm/effects.h, effects_pack.h): <data>\\generated\\rmEffects.arc built from
     // the game's archives at start and loaded with a run's. Off: the game's own looks only.
     bool customEffects = true;

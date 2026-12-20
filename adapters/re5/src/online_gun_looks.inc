@@ -68,6 +68,9 @@ struct GridMirrorState {
 GridMirrorState g_gridMirror;
 constexpr int kGridMirrorLines = 40;  // the log's change lines an arena
 
+// The mod moved this player's guns to other cells (gun_cells_drive.inc): the partner's copy hears of it this tick.
+void HurryGridMirror() { g_gridMirror.sender.Hurry(); }
+
 void DriveGridMirror(double now) {
     GridMirrorState& s = g_gridMirror;
     if (!OnlineArenaOwnsMatch() || !g->match.inMatch || !engine::Caps().coopSendRecord) return;
@@ -77,8 +80,10 @@ void DriveGridMirror(double now) {
     online_grid_mirror::Grid grid;
     if (!ReadGridMirrorCells(local, grid)) return;
     if (s.generation != g->matchGeneration) {
+        const bool hurry = s.sender.hurry;  // said this tick, the new arena's first
         s = GridMirrorState{};
         s.generation = g->matchGeneration;
+        s.sender.hurry = hurry;
     }
     const std::size_t passesBefore = s.sender.passes;
     const std::vector<int> due = s.sender.Due(g->matchGeneration, grid, now);
@@ -164,6 +169,7 @@ void DriveCopyWatch(double now) {
         const auto item = static_cast<std::uint16_t>(ReadOr<std::uint32_t>(slot + re5::off::kSlotItemId, 0) & 0xFFFF);
         const auto cell = ReadOr<std::int32_t>(slot + re5::off::kSlotCell, -1);
         v.records[slot] = item;
+        v.cells[slot] = cell;
         if (cell >= 0 && cell < online_grid_mirror::kCells) cells[static_cast<std::size_t>(cell)] = item;
         if (cell == v.handsCell) v.handsRecord = slot;
     }
@@ -191,7 +197,7 @@ void DriveCopyWatch(double now) {
     }
     s.cells = cells;
     s.cellsKnown = true;
-    const online_grid_mirror::CopyActions a = s.watch.Observe(g->matchGeneration, v);
+    const online_grid_mirror::CopyActions a = s.watch.Observe(g->matchGeneration, v, now);
     if (a.clearBackCache) {
         const bool cleared = SafeStore<std::uintptr_t>(inv + re5::off::kInventoryBackGun, 0);
         RM_LOGI("online looks: the partner's copy's back gun named a record made anew (%08X): %s", static_cast<unsigned>(v.backCache),

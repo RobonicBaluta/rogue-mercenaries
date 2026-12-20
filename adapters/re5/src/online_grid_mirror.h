@@ -24,10 +24,16 @@
 // hands (the stream moves the hands only when the cell changes), and a record made again in the place of the copy's back gun
 // would be taken for it (research/re5-engine-map.md "The back gun"; the mod clears that cache for its own player). CopyWatch
 // says when to put the hands' cell in the hands again and when to clear the cache. No engine here, so the tests run it.
+//
+// A gun the mod moves to another cell while it is in the hands ("Weapons where your hand is", gun_cells.h) is both at once: the
+// stream's cell changes and so do two cells' records, in no order that is sure. Message 0x11 writes the record's state too (1:
+// in the hands), so the stream then finds its cell "in the hands" already and does not draw the gun made there. So the moved
+// cells go at once (Hurry), and CopyWatch draws a hands' cell whose record was made a moment ago, whichever came first.
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <utility>
 #include <vector>
 
 namespace rmre5::online_grid_mirror {
@@ -36,6 +42,7 @@ inline constexpr int kCells = 9;  // the grid; the knife's and the hands' cells 
 inline constexpr std::array<double, 3> kEarlyPasses{2.0, 6.0, 12.0};  // seconds into the arena: the whole grid
 inline constexpr double kPassEvery = 10.0;                            // then every cell this often
 inline constexpr double kSettle = 0.25;  // a cell that holds another gun is sent once it has stood this long
+inline constexpr double kMadeNow = 1.0;  // a record made this short a time ago is not in the copy's hands yet, whatever its state says
 
 /// One cell of a player's grid as message 0x11 carries it (0x0078BB80): its item (0 for none), count, state (+0x1C: 1 in the
 /// hands, 2 the last gun, 3 held out in a give) and nine level bytes.
@@ -61,8 +68,14 @@ struct Sender {
     std::array<double, kCells> differsSince{};    // when the cell first held another thing than the one sent (< 0: the same)
     std::size_t passes = 0;
     double nextPass = 0.0;
+    bool hurry = false;
+
+    /// The mod moved this player's things itself, all at once, with the partner's copy standing: what changed goes with the next
+    /// Due, not after kSettle, nor with the first pass (the bag a run starts with is laid out in the arena's first tick).
+    void Hurry() { hurry = true; }
 
     std::vector<int> Due(int gen, const Grid& now, double t) {
+        const bool hurried = std::exchange(hurry, false);
         if (gen != generation) {
             *this = Sender{};
             generation = gen;
@@ -77,7 +90,7 @@ struct Sender {
             for (int c = 0; c < kCells; ++c) out.push_back(c);
             return out;
         }
-        if (passes == 0) return out;  // before the first pass the partner's copy may not stand yet: the pass carries it all
+        if (passes == 0 && !hurried) return out;  // before the first pass the partner's copy may not stand yet: the pass carries it all
         for (int c = 0; c < kCells; ++c) {
             const auto i = static_cast<std::size_t>(c);
             if (known[i] && SameThing(now[i], sent[i])) {
@@ -85,7 +98,7 @@ struct Sender {
                 continue;
             }
             if (differsSince[i] < 0.0) differsSince[i] = t;
-            if (t - differsSince[i] >= kSettle) out.push_back(c);
+            if (hurried || t - differsSince[i] >= kSettle) out.push_back(c);
         }
         return out;
     }
@@ -120,6 +133,7 @@ inline void ApplyNative(Grid& copy, int cell, const Cell& m) {
 /// cell its hands hold (+0x2DD8) and that cell's record, and its back-gun cache (+0x484).
 struct CopyView {
     std::map<std::uintptr_t, std::uint16_t> records;  // record -> its item
+    std::map<std::uintptr_t, int> cells;              // record -> its cell
     int handsCell = -1;
     std::uintptr_t handsRecord = 0;
     std::uintptr_t backCache = 0;
@@ -135,29 +149,43 @@ struct CopyActions {
 struct CopyWatch {
     int generation = -1;
     CopyView last;
+    std::map<std::uintptr_t, double> madeAt;  // the records the game made anew, and when
 
-    CopyActions Observe(int gen, const CopyView& now) {
+    CopyActions Observe(int gen, const CopyView& now, double t) {
         CopyActions a;
         if (gen != generation) {
             generation = gen;
             last = now;
+            madeAt.clear();
             return a;
         }
         const auto itemOf = [](const CopyView& v, std::uintptr_t record) -> int {
             const auto it = v.records.find(record);
             return it == v.records.end() ? -1 : it->second;
         };
-        // The cell in the hands holds another item than a tick ago while the hands stayed on it: the game made its record anew.
-        if (now.handsCell >= 0 && now.handsCell == last.handsCell && now.handsRecord != 0) {
-            const int before = last.handsRecord ? itemOf(last, last.handsRecord) : -1;
-            const int after = itemOf(now, now.handsRecord);
-            if (after > 0 && (now.handsRecord != last.handsRecord || after != before)) a.equipAgain = true;
+        const auto cellOf = [](const CopyView& v, std::uintptr_t record) -> int {
+            const auto it = v.cells.find(record);
+            return it == v.cells.end() ? -1 : it->second;
+        };
+        // A record of the copy never changes its item or its cell: another one at its address is a new record (one cleared and
+        // one made between two looks: a gun that went to another cell).
+        const auto madeAnew = [&](std::uintptr_t record) {
+            const int after = itemOf(now, record);
+            return after > 0 && (after != itemOf(last, record) || cellOf(now, record) != cellOf(last, record));
+        };
+        std::erase_if(madeAt, [&](const auto& m) { return t - m.second > kMadeNow || itemOf(now, m.first) <= 0; });
+        for (const auto& [record, item] : now.records) {
+            if (madeAnew(record)) madeAt[record] = t;
         }
-        // The back-gun cache names a record that is gone or holds another item than it did.
+        // The hands' cell holds a record made anew: either while the hands stayed on it, or as they came to it (a gun that moved
+        // with them). The hands going to a gun that stood there is the stream's own, and it draws that one.
+        if (now.handsCell >= 0 && now.handsRecord != 0 && itemOf(now, now.handsRecord) > 0) {
+            const bool other = now.handsRecord != last.handsRecord || madeAnew(now.handsRecord);
+            a.equipAgain = now.handsCell == last.handsCell ? other : madeAt.count(now.handsRecord) != 0;
+        }
+        // The back-gun cache names a record that is gone or was made anew.
         if (now.backCache != 0) {
-            const int after = itemOf(now, now.backCache);
-            const int before = itemOf(last, now.backCache);
-            if (after <= 0 || (before > 0 && before != after)) a.clearBackCache = true;
+            a.clearBackCache = itemOf(now, now.backCache) <= 0 || (itemOf(last, now.backCache) > 0 && madeAnew(now.backCache));
         }
         last = now;
         if (a.clearBackCache) last.backCache = 0;

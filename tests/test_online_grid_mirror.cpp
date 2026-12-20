@@ -8,6 +8,7 @@
 #include <array>
 #include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "../adapters/re5/src/online_arena_codec.h"
@@ -215,43 +216,149 @@ TEST_CASE("o-looks: the partner's copy: a new gun in its hands' cell goes to its
     v.handsCell = 0;
     v.handsRecord = 0x1000;
     v.backCache = 0x1060;  // the gatling on its back
-    CHECK(w.Observe(1, v) == gm::CopyActions{});  // the first look only learns
-    CHECK(w.Observe(1, v) == gm::CopyActions{});
+    CHECK(w.Observe(1, v, 1.0) == gm::CopyActions{});  // the first look only learns
+    CHECK(w.Observe(1, v, 2.0) == gm::CopyActions{});
     // The partner's PC sent a magnum into cell 0, the one in the hands: the record made anew.
     auto now = v;
     now.records.erase(0x1000);
     now.records[0x1090] = 0x0111;
     now.handsRecord = 0x1090;
-    CHECK(w.Observe(1, now).equipAgain);
-    CHECK_FALSE(w.Observe(1, now).equipAgain);  // once
+    CHECK(w.Observe(1, now, 3.0).equipAgain);
+    CHECK_FALSE(w.Observe(1, now, 4.0).equipAgain);  // once
     // The hands moved to another cell (the game's stream does that itself): nothing.
     auto moved = now;
     moved.handsCell = 1;
     moved.handsRecord = 0x1030;
-    CHECK(w.Observe(1, moved) == gm::CopyActions{});
+    CHECK(w.Observe(1, moved, 5.0) == gm::CopyActions{});
     // The gatling's cell made anew as a rifle in the same place: the cache forgotten, once.
     auto again = moved;
     again.records[0x1060] = 0x0116;
-    const auto a = w.Observe(1, again);
+    const auto a = w.Observe(1, again, 6.0);
     CHECK(a.clearBackCache);
     CHECK_FALSE(a.equipAgain);
     again.backCache = 0;
-    CHECK(w.Observe(1, again) == gm::CopyActions{});
+    CHECK(w.Observe(1, again, 7.0) == gm::CopyActions{});
     // A cache naming a record that is gone.
     auto gone = again;
     gone.backCache = 0x2000;
-    CHECK(w.Observe(1, gone).clearBackCache);
+    CHECK(w.Observe(1, gone, 8.0).clearBackCache);
     // The hands' cell empty, then a gun made there: to the hands.
     gm::CopyWatch e;
     gm::CopyView empty;
     empty.handsCell = 4;
-    (void)e.Observe(7, empty);
+    (void)e.Observe(7, empty, 9.0);
     auto made = empty;
     made.records[0x1200] = 0x010B;
     made.handsRecord = 0x1200;
-    CHECK(e.Observe(7, made).equipAgain);
+    CHECK(e.Observe(7, made, 10.0).equipAgain);
     // A new match starts over (no action on its first look).
-    CHECK(e.Observe(8, now) == gm::CopyActions{});
+    CHECK(e.Observe(8, now, 11.0) == gm::CopyActions{});
+}
+
+TEST_CASE("o-looks: cells the mod moved itself go at once, and once", "[online][online-grid-mirror][gun-cells]") {
+    gm::Sender s;
+    gm::Grid own = RunGrid();
+    // The bag laid out in the arena's first tick: all of it goes then, and again with the first pass.
+    s.Hurry();
+    const auto first = s.Due(1, own, 0.0);
+    CHECK(first.size() == 9);
+    CHECK(s.passes == 0);
+    for (const int c : first) s.Sent(c, own[static_cast<std::size_t>(c)]);
+    CHECK(s.Due(1, own, 0.05).empty());
+    CHECK(s.Due(1, own, 1.0).empty());
+    CHECK(s.Due(1, own, 2.0).size() == 9);
+    REQUIRE(s.passes == 1);
+    // The magnum from cell 3 to cell 1, the rounds that were there to cell 3.
+    std::swap(own[3], own[1]);
+    s.Hurry();
+    CHECK(s.Due(1, own, 3.0) == std::vector<int>{1, 3});
+    // The game did not take them (nothing Sent): they go the ordinary way, a quarter second on.
+    CHECK(s.Due(1, own, 3.05).empty());
+    CHECK(s.Due(1, own, 3.30) == std::vector<int>{1, 3});
+    for (const int c : {1, 3}) s.Sent(c, own[static_cast<std::size_t>(c)]);
+    CHECK(s.Due(1, own, 3.35).empty());
+    s.Hurry();
+    CHECK(s.Due(1, own, 3.40).empty());  // nothing changed: nothing goes
+    own[6] = Gun(0x0116, 5, 0);          // and the next gun bought waits its quarter second again
+    CHECK(s.Due(1, own, 3.50).empty());
+    CHECK(s.Due(1, own, 3.80) == std::vector<int>{6});
+}
+
+TEST_CASE("o-looks: the partner's copy: the gun in the hands moved to another cell is drawn there, whatever came first",
+          "[online][online-grid-mirror][gun-cells]") {
+    // The handgun in the hands at cell 0, its rounds at cell 1.
+    gm::CopyView v;
+    v.records = {{0x1000, 0x0102}, {0x1030, 0x0103}, {0x1060, 0x0115}};
+    v.cells = {{0x1000, 0}, {0x1030, 1}, {0x1060, 4}};
+    v.handsCell = 0;
+    v.handsRecord = 0x1000;
+    // Their PC put it on cell 1 and the rounds on cell 0: both records made anew.
+    gm::CopyView after = v;
+    after.records = {{0x1000, 0x0103}, {0x1030, 0x0102}, {0x1060, 0x0115}};
+    after.handsCell = 1;
+    after.handsRecord = 0x1030;
+
+    SECTION("the cells and the hands at once") {
+        gm::CopyWatch w;
+        (void)w.Observe(1, v, 10.0);
+        CHECK(w.Observe(1, after, 10.05).equipAgain);
+        CHECK_FALSE(w.Observe(1, after, 10.10).equipAgain);  // once
+    }
+    SECTION("the cells first, the hands two ticks later") {
+        gm::CopyWatch w;
+        (void)w.Observe(1, v, 10.0);
+        gm::CopyView cells = after;
+        cells.handsCell = 0;
+        cells.handsRecord = 0x1000;
+        (void)w.Observe(1, cells, 10.05);
+        (void)w.Observe(1, cells, 10.10);
+        CHECK(w.Observe(1, after, 10.15).equipAgain);
+        CHECK_FALSE(w.Observe(1, after, 10.20).equipAgain);
+    }
+    SECTION("the hands first, on a cell that was empty") {
+        gm::CopyWatch w;
+        (void)w.Observe(1, v, 10.0);
+        gm::CopyView hands = v;
+        hands.handsCell = 3;
+        hands.handsRecord = 0;
+        CHECK(w.Observe(1, hands, 10.05) == gm::CopyActions{});
+        gm::CopyView there = hands;
+        there.records.erase(0x1000);
+        there.cells.erase(0x1000);
+        there.records[0x1090] = 0x0102;
+        there.cells[0x1090] = 3;
+        there.handsRecord = 0x1090;
+        CHECK(w.Observe(1, there, 10.10).equipAgain);
+    }
+    SECTION("the same record address with the same gun in another cell (cleared and made again between two looks)") {
+        gm::CopyWatch w;
+        (void)w.Observe(1, v, 10.0);
+        gm::CopyView there = v;
+        there.cells[0x1000] = 3;
+        there.handsCell = 3;
+        CHECK(w.Observe(1, there, 10.05).equipAgain);
+        // And the gun on the back the same way: its cache names the old object.
+        there.backCache = 0x1060;
+        CHECK(w.Observe(1, there, 10.10) == gm::CopyActions{});
+        there.cells[0x1060] = 5;
+        CHECK(w.Observe(1, there, 10.15).clearBackCache);
+    }
+    SECTION("a change of weapon to a gun that stood there: the stream draws it, nothing again") {
+        gm::CopyWatch w;
+        (void)w.Observe(1, v, 10.0);
+        gm::CopyView made = v;
+        made.records[0x1090] = 0x010B;  // a shotgun bought
+        made.cells[0x1090] = 3;
+        (void)w.Observe(1, made, 10.05);
+        gm::CopyView later = made;
+        later.handsCell = 3;
+        later.handsRecord = 0x1090;
+        CHECK(w.Observe(1, later, 12.0) == gm::CopyActions{});
+        gm::CopyView back = later;
+        back.handsCell = 0;
+        back.handsRecord = 0x1000;
+        CHECK(w.Observe(1, back, 12.5) == gm::CopyActions{});
+    }
 }
 
 TEST_CASE("o-looks: each seat's named guns as a mask, and back to the guns and their base items", "[online][online-gun-looks]") {

@@ -72,6 +72,8 @@ Settings LoadSettings(const Paths& paths, std::string* error) {
                 settings.voiceAnnouncerVolume = std::clamp(json.value("voice_announcer_volume", settings.voiceAnnouncerVolume), 0, 10);
                 // MOD SETTINGS' HOURGLASS SIGNS; not there (a file from 0.3.9f or before): AFTER FIGHTS, the default.
                 settings.hourglassSigns = hgsigns::FromKey(json.value("hourglass_signs", std::string()), settings.hourglassSigns);
+                // MOD SETTINGS' GUNS GO TO; not there (a file from 0.3.9i or before): AUTO, the default.
+                settings.gunsGoTo = guncells::FromKey(json.value("guns_go_to", std::string()), settings.gunsGoTo);
             } catch (const std::exception&) {
                 // A broken per-user file leaves adapter.json's values and defaults in place.
             }
@@ -139,6 +141,7 @@ bool SaveMenuSettings(const Paths& paths, const Settings& settings) {
         {"online_logs", settings.onlineLogs},  // MOD SETTINGS' ONLINE LOGS (P1 "ask", public builds)
         {"hit_shake", settings.hitShake},    // MOD SETTINGS' HIT SHAKE (his Uroboros form's big hits)
         {"hourglass_signs", hgsigns::Key(settings.hourglassSigns)},  // MOD SETTINGS' HOURGLASS SIGNS
+        {"guns_go_to", guncells::Key(settings.gunsGoTo)},  // MOD SETTINGS' GUNS GO TO
         {"voice_merchant", settings.voiceMerchant},      // the SHOP's VOICES tab (rm/voices.h)
         {"voice_announcer", settings.voiceAnnouncer},
         {"voice_merchant_volume", std::clamp(settings.voiceMerchantVolume, 0, 10)},  // MOD SETTINGS' VOICES
