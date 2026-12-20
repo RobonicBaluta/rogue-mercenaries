@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-20T10:55:36+01:00",
+ "updated": "2026-12-20T12:13:14+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -10501,7 +10501,7 @@
    "rank": 46,
    "stage": "building",
    "created": "2026-12-10T23:39:22+01:00",
-   "updated": "2026-12-20T10:32:03+01:00",
+   "updated": "2026-12-20T12:02:50+01:00",
    "history": [
     {
      "at": "2026-12-10T23:39:22+01:00",
@@ -10715,9 +10715,21 @@
      "by": "claude",
      "stage": "building",
      "text": "Next: what your partner sees of you (o-looks): your copy on your partner's screen carrying your real guns, not your costume's own, and your gun looks there when they have the pack. Finding first how each PC builds the partner's copy and its guns"
+    },
+    {
+     "at": "2026-12-20T11:07:29+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "What your partner sees of you (o-looks): found the game's own co-op message that rewrites one grid square of the partner's copy (0x11, item + count + levels); each PC now sends its own grid through it (at the arena start, on a change, every 10 s), the partner's copy takes a new gun into its hands, and the host's heartbeat says who holds which named gun so both PCs put the pack's model on it (when that PC has the pack). Tests building"
+    },
+    {
+     "at": "2026-12-20T12:02:50+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "What your partner sees of you (o-looks): built and tested (all 1879 tests, a second read's fixes in, negative controls); waiting for the merge gate behind another card, then landing and installing on both PCs"
     }
    ],
-   "progress": "Next: what your partner sees of you (o-looks): your copy on your partner's screen carrying your real guns, not your costume's own, and your gun looks there when they have the pack. Finding first how each PC builds the partner's copy and its guns",
+   "progress": "What your partner sees of you (o-looks): built and tested (all 1879 tests, a second read's fixes in, negative controls); waiting for the merge gate behind another card, then landing and installing on both PCs",
    "workshop": {
     "url": "https://claude.ai/artifact/Mtt1fAAf4hLrjkNE7m4QKm",
     "title": "Online: The Next Things"
@@ -17296,9 +17308,9 @@
    "area": "online",
    "priority": "next",
    "rank": 89,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-19T21:24:34+01:00",
-   "updated": "2026-12-20T10:41:00+01:00",
+   "updated": "2026-12-20T11:53:32+01:00",
    "history": [
     {
      "at": "2026-12-19T21:24:34+01:00",
@@ -17341,9 +17353,16 @@
      "by": "claude",
      "stage": "building",
      "text": "landing through the gate (second try): x2.0 and x1.5 in economy.json, the at-once cap in the logs; the second read found eight tests still pinning 50 and two wrong numbers in my notes (Oil Refinery is narrow and keeps its 9 at once; Chela's half dream 4 -> 3), fixed"
+    },
+    {
+     "at": "2026-12-20T11:53:32+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Co-op now has twice a solo arena's enemies (was 2.5 times) and up to 1.5 times as many at once (was 1.8), online and split screen alike, as you picked. Arena 1: 40 enemies and up to 9 at once (was 50 and 11). Bosses, champions and break-ins are as before. The at-once cap is in the logs now. On both PCs: test DLL 0343CFDD with its economy.json (both need it, or the online start refuses). Correction to the page: Oil Refinery is a narrow map and always kept its own 9 at once, so it stays 9 (the page said 16, then 14); its total goes 75 -> 60.",
+     "commit": "d1e2720e"
     }
    ],
-   "progress": "landing through the gate (second try): x2.0 and x1.5 in economy.json, the at-once cap in the logs; the second read found eight tests still pinning 50 and two wrong numbers in my notes (Oil Refinery is narrow and keeps its 9 at once; Chela's half dream 4 -> 3), fixed",
+   "progress": "Co-op now has twice a solo arena's enemies (was 2.5 times) and up to 1.5 times as many at once (was 1.8), online and split screen alike, as you picked. Arena 1: 40 enemies and up to 9 at once (was 50 and 11). Bosses, champions and break-ins are as before. The at-once cap is in the logs now. On both PCs: test DLL 0343CFDD with its economy.json (both need it, or the online start refuses). Correction to the page: Oil Refinery is a narrow map and always kept its own 9 at once, so it stays 9 (the page said 16, then 14); its total goes 75 -> 60.",
    "workshop": {
     "url": "https://claude.ai/artifact/Xm3gFiQtaG4hrAjJU66qzQ",
     "title": "Fewer enemies online"
@@ -17354,6 +17373,36 @@
     "Q2 \"A fifth fewer: x2.0 and x1.5\" (Halfway's numbers, 1 to 10 Dec): arena 1 40 (was 50), Oil Refinery 60 and up to 14 at once (75 and 16), a tier-3 arena 76 and 18 (95 and 22)",
     "Q3 \"Online and split screen\": one co-op number again, for both ways of playing two",
     "As the page decided: bosses' health and adds, champions, break-ins and the elites' cap unchanged; Chela's swarm and the ambush follow the at-once number; kills pay as now; no lobby setting; par time stays; both PCs need the build"
+   ],
+   "checks": [
+    {
+     "text": "Online, arena 1: 40 enemies (was 50), never more than 9 standing at once. The host's adapter.log reads 'online combat: started epoch=... enemies=40 at once 9'.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Online, later arenas: an Assault 60 (was 75), a Push 56 (70), up to 15 at once on most maps (18); a Siege 76 (95) and a Gauntlet 68 (85), up to 18 at once (22). Each arena should feel about a fifth smaller and end sooner, still busy.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Split screen, arena 1: also 40 enemies and up to 9 at once (rm_events.jsonl arena_started: \"budget\":40 and \"max_alive\":9).",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Unchanged: a boss's health and its adds, champions, break-ins. Online Chela's Dream: still 5 Reapers at once (half the dream: 3, was 4).",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "A host at an Ascension level with Crowded still starts the online run: arena 1 has 50 (40 x 1.25), no 'Advertised enemy budget differs'.",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "d1e2720e"
    ]
   },
   {
@@ -17364,9 +17413,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 90,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-19T23:34:31+01:00",
-   "updated": "2026-12-20T10:53:22+01:00",
+   "updated": "2026-12-20T11:19:40+01:00",
    "history": [
     {
      "at": "2026-12-19T23:34:31+01:00",
@@ -17403,10 +17452,28 @@
      "by": "claude",
      "stage": "building",
      "text": "Needs you: Still not live (checked 20 Dec 10:5x). To do: 1) on this PC open a terminal in G:\\Projects\\re5mod and run claude; 2) type /mcp, pick supabase, Authenticate, sign in on the Supabase page that opens and Authorize; 3) paste: Do build/deploy/season-desk-fine/DEPLOY.txt (desk card the-season-desk-function-has-no-fine-yet). It also adds 0.3.9h to the versions that post."
+    },
+    {
+     "at": "2026-12-20T11:19:40+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Deployed 2026-12-20 from a terminal session (build/deploy/season-desk-fine/DEPLOY.txt): 0.3.9h in versions with bounty on; migration review_fine applied (live 20261220095930, the check takes 'fine'); season-desk v7 live (main's index, review, receipt, notices, lobbies + 7e8402e's season files), read back: all ten files equal the staged ones. Probed with the desk key: runs_page {limit:1} answers a row with its record, review_fine and review_hold without an id answer 400 'bad run id', review_list as before. season-desk's lobbies action answers 500 until the lobbies migration is applied. Details "
     }
    ],
-   "progress": "Reading the season-desk function and its Fine action before deploying",
-   "waiting": "Still not live (checked 20 Dec 10:5x). To do: 1) on this PC open a terminal in G:\\Projects\\re5mod and run claude; 2) type /mcp, pick supabase, Authenticate, sign in on the Supabase page that opens and Authorize; 3) paste: Do build/deploy/season-desk-fine/DEPLOY.txt (desk card the-season-desk-function-has-no-fine-yet). It also adds 0.3.9h to the versions that post."
+   "progress": "Deployed 2026-12-20 from a terminal session (build/deploy/season-desk-fine/DEPLOY.txt): 0.3.9h in versions with bounty on; migration review_fine applied (live 20261220095930, the check takes 'fine'); season-desk v7 live (main's index, review, receipt, notices, lobbies + 7e8402e's season files), read back: all ten files equal the staged ones. Probed with the desk key: runs_page {limit:1} answers a row with its record, review_fine and review_hold without an id answer 400 'bad run id', review_list as before. season-desk's lobbies action answers 500 until the lobbies migration is applied. Details ",
+   "waiting": "",
+   "checks": [
+    {
+     "text": "Rogue Desk > Boards > a run over the line > Fine: it leaves the Suspicious list and stays on the board",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Boards tab no longer says it reads the public boards (runs_page answers)",
+     "result": "",
+     "note": ""
+    }
+   ]
   },
   {
    "id": "curse-hud-notification",
@@ -17424,7 +17491,7 @@
    "suggestions": [
     "1583867672997789819"
    ],
-   "updated": "2026-12-20T10:52:29+01:00",
+   "updated": "2026-12-20T11:34:24+01:00",
    "history": [
     {
      "at": "2026-12-20T10:19:36+01:00",
@@ -17467,9 +17534,15 @@
      "by": "claude",
      "stage": "building",
      "text": "The card, the tag, the RUN card, the toast and the online wire are written; building and testing now"
+    },
+    {
+     "at": "2026-12-20T11:34:24+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Built and tested (all 39 Win32 test groups; the second read's 4 catches fixed); landing through the gate, queued behind another landing; then the install on both PCs"
     }
    ],
-   "progress": "The card, the tag, the RUN card, the toast and the online wire are written; building and testing now",
+   "progress": "Built and tested (all 39 Win32 test groups; the second read's 4 catches fixed); landing through the gate, queued behind another landing; then the install on both PCs",
    "workshop": {
     "url": "https://claude.ai/artifact/FPvufxoM9eaqJ9kzLyyTmy",
     "title": "Curse HUD Notification"
@@ -17500,7 +17573,7 @@
    "suggestions": [
     "1582915546628755636"
    ],
-   "updated": "2026-12-20T10:44:17+01:00",
+   "updated": "2026-12-20T11:52:34+01:00",
    "history": [
     {
      "at": "2026-12-20T10:20:42+01:00",
@@ -17543,9 +17616,27 @@
      "by": "claude",
      "stage": "building",
      "text": "RE4 isn't installed on either PC (both RE4 folders hold only settings), so its Merchant can't be cut yet. Install RE4 on G: (the remake, or the 2005 one if that's the Merchant you mean) and I'll add his pack; everything else goes ahead."
+    },
+    {
+     "at": "2026-12-20T11:00:36+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Voice player in the mod (two streams of its own, the announcer's stamp on the HUD); now the moments' hooks offline and online, then MOD SETTINGS' two volumes and the SHOP's VOICES tab. Packs half rendered (165 of 354 lines)"
+    },
+    {
+     "at": "2026-12-20T11:19:07+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "All moments hooked (offline and online), MOD SETTINGS' MERCHANT VOICE and ANNOUNCER rows, the SHOP's VOICES tab (4 packs to buy), packs shipped as .ogg (4.3 MB), and Rogue Desk's Voices view (hear packs, make a line in up to 8 voices, keep one, add a pack). Now: building and testing (one compiler at a time: the PC is short on memory)"
+    },
+    {
+     "at": "2026-12-20T11:52:34+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Built and tested (voices 11 cases, online shop, economy, persistence, desk 41 checks) with the second read's fixes in; landing through the gate after the Fewer enemies landing, then installing on both PCs"
     }
    ],
-   "progress": "RE4 isn't installed on either PC (both RE4 folders hold only settings), so its Merchant can't be cut yet. Install RE4 on G: (the remake, or the 2005 one if that's the Merchant you mean) and I'll add his pack; everything else goes ahead.",
+   "progress": "Built and tested (voices 11 cases, online shop, economy, persistence, desk 41 checks) with the second read's fixes in; landing through the gate after the Fewer enemies landing, then installing on both PCs",
    "workshop": {
     "url": "https://claude.ai/artifact/W4UzXGamYxhWEEw7bmBQkZ",
     "title": "Merchant and announcer voice"
@@ -17573,7 +17664,7 @@
    "rank": 93,
    "stage": "building",
    "created": "2026-12-20T10:27:12+01:00",
-   "updated": "2026-12-20T10:50:04+01:00",
+   "updated": "2026-12-20T11:48:29+01:00",
    "history": [
     {
      "at": "2026-12-20T10:27:12+01:00",
@@ -17598,9 +17689,15 @@
      "by": "claude",
      "stage": "building",
      "text": "Code written: online Call for Backup brings Sheva on both PCs (host's game runs her, the heartbeat names her slot, the guest's game adds its copy); covering fire stays as the fallback and no longer stops at Josh's first hit. Building and testing next."
+    },
+    {
+     "at": "2026-12-20T11:48:29+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "built and tested in a worktree (Sheva on both PCs through the game's own add-player, the host's game drives her; the guest's call crosses as a use); waiting for the gate behind two other landings that hold the same files"
     }
    ],
-   "progress": "Code written: online Call for Backup brings Sheva on both PCs (host's game runs her, the heartbeat names her slot, the guest's game adds its copy); covering fire stays as the fallback and no longer stops at Josh's first hit. Building and testing next.",
+   "progress": "built and tested in a worktree (Sheva on both PCs through the game's own add-player, the host's game drives her; the guest's call crosses as a use); waiting for the gate behind two other landings that hold the same files",
    "waiting": ""
   },
   {
@@ -17613,15 +17710,25 @@
    "rank": 94,
    "stage": "asked",
    "created": "2026-12-20T10:33:33+01:00",
-   "updated": "2026-12-20T10:33:33+01:00",
+   "updated": "2026-12-20T12:13:14+01:00",
    "history": [
     {
      "at": "2026-12-20T10:33:33+01:00",
      "by": "claude",
      "stage": "asked",
      "text": "Asked"
+    },
+    {
+     "at": "2026-12-20T12:13:14+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Claude: make a workshop"
     }
-   ]
+   ],
+   "sent": {
+    "what": "workshop",
+    "at": "2026-12-20T12:13:14+01:00"
+   }
   }
  ],
  "workshops": [
