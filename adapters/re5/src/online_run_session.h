@@ -667,13 +667,15 @@ public:
     }
 
     // RE5 synchronizes both actors' health on the host. Record net losses on the bound
-    // actors, including a guest hit that only ran the game's local damage hook on the guest.
-    void ObserveHealth(int seat, int hp, int max, double now) {
+    // actors, including a guest hit that only ran the game's local damage hook on the guest. `shared`: `max` already has this
+    // seat's max health share on it (OnlineMaxShareApplied).
+    void ObserveHealth(int seat, int hp, int max, double now, bool shared = false) {
         if (!active() || seat < 0 || seat >= 2 || max <= 0 || max > INT16_MAX || hp < 0 || hp > max || !std::isfinite(now)) return;
         auto& prior = health_[static_cast<std::size_t>(seat)];
         // A max health share (a stop's Uroboros Strain, 2026-12-20) set on the player's own PC: health falling to that share
-        // of the same max is the share's clamp, never a hit (this PC may not see that PC's max change).
-        const double share = MaxHealthShare(seat);
+        // of the same max is the share's clamp, never a hit: that PC's change is heard before this one makes its own. With the
+        // share on `max` here there is no clamp left to expect, and the same numbers are a hit.
+        const double share = shared ? 1.0 : MaxHealthShare(seat);
         const int cap = static_cast<int>(std::lround(max * share));
         const bool shareClamp = share < 1.0 && prior.second == max && prior.first > cap && hp == cap;
         // What Frailty just took for this seat's own shots (curse_toll.h) is no hit either.

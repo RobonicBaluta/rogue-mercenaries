@@ -121,7 +121,7 @@ void DriveYardEdge(double now) {
 // "LEAVING THE YARD", the count and its bar, in the view of the player it is for (as the supply crate's take).
 void DrawYardEdgeIn(float x0, float y0, float width, float height, const rm::YardWatch& watch) {
     ImDrawList* list = ImGui::GetBackgroundDrawList();
-    const float px = arenalook::DisplayScale() * arenatags::TextScale(matchui::MenuTextSize());
+    const float px = arenalook::DisplayScale() * arenatags::TextScale(HudTextSize());
     const float titlePx = arenatags::kTagTitle * px, countPx = 2.0f * arenatags::kTagTitle * px, slant = arenatags::kTagSlant * px;
     const float padX = 2.0f * arenatags::kTagPadX * px, padY = 2.0f * arenatags::kTagPadY * px, gap = 2.0f * arenatags::kBarGap * px;
     ImFont* titleFont = arenalook::Display(titlePx);

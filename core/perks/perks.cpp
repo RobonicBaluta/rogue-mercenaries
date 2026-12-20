@@ -260,7 +260,7 @@ std::string JoinAnd(const std::vector<std::string>& parts) {
     return out;
 }
 
-// The worn perks besides `self` that change health: "Predator x0.85" each, and their product.
+// The worn perks besides `self` that change health: their names, and their product.
 std::vector<std::string> HealthParts(const std::vector<const PerkDef*>& perks, const PerkDef* self, double& product) {
     std::vector<std::string> parts;
     for (const PerkDef* p : perks) {
@@ -268,51 +268,31 @@ std::vector<std::string> HealthParts(const std::vector<const PerkDef*>& perks, c
         const double mult = PerkHealthMult(*p);
         if (!ChangesHealth(mult)) continue;
         product *= mult;
-        parts.push_back(p->name + " " + HealthMultWords(mult));
+        parts.push_back(p->name);
     }
     return parts;
 }
+
+int HealthPoints(double mult) { return static_cast<int>(std::lround(mult * kUsualHealth)); }
 
 }  // namespace
 
 double PerkHealthMult(const PerkDef& perk) { return perk.build ? perk.build->max_health_mult : 1.0; }
 
-std::string HealthMultWords(double mult) {
-    char text[32];
-    std::snprintf(text, sizeof text, "%.3f", mult);
-    std::string out = text;
-    while (out.size() > 1 && out.back() == '0') out.pop_back();
-    if (!out.empty() && out.back() == '.') out.pop_back();
-    return "x" + out;
-}
-
-std::string PerkHealthText(const PerkDef& perk, const CharacterDef& character, const SkinDef& skin,
-                           const std::vector<const PerkDef*>& others) {
+std::vector<HealthRow> PerkHealthRows(const PerkDef& perk, const SkinDef& skin, const std::vector<const PerkDef*>& others) {
     const double own = PerkHealthMult(perk);
     if (!ChangesHealth(own)) return {};
-    const double skinMult = skin.build.max_health_mult;
-    double product = 1.0;
-    const std::vector<std::string> parts = HealthParts(others, &perk, product);
-    const bool bySkin = ChangesHealth(skinMult);
-    if (!bySkin && parts.empty()) return {};
-    const std::string total = HealthMultWords(skinMult * product * own);
-    if (!bySkin) {
-        return JoinAnd(parts) + (parts.size() == 1 ? " already changes" : " already change") + " health, so with this it is " + total +
-               ". They multiply.";
-    }
-    const std::string who = skin.name + " " + (character.short_name.empty() ? character.name : character.short_name);
-    std::string has = who + " has health " + HealthMultWords(skinMult);
-    if (!parts.empty()) has += " and " + JoinAnd(parts);
-    return has + ", so with this it is " + total + ". They multiply.";
+    double without = skin.build.max_health_mult;
+    (void)HealthParts(others, &perk, without);
+    return {{"Without it", HealthPoints(without)}, {"With it", HealthPoints(without * own)}};
 }
 
-std::string SkinHealthText(const SkinDef& skin, const std::vector<const PerkDef*>& worn) {
-    const double skinMult = skin.build.max_health_mult;
-    if (!ChangesHealth(skinMult)) return {};
-    double product = 1.0;
-    const std::vector<std::string> parts = HealthParts(worn, nullptr, product);
-    if (parts.empty()) return {};
-    return "With " + JoinAnd(parts) + " it is " + HealthMultWords(skinMult * product) + ". They multiply.";
+std::vector<HealthRow> SkinHealthRows(const SkinDef& skin, const std::vector<const PerkDef*>& worn) {
+    double product = skin.build.max_health_mult;
+    std::vector<HealthRow> rows{{"Health", HealthPoints(product)}};
+    if (const std::vector<std::string> parts = HealthParts(worn, nullptr, product); !parts.empty())
+        rows.push_back({"With " + JoinAnd(parts), HealthPoints(product)});
+    return rows;
 }
 
 }  // namespace rm

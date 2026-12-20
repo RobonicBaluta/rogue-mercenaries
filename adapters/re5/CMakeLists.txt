@@ -50,6 +50,7 @@ set(RM_RE5_SOURCES
     src/hook_create.cpp
     src/hooks_combat.cpp
     src/hooks_merc.cpp
+    src/cockpit_hud.cpp
     src/hooks_input.cpp
     src/hooks_d3d9.cpp
     src/device_lost.cpp

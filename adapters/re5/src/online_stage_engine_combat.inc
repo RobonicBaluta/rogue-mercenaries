@@ -337,7 +337,7 @@ struct OnlineStageCombat {
             const auto unit = context.actors[seat].object;
             const auto hp = engine::ReadHp(unit);
             if (!hp || hp->max <= 0) continue;
-            session.ObserveHealth(seat, std::max(0, hp->hp), hp->max, now);
+            session.ObserveHealth(seat, std::max(0, hp->hp), hp->max, now, OnlineMaxShareApplied(seat));
             const bool dead = (ReadOr<std::uint32_t>(unit + re5::off::kPlayerActionFlags, 0) & re5::off::kPlayerDeathMark) ||
                 (hp->hp <= 0 && engine::CurrentActionName(unit).rfind("cPlAction_pl_act_die", 0) == 0);
             if (falls.Observe(seat, std::max(0, hp->hp), dead, now)) {
@@ -383,6 +383,12 @@ struct OnlineStageCombat {
                     });
                 }
                 snapshot.hud->named = g_hostNamedMasks;
+                // The guest's perks at work, for the icons beside its health (the Custom UI workshop, 2026-12-20).
+                (void)session->WithSeatRun(1, [&](rm::RunController& run) {
+                    const auto hp = engine::ReadHp(context.actors[1].object);
+                    const auto share = hp && hp->max > 0 ? std::optional<double>(static_cast<double>(std::max(0, hp->hp)) / hp->max) : std::nullopt;
+                    snapshot.hud->perks = ownhud::PerksToWire(*g->content, run.ActivePerks(now, share));
+                });
                 // The enemies its elements hold, for the guest's tints (M11b B6).
                 if (auto statuses = OnlineElementStatuses(now); statuses.count) snapshot.hud->statuses = statuses;
                 // How the host's own player looks, for the guest's copy of him (2026-11-30: his Uroboros, his moves, his bursts).
@@ -505,7 +511,7 @@ struct OnlineStageCombat {
             if (!hp || hp->max <= 0 || hp->hp < 0 || hp->hp > hp->max) {
                 Stop(startup, "Could not verify the players' starting health."); return false;
             }
-            session->ObserveHealth(seat, hp->hp, hp->max, now);
+            session->ObserveHealth(seat, hp->hp, hp->max, now, OnlineMaxShareApplied(seat));
         }
         started = true;
         startedAt = now;

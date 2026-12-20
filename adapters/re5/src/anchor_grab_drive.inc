@@ -106,7 +106,7 @@ void DriveAnchorGrab(double now) {
 // have come, low in the view of the player it holds.
 void DrawAnchorGrabIn(float x0, float y0, float width, float height, const rm::GrabMash& mash, bool pad, bool key, double now) {
     ImDrawList* list = ImGui::GetBackgroundDrawList();
-    const float px = arenalook::DisplayScale() * arenatags::TextScale(matchui::MenuTextSize());
+    const float px = arenalook::DisplayScale() * arenatags::TextScale(HudTextSize());
     const float titlePx = 1.5f * arenatags::kTagTitle * px, slant = arenatags::kTagSlant * px;
     const float padX = 2.0f * arenatags::kTagPadX * px, padY = 2.0f * arenatags::kTagPadY * px, gap = 2.0f * arenatags::kBarGap * px;
     ImFont* font = arenalook::Display(titlePx);

@@ -1,6 +1,7 @@
 {
- "_comment": "The arena HUD's layout (one view; hud_layout.h): each module on or off, its anchor, x and y from that anchor in the game's 1280x720 units, its size (scale) and opacity, and its own options. The user's layout from the page \"HUD Builder\" (2026-11-29); a module or value left out keeps refined A's default.",
+ "_comment": "The arena HUD's layout (one view; hud_layout.h): each module on or off, its anchor, x and y from that anchor in the game's 1280x720 units, its size (scale) and opacity, and its own options. The user's layout from the page \"HUD Builder\" (2026-11-29); a module or value left out keeps refined A's default. \"quiet\" (the Custom UI workshop, 2026-12-20): the time, the score line and the details stay away until something happens (the RUN card has them); false shows them always. \"health\", \"partner_health\", \"counter\" and \"perks\" are the mod's own fight HUD (MOD SETTINGS: HUD): \"health\" or \"counter\" off brings the game's own back.",
  "version": 1,
+ "quiet": true,
  "modules": {
   "strip": {"on": true, "anchor": "top_left", "x": 40, "y": 30, "scale": 1, "opacity": 1, "box": true, "arena": true, "time": true, "par": true, "naira": true, "keys": true},
   "score": {"on": true, "anchor": "top_left", "x": 42, "y": 72, "scale": 1, "opacity": 1, "gain": true, "chain": false, "clean": false},
@@ -13,6 +14,10 @@
   "specials": {"on": true, "anchor": "bottom_left", "x": 46, "y": 48, "scale": 1, "opacity": 1, "labels": true},
   "weapon": {"on": true, "anchor": "bottom_right", "x": 30, "y": 230, "scale": 1, "opacity": 1, "seconds": 4},
   "messages": {"on": false, "anchor": "top_right", "x": 40, "y": 124, "scale": 1, "opacity": 1, "count": 3, "width": 300},
-  "gameline": {"on": false, "anchor": "top_left", "x": 174, "y": 118, "scale": 1, "opacity": 1}
+  "gameline": {"on": false, "anchor": "top_left", "x": 174, "y": 118, "scale": 1, "opacity": 1},
+  "health": {"on": true, "anchor": "bottom_right", "x": 90, "y": 36, "scale": 0.9, "opacity": 1, "gun": true, "ammo": true, "number": true},
+  "partner_health": {"on": true, "anchor": "bottom_right", "x": 24, "y": 226, "scale": 0.66, "opacity": 1},
+  "counter": {"on": true, "anchor": "top_center", "x": 0, "y": 24, "scale": 0.9, "opacity": 1},
+  "perks": {"on": true, "anchor": "bottom_right", "x": 20, "y": 124, "scale": 0.9, "opacity": 1}
  }
 }

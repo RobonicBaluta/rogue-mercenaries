@@ -553,6 +553,48 @@ void HealthBar(const Canvas& c, Rect bar, const healthbar::Change& h) {
     c.Frame(bar, kRowLine);
 }
 
+// What the most health is worth against the usual 1,000, boxed ("x1.2"), as the fight's HUD has it (own_hud.h; the Custom UI
+// workshop, 2026-12-20): its right end at `right` in `line`. The width it took, with the gap before it; 0 at the usual.
+float HealthTag(const Canvas& c, int max, float right, Rect line, float size) {
+    const std::string tag = max > 0 ? ownhud::MaxTag(max) : std::string();
+    if (tag.empty()) return 0.0f;
+    const float s = size * 0.72f, w = c.Width(tag, s) + s * 0.8f, h = s * 1.35f, top = (line.top + line.bottom - h) * 0.5f;
+    const Rect box{right - w, top, right, top + h};
+    c.Frame(box, kGold);
+    c.Centred(tag, box, s, kGold);
+    return w + size * 0.45f;
+}
+
+// "HEALTH 700 x0.7", "WITH PREDATOR 595 x0.6" (nativemenu::Item::healthRows) at `box`'s foot, each over a line as the ring's
+// whole lap, then what the usual is; `box` ends above them. Where the words over them, `text` high, would not have their
+// room left, the rows alone, closer together; nothing where even those would take more than half the box.
+void HealthRows(const Canvas& c, Rect& box, const std::vector<healthbar::MaxRow>& rows, float size, float text) {
+    if (rows.empty()) return;
+    const float n = static_cast<float>(rows.size()), foot = size * 1.1f;
+    float rowH = size * 1.3f + 8.0f, h = rowH * n + foot + 8.0f;
+    const bool whole = h + 6.0f + text <= box.Height();
+    if (!whole) {
+        rowH = size * 1.3f;
+        h = rowH * n + 8.0f;
+        if (h > box.Height() * 0.55f) return;
+    }
+    float y = box.bottom - h;
+    box.bottom = y - 6.0f;
+    c.Fill({box.left, y, box.right, y + 1.0f}, kRule);
+    y += 8.0f;
+    for (const healthbar::MaxRow& row : rows) {
+        const Rect line{box.left, y, box.right, y + size * 1.3f};
+        const float tagW = HealthTag(c, row.max, line.right, line, size);
+        const std::string points = ownhud::Points(row.max);
+        const float w = c.Width(points, size) + 2.0f;
+        c.Line(points, {line.left, line.top, line.right - tagW, line.bottom}, size, kPaper, true);
+        FitLine(c, row.label, {line.left, line.top, line.right - tagW - w - 8.0f, line.bottom}, size * 0.8f, kDust);
+        if (whole) c.Fill({line.left, line.bottom + 1.0f, line.right, line.bottom + 4.0f}, kGreen);
+        y += rowH;
+    }
+    if (whole) c.Line(healthbar::UsualLine(), {box.left, y, box.right, y + foot}, size * 0.78f, kMuted);
+}
+
 void DrawTile(const Canvas& c, const Layout& layout, const View& v, const ViewRow& row, Rect box) {
     // A season tile's rarity (its border in its price's colour: the Season Shop Rework's quick pick) and a pinned goal's share
     // saved (a bar along its foot).
@@ -612,7 +654,9 @@ void DrawTile(const Canvas& c, const Layout& layout, const View& v, const ViewRo
     const float priceSize = layout.detailSize * 0.8f;
     const float priceTop = box.bottom - pad - priceSize;
     const gunstock::Numbers* gun = v.shop ? nullptr : OfferGun(row);
-    const float levelTop = row.level.empty() && gun == nullptr ? priceTop : priceTop - small - 1.0f;
+    // A split screen's small heal square has no room for YOU 744 / 1,200 under its name: its bar and the panel say it.
+    const bool level = !row.level.empty() && !(row.health.Shown() && priceTop - small - 1.0f - nameTop < nameSize);
+    const float levelTop = !level && gun == nullptr ? priceTop : priceTop - small - 1.0f;
     c.CentredLines(row.label, {box.left + pad, nameTop, box.right - pad, levelTop}, nameSize, name, 2);
     if (gun != nullptr) {
         // A gun's three bars (damage, rounds, fire rate) over its price, as the main menu SHOP's squares have them.
@@ -620,7 +664,7 @@ void DrawTile(const Canvas& c, const Layout& layout, const View& v, const ViewRo
         GunBars(c, gunstock::Bars(*gun), {(box.left + box.right - w) * 0.5f, levelTop + 1.0f, (box.left + box.right + w) * 0.5f, priceTop - 1.0f},
                 row.selected);
     }
-    if (!row.level.empty()) c.Centred(row.level, {box.left + pad, levelTop, box.right - pad, levelTop + small}, small, row.selected ? kInk : kGreen);
+    if (level) c.Centred(row.level, {box.left + pad, levelTop, box.right - pad, levelTop + small}, small, row.selected ? kInk : kGreen);
     const ImU32 price = row.selected ? kInk : bought ? kMuted : row.locked ? kShort : kDust;
     c.Centred(row.detail, {box.left + pad, priceTop, box.right - pad, box.bottom - pad}, priceSize, price);
     if (!row.button.empty()) {
@@ -1141,10 +1185,16 @@ void DrawDescription(const Canvas& c, const Layout& layout, const View& v, const
         const Rect bar{box.left, words.top - barH - 4.0f, box.right, words.top - 4.0f};
         const Rect head{box.left, bar.top - lineH - 2.0f, box.right, bar.top - 2.0f};
         c.Fill({box.left, head.top - 4.0f, box.right, head.top - 3.0f}, kRule);
-        c.Line("Your health", head, size, kMuted);
-        const std::string from = healthbar::PercentText(h.now);
+        // "Your health of 1,200 x1.2", then the points now and after.
+        const std::string own = h.max > 0 ? "Your health of " + ownhud::Points(h.max) : std::string("Your health");
+        c.Line(own, head, size, kMuted);
+        if (const std::string tag = h.max > 0 ? ownhud::MaxTag(h.max) : std::string(); !tag.empty()) {
+            const float end = head.left + c.Width(own, size) + size * 0.45f + c.Width(tag, size * 0.72f) + size * 0.58f;
+            HealthTag(c, h.max, end, head, size);
+        }
+        const std::string from = healthbar::Amount(h.now, h.max);
         const bool moves = h.gain > 0.0f || h.hurt > 0.0f;
-        const std::string to = healthbar::PercentText(healthbar::After(h));
+        const std::string to = healthbar::Amount(healthbar::After(h), h.max);
         const float toW = moves ? c.Width(to, size) + 2.0f : 0.0f;
         if (moves) {
             // The fonts have no arrow: a small triangle between the two numbers.
@@ -1307,9 +1357,30 @@ void DrawTabs(const Canvas& c, const Layout& layout, const View& v, const ViewRo
     const Rect r = layout.tabs;
     if (r.Height() <= 0.0f || v.categories.empty()) return;
     const float glyph = r.Height() * 0.78f, size = std::min(layout.detailSize * 0.78f, r.Height() * 0.55f);
+    const std::string current = selected ? selected->category : std::string();
+    if (v.oneTab) {
+        // One tab at a time (MOD SETTINGS): their names share the row evenly, the one that shows lit.
+        const float top = (r.top + r.bottom - glyph) * 0.5f;
+        c.Button(v, "LB", r.left, top, glyph);
+        c.Button(v, "RB", r.right, top, glyph, true);
+        const auto chips = intermissionlayout::MakeTabChips(layout, static_cast<int>(v.categories.size()));
+        // One size for all of them, as large as the widest name leaves room for.
+        float name = std::min(layout.detailSize * 0.95f, r.Height() * 0.64f);
+        for (std::size_t i = 0; i < chips.size(); ++i) {
+            const float w = c.Width(v.categories[i], name), room = chips[i].Width() - kChipSlant * 2.0f - 4.0f;
+            if (w > room && w > 0.0f) name *= room / w;
+        }
+        name = std::max(name, size * 0.8f);
+        for (std::size_t i = 0; i < chips.size(); ++i) {
+            const bool on = v.categories[i] == current;
+            c.Slab(chips[i], on ? kGold : kCell, kChipSlant);
+            c.SlabFrame(chips[i], on ? kGold : kRowLine, kChipSlant);
+            c.Centred(v.categories[i], chips[i], name, on ? kInk : kPaper);
+        }
+        return;
+    }
     float x = r.left;
     x += c.Button(v, "LB", x, (r.top + r.bottom - glyph) * 0.5f, glyph) + 8.0f;
-    const std::string current = selected ? selected->category : std::string();
     for (const std::string& name : v.categories) {
         const float w = c.Width(name, size) + 22.0f;
         if (x + w > r.right - glyph * 1.5f - 8.0f) break;
@@ -2123,6 +2194,10 @@ std::vector<Prompt> FooterPrompts(const View& v, const ViewRow* selected, bool s
         default: f.choose = open ? "Select" : ""; break;
     }
     if (v.portraits) f.move = Glyph::DPad;  // the tiles go four ways
+    if (v.oneTab) {
+        f.tabs = true;
+        f.tabsLabel = "Tab";
+    }
     // A row chosen by holding A (hold_press.h): "Hold to sell".
     if (open && selected->hold > 0.0f) {
         std::string what = selected->label.substr(0, selected->label.find("   "));
@@ -2542,7 +2617,27 @@ void DrawPortraitStrip(const Canvas& c, const Layout& layout, const intermission
     std::replace(rest.begin(), rest.end(), '\n', ' ');
     const float left = s.left + pad + kRowSlant * 0.5f;
     const float titleSize = layout.titleSize * 0.78f;
-    c.Title(title, {left, s.top + 10.0f, right, s.top + 10.0f + titleSize}, titleSize, kPaper);
+    float titleRight = right;
+    if (!v.healthRows.empty()) {
+        // Its health, and with the perks worn, at the title's line's end: "HEALTH 700 x0.7   WITH PREDATOR 595 x0.6".
+        const float hs = layout.detailSize * 0.86f;
+        const Rect line{left, s.top + 10.0f, right, s.top + 10.0f + titleSize};
+        const float room = (right - left) * 0.62f;
+        for (std::size_t i = v.healthRows.size(); i-- > 0;) {
+            const healthbar::MaxRow& row = v.healthRows[i];
+            const std::string points = ownhud::Points(row.max);
+            const float w = c.Width(row.label, hs * 0.78f) + 7.0f + c.Width(points, hs) + 4.0f;
+            if (right - titleRight + w + hs * 4.0f > room) break;  // the last (what you would have) before the skin's own
+            titleRight -= HealthTag(c, row.max, titleRight, line, hs);
+            const float pw = c.Width(points, hs) + 2.0f;
+            c.Line(points, {titleRight - pw, line.top, titleRight, line.bottom}, hs, kPaper, true);
+            titleRight -= pw + 6.0f;
+            const float lw = c.Width(row.label, hs * 0.78f) + 2.0f;
+            c.Line(row.label, {titleRight - lw, line.top, titleRight, line.bottom}, hs * 0.78f, kDust, true);
+            titleRight -= lw + 18.0f;
+        }
+    }
+    c.Title(title, {left, s.top + 10.0f, titleRight, s.top + 10.0f + titleSize}, titleSize, kPaper);
     // The rest under it, two lines at most (the last one shortened).
     const float size = layout.helpSize * 0.92f;
     ImFont* font = c.Font(size);
@@ -2723,7 +2818,13 @@ void DrawSplitCard(const Canvas& c, const Layout& layout, const splitpick::Layou
         if (count > 0) {
             const nativemenu::Item& on = me.skins[static_cast<std::size_t>(std::clamp(s.skin[pi], 0, count - 1))];
             const std::string title = on.help.substr(0, on.help.find('\n'));
-            const std::string line = on.detail.empty() ? title : title + "   " + on.detail;
+            std::string line = on.detail.empty() ? title : title + "   " + on.detail;
+            if (!on.healthRows.empty()) {
+                // What they would have with the perks worn: "HEALTH 595 x0.6".
+                const int most = on.healthRows.back().max;
+                const std::string tag = ownhud::MaxTag(most);
+                line += "   HEALTH " + ownhud::Points(most) + (tag.empty() ? tag : " " + tag);
+            }
             c.Line(line, {card.left + 18.0f, lineTop, card.right - 18.0f - kRowSlant, std::min(lineTop + small + 4.0f, foot.top)}, small, kPaper);
         } else {
             c.Line("No skins.", {card.left + 18.0f, top, card.right - 18.0f, top + small + 4.0f}, small, kMuted);
@@ -4380,8 +4481,8 @@ void DrawShopSide(const Canvas& c, const shoplayout::Shelf& s, const View& v, co
                {box.left, bar.top - size - 4.0f, box.right, bar.top - 2.0f}, size * 0.8f, kGreen);
         box.bottom = bar.top - size - 12.0f;
     }
-    // Its picture, its name and who it is for, its chip.
-    const float big = std::min(box.Width() * 0.36f, v.compact ? 80.0f : 128.0f);
+    // Its picture (smaller with its health under its words), its name and who it is for, its chip.
+    const float big = std::min(box.Width() * (v.healthRows.empty() ? 0.36f : 0.26f), v.compact ? 80.0f : 128.0f);
     const Rect pic{box.left, box.top, box.left + big, box.top + big};
     c.Fill(pic, kCell);
     c.Frame(pic, sq != nullptr && sq->rarity != 0 ? FromArgb(0xFF000000u | sq->rarity, kRowLine) : kRowLine, sq != nullptr && sq->rarity != 0 ? 2.0f : 1.0f);
@@ -4427,6 +4528,7 @@ void DrawShopSide(const Canvas& c, const shoplayout::Shelf& s, const View& v, co
         }
         box.top += pad * 0.5f;
     }
+    HealthRows(c, box, v.healthRows, size, v.help.empty() ? 0.0f : c.WrappedHeight(v.help, size * 0.92f, box.Width()));
     // What it does: its help.
     if (!v.help.empty() && box.Height() > size) c.Block(v.help, box, size * 0.92f, kPaper);
     (void)seat;
@@ -4619,9 +4721,10 @@ void DrawShop(const Canvas& c, const Layout& layout, const View& v, const Motion
         } else {
             Plate(c, s.side);
             const float pad = v.compact ? 10.0f : 16.0f;
-            const Rect box{s.side.left + pad + kTileSlant * 0.5f, s.side.top + pad, s.side.right - pad, s.side.bottom - pad};
+            Rect box{s.side.left + pad + kTileSlant * 0.5f, s.side.top + pad, s.side.right - pad, s.side.bottom - pad};
             const float size = v.compact ? 13.0f : 16.0f + static_cast<float>(std::clamp(v.textSize, 0, 2)) * 1.5f;
             c.Title(selected->label, {box.left, box.top, box.right, box.top + size * 2.0f}, size * 1.4f, kGold);
+            HealthRows(c, box, v.healthRows, size, size * 2.4f + c.WrappedHeight(v.help, size * 0.95f, box.Width()));
             c.Block(v.help, {box.left, box.top + size * 2.4f, box.right, box.bottom}, size * 0.95f, kPaper);
         }
     }
@@ -6202,6 +6305,7 @@ void DrawPerkSide(const Canvas& c, const perklayout::Picker& p, const View& v, c
         c.Line(card.instead, {box.left, box.top, box.right, box.top + size * 1.2f}, size, kDust);
         box.top += size * 1.2f + pad * 0.5f;
     }
+    HealthRows(c, box, v.healthRows, size, v.help.empty() ? 0.0f : c.WrappedHeight(v.help, size * 0.92f, box.Width()));
     if (!v.help.empty() && box.Height() > size) c.Block(v.help, box, size * 0.92f, kPaper);
 }
 
@@ -6316,9 +6420,11 @@ void DrawIntermissionPanel(const View& v, int seat) {
     }
     if (v.health >= 0.0f) {
         // The player's health beside the Naira (the QoL Ideas workshop, 2026-12-14: the run's shop on every tab, a "?" stop whose
-        // choices heal or hurt): HEALTH, its bar, its percent.
+        // choices heal or hurt): HEALTH, its bar, its points and what the most is worth ("744 / 1,200" x1.2; the Custom UI
+        // workshop), a split panel's points alone.
         const float size = layout.titleSize * 0.62f, label = size * 0.72f, barW = v.compact ? 64.0f : 92.0f, barH = std::max(6.0f, size * 0.42f);
-        const std::string pct = healthbar::PercentText(v.health);
+        title.right -= HealthTag(c, v.healthMax, title.right, title, size);
+        const std::string pct = v.compact ? healthbar::Amount(v.health, v.healthMax) : healthbar::Whole(v.health, v.healthMax);
         const float pctW = c.Width(pct, size) + 2.0f, labelW = c.Width("HEALTH", label) + 2.0f, mid = (title.top + title.bottom) * 0.5f;
         c.Line(pct, {title.right - pctW, title.top, title.right, title.bottom}, size, HealthColour(v.health), true);
         const Rect bar{title.right - pctW - 8.0f - barW, mid - barH * 0.5f, title.right - pctW - 8.0f, mid + barH * 0.5f};
@@ -6576,11 +6682,11 @@ void DrawIntermissionPanel(const View& v, int seat) {
             Rise(c, start, motion, now, order++, 18.0f);
             if (row.selected) Slide(c, start, motion, now);
         }
-        const int count = v.totalItems - v.grid;
+        const int first = v.oneTab ? v.listFrom : v.grid, count = (v.oneTab ? v.listTo : v.totalItems) - first;
         if (listed > 0 && count > listed) {
             const float heightShown = body.Row(listed - 1, false).bottom - body.list.top;
             const float unit = heightShown / count;
-            const float y = body.list.top + (v.firstListed - v.grid) * unit;
+            const float y = body.list.top + (v.firstListed - first) * unit;
             const float x = body.list.right + 3.0f;
             c.Fill({x, body.list.top, x + 3.0f, body.list.top + heightShown}, kRule);
             c.Fill({x, y, x + 3.0f, y + listed * unit}, kGold);

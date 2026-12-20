@@ -220,13 +220,18 @@ PLAY
     LEADERBOARDS - the online leaderboards: today's daily, solo runs by length, endless,
                    co-op and style runs, everyone's best and your own place, a tab each
                    (LB and RB, or Q and E). Press a board's first row to load it again.
-    MOD SETTINGS - sniper aim, the menus' text size, and the leaderboards: LEADERBOARDS
-                   ON or OFF, and NAME (your name on them, picked a letter at a time).
-                   TOP RIGHT TEXT: the "Rogue Mercenaries" line ALWAYS, on the MENUS
-                   ONLY (from the start: gone while you play) or HIDDEN.
-                   MUSIC opens the MUSIC screen (below). MAKE A BUG REPORT puts your
-                   logs, settings and progress in rogue-mercenaries-bug-report.zip and
-                   opens its folder.
+    MOD SETTINGS - in tabs (LB and RB, Q and E, or click one).
+                   HUD: HUD picks who draws your health, ammo and the enemies left in a
+                   run, ROGUE (the mod) or RE5 (the game); HUD SIZE, MENU TEXT, and TOP
+                   RIGHT TEXT: the "Rogue Mercenaries" line ALWAYS, on the MENUS ONLY
+                   (from the start: gone while you play) or HIDDEN.
+                   GAME: sniper aim, hit shake, the hourglass signs.
+                   SOUND: MUSIC opens the MUSIC screen (below); the two voices.
+                   ONLINE: NAME (yours on the leaderboards, picked a letter at a time),
+                   LEADERBOARDS ON or OFF, and the rest of online play.
+                   MODS: what the mod says of the other mods it found.
+                   HELP: MAKE A BUG REPORT puts your logs, settings and progress in
+                   rogue-mercenaries-bug-report.zip and opens its folder.
     CREDITS      - the people whose work is in the mod: its makers (MrPatriot made the
                    skins' portraits), the mod makers, the libraries, the fonts and the
                    game. Press a mod to open its page.
@@ -263,12 +268,16 @@ ONLINE LEADERBOARDS
       keep your place: it holds the secret that proves your runs are yours.
 
   In a run:
-    - The big orange number at the top is how many enemies are left in the arena (in a
-      boss arena: the boss's health).
+    - The big number at the top is how many enemies are left in the arena (in a boss
+      arena: the boss's health).
+    - The ring at the bottom right is your health, with your gun and its rounds in it. Its
+      tag has the number: "1,200 / 1,500", and "x1.5" when your most is not the usual
+      1,000. Your partner's health is above it. MOD SETTINGS > HUD brings the game's own
+      ring and numbers back.
     - Solo and online players see ARENA INTEL on their own screen, with shared supplies
       and keys, arena rating and personal combat stats. In split-screen, shared counters
       sit at the divider. Each player's half has compact icons for their own stats.
-      MOD SETTINGS > MENU TEXT also changes the size of the HUD strips.
+      MOD SETTINGS > HUD SIZE changes how large all of it is.
     - Chests (clock statues) give supplies and items. Most need a key; Majini
       sometimes drop keys.
     - Keys 1 to 4 pick the first four inventory cells.

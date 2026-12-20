@@ -108,6 +108,10 @@ struct Settings {
     bool sniperNormalAim = true;
     // Split-screen menu text: 0 standard, 1 large, 2 extra large.
     int splitMenuTextSize = 1;
+    // MOD SETTINGS > HUD and HUD SIZE (own_hud.h, the Custom UI workshop, 2026-12-20): the mod's own health ring, ammo and enemy
+    // counter (0 ROGUE) or the game's (1 RE5), and the fight's own size (as MENU TEXT's; not set yet, MENU TEXT's value).
+    int hudLook = 0;
+    int hudSize = 1;
     // The everything-unlocked package: everything open, on a profile file of its own; the normal
     // progress is not read or written (rm::ProfileFileName, scripts/package_release.ps1 -Unlocked).
     bool everythingUnlocked = false;

@@ -109,6 +109,9 @@
 #include "hud_names.h"
 #include "combat_hud.h"
 #include "hud_layout.h"
+#include "own_hud.h"
+#include "own_hud_perks.h"
+#include "cockpit_hud.h"
 #include "skill_keys.h"
 #include "online_combat_stats.h"
 #include "gun_looks.h"
@@ -134,6 +137,7 @@
 #include "online_inventory_journal.h"
 #include "online_inventory_plan.h"
 #include "online_inventory_apply.h"
+#include "online_max_health.h"
 #include "online_start_items.h"
 #include "online_start_repair.h"
 #include "online_stage_startup.h"
@@ -161,6 +165,7 @@
 #include "look_pictures.h"
 #include "rm/achievement_looks.h"
 #include "season_menus.h"
+#include "settings_tabs.h"
 #include "achievements_menus.h"
 #include "match_ui.h"
 #include "intermission_panel.h"
@@ -559,6 +564,10 @@ bool IsOnlineMercenaries() {
     return g && (g->match.mercMode == 1 || g->match.mode == 1);
 }
 
+// The fight's own size (MOD SETTINGS' HUD SIZE, the Custom UI workshop, 2026-12-20): the HUD's parts, the skill rings, the
+// cards and the tags over the arena. MENU TEXT sizes the screens.
+int HudTextSize() { return ownhud::ClampSize(g->settings.hudSize); }
+
 bool InRogueOnlineMatch() {
     return g->onlineMenuMode >= 1 && g->onlineMenuMode <= 6 && g->match.inMatch && IsOnlineMercenaries();
 }
@@ -588,6 +597,8 @@ bool UpdateNoticePress(nativemenu::ScreenId id, const std::string& button);
 bool OnlineRunCardOn();
 nativemenu::Screen OnlineRunCardScreen();
 nativemenu::Decision OnlineRunCardDecide(int index);
+// The RUN cards' THIS ARENA (after hud_modules.inc): the fight's numbers the quiet HUD leaves out; `seat`: whose in split screen.
+nativemenu::Item ThisArenaItem(double now, int seat);
 bool OnlineRunCardSaveBeforeNext(double now);  // SAVE AND LEAVE's save before the next arena on one map
 const char* OnlineRunCardLeaving();             // SAVE AND LEAVE agreed: the stop's reason (nullptr: not leaving)
 // Online: each seat's curses as the host's supply message carries them (online_supply_drive.inc; 0 the host's, 1 the guest's);
@@ -5925,24 +5936,22 @@ std::vector<const rm::PerkDef*> WornPerks(rm::RunController& run, const rm::Char
 }
 
 // The desk's question-for-the-mod-creator (2026-12-18, "midnight wesker has 0.7x max health, but his predator perk gives
-// 0.85x max health. which value does the game use?"): they multiply (ApplyPerkBuild), and a perk's row says what health
-// the character played ends with when it meets the skin's or another slot's ("... so with this it is x0.595").
-std::string PerkHealthLine(rm::RunController& run, const rm::PerkDef& perk) {
+// 0.85x max health. which value does the game use?"): they multiply (ApplyPerkBuild). Since the Custom UI workshop (2026-12-20)
+// the menus say what that leaves, in points: a perk that changes health without it and with it ("WITHOUT IT 700", "WITH IT
+// 595"), none for the others; a skin its own and with the perks worn ("HEALTH 700", "WITH PREDATOR 595").
+std::vector<healthbar::MaxRow> MaxRows(const std::vector<rm::HealthRow>& rows) {
+    std::vector<healthbar::MaxRow> out;
+    for (const rm::HealthRow& row : rows) out.push_back({Upper(Plain(row.label)), row.points});
+    return out;
+}
+std::vector<healthbar::MaxRow> PerkHealth(rm::RunController& run, const rm::PerkDef& perk) {
     const rm::CharacterDef* character = run.content().FindCharacter(SelectedCharacterId(run));
     const rm::SkinDef* skin = SelectedSkinDef(run);
     if (character == nullptr || skin == nullptr) return {};
-    return Plain(rm::PerkHealthText(perk, *character, *skin, WornPerks(run, *character, *skin, &perk)));
+    return MaxRows(rm::PerkHealthRows(perk, *skin, WornPerks(run, *character, *skin, &perk)));
 }
-
-// The skin's row: what the perks a run in it starts with make of its health ("With Predator x0.85 it is x0.595 ...").
-std::string SkinHealthLine(rm::RunController& run, const rm::CharacterDef& character, const rm::SkinDef& skin) {
-    return Plain(rm::SkinHealthText(skin, WornPerks(run, character, skin, nullptr)));
-}
-
-// A perk's help in the SHOP and the PERKS strip: its row, then how its health multiplies (PerkHealthLine).
-std::string PerkHelpText(rm::RunController& run, const rm::PerkDef& perk) {
-    const std::string health = PerkHealthLine(run, perk);
-    return PerkRowText(run, perk) + (health.empty() ? std::string() : "\n" + health);
+std::vector<healthbar::MaxRow> SkinHealth(rm::RunController& run, const rm::CharacterDef& character, const rm::SkinDef& skin) {
+    return MaxRows(rm::SkinHealthRows(skin, WornPerks(run, character, skin, nullptr)));
 }
 
 // A character or skin by id: the character's name (with the skin's for a skin) and its costume
@@ -6257,7 +6266,8 @@ ShopNow ShopShelfNow(rm::RunController& run) {
             good.equipped = on;
             std::string help;
             if (mayUse) {
-                help = PerkHelpText(run, perk);  // what the character played gets from it, and its health
+                help = PerkRowText(run, perk);  // what the character played gets from it
+                good.item.healthRows = PerkHealth(run, perk);  // ... and what it makes of their health
             } else {
                 const std::string gifts = rm::SupplyGunShopText(content, perk);
                 help = Plain(gifts.empty() ? perk.description : gifts);
@@ -6452,8 +6462,9 @@ ShopNow ShopShelfNow(rm::RunController& run) {
         item.icon = worn != nullptr ? worn->icon : std::string();
         item.detail = "Change";
         item.help = me == nullptr    ? "Your " + kind + " slot.\nChoose a character (CHARACTERS) to fill it."
-                    : worn != nullptr ? PerkHelpText(run, *worn) + "\nA: the " + kind + " perks, to change it."
+                    : worn != nullptr ? PerkRowText(run, *worn) + "\nA: the " + kind + " perks, to change it."
                                       : "Nothing in your " + kind + " slot.\nA: the " + kind + " perks, to choose one.";
+        if (me != nullptr && worn != nullptr) item.healthRows = PerkHealth(run, *worn);
         shelf.strip.push_back({kind, item.label, worn != nullptr ? worn->icon : std::string("medal"), worn == nullptr});
         now.strip.push_back(std::move(item));
     }
@@ -6465,9 +6476,8 @@ ShopNow ShopShelfNow(rm::RunController& run) {
         item.label = Upper(Plain(build.name.empty() ? skinName : build.name));
         item.icon = build.icon;
         item.detail = "Skins";
-        const std::string health = me != nullptr ? SkinHealthLine(run, *me, *skin) : std::string();
-        item.help = (build.summary.empty() ? Upper(Plain(skinName)) + " has no build." : Plain(build.summary)) +
-                    (health.empty() ? std::string() : "\n" + health) + "\nA: SKINS, to change it.";
+        if (me != nullptr) item.healthRows = SkinHealth(run, *me, *skin);
+        item.help = (build.summary.empty() ? Upper(Plain(skinName)) + " has no build." : Plain(build.summary)) + "\nA: SKINS, to change it.";
         shelf.strip.push_back({"SKIN", item.label, build.icon.empty() ? std::string("person") : build.icon, false});
         now.strip.push_back(std::move(item));
     }
@@ -6615,7 +6625,7 @@ perkpicker::Inputs PerkInputs(rm::RunController& run, bool list) {
             p.slot = metamenus::PerkTab(slot);
             p.icon = perk.icon;
             p.text = PerkRowText(run, perk);  // a supply perk: what this skin gets
-            p.health = PerkHealthLine(run, perk);
+            p.health = PerkHealth(run, perk);
             p.colour = RarityColour(rm::RarityName(perk.rarity));
             p.own = std::find(perk.characters.begin(), perk.characters.end(), me) != perk.characters.end();
             p.owned = PerkOwned(run, perk);
@@ -6633,7 +6643,7 @@ perkpicker::Inputs PerkInputs(rm::RunController& run, bool list) {
         in.skinName = Plain(build.name.empty() ? skinName : build.name);
         in.skinIcon = build.icon;
         in.skinLine = Plain(build.summary);
-        in.skinHealth = SkinHealthLine(run, *def, *skin);
+        in.skinHealth = SkinHealth(run, *def, *skin);
     }
     return in;
 }
@@ -7363,25 +7373,24 @@ void MarkDailySeen() {
 }
 
 // The player's health as the run's shop and the "?" stops show it (health_bar.h; the QoL Ideas workshop): a share of the
-// most, -1 unknown. Split screen: the player whose turn it is; else this PC's player (online too).
-float LocalHealthShare() {
-    const std::uintptr_t player = engine::LocalPlayer();
+// most (-1 unknown) and the most in points. Split screen: the player whose turn it is; else this PC's player (online too).
+healthbar::Reading HealthOf(std::uintptr_t player) {
     const auto hp = player ? engine::ReadHp(player) : std::nullopt;
-    return hp ? healthbar::Share(hp->hp, hp->max) : -1.0f;
+    return hp ? healthbar::Reading(healthbar::Share(hp->hp, hp->max), std::max(0, static_cast<int>(hp->max))) : healthbar::Reading();
 }
-float SeatHealthShare(int seat) {
-    const std::uintptr_t player = engine::HumanPlayerInSlot(seat);
-    const auto hp = player ? engine::ReadHp(player) : std::nullopt;
-    return hp ? healthbar::Share(hp->hp, hp->max) : -1.0f;
-}
-float ShopHealthShare(const rm::RunController& run) {
-    return run.SeatCount() <= 1 ? LocalHealthShare() : SeatHealthShare(run.ActiveSeat());
+healthbar::Reading LocalHealth() { return HealthOf(engine::LocalPlayer()); }
+healthbar::Reading SeatHealth(int seat) { return HealthOf(engine::HumanPlayerInSlot(seat)); }
+healthbar::Reading ShopHealth(const rm::RunController& run) { return run.SeatCount() <= 1 ? LocalHealth() : SeatHealth(run.ActiveSeat()); }
+void ShowShopHealth(nativemenu::Screen& screen, const rm::RunController& run) {
+    const healthbar::Reading own = ShopHealth(run);
+    screen.health = own.share;
+    screen.healthMax = own.max;
 }
 
 // The shop's heal at full health would all be lost (the user's note, the QoL Ideas workshop: "Can't heal when you are full
 // health"): refused, said, logged. Every way to buy it asks (the menu, the overlay's window); online, online_stage_ui.h.
 bool RefuseHealAtFull(const rm::RunController& run, const rm::OfferView& offer) {
-    if (offer.kind != "heal" || offer.purchased || ShopHealthShare(run) < 1.0f) return false;
+    if (offer.kind != "heal" || offer.purchased || ShopHealth(run).share < 1.0f) return false;
     g->toasts.Push("You are at full health: nothing to heal.");
     RM_LOGI("shop: the heal refused at full health");
     return true;
@@ -8266,12 +8275,30 @@ private:
         return parts;
     }
 
-    // MOD SETTINGS' value rows (value_rows.h): `step` -1 (left) or +1 (right, A), each going round. SNIPER AIM 0, MENU TEXT
-    // 1, LEADERBOARDS 2 (the unlocked package never sends: it stays), TOP RIGHT TEXT 5, HIT SHAKE 6, HOURGLASS SIGNS 7, DISCORD
-    // LOBBIES 8, MERCHANT VOICE 9, ANNOUNCER 10; any other row: Stay.
-    nativemenu::Decision StepModSetting(int index, int step) {
+    // MOD SETTINGS' rows by their keys (settings_tabs.h): what a row's place on the screen means. As last built, without a test
+    // build's own rows; and as the player has them on the screen, with them.
+    std::vector<std::string> settingRows_;
+    std::vector<std::string> drawnSettings_;
+    // A press on MOD SETTINGS is for the row that shows: `index` becomes its place in the rows as they are now. False: it is gone.
+    bool SettingRowNow(int& index) {
+        if (index < 0 || drawnSettings_.empty()) return true;
+        const std::unique_ptr<nativemenu::Screen> built(new nativemenu::Screen(BuildLocked(ScreenId::ModSettings)));
+        TestBuildScreen(ScreenId::ModSettings, *built);
+        const int now = settingstabs::RowNow(drawnSettings_, settingstabs::KeysOf(*built), index);
+        if (now != index) RM_LOGI("mod settings: the rows changed since they were drawn: row %d is %d now", index, now);
+        index = now;
+        return now >= 0;
+    }
+    std::string SettingKey(int index) const {
+        return index >= 0 && index < static_cast<int>(settingRows_.size()) ? settingRows_[static_cast<std::size_t>(index)] : std::string();
+    }
+
+    // MOD SETTINGS' value rows (value_rows.h), by key: `step` -1 (left) or +1 (right, A), each going round. LEADERBOARDS in the
+    // unlocked package never sends, and HUD with no ring of ours has one value: they stay. Any other row: Stay.
+    nativemenu::Decision StepModSetting(const std::string& key, int step) {
+        namespace st = settingstabs;
         nativemenu::Decision d;
-        if (index == 2) {
+        if (key == st::kBoards) {
             if (!g_boards.loaded || g_boards.unlocked) {
                 d.outcome = Outcome::Denied;
                 return d;
@@ -8283,38 +8310,49 @@ private:
             d.outcome = Outcome::Refresh;
             return d;
         }
-        if (index == 0) {
+        if (key == st::kHud && !cockpithud::Installed()) {
+            d.outcome = Outcome::Denied;
+            return d;
+        }
+        if (key == st::kSniper) {
             g->settings.sniperNormalAim = !g->settings.sniperNormalAim;
             RM_LOGI("sniper aim: %s (MOD SETTINGS)", g->settings.sniperNormalAim ? "shoulder" : "vanilla scope");
-        } else if (index == 1) {
+        } else if (key == st::kMenuText) {
             g->settings.splitMenuTextSize = valuerows::Step(std::clamp(g->settings.splitMenuTextSize, 0, 2), step, 3);
             matchui::SetSplitTextSize(g->settings.splitMenuTextSize);
             RM_LOGI("menu text: size %d (MOD SETTINGS)", g->settings.splitMenuTextSize);
-        } else if (index == 5) {
+        } else if (key == st::kTopRight) {
             g->settings.topRightText = valuerows::Step(toprighttext::Clamp(g->settings.topRightText), step, 3);
             RM_LOGI("top right text: %s (MOD SETTINGS)", toprighttext::Key(g->settings.topRightText));
-        } else if (index == 6) {
+        } else if (key == st::kHitShake) {
             g->settings.hitShake = !g->settings.hitShake;
             RM_LOGI("hit shake: %s (MOD SETTINGS)", g->settings.hitShake ? "on" : "off");
-        } else if (index == 7) {
+        } else if (key == st::kHourglass) {
             g->settings.hourglassSigns = valuerows::Step(hgsigns::Clamp(g->settings.hourglassSigns), step, 3);
             RM_LOGI("hourglass signs: %s (MOD SETTINGS)", hgsigns::Key(g->settings.hourglassSigns));
-        } else if (index == 8) {
+        } else if (key == st::kLobbies) {
             // DISCORD LOBBIES: WITH MY NAME, WITHOUT MY NAME, OFF, ASK ME (F1 "post").
             static constexpr lobbypost::Consent kOrder[] = {lobbypost::Consent::Name, lobbypost::Consent::Anon, lobbypost::Consent::Off,
                                                             lobbypost::Consent::Ask};
             g->settings.discordLobbies = lobbypost::Key(kOrder[valuerows::Step(DiscordLobbiesIndex(), step, 4)]);
             RM_LOGI("discord lobbies: %s (MOD SETTINGS)", g->settings.discordLobbies.c_str());
-        } else if (index == 9 || index == 10) {
+        } else if (key == st::kMerchant || key == st::kAnnouncer) {
             // MERCHANT VOICE, ANNOUNCER: OFF, 1 .. 10; a step lets the voice say a line at its new loudness.
-            int& volume = index == 9 ? g->settings.voiceMerchantVolume : g->settings.voiceAnnouncerVolume;
+            const bool merchant = key == st::kMerchant;
+            int& volume = merchant ? g->settings.voiceMerchantVolume : g->settings.voiceAnnouncerVolume;
             volume = valuerows::Step(std::clamp(volume, 0, rm::voices::kVolumeMax), step, rm::voices::kVolumeMax + 1);
-            RM_LOGI("voices: %s at %d (MOD SETTINGS)", index == 9 ? "the Merchant" : "the announcer", volume);
+            RM_LOGI("voices: %s at %d (MOD SETTINGS)", merchant ? "the Merchant" : "the announcer", volume);
             DriveVoices(Now());  // the new loudness to the player first
             if (volume > 0) {
                 const voiceout::Setup s = VoiceSetup();
-                voiceout::Preview(index == 9 ? s.merchant : s.announcer, volume);
+                voiceout::Preview(merchant ? s.merchant : s.announcer, volume);
             }
+        } else if (key == st::kHud) {
+            g->settings.hudLook = valuerows::Step(ownhud::ClampLook(g->settings.hudLook), step, 2);
+            RM_LOGI("hud: %s (MOD SETTINGS)", ownhud::LookKey(g->settings.hudLook));
+        } else if (key == st::kHudSize) {
+            g->settings.hudSize = valuerows::Step(ownhud::ClampSize(g->settings.hudSize), step, ownhud::kSizes);
+            RM_LOGI("hud: size %d (MOD SETTINGS)", g->settings.hudSize);
         } else {
             return d;
         }
@@ -8546,7 +8584,7 @@ private:
     // The RUN card (ScreenId::RunCard; the user's pick in the Smaller Improvements workshop, 2026-12-09, S1 "On the game's
     // pause screen"): in an arena, the ways out of a stuck one and the run's own. Offline runs (an online run's arena is the
     // host's: F7 there says so).
-    enum RunCardRow { kMoveMe, kEndArena, kSaveLeave, kAbandon, kBugReport, kBuild, kRunCardBack };
+    enum RunCardRow { kMoveMe, kEndArena, kSaveLeave, kAbandon, kBugReport, kThisArena, kBuild, kRunCardBack };
     static constexpr float kAbandonHold = 1.0f;
 
     // Seconds until END THIS ARENA opens (0 open): a minute with no kill (from the arena's start before the first); in the
@@ -8586,6 +8624,7 @@ private:
         screen.items.push_back(std::move(abandon));
         screen.items.push_back(Item{"MAKE A BUG REPORT", "Puts the logs and your settings in one ZIP: the toast says\nwhere. Send it with what happened.",
                                     false, 0, "flag"});
+        screen.items.push_back(ThisArenaItem(Now(), g->runCardSeat));
         // The run's guns and bonuses, in the description.
         Item build{"YOUR GUNS AND BONUSES", "", false, 0, "star"};
         const rm::RunSnapshot snap = run.Snapshot(Now());
@@ -8623,7 +8662,7 @@ private:
             d.outcome = Outcome::Back;
             return d;
         }
-        if (index == kBuild) return d;  // it only shows
+        if (index == kBuild || index == kThisArena) return d;  // they only show
         if (index == kBugReport) {
             g->toasts.Push(ExportBugReport(false));
             return d;
@@ -8718,6 +8757,10 @@ private:
         rm::RunController& run = *g->run;
         nativemenu::Decision d;
         if (id == ScreenId::Characters && SplitPickPress(button, index, d)) return d;  // both players' CHARACTERS
+        if (id == ScreenId::ModSettings && (button == "LEFT" || button == "RIGHT") && !SettingRowNow(index)) {
+            d.outcome = Outcome::Refresh;
+            return d;
+        }
         if (TestBuildPress(id, button, index, d, [&] { return BuildLocked(id); })) return d;  // test builds' (send_logs_drive.inc)
         if (UpdateNoticePress(id, button)) return d;  // the new version's card (update_notice.inc)
         if (button == "VIEW") {
@@ -8787,7 +8830,7 @@ private:
             }
             case ScreenId::ModSettings:
                 // Left and right on a value row (value_rows.h, the user's pick of 2026-12-09).
-                if (button == "LEFT" || button == "RIGHT") d = StepModSetting(index, button == "LEFT" ? -1 : 1);
+                if (button == "LEFT" || button == "RIGHT") d = StepModSetting(SettingKey(index), button == "LEFT" ? -1 : 1);
                 break;
             case ScreenId::Achievements: {
                 // Y wears every look the cursor's tile gave, one a slot (the user's pick: one WARDROBE, and Y here still wears
@@ -8990,6 +9033,7 @@ private:
         MenuPlayerScope menuPlayer(id);
         nativemenu::Screen screen = BuildLocked(id);
         TestBuildScreen(id, screen);  // test builds' rows and screens (send_logs_drive.inc)
+        if (id == ScreenId::ModSettings) drawnSettings_ = settingstabs::KeysOf(screen);
         UpdateNoticeScreen(id, screen);  // "a new version is out" (update_notice.inc)
         AttachRefineReveal(id, screen);
         if (g->coopPlayers == 2 && (id == ScreenId::Characters || id == ScreenId::Skins || id == ScreenId::CreditShop ||
@@ -9340,7 +9384,14 @@ private:
             case ScreenId::Confirm: screen = ConfirmScreen(run); break;
             case ScreenId::RunCard: screen = RunCardScreen(run); break;
             case ScreenId::ModSettings: OwnFrame([&] {
+                // In tabs (the user, 2026-12-20: "make different tabs for settings, they are starting to be many options"): each
+                // row has a key, which says its tab and its place there (settings_tabs.h Arrange, after them all).
+                namespace st = settingstabs;
                 screen.header = "MOD SETTINGS";
+                const auto add = [&](const char* key, Item item) {
+                    item.key = key;
+                    screen.items.push_back(std::move(item));
+                };
                 // The rows with a value: "◀ LARGE ▶", left and right change it, A steps on, the help lists every value
                 // (value_rows.h, the user's pick in the Smaller Improvements workshop, 2026-12-09). Each goes round.
                 const auto valueRow = [](std::string name, std::string help, const std::vector<std::string>& values, int now,
@@ -9352,65 +9403,72 @@ private:
                     if (!locked) item.help += "\n" + valuerows::Choices(values);
                     return item;
                 };
-                screen.items.push_back(valueRow(
+                add(st::kSniper, valueRow(
                     "SNIPER AIM",
                     g->settings.sniperNormalAim ? "Snipers aim over the shoulder. Press Z (P1) or\nclick RS while aiming to scope."
                                                 : "The game's own sniper scope.",
                     {"SHOULDER", "VANILLA SCOPE"}, g->settings.sniperNormalAim ? 0 : 1, "crosshair", false));
-                screen.items.push_back(valueRow("MENU TEXT", "The text size for all Rogue menus on this device.",
-                                                {"STANDARD", "LARGE", "EXTRA LARGE"}, g->settings.splitMenuTextSize, "badge", false));
+                add(st::kMenuText, valueRow("MENU TEXT", "The text size for all Rogue menus on this device.\nThe fight has its own: HUD SIZE.",
+                                            {"STANDARD", "LARGE", "EXTRA LARGE"}, g->settings.splitMenuTextSize, "badge", false));
                 // The online leaderboards (board_menus.h): the switch, on by default, and the name on the boards.
                 const bool sending = g_boards.loaded && !g_boards.unlocked && g_boards.who.enabled;
-                screen.items.push_back(valueRow("LEADERBOARDS", BoardsSettingsHelp(), {"ON", "OFF"}, sending ? 0 : 1, "medal",
-                                                !g_boards.loaded || g_boards.unlocked));
-                screen.items.push_back(Item{"NAME   " + (g_boards.loaded ? Plain(g_boards.who.name) : std::string("-")),
-                                            "Your name on the online leaderboards.\nPress to change it.", !g_boards.loaded, 0, "person"});
+                add(st::kBoards, valueRow("LEADERBOARDS", BoardsSettingsHelp(), {"ON", "OFF"}, sending ? 0 : 1, "medal",
+                                          !g_boards.loaded || g_boards.unlocked));
+                add(st::kName, Item{"NAME   " + (g_boards.loaded ? Plain(g_boards.who.name) : std::string("-")),
+                                    "Your name on the online leaderboards.\nPress to change it.", !g_boards.loaded, 0, "person"});
                 // The arenas' music (a tester, 2026-12-02: "Can it just be the Mercenaries music instead?"; the user: "I will
                 // probably add it as a setting in the mod settings").
-                screen.items.push_back(MusicSettingsRow());  // the battle themes, the theme, the albums (MusicSettingsRow)
+                add(st::kMusic, MusicSettingsRow());  // the battle themes, the theme, the albums (MusicSettingsRow)
                 // The "Rogue Mercenaries - Play menu or F7" line (top_right_text.h; the user, 2026-12-06: "I'd say we should
                 // have a toggle in mod settings"): ALWAYS, MENUS ONLY or HIDDEN.
-                screen.items.push_back(valueRow("TOP RIGHT TEXT",
-                                                toprighttext::Help(g->settings.topRightText, g->settings.everythingUnlocked),
-                                                {toprighttext::Value(toprighttext::kAlways), toprighttext::Value(toprighttext::kMenusOnly),
-                                                 toprighttext::Value(toprighttext::kHidden)},
-                                                toprighttext::Clamp(g->settings.topRightText), "badge", false));
+                add(st::kTopRight, valueRow("TOP RIGHT TEXT",
+                                            toprighttext::Help(g->settings.topRightText, g->settings.everythingUnlocked),
+                                            {toprighttext::Value(toprighttext::kAlways), toprighttext::Value(toprighttext::kMenusOnly),
+                                             toprighttext::Value(toprighttext::kHidden)},
+                                            toprighttext::Clamp(g->settings.topRightText), "badge", false));
                 // His Uroboros form's big hits (the Uroboros Wesker Oomph workshop, 2026-12-10, "an off switch in MOD SETTINGS").
-                screen.items.push_back(valueRow("HIT SHAKE",
-                                                g->settings.hitShake ? "Uroboros Wesker's big hits shake the camera\nand flash where they land."
-                                                                     : "No camera shake or flash on Uroboros Wesker's hits.",
-                                                {"ON", "OFF"}, g->settings.hitShake ? 0 : 1, "explosion", false));
+                add(st::kHitShake, valueRow("HIT SHAKE",
+                                            g->settings.hitShake ? "Uroboros Wesker's big hits shake the camera\nand flash where they land."
+                                                                 : "No camera shake or flash on Uroboros Wesker's hits.",
+                                            {"ON", "OFF"}, g->settings.hitShake ? 0 : 1, "explosion", false));
                 // The Bonus Time hourglasses' signs (the Hourglass pointer workshop, 2026-12-18; hourglass_signs.h).
-                screen.items.push_back(valueRow("HOURGLASS SIGNS", hgsigns::Help(g->settings.hourglassSigns),
-                                                {hgsigns::Value(hgsigns::kAfterFights), hgsigns::Value(hgsigns::kAlways),
-                                                 hgsigns::Value(hgsigns::kOff)},
-                                                hgsigns::Clamp(g->settings.hourglassSigns), "clock", false));
+                add(st::kHourglass, valueRow("HOURGLASS SIGNS", hgsigns::Help(g->settings.hourglassSigns),
+                                             {hgsigns::Value(hgsigns::kAfterFights), hgsigns::Value(hgsigns::kAlways),
+                                              hgsigns::Value(hgsigns::kOff)},
+                                             hgsigns::Clamp(g->settings.hourglassSigns), "clock", false));
                 // Public lobbies on the mod's Discord (the Online: The Next Things workshop, 2026-12-19, F1 "post"; lobby_post.h).
-                screen.items.push_back(valueRow("DISCORD LOBBIES", DiscordLobbiesHelp(),
-                                                {lobbypost::Label(lobbypost::Consent::Name), lobbypost::Label(lobbypost::Consent::Anon),
-                                                 lobbypost::Label(lobbypost::Consent::Off), lobbypost::Label(lobbypost::Consent::Ask)},
-                                                DiscordLobbiesIndex(), "radio", false));
+                add(st::kLobbies, valueRow("DISCORD LOBBIES", DiscordLobbiesHelp(),
+                                           {lobbypost::Label(lobbypost::Consent::Name), lobbypost::Label(lobbypost::Consent::Anon),
+                                            lobbypost::Label(lobbypost::Consent::Off), lobbypost::Label(lobbypost::Consent::Ask)},
+                                           DiscordLobbiesIndex(), "radio", false));
                 // The Merchant's and the announcer's voices (the Merchant and announcer workshop, 2026-12-20): OFF or 1 to 10.
-                screen.items.push_back(valueRow("MERCHANT VOICE", VoiceRowHelp(rm::voices::Kind::Merchant), VoiceVolumeValues(),
-                                                std::clamp(g->settings.voiceMerchantVolume, 0, rm::voices::kVolumeMax), "person", false));
-                screen.items.push_back(valueRow("ANNOUNCER", VoiceRowHelp(rm::voices::Kind::Announcer), VoiceVolumeValues(),
-                                                std::clamp(g->settings.voiceAnnouncerVolume, 0, rm::voices::kVolumeMax), "radio", false));
+                add(st::kMerchant, valueRow("MERCHANT VOICE", VoiceRowHelp(rm::voices::Kind::Merchant), VoiceVolumeValues(),
+                                            std::clamp(g->settings.voiceMerchantVolume, 0, rm::voices::kVolumeMax), "person", false));
+                add(st::kAnnouncer, valueRow("ANNOUNCER", VoiceRowHelp(rm::voices::Kind::Announcer), VoiceVolumeValues(),
+                                             std::clamp(g->settings.voiceAnnouncerVolume, 0, rm::voices::kVolumeMax), "radio", false));
+                // The fight's HUD (the Custom UI workshop, 2026-12-20: "a HUD row: ROGUE or RE5", "a HUD SIZE row of its own").
+                // Without our ring (the game's code is not the known one) the game's own shows, and the row says so.
+                const int hudLook = cockpithud::Installed() ? ownhud::ClampLook(g->settings.hudLook) : ownhud::kGame;
+                add(st::kHud, valueRow("HUD", ownhud::LookHelp(hudLook), {ownhud::LookValue(ownhud::kRogue), ownhud::LookValue(ownhud::kGame)},
+                                       hudLook, "heal", !cockpithud::Installed()));
+                add(st::kHudSize, valueRow("HUD SIZE", "How large the fight's HUD is: your health, the counter,\nthe skills and the cards.",
+                                           {"STANDARD", "LARGE", "EXTRA LARGE"}, ownhud::ClampSize(g->settings.hudSize), "badge", false));
                 // Enhanced Movement, when something of it is there (plugin_mods.h): whether it runs, or the one thing to do.
                 if (const pluginmods::Status em = EmStatus(); em.show) {
                     Item item{"ENHANCED MOVEMENT   " + em.value, em.help, false, 0, "boot"};
                     if (em.problem) item.detail = "!";
-                    screen.items.push_back(std::move(item));
+                    add(st::kMovement, std::move(item));
                 }
                 // Project Bingo (RE4 Enemies), when something of it is there (bingo_plugin.h): the same.
                 if (const pluginmods::Status bingo = BingoStatus(); bingo.show) {
                     Item item{"PROJECT BINGO   " + bingo.value, bingo.help, false, 0, "skull"};
                     if (bingo.problem) item.detail = "!";
-                    screen.items.push_back(std::move(item));
+                    add(st::kBingo, std::move(item));
                 }
                 // The enemies from the mods folder (the New Enemies workshop), when its Enemies folder holds anything.
-                if (EnemyModsRowShown()) screen.items.push_back(Item{EnemyModsRowText(), EnemyModsRowHelp(), false, 0, "skull"});
+                if (EnemyModsRowShown()) add(st::kEnemyMods, Item{EnemyModsRowText(), EnemyModsRowHelp(), false, 0, "skull"});
                 // The fan-made maps of its Maps folder: the same.
-                if (FanMapsRowShown()) screen.items.push_back(Item{FanMapsRowText(), FanMapsRowHelp(), false, 0, "flag"});
+                if (FanMapsRowShown()) add(st::kFanMaps, Item{FanMapsRowText(), FanMapsRowHelp(), false, 0, "flag"});
                 // The Season Shop: the tag a supporter writes on Ko-fi, and the Steam link (one wallet for a PC and a Deck).
                 if (g_season.catalogue) {
                     if (!g_season.state) AskSeason(Now());
@@ -9418,10 +9476,11 @@ private:
                     screen.items.push_back(seasonmenus::SteamLinkRow(g_season.state ? &*g_season.state : nullptr));
                 }
                 // S4 (Smaller Improvements, 2026-12-09): the logs and settings in one ZIP, its folder opened.
-                screen.items.push_back(Item{"MAKE A BUG REPORT",
-                                            "Puts the logs and your settings in one ZIP and opens\nits folder: send it with what happened.",
-                                            false, 0, "flag"});
-                screen.items.push_back(Item{"BACK", "Return to the Rogue Mercenaries menu.", false, 0, ""});
+                add(st::kReport, Item{"MAKE A BUG REPORT",
+                                      "Puts the logs and your settings in one ZIP and opens\nits folder: send it with what happened.",
+                                      false, 0, "flag"});
+                settingstabs::Arrange(screen);
+                settingRows_ = settingstabs::KeysOf(screen);
             }); break;
             case ScreenId::SteamLink: OwnFrame([&] {
                 // MOD SETTINGS' STEAM LINK (the Season Shop): the QR code and the address of Steam's own sign-in page.
@@ -10241,7 +10300,7 @@ private:
                 screen.owner = InventoryOwner(run);
                 screen.header = run.SeatCount() > 1 ? "SHOP   SHARED" : "SHOP";
                 screen.money = s.supplies;
-                screen.health = ShopHealthShare(run);  // the QoL Ideas workshop: the health bar beside the Naira
+                ShowShopHealth(screen, run);  // the QoL Ideas workshop: the health bar beside the Naira
                 LogOffersOnce("shop", s.shop_offers);
                 const bool gridFull = GridFull();
                 for (const auto& o : s.shop_offers) {
@@ -10288,8 +10347,8 @@ private:
                         item.locked = true;
                         item.help = OfferDetail(o) + "\n" + Plain(run.state().character.name) + " cannot use this weapon.";
                     }
-                    // The heal: YOU 62% on its square, the bar's change in its panel, not bought at full health.
-                    if (o.kind == "heal" && !o.purchased) healthbar::OnHealSquare(item, screen.health, healthbar::HealShare(o.title));
+                    // The heal: YOU 744 / 1,200 on its square, the bar's change in its panel, not bought at full health.
+                    if (o.kind == "heal" && !o.purchased) healthbar::OnHealSquare(item, screen.health, healthbar::HealShare(o.title), screen.healthMax);
                     screen.items.push_back(std::move(item));
                 }
                 if (s.restock_price >= 0) {
@@ -10727,7 +10786,7 @@ private:
                 // The health bar when a choice heals or hurts (the QoL Ideas workshop's quick pick: the ruins' Rest, the ambush's
                 // Slip away).
                 const auto touchesHealth = [](const rm::StopChoice& c) { return c.win.heal > 0.0 || c.win.hurt > 0.0 || c.lose.hurt > 0.0; };
-                if (std::any_of(stop->choices.begin(), stop->choices.end(), touchesHealth)) screen.health = ShopHealthShare(run);
+                if (std::any_of(stop->choices.begin(), stop->choices.end(), touchesHealth)) ShowShopHealth(screen, run);
                 const bool voting = run.SeatCount() > 1;
                 for (std::size_t i = 0; i < stop->choices.size(); ++i) {
                     const rm::StopChoice& c = stop->choices[i];
@@ -10752,7 +10811,8 @@ private:
                     if (screen.health >= 0.0f && touchesHealth(c)) {
                         const bool sureHurt = c.win.hurt > 0.0;
                         const double hurt = std::max(c.win.hurt, c.chance < 1.0 ? c.lose.hurt : 0.0);
-                        item.health = healthbar::OfStop(screen.health, static_cast<float>(c.win.heal), static_cast<float>(hurt), !sureHurt);
+                        item.health = healthbar::OfStop(screen.health, static_cast<float>(c.win.heal), static_cast<float>(hurt), !sureHurt,
+                                                        screen.healthMax);
                     }
                     if (voting) {
                         const ModState::RouteVote& vote = RouteVotes(run);
@@ -10791,9 +10851,8 @@ private:
                     if (summary.empty() && skinDef != nullptr && !skinDef->starting_passive.empty()) {
                         if (const rm::PerkDef* trait = run.content().FindPerk(skinDef->starting_passive)) summary = trait->description;
                     }
-                    // How the perks worn make of its health (the desk's question-for-the-mod-creator: "... which value does
-                    // the game use?"): "With Predator x0.85 it is x0.595. They multiply." under its summary.
-                    const std::string health = def != nullptr && skinDef != nullptr ? SkinHealthLine(run, *def, *skinDef) : std::string();
+                    // Its health and what the perks worn make of it, in the strip (healthbar::MaxRow).
+                    if (def != nullptr && skinDef != nullptr) item.healthRows = SkinHealth(run, *def, *skinDef);
                     if (skinDef != nullptr && skinDef->mod) {
                         // Every mod skin carries the MOD chip, worn, locked or missing (it was a detail the state's text
                         // replaced, 2026-11-30).
@@ -10820,9 +10879,7 @@ private:
                     } else if (s.gate == rm::CharacterGate::Selectable) {
                         const bool selected = current != nullptr && current->id == s.id;
                         if (selected) item.detail = "WEARING";
-                        item.help = !summary.empty() ? Plain(summary) + (health.empty() ? std::string() : "\n" + health)
-                                    : selected       ? "Your skin for the next run."
-                                                     : "Press to wear this skin.";
+                        item.help = !summary.empty() ? Plain(summary) : selected ? "Your skin for the next run." : "Press to wear this skin.";
                     } else {
                         item.locked = true;
                         item.detail = "LOCKED";
@@ -10951,6 +11008,10 @@ private:
     nativemenu::Decision DecideLocked(ScreenId id, int index) {
         rm::RunController& run = *g->run;
         nativemenu::Decision d;
+        if (id == ScreenId::ModSettings && !SettingRowNow(index)) {
+            d.outcome = Outcome::Refresh;
+            return d;
+        }
         // Test builds' rows and screens (send_logs_drive.inc); the rows after theirs keep their indices here.
         if (TestBuildDecide(id, index, d, [&] { return BuildLocked(id); })) return d;
         if (UpdateNoticeDecide(id, d)) return d;  // the new version's card (update_notice.inc)
@@ -11317,25 +11378,15 @@ private:
                 break;
             }
             case ScreenId::ModSettings: {
-                // After MUSIC, TOP RIGHT TEXT, HIT SHAKE, HOURGLASS SIGNS and the two VOICES rows: ENHANCED MOVEMENT's line when it shows (it only
-                // tells), the Season Shop's SEASON TAG and STEAM LINK, MAKE A BUG REPORT, then BACK.
-                // ENEMY MODS' and FAN MAPS' lines after it when they show (they only tell too).
-                int next = 11;  // DISCORD LOBBIES is 8 (2026-12-19), MERCHANT VOICE 9 and ANNOUNCER 10 (2026-12-20)
-                const int emRow = EmStatus().show ? next++ : -1;
-                const int bingoRow = BingoStatus().show ? next++ : -1;  // PROJECT BINGO's
-                const int enemyRow = EnemyModsRowShown() ? next++ : -1;
-                const int fanMapsRow = FanMapsRowShown() ? next++ : -1;
-                const int seasonRow = g_season.catalogue ? next : -1;  // SEASON TAG, then STEAM LINK
-                const int reportRow = next + (seasonRow >= 0 ? 2 : 0);
-                if (index < 0 || index == reportRow + 1) {
+                if (index < 0) {
                     d.outcome = Outcome::Back;
                     break;
                 }
-                if (index == emRow || index == bingoRow || index == enemyRow || index == fanMapsRow) {
-                    d.outcome = Outcome::Denied;
-                    break;
-                }
-                if (seasonRow >= 0 && index == seasonRow) {
+                namespace st = settingstabs;
+                const std::string key = SettingKey(index);
+                if (key == st::kMovement || key == st::kBingo || key == st::kEnemyMods || key == st::kFanMaps) {
+                    d.outcome = Outcome::Denied;  // the MODS tab only tells
+                } else if (key == st::kSeasonTag) {
                     // The tag to the clipboard (a supporter writes it in their Ko-fi message).
                     if (!g_season.state || g_season.state->tag.empty() || !CopyToClipboard(g_season.state->tag)) {
                         d.outcome = Outcome::Denied;
@@ -11343,10 +11394,7 @@ private:
                     }
                     g->toasts.Push("Season tag " + g_season.state->tag + " copied");
                     RM_LOGI("season: the tag copied to the clipboard (MOD SETTINGS)");
-                    d.outcome = Outcome::Stay;
-                    break;
-                }
-                if (seasonRow >= 0 && index == seasonRow + 1) {
+                } else if (key == st::kSteamLink) {
                     if (!g_season.state || g_season.state->linked || !SeasonBlocked().empty()) {
                         d.outcome = Outcome::Denied;
                         break;
@@ -11354,14 +11402,9 @@ private:
                     AskSteamLink(Now());
                     d.outcome = Outcome::Push;
                     d.next = ScreenId::SteamLink;
-                    break;
-                }
-                if (index == reportRow) {
+                } else if (key == st::kReport) {
                     g->toasts.Push(ExportBugReport(true));
-                    d.outcome = Outcome::Stay;
-                    break;
-                }
-                if (index == 3) {
+                } else if (key == st::kName) {
                     // The name on the leaderboards.
                     if (!g_boards.loaded) {
                         d.outcome = Outcome::Denied;
@@ -11371,14 +11414,12 @@ private:
                     g_boards.lower = false;
                     d.outcome = Outcome::Push;
                     d.next = ScreenId::LeaderboardName;
-                    break;
-                }
-                if (index == 4) {
+                } else if (key == st::kMusic) {
                     d.outcome = Outcome::Push;  // the MUSIC screen
                     d.next = ScreenId::Music;
-                    break;
+                } else {
+                    d = StepModSetting(key, 1);  // a value row: A steps on (value_rows.h)
                 }
-                d = StepModSetting(index, 1);  // a value row: A steps on (value_rows.h)
                 break;
             }
             case ScreenId::SteamLink: {
@@ -15750,42 +15791,39 @@ void ApplyBuildHealth() {
 // (netprobe::ArenaStop::maxHealth, per mille of the game's); this PC sets its own player's as ApplyBuildHealth sets a build's,
 // from the game's own maximum of the match (a maximum this PC set before, come along with the player, is not taken for the
 // game's), health never past it and only raised by a rise.
-struct OnlineMaxHealthState {
-    int generation = -1;
-    int baseMax = 0;     // the game's own maximum this match
-    int appliedMax = 0;  // what this PC made of it
-};
-OnlineMaxHealthState g_onlineMaxHealth;
+// The partner's copy too (the Custom UI workshop, 2026-12-20: "check that each PC really knows the other's max"): its owner
+// sends its health alone (the game's message 0x0078BE60; received by 0x00786B20 -> 0x00B738F0, which keeps it under the COPY's
+// maximum), so a copy left at 1,000 showed a partner of 1,200 as 1,000, and the host's low-health perks read it so.
+std::array<onlinemax::State, 2> g_onlineMaxHealth;  // this PC's player, the partner's copy
+std::uintptr_t OnlineOtherPlayer();                     // below
 
-void ApplyOnlineMaxHealth(std::uint16_t perMille) {
-    const auto local = engine::LocalPlayer();
-    const auto hp = local ? engine::ReadHp(local) : std::nullopt;
-    if (!hp || hp->max <= 0 || hp->hp <= 0) return;  // still loading, or down
-    OnlineMaxHealthState& b = g_onlineMaxHealth;
-    if (b.generation != g->matchGeneration) {
-        const int base = b.appliedMax > 0 && b.appliedMax != b.baseMax && hp->max == b.appliedMax ? b.baseMax : hp->max;
-        b = {g->matchGeneration, base, hp->max};
+void ApplyOnlineMaxHealthTo(std::uintptr_t unit, onlinemax::State& b, std::uint16_t perMille, const char* who) {
+    const auto hp = unit ? engine::ReadHp(unit) : std::nullopt;
+    if (!hp) return;
+    const auto w = b.Step(g->matchGeneration, hp->hp, hp->max, perMille);
+    if (!w) return;
+    if (w->rebased) {
+        RM_LOGI("online max health: the game changed %s's to %d (this PC's %d); the share goes on from it", who, hp->max, w->was);
     }
-    if (hp->max != b.appliedMax && hp->max != b.baseMax) {
-        RM_LOGI("online stop: the game's max health changed to %d (was %d, this PC's %d); the share goes on from it", hp->max, b.baseMax,
-                b.appliedMax);
-        b.baseMax = hp->max;
-        b.appliedMax = hp->max;
+    if (w->maxToo) {
+        SafeStore<std::int16_t>(unit + re5::off::kMaxHp, static_cast<std::int16_t>(w->max));
+        RM_LOGI("online max health: %s's %d -> %d (x%.2f of the game's %d; health %d -> %d)", who, hp->max, w->max, perMille / 1000.0, b.baseMax,
+                hp->hp, w->hp);
     }
-    const double share = std::clamp(perMille / 1000.0, 0.1, 4.0);
-    const int target = std::clamp(static_cast<int>(std::lround(b.baseMax * share)), 1, 32767);
-    if (hp->max == target) {
-        b.appliedMax = target;
-        // Health past it (a heal reckoned against the game's maximum somewhere): back to it, as the game keeps its own.
-        if (hp->hp > target) SafeStore<std::int16_t>(local + re5::off::kHp, static_cast<std::int16_t>(target));
-        return;
-    }
-    const int health = std::clamp(hp->hp + std::max(0, target - hp->max), 1, target);
-    SafeStore<std::int16_t>(local + re5::off::kMaxHp, static_cast<std::int16_t>(target));
-    SafeStore<std::int16_t>(local + re5::off::kHp, static_cast<std::int16_t>(health));
-    RM_LOGI("online stop: %s's max health %d -> %d (x%.2f of the game's %d; health %d -> %d)", g->onlineWave.isHost ? "host" : "guest",
-            hp->max, target, share, b.baseMax, hp->hp, health);
-    b.appliedMax = target;
+    if (w->hp != hp->hp) SafeStore<std::int16_t>(unit + re5::off::kHp, static_cast<std::int16_t>(w->hp));
+}
+
+/// The host: whether the share is on `seat`'s player's maximum as this PC has it (0 the host's, 1 the guest's copy), so health
+/// is read against the changed maximum (HostSession::ObserveHealth).
+bool OnlineMaxShareApplied(int seat) {
+    return g->onlineWave.isHost && g_onlineMaxHealth[static_cast<std::size_t>(seat & 1)].Shared(g->matchGeneration);
+}
+
+// `shares`: the host's player's and the guest's, per mille.
+void ApplyOnlineMaxHealth(const std::array<std::uint16_t, 2>& shares) {
+    const std::size_t mine = g->onlineWave.isHost ? 0 : 1;
+    ApplyOnlineMaxHealthTo(engine::LocalPlayer(), g_onlineMaxHealth[0], shares[mine], mine == 0 ? "the host" : "the guest");
+    ApplyOnlineMaxHealthTo(OnlineOtherPlayer(), g_onlineMaxHealth[1], shares[1 - mine], mine == 0 ? "the guest's copy" : "the host's copy");
 }
 
 // A kill's build effects in the HUD's top line (keys, Excella's stats).
@@ -18822,6 +18860,7 @@ struct OnlineGuestCheatDeaths {
     int generation = -1;
     int used = 0;
     double untouchableUntil = 0.0;  // a big heal's untouchable seconds (the guest's own, as offline's invulnerable_until)
+    double savedAt = -100.0;        // when one last kept this player standing (its icon beside your health)
 };
 OnlineGuestCheatDeaths g_onlineGuestCheatDeaths;
 
@@ -18850,7 +18889,10 @@ std::optional<rm::IncomingResult> OnlineIncoming(const rm::IncomingContext& ctx,
         rm::IncomingProfile profile = online_run::IncomingFromWire(*hud->guestIncoming);
         profile.cheat_deaths_left = std::max(0, profile.cheat_deaths_left - g_onlineGuestCheatDeaths.used);
         result = rm::ApplyIncomingProfile(profile, ctx, g->content->economy());
-        if (result->prevent_death) ++g_onlineGuestCheatDeaths.used;
+        if (result->prevent_death) {
+            ++g_onlineGuestCheatDeaths.used;
+            g_onlineGuestCheatDeaths.savedAt = ctx.now;  // its icon beside your health (own_hud_draw.inc)
+        }
         source = "the host's numbers";
         // Twin Fury's unstoppable seconds (2026-12-14): the host's numbers, and no flinch (its grabs break: BreaksGrabs).
         if (auto* shadow = OnlineGuestShadow(false); shadow && shadow->Unstoppable(ctx.now)) {
@@ -19696,10 +19738,14 @@ std::string OnlineLocalSkin() {
     return MenuLocalSkin();
 }
 
+// The mod's own ring's names (own_hud.h), by unit; twice a second with the HUD's.
+std::map<std::uintptr_t, std::string> g_ringNames;
+
 void UpdateHudNames(double now) {
     static double next = 0.0;
     if (now < next) return;
     next = now + 0.5;
+    g_ringNames.clear();
     std::vector<hudnames::Player> players;
     std::vector<std::uintptr_t> cockpits;
     rm::RunController& run = *g->run;
@@ -19725,6 +19771,7 @@ void UpdateHudNames(double now) {
                 rm::SeatScope scope(run, slot);
                 id = run.state().character_id;
             }
+            g_ringNames[unit] = IsBackupPartner(unit) ? std::string("SHEVA") : Upper(id);  // an id is the name: "chris", "leon"
             if (!id.empty() && hudnames::GameCharacterOf(id) < 0 && hudnames::HasName(id)) {
                 p.name = id;
                 p.label = hudnames::Label(id);
@@ -21168,24 +21215,25 @@ void DriveQolScreens() {
     } else {
         shownClock.clear();
     }
-    static int shownHealth = -2;
+    using HealthKey = std::array<int, 4>;  // each reading's points and its most
+    static std::optional<HealthKey> shownHealth;
     const bool shop = matchui::Showing(nativemenu::ScreenId::MatchShop) || matchui::Showing(nativemenu::ScreenId::MatchStop);
     const bool online = g_onlineStageUiHost.SuppressNormalUi();  // the online intermission's screens
     if (shop || online) {
         // Split screen: both seats' (each one's screens are built in its own turn; the tick has none).
-        const auto percentOf = [](float share) { return share < 0.0f ? -1 : healthbar::Percent(share); };
         const bool split = shop && g->run->HasActiveRun() && g->run->SeatCount() > 1;
-        const int percent = split ? (percentOf(SeatHealthShare(0)) + 1) * 1000 + percentOf(SeatHealthShare(1)) + 1
-                                  : percentOf(LocalHealthShare());
-        if (percent != shownHealth) {
-            if (shownHealth != -2) {
+        const healthbar::Reading one = split ? SeatHealth(0) : LocalHealth(), two = split ? SeatHealth(1) : healthbar::Reading();
+        const auto points = [](const healthbar::Reading& r) { return static_cast<int>(std::lround(r.share * static_cast<float>(std::max(1, r.max)))); };
+        const HealthKey key{points(one), one.max, points(two), two.max};
+        if (shownHealth != key) {
+            if (shownHealth) {
                 if (shop) matchui::RequestRefresh();
                 if (online) g_onlineStageUiHost.RequestRefresh();
             }
-            shownHealth = percent;
+            shownHealth = key;
         }
     } else {
-        shownHealth = -2;
+        shownHealth.reset();
     }
 }
 
@@ -22091,10 +22139,11 @@ double PanelChainSeconds(int seat) {
     return g->run->ChainSeconds(seat);
 }
 
+// The fight's numbers are kept whether or not the HUD shows them (settings.json "info_panel"): the RUN card's THIS ARENA has them.
 bool PreparePanelStats() {
     if (!g || !g->run) return false;
     const bool online = OnlineArenaOwnsMatch();
-    if (!g->settings.infoPanel || !g->match.inMatch ||
+    if (!g->match.inMatch ||
         (online ? (g->onlineWave.displayPhase != 1 || !g_onlineStageStartup) :
         (!g->run->HasActiveRun() || g->run->phase() != rm::Phase::ArenaActive))) return false;
     const auto& state = g->run->state();
@@ -22317,13 +22366,13 @@ std::optional<PanelReading> ReadPanel(double now) {
             const auto& classes = g->content->economy().champions.classes;
             if (named != g->onlineWave.generation && state->champion->kind < classes.size()) {
                 named = g->onlineWave.generation;
-                g->toasts.Push("Champion: " + classes[state->champion->kind].name);
+                if (g->settings.infoPanel) g->toasts.Push("Champion: " + classes[state->champion->kind].name);
                 RM_LOGI("online combat: champion fight, the %s", classes[state->champion->kind].name.c_str());
             } else if (named != g->onlineWave.generation && state->champion->kind == netprobe::kBossChampionKind) {
                 // M11b B8: the boss probe's boss (both machines know it: the guest's from its host's lobby).
                 named = g->onlineWave.generation;
                 const auto boss = OnlineBossChampion();
-                g->toasts.Push("Boss: " + (boss ? boss->name : std::string("the boss probe")));
+                if (g->settings.infoPanel) g->toasts.Push("Boss: " + (boss ? boss->name : std::string("the boss probe")));
                 RM_LOGI("online combat: boss probe fight, %s, health %u/%u, phase %u of %u (%s)", boss ? boss->name.c_str() : "(no probe here)",
                         state->champion->hp, state->champion->max, state->champion->phase, state->champion->phases,
                         g->onlineWave.isHost ? "host" : "guest");
@@ -22398,7 +22447,7 @@ std::optional<PanelReading> ReadPanel(double now) {
                 const std::pair<int, int> arena{g->matchGeneration, run.state().arena_index};
                 if (named != arena) {
                     named = arena;
-                    g->toasts.Push("Champion: " + champion->name);
+                    if (g->settings.infoPanel) g->toasts.Push("Champion: " + champion->name);  // off: ReadPanel is the RUN card's alone
                     RM_LOGI("champion: champion fight, the %s", champion->name.c_str());
                 }
             }
@@ -22523,12 +22572,52 @@ const char* AffixTitle(const std::string& affix);  // with the elites, below (th
 // runs before DrawInfoPanel's modules in the same frame).
 skillkeys::Block g_specialsBlock;
 #include "hud_modules.inc"
+#include "own_hud_draw.inc"  // the mod's own health ring, partner's health, counter and perks (own_hud.h)
+
+// The RUN cards' THIS ARENA (the Custom UI workshop, 2026-12-20, u-quiet "calm": "Anything taken off the fight goes on the pause
+// screen's RUN card and the stage clear"): the time and its par, the score, the rank and what the next takes, the kills, the
+// damage and what was taken; the row says the time and the rank without the cursor on it.
+nativemenu::Item ThisArenaItem(double now, int seat) {
+    nativemenu::Item item{"THIS ARENA", "Starts with the fight.", false, 0, "clock"};
+    item.key = "arena";
+    if (!PreparePanelStats()) return item;
+    const std::optional<PanelReading> reading = ReadPanel(now);
+    if (!reading) return item;
+    const PanelReading& s = *reading;
+    const auto own = static_cast<std::size_t>(s.split ? std::clamp(seat, 0, 1) : std::clamp(s.owner, 0, 1));
+    const PanelSeatReading& mine = s.seats[own];
+    nativemenu::StatSection all{"SO FAR", {}, {}};
+    const auto row = [&](const char* label, std::string value, std::uint32_t argb = 0) {
+        nativemenu::StatRow r{label, std::move(value), {}};
+        r.nowArgb = argb;
+        all.rows.push_back(std::move(r));
+    };
+    constexpr std::uint32_t kOver = 0xFFF28C6Eu, kWell = 0xFFA6D46Fu;
+    const std::string rank = !s.rating ? std::string() : s.plus ? "S+" : RatingLetter(*s.rating);
+    const std::string time = Clock(s.styleOn ? s.styleLeft : s.elapsed);
+    if (s.styleOn) row("TIME LEFT", time, s.styleLeft <= 10.0 ? kOver : 0);
+    else row("TIME", s.par > 0.0 ? time + " OF " + Clock(s.par) : time, s.par > 0.0 && s.elapsed > s.par ? kOver : 0);
+    if (s.scoreOn) row("SCORE", rm::score::FormatPoints(s.score));
+    if (!rank.empty()) row("RANK", rank);
+    if (s.scoreOn && s.scoreNext)
+        row("TO THE NEXT", rm::score::FormatPoints(std::max<std::int64_t>(0, *s.scoreNext - s.score)) + " FOR " + rm::score::MarkLetter(s.scoreMarks + 1));
+    row(s.online || s.split ? "YOUR KILLS" : "KILLS", std::to_string(mine.kills));
+    const long long dealt = mine.offense ? static_cast<long long>(mine.offense->damageDealt) : std::llround(g_panel.seats[own].dealt);
+    row("DAMAGE", rm::score::FormatPoints(dealt));
+    if (mine.taken > 0) row("DAMAGE TAKEN", rm::score::FormatPoints(std::llround(mine.taken)), kOver);
+    else row("DAMAGE TAKEN", "NO HIT", kWell);
+    item.detail = rank.empty() ? time : time + "   " + rank;
+    item.help.clear();
+    for (const auto& r : all.rows) item.help += (item.help.empty() ? "" : "\n") + r.label + " " + r.now;  // the game's own menu's
+    item.sections = {std::move(all)};
+    return item;
+}
 #include "achievements_card.inc"
 #include "announcer_stamp.inc"  // the announcer's words on the HUD (voice_out.h)
 #include "test_guide.inc"  // tester builds' strip, the shop's TESTS tab and the proofs (the Online: The Next Level workshop, T5, T6)
 
 void DrawInfoPanel(double now) {
-    if (matchui::IsOpen() || matchui::PauseMenuOpen() || overlay::IsFocused() || mapeditor::Open() || !PreparePanelStats()) return;
+    if (matchui::IsOpen() || matchui::PauseMenuOpen() || overlay::IsFocused() || mapeditor::Open() || !g->settings.infoPanel || !PreparePanelStats()) return;
     const auto reading = ReadPanel(now);
     if (!reading) return;
     const auto& s = *reading;
@@ -22538,7 +22627,7 @@ void DrawInfoPanel(double now) {
         DrawHudModules(s, now);
         return;
     }
-    const int textSize = g->settings.splitMenuTextSize;
+    const int textSize = HudTextSize();
     const ImU32 gold = IM_COL32(255, 210, 127, 255), white = IM_COL32(236, 236, 236, 255), dim = IM_COL32(160, 160, 160, 230);
     const ImU32 good = IM_COL32(120, 220, 120, 255), warn = IM_COL32(255, 140, 90, 255);
     const bool overPar = s.par > 0 && s.elapsed > s.par;
@@ -34181,7 +34270,7 @@ void DrawSpecialWidget(int slot, int count) {
     // maybe too big, make them smaller"), in the same corner of each half.
     constexpr float kSplitRingScale = 0.65f;
     // Sized by MENU TEXT as the HUD's modules are (U6, the Smaller Improvements workshop, 2026-12-09).
-    const float ts = arenatags::TextScale(matchui::MenuTextSize());
+    const float ts = arenatags::TextScale(HudTextSize());  // MOD SETTINGS' HUD SIZE since 2026-12-20
     const float sc = (laidOut ? lay.scale : kSplitRingScale) * ts, op = laidOut ? lay.opacity : 1.0f;
     const bool labels = !laidOut || lay.labels;
     // Three or four rings two by two, as wide as two (skill_keys.h; Discord "Jill Battlesuit's Stream Ability": her four in a row
@@ -34290,9 +34379,12 @@ void DrawSpecialWidget(int slot, int count) {
             centred(arenalook::Body(size), text, size, c.y - r - 18.0f * k, arrows->first > 0 ? arenalook::kPaper : arenalook::kRed);
         }
     }
+    // Quiet (the Custom UI workshop, 2026-12-20: "the skill's name when it's ready"): the button stays under the ring, the name
+    // comes under it as the skill gets ready, for a moment; the count is the pips' and the ring's number.
+    const bool quiet = laidOut && g_hudLayout.quiet;
     // A character skill's line (R8): "7 / 10 kills", "44 s", "2 of 3", "64%", "Ready".
     auto skillLine = [&](float y) {
-        if (!st.skill || st.line.empty()) return;
+        if (!st.skill || st.line.empty() || quiet) return;
         const float size = 12.0f * k;
         centred(arenalook::Body(size), Upper(st.line), size, y, ready ? arenalook::kGold : arenalook::kPaper);
     };
@@ -34303,6 +34395,21 @@ void DrawSpecialWidget(int slot, int count) {
     const float nameSize = 14.0f * k, pad = 6.0f * k, slant = 6.0f * k;
     ImFont* body = arenalook::Body(nameSize);
     const float nameWidth = arenalook::Width(body, nameSize, name.c_str());
+    if (quiet) {
+        static std::array<ownhud::ReadyWatch, rm::kSpecialSlots> watches;
+        ownhud::ReadyWatch& watch = watches[static_cast<std::size_t>(std::clamp(slot, 0, rm::kSpecialSlots - 1))];
+        watch.See(st.kind, ready, now);
+        const float keySize = 13.0f * k, top = c.y + r + 5.0f * k;
+        centred(arenalook::Body(keySize), SpecialBindingText(slot), keySize, top, ready ? arenalook::kPaper : arenalook::kMuted);
+        if (const float a = watch.Alpha(now) * op; a > 0.0f) {
+            const float nameTop = top + keySize + 4.0f * k;
+            const arenatags::Box said{c.x - nameWidth * 0.5f - pad - slant * 0.5f, nameTop, c.x + nameWidth * 0.5f + pad + slant * 0.5f,
+                                      nameTop + nameSize + 4.0f * k};
+            arenalook::Slab(list, said, HudFade(arenalook::kGold, a), slant);
+            arenalook::CentredIn(list, body, nameSize, said, arenalook::kInk, name.c_str(), a);
+        }
+        return;
+    }
     const arenatags::Box chip{c.x - nameWidth * 0.5f - pad - slant * 0.5f, c.y + r + 4.0f * k, c.x + nameWidth * 0.5f + pad + slant * 0.5f,
                               c.y + r + 4.0f * k + nameSize + 4.0f * k};
     arenalook::Slab(list, chip, HudFade(ready ? arenalook::kGold : arenalook::kPanel, op), slant);
@@ -34362,8 +34469,11 @@ void DrawWeaponCard() {
     const float ox = (display.x - 1280.0f * base) * 0.5f;
     const float oy = (display.y - 720.0f * base) * 0.5f;
     // One view: where the HUD's layout puts the card (hud_layout.h), at its size and opacity; split screen: as before.
-    const hudlayout::Weapon& lay = g_hudLayout.weapon;
+    hudlayout::Weapon lay = g_hudLayout.weapon;
     const bool laidOut = g_drawShiftY == 0.0f && run.SeatCount() == 1;
+    // Over the mod's own ring and the partner's health when they stand in its corner (own_hud_draw.inc).
+    const float ownTop = g_ownHudTop[static_cast<std::size_t>(std::clamp(run.SeatCount() > 1 ? run.ActiveSeat() : 0, 0, 1))];
+    if (laidOut && ownTop > 0.0f && lay.anchor == hudlayout::Anchor::BottomRight) lay.y = std::max(lay.y, ownTop + 6.0f);
     if (laidOut && !lay.on) return;
     const float sc = laidOut ? lay.scale : 1.0f, k = base * sc;
     ImDrawList* list = ImGui::GetBackgroundDrawList();
@@ -34384,7 +34494,7 @@ void DrawWeaponCard() {
                             (gameItem && gunlooks::MenuPictureOf(overlay::FrameDevice(), gameItem, picture));
     const float pictureW = hasPicture ? 70.0f * k : 0.0f;
     width += pictureW;
-    float right = ox + 1250.0f * base, bottom = oy + (548.0f + g_drawShiftY) * base;
+    float right = ox + 1250.0f * base, bottom = oy + (std::min(548.0f, 720.0f - ownTop - 6.0f) + g_drawShiftY) * base;
     if (laidOut) {
         const float cardW = width / base + 20.0f * sc, cardH = (18.0f * static_cast<float>(lines.size()) + 12.0f) * sc;
         const hudlayout::Point at = hudlayout::Place(lay, cardW, cardH);
@@ -35000,7 +35110,7 @@ void DrawFormHud(double now) {
     constexpr float kW = 480.0f, kH = 190.0f;
     // The menus' look, sized by MENU TEXT (U6, the Smaller Improvements workshop, 2026-12-09): Anton for its numbers and
     // names, Barlow for its words, the menus' colours with the form's danger red as its accent.
-    const float sc = (laidOut ? lay.scale : 0.65f) * arenatags::TextScale(matchui::MenuTextSize()), op = laidOut ? lay.opacity : 1.0f;
+    const float sc = (laidOut ? lay.scale : 0.65f) * arenatags::TextScale(HudTextSize()), op = laidOut ? lay.opacity : 1.0f;
     float bx = 20.0f, by = 720.0f - 20.0f - kH * sc + g_drawShiftY;
     if (laidOut) {
         const hudlayout::Point at = hudlayout::Place(lay, kW * sc, kH * sc);
@@ -35214,7 +35324,7 @@ void DrawMovesCard() {
     // The menus' look (U6, the Smaller Improvements workshop, 2026-12-09): a slanted panel with the accent's stripes, the
     // title in Anton, each move a row slab (its button, its key on a chip, its name in Anton, what it does in Barlow); the
     // form's in the danger red; all sized by MENU TEXT.
-    const arenatags::MovesCard card = arenatags::MakeMovesCard(static_cast<int>(count), arenatags::TextScale(matchui::MenuTextSize()));
+    const arenatags::MovesCard card = arenatags::MakeMovesCard(static_cast<int>(count), arenatags::TextScale(HudTextSize()));
     const float s = card.scale * base;  // pixels a unit
     const auto B = [&](const arenatags::Box& b) {
         return arenatags::Box{ox + b.left * base, oy + b.top * base, ox + b.right * base, oy + b.bottom * base};
@@ -35357,6 +35467,13 @@ void UpdateMatchStatus() {
         (!run.HasActiveRun() || (!between && !elementPick) || !g->match.inMatch)) matchui::Close();
     matchui::Hud hud;
     int counter = -1;
+    // The mod's own counter (own_hud_draw.inc) shows what the game's digits and the label under them say, so both are made for
+    // digits that show.
+    const bool ownCounter = OwnCounterOn();
+    const bool digits = ownCounter || (engine::Caps().mercHud && !g->settings.mercHud);
+    bool percents = false, clocks = false;
+    // The game's ring off also between two frames; with no frames coming, nothing of ours shows and the game's has to.
+    if (g_hudLayout.health.on && OwnHudOn() && OwnHudFrames()) cockpithud::KeepHidden();
     if (g->settings.nativeMatchUi && run.HasActiveRun() && g->match.inMatch) {
         // What the HUD shows, read straight from the run (a full Snapshot each tick cost 80 us).
         struct {
@@ -35367,22 +35484,22 @@ void UpdateMatchStatus() {
         if (phase == rm::Phase::ArenaActive) {
             // With the game's clock hidden its big digits count the enemies left; otherwise
             // the number goes into the label.
-            const bool digits = engine::Caps().mercHud && !g->settings.mercHud;
             counter = digits ? s.remaining : -1;
             hud.left = "ARENA " + std::to_string(s.arena) +
                        (run.EndlessRun() ? std::string() : " OF " + std::to_string(s.arena_count));  // endless: no last arena
             hud.center = (digits ? std::string() : std::to_string(s.remaining) + " ") +
                          (s.remaining == 1 ? "ENEMY LEFT" : "ENEMIES LEFT");
-            // A style stage (rm/style.h): the digits count its seconds down, the label its stage; no enemy count (they come
-            // until the time is up).
+            // A style stage (rm/style.h), or a timed "?" fight: the digits count its seconds down, the label its stage; no enemy
+            // count (they come until the time is up).
             if (const auto left = run.ArenaTimeLeft(Now())) {
                 const int seconds = static_cast<int>(std::ceil(*left));
                 // The HUD's style module shows the time itself when its clock is on: the game's digits and their label stay
                 // empty then (the user, 2026-12-01: "the native text is still there while we also have our UI over it, its too
-                // much").
-                const bool ownClock = CombatIntelEnabled() && g_hudLayout.style.on && g_hudLayout.style.clock;
+                // much"). A timed "?" fight has no such module: the counter is its clock.
+                const bool ownClock = run.StyleRun() && CombatIntelEnabled() && g_hudLayout.style.on && g_hudLayout.style.clock;
                 counter = digits && !ownClock ? seconds : -1;
-                hud.left = "STAGE " + std::to_string(s.arena) + " OF " + std::to_string(s.arena_count);
+                clocks = true;
+                if (run.StyleRun()) hud.left = "STAGE " + std::to_string(s.arena) + " OF " + std::to_string(s.arena_count);
                 hud.center = ownClock ? std::string() : digits ? std::string("SECONDS LEFT") : Clock(*left) + " LEFT";
                 // The Signal Flare's hold: the digits are its clock, which waits while nobody is in the ring.
                 if (const rm::StopArenaMods* hm = run.ArenaStopMods(); hm != nullptr && hm->hold_seconds > 0.0 && run.HoldRing()) {
@@ -35398,6 +35515,8 @@ void UpdateMatchStatus() {
                 const int percent = hp && hp->max > 0 ? std::clamp((hp->hp * 100 + hp->max - 1) / hp->max, 0, 99)
                                                       : (g->boss.dead ? 0 : 99);
                 counter = digits ? percent : -1;
+                percents = true;
+                clocks = false;
                 hud.center = (digits ? std::string() : std::to_string(percent) + " PERCENT ") + Upper(Plain(boss->name));
             }
             // The info panel shows the supplies and keys itself (the user, 2026-11-22: "make supplies and keys
@@ -35430,7 +35549,6 @@ void UpdateMatchStatus() {
         const auto& wave = g->onlineWave;
         hud.left = "ARENA " + std::to_string(wave.arenaNumber);
         if (wave.displayPhase == 1) {
-            const bool digits = engine::Caps().mercHud && !g->settings.mercHud;
             hud.center = (digits ? std::string() : std::to_string(wave.displayRemaining) + " ") +
                          (wave.displayRemaining == 1 ? "ENEMY LEFT" : "ENEMIES LEFT");
             if (wave.fallenSeats) hud.notice = (wave.fallenSeats & (wave.isHost ? 1 : 2))
@@ -35451,6 +35569,7 @@ void UpdateMatchStatus() {
                 if (st.timeLimit > 0) {
                     const double left = std::max(0.0, st.timeLeftTenths / 10.0 - std::max(0.0, Now() - wave.hudReceivedAt));
                     onlineCounter = digits ? static_cast<int>(std::ceil(left)) : -1;
+                    clocks = true;
                     hud.center = digits ? std::string("SECONDS LEFT") : Clock(left) + " LEFT";
                 }
                 std::string contract;
@@ -35472,7 +35591,22 @@ void UpdateMatchStatus() {
     if (!hud.split && CombatIntelEnabled() && !g_hudLayout.gameline.on && (hud.left.rfind("ARENA", 0) == 0 || hud.left.rfind("STAGE", 0) == 0))
         hud.left.clear();
     matchui::SetPlayerPads(g->p1Pad, g->p2Pad, g->run->SeatCount() > 1 ? g->keyboardSeat : -1);
-    SetMercHudCounter(OnlineArenaOwnsMatch() ? onlineCounter : counter);
+    int shown = OnlineArenaOwnsMatch() ? onlineCounter : counter;
+    g_topCount = {};
+    if (ownCounter) {
+        // In the mod's own counter: the game's digits and its two middle lines stay empty.
+        const bool fight = OnlineArenaOwnsMatch() ? g->onlineWave.displayPhase == 1 : phase == rm::Phase::ArenaActive;
+        if (fight && shown >= 0) {
+            g_topCount.number = std::to_string(shown) + (percents ? "%" : "");
+            g_topCount.hurry = clocks && shown <= 10;
+        }
+        if (fight) {
+            g_topCount.label = std::exchange(hud.center, std::string());
+            g_topCount.notice = std::exchange(hud.notice, std::string());
+        }
+        shown = -1;
+    }
+    SetMercHudCounter(shown);
     g_splitHud = hud;
     matchui::SetHud(hud);
 }
@@ -41142,7 +41276,7 @@ void DrawPointMarkersIn(const engine::CameraView& cam, float x0, float y0, float
     const float at[3] = {from[0], from[1], from[2]};
     // The menus' look (U6, the Smaller Improvements workshop, 2026-12-09): the danger red's pointer framed in ink, the
     // distance in Barlow on a dark slanted chip framed in red, sized by MENU TEXT.
-    const float px = arenalook::DisplayScale() * arenatags::TextScale(matchui::MenuTextSize());
+    const float px = arenalook::DisplayScale() * arenatags::TextScale(HudTextSize());
     const float smallPx = arenatags::kTagSmall * px, slant = arenatags::kTagSlant * px;  // (`small` is a Windows macro)
     ImFont* body = arenalook::Body(smallPx);
     const auto chip = [&](arenatags::Box b, const char* text, ImU32 colour) {
@@ -41204,7 +41338,7 @@ void DrawLastEnemyMarkersIn(const engine::CameraView& cam, float x0, float y0, f
 // below the middle of the taker's view.
 void DrawSupplyTakeIn(float x0, float y0, float width, float height, float share) {
     ImDrawList* list = ImGui::GetBackgroundDrawList();
-    const float px = arenalook::DisplayScale() * arenatags::TextScale(matchui::MenuTextSize());
+    const float px = arenalook::DisplayScale() * arenatags::TextScale(HudTextSize());
     const float titlePx = arenatags::kTagTitle * px, slant = arenatags::kTagSlant * px;
     const float padX = arenatags::kTagPadX * px, padY = arenatags::kTagPadY * px, gap = arenatags::kBarGap * px;
     ImFont* font = arenalook::Display(titlePx);
@@ -41413,7 +41547,7 @@ void DrawHourglassMarksIn(const engine::CameraView& cam, float x0, float y0, flo
                                rm::screenfx::PerspectiveFovRH(cam.fov, cam.aspect, cam.nearPlane, cam.farPlane));
     ImDrawList* list = ImGui::GetBackgroundDrawList();
     const float facing = std::atan2(cam.target[0] - cam.eye[0], cam.target[2] - cam.eye[2]);
-    const float px = arenalook::DisplayScale() * arenatags::TextScale(matchui::MenuTextSize());
+    const float px = arenalook::DisplayScale() * arenatags::TextScale(HudTextSize());
     const float textPx = arenatags::kTagSmall * px;
     ImFont* body = arenalook::Body(textPx);
     const ImU32 gold = arenalook::Fade(arenalook::kGold, alpha), ink = arenalook::Fade(arenalook::kInk, alpha);
@@ -41650,7 +41784,7 @@ void DrawMiniBossTagsIn(const engine::CameraView& cam, float x0, float y0, float
         const auto rgb = leader ? decltype(TintRgb(std::string())){} : TintRgb("elite_" + e.affix);
         const auto c8 = [](float v) { return static_cast<int>(std::clamp(v / 1.4f, 0.0f, 1.0f) * 255.0f); };
         const ImU32 colour = leader ? kLeaderTag : IM_COL32(c8(rgb[0]), c8(rgb[1]), c8(rgb[2]), 255);
-        const float px = arenalook::DisplayScale() * arenatags::TextScale(matchui::MenuTextSize());
+        const float px = arenalook::DisplayScale() * arenatags::TextScale(HudTextSize());
         const char* title = leader ? "LEADER   KILL FIRST" : AffixTitle(e.affix);
         ImFont* nameFont = arenalook::Display(arenatags::kTagTitle * px);
         // A copy's health and armor are the host's, as its heartbeat last said (M11b B6).
@@ -42466,6 +42600,7 @@ void DrawUnguarded() {
         ImGui::End();
         return;
     }
+    OwnHudFrameCame();  // whatever is drawn with it: a screen of the mod's own over the fight too
     if (DrawOnlineLobby()) return;
     if (DrawCouchVoteDraw()) return;
     if (DrawStopFightCard()) return;
@@ -42493,6 +42628,7 @@ void DrawUnguarded() {
     { ProfileScope p("draw:DrawMiniBossTags"); DrawMiniBossTags(); }
     mapeditor::Draw({g->run.get(), CurrentMapKey(), g->match.inMatch});
     { ProfileScope p("draw:DrawSplitHud"); DrawSplitHud(); }
+    { ProfileScope p("draw:DrawOwnHud"); DrawOwnHud(Now()); }  // before what shares its corner and the top middle
     { ProfileScope p("draw:DrawSpecialWidgets"); WithSpecialsRun([] { DrawSpecialWidgets(); }); }
     { ProfileScope p("draw:DrawMovesCard"); WithSpecialsRun([] { DrawMovesCard(); }); }
     { ProfileScope p("draw:DrawInfoPanel"); DrawInfoPanel(Now()); }

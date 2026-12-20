@@ -983,10 +983,10 @@ void DriveOnlineStage(double now) {
         wave.hudReceivedAt = now;
     }
     wave.fallenSeats = wave.combatHud ? exchange.snapshot.fallenSeats : 0;
-    // Each player's max health share (a stop's Uroboros Strain, 2026-12-20): this PC sets its own player's from the host's
-    // heartbeat while the arena runs (no stop block: the game's own).
+    // Each player's max health share (a stop's Uroboros Strain, 2026-12-20): this PC sets its own player's, and the partner's
+    // copy's, from the host's heartbeat while the arena runs (no stop block: the game's own).
     if (wave.displayPhase == 1 && currentHud)
-        ApplyOnlineMaxHealth(currentHud->stop ? currentHud->stop->maxHealth[wave.isHost ? 0 : 1] : netprobe::ArenaStop::kFullHealth);
+        ApplyOnlineMaxHealth(currentHud->stop ? currentHud->stop->maxHealth : netprobe::ArenaStop{}.maxHealth);
     // A "?" stop's moments on the guest's screen too (2026-12-20; the host's combat shows its own): Hunted's big one breaking
     // in (the arena map's own heavyweight, named from this PC's content as the host's run chose it), a timed fight's end.
     if (!wave.isHost) {
@@ -1074,7 +1074,7 @@ void DriveOnlineStage(double now) {
                                                           wave.arenaNumber, objective, exchange.snapshot.stage, MapLookFought());
             g_onlineStageUiHost.ViewModel().SetUpgradeLines(OnlineUpgradeSections);  // an upgrade's lines, now -> after
             g_onlineStageUiHost.ViewModel().SetNewMaps([](int key) { return g && g->run && g->run->MapIsNew(key); });  // the vote's NEW tags
-            g_onlineStageUiHost.ViewModel().SetHealth(LocalHealthShare);  // this PC's health in the shop (the QoL Ideas workshop)
+            g_onlineStageUiHost.ViewModel().SetHealth(LocalHealth);  // this PC's health in the shop (the QoL Ideas workshop)
             g_onlineStageUiHost.ViewModel().SetShort([] { voiceout::Say(rm::voices::Moment::Broke); });  // the Merchant: "you're short"
             bool begun = false;
             if (wave.isHost) {

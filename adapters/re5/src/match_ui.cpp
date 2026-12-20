@@ -371,6 +371,10 @@ int GridStep(int cursor, int count, int grid, std::uint32_t bits, const intermis
 std::string HelpOf(const Host& host, const Focus& level, bool more) {
     const int n = static_cast<int>(host.screen.items.size());
     std::string help = n > 0 ? host.screen.items[static_cast<std::size_t>(level.cursor)].help : host.screen.empty_help;
+    if (n > 0) {
+        if (const std::string health = healthbar::RowsText(host.screen.items[static_cast<std::size_t>(level.cursor)].healthRows); !health.empty())
+            help += "\n" + health;
+    }
     if (more) help += "\nMore below.";
     return help;
 }

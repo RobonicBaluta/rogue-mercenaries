@@ -193,6 +193,22 @@ inline bool ValidStop(const ArenaStop& s) {
         (s.contract != ArenaStop::kMelee && s.contractCount) || (s.contractLost && s.contract != ArenaStop::kNoHit)) return false;
     return std::all_of(s.maxHealth.begin(), s.maxHealth.end(), [](std::uint16_t h) { return h >= 100 && h <= 4000; });
 }
+// The guest's perks at work (the Custom UI workshop, 2026-12-20: "a perk's icon shows beside your health while it's doing
+// something"): its run is the host's, so the host says which of its perks do something right now (RunController::ActivePerks):
+// each one's place in perks.json from 1 (the file is in the handshake's content hash) and what it adds, in percent (0: none
+// to say). The perk that keeps the guest standing is the guest's own to show: it counts that itself.
+struct ArenaPerks {
+    static constexpr std::size_t kMax = 4;
+    std::array<std::uint8_t, kMax> perk{};
+    std::array<std::uint8_t, kMax> percent{};
+    bool operator==(const ArenaPerks&) const = default;
+};
+inline bool ValidPerks(const ArenaPerks& p) {
+    for (std::size_t i = 0; i < ArenaPerks::kMax; ++i) {
+        if (p.perk[i] == 0 && (p.percent[i] != 0 || (i + 1 < ArenaPerks::kMax && p.perk[i + 1] != 0))) return false;  // no gaps
+    }
+    return true;
+}
 struct ArenaHud {
     std::int64_t supplies = 0, creditsPending = 0;
     std::int32_t keys = 0;
@@ -221,6 +237,8 @@ struct ArenaHud {
     // 2026-12-20 (what your partner sees of you, o-looks): each seat's named guns, a mask over weapons.json's "named" list
     // (online_gun_looks.h), so each PC dresses both players' guns in their mods' models.
     std::array<std::uint32_t, 2> named{};
+    // 2026-12-20 (the Custom UI workshop): the guest's perks at work (ArenaPerks).
+    ArenaPerks perks;
     bool operator==(const ArenaHud&) const = default;
 };
 
@@ -296,8 +314,10 @@ constexpr std::size_t kStopAt = kSkillsAt + kSkillsSize;    // 388 until 2026-12
 constexpr std::size_t kStopSize = 16;  // flag, fight, contract, lost 1 | hunter 2; time limit 2, time left 2, melee kills 2, target 2, max health 2 x 2
 constexpr std::size_t kGunsAt = kStopAt + kStopSize;  // 464 until 2026-12-20 (o-looks); then each seat's named guns:
 constexpr std::size_t kGunsSize = 8;                  // the host's mask 4, the guest's 4 (online_gun_looks.h)
-constexpr std::size_t kPacketSize = kGunsAt + kGunsSize;
-static_assert(kPacketSize == 472, "the arena packet's size (net_probe.cpp checks it)");
+constexpr std::size_t kPerksAt = kGunsAt + kGunsSize;  // 472 until 2026-12-20 (the Custom UI workshop); then the guest's perks at work:
+constexpr std::size_t kPerksSize = ArenaPerks::kMax * 2;  // each one's place in perks.json from 1, then each one's percent
+constexpr std::size_t kPacketSize = kPerksAt + kPerksSize;
+static_assert(kPacketSize == 480, "the arena packet's size (net_probe.cpp checks it)");
 static_assert(36 + ArenaIncoming::kLowHp * 4 + 12 == kIncomingSize, "the incoming block's last field ends it");
 constexpr std::uint32_t kMaxEnemies = 1000;
 using Packet = std::array<std::uint8_t, kPacketSize>;
@@ -396,6 +416,7 @@ inline bool Valid(const Message& m) {
         if (h.elites && !ValidElites(*h.elites)) return false;
         if (h.skills && !ValidSkills(*h.skills)) return false;
         if (h.stop && !ValidStop(*h.stop)) return false;
+        if (!ValidPerks(h.perks)) return false;
         if (h.specials && !ValidAllySlot(h.specials->ally)) return false;
         if (h.look && !wesker::Valid(*h.look)) return false;
         if (s.phase != ArenaPhase::Active || h.keys < 0 || h.supplies < 0 || h.creditsPending < 0 ||
@@ -563,6 +584,10 @@ inline bool Encode(const Message& m, Packet& out) {
         }
         Write32(out.data() + kGunsAt, h.named[0]);
         Write32(out.data() + kGunsAt + 4, h.named[1]);
+        for (std::size_t i = 0; i < ArenaPerks::kMax; ++i) {
+            out[kPerksAt + i] = h.perks.perk[i];
+            out[kPerksAt + ArenaPerks::kMax + i] = h.perks.percent[i];
+        }
         if (h.look) {
             auto* p = out.data() + kLookAt;
             p[0] = 1;
@@ -752,6 +777,11 @@ inline bool Decode(const std::uint8_t* bytes, std::size_t size, Message& out) {
             return false;
         }
         h.named = {Read32(bytes + kGunsAt), Read32(bytes + kGunsAt + 4)};
+        for (std::size_t i = 0; i < ArenaPerks::kMax; ++i) {
+            h.perks.perk[i] = bytes[kPerksAt + i];
+            h.perks.percent[i] = bytes[kPerksAt + ArenaPerks::kMax + i];
+        }
+        if (!ValidPerks(h.perks)) return false;
         if (const auto* lp = bytes + kLookAt; lp[0] == 1 && !lp[5] && !lp[6] && !lp[7]) {
             h.look = wesker::Look{lp[1], static_cast<wesker::Move>(lp[2]), lp[3], lp[4]};
             if (!wesker::Valid(*h.look)) return false;

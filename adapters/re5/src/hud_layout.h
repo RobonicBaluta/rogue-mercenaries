@@ -60,6 +60,14 @@ struct Curse : Module { float width = 250.0f; float seconds = 10.0f; };
 // off the health ring in red"): its place as it starts, at the ring's upper left shoulder (the ring's middle is at 1040, 583,
 // its radius 90), from where it rises.
 struct Toll : Module {};
+// The mod's own fight HUD (own_hud.h; the Custom UI workshop, 2026-12-20: "Everything you read in a fight"), shown while MOD
+// SETTINGS' HUD says ROGUE; a part switched off here is the game's again (your ring, its counter) or gone (the partner's, the
+// perks). Your health ring with the gun in your hands and its rounds, your name and the number on a tag at its lower right.
+// These four keep their places to each other as HUD SIZE grows them: their x and y grow with it (OwnScaled).
+struct Health : Module { bool gun = true, ammo = true, number = true; };
+struct PartnerHealth : Module {};  // the partner's: their name, number and a flat bar, above yours
+struct Counter : Module {};        // the enemies left (a boss's health, a timed fight's seconds) and what they are
+struct Perks : Module {};          // the icon of each perk that is doing something, beside your health
 
 struct Layout {
     Strip strip;
@@ -82,6 +90,14 @@ struct Layout {
     Loot loot;
     Curse curse;
     Toll toll;
+    Health health;
+    PartnerHealth partnerHealth;
+    Counter counter;
+    Perks perks;
+    // "Quiet until something happens" (the Custom UI workshop, u-quiet "calm"): the strip's time only as the par runs out, the
+    // score line only on a new rank, no kills line, a skill's name only as it gets ready; a style stage's clock and gauge stay.
+    // The RUN card and the stage clear have what is left out. False: every module as it is laid out, all the time.
+    bool quiet = true;
 };
 
 inline Layout Defaults() {
@@ -107,6 +123,14 @@ inline Layout Defaults() {
     at(l.loot, Anchor::TopCenter, 0, 58);       // under the HUD's top line; its three cards end above the boss bar (y 196)
     at(l.curse, Anchor::TopLeft, 42, 172);      // the contract card's place (under it when one shows: hud_modules.inc)
     at(l.toll, Anchor::BottomRight, 328, 172);  // left of the game's health ring; risen, still under the weapon card
+    at(l.health, Anchor::BottomRight, 90, 36);  // where the game's ring is
+    l.health.scale = 0.9f;
+    at(l.partnerHealth, Anchor::BottomRight, 24, 226);
+    l.partnerHealth.scale = 0.66f;
+    at(l.counter, Anchor::TopCenter, 0, 24);
+    l.counter.scale = 0.9f;
+    at(l.perks, Anchor::BottomRight, 20, 124);  // right of the ring, over its tag and the "+100 MAX" on it
+    l.perks.scale = 0.9f;
     l.gameline.on = false;  // the strip has the arena
     return l;
 }
@@ -241,10 +265,19 @@ inline Layout Parse(const nlohmann::json& doc, std::vector<std::string>* errors 
         number(*m, "curse", "width", 160.0f, 500.0f, l.curse.width);
         number(*m, "curse", "seconds", 2.0f, 30.0f, l.curse.seconds);
     }
+    if (const auto* m = common("health", l.health, true)) {
+        flag(*m, "health", "gun", l.health.gun);
+        flag(*m, "health", "ammo", l.health.ammo);
+        flag(*m, "health", "number", l.health.number);
+    }
+    common("partner_health", l.partnerHealth, true);
+    common("counter", l.counter, true);
+    common("perks", l.perks, true);
+    flag(doc, "hud layout", "quiet", l.quiet);
     for (const auto& [key, value] : mods.items()) {
         static const char* const kKnown[] = {"strip", "score", "next", "details", "credits", "rank", "boss",
                                              "virus", "specials", "weapon", "messages", "gameline", "style", "mission", "nowplaying",
-                                             "partner", "contract", "loot", "curse", "toll"};
+                                             "partner", "contract", "loot", "curse", "toll", "health", "partner_health", "counter", "perks"};
         if (std::find_if(std::begin(kKnown), std::end(kKnown), [&](const char* k) { return key == k; }) == std::end(kKnown))
             note("hud layout: no module \"" + key + "\"");
         (void)value;
@@ -255,6 +288,25 @@ inline Layout Parse(const nlohmann::json& doc, std::vector<std::string>* errors 
 struct Point {
     float x = 0.0f, y = 0.0f;
 };
+
+// A part of the mod's own HUD as the fight's size `text` (own_hud.h SizeScale) leaves it: its distance from its edges grows with
+// its size, so the ring, its tag, the perks beside it and the partner's panel over it stay as they are to each other.
+inline Module OwnScaled(Module m, float text) {
+    m.x *= text;
+    m.y *= text;
+    return m;
+}
+
+// A part placed beside the game's health ring (Toll: the ring's left edge at 950, its middle at 583), moved to the same place
+// beside the mod's own one, whose left edge is at `left` and whose middle at `midY`. One anchored elsewhere stays.
+constexpr float kGameRingLeft = 950.0f, kGameRingMidY = 583.0f;
+template <class M>
+M BesideRing(M m, float left, float midY) {
+    if (m.anchor != Anchor::BottomRight) return m;
+    m.x -= left - kGameRingLeft;
+    m.y -= midY - kGameRingMidY;
+    return m;
+}
 
 // The top left corner, in the game's 1280x720 units, of a module `w` by `h` (already at its scale).
 inline Point Place(const Module& m, float w, float h) {

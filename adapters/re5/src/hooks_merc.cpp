@@ -111,6 +111,7 @@ DrawFn g_origCockpitTimer = nullptr;
 DrawFn g_origMerceHud = nullptr;
 
 std::atomic<int> g_counter{-1};
+std::atomic<DWORD> g_counterPlace{0};  // when the counter last had its place on the screen (MercCounterShows)
 
 // Cockpit sprites (children at +0x12D0): digit templates 0..9, and the clock's big seconds
 // digits (tens, units) centred where the clock was. The minutes, hundredths and the two
@@ -149,11 +150,13 @@ void __fastcall CockpitTimerDetour(std::uintptr_t self, void*) {
     }
     const int counter = g_counter.load();
     const auto app = ReadOr<std::uintptr_t>(re5::addr::kGameRoot, 0);
-    if (counter < 0 || !app || (ReadOr<std::uint32_t>(app + re5::off::kAppFlags, ~0u) & 0x70000400u) != 0 ||
+    if (!app || (ReadOr<std::uint32_t>(app + re5::off::kAppFlags, ~0u) & 0x70000400u) != 0 ||
         (ReadOr<std::uint32_t>(app + re5::off::kAppFlags + 4, ~0u) & 0x8000u) != 0 ||
         ReadOr<std::uint8_t>(self + kCockpitShowTimer, 0) == 0) {
         return;
     }
+    g_counterPlace = GetTickCount();
+    if (counter < 0) return;
     const int value = std::min(counter, 99);
     const std::pair<int, int> digits[] = {{kClockSecondsTens, value / 10}, {kClockSecondsUnits, value % 10}};
     for (const auto& [target, digit] : digits) {
@@ -228,6 +231,10 @@ void __fastcall TimeBonusActionDetour(std::uintptr_t self, void*) {
 void SetMercTimerFloor(float seconds) { g_floor = seconds; }
 void SetMercHudHidden(bool hidden) { g_hideHud = hidden; }
 void SetMercHudCounter(int value) { g_counter = value; }
+bool MercCounterShows() {
+    const DWORD seen = g_counterPlace.load();
+    return seen != 0 && GetTickCount() - seen < 150;
+}
 void SuppressMercAddTime(bool suppress) { g_suppressAddTime = suppress; }
 int TakeTimeBonusPickups() { return g_pickups.exchange(0); }
 

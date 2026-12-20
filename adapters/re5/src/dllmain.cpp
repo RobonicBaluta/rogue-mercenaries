@@ -6,6 +6,7 @@
 #include <fstream>
 #include <string>
 
+#include "cockpit_hud.h"
 #include "crash.h"
 #include "dev_audio.h"
 #include "dev_capture.h"
@@ -166,6 +167,7 @@ DWORD StartMod() {
         TestOtherProgramsPatch(paths.dataDir);  // test_hook_pages.txt only (hook_create.h)
         InstallCombatHooks();
         InstallMercHooks();
+        cockpithud::Install();
         if (settings.developerMode) InstallAttachProbe();
     }
     // The identity exchange is opt-in from Rogue's online flow, but both players need

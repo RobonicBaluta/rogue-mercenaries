@@ -265,6 +265,7 @@ void RunController::PauseClocks(double now, double seconds) {
         for (SpecialUse& u : run_.form_uses) p.Use(u);
         for (KillRecord& r : run_.kill_records) p.Since(r.time);
         if (run_.last_melee_time) p.Since(*run_.last_melee_time);
+        if (run_.last_cheat_death) p.Since(*run_.last_cheat_death);
     });
 }
 
@@ -2551,6 +2552,7 @@ Status RunController::BeginArena(double now) {
     ForEachSeat([this](int) {
         run_.kill_records.clear();
         run_.last_melee_time.reset();
+        run_.last_cheat_death.reset();
         // A build with arena_element: every gun carries one random element this arena.
         run_.arena_element = -1;
         if (run_.character.build.arena_element && !content_->elements().empty() && streams_) {

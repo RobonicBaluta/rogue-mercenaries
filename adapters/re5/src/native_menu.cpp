@@ -528,6 +528,10 @@ void SyncRows(std::uintptr_t self) {
         Encode(r, label);
     }
     std::string help = n > 0 ? g_screen.items[static_cast<std::size_t>(level.cursor)].help : g_screen.empty_help;
+    if (n > 0) {
+        if (const std::string health = healthbar::RowsText(g_screen.items[static_cast<std::size_t>(level.cursor)].healthRows); !health.empty())
+            help += "\n" + health;
+    }
     if (n > visible) {
         help += level.offset + visible < n ? "\nMore below." : "";
     }
@@ -997,6 +1001,18 @@ bool ModMenuFrame(std::uintptr_t self, bool readInput) {
             std::lock_guard lock(g_titleViewMutex);
             if (g_titleViewReady && mouse.valid) chipClick = matchui::ShopChipAt(g_titleView, mouse.x, mouse.y);
         }
+        // One tab at a time (MOD SETTINGS): a click on a tab's name opens it, on its first row.
+        if (showPanel && g_screen.oneTab && mouse.leftPresses > 0) {
+            int to = -1;
+            {
+                std::lock_guard lock(g_titleViewMutex);
+                if (g_titleViewReady && mouse.valid) to = intermissionnav::CategoryFirst(g_screen, matchui::TabChipAt(g_titleView, mouse.x, mouse.y));
+            }
+            if (to >= 0 && g_screen.items[static_cast<std::size_t>(to)].category != g_screen.items[static_cast<std::size_t>(level->cursor)].category)
+                MoveCursor(self, *level, to);
+        }
+        // What up, down and the wheel go through: the cursor's tab alone on such a screen.
+        const auto span = intermissionnav::ListSpan(g_screen, level->cursor);
         if (mouse.moved && over >= 0) MoveCursor(self, *level, over);
         if (mouse.wheelSteps != 0 && n > 0) {
             if (showPanel && g_screen.shop) {
@@ -1014,7 +1030,7 @@ bool ModMenuFrame(std::uintptr_t self, bool readInput) {
                     at = achlayout::Step(s, at, mouse.wheelSteps > 0 ? intermissionnav::Direction::Up : intermissionnav::Direction::Down);
                 if (at != level->cursor) MoveCursor(self, *level, at);
             } else {
-                MoveCursor(self, *level, std::clamp(level->cursor - mouse.wheelSteps, 0, n - 1));
+                MoveCursor(self, *level, std::clamp(level->cursor - mouse.wheelSteps, showPanel ? span.from : 0, (showPanel ? span.to : n) - 1));
             }
         }
         const bool click = mouse.leftPresses > 0 && over >= 0;
@@ -1249,7 +1265,9 @@ bool ModMenuFrame(std::uintptr_t self, bool readInput) {
             }
         } else if (n > 0 && !(showPanel && g_screen.runEnd.id != 0)) {  // the run's end: no cursor to move (A, Y, X)
             const int before = level->cursor;
-            // The portrait tiles go four ways (the user's design, 2026-11-30); the lists the game's way.
+            // The portrait tiles go four ways (the user's design, 2026-11-30); the lists the game's way, round the cursor's tab
+            // alone on a screen that shows one at a time (MOD SETTINGS).
+            const auto tab = showPanel ? intermissionnav::ListSpan(g_screen, before) : intermissionnav::Span{0, n};
             const int after = showPanel && g_screen.shop  ? matchui::StepShop(matchui::PrimaryMenuButtons(), before, *g_screen.shop, matchui::MenuTextSize())
                               : showPanel && g_screen.music ? matchui::StepMusic(matchui::PrimaryMenuButtons(), before, n)
                               : showPanel && g_screen.achievements
@@ -1259,7 +1277,7 @@ bool ModMenuFrame(std::uintptr_t self, bool readInput) {
                               : showPanel && g_screen.nameKeys ? (typedNow ? before
                                                    : matchui::StepNameKeys(matchui::PrimaryMenuButtons(), before, g_screen.nameKeys->keys, n,
                                                                            g_screen.nameKeys->columns))
-                                       : reinterpret_cast<NavigateFn>(re5::addr::kFnMenuNavigate)(self, before, n);
+                                       : tab.from + reinterpret_cast<NavigateFn>(re5::addr::kFnMenuNavigate)(self, before - tab.from, tab.to - tab.from);
             if (after != before && after >= 0 && after < n) {
                 MoveCursor(self, *level, after);
                 menumouse::KeyNavigated();

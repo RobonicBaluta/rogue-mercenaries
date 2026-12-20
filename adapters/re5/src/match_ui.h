@@ -168,6 +168,7 @@ struct View {
     std::string backAction;
     std::int64_t money = -1;  // nativemenu::Screen's money, cell columns and run map
     float health = -1.0f;     // nativemenu::Screen's: the player's health beside the money (-1 none)
+    int healthMax = 0;
     bool credits = false;     // nativemenu::Screen::credits: the money and prices are Credits
     int gridColumns = 3;
     nativemenu::RunMap map;
@@ -176,6 +177,8 @@ struct View {
     nativemenu::VoteDraw draw;  // its route vote draw (nativemenu::Screen::draw)
     std::vector<nativemenu::Screen::LoadingPlayer> loadingPlayers;  // its two players' banners (nativemenu::Screen's)
     std::vector<std::string> categories;  // the shop's tabs in order (from its items); empty: no tabs
+    bool oneTab = false;          // nativemenu::Screen::oneTab: only the cursor's tab shows, its items [listFrom, listTo)
+    int listFrom = 0, listTo = 0;
     bool portraits = false;  // nativemenu::Screen's portrait tiles: every item a row, firstListed the first row shown
     std::vector<nativemenu::MoveLine> moves;  // the cursor tile's moves (a SKINS tile's), under the tiles
     std::shared_ptr<const nativemenu::SplitPick> splitPick;  // nativemenu::Screen's: both players' CHARACTERS (none: not it)
@@ -187,6 +190,7 @@ struct View {
     nativemenu::StopReveal stopReveal;  // a stop choice's reveal (nativemenu::Screen::stopReveal), over the panel
     nativemenu::RefineReveal refineReveal;  // a refine's reveal (nativemenu::Screen::refineReveal), over the panel
     std::vector<nativemenu::StatSection> sections;  // the cursor item's upgrade or refine lines (nativemenu::Item::sections)
+    std::vector<healthbar::MaxRow> healthRows;      // the cursor item's health (nativemenu::Item::healthRows)
     bool takeAll = false;  // nativemenu::Screen::takeAll: every row the player's
     // The refined LEADERBOARDS' screens (nativemenu::Screen's; none: not one) and the cursor's item.
     std::shared_ptr<const nativemenu::BoardTable> board;

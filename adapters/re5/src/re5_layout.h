@@ -530,6 +530,38 @@ constexpr std::uintptr_t kVtableWpSlot = 0x00FACED4;
 constexpr std::uintptr_t kCockpitPlayer = 0x1A0;
 constexpr std::uintptr_t kCockpitPartner = 0x1A4;
 constexpr std::uintptr_t kCockpitRingsOn = 0xC3;
+// The cockpit's two rings (static 2026-12-20, the mod's own health ring, cockpit_hud.h). The move (0x009F8FC0) clears the
+// draw byte (kSpriteDraw) of every sprite, brings the rings' states up to date, calls the draw (0x009F8CF0, its only caller)
+// and hands the lit sprites on. The draw: the clock (kFnCockpitDrawTimer: digits kCockpitClockFirst..Last), then nothing more
+// with +0xC3 at 0; else, +0x1AB at 1, for ring 0 (the player +0x1A0) and 1 (the partner +0x1A4) its gauge, its alert, the
+// weapon's heat (ring 0), the name, READY/HELP/DYING or the picture and the digits, and last kFnCockpitGivenItem
+// (thiscall (cockpit, ring byte), ret 4): the "given this item" popup left of the ring, nothing of the ring's own. Only that
+// draw calls it (0x009F8E04), so what is lit as it starts is the clock, the rings' own sprites and the first ring's popup.
+// After both, the ring's flash (sprite kCockpitFlashSprite, its draw byte copied from +0xDE: set by 0x009EF850, taken back
+// by 0x009F8100's own timer), then the request, the item got and passed, the tutorial, the reticle, the money, the key items.
+constexpr std::uintptr_t kFnCockpitGivenItem = 0x009F8970;
+constexpr std::uintptr_t kCockpitRingsDraw = 0x1AB;   // u8: 1 the rings are drawn
+constexpr std::uintptr_t kCockpitAlpha = 0x1B8;       // float 0..1: how visible the rings are (their fade in, their idle fade)
+constexpr std::uintptr_t kCockpitFlash = 0xDE;        // u8
+constexpr int kCockpitFlashSprite = 133;              // [0x01122658]
+constexpr int kCockpitClockFirst = 286, kCockpitClockLast = 293;
+constexpr std::uintptr_t kSpriteDraw = 0x8;           // u8
+constexpr std::uintptr_t kCockpitRingMood = 0x208;    // int32 a ring: 0 as usual, 1 READY, 2 HELP, 3 dying, 4 as good as dead
+// A ring's state: cockpit + kCockpitRing + ring * kCockpitRingStride.
+constexpr std::uintptr_t kCockpitRing = 0xEC;
+constexpr std::uintptr_t kCockpitRingStride = 0x54;
+constexpr std::uintptr_t kRingHealth = 0x0, kRingMax = 0x8;
+constexpr std::uintptr_t kRingLagging = 0xC;          // the health the gauge's tail still shows after a hit
+constexpr std::uintptr_t kRingInfinite = 0x20;        // u8
+constexpr std::uintptr_t kRingLoaded = 0x28, kRingCapacity = 0x2C, kRingReserve = 0x34;
+constexpr std::uintptr_t kRingEmpty = 0x45;           // u8: EMPTY shows over the picture
+constexpr std::uintptr_t kRingGun = 0x46;             // u8: a gun's unit is in the hands
+constexpr std::uintptr_t kRingItemKind = 0x50;        // int32: 0 nothing with a count, 2 a gun with rounds to load
+// The seconds a dying player has in all (fastcall (uPlayer) -> float on the FPU): kPlayerLastPointTimer starts from it.
+constexpr std::uintptr_t kFnPlayerDyingTime = 0x00B65170;
+// A weapon unit's heat (the gatling, the laser): shown while the byte +0x1C3F is set; +0x1C40 overheated; +0x1C68 0..1
+// (0x009ECC40, 0x009ECF20 for ring 0, from the player's grid's held record's unit, 0x00C4D9B0(0xE) on +0x21A0).
+constexpr std::uintptr_t kWeaponHeatOn = 0x1C3F, kWeaponOverheated = 0x1C40, kWeaponHeat = 0x1C68;
 // cOpeWpSlot (a player's inventory grid, player +0x2654; vtable 0x010435B0) update, thiscall
 // (player, pad), ret 8, from the player's move (0x00B83533, 0x00B8CD65, 0x00B8CE1B): the grid opens
 // only off stages 100, 109 and 111, without application flags 0x600 or 0x08001000 (the game over
@@ -1910,6 +1942,12 @@ inline constexpr Signature kSignatures[] = {
     {"merc_kill_cap", 0x007178FD, "39 90 8C 05 00 00 7C 0A C7 87 D4 04 00 00 01 00"},
     {"cockpit_draw_timer", addr::kFnCockpitDrawTimer, "51 A1 A4 40 23 01 F7 80 38 04 01 00 00 04 00 70 57 8B F9 0F 85"},
     {"cockpit_move_slot", 0x00F9E498, "C0 8F 9F 00"},
+    // The mod's own health ring (cockpit_hud.h): the popup the rings' draw ends with, its one call (push ring; mov ecx, the
+    // cockpit; call), the flash's sprite index and the dying time.
+    {"cockpit_given_item", addr::kFnCockpitGivenItem, "83 EC 14 57 8B F9 80 BF AB 01 00 00 00 0F 84 62 03 00 00 8B 87 A0 01 00 00 8B 0D DC 27 1B 01 50 E8", 13},
+    {"cockpit_given_call", 0x009F8E01, "57 8B CE E8 67 FB FF FF 83 C7 01 83 FF 02 0F 8C"},
+    {"cockpit_flash_sprite", 0x01122658, "85 00 00 00"},
+    {"player_dying_time", addr::kFnPlayerDyingTime, "51 56 8B F1 8B 86 74 2A 00 00 85 C0 74 1A 8B 0D DC 27 1B 01 50 E8"},
     // The timer draw's digit tables: templates 0..9 = cockpit sprites 276..285; targets
     // (hundredths, seconds, minutes, units first) = 291..286.
     {"cockpit_digit_templates", 0x01122BF8, "14 01 00 00 15 01 00 00 16 01 00 00 17 01 00 00 18 01 00 00 19 01 00 00 1A 01 00 00 1B 01 00 00 1C 01 00 00 1D 01 00 00"},

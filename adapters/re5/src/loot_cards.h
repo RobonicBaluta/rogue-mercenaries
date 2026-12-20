@@ -42,6 +42,7 @@ struct Card {
 
 constexpr double kShow = 3.5, kFade = 0.5, kSlide = 0.18;
 constexpr std::size_t kMost = 3;
+constexpr float kLineHeight = 22.0f;  // an older card's line under the newest
 
 // A player's cards, the newest first.
 class Stack {

@@ -184,6 +184,18 @@ struct HealOutcome {
     double damage_seconds = 0.0;
 };
 
+/// A perk doing something right now (the Custom UI workshop, 2026-12-20: "a perk's icon shows beside your health while it's
+/// doing something"): one whose damage or protection holds only at times (a kill streak, the seconds after a melee hit, low
+/// health), while it holds, and the one that just kept the player standing.
+struct ActivePerk {
+    std::string id;             ///< the perk's (Content::FindPerk)
+    double bonus = 0.0;         ///< what it adds now: 0.4 = 40 percent more damage, or that much less taken; 0 a cheat death
+    double seconds_left = -1.0; ///< until it ends; under 0: as long as what it waits for holds (low health, the streak)
+    bool saved = false;         ///< a cheat death, kActivePerkSaved seconds after it
+    bool operator==(const ActivePerk&) const = default;
+};
+constexpr double kActivePerkSaved = 4.0;
+
 /// The build's special for the HUD.
 struct SpecialState {
     std::string kind;   // empty: the build has none
@@ -1130,6 +1142,9 @@ public:
     /// hands and takes the starting gun away. Empty: none.
     [[nodiscard]] const std::string& StartingGunReplacedBy() const { return run_.starting_gun_replaced_by; }
     [[nodiscard]] bool Invulnerable(double now) const { return run_.active && now < run_.invulnerable_until; }
+    /// The acting player's perks that do something at this moment, the one that just saved them first, then as they are held.
+    /// `hp_fraction`: their health now (0..1); none: as the last hit found it. Empty out of a fight.
+    [[nodiscard]] std::vector<ActivePerk> ActivePerks(double now, std::optional<double> hp_fraction = std::nullopt) const;
     /// Score climb: how long `seat` has gone without a hit in the arena under way (0 outside one).
     [[nodiscard]] double ScoreCleanSeconds(double now, int seat) const {
         const ArenaMetrics* a = CurrentArena();

@@ -73,6 +73,7 @@ struct Verified {
     bool appRequestWord = false;  // M10: the application's request words (a co-op fall's input lock)
     bool playerDeathChecks = false;  // M10: uPlayer's dead and dying checks (a co-op fall stays the fallen one's)
     bool cockpitRings = false;  // M10: the cockpit's weapon rings check (a co-op fall keeps the other's)
+    bool ownRings = false;      // the cockpit's rings can be read and hidden (cockpit_hud.h: the mod's own health ring)
     bool menuRowGlow = false;  // the Play menu's ninth row gets the selection glow
     bool hudNameTables = false;  // the HUD's text names (the inventory tabs) can be the characters' own
     bool hudTabNames = false;    // each inventory tab can print its own player's name (the tab name hook)

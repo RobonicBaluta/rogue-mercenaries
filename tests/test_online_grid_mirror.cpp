@@ -305,7 +305,7 @@ TEST_CASE("o-looks: both PCs: the heartbeat carries each seat's named guns to th
     hud.named = {gl::Mask(content, {Weapon(red9->base, "red9")}), gl::Mask(content, {Weapon(thunderclap->base, "thunderclap")})};
     aw::Packet packet{};
     REQUIRE(aw::Encode(m, packet));
-    CHECK(aw::kPacketSize == 472);
+    CHECK(aw::kPacketSize == 480);
     CHECK(aw::kGunsAt == 464);
     aw::Message got;
     REQUIRE(aw::Decode(packet.data(), packet.size(), got));

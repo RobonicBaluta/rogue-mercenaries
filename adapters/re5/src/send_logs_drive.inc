@@ -714,6 +714,13 @@ std::size_t TestRowsAt(const nativemenu::Screen& screen, std::string_view after)
     return screen.items.empty() ? 0 : screen.items.size() - 1;
 }
 
+// MOD SETTINGS is in tabs (settings_tabs.h): the test build's rows are in HELP's.
+void InHelpTab(nativemenu::Screen& screen) {
+    for (nativemenu::Item& item : screen.items) {
+        if (TestBuildRow(item)) item.category = settingstabs::kHelpTab;
+    }
+}
+
 nativemenu::Screen TestsScreen() {
     const auto& s = g_sendLogs;
     nativemenu::Screen screen;
@@ -869,12 +876,14 @@ void TestBuildScreen(nativemenu::ScreenId id, nativemenu::Screen& screen) {
         if (id != ScreenId::ModSettings) return;
         const onlineask::Consent c = OnlineLogsConsent();
         const int now = c == onlineask::Consent::Always ? 1 : c == onlineask::Consent::Off ? 2 : 0;
+        // HELP's tab, as the report's (settings_tabs.h).
         screen.items.insert(screen.items.begin() + static_cast<std::ptrdiff_t>(TestRowsAt(screen, "MAKE A BUG REPORT")),
                             TestValueRow("ONLINE LOGS",
                                          c == onlineask::Consent::Always ? "Your online tries' and sessions' logs go to the mod's developer\nby themselves, to fix online play. Never solo play's."
                                          : c == onlineask::Consent::Off ? "Your logs never go anywhere by themselves.\nMAKE A BUG REPORT still packs them for Discord."
                                                                         : "After the day's first online try, a card asks whether its\nlogs may go to the mod's developer, to fix online play.",
                                          {"ASK", "ALWAYS", "OFF"}, now, "radio", kTestRowOnlineLogs));
+        InHelpTab(screen);
         return;
     }
     if (id == ScreenId::ModSettings) {
@@ -891,6 +900,7 @@ void TestBuildScreen(nativemenu::ScreenId id, nativemenu::Screen& screen) {
                                     "Test build: a strip at the top of online arenas names the step to\nlook at. LB+Y: it worked. LB+X: it didn't.",
                                     {"ON", "OFF"}, g->settings.testGuide ? 0 : 1, "flag", kTestRowGuide));
         screen.items.insert(screen.items.begin() + at, std::make_move_iterator(rows.begin()), std::make_move_iterator(rows.end()));
+        InHelpTab(screen);
     } else if (id == ScreenId::RunCard) {
         screen.items.insert(screen.items.begin() + static_cast<std::ptrdiff_t>(TestRowsAt(screen, "MAKE A BUG REPORT")), SendNowRow(g->match.inMatch));
     } else if (id == ScreenId::OnlineCoop) {

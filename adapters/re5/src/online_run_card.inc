@@ -679,7 +679,7 @@ void DrawOnlineRunCards(double now) {
 
 // ---- The RUN card's rows online ------------------------------------------------------------------------------------------
 
-enum OnlineRunCardRow { kOrcMove, kOrcEnd, kOrcSave, kOrcAbandon, kOrcBug, kOrcBuild, kOrcBack };
+enum OnlineRunCardRow { kOrcMove, kOrcEnd, kOrcSave, kOrcAbandon, kOrcBug, kOrcArena, kOrcBuild, kOrcBack };
 
 nativemenu::Screen OnlineRunCardScreen() {
     using Item = nativemenu::Item;
@@ -758,6 +758,7 @@ nativemenu::Screen OnlineRunCardScreen() {
     Item bug{"MAKE A BUG REPORT", "Puts the logs and your settings in one ZIP: the toast says\nwhere. Send it with what happened.", false, 0, "flag"};
     bug.key = "bug";
     screen.items.push_back(std::move(bug));
+    screen.items.push_back(ThisArenaItem(now, 0));
     // This player's guns and bonuses: the host's from its session; the guest's guns from its own grid (its bonuses are the
     // host's machine's to keep).
     Item build{"YOUR GUNS AND BONUSES", "", false, 0, "star"};
@@ -821,7 +822,7 @@ nativemenu::Decision OnlineRunCardDecide(int index) {
         d.outcome = Outcome::Back;
         return d;
     }
-    if (index == kOrcBuild) return d;  // it only shows
+    if (index == kOrcBuild || index == kOrcArena) return d;  // they only show
     if (index == kOrcBug) {
         g->toasts.Push(ExportBugReport(false));
         return d;

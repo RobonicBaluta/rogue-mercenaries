@@ -259,6 +259,8 @@ bool VerifySignatures(unsigned timeoutMs) {
                      SignatureOk("layout_page_elements") && SignatureOk("layout_set_element_draw") &&
                      SignatureOk("layout_element_count") && SignatureOk("cockpit_digit_templates") &&
                      SignatureOk("cockpit_digit_targets");
+    g_caps.ownRings = SignatureOk("cockpit_move_slot") && SignatureOk("cockpit_given_item") && SignatureOk("cockpit_given_call") &&
+                      SignatureOk("cockpit_flash_sprite") && SignatureOk("player_dying_time");
     // After gameWork and itemBox: computed before them, these three were always off (the pause
     // menu's quit wrote the game's save, the Organize screen kept Buy and Upgrade, user playtest
     // 2026-11-03).

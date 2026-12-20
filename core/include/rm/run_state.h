@@ -447,6 +447,8 @@ struct PlayerSeat {
     StringMap<int> weapon_hits;
     int arena_element = -1;
     std::optional<double> last_melee_time;
+    std::optional<double> last_cheat_death;  // when a perk last kept the player standing, and which (ActivePerks); not saved
+    std::string last_cheat_source;
     std::optional<double> player_hp;
     std::optional<double> player_hp_max;
     std::vector<HealRequest> heal_requests;
@@ -602,6 +604,8 @@ struct RunState {
     StringMap<int> weapon_hits;  // hits per weapon instance this run (Chain Lightning's every N-th)
     int arena_element = -1;      // the build's random element this arena (rm::Element; -1 none)
     std::optional<double> last_melee_time;
+    std::optional<double> last_cheat_death;  // when a perk last kept the player standing, and which (ActivePerks); not saved
+    std::string last_cheat_source;
     std::optional<double> player_hp;
     std::optional<double> player_hp_max;
     StringSet seen_enemy_ids;
@@ -710,6 +714,8 @@ inline void SwapSeat(RunState& run, PlayerSeat& seat) {
     swap(run.weapon_hits, seat.weapon_hits);
     swap(run.arena_element, seat.arena_element);
     swap(run.last_melee_time, seat.last_melee_time);
+    swap(run.last_cheat_death, seat.last_cheat_death);
+    swap(run.last_cheat_source, seat.last_cheat_source);
     swap(run.player_hp, seat.player_hp);
     swap(run.player_hp_max, seat.player_hp_max);
     swap(run.heal_requests, seat.heal_requests);

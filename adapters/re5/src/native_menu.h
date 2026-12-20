@@ -324,6 +324,8 @@ struct Item {
     // What it does to the player's health (health_bar.h; the QoL Ideas workshop, 2026-12-14): the run's shop's heal, a "?"
     // stop's choice. Shown as a bar in its panel (and along a shop square's foot); none: no bar.
     healthbar::Change health;
+    // What a skin or a perk makes of your most health, a line each (healthbar::MaxRow), under its help.
+    std::vector<healthbar::MaxRow> healthRows;
     // A portrait tile's Ascension badge ("A3": the highest level the character won; empty none), top left on the tile.
     std::string ascension;
     // A SHOP-like tile's icon drawn in this colour (0xAARRGGBB; 0 white): ACHIEVEMENTS' metals, dark until earned
@@ -785,6 +787,7 @@ struct Screen {
     int stage = -1;          // stage picture shown when the cursor row has none (-1 = none)
     std::int64_t money = -1;  // the player's Naira, after the header (-1 none)
     float health = -1.0f;     // the player's health beside it, a share of the most (the QoL Ideas workshop; -1 none)
+    int healthMax = 0;        // ... and the most, in points (0: not known)
     bool credits = false;     // `money` and the prices are the profile's Credits (the menu's SHOP), not Naira
     int gridColumns = 3;      // the cells' columns (the shop's tiles: 4)
     RunMap map;               // NEXT ROUTE's run map (no layers: none)
@@ -834,6 +837,9 @@ struct Screen {
     bool confirm = false;
     // STATISTICS: its items drawn as tiles (Item::tileNumber...), grouped in their sections, the cursor's help under them.
     bool stats = false;
+    // Its items are in tabs (Item::category, each tab's items together) and only the cursor's tab shows: up and down go round it,
+    // LB and RB open the next one, a click on a tab's name opens it (MOD SETTINGS, settings_tabs.h).
+    bool oneTab = false;
     // The footer's words for A, X and Y on a screen whose buttons do their own thing (TESTS: "Worked", "Didn't", "Not tried";
     // Model::Press takes X and Y); empty: the usual ones.
     std::string chooseWord, xWord, yWord;

@@ -284,6 +284,79 @@ TEST_CASE("cheat_death prevents one lethal hit per arena", "[perks]") {
     CHECK(h.rc.ComputeIncoming(IncomingContext{21.0, 500.0, 40.0, 100.0}).prevent_death);
 }
 
+// The Custom UI workshop (2026-12-20): "a perk's icon shows beside your health while it's doing something".
+TEST_CASE("ActivePerks: what does something right now, as the damage counts it", "[perks]") {
+    test::Harness h;
+    REQUIRE(h.rc.StartRun("alpha", 4).ok());
+    for (const char* id : {"streak", "desperate", "brawl", "low_armor", "phoenix", "dmg_up", "armor"}) REQUIRE(h.rc.DevGrantPerk(id).ok());
+    CHECK(h.rc.ActivePerks(0.0, 0.1).empty());  // no fight yet
+    REQUIRE(h.rc.BeginArena(0.0).ok());
+    CHECK(h.rc.ActivePerks(0.0, 1.0).empty());  // the ones that always work have no icon
+    const auto of = [](const std::vector<ActivePerk>& list, const std::string& id) {
+        const auto it = std::find_if(list.begin(), list.end(), [&](const ActivePerk& a) { return a.id == id; });
+        return it == list.end() ? ActivePerk{} : *it;
+    };
+    // Kills in the window: 10 percent each, 30 at most; gone with the window.
+    test::KillN(h.rc, 2, 1.0);
+    auto now = h.rc.ActivePerks(1.5, 1.0);
+    CHECK(now.size() == 1);
+    CHECK(of(now, "streak").bonus == Approx(0.2));
+    CHECK(h.rc.ActivePerks(9.0, 1.0).empty());
+    // Low health: under 30 percent one, under 25 both; the same as the hit's multiplier.
+    now = h.rc.ActivePerks(9.0, 0.28);
+    CHECK(now.size() == 1);
+    CHECK(of(now, "desperate").bonus == Approx(0.4));
+    CHECK(of(now, "desperate").seconds_left < 0.0);
+    now = h.rc.ActivePerks(9.0, 0.2);
+    CHECK(now.size() == 2);
+    CHECK(of(now, "low_armor").bonus == Approx(0.5));
+    // A lethal hit it survives: first in the list, for its four seconds, then gone.
+    REQUIRE(h.rc.ComputeIncoming(IncomingContext{20.0, 500.0, 40.0, 100.0}).prevent_death);
+    now = h.rc.ActivePerks(21.0, 1.0);
+    REQUIRE(now.size() == 1);
+    CHECK(now[0].saved);
+    CHECK(now[0].id == "phoenix");
+    CHECK(now[0].seconds_left == Approx(kActivePerkSaved - 1.0));
+    CHECK(h.rc.ActivePerks(20.0 + kActivePerkSaved, 1.0).empty());
+    // After a melee: its three seconds, counted down.
+    HitContext kick;
+    kick.now = 26.0;
+    kick.is_melee = true;
+    (void)h.rc.ComputeOutgoingMultiplier(kick);
+    now = h.rc.ActivePerks(27.0, 1.0);
+    REQUIRE(now.size() == 1);
+    CHECK(of(now, "brawl").bonus == Approx(0.6));
+    CHECK(of(now, "brawl").seconds_left == Approx(2.0));
+    CHECK(h.rc.ActivePerks(29.5, 1.0).empty());
+    // The next arena starts with none.
+    test::KillN(h.rc, h.rc.RemainingEnemies(), 30.0);
+    REQUIRE(h.rc.CompleteArena(35.0).ok());
+    CHECK(h.rc.ActivePerks(35.0, 0.1).empty());
+}
+
+TEST_CASE("ActivePerks in split screen: each player's own, the one that saved one of them only theirs", "[perks][coop]") {
+    test::Harness h;
+    REQUIRE(h.rc.StartRun("alpha", 4).ok());
+    REQUIRE(h.rc.AddSeat("beta", "").ok());
+    {
+        SeatScope second(h.rc, 1);
+        REQUIRE(h.rc.DevGrantPerk("phoenix").ok());
+        REQUIRE(h.rc.DevGrantPerk("desperate").ok());
+    }
+    REQUIRE(h.rc.BeginArena(0.0).ok());
+    {
+        SeatScope second(h.rc, 1);
+        REQUIRE(h.rc.ComputeIncoming(IncomingContext{5.0, 500.0, 40.0, 100.0}).prevent_death);
+    }
+    CHECK(h.rc.ActivePerks(6.0, 0.1).empty());  // player 1 has neither
+    SeatScope second(h.rc, 1);
+    const auto theirs = h.rc.ActivePerks(6.0, 0.1);
+    REQUIRE(theirs.size() == 2);
+    CHECK(theirs[0].saved);
+    CHECK(theirs[0].id == "phoenix");
+    CHECK(theirs[1].id == "desperate");
+}
+
 TEST_CASE("extreme multipliers are clamped and both values reported", "[perks]") {
     test::Harness h;
     StartArena(h);

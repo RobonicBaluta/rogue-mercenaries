@@ -38,6 +38,7 @@ inline View MenuView(const nativemenu::Screen& screen, int cursor, int& offset, 
     view.grid = std::clamp(screen.grid, 0, std::min(view.gridColumns * 3, view.totalItems));
     view.money = screen.money;
     view.health = screen.health;
+    view.healthMax = screen.healthMax;
     view.credits = screen.credits;
     view.map = screen.map;
     view.lobby = screen.lobby;
@@ -75,6 +76,10 @@ inline View MenuView(const nativemenu::Screen& screen, int cursor, int& offset, 
     }
     cursor = std::clamp(cursor, 0, std::max(0, view.totalItems - 1));
     view.cursor = cursor;
+    view.oneTab = screen.oneTab;
+    const auto span = intermissionnav::ListSpan(screen, cursor);
+    view.listFrom = span.from;
+    view.listTo = span.to;
     // The bust's room under the help: only when the cursor's tab has busts (the Achievements that fit workshop, 2026-12-13:
     // ACHIEVEMENTS kept room for CHARACTERS' busts on every tab, and its help paged after seven lines). No tabs: the screen's.
     if (!view.categories.empty() && view.totalItems > 0) {
@@ -85,6 +90,7 @@ inline View MenuView(const nativemenu::Screen& screen, int cursor, int& offset, 
     view.help = view.totalItems ? screen.items[cursor].help : screen.empty_help;
     if (view.totalItems) view.moves = screen.items[cursor].moves;
     if (view.totalItems) view.sections = screen.items[cursor].sections;
+    if (view.totalItems) view.healthRows = screen.items[cursor].healthRows;
     if (view.totalItems && screen.items[cursor].portrait >= 0) view.portrait = screen.items[cursor].portrait;
     view.stage = view.totalItems && screen.items[cursor].stage >= 0 ? screen.items[cursor].stage : screen.stage;
     auto layout = intermissionlayout::Make(compact, view.textSize, view.grid > 0, view.gridColumns, !view.categories.empty());
@@ -109,6 +115,9 @@ inline View MenuView(const nativemenu::Screen& screen, int cursor, int& offset, 
         // The portrait tiles: `offset` is the first row shown.
         offset = intermissionlayout::PortraitFirstRow(
             offset, cursor, intermissionlayout::MakePortraitGrid(layout, view.textSize, view.totalItems, compact));
+    } else if (view.oneTab) {
+        // One tab's rows: `offset` is the first of them shown, the tab's own first when it just opened.
+        offset = intermissionnav::FirstListed(offset, cursor, span.from, span.to, layout.listRows);
     } else {
         offset = intermissionnav::FirstListed(offset, cursor, view.grid, view.totalItems, layout.listRows);
     }
@@ -188,7 +197,7 @@ inline View MenuView(const nativemenu::Screen& screen, int cursor, int& offset, 
         return view;
     }
     for (int i = 0; i < view.grid; ++i) add(i);
-    for (int i = offset; i < std::min(view.totalItems, offset + layout.listRows); ++i) add(i);
+    for (int i = offset; i < std::min(view.oneTab ? span.to : view.totalItems, offset + layout.listRows); ++i) add(i);
     return view;
 }
 
@@ -398,6 +407,17 @@ inline std::string ShopChipAt(const View& view, float x, float y) {
     if (const int tab = shoplayout::TabAt(s, static_cast<int>(view.shop->tabs.size()), x, y); tab >= 0) return "TAB:" + std::to_string(tab);
     if (const int filter = shoplayout::FilterAt(s, *view.shop, x, y); filter >= 0) return "FILTER:" + std::to_string(filter);
     return {};
+}
+
+// The tab whose name is under the pointer, on a screen that shows one at a time (Screen::oneTab); -1 none.
+inline int TabChipAt(const View& view, float x, float y) {
+    if (!view.oneTab) return -1;
+    const auto layout = intermissionlayout::Make(view.compact, view.textSize, view.grid > 0, view.gridColumns, !view.categories.empty());
+    const auto chips = intermissionlayout::MakeTabChips(layout, static_cast<int>(view.categories.size()));
+    for (std::size_t i = 0; i < chips.size(); ++i) {
+        if (chips[i].Contains(x, y)) return static_cast<int>(i);
+    }
+    return -1;
 }
 
 inline int MenuHit(const View& view, float x, float y) {

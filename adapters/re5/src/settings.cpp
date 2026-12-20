@@ -9,6 +9,7 @@
 #include <fstream>
 
 #include "nlohmann/json.hpp"
+#include "own_hud.h"
 #include "test_checks.h"
 
 namespace rmre5 {
@@ -50,6 +51,9 @@ Settings LoadSettings(const Paths& paths, std::string* error) {
                     settings.musicOnSaved = true;
                 }
                 settings.splitMenuTextSize = std::clamp(json.value("split_menu_text_size", settings.splitMenuTextSize), 0, 2);
+                settings.hudLook = ownhud::LookFromKey(json.value("hud", std::string()), settings.hudLook);
+                // Not there (a file from 0.3.9h or before): what MENU TEXT was, which sized the fight too.
+                settings.hudSize = ownhud::ClampSize(json.value("hud_size", settings.splitMenuTextSize));
                 // Not there (a file from 0.3.6c or before): MENUS ONLY, the default (the workshop "Top Right Text").
                 settings.topRightText = toprighttext::FromKey(json.value("top_right_text", std::string()), settings.topRightText);
                 // Test builds (the Online: What's Next workshop, T1 and T3): ONLINE CO-OP's TEST BUILD row, MOD SETTINGS' SEND LOGS.
@@ -123,6 +127,8 @@ bool SaveMenuSettings(const Paths& paths, const Settings& settings) {
     nlohmann::json json = {
         {"sniper_normal_aim", settings.sniperNormalAim},
         {"split_menu_text_size", std::clamp(settings.splitMenuTextSize, 0, 2)},
+        {"hud", ownhud::LookKey(settings.hudLook)},            // MOD SETTINGS' HUD: "rogue" or "re5"
+        {"hud_size", ownhud::ClampSize(settings.hudSize)},     // MOD SETTINGS' HUD SIZE
         {"music_rotation", settings.musicRotation},  // older builds read this one
         {"music", settings.music},
         {"top_right_text", toprighttext::Key(settings.topRightText)},

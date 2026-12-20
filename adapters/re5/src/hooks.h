@@ -215,6 +215,7 @@ struct MercTimerView {
 void SetMercTimerFloor(float seconds);  // <= 0 disables the floor; > 0 also holds off the kill cap
 void SetMercHudHidden(bool hidden);     // clock and score panels off screen
 void SetMercHudCounter(int value);      // hidden HUD: 0..99 in the clock's big digits, < 0 none
+bool MercCounterShows();                // hidden HUD: the game would draw that counter now (no pause, cutscene or Photo Mode)
 void RequestMercMatchEnd();
 void ClearMercMatchEnd();  // drop a pending request (a new match must not inherit it)
 /// M10: the mod itself is ending the match now (a route's stage change, the run's end): the

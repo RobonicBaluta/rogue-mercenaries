@@ -267,7 +267,7 @@ TEST_CASE("Online stop fights: the stop block crosses in the heartbeat", "[onlin
     m.snapshot.hud->stop = st;
     aw::Packet packet{};
     REQUIRE(aw::Encode(m, packet));
-    CHECK(aw::kPacketSize == 472);  // 464 until the named guns (o-looks)
+    CHECK(aw::kPacketSize == 480);  // 464 until the named guns, 472 until the perks at work (o-looks)
     CHECK(packet[aw::kStopAt] == 1);
     aw::Message copy;
     REQUIRE(aw::Decode(packet.data(), packet.size(), copy));
@@ -533,6 +533,18 @@ TEST_CASE("Online stop fights: Uroboros Sample's strain sets each player's max h
     CHECK(hits(1) == 0);
     host.ObserveHealth(1, 700, 1000, run.now + 0.4);  // then a hit is one
     CHECK(hits(1) == 1);
+    // This PC makes the same change to its copy (2026-12-20): the new maximum is no hit, and a hit that lands on the share of
+    // it (640 of 800) is one.
+    host.ObserveHealth(1, 700, 800, run.now + 0.6, true);
+    CHECK(hits(1) == 1);
+    host.ObserveHealth(1, 640, 800, run.now + 0.8, true);
+    CHECK(hits(1) == 2);
+    // The host's own player too, changed before its first reading.
+    const int before = hits(0);
+    host.ObserveHealth(0, 800, 800, run.now, true);
+    CHECK(hits(0) == before);
+    host.ObserveHealth(0, 640, 800, run.now + 0.2, true);
+    CHECK(hits(0) == before + 1);
 }
 
 TEST_CASE("Online stop fights: Hunted's big one breaks in at the start, the arena map's own heavyweight", "[online-stops][online-stop-fights]") {

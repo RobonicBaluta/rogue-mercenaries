@@ -96,6 +96,41 @@ TEST_CASE("The shipped HUD layout reads without a wrong value", "[hud]") {
     CHECK(errors.empty());
 }
 
+TEST_CASE("The mod's own fight HUD is modules: on, quiet, in the game's corner, moved or switched off by the layout", "[hud]") {
+    const hudlayout::Layout d = hudlayout::Defaults();
+    CHECK(d.quiet);
+    CHECK(d.health.on);
+    CHECK((d.health.gun && d.health.ammo && d.health.number));
+    CHECK(d.health.anchor == hudlayout::Anchor::BottomRight);
+    CHECK(d.partnerHealth.y > d.health.y);  // your partner's above yours
+    CHECK(d.counter.anchor == hudlayout::Anchor::TopCenter);
+    std::vector<std::string> errors;
+    const auto l = hudlayout::Parse(json::parse(R"({"quiet": false, "modules": {"health": {"on": false, "x": 60, "gun": false},
+        "partner_health": {"anchor": "bottom_left"}, "counter": {"on": false}, "perks": {"scale": 1.2}}})"), &errors);
+    CHECK(errors.empty());
+    CHECK_FALSE(l.quiet);
+    CHECK_FALSE(l.health.on);
+    CHECK_FALSE(l.health.gun);
+    CHECK(l.health.ammo);  // not named
+    CHECK(l.health.x == 60.0f);
+    CHECK(l.partnerHealth.anchor == hudlayout::Anchor::BottomLeft);
+    CHECK_FALSE(l.counter.on);
+    CHECK(l.perks.scale == Catch::Approx(1.2f));
+    // The shipped file has them as the code does.
+    std::ifstream in(rm::test::ConfigDir() / "hud.json");
+    json doc;
+    in >> doc;
+    const hudlayout::Layout shipped = hudlayout::Parse(doc);
+    for (const auto& [a, b] : std::initializer_list<std::pair<const hudlayout::Module*, const hudlayout::Module*>>{
+             {&shipped.health, &d.health}, {&shipped.partnerHealth, &d.partnerHealth}, {&shipped.counter, &d.counter}, {&shipped.perks, &d.perks}}) {
+        CHECK(a->on);
+        CHECK(a->anchor == b->anchor);
+        CHECK(a->x == b->x);
+        CHECK(a->y == b->y);
+        CHECK(a->scale == b->scale);
+    }
+}
+
 TEST_CASE("The now-playing card (the Rogue soundtracks) is a module: bottom centre for 4 s, moved or hidden by the layout", "[hud]") {
     const hudlayout::Layout d = hudlayout::Defaults();
     CHECK(d.nowplaying.on);

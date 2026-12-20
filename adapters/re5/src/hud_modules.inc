@@ -3,6 +3,11 @@
 // then drawn at its scale and opacity. Included by mod.cpp before DrawInfoPanel (split screen keeps its compact strips).
 
 hudlayout::Layout g_hudLayout = hudlayout::Defaults();
+// The mod's own health ring and counter (own_hud_draw.inc, drawn first in the frame): what they take of the corner and the top
+// middle, for the cards that share them.
+float UnderCounter(float y);
+extern std::array<float, 2> g_ownHudTop;
+extern std::optional<hudlayout::Point> g_ownRingAt;
 
 void LoadHudLayout(const std::filesystem::path& file) {
     std::ifstream in(file, std::ios::binary);
@@ -195,7 +200,7 @@ bool HudCanvasNow(HudCanvas& c) {
     c.list = ImGui::GetBackgroundDrawList();
     c.ox = (display.x - 1280.0f * c.base) * 0.5f;
     c.oy = (display.y - 720.0f * c.base) * 0.5f;
-    c.text = 1.0f + 0.12f * static_cast<float>(std::clamp(g->settings.splitMenuTextSize, 0, 2));
+    c.text = ownhud::SizeScale(HudTextSize());
     c.body = ImGui::GetFont();
     c.value = overlay::MenuFont(16.0f * c.base);
     if (!c.value) c.value = c.body;
@@ -207,6 +212,11 @@ bool HudCanvasNow(HudCanvas& c) {
 // The waiting Bonus Time card's strip under the one that runs.
 constexpr float kNextStrip = 20.0f;
 
+// Whether a mission's card is up: its order open, or its result for a moment.
+bool MissionCardUp(const rm::MissionState& ms, double now) {
+    return !ms.id.empty() && (ms.Open(now) || (ms.done && now - ms.done_at < 2.4) || (ms.failed && now - ms.failed_at < 1.9));
+}
+
 // A mission card in `m`: `seat`'s order on a style stage, or a normal arena's Bonus Time card (in the first; `label` its
 // title). Split screen draws the Bonus Time card in each player's half (DrawSplitBonusCard), the same pulse for both.
 void DrawMissionCard(const HudCanvas& c, const hudlayout::Mission& m, const PanelReading& s, int seat, const char* label, double now) {
@@ -216,7 +226,7 @@ void DrawMissionCard(const HudCanvas& c, const hudlayout::Mission& m, const Pane
     const bool open = ms.Open(now);
     const double doneFor = now - ms.done_at, missedFor = now - ms.failed_at;
     const bool showDone = ms.done && doneFor < 2.4, showMissed = ms.failed && missedFor < 1.9;
-    if (!open && !showDone && !showMissed) return;
+    if (!MissionCardUp(ms, now)) return;
     // Its entrance (0.3 s) and its leaving (the last 0.4 s of a result).
     const float in = static_cast<float>(std::clamp((now - ms.started) / 0.3, 0.0, 1.0));
     const float out = showDone ? static_cast<float>(std::clamp((2.4 - doneFor) / 0.4, 0.0, 1.0))
@@ -704,7 +714,7 @@ ImVec2 DrawLootCard(const HudPen& p, IDirect3DDevice9* device, const lootcard::C
 
 // An older card: a line, its first thing's picture, its title and what it held.
 ImVec2 DrawLootLine(const HudPen& p, IDirect3DDevice9* device, const lootcard::Card& card, float top, float width) {
-    constexpr float kH = 22.0f, kSquare = 18.0f, kSize = 11.0f;
+    constexpr float kH = lootcard::kLineHeight, kSquare = 18.0f, kSize = 11.0f;
     std::string text = card.title;
     for (const lootcard::Part& part : card.parts) text += "   " + part.name + (part.count.empty() ? "" : " " + part.count);
     const float textW = HudPen::W(p.value, kSize, text.c_str());
@@ -736,14 +746,23 @@ void DrawLootCards(const PanelReading& s, double now) {
             m.scale *= 0.8f;
         } else if (s.styleOn) {
             m.y = std::max(m.y, g_hudLayout.mission.y + 82.0f);  // a style stage's clock and mission card hold the top
+        } else if (m.anchor == hudlayout::Anchor::TopCenter) {
+            m.y = UnderCounter(m.y);  // under the mod's own counter, and under a Bonus Time card there
+            const hudlayout::Mission& mission = g_hudLayout.mission;
+            if (s.bonusCard && s.missions[0] && mission.on && mission.anchor == m.anchor && MissionCardUp(s.missions[0]->state, now))
+                m.y = std::max(m.y, UnderCounter(mission.y) + (s.bonusNext.empty() ? 80.0f : 80.0f + kNextStrip) * mission.scale * c.text);
         }
+        // A boss's bar under them: the older cards that would reach it wait unseen (the counter has pushed them down).
+        const bool bossBar = !s.split && g_hudLayout.boss.on && g_hudLayout.boss.anchor == m.anchor &&
+                             (s.champion || g->boss.unit || (!s.online && NightmareBars().second));
+        const float room = bossBar ? (g_hudLayout.boss.y - 4.0f - m.y) / (m.scale * c.text) : 1.0e6f;
         const float slide = (1.0f - lootcard::In(cards.front(), now)) * -10.0f;
         DrawHudModule(c, m, 1.0f, 1.0f, [&](const HudPen& p, ImVec2) {
             HudPen first = p;
             first.alpha = p.alpha * lootcard::Alpha(cards.front(), now);
             const ImVec2 whole = DrawLootCard(first, device, cards.front(), slide);
             float y = whole.y + 4.0f, w = whole.x;
-            for (std::size_t i = 1; i < cards.size(); ++i) {
+            for (std::size_t i = 1; i < cards.size() && y + lootcard::kLineHeight <= room; ++i) {
                 HudPen line = p;
                 line.alpha = p.alpha * lootcard::Alpha(cards[i], now) * 0.9f;
                 const ImVec2 size = DrawLootLine(line, device, cards[i], y, whole.x);
@@ -800,6 +819,8 @@ void DrawHudModules(const PanelReading& s, double now) {
     const float parShare = s.styleOn ? (s.styleSeconds > 0 ? static_cast<float>(std::clamp(s.styleLeft / s.styleSeconds, 0.0, 1.0)) : -1.0f)
                            : s.par > 0 ? static_cast<float>(std::min(1.0, s.elapsed / s.par))
                                        : -1.0f;
+    // Quiet (the Custom UI workshop): the time only as the par runs out; a style stage's own clock has it.
+    const bool clockShows = !L.quiet || (s.styleOn ? !(L.style.on && L.style.clock) : ownhud::ClockShows(s.elapsed, s.par));
     const std::string clock = Clock(s.styleOn ? s.styleLeft : s.elapsed), naira = rm::NairaText(s.supplies), keyCount = std::to_string(s.keys);
     const auto keyTex = device ? icons::Texture(device, "key") : 0;
     DrawHudModule(c, L.strip, 1.0f, 1.0f, [&](const HudPen& p, ImVec2 size) {
@@ -828,7 +849,7 @@ void DrawHudModules(const PanelReading& s, double now) {
             x += p.Text(p.value, fs, x, padY, kHudDim, "ASC") + 6.0f;
             x += p.Text(p.value, fs, x, padY, IM_COL32(222, 92, 62, 255), ascensionText.c_str());
         }
-        if (m.time) {
+        if (m.time && clockShows) {
             next();
             const ImU32 col = overPar ? kHudWarn : kHudWhite;
             const float w = p.Text(p.value, fs, x, padY - 1.0f, col, clock.c_str());
@@ -866,8 +887,10 @@ void DrawHudModules(const PanelReading& s, double now) {
     std::snprintf(chainText, sizeof(chainText), "CHAIN x%d", chain);
     std::snprintf(cleanText, sizeof(cleanText), "CLEAN +%d%%", static_cast<int>(std::lround(s.clean * 100.0)));
     const float gainAlpha = static_cast<float>(std::clamp(1.0 - (now - mo.gainAt) / 1.8, 0.0, 1.0));
+    // Quiet: the score comes with a new rank, as long as its badge.
+    const float scoreAlpha = L.quiet ? hudlayout::FadeAfter(mo.rankAt, now, L.rank.seconds) : 1.0f;
     if (s.scoreOn) {
-        DrawHudModule(c, L.score, 1.0f, 1.0f, [&](const HudPen& p, ImVec2) {
+        DrawHudModule(c, L.score, scoreAlpha, 1.0f, [&](const HudPen& p, ImVec2) {
             const hudlayout::Score& m = L.score;
             float x = p.Text(p.body, 12.0f, 0.0f, 11.0f, kHudDim, "SCORE", 1.0f, false) + 10.0f;
             x += p.Text(p.display, 26.0f, x, -2.0f, kHudWhite, score.c_str());
@@ -901,7 +924,7 @@ void DrawHudModules(const PanelReading& s, double now) {
         const std::string text = s.scoreNext ? "next " + rm::score::MarkLetter(s.scoreMarks + 1) + " - " +
                                                    rm::score::FormatPoints(std::max<std::int64_t>(0, *s.scoreNext - s.score)) + " to go"
                                              : std::string("S+ reached");
-        DrawHudModule(c, L.next, 1.0f, 1.0f, [&](const HudPen& p, ImVec2) {
+        DrawHudModule(c, L.next, scoreAlpha, 1.0f, [&](const HudPen& p, ImVec2) {
             const float w = L.next.width;
             p.Fill(0.0f, 6.0f, w, 9.0f, IM_COL32(255, 255, 255, 31), 1.5f);
             p.Fill(0.0f, 6.0f, w * share, 9.0f, kHudGold, 1.5f);
@@ -921,7 +944,7 @@ void DrawHudModules(const PanelReading& s, double now) {
         const std::string kills = std::to_string(own.kills), damage = rm::score::FormatPoints(dealt);
         const std::string dps = std::to_string(std::llround(windowDamage / kDpsWindow)) + "/s";
         const std::string taken = own.taken > 0 ? std::to_string(std::llround(own.taken)) + " TAKEN" : std::string("NO HIT");
-        DrawHudModule(c, L.details, 1.0f, 1.0f, [&](const HudPen& p, ImVec2) {
+        DrawHudModule(c, L.details, L.quiet ? 0.0f : 1.0f, 1.0f, [&](const HudPen& p, ImVec2) {  // quiet: the RUN card has it
             const hudlayout::Details& m = L.details;
             const float fs = 14.0f;
             float x = 0.0f;
@@ -1118,6 +1141,7 @@ void DrawHudModules(const PanelReading& s, double now) {
     for (int seat = 0; seat < 2; ++seat) {
         hudlayout::Mission m = L.mission;
         if (s.split && !s.bonusCard) m.x += (seat == 0 ? -0.55f : 0.55f) * m.width;
+        if (!s.styleOn && m.anchor == hudlayout::Anchor::TopCenter) m.y = UnderCounter(m.y);  // a Bonus Time card: under the counter
         // Online both screens show the same card, marked whose hourglass it was (the Hourglasses online workshop, "look" same).
         const char* bonus = !s.online ? "BONUS TIME" : s.bonusOwner == s.owner ? "BONUS TIME   YOURS" : "BONUS TIME   YOUR PARTNER'S";
         DrawMissionCard(c, m, s, seat, s.bonusCard ? bonus : s.split ? (seat == 0 ? "P1 ORDER" : "P2 ORDER") : "ORDER", now);
@@ -1139,7 +1163,7 @@ void DrawHudModules(const PanelReading& s, double now) {
     {
         const cursetoll::Pop& pop = g_curseTolls[static_cast<std::size_t>(std::clamp(s.owner, 0, 1))];
         if (const cursetoll::Pop::Look look = pop.At(now); look.alpha > 0.0f) {
-            hudlayout::Toll m = L.toll;
+            hudlayout::Toll m = g_ownRingAt ? hudlayout::BesideRing(L.toll, g_ownRingAt->x, g_ownRingAt->y) : L.toll;
             m.y += look.lift * m.scale;  // anchored to the bottom: up
             const std::string text = cursetoll::Text(pop.share);
             DrawHudModule(c, m, look.alpha, 1.0f, [&](const HudPen& p, ImVec2) {
@@ -1322,7 +1346,10 @@ void DrawHudModules(const PanelReading& s, double now) {
             partnerName = online_lobby::ShowableName(sendlogs::DecodeName(online_sessions::PartnerName()), "PARTNER");
         }
         const namelook::Look& look = *g_season.partner;
-        DrawHudModule(c, L.partner, 1.0f, 1.0f, [&](const HudPen& p, ImVec2) {
+        hudlayout::Partner plate = L.partner;  // over the partner's health (own_hud_draw.inc)
+        const bool corner = plate.anchor == hudlayout::Anchor::BottomRight && g_ownHudTop[0] > 0.0f;
+        if (corner) plate.y = std::max(plate.y, g_ownHudTop[0] + 6.0f);
+        DrawHudModule(c, plate, 1.0f, 1.0f, [&](const HudPen& p, ImVec2) {
             constexpr float kPx = 18.0f;
             const float titlePx = kPx * 0.62f;
             float w = 14.0f + kPx * 0.5f + HudPen::W(p.value, kPx, partnerName.c_str()) + kPx * 0.6f;
@@ -1333,6 +1360,7 @@ void DrawHudModules(const PanelReading& s, double now) {
             if (p.list) {
                 namelook::DrawLine(p.list, p.value, p.P(0.0f, 0.0f), p.P(w, h), p.S(kPx), partnerName, look, HudFade(kHudWhite, p.alpha), now,
                                    true, p.alpha);
+                if (corner && plate.on) g_ownHudTop[0] = std::max(g_ownHudTop[0], plate.y + h * p.scale);  // the weapon's card over it
             }
             return ImVec2(w, h);
         });

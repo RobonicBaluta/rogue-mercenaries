@@ -62,6 +62,27 @@ TEST_CASE("The shop's heal says what it gives now and what is lost past full", "
     CHECK(healthbar::Percent(healthbar::Share(999, 1000)) == 99);
     CHECK(healthbar::Percent(healthbar::Share(1000, 1000)) == 100);
     CHECK(healthbar::Share(5, 0) < 0.0f);
+    // The most known (the Custom UI workshop, 2026-12-20): points, as the fight's ring has them.
+    const healthbar::Change points = healthbar::OfHeal(healthbar::Share(744, 1200), 0.5f, 1200);
+    CHECK(healthbar::Range(points) == "744 TO 1,200");
+    CHECK(healthbar::Summary(points) == "+456   144 LOST");
+    CHECK(healthbar::Whole(healthbar::Share(744, 1200), 1200) == "744 / 1,200");
+    CHECK(healthbar::Whole(healthbar::Share(744, 1200), 0) == "62%");
+    CHECK(healthbar::Summary(healthbar::OfStop(0.8f, 0.0f, 0.25f, true, 1500)) == "-375 IF IT GOES WRONG");
+    // What it takes is what lies between the two numbers shown (30 percent of 595 alone would round to 179).
+    const healthbar::Change odd = healthbar::OfStop(0.8f, 0.0f, 0.3f, false, 595);
+    CHECK(healthbar::Range(odd) == "476 TO 298");
+    CHECK(healthbar::Summary(odd) == "-178");
+    for (int max : {595, 700, 1000, 1250, 1900}) {  // every health reads back as it is
+        for (int hp = 1; hp <= max; ++hp) {
+            if (healthbar::Amount(healthbar::Share(hp, max), max) != ownhud::Points(hp)) FAIL(hp << " of " << max);
+        }
+    }
+}
+
+TEST_CASE("A skin's and a perk's health in words, for the game's own menu", "[qol]") {
+    CHECK(healthbar::RowsText({}).empty());
+    CHECK(healthbar::RowsText({{"HEALTH", 700}, {"WITH PREDATOR", 595}}) == "HEALTH 700. WITH PREDATOR 595. The usual is 1,000.");
 }
 
 TEST_CASE("The heal's share comes from its title, offline and online", "[qol]") {
@@ -96,6 +117,8 @@ TEST_CASE("The heal's square: YOU 62%, and at full health it can't be bought", "
     CHECK(item.level == "YOU 62%");
     CHECK_FALSE(item.locked);
     CHECK(item.health.Shown());
+    healthbar::OnHealSquare(item, 0.62f, 0.5f, 1200);
+    CHECK(item.level == "YOU 744 / 1,200");
     nativemenu::Item full;
     healthbar::OnHealSquare(full, 1.0f, 0.5f);
     CHECK(full.level == "FULL HEALTH");
@@ -134,6 +157,10 @@ TEST_CASE("The online shop shows this PC's health and refuses the heal at full",
     CHECK(screen.items[0].level == "YOU 62%");
     CHECK(screen.items[0].health.gain == Catch::Approx(0.38f));
     CHECK_FALSE(screen.items[0].locked);
+    ui.SetHealth([&] { return healthbar::Reading(health, 1200); });  // the most known: points
+    screen = ui.Build(nativemenu::ScreenId::MatchShop);
+    CHECK(screen.healthMax == 1200);
+    CHECK(screen.items[0].level == "YOU 744 / 1,200");
     health = 1.0f;
     screen = ui.Build(nativemenu::ScreenId::MatchShop);
     CHECK(screen.items[0].locked);

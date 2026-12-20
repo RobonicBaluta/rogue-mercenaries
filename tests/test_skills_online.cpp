@@ -130,7 +130,7 @@ TEST_CASE("the guest's skill comes back in the heartbeat's skills block", "[skil
     aw::Message m = Heartbeat(hud);
     aw::Packet packet{};
     REQUIRE(aw::Encode(m, packet));
-    CHECK(packet.size() == 472);  // 380 until the skills (2026-12-10), 388 until the stop block (2026-12-20), 464 until the named guns
+    CHECK(packet.size() == 480);  // 380 until the skills (2026-12-10), 388 until the stop block (2026-12-20), 464 until the named guns, 472 until the perks at work
     CHECK(aw::kSkillsAt == 440);  // after sixteen elites (2026-12-20; 380 with six)
     CHECK(packet[aw::kSkillsAt] == 1);
     aw::Message copy;
@@ -160,8 +160,9 @@ TEST_CASE("the guest's skill comes back in the heartbeat's skills block", "[skil
     REQUIRE(aw::Decode(packet.data(), packet.size(), copy));
     CHECK_FALSE(copy.snapshot.hud->skills);
     CHECK(aw::kStopAt == aw::kSkillsAt + aw::kSkillsSize);  // the stop block after it (2026-12-20)
-    CHECK(aw::kGunsAt == aw::kStopAt + aw::kStopSize);       // the seats' named guns after that (o-looks), the packet's last
-    CHECK(aw::kPacketSize == aw::kGunsAt + aw::kGunsSize);
+    CHECK(aw::kGunsAt == aw::kStopAt + aw::kStopSize);       // the seats' named guns after that (o-looks)
+    CHECK(aw::kPerksAt == aw::kGunsAt + aw::kGunsSize);      // the guest's perks at work (2026-12-20), the packet's last
+    CHECK(aw::kPacketSize == aw::kPerksAt + aw::kPerksSize);
 }
 
 TEST_CASE("the skills' chains play on the partner's copy by name", "[skills][online][wesker]") {

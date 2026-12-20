@@ -120,6 +120,21 @@ inline Layout Make(bool split, int textSize, bool grid, int columns = 3, bool ta
     return layout;
 }
 
+// The tabs of a screen that shows one of them at a time (nativemenu::Screen::oneTab), by their order: the tab row less a
+// button's room at each end (LB, RB), shared out evenly, so a click finds a name without the font.
+inline std::vector<Rect> MakeTabChips(const Layout& l, int tabs) {
+    std::vector<Rect> out;
+    if (tabs <= 0 || l.tabs.Height() <= 0.0f) return out;
+    const float end = l.tabs.Height() * 1.35f, gap = l.gap;
+    const float from = l.tabs.left + end, to = l.tabs.right - end;
+    const float each = (to - from - gap * static_cast<float>(tabs - 1)) / static_cast<float>(tabs);
+    for (int i = 0; i < tabs; ++i) {
+        const float x = from + static_cast<float>(i) * (each + gap);
+        out.push_back({x, l.tabs.top + 2.0f, x + each, l.tabs.bottom - 2.0f});
+    }
+    return out;
+}
+
 // A value row's "◀ VALUE ▶" (value_rows.h): a fixed share of the row's right end, so a click finds an arrow without the
 // font. `row` is the row's box (Layout::Row); the drawer keeps 20 (13 + half the row's slant of 14) inside each end.
 struct ValueArrows {

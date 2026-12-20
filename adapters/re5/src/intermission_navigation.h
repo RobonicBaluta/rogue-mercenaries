@@ -77,6 +77,33 @@ inline int CategoryJump(const nativemenu::Screen& screen, int cursor, bool forwa
     return -1;
 }
 
+// The items one screenful is of: all of them, or only the cursor's tab's (Screen::oneTab; each tab's items are together).
+struct Span {
+    int from = 0, to = 0;
+};
+inline Span ListSpan(const nativemenu::Screen& screen, int cursor) {
+    const int n = static_cast<int>(screen.items.size());
+    if (!screen.oneTab || n == 0) return {0, n};
+    const auto tab = [&](int i) -> const std::string& { return screen.items[static_cast<std::size_t>(i)].category; };
+    cursor = std::clamp(cursor, 0, n - 1);
+    Span s{cursor, cursor + 1};
+    while (s.from > 0 && tab(s.from - 1) == tab(cursor)) --s.from;
+    while (s.to < n && tab(s.to) == tab(cursor)) ++s.to;
+    return s;
+}
+
+// The first item of the screen's `tab`-th category (a click on its name); -1 none.
+inline int CategoryFirst(const nativemenu::Screen& screen, int tab) {
+    std::vector<std::string> seen;
+    for (std::size_t i = 0; i < screen.items.size(); ++i) {
+        const std::string& name = screen.items[i].category;
+        if (name.empty() || std::find(seen.begin(), seen.end(), name) != seen.end()) continue;
+        if (static_cast<int>(seen.size()) == tab) return static_cast<int>(i);
+        seen.push_back(name);
+    }
+    return -1;
+}
+
 // The animation over a screen that a press ends instead of going on (the next press goes on): the one of this screen's that
 // the panel draws now (`drawn`: matchui::PlayingNow, the last one it marked playing), else none (0). The panel draws a refine's
 // card over a stop's reveal, so an open card takes the press first. A card that has closed stays on the screens between

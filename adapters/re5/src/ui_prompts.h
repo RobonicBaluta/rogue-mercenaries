@@ -39,7 +39,8 @@ struct Footer {
     std::string back;        // B's word; empty: B does nothing here
     std::string x, y;        // the screen's shortcuts (items with a button); empty: none
     std::string view;        // the View button's word ("Music"); empty: none
-    bool tabs = false;       // LB/RB jump between the shop's categories
+    bool tabs = false;       // LB/RB jump between the shop's categories, or MOD SETTINGS' tabs
+    std::string tabsLabel = "Category";
     Glyph move = Glyph::None;  // a D-pad prompt for moving (tiles, the run map)
     std::string moveLabel = "Move";
     bool confirmIsB = false;   // the game's confirm is B: A and B swap
@@ -52,7 +53,7 @@ inline std::vector<Prompt> Build(const Footer& f) {
     if (f.input != Input::Pad) {
         const bool mouse = f.input == Input::Mouse;
         const auto key = [](const std::string& label, const std::string& cap) { return Prompt{Glyph::Key, Glyph::None, label, cap, ""}; };
-        if (f.tabs) out.push_back({Glyph::Key, Glyph::Key, "Category", kKeyForLB, kKeyForRB});
+        if (f.tabs) out.push_back({Glyph::Key, Glyph::Key, f.tabsLabel, kKeyForLB, kKeyForRB});
         if (f.move != Glyph::None && !mouse) {
             out.push_back({f.move == Glyph::DPadUpDown ? Glyph::ArrowsUpDown : Glyph::Arrows, Glyph::None, f.moveLabel, "", ""});
         }
@@ -65,7 +66,7 @@ inline std::vector<Prompt> Build(const Footer& f) {
     }
     const Glyph confirm = f.confirmIsB ? Glyph::B : Glyph::A;
     const Glyph cancel = f.confirmIsB ? Glyph::A : Glyph::B;
-    if (f.tabs) out.push_back({Glyph::LB, Glyph::RB, "Category"});
+    if (f.tabs) out.push_back({Glyph::LB, Glyph::RB, f.tabsLabel});
     if (f.move != Glyph::None) out.push_back({f.move, Glyph::None, f.moveLabel});
     if (!f.choose.empty()) out.push_back({confirm, Glyph::None, f.choose});
     if (!f.x.empty()) out.push_back({Glyph::X, Glyph::None, f.x});

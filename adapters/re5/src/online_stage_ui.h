@@ -77,8 +77,8 @@ public:
         upgradeLines_ = std::move(lines);
     }
     // This PC's player's health (health_bar.h; the QoL Ideas workshop, 2026-12-14): beside the shared Naira, on the heal's
-    // square and panel; the heal not asked for at full health. A share of the most, -1 unknown; none set (the tests): no bar.
-    using Health = std::function<float()>;
+    // square and panel; the heal not asked for at full health. None set (the tests): no bar.
+    using Health = std::function<healthbar::Reading()>;
     void SetHealth(Health health) {
         std::lock_guard lock(mutex_);
         health_ = std::move(health);
@@ -578,7 +578,7 @@ public:
             const auto& row = view.rows[index];
             // At full health the heal would all be lost (the QoL Ideas workshop: "Can't heal when you are full health"): this
             // PC's own health, nothing sent.
-            if (row.kind == online_intermission::Kind::BuyHeal && !row.purchased && health_ && health_() >= 1.0f) return {Outcome::Denied};
+            if (row.kind == online_intermission::Kind::BuyHeal && !row.purchased && health_ && health_().share >= 1.0f) return {Outcome::Denied};
             intermissionPending_ = online_intermission::Action{epoch_, view.revision, ++intermissionRequest_, row.kind, row.choice, 0};
             intermissionRefused_ = false;
             declinedPurchase_.reset();
@@ -603,7 +603,11 @@ private:
         screen.owner = view.owner;
         screen.header = "SHOP   SHARED";
         screen.money = view.supplies;
-        if (health_) screen.health = health_();
+        if (health_) {
+            const healthbar::Reading own = health_();
+            screen.health = own.share;
+            screen.healthMax = own.max;
+        }
         if (view.count && view.rows[0].kind == Kind::ChooseElement) {
             // M11b B5: a gun refined to Epic takes its element first, as solo (MatchElement): two offered and a random one.
             screen.panel = nativemenu::Panel::Reward;
@@ -664,7 +668,7 @@ private:
                 if (!row.purchased && row.price > view.supplies)
                     item.help += "\nShort by " + rm::NairaText(row.price - view.supplies) + ".";
                 if (row.kind == Kind::BuyHeal && !row.purchased && screen.health >= 0.0f)
-                    healthbar::OnHealSquare(item, screen.health, healthbar::HealShare(row.title));
+                    healthbar::OnHealSquare(item, screen.health, healthbar::HealShare(row.title), screen.healthMax);
             } else if (row.kind == Kind::Upgrade) {
                 // M11b B5: an upgrade or a refine of one of your guns, done in the host's run (Shop B's UPGRADES tab).
                 item.key = "offer/upgrade/" + std::to_string(row.choice);

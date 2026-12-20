@@ -193,19 +193,23 @@ PerkGate CheckPerk(const PerkDef& perk, const PerkGateInput& input);
 // Maximum health in the PERKS and SHOP rows. The user's question (desk question-for-the-mod-creator, 2026-12-18): "midnight
 // wesker has 0.7x max health, but his predator perk gives 0.85x max health. which value does the game use? its a multiple,
 // or should be". It is: ApplyPerkBuild multiplies a worn perk's build into the skin's, so Midnight Wesker with Predator has
-// x0.595. The rows now say so where two of them meet.
+// x0.595. The menus say it in points (the Custom UI workshop, 2026-12-20: "Skins, perks, the shop and the "?" stops all show
+// health the way question 2 decides", a number and a tag for what it is worth against the usual 1,000).
 
 /// The build's health multiplier of a perk (perks.json "build" max_health_mult), 1 when it leaves health alone.
 double PerkHealthMult(const PerkDef& perk);
-/// A health multiplier in the rows' words (the menu font: letters, digits, '.'): 0.595 -> "x0.595", 0.7 -> "x0.7".
-std::string HealthMultWords(double mult);
-/// The line a perk's row adds when its health and the skin's, or another worn perk's, multiply: "Midnight Wesker has
-/// health x0.7, so with this it is x0.595. They multiply." `others`: the perks worn in the other slots (null entries and
-/// `perk` itself are skipped). Empty when the perk leaves health alone or nothing else changes it (its own text says it).
-std::string PerkHealthText(const PerkDef& perk, const CharacterDef& character, const SkinDef& skin,
-                           const std::vector<const PerkDef*>& others);
-/// The line the skin's row adds when worn perks change its health: "With Predator x0.85 it is x0.595. They multiply."
-/// Empty when the skin leaves health alone or no worn perk changes it.
-std::string SkinHealthText(const SkinDef& skin, const std::vector<const PerkDef*>& worn);
+/// Everyone's maximum health in the Mercenaries before the mod changes it.
+inline constexpr int kUsualHealth = 1000;
+/// One line of a menu's health: "Health" 700, "With Predator" 595.
+struct HealthRow {
+    std::string label;
+    int points = 0;
+    bool operator==(const HealthRow&) const = default;
+};
+/// What a perk makes of the maximum health a run starts with: "Without it" and "With it", in `skin` with the perks worn in the
+/// other slots (`others`: null entries and `perk` itself are skipped). Empty when the perk leaves health alone.
+std::vector<HealthRow> PerkHealthRows(const PerkDef& perk, const SkinDef& skin, const std::vector<const PerkDef*>& others);
+/// A skin's own maximum health ("Health"), then with the worn perks that change it ("With Predator").
+std::vector<HealthRow> SkinHealthRows(const SkinDef& skin, const std::vector<const PerkDef*>& worn);
 
 }  // namespace rm

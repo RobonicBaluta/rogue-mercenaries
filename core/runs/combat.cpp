@@ -98,6 +98,40 @@ double RunController::KillStreakBonus(double now, int* kills_in_longest_window) 
     return bonus;
 }
 
+std::vector<ActivePerk> RunController::ActivePerks(double now, std::optional<double> hp_fraction) const {
+    std::vector<ActivePerk> out;
+    if (!run_.active || run_.phase != Phase::ArenaActive) return out;
+    if (run_.last_cheat_death && now >= *run_.last_cheat_death && now - *run_.last_cheat_death < kActivePerkSaved) {
+        out.push_back({run_.last_cheat_source, 0.0, kActivePerkSaved - (now - *run_.last_cheat_death), true});
+    }
+    if (!hp_fraction && run_.player_hp && run_.player_hp_max && *run_.player_hp_max > 0.0) {
+        hp_fraction = std::clamp(*run_.player_hp / *run_.player_hp_max, 0.0, 1.0);
+    }
+    for (const auto& [id, stacks] : run_.perks) {
+        const PerkDef* def = content_->FindPerk(id);
+        if (def == nullptr) continue;
+        ActivePerk a;
+        a.id = id;
+        for (const EffectDef& ef : def->effects) {
+            const bool out_of_hand = ef.kind == EffectKind::OutgoingDamageMult;
+            if (!out_of_hand && ef.kind != EffectKind::IncomingDamageMult) continue;
+            const EffectParams p = ef.AtStacks(stacks);
+            // As ComputeOutgoingMultiplier and MakeIncomingProfile count them.
+            if (out_of_hand && ef.condition == ConditionKind::KillStreak) {
+                a.bonus += std::min(p.max_bonus, p.per_kill * static_cast<double>(ActiveKills(now, p.window_seconds)));
+            } else if (out_of_hand && ef.condition == ConditionKind::AfterMelee) {
+                if (!run_.last_melee_time || now < *run_.last_melee_time || now - *run_.last_melee_time > p.window_seconds) continue;
+                a.bonus += p.value;
+                a.seconds_left = std::max(a.seconds_left, p.window_seconds - (now - *run_.last_melee_time));
+            } else if (ef.condition == ConditionKind::PlayerHpBelow) {
+                if (hp_fraction && *hp_fraction < p.fraction) a.bonus += out_of_hand ? p.value : -p.value;
+            }
+        }
+        if (a.bonus > 0.0) out.push_back(std::move(a));
+    }
+    return out;
+}
+
 int RunController::CheatDeathCharges() const {
     int charges = 0;
     for (const auto& [id, stacks] : run_.perks) {
@@ -546,6 +580,8 @@ IncomingResult RunController::ComputeIncoming(const IncomingContext& incoming) {
         ArenaMetrics& a = *CurrentArena();
         ++a.cheat_death_used;
         ++run_.cheat_death_used_total;
+        run_.last_cheat_death = incoming.now;
+        run_.last_cheat_source = profile.cheat_source;
         Event e = MakeEvent(EventType::PerkTriggered);
         e.Add("source", profile.cheat_source).Add("trigger", "cheat_death").Add("leave_hp", out.leave_hp)
             .Add("hp", incoming.hp).Add("used_this_arena", a.cheat_death_used);  // hp: the health the killing blow found
