@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-20T12:43:29+01:00",
+ "updated": "2026-12-20T13:08:40+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -17658,7 +17658,7 @@
    "area": "menus",
    "priority": "next",
    "rank": 92,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-20T10:20:42+01:00",
    "links": [
     "https://discord.com/channels/1573994989816381571/1582915546628755636"
@@ -17666,7 +17666,7 @@
    "suggestions": [
     "1582915546628755636"
    ],
-   "updated": "2026-12-20T11:52:34+01:00",
+   "updated": "2026-12-20T13:08:40+01:00",
    "history": [
     {
      "at": "2026-12-20T10:20:42+01:00",
@@ -17727,9 +17727,16 @@
      "by": "claude",
      "stage": "building",
      "text": "Built and tested (voices 11 cases, online shop, economy, persistence, desk 41 checks) with the second read's fixes in; landing through the gate after the Fewer enemies landing, then installing on both PCs"
+    },
+    {
+     "at": "2026-12-20T13:08:40+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "The Merchant speaks in the run's SHOP, the Back-Room Merchant and the online SHOP (greet, buy, refine, sell, short, goodbye); an announcer calls the arena number with a stamp at the top, the combo milestones (10/25/50/100), a boss, the clear, an S or S+, the win and the run over; no announcer in Style Run. Six original voice packs (Kokoro's own voices): The Back-Room Courier and Tricell's PA to start, four more for 150 Credits in the SHOP's new VOICES tab; MOD SETTINGS' MERCHANT VOICE and ANNOUNCER volumes; Rogue Desk's Voices view to hear every line, make a line in several voices, keep one as",
+     "commit": "a7aeacb2"
     }
    ],
-   "progress": "Built and tested (voices 11 cases, online shop, economy, persistence, desk 41 checks) with the second read's fixes in; landing through the gate after the Fewer enemies landing, then installing on both PCs",
+   "progress": "The Merchant speaks in the run's SHOP, the Back-Room Merchant and the online SHOP (greet, buy, refine, sell, short, goodbye); an announcer calls the arena number with a stamp at the top, the combo milestones (10/25/50/100), a boss, the clear, an S or S+, the win and the run over; no announcer in Style Run. Six original voice packs (Kokoro's own voices): The Back-Room Courier and Tricell's PA to start, four more for 150 Credits in the SHOP's new VOICES tab; MOD SETTINGS' MERCHANT VOICE and ANNOUNCER volumes; Rogue Desk's Voices view to hear every line, make a line in several voices, keep one as",
    "workshop": {
     "url": "https://claude.ai/artifact/W4UzXGamYxhWEEw7bmBQkZ",
     "title": "Merchant and announcer voice"
@@ -17745,6 +17752,61 @@
     "Style Run stays Wesker's alone: no announcer there, the Merchant still speaks in its shops (Q7 B)",
     "On screen: the announcer's words stamp in like Style's letters (Q8 A)",
     "Your idea: \"a posibility to add more merchants and announcers in shop and we need to get the RE4 merchant audio, we do ship it, there's no issue with us using that voice. Also prepare for me a way to have different options and generate voicelines using AI based on the games so I can have them say what we need.\""
+   ],
+   "checks": [
+    {
+     "text": "Start a run and walk into the SHOP: the Merchant greets you once; buy something and he answers; upgrade a gun and he says a refine line; press a row you can't afford and he says you're short; leave to the map and he says goodbye",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Sell something in ORGANIZE or the ITEM BOX at the Merchant: he says a sell line",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Begin an arena: Tricell's PA calls \"Arena N\" and the words are stamped at the top centre of the screen",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Chain kills past 10, 25, 50 and 100: each milestone is called once; a boss's arrival is called; clearing the arena gets a line, an S or S+ rank its own",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Win a run and lose one: the announcer says the win and that the run is over (nothing when you quit from the menu)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "MOD SETTINGS > MERCHANT VOICE and ANNOUNCER: each step speaks at the new loudness; OFF silences that voice",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "SHOP > VOICES: Y on a square opens its closer look and plays a sample (not again as it closes); A buys The Stranger for 150 Credits and he is your Merchant from then on; A on a pack you own puts it in use",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Style Run: no announcer (Wesker's own caller as before); the Merchant still speaks in its shops",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Online (both PCs on this build): each PC hears its own buys and sales; both hear the arena number, the boss, the clear and the wipe",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Rogue Desk > Voices (once the desk has restarted): play any pack's lines; make one line in three voices and compare them; keep one as a new take (the pack is made again)",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "a7aeacb2"
    ]
   },
   {
@@ -17896,9 +17958,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 95,
-   "stage": "asked",
+   "stage": "workshop",
    "created": "2026-12-20T12:40:55+01:00",
-   "updated": "2026-12-20T12:40:55+01:00",
+   "updated": "2026-12-20T12:56:42+01:00",
    "history": [
     {
      "at": "2026-12-20T12:40:55+01:00",
@@ -17911,15 +17973,30 @@
      "by": "you",
      "stage": "asked",
      "text": "Sent to Claude: make a workshop"
+    },
+    {
+     "at": "2026-12-20T12:56:42+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "Our own health, ammo and enemy counter instead of the game's: what confuses you on today's screen (9 things to mark), then 6 questions: how much becomes ours, how max health shows, its shape and place, the vibe, how much stays on screen, max health in the menus; 7 quick picks and your own ideas. Nothing built yet."
     }
    ],
-   "sent": {
-    "what": "workshop",
-    "at": "2026-12-20T12:40:55+01:00"
-   }
+   "progress": "Our own health, ammo and enemy counter instead of the game's: what confuses you on today's screen (9 things to mark), then 6 questions: how much becomes ours, how max health shows, its shape and place, the vibe, how much stays on screen, max health in the menus; 7 quick picks and your own ideas. Nothing built yet.",
+   "workshop": {
+    "url": "https://claude.ai/artifact/2J4DeWw6kPhs3RLnXXD1K6",
+    "title": "Custom UI"
+   },
+   "waiting": ""
   }
  ],
  "workshops": [
+  {
+   "url": "https://claude.ai/artifact/2J4DeWw6kPhs3RLnXXD1K6",
+   "title": "Custom UI",
+   "date": "2026-12-20",
+   "state": "open",
+   "about": "Our own health, ammo and enemy counter instead of the game's: what confuses you on today's screen (9 things to mark), then 6 questions: how much becomes ours, how max health shows, its shape and place, the vibe, how much stays on screen, max health in the menus; 7 quick picks and your own ideas. Nothing built yet."
+  },
   {
    "url": "https://claude.ai/artifact/VGyJ8FRVN9NVD2tXx5ApFx",
    "title": "Frailty rework",
