@@ -188,7 +188,14 @@ function voPaint() {
   const packs = d.packs.filter((p) => !q || [p.name, p.who, p.id].some((x) => String(x || '').toLowerCase().includes(q)));
   body.replaceChildren(el('div', { class: 'vo' },
     el('div', { class: 'wtools' },
-      el('span', { class: 'hint vohow', text: 'The Merchant\'s and the announcer\'s voices, made on this PC by Kokoro (an open-source voice model with voices of its own: no actor\'s voice is copied). Make a new voice (describe it, or mix Kokoro\'s voices into one that is nobody\'s), hear the packs, keep the voice you like for a pack, change what they say. Or add your own sound files: open a pack and drop them in, or make a pack of your own recordings. Turn off a whole voice, a moment or one line, and on again when you like: what is off stays here, the game skips it. Changes go in the next package (configs/voices.json, build/voices; your files stay in core/voices).' }),
+      el('span', { class: 'hint vohow', text: 'The Merchant\'s and the announcer\'s voices, made on this PC by Kokoro (an open-source voice model with voices of its own: no actor\'s voice is copied). Make a new voice (describe it, or mix Kokoro\'s voices into one that is nobody\'s), hear the packs, keep the voice you like for a pack, change what they say. Or add your own sound files: open a pack and drop them in, or make a pack of your own recordings. Turn off a whole voice, a moment or one line, and on again when you like: what is off stays here, the game skips it. Put them in my game to hear a change on this PC now; changes also go in the next package (configs/voices.json, build/voices; your files stay in core/voices).' }),
+      d.game ? el('button', { type: 'button', class: 'btn' + (d.game === 'differs' ? ' primary' : ''), disabled: d.game === 'same' || Boolean(running),
+        title: d.game === 'same' ? 'This PC\'s game has these voices already' : 'voices.json and the sound files into this PC\'s Resident Evil 5 (closed), to hear a change before the next package',
+        onclick: async (e) => {
+          const r = await busy(e.target, 'Copying…', () => api('/api/voices/to-game', {}));
+          if (r) toast(`In your game: voices.json${r.copied ? ` and ${r.copied} sound file${r.copied > 1 ? 's' : ''}` : ''}. Heard from its next start.`, 'good');
+          await voLoad();
+        } }, d.game === 'same' ? 'In my game' : 'Put them in my game') : null,
       el('button', { type: 'button', class: 'btn', onclick: (e) => busy(e.target, 'Reading…', voLoad) }, 'Read again')),
     !d.ready ? el('p', { class: 'hint warn', text: 'Kokoro is not set up on this PC (E:\\Tools\\kokoro-venv): the lines can be heard, not made.' }) : null,
     running ? el('p', { class: 'vojob', text: `${running.label}: ${running.step}` }) : null,

@@ -400,6 +400,30 @@ try:
     V.remove_pack({"pack": "stand_in"})
     check(V.read_config() == was, "and can after")
 
+    # Into this PC's game (a folder of the test's own): what is off goes too, the game skips it.
+    game = TMP / "game"
+    (game / "RogueMercenaries" / "configs").mkdir(parents=True)
+    installed = game / "RogueMercenaries" / "configs" / "voices.json"
+    installed.write_text('{"packs": []}', encoding="utf-8")
+    (game / "RogueMercenaries" / "adapter.json").write_text("{}", encoding="utf-8")
+    for rel in ("courier/greet/1", "hype/boss/1"):
+        (V.SOUNDS / f"{rel}.ogg").parent.mkdir(parents=True, exist_ok=True)
+        (V.SOUNDS / f"{rel}.ogg").write_bytes(b"OggS " + rel.encode())
+    turn("hype", True)
+    check(V.view()["game"] == "" and V.view(game)["game"] == "differs", "the page knows when this PC's game has other voices")
+    check("close" in raises(V.to_game, game, True) and "not found" in raises(V.to_game, None, False) and installed.read_text(encoding="utf-8") == '{"packs": []}', "not while it runs, nor without it")
+    V.JOBS[busy.id] = busy
+    check("once that is done" in raises(V.to_game, game, False), "nor while lines are being made")
+    del V.JOBS[busy.id]
+    check(V.to_game(game, False) == {"copied": 2} and installed.read_bytes() == V.CONFIG.read_bytes() and (game / "RogueMercenaries/sounds/voices/hype/boss/1.ogg").is_file()
+          and (game / "RogueMercenaries/configs/voices.json.before-desk").read_text(encoding="utf-8") == '{"packs": []}' and V.view(game)["game"] == "same", "put in the game: the config and the files, the old config kept beside it")
+    check(V.to_game(game, False) == {"copied": 0}, "again: nothing to copy")
+    turn("hype", False)
+    check(V.view(game)["game"] == "differs" and V.to_game(game, False) == {"copied": 0} and V.view(game)["game"] == "same", "a switch turned: only voices.json goes")
+    (V.SOUNDS / "courier/greet/1.ogg").write_bytes(b"OggS another")
+    check(V.view(game)["game"] == "differs" and V.to_game(game, False) == {"copied": 1}, "a line made again: its file goes")
+    check(V.read_config() == was, "the page's own config untouched")
+
     # The package's own step (scripts/package_release.ps1) on what is off: a voice, a moment and a line left out.
     import subprocess as sp
     ps1 = (REPO / "scripts" / "package_release.ps1").read_text(encoding="utf-8-sig")
@@ -513,6 +537,7 @@ try:
         port = s.getsockname()[1]
     bugdesk.CHATS_DIR = TMP / "chats"
     bugdesk.albums_start = lambda: None
+    bugdesk.find_game, bugdesk.game_running = (lambda: TMP / "game"), (lambda: False)  # never this PC's own
     threading.Thread(target=bugdesk.serve, args=(None, port, False), daemon=True).start()
     base = f"http://127.0.0.1:{port}"
     for _ in range(100):
@@ -550,6 +575,8 @@ try:
     check(code == 200 and j["job"]["kind"] == "voices" and ASKED[-1][:3] == ["pack", "--pack", "courier"], "POST /api/voices/make starts a job")
     code, j = call("/api/voices/switch-pack", {"pack": "bsaa_hq", "off": True})
     check(code == 200 and j == {"job": None} and pack_now("bsaa_hq")["off"] is True, "POST /api/voices/switch-pack turns a voice off")
+    check(call("/api/voices")[1]["game"] == "differs" and call("/api/voices/to-game", {})[0] == 200 and call("/api/voices")[1]["game"] == "same", "POST /api/voices/to-game puts them in the game")
+    check(call("/api/voices/to-game", {}, page=False)[0] == 403, "not without the page's header")
     code, j = call("/api/voices/switch-line", {"pack": "bsaa_hq", "moment": "boss", "key": "", "off": True})
     check(code == 200 and pack_now("bsaa_hq")["off_lines"] == ["boss"], "POST /api/voices/switch-line a moment")
     code, j = call("/api/voices/line", {"pack": "courier", "moment": "nope", "key": "1", "text": "x"})

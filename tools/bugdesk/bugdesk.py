@@ -5510,7 +5510,7 @@ def serve(desk: Desk, port: int, open_browser: bool) -> None:
             elif url.path == "/voices.js":  # the Roadmap's Voices view (voices_desk.py's side)
                 self.reply(200, (HERE / "voices.js").read_bytes(), "text/javascript; charset=utf-8")
             elif url.path == "/api/voices":
-                self.run(voices_desk.view)
+                self.run(lambda: voices_desk.view(find_game()))
             elif url.path == "/api/voices/jobs":
                 self.run(lambda: {"jobs": voices_desk.jobs_view()})
             elif url.path == "/api/voices/file":  # a take or an option, to hear (?f=<pack>/<moment>/<take>.wav)
@@ -5588,6 +5588,8 @@ def serve(desk: Desk, port: int, open_browser: bool) -> None:
                               "/api/voices/switch-pack": voices_desk.switch_pack, "/api/voices/switch-line": voices_desk.switch_line}
             if path == "/api/voices/upload":  # a sound file for a pack: the file itself is the body
                 return self.run(lambda: voices_desk.upload(self.rfile, self.headers, urllib.parse.parse_qs(url.query)))
+            if path == "/api/voices/to-game":
+                return self.run(lambda: voices_desk.to_game(find_game(), game_running()))
             if path in voices_actions:  # a job (or none): the page follows it on /api/voices/jobs
                 return self.run(lambda: (lambda job: {"job": job.public() if job else None})(voices_actions[path](self.body())))
             if path == "/api/open-dist":

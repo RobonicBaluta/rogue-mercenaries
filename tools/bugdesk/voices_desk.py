@@ -13,7 +13,8 @@ them say what we need", and "more merchants and announcers in shop"). The Roadma
   files from them. One taken out waits in core/voices/.removed/.
 - a voice, a moment or a line turned off and on again (2026-12-20: "can I also take out or deactivate existing ones?"): a
   pack's "off" and "off_lines", which the game itself reads, so what is off stays here, its files made, to hear and to turn
-  on again. The one everyone begins with goes off with another named in its place ("off": "stranger").
+  on again. The one everyone begins with goes off with another named in its place ("off": "stranger");
+- "Put them in my game": voices.json and the packs' files into this PC's game, to hear a change before the next package.
 
 The voices are Kokoro's own (hexgrad/Kokoro-82M, Apache 2.0, offline on this PC in E:/Tools/kokoro-venv): no actor's voice
 is copied. A change to configs/voices.json stays uncommitted in the main checkout and rides in the next package's release
@@ -399,7 +400,59 @@ def _once(rows: list[dict], each: bool) -> list[dict]:
     return out
 
 
-def view() -> dict:
+def _game_file(a: Path, b: Path) -> bool:
+    """The game's copy `b` is the file `a`: the same size and time, or the same bytes."""
+    try:
+        x, y = a.stat(), b.stat()
+    except OSError:
+        return False
+    return x.st_size == y.st_size and (int(x.st_mtime) == int(y.st_mtime) or a.read_bytes() == b.read_bytes())
+
+
+def _for_game(cfg: dict, game: Path) -> list[tuple[Path, Path]]:
+    """Each pack's .ogg files, those turned off too (the game skips them by voices.json), and where the game has them."""
+    sounds = game / "RogueMercenaries" / "sounds" / "voices"
+    return [(f, sounds / f.relative_to(SOUNDS)) for p in cfg.get("packs", []) for f in sorted((SOUNDS / p["id"]).glob("*/*.ogg"))]
+
+
+def in_game(cfg: dict, game: Path | None) -> str:
+    """This PC's game has these voices ("same"), others ("differs"), or it was not found ("")."""
+    if game is None:
+        return ""
+    try:
+        has = json.loads((game / "RogueMercenaries" / "configs" / "voices.json").read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return "differs"
+    return "same" if has == cfg and all(_game_file(a, b) for a, b in _for_game(cfg, game)) else "differs"
+
+
+def to_game(game: Path | None, running: bool) -> dict:
+    """configs/voices.json and the packs' files into this PC's game (closed), the voices.json it had kept beside it once."""
+    if game is None:
+        raise VoicesError("Resident Evil 5 with Rogue Mercenaries was not found in Steam's library folders")
+    if running:
+        raise VoicesError("close Resident Evil 5 first: the game reads the voices as it starts")
+    with JOBS_LOCK:
+        if busy := [j for j in JOBS.values() if j.state == "running"]:
+            raise VoicesError(f"still {busy[0].label}: put them in your game once that is done")
+    with CONFIG_LOCK:
+        raw = read_now(CONFIG)
+        copied = 0
+        for src, dst in _for_game(json.loads(raw.decode("utf-8")), game):
+            if not _game_file(src, dst):
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(src, dst)
+                copied += 1
+        config = game / "RogueMercenaries" / "configs" / "voices.json"
+        kept = config.with_name("voices.json.before-desk")
+        if config.is_file() and not kept.exists():
+            shutil.copy2(config, kept)
+        config.parent.mkdir(parents=True, exist_ok=True)
+        config.write_bytes(raw)
+    return {"copied": copied}
+
+
+def view(game: Path | None = None) -> dict:
     cfg = read_config()
     shipped = shipped_ids()
     try:
@@ -434,7 +487,8 @@ def view() -> dict:
                                   for v in facts.get("voices", []) if (d / f"{v}.wav").is_file()]
             sets.append(facts)
     return {"packs": packs, "voices": [{"id": v, "label": voice_label(v)} for v in VOICES], "fx": FX, "options": sets,
-            "jobs": jobs_view(), "ready": KOKORO.is_file(), "arena_max": arena_max, "types": list(AUDIO_TYPES), "most": SOUND_MOST, "switches": True}
+            "jobs": jobs_view(), "ready": KOKORO.is_file(), "arena_max": arena_max, "types": list(AUDIO_TYPES), "most": SOUND_MOST, "switches": True,
+            "game": in_game(cfg, game)}
 
 
 def file_bytes(rel: str) -> tuple[bytes, str]:
