@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-20T21:17:29+01:00",
+ "updated": "2026-12-20T22:34:21+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -19468,9 +19468,54 @@
     "My call, as the page said: your own grenade kills count for your perks online, and Clean Sweep goes by the hits you take yourself"
    ],
    "waiting": ""
+  },
+  {
+   "id": "next-online-work",
+   "title": "Next online work",
+   "ask": "Next for online, like fully functional shop, with actual refine and all that, and whatever is left from the solo so it is more like it, make a list of differences and let's make a plan",
+   "source": "You, 2026-12-20",
+   "area": "gameplay",
+   "priority": "next",
+   "rank": 102,
+   "stage": "workshop",
+   "created": "2026-12-20T22:12:05+01:00",
+   "updated": "2026-12-20T22:34:21+01:00",
+   "history": [
+    {
+     "at": "2026-12-20T22:12:05+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-20T22:12:05+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Claude: make a workshop"
+    },
+    {
+     "at": "2026-12-20T22:34:21+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "Every difference between a solo and an online run (36, from the code: shop and refine, screens between arenas, the run, inside an arena), each tagged with the build that takes it; the plan as nine builds to order First/Next/Later/Skip (S shop and refine, V screens, L boards and BOUNTY, B bosses for everyone, E the rest of the run, X new enemies, W moves, N Nightmare, Y Style showdown); and five questions: R1 how a refine comes online, M1 whose Naira it is, K1 where a gun goes when the bag is full, L1 how a pair goes on the CO-OP board, G1 when to start given the arena 4 gate"
+    }
+   ],
+   "progress": "Every difference between a solo and an online run (36, from the code: shop and refine, screens between arenas, the run, inside an arena), each tagged with the build that takes it; the plan as nine builds to order First/Next/Later/Skip (S shop and refine, V screens, L boards and BOUNTY, B bosses for everyone, E the rest of the run, X new enemies, W moves, N Nightmare, Y Style showdown); and five questions: R1 how a refine comes online, M1 whose Naira it is, K1 where a gun goes when the bag is full, L1 how a pair goes on the CO-OP board, G1 when to start given the arena 4 gate",
+   "workshop": {
+    "url": "https://claude.ai/artifact/VAmcKTfqYNKWdALzMfm3mG",
+    "title": "Online: the same run as solo"
+   },
+   "waiting": ""
   }
  ],
  "workshops": [
+  {
+   "url": "https://claude.ai/artifact/VAmcKTfqYNKWdALzMfm3mG",
+   "title": "Online: the same run as solo",
+   "date": "2026-12-20",
+   "state": "open",
+   "about": "Every difference between a solo and an online run (36, from the code: shop and refine, screens between arenas, the run, inside an arena), each tagged with the build that takes it; the plan as nine builds to order First/Next/Later/Skip (S shop and refine, V screens, L boards and BOUNTY, B bosses for everyone, E the rest of the run, X new enemies, W moves, N Nightmare, Y Style showdown); and five questions: R1 how a refine comes online, M1 whose Naira it is, K1 where a gun goes when the bag is full, L1 how a pair goes on the CO-OP board, G1 when to start given the arena 4 gate"
+  },
   {
    "url": "https://claude.ai/artifact/68Ac1973CsvaxLxQ1p33H5",
    "title": "Weapons where your hand is",
