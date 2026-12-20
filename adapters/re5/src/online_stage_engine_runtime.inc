@@ -59,7 +59,7 @@ bool BindOnlineDeathPair() {
     int ownerSlot = -1, peerSlot = -1;
     std::uintptr_t peer = 0;
     for (const auto& actor : engine::ReadPlayers().players) {
-        if (!actor.object) continue;
+        if (!actor.object || IsBackupPartner(actor.object)) continue;  // Josh's Sheva: the guest's copy is the network's too
         if (actor.control == 0) { if (actor.object != startup.owner) return false; ownerSlot = actor.slot; ++owners; }
         if (actor.control == 2) { peer = actor.object; peerSlot = actor.slot; ++peers; }
     }

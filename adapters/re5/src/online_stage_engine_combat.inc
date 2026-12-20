@@ -302,7 +302,7 @@ struct OnlineStageCombat {
         const auto players = engine::ReadPlayers();
         int local = 0, peer = 0;
         for (const auto& p : players.players) {
-            if (!p.object) continue;
+            if (!p.object || IsBackupPartner(p.object)) continue;  // Josh's Sheva (desk josh-online): neither player
             if (p.control == 0) { ++local; out.actors[0] = {p.object, exchange.localSlot, 0}; }
             else if (p.control == 2) { ++peer; out.actors[1] = {p.object, exchange.peerSlot, 2}; }
         }
@@ -372,6 +372,7 @@ struct OnlineStageCombat {
                     });
                 }
                 if (const auto guest = netprobe::TakeGuestSpecials(startup.epoch)) specials.guestAck = guest->applied;
+                specials.ally = OnlineAllySlotForHeartbeat(startup.epoch);  // Josh's backup partner's slot (desk josh-online)
                 snapshot.hud->specials = specials;
                 // The enemies its elements hold, for the guest's tints (M11b B6).
                 if (auto statuses = OnlineElementStatuses(now); statuses.count) snapshot.hud->statuses = statuses;
@@ -1159,19 +1160,34 @@ struct OnlineStageCombat {
             for (std::size_t i = 0; i < personal.size(); ++i)
                 if (hit.attacker == context.actors[i].object) personal[i].Damage(removed, now);
         }
+        // Josh's backup partner (desk josh-online): a third player this game runs, neither seat's actor; what she hurts and
+        // kills is the seat's that called her (an unknown player's kill stops the arena: the tracker wants a seat's slot).
+        const int allySeat = hit.attackerIsPlayer ? OnlineAllySeatOf(hit.attacker) : -1;
         // A thrown grenade's or a bomb's hit names the grenade: its thrower's, for Bonus Time's card.
         const int thrower = hit.attackerIsPlayer || hit.attacker == 0 ? -1 : OnlineGrenadeThrower(*session, engine::ClassName(hit.attacker));
         if (removed) {
-            const int seat = !hit.attackerIsPlayer ? thrower : hit.attacker == context.actors[0].object ? 0 : hit.attacker == context.actors[1].object ? 1 : -1;
+            const int seat = !hit.attackerIsPlayer ? thrower : allySeat >= 0 ? allySeat : hit.attacker == context.actors[0].object ? 0 :
+                             hit.attacker == context.actors[1].object ? 1 : -1;
             NoteHurt(*session, hit.enemy, seat, removed, hit.maxHp, now);
         }
-        if (boss.unit && hit.enemy == boss.unit && hit.attackerIsPlayer) lastBossHit = hit;
+        if (boss.unit && hit.enemy == boss.unit && hit.attackerIsPlayer && allySeat < 0) lastBossHit = hit;
         if (hit.killed && boss.unit && enemy.ticket == boss.ticket && BossKeepsLastPoint(*session)) {
             // A phase left (or down): it goes down instead (DriveBossPhases), never counted here; a boss that counts at its
             // last point (Uroboros Aheri) is counted there.
             SafeStore<std::int16_t>(hit.enemy + re5::off::kHp, 1);
             RM_LOGW("online boss: host: a hit took the %s to 0 while its last point is kept: back to 1 (%s)", boss.name.c_str(),
                     online_bosses::CountsAtLastPoint(boss.cls) ? "it counts dead there" : "it goes down");
+            return;
+        }
+        if (hit.killed && allySeat >= 0) {
+            // Her kill: its facts without a player's (her gun, her melee are none of the caller's), counted for the caller.
+            EnemyHitResult hers = hit;
+            hers.attacker = 0;
+            hers.attackerIsPlayer = hers.attackerIsLocal = false;
+            static int told = 0;
+            if (told++ < 12) RM_LOGI("online backup: host: Sheva killed %s; seat %d's (who called her)", engine::ClassName(hit.enemy).c_str(), allySeat);
+            CountDeath(startup, *session, enemy, NativeKillEvent(hers, now), "native hit, the backup partner's",
+                       context.actors[static_cast<std::size_t>(allySeat)].object, true);
             return;
         }
         if (hit.killed) {

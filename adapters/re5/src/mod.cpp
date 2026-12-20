@@ -14323,6 +14323,10 @@ int CombineCells(int from, int to, std::string& why, bool stash) {
     return 0;
 }
 
+// Josh's backup partner (the computer partner the mod added, below with E22): online the two players' checks leave her out,
+// a third player on both PCs (desk josh-online). False for 0.
+bool IsBackupPartner(std::uintptr_t unit);
+
 #include "online_inventory_game.inc"
 #include "online_stage_engine_selection.inc"
 #include "online_startup_grid_callbacks.inc"
@@ -17985,6 +17989,7 @@ bool OnlineWaveConditions(double now, bool& localHost, std::vector<rm::PlayerSpo
     bool localSeen = false, remoteSeen = false;
     for (const auto& p : players.players) {
         if (!p.object || (p.control != 0 && p.control != 2) || p.hp.max <= 0 || (requireAlive && p.hp.hp <= 0)) continue;
+        if (IsBackupPartner(p.object)) continue;  // Josh's Sheva: the guest's copy is the network's, neither player
         std::array<double, 3> position{};
         bool valid = true;
         for (int i = 0; i < 3; ++i) {
@@ -18292,6 +18297,10 @@ std::optional<netprobe::ArenaSkills> HostGuestSkills(online_run::HostSession& se
 std::string HostAppliesGuestSkill(online_run::HostSession& session, const online_specials::Action& use, double now);
 void GuestMirrorsSkill(rm::RunController& shadow, const netprobe::ArenaSkills& s, double now);
 void ForgetPartnerHeals();
+// Josh's Call for Backup online (desk josh-online, below with the computer partner): on the host, the seat that called the
+// backup partner `unit` is (-1: not her), and her player slot for the arena `epoch`'s heartbeat (0: none).
+int OnlineAllySeatOf(std::uintptr_t unit);
+std::uint8_t OnlineAllySlotForHeartbeat(std::uint64_t epoch);
 
 #include "online_boss_runtime.inc"
 #include "online_arena_runtime.inc"
@@ -18338,6 +18347,9 @@ std::optional<double> OnlineHostOutgoing(const OutgoingHit& hit) {
     if (!g_onlineStageStartup || !g_onlineStageCombat.started || g_onlineStageCombat.cleared || !g->onlineWave.isHost) return std::nullopt;
     auto* session = g_onlineStageStartup->bridge ? g_onlineStageStartup->bridge->Session() : nullptr;
     if (!session || !session->active() || hit.enemy == 0 || hit.attacker == 0) return std::nullopt;
+    // Josh's backup partner, a third player here (desk josh-online): her hits are her own as in solo (no seat's guns or
+    // perks), not the guest's.
+    if (IsBackupPartner(hit.attacker)) return std::nullopt;
     int seat = -1;
     if (hit.attackerIsLocal) {
         seat = 0;
@@ -18495,8 +18507,9 @@ std::optional<int> OnlineHeal(std::uintptr_t player, int amount) {
 // plays its own on a shadow run of its selection (a sandbox RunController, never ticked or saved, as the startup checks
 // a selection): the same rules and windows on its machine, its stacks the host's count for seat 1 (the heartbeat), and
 // what they hit goes to the host as uses (online_specials: an enemy's network id, the damage, the reaction), applied
-// there once each. Refused online for now: Backup's computer partner (a third player breaks the online actor check), the
-// tester's element pick and the twin guns (the cone fires).
+// there once each. Backup's computer partner online is the host's (OnlineAlly below with the partner: the host's game adds
+// her, the heartbeat names her slot and the guest's adds its copy there). Refused online for now: the tester's element pick
+// and the twin guns (the cone fires).
 
 // A charm whose rules the online run plays: kill stacks, a special, a transformation; not one that makes items or puts
 // guns in chests (those need a delivery online).
@@ -19294,7 +19307,9 @@ void UpdateHudNames(double now) {
             const int character = static_cast<int>((classId >> 8) & 0xFFFF);
             p.character = classId != 0 && character < hudnames::kGameCharacters ? character : -1;
             std::string id;
-            if (online) {
+            if (IsBackupPartner(unit)) {
+                // Josh's Sheva (online the host's, on both PCs: desk josh-online): the game's own name, never a player's.
+            } else if (online) {
                 id = ReadOr<int>(unit + re5::off::kPlayerControl, -1) == 0 ? OnlineLocalCharacter() : OnlinePartnerPick().character;
             } else if (slot < std::max(1, run.SeatCount())) {
                 rm::SeatScope scope(run, slot);
@@ -22270,6 +22285,9 @@ struct SpecialMove {
     int chainHeld = 0;
 };
 SpecialMove g_move;
+// A move of his playing: not Backup's covering fire, which lasts the arena while he plays on (desk josh-online, 2026-12-20:
+// it kept his skill buttons, his speed and his next special's recharge waiting all arena).
+bool MovePlaying() { return !g_move.kind.empty() && g_move.kind != "backup"; }
 
 // The boss Jill's two SMGs on the player (E16; research/re5-engine-map.md "Twin guns"). Seen in game
 // 2026-11-05 (the mod's own runs, scripts/test_twinguns.sh): two uWp76 units sit in her hands
@@ -22557,7 +22575,7 @@ void EndSpecialMove(const char* why) {
                 g_move.bossHits, g_move.bossDealt, twinboss::ShareOf(g_move.kind) * 100.0);
     }
     if (g_move.twinGuns) DisarmTwinGuns("Twin Fury is over");
-    // Josh's Backup without Sheva is covering fire for the arena (online always): his skill (Maximum Straight) pauses it and
+    // Josh's Backup without Sheva is covering fire for the arena (online when she cannot come): his skill (Maximum Straight) pauses it and
     // it fires again once the punch is over. The arena's end, a transformation or no player end it.
     const std::string_view reason(why);
     const bool replaced = reason == "replaced";
@@ -24444,7 +24462,7 @@ online_specials::Move SpecialsMoveOf(const std::string& kind) {
 const char* SpecialsMoveName(online_specials::Move move) {
     static const char* const kNames[] = {"special", "dash", "lunge", "burst", "flip", "dodge", "transformation", "strike", "smg", "cover",
                                          "big heal", "end it", "lash", "javelin", "slam", "tornado", "surge", "eruption", "arm sweep",
-                                         "vampiric heal", "arm dance", "leap", "skill"};
+                                         "vampiric heal", "arm dance", "leap", "skill", "backup call"};
     const auto i = static_cast<std::size_t>(move);
     return i < std::size(kNames) ? kNames[i] : "special";
 }
@@ -24513,6 +24531,11 @@ constexpr ThrowReach kThrowNear{5.0f, 10.0f}, kThrowDance{20.0f, 26.0f};
 constexpr double kUroKnockdownHold = 0.7;
 void ThrowBody(std::uintptr_t enemy, const float from[3], ThrowReach reach, double now);  // below
 bool BigFormTarget(std::uintptr_t enemy);                                                // below
+
+// Josh's Call for Backup online (desk josh-online), with the computer partner below: the host's Sheva for the guest's call,
+// and the guest's copy of her in the slot the heartbeat names.
+std::string HostAddsGuestAlly(double now);
+void GuestFollowsAlly(std::uint8_t slot, std::uint64_t epoch, double now);
 
 // The host's: the charms in the guest's grid that the online run plays (seat 1's kill stacks), then the guest's next
 // uses, each once: its hits on the host's own enemies (a killing one blown away first), seat 1's credit for the kills.
@@ -24634,6 +24657,8 @@ void ApplyGuestSpecials(online_run::HostSession& session, double now) {
         }
         // The guest's character skill (2026-12-10): its charge spent on its seat, and what it does here.
         if (use.move == online_specials::Move::Skill && use.stacks == 1) results += HostAppliesGuestSkill(session, use, now);
+        // Josh's Call for Backup from the guest (desk josh-online): Sheva beside its player, her slot in the heartbeat.
+        if (use.move == online_specials::Move::Ally) results += HostAddsGuestAlly(now);
         // Those its hits threw or staggered (2026-11-30: "the burst doesn't do anything": the host's log says what reacted).
         if (reacted) results = " " + std::to_string(reacted) + " reacting;" + results;
         netprobe::GuestSpecialApplied(epoch, use.revision);
@@ -24711,6 +24736,7 @@ void DriveOnlineSpecials(double now) {
         const auto waiting = gs.out.count;
         gs.out.Acknowledged(hud->specials->guestAck);
         if (hud->skills) GuestMirrorsSkill(*shadow, *hud->skills, now);  // the character skill as the host counts it
+        GuestFollowsAlly(hud->specials->ally, arena.snapshot.epoch, now);  // Josh's backup partner (desk josh-online)
         if (gs.out.count < waiting) {
             static int told = 0;
             if (told++ < 40) RM_LOGI("online specials: the host applied up to use %u after %.2f s", hud->specials->guestAck,
@@ -28293,6 +28319,7 @@ struct Partner {
     int placeTries = 0;     // moves beside the player once the game has placed him
     double nextLogAt = 0.0;
     int logs = 0;
+    std::uintptr_t beside = 0;  // the player he stands beside (online the one who called her; 0: this PC's)
 };
 Partner g_partner;
 
@@ -28337,7 +28364,8 @@ struct Ally {
 constexpr Ally kBackupAlly = {1, 0, "uPl01ShebaNormal"};
 
 // The ally class a player's build calls in, if any: every local player's (LocalPreloadPlayers: a run's seats, or before it
-// starts the builds of the skins picked in the menu).
+// starts the builds of the skins picked in the menu), and online the partner's pick's too: both PCs add her when either
+// player's Josh calls (desk josh-online; 2026-12-20 the host's list had no uPl01ShebaNormal, only the guest's).
 const char* PartnerClassForRun(const std::vector<rmre5::preloads::Player>& players) {
     rm::RunController& run = *g->run;
     // A stop's radio (Josh: "I can send someone"): the next arena's partner, or this one's.
@@ -28345,10 +28373,20 @@ const char* PartnerClassForRun(const std::vector<rmre5::preloads::Player>& playe
         const rm::StopArenaMods* now = run.ArenaStopMods();
         if (run.state().stop_next.partner || (now != nullptr && now->partner)) return kBackupAlly.cls;
     }
-    for (const rmre5::preloads::Player& p : players) {
-        for (int slot = 0; p.build != nullptr && slot < 2; ++slot) {
-            if (p.build->Special(slot).kind == "backup") return kBackupAlly.cls;
+    const auto callsBackup = [](const rm::SkinBuild& build) {
+        for (int slot = 0; slot < 2; ++slot) {
+            if (build.Special(slot).kind == "backup") return true;
         }
+        return false;
+    };
+    for (const rmre5::preloads::Player& p : players) {
+        if (p.build != nullptr && callsBackup(*p.build)) return kBackupAlly.cls;
+    }
+    if (g->content && ((g->onlineMenuMode >= 1 && g->onlineMenuMode <= 6) || OnlineArenaOwnsMatch())) {
+        const OnlinePick pick = OnlinePartnerPick();
+        const rm::CharacterDef* c = pick.skin.empty() ? nullptr : g->content->FindCharacter(pick.character);
+        const rm::SkinDef* skin = c != nullptr ? rm::FindSkin(*c, pick.skin) : nullptr;
+        if (skin != nullptr && callsBackup(skin->build)) return kBackupAlly.cls;
     }
     return nullptr;
 }
@@ -28363,11 +28401,14 @@ void RestorePartnerGameWork() {
     SafeStore<std::int32_t>(gw + re5::off::kGameWorkPlayerArg + s, g_partner.gwArg);
 }
 
-// Adds `character` in `costume` beside the local player; the unit, or 0 with the reason logged.
-std::uintptr_t AddPartner(int character, int costume, const char* why) {
+// Adds `character` in `costume` beside `beside` (0: the local player); the unit, or 0 with the reason logged. `slotWanted`
+// (online, the guest's copy of the host's Sheva): that player slot and no other, free. Online her class must be known loaded
+// (a resource table not read is no add: an unloaded class ends the game, "Failed open file").
+std::uintptr_t AddPartner(int character, int costume, const char* why, std::uintptr_t beside = 0, int slotWanted = -1) {
     const auto local = engine::LocalPlayer();
     const auto gw = GameWorkPtr();
-    if (!local || !gw || !engine::Caps().partner) {
+    const auto anchor = beside ? beside : local;
+    if (!local || !anchor || !gw || !engine::Caps().partner) {
         RM_LOGW("partner: not added (%s): no player, game work or add-player", why);
         return 0;
     }
@@ -28375,20 +28416,30 @@ std::uintptr_t AddPartner(int character, int costume, const char* why) {
         RM_LOGI("partner: not added (%s): one is here already", why);
         return 0;
     }
+    const bool online = OnlineArenaOwnsMatch();
     const std::string cls = engine::PlayerClassName(character, costume);
-    if (cls.empty() || (resources::Available() && !resources::ArchiveLoaded(PlayerArchive(cls)))) {
-        RM_LOGW("partner: not added (%s): %s (character %d, costume %d) is not loaded on this stage", why,
-                cls.empty() ? "no class" : cls.c_str(), character, costume);
+    if (cls.empty() || ((resources::Available() || online) && !(resources::Available() && resources::ArchiveLoaded(PlayerArchive(cls))))) {
+        RM_LOGW("partner: not added (%s): %s (character %d, costume %d) is not loaded on this stage%s", why,
+                cls.empty() ? "no class" : cls.c_str(), character, costume,
+                online && !resources::Available() ? " (online: the resource table not read)" : "");
         return 0;
     }
     // A free slot: the Port stage's own Josh takes 2.
     const auto players = ReadOr<std::uintptr_t>(re5::addr::kSPlayerInstance, 0);
+    const auto slotFree = [players](int s) {
+        return players && ReadOr<std::uintptr_t>(players + re5::off::kSPlayerList + static_cast<std::size_t>(s) * 4, 1) == 0;
+    };
     int slot = -1;
-    for (int s = 1; s < 4 && slot < 0; ++s) {
-        if (players && ReadOr<std::uintptr_t>(players + re5::off::kSPlayerList + static_cast<std::size_t>(s) * 4, 1) == 0) slot = s;
+    if (slotWanted >= 0) {
+        if (slotWanted >= 1 && slotWanted < 4 && slotFree(slotWanted)) slot = slotWanted;
+    } else {
+        for (int s = 1; s < 4 && slot < 0; ++s) {
+            if (slotFree(s)) slot = s;
+        }
     }
     if (slot < 0) {
-        RM_LOGW("partner: not added (%s): no free player slot", why);
+        if (slotWanted >= 0) RM_LOGW("partner: not added (%s): player slot %d is not free here", why, slotWanted);
+        else RM_LOGW("partner: not added (%s): no free player slot", why);
         return 0;
     }
     Partner p;
@@ -28411,10 +28462,10 @@ std::uintptr_t AddPartner(int character, int costume, const char* why) {
     }
     // Beside the player (as the stage code places its Josh: the position before his first update).
     float fx = 0.0f, fz = 1.0f;
-    PlayerFacing(local, fx, fz);
-    const float at[3] = {ReadOr<float>(local + re5::off::kUnitPosition, 0.0f) - fz * 120.0f,
-                         ReadOr<float>(local + re5::off::kUnitPosition + 4, 0.0f),
-                         ReadOr<float>(local + re5::off::kUnitPosition + 8, 0.0f) + fx * 120.0f};
+    PlayerFacing(anchor, fx, fz);
+    const float at[3] = {ReadOr<float>(anchor + re5::off::kUnitPosition, 0.0f) - fz * 120.0f,
+                         ReadOr<float>(anchor + re5::off::kUnitPosition + 4, 0.0f),
+                         ReadOr<float>(anchor + re5::off::kUnitPosition + 8, 0.0f) + fx * 120.0f};
     for (int k = 0; k < 3; ++k) SafeStore<float>(unit + re5::off::kUnitPosition + static_cast<std::size_t>(k) * 4, at[k]);
     SafeStore<std::uint32_t>(unit + re5::off::kPlayerAddFlags, ReadOr<std::uint32_t>(unit + re5::off::kPlayerAddFlags, 0) | 1u);
     p.unit = unit;
@@ -28422,11 +28473,13 @@ std::uintptr_t AddPartner(int character, int costume, const char* why) {
     p.addedAt = Now();
     p.restoreSaveAt = Now() + 1.0;
     p.nextLogAt = Now() + kPartnerPlaceAfter;
+    p.beside = beside;
     g_partner = std::move(p);
     SetPartnerUnit(unit);
-    RM_LOGI("partner: %s (character %d, costume %d) added in slot %d at %.0f %.0f %.0f (%s): control %d, hp %d", cls.c_str(), character,
+    SetPartnerStaysUp(online);  // online she never falls (desk josh-online): her fall is no PC's to handle
+    RM_LOGI("partner: %s (character %d, costume %d) added in slot %d at %.0f %.0f %.0f (%s): control %d, hp %d%s", cls.c_str(), character,
             costume, slot, at[0], at[1], at[2], why, ReadOr<std::int32_t>(unit + re5::off::kPlayerControl, -1),
-            engine::ReadHp(unit) ? engine::ReadHp(unit)->hp : -1);
+            engine::ReadHp(unit) ? engine::ReadHp(unit)->hp : -1, beside && beside != local ? ", beside the other player" : "");
     return unit;
 }
 
@@ -28435,7 +28488,8 @@ std::uintptr_t AddPartner(int character, int costume, const char* why) {
 // up; game work's slot fields when his match is over. His state is logged every few seconds.
 void DrivePartner(double now) {
     if (g_partner.slot < 0) return;
-    const auto local = engine::LocalPlayer();
+    // The player he keeps beside: online the one who called her (the other player's copy here, when it was theirs).
+    const auto local = g_partner.beside && engine::ReadHp(g_partner.beside) ? g_partner.beside : engine::LocalPlayer();
     const auto hp = g_partner.unit ? engine::ReadHp(g_partner.unit) : std::nullopt;
     if (local && hp && g->match.inMatch && g->matchGeneration == g_partner.generation) {
         float me[3], him[3];
@@ -28444,7 +28498,9 @@ void DrivePartner(double now) {
             him[k] = ReadOr<float>(g_partner.unit + re5::off::kUnitPosition + static_cast<std::size_t>(k) * 4, 0.0f);
         }
         const float away = Horizontal(me, him);
-        if (g_partner.placeTries < 3 && now - g_partner.addedAt >= kPartnerPlaceAfter && away > 2.0f * kPartnerBeside) {
+        // The guest's copy of the host's Sheva is the network's (control 2): the host's game places her, never this PC.
+        const bool networks = ReadOr<std::int32_t>(g_partner.unit + re5::off::kPlayerControl, -1) == 2;
+        if (!networks && g_partner.placeTries < 3 && now - g_partner.addedAt >= kPartnerPlaceAfter && away > 2.0f * kPartnerBeside) {
             ++g_partner.placeTries;
             float fx = 0.0f, fz = 1.0f;
             PlayerFacing(local, fx, fz);
@@ -28457,9 +28513,11 @@ void DrivePartner(double now) {
             g_partner.nextLogAt = now + kPartnerLogEvery;
             ++g_partner.logs;
             const auto mine = engine::ReadHp(local);
-            RM_LOGI("partner: %.1f m from the player (player at %.0f %.0f %.0f, hp %d, %s), %s, hp %d/%d", away / 100.0f, me[0], me[1],
-                    me[2], mine ? mine->hp : -1, engine::CurrentActionName(local).c_str(), engine::CurrentActionName(g_partner.unit).c_str(),
-                    hp->hp, hp->max);
+            // Online her place and control on each PC (the host's 1, its computer's; the guest's 2, the network's) to compare.
+            RM_LOGI("partner: %.1f m from the player (player at %.0f %.0f %.0f, hp %d, %s), %s, hp %d/%d, at %.0f %.0f %.0f, control %d",
+                    away / 100.0f, me[0], me[1], me[2], mine ? mine->hp : -1, engine::CurrentActionName(local).c_str(),
+                    engine::CurrentActionName(g_partner.unit).c_str(), hp->hp, hp->max, him[0], him[1], him[2],
+                    ReadOr<std::int32_t>(g_partner.unit + re5::off::kPlayerControl, -1));
         }
     }
     if (g_partner.restoreSaveAt >= 0.0 && now >= g_partner.restoreSaveAt) {
@@ -28473,6 +28531,181 @@ void DrivePartner(double now) {
         RM_LOGI("partner: match over; game work's slot %d put back", g_partner.slot);
         g_partner = {};
         SetPartnerUnit(0);
+        SetPartnerStaysUp(false);
+    }
+}
+
+// ---- Josh's Call for Backup online (desk josh-online, 2026-12-20) -----------------------------------------------------
+// The user's report (SUPER HOT the host, Doro the guest's Josh): "Nothing spawned when he used the ability, he was a guest".
+// Online the special was invisible covering fire alone (a third player broke the online checks), and that ended at his first
+// hit. Now Sheva comes on both PCs as the campaign's story partner does online: the host's game adds her (control 1, its
+// computer partner: her AI is the host's) beside the player who called, and its heartbeat names her player slot
+// (netprobe::ArenaSpecials::ally); the guest's game adds her in that slot, where the game's add makes her the network's
+// (control 2: 0x007E9A50 does so on a PC that is not the host) and the players' messages, keyed by player number, move its
+// copy as the host's moves her. Her hits are her own (no seat's guns or perks, as solo's); what she kills is the caller's
+// seat's; online she does not fall (SetPartnerStaysUp). Covering fire stays for when she cannot come.
+struct OnlineAlly {
+    std::uint64_t epoch = 0;  // the online arena (the host's epoch)
+    int seat = -1;            // the host's: the seat that called her
+    std::uintptr_t unit = 0;  // her unit on this PC
+    std::uint8_t slot = 0;    // her player slot (the heartbeat's byte), 0 none
+    double calledAt = -1.0;   // the guest's own call, waiting for the host's Sheva
+    int damage = 0;           // ... its covering fire's, should she not come
+    bool called = false;      // the guest called her this arena (she comes beside its player)
+    bool fellBack = false;    // ... and its covering fire started before she came
+    int tries = 0;            // the guest's adds of its copy
+    double retryAt = 0.0;
+};
+OnlineAlly g_onlineAlly;
+constexpr double kAllyWait = 5.0;  // seconds a guest's call waits for the host's Sheva before its covering fire
+constexpr int kAllyTries = 3;
+constexpr double kAllyRetry = 2.0;
+
+bool PartnerHere() { return g_partner.unit != 0 && g_partner.generation == g->matchGeneration; }
+
+bool IsBackupPartner(std::uintptr_t unit) { return unit != 0 && unit == g_partner.unit && PartnerHere(); }
+
+// The other player's unit on this PC online (the network's, control 2), not Josh's backup partner; 0 with none.
+std::uintptr_t OnlineOtherPlayer() {
+    for (const auto& p : engine::ReadPlayers().players) {
+        if (p.object && p.control == 2 && !IsBackupPartner(p.object)) return p.object;
+    }
+    return 0;
+}
+
+int OnlineAllySeatOf(std::uintptr_t unit) {
+    const OnlineAlly& a = g_onlineAlly;
+    return unit != 0 && unit == a.unit && IsBackupPartner(unit) && PartnerHere() && g->onlineWave.isHost ? a.seat : -1;
+}
+
+std::uint8_t OnlineAllySlotForHeartbeat(std::uint64_t epoch) {
+    const OnlineAlly& a = g_onlineAlly;
+    return epoch != 0 && a.epoch == epoch && a.unit != 0 && IsBackupPartner(a.unit) && PartnerHere() && netprobe::ValidAllySlot(a.slot) ? a.slot
+                                                                                                                             : 0;
+}
+
+// The host's: Sheva for `seat`'s call, beside that seat's player here. Empty when she came, else why not.
+std::string HostAddsAlly(int seat, double now) {
+    const auto& combat = g_onlineStageCombat;
+    if (!g_onlineStageStartup || seat < 0 || seat > 1) return "no online arena";
+    if (!combat.started || combat.cleared || combat.aborted) return "the arena is not on";
+    if (PartnerHere()) return "she is here already";
+    const std::uintptr_t caller = combat.context.actors[static_cast<std::size_t>(seat)].object;
+    if (!caller) return "the caller's player is not known here";
+    const std::uintptr_t unit =
+        AddPartner(kBackupAlly.character, kBackupAlly.costume, seat == 0 ? "backup online, the host's" : "backup online, the guest's", caller);
+    if (!unit) return "the game did not add her (the partner line above)";
+    if (!netprobe::ValidAllySlot(static_cast<std::uint8_t>(g_partner.slot))) {
+        RM_LOGW("online backup: host: Sheva took slot %d, which the heartbeat cannot name: the guest's PC will not see her", g_partner.slot);
+    }
+    g_onlineAlly = {};
+    g_onlineAlly.epoch = g_onlineStageStartup->epoch;
+    g_onlineAlly.seat = seat;
+    g_onlineAlly.unit = unit;
+    g_onlineAlly.slot = static_cast<std::uint8_t>(g_partner.slot);
+    g_onlineStageCombat.nextSnapshot = 0.0;  // her slot goes out at once
+    if (seat == 1) {
+        g->notice = "SHEVA JOINS YOUR PARTNER";
+        g->noticeUntil = now + 2.5;
+    }
+    RM_LOGI("online backup: host: Sheva added for seat %d in slot %d (control %d); the heartbeat names her slot", seat, g_partner.slot,
+            ReadOr<std::int32_t>(unit + re5::off::kPlayerControl, -1));
+    return {};
+}
+
+// The host's, for the guest's use (online_specials::Move::Ally): what the use's log line says.
+std::string HostAddsGuestAlly(double now) {
+    const std::string why = HostAddsAlly(1, now);
+    if (why.empty()) return " Sheva added in slot " + std::to_string(g_partner.slot);
+    RM_LOGW("online backup: host: the guest's call refused: %s (its PC plays covering fire)", why.c_str());
+    return " refused: " + why;
+}
+
+// The guest's own call: a use for the host (nothing in it but the call); its covering fire waits for her (GuestFollowsAlly).
+bool GuestCallsAlly(int damage, double now) {
+    auto& gs = g_onlineGuest;
+    if (!OnlineGuestShadow(false) || !gs.out.epoch) return false;
+    if (PartnerHere()) return false;  // she is here already: covering fire, as solo's second call
+    auto* use = gs.out.Open(online_specials::Move::Ally);
+    if (!use) return false;
+    if (gs.waitingSince < 0.0) gs.waitingSince = now;
+    OnlineAlly& a = g_onlineAlly;
+    if (a.epoch != gs.out.epoch) {
+        a = {};
+        a.epoch = gs.out.epoch;
+    }
+    a.calledAt = now;
+    a.damage = damage;
+    a.called = true;
+    a.fellBack = false;
+    a.tries = 0;
+    a.retryAt = 0.0;
+    RM_LOGI("online backup: guest: the call goes to the host (use %u); covering fire if no Sheva in %.0f s", use->revision, kAllyWait);
+    return true;
+}
+
+// Covering fire for the arena (Backup without Sheva): after the move in progress when one plays (its end starts it).
+void StartCoveringFire(int damage, double now, const char* why) {
+    if (damage <= 0) return;
+    if (!g_move.kind.empty() && g_move.kind != "backup") {
+        g_move.coverAfter = damage;
+    } else {
+        g_move = {};
+        g_move.kind = "backup";
+        g_move.start = now;
+        g_move.damage = damage;
+        g_move.until = 1.0e12;
+        g_move.nextPulse = now + 0.5;
+        g_specialsMove = online_specials::Move::Cover;  // an online guest's hits are the cover's
+    }
+    g->notice = "COVERING FIRE";
+    g->noticeUntil = now + 2.0;
+    RM_LOGI("special: backup's covering fire for the arena (%s)", why);
+}
+
+// The guest's covering fire called off: Sheva came after all (a slow host).
+void StopCoveringFire(const char* why) {
+    if (g_move.kind == "backup") {
+        EndSpecialMove(why);
+    } else if (g_move.coverAfter > 0) {
+        g_move.coverAfter = 0;
+        RM_LOGI("special: backup's covering fire after this move called off (%s)", why);
+    }
+}
+
+// The guest's, each tick of an online arena: the host's Sheva as its heartbeat names her slot (0: none), added here in that
+// slot beside the player who called her; its own call's covering fire when she has not come in kAllyWait.
+void GuestFollowsAlly(std::uint8_t slot, std::uint64_t epoch, double now) {
+    OnlineAlly& a = g_onlineAlly;
+    if (a.epoch != epoch) {
+        a = {};
+        a.epoch = epoch;
+    }
+    if (slot != 0 && !PartnerHere() && a.tries < kAllyTries && now >= a.retryAt) {
+        ++a.tries;
+        a.retryAt = now + kAllyRetry;
+        // Beside the player who called her: this PC's when it called this arena, else the host's (the network's player here).
+        const bool mine = a.called;
+        const std::uintptr_t beside = mine ? 0 : OnlineOtherPlayer();
+        if (const std::uintptr_t unit = AddPartner(kBackupAlly.character, kBackupAlly.costume, "backup online, the host's Sheva", beside, slot)) {
+            a.unit = unit;
+            a.slot = slot;
+            a.calledAt = -1.0;
+            if (a.fellBack) StopCoveringFire("the host's Sheva came");
+            g->notice = mine ? "SHEVA JOINS YOU" : "SHEVA JOINS YOUR PARTNER";
+            g->noticeUntil = now + 2.5;
+            const int control = ReadOr<std::int32_t>(unit + re5::off::kPlayerControl, -1);
+            RM_LOGI("online backup: guest: the host's Sheva added here in slot %d (control %d%s), %s", slot, control,
+                    control == 2 ? ", the network's: the host's game moves her" : ", NOT the network's: she may stand", mine ? "our call" : "the host's call");
+        } else if (a.tries >= kAllyTries) {
+            RM_LOGW("online backup: guest: the host's Sheva (slot %d) could not be added here after %d tries", slot, a.tries);
+        }
+    }
+    if (a.calledAt >= 0.0 && now - a.calledAt >= kAllyWait && !PartnerHere()) {
+        a.calledAt = -1.0;
+        a.fellBack = true;
+        RM_LOGW("online backup: guest: no Sheva %.0f s after the call (heartbeat slot %d)", kAllyWait, slot);
+        StartCoveringFire(a.damage, now, "the host's Sheva did not come");
     }
 }
 
@@ -32651,14 +32884,37 @@ void StartSpecial(double now, int slot, const char* source) {
         // Sheva comes as a computer partner for the arena: the game's own partner, who follows,
         // shoots, reloads and heals herself (E22, seen in game 2026-11-03 with a Chris partner).
         // Without her (not loaded, no free slot): covering fire on the nearest enemy instead.
-        if (!SpecialsOnline() && AddPartner(kBackupAlly.character, kBackupAlly.costume, "backup")) {  // online: covering fire
+        const int coverDamage = static_cast<int>(sp.power > 0.0 ? sp.power : kBackupDamage);
+        if (!SpecialsOnline() && AddPartner(kBackupAlly.character, kBackupAlly.costume, "backup")) {
             g_move = {};
             g->notice = "SHEVA JOINS YOU";
             g->noticeUntil = now + 2.5;
             RM_LOGI("special: backup used: %s joins for the arena [%s]", kBackupAlly.cls, source);
             return;
         }
-        g_move.damage = static_cast<int>(sp.power > 0.0 ? sp.power : kBackupDamage);
+        // Online (desk josh-online): the host's game runs her for both PCs. The host adds her beside its player now; a guest's
+        // call goes to the host as a use and its game adds her copy once the heartbeat names her slot (GuestFollowsAlly: its
+        // covering fire if she has not come in kAllyWait).
+        if (SpecialsOnline()) {
+            if (OnlineHostSpecialsSession()) {
+                const std::string why = HostAddsAlly(0, now);
+                if (why.empty()) {
+                    g_move = {};
+                    g->notice = "SHEVA JOINS YOU";
+                    g->noticeUntil = now + 2.5;
+                    RM_LOGI("special: backup used online: %s joins for the arena, both PCs [%s]", kBackupAlly.cls, source);
+                    return;
+                }
+                RM_LOGW("online backup: host: Sheva not added (%s); covering fire", why.c_str());
+            } else if (GuestCallsAlly(coverDamage, now)) {
+                g_move = {};
+                g->notice = "BACKUP CALLED";
+                g->noticeUntil = now + 2.0;
+                RM_LOGI("special: backup used online: the host's game adds %s [%s]", kBackupAlly.cls, source);
+                return;
+            }
+        }
+        g_move.damage = coverDamage;
         g_move.until = now + 1.0e9;
         g_move.nextPulse = now + 0.5;
     }
@@ -32761,6 +33017,7 @@ void StepSpecial(double now) {
         g_mutatedArmLanded = true;
         MutatedArmStrike(local, g_move.damage, now);
     } else if (g_move.kind == "backup") {
+        if (GamePaused() || matchui::IsOpen()) return;  // it fires on through his hits (DriveSpecial), not through a pause
         g_move.nextPulse = now + kBackupPulse;
         ++g_move.pulses;
         auto targets = EnemiesAround(local, kBackupRange, -1.0f, 0.0f, 1.0f);
@@ -33128,7 +33385,7 @@ void PressSpecial(double now, int slot, const char* source) {
 // estimate at the latest): its recharge starts (the core), a form attack's chain step ends, a kept press goes.
 void StepBusy(double now, bool arena) {
     if (g_busy.slot < 0) return;
-    const bool playing = !g_move.kind.empty() || !g_boss.move.empty() || g_dodgeAt >= 0.0;
+    const bool playing = MovePlaying() || !g_boss.move.empty() || g_dodgeAt >= 0.0;
     if (playing && now <= g_busy.until + 1.0) return;
     if (!playing && now - g_busy.since < 0.1) return;
     SpecialsRun().SpecialMoveOver(now, g_busy.slot, g_busy.form);
@@ -33172,7 +33429,7 @@ void DriveSpecial(double now) {
     std::vector<OwnedInput> skills;  // this seat's skill bindings, its keys the keyboard's player's alone (below)
     if (arena) {
         const std::string why = SpecialBlocked(engine::LocalPlayer());
-        const bool gameHas = skillkeys::GameHasButtons(why, g_busy.slot >= 0 || !g_move.kind.empty(), kHoldClass, kHitBlipClass);
+        const bool gameHas = skillkeys::GameHasButtons(why, g_busy.slot >= 0 || MovePlaying(), kHoldClass, kHitBlipClass);
         // The line for each change; the dying state's (and down's) every time, the others (a hit, a grab) the first 60.
         const bool dyingNow = gameHas && skillkeys::DyingReason(why), dyingBefore = buttons.game && skillkeys::DyingReason(buttons.why);
         if (gameHas != buttons.game || dyingNow != dyingBefore) {
@@ -33286,8 +33543,11 @@ void DriveSpecial(double now) {
     const bool twinHolds = rm::IsTwinFuryKind(g_move.kind) &&
                            (blocked == "paused" || (now < run.state().no_reaction_until && blocked != "down" && blocked != "dying" &&
                                                     blocked != "no player"));
+    // Backup's covering fire is no move of his: it fires on through his hits, grabs and falls (desk josh-online, 2026-12-20: the
+    // guest's ended at his first hit, "interrupted: cPlAction_pl_act_damage_common"); the arena's end or no player end it.
+    const bool coverHolds = g_move.kind == "backup" && blocked != "no player";
     if (!g_move.kind.empty() && !blocked.empty() && blocked.rfind("cPlAction_pl_act_avoid", 0) != 0 && blocked != kHoldClass &&
-        blocked != kHitBlipClass && !twinHolds) {
+        blocked != kHitBlipClass && !twinHolds && !coverHolds) {
         EndSpecialMove(("interrupted: " + blocked).c_str());
     }
     StepSpecial(now);
@@ -33708,7 +33968,7 @@ void ApplyMoveSpeed() {
         g_speed.player = local;
         g_speed.haveLast = false;
     }
-    if (!moving || still || mult == 1.0 || !g_move.kind.empty()) {
+    if (!moving || still || mult == 1.0 || MovePlaying()) {
         RestoreLayerSpeeds();
         return;
     }

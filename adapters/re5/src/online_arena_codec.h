@@ -61,11 +61,18 @@ struct ArenaClearScore {
 };
 // M11b B6 (2026-11-29): each seat's charm stacks (the host counts kills and hits; the guest's shadow run mirrors its own)
 // and the last of the guest's special uses the host has applied (online_specials::Message's actions).
+// `ally` (desk josh-online, 2026-12-20): the player slot of Josh's backup partner on the host's field (Sheva, the game's
+// computer partner, which the guest's game adds in the same slot as its network copy), 0 with none; the block's byte 3.
 struct ArenaSpecials {
+    static constexpr std::uint8_t kFirstAllySlot = 2, kLastAllySlot = 3;  // slots 0 and 1 are the two players'
     std::array<std::uint8_t, 2> stacks{};
     std::uint32_t guestAck = 0;
+    std::uint8_t ally = 0;
     bool operator==(const ArenaSpecials&) const = default;
 };
+inline bool ValidAllySlot(std::uint8_t slot) {
+    return slot == 0 || (slot >= ArenaSpecials::kFirstAllySlot && slot <= ArenaSpecials::kLastAllySlot);
+}
 // A champion fight (2026-11-29, the user's pick for online runs until bosses are seen there): the champion (its index in
 // economy.json's champions), its phase of its phases, and its health on the host.
 // The online boss probe's boss (M11b B8, 2026-12-06) is no class of that list: this kind, named from the guest's probe.
@@ -267,7 +274,7 @@ constexpr std::size_t kIncomingSize = 64;  // flags 4, base, bonus, leave, explo
 constexpr std::size_t kScoreAt = kIncomingAt + kIncomingSize;  // 196 until 2026-11-29; then Score climb's block:
 constexpr std::size_t kScoreSize = 28;  // flags, marks, chain, S+ 4; three numbers 12; live: 2 clean, gain, serial 8; clear: 2 more 8
 constexpr std::size_t kSpecialsAt = kScoreAt + kScoreSize;  // 224 until 2026-11-29; then the specials' block (M11b B6):
-constexpr std::size_t kSpecialsSize = 8;                    // flag, two seats' stacks, 0; the guest's applied use 4
+constexpr std::size_t kSpecialsSize = 8;                    // flag, two seats' stacks, the backup partner's slot (0 until 2026-12-20); the guest's applied use 4
 constexpr std::size_t kChampionAt = kSpecialsAt + kSpecialsSize;  // 232 until 2026-11-29; then a champion fight's block:
 constexpr std::size_t kChampionSize = 12;                         // flag, kind, phase, phases; health 4, its most 4
 constexpr std::size_t kStatusAt = kChampionAt + kChampionSize;  // 244 until 2026-11-30; then the elements' statuses:
@@ -384,6 +391,7 @@ inline bool Valid(const Message& m) {
         if (h.elites && !ValidElites(*h.elites)) return false;
         if (h.skills && !ValidSkills(*h.skills)) return false;
         if (h.stop && !ValidStop(*h.stop)) return false;
+        if (h.specials && !ValidAllySlot(h.specials->ally)) return false;
         if (h.look && !wesker::Valid(*h.look)) return false;
         if (s.phase != ArenaPhase::Active || h.keys < 0 || h.supplies < 0 || h.creditsPending < 0 ||
             (h.rating && (*h.rating < rm::Rating::S || *h.rating > rm::Rating::C)) ||
@@ -478,6 +486,7 @@ inline bool Encode(const Message& m, Packet& out) {
             p[0] = 1;
             p[1] = h.specials->stacks[0];
             p[2] = h.specials->stacks[1];
+            p[3] = h.specials->ally;
             Write32(p + 4, h.specials->guestAck);
         }
         if (h.champion) {
@@ -672,8 +681,8 @@ inline bool Decode(const std::uint8_t* bytes, std::size_t size, Message& out) {
             h.seats[i].offense = {Read32(p), Read32(p + 4), Read16(p + 8), Read16(p + 10), Read16(p + 12)};
         }
         if (bytes[93]) h.rating = static_cast<rm::Rating>(bytes[93] - 1);
-        if (const auto* sp = bytes + kSpecialsAt; sp[0] == 1 && !sp[3]) {
-            h.specials = ArenaSpecials{{sp[1], sp[2]}, Read32(sp + 4)};
+        if (const auto* sp = bytes + kSpecialsAt; sp[0] == 1 && ValidAllySlot(sp[3])) {
+            h.specials = ArenaSpecials{{sp[1], sp[2]}, Read32(sp + 4), sp[3]};
         } else if (sp[0] || sp[1] || sp[2] || sp[3] || Read32(sp + 4)) {
             return false;
         }

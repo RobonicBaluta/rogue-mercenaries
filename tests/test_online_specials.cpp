@@ -197,6 +197,25 @@ TEST_CASE("the heartbeat carries both seats' charm stacks and the guest's applie
     auto stray = packet;
     stray[aw::kSpecialsAt + 3] = 1;
     CHECK_FALSE(aw::Decode(stray.data(), stray.size(), copy));
+    // Josh's backup partner's player slot on the host's field (desk josh-online): 2 or 3 cross in byte 3; 1 (a player's)
+    // and 4 do not.
+    hud.specials->ally = 2;
+    m.snapshot.hud = hud;
+    REQUIRE(aw::Encode(m, packet));
+    CHECK(packet[aw::kSpecialsAt + 3] == 2);
+    REQUIRE(aw::Decode(packet.data(), packet.size(), copy));
+    REQUIRE(copy.snapshot.hud->specials);
+    CHECK(copy.snapshot.hud->specials->ally == 2);
+    CHECK(*copy.snapshot.hud->specials == *hud.specials);
+    stray = packet;
+    stray[aw::kSpecialsAt + 3] = 3;
+    REQUIRE(aw::Decode(stray.data(), stray.size(), copy));
+    CHECK(copy.snapshot.hud->specials->ally == 3);
+    stray[aw::kSpecialsAt + 3] = 4;
+    CHECK_FALSE(aw::Decode(stray.data(), stray.size(), copy));
+    hud.specials->ally = 1;
+    m.snapshot.hud = hud;
+    CHECK_FALSE(aw::Encode(m, packet));
     // Without it the block is zero, and a block on a frame with no HUD is refused.
     m.snapshot.hud->specials.reset();
     REQUIRE(aw::Encode(m, packet));
@@ -208,6 +227,54 @@ TEST_CASE("the heartbeat carries both seats' charm stacks and the guest's applie
     REQUIRE(aw::Encode(ready, packet));
     packet[aw::kSpecialsAt] = 1;
     CHECK_FALSE(aw::Decode(packet.data(), packet.size(), copy));
+}
+
+// Desk josh-online (2026-12-20, the user: "Nothing spawned when he used the ability, he was a guest"): the guest's Josh calls
+// for Backup with a use of its own, nothing in it but the call; the host applies it once (adds Sheva) however often it rides.
+TEST_CASE("a guest's Call for Backup crosses as a use of its own, the call alone", "[online][online_specials]") {
+    sp::Outbox out;
+    out.Reset(77);
+    auto* call = out.Open(sp::Move::Ally);
+    REQUIRE(call);
+    CHECK(call->count == 0);
+    const auto message = out.Build(0);
+    CHECK(sp::Valid(message));
+    sp::Packet packet{};
+    REQUIRE(sp::Encode(kGuest, message, packet));
+    sp::Message back;
+    REQUIRE(sp::Decode(kHost, packet, back));
+    CHECK(back == message);
+    REQUIRE(back.count == 1);
+    CHECK(back.actions[0].move == sp::Move::Ally);
+    sp::Inbox in;
+    REQUIRE(in.Accept(back));
+    REQUIRE(in.Next());
+    CHECK(in.Next()->move == sp::Move::Ally);
+    in.Applied(in.Next()->revision);
+    CHECK(in.Accept(back));  // sent again before the heartbeat's acknowledgement: not applied again
+    CHECK_FALSE(in.Next());
+    out.Acknowledged(in.applied);
+    CHECK(out.count == 0);
+
+    // The call alone: no hits, holds, crits, heal or stacks.
+    auto bad = message;
+    bad.actions[0].hits[bad.actions[0].count++] = {0x0102, 150, -1};
+    CHECK_FALSE(sp::Valid(bad));
+    CHECK_FALSE(sp::Encode(kGuest, bad, packet));
+    bad = message;
+    bad.actions[0].flags = sp::kHoldAll;
+    bad.actions[0].holdTenths = 10;
+    CHECK_FALSE(sp::Valid(bad));
+    bad = message;
+    bad.actions[0].crits = 1;
+    CHECK_FALSE(sp::Valid(bad));
+    bad = message;
+    bad.actions[0].heal = 5;
+    CHECK_FALSE(sp::Valid(bad));
+    bad = message;
+    bad.actions[0].stacks = 1;
+    CHECK_FALSE(sp::Valid(bad));
+    CHECK(sp::kLastMove == sp::Move::Ally);
 }
 
 TEST_CASE("an online guest's shadow run plays its own specials in the host's arena", "[online][online_specials]") {

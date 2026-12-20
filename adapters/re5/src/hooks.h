@@ -299,6 +299,9 @@ void SetRunMatchHooks(bool on);
 /// The computer partner of this arena (0: none): an execution of that player does not start the
 /// death camera that ends the match (2026-11-09: a chainsaw killed Josh's Sheva, game over).
 void SetPartnerUnit(std::uintptr_t unit);
+/// Online (desk josh-online, Josh's Call for Backup on both PCs): that partner's hits leave her above the game's dying line
+/// (re5::off::kPlayerDownAtHp), so she never falls on either machine. Off with no partner.
+void SetPartnerStaysUp(bool on);
 /// The local player's flamethrower (its uWp21 `unit`) fires `path`'s effect list at its nozzle in
 /// place of its flame (and `companion`'s, when not empty, in place of the flame's second list),
 /// whose hits go with it (the flame's hits are its particles'); unit 0 or an empty path: the game's

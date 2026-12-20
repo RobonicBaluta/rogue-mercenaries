@@ -82,7 +82,7 @@ TEST_CASE("a guest's skill use crosses to the host once, its later hits without 
     wrong.move = sp::Move::Burst;  // no other move carries a heal or stacks
     wrong.heal = 0;
     CHECK_FALSE(sp::Encode(kGuest, OneUse(wrong), packet));
-    CHECK(sp::kLastMove == sp::Move::Skill);
+    CHECK(sp::Move::Skill < sp::kLastMove);  // Josh's backup call after it (desk josh-online, test_online_specials)
 }
 
 TEST_CASE("a skill's hits after its use went out join a new use that spends nothing, and the host applies each once",

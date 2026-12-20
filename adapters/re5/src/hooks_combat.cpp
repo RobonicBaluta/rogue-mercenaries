@@ -206,6 +206,7 @@ void __fastcall Em0bDieCatchBombDetour(std::uintptr_t self, void* edx) {
 using DeathEventFn = void(__fastcall*)(std::uintptr_t self, void* edx, int player);
 DeathEventFn g_origDeathEvent = nullptr;
 std::atomic<std::uintptr_t> g_partnerUnit{0};
+std::atomic<bool> g_partnerStaysUp{false};  // SetPartnerStaysUp: online, PlayerSubHpDetour keeps her above the dying line
 std::atomic<int> g_partnerDeathLogged{0};
 std::atomic<bool> g_coopDeathHold{false};  // SetCoopDeathHold
 std::atomic<bool> g_coopEndWanted{false};  // SetCoopMatchEndWanted
@@ -394,7 +395,29 @@ bool HumanStands(std::uintptr_t self) {
 // campaign the game also takes the HUD, the pickups and the inventory from a player whose partner is dead (the cockpit's,
 // the inventory grid's, the may-take-item and may-act checks below; the user's run 2026-12-02 08:07: "my hp bar and normal
 // HUD was gone and I couldn't pick up anything from the floor, but I could finish"): those checks do not see this fall.
+// Josh's backup partner online (desk josh-online): down for good past PlayerSubHpDetour's cap (an execution's kill) while a
+// player at this machine stands. Online the run-match checks are off (no solo run there), and on the guest's PC her copy is
+// the network's (control 2), which they never take for a computer partner: this is hers on both PCs.
+bool OnlineBackupFell(std::uintptr_t self) {
+    if (!self || !g_partnerStaysUp.load(std::memory_order_relaxed) || self != g_partnerUnit.load(std::memory_order_relaxed)) return false;
+    const auto hp = engine::ReadHp(self);
+    if (!hp || !MarkedDead(self, hp->hp)) return false;
+    for (const auto& p : engine::ReadPlayers().players) {
+        if (p.object && p.object != self && p.control == 0 && !MarkedDead(p.object, p.hp.hp)) return true;
+    }
+    return false;
+}
+bool OnlineBackupFell() {
+    if (!g_partnerStaysUp.load(std::memory_order_relaxed)) return false;
+    return OnlineBackupFell(g_partnerUnit.load(std::memory_order_relaxed));
+}
+
 bool ComputerPartnerFall(std::uintptr_t self) {
+    if (OnlineBackupFell(self)) {
+        static std::atomic<int> logged{0};
+        if (logged.fetch_add(1) < 2) RM_LOGI("partner: online, Josh's backup partner %08X is down; the match goes on", static_cast<unsigned>(self));
+        return true;
+    }
     if (!self || !g_runMatchHooks.load(std::memory_order_relaxed)) return false;
     if (ReadOr<std::int32_t>(self + re5::off::kPlayerControl, -1) != kControlComputer) return false;
     const auto hp = engine::ReadHp(self);
@@ -727,8 +750,10 @@ AppRequestWordFn g_origAppRequestWord = nullptr;
 void __fastcall AppRequestWordDetour(std::uintptr_t app, void* edx, std::uint32_t flags, int index) {
     // A computer partner down in a run (any run, one player too): the UI asks for the input lock every frame while a
     // player is dead outside the campaign; the player at this machine fights on.
+    // ... and online Josh's backup partner down (OnlineBackupFell: the co-op hold is on there).
     if (index == 1 && (flags & kAppInputLock) != 0 &&
-        !(g_coopDeathHold.load(std::memory_order_relaxed) && !g_coopEndWanted.load(std::memory_order_relaxed)) && ComputerPartnerDown()) {
+        ((!(g_coopDeathHold.load(std::memory_order_relaxed) && !g_coopEndWanted.load(std::memory_order_relaxed)) && ComputerPartnerDown()) ||
+         (!g_coopEndWanted.load(std::memory_order_relaxed) && OnlineBackupFell()))) {
         static std::atomic<int> logged{0};
         if (logged.fetch_add(1) < 4) {
             RM_LOGI("partner: request word %d %08X from %08X with a computer partner down: the input lock dropped (a run)", index, flags,
@@ -762,6 +787,13 @@ std::uint32_t __fastcall GameOverCheckDetour(std::uintptr_t self, void* edx) {
     const bool runMatch = g_runMatchHooks.load(std::memory_order_relaxed);
     const bool fallWithSurvivor = hold && !endWanted && CoopFallWithSurvivor();
     const bool computerDown = !hold && runMatch && !endWanted && ComputerPartnerDown();
+    // Josh's backup partner down online (OnlineBackupFell): no freeze while a player here stands, as a computer partner's in a run.
+    if (!endWanted && !fallWithSurvivor && OnlineBackupFell()) {
+        static std::atomic<int> logged{0};
+        if (logged.fetch_add(1) < 2) RM_LOGI("partner: online, Josh's backup partner is down; the match is not frozen while a player stands");
+        ReleaseCoopFreeze();
+        return 0;
+    }
     switch (AnswerGameOverCheck(hold, endWanted, runMatch, fallWithSurvivor, computerDown)) {
         case GameOverAnswer::CoopFall:
             ReleaseCoopFreeze();
@@ -1164,6 +1196,19 @@ void __fastcall CharacterSubHpDetour(std::uintptr_t self, void*, std::int16_t am
 }
 
 void __fastcall PlayerSubHpDetour(std::uintptr_t self, void*, std::int16_t amount) {
+    // Josh's backup partner online (desk josh-online): no hit downs her, on either PC (her fall, its death camera and death
+    // event are no PC's to settle between two machines): a hit leaves her above the game's dying line. An execution that
+    // kills outside this hook leaves her lying there, the match going on (OnlineBackupFell).
+    if (amount > 0 && self != 0 && g_partnerStaysUp.load(std::memory_order_relaxed) && self == g_partnerUnit.load(std::memory_order_relaxed)) {
+        const auto hp = engine::ReadHp(self);
+        const int take = hp ? std::clamp(hp->hp - (re5::off::kPlayerDownAtHp + 1), 0, static_cast<int>(amount)) : 0;
+        static std::atomic<int> logged{0};
+        if (take < amount && logged.fetch_add(1) < 6) {
+            RM_LOGI("partner: online, a hit of %d on her at %d health cut to %d (she stays up)", static_cast<int>(amount), hp ? hp->hp : -1, take);
+        }
+        if (take > 0) g_origPlayerSubHp(self, static_cast<std::int16_t>(take));
+        return;
+    }
     if (amount <= 0 || !g_sink || engine::HumanPlayerSlot(self) < 0) {
         g_origPlayerSubHp(self, amount);
         return;
@@ -1812,6 +1857,8 @@ void SetPartnerUnit(std::uintptr_t unit) {
     g_partnerUnit = unit;
     g_partnerDeathLogged = 0;
 }
+
+void SetPartnerStaysUp(bool on) { g_partnerStaysUp = on; }
 
 void SetBossTakesGunfire(std::uintptr_t unit) {
     if (g_gunfireBoss.exchange(unit) != unit) {

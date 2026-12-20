@@ -33,7 +33,7 @@ std::optional<std::uintptr_t> OnlineStartupActor(bool peer) {
     for (int i = 0; i < 4; ++i) {
         std::uintptr_t object = 0;
         if (!SafeRead(manager + re5::off::kSPlayerList + static_cast<std::size_t>(i) * 4, object)) return std::nullopt;
-        if (!object) continue;
+        if (!object || IsBackupPartner(object)) continue;  // Josh's Sheva (desk josh-online): neither player
         if (!engine::IsKindOf(object, re5::addr::kDtiUPlayer)) return std::nullopt;
         std::int32_t control = -1;
         if (!SafeRead(object + re5::off::kPlayerControl, control)) return std::nullopt;
