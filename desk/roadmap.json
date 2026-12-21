@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-21T05:51:26+01:00",
+ "updated": "2026-12-21T12:02:48+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -20090,9 +20090,48 @@
     "https://claude.ai/artifact/VAmcKTfqYNKWdALzMfm3mG"
    ],
    "waiting": ""
+  },
+  {
+   "id": "online-the-next-steps",
+   "title": "Online: the next steps",
+   "ask": "make a workshop with the next steps",
+   "source": "You, 2026-12-21: \"make a workshop with the next steps\" (after the Deck's second online try dropped in arena 1's stage end)",
+   "area": "online",
+   "priority": "now",
+   "rank": 26,
+   "stage": "workshop",
+   "created": "2026-12-21T11:59:45+01:00",
+   "updated": "2026-12-21T12:02:48+01:00",
+   "history": [
+    {
+     "at": "2026-12-21T11:59:45+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-21T12:02:48+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "Where online stands (arena 1 plays to its end; RE5 drops the session ~20 s into the stage end; the watch is on all three machines), the road in five steps, and four questions: D1 how I go after the drop (watch run / with a guess / read first), T1 a stand-in for the side you're not playing (on the Deck / on the test PC / none), G2 the arena 4 gate while the drop is open (hold / perks only / open), R2 when testers get 0.3.9k (past arena 4 / after the drop's fix / after a whole run); plus the order of the nine builds after the gate (P M B E T X W N Y). The rocket launcher's shop offers: not a bug"
+    }
+   ],
+   "progress": "Where online stands (arena 1 plays to its end; RE5 drops the session ~20 s into the stage end; the watch is on all three machines), the road in five steps, and four questions: D1 how I go after the drop (watch run / with a guess / read first), T1 a stand-in for the side you're not playing (on the Deck / on the test PC / none), G2 the arena 4 gate while the drop is open (hold / perks only / open), R2 when testers get 0.3.9k (past arena 4 / after the drop's fix / after a whole run); plus the order of the nine builds after the gate (P M B E T X W N Y). The rocket launcher's shop offers: not a bug",
+   "workshop": {
+    "url": "https://claude.ai/artifact/7sqQWMTXL7vddpA18zZGpL",
+    "title": "Online: the next steps"
+   },
+   "waiting": ""
   }
  ],
  "workshops": [
+  {
+   "url": "https://claude.ai/artifact/7sqQWMTXL7vddpA18zZGpL",
+   "title": "Online: the next steps",
+   "date": "2026-12-21",
+   "state": "open",
+   "about": "Where online stands (arena 1 plays to its end; RE5 drops the session ~20 s into the stage end; the watch is on all three machines), the road in five steps, and four questions: D1 how I go after the drop (watch run / with a guess / read first), T1 a stand-in for the side you're not playing (on the Deck / on the test PC / none), G2 the arena 4 gate while the drop is open (hold / perks only / open), R2 when testers get 0.3.9k (past arena 4 / after the drop's fix / after a whole run); plus the order of the nine builds after the gate (P M B E T X W N Y). The rocket launcher's shop offers: not a bug (HUNK's launcher comes back each arena)"
+  },
   {
    "url": "https://claude.ai/artifact/VAmcKTfqYNKWdALzMfm3mG",
    "title": "Online: the same run as solo",
