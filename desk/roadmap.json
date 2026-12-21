@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-21T19:54:59+01:00",
+ "updated": "2026-12-21T20:59:03+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -19920,9 +19920,9 @@
    "area": "online",
    "priority": "next",
    "rank": 105,
-   "stage": "decided",
+   "stage": "testing",
    "created": "2026-12-20T22:50:32+01:00",
-   "updated": "2026-12-20T22:50:44+01:00",
+   "updated": "2026-12-21T20:59:03+01:00",
    "history": [
     {
      "at": "2026-12-20T22:50:32+01:00",
@@ -19935,13 +19935,54 @@
      "by": "claude",
      "stage": "decided",
      "text": "Decided on the Online: the same run as solo page; waits for your two-PC run past the arena 4 boss (G1 safe)"
+    },
+    {
+     "at": "2026-12-21T20:59:03+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Each player has their own Naira (split in half as the team earns it, GIVE YOUR PARTNER in the shop) and their own storage in ORGANIZE, guns included. On both PCs and the Deck (48134CE2)",
+     "commit": "81fbdb83"
     }
    ],
-   "progress": "Decided on the Online: the same run as solo page; waits for your two-PC run past the arena 4 boss (G1 safe)",
+   "progress": "Each player has their own Naira (split in half as the team earns it, GIVE YOUR PARTNER in the shop) and their own storage in ORGANIZE, guns included. On both PCs and the Deck (48134CE2)",
    "links": [
     "https://claude.ai/artifact/VAmcKTfqYNKWdALzMfm3mG"
    ],
-   "waiting": ""
+   "waiting": "",
+   "decisions": [
+    "M1 give: everything the team earns is split in half as it is earned, a stop's Naira too; the shop's GIVE YOUR PARTNER row hands over 1,000 (Y already opens ORGANIZE)",
+    "K1 own: solo's run storage for each player, guns with their level and tier; sell from it in ORGANIZE; the team box stays"
+   ],
+   "checks": [
+    {
+     "text": "Test PC hosts, the Deck joins. Clear arena 1: each shop shows that player's own Naira. Buy on one PC: the other's Naira doesn't change",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "GIVE YOUR PARTNER in the shop: 1,000 leaves yours and arrives at the partner's",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "ORGANIZE: move a gun to YOUR STORAGE, and at the next shop take it out: same rounds, level and tier. The partner never sees it",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "With a full bag, buy ammo or take a gun as a reward: it goes to your storage and a note says so. Sell something from the storage by holding",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "SAVE AND LEAVE, then CONTINUE ONLINE RUN: the storage and each player's Naira are as they were",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "81fbdb83"
+   ]
   },
   {
    "id": "bosses-in-every-online-run",
