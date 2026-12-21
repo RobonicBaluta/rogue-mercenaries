@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-21T13:17:51+01:00",
+ "updated": "2026-12-21T13:55:24+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -20101,7 +20101,7 @@
    "rank": 26,
    "stage": "testing",
    "created": "2026-12-21T11:59:45+01:00",
-   "updated": "2026-12-21T13:17:51+01:00",
+   "updated": "2026-12-21T13:55:24+01:00",
    "history": [
     {
      "at": "2026-12-21T11:59:45+01:00",
@@ -20133,9 +20133,15 @@
      "stage": "testing",
      "text": "T1 built: the Deck answers the screens between arenas by itself (dev online_stand_in on the Deck): the stage clear goes on, the first reward, LEAVE SHOP, your route and stop votes; you play only the test PC. Test DLL E95DBB18 on both PCs and the Deck (the watch for the drop stays in). D1: the watch run next; G2: the gate holds; R2: 0.3.9k after a run past arena 4; after the gate P first, then M B E T X W N, Y later",
      "commit": "c41fca75"
+    },
+    {
+     "at": "2026-12-21T13:55:24+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "The Deck closed at every online match's start with E95DBB18: this test build's own watch on RE5's online flag, whose test write Proton answers without the debug registers. Fixed in 04729ed8 (the watch stays off on the Deck, the test PC's works) and installed on all three (test DLL AE00602E). Play the stand-in test again."
     }
    ],
-   "progress": "T1 built: the Deck answers the screens between arenas by itself (dev online_stand_in on the Deck): the stage clear goes on, the first reward, LEAVE SHOP, your route and stop votes; you play only the test PC. Test DLL E95DBB18 on both PCs and the Deck (the watch for the drop stays in). D1: the watch run next; G2: the gate holds; R2: 0.3.9k after a run past arena 4; after the gate P first, then M B E T X W N, Y later",
+   "progress": "The Deck closed at every online match's start with E95DBB18: this test build's own watch on RE5's online flag, whose test write Proton answers without the debug registers. Fixed in 04729ed8 (the watch stays off on the Deck, the test PC's works) and installed on all three (test DLL AE00602E). Play the stand-in test again.",
    "workshop": {
     "url": "https://claude.ai/artifact/7sqQWMTXL7vddpA18zZGpL",
     "title": "Online: the next steps"
