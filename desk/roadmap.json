@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-21T13:55:24+01:00",
+ "updated": "2026-12-21T14:27:48+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -20169,6 +20169,97 @@
    "commits": [
     "c41fca75"
    ]
+  },
+  {
+   "id": "leaderboards-by-points",
+   "title": "Leaderboards by points",
+   "ask": "the leaderboards should be. 1 by points, right now it takes into account if the run was made in asc 0 so we end up with 3rd having 1M and 4th having 4M. 2, it should show best run so someone can't flood the leaderboards. (to show, of course we keep them all)",
+   "source": "You, 2026-12-21",
+   "area": "gameplay",
+   "priority": "now",
+   "rank": 27,
+   "stage": "testing",
+   "created": "2026-12-21T14:27:38+01:00",
+   "updated": "2026-12-21T14:27:48+01:00",
+   "history": [
+    {
+     "at": "2026-12-21T14:27:38+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-21T14:27:48+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Every board ranks by points and shows a person once, with their best run, in every version already (the server decides). ENDLESS now has Russosky's 4.6M above Tordik's 1.67M. The cause was arenas cleared counting first, not Ascension. The game's own words change with the next build.",
+     "commit": "137e2f52"
+    }
+   ],
+   "progress": "Every board ranks by points and shows a person once, with their best run, in every version already (the server decides). ENDLESS now has Russosky's 4.6M above Tordik's 1.67M. The cause was arenas cleared counting first, not Ascension. The game's own words change with the next build.",
+   "decisions": [
+    "One person = the same Steam account, or a name whose ids were used one after the other (a reinstall); a name in use by two at once joins nobody",
+    "CO-OP: a pair shows when it is either one's best run, so a host can be there once for each partner"
+   ],
+   "checks": [
+    {
+     "text": "LEADERBOARDS > ENDLESS and CO-OP, all time: each place has more points than the next one, and nobody is there twice.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Rogue Desk > Boards (after its restart): the same places as in the game.",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "137e2f52"
+   ],
+   "waiting": ""
+  },
+  {
+   "id": "the-week-s-best-on-discord",
+   "title": "The week's best on Discord",
+   "ask": "also make the bot from our server post every end of the week the best players in each category with a cool card",
+   "source": "You, 2026-12-21",
+   "area": "gameplay",
+   "priority": "now",
+   "rank": 28,
+   "stage": "testing",
+   "created": "2026-12-21T14:27:38+01:00",
+   "updated": "2026-12-21T14:27:48+01:00",
+   "history": [
+    {
+     "at": "2026-12-21T14:27:38+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-21T14:27:48+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Live on the bot: every Monday at about 02:10 (your time) one picture in #runs-and-challenges with each board's winner, second and third of the week that ended. The first one posts itself on Monday 28 December."
+    }
+   ],
+   "progress": "Live on the bot: every Monday at about 02:10 (your time) one picture in #runs-and-challenges with each board's winner, second and third of the week that ended. The first one posts itself on Monday 28 December.",
+   "decisions": [
+    "Posted in #runs-and-challenges, nobody pinged; the winners' outfits are MrPatriot's portraits, credited"
+   ],
+   "checks": [
+    {
+     "text": "On Discord type /weekly: only you see last week's card; its button posts it in #runs-and-challenges if you want that week too.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Monday 28 December, after 02:10: the card for 21-27 December is in #runs-and-challenges.",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "waiting": ""
   }
  ],
  "workshops": [

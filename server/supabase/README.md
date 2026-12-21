@@ -237,6 +237,9 @@ player ids: a reinstall makes a new one (each new id had joined after the old on
 - The game stops sending `p_by_arenas` and says "by score"; versions before still say "by arenas cleared, then score" and can
   give the gap to the next place in arenas. The run's end, after an online run that is neither player's best, says the best
   stands (it waited for the partner's record).
+- Live 2026-12-21: the migration (each function's body equal to the file), `season` v7, `season-desk` v11, both read back equal
+  to 137e2f52. Checked with the public key: every board, all time and this week, in board_view, board_view2 and board_view3, in
+  the order of its points with no name twice; `board_people` refused; the desk's places equal board_view3's run for run.
 - Tests on PGlite: `board_rank_sql.mjs` (11), `board_pairs_sql.mjs` (3).
 
 ## Not built yet
