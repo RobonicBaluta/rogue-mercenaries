@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-20T22:34:21+01:00",
+ "updated": "2026-12-21T01:00:02+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -3979,7 +3979,8 @@
     {
      "text": "Online (PC and Deck, both on DF9CE1F8): an upgrade in the shop shows the same lines and the gun's picture with the star (a refine shows its text; no card online yet)",
      "result": "",
-     "note": ""
+     "note": "",
+     "again": "0.3.9k"
     }
    ],
    "commits": [
@@ -19053,7 +19054,8 @@
     {
      "text": "Win arena 1 and cut one PC's network on the reward screen. CONTINUE ONLINE RUN says ARENA 1'S REWARD and you are both back at the same reward, with the money paid once.",
      "result": "",
-     "note": ""
+     "note": "",
+     "again": "0.3.9k"
     },
     {
      "text": "A stuck arena, on purpose: in the host's adapter.json, inside \"dev\", add \"online_test_stuck\": 2. Arena 1 stands still 20 s and loads again by itself on both PCs. 20 s later the host gets ANOTHER ARENA, TRY AGAIN, STOP AND KEEP THE RUN, and the guest reads that the host is choosing. Leave it 20 s: another arena loads and starts.",
@@ -19477,9 +19479,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 102,
-   "stage": "workshop",
+   "stage": "testing",
    "created": "2026-12-20T22:12:05+01:00",
-   "updated": "2026-12-20T22:34:21+01:00",
+   "updated": "2026-12-21T00:59:59+01:00",
    "history": [
     {
      "at": "2026-12-20T22:12:05+01:00",
@@ -19498,13 +19500,476 @@
      "by": "claude",
      "stage": "workshop",
      "text": "Every difference between a solo and an online run (36, from the code: shop and refine, screens between arenas, the run, inside an arena), each tagged with the build that takes it; the plan as nine builds to order First/Next/Later/Skip (S shop and refine, V screens, L boards and BOUNTY, B bosses for everyone, E the rest of the run, X new enemies, W moves, N Nightmare, Y Style showdown); and five questions: R1 how a refine comes online, M1 whose Naira it is, K1 where a gun goes when the bag is full, L1 how a pair goes on the CO-OP board, G1 when to start given the arena 4 gate"
+    },
+    {
+     "at": "2026-12-20T22:49:14+01:00",
+     "by": "you",
+     "stage": "workshop",
+     "text": "Answered the workshop: sent to Claude to build"
+    },
+    {
+     "at": "2026-12-20T22:49:43+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "All my picks: the shop and refine first; S, V, L and four fixes start now; money, storage and the rest wait for a two-PC run past the arena 4 boss"
+    },
+    {
+     "at": "2026-12-20T22:50:46+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Ten cards made, one per build; starting the first: online-shop-and-refine-as-solo-shows-the (with the four fixes); then the screens and the boards"
+    },
+    {
+     "at": "2026-12-20T23:24:48+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Coded and building: the shop view (format 12, 20 rows) and the reward carry each gun's tier and traits, so both PCs write solo's lines: the refine tile with before -> after and ? ? ?, the REFINED card, guns in their tier's colour with every trait, the element screen naming the gun, the restock count, the skill's icon, the guest's true sale price, the rank lifting a gun; the fixes: Majini health by class, the mini-boss's armor, the contract card online. Zero-health walkers: not in the testers' logs, so not built"
+    },
+    {
+     "at": "2026-12-21T00:59:59+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "First build landed (a6a7909f) and on both PCs (test DLL 5C712F52; both PCs need it: the shop's view and the reward offer grew): the online shop and rewards as solo's: guns in their tier's colour with every trait, the refine tile (RARE -> EPIC, its growth, ? ? ?), the REFINED card once bought or taken, CHOOSE AN ELEMENT naming the gun, NEW STOCK's free restocks, the skill's icon, the guest's true sale price, 20 shop rows, a good rank lifting a gun; and three fixes online: the big Majini's health, an armored elite's armor under gun fire, solo's CONTRACT card. Zero health for every class: not bui",
+     "commit": "a6a7909f"
     }
    ],
-   "progress": "Every difference between a solo and an online run (36, from the code: shop and refine, screens between arenas, the run, inside an arena), each tagged with the build that takes it; the plan as nine builds to order First/Next/Later/Skip (S shop and refine, V screens, L boards and BOUNTY, B bosses for everyone, E the rest of the run, X new enemies, W moves, N Nightmare, Y Style showdown); and five questions: R1 how a refine comes online, M1 whose Naira it is, K1 where a gun goes when the bag is full, L1 how a pair goes on the CO-OP board, G1 when to start given the arena 4 gate",
+   "progress": "First build landed (a6a7909f) and on both PCs (test DLL 5C712F52; both PCs need it: the shop's view and the reward offer grew): the online shop and rewards as solo's: guns in their tier's colour with every trait, the refine tile (RARE -> EPIC, its growth, ? ? ?), the REFINED card once bought or taken, CHOOSE AN ELEMENT naming the gun, NEW STOCK's free restocks, the skill's icon, the guest's true sale price, 20 shop rows, a good rank lifting a gun; and three fixes online: the big Majini's health, an armored elite's armor under gun fire, solo's CONTRACT card. Zero health for every class: not bui",
    "workshop": {
     "url": "https://claude.ai/artifact/VAmcKTfqYNKWdALzMfm3mG",
     "title": "Online: the same run as solo"
    },
+   "waiting": "",
+   "decisions": [
+    "Order: S the shop and refine as solo shows them FIRST; V screens, L boards and BOUNTY, B bosses for everyone, E the rest of the run, X new enemies, W moves, N Nightmare NEXT; Y Style showdown LATER",
+    "R1 solo: solo's refine odds and prices online (30/20/15% a shop, one random gun), with solo's look: tier colours, before -> after, ? ? ?, the REFINED card, the element screen naming the gun",
+    "M1 give: each player has their own Naira; everything the team earns is split in half as it is earned, a stop's Naira halved too; in the shop Y gives the partner 1,000 at a time",
+    "K1 own: each player gets solo's run storage online (guns too, with level and tier, sell from it in ORGANIZE); the team box stays for sharing ammo, healing and grenades",
+    "L1 pair: one row for the pair on a separate CO-OP board, both names (host first) and both busts; each player gets the run's BOUNTY with the +10%",
+    "G1 safe: S, V, L and the four fixes go into tester builds now; money (M1), storage (K1), B, E, X, W, N and Y wait for the user's two-PC run past the arena 4 boss",
+    "Decided on the page: four fixes first (big Majini health online, mini-boss armor takes gun hits online, the contract card on the online HUD, zero health for every class online if the logs show walkers); CO-OP board separate with solo's checks, a pair held if either would be; the whole run map online; the 13-row shop cap goes; team perks after this plan; Project Bingo online stays its own card; sol"
+   ],
+   "checks": [
+    {
+     "text": "Online shop, on both PCs: a gun for sale is in its tier's colour and its text lists every trait (element, effects, bonuses), as solo's shop does",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Online shop: a refine tile shows RARE -> EPIC, its bonuses growing and ? ? ? for the new one; buy it: the REFINED card comes up once and the tile then shows the bonus; a refine to Epic goes on to CHOOSE AN ELEMENT with the gun's name",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Online rewards: a refine among them shows solo's lines (? ? ?); take it and the REFINED card comes up",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Online shop: NEW STOCK says how many free restocks are left (a build with free ones), a skill upgrade wears its skill's icon, and a shop with more than 13 offers shows them all",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Online ORGANIZE on the guest: a gun's sale price has no + after it and is what the host pays, with a sale perk too",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Online, an A, S or S+ clear: the reward header ends with its floor (S: ONE RARE OR BETTER) and a gun among the choices is the one lifted",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Online: the big Majini (the fat ones, the tribal big ones, the Gatling, the megaphone one) take as many hits as in solo",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Online: an ARMORED elite's armor wears down under gun fire and breaks with a stagger, as in solo",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Online: take a Bounty Board contract; the next arena shows solo's CONTRACT card on both PCs with its pay and the team's count, green when met, red when one of you is hit",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "a6a7909f"
+   ]
+  },
+  {
+   "id": "online-shop-and-refine-as-solo-shows-the",
+   "title": "Online shop and refine as solo shows them",
+   "ask": "S, the first build: the refine tile in its tier's colour with before -> after and ? ? ?, the REFINED card, guns in their tier's colour with every trait, the element screen naming the gun, a good rank lifting a gun, the restock count, the skill's icon, the guest's true sale price, no 13-row cap; with it the four fixes (big Majini health, mini-boss armor, the contract card, zero health online). R1 solo; order First; G1 safe: now",
+   "source": "You, 2026-12-20, on the \"Online: the same run as solo\" workshop (desk next-online-work): \"fully functional shop, with actual refine and all that, and whatever is left from the solo so it is more like it\"",
+   "area": "online",
+   "priority": "now",
+   "rank": 25,
+   "stage": "testing",
+   "created": "2026-12-20T22:50:31+01:00",
+   "updated": "2026-12-21T00:59:59+01:00",
+   "history": [
+    {
+     "at": "2026-12-20T22:50:31+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-20T22:50:45+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading the solo and online shop code: the refine tile, the REFINED card and the guns' tier colours online, then the four fixes"
+    },
+    {
+     "at": "2026-12-20T23:02:30+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Coding: the online shop view carries each gun's tier and traits (format 12, 20 rows) so both PCs write solo's lines; the refine tile, the REFINED card, the element screen's gun, the restock count, the skill's icon, the true sale price; a good rank lifts a gun online; the armor, Majini health and contract card fixes"
+    },
+    {
+     "at": "2026-12-21T00:59:59+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "First build landed (a6a7909f) and on both PCs (test DLL 5C712F52; both PCs need it: the shop's view and the reward offer grew): the online shop and rewards as solo's: guns in their tier's colour with every trait, the refine tile (RARE -> EPIC, its growth, ? ? ?), the REFINED card once bought or taken, CHOOSE AN ELEMENT naming the gun, NEW STOCK's free restocks, the skill's icon, the guest's true sale price, 20 shop rows, a good rank lifting a gun; and three fixes online: the big Majini's health, an armored elite's armor under gun fire, solo's CONTRACT card. Zero health for every class: not bui",
+     "commit": "a6a7909f"
+    }
+   ],
+   "progress": "First build landed (a6a7909f) and on both PCs (test DLL 5C712F52; both PCs need it: the shop's view and the reward offer grew): the online shop and rewards as solo's: guns in their tier's colour with every trait, the refine tile (RARE -> EPIC, its growth, ? ? ?), the REFINED card once bought or taken, CHOOSE AN ELEMENT naming the gun, NEW STOCK's free restocks, the skill's icon, the guest's true sale price, 20 shop rows, a good rank lifting a gun; and three fixes online: the big Majini's health, an armored elite's armor under gun fire, solo's CONTRACT card. Zero health for every class: not bui",
+   "links": [
+    "https://claude.ai/artifact/VAmcKTfqYNKWdALzMfm3mG"
+   ],
+   "waiting": "",
+   "checks": [
+    {
+     "text": "Online shop, on both PCs: a gun for sale is in its tier's colour and its text lists every trait (element, effects, bonuses), as solo's shop does",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Online shop: a refine tile shows RARE -> EPIC, its bonuses growing and ? ? ? for the new one; buy it: the REFINED card comes up once and the tile then shows the bonus; a refine to Epic goes on to CHOOSE AN ELEMENT with the gun's name",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Online rewards: a refine among them shows solo's lines (? ? ?); take it and the REFINED card comes up",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Online shop: NEW STOCK says how many free restocks are left (a build with free ones), a skill upgrade wears its skill's icon, and a shop with more than 13 offers shows them all",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Online ORGANIZE on the guest: a gun's sale price has no + after it and is what the host pays, with a sale perk too",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Online, an A, S or S+ clear: the reward header ends with its floor (S: ONE RARE OR BETTER) and a gun among the choices is the one lifted",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Online: the big Majini (the fat ones, the tribal big ones, the Gatling, the megaphone one) take as many hits as in solo",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Online: an ARMORED elite's armor wears down under gun fire and breaks with a stagger, as in solo",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Online: take a Bounty Board contract; the next arena shows solo's CONTRACT card on both PCs with its pay and the team's count, green when met, red when one of you is hit",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "a6a7909f"
+   ]
+  },
+  {
+   "id": "online-screens-as-solo-s-stage-clear-run",
+   "title": "Online screens as solo's: stage clear, run map, run end",
+   "ask": "V: the full stage clear, the whole run map with tiers and boss posters, the run's end screen online. Order Next; G1 safe: now",
+   "source": "You, 2026-12-20, on the \"Online: the same run as solo\" workshop (desk next-online-work): \"fully functional shop, with actual refine and all that, and whatever is left from the solo so it is more like it\"",
+   "area": "online",
+   "priority": "next",
+   "rank": 103,
+   "stage": "decided",
+   "created": "2026-12-20T22:50:31+01:00",
+   "updated": "2026-12-20T22:50:45+01:00",
+   "history": [
+    {
+     "at": "2026-12-20T22:50:31+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-20T22:50:45+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Decided on the Online: the same run as solo page: starts now (G1 safe), after the shop and refine"
+    }
+   ],
+   "progress": "Decided on the Online: the same run as solo page: starts now (G1 safe), after the shop and refine",
+   "links": [
+    "https://claude.ai/artifact/VAmcKTfqYNKWdALzMfm3mG"
+   ],
+   "waiting": ""
+  },
+  {
+   "id": "online-runs-on-the-boards-with-bounty",
+   "title": "Online runs on the boards, with BOUNTY",
+   "ask": "L: a CO-OP board (one row for the pair, host first, both busts; L1 pair), BOUNTY with its +10% and the weekly online goal for each player, run-end achievements and kill-type counts online. Order Next; G1 safe: now",
+   "source": "You, 2026-12-20, on the \"Online: the same run as solo\" workshop (desk next-online-work): \"fully functional shop, with actual refine and all that, and whatever is left from the solo so it is more like it\"",
+   "area": "online",
+   "priority": "next",
+   "rank": 104,
+   "stage": "decided",
+   "created": "2026-12-20T22:50:32+01:00",
+   "updated": "2026-12-20T22:50:45+01:00",
+   "history": [
+    {
+     "at": "2026-12-20T22:50:32+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-20T22:50:45+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Decided on the Online: the same run as solo page: starts now (G1 safe), after the shop and refine"
+    }
+   ],
+   "progress": "Decided on the Online: the same run as solo page: starts now (G1 safe), after the shop and refine",
+   "links": [
+    "https://claude.ai/artifact/VAmcKTfqYNKWdALzMfm3mG"
+   ],
+   "waiting": ""
+  },
+  {
+   "id": "online-your-own-naira-and-your-own-stora",
+   "title": "Online: your own Naira and your own storage",
+   "ask": "M1 give: each player's own Naira, the team's pay split in half as earned, a stop's Naira halved, Y in the shop gives the partner 1,000. K1 own: solo's run storage for each player (guns too), the team box stays for consumables. G1: after the user's two-PC run past the arena 4 boss",
+   "source": "You, 2026-12-20, on the \"Online: the same run as solo\" workshop (desk next-online-work): \"fully functional shop, with actual refine and all that, and whatever is left from the solo so it is more like it\"",
+   "area": "online",
+   "priority": "next",
+   "rank": 105,
+   "stage": "decided",
+   "created": "2026-12-20T22:50:32+01:00",
+   "updated": "2026-12-20T22:50:44+01:00",
+   "history": [
+    {
+     "at": "2026-12-20T22:50:32+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-20T22:50:44+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Decided on the Online: the same run as solo page; waits for your two-PC run past the arena 4 boss (G1 safe)"
+    }
+   ],
+   "progress": "Decided on the Online: the same run as solo page; waits for your two-PC run past the arena 4 boss (G1 safe)",
+   "links": [
+    "https://claude.ai/artifact/VAmcKTfqYNKWdALzMfm3mG"
+   ],
+   "waiting": ""
+  },
+  {
+   "id": "bosses-in-every-online-run",
+   "title": "Bosses in every online run",
+   "ask": "B: the 8 bosses in public versions once the Bosses online card passes on two PCs; champion titles, affixes and enrage; Aheri's ammo; Wesker's Uroboros Mkono; a stuck last champion add rescued. Order Next; G1: after the two-PC arena 4 run",
+   "source": "You, 2026-12-20, on the \"Online: the same run as solo\" workshop (desk next-online-work): \"fully functional shop, with actual refine and all that, and whatever is left from the solo so it is more like it\"",
+   "area": "online",
+   "priority": "next",
+   "rank": 106,
+   "stage": "decided",
+   "created": "2026-12-20T22:50:32+01:00",
+   "updated": "2026-12-20T22:50:44+01:00",
+   "history": [
+    {
+     "at": "2026-12-20T22:50:32+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-20T22:50:44+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Decided on the Online: the same run as solo page; waits for your two-PC run past the arena 4 boss (G1 safe)"
+    }
+   ],
+   "progress": "Decided on the Online: the same run as solo page; waits for your two-PC run past the arena 4 boss (G1 safe)",
+   "links": [
+    "https://claude.ai/artifact/VAmcKTfqYNKWdALzMfm3mG"
+   ],
+   "waiting": ""
+  },
+  {
+   "id": "online-the-rest-of-the-run",
+   "title": "Online: the rest of the run",
+   "ask": "E: the 5 stops left out and the soldier's gift, the Empty Pockets and Marked curses, Village, Ancient Ruins, Experimental Facility and The Port, any first arena, Ascension's missing parts, more named guns, CONTINUE after a drop mid-fight with health and ammo. Order Next; G1: after the two-PC arena 4 run",
+   "source": "You, 2026-12-20, on the \"Online: the same run as solo\" workshop (desk next-online-work): \"fully functional shop, with actual refine and all that, and whatever is left from the solo so it is more like it\"",
+   "area": "online",
+   "priority": "next",
+   "rank": 107,
+   "stage": "decided",
+   "created": "2026-12-20T22:50:32+01:00",
+   "updated": "2026-12-20T22:50:44+01:00",
+   "history": [
+    {
+     "at": "2026-12-20T22:50:32+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-20T22:50:44+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Decided on the Online: the same run as solo page; waits for your two-PC run past the arena 4 boss (G1 safe)"
+    }
+   ],
+   "progress": "Decided on the Online: the same run as solo page; waits for your two-PC run past the arena 4 boss (G1 safe)",
+   "links": [
+    "https://claude.ai/artifact/VAmcKTfqYNKWdALzMfm3mG"
+   ],
+   "waiting": ""
+  },
+  {
+   "id": "new-enemies-online",
+   "title": "New enemies online",
+   "ask": "X: Shield, Bomber, Brute, Runner and Leech variants, plaga forms, the Shrieker, the Executioner, mods-folder enemies and big ones breaking in, copied to the partner's PC. Order Next; G1: after the two-PC arena 4 run",
+   "source": "You, 2026-12-20, on the \"Online: the same run as solo\" workshop (desk next-online-work): \"fully functional shop, with actual refine and all that, and whatever is left from the solo so it is more like it\"",
+   "area": "online",
+   "priority": "next",
+   "rank": 108,
+   "stage": "decided",
+   "created": "2026-12-20T22:50:32+01:00",
+   "updated": "2026-12-20T22:50:44+01:00",
+   "history": [
+    {
+     "at": "2026-12-20T22:50:32+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-20T22:50:44+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Decided on the Online: the same run as solo page; waits for your two-PC run past the arena 4 boss (G1 safe)"
+    }
+   ],
+   "progress": "Decided on the Online: the same run as solo page; waits for your two-PC run past the arena 4 boss (G1 safe)",
+   "links": [
+    "https://claude.ai/artifact/VAmcKTfqYNKWdALzMfm3mG"
+   ],
+   "waiting": ""
+  },
+  {
+   "id": "online-moves-and-effects",
+   "title": "Online moves and effects",
+   "ask": "W: Twin Fury's real moves online, Krauser's Mutated Arm on the partner's screen, Claire's Biker Charge burn, Plague's death cloud, element colours on guns, charms that make items, the twin guns. Order Next; G1: after the two-PC arena 4 run",
+   "source": "You, 2026-12-20, on the \"Online: the same run as solo\" workshop (desk next-online-work): \"fully functional shop, with actual refine and all that, and whatever is left from the solo so it is more like it\"",
+   "area": "online",
+   "priority": "next",
+   "rank": 109,
+   "stage": "decided",
+   "created": "2026-12-20T22:50:33+01:00",
+   "updated": "2026-12-20T22:50:44+01:00",
+   "history": [
+    {
+     "at": "2026-12-20T22:50:33+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-20T22:50:44+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Decided on the Online: the same run as solo page; waits for your two-PC run past the arena 4 boss (G1 safe)"
+    }
+   ],
+   "progress": "Decided on the Online: the same run as solo page; waits for your two-PC run past the arena 4 boss (G1 safe)",
+   "links": [
+    "https://claude.ai/artifact/VAmcKTfqYNKWdALzMfm3mG"
+   ],
+   "waiting": ""
+  },
+  {
+   "id": "nightmare-online",
+   "title": "NIGHTMARE online",
+   "ask": "N: Nightmare boss arenas online (second bosses, crews, mutators on both PCs); needs the bosses for everyone first. Order Next; G1: after the two-PC arena 4 run",
+   "source": "You, 2026-12-20, on the \"Online: the same run as solo\" workshop (desk next-online-work): \"fully functional shop, with actual refine and all that, and whatever is left from the solo so it is more like it\"",
+   "area": "online",
+   "priority": "next",
+   "rank": 110,
+   "stage": "decided",
+   "created": "2026-12-20T22:50:33+01:00",
+   "updated": "2026-12-20T22:50:45+01:00",
+   "history": [
+    {
+     "at": "2026-12-20T22:50:33+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-20T22:50:45+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Decided on the Online: the same run as solo page; waits for your two-PC run past the arena 4 boss (G1 safe)"
+    }
+   ],
+   "progress": "Decided on the Online: the same run as solo page; waits for your two-PC run past the arena 4 boss (G1 safe)",
+   "links": [
+    "https://claude.ai/artifact/VAmcKTfqYNKWdALzMfm3mG"
+   ],
+   "waiting": ""
+  },
+  {
+   "id": "style-run-for-two-showdown",
+   "title": "STYLE RUN for two (Showdown)",
+   "ask": "Y: STYLE RUN online as the Showdown picked on 11 Dec (each player's own gauge, points and rank, who won each stage, a SHOWDOWN board). Order Later",
+   "source": "You, 2026-12-20, on the \"Online: the same run as solo\" workshop (desk next-online-work): \"fully functional shop, with actual refine and all that, and whatever is left from the solo so it is more like it\"",
+   "area": "online",
+   "priority": "later",
+   "rank": 44,
+   "stage": "decided",
+   "created": "2026-12-20T22:50:33+01:00",
+   "updated": "2026-12-20T22:50:45+01:00",
+   "history": [
+    {
+     "at": "2026-12-20T22:50:33+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-20T22:50:45+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Decided on the Online: the same run as solo page: Later, after the other builds"
+    }
+   ],
+   "progress": "Decided on the Online: the same run as solo page: Later, after the other builds",
+   "links": [
+    "https://claude.ai/artifact/VAmcKTfqYNKWdALzMfm3mG"
+   ],
    "waiting": ""
   }
  ],
@@ -19513,7 +19978,7 @@
    "url": "https://claude.ai/artifact/VAmcKTfqYNKWdALzMfm3mG",
    "title": "Online: the same run as solo",
    "date": "2026-12-20",
-   "state": "open",
+   "state": "answered",
    "about": "Every difference between a solo and an online run (36, from the code: shop and refine, screens between arenas, the run, inside an arena), each tagged with the build that takes it; the plan as nine builds to order First/Next/Later/Skip (S shop and refine, V screens, L boards and BOUNTY, B bosses for everyone, E the rest of the run, X new enemies, W moves, N Nightmare, Y Style showdown); and five questions: R1 how a refine comes online, M1 whose Naira it is, K1 where a gun goes when the bag is full, L1 how a pair goes on the CO-OP board, G1 when to start given the arena 4 gate"
   },
   {
