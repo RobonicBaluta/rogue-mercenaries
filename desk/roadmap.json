@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-21T12:02:48+01:00",
+ "updated": "2026-12-21T13:17:51+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -20099,9 +20099,9 @@
    "area": "online",
    "priority": "now",
    "rank": 26,
-   "stage": "workshop",
+   "stage": "testing",
    "created": "2026-12-21T11:59:45+01:00",
-   "updated": "2026-12-21T12:02:48+01:00",
+   "updated": "2026-12-21T13:17:51+01:00",
    "history": [
     {
      "at": "2026-12-21T11:59:45+01:00",
@@ -20114,14 +20114,55 @@
      "by": "claude",
      "stage": "workshop",
      "text": "Where online stands (arena 1 plays to its end; RE5 drops the session ~20 s into the stage end; the watch is on all three machines), the road in five steps, and four questions: D1 how I go after the drop (watch run / with a guess / read first), T1 a stand-in for the side you're not playing (on the Deck / on the test PC / none), G2 the arena 4 gate while the drop is open (hold / perks only / open), R2 when testers get 0.3.9k (past arena 4 / after the drop's fix / after a whole run); plus the order of the nine builds after the gate (P M B E T X W N Y). The rocket launcher's shop offers: not a bug"
+    },
+    {
+     "at": "2026-12-21T12:30:22+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "D1 watch, T1 a stand-in on the Deck, G2 keep the gate, R2 the beta once a run passes arena 4; after the gate: P first, then M B E T X W N, Y later"
+    },
+    {
+     "at": "2026-12-21T12:47:41+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "T1: the stand-in built (dev online_stand_in: the stage clear goes on, the first reward, LEAVE SHOP, the partner's vote on routes and stops, a pick's first choice; 1.5 s on each screen first); tests pass; a fresh agent reads it before it lands, then on the Deck"
+    },
+    {
+     "at": "2026-12-21T13:17:51+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "T1 built: the Deck answers the screens between arenas by itself (dev online_stand_in on the Deck): the stage clear goes on, the first reward, LEAVE SHOP, your route and stop votes; you play only the test PC. Test DLL E95DBB18 on both PCs and the Deck (the watch for the drop stays in). D1: the watch run next; G2: the gate holds; R2: 0.3.9k after a run past arena 4; after the gate P first, then M B E T X W N, Y later",
+     "commit": "c41fca75"
     }
    ],
-   "progress": "Where online stands (arena 1 plays to its end; RE5 drops the session ~20 s into the stage end; the watch is on all three machines), the road in five steps, and four questions: D1 how I go after the drop (watch run / with a guess / read first), T1 a stand-in for the side you're not playing (on the Deck / on the test PC / none), G2 the arena 4 gate while the drop is open (hold / perks only / open), R2 when testers get 0.3.9k (past arena 4 / after the drop's fix / after a whole run); plus the order of the nine builds after the gate (P M B E T X W N Y). The rocket launcher's shop offers: not a bug",
+   "progress": "T1 built: the Deck answers the screens between arenas by itself (dev online_stand_in on the Deck): the stage clear goes on, the first reward, LEAVE SHOP, your route and stop votes; you play only the test PC. Test DLL E95DBB18 on both PCs and the Deck (the watch for the drop stays in). D1: the watch run next; G2: the gate holds; R2: 0.3.9k after a run past arena 4; after the gate P first, then M B E T X W N, Y later",
    "workshop": {
     "url": "https://claude.ai/artifact/7sqQWMTXL7vddpA18zZGpL",
     "title": "Online: the next steps"
    },
-   "waiting": ""
+   "waiting": "",
+   "decisions": [
+    "D1 watch: one run with the watch to the drop, then the fix for that one cause (no guess-fix)",
+    "T1 guest: a test-build stand-in on the Deck takes the first reward, leaves the shop, votes with the host and readies by itself, stands still in fights; the user plays only the test PC (off for the guest's own shop and refine checks)",
+    "G2 hold: keep the arena 4 gate; online work is the drop and what the runs show until a run passes the arena 4 boss; solo cards meanwhile",
+    "R2 arena4: 0.3.9k-TesterBuild goes out once the two machines get past the arena 4 boss (seat fix, drop fix, S, V, L)",
+    "Order after the gate: P the 29 perks FIRST; M Naira+storage, B bosses for everyone, E the rest of the run, T online without the test label, X new enemies, W moves, N Nightmare NEXT (X, W, N moved up from my Later); Y Style showdown LATER"
+   ],
+   "checks": [
+    {
+     "text": "Test PC hosts, the Deck joins; start the run on both by hand, then play only the test PC: after arena 1 the Deck goes on from the stage clear, takes the first reward, leaves the shop and votes your route by itself (its log: online stand-in: ...)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "The same run is the watch run (D1): play until the session drops or arena 2 starts, then tell me; both logs say online flag watch: ... a test write trapped (the watch works) at the match start",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "c41fca75"
+   ]
   }
  ],
  "workshops": [
@@ -20129,7 +20170,7 @@
    "url": "https://claude.ai/artifact/7sqQWMTXL7vddpA18zZGpL",
    "title": "Online: the next steps",
    "date": "2026-12-21",
-   "state": "open",
+   "state": "answered",
    "about": "Where online stands (arena 1 plays to its end; RE5 drops the session ~20 s into the stage end; the watch is on all three machines), the road in five steps, and four questions: D1 how I go after the drop (watch run / with a guess / read first), T1 a stand-in for the side you're not playing (on the Deck / on the test PC / none), G2 the arena 4 gate while the drop is open (hold / perks only / open), R2 when testers get 0.3.9k (past arena 4 / after the drop's fix / after a whole run); plus the order of the nine builds after the gate (P M B E T X W N Y). The rocket launcher's shop offers: not a bug (HUNK's launcher comes back each arena)"
   },
   {
