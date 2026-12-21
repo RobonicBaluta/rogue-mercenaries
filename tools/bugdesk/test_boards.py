@@ -458,6 +458,64 @@ try:
     code, p5 = call("/api/boards?tab=short&refresh=1")
     check(p5["source"] == "service" and p5["problem"] is None, "back up: runs_page again")
 
+    # -- everything once a day, what is new otherwise (the user, 2026-12-21: "high egress usage lately, fix")
+    check(bugdesk.boards_keep() is None, "a pretend service's runs are kept in no file")
+    kept = bugdesk.BOARDS_KEEP = TMP / "user-logs" / "boards.json"
+    asked = lambda n: [c["body"].get("after") for c in CALLS[n:] if c.get("action") == "runs_page"]  # noqa: E731
+    desk_of = lambda: boards.Boards(bugdesk.boards_call, bugdesk.boards_review, bugdesk.boards_rest, HERE.parents[1] / "configs" / "economy.json",  # noqa: E731
+                                    bugdesk.boards_keep)
+    top = max(r["id"] for r in RUNS)
+    n = len(CALLS)
+    d1 = desk_of()
+    v1 = d1.suspicious_view()
+    check(asked(n) == [0] and kept.is_file(), f"the first desk reads everything and keeps it ({asked(n)})")
+    n = len(CALLS)
+    d1.suspicious_view(refresh=True)
+    check(asked(n) == [top], f"Refresh within the hour: only what is new ({asked(n)})")
+    d1.full_at -= boards.FULL_AGAIN + 1
+    n = len(CALLS)
+    d1.suspicious_view()
+    d1.suspicious_view(refresh=True)
+    check(asked(n) == [top, 0], f"an hour on: the page's own reads stay small, Refresh reads everything ({asked(n)})")
+    d1.full_at -= boards.FULL_EVERY + 1
+    n = len(CALLS)
+    d1.suspicious_view()
+    check(asked(n) == [0], f"a day on: everything ({asked(n)})")
+    n = len(CALLS)
+    d2 = desk_of()
+    v2 = d2.suspicious_view()
+    same = lambda v: {k: v[k] for k in ("over", "held", "runs", "players_known", "counts", "source")}  # noqa: E731
+    check(asked(n) == [top] and same(v2) == same(v1), f"a desk that starts again reads only what is new and shows the same ({asked(n)})")
+    check(d2.board_view("short")["rows"] == d1.board_view("short")["rows"] and d2.seasons == d1.seasons, "... its board and seasons too")
+    late = add_run(HONEST[0], [arena(1, "Docks", kills=10, score=12000)], length="long", created="2026-12-20T10:00:00+00:00")
+    HELD_LATE = next(r for r in RUNS if r["id"] == VEX_RUN)
+    was = dict(HELD_LATE)
+    HELD_LATE.update(review="held", hidden=True, review_why="held elsewhere", reviewed_at="2026-12-20T11:00:00+00:00")
+    n = len(CALLS)
+    d2.suspicious_view()
+    check(asked(n) == [top] and late in d2.runs and d2.runs[VEX_RUN]["review"] == "held", "a new run and an old run's hold come without reading everything")
+    HELD_LATE.update(was)
+    check(json.loads(kept.read_text(encoding="utf-8"))["last_id"] == top, "the file is not written again for each new run")
+    d2.kept_at -= boards.KEEP_EVERY
+    add_run(HONEST[1], [arena(1, "Docks", kills=10, score=11000)], length="long", created="2026-12-20T10:05:00+00:00")
+    d2.suspicious_view()
+    check(json.loads(kept.read_text(encoding="utf-8"))["last_id"] == max(r["id"] for r in RUNS), "... but after ten minutes")
+    MODE["runs_page"] = "down"
+    n = len(CALLS)
+    v3 = d2.suspicious_view()
+    check(v3["source"] == "service" and "could not be read" in v3["problem"] and v3["runs"] == len(RUNS) and not any(c.get("rest") for c in CALLS[n:]),
+          "a hiccup of the service: said, the runs kept, the public boards not read in its place")
+    MODE["runs_page"] = "on"
+    for what, text in (("cut short", kept.read_text(encoding="utf-8")[:-40]), ("another shape", '{"shape": 0}'), ("not an object", "[]"),
+                       ("no runs", json.dumps({"shape": boards.KEEP_SHAPE, "full_at": 1.0, "last_id": 5, "runs": [], "players": {}, "seasons": []}))):
+        kept.write_text(text, encoding="utf-8")
+        n = len(CALLS)
+        d = desk_of()
+        d.suspicious_view()
+        check(asked(n) == [0] and d.problem is None and len(d.runs) == len(RUNS), f"a file {what}: everything read again")
+    check(not list(kept.parent.glob("*.tmp")), "no part of the file is left")
+    bugdesk.BOARDS_KEEP = None
+
     # -- the page's wiring
     page = (HERE / "index.html").read_text(encoding="utf-8")
     for want in ('data-sec="boards"', 'id="boardcount"', 'id="sec-boards"', 'data-bv="suspicious"', 'id="bdlist"', 'id="bdside"',

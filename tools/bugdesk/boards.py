@@ -10,14 +10,17 @@ best. Held and hidden runs show greyed in their place; each player has a page; n
 
 The runs come from the season-desk function's runs_page (every run, held and hidden ones too, with their records). Until
 that function is deployed, from the public boards (the runs on them, as the game reads them) and the review list (held and
-hidden runs without their records). The desk reads what is new every minute and everything every ten minutes.
+hidden runs without their records). The desk reads what is new every minute. Everything (1.2 MB for 4,300 runs, their records
+in) once a day: the runs read are kept in a file (`keep`), so a desk that starts again reads only what is new. It was every ten
+minutes until 2026-12-21, 130 MB a day of the project's egress (the user: "high egress usage lately, fix"). Between the day's
+reads the review list brings every hold and decision, and a player's new run their name and person.
 
 The boards rank by points and give a person one place, their best run's, under all their player ids (2026-12-21, the user:
 "by points ... best run so someone can't flood the leaderboards"). Who is one person is the database's own answer, on each of
 runs_page's players (`person`, board_people in 20261221150000_boards_by_points.sql); without it each id stands for itself. An
 online run is one row, its host's record, when both players' records are on the boards, as in the game (board_view3).
 
-    boards = Boards(call, review, rest, economy_json)
+    boards = Boards(call, review, rest, economy_json, keep)
     boards.board_view(...), boards.suspicious_view(), boards.players_view(q), boards.player_view(id), boards.run_view(id)
 """
 from __future__ import annotations
@@ -26,13 +29,17 @@ import collections
 import datetime as dt
 import json
 import math
+import os
 import re
 import threading
 import time
 from pathlib import Path
 
 CACHE = 60  # seconds between reads of what is new, unless Refresh
-FULL_EVERY = 600  # seconds between reads of everything (states, names and blocks change)
+FULL_EVERY = 86400  # seconds between reads of everything (a new name without a run, a run gone from the server)
+FULL_AGAIN = 3600  # Refresh reads everything when the last time is longer ago than this, what is new otherwise
+KEEP_EVERY = 600  # seconds between writes of the file with the runs read
+KEEP_SHAPE = 1  # the file's shape: another one is not read
 PAGE = 1000  # runs a read asks for (the REST's and runs_page's most)
 MAX_PAGES = 200
 ROWS = 300  # rows a list shows at most
@@ -373,10 +380,13 @@ class Boards:
 
     call(action, fields) -> dict: the season-desk function (raises Refused or Unreachable); review() -> {held, reports,
     recent, problem}: the review list as the Season tab read it; rest(path) -> list: the project's public REST with the
-    game's own key (raises Unreachable); economy: configs/economy.json, for the game's tabs."""
+    game's own key (raises Unreachable); economy: configs/economy.json, for the game's tabs; keep() -> Path or None: the file
+    with the runs read from the service."""
 
-    def __init__(self, call, review, rest, economy: Path | None = None) -> None:
-        self.call, self.review_of, self.rest, self.economy = call, review, rest, economy
+    def __init__(self, call, review, rest, economy: Path | None = None, keep=lambda: None) -> None:
+        self.call, self.review_of, self.rest, self.economy, self.keep = call, review, rest, economy, keep
+        self.kept_at = 0.0  # when the file was written or read
+        self.looked = False  # the file was looked for (at the first read)
         self.lock = threading.Lock()  # the state below
         self.reading = threading.Lock()  # one read at a time
         self.runs: dict[int, dict] = {}
@@ -392,6 +402,41 @@ class Boards:
         self.sums: Sums | None = None
         self.sig = 0
         self.dirty = True
+
+    # -- the file with the runs read
+    def load_kept(self) -> None:
+        """What an earlier desk read: only runs from the service, whole; anything wrong with the file is no file."""
+        self.looked = True
+        try:
+            path = self.keep()
+            d = json.loads(path.read_text(encoding="utf-8")) if path else None
+            if not isinstance(d, dict) or d.get("shape") != KEEP_SHAPE:
+                return
+            runs = {r["id"]: r for r in d["runs"] if isinstance(r["rc"], dict) or r["rc"] is None}
+            players, seasons, last_id, full_at = dict(d["players"]), list(d["seasons"]), int(d["last_id"]), float(d["full_at"])
+        except (OSError, ValueError, KeyError, TypeError):
+            return
+        if not runs or last_id < max(runs) or not 0 < full_at <= time.time():
+            return
+        with self.lock:
+            self.runs, self.players, self.seasons, self.last_id, self.full_at = runs, players, seasons, last_id, full_at
+            self.source, self.dirty, self.kept_at = "service", True, time.time()
+
+    def save_kept(self) -> None:
+        path = self.keep()
+        if not path:
+            return
+        with self.lock:
+            text = json.dumps({"shape": KEEP_SHAPE, "full_at": self.full_at, "last_id": self.last_id, "runs": list(self.runs.values()),
+                               "players": self.players, "seasons": self.seasons}, ensure_ascii=False, separators=(",", ":"))
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_name(path.name + ".tmp")
+            tmp.write_text(text, encoding="utf-8")
+            os.replace(tmp, path)
+        except OSError:
+            return  # not kept: the next desk reads everything
+        self.kept_at = time.time()
 
     # -- reading
     def read_service(self, after: int) -> tuple[list[dict], list[dict], list[dict]]:
@@ -469,11 +514,16 @@ class Boards:
             if not force and time.time() - self.tried < CACHE:
                 return
             self.tried = time.time()
-            full = not self.runs or time.time() - self.full_at >= FULL_EVERY or force
+            if not self.looked:
+                self.load_kept()
+            full = not self.runs or time.time() - self.full_at >= (FULL_AGAIN if force else FULL_EVERY)
             try:
                 rows, players, seasons = self.read_service(0 if full or self.source != "service" else self.last_id)
                 source, why, full = "service", "", full or self.source != "service"
             except (Refused, Unreachable) as e:
+                if isinstance(e, Unreachable) and self.source == "service" and self.runs:  # a hiccup: no reading it all twice over
+                    self.problem = f"The boards could not be read: {e}"
+                    return
                 why = (f"The season-desk function has no runs_page yet ({e}): the desk shows the runs on the public boards and the "
                        "review list's held and hidden runs (without their records). Deploying functions/season-desk with "
                        "functions/_shared/review.ts brings every run." if isinstance(e, Refused)
@@ -514,6 +564,8 @@ class Boards:
                 self.source, self.source_why = source, why
                 self.dirty = True
             self.read, self.problem = time.time(), None
+            if source == "service" and (full or (rows and time.time() - self.kept_at >= KEEP_EVERY)):
+                self.save_kept()
         finally:
             self.reading.release()
 

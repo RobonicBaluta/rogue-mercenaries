@@ -279,7 +279,7 @@ try:
     check(t.get("online-campaign#1", {}).get("version") == "0.3.7a", "a check marked only in 0.3.7a says 0.3.7a")
     check("bad id" not in t, "a bad check id is not tallied")
 
-    # -- at most once a minute; Refresh after 10 s; since the newest; a whole read every 15 minutes
+    # -- at most once a minute; Refresh after 10 s; since the newest; a whole read every 6 hours
     n = len(CALLS)
     call("/api/testers")
     call("/api/testers?refresh=1")
@@ -293,10 +293,14 @@ try:
     code, v = call("/api/testers")
     check(session(v, "N3W1").get("title") == "Sent by hand · Gus" and CALLS[-1]["since"], "a new upload comes with since")
     gone = UPLOADS.pop(4)  # Dan's: the service dropped it
-    bugdesk.TESTERS.whole = 0
+    bugdesk.TESTERS.whole = time.time() - 5 * 3600
     again()
     code, v = call("/api/testers")
-    check(CALLS[-1]["since"] == "" and not session(v, LOBBY2), "the whole read every 15 minutes drops what the service dropped")
+    check(CALLS[-1]["since"] != "" and session(v, LOBBY2), "five hours after the whole read: only what is new")
+    bugdesk.TESTERS.whole = time.time() - 6 * 3600 - 1
+    again()
+    code, v = call("/api/testers")
+    check(CALLS[-1]["since"] == "" and not session(v, LOBBY2), "the whole read every 6 hours drops what the service dropped")
     UPLOADS.insert(4, gone)
     bugdesk.TESTERS.whole = 0
     again()

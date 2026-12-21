@@ -18,6 +18,7 @@ import contextlib
 import datetime as dt
 import io
 import json
+import os
 import shutil
 import socket
 import sys
@@ -295,6 +296,33 @@ try:
     old = bugdesk.tester_tallies(fresh.all())
     check(old.get("online-bosses#1") == {"version": "0.3.7d", "worked": 1, "didnt": 1, "not_tried": 0, "testers": 2},
           "without proofs the tally is the marks alone, as before")
+
+    # -- each ZIP fetched once (the user, 2026-12-21: "high egress usage lately, fix"): the reader's copy serves the Download
+    zips = bugdesk.TESTER_OUT / "zips"
+    check(sorted(p.name for p in zips.iterdir()) == ["u-ann1.zip", "u-bob1.zip", "u-bob2.zip", "u-crash.zip"],
+          f"the reader keeps the ZIPs it fetched ({sorted(p.name for p in zips.iterdir())})")
+    n = len(FETCHED)
+    code, j = call("/api/testers/download", {"key": f"{LOBBY}-2"})
+    check(code == 200 and len(j["files"]) == 1 and not j["notes"] and len(FETCHED) == n and not (zips / "u-bob2.zip").exists(),
+          f"a Download takes the kept copy, nothing fetched ({j.get('files')}, {FETCHED[n:]})")
+    (zips / "u-crash.zip").write_bytes(b"PK cut short")
+    code, j = call("/api/testers/download", {"key": "Z9Z9"})
+    check(code == 200 and j["files"][0]["files"] == 2 and FETCHED[n:] == ["u-crash"], f"a kept copy of another size is fetched again ({FETCHED[n:]})")
+    os.utime(zips / "u-ann1.zip", (time.time() - bugdesk.ZIP_KEEP - 60,) * 2)
+    bugdesk.TESTERS.drop_old_zips()
+    check(not (zips / "u-ann1.zip").exists() and (zips / "u-bob1.zip").exists(), "a kept ZIP nobody downloaded in a week goes, a newer one stays")
+    check(not list(bugdesk.TESTER_OUT.rglob("*.part")), "no part of a fetch is left")
+    late = bugdesk.TesterLogs()
+    late.merge(late.get(), True)
+    late.whole = time.time() - 2 * 3600
+    late.url_at = {k: 0 for k in late.url_at}
+    check(late.whole_due(), "an unread upload whose address ran out: everything read again after an hour")
+    late.proofs["u-far"] = []
+    check(not late.whole_due(), "... and with every upload read, not before 6 hours")
+    fresh.proof_thread = None
+    fresh.tried = 0
+    fresh.view(read=False)
+    check(fresh.proof_thread is None, "the terminal's list starts no reader")
 
     # -- SESSION.md and Send to Claude
     code, j = call("/api/testers/download", {"key": LOBBY})

@@ -282,6 +282,9 @@ The game's test builds upload each online session's logs and each crash's; Rogue
   `node --test server/supabase/tests/*.ts` runs its tests with the receipt's.
 - `functions/upload-logs`: `POST` the ZIP as the body with `apikey`, `Content-Type: application/zip`, `x-rm-meta`. 201
   `{code, id}`; 400 a bad meta or not a ZIP; 413 over 10 MB; 429 over 20 in 24 hours for that install; 500 not stored.
+  Since v3 (2026-12-21) the copy kept is deflated by `functions/_shared/zip.ts`: the game's ZIP only stores its files, and
+  every download of it counts in the project's egress. The row's `size` is the kept copy's. Checked live: 8,369,127 bytes sent,
+  1,084,314 kept, every file's CRC-32 good (code J78B, "Egress check (Claude)": it goes with the 30-day sweep).
 - `functions/tester-logs`: `GET ?since=<ISO>` with `apikey` and `x-desk-key`; 200 `{uploads: [..., url]}` (signed links valid an
   hour), 401 without a known key. Each call deletes uploads older than 30 days, files first.
 - The desk key: `rm_tester_logs_key.txt` in the Discord bot's folder (../re5modbot); `desk_keys` has its SHA-256 (note

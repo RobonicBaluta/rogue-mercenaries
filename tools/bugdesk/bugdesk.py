@@ -1970,7 +1970,10 @@ LEADERBOARD_H = REPO / "core" / "include" / "rm" / "leaderboard.h"  # kHost and 
 TESTER_API = ""  # empty: https://<kHost>/functions/v1/tester-logs (the desk's test points it at a pretend service)
 TESTER_OUT = REPO / "user-logs" / "testers"
 TESTS_JSON = REPO / "configs" / "tests.json"
-TESTER_POLL, TESTER_FORCED, TESTER_WHOLE = 55, 10, 900  # seconds: between reads, after Refresh, between whole reads
+TESTER_POLL, TESTER_FORCED = 55, 10  # seconds: between reads, after Refresh
+# Seconds between whole reads (each row with a new signed address: what the service dropped goes, an address that ran out comes
+# again), and sooner while an upload whose logs are unread waits for a new address. Every 15 minutes until 2026-12-21.
+TESTER_WHOLE, TESTER_WHOLE_WAITING = 6 * 3600, 3600
 TESTER_DAYS = 30
 TESTER_KINDS = ("session", "crash", "previous", "button")
 MARKS = ("worked", "didnt", "not_tried")
@@ -2252,6 +2255,7 @@ PROOF_LOG_MOST = 64 << 20  # one log in a ZIP, unpacked: more is not read
 PROOFS_MOST = 400          # lines kept per upload
 PROOF_RETRY = 600          # seconds before an upload whose logs could not be read is tried again
 PROOF_URL_AGE = 55 * 60    # a signed address older than this waits for the next read's new one
+ZIP_KEEP = 7 * 86400       # seconds a ZIP the proof reader fetched stays in user-logs/testers/zips for a Download
 
 
 def load_guide(path: Path | None = None) -> dict[str, dict]:
@@ -2351,7 +2355,9 @@ def session_proofs(key: str, credited: list[dict], guide: dict[str, dict]) -> li
 
 class TesterLogs:
     """The service's uploads, kept here between reads (at most one read a minute, `since` the newest one, a whole read
-    every 15 minutes so the ones the service dropped go too)."""
+    every 6 hours so the ones the service dropped go too). Every byte the desk downloads counts in the project's egress (the
+    user, 2026-12-21: "high egress usage lately, fix"), so an upload's ZIP is fetched once: the proof reader keeps it in
+    TESTER_OUT/zips and a Download takes it from there."""
 
     def __init__(self) -> None:
         self.lock = threading.Lock()  # the uploads
@@ -2410,18 +2416,38 @@ class TesterLogs:
                    and now - self.proof_failed.get(u["id"], (0.0, ""))[0] > PROOF_RETRY]
         return sorted(ups, key=lambda u: (iso_ts(u["created_at"]), u["id"]))
 
+    @staticmethod
+    def kept_zip(uid: str) -> Path:
+        """Where the proof reader keeps an upload's ZIP (its id is letters, digits and dashes: clean_upload)."""
+        return TESTER_OUT / "zips" / f"{uid}.zip"
+
+    @staticmethod
+    def have_zip(path: Path | None, u: dict) -> bool:
+        """Is this upload's ZIP there, whole?"""
+        return path is not None and path.is_file() and (not u["size"] or path.stat().st_size == u["size"])
+
+    @staticmethod
+    def drop_old_zips() -> None:
+        """The kept ZIPs nobody downloaded in ZIP_KEEP go, and what a stopped fetch left."""
+        for p in (TESTER_OUT / "zips").glob("*"):
+            with contextlib.suppress(OSError):
+                if time.time() - p.stat().st_mtime > (3600 if p.suffix == ".part" else ZIP_KEEP):
+                    p.unlink()
+
     def read_proofs(self) -> int:
         """Reads the unread uploads' logs for proof lines: a session's ZIP already downloaded is read where it is, any other
-        is fetched into memory from its signed address (nothing kept but the lines). Returns how many were read."""
+        is fetched from its signed address into TESTER_OUT/zips, where a Download finds it. Returns how many were read."""
         n = 0
         saved = {u["id"]: TESTER_OUT / s["folder"] / f"{u['file']}.zip" for s in tester_sessions(self.all()) for u in s["uploads"]}
         for u in self.unread():
             try:
-                local = saved.get(u["id"])
-                if local and local.is_file() and (not u["size"] or local.stat().st_size == u["size"]):
-                    lines = proofs_in_zip(local)
-                else:
-                    lines = proofs_in_zip(self.fetch_bytes(u["url"]))
+                local, kept = saved.get(u["id"]), self.kept_zip(u["id"])
+                if not self.have_zip(local, u):
+                    local = kept
+                    if not self.have_zip(kept, u):
+                        kept.parent.mkdir(parents=True, exist_ok=True)
+                        self.fetch_file(u["url"], kept)
+                lines = proofs_in_zip(local)
             except (DeskError, OSError, urllib.error.URLError, zipfile.BadZipFile, ValueError) as e:
                 self.proof_failed[u["id"]] = (time.time(), one_line(str(e), 200))
                 continue
@@ -2431,6 +2457,7 @@ class TesterLogs:
             n += 1
         if n:
             self.save_proofs()
+        self.drop_old_zips()
         return n
 
     def start_proofs(self) -> None:
@@ -2444,6 +2471,17 @@ class TesterLogs:
 
     def credited(self) -> list[dict]:
         return credited_proofs(self.all(), self.proofs_now())
+
+    def whole_due(self) -> bool:
+        """Is it time to read every upload again?"""
+        age = time.time() - self.whole
+        if age <= TESTER_WHOLE_WAITING:
+            return False
+        if age > TESTER_WHOLE:
+            return True
+        have = self.proofs_now()
+        with self.lock:
+            return any(uid not in have and time.time() - self.url_at.get(uid, 0) >= PROOF_URL_AGE for uid in self.uploads)
 
     def get(self, since: str = "") -> list[dict]:
         """One call to the service: the uploads (since a time), or a TesterProblem that says why not."""
@@ -2499,7 +2537,7 @@ class TesterLogs:
             self.tried = time.time()
             with self.lock:
                 newest = max(self.uploads.values(), key=lambda u: iso_ts(u["created_at"]), default=None)
-            whole = newest is None or time.time() - self.whole > TESTER_WHOLE
+            whole = newest is None or self.whole_due()
             ups = self.get("" if whole else newest["created_at"])
             self.merge(ups, whole)
             if whole:
@@ -2514,9 +2552,11 @@ class TesterLogs:
         with self.lock:
             return list(self.uploads.values())
 
-    def view(self, refresh: bool = False) -> dict:
+    def view(self, refresh: bool = False, read: bool = True) -> dict:
+        """The Tester logs view. `read` False (the terminal's list): no logs are fetched, the process ends before they come."""
         self.refresh(refresh)
-        self.start_proofs()
+        if read:
+            self.start_proofs()
         ups = self.all()
         sessions = tester_sessions(ups)
         guide = load_guide()
@@ -2565,33 +2605,20 @@ class TesterLogs:
         parsed = urllib.parse.urlparse(url or "")
         if parsed.scheme != api.scheme or parsed.netloc != api.netloc:
             raise DeskError(f"not the tester-logs service's address: {parsed.hostname or '(none)'}")
-        tmp = dest.with_name(dest.name + ".part")
+        tmp = dest.with_name(f"{dest.name}.{os.getpid()}-{threading.get_ident()}.part")  # two may fetch the same one at once
         size = 0
         req = urllib.request.Request(url, headers={"User-Agent": "rm-bugdesk"})
-        with urllib.request.urlopen(req, timeout=120) as r, open(tmp, "wb") as out:
-            while chunk := r.read(1 << 20):
-                size += len(chunk)
-                if size > MAX_FILE:
-                    out.close()
-                    tmp.unlink(missing_ok=True)
-                    raise DeskError(f"{dest.name} is over {human_size(MAX_FILE)}: not downloaded")
-                out.write(chunk)
-        tmp.replace(dest)
+        try:
+            with urllib.request.urlopen(req, timeout=120) as r, open(tmp, "wb") as out:
+                while chunk := r.read(1 << 20):
+                    size += len(chunk)
+                    if size > MAX_FILE:
+                        raise DeskError(f"{dest.name} is over {human_size(MAX_FILE)}: not downloaded")
+                    out.write(chunk)
+            tmp.replace(dest)
+        finally:
+            tmp.unlink(missing_ok=True)
         return size
-
-    @staticmethod
-    def fetch_bytes(url: str) -> bytes:
-        """A signed download address's file, into memory (the proof reader's), with fetch_file's checks."""
-        api = urllib.parse.urlparse(tester_service()[0])
-        parsed = urllib.parse.urlparse(url or "")
-        if parsed.scheme != api.scheme or parsed.netloc != api.netloc:
-            raise DeskError(f"not the tester-logs service's address: {parsed.hostname or '(none)'}")
-        req = urllib.request.Request(url, headers={"User-Agent": "rm-bugdesk"})
-        with urllib.request.urlopen(req, timeout=120) as r:
-            data = r.read(MAX_FILE + 1)
-        if len(data) > MAX_FILE:
-            raise DeskError(f"over {human_size(MAX_FILE)}: not read")
-        return data
 
     def download(self, key: str) -> dict:
         """The session's ZIPs into user-logs/testers/<date>-<lobby or code>/<host|guest>-<steam>.zip, each unpacked beside
@@ -2613,9 +2640,13 @@ class TesterLogs:
             with self.lock:
                 url = (self.uploads.get(u["id"]) or {}).get("url", "")
             dest, unpacked = folder / f"{u['file']}.zip", folder / u["file"]
-            if not (dest.is_file() and (not u["size"] or dest.stat().st_size == u["size"])):
+            if not self.have_zip(dest, u):
                 try:
-                    self.fetch_file(url, dest)
+                    kept = self.kept_zip(u["id"])
+                    if self.have_zip(kept, u):  # the proof reader fetched it already
+                        shutil.move(kept, dest)
+                    else:
+                        self.fetch_file(url, dest)
                 except (DeskError, OSError, urllib.error.URLError) as e:
                     notes.append(f"{dest.name}: {e}")
                     continue
@@ -3202,6 +3233,12 @@ class SeasonDesk:
 SEASON = SeasonDesk()
 
 BOARDS_REST = ""  # empty: https://<kHost>/rest/v1/ (the desk's test points it at a pretend one)
+BOARDS_KEEP: Path | None = None  # None: user-logs/boards.json, and no file while a test's pretend service is read
+
+
+def boards_keep() -> Path | None:
+    """The file with the runs the Boards tab read, so a desk that starts again asks only for the new ones."""
+    return BOARDS_KEEP or (None if SEASON_API or BOARDS_REST else REPO / "user-logs" / "boards.json")
 
 
 def boards_call(action: str, fields: dict) -> dict:
@@ -3247,7 +3284,8 @@ def boards_rest(path: str) -> list:
     return data
 
 
-BOARDS = boards.Boards(lambda a, f: boards_call(a, f), lambda: boards_review(), lambda p: boards_rest(p), REPO / "configs" / "economy.json")
+BOARDS = boards.Boards(lambda a, f: boards_call(a, f), lambda: boards_review(), lambda p: boards_rest(p), REPO / "configs" / "economy.json",
+                       lambda: boards_keep())
 
 
 SEASON_BOARD_API = ""  # empty: https://<kHost>/rest/v1/rpc/season_board (the desk's test points it at a pretend one)
@@ -3323,7 +3361,7 @@ def iso_local(iso: str) -> str:
 
 
 def cli_testers() -> int:
-    v = TESTERS.view(refresh=True)
+    v = TESTERS.view(refresh=True, read=False)
     if v["problem"]:
         print(f"bugdesk: {v['problem']['error']}. {v['problem']['fix']}", file=sys.stderr)
         if not v["sessions"]:
@@ -5468,7 +5506,7 @@ def serve(desk: Desk, port: int, open_browser: bool) -> None:
                 self.run(lambda: {"jobs": pcs.jobs_view()})
             elif url.path == "/boards.js":  # the Boards tab (boards.py's side)
                 self.reply(200, (HERE / "boards.js").read_bytes(), "text/javascript; charset=utf-8")
-            elif url.path == "/api/boards":  # a board as the game ranks it, with the desk's filters; ?refresh=1 reads everything now
+            elif url.path == "/api/boards":  # a board as the game ranks it, with the desk's filters; ?refresh=1 reads now (everything when an hour old)
                 one = lambda k, d="": (q.get(k) or [d])[0]  # noqa: E731
                 self.run(lambda: BOARDS.board_view(one("tab"), one("period", "all"), one("day"), one("character"), one("version"),
                                                    one("every") == "1", one("greyed", "1") == "1", refresh="refresh" in q))
