@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-21T17:23:14+01:00",
+ "updated": "2026-12-21T17:33:17+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -20303,9 +20303,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 111,
-   "stage": "asked",
+   "stage": "workshop",
    "created": "2026-12-21T17:23:14+01:00",
-   "updated": "2026-12-21T17:23:14+01:00",
+   "updated": "2026-12-21T17:33:17+01:00",
    "history": [
     {
      "at": "2026-12-21T17:23:14+01:00",
@@ -20318,15 +20318,30 @@
      "by": "you",
      "stage": "asked",
      "text": "Sent to Claude: make a workshop"
+    },
+    {
+     "at": "2026-12-21T17:33:17+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "Lady HUNK, Jill Fairytale and the Village by night: eleven questions (which Lady HUNK, how Lady Death starts, her skill, her first style, how free the ammo is, 10 S+, how strong the eggs are, how secret the outfit is, the night village's place in a run, when it comes out, whose name it carries), a yes or no on each wish and two small extras"
     }
    ],
-   "sent": {
-    "what": "workshop",
-    "at": "2026-12-21T17:23:14+01:00"
-   }
+   "progress": "Lady HUNK, Jill Fairytale and the Village by night: eleven questions (which Lady HUNK, how Lady Death starts, her skill, her first style, how free the ammo is, 10 S+, how strong the eggs are, how secret the outfit is, the night village's place in a run, when it comes out, whose name it carries), a yes or no on each wish and two small extras",
+   "workshop": {
+    "url": "https://claude.ai/artifact/6uJ5NC66unBMdrCdY7i2Fh",
+    "title": "Birthday gift"
+   },
+   "waiting": ""
   }
  ],
  "workshops": [
+  {
+   "url": "https://claude.ai/artifact/6uJ5NC66unBMdrCdY7i2Fh",
+   "title": "Birthday gift",
+   "date": "2026-12-21",
+   "state": "open",
+   "about": "Lady HUNK, Jill Fairytale and the Village by night: eleven questions (which Lady HUNK, how Lady Death starts, her skill, her first style, how free the ammo is, 10 S+, how strong the eggs are, how secret the outfit is, the night village's place in a run, when it comes out, whose name it carries), a yes or no on each wish and two small extras"
+  },
   {
    "url": "https://claude.ai/artifact/7sqQWMTXL7vddpA18zZGpL",
    "title": "Online: the next steps",
