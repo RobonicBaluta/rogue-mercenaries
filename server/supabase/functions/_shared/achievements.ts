@@ -308,22 +308,20 @@ export async function closeSeasons(db: Admin, now: number) {
 }
 
 /** The record boards' first places now (Best in Class, Dream Team, Star of the Show) and World First (the first won run
- * at Ascension 15, one player ever). Each once a wallet. Each board in the game's own order (board_view2): a solo
- * length's by score, then arenas, then time; CO-OP by arenas cleared first; the first run of a tie. */
+ * at Ascension 15, one player ever). Each once a wallet. Each board in the game's own order (board_view3): by score, then
+ * arenas, then time, CO-OP too since 2026-12-21; the first run of a tie. An online record counts by itself here, its partner's
+ * there or not. */
 export async function recordBoards(db: Admin, now: number) {
   // deno-lint-ignore no-explicit-any
-  const best = (b: any, byArenas = false) => {
-    let x = b.eq("hidden", false);
-    if (byArenas) x = x.order("arenas_cleared", { ascending: false });
-    return x.order("ranked", { ascending: false }).order("arenas_cleared", { ascending: false }).order("seconds")
+  const best = (b: any) =>
+    b.eq("hidden", false).order("ranked", { ascending: false }).order("arenas_cleared", { ascending: false }).order("seconds")
       .order("id").limit(1).maybeSingle();
-  };
   const firsts: [string, Row | null][] = [];
   for (const length of ["short", "long", "marathon"]) {
     firsts.push(["lad-class", await q(best(db.from("runs").select("player_id").eq("board", "runs").eq("length", length)
       .eq("players", 1).eq("endless", false)))]);
   }
-  firsts.push(["lad-team", await q(best(db.from("runs").select("player_id").eq("board", "runs").eq("players", 2), true))]);
+  firsts.push(["lad-team", await q(best(db.from("runs").select("player_id").eq("board", "runs").eq("players", 2)))]);
   firsts.push(["lad-show", await q(best(db.from("runs").select("player_id").eq("board", "style")))]);
   const someone = await q(db.from("ach_earned").select("wallet").eq("id", "lad-first").limit(1));
   if (!someone.length) {

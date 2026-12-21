@@ -197,9 +197,8 @@ metal, every PC-counted id's metals by tier, the looks they give with their clai
     a better score than the developer's on a daily they played `sec-dev` (the developer's player id:
     `insert into public.ach_settings (key, value) values ('developer', '<players.id>')`);
   - a season over (not a test one): its BOUNTY top 10 `lad-season`, first `lad-one` (purchases not counted);
-  - record boards at once, each in the game's own order (board_view2): first on a length's solo board (by score, then
-    arenas, then time; endless runs left out) `lad-class`, on CO-OP (arenas cleared first) `lad-team`, on the style board
-    `lad-show`; the first won run at Ascension 15 `lad-first` (one wallet ever).
+  - record boards at once, each in the game's own order (board_view3: by score, then arenas, then time): first on a length's
+    solo board (endless runs left out) `lad-class`, on CO-OP `lad-team`, on the style board `lad-show`; the first won run at Ascension 15 `lad-first` (one wallet ever).
   Each award is a row of `ach_awards` (wallet, id, ref: the day, `season:<id>` or `once`); `ach_earned` counts the times
   (the repeating ones each time) and its points once. The first time brings the achievement's title and badge (hidden
   catalogue items, `owned.via = 'achievement'`).

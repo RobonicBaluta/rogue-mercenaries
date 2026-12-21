@@ -246,7 +246,8 @@ const PAGE_FIELDS = RUN_FIELDS + ", version, ascension, receipt";
 
 /**
  * Every run for the Boards tab, held and hidden ones too, receipts in: `limit` (at most 1000) after the id `after`, oldest
- * first; each page with its players (name, tag, blocked, verified: never the Steam id) and the seasons (none a test).
+ * first; each page with its players (name, tag, blocked, verified: never the Steam id; `person`: one id for all the ids of
+ * one person, the boards' own answer, board_people; null when blocked) and the seasons (none a test).
  */
 async function runsPage(db: Admin, body: Record<string, unknown>): Promise<Answer> {
   const after = body.after === undefined || body.after === 0 ? 0 : runId(body.after);
@@ -256,11 +257,18 @@ async function runsPage(db: Admin, body: Record<string, unknown>): Promise<Answe
   const limit = Math.min(PAGE, want);
   const rows: Row[] = await q(db.from("runs").select(PAGE_FIELDS).gt("id", after).order("id").limit(limit));
   const players = await playersById(db, (rows ?? []).map((r) => r.player_id));
+  const people = new Map<string, string>();
+  const ids = [...players.keys()];
+  for (let i = 0; i < ids.length; i += 200) {
+    const part: Row[] = await q(db.rpc("board_people", { p_players: ids.slice(i, i + 200) }));
+    for (const p of part ?? []) people.set(p.player, p.person);
+  }
   const seasons: Row[] = await q(db.from("seasons").select("id, name, year, starts_at, ends_at, test").order("id"));
   return ok({
     rows: rows ?? [],
     players: [...players.values()].map((p) => ({
       id: p.id, name: p.name ?? null, tag: p.tag ?? null, blocked: !!p.blocked, verified: typeof p.steam_id === "string" && p.steam_id !== "",
+      person: people.get(p.id) ?? null,
     })),
     seasons: (seasons ?? []).filter((s) => !s.test).map((s) => ({ id: s.id, name: s.name, year: s.year, starts_at: s.starts_at, ends_at: s.ends_at })),
     more: (rows ?? []).length === limit,

@@ -66,7 +66,7 @@ def arena(n, map_="Village", kills=30, score=30000, seconds=90.0, hits=3, boss=F
 
 
 def add_run(player, arenas, board="runs", length="short", players=1, asc=0, day=None, created="2026-12-15T10:00:00+00:00", version="0.3.9g",
-            character="chris", review=None, hidden=False, why=None, endless=False):
+            character="chris", review=None, hidden=False, why=None, endless=False, run=None, pair=None):
     NEXT[0] += 1
     rid = NEXT[0]
     total = sum(a["score"] for a in arenas)
@@ -75,6 +75,8 @@ def add_run(player, arenas, board="runs", length="short", players=1, asc=0, day=
                "total": total, "arenas_cleared": sum(1 for a in arenas if a["cleared"]), "arena_count": len(arenas) + 1,
                "seconds": sum(a["seconds"] for a in arenas), "kills": sum(a["kills"] for a in arenas), "completed": False, "end_reason": "died",
                "version": version, "ascension": asc, "seed": "7"}
+    if pair is not None:  # an online run: the same run id on both players' records
+        receipt.update(run=run, online=True, pair=pair)
     RUNS.append({"id": rid, "run_id": receipt["run"], "player_id": player, "board": board, "day": day, "total": total,
                  "ranked": round(total * (1 + 0.1 * asc)), "ascension": asc, "version": version, "created_at": created,
                  "hidden": hidden or review in ("held", "hidden"), "review": review, "review_why": why, "reviewed_at": None, "receipt": receipt})
@@ -116,6 +118,23 @@ COOP_RUN = add_run(HONEST[0], [arena(1, "Village", kills=12, score=12000)], play
 END_RUN = add_run(HONEST[1], [arena(1, "Village", kills=12, score=12000), arena(2, "Village", kills=12, score=11000)], endless=True, created="2026-12-12T11:00:00+00:00")
 PLAYERS = {p: {"id": p, "name": NAMES[p], "tag": f"RM-{i:05d}" if i < 3 else None, "blocked": p == BLOCKED, "verified": i % 2 == 0}
            for i, p in enumerate(list(NAMES))}
+
+# The endless board: by points, not arenas (Honest3 cleared less and scored more), and one place a person: Honest2 again under
+# a second id (a reinstall: the same name), with a run below their best and a hidden one above it. The service says who is who.
+AGAIN = uid(10)
+NAMES[AGAIN] = "Honest2"
+PLAYERS[AGAIN] = {"id": AGAIN, "name": "Honest2", "tag": None, "blocked": False, "verified": False}
+for p in PLAYERS.values():
+    p["person"] = None if p["blocked"] else HONEST[1] if p["id"] == AGAIN else p["id"]
+END_TOP = add_run(HONEST[2], [arena(1, "Rooftops", kills=20, score=26000)], endless=True, created="2026-12-12T12:00:00+00:00")
+END_AGAIN = add_run(AGAIN, [arena(j + 1, "Rooftops", kills=6, score=5000) for j in range(3)], endless=True, created="2026-12-12T13:00:00+00:00")
+END_HID = add_run(AGAIN, [arena(1, "Rooftops", kills=10, score=24000)], endless=True, review="hidden", created="2026-12-12T14:00:00+00:00")
+add_run(HONEST[1], [arena(1, "Rooftops", kills=2, score=1000)], endless=True, review="hidden", created="2026-12-12T15:00:00+00:00")
+# Online runs: each player's own record under the run's id. Honest2 and Honest3's pair is one row, the host's; Honest5's partner
+# never sent theirs, so that run is not on the board.
+PAIR_RUN = add_run(HONEST[1], [arena(1, "Rooftops", kills=20, score=18000)], players=2, run="online_5", pair={"host": True, "partner": HONEST[2]}, created="2026-12-12T16:00:00+00:00")
+PAIR_GUEST = add_run(HONEST[2], [arena(1, "Rooftops", kills=20, score=18000)], players=2, run="online_5", pair={"host": False, "partner": ""}, created="2026-12-12T16:00:05+00:00")
+PAIR_ALONE = add_run(HONEST[4], [arena(1, "Rooftops", kills=20, score=19000)], players=2, run="online_6", pair={"host": True, "partner": ""}, created="2026-12-12T17:00:00+00:00")
 
 # ---- the pretend service and public REST
 PUBLISHABLE, KEY = "sb_publishable_pretend", "desk-key-right-0123456789abcdef0123456789"
@@ -320,9 +339,22 @@ try:
     code, b7 = call("/api/boards?tab=daily&day=2026-12-18")
     check(b7["entries"] == 6 and b7["rows"][0]["id"] == DAILY_TOP, "the daily of 2026-12-18: six, its top first")
     code, b8 = call("/api/boards?tab=endless")
-    check(b8["by_arenas"] and [r["id"] for r in b8["rows"]] == [END_RUN], "the endless board: by arenas")
+    check([(r["place"], r["id"]) for r in b8["rows"]] == [(1, END_TOP), (None, END_HID), (2, END_RUN)] and b8["entries"] == 2,
+          "the endless board: by points, not arenas; one place a person, their best under both their ids, and what is hidden above it")
+    code, b8e = call("/api/boards?tab=endless&every=1&greyed=0")
+    check([r["id"] for r in b8e["rows"]] == [END_TOP, END_RUN, END_AGAIN], "every run is still there with the switch")
+    code, ev = call(f"/api/boards/run?id={END_AGAIN}")
+    check(ev["place"] is None and ev["best_place"] == 2 and ev["best_id"] == END_RUN, "the second id's run: their best's place, under the first")
+    code, ap = call(f"/api/boards/player?id={AGAIN}")
+    check([(x["tab"], x["place"]) for x in ap["places"]] == [("endless", 2)], "the second id's page: the person's place")
     code, b9 = call("/api/boards?tab=coop")
-    check([r["id"] for r in b9["rows"]] == [COOP_RUN], "the co-op board: two-player runs")
+    check([(r["place"], r["id"], r["name"], r.get("partner_name")) for r in b9["rows"]]
+          == [(1, PAIR_RUN, "Honest2", "Honest3"), (2, COOP_RUN, "Honest1", None)] and b9["entries"] == 2,
+          "the co-op board: an online pair is one row; a record whose partner never sent theirs has no place")
+    code, gv = call(f"/api/boards/run?id={PAIR_GUEST}")
+    check(gv["place"] is None and gv["best_place"] == 1 and gv["best_id"] == PAIR_RUN, "the guest's own record: the pair's place")
+    code, b9e = call("/api/boards?tab=coop&every=1")
+    check({r["id"] for r in b9e["rows"]} == {COOP_RUN, PAIR_RUN, PAIR_GUEST, PAIR_ALONE}, "every record with the switch")
     code, b10 = call("/api/boards?tab=short&period=season")
     check("season" in b10["periods"] and b10["period"] == "season" and b10["season"]["name"] == "Winter" and b10["entries"] == 7, "this season, from runs_page")
     code, b11 = call("/api/boards?tab=short&period=week")

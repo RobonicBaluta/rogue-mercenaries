@@ -211,7 +211,7 @@ function bdRowLine(r, opts) {
   return el('button', { type: 'button', class: `bdrow${off ? ' off' : ''}`, 'aria-current': cur ? 'true' : 'false', onclick: () => bdGo('run', r.id),
     title: off ? `${bdState[r.state] || r.state}${r.why ? ': ' + r.why : ''}` : '' },
   el('span', { class: 'pl', text: r.place != null ? String(r.place) : o.board ? '' : '—' }),
-  el('span', { class: 'nm' }, o.board ? `${r.board === 'runs' ? lenWord(r) || 'runs' : r.board}${r.players === 2 ? ' co-op' : ''} · ${new Date(r.at).toLocaleDateString([], { day: 'numeric', month: 'short' })}` : r.name || '?', off ? el('span', { class: 'chip flagbad', style: 'margin-left:6px', text: bdState[r.state] || r.state }) : null,
+  el('span', { class: 'nm' }, o.board ? `${r.board === 'runs' ? lenWord(r) || 'runs' : r.board}${r.players === 2 ? ' co-op' : ''} · ${new Date(r.at).toLocaleDateString([], { day: 'numeric', month: 'short' })}` : (r.name || '?') + (r.partner_name ? ` & ${r.partner_name}` : ''), off ? el('span', { class: 'chip flagbad', style: 'margin-left:6px', text: bdState[r.state] || r.state }) : null,
     r.state === 'fine' ? el('span', { class: 'chip', style: 'margin-left:6px', text: 'fine' }) : null),
   el('span', { class: 'sc', text: fmtN(o.board ? r.total : r.ranked) }),
   el('span', { class: 'n', text: `A${r.asc}` }),
@@ -247,10 +247,9 @@ function bdBoards(j) {
     sel('version', 'Version', [['', 'Every version']].concat(j.versions.map((v) => [v, v])), j.version),
     el('label', { title: 'Every run, not only each player\'s best' }, el('input', { type: 'checkbox', checked: j.every ? true : null, onchange: (e) => bdSet('every', e.target.checked) }), 'Every run'),
     el('label', { title: 'Held and hidden runs, and blocked players\', greyed where they would be' }, el('input', { type: 'checkbox', checked: j.greyed ? true : null, onchange: (e) => bdSet('greyed', e.target.checked) }), 'Held and hidden'));
-  const score = j.by_arenas ? 'Score' : 'Ranked';
   return [bdSource(j), filters,
     el('p', { class: 'bdabout' }, j.about, ` · ${plural(j.entries, j.every ? 'run' : 'player')}`, j.off && j.greyed ? ` · ${j.off} off the boards, greyed` : ''),
-    j.rows.length ? el('div', { class: 'bdtable', role: 'list' }, bdHeader(score), j.rows.map((r) => bdRowLine(r)))
+    j.rows.length ? el('div', { class: 'bdtable', role: 'list' }, bdHeader('Ranked'), j.rows.map((r) => bdRowLine(r)))
       : sEmpty('Nobody on this board', j.days.length ? 'No daily run that day.' : 'No run matches these filters.'),
     j.more ? el('p', { class: 'bdmore', text: `And ${fmtN(j.more)} more (the list shows ${j.rows.length}).` }) : null];
 }

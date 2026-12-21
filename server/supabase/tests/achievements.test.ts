@@ -293,9 +293,9 @@ test("record boards: first on a length, co-op or style board (the game's order),
       run(C, { board: "runs", day: null, length: "long", completed: true, ascension: 15, total: 1 }),
       run(A, { board: "runs", day: null, length: "long", completed: true, ascension: 15, total: 1 }),
       run(E, { board: "runs", day: null, length: "marathon", total: 1 }),
-      // The game's order: CO-OP by arenas cleared first (E's 2 arenas lose to D's 3 though they scored more); an endless
-      // run is no length's solo board (E's is left out of short).
-      run(E, { board: "runs", day: null, players: 2, total: 5000, arenas_cleared: 2 }),
+      // The game's order: CO-OP by score too (E's 9 arenas lose to D's 3 that scored more); an endless run is no length's
+      // solo board (E's is left out of short).
+      run(E, { board: "runs", day: null, players: 2, total: 50, arenas_cleared: 9 }),
       run(E, { board: "runs", day: null, length: "short", endless: true, total: 99999 }),
     ],
   });

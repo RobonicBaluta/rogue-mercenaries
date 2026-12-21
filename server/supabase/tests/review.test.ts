@@ -111,7 +111,11 @@ function world(runs: Record<string, unknown>[], extra: { ledger?: any[]; reports
       reports: extra.reports ?? [],
       owned: [],
     },
-    rpcs: { season_totals: totalsRpc, season_eur: () => 0 },
+    rpcs: {
+      season_totals: totalsRpc, season_eur: () => 0,
+      // One Steam account, one person: Robo and Robo Deck (the rule itself: tests/board_rank_sql.mjs).
+      board_people: ({ p_players }, db) => db.rows("players").filter((p) => !p.blocked && p_players.includes(p.id)).map((p) => ({ player: p.id, person: p.id === B ? A : p.id })),
+    },
   });
 }
 
@@ -373,7 +377,7 @@ test("an online run's two records are held together: a held one holds its partne
 });
 
 test("runs_page: every run, held and hidden too, receipts in, by id; its players without their Steam ids; the seasons", async () => {
-  const runs = [run(), run({ hidden: true, review: "held", review_why: "why", player_id: C }), run({ hidden: true }), run()];
+  const runs = [run(), run({ hidden: true, review: "held", review_why: "why", player_id: C }), run({ hidden: true }), run({ player_id: B })];
   const db = world(runs);
   db.rows("players").find((p) => p.id === C)!.blocked = true;
   db.rows("seasons").push({ id: 9, name: "Test", year: 2026, starts_at: "2026-01-01T00:00:00+00:00", ends_at: "2026-02-01T00:00:00+00:00", test: true });
@@ -385,9 +389,11 @@ test("runs_page: every run, held and hidden too, receipts in, by id; its players
   assert.deepEqual([body.rows[1].hidden, body.rows[1].review, body.rows[1].receipt.arenas.length, body.rows[1].version], [true, "held", 1, "0.3.9b"]);
   assert.deepEqual(body.players.map((p: any) => [p.id, p.name, p.blocked, p.verified]).sort(), [[A, "Robo", false, true], [C, "Other", true, false]]);
   assert.ok(body.players.every((p: any) => !("steam_id" in p)));
+  assert.deepEqual(body.players.map((p: any) => [p.id, p.person]).sort(), [[A, A], [C, null]]);  // C is blocked: nobody's place
   assert.deepEqual(body.seasons.map((s: any) => s.id), [1]);  // a test season left out
   const next = (await deskReview(db, { action: "runs_page", after: body.rows[2].id }, NOW))!.body as any;
   assert.deepEqual([next.rows.map((r: any) => r.id), next.more], [[runs[3].id], false]);
+  assert.deepEqual(next.players.map((p: any) => [p.id, p.person]), [[B, A]]);  // Robo's other id
   assert.equal(((await deskReview(db, { action: "runs_page", limit: 5000 }, NOW))!.body as any).rows.length, 4);  // 1,000 at most
   assert.equal((await deskReview(db, { action: "runs_page", after: -1 }, NOW))!.status, 400);
   assert.equal((await deskReview(db, { action: "runs_page", limit: "x" }, NOW))!.status, 400);

@@ -165,15 +165,18 @@ TEST_CASE("LEADERBOARDS' tabs: the daily, each length, endless, co-op and style,
     CHECK(shortRuns["p_length"] == "short");
     CHECK(shortRuns["p_players"] == 1);
     CHECK(shortRuns["p_endless"] == false);
-    CHECK(shortRuns["p_by_arenas"] == false);
+    CHECK_FALSE(shortRuns.contains("p_by_arenas"));
     CHECK_FALSE(shortRuns.contains("p_day"));
     const auto endless = body(4);
     CHECK(endless["p_endless"] == true);
-    CHECK(endless["p_by_arenas"] == true);
+    // Every board ranks by its points (2026-12-21: ENDLESS and CO-OP ranked by arenas cleared first), and says so.
+    CHECK_FALSE(endless.contains("p_by_arenas"));
+    CHECK(tabs[4].about == "Solo endless runs, by score.");
+    CHECK(tabs[5].about == "Two-player runs (split screen or online), by score.");
     CHECK_FALSE(endless.contains("p_length"));
     const auto coop = body(5);
     CHECK(coop["p_players"] == 2);
-    CHECK(coop["p_by_arenas"] == true);
+    CHECK_FALSE(coop.contains("p_by_arenas"));
     CHECK_FALSE(coop.contains("p_endless"));
     CHECK(body(6)["p_board"] == "style");
     // No player yet (the unlocked package never joins): no own row asked.
@@ -250,7 +253,7 @@ TEST_CASE("board_view2's rows carry their Ascension level and the raised score t
     CHECK(page->rows[0].ranked == 926279);
     CHECK(page->rows[1].ascension == 0);
     // The chase is on the raised scores: 26,279 behind, not 355,130 ahead.
-    const auto up = NextUp(*page, page->rows[1], false);
+    const auto up = NextUp(*page, page->rows[1]);
     REQUIRE(up.has_value());
     CHECK(up->points == 26279);
     CHECK(std::string(kViewPath) == "/rest/v1/rpc/board_view3");  // board_view2 with online pairs as one row (2026-12-21)
@@ -310,7 +313,7 @@ TEST_CASE("What board_view is asked: the tab's filters, the period, a character,
     CHECK_FALSE(shortTab.contains("p_around"));
     const auto endless = nlohmann::json::parse(ViewBody(tabs[4], Period::All, "", "2026-12-03", "", 10, 0));
     CHECK(endless["p_period"] == "all");
-    CHECK(endless["p_by_arenas"] == true);
+    CHECK_FALSE(endless.contains("p_by_arenas"));
     CHECK(endless["p_endless"] == true);
     // Y goes round the three.
     CHECK(NextPeriod(Period::Today) == Period::Week);
@@ -356,13 +359,12 @@ TEST_CASE("The player's place: top percent, ordinals, the next place up and the 
     CHECK(mine->place == 12);
     CHECK(Mine(page, "nobody") == nullptr);
     CHECK(Mine(page, "") == nullptr);
-    const auto up = NextUp(page, *mine, false);
+    const auto up = NextUp(page, *mine);
     REQUIRE(up.has_value());
     CHECK(up->place == 11);
     CHECK(up->points == 2600);
-    CHECK(up->arenas == 0);
-    CHECK_FALSE(NextUp(page, page.rows[0], false).has_value());  // first: nobody to chase
-    CHECK_FALSE(NextUp(page, page.rows[2], false).has_value());  // 10th: places 3 to 9 are not on the page
+    CHECK_FALSE(NextUp(page, page.rows[0]).has_value());  // first: nobody to chase
+    CHECK_FALSE(NextUp(page, page.rows[2]).has_value());  // 10th: places 3 to 9 are not on the page
     const auto around = Around(page, 12, 2);
     REQUIRE(around.size() == 4);
     CHECK(around.front()->place == 10);
@@ -370,11 +372,10 @@ TEST_CASE("The player's place: top percent, ordinals, the next place up and the 
     // A tie above: places 2, 2, then 4 is the next one under them.
     Page tie;
     tie.rows = {row(1, "a", 900, 4), row(2, "b", 800, 4), row(2, "c", 800, 4), row(4, "me", 500, 2)};
-    const auto tieUp = NextUp(tie, tie.rows[3], true);
+    const auto tieUp = NextUp(tie, tie.rows[3]);
     REQUIRE(tieUp.has_value());
     CHECK(tieUp->place == 2);
     CHECK(tieUp->points == 300);
-    CHECK(tieUp->arenas == 2);
 }
 
 TEST_CASE("A report: what is sent and what its answers mean", "[leaderboard]") {

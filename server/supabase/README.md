@@ -211,6 +211,34 @@ own record of an online run under the run's id (`online_<epoch>`, the host's fir
 - Tests: `node --test server/supabase/tests/*.ts` 125 of 125; on PGlite `season_sql.mjs` 15 of 15 and the new
   `board_pairs_sql.mjs` 3 of 3 (it found `paired` NULL for a record without "pair" before the `coalesce`).
 
+## The boards by points, one place a person (2026-12-21)
+
+The user: "the leaderboards should be 1 by points ... we end up with 3rd having 1M and 4th having 4M. 2, it should show best run
+so someone can't flood the leaderboards", "to show, of course we keep them all". ENDLESS and CO-OP ranked by arenas cleared
+first (Tordik's 1,674,267 over 52 arenas above Russosky's 4,601,518 over 42), and five people had a place for each of their
+player ids: a reinstall makes a new one (each new id had joined after the old one's last run).
+
+- `migrations/20261221150000_boards_by_points.sql`: `board_view`, `board_view2` and `board_view3` rank by the points they show
+  (`p_by_arenas` stays a parameter, for the games that send it, and does nothing) and give a person one place, their best run's.
+  `private.board_people()` says who is one person: the same Steam account, else the same name in any case when its ids were
+  used one after the other (each joined after the last run of the ones before it, held and hidden runs counted). A name whose
+  ids played over the same time, or that two Steam accounts have, joins nobody, and neither does the game's own
+  `MERCENARY_XXXX`: anyone can take any name, so a stranger with a playing player's name never takes their place (the second
+  read's finding; by the name alone they did). Two ids on one PC and one Deck, both played, are one place once both are linked
+  to Steam. It answers with one of the person's own ids, never the Steam id. Which ids share a Steam account is not for the
+  public key to list: the `private` schema is not served by the API, and `public.board_people(p_players)` is the service
+  key's only (runs_page's `person`, for the desk). A board asked with an id as `p_player` still finds that person's row.
+- An online pair's row shows when it is the best run of either of the two, so a host can stand on CO-OP more than once, each
+  time as a different partner's best. Rows of the asker's under another of their ids carry the asker's id, so every version
+  finds "YOU". No run is hidden or removed. `board_page` (0.3.4b to 0.3.4g, last posted with on 2026-12-02) stays as it was.
+- `functions/_shared/review.ts` `runs_page`: each player's `person`, so Rogue Desk's Boards tab gives the same places.
+- `functions/_shared/achievements.ts`: Dream Team (`lad-team`) goes to the CO-OP board's new first. Only `season` runs it. It
+  reads the records themselves: an online one counts whether or not its partner's is there.
+- The game stops sending `p_by_arenas` and says "by score"; versions before still say "by arenas cleared, then score" and can
+  give the gap to the next place in arenas. The run's end, after an online run that is neither player's best, says the best
+  stands (it waited for the partner's record).
+- Tests on PGlite: `board_rank_sql.mjs` (11), `board_pairs_sql.mjs` (3).
+
 ## Not built yet
 
 - The Steam sign-in that links a player (Steam's OpenID: no key needed; a one-time code in `link_codes`).

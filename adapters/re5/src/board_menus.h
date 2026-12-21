@@ -179,15 +179,11 @@ inline BoardScreenParts BoardScreen(const rm::Content& content, const BoardInput
             t.youTitle = "YOU, " + metamenus::Caps(Ordinal(mine->place));
             const int top = TopPercent(mine->place, b.page->entries);
             t.youSub = top > 0 ? "top " + std::to_string(top) + " percent" : std::string();
-            const std::string figure = tab.by_arenas ? metamenus::Count(mine->arenas_cleared, "arena", "arenas") + ", " +
-                                                           rm::score::FormatPoints(mine->ranked) + " points"
-                                                     : rm::score::FormatPoints(mine->ranked) + " points";
+            const std::string figure = rm::score::FormatPoints(mine->ranked) + " points";
             if (mine->place == 1) {
                 t.youLine = figure + ". First place.";
-            } else if (const auto up = NextUp(*b.page, *mine, tab.by_arenas)) {
-                t.youLine = figure + ", " +
-                            (up->arenas > 0 ? metamenus::Count(up->arenas, "arena", "arenas") : rm::score::FormatPoints(up->points) + " points") +
-                            " behind " + Ordinal(up->place) + ".";
+            } else if (const auto up = NextUp(*b.page, *mine)) {
+                t.youLine = figure + ", " + rm::score::FormatPoints(up->points) + " points behind " + Ordinal(up->place) + ".";
             } else {
                 t.youLine = figure + ".";
             }
@@ -546,15 +542,19 @@ inline WelcomeParts WelcomeScreen(const std::string& steamName, const std::strin
 /// `runId` this run's ID (a new best when the player's row is it).
 // The row a run's landing is about (2026-12-21, L1 "pair": a player can have several rows on the CO-OP board, one with each
 // partner and their own): the run's own row when the board shows it; else, for an online pair's run, its duo's row (the
-// duo's best stands; none while the partner is not known); else the player's own one-player row, else any row of theirs.
+// duo's best stands; none while the partner is not known), else a row of the player's, with anyone, that ranks at least
+// `ranked` (this run's raised score, 0 not known: the board shows a run that is either one's best, so the player's best
+// stands whatever the partner sends); else the player's own one-player row, else any row of theirs.
 inline const rm::leaderboard::Row* LandingRow(const rm::leaderboard::Page& page, std::string_view me, std::string_view runId,
-                                              bool pair = false, std::string_view partner = {}) {
+                                              bool pair = false, std::string_view partner = {}, std::int64_t ranked = 0) {
     if (me.empty()) return nullptr;
     for (const auto& r : page.rows)
         if (!runId.empty() && r.run_id == runId && r.Played(me)) return &r;
     if (pair) {
         for (const auto& r : page.rows)
             if (!partner.empty() && r.Played(me) && r.Played(partner)) return &r;
+        for (const auto& r : page.rows)
+            if (ranked > 0 && r.Played(me) && r.ranked >= ranked) return &r;
         return nullptr;
     }
     for (const auto& r : page.rows)
@@ -565,9 +565,9 @@ inline const rm::leaderboard::Row* LandingRow(const rm::leaderboard::Page& page,
 inline std::optional<nativemenu::BoardLanding> LandingOf(const rm::leaderboard::Tab& tab, const rm::leaderboard::Page& page, std::string_view me,
                                         rm::leaderboard::Period period, std::int64_t before, std::string_view runId,
                                         const metamenus::TextFn& plain = metamenus::Same, bool pair = false,
-                                        std::string_view partner = {}) {
+                                        std::string_view partner = {}, std::int64_t ranked = 0) {
     using namespace rm::leaderboard;
-    const Row* mine = LandingRow(page, me, runId, pair, partner);
+    const Row* mine = LandingRow(page, me, runId, pair, partner, ranked);
     if (mine == nullptr) return std::nullopt;
     nativemenu::BoardLanding l;
     std::string board = tab.title;
@@ -586,9 +586,8 @@ inline std::optional<nativemenu::BoardLanding> LandingOf(const rm::leaderboard::
     }
     if (mine->place == 1) {
         l.line = "First place.";
-    } else if (const auto up = NextUp(page, *mine, tab.by_arenas)) {
-        l.line = (up->arenas > 0 ? metamenus::Count(up->arenas, "arena", "arenas") : rm::score::FormatPoints(up->points) + " points") + " to " +
-                 Ordinal(up->place) + ".";
+    } else if (const auto up = NextUp(page, *mine)) {
+        l.line = rm::score::FormatPoints(up->points) + " points to " + Ordinal(up->place) + ".";
     }
     return l;
 }

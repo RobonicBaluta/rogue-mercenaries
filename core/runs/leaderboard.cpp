@@ -197,8 +197,7 @@ std::vector<Tab> Tabs(const EconomyConfig& economy) {
             t.board = "runs";
             t.players = 1;
             t.endless = 1;
-            t.by_arenas = true;
-            t.about = "Solo endless runs, by arenas cleared, then score.";
+            t.about = "Solo endless runs, by score.";
             tabs.push_back(std::move(t));
         }
     }
@@ -207,8 +206,7 @@ std::vector<Tab> Tabs(const EconomyConfig& economy) {
         t.title = "CO-OP";
         t.board = "runs";
         t.players = 2;
-        t.by_arenas = true;
-        t.about = "Two-player runs (split screen or online), by arenas\ncleared, then score.";
+        t.about = "Two-player runs (split screen or online), by score.";
         tabs.push_back(std::move(t));
     }
     if (economy.style.enabled) {
@@ -236,7 +234,7 @@ int TabFor(const std::vector<Tab>& tabs, const RunReceipt& record) {
 }
 
 std::string BoardBody(const Tab& tab, std::string_view day, std::string_view player_id, int limit) {
-    json j = {{"p_board", tab.board}, {"p_by_arenas", tab.by_arenas}, {"p_limit", limit}};
+    json j = {{"p_board", tab.board}, {"p_limit", limit}};
     if (tab.today) j["p_day"] = std::string(day);
     if (!tab.length.empty()) j["p_length"] = tab.length;
     if (tab.players > 0) j["p_players"] = tab.players;
@@ -358,7 +356,7 @@ Period NextPeriod(Period period) {
 
 std::string ViewBody(const Tab& tab, Period period, std::string_view character, std::string_view day, std::string_view player_id,
                      int limit, int around) {
-    json j = {{"p_board", tab.board}, {"p_period", PeriodId(period)}, {"p_by_arenas", tab.by_arenas}, {"p_limit", limit}};
+    json j = {{"p_board", tab.board}, {"p_period", PeriodId(period)}, {"p_limit", limit}};
     if (!day.empty()) j["p_day"] = std::string(day);
     if (!tab.length.empty()) j["p_length"] = tab.length;
     if (tab.players > 0) j["p_players"] = tab.players;
@@ -409,7 +407,7 @@ std::string Ordinal(std::int64_t n) {
     return std::to_string(n) + suffix;
 }
 
-std::optional<Chase> NextUp(const Page& page, const Row& mine, bool by_arenas) {
+std::optional<Chase> NextUp(const Page& page, const Row& mine) {
     const Row* above = nullptr;
     for (const Row& r : page.rows) {
         if (r.place < mine.place && (above == nullptr || r.place > above->place)) above = &r;
@@ -423,7 +421,6 @@ std::optional<Chase> NextUp(const Page& page, const Row& mine, bool by_arenas) {
     Chase c;
     c.place = above->place;
     c.points = std::max<std::int64_t>(0, above->ranked - mine.ranked);
-    c.arenas = by_arenas ? std::max(0, above->arenas_cleared - mine.arenas_cleared) : 0;
     return c;
 }
 

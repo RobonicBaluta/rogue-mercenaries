@@ -12,6 +12,11 @@ The runs come from the season-desk function's runs_page (every run, held and hid
 that function is deployed, from the public boards (the runs on them, as the game reads them) and the review list (held and
 hidden runs without their records). The desk reads what is new every minute and everything every ten minutes.
 
+The boards rank by points and give a person one place, their best run's, under all their player ids (2026-12-21, the user:
+"by points ... best run so someone can't flood the leaderboards"). Who is one person is the database's own answer, on each of
+runs_page's players (`person`, board_people in 20261221150000_boards_by_points.sql); without it each id stands for itself. An
+online run is one row, its host's record, when both players' records are on the boards, as in the game (board_view3).
+
     boards = Boards(call, review, rest, economy_json)
     boards.board_view(...), boards.suspicious_view(), boards.players_view(q), boards.player_view(id), boards.run_view(id)
 """
@@ -88,13 +93,13 @@ RULES = [  # the sum, in words, for the page
 REVIEWS = ("held", "hidden", "approved", "fine")
 BANDS = {0: "A0", 1: "A1-4", 5: "A5-9", 10: "A10-14", 15: "A15+"}
 TABS = [  # the game's LEADERBOARDS tabs (core/runs/leaderboard.cpp Tabs) when configs/economy.json cannot be read
-    {"id": "daily", "title": "DAILY", "board": "daily", "today": True, "length": "", "players": 0, "endless": -1, "by_arenas": False},
-    {"id": "short", "title": "SHORT", "board": "runs", "today": False, "length": "short", "players": 1, "endless": 0, "by_arenas": False},
-    {"id": "long", "title": "LONG", "board": "runs", "today": False, "length": "long", "players": 1, "endless": 0, "by_arenas": False},
-    {"id": "marathon", "title": "MARATHON", "board": "runs", "today": False, "length": "marathon", "players": 1, "endless": 0, "by_arenas": False},
-    {"id": "endless", "title": "ENDLESS", "board": "runs", "today": False, "length": "", "players": 1, "endless": 1, "by_arenas": True},
-    {"id": "coop", "title": "CO-OP", "board": "runs", "today": False, "length": "", "players": 2, "endless": -1, "by_arenas": True},
-    {"id": "style", "title": "STYLE", "board": "style", "today": False, "length": "", "players": 1, "endless": -1, "by_arenas": False},
+    {"id": "daily", "title": "DAILY", "board": "daily", "today": True, "length": "", "players": 0, "endless": -1},
+    {"id": "short", "title": "SHORT", "board": "runs", "today": False, "length": "short", "players": 1, "endless": 0},
+    {"id": "long", "title": "LONG", "board": "runs", "today": False, "length": "long", "players": 1, "endless": 0},
+    {"id": "marathon", "title": "MARATHON", "board": "runs", "today": False, "length": "marathon", "players": 1, "endless": 0},
+    {"id": "endless", "title": "ENDLESS", "board": "runs", "today": False, "length": "", "players": 1, "endless": 1},
+    {"id": "coop", "title": "CO-OP", "board": "runs", "today": False, "length": "", "players": 2, "endless": -1},
+    {"id": "style", "title": "STYLE", "board": "style", "today": False, "length": "", "players": 1, "endless": -1},
 ]
 PERIODS = ("all", "season", "week", "today")
 RUN_SELECT = "id,run_id,player_id,board,day,total,ranked,ascension,version,created_at,review,review_why,reviewed_at,receipt"
@@ -428,6 +433,33 @@ class Boards:
                 last = str(page[-1].get("id") or "")
         return rows, players
 
+    def person(self, player: str) -> str:
+        """The one id that stands for all of a person's ids."""
+        return self.players.get(player, {}).get("person") or player
+
+    def theirs(self, row: dict, player: str) -> bool:
+        """Is a board's row this player's (under any of their ids, or as the other one of an online pair)?"""
+        return self.person(player) in (self.person(row["player"]), self.person(row.get("partner") or ""))
+
+    @staticmethod
+    def pairs(runs: list[dict]) -> dict[int, dict | None]:
+        """The online records with a "pair" among `runs` (the ones on the boards), as board_view3 pairs them: a host's record ->
+        its guest's; one that has no partner here, or is a guest's -> None."""
+        pair = lambda r: p if isinstance(p := (r["rc"] or {}).get("pair"), dict) else None  # noqa: E731
+        by: dict[str, list[dict]] = collections.defaultdict(list)
+        for r in sorted(runs, key=lambda r: r["at"]):
+            if pair(r) is not None:
+                by[r["run_id"]].append(r)
+        out: dict[int, dict | None] = {}
+        for rs in by.values():
+            out.update({r["id"]: None for r in rs})
+            found = next(((h, g) for h in rs if pair(h).get("host") is True for g in rs
+                          if pair(g).get("host") is not True and g["player"] != h["player"]
+                          and pair(h).get("partner") in ("", None, g["player"]) and pair(g).get("partner") in ("", None, h["player"])), None)
+            if found:
+                out[found[0]["id"]] = found[1]
+        return out
+
     def refresh(self, force: bool = False) -> None:
         if not force and time.time() - self.tried < CACHE:
             return
@@ -472,7 +504,8 @@ class Boards:
                         was = self.players.get(pid, {})
                         self.players[pid] = {"name": _text(p.get("name"), 60) or was.get("name", ""), "tag": _text(p.get("tag"), 12) or was.get("tag", ""),
                                              "blocked": p.get("blocked") is True if "blocked" in p else was.get("blocked", False),
-                                             "verified": p.get("verified") is True}
+                                             "verified": p.get("verified") is True,
+                                             "person": _text(p.get("person"), 40) if "person" in p else was.get("person", "")}
                 if seasons:
                     self.seasons = [{"id": _int(s.get("id")), "name": _text(s.get("name"), 40), "year": _int(s.get("year")),
                                      "starts_at": _text(s.get("starts_at"), 40), "ends_at": _text(s.get("ends_at"), 40)} for s in seasons]
@@ -552,11 +585,11 @@ class Boards:
             for ln in ladder.get("lengths") or []:
                 if isinstance(ln, dict) and ln.get("id"):
                     tabs.append({"id": ln["id"], "title": str(ln.get("name") or ln["id"]).upper(), "board": "runs", "today": False, "length": ln["id"],
-                                 "players": 1, "endless": 0, "by_arenas": False})
+                                 "players": 1, "endless": 0})
             end = ladder.get("endless") or {}
             if end.get("id"):
                 tabs.append({"id": "endless", "title": str(end.get("name") or "Endless").upper(), "board": "runs", "today": False, "length": "",
-                             "players": 1, "endless": 1, "by_arenas": True})
+                             "players": 1, "endless": 1})
         tabs.append(dict(TABS[5]))
         if (e.get("style") or {}).get("enabled", True):
             tabs.append(dict(TABS[6]))
@@ -607,10 +640,9 @@ class Boards:
                 "unt": [sum(1 for a in fights if a["hits"] == 0), len(fights)]}
 
     @staticmethod
-    def sort_key(r: dict, by_arenas: bool) -> tuple:
+    def sort_key(r: dict) -> tuple:
         rc = r["rc"] or {}
-        cleared = _int(rc.get("arenas_cleared"))
-        return (-(cleared if by_arenas else 0), -r["ranked"], -cleared, _num(rc.get("seconds")), r["at"])
+        return (-r["ranked"], -_int(rc.get("arenas_cleared")), _num(rc.get("seconds")), r["at"])
 
     def current_season(self) -> dict | None:
         now = dt.datetime.now(dt.timezone.utc).isoformat()
@@ -668,27 +700,34 @@ class Boards:
             pool = [r for r in pool if (r["rc"] or {}).get("character") == character]
         if version:
             pool = [r for r in pool if r["version"] == version]
-        key = lambda r: self.sort_key(r, t["by_arenas"])  # noqa: E731
+        key = self.sort_key
         shown = [r for r in pool if self.on_boards(r)]
         off = [r for r in pool if not self.on_boards(r)]
+        pairs = self.pairs(shown)
         if not every:
             best: dict[str, dict] = {}
-            for r in sorted(shown, key=key):
-                best.setdefault(r["player"], r)
-            shown = list(best.values())
+            for r in sorted((r for r in shown if pairs.get(r["id"], r) is not None), key=key):
+                for x in (r, pairs.get(r["id"])):
+                    if x is not None:
+                        best.setdefault(self.person(x["player"]), r)
+            shown = list({r["id"]: r for r in best.values()}.values())
             mine = {p: key(r) for p, r in best.items()}
             off_best: dict[str, dict] = {}
             for r in sorted(off, key=key):
-                if r["player"] not in off_best and (r["player"] not in mine or key(r) < mine[r["player"]]):
-                    off_best[r["player"]] = r
+                who = self.person(r["player"])
+                if who not in off_best and (who not in mine or key(r) < mine[who]):
+                    off_best[who] = r
             off = list(off_best.values())
         shown.sort(key=key)
         rows, place, prev = [], 0, None
         for i, r in enumerate(shown):
-            k = key(r)[:4]
+            k = key(r)[:3]
             if k != prev:
                 place, prev = i + 1, k
-            rows.append({**self.row(r, s), "place": place})
+            row = {**self.row(r, s), "place": place}
+            if guest := pairs.get(r["id"]):
+                row.update(partner=guest["player"], partner_name=self.players.get(guest["player"], {}).get("name") or "?")
+            rows.append(row)
         if greyed:
             for r in off:
                 rows.append({**self.row(r, s), "place": None})
@@ -697,18 +736,18 @@ class Boards:
         return {**self.head(s), "tabs": [{"id": x["id"], "title": x["title"]} for x in tabs], "tab": t["id"], "about": self.tab_about(t),
                 "period": period, "periods": periods, "season": season, "day": day, "days": days, "today": today,
                 "character": character, "characters": characters, "version": version, "versions": versions, "every": every, "greyed": greyed,
-                "by_arenas": t["by_arenas"], "entries": entries, "off": len(off), "rows": rows[:ROWS], "more": max(0, len(rows) - ROWS)}
+                "entries": entries, "off": len(off), "rows": rows[:ROWS], "more": max(0, len(rows) - ROWS)}
 
     @staticmethod
     def tab_about(t: dict) -> str:
         if t["today"]:
             return "The day's daily runs: the same for everyone, one try."
         if t["players"] == 2:
-            return "Two-player runs (split screen or online), by arenas cleared, then score."
+            return "Two-player runs (split screen or online), by score."
         if t["board"] == "style":
             return "Style runs, by style points."
         if t["endless"] == 1:
-            return "Solo endless runs, by arenas cleared, then score."
+            return "Solo endless runs, by score (Ascension adds 10% a level)."
         return f"Solo {t['title'].lower()} runs, by score (Ascension adds 10% a level)."
 
     def suspicious_view(self, every: bool = False, refresh: bool = False) -> dict:
@@ -802,7 +841,7 @@ class Boards:
             mine = [r for r in runs if self.in_tab(r, t) and self.on_boards(r) and not t["today"]]
             if mine:
                 v = self.board_view(t["id"], "all", greyed=False)
-                at = next((x for x in v["rows"] if x["player"] == pid), None)
+                at = next((x for x in v["rows"] if self.theirs(x, pid)), None)
                 places.append({"tab": t["id"], "title": t["title"], "place": at["place"] if at else None, "entries": v["entries"],
                                "ranked": max(r["ranked"] for r in mine)})
         return {**self.head(s), "id": pid, "name": info.get("name") or "?", "tag": info.get("tag") or "", "blocked": bool(info.get("blocked")),
@@ -823,7 +862,7 @@ class Boards:
         if t and not t["today"]:
             v = self.board_view(t["id"], "all", greyed=False)
             place = next((x["place"] for x in v["rows"] if x["id"] == rid), None)
-            best = next((x for x in v["rows"] if x["player"] == r["player"]), None)
+            best = next((x for x in v["rows"] if self.theirs(x, r["player"])), None)
         elif t:
             v = self.board_view(t["id"], day=r["day"], greyed=False)
             place = next((x["place"] for x in v["rows"] if x["id"] == rid), None)

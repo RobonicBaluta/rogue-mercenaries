@@ -4603,7 +4603,7 @@ std::optional<nativemenu::BoardLanding> LandingFor(const rm::RunSummary& s) {
             }
             if (l.page) {
                 if (auto landing = boardmenus::LandingOf(tab, *l.page, g_boards.who.id, LandingPeriod(tab), l.before, s.run_id, Plain,
-                                                         l.pair, l.partner))
+                                                         l.pair, l.partner, l.ranked))
                     return landing;
             }
             if (l.pair) {  // an online run: its row waits for the partner's record (L1 "pair")
@@ -4626,8 +4626,9 @@ void AskOnlineLandingAgain(const std::string& runId, double now) {
         now < next)
         return;
     if (l.tab < 0 || l.tab >= static_cast<int>(g_boards.tabs.size())) return;
-    // There: the run's own row, or its duo's that ranks at least as high (the duo's best stands whatever the partner sends).
-    if (const auto* row = l.page ? boardmenus::LandingRow(*l.page, g_boards.who.id, l.runId, true, l.partner) : nullptr;
+    // There: the run's own row, or its duo's or another of the player's that ranks at least as high (that best stands
+    // whatever the partner sends).
+    if (const auto* row = l.page ? boardmenus::LandingRow(*l.page, g_boards.who.id, l.runId, true, l.partner, l.ranked) : nullptr;
         row && (row->run_id == l.runId || row->ranked >= l.ranked))
         return;
     next = now + 8.0;
@@ -4764,7 +4765,9 @@ void DriveBoards(double now) {
             auto& l = g_boards.landing;
             l.call = 0;
             const auto page = a.status == 200 ? rm::leaderboard::ParsePage(a.body) : std::nullopt;
-            const rm::leaderboard::Row* mine = page ? boardmenus::LandingRow(*page, g_boards.who.id, l.runId, l.pair, l.partner) : nullptr;
+            const std::int64_t ranked = l.stage == Stage::After ? l.ranked : 0;
+            const rm::leaderboard::Row* mine =
+                page ? boardmenus::LandingRow(*page, g_boards.who.id, l.runId, l.pair, l.partner, ranked) : nullptr;
             if (l.stage == Stage::Before) {
                 l.before = mine != nullptr ? mine->place : 0;
                 l.stage = Stage::Sending;

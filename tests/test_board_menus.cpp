@@ -67,7 +67,7 @@ TEST_CASE("LEADERBOARDS: one board at a time, a placeholder while it loads, its 
     endless.rows[0].hits = 2;
     endless.rows[0].version = "0.3.4h";
     endless.rows[0].arenas = {{1, "Village", false, 21800, 200.0, 61, 0, true}, {2, "Mines", true, 22950, 225.0, 64, 1, true}};
-    boards[4].page = endless;                          // ENDLESS: by arenas
+    boards[4].page = endless;                          // ENDLESS
 
     boardmenus::BoardInputs in;
     in.tabs = &tabs;
@@ -135,10 +135,10 @@ TEST_CASE("LEADERBOARDS: one board at a time, a placeholder while it loads, its 
     CHECK_FALSE(t.rows[find("lb/4/me")].gapBefore);
     CHECK(t.rows[find("lb/4/me")].mine);
     CHECK(t.canJump);
-    // The player's own place: its ordinal, top percent, the arena or points to the next one up.
+    // The player's own place: its ordinal, top percent, the points to the next one up.
     CHECK(t.tabs[4].youTitle == "YOU, 12TH");
     CHECK(t.tabs[4].youSub == "top 4 percent");
-    CHECK(t.tabs[4].youLine == "6 arenas, 58,630 points, 2,600 points behind 11th.");
+    CHECK(t.tabs[4].youLine == "58,630 points, 2,600 points behind 11th.");
     CHECK(t.tabs[2].youTitle == "YOU");  // on no board yet
     CHECK(t.tabs[2].youSub == "not on this board this week");
     CHECK(t.tabs[0].youTitle.empty());   // still loading

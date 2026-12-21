@@ -16,6 +16,7 @@ const G = "bbbbbbbb-0000-4000-8000-000000000002"; // joins
 const S = "bbbbbbbb-0000-4000-8000-000000000003"; // split screen
 const X = "bbbbbbbb-0000-4000-8000-000000000004"; // someone else
 const K = "bbbbbbbb-0000-4000-8000-000000000005"; // blocked
+const O = "bbbbbbbb-0000-4000-8000-000000000006"; // an old build
 
 let db;
 const q = async (sql, params = []) => (await db.query(sql, params)).rows;
@@ -35,7 +36,7 @@ before(async () => {
   await db.exec(`
     insert into public.players (id, secret_hash, name, steam_id, blocked) values
       ('${H}', 'x', 'SUPER HOT', '76561198000000001', false), ('${G}', 'x', 'Grindin', null, false), ('${S}', 'x', 'Couch', null, false),
-      ('${X}', 'x', 'Stranger', null, false), ('${K}', 'x', 'Blocked', null, true);
+      ('${X}', 'x', 'Stranger', null, false), ('${K}', 'x', 'Blocked', null, true), ('${O}', 'x', 'Old build', null, false);
   `);
 });
 
@@ -84,7 +85,8 @@ test("an online pair is one row: the host's record, its guest beside it; each re
   assert.equal((await board(", p_character => 'sheva'")).length, 1);
 });
 
-test("each duo's best run counts once, whoever hosted; a player is in each duo's row and their own", async () => {
+// Since 20261221150000_boards_by_points.sql a row is there when it is either player's best run (board_rank_sql.mjs).
+test("each duo's best run counts once, whoever hosted; a player is in the row that is their partner's best", async () => {
   await addRun(G, "online_2", { total: 60000, character: "sheva", ...host(H) });
   await addRun(H, "online_2", { total: 60000, ...guest(G) });
   await addRun(H, "online_3", { total: 45000, ...host(X) });
@@ -115,10 +117,10 @@ test("a pair needs both records on the boards, each naming the other where it na
   await addRun(S, "online_8", { total: 95000, ...host("") });
   assert.equal((await board()).length, before);
   // An online record from before the pair: one player's row, as before.
-  await addRun(X, "online_9", { total: 30000 });
+  await addRun(O, "online_9", { total: 30000 });
   const rows = await board();
   assert.equal(rows.length, before + 1);
-  assert.deepEqual(rows.at(-1).player, X);
+  assert.deepEqual(rows.at(-1).player, O);
   assert.equal(rows.at(-1).partner, null);
   // The runs' columns from the stored record.
   const cols = await q("select run_id, player_id, pair_host, pair_partner, paired from public.runs where run_id in ('online_1', 'online_9') order by id");

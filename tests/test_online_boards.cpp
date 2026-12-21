@@ -592,6 +592,12 @@ TEST_CASE("After an online run: its landing is the run's own row, else its duo's
     CHECK(LandingRow(page, "me", "online_9", true, "p-host") == &page.rows[1]);
     CHECK(LandingRow(page, "me", "online_9", true, "") == nullptr);
     CHECK(LandingRow(page, "me", "online_9", true, "p-nobody") == nullptr);
+    // The board shows a run that is either one's best: with a better one with someone else, theirs stands and nothing is
+    // waited for; a run above all of theirs waits for the partner's record.
+    CHECK(LandingRow(page, "me", "online_9", true, "p-nobody", 80000) == &page.rows[0]);
+    CHECK(LandingRow(page, "me", "online_9", true, "", 90000) == &page.rows[0]);
+    CHECK(LandingRow(page, "me", "online_9", true, "p-nobody", 90001) == nullptr);
+    CHECK(LandingRow(page, "me", "online_9", true, "p-host", 80000) == &page.rows[1]);
     // A split-screen run: the player's own row, not a pair's above it.
     CHECK(LandingRow(page, "me", "split_2", false) == &page.rows[2]);
     CHECK(LandingRow(page, "", "online_7", true, "p-host") == nullptr);
@@ -601,6 +607,11 @@ TEST_CASE("After an online run: its landing is the run's own row, else its duo's
     REQUIRE(l.has_value());
     CHECK(l->place == "3RD");
     CHECK(l->chips.front() == "YOUR BEST STANDS");
+    const auto other = rmre5::boardmenus::LandingOf(tabs[0], page, "me", leaderboard::Period::Week, 0, "online_9", rmre5::metamenus::Same, true, "p-nobody", 80000);
+    REQUIRE(other.has_value());
+    CHECK(other->place == "1ST");
+    CHECK(other->chips.front() == "YOUR BEST STANDS");
+    CHECK_FALSE(rmre5::boardmenus::LandingOf(tabs[0], page, "me", leaderboard::Period::Week, 0, "online_9", rmre5::metamenus::Same, true, "p-nobody", 95000).has_value());
 }
 
 TEST_CASE("CO-OP board: an online pair's one row, the host first, both busts, and either player's own", "[online][online_boards][menu]") {

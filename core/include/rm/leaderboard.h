@@ -31,7 +31,8 @@ inline constexpr const char* kBoardPath = "/rest/v1/rpc/board_page";
 // board_view (server/supabase/migrations/20261203090000_board_view.sql) and the function report. Ascension (2026-12-08):
 // board_view2 (20261208100000_ascension.sql) ranks by the score raised 10% a level, each row with its level.
 // board_view3 (2026-12-21, the "Online: the same run as solo" workshop's L): board_view2 with an online pair's two records as one
-// row, its partner's columns beside the host's.
+// row, its partner's columns beside the host's. Every board ranks by the points it shows, a person's best run once
+// (20261221150000_boards_by_points.sql, 2026-12-21).
 inline constexpr const char* kViewPath = "/rest/v1/rpc/board_view3";
 inline constexpr const char* kReportPath = "/functions/v1/report";
 
@@ -95,7 +96,6 @@ struct Tab {
     std::string length;     // a length id ("" any)
     int players = 0;        // 1 or 2 (0 any)
     int endless = -1;       // 1 endless runs only, 0 none, -1 any
-    bool by_arenas = false; // ranked by arenas cleared first
     std::string about;      // a line saying what it ranks
 };
 /// DAILY, then one tab a ladder length (solo, not endless), ENDLESS, CO-OP (two-player runs of any length) and STYLE.
@@ -193,14 +193,12 @@ const Row* Mine(const Page& page, std::string_view me);
 int TopPercent(std::int64_t place, std::int64_t entries);
 /// "1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "21st", "112th".
 std::string Ordinal(std::int64_t n);
-/// The next place up from the player's: that row, and how far short of it (points; arenas first on a board ranked by
-/// arenas). nullopt: first, or the row above is not on the page.
+/// The next place up from the player's: that row, and how far short of it (points). nullopt: first, or the row above is not on the page.
 struct Chase {
     std::int64_t place = 0;
     std::int64_t points = 0;  // its ranked score minus the player's (0: a tie on points)
-    int arenas = 0;           // its arenas cleared minus the player's (by_arenas boards)
 };
-std::optional<Chase> NextUp(const Page& page, const Row& mine, bool by_arenas);
+std::optional<Chase> NextUp(const Page& page, const Row& mine);
 /// The rows from `each` places above `place` to `each` below, by place (those the page has).
 std::vector<const Row*> Around(const Page& page, std::int64_t place, int each);
 /// The service's time ("2026-12-02T10:41:07.12+00:00") as "2 Dec, 10.41 UTC" (the menus' font has no colon); "" if not one.
