@@ -76,6 +76,18 @@
           "plays_from": "desk"
         },
         {
+          "id": "the-run-must-die",
+          "title": "The Run MUST DIE",
+          "source": "core/music/Goin' Rogue/The Run MUST DIE.mp3",
+          "plays": [
+            "arena"
+          ],
+          "plays_from": "desk",
+          "was": [
+            "zenith-1-the-run-must-die"
+          ]
+        },
+        {
           "id": "chimerical-perfection",
           "title": "Chimerical Perfection",
           "source": "core/music/Goin' Rogue/Chimerical Perfection.mp3",

@@ -1447,6 +1447,46 @@ ONLINE LEADERBOARDS
     - New in 0.3.9j: The Merchant (RE4) says "Welcome!" in his full voice, not over a
       radio, and sometimes "Come back any time." as you leave. The Arena Announcer
       speaks a little slower.
+    - New in 0.3.9k: online, each of you has your own Naira. What the team earns is
+      split in half as it comes in, each of you spends your own half, and the shop's
+      GIVE YOUR PARTNER sends 1,000 to the other one. Each of you has your own storage
+      in ORGANIZE too (up to 24 kinds of item, 8 of them guns, each gun keeping its
+      rounds, level and upgrades): a reward, a chest or a purchase that doesn't fit your
+      bag goes there, and you sell from it.
+    - New in 0.3.9k: online plays as solo does. Every perk and outfit gives each of you
+      what it gives solo (a kill's rounds, refills and items go to whoever made the
+      kill), every character's skills work for both of you and your partner sees them
+      (Battle Suit Jill's Twin Fury with both SMGs, Krauser's arm, Claire's Biker
+      Charge, Barry's, HUNK's, Piers's and Sheva's), and an online boss shows its name
+      and health at the top.
+    - New in 0.3.9k: the online shop and rewards show guns as solo's do, in their tier's
+      colour with every trait, and sell guns again (the Grenade Launcher too); a refine
+      shows RARE -> EPIC and its bonuses, NEW STOCK its free restocks. The stage clear,
+      the run map and the run's end are solo's screens on both PCs: BEST CHAIN, HITS
+      TAKEN and contracts, the whole map at the route vote, your own Credits, NEW BEST
+      RUN and achievements. The big Majini take as many hits as solo, and an ARMORED
+      elite's armor wears down.
+    - New in 0.3.9k: online runs go on the leaderboards. Each PC posts its own run and
+      the CO-OP board shows the two of you as one row, the host first. BOUNTY pays an
+      online run +10% and it counts towards the weekly online goal; feats and CAREER's
+      headshot, melee and explosive kills count online too, and an online run you saved
+      and then gave up is posted as well. Every board now goes by points, each player
+      once with their best run.
+    - New in 0.3.9k: online fixes. The game no longer drops you at "Preparing your
+      reward choices"; a guest in a different outfit no longer stops arena 1; when U-8's
+      grab or Uroboros Wesker's tornado kills one of you, the other fights on; Uroboros
+      Aheri stays, the Uroboros comes at once, Jill shows no grab prompt and her
+      supplies are in the hall; HUNK's rocket launcher is back each arena; a "?" stop
+      with no fight no longer loses the rest of the run's Credits; two players whose FAN
+      MAPS switch differs can still join each other. Tester builds: START AT gives both
+      of you fully upgraded guns and a rocket launcher.
+    - New in 0.3.9k: opening the map on the Marshlands (Stilt Village, Palisade Village)
+      no longer crashes the game.
+    - New in 0.3.9k: voices. Resident Evil 4's Merchant is the Merchant everyone begins
+      with, and SHOP > VOICES has two new ones for 150 Credits each: The Duke, from
+      Resident Evil Village, and The Merchant (RE4R), from the Resident Evil 4 remake.
+      The Back-Room Courier, The Stranger and The Arena Announcer are out for now. Goin'
+      Rogue has a twelfth song, The Run MUST DIE, in the arenas.
     - New in 0.3.6b: Ammo Belt really makes every ammo stack half again as high: handgun
       75, machine gun 225, shotgun and rifle 45, magnum and grenade rounds 18. It aimed
       below the game's own stacks and changed nothing; the other perks and skins that
@@ -1690,4 +1730,5 @@ LICENSES
   their licenses are beside them in RogueMercenaries\configs\fonts.
   The Merchant's and the announcer's voices were made with Kokoro-82M (Apache License
   2.0); no actor was copied. The Merchant (RE4)'s ten lines are Capcom's, from Resident
-  Evil 4. No other file of that game is in this package.
+  Evil 4; The Duke's are Capcom's, from Resident Evil Village, and The Merchant (RE4R)'s
+  from the Resident Evil 4 remake. No other file of those games is in this package.

@@ -1,7 +1,112 @@
 {
-  "version": "0.3.9j",
-  "made": "2026-12-20T21:07:36+01:00",
+  "version": "0.3.9k",
+  "made": "2026-12-21T22:14:56+01:00",
   "checks": [
+    {
+      "id": "online-shop-and-refine-as-solo-shows-the#1",
+      "card": "online-shop-and-refine-as-solo-shows-the",
+      "label": "ONLINE SHOP AND REFINE #1",
+      "text": "Online shop, on both PCs: a gun for sale is in its tier's colour and its text lists every trait (element, effects, bonuses), as solo's shop does",
+      "since": "0.3.9k"
+    },
+    {
+      "id": "online-shop-and-refine-as-solo-shows-the#2",
+      "card": "online-shop-and-refine-as-solo-shows-the",
+      "label": "ONLINE SHOP AND REFINE #2",
+      "text": "Online shop: a refine tile shows RARE -> EPIC, its bonuses growing and ? ? ? for the new one; buy it: the REFINED card comes up once and the tile then shows the bonus; a refine to Epic goes on to CHOOSE AN ELEMENT with the gun's name",
+      "since": "0.3.9k"
+    },
+    {
+      "id": "online-shop-and-refine-as-solo-shows-the#3",
+      "card": "online-shop-and-refine-as-solo-shows-the",
+      "label": "ONLINE SHOP AND REFINE #3",
+      "text": "Online rewards: a refine among them shows solo's lines (? ? ?); take it and the REFINED card comes up",
+      "since": "0.3.9k"
+    },
+    {
+      "id": "online-shop-and-refine-as-solo-shows-the#4",
+      "card": "online-shop-and-refine-as-solo-shows-the",
+      "label": "ONLINE SHOP AND REFINE #4",
+      "text": "Online shop: NEW STOCK says how many free restocks are left (a build with free ones), a skill upgrade wears its skill's icon, and a shop with more than 13 offers shows them all",
+      "since": "0.3.9k"
+    },
+    {
+      "id": "online-shop-and-refine-as-solo-shows-the#5",
+      "card": "online-shop-and-refine-as-solo-shows-the",
+      "label": "ONLINE SHOP AND REFINE #5",
+      "text": "Online ORGANIZE on the guest: a gun's sale price has no + after it and is what the host pays, with a sale perk too",
+      "since": "0.3.9k"
+    },
+    {
+      "id": "online-shop-and-refine-as-solo-shows-the#6",
+      "card": "online-shop-and-refine-as-solo-shows-the",
+      "label": "ONLINE SHOP AND REFINE #6",
+      "text": "Online, an A, S or S+ clear: the reward header ends with its floor (S: ONE RARE OR BETTER) and a gun among the choices is the one lifted",
+      "since": "0.3.9k"
+    },
+    {
+      "id": "online-shop-and-refine-as-solo-shows-the#7",
+      "card": "online-shop-and-refine-as-solo-shows-the",
+      "label": "ONLINE SHOP AND REFINE #7",
+      "text": "Online: the big Majini (the fat ones, the tribal big ones, the Gatling, the megaphone one) take as many hits as in solo",
+      "since": "0.3.9k"
+    },
+    {
+      "id": "online-shop-and-refine-as-solo-shows-the#8",
+      "card": "online-shop-and-refine-as-solo-shows-the",
+      "label": "ONLINE SHOP AND REFINE #8",
+      "text": "Online: an ARMORED elite's armor wears down under gun fire and breaks with a stagger, as in solo",
+      "since": "0.3.9k"
+    },
+    {
+      "id": "online-shop-and-refine-as-solo-shows-the#9",
+      "card": "online-shop-and-refine-as-solo-shows-the",
+      "label": "ONLINE SHOP AND REFINE #9",
+      "text": "Online: take a Bounty Board contract; the next arena shows solo's CONTRACT card on both PCs with its pay and the team's count, green when met, red when one of you is hit",
+      "since": "0.3.9k"
+    },
+    {
+      "id": "online-the-next-steps#1",
+      "card": "online-the-next-steps",
+      "label": "ONLINE THE NEXT STEPS #1",
+      "text": "START AT 4, U-8: let it kill one player with the grab. When the kill has played, the other one moves and shoots, and the fight goes on to its end",
+      "since": "0.3.9k"
+    },
+    {
+      "id": "online-the-next-steps#2",
+      "card": "online-the-next-steps",
+      "label": "ONLINE THE NEXT STEPS #2",
+      "text": "START AT 12, Uroboros Wesker: let the tornado kill one player. The other one moves again and he goes on fighting after about 4 s",
+      "since": "0.3.9k"
+    },
+    {
+      "id": "online-the-next-steps#3",
+      "card": "online-the-next-steps",
+      "label": "ONLINE THE NEXT STEPS #3",
+      "text": "START AT 8, Uroboros Aheri: shoot her for more than 15 s. She stays, no champion comes",
+      "since": "0.3.9k"
+    },
+    {
+      "id": "online-the-next-steps#4",
+      "card": "online-the-next-steps",
+      "label": "ONLINE THE NEXT STEPS #4",
+      "text": "START AT 8, Jill: no button to grab her or call out to her, nobody stands stuck, and every crate and chest is inside the hall",
+      "since": "0.3.9k"
+    },
+    {
+      "id": "online-the-next-steps#5",
+      "card": "online-the-next-steps",
+      "label": "ONLINE THE NEXT STEPS #5",
+      "text": "START AT any boss: both players' guns are fully upgraded and refined, and each has a rocket launcher",
+      "since": "0.3.9k"
+    },
+    {
+      "id": "online-the-next-steps#6",
+      "card": "online-the-next-steps",
+      "label": "ONLINE THE NEXT STEPS #6",
+      "text": "A normal online run as HUNK: both players' shops have guns to buy, and his rocket launcher is back at arena 2 after firing it in arena 1",
+      "since": "0.3.9k"
+    },
     {
       "id": "online-bosses#1",
       "card": "online-bosses",
@@ -459,6 +564,195 @@
       "label": "ONLINE QUESTIONNAIRE OUT #7",
       "text": "Cut one PC's network for about 20 s in arena 2 or later: both games go back into the run by themselves and no questions open on top. The questions come once, when that run is over.",
       "since": "0.3.9j"
+    },
+    {
+      "id": "online-the-29-perks#1",
+      "card": "online-the-29-perks",
+      "label": "ONLINE THE 29 PERKS #1",
+      "text": "Test PC hosts, the Deck joins. The Deck's player takes perks that pay by kills (Scavenger, Chemist, Overcharge, Regeneration, Iron Grip, a grenade perk): two arenas, and the rounds, refills and items come to the player whose kill it was",
+      "since": "0.3.9k"
+    },
+    {
+      "id": "online-the-29-perks#2",
+      "card": "online-the-29-perks",
+      "label": "ONLINE THE 29 PERKS #2",
+      "text": "The same for the host's player",
+      "since": "0.3.9k"
+    },
+    {
+      "id": "online-the-29-perks#3",
+      "card": "online-the-29-perks",
+      "label": "ONLINE THE 29 PERKS #3",
+      "text": "START AT 4, 8 or 12: where it said 1 enemy left, both screens show the boss's health in percent and its name, falling as it is hit",
+      "since": "0.3.9k"
+    },
+    {
+      "id": "online-the-29-perks#4",
+      "card": "online-the-29-perks",
+      "label": "ONLINE THE 29 PERKS #4",
+      "text": "A champion's arena: the enemy count as before, then the champion's percent and name once it is the last one",
+      "since": "0.3.9k"
+    },
+    {
+      "id": "online-screens-as-solo-s-stage-clear-run#1",
+      "card": "online-screens-as-solo-s-stage-clear-run",
+      "label": "ONLINE SCREENS AS SOLO'S #1",
+      "text": "Online, after any arena, on both PCs: WHAT YOU DID shows BEST CHAIN and HITS TAKEN (and the deaths if someone went down), and the header names the arena's map",
+      "since": "0.3.9k"
+    },
+    {
+      "id": "online-screens-as-solo-s-stage-clear-run#2",
+      "card": "online-screens-as-solo-s-stage-clear-run",
+      "label": "ONLINE SCREENS AS SOLO'S #2",
+      "text": "Online, a Bounty Board contract: after its arena the stage clear says CONTRACT DONE (or FAILED) with its pay, on both PCs",
+      "since": "0.3.9k"
+    },
+    {
+      "id": "online-screens-as-solo-s-stage-clear-run#3",
+      "card": "online-screens-as-solo-s-stage-clear-run",
+      "label": "ONLINE SCREENS AS SOLO'S #3",
+      "text": "Online, an arena that earns you an achievement: it is listed on your own stage clear (each PC its own)",
+      "since": "0.3.9k"
+    },
+    {
+      "id": "online-screens-as-solo-s-stage-clear-run#4",
+      "card": "online-screens-as-solo-s-stage-clear-run",
+      "label": "ONLINE SCREENS AS SOLO'S #4",
+      "text": "Online route vote, on both PCs: the whole run map as solo's, every layer to the end with tiers, BOSS posters and ? stops, and the partner's vote marked",
+      "since": "0.3.9k"
+    },
+    {
+      "id": "online-screens-as-solo-s-stage-clear-run#5",
+      "card": "online-screens-as-solo-s-stage-clear-run",
+      "label": "ONLINE SCREENS AS SOLO'S #5",
+      "text": "Online, end a run (its last arena, or a wipe): both PCs show solo's RUN COMPLETE / RUN OVER screen: points and rank, one row per arena and stop, your own Credits, NEW BEST RUN when it beat your record, what it unlocked and the achievements; A goes back",
+      "since": "0.3.9k"
+    },
+    {
+      "id": "online-screens-as-solo-s-stage-clear-run#6",
+      "card": "online-screens-as-solo-s-stage-clear-run",
+      "label": "ONLINE SCREENS AS SOLO'S #6",
+      "text": "After an online run, solo's STATISTICS > LAST RUN still shows your last solo run's achievements",
+      "since": "0.3.9k"
+    },
+    {
+      "id": "online-screens-as-solo-s-stage-clear-run#7",
+      "card": "online-screens-as-solo-s-stage-clear-run",
+      "label": "ONLINE SCREENS AS SOLO'S #7",
+      "text": "Online, a ? stop where you pick something with no fight (The Back-Room Merchant's Leave): the arenas after it still pay their Credits (no 'Could not save Rogue credits'), and the run banks them all at its end",
+      "since": "0.3.9k"
+    },
+    {
+      "id": "online-runs-on-the-boards-with-bounty#1",
+      "card": "online-runs-on-the-boards-with-bounty",
+      "label": "ONLINE RUNS ON THE BOARDS #1",
+      "text": "Play an online run to its end on your two PCs, both signed in to the boards. On each PC the run end first says 'Posted. It shows on CO-OP once your partner's run is there too.', then within a minute or two shows the run's place.",
+      "since": "0.3.9k"
+    },
+    {
+      "id": "online-runs-on-the-boards-with-bounty#2",
+      "card": "online-runs-on-the-boards-with-bounty",
+      "label": "ONLINE RUNS ON THE BOARDS #2",
+      "text": "LEADERBOARDS > CO-OP (and the run's length board): ONE row for the two of you, the host's name first (HOST & GUEST) with both busts. Opening it shows the run's cards, and it counts as yours on either PC.",
+      "since": "0.3.9k"
+    },
+    {
+      "id": "online-runs-on-the-boards-with-bounty#3",
+      "card": "online-runs-on-the-boards-with-bounty",
+      "label": "ONLINE RUNS ON THE BOARDS #3",
+      "text": "BOUNTY: the online run's BOUNTY pays +10% for two players and counts towards the weekly online goal on each PC.",
+      "since": "0.3.9k"
+    },
+    {
+      "id": "online-runs-on-the-boards-with-bounty#4",
+      "card": "online-runs-on-the-boards-with-bounty",
+      "label": "ONLINE RUNS ON THE BOARDS #4",
+      "text": "Feats: play an online run with a handgun only, or take no hits. Each PC gets the feat solo would give, for its own play. CAREER's headshot, melee and explosive kills go up after online kills.",
+      "since": "0.3.9k"
+    },
+    {
+      "id": "online-runs-on-the-boards-with-bounty#5",
+      "card": "online-runs-on-the-boards-with-bounty",
+      "label": "ONLINE RUNS ON THE BOARDS #5",
+      "text": "adapter.log on both PCs: after each arena an 'online record: arena N, stage S: ...' line, the same on both PCs except each player's own kill numbers. At the end, 'leaderboards: online run online_..., this PC's record as the host (...): queued' ('guest' on the other PC).",
+      "since": "0.3.9k"
+    },
+    {
+      "id": "online-runs-on-the-boards-with-bounty#6",
+      "card": "online-runs-on-the-boards-with-bounty",
+      "label": "ONLINE RUNS ON THE BOARDS #6",
+      "text": "Solo: a solo run's board landing and the boards work as before.",
+      "since": "0.3.9k"
+    },
+    {
+      "id": "online-your-own-naira-and-your-own-stora#1",
+      "card": "online-your-own-naira-and-your-own-stora",
+      "label": "ONLINE YOUR OWN NAIRA #1",
+      "text": "Test PC hosts, the Deck joins. Clear arena 1: each shop shows that player's own Naira. Buy on one PC: the other's Naira doesn't change",
+      "since": "0.3.9k"
+    },
+    {
+      "id": "online-your-own-naira-and-your-own-stora#2",
+      "card": "online-your-own-naira-and-your-own-stora",
+      "label": "ONLINE YOUR OWN NAIRA #2",
+      "text": "GIVE YOUR PARTNER in the shop: 1,000 leaves yours and arrives at the partner's",
+      "since": "0.3.9k"
+    },
+    {
+      "id": "online-your-own-naira-and-your-own-stora#3",
+      "card": "online-your-own-naira-and-your-own-stora",
+      "label": "ONLINE YOUR OWN NAIRA #3",
+      "text": "ORGANIZE: move a gun to YOUR STORAGE, and at the next shop take it out: same rounds, level and tier. The partner never sees it",
+      "since": "0.3.9k"
+    },
+    {
+      "id": "online-your-own-naira-and-your-own-stora#4",
+      "card": "online-your-own-naira-and-your-own-stora",
+      "label": "ONLINE YOUR OWN NAIRA #4",
+      "text": "With a full bag, buy ammo or take a gun as a reward: it goes to your storage and a note says so. Sell something from the storage by holding",
+      "since": "0.3.9k"
+    },
+    {
+      "id": "online-your-own-naira-and-your-own-stora#5",
+      "card": "online-your-own-naira-and-your-own-stora",
+      "label": "ONLINE YOUR OWN NAIRA #5",
+      "text": "SAVE AND LEAVE, then CONTINUE ONLINE RUN: the storage and each player's Naira are as they were",
+      "since": "0.3.9k"
+    },
+    {
+      "id": "online-moves-and-effects#1",
+      "card": "online-moves-and-effects",
+      "label": "ONLINE MOVES AND EFFECTS #1",
+      "text": "Battle Suit Jill on each PC in turn: her four Twin Fury moves play with the two SMGs, enemies in the line of fire fall, and the other PC sees the moves and both guns firing",
+      "since": "0.3.9k"
+    },
+    {
+      "id": "online-moves-and-effects#2",
+      "card": "online-moves-and-effects",
+      "label": "ONLINE MOVES AND EFFECTS #2",
+      "text": "Krauser: his arm's sweep shows on the partner's screen",
+      "since": "0.3.9k"
+    },
+    {
+      "id": "online-moves-and-effects#3",
+      "card": "online-moves-and-effects",
+      "label": "ONLINE MOVES AND EFFECTS #3",
+      "text": "Claire (Rockfort Island): the Biker Charge leaves enemies burning, from the guest too",
+      "since": "0.3.9k"
+    },
+    {
+      "id": "online-moves-and-effects#4",
+      "card": "online-moves-and-effects",
+      "label": "ONLINE MOVES AND EFFECTS #4",
+      "text": "Barry, HUNK, Piers, Sheva: the partner sees the charge's ring and explosion, the three blasts, the bolt's arcs, the marks",
+      "since": "0.3.9k"
+    },
+    {
+      "id": "online-moves-and-effects#5",
+      "card": "online-moves-and-effects",
+      "label": "ONLINE MOVES AND EFFECTS #5",
+      "text": "On an online boss: no skill freezes, holds or throws it",
+      "since": "0.3.9k"
     },
     {
       "id": "stops-online#1",

@@ -4,7 +4,7 @@
   "combo_marks": [10, 25, 50, 100],
   "packs": [
     {
-      "id": "courier", "kind": "merchant", "name": "The Back-Room Courier", "starter": true, "price": 0, "color": "#C9A227",
+      "id": "courier", "kind": "merchant", "name": "The Back-Room Courier", "starter": true, "price": 0, "color": "#C9A227", "off": "re4_merchant",
       "who": "The Tricell courier from the Back-Room Merchant: low, quick, a bit nervous.",
       "voice": {"model": "kokoro", "voice": "am_onyx", "speed": 0.92, "pitch": -1.0, "fx": "room"},
       "lines": {
@@ -17,7 +17,7 @@
       }
     },
     {
-      "id": "stranger", "kind": "merchant", "name": "The Stranger", "price": 150, "color": "#7A3B8F",
+      "id": "stranger", "kind": "merchant", "name": "The Stranger", "price": 150, "color": "#7A3B8F", "off": true,
       "who": "A hooded, cheerful dealer who calls you stranger.",
       "voice": {"model": "kokoro", "voice": "bm_fable", "speed": 0.94, "pitch": -2.5, "fx": "room"},
       "lines": {
@@ -83,9 +83,9 @@
       }
     },
     {
-      "id": "hype", "kind": "announcer", "name": "The Arena Announcer", "price": 150, "color": "#F08A24",
+      "id": "hype", "kind": "announcer", "name": "The Arena Announcer", "price": 150, "color": "#F08A24", "off": true,
       "who": "Loud and pumped, like an arcade fighter's announcer.",
-      "voice": {"model": "kokoro", "voice": "am_fenrir", "speed": 0.8, "pitch": -1.5, "fx": "arena"},
+      "voice": {"model": "kokoro", "voice": "am_onyx", "speed": 0.8, "pitch": -1.5, "fx": "pa"},
       "lines": {
         "arena": {"each": "Arena {n}! Fight!", "endless": "Endless arena! Fight!"},
         "combo": {"each": "{n} combo!"},
@@ -108,6 +108,87 @@
         "won": ["Mission complete. Outstanding work.", "That's the last of them. Mission complete.", "Outstanding. Bring it home."],
         "over": ["We've lost them. HQ out.", "Alpha's down. Mission failed.", "No signal. We lost them."],
         "rank": {"S": "Rated S. Outstanding.", "S_plus": "Rated S plus. Textbook."}
+      }
+    },
+    {
+      "id": "the_duke", "kind": "merchant", "name": "The Duke", "price": 150, "color": "#595959",
+      "who": "The Duke is a mysterious character who serves as a merchant and aids Ethan Winters in Resident Evil Village.",
+      "voice": {"model": "files"},
+      "recordings": {
+        "greet/1": {"file": "the_duke/greet-981efab41c.mp3", "name": "The Duke - Welcome 13.mp3", "fx": "none", "own": true},
+        "leave/1": {"file": "the_duke/leave-cfb0713fe5.mp3", "name": "The Duke - Goodbye 7.mp3", "fx": "none", "own": true},
+        "buy/1": {"file": "the_duke/buy-3fb7268f64.mp3", "name": "The Duke - Bought 4.mp3", "fx": "none", "own": true},
+        "leave/2": {"file": "the_duke/leave-acf2c7bfa2.mp3", "name": "The Duke - Goodbye 6.mp3", "fx": "none", "own": true},
+        "buy/2": {"file": "the_duke/buy-374ae7237b.mp3", "name": "The Duke - Bought 3.mp3", "fx": "none", "own": true},
+        "leave/3": {"file": "the_duke/leave-f2fb491d6d.mp3", "name": "The Duke - Goodbye 5.mp3", "fx": "none", "own": true},
+        "greet/2": {"file": "the_duke/greet-efbce1ac1e.mp3", "name": "The Duke - Welcome 12.mp3", "fx": "none", "own": true},
+        "leave/4": {"file": "the_duke/leave-e880ebec9e.mp3", "name": "The Duke - Goodbye 4.mp3", "fx": "none", "own": true},
+        "greet/3": {"file": "the_duke/greet-d93f533328.mp3", "name": "The Duke - Welcome 11.mp3", "fx": "none", "own": true},
+        "greet/4": {"file": "the_duke/greet-33d9aae087.mp3", "name": "The Duke - Welcome 10.mp3", "fx": "none", "own": true},
+        "buy/3": {"file": "the_duke/buy-2f6fc9b291.mp3", "name": "The Duke - Bought 2.mp3", "fx": "none", "own": true},
+        "greet/5": {"file": "the_duke/greet-363efa85f6.mp3", "name": "The Duke - Welcome 9.mp3", "fx": "none", "own": true},
+        "leave/5": {"file": "the_duke/leave-280d960c22.mp3", "name": "The Duke - Goodbye 3.mp3", "fx": "none", "own": true},
+        "leave/6": {"file": "the_duke/leave-6162421ef4.mp3", "name": "The Duke - Goodbye 2.mp3", "fx": "none", "own": true},
+        "refine/1": {"file": "the_duke/refine-cf1126bf71.mp3", "name": "The Duke - Upgrade 2.mp3", "fx": "none", "own": true},
+        "greet/6": {"file": "the_duke/greet-8df5369ef3.mp3", "name": "The Duke - Welcome 8.mp3", "fx": "none", "own": true},
+        "leave/7": {"file": "the_duke/leave-d5ad14c6ab.mp3", "name": "The Duke - Goodbye 1.mp3", "fx": "none", "own": true},
+        "refine/2": {"file": "the_duke/refine-3c4b7f865e.mp3", "name": "The Duke - Upgrade 1.mp3", "fx": "none", "own": true},
+        "greet/7": {"file": "the_duke/greet-8b2a31763e.mp3", "name": "The Duke - Welcome 7.mp3", "fx": "none", "own": true},
+        "greet/8": {"file": "the_duke/greet-cd31902c92.mp3", "name": "The Duke - Welcome 6.mp3", "fx": "none", "own": true},
+        "leave/8": {"file": "the_duke/leave-01bff17ab4.mp3", "name": "The Duke - Goodbye 9.mp3", "fx": "none", "own": true},
+        "sell/1": {"file": "the_duke/sell-5adf3b2ce1.mp3", "name": "The Duke - Bought 1.mp3", "fx": "none", "own": true}
+      },
+      "lines": {
+        "greet": ["The Duke - Welcome 13", "The Duke - Welcome 12", "The Duke - Welcome 11", "The Duke - Welcome 10", "The Duke - Welcome 9", "The Duke - Welcome 8", "The Duke - Welcome 7", "The Duke - Welcome 6"],
+        "leave": ["The Duke - Goodbye 7", "The Duke - Goodbye 6", "The Duke - Goodbye 5", "The Duke - Goodbye 4", "The Duke - Goodbye 3", "The Duke - Goodbye 2", "The Duke - Goodbye 1", "The Duke - Goodbye 9"],
+        "buy": ["The Duke - Bought 4", "The Duke - Bought 3", "The Duke - Bought 2"],
+        "refine": ["The Duke - Upgrade 2", "The Duke - Upgrade 1"],
+        "sell": ["The Duke - Bought 1"]
+      }
+    },
+    {
+      "id": "the_merchant_re4r", "kind": "merchant", "name": "The Merchant (RE4R)", "price": 150, "color": "#595959",
+      "who": "A mysterious, opportunistic weapons peddler who operates a survival shop.",
+      "voice": {"model": "files"},
+      "recordings": {
+        "buy/1": {"file": "the_merchant_re4r/buy-d76fdd2868.mp3", "name": "RE4 Remake Merchant - Bought 13.mp3", "fx": "none", "own": true},
+        "buy/2": {"file": "the_merchant_re4r/buy-b17f4533f4.mp3", "name": "RE4 Remake Merchant - Bought 14.mp3", "fx": "none", "own": true},
+        "buy/3": {"file": "the_merchant_re4r/buy-2ad28bd529.mp3", "name": "RE4 Remake Merchant - Bought 15.mp3", "fx": "none", "own": true},
+        "buy/4": {"file": "the_merchant_re4r/buy-142e35314b.mp3", "name": "RE4 Remake Merchant - Bought 16.mp3", "fx": "none", "own": true},
+        "buy/5": {"file": "the_merchant_re4r/buy-f9376f9303.mp3", "name": "RE4 Remake Merchant - Bought 17.mp3", "fx": "none", "own": true},
+        "buy/6": {"file": "the_merchant_re4r/buy-4d642e7d14.mp3", "name": "RE4 Remake Merchant - Bought 18.mp3", "fx": "none", "own": true},
+        "leave/1": {"file": "the_merchant_re4r/leave-c8bc404a86.mp3", "name": "RE4 Remake Merchant - Goodbye 1.mp3", "fx": "none", "own": true},
+        "leave/2": {"file": "the_merchant_re4r/leave-a4bbf6d11c.mp3", "name": "RE4 Remake Merchant - Goodbye 2.mp3", "fx": "none", "own": true},
+        "leave/3": {"file": "the_merchant_re4r/leave-2a0bf154d3.mp3", "name": "RE4 Remake Merchant - Goodbye 3.mp3", "fx": "none", "own": true},
+        "leave/4": {"file": "the_merchant_re4r/leave-06b71adc22.mp3", "name": "RE4 Remake Merchant - Goodbye 4.mp3", "fx": "none", "own": true},
+        "leave/5": {"file": "the_merchant_re4r/leave-06a3511a41.mp3", "name": "RE4 Remake Merchant - Goodbye 5.mp3", "fx": "none", "own": true},
+        "leave/6": {"file": "the_merchant_re4r/leave-b7e862d4fb.mp3", "name": "RE4 Remake Merchant - Goodbye 6.mp3", "fx": "none", "own": true},
+        "leave/7": {"file": "the_merchant_re4r/leave-b9b096abc7.mp3", "name": "RE4 Remake Merchant - Goodbye 7.mp3", "fx": "none", "own": true},
+        "leave/8": {"file": "the_merchant_re4r/leave-1b1483e8cf.mp3", "name": "RE4 Remake Merchant - Goodbye 8.mp3", "fx": "none", "own": true},
+        "refine/1": {"file": "the_merchant_re4r/refine-c0bc9a47fb.mp3", "name": "RE4 Remake Merchant - Upgrade 1.mp3", "fx": "none", "own": true},
+        "refine/2": {"file": "the_merchant_re4r/refine-7445ed7d5e.mp3", "name": "RE4 Remake Merchant - Upgrade 2.mp3", "fx": "none", "own": true},
+        "refine/3": {"file": "the_merchant_re4r/refine-7e4189c1db.mp3", "name": "RE4 Remake Merchant - Upgrade 3.mp3", "fx": "none", "own": true},
+        "refine/4": {"file": "the_merchant_re4r/refine-f72210ccf4.mp3", "name": "RE4 Remake Merchant - Upgrade 4.mp3", "fx": "none", "own": true},
+        "refine/5": {"file": "the_merchant_re4r/refine-d320dcefdd.mp3", "name": "RE4 Remake Merchant - Upgrade 5.mp3", "fx": "none", "own": true},
+        "refine/6": {"file": "the_merchant_re4r/refine-0cc8062afb.mp3", "name": "RE4 Remake Merchant - Upgrade 6.mp3", "fx": "none", "own": true},
+        "refine/7": {"file": "the_merchant_re4r/refine-b23f59382c.mp3", "name": "RE4 Remake Merchant - Upgrade 7.mp3", "fx": "none", "own": true},
+        "refine/8": {"file": "the_merchant_re4r/refine-53ec76e95a.mp3", "name": "RE4 Remake Merchant - Upgrade 8.mp3", "fx": "none", "own": true},
+        "greet/1": {"file": "the_merchant_re4r/greet-634d95d794.mp3", "name": "RE4 Remake Merchant - Welcome 1.mp3", "fx": "none", "own": true},
+        "greet/2": {"file": "the_merchant_re4r/greet-a5e5a47dd7.mp3", "name": "RE4 Remake Merchant - Welcome 2.mp3", "fx": "none", "own": true},
+        "greet/3": {"file": "the_merchant_re4r/greet-7425705306.mp3", "name": "RE4 Remake Merchant - Welcome 3.mp3", "fx": "none", "own": true},
+        "greet/4": {"file": "the_merchant_re4r/greet-090f876bbc.mp3", "name": "RE4 Remake Merchant - Welcome 4.mp3", "fx": "none", "own": true},
+        "greet/5": {"file": "the_merchant_re4r/greet-144d74f326.mp3", "name": "RE4 Remake Merchant - Welcome 5.mp3", "fx": "none", "own": true},
+        "greet/6": {"file": "the_merchant_re4r/greet-c543880a87.mp3", "name": "RE4 Remake Merchant - Welcome 6.mp3", "fx": "none", "own": true},
+        "greet/7": {"file": "the_merchant_re4r/greet-a11bd0919f.mp3", "name": "RE4 Remake Merchant - Welcome 7.mp3", "fx": "none", "own": true},
+        "greet/8": {"file": "the_merchant_re4r/greet-24120f00b7.mp3", "name": "RE4 Remake Merchant - Welcome 8.mp3", "fx": "none", "own": true},
+        "buy/7": {"file": "the_merchant_re4r/buy-f49f4227c3.mp3", "name": "RE4 Remake Merchant - Bought 1.mp3", "fx": "none", "own": true},
+        "buy/8": {"file": "the_merchant_re4r/buy-0835b0b638.mp3", "name": "RE4 Remake Merchant - Bought 2.mp3", "fx": "none", "own": true}
+      },
+      "lines": {
+        "buy": ["RE4 Remake Merchant - Bought 13", "RE4 Remake Merchant - Bought 14", "RE4 Remake Merchant - Bought 15", "RE4 Remake Merchant - Bought 16", "RE4 Remake Merchant - Bought 17", "RE4 Remake Merchant - Bought 18", "RE4 Remake Merchant - Bought 1", "RE4 Remake Merchant - Bought 2"],
+        "leave": ["RE4 Remake Merchant - Goodbye 1", "RE4 Remake Merchant - Goodbye 2", "RE4 Remake Merchant - Goodbye 3", "RE4 Remake Merchant - Goodbye 4", "RE4 Remake Merchant - Goodbye 5", "RE4 Remake Merchant - Goodbye 6", "RE4 Remake Merchant - Goodbye 7", "RE4 Remake Merchant - Goodbye 8"],
+        "refine": ["RE4 Remake Merchant - Upgrade 1", "RE4 Remake Merchant - Upgrade 2", "RE4 Remake Merchant - Upgrade 3", "RE4 Remake Merchant - Upgrade 4", "RE4 Remake Merchant - Upgrade 5", "RE4 Remake Merchant - Upgrade 6", "RE4 Remake Merchant - Upgrade 7", "RE4 Remake Merchant - Upgrade 8"],
+        "greet": ["RE4 Remake Merchant - Welcome 1", "RE4 Remake Merchant - Welcome 2", "RE4 Remake Merchant - Welcome 3", "RE4 Remake Merchant - Welcome 4", "RE4 Remake Merchant - Welcome 5", "RE4 Remake Merchant - Welcome 6", "RE4 Remake Merchant - Welcome 7", "RE4 Remake Merchant - Welcome 8"]
       }
     }
   ]
