@@ -1351,6 +1351,13 @@ bool AttachTwinGun(std::uintptr_t gun, std::uintptr_t parent, int joint, const f
     return true;
 }
 
+void DetachTwinGun(std::uintptr_t gun) {
+    // As the engine lets go of a parent that is going away (0x0060DAC7): the unit's own matrix update (0x0048ABAC) reads no parent then.
+    if (!gun || VtableSlot(gun, kVtableUnitAttach) != re5::addr::kFnUnitAttach) return;
+    SafeStore<std::uintptr_t>(gun + 0x18, 0);  // the unit's parent (kFnUnitAttach)
+    SafeStore<std::uintptr_t>(gun + kUnitOwner, 0);
+}
+
 bool FireTwinGun(std::uintptr_t gun, const float muzzle[3], const float dir[3]) {
     if (!g_caps.twinGuns || !gun || VtableSlot(gun, kVtableGunFire) != re5::addr::kFnWp76Fire) return false;
     // As the boss fires hers (0x0093C2E0): the gun's own fire action (10, 1, 0, -1), then the shot.

@@ -12,6 +12,7 @@
 #include <cstdint>
 
 #include "online_inventory_codec.h"
+#include "skill_cues.h"
 #include "wesker_moves.h"
 
 namespace rmre5::online_specials {
@@ -22,7 +23,8 @@ constexpr std::size_t kHits = 12;     // per use (a burst or Uroboros's blast re
 // hits grow with the arenas (CharmTransform::damage_grows; the Uroboros Wesker Oomph workshop, 2026-12-10): 5000 cut them.
 constexpr std::uint16_t kMaxDamage = 30000;
 constexpr std::size_t kHeader = 48, kActionSize = 12 + kHits * 6;
-constexpr std::size_t kPacketSize = kHeader + kActions * kActionSize;  // 384
+constexpr std::size_t kCueAt = kHeader + kActions * kActionSize;  // 384 until 2026-12-21; then the guest's last skill cue:
+constexpr std::size_t kPacketSize = kCueAt + skillcue::kSize;     // 404
 constexpr std::uint8_t kMaxCrits = 20;
 using Packet = std::array<std::uint8_t, kPacketSize>;
 using online_inventory::Binding;
@@ -42,9 +44,11 @@ using online_inventory::Binding;
 // beside the guest's player, and its heartbeat names her player slot (netprobe::ArenaSpecials::ally) for the guest's game.
 // Flash (2026-12-21, the "Online: the next steps" workshop's perks): the guest threw a flash grenade and its build does more
 // with one (Flash Pouch), nothing else in it: the host watches where it goes off, as it does its own player's.
+// Charge (2026-12-21, "all skills have to work too"): Claire's Biker Charge, the enemies she rode down and her Shotgun Rush's
+// sure crits; with Rockfort Island's fire (the host's own copy of her build says so) they burn on the host.
 enum class Move : std::uint8_t { Other, Dash, Lunge, Burst, Flip, Dodge, Transform, Strike, Smg, Cover, Heal, End, Lash, Javelin, Slam,
-                                 Tornado, Surge, Eruption, ArmSweep, Vampire, ArmDance, Leap, Skill, Ally, Flash };
-constexpr Move kLastMove = Move::Flash;
+                                 Tornado, Surge, Eruption, ArmSweep, Vampire, ArmDance, Leap, Skill, Ally, Flash, Charge };
+constexpr Move kLastMove = Move::Charge;
 // The form's moves that hit (the host throws the bodies they kill, and knocks down the big ones that live).
 constexpr bool FormMove(Move m) {
     return m == Move::Lash || m == Move::Javelin || m == Move::Slam || m == Move::Tornado || m == Move::Surge || m == Move::Eruption ||
@@ -83,6 +87,7 @@ struct Message {
     // host's check turns a boss the guest never sees moving into a champion fight. The header's reserved bytes 42-44.
     std::uint8_t bossSeen = 0;
     std::uint16_t bossId = 0;
+    skillcue::Cue cue{};         // what the guest's last skill shows on the host's screen (2026-12-21)
     std::uint8_t count = 0;      // uses, oldest first, their revisions consecutive
     std::array<Action, kActions> actions{};
     bool operator==(const Message&) const = default;
@@ -107,8 +112,8 @@ inline bool Valid(const Action& a) {
     return true;
 }
 inline bool Valid(const Message& m) {
-    if (!m.epoch || !m.revision || m.count > kActions || !wesker::Valid(m.look) || m.bossSeen > 2 || (m.bossSeen == 0) != (m.bossId == 0))
-        return false;
+    if (!m.epoch || !m.revision || m.count > kActions || !wesker::Valid(m.look) || m.bossSeen > 2 || (m.bossSeen == 0) != (m.bossId == 0) ||
+        !skillcue::Valid(m.cue)) return false;
     for (std::size_t i = 0; i < kActions; ++i) {
         if (i >= m.count) {
             if (!(m.actions[i] == Action{})) return false;
@@ -154,6 +159,7 @@ inline bool Encode(const Binding& b, const Message& m, Packet& p) {
             h[4] = static_cast<std::uint8_t>(a.hits[k].reaction);
         }
     }
+    skillcue::Write(p.data() + kCueAt, m.cue);
     return true;
 }
 
@@ -168,7 +174,7 @@ inline bool Decode(const Binding& b, const Packet& p, Message& out) {
     m.look = {p[38], static_cast<wesker::Move>(p[39]), p[40], p[41]};
     m.bossSeen = p[42];
     m.bossId = online_inventory::Read16(p.data() + 43);
-    if (m.count > kActions) return false;
+    if (m.count > kActions || !skillcue::Read(p.data() + kCueAt, m.cue)) return false;
     for (std::size_t i = 0; i < m.count; ++i) {
         Action& a = m.actions[i];
         const auto* q = p.data() + kHeader + i * kActionSize;
@@ -236,6 +242,7 @@ struct Outbox {
     std::array<Action, kActions> waiting{};
     std::uint8_t count = 0;
     std::uint8_t sealed = 0;         // the first `sealed` uses were sent
+    Action later{};                  // a stream's hits with no use free for them (Stream); its revision comes with its use
 
     void Reset(std::uint64_t arena) {
         *this = {};
@@ -252,6 +259,45 @@ struct Outbox {
     }
     // The newest use while it can still take hits (not sent yet), else null.
     Action* Open() { return count > sealed ? &waiting[count - 1] : nullptr; }
+    // One hit of a stream of them (2026-12-21, Twin Fury's 40 bullets a second): one entry an enemy in the use being filled, its
+    // damage added up, so a use holds what the crowd took since the last message. While the host is slow to answer they gather
+    // in `later`, a use as soon as one is free: they come late, not lost, until `later` holds kHits enemies or kMaxDamage on
+    // one of them. The last free use is never a stream's (StreamRoom), so a flash or a dash in the middle of it still goes.
+    // False: no room at all, the bullet is dropped.
+    bool Stream(Move move, const Hit& hit) {
+        Settle();
+        if (!later.count) {
+            Action* use = Open();
+            if (use && use->move == move && Gather(*use, hit)) return true;
+            use = StreamRoom() ? Open(move) : nullptr;
+            if (use) return Gather(*use, hit);
+            later.move = move;
+        }
+        return later.move == move && Gather(later, hit);
+    }
+    bool StreamRoom() const { return count + 1u < kActions; }
+    void Settle() {
+        if (!later.count || !StreamRoom()) return;
+        if (Action* use = Open(later.move)) {
+            const std::uint32_t its = use->revision;
+            *use = later;
+            use->revision = its;
+            later = {};
+        }
+    }
+    static bool Gather(Action& use, const Hit& hit) {
+        for (std::size_t i = 0; i < use.count; ++i) {
+            Hit& h = use.hits[i];
+            if (h.enemy != hit.enemy) continue;
+            if (h.damage > kMaxDamage - hit.damage) return false;
+            h.damage = static_cast<std::uint16_t>(h.damage + hit.damage);
+            if (h.reaction < 0) h.reaction = hit.reaction;
+            return true;
+        }
+        if (use.count >= kHits || hit.damage > kMaxDamage) return false;
+        use.hits[use.count++] = hit;
+        return true;
+    }
     void Acknowledged(std::uint32_t use) {
         std::size_t keep = 0, gone = 0;
         for (std::size_t i = 0; i < count; ++i) {
@@ -261,6 +307,7 @@ struct Outbox {
         for (std::size_t i = keep; i < count; ++i) waiting[i] = {};
         count = static_cast<std::uint8_t>(keep);
         sealed = static_cast<std::uint8_t>(sealed - gone);
+        Settle();
     }
     Message Build(std::uint8_t carried) {
         Message m;

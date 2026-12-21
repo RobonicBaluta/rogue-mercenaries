@@ -57,8 +57,13 @@ static_assert(online_stuck::kProtocol == 24 && online_stuck::kPacketSize == 64, 
 static_assert(online_lobby_gate::kProtocol == 21 && online_lobby_gate::kPacketSize == 40, "Update the native lobby hello check as well");
 static_assert(online_runcard::kProtocol == 20 && online_runcard::kPacketSize == 80, "Update the native run card packet check as well");
 static_assert(online_chest::Packet{}.size() == 88, "Update the native chest packet check as well");
-static_assert(online_specials::kPacketSize == 384, "Update the native specials packet check as well");
-static_assert(arena_wire::kPacketSize == 520, "Update the native arena packet check as well");
+// The two messages that grow with the online fight: their sizes as the hook's assembly compares them (RmNetProbeCustomMessageDetour,
+// below; it takes a macro's number, not a constant's name), held to the packets' own here. A message whose size the hook does not
+// know goes to the game and never to the partner's mod (2026-12-21: the skills' cues made both longer, the hook still had 520 and 384).
+#define RM_NATIVE_ARENA_SIZE 540
+#define RM_NATIVE_SPECIALS_SIZE 404
+static_assert(arena_wire::kPacketSize == RM_NATIVE_ARENA_SIZE, "RM_NATIVE_ARENA_SIZE is what the hook compares: set it to the new size");
+static_assert(online_specials::kPacketSize == RM_NATIVE_SPECIALS_SIZE, "RM_NATIVE_SPECIALS_SIZE is what the hook compares: set it to the new size");
 static_assert(online_reward::parts::kSize == 524, "Update the native reward packet check as well");
 static_assert(online_selection::kPacketSize == 464, "Update the native selection packet check as well");
 static_assert(online_intermission::wire::kPacketSize == 576, "Update the native intermission packet check as well");
@@ -915,7 +920,7 @@ extern "C" __declspec(naked) void RmNetProbeCustomMessageDetour() {
         jne forward_to_game
         jmp consume_probe
     check_arena_size:
-        cmp dword ptr [esp + 4], 520  // 480 until what the guest's traits did (2026-12-21); 308 until the host player's look, 316 until the guest's arrows, 320 until its rounds back, 340 until the elites (2026-11-30), 380 until the skills (2026-12-10), 388 until sixteen elites and the stop block (2026-12-20), 464 until the seats' named guns and 472 until the guest's perks at work (2026-12-20)
+        cmp dword ptr [esp + 4], RM_NATIVE_ARENA_SIZE  // 520 until the skills' cues, 480 until what the guest's traits did (2026-12-21); 308 until the host player's look, 316 until the guest's arrows, 320 until its rounds back, 340 until the elites (2026-11-30), 380 until the skills (2026-12-10), 388 until sixteen elites and the stop block (2026-12-20), 464 until the seats' named guns and 472 until the guest's perks at work (2026-12-20)
         jne forward_to_game
         cmp dword ptr [edi + 4], 32414D52h  // "RMA2": arena readiness/snapshot
         jne forward_to_game
@@ -945,7 +950,7 @@ extern "C" __declspec(naked) void RmNetProbeCustomMessageDetour() {
         jne forward_to_game
         jmp consume_probe
     check_specials_size:
-        cmp dword ptr [esp + 4], 384
+        cmp dword ptr [esp + 4], RM_NATIVE_SPECIALS_SIZE
         jne forward_to_game
         cmp dword ptr [edi + 4], 31504D52h  // "RMP1": the guest's special uses
         jne forward_to_game
@@ -1399,6 +1404,7 @@ std::optional<GuestSpecials> TakeGuestSpecials(std::uint64_t epoch) {
     out.carried = g_specialsIn.carried;
     out.applied = g_specialsIn.applied;
     out.look = g_specialsIn.latest.look;
+    out.cue = g_specialsIn.latest.cue;
     out.bossSeen = g_specialsIn.latest.bossSeen;
     out.bossId = g_specialsIn.latest.bossId;
     if (const auto* next = g_specialsIn.Next()) out.next = *next;

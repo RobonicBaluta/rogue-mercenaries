@@ -405,6 +405,7 @@ struct OnlineStageCombat {
                 if (auto statuses = OnlineElementStatuses(now); statuses.count) snapshot.hud->statuses = statuses;
                 // How the host's own player looks, for the guest's copy of him (2026-11-30: his Uroboros, his moves, his bursts).
                 snapshot.hud->look = WeskerLocalLook();
+                snapshot.hud->cue = g_skillCue;  // ... and what its last skill shows there (2026-12-21)
                 // The arrows the guest has earned here (Krauser's, 2026-11-30): its game adds the new ones to its bow.
                 snapshot.hud->guestArrows = HostGuestArrows(*session, startup.epoch);
                 // The guest's rounds back from its headshots (M11b B3, 2026-11-30): its game adds the new ones to its magazine.

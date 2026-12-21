@@ -251,6 +251,7 @@
 namespace rmre5 {
 void DriveRogueLobby(std::uintptr_t menu);  // the Rogue lobby's screens, near DrawOnlineLobby
 namespace {
+skillcue::Cue g_skillCue;  // what this PC's player's last skill shows on the partner's screen (skill_cues.h, ShowSkillToPartner)
 wesker::Look WeskerLocalLook();  // how this machine's player looks to the other one online (Midnight Wesker's rework, below)
 
 double Now() {
@@ -19174,8 +19175,7 @@ std::optional<int> OnlineHeal(std::uintptr_t player, int amount) {
 // a selection): the same rules and windows on its machine, its stacks the host's count for seat 1 (the heartbeat), and
 // what they hit goes to the host as uses (online_specials: an enemy's network id, the damage, the reaction), applied
 // there once each. Backup's computer partner online is the host's (OnlineAlly below with the partner: the host's game adds
-// her, the heartbeat names her slot and the guest's adds its copy there). Refused online for now: the tester's element pick
-// and the twin guns (the cone fires).
+// her, the heartbeat names her slot and the guest's adds its copy there). Refused online for now: the tester's element pick.
 
 // A charm whose rules the online run plays: kill stacks, a special, a transformation, items made by kills (the Reloading Tool,
 // 2026-12-21: OnlineKillPays delivers them); not one that puts guns in chests (an online chest holds none).
@@ -19205,6 +19205,7 @@ struct OnlineGuestSpecials {
     int lastStacks = -1;
     bool warned = false;
     wesker::Look lastLook{};  // the look last sent (2026-11-30)
+    skillcue::Cue lastCue{};  // ... and what the last skill shows on the host's screen (2026-12-21)
     std::int64_t lastKills = -1;  // the host's count of this seat's kills this arena, as last heard (its form fed by the new ones)
 };
 OnlineGuestSpecials g_onlineGuest;
@@ -20814,6 +20815,23 @@ int OnlineCampaignArea() {
 // A character skill's borrowed lists (Josh's Maximum Straight), with the specials below.
 std::vector<const char*> SkillArchivesForRun(const std::vector<rmre5::preloads::Player>& players);
 
+// A player before their run, as the loads see them: the skin's build and what the character's starting perk brings.
+rmre5::preloads::Player PreloadPlayerOf(const std::string& character, const rm::SkinDef& skin) {
+    const rm::CharacterDef* c = g->content->FindCharacter(character);
+    const rm::PerkDef* trait = c != nullptr && !c->starting_passive.empty() ? g->content->FindPerk(c->starting_passive) : nullptr;
+    return {character, skin.id, &skin.build, trait != nullptr && trait->build ? &*trait->build : nullptr, false};
+}
+// The online partner (2026-12-21, "all skills have to work too"): this PC plays their skills' and borrowed bosses' moves on its
+// copy of them, so it loads what those need too. None offline, or while their pick is not known.
+std::optional<rmre5::preloads::Player> OnlinePartnerPlayer() {
+    if (!g->content || !((g->onlineMenuMode >= 1 && g->onlineMenuMode <= 6) || OnlineArenaOwnsMatch())) return std::nullopt;
+    const OnlinePick pick = OnlinePartnerPick();
+    const rm::CharacterDef* c = pick.skin.empty() ? nullptr : g->content->FindCharacter(pick.character);
+    const rm::SkinDef* skin = c != nullptr ? rm::FindSkin(*c, pick.skin) : nullptr;
+    if (skin == nullptr) return std::nullopt;
+    return PreloadPlayerOf(pick.character, *skin);
+}
+
 // Every local player whose moves the loads bring (preload_players.h; Mr.Worlds' split screen, 2026-12-12: player 2's Twin
 // Fury had no "uEm84"): a run's seats (split screen's player 2 is seat 1), or before the run the menu's pick and in split
 // screen player 2's, who joins the run once its first match is in, after that stage has loaded (JoinPlayerTwo).
@@ -20823,10 +20841,7 @@ std::vector<rmre5::preloads::Player> LocalPreloadPlayers() {
     std::vector<rmre5::preloads::Player> players;
     if (!g->content) return players;
     const auto add = [&](const std::string& character, const rm::SkinDef* skin) {
-        if (skin == nullptr) return;
-        const rm::CharacterDef* c = g->content->FindCharacter(character);
-        const rm::PerkDef* trait = c != nullptr && !c->starting_passive.empty() ? g->content->FindPerk(c->starting_passive) : nullptr;
-        players.push_back({character, skin->id, &skin->build, trait != nullptr && trait->build ? &*trait->build : nullptr, false});
+        if (skin != nullptr) players.push_back(PreloadPlayerOf(character, *skin));
     };
     add(StartingCharacterId(run), StartingSkinDef(run));
     if (SplitPickOn() && !OnlineArenaOwnsMatch()) {
@@ -20972,7 +20987,11 @@ void UpdatePreloads() {
     lastBoss = bossArchives;
     lastPartner = partnerClass;
     lastSkill = skillArchives;
-    if (runLoads && !players.empty()) RM_LOGI("resources: the players' borrowed moves: %s", PreloadPlayersLine(players).c_str());
+    if (runLoads && !players.empty()) {
+        const auto partner = OnlinePartnerPlayer();
+        RM_LOGI("resources: the players' borrowed moves: %s%s", PreloadPlayersLine(players).c_str(),
+                partner ? ("; the partner, " + PreloadPlayersLine({*partner})).c_str() : "");
+    }
     resources::Extras extras;
     std::vector<std::string> layouts;  // the campaign area's ladders (world::SetStageLayouts)
     if (runLoads) {
@@ -23013,7 +23032,7 @@ struct SpecialMove {
     int coverAfter = 0;     // Josh's covering fire (Backup) paused by another of his moves (his skill): its damage, again after
     bool borrowed = false;  // a boss's own moves play it (Twin Fury's: the shots land in its firing shares)
     double seconds = 0.0;   // Twin Fury: how long it fires without them
-    std::set<std::uintptr_t> staggered;  // Twin Fury's cone (online): enemies its pulses have staggered
+    std::set<std::uintptr_t> staggered;  // Twin Fury's cone (without her SMGs): enemies its pulses have staggered
     bool twinGuns = false;  // Twin Fury: the boss Jill's two SMGs in her hands, firing
     bool twinWanted = false;  // ... they come once the hold runs (or it fires without it)
     double nextTwinShot = 0.0;
@@ -23058,14 +23077,24 @@ bool MovePlaying() { return !g_move.kind.empty() && g_move.kind != "backup"; }
 // sound); their shots (uWp86 shells) fly but hurt no enemy whatever their attack id (eight tried),
 // and a player's gun builds the shot's attack group from the player (static), so every shot's
 // attack is turned off (-1: the shell's update skips it) and Twin Fury's own pulses do the damage.
-// Their archive loads with every stage of a Jill Battle Suit run.
-std::uintptr_t g_twinGuns[2] = {0, 0};
-int g_twinGunsGeneration = -1;  // the match they were made in (gone with it)
+// Their archive loads with every stage of a Jill Battle Suit run. Online (2026-12-21) each PC makes its own pair for its player and
+// one for its copy of the partner: the game's calls that make, hold and fire them send nothing (static, their direct calls four
+// deep: none reads the online flag or reaches the co-op messages), as each PC's own copy of the boss Jill makes hers.
+struct TwinGuns {
+    std::uintptr_t unit[2] = {0, 0};
+    int generation = -1;  // the match they were made in (gone with it)
+    // Each gun's last shot (FireTwinGunsOnce): its barrel's tip, its line, and whether it fired.
+    float muzzle[2][3] = {};
+    float dir[2][3] = {};
+    bool fired[2] = {false, false};
+};
+TwinGuns g_twinGuns;  // this PC's player's (a split screen's seats swap theirs in: SwapLateSeat)
 bool g_twinGunsInSpecial = true;  // dev "twinguns special off": Twin Fury without them (a control)
 
-bool ArmTwinGuns(std::uintptr_t local, const char* why) {
-    if (g_twinGunsGeneration != g->matchGeneration) g_twinGuns[0] = g_twinGuns[1] = 0;
-    if (g_twinGuns[0] && g_twinGuns[1]) return true;
+void DisarmTwinGuns(TwinGuns& guns, const char* why);
+bool ArmTwinGuns(TwinGuns& guns, std::uintptr_t local, const char* why) {
+    if (guns.generation != g->matchGeneration) guns.unit[0] = guns.unit[1] = 0;
+    if (guns.unit[0] && guns.unit[1]) return true;
     if (!engine::Caps().twinGuns || !local) return false;
     if (resources::Available() && !resources::ArchiveLoaded("uWp76")) {
         static int said = 0;
@@ -23073,7 +23102,7 @@ bool ArmTwinGuns(std::uintptr_t local, const char* why) {
         return false;
     }
     for (int n = 0; n < 2; ++n) {
-        if (g_twinGuns[n]) continue;
+        if (guns.unit[n]) continue;
         const std::uintptr_t entry = re5::addr::kItemJointTable + static_cast<std::uintptr_t>(1 + n * 2) * 0x30;
         const int joint = ReadOr<std::int32_t>(entry, -1);
         float offset[3], euler[3];
@@ -23084,18 +23113,21 @@ bool ArmTwinGuns(std::uintptr_t local, const char* why) {
         const std::uintptr_t gun = engine::CreateTwinGun();
         const bool attached = gun && joint >= 0 && engine::AttachTwinGun(gun, local, joint, offset, euler);
         if (gun && !attached) engine::DeleteUnit(gun);
-        g_twinGuns[n] = attached ? gun : 0;
+        guns.unit[n] = attached ? gun : 0;
     }
-    g_twinGunsGeneration = g->matchGeneration;
-    RM_LOGI("twin guns: %08X %08X in her hands (%s)", static_cast<unsigned>(g_twinGuns[0]), static_cast<unsigned>(g_twinGuns[1]), why);
-    return g_twinGuns[0] && g_twinGuns[1];
+    guns.generation = g->matchGeneration;
+    RM_LOGI("twin guns: %08X %08X in her hands (%s)", static_cast<unsigned>(guns.unit[0]), static_cast<unsigned>(guns.unit[1]), why);
+    if (guns.unit[0] && guns.unit[1]) return true;
+    DisarmTwinGuns(guns, "both could not be made");  // not one alone in her hand
+    return false;
 }
 
-void DisarmTwinGuns(const char* why) {
-    if (g_twinGunsGeneration != g->matchGeneration) g_twinGuns[0] = g_twinGuns[1] = 0;  // gone with their match
+void DisarmTwinGuns(TwinGuns& guns, const char* why) {
+    if (guns.generation != g->matchGeneration) guns.unit[0] = guns.unit[1] = 0;  // gone with their match
     bool any = false;
-    for (std::uintptr_t& gun : g_twinGuns) {
-        if (gun) any = engine::DeleteUnit(gun) || any;
+    for (std::uintptr_t& gun : guns.unit) {
+        // (Still her gun: one gone with the partner's copy of a player who left is not ours to delete.)
+        if (gun && engine::ClassName(gun) == "uWp76") any = engine::DeleteUnit(gun) || any;
         gun = 0;
     }
     if (any) RM_LOGI("twin guns: put away (%s)", why);
@@ -23107,17 +23139,14 @@ void DisarmTwinGuns(const char* why) {
 // matrix applied to (-40, 0, 0) and the barrel the line from the grip (its origin) to it, levelled: the boss's own two-gun
 // shots fly level (0x0093C2E0's case 1, a horizontal line between two of her bones). Before, each shot left the gun's grip
 // along her body's facing while the sweep held her arms out to the sides. The game's shots hurt nobody, so each shot's hit
-// is the mod's (TwinShotHit, from the muzzle and direction kept here); (fx, fz), her facing, is the fallback without a
+// is the mod's (TwinShotHit, from the muzzle and direction kept in `guns`); (fx, fz), her facing, is the fallback without a
 // barrel (one pointed nearly straight up or down, or no matrix). Returns the shots.
 constexpr int kTwinMuzzleBones[2] = {11, 6};  // the boss's: gun 0 at bone 11, gun 1 at bone 6
 constexpr float kTwinMuzzleLocal[3] = {-40.0f, 0.0f, 0.0f};
 constexpr int kTwinTraceShots = 2;  // each use's first shots (both guns) in the log: the barrel's tip and the shot's line
-float g_twinMuzzle[2][3] = {};
-float g_twinDir[2][3] = {};
-bool g_twinFired[2] = {false, false};
-int FireTwinGunsOnce(std::uintptr_t local, float fx, float fz, int& traced) {
-    g_twinFired[0] = g_twinFired[1] = false;
-    if (!local || g_twinGunsGeneration != g->matchGeneration) return 0;
+int FireTwinGunsOnce(TwinGuns& guns, std::uintptr_t local, float fx, float fz, int& traced) {
+    guns.fired[0] = guns.fired[1] = false;
+    if (!local || guns.generation != g->matchGeneration) return 0;
     world::WatchCreated("uWp86");
     int fired = 0;
     float feet[3];
@@ -23125,12 +23154,12 @@ int FireTwinGunsOnce(std::uintptr_t local, float fx, float fz, int& traced) {
     const bool trace = traced < kTwinTraceShots;
     if (trace) ++traced;
     for (int n = 0; n < 2; ++n) {
-        if (!g_twinGuns[n]) continue;
+        if (!guns.unit[n]) continue;
         static const float kGrip[3] = {0.0f, 0.0f, 0.0f};
         float grip[3] = {}, tip[3] = {}, muzzle[3] = {};
         float dir[3] = {fx, 0.0f, fz};
         const char* from = "the barrel";
-        bool barrel = engine::UnitWorldPoint(g_twinGuns[n], kGrip, grip) && engine::UnitWorldPoint(g_twinGuns[n], kTwinMuzzleLocal, tip);
+        bool barrel = engine::UnitWorldPoint(guns.unit[n], kGrip, grip) && engine::UnitWorldPoint(guns.unit[n], kTwinMuzzleLocal, tip);
         float bx = 0.0f, by = 0.0f, bz = 0.0f;
         if (barrel) {
             bx = tip[0] - grip[0], by = tip[1] - grip[1], bz = tip[2] - grip[2];
@@ -23167,12 +23196,12 @@ int FireTwinGunsOnce(std::uintptr_t local, float fx, float fz, int& traced) {
                     n, muzzle[0], muzzle[1], muzzle[2], dir[0], dir[2], from, grip[0], grip[1], grip[2], bx, by, bz,
                     bx * ox + bz * oz >= 0.0f ? "away from" : "toward", feet[0], feet[1], feet[2]);
         }
-        if (engine::FireTwinGun(g_twinGuns[n], muzzle, dir)) {
+        if (engine::FireTwinGun(guns.unit[n], muzzle, dir)) {
             ++fired;
-            g_twinFired[n] = true;
+            guns.fired[n] = true;
             for (int k = 0; k < 3; ++k) {
-                g_twinMuzzle[n][k] = muzzle[k];
-                g_twinDir[n][k] = dir[k];
+                guns.muzzle[n][k] = muzzle[k];
+                guns.dir[n][k] = dir[k];
             }
         }
     }
@@ -23263,7 +23292,7 @@ void HideAttachedGuns(std::vector<std::pair<std::uintptr_t, float>>& hidden, std
 
 constexpr double kSmgPulse = 0.15;
 constexpr double kTwinShotEvery = 0.05;  // the twin guns' fire rate (the boss's: every 3 frames)
-constexpr int kTwinConeDamage = 90;     // Twin Fury's cone online (today's, the workshop's "Offline first, online next")
+constexpr int kTwinConeDamage = 90;     // Twin Fury's cone without her two SMGs
 constexpr float kSmgRange = 1400.0f;     // 14 m
 constexpr float kSmgCone = 0.766f;       // cos 40 degrees
 constexpr double kBackupPulse = 1.2;
@@ -23337,7 +23366,7 @@ void EndSpecialMove(const char* why) {
         RM_LOGI("special: %s's bullets on the boss: %d hits, %d damage (its share %.0f%% of its health)", g_move.kind.c_str(),
                 g_move.bossHits, g_move.bossDealt, twinboss::ShareOf(g_move.kind) * 100.0);
     }
-    if (g_move.twinGuns) DisarmTwinGuns("Twin Fury is over");
+    if (g_move.twinGuns) DisarmTwinGuns(g_twinGuns, "Twin Fury is over");
     // Josh's Backup without Sheva is covering fire for the arena (online when she cannot come): his skill (Maximum Straight) pauses it and
     // it fires again once the punch is over. The arena's end, a transformation or no player end it.
     const std::string_view reason(why);
@@ -25253,6 +25282,7 @@ online_specials::Move SpecialsMoveOf(const std::string& kind) {
     if (rm::IsTwinFuryKind(kind)) return Move::Smg;  // Twin Fury's four (2026-12-14)
     if (kind == "backup") return Move::Cover;
     if (kind == "arm_sweep") return Move::ArmSweep;
+    if (kind == "charge") return Move::Charge;  // Claire's Biker Charge (2026-12-21)
     if (kind == "haymaker" || kind == "sweep_flip" || kind == "cobra_chain" || kind == "max_straight" || kind == "disco_spin" ||
         kind == "scout_mark" || kind == "demolition" || kind == "field_surgery" || kind == "lucky_break" || kind == "assassin_mark" ||
         kind == "umbrella_strike" || kind == "overcharge" || kind == "g_surge") {
@@ -25263,7 +25293,7 @@ online_specials::Move SpecialsMoveOf(const std::string& kind) {
 const char* SpecialsMoveName(online_specials::Move move) {
     static const char* const kNames[] = {"special", "dash", "lunge", "burst", "flip", "dodge", "transformation", "strike", "smg", "cover",
                                          "big heal", "end it", "lash", "javelin", "slam", "tornado", "surge", "eruption", "arm sweep",
-                                         "vampiric heal", "arm dance", "leap", "skill", "backup call", "flash grenade"};
+                                         "vampiric heal", "arm dance", "leap", "skill", "backup call", "flash grenade", "charge"};
     const auto i = static_cast<std::size_t>(move);
     return i < std::size(kNames) ? kNames[i] : "special";
 }
@@ -25306,6 +25336,16 @@ std::string QueueOnlineSpecialHit(std::uintptr_t enemy, int damage, int reaction
     const auto id = static_cast<std::uint16_t>(ReadOr<std::uint32_t>(enemy + 0xD80, 0) & 0xFFFFu);
     const auto hp = engine::ReadHp(enemy);
     if (!id || !hp || hp->hp <= 0 || damage <= 0 || !gs.out.epoch) return "missed";
+    if (g_specialsMove == online_specials::Move::Smg) {
+        // Twin Fury's bullets, 40 a second (2026-12-21): one hit an enemy a message, their damage added up (Outbox::Stream).
+        const online_specials::Hit bullet{id, static_cast<std::uint16_t>(std::clamp<int>(damage, 1, online_specials::kMaxDamage)),
+                                          static_cast<std::int8_t>(OnlineSpecialReaction(reaction))};
+        if (gs.waitingSince < 0.0) gs.waitingSince = now;
+        if (gs.out.Stream(online_specials::Move::Smg, bullet)) return "sent";
+        static int full = 0;
+        if (full++ < 6) RM_LOGW("online specials: a bullet not sent (the host has not answered the last uses)");
+        return "not sent";
+    }
     online_specials::Action* use = gs.out.Open();
     if (!use || use->move != g_specialsMove || use->count >= online_specials::kHits) use = gs.out.Open(g_specialsMove);
     if (!use) {
@@ -25336,6 +25376,8 @@ bool BigFormTarget(std::uintptr_t enemy);                                       
 // Josh's Call for Backup online (desk josh-online), with the computer partner below: the host's Sheva for the guest's call,
 // and the guest's copy of her in the slot the heartbeat names.
 std::string HostAddsGuestAlly(double now);
+// Claire's Biker Charge online: whom it rode down burns on the host, with that seat's build's fire (below, with the charge).
+bool ChargeBurns(online_run::HostSession& session, std::uintptr_t enemy, int damage, int seat, double now);
 void GuestFollowsAlly(std::uint8_t slot, std::uint64_t epoch, double now);
 
 // The host's: the charms in the guest's grid that the online run plays (seat 1's kill stacks), then the guest's next
@@ -25388,7 +25430,7 @@ void ApplyGuestSpecials(online_run::HostSession& session, double now) {
                 if (results.size() < 120) results += " " + std::to_string(hit.enemy) + " fed " + std::to_string(hit.damage);
                 continue;
             }
-            if (use.flags & online_specials::kHoldHits) {
+            if ((use.flags & online_specials::kHoldHits) && !IsArenaBoss(*unit)) {  // a boss is never held, as in solo
                 HoldStill(*unit, now + use.holdTenths / 10.0, "the guest's perfect dodge");
                 ++held;
             }
@@ -25417,6 +25459,7 @@ void ApplyGuestSpecials(online_run::HostSession& session, double now) {
             }
             g_onlineSpecialCredit[*unit] = {1, now};
             if (use.move == online_specials::Move::ArmSweep) g_meleeSpecialVictims[*unit] = now;  // Krauser's arrows back
+            if (use.move == online_specials::Move::Charge && !lethal && !IsArenaBoss(*unit)) ChargeBurns(session, *unit, damage, 1, now);
             combat.personal[1].Damage(std::min(damage, hp->hp), now);
             OnlineNoteHurt(*unit, 1, std::min(damage, hp->hp), hp->max, now);
             ++applied;
@@ -25537,11 +25580,12 @@ void DriveOnlineSpecials(double now) {
             else if (stacks / 10 != std::max(0, gs.lastStacks) / 10) RM_LOGI("charms: seat 1 at %d stacks (the host's count)", stacks);
             gs.lastStacks = stacks;
         }
-        const auto waiting = gs.out.count;
+        // (By its oldest use: a stream's next one takes a freed place at once.)
+        const std::uint32_t oldest = gs.out.count ? gs.out.waiting[0].revision : 0;
         gs.out.Acknowledged(hud->specials->guestAck);
         if (hud->skills) GuestMirrorsSkill(*shadow, *hud->skills, now);  // the character skill as the host counts it
         GuestFollowsAlly(hud->specials->ally, arena.snapshot.epoch, now);  // Josh's backup partner (desk josh-online)
-        if (gs.out.count < waiting) {
+        if (oldest && (!gs.out.count || gs.out.waiting[0].revision != oldest)) {
             static int told = 0;
             if (told++ < 40) RM_LOGI("online specials: the host applied up to use %u after %.2f s", hud->specials->guestAck,
                                      gs.waitingSince >= 0.0 ? now - gs.waitingSince : 0.0);
@@ -25555,17 +25599,19 @@ void DriveOnlineSpecials(double now) {
         if (OnlineCharmPlays(charms[n]) && CountItem(static_cast<std::uint32_t>(charms[n].game_item)) > 0) carried |= static_cast<std::uint8_t>(1u << n);
     // How the guest's player looks goes with it, at once when it changes (2026-11-30: the host's copy of him in Uroboros).
     const wesker::Look look = WeskerLocalLook();
-    const bool looks = !(look == gs.lastLook);
+    const bool looks = !(look == gs.lastLook) || !(g_skillCue == gs.lastCue);
     if (now >= gs.nextSend || looks) {
         const bool waiting = gs.out.count > 0;
         if (waiting || now - gs.lastSent >= 1.0 || looks) {
             const std::size_t fresh = gs.out.sealed;  // the uses from here on go out for the first time
             auto message = gs.out.Build(carried);
             message.look = look;
+            message.cue = g_skillCue;  // what this player's last skill shows on the host's screen (2026-12-21)
             OnlineGuestBossSight(message.bossSeen, message.bossId);  // real bosses online: what this PC sees of the boss
             if (netprobe::SendSpecials(message)) {
                 gs.lastSent = now;
                 gs.lastLook = look;
+                gs.lastCue = g_skillCue;
                 static int told = 0;
                 for (std::size_t i = fresh; i < message.count && told < 40; ++i, ++told) {
                     RM_LOGI("online specials: use %u (%s) sent, %u hits", message.actions[i].revision, SpecialsMoveName(message.actions[i].move),
@@ -25586,7 +25632,7 @@ void DriveOnlineSpecials(double now) {
 // chainsaw men, the dogs, ...: no ice reaction of their own, so they only took its colour and walked on) is held
 // still by the mod for the freeze. Never a boss. True when it froze.
 bool FreezeEnemy(std::uintptr_t enemy, double seconds, double now) {
-    if (!enemy || enemy == g->boss.unit || seconds <= 0.0) return false;
+    if (!enemy || IsArenaBoss(enemy) || seconds <= 0.0) return false;
     g_elementStatus[enemy].frozenUntil = now + seconds;
     if (g_procSeat >= 0) g_elementStatus[enemy].seat = g_procSeat;
     if (React(enemy, Reaction::Ice, now, true)) return true;
@@ -27261,13 +27307,15 @@ TwinShotResult TwinShotHit(const float muzzle[3], const float dir[3], const floa
         }
         return -1.0f;
     };
-    // The enemies EnemiesNear lists (never the boss), and the boss: a big one (the boss, kBigEnemyHp or more) by its first
+    // The enemies EnemiesNear lists, and the arena's boss (solo's, the host's, the guest's copy of it): a big one (the boss, kBigEnemyHp or more) by its first
     // kBigBones joints too, at about the shot's height, a wider line (its origin can be metres off its body: the flamethrower's
     // rule, "U-8 takes no flamethrower damage").
     std::vector<std::uintptr_t> candidates;
-    for (const auto& [enemy, d] : EnemiesNear(muzzle, kSmgRange + 1000.0f, 0)) candidates.push_back(enemy);
-    const std::uintptr_t boss = g->boss.unit;
-    if (boss && !g->boss.dead && !BossIsDown(boss)) candidates.push_back(boss);
+    const std::uintptr_t boss = SkillsBoss();
+    for (const auto& [enemy, d] : EnemiesNear(muzzle, kSmgRange + 1000.0f, 0)) {
+        if (enemy != boss) candidates.push_back(enemy);
+    }
+    if (boss && (SpecialsOnline() || !g->boss.dead) && !BossIsDown(boss)) candidates.push_back(boss);
     for (const std::uintptr_t enemy : candidates) {
         const auto hp = engine::ReadHp(enemy);
         if (!hp || hp->hp <= 0) continue;
@@ -27304,21 +27352,22 @@ TwinShotResult TwinShotHit(const float muzzle[3], const float dir[3], const floa
     if (r.enemy == boss) {
         // Its share of this use (twin_boss.h); U-8 its body's tuning (BossFlameDamage's). No reaction of the mod's: its own.
         const auto hp = engine::ReadHp(boss);
-        const rm::MapDef* map = CurrentMap();
+        const rm::MapDef* map = SpecialsOnline() ? OnlineBossMap() : CurrentMap();
         int dmg = damage;
         if (map && map->boss && map->boss->unit_class == "uEm82") dmg = static_cast<int>(std::lround(dmg * map->boss->Tuning("body_damage", 1.0)));
-        dmg = twinboss::BulletDamage(dmg, g_move.bossDealt, hp ? hp->max : 0, twinboss::ShareOf(g_move.kind));
+        dmg = twinboss::BulletDamage(dmg, g_move.bossDealt, SkillsBossMax(boss), twinboss::ShareOf(g_move.kind));
         ++g_move.bossHits;
         if (dmg <= 0) return r;  // its share taken: the bullet stops on it
         r.killed = hp && dmg >= hp->hp;
         const std::string result = StrikeEnemy(boss, dmg, -1, now);
         if (result == "missed") r.enemy = 0;
-        else g_move.bossDealt += dmg;
+        else if (result != "not sent") g_move.bossDealt += dmg;  // (a guest's with no room for it: none of her share)
         return r;
     }
     const auto hp = engine::ReadHp(r.enemy);
     r.killed = hp && damage >= hp->hp;
-    if (r.killed) engine::StartAction(r.enemy, re5::off::kEm10DmgFlyoff, ReactionClass(re5::off::kEm10DmgFlyoff));
+    // Online the host blows it away as it applies the hit (StrikeEnemy, or ApplyGuestSpecials for the guest's).
+    if (r.killed && !SpecialsOnline()) engine::StartAction(r.enemy, re5::off::kEm10DmgFlyoff, ReactionClass(re5::off::kEm10DmgFlyoff));
     int reaction = -1;
     if (!r.killed) {
         double& at = g_move.reeledAt[r.enemy];
@@ -30233,17 +30282,10 @@ const char* SkillChainArchiveOf(const rm::SkinBuild& b) {
 // For the preloads (UpdatePreloads): every local player's skin's (LocalPreloadPlayers: a run's seats, before it starts the
 // skins picked) and the online partner's (this PC plays the partner's chain on its copy of them).
 std::vector<const char*> SkillArchivesForRun(const std::vector<rmre5::preloads::Player>& players) {
-    std::vector<const char*> out =
-        rmre5::preloads::EachOnce(players, [](const rmre5::preloads::Player& p) { return p.build != nullptr ? SkillChainArchiveOf(*p.build) : nullptr; });
-    if (!g->content || !((g->onlineMenuMode >= 1 && g->onlineMenuMode <= 6) || OnlineArenaOwnsMatch())) return out;
-    const OnlinePick pick = OnlinePartnerPick();
-    const rm::CharacterDef* c = pick.skin.empty() ? nullptr : g->content->FindCharacter(pick.character);
-    const rm::SkinDef* skin = c != nullptr ? rm::FindSkin(*c, pick.skin) : nullptr;
-    const char* partner = skin != nullptr ? SkillChainArchiveOf(skin->build) : nullptr;
-    if (partner != nullptr && std::none_of(out.begin(), out.end(), [partner](const char* a) { return std::string_view(a) == partner; })) {
-        out.push_back(partner);
-    }
-    return out;
+    const auto partner = OnlinePartnerPlayer();
+    return rmre5::preloads::EachOnce(
+        players, [](const rmre5::preloads::Player& p) { return p.build != nullptr ? SkillChainArchiveOf(*p.build) : nullptr; },
+        partner ? &*partner : nullptr);
 }
 // Its length as played: each motion to its cut, at its rate.
 double SkillChainSeconds(const SkillChain& c) {
@@ -30296,15 +30338,15 @@ alignas(16) unsigned char g_partnerArmLinks[kUroArmLinkCount * 0x30] = {};  // t
 // frames one turn) three times at 3.6, 7 s (one turn of 3 s at 2.8 until the user's playtest, 2026-12-14: "make jill spin
 // more times (longer)"), her ultimate; the sweep 0x0D (today's, without the duck-and-rise 0x0A before it: 2 s at 2.0);
 // the slide 0x35 ("sliding forward while firing", firing from 12 to 62 percent of it: 1.4 s at 1.8); the stream 0x23 ("firing
-// forward") four times at 2.0 (2 s). frames: each step's (move_clip.py --slots), its length before it plays. Online (later,
-// the workshop's pick) each is today's cone, the spin's all around.
+// forward") four times at 2.0 (2 s). frames: each step's (move_clip.py --slots), its length before it plays. Without the guns
+// each is a cone, the spin's all around.
 struct TwinMove {
     const char* kind;
     std::vector<BossStep> steps;
     std::vector<std::array<float, 2>> fire;  // each step's firing share of its motion (from, to)
     std::vector<float> frames;
     bool turns = false;     // the spin turns her on its own: the stick does not steer it
-    float cone = kSmgCone;  // its cone without the guns (online)
+    float cone = kSmgCone;  // its cone without the guns
     // The slide goes straight where she faced as it began (the user, 2026-12-14: "the slide is funky when running or
     // reloading": run into it, the stick still held turned her on her back as she slid); the sweep and the stream turn.
     bool steers = true;
@@ -30446,9 +30488,13 @@ bool SpecialBorrowsBoss(const std::string& kind) { return SkillChainOf(kind) == 
 
 // The boss archives the players' builds play moves from (for the preloads): every local player's (LocalPreloadPlayers: a
 // run's seats, or before it starts, as its first stage loads first, the skins picked in the menu). Before the run the
-// character's trait may bring one (Krauser's Mutated Arm, 2026-11-30: his first arenas had no thrust, "uEm80 not loaded").
+// character's trait may bring one (Krauser's Mutated Arm, 2026-11-30: his first arenas had no thrust, "uEm80 not loaded"). And
+// the online partner's (2026-12-21), for this PC's copy of them.
 std::vector<const char*> BossArchivesForRun(const std::vector<rmre5::preloads::Player>& players) {
-    return rmre5::preloads::EachOnce(players, [](const rmre5::preloads::Player& p) { return rmre5::preloads::BossArchiveOf(p, SpecialBorrowsBoss); });
+    const auto partner = OnlinePartnerPlayer();
+    return rmre5::preloads::EachOnce(
+        players, [](const rmre5::preloads::Player& p) { return rmre5::preloads::BossArchiveOf(p, SpecialBorrowsBoss); },
+        partner ? &*partner : nullptr);
 }
 
 // The loads' line for the players' borrowed moves (UpdatePreloads, once a change): "player 2 jill (jill_battle_suit, picked):
@@ -30858,16 +30904,29 @@ void StartDashMove(double now, const rm::SkinSpecial& sp, std::uintptr_t local, 
 // motorbike: she bursts forward and knocks down everything in her path, untouchable while it lasts"): her own forward dodge
 // over kChargeDistance (shorter before a wall: ClearDistance), moved along it as the dash is (StepSpecial); everyone within
 // kChargeHitRadius of the line takes the special's power and is knocked down (a Majini blown away; a boss only hit). With
-// the build's special_burns (Rockfort Island) they burn too (offline: an online guest's hits are the host's). The core
-// keeps her untouchable for its duration_seconds and grants Shotgun Rush's sure crits.
+// the build's special_burns (Rockfort Island) they burn too; an online guest's hits and her Shotgun Rush's sure crits go to the
+// host, which burns them (ChargeBurns). The core keeps her untouchable for its duration_seconds and grants the sure crits.
 constexpr float kChargeDistance = 700.0f;   // 7 m
 constexpr float kChargeHitRadius = 150.0f;
 constexpr double kChargeBusy = 1.2;
 constexpr double kChargeBurnSeconds = 4.0;
 constexpr double kChargeBurnShare = 0.15;  // of the hit, a second
 
+// Online: that seat's build says whether it burns (the host has both players' builds), and the kill is that seat's.
+bool ChargeBurns(online_run::HostSession& session, std::uintptr_t enemy, int damage, int seat, double now) {
+    bool burns = false;
+    session.WithSeatRun(seat, [&](rm::RunController& run) { burns = run.state().character.build.special_burns; });
+    if (!burns) return false;
+    const int before = std::exchange(g_procSeat, seat);
+    Ignite(enemy, damage * kChargeBurnShare, kChargeBurnSeconds, now);
+    g_procSeat = before;
+    return true;
+}
+
+bool GuestSkillCanSend(double now, const rm::SkinSpecial& sp);  // below, with the character skills
 void StartCharge(double now, const rm::SkinSpecial& sp, std::uintptr_t local, int slot, const char* source) {
     rm::RunController& run = SpecialsRun();
+    if (!GuestSkillCanSend(now, sp)) return;
     const rm::Status used = run.UseSpecial(now, 1.0, slot, kChargeBusy);
     if (!used.ok()) {
         DeniedNotice(now, Upper(Plain(sp.name)), run.Special(now, slot));
@@ -30891,7 +30950,15 @@ void StartCharge(double now, const rm::SkinSpecial& sp, std::uintptr_t local, in
     }
     // Claire's Biker Charge is her character skill (skills.json own_special): the shop's second level hits harder.
     const int damage = static_cast<int>(std::lround((sp.power > 0.0 ? sp.power : 300.0) * run.SkillPower(slot)));
-    const bool burns = run.state().character.build.special_burns && !SpecialsOnline();
+    const bool burns = run.state().character.build.special_burns;
+    // The guest's Shotgun Rush: her next shots are the host's to make critical, so the crits go with the charge, hits or none.
+    if (const int crits = slot == 0 ? run.state().character.build.special_sure_crits : 0;
+        crits > 0 && g_specialsSide == SpecialsSide::OnlineGuest) {
+        if (auto* use = g_onlineGuest.out.Open(online_specials::Move::Charge)) {
+            use->crits = static_cast<std::uint8_t>(std::min(crits, static_cast<int>(online_specials::kMaxCrits)));
+            if (g_onlineGuest.waitingSince < 0.0) g_onlineGuest.waitingSince = now;
+        }
+    }
     std::string results;
     int struck = 0;
     float toward[3] = {end[0], end[1], end[2]};
@@ -30906,9 +30973,12 @@ void StartCharge(double now, const rm::SkinSpecial& sp, std::uintptr_t local, in
             const float along = ex * ux + ez * uz;
             const float off = std::fabs(ex * uz - ez * ux);
             if (along < 0.0f || along > len + kChargeHitRadius || off > kChargeHitRadius || std::fabs(ey) > kMaxStep) continue;
-            const bool boss = e.object == g->boss.unit;
+            const bool boss = IsArenaBoss(e.object);
             results += " " + StrikeEnemy(e.object, damage, boss ? -1 : re5::off::kEm10DmgFlyoff, now);
-            if (burns && !boss) Ignite(e.object, damage * kChargeBurnShare, kChargeBurnSeconds, now);
+            if (burns && !boss) {
+                if (auto* session = OnlineHostSpecialsSession()) ChargeBurns(*session, e.object, damage, 0, now);
+                else if (!SpecialsOnline()) Ignite(e.object, damage * kChargeBurnShare, kChargeBurnSeconds, now);
+            }
             ++struck;
         }
     } else {
@@ -31069,6 +31139,14 @@ struct PartnerLookState {
     std::size_t step = 0;
     double stepAt = 0.0;
     float lastFrame = 0.0f;
+    skillcue::Cue lastCue{};  // their last skill's cue heard (skill_cues.h), and whether one was heard in this fight
+    bool cueKnown = false;
+    // Twin Fury on the copy (2026-12-21): two SMGs of this PC's own in her hands, firing as hers do, her own gun out of sight.
+    const TwinMove* twin = nullptr;  // the move playing, nullptr none
+    TwinGuns guns;
+    std::vector<std::pair<std::uintptr_t, float>> ownGuns;
+    double nextShot = 0.0;
+    int shots = 0, traced = 0;
 };
 constexpr double kUroRevertSeconds = 2.2;   // the end begins this long before it is over (still untouchable)
 constexpr double kUroRevertLongest = 3.2;   // ... and never holds him longer
@@ -31207,7 +31285,7 @@ std::vector<ThrownBody> g_thrown;
 
 void ThrowBody(std::uintptr_t enemy, const float from[3], ThrowReach reach, double now) {
     // Never a boss: its death is the arena's end (its scene, the run's end), not a body to move.
-    if (g_specialsSide == SpecialsSide::OnlineGuest || !enemy || enemy == g->boss.unit) return;
+    if (g_specialsSide == SpecialsSide::OnlineGuest || !enemy || IsArenaBoss(enemy)) return;
     float at[3];
     UnitPosition(enemy, at);
     float dx = at[0] - from[0], dz = at[2] - from[2];
@@ -31276,7 +31354,7 @@ void StepThrownBodies(double now) {
 // A big one (the form's hits on it are worth CharmTransform::big_damage more): a boss or champion, an elite, or a heavy
 // (as much health as the style's big_hp: a Big Man, a Chainsaw, an Executioner, a Giant).
 bool BigFormTarget(std::uintptr_t enemy) {
-    if (enemy == g->boss.unit || IsEliteUnit(enemy)) return true;
+    if (IsArenaBoss(enemy) || IsEliteUnit(enemy)) return true;
     const auto hp = engine::ReadHp(enemy);
     return hp && hp->max >= g->content->economy().style.big_hp;
 }
@@ -31625,7 +31703,7 @@ void MutatedArmRideStrikes(std::uintptr_t local, float along, double now) {
         const float a = ex * ux + ez * uz, off = std::fabs(ex * uz - ez * ux);
         if (a < -50.0f || a > along + 100.0f || off > kArmRideWidth || std::fabs(ey) > kMaxStep) continue;
         g_move.staggered.insert(e.object);
-        const bool boss = e.object == g->boss.unit;
+        const bool boss = IsArenaBoss(e.object);
         if (g_specialsSide == SpecialsSide::Local && !boss && power >= e.hp) {
             engine::StartAction(e.object, re5::off::kEm10DmgFlyoff, ReactionClass(re5::off::kEm10DmgFlyoff));  // thrown as it dies
         }
@@ -32315,17 +32393,22 @@ std::uintptr_t OnlinePartnerUnit() {
     return unit;
 }
 
-// The partner's look as last heard: the guest's from its specials message (on the host), the host's from the heartbeat.
-std::optional<wesker::Look> PartnerLookHeard() {
+// The partner's look and last skill's cue as last heard: the guest's from its specials message (on the host), the host's from
+// the heartbeat.
+struct PartnerHeard {
+    wesker::Look look;
+    skillcue::Cue cue;
+};
+std::optional<PartnerHeard> PartnerLookHeard() {
     if (!g_onlineStageStartup) return std::nullopt;
     if (g->onlineWave.isHost) {
         const auto guest = netprobe::TakeGuestSpecials(g_onlineStageStartup->epoch);
         if (!guest) return std::nullopt;
-        return guest->look;
+        return PartnerHeard{guest->look, guest->cue};
     }
     const auto hud = OnlineCombatHud();
     if (!hud || !hud->look) return std::nullopt;
-    return *hud->look;
+    return PartnerHeard{*hud->look, hud->cue};
 }
 
 void BeginPartnerStep(PartnerLookState& p, double now) {
@@ -32346,11 +32429,45 @@ void BeginPartnerStep(PartnerLookState& p, double now) {
     p.lastFrame = 0.0f;
 }
 
+// The partner's Twin Fury on her copy: over, her two SMGs gone and her own gun back.
+void EndPartnerTwin(PartnerLookState& p, const char* why) {
+    if (p.twin == nullptr) return;
+    RM_LOGI("partner look: her %s over (%s), %d twin gun shots shown", p.twin->kind, why, p.shots);
+    if (!p.unit) {
+        for (const std::uintptr_t gun : p.guns.unit) {
+            if (gun && p.guns.generation == g->matchGeneration && engine::ClassName(gun) == "uWp76") engine::DetachTwinGun(gun);
+        }
+    }
+    DisarmTwinGuns(p.guns, "the partner's Twin Fury is over");
+    if (p.unit) ShowAttachedGuns(p.ownGuns, p.unit);
+    else p.ownGuns.clear();
+    p.twin = nullptr;
+}
+
+// ... each tick: this PC's own two SMGs in her copy's hands fire in the motion's firing shares, from their barrels, as hers do on
+// her PC. They only show: their shots hurt nobody (FireTwinGunsOnce), her hits are the host's (StepTwinFury, Outbox::Stream).
+void StepPartnerTwin(PartnerLookState& p, double now) {
+    if (p.twin == nullptr) return;
+    if (p.move.empty() || p.step >= p.twin->fire.size() || p.step >= p.slots.size()) {
+        EndPartnerTwin(p, "its motion is over here");
+        return;
+    }
+    const auto body = engine::ReadBodyMotion(p.unit);
+    if (!body || body->id != (p.slots[p.step] << 8 | p.steps[p.step].index) || body->frames <= 0.0f) return;
+    const float share = body->frame / body->frames;
+    if (share < p.twin->fire[p.step][0] || share > p.twin->fire[p.step][1] || now < p.nextShot) return;
+    p.nextShot = now + kTwinShotEvery;
+    float fx = 0.0f, fz = 1.0f;
+    PlayerFacing(p.unit, fx, fz);
+    p.shots += FireTwinGunsOnce(p.guns, p.unit, fx, fz, p.traced);
+}
+
 void StartPartnerMove(PartnerLookState& p, wesker::Move m, double now) {
+    EndPartnerTwin(p, "another move");
     p.move.clear();
     const std::string name = wesker::BossMoveName(m);
     const std::vector<BossStep>* steps = BossSteps(name);
-    const BossMotionSource* source = BossSourceFor("wesker");
+    const BossMotionSource* source = BossSourceFor(wesker::BossListOwner(m));
     if (steps == nullptr || source == nullptr || !p.unit || !engine::Caps().motions) return;
     std::vector<int> slots;
     for (const BossStep& st : *steps) {
@@ -32379,6 +32496,14 @@ void StartPartnerMove(PartnerLookState& p, wesker::Move m, double now) {
     static int told = 0;
     if (told++ < 30) RM_LOGI("partner look: %s plays on the copy (%zu steps)", name.c_str(), p.steps.size());
     BeginPartnerStep(p, now);
+    // Twin Fury's two SMGs, once its motion plays.
+    if (const TwinMove* twin = p.move.empty() ? nullptr : TwinMoveOf(name); twin != nullptr && ArmTwinGuns(p.guns, p.unit, "the partner's Twin Fury")) {
+        p.twin = twin;
+        p.nextShot = now;
+        p.shots = 0;
+        p.traced = 0;
+        HideAttachedGuns(p.ownGuns, p.unit, "partner look: her own", p.guns.unit, 2);
+    }
 }
 
 void StepPartnerMove(PartnerLookState& p, double now) {
@@ -32407,17 +32532,31 @@ void StepPartnerMove(PartnerLookState& p, double now) {
     BeginPartnerStep(p, now);
 }
 
+void ShowPartnerSkill(const skillcue::Cue& cue, std::uintptr_t unit, double now);  // with the character skills, below
+void StepPartnerSkillBlasts(double now, bool fighting);
 void StepPartnerLook(double now) {
     PartnerLookState& p = g_partnerLook;
     const auto unit = OnlinePartnerUnit();
     if (p.generation != g->matchGeneration || unit != p.unit) {
+        if (p.unit != unit) p.unit = 0;  // the copy the guns were on is gone: nothing of it is touched (the guns are let go of it)
+        EndPartnerTwin(p, "the partner's copy is not there now");
         if (p.form.worn) ShedUroboros(p.form, unit != 0 && unit == p.unit ? unit : 0, "the partner's copy is not there now");
         p = PartnerLookState{};
         p.generation = g->matchGeneration;
         p.unit = unit;
     }
+    // Between fights nothing of theirs goes off here, as on their PC, and what they last used is not shown when the next begins.
+    const bool fighting = g->onlineWave.displayPhase == 1;
+    StepPartnerSkillBlasts(now, fighting);
+    if (!fighting) p.cueKnown = false;
     if (!unit) return;
-    if (const auto heard = PartnerLookHeard()) {
+    if (const auto all = PartnerLookHeard()) {
+        const wesker::Look* const heard = &all->look;
+        if (fighting) {
+            if (skillcue::IsNew(p.cueKnown ? &p.lastCue : nullptr, all->cue)) ShowPartnerSkill(all->cue, unit, now);
+            p.lastCue = all->cue;
+            p.cueKnown = true;
+        }
         const wesker::LookChange c = wesker::Compare(p.seen ? &p.last : nullptr, *heard);
         const bool worn = (heard->form & wesker::kFormWorn) != 0;
         if ((c.wear || (!p.seen && worn)) && !p.form.worn) {
@@ -32444,6 +32583,7 @@ void StepPartnerLook(double now) {
         p.seen = true;
     }
     StepPartnerMove(p, now);
+    StepPartnerTwin(p, now);
     if (p.form.worn) {
         HideHeldGuns(p.form, unit, now);
         StepUroborosArm(p.form, now, !p.move.empty() && p.step < p.steps.size() && p.steps[p.step].arm >= 0);
@@ -32872,7 +33012,7 @@ void StartPerfectDodge(double now, const rm::SkinSpecial& sp, std::uintptr_t loc
     if (attacker) {
         for (const auto& [enemy, d] : EnemiesAround(local, kPerfectHoldRadius, -1.0f, 0.0f, 1.0f)) {
             (void)d;
-            if (enemy == g->boss.unit) continue;
+            if (IsArenaBoss(enemy)) continue;
             HoldStill(enemy, now + kPerfectHoldSeconds, "a perfect dodge");
             ++held;
         }
@@ -32886,7 +33026,7 @@ void StartPerfectDodge(double now, const rm::SkinSpecial& sp, std::uintptr_t loc
                 for (const auto& [enemy, d] : EnemiesAround(local, kPerfectHoldRadius, -1.0f, 0.0f, 1.0f)) {
                     (void)d;
                     const auto id = static_cast<std::uint16_t>(ReadOr<std::uint32_t>(enemy + 0xD80, 0) & 0xFFFFu);
-                    if (enemy == g->boss.unit || !id || use->count >= online_specials::kHits) continue;
+                    if (IsArenaBoss(enemy) || !id || use->count >= online_specials::kHits) continue;
                     use->hits[use->count++] = {id, 0, -1};
                 }
             }
@@ -32971,7 +33111,9 @@ int MarkNearest(std::uintptr_t around, int count, double until) {
     return marked;
 }
 
-// The delayed blasts: Barry's charge, HUNK's three. Each rings the floor every half second until it goes off.
+// The delayed blasts: Barry's charge, HUNK's three. Each rings the floor every half second until it goes off. The online
+// partner's (kPartnerBlast, 2026-12-21) are shown the same and hurt nobody: their PC's hits are the host's.
+constexpr int kPartnerBlast = -2;  // SkillBlast::seat: the online partner's, only shown
 struct SkillBlast {
     float at[3] = {};
     double when = 0.0, nextPulse = 0.0;
@@ -32986,8 +33128,13 @@ std::vector<SkillBlast> g_skillBlasts;
 void LandSkillBlast(const SkillBlast& b, double now) {
     const online_specials::Move before = g_specialsMove;
     g_specialsMove = online_specials::Move::Skill;  // an online guest's hits are its skill's
-    const bool shown = RealBlast(b.at, b.seat, b.what, now);
+    const bool shown = RealBlast(b.at, std::max(0, b.seat), b.what, now);
     AddFloorRing(b.at, now, b.radius, kSkillBlastRing);
+    if (b.seat == kPartnerBlast) {
+        g_specialsMove = before;
+        RM_LOGI("skill: the partner's %s goes off here too (%s)", b.what, shown ? "its explosion" : "no explosion");
+        return;
+    }
     std::string results;
     for (const engine::EnemyState& e : engine::ReadEnemyStates()) {
         if (e.hp <= 0) continue;
@@ -32995,13 +33142,19 @@ void LandSkillBlast(const SkillBlast& b, double now) {
         UnitPosition(e.object, at);
         const float dx = at[0] - b.at[0], dz = at[2] - b.at[2];
         if (std::sqrt(dx * dx + dz * dz) > b.radius || std::fabs(at[1] - b.at[1]) > kMaxStep) continue;
-        const bool boss = e.object == g->boss.unit;
-        results += " " + StrikeEnemy(e.object, b.damage, boss ? -1 : re5::off::kEm10DmgFlyoff, now);
+        results += " " + StrikeEnemy(e.object, b.damage, IsArenaBoss(e.object) ? -1 : re5::off::kEm10DmgFlyoff, now);
     }
     g_specialsMove = before;
     Rumble(PadUserOfSeat(b.seat), 0.7f, 0.25, now);
     RM_LOGI("skill: %s goes off (%d each, %.0f m, %s):%s", b.what, b.damage, b.radius / 100.0f, shown ? "its explosion" : "no explosion",
             results.empty() ? " nobody in reach" : results.c_str());
+}
+
+// Piers's bolt: `p` is on its line, from `from` along the level direction (ux, uz).
+bool OnBoltLine(const float from[3], float ux, float uz, float range, float width, const float p[3]) {
+    const float ex = p[0] - from[0], ez = p[2] - from[2];
+    const float along = ex * ux + ez * uz;
+    return along >= 0.0f && along <= range && std::fabs(ex * uz - ez * ux) <= width && std::fabs(p[1] - from[1]) <= kMaxStep * 2.0f;
 }
 
 // Each seat's turn: its blasts that are due (their kills that seat's), the others' wait.
@@ -33028,6 +33181,89 @@ void StepSkillBlasts(double now, int seat) {
         it = g_skillBlasts.erase(it);
         LandSkillBlast(due, now);
     }
+}
+
+// Barry's charge at `at`, or HUNK's three blasts around the spot he aimed at (`yaw`: across it the second and third).
+void AddDemolitionBlast(const float at[3], double when, int damage, int seat, double now) {
+    SkillBlast b;
+    for (int k = 0; k < 3; ++k) b.at[k] = at[k];
+    b.when = when;
+    b.nextPulse = now;
+    b.damage = damage;
+    b.radius = kDemolitionRadius;
+    b.seat = seat;
+    b.generation = g->matchGeneration;
+    b.what = "Demolition Charge";
+    g_skillBlasts.push_back(b);
+}
+void AddUmbrellaBlasts(const float spot[3], float yaw, double first, int damage, int seat, double now) {
+    const float ux = std::sin(yaw), uz = std::cos(yaw);
+    for (int n = 0; n < 3; ++n) {
+        SkillBlast b;
+        const float side = n == 0 ? 0.0f : n == 1 ? kUmbrellaSpread : -kUmbrellaSpread;
+        b.at[0] = spot[0] + uz * side;
+        b.at[1] = spot[1];
+        b.at[2] = spot[2] - ux * side;
+        b.when = first + n * kUmbrellaEvery;
+        b.nextPulse = n == 0 ? now : b.when;  // the first rings the spot until they come
+        b.damage = damage;
+        b.radius = kUmbrellaRadius;
+        b.seat = seat;
+        b.generation = g->matchGeneration;
+        b.what = "Umbrella Strike";
+        g_skillBlasts.push_back(b);
+    }
+}
+
+// Online: this player's skill said to the partner's PC, which shows it (skill_cues.h).
+void ShowSkillToPartner(skillcue::Kind kind, const float at[3], float yaw, double seconds, int amount) {
+    if (!SpecialsOnline()) return;
+    g_skillCue = skillcue::Next(g_skillCue, kind, at, yaw, seconds, amount);
+    if (g_specialsSide == SpecialsSide::OnlineHost) g_onlineStageCombat.nextSnapshot = 0.0;  // the next heartbeat at once
+}
+
+// The partner's skill on this screen: the same rings and explosions where it lands, Piers's bolt from their copy, Sheva's marks
+// (the host has marked its enemies already as it applied the guest's use: HostAppliesGuestSkill).
+void ShowPartnerSkill(const skillcue::Cue& cue, std::uintptr_t unit, double now) {
+    const float* at = cue.at.data();
+    std::string what;
+    switch (cue.kind) {
+        case skillcue::Kind::Demolition:
+            AddDemolitionBlast(at, now + cue.Seconds(), 0, kPartnerBlast, now);
+            what = "Demolition Charge";
+            break;
+        case skillcue::Kind::Umbrella:
+            AddUmbrellaBlasts(at, cue.Yaw(), now + cue.Seconds(), 0, kPartnerBlast, now);
+            what = "Umbrella Strike";
+            break;
+        case skillcue::Kind::Bolt: {
+            const float ux = std::sin(cue.Yaw()), uz = std::cos(cue.Yaw());
+            int struck = 0;  // (at the skill's own reach and width: a build that changes them hits by its own on the host)
+            for (const engine::EnemyState& e : engine::ReadEnemyStates()) {
+                float p[3];
+                UnitPosition(e.object, p);
+                if (e.hp <= 0 || !OnBoltLine(at, ux, uz, kSkillBoltRange, kSkillBoltWidth, p)) continue;
+                AddArc(unit, e.object, now, 0.45);
+                ++struck;
+            }
+            what = "Overcharge, " + std::to_string(struck) + " on its line";
+            break;
+        }
+        case skillcue::Kind::Mark: {
+            int marked = 0;
+            if (!g->onlineWave.isHost) marked = MarkNearest(unit, cue.amount, now + cue.Seconds());
+            AddFloorRing(at, now, 300.0f, kSkillMarkRing);
+            what = "Scout's Mark" + (g->onlineWave.isHost ? std::string() : ", " + std::to_string(marked) + " marked");
+            break;
+        }
+        case skillcue::Kind::None: return;
+    }
+    static int told = 0;
+    if (told++ < 40) RM_LOGI("partner look: their skill shown here: %s (cue %u)", what.c_str(), static_cast<unsigned>(cue.serial));
+}
+void StepPartnerSkillBlasts(double now, bool fighting) {
+    if (fighting) StepSkillBlasts(now, kPartnerBlast);
+    else std::erase_if(g_skillBlasts, [](const SkillBlast& b) { return b.seat == kPartnerBlast; });
 }
 
 // The chain's enemy `enemy`, alive, on his floor and within kSkillChaseRange: how far (cm); else -1.
@@ -33131,8 +33367,7 @@ void LandSkillStrike(std::uintptr_t local, std::size_t index, double now) {
         const float dx = e[0] - at[0], dz = e[2] - at[2];
         const bool ahead = d <= k.reach && (k.cone <= -1.0f || d < 1.0f || (dx * fx + dz * fz) / d >= k.cone);
         if (!ahead && !(k.behind > 0.0f && d <= k.behind)) continue;
-        const bool boss = enemy == g->boss.unit;
-        results += " " + StrikeEnemy(enemy, damage, boss ? -1 : k.reaction, now);
+        results += " " + StrikeEnemy(enemy, damage, IsArenaBoss(enemy) ? -1 : k.reaction, now);
         if (++struck >= k.most) break;
     }
     g_specialsMove = before;
@@ -33289,6 +33524,7 @@ int FireSkillBolt(std::uintptr_t local, int damage, double now, std::string& res
     UnitPosition(local, from);
     const float yaw = AimYaw(local);
     const float ux = std::sin(yaw), uz = std::cos(yaw);
+    ShowSkillToPartner(skillcue::Kind::Bolt, from, yaw, 0.0, 0);
     const online_specials::Move before = g_specialsMove;
     g_specialsMove = online_specials::Move::Skill;
     int struck = 0;
@@ -33296,11 +33532,8 @@ int FireSkillBolt(std::uintptr_t local, int damage, double now, std::string& res
         if (e.hp <= 0) continue;
         float at[3];
         UnitPosition(e.object, at);
-        const float ex = at[0] - from[0], ez = at[2] - from[2];
-        const float along = ex * ux + ez * uz;
-        if (along < 0.0f || along > range || std::fabs(ex * uz - ez * ux) > width || std::fabs(at[1] - from[1]) > kMaxStep * 2.0f) continue;
-        const bool boss = e.object == g->boss.unit;
-        results += " " + StrikeEnemy(e.object, damage, boss ? -1 : re5::off::kEm10DmgYoroke, now);
+        if (!OnBoltLine(from, ux, uz, range, width, at)) continue;
+        results += " " + StrikeEnemy(e.object, damage, IsArenaBoss(e.object) ? -1 : re5::off::kEm10DmgYoroke, now);
         AddArc(0, e.object, now, 0.45);
         ++struck;
     }
@@ -33334,20 +33567,17 @@ void StartSkillEffect(double now, const rm::SkinSpecial& sp, std::uintptr_t loca
         float at[3];
         UnitPosition(local, at);
         AddFloorRing(at, now, 300.0f, kSkillMarkRing);
+        ShowSkillToPartner(skillcue::Kind::Mark, at, 0.0f, seconds, count);
         notice += "   " + std::to_string(marked) + " MARKED";
         detail = std::to_string(marked) + " of " + std::to_string(count) + " marked for " + std::to_string(static_cast<int>(seconds)) + " s";
     } else if (sp.kind == "demolition") {
-        SkillBlast b;
-        UnitPosition(local, b.at);
-        b.when = now + (sp.duration_seconds > 0.0 ? sp.duration_seconds : 3.0);
-        b.nextPulse = now;
-        b.damage = std::max(1, static_cast<int>(std::lround(std::max(1.0, sp.power) * power)));
-        b.radius = kDemolitionRadius;
-        b.seat = seat;
-        b.generation = g->matchGeneration;
-        b.what = "Demolition Charge";
-        g_skillBlasts.push_back(b);
-        detail = "a charge at his feet, " + std::to_string(b.damage) + " in 5 m";
+        float at[3];
+        UnitPosition(local, at);
+        const double delay = sp.duration_seconds > 0.0 ? sp.duration_seconds : 3.0;
+        const int damage = std::max(1, static_cast<int>(std::lround(std::max(1.0, sp.power) * power)));
+        AddDemolitionBlast(at, now + delay, damage, seat, now);
+        ShowSkillToPartner(skillcue::Kind::Demolition, at, 0.0f, delay, 0);
+        detail = "a charge at his feet, " + std::to_string(damage) + " in 5 m";
     } else if (sp.kind == "umbrella_strike") {
         // The spot where he aims, up to kUmbrellaReach (short of a wall); three blasts there after duration_seconds.
         float from[3], spot[3];
@@ -33361,21 +33591,8 @@ void StartSkillEffect(double now, const rm::SkinSpecial& sp, std::uintptr_t loca
         }
         const double delay = sp.duration_seconds > 0.0 ? sp.duration_seconds : 2.0;
         const int damage = std::max(1, static_cast<int>(std::lround(std::max(1.0, sp.power) * power)));
-        for (int n = 0; n < 3; ++n) {
-            SkillBlast b;
-            const float side = n == 0 ? 0.0f : n == 1 ? kUmbrellaSpread : -kUmbrellaSpread;
-            b.at[0] = spot[0] + uz * side;
-            b.at[1] = spot[1];
-            b.at[2] = spot[2] - ux * side;
-            b.when = now + delay + n * kUmbrellaEvery;
-            b.nextPulse = n == 0 ? now : b.when;  // the first rings the spot until they come
-            b.damage = damage;
-            b.radius = kUmbrellaRadius;
-            b.seat = seat;
-            b.generation = g->matchGeneration;
-            b.what = "Umbrella Strike";
-            g_skillBlasts.push_back(b);
-        }
+        AddUmbrellaBlasts(spot, yaw, now + delay, damage, seat, now);
+        ShowSkillToPartner(skillcue::Kind::Umbrella, spot, yaw, delay, 0);
         detail = "three blasts " + std::to_string(static_cast<int>(reach / 100.0f)) + " m ahead (" + why + "), " + std::to_string(damage) + " each";
     } else if (sp.kind == "overcharge") {
         const int damage = std::max(1, static_cast<int>(std::lround(std::max(1.0, sp.power) * power)));
@@ -33537,7 +33754,7 @@ bool TwinStickWorld(float& wx, float& wz) {
 }
 
 // While she fires the stick turns her on the spot (the workshop's "turn with the stick"), at most kTwinTurnRate; the spin turns
-// on its own (without its motion, offline, she is turned round once over its seconds).
+// on its own (without its motion she is turned round once over its seconds).
 void SteerTwinFury(double now, std::uintptr_t local, const TwinMove* tm) {
     const double dt = g_move.turnAt >= 0.0 ? std::clamp(now - g_move.turnAt, 0.0, 0.1) : 0.0;
     g_move.turnAt = now;
@@ -33550,7 +33767,7 @@ void SteerTwinFury(double now, std::uintptr_t local, const TwinMove* tm) {
         return a;
     };
     if (tm != nullptr && tm->turns) {
-        if (!g_move.borrowed && !SpecialsOnline()) {
+        if (!g_move.borrowed) {
             engine::TurnTo(local, wrap(yaw - static_cast<float>(6.28318531 / std::max(0.5, g_move.seconds) * dt)), 0);
         }
         return;
@@ -33566,19 +33783,20 @@ void SteerTwinFury(double now, std::uintptr_t local, const TwinMove* tm) {
     g_move.turned += std::fabs(step);
 }
 
-// One of her four moves (rm::IsTwinFuryKind; the Twin Fury rebuilt workshop, desk jill-ability, 2026-12-14). Offline the boss
-// Jill's move (TwinMoves) with her two SMGs firing from their barrels in its firing shares (FireTwinGunsOnce, TwinShotHit);
-// without it (uEm84 not loaded, the hold refused) the guns fire for its seconds as they point. Online (the workshop's "Offline
-// first, online next") today's cone, the spin's all around. Unstoppable while it plays (the core's no_reaction_until: her
+// One of her four moves (rm::IsTwinFuryKind; the Twin Fury rebuilt workshop, desk jill-ability, 2026-12-14). The boss Jill's move
+// (TwinMoves) with her two SMGs firing from their barrels in its firing shares (FireTwinGunsOnce, TwinShotHit); without it
+// (uEm84 not loaded, the hold refused) the guns fire for its seconds as they point. Online the same since 2026-12-21 (the
+// workshop's "Offline first, online next"; before, a cone): a guest's bullets go to the host (Outbox::Stream), and the other PC
+// plays the move on its copy of her with two SMGs of its own (StepPartnerTwin). Unstoppable while it plays (the core's no_reaction_until: her
 // hits hurt without a reaction, every grab broken), the stick turns her (not in the spin or the slide), the pause holds it
 // (HoldSpecialsThroughPause), her own gun is out of sight for it and full after (EndSpecialMove).
 void StartTwinFury(double now, const rm::SkinSpecial& sp, std::uintptr_t local, int slot, const char* source) {
     rm::RunController& run = SpecialsRun();
     const TwinMove* tm = TwinMoveOf(sp.kind);
     const double seconds = tm != nullptr ? tm->Seconds() : 2.0;
-    // Offline its deadline (below) as the core's: unstoppable and busy to it (a move played again after a grab ends by
-    // then); the move's real end tells the core sooner (StepBusy: SpecialMoveOver).
-    const double busy = SpecialsOnline() ? seconds : std::max(seconds + 0.6, sp.duration_seconds);
+    // Its deadline (below) as the core's: unstoppable and busy to it (a move played again after a grab ends by then); the move's
+    // real end tells the core sooner (StepBusy: SpecialMoveOver).
+    const double busy = std::max(seconds + 0.6, sp.duration_seconds);
     const rm::Status used = run.UseSpecial(now, 1.0, slot, busy);
     if (!used.ok()) {
         DeniedNotice(now, Upper(Plain(sp.name)), run.Special(now, slot));
@@ -33595,15 +33813,15 @@ void StartTwinFury(double now, const rm::SkinSpecial& sp, std::uintptr_t local, 
     g_move.seconds = seconds;
     g_move.nextPulse = now;
     g_move.from = engine::CurrentActionName(local);
-    g_move.borrowed = !SpecialsOnline() && StartBossMove(local, sp.kind, now);  // online the cone (StartDashMove's note)
+    g_move.borrowed = StartBossMove(local, sp.kind, now);
     // Its deadline: the motion's own length (a move played again after a grab included), its content's longest at least.
     g_move.until = now + (g_move.borrowed ? std::max(seconds + 0.6, sp.duration_seconds) : seconds);
-    g_move.twinWanted = g_twinGunsInSpecial && !SpecialsOnline();  // online the cone fires (M11b B6)
+    g_move.twinWanted = g_twinGunsInSpecial;
     g->notice = Upper(Plain(sp.name));
     g->noticeUntil = now + 1.5;
     RM_LOGI("special: %s (button %d) at %.0f %.0f %.0f facing %.2f %.2f: %.1f s, %d a bullet, %s [%s] from %s", sp.kind.c_str(), slot,
             g_move.origin[0], g_move.origin[1], g_move.origin[2], g_move.dirX, g_move.dirZ, seconds, g_move.damage,
-            g_move.borrowed ? "the boss Jill's move" : SpecialsOnline() ? "online: the cone" : "without the boss move (see its line)", source,
+            g_move.borrowed ? "the boss Jill's move" : "without the boss move (see its line)", source,
             g_move.from.c_str());
 }
 
@@ -33616,8 +33834,8 @@ void StepTwinFury(double now, std::uintptr_t local) {
     // Her two SMGs once the hold runs (made while it was asked for, they could stand in its way); her own gun out of sight.
     if (g_move.twinWanted && !g_move.twinGuns && (!g_move.borrowed || g_boss.playing)) {
         g_move.twinWanted = false;
-        g_move.twinGuns = ArmTwinGuns(local, "Twin Fury");
-        if (g_move.twinGuns) HideAttachedGuns(g_move.ownGuns, local, "twin fury: her own", g_twinGuns, 2);
+        g_move.twinGuns = ArmTwinGuns(g_twinGuns, local, "Twin Fury");
+        if (g_move.twinGuns) HideAttachedGuns(g_move.ownGuns, local, "twin fury: her own", g_twinGuns.unit, 2);
     }
     bool firing = false;
     if (g_move.borrowed) {
@@ -33674,15 +33892,15 @@ void StepTwinFury(double now, std::uintptr_t local) {
         g_move.nextTwinShot = now + kTwinShotEvery;
         float fx = g_move.dirX, fz = g_move.dirZ;
         PlayerFacing(local, fx, fz);
-        g_move.twinShots += FireTwinGunsOnce(local, fx, fz, g_move.traced);
+        g_move.twinShots += FireTwinGunsOnce(g_twinGuns, local, fx, fz, g_move.traced);
         for (int n = 0; n < 2; ++n) {
-            if (!g_twinFired[n]) {
+            if (!g_twinGuns.fired[n]) {
                 g_move.twinLastOk[n] = false;
                 continue;
             }
             const TwinShotResult hit =
-                TwinShotHit(g_twinMuzzle[n], g_twinDir[n], g_move.twinLastOk[n] ? g_move.twinLastDir[n] : nullptr, g_move.damage, now);
-            for (int k = 0; k < 3; ++k) g_move.twinLastDir[n][k] = g_twinDir[n][k];
+                TwinShotHit(g_twinGuns.muzzle[n], g_twinGuns.dir[n], g_move.twinLastOk[n] ? g_move.twinLastDir[n] : nullptr, g_move.damage, now);
+            for (int k = 0; k < 3; ++k) g_move.twinLastDir[n][k] = g_twinGuns.dir[n][k];
             g_move.twinLastOk[n] = true;
             static int logged = 0;
             if ((hit.enemy || hit.wall) && logged < 8) {
@@ -33694,7 +33912,7 @@ void StepTwinFury(double now, std::uintptr_t local) {
         }
         return;
     }
-    // Without the guns (online, or they could not be made): today's cone every kSmgPulse, the spin's all around. Health
+    // Without the guns (they could not be made): a cone every kSmgPulse, the spin's all around. Health
     // alone fell as if a ray hit them (user playtest 2026-11-04): the first pulse on one staggers it, the killing one blows it
     // away before the damage lands (a dead one takes no action).
     if (now < g_move.nextPulse) return;
@@ -33782,6 +34000,7 @@ void StartSpecial(double now, int slot, const char* source) {
         StartSkillEffect(now, sp, local, slot, source);
         return;
     }
+    if (sp.kind == "arm_sweep" && !GuestSkillCanSend(now, sp)) return;
     const rm::Status used = run.UseSpecial(now, 1.0, slot);
     if (!used.ok()) {
         DeniedNotice(now, Upper(Plain(state.name)), state);
@@ -35000,8 +35219,7 @@ struct LateSeat {
     wesker::Chain chain;
     std::string armedMove;
     double armedAt = -1.0;
-    std::uintptr_t twinGuns[2] = {0, 0};
-    int twinGunsGeneration = -1;
+    TwinGuns twinGuns;
     double dodgeAt = -1.0;
     bool dodgeSeen = false;
     BossMove boss;
@@ -35033,7 +35251,6 @@ void SwapLateSeat(int index) {
     swap(g_armedMove, s.armedMove);
     swap(g_armedAt, s.armedAt);
     swap(g_twinGuns, s.twinGuns);
-    swap(g_twinGunsGeneration, s.twinGunsGeneration);
     swap(g_dodgeAt, s.dodgeAt);
     swap(g_dodgeSeen, s.dodgeSeen);
     swap(g_boss, s.boss);
@@ -37562,7 +37779,7 @@ double g_twinTraceUntil = 0.0;
 void TwinGunsCommand(const std::string& command) {
     const auto local = engine::LocalPlayer();
     if (command == "twinguns off") {
-        DisarmTwinGuns("dev");
+        DisarmTwinGuns(g_twinGuns, "dev");
         return;
     }
     if (!engine::Caps().twinGuns || !local) {
@@ -37570,7 +37787,7 @@ void TwinGunsCommand(const std::string& command) {
         return;
     }
     if (command == "twinguns") {
-        RM_LOGW("dev twinguns: %s", ArmTwinGuns(local, "dev") ? "in her hands" : "not made (see the line above)");
+        RM_LOGW("dev twinguns: %s", ArmTwinGuns(g_twinGuns, local, "dev") ? "in her hands" : "not made (see the line above)");
         return;
     }
     // "twinfire [n] [at]": from in front of her hands along her facing, or with "at" from 0.8 m in
@@ -37611,10 +37828,10 @@ void TwinGunsCommand(const std::string& command) {
     world::WatchCreated("uWp86");
     int fired = 0;
     for (int n = 0; n < 2; ++n) {
-        if (!g_twinGuns[n]) continue;
+        if (!g_twinGuns.unit[n]) continue;
         const float side = n == 0 ? 25.0f : -25.0f;  // right and left of her
         const float muzzle[3] = {base[0] + fx * ahead + fz * side, base[1] + 130.0f, base[2] + fz * ahead - fx * side};
-        const std::uintptr_t gun = g_twinGuns[n];
+        const std::uintptr_t gun = g_twinGuns.unit[n];
         RM_LOGW("dev twinfire: gun %d at %.0f %.0f %.0f; +0x90 %.2f %.2f %.2f +0xA0 %.2f %.2f %.2f +0xB0 %.2f %.2f %.2f +0xC0 %.2f %.2f %.2f",
                 n, ReadOr<float>(gun + 0x30, 0.0f), ReadOr<float>(gun + 0x34, 0.0f), ReadOr<float>(gun + 0x38, 0.0f),
                 ReadOr<float>(gun + 0x90, 0.0f), ReadOr<float>(gun + 0x94, 0.0f), ReadOr<float>(gun + 0x98, 0.0f),
@@ -37635,7 +37852,7 @@ void TwinGunsCommand(const std::string& command) {
     }
     g_twinTraceUntil = Now() + 1.5;
     RM_LOGW("dev twinfire %d: %d shots fired (guns %08X %08X) facing %.2f %.2f; %zu shot units found", shots, fired,
-            static_cast<unsigned>(g_twinGuns[0]), static_cast<unsigned>(g_twinGuns[1]), fx, fz, g_twinShots.size());
+            static_cast<unsigned>(g_twinGuns.unit[0]), static_cast<unsigned>(g_twinGuns.unit[1]), fx, fz, g_twinShots.size());
 }
 
 // "twinstream <seconds> [attack=<hex>]": both guns fire every 0.1 s along her facing for that long
@@ -37661,12 +37878,12 @@ void StreamTwinShots(double now) {
     const float dir[3] = {fx, 0.0f, fz};
     world::WatchCreated("uWp86");
     for (int n = 0; n < 2; ++n) {
-        if (!g_twinGuns[n]) continue;
+        if (!g_twinGuns.unit[n]) continue;
         const float side = n == 0 ? 25.0f : -25.0f;
         const float muzzle[3] = {ReadOr<float>(local + re5::off::kUnitPosition, 0.0f) + fx * 60.0f + fz * side,
                                  ReadOr<float>(local + re5::off::kUnitPosition + 4, 0.0f) + 130.0f,
                                  ReadOr<float>(local + re5::off::kUnitPosition + 8, 0.0f) + fz * 60.0f - fx * side};
-        g_twinStreamShots += engine::FireTwinGun(g_twinGuns[n], muzzle, dir) ? 1 : 0;
+        g_twinStreamShots += engine::FireTwinGun(g_twinGuns.unit[n], muzzle, dir) ? 1 : 0;
     }
     for (const std::uintptr_t s : world::TakeCreated()) SafeStore<std::uint32_t>(s + 0x1CA0, g_twinStreamAttack);
     world::WatchCreated("");

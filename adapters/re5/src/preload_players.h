@@ -76,15 +76,18 @@ const char* BossArchiveOf(const Player& p, Borrows&& borrows) {
     return nullptr;
 }
 
-/// What `of(player)` names (an archive or a class; nullptr: nothing) for every player, each name once, in the players' order.
+/// What `of(player)` names (an archive or a class; nullptr: nothing) for every player, each name once, in the players' order;
+/// `partner` (the online partner, nullptr: none) after them: this PC plays that player's moves on its copy of them (2026-12-21:
+/// a partner's Twin Fury and Mutated Arm had no motions here).
 template <class Of>
-std::vector<const char*> EachOnce(const std::vector<Player>& players, Of&& of) {
+std::vector<const char*> EachOnce(const std::vector<Player>& players, Of&& of, const Player* partner = nullptr) {
     std::vector<const char*> out;
-    for (const Player& p : players) {
-        const char* name = of(p);
-        if (name == nullptr) continue;
+    const auto add = [&out](const char* name) {
+        if (name == nullptr) return;
         if (std::none_of(out.begin(), out.end(), [name](const char* n) { return std::strcmp(n, name) == 0; })) out.push_back(name);
-    }
+    };
+    for (const Player& p : players) add(of(p));
+    if (partner != nullptr) add(of(*partner));
     return out;
 }
 

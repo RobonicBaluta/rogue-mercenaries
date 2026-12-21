@@ -130,7 +130,7 @@ TEST_CASE("the guest's skill comes back in the heartbeat's skills block", "[skil
     aw::Message m = Heartbeat(hud);
     aw::Packet packet{};
     REQUIRE(aw::Encode(m, packet));
-    CHECK(packet.size() == 520);  // 480 until the traits block (2026-12-21), 380 until the skills (2026-12-10), 388 until the stop block (2026-12-20), 464 until the named guns, 472 until the perks at work
+    CHECK(packet.size() == 540);  // 520 until the skill cues, 480 until the traits block (2026-12-21), 380 until the skills (2026-12-10), 388 until the stop block (2026-12-20), 464 until the named guns, 472 until the perks at work
     CHECK(aw::kSkillsAt == 440);  // after sixteen elites (2026-12-20; 380 with six)
     CHECK(packet[aw::kSkillsAt] == 1);
     aw::Message copy;
@@ -162,8 +162,9 @@ TEST_CASE("the guest's skill comes back in the heartbeat's skills block", "[skil
     CHECK(aw::kStopAt == aw::kSkillsAt + aw::kSkillsSize);  // the stop block after it (2026-12-20)
     CHECK(aw::kGunsAt == aw::kStopAt + aw::kStopSize);       // the seats' named guns after that (o-looks)
     CHECK(aw::kPerksAt == aw::kGunsAt + aw::kGunsSize);      // the guest's perks at work (2026-12-20)
-    CHECK(aw::kTraitsAt == aw::kPerksAt + aw::kPerksSize);   // what its traits did (2026-12-21), the packet's last
-    CHECK(aw::kPacketSize == aw::kTraitsAt + aw::kTraitsSize);
+    CHECK(aw::kTraitsAt == aw::kPerksAt + aw::kPerksSize);   // what its traits did (2026-12-21)
+    CHECK(aw::kCueAt == aw::kTraitsAt + aw::kTraitsSize);    // what the host's last skill shows (2026-12-21), the packet's last
+    CHECK(aw::kPacketSize == aw::kCueAt + rmre5::skillcue::kSize);
 }
 
 TEST_CASE("the skills' chains play on the partner's copy by name", "[skills][online][wesker]") {
@@ -174,7 +175,7 @@ TEST_CASE("the skills' chains play on the partner's copy by name", "[skills][onl
         CHECK(std::string(wk::BossMoveName(m)) == name);
         CHECK(wk::Valid(wk::Look{0, m, 1, 0}));
     }
-    CHECK(wk::kLastMove == static_cast<std::uint8_t>(wk::Move::DiscoSpin));
+    CHECK(static_cast<std::uint8_t>(wk::Move::DiscoSpin) < wk::kLastMove);  // Twin Fury and Krauser's arm after them (test_skill_cues)
     // A new chain move is a play on the copy, as the form's moves are.
     const wk::Look before{0, wk::Move::None, 4, 0};
     const wk::LookChange c = wk::Compare(&before, wk::Look{0, wk::Move::Haymaker, 5, 0});

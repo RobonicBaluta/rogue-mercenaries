@@ -91,8 +91,9 @@ enum class Move : std::uint8_t {
     None, Dash, Lunge, Burst, Transform, TransformPlain, Revert, RevertPlain, Strike, Lash, Slam, Javelin, Tornado, Surge, Eruption,
     ArmDance, Leap,  // the Uroboros Wesker Oomph workshop, 2026-12-10
     Haymaker, SweepFlip, CobraChain, MaxStraight, MaxStraightOwn, DiscoSpin,
+    SmgSpin, DualSmg, SmgSlide, SmgStream, ArmSweep,  // Battle Suit Jill's Twin Fury and Krauser's Mutated Arm (2026-12-21)
 };
-constexpr std::uint8_t kLastMove = static_cast<std::uint8_t>(Move::DiscoSpin);
+constexpr std::uint8_t kLastMove = static_cast<std::uint8_t>(Move::ArmSweep);
 struct Look {
     std::uint8_t form = 0;
     Move move = Move::None;
@@ -127,6 +128,11 @@ inline const char* BossMoveName(Move m) {
         case Move::MaxStraight: return "max_straight";
         case Move::MaxStraightOwn: return "max_straight_own";
         case Move::DiscoSpin: return "disco_spin";
+        case Move::SmgSpin: return "smg_spin";
+        case Move::DualSmg: return "dual_smg";
+        case Move::SmgSlide: return "smg_slide";
+        case Move::SmgStream: return "smg_stream";
+        case Move::ArmSweep: return "arm_sweep";
         case Move::None: break;
     }
     return "";
@@ -136,6 +142,14 @@ inline Move MoveOf(std::string_view boss) {
         if (boss == BossMoveName(static_cast<Move>(m))) return static_cast<Move>(m);
     }
     return Move::None;
+}
+
+// Whose boss's motion list a move's steps without a list of their own are in (preload_players.h kBossSources: that character's
+// archive, loaded on both PCs when either player's build borrows from it). The partner's copy plays them from it.
+inline const char* BossListOwner(Move m) {
+    if (m >= Move::SmgSpin && m <= Move::SmgStream) return "jill";
+    if (m == Move::ArmSweep) return "krauser";
+    return "wesker";
 }
 
 // The other machine's side: what a new look asks of its copy of him.

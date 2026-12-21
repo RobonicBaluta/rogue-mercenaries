@@ -267,7 +267,7 @@ TEST_CASE("Online stop fights: the stop block crosses in the heartbeat", "[onlin
     m.snapshot.hud->stop = st;
     aw::Packet packet{};
     REQUIRE(aw::Encode(m, packet));
-    CHECK(aw::kPacketSize == 520);  // 464 until the named guns, 472 until the perks at work (o-looks)
+    CHECK(aw::kPacketSize == 540);  // 464 until the named guns, 472 until the perks at work (o-looks)
     CHECK(packet[aw::kStopAt] == 1);
     aw::Message copy;
     REQUIRE(aw::Decode(packet.data(), packet.size(), copy));

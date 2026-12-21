@@ -88,7 +88,8 @@ TEST_CASE("his look: the borrowed moves by name, and what a new look asks of the
         const auto move = static_cast<wk::Move>(m);
         CHECK(wk::MoveOf(wk::BossMoveName(move)) == move);
     }
-    CHECK(wk::MoveOf("dual_smg") == wk::Move::None);
+    CHECK(wk::MoveOf("dual_smg") == wk::Move::DualSmg);  // Twin Fury plays on the copy since 2026-12-21
+    CHECK(wk::MoveOf("flip") == wk::Move::None);          // her own dodge: the game's own sync shows it
     CHECK(wk::MoveOf("uroboros_tornado") == wk::Move::Tornado);
     CHECK(wk::MoveOf("uroboros_arm_dance") == wk::Move::ArmDance);
     CHECK(wk::MoveOf("uroboros_leap") == wk::Move::Leap);
@@ -199,7 +200,7 @@ TEST_CASE("the host's look crosses in the heartbeat's last block", "[wesker][onl
     m.snapshot.hud = hud;
     aw::Packet packet{};
     REQUIRE(aw::Encode(m, packet));
-    CHECK(packet.size() == 520);  // 480 until the traits block (2026-12-21), 308 until the look, 316 until the guest's arrows (2026-11-30), 320 until the rounds back, 340 until the elites, 380 until the skills, 464 until the named guns, 472 until the perks at work
+    CHECK(packet.size() == 540);  // 520 until the skill cues, 480 until the traits block (2026-12-21), 308 until the look, 316 until the guest's arrows (2026-11-30), 320 until the rounds back, 340 until the elites, 380 until the skills, 464 until the named guns, 472 until the perks at work
     CHECK(packet[aw::kLookAt] == 1);
     aw::Message copy;
     REQUIRE(aw::Decode(packet.data(), packet.size(), copy));
@@ -312,7 +313,7 @@ TEST_CASE("the guest's headshot rounds cross by gun in the heartbeat's own block
     for (std::size_t i = aw::kRoundsAt; i < aw::kRoundsAt + aw::kRoundsSize; ++i) CHECK(packet[i] == 0);
     REQUIRE(aw::Decode(packet.data(), packet.size(), copy));
     CHECK_FALSE(copy.snapshot.hud->guestRounds);
-    CHECK(aw::kPacketSize == 520);
+    CHECK(aw::kPacketSize == 540);
 }
 
 TEST_CASE("Krauser's arm crosses as its own move", "[wesker][online]") {

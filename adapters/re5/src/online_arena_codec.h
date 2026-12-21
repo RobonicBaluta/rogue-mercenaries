@@ -13,6 +13,7 @@
 #include "rm/rarity.h"
 #include "online_elites.h"
 #include "online_maps.h"
+#include "skill_cues.h"
 #include "wesker_moves.h"
 
 namespace rmre5::netprobe {
@@ -268,6 +269,8 @@ struct ArenaHud {
     ArenaPerks perks;
     // 2026-12-21: what the guest's perks and outfit did on the host (ArenaTraits).
     std::optional<ArenaTraits> traits;
+    // 2026-12-21: what the host's player's last skill shows on the guest's screen (skill_cues.h; none yet: Kind::None).
+    skillcue::Cue cue{};
     bool operator==(const ArenaHud&) const = default;
 };
 
@@ -372,8 +375,9 @@ constexpr std::size_t kPerksAt = kGunsAt + kGunsSize;  // 472 until 2026-12-20 (
 constexpr std::size_t kPerksSize = ArenaPerks::kMax * 2;  // each one's place in perks.json from 1, then each one's percent
 constexpr std::size_t kTraitsAt = kPerksAt + kPerksSize;  // 480 until 2026-12-21; then what the guest's traits did (ArenaTraits):
 constexpr std::size_t kTraitsSize = 16 + ArenaTraits::kMax * 4;  // flag, count, charged, grabs; refills 2, reloads 2; speed 2, bolts, 0; bolt's enemy 2, 0, 0; each item 2, its total 2
-constexpr std::size_t kPacketSize = kTraitsAt + kTraitsSize;
-static_assert(kPacketSize == 520, "the arena packet's size (net_probe.cpp checks it)");
+constexpr std::size_t kCueAt = kTraitsAt + kTraitsSize;  // 520 until 2026-12-21; then what the host's last skill shows (skill_cues.h):
+constexpr std::size_t kPacketSize = kCueAt + skillcue::kSize;
+static_assert(kPacketSize == 540, "the arena packet's size (net_probe.cpp checks it)");
 // A clear's packet (no HUD) since 2026-12-21: the stage's end's details where the HUD's incoming block goes (ArenaClearDetail):
 // flag 1, deaths, contract kind, flags (1 met, 2 a pick follows); best chain, hits, melee kills, target 2 each; the pick's tier,
 // 0; pay 4, deposit 4; then each seat's kills (10 each): headshots, melee, explosive, handgun 2 each, flags (1 another gun's or
@@ -502,6 +506,7 @@ inline bool Valid(const Message& m) {
         if (h.traits && !ValidTraits(*h.traits)) return false;
         if (h.specials && !ValidAllySlot(h.specials->ally)) return false;
         if (h.look && !wesker::Valid(*h.look)) return false;
+        if (!skillcue::Valid(h.cue)) return false;
         if (s.phase != ArenaPhase::Active || h.keys < 0 || h.supplies < 0 || h.creditsPending < 0 ||
             (h.rating && (*h.rating < rm::Rating::S || *h.rating > rm::Rating::C)) ||
             static_cast<std::uint64_t>(h.seats[0].creditedKills) + h.seats[1].creditedKills > mostKills) return false;
@@ -687,6 +692,7 @@ inline bool Encode(const Message& m, Packet& out) {
                 Write16(p + 18 + i * 4, t.items[i].total);
             }
         }
+        skillcue::Write(out.data() + kCueAt, h.cue);
         if (h.look) {
             auto* p = out.data() + kLookAt;
             p[0] = 1;
@@ -923,6 +929,7 @@ inline bool Decode(const std::uint8_t* bytes, std::size_t size, Message& out) {
         } else if (std::any_of(tp, tp + kTraitsSize, [](std::uint8_t b) { return b != 0; })) {
             return false;
         }
+        if (!skillcue::Read(bytes + kCueAt, h.cue)) return false;
         if (const auto* lp = bytes + kLookAt; lp[0] == 1 && !lp[5] && !lp[6] && !lp[7]) {
             h.look = wesker::Look{lp[1], static_cast<wesker::Move>(lp[2]), lp[3], lp[4]};
             if (!wesker::Valid(*h.look)) return false;

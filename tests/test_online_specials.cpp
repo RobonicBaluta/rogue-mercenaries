@@ -67,7 +67,7 @@ TEST_CASE("an online guest's special uses cross the wire intact, bound to its se
     m.actions[1] = Use(4, sp::Move::Burst, {{0x0102, 350, 7}});
     sp::Packet packet{};
     REQUIRE(sp::Encode(kGuest, m, packet));
-    CHECK(packet.size() == 384);
+    CHECK(packet.size() == 404);  // 384 until the skill cues (2026-12-21)
     CHECK(packet[2] == 10);
     sp::Message back;
     REQUIRE(sp::Decode(kHost, packet, back));
@@ -188,7 +188,7 @@ TEST_CASE("the heartbeat carries both seats' charm stacks and the guest's applie
     aw::Packet packet{};
     aw::Message copy;
     REQUIRE(aw::Encode(m, packet));
-    CHECK(packet.size() == 520);  // 480 until the traits block (2026-12-21), 232 until a champion fight's block (2026-11-29), 244 until the statuses, 308 until his look, 316 until the arrows, 320 until the rounds back, 340 until the elites, 380 until the skills, 388 until the stop block, 464 until the named guns, 472 until the perks at work
+    CHECK(packet.size() == 540);  // 520 until the skill cues, 480 until the traits block (2026-12-21), 232 until a champion fight's block (2026-11-29), 244 until the statuses, 308 until his look, 316 until the arrows, 320 until the rounds back, 340 until the elites, 380 until the skills, 388 until the stop block, 464 until the named guns, 472 until the perks at work
     CHECK(packet[aw::kSpecialsAt] == 1);
     REQUIRE(aw::Decode(packet.data(), packet.size(), copy));
     REQUIRE(copy.snapshot.hud);
@@ -274,7 +274,7 @@ TEST_CASE("a guest's Call for Backup crosses as a use of its own, the call alone
     bad = message;
     bad.actions[0].stacks = 1;
     CHECK_FALSE(sp::Valid(bad));
-    CHECK(sp::kLastMove == sp::Move::Flash);  // the flash grenade's throw after it (2026-12-21)
+    CHECK(sp::kLastMove == sp::Move::Charge);  // the flash grenade's throw, then Claire's charge after it (2026-12-21)
 }
 
 TEST_CASE("an online guest's shadow run plays its own specials in the host's arena", "[online][online_specials]") {

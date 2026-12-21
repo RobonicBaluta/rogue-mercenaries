@@ -373,6 +373,10 @@ std::optional<OnlineBossCount> OnlineBossTop() {
     const rm::MapDef* map = OnlineBossMap();
     if (!map) return std::nullopt;
     const bool bar = hud && hud->champion;
+    // Its bar gone while the fight goes on: a champion is on its way in its place, and the count says how many until its bar shows.
+    static int barIn = -2;
+    if (bar) barIn = g->matchGeneration;
+    else if (barIn == g->matchGeneration) return std::nullopt;
     return OnlineBossCount{ownhud::BossPercent(bar ? hud->champion->hp : 0, bar ? hud->champion->max : 0), Upper(Plain(map->boss->name))};
 }
 
@@ -403,6 +407,21 @@ std::uintptr_t OnlineGunfireBoss() {
     }
     const auto& w = g_onlineBossWatch;
     return w.generation == g->matchGeneration && w.real && !w.fellBack ? w.unit : 0;
+}
+
+// The arena's boss, alone or online: the rules of the players' skills that leave a boss out (no reaction, no hold, not thrown)
+// ask this. Online g->boss.unit is 0 (2026-12-21: a perfect dodge held an online boss, a Cryo gun froze one).
+bool IsArenaBoss(std::uintptr_t unit) { return unit != 0 && (unit == g->boss.unit || unit == OnlineGunfireBoss()); }
+// This player's moves' boss: solo's, else the host's own or the guest's copy of it (a bullet's joints: TwinShotHit); its most
+// health as the host's bar says it on the guest's PC, whose copy's own number is the game's.
+std::uintptr_t SkillsBoss() { return SpecialsOnline() ? OnlineGunfireBoss() : g->boss.unit; }
+int SkillsBossMax(std::uintptr_t boss) {
+    if (g_specialsSide == SpecialsSide::OnlineGuest) {
+        const auto hud = OnlineCombatHud();
+        if (hud && hud->champion && hud->champion->kind == netprobe::kRealBossKind) return static_cast<int>(hud->champion->max);
+    }
+    const auto hp = engine::ReadHp(boss);
+    return hp ? hp->max : 0;
 }
 
 // The arena's boss that counts at its last point (online_bosses::CountsAtLastPoint: Uroboros Aheri), alive or counted dead:

@@ -381,6 +381,8 @@ std::string PlayerClassName(int character, int costume);
 /// for), deleted the MT way (+4 &= ~0x2000, +0x30). 0 / false when refused or faulted.
 std::uintptr_t CreateTwinGun();
 bool AttachTwinGun(std::uintptr_t gun, std::uintptr_t parent, int joint, const float offset[3], const float euler[3]);
+/// The player it hangs on is gone: it hangs on nobody (nothing of that player is touched), to be deleted next.
+void DetachTwinGun(std::uintptr_t gun);
 /// A real explosion (the user, 2026-12-06: "explosive should have explosions. Real ones"): the game's own hand grenade
 /// (uWp06, re5::addr::kDtiWp06) made at `pos` with sItem's create, as the boss's guns are; not drawn, not lit, its four
 /// blast attacks taken off (it hurts nobody: the mod deals the blast's damage). uWp06's archive must be loaded, else the

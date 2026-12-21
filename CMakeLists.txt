@@ -249,6 +249,7 @@ if(RM_BUILD_TESTS)
         tests/test_skills.cpp
         tests/test_twin_fury.cpp
         tests/test_skills_online.cpp
+        tests/test_skill_cues.cpp
         tests/test_supply_gifts.cpp
         tests/test_threat.cpp
         tests/test_rosters.cpp
