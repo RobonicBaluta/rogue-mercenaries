@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-21T14:27:48+01:00",
+ "updated": "2026-12-21T15:01:26+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -20101,7 +20101,7 @@
    "rank": 26,
    "stage": "testing",
    "created": "2026-12-21T11:59:45+01:00",
-   "updated": "2026-12-21T13:55:24+01:00",
+   "updated": "2026-12-21T15:01:26+01:00",
    "history": [
     {
      "at": "2026-12-21T11:59:45+01:00",
@@ -20139,9 +20139,15 @@
      "by": "claude",
      "stage": "testing",
      "text": "The Deck closed at every online match's start with E95DBB18: this test build's own watch on RE5's online flag, whose test write Proton answers without the debug registers. Fixed in 04729ed8 (the watch stays off on the Deck, the test PC's works) and installed on all three (test DLL AE00602E). Play the stand-in test again."
+    },
+    {
+     "at": "2026-12-21T15:01:26+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "The session closing at 'Preparing your reward choices' is fixed (d1e195e4), on both PCs and the Deck (test DLL DDD7B174). Cause: my shop build of last night made the reward message longer than RE5's network can send; testers' 0.3.9i and 0.3.9j don't have it. Play again: test PC hosts, Deck joins, past arena 1. After arena 1 the rewards come within a second or two and the session stays open."
     }
    ],
-   "progress": "The Deck closed at every online match's start with E95DBB18: this test build's own watch on RE5's online flag, whose test write Proton answers without the debug registers. Fixed in 04729ed8 (the watch stays off on the Deck, the test PC's works) and installed on all three (test DLL AE00602E). Play the stand-in test again.",
+   "progress": "The session closing at 'Preparing your reward choices' is fixed (d1e195e4), on both PCs and the Deck (test DLL DDD7B174). Cause: my shop build of last night made the reward message longer than RE5's network can send; testers' 0.3.9i and 0.3.9j don't have it. Play again: test PC hosts, Deck joins, past arena 1. After arena 1 the rewards come within a second or two and the session stays open.",
    "workshop": {
     "url": "https://claude.ai/artifact/7sqQWMTXL7vddpA18zZGpL",
     "title": "Online: the next steps"
