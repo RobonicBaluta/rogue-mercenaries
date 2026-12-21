@@ -7604,13 +7604,31 @@ Status RunController::DevSetWeaponLevel(std::string_view base_id, int level) {
     return Status::Success();
 }
 
-int StartAtGunLevel(const EconomyConfig& economy, int arena) {
-    return std::clamp(1 + std::max(0, arena) / 4, 1, std::max(1, economy.upgrades.max_level));
-}
+int StartAtGunLevel(const EconomyConfig& economy) { return std::max(1, economy.upgrades.max_level); }
 
 std::int64_t StartAtNaira(const EconomyConfig& economy, int seats) {
     return (std::max<std::int64_t>(0, economy.shop.weapon_reference_price) + std::max<std::int64_t>(0, economy.shop.heal_price)) *
            std::max(1, seats);
+}
+
+Status RunController::ReadyStartAtGuns() {
+    constexpr const char* op = "ready_start_at_guns";
+    if (!run_.active) return Fail(op, ErrorCode::NoActiveRun, "no active run");
+    if (run_start_at_ <= 0) return Fail(op, ErrorCode::NotEligible, "the run began at its first arena");
+    const int level = StartAtGunLevel(content_->economy());
+    const Rarity top = MaxRefineRarity();
+    for (WeaponInstance& w : run_.weapons) {
+        while (RarityIndex(w.rarity) < RarityIndex(top)) {
+            const auto was = RarityIndex(w.rarity);
+            w = RefineWeapon(streams_->loot, *content_, caps_, w, BuildElements(w.base_id));
+            if (RarityIndex(w.rarity) <= was) break;
+        }
+        // A refine to Epic asks for its element between arenas; a test's gun has it drawn.
+        if (w.elements.empty() && !w.element_offer.empty()) w.elements = {w.element_offer[streams_->loot.Index(w.element_offer.size())]};
+        w.element_offer.clear();
+        w.level = std::max(w.level, level);
+    }
+    return Status::Success();
 }
 
 Status RunController::StartAtArena(int arena, int stage) {
@@ -7644,14 +7662,21 @@ Status RunController::StartAtArena(int arena, int stage) {
     run_.route_id = route->id;
     run_.route_chosen = true;
     run_.phase = Phase::RouteSelection;
-    // Its loadout: every seat's guns at the arena's level.
-    const int level = StartAtGunLevel(eco, arena);
+    // Its loadout: a rocket launcher for each seat without one, every gun fully upgraded and refined.
+    run_start_at_ = arena;
+    const int level = StartAtGunLevel(eco);
     ForEachSeat([&](int) {
-        for (WeaponInstance& w : run_.weapons) w.level = std::max(w.level, level);
+        const WeaponBaseDef* launcher = content_->FindWeapon(kStartAtLauncher);
+        const bool held = std::any_of(run_.weapons.begin(), run_.weapons.end(), [](const WeaponInstance& w) { return w.base_id == kStartAtLauncher; });
+        if (launcher != nullptr && launcher->game_item >= 0 && !held && WeaponIdMode() && caps_.Has(cap::kInventory)) {
+            WeaponInstance w = MakeStartingWeapon(launcher->id, NextInstanceId());
+            run_.item_grants.push_back(ItemGrant{launcher->game_item, 1, std::string(kStartAtSource), w.instance_id});
+            GrantWeapon(std::move(w), kStartAtSource);
+        }
+        (void)ReadyStartAtGuns();
     });
     const std::int64_t naira = StartAtNaira(eco, SeatCount());
     const bool paid = naira > 0 && CreditSupplies("start_at", naira, "start_at", false);
-    run_start_at_ = arena;
     MarkDeveloperRun();  // a test's run: it posts nothing
     Event e = MakeEvent(EventType::PerkTriggered);
     e.Add("source", "start_at").Add("trigger", "start_at").Add("arena", arena).Add("map", stage).Add("route", route->id)

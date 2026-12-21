@@ -135,7 +135,8 @@ void TestGuideBossProofs(double now, const rm::MapDef& map, const std::string& s
             moves(false, why);
             TestGuideProve("boss_stays", false, why, scope);
         } else if (!b.name.empty() && b.sight.verdict() == online_bosses::Verdict::Seen) {
-            moves(true, Fmt("the guest's PC saw the %s move (the host's check, arena %d)", name.c_str(), n));
+            moves(true, Fmt("the guest's PC saw the %s (%s: the host's check, arena %d)", name.c_str(),
+                            online_bosses::SeenText(b.sight.last()), n));
             if (now - b.spawnedAt >= online_bosses::kSightSeconds)
                 TestGuideProve("boss_stays", true, Fmt("%.0f s after its spawn the %s is still the boss (host)", now - b.spawnedAt, name.c_str()), scope);
         }
@@ -163,8 +164,8 @@ void TestGuideBossProofs(double now, const rm::MapDef& map, const std::string& s
         TestGuideProve("boss_stays", false, why, scope);
         return;
     }
-    if (w.watch.seen() == online_bosses::Seen::Moving)
-        moves(true, Fmt("the guest's PC sees the %s moving (arena %d)", name.c_str(), n));
+    if (online_bosses::SeenEnough(w.watch.seen(), online_bosses::StandsStill(map.boss->unit_class)))
+        moves(true, Fmt("the guest's PC sees the %s (%s, arena %d)", name.c_str(), online_bosses::SeenText(w.watch.seen()), n));
     if (w.real && now - t.bossAt >= online_bosses::kSightSeconds + 1.0)
         TestGuideProve("boss_stays", true, Fmt("%.0f s into arena %d the guest's boss bar is still the %s's", now - t.bossAt, n, name.c_str()), scope);
     if (w.real && wave.displayPhase == 2 && !g_orc.endAgreed)

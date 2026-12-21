@@ -913,7 +913,8 @@ nativemenu::Decision RunQuestionsPress(int index, const std::string& button) {
 
 // START AT (the Online: Next Moves workshop's B1, 2026-12-11: "Test builds' ONLINE CO-OP gets a START AT row under TEST
 // BUILD: arena 1 (a normal run), 4, 8 or 12. The run opens at that boss with a loadout for its place (guns at its level, Naira
-// for one shop) and posts nothing"; o-bosses: "B1 is how we test them"). The row's values: a normal run, then each boss the
+// for one shop) and posts nothing"; o-bosses: "B1 is how we test them"; the guns fully upgraded and refined, with a rocket
+// launcher each, since 2026-12-21). The row's values: a normal run, then each boss the
 // host's online runs fight at its own arena (online_start_at::Choices: ARENA 8 is Mkono, Aheri or Jill); none but arena 1
 // while the host's bosses are off (TEST BUILD OFF).
 std::vector<online_start_at::Choice> StartAtChoices() {
@@ -1037,7 +1038,7 @@ void TestBuildScreen(nativemenu::ScreenId id, nativemenu::Screen& screen) {
         for (const auto& c : choices) labels.push_back(StartAtLabel(c));
         nativemenu::Item startAt = TestValueRow("START AT",
                                                 choices.size() <= 1 ? "Test build: turn TEST BUILD on to open your hosted run at a boss."
-                                                                    : "Test build: your hosted run opens at this boss, guns at its level\nand Naira for one shop. It posts nothing.",
+                                                                    : "Test build: your hosted run opens at this boss with top guns, a\nrocket launcher each and Naira for one shop. It posts nothing.",
                                                 labels, static_cast<int>(online_start_at::IndexOf(choices, StartAtNow())), "flag", kTestRowStartAt);
         startAt.locked = choices.size() <= 1 || g_onlineDaily.on;  // DAILY FOR TWO opens at arena 1
         if (g_onlineDaily.on) startAt.help = "Test build: DAILY FOR TWO is on: today's co-op daily\nopens at its first arena.";

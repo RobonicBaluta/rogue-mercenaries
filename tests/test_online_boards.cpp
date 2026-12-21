@@ -14,6 +14,7 @@
 #include "../adapters/re5/src/board_menus.h"
 #include "../adapters/re5/src/online_arena_codec.h"
 #include "../adapters/re5/src/online_run_screens.h"
+#include "../adapters/re5/src/online_stage_startup.h"
 #include "rm/achievements.h"
 #include "rm/content.h"
 #include "rm/leaderboard.h"
@@ -130,6 +131,33 @@ void RecordShortRun(test::Harness& h, const Content& content, std::uint64_t epoc
 }
 
 }  // namespace
+
+// 2026-12-21: a boss's or champion's arena has one target, and its adds are kills too. The save's own rule (every version's)
+// is no more kills than the target.
+TEST_CASE("An arena with more kills than its one boss banks on both PCs, and its save loads again", "[online][online_boards]") {
+    const auto content = Shipped();
+    CHECK(rmre5::online_startup::AwardTarget(30, 12) == 30);
+    CHECK(rmre5::online_startup::AwardTarget(1, 1) == 1);
+    CHECK(rmre5::online_startup::AwardTarget(1, 7) == 7);
+    CHECK(rmre5::online_startup::AwardTarget(1, UINT64_MAX) == INT32_MAX);
+    const bool wiped = GENERATE(false, true);
+    auto award = wiped ? Wiped(*content, 511, 7, 90.0) : Cleared(*content, 511, Rating::A, 7, 90.0, 2, 4000);
+    award.target = 1;
+    test::Harness raw(content);
+    CHECK_FALSE(raw.rc.RecordOnlineEarnings(41, "chris", 1, award).ok());  // as it was recorded until now: refused
+    award.target = rmre5::online_startup::AwardTarget(1, 7);
+    test::Harness h(content);
+    const Status status = h.rc.RecordOnlineEarnings(41, "chris", 1, award);
+    INFO(status.message);
+    REQUIRE(status.ok());
+    const std::string text = SerializeProfile(h.rc.profile());
+    const auto loaded = ParseProfile(text);
+    INFO(loaded.status().message);
+    REQUIRE(loaded.ok());
+    REQUIRE(loaded->profile.online_run);
+    CHECK(loaded->profile.online_run->arenas == h.rc.profile().online_run->arenas);
+    CHECK(loaded->profile.online_run->arenas.back().kills == 7);
+}
 
 TEST_CASE("Online run on the boards: each PC's record has the host's arenas, the one the team wiped in and the run's length",
           "[online][online_boards][leaderboard]") {

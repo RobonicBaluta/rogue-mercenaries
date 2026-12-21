@@ -191,7 +191,7 @@ public:
 
     // START AT (test builds' ONLINE CO-OP row, the Online: Next Moves workshop's B1, 2026-12-11: "arena 1 (a normal run), 4,
     // 8 or 12. The run opens at that boss with a loadout for its place (guns at its level, Naira for one shop) and posts
-    // nothing"): Start opens the run at `arena` on `stage`, the boss arena both machines loaded, which must be a boss of that
+    // nothing"; since 2026-12-21 its guns fully upgraded and refined, with a rocket launcher each): Start opens the run at `arena` on `stage`, the boss arena both machines loaded, which must be a boss of that
     // arena's length among the online bosses (online_start_at::Fits; SetBosses first). Its length is the host's if it reaches
     // that arena, else the shortest that does (online_start_at::Length); it plans with online_start_at::PlanProfile (every
     // shorter length's bosses beaten, its own easy one too, so the run map offers its hard ones), never saved; the run itself
@@ -559,7 +559,9 @@ public:
     // Lock this to the first arena before any director tick and accept only an
     // exact retry, because SwapStartingWeapon can settle starting-gun perks.
     rm::Status SetObservedStartingWeapon(int seat, std::string_view id) {
-        if (!active() || !run_ || run_->state().arena_index != 1 || directorTicked_ ||
+        // The run's first arena: a START AT run's is its boss's (2026-12-21: at arena 4 both seats were refused, "starting
+        // weapon cannot be changed now", and played the costumes' Mercenaries guns instead of the outfits').
+        if (!active() || !run_ || run_->state().arena_index != std::max(1, startAt_) || directorTicked_ ||
             !pending_.empty() || !live_.empty() || seat < 0 || seat >= 2 || id.empty())
             return rm::Status::Error(rm::ErrorCode::InvalidArgument, "starting weapon cannot be changed now");
         auto& observed = observedWeapons_[static_cast<std::size_t>(seat)];
@@ -573,7 +575,10 @@ public:
         // where the costume's gun is the one replaced).
         const auto& build = run_->state().character.build;
         const auto status = run_->SwapStartingWeapon(id, build.only_build_weapons && build.starting_weapon == id);
-        if (status.ok()) observed = id;
+        if (!status.ok()) return status;
+        observed = id;
+        // A START AT run's guns are fully upgraded and refined (RunController::StartAtArena): the one just taken up too.
+        if (startAt_ > 1) (void)run_->ReadyStartAtGuns();
         return status;
     }
 
@@ -616,6 +621,13 @@ public:
         auto pending = run_->PendingElementChoices();
         if (pending.empty()) return std::nullopt;
         return std::move(pending.front());
+    }
+
+    // The seat's guns that are back at every arena (rm::WeaponBaseDef::restocks), as game items (online_restock.h).
+    std::vector<std::int64_t> RestockWeaponItems(int seat) {
+        if (!run_ || seat < 0 || seat >= 2) return {};
+        rm::SeatScope scope(*run_, seat);
+        return scope.ok() ? run_->RestockWeaponItems() : std::vector<std::int64_t>{};
     }
 
     // The seat's share of a price its sales pay (The Merchant's, else the half), for its ORGANIZE's prices (2026-12-20).

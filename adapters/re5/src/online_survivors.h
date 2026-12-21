@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <string_view>
 
 namespace rmre5::online_survivors {
 
@@ -21,6 +22,65 @@ struct Falls {
         mask |= static_cast<std::uint8_t>(1u << seat);
         return true;
     }
+};
+
+// One of the two online players' death as this PC can see it (hooks_combat.cpp ReadOnlineDeathPair, the host's ObserveFalls).
+//
+// A boss's scripted kill (U-8's cEm43ActCatchKill; 2026-12-21, the user: "U-8 got player 2 and killed him with the instakill
+// attack and then I couldn't move anymore") sets the victim's second death word (uPlayer +0x2D98 bit 1, the game's "in
+// death") as it begins, on both PCs. The game's game-over check sees a player in death and freezes the match for everyone.
+// The kill's end gives the death mark (+0x2D7C bit 1) on the victim's own PC only: its action leaves the other PC's copy out
+// (control 2, 0x008D1872), which keeps the kill's action, never a die action, and gets the health 0 its owner sends. So that
+// PC never took the partner for fallen, and its player stayed frozen until they left.
+struct DeathSigns {
+    int hp = 0;
+    bool mark = false;       // the death mark
+    bool inDeath = false;    // the second death word
+    bool dieAction = false;  // a cPlAction_pl_act_die* action
+    bool killAction = false; // in a scripted move of the enemy's (cEm43ActCatchKill_Pl), read at health 0
+    // At health 0 the word alone is not enough: one left over from a kill that was broken off would make an ordinary fall,
+    // which the partner may still rescue, a death at once.
+    bool Dead() const { return mark || (hp <= 0 && ((inDeath && killAction) || dieAction)); }
+    bool Standing() const { return hp > 0 && !Dead(); }
+    // A scripted kill plays on them, and its end is not here yet.
+    bool BeingKilled() const { return inDeath && Standing(); }
+};
+
+// An action of the player's own (walking, shooting, waiting), by its name: not an enemy's scripted move on them (named for
+// the enemy), not a scene's (cPlAction_pl_act_setEventAct_wait, a kill's first moment), not dying.
+inline bool OrdinaryAction(std::string_view action) {
+    constexpr std::string_view kOwn = "cPlAction_pl_act_";
+    return action.substr(0, kOwn.size()) == kOwn && action.substr(kOwn.size(), 3) != "die" && action.find("Event") == std::string_view::npos;
+}
+
+// The second death word left on a player who lives: the kill never came to its end (the boss died in it, now that the other
+// player fights on). The game would keep the match frozen for it. Two seconds of the player's own actions, alive and not
+// marked, say so.
+struct LeftoverDeath {
+    static constexpr double kFor = 2.0;
+    double since = -1.0;
+    bool Due(const DeathSigns& signs, bool ordinary, double now) {
+        if (!signs.inDeath || signs.mark || signs.hp <= 0 || !ordinary) {
+            since = -1.0;
+            return false;
+        }
+        if (since < 0.0) since = now;
+        if (now - since < kFor) return false;
+        since = -1.0;
+        return true;
+    }
+};
+
+// The two, on this PC: `owner` its own player, `peer` its partner's copy.
+struct DeathPair {
+    bool valid = false;
+    DeathSigns owner, peer;
+    // One of them stands and the other is down for good: the match goes on for the one standing. The partner caught in a
+    // scripted kill counts from its start, as the freeze does; only while this PC's own player stands, so a mark left on a
+    // partner who lives never makes this player's own fall the end for both.
+    bool PeerFell() const { return valid && owner.Standing() && (peer.Dead() || peer.BeingKilled()); }
+    bool OwnerFell() const { return valid && owner.Dead() && peer.Standing(); }
+    bool Survivor() const { return PeerFell() || OwnerFell(); }
 };
 
 // One of the two online players as the game's death event finds them (hooks_combat.cpp DeathEventDetour).

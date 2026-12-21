@@ -351,10 +351,10 @@ struct OnlineExperimentalStartup {
         if (opensAt > 1) {
             g->onlineWave.arenaNumber = opensAt;
             const rm::MapDef* map = g->content->FindMapByStage(loadedStage);
-            RM_LOGI("start at: %s: the run opens at arena %d on %s (%s); guns at level %d, Naira for one shop (%lld); it posts "
-                    "nothing",
+            RM_LOGI("start at: %s: the run opens at arena %d on %s (%s); guns at level %d and fully refined, a rocket launcher each, "
+                    "Naira for one shop (%lld); it posts nothing",
                     host ? "host" : "guest", opensAt, online_maps::Name(stage), map && map->boss ? map->boss->name.c_str() : "?",
-                    rm::StartAtGunLevel(g->content->economy(), opensAt),
+                    rm::StartAtGunLevel(g->content->economy()),
                     static_cast<long long>(rm::StartAtNaira(g->content->economy(), 2)));
         }
         // M11b B9: an online run kept to go on together, while another one starts, is banked first (its checkpoint would

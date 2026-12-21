@@ -9,6 +9,42 @@ struct OnlineMapGear {
     bool layoutApplied = false;
     int equipped = -1;
     bool switchRequested = false;
+    std::vector<online_restock::Put> back;  // the run's one-use guns put back in it for the next arena (Restock)
+    double backWaits = -1.0;                // since when one's model is not loaded yet
+    // The next arena on the same map (OnlineSameMapRestock): the player stands in it with their bag, so their health and
+    // what they hold (the knife) stay as they are.
+    bool sameMap = false;
+
+    // The rocket launcher's one rocket for the next arena (online_restock.h), once the bag is captured.
+    void Restock(const std::vector<std::uint16_t>& guns) {
+        back = online_restock::Restock(cells, maxima, guns, [](std::uint16_t item) {
+            const auto record = ItemRecord(MakeItemId(item));
+            return record ? std::max(1, ReadOr<std::int32_t>(record + 8, 1)) : 0;  // as GiveItem makes one
+        });
+        for (const auto& p : back) {
+            RM_LOGI("online restock: %04X %s", p.item, p.cell < 0 ? "has no free cell for the next arena" :
+                    p.reloaded ? "was carried empty: loaded for the next arena" : ("back for the next arena, cell " + std::to_string(p.cell + 1)).c_str());
+        }
+    }
+    void TellRestock() {
+        for (const auto& p : back)
+            g->toasts.Push(GridItemName(p.item) + (p.cell < 0 ? ": no room for it this arena" : p.reloaded ? " is loaded for this arena" : " is back for this arena"));
+        back.clear();
+    }
+    // One of them whose model this match has not loaded in 8 s stays out: never a start that waits for it.
+    bool DropUnloadedRestock(int cell) {
+        const auto it = std::find_if(back.begin(), back.end(), [&](const auto& p) { return p.cell == cell && !p.reloaded; });
+        if (it == back.end()) return false;
+        const double now = Now();
+        if (backWaits < 0.0) backWaits = now;
+        if (now - backWaits < 8.0) return false;
+        RM_LOGW("online restock: %04X's model is not loaded in this match: the arena starts without it", it->item);
+        g->toasts.Push(GridItemName(it->item) + ": not back this arena");
+        cells[static_cast<std::size_t>(cell)] = {};
+        maxima[static_cast<std::size_t>(cell)] = 0;
+        back.erase(it);
+        return true;
+    }
 
     bool Capture(std::uintptr_t owner, bool needsRevive, const char** why = nullptr) {
         OnlineInventoryLocalView before;
@@ -29,7 +65,7 @@ struct OnlineMapGear {
         for (int i = 0; i < kGridCells; ++i) if (cells[i].equipped) equipped = i;
         // The knife or bare hands held: the next map starts with the grid's first gun in hand (Restore switches to it), so
         // the player is not left with the knife.
-        for (int i = 0; i < kGridCells && equipped < 0; ++i) {
+        for (int i = 0; i < kGridCells && equipped < 0 && !sameMap; ++i) {
             const auto item = cells[i].item;
             if ((item >> 8) == 1 && !IsKnifeItem(item) && !online_inventory::ShopConsumable(item)) {
                 cells[i].equipped = true;
@@ -64,8 +100,11 @@ struct OnlineMapGear {
                 }
                 const auto plan = rm::PlanGrid(records, layout);
                 if (!plan.surplus.empty()) return Prepare::Failed;
-                for (const auto& [cell, wanted] : plan.create)
-                    if (wanted.weapon && !WeaponModelLoaded(wanted.item)) return Prepare::Pending;
+                for (const auto& [cell, wanted] : plan.create) {
+                    if (!wanted.weapon || WeaponModelLoaded(wanted.item)) continue;
+                    (void)DropUnloadedRestock(cell);  // the bag without it is laid out from the next tick
+                    return Prepare::Pending;
+                }
                 auto retained = before.records;
                 const auto clear = [&](int i) {
                     const auto record = before.records[i];
@@ -120,12 +159,18 @@ struct OnlineMapGear {
         }
         OnlineInventoryLocalView after;
         if (ReadOnlineInventoryLocal(player, after) && after.cells == cells && after.maxima == maxima) {
+            if (sameMap) {
+                TellRestock();
+                return Prepare::Ready;
+            }
             const auto health = engine::ReadHp(player);
             const int target = health ? online_survivors::RestoredHp(fallen, hp, health->max, g->content->economy().coop.revive_health, hpMax) : 0;
             if (!health || !target) return Prepare::Failed;
             if (health->hp != target && (!valid() || !engine::WriteHp(player, target))) return Prepare::Failed;
             const auto verified = engine::ReadHp(player);
-            return verified && verified->hp == target ? Prepare::Ready : Prepare::Failed;
+            if (!verified || verified->hp != target) return Prepare::Failed;
+            TellRestock();
+            return Prepare::Ready;
         }
         if (!switchRequested && valid()) {
             if (equipped >= 0) switchRequested = ChangeWeaponTo(player, equipped);

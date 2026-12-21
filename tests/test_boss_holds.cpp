@@ -21,7 +21,44 @@ TEST_CASE("U-8 lets go of a fallen player once its kill has played", "[bosses]")
     CHECK(HeldKillEnds(*u8, kHeldKillLongest, std::nullopt));
 }
 
+// 2026-12-21, online, arena 12, the user: "Wesked if he kills someone with the tornado the game is softlocked like with U-8".
+TEST_CASE("Uroboros Wesker's tornado lets go once the one it killed is down, and gives the other player their input back", "[bosses]") {
+    const HeldKill* tornado = FindHeldKill("uEm82", "cEm82AtkTornado");
+    REQUIRE(tornado != nullptr);
+    CHECK(std::string_view(tornado->after) == "cEm82ActWait");
+    REQUIRE(tornado->victimIn != nullptr);
+    CHECK(HeldKillEvent("cEm8ePlEvent_Tornado"));
+    CHECK_FALSE(HeldKillEvent("cEm43ActCatchKill_Pl"));  // U-8 keeps a pointer to the one it holds
+    CHECK_FALSE(HeldKillEvent("cPlAction_pl_act_wait"));
+    CHECK_FALSE(HeldKillEvent(""));
+
+    // An ordinary attack until it has caught somebody: never cut short, however long it runs.
+    for (const double held : {1.0, tornado->played, kHeldKillLongest, 60.0}) {
+        INFO(held);
+        CHECK_FALSE(HeldKillEnds(*tornado, held, std::nullopt));
+        CHECK_FALSE(HeldKillEnds(*tornado, held, 700));
+        CHECK_FALSE(HeldKillEnds(*tornado, held, 700, true));
+    }
+    // Its victim down: once the kill has played.
+    CHECK_FALSE(HeldKillEnds(*tornado, tornado->played - 0.1, 0));
+    CHECK(HeldKillEnds(*tornado, tornado->played, 0));
+    // The body stays in the event for the rest of the arena, and his next tornado finds it there: nothing to play again.
+    CHECK(HeldKillEnds(*tornado, 0.0, 0, true));
+
+    // The players' input it took is given back as soon as its victim is down with another player standing.
+    CHECK(HeldKillFreesInput(*tornado, 0, true));
+    CHECK_FALSE(HeldKillFreesInput(*tornado, 0, false));   // nobody left: the match ends as the game means it to
+    CHECK_FALSE(HeldKillFreesInput(*tornado, 300, true));  // still alive in it
+    CHECK_FALSE(HeldKillFreesInput(*tornado, std::nullopt, true));
+    const HeldKill* u8 = FindHeldKill("uEm43", "cEm43ActCatchKill");
+    REQUIRE(u8 != nullptr);
+    CHECK_FALSE(HeldKillFreesInput(*u8, 0, true));  // U-8's freeze is the survivors' (online_survivors.h)
+    CHECK_FALSE(HeldKillEnds(*u8, 0.0, 0, true));   // and a kill that starts afresh each time plays each time
+}
+
 TEST_CASE("Only the held kills are treated as held kills", "[bosses]") {
+    CHECK(FindHeldKill("uEm82", "cEm82ActWait") == nullptr);
+    CHECK(FindHeldKill("uEm80", "cEm82AtkTornado") == nullptr);
     CHECK(FindHeldKill("uEm43", "cEm43ActCatch") == nullptr);       // the grab itself (a held grenade may still answer it)
     CHECK(FindHeldKill("uEm43", "cEm43ActWait") == nullptr);
     CHECK(FindHeldKill("uEm40", "cEm43ActCatchKill") == nullptr);   // another class

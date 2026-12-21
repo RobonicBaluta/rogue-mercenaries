@@ -45,6 +45,13 @@ inline std::optional<std::uint32_t> FirstCoopBudget(const rm::Content& content, 
     return static_cast<std::uint32_t>(std::max(1L, std::lround(crowded)));
 }
 
+// The target an arena's award is recorded with (rm::OnlineArenaEarnings::target): its enemies, or the kills made there when a
+// boss's or a champion's adds make them more (2026-12-21). The profile's own check, and every older version's, takes no record
+// with more kills than its target: a save it would not load.
+inline int AwardTarget(std::uint32_t budget, std::uint64_t kills) {
+    return static_cast<int>(std::min<std::uint64_t>(std::max<std::uint64_t>(budget, kills), INT32_MAX));
+}
+
 // The Ascension level whose first co-op budget is `target`, `preferred` first (the guest's reading of the host's lobby), then
 // the levels from 0 up: the guest takes the host's advertised budget when some level of this content makes it, so a lobby
 // that says nothing (a host before 0.3.7) or says it late cannot leave the start waiting.
@@ -227,11 +234,11 @@ public:
         if (host_ || phase_ != Phase::GuestWaiting || !MatchesArena(arena)) return std::nullopt;
         if (snap.phase == netprobe::ArenaPhase::Cleared && snap.remaining == 0 && snap.result) {
             const auto& result = *snap.result;
-            return rm::OnlineArenaEarnings{static_cast<int>(budget_), static_cast<int>(result.kills), result.credits,
+            return rm::OnlineArenaEarnings{AwardTarget(budget_, result.kills), static_cast<int>(result.kills), result.credits,
                                           result.rating, result.damage == 0, result.cut};
         }
         if (snap.phase == netprobe::ArenaPhase::Aborted && snap.playerDied && snap.fallenSeats == 3 && snap.wipe)
-            return rm::OnlineArenaEarnings{static_cast<int>(budget_), static_cast<int>(snap.wipe->kills),
+            return rm::OnlineArenaEarnings{AwardTarget(budget_, snap.wipe->kills), static_cast<int>(snap.wipe->kills),
                                           snap.wipe->credits, {}, false};
         return std::nullopt;
     }

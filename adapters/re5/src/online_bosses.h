@@ -26,6 +26,10 @@ struct Boss {
     const char* name = "";
     bool online = false;
     const char* why = "";  // online: what the host does for it as solo does; else why not yet
+    // It fights from where it stands: the guest's PC seeing it there is all there is to see (2026-12-21, Uroboros Aheri, the
+    // user: "after dealing a bit of damage it despawns and a champion stand-in appears": she hangs in her cEm42ActWait, her
+    // cores and tentacles do the moving, and the 15 s for "seen moving" ran out on a boss both PCs were shooting at).
+    bool stands = false;
 };
 // The rest of the bosses (2026-12-10, the order's NEXT): Jill joins the four, her tuning run by the host as solo's. The last
 // ones (2026-12-11, the Online: Next Moves workshop: "Uroboros Aheri at arena 8 ..., Uroboros Wesker at 12 ..., then Wesker's
@@ -43,7 +47,8 @@ inline constexpr std::array<Boss, 8> kBosses{{
      "announced as any enemy: 0x008BE6D0, 0x008BF0B0); her cores out after core_wait and each break's core_break_damage on "
      "the host as solo's (DriveAheri); her own death (0x008C0ED0: the story's flags, a fade, her removal) refused on both PCs, "
      "her last point kept on both, counted dead at it and laid down as the game's corpse (cEm42ActDeadLock); her slimes' and "
-     "tentacles' rounds are solo's only (the supply crates carry rounds online)"},
+     "tentacles' rounds are solo's only (the supply crates carry rounds online)",
+     true},
     {309, "uEm84", "Jill", true,
      "her tuning on the host as solo's (DriveBossTuning: her tables, armour, kicks, sweeps, dodges and jumps down; her hit "
      "rules), her rescue refused on both PCs"},
@@ -67,6 +72,10 @@ inline bool SupportedOnline(int stage) {
     const Boss* b = Find(stage);
     return b != nullptr && b->online;
 }
+// Whether the boss of `unitClass` fights from where it stands (Boss::stands).
+inline bool StandsStill(std::string_view unitClass) {
+    return std::any_of(kBosses.begin(), kBosses.end(), [&](const Boss& b) { return b.stands && unitClass == b.unit_class; });
+}
 // The stages an online run plans its boss arenas on (RunControllerOptions::boss_stages).
 inline std::vector<int> SupportedStages() {
     std::vector<int> out;
@@ -86,6 +95,8 @@ inline constexpr float kMovedCm = 50.0f;       // a boss this far from where it 
 
 // What the guest reports of the arena's boss (online_specials::Message::boss, at least once a second).
 enum class Seen : std::uint8_t { None = 0, Standing = 1, Moving = 2 };
+// Whether that is enough: it moving, or, for a boss that `stands` (Boss::stands), it being there.
+inline bool SeenEnough(Seen seen, bool stands) { return seen == Seen::Moving || (stands && seen == Seen::Standing); }
 inline const char* SeenText(Seen s) {
     switch (s) {
         case Seen::None: return "no boss in its enemy list";
@@ -127,13 +138,14 @@ private:
     Seen seen_ = Seen::None;
 };
 
-// The host's check from the boss's spawn: Seen once the guest reports that unit moving, FallBack when kSightSeconds pass
-// without it. Its verdict stays.
+// The host's check from the boss's spawn: Seen once the guest reports that unit moving (one that `stands`: there at all),
+// FallBack when kSightSeconds pass without it. Its verdict stays.
 enum class Verdict { Off, Waiting, Seen, FallBack };
 class SightCheck {
 public:
-    void Start(double now, std::uint16_t id) {
+    void Start(double now, std::uint16_t id, bool stands = false) {
         since_ = now;
+        stands_ = stands;
         id_ = id;
         verdict_ = id ? Verdict::Waiting : Verdict::FallBack;
         last_ = Seen::None;
@@ -142,7 +154,7 @@ public:
     Verdict Observe(double now, Seen seen, std::uint16_t id) {
         if (verdict_ != Verdict::Waiting) return verdict_;
         if (id == id_) last_ = seen;
-        if (id == id_ && seen == Seen::Moving) verdict_ = Verdict::Seen;
+        if (id == id_ && SeenEnough(seen, stands_)) verdict_ = Verdict::Seen;
         else if (!std::isfinite(now) || now - since_ >= kSightSeconds) verdict_ = Verdict::FallBack;
         return verdict_;
     }
@@ -154,6 +166,7 @@ public:
 private:
     double since_ = 0.0;
     std::uint16_t id_ = 0;
+    bool stands_ = false;
     Verdict verdict_ = Verdict::Off;
     Seen last_ = Seen::None;
 };

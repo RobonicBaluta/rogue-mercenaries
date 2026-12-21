@@ -106,12 +106,12 @@ LEFT_OUT = {108: [(-1.0e6, -11500.0, 1.0e6, 1.0e6)], 204: [(-1.0e6, -1.0e6, 3200
 # minute, user playtest 2026-11-03) and the
 # archives that come with its class. Their maps hold no roster; runs end on one.
 BOSSES = {
-    # Where the story sets it (s103_em00: its position and turn), and it appears when the player walks
-    # into the box the story's own script waits for (s103_fsm "uro shtuugen", about 9 by 11 m), or
-    # after 2 minutes (the user, 2026-11-08: it "teleports where you are at the start of the stage").
+    # Where the story sets it (s103_em00: its position and turn), at the fight's start, wherever the players are: it comes to
+    # them with its own brain (the user, 2026-12-21: "make the uroboros spawn without me having to reach that point"; until
+    # then it waited for a player in the story script's box, s103_fsm "uro shtuugen", or 2 minutes, and an online arena
+    # stopped after 30 s without an enemy).
     103: {'class': 'uEm40', 'name': 'Uroboros', 'music': 's_bgm001', 'hp': 15000, 'preload': ['uEm40Dummy', 'uEm40Parts'],
-          'spawn': (-3404.9, -1000.0, 962.0), 'facing': 0.0559,
-          'trigger_box': [-4162.4, -1023.2, 61.1, -3263.7, -695.9, 1149.5], 'trigger_wait': 120},
+          'spawn': (-3404.9, -1000.0, 962.0), 'facing': 0.0559},
     # U-8 (uEm43, the game's name; called a giant Uroboros before 2026-11-19): its flying critters (uEmc5) come with it.
     304: {'class': 'uEm43', 'name': 'U-8', 'music': 's_bgm013', 'article': '', 'hp': 15000, 'preload': []},
     # Wesker in his black coat (the user's Midnight Wesker): gunfire hurts him only while he winds

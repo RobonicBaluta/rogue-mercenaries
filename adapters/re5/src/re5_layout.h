@@ -573,6 +573,13 @@ constexpr std::uintptr_t kFnWpSlotUpdate = 0x00C6C420;
 // application flags 0x60000000, action flags bits 1, 6 and 8, 0x00B5AB30) asks it, and so do five
 // of the player's moves (0x00764895, 0x00B828D7, 0x00B840D3, 0x00B898BE, 0x00B89BDE).
 constexpr std::uintptr_t kFnPlayerMayAct = 0x00B6A820;
+// Whether the boss Jill's prompts are offered (cdecl (enemy, player number), bool): 0x0093CFC0 her grab's (kinds 0, 1, 4 and
+// 6), 0x0093CDD0 her partner's call to her (kind 7); registered with her action table at 0x00947E80 through 0x00764480, their
+// press 0x0093C210. The clone's (uEm83) grab: 0x009319E0. A press puts the player in cOmEventPL_ActPre (DTI 0x011F74F0), where
+// they stand until the enemy's cEm84ActCaught takes over (action 0x3A through its vt+0x390): refused, they stand there for good.
+constexpr std::uintptr_t kFnJillGrabPrompt = 0x0093CFC0;
+constexpr std::uintptr_t kFnJillCallPrompt = 0x0093CDD0;
+constexpr std::uintptr_t kFnCloneGrabPrompt = 0x009319E0;
 // uPlayer's partner (thiscall (1), ret 4): its +0x2A74.. links, each kept only while it is a live
 // player (0x007E6370).
 constexpr std::uintptr_t kFnPlayerPartner = 0x00B5BED0;
@@ -1484,6 +1491,9 @@ constexpr std::size_t kAppFlags = 0x10438;
 constexpr std::size_t kAppEventFlags = 0x10448;
 constexpr std::uint32_t kEm82StageChangeEventFlags = 0x100000u | 0x80000000u | 0x20000000u;
 constexpr std::uint32_t kEm82StageChangeAppFlags = 0x200u;
+// A scene's "no input" in kAppFlags: sBioPad's update (0x0079AB35) switches every pad off (+0x600) while it is set. The same
+// bit as the StageChange's; Uroboros Wesker's tornado sets it with its kill (boss_holds.h kHeldKills, 2026-12-21).
+constexpr std::uint32_t kAppNoInput = 0x200u;
 constexpr std::size_t kAppScreenFlags = 0x10434;     // & kAppScreensPaused: screens' moves skip a frame
 constexpr std::uint32_t kAppScreensPaused = 0x500;
 // aGame: +0x348 points at a byte per player; the cockpit HUD draws its other mode (the item
@@ -1729,6 +1739,12 @@ inline constexpr Signature kSignatures[] = {
     {"pickup_partner_call", 0x00B65CC2, "A1 A4 40 23 01 8B 88 2C 04 01 00 83 79 58 01 74 30 6A 01 8B CD E8 F4 61 FF FF"},
     {"player_may_act", addr::kFnPlayerMayAct,
      "56 8B F1 66 83 BE 64 13 00 00 01 75 04 32 C0 5E C3 8B 06 8B 90 5C 01 00 00 FF D2 3C 01 74 EE 80 BE CC 1B 00 00 00 7F E5 A1 A4 40 23 01"},
+    {"jill_grab_prompt", addr::kFnJillGrabPrompt,
+     "55 8B EC 83 E4 F0 83 EC 18 56 8B 75 08 8B 06 8B 50 10 57 8B CE FF D2 8B 0D 18 1F 1F 01 39 48 04 74 22 8B 40 10 85 C0 74 13"},
+    {"jill_call_prompt", addr::kFnJillCallPrompt,
+     "55 8B EC 83 E4 F0 81 EC A8 00 00 00 56 57 8B 7D 08 8B 07 8B 50 10 8B CF FF D2 8B 0D 18 1F 1F 01 39 48 04 74 1F 8B 40 10"},
+    {"clone_grab_prompt", addr::kFnCloneGrabPrompt,
+     "55 8B EC 83 E4 F0 83 EC 18 56 8B 75 08 8B 06 8B 50 10 57 8B CE FF D2 8B 0D A8 19 1F 01 39 48 04 74 22 8B 40 10 85 C0 74 13"},
     {"wpslot_update", addr::kFnWpSlotUpdate, "51 56 8B F1 C6 46 7E 00 A1 58 21 1B 01 8B 48 20 69 C9 40 59 00 00 8B 84 01 D8 73 02 00 83 F8 64"},
     {"cockpit_rings_check", addr::kFnCockpitRingsCheck, "56 8B F1 C6 86 C3 00 00 00 00 A1 58 21 1B 01 8B 48 20 69 C9 40 59 00 00", 10},
     {"player_in_death", addr::kFnPlayerInDeath, "56 8B F1 8B 06 8B 90 5C 01 00 00 FF D2 84 C0 74 04 B0 01 5E C3 66 83 BE 64 13 00 00 01"},

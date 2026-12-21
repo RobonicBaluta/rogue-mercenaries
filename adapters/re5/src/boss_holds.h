@@ -4,6 +4,12 @@
 // only plays its sound): the game ends the match there. In a co-op run the fall is held back while the other player
 // stands, so U-8 stood in it holding the fallen player for 95 s and was shot from 15737 to 0 without a move. Once the
 // victim is down and the kill has played, the boss starts `after` and fights on.
+//
+// Uroboros Wesker's tornado the same way (2026-12-21, online, arena 12; the user: "Wesked if he kills someone with the tornado
+// the game is softlocked like with U-8"): his cEm82AtkTornado (step 0x0092B440), once a player is in the tornado
+// (cEm8ePlEvent_Tornado, whose start 0x009553E0 kills them), sets application flag 0x200, asks for the death event and goes to
+// a state that does nothing more: the match is meant to end there. 0x200 takes every pad's input (sBioPad, 0x0079AB35) and only
+// the attack's end (0x0092B7A0) clears it, so the player still standing could not move until they left.
 #pragma once
 
 #include <algorithm>
@@ -20,10 +26,15 @@ struct HeldKill {
     const char* action;  // the kill
     const char* after;   // started once it lets go
     double played;       // seconds the kill takes to play (the victim read 0 health at most 5.1 s in)
+    // The event its victim is in, for a kill that keeps no pointer to them (nullptr: U-8's re5::off::kU8CaughtUnit). Such a
+    // kill counts from when its victim is down with another player standing, and never lets go without one: the same action
+    // is an ordinary attack until it catches somebody. It takes the players' input as it plays (HeldKillFreesInput).
+    const char* victimIn = nullptr;
 };
 
 inline constexpr HeldKill kHeldKills[] = {
     {"uEm43", "cEm43ActCatchKill", "cEm43ActWait", 6.0},
+    {"uEm82", "cEm82AtkTornado", "cEm82ActWait", 4.0, "cEm8ePlEvent_Tornado"},
 };
 
 // A kill still running this long lets go whatever its victim reads.
@@ -37,10 +48,25 @@ inline const HeldKill* FindHeldKill(std::string_view cls, std::string_view actio
 }
 
 // Whether a boss `heldFor` seconds into `kill` lets go: its victim is down (health 0 or less) and the kill has played,
-// or it has held kHeldKillLongest. `victimHp` is empty when the victim cannot be read.
-inline bool HeldKillEnds(const HeldKill& kill, double heldFor, std::optional<int> victimHp) {
-    if (heldFor >= kHeldKillLongest) return true;
-    return heldFor >= kill.played && victimHp.has_value() && *victimHp <= 0;
+// or it has held kHeldKillLongest. `victimHp` is empty when the victim cannot be read. `sameBody`: it holds the one it was
+// already made to let go of (the fallen stay in the tornado's event until the arena ends, and his next tornado finds them there
+// again): nothing to play a second time, it lets go at once.
+inline bool HeldKillEnds(const HeldKill& kill, double heldFor, std::optional<int> victimHp, bool sameBody = false) {
+    const bool down = victimHp.has_value() && *victimHp <= 0;
+    if (kill.victimIn != nullptr) return down && (sameBody || heldFor >= kill.played);
+    return heldFor >= kHeldKillLongest || (heldFor >= kill.played && down);
+}
+
+// Whether `action` is such an event of a player's (HeldKill::victimIn).
+inline bool HeldKillEvent(std::string_view action) {
+    return !action.empty() && std::any_of(std::begin(kHeldKills), std::end(kHeldKills),
+                                          [&](const HeldKill& k) { return k.victimIn != nullptr && action == k.victimIn; });
+}
+
+// Whether the players' input a held kill took is given back now, while the kill still plays: one with a victim's event, once
+// that victim is down and another player stands.
+inline bool HeldKillFreesInput(const HeldKill& kill, std::optional<int> victimHp, bool otherStands) {
+    return kill.victimIn != nullptr && otherStands && victimHp.has_value() && *victimHp <= 0;
 }
 
 // ---- A boss's hold that ends in a kill (moved from mod.cpp's ReleaseBossHolds, 2026-12-09) ---------------------------------

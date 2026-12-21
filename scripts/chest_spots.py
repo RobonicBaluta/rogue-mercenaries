@@ -68,6 +68,14 @@ AREA_EDGE = 150.0             # a new chest this far inside its map's area at le
 OPEN_CELLS = {705: [(1235.6, -2002.4, 290.0), (-1502.5, -1401.6, 290.0), (-998.2, 447.0, 290.0), (1199.4, 1544.5, 290.0)]}
 
 
+# Doors the story keeps shut and a run never opens, that the walk mesh runs on through: by stage, (x, z, radius) of the
+# doorway the flood does not pass. Monarch Room: OM0928 with OM0929 over it, at 1230 0 -171, on the hall's east side; the
+# passage round the hall is only reached through it. Six of the arena's eight chest spots and 85 of its 235 points lay there
+# (the user, 2026-12-21, on Jill online: "the door behind should be open so you can take supplies or the supplies should
+# not leave the main arena, they can't be grabbed as they are"; the host's supply crates at 1345 400 -1287 and 267 400 -2590).
+SHUT_DOORS = {309: [(1230.0, -171.0, 110.0)]}
+
+
 def resources(stage, kind):
     data = open(f'{ARCHIVES}/s{stage:03d}.arc', 'rb').read()
     offset = 8
@@ -192,13 +200,15 @@ def ladders(stage, names):
 class Reach:
     """The walk mesh's floors in 25 cm cells and which of them a player gets to from given floors."""
 
-    def __init__(self, mesh, centre, ladder_list, area=None):
+    def __init__(self, mesh, centre, ladder_list, area=None, shut=()):
         T = mesh.tris
         up = mesh.n[:, 1] / np.maximum(np.linalg.norm(mesh.n, axis=1), 1e-9)
         T = T[(up >= 0.5) & (np.linalg.norm(mesh.n, axis=1) > 1e-6)]
         P = self.sample(T, centre)
         if area:  # a yard has no walls, but a player who leaves it is put back (yard_watch.h): no way round through the rest
             P = P[(P[:, 0] >= area[0]) & (P[:, 0] <= area[3]) & (P[:, 2] >= area[2]) & (P[:, 2] <= area[5])]
+        for x, z, radius in shut:
+            P = P[np.hypot(P[:, 0] - x, P[:, 2] - z) > radius]
         ix = np.floor(P[:, 0] / CELL).astype(np.int64)
         iz = np.floor(P[:, 2] / CELL).astype(np.int64)
         ih = np.round(P[:, 1] / HEIGHT_BIN).astype(np.int64)
@@ -329,7 +339,7 @@ def check(entry):
     start = entry.get('start')
     centre = start or entry['points'][0]
     area = entry.get('area')  # the yard of a stage shared by several maps (MapDef::Area::Holds): the player stays in it
-    reach = Reach(meshes['scr'], centre, ladders(source, set(entry.get('layouts', []))), area)
+    reach = Reach(meshes['scr'], centre, ladders(source, set(entry.get('layouts', []))), area, SHUT_DOORS.get(source, ()))
     roots = {r for r in (reach.floor_at(*entry[k], up=200.0, down=300.0) for k in ('start', 'start2') if entry.get(k)) if r is not None}
     lines = []
     if not roots:
@@ -341,6 +351,14 @@ def check(entry):
         roots = {max(votes, key=votes.get)} if votes else set()
         lines.append('  no floor at the start: flooded from the floor holding most points')
     reached = reach.reached(roots)
+    if source in SHUT_DOORS:  # the map's points behind the shut door: nothing that spawns there is met, nothing there is taken
+        whole = Reach(meshes['scr'], centre, ladders(source, set(entry.get('layouts', []))), area)
+        beyond = whole.reached({r for r in (whole.floor_at(*entry[k], up=200.0, down=300.0) for k in ('start', 'start2') if entry.get(k))
+                                if r is not None})
+        kept_points = [p for p in entry['points'] if reach.floor_at(*p) in reached or whole.floor_at(*p) not in beyond]
+        if len(kept_points) != len(entry['points']):
+            lines.append(f"  {len(entry['points']) - len(kept_points)} of its {len(entry['points'])} points are behind its shut door: dropped")
+            entry['points'] = kept_points
     # The floor the fight is on: the reached one holding most of the map's points (else the start's). A chest must lead back
     # to it or to a player's start: one only a drop reaches, with no way back up, would leave the player out of the arena.
     votes = {}

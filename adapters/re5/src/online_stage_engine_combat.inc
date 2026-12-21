@@ -78,6 +78,7 @@ struct OnlineStageCombat {
     // set while it settles as the champion's is), and what the log said of the arena's contract.
     EliteHealth hunter;
     bool contractLostTold = false;
+    bool bossWaitTold = false;  // the boss waits for a player to come near (Uroboros Mkono)
     int contractToldAt = 0;
 
     // M11b A3 (2026-11-29): stuck and last enemies as offline (RescueStuckEnemies, lone_enemy.h). One standing still far from
@@ -344,11 +345,14 @@ struct OnlineStageCombat {
             const auto hp = engine::ReadHp(unit);
             if (!hp || hp->max <= 0) continue;
             session.ObserveHealth(seat, std::max(0, hp->hp), hp->max, now, OnlineMaxShareApplied(seat));
-            const bool dead = (ReadOr<std::uint32_t>(unit + re5::off::kPlayerActionFlags, 0) & re5::off::kPlayerDeathMark) ||
-                (hp->hp <= 0 && engine::CurrentActionName(unit).rfind("cPlAction_pl_act_die", 0) == 0);
-            if (falls.Observe(seat, std::max(0, hp->hp), dead, now)) {
+            // As the death hooks read it (2026-12-21): the guest's copy after U-8's kill has neither the mark nor a die action, so
+            // its fall waited out the rescue's 60 s, the enemies on the body all the while.
+            const auto signs = OnlineDeathSigns(unit, hp->hp);
+            if (falls.Observe(seat, std::max(0, hp->hp), signs.Dead(), now)) {
                 session.PlayerFell(seat, now);
-                RM_LOGI("online combat: confirmed player %d fell, arena=%llu", seat + 1, static_cast<unsigned long long>(context.epoch));
+                RM_LOGI("online combat: confirmed player %d fell, arena=%llu (health %d%s%s%s)", seat + 1,
+                        static_cast<unsigned long long>(context.epoch), hp->hp, signs.mark ? ", the death mark" : "",
+                        signs.inDeath ? ", in death" : "", signs.dieAction ? ", a die action" : "");
             }
         }
     }
@@ -795,6 +799,16 @@ struct OnlineStageCombat {
         DriveBoss(startup, *session, now);
         if (aborted || cleared) return;
         ObserveElites(now);
+        // A boss that waits for a player to come near (Uroboros Mkono's lair) is not one that could not be made: the arena goes on
+        // until it comes (2026-12-21, the user: "first time director error, maybe we took to long to go where it spawns"; the
+        // Uroboros' own box, since gone, held it past these 30 s).
+        if (const auto* rc = session->controller(); rc != nullptr && rc->director() != nullptr && rc->director()->WaitingForPlayer()) {
+            if (!bossWaitTold) {
+                bossWaitTold = true;
+                RM_LOGI("online combat: host: the boss waits for a player to come near its spot");
+            }
+            lastActivity = now;
+        }
         if (!tracker->size() && now - lastActivity > 30.0) { Stop(startup, "The director could not spawn an enemy."); return; }
         // Where a dog can walk from (ground_reach.h), as offline's director: from the arena's first moment, the grace too.
         if (const rm::RunController* rc = session->controller(); rc != nullptr && rc->director() != nullptr) {
@@ -1014,10 +1028,11 @@ struct OnlineStageCombat {
         const auto seen = guest && guest->bossSeen <= 2 ? static_cast<online_bosses::Seen>(guest->bossSeen) : online_bosses::Seen::None;
         const auto verdict = boss.sight.Observe(now, seen, guest ? guest->bossId : 0);
         if (verdict == online_bosses::Verdict::Seen) {
-            RM_LOGI("online boss: host: the guest's PC sees the %s moving %.1f s after its spawn; the real fight goes on", boss.name.c_str(),
-                    now - boss.spawnedAt);
+            RM_LOGI("online boss: host: the guest's PC sees the %s %.1f s after its spawn (%s); the real fight goes on", boss.name.c_str(),
+                    now - boss.spawnedAt, online_bosses::SeenText(boss.sight.last()));
         } else if (verdict == online_bosses::Verdict::FallBack) {
-            const std::string why = "the guest's PC did not see it move within " + std::to_string(static_cast<int>(online_bosses::kSightSeconds)) +
+            const std::string why = std::string("the guest's PC did not see it ") +
+                                    (online_bosses::StandsStill(boss.cls) ? "within " : "move within ") + std::to_string(static_cast<int>(online_bosses::kSightSeconds)) +
                                     " s; its last report: " + online_bosses::SeenText(boss.sight.last());
             BossFallBack(startup, session, now, why.c_str());
         }

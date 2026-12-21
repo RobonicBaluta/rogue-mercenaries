@@ -115,13 +115,14 @@ online_stage::RewardGridCallbacks MakeOnlineRewardGridCallbacks(OnlineRewardGrid
                 RM_LOGW("online reward: seat %d has an invalid grant", seat);
                 return {};
             }
-            const auto item = static_cast<std::uint32_t>(grant.game_item);
-            const auto record = ItemRecord(item);
-            if (RecordItemId(item) != item || !OnlineDeliverableRecord(record, item)) {
-                RM_LOGW("online reward: seat %d grant %u is unsupported", seat, item);
+            const std::uint32_t item = start_items::DeliveredRecord(grant.game_item);  // the grenade launcher's own record
+            const auto make = MakeItemId(item);
+            if (!item || !OnlineDeliverableRecord(ItemRecord(make), make)) {
+                RM_LOGW("online reward: seat %d grant %u is unsupported", seat, static_cast<unsigned>(grant.game_item));
                 return {};
             }
             additions.push_back(grant);
+            additions.back().game_item = item;
         }
         OnlineStartingGridRules rules{&view, 0, 0};
         const auto plan = online_stage::PlanRewardGrid(grid, additions, OnlineStartingItemCapacity, &rules,

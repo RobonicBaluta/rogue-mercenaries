@@ -73,6 +73,7 @@ std::optional<rm::OnlineSeatContext> OnlineStartupSeatContext(const online_selec
     // The owner's character and skin (its menu would not offer a locked one or a mod skin without its files); a mod skin
     // is drawn from each machine's own files, so the other one sees the costume it has there.
     ClaimCharacter(*g->content, selection.character, selection.skin, context);
+    context.placeable_weapons = start_items::PlaceableWeapons(*g->content, OnlineStartItemFacts());
     return context;
 }
 
@@ -220,5 +221,10 @@ std::optional<online_startup::SandboxSetup> OnlineMakeStartupSandbox(const onlin
     setup.host = *one;
     setup.guest = *two;
     RM_LOGI("online startup: the run opens with the host's %zu bosses beaten", setup.profile.stats.bosses_beaten.size());
+    std::string missing;
+    for (const rm::WeaponBaseDef& w : g->content->weapons())
+        if (setup.host.placeable_weapons.count(w.id) == 0) missing += (missing.empty() ? "" : ", ") + w.id;
+    RM_LOGI("online startup: %zu of %zu guns can be offered in the shop and the rewards%s%s", setup.host.placeable_weapons.size(),
+            g->content->weapons().size(), missing.empty() ? "" : "; not loaded or no gun of its own: ", missing.c_str());
     return setup;
 }

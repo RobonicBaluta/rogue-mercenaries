@@ -355,6 +355,11 @@ constexpr std::size_t kClearDetailSize = kClearSeatsAt + 2 * kClearSeatSize;
 static_assert(kClearDetailAt + kClearDetailSize <= kScoreAt);
 static_assert(36 + ArenaIncoming::kLowHp * 4 + 12 == kIncomingSize, "the incoming block's last field ends it");
 constexpr std::uint32_t kMaxEnemies = 1000;
+// A boss's or a champion's arena is over with that one's death (its target is 1), but the adds it calls are kills too, for who
+// made them, their rewards and their heals: past the target. Until 2026-12-21 the host's own message was refused once the
+// players had killed more adds than the target had enemies, and the run stopped for both ("Arena state could not be sent.",
+// the user's Aheri arena at 15:42:15, two kills after the champion's stand-in came).
+constexpr std::uint32_t kMostAddKills = kMaxEnemies;
 using Packet = std::array<std::uint8_t, kPacketSize>;
 
 struct Message {
@@ -423,12 +428,15 @@ inline bool Valid(const Message& m) {
     if (m.slot >= 16 || !m.senderChallenge || !m.recipientChallenge || !s.sequence) return false;
     if (s.playerDied && s.phase != ArenaPhase::Aborted) return false;
     const auto hp = static_cast<std::uint64_t>(s.earnedHealHp[0]) + s.earnedHealHp[1];
+    // The most kills the arena can count so far: those of its target already gone, and adds.
+    const std::uint64_t mostKills = (s.remaining <= s.target ? static_cast<std::uint64_t>(s.target - s.remaining) : 0u) + kMostAddKills;
+    const std::uint64_t mostInAll = static_cast<std::uint64_t>(s.target) + kMostAddKills;
     if (hp && ((s.phase != ArenaPhase::Active && s.phase != ArenaPhase::Cleared) ||
-               s.remaining > s.target || hp > static_cast<std::uint64_t>(s.target - s.remaining) * INT16_MAX)) return false;
+               s.remaining > s.target || hp > mostKills * INT16_MAX)) return false;
     if (s.wipe && (s.phase != ArenaPhase::Aborted || !s.playerDied || s.fallenSeats != 3 ||
-                   s.wipe->kills > s.target || s.wipe->credits < 0)) return false;
+                   s.wipe->kills > mostInAll || s.wipe->credits < 0)) return false;
     if (s.result && (s.phase != ArenaPhase::Cleared || s.result->rating < rm::Rating::S ||
-        s.result->rating > rm::Rating::C || s.result->kills > s.target ||
+        s.result->rating > rm::Rating::C || s.result->kills > mostInAll ||
         s.result->credits < 0 || s.result->supplies < 0 || (s.result->cut && s.result->rating != rm::Rating::C))) return false;
     if (s.result && s.result->bonus) {
         const ArenaClearBonus& b = *s.result->bonus;
@@ -465,8 +473,7 @@ inline bool Valid(const Message& m) {
         if (h.look && !wesker::Valid(*h.look)) return false;
         if (s.phase != ArenaPhase::Active || h.keys < 0 || h.supplies < 0 || h.creditsPending < 0 ||
             (h.rating && (*h.rating < rm::Rating::S || *h.rating > rm::Rating::C)) ||
-            static_cast<std::uint64_t>(h.seats[0].creditedKills) + h.seats[1].creditedKills >
-                static_cast<std::uint64_t>(s.target) - s.remaining) return false;
+            static_cast<std::uint64_t>(h.seats[0].creditedKills) + h.seats[1].creditedKills > mostKills) return false;
     }
     if (s.phase == ArenaPhase::Ready)
         return (m.returning == (s.epoch != 0)) && !s.target && !s.remaining && !s.stage;

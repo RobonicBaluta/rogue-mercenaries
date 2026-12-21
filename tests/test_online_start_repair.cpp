@@ -15,9 +15,11 @@
 #include <sstream>
 
 #include "../adapters/re5/src/build_stacks.h"
+#include "../adapters/re5/src/online_bosses.h"
 #include "../adapters/re5/src/online_character_pick.h"
 #include "../adapters/re5/src/online_check.h"
 #include "../adapters/re5/src/online_inventory_apply.h"
+#include "../adapters/re5/src/online_maps.h"
 #include "../adapters/re5/src/online_stage_startup.h"
 #include "../adapters/re5/src/online_start_items.h"
 #include "../adapters/re5/src/online_start_repair.h"
@@ -966,6 +968,74 @@ TEST_CASE("every outfit and supply perk starts online with solo's bag", "[online
         }
     }
     CHECK(starts >= 4 * 48);
+}
+
+// START AT's rocket launcher (the user, 2026-12-21: "at least 1 rocket launcher each") in the bag the start lays out: a fresh
+// one with its rocket; a bag with no cell left starts without it instead of refusing the seat, and any other item still refuses.
+TEST_CASE("START AT's launcher is in both bags, and a full bag starts without it", "[online][online_start_repair][online_start_at]") {
+    const auto loaded = rm::Content::LoadFromDirectory(rm::test::ConfigDir());
+    REQUIRE(loaded.ok());
+    const rm::Content& content = *loaded.content;
+    const int seat = GENERATE(0, 1);
+    online_run::HostSession session(loaded.content, {}, rm::Capabilities::All());
+    REQUIRE(session.SetArenaPool(online_maps::ArenaPool(content)).ok());
+    REQUIRE(session.AllowOnlyClasses({"uEm10"}).ok());
+    REQUIRE(session.SetChampions(true).ok());
+    REQUIRE(session.SetBosses(online_bosses::SupportedStages()).ok());
+    REQUIRE(session.SetStartAt(4, 304).ok());
+    REQUIRE(session.Start({"chris", "chris_bsaa"}, {"sheva", "sheva_bsaa"}, kEpoch, 304, 0.0, "short").ok());
+    FakeGame game;
+    NativeGrid(game, content, "m92f");
+    const auto facts = game.Facts();
+    FakeView view;
+    REQUIRE(game.Read(view));
+    auto grants = session.PendingGrantsForSeat(seat);
+    REQUIRE(grants);
+    const auto plan = [&] { return start_items::PlanStartingSeat(content, facts, session, seat, view.cells, grants, view.cells, view.maxima); };
+    const auto launchers = [](const Inventory& cells) {
+        return std::count_if(cells.begin(), cells.end(), [](const Cell& c) { return c.item == 0x010D && c.count == 1 && !c.equipped; });
+    };
+    const auto free = [](const Inventory& cells) { return std::count_if(cells.begin(), cells.end(), [](const Cell& c) { return c.item == 0; }); };
+    auto start = plan();
+    INFO(start.log);
+    REQUIRE(start.grid);
+    CHECK(launchers(*start.grid) == 1);
+    const auto leftOut = [](const start_items::SeatPlan& p) {
+        return std::count_if(p.lines.begin(), p.lines.end(), [](const std::string& line) { return line.find("no room for START AT's 010D") != std::string::npos; });
+    };
+    CHECK(leftOut(start) == 0);
+    // More of the start's own items, until the launcher's cell is the one missing.
+    const std::vector<std::int64_t> more{0x0106, 0x0107, 0x0108, 0x010A, 0x0304, 0x0305, 0x0306, 0x0307, 0x0309};
+    std::size_t added = 0;
+    for (; added < more.size() && launchers(*start.grid) == 1; ++added) {
+        grants->items.insert(grants->items.begin(), rm::ItemGrant{more[added], 1, "test"});
+        start = plan();
+        INFO(start.log);
+        REQUIRE(start.grid);
+    }
+    CHECK(added < more.size());
+    CHECK(launchers(*start.grid) == 0);
+    CHECK(free(*start.grid) == 0);
+    CHECK(leftOut(start) == 1);
+    for (std::size_t i = 0; i < added; ++i)
+        CHECK(std::any_of(start.grid->begin(), start.grid->end(), [&](const Cell& c) { return c.item == more[i]; }));
+    // One more than the bag holds even without it: that is no launcher's fault, and refused as ever.
+    grants->items.insert(grants->items.begin(), rm::ItemGrant{more[added], 1, "test"});
+    CHECK_FALSE(plan().grid);
+    // As many items as a start takes, laid out in fewer cells (rounds join one stack): the launcher is the one left out.
+    grants = session.PendingGrantsForSeat(seat);
+    REQUIRE(grants);
+    const auto loadout = session.LoadoutForSeat(seat);
+    REQUIRE(loadout);
+    const auto others = std::count_if(loadout->items.begin(), loadout->items.end(), [](const auto& item) { return item.game_item >= 0; }) +
+                        static_cast<std::ptrdiff_t>(grants->items.size()) - 1;
+    REQUIRE(others < static_cast<std::ptrdiff_t>(kCells));
+    grants->items.insert(grants->items.begin(), kCells - static_cast<std::size_t>(others), rm::ItemGrant{0x0201, 1, "test"});
+    start = plan();
+    INFO(start.log);
+    REQUIRE(start.grid);
+    CHECK(launchers(*start.grid) == 0);
+    CHECK(leftOut(start) == 1);
 }
 
 // Which gun an outfit's hands take (PlanStartingHands), by hand: the cases testers met.

@@ -493,10 +493,13 @@ struct BossAddSource {
 };
 BossAddSource FindBossAdd(const Content& content, const std::string& unit_class);
 
-/// START AT (RunController::StartAtArena): the level a run's guns have when it opens at `arena`, a SHOP upgrade every four
-/// arenas (arena 4: 2, 8: 3, 12: 4; never past upgrades.max_level), and the Naira the team gets for one shop: a gun at the
-/// shop's reference price and a heal for each of its `seats` players.
-int StartAtGunLevel(const EconomyConfig& economy, int arena);
+/// START AT (RunController::StartAtArena): the level a run's guns have when it opens at a boss, the most the SHOP's upgrades
+/// give (the user, 2026-12-21: "for online direct boss match test we should have fully upgraded fully refined weapons and at
+/// least 1 rocket launcher each"; until then a level every four arenas), and the Naira the team gets for one shop: a gun at
+/// the shop's reference price and a heal for each of its `seats` players. kStartAtLauncher: the launcher each player has too.
+inline constexpr std::string_view kStartAtLauncher = "rocket_launcher";
+inline constexpr std::string_view kStartAtSource = "start_at";  // its item grant's source
+int StartAtGunLevel(const EconomyConfig& economy);
 std::int64_t StartAtNaira(const EconomyConfig& economy, int seats);
 
 class RunController {
@@ -685,10 +688,13 @@ public:
     /// with a loadout for its place (guns at its level, Naira for one shop) and posts nothing"): a run just started (StartRun,
     /// its seats added, no arena begun) opens at arena `arena` (2 or more) on the boss arena `stage` of its map's layer
     /// arena - 1. The layers before it are skipped; each shorter length's boss counts as beaten for the plan (its ":hard" in
-    /// RunState::ladder_beaten, so a 12-arena run's finale can follow); every seat's guns go to StartAtGunLevel(arena) and the
-    /// team's Naira gets StartAtNaira; the run is marked a developer run (nothing of it posts). The next BeginArena plays
+    /// RunState::ladder_beaten, so a 12-arena run's finale can follow); every seat gets a rocket launcher (kStartAtLauncher) if
+    /// it has none and its guns are made ready (ReadyStartAtGuns), the team's Naira gets StartAtNaira; the run is marked a developer run (nothing of it posts). The next BeginArena plays
     /// it. Refused (nothing changed) for any other phase, an arena outside the run, or a stage its layer does not hold.
     Status StartAtArena(int arena, int stage);
+    /// The active seat's guns at StartAtGunLevel and refined as far as the run refines a gun (MaxRefineRarity), their elements
+    /// drawn, for a run StartAtArena opened: again after its starting gun is swapped (SwapStartingWeapon). Never lowers one.
+    Status ReadyStartAtGuns();
     /// The arena StartAtArena opened this run at; 0 for a run that began at its first.
     [[nodiscard]] int StartedAt() const { return run_.active ? run_start_at_ : 0; }
 

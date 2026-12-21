@@ -100,7 +100,7 @@ std::set<int> StagesAt(const HostSession& host, std::size_t arena) {
     return keys;
 }
 
-// The boss's spawn request (a trigger's wait may hold it up to two minutes).
+// The boss's spawn request (a trigger's wait, Uroboros Mkono's, may hold it a minute and a half).
 SpawnRequest BossRequest(HostSession& host, double& now) {
     std::vector<SpawnRequest> first;
     for (const double until = now + 200.0; now < until && first.empty(); now += 1.0) first = host.Tick(now, kPlayers);
@@ -393,6 +393,34 @@ TEST_CASE("The host's check: the boss seen moving within 15 s stays a boss, else
     silent.Start(0.0, 5);
     CHECK(silent.Observe(15.0, ob::Seen::None, 0) == ob::Verdict::FallBack);
     CHECK(silent.last() == ob::Seen::None);
+}
+
+// 2026-12-21, the user (host, the Deck beside them): "Uroboros Aheri after dealing a bit of damage it despawns and a champion
+// stand-in appears". She hangs in one place in one action (cEm42ActWait), so the guest never reported her moving.
+TEST_CASE("A boss that fights from where it stands is seen by being there; every other one still has to move", "[online][online_bosses]") {
+    for (const auto& boss : ob::kBosses) {
+        INFO(boss.unit_class);
+        CHECK(ob::StandsStill(boss.unit_class) == (std::string_view(boss.unit_class) == "uEm42"));
+    }
+    CHECK_FALSE(ob::StandsStill("uEm10"));
+    CHECK_FALSE(ob::StandsStill(""));
+    // Her fight as the guest's PC saw it: the same spot and action for as long as it lasts.
+    ob::GuestWatch guest;
+    ob::SightCheck aheri;
+    aheri.Start(10.0, 7, ob::StandsStill("uEm42"));
+    CHECK(aheri.Observe(10.5, guest.Observe(0, {0, 0, 0}, ""), 0) == ob::Verdict::Waiting);  // not made there yet
+    CHECK(aheri.Observe(11.0, ob::Seen::Standing, 8) == ob::Verdict::Waiting);               // another unit's report
+    CHECK(aheri.Observe(11.5, guest.Observe(7, {0, 600, 0}, "cEm42ActWait"), 7) == ob::Verdict::Seen);
+    CHECK(aheri.Observe(60.0, ob::Seen::Standing, 7) == ob::Verdict::Seen);
+    // Never seen there: her arena still falls back.
+    ob::SightCheck missing;
+    missing.Start(10.0, 7, true);
+    CHECK(missing.Observe(25.0, ob::Seen::None, 0) == ob::Verdict::FallBack);
+    // The test guide's proof asks the same.
+    CHECK(ob::SeenEnough(ob::Seen::Standing, true));
+    CHECK_FALSE(ob::SeenEnough(ob::Seen::Standing, false));
+    CHECK(ob::SeenEnough(ob::Seen::Moving, false));
+    CHECK_FALSE(ob::SeenEnough(ob::Seen::None, true));
 }
 
 TEST_CASE("The guest's specials message carries what it sees of the boss in its reserved bytes", "[online][online_bosses]") {

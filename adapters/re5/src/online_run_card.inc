@@ -277,6 +277,7 @@ void OrcSaveSameMap(OnlineExperimentalStartup& startup, const char* who) {
         }
         return;
     }
+    gear.Restock(OnlineRestockGuns(startup));  // the next arena's bag, as a map travel saves it
     SaveOnlineContinuation(startup, gear, startup.stage);
     g_orcSavedEpoch = startup.epoch;
     RM_LOGI("online run card: SAVE AND LEAVE's save: %s, arena %d on %s next", who, next, online_maps::Name(startup.stage));

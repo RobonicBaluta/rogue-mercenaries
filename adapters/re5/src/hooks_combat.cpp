@@ -219,12 +219,27 @@ std::atomic<int> g_onlineDeathOwnerSlot{-1}, g_onlineDeathPeerSlot{-1};
 std::atomic<ULONGLONG> g_onlineDeathSeen{0};
 std::atomic<bool> g_onlineReplayEnding{false};  // this PC asked its map travel's end (SetOnlineDeathPair)
 std::atomic<bool> g_onlineTravelArmed{false}, g_onlineTravelHost{false};
+}  // namespace
+online_survivors::DeathSigns OnlineDeathSigns(std::uintptr_t player, int hp) {
+    online_survivors::DeathSigns s;
+    s.hp = hp;
+    s.mark = (ReadOr<std::uint32_t>(player + re5::off::kPlayerActionFlags, 0) & re5::off::kPlayerDeathMark) != 0;
+    s.inDeath = (ReadOr<std::uint32_t>(player + re5::off::kPlayerDeathFlags2, 0) & re5::off::kPlayerDeathMark) != 0;
+    // The action's name is only read when it decides (every frame, several checks).
+    if (hp <= 0 && !s.mark) {
+        const std::string action = engine::CurrentActionName(player);
+        s.dieAction = action.rfind("cPlAction_pl_act_die", 0) == 0;
+        s.killAction = !action.empty() && action.rfind("cPlAction_", 0) != 0;
+    }
+    return s;
+}
+namespace {
 struct OnlineDeathPair {
     std::uintptr_t owner = 0, peer = 0;
-    bool valid = false, ownerStanding = false, peerStanding = false;
-    bool ownerDead = false, peerDead = false;
-    bool Survivor() const { return valid && ((ownerStanding && peerDead) || (peerStanding && ownerDead)); }
-    std::uintptr_t Fallen() const { return Survivor() ? (ownerDead ? owner : peer) : 0; }
+    online_survivors::DeathPair sides;
+    bool Survivor() const { return sides.Survivor(); }
+    bool OwnerStands() const { return sides.owner.Standing(); }
+    std::uintptr_t Fallen() const { return sides.OwnerFell() ? owner : sides.PeerFell() ? peer : 0; }
 };
 OnlineDeathPair ReadOnlineDeathPair() {
     OnlineDeathPair pair;
@@ -233,18 +248,27 @@ OnlineDeathPair ReadOnlineDeathPair() {
     if (!pair.owner || !pair.peer || pair.owner == pair.peer || GetTickCount64() - g_onlineDeathSeen.load() > 1500) return pair;
     const auto manager = ReadOr<std::uintptr_t>(re5::addr::kSPlayerInstance, 0);
     if (!manager) return pair;
-    const auto read = [&](int slot, int control, std::uintptr_t actor, bool& standing, bool& dead) {
+    const auto read = [&](int slot, int control, std::uintptr_t actor, online_survivors::DeathSigns& signs) {
         if (slot < 0 || slot >= 4 || ReadOr<std::uintptr_t>(manager + re5::off::kSPlayerList + slot * 4, 0) != actor ||
             ReadOr<int>(actor + re5::off::kPlayerControl, -1) != control) return false;
         const auto hp = engine::ReadHp(actor);
         if (!hp || hp->max <= 0) return false;
-        const auto mark = ReadOr<std::uint32_t>(actor + re5::off::kPlayerActionFlags, 0) & re5::off::kPlayerDeathMark;
-        dead = mark || (hp->hp <= 0 && engine::CurrentActionName(actor).rfind("cPlAction_pl_act_die", 0) == 0);
-        standing = hp->hp > 0 && !dead;
+        signs = OnlineDeathSigns(actor, hp->hp);
         return true;
     };
-    pair.valid = read(g_onlineDeathOwnerSlot.load(), 0, pair.owner, pair.ownerStanding, pair.ownerDead) &&
-                 read(g_onlineDeathPeerSlot.load(), 2, pair.peer, pair.peerStanding, pair.peerDead);
+    pair.sides.valid = read(g_onlineDeathOwnerSlot.load(), 0, pair.owner, pair.sides.owner) &&
+                       read(g_onlineDeathPeerSlot.load(), 2, pair.peer, pair.sides.peer);
+    // A kill under way on the partner's copy (U-8's), said once each.
+    static std::atomic<bool> killTold{false};
+    const bool kill = pair.sides.PeerFell() && pair.sides.peer.BeingKilled();
+    if (kill && !killTold.exchange(true)) {
+        static std::atomic<int> logged{0};
+        if (logged.fetch_add(1) < 12)
+            RM_LOGI("co-op: online: the partner is in a scripted kill (%s, health %d here): this player fights on, not frozen",
+                    engine::CurrentActionName(pair.peer).c_str(), pair.sides.peer.hp);
+    } else if (!kill && pair.sides.valid) {
+        killTold = false;
+    }
     return pair;
 }
 
@@ -321,28 +345,47 @@ constexpr std::uint32_t kAppInputLock = 0x00400000;    // request word 1: no pla
 bool AnyPlayerDown();
 bool CoopFallWithSurvivor();
 
-// The freeze bits off, under the application's lock as the game writes them.
-void ReleaseCoopFreeze() {
-    const auto app = ReadOr<std::uintptr_t>(re5::addr::kGameRoot, 0);
-    if (!app) return;
-    const std::uint32_t flags = ReadOr<std::uint32_t>(app + re5::off::kAppFlags, 0);
-    const std::uint32_t word = ReadOr<std::uint32_t>(app + kAppRequestWord1, 0);
-    if ((flags & (kAppCoopFreeze | kAppGameOver)) == 0 && (word & kAppInputLock) == 0) return;
+// `change` made to the application's words under its lock, as the game writes them.
+template <typename Change>
+void UnderAppLock(std::uintptr_t app, Change change) {
     const bool threaded = ReadOr<std::uint8_t>(app + re5::off::kAppThreadedFlag, 0) != 0 ||
                           ReadOr<std::uint8_t>(re5::addr::kAppForceLock, 0) != 0;
     const auto enter = ReadOr<std::uintptr_t>(re5::addr::kImportEnterCriticalSection, 0);
     const auto leave = ReadOr<std::uintptr_t>(re5::addr::kImportLeaveCriticalSection, 0);
     void* cs = reinterpret_cast<void*>(app + re5::off::kAppLock);
     if (threaded && enter && leave) reinterpret_cast<LockFn>(enter)(cs);
-    SafeStore<std::uint32_t>(app + re5::off::kAppFlags, ReadOr<std::uint32_t>(app + re5::off::kAppFlags, 0) & ~(kAppCoopFreeze | kAppGameOver));
-    SafeStore<std::uint32_t>(app + kAppRequestWord1, ReadOr<std::uint32_t>(app + kAppRequestWord1, 0) & ~kAppInputLock);
+    change();
     if (threaded && enter && leave) reinterpret_cast<LockFn>(leave)(cs);
+}
+
+// The freeze bits off.
+void ReleaseCoopFreeze() {
+    const auto app = ReadOr<std::uintptr_t>(re5::addr::kGameRoot, 0);
+    if (!app) return;
+    const std::uint32_t flags = ReadOr<std::uint32_t>(app + re5::off::kAppFlags, 0);
+    const std::uint32_t word = ReadOr<std::uint32_t>(app + kAppRequestWord1, 0);
+    if ((flags & (kAppCoopFreeze | kAppGameOver)) == 0 && (word & kAppInputLock) == 0) return;
+    UnderAppLock(app, [app] {
+        SafeStore<std::uint32_t>(app + re5::off::kAppFlags, ReadOr<std::uint32_t>(app + re5::off::kAppFlags, 0) & ~(kAppCoopFreeze | kAppGameOver));
+        SafeStore<std::uint32_t>(app + kAppRequestWord1, ReadOr<std::uint32_t>(app + kAppRequestWord1, 0) & ~kAppInputLock);
+    });
     static std::atomic<int> logged{0};
     if (logged.fetch_add(1) < 8) {
         RM_LOGI("co-op: the game's freeze on a fall taken back (flags %08X, request word %08X): the living human player(s) fight on", flags,
                 word);
     }
 }
+
+}  // namespace
+void ReleaseFallFreeze() { ReleaseCoopFreeze(); }
+void ClearAppFlags(std::uint32_t bits) {
+    const auto app = ReadOr<std::uintptr_t>(re5::addr::kGameRoot, 0);
+    if (!app) return;
+    UnderAppLock(app, [app, bits] {
+        SafeStore<std::uint32_t>(app + re5::off::kAppFlags, ReadOr<std::uint32_t>(app + re5::off::kAppFlags, 0) & ~bits);
+    });
+}
+namespace {
 
 // uPlayer's "dead or frozen" and "in the death sequence" checks (re5::addr::kFnPlayerDeadOrFrozen,
 // kFnPlayerInDeath). In a split-screen match the game freezes everyone as soon as one player is dead
@@ -715,7 +758,7 @@ bool OnlyOneStanding(std::uintptr_t self) {
     if (!self || !g_coopDeathHold.load(std::memory_order_relaxed) || g_coopEndWanted.load(std::memory_order_relaxed)) return false;
     if (g_onlineDeathOwner.load()) {
         const auto pair = ReadOnlineDeathPair();
-        return pair.Survivor() && self == pair.owner && pair.ownerStanding;
+        return pair.Survivor() && self == pair.owner && pair.OwnerStands();
     }
     const std::uintptr_t a = g_standing[0].load(std::memory_order_relaxed);
     const std::uintptr_t b = g_standing[1].load(std::memory_order_relaxed);
@@ -1543,6 +1586,34 @@ std::atomic<int> g_cloneShrugRefusals{0};
 std::atomic<int> g_cloneArmorRefusals{0};
 std::atomic<int> g_cloneGrabRefusals{0};
 
+// Her prompts with them (2026-12-21, online, arena 8; the user: "Jill is weird and when you press to grab the character stays in
+// place"): the grab's button put the player in their waiting pose (cOmEventPL_ActPre) before Jill was asked for her part, which
+// the refusal above turned away, so they stood there until something hit them. A boss who cannot be saved offers no prompt.
+// Solo and both PCs online: the guest's PC sets the rule on its copy too.
+using PromptOfferedFn = std::uint8_t(__cdecl*)(std::uintptr_t enemy, std::uint32_t player);
+PromptOfferedFn g_origJillGrabPrompt = nullptr;
+PromptOfferedFn g_origJillCallPrompt = nullptr;
+PromptOfferedFn g_origCloneGrabPrompt = nullptr;
+
+bool PromptRefused(std::uintptr_t enemy) {
+    if (enemy == 0) return false;
+    const bool refused = enemy == g_noRescueUnit.load(std::memory_order_relaxed) ||
+                         (g_cloneNoGrab.load(std::memory_order_relaxed) && enemy == g_cloneUnit.load(std::memory_order_relaxed));
+    static std::array<std::atomic<std::uintptr_t>, 2> told{};  // Jill and her clone, side by side in the Nightmare's fight
+    if (refused && told[enemy == g_noRescueUnit.load(std::memory_order_relaxed) ? 0 : 1].exchange(enemy) != enemy)
+        RM_LOGI("boss: no grab prompt on %s %08X: this one cannot be saved", engine::ClassName(enemy).c_str(), static_cast<unsigned>(enemy));
+    return refused;
+}
+std::uint8_t __cdecl JillGrabPromptDetour(std::uintptr_t enemy, std::uint32_t player) {
+    return PromptRefused(enemy) ? 0 : g_origJillGrabPrompt(enemy, player);
+}
+std::uint8_t __cdecl JillCallPromptDetour(std::uintptr_t enemy, std::uint32_t player) {
+    return PromptRefused(enemy) ? 0 : g_origJillCallPrompt(enemy, player);
+}
+std::uint8_t __cdecl CloneGrabPromptDetour(std::uintptr_t enemy, std::uint32_t player) {
+    return PromptRefused(enemy) ? 0 : g_origCloneGrabPrompt(enemy, player);
+}
+
 std::uint8_t __fastcall ChangeActionDetour(std::uintptr_t self, void* edx, int id, int net, std::uintptr_t other, int priority, int extra) {
     const std::uintptr_t armored = g_armoredUnit.load(std::memory_order_relaxed);
     const std::uintptr_t noRescue = g_noRescueUnit.load(std::memory_order_relaxed);
@@ -1634,6 +1705,14 @@ bool InstallCombatHooks() {
     if (ok && caps.actions) {
         Hook(re5::addr::kFnChangeAction, reinterpret_cast<void*>(&ChangeActionDetour), reinterpret_cast<void**>(&g_origChangeAction),
              "ChangeAction (the boss Jill's armoured attacks refuse her hurt reactions)");
+    }
+    if (ok && caps.jillPrompts) {
+        Hook(re5::addr::kFnJillGrabPrompt, reinterpret_cast<void*>(&JillGrabPromptDetour), reinterpret_cast<void**>(&g_origJillGrabPrompt),
+             "the boss Jill's grab prompt (none on one who cannot be saved)");
+        Hook(re5::addr::kFnJillCallPrompt, reinterpret_cast<void*>(&JillCallPromptDetour), reinterpret_cast<void**>(&g_origJillCallPrompt),
+             "the boss Jill's call prompt");
+        Hook(re5::addr::kFnCloneGrabPrompt, reinterpret_cast<void*>(&CloneGrabPromptDetour), reinterpret_cast<void**>(&g_origCloneGrabPrompt),
+             "Jill's clone's grab prompt");
     }
     if (ok && caps.partnerDeath) {
         Hook(re5::addr::kFnPlayerDeathEvent, reinterpret_cast<void*>(&DeathEventDetour), reinterpret_cast<void**>(&g_origDeathEvent),

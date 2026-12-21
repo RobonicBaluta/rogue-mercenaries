@@ -40,7 +40,7 @@ std::vector<int> Pool(const Content& c) {
 }
 
 const char* kWho = "chris";
-// No player position: a boss that waits for the player near its spawn (Uroboros's trigger box) comes at once.
+// No player position: a boss that waits for the player near its spawn (Uroboros Mkono's) comes at once.
 const std::optional<std::array<double, 3>> kNoOne;
 
 struct Run {

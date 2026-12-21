@@ -304,14 +304,15 @@ void CheckpointOnlineArena(OnlineExperimentalStartup& startup, const netprobe::A
     if (startup.host && g_onlineStageCombat.playerDied && g_onlineStageCombat.wipe) {
         // The local core verified this wipe even if the final Steam send failed.
         const auto& wipe = *g_onlineStageCombat.wipe;
-        award = rm::OnlineArenaEarnings{static_cast<int>(startup.budget), static_cast<int>(wipe.kills), wipe.credits, {}, false};
+        award = rm::OnlineArenaEarnings{online_startup::AwardTarget(startup.budget, wipe.kills), static_cast<int>(wipe.kills), wipe.credits, {}, false};
         award->seconds = wipe.seconds;  // the boards' unfinished arena (L)
     } else if (startup.host && g_onlineStageCombat.cleared) {
         const auto* session = startup.bridge->Session();
         // The arena finished, not the run's last result (a "?" stop settled after it has its own; 2026-12-09).
         if (const auto* finished = session ? session->FinishedArenaResult() : nullptr; finished && finished->arena == arena) {
             const auto& result = *finished;
-            award = rm::OnlineArenaEarnings{static_cast<int>(startup.budget), result.kills, result.credits_accrued,
+            award = rm::OnlineArenaEarnings{online_startup::AwardTarget(startup.budget, static_cast<std::uint64_t>(std::max(0, result.kills))),
+                                            result.kills, result.credits_accrued,
                                             result.rating, result.no_damage};
             award->cut = result.cut;  // END THIS ARENA online (2026-12-09)
             award->score = result.score;  // the arena's points (a co-op daily's score is their sum)
@@ -715,6 +716,161 @@ std::function<online_startup::Prepare()> OnlineContinueRestore(OnlineExperimenta
     return [gear, &startup] { return gear->Restore(startup); };
 }
 
+// This PC's player's guns that are back at every arena (online_restock.h): the host's from its session, the guest's as its
+// last view of this intermission names its seat's guns, kept for the arena: taking up the next one on the same map
+// (netprobe::AdoptNextArena) clears the view.
+std::vector<std::uint16_t> OnlineRestockGuns(const OnlineExperimentalStartup& startup) {
+    if (startup.host) {
+        std::vector<std::uint16_t> guns;
+        auto* session = startup.bridge ? startup.bridge->Session() : nullptr;
+        if (session)
+            for (const std::int64_t item : session->RestockWeaponItems(0))
+                guns.push_back(static_cast<std::uint16_t>(RecordItemId(static_cast<std::uint32_t>(item))));
+        return guns;
+    }
+    static std::uint64_t keptEpoch = 0;
+    static std::vector<std::uint16_t> kept;
+    if (const auto view = netprobe::LatestIntermissionView(); view && view->epoch == startup.epoch && g->content) {
+        kept = online_restock::Guns(*g->content, *view);
+        keptEpoch = startup.epoch;
+    }
+    return keptEpoch == startup.epoch ? kept : std::vector<std::uint16_t>{};
+}
+
+// The next arena on the same map keeps the bag in the match, so a gun due back is put into it as a travel's bag is put on:
+// empty when none is due, or when the bag cannot be read now (the arena starts without it).
+std::function<online_startup::Prepare()> OnlineSameMapRestock(OnlineExperimentalStartup& startup) {
+    const auto guns = OnlineRestockGuns(startup);
+    if (guns.empty()) return {};
+    auto gear = std::make_shared<OnlineMapGear>();
+    gear->sameMap = true;
+    const char* why = nullptr;
+    if (!gear->Capture(startup.owner, false, &why)) {
+        RM_LOGW("online restock: not put back on this map: %s", why ? why : "the bag could not be read");
+        return {};
+    }
+    gear->Restock(guns);
+    if (std::none_of(gear->back.begin(), gear->back.end(), [](const auto& p) { return p.cell >= 0; })) {
+        gear->TellRestock();
+        return {};
+    }
+    // The bag is in the match either way, so a gun that cannot be put in, or that takes too long, never holds up or stops the
+    // arena: it starts with the bag as it is. A moment without the guard (the exchange's own) is waited out.
+    return [gear, &startup, since = -1.0]() mutable {
+        using online_startup::Prepare;
+        const double now = Now();
+        if (since < 0.0) since = now;
+        const bool late = now - since > 12.0;
+        const bool live = OnlineExperimentalStartup::Guard(&startup, startup.epoch, 1, startup.generation, startup.owner) &&
+                          OnlineRemoteCachesDisjoint(startup.owner);
+        const auto done = live ? gear->Restore(startup) : Prepare::Pending;
+        if (done == Prepare::Ready || (done == Prepare::Pending && !late)) return done;
+        RM_LOGW("online restock: %s on this map: the arena starts with the bag as it is",
+                done == Prepare::Pending ? "not in the bag after 12 s" : "could not be put back");
+        for (const auto& p : gear->back) if (p.cell >= 0) g->toasts.Push(GridItemName(p.item) + ": not back this arena");
+        return Prepare::Ready;
+    };
+}
+
+// A START AT run's guns are fully upgraded from its first fight (online_restock.h StartAtSteps), on this PC's own player.
+void DriveOnlineStartAtGuns(OnlineExperimentalStartup& startup, double now) {
+    static double next = 0.0;
+    if (startup.startAt <= 1 || startup.epoch != startup.firstEpoch || now < next || !g->content) return;
+    next = now + 0.5;
+    if (!startup.owner || engine::LocalPlayer() != startup.owner) return;
+    // Every gun the bag has held in this arena: a rocket launcher that is fired leaves it, and its further rockets go by its steps.
+    static std::uint64_t run = 0;
+    static std::vector<std::uint32_t> ids;
+    if (run != startup.firstEpoch) {
+        run = startup.firstEpoch;
+        ids.clear();
+    }
+    for (const GridCell& c : ReadGrid())
+        if (c.record && ItemStackMax(c.id) == 0 && std::find(ids.begin(), ids.end(), c.id) == ids.end()) ids.push_back(c.id);
+    ApplyOnlineGunSteps(startup.firstEpoch, online_restock::StartAtSteps(*g->content, ids, rm::StartAtGunLevel(g->content->economy())));
+}
+
+// The launcher's further rockets of an arena, from its SHOP levels (weapons.json extra_every_levels; its shop card says
+// "USES AN ARENA 1 -> 2"): each comes a moment after the last has left the bag, as solo's (mod.cpp DriveGunLevelPerks), into
+// this PC's own bag, which the partner's PC takes as it is at the arena's end, like anything picked up in the fight. The
+// levels are the newest view's (ApplyOnlineGunSteps, both PCs).
+void DriveOnlineExtraRockets(OnlineExperimentalStartup& startup, double now) {
+    static std::uint64_t epoch = 0;
+    static std::map<std::uint32_t, online_restock::ExtraUses> uses;
+    static double next = 0.0;
+    if (epoch != startup.epoch) {
+        epoch = startup.epoch;
+        uses.clear();
+        next = 0.0;
+    }
+    if (now < next || g_onlineGunLevels.run != startup.firstEpoch || !g->content) return;
+    next = now + 0.5;
+    const auto player = engine::LocalPlayer();
+    if (!player || player != startup.owner || !engine::Caps().inventory) return;
+    for (const auto& [id, steps] : g_onlineGunLevels.steps) {
+        const rm::WeaponBaseDef* gun = start_items::WeaponFor(*g->content, id);
+        if (gun == nullptr || !gun->restocks || gun->per_level.extra_every_levels <= 0) continue;
+        const int perArena = 1 + steps / gun->per_level.extra_every_levels;
+        bool held = false;
+        for (int i = 0; i < re5::off::kInventorySlots; ++i) {
+            const auto slot = player + re5::off::kPlayerInventory + re5::off::kInventoryFirstSlot + i * re5::off::kInventorySlotSize;
+            held |= ReadOr<std::uint8_t>(slot + re5::off::kSlotValid, 0) == 1 && SlotItemId(slot) == id;
+        }
+        auto& used = uses[id];
+        if (!used.Due(held, perArena, now)) continue;
+        const auto grid = ReadGrid();
+        const auto free = std::find_if(grid.begin(), grid.end(), [](const GridCell& c) { return !c.record; });
+        const auto make = MakeItemId(id);
+        const int full = std::max(1, ReadOr<std::int32_t>(ItemRecord(make) + 8, 1));
+        std::uintptr_t record = 0;
+        if (free != grid.end() && WeaponModelLoaded(id) && OnlineRemoteCachesDisjoint(player)) {
+            const auto made = OnlineCreateLocalRecord(player, make, 1);
+            if (made && OnlineOwnsRecord(player, made) && SlotItemId(made) == id && ReadOr<int>(made + re5::off::kSlotEquipped, -1) == 0 &&
+                OnlineForgetLocalBackGun(player, made) && SafeStore<int>(made + kSlotCell, static_cast<int>(free - grid.begin())) &&
+                SafeStore<int>(made + re5::off::kSlotMax, full) && SafeStore<int>(made + re5::off::kSlotCount, full)) record = made;
+        }
+        RM_LOGI("online restock: %s %d of %d this arena %s", gun->id.c_str(), used.given, perArena,
+                record ? "given" : free == grid.end() ? "had no room" : "could not be made");
+        g->toasts.Push(gun->name + (record ? ": " + std::to_string(used.given) + " of " + std::to_string(perArena) + " this arena"
+                                           : std::string(free == grid.end() ? ": no room for the next one" : ": the next one could not be made")));
+    }
+}
+
+// The second death word left on a player who lives (online_survivors.h LeftoverDeath), on this PC's own player and on the
+// partner's copy: the game would keep the match frozen for it (its check, 0x00719F10, sets the freeze once and leaves it), the
+// host take a later fall for a kill, and the travel to the next arena drop its time-up (0x00792830 asks the same word).
+void ClearOnlineLeftoverDeath(OnlineExperimentalStartup& startup, double now) {
+    static std::array<online_survivors::LeftoverDeath, 2> watch;
+    const std::array<std::uintptr_t, 2> actors{startup.owner, startup.deathPeer};
+    for (std::size_t i = 0; i < actors.size(); ++i) {
+        const auto unit = actors[i];
+        const auto hp = unit && startup.deathGeneration == startup.generation ? engine::ReadHp(unit) : std::nullopt;
+        if (!hp) {
+            watch[i] = {};
+            continue;
+        }
+        const auto signs = OnlineDeathSigns(unit, hp->hp);
+        const bool own = signs.inDeath && online_survivors::OrdinaryAction(engine::CurrentActionName(unit));
+        if (!watch[i].Due(signs, own, now)) continue;
+        const auto word = ReadOr<std::uint32_t>(unit + re5::off::kPlayerDeathFlags2, 0);
+        const bool done = SafeStore<std::uint32_t>(unit + re5::off::kPlayerDeathFlags2, word & ~re5::off::kPlayerDeathMark);
+        if (done) ReleaseFallFreeze();
+        RM_LOGI("co-op: online: %s lives (health %d, %s) and was still marked in death: %s", i == 0 ? "this player" : "the partner",
+                hp->hp, engine::CurrentActionName(unit).c_str(), done ? "the mark cleared" : "the mark could not be cleared");
+    }
+}
+
+// A boss that waits in its room for a player to come near (Uroboros Mkono) is looked for, on both screens, as solo's notice:
+// until its bar is there.
+void TellOnlineBossWaits(OnlineExperimentalStartup& startup, const std::optional<netprobe::ArenaHud>& hud, double now) {
+    static double next = 0.0;
+    if (!hud || hud->champion || now < next || !g->content) return;
+    const auto* map = g->content->FindMapByStage(startup.stage);
+    if (!map || !map->boss || !map->boss->spawn || (map->boss->trigger <= 0.0 && !map->boss->trigger_box)) return;
+    next = now + 3.0;
+    OnlinePickupNotice("FIND " + map->boss->name, now);
+}
+
 void ContinueOnlineArena(OnlineExperimentalStartup& startup, const netprobe::ArenaSnapshot& preparing, double now,
                          std::function<online_startup::Prepare()> restoreOwner = {}) {
     auto& wave = g->onlineWave;
@@ -842,6 +998,7 @@ void BeginOnlineMapRematch(OnlineExperimentalStartup& startup, int stage, double
             StopOnlineStage((std::string("Could not capture both players for the selected map: ") + why + ".").c_str());
         return;
     }
+    gear.Restock(OnlineRestockGuns(startup));
     if (startup.epoch == UINT64_MAX || !autopilot::ArmOnlineRematch(startup.host, stage, live)) {
         StopOnlineStage("The selected arena could not open in this Duo session."); return;
     }
@@ -1230,9 +1387,10 @@ void DriveOnlineStage(double now) {
     if (!startup.bridge) return;
     if (g_onlineStageUiLost.exchange(false)) { StopOnlineStage("The online results screen was closed unexpectedly."); return; }
     if (!wave.isHost && wave.displayPhase == 2 && g_onlineStageIntermission) {
+        (void)OnlineRestockGuns(startup);  // read before the next arena clears the view
         if (const auto next = netprobe::AdoptNextArena(startup.epoch)) {
             (void)OnlineRunCardSaveBeforeNext(now);  // SAVE AND LEAVE's save for this arena, if not made yet (2026-12-09)
-            ContinueOnlineArena(startup, *next, now);
+            ContinueOnlineArena(startup, *next, now, OnlineSameMapRestock(startup));
             return;
         }
     }
@@ -1353,6 +1511,12 @@ void DriveOnlineStage(double now) {
     if (wave.displayPhase == 1 || wave.displayPhase == 2) g_onlineBonus.Tick(startup, fighting, now);
     if (wave.displayPhase == 1 || wave.displayPhase == 2) {
         DriveOnlineSupply(startup, fighting, now);  // the supply crates; the guest hears what its guns cost it
+        ClearOnlineLeftoverDeath(startup, now);  // the arena over too: a kill broken off by the boss's death ends it
+        if (fighting) {
+            DriveOnlineStartAtGuns(startup, now);
+            DriveOnlineExtraRockets(startup, now);
+            TellOnlineBossWaits(startup, currentHud, now);
+        }
         DriveCurseBlood(now);                                     // ... and this PC's player pays (Frailty, curse_toll.h)
     }
     if (!ServiceOnlineHeals(startup, exchange)) {
@@ -1539,6 +1703,7 @@ void DriveOnlineStage(double now) {
                 }
                 // SAVE AND LEAVE (2026-12-09): the run kept for this next arena on both machines, the guest's part first.
                 if (!OnlineRunCardSaveBeforeNext(now)) return;
+                auto restock = OnlineSameMapRestock(startup);
                 const auto advanced = session->BeginNextArena(stage, now);
                 if (!advanced.ok()) {
                     StopOnlineStage(advanced.message.c_str());
@@ -1551,7 +1716,7 @@ void DriveOnlineStage(double now) {
                     StopOnlineStage("The next arena could not be announced to the other player.");
                     return;
                 }
-                ContinueOnlineArena(startup, next, now);
+                ContinueOnlineArena(startup, next, now, std::move(restock));
             }
         }
     }

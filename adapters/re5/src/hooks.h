@@ -9,6 +9,8 @@
 #include <string>
 #include <utility>
 
+#include "online_survivors.h"
+
 namespace rmre5 {
 
 struct OutgoingHit {
@@ -165,6 +167,13 @@ void SetCoopDeathHold(bool on);
 // With it, the map travel's state (online_maps::TravelEndPasses): this PC hosts, a travel is armed, this PC asked its end.
 void SetOnlineDeathPair(std::uintptr_t owner, int ownerSlot, std::uintptr_t peer, int peerSlot, bool host = false,
                         bool travelArmed = false, bool travelEnding = false);
+/// How dead an online player is as this PC sees it (online_survivors.h DeathSigns), `hp` its health as just read. The death
+/// hooks and the host's own fall check read it the same way.
+online_survivors::DeathSigns OnlineDeathSigns(std::uintptr_t player, int hp);
+/// The match's freeze on a fall taken off (the game sets it once and never lifts it itself).
+void ReleaseFallFreeze();
+/// Bits of the application's flags (re5::off::kAppFlags) off, under the application's lock as the game writes them.
+void ClearAppFlags(std::uint32_t bits);
 /// Developer: let the execution event through even while a co-op player stands (M10 fall tests).
 void SetDeathEventPass(bool pass);
 /// M10: the human players standing (hp above 0) as the game tick last saw them; a co-op player who

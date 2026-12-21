@@ -39,6 +39,17 @@ inline std::uint32_t MakeItemId(std::uint32_t id) { return id == kGrenadeLaunche
 // Every character's knife: 0x0101, Excella's 0x010E, Wesker's 0x0123, the others' 0x0124.
 inline bool IsKnife(std::uint32_t id) { return id == kKnife || id == 0x010E || id == 0x0123 || id == 0x0124; }
 
+// The record a grant's item is delivered as in the shop, a reward or a "?" stop: the item itself, and the grenade launcher's
+// record for the explosive rounds it is made with, as the run's start lays it out (PlanStartingSeat). 0: out of range, or a
+// launcher that cannot be made back (other rounds loaded). Until 2026-12-21 both deliveries refused the launcher, which no
+// online shop could offer.
+inline std::uint16_t DeliveredRecord(std::int64_t item) {
+    if (item <= 0 || item > 0xFFFF) return 0;
+    const auto raw = static_cast<std::uint32_t>(item);
+    const std::uint32_t id = RecordItemId(raw);
+    return id == raw || MakeItemId(id) == raw ? static_cast<std::uint16_t>(id) : std::uint16_t{0};
+}
+
 // Ammo item for a weapon category (dev itemnames: 0x0201 handgun, 0x0202 machine gun and SMG, 0x0203 shells, 0x0204 rifle,
 // 0x0209 magnum).
 inline std::uint32_t AmmoFor(rm::WeaponCategory category) {
@@ -160,6 +171,20 @@ struct Facts {
     std::function<int(std::uint32_t make)> newSlot;
     std::function<bool(std::uint32_t id)> modelLoaded;
 };
+
+// The guns an online run's shops and rewards may offer a seat (OnlineSeatContext::placeable_weapons), as solo's
+// RefreshPlaceableWeapons lists them: the content's guns whose model is loaded in this match (both PCs load every gun of
+// weapons.json with each online arena), delivered as a gun (a grenade or mine is an item of the shop's). Until 2026-12-21
+// nothing filled the list online, and an empty one offers none (the user: "no new weapons are offered in shop"): no online
+// shop or reward had a gun to give since 2026-11-26.
+inline rm::StringSet PlaceableWeapons(const rm::Content& content, const Facts& facts) {
+    rm::StringSet out;
+    for (const rm::WeaponBaseDef& w : content.weapons()) {
+        if (w.game_item < 0x0100 || w.game_item > 0x01FF || online_inventory::ShopConsumable(w.game_item)) continue;
+        if (facts.modelLoaded && facts.modelLoaded(static_cast<std::uint32_t>(w.game_item))) out.insert(w.id);
+    }
+    return out;
+}
 
 // The rule the owner's apply checks a cell of `id` against, by the grid it holds now (`cells`, each cell's record maximum in
 // `maxima`): the items the content knows (its guns, the knives and the hands, the shop's equipment, the builds' charms) or
@@ -323,6 +348,7 @@ inline SeatPlan PlanStartingSeat(const rm::Content& content, const Facts& facts,
         if (!granted) return refuse("the run holds " + item.base_id + " besides its starting gun " + loadout->weapon_id);
     }
     std::vector<online_inventory::StartingItem> additions;
+    std::optional<std::size_t> spare;  // START AT's launcher among them: left out when the bag has no cell for it
     std::string addWhy;
     unsigned addItem = 0;
     const auto fail = [&](const char* reason) {
@@ -357,12 +383,26 @@ inline SeatPlan PlanStartingSeat(const rm::Content& content, const Facts& facts,
     }
     if (grants) {
         if (!grants->revision) return refuse("its item grants have no revision");
-        for (const auto& item : grants->items) if (!add(item.game_item, item.count)) return refuse(addWhy, addItem);
+        for (const auto& item : grants->items) {
+            const bool startAt = item.source == rm::kStartAtSource;
+            if (startAt && additions.size() >= online_inventory::kCells) {
+                plan.lines.push_back(seatName + " has no room for START AT's " + detail::Hex(static_cast<unsigned>(item.game_item)) + " (its other items)");
+                continue;
+            }
+            if (!add(item.game_item, item.count)) return refuse(addWhy, addItem);
+            if (startAt) spare = additions.size() - 1;
+        }
     }
     LayoutRules rules{&content, &facts, &cells, &maxima, held->item, ammo};
     const char* why = nullptr;
     std::uint16_t whyItem = 0;
     auto layout = online_inventory::MakeStartingLayout(current, additions, LayoutKeeps, LayoutCapacity, &rules, &why, &whyItem);
+    if (!layout && spare) {
+        // A full bag: START AT's launcher stays out (it comes with the next arena's restock when there is room), the rest as ever.
+        plan.lines.push_back(seatName + " has no room for START AT's " + detail::Hex(additions[*spare].item) + " (" + (why ? why : "no layout") + ")");
+        additions.erase(additions.begin() + static_cast<std::ptrdiff_t>(*spare));
+        layout = online_inventory::MakeStartingLayout(current, additions, LayoutKeeps, LayoutCapacity, &rules, &why, &whyItem);
+    }
     if (!layout) return refuse(why ? why : "no layout", whyItem);
     plan.grid = layout;
     return plan;

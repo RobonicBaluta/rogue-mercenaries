@@ -10,6 +10,7 @@
 
 #include "../adapters/re5/src/online_arena_pool.h"
 #include "../adapters/re5/src/online_bosses.h"
+#include "../adapters/re5/src/online_character_pick.h"
 #include "../adapters/re5/src/online_run_session.h"
 #include "../adapters/re5/src/online_start_at.h"
 #include "rm/content.h"
@@ -56,6 +57,25 @@ void SeatCommand(HostSession& host, int seat, CommandKind kind, std::size_t choi
     const auto revision = host.NextCommandRevision(seat);
     REQUIRE(revision);
     REQUIRE(host.ApplyCommand({seat, *revision, kind, choice}).status.ok());
+}
+
+// START AT's loadout for one seat: every gun at the top level and tier with its element, and one rocket launcher among them.
+void CheckReady(const RunController& run, int seat) {
+    INFO("seat " << seat);
+    SeatScope scope(const_cast<RunController&>(run), seat);
+    REQUIRE(scope.ok());
+    const auto& weapons = run.state().weapons;
+    REQUIRE(weapons.size() >= 2);
+    int launchers = 0;
+    for (const auto& w : weapons) {
+        INFO(w.base_id);
+        CHECK(w.level == run.content().economy().upgrades.max_level);
+        CHECK(w.rarity == run.MaxRefineRarity());
+        CHECK_FALSE(w.elements.empty());
+        CHECK(w.element_offer.empty());
+        launchers += w.base_id == kStartAtLauncher;
+    }
+    CHECK(launchers == 1);
 }
 
 }  // namespace
@@ -134,16 +154,18 @@ TEST_CASE("START AT 8 on Aheri's stage: the run opens at arena 8 with its loadou
     REQUIRE(host->Boss() != nullptr);
     CHECK(host->Boss()->unit_class == "uEm42");
     CHECK(host->remaining() == 1);
-    // Its loadout: both seats' guns at arena 8's level, Naira for one shop for two.
-    const int level = StartAtGunLevel(eco, 8);
-    CHECK(level == 3);
+    // Its loadout (the user, 2026-12-21: "fully upgraded fully refined weapons and at least 1 rocket launcher each"): both
+    // seats' guns at the top, a launcher each to be made with the rest of the start's items, and Naira for one shop for two.
+    CHECK(StartAtGunLevel(eco) == eco.upgrades.max_level);
+    CHECK(StartAtGunLevel(eco) == 5);
     for (int seat = 0; seat < 2; ++seat) {
-        INFO(seat);
-        const auto& s = run.state();
-        REQUIRE(static_cast<std::size_t>(seat) < std::max<std::size_t>(s.seats.size(), 1));
-        const auto& weapons = seat == s.active_seat ? s.weapons : s.seats[static_cast<std::size_t>(seat)].weapons;
-        REQUIRE_FALSE(weapons.empty());
-        for (const auto& w : weapons) CHECK(w.level >= level);
+        CheckReady(run, seat);
+        const auto grants = host->PendingGrantsForSeat(seat);
+        REQUIRE(grants);
+        const auto launchers = std::count_if(grants->items.begin(), grants->items.end(), [](const ItemGrant& g) {
+            return g.source == kStartAtSource && g.game_item == 0x010D && g.count == 1;
+        });
+        CHECK(launchers == 1);
     }
     CHECK(StartAtNaira(eco, 2) == (eco.shop.weapon_reference_price + eco.shop.heal_price) * 2);
     CHECK(run.state().supplies.balance() >= StartAtNaira(eco, 2));
@@ -154,6 +176,40 @@ TEST_CASE("START AT 8 on Aheri's stage: the run opens at arena 8 with its loadou
     CHECK(aheri.unit_class == "uEm42");
     CHECK(aheri.hp >= 15600);
     CHECK(aheri.hp <= 32767);
+}
+
+// 2026-12-21, the user's START AT 4 try: "seat 0 could not adopt h_and_k_mp5 (starting weapon cannot be changed now)", so both
+// seats played the costumes' Mercenaries bags instead of the outfits'.
+TEST_CASE("START AT: each seat's gun in hand becomes the run's at the arena it opens at, as ready as the rest", "[online][online_start_at]") {
+    const auto loaded = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(loaded.ok());
+    auto host = Session(loaded.content);
+    REQUIRE(host->SetStartAt(4, 304).ok());
+    REQUIRE(host->Start({"chris", "chris_bsaa"}, {"sheva", "sheva_bsaa"}, 108, 304, 1.0, "short").ok());
+    const RunController& run = *host->controller();
+    REQUIRE(run.state().arena_index == 4);
+    for (int seat = 0; seat < 2; ++seat) {
+        INFO(seat);
+        const char* gun = seat == 0 ? "vz61" : "h_and_k_p8";
+        const Status taken = host->SetObservedStartingWeapon(seat, gun);
+        INFO(taken.message);
+        REQUIRE(taken.ok());
+        CHECK(host->SetObservedStartingWeapon(seat, gun).ok());        // the same again
+        CHECK_FALSE(host->SetObservedStartingWeapon(seat, "m3").ok());  // never another
+        REQUIRE(host->LoadoutForSeat(seat));
+        CHECK(host->LoadoutForSeat(seat)->weapon_id == gun);
+        CheckReady(run, seat);
+        SeatScope scope(const_cast<RunController&>(run), seat);
+        REQUIRE(scope.ok());
+        const auto& weapons = run.state().weapons;
+        CHECK(std::count_if(weapons.begin(), weapons.end(), [&](const auto& w) { return w.base_id == gun; }) == 1);
+    }
+    // Once the arena is on, no more.
+    auto late = Session(loaded.content);
+    REQUIRE(late->SetStartAt(4, 304).ok());
+    REQUIRE(late->Start({"chris", "chris_bsaa"}, {"sheva", "sheva_bsaa"}, 108, 304, 1.0, "short").ok());
+    (void)late->Tick(2.0, {{0, {0, 0, 0}}, {1, {100, 0, 0}}});
+    CHECK_FALSE(late->SetObservedStartingWeapon(0, "vz61").ok());
 }
 
 TEST_CASE("START AT 12: Uroboros Wesker with the shorter lengths' hard bosses beaten, so Wesker's finale follows",
@@ -181,6 +237,56 @@ TEST_CASE("START AT 12: Uroboros Wesker with the shorter lengths' hard bosses be
     CHECK(normal->controller()->state().arena_index == 1);
     CHECK_FALSE(normal->controller()->DeveloperRun());
     CHECK(normal->controller()->StartedAt() == 0);
+}
+
+TEST_CASE("START AT: a player whose own launcher comes with the run gets no second one, and a normal run's guns are never made ready",
+          "[online][online_start_at]") {
+    const auto loaded = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(loaded.ok());
+    const int hunk = GENERATE(0, 1);
+    const auto seat = [&](const char* character, const char* skin, std::array<std::string, 3> perks) {
+        OnlineSeatContext context;
+        rmre5::ClaimCharacter(*loaded.content, character, skin, context);
+        for (const auto& id : perks)
+            if (!id.empty()) context.unlocked_perks.insert(id);
+        context.equipped = std::move(perks);
+        return context;
+    };
+    const auto start = [&](int at, int stage) {
+        auto host = Session(loaded.content);
+        REQUIRE(host->SetSeatContext(hunk, seat("hunk", "hunk_re2r", {"hunk_umbrella_cleaner", "hunk_rocket", "second_wind"})).ok());
+        REQUIRE(host->SetSeatContext(1 - hunk, seat("chris", "chris_bsaa", {})).ok());
+        if (at > 1) REQUIRE(host->SetStartAt(at, stage).ok());
+        const Player a{"hunk", "hunk_re2r"}, b{"chris", "chris_bsaa"};
+        const auto status = host->Start(hunk == 0 ? a : b, hunk == 0 ? b : a, 108, stage, 1.0, "short");
+        INFO(status.message);
+        REQUIRE(status.ok());
+        return host;
+    };
+    const auto boss = start(4, 304);
+    for (int i = 0; i < 2; ++i) {
+        CheckReady(*boss->controller(), i);
+        const auto grants = boss->PendingGrantsForSeat(i);
+        REQUIRE(grants);
+        // One launcher in the start's items either way: HUNK's by his perk, Chris's by START AT.
+        std::vector<std::string> sources;
+        for (const auto& g : grants->items)
+            if (g.game_item == 0x010D) sources.push_back(g.source);
+        REQUIRE(sources.size() == 1);
+        CHECK((sources[0] == kStartAtSource) == (i != hunk));
+    }
+    // A normal run: level 1 guns, no launcher for Chris, and nothing makes them ready.
+    const auto normal = start(1, 0);
+    auto& run = const_cast<RunController&>(*normal->controller());
+    CHECK_FALSE(run.ReadyStartAtGuns().ok());
+    SeatScope scope(run, 1 - hunk);
+    REQUIRE(scope.ok());
+    CHECK_FALSE(run.ReadyStartAtGuns().ok());
+    for (const auto& w : run.state().weapons) {
+        CHECK(w.base_id != kStartAtLauncher);
+        CHECK(w.level == 1);
+        CHECK(w.rarity == Rarity::Common);
+    }
 }
 
 TEST_CASE("RunController::StartAtArena: only before the first arena, inside the run, on a stage its layer holds",

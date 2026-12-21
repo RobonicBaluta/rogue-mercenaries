@@ -85,6 +85,7 @@ struct Verified {
     bool em84Tuning = false;    // the boss Jill's attack chance and fire cooldown tables can be patched
     bool em84DieBlow = false;   // the boss Jill's blow-away death's game over can be told apart (hooks_combat)
     bool seatMenuInput = false;  // M10: each split-screen player's own menu input (their screens of their own)
+    bool jillPrompts = false;   // the boss Jill's and her clone's grab prompts (one that cannot be saved offers none)
     bool playerMayAct = false;  // M10: uPlayer's may-act check (a co-op fall keeps the other's inventory)
     bool pickupPartner = false;  // M10: the may-take-item check's partner (a co-op fall keeps the other's pickups)
     bool playerGameOver = false;  // M10: uPlayer's own game over (a co-op fall does not set it)

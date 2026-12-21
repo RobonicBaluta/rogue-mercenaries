@@ -314,17 +314,19 @@ private:
         };
         if (item.game_item <= 0 || item.game_item > 0xffff ||
             item.count <= 0 || item.count > online_inventory::kMaxCount) return no("its id or count is out of range");
-        const auto id = static_cast<std::uint32_t>(item.game_item);
-        const auto record = ItemRecord(id);
-        if (RecordItemId(id) != id || !OnlineDeliverableRecord(record, id))  // M11b B5: content guns too
+        const std::uint32_t id = start_items::DeliveredRecord(item.game_item);  // the grenade launcher's own record
+        const auto make = MakeItemId(id);
+        if (!id || !OnlineDeliverableRecord(ItemRecord(make), make))  // M11b B5: content guns too
             return no("the game's record of the item cannot be given online");
+        rm::ItemGrant delivered = item;
+        delivered.game_item = id;
         OnlineInventoryLocalView view;
         if (localOwner) {
             if (!ReadOnlineInventoryLocal(engine::LocalPlayer(), view)) return no("the inventory could not be read");
             if (view.cells != grid) return no("the inventory changed while it was read");
         } else view = ProvisionalOnlineGuestView(grid);
         OnlineStartingGridRules rules{&view, 0, 0};
-        const auto target = online_stage::PlanRewardGrid(grid, {item}, OnlineStartingItemCapacity, &rules,
+        const auto target = online_stage::PlanRewardGrid(grid, {delivered}, OnlineStartingItemCapacity, &rules,
                                                         localOwner ? CanCreateOnlineRewardItem : nullptr);
         if (!target) return no("the reward planner found no place (a capacity or creation rule)");
         if (target->overflowCounts.front() != 0) return no("no free cell or stack takes all of it");

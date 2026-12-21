@@ -73,8 +73,9 @@ TEST_CASE("only cumulative kill healing from a bound arena reaches its final rec
     frame.snapshot.earnedHealHp = {0, 0};
     ++frame.snapshot.sequence;
     CHECK_FALSE(send(frame));
-    frame.snapshot.earnedHealHp = {32767, 25};
-    CHECK_FALSE(send(frame)); // more than one native health bar from one kill
+    // More than one native health bar from each kill the arena can have had: its one target gone, and its adds.
+    frame.snapshot.earnedHealHp = {32767u * (1u + kMostAddKills), 25};
+    CHECK_FALSE(send(frame));
     frame.snapshot.remaining = 0;
     frame.snapshot.phase = ArenaPhase::Cleared;
     frame.snapshot.earnedHealHp = {20, 50};
@@ -172,6 +173,86 @@ TEST_CASE("Confirmed online falls survive heartbeats and a same-map replay clear
     next.snapshot.phase = ArenaPhase::Aborted;
     next.snapshot.playerDied = true;
     REQUIRE(Encode(next, packet));
+}
+
+// 2026-12-21, the user (host, HUNK) with the Deck's Wesker: "U-8 got player 2 and killed him with the instakill attack and then
+// I couldn't move anymore". Their logs, the same kill on both PCs: 15:29:52 the victim in cEm43ActCatchKill_Pl at health 700
+// (app flags 20000000, the freeze); at its end the victim's own PC has the death mark and lifts the freeze, the host's copy
+// reads health 0 in the same action, no mark and no die action, and the freeze stayed until the host left at 15:30:19.
+TEST_CASE("A boss's scripted kill of the partner frees the player still standing, on both PCs", "[online][online_falls]") {
+    using namespace rmre5::online_survivors;
+    const DeathSigns standing{900, false, false, false};
+    const DeathSigns caught{700, false, true, false, true};
+    // The host's PC: its own player stands, the partner's copy as it reads during and after the kill.
+    CHECK_FALSE(DeathPair{true, standing, {700, false, false, false}}.Survivor());  // before it: both up
+    const DeathPair during{true, standing, caught};
+    CHECK(during.peer.BeingKilled());
+    CHECK_FALSE(during.peer.Dead());
+    CHECK(during.PeerFell());
+    CHECK(during.Survivor());
+    const DeathPair after{true, standing, {0, false, true, false, true}};
+    CHECK(after.peer.Dead());
+    CHECK_FALSE(after.peer.BeingKilled());
+    CHECK(after.PeerFell());
+    CHECK(after.Survivor());
+    // The victim's PC: its own player caught (its own freeze is the kill's), then dead by the mark; the host's stands.
+    const DeathPair victim{true, caught, standing};
+    CHECK_FALSE(victim.Survivor());
+    const DeathPair victimAfter{true, {0, true, true, false, true}, standing};
+    CHECK(victimAfter.OwnerFell());
+    CHECK_FALSE(victimAfter.PeerFell());
+    CHECK(victimAfter.Survivor());
+    // The host's own fall check: the copy's death is one at once, not after the rescue's minute.
+    Falls falls;
+    CHECK_FALSE(falls.Observe(1, 700, caught.Dead(), 10.0));
+    CHECK(falls.Observe(1, 0, after.peer.Dead(), 16.0));
+    // As before: a die action at 0 health, the mark at any; dying at 0 health is the rescue's window, not a fall.
+    CHECK(DeathSigns{0, false, false, true}.Dead());
+    CHECK(DeathSigns{200, true, false, false}.Dead());
+    const DeathSigns dying{0, false, false, false};
+    CHECK_FALSE(dying.Dead());
+    CHECK_FALSE(dying.Standing());
+    CHECK_FALSE(DeathPair{true, standing, dying}.Survivor());
+    // The same with a kill's word left on them from one that was broken off: still theirs to be rescued from.
+    const DeathSigns dyingLater{0, false, true, false, false};
+    CHECK_FALSE(dyingLater.Dead());
+    CHECK_FALSE(DeathPair{true, standing, dyingLater}.Survivor());
+    // Both down: nobody to free. This PC's own fall with the partner standing, a kill's word left on them: they fight on.
+    CHECK_FALSE(DeathPair{true, {0, true, false, false}, {0, false, true, false}}.Survivor());
+    CHECK(DeathPair{true, {0, true, false, false}, {500, false, true, false}}.Survivor());
+    // A pair not read: never.
+    CHECK_FALSE(DeathPair{false, standing, after.peer}.Survivor());
+}
+
+TEST_CASE("A kill that never came to its end: its word is taken off a player who lives and moves on their own again", "[online][online_falls]") {
+    using namespace rmre5::online_survivors;
+    for (const char* own : {"cPlAction_pl_act_wait", "cPlAction_pl_act_run", "cPlAction_pl_act_shoot"}) {
+        INFO(own);
+        CHECK(OrdinaryAction(own));
+    }
+    for (const char* other : {"", "cEm43ActCatchKill_Pl", "cEm8ePlEvent_Tornado", "cPlAction_pl_act_die", "cPlAction_pl_act_dieWait",
+                              "cPlAction_pl_act_setEventAct_wait"}) {
+        INFO(other);
+        CHECK_FALSE(OrdinaryAction(other));
+    }
+    const DeathSigns left{400, false, true, false, false};
+    LeftoverDeath watch;
+    CHECK_FALSE(watch.Due(left, false, 10.0));  // the kill plays on them
+    CHECK_FALSE(watch.Due(left, true, 12.0));
+    CHECK_FALSE(watch.Due(left, true, 13.9));
+    CHECK(watch.Due(left, true, 14.0));         // two seconds of their own actions
+    CHECK_FALSE(watch.Due(left, true, 14.1));   // once, then from the start
+    // Anything else in between starts it over: the kill's scene, the mark, no health, the word gone.
+    for (const auto& [signs, ordinary] : {std::pair{left, false}, std::pair{DeathSigns{400, true, true, false, false}, true},
+                                          std::pair{DeathSigns{0, false, true, false, false}, true},
+                                          std::pair{DeathSigns{400, false, false, false, false}, true}}) {
+        LeftoverDeath w;
+        CHECK_FALSE(w.Due(left, true, 0.0));
+        CHECK_FALSE(w.Due(signs, ordinary, 1.5));
+        CHECK_FALSE(w.Due(left, true, 2.5));
+        CHECK_FALSE(w.Due(left, true, 4.4));
+        CHECK(w.Due(left, true, 4.5));
+    }
 }
 
 TEST_CASE("An online execution is held back while the other player stands", "[online][online_falls]") {
@@ -290,8 +371,60 @@ TEST_CASE("Partial arena earnings are bound to a verified team wipe", "[online][
     CHECK(decoded.snapshot.wipe->seconds == 75);
     packet[66] = 1;  // past the seconds (bytes 60..63): the block stays zero
     CHECK_FALSE(Decode(packet.data(), packet.size(), decoded));
-    frame.snapshot.wipe->kills = frame.snapshot.target + 1;
+    frame.snapshot.wipe->kills = frame.snapshot.target + kMostAddKills;
+    CHECK(Encode(frame, packet));
+    ++frame.snapshot.wipe->kills;
     CHECK_FALSE(Encode(frame, packet));
+}
+
+// 2026-12-21, the user's Aheri arena, 15:42:15: "Arena state could not be sent." and the run over for both. Its champion
+// stand-in was the arena's one target; the players had killed two of the adds around it.
+TEST_CASE("The adds killed in a boss's or a champion's arena are sent: in the fight, its heals, its end and a wipe", "[online][arena]") {
+    auto frame = Active();
+    frame.snapshot.target = frame.snapshot.remaining = 1;
+    ArenaHud hud;
+    hud.seats = {ArenaSeatHud{true, 2, 100}, ArenaSeatHud{true, 3, 90}};
+    frame.snapshot.hud = hud;
+    frame.snapshot.earnedHealHp = {40, 60};  // their perks' heals for those kills
+    ReplayWindow guest;
+    Packet packet{};
+    Message there;
+    const auto send = [&](const Message& m) {
+        return Encode(m, packet) && Decode(packet.data(), packet.size(), there) && guest.Accept(there);
+    };
+    REQUIRE(send(frame));
+    CHECK(there.snapshot.hud == frame.snapshot.hud);
+    CHECK(there.snapshot.earnedHealHp == frame.snapshot.earnedHealHp);
+    // As many as the arena can hold, and not one more.
+    auto most = frame;
+    ++most.snapshot.sequence;
+    most.snapshot.hud->seats[0].creditedKills = kMostAddKills;
+    most.snapshot.hud->seats[1].creditedKills = 0;
+    REQUIRE(Encode(most, packet));
+    ++most.snapshot.hud->seats[1].creditedKills;
+    CHECK_FALSE(Encode(most, packet));
+    // Its end: the boss and the adds.
+    auto clear = frame;
+    ++clear.snapshot.sequence;
+    clear.snapshot.phase = ArenaPhase::Cleared;
+    clear.snapshot.remaining = 0;
+    clear.snapshot.hud.reset();
+    clear.snapshot.result = ArenaClear{rm::Rating::A, 80, 6, 0, 2000, 40};
+    REQUIRE(send(clear));
+    CHECK(there.snapshot.result->kills == 6);
+    clear.snapshot.result->kills = clear.snapshot.target + kMostAddKills + 1;
+    CHECK_FALSE(Encode(clear, packet));
+    // Both down in it.
+    auto wipe = frame;
+    wipe.snapshot.phase = ArenaPhase::Aborted;
+    wipe.snapshot.hud.reset();
+    wipe.snapshot.earnedHealHp = {};
+    wipe.snapshot.playerDied = true;
+    wipe.snapshot.fallenSeats = 3;
+    wipe.snapshot.wipe = ArenaWipe{5, 10, 75};
+    REQUIRE(Encode(wipe, packet));
+    REQUIRE(Decode(packet.data(), packet.size(), there));
+    CHECK(there.snapshot.wipe == wipe.snapshot.wipe);
 }
 
 TEST_CASE("Native defeat returns only after the bound guest receives both confirmed falls", "[online][online_return]") {

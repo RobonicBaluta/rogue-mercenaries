@@ -158,12 +158,12 @@ struct OnlineBossFight {
         spawnedAt = now;
         cls = unitClass;
         name = bossName;
-        sight.Start(now, networkId);
+        sight.Start(now, networkId, online_bosses::StandsStill(unitClass));
         g_onlineBossUnit = u;
         g_onlineBossGeneration = g->matchGeneration;
-        RM_LOGI("online boss: host spawned the %s (%s) unit %08X id %u ticket=%llu, health %d; the guest's PC has %.0f s to see it move",
+        RM_LOGI("online boss: host spawned the %s (%s) unit %08X id %u ticket=%llu, health %d; the guest's PC has %.0f s to see it%s",
                 name.c_str(), cls.c_str(), static_cast<unsigned>(u), static_cast<unsigned>(networkId), static_cast<unsigned long long>(t), hp,
-                online_bosses::kSightSeconds);
+                online_bosses::kSightSeconds, online_bosses::StandsStill(unitClass) ? " (it fights from where it stands)" : " move");
     }
     void Gone() {
         if (g_onlineBossUnit == unit) g_onlineBossUnit = 0;
@@ -200,6 +200,12 @@ struct OnlineBossWatch {
     bool formTaken = false;               // Uroboros Wesker's copy: its second form seen to at the bar's last phase
 };
 OnlineBossWatch g_onlineBossWatch;
+
+// The guest's copy of the host's boss while its own fight lasts, 0 otherwise (mod.cpp FreeHeldKillInput).
+std::uintptr_t OnlineBossCopy() {
+    const auto& w = g_onlineBossWatch;
+    return g->match.inMatch && w.generation == g->matchGeneration && w.real && !w.fellBack ? w.unit : 0;
+}
 
 // The watch let go (its arena over, another match): the rescue this PC refused is the game's again.
 void EndOnlineBossWatch(OnlineBossWatch& w) {

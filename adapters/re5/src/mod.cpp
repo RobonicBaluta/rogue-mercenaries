@@ -144,6 +144,7 @@
 #include "online_check.h"
 #include "online_max_health.h"
 #include "online_start_items.h"
+#include "online_restock.h"
 #include "online_start_repair.h"
 #include "online_stage_startup.h"
 #include "online_stage_netprobe.h"
@@ -1330,16 +1331,21 @@ std::vector<nativemenu::StatSection> OnlineUpgradeSections(std::uint16_t gun, in
 struct OnlineGunLevels {
     std::uint64_t run = 0;                 // the online run's first arena epoch (both machines')
     std::map<std::uint32_t, int> applied;  // record item -> SHOP steps already in its levels
+    std::map<std::uint32_t, int> steps;    // record item -> its SHOP steps by the newest view (the launcher's extra rockets)
 };
 OnlineGunLevels g_onlineGunLevels;
 
 void ApplyOnlineGunSteps(std::uint64_t run, const online_intermission::View& view) {
-    if (!run || !engine::Caps().weaponLevels || !view.gunStepCount) return;
-    if (g_onlineGunLevels.run != run) g_onlineGunLevels = {run, {}};
+    if (!run) return;
+    if (g_onlineGunLevels.run != run) g_onlineGunLevels = {run, {}, {}};
+    g_onlineGunLevels.steps.clear();
+    for (std::size_t i = 0; i < view.gunStepCount && i < view.gunSteps.size(); ++i)
+        g_onlineGunLevels.steps[RecordItemId(0x0100u | view.gunSteps[i].gun)] = view.gunSteps[i].steps;
+    if (!engine::Caps().weaponLevels || !view.gunStepCount) return;
     bool due = false;
-    for (std::size_t i = 0; i < view.gunStepCount && i < view.gunSteps.size(); ++i) {
-        const auto it = g_onlineGunLevels.applied.find(RecordItemId(0x0100u | view.gunSteps[i].gun));
-        due |= it == g_onlineGunLevels.applied.end() || view.gunSteps[i].steps > it->second;
+    for (const auto& [id, steps] : g_onlineGunLevels.steps) {
+        const auto it = g_onlineGunLevels.applied.find(id);
+        due |= it == g_onlineGunLevels.applied.end() || steps != it->second;
     }
     static ULONGLONG nextRead = 0;  // a gun not in the grid is looked for four times a second, not every frame
     if (!due || GetTickCount64() < nextRead) return;
@@ -1349,10 +1355,13 @@ void ApplyOnlineGunSteps(std::uint64_t run, const online_intermission::View& vie
         const auto& step = view.gunSteps[i];
         const std::uint32_t id = RecordItemId(0x0100u | step.gun);
         int& applied = g_onlineGunLevels.applied[id];
-        if (step.steps <= applied) continue;
+        if (step.steps == applied) continue;
         for (const GridCell& c : grid) {
             if (!c.record || c.id != id || ItemStackMax(c.id) != 0) continue;
             const WeaponLevels slot = SlotLevels(c.record);
+            // One sold and bought again starts from no levels: the steps of the one before are not in it (2026-12-21).
+            if (applied > 0 && WithoutInfinite(slot) == WeaponLevels{}) applied = 0;
+            if (step.steps <= applied) break;
             WeaponLevels raised = WithoutInfinite(slot);
             RaiseForShopUpgrades(c, raised, step.steps - applied);
             raised[0] |= slot[0] & kInfiniteLevelBit;
@@ -17549,10 +17558,59 @@ constexpr std::int16_t kEm40HeadLife = 375;  // HEAD_LIFE 175 + 200
 // its holds that end in a kill let go after kHoldRelease (kLethalHolds): boss_holds.h (moved 2026-12-09 so the tests run them).
 std::uintptr_t g_fallDone = 0;
 std::uintptr_t OnlineBossUnit();  // the host's online boss (online_boss_runtime.inc, 2026-12-09): solo's rules act on it too
+std::uintptr_t OnlineBossCopy();  // the guest's copy of it (the same file): only its own PC's input is given back by it
 
 bool ReleaseHold(std::uintptr_t grabber, const BossHold& h) {
     const auto ids = engine::ActionIdsOf(grabber, h.escape);
     return !ids.empty() && engine::StartAction(grabber, ids.front(), h.escape);
+}
+
+// The player a held kill has in its event (HeldKill::victimIn), the partner's copy online among them, and whether another
+// player (this machine's or the partner's, never the computer's) still stands.
+struct HeldVictim {
+    std::uintptr_t unit = 0;
+    std::optional<int> hp;
+    bool otherStands = false;
+};
+HeldVictim FindHeldVictim(std::string_view event) {
+    HeldVictim v;
+    const auto manager = ReadOr<std::uintptr_t>(re5::addr::kSPlayerInstance, 0);
+    if (!manager) return v;
+    std::array<std::uintptr_t, 4> players{};
+    for (std::size_t i = 0; i < players.size(); ++i) {
+        const auto unit = ReadOr<std::uintptr_t>(manager + re5::off::kSPlayerList + i * 4, 0);
+        const auto hp = unit ? engine::ReadHp(unit) : std::nullopt;
+        if (!hp || hp->max <= 0) continue;
+        players[i] = unit;
+        if (hp->hp <= 0 && v.unit == 0 && engine::CurrentActionName(unit) == event) {
+            v.unit = unit;
+            v.hp = hp->hp;
+        }
+    }
+    if (!v.unit) return v;
+    for (const std::uintptr_t unit : players) {
+        if (!unit || unit == v.unit || ReadOr<std::int32_t>(unit + re5::off::kPlayerControl, -1) == kControlComputer) continue;
+        const auto hp = engine::ReadHp(unit);
+        v.otherStands = v.otherStands || (hp && hp->hp > 0 && (ReadOr<std::uint32_t>(unit + re5::off::kPlayerActionFlags, 0) & re5::off::kPlayerDeathMark) == 0);
+    }
+    return v;
+}
+
+// The input a boss's held kill took from everyone, given back to the player still standing (HeldKillFreesInput): on each PC,
+// at every tick the kill plays, since the attack's own end is what gives it back.
+void FreeHeldKillInput(std::uintptr_t boss) {
+    const HeldKill* kill = boss ? FindHeldKill(engine::ClassName(boss), engine::CurrentActionName(boss)) : nullptr;
+    if (kill == nullptr || kill->victimIn == nullptr) return;
+    const auto app = ReadOr<std::uintptr_t>(re5::addr::kGameRoot, 0);
+    const auto flags = app ? ReadOr<std::uint32_t>(app + re5::off::kAppFlags, 0) : 0u;
+    if ((flags & re5::off::kAppNoInput) == 0) return;
+    const HeldVictim v = FindHeldVictim(kill->victimIn);
+    if (!v.unit || !HeldKillFreesInput(*kill, v.hp, v.otherStands)) return;
+    ClearAppFlags(re5::off::kAppNoInput);
+    static std::uintptr_t told = 0;
+    if (std::exchange(told, v.unit) != v.unit)
+        RM_LOGI("boss: %s killed %s in %s and the game took every player's input with it (flags %08X): given back, the other player stands",
+                engine::ClassName(boss).c_str(), engine::ClassName(v.unit).c_str(), kill->action, flags);
 }
 
 // The arena's boss and its adds (an Uroboros Mkono called in by Wesker holds the same way).
@@ -17562,6 +17620,7 @@ void ReleaseBossHolds(double now) {
         bool done = false;
     };
     static std::map<std::uintptr_t, Held> held;
+    static std::uintptr_t letGoOf = 0;  // the fallen player a kill with an event was last made to let go of, while in it still
     std::vector<std::uintptr_t> units;
     if (g->run->HasActiveRun()) {
         if (g->boss.unit) units.push_back(g->boss.unit);
@@ -17569,6 +17628,9 @@ void ReleaseBossHolds(double now) {
     } else if (const std::uintptr_t online = OnlineBossUnit()) {
         units.push_back(online);
     }
+    if (letGoOf != 0 && !HeldKillEvent(engine::CurrentActionName(letGoOf))) letGoOf = 0;
+    for (const std::uintptr_t unit : units) FreeHeldKillInput(unit);
+    FreeHeldKillInput(OnlineBossCopy());
     std::map<std::uintptr_t, Held> still;
     for (const std::uintptr_t unit : units) {
         const std::string action = engine::CurrentActionName(unit);
@@ -17579,12 +17641,21 @@ void ReleaseBossHolds(double now) {
         Held s = it != held.end() ? it->second : Held{now, false};
         if (kill != nullptr) {  // a kill that keeps holding its fallen victim (boss_holds.h)
             std::optional<int> victimHp;
-            const auto victim = ReadOr<std::uintptr_t>(unit + re5::off::kU8CaughtUnit, 0);
-            if (victim && engine::ClassName(victim).rfind("uPl", 0) == 0) {
-                if (const auto hp = engine::ReadHp(victim)) victimHp = hp->hp;
+            std::uintptr_t victim = 0;
+            if (kill->victimIn != nullptr) {
+                const HeldVictim v = FindHeldVictim(kill->victimIn);
+                if (!v.unit || !v.otherStands) continue;  // nobody caught yet, or nobody left to fight on: its time starts again
+                victim = v.unit;
+                victimHp = v.hp;
+            } else {
+                victim = ReadOr<std::uintptr_t>(unit + re5::off::kU8CaughtUnit, 0);
+                if (victim && engine::ClassName(victim).rfind("uPl", 0) == 0) {
+                    if (const auto hp = engine::ReadHp(victim)) victimHp = hp->hp;
+                }
             }
-            if (!s.done && HeldKillEnds(*kill, now - s.since, victimHp)) {
+            if (!s.done && HeldKillEnds(*kill, now - s.since, victimHp, victim != 0 && victim == letGoOf)) {
                 s.done = true;
+                if (kill->victimIn != nullptr) letGoOf = victim;
                 const auto ids = engine::ActionIdsOf(unit, kill->after);
                 const bool ok = !ids.empty() && engine::StartAction(unit, ids.front(), kill->after);
                 Rescue(safetynets::Net::BossHold, now,
