@@ -400,6 +400,8 @@ struct OnlineSupply {
     }
 };
 OnlineSupply g_onlineSupply;
+// The Quartermaster's Bet keeps ammo out of this arena (the host's run says, the guest hears it in the crates' message).
+bool OnlineAmmoKeptOut() { return g_onlineSupply.noAmmo; }
 
 void DriveOnlineSupply(OnlineExperimentalStartup& startup, bool active, double now) { g_onlineSupply.Tick(startup, active, now); }
 bool OnlineSupplyBroken(std::uintptr_t unit, double now) { return g_onlineSupply.Broken(unit, now); }

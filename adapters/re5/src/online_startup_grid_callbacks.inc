@@ -290,9 +290,11 @@ void SetOnlineStartingGridCallbacks(online_startup::Callbacks& callbacks, std::u
         // read is planned as it is now, and a seat whose start cannot be laid out starts with its own Mercenaries grid, said
         // in the log (and to the host's player), instead of the start stopping.
         if (local.cells != host) RM_LOGW("online start repair: the host's grid changed while the starts were planned; planned as it is now");
-        const auto provisionalGuest = ProvisionalOnlineGuestView(guest);
         const auto hostPlan = PlanOnlineStartingSeat(session, 0, local.cells, hostGrants, local);
-        const auto guestPlan = PlanOnlineStartingSeat(session, 1, guest, guestGrants, provisionalGuest);
+        const auto guestPlan = [&] {
+            const OnlineGuestStacks stacks(true, true);
+            return PlanOnlineStartingSeat(session, 1, guest, guestGrants, ProvisionalOnlineGuestView(guest));
+        }();
         if (!hostPlan.grid) {
             RM_LOGW("online start repair: seat 0 starts with its own Mercenaries grid (%s)", hostPlan.why.c_str());
             g->toasts.Push("Your starting kit could not be laid out (" + hostPlan.why + "): you start with your Mercenaries items.", 8.0);

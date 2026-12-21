@@ -40,9 +40,11 @@ using online_inventory::Binding;
 // Ally (desk josh-online, 2026-12-20; Doro as the guest: "Nothing spawned when he used the ability"): the guest's Josh calls
 // for Backup, nothing else in it (no hits, holds, crits, heal or stacks): the host adds Sheva, the game's computer partner,
 // beside the guest's player, and its heartbeat names her player slot (netprobe::ArenaSpecials::ally) for the guest's game.
+// Flash (2026-12-21, the "Online: the next steps" workshop's perks): the guest threw a flash grenade and its build does more
+// with one (Flash Pouch), nothing else in it: the host watches where it goes off, as it does its own player's.
 enum class Move : std::uint8_t { Other, Dash, Lunge, Burst, Flip, Dodge, Transform, Strike, Smg, Cover, Heal, End, Lash, Javelin, Slam,
-                                 Tornado, Surge, Eruption, ArmSweep, Vampire, ArmDance, Leap, Skill, Ally };
-constexpr Move kLastMove = Move::Ally;
+                                 Tornado, Surge, Eruption, ArmSweep, Vampire, ArmDance, Leap, Skill, Ally, Flash };
+constexpr Move kLastMove = Move::Flash;
 // The form's moves that hit (the host throws the bodies they kill, and knocks down the big ones that live).
 constexpr bool FormMove(Move m) {
     return m == Move::Lash || m == Move::Javelin || m == Move::Slam || m == Move::Tornado || m == Move::Surge || m == Move::Eruption ||
@@ -94,7 +96,7 @@ inline bool Valid(const Action& a) {
     if (a.stacks && a.move != Move::Transform && a.move != Move::End && !(a.move == Move::Skill && a.stacks == 1)) return false;
     if (a.move == Move::Skill && a.heal && a.stacks != 1) return false;  // the heal goes with the use itself
     if (a.move == Move::Vampire && (a.count != 1 || a.flags || a.crits)) return false;  // one hit: the mini-boss, the health
-    if (a.move == Move::Ally && (a.count || a.flags || a.holdTenths || a.crits)) return false;  // the call alone
+    if ((a.move == Move::Ally || a.move == Move::Flash) && (a.count || a.flags || a.holdTenths || a.crits)) return false;  // the call, the throw alone
     if (!a.revision || a.move > kLastMove || a.flags > (kHoldAll | kHoldHits) ||
         (!(a.flags & (kHoldAll | kHoldHits)) && a.holdTenths) || a.count > kHits || a.crits > kMaxCrits) return false;
     for (std::size_t i = 0; i < kHits; ++i) {

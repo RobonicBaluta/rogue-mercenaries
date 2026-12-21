@@ -320,6 +320,7 @@ private:
             return no("the game's record of the item cannot be given online");
         rm::ItemGrant delivered = item;
         delivered.game_item = id;
+        const OnlineGuestStacks stacks(!localOwner);  // the guest's slots hold what its own build makes them hold
         OnlineInventoryLocalView view;
         if (localOwner) {
             if (!ReadOnlineInventoryLocal(engine::LocalPlayer(), view)) return no("the inventory could not be read");

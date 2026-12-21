@@ -128,10 +128,10 @@ struct KillEvent {
     bool grenade = false;
     std::optional<double> killer_hp_fraction;
     unsigned hurt_by = 0;  // two players: the seats whose hits hurt it, a bit each (Tag Team)
-    /// Online, what the host saw of the kill for the Bonus Time card alone: the fields above, the guest's gun unknown and a
-    /// thrown grenade's kill nobody's, go on deciding the score, the perks and the achievements. Each one adds to its field.
+    /// Online, what the host saw of the kill for the Bonus Time card alone: the fields above, the guest's gun unknown, go on
+    /// deciding the score, the perks and the achievements. Each one adds to its field.
     struct CardFacts {
-        int seat = -1;  // whose kill it is to the card when no player is credited with it (a grenade's, a hold's)
+        int seat = -1;  // whose kill it is to the card when no player is credited with it (one that falls with its boss)
         std::optional<std::string> weapon_id;
         bool melee = false;
         bool headshot = false;
@@ -1130,7 +1130,8 @@ public:
     double FeedTransformation(double now, int kills);
     /// An online guest's shadow has no kills of its own (Twin Fury rebuilt, 2026-12-14): the host's count of the seat's new
     /// kills charge the build's counted specials and shorten a long clock as its kills would (not the character skill's:
-    /// MirrorSkill keeps the host's count of it). The kills taken (0: no arena on).
+    /// MirrorSkill keeps the host's count of it), and take SkinBuild::special_refund_per_kill off the special's recharge. The
+    /// kills taken (0: no arena on).
     int FeedSpecials(double now, int kills);
     /// What the transformation's hits are worth this arena (CharmTransform::damage_grows): 1 + the ladder's toughness a step
     /// from its growth_from_arena on, as the enemies grow; 1 without.
@@ -1186,6 +1187,8 @@ public:
     [[nodiscard]] double PendingHeal() const;
     /// Items earned by perks since the last call (item_on_kill / item_on_arena_clear).
     std::vector<ItemGrant> ConsumeItemGrants();
+    /// Only those queued from place `first` on (online: what one kill gave its player), the others left for ConsumeItemGrants.
+    std::vector<ItemGrant> TakeItemGrantsFrom(std::size_t first);
     std::vector<HealRequest> ConsumeHealRequests();
 
     [[nodiscard]] bool IsArenaComplete() const;

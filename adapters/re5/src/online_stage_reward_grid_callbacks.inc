@@ -103,6 +103,7 @@ online_stage::RewardGridCallbacks MakeOnlineRewardGridCallbacks(OnlineRewardGrid
             RM_LOGW("online reward: seat %d planning guard refused", seat);
             return {};
         }
+        const OnlineGuestStacks stacks(seat == 1);  // the guest's slots hold what its own build makes them hold
         OnlineInventoryLocalView view;
         if (seat == 0) {
             if (!ReadOnlineInventoryLocal(player, view) || view.cells != grid)

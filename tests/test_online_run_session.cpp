@@ -1822,8 +1822,9 @@ TEST_CASE("online check: every perk a player can equip is in the host's run of t
     }
 }
 
-// Desk online-3: the four perks whose good half only solo runs have do not weaken the heals online.
-TEST_CASE("online heals: a perk that only works solo does not cost the heals", "[online][online_run][online_combat]") {
+// The four perks that pay for their good half with weaker heals (Iron Grip, Chemist, Neck Snap, Regeneration) pay it online too,
+// now that the good half works there (2026-12-21; from the 20th to then the heals were left whole).
+TEST_CASE("online heals: a perk that pays with weaker heals pays online as in solo", "[online][online_run][online_combat]") {
     const auto loaded = Content::LoadFromDirectory(test::ConfigDir());
     REQUIRE(loaded.ok());
     const struct { const char* character; const char* perk; } cases[] = {
@@ -1833,10 +1834,7 @@ TEST_CASE("online heals: a perk that only works solo does not cost the heals", "
         const PerkDef* perk = loaded.content->FindPerk(c.perk);
         REQUIRE(perk != nullptr);
         REQUIRE(perk->build);
-        CHECK(perk->build->heal_mult < 1.0);  // solo keeps its cost
-        const SkinBuild online = OnlinePerkBuild(*perk->build);
-        CHECK(online.heal_mult == 1.0);
-        CHECK(online.break_grabs == perk->build->break_grabs);
+        CHECK(perk->build->heal_mult < 1.0);
         OnlineSeatContext seat;
         const CharacterDef* character = loaded.content->FindCharacter(c.character);
         REQUIRE(character != nullptr);
@@ -1852,6 +1850,11 @@ TEST_CASE("online heals: a perk that only works solo does not cost the heals", "
         const auto started = host.Start({c.character, skin}, {c.character, skin}, 5, 0, 1.0);
         INFO(started.message);
         REQUIRE(started.ok());
+        RunControllerOptions options;
+        options.capabilities = Capabilities::All();
+        RunController solo(loaded.content, Profile{}, options);
+        REQUIRE(solo.SetOnlineSeatContext(0, seat).ok());
+        REQUIRE(solo.StartRun(c.character, 5, skin).ok());
         for (const int s : {0, 1}) {
             bool worn = false;
             double heals = 0.0;
@@ -1860,16 +1863,9 @@ TEST_CASE("online heals: a perk that only works solo does not cost the heals", "
                 heals = rc.state().character.build.heal_mult;
             }));
             CHECK(worn);
-            CHECK(heals >= 1.0);
+            CHECK(heals == Catch::Approx(solo.state().character.build.heal_mult));
+            CHECK(heals == Catch::Approx((std::string_view(c.character) == "rebecca" ? 1.3 : 1.0) * perk->build->heal_mult));  // her outfit's own heals, 30 percent more
         }
-    }
-    // A perk whose weaker heals pay for something online has too keeps them.
-    for (const PerkDef& p : loaded.content->perks()) {
-        if (!p.build || p.build->heal_mult >= 1.0) continue;
-        const SkinBuild& b = *p.build;
-        const bool soloOnly = b.break_grabs || !b.pickup_as.empty() || b.melee_execute_below > 0.0 || b.regen.per_second > 0.0;
-        INFO(p.id);
-        CHECK(OnlinePerkBuild(b).heal_mult == (soloOnly ? 1.0 : b.heal_mult));
     }
 }
 

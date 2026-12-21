@@ -10,6 +10,9 @@ struct OnlineExperimentalStartup {
     online_intermission::OwnerHeals heals;
     std::uint64_t epoch = 0;
     std::uint64_t firstEpoch = 0;
+    // The first arena played since both PCs met (firstEpoch but for a saved run going on, whose own is from before): what the
+    // guest's perks earned is counted from here on both PCs, so a game started again leaves neither with counts of its own.
+    std::uint64_t sittingEpoch = 0;
     int checkpointArena = 0;
     // Achievements, the guest: its own kills this arena from the host's last HUD block (sent while the arena is active
     // only; the clear's snapshot has none), for the epoch it came with (-1 none seen).
@@ -318,7 +321,7 @@ struct OnlineExperimentalStartup {
             return false;
         }
         bridge = std::move(candidate);
-        firstEpoch = epoch;
+        firstEpoch = sittingEpoch = epoch;
         daily = dailyHere;
         dailyToCount = !dailyHere.empty();
         if (dailyToCount)

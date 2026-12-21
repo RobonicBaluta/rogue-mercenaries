@@ -128,6 +128,10 @@ struct ArenaMetrics {
     /// never none.
     [[nodiscard]] double JudgedDamage() const { return redone && damage_taken <= 0.0 ? 1.0e-6 : damage_taken; }
     [[nodiscard]] bool Untouched() const { return JudgedDamage() <= 0.0; }
+    /// The same for one player's own hits (online, a perk that asks for none).
+    [[nodiscard]] bool SeatUntouched(int seat) const {
+        return !redone && seat >= 0 && seat < static_cast<int>(seat_damage_taken.size()) && seat_damage_taken[static_cast<std::size_t>(seat)] <= 0.0;
+    }
     // Score climb (rm/score.h): the team's points, the scored kills' own points (x1.0) and count, the chain, when each
     // seat was last hit (from the arena's start), whether the last kill was in melee.
     std::int64_t score = 0;

@@ -353,6 +353,29 @@ void OnlineGuestBossSight(std::uint8_t& seen, std::uint16_t& id) {
     if (!seen || !id) seen = 0, id = 0;
 }
 
+// The top of the screen online while a boss is fought (the user, 2026-12-21: "make online bosses have the number as health and
+// name, we get 1 enemy left and the hp bar right now"): its health in percent and its name, as solo's (UpdateMatchStatus), from
+// the host's bar on both PCs. The arena's own boss from the arena's start (99 until it stands there); a champion once nobody
+// else is left to count.
+struct OnlineBossCount {
+    int percent = 0;
+    std::string name;  // as the line shows it
+};
+std::optional<OnlineBossCount> OnlineBossTop() {
+    const auto& wave = g->onlineWave;
+    if (!g->content || !OnlineArenaOwnsMatch() || wave.displayPhase != 1 || wave.displayRemaining <= 0) return std::nullopt;
+    const auto hud = OnlineCombatHud();
+    if (hud && hud->champion && hud->champion->kind != netprobe::kRealBossKind) {
+        const auto& classes = g->content->economy().champions.classes;
+        if (wave.displayRemaining > 1 || hud->champion->kind >= classes.size()) return std::nullopt;
+        return OnlineBossCount{ownhud::BossPercent(hud->champion->hp, hud->champion->max), Upper(Plain(classes[hud->champion->kind].name))};
+    }
+    const rm::MapDef* map = OnlineBossMap();
+    if (!map) return std::nullopt;
+    const bool bar = hud && hud->champion;
+    return OnlineBossCount{ownhud::BossPercent(bar ? hud->champion->hp : 0, bar ? hud->champion->max : 0), Upper(Plain(map->boss->name))};
+}
+
 // Both machines' boss bar (ReadPanel): the boss named once an arena (a toast and a log line); a champion fight it turns into
 // names its champion as any (ReadPanel's own lines).
 void NoteOnlineBossBar(const netprobe::ArenaChampion& bar) {

@@ -34,6 +34,20 @@ TEST_CASE("Health is a number and what its maximum is worth against the usual 1,
     CHECK(ownhud::MaxTag(0).empty());
 }
 
+TEST_CASE("A boss's health at the top is a percent of two digits, never none while it stands", "[ownhud][online]") {
+    CHECK(ownhud::BossPercent(5000, 5000) == 99);
+    CHECK(ownhud::BossPercent(4900, 5000) == 98);
+    CHECK(ownhud::BossPercent(2500, 5000) == 50);
+    CHECK(ownhud::BossPercent(2501, 5000) == 51);
+    CHECK(ownhud::BossPercent(1, 5000) == 1);
+    CHECK(ownhud::BossPercent(0, 5000) == 0);
+    CHECK(ownhud::BossPercent(-20, 5000) == 0);
+    CHECK(ownhud::BossPercent(4294967295LL, 4294967295LL) == 99);  // the heartbeat's health is 32 bits: no overflow
+    CHECK(ownhud::BossPercent(3000000000LL, 4000000000LL) == 75);
+    CHECK(ownhud::BossPercent(0, 0) == 99);     // not there yet
+    CHECK(ownhud::BossPercent(0, 0, 0) == 0);   // fallen
+}
+
 TEST_CASE("The ring's lap is the whole of your health, whatever the maximum", "[ownhud]") {
     CHECK(ownhud::Degrees(1.0f) == 270.0f);
     for (int max : {595, 1000, 1900}) {

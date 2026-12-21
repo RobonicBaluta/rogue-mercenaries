@@ -209,8 +209,8 @@ TEST_CASE("Online messages: a waiting view is left its room, the pair's pulses w
     CHECK(gate.Takes(3000, 0x2000, 464, 1, 1000));
     CHECK_FALSE(gate.Takes(3000, 0x2000, view, chunks, 1000));
     CHECK_FALSE(gate.Takes(3000, 0x2000, 464, 1, 1100));  // the view waits: its room stays free
-    CHECK(gate.Takes(3000, 0x2000, 480, 1, 1100, Say::Pulse));
-    CHECK(gate.Takes(3000, 0x2000, 480, 1, 1100, Say::Last));
+    CHECK(gate.Takes(3000, 0x2000, 520, 1, 1100, Say::Pulse));
+    CHECK(gate.Takes(3000, 0x2000, 520, 1, 1100, Say::Last));
     CHECK_FALSE(gate.Takes(3000, 0x2000, view, chunks, 2900));
     CHECK_FALSE(gate.Takes(3000, 0x2000, 464, 1, 4800));
     CHECK(gate.Takes(2000, 0x2000, view, chunks, 4850));  // it went in: nothing waits
@@ -222,12 +222,12 @@ TEST_CASE("Online messages: a waiting view is left its room, the pair's pulses w
     CHECK(gate.Takes(3000, 0x2000, 524, 2, 11010));
     CHECK_FALSE(gate.Takes(3000, 0x2000, 464, 1, 11020));
     // Near the end: the others stop first, then the pulses, then the last word; the queue's very end is the game's.
-    CHECK(gate.Takes(5720, 0x2000, 464, 1, 20000));
-    CHECK_FALSE(gate.Takes(5721, 0x2000, 464, 1, 20000));
-    CHECK(gate.Takes(6680, 0x2000, 480, 1, 20000, Say::Pulse));
-    CHECK_FALSE(gate.Takes(6681, 0x2000, 480, 1, 20000, Say::Pulse));
-    CHECK(gate.Takes(7448, 0x2000, 480, 1, 20000, Say::Last));
-    CHECK_FALSE(gate.Takes(7449, 0x2000, 480, 1, 20000, Say::Last));
+    CHECK(gate.Takes(5640, 0x2000, 464, 1, 20000));
+    CHECK_FALSE(gate.Takes(5641, 0x2000, 464, 1, 20000));
+    CHECK(gate.Takes(6640, 0x2000, 520, 1, 20000, Say::Pulse));
+    CHECK_FALSE(gate.Takes(6641, 0x2000, 520, 1, 20000, Say::Pulse));
+    CHECK(gate.Takes(7408, 0x2000, 520, 1, 20000, Say::Last));
+    CHECK_FALSE(gate.Takes(7409, 0x2000, 520, 1, 20000, Say::Last));
 }
 
 TEST_CASE("Online messages: something long goes at once after a change, then every 3 seconds", "[online][online_wire]") {

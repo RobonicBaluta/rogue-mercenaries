@@ -116,14 +116,6 @@ CharacterDef ApplySkin(const CharacterDef& def, const SkinDef& skin) {
     return out;
 }
 
-SkinBuild OnlinePerkBuild(const SkinBuild& perk) {
-    SkinBuild out = perk;
-    const bool soloOnly = perk.break_grabs || !perk.pickup_as.empty() || perk.melee_execute_below > 0.0 ||
-                          perk.regen.per_second > 0.0;
-    if (soloOnly) out.heal_mult = std::max(1.0, perk.heal_mult);
-    return out;
-}
-
 void ApplyPerkBuild(SkinBuild& build, const SkinBuild& perk) {
     for (const auto& [category, value] : perk.category_damage) build.category_damage[category] += value;
     build.melee_damage += perk.melee_damage;

@@ -58,7 +58,7 @@ static_assert(online_lobby_gate::kProtocol == 21 && online_lobby_gate::kPacketSi
 static_assert(online_runcard::kProtocol == 20 && online_runcard::kPacketSize == 80, "Update the native run card packet check as well");
 static_assert(online_chest::Packet{}.size() == 88, "Update the native chest packet check as well");
 static_assert(online_specials::kPacketSize == 384, "Update the native specials packet check as well");
-static_assert(arena_wire::kPacketSize == 480, "Update the native arena packet check as well");
+static_assert(arena_wire::kPacketSize == 520, "Update the native arena packet check as well");
 static_assert(online_reward::parts::kSize == 524, "Update the native reward packet check as well");
 static_assert(online_selection::kPacketSize == 464, "Update the native selection packet check as well");
 static_assert(online_intermission::wire::kPacketSize == 576, "Update the native intermission packet check as well");
@@ -915,7 +915,7 @@ extern "C" __declspec(naked) void RmNetProbeCustomMessageDetour() {
         jne forward_to_game
         jmp consume_probe
     check_arena_size:
-        cmp dword ptr [esp + 4], 480  // 308 until the host player's look, 316 until the guest's arrows, 320 until its rounds back, 340 until the elites (2026-11-30), 380 until the skills (2026-12-10), 388 until sixteen elites and the stop block (2026-12-20), 464 until the seats' named guns and 472 until the guest's perks at work (2026-12-20)
+        cmp dword ptr [esp + 4], 520  // 480 until what the guest's traits did (2026-12-21); 308 until the host player's look, 316 until the guest's arrows, 320 until its rounds back, 340 until the elites (2026-11-30), 380 until the skills (2026-12-10), 388 until sixteen elites and the stop block (2026-12-20), 464 until the seats' named guns and 472 until the guest's perks at work (2026-12-20)
         jne forward_to_game
         cmp dword ptr [edi + 4], 32414D52h  // "RMA2": arena readiness/snapshot
         jne forward_to_game

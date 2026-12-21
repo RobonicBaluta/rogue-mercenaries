@@ -135,6 +135,14 @@ struct OnlineMapGear {
                 }
                 for (const auto& [cell, wanted] : plan.create) {
                     if (!valid() || retained[cell]) return Prepare::Failed;
+                    // The game's create adds to a record of the item with room instead of making another (online_inventory_plan.h
+                    // CreateMergeRisk; an Ammo Belt's bigger stacks leave room in the ones a new map gives): the ones kept count
+                    // as full while it runs, and every count is written below.
+                    for (const auto kept : retained) {
+                        if (wanted.weapon || !kept || SlotItemId(kept) != wanted.item) continue;
+                        const int size = ReadOr<int>(kept + re5::off::kSlotMax, 0);
+                        if (size > 0 && (!OnlineOwnsRecord(player, kept) || !SafeStore<int>(kept + re5::off::kSlotCount, size))) return Prepare::Failed;
+                    }
                     const auto record = OnlineCreateLocalRecord(player, wanted.item, 1);
                     if (!record || !valid() || !OnlineOwnsRecord(player, record) || SlotItemId(record) != wanted.item ||
                         std::find(retained.begin(), retained.end(), record) != retained.end() ||

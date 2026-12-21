@@ -415,7 +415,7 @@ if(RM_BUILD_TESTS)
         tests/test_lobby_post.cpp
         tests/test_lobby_seats.cpp
         tests/test_online_costume_watch.cpp
-        tests/test_online_flag_watch.cpp
+        tests/test_online_traits.cpp
         tests/test_online_stand_in.cpp
         tests/test_online_wire_limit.cpp
         tests/test_online_lobby_role.cpp

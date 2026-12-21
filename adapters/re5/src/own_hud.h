@@ -57,6 +57,12 @@ inline std::string MaxTag(int max, int usual = kUsualMax) {
     if (out.back() == '.') out.pop_back();
     return out;
 }
+/// A boss's health as the top counter says it (two digits: the game's own show no more): percent, 1 while it has any left, 99
+/// at the most, `before` with no reading (99 before it stands there, 0 once it fell).
+inline int BossPercent(long long hp, long long max, int before = 99) {
+    if (max <= 0) return std::clamp(before, 0, 99);
+    return static_cast<int>(std::clamp((std::max(0LL, hp) * 100 + max - 1) / max, 0LL, 99LL));
+}
 inline float Share(int hp, int max) { return max > 0 ? std::clamp(static_cast<float>(hp) / static_cast<float>(max), 0.0f, 1.0f) : 0.0f; }
 /// A quarter or less, as the game's own warning (0x007EA780).
 inline bool Low(int hp, int max) { return max > 0 && hp * 4 <= max; }

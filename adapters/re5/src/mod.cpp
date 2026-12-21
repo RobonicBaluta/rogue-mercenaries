@@ -154,7 +154,8 @@
 #include "online_shop_heals.h"
 #include "online_grid_mirror.h"
 #include "online_gun_looks.h"
-#include "online_flag_watch.h"
+#include "online_traits.h"
+#include "thrown_traits.h"
 #include "online_stage_combat_tracker.h"
 #include "online_stage_results_runtime.h"
 #include "online_stage_reward_inventory.h"
@@ -888,15 +889,6 @@ int ItemStackMax(std::uint32_t id) {
     return std::max(1, ReadOr<std::int32_t>(record + 0x20, 1));
 }
 
-// How many of `id` a slot the game makes now holds (buildstacks::NewSlotSize): ItemStackMax's +0x20 is the mod's own
-// stacking, the game's slot builder takes the record's +0xC for ammo and recovery items (magnum rounds 6 there, 12 here).
-int NewSlotStackMax(std::uint32_t id) {
-    const auto record = ItemRecord(id);
-    if (!record || IsWeaponRecord(record, id)) return 0;
-    return buildstacks::NewSlotSize(id, ReadOr<std::int32_t>(record + re5::off::kItemRecordSlotMax, 0),
-                                    ReadOr<std::int32_t>(record + 0x20, 1));
-}
-
 // The skin build's stack sizes (M8, E13): the item records' maximum (dword 8) for the build's
 // items while its run lasts; slots created from then on stack that far. Put back when the run ends.
 std::map<std::uint32_t, std::int32_t> g_stackOriginal;
@@ -904,6 +896,42 @@ std::map<std::uint32_t, std::int32_t> g_stackOriginal;
 // the base of their build sizes (buildstacks::SlotSizeInRecord), written with the build's size and put back with
 // g_stackOriginal (2026-12-05: the +0x20 above is not what the game's slots take: handgun rounds 30 there, 50 in a slot).
 std::map<std::uint32_t, std::int32_t> g_stackSlotOriginal;
+
+// Online the host plans its guest's bag by this game's item table, which holds its own player's stack sizes: while this is set
+// (OnlineGuestStacks) a slot is counted by the guest's build instead, from the game's own sizes (2026-12-21: the stack perks
+// online).
+const rm::SkinBuild* g_stackPlanBuild = nullptr;
+std::optional<rm::SkinBuild> OnlineGuestBuild();  // online_traits_drive.inc: the host's word on its guest's (none: no such run)
+struct OnlineGuestStacks {
+    // `guest`: what is planned is the guest's; else this does nothing. `plain`: the game's own sizes (a run's start: the build's
+    // come once its first fight is on, SyncBuildStackSlots).
+    explicit OnlineGuestStacks(bool guest, bool plain = false) {
+        if (!guest) return;
+        build = plain ? std::optional<rm::SkinBuild>(rm::SkinBuild{}) : OnlineGuestBuild();
+        if (build) g_stackPlanBuild = &*build;
+    }
+    ~OnlineGuestStacks() { g_stackPlanBuild = nullptr; }
+    OnlineGuestStacks(const OnlineGuestStacks&) = delete;
+    OnlineGuestStacks& operator=(const OnlineGuestStacks&) = delete;
+    std::optional<rm::SkinBuild> build;
+};
+
+// How many of `id` a slot the game makes now holds (buildstacks::NewSlotSize): ItemStackMax's +0x20 is the mod's own
+// stacking, the game's slot builder takes the record's +0xC for ammo and recovery items (magnum rounds 6 there, 12 here).
+int NewSlotStackMax(std::uint32_t id) {
+    const auto record = ItemRecord(id);
+    if (!record || IsWeaponRecord(record, id)) return 0;
+    const auto own = [id](const std::map<std::uint32_t, std::int32_t>& before, std::int32_t now) {
+        const auto it = before.find(id);
+        return g_stackPlanBuild != nullptr && it != before.end() ? it->second : now;
+    };
+    const int slot = buildstacks::NewSlotSize(id, own(g_stackSlotOriginal, ReadOr<std::int32_t>(record + re5::off::kItemRecordSlotMax, 0)),
+                                              own(g_stackOriginal, ReadOr<std::int32_t>(record + 0x20, 1)));
+    if (g_stackPlanBuild == nullptr) return slot;
+    const rm::SkinBuild& b = *g_stackPlanBuild;
+    const int wanted = buildstacks::Wanted(b.stack_max, b.ammo_stack_mult, b.stack_mult, id, slot);
+    return wanted >= 1 ? wanted : slot;
+}
 // SyncBuildStackSlots' log lines per item this arena (a few, then one line if the game keeps setting the slot back).
 std::map<std::uint32_t, int> g_stackSlotLogs;
 
@@ -928,8 +956,9 @@ bool WriteRecordInt(std::uintptr_t address, std::int32_t value) {
 
 void SyncBuildStackSlots();
 
-void ApplyBuildStacks() {
-    const rm::SkinBuild& build = g->run->state().character.build;
+rm::RunController& SpecialsRun();  // below: the run of this PC's player (online its seat's, or the guest's shadow)
+void ApplyBuildStacks(const rm::SkinBuild* of = nullptr) {  // `of`: an online player's (OnlineOwnBuild)
+    const rm::SkinBuild& build = of != nullptr ? *of : SpecialsRun().state().character.build;
     for (const std::uint32_t id : buildstacks::Items(build.stack_max, build.ammo_stack_mult, build.stack_mult)) {
         const auto record = ItemRecord(id);
         if (!record || IsWeaponRecord(record, id)) continue;
@@ -8112,8 +8141,6 @@ bool IsWeaponItem(std::uint32_t id);
 void DriveBesideModels(double now);  // a unique beside its base gun wears its own model (below)
 void DriveFinishModels(double now);  // the season's gun finishes on the guns (below)
 void DriveOnlineGunLooks(double now);  // o-looks: your grid to the partner's copy, its hands, both players' named guns (below)
-void DriveOnlineFlagWatch();  // RE5's online flag watched in a test build's online match (online_flag_watch.inc, below)
-void ApplyOnlineFlagWatch();  // its switch, in Tick after the mod's lock is let go (online_flag_watch.inc, below)
 // The uniques beside their base guns whose picture shows in a spare spot of the item picture sheet (UpdateCharms:
 // gun_looks.h kSpareSpotXY): (seat, instance) -> spot. Their item's cut stays their base gun's (UpdateGunLooks).
 std::map<std::pair<int, std::string>, int> g_besideSpots;
@@ -13036,6 +13063,15 @@ std::map<std::uintptr_t, double> g_meleeSpecialVictims;
 // credits that seat's kill, as solo's g_specialVictims credits the player.
 std::map<std::uintptr_t, std::pair<int, double>> g_onlineSpecialCredit;
 
+// Piers's Overcharge (DriveOvercharge, far below): a charged gun hit's bolt, flown on the next tick. `seat`: online, on the host,
+// whose shot it was; -1 offline.
+struct OverchargeBolt {
+    std::uintptr_t enemy = 0, attacker = 0;
+    double at = 0.0;
+    int seat = -1;
+};
+std::vector<OverchargeBolt> g_overchargeBolts;
+
 // The run the specials read and write (M11b B6). Solo and couch: the local run (its active seat). Online: the host's own
 // player plays them on the host session's run, seat 0 (HostSession::WithSeatRun); the guest on a shadow of its own
 // selection (OnlineGuestSpecials), its hits sent to the host. Set only around the specials' tick and their HUD.
@@ -13107,7 +13143,7 @@ constexpr int kRefillLogMost = 40;  // a match's refill lines (LevelLog's ten hi
 // Trait Misbehavior") never saw one come and took the game's own reloads for the trait: each refill now shows the chest
 // card (loot_cards.h; the QoL Ideas workshop's "everything you get mid-fight"), titled by whose refill it is (the build's
 // name, or a perk's that took it over: SkinBuild::kill_refill_source), the gun's picture and the rounds it got.
-void RefillHeldGun(double fraction, double now) {
+void RefillHeldGun(double fraction, double now, const rm::SkinBuild& build) {
     if (fraction <= 0.0) return;
     std::uintptr_t slot = EquippedGunSlot();
     // A gun's magazine only, as ReloadHeldGun: a thrown item's count is its stack (a grenade kill refilled the grenades in
@@ -13131,7 +13167,6 @@ void RefillHeldGun(double fraction, double now) {
         const bool reloading = player && engine::CurrentActionName(player).find("weapon_reload") != std::string::npos;
         RM_LOGI("build: a kill refills %04X %d -> %d of %d%s", item, count, to, max, reloading ? " (during a reload)" : "");
     }
-    const rm::SkinBuild& build = g->run->state().character.build;
     const std::string& source = build.kill_refill_source.empty() ? build.name : build.kill_refill_source;
     lootcard::Card card;
     card.kind = lootcard::Kind::Refill;  // one at a time: the newest takes the last one's place
@@ -13272,7 +13307,7 @@ void ReportEnemyDeath(std::uintptr_t enemy, int maxHp, double now, const char* h
     PlagueOnDeath(enemy, maxHp, now);
     const rm::KillOutcome out = g->run->OnEnemyKilled(kill);
     if (!out.procs.empty()) QueueProcs(enemy, out.procs);
-    RefillHeldGun(out.refill_fraction, now);
+    RefillHeldGun(out.refill_fraction, now, g->run->state().character.build);
     RefillHeldRounds(out.refill_rounds);
     ReloadHeldGunOnMelee(out.melee_reload);
     if (out.counted) {
@@ -13880,9 +13915,10 @@ constexpr double kRefuelPerSecond = 2.5;  // empty to full in 40 s
 // The flamethrower's level (the run's flamethrower, 1 without one) and what its levels add besides
 // damage (weapons.json "per_level"; the user, 2026-11-22: "level ups get more fuel and faster refil and
 // longer reach"): its fuel's maximum, its refill a second, its flame's reach, each by the levels above 1.
+int OnlineGunSteps(std::uint32_t item);  // online_traits_drive.inc
 int FlamethrowerLevel() {
-    int level = 1;
-    for (const rm::WeaponInstance& w : g->run->state().weapons) {
+    int level = SpecialsOnline() ? 1 + OnlineGunSteps(kItemFlamethrower) : 1;
+    for (const rm::WeaponInstance& w : SpecialsRun().state().weapons) {
         if (w.base_id == "flamethrower") level = std::max(level, w.level);
     }
     return level;
@@ -14005,9 +14041,11 @@ void HideHolsteredFlamethrower(double now) {
 // bombs stood in cells of 4 and 5 with the item table at 10; the user on the Deck, 2026-11-23: "it doesn't stack mines up to
 // 10 like advertised"), and the game makes the slots again at every stage, so each of the player's slots of an item the build
 // sizes is raised to it, every frame (Ammo Belt's ammo too: 2026-12-05, "it doesn't do anything after the first stage").
+// Online once the arena's fight is on (the start and the bag's trip to the next arena check every slot's size themselves).
+bool OnlineBagIsPlayers();  // online_traits_drive.inc, below
 void SyncBuildStackSlots() {
-    if (!g->match.inMatch || !g->run->HasActiveRun()) return;
-    const rm::SkinBuild& build = g->run->state().character.build;
+    if (!g->match.inMatch || !SpecialsRun().HasActiveRun() || (g_specialsRun != nullptr && !OnlineBagIsPlayers())) return;
+    const rm::SkinBuild& build = SpecialsRun().state().character.build;
     if (build.stack_max.empty() && build.ammo_stack_mult <= 1.0 && build.stack_mult.empty()) return;
     const auto player = engine::LocalPlayer();
     if (!player) return;
@@ -14038,7 +14076,10 @@ void RefuelFlamethrower(double now) {
     double& lastTickAt = g_refuel.lastTickAt;
     double& owed = g_refuel.owed;
     const auto player = engine::LocalPlayer();
-    if (!player || !g->match.inMatch || !g->run->HasActiveRun() || g->run->phase() != rm::Phase::ArenaActive) {
+    rm::RunController& run = SpecialsRun();
+    // Online not while the start or the trip still checks the bag (OnlineBagIsPlayers).
+    if (!player || !g->match.inMatch || !run.HasActiveRun() || run.phase() != rm::Phase::ArenaActive ||
+        (SpecialsOnline() && !OnlineBagIsPlayers())) {
         lastCount = -1;
         return;
     }
@@ -14072,7 +14113,7 @@ void RefuelFlamethrower(double now) {
         }
         lastCount = count;
         if (count >= full || now - lastFiredAt < kRefuelDelay) return;
-        owed += kRefuelPerSecond * g->run->state().character.build.fuel_regen_mult * FlameLevelFactor(FlamethrowerPerks().refill_pct) * dt;
+        owed += kRefuelPerSecond * run.state().character.build.fuel_regen_mult * FlameLevelFactor(FlamethrowerPerks().refill_pct) * dt;
         const int add = std::min(full - count, static_cast<int>(owed));
         if (add <= 0) return;
         owed -= add;
@@ -14405,14 +14446,14 @@ struct RegenState {
 };
 std::array<RegenState, 4> g_regen;
 
+// Online each PC heals its own player, by the run its specials are on (WithSpecialsRun).
 void DriveRegen(double now) {
-    rm::RunController& run = *g->run;
+    rm::RunController& run = SpecialsRun();
     const int seat = std::clamp(run.SeatCount() > 1 ? run.ActiveSeat() : 0, 0, 3);
     RegenState& st = g_regen[static_cast<std::size_t>(seat)];
     const rm::SkinBuild::Regen& rg = run.state().character.build.regen;
     const std::uintptr_t player = engine::LocalPlayer();
-    if (rg.per_second <= 0.0 || !run.HasActiveRun() || run.phase() != rm::Phase::ArenaActive || !g->match.inMatch || !player ||
-        InRogueOnlineMatch()) {
+    if (rg.per_second <= 0.0 || !run.HasActiveRun() || run.phase() != rm::Phase::ArenaActive || !g->match.inMatch || !player) {
         st = {};
         return;
     }
@@ -16124,6 +16165,18 @@ void RestoreUncappedLevels() {
     g_uncappedRows.clear();
 }
 
+// What a player's build makes of the drops they take (an online arena's too: DriveOnlineDrops).
+void AddBuildDrops(world::DropRules& drops, const rm::SkinBuild& build) {
+    drops.all = static_cast<int>(build.drops_as);
+    if (build.drops_as_held_ammo) drops.heldAmmo = &HeldAmmoItem;
+    for (const auto& [from, to] : build.pickup_as) {
+        drops.swaps.emplace_back(static_cast<std::uint16_t>(from), static_cast<std::uint16_t>(to));
+    }
+    for (const auto& [from, to] : build.items_as) {  // Safari Chris: a grenade picked up is a bomb
+        drops.swaps.emplace_back(static_cast<std::uint16_t>(from), static_cast<std::uint16_t>(to));
+    }
+}
+
 void ArenaBegan(double now) {
     g->arenaBeganAt = now;
     g_arenaMatch.Watch(g->matchGeneration);
@@ -16134,17 +16187,9 @@ void ArenaBegan(double now) {
     ApplyFireCurves();
     ApplyUncappedLevels();
     {
-        const rm::SkinBuild& build = g->run->state().character.build;
         world::DropRules drops;
-        drops.all = static_cast<int>(build.drops_as);
-        if (build.drops_as_held_ammo) drops.heldAmmo = &HeldAmmoItem;
+        AddBuildDrops(drops, g->run->state().character.build);
         drops.ownAmmo = &PartnerAmmoSwap;  // acts only while the mod's partner is out (Josh's backup)
-        for (const auto& [from, to] : build.pickup_as) {
-            drops.swaps.emplace_back(static_cast<std::uint16_t>(from), static_cast<std::uint16_t>(to));
-        }
-        for (const auto& [from, to] : build.items_as) {  // Safari Chris: a grenade picked up is a bomb
-            drops.swaps.emplace_back(static_cast<std::uint16_t>(from), static_cast<std::uint16_t>(to));
-        }
         world::SetDropRules(drops);
     }
     const rm::RunSnapshot s = g->run->Snapshot(now);
@@ -18874,6 +18919,32 @@ struct ModShotScope {
 void ChargeModShot(int taken);
 
 online_room::Units g_onlineRoomUnits;  // the loaded campaign room's own units (LookAtOnlineRoom, online_arena_runtime.inc)
+// What an online player's perks and outfit give them (online_traits.h; the engine's side in online_traits_drive.inc, far below):
+// a kill's rounds, reload and items as the host counts it, and the guest's in the arena's heartbeat.
+struct OnlineTraitsState {
+    online_traits::HostTotals guest;   // the host: what the guest has earned this run
+    online_traits::GuestHeard heard;   // the guest: what it has heard of that
+    online_traits::Owed owed;          // this PC's player's items on their way into the bag
+    std::uint64_t run = 0;             // the run all of it is of (OnlineExperimentalStartup::sittingEpoch)
+    online_inventory::Journal grants;  // the arena's deliveries into the bag
+    std::uint64_t grantsEpoch = 0;
+    std::uint32_t given = 0;
+    double nextGive = 0.0;
+    std::optional<double> speed;       // the guest: its speed as the host says it (0.1: 10 percent more), once heard
+    bool hostSaysCharged = false;      // the guest: its next shot is overcharged, the host says
+    bool charged = false;              // this PC's player's next shot is overcharged (said once)
+    bool stacks = false;               // the item table holds this PC's player's stack sizes
+    bool drops = false;                // the drop rules are an online arena's
+    int stacksGeneration = -1, stacksArena = -1;
+    std::array<std::uintptr_t, 2> grabBroken{};  // the host: each player's hold tried last
+    bool hostBrokeGrab = false;        // the guest: the host just said it broke a grab of this player's
+    std::uintptr_t heldIn = 0;         // the guest: the hold its player is in, since when, and whether it tried it itself
+    double heldSince = 0.0;
+    bool heldTried = false;
+};
+OnlineTraitsState g_onlineTraits;
+void OnlineKillPays(online_run::HostSession& session, std::uint64_t run, int seat, const rm::KillOutcome& result, double now);
+netprobe::ArenaTraits OnlineTraitsForHeartbeat(online_run::HostSession& session, std::uint64_t run);
 #include "online_boss_runtime.inc"
 #include "online_arena_runtime.inc"
 #include "online_stage_engine_startup.inc"
@@ -18968,7 +19039,23 @@ std::optional<double> OnlineHostOutgoing(const OutgoingHit& hit) {
     session->WithSeatRun(seat, [&](rm::RunController& run) {
         levels = LevelPerksOnHitIn(hit, ctx, result->multiplier, run.state(), LevelSeatOf(seat), seat == 0);
     });
-    const double mult = std::clamp(result->multiplier * levels, 0.0, 10.0);
+    double mult = std::clamp(result->multiplier * levels, 0.0, 10.0);
+    // As solo's OutgoingMultiplier, by its player's build (2026-12-21): HUNK's Neck Snap takes all an enemy, no boss, has left
+    // under its share; Piers's charged gun hit is a bolt (DriveOnlineOvercharge, next tick).
+    session->WithSeatRun(seat, [&](rm::RunController& run) {
+        const rm::SkinBuild& build = run.state().character.build;
+        if (ctx.is_melee.value_or(false)) {
+            if (build.melee_execute_below > 0.0 && !ctx.target_is_boss_for_perks && hit.targetMaxHp > 0 && hit.targetHp > 0 && hit.damage > 0.0f &&
+                static_cast<double>(hit.targetHp) < build.melee_execute_below * hit.targetMaxHp) {
+                mult = std::max(mult, (hit.targetHp + 1.0) / hit.damage);
+                static int snaps = 0;
+                if (snaps++ < 40)
+                    RM_LOGI("online perks: seat %d's neck snap: %s at %d of %d health", seat, ctx.target_class.c_str(), hit.targetHp, hit.targetMaxHp);
+            }
+        } else if (build.overcharge.every > 0 && run.UseOvercharge(ctx.now)) {
+            g_overchargeBolts.push_back({hit.enemy, hit.attacker, ctx.now, seat});
+        }
+    });
     static std::array<int, 2> logged{};
     if (logged[static_cast<std::size_t>(seat)]++ < 12) {
         RM_LOGI("online combat: seat %d's hit (%s, %s%s) x%.2f%s%s, %d damage", seat, engine::ClassName(hit.attacker).c_str(),
@@ -19090,9 +19177,9 @@ std::optional<int> OnlineHeal(std::uintptr_t player, int amount) {
 // her, the heartbeat names her slot and the guest's adds its copy there). Refused online for now: the tester's element pick
 // and the twin guns (the cone fires).
 
-// A charm whose rules the online run plays: kill stacks, a special, a transformation; not one that makes items or puts
-// guns in chests (those need a delivery online).
-bool OnlineCharmPlays(const rm::CharmDef& c) { return c.game_item >= 0 && c.craft_every_kills == 0 && c.chest_weapon_every == 0; }
+// A charm whose rules the online run plays: kill stacks, a special, a transformation, items made by kills (the Reloading Tool,
+// 2026-12-21: OnlineKillPays delivers them); not one that puts guns in chests (an online chest holds none).
+bool OnlineCharmPlays(const rm::CharmDef& c) { return c.game_item >= 0 && c.chest_weapon_every == 0; }
 
 // The host session while its online arena runs and this machine is the host, else null.
 online_run::HostSession* OnlineHostSpecialsSession() {
@@ -24214,6 +24301,8 @@ void UpdateCharms(double now) {
 // kFlashReach of that point the game left alone (the masked ones) is stunned too (flash_masked); each stun of that
 // throw plays once more as it ends (flash_extra_seconds: the game's stun lasts about as long).
 constexpr float kFlashReach = 700.0f;
+// Online the host watches both players' (the enemies are its): its own player's throw as it sees it, the guest's as the guest's
+// PC says it (online_specials::Move::Flash), each by its thrower's build.
 struct FlashWatch {
     double thrownAt = 0.0;
     bool masked = false, longer = false, centred = false;
@@ -24222,32 +24311,50 @@ struct FlashWatch {
 };
 std::vector<FlashWatch> g_flashWatches;
 
+void WatchFlash(const rm::SkinBuild& b, int seat, int left, double now) {
+    if (!b.flash_masked && !(b.flash_extra_seconds > 0.0)) return;
+    FlashWatch w;
+    w.thrownAt = now;
+    w.masked = b.flash_masked;
+    w.longer = b.flash_extra_seconds > 0.0;
+    g_flashWatches.push_back(w);
+    RM_LOGI("flash pouch: seat %d threw a flash grenade%s", seat, left >= 0 ? (" (" + std::to_string(left) + " left)").c_str() : "");
+}
+void QueueOnlineGuestFlash(const rm::SkinBuild& b, double now);  // online_traits_drive.inc, below
+
 void DriveFlashPouch(double now) {
-    rm::RunController& run = *g->run;
     static std::array<int, 4> lastCount{-1, -1, -1, -1};
-    if (!g->match.inMatch || !run.HasActiveRun() || run.phase() != rm::Phase::ArenaActive) {
+    // The run of the player whose turn it is: online this PC's own.
+    const auto fighting = [] {
+        const rm::RunController& run = SpecialsRun();
+        return g->match.inMatch && run.HasActiveRun() && run.phase() == rm::Phase::ArenaActive;
+    };
+    bool here = false;
+    ForEachSeatTurn([&] {
+        WithSpecialsRun([&] {
+            const auto seat = static_cast<std::size_t>(std::clamp(g_adapterSeat, 0, 3));
+            if (!fighting()) {
+                lastCount[seat] = -1;
+                return;
+            }
+            here = true;
+            const rm::SkinBuild& b = SpecialsRun().state().character.build;
+            const int count = CountItem(0x0108);
+            if (count >= 0 && lastCount[seat] >= 0 && count < lastCount[seat]) {
+                if (g_specialsSide == SpecialsSide::OnlineGuest) QueueOnlineGuestFlash(b, now);
+                else WatchFlash(b, g_adapterSeat, count, now);
+            }
+            lastCount[seat] = count;
+        });
+    });
+    if (!here) {
         g_flashWatches.clear();
-        lastCount.fill(-1);
         return;
     }
-    ForEachSeatTurn([&] {
-        const rm::SkinBuild& b = run.state().character.build;
-        const auto seat = static_cast<std::size_t>(std::clamp(g_adapterSeat, 0, 3));
-        const int count = CountItem(0x0108);
-        if (count >= 0 && lastCount[seat] >= 0 && count < lastCount[seat] && (b.flash_masked || b.flash_extra_seconds > 0.0)) {
-            FlashWatch w;
-            w.thrownAt = now;
-            w.masked = b.flash_masked;
-            w.longer = b.flash_extra_seconds > 0.0;
-            g_flashWatches.push_back(w);
-            RM_LOGI("flash pouch: seat %d threw a flash grenade (%d left)", g_adapterSeat, count);
-        }
-        lastCount[seat] = count;
-    });
     for (auto it = g_flashWatches.begin(); it != g_flashWatches.end();) {
         FlashWatch& w = *it;
         for (const engine::EnemyState& e : engine::ReadEnemyStates()) {
-            if (e.hp <= 0 || e.object == g->boss.unit) continue;
+            if (e.hp <= 0 || e.object == g->boss.unit || e.object == OnlineBossUnit()) continue;
             const std::string action = engine::CurrentActionName(e.object);
             const bool flashed = action.size() > 8 && action.compare(action.size() - 8, 8, "DmgFlash") == 0;
             const auto s = w.stunned.find(e.object);
@@ -24282,16 +24389,22 @@ void DriveFlashPouch(double now) {
 // should get ammo based on the weapon type (the bigger the class the more you have to wait and less ammo you
 // get)"): with every gun in the grid that takes rounds empty and none of their rounds in it, the build's
 // empty_ammo_regen for the gun in hand's category gives its rounds after its wait, again while it stays so.
+// Online each PC for its own player, by the run its specials are on.
+bool OnlineAmmoKeptOut();                                              // online_supply_drive.inc: the Bet, as the host's run says
+void OweOnlineItem(std::int64_t item, int count, const char* why);  // online_traits_drive.inc: into the bag as it has room
 void DriveEmptyAmmo(double now) {
-    rm::RunController& run = *g->run;
     static std::array<double, 4> since{-1.0, -1.0, -1.0, -1.0};
-    if (!g->match.inMatch || !run.HasActiveRun() || run.phase() != rm::Phase::ArenaActive || GamePaused() || ItemScreenOpen() ||
-        BetKeepsAmmoOut()) {
+    if (!g->match.inMatch || GamePaused() || ItemScreenOpen() || (OnlineArenaOwnsMatch() ? OnlineAmmoKeptOut() : BetKeepsAmmoOut())) {
         since.fill(-1.0);
         return;
     }
-    ForEachSeatTurn([&] {
+    ForEachSeatTurn([&] { WithSpecialsRun([&] {
+        rm::RunController& run = SpecialsRun();
         double& from = since[static_cast<std::size_t>(std::clamp(g_adapterSeat, 0, 3))];
+        if (!run.HasActiveRun() || run.phase() != rm::Phase::ArenaActive || (SpecialsOnline() && !OnlineBagIsPlayers())) {
+            from = -1.0;
+            return;
+        }
         const auto& regen = run.state().character.build.empty_ammo_regen;
         const std::uintptr_t hand = EquippedGunSlot();
         const auto handItem = hand ? ReadOr<std::uint32_t>(hand + re5::off::kSlotItemId, 0) : 0u;
@@ -24324,13 +24437,17 @@ void DriveEmptyAmmo(double now) {
         }
         if (now - from < entry->second.seconds) return;
         from = now;
-        const int given = GiveItem("scavenger", heldAmmo, entry->second.rounds);
+        int given = entry->second.rounds;
+        // Online they wait for room in the bag (OweOnlineItem): the ones before still waiting, no more come, as solo has it.
+        if (SpecialsOnline() && g_onlineTraits.owed.Holds(start_items::DeliveredRecord(heldAmmo))) given = 0;
+        else if (SpecialsOnline()) OweOnlineItem(heldAmmo, given, "scavenger");
+        else given = GiveItem("scavenger", heldAmmo, given);
         RM_LOGI("scavenger: every gun dry; %d of %04X for the %s", given, heldAmmo, held->id.c_str());
         if (given > 0) {
             g->notice = "SCAVENGED   " + std::to_string(given) + " ROUNDS";
             g->noticeUntil = now + 2.0;
         }
-    });
+    }); });
 }
 
 // ---- Supply crates (the Ammo on Bosses workshop, 2026-12-10; supply_crates.h) ------------------------------------------------
@@ -25146,7 +25263,7 @@ online_specials::Move SpecialsMoveOf(const std::string& kind) {
 const char* SpecialsMoveName(online_specials::Move move) {
     static const char* const kNames[] = {"special", "dash", "lunge", "burst", "flip", "dodge", "transformation", "strike", "smg", "cover",
                                          "big heal", "end it", "lash", "javelin", "slam", "tornado", "surge", "eruption", "arm sweep",
-                                         "vampiric heal", "arm dance", "leap", "skill", "backup call"};
+                                         "vampiric heal", "arm dance", "leap", "skill", "backup call", "flash grenade"};
     const auto i = static_cast<std::size_t>(move);
     return i < std::size(kNames) ? kNames[i] : "special";
 }
@@ -25343,6 +25460,9 @@ void ApplyGuestSpecials(online_run::HostSession& session, double now) {
         if (use.move == online_specials::Move::Skill && use.stacks == 1) results += HostAppliesGuestSkill(session, use, now);
         // Josh's Call for Backup from the guest (desk josh-online): Sheva beside its player, her slot in the heartbeat.
         if (use.move == online_specials::Move::Ally) results += HostAddsGuestAlly(now);
+        // The guest's flash grenade, by its build (Flash Pouch, the Schoolgirl's; 2026-12-21).
+        if (use.move == online_specials::Move::Flash)
+            session.WithSeatRun(1, [&](rm::RunController& run) { WatchFlash(run.state().character.build, 1, -1, now); });
         // Those its hits threw or staggered (2026-11-30: "the burst doesn't do anything": the host's log says what reacted).
         if (reacted) results = " " + std::to_string(reacted) + " reacting;" + results;
         netprobe::GuestSpecialApplied(epoch, use.revision);
@@ -26953,52 +27073,66 @@ void DropBomblets(const char* why) {
     }
 }
 // An incendiary grenade's hits on enemies, to set burning next tick (the Fire Pouch: "It applies burn (like the
-// element)"): the enemy and the hit's damage.
-std::vector<std::pair<std::uintptr_t, double>> g_grenadeBurns;
+// element)"): the enemy and the hit's damage; online whose grenade it was (the burn's kill is theirs).
+struct GrenadeBurn {
+    std::uintptr_t enemy = 0;
+    double damage = 0.0;
+    int seat = -1;
+};
+std::vector<GrenadeBurn> g_grenadeBurns;
+
+// What a thrown or planted thing's hit has from its player's build (thrown_traits.h). Whose it is is not known offline: the best
+// of the run's players' builds. Online, on the host: its thrower's alone (`seat`), nothing while that is not known. Not `on`
+// when no arena is fought here. Hold g->mutex.
+struct ThrownBy {
+    bool on = false;
+    int seat = -1;
+    throwntraits::Traits traits;
+};
+ThrownBy ThrownTraits(const std::string& cls) {
+    ThrownBy by;
+    if (!g->match.inMatch) return by;
+    if (OnlineArenaOwnsMatch()) {
+        auto* session = OnlineHostSpecialsSession();
+        if (session == nullptr || !g_onlineStageCombat.started || g_onlineStageCombat.cleared) return by;
+        by.seat = OnlineGrenadeThrower(*session, cls);
+        by.on = by.seat >= 0 && session->WithSeatRun(by.seat, [&](rm::RunController& run) { by.traits.Add(run.state().character.build); });
+        return by;
+    }
+    if (!g->run->HasActiveRun() || g->run->phase() != rm::Phase::ArenaActive) return by;
+    by.on = true;
+    ForEachSeatTurn([&] { by.traits.Add(g->run->state().character.build); });
+    return by;
+}
 
 // A hit whose attacker is a hand grenade's unit (uWp06) or an incendiary grenade's (uWp07), while a player of the
 // run has a build with grenade_damage, grenade_blast_m or cluster_bomblets (hand) or incendiary_burns (fire): its
 // damage multiplier, and its enemy noted for the wider blast, the bomblets and the burn (DriveLevelHits lands
-// them). Whose grenade it is is not known: the best of the run's players' builds. Hold g->mutex.
+// them). Hold g->mutex.
 double GrenadeHit(const OutgoingHit& hit) {
-    if (hit.enemy == 0 || hit.attacker == 0 || !g->match.inMatch || !g->run->HasActiveRun() ||
-        g->run->phase() != rm::Phase::ArenaActive) {
-        return 1.0;
-    }
+    if (hit.enemy == 0 || hit.attacker == 0) return 1.0;
     const std::string cls = engine::ClassName(hit.attacker);
+    if (cls != "uWp06" && cls != "uWp07") return 1.0;
+    const ThrownBy by = ThrownTraits(cls);
+    if (!by.on) return 1.0;
+    const throwntraits::Traits& t = by.traits;
     if (cls == "uWp07") {
-        bool burns = false;
-        ForEachSeatTurn([&] { burns = burns || g->run->state().character.build.incendiary_burns; });
-        if (burns && g_grenadeBurns.size() < 64) g_grenadeBurns.emplace_back(hit.enemy, static_cast<double>(hit.damage));
+        if (t.incendiaryBurns && g_grenadeBurns.size() < 64) g_grenadeBurns.push_back({hit.enemy, static_cast<double>(hit.damage), by.seat});
         return 1.0;
     }
-    if (cls != "uWp06") return 1.0;
-    double bonus = 0.0, radius = 0.0, fraction = 0.0, bombletFraction = 0.0, bombletRadius = 0.0;
-    int bomblets = 0;
-    ForEachSeatTurn([&] {
-        const rm::SkinBuild& b = g->run->state().character.build;
-        bonus = std::max(bonus, b.grenade_damage);
-        if (b.grenade_blast_m * 100.0 > radius && b.grenade_blast_fraction > 0.0) {
-            radius = b.grenade_blast_m * 100.0;
-            fraction = b.grenade_blast_fraction;
-        }
-        if (b.cluster_bomblets > bomblets) {
-            bomblets = b.cluster_bomblets;
-            bombletFraction = b.cluster_damage_fraction;
-            bombletRadius = b.cluster_radius_m * 100.0;
-        }
-    });
-    if (bonus <= 0.0 && radius <= 0.0 && bomblets <= 0) return 1.0;
+    if (!t.Grenade()) return 1.0;
+    const double bonus = t.grenadeBonus;
     const double now = Now();
     if (!g_grenadeBlast.open) {
         g_grenadeBlast = {};
         g_grenadeBlast.open = true;
         g_grenadeBlast.at = now;
-        g_grenadeBlast.radius = radius;
-        g_grenadeBlast.fraction = fraction;
-        g_grenadeBlast.bomblets = bomblets;
-        g_grenadeBlast.bombletFraction = bombletFraction;
-        g_grenadeBlast.bombletRadius = bombletRadius;
+        g_grenadeBlast.radius = t.grenadeRadius;
+        g_grenadeBlast.fraction = t.grenadeFraction;
+        g_grenadeBlast.bomblets = t.bomblets;
+        g_grenadeBlast.bombletFraction = t.bombletFraction;
+        g_grenadeBlast.bombletRadius = t.bombletRadius;
+        g_grenadeBlast.seat = by.seat;  // online: its wider blast's kills are its thrower's
     }
     g_grenadeBlast.damage = std::max(g_grenadeBlast.damage, hit.damage * (1.0 + bonus));
     const bool known = std::any_of(g_grenadeBlast.victims.begin(), g_grenadeBlast.victims.end(), [&](const auto& v) { return v.first == hit.enemy; });
@@ -27015,20 +27149,25 @@ double GrenadeHit(const OutgoingHit& hit) {
 
 // Dog Whisperer and Unionized (MrPatriot's perks, the Perk ideas workshop, 2026-12-14: "guns, melee and grenades") on a
 // thrown grenade's hit (a hand grenade's uWp06, an incendiary's uWp07; never through ComputeOutgoingMultiplier): the
-// thrower's multiplier on that enemy (split screen: the seat that last had a grenade in hand, as the kill's credit). 1 for any
-// other hit, and online (the host's run is the session's; a grenade's hit there is no player's). Hold g->mutex.
+// thrower's multiplier on that enemy (split screen: the seat that last had a grenade in hand, as the kill's credit; online its
+// thrower's on the host, 2026-12-21). 1 for any other hit. Hold g->mutex.
 double PerkTargetGrenadeHit(const OutgoingHit& hit) {
-    if (hit.enemy == 0 || hit.attacker == 0 || !g->match.inMatch || !g->run->HasActiveRun() ||
-        g->run->phase() != rm::Phase::ArenaActive) {
-        return 1.0;
-    }
+    if (hit.enemy == 0 || hit.attacker == 0 || !g->match.inMatch) return 1.0;
     const std::string cls = engine::ClassName(hit.attacker);
     if (cls != "uWp06" && cls != "uWp07") return 1.0;
     const std::string target = engine::ClassName(hit.enemy);
-    const bool boss = hit.enemy == g->boss.unit;
-    const int seat = GrenadeThrowerSeat();
+    bool boss = hit.enemy == g->boss.unit;
+    int seat = 0;
     double mult = 1.0;
-    {
+    if (OnlineArenaOwnsMatch()) {
+        auto* session = OnlineHostSpecialsSession();
+        seat = session != nullptr ? OnlineGrenadeThrower(*session, cls) : -1;
+        if (seat < 0) return 1.0;
+        boss = hit.enemy == OnlineBossUnit() || (g_onlineStageCombat.championUnit != 0 && hit.enemy == g_onlineStageCombat.championUnit);
+        session->WithSeatRun(seat, [&](rm::RunController& run) { mult = run.TargetDamageMult(target, boss); });
+    } else {
+        if (!g->run->HasActiveRun() || g->run->phase() != rm::Phase::ArenaActive) return 1.0;
+        seat = GrenadeThrowerSeat();
         SeatTurn turn(seat);
         mult = g->run->TargetDamageMult(target, boss);
     }
@@ -27045,21 +27184,10 @@ double PerkTargetGrenadeHit(const OutgoingHit& hit) {
 // multiplier, and its enemy noted for the wider blast (DriveLevelHits lands it). 1 for any other hit (the
 // user: "I don't know if it does more damage, also the blast should be bigger"). Hold g->mutex.
 double MineHit(const OutgoingHit& hit) {
-    if (hit.enemy == 0 || hit.attacker == 0 || !g->match.inMatch || !g->run->HasActiveRun() ||
-        g->run->phase() != rm::Phase::ArenaActive) {
-        return 1.0;
-    }
-    if (engine::ClassName(hit.attacker) != "uWp0a") return 1.0;
-    double bonus = 0.0, radius = 0.0, fraction = 0.0;
-    ForEachSeatTurn([&] {  // whose bomb it is is not known: the best of the run's players' builds
-        const rm::SkinBuild& b = g->run->state().character.build;
-        bonus = std::max(bonus, b.mine_damage);
-        if (b.mine_blast_m * 100.0 > radius && b.mine_blast_fraction > 0.0) {
-            radius = b.mine_blast_m * 100.0;
-            fraction = b.mine_blast_fraction;
-        }
-    });
-    if (bonus <= 0.0 && radius <= 0.0) return 1.0;
+    if (hit.enemy == 0 || hit.attacker == 0 || engine::ClassName(hit.attacker) != "uWp0a") return 1.0;
+    const ThrownBy by = ThrownTraits("uWp0a");
+    if (!by.on || !by.traits.Mine()) return 1.0;
+    const double bonus = by.traits.mineBonus, radius = by.traits.mineRadius, fraction = by.traits.mineFraction;
     const double now = Now();
     if (radius > 0.0) {
         if (!g_mineBlast.open) {
@@ -27068,6 +27196,7 @@ double MineHit(const OutgoingHit& hit) {
             g_mineBlast.at = now;
             g_mineBlast.radius = radius;
             g_mineBlast.fraction = fraction;
+            g_mineBlast.seat = by.seat;  // online: its wider blast's kills are its thrower's
         }
         g_mineBlast.damage = std::max(g_mineBlast.damage, hit.damage * (1.0 + bonus));
         const bool known = std::any_of(g_mineBlast.victims.begin(), g_mineBlast.victims.end(), [&](const auto& v) { return v.first == hit.enemy; });
@@ -28318,7 +28447,9 @@ void DriveLevelHits(double now) {
         g_rodStuns.clear();
         g_levelLogged.clear();
         for (LevelSeatState& s : g_levelSeats) s.blastOpen = false;
-        g_mineBlast.open = false;
+        // The blast that ended the arena too: else it goes off again at the next one's start (2026-12-21).
+        for (MineBlast* blast : {&g_mineBlast, &g_grenadeBlast, &g_launcherBlast}) blast->open = false;
+        g_grenadeBurns.clear();
         DropBomblets("the arena is over");
         return;
     }
@@ -28622,9 +28753,11 @@ void DriveLevelHits(double now) {
     // An incendiary grenade's hits burn as the Incendiary element (its own numbers, of the grenade's hit).
     if (!g_grenadeBurns.empty()) {
         const rm::ElementDef* fire = g->content->FindElement(rm::Element::Incendiary);
-        for (const auto& [enemy, damage] : g_grenadeBurns) {
+        for (const auto& [enemy, damage, seat] : g_grenadeBurns) {
             if (fire == nullptr || !alive(enemy)) continue;
+            const int procBefore = std::exchange(g_procSeat, seat >= 0 ? seat : g_procSeat);  // online: the burn's kill is its thrower's
             const bool lit = Ignite(enemy, damage * fire->dps_fraction, fire->seconds, now);
+            g_procSeat = procBefore;
             if (LevelLog("grenade_burn")) {
                 RM_LOGI("grenades: an incendiary grenade sets %s burning (%.0f a second for %.0f s)%s", engine::ClassName(enemy).c_str(),
                         damage * fire->dps_fraction, fire->seconds, lit ? "" : ", already burning");
@@ -33848,13 +33981,35 @@ void StepSpecial(double now) {
 // Piers's Overcharge (the build's overcharge; the user's Skin Workshop pick, 2026-11-30): a charged gun hit's bolt, along the
 // line from the shooter through the enemy hit, up to range_m: every enemy within width_m of it takes `damage` (the one hit
 // too) and a lightning arc from the gun. OVERCHARGED shows once a charge is ready.
-struct OverchargeBolt {
-    std::uintptr_t enemy = 0, attacker = 0;
-    double at = 0.0;
-};
-std::vector<OverchargeBolt> g_overchargeBolts;
+// Online the host flies both players' bolts (their hits and their enemies are its own) and says the guest's to its PC, which
+// draws it from its player's gun (online_traits_drive.inc); each PC says OVERCHARGED for its own player there.
+std::vector<std::uintptr_t> EnemiesOnBolt(std::uintptr_t attacker, std::uintptr_t enemy, const rm::SkinBuild::Overcharge& oc) {
+    float from[3] = {}, through[3] = {};
+    UnitPosition(attacker, from);
+    UnitPosition(enemy, through);
+    const float dx = through[0] - from[0], dz = through[2] - from[2];
+    const float length = std::sqrt(dx * dx + dz * dz);
+    if (length < 1.0f) return {};
+    const float ux = dx / length, uz = dz / length;
+    const float range = static_cast<float>(oc.range_m * 100.0), width = static_cast<float>(oc.width_m * 100.0);
+    std::vector<std::uintptr_t> out;
+    for (const engine::EnemyState& e : engine::ReadEnemyStates()) {
+        if (e.hp <= 0) continue;
+        float at[3] = {};
+        UnitPosition(e.object, at);
+        const float ex = at[0] - from[0], ez = at[2] - from[2];
+        const float along = ex * ux + ez * uz;
+        if (along >= 0.0f && along <= range && std::fabs(ex * uz - ez * ux) <= width) out.push_back(e.object);
+    }
+    return out;
+}
 
+void DriveOnlineOvercharge(double now);  // online_traits_drive.inc, below
 void DriveOvercharge(double now) {
+    if (OnlineArenaOwnsMatch()) {
+        DriveOnlineOvercharge(now);
+        return;
+    }
     static bool shown = false;
     const bool charged = g->run->HasActiveRun() && g->run->Overcharged();
     if (charged && !shown) {
@@ -33869,32 +34024,13 @@ void DriveOvercharge(double now) {
         SeatTurn turn(SeatTurn::OfUnit(b.attacker));
         const auto& oc = g->run->state().character.build.overcharge;
         if (oc.every <= 0) continue;
-        float from[3] = {}, through[3] = {};
-        UnitPosition(b.attacker, from);
-        UnitPosition(b.enemy, through);
-        const float dx = through[0] - from[0], dz = through[2] - from[2];
-        const float length = std::sqrt(dx * dx + dz * dz);
-        if (length < 1.0f) continue;
-        const float ux = dx / length, uz = dz / length;
-        const float range = static_cast<float>(oc.range_m * 100.0), width = static_cast<float>(oc.width_m * 100.0);
         const int damage = static_cast<int>(std::lround(oc.damage));
-        int struck = 0;
-        for (const engine::EnemyState& e : engine::ReadEnemyStates()) {
-            if (e.hp <= 0) continue;
-            float at[3] = {};
-            UnitPosition(e.object, at);
-            const float ex = at[0] - from[0], ez = at[2] - from[2];
-            const float along = ex * ux + ez * uz;
-            if (along < 0.0f || along > range || std::fabs(ex * uz - ez * ux) > width) continue;
-            if (SpecialsOnline()) {
-                StrikeEnemy(e.object, damage, -1, now);
-            } else if (director::Damage(e.object, damage)) {
-                g_specialVictims[e.object] = now;
-            }
-            AddArc(0, e.object, now, 0.45);
-            ++struck;
+        const auto struck = EnemiesOnBolt(b.attacker, b.enemy, oc);
+        for (const std::uintptr_t enemy : struck) {
+            if (director::Damage(enemy, damage)) g_specialVictims[enemy] = now;
+            AddArc(0, enemy, now, 0.45);
         }
-        RM_LOGI("overcharge: a bolt through %d enemies (%d each, %.0f m)", struck, damage, oc.range_m);
+        RM_LOGI("overcharge: a bolt through %zu enemies (%d each, %.0f m)", struck.size(), damage, oc.range_m);
     }
 }
 
@@ -34078,43 +34214,42 @@ bool ThrowOffGrabber(std::uintptr_t player, std::uintptr_t grabber) {
     return false;
 }
 
-void DriveGrabBreak(double now) {
-    rm::RunController& run = *g->run;
-    if (!run.HasActiveRun() || run.phase() != rm::Phase::ArenaActive || (!run.BreaksGrabs(now) && !g->devBreakGrabs)) {
-        return;
-    }
-    const auto local = engine::LocalPlayer();
-    if (!local) return;
-    const auto action = ReadOr<std::uintptr_t>(local + re5::off::kPlayerAction, 0);
+// The hold `player` is in, a cEmNN..._PL class ("" none): its action and that class.
+std::string PlayerHold(std::uintptr_t player, std::uintptr_t& action) {
+    action = player ? ReadOr<std::uintptr_t>(player + re5::off::kPlayerAction, 0) : 0;
     const std::string name = action ? engine::ClassName(action) : std::string();
     const bool hold = name.size() > 3 && name.compare(name.size() - 3, 3, "_PL") == 0 && name.find("Esc") == std::string::npos;
-    if (!hold) {
-        g_grabBroken = 0;
-        return;
+    return hold ? name : std::string();
+}
+
+// One try at the hold `player` is in (`broken`: the hold action tried last). True when it was made to let go. `boss`: the
+// arena's boss here. `own`: a player of this PC, whose own action the mod may start; the partner's copy is its PC's to move (the
+// grabber's reaction frees it there, and that PC starts the release some holds need: DriveOnlineGrabs).
+bool BreakGrab(std::uintptr_t player, std::uintptr_t& broken, std::uintptr_t boss, bool own) {
+    std::uintptr_t action = 0;
+    const std::string name = PlayerHold(player, action);
+    if (name.empty()) {
+        broken = 0;
+        return false;
     }
-    if (action == g_grabBroken) return;
-    g_grabBroken = action;
+    if (action == broken) return false;
+    broken = action;
     const std::string family = name.substr(0, 5);
     const auto freed = [&](const char* how) {
-        g->notice = "GRAB BROKEN";
-        g->noticeUntil = now + 1.2;
-        RM_LOGI("grab immunity: %s %s", name.c_str(), how);
+        RM_LOGI("grab immunity: %s%s %s", own ? "" : "the partner's: ", name.c_str(), how);
+        return true;
     };
     // Uroboros Wesker's drill (his hold keeps no grabber the mod knows): the arena's boss lets go
     // through its own release once its DrillWait holds him.
     if (family == "cEm82") {
-        const std::uintptr_t boss = g->boss.unit;
         const BossHold* h = boss ? LethalHold(engine::CurrentActionName(boss)) : nullptr;
         if (h == nullptr) {
-            g_grabBroken = 0;  // not yet holding him: asked again on the next frame
-            return;
+            broken = 0;  // not yet holding him: asked again on the next frame
+            return false;
         }
-        if (ReleaseHold(boss, *h)) {
-            freed("let go (his release)");
-        } else {
-            RM_LOGI("grab immunity: %s kept (no release found)", name.c_str());
-        }
-        return;
+        if (ReleaseHold(boss, *h)) return freed("let go (his release)");
+        RM_LOGI("grab immunity: %s kept (no release found)", name.c_str());
+        return false;
     }
     const GrabFamily* f = nullptr;
     for (const GrabFamily& k : kGrabFamilies) {
@@ -34125,43 +34260,58 @@ void DriveGrabBreak(double now) {
     const auto hp = grabber ? engine::ReadHp(grabber) : std::nullopt;
     if (cls.rfind("uEm", 0) != 0 || !hp || hp->hp <= 0) {
         RM_LOGI("grab immunity: %s, no grabber found (%s); left to the game", name.c_str(), cls.empty() ? "none" : cls.c_str());
-        return;
+        return false;
     }
     // A Uroboros' grab: let go through its own escape once it holds him (kLethalHolds); while it
     // still reaches for him, asked again on the next frame.
     if (cls == "uEm40" || cls == "uEm41") {
         const BossHold* h = LethalHold(engine::CurrentActionName(grabber));
         if (h == nullptr) {
-            g_grabBroken = 0;
-            return;
+            broken = 0;
+            return false;
         }
-        if (ReleaseHold(grabber, *h)) {
-            freed(("by " + cls + ": let go (its escape)").c_str());
-        } else {
-            RM_LOGI("grab immunity: %s by %s kept its hold (no escape found)", name.c_str(), cls.c_str());
-        }
-        return;
+        if (ReleaseHold(grabber, *h)) return freed(("by " + cls + ": let go (its escape)").c_str());
+        RM_LOGI("grab immunity: %s by %s kept its hold (no escape found)", name.c_str(), cls.c_str());
+        return false;
     }
     if (f == nullptr) {
         RM_LOGI("grab immunity: %s by %s, a hold the mod does not know; left to the game", name.c_str(), cls.c_str());
-        return;
+        return false;
     }
     if (name == "cEm20ActAtkExecKill_PL") {
         RM_LOGI("grab immunity: %s by %s, its kill already under way; left to the game", name.c_str(), cls.c_str());
-        return;
+        return false;
     }
     const std::string reaction = StartGrabberReaction(grabber, *f);
-    const bool released = f->releaseAction >= 0 && StartPlayerAction(local, f->releaseAction);
+    const bool released = own && f->releaseAction >= 0 && StartPlayerAction(player, f->releaseAction);
     if (reaction.empty() && !released) {
         RM_LOGI("grab immunity: %s by %s kept its grab (no reaction started, the player not released)", name.c_str(), cls.c_str());
-        return;
+        return false;
     }
     std::string how = "by " + cls + ": " + (reaction.empty() ? std::string("no reaction") : "thrown off (" + reaction + ")");
-    if (f->releaseAction >= 0) {
+    if (own && f->releaseAction >= 0) {
         how += released ? ", the player let go (his action " + std::to_string(f->releaseAction) + ")" : ", the player's release refused";
     }
-    freed(how.c_str());
+    return freed(how.c_str());
 }
+
+void SayGrabBroken(double now) {
+    g->notice = "GRAB BROKEN";
+    g->noticeUntil = now + 1.2;
+}
+
+void DriveOnlineGrabs(double now);  // online_traits_drive.inc, below: both players' on the host, the guest's own on its PC
+void DriveGrabBreak(double now) {
+    if (OnlineArenaOwnsMatch()) {
+        DriveOnlineGrabs(now);
+        return;
+    }
+    rm::RunController& run = *g->run;
+    if (!run.HasActiveRun() || run.phase() != rm::Phase::ArenaActive || (!run.BreaksGrabs(now) && !g->devBreakGrabs)) return;
+    if (BreakGrab(engine::LocalPlayer(), g_grabBroken, g->boss.unit, true)) SayGrabBroken(now);
+}
+
+#include "online_traits_drive.inc"  // what an online player's perks and outfit give them (2026-12-21)
 
 // A special button means something now: the build's own (0..3: Battle Suit Jill's four), a charm's transformation's own
 // button (2), or while it lasts its moves (0..6).
@@ -34768,11 +34918,16 @@ void RestoreLayerSpeeds() {
     }
 }
 
+// Online each PC its own player, by the run its specials are on; the guest's speed is the host's word (its run there has the
+// gains of its kills: ArenaTraits::moveSpeed).
 void ApplyMoveSpeed() {
-    rm::RunController& run = *g->run;
+    rm::RunController& run = SpecialsRun();
     const double now = Now();
     // The build's speed, less a cryo elite's chill (its hits; the user's elites, 2026-11-23).
-    const double bonus = (run.HasActiveRun() ? run.state().stats.move_speed + run.CharmStats().move_speed : 0.0) - EliteChill(g_adapterSeat, now);
+    const double own = g_specialsSide == SpecialsSide::OnlineGuest ? OnlineGuestSpeedBonus()
+                       : run.HasActiveRun()                         ? run.state().stats.move_speed + run.CharmStats().move_speed
+                                                                    : 0.0;
+    const double bonus = own - EliteChill(g_adapterSeat, now);
     const double mult = std::clamp(1.0 + bonus, kSpeedMultMin, kSpeedMultMax);
     const auto local = engine::LocalPlayer();
     const bool arena = local && run.HasActiveRun() && run.phase() == rm::Phase::ArenaActive && g->match.inMatch;
@@ -35693,8 +35848,7 @@ void UpdateMatchStatus() {
             // A boss arena (M6): the digits are the boss's health in percent, the label its name.
             if (const rm::MapBoss* boss = ArenaBossNow()) {
                 const auto hp = g->boss.unit ? engine::ReadHp(g->boss.unit) : std::nullopt;
-                const int percent = hp && hp->max > 0 ? std::clamp((hp->hp * 100 + hp->max - 1) / hp->max, 0, 99)
-                                                      : (g->boss.dead ? 0 : 99);
+                const int percent = ownhud::BossPercent(hp ? hp->hp : 0, hp ? hp->max : 0, g->boss.dead ? 0 : 99);
                 counter = digits ? percent : -1;
                 percents = true;
                 clocks = false;
@@ -35732,6 +35886,11 @@ void UpdateMatchStatus() {
         if (wave.displayPhase == 1) {
             hud.center = (digits ? std::string() : std::to_string(wave.displayRemaining) + " ") +
                          (wave.displayRemaining == 1 ? "ENEMY LEFT" : "ENEMIES LEFT");
+            if (const auto boss = OnlineBossTop()) {
+                onlineCounter = digits ? boss->percent : -1;
+                percents = true;
+                hud.center = (digits ? std::string() : std::to_string(boss->percent) + " PERCENT ") + boss->name;
+            }
             if (wave.fallenSeats) hud.notice = (wave.fallenSeats & (wave.isHost ? 1 : 2))
                 ? "YOU ARE DOWN   BACK NEXT ARENA" : "PARTNER DOWN   CLEAR THE ARENA TO REVIVE";
             if (Now() < wave.pickupNoticeUntil) hud.notice = wave.pickupNotice;
@@ -35751,6 +35910,7 @@ void UpdateMatchStatus() {
                     const double left = std::max(0.0, st.timeLeftTenths / 10.0 - std::max(0.0, Now() - wave.hudReceivedAt));
                     onlineCounter = digits ? static_cast<int>(std::ceil(left)) : -1;
                     clocks = true;
+                    percents = false;
                     hud.center = digits ? std::string("SECONDS LEFT") : Clock(left) + " LEFT";
                 }
                 std::string contract;
@@ -39400,7 +39560,7 @@ private:
         kill.enemy_id = EnemyKillId(r.enemy, r.maxHp);
         const auto outcome = g->run->OnEnemyKilled(kill);
         if (!outcome.procs.empty()) QueueProcs(r.enemy, outcome.procs);
-        RefillHeldGun(outcome.refill_fraction, kill.now);
+        RefillHeldGun(outcome.refill_fraction, kill.now, g->run->state().character.build);
         RefillHeldRounds(outcome.refill_rounds);
         ReloadHeldGunOnMelee(outcome.melee_reload);
         if (outcome.counted) {
@@ -39558,7 +39718,6 @@ private:
         probe::OnGameTick();
         if (g->settings.devMenuProbe) menuprobe::OnGameTick();
         TickLocked();
-        ApplyOnlineFlagWatch();  // test builds: the online flag's watch on or off, with the mod's lock let go
         const auto stageUi = ServiceOnlineStageUi();
         if (stageUi == online_stage_ui::HostStatus::LostOwnership) {
             g_onlineStageUiLost = true;
@@ -39838,6 +39997,7 @@ private:
         WatchLobbyPads(now);
         WatchHandDevices(now);  // what each player plays with (gun_cells_drive.inc)
         { ProfileScope p("tick:DriveOnlineSpecials"); DriveOnlineSpecials(now); }  // M11b B6
+        { ProfileScope p("tick:DriveOnlineTraits"); DriveOnlineTraits(now); }  // what online players' perks give them
         { ProfileScope p("tick:StepPartnerLook"); StepPartnerLook(now); }  // his Uroboros and moves on the copy (2026-11-30)
         { ProfileScope p("tick:KeepBackGuns"); KeepBackGuns(); }  // the back gun's place after a borrowed motion
         { ProfileScope p("tick:DriveOnlineMenuLock"); DriveOnlineMenuLock(); }  // the player still under online Rogue screens
@@ -39855,10 +40015,12 @@ private:
             DriveGrabWatch(now);  // the grab log (Discord "Very Invisible Reaper", 2026-12-12)
             DriveJumpDown(now);
             WatchEquippedWeapon(now);
-            ApplyMoveSpeed();
-            RefuelFlamethrower(now);
-            DriveRegen(now);   // Sherry's Regeneration (skins round 1)
-            SyncBuildStackSlots();
+            WithSpecialsRun([&] {  // online this PC's player's (2026-12-21, the "Online: the next steps" workshop)
+                ApplyMoveSpeed();
+                RefuelFlamethrower(now);
+                DriveRegen(now);   // Sherry's Regeneration (skins round 1)
+                SyncBuildStackSlots();
+            });
             HideHolsteredFlamethrower(now);
             UpdateFlameStreamLook(now);
             DriveFlameStream(now);
@@ -40072,7 +40234,6 @@ private:
         DriveSeason(now);  // the season's looks, the Steam link's wait, the look in the lobby
         DriveQolScreens();  // the daily countdown and the shop's health as they change (the QoL Ideas workshop)
         DriveSendLogs(now);  // test builds: the online session watched, the logs sent from the menus (send_logs_drive.inc)
-        DriveOnlineFlagWatch();  // test builds: which game code clears RE5's online flag (online_flag_watch.inc)
         DriveUpdateNotice();  // once a start at the menus: is a newer version out? (update_notice.inc)
         DriveTestGuide(now);  // test builds: the proofs, the guide's strip, what the run's questions are about (test_guide.inc)
         const bool onlineHold = BindOnlineDeathPair();
@@ -40284,8 +40445,9 @@ void DrawHud(const rm::RunSnapshot& s) {
     if (g->onlineWave.displayPhase == 1 && g_onlineStageStartup && g_onlineStageStartup->wonStart) {
         tag.cardTitle = "BACK TO ARENA " + std::to_string(g->onlineWave.arenaNumber) + "'S REWARD";
     } else if (g->onlineWave.displayPhase == 1) {
+        const auto boss = OnlineBossTop();
         tag.cardTitle = "ROGUE ARENA " + std::to_string(g->onlineWave.arenaNumber) + "   " +
-                        std::to_string(g->onlineWave.displayRemaining) + " ENEMIES LEFT";
+                        (boss ? boss->name + " " + std::to_string(boss->percent) + "%" : std::to_string(g->onlineWave.displayRemaining) + " ENEMIES LEFT");
         if (const auto resources = OnlineCombatHud()) {
             std::string l = rm::NairaText(resources->supplies) + "   CREDITS +" + std::to_string(resources->creditsPending);
             if (resources->seats[g->onlineWave.isHost ? 0 : 1].keysNeeded) l += "   KEYS " + std::to_string(resources->keys);
@@ -41039,7 +41201,6 @@ void DriveFinishModels(double now) {
 }
 
 #include "online_gun_looks.inc"  // o-looks: your grid to the partner's copy, its hands, both players' named guns
-#include "online_flag_watch.inc"  // RE5's online flag watched in a test build's online match (online_flag_watch.h)
 
 // The seats' records with a picture of their own (DriveBesideModels, this tick's turns) to the HUD's hooks; told when they change.
 void PublishBesidePictures() {

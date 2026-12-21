@@ -35,7 +35,7 @@ constexpr bool RoomFor(std::size_t used, std::size_t capacity, std::size_t size,
 // snapshot and readiness: 5 seconds without one and the pair is lost; the handshake: 12). Last: said once (the match stopped,
 // this PC no longer ready).
 enum class Say { Again, Pulse, Last };
-inline constexpr std::size_t kPulseShare = 2 * (480 + kQueued);  // room for a snapshot and a readiness
+inline constexpr std::size_t kPulseShare = 2 * (520 + kQueued);  // room for a snapshot and a readiness
 
 // What goes into the queue now. Messages that only say something together (the shop's 8, a reward's parts) go in all at once or
 // not at all. While such a group waits for room the others leave it theirs, or on a bad link they would fill each gap; but a

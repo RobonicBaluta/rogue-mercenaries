@@ -210,6 +210,32 @@ inline bool ValidPerks(const ArenaPerks& p) {
     }
     return true;
 }
+// What the guest's perks and outfit did on the host (2026-12-21, the "Online: the next steps" workshop: "the 29 perks and 7
+// outfits that do less online"). Its kills and hits are the host's to count, but its bag, its guns and its body are its own
+// PC's, so the host says what they earned and the guest gives it to its player (online_traits.h): the items (each one's total
+// this run, counted on, those changed last), the gun refills and reloads, the grabs the host broke for it, its move speed as a
+// share of the game's (per mille), whether its next shot is overcharged, and its last bolt with the enemy it went through.
+struct ArenaTraits {
+    static constexpr std::size_t kMax = 6;
+    static constexpr std::uint16_t kGameSpeed = 1000;
+    std::uint8_t count = 0;
+    std::array<ArenaRound, kMax> items{};
+    std::uint16_t refills = 0, reloads = 0;   // counted on (they may wrap)
+    std::uint8_t grabs = 0, bolts = 0;        // ... and these
+    std::uint16_t boltEnemy = 0;              // its network id
+    std::uint16_t moveSpeed = kGameSpeed;
+    bool charged = false;
+    bool operator==(const ArenaTraits&) const = default;
+};
+inline bool ValidTraits(const ArenaTraits& t) {
+    if (t.count > ArenaTraits::kMax || t.moveSpeed < 100 || t.moveSpeed > 4000) return false;
+    for (std::size_t i = 0; i < ArenaTraits::kMax; ++i) {
+        if (i >= t.count ? !(t.items[i] == ArenaRound{}) : t.items[i].item == 0) return false;
+        for (std::size_t j = 0; j < i && i < t.count; ++j)
+            if (t.items[j].item == t.items[i].item) return false;  // each item once
+    }
+    return true;
+}
 struct ArenaHud {
     std::int64_t supplies = 0, creditsPending = 0;
     std::int32_t keys = 0;
@@ -240,6 +266,8 @@ struct ArenaHud {
     std::array<std::uint32_t, 2> named{};
     // 2026-12-20 (the Custom UI workshop): the guest's perks at work (ArenaPerks).
     ArenaPerks perks;
+    // 2026-12-21: what the guest's perks and outfit did on the host (ArenaTraits).
+    std::optional<ArenaTraits> traits;
     bool operator==(const ArenaHud&) const = default;
 };
 
@@ -342,8 +370,10 @@ constexpr std::size_t kGunsAt = kStopAt + kStopSize;  // 464 until 2026-12-20 (o
 constexpr std::size_t kGunsSize = 8;                  // the host's mask 4, the guest's 4 (online_gun_looks.h)
 constexpr std::size_t kPerksAt = kGunsAt + kGunsSize;  // 472 until 2026-12-20 (the Custom UI workshop); then the guest's perks at work:
 constexpr std::size_t kPerksSize = ArenaPerks::kMax * 2;  // each one's place in perks.json from 1, then each one's percent
-constexpr std::size_t kPacketSize = kPerksAt + kPerksSize;
-static_assert(kPacketSize == 480, "the arena packet's size (net_probe.cpp checks it)");
+constexpr std::size_t kTraitsAt = kPerksAt + kPerksSize;  // 480 until 2026-12-21; then what the guest's traits did (ArenaTraits):
+constexpr std::size_t kTraitsSize = 16 + ArenaTraits::kMax * 4;  // flag, count, charged, grabs; refills 2, reloads 2; speed 2, bolts, 0; bolt's enemy 2, 0, 0; each item 2, its total 2
+constexpr std::size_t kPacketSize = kTraitsAt + kTraitsSize;
+static_assert(kPacketSize == 520, "the arena packet's size (net_probe.cpp checks it)");
 // A clear's packet (no HUD) since 2026-12-21: the stage's end's details where the HUD's incoming block goes (ArenaClearDetail):
 // flag 1, deaths, contract kind, flags (1 met, 2 a pick follows); best chain, hits, melee kills, target 2 each; the pick's tier,
 // 0; pay 4, deposit 4; then each seat's kills (10 each): headshots, melee, explosive, handgun 2 each, flags (1 another gun's or
@@ -469,6 +499,7 @@ inline bool Valid(const Message& m) {
         if (h.skills && !ValidSkills(*h.skills)) return false;
         if (h.stop && !ValidStop(*h.stop)) return false;
         if (!ValidPerks(h.perks)) return false;
+        if (h.traits && !ValidTraits(*h.traits)) return false;
         if (h.specials && !ValidAllySlot(h.specials->ally)) return false;
         if (h.look && !wesker::Valid(*h.look)) return false;
         if (s.phase != ArenaPhase::Active || h.keys < 0 || h.supplies < 0 || h.creditsPending < 0 ||
@@ -638,6 +669,23 @@ inline bool Encode(const Message& m, Packet& out) {
         for (std::size_t i = 0; i < ArenaPerks::kMax; ++i) {
             out[kPerksAt + i] = h.perks.perk[i];
             out[kPerksAt + ArenaPerks::kMax + i] = h.perks.percent[i];
+        }
+        if (h.traits) {
+            const ArenaTraits& t = *h.traits;
+            auto* p = out.data() + kTraitsAt;
+            p[0] = 1;
+            p[1] = t.count;
+            p[2] = t.charged ? 1 : 0;
+            p[3] = t.grabs;
+            Write16(p + 4, t.refills);
+            Write16(p + 6, t.reloads);
+            Write16(p + 8, t.moveSpeed);
+            p[10] = t.bolts;
+            Write16(p + 12, t.boltEnemy);
+            for (std::size_t i = 0; i < t.count; ++i) {
+                Write16(p + 16 + i * 4, t.items[i].item);
+                Write16(p + 18 + i * 4, t.items[i].total);
+            }
         }
         if (h.look) {
             auto* p = out.data() + kLookAt;
@@ -860,6 +908,21 @@ inline bool Decode(const std::uint8_t* bytes, std::size_t size, Message& out) {
             h.perks.percent[i] = bytes[kPerksAt + ArenaPerks::kMax + i];
         }
         if (!ValidPerks(h.perks)) return false;
+        if (const auto* tp = bytes + kTraitsAt; tp[0] == 1 && tp[1] <= ArenaTraits::kMax && tp[2] <= 1 && !tp[11] && !tp[14] && !tp[15]) {
+            auto& t = h.traits.emplace();
+            t.count = tp[1];
+            t.charged = tp[2] == 1;
+            t.grabs = tp[3];
+            t.refills = Read16(tp + 4);
+            t.reloads = Read16(tp + 6);
+            t.moveSpeed = Read16(tp + 8);
+            t.bolts = tp[10];
+            t.boltEnemy = Read16(tp + 12);
+            for (std::size_t i = 0; i < ArenaTraits::kMax; ++i) t.items[i] = ArenaRound{Read16(tp + 16 + i * 4), Read16(tp + 18 + i * 4)};
+            if (!ValidTraits(t)) return false;
+        } else if (std::any_of(tp, tp + kTraitsSize, [](std::uint8_t b) { return b != 0; })) {
+            return false;
+        }
         if (const auto* lp = bytes + kLookAt; lp[0] == 1 && !lp[5] && !lp[6] && !lp[7]) {
             h.look = wesker::Look{lp[1], static_cast<wesker::Move>(lp[2]), lp[3], lp[4]};
             if (!wesker::Valid(*h.look)) return false;

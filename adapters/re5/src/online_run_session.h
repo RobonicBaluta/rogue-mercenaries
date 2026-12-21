@@ -513,6 +513,14 @@ public:
         return Player{run_->state().character_id, run_->state().skin_id};
     }
 
+    // The build a seat's run plays (its character, outfit and perks), in a fight or between two. Empty without a run.
+    std::optional<rm::SkinBuild> SeatBuild(int seat) {
+        if (!run_ || seat < 0 || seat >= run_->SeatCount()) return std::nullopt;
+        rm::SeatScope scope(*run_, seat);
+        if (!scope.ok()) return std::nullopt;
+        return run_->state().character.build;
+    }
+
     // A sale in the shop's ORGANIZE (M11b B5, 2026-11-29): `count` of `item` (the content's game item) from the seat's grid,
     // at the seat's run value (half the shop's price; a gun at the rarity the seat holds it at), credited to the shared Naira;
     // a sold gun leaves the seat's run. Empty when the seat is not shopping or the item sells for nothing.
@@ -1030,13 +1038,25 @@ public:
         if (!scope.ok()) return ignored;
         kill.enemy_id = it->second;
         std::vector<rm::HealRequest> heals;
+        const std::size_t grantsBefore = run_->state().item_grants.size();
         auto outcome = run_->OnEnemyKilled(kill, &heals);
-        if (outcome.counted && !heals.empty() && seat >= 0 && kill.by_player && kill.grant_seat_effects) {
+        if (outcome.counted && !heals.empty() && seat >= 0 && kill.grant_seat_effects) {
             unpricedKillHeals_[seat].push_back(std::move(heals));
             SettleKillHeals(seat);
         }
+        // What the kill itself gave its player goes to their bag now; the arena's last kill's goes with the clear's items.
+        if (outcome.counted && !outcome.arena_complete && seat >= 0) {
+            auto& given = killGrants_[static_cast<std::size_t>(seat)];
+            for (auto& grant : run_->TakeItemGrantsFrom(grantsBefore)) given.push_back(std::move(grant));
+        }
         if (outcome.counted) live_.erase(it);
         return outcome;
+    }
+    // The items `seat`'s kills gave since it was last asked (a perk's grenade, a chain's, the Reloading Tool's rounds): solo has
+    // them in the bag at once, and an online player got them with the arena's reward until 2026-12-21.
+    std::vector<rm::ItemGrant> TakeKillGrants(int seat) {
+        if (seat < 0 || seat >= 2) return {};
+        return std::exchange(killGrants_[static_cast<std::size_t>(seat)], {});
     }
 
     rm::Result<rm::ArenaResult> FinishArena(double now) {
@@ -1793,6 +1813,7 @@ private:
     std::array<bool, 2> holds_{};
     std::array<std::vector<rm::ItemGrant>, 2> stopQueue_;
     std::array<std::vector<std::vector<rm::HealRequest>>, 2> unpricedKillHeals_;
+    std::array<std::vector<rm::ItemGrant>, 2> killGrants_;  // each seat's kills' items not taken yet (TakeKillGrants)
     std::array<std::uint32_t, 2> earnedHealHp_{};
     std::shared_ptr<const rm::Content> content_;
     rm::Profile profile_;  // copy, with no persistence sink

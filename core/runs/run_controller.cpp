@@ -1375,7 +1375,7 @@ Result<std::string> RunController::ResumeRun() {
         view.character = ApplySkin(*ch, *skin);
         for (const auto& [id, stacks] : view.perks) {
             const PerkDef* def = content_->FindPerk(id);
-            if (def != nullptr && def->build) ApplyPerkBuild(view.character.build, online_run_ ? OnlinePerkBuild(*def->build) : *def->build);
+            if (def != nullptr && def->build) ApplyPerkBuild(view.character.build, *def->build);
         }
         ApplyCharmSpecial(view.character.build);
         return true;
@@ -2231,7 +2231,7 @@ void RunController::EquipSeat(const CharacterDef& character) {
     // A perk's rule with its cost changes the run's build (Boulder Puncher, Superior Being).
     for (const auto& [id, stacks] : run_.perks) {
         const PerkDef* def = content_->FindPerk(id);
-        if (def != nullptr && def->build) ApplyPerkBuild(run_.character.build, online_run_ ? OnlinePerkBuild(*def->build) : *def->build);
+        if (def != nullptr && def->build) ApplyPerkBuild(run_.character.build, *def->build);
     }
     // Ascension's Cursed start: one of the "?" stops' curses, each player its own; a kind first (Frailty, Dull Blades, Empty
     // Pockets, Marked, Shaky Hands: a curse's name before its ':'), then one of that kind.
@@ -3791,8 +3791,8 @@ KillOutcome RunController::OnEnemyKilled(const KillEvent& kill, std::vector<Heal
                 BonusOnKill(a, kill, nullptr);
             }
         }
-        // Online a kill nobody is credited with that a player held in a move (KillEvent::card's melee) is that player's melee
-        // kill for a stop's melee contract (the Bounty Board online, 2026-12-20: both players' melee kills count).
+        // Online a kill nobody is credited with that a player held in a move (KillEvent::card's melee; since 2026-12-21 only one
+        // that fell with its boss) is that player's melee kill for a stop's melee contract (the Bounty Board online, 2026-12-20).
         if (!playerKill && online_run_ && kill.card && kill.card->melee) ++a.melee_kills;
         if (playerKill) {
             ++a.player_kills;
@@ -4204,6 +4204,14 @@ std::vector<std::string> RunController::EquippedPerks(std::string_view character
     for (PerkCategory c : {PerkCategory::Style, PerkCategory::Supply, PerkCategory::Support}) {
         if (const PerkDef* def = EquippedPerk(character_id, c)) out.push_back(def->id);
     }
+    return out;
+}
+
+std::vector<ItemGrant> RunController::TakeItemGrantsFrom(std::size_t first) {
+    if (first >= run_.item_grants.size()) return {};
+    const auto from = run_.item_grants.begin() + static_cast<std::ptrdiff_t>(first);
+    std::vector<ItemGrant> out(std::make_move_iterator(from), std::make_move_iterator(run_.item_grants.end()));
+    run_.item_grants.erase(from, run_.item_grants.end());
     return out;
 }
 
@@ -4748,7 +4756,9 @@ Result<ArenaResult> RunController::CompleteArena(double now, ArenaEnd end) {
                     continue;
                 }
                 if (ef.kind != EffectKind::SuppliesOnArenaClear) continue;
-                if (ef.require_no_damage && !a.Untouched()) continue;
+                // Clean Sweep, a stop's Clean Hands: split screen by the team's hits; online by the player's own (2026-12-21, the
+                // "Online: the next steps" workshop: "Clean Sweep goes by the hits you take yourself").
+                if (ef.require_no_damage && !(online_run_ ? a.SeatUntouched(ActiveSeat()) : a.Untouched())) continue;
                 if (CreditSupplies(ArenaTx(a.arena, "clear:perk:" + id), RoundAmount(ef.AtStacks(stacks).amount), id)) {
                     Event t = MakeEvent(EventType::PerkTriggered);
                     t.Add("source", id).Add("trigger", "arena_clear");
@@ -7351,6 +7361,10 @@ int RunController::FeedSpecials(double now, int kills) {
     k.now = now;
     k.by_player = true;
     for (int i = 0; i < kills; ++i) ChargeSkillsOnKill(k, true);
+    // Claire's Harvardville (special_refund_per_kill): her charge that much sooner a kill, as OnEnemyKilled counts it (online
+    // the guest's own clock for it is this run's; its kills are the host's; 2026-12-21).
+    if (const double refund = run_.character.build.special_refund_per_kill; refund > 0.0 && run_.character.build.special.Any())
+        run_.specials[0].ready_at -= refund * kills;
     return kills;
 }
 

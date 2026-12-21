@@ -528,10 +528,6 @@ CharacterDef ApplySkin(const CharacterDef& def, const SkinDef& skin);
 /// Being): category damage, melee damage and rarity shift add; health, heals, supplies and stack
 /// sizes multiply; filters, conversions and flags join. Name, icon, specials and weapons stay.
 void ApplyPerkBuild(SkinBuild& build, const SkinBuild& perk);
-/// The perk's build as an online run wears it: a perk whose good half only a solo run has yet (a grab thrown off, herbs
-/// picked up mixed, the neck snap, the slow healing: desk online-3) does not take its weaker heals either. Online they
-/// were the whole perk: Iron Grip, Chemist, Neck Snap and Regeneration only cost.
-SkinBuild OnlinePerkBuild(const SkinBuild& perk);
 /// A build without a special takes the first of its charms' (special_charm names that charm) on its first free button
 /// (special_charm_slot: LB+R3 when the character's skill has LB+RB; Ada's Grapple Gun with her Assassin's Mark).
 void ApplyCharmSpecial(SkinBuild& build);

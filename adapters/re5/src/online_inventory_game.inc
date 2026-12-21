@@ -71,7 +71,7 @@ struct OnlineInventoryRulesContext { const OnlineInventoryLocalView* current = n
 // Use the game's create function directly against this local inventory. The
 // general helpers also inspect other players' back-gun caches, which is not
 // appropriate for a network-owned inventory update.
-std::uintptr_t OnlineCreateLocalRecord(std::uintptr_t player, std::uint32_t item, int count) {
+std::uintptr_t OnlineCreateGameRecord(std::uintptr_t player, std::uint32_t item, int count) {
     using CreateFn = std::uintptr_t(__thiscall*)(std::uintptr_t, int, int, int, int, int, int, int, int, int, int, int,
                                                  int, int, int, int, std::uintptr_t, int, int);
     __try {
@@ -79,6 +79,16 @@ std::uintptr_t OnlineCreateLocalRecord(std::uintptr_t player, std::uint32_t item
             player + re5::off::kPlayerInventory, static_cast<int>(MakeItemId(item)), count, -1, -1, -1, 0xD,
             0, 0, 0, 0, 0, 0, 0, 0, 0, player, 0, 0);
     } __except (EXCEPTION_EXECUTE_HANDLER) { return 0; }
+}
+// A slot of an item this PC's player's build sizes holds the build's from the start: the game makes a grenade's or a bomb's with
+// its own size (build_stacks.h SlotSizeInRecord), and the plans count by the build's (NewSlotStackMax).
+std::uintptr_t OnlineCreateLocalRecord(std::uintptr_t player, std::uint32_t item, int count) {
+    const std::uintptr_t record = OnlineCreateGameRecord(player, item, count);
+    if (record != 0 && g_stackOriginal.count(item) != 0) {
+        const int have = ReadOr<std::int32_t>(record + re5::off::kSlotMax, 0), want = NewSlotStackMax(item);
+        if (have > 0 && want > have) SafeStore<std::int32_t>(record + re5::off::kSlotMax, want);
+    }
+    return record;
 }
 bool OnlineOwnsRecord(std::uintptr_t player, std::uintptr_t record) {
     const auto first = player + re5::off::kPlayerInventory + re5::off::kInventoryFirstSlot;

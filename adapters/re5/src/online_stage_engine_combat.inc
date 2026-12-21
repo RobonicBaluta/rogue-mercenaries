@@ -49,6 +49,7 @@ struct OnlineStageCombat {
     double championSpawnedAt = 0.0, championFellAt = -1.0;
     std::uintptr_t championKiller = 0;          // who the hit that felled it named (the scan that counts it later cannot)
     std::optional<rm::KillEvent> championKill;
+    bool championOwn = true;                    // ... and that it was a kill of theirs (a barrel's is not: CountDeath's ownKill)
     // Real bosses online (2026-12-09, the Online: What's Next workshop, q-bosses "first", N1 "own"): the arena's own boss
     // (online_boss_runtime.inc), its health, its spawn and the guest's sight of it.
     OnlineBossFight boss;
@@ -61,6 +62,7 @@ struct OnlineStageCombat {
     double bossFellAt = -1.0;
     std::uintptr_t bossKiller = 0;
     std::optional<rm::KillEvent> bossKill;
+    bool bossOwn = true;
     // Elites (M11b B6, 2026-11-30): their tickets (CountDeath pays them as elites, a mini-boss's key with it) and a
     // mini-boss's health, set while it settles as offline's director spawn sets it.
     std::unordered_map<std::uint64_t, std::string> eliteTickets;
@@ -409,6 +411,8 @@ struct OnlineStageCombat {
                 snapshot.hud->guestRounds = HostGuestRounds(startup.epoch);
                 // The host's live elites (M11b B6, 2026-11-30): the guest's copies take their looks and threats from it.
                 snapshot.hud->elites = HostElites();
+                // What the guest's perks and outfit earned it here (2026-12-21): its own PC gives it to its player.
+                snapshot.hud->traits = OnlineTraitsForHeartbeat(*session, startup.sittingEpoch);
                 // The guest's character skill as its seat counts it, and the host's Field Surgery on the guest (2026-12-10).
                 snapshot.hud->skills = HostGuestSkills(*session, now);
             }
@@ -457,7 +461,7 @@ struct OnlineStageCombat {
                 // Each player's kills by kind and whether they were hit (the workshop's L): their CAREER's counts and the run's
                 // end's feats on their own PC.
                 detail.seats = seatKills;
-                for (auto& k : detail.seats)  // a held or thrown kill is no player's in the result's count: none above it
+                for (auto& k : detail.seats)  // none above the result's own count (a kill told on its card alone)
                     for (std::uint16_t* n : {&k.headshots, &k.melee, &k.explosive, &k.handgun}) *n = std::min(*n, u16(r.kills));
                 if (const auto* run = session->controller()) {
                     for (const auto& a : run->state().arenas)
@@ -693,15 +697,33 @@ struct OnlineStageCombat {
                 // M11b B6: a death within kSpecialKillCredit of a special's hit is that special's player's (the hit took health
                 // outside the game's own hits, so no native kill names its attacker).
                 std::uintptr_t attacker = 0;
+                const char* evidence = "native health";
                 if (const auto credit = g_onlineSpecialCredit.find(enemy.object); credit != g_onlineSpecialCredit.end() &&
-                    now - credit->second.second < kSpecialKillCredit && credit->second.first >= 0 && credit->second.first < 2)
+                    now - credit->second.second < kSpecialKillCredit && credit->second.first >= 0 && credit->second.first < 2) {
                     attacker = context.actors[static_cast<std::size_t>(credit->second.first)].object;
+                    evidence = "a special";
+                }
                 // A melee move's (Krauser's arm, either seat): a melee kill (his arrows back).
                 if (const auto arm = g_meleeSpecialVictims.find(enemy.object); attacker && arm != g_meleeSpecialVictims.end() &&
                     now - arm->second < kSpecialKillCredit)
                     event.was_melee = true;
                 event.card = CardFactsOf(enemy.object, watches[enemy.ticket], now);
-                CountDeath(startup, session, enemy, std::move(event), attacker ? "a special" : "native health", attacker, attacker != 0);
+                // Held in a player's move (the neck snap, a throw), or burnt or fallen after a player's hit: that player's kill,
+                // perks and all, as split screen has it (2026-12-21, the "Online: the next steps" workshop; ReportEnemyDeath). Not
+                // the adds that go down with their boss: the mod puts those down.
+                if (!attacker && event.card && championFellAt < 0.0 && bossFellAt < 0.0) {
+                    const auto& f = *event.card;
+                    const auto credit = online_traits::CreditOf(false, -1, -1, f.melee ? f.seat : -1, f.seat);
+                    if (credit.kill) {
+                        attacker = context.actors[static_cast<std::size_t>(credit.seat)].object;
+                        evidence = f.melee ? "held in a player's move" : "after a player's hit";
+                        event.was_melee = f.melee;
+                        event.from_behind = f.from_behind;
+                        event.knee = f.knee;
+                        event.killer_hp_fraction = f.hp_fraction;
+                    }
+                }
+                CountDeath(startup, session, enemy, std::move(event), evidence, attacker, attacker != 0, true, false);
                 if (aborted || cleared) return;
             } else if (recovery == Recovery::Replace && session.RetireMissing(enemy.ticket) && tracker->RetireMissing(enemy)) {
                 watches.erase(enemy.ticket);
@@ -1293,7 +1315,7 @@ struct OnlineStageCombat {
         // Josh's backup partner (desk josh-online): a third player this game runs, neither seat's actor; what she hurts and
         // kills is the seat's that called her (an unknown player's kill stops the arena: the tracker wants a seat's slot).
         const int allySeat = hit.attackerIsPlayer ? OnlineAllySeatOf(hit.attacker) : -1;
-        // A thrown grenade's or a bomb's hit names the grenade: its thrower's, for Bonus Time's card.
+        // A thrown grenade's or a bomb's hit names the grenade: its thrower's.
         const int thrower = hit.attackerIsPlayer || hit.attacker == 0 ? -1 : OnlineGrenadeThrower(*session, engine::ClassName(hit.attacker));
         if (removed) {
             const int seat = !hit.attackerIsPlayer ? thrower : allySeat >= 0 ? allySeat : hit.attacker == context.actors[0].object ? 0 :
@@ -1324,20 +1346,31 @@ struct OnlineStageCombat {
         }
         if (hit.killed) {
             auto event = NativeKillEvent(hit, now);
-            if (thrower >= 0) {
-                event.card.emplace();
-                event.card->seat = thrower;
-                event.card->grenade = true;
-                if (const auto hp = engine::ReadHp(context.actors[static_cast<std::size_t>(thrower)].object); hp && hp->max > 0)
-                    event.card->hp_fraction = static_cast<double>(hp->hp) / hp->max;
+            if (hit.attackerIsPlayer) {
+                CountDeath(startup, *session, enemy, std::move(event), "native hit", hit.attacker, true);
+                return;
             }
-            CountDeath(startup, *session, enemy, std::move(event), "native hit", hit.attacker, hit.attackerIsPlayer);
+            // Its thrower's kill, a grenade's (2026-12-21, the "Online: the next steps" workshop: "kills by a player's own
+            // grenades count for their perks"; the user's session of that day: 13 grenade kills were nobody's); a barrel's is the
+            // player's who hurt it a moment ago, for the perks alone.
+            const auto& watch = watches[enemy.ticket];
+            const auto credit = online_traits::CreditOf(true, -1, thrower, -1,
+                                                        watch.hurtSeat >= 0 && now - watch.hurtAt < kSpecialKillCredit ? watch.hurtSeat : -1);
+            const std::uintptr_t owner = credit.seat >= 0 ? context.actors[static_cast<std::size_t>(credit.seat)].object : 0;
+            if (thrower >= 0) {
+                event.grenade = true;
+                if (const auto hp = engine::ReadHp(owner); hp && hp->max > 0)
+                    event.killer_hp_fraction = static_cast<double>(hp->hp) / hp->max;
+            }
+            CountDeath(startup, *session, enemy, std::move(event),
+                       thrower >= 0 ? "native hit, thrown" : credit.seat >= 0 ? "native hit, no player's: the last who hurt it" : "native hit",
+                       owner ? owner : hit.attacker, owner != 0, credit.kill);
         }
     }
 
     // A counted kill's kind for its player's tally (seatKills): the killer's seat, else the card's player when it was their
     // hold or their grenade; a melee kill, a headshot, a blast (a grenade, a launcher), a handgun's, another gun's.
-    void TallyKind(int seat, const rm::KillEvent& event, bool melee) {
+    void TallyKind(int seat, const rm::KillEvent& event, bool melee, bool hit) {
         const auto* card = event.card ? &*event.card : nullptr;
         const bool grenade = event.grenade || (card && card->grenade);
         if (seat < 0 && card && (card->melee || card->grenade)) seat = card->seat;
@@ -1350,23 +1383,26 @@ struct OnlineStageCombat {
         if (melee) bump(k.melee);
         else if (event.headshot || (card && card->headshot)) bump(k.headshots);
         if (blast) bump(k.explosive);
-        // As solo's NoteAchievementKill (a kill of no gun, a skill's or the backup partner's, counts as neither), but a guest's
-        // kill whose gun is not known here is another gun: the guest's handgun feat only for kills known to be a handgun's.
+        // As solo's NoteAchievementKill (a kill of no gun, a skill's, a burn's or the backup partner's, counts as neither), but a
+        // guest's hit whose gun is not known here is another gun: the guest's handgun feat only for kills known to be a handgun's.
         if (!melee) {
-            if (blast || (gun ? gun->category != rm::WeaponCategory::Handgun : seat == 1)) k.other = true;
+            if (blast || (gun ? gun->category != rm::WeaponCategory::Handgun : seat == 1 && hit)) k.other = true;
             else if (gun) bump(k.handgun);
         }
     }
 
+    // `ownKill`: false for one that fires `attacker`'s perks and is no kill of theirs (a barrel's, after they hurt it). `hit`:
+    // false for one no hit was seen to make (the scan found it dead: a skill's, a burn's, a fall's).
     void CountDeath(OnlineExperimentalStartup& startup, online_run::HostSession& session,
                     const online_combat::Enemy& enemy, rm::KillEvent event, const char* evidence,
-                    std::uintptr_t attacker, bool attackerIsPlayer) {
+                    std::uintptr_t attacker, bool attackerIsPlayer, bool ownKill = true, bool hit = true) {
         // A champion's fall completes its arena: its adds go first (their deaths counted by the scans as they come), then
         // its own death counts (the scan keeps finding it dead).
         if (championTicket && enemy.ticket == championTicket && tracker->size() > 1) {
             if (attackerIsPlayer && attacker && !championKiller) {
                 championKiller = attacker;
                 championKill = event;
+                championOwn = ownKill;
             }
             if (championFellAt < 0.0 || event.now - championFellAt >= 2.0) {
                 if (championFellAt < 0.0) RM_LOGI("online combat: the champion fell; its %zu adds go with it", tracker->size() - 1);
@@ -1385,6 +1421,7 @@ struct OnlineStageCombat {
             if (attackerIsPlayer && attacker && !bossKiller) {
                 bossKiller = attacker;
                 bossKill = event;
+                bossOwn = ownKill;
             }
             bossFalling = true;
             if (bossFellAt < 0.0 || event.now - bossFellAt >= 2.0) {
@@ -1402,7 +1439,8 @@ struct OnlineStageCombat {
             event = *bossKill;
             event.now = when;
             attacker = bossKiller;
-            attackerIsPlayer = true;
+            attackerIsPlayer = hit = true;
+            ownKill = bossOwn;
             evidence = "native hit, counted after its adds";
         }
         // The champion counted after its adds: its killer as the hit named it.
@@ -1411,7 +1449,8 @@ struct OnlineStageCombat {
             event = *championKill;
             event.now = when;
             attacker = championKiller;
-            attackerIsPlayer = true;
+            attackerIsPlayer = hit = true;
+            ownKill = championOwn;
             evidence = "native hit, counted after its adds";
         }
         online_combat::Observation observation{};
@@ -1427,8 +1466,8 @@ struct OnlineStageCombat {
         if (decision.decision != online_combat::KillDecision::Eligible || !tracker->Reserve(observation)) {
             Stop(startup, "The tracked death could not be verified."); return;
         }
-        event.by_player = decision.seat >= 0;
-        event.grant_seat_effects = event.by_player;
+        event.by_player = decision.seat >= 0 && ownKill;
+        event.grant_seat_effects = decision.seat >= 0;
         event.target_frozen = FrozenNow(enemy.object, event.now);  // M11b B6: a frozen one shatters, as solo's
         event.elite = eliteTickets.count(enemy.ticket) != 0;        // M11b B6: an elite's pay, a mini-boss's key
         event.hurt_by = watches[enemy.ticket].hurtBy;                // Bonus Time's Tag Team
@@ -1456,8 +1495,10 @@ struct OnlineStageCombat {
         if (boss.unit && enemy.ticket == boss.ticket) boss.Beaten(event.now);
         // M11b B6: the kill's procs (a Cryo kill's chill around, a shatter, a blast) from where it fell, its killer's.
         if (decision.seat >= 0 && !result.procs.empty()) QueueProcs(enemy.object, result.procs, decision.seat);
-        if (decision.seat >= 0) personal[decision.seat].Kill(event.now);
-        TallyKind(decision.seat, event, meleeKill);
+        if (event.by_player) personal[decision.seat].Kill(event.now);
+        TallyKind(event.by_player ? decision.seat : -1, event, meleeKill, hit);
+        // What the kill gives back: rounds, a reload, a perk's item, in the bag of the player whose kill it was (2026-12-21).
+        if (decision.seat >= 0) OnlineKillPays(session, startup.sittingEpoch, decision.seat, result, event.now);
         watches.erase(enemy.ticket);
         eliteTickets.erase(enemy.ticket);
         lastActivity = event.now;
