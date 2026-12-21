@@ -17,6 +17,8 @@ std::atomic<std::uint32_t> g_sameWrites{0};  // writes that left it as it was
 std::atomic<int> g_lastValue{1};
 std::atomic<DWORD> g_selfTestThread{0};
 std::atomic<bool> g_selfTestHit{false};
+std::atomic<bool> g_selfTestBlind{false};  // the test write's trap came without our watch in its context (Wine)
+bool g_wineTold = false;
 std::uint32_t g_logged = 0;
 PVOID g_handler = nullptr;
 int g_armedGeneration = -1;
@@ -49,7 +51,18 @@ void Remember(std::uintptr_t address) {
 LONG CALLBACK Trap(EXCEPTION_POINTERS* info) {
     if (!info || !info->ExceptionRecord || info->ExceptionRecord->ExceptionCode != EXCEPTION_SINGLE_STEP) return EXCEPTION_CONTINUE_SEARCH;
     CONTEXT* c = info->ContextRecord;
-    if (!c || !flag_watch::OurTrap(c->Dr6, c->Dr7) || !Ours(c->Dr0)) return EXCEPTION_CONTINUE_SEARCH;
+    if (!c) return EXCEPTION_CONTINUE_SEARCH;
+    // The test write's trap (this thread, between ApplyOnlineFlagWatch's two lines around it): ours whatever its context says.
+    // A context without our watch in it means the game's own traps could not be told apart either (2026-12-21: on the Steam
+    // Deck, Proton handed the trap over without the debug registers, nobody claimed it and the game closed at every match's
+    // start); the watch then comes off at once.
+    if (g_selfTestThread.load() == GetCurrentThreadId() && g_address.load() != 0) {
+        g_selfTestBlind = !(flag_watch::OurTrap(c->Dr6, c->Dr7) && Ours(c->Dr0));
+        g_selfTestHit = true;
+        c->Dr6 &= ~1u;
+        return EXCEPTION_CONTINUE_EXECUTION;
+    }
+    if (!flag_watch::OurTrap(c->Dr6, c->Dr7) || !Ours(c->Dr0)) return EXCEPTION_CONTINUE_SEARCH;
     c->Dr6 &= ~1u;
     const LONG after = flag_watch::OthersHit(c->Dr6, c->Dr7) ? EXCEPTION_CONTINUE_SEARCH : EXCEPTION_CONTINUE_EXECUTION;
     const std::uintptr_t address = g_address.load();
@@ -57,10 +70,6 @@ LONG CALLBACK Trap(EXCEPTION_POINTERS* info) {
         // A watch left over (a trap under way while the watch came off, or a thread the switch-off missed): off on this thread.
         c->Dr7 = flag_watch::Dr7Free(c->Dr7);
         c->Dr0 = 0;
-        return after;
-    }
-    if (GetCurrentThreadId() == g_selfTestThread.load()) {
-        g_selfTestHit = true;
         return after;
     }
     const int value = *reinterpret_cast<volatile const std::uint8_t*>(address);  // game work: the write just went there
@@ -209,6 +218,14 @@ void DriveOnlineFlagWatch() {
         return;
     }
     if (!g->settings.TestBuild() || !g->match.inMatch || !InRogueOnlineMatch() || g_armedGeneration == g->matchGeneration) return;
+    // Never under Wine/Proton (its ntdll has wine_get_version): its traps come without the debug registers, so the game's own
+    // writes could not be told from anything else's, and an unclaimed trap ends the game (the Deck, 2026-12-21). The other
+    // PC's watch names the writer.
+    if (const HMODULE ntdll = GetModuleHandleW(L"ntdll.dll"); ntdll && GetProcAddress(ntdll, "wine_get_version")) {
+        if (!g_wineTold) RM_LOGI("online flag watch: off on this machine (Wine/Proton): its traps come without the debug registers; the other PC's watch names the writer");
+        g_wineTold = true;
+        return;
+    }
     const auto root = ReadOr<std::uintptr_t>(re5::addr::kGameRoot, 0);
     const auto gw = root ? ReadOr<std::uintptr_t>(root + re5::off::kGameWork, 0) : 0;
     if (!gw || ReadOr<std::uint8_t>(gw + 0x56C, 0) != 1) return;
@@ -269,10 +286,22 @@ void ApplyOnlineFlagWatch() {
     }
     // A write of the flag's own value from this thread (its watch was set while it waited): does the trap work here (Wine)?
     g_selfTestHit = false;
+    g_selfTestBlind = false;
     g_selfTestThread = GetCurrentThreadId();
     InterlockedOr8(reinterpret_cast<volatile char*>(address), 0);
     g_selfTestThread = 0;
+    const bool works = g_selfTestHit.load() && !g_selfTestBlind.load();
     RM_LOGI("online flag watch: RE5's online flag (game work +0x56C at %08X) watched on %d of %d threads%s; a test write %s",
             static_cast<unsigned>(address), r.set, r.threads, Counts(r).c_str(),
-            g_selfTestHit.load() ? "trapped (the watch works)" : "was NOT trapped (the watch does not work on this system)");
+            works                  ? "trapped (the watch works)"
+            : g_selfTestHit.load() ? "trapped without the debug registers (Wine?): the watch comes off"
+                                   : "was NOT trapped (the watch does not work on this system): the watch comes off");
+    if (!works) {
+        g_armed = false;
+        g_address = 0;  // from here a trap on any thread switches its own watch off
+        SetResult off;
+        const bool ran = SetOnThreads(0, false, off);
+        RM_LOGI("online flag watch: off (%s)", ran ? (std::to_string(off.set) + " of " + std::to_string(off.threads) + " threads").c_str()
+                                                   : "the switch-off did not run; each thread's trap switches its own off");
+    }
 }
