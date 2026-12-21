@@ -38,6 +38,7 @@
 #include "stage_clear.h"
 #include "online_reward_codec.h"
 #include "online_run_screens.h"
+#include "online_stand_in.h"
 #include "run_end.h"
 
 namespace rmre5::online_stage_ui {
@@ -329,6 +330,12 @@ public:
         intermissionRequest_ = 0; intermissionRefused_ = false;
         declinedPurchase_.reset();
         displayedIntermissionRevision_ = 0;
+        standInKey_ = standInVoteKey_ = 0;
+        standInTries_ = {};
+        standInSends_ = 0;
+        standInGaveUp_ = false;
+        standInSentRequest_ = 0;
+        standInShown_ = false;
         content_.reset(); clear_.reset(); owner_.clear(); objective_.clear(); arena_ = 0;
         stageClear_ = {};
         runEnd_ = {};
@@ -396,6 +403,81 @@ public:
     std::optional<online_intermission::Action> PendingIntermissionAction() const {
         std::lock_guard lock(mutex_);
         return intermissionPending_;
+    }
+    // The online stand-in's turn (online_stand_in.h; dev "online_stand_in", the "Online: the next steps" workshop's T1): this
+    // machine answers the screen it shows as a press of its player's would (Decide's own actions, sent the same way), once the
+    // screen has been open (`shown`: the menu is this model's) for kDelay. An answer that did not go through is tried again, a
+    // choice that failed twice is passed over, and after kMostSends on one screen it is the player's. What it did, for the log
+    // (empty: nothing this time).
+    std::string StandInTurn(double now, bool shown) {
+        std::lock_guard lock(mutex_);
+        const online_intermission::View* view =
+            phase_ == Phase::Done && intermissionEnabled_ && intermissionView_ ? &*intermissionView_ : nullptr;
+        const std::uint64_t key = (epoch_ * 0x9E3779B97F4A7C15ull) ^ (static_cast<std::uint64_t>(phase_) << 48) ^
+                                  (view ? (static_cast<std::uint64_t>(view->phase) << 40) ^ (static_cast<std::uint64_t>(view->revision) + 1) : 0);
+        // The delay counts from the screen being open (the clear pose holds it closed a few seconds).
+        const bool fresh = key != standInKey_ || !standInShown_;
+        standInShown_ = shown;
+        if (fresh || !shown) {
+            standInKey_ = key;
+            standInSince_ = now;
+        }
+        // One screen's answers: from when it (this arena's shop, its route, this stop) first showed; its tries and sends.
+        const std::uint64_t voteKey = view ? (epoch_ * 0x9E3779B97F4A7C15ull) ^ (static_cast<std::uint64_t>(view->phase) << 40) ^
+                                                 (static_cast<std::uint64_t>(view->stop.index) << 32) ^ 1u
+                                           : 0;
+        if (voteKey != standInVoteKey_) {
+            standInVoteKey_ = voteKey;
+            standInVoteSince_ = now;
+            standInTries_ = {};
+            standInSends_ = 0;
+            standInSentRequest_ = 0;
+            standInGaveUp_ = false;
+        }
+        if (!shown || now - standInSince_ < stand_in::kDelay || pending_ || intermissionPending_ || organizer_.open) return {};
+        if (phase_ == Phase::Results) {
+            pending_ = Action{ActionKind::ResultsReady, epoch_, resultsId_, 0, ownerSlot_, 0xFF};
+            phase_ = Phase::WaitingForResultsAck;
+            return "went on from the stage clear";
+        }
+        if (phase_ == Phase::Rewards && offerCount_ > 0) {
+            pending_ = Action{ActionKind::ChooseReward, epoch_, resultsId_, offerId_, ownerSlot_, 0};
+            phase_ = Phase::WaitingForChoiceAck;
+            return "took the first of " + std::to_string(offerCount_) + " rewards: " + offers_[0].title;
+        }
+        if (!view || intermissionRequest_ == std::numeric_limits<std::uint32_t>::max()) return {};
+        const int local = LocalSeat(*view);
+        if (standInSentRequest_) {
+            // The last answer's fate: taken (the host acknowledged it), or not (held back here, or refused) with its row still
+            // offered, which is then tried again after kDelay.
+            const bool took = view->acknowledged == standInSentRequest_ && view->receipt == online_intermission::Receipt::Accepted;
+            const bool refused = view->acknowledged == standInSentRequest_ && view->receipt == online_intermission::Receipt::Refused;
+            standInSentRequest_ = 0;
+            const int again = took ? -1 : stand_in::Row(*view, local, now - standInVoteSince_, standInTries_);
+            if (again >= 0 && view->rows[static_cast<std::size_t>(again)].kind == standInSentKind_ &&
+                view->rows[static_cast<std::size_t>(again)].choice == standInSentChoice_) {
+                standInTries_.Fail(standInSentKind_, standInSentChoice_);
+                standInSince_ = now;
+                return std::string("the last answer did not go through (") + (refused ? "the host refused it" : "held back on this machine") +
+                       (standInTries_.Skips(standInSentKind_, standInSentChoice_) ? "); passing that choice over" : "); trying it again");
+            }
+        }
+        if (standInSends_ >= stand_in::kMostSends) {
+            if (standInGaveUp_) return {};
+            standInGaveUp_ = true;
+            return "left this screen to the player after " + std::to_string(standInSends_) + " answers that did not go through";
+        }
+        const int index = stand_in::Row(*view, local, now - standInVoteSince_, standInTries_);
+        if (index < 0) return {};
+        const auto& row = view->rows[static_cast<std::size_t>(index)];
+        intermissionPending_ = online_intermission::Action{epoch_, view->revision, ++intermissionRequest_, row.kind, row.choice, 0};
+        intermissionRefused_ = false;
+        declinedPurchase_.reset();
+        standInSentRequest_ = intermissionRequest_;
+        standInSentKind_ = row.kind;
+        standInSentChoice_ = row.choice;
+        ++standInSends_;
+        return stand_in::Said(*view, local, index);
     }
     bool DeclineUnsentPurchase(std::uint32_t request, bool doesNotFit = false) {
         std::lock_guard lock(mutex_);
@@ -1158,6 +1240,16 @@ private:
     std::uint32_t intermissionRequest_ = 0;
     std::optional<std::pair<std::uint8_t, std::string>> declinedPurchase_;
     std::uint32_t displayedIntermissionRevision_ = 0;
+    // The online stand-in (StandInTurn): the screen it last saw and since when; the vote it waits on and since when.
+    std::uint64_t standInKey_ = 0, standInVoteKey_ = 0;
+    double standInSince_ = 0, standInVoteSince_ = 0;
+    stand_in::Tries standInTries_;
+    int standInSends_ = 0;
+    bool standInGaveUp_ = false;
+    bool standInShown_ = false;
+    std::uint32_t standInSentRequest_ = 0;  // the last answer sent on this screen, until its fate is read (0: none)
+    online_intermission::Kind standInSentKind_ = online_intermission::Kind::Purchase;
+    std::uint8_t standInSentChoice_ = 0;
     std::optional<online_intermission::View> intermissionView_;
     std::optional<online_intermission::Action> intermissionPending_;
     ShopOrganizer organizer_;

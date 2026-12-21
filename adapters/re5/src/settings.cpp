@@ -304,6 +304,7 @@ Settings LoadAdapterSettings(const Paths& paths, std::string* error) {
             settings.devOnlineLocalInvulnerable = dev.value("online_local_invulnerable", settings.devOnlineLocalInvulnerable);
             settings.devOnlineTestHydra = dev.value("online_test_hydra", settings.devOnlineTestHydra);
             settings.devOnlineTestStuck = dev.value("online_test_stuck", settings.devOnlineTestStuck);
+            settings.devOnlineStandIn = dev.value("online_stand_in", settings.devOnlineStandIn);
             settings.devHideLabel = dev.value("hide_label", settings.devHideLabel);
             settings.devOutgoingMultiplier = dev.value("outgoing_multiplier", settings.devOutgoingMultiplier);
             settings.devIncomingMultiplier = dev.value("incoming_multiplier", settings.devIncomingMultiplier);

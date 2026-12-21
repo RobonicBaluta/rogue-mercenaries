@@ -39485,11 +39485,22 @@ private:
         if (g->settings.devMenuProbe) menuprobe::OnGameTick();
         TickLocked();
         ApplyOnlineFlagWatch();  // test builds: the online flag's watch on or off, with the mod's lock let go
-        if (ServiceOnlineStageUi() == online_stage_ui::HostStatus::LostOwnership) {
+        const auto stageUi = ServiceOnlineStageUi();
+        if (stageUi == online_stage_ui::HostStatus::LostOwnership) {
             g_onlineStageUiLost = true;
             RM_LOGW("online stage UI: screen ownership was lost; coordinator must stop the session");
         }
         ServiceOnlineStuckUi();  // the host's card over an arena that does not start (online_stuck_ui.inc)
+        // dev "online_stand_in" (online_stand_in.h): this machine answers the screens between arenas by itself.
+        if (g->settings.devOnlineStandIn) {
+            static bool told = false;
+            if (!told) RM_LOGI("online stand-in: on (dev \"online_stand_in\"): this machine answers the screens between arenas by itself");
+            told = true;
+            if (const std::string did = g_onlineStageUiHost.ViewModel().StandInTurn(Now(), stageUi == online_stage_ui::HostStatus::Open); !did.empty()) {
+                RM_LOGI("online stand-in: %s", did.c_str());
+                g_onlineStageUiHost.RequestRefresh();
+            }
+        }
         if (g->onlineTestAutoExportRequested) {
             g->onlineTestAutoExportRequested = false;
             ++g->onlineTestAutoExportAttempts;
@@ -39969,6 +39980,7 @@ private:
             const auto& dev = g->settings;
             const rm::CharacterDef* own = g->content->FindCharacter(g_onlineStageStartup->bridge->LocalCharacter());
             const char* why = dev.devInvulnerable || dev.devOnlineLocalInvulnerable                ? "invulnerable"
+                              : dev.devOnlineStandIn                                              ? "the online stand-in"
                               : mapeditor::Invulnerable()                                         ? "the map editor's invulnerability"
                               : dev.devIncomingMultiplier != 1.0f || dev.devOutgoingMultiplier != 1.0f ? "a damage multiplier"
                               : own != nullptr && own->tester_only                                ? "the Tester"
