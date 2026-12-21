@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-21T15:01:26+01:00",
+ "updated": "2026-12-21T17:23:14+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -20101,7 +20101,7 @@
    "rank": 26,
    "stage": "testing",
    "created": "2026-12-21T11:59:45+01:00",
-   "updated": "2026-12-21T15:01:26+01:00",
+   "updated": "2026-12-21T17:23:08+01:00",
    "history": [
     {
      "at": "2026-12-21T11:59:45+01:00",
@@ -20145,9 +20145,16 @@
      "by": "claude",
      "stage": "testing",
      "text": "The session closing at 'Preparing your reward choices' is fixed (d1e195e4), on both PCs and the Deck (test DLL DDD7B174). Cause: my shop build of last night made the reward message longer than RE5's network can send; testers' 0.3.9i and 0.3.9j don't have it. Play again: test PC hosts, Deck joins, past arena 1. After arena 1 the rewards come within a second or two and the session stays open."
+    },
+    {
+     "at": "2026-12-21T17:23:08+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Your boss session's nine things are fixed (6bd5156c), on both PCs and the Deck (test DLL 602C3BE3 + maps.json). The whole Short run you finished shows the session holds, and arena 4's boss is beaten, so the arena 4 gate looks passed: 0.3.9k-TesterBuild goes out when you say so. The two kills (U-8's, the tornado's) and Jill's prompt are read from the game's code and your logs, not played yet.",
+     "commit": "6bd5156c"
     }
    ],
-   "progress": "The session closing at 'Preparing your reward choices' is fixed (d1e195e4), on both PCs and the Deck (test DLL DDD7B174). Cause: my shop build of last night made the reward message longer than RE5's network can send; testers' 0.3.9i and 0.3.9j don't have it. Play again: test PC hosts, Deck joins, past arena 1. After arena 1 the rewards come within a second or two and the session stays open.",
+   "progress": "Your boss session's nine things are fixed (6bd5156c), on both PCs and the Deck (test DLL 602C3BE3 + maps.json). The whole Short run you finished shows the session holds, and arena 4's boss is beaten, so the arena 4 gate looks passed: 0.3.9k-TesterBuild goes out when you say so. The two kills (U-8's, the tornado's) and Jill's prompt are read from the game's code and your logs, not played yet.",
    "workshop": {
     "url": "https://claude.ai/artifact/7sqQWMTXL7vddpA18zZGpL",
     "title": "Online: the next steps"
@@ -20162,18 +20169,39 @@
    ],
    "checks": [
     {
-     "text": "Test PC hosts, the Deck joins; start the run on both by hand, then play only the test PC: after arena 1 the Deck goes on from the stage clear, takes the first reward, leaves the shop and votes your route by itself (its log: online stand-in: ...)",
+     "text": "START AT 4, U-8: let it kill one player with the grab. When the kill has played, the other one moves and shoots, and the fight goes on to its end",
      "result": "",
      "note": ""
     },
     {
-     "text": "The same run is the watch run (D1): play until the session drops or arena 2 starts, then tell me; both logs say online flag watch: ... a test write trapped (the watch works) at the match start",
+     "text": "START AT 12, Uroboros Wesker: let the tornado kill one player. The other one moves again and he goes on fighting after about 4 s",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "START AT 8, Uroboros Aheri: shoot her for more than 15 s. She stays, no champion comes",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "START AT 8, Jill: no button to grab her or call out to her, nobody stands stuck, and every crate and chest is inside the hall",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "START AT any boss: both players' guns are fully upgraded and refined, and each has a rocket launcher",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "A normal online run as HUNK: both players' shops have guns to buy, and his rocket launcher is back at arena 2 after firing it in arena 1",
      "result": "",
      "note": ""
     }
    ],
    "commits": [
-    "c41fca75"
+    "c41fca75",
+    "6bd5156c"
    ]
   },
   {
@@ -20266,6 +20294,36 @@
     }
    ],
    "waiting": ""
+  },
+  {
+   "id": "birthday-gift",
+   "title": "birthday gift",
+   "ask": "Hey, sooo... I'm just telling you this through PM cause I don't want to start a fucking war with everyone asking for similar favours all of a sudden and bury you with extra work.\n\nJanuary 3rd is my birthday, and I guess you could say I'm asking for a gift of sorts, it's more like a wish that you can decide if you wanna grant or not. I'm not going to complain If you don't want to do any of this, I understand the game's yours after all.\n\nBelow there's a list of things I'd wish to have for my birthday and only you could give me \n\nIf you put any of the next things I'd already consider it a gift on your part and would make me very happy.\n\nLADY HUNK (SEPARATE CHARACTER)\n\nSKIN PERK: LADY DEATH - If she kills 20 enemies without losing health, all of her attacks become critical for 20 seconds.\nSTYLE PERK 1: UMBRELLA'S FUNDING - All ammo is free on shop but there won't be health items to purchase.\nSTYLE PERK 2: 5TH SURVIVOR - If she enters dying state, everyone 5m around her gets stunned for 5 seconds (Once per arena).\nSTYLE PERK 3: ELITE TRAINING - All of her reloads are x2 faster.\nSUPPLY PERK: HORDE BREAKER - She starts the game with an extra weapon: Jail Breaker shotgun and 30 shells.\n\n(Skin perk and personal perk can be interchanged if you feel like it'd fit better, you do you)\nUNLOCKED BY: GETTING AN S+ RANK 10 TIMES.\n\nhttps://www.nexusmods.com/residentevil5goldedition/mods/1094?tab=files\n\nJILL FAIRYTALE (SKIN FOR JILL)\n\nSKIN PERK: GRANDMA'S BASKET - She starts with 5 golden eggs. Golden eggs give +20% damage alongside the healing (temporary and cumulative for that arena). +1 golden egg per S or S+ rank.\nUNLOCKED BY: KILLING JILL BOSS WITH JILL (SECRET UNLOCK).\n\nhttps://www.nexusmods.com/residentevil5goldedition/mods/519\n\nRE4 STAGE:\n\nTHE VILLAGE\n\nhttps://www.nexusmods.com/residentevil5goldedition/mods/1067\nhttps://www.nexusmods.com/residentevil5goldedition/mods/1068 (Night Version)\n\nI just wanted you to know with time since there's new mechanics.\n\nThanks for reading",
+   "source": "You, 2026-12-21",
+   "area": "gameplay",
+   "priority": "next",
+   "rank": 111,
+   "stage": "asked",
+   "created": "2026-12-21T17:23:14+01:00",
+   "updated": "2026-12-21T17:23:14+01:00",
+   "history": [
+    {
+     "at": "2026-12-21T17:23:14+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-21T17:23:14+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Claude: make a workshop"
+    }
+   ],
+   "sent": {
+    "what": "workshop",
+    "at": "2026-12-21T17:23:14+01:00"
+   }
   }
  ],
  "workshops": [
