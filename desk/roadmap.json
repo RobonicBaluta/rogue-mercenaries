@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-21T01:00:02+01:00",
+ "updated": "2026-12-21T03:26:43+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -19701,9 +19701,9 @@
    "area": "online",
    "priority": "next",
    "rank": 103,
-   "stage": "decided",
+   "stage": "testing",
    "created": "2026-12-20T22:50:31+01:00",
-   "updated": "2026-12-20T22:50:45+01:00",
+   "updated": "2026-12-21T03:26:43+01:00",
    "history": [
     {
      "at": "2026-12-20T22:50:31+01:00",
@@ -19716,13 +19716,84 @@
      "by": "claude",
      "stage": "decided",
      "text": "Decided on the Online: the same run as solo page: starts now (G1 safe), after the shop and refine"
+    },
+    {
+     "at": "2026-12-21T01:34:11+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading how solo builds its stage clear, run map and run end against what online shows, to send the host's extra numbers to both PCs"
+    },
+    {
+     "at": "2026-12-21T01:38:02+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Designing the wire: the stage clear's extra numbers in the arena packet, the whole run map in the vote's view, and the run's summary in the finished view; each PC then draws solo's screens"
+    },
+    {
+     "at": "2026-12-21T01:55:48+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Code written: the stage clear's best chain, hits, deaths and contract in the arena packet; the whole run map and the run's summary in the view (format 13), drawn by solo's own map and run end on each PC; building and testing"
+    },
+    {
+     "at": "2026-12-21T02:42:08+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Second read's fixes in: online runs keep their own achievement lists (solo's LAST RUN untouched), and a fight-less ? stop online now keeps its arena's place in each PC's record, so the arenas after it bank (they were refused as out of order); full build and a second read running"
+    },
+    {
+     "at": "2026-12-21T03:26:43+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Second build landed (6367daff) and on both PCs (test DLL 6B65078B; both PCs need it: the vote's view and the arena's clear grew): the online stage clear, run map and run end as solo's. WHAT YOU DID has BEST CHAIN, HITS TAKEN, the deaths, the contract's line and your own achievements, the header names the map; the route vote shows solo's whole run map with tiers, BOSS posters and ? stops; the run's end is solo's RUN COMPLETE / RUN OVER with this PC's Credits, NEW BEST RUN, unlocks and achievements. Online achievements keep their own lists, so solo's LAST RUN is untouched. Found and fixed with i",
+     "commit": "6367daff"
     }
    ],
-   "progress": "Decided on the Online: the same run as solo page: starts now (G1 safe), after the shop and refine",
+   "progress": "Second build landed (6367daff) and on both PCs (test DLL 6B65078B; both PCs need it: the vote's view and the arena's clear grew): the online stage clear, run map and run end as solo's. WHAT YOU DID has BEST CHAIN, HITS TAKEN, the deaths, the contract's line and your own achievements, the header names the map; the route vote shows solo's whole run map with tiers, BOSS posters and ? stops; the run's end is solo's RUN COMPLETE / RUN OVER with this PC's Credits, NEW BEST RUN, unlocks and achievements. Online achievements keep their own lists, so solo's LAST RUN is untouched. Found and fixed with i",
    "links": [
     "https://claude.ai/artifact/VAmcKTfqYNKWdALzMfm3mG"
    ],
-   "waiting": ""
+   "waiting": "",
+   "checks": [
+    {
+     "text": "Online, after any arena, on both PCs: WHAT YOU DID shows BEST CHAIN and HITS TAKEN (and the deaths if someone went down), and the header names the arena's map",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Online, a Bounty Board contract: after its arena the stage clear says CONTRACT DONE (or FAILED) with its pay, on both PCs",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Online, an arena that earns you an achievement: it is listed on your own stage clear (each PC its own)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Online route vote, on both PCs: the whole run map as solo's, every layer to the end with tiers, BOSS posters and ? stops, and the partner's vote marked",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Online, end a run (its last arena, or a wipe): both PCs show solo's RUN COMPLETE / RUN OVER screen: points and rank, one row per arena and stop, your own Credits, NEW BEST RUN when it beat your record, what it unlocked and the achievements; A goes back",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "After an online run, solo's STATISTICS > LAST RUN still shows your last solo run's achievements",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Online, a ? stop where you pick something with no fight (The Back-Room Merchant's Leave): the arenas after it still pay their Credits (no 'Could not save Rogue credits'), and the run banks them all at its end",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "6367daff"
+   ]
   },
   {
    "id": "online-runs-on-the-boards-with-bounty",
