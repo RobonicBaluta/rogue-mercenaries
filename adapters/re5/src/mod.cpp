@@ -117,6 +117,7 @@
 #include "own_hud_perks.h"
 #include "cockpit_hud.h"
 #include "skill_keys.h"
+#include "stage_map_guard.h"
 #include "online_combat_stats.h"
 #include "gun_looks.h"
 #include "night_sky.h"
@@ -19968,6 +19969,29 @@ void UpdateHudSides(double now) {
     if (!moved.empty() && told.insert(player).second) {
         RM_LOGI("hud side: %s's HUD to the right (its own flag %d):%s", engine::ClassName(player).c_str(),
                 ReadOr<std::uint8_t>(player + hud::kPlayerHudSide, 0), moved.c_str());
+    }
+}
+
+// The game's map on the Marshlands (stage_map_guard.h): each player's map that would follow a unit this stage has not got
+// (the story's boat on s200, never in the mod's arenas) is set to the plain map before its button can open it, every tick
+// once the map has set itself up (when the stage is ready). The game crashed opening it (00A8A580, 2026-12-18 and 2026-12-21).
+void GuardStageMaps() {
+    static int told = 0;
+    for (int slot = 0; slot < 4; ++slot) {
+        const auto player = engine::HumanPlayerInSlot(slot);
+        if (!player) continue;
+        const auto map = ReadOr<std::uintptr_t>(player + re5::addr::kPlayerHudMap, 0);
+        if (!map || ReadOr<std::uintptr_t>(map, 0) != re5::addr::kVtableMap) continue;
+        const auto state = ReadOr<std::uint8_t>(map + stagemap::kState, 0);
+        const auto mode = ReadOr<std::uint32_t>(map + stagemap::kMode, 0);
+        const auto followed = ReadOr<std::uintptr_t>(map + stagemap::kFollowed, 1);
+        const auto safe = stagemap::SafeMode(state, mode, followed);
+        if (!safe || !SafeStore<std::uint32_t>(map + stagemap::kMode, *safe)) continue;
+        if (++told <= 16) {
+            RM_LOGI("stage map: player %d's map (%08X) would follow a unit this stage has not got (mode %u, none at +0x19BC): "
+                    "the plain map instead",
+                    slot + 1, static_cast<unsigned>(map), mode);
+        }
     }
 }
 
@@ -40527,6 +40551,7 @@ private:
         DriveLooks(now);
         DriveOwnMoves(now);
         UpdateHudSides(now);
+        GuardStageMaps();
         UpdateGunLooks(now);
         UpdateCharms(now);
         g_besidePictureSeats.clear();  // this tick's (DriveBesideModels), to the HUD after the turns
