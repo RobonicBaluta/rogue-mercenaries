@@ -72,10 +72,7 @@ public:
     }
 
     void RepeatTerminal(double now) {
-        if (session_ && online_intermission::EndsSession(views_[1].phase) && now >= nextSend_) {
-            nextSend_ = now + 1.0;
-            netprobe::SendIntermissionView(views_[1]);
-        }
+        if (session_ && online_intermission::EndsSession(views_[1].phase)) SendView(now);
     }
 
     // The host's own travel is armed (it captured its equipment for the next map): only then is the guest's readiness taken,
@@ -154,11 +151,14 @@ private:
         // M11b B5: the host's own guns take their SHOP upgrades once no purchase of its own is being delivered.
         if (ready_[0] && !purchases_[0] && !g_onlineStageUiHost.ViewModel().PendingIntermissionAction())
             ApplyOnlineGunSteps(run_, views_[0]);
-        if (ready_[1] && now >= nextSend_) {
-            nextSend_ = now + 1.0;
-            netprobe::SendIntermissionView(views_[1]);
-        }
+        if (ready_[1]) SendView(now);
         return true;
+    }
+
+    // The guest's view (online_wire::Repeat): its 8 packets are more than half of what RE5 keeps for the partner, and a bad
+    // link sends as few as 4 a second.
+    void SendView(double now) {
+        if (view_.Due(now)) view_.Said(now, netprobe::SendIntermissionView(views_[1]));
     }
 
     bool TickGuest(double now) {
@@ -640,7 +640,7 @@ private:
                 g_onlineStageUiHost.RequestRefresh();
             }
             current = std::move(*next);
-            nextSend_ = 0.0;
+            if (seat == 1) view_.Changed();  // a change of the host's own view is nothing to send
         }
         dirty_ = false;
         return true;
@@ -829,7 +829,8 @@ private:
     std::array<std::optional<Purchase>, 2> purchases_{};
     std::array<bool, 2> ready_{};
     std::uint32_t guestView_ = 0;
-    double nextSend_ = 0.0;
+    double nextSend_ = 0.0;     // the guest's action
+    online_wire::Repeat view_;  // the host's view for the guest
     bool armed_ = false;
     bool dirty_ = true;
     bool guestMapReady_ = false;

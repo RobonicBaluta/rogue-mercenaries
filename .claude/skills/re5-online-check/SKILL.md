@@ -35,7 +35,7 @@ the host, seat 1 the guest.
 
 - State the host already pushes every second: a block in the arena heartbeat (`online_arena_codec.h`). It changes the
   packet size (the `static_assert` in `net_probe.cpp`, the naked detour's size check): both PCs then need the same build.
-- An event: an existing message (rewards RMR1, intermission RMT1, chests RMC1, specials RMP1, run card RMK1) or a new one
+- An event: an existing message (rewards RMR2, in parts, intermission RMT1, chests RMC1, specials RMP1, run card RMK1) or a new one
   (a codec header, the protocol constant and size assert in `net_probe.cpp`, the detour's branch, the `ReceivePing`
   dispatch, Send/Latest functions, a driver `.inc`, a test in CMakeLists' `rm_tests`). Bind in-arena messages to the
   arena (`online_inventory::Binding`) and make them idempotent (a serial, receipts).

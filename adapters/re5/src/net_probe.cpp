@@ -59,7 +59,7 @@ static_assert(online_runcard::kProtocol == 20 && online_runcard::kPacketSize == 
 static_assert(online_chest::Packet{}.size() == 88, "Update the native chest packet check as well");
 static_assert(online_specials::kPacketSize == 384, "Update the native specials packet check as well");
 static_assert(arena_wire::kPacketSize == 480, "Update the native arena packet check as well");
-static_assert(online_reward::kPacketSize == 1016, "Update the native reward packet check as well");
+static_assert(online_reward::parts::kSize == 524, "Update the native reward packet check as well");
 static_assert(online_selection::kPacketSize == 464, "Update the native selection packet check as well");
 static_assert(online_intermission::wire::kPacketSize == 576, "Update the native intermission packet check as well");
 constexpr DWORD kHandshakeTimeoutMs = 30000;
@@ -133,6 +133,7 @@ struct RewardExchange {
     std::optional<online_reward::ResultsGuest> resultsGuest;
     std::optional<online_reward::Message> pendingResultsReady;
     std::optional<online_reward::Message> resultsAck;
+    online_reward::parts::Joiner heard;  // the partner's packet, put together from its parts
 };
 RewardExchange g_reward;
 
@@ -228,6 +229,67 @@ bool ReadLiveSession(LiveSession& live) {
         !SafeRead(manager + kManagerLocalMember, local) || local >= 16) return false;
     live = {manager, session, send, local};
     return true;
+}
+
+// RE5's queue of messages for the partner (online_wire_limit.h): the fullest of its members' (0x2170 apart in NetworkSession:
+// the connection +0x508C4, the queue's size +0x50924, its bytes in use +0x50928).
+struct SendQueue {
+    std::uint32_t used = 0, capacity = 0;
+};
+SendQueue ReadSendQueue(std::uintptr_t session) {
+    SendQueue fullest;
+    for (std::uintptr_t member = 0; session && member < 16; ++member) {
+        const std::uintptr_t at = session + member * 0x2170;
+        std::uint32_t connection = 0, capacity = 0, used = 0;
+        if (!SafeRead(at + 0x508C4, connection) || !connection || !SafeRead(at + 0x50924, capacity) ||
+            !SafeRead(at + 0x50928, used) || capacity != 0x2000 || used > capacity) continue;
+        if (!fullest.capacity || used > fullest.used) fullest = {used, capacity};
+    }
+    return fullest;
+}
+
+// Every message of ours goes here (vtable +0x4C, broadcast -2: every member but this one), from the game's thread. Its size is
+// checked when the mod is built: a bigger one would stop RE5's queue for good. A queue near its end takes no more of ours
+// (false): RE5 drops the partner when it is full. Its sender says it again; one said once is Say::Last and has room of its own.
+online_wire::Gate g_sendGate;
+std::atomic<std::uint32_t> g_sendQueueSeen{0};  // the queue at our last message: RE5 empties it with the partner
+std::atomic<DWORD> g_sendQueueSeenAt{0};
+bool SendToPartnerRaw(const LiveSession& live, const std::uint8_t* bytes, std::size_t size, std::size_t count, online_wire::Say say) {
+    static DWORD saidAt = 0;
+    static unsigned heldBack = 0;
+    const SendQueue queue = ReadSendQueue(live.session);
+    const DWORD now = std::max<DWORD>(GetTickCount(), 1);
+    if (queue.capacity) {
+        g_sendQueueSeen = queue.used;
+        g_sendQueueSeenAt = now;
+    }
+    const bool room = !queue.capacity || g_sendGate.Takes(queue.used, queue.capacity, size, count, now, say);
+    if (!room) ++heldBack;
+    if ((!room || queue.used > queue.capacity / 4 * 3) && (!saidAt || now - saidAt > 2000)) {
+        saidAt = now;
+        RM_LOGW("online send: RE5's queue to the partner holds %u of %u bytes (a slow or stuck link)%s; %u of our messages held back so far",
+                queue.used, queue.capacity, room ? "" : ", this message waits", heldBack);
+    }
+    if (!room) return false;
+    using SendCustomMessageFn = void(__thiscall*)(std::uintptr_t session, const void* data, unsigned size, int destination);
+    const auto send = reinterpret_cast<SendCustomMessageFn>(live.sendAddress);
+    for (std::size_t i = 0; i < count; ++i) send(live.session, bytes + i * size, static_cast<unsigned>(size), -2);
+    return true;
+}
+template <std::size_t Size>
+bool SendToPartner(const LiveSession& live, const std::array<std::uint8_t, Size>* packets, std::size_t count,
+                   online_wire::Say say = online_wire::Say::Again) {
+    static_assert(online_wire::Fits(Size), "longer than RE5's network ever sends (online_wire_limit.h): cut it into parts");
+    static_assert(sizeof(std::array<std::uint8_t, Size>) == Size);
+    return SendToPartnerRaw(live, packets->data(), Size, count, say);
+}
+template <std::size_t Size>
+bool SendToPartner(const LiveSession& live, const std::array<std::uint8_t, Size>& packet, online_wire::Say say = online_wire::Say::Again) {
+    return SendToPartner(live, &packet, 1, say);
+}
+bool SendRewardPacket(const LiveSession& live, const online_reward::Packet& packet) {
+    const auto cuts = online_reward::parts::Cut(packet);
+    return SendToPartner(live, cuts.parts.data(), cuts.count);
 }
 
 // These are the same native host/local fields used by RE5's enemy sender. The
@@ -427,15 +489,16 @@ void ReceiveSelection(std::uintptr_t manager, const std::uint8_t* bytes, std::ui
 }
 
 void ReceiveReward(std::uintptr_t manager, const std::uint8_t* bytes, std::uint32_t size) {
-    online_reward::Packet packet{};
-    if (!bytes || size != packet.size() || !SafeCopy(packet.data(), reinterpret_cast<std::uintptr_t>(bytes), packet.size())) return;
-    online_reward::Message message;
-    if (!online_reward::Decode(packet.data(), packet.size(), message)) return;
+    online_reward::parts::Part part{};
+    if (!bytes || size != part.size() || !SafeCopy(part.data(), reinterpret_cast<std::uintptr_t>(bytes), part.size())) return;
     LiveSession live;
     bool localHost = false;
     if (!ReadLiveSession(live) || live.manager != manager || !ReadArenaRole(localHost)) return;
     std::lock_guard lock(g_statusMutex);
     if (!RewardBoundLocked(live, localHost, GetTickCount())) return;
+    online_reward::Packet packet{};
+    online_reward::Message message;
+    if (!g_reward.heard.Add(part.data(), part.size(), packet) || !online_reward::Decode(packet.data(), packet.size(), message)) return;
     if (localHost) {
         if (message.type == online_reward::Type::ResultsReady) {
             if (!g_reward.resultsHost) return;
@@ -864,9 +927,9 @@ extern "C" __declspec(naked) void RmNetProbeCustomMessageDetour() {
         jne forward_to_game
         jmp consume_probe
     check_reward_size:
-        cmp dword ptr [esp + 4], 1016  // 832 until one offer's gun traits (2026-12-20)
+        cmp dword ptr [esp + 4], 524  // the whole packet, 1016 bytes, until it went in parts (2026-12-21)
         jne forward_to_game
-        cmp dword ptr [edi + 4], 31524D52h  // "RMR1": online reward offer/choice
+        cmp dword ptr [edi + 4], 32524D52h  // "RMR2": a part of an online reward offer/choice
         jne forward_to_game
         jmp consume_probe
     check_selection_size:
@@ -1009,10 +1072,8 @@ bool SendPing() {
     bytes[7] = static_cast<std::uint8_t>((nonce >> 24) & 0xFF);
 
     // Mirrors the game's MatchSession sender: session->vtable[0x4C](bytes, size, -2 broadcast).
-    using SendCustomMessageFn = void(__thiscall*)(std::uintptr_t session, const void* data,
-                                                   unsigned size, int destination);
-    const auto send = reinterpret_cast<SendCustomMessageFn>(sendAddress);
-    send(session, bytes.data(), static_cast<unsigned>(bytes.size()), -2);
+    if (!SendToPartner(LiveSession{manager, session, sendAddress, localMember}, bytes))
+        return Fail("The online session is busy. Try again in a moment.");
     {
         std::lock_guard lock(g_statusMutex);
         g_status.sent = true;
@@ -1119,8 +1180,7 @@ bool SendHandshake() {
     }
     wire::Packet packet{};
     if (!wire::Encode(hello, packet)) return false;
-    using SendCustomMessageFn = void(__thiscall*)(std::uintptr_t, const void*, unsigned, int);
-    reinterpret_cast<SendCustomMessageFn>(live.sendAddress)(live.session, packet.data(), static_cast<unsigned>(packet.size()), -2);
+    SendToPartner(live, packet, online_wire::Say::Pulse);
     {
         std::lock_guard lock(g_statusMutex);
         if (g_handshakeArmed && g_localChallenge == hello.nonce && g_handshakeSession == live.session)
@@ -1162,14 +1222,14 @@ void SayConnectionLostLocked(const char* what, bool liveNow, std::uintptr_t mana
     const auto gw = root ? ReadOr<std::uintptr_t>(root + re5::off::kGameWork, 0) : 0;
     RM_LOGW("online connection: lost: %s; the partner's last word %s, RE5's last own message kind %d %s, its \"end the session\" %s; "
             "session %08X:%08X, now %s%08X:%08X; online flag %d, this PC's slot %d, the host's %d; game work +0x18 %d, seat statuses "
-            "%d %d (+0x620, its seat +0x5DC %d)",
+            "%d %d (+0x620, its seat +0x5DC %d); RE5's queue to the partner held %u of 8192 bytes %s",
             what, ago(g_handshakeLastReceived).c_str(), g_nativeMessageKind.load(), ago(g_nativeMessageAt.load()).c_str(),
             ago(g_nativeTerminateAt.load()).c_str(), static_cast<unsigned>(g_handshakeManager), static_cast<unsigned>(g_handshakeSession),
             liveNow ? "" : "none ", static_cast<unsigned>(manager), static_cast<unsigned>(session),
             gw ? ReadOr<std::uint8_t>(gw + 0x56C, 0) : -1, gw ? ReadOr<std::int32_t>(gw + re5::off::kGameOwnSlot, -1) : -1,
             gw ? ReadOr<std::int32_t>(gw + re5::off::kGameHostSlot, -1) : -1, gw ? ReadOr<std::int32_t>(gw + 0x18, -1) : -1,
             gw ? ReadOr<std::int32_t>(gw + 0x620, -1) : -1, gw ? ReadOr<std::int32_t>(gw + 0x624, -1) : -1,
-            gw ? ReadOr<std::int32_t>(gw + 0x5DC, -1) : -1);
+            gw ? ReadOr<std::int32_t>(gw + 0x5DC, -1) : -1, g_sendQueueSeen.load(), ago(g_sendQueueSeenAt.load()).c_str());
 }
 }  // namespace
 
@@ -1241,10 +1301,7 @@ bool SendIntermissionView(const online_intermission::View& view) {
         if (!online_intermission::wire::EncodeView(b, view, packets)) return false;
         g_intermission.sentView = view;
     }
-    using SendCustomMessageFn = void(__thiscall*)(std::uintptr_t, const void*, unsigned, int);
-    const auto send = reinterpret_cast<SendCustomMessageFn>(live.sendAddress);
-    for (const auto& packet : packets) send(live.session, packet.data(), static_cast<unsigned>(packet.size()), -2);
-    return true;
+    return SendToPartner(live, packets.data(), packets.size());
 }
 
 std::optional<online_intermission::View> LatestIntermissionView() {
@@ -1272,8 +1329,7 @@ bool SendIntermissionAction(const online_intermission::Action& action) {
         if (!online_intermission::wire::EncodeAction(b, action, packet)) return false;
         g_intermission.sentAction = action;
     }
-    using SendCustomMessageFn = void(__thiscall*)(std::uintptr_t, const void*, unsigned, int);
-    reinterpret_cast<SendCustomMessageFn>(live.sendAddress)(live.session, packet.data(), static_cast<unsigned>(packet.size()), -2);
+    SendToPartner(live, packet);
     return true;
 }
 
@@ -1295,9 +1351,7 @@ template<class Message> static bool SendChest(const Message& message, bool sende
         const auto binding = ChestBindingLocked(live, host, GetTickCount());
         if (!binding || !online_chest::Encode(*binding, message, packet) || !g_chests.Accept(message)) return false;
     }
-    using SendFn = void(__thiscall*)(std::uintptr_t, const void*, unsigned, int);
-    reinterpret_cast<SendFn>(live.sendAddress)(live.session, packet.data(), static_cast<unsigned>(packet.size()), -2);
-    return true;
+    return SendToPartner(live, packet);
 }
 
 bool SendChestState(const online_chest::State& state) { return SendChest(state, true); }
@@ -1331,9 +1385,7 @@ bool SendSpecials(const online_specials::Message& message) {
         const auto binding = ChestBindingLocked(live, host, GetTickCount());
         if (!binding || binding->epoch != message.epoch || !online_specials::Encode(*binding, message, packet)) return false;
     }
-    using SendFn = void(__thiscall*)(std::uintptr_t, const void*, unsigned, int);
-    reinterpret_cast<SendFn>(live.sendAddress)(live.session, packet.data(), static_cast<unsigned>(packet.size()), -2);
-    return true;
+    return SendToPartner(live, packet);
 }
 
 std::optional<GuestSpecials> TakeGuestSpecials(std::uint64_t epoch) {
@@ -1363,9 +1415,7 @@ bool SendRunCard(const online_runcard::Message& message) {
         const auto binding = ChestBindingLocked(live, host, GetTickCount());
         if (!binding || binding->epoch != message.epoch || !online_runcard::Encode(*binding, message, packet)) return false;
     }
-    using SendFn = void(__thiscall*)(std::uintptr_t, const void*, unsigned, int);
-    reinterpret_cast<SendFn>(live.sendAddress)(live.session, packet.data(), static_cast<unsigned>(packet.size()), -2);
-    return true;
+    return SendToPartner(live, packet);
 }
 
 bool SendSupply(const online_supply::Message& message) {
@@ -1378,9 +1428,7 @@ bool SendSupply(const online_supply::Message& message) {
         const auto binding = ChestBindingLocked(live, host, GetTickCount());
         if (!binding || binding->epoch != message.epoch || !online_supply::Encode(*binding, message, packet)) return false;
     }
-    using SendFn = void(__thiscall*)(std::uintptr_t, const void*, unsigned, int);
-    reinterpret_cast<SendFn>(live.sendAddress)(live.session, packet.data(), static_cast<unsigned>(packet.size()), -2);
-    return true;
+    return SendToPartner(live, packet);
 }
 
 bool SendStuck(const online_stuck::Message& message) {
@@ -1393,9 +1441,7 @@ bool SendStuck(const online_stuck::Message& message) {
         const auto binding = HandshakeBindingLocked(live, GetTickCount());
         if (!binding || !online_stuck::Encode(*binding, message, packet)) return false;
     }
-    using SendFn = void(__thiscall*)(std::uintptr_t, const void*, unsigned, int);
-    reinterpret_cast<SendFn>(live.sendAddress)(live.session, packet.data(), static_cast<unsigned>(packet.size()), -2);
-    return true;
+    return SendToPartner(live, packet);
 }
 
 std::optional<online_stuck::Message> LatestStuck() {
@@ -1436,9 +1482,7 @@ template<class Message> static bool SendBonus(const Message& message, bool sende
         const auto binding = ChestBindingLocked(live, host, GetTickCount());
         if (!binding || binding->epoch != message.epoch || !online_bonus::Encode(*binding, message, packet)) return false;
     }
-    using SendFn = void(__thiscall*)(std::uintptr_t, const void*, unsigned, int);
-    reinterpret_cast<SendFn>(live.sendAddress)(live.session, packet.data(), static_cast<unsigned>(packet.size()), -2);
-    return true;
+    return SendToPartner(live, packet);
 }
 
 bool SendBonusState(const online_bonus::State& state) { return SendBonus(state, true); }
@@ -1461,8 +1505,7 @@ bool SendLobbyHello(const std::string& modVersion) {
     if (!ReadLiveSession(live)) return false;
     online_lobby_gate::Packet packet{};
     if (!online_lobby_gate::Encode({live.localMember, modVersion}, packet)) return false;
-    using SendFn = void(__thiscall*)(std::uintptr_t, const void*, unsigned, int);
-    reinterpret_cast<SendFn>(live.sendAddress)(live.session, packet.data(), static_cast<unsigned>(packet.size()), -2);
+    SendToPartner(live, packet);
     return true;
 }
 
@@ -1557,8 +1600,7 @@ bool SendSelection() {
         const auto* pending = g_selection.sender->Pending();
         if (!pending || !online_selection::Encode(*pending, packet)) return false;
     }
-    using SendCustomMessageFn = void(__thiscall*)(std::uintptr_t, const void*, unsigned, int);
-    reinterpret_cast<SendCustomMessageFn>(live.sendAddress)(live.session, packet.data(), static_cast<unsigned>(packet.size()), -2);
+    SendToPartner(live, packet);
     return true;
 }
 
@@ -1596,8 +1638,7 @@ bool SendSelectionAcknowledgement() {
         if (!SelectionBoundLocked(live, localHost, GetTickCount()) || !g_selection.ack ||
             !online_selection::Encode(*g_selection.ack, packet)) return false;
     }
-    using SendCustomMessageFn = void(__thiscall*)(std::uintptr_t, const void*, unsigned, int);
-    reinterpret_cast<SendCustomMessageFn>(live.sendAddress)(live.session, packet.data(), static_cast<unsigned>(packet.size()), -2);
+    SendToPartner(live, packet);
     return true;
 }
 
@@ -1645,8 +1686,7 @@ bool SendInventorySnapshot() {
         const auto* pending = g_inventory.snapshotSender->Pending();
         if (!pending || !online_inventory::Encode(*pending, packet)) return false;
     }
-    using SendCustomMessageFn = void(__thiscall*)(std::uintptr_t, const void*, unsigned, int);
-    reinterpret_cast<SendCustomMessageFn>(live.sendAddress)(live.session, packet.data(), static_cast<unsigned>(packet.size()), -2);
+    SendToPartner(live, packet);
     return true;
 }
 
@@ -1689,8 +1729,7 @@ bool SendInventorySnapshotAcknowledgement() {
         if (!InventoryBoundLocked(live, localHost, GetTickCount()) || !g_inventory.snapshotAck ||
             !online_inventory::Encode(*g_inventory.snapshotAck, packet)) return false;
     }
-    using SendCustomMessageFn = void(__thiscall*)(std::uintptr_t, const void*, unsigned, int);
-    reinterpret_cast<SendCustomMessageFn>(live.sendAddress)(live.session, packet.data(), static_cast<unsigned>(packet.size()), -2);
+    SendToPartner(live, packet);
     return true;
 }
 
@@ -1714,8 +1753,7 @@ bool SendInventoryCommand() {
         const auto* pending = g_inventory.sender->Pending();
         if (!pending || !online_inventory::Encode(*pending, packet)) return false;
     }
-    using SendCustomMessageFn = void(__thiscall*)(std::uintptr_t, const void*, unsigned, int);
-    reinterpret_cast<SendCustomMessageFn>(live.sendAddress)(live.session, packet.data(), static_cast<unsigned>(packet.size()), -2);
+    SendToPartner(live, packet);
     return true;
 }
 
@@ -1758,8 +1796,7 @@ bool SendInventoryAcknowledgement() {
         if (!InventoryBoundLocked(live, localHost, GetTickCount()) || !g_inventory.lastAck ||
             !online_inventory::Encode(*g_inventory.lastAck, packet)) return false;
     }
-    using SendCustomMessageFn = void(__thiscall*)(std::uintptr_t, const void*, unsigned, int);
-    reinterpret_cast<SendCustomMessageFn>(live.sendAddress)(live.session, packet.data(), static_cast<unsigned>(packet.size()), -2);
+    SendToPartner(live, packet);
     return true;
 }
 
@@ -1850,8 +1887,7 @@ bool SendResultsReady() {
         const auto* pending = g_reward.resultsGuest->Pending();
         if (!pending || !online_reward::Encode(*pending, packet)) return false;
     }
-    using SendCustomMessageFn = void(__thiscall*)(std::uintptr_t, const void*, unsigned, int);
-    reinterpret_cast<SendCustomMessageFn>(live.sendAddress)(live.session, packet.data(), static_cast<unsigned>(packet.size()), -2);
+    SendRewardPacket(live, packet);
     return true;
 }
 
@@ -1890,9 +1926,7 @@ bool SendResultsReadyAcknowledgement() {
         if (!RewardBoundLocked(live, localHost, GetTickCount()) || !g_reward.resultsAck ||
             !online_reward::Encode(*g_reward.resultsAck, packet)) return false;
     }
-    using SendCustomMessageFn = void(__thiscall*)(std::uintptr_t, const void*, unsigned, int);
-    reinterpret_cast<SendCustomMessageFn>(live.sendAddress)(live.session, packet.data(), static_cast<unsigned>(packet.size()), -2);
-    return true;
+    return SendRewardPacket(live, packet);
 }
 
 bool BeginRewardOffer(std::uint64_t offerId, const std::array<online_reward::Offer, online_reward::kMaxChoices>& offers,
@@ -1919,8 +1953,7 @@ bool SendRewardOffer() {
         const auto* pending = g_reward.hostState->PendingOffer();
         if (!pending || !online_reward::Encode(*pending, packet)) return false;
     }
-    using SendCustomMessageFn = void(__thiscall*)(std::uintptr_t, const void*, unsigned, int);
-    reinterpret_cast<SendCustomMessageFn>(live.sendAddress)(live.session, packet.data(), static_cast<unsigned>(packet.size()), -2);
+    SendRewardPacket(live, packet);
     return true;
 }
 
@@ -1953,8 +1986,7 @@ bool SendRewardChoice() {
         const auto* pending = g_reward.guestState->PendingChoice();
         if (!pending || !online_reward::Encode(*pending, packet)) return false;
     }
-    using SendCustomMessageFn = void(__thiscall*)(std::uintptr_t, const void*, unsigned, int);
-    reinterpret_cast<SendCustomMessageFn>(live.sendAddress)(live.session, packet.data(), static_cast<unsigned>(packet.size()), -2);
+    SendRewardPacket(live, packet);
     return true;
 }
 
@@ -1994,9 +2026,7 @@ bool SendRewardResponse() {
         if (!RewardBoundLocked(live, localHost, GetTickCount()) || !g_reward.response ||
             !online_reward::Encode(*g_reward.response, packet)) return false;
     }
-    using SendCustomMessageFn = void(__thiscall*)(std::uintptr_t, const void*, unsigned, int);
-    reinterpret_cast<SendCustomMessageFn>(live.sendAddress)(live.session, packet.data(), static_cast<unsigned>(packet.size()), -2);
-    return true;
+    return SendRewardPacket(live, packet);
 }
 
 RewardExchangeStatus GetRewardExchangeStatus() {
@@ -2039,6 +2069,7 @@ bool PublishArenaReadiness(bool resourcesReady, std::uint64_t returnEpoch) {
     bool localHost = false;
     if (!ReadLiveSession(live) || !ReadArenaRole(localHost)) return false;
     arena_wire::Packet packet{};
+    bool turned = false;  // ready until now and no longer: some callers say that once
     {
         std::lock_guard lock(g_statusMutex);
         const DWORD now = GetTickCount();
@@ -2065,9 +2096,9 @@ bool PublishArenaReadiness(bool resourcesReady, std::uint64_t returnEpoch) {
         }
         message.snapshot.sequence = ++g_arena.localReadySequence;
         if (!arena_wire::Encode(message, packet)) return false;
+        turned = g_arena.localReady && !resourcesReady;
     }
-    using SendCustomMessageFn = void(__thiscall*)(std::uintptr_t, const void*, unsigned, int);
-    reinterpret_cast<SendCustomMessageFn>(live.sendAddress)(live.session, packet.data(), static_cast<unsigned>(packet.size()), -2);
+    SendToPartner(live, packet, turned ? online_wire::Say::Last : online_wire::Say::Pulse);
     {
         std::lock_guard lock(g_statusMutex);
         const DWORD now = GetTickCount();
@@ -2115,9 +2146,9 @@ static bool SendArenaSnapshot(const ArenaSnapshot& snapshot, bool nextArena) {
             ResetArenaStreamsLocked();
         } else if (!g_arena.sent.Accept(message)) return false;
     }
-    using SendCustomMessageFn = void(__thiscall*)(std::uintptr_t, const void*, unsigned, int);
-    reinterpret_cast<SendCustomMessageFn>(live.sendAddress)(live.session, packet.data(), static_cast<unsigned>(packet.size()), -2);
-    return true;
+    // The match's end is said once, and again only if it did not go; every other one goes again with the next second's.
+    const bool last = snapshot.phase == ArenaPhase::Aborted;
+    return SendToPartner(live, packet, last ? online_wire::Say::Last : online_wire::Say::Pulse) || !last;
 }
 
 bool PublishArenaSnapshot(const ArenaSnapshot& snapshot) { return SendArenaSnapshot(snapshot, false); }

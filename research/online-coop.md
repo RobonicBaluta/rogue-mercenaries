@@ -427,6 +427,31 @@ works once the manager has processed any ordinary native custom message; if it i
 stay in the lobby and let the adapter retry. This remains a diagnostic flow; it does not start a mod
 run or verify gameplay sync.
 
+## How big a message may be
+
+Found 2026-12-21, static (build 11465250) and from the logs, after four online runs in a row were closed in arena 1's intermission.
+The header `adapters/re5/src/online_wire_limit.h` holds the numbers; `SendToPartner` in net_probe.cpp is the one place that sends.
+
+- **The way out:** NetworkSession's vtable +0x4C (`0x0041B970`) writes 7 bytes of header, the kind (4) and the message, and
+  `0x0041B030` puts them in each member's queue 0 (the reliable one). Sixteen members, 0x2170 bytes apart in the session: the
+  connection +0x508C4, then per queue (0x18 apart) its buffer +0x50920, size +0x50924 and bytes in use +0x50928. The size is 0x2000.
+- **A message that does not fit the queue ends the session:** `0x0041B030` calls `0x0041A140` with 0x80030032 and the member is
+  dropped (its connection and queue emptied). In the user's runs the other PC's first sign was the partner leaving the Steam lobby.
+- **The datagram:** `0x0041A2D0` builds one of at most 0x300 bytes, up to 0x400 once the link is measured (`0x00420B10`): 0x16
+  bytes of its own, then whole messages, 4 bytes more for each. It never cuts a message. So a message of ours may be **742 bytes**
+  (998 on a measured link). A longer one stays first in the queue for good, and nothing behind it leaves either.
+- **How often:** about each 32 ms on a good link, down to about each 250 ms on a bad one: 3 KB a second there.
+- **What it did:** the reward packet was 832 bytes (it passed on a measured link only) and 1016 from 2026-12-20 on (never). Said
+  again each second it filled the queue in 3 to 8 s: "Preparing your reward choices." and then the session closed.
+- **A message's bytes stay in the queue until the partner has it**, so the queue fills on a long or bad link too.
+- **Since 2026-12-21:** the reward goes in parts of 524 bytes ("RMR2"), every packet's size is checked when the mod is built, and a
+  queue near its end takes no more of ours (`online_wire::Gate`; log `online send: RE5's queue to the partner holds N of 8192
+  bytes`): the last 1 KB is the game's and a run's last word's (the match stopped, this PC no longer ready); the pair's pulses
+  (the arena's snapshot and readiness, the handshake) wait for nobody, and the other messages leave them the 1 KB before that;
+  the shop's view (8 packets, 4.7 KB) and a reward's parts go in whole or wait, and the other messages leave a waiting one its
+  room. An unchanged view goes again every 3 s (`online_wire::Repeat`; each second before). `online connection: lost` says what the queue held at our last
+  message.
+
 ## O0 session checklist
 
 1. Use matching diagnostic builds and matching game versions on PC and Deck. Keep both profiles

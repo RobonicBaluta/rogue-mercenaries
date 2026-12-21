@@ -15,6 +15,7 @@
 
 #include "online_gun_traits.h"
 #include "online_inventory_codec.h"
+#include "online_wire_limit.h"
 
 namespace rmre5::online_reward {
 using online_inventory::Binding;
@@ -31,10 +32,10 @@ constexpr std::size_t kChoiceSize = 256;
 constexpr std::size_t kRowsSize = 3 * kChoiceSize;
 // 1016 bytes since 2026-12-20 (the "Online: the same run as solo" workshop, desk next-online-work, R1 "solo": a refine as a
 // reward shows solo's panel, then the REFINED card): after the rows, one offer's gun traits (online_gun_traits.h): its choice
-// plus one, a mask (1 its gun, 2 its refined gun), those guns, zero after them. Still under 0x400.
+// plus one, a mask (1 its gun, 2 its refined gun), those guns, zero after them. Too long
+// for one message of RE5's (online_wire_limit.h): it goes in parts (parts::Cut, parts::Joiner below).
 constexpr std::size_t kTraitsSize = 184;
 constexpr std::size_t kPacketSize = kHeaderSize + kRowsSize + kTraitsSize;
-static_assert(kPacketSize < 0x400);
 constexpr std::uint8_t kTraitGun = 1, kTraitRefined = 2;
 using Packet = std::array<std::uint8_t, kPacketSize>;
 // An offer's rows on the wire: kind 16, id 32, title, detail, rarity 16.
@@ -222,6 +223,61 @@ inline bool Decode(const std::uint8_t* p, std::size_t size, Message& out) {
     out = std::move(m);
     return true;
 }
+// The packet on the wire (2026-12-21): 508 bytes a part, the zero end left out, so an answer goes in one and an offer in two.
+// A part: the kind, the sender's slot, protocol 6, "RMR2", the whole packet's sum, the part's number and how many there are.
+namespace parts {
+constexpr std::size_t kHeader = 16, kBody = 508, kSize = kHeader + kBody, kMost = 2;
+static_assert(kMost * kBody == kPacketSize && online_wire::Fits(kSize));
+using Part = std::array<std::uint8_t, kSize>;
+inline std::uint32_t Sum(const Packet& p) {
+    std::uint32_t h = 2166136261u;
+    for (const std::uint8_t b : p) h = (h ^ b) * 16777619u;
+    return h;
+}
+struct Cuts {
+    std::array<Part, kMost> parts{};
+    std::size_t count = 0;
+};
+inline Cuts Cut(const Packet& p) {
+    Cuts cuts;
+    std::size_t used = p.size();
+    while (used > 1 && !p[used - 1]) --used;
+    cuts.count = (used + kBody - 1) / kBody;
+    const std::uint32_t sum = Sum(p);
+    for (std::size_t i = 0; i < cuts.count; ++i) {
+        Part& part = cuts.parts[i];
+        part[0] = 15; part[1] = p[1]; part[2] = 6;
+        part[4] = 'R'; part[5] = 'M'; part[6] = 'R'; part[7] = '2';
+        online_inventory::Write32(part.data() + 8, sum);
+        part[12] = static_cast<std::uint8_t>(i); part[13] = static_cast<std::uint8_t>(cuts.count);
+        std::copy_n(p.data() + i * kBody, kBody, part.data() + kHeader);
+    }
+    return cuts;
+}
+// The partner's parts put together again. A part of another packet starts it over; a packet sent again comes out again.
+class Joiner {
+public:
+    bool Add(const std::uint8_t* p, std::size_t size, Packet& out) {
+        if (!p || size != kSize || p[0] != 15 || p[2] != 6 || p[3] || p[4] != 'R' || p[5] != 'M' || p[6] != 'R' || p[7] != '2' ||
+            p[14] || p[15]) return false;
+        const std::uint32_t sum = online_inventory::Read32(p + 8);
+        const std::uint8_t index = p[12], count = p[13];
+        if (!count || count > kMost || index >= count) return false;
+        if (count != count_ || sum != sum_) { packet_.fill(0); have_ = 0; count_ = count; sum_ = sum; }
+        std::copy_n(p + kHeader, kBody, packet_.data() + index * kBody);
+        have_ |= 1u << index;
+        if (have_ != (1u << count) - 1u) return false;
+        count_ = 0;
+        if (Sum(packet_) != sum) return false;
+        out = packet_;
+        return true;
+    }
+private:
+    Packet packet_{};
+    std::uint32_t sum_ = 0, have_ = 0;
+    std::uint8_t count_ = 0;
+};
+}  // namespace parts
 inline bool FromPeer(const Binding& b, const Message& m) {
     return online_inventory::Valid(b) && Valid(m) && m.senderSlot == b.peerSlot && m.epoch == b.epoch &&
            m.senderChallenge == b.peerChallenge && m.recipientChallenge == b.localChallenge &&

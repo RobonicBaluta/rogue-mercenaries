@@ -10,6 +10,7 @@
 
 #include "net_probe.h"
 #include "online_stage_results_bridge.h"
+#include "online_wire_limit.h"
 
 namespace rmre5::online_stage {
 
@@ -115,9 +116,10 @@ public:
         if (leave_) {
             // Closing this overlay does not mean the peer received the final
             // response. Keep retransmitting until the caller tears down match.
-            if (host_ && !failed_ && std::isfinite(now) && now >= nextSend_ && net_.Live(epoch_, local_, peer_)) {
-                nextSend_ = now + 1.0;
-                if (finished_) SendFinished();
+            if (host_ && !failed_ && std::isfinite(now) && (finished_ ? finishedSaid_.Due(now) : now >= nextSend_) &&
+                net_.Live(epoch_, local_, peer_)) {
+                nextSend_ = now + 3.0;
+                if (finished_) finishedSaid_.Said(now, SendFinished());
                 else netprobe::SendRewardResponse();
             }
             return;
@@ -172,9 +174,9 @@ private:
                     finishedView_.runEnd = bridge_->RunEndOf(now);  // solo's run end on both PCs (2026-12-21)
                     online_intermission::wire::FitScreens(finishedView_);
                     if (!netprobe::ArmIntermissionExchange(epoch_) || !ShowFinished(finishedView_)) { Fail(); return; }
-                    nextSend_ = 0;
+                    finishedSaid_.Changed();
                 }
-                if (now >= nextSend_) { nextSend_ = now + 1.0; SendFinished(); }
+                if (finishedSaid_.Due(now)) finishedSaid_.Said(now, SendFinished());
                 return;
             }
             if (!bridge_->PublishOffers(now)) { Fail(); return; }
@@ -185,10 +187,12 @@ private:
         }
         if (!finished_ && gate_->phase() != Phase::Complete && !bridge_->ServiceDelivery()) { Fail(); return; }
         if (now >= nextSend_) {
-            nextSend_ = now + 1.0;
-            netprobe::SendResultsReadyAcknowledgement();
+            // Once the guest's reward is settled only its last answers go again, and rarely: the shop's view needs the room.
+            const auto said = netprobe::GetRewardExchangeStatus();
+            const bool acknowledged = netprobe::SendResultsReadyAcknowledgement();
             netprobe::SendRewardOffer();
-            netprobe::SendRewardResponse();
+            const bool answered = netprobe::SendRewardResponse();
+            nextSend_ = now + (said.accepted && !said.hasOffer && acknowledged && answered ? 3.0 : 1.0);
         }
     }
     void TickGuest(double now, const std::optional<online_stage_ui::Action>& action) {
@@ -240,9 +244,9 @@ private:
         ui_.RequestRefresh();
         return true;
     }
-    void SendFinished() {
+    bool SendFinished() {
         netprobe::SendResultsReadyAcknowledgement();
-        netprobe::SendIntermissionView(finishedView_);
+        return netprobe::SendIntermissionView(finishedView_);
     }
     online_intermission::View finishedView_;
     bool finished_ = false;
@@ -253,6 +257,7 @@ private:
     std::uint64_t epoch_ = 0, offerId_ = 0;
     std::uint8_t local_ = 0xff, peer_ = 0xff, choice_ = 0xff;
     double nextSend_ = 0.0;
+    online_wire::Repeat finishedSaid_;
     bool begun_ = false, host_ = false, failed_ = false, leave_ = false;
     std::string failure_;
     bool readyStarted_ = false, readyConfirmed_ = false;

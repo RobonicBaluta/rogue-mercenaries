@@ -179,7 +179,7 @@ TEST_CASE("Online rewards: four choices cross the wire in the same packet, the r
     CHECK_FALSE(host.Begin(57, four, 5));
     REQUIRE(host.Begin(57, four, 4, 1));
     REQUIRE(Encode(*host.PendingOffer(), bytes));
-    CHECK(bytes.size() == 1016);  // the packet keeps its size (the game's send and receive as before)
+    CHECK(bytes.size() == 1016);  // the packet keeps its size (it goes in parts: test_online_wire_limit.cpp)
     Message offered;
     REQUIRE(Decode(bytes.data(), bytes.size(), offered));
     CHECK(offered.count == 4);

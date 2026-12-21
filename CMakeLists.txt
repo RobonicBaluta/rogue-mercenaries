@@ -416,6 +416,7 @@ if(RM_BUILD_TESTS)
         tests/test_online_costume_watch.cpp
         tests/test_online_flag_watch.cpp
         tests/test_online_stand_in.cpp
+        tests/test_online_wire_limit.cpp
         tests/test_online_lobby_role.cpp
         tests/test_online_save_mark.cpp
         tests/test_online_room_units.cpp
