@@ -236,6 +236,7 @@ struct FakePort {
     void CreateBlocked(const online_inventory::Operation&, std::size_t, std::uintptr_t,
                        const std::optional<online_inventory::CreateMergeRisk>&, const online_inventory::InventoryPlan&) const {}
     void MergedOntoHeld(const online_inventory::Operation&, std::uintptr_t) const {}
+    void CapacityShort(const online_inventory::Operation&, std::uintptr_t, int) const {}
 };
 
 // One machine: its game, its rules, its journal, and the start's callbacks bound to them as the adapter binds the game's.

@@ -245,7 +245,8 @@ OnlineInventoryLocalView ProvisionalOnlineGuestView(const online_inventory::Inve
         if (!cell.item) continue;
         const auto make = MakeItemId(cell.item);
         const auto record = ItemRecord(make);
-        int limit = record && IsWeaponRecord(record, make) ? ReadOr<std::int32_t>(record + 8, 0) : NewSlotStackMax(make);
+        int limit = record && IsWeaponRecord(record, make) ? NewGunRecordMagazine(make, ReadOr<std::int32_t>(record + 8, 0))
+                                                           : NewSlotStackMax(make);
         view.maxima[i] = std::max<int>(cell.count, std::max(0, limit));
     }
     return view;

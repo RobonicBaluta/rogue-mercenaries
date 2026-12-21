@@ -493,15 +493,32 @@ std::atomic<int> g_resultsState{-1};
 bool SkipResults() { return g_enabled.load() && (g_armed.load() || g_toTitle.load()); }
 
 void __fastcall ResultsMoveDetour(std::uintptr_t self, void*) {
+    // Each showing of the screen has its own log lines (2026-12-21: the Deck's 40 for the whole game were used up by its fifth
+    // travel, and on its sixth it stayed on this screen 95 s with nothing said, its host waiting in RE5's lobby): a showing
+    // starts when the screen was not up for 3 s.
+    static DWORD lastCall = 0, stateSince = 0, stuckToldAt = 0, armedToldAt = 0;
+    static int screenLogs = 0, lastReturnState = -1;
+    const DWORD tick = GetTickCount();
+    if (tick - lastCall > 3000) {
+        screenLogs = 0;
+        lastReturnState = -1;
+        stateSince = tick;
+    }
+    lastCall = tick;
     if (ReturningFromOnlineMatch() || OnlineRematchStage() >= 0) {
         // Let Duo exchange its native result and ready messages. Accept the
         // default replay choice only on the screen's input states.
         const auto state = ReadOr<std::uint8_t>(self + re5::off::kMenuState, 0);
-        static int lastReturnState = -1;
         if (state != lastReturnState) {  // each of the results screen's steps on the way back (2026-11-29)
-            static int logs = 0;
-            if (logs++ < 40) RM_LOGI("online return: results screen state %d -> %u", lastReturnState, static_cast<unsigned>(state));
+            if (screenLogs++ < 24) RM_LOGI("online return: results screen state %d -> %u", lastReturnState, static_cast<unsigned>(state));
             lastReturnState = state;
+            stateSince = tick;
+        } else if (state != 10 && tick - stateSince > 8000 && tick - stuckToldAt > 5000 && screenLogs++ < 24) {
+            stuckToldAt = tick;
+            const auto gw = GameWork();
+            RM_LOGI("online return: results screen still at state %u after %.0f s (game work +0x18 = %d; returning %d, travel to %d)",
+                    static_cast<unsigned>(state), (tick - stateSince) / 1000.0, gw ? ReadOr<std::int32_t>(gw + 0x18, -1) : -1,
+                    ReturningFromOnlineMatch() ? 1 : 0, OnlineRematchStage());
         }
         const auto previous = t_injectBits;
         if (state == 0x1E || state == 10) {
@@ -524,6 +541,14 @@ void __fastcall ResultsMoveDetour(std::uintptr_t self, void*) {
         g_origResultsMove(self);
         t_injectBits = previous;
         return;
+    }
+    // A travel armed with the screen up but not on the way above: RE5's session reads otherwise than the travel's (0: not
+    // readable), so nothing presses through the screen.
+    if (g_rematchSession.load() && tick - armedToldAt > 5000 && screenLogs++ < 24) {
+        armedToldAt = tick;
+        RM_LOGW("online return: the results screen is up with a travel armed, but RE5's session reads %08X (the travel's %08X): "
+                "its online presses are off (state %u)", static_cast<unsigned>(netprobe::LiveSessionHandle()),
+                static_cast<unsigned>(g_rematchSession.load()), static_cast<unsigned>(ReadOr<std::uint8_t>(self + re5::off::kMenuState, 0)));
     }
     std::uint32_t inject = 0;
     if (SkipResults()) {

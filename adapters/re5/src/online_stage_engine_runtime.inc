@@ -1246,6 +1246,10 @@ void DriveOnlineStage(double now) {
     ServiceOnlineProfileWrites(now);
     if (DriveOnlineStuck(now)) return;  // an arena that does not start: loading again, or the host choosing
     if (g_onlineMapRematch) {
+        // The match being left runs on until both PCs leave it (2026-12-21: the host's player was cut down 2.5 s after its
+        // travel armed): what is left of its arena stays held.
+        if (g->match.inMatch && wave.displayPhase == 2 && g_onlineStageStartup && g->matchGeneration == g_onlineStageStartup->generation)
+            HoldOnlineLeftovers(g_onlineStageStartup->epoch, g_onlineStageStartup->stage, wave.isHost, now);
         if (g_onlineStageStopRequested.exchange(false)) StopOnlineStage("Travel cancelled.");
         else TickOnlineMapRematch(now);
         return;
@@ -1558,6 +1562,8 @@ void DriveOnlineStage(double now) {
     if (wave.displayPhase == 1 || wave.displayPhase == 2) {
         DriveOnlineSupply(startup, fighting, now);  // the supply crates; the guest hears what its guns cost it
         ClearOnlineLeftoverDeath(startup, now);  // the arena over too: a kill broken off by the boss's death ends it
+        if (wave.displayPhase == 2) HoldOnlineLeftovers(startup.epoch, startup.stage, wave.isHost, now);  // nothing left fights on
+        else ReleaseOnlineLeftovers("the next arena started");  // a next arena on this map: the held ones move again
         if (fighting) {
             DriveOnlineStartAtGuns(startup, now);
             DriveOnlineExtraRockets(startup, now);

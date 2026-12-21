@@ -128,7 +128,9 @@ const start_items::Facts& OnlineStartItemFacts() {
         [](std::uint32_t make) -> std::optional<start_items::Record> {
             const auto record = ItemRecord(make);
             if (!record) return std::nullopt;
-            return start_items::Record{IsWeaponRecord(record, make), ReadOr<std::int32_t>(record + 8, 0)};
+            const bool weapon = IsWeaponRecord(record, make);
+            const int magazine = ReadOr<std::int32_t>(record + 8, 0);
+            return start_items::Record{weapon, weapon ? NewGunRecordMagazine(make, magazine) : magazine};
         },
         [](std::uint32_t make) { return NewSlotStackMax(make); },
         [](std::uint32_t id) { return WeaponModelLoaded(id); }};
@@ -207,7 +209,9 @@ struct OnlineInventoryGamePort {
     bool CreateCount(std::uint16_t item, int& count) const {
         const auto make = MakeItemId(item);
         if (!IsWeaponRecord(ItemRecord(make), make)) return true;
-        return WeaponModelLoaded(item) && SafeRead(ItemRecord(make) + 8, count) && count > 0;
+        if (!WeaponModelLoaded(item) || !SafeRead(ItemRecord(make) + 8, count)) return false;
+        count = NewGunRecordMagazine(make, count);  // as far as the new record's max (its capacity at level 0)
+        return count > 0;
     }
     std::uintptr_t Create(std::uint16_t item, int count) const { return OnlineCreateLocalRecord(player, MakeItemId(item), count); }
     std::uint32_t RecordItem(std::uintptr_t record) const { return SlotItemId(record); }
@@ -239,6 +243,13 @@ struct OnlineInventoryGamePort {
         RM_LOGW("online inventory: %04X for cell %d went onto record %08X (cell %d) the player held already",
                 static_cast<unsigned>(op.desired.item), op.cell + 1, static_cast<unsigned>(record),
                 ReadOr<std::int32_t>(record + kSlotCell, -2) + 1);
+    }
+    // Which one (2026-12-21, DAILY FOR TWO: a Px4 reward refused with nothing more said; its item table says 30, its new record
+    // holds 25): the cell, the item, the count asked and the record's max.
+    void CapacityShort(const online_inventory::Operation& op, std::uintptr_t record, int maximum) const {
+        RM_LOGW("online inventory: cell %d's %04X asks %d but its record %08X holds %d (%s)", op.cell + 1, static_cast<unsigned>(op.desired.item),
+                static_cast<int>(op.desired.count), static_cast<unsigned>(record), maximum,
+                op.kind == online_inventory::OperationKind::Create ? "a new record" : "a record held");
     }
 };
 

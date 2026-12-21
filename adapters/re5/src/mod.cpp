@@ -67,6 +67,7 @@
 #include "stuck_enemies.h"
 #include "ground_reach.h"
 #include "zero_health.h"
+#include "online_arena_over.h"
 #include "majini_loads.h"
 #include "build_weapons.h"
 #include "hands_hold.h"
@@ -1157,6 +1158,15 @@ rm::GunLevelTables GunTables(std::uint32_t rawItem) {
         tables.critical[level] = uncapped ? ReadOr<float>(re5::addr::kWeaponCriticalLevels + row + level * 4, 0.0f) : 0.0f;
     }
     return tables;
+}
+
+// The rounds a new record of this gun holds (`make`, MakeItemId's; `magazine` its item table's +8): online_start_items.h's
+// NewGunMagazine with its capacity at level 0, for a gun the game gives levels, on the row of its record's id (as SyncGunMax
+// and gun_stock_read.h's ReadRaw read them).
+int NewGunRecordMagazine(std::uint32_t make, int magazine) {
+    const std::uint32_t raw = RecordItemId(make);  // the row the game files it by (the grenade launcher's 0x010C)
+    const bool levelled = engine::Caps().weaponLevels && (raw & 0xFF00) == 0x100 && raw < 0x150;
+    return start_items::NewGunMagazine(magazine, levelled ? GunTables(raw).capacity[0] : 0);
 }
 
 // Each SHOP upgrade also moves the gun's own capacity and reload levels one step, as far as that
@@ -18995,6 +19005,8 @@ netprobe::ArenaTraits OnlineTraitsForHeartbeat(online_run::HostSession& session,
 #include "online_stage_intermission.inc"
 // Supply crates online (online_supply_drive.inc, below with solo's crates): the arena's tick, a statue broken, the arena gone.
 void DriveOnlineSupply(OnlineExperimentalStartup& startup, bool active, double now);
+void HoldOnlineLeftovers(std::uint64_t epoch, int stage, bool host, double now);  // below: the arena over, nothing left fights on
+void ReleaseOnlineLeftovers(const char* why);                                     // below: the next arena, the held ones let go
 bool OnlineSupplyBroken(std::uintptr_t unit, double now);
 void ClearOnlineSupply(bool retire);
 bool OnlineSupplyActive();
@@ -24228,6 +24240,108 @@ void DriveOnlineDogDeaths(double now) {
         if (logged++ < 16) RM_LOGW("%s", safetynets::RescueLine(safetynets::Net::ZeroHealth, what).c_str());
     }
     for (auto it = g_onlineDogs.begin(); it != g_onlineDogs.end();) it = seen.count(it->first) ? std::next(it) : g_onlineDogs.erase(it);
+}
+
+// The enemies left once this PC's online arena is over (online_arena_over.h), each tick of its display phase 2: held still on
+// both PCs, those at zero given their death by the host; let go when the next arena starts (ReleaseOnlineLeftovers). `epoch`
+// the arena's, `stage` its map's (the boss's class).
+struct OnlineLeftovers {
+    std::uint64_t epoch = 0;
+    int generation = -1;
+    std::set<std::uintptr_t> held;
+    std::map<std::uintptr_t, online_arena_over::Asked> asked;
+    bool told = false;
+};
+OnlineLeftovers g_onlineLeftovers;
+
+// Their motion back (a unit the game still lists whose layers read 0: the game's own speed is 1 there, as ReleaseHeld's).
+void ReleaseOnlineLeftovers(const char* why) {
+    auto& o = g_onlineLeftovers;
+    if (o.held.empty()) return;
+    int back = 0, atZero = 0;
+    if (o.generation == g->matchGeneration && g->match.inMatch) {
+        for (const engine::EnemyState& e : engine::ReadEnemyStates()) {
+            if (!o.held.count(e.object)) continue;
+            for (int n = 0; n < 3; ++n) {
+                const std::uintptr_t at = e.object + re5::off::kMotionLayer0Speed + static_cast<std::size_t>(n) * re5::off::kMotionLayerStride;
+                if (ReadOr<float>(at, -1.0f) == 0.0f) SafeStore<float>(at, 1.0f);
+            }
+            ++back;
+            atZero += e.hp <= 0 ? 1 : 0;
+        }
+    }
+    RM_LOGI("online arena over: %zu held enemies let go (%s); %d still in this match, %d of them at zero", o.held.size(), why, back, atZero);
+    o.held.clear();
+}
+
+void HoldOnlineLeftovers(std::uint64_t epoch, int stage, bool host, double now) {
+    namespace over = online_arena_over;
+    auto& o = g_onlineLeftovers;
+    if (o.epoch != epoch || o.generation != g->matchGeneration) {
+        ReleaseOnlineLeftovers("another arena");
+        o = {};
+        o.epoch = epoch;
+        o.generation = g->matchGeneration;
+    }
+    const rm::MapDef* map = g->content ? g->content->FindMapByStage(stage) : nullptr;
+    const std::string bossClass = map && map->boss ? map->boss->unit_class : std::string();
+    const std::uintptr_t bossUnit = host ? g_onlineStageCombat.boss.unit : 0;
+    // The boss beaten, its fall playing: the host's own (DriveOnlineBossFall), the guest's copy seen dead here.
+    const std::uintptr_t falling = host ? (g_onlineDeadBoss.generation() == g->matchGeneration ? g_onlineDeadBoss.unit() : 0)
+                                        : (g_onlineBossWatch.dead.generation() == g->matchGeneration ? g_onlineBossWatch.dead.unit() : 0);
+    int deaths = 0, refused = 0;
+    const std::size_t heldBefore = o.held.size();
+    for (const engine::EnemyState& e : engine::ReadEnemyStates()) {
+        const std::uintptr_t unit = e.object;
+        if (g_onlineRoomUnits.Own(unit)) continue;  // a campaign room's own (online_room_units.h): nothing of the arena's
+        const std::string cls = engine::ClassName(unit);
+        if (cls == "uEm62") continue;  // harmless wildlife (ExistingOpponentsCleared)
+        const std::string action = engine::CurrentActionName(unit);
+        over::Unit u;
+        u.hp = e.hp;
+        u.dying = DyingAction(action);
+        u.boss = unit == bossUnit || unit == falling || (!bossClass.empty() && cls == bossClass);
+        u.bossFalling = falling != 0 && unit == falling;
+        u.playerHold = killcredit::HoldOf(action).held;
+        u.canReact = !u.dying && CanReact(unit);
+        u.ownedHere = engine::EnemyOwnedHere(unit);
+        u.ownDeathWatch = TearsHeadForHealth(cls);
+        u.grabbing = over::GrabbingAction(action);
+        const auto asked = o.asked.find(unit);
+        const over::Step step = over::Next(u, host, asked != o.asked.end() ? asked->second : over::Asked{}, now);
+        if (over::LetGo(step, o.held.count(unit) > 0)) {
+            o.held.erase(unit);
+            for (int n = 0; n < 3; ++n) {
+                const std::uintptr_t at = unit + re5::off::kMotionLayer0Speed + static_cast<std::size_t>(n) * re5::off::kMotionLayerStride;
+                if (ReadOr<float>(at, -1.0f) == 0.0f) SafeStore<float>(at, 1.0f);
+            }
+        }
+        if (step == over::Step::Leave) continue;
+        if (step == over::Step::Death) {
+            auto& a = o.asked[unit];
+            a.at = now;
+            ++a.asks;
+            std::string how;
+            const bool started = ReactionsOf(unit) != nullptr ? React(unit, Reaction::Flyoff, now, true, true) : StartOwnDeath(unit, cls, how);
+            if (started && o.held.erase(unit)) {
+                // A refused one held before: its layers back, so its death plays.
+                for (int n = 0; n < 3; ++n)
+                    SafeStore<float>(unit + re5::off::kMotionLayer0Speed + static_cast<std::size_t>(n) * re5::off::kMotionLayerStride, 1.0f);
+            }
+            ++(started ? deaths : refused);
+            if (started) continue;  // its death plays (a refused one is held, and asked again kAskAgain later)
+        }
+        constexpr int kBodyLayers = 3;  // as HoldStill's (its body's layers 0..2)
+        const int layers = std::min<int>(kBodyLayers, static_cast<int>(ReadOr<std::uint32_t>(unit + re5::off::kMotionLayerCount, 0)));
+        for (int n = 0; n < layers; ++n)
+            SafeStore<float>(unit + re5::off::kMotionLayer0Speed + static_cast<std::size_t>(n) * re5::off::kMotionLayerStride, 0.0f);
+        o.held.insert(unit);
+    }
+    if ((deaths || refused || o.held.size() > heldBefore) && (!o.told || deaths || refused)) {
+        o.told = true;
+        RM_LOGI("online arena over: %s: %zu enemies left standing held still so far, %d at zero given their death now%s", host ? "host" : "guest",
+                o.held.size(), deaths, refused ? Fmt(", %d refused (held, asked again)", refused).c_str() : "");
+    }
 }
 
 // ---- The Perk Workshop's picks (2026-11-24) ---------------------------------------------------

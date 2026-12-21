@@ -11,7 +11,8 @@
 // Canonical(item) (the id a record of it carries), Rule(view, item), Hidden(view), ClearAvailable(), Owns(record), ForgetBackGun(record), Clear(record),
 // CreateCount(item, int&) (false: a gun's model or magazine is unavailable), Create(item, count), RecordItem(record),
 // RecordEquipped(record), RecordMax(record), SetCell(record, cell), SetCount(record, count), and the log lines
-// MergeRisk(risk, plan), CreateBlocked(op, step, record, risk, plan) and MergedOntoHeld(op, record).
+// MergeRisk(risk, plan), CreateBlocked(op, step, record, risk, plan), MergedOntoHeld(op, record) and
+// CapacityShort(op, record, maximum).
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
@@ -139,7 +140,10 @@ ApplyResult ApplyInventory(Port& port, const Inventory& target, std::uint64_t ep
             }
             if (!record || !port.Valid() || port.RecordItem(record) != op.desired.item) return fail("Inventory record changed.");
             const int maximum = port.RecordMax(record);
-            if (maximum < 0 || op.desired.count > maximum) return fail("Inventory count exceeds the actual slot capacity.");
+            if (maximum < 0 || op.desired.count > maximum) {
+                port.CapacityShort(op, record, maximum);
+                return fail("Inventory count exceeds the actual slot capacity.");
+            }
             if (!port.SetCount(record, op.desired.count)) return fail("Inventory count could not be set.");
             // Upgrade levels were checked unchanged above, and newly created
             // items must start at zero. Never write untrusted level bytes here.

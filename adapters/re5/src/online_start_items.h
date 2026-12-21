@@ -163,6 +163,13 @@ struct Record {
     bool weapon = false;
     int magazine = 0;
 };
+// The rounds a gun's record holds as the game makes it now: its item table's magazine (+8) as far as its capacity at level 0
+// (the game's level table, 0x011C06A0), which is the new record's max. The two differ for the Px4: 30 in the item table, 25
+// at level 0, so a Px4 reward planned with 30 was refused by its own new record (2026-12-21, DAILY FOR TWO: "Inventory count
+// exceeds the actual slot capacity", the run stopped at the first shop). `levelZero` 0: no level table (the magazine stays).
+inline int NewGunMagazine(int magazine, int levelZero) {
+    return magazine > 0 && levelZero > 0 && levelZero < magazine ? levelZero : magazine;
+}
 // The game's item table as this machine holds it. `record` takes the id to make (MakeItemId) and is empty where the game
 // has no record; `newSlot` is how many a slot the game makes now holds (NewSlotStackMax); `modelLoaded` whether a gun's
 // model is loaded in this match (WeaponModelLoaded).
