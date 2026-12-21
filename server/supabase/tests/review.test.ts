@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { bossCeiling, CEILINGS, refusal, type Receipt, reviewReason } from "../functions/_shared/receipt.ts";
 import { noticesOf } from "../functions/_shared/notices.ts";
-import { BLOCKED_WHY, deskReview, HELD_WHY } from "../functions/_shared/review.ts";
+import { BLOCKED_WHY, deskReview, HELD_WHY, holdPair, PAIR_WHY } from "../functions/_shared/review.ts";
 import { FakeDb } from "./support/fake_db.ts";
 
 const NOW = Date.parse("2026-12-17T12:00:00Z");
@@ -323,6 +323,53 @@ test("hold for a look: off the boards with why, its BOUNTY taken back; approve g
   assert.equal(db.rows("runs").find((x) => x.id === r2.id)!.review, "hidden");
   assert.equal(db.rows("ledger").find((l) => l.id === 2)!.status, "refused");
   assert.equal((await deskReview(db, { action: "review_hold", id: fineRun.id }, NOW))!.status, 200);  // a change of mind
+});
+
+test("an online run's two records are held together: a held one holds its partner's, one whose partner's is held arrives held", async () => {
+  // A hosted, C joined (the CO-OP board's one row for the two, 2026-12-21).
+  const pairOf = (host: boolean, partner: string) => record([plain], { players: 2, online: true, run: "online_77", pair: { host, partner } });
+  const saved = (over: Record<string, unknown>) => run({ run_id: "online_77", online: true, players: 2, ...over });
+  const hostRun = saved({ receipt: pairOf(true, C) });
+  const ledger = [{
+    id: 1, wallet: "s:76561198000000001", player: A, season: 1, kind: "run", amount: 5000, points: 1, ref: `run:${hostRun.id}`,
+    run: hostRun.id, status: "paid", created_at: ISO,
+  }];
+  // The guest's record arrives held (the game noted something on its PC): the host's goes held with it, its BOUNTY taken back.
+  const guestRun = saved({ player_id: C, receipt: pairOf(false, A), hidden: true, review: "held", review_why: "the game noted x" });
+  const db = world([hostRun, guestRun], { ledger });
+  const why = await holdPair(db, guestRun as any, guestRun.receipt, "the game noted x", NOW);
+  assert.equal(why, "the game noted x");
+  const host = db.rows("runs").find((x) => x.id === hostRun.id)!;
+  assert.deepEqual([host.hidden, host.review, host.review_why], [true, "held", `${PAIR_WHY}: the game noted x`]);
+  assert.equal(db.rows("ledger")[0].status, "refused");
+  // Approved on the desk: back on the boards, paid again (each record its own approve).
+  assert.equal(((await deskReview(db, { action: "review_approve", id: hostRun.id }, NOW))!.body as any).bounty, 5000);
+
+  // The other way: the host's record is held for a look; the guest's arrives held with it, and is not paid.
+  const heldHost = saved({ run_id: "online_78", receipt: { ...pairOf(true, ""), run: "online_78" }, hidden: true, review: "held", review_why: HELD_WHY });
+  const lateGuest = saved({ run_id: "online_78", player_id: C, receipt: { ...pairOf(false, A), run: "online_78" } });
+  const db2 = world([heldHost, lateGuest]);
+  const kept = await holdPair(db2, lateGuest as any, lateGuest.receipt, null, NOW);
+  assert.equal(kept, `${PAIR_WHY}: ${HELD_WHY}`);
+  assert.deepEqual([db2.rows("runs").find((x) => x.id === lateGuest.id)!.review, db2.rows("runs").find((x) => x.id === lateGuest.id)!.hidden], ["held", true]);
+
+  // Not its partner: someone it does not name, the same side, one naming someone else, a season's wipe (hidden, never looked
+  // at); one whose partner's record is on the boards stays as it arrived.
+  const at = (id: string, over: Record<string, unknown>, host: boolean, partner: string) =>
+    saved({ run_id: id, receipt: { ...pairOf(host, partner), run: id }, ...over });
+  const mine = at("online_79", {}, false, C);                                                    // A names C
+  const notNamed = at("online_79", { player_id: B, hidden: true, review: "held" }, true, "");    // B: not the one A names
+  const sameSide = at("online_79", { player_id: C, hidden: true, review: "hidden" }, false, ""); // C: a guest too
+  const open = at("online_81", {}, false, "");                                                   // A names no one
+  const namesOther = at("online_81", { player_id: C, hidden: true, review: "held" }, true, B);   // C names B
+  const wiped = at("online_80", { player_id: C, hidden: true }, true, A);
+  const fresh = at("online_80", {}, false, C);
+  const db3 = world([mine, notNamed, sameSide, open, namesOther, wiped, fresh]);
+  for (const r of [mine, open, fresh]) assert.equal(await holdPair(db3, r as any, r.receipt, null, NOW), null, r.run_id);
+  assert.ok([mine, open, fresh].every((r) => db3.rows("runs").find((x) => x.id === r.id)!.review === null));
+  // A record that is not online, or has no pair, is left to its own hold.
+  assert.equal(await holdPair(db3, mine as any, record([plain]), "why", NOW), "why");
+  assert.equal(await holdPair(db3, mine as any, record([plain]), null, NOW), null);
 });
 
 test("runs_page: every run, held and hidden too, receipts in, by id; its players without their Steam ids; the seasons", async () => {

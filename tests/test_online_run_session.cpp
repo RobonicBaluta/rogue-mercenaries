@@ -290,6 +290,9 @@ TEST_CASE("online purchases are independent and spend shared supplies exactly on
     // receipt records the refusal and replaying either intent cannot grant twice.
     const Command refused{other, 3, CommandKind::Purchase, intents[other].choice};
     CHECK(host.ApplyCommand(refused).status.code == ErrorCode::InsufficientFunds);
+    // no_shop's part (2026-12-21, L): the seat whose purchase went through bought something, the other did not.
+    CHECK(host.SeatBought(winner));
+    CHECK_FALSE(host.SeatBought(other));
     const auto retry = host.ApplyCommand(refused);
     CHECK(retry.duplicate);
     CHECK(retry.status.code == ErrorCode::InsufficientFunds);

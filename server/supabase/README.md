@@ -192,6 +192,25 @@ Afterwards a normal package wearing an achievement look logs `season: the boards
 `select wallet, pc from looks where pc <> '{}'` lists it; other PCs' boards show it within two minutes (83a807b9). A player
 whose achievements give LADDER looks gets them in `owned` (`via = 'achievement'`) at their next state ask.
 
+## Online runs on the CO-OP board (2026-12-21)
+
+The "Online: the same run as solo" workshop's L, L1 "pair" (desk `online-runs-on-the-boards-with-bounty`): each PC posts its
+own record of an online run under the run's id (`online_<epoch>`, the host's first arena's), with `"pair": {"host", "partner"}`
+(its side, its partner's player id or ""). `receipt.ts` refuses a bad pair, or one on a record that is not online for two.
+
+- `migrations/20261221120000_online_pairs.sql` (live as `online_pairs`): the runs' generated columns `pair_host`,
+  `pair_partner`, `paired` (from the stored record; the submit function inserts as before) and `board_view3`: board_view2
+  with an online pair's two records as one row, the host's record with the guest's player beside it (`partner`,
+  `partner_name`, `partner_verified`, `partner_character`, `partner_skin`). A pair shows once both records are there and on
+  the boards (neither hidden, held or blocked) and each names the other where it names one; a record with "pair" never shows
+  alone. Each duo's best run counts once whoever hosted. board_view2 stays for the versions before. Checked live after: with
+  no online run yet, board_view3's CO-OP board (20 rows) and a week's SHORT board (7) equal board_view2's row for row.
+- `submit` v16: `review.ts` `holdPair`: a record held on arrival holds its partner's (its BOUNTY taken back until an
+  approve), and one whose partner's record is held or hidden for a look arrives held. Each record is approved on its own.
+  v15 read back equal to c811343a's files before the deploy; v16 read back equal to the files deployed.
+- Tests: `node --test server/supabase/tests/*.ts` 125 of 125; on PGlite `season_sql.mjs` 15 of 15 and the new
+  `board_pairs_sql.mjs` 3 of 3 (it found `paired` NULL for a record without "pair" before the `coalesce`).
+
 ## Not built yet
 
 - The Steam sign-in that links a player (Steam's OpenID: no key needed; a one-time code in `link_codes`).

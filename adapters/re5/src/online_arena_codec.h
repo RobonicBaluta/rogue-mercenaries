@@ -254,7 +254,14 @@ struct ArenaClearBonus {
 // The stage's end as solo's (2026-12-21, the "Online: the same run as solo" workshop's V): the host's result's best chain, hits
 // taken, deaths and melee kills, and the stop's contract (its kind, target, pay, deposit, the pick's tier, met or not, and
 // whether a reward screen follows), so both PCs' WHAT YOU DID has solo's rows and its CONTRACT line. Bytes 132..155 of a
-// clear's packet (the HUD's incoming block, which a clear has not), zero until then.
+// clear's packet (the HUD's incoming block, which a clear has not), zero until then. Since 2026-12-21 (the workshop's L) each
+// player's kills by kind and whether they were hit (bytes 156..175), for CAREER's counts and the run's end's feats on each PC.
+struct ArenaSeatKills {
+    std::uint16_t headshots = 0, melee = 0, explosive = 0, handgun = 0;
+    bool other = false;  // a kill with another gun or a blast
+    bool hit = false;    // this player took damage
+    bool operator==(const ArenaSeatKills&) const = default;
+};
 struct ArenaClearDetail {
     std::uint16_t bestChain = 0, hits = 0, meleeKills = 0;
     std::uint8_t deaths = 0;
@@ -263,6 +270,7 @@ struct ArenaClearDetail {
     std::uint16_t contractTarget = 0;
     std::uint8_t contractReward = 0;  // its pick's rm::Rarity plus one (0: none)
     std::uint32_t contractNaira = 0, contractDeposit = 0;
+    std::array<ArenaSeatKills, 2> seats{};  // the host's, the guest's
     bool operator==(const ArenaClearDetail&) const = default;
 };
 
@@ -275,13 +283,14 @@ struct ArenaClear {
     // pay, no clear part, a C (byte 76 of the result block, which was zero).
     bool cut = false;
     std::optional<ArenaClearBonus> bonus;  // bytes 77..87 of the result block, zero until 2026-12-17
-    std::optional<ArenaClearDetail> detail;  // bytes 132..155 (arena_wire::kClearDetailAt), zero until 2026-12-21
+    std::optional<ArenaClearDetail> detail;  // bytes 132..175 (arena_wire::kClearDetailAt), zero until 2026-12-21
     bool operator==(const ArenaClear&) const = default;
 };
 
 struct ArenaWipe {
     std::uint32_t kills = 0;
     std::int64_t credits = 0;
+    std::uint32_t seconds = 0;  // how long the arena went (2026-12-21, the workshop's L: the boards' unfinished arena)
     bool operator==(const ArenaWipe&) const = default;
 };
 
@@ -337,9 +346,12 @@ constexpr std::size_t kPacketSize = kPerksAt + kPerksSize;
 static_assert(kPacketSize == 480, "the arena packet's size (net_probe.cpp checks it)");
 // A clear's packet (no HUD) since 2026-12-21: the stage's end's details where the HUD's incoming block goes (ArenaClearDetail):
 // flag 1, deaths, contract kind, flags (1 met, 2 a pick follows); best chain, hits, melee kills, target 2 each; the pick's tier,
-// 0; pay 4, deposit 4.
+// 0; pay 4, deposit 4; then each seat's kills (10 each): headshots, melee, explosive, handgun 2 each, flags (1 another gun's or
+// a blast's kill, 2 hit), 0.
 constexpr std::size_t kClearDetailAt = kIncomingAt;
-constexpr std::size_t kClearDetailSize = 24;
+constexpr std::size_t kClearSeatsAt = 24;
+constexpr std::size_t kClearSeatSize = 10;
+constexpr std::size_t kClearDetailSize = kClearSeatsAt + 2 * kClearSeatSize;
 static_assert(kClearDetailAt + kClearDetailSize <= kScoreAt);
 static_assert(36 + ArenaIncoming::kLowHp * 4 + 12 == kIncomingSize, "the incoming block's last field ends it");
 constexpr std::uint32_t kMaxEnemies = 1000;
@@ -427,6 +439,9 @@ inline bool Valid(const Message& m) {
         if (d.contract > 2 || d.contractReward > rm::kRarityCount ||
             (!d.contract && (d.contractDone || d.contractPick || d.contractTarget || d.contractReward || d.contractNaira ||
                              d.contractDeposit))) return false;
+        for (const ArenaSeatKills& k : d.seats)  // each player's kinds of kill: none above the team's kills
+            if (k.headshots > s.result->kills || k.melee > s.result->kills || k.explosive > s.result->kills ||
+                k.handgun > s.result->kills) return false;
     }
     if (s.fallenSeats > 3 || (s.fallenSeats && (s.phase == ArenaPhase::Ready || s.phase == ArenaPhase::Preparing)) ||
         (s.fallenSeats == 3 && s.phase != ArenaPhase::Cleared && (!s.playerDied || s.phase != ArenaPhase::Aborted))) return false;
@@ -679,6 +694,15 @@ inline bool Encode(const Message& m, Packet& out) {
             p[12] = d.contractReward;
             Write32(p + 16, d.contractNaira);
             Write32(p + 20, d.contractDeposit);
+            for (std::size_t i = 0; i < d.seats.size(); ++i) {
+                const ArenaSeatKills& k = d.seats[i];
+                auto* q = p + kClearSeatsAt + i * kClearSeatSize;
+                Write16(q, k.headshots);
+                Write16(q + 2, k.melee);
+                Write16(q + 4, k.explosive);
+                Write16(q + 6, k.handgun);
+                q[8] = static_cast<std::uint8_t>((k.other ? 1 : 0) | (k.hit ? 2 : 0));
+            }
         }
         out[92] = 8;
         out[93] = static_cast<std::uint8_t>(1 + static_cast<int>(r.rating));
@@ -696,6 +720,7 @@ inline bool Encode(const Message& m, Packet& out) {
     } else if (m.snapshot.wipe) {
         Write64(out.data() + 48, m.snapshot.wipe->credits);
         Write32(out.data() + 56, m.snapshot.wipe->kills);
+        Write32(out.data() + 60, m.snapshot.wipe->seconds);
         out[92] = 16;
     }
     return true;
@@ -894,13 +919,18 @@ inline bool Decode(const std::uint8_t* bytes, std::size_t size, Message& out) {
             d.contractReward = p[12];
             d.contractNaira = Read32(p + 16);
             d.contractDeposit = Read32(p + 20);
+            for (std::size_t i = 0; i < d.seats.size(); ++i) {
+                const auto* q = p + kClearSeatsAt + i * kClearSeatSize;
+                if ((q[8] & ~3u) || q[9]) return false;
+                d.seats[i] = ArenaSeatKills{Read16(q), Read16(q + 2), Read16(q + 4), Read16(q + 6), (q[8] & 1) != 0, (q[8] & 2) != 0};
+            }
             value.snapshot.result->detail = d;
         }
     } else if (bytes[92] == 16) {
         const auto credits = Read64(bytes + 48);
         if (credits > INT64_MAX || bytes[93]) return false;
-        for (std::size_t i = 60; i < 92; ++i) if (bytes[i]) return false;
-        value.snapshot.wipe = ArenaWipe{Read32(bytes + 56), static_cast<std::int64_t>(credits)};
+        for (std::size_t i = 64; i < 92; ++i) if (bytes[i]) return false;
+        value.snapshot.wipe = ArenaWipe{Read32(bytes + 56), static_cast<std::int64_t>(credits), Read32(bytes + 60)};
     } else {
         for (std::size_t i = 48; i < 94; ++i) if (bytes[i]) return false;
     }

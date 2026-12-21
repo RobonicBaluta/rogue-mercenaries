@@ -30,7 +30,9 @@ inline constexpr const char* kBoardPath = "/rest/v1/rpc/board_page";
 // The refined LEADERBOARDS (the user's Leaderboards Refined canvas, 2026-12-02, https://claude.ai/artifact/CxsW5tjQMhMTo6h5wRGF8J):
 // board_view (server/supabase/migrations/20261203090000_board_view.sql) and the function report. Ascension (2026-12-08):
 // board_view2 (20261208100000_ascension.sql) ranks by the score raised 10% a level, each row with its level.
-inline constexpr const char* kViewPath = "/rest/v1/rpc/board_view2";
+// board_view3 (2026-12-21, the "Online: the same run as solo" workshop's L): board_view2 with an online pair's two records as one
+// row, its partner's columns beside the host's.
+inline constexpr const char* kViewPath = "/rest/v1/rpc/board_view3";
 inline constexpr const char* kReportPath = "/functions/v1/report";
 
 /// Who the player is on the boards, and their choices.
@@ -152,6 +154,15 @@ struct Row {
     // level; the total when the answer has none).
     int ascension = 0;
     std::int64_t ranked = 0;
+    // board_view3's (2026-12-21, L1 "pair"): an online run's two players as one CO-OP row, `player` the host, these the guest
+    // ("" none: one player's row).
+    std::string partner;
+    std::string partner_name;
+    bool partner_verified = false;
+    std::string partner_character;
+    std::string partner_skin;
+    /// Whether `id` played the row's run (its player, or an online pair's partner).
+    [[nodiscard]] bool Played(std::string_view id) const { return !id.empty() && (player == id || partner == id); }
 };
 struct Page {
     std::vector<Row> rows;      // by place
@@ -176,7 +187,7 @@ std::string ReportBody(const Identity& who, std::int64_t run, std::string_view r
 enum class Report { Sent, Already, NotJoined, Refused, Retry };
 Report ReportAnswer(int status);
 
-/// The player's own row on a page (nullptr: none).
+/// The player's own row on a page (nullptr: none): theirs, or an online pair's they played in as the partner.
 const Row* Mine(const Page& page, std::string_view me);
 /// The share of the board at or above `place`, rounded up: "top 4 percent" (1..100; 0: no board).
 int TopPercent(std::int64_t place, std::int64_t entries);

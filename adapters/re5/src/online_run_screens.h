@@ -3,7 +3,7 @@
 // The online run's screens as solo's (2026-12-21, desk online-screens-as-solo-s-stage-clear-run, the "Online: the same run as
 // solo" workshop's V): online the vote showed the road so far and the next choices, every node tier 1, and the run's end was
 // RUN COMPLETE and a toast. The host's run has the whole map and every arena's result, so it sends them in the intermission's
-// view (format 13): the map for the vote (RunMap) and the run's summary at its end (RunEnd). Neither carries a name: each PC
+// view (format 13; 14 since L): the map for the vote (RunMap) and the run's summary at its end (RunEnd). Neither carries a name: each PC
 // names the maps, bosses, stops and looks from its own content (the handshake's content hash makes it the host's), then draws
 // solo's own run map (runmapview::Make) and run end (runend::Build) from them. Plain data and bytes, no engine.
 
@@ -144,16 +144,21 @@ struct RunEnd {
     std::uint8_t ascension = 0;
     std::uint32_t seconds = 0, kills = 0;
     std::uint64_t naira = 0, spent = 0;  // the Naira the run earned and spent
+    // Each player's part for their run's end's feats (2026-12-21, the workshop's L; format 14): bit i, seat i bought something
+    // in a shop (a run that went on from a save: both); the curses each carried; the team's purse at the end.
+    std::uint8_t bought = 0;
+    std::array<std::uint8_t, 2> curses{};
+    std::uint32_t nairaLeft = 0;
     std::vector<EndArena> arenas;        // each cleared arena's result, in order
     bool operator==(const RunEnd&) const = default;
 };
-constexpr std::size_t kEndHead = 1 + 4 + 8 + 16, kEndArenaBytes = 17;
+constexpr std::size_t kEndHead = 1 + 4 + 8 + 16 + 7, kEndArenaBytes = 17;
 
 inline std::size_t EndBytes(const RunEnd& e) { return e.known ? kEndHead + e.arenas.size() * kEndArenaBytes : 1; }
 
 inline bool ValidEnd(const RunEnd& e) {
     if (!e.known) return e == RunEnd{};
-    if (e.arenas.size() > kEndArenas || (e.flags & ~(kEndEndless | kEndCompleted))) return false;
+    if (e.arenas.size() > kEndArenas || (e.flags & ~(kEndEndless | kEndCompleted)) || (e.bought & ~3u)) return false;
     for (const EndArena& a : e.arenas) {
         if (a.stage < -1 || a.stage >= kNoStage || (a.flags & ~(kArenaBoss | kArenaClean | kArenaPlus | kArenaCut)) ||
             a.rating < 1 || a.rating > 4) return false;
@@ -180,6 +185,7 @@ inline bool PutEnd(std::uint8_t*& t, const std::uint8_t* end, const RunEnd& e) {
     if (!e.known) return true;
     *t++ = e.flags; *t++ = e.arenaCount; *t++ = e.ascension; *t++ = static_cast<std::uint8_t>(e.arenas.size());
     Put32(t, e.seconds); Put32(t, e.kills); Put64(t, e.naira); Put64(t, e.spent);
+    *t++ = e.bought; *t++ = e.curses[0]; *t++ = e.curses[1]; Put32(t, e.nairaLeft);
     for (const EndArena& a : e.arenas) {
         const auto stage = static_cast<std::uint16_t>(a.stage < 0 ? kNoStage : a.stage);
         *t++ = static_cast<std::uint8_t>(stage & 0xFF); *t++ = static_cast<std::uint8_t>(stage >> 8);
@@ -201,6 +207,7 @@ inline bool GetEnd(const std::uint8_t*& t, const std::uint8_t* end, RunEnd& e) {
     e.flags = *t++; e.arenaCount = *t++; e.ascension = *t++;
     const std::size_t count = *t++;
     e.seconds = Get32(t); e.kills = Get32(t); e.naira = Get64(t); e.spent = Get64(t);
+    e.bought = *t++; e.curses[0] = *t++; e.curses[1] = *t++; e.nairaLeft = Get32(t);
     if (count > kEndArenas || static_cast<std::size_t>(end - t) < count * kEndArenaBytes) return false;
     for (std::size_t i = 0; i < count; ++i) {
         EndArena a;
@@ -341,6 +348,7 @@ inline RunEnd EndOf(const rm::Content& c, const rm::RunState& st, const std::vec
     e.kills = u32(kills);
     e.naira = static_cast<std::uint64_t>(std::max<std::int64_t>(0, st.supplies_earned));
     e.spent = static_cast<std::uint64_t>(std::max<std::int64_t>(0, st.supplies_spent));
+    e.nairaLeft = static_cast<std::uint32_t>(std::clamp<std::int64_t>(st.supplies.balance(), 0, UINT32_MAX));
     for (const rm::ArenaResult& r : st.results) {
         EndArena a;
         const int stage = StageOf(c, layers, r);
@@ -356,6 +364,16 @@ inline RunEnd EndOf(const rm::Content& c, const rm::RunState& st, const std::vec
         e.arenas.push_back(a);
     }
     return e;
+}
+
+// Each player's part (2026-12-21, the workshop's L): `session` the host's (SeatBought, SeatCurses).
+template <class Session>
+inline void AddSeats(RunEnd& e, Session& session) {
+    if (!e.known) return;
+    for (int seat = 0; seat < 2; ++seat) {
+        if (session.SeatBought(seat)) e.bought = static_cast<std::uint8_t>(e.bought | (1u << seat));
+        e.curses[static_cast<std::size_t>(seat)] = static_cast<std::uint8_t>(std::clamp(session.SeatCurses(seat), 0, 255));
+    }
 }
 
 // ---- each PC: the wire's as solo's inputs -------------------------------------------------------------------------------
@@ -466,6 +484,10 @@ inline rm::RunSummary WithBank(rm::RunSummary s, const rm::RunSummary* bank) {
     s.daily_score = bank->daily_score;
     s.daily_day_best_before = bank->daily_day_best_before;
     s.daily_best_before = bank->daily_best_before;
+    // Its record for the boards (2026-12-21, the workshop's L): the run's end's place and chip read them.
+    s.receipt = bank->receipt;
+    s.receipt_refusal = bank->receipt_refusal;
+    s.receipt_queued = bank->receipt_queued;
     return s;
 }
 

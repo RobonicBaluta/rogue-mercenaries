@@ -4359,6 +4359,14 @@ struct BoardsState {
         std::int64_t before = 0;  // the player's place on it before (0: none)
         std::optional<rm::leaderboard::Page> page;
         std::string refused;  // why the service refused the record ("" it did not)
+        // An online run's (2026-12-21, L1 "pair"): the CO-OP board shows it once the partner's record is there too; asked again
+        // (OnlineRunEnd's) until it is, `asks` times so far. Its row is the run's own or its duo's (`partner`, the record's;
+        // "" not known), which stands when it ranks at least `ranked` (the run's raised score); `held`: held for a look.
+        bool pair = false;
+        int asks = 0;
+        std::string partner;
+        std::int64_t ranked = 0;
+        bool held = false;
     } landing;
     // NAME
     std::string draft;
@@ -4556,6 +4564,9 @@ void StartLanding(const rm::RunSummary& s) {
     g_boards.landing.tab = tab;
     g_boards.landing.stage = waiting ? BoardsState::Landing::Stage::Before : BoardsState::Landing::Stage::After;
     g_boards.landing.since = Now();
+    g_boards.landing.pair = s.receipt.online;
+    g_boards.landing.partner = s.receipt.partner;
+    g_boards.landing.ranked = std::llround(static_cast<double>(s.receipt.total) * (1.0 + 0.1 * s.receipt.ascension));  // the boards' ranked
     g_boards.landing.call = PostLanding();
     RM_LOGI("leaderboards: run %s's place on the %s board asked (%s)", s.run_id.c_str(), g_boards.tabs[static_cast<std::size_t>(tab)].title.c_str(),
             waiting ? "before it is sent" : "it was sent before");
@@ -4584,13 +4595,44 @@ std::optional<nativemenu::BoardLanding> LandingFor(const rm::RunSummary& s) {
                 out.pending = "The leaderboards did not take it: " + l.refused + ".";
                 return out;
             }
+            if (l.pair && l.held) {  // held for a look on arrival, or with its partner's record: off the boards until approved
+                out.pending = "Posted, held for a look: it shows on " + board + " once it is approved.";
+                return out;
+            }
             if (l.page) {
-                if (auto landing = boardmenus::LandingOf(tab, *l.page, g_boards.who.id, LandingPeriod(tab), l.before, s.run_id, Plain)) return landing;
+                if (auto landing = boardmenus::LandingOf(tab, *l.page, g_boards.who.id, LandingPeriod(tab), l.before, s.run_id, Plain,
+                                                         l.pair, l.partner))
+                    return landing;
+            }
+            if (l.pair) {  // an online run: its row waits for the partner's record (L1 "pair")
+                out.pending = "Posted. It shows on " + board + " once your partner's run is there too.";
+                return out;
             }
             return std::nullopt;
         case Stage::None: break;
     }
     return std::nullopt;
+}
+
+// An online run's place (2026-12-21, L1 "pair"): landed with no row of this player's on the CO-OP board, its partner's record
+// not there yet, it is asked again every eight seconds while its run's end shows, for two minutes.
+void AskOnlineLandingAgain(const std::string& runId, double now) {
+    using Stage = BoardsState::Landing::Stage;
+    auto& l = g_boards.landing;
+    static double next = 0.0;
+    if (!l.pair || l.held || l.runId != runId || l.stage != Stage::Done || !l.refused.empty() || l.call != 0 || l.asks >= 15 ||
+        now < next)
+        return;
+    if (l.tab < 0 || l.tab >= static_cast<int>(g_boards.tabs.size())) return;
+    // There: the run's own row, or its duo's that ranks at least as high (the duo's best stands whatever the partner sends).
+    if (const auto* row = l.page ? boardmenus::LandingRow(*l.page, g_boards.who.id, l.runId, true, l.partner) : nullptr;
+        row && (row->run_id == l.runId || row->ranked >= l.ranked))
+        return;
+    next = now + 8.0;
+    ++l.asks;
+    l.stage = Stage::After;
+    l.call = PostLanding();
+    RM_LOGI("leaderboards: online run %s is not on the CO-OP board yet (its partner's record?); asked again (%d)", runId.c_str(), l.asks);
 }
 
 // The report's line for a run on the run card ("" none); a first press's arming lasts five seconds.
@@ -4677,6 +4719,8 @@ bool LobbyPostTakes(const boardnet::Answer& a, double now, bool& refresh) {
 }
 
 // Each tick: the answers that came, then the next name or record to send (from the menus only, never in a match).
+bool OnlineRunEndShowing();  // online_stage_engine_runtime.inc
+
 void DriveBoards(double now) {
     if (!g_boards.loaded) return;
     using rm::leaderboard::Answer;
@@ -4718,7 +4762,7 @@ void DriveBoards(double now) {
             auto& l = g_boards.landing;
             l.call = 0;
             const auto page = a.status == 200 ? rm::leaderboard::ParsePage(a.body) : std::nullopt;
-            const rm::leaderboard::Row* mine = page ? rm::leaderboard::Mine(*page, g_boards.who.id) : nullptr;
+            const rm::leaderboard::Row* mine = page ? boardmenus::LandingRow(*page, g_boards.who.id, l.runId, l.pair, l.partner) : nullptr;
             if (l.stage == Stage::Before) {
                 l.before = mine != nullptr ? mine->place : 0;
                 l.stage = Stage::Sending;
@@ -4814,6 +4858,8 @@ void DriveBoards(double now) {
             } else {
                 g_boards.landing.stage = BoardsState::Landing::Stage::After;
                 g_boards.landing.call = PostLanding();
+                // Held for a look on arrival (or with its partner's record): no place to find (L1 "pair" says so on the run's end).
+                if (const auto pay = rm::season::ParseRunPay(a.body); pay && pay->held) g_boards.landing.held = true;
             }
         }
         // What the run paid in BOUNTY (the season's; submit's 201 answer says).
@@ -4828,10 +4874,15 @@ void DriveBoards(double now) {
     }
     if (refresh) nativemenu::RequestRefresh();
 
-    if (g_boards.unlocked || !g_boards.who.enabled || !g_boards.who.notice_seen || !g_boards.stopped.empty() || g_boards.call != 0 ||
-        now < g_boards.nextTry || g->match.inMatch)
-        return;
+    // Never in a match, but an online run's end on screen sends its own record (2026-12-21, the workshop's L): its place shows
+    // there, the match going on until both players leave it.
     const auto& outbox = g->run->profile().leaderboard_outbox;
+    const auto front = g->match.inMatch && !outbox.empty() && !g_boards.landing.runId.empty() && OnlineRunEndShowing()
+                           ? rm::ParseReceipt(outbox.front()) : std::nullopt;
+    const bool runEndSends = front && front->run_id == g_boards.landing.runId;
+    if (g_boards.unlocked || !g_boards.who.enabled || !g_boards.who.notice_seen || !g_boards.stopped.empty() || g_boards.call != 0 ||
+        now < g_boards.nextTry || (g->match.inMatch && !runEndSends))
+        return;
     const bool rename = !g_boards.who.registered_name.empty() && g_boards.who.registered_name != g_boards.who.name;
     if ((!outbox.empty() && g_boards.who.registered_name != g_boards.who.name) || rename) {
         g_boards.kind = BoardsState::Kind::Register;
@@ -8925,12 +8976,12 @@ private:
                 const auto& rows = g_boards.boards[static_cast<std::size_t>(t)].page->rows;
                 if (index < 0 || index >= static_cast<int>(rows.size())) break;
                 const rm::leaderboard::Row& r = rows[static_cast<std::size_t>(index)];
-                g_boards.openPlayer = r.player;  // the card the cursor is on stays open across a rebuild
+                g_boards.openPlayer = boardmenus::RowKey(r);  // the card the cursor is on stays open across a rebuild (a pair's both)
                 if (button == "X") {
                     g_boards.hideBest = !g_boards.hideBest;
                     d.outcome = Outcome::Refresh;
                 } else if (button == "Y") {
-                    if (r.player == g_boards.who.id || r.run <= 0 || g_boards.reportCall != 0) {
+                    if (r.Played(g_boards.who.id) || r.run <= 0 || g_boards.reportCall != 0) {
                         d.outcome = Outcome::Denied;
                     } else if (g_boards.who.registered_name.empty()) {
                         g_boards.reports[r.run] = "Post a run of your own first to report.";
@@ -39906,6 +39957,18 @@ private:
                 g->run->MarkDeveloperRun();
                 RM_LOGI("leaderboards: run %s is played with %s; it stays off the boards", g->run->state().run_id.c_str(), why);
             }
+        }
+        // An online run (2026-12-21, the workshop's L): this PC's settings keep its own record of the run off the boards.
+        if (g->match.inMatch && InRogueOnlineMatch() && g_onlineStageStartup && g_onlineStageStartup->bridge &&
+            g_onlineDeveloperRun != g_onlineStageStartup->firstEpoch) {
+            const auto& dev = g->settings;
+            const rm::CharacterDef* own = g->content->FindCharacter(g_onlineStageStartup->bridge->LocalCharacter());
+            const char* why = dev.devInvulnerable || dev.devOnlineLocalInvulnerable                ? "invulnerable"
+                              : mapeditor::Invulnerable()                                         ? "the map editor's invulnerability"
+                              : dev.devIncomingMultiplier != 1.0f || dev.devOutgoingMultiplier != 1.0f ? "a damage multiplier"
+                              : own != nullptr && own->tester_only                                ? "the Tester"
+                                                                                                   : nullptr;
+            NoteOnlineDeveloperRun(why);
         }
         // The game's save file is never written in a run's match nor for a while after it (a
         // pause menu quit wrote it with no quit state on the way); a run waiting at the menus

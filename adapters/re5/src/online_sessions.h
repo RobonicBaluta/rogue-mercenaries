@@ -45,6 +45,8 @@ std::optional<int> HostLobbyStage();
 /// (0: endless), published with its lobby; and the lobby's as its host published it, if any.
 void SetHostRunArenas(int arenas);
 std::optional<int> HostLobbyRunArenas();
+/// The run length this machine's lobby publishes as the host (SetHostRunArenas; 0 endless): its online run's record (L).
+int HostRunArenas();
 /// Ascension (the user's pick for co-op, 2026-12-07: "The host's"): the level of the runs this player hosts, published with
 /// its lobby; and the joined lobby's as its host published it (0: none, or a host before 0.3.7).
 void SetHostRunAscension(int level);

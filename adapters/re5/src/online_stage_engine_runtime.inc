@@ -142,6 +142,14 @@ struct OnlineProfileWrite {
     int ascension = 0;    // the run's Ascension level (the host's), kept with the checkpoint (RecordOnlineEarnings)
     int map = -1;         // the arena's map key: this player has fought on it, and won there (RunController::NoteMapFought)
     std::string daily;    // DAILY FOR TWO: the co-op daily's day the run is kept under (RecordOnlineEarnings; "" none)
+    // The run's end's banking (2026-12-21, the workshop's L): what this PC knows of it for its feats (BankOnlineEarnings), and
+    // for its record on the boards (QueueOnlineReceipt) this PC's side, outfit and perks (the host's own; the guest's are its
+    // host's to know) and whether developer settings were on here during it.
+    std::optional<rm::OnlineRunFacts> facts;
+    bool host = false;
+    std::string skin;
+    rm::StringMap<int> perks;
+    bool developer = false;
 };
 std::deque<OnlineProfileWrite> g_onlineProfileWrites;
 double g_onlineProfileRetryAt = 0;
@@ -152,6 +160,50 @@ struct OnlineBanked {
     rm::RunSummary summary;
 };
 std::optional<OnlineBanked> g_onlineBanked;
+
+// The online run this PC played with developer settings on (its first epoch; 0 none): its record never posts (2026-12-21, the
+// workshop's L; solo's MarkDeveloperRun). NoteOnlineDeveloperRun marks it while the arena plays.
+std::uint64_t g_onlineDeveloperRun = 0;
+
+void NoteOnlineDeveloperRun(const char* why) {
+    if (!g_onlineStageStartup || !g_onlineStageStartup->firstEpoch || !why) return;
+    const std::uint64_t run = g_onlineStageStartup->firstEpoch;
+    if (g_onlineDeveloperRun == run) return;
+    g_onlineDeveloperRun = run;
+    RM_LOGI("leaderboards: the online run online_%llu is played with %s on this PC; its record stays off the boards",
+            static_cast<unsigned long long>(run), why);
+}
+
+// The run length an online run of `arenas` arenas has (0: endless), as economy.json's ladder names it ("" none of them).
+std::string OnlineLengthIdOf(int arenas) {
+    if (arenas == 0) return "endless";
+    const auto& ladder = g->content->economy().ladder;
+    for (const auto& l : ladder.lengths)
+        if (l.arenas == arenas) return l.id;
+    // The finale: one more arena after its length's boss (a marathon that earned it has 13).
+    if (const auto* after = ladder.finale.boss >= 0 ? ladder.Find(ladder.finale.after) : nullptr; after && after->arenas + 1 == arenas)
+        return after->id;
+    return {};
+}
+
+// The online run's record goes to the boards (2026-12-21, the "Online: the same run as solo" workshop's L, L1 "pair"): each PC
+// posts its own (QueueOnlineReceipt), its side and its partner's leaderboards id (the lobby's look says it) with it; the
+// CO-OP board shows the two as one row once both are there, and BOUNTY pays each its own, +10% for an online run. Its place
+// on that board is asked for the run's end (StartLanding).
+void PostOnlineRun(const OnlineProfileWrite& write, rm::RunSummary& s) {
+    s.skin_id = write.skin;
+    s.perks = write.perks;
+    // The id in this run's partner's look (a former partner's would keep the pair off the board; none: the pair still forms
+    // when the partner's record names this player).
+    const std::string partner = g_season.partnerLookId;
+    g->run->QueueOnlineReceipt(s, write.host, partner, write.developer);
+    RM_LOGI("leaderboards: online run %s, this PC's record as the %s (%s/%s, %s, %d of %d arenas, %lld points, partner %s): %s",
+            s.run_id.c_str(), write.host ? "host" : "guest", s.character_id.c_str(), s.skin_id.c_str(),
+            s.length_id.empty() ? "length unknown" : s.length_id.c_str(), s.arenas_cleared, s.arena_count,
+            static_cast<long long>(s.run_score), partner.empty() ? "unknown" : "known",
+            s.receipt_queued ? "queued" : ("not posted: " + s.receipt_refusal).c_str());
+    StartLanding(s);
+}
 
 void ServiceOnlineProfileWrites(double now) {
     if (!g->run || g_onlineProfileWrites.empty() || now < g_onlineProfileRetryAt) return;
@@ -168,12 +220,24 @@ void ServiceOnlineProfileWrites(double now) {
             if (write.award->rating && !write.award->cut) g->run->NoteMapWon(write.map);
             status = g->run->RecordOnlineEarnings(write.firstEpoch, write.character, write.arena, *write.award, write.replay,
                                                   write.ascension, write.daily);
+            // Each PC's record of the arena for the boards and the run's end's feats (L): the two PCs' lines should match but
+            // for each player's own kinds.
+            if (status.ok() && !write.award->stop) {
+                const auto& a = *write.award;
+                const std::string letter = a.rating ? std::string(rm::RatingName(*a.rating)) : std::string("team wipe");
+                RM_LOGI("online record: arena %d, stage %d: %s, %.1f s, %d hits, %lld points, %d of %d kills (%d own); own kinds %s (%d "
+                        "headshot, %d melee, %d blast, %d handgun%s%s)", write.arena, a.stage, letter.c_str(), a.seconds, a.hits,
+                        static_cast<long long>(a.score), a.kills, a.target, a.own_kills, a.kinds ? "said" : "not said", a.own_headshots,
+                        a.own_melee, a.own_explosive, a.own_handgun, a.own_other ? ", another gun" : "", a.own_hit ? ", hit" : ", untouched");
+            }
         } else {
-            const auto receipt = g->run->BankOnlineEarnings(write.firstEpoch, write.complete);
+            const auto receipt = g->run->BankOnlineEarnings(write.firstEpoch, write.complete, write.facts ? &*write.facts : nullptr);
             status = receipt.status();
             if (receipt.ok() && !receipt->already_banked) {
                 g->toasts.Push("Banked " + std::to_string(receipt->credits_banked) + " Rogue credits.");
-                g_onlineBanked = OnlineBanked{write.firstEpoch, *receipt};
+                rm::RunSummary banked = *receipt;
+                PostOnlineRun(write, banked);  // its record for the boards (L)
+                g_onlineBanked = OnlineBanked{write.firstEpoch, std::move(banked)};
             }
         }
         if (!status.ok()) {
@@ -219,6 +283,19 @@ void RecordOnlineStopArena(std::uint64_t run, int arena) {
     ServiceOnlineProfileWrites(Now());
 }
 
+// An arena's earnings' kinds of kill for this player (2026-12-21, the workshop's L): CAREER's headshots, melee and blast kills
+// and the run's end's Flawless and handgun feats, none above the arena's kills.
+void OnlineAwardKinds(rm::OnlineArenaEarnings& award, const netprobe::ArenaSeatKills& own, int kills) {
+    const auto most = [&](std::uint16_t n) { return std::min<int>(n, std::max(0, kills)); };
+    award.kinds = true;
+    award.own_headshots = most(own.headshots);
+    award.own_melee = most(own.melee);
+    award.own_explosive = most(own.explosive);
+    award.own_handgun = most(own.handgun);
+    award.own_other = own.other;
+    award.own_hit = own.hit;
+}
+
 void CheckpointOnlineArena(OnlineExperimentalStartup& startup, const netprobe::ArenaExchangeStatus& exchange) {
     const int arena = g->onlineWave.arenaNumber;
     if (!startup.bridge || !startup.firstEpoch || startup.settlementQueued || arena <= startup.checkpointArena ||
@@ -228,6 +305,7 @@ void CheckpointOnlineArena(OnlineExperimentalStartup& startup, const netprobe::A
         // The local core verified this wipe even if the final Steam send failed.
         const auto& wipe = *g_onlineStageCombat.wipe;
         award = rm::OnlineArenaEarnings{static_cast<int>(startup.budget), static_cast<int>(wipe.kills), wipe.credits, {}, false};
+        award->seconds = wipe.seconds;  // the boards' unfinished arena (L)
     } else if (startup.host && g_onlineStageCombat.cleared) {
         const auto* session = startup.bridge->Session();
         // The arena finished, not the run's last result (a "?" stop settled after it has its own; 2026-12-09).
@@ -237,6 +315,9 @@ void CheckpointOnlineArena(OnlineExperimentalStartup& startup, const netprobe::A
                                             result.rating, result.no_damage};
             award->cut = result.cut;  // END THIS ARENA online (2026-12-09)
             award->score = result.score;  // the arena's points (a co-op daily's score is their sum)
+            // The arena's row on the boards (L), in whole seconds as the clear sends it: the guest's record has the same.
+            award->seconds = static_cast<double>(static_cast<std::uint32_t>(std::max(0.0, result.time_seconds)));
+            award->hits = result.hits;
             if (result.boss && !result.cut) award->boss = host::OnlineStageKey();  // real bosses online (2026-12-09): its own boss beaten
             // Achievements (rm/achievements.h): S+ and this player's own kills (the host's seat 0).
             award->plus = result.plus;
@@ -245,6 +326,10 @@ void CheckpointOnlineArena(OnlineExperimentalStartup& startup, const netprobe::A
                 for (auto it = arenas.rbegin(); it != arenas.rend(); ++it) {
                     if (it->arena != result.arena) continue;
                     award->own_kills = it->seat_kills[0];
+                    // This player's kills by kind and whether they were hit (the workshop's L), as the clear sends them.
+                    netprobe::ArenaSeatKills own = g_onlineStageCombat.seatKills[0];
+                    own.hit = it->seat_damage_taken[0] > 0.0;
+                    OnlineAwardKinds(*award, own, result.kills);
                     break;
                 }
             }
@@ -252,6 +337,13 @@ void CheckpointOnlineArena(OnlineExperimentalStartup& startup, const netprobe::A
     } else if (!startup.host) {
         award = startup.bridge->GuestEarnings(exchange);
         if (award && award->rating && !award->cut) award->boss = OnlineGuestBossBeaten();  // real bosses online (2026-12-09)
+        // The arena's row on the boards (L): its time and the team's hits as the host's clear or wipe says them.
+        if (award && exchange.snapshot.result) {
+            award->seconds = exchange.snapshot.result->seconds;
+            if (exchange.snapshot.result->detail) award->hits = exchange.snapshot.result->detail->hits;
+        } else if (award && exchange.snapshot.wipe) {
+            award->seconds = exchange.snapshot.wipe->seconds;
+        }
         // Achievements: S+ from the host's clear, and this player's own kills (seat 1) from the host's last HUD block of this
         // arena (the clear's snapshot has none; none seen: unknown, the team's count stands in).
         if (award && exchange.snapshot.result) {
@@ -260,9 +352,13 @@ void CheckpointOnlineArena(OnlineExperimentalStartup& startup, const netprobe::A
             if (exchange.snapshot.hud) award->own_kills = static_cast<int>(exchange.snapshot.hud->seats[1].creditedKills);
             else if (startup.guestOwnKills >= 0 && startup.guestOwnKillsEpoch == exchange.snapshot.epoch)
                 award->own_kills = startup.guestOwnKills;
+            // This player's kills by kind and whether they were hit (the workshop's L): the host's clear's seat 1.
+            if (const auto& detail = exchange.snapshot.result->detail)
+                OnlineAwardKinds(*award, detail->seats[1], static_cast<int>(exchange.snapshot.result->kills));
         }
     }
     if (!award) return;
+    award->stage = host::OnlineStageKey();  // the map it was played on (the boards' row, L)
     // A "?" stop's Credits (2026-12-20): with the arena after it, a fight's prize only if that arena was cleared.
     if (const auto stopCredits = std::exchange(g_onlineStopCredits, {});
         stopCredits.run == startup.firstEpoch && (stopCredits.now > 0 || stopCredits.onClear > 0)) {
@@ -341,7 +437,32 @@ void SettleOnlineProfile() {
                                       : "Run saved: back in ONLINE CO-OP your game looks for your host to rejoin.");
         return;
     }
-    g_onlineProfileWrites.push_back({startup.firstEpoch, {}, 0, {}, complete});
+    OnlineProfileWrite bank{startup.firstEpoch, {}, 0, {}, complete};
+    // What this PC knows of the run's end (2026-12-21, the workshop's L): its length (the host's run end's, else the run length
+    // the lobby published), and at a win each player's part as the host's run end says it.
+    rm::OnlineRunFacts facts;
+    int arenas = -1;
+    if (const auto end = g_onlineStageUiHost.ViewModel().FinishedRun()) {
+        const int seat = startup.host ? 0 : 1;
+        arenas = (end->flags & online_screens::kEndEndless) ? 0 : end->arenaCount;
+        facts.arena_count = end->arenaCount;  // the record's (13 with the finale; an endless run's so far)
+        facts.bought = ((end->bought >> seat) & 1u) != 0;
+        facts.curses = end->curses[static_cast<std::size_t>(seat)];
+        facts.naira_left = end->nairaLeft;
+    } else if (const auto published = startup.host ? std::optional<int>(online_sessions::HostRunArenas()) : online_sessions::HostLobbyRunArenas()) {
+        arenas = *published;
+    }
+    facts.length = arenas >= 0 ? OnlineLengthIdOf(arenas) : std::string();
+    bank.facts = facts;
+    bank.host = startup.host;
+    bank.skin = OnlineLocalSkin();  // the bridge's pick, else the menu's (the boards refuse a record with no outfit)
+    if (auto* session = startup.host && startup.bridge ? startup.bridge->Session() : nullptr) bank.perks = session->SeatPerks(0);
+    bank.developer = g_onlineDeveloperRun == startup.firstEpoch;
+    RM_LOGI("online run end: %s: banking the run (%s, length %s, %s, %d curse(s), %lld Naira left%s)", startup.host ? "host" : "guest",
+            complete ? "complete" : startup.confirmedWipe ? "a team wipe" : "stopped", facts.length.empty() ? "unknown" : facts.length.c_str(),
+            facts.bought ? "bought in a shop" : "bought nothing", facts.curses, static_cast<long long>(facts.naira_left),
+            bank.developer ? ", developer settings on" : "");
+    g_onlineProfileWrites.push_back(std::move(bank));
     startup.settlementQueued = true;
     ServiceOnlineProfileWrites(Now());
 }
@@ -349,13 +470,28 @@ void SettleOnlineProfile() {
 // The run's end as solo's (2026-12-21, desk online-screens-as-solo-s-stage-clear-run, the "Online: the same run as solo"
 // workshop's V; online it was RUN COMPLETE and a toast): once the host's run's summary is in the finished view and this PC has
 // banked the run (a START AT run banks nothing: no Credits), runend::Build's screen in place of RUN COMPLETE: the host's rank,
-// every arena's letter and the run's totals, with this PC's own Credits, unlocks, achievements and record. The boards' place
-// waits for the CO-OP board (desk online-runs-on-the-boards-with-bounty).
+// every arena's letter and the run's totals, with this PC's own Credits, unlocks, achievements and record. Since 2026-12-21
+// (the workshop's L) its place on the CO-OP board as solo's (LandingFor, kept current while it shows) and the BOUNTY it paid.
+// While it shows, this PC's own record may go out in the match (OnlineRunEndSends).
+bool OnlineRunEndShowing() { return g_onlineStageStartup && g_onlineStageUiHost.ViewModel().ShowsRunEnd(); }
+
 void ServiceOnlineRunEnd() {
     if (!g_onlineStageStartup || !g || !g->run || !g->content) return;
     auto& startup = *g_onlineStageStartup;
     auto& model = g_onlineStageUiHost.ViewModel();
-    if (model.ShowsRunEnd()) return;
+    if (model.ShowsRunEnd()) {
+        // Its board's place as it comes (sent, posted, landed) and what the run paid.
+        static double nextLook = 0.0;
+        const double now = Now();
+        if (now < nextLook || !g_onlineBanked || g_onlineBanked->firstEpoch != startup.firstEpoch) return;
+        nextLook = now + 0.5;
+        AskOnlineLandingAgain(g_onlineBanked->summary.run_id, now);  // its row once the partner's record is there (L1 "pair")
+        const auto landing = LandingFor(g_onlineBanked->summary);
+        const bool boards = g_season.catalogue && g_boards.loaded && !g_boards.unlocked;
+        if (landing && model.UpdateRunEndBoards(*landing, boards ? SeasonPayLine(g_onlineBanked->summary.run_id) : std::string()))
+            g_onlineStageUiHost.RequestRefresh();
+        return;
+    }
     const auto run = model.FinishedRun();
     if (!run) return;
     const bool startAt = startup.startAt > 1;
@@ -371,6 +507,17 @@ void ServiceOnlineRunEnd() {
     if (const auto* got = g->run->OnlineRunAchievements(startup.firstEpoch))
         AddAchievementChips(end, *g->run, *got);  // what it earned here (achievements_drive.inc)
     end.creditGoal = CreditGoalLine(*g->run, &end.creditGoalShare);
+    // Where it lands on the CO-OP board, else the boards' chip; the name in its look and the BOUNTY it paid (L), as solo's.
+    if (bank) {
+        if (auto landing = LandingFor(*bank)) end.landing = std::move(*landing);
+        else end.badges.push_back(BoardsChip(s));
+        if (g_season.catalogue && g_boards.loaded && !g_boards.unlocked) {
+            end.name = Plain(g_boards.who.name);
+            end.look = g_season.shown;
+            end.bounty = SeasonPayLine(s.run_id);
+            end.goal = SeasonGoalLine(&end.goalShare);
+        }
+    }
     const std::size_t opened = end.unlocks.size();
     const std::string rank = end.rank.empty() ? std::string("none") : end.rank;
     if (!model.SetRunEnd(std::move(end), runend::Title(s))) return;

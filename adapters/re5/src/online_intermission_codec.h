@@ -1,5 +1,7 @@
 #pragma once
 
+// View format 14 (2026-12-21, the workshop's L, desk online-runs-on-the-boards-with-bounty): the run's end carries each
+// player's shopping and curses and the team's purse (online_screens::RunEnd), for each PC's run's end's feats.
 // View format 13 (2026-12-21, the "Online: the same run as solo" workshop's V, desk online-screens-as-solo-s-stage-clear-run):
 // after the rows' traits, the whole run map (online_screens::RunMap, the vote's) and the run's summary (RunEnd, its end's).
 // View format 12 (2026-12-20, the "Online: the same run as solo" workshop, desk next-online-work: eight packets; twenty rows
@@ -55,7 +57,7 @@ constexpr std::size_t kTraitsOffset = kSalePercentOffset + 1;
 // after them up to the destination byte.
 constexpr std::size_t kTraitsRoom = kBodySize - 1 - kTraitsOffset;
 constexpr std::uint8_t kTraitGun = 1, kTraitRefined = 2;
-constexpr std::uint8_t kViewFormat = 13;
+constexpr std::uint8_t kViewFormat = 14;
 static_assert(kTraitsOffset + 512 <= kBodySize - 1, "room for the rows' traits before the destination byte");
 static_assert(10 + online_inventory::kPacketSize <= kChunk);
 using Packet = std::array<std::uint8_t, kPacketSize>;
@@ -116,7 +118,7 @@ inline std::size_t TraitsBytes(const View& v) {
     for (std::size_t i = 0; i < v.count && i < kMaxRows; ++i) n += 1 + online_traits::Size(v.rows[i].gun) + online_traits::Size(v.rows[i].refined);
     return n;
 }
-// The bytes after the rows' traits: the run map's and the run's end's (format 13).
+// The bytes after the rows' traits: the run map's and the run's end's (format 13; the run end's seats since 14).
 inline std::size_t ScreensBytes(const View& v) { return online_screens::MapBytes(v.map) + online_screens::EndBytes(v.runEnd); }
 // Drops traits from the last rows that have them until they fit (those rows keep their text): the host's view always sends.
 inline void FitTraits(View& v) {

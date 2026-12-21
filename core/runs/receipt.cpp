@@ -77,6 +77,34 @@ RunReceipt MakeReceipt(const RunSummary& s, const ReceiptContext& context, int p
     return r;
 }
 
+namespace {
+// A leaderboards player id: a lowercase UUID (8-4-4-4-12 hex digits).
+bool PartnerId(std::string_view s) {
+    if (s.size() != 36) return false;
+    for (std::size_t i = 0; i < s.size(); ++i) {
+        const char c = s[i];
+        if (i == 8 || i == 13 || i == 18 || i == 23) {
+            if (c != '-') return false;
+        } else if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) {
+            return false;
+        }
+    }
+    return true;
+}
+}  // namespace
+
+RunReceipt MakeOnlineReceipt(const RunSummary& s, const ReceiptContext& context, bool developer, bool host, std::string_view partner) {
+    RunReceipt r = MakeReceipt(s, context, 2, true, developer);
+    // A co-op daily ranks with the other two-player runs: the daily board is one player's a day.
+    if (r.board == "daily") {
+        r.board = "runs";
+        r.day.clear();
+    }
+    r.pair_host = host;
+    if (PartnerId(partner)) r.partner = std::string(partner);
+    return r;
+}
+
 std::int64_t ArenasTotal(const RunReceipt& r) {
     std::int64_t total = 0;
     for (const ReceiptArena& a : r.arenas) total += a.score;
@@ -91,6 +119,7 @@ std::string ReceiptRefusal(const RunReceipt& r) {
     if (r.total < 0 || r.total != ArenasTotal(r)) return "total";
     if (r.save_mismatch) return "save";
     if (r.rules_changed) return "rules";
+    if (!r.online && (r.pair_host || !r.partner.empty())) return "pair";  // a pair is an online run's
     return {};
 }
 
@@ -131,7 +160,10 @@ std::string SerializeReceipt(const RunReceipt& r) {
                     {"save_mismatch", r.save_mismatch},
                     {"rules_changed", r.rules_changed},
                     {"marks", r.marks}};
-    return j.dump();
+    if (!r.online) return j.dump();
+    json online = j;  // an online run's pair (2026-12-21)
+    online["pair"] = {{"host", r.pair_host}, {"partner", r.partner}};
+    return online.dump();
 }
 
 std::optional<RunReceipt> ParseReceipt(std::string_view text) {
@@ -180,6 +212,12 @@ std::optional<RunReceipt> ParseReceipt(std::string_view text) {
             if (!n.is_number_integer() || n.get<std::int64_t>() < 0 || n.get<std::int64_t>() > 1000000) return std::nullopt;
             r.marks[kind] = static_cast<int>(n.get<std::int64_t>());
         }
+    }
+    // An online run's pair (2026-12-21): only in an online record, its partner a leaderboards id or "".
+    if (const auto it = j.find("pair"); it != j.end()) {
+        if (!r.online || !it->is_object() || !flag(*it, "host", r.pair_host) || !str(*it, "partner", r.partner) ||
+            (!r.partner.empty() && !PartnerId(r.partner)))
+            return std::nullopt;
     }
     // Its Ascension level: a record from before 0.3.7 has none (level 0).
     if (const auto asc = j.find("ascension"); asc != j.end()) {

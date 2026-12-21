@@ -244,6 +244,15 @@ public:
         std::lock_guard lock(mutex_);
         return runEnd_.id != 0;
     }
+    // The run's end's boards as they change (2026-12-21, the workshop's L): its place on the CO-OP board while it is sent and
+    // once it lands, and the BOUNTY it paid. False: no run's end shown, or nothing changed.
+    bool UpdateRunEndBoards(const nativemenu::BoardLanding& landing, const std::string& bounty) {
+        std::lock_guard lock(mutex_);
+        if (!runEnd_.id || (runEnd_.landing == landing && runEnd_.bounty == bounty)) return false;
+        runEnd_.landing = landing;
+        runEnd_.bounty = bounty;
+        return true;
+    }
     // Lines this PC adds to the stage's end once it is shown (2026-12-21: its own achievements, as solo's AddAchievementLines).
     bool AddClearLines(std::uint64_t epoch, const std::vector<nativemenu::StageClear::Line>& lines) {
         std::lock_guard lock(mutex_);

@@ -786,8 +786,15 @@ public:
     Status RecordOnlineEarnings(std::uint64_t first_epoch, std::string_view character, int arena,
                                 const OnlineArenaEarnings& earnings, bool replay = false, int ascension = 0,
                                 std::string_view daily = {});
-    /// Bank this owner's durable online checkpoint once. Only a verified final uses the completion rate.
-    Result<RunSummary> BankOnlineEarnings(std::uint64_t first_epoch, bool completed);
+    /// Bank this owner's durable online checkpoint once. Only a verified final uses the completion rate. `facts`: the run's
+    /// end as this PC saw it (its length; at a win the host's run end's shopping, curses and purse), for the run's end's
+    /// achievements (none: a run left before its end, none counted). The summary has the run's arenas as the record has them
+    /// (its board record's, QueueOnlineReceipt).
+    Result<RunSummary> BankOnlineEarnings(std::uint64_t first_epoch, bool completed, const OnlineRunFacts* facts = nullptr);
+    /// An online run's record for the boards (2026-12-21, the workshop's L): `s` this PC's summary of it (the host's run with
+    /// this PC's banking), queued in the outbox as a solo run's is unless it may not post (s.receipt, receipt_queued and
+    /// receipt_refusal say). `developer`: this PC had developer settings on during it.
+    void QueueOnlineReceipt(RunSummary& s, bool host, std::string_view partner, bool developer);
 
     // --- run lifecycle -----------------------------------------------------------------
     /// Fails for unknown, disabled or locked characters or while a run is active. Settles
@@ -1508,6 +1515,11 @@ private:
     void AchievementArenaEnd(const ArenaResult& result, const ArenaMetrics& a, const std::string& boss_key, double par_seconds);
     void AchievementRunEnd(const RunSummary& s);
     void AchievementOnlineArena(std::string_view character, const OnlineArenaEarnings& award);
+    /// The run's end's feats online (2026-12-21): from this PC's record of the run and what its results screen said.
+    [[nodiscard]] achievements::RunFacts OnlineRunFeatFacts(const OnlineRunCheckpoint& cp, std::string_view character, bool completed,
+                                                          const OnlineRunFacts& facts) const;
+    void OnlineRecordArenas(const OnlineRunCheckpoint& cp, bool wiped, const std::string& length, int arenas, int fallback,
+                            RunSummary& s) const;
     [[nodiscard]] std::string SeatCharacter(int seat) const;
     bool run_developer_ = false;      // MarkDeveloperRun: this run had developer settings on
     std::vector<std::string> rules_changed_;  // SetRulesChanged: the rule files that are not the shipped ones

@@ -45,6 +45,10 @@ export interface Receipt {
   save_mismatch?: boolean;         // an older save was put back during the run
   rules_changed?: boolean;         // played with rule files that are not the shipped ones
   marks?: Record<string, number>;  // what the game noted that a trainer does (hits that took no health, ...): kind -> count
+  // An online run's pair (2026-12-21, the "Online: the same run as solo" workshop's L, L1 "pair"): each PC posts its own record
+  // under the run's id, saying whether it hosted and its partner's player id ("" not known). The CO-OP board (board_view3)
+  // shows the two as one row. Only on an online record.
+  pair?: { host: boolean; partner: string };
 }
 
 /** The bounds of a plausible arena. Generous on purpose: they stop made-up numbers, not good runs. */
@@ -87,6 +91,7 @@ export function ascensionOf(r: Record<string, unknown>): number {
 }
 
 const ID = /^[a-z0-9_]{1,64}$/;
+const PLAYER = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 /** The UTC day of a time, "2026-12-02". */
@@ -132,6 +137,12 @@ export function refusal(r: unknown, now: number, versions: ReadonlySet<string>):
   if (!Array.isArray(x.perks) || x.perks.length > LIMITS.perks || !x.perks.every((p) => typeof p === "string" && ID.test(p))) return "bad perks";
   if (x.players !== 1 && x.players !== 2) return "bad players";
   if (typeof x.online !== "boolean" || typeof x.endless !== "boolean" || typeof x.completed !== "boolean") return "bad flags";
+  if (x.pair !== undefined) {
+    const p = x.pair as Record<string, unknown>;
+    if (typeof p !== "object" || p === null || Array.isArray(p) || typeof p.host !== "boolean" || typeof p.partner !== "string" ||
+        (p.partner !== "" && !PLAYER.test(p.partner))) return "bad pair";
+    if (x.online !== true || x.players !== 2) return "a pair on a run that is not online";
+  }
   if (x.ascension !== undefined && (!isInt(x.ascension) || x.ascension < 0 || x.ascension > LIMITS.ascension)) return "bad ascension";
   if (x.board !== "runs" && ascensionOf(x) !== 0) return "an ascension on a board without levels";
   if (!isInt(x.total) || x.total < 0) return "bad total";

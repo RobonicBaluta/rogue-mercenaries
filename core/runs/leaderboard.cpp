@@ -271,6 +271,18 @@ std::optional<Page> ParsePage(std::string_view body) {
             row.ranked = row.total;
             if (const auto a = r.find("ascension"); a != r.end() && a->is_number_integer()) row.ascension = std::max(0, a->get<int>());
             if (const auto k = r.find("ranked"); k != r.end() && k->is_number_integer()) row.ranked = k->get<std::int64_t>();
+            // board_view3's online pair (2026-12-21): the guest beside the host (null on one player's row).
+            if (const auto p = r.find("partner"); p != r.end() && p->is_string()) {
+                row.partner = p->get<std::string>();
+                const auto text = [&](const char* key) {
+                    const auto it = r.find(key);
+                    return it != r.end() && it->is_string() ? it->get<std::string>() : std::string();
+                };
+                row.partner_name = text("partner_name");
+                row.partner_character = text("partner_character");
+                row.partner_skin = text("partner_skin");
+                if (const auto v = r.find("partner_verified"); v != r.end() && v->is_boolean()) row.partner_verified = v->get<bool>();
+            }
             // board_view's: the run, its hits, perks, version, when it was posted and its arenas.
             if (const auto run = r.find("run"); run != r.end() && run->is_number_integer()) row.run = run->get<std::int64_t>();
             if (const auto id = r.find("run_id"); id != r.end() && id->is_string()) row.run_id = id->get<std::string>();
@@ -372,7 +384,7 @@ Report ReportAnswer(int status) {
 const Row* Mine(const Page& page, std::string_view me) {
     if (me.empty()) return nullptr;
     for (const Row& r : page.rows) {
-        if (r.player == me) return &r;
+        if (r.Played(me)) return &r;  // an online pair's partner too (2026-12-21)
     }
     return nullptr;
 }

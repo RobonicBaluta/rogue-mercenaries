@@ -1256,6 +1256,7 @@ std::optional<int> HostLobbyStage() {
 }
 
 void SetHostRunArenas(int arenas) { g_hostRunArenas = std::clamp(arenas, 0, 99); }
+int HostRunArenas() { return g_hostRunArenas.load(); }
 
 std::optional<int> HostLobbyRunArenas() {
     const auto arenas = Digits(HostLobbyValue(kLobbyArenasKey), 2);  // one or two digits

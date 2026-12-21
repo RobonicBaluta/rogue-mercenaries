@@ -70,6 +70,12 @@ struct RunReceipt {
     bool save_mismatch = false;
     bool rules_changed = false;
     std::map<std::string, int> marks;
+    // An online run's pair (2026-12-21, the "Online: the same run as solo" workshop's L, L1 "pair": one CO-OP row for the
+    // two, the host's name first, both busts). Each PC posts its own record under the run's id (its first arena's epoch,
+    // which only the two PCs know), saying whether it hosted and naming its partner's leaderboards id when it knows it; the
+    // board shows the pair once both records are there and neither is held. Only in an online record ("pair" in its JSON).
+    bool pair_host = false;
+    std::string partner;  // the partner's leaderboards id (a lowercase UUID), "" unknown
     bool operator==(const RunReceipt&) const = default;
 };
 
@@ -82,6 +88,9 @@ std::int64_t ArenasTotal(const RunReceipt& r);
 /// Why it may not go on a board, empty when it may: "unlocked", "developer", "version" (none), "board" (none known),
 /// "total" (not its arenas' scores added up, or below zero), "save" (an older save was put back), "rules" (changed rule files).
 std::string ReceiptRefusal(const RunReceipt& r);
+/// An online run's record (each PC its own; L1 "pair"): `s` this PC's (the host's run with this PC's banking), two players,
+/// online, with the pair's side and the partner's leaderboards id ("" unknown; anything that is no id is left out).
+RunReceipt MakeOnlineReceipt(const RunSummary& s, const ReceiptContext& context, bool developer, bool host, std::string_view partner);
 /// One line of JSON, and back (nullopt for anything that is not a receipt of a known schema).
 std::string SerializeReceipt(const RunReceipt& r);
 std::optional<RunReceipt> ParseReceipt(std::string_view text);

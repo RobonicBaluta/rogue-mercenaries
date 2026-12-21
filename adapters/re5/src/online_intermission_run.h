@@ -371,6 +371,7 @@ inline std::optional<View> RunView(online_run::HostSession& session, int seat, d
         view.status = "Run complete.";
         // The run's summary for solo's run end on both PCs (2026-12-21).
         view.runEnd = online_screens::EndOf(session.controller()->content(), session.controller()->state(), run->run_map, run->endless);
+        online_screens::AddSeats(view.runEnd, session);  // each player's shopping and curses (L)
     } else return std::nullopt;
     // What this player got from the stop that no screen shows (2026-12-09): its perks and curses, on the screens after it.
     if (view.stop.chosen && view.status.empty() && session.LastStop()) {

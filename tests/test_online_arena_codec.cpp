@@ -276,7 +276,7 @@ TEST_CASE("The clear carries the arena's Bonus Time cards (the Hourglasses onlin
 TEST_CASE("Partial arena earnings are bound to a verified team wipe", "[online][arena]") {
     auto frame = Preparing();
     frame.snapshot.phase = ArenaPhase::Aborted;
-    frame.snapshot.wipe = ArenaWipe{2, 4};
+    frame.snapshot.wipe = ArenaWipe{2, 4, 75};  // its seconds since 2026-12-21 (the boards' unfinished arena)
     Packet packet{};
     Message decoded;
     CHECK_FALSE(Encode(frame, packet));
@@ -287,7 +287,8 @@ TEST_CASE("Partial arena earnings are bound to a verified team wipe", "[online][
     REQUIRE(Encode(frame, packet));
     REQUIRE(Decode(packet.data(), packet.size(), decoded));
     CHECK(decoded.snapshot.wipe == frame.snapshot.wipe);
-    packet[62] = 1;
+    CHECK(decoded.snapshot.wipe->seconds == 75);
+    packet[66] = 1;  // past the seconds (bytes 60..63): the block stays zero
     CHECK_FALSE(Decode(packet.data(), packet.size(), decoded));
     frame.snapshot.wipe->kills = frame.snapshot.target + 1;
     CHECK_FALSE(Encode(frame, packet));

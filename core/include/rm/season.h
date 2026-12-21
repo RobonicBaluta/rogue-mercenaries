@@ -323,6 +323,7 @@ struct RunPay {
     std::string why;
     std::vector<std::string> contracts;  // the goals this run met
     std::vector<std::string> earned;     // the items this run earned (their names: the Uroboros M92F)
+    bool held = false;  // the run itself held for a look, off the boards (submit's "held"; a BOUNTY the season holds is not)
 };
 std::optional<RunPay> ParseRunPay(std::string_view submit_body);
 

@@ -699,6 +699,7 @@ std::optional<RunPay> ParseRunPay(std::string_view submit_body) {
     const auto b = j.find("bounty");
     if (b == j.end() || !b->is_object()) return std::nullopt;
     RunPay pay;
+    if (const auto h = j.find("held"); h != j.end() && h->is_boolean()) pay.held = h->get<bool>();
     pay.amount = Int(*b, "amount");
     pay.status = Str(*b, "status");
     pay.why = Str(*b, "why");

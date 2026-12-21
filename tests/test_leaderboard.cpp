@@ -253,7 +253,7 @@ TEST_CASE("board_view2's rows carry their Ascension level and the raised score t
     const auto up = NextUp(*page, page->rows[1], false);
     REQUIRE(up.has_value());
     CHECK(up->points == 26279);
-    CHECK(std::string(kViewPath) == "/rest/v1/rpc/board_view2");
+    CHECK(std::string(kViewPath) == "/rest/v1/rpc/board_view3");  // board_view2 with online pairs as one row (2026-12-21)
 }
 
 TEST_CASE("board_view's rows carry their run: its arenas, hits, perks, version and when it was posted", "[leaderboard]") {

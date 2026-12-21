@@ -169,10 +169,12 @@ struct BoardLanding {
     struct Near {
         std::string place, name, score;
         bool mine = false;
+        bool operator==(const Near&) const = default;
     };
     std::vector<Near> nearby;
     std::string line;     // "2,600 points to 11th."
     std::string pending;  // instead, while it is on its way: "Sending the run..."
+    bool operator==(const BoardLanding&) const = default;
 };
 
 // The run's end (the user's Run End Refined canvas, 2026-12-02, https://claude.ai/artifact/AoagZvpHkiz1S77oKLvgSo: "add the
@@ -535,6 +537,7 @@ struct BoardTable {
         std::string asc;  // its Ascension level ("7"; "-" none)
         bool verified = false, mine = false, gapBefore = false;  // gapBefore: places skipped above it
         int rank = 0;  // its place (1..3 drawn gold)
+        int partnerPortrait = -1;  // an online pair's guest's bust beside the host's (2026-12-21, L1 "pair"; -1 none)
         std::shared_ptr<const namelook::Look> look;  // the player's Season Shop look (none: plain)
         // The run under the cursor, previewed: its player, a line, a few numbers and every arena's points.
         std::string title, sub;
@@ -552,6 +555,9 @@ struct BoardRun {
     bool verified = false, mine = false;
     std::string character, outfit;  // "SHEVA ALOMAR", "BSAA outfit"
     int portrait = -1;
+    // An online pair's guest (2026-12-21, L1 "pair"): their bust, character and outfit beside the host's (-1, "": none).
+    std::string partnerCharacter, partnerOutfit;
+    int partnerPortrait = -1;
     struct Perk {
         std::string slot, name, icon;
         std::uint32_t argb = 0;

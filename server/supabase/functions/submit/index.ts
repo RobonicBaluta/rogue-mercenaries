@@ -3,9 +3,11 @@
 // payRun, the Season Shop): the 201 answer carries `bounty` {amount, status, why, contracts}; a failure there is logged and
 // never fails the submit (old clients ignore the field). A run over the rules' ceilings, or with the game's trainer marks
 // (receipt.ts reviewReason, the Cheaters workshop 2026-12-17), is kept held for a look: off the boards and unpaid until the
-// desk's review list approves it; its answer's bounty says so {amount 0, status "held", why}.
+// desk's review list approves it; its answer's bounty says so {amount 0, status "held", why}. An online run's two records
+// (2026-12-21, the pair: one CO-OP row for the two) are held together (review.ts holdPair).
 import { adminClient, credentials, hashSecret, reply } from "../_shared/http.ts";
 import { type Receipt, refusal, refusedRun, reviewReason, utcDay, weekOf } from "../_shared/receipt.ts";
+import { holdPair } from "../_shared/review.ts";
 import { type Bounty, payRun } from "../_shared/season.ts";
 
 const db = adminClient();
@@ -62,9 +64,14 @@ Deno.serve(async (req) => {
     if (e.code === "23505") return reply(409, { ok: false, reason: r.board === "daily" ? "today's daily is posted already" : "posted already" });
     return reply(500, { ok: false, reason: "the run was not saved" });
   }
-  if (held) {
-    console.warn("submit: held for a look", held, who.id, data.id);
-    return reply(201, { ok: true, id: data.id, held: true, bounty: { amount: 0, status: "held", why: held, contracts: [] } });
+  // An online run's pair: held with its partner's record (either way); a failure here keeps the record as it arrived.
+  const kept = await holdPair(db, { id: data.id, player_id: who.id, run_id: r.run }, r, held, now).catch((err) => {
+    console.error("submit: pair", err);
+    return held;
+  });
+  if (kept) {
+    console.warn("submit: held for a look", kept, who.id, data.id);
+    return reply(201, { ok: true, id: data.id, held: true, bounty: { amount: 0, status: "held", why: kept, contracts: [] } });
   }
   const bounty: Bounty = await payRun(db, { id: who.id, steam_id: player.steam_id ?? null, blocked: player.blocked }, data, r)
     .catch((err) => {

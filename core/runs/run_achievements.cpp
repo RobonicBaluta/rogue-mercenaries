@@ -349,6 +349,11 @@ void RunController::AchievementOnlineArena(std::string_view character, const Onl
     CountAchievement("online_arenas");
     CountAchievement("kills_as:" + who, own);
     CountAchievement("arenas");
+    if (award.kinds) {  // CAREER's kinds of kill (2026-12-21, the workshop's L): this player's, as the host's clear said them
+        CountAchievement("headshot_kills", award.own_headshots);
+        CountAchievement("melee_kills", award.own_melee);
+        CountAchievement("explosive_kills", award.own_explosive);
+    }
     if (award.plus) CountAchievement("splus_as:" + who);
     std::string boss_key;
     if (award.boss >= 0) {

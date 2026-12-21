@@ -1157,7 +1157,10 @@ public:
                     result = ResultsReady(command.seat) ? run_->RerollReward()
                         : rm::Status::Error(rm::ErrorCode::WrongPhase, "this player is viewing results");
                     break;
-                case CommandKind::Purchase: result = run_->Purchase(command.choice, &heal); break;
+                case CommandKind::Purchase:
+                    result = run_->Purchase(command.choice, &heal);
+                    if (result.ok()) seatBought_[static_cast<std::size_t>(command.seat)] = true;  // no_shop's (L)
+                    break;
                 case CommandKind::RerollShop: result = run_->RerollShop(); break;
                 case CommandKind::LeaveShop: result = run_->LeaveShop(); break;
                 case CommandKind::VoteRoute: result = RecordRouteVote(command.seat, command.choice); break;
@@ -1182,6 +1185,29 @@ public:
 
     bool ResultsReady(int seat) const {
         return seat >= 0 && seat < 2 && resultsReady_[static_cast<std::size_t>(seat)];
+    }
+
+    // Each player's part of the run for their run's end's feats (2026-12-21, the workshop's L): whether the seat bought anything
+    // in a shop (a run that went on from a save: yes, what it did before is not known), and the curses it carries.
+    bool SeatBought(int seat) const {
+        return seat >= 0 && seat < 2 && (seatBought_[static_cast<std::size_t>(seat)] || (run_ && run_->state().ach.resumed));
+    }
+    // The perks the seat carries (its record on the boards, L); none without a run.
+    rm::StringMap<int> SeatPerks(int seat) {
+        if (!run_ || seat < 0 || seat >= 2) return {};
+        rm::SeatScope scope(*run_, seat);
+        return scope.ok() ? run_->state().perks : rm::StringMap<int>{};
+    }
+    int SeatCurses(int seat) {
+        if (!run_ || seat < 0 || seat >= 2) return 0;
+        rm::SeatScope scope(*run_, seat);
+        if (!scope.ok()) return 0;
+        int curses = 0;
+        for (const auto& [perk, stacks] : run_->state().perks) {
+            const rm::PerkDef* def = run_->content().FindPerk(perk);
+            if (def != nullptr && def->IsCurse() && stacks > 0) ++curses;
+        }
+        return curses;
     }
 
     // The transport authenticates the actual seat and presents both votes.
@@ -1777,6 +1803,7 @@ private:
     std::unordered_map<std::uint64_t, std::string> live_;
     std::array<Receipt, 2> receipts_{};
     std::array<bool, 2> resultsReady_{};
+    std::array<bool, 2> seatBought_{};  // SeatBought: a purchase of the seat's went through this run
     std::array<int, 2> routeVotes_{-1, -1};
     int resolvedRouteVote_ = -1;
     std::array<GrantState, 2> grants_{};

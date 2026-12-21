@@ -65,6 +65,9 @@ struct SeasonClient {
     std::string partnerWire = "-";
     std::shared_ptr<const namelook::Look> partner;
     std::string partnerPlayer, partnerName;  // their leaderboards id (the look's "i="), never their tag
+    // The leaderboards id in the partner's look as last read ("" none): an online run's record names it (2026-12-21, L1 "pair";
+    // partnerPlayer stays for X's gift after the run, so a former partner's id is never named in a record).
+    std::string partnerLookId;
     // This player's look on the boards' rows, resolved: the state's look with its supporter tier and the achievements'
     // looks worn here over it (the desk card wardrobe, 2026-12-14, the user: "the wardrobe should be applied to the
     // leaderboards too"; the server shows them to everyone once wear_pc stored them).
@@ -765,7 +768,10 @@ void DriveSeason(double now) {
     SeasonResolveShown();
     std::string wire;
     const rm::season::Look& worn = g_season.shownLook;
-    if ((g_season.state && g_season.state->in_season) || !worn.finishes.empty() || !g_season.pcLook.Plain())
+    // A plain look goes too when this player posts to the boards (2026-12-21, the workshop's L): its "i=" names their
+    // leaderboards id, the partner's record of an online run names it (the CO-OP board's pair).
+    const bool posts = g_boards.loaded && !g_boards.unlocked && g_boards.who.enabled && rm::season::PlayerIdText(g_boards.who.id);
+    if ((g_season.state && g_season.state->in_season) || !worn.finishes.empty() || !g_season.pcLook.Plain() || posts)
         wire = rm::season::LookWire(worn, g_boards.who.id);
     online_sessions::SetLocalLook(wire);
     // The partner's, once each change; their tag and name stay for X's gift after the run.
@@ -773,6 +779,7 @@ void DriveSeason(double now) {
         g_season.partnerWire = theirs;
         std::string id;
         g_season.partner = SeasonLookOfWire(theirs, &id);
+        g_season.partnerLookId = id != g_boards.who.id ? id : std::string();
         rm::season::Look look;
         g_season.partnerLook = !theirs.empty() && rm::season::ParseLookWire(theirs, &look, nullptr) ? rm::season::Known(*g_season.catalogue, look)
                                                                                                    : rm::season::Look{};
@@ -1125,12 +1132,17 @@ void AddSeasonAlbums(rm::StringSet& owned) {
 
 // ---- LEADERBOARDS ---------------------------------------------------------------------------------------------------
 
-// The player id of a board row's key ("lb/<tab>/<player>"; "run/<player>"); "" none.
+// The player id of a board row's key ("lb/<tab>/<player>"; "run/<player>"; an online pair's "<host>+<partner>": the host's,
+// whose look the row wears); "" none.
 std::string SeasonPlayerOfKey(const std::string& key) {
-    if (key.rfind("run/", 0) == 0) return key.substr(4);
-    if (key.rfind("lb/", 0) != 0) return {};
-    const auto slash = key.find('/', 3);
-    return slash == std::string::npos ? std::string() : key.substr(slash + 1);
+    std::string who;
+    if (key.rfind("run/", 0) == 0) {
+        who = key.substr(4);
+    } else if (key.rfind("lb/", 0) == 0) {
+        const auto slash = key.find('/', 3);
+        if (slash != std::string::npos) who = key.substr(slash + 1);
+    }
+    return who.substr(0, who.find('+'));
 }
 
 // The boards' rows wear their players' looks (flex-boards), and the season's two boards follow the others (qp-board).
@@ -1176,7 +1188,7 @@ void DressRunCards(boardmenus::RunCardParts& parts, const std::string& openPlaye
     if (!g_season.catalogue || !parts.runs) return;
     std::size_t open = 0;
     for (std::size_t i = 0; i < parts.items.size(); ++i)
-        if (SeasonPlayerOfKey(parts.items[i].key) == openPlayer) open = i;
+        if (parts.items[i].key == "run/" + openPlayer) open = i;  // openPlayer: the row's key part (a pair's both)
     for (std::size_t i = 0; i < parts.items.size() && i < parts.runs->size(); ++i) {
         const std::string player = SeasonPlayerOfKey(parts.items[i].key);
         nativemenu::BoardRun& run = (*parts.runs)[i];

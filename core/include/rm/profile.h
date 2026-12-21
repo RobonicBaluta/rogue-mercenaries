@@ -103,12 +103,39 @@ struct OnlineArenaEarnings {
     /// arenas after it keep their numbers here. Nothing else: no kills, Credits (the stop's go with the next arena) or
     /// rating. Saved as a zero C clear older builds still load. Made by Stop().
     bool stop = false;
+    /// This player's kills by kind in the arena and whether they were hit (2026-12-21, the workshop's L: CAREER's headshot,
+    /// melee and explosive counts and the run's end's feats online), as the host's clear says them; `kinds` false: not said
+    /// (an older record). Set by name.
+    bool kinds = false;
+    int own_headshots = 0;
+    int own_melee = 0;
+    int own_explosive = 0;
+    int own_handgun = 0;   // kills with a handgun (a melee kill is none)
+    bool own_other = false;  // a kill with another gun or a blast
+    bool own_hit = false;    // this player took damage
+    /// The arena's row on the boards (2026-12-21, the workshop's L: each PC's record of the run): the map it was played on
+    /// (its stage, -1 unknown), how long it went and the hits the team took, as the host's clear (or its wipe) says them.
+    /// Set by name.
+    int stage = -1;
+    double seconds = 0.0;
+    int hits = 0;
     [[nodiscard]] static OnlineArenaEarnings Stop() {
         OnlineArenaEarnings a;
         a.stop = true;
         return a;
     }
     bool operator==(const OnlineArenaEarnings&) const = default;
+};
+
+/// What this PC knows of an online run's end beyond its record of the arenas (BankOnlineEarnings; 2026-12-21, the workshop's
+/// L): the run's length (its record's and the feats'), and at a won run's end this player's shopping and curses and the team's
+/// purse, as the host's run end says them (a wipe, the first arena's time: the record's own).
+struct OnlineRunFacts {
+    std::string length;               // "short", "long", "marathon", "endless" ("" unknown)
+    bool bought = true;               // this player bought something in a shop (unknown counts as bought)
+    int curses = 0;                   // the curses this player carried at the end
+    std::int64_t naira_left = -1;     // the team's purse at the end (-1 unknown)
+    int arena_count = 0;              // the run's arenas as the host's run end says them (13 with the finale; 0 unknown)
 };
 
 struct OnlineRunCheckpoint {

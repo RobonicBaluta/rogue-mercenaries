@@ -34,6 +34,9 @@ struct OnlineStageCombat {
     online_stage_combat::CountdownWatch countdown;
     std::unordered_map<std::uint64_t, Watch> watches;
     std::array<online_combat::PersonalCombatStats, 2> personal;
+    // Each player's kills by kind this arena (2026-12-21, the "Online: the same run as solo" workshop's L), as solo's
+    // NoteAchievementKill counts its own: the clear sends them, each PC's CAREER counts its player's.
+    std::array<netprobe::ArenaSeatKills, 2> seatKills{};
     bool waitingForEnemies = false;
     double nextScan = 0.0, nextSpawn = 0.0, nextSnapshot = 0.0, lastActivity = 0.0;
     online_stage_combat::SpawnSetbacks setbacks;  // M11b A1: one failed spawn is skipped, a run of them ends the stage
@@ -447,6 +450,16 @@ struct OnlineStageCombat {
                     if (const auto tier = rm::ParseRarity(r.contract_reward))
                         detail.contractReward = static_cast<std::uint8_t>(rm::RarityIndex(*tier) + 1);
                 }
+                // Each player's kills by kind and whether they were hit (the workshop's L): their CAREER's counts and the run's
+                // end's feats on their own PC.
+                detail.seats = seatKills;
+                for (auto& k : detail.seats)  // a held or thrown kill is no player's in the result's count: none above it
+                    for (std::uint16_t* n : {&k.headshots, &k.melee, &k.explosive, &k.handgun}) *n = std::min(*n, u16(r.kills));
+                if (const auto* run = session->controller()) {
+                    for (const auto& a : run->state().arenas)
+                        if (a.arena == r.arena)
+                            for (std::size_t i = 0; i < detail.seats.size(); ++i) detail.seats[i].hit = a.seat_damage_taken[i] > 0.0;
+                }
                 snapshot.result->detail = detail;
             }
         }
@@ -491,7 +504,10 @@ struct OnlineStageCombat {
         const auto* run = session ? session->controller() : nullptr;
         if (playerDied && falls.mask == 3 && run && run->phase() == rm::Phase::RunFailed && !run->state().arenas.empty()) {
             const auto& a = run->state().arenas.back();
-            wipe = netprobe::ArenaWipe{static_cast<std::uint32_t>(a.player_kills), a.credits_accrued};
+            // Its time for the boards' unfinished arena (2026-12-21): from its start to now (the wipe ends it here).
+            const double went = std::max(0.0, (a.end_time > a.start_time ? a.end_time : Now()) - a.start_time);
+            wipe = netprobe::ArenaWipe{static_cast<std::uint32_t>(a.player_kills), a.credits_accrued,
+                                       static_cast<std::uint32_t>(std::min(went, 4.0e9))};
         }
         const int remaining = session ? session->remaining() :
             (g->onlineWave.displayRemaining >= 0 ? g->onlineWave.displayRemaining : static_cast<int>(startup.budget));
@@ -1304,6 +1320,29 @@ struct OnlineStageCombat {
         }
     }
 
+    // A counted kill's kind for its player's tally (seatKills): the killer's seat, else the card's player when it was their
+    // hold or their grenade; a melee kill, a headshot, a blast (a grenade, a launcher), a handgun's, another gun's.
+    void TallyKind(int seat, const rm::KillEvent& event, bool melee) {
+        const auto* card = event.card ? &*event.card : nullptr;
+        const bool grenade = event.grenade || (card && card->grenade);
+        if (seat < 0 && card && (card->melee || card->grenade)) seat = card->seat;
+        if (seat < 0 || seat > 1) return;
+        auto& k = seatKills[static_cast<std::size_t>(seat)];
+        const auto bump = [](std::uint16_t& n) { if (n < 65535) ++n; };
+        const std::optional<std::string>& weapon = event.weapon_id ? event.weapon_id : card ? card->weapon_id : event.weapon_id;
+        const rm::WeaponBaseDef* gun = !melee && weapon ? g->content->FindWeapon(*weapon) : nullptr;
+        const bool blast = !melee && (grenade || (gun && gun->category == rm::WeaponCategory::Launcher));
+        if (melee) bump(k.melee);
+        else if (event.headshot || (card && card->headshot)) bump(k.headshots);
+        if (blast) bump(k.explosive);
+        // As solo's NoteAchievementKill (a kill of no gun, a skill's or the backup partner's, counts as neither), but a guest's
+        // kill whose gun is not known here is another gun: the guest's handgun feat only for kills known to be a handgun's.
+        if (!melee) {
+            if (blast || (gun ? gun->category != rm::WeaponCategory::Handgun : seat == 1)) k.other = true;
+            else if (gun) bump(k.handgun);
+        }
+    }
+
     void CountDeath(OnlineExperimentalStartup& startup, online_run::HostSession& session,
                     const online_combat::Enemy& enemy, rm::KillEvent event, const char* evidence,
                     std::uintptr_t attacker, bool attackerIsPlayer) {
@@ -1403,6 +1442,7 @@ struct OnlineStageCombat {
         // M11b B6: the kill's procs (a Cryo kill's chill around, a shatter, a blast) from where it fell, its killer's.
         if (decision.seat >= 0 && !result.procs.empty()) QueueProcs(enemy.object, result.procs, decision.seat);
         if (decision.seat >= 0) personal[decision.seat].Kill(event.now);
+        TallyKind(decision.seat, event, meleeKill);
         watches.erase(enemy.ticket);
         eliteTickets.erase(enemy.ticket);
         lastActivity = event.now;

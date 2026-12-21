@@ -119,6 +119,18 @@ struct BoardScreenParts {
     std::shared_ptr<nativemenu::BoardTable> table;
 };
 
+// An online pair's row (2026-12-21, the "Online: the same run as solo" workshop's L, L1 "pair": one CO-OP row for the two, the
+// host's name first, both busts): its key's player part ("<host>+<partner>"; a one-player row's its player), its name ("HOST &
+// GUEST") and who played it.
+inline std::string RowKey(const rm::leaderboard::Row& r) { return r.partner.empty() ? r.player : r.player + "+" + r.partner; }
+inline std::string RowName(const rm::leaderboard::Row& r, const metamenus::TextFn& plain) {
+    return r.partner.empty() ? plain(r.name) : plain(r.name) + " & " + plain(r.partner_name);
+}
+inline std::string RowWho(const rm::Content& content, const rm::leaderboard::Row& r) {
+    const std::string host = metamenus::Who(content, r.character_id, r.skin_id);
+    return r.partner.empty() ? host : host + " & " + metamenus::Who(content, r.partner_character, r.partner_skin);
+}
+
 struct BoardInputs {
     const std::vector<rm::leaderboard::Tab>* tabs = nullptr;
     const std::vector<Board>* boards = nullptr;
@@ -211,12 +223,12 @@ inline BoardScreenParts BoardScreen(const rm::Content& content, const BoardInput
         }
         for (std::size_t k = 0; k < b.page->rows.size(); ++k) {
             const Row& r = b.page->rows[k];
-            const bool isMine = !in.me.empty() && r.player == in.me;
+            const bool isMine = r.Played(in.me);
             nativemenu::Item item;
-            item.key = key + "/" + r.player;
+            item.key = key + "/" + RowKey(r);
             item.category = tab.title;
-            item.label = plain(r.name);
-            item.help = metamenus::Who(content, r.character_id, r.skin_id);
+            item.label = RowName(r, plain);
+            item.help = RowWho(content, r);
             if (portrait) item.portrait = portrait(r.character_id, r.skin_id);
             if (isMine) item.color = 0xFFE8B54Au;
             out.items.push_back(std::move(item));
@@ -225,7 +237,8 @@ inline BoardScreenParts BoardScreen(const rm::Content& content, const BoardInput
             row.tab = static_cast<int>(i);
             row.rank = static_cast<int>(std::min<std::int64_t>(r.place, 1000000));
             row.place = std::to_string(r.place);
-            row.name = plain(r.name);
+            row.name = RowName(r, plain);
+            if (portrait && !r.partner.empty()) row.partnerPortrait = portrait(r.partner_character, r.partner_skin);
             row.score = rm::score::FormatPoints(r.ranked);
             row.asc = r.ascension > 0 ? std::to_string(r.ascension) : std::string("-");
             row.arenas = r.endless ? std::to_string(r.arenas_cleared) : std::to_string(r.arenas_cleared) + "/" + std::to_string(r.arena_count);
@@ -235,10 +248,11 @@ inline BoardScreenParts BoardScreen(const rm::Content& content, const BoardInput
             row.verified = r.verified;
             row.mine = isMine;
             row.gapBefore = GapBefore(b.page->rows, k);
-            row.title = plain(r.name);
+            row.title = RowName(r, plain);
             row.sub = PlaceLine(r.place, in.period, r.verified);
             row.stats.push_back({"SCORE", rm::score::FormatPoints(r.ranked)});
-            row.stats.push_back({"WHO", metamenus::Who(content, r.character_id, r.skin_id)});
+            row.stats.push_back({"WHO", RowWho(content, r)});
+            if (!r.partner.empty()) row.stats.push_back({"ONLINE", "Host " + plain(r.name) + ", with " + plain(r.partner_name)});
             if (r.ascension > 0) row.stats.push_back({"ASCENSION " + std::to_string(r.ascension), AscensionLine(r)});
             if (!r.arenas.empty()) row.stats.push_back({"BOSS", BossesLine(r.arenas)});
             // The Cheaters workshop (2026-12-17, "redone arenas shown on the boards").
@@ -256,12 +270,19 @@ inline BoardScreenParts BoardScreen(const rm::Content& content, const BoardInput
     return out;
 }
 
-/// The item a tab's own row is on ("lb/<tab>/<me>"); -1 none.
+/// The item a tab's own row is on ("lb/<tab>/<me>", or an online pair's "lb/<tab>/<host>+<partner>" with the player either);
+/// -1 none.
 inline int MineIndex(const std::vector<nativemenu::Item>& items, int tab, std::string_view me) {
     if (me.empty()) return -1;
-    const std::string key = "lb/" + std::to_string(tab) + "/" + std::string(me);
+    const std::string base = "lb/" + std::to_string(tab) + "/";
+    const std::string mine = std::string(me);
     for (std::size_t i = 0; i < items.size(); ++i) {
-        if (items[i].key == key) return static_cast<int>(i);
+        const std::string& key = items[i].key;
+        if (key.rfind(base, 0) != 0) continue;
+        const std::string who = key.substr(base.size());
+        const auto plus = who.find('+');
+        if (who == mine || (plus != std::string::npos && (who.substr(0, plus) == mine || who.substr(plus + 1) == mine)))
+            return static_cast<int>(i);
     }
     return -1;
 }
@@ -307,20 +328,25 @@ inline RunCardParts RunCards(const rm::Content& content, const RunCardInputs& in
     for (std::size_t k = 0; k < page.rows.size(); ++k) {
         const Row& r = page.rows[k];
         nativemenu::Item item;
-        item.key = "run/" + r.player;
+        item.key = "run/" + RowKey(r);
         item.category = item.key;  // LB and RB step run to run
-        item.label = plain(r.name);
+        item.label = RowName(r, plain);
         out.items.push_back(std::move(item));
 
         nativemenu::BoardRun card;
-        card.name = metamenus::Caps(plain(r.name));
+        card.name = metamenus::Caps(RowName(r, plain));
         card.place = metamenus::Caps(Ordinal(r.place)) + " OF " + rm::score::FormatPoints(page.entries);
         card.board = boardName;
         card.verified = r.verified;
-        card.mine = !in.me.empty() && r.player == in.me;
+        card.mine = r.Played(in.me);
         card.character = metamenus::Caps(CharacterName(content, r.character_id));
         card.outfit = SkinName(content, r.character_id, r.skin_id) + " outfit";
         card.portrait = portrait ? portrait(r.character_id, r.skin_id) : -1;
+        if (!r.partner.empty()) {  // an online pair's (L1 "pair"): the guest's bust beside the host's
+            card.partnerCharacter = metamenus::Caps(CharacterName(content, r.partner_character));
+            card.partnerOutfit = SkinName(content, r.partner_character, r.partner_skin) + " outfit";
+            card.partnerPortrait = portrait ? portrait(r.partner_character, r.partner_skin) : -1;
+        }
         for (const std::string& id : r.perks) {
             nativemenu::BoardRun::Perk perk;
             if (const rm::PerkDef* def = content.FindPerk(id)) {
@@ -518,11 +544,30 @@ inline WelcomeParts WelcomeScreen(const std::string& steamName, const std::strin
 /// The run's end's lines for its board (the canvas's AfterRun): its place and how many, the chips (up from, a new best, top
 /// percent), the places around it and the gap to the next one up. `before` the player's place before this run (0: none);
 /// `runId` this run's ID (a new best when the player's row is it).
+// The row a run's landing is about (2026-12-21, L1 "pair": a player can have several rows on the CO-OP board, one with each
+// partner and their own): the run's own row when the board shows it; else, for an online pair's run, its duo's row (the
+// duo's best stands; none while the partner is not known); else the player's own one-player row, else any row of theirs.
+inline const rm::leaderboard::Row* LandingRow(const rm::leaderboard::Page& page, std::string_view me, std::string_view runId,
+                                              bool pair = false, std::string_view partner = {}) {
+    if (me.empty()) return nullptr;
+    for (const auto& r : page.rows)
+        if (!runId.empty() && r.run_id == runId && r.Played(me)) return &r;
+    if (pair) {
+        for (const auto& r : page.rows)
+            if (!partner.empty() && r.Played(me) && r.Played(partner)) return &r;
+        return nullptr;
+    }
+    for (const auto& r : page.rows)
+        if (r.player == me && r.partner.empty()) return &r;
+    return rm::leaderboard::Mine(page, me);
+}
+
 inline std::optional<nativemenu::BoardLanding> LandingOf(const rm::leaderboard::Tab& tab, const rm::leaderboard::Page& page, std::string_view me,
                                         rm::leaderboard::Period period, std::int64_t before, std::string_view runId,
-                                        const metamenus::TextFn& plain = metamenus::Same) {
+                                        const metamenus::TextFn& plain = metamenus::Same, bool pair = false,
+                                        std::string_view partner = {}) {
     using namespace rm::leaderboard;
-    const Row* mine = Mine(page, me);
+    const Row* mine = LandingRow(page, me, runId, pair, partner);
     if (mine == nullptr) return std::nullopt;
     nativemenu::BoardLanding l;
     std::string board = tab.title;
@@ -537,7 +582,7 @@ inline std::optional<nativemenu::BoardLanding> LandingOf(const rm::leaderboard::
     if (!best) l.chips.push_back("YOUR BEST STANDS");
     if (const int top = TopPercent(mine->place, page.entries); top > 0 && page.entries >= 10) l.chips.push_back("TOP " + std::to_string(top) + " PERCENT");
     for (const Row* r : Around(page, mine->place, 2)) {
-        l.nearby.push_back({std::to_string(r->place), plain(r->name), rm::score::FormatPoints(r->ranked), r->player == me});
+        l.nearby.push_back({std::to_string(r->place), RowName(*r, plain), rm::score::FormatPoints(r->ranked), r->Played(me)});
     }
     if (mine->place == 1) {
         l.line = "First place.";

@@ -53,7 +53,7 @@ im::View ThroughTheWire(im::View view) {
     view.revision = 1;
     im::wire::Body body{};
     REQUIRE(im::wire::EncodeBody(view, body));
-    CHECK(body[3] == 13);
+    CHECK(body[3] == 14);  // 14: the run end's seats (L)
     im::View got;
     REQUIRE(im::wire::DecodeBody(body, 10, 1, got));
     CHECK(got == view);
@@ -198,6 +198,10 @@ TEST_CASE("Online run end: the host's run reaches both PCs as solo's run end", "
     REQUIRE(sent->phase == im::Phase::Finished);
     REQUIRE(sent->runEnd.known);
     REQUIRE(sent->runEnd.arenas.size() == 1);
+    // Each player's part for their feats (L): nobody bought anything or carries a curse; the team's purse.
+    CHECK(sent->runEnd.bought == 0);
+    CHECK(sent->runEnd.curses == std::array<std::uint8_t, 2>{0, 0});
+    CHECK(sent->runEnd.nairaLeft == static_cast<std::uint32_t>(host.controller()->state().supplies.balance()));
     const im::View got = ThroughTheWire(*sent);
 
     // This PC's banking: its Credits, its record before the run.
@@ -273,8 +277,20 @@ TEST_CASE("Online run end: the host's run reaches both PCs as solo's run end", "
     REQUIRE(ui.FinishedRun());
     CHECK(*ui.FinishedRun() == got.runEnd);
     CHECK(ui.Build(nativemenu::ScreenId::MatchResults).runEnd.id == 0);  // until this PC has banked
+    CHECK_FALSE(ui.UpdateRunEndBoards(nativemenu::BoardLanding{}, "x"));  // no run's end shown yet
     REQUIRE(ui.SetRunEnd(b, runend::Title(online)));
     CHECK_FALSE(ui.SetRunEnd(b, "AGAIN"));
+    // Its CO-OP board place and BOUNTY as they come (L): changed once, the same again nothing.
+    nativemenu::BoardLanding landing;
+    landing.title = "SENT TO THE CO-OP BOARD";
+    landing.pending = "Sending the run...";
+    CHECK(ui.UpdateRunEndBoards(landing, "+1,200 Season XP"));
+    CHECK_FALSE(ui.UpdateRunEndBoards(landing, "+1,200 Season XP"));
+    landing.pending.clear();
+    landing.place = "3RD";
+    CHECK(ui.UpdateRunEndBoards(landing, "+1,200 Season XP"));
+    CHECK(ui.Build(nativemenu::ScreenId::MatchResults).runEnd.landing.place == "3RD");
+    CHECK(ui.Build(nativemenu::ScreenId::MatchResults).runEnd.bounty == "+1,200 Season XP");
     const nativemenu::Screen screen = ui.Build(nativemenu::ScreenId::MatchResults);
     CHECK(screen.header == "RUN COMPLETE");
     CHECK(screen.runEnd.id == b.id);

@@ -1,6 +1,7 @@
 #include "rm/profile.h"
 
 #include <algorithm>
+#include <cmath>
 #include <tuple>
 #include <condition_variable>
 #include <cstdio>
@@ -216,6 +217,14 @@ json Body(const Profile& p) {
             if (arena.own_kills >= 0) row["own_kills"] = arena.own_kills;
             if (arena.stop_credits > 0) row["stop_credits"] = arena.stop_credits;  // a "?" stop's Credits (2026-12-20)
             if (arena.score > 0) row["score"] = arena.score;  // DAILY FOR TWO's arena score (2026-12-20)
+            if (arena.kinds) {  // this player's kills by kind and a hit taken (2026-12-21); absent in older saves
+                row["kinds"] = {{"headshots", arena.own_headshots}, {"melee", arena.own_melee}, {"explosive", arena.own_explosive},
+                                {"handgun", arena.own_handgun}, {"other", arena.own_other}, {"hit", arena.own_hit}};
+            }
+            // The arena's row on the boards (2026-12-21): its map, time and hits; absent in older saves.
+            if (arena.stage >= 0) row["stage"] = arena.stage;
+            if (arena.seconds > 0.0) row["seconds"] = arena.seconds;
+            if (arena.hits > 0) row["hits"] = arena.hits;
             rows.push_back(std::move(row));
         }
         j["online_run"] = {{"first_epoch", cp.first_epoch}, {"character", cp.character_id}, {"arenas", std::move(rows)}};
@@ -543,6 +552,48 @@ Result<ParsedProfile> ParseV1(const json& doc) {
                     err = "invalid online arena score"; return fail();
                 }
                 a.score = score->get<std::int64_t>();
+            }
+            if (const auto kinds = row.find("kinds"); kinds != row.end()) {
+                // This player's kills by kind (2026-12-21): each within the team's kills.
+                std::int64_t n[4] = {};
+                const char* keys[4] = {"headshots", "melee", "explosive", "handgun"};
+                bool good = kinds->is_object();
+                for (int i = 0; good && i < 4; ++i) {
+                    const auto it = kinds->find(keys[i]);
+                    good = it != kinds->end() && it->is_number_integer() && it->get<std::int64_t>() >= 0 && it->get<std::int64_t>() <= kills;
+                    if (good) n[i] = it->get<std::int64_t>();
+                }
+                const auto other = good ? kinds->find("other") : kinds->end(), hit = good ? kinds->find("hit") : kinds->end();
+                if (!good || other == kinds->end() || !other->is_boolean() || hit == kinds->end() || !hit->is_boolean()) {
+                    err = "invalid online arena kinds"; return fail();
+                }
+                a.kinds = true;
+                a.own_headshots = static_cast<int>(n[0]);
+                a.own_melee = static_cast<int>(n[1]);
+                a.own_explosive = static_cast<int>(n[2]);
+                a.own_handgun = static_cast<int>(n[3]);
+                a.own_other = other->get<bool>();
+                a.own_hit = hit->get<bool>();
+            }
+            // The arena's row on the boards (2026-12-21): its map's stage, its seconds and the team's hits.
+            if (const auto stage = row.find("stage"); stage != row.end()) {
+                if (!stage->is_number_integer() || stage->get<std::int64_t>() < 0 || stage->get<std::int64_t>() > 65535) {
+                    err = "invalid online arena stage"; return fail();
+                }
+                a.stage = static_cast<int>(stage->get<std::int64_t>());
+            }
+            if (const auto seconds = row.find("seconds"); seconds != row.end()) {
+                if (!seconds->is_number() || !std::isfinite(seconds->get<double>()) || seconds->get<double>() < 0.0 ||
+                    seconds->get<double>() > 1.0e7) {
+                    err = "invalid online arena seconds"; return fail();
+                }
+                a.seconds = seconds->get<double>();
+            }
+            if (const auto hits = row.find("hits"); hits != row.end()) {
+                if (!hits->is_number_integer() || hits->get<std::int64_t>() < 0 || hits->get<std::int64_t>() > 1000000) {
+                    err = "invalid online arena hits"; return fail();
+                }
+                a.hits = static_cast<int>(hits->get<std::int64_t>());
             }
             cp.arenas.push_back(a);
         }

@@ -31,6 +31,7 @@ const PAGE = 1000;
 
 export const BLOCKED_WHY = "the player was blocked";
 export const HELD_WHY = "held for a look at the run";
+export const PAIR_WHY = "held with its partner's record";
 
 function runId(v: unknown): number | null {
   return typeof v === "number" && Number.isSafeInteger(v) && v > 0 ? v : null;
@@ -202,6 +203,43 @@ async function hold(db: Admin, id: number, why: string | null, now: number): Pro
   await q(db.from("runs").update({ hidden: true, review: "held", review_why: text, reviewed_at: at }).eq("id", id));
   const taken = await takeBack(db, id, text, at);
   return ok({ id, review: "held", taken });
+}
+
+/**
+ * An online run's two records (2026-12-21, the "Online: the same run as solo" workshop's L, L1 "pair"): the CO-OP board shows
+ * them as one row once both are there and on the boards, so the run is the two's. A record held on arrival holds its
+ * partner's (off the boards, its BOUNTY taken back until an approve), and one whose partner's record is held or hidden for a
+ * look arrives held. Its partner's: the same run id, online, another player, the other side, each naming the other where it
+ * names one. `row` is the record just saved, `held` why it was held on arrival (null: not). Answers why it is held, or null.
+ */
+export async function holdPair(
+  db: Admin, row: { id: number; player_id: string; run_id: string }, r: Receipt, held: string | null, now: number,
+): Promise<string | null> {
+  const pair = r.online ? r.pair : undefined;
+  if (!pair) return held;
+  const rows: Row[] = await q(db.from("runs").select(RUN_FIELDS + ", receipt").eq("run_id", row.run_id).eq("online", true));
+  const partners = (rows ?? []).filter((p) => {
+    const theirs = p.receipt?.pair;
+    if (p.id === row.id || p.player_id === row.player_id || typeof theirs !== "object" || theirs === null) return false;
+    if (theirs.host === pair.host) return false;
+    if (pair.partner && pair.partner !== p.player_id) return false;
+    return !(typeof theirs.partner === "string" && theirs.partner && theirs.partner !== row.player_id);
+  });
+  const off = (p: Row) => p.review === "held" || p.review === "hidden";
+  const at = new Date(now).toISOString();
+  if (held) {
+    for (const p of partners.filter((p) => !off(p))) {
+      const text = `${PAIR_WHY}: ${held}`.slice(0, 300);
+      await q(db.from("runs").update({ hidden: true, review: "held", review_why: text, reviewed_at: at }).eq("id", p.id));
+      await takeBack(db, p.id, text, at);
+    }
+    return held;
+  }
+  const looked = partners.find(off);
+  if (!looked) return null;
+  const text = `${PAIR_WHY}: ${looked.review_why ?? HELD_WHY}`.slice(0, 300);
+  await q(db.from("runs").update({ hidden: true, review: "held", review_why: text, reviewed_at: at }).eq("id", row.id));
+  return text;
 }
 
 const PAGE_FIELDS = RUN_FIELDS + ", version, ascension, receipt";

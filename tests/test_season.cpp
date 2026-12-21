@@ -425,6 +425,10 @@ TEST_CASE("The public reads: looks, the season board, a profile, the supporters,
         "name": "Uroboros M92F"}, {"item": "x"}]}})");
     REQUIRE(earned.has_value());
     CHECK(earned->earned == std::vector<std::string>{"Uroboros M92F"});
+    CHECK_FALSE(earned->held);  // the season holding its BOUNTY: the run is on the boards
+    const auto looked = ParseRunPay(R"({"ok": true, "id": 7, "held": true, "bounty": {"amount": 0, "status": "held", "why": "x"}})");
+    REQUIRE(looked.has_value());
+    CHECK(looked->held);  // the run itself held for a look (L: an online pair's run end says so)
     CHECK_FALSE(ParseRunPay(R"({"id": "r"})").has_value());  // an older server: no bounty line
 }
 

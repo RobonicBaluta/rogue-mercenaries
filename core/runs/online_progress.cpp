@@ -1,3 +1,4 @@
+#include "rm/receipt.h"
 #include "rm/run_controller.h"
 #include "rm/stops.h"
 
@@ -37,6 +38,16 @@ bool StopCreditsFit(const Content& content, std::int64_t credits) {
 bool MatchesEconomy(const Content& content, const OnlineArenaEarnings& a) {
     if (a.stop) return a == OnlineArenaEarnings::Stop();  // a fight-less "?" stop's place: nothing else
     if (!StopCreditsFit(content, a.stop_credits)) return false;
+    // This player's kills by kind (2026-12-21): none above the team's kills, none at all when not said.
+    if (a.kinds) {
+        for (const int n : {a.own_headshots, a.own_melee, a.own_explosive, a.own_handgun})
+            if (n < 0 || n > a.kills) return false;
+    } else if (a.own_headshots || a.own_melee || a.own_explosive || a.own_handgun || a.own_other || a.own_hit) {
+        return false;
+    }
+    // The arena's row on the boards (2026-12-21): a map's stage or none, its time and the team's hits.
+    if (a.stage < -1 || a.stage > 65535 || !std::isfinite(a.seconds) || a.seconds < 0.0 || a.seconds > 1.0e7 || a.hits < 0 ||
+        a.hits > 1000000) return false;
     if (a.target <= 0 || a.kills < 0 || a.kills > a.target || a.credits < 0 ||
         (a.rating ? RatingIndex(*a.rating) >= kRatingCount : a.no_damage)) return false;
     // A boss beaten (real bosses online, 2026-12-09): a boss arena's stage, in a cleared arena.
@@ -162,7 +173,114 @@ Status RunController::KeepOnlinePart(std::uint64_t epoch, const std::string& own
     return saved;
 }
 
-Result<RunSummary> RunController::BankOnlineEarnings(std::uint64_t epoch, bool completed) {
+// The run as this PC's record has it, for its board record (2026-12-21, the workshop's L): each arena's result as the host's
+// clear said it (its map, letter, points, time, kills, the team's hits), a stop's place as solo's stop result, and the arena
+// the team wiped in as the unfinished one (its kills and time; no points: an online wipe sends none); the run's length and
+// arenas (`arenas` as the host's run end says them, 13 with the finale; else its length's from economy.json's ladder, else
+// `fallback`) and its totals.
+void RunController::OnlineRecordArenas(const OnlineRunCheckpoint& cp, bool wiped, const std::string& length, int arenas,
+                                       int fallback, RunSummary& s) const {
+    const auto& ladder = content_->economy().ladder;
+    s.length_id = length == "endless" ? ladder.endless.id : length;
+    s.endless = length == "endless";
+    s.arena_count = fallback;
+    if (const auto* l = !s.endless && !length.empty() ? ladder.Find(length) : nullptr) s.arena_count = l->arenas;
+    if (arenas > 0) s.arena_count = arenas;
+    for (std::size_t i = 0; i < cp.arenas.size(); ++i) {
+        const OnlineArenaEarnings& a = cp.arenas[i];
+        const MapDef* map = a.stage >= 0 ? content_->FindMapByStage(a.stage) : nullptr;
+        if (wiped && i + 1 == cp.arenas.size()) {
+            s.unfinished = true;
+            s.final_arena = map != nullptr ? map->name : std::string();
+            s.unfinished_seconds = a.seconds;
+            s.unfinished_kills = a.kills;
+            s.time_seconds += a.seconds;
+            break;
+        }
+        ArenaResult r;
+        r.arena = static_cast<int>(i) + 1;
+        if (a.stop) {
+            r.stop_id = "stop";  // a "?" stop's place: no fight (the record has no name for it)
+            s.arenas.push_back(std::move(r));
+            continue;
+        }
+        r.arena_name = map != nullptr ? map->name : std::string();
+        r.boss = a.boss >= 0;  // its own boss beaten there (a champion fight's arena is a regular one)
+        r.rating = a.rating.value_or(Rating::C);
+        r.plus = a.plus;
+        r.cut = a.cut;
+        r.no_damage = a.no_damage;
+        r.time_seconds = a.seconds;
+        r.kills = a.kills;
+        r.hits = a.hits;
+        r.score = a.score;
+        s.run_score += a.score;
+        s.time_seconds += a.seconds;
+        s.arenas.push_back(std::move(r));
+    }
+}
+
+achievements::RunFacts RunController::OnlineRunFeatFacts(const OnlineRunCheckpoint& cp, std::string_view character, bool completed,
+                                                         const OnlineRunFacts& facts) const {
+    achievements::RunFacts f;
+    f.character = std::string(character);
+    f.length = facts.length;
+    f.completed = completed;
+    // A wipe ends the record with the arena it happened in (no rating, no stop): died, and a run that died in its first arena
+    // went that arena's seconds (quick_death).
+    const bool wiped = !cp.arenas.empty() && !cp.arenas.back().rating && !cp.arenas.back().stop;
+    f.died = !completed && wiped;
+    if (f.died && cp.arenas.size() == 1) f.first_arena_seconds = cp.arenas.front().seconds;
+    f.arenas_cleared = 0;
+    bool all_plus = true, kinds = true, other = false;
+    int handgun = 0;
+    for (const OnlineArenaEarnings& a : cp.arenas) {
+        if (a.stop) continue;
+        kinds = kinds && a.kinds;
+        f.hit = f.hit || a.own_hit;
+        other = other || a.own_other;
+        handgun += a.own_handgun;
+        f.kills += a.own_kills >= 0 ? a.own_kills : a.kills;
+        if (a.cut) {
+            all_plus = false;
+            continue;
+        }
+        if (!a.rating) continue;  // the arena the team wiped in: no arena cleared (solo's results have none for it)
+        ++f.arenas_cleared;
+        all_plus = all_plus && a.plus;
+    }
+    f.all_splus = all_plus && f.arenas_cleared > 0;
+    // An arena whose kinds were not said (an older record) leaves the run's own facts unknown: as solo's resumed run.
+    if (!kinds) f.hit = true;
+    f.handgun_only = kinds && !other && handgun > 0;
+    f.heals = 1;  // not counted online: no Iron Will or Field Medic there
+    f.bought = facts.bought;
+    f.curses = facts.curses;
+    f.naira_left = facts.naira_left;
+    return f;
+}
+
+void RunController::QueueOnlineReceipt(RunSummary& s, bool host, std::string_view partner, bool developer) {
+    s.rules_changed = s.rules_changed || !rules_changed_.empty();
+    s.receipt = MakeOnlineReceipt(s, receipt_context_, developer, host, partner);
+    s.receipt_refusal = ReceiptRefusal(s.receipt);
+    s.receipt_queued = false;
+    if (!s.receipt_refusal.empty()) return;
+    auto& outbox = profile_.leaderboard_outbox;
+    for (const std::string& queued : outbox) {
+        const auto r = ParseReceipt(queued);
+        if (r && r->run_id == s.receipt.run_id) {  // queued once
+            s.receipt_queued = true;
+            return;
+        }
+    }
+    outbox.push_back(SerializeReceipt(s.receipt));
+    if (outbox.size() > kOutboxMax) outbox.erase(outbox.begin(), outbox.end() - static_cast<std::ptrdiff_t>(kOutboxMax));
+    s.receipt_queued = true;
+    (void)SaveProfile("leaderboard");
+}
+
+Result<RunSummary> RunController::BankOnlineEarnings(std::uint64_t epoch, bool completed, const OnlineRunFacts* facts) {
     RunSummary s;
     s.run_id = OnlineBankId(epoch);
     if (profile_.IsRunBanked(s.run_id)) { s.already_banked = true; return s; }
@@ -180,6 +298,8 @@ Result<RunSummary> RunController::BankOnlineEarnings(std::uint64_t epoch, bool c
     s.character_id = cp->character_id;
     s.completed = completed;
     s.end_reason = completed ? "complete" : wiped ? "died" : "interrupted";
+    OnlineRecordArenas(*cp, wiped, facts != nullptr ? facts->length : std::string(), facts != nullptr ? facts->arena_count : 0,
+                       length, s);
     std::int64_t clean = 0, ranks = 0;
     for (const auto& a : cp->arenas) {
         if (!Fits(s.credits_pending, a.credits) || !Fits(s.credits_pending + a.credits, a.stop_credits) || !Fits(s.total_kills, a.kills))
@@ -194,6 +314,8 @@ Result<RunSummary> RunController::BankOnlineEarnings(std::uint64_t epoch, bool c
             ++s.arenas_cleared;  // as solo's: a stop's result is one of the run's (BEST RUN, an Ascension climb's length)
         }
     }
+    // Never fewer arenas than it cleared (the boards refuse that): a run whose length was not known went on past the first's.
+    if (!s.endless) s.arena_count = std::max(s.arena_count, s.arenas_cleared);
     const auto& eco = content_->economy().credits;
     if (completed && !Fits(s.credits_pending, eco.run_complete_bonus))
         return Status::Error(ErrorCode::InvalidAmount, "online completion bonus exceeds the profile limits");
@@ -213,9 +335,17 @@ Result<RunSummary> RunController::BankOnlineEarnings(std::uint64_t epoch, bool c
         (completed && stats.runs_completed_as.contains(s.character_id) && !Fits(stats.runs_completed_as.at(s.character_id), 1)))
         return Status::Error(ErrorCode::InvalidAmount, "online run exceeds the profile counters");
 
+    // The run's end's achievements (2026-12-21, the workshop's L): its feats from this PC's record of the run, before the
+    // record goes; its counters (a marathon won, a co-op daily played) saved with the banking.
+    std::optional<achievements::RunFacts> feats;
+    if (facts != nullptr && AchievementsCount()) feats = OnlineRunFeatFacts(*cp, s.character_id, completed, *facts);
     Profile previous = profile_;
     if (BankRunCredits(profile_, s.run_id, s.credits_banked) != TxResult::Applied)
         return Status::Error(ErrorCode::InvalidAmount, "online earnings exceed the credit balance");
+    if (feats) {
+        if (completed && economy.ladder.enabled && feats->length == "marathon") CountAchievement("marathons_as:" + s.character_id);
+        if (!cp->daily_date.empty()) CountAchievement("dailies");
+    }
     ++profile_.stats.runs_started;
     if (completed) {
         ++profile_.stats.runs_completed;
@@ -324,6 +454,11 @@ Result<RunSummary> RunController::BankOnlineEarnings(std::uint64_t epoch, bool c
     NoteOnlineAchievementsOf(epoch, 0);  // the run's end's chips list them (2026-12-21)
     ach_online_ = true;
     AwardAchievements();  // achievements: the banked runs, kills, Credits and characters (saved when any)
+    if (feats) {
+        const std::size_t before = ach_queue_.size();
+        AwardAchievementsNow(achievements::RunFeats(*feats));  // the run's end's feats (2026-12-21)
+        if (ach_queue_.size() != before) (void)SaveProfile("achievements");
+    }
     ach_online_ = false;
     return s;
 }

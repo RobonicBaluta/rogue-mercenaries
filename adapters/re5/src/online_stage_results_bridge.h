@@ -229,8 +229,10 @@ public:
     online_screens::RunEnd RunEndOf(double now) {
         const auto* host = run_.controller();
         const auto snapshot = host ? run_.SnapshotForSeat(0, now) : std::nullopt;
-        return snapshot ? online_screens::EndOf(host->content(), host->state(), snapshot->run_map, snapshot->endless)
-                        : online_screens::RunEnd{};
+        if (!snapshot) return {};
+        auto end = online_screens::EndOf(host->content(), host->state(), snapshot->run_map, snapshot->endless);
+        online_screens::AddSeats(end, run_);  // each player's shopping and curses (L)
+        return end;
     }
     const std::string& failure() const { return failure_; }
 private:

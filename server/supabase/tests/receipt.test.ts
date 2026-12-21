@@ -44,6 +44,22 @@ test("an unknown version, the unlocked package and developer settings never post
   assert.match(refusal("text", NOW, VERSIONS)!, /not a record/);
 });
 
+test("an online run's pair: its side and its partner's id, on an online record for two only", () => {
+  const P = "0f8fad5b-d9cb-469f-a165-70867728950e";
+  const online = { players: 2, online: true };
+  assert.equal(refusal(record({ ...online, pair: { host: true, partner: P } }), NOW, VERSIONS), null);
+  assert.equal(refusal(record({ ...online, pair: { host: false, partner: "" } }), NOW, VERSIONS), null);  // the partner not known
+  assert.equal(refusal(record({ ...online }), NOW, VERSIONS), null);  // an online record from before the pair
+  assert.match(refusal(record({ ...online, pair: { host: "yes", partner: P } }), NOW, VERSIONS)!, /bad pair/);
+  assert.match(refusal(record({ ...online, pair: { host: true, partner: P.toUpperCase() } }), NOW, VERSIONS)!, /bad pair/);
+  assert.match(refusal(record({ ...online, pair: { host: true, partner: "Grindin" } }), NOW, VERSIONS)!, /bad pair/);
+  assert.match(refusal(record({ ...online, pair: { host: true } }), NOW, VERSIONS)!, /bad pair/);
+  assert.match(refusal(record({ ...online, pair: [true, P] }), NOW, VERSIONS)!, /bad pair/);
+  assert.match(refusal(record({ ...online, pair: null }), NOW, VERSIONS)!, /bad pair/);
+  assert.match(refusal(record({ players: 2, pair: { host: true, partner: P } }), NOW, VERSIONS)!, /not online/);  // split screen
+  assert.match(refusal(record({ online: true, pair: { host: true, partner: P } }), NOW, VERSIONS)!, /not online/);  // one player
+});
+
 test("a total that is not its arenas', or counts that don't add up, are refused", () => {
   assert.match(refusal(record({ total: 99999 }), NOW, VERSIONS)!, /total/);
   assert.match(refusal(record({ arenas_cleared: 2 }), NOW, VERSIONS)!, /cleared/);

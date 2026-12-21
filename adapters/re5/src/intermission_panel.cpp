@@ -3602,6 +3602,12 @@ void DrawBoard(const Canvas& c, const Layout& layout, const View& v, const Motio
                 c.Fill(f, kCell);
                 if (Bust(c, row.portrait, f)) col.left += face + 8.0f;
             }
+            // An online pair's guest (2026-12-21, L1 "pair": both busts), beside the host's.
+            if (r.partnerPortrait >= 0 && face > 8.0f) {
+                const Rect f{col.left - 4.0f, box.top + 2.0f, col.left - 4.0f + face, box.top + 2.0f + face};
+                c.Fill(f, kCell);
+                if (Bust(c, r.partnerPortrait, f)) col.left += face + 4.0f;
+            }
             float tags = 0.0f;
             const float h = 15.0f, top = (box.top + box.bottom - h) * 0.5f;
             if (r.mine) tags += c.Width("YOU", h * 0.62f) + h * 0.9f + 6.0f;
@@ -4775,9 +4781,22 @@ void DrawBoardRun(const Canvas& c, const Layout& layout, const View& v, const Mo
         c.Fill(bust, kCell);
         if (!Bust(c, r.portrait, bust)) c.Centred("?", bust, 40.0f, kRule);
         c.Frame(bust, kRule);
-        c.Title(r.character, {bust.right + 12.0f, in.top + 14.0f, in.right, in.top + 44.0f}, 22.0f, kPaper);
-        c.Line(r.outfit, {bust.right + 12.0f, in.top + 48.0f, in.right, in.top + 68.0f}, 14.0f, kMuted);
         float y = bust.bottom + 14.0f;
+        if (r.partnerCharacter.empty()) {
+            c.Title(r.character, {bust.right + 12.0f, in.top + 14.0f, in.right, in.top + 44.0f}, 22.0f, kPaper);
+            c.Line(r.outfit, {bust.right + 12.0f, in.top + 48.0f, in.right, in.top + 68.0f}, 14.0f, kMuted);
+        } else {
+            // An online pair (2026-12-21, L1 "pair"): the guest's bust beside the host's, both characters under them.
+            const Rect second{bust.right + 8.0f, in.top, bust.right + 104.0f, in.top + 96.0f};
+            c.Fill(second, kCell);
+            if (!Bust(c, r.partnerPortrait, second)) c.Centred("?", second, 40.0f, kRule);
+            c.Frame(second, kRule);
+            c.Line("ONLINE", {second.right + 12.0f, in.top + 14.0f, in.right, in.top + 32.0f}, 12.0f, kDust);
+            c.Line(r.character + " &", {in.left, bust.bottom + 6.0f, in.right, bust.bottom + 26.0f}, 16.0f, kPaper);
+            c.Line(r.partnerCharacter, {in.left, bust.bottom + 26.0f, in.right, bust.bottom + 46.0f}, 16.0f, kPaper);
+            c.Line(r.outfit + ", " + r.partnerOutfit, {in.left, bust.bottom + 48.0f, in.right, bust.bottom + 64.0f}, 12.0f, kMuted);
+            y = bust.bottom + 74.0f;
+        }
         if (!r.perks.empty()) {
             c.Line("PERKS", {in.left, y, in.right, y + 16.0f}, 12.0f, kDust);
             y += 20.0f;
