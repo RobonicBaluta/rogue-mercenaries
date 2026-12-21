@@ -99,12 +99,24 @@ void RunController::AwardAchievementsNow(const StringSet& feats) {
         ev.Add("source", "achievement").Add("trigger", "earned").Add("id", e.id).Add("tier", e.tier)
             .Add("metal", achievements::MetalName(e.metal)).Add("credits", e.credits);
         Emit(std::move(ev));
-        if (run_.active) {
+        if (ach_online_) {  // an online run's (2026-12-21): its own lists, a solo run's left alone (its write can land late)
+            ach_online_arena_.push_back(e);
+            ach_online_run_.push_back(e);
+        } else if (run_.active) {
             ach_arena_.push_back(e);
             ach_run_.push_back(e);
         }
         ach_queue_.push_back(std::move(e));
     }
+}
+
+void RunController::NoteOnlineAchievementsOf(std::uint64_t epoch, int arena) {
+    if (ach_online_epoch_ != epoch) {
+        ach_online_run_.clear();
+        ach_online_epoch_ = epoch;
+    }
+    ach_online_arena_.clear();
+    ach_online_arena_number_ = arena;
 }
 
 void RunController::AwardAchievements() {

@@ -1,5 +1,7 @@
 #pragma once
 
+// View format 13 (2026-12-21, the "Online: the same run as solo" workshop's V, desk online-screens-as-solo-s-stage-clear-run):
+// after the rows' traits, the whole run map (online_screens::RunMap, the vote's) and the run's summary (RunEnd, its end's).
 // View format 12 (2026-12-20, the "Online: the same run as solo" workshop, desk next-online-work: eight packets; twenty rows
 // in place of thirteen; each row's tier and its gun's traits (online_gun_traits.h), the shop's free restocks and the seat's
 // guns' tiers after the "?" stop's block).
@@ -48,11 +50,12 @@ constexpr std::size_t kFreeRestocksOffset = kRarityOffset + kMaxRows;
 constexpr std::size_t kGunTiersOffset = kFreeRestocksOffset + 1;  // count, then (gun, rarity) pairs
 constexpr std::size_t kSalePercentOffset = kGunTiersOffset + 1 + kMaxGunTiers * 2;
 constexpr std::size_t kTraitsOffset = kSalePercentOffset + 1;
-// The rows' traits, in row order: each row's mask (1 its gun, 2 its refined gun), then those guns (online_traits::Put); zero
+// The rows' traits, in row order: each row's mask (1 its gun, 2 its refined gun), then those guns (online_traits::Put); then
+// the run map (online_screens::PutMap: one zero byte without one) and the run's end (PutEnd: one zero byte without one); zero
 // after them up to the destination byte.
 constexpr std::size_t kTraitsRoom = kBodySize - 1 - kTraitsOffset;
 constexpr std::uint8_t kTraitGun = 1, kTraitRefined = 2;
-constexpr std::uint8_t kViewFormat = 12;
+constexpr std::uint8_t kViewFormat = 13;
 static_assert(kTraitsOffset + 512 <= kBodySize - 1, "room for the rows' traits before the destination byte");
 static_assert(10 + online_inventory::kPacketSize <= kChunk);
 using Packet = std::array<std::uint8_t, kPacketSize>;
@@ -113,12 +116,22 @@ inline std::size_t TraitsBytes(const View& v) {
     for (std::size_t i = 0; i < v.count && i < kMaxRows; ++i) n += 1 + online_traits::Size(v.rows[i].gun) + online_traits::Size(v.rows[i].refined);
     return n;
 }
+// The bytes after the rows' traits: the run map's and the run's end's (format 13).
+inline std::size_t ScreensBytes(const View& v) { return online_screens::MapBytes(v.map) + online_screens::EndBytes(v.runEnd); }
 // Drops traits from the last rows that have them until they fit (those rows keep their text): the host's view always sends.
 inline void FitTraits(View& v) {
-    for (std::size_t i = std::min<std::size_t>(v.count, kMaxRows); i-- > 0 && TraitsBytes(v) > kTraitsRoom;) {
+    for (std::size_t i = std::min<std::size_t>(v.count, kMaxRows); i-- > 0 && TraitsBytes(v) + ScreensBytes(v) > kTraitsRoom;) {
         v.rows[i].gun = {};
         v.rows[i].refined = {};
     }
+}
+// The run map, then the run's end, left out when they do not fit beside the rows' traits (the vote keeps the road alone, the
+// end its RUN COMPLETE): the host's view always sends. Whether one was left out.
+inline bool FitScreens(View& v) {
+    bool dropped = false;
+    if (TraitsBytes(v) + ScreensBytes(v) > kTraitsRoom && !v.map.layers.empty()) { v.map = {}; dropped = true; }
+    if (TraitsBytes(v) + ScreensBytes(v) > kTraitsRoom && v.runEnd.known) { v.runEnd = {}; dropped = true; }
+    return dropped;
 }
 // A row's tier and traits: a gun's on a gun for sale, a refine (or an upgrade's gun), a stop's pick; a refined gun on a refine
 // or a stop's pick.
@@ -139,6 +152,9 @@ inline bool ValidGunTiers(const View& v) {
 }
 inline bool ValidView(const View& v) {
     if (v.gunStepCount > kMaxGunSteps || !ValidBox(v) || !ValidStop(v) || !ValidGunTiers(v)) return false;
+    // The run map on the vote alone, its choices among the rows; the run's summary at the run's end alone.
+    if (!online_screens::ValidMap(v.map, v.count) || (!v.map.layers.empty() && v.phase != Phase::Route)) return false;
+    if (!online_screens::ValidEnd(v.runEnd) || (v.runEnd.known && v.phase != Phase::Finished)) return false;
     if (v.freeRestocks && v.phase != Phase::Shop) return false;
     if (v.salePercent && (v.salePercent < 50 || v.salePercent > 100)) return false;
     for (std::size_t i = 0; i < kMaxGunSteps; ++i) {
@@ -195,7 +211,7 @@ inline bool ValidView(const View& v) {
                    (!row.catalogId.empty() && !(row.kind == Kind::VoteRoute && (row.catalogId == kStopRouteId || ValidLookRoute(row.catalogId)))) ||
                    (row.kind != Kind::Reroll && row.price)) return false;
     }
-    return TraitsBytes(v) <= kTraitsRoom;
+    return TraitsBytes(v) + ScreensBytes(v) <= kTraitsRoom;
 }
 inline bool ValidAction(const Action& a) {
     return a.epoch && a.request && a.viewRevision && ValidKind(a.kind) &&
@@ -271,6 +287,7 @@ inline bool EncodeBody(const View& v, Body& body) {
             if (row.gun.known && !online_traits::Put(t, end, row.gun)) return false;
             if (row.refined.known && !online_traits::Put(t, end, row.refined)) return false;
         }
+        if (!online_screens::PutMap(t, end, v.map) || !online_screens::PutEnd(t, end, v.runEnd)) return false;
     }
     body.back() = code(v.destination);
     Write64(body.data() + 4, v.supplies); Write32(body.data() + 12, v.acknowledged);
@@ -340,6 +357,7 @@ inline bool DecodeBody(const Body& body, std::uint64_t epoch, std::uint32_t revi
             if ((mask & kTraitGun) && !online_traits::Get(t, end, v.rows[i].gun)) return false;
             if ((mask & kTraitRefined) && !online_traits::Get(t, end, v.rows[i].refined)) return false;
         }
+        if (!online_screens::GetMap(t, end, v.map) || !online_screens::GetEnd(t, end, v.runEnd)) return false;
         if (std::any_of(t, end, [](auto b) { return b != 0; })) return false;
     }
     v.gunStepCount = body[kGunStepsOffset];

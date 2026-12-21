@@ -706,6 +706,15 @@ public:
     /// The ones earned during the arena that ended last (its stage clear lists them again) and during the run (its end).
     [[nodiscard]] const std::vector<achievements::Earned>& ArenaAchievements() const { return ach_arena_; }
     [[nodiscard]] const std::vector<achievements::Earned>& RunAchievements() const { return ach_run_; }
+    /// An online run's on this PC (2026-12-21, its stage clear's and run end's, apart from a solo run's): what recording arena
+    /// `arena` of the online run `epoch` earned (RecordOnlineEarnings; null when the last arena recorded is not that one), and
+    /// what the run earned here since its first arena recorded this session, its banking's included (null: another run's).
+    [[nodiscard]] const std::vector<achievements::Earned>* OnlineArenaAchievements(std::uint64_t epoch, int arena) const {
+        return epoch != 0 && ach_online_epoch_ == epoch && ach_online_arena_number_ == arena ? &ach_online_arena_ : nullptr;
+    }
+    [[nodiscard]] const std::vector<achievements::Earned>* OnlineRunAchievements(std::uint64_t epoch) const {
+        return epoch != 0 && ach_online_epoch_ == epoch ? &ach_online_run_ : nullptr;
+    }
     /// The player's health at the clear (Last Breath): the adapter tells it just before CompleteArena.
     void NoteClearHealth(double hp, double hp_max);
     /// A blast, a barrel or another hit no player's own weapon made landed on the boss (Sharp is the knife's alone).
@@ -1480,6 +1489,12 @@ private:
     std::vector<achievements::Earned> ach_arena_;
     std::vector<achievements::Earned> ach_run_;
     bool ach_banked_ = false;  // EndRun banked the run's stats: AchievementLive counts nothing of it as pending
+    bool ach_online_ = false;  // an online run's earnings or banking awarding: the online lists below keep them
+    std::vector<achievements::Earned> ach_online_arena_;  // OnlineArenaAchievements
+    std::vector<achievements::Earned> ach_online_run_;    // OnlineRunAchievements
+    std::uint64_t ach_online_epoch_ = 0;                  // the online run they are of
+    int ach_online_arena_number_ = 0;                     // the arena ach_online_arena_ is of
+    void NoteOnlineAchievementsOf(std::uint64_t epoch, int arena);  // starts the arena's list (and a new run's)
     std::function<int()> clock_hour_;
     std::string AchievementTime() const;
     void CountAchievement(std::string_view counter, std::int64_t n = 1);

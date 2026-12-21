@@ -7918,6 +7918,62 @@ nativemenu::RunEnd::Chip BoardsChip(const rm::RunSummary& s) {
     return chip;
 }
 
+// What a run opened on its end's screen (solo's and, since 2026-12-21, online's on each PC): its Ascension, the ladder's unlocks
+// and the characters and outfits whose challenge it met.
+void AddRunEndUnlocks(nativemenu::RunEnd& end, const rm::RunSummary& s, rm::RunController& run) {
+    const auto characters = run.Characters();
+    const rm::EconomyConfig& eco = run.content().economy();
+    constexpr std::uint32_t kGold = 0xFFF08A24u;
+    if (s.ascension > 0) {
+        end.badges.push_back({"ASCENSION " + std::to_string(s.ascension),
+                              "+" + AscensionPercent(run.AscensionCreditsMult(s.ascension)) + " Credits, its score more.",
+                              "skull", 0xFFD0553Au});
+    }
+    for (const rm::LadderUnlock& u : s.ladder_unlocks) {
+        const rm::MapDef* map = g->content->FindMapByStage(u.boss);
+        const std::string boss = map && map->boss ? Upper(Plain(map->boss->name)) : std::string("A BOSS");
+        switch (u.kind) {
+            case rm::LadderUnlock::Kind::HardBoss:
+                end.unlocks.push_back(
+                    {"NEW BOSS   " + boss, "Arena " + std::to_string(u.arenas) + " can be " + LadderBossName(u.boss) + ".", "explosion", kGold});
+                break;
+            case rm::LadderUnlock::Kind::Nightmare:
+                end.unlocks.push_back(
+                    {"NIGHTMARE OPEN", "Arena " + std::to_string(u.arenas) + " can be a Nightmare.", "skull", kGold});
+                break;
+            case rm::LadderUnlock::Kind::Length:
+                if (eco.ladder.endless.Is(u.length_id)) {
+                    end.unlocks.push_back(
+                        {"ENDLESS OPEN", "A boss every " + std::to_string(eco.ladder.endless.boss_every) + ".", "flag", kGold});
+                } else {
+                    end.unlocks.push_back({std::to_string(u.arenas) + " ARENAS OPEN", "START RUN asks how long.", "flag", kGold});
+                }
+                break;
+            case rm::LadderUnlock::Kind::Finale:
+                end.unlocks.push_back(
+                    {"ONE MORE ARENA", "A " + Ordinal(u.arenas + 1) + " arena, against " + LadderBossName(u.boss) + ".", "explosion", kGold});
+                break;
+            case rm::LadderUnlock::Kind::Exotic:
+                end.unlocks.push_back({"EXOTIC GUNS", "Legendary guns refine once more.", "trophy", kGold});
+                break;
+            case rm::LadderUnlock::Kind::Ascension: {
+                const auto* debuff = run.AscensionDebuff(u.level);
+                end.unlocks.push_back({"ASCENSION " + std::to_string(u.level) + " OPEN",
+                                       debuff ? "New: " + Plain(debuff->name) + ". Pick it on RUN LENGTH."
+                                              : std::string("Pick it on RUN LENGTH."),
+                                       "skull", kGold});
+                break;
+            }
+        }
+    }
+    for (const std::string& id : s.unlocked) {
+        std::string name;
+        int unlockedCostume = -1;
+        if (!FindLook(characters, id, name, unlockedCostume)) continue;
+        end.unlocks.push_back({"UNLOCKED   " + Upper(name), "Choose it in CHARACTERS.", "person", 0xFFA6D46Fu});
+    }
+}
+
 // The run's end (the user's Run End Refined canvas, 2026-12-02: "add the run complete"; run_end.h): the run's rank, what it
 // did, every arena's letter, the credits, a new best and the boards' place, what it opened; A goes on, Y shows the run's
 // rows (RunDetailsScreen), X the leaderboards.
@@ -7963,56 +8019,7 @@ nativemenu::Screen RunResultsScreen(rm::RunController& run) {
     }
     // The SHOP's Credits goal (the Shop Rework's quick pick "Credits goals"): what the run left toward it.
     screen.runEnd.creditGoal = CreditGoalLine(run, &screen.runEnd.creditGoalShare);
-    // What the run opened: the ladder's unlocks and the characters and outfits whose challenge it met.
-    constexpr std::uint32_t kGold = 0xFFF08A24u;
-    if (s.ascension > 0) {
-        screen.runEnd.badges.push_back({"ASCENSION " + std::to_string(s.ascension),
-                                        "+" + AscensionPercent(run.AscensionCreditsMult(s.ascension)) + " Credits, its score more.",
-                                        "skull", 0xFFD0553Au});
-    }
-    for (const rm::LadderUnlock& u : s.ladder_unlocks) {
-        const rm::MapDef* map = g->content->FindMapByStage(u.boss);
-        const std::string boss = map && map->boss ? Upper(Plain(map->boss->name)) : std::string("A BOSS");
-        switch (u.kind) {
-            case rm::LadderUnlock::Kind::HardBoss:
-                screen.runEnd.unlocks.push_back(
-                    {"NEW BOSS   " + boss, "Arena " + std::to_string(u.arenas) + " can be " + LadderBossName(u.boss) + ".", "explosion", kGold});
-                break;
-            case rm::LadderUnlock::Kind::Nightmare:
-                screen.runEnd.unlocks.push_back(
-                    {"NIGHTMARE OPEN", "Arena " + std::to_string(u.arenas) + " can be a Nightmare.", "skull", kGold});
-                break;
-            case rm::LadderUnlock::Kind::Length:
-                if (eco.ladder.endless.Is(u.length_id)) {
-                    screen.runEnd.unlocks.push_back(
-                        {"ENDLESS OPEN", "A boss every " + std::to_string(eco.ladder.endless.boss_every) + ".", "flag", kGold});
-                } else {
-                    screen.runEnd.unlocks.push_back({std::to_string(u.arenas) + " ARENAS OPEN", "START RUN asks how long.", "flag", kGold});
-                }
-                break;
-            case rm::LadderUnlock::Kind::Finale:
-                screen.runEnd.unlocks.push_back(
-                    {"ONE MORE ARENA", "A " + Ordinal(u.arenas + 1) + " arena, against " + LadderBossName(u.boss) + ".", "explosion", kGold});
-                break;
-            case rm::LadderUnlock::Kind::Exotic:
-                screen.runEnd.unlocks.push_back({"EXOTIC GUNS", "Legendary guns refine once more.", "trophy", kGold});
-                break;
-            case rm::LadderUnlock::Kind::Ascension: {
-                const auto* debuff = run.AscensionDebuff(u.level);
-                screen.runEnd.unlocks.push_back({"ASCENSION " + std::to_string(u.level) + " OPEN",
-                                                 debuff ? "New: " + Plain(debuff->name) + ". Pick it on RUN LENGTH."
-                                                        : std::string("Pick it on RUN LENGTH."),
-                                                 "skull", kGold});
-                break;
-            }
-        }
-    }
-    for (const std::string& id : s.unlocked) {
-        std::string name;
-        int unlockedCostume = -1;
-        if (!FindLook(characters, id, name, unlockedCostume)) continue;
-        screen.runEnd.unlocks.push_back({"UNLOCKED   " + Upper(name), "Choose it in CHARACTERS.", "person", 0xFFA6D46Fu});
-    }
+    AddRunEndUnlocks(screen.runEnd, s, run);  // what the run opened
     AddAchievementChips(screen.runEnd, run);  // what the run earned (achievements_drive.inc)
     screen.portrait = s.skin_id.empty() ? costume : PortraitOf(s.skin_id, costume);
     // A goes on; Y and X (the footer's) open the run's rows and the boards.

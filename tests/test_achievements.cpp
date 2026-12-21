@@ -667,6 +667,18 @@ TEST_CASE("online: an arena counts as it is recorded, once; both untouched at S+
     CHECK(Has(got, "feat-duo"));
     CHECK(Has(got, "sec-support"));
     CHECK(Has(got, "car-online", 1));
+    // The stage's end and the run's end list them online too (2026-12-21, the "Online: the same run as solo" workshop's V),
+    // from lists of their own: a solo run's (STATISTICS > LAST RUN) keep theirs, another run or arena gets none.
+    REQUIRE(h.rc.OnlineArenaAchievements(5, 1) != nullptr);
+    REQUIRE(h.rc.OnlineRunAchievements(5) != nullptr);
+    CHECK(Has(*h.rc.OnlineArenaAchievements(5, 1), "feat-duo"));
+    CHECK(Has(*h.rc.OnlineArenaAchievements(5, 1), "car-online", 1));
+    CHECK(Has(*h.rc.OnlineRunAchievements(5), "sec-support"));
+    CHECK(h.rc.OnlineArenaAchievements(5, 2) == nullptr);
+    CHECK(h.rc.OnlineArenaAchievements(6, 1) == nullptr);
+    CHECK(h.rc.OnlineRunAchievements(6) == nullptr);
+    CHECK(h.rc.ArenaAchievements().empty());
+    CHECK(h.rc.RunAchievements().empty());
     CHECK(h.rc.profile().achievements.counters.at("online_arenas") == 1);
     // The same award again (a retry): counted once.
     REQUIRE(h.rc.RecordOnlineEarnings(5, "alpha", 1, a).ok());
@@ -691,6 +703,20 @@ TEST_CASE("online: an arena counts as it is recorded, once; both untouched at S+
     REQUIRE(cutStatus.ok());
     CHECK(h.rc.profile().achievements.counters == counted);
     CHECK(h.rc.TakeAchievements().empty());
+    REQUIRE(h.rc.OnlineArenaAchievements(5, 2) != nullptr);
+    CHECK(h.rc.OnlineArenaAchievements(5, 2)->empty());        // the next arena's end lists its own: none
+    CHECK(h.rc.OnlineArenaAchievements(5, 1) == nullptr);      // and the first arena's are no longer this arena's
+    REQUIRE(h.rc.OnlineRunAchievements(5) != nullptr);
+    CHECK(Has(*h.rc.OnlineRunAchievements(5), "feat-duo"));    // the run's end keeps the run's
+    // The run's banking keeps the run's list; another online run on this PC then starts its own.
+    REQUIRE(h.rc.BankOnlineEarnings(5, false).ok());
+    REQUIRE(h.rc.OnlineRunAchievements(5) != nullptr);
+    CHECK(Has(*h.rc.OnlineRunAchievements(5), "sec-support"));
+    REQUIRE(h.rc.RecordOnlineEarnings(9, "alpha", 1, a).ok());
+    REQUIRE(h.rc.OnlineRunAchievements(9) != nullptr);
+    CHECK_FALSE(Has(*h.rc.OnlineRunAchievements(9), "sec-support"));
+    CHECK(h.rc.OnlineRunAchievements(5) == nullptr);
+    CHECK(h.rc.RunAchievements().empty());
 }
 
 TEST_CASE("the run's end counts its kills once: banked into the stats, never pending again", "[achievements][run]") {

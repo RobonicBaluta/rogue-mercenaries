@@ -561,9 +561,12 @@ TEST_CASE("online partners keep independent credits after a wipe and retain thei
         }
         {
             test::Harness h(content, store.Load().profile, Capabilities::All(), &store);
+            const auto bestBefore = h.rc.profile().stats.best_arena;
             const auto receipt = h.rc.BankOnlineEarnings(epoch, false);
             REQUIRE(receipt.ok());
             CHECK(receipt->end_reason == "died");
+            // The record before the run (2026-12-21): the online run's end's NEW BEST RUN, as solo's EndRun says it.
+            CHECK(receipt->previous_best_arena == bestBefore);
             CHECK(receipt->character_id == owner);
             CHECK(receipt->arenas_cleared == 1);
             CHECK(receipt->total_kills == first.kills + partial.kills);

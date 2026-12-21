@@ -214,9 +214,9 @@ std::vector<nativemenu::Item> AchievementItems(const rm::RunController& run) { r
 
 // The stage clear lists what the arena earned again (two at most, "+N MORE" after) and the nearest goal (the user's quick
 // pick "almost there on the stage clear").
-void AddAchievementLines(nativemenu::StageClear& sc, const rm::RunController& run) {
+// `got`: the arena's (an online arena's on this PC since 2026-12-21: RunController::OnlineArenaAchievements).
+void AddAchievementLines(nativemenu::StageClear& sc, const rm::RunController& run, const std::vector<rm::achievements::Earned>& got) {
     using Line = nativemenu::StageClear::Line;
-    const auto& got = run.ArenaAchievements();
     for (std::size_t i = 0; i < got.size() && i < 2; ++i)
         sc.did.push_back(Line{"ACHIEVEMENT", Upper(got[i].name), rm::achievements::MetalLabel(got[i].metal), "", -1, -1, false});
     if (got.size() > 2) sc.did.back().sub += "  +" + std::to_string(got.size() - 2) + " MORE";
@@ -226,10 +226,11 @@ void AddAchievementLines(nativemenu::StageClear& sc, const rm::RunController& ru
     if (!closest.empty())
         sc.did.push_back(Line{"ALMOST THERE", Upper(closest[0].name), rm::achievements::NearText(closest[0]), "", -1, -1, false});
 }
+void AddAchievementLines(nativemenu::StageClear& sc, const rm::RunController& run) { AddAchievementLines(sc, run, run.ArenaAchievements()); }
 
 // The run's end: each achievement the run earned as a chip among what it opened (six at most, then one for the rest).
-void AddAchievementChips(nativemenu::RunEnd& end, const rm::RunController& run) {
-    const auto& got = run.RunAchievements();
+// `got`: the run's (an online run's on this PC since 2026-12-21: RunController::OnlineRunAchievements).
+void AddAchievementChips(nativemenu::RunEnd& end, const rm::RunController& run, const std::vector<rm::achievements::Earned>& got) {
     for (std::size_t i = 0; i < got.size() && i < 6; ++i) {
         const rm::achievements::Earned& e = got[i];
         const rm::achievements::Catalogue* cat = run.AchievementCatalogue();
@@ -243,6 +244,7 @@ void AddAchievementChips(nativemenu::RunEnd& end, const rm::RunController& run) 
     if (got.size() > 6)
         end.unlocks.push_back({"+" + std::to_string(got.size() - 6) + " MORE ACHIEVEMENTS", "ACHIEVEMENTS in the Rogue menu.", "trophy", 0xFFE2B23Au});
 }
+void AddAchievementChips(nativemenu::RunEnd& end, const rm::RunController& run) { AddAchievementChips(end, run, run.RunAchievements()); }
 
 // ACHIEVEMENTS opened from the main menu: this visit's NEW tags are the ones not seen yet, and they count as seen now (the
 // main row's NEW goes); the server's part is asked again (at most once a minute).

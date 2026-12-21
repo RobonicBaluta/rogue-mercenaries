@@ -305,6 +305,7 @@ if(RM_BUILD_TESTS)
         tests/test_online_inventory_journal.cpp
         tests/test_online_reward_codec.cpp
         tests/test_online_gun_traits.cpp
+        tests/test_online_run_screens.cpp
         tests/test_online_stage_ui.cpp
         tests/test_online_stage_ui_host.cpp
         tests/test_host_early_gate.cpp

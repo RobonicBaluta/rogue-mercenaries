@@ -169,6 +169,8 @@ private:
                     finishedView_.revision = 1;
                     finishedView_.phase = online_intermission::Phase::Finished;
                     finishedView_.status = "Both players cleared the final Rogue arena.";
+                    finishedView_.runEnd = bridge_->RunEndOf(now);  // solo's run end on both PCs (2026-12-21)
+                    online_intermission::wire::FitScreens(finishedView_);
                     if (!netprobe::ArmIntermissionExchange(epoch_) || !ShowFinished(finishedView_)) { Fail(); return; }
                     nextSend_ = 0;
                 }

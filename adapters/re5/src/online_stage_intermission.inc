@@ -11,6 +11,9 @@ struct OnlineStopCredits {
     std::int64_t onClear = 0;   // its fight's prize, paid if its arena is cleared
 };
 OnlineStopCredits g_onlineStopCredits;
+// A fight-less stop's place in this PC's record of the run (2026-12-21; online_stage_engine_runtime.inc): `arena`, the number
+// the core's run gave it, so the arenas after it are recorded in order.
+void RecordOnlineStopArena(std::uint64_t run, int arena);
 int TakeAmmo(std::uint32_t ammo, int want);
 // The test guide sees each view this machine shows (test_guide.inc: the "?" stops' proofs, the Online: The Next Level
 // workshop, T6 "desk").
@@ -425,7 +428,10 @@ private:
         if (stop && stop->id == "merchant" && choice && choice->cost_naira > 0) voiceout::Say(rm::voices::Moment::Buy);  // his sale, on both PCs
         // A stop counts as its layer's arena, but a fight's stop is the next arena itself (core ChooseStop: no arena number of
         // its own).
-        if (fight.empty()) ++g_onlineStopArenas;
+        if (fight.empty()) {
+            ++g_onlineStopArenas;
+            RecordOnlineStopArena(run_, g->onlineWave.arenaNumber + g_onlineStopArenas);
+        }
         const auto player = engine::LocalPlayer();
         const auto hp = player ? engine::ReadHp(player) : std::nullopt;
         if (hp && hp->max > 0 && (s.hurt || s.heal)) {
@@ -493,6 +499,26 @@ private:
                     "%u gun tier(s), sales at %u%%", session_ ? "host" : "guest", static_cast<unsigned>(view.count), guns, refines, tinted,
                     static_cast<unsigned>(view.freeRestocks), static_cast<unsigned>(view.gunTierCount),
                     static_cast<unsigned>(view.salePercent ? view.salePercent : 50));
+        }
+        // The vote's whole run map (2026-12-21, the "Online: the same run as solo" workshop's V): said once a vote.
+        if (view.phase == online_intermission::Phase::Route && lastPhase_ != online_intermission::Phase::Route) {
+            int nodes = 0, tiers = 0, bosses = 0;
+            for (const auto& layer : view.map.layers) {
+                for (const auto& node : layer.nodes) {
+                    ++nodes;
+                    tiers += node.tier > 1;
+                    bosses += g->content && !online_screens::BossName(*g->content, node.stage).empty();
+                }
+            }
+            if (view.map.layers.empty()) {
+                RM_LOGW("online map: %s: no run map in the vote's view (too big, or an older host): the road alone",
+                        session_ ? "host" : "guest");
+            } else {
+                RM_LOGI("online map: %s: the whole run map, %zu layers and %d nodes (%d above tier 1, %d boss arenas), here at layer %u "
+                        "(0: before the first), Ascension %u", session_ ? "host" : "guest", view.map.layers.size(), nodes, tiers, bosses,
+                        view.map.here == online_screens::kNone ? 0u : static_cast<unsigned>(view.map.here) + 1u,
+                        static_cast<unsigned>(view.map.ascension));
+            }
         }
         // "?" stops (2026-12-09): met, said once; settled, done once on this machine.
         if (view.phase == online_intermission::Phase::Stop && lastPhase_ != online_intermission::Phase::Stop) {

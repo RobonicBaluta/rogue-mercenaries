@@ -145,6 +145,13 @@ struct OnlineProfileWrite {
 };
 std::deque<OnlineProfileWrite> g_onlineProfileWrites;
 double g_onlineProfileRetryAt = 0;
+// This PC's banking of the online run (BankOnlineEarnings' summary): its Credits, what it opened, its record before it, for
+// solo's run end (ServiceOnlineRunEnd, 2026-12-21).
+struct OnlineBanked {
+    std::uint64_t firstEpoch = 0;
+    rm::RunSummary summary;
+};
+std::optional<OnlineBanked> g_onlineBanked;
 
 void ServiceOnlineProfileWrites(double now) {
     if (!g->run || g_onlineProfileWrites.empty() || now < g_onlineProfileRetryAt) return;
@@ -156,16 +163,18 @@ void ServiceOnlineProfileWrites(double now) {
                                                 write.resume->own);
             if (status.ok()) RM_LOGI("online resume: the run's continuation is saved (%s)", savemark::GoesOn(OnlineSaveMark(write.resume->own)).c_str());
         } else if (write.award) {
-            // Saved with the earnings; noting the same arena again on a retry changes nothing.
-            g->run->NoteMapFought(write.map, write.arena == 1);
+            // Saved with the earnings; noting the same arena again on a retry changes nothing. A stop's place: no map fought.
+            if (!write.award->stop) g->run->NoteMapFought(write.map, write.arena == 1);
             if (write.award->rating && !write.award->cut) g->run->NoteMapWon(write.map);
             status = g->run->RecordOnlineEarnings(write.firstEpoch, write.character, write.arena, *write.award, write.replay,
                                                   write.ascension, write.daily);
         } else {
             const auto receipt = g->run->BankOnlineEarnings(write.firstEpoch, write.complete);
             status = receipt.status();
-            if (receipt.ok() && !receipt->already_banked)
+            if (receipt.ok() && !receipt->already_banked) {
                 g->toasts.Push("Banked " + std::to_string(receipt->credits_banked) + " Rogue credits.");
+                g_onlineBanked = OnlineBanked{write.firstEpoch, *receipt};
+            }
         }
         if (!status.ok()) {
             RM_LOGW("online profile: %s", status.message.c_str());
@@ -178,6 +187,36 @@ void ServiceOnlineProfileWrites(double now) {
         g_onlineProfileWrites.pop_front();
         g_onlineProfileRetryAt = 0;
     }
+}
+
+// The run's Ascension level for this PC's record: the host's session's, the guest's from the host's lobby.
+int OnlineRecordAscension(const OnlineExperimentalStartup& startup) {
+    if (!startup.host) return online_sessions::HostLobbyAscension();
+    const auto* session = startup.bridge ? startup.bridge->Session() : nullptr;
+    const auto* run = session ? session->controller() : nullptr;
+    return run ? run->RunAscension() : 0;
+}
+
+// A "?" stop passed with no fight (2026-12-21): the core's run counts it as its layer's arena (ChooseStop), so this PC's
+// record keeps its place, or the next arena's earnings were refused as out of order (the Credits of every arena after a
+// stop lost, a whole run never banked as complete). Each PC records it as the stop settles there (ApplyLocalStop), after
+// the arena before it (queued at its clear) and before the next map's save.
+void RecordOnlineStopArena(std::uint64_t run, int arena) {
+    if (!g_onlineStageStartup || !g || !g->run) return;
+    auto& startup = *g_onlineStageStartup;
+    if (!startup.bridge || !startup.firstEpoch || startup.firstEpoch != run || startup.settlementQueued || arena < 1) return;
+    const char* who = startup.host ? "host" : "guest";
+    if (startup.startAt > 1) {
+        RM_LOGI("start at: %s: the stop at arena %d is not recorded (a START AT run posts nothing)", who, arena);
+        return;
+    }
+    OnlineProfileWrite write{startup.firstEpoch, startup.bridge->LocalCharacter(), arena, rm::OnlineArenaEarnings::Stop(), false};
+    write.daily = startup.daily;
+    write.ascension = OnlineRecordAscension(startup);
+    RM_LOGI("online stop: %s: arena %d is the stop's (no fight), kept in this PC's record of the run so the next arena's earnings follow it",
+            who, arena);
+    g_onlineProfileWrites.push_back(std::move(write));
+    ServiceOnlineProfileWrites(Now());
 }
 
 void CheckpointOnlineArena(OnlineExperimentalStartup& startup, const netprobe::ArenaExchangeStatus& exchange) {
@@ -245,13 +284,7 @@ void CheckpointOnlineArena(OnlineExperimentalStartup& startup, const netprobe::A
         write.map = host::OnlineStageKey();
         write.daily = startup.daily;
         // Ascension: the run's level, the host's (its session's run; the guest reads it from the host's lobby).
-        if (startup.host) {
-            const auto* session = startup.bridge->Session();
-            const auto* run = session ? session->controller() : nullptr;
-            write.ascension = run ? run->RunAscension() : 0;
-        } else {
-            write.ascension = online_sessions::HostLobbyAscension();
-        }
+        write.ascension = OnlineRecordAscension(startup);
         g_onlineProfileWrites.push_back(std::move(write));
         startup.checkpointArena = arena;
         ServiceOnlineProfileWrites(Now());
@@ -311,6 +344,42 @@ void SettleOnlineProfile() {
     g_onlineProfileWrites.push_back({startup.firstEpoch, {}, 0, {}, complete});
     startup.settlementQueued = true;
     ServiceOnlineProfileWrites(Now());
+}
+
+// The run's end as solo's (2026-12-21, desk online-screens-as-solo-s-stage-clear-run, the "Online: the same run as solo"
+// workshop's V; online it was RUN COMPLETE and a toast): once the host's run's summary is in the finished view and this PC has
+// banked the run (a START AT run banks nothing: no Credits), runend::Build's screen in place of RUN COMPLETE: the host's rank,
+// every arena's letter and the run's totals, with this PC's own Credits, unlocks, achievements and record. The boards' place
+// waits for the CO-OP board (desk online-runs-on-the-boards-with-bounty).
+void ServiceOnlineRunEnd() {
+    if (!g_onlineStageStartup || !g || !g->run || !g->content) return;
+    auto& startup = *g_onlineStageStartup;
+    auto& model = g_onlineStageUiHost.ViewModel();
+    if (model.ShowsRunEnd()) return;
+    const auto run = model.FinishedRun();
+    if (!run) return;
+    const bool startAt = startup.startAt > 1;
+    const rm::RunSummary* bank = g_onlineBanked && g_onlineBanked->firstEpoch == startup.firstEpoch ? &g_onlineBanked->summary : nullptr;
+    if (!bank && !startAt) return;  // its banking first (ServiceOnlineProfileWrites)
+    std::vector<std::string> names;
+    const rm::RunSummary s = online_screens::WithBank(online_screens::SummaryOf(*run, *g->content, &names), bank);
+    const std::string dailyNext = s.daily_date.empty() ? std::string()
+        : dailyclock::AfterRun(s.daily_date, DailyToday(), static_cast<std::int64_t>(std::time(nullptr)));
+    const auto id = static_cast<std::uint32_t>(std::hash<std::string>{}("online-end/" + std::to_string(startup.firstEpoch)));
+    nativemenu::RunEnd end = online_stage_ui::Model::RunEndOf(s, names, *g->content, g->run->profile().credits.balance(), dailyNext, id);
+    AddRunEndUnlocks(end, s, *g->run);  // what the run opened on this PC (solo's chips)
+    if (const auto* got = g->run->OnlineRunAchievements(startup.firstEpoch))
+        AddAchievementChips(end, *g->run, *got);  // what it earned here (achievements_drive.inc)
+    end.creditGoal = CreditGoalLine(*g->run, &end.creditGoalShare);
+    const std::size_t opened = end.unlocks.size();
+    const std::string rank = end.rank.empty() ? std::string("none") : end.rank;
+    if (!model.SetRunEnd(std::move(end), runend::Title(s))) return;
+    g_onlineStageUiHost.RequestRefresh();
+    RM_LOGI("online run end: %s: %s, %d of %d arenas, rank %s on %lld points (par sum from the host's results), %lld Credits banked "
+            "here, %zu unlocks and achievements%s",
+            startup.host ? "host" : "guest", runend::Title(s).c_str(), s.arenas_cleared, s.arena_count, rank.c_str(),
+            static_cast<long long>(s.run_score), static_cast<long long>(s.credits_banked), opened,
+            startAt ? " (START AT: nothing banked)" : "");
 }
 
 // M11b A6 (2026-11-29): a stopped online arena (the partner gone, an exchange that failed) ends the native match after a
@@ -1208,6 +1277,21 @@ void DriveOnlineStage(double now) {
         OnlineRunCardSaveWon(now);  // the run saved as the arena is won, each PC's bag before its reward (online_save_mark.h)
         if (exchange.snapshot.result && g_onlineStageUiHost.ViewModel().ShowClear(startup.epoch, *exchange.snapshot.result)) {
             g_onlineStageUiHost.RequestRefresh();
+            // The stage's end as solo's (2026-12-21): this PC's own achievements from recording the arena (just above), and the
+            // host's numbers in the log once a clear.
+            nativemenu::StageClear mine;
+            if (const auto* got = g->run->OnlineArenaAchievements(startup.firstEpoch, wave.arenaNumber))
+                AddAchievementLines(mine, *g->run, *got);  // none when this arena's record has not gone in (a retry, START AT)
+            if (!mine.did.empty()) g_onlineStageUiHost.ViewModel().AddClearLines(startup.epoch, mine.did);
+            if (const auto& d = exchange.snapshot.result->detail) {
+                RM_LOGI("online stage clear: %s: arena %d, best chain %u, hits %u, deaths %u, contract %s%s, %zu achievement lines",
+                        wave.isHost ? "host" : "guest", wave.arenaNumber, d->bestChain, d->hits, d->deaths,
+                        d->contract == 1 ? "melee" : d->contract == 2 ? "no hit" : "none",
+                        d->contract ? (d->contractDone ? " (met)" : " (failed)") : "", mine.did.size());
+            } else {
+                RM_LOGW("online stage clear: %s: arena %d: the host's clear has no details (an older build?)",
+                        wave.isHost ? "host" : "guest", wave.arenaNumber);
+            }
             // The announcer on both PCs, once a clear: its words, an S or S+ after them (the run's win comes with its end).
             const auto& r = *exchange.snapshot.result;
             if (!startup.wonStart) SayCleared(false, r.rating == rm::Rating::S, r.score && r.score->plus);
@@ -1260,6 +1344,7 @@ void DriveOnlineStage(double now) {
             }
         }
         if (g_onlineStageResults->finished() || g_onlineStageResults->leaveRequested()) SettleOnlineProfile();
+        if (g_onlineStageResults->finished()) ServiceOnlineRunEnd();  // solo's run end once this PC has banked (2026-12-21)
         if (ServiceOnlineStageReturn(now)) return;
         const std::array<bool, 2> shopReady{g_onlineStageResults->ShopReady(0), g_onlineStageResults->ShopReady(1)};
         if (shopReady[0] || shopReady[1]) {

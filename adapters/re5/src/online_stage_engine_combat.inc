@@ -428,6 +428,26 @@ struct OnlineStageCombat {
                     snapshot.result->bonus = netprobe::ArenaClearBonus{few(r.bonus_given), few(r.bonus_done), few(r.bonus_missed),
                                                                        paid(r.bonus_points), paid(r.bonus_naira)};
                 }
+                // The stage's end as solo's (2026-12-21, the "Online: the same run as solo" workshop's V): its best chain, hits
+                // taken, deaths and the stop's contract, for WHAT YOU DID and the CONTRACT line on both screens.
+                const auto u16 = [](int v) { return static_cast<std::uint16_t>(std::clamp(v, 0, 65535)); };
+                netprobe::ArenaClearDetail detail;
+                detail.bestChain = u16(r.best_chain);
+                detail.hits = u16(r.hits);
+                detail.meleeKills = u16(r.melee_kills);
+                detail.deaths = few(r.deaths);
+                detail.contract = r.contract == "melee" ? 1 : r.contract == "no_hit" ? 2 : 0;
+                if (detail.contract) {
+                    const auto* run = session->controller();
+                    detail.contractDone = r.contract_done;
+                    detail.contractPick = !r.style && run && r.arena < run->state().arena_count;  // a reward screen follows
+                    detail.contractTarget = u16(r.contract_target);
+                    detail.contractNaira = paid(r.contract_naira);
+                    detail.contractDeposit = paid(r.contract_deposit);
+                    if (const auto tier = rm::ParseRarity(r.contract_reward))
+                        detail.contractReward = static_cast<std::uint8_t>(rm::RarityIndex(*tier) + 1);
+                }
+                snapshot.result->detail = detail;
             }
         }
         if (netprobe::PublishArenaSnapshot(snapshot)) return true;

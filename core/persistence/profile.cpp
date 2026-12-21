@@ -204,6 +204,10 @@ json Body(const Profile& p) {
         const auto& cp = *p.online_run;
         json rows = json::array();
         for (const auto& arena : cp.arenas) {
+            if (arena.stop) {  // a fight-less "?" stop (2026-12-21): a zero C clear to older builds
+                rows.push_back(json{{"target", 1}, {"kills", 0}, {"credits", 0}, {"rating", "C"}, {"no_damage", false}, {"stop", true}});
+                continue;
+            }
             json row = {{"target", arena.target}, {"kills", arena.kills}, {"credits", arena.credits},
                         {"rating", arena.rating ? std::string(RatingName(*arena.rating)) : ""}, {"no_damage", arena.no_damage}};
             if (arena.boss >= 0) row["boss"] = arena.boss;  // real bosses online (2026-12-09)
@@ -489,9 +493,18 @@ Result<ParsedProfile> ParseV1(const json& doc) {
             if (!row.is_object() || !NonNegInt(row, "target", target, err) || target == 0 || target > INT32_MAX ||
                 !NonNegInt(row, "kills", kills, err) || kills > target || !NonNegInt(row, "credits", a.credits, err) ||
                 rating == row.end() || !rating->is_string() || clean == row.end() || !clean->is_boolean() ||
-                (!cp.arenas.empty() && !cp.arenas.back().rating)) {
+                (!cp.arenas.empty() && !cp.arenas.back().rating && !cp.arenas.back().stop)) {
                 err = "invalid online arena earnings";
                 return fail();
+            }
+            if (const auto stop = row.find("stop"); stop != row.end()) {
+                // A fight-less "?" stop (2026-12-21), written as a zero C clear.
+                if (!stop->is_boolean() || !stop->get<bool>() || target != 1 || kills != 0 || a.credits != 0 ||
+                    rating->get_ref<const std::string&>() != "C" || clean->get<bool>()) {
+                    err = "invalid online stop"; return fail();
+                }
+                cp.arenas.push_back(OnlineArenaEarnings::Stop());
+                continue;
             }
             a.target = static_cast<int>(target);
             a.kills = static_cast<int>(kills);

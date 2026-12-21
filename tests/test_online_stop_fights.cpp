@@ -633,3 +633,65 @@ TEST_CASE("Online stop fights: a stop's Credits bank with the arena after it, on
     REQUIRE(receipt.ok());
     CHECK(receipt->credits_pending == 3 * credits + 45);
 }
+
+// A fight-less stop online (2026-12-21): the core's run counts it as its layer's arena (ChooseStop), so each PC records its
+// place, the arena after it goes in under its own number, the run banks as complete at its full length, and the stop counts
+// toward the run's arenas as solo's result does. Saved as a zero C clear an older build still loads.
+TEST_CASE("Online stops: a fight-less stop keeps its arena's place, so the arenas after it are recorded",
+          "[online-stops][online-stop-fights][persistence]") {
+    const auto loaded = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(loaded.ok());
+    const auto& economy = loaded.content->economy().credits;
+    const auto credits = std::llround((economy.per_kill * 10.0 + economy.per_arena_clear * economy.rating_mult[3]) *
+                                      loaded.content->routes().front().credit_mult);
+    const OnlineArenaEarnings clear{10, 10, credits, Rating::C, false};
+    test::TempDir dir("online-stop-place");
+    ProfileStore store(dir.path() / "profile.json");
+    constexpr std::uint64_t epoch = 5252;
+    {
+        test::Harness h(loaded.content, {}, Capabilities::All(), &store);
+        REQUIRE(h.rc.RecordOnlineEarnings(epoch, "chris", 1, clear).ok());
+        // Without the stop's place, arena 3 is out of order.
+        CHECK_FALSE(h.rc.RecordOnlineEarnings(epoch, "chris", 3, clear).ok());
+        // A stop's place is nothing but a place.
+        OnlineArenaEarnings forged = OnlineArenaEarnings::Stop();
+        forged.credits = credits;
+        CHECK_FALSE(h.rc.RecordOnlineEarnings(epoch, "chris", 2, forged).ok());
+        forged = OnlineArenaEarnings::Stop();
+        forged.stop_credits = 15;
+        CHECK_FALSE(h.rc.RecordOnlineEarnings(epoch, "chris", 2, forged).ok());
+        REQUIRE(h.rc.RecordOnlineEarnings(epoch, "chris", 2, OnlineArenaEarnings::Stop()).ok());
+        REQUIRE(h.rc.RecordOnlineEarnings(epoch, "chris", 2, OnlineArenaEarnings::Stop()).ok());  // a retry: the same
+        // The run went back to arena 1's won save and met layer 2 again, a fight this time: it takes the stop's place.
+        OnlineArenaEarnings fight = clear;
+        fight.stop_credits = 30;
+        REQUIRE(h.rc.RecordOnlineEarnings(epoch, "chris", 2, fight).ok());
+        REQUIRE(h.rc.profile().online_run.has_value());
+        CHECK(h.rc.profile().online_run->arenas.size() == 2);
+        CHECK_FALSE(h.rc.profile().online_run->arenas[1].stop);
+        // ...and once more a stop at 3, so 4 follows it.
+        REQUIRE(h.rc.RecordOnlineEarnings(epoch, "chris", 3, OnlineArenaEarnings::Stop()).ok());
+        REQUIRE(h.rc.RecordOnlineEarnings(epoch, "chris", 4, clear).ok());
+    }
+    // Saved as a zero C clear (an older build loads it as one), read back as the stop.
+    const auto text = test::ReadText(dir.path() / "profile.json");
+    const auto json = nlohmann::json::parse(text);
+    const auto& row = json.at("online_run").at("arenas").at(2);
+    CHECK(row.at("stop") == true);
+    CHECK(row.at("rating") == "C");
+    CHECK(row.at("target") == 1);
+    CHECK(row.at("credits") == 0);
+    const auto reloaded = store.Load();
+    REQUIRE(reloaded.profile.online_run);
+    const auto& arenas = reloaded.profile.online_run->arenas;
+    REQUIRE(arenas.size() == 4);
+    CHECK(arenas[2] == OnlineArenaEarnings::Stop());
+    CHECK_FALSE(arenas[3].stop);
+    // The banking counts the stop as one of the run's arenas (BEST RUN, an Ascension climb's length), as solo's result does.
+    test::Harness h(loaded.content, reloaded.profile, Capabilities::All(), &store);
+    const auto receipt = h.rc.BankOnlineEarnings(epoch, false);
+    REQUIRE(receipt.ok());
+    CHECK(receipt->arenas_cleared == 4);
+    CHECK(receipt->credits_pending == 3 * credits + 30);
+    CHECK(h.rc.profile().stats.best_arena == 4);
+}

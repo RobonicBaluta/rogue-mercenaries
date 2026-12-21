@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <optional>
 #include "rm/economy.h"
+#include "rm/rarity.h"
 #include "online_elites.h"
 #include "online_maps.h"
 #include "wesker_moves.h"
@@ -250,6 +251,21 @@ struct ArenaClearBonus {
     bool operator==(const ArenaClearBonus&) const = default;
 };
 
+// The stage's end as solo's (2026-12-21, the "Online: the same run as solo" workshop's V): the host's result's best chain, hits
+// taken, deaths and melee kills, and the stop's contract (its kind, target, pay, deposit, the pick's tier, met or not, and
+// whether a reward screen follows), so both PCs' WHAT YOU DID has solo's rows and its CONTRACT line. Bytes 132..155 of a
+// clear's packet (the HUD's incoming block, which a clear has not), zero until then.
+struct ArenaClearDetail {
+    std::uint16_t bestChain = 0, hits = 0, meleeKills = 0;
+    std::uint8_t deaths = 0;
+    std::uint8_t contract = 0;  // 0 none, 1 "melee", 2 "no_hit"
+    bool contractDone = false, contractPick = false;
+    std::uint16_t contractTarget = 0;
+    std::uint8_t contractReward = 0;  // its pick's rm::Rarity plus one (0: none)
+    std::uint32_t contractNaira = 0, contractDeposit = 0;
+    bool operator==(const ArenaClearDetail&) const = default;
+};
+
 struct ArenaClear {
     rm::Rating rating = rm::Rating::C;
     std::uint32_t seconds = 0, kills = 0, damage = 0;
@@ -259,6 +275,7 @@ struct ArenaClear {
     // pay, no clear part, a C (byte 76 of the result block, which was zero).
     bool cut = false;
     std::optional<ArenaClearBonus> bonus;  // bytes 77..87 of the result block, zero until 2026-12-17
+    std::optional<ArenaClearDetail> detail;  // bytes 132..155 (arena_wire::kClearDetailAt), zero until 2026-12-21
     bool operator==(const ArenaClear&) const = default;
 };
 
@@ -318,6 +335,12 @@ constexpr std::size_t kPerksAt = kGunsAt + kGunsSize;  // 472 until 2026-12-20 (
 constexpr std::size_t kPerksSize = ArenaPerks::kMax * 2;  // each one's place in perks.json from 1, then each one's percent
 constexpr std::size_t kPacketSize = kPerksAt + kPerksSize;
 static_assert(kPacketSize == 480, "the arena packet's size (net_probe.cpp checks it)");
+// A clear's packet (no HUD) since 2026-12-21: the stage's end's details where the HUD's incoming block goes (ArenaClearDetail):
+// flag 1, deaths, contract kind, flags (1 met, 2 a pick follows); best chain, hits, melee kills, target 2 each; the pick's tier,
+// 0; pay 4, deposit 4.
+constexpr std::size_t kClearDetailAt = kIncomingAt;
+constexpr std::size_t kClearDetailSize = 24;
+static_assert(kClearDetailAt + kClearDetailSize <= kScoreAt);
 static_assert(36 + ArenaIncoming::kLowHp * 4 + 12 == kIncomingSize, "the incoming block's last field ends it");
 constexpr std::uint32_t kMaxEnemies = 1000;
 using Packet = std::array<std::uint8_t, kPacketSize>;
@@ -398,6 +421,12 @@ inline bool Valid(const Message& m) {
     if (s.result && s.result->bonus) {
         const ArenaClearBonus& b = *s.result->bonus;
         if (!b.given || b.done + b.missed > b.given || (!b.done && (b.points || b.naira))) return false;
+    }
+    if (s.result && s.result->detail) {  // the stage's end's details (2026-12-21): a contract's numbers only with a contract
+        const ArenaClearDetail& d = *s.result->detail;
+        if (d.contract > 2 || d.contractReward > rm::kRarityCount ||
+            (!d.contract && (d.contractDone || d.contractPick || d.contractTarget || d.contractReward || d.contractNaira ||
+                             d.contractDeposit))) return false;
     }
     if (s.fallenSeats > 3 || (s.fallenSeats && (s.phase == ArenaPhase::Ready || s.phase == ArenaPhase::Preparing)) ||
         (s.fallenSeats == 3 && s.phase != ArenaPhase::Cleared && (!s.playerDied || s.phase != ArenaPhase::Aborted))) return false;
@@ -636,6 +665,21 @@ inline bool Encode(const Message& m, Packet& out) {
             Write32(out.data() + 80, r.bonus->points);
             Write32(out.data() + 84, r.bonus->naira);
         }
+        if (r.detail) {
+            const auto& d = *r.detail;
+            auto* p = out.data() + kClearDetailAt;
+            p[0] = 1;
+            p[1] = d.deaths;
+            p[2] = d.contract;
+            p[3] = static_cast<std::uint8_t>((d.contractDone ? 1 : 0) | (d.contractPick ? 2 : 0));
+            Write16(p + 4, d.bestChain);
+            Write16(p + 6, d.hits);
+            Write16(p + 8, d.meleeKills);
+            Write16(p + 10, d.contractTarget);
+            p[12] = d.contractReward;
+            Write32(p + 16, d.contractNaira);
+            Write32(p + 20, d.contractDeposit);
+        }
         out[92] = 8;
         out[93] = static_cast<std::uint8_t>(1 + static_cast<int>(r.rating));
         if (r.score) {
@@ -692,7 +736,9 @@ inline bool Decode(const std::uint8_t* bytes, std::size_t size, Message& out) {
     }
     if (!(bytes[92] & 1u)) {
         for (std::size_t i = 96; i < 124; ++i) if (bytes[i]) return false;
-        for (std::size_t i = kIncomingAt; i < kScoreAt; ++i) if (bytes[i]) return false;
+        // A clear's details (2026-12-21) where the HUD's incoming block goes: checked with the clear below.
+        const bool detail = bytes[92] == 8 && bytes[kClearDetailAt] == 1;
+        for (std::size_t i = detail ? kClearDetailAt + kClearDetailSize : kIncomingAt; i < kScoreAt; ++i) if (bytes[i]) return false;
         for (std::size_t i = kSpecialsAt; i < kPacketSize; ++i) if (bytes[i]) return false;  // the specials' block is the HUD's
     }
     if (bytes[92] & 1u) {
@@ -831,6 +877,24 @@ inline bool Decode(const std::uint8_t* bytes, std::size_t size, Message& out) {
         if (const auto* sp = bytes + kScoreAt; sp[0] == 2) {
             value.snapshot.result->score = ArenaClearScore{Read32(sp + 4), Read32(sp + 8), Read32(sp + 12), Read32(sp + 16),
                                                            Read32(sp + 20), sp[3] != 0};
+        }
+        if (const auto* p = bytes + kClearDetailAt; p[0] == 1) {
+            // Its kind and flags known, the pick's tier one of the content's, no contract's numbers without one.
+            if (p[2] > 2 || (p[3] & ~3u) || p[12] > rm::kRarityCount || p[13] || p[14] || p[15] ||
+                (!p[2] && (p[3] || Read16(p + 10) || p[12] || Read32(p + 16) || Read32(p + 20)))) return false;
+            ArenaClearDetail d;
+            d.deaths = p[1];
+            d.contract = p[2];
+            d.contractDone = (p[3] & 1) != 0;
+            d.contractPick = (p[3] & 2) != 0;
+            d.bestChain = Read16(p + 4);
+            d.hits = Read16(p + 6);
+            d.meleeKills = Read16(p + 8);
+            d.contractTarget = Read16(p + 10);
+            d.contractReward = p[12];
+            d.contractNaira = Read32(p + 16);
+            d.contractDeposit = Read32(p + 20);
+            value.snapshot.result->detail = d;
         }
     } else if (bytes[92] == 16) {
         const auto credits = Read64(bytes + 48);

@@ -225,6 +225,13 @@ public:
     bool Chosen(int seat) const { return Seat(seat) && chosen_[seat]; }
     bool PaidAsNaira(int seat) const { return Seat(seat) && paidAsNaira_[seat]; }
     bool runFinished() const { return begun_ && !failed_ && run_.phase() == rm::Phase::RunComplete; }
+    // The run's summary for solo's run end on both PCs (2026-12-21, the "Online: the same run as solo" workshop's V).
+    online_screens::RunEnd RunEndOf(double now) {
+        const auto* host = run_.controller();
+        const auto snapshot = host ? run_.SnapshotForSeat(0, now) : std::nullopt;
+        return snapshot ? online_screens::EndOf(host->content(), host->state(), snapshot->run_map, snapshot->endless)
+                        : online_screens::RunEnd{};
+    }
     const std::string& failure() const { return failure_; }
 private:
     bool Seat(int seat) const { return seat == 0 || seat == 1; }

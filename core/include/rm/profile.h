@@ -99,6 +99,15 @@ struct OnlineArenaEarnings {
     /// DAILY FOR TWO (2026-12-20): the arena's score as the clear showed it (Score climb's, bonuses in), the co-op daily's
     /// sum. Set by name.
     std::int64_t score = 0;
+    /// A "?" stop passed with no fight (2026-12-21): the core's run counts it as its layer's arena (ChooseStop), so the
+    /// arenas after it keep their numbers here. Nothing else: no kills, Credits (the stop's go with the next arena) or
+    /// rating. Saved as a zero C clear older builds still load. Made by Stop().
+    bool stop = false;
+    [[nodiscard]] static OnlineArenaEarnings Stop() {
+        OnlineArenaEarnings a;
+        a.stop = true;
+        return a;
+    }
     bool operator==(const OnlineArenaEarnings&) const = default;
 };
 

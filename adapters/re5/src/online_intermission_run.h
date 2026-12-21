@@ -354,6 +354,13 @@ inline std::optional<View> RunView(online_run::HostSession& session, int seat, d
             else if (bossOnly) view.status = "You reached the boss route. Online boss arenas are still in development.";
             else view.status = "The next arena is outside the online map pool.";
         }
+        // The whole run map as solo's vote draws it (2026-12-21, the "Online: the same run as solo" workshop's V; format 13):
+        // each PC names it from its own content (online_screens::InputsOf).
+        if (view.phase == Phase::Route) {
+            const auto* host = session.controller();
+            view.map = online_screens::MapOf(host->content(), run->run_map, host->state().results, choices, host->RunAscension(),
+                                             view.count);
+        }
     } else if (hasShop || run->phase == rm::Phase::RouteSelection) {
         view.phase = Phase::Waiting;
         view.status = hasShop ? "The other player is choosing a reward or shopping." : "Your route vote is in.";
@@ -362,6 +369,8 @@ inline std::optional<View> RunView(online_run::HostSession& session, int seat, d
     } else if (run->phase == rm::Phase::RunComplete) {
         view.phase = Phase::Finished;
         view.status = "Run complete.";
+        // The run's summary for solo's run end on both PCs (2026-12-21).
+        view.runEnd = online_screens::EndOf(session.controller()->content(), session.controller()->state(), run->run_map, run->endless);
     } else return std::nullopt;
     // What this player got from the stop that no screen shows (2026-12-09): its perks and curses, on the screens after it.
     if (view.stop.chosen && view.status.empty() && session.LastStop()) {
@@ -369,6 +378,7 @@ inline std::optional<View> RunView(online_run::HostSession& session, int seat, d
         for (const auto& name : session.LastStop()->gained[static_cast<std::size_t>(seat)]) gained += (gained.empty() ? "" : ", ") + name;
         if (!gained.empty()) view.status = MenuText("From the stop: " + gained + ".", kStatusLimit);
     }
+    wire::FitScreens(view);  // a map or run's end that does not fit stays out (the road, RUN COMPLETE)
     wire::FitTraits(view);  // what does not fit stays text (a row's own detail)
     return view;
 }

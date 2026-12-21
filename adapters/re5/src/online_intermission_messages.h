@@ -2,6 +2,7 @@
 
 #include "online_gun_traits.h"
 #include "online_inventory_codec.h"
+#include "online_run_screens.h"
 
 #include <array>
 #include <cstddef>
@@ -168,6 +169,10 @@ struct View {
     std::uint8_t gunTierCount = 0;  // the seat's guns' tiers (2026-12-20)
     std::array<GunTier, kMaxGunTiers> gunTiers{};
     std::uint8_t salePercent = 0;   // the seat's share of a price its sales pay, in percent (The Merchant's 75; 0: not said, 50)
+    // Solo's screens online (2026-12-21, format 13): the whole run map on the vote (Route), the run's summary at its end
+    // (Finished); each PC names them from its own content (online_run_screens.h).
+    online_screens::RunMap map;
+    online_screens::RunEnd runEnd;
     bool operator==(const View&) const = default;
 };
 

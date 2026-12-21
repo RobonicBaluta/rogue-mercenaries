@@ -25,6 +25,7 @@
 #include <utility>
 #include <vector>
 
+#include "contract_card.h"
 #include "native_menu.h"
 #include "online_arena_codec.h"
 #include "intermission_item_icons.h"
@@ -36,6 +37,8 @@
 #include "run_map_view.h"
 #include "stage_clear.h"
 #include "online_reward_codec.h"
+#include "online_run_screens.h"
+#include "run_end.h"
 
 namespace rmre5::online_stage_ui {
 
@@ -159,6 +162,95 @@ public:
         }
         screen.map = std::move(map);
     }
+    // The vote as solo's run map (2026-12-21, the "Online: the same run as solo" workshop's V; view format 13): the host's whole
+    // map, named from this PC's own content and drawn by solo's runmapview::Make (every layer ahead, the tiers, the bosses and
+    // the bosses' arenas, the stops met, each arena's letter), its Ascension under it; each row as solo's names it (BOSS, its
+    // tier, a "?" stop, its look, NEW) in solo's colours, a vote's word after it. Without a map sent: the road (AddRoadMap).
+    static void AddRunMap(nativemenu::Screen& screen, const online_intermission::View& view, const rm::Content& content,
+                          const std::function<bool(int)>& isNew = {}) {
+        const online_screens::MapInputs in = online_screens::InputsOf(view.map, content);
+        nativemenu::RunMap map = runmapview::Make(in.layers, in.results, in.choices, isNew);
+        if (view.map.ascension > 0)
+            map.note = "Ascension " + std::to_string(view.map.ascension) + (map.note.empty() ? "" : "   " + map.note);
+        const std::size_t at = view.map.here == online_screens::kNone ? 0 : static_cast<std::size_t>(view.map.here) + 1;
+        for (std::size_t i = 0; i < view.count && i < screen.items.size() && at < map.layers.size(); ++i) {
+            const nativemenu::MapNode* node = nullptr;
+            for (const nativemenu::MapNode& n : map.layers[at]) {
+                if (n.item == static_cast<int>(i)) node = &n;
+            }
+            if (node == nullptr) continue;
+            auto& item = screen.items[i];
+            item.stage = node->stop ? -1 : node->stage;
+            if (!view.rows[i].enabled) continue;  // its reason stays ("Outside the online test map pool.")
+            std::string detail = node->stop ? std::string("?") : node->boss ? std::string("BOSS")
+                                 : node->tier > 0 ? "TIER " + std::to_string(node->tier) : std::string();
+            if (!node->stop && !node->look.empty()) detail = runmapview::LookDetail(detail, node->look);
+            if (node->fresh) detail = runmapview::NewDetail(detail);
+            const bool vote = item.detail == "VOTE SENT" || item.detail == "PARTNER VOTED";
+            item.detail = vote ? (detail.empty() ? item.detail : detail + "   " + item.detail) : detail;
+            if (node->stop) item.icon = "star";
+            if (node->tier == 2) item.color = 0xFFFFD27Fu;
+            if (node->tier >= 3 || node->boss) item.color = 0xFFFF7A5Cu;
+        }
+        if (view.partnerVote >= 0 && static_cast<std::size_t>(view.partnerVote) < view.count) {
+            const int local = view.owner.size() > 1 && view.owner[0] == 'P' && view.owner[1] == '2' ? 1 : 0;
+            map.votes[1 - local] = view.partnerVote;
+        }
+        screen.map = std::move(map);
+    }
+    // A stop's contract on the stage's end (2026-12-21): CONTRACT DONE and its Naira, or CONTRACT FAILED and the deposit lost, as
+    // solo's AddContractLine writes it, from the host's clear.
+    static nativemenu::StageClear::Line ContractLine(const netprobe::ArenaClearDetail& d, bool cut) {
+        contract::Terms t;
+        t.kind = d.contract == 1 ? "melee" : "no_hit";
+        t.target = d.contractTarget;
+        t.naira = d.contractNaira;
+        t.deposit = d.contractDeposit;
+        if (d.contractReward > 0 && d.contractReward <= rm::kRarityCount)
+            t.reward = std::string(rm::RarityName(rm::kAllRarities[d.contractReward - 1u]));
+        return contract::ClearLine(contract::Settle(t, d.contractDone, d.meleeKills, d.hits, cut, d.contractPick));
+    }
+    // The run's end as solo's (2026-12-21): runend::Build on the host's run and this PC's banking (online_screens::WithBank),
+    // each arena named from this PC's content. `id`: the screen's, non-zero.
+    static nativemenu::RunEnd RunEndOf(const rm::RunSummary& s, const std::vector<std::string>& names, const rm::Content& content,
+                                       std::int64_t balance, const std::string& dailyNext, std::uint32_t id) {
+        const rm::EconomyConfig& eco = content.economy();
+        runend::Inputs in;
+        in.id = id | 1u;
+        for (std::size_t i = 0; i < in.marks.size() && i < eco.rating.score.marks.size(); ++i) in.marks[i] = eco.rating.score.marks[i];
+        for (const std::string& name : names) in.arenaNames.push_back(intermission::PlainText(name));
+        in.deathRate = eco.credits.death_rate;
+        in.balance = balance;
+        in.dailyNext = dailyNext;
+        return runend::Build(s, in);
+    }
+    // The host's run's summary once the run is over (the finished view's), for the adapter's RunEndOf; none before or without.
+    std::optional<online_screens::RunEnd> FinishedRun() const {
+        std::lock_guard lock(mutex_);
+        if (!intermissionView_ || intermissionView_->phase != online_intermission::Phase::Finished || !intermissionView_->runEnd.known)
+            return std::nullopt;
+        return intermissionView_->runEnd;
+    }
+    // The run's end shown in place of RUN COMPLETE (once, on the finished view); `header` solo's title (runend::Title).
+    bool SetRunEnd(nativemenu::RunEnd end, std::string header) {
+        std::lock_guard lock(mutex_);
+        if (!intermissionView_ || intermissionView_->phase != online_intermission::Phase::Finished || runEnd_.id != 0 || !end.id)
+            return false;
+        runEnd_ = std::move(end);
+        runEndHeader_ = std::move(header);
+        return true;
+    }
+    bool ShowsRunEnd() const {
+        std::lock_guard lock(mutex_);
+        return runEnd_.id != 0;
+    }
+    // Lines this PC adds to the stage's end once it is shown (2026-12-21: its own achievements, as solo's AddAchievementLines).
+    bool AddClearLines(std::uint64_t epoch, const std::vector<nativemenu::StageClear::Line>& lines) {
+        std::lock_guard lock(mutex_);
+        if (epoch_ != epoch || phase_ != Phase::Results || !stageClear_.id || lines.empty()) return false;
+        stageClear_.did.insert(stageClear_.did.end(), lines.begin(), lines.end());
+        return true;
+    }
     bool ShowClear(std::uint64_t epoch, const netprobe::ArenaClear& result) {
         std::lock_guard lock(mutex_);
         if (epoch_ != epoch || phase_ != Phase::Results || clear_) return false;
@@ -188,6 +280,11 @@ public:
             in.finisher = result.score->finisher;
             in.rating = result.rating;
             in.plus = result.score->plus;
+            if (result.detail) {  // solo's rows (2026-12-21): best chain and hits taken, and a death's note on the rank
+                in.bestChain = result.detail->bestChain;
+                in.hits = result.detail->hits;
+                in.deaths = result.detail->deaths;
+            }
             if (result.bonus) {  // BONUS TIME's row (the Hourglasses online workshop, 2026-12-17), as offline
                 in.bonusGiven = result.bonus->given;
                 in.bonusDone = result.bonus->done;
@@ -201,6 +298,7 @@ public:
             }
             const auto id = static_cast<std::uint32_t>(((epoch ^ (epoch >> 32)) * 2654435761u + static_cast<std::uint64_t>(arena_)) | 1u);
             stageClear_ = stageclear::Arena(in, id);
+            if (result.detail && result.detail->contract) stageClear_.did.push_back(ContractLine(*result.detail, result.cut));
         }
         return true;
     }
@@ -224,6 +322,8 @@ public:
         displayedIntermissionRevision_ = 0;
         content_.reset(); clear_.reset(); owner_.clear(); objective_.clear(); arena_ = 0;
         stageClear_ = {};
+        runEnd_ = {};
+        runEndHeader_.clear();
         organizer_ = {};
         offeredRefines_.clear();
         refineReveal_ = {};
@@ -486,6 +586,11 @@ public:
             case Phase::Results:
                 screen = intermission::ArenaResults(arena_, objective_.empty() ? summary_ : objective_ + "\n" + summary_, owner_);
                 screen.stageClear = stageClear_;
+                // The map's name after the stage's number, as solo's header (2026-12-21).
+                if (content_ && arena_ >= 1 && static_cast<std::size_t>(arena_) <= road_.size()) {
+                    const std::string name = online_screens::ArenaName(*content_, road_[static_cast<std::size_t>(arena_ - 1)].stage);
+                    if (!name.empty()) screen.header += "   " + Upper(name);
+                }
                 break;
             case Phase::WaitingForResultsAck:
                 screen.panel = Panel::Waiting;
@@ -819,7 +924,14 @@ private:
             case online_intermission::Phase::Route: screen = intermission::ArenaVote(true, screen.owner); break;
             case online_intermission::Phase::Waiting: screen.panel = nativemenu::Panel::Waiting; screen.header = "WAITING FOR PARTNER"; break;
             case online_intermission::Phase::Chosen: screen.panel = nativemenu::Panel::Waiting; screen.header = "NEXT ARENA SELECTED"; break;
-            case online_intermission::Phase::Finished: screen.panel = nativemenu::Panel::Results; screen.header = "RUN COMPLETE"; break;
+            case online_intermission::Phase::Finished:
+                screen.panel = nativemenu::Panel::Results;
+                screen.header = "RUN COMPLETE";
+                if (runEnd_.id) {  // solo's run end (2026-12-21) once this PC has banked the run
+                    screen.runEnd = runEnd_;
+                    screen.header = runEndHeader_;
+                }
+                break;
             case online_intermission::Phase::BossLimit: screen.panel = nativemenu::Panel::Results; screen.header = "ONLINE TEST COMPLETE"; break;
             case online_intermission::Phase::Unavailable: screen.panel = nativemenu::Panel::Results; screen.header = "ARENA UNAVAILABLE"; break;
         }
@@ -839,7 +951,10 @@ private:
             }
             if (screen.items.empty())
                 screen.items.push_back(Item{"WAITING", intermissionRefused_ ? "The host could not accept that choice." : view.status, true});
-            if (view.phase == online_intermission::Phase::Route) AddRoadMap(screen, view, road_, newMaps_);
+            if (view.phase == online_intermission::Phase::Route) {
+                if (content_ && !view.map.layers.empty()) AddRunMap(screen, view, *content_, newMaps_);
+                else AddRoadMap(screen, view, road_, newMaps_);
+            }
         }
         if (intermissionRefused_) screen.empty_help = "The host could not accept that choice. Please try again.";
         else if (!view.status.empty()) screen.empty_help = view.status;
@@ -1018,6 +1133,8 @@ private:
     std::string owner_, objective_;
     std::optional<netprobe::ArenaClear> clear_;
     nativemenu::StageClear stageClear_;  // the stage's end, played on the results (id 0: none yet)
+    nativemenu::RunEnd runEnd_;          // the run's end, on the finished view (id 0: none yet)
+    std::string runEndHeader_;
     int arena_ = 0;
     Phase phase_ = Phase::Hidden;
     std::uint64_t epoch_ = 0, resultsId_ = 0, offerId_ = 0;

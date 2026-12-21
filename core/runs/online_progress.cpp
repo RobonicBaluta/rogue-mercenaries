@@ -35,6 +35,7 @@ bool StopCreditsFit(const Content& content, std::int64_t credits) {
 // mint an arbitrary amount: one of those routes must pay exactly these credits
 // for these credited kills and this grade, using EndArena / FailRun's rounding.
 bool MatchesEconomy(const Content& content, const OnlineArenaEarnings& a) {
+    if (a.stop) return a == OnlineArenaEarnings::Stop();  // a fight-less "?" stop's place: nothing else
     if (!StopCreditsFit(content, a.stop_credits)) return false;
     if (a.target <= 0 || a.kills < 0 || a.kills > a.target || a.credits < 0 ||
         (a.rating ? RatingIndex(*a.rating) >= kRatingCount : a.no_damage)) return false;
@@ -83,12 +84,17 @@ Status RunController::RecordOnlineEarnings(std::uint64_t epoch, std::string_view
     if (index < count && replay) {
         dropped.assign(cp->arenas.begin() + static_cast<std::ptrdiff_t>(index), cp->arenas.end());
         cp->arenas.resize(index);
+    } else if (index + 1 == count && cp->arenas[index].stop && !(cp->arenas[index] == award)) {
+        // A stop recorded, then the run went back to the arena before it (CONTINUE from that arena's won save) and met its
+        // layer again: what it holds now takes the stop's place.
+        dropped.assign(cp->arenas.begin() + static_cast<std::ptrdiff_t>(index), cp->arenas.end());
+        cp->arenas.resize(index);
     } else if (index < count) {
         return cp->arenas[index] == award ? Status::Success() :
             Status::Error(ErrorCode::InvalidArgument, "online arena award changed on retry");
     }
     const auto kept = cp ? cp->arenas.size() : 0;
-    if (index != kept || (kept && !cp->arenas.back().rating)) {
+    if (index != kept || (kept && !cp->arenas.back().rating && !cp->arenas.back().stop)) {
         if (!dropped.empty()) cp->arenas.insert(cp->arenas.end(), dropped.begin(), dropped.end());
         return Status::Error(ErrorCode::WrongPhase, "online arena earnings are out of order");
     }
@@ -115,9 +121,13 @@ Status RunController::RecordOnlineEarnings(std::uint64_t epoch, std::string_view
     }
     // Achievements (rm/achievements.h): the arena counts as it is recorded, once (a retry returned above; a replay of an
     // arena the run counted before, from a save that went on, never counts again); saved again when it counted.
+    // The stage's end lists what this arena earned (2026-12-21, the "Online: the same run as solo" workshop's V): its own.
+    NoteOnlineAchievementsOf(epoch, arena);
     if (AchievementsCount() && award.rating && arena > cp->ach_counted) {
         cp->ach_counted = arena;
+        ach_online_ = true;
         AchievementOnlineArena(character, award);
+        ach_online_ = false;
         (void)SaveProfile("achievements");
     }
     return saved;
@@ -159,7 +169,7 @@ Result<RunSummary> RunController::BankOnlineEarnings(std::uint64_t epoch, bool c
     const auto& cp = profile_.online_run;
     if (!cp || cp->first_epoch != epoch || cp->arenas.empty())
         return Status::Error(ErrorCode::NoActiveRun, "no matching online earnings checkpoint");
-    const bool wiped = !cp->arenas.back().rating.has_value();
+    const bool wiped = !cp->arenas.back().rating.has_value() && !cp->arenas.back().stop;
     // HostSession starts the default run length. A terminal view alone cannot
     // turn an unfinished route (including the unsupported boss exit) into a win.
     const auto& economy = content_->economy();
@@ -180,6 +190,8 @@ Result<RunSummary> RunController::BankOnlineEarnings(std::uint64_t epoch, bool c
             ++s.arenas_cleared;
             clean += a.no_damage;
             ranks += *a.rating == Rating::S;
+        } else if (a.stop) {
+            ++s.arenas_cleared;  // as solo's: a stop's result is one of the run's (BEST RUN, an Ascension climb's length)
         }
     }
     const auto& eco = content_->economy().credits;
@@ -211,6 +223,7 @@ Result<RunSummary> RunController::BankOnlineEarnings(std::uint64_t epoch, bool c
     } else ++profile_.stats.runs_failed;
     profile_.stats.total_kills += s.total_kills;
     profile_.stats.credits_earned += s.credits_banked;
+    s.previous_best_arena = static_cast<int>(profile_.stats.best_arena);  // the run's end's NEW BEST RUN (2026-12-21)
     profile_.stats.best_arena = std::max<std::int64_t>(profile_.stats.best_arena, s.arenas_cleared);
     profile_.stats.no_damage_arenas += clean;
     profile_.stats.s_rank_arenas += ranks;
@@ -308,7 +321,10 @@ Result<RunSummary> RunController::BankOnlineEarnings(std::uint64_t epoch, bool c
         .Add("credits_pending", s.credits_pending).Add("credits_banked", s.credits_banked)
         .Add("credits_balance", profile_.credits.balance());
     Emit(std::move(ended));
+    NoteOnlineAchievementsOf(epoch, 0);  // the run's end's chips list them (2026-12-21)
+    ach_online_ = true;
     AwardAchievements();  // achievements: the banked runs, kills, Credits and characters (saved when any)
+    ach_online_ = false;
     return s;
 }
 }  // namespace rm
