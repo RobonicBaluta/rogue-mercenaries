@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-21T17:33:17+01:00",
+ "updated": "2026-12-21T19:54:59+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -19446,9 +19446,9 @@
    "area": "online",
    "priority": "next",
    "rank": 101,
-   "stage": "decided",
+   "stage": "testing",
    "created": "2026-12-20T19:33:27+01:00",
-   "updated": "2026-12-20T19:33:33+01:00",
+   "updated": "2026-12-21T19:54:59+01:00",
    "history": [
     {
      "at": "2026-12-20T19:33:27+01:00",
@@ -19461,15 +19461,53 @@
      "by": "claude",
      "stage": "decided",
      "text": "The second build, after your try of the first: 29 perks and 7 outfits' traits made to work online as they do solo"
+    },
+    {
+     "at": "2026-12-21T17:35:06+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Checking each of the 29 perks against today's code, then making them work online"
+    },
+    {
+     "at": "2026-12-21T19:54:59+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "The 29 perks and 7 outfits' traits pay both players online, and an online boss's name and health show at the top on both screens. On both PCs and the Deck (344D9600)",
+     "commit": "c189d470"
     }
    ],
-   "progress": "The second build, after your try of the first: 29 perks and 7 outfits' traits made to work online as they do solo",
+   "progress": "The 29 perks and 7 outfits' traits pay both players online, and an online boss's name and health show at the top on both screens. On both PCs and the Deck (344D9600)",
    "decisions": [
     "P1 quiet: no badges in the PERKS list; they are just made to work",
     "O1 two: it comes after the first build's test, and what you find there goes into it",
     "My call, as the page said: your own grenade kills count for your perks online, and Clean Sweep goes by the hits you take yourself"
    ],
-   "waiting": ""
+   "waiting": "",
+   "checks": [
+    {
+     "text": "Test PC hosts, the Deck joins. The Deck's player takes perks that pay by kills (Scavenger, Chemist, Overcharge, Regeneration, Iron Grip, a grenade perk): two arenas, and the rounds, refills and items come to the player whose kill it was",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "The same for the host's player",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "START AT 4, 8 or 12: where it said 1 enemy left, both screens show the boss's health in percent and its name, falling as it is hit",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "A champion's arena: the enemy count as before, then the champion's percent and name once it is the last one",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "c189d470"
+   ]
   },
   {
    "id": "next-online-work",
@@ -20006,9 +20044,9 @@
    "area": "online",
    "priority": "next",
    "rank": 109,
-   "stage": "decided",
+   "stage": "testing",
    "created": "2026-12-20T22:50:33+01:00",
-   "updated": "2026-12-20T22:50:44+01:00",
+   "updated": "2026-12-21T19:54:59+01:00",
    "history": [
     {
      "at": "2026-12-20T22:50:33+01:00",
@@ -20021,13 +20059,62 @@
      "by": "claude",
      "stage": "decided",
      "text": "Decided on the Online: the same run as solo page; waits for your two-PC run past the arena 4 boss (G1 safe)"
+    },
+    {
+     "at": "2026-12-21T18:54:22+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "The skills first (the user, 2026-12-21: \"all skills have to work too\"): Twin Fury's four moves with her guns, Krauser's Mutated Arm on the partner's screen, the Biker Charge's burn"
+    },
+    {
+     "at": "2026-12-21T19:34:12+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Every character skill online as in solo: written, read by a second reader, all 2,092 tests pass; landing on main now"
+    },
+    {
+     "at": "2026-12-21T19:54:59+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Every character skill online as in solo; the rest of the card (Plague's death cloud, element colours on guns, charms that make items) is still to come. On both PCs and the Deck (344D9600)",
+     "commit": "97c1a102"
     }
    ],
-   "progress": "Decided on the Online: the same run as solo page; waits for your two-PC run past the arena 4 boss (G1 safe)",
+   "progress": "Every character skill online as in solo; the rest of the card (Plague's death cloud, element colours on guns, charms that make items) is still to come. On both PCs and the Deck (344D9600)",
    "links": [
     "https://claude.ai/artifact/VAmcKTfqYNKWdALzMfm3mG"
    ],
-   "waiting": ""
+   "waiting": "",
+   "checks": [
+    {
+     "text": "Battle Suit Jill on each PC in turn: her four Twin Fury moves play with the two SMGs, enemies in the line of fire fall, and the other PC sees the moves and both guns firing",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Krauser: his arm's sweep shows on the partner's screen",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Claire (Rockfort Island): the Biker Charge leaves enemies burning, from the guest too",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Barry, HUNK, Piers, Sheva: the partner sees the charge's ring and explosion, the three blasts, the bolt's arcs, the marks",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "On an online boss: no skill freezes, holds or throws it",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "97c1a102"
+   ]
   },
   {
    "id": "nightmare-online",
