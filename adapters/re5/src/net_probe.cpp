@@ -1161,12 +1161,15 @@ void SayConnectionLostLocked(const char* what, bool liveNow, std::uintptr_t mana
     const auto root = ReadOr<std::uintptr_t>(re5::addr::kGameRoot, 0);
     const auto gw = root ? ReadOr<std::uintptr_t>(root + re5::off::kGameWork, 0) : 0;
     RM_LOGW("online connection: lost: %s; the partner's last word %s, RE5's last own message kind %d %s, its \"end the session\" %s; "
-            "session %08X:%08X, now %s%08X:%08X; online flag %d, host %d, local %d",
+            "session %08X:%08X, now %s%08X:%08X; online flag %d, this PC's slot %d, the host's %d; game work +0x18 %d, seat statuses "
+            "%d %d (+0x620, its seat +0x5DC %d)",
             what, ago(g_handshakeLastReceived).c_str(), g_nativeMessageKind.load(), ago(g_nativeMessageAt.load()).c_str(),
             ago(g_nativeTerminateAt.load()).c_str(), static_cast<unsigned>(g_handshakeManager), static_cast<unsigned>(g_handshakeSession),
             liveNow ? "" : "none ", static_cast<unsigned>(manager), static_cast<unsigned>(session),
-            gw ? ReadOr<std::uint8_t>(gw + 0x56C, 0) : -1, gw ? ReadOr<std::int32_t>(gw + 0x574, -1) : -1,
-            gw ? ReadOr<std::int32_t>(gw + 0x578, -1) : -1);
+            gw ? ReadOr<std::uint8_t>(gw + 0x56C, 0) : -1, gw ? ReadOr<std::int32_t>(gw + re5::off::kGameOwnSlot, -1) : -1,
+            gw ? ReadOr<std::int32_t>(gw + re5::off::kGameHostSlot, -1) : -1, gw ? ReadOr<std::int32_t>(gw + 0x18, -1) : -1,
+            gw ? ReadOr<std::int32_t>(gw + 0x620, -1) : -1, gw ? ReadOr<std::int32_t>(gw + 0x624, -1) : -1,
+            gw ? ReadOr<std::int32_t>(gw + 0x5DC, -1) : -1);
 }
 }  // namespace
 

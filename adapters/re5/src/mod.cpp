@@ -4,6 +4,7 @@
 // completes it and (optionally) ends the match through the game's own timer.
 
 #include <windows.h>
+#include <tlhelp32.h>
 #include <shellapi.h>
 #include <shlobj.h>
 #include <bcrypt.h>
@@ -152,6 +153,7 @@
 #include "online_shop_heals.h"
 #include "online_grid_mirror.h"
 #include "online_gun_looks.h"
+#include "online_flag_watch.h"
 #include "online_stage_combat_tracker.h"
 #include "online_stage_results_runtime.h"
 #include "online_stage_reward_inventory.h"
@@ -8098,6 +8100,8 @@ bool IsWeaponItem(std::uint32_t id);
 void DriveBesideModels(double now);  // a unique beside its base gun wears its own model (below)
 void DriveFinishModels(double now);  // the season's gun finishes on the guns (below)
 void DriveOnlineGunLooks(double now);  // o-looks: your grid to the partner's copy, its hands, both players' named guns (below)
+void DriveOnlineFlagWatch();  // RE5's online flag watched in a test build's online match (online_flag_watch.inc, below)
+void ApplyOnlineFlagWatch();  // its switch, in Tick after the mod's lock is let go (online_flag_watch.inc, below)
 // The uniques beside their base guns whose picture shows in a spare spot of the item picture sheet (UpdateCharms:
 // gun_looks.h kSpareSpotXY): (seat, instance) -> spot. Their item's cut stays their base gun's (UpdateGunLooks).
 std::map<std::pair<int, std::string>, int> g_besideSpots;
@@ -39480,6 +39484,7 @@ private:
         probe::OnGameTick();
         if (g->settings.devMenuProbe) menuprobe::OnGameTick();
         TickLocked();
+        ApplyOnlineFlagWatch();  // test builds: the online flag's watch on or off, with the mod's lock let go
         if (ServiceOnlineStageUi() == online_stage_ui::HostStatus::LostOwnership) {
             g_onlineStageUiLost = true;
             RM_LOGW("online stage UI: screen ownership was lost; coordinator must stop the session");
@@ -39981,6 +39986,7 @@ private:
         DriveSeason(now);  // the season's looks, the Steam link's wait, the look in the lobby
         DriveQolScreens();  // the daily countdown and the shop's health as they change (the QoL Ideas workshop)
         DriveSendLogs(now);  // test builds: the online session watched, the logs sent from the menus (send_logs_drive.inc)
+        DriveOnlineFlagWatch();  // test builds: which game code clears RE5's online flag (online_flag_watch.inc)
         DriveUpdateNotice();  // once a start at the menus: is a newer version out? (update_notice.inc)
         DriveTestGuide(now);  // test builds: the proofs, the guide's strip, what the run's questions are about (test_guide.inc)
         const bool onlineHold = BindOnlineDeathPair();
@@ -40947,6 +40953,7 @@ void DriveFinishModels(double now) {
 }
 
 #include "online_gun_looks.inc"  // o-looks: your grid to the partner's copy, its hands, both players' named guns
+#include "online_flag_watch.inc"  // RE5's online flag watched in a test build's online match (online_flag_watch.h)
 
 // The seats' records with a picture of their own (DriveBesideModels, this tick's turns) to the HUD's hooks; told when they change.
 void PublishBesidePictures() {
