@@ -1506,7 +1506,8 @@ constexpr std::size_t kNetUnitSize = 0xC;
 constexpr std::size_t kNetUnitOwner = 0x3;  // uint8
 constexpr std::size_t kNetUnitUnit = 0x8;
 constexpr std::size_t kUnitNetworkId = 0xD80;
-constexpr std::size_t kGameOwnSlot = 0x574;  // int32
+constexpr std::size_t kGameOwnSlot = 0x574;   // int32: this PC's player slot online
+constexpr std::size_t kGameHostSlot = 0x578;  // int32: the host's player slot online (== kGameOwnSlot on the host)
 // cHit
 constexpr std::size_t kHitValid = 0x48;  // uint8
 // app object -> game work
@@ -1523,7 +1524,7 @@ constexpr std::size_t kPathFinderMesh = 0x14;  // the path finder: its stage wal
 // A stage scene (aSNNN): its two collision meshes' handles (int32 each: sNNNh_scr, then sNNNh_eff; -1 none), as
 // addr::kFnStageCollisionPart reads them.
 constexpr std::size_t kSceneCollisionMeshes = 0x2D8;
-constexpr std::size_t kGameStage = 0x574;     // int32 (hypothesis: stage/area id)
+constexpr std::size_t kGameStage = 0x574;     // int32: not a stage (kGameOwnSlot: this PC's player slot online); only logged
 constexpr std::size_t kMercTimer = 0x680;     // float seconds remaining (display mirror, rewritten each frame)
 constexpr std::size_t kMercKills = 0x58C;     // int32 Mercenaries kill counter (150/400 cap ends the match)
 constexpr std::size_t kMercScore = 0x6B4;     // int32 (from the 2021 trainer's pointer path)

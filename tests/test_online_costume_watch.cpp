@@ -117,3 +117,29 @@ TEST_CASE("the match's setup takes what each player readied", "[online][costume]
     CHECK(oc::SetupCostume(-1, 2) == -1);
     CHECK(oc::SetupCostume(40, 2) == -1);
 }
+
+TEST_CASE("the match's setup finds this PC's seat from its own slot, not the host's", "[online][costume]") {
+    // Game work +0x574 is this PC's slot, +0x578 the host's. The guest (slot 1) writes its own costume on seat 1, the host's
+    // pick on seat 0: the Deck's try of 2026-12-21 had them crossed and its startup took the host's body for its own.
+    const auto guest = oc::SeatsAtSetup(1, 0, false);
+    CHECK(guest.ok);
+    CHECK(guest.local == 1);
+    CHECK(guest.partner == 0);
+    const auto host = oc::SeatsAtSetup(0, 0, true);
+    CHECK(host.ok);
+    CHECK(host.local == 0);
+    CHECK(host.partner == 1);
+    CHECK_FALSE(oc::SeatsAtSetup(0, 0, false).ok);  // a guest whose slot is the host's
+    CHECK_FALSE(oc::SeatsAtSetup(1, 0, true).ok);   // a host whose slot is not
+    CHECK_FALSE(oc::SeatsAtSetup(2, 0, false).ok);  // a slot past the Duo's two
+    CHECK_FALSE(oc::SeatsAtSetup(-1, 0, false).ok);
+    // From game work's own fields, as host.cpp reads them: the guest's PC holds its slot (1) at +0x574, the host's (0) at
+    // +0x578.
+    const auto guestWork = [](std::size_t offset) { return offset == 0x574 ? 1 : offset == 0x578 ? 0 : -1; };
+    const auto fromWork = oc::SeatsAtSetupIn(guestWork, false);
+    CHECK(fromWork.ok);
+    CHECK(fromWork.local == 1);
+    CHECK(fromWork.partner == 0);
+    const auto hostWork = [](std::size_t offset) { return offset == 0x574 || offset == 0x578 ? 0 : -1; };
+    CHECK(oc::SeatsAtSetupIn(hostWork, true).local == 0);
+}

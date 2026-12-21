@@ -14,7 +14,10 @@
 // host's start waits for both seats; and the match's own setup gets both seats' costumes once more (host.cpp). No game memory
 // here.
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
+
+#include "re5_layout.h"
 
 namespace rmre5::online_costume {
 
@@ -91,5 +94,25 @@ constexpr Hold StartHold(int worn, int seatNow, int partnerPick, int partnerNow,
 
 // The costume a seat loads the match with: the player's own where it is known and the seat holds another (-1: as it is).
 constexpr int SetupCostume(int wanted, int seatNow) { return wanted >= 0 && wanted <= 31 && wanted != seatNow ? wanted : -1; }
+
+// A Duo match's two seats at its setup, from game work's slots: +0x574 is this PC's player slot, +0x578 the host's
+// (research/re5-engine-map.md, "A computer player online"). `ok` false when they do not make a two-player match this PC's
+// role fits (a guest's own slot is never the host's). The 2026-12-20 setup read the two the other way round: a guest wrote
+// its own costume on the host's seat and the host's on its own, so its startup took the host's body for its own and the
+// host stopped arena 1 ("Peer selection or per-player profile is unsupported", the Deck's try of 2026-12-21).
+struct SetupSeats {
+    bool ok = false;
+    int local = -1;
+    int partner = -1;
+};
+constexpr SetupSeats SeatsAtSetup(int ownSlot, int hostSlot, bool host) {
+    if (ownSlot < 0 || ownSlot > 1 || hostSlot < 0 || hostSlot > 1 || host != (ownSlot == hostSlot)) return {};
+    return {true, ownSlot, 1 - ownSlot};
+}
+// The same from game work itself: `read(offset)` reads an int32 at game work + offset (host.cpp: ReadOr).
+template <class Read>
+SetupSeats SeatsAtSetupIn(Read&& read, bool host) {
+    return SeatsAtSetup(read(re5::off::kGameOwnSlot), read(re5::off::kGameHostSlot), host);
+}
 
 }  // namespace rmre5::online_costume
