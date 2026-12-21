@@ -68,7 +68,7 @@ TEST_CASE("online shop views carry upgrade rows and the guns' upgrade steps", "[
     CHECK(RoundTrips(shop));
     wire::Body body{};
     REQUIRE(wire::EncodeBody(shop, body));
-    CHECK(body[3] == 15);  // format 14: the run end's seats (2026-12-21, L); 13: the run map and the run's end (2026-12-21); 12 the rows' tiers and guns (2026-12-20); 11 a "?" stop's block, 10 the maps as wire codes, 9 each seat's voted map, 8 the vote, 7 the box
+    CHECK(body[3] == 16);  // format 14: the run end's seats (2026-12-21, L); 13: the run map and the run's end (2026-12-21); 12 the rows' tiers and guns (2026-12-20); 11 a "?" stop's block, 10 the maps as wire codes, 9 each seat's voted map, 8 the vote, 7 the box
     CHECK(body[wire::kGunStepsOffset] == 2);
     CHECK(body[wire::kGunStepsOffset + 1] == 0x01);
     CHECK(body[wire::kGunStepsOffset + 2] == 2);
@@ -405,7 +405,7 @@ TEST_CASE("the online shop's organizer says rounds load the gun that takes them"
     rmre5::online_stage_ui::OrganizerCellInfo info;
     info.ammo = {0x0201};
     REQUIRE(organizer.Update(grid, names, false, false, {}, info));
-    REQUIRE(organizer.Build("P1").items.size() == grid.size() + 2);  // shown before it can be picked (the grid, TEAM BOX, BACK)
+    REQUIRE(organizer.Build("P1").items.size() == grid.size() + 3);  // shown before it can be picked (the grid, YOUR STORAGE, TEAM BOX, BACK)
     REQUIRE(organizer.Decide(1).outcome == nativemenu::Outcome::Refresh);  // the rounds picked
     auto screen = organizer.Build("P1");
     CHECK(screen.items[0].help == "Load the gun with the rounds.");

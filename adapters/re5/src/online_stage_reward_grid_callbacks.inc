@@ -55,9 +55,9 @@ auto OnlineItemAdditions(const online_inventory::Inventory& before, const online
 online_stage::RewardGridCallbacks MakeOnlineRewardGridCallbacks(OnlineRewardGridGuardContext* ctx) {
     online_stage::RewardGridCallbacks callbacks;
     callbacks.logFailure = [](const char* reason) { RM_LOGW("online reward: %s", reason); };
-    callbacks.guestRefused = [] {  // M11b A2: the host pays them as Naira
-        RM_LOGW("online reward: this guest's reward items could not be placed (nothing written); the host pays them as Naira, the results go on");
-        g->toasts.Push("Your reward could not be placed: paid as Naira");
+    callbacks.guestRefused = [] {  // M11b A2: the host puts them in this player's storage, or pays them when that is full
+        RM_LOGW("online reward: this guest's reward items could not be placed (nothing written); to its storage (Naira when that is full), the results go on");
+        g->toasts.Push("Your reward could not be placed: it goes to your storage, or is paid in Naira");
     };
     callbacks.readOwn = [ctx]() -> std::optional<online_inventory::Inventory> {
         const auto player = engine::LocalPlayer();

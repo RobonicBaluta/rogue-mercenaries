@@ -387,8 +387,14 @@ public:
 
 private:
     std::optional<std::string> WriteResume(const nlohmann::json& more) {
-        nlohmann::json own = {{"box", nlohmann::json::array()}};
+        nlohmann::json own = {{"box", nlohmann::json::array()}, {"kept", nlohmann::json::array()}};
         for (const auto& b : box_) own["box"].push_back({{"item", b.item}, {"count", b.count}});
+        for (const auto& kept : kept_) {
+            nlohmann::json list = nlohmann::json::array();
+            for (const auto& k : kept)
+                list.push_back({{"item", k.item}, {"count", k.count}, {"levels0", k.levels0}, {"levels1", k.levels1}, {"steps", k.steps}});
+            own["kept"].push_back(std::move(list));
+        }
         if (!run_->SaveResumePoint(own.dump()).ok() || !run_->profile().active_run) return std::nullopt;
         const auto& cp = *run_->profile().active_run;
         nlohmann::json saved = {{"run_id", cp.run_id}, {"character", cp.character_id}, {"seed", cp.seed},
@@ -401,7 +407,8 @@ private:
 public:
 
     // The run again from SaveResume's JSON, at the arena it was saved before (its planned map), with Start's checks: the
-    // seats' contexts, the class allowlist, the map pool and champion fights set first. The team box comes back too.
+    // seats' contexts, the class allowlist, the map pool and champion fights set first. The team box and each player's own
+    // storage come back too.
     // `loaded` (when not -1): the map the players are on, which must be the planned one.
     rm::Status Resume(std::string_view saved, double now, int loaded = -1) {
         if (run_) return rm::Status::Error(rm::ErrorCode::RunInProgress, "online run already started");
@@ -485,9 +492,20 @@ public:
         }
         run_ = std::move(candidate);
         box_.clear();
+        for (auto& kept : kept_) kept.clear();
         for (auto& b : box) {
             b.id = NextBoxId();
             box_.push_back(b);
+        }
+        if (session.is_object() && session.contains("kept") && session["kept"].is_array()) {
+            for (std::size_t seat = 0; seat < kept_.size() && seat < session["kept"].size(); ++seat) {
+                if (!session["kept"][seat].is_array()) continue;
+                for (const auto& k : session["kept"][seat]) {
+                    if (!k.is_object()) continue;
+                    (void)KeepIn(kept_[seat], {0, k.value("item", std::int64_t{0}), k.value("count", 0), k.value("levels0", 0u),
+                                               k.value("levels1", 0u), k.value("steps", 0)});
+                }
+            }
         }
         initialStage_ = stage;
         arenaStartedAt_ = now;
@@ -727,18 +745,25 @@ public:
         capture.loot.supplies = result->supplies;
         if (capture.loot.count) {
             const auto* item = content_->loadouts().FindEquipment(result->item_id);
-            pendingChests_[seat] = {site, capture.loot.count, item ? item->price / 2 : 0, result->number};
+            pendingChests_[seat] = {site, capture.loot.count, item ? item->price / 2 : 0, result->number, capture.loot.item};
         }
         return capture.loot;
     }
 
-    // Return the actual sale proceeds so both owners see the amount credited for overflow.
-    std::optional<std::int64_t> SettleChestItem(int seat, unsigned site, std::uint32_t delivered) {
+    // What a chest's item had no room for goes to its opener's own storage (`stored`), or is sold when that is full: the actual
+    // sale proceeds, so both owners see the amount credited.
+    std::optional<std::int64_t> SettleChestItem(int seat, unsigned site, std::uint32_t delivered, bool* stored = nullptr) {
+        if (stored) *stored = false;
         if (!run_ || (seat != 0 && seat != 1)) return std::nullopt;
         auto& pending = pendingChests_[seat];
         if (!pending.count || pending.site != site || delivered > pending.count) return std::nullopt;
         rm::SeatScope owner(*run_, seat);
         const auto remaining = pending.count - delivered;
+        if (remaining && KeepIn(kept_[static_cast<std::size_t>(seat)], {0, pending.item, static_cast<int>(remaining)})) {
+            if (stored) *stored = true;
+            pending = {};
+            return 0;
+        }
         // A chest that cannot place its bundle pays half the bundle's catalog price.
         // Prorate that same fallback for a partially placed stack without overflowing.
         const auto credit = (pending.sale / pending.count) * remaining +
@@ -1433,8 +1458,8 @@ public:
         queue.erase(queue.begin());
         return state.pending;
     }
-    // A stop's item that cannot reach its owner (no room): ammo, healing items and grenades into the team box while it has
-    // room, else (and a gun) paid at what it sells for to the shared Naira; its batch closed. What happened, for the log.
+    // A stop's item that cannot reach its owner (no room): into that player's own storage, as solo; when that is full ammo,
+    // healing items and grenades into the team box, else paid at what it sells for; its batch closed. What happened, for the log.
     std::optional<std::string> DropStopGrant(int seat, std::uint32_t revision) {
         if (!run_ || seat < 0 || seat > 1 || !revision) return std::nullopt;
         auto& state = grants_[static_cast<std::size_t>(seat)];
@@ -1442,7 +1467,9 @@ public:
             !StopSource(state.pending->items.front().source)) return std::nullopt;
         const rm::ItemGrant item = state.pending->items.front();
         std::string went;
-        if (ShopConsumable(item.game_item) && box_.size() + BoxTakesPending() < kBoxSlots) {
+        if (KeepIn(kept_[static_cast<std::size_t>(seat)], KeptGrant(item, item.count))) {
+            went = "your storage";
+        } else if (ShopConsumable(item.game_item) && box_.size() + BoxTakesPending() < kBoxSlots) {
             box_.push_back({NextBoxId(), item.game_item, item.count});
             went = "the team box";
         } else {
@@ -1482,14 +1509,24 @@ public:
         auto& state = grants_[static_cast<std::size_t>(seat)];
         if (state.lastAcknowledged == revision) return true;
         if (!state.pending || state.pending->revision != revision) return false;
+        // Out of the player's own storage: the entry is in it until its item has reached the bag.
+        if (state.takingId) {
+            auto& kept = kept_[static_cast<std::size_t>(seat)];
+            const auto it = std::find_if(kept.begin(), kept.end(), [&](const KeptItem& k) { return k.id == state.takingId; });
+            if (it != kept.end()) {
+                if (!IsGunItem(it->item) && it->count > state.takingCount) it->count -= state.takingCount;
+                else kept.erase(it);
+            }
+            state.takingId = 0;
+        }
         state.lastAcknowledged = revision;
         state.pending.reset();
         state.rewardSettlementEligible = false;
         return true;
     }
 
-    // Settle the owner's confirmed reward delivery. Only quantities proven not
-    // to fit are converted, at their share of the core catalog's price, which is
+    // Settle the owner's confirmed reward delivery. Quantities proven not to fit go to the player's own storage, as solo
+    // (2026-12-21, K1 "own"); only what that has no room for is converted, at its share of the core catalog's price, which is
     // the bundle's (desk online-3: 30 rounds with no room paid 30 times it). A prior successful settlement is retryable only with the same
     // quantities. Shop and startup deliveries never use this path.
     bool SettleRewardGrants(int seat, std::uint32_t revision, const std::vector<int>& overflowCounts) {
@@ -1505,17 +1542,19 @@ public:
         rm::SeatScope scope(*run_, seat);
         if (!scope.ok() || !run_->CanShop()) return false;
         std::vector<int> counts = overflowCounts.empty() ? std::vector<int>(state.pending->items.size(), 0) : overflowCounts;
+        auto kept = kept_[static_cast<std::size_t>(seat)];  // (put in place once the rest is paid)
+        std::vector<bool> stored(counts.size(), false);
         std::int64_t credit = 0;
         for (std::size_t i = 0; i < counts.size(); ++i) {
             const auto& grant = state.pending->items[i];
             const int count = counts[i];
             if (count < 0 || count > grant.count || grant.count <= 0) return false;
-            if (!count) continue;
+            if (!count || (stored[i] = KeepIn(kept, KeptGrant(grant, count)))) continue;
             std::optional<std::int64_t> price;
             int bundle = 1;  // what the price buys
             if (IsGunItem(grant.game_item)) {
-                // M11b B5: a gun with no free cell (solo would store it; online has no storage yet) is paid at its shop
-                // price for its rarity, and leaves the run below.
+                // M11b B5: a gun with no free cell and no room in the storage is paid at its shop price for its rarity, and
+                // leaves the run below.
                 const auto gun = RunGun(grant.game_item);
                 const auto* base = gun ? content_->FindWeapon(gun->base_id) : nullptr;
                 if (!base) return false;
@@ -1536,7 +1575,9 @@ public:
             credit > std::numeric_limits<std::int64_t>::max() - run_->state().supplies_earned) return false;
         if (credit && !run_->AdjustSupplies(credit, "online_reward_overflow").ok()) return false;
         for (std::size_t i = 0; i < counts.size(); ++i)
-            if (counts[i] && IsGunItem(state.pending->items[i].game_item)) (void)run_->DropWeapon(state.pending->items[i].game_item, "online_reward_overflow");
+            if (counts[i] && !stored[i] && IsGunItem(state.pending->items[i].game_item))
+                (void)run_->DropWeapon(state.pending->items[i].game_item, "online_reward_overflow");
+        kept_[static_cast<std::size_t>(seat)] = std::move(kept);
         state.lastSettlementRevision = revision;
         state.lastSettlement = std::move(counts);
         state.lastAcknowledged = revision;
@@ -1626,9 +1667,131 @@ public:
         return true;
     }
 
+    // Each player's own storage (2026-12-21, the "Online: the same run as solo" workshop, K1 "own": "Solo's run storage for each
+    // of you, guns included, with level and tier; you sell from it in ORGANIZE"): one entry a kind of ammo, healing item or
+    // grenade, one of each gun. A gun's levels are its record's own bytes and stay with it (its tier and SHOP level are the
+    // run's, RunState::weapons, where it still is); `steps` the SHOP steps already in them. What is left at the run's end goes
+    // with the run.
+    struct KeptItem {
+        std::uint8_t id = 0;       // its own among both storages and the team box
+        std::int64_t item = 0;     // the content's game item
+        int count = 0;             // a gun's: the rounds in it (kFullGun: a full magazine)
+        std::uint32_t levels0 = 0, levels1 = 0;
+        int steps = 0;
+    };
+    static constexpr std::size_t kKeptSlots = 24, kKeptGuns = 8;
+    static constexpr int kFullGun = online_inventory::kMaxCount;
+    const std::vector<KeptItem>& Kept(int seat) const { return kept_.at(static_cast<std::size_t>(seat)); }
+    std::optional<KeptItem> KeptEntry(int seat, std::uint8_t id) const {
+        if (seat < 0 || seat > 1 || !id) return std::nullopt;
+        for (const auto& k : kept_[static_cast<std::size_t>(seat)])
+            if (k.id == id) return k;
+        return std::nullopt;
+    }
+    bool KeepsGun(int seat, std::int64_t item) const {
+        if (seat < 0 || seat > 1 || !IsGunItem(item)) return false;
+        const auto& kept = kept_[static_cast<std::size_t>(seat)];
+        return std::any_of(kept.begin(), kept.end(), [&](const KeptItem& k) { return k.item == item; });
+    }
+    // Whether the storage would take all of it now.
+    bool RoomToKeep(int seat, std::int64_t item, int count) const {
+        return seat >= 0 && seat <= 1 && CanKeep(kept_[static_cast<std::size_t>(seat)], item, count);
+    }
+    // A cell of the seat's own bag into its storage (ORGANIZE's MOVE TO STORAGE), a gun with its rounds and levels as the owner's
+    // record has them. Empty when the seat is not shopping, there is no room, or the storage has that gun already.
+    std::optional<std::uint8_t> Keep(int seat, std::int64_t item, int count, std::uint32_t levels0 = 0, std::uint32_t levels1 = 0) {
+        if (!run_ || seat < 0 || seat > 1) return std::nullopt;
+        rm::SeatScope scope(*run_, seat);
+        if (!scope.ok() || !run_->CanShop()) return std::nullopt;
+        KeptItem add{0, item, count};
+        if (IsGunItem(item)) {
+            const auto gun = RunGun(item);
+            add.levels0 = levels0;
+            add.levels1 = levels1;
+            add.steps = gun ? std::clamp(gun->level - 1, 0, 60) : 0;
+        }
+        std::uint8_t id = 0;
+        if (!KeepIn(kept_[static_cast<std::size_t>(seat)], add, &id)) return std::nullopt;
+        return id;
+    }
+    // `count` of an entry (a gun: the gun) to the seat's bag: its grant, pending as a purchase's is. The entry stays until the
+    // delivery is acknowledged (AcknowledgeGrants), so one that cannot finish (DropKeptTake) leaves it as it was.
+    std::optional<GrantBatch> TakeKept(int seat, std::uint8_t id, int count) {
+        const auto entry = KeptEntry(seat, id);
+        if (!run_ || !entry) return std::nullopt;
+        const bool gun = IsGunItem(entry->item);
+        if (count <= 0 || (gun ? count != 1 : count > entry->count)) return std::nullopt;
+        auto& state = grants_[static_cast<std::size_t>(seat)];
+        if (state.pending || state.lastRevision == UINT32_MAX) return std::nullopt;
+        rm::SeatScope scope(*run_, seat);
+        if (!scope.ok() || !run_->CanShop()) return std::nullopt;
+        state.pending = GrantBatch{++state.lastRevision, {rm::ItemGrant{entry->item, count, "own_storage"}}};
+        state.rewardSettlementEligible = false;
+        state.takingId = id;
+        state.takingCount = count;
+        return state.pending;
+    }
+    bool DropKeptTake(int seat, std::uint32_t revision) {
+        if (seat < 0 || seat > 1 || !revision) return false;
+        auto& state = grants_[static_cast<std::size_t>(seat)];
+        if (!state.pending || state.pending->revision != revision || !state.takingId) return false;
+        state.takingId = 0;
+        state.lastAcknowledged = revision;
+        state.pending.reset();
+        return true;
+    }
+    // An entry sold from the storage, as Sell pays one out of the bag.
+    std::optional<std::int64_t> SellKept(int seat, std::uint8_t id) {
+        const auto entry = KeptEntry(seat, id);
+        if (!entry || grants_[static_cast<std::size_t>(seat)].takingId) return std::nullopt;
+        const auto paid = Sell(seat, entry->item, entry->count);
+        if (!paid) return std::nullopt;
+        auto& kept = kept_[static_cast<std::size_t>(seat)];
+        kept.erase(std::find_if(kept.begin(), kept.end(), [&](const KeptItem& k) { return k.id == id; }));
+        return paid;
+    }
+    // A shop purchase with no room in the bag, straight into the storage (as solo's): its batch closed.
+    bool KeepShopGrants(int seat, std::uint32_t revision) {
+        if (!run_ || seat < 0 || seat > 1 || !revision) return false;
+        auto& state = grants_[static_cast<std::size_t>(seat)];
+        if (!state.pending || state.pending->revision != revision || state.pending->items.size() != 1 ||
+            state.pending->items.front().source != "shop") return false;
+        const auto& item = state.pending->items.front();
+        if (!KeepIn(kept_[static_cast<std::size_t>(seat)], KeptGrant(item, item.count))) return false;
+        state.lastAcknowledged = revision;
+        state.pending.reset();
+        state.rewardSettlementEligible = false;
+        return true;
+    }
+
 private:
     // A firearm of RE5's weapon group (its grenades are consumables).
-    static bool IsGunItem(std::int64_t item) { return (item >> 8) == 1 && !ShopConsumable(item); }
+    static bool IsGunItem(std::int64_t item) { return item > 0 && (item >> 8) == 1 && !ShopConsumable(item); }
+    static bool CanKeep(const std::vector<KeptItem>& list, std::int64_t item, int count) {
+        const auto held = std::find_if(list.begin(), list.end(), [&](const KeptItem& k) { return k.item == item; });
+        if (IsGunItem(item))
+            return held == list.end() && count >= 0 && count <= kFullGun && list.size() < kKeptSlots &&
+                   static_cast<std::size_t>(std::count_if(list.begin(), list.end(), [](const KeptItem& k) { return IsGunItem(k.item); })) < kKeptGuns;
+        if (!ShopConsumable(item) || count <= 0 || count > online_inventory::kMaxCount) return false;
+        return held == list.end() ? list.size() < kKeptSlots : count <= online_inventory::kMaxCount - held->count;
+    }
+    // Into a storage: joined to its kind's entry, else one of its own. False (nothing changed) when it has no room.
+    bool KeepIn(std::vector<KeptItem>& list, KeptItem add, std::uint8_t* id = nullptr) {
+        if (!CanKeep(list, add.item, add.count) || add.steps < 0 || add.steps > 60) return false;
+        auto held = std::find_if(list.begin(), list.end(), [&](const KeptItem& k) { return k.item == add.item; });
+        if (held != list.end()) {
+            held->count += add.count;
+        } else {
+            add.id = NextBoxId();
+            if (!IsGunItem(add.item)) add.levels0 = add.levels1 = 0, add.steps = 0;
+            list.push_back(add);
+            held = std::prev(list.end());
+        }
+        if (id) *id = held->id;
+        return true;
+    }
+    // `count` of a grant that had no room, as the storage keeps it: a gun never made yet, its magazine full.
+    static KeptItem KeptGrant(const rm::ItemGrant& grant, int count) { return {0, grant.game_item, IsGunItem(grant.game_item) ? kFullGun : count}; }
     // The active seat's gun of that item, as the run holds it.
     std::optional<rm::WeaponInstance> RunGun(std::int64_t item) const {
         for (const auto& w : run_->state().weapons) {
@@ -1793,6 +1956,8 @@ private:
         std::uint32_t lastRefundRevision = 0;
         std::int64_t lastRefund = 0;
         std::uint32_t lastBoxReturnRevision = 0;
+        std::uint8_t takingId = 0;  // the own storage's entry `pending` takes from (TakeKept), and how many
+        int takingCount = 0;
     };
     // Takes out of the box on their way to a seat (their places held).
     std::size_t BoxTakesPending() const {
@@ -1803,13 +1968,16 @@ private:
         }
         return n;
     }
-    // An id no entry has now, from 1 to 255 in turn.
+    // An id no entry of the box or of either storage has now, from 1 to 255 in turn.
     std::uint8_t NextBoxId() {
         for (int tries = 0; tries < 255; ++tries) {
             nextBoxId_ = static_cast<std::uint8_t>(nextBoxId_ % 255 + 1);
-            if (std::none_of(box_.begin(), box_.end(), [&](const BoxItem& b) { return b.id == nextBoxId_; })) return nextBoxId_;
+            const auto has = [&](const auto& list) {
+                return std::any_of(list.begin(), list.end(), [&](const auto& entry) { return entry.id == nextBoxId_; });
+            };
+            if (!has(box_) && !has(kept_[0]) && !has(kept_[1])) return nextBoxId_;
         }
-        return nextBoxId_;  // unreachable: the box holds at most kBoxSlots
+        return nextBoxId_;  // unreachable: at most kBoxSlots and twice kKeptSlots entries
     }
     std::string UnitId(std::uint64_t ticket) const {
         return "online_" + std::to_string(run_->state().arena_index) + "_" + std::to_string(ticket);
@@ -1854,6 +2022,7 @@ private:
         std::uint32_t count = 0;
         std::int64_t sale = 0;
         int number = 0;
+        std::int64_t item = 0;
     };
     std::array<PendingChest, 2> pendingChests_{};
     std::uint64_t openedChests_ = 0;
@@ -1866,6 +2035,7 @@ private:
     int resolvedRouteVote_ = -1;
     std::array<GrantState, 2> grants_{};
     std::vector<BoxItem> box_;
+    std::array<std::vector<KeptItem>, 2> kept_;  // each player's own storage
     std::uint8_t nextBoxId_ = 0;
     bool champions_ = false;
     std::optional<rm::EconomyConfig::Champions::Class> bossChampion_;  // SetBossChampion

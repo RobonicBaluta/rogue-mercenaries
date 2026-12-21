@@ -150,6 +150,7 @@ struct OnlineProfileWrite {
     std::string skin;
     rm::StringMap<int> perks;
     bool developer = false;
+    std::optional<std::string> partner;  // the partner's leaderboards id, a saved run's own (none: this lobby's partner)
 };
 std::deque<OnlineProfileWrite> g_onlineProfileWrites;
 double g_onlineProfileRetryAt = 0;
@@ -174,6 +175,17 @@ void NoteOnlineDeveloperRun(const char* why) {
             static_cast<unsigned long long>(run), why);
 }
 
+bool OnlineRunWentOn() { return g_onlineStageStartup && g_onlineStageStartup->continuedArena > 0; }
+
+// A saved run going on that was played with developer settings here before its save (another game start since).
+void KeepOnlineDeveloperRun(std::uint64_t run, const std::string& own) {
+    saved_board::Board board;
+    if (!run || g_onlineDeveloperRun == run || !saved_board::Read(own, board) || !board.developer) return;
+    g_onlineDeveloperRun = run;
+    RM_LOGI("leaderboards: the saved online run online_%llu was played with developer settings; its record stays off the boards",
+            static_cast<unsigned long long>(run));
+}
+
 // The run length an online run of `arenas` arenas has (0: endless), as economy.json's ladder names it ("" none of them).
 std::string OnlineLengthIdOf(int arenas) {
     if (arenas == 0) return "endless";
@@ -195,14 +207,40 @@ void PostOnlineRun(const OnlineProfileWrite& write, rm::RunSummary& s) {
     s.perks = write.perks;
     // The id in this run's partner's look (a former partner's would keep the pair off the board; none: the pair still forms
     // when the partner's record names this player).
-    const std::string partner = g_season.partnerLookId;
+    const std::string partner = write.partner.value_or(g_season.partnerLookId);
     g->run->QueueOnlineReceipt(s, write.host, partner, write.developer);
     RM_LOGI("leaderboards: online run %s, this PC's record as the %s (%s/%s, %s, %d of %d arenas, %lld points, partner %s): %s",
             s.run_id.c_str(), write.host ? "host" : "guest", s.character_id.c_str(), s.skin_id.c_str(),
             s.length_id.empty() ? "length unknown" : s.length_id.c_str(), s.arenas_cleared, s.arena_count,
             static_cast<long long>(s.run_score), partner.empty() ? "unknown" : "known",
             s.receipt_queued ? "queued" : ("not posted: " + s.receipt_refusal).c_str());
-    StartLanding(s);
+}
+
+// The saved online run given up (ABANDON SAVED RUN, another online run started): banked, and its record sent as solo's
+// abandoned run's is (2026-12-21, the user: "check that 'better together' achievement is achievable too": its arenas counted
+// for no board, BOUNTY goal or event mission). What the record needs is in this PC's part of the save (online_saved_board.h).
+rm::Result<rm::RunSummary> BankSavedOnlineRun(rm::RunController& run) {
+    const auto& cp = run.profile().online_run;
+    if (!cp) return rm::Status::Error(rm::ErrorCode::InvalidArgument, "no saved online run");
+    OnlineProfileWrite write{cp->first_epoch, {}, 0, {}, false};
+    write.host = cp->host;
+    saved_board::Board board;
+    const bool known = saved_board::Read(cp->own, board);
+    if (known) {
+        rm::OnlineRunFacts facts;
+        facts.length = board.arenas >= 0 ? OnlineLengthIdOf(board.arenas) : std::string();
+        write.facts = facts;
+        write.skin = board.skin;
+        write.perks = board.perks;
+        write.partner = board.partner;
+        write.developer = board.developer || g_onlineDeveloperRun == cp->first_epoch;
+    }
+    auto banked = run.BankOnlineEarnings(write.firstEpoch, false, write.facts ? &*write.facts : nullptr);
+    if (!banked.ok() || banked->already_banked) return banked;
+    rm::RunSummary summary = *banked;
+    if (known) PostOnlineRun(write, summary);
+    else RM_LOGI("leaderboards: the saved online run %s is from before its record was kept with the save: not sent", summary.run_id.c_str());
+    return banked;
 }
 
 void ServiceOnlineProfileWrites(double now) {
@@ -237,6 +275,7 @@ void ServiceOnlineProfileWrites(double now) {
                 g->toasts.Push("Banked " + std::to_string(receipt->credits_banked) + " Rogue credits.");
                 rm::RunSummary banked = *receipt;
                 PostOnlineRun(write, banked);  // its record for the boards (L)
+                StartLanding(banked);
                 g_onlineBanked = OnlineBanked{write.firstEpoch, std::move(banked)};
             }
         }
@@ -725,7 +764,7 @@ std::vector<std::uint16_t> OnlineRestockGuns(const OnlineExperimentalStartup& st
         auto* session = startup.bridge ? startup.bridge->Session() : nullptr;
         if (session)
             for (const std::int64_t item : session->RestockWeaponItems(0))
-                guns.push_back(static_cast<std::uint16_t>(RecordItemId(static_cast<std::uint32_t>(item))));
+                if (!session->KeepsGun(0, item)) guns.push_back(static_cast<std::uint16_t>(RecordItemId(static_cast<std::uint32_t>(item))));
         return guns;
     }
     static std::uint64_t keptEpoch = 0;
@@ -938,6 +977,13 @@ OnlineProfileWrite::Continuation OnlineContinuationPart(const OnlineExperimental
                           {"hp", gear.hp}, {"hp_max", gear.hpMax}, {"fallen", gear.fallen}, {"equipped", gear.equipped}, {"cells", std::move(cells)},
                           {"maxima", gear.maxima}, {"arenas", online_sessions::HostLobbyRunArenas().value_or(-1)}};
     if (won) own["won"] = true;
+    // For its record on the boards, should it be given up instead (BankSavedOnlineRun).
+    saved_board::Board board;
+    board.arenas = (startup.host ? std::optional<int>(online_sessions::HostRunArenas()) : online_sessions::HostLobbyRunArenas()).value_or(-1);
+    board.partner = g_season.partnerLookId;
+    if (auto* session = startup.host ? startup.bridge->Session() : nullptr) board.perks = session->SeatPerks(0);
+    board.developer = g_onlineDeveloperRun == startup.firstEpoch;
+    saved_board::Put(own, board);
     c.own = own.dump();
     return c;
 }
@@ -1643,15 +1689,15 @@ void DriveOnlineStage(double now) {
                 RM_LOGI("online reward: a named gun among your choices: %s", named.c_str());
             }
         }
-        {   // M11b A2: a reward whose items could not be written was paid as Naira; once each in the log.
+        {   // M11b A2: a reward whose items could not be written went to its owner's storage or the Naira; once each in the log.
             static std::uint64_t toldEpoch = 0;
             static std::array<bool, 2> told{};
             if (toldEpoch != startup.epoch) { toldEpoch = startup.epoch; told = {}; }
             for (int seat = 0; seat < 2; ++seat) {
                 if (told[static_cast<std::size_t>(seat)] || !g_onlineStageResults->PaidAsNaira(seat)) continue;
                 told[static_cast<std::size_t>(seat)] = true;
-                RM_LOGW("online reward: seat %d's reward items could not be written; paid as Naira, the results go on", seat);
-                if (seat == 0) g->toasts.Push("Your reward could not be placed: paid as Naira");
+                RM_LOGW("online reward: seat %d's reward items could not be written; to its storage (Naira when that is full), the results go on", seat);
+                if (seat == 0) g->toasts.Push("Your reward could not be placed: it goes to your storage, or is paid in Naira");
             }
         }
         if (g_onlineStageResults->finished() || g_onlineStageResults->leaveRequested()) SettleOnlineProfile();

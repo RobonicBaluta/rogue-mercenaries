@@ -14,6 +14,7 @@
 #include "../adapters/re5/src/board_menus.h"
 #include "../adapters/re5/src/online_arena_codec.h"
 #include "../adapters/re5/src/online_run_screens.h"
+#include "../adapters/re5/src/online_saved_board.h"
 #include "../adapters/re5/src/online_stage_startup.h"
 #include "rm/achievements.h"
 #include "rm/content.h"
@@ -730,4 +731,69 @@ TEST_CASE("CO-OP board: an online pair's one row, the host first, both busts, an
     REQUIRE_FALSE(landing->nearby.empty());
     CHECK(landing->nearby[0].name == "SUPER HOT & Grindin");
     CHECK(landing->nearby[0].mine);
+}
+
+// The user, 2026-12-21: "check that 'better together' achievement is achievable too" (the winter event's "Clear 20 arenas online",
+// counted from the runs the boards got): a saved online run given up is sent as solo's abandoned one, with what its save kept.
+TEST_CASE("a saved online run given up is sent to the boards with the arenas it cleared", "[online][leaderboard]") {
+    const auto content = Shipped();
+    test::Harness h(content);
+    h.rc.SetReceiptContext(ReceiptContext{"0.3.9k-test", false});
+    constexpr std::uint64_t kEpoch = 4242;
+    for (int arena = 1; arena <= 3; ++arena)
+        REQUIRE(h.rc.RecordOnlineEarnings(kEpoch, "chris", arena, Cleared(*content, arena - 1, Rating::A, 10, 100.0, 0, 5000)).ok());
+    rmre5::saved_board::Board kept;
+    kept.arenas = 4;
+    kept.partner = kPartner;
+    kept.perks = {{"chris_pocket_grenades", 1}, {"iron_grip", 2}};
+    nlohmann::json own = {{"stage", 3}, {"arena", 4}, {"character", "chris"}, {"skin", "chris_bsaa"}, {"arenas", 4}};
+    rmre5::saved_board::Put(own, kept);
+    REQUIRE(h.rc.RecordOnlineResume(kEpoch, true, "Sheva Alomar", "{}", own.dump()).ok());
+
+    rmre5::saved_board::Board back;
+    REQUIRE(rmre5::saved_board::Read(h.rc.profile().online_run->own, back));
+    CHECK(back.skin == "chris_bsaa");
+    CHECK(back.arenas == 4);
+    CHECK(back.partner == kPartner);
+    CHECK(back.perks == kept.perks);
+    CHECK_FALSE(back.developer);
+    OnlineRunFacts facts;
+    facts.length = "short";
+    auto banked = h.rc.BankOnlineEarnings(kEpoch, false, &facts);
+    REQUIRE(banked.ok());
+    RunSummary s = *banked;
+    s.skin_id = back.skin;
+    s.perks = back.perks;
+    h.rc.QueueOnlineReceipt(s, true, back.partner, back.developer);
+    INFO(s.receipt_refusal);
+    REQUIRE(s.receipt_queued);
+    const std::string record = h.rc.profile().leaderboard_outbox.back();
+    INFO(record);
+    const auto r = ParseReceipt(record);
+    REQUIRE(r);
+    CHECK(r->online);
+    CHECK(r->players == 2);
+    CHECK_FALSE(r->completed);
+    CHECK(r->length_id == "short");
+    CHECK(r->partner == kPartner);
+    CHECK(r->total == 15000);
+    CHECK(std::count_if(r->arenas.begin(), r->arenas.end(), [](const ReceiptArena& a) { return a.cleared; }) == 3);
+
+    // Played with developer settings: the save says so, and the record stays here.
+    kept.developer = true;
+    rmre5::saved_board::Put(own, kept);
+    REQUIRE(rmre5::saved_board::Read(own.dump(), back));
+    CHECK(back.developer);
+    // An older save, a broken one and one without a skin have no record to send.
+    own.erase("board");
+    CHECK_FALSE(rmre5::saved_board::Read(own.dump(), back));
+    CHECK_FALSE(rmre5::saved_board::Read("", back));
+    CHECK_FALSE(rmre5::saved_board::Read("[1]", back));
+    CHECK_FALSE(rmre5::saved_board::Read(R"({"skin":"a","board":3})", back));
+    CHECK_FALSE(rmre5::saved_board::Read(R"({"skin":"","board":{}})", back));
+    REQUIRE(rmre5::saved_board::Read(R"({"skin":"a","board":{"arenas":"x","partner":3,"perks":{"p":"q","z":0},"developer":1}})", back));
+    CHECK(back.arenas == -1);
+    CHECK(back.partner.empty());
+    CHECK(back.perks.empty());
+    CHECK_FALSE(back.developer);
 }

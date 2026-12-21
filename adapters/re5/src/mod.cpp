@@ -168,6 +168,7 @@
 #include "online_lobby_gate.h"
 #include "online_lobby_role.h"
 #include "online_save_mark.h"
+#include "online_saved_board.h"
 #include "online_stage_ui_host.h"
 #include "autopilot.h"
 #include "native_menu.h"
@@ -617,6 +618,8 @@ void OnlineRunCardSaveWon(double now);          // the run saved as an arena is 
 void OnlineRunCardSaveAtStop(const char* why);  // ... the host's, when the match stops before the partner's was heard of
 void OnlineRunCardWonIsPast(std::uint64_t epoch);  // ... and none once the next arena is here
 int OnlineSaveMark(const std::string& own);     // where a saved run's part goes on (online_save_mark.h; 0 unreadable)
+rm::Result<rm::RunSummary> BankSavedOnlineRun(rm::RunController& run);  // a saved online run given up: banked, its record sent
+void KeepOnlineDeveloperRun(std::uint64_t run, const std::string& own);  // a saved run going on: developer settings it was played with
 const char* OnlineRunCardLeaving();             // SAVE AND LEAVE agreed: the stop's reason (nullptr: not leaving)
 // Online: each seat's curses as the host's supply message carries them (online_supply_drive.inc; 0 the host's, 1 the guest's);
 // false until known this arena.
@@ -1185,11 +1188,12 @@ int RecordMagazineBonus(std::uintptr_t record);  // its gun's levels' rounds mor
 // A gun the game gives no levels has its levels' bonus rounds on top (per_level magazine: the slot's
 // max is raised, and DriveGunLevelPerks moves them in from the stock after the game's own reload).
 bool ArrowsCounted(std::uint32_t id);  // Krauser's bow (below): its slot's count and maximum are the arrows
+constexpr std::uint32_t kFlamethrowerRecord = 0x0121;
 
 void SyncGunMax(const GridCell& c) {
     const std::uint32_t raw = ReadOr<std::uint32_t>(c.record + re5::off::kSlotItemId, 0);
     if ((raw & 0xFF00) != 0x100 || raw >= 0x150 || ItemStackMax(c.id) != 0 || ArrowsCounted(c.id)) return;
-    if (raw == 0x0121) return;  // the flamethrower: its fuel's maximum is RefuelFlamethrower's (its levels)
+    if (raw == kFlamethrowerRecord) return;  // its fuel's maximum is RefuelFlamethrower's (its levels)
     const int level = ReadOr<std::uint8_t>(c.record + re5::off::kSlotUpgrades + 3, 0);
     if (level >= rm::kGunStatLevels) return;
     const int capacity = GunTables(raw).capacity[static_cast<std::size_t>(level)];
@@ -1411,6 +1415,43 @@ void ApplyOnlineGunSteps(std::uint64_t run, const online_intermission::View& vie
             break;
         }
     }
+}
+
+// A gun out of its player's own storage (2026-12-21, the "Online: the same run as solo" workshop, K1 "own"): delivered as a new
+// record with a full magazine, it takes back the levels it went in with and its rounds; `steps` of its SHOP upgrades are in
+// those, so only newer ones are added after (ApplyOnlineGunSteps).
+void RestoreOnlineKeptGun(std::uint64_t run, const online_intermission::OwnEntry& kept) {
+    if (g_onlineGunLevels.run != run) g_onlineGunLevels = {run, {}, {}};
+    const std::uint32_t id = RecordItemId(kept.item);
+    for (const GridCell& c : ReadGrid()) {
+        if (!c.record || c.id != id || ItemStackMax(c.id) != 0) continue;
+        const WeaponLevels slot = SlotLevels(c.record);
+        WeaponLevels levels = WithoutInfinite({kept.levels0, kept.levels1});
+        for (const std::uint32_t half : levels)
+            for (int byte = 0; byte < 4; ++byte)
+                if (((half >> (8 * byte)) & 0xFF) >= static_cast<std::uint32_t>(rm::kGunStatLevels)) levels = {};  // no level the game's tables have
+        levels[0] |= slot[0] & kInfiniteLevelBit;
+        if (engine::Caps().weaponLevels && levels != slot) {
+            if (!SafeStore(c.record + re5::off::kSlotUpgrades, levels[0]) || !SafeStore(c.record + re5::off::kSlotUpgrades + 4, levels[1])) {
+                RM_LOGW("online storage: %04X's levels could not be written back", c.id);
+                return;
+            }
+            SyncGunMax(c);
+        }
+        g_onlineGunLevels.applied[id] = kept.steps;
+        const int max = ReadOr<std::int32_t>(c.record + re5::off::kSlotMax, 0);
+        // The longbow's arrows and the flamethrower's fuel have a maximum of their own, raised on a later frame (DriveArrows,
+        // RefuelFlamethrower; a bow just made holds 1): what went in comes back whole, one never made stays as it was made.
+        const bool ownMaximum = ArrowsCounted(c.id) || c.id == kFlamethrowerRecord;
+        int rounds = max > 0 ? std::min<int>(kept.count, max) : -1;
+        if (ownMaximum) rounds = kept.count < online_inventory::kMaxCount ? kept.count : -1;
+        if (rounds > max) SafeStore<std::int32_t>(c.record + re5::off::kSlotMax, rounds);
+        if (rounds >= 0) SafeStore<std::int32_t>(c.record + re5::off::kSlotCount, rounds);
+        RM_LOGI("online storage: %04X is back as it went in: levels %08X %08X (%u SHOP steps), %d of %d rounds", c.id, levels[0], levels[1],
+                static_cast<unsigned>(kept.steps), rounds, max);
+        return;
+    }
+    RM_LOGW("online storage: %04X came out but is not in the grid", id);
 }
 
 // A SHOP upgrade shows on the gun right away, wherever it was bought from.
@@ -8599,7 +8640,7 @@ private:
     void AbandonOnlineSaved(rm::RunController& run) {
         const auto* saved = run.OnlineContinue();
         if (saved == nullptr) return;
-        const auto receipt = run.BankOnlineEarnings(saved->first_epoch, false);
+        const auto receipt = BankSavedOnlineRun(run);
         if (receipt.ok()) {
             RM_LOGI("online resume: the saved run was abandoned and banked (%lld credits)", static_cast<long long>(receipt->credits_banked));
             g->toasts.Push("Banked " + std::to_string(receipt->credits_banked) + " Rogue credits.");

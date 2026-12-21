@@ -254,24 +254,24 @@ TEST_CASE("ORGANIZE offers PUT IN TEAM BOX for a picked consumable and lists the
     organizer.SetBox(view);
     organizer.NameBox({{0x0301, {"Green Herb", "herb"}}});
     auto screen = organizer.Build("P1");
-    // Nothing picked: the grid, the box's entry, BACK.
-    REQUIRE(screen.items.size() == grid.size() + 2);
-    CHECK(screen.items[grid.size()].label == "Green Herb");
-    CHECK(screen.items[grid.size()].gameItem == 0x0301);
-    CHECK(screen.items[grid.size()].detail == "TEAM BOX  x1");
-    CHECK_FALSE(screen.items[grid.size()].locked);
+    // Nothing picked: the grid, the player's own storage's sign, the box's entry, BACK.
+    REQUIRE(screen.items.size() == grid.size() + 3);
+    CHECK(screen.items[grid.size() + 1].label == "Green Herb");
+    CHECK(screen.items[grid.size() + 1].gameItem == 0x0301);
+    CHECK(screen.items[grid.size() + 1].detail == "TEAM BOX  x1");
+    CHECK_FALSE(screen.items[grid.size() + 1].locked);
     // The gun picked: no PUT IN TEAM BOX, and the box's entries wait.
     REQUIRE(organizer.Decide(0).outcome == nativemenu::Outcome::Refresh);
     screen = organizer.Build("P1");
     CHECK(organizer.StoreIndex() < 0);
     CHECK(std::none_of(screen.items.begin(), screen.items.end(), [](const auto& i) { return i.key == "inventory:store"; }));
     REQUIRE(organizer.Decide(0).outcome == nativemenu::Outcome::Refresh);  // put back
-    // The rounds picked: PUT IN TEAM BOX after SELL.
+    // The rounds picked: PUT IN TEAM BOX after SELL and MOVE TO STORAGE.
     organizer.info.prices[1] = 300;
     REQUIRE(organizer.Decide(1).outcome == nativemenu::Outcome::Refresh);
     screen = organizer.Build("P1");
     const int store = organizer.StoreIndex();
-    REQUIRE(store == organizer.SellIndex() + 1);
+    REQUIRE(store == organizer.SellIndex() + 2);
     CHECK(screen.items[static_cast<std::size_t>(store)].key == "inventory:store");
     CHECK(screen.items[static_cast<std::size_t>(organizer.BoxIndex())].locked);  // the box waits while one is picked
     REQUIRE(organizer.Decide(store).outcome == nativemenu::Outcome::Refresh);

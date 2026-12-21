@@ -261,6 +261,7 @@ if(RM_BUILD_TESTS)
         tests/test_rarity.cpp
         tests/test_coop.cpp
         tests/test_own_wallets.cpp
+        tests/test_online_storage.cpp
         tests/test_boss_holds.cpp
         tests/test_combo_hold.cpp
         tests/test_bag_reload.cpp

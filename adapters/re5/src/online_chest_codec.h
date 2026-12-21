@@ -25,6 +25,7 @@ struct State {
     std::uint32_t count = 0;
     std::int64_t supplies = 0;
     std::uint32_t receipt = 0;
+    bool stored = false;  // what the opener had no room for is in its own storage, not sold (2026-12-21, K1 "own")
     bool operator==(const State&) const = default;
 };
 
@@ -35,7 +36,7 @@ using online_inventory::Binding;
 inline bool Valid(const State& s) {
     return s.epoch && s.revision && !(s.opened & ~s.sites) &&
            s.outcome <= Outcome::Finished && (s.acknowledged == 0) == (s.outcome == Outcome::None) &&
-           (s.outcome == Outcome::Opened || (!s.item && !s.receipt && !s.supplies)) &&
+           (s.outcome == Outcome::Opened || (!s.item && !s.receipt && !s.supplies && !s.stored)) && !(s.stored && s.receipt) &&
            s.supplies >= 0 && (s.item == 0) == (s.count == 0) && s.count <= online_inventory::kMaxCount &&
            (s.receipt != 0) == (s.count != 0) &&
            (!s.count || (s.receipt == s.acknowledged && online_inventory::ShopConsumable(s.item)));
@@ -73,6 +74,7 @@ inline bool Encode(const Binding& b, const State& s, Packet& p) {
     online_inventory::Write32(p.data() + 68, s.count);
     online_inventory::Write64(p.data() + 72, s.supplies);
     online_inventory::Write32(p.data() + 80, s.receipt);
+    p[84] = s.stored ? 1 : 0;
     return true;
 }
 
@@ -95,7 +97,7 @@ inline bool Decode(const Binding& b, const Packet& p, State& out) {
     State candidate{b.epoch, online_inventory::Read32(p.data() + 32),
                     online_inventory::Read64(p.data() + 48), online_inventory::Read64(p.data() + 56),
                     online_inventory::Read32(p.data() + 40), static_cast<Outcome>(p[37]), online_inventory::Read16(p.data() + 64),
-                    online_inventory::Read32(p.data() + 68), static_cast<std::int64_t>(supplies), online_inventory::Read32(p.data() + 80)};
+                    online_inventory::Read32(p.data() + 68), static_cast<std::int64_t>(supplies), online_inventory::Read32(p.data() + 80), p[84] != 0};
     if (!FromPeer(b, p, candidate)) return false;
     out = candidate;
     return true;
@@ -113,7 +115,7 @@ struct Exchange {
             if (s.revision == state->revision) return s == *state;
             if (s.acknowledged == state->acknowledged &&
                 (s.outcome != state->outcome || s.item != state->item || s.count != state->count ||
-                 s.supplies != state->supplies || s.receipt != state->receipt)) return false;
+                 s.supplies != state->supplies || s.receipt != state->receipt || s.stored != state->stored)) return false;
         }
         if (s.acknowledged && (!request || s.acknowledged > request->revision)) return false;
         if (s.acknowledged && s.acknowledged == request->revision &&

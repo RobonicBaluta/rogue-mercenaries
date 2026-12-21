@@ -44,12 +44,18 @@ inline bool EndsSession(Phase phase) {
 // item there and plans what the stop gives that player against it). PickStop: the seat's own pick `choice` after the stop.
 // Give (2026-12-21, the "Online: the same run as solo" workshop's M1 "give"): online_run::kGiveNaira of the player's own Naira to
 // the partner, in the shop.
+// Keep and SellKept (2026-12-21, that workshop's K1 "own"): ORGANIZE's own storage, one for each player, guns too. Keep: the item
+// of the owner's grid cell `choice` into it, as a Store; SellKept: the entry whose id is `choice` sold out of it. A Take names an
+// entry of either (the ids are one series).
+// A Purchase without a grid (its revision zero) is for the buyer's own storage: its bag has no room for it.
 enum class Kind : std::uint8_t { Purchase = 1, Reroll, LeaveShop, VoteRoute, ReadyForMap, BuyRewardToken, BuyHeal, Upgrade, ChooseElement, Sell,
-                                 Store, Take, VoteStop, PickStop, Give };
+                                 Store, Take, VoteStop, PickStop, Give, Keep, SellKept };
 // The actions that carry the player's grid (its revision non-zero).
 constexpr bool CarriesGrid(Kind k) {
-    return k == Kind::Purchase || k == Kind::Sell || k == Kind::Store || k == Kind::Take || k == Kind::VoteStop || k == Kind::PickStop;
+    return k == Kind::Purchase || k == Kind::Sell || k == Kind::Store || k == Kind::Take || k == Kind::VoteStop || k == Kind::PickStop || k == Kind::Keep;
 }
+// A firearm (what the storage keeps with its rounds and levels), by its item or its record.
+constexpr bool GunItem(std::uint16_t item) { return (item >> 8) == 1 && !online_inventory::ShopConsumable(item); }
 // The team box's entries in a view: both seats' views carry the same box.
 constexpr std::size_t kBoxSlots = 16;
 struct BoxEntry {
@@ -57,6 +63,16 @@ struct BoxEntry {
     std::uint16_t item = 0;   // a ShopConsumable
     std::uint16_t count = 0;
     bool operator==(const BoxEntry&) const = default;
+};
+// The player's own storage in its shop view (format 16): each PC its own player's.
+constexpr std::size_t kOwnSlots = 24, kOwnGuns = 8;
+struct OwnEntry {
+    std::uint8_t id = 0;     // its own among the storage and the team box (a Take or a SellKept names it)
+    std::uint16_t item = 0;  // a ShopConsumable, or a gun
+    std::uint16_t count = 0; // a gun's: the rounds in it (online_inventory::kMaxCount: a full magazine)
+    std::uint32_t levels0 = 0, levels1 = 0;  // a gun's own level bytes, which its PC writes back into the record it makes
+    std::uint8_t steps = 0;  // the SHOP steps already in them (GunStep)
+    bool operator==(const OwnEntry&) const = default;
 };
 constexpr std::uint8_t kRandomElement = 2;
 constexpr std::uint16_t kEvolvedElement = 0x100;
@@ -128,7 +144,7 @@ struct StopBlock {
 
 // One of the seat's guns and its SHOP upgrade steps (its run level less one): the owner raises that gun's record by the
 // steps it has not applied yet. `gun` is the low byte of its item (0x01xx).
-constexpr std::size_t kMaxGunSteps = 7;
+constexpr std::size_t kMaxGunSteps = 16;  // 7 until the storage kept guns beside the bag's (format 16)
 struct GunStep {
     std::uint8_t gun = 0;
     std::uint8_t steps = 0;
@@ -136,10 +152,12 @@ struct GunStep {
 };
 // One of the seat's guns and its tier (2026-12-20): ORGANIZE prices its sale at it, as the host pays (the guest's showed a
 // Common gun's price with a "+"). `gun` the low byte of its item, `rarity` rm::RarityIndex.
-constexpr std::size_t kMaxGunTiers = 8;
+// `kept`: it lies in the player's own storage (a gun due back each arena is not put into the bag then: online_restock.h).
+constexpr std::size_t kMaxGunTiers = 16;
 struct GunTier {
     std::uint8_t gun = 0;
     std::uint8_t rarity = 0;
+    bool kept = false;
     bool operator==(const GunTier&) const = default;
 };
 
@@ -176,6 +194,8 @@ struct View {
     bool ownWallets = false;
     std::uint8_t gifts = 0;
     std::uint64_t partnerSupplies = 0;
+    std::uint8_t ownCount = 0;  // the player's own storage, in the shop (format 16)
+    std::array<OwnEntry, kOwnSlots> own{};
     // Solo's screens online (2026-12-21, format 13): the whole run map on the vote (Route), the run's summary at its end
     // (Finished); each PC names them from its own content (online_run_screens.h).
     online_screens::RunMap map;

@@ -88,7 +88,7 @@ struct OnlineArenaChests {
     }
 
     // A positive return is verified in the owner's native grid. A busy action or an
-    // unreadable inventory changes nothing. After five seconds, grant its sale value.
+    // unreadable inventory changes nothing. After five seconds it goes to the player's own storage (sold when that is full).
     std::optional<int> Deliver(unsigned site, std::uint16_t item, std::uint32_t count, double now) {
         if (!count) return 0;
         if (grantSince < 0) grantSince = now;
@@ -142,7 +142,7 @@ struct OnlineArenaChests {
         return 0; // native preflight refused before any change
     }
 
-    void Notice(unsigned site, const Loot& loot, std::uint32_t received, std::int64_t totalSupplies) const {
+    void Notice(unsigned site, const Loot& loot, std::uint32_t received, std::int64_t totalSupplies, bool stored = false) const {
         const auto outcome = loot.outcome;
         // With own wallets a chest's Naira is split between the two players: the card says this one's part.
         if (ownWallets) totalSupplies = (totalSupplies + 1) / 2;
@@ -161,13 +161,13 @@ struct OnlineArenaChests {
                 }
             }
             if (totalSupplies > 0) card.parts.push_back(NairaPart(totalSupplies));
-            if (received < loot.count) card.note = std::to_string(loot.count - received) + " SOLD";
+            if (received < loot.count) card.note = std::to_string(loot.count - received) + (stored ? " IN YOUR STORAGE" : " SOLD");
             PushLoot(0, std::move(card), Now());
         }
-        RM_LOGI("online chest: %s epoch=%llu site=%u outcome=%u supplies=%lld item=%04X delivered=%u/%u",
+        RM_LOGI("online chest: %s epoch=%llu site=%u outcome=%u supplies=%lld item=%04X delivered=%u/%u%s",
                 host ? "host" : "guest", static_cast<unsigned long long>(state.epoch), site,
                 static_cast<unsigned>(outcome), static_cast<long long>(totalSupplies),
-                static_cast<unsigned>(loot.item), received, loot.count);
+                static_cast<unsigned>(loot.item), received, loot.count, stored ? ", the rest in the storage" : "");
     }
 
     bool Host(online_run::HostSession& session, bool active, double now) {
@@ -178,8 +178,9 @@ struct OnlineArenaChests {
                 if (active || session.ChestDeliveryPending(1)) return false;
                 state.outcome = Outcome::Finished;
                 state.supplies = 0;
+                state.stored = false;
             } else if (peer->kind == Kind::Receipt) {
-                const auto sale = session.SettleChestItem(1, peer->site, peer->delivered);
+                const auto sale = session.SettleChestItem(1, peer->site, peer->delivered, &state.stored);
                 if (!sale) return false;
                 state.supplies += *sale;
                 state.item = 0; state.count = state.receipt = 0;
@@ -187,6 +188,7 @@ struct OnlineArenaChests {
                 const auto loot = session.OpenChestSite(1, peer->site, now);
                 state.outcome = loot.outcome; state.item = loot.item; state.count = loot.count;
                 state.supplies = loot.supplies; state.receipt = loot.count ? peer->revision : 0;
+                state.stored = false;
             }
             state.acknowledged = peer->revision;
             changed = true;
@@ -200,9 +202,10 @@ struct OnlineArenaChests {
             const auto got = Deliver(localSite, localLoot->item, localLoot->count, now);
             if (got) {
                 if (*got < 0) return false;
-                const auto sale = localLoot->count ? session.SettleChestItem(0, localSite, *got) : std::optional<std::int64_t>{0};
+                bool stored = false;
+                const auto sale = localLoot->count ? session.SettleChestItem(0, localSite, *got, &stored) : std::optional<std::int64_t>{0};
                 if (!sale) return false;
-                Notice(localSite, *localLoot, *got, localLoot->supplies + *sale);
+                Notice(localSite, *localLoot, *got, localLoot->supplies + *sale, stored);
                 localLoot.reset();
             }
         }
@@ -235,7 +238,7 @@ struct OnlineArenaChests {
             } else {
                 if (pending->kind == Kind::Receipt) {
                     if (!guestLoot || state.supplies < guestLoot->supplies) return false;
-                    Notice(pending->site, *guestLoot, pending->delivered, state.supplies);
+                    Notice(pending->site, *guestLoot, pending->delivered, state.supplies, state.stored);
                     guestLoot.reset();
                 }
                 pending.reset();

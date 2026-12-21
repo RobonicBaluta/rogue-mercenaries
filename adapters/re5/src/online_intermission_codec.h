@@ -1,5 +1,8 @@
 #pragma once
 
+// View format 16 (2026-12-21, the "Online: the same run as solo" workshop's K1 "own"): the player's own storage after the run's
+// end, sixteen guns' steps and tiers (a tier's top bit: the gun lies in the storage), the Keep and SellKept actions, a Purchase
+// without a grid for the storage. Format 15: each player's own Naira.
 // View format 14 (2026-12-21, the workshop's L, desk online-runs-on-the-boards-with-bounty): the run's end carries each
 // player's shopping and curses and the team's purse (online_screens::RunEnd), for each PC's run's end's feats.
 // View format 13 (2026-12-21, the "Online: the same run as solo" workshop's V, desk online-screens-as-solo-s-stage-clear-run):
@@ -54,12 +57,15 @@ constexpr std::size_t kSalePercentOffset = kGunTiersOffset + 1 + kMaxGunTiers * 
 constexpr std::size_t kWalletsOffset = kSalePercentOffset + 1;  // own wallets, gifts, the partner's Naira
 constexpr std::size_t kTraitsOffset = kWalletsOffset + 10;
 // The rows' traits, in row order: each row's mask (1 its gun, 2 its refined gun), then those guns (online_traits::Put); then
-// the run map (online_screens::PutMap: one zero byte without one) and the run's end (PutEnd: one zero byte without one); zero
-// after them up to the destination byte.
+// the run map (online_screens::PutMap: one zero byte without one), the run's end (PutEnd: one zero byte without one) and the own
+// storage (its count, then its entries: kOwnItemSize a consumable, kOwnGunSize a gun); zero after them up to the destination byte.
 constexpr std::size_t kTraitsRoom = kBodySize - 1 - kTraitsOffset;
 constexpr std::uint8_t kTraitGun = 1, kTraitRefined = 2;
-constexpr std::uint8_t kViewFormat = 15;  // 14 until each player's own Naira (2026-12-21)
-static_assert(kTraitsOffset + 512 <= kBodySize - 1, "room for the rows' traits before the destination byte");
+constexpr std::size_t kOwnItemSize = 5, kOwnGunSize = 14;
+constexpr std::uint8_t kKeptGun = 0x80;  // GunTier::kept, in its rarity's byte
+constexpr std::uint8_t kViewFormat = 16;  // 15 until the own storage (2026-12-21)
+static_assert(kTraitsOffset + 512 + 1 + kOwnGuns * kOwnGunSize + (kOwnSlots - kOwnGuns) * kOwnItemSize <= kBodySize - 1,
+              "room for the rows' traits and a full storage before the destination byte");
 static_assert(10 + online_inventory::kPacketSize <= kChunk);
 using Packet = std::array<std::uint8_t, kPacketSize>;
 using Body = std::array<std::uint8_t, kBodySize>;
@@ -70,7 +76,8 @@ inline bool Printable(const std::string& s, std::size_t max) { return s.size() <
 inline bool ValidKind(Kind k) {
     return k == Kind::Purchase || k == Kind::Reroll || k == Kind::LeaveShop || k == Kind::VoteRoute || k == Kind::ReadyForMap ||
            k == Kind::BuyRewardToken || k == Kind::BuyHeal || k == Kind::Upgrade || k == Kind::ChooseElement || k == Kind::Sell ||
-           k == Kind::Store || k == Kind::Take || k == Kind::VoteStop || k == Kind::PickStop || k == Kind::Give;
+           k == Kind::Store || k == Kind::Take || k == Kind::VoteStop || k == Kind::PickStop || k == Kind::Give || k == Kind::Keep ||
+           k == Kind::SellKept;
 }
 // A route row's look (kLookRoutePrefix and a name of the run map's tag).
 inline bool ValidLookRoute(const std::string& catalogId) {
@@ -78,7 +85,9 @@ inline bool ValidLookRoute(const std::string& catalogId) {
     return !look.empty() && look.size() <= kLookNameLimit && Printable(catalogId, kCatalogLimit);
 }
 // The actions ORGANIZE sends: no view row offers them.
-constexpr bool OrganizerKind(Kind k) { return k == Kind::Sell || k == Kind::Store || k == Kind::Take; }
+constexpr bool OrganizerKind(Kind k) {
+    return k == Kind::Sell || k == Kind::Store || k == Kind::Take || k == Kind::Keep || k == Kind::SellKept;
+}
 // The team box: its entries in order, each a consumable with a count and an id of its own; nothing after them.
 inline bool ValidBox(const View& v) {
     if (v.boxCount > kBoxSlots) return false;
@@ -93,6 +102,33 @@ inline bool ValidBox(const View& v) {
             if (v.box[j].id == e.id) return false;
     }
     return true;
+}
+// The own storage: in the shop alone, one entry a kind, each id its own (the team box's too); a consumable has a count and no
+// levels, a gun may be empty; at most kOwnGuns guns; nothing after them.
+inline bool ValidOwn(const View& v) {
+    if (v.ownCount > kOwnSlots || (v.ownCount && v.phase != Phase::Shop)) return false;
+    std::size_t guns = 0;
+    for (std::size_t i = 0; i < kOwnSlots; ++i) {
+        const auto& e = v.own[i];
+        if (i >= v.ownCount) {
+            if (!(e == OwnEntry{})) return false;
+            continue;
+        }
+        const bool gun = GunItem(e.item);
+        guns += gun;
+        if (!e.id || e.count > online_inventory::kMaxCount || e.steps > 60 ||
+            (!gun && (!online_inventory::ShopConsumable(e.item) || !e.count || e.levels0 || e.levels1 || e.steps))) return false;
+        for (std::size_t j = 0; j < i; ++j)
+            if (v.own[j].id == e.id || v.own[j].item == e.item) return false;
+        for (std::size_t j = 0; j < v.boxCount && j < kBoxSlots; ++j)
+            if (v.box[j].id == e.id) return false;
+    }
+    return guns <= kOwnGuns;
+}
+inline std::size_t OwnBytes(const View& v) {
+    std::size_t n = 1;
+    for (std::size_t i = 0; i < v.ownCount && i < kOwnSlots; ++i) n += GunItem(v.own[i].item) ? kOwnGunSize : kOwnItemSize;
+    return n;
 }
 constexpr int kElementKinds = 5;  // rm::Element's (kAllElements)
 inline bool ValidPhase(Phase p) {
@@ -119,8 +155,8 @@ inline std::size_t TraitsBytes(const View& v) {
     for (std::size_t i = 0; i < v.count && i < kMaxRows; ++i) n += 1 + online_traits::Size(v.rows[i].gun) + online_traits::Size(v.rows[i].refined);
     return n;
 }
-// The bytes after the rows' traits: the run map's and the run's end's (format 13; the run end's seats since 14).
-inline std::size_t ScreensBytes(const View& v) { return online_screens::MapBytes(v.map) + online_screens::EndBytes(v.runEnd); }
+// The bytes after the rows' traits: the run map's and the run's end's (format 13; the run end's seats since 14), the storage's.
+inline std::size_t ScreensBytes(const View& v) { return online_screens::MapBytes(v.map) + online_screens::EndBytes(v.runEnd) + OwnBytes(v); }
 // Drops traits from the last rows that have them until they fit (those rows keep their text): the host's view always sends.
 inline void FitTraits(View& v) {
     for (std::size_t i = std::min<std::size_t>(v.count, kMaxRows); i-- > 0 && TraitsBytes(v) + ScreensBytes(v) > kTraitsRoom;) {
@@ -154,7 +190,7 @@ inline bool ValidGunTiers(const View& v) {
     return true;
 }
 inline bool ValidView(const View& v) {
-    if (v.gunStepCount > kMaxGunSteps || !ValidBox(v) || !ValidStop(v) || !ValidGunTiers(v)) return false;
+    if (v.gunStepCount > kMaxGunSteps || !ValidBox(v) || !ValidOwn(v) || !ValidStop(v) || !ValidGunTiers(v)) return false;
     // The run map on the vote alone, its choices among the rows; the run's summary at the run's end alone.
     if (!online_screens::ValidMap(v.map, v.count) || (!v.map.layers.empty() && v.phase != Phase::Route)) return false;
     if (!online_screens::ValidEnd(v.runEnd) || (v.runEnd.known && v.phase != Phase::Finished)) return false;
@@ -225,15 +261,20 @@ inline bool ValidAction(const Action& a) {
     return a.epoch && a.request && a.viewRevision && ValidKind(a.kind) &&
            // ReadyForMap's choice: the destination's wire code (online_maps::WireCode).
            (a.kind != Kind::ReadyForMap || online_maps::Supported(online_maps::FromWire(a.choice))) &&
-           (CarriesGrid(a.kind) == (a.inventoryRevision != 0)) &&
-           (CarriesGrid(a.kind) || a.buyerGrid == online_inventory::Inventory{}) &&
+           // (a Purchase for the storage has no grid)
+           (CarriesGrid(a.kind) == (a.inventoryRevision != 0) || (a.kind == Kind::Purchase && !a.inventoryRevision)) &&
+           (a.inventoryRevision || a.buyerGrid == online_inventory::Inventory{}) &&
            // A sale names a cell of the seller's grid with an item in it (a gun may be empty).
            (a.kind != Kind::Sell || (a.choice < online_inventory::kCells && a.buyerGrid[a.choice].item != 0)) &&
            // What goes in the team box is a cell of the owner's grid holding something the box takes.
            (a.kind != Kind::Store || (a.choice < online_inventory::kCells && a.buyerGrid[a.choice].count != 0 &&
                                       online_inventory::ShopConsumable(a.buyerGrid[a.choice].item))) &&
-           // What comes out of it is an entry by its id.
-           (a.kind != Kind::Take || a.choice != 0) && (a.kind != Kind::Give || a.choice == 0);
+           // What goes in the player's own storage: that, or a gun (it may be empty).
+           (a.kind != Kind::Keep || (a.choice < online_inventory::kCells &&
+                                     (GunItem(a.buyerGrid[a.choice].item) ||
+                                      (a.buyerGrid[a.choice].count != 0 && online_inventory::ShopConsumable(a.buyerGrid[a.choice].item))))) &&
+           // What comes out of either is an entry by its id.
+           (a.kind != Kind::Take || a.choice != 0) && (a.kind != Kind::SellKept || a.choice != 0) && (a.kind != Kind::Give || a.choice == 0);
 }
 inline bool PutText(std::uint8_t* p, const std::string& s, std::size_t limit) {
     if (!Printable(s, limit)) return false;
@@ -282,7 +323,7 @@ inline bool EncodeBody(const View& v, Body& body) {
     body[kGunTiersOffset] = v.gunTierCount;
     for (std::size_t i = 0; i < v.gunTierCount; ++i) {
         body[kGunTiersOffset + 1 + i * 2] = v.gunTiers[i].gun;
-        body[kGunTiersOffset + 2 + i * 2] = v.gunTiers[i].rarity;
+        body[kGunTiersOffset + 2 + i * 2] = static_cast<std::uint8_t>(v.gunTiers[i].rarity | (v.gunTiers[i].kept ? kKeptGun : 0));
     }
     body[kSalePercentOffset] = v.salePercent;
     body[kWalletsOffset] = v.ownWallets ? 1 : 0;
@@ -299,6 +340,20 @@ inline bool EncodeBody(const View& v, Body& body) {
             if (row.refined.known && !online_traits::Put(t, end, row.refined)) return false;
         }
         if (!online_screens::PutMap(t, end, v.map) || !online_screens::PutEnd(t, end, v.runEnd)) return false;
+        if (static_cast<std::size_t>(end - t) < OwnBytes(v)) return false;
+        *t++ = v.ownCount;
+        for (std::size_t i = 0; i < v.ownCount; ++i) {
+            const auto& e = v.own[i];
+            t[0] = e.id;
+            Write16(t + 1, e.item);
+            Write16(t + 3, e.count);
+            t += kOwnItemSize;
+            if (!GunItem(e.item)) continue;
+            Write32(t, e.levels0);
+            Write32(t + 4, e.levels1);
+            t[8] = e.steps;
+            t += kOwnGunSize - kOwnItemSize;
+        }
     }
     body.back() = code(v.destination);
     Write64(body.data() + 4, v.supplies); Write32(body.data() + 12, v.acknowledged);
@@ -356,7 +411,10 @@ inline bool DecodeBody(const Body& body, std::uint64_t epoch, std::uint32_t revi
     v.freeRestocks = body[kFreeRestocksOffset];
     v.gunTierCount = body[kGunTiersOffset];
     if (v.gunTierCount > kMaxGunTiers) return false;
-    for (std::size_t i = 0; i < kMaxGunTiers; ++i) v.gunTiers[i] = {body[kGunTiersOffset + 1 + i * 2], body[kGunTiersOffset + 2 + i * 2]};
+    for (std::size_t i = 0; i < kMaxGunTiers; ++i) {
+        const std::uint8_t tier = body[kGunTiersOffset + 2 + i * 2];
+        v.gunTiers[i] = {body[kGunTiersOffset + 1 + i * 2], static_cast<std::uint8_t>(tier & ~kKeptGun), (tier & kKeptGun) != 0};
+    }
     v.salePercent = body[kSalePercentOffset];
     if (body[kWalletsOffset] > 1) return false;
     v.ownWallets = body[kWalletsOffset] != 0;
@@ -373,6 +431,21 @@ inline bool DecodeBody(const Body& body, std::uint64_t epoch, std::uint32_t revi
             if ((mask & kTraitRefined) && !online_traits::Get(t, end, v.rows[i].refined)) return false;
         }
         if (!online_screens::GetMap(t, end, v.map) || !online_screens::GetEnd(t, end, v.runEnd)) return false;
+        if (t >= end || (v.ownCount = *t++) > kOwnSlots) return false;
+        for (std::size_t i = 0; i < v.ownCount; ++i) {
+            auto& e = v.own[i];
+            if (static_cast<std::size_t>(end - t) < kOwnItemSize) return false;
+            e.id = t[0];
+            e.item = Read16(t + 1);
+            e.count = Read16(t + 3);
+            t += kOwnItemSize;
+            if (!GunItem(e.item)) continue;
+            if (static_cast<std::size_t>(end - t) < kOwnGunSize - kOwnItemSize) return false;
+            e.levels0 = Read32(t);
+            e.levels1 = Read32(t + 4);
+            e.steps = t[8];
+            t += kOwnGunSize - kOwnItemSize;
+        }
         if (std::any_of(t, end, [](auto b) { return b != 0; })) return false;
     }
     v.gunStepCount = body[kGunStepsOffset];
@@ -411,7 +484,7 @@ inline bool EncodeAction(const Binding& b, const Action& a, Packet& packet) {
     if (b.epoch != a.epoch || !ValidAction(a) || !Header(packet, b, Type::Action, a.request, 0)) return false;
     Write32(packet.data() + kHeader, a.viewRevision); Write32(packet.data() + kHeader + 4, a.inventoryRevision);
     packet[kHeader + 8] = static_cast<std::uint8_t>(a.kind); packet[kHeader + 9] = a.choice;
-    if (CarriesGrid(a.kind)) {
+    if (a.inventoryRevision) {
         online_inventory::Packet grid{};
         const online_inventory::Message snapshot{b.localSlot, b.localSlot, online_inventory::Type::Snapshot,
             b.localChallenge, b.peerChallenge, b.epoch, a.inventoryRevision, a.buyerGrid};
@@ -437,7 +510,7 @@ inline bool DecodeAction(const Binding& b, const Packet& p, Action& out) {
     Action a{b.epoch, Read32(p.data()+kHeader), e.revision, static_cast<Kind>(p[kHeader+8]),
              p[kHeader+9], Read32(p.data()+kHeader+4)};
     std::size_t used = kHeader + 10;
-    if (CarriesGrid(a.kind)) {
+    if (a.inventoryRevision && CarriesGrid(a.kind)) {
         online_inventory::Message snapshot;
         if (!online_inventory::Decode(p.data() + used, online_inventory::kPacketSize, snapshot) ||
             snapshot.type != online_inventory::Type::Snapshot || !online_inventory::FromPeer(b, snapshot) ||

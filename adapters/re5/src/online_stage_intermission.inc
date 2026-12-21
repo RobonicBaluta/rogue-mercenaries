@@ -19,6 +19,15 @@ int TakeAmmo(std::uint32_t ammo, int want);
 // workshop, T6 "desk").
 void TestGuideSawView(const online_intermission::View& view, bool host);
 
+bool OnlineRunWentOn();  // this match's run came from a save (online_stage_engine_runtime.inc)
+
+// What this PC's player's own storage held in the last shop view of the run (item -> how many): what came in by itself is told.
+struct OnlineKeptSeen {
+    std::uint64_t run = 0;
+    std::map<std::uint32_t, int> counts;
+};
+OnlineKeptSeen g_onlineKeptSeen;
+
 // The native session remains live after clear. Each device owns its inventory;
 // the existing Rogue HostSession owns the commands, supplies and route result.
 class OnlineStageIntermission {
@@ -109,7 +118,8 @@ private:
         std::uint32_t grant = 0;
         std::int64_t price = 0;  // what the shared wallet paid (refunded if the delivery is dropped)
         bool box = false;        // taken out of the team box (back in it if the delivery is dropped)
-        bool stop = false;       // an item from a "?" stop (2026-12-09): no request; a drop goes to the box or the Naira
+        bool stop = false;       // an item from a "?" stop (2026-12-09): no request; a drop goes to the storage, the box or the Naira
+        bool kept = false;       // taken out of the player's own storage (still in it if the delivery is dropped)
     };
 
     bool TickHost(double now) {
@@ -124,7 +134,8 @@ private:
             }
             if (state == online_stage::Delivery::Failed) {
                 // M11b A2: a dropped delivery gives its price back (a take from the team box goes back in it) and the shop goes on.
-                if (!inventory_.TakeDropped(seat) || !(purchase->box ? ReturnToBox(seat, *purchase) : Refund(seat, *purchase))) return false;
+                if (!inventory_.TakeDropped(seat) || !(purchase->kept  ? StaysKept(seat, *purchase)
+                                                       : purchase->box ? ReturnToBox(seat, *purchase) : Refund(seat, *purchase))) return false;
                 purchase.reset();
                 continue;
             }
@@ -179,8 +190,16 @@ private:
             });
             bool doesNotFit = false;
             const char* refused = nullptr;
-            const auto grid = row == end ? std::nullopt : inventory_.GuestPurchaseGrid(action->request, *row, doesNotFit, &refused);
-            if (!grid) {
+            // One sent for the storage is sent again as it was, whatever the bag says now: the host may have paid for it already.
+            const bool sentKept = keptPurchase_ == action->request;
+            const auto grid = sentKept || row == end ? std::nullopt : inventory_.GuestPurchaseGrid(action->request, *row, doesNotFit, &refused);
+            // No room in the bag: into this player's own storage, as solo (sent without a grid); the host says when that is full.
+            const bool toStorage = sentKept || (!grid && doesNotFit);
+            if (toStorage && keptPurchase_ != action->request) {
+                keptPurchase_ = action->request;
+                RM_LOGI("online shop: guest request %u has no room in the bag (%s): for its own storage", action->request, refused ? refused : "?");
+            }
+            if (!grid && !toStorage) {
                 if (g_onlineStageUiHost.ViewModel().DeclineUnsentPurchase(action->request, doesNotFit)) {
                     RM_LOGW("online shop: guest request %u not sent (%s%s%s); funds unchanged", action->request,
                             doesNotFit ? "item does not fit" : "inventory or offer unavailable", refused ? ": " : "", refused ? refused : "");
@@ -188,12 +207,29 @@ private:
                 }
                 return true;
             }
+            if (grid) {
+                action->inventoryRevision = action->request;
+                action->buyerGrid = *grid;
+            }
+        }
+        if (const auto kept = action->kind == online_intermission::Kind::Take ? OwnEntryOf(*incoming, action->choice) : std::nullopt) {
+            // Out of this player's own storage (2026-12-21): what fits of it goes to the bag, the rest stays.
+            const char *why = nullptr, *refused = nullptr;
+            const auto grid = inventory_.GuestKeptGrid(action->request, *kept, &why, &refused);
+            if (!grid) {
+                if (g_onlineStageUiHost.ViewModel().DeclineUnsentTake(action->request, why)) {
+                    RM_LOGW("online storage: guest request %u not sent (%s %s)", action->request, why, refused ? refused : "");
+                    g_onlineStageUiHost.RequestRefresh();
+                }
+                return true;
+            }
+            taking_ = kept;
             action->inventoryRevision = action->request;
             action->buyerGrid = *grid;
-        }
-        if (action->kind == online_intermission::Kind::Take) {
+        } else if (action->kind == online_intermission::Kind::Take) {
             // M11b B5: an entry of the team box, planned against this grid as a purchase is (it must fit before the host
             // takes it out of the box).
+            taking_.reset();
             const auto end = incoming->box.begin() + incoming->boxCount;
             const auto entry = std::find_if(incoming->box.begin(), end, [&](const auto& e) { return e.id == action->choice; });
             bool doesNotFit = false;
@@ -256,10 +292,20 @@ private:
                         static_cast<unsigned>(action->choice) + 1, row == end ? "?" : row->title.c_str());
             }
         }
-        if (TakesFromCell(action->kind) && !OwnCellStillThere(*action)) return true;
+        // (once sent it is not withdrawn: the host may have paid for it or kept it already)
+        if (TakesFromCell(action->kind) && sentCell_ != action->request) {
+            if (!OwnCellStillThere(*action)) return true;
+            sentCell_ = action->request;
+        }
         nextSend_ = now + 1.0;
         netprobe::SendIntermissionAction(*action);
         return true;
+    }
+
+    static std::optional<online_intermission::OwnEntry> OwnEntryOf(const online_intermission::View& view, std::uint8_t id) {
+        for (std::size_t i = 0; i < view.ownCount && i < view.own.size(); ++i)
+            if (view.own[i].id == id) return view.own[i];
+        return std::nullopt;
     }
 
     static bool Holds(const online_inventory::Inventory& grid, std::uint16_t item) {
@@ -552,7 +598,7 @@ private:
         }
         if (pending && TakesFromCell(pending->kind) && view.acknowledged == pending->request &&
             view.receipt == online_intermission::Receipt::Accepted) {
-            TakeOutOfCell(pending->choice, pending->buyerGrid[pending->choice], pending->kind == online_intermission::Kind::Store);
+            TakeOutOfCell(pending->choice, pending->buyerGrid[pending->choice], pending->kind);
             g_onlineStageUiHost.RequestRefresh();
         }
         // The Merchant's word on this PC's own buy, upgrade or sale in the online SHOP (each PC its own player's).
@@ -562,15 +608,25 @@ private:
                 case online_intermission::Kind::BuyHeal:
                 case online_intermission::Kind::BuyRewardToken: voiceout::Say(rm::voices::Moment::Buy); break;
                 case online_intermission::Kind::Upgrade: voiceout::Say(rm::voices::Moment::Refine); break;
-                case online_intermission::Kind::Sell: voiceout::Say(rm::voices::Moment::Sell); break;
+                case online_intermission::Kind::Sell:
+                case online_intermission::Kind::SellKept: voiceout::Say(rm::voices::Moment::Sell); break;
                 default: break;
             }
         }
         if (pending && pending->kind == online_intermission::Kind::Take && view.acknowledged == pending->request &&
             view.receipt == online_intermission::Receipt::Accepted) {
-            RM_LOGI("online box: request %u taken out of the team box and delivered", pending->request);
-            g->toasts.Push("Taken from the team box");
+            if (taking_ && taking_->id == pending->choice) {
+                // Out of the own storage: a gun as it went in (its levels and rounds), before its newer SHOP steps.
+                RM_LOGI("online storage: request %u: %04X taken out of the storage and delivered", pending->request, static_cast<unsigned>(taking_->item));
+                if (online_intermission::GunItem(taking_->item)) RestoreOnlineKeptGun(run_, *taking_);
+                g->toasts.Push("Taken from your storage");
+            } else {
+                RM_LOGI("online box: request %u taken out of the team box and delivered", pending->request);
+                g->toasts.Push("Taken from the team box");
+            }
+            taking_.reset();
         }
+        ToldNewInStorage(view, pending);
         // Ascension's Short on herbs: the host's level heals less, so the guest's check uses that level's share.
         const rm::AscensionMods asc =
             rm::ResolveAscension(g->content->economy().ascension, online_sessions::HostLobbyAscension());
@@ -578,31 +634,71 @@ private:
                               asc.heal_fraction >= 0.0 ? asc.heal_fraction : g->content->economy().shop.heal_fraction);
     }
 
-    // The actions that take an item out of one of the player's cells once accepted: a sale, the team box's Store.
-    static bool TakesFromCell(online_intermission::Kind kind) {
-        return kind == online_intermission::Kind::Sell || kind == online_intermission::Kind::Store;
+    // What came into this player's storage by itself (no room in the bag: a reward, a stop's or a chest's item, a purchase),
+    // told once: on each PC for its own player, whatever the host did. A stored gun's note stays on the shop's ORGANIZE tile.
+    void ToldNewInStorage(const online_intermission::View& view, const std::optional<online_intermission::Action>& pending) {
+        if (view.phase != online_intermission::Phase::Shop) return;
+        auto& seen = g_onlineKeptSeen;
+        // A saved run going on brings its storage back: nothing of it is new.
+        const bool back = seen.run != run_ && OnlineRunWentOn();
+        if (seen.run != run_) seen = {run_, {}};
+        const bool own = pending && pending->kind == online_intermission::Kind::Keep && view.acknowledged == pending->request &&
+                         view.receipt == online_intermission::Receipt::Accepted;
+        const std::uint32_t put = own ? MakeItemId(RecordItemId(pending->buyerGrid[pending->choice].item)) : 0u;
+        std::vector<std::string> names;
+        std::map<std::uint32_t, int> now;
+        for (std::size_t i = 0; i < view.ownCount; ++i) {
+            const auto& e = view.own[i];
+            const int count = online_intermission::GunItem(e.item) ? 1 : e.count;
+            now[e.item] = count;
+            const auto before = seen.counts.find(e.item);
+            const int more = count - (before == seen.counts.end() ? 0 : before->second);
+            if (more <= 0 || e.item == put || back) continue;
+            names.push_back(Plain(GridItemName(RecordItemId(e.item))) + (online_intermission::GunItem(e.item) ? std::string() : " x" + std::to_string(more)));
+            RM_LOGI("online storage: %s: %04X x%d came into this player's storage", session_ ? "host" : "guest", static_cast<unsigned>(e.item), more);
+        }
+        seen.counts = std::move(now);
+        if (names.empty()) return;
+        g->toasts.Push("In your storage (ORGANIZE): " + names.front() +
+                       (names.size() > 1 ? " and " + std::to_string(names.size() - 1) + " more" : std::string()));
     }
 
-    // A sale or a Store is sent (or, the host's, applied) only while the cell still holds what the player chose; otherwise
-    // it is withdrawn and the player told (M11b B5).
+    // The actions that take an item out of one of the player's cells once accepted: a sale, the team box's Store, the storage's Keep.
+    static bool TakesFromCell(online_intermission::Kind kind) {
+        return kind == online_intermission::Kind::Sell || kind == online_intermission::Kind::Store || kind == online_intermission::Kind::Keep;
+    }
+
+    // A sale, a Store or a Keep is sent (or, the host's, applied) only while the cell still holds what the player chose, and
+    // once the hands have let go of it (2026-12-21: a gun the hands kept stayed in the bag, sold or stored all the same);
+    // otherwise it is withdrawn and the player told (M11b B5).
     bool OwnCellStillThere(const online_intermission::Action& action) {
         OnlineInventoryLocalView view;
         const auto player = engine::LocalPlayer();
         const bool same = action.choice < online_inventory::kCells && ReadOnlineInventoryLocal(player, view) &&
                           view.cells[action.choice].item == action.buyerGrid[action.choice].item &&
                           view.cells[action.choice].count == action.buyerGrid[action.choice].count;
-        if (!same && g_onlineStageUiHost.ViewModel().DeclineUnsentSale(action.request)) {
-            RM_LOGW("online shop: %s request %u withdrawn (the cell changed before it was sent)",
-                    action.kind == online_intermission::Kind::Store ? "team box" : "sale", action.request);
+        std::string why = "Your inventory changed. Select the item again.";
+        bool free = false;
+        if (same) {
+            const auto grid = ReadGrid();
+            std::string hands;
+            free = action.choice < grid.size() && grid[action.choice].record && FreeHands(grid[action.choice].record, hands);
+            if (!free) why = hands.empty() ? "Your hands could not let go of it. Try again." : hands + ".";
+        }
+        if (!free && g_onlineStageUiHost.ViewModel().DeclineUnsentSale(action.request, why)) {
+            RM_LOGW("online shop: %s request %u withdrawn before it was sent (%s)",
+                    action.kind == online_intermission::Kind::Store ? "team box" : action.kind == online_intermission::Kind::Keep ? "storage" : "sale",
+                    action.request, why.c_str());
             g_onlineStageUiHost.RequestRefresh();
         }
-        return same;
+        return free;
     }
 
-    // The host paid for it, or keeps it in the team box: the item leaves the owner's grid (a gun or grenade in the hands lets
-    // go first). Logged when the cell no longer holds it (the Naira stays paid; the box keeps its entry).
-    static void TakeOutOfCell(std::uint8_t cell, const online_inventory::Cell& taken, bool stored) {
-        const char* what = stored ? "put in the team box" : "sold";
+    // The host paid for it, or keeps it in the team box or the player's storage: the item leaves the owner's grid (a gun or
+    // grenade in the hands lets go first). Logged when the cell no longer holds it (the Naira stays paid; the box keeps its entry).
+    static void TakeOutOfCell(std::uint8_t cell, const online_inventory::Cell& taken, online_intermission::Kind kind) {
+        const bool box = kind == online_intermission::Kind::Store, kept = kind == online_intermission::Kind::Keep;
+        const char* what = box ? "put in the team box" : kept ? "put in the storage" : "sold";
         const auto grid = ReadGrid();
         if (cell >= grid.size()) return;
         const GridCell& c = grid[cell];
@@ -617,7 +713,7 @@ private:
         }
         ClearSlot(c.record);
         RM_LOGI("online shop: %04X x%d taken out of cell %u (%s)", taken.item, c.count, cell + 1u, what);
-        g->toasts.Push((stored ? "In the team box: " : "Sold ") + GridItemName(taken.item));
+        g->toasts.Push((box ? "In the team box: " : kept ? "In your storage: " : "Sold ") + GridItemName(taken.item));
     }
 
     bool BuildViews(double now) {
@@ -704,8 +800,69 @@ private:
             Finish(seat, action.request, true, {});
             return true;
         }
+        if (action.kind == Kind::Keep) {
+            // K1 "own" (2026-12-21): kept for this player alone, a gun with its rounds and levels; the owner takes the item out of
+            // its grid once this is accepted.
+            if (!AllowsKeep(views_[seat], action)) {
+                Finish(seat, action.request, false, "That item cannot go in your storage.");
+                return true;
+            }
+            const auto& cell = action.buyerGrid[action.choice];
+            const std::uint32_t item = MakeItemId(RecordItemId(cell.item));
+            if (!CanComeBack(item)) {
+                Finish(seat, action.request, false, "That item cannot go in your storage.");
+                return true;
+            }
+            const auto id = session_->Keep(seat, item, cell.count, cell.levels0, cell.levels1);
+            if (!id) {
+                Finish(seat, action.request, false, session_->KeepsGun(seat, item) ? "Your storage has one of these already." : "Your storage is full.");
+                return true;
+            }
+            RM_LOGI("online storage: seat=%d put %04X x%u (cell %u, levels %08X %08X) in its storage, entry %u", seat, cell.item, cell.count,
+                    static_cast<unsigned>(action.choice) + 1, cell.levels0, cell.levels1, static_cast<unsigned>(*id));
+            Finish(seat, action.request, true, {});
+            return true;
+        }
+        if (action.kind == Kind::SellKept) {
+            const auto entry = AllowsSellKept(views_[seat], action) ? session_->KeptEntry(seat, action.choice) : std::nullopt;
+            const auto paid = entry ? session_->SellKept(seat, action.choice) : std::nullopt;
+            if (!paid) {
+                Finish(seat, action.request, false, "That item cannot be sold.");
+                return true;
+            }
+            RM_LOGI("online storage: seat=%d sold %04X x%d out of its storage for %lld Naira", seat, static_cast<unsigned>(entry->item), entry->count,
+                    static_cast<long long>(*paid));
+            Finish(seat, action.request, true, {});
+            return true;
+        }
+        if (action.kind == Kind::Take && AllowsTake(views_[seat], action) && session_->KeptEntry(seat, action.choice)) {
+            // Out of the taker's own storage: what fits goes to the bag as a purchase does, and leaves the storage once it is there.
+            const auto entry = *session_->KeptEntry(seat, action.choice);
+            const bool gun = GunItem(static_cast<std::uint16_t>(entry.item));
+            const char *told = nullptr, *why = nullptr;
+            const int fits = inventory_.KeptFits(seat, action, entry.item, gun ? 1 : entry.count, &told, &why);
+            if (fits <= 0 || !inventory_.CanPurchase(seat, action, rm::ItemGrant{entry.item, fits, "own_storage"}, &why)) {
+                RM_LOGW("online storage: seat=%d's take of %04X refused: %s", seat, static_cast<unsigned>(entry.item), why ? why : "?");
+                Finish(seat, action.request, false, told);
+                return true;
+            }
+            const auto batch = session_->TakeKept(seat, action.choice, fits);
+            if (!batch) {
+                Finish(seat, action.request, false, "Wait for your last choice to finish, then take it.");
+                return true;
+            }
+            if (seat == 0) taking_ = OwnEntryOf(views_[0], action.choice);
+            RM_LOGI("online storage: seat=%d takes entry %u (%04X, %d of %d) out of its storage", seat, static_cast<unsigned>(action.choice),
+                    static_cast<unsigned>(entry.item), fits, gun ? 1 : entry.count);
+            Purchase taken{action.request, batch->revision};
+            taken.kept = true;
+            if (!inventory_.Begin(seat, action.inventoryRevision, *batch)) return StaysKept(seat, taken);
+            purchases_[seat] = taken;
+            return true;
+        }
         if (action.kind == Kind::Take) {
             // The entry goes to the taker as a purchase does (it must fit first); a delivery that fails puts it back.
+            if (seat == 0) taking_.reset();
             if (!AllowsTake(views_[seat], action)) {
                 Finish(seat, action.request, false, "That choice changed. Select it again.");
                 return true;
@@ -737,10 +894,20 @@ private:
             Finish(seat, action.request, false, "That choice changed. Select it again.");
             return true;
         }
+        bool toStorage = false;
         if (action.kind == Kind::Purchase) {
             const auto grant = session_->PreviewShopItem(seat, action.choice);
-            if (!grant || !inventory_.CanPurchase(seat, action, *grant)) {
-                Finish(seat, action.request, false, "The item could not fit in your current inventory.");
+            const char* why = nullptr;
+            const bool fits = grant && (seat == 0 || action.inventoryRevision) && inventory_.CanPurchase(seat, action, *grant, &why);
+            if (grant && !fits && seat == 0 && OnlineIntermissionInventory::Unread(why)) {
+                RM_LOGW("online shop: the host's purchase of %04X waits for another try (%s)", static_cast<unsigned>(grant->game_item), why ? why : "?");
+                Finish(seat, action.request, false, "Your inventory could not be read. Try again.");
+                return true;
+            }
+            // No room in the bag: into the buyer's own storage, as solo (2026-12-21, K1 "own").
+            toStorage = grant && !fits && CanComeBack(grant->game_item) && session_->RoomToKeep(seat, grant->game_item, KeptCount(*grant));
+            if (!fits && !toStorage) {
+                Finish(seat, action.request, false, "There is no room for it in your inventory or your storage.");
                 return true;
             }
         }
@@ -761,6 +928,13 @@ private:
             if (!batch) return false;
             const std::int64_t price = std::max<std::int64_t>(0, balanceBefore - session_->SeatSupplies(seat));
             const Purchase bought{action.request, batch->revision, price};
+            if (toStorage) {
+                if (!session_->KeepShopGrants(seat, batch->revision)) return Refund(seat, bought);
+                RM_LOGI("online storage: seat=%d bought %04X x%d with no room in the bag: in its storage", seat,
+                        static_cast<unsigned>(batch->items.front().game_item), batch->items.front().count);
+                Finish(seat, action.request, true, {});
+                return true;
+            }
             if (!inventory_.Begin(seat, action.inventoryRevision, *batch)) return Refund(seat, bought);  // M11b A2
             purchases_[seat] = bought;
             dirty_ = true; // publish the debit even while the buyer confirms delivery
@@ -809,6 +983,22 @@ private:
         return true;
     }
 
+    // A take from the own storage whose delivery could not start or finish: it never left it.
+    bool StaysKept(int seat, const Purchase& taken) {
+        if (!session_->DropKeptTake(seat, taken.grant)) return false;
+        RM_LOGI("online storage: seat=%d request=%u not delivered; still in its storage", seat, taken.request);
+        Finish(seat, taken.request, false, "It could not be delivered. It is still in your storage.");
+        return true;
+    }
+    // What could not be made again would never come out of the storage.
+    static bool CanComeBack(std::int64_t item) {
+        const auto make = MakeItemId(static_cast<std::uint32_t>(item));
+        return start_items::DeliveredRecord(item) != 0 && OnlineDeliverableRecord(ItemRecord(make), make);
+    }
+    static int KeptCount(const rm::ItemGrant& grant) {
+        return online_intermission::GunItem(static_cast<std::uint16_t>(grant.game_item)) ? 1 : grant.count;
+    }
+
     // A take from the team box whose delivery could not start or finish: the item back in the box, the taker told.
     bool ReturnToBox(int seat, const Purchase& taken) {
         if (!session_->ReturnBoxGrants(seat, taken.grant)) return false;
@@ -851,6 +1041,9 @@ private:
     std::uint32_t stopGridRevision_ = 0;
     std::uint16_t stopApplied_ = 0;
     bool shopTraitsTold_ = false;
+    std::optional<online_intermission::OwnEntry> taking_;  // this PC's player's entry on its way out of its own storage
+    std::uint32_t keptPurchase_ = 0;                       // the guest's last purchase sent for its storage
+    std::uint32_t sentCell_ = 0;                           // the guest's last sale, Store or Keep sent
     std::uint32_t sentStop_ = 0;
     online_intermission::Phase lastPhase_ = online_intermission::Phase::Shop;
 };

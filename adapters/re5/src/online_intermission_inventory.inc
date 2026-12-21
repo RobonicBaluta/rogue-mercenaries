@@ -13,10 +13,23 @@ public:
         std::optional<online_stage_ui::GridMove> move;
         if (!ui.ReadOrganizerRequest(move) || (!move && now < nextGridRead_)) return true;
         nextGridRead_ = now + 0.25;
-        // The team box's items by name and icon (M11b B5), as the grid's are named here.
+        // The own storage's prices (2026-12-21, K1 "own"), as the bag's cells': the host's SellKept pays the same.
+        if (const auto kept = ui.OwnStorage(); !kept.empty()) {
+            std::map<std::uint8_t, std::int64_t> prices;
+            const double share = ui.SaleShare();
+            for (const auto& e : kept) {
+                const auto tier = online_intermission::GunItem(e.item) ? ui.GunTier(e.item) : std::nullopt;
+                prices[e.id] = rm::ItemSaleValue(*g->content, e.item, e.count, tier.value_or(rm::Rarity::Common), share);
+            }
+            if (ui.PriceOwnStorage(prices)) g_onlineStageUiHost.RequestRefresh();
+        }
+        // The team box's and the storage's items by name and icon (M11b B5), as the grid's are named here.
         if (const auto items = ui.TeamBoxItems(); !items.empty()) {
             std::map<std::uint16_t, std::pair<std::string, std::string>> names;
-            for (const auto item : items) names[item] = {Plain(GridItemName(item)), GridItemIcon(item)};
+            for (const auto item : items) {
+                const std::uint32_t record = RecordItemId(item);  // a stored launcher by its own name, as the bag's
+                names[item] = {Plain(GridItemName(record)), GridItemIcon(record)};
+            }
             if (ui.NameTeamBox(names)) g_onlineStageUiHost.RequestRefresh();
         }
         const auto player = engine::LocalPlayer();
@@ -162,13 +175,82 @@ public:
         if (!grid) return std::nullopt;
         // Only the owner knows about hidden records and the game's stack limit.
         // Check those before the host can debit the shared wallet.
-        if (!MakeTarget(true, *grid, rm::ItemGrant{row.gameItem, row.quantity, "shop"}, why)) {
-            doesNotFit = true;
+        const char* no = nullptr;
+        if (!MakeTarget(true, *grid, rm::ItemGrant{row.gameItem, row.quantity, "shop"}, &no)) {
+            if (why) *why = no;
+            doesNotFit = !Unread(no);
             return std::nullopt;
         }
         ownRequest_ = request;
         ownGrid_ = grid;
         return grid;
+    }
+
+    // A refusal of MakeTarget or Fits that is no lack of room: the bag was not read, or changed as it was. Another try may do.
+    static bool Unread(const char* why) { return !why || why == kUnread || why == kChanged; }
+    // Why this item has no place in this grid, as the storage's take says it (solo's words).
+    static const char* NoPlaceText(const online_inventory::Inventory& grid, std::int64_t item) {
+        const std::uint32_t id = start_items::DeliveredRecord(item);
+        for (const auto& cell : grid)
+            if (cell.item && cell.item == id)
+                return online_intermission::GunItem(static_cast<std::uint16_t>(item)) ? "You have one already." : "That stack is full.";
+        return "There is no room for it in your inventory.";
+    }
+
+    // How many of a storage entry's item (a gun: 1) this grid takes now, as a delivery would place them (2026-12-21, the own
+    // storage: matching stacks fill first and the rest stays stored, as solo). 0: none, `why` says which check.
+    int Fits(bool localOwner, const online_inventory::Inventory& grid, std::int64_t item, int count, const char** why = nullptr) {
+        if (why) *why = "its count or record is none a bag takes";
+        if (count <= 0) return 0;
+        const bool gun = online_intermission::GunItem(static_cast<std::uint16_t>(item));
+        const std::uint32_t id = start_items::DeliveredRecord(item);
+        if (!id) return 0;
+        const OnlineGuestStacks stacks(!localOwner);
+        OnlineInventoryLocalView view;
+        if (localOwner) {
+            const bool read = ReadOnlineInventoryLocal(engine::LocalPlayer(), view);
+            if (!read || view.cells != grid) {
+                if (why) *why = read ? kChanged : kUnread;
+                return 0;
+            }
+        } else view = ProvisionalOnlineGuestView(grid);
+        OnlineStartingGridRules rules{&view, 0, 0};
+        const auto plan = online_stage::PlanRewardGrid(grid, {{static_cast<std::int64_t>(id), gun ? 1 : count, "own_storage"}}, OnlineStartingItemCapacity, &rules,
+                                                      localOwner ? CanCreateOnlineRewardItem : nullptr);
+        const int fits = plan ? (gun ? 1 : count) - plan->overflowCounts.front() : 0;
+        if (fits <= 0) {
+            if (why) *why = "no free cell or stack takes any of it";
+            return 0;
+        }
+        // (the whole of a delivery's checks, for the amount that goes)
+        return MakeTarget(localOwner, grid, rm::ItemGrant{item, fits, "own_storage"}, why) ? fits : 0;
+    }
+    // The guest's Take out of its own storage: the grid it is sent with, when some of the entry fits.
+    std::optional<online_inventory::Inventory> GuestKeptGrid(std::uint32_t request, const online_intermission::OwnEntry& entry,
+                                                             const char** told, const char** why) {
+        *told = "Your inventory could not be read. Try again.";
+        if (failed_ || ctx_.host || !request || request < ownRequest_) return std::nullopt;
+        if (request == ownRequest_) return ownGrid_;
+        const auto grid = ReadOwn();
+        if (!grid) return std::nullopt;
+        if (!Fits(true, *grid, entry.item, std::max<int>(1, entry.count), why)) {
+            if (!Unread(*why)) *told = NoPlaceText(*grid, entry.item);
+            return std::nullopt;
+        }
+        ownRequest_ = request;
+        ownGrid_ = grid;
+        return grid;
+    }
+    // The host's: how many go to the seat's bag (0: none, or the bag cannot be read; `told` for the player, `why` for the log).
+    int KeptFits(int seat, const online_intermission::Action& action, std::int64_t item, int count, const char** told, const char** why) {
+        *told = "Your inventory could not be read. Try again.";
+        *why = kUnread;
+        if (failed_ || !ctx_.host || !Live() || seat < 0 || seat > 1 || deliveries_[seat] ||
+            (seat == 1 && (!action.inventoryRevision || !online_inventory::ValidateInventoryShape(action.buyerGrid)))) return 0;
+        const auto grid = seat == 0 ? ReadOwn() : std::optional{action.buyerGrid};
+        const int fits = grid ? Fits(seat == 0, *grid, item, count, why) : 0;
+        if (grid && fits <= 0 && !Unread(*why)) *told = NoPlaceText(*grid, item);
+        return fits;
     }
 
     // A stop's vote or pick (2026-12-09, the Online: What's Next workshop, q-stops "next"): the grid it is sent with, kept as
@@ -186,13 +268,14 @@ public:
     // This machine's own grid now (the host's ammo for its own guns from a stop).
     std::optional<online_inventory::Inventory> OwnGrid() { return ReadOwn(); }
 
-    bool CanPurchase(int seat, const online_intermission::Action& action, const rm::ItemGrant& expected) {
+    bool CanPurchase(int seat, const online_intermission::Action& action, const rm::ItemGrant& expected, const char** why = nullptr) {
+        if (why) *why = kUnread;
         if (failed_ || !ctx_.host || !Live() || seat < 0 || seat > 1 || deliveries_[seat] ||
             (seat == 0 && action.inventoryRevision) ||
             (seat == 1 && (!action.inventoryRevision || !online_inventory::ValidateInventoryShape(action.buyerGrid)))) return false;
         const auto grid = seat == 0 ? ReadOwn() : std::optional{action.buyerGrid};
         if (!grid) return false;
-        const auto target = MakeTarget(seat == 0, *grid, expected);
+        const auto target = MakeTarget(seat == 0, *grid, expected, why);
         if (!target) return false;
         prepared_ = Prepared{seat, action.inventoryRevision, expected.game_item, expected.count, *grid, *target};
         return true;
@@ -270,6 +353,8 @@ private:
         int count = 0;
         online_inventory::Inventory base{}, target{};
     };
+    static constexpr const char* kUnread = "the inventory could not be read";
+    static constexpr const char* kChanged = "the inventory changed while it was read";
     struct PendingDelivery {
         std::uint32_t revision = 0;
         ULONGLONG started = 0;
@@ -323,8 +408,8 @@ private:
         const OnlineGuestStacks stacks(!localOwner);  // the guest's slots hold what its own build makes them hold
         OnlineInventoryLocalView view;
         if (localOwner) {
-            if (!ReadOnlineInventoryLocal(engine::LocalPlayer(), view)) return no("the inventory could not be read");
-            if (view.cells != grid) return no("the inventory changed while it was read");
+            if (!ReadOnlineInventoryLocal(engine::LocalPlayer(), view)) return no(kUnread);
+            if (view.cells != grid) return no(kChanged);
         } else view = ProvisionalOnlineGuestView(grid);
         OnlineStartingGridRules rules{&view, 0, 0};
         const auto target = online_stage::PlanRewardGrid(grid, {delivered}, OnlineStartingItemCapacity, &rules,

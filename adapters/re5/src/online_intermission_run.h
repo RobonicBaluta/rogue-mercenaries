@@ -133,7 +133,9 @@ inline std::optional<View> RunView(online_run::HostSession& session, int seat, d
             t = std::max(t, static_cast<int>(rm::RarityIndex(*rarity)));
         }
         for (std::size_t gun = 1; gun < tiers.size() && view.gunTierCount < kMaxGunTiers; ++gun) {
-            if (tiers[gun] >= 0) view.gunTiers[view.gunTierCount++] = {static_cast<std::uint8_t>(gun), static_cast<std::uint8_t>(tiers[gun])};
+            if (tiers[gun] >= 0)
+                view.gunTiers[view.gunTierCount++] = {static_cast<std::uint8_t>(gun), static_cast<std::uint8_t>(tiers[gun]),
+                                                      session.KeepsGun(seat, static_cast<std::int64_t>(0x0100u | gun))};
         }
         view.salePercent = static_cast<std::uint8_t>(std::clamp(std::lround(session.SeatSaleShare(seat) * 100.0), 50L, 100L));
     }
@@ -399,6 +401,14 @@ inline std::optional<View> RunView(online_run::HostSession& session, int seat, d
         for (const auto& name : session.LastStop()->gained[static_cast<std::size_t>(seat)]) gained += (gained.empty() ? "" : ", ") + name;
         if (!gained.empty()) view.status = MenuText("From the stop: " + gained + ".", kStatusLimit);
     }
+    // The player's own storage, for its ORGANIZE (2026-12-21, K1 "own").
+    if (view.phase == Phase::Shop) {
+        for (const auto& k : session.Kept(seat)) {
+            if (view.ownCount >= kOwnSlots) break;
+            view.own[view.ownCount++] = {k.id, static_cast<std::uint16_t>(k.item), static_cast<std::uint16_t>(k.count), k.levels0, k.levels1,
+                                         static_cast<std::uint8_t>(k.steps)};
+        }
+    }
     wire::FitScreens(view);  // a map or run's end that does not fit stays out (the road, RUN COMPLETE)
     wire::FitTraits(view);  // what does not fit stays text (a row's own detail)
     return view;
@@ -443,6 +453,18 @@ inline bool AllowsTake(const View& view, const Action& action) {
            view.phase == Phase::Shop && action.choice != 0;
 }
 
+// The player's own storage (K1 "own"): a cell with what it keeps (Keep), an entry by its id (SellKept).
+inline bool AllowsKeep(const View& view, const Action& action) {
+    if (action.kind != Kind::Keep || view.epoch != action.epoch || action.request <= view.acknowledged || view.phase != Phase::Shop ||
+        action.choice >= online_inventory::kCells) return false;
+    const auto& cell = action.buyerGrid[action.choice];
+    return GunItem(cell.item) || (cell.count != 0 && online_inventory::ShopConsumable(cell.item));
+}
+inline bool AllowsSellKept(const View& view, const Action& action) {
+    return action.kind == Kind::SellKept && view.epoch == action.epoch && action.request > view.acknowledged &&
+           view.phase == Phase::Shop && action.choice != 0;
+}
+
 inline online_run::CommandKind CommandFor(Kind kind) {
     switch (kind) {
         case Kind::Purchase: return online_run::CommandKind::Purchase;
@@ -459,7 +481,9 @@ inline online_run::CommandKind CommandFor(Kind kind) {
         case Kind::ReadyForMap: break; // handled by the native map handoff
         case Kind::Sell:
         case Kind::Store:
-        case Kind::Take: break;  // ORGANIZE's, handled by the intermission itself
+        case Kind::Take:
+        case Kind::Keep:
+        case Kind::SellKept: break;  // ORGANIZE's, handled by the intermission itself
     }
     return online_run::CommandKind::Purchase;
 }

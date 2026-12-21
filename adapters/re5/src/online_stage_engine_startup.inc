@@ -337,6 +337,7 @@ struct OnlineExperimentalStartup {
             // M11b B9: the saved run goes on: its earnings in the same checkpoint, its arenas counted on from the save, and
             // kept again if this arena stops (its checkpoint still says where it goes on from).
             firstEpoch = going->id;
+            KeepOnlineDeveloperRun(firstEpoch, going->own);
             continuationQueued = true;
             g->onlineWave.arenaNumber = std::max(1, ownInt("arena", 1));
             continuedArena = g->onlineWave.arenaNumber;
@@ -367,7 +368,7 @@ struct OnlineExperimentalStartup {
         if (const auto* kept = g->run ? g->run->profile().online_run ? &*g->run->profile().online_run : nullptr : nullptr;
             kept && kept->first_epoch != firstEpoch && this->startAt == 0) {
             const std::uint64_t old = kept->first_epoch;
-            const auto receipt = g->run->BankOnlineEarnings(old, false);
+            const auto receipt = BankSavedOnlineRun(*g->run);
             RM_LOGI("online resume: a new online run starts; the saved one (%llu) %s", static_cast<unsigned long long>(old),
                     receipt.ok() ? "was banked" : receipt.status().message.c_str());
             if (receipt.ok() && !receipt->already_banked) g->toasts.Push("Your saved online run was banked.");

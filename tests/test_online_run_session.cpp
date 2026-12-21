@@ -658,6 +658,8 @@ TEST_CASE("online reward overflow settles once at the core catalog price", "[onl
         const int left = whole ? 1 : index->count;
         const std::int64_t pays = std::max<std::int64_t>(1, catalog->price * left / std::max(1, catalog->bundle));
         if (index->count == catalog->bundle && left == index->count) CHECK(pays == catalog->price);
+        // (Its storage has no room for more of the kind: with room it goes there, tests/test_online_storage.cpp.)
+        REQUIRE(host.Keep(1, index->game_item, rmre5::online_inventory::kMaxCount));
         const auto before = host.SnapshotForSeat(1, 202.0)->supplies;
         std::vector<int> counts(batch->items.size(), 0);
         counts[static_cast<std::size_t>(index - batch->items.begin())] = left;
@@ -733,7 +735,7 @@ TEST_CASE("online combat HUD uses the real team wallet, private kill credit and 
     CHECK(hud->rating == host.SnapshotForSeat(0, 23)->rating_now);
 }
 
-TEST_CASE("the director's chest pays one owner, consumes one key and sells only unfitted units", "[online][online_chest]") {
+TEST_CASE("the director's chest pays one owner, consumes one key and stores only unfitted units", "[online][online_chest]") {
     auto sources = test::EditFixture([](auto&, auto&, auto&, auto&, auto& economy) {
         economy["keys"] = {{"enabled", true}, {"classes", {"uEm1"}}, {"start", 0}, {"max", 4}, {"drop_chance", 1.0}};
         economy["chests"] = {{"per_arena", 2}, {"supplies_base", 10}, {"supplies_per_arena", 0},
@@ -777,10 +779,14 @@ TEST_CASE("the director's chest pays one owner, consumes one key and sells only 
     REQUIRE(host.ChestDeliveryPending(seat));
     CHECK_FALSE(host.SettleChestItem(1 - seat, site, 3));
     CHECK_FALSE(host.SettleChestItem(seat, site, 7));
-    REQUIRE(host.SettleChestItem(seat, site, 3) == 6);
+    bool stored = false;
+    REQUIRE(host.SettleChestItem(seat, site, 3, &stored) == 0);
+    CHECK(stored);
+    REQUIRE(host.Kept(static_cast<int>(seat)).size() == 1);
+    CHECK(host.Kept(static_cast<int>(seat))[0].count == 3);
     CHECK_FALSE(host.ChestDeliveryPending(seat));
     CHECK_FALSE(host.SettleChestItem(seat, site, 0));
-    CHECK(host.CombatHud(40)->supplies == wallet->supplies + loot.supplies + 6);
+    CHECK(host.CombatHud(40)->supplies == wallet->supplies + loot.supplies);
     CHECK_FALSE(host.PendingGrantsForSeat(seat));
 }
 

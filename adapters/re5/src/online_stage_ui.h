@@ -487,7 +487,7 @@ public:
         if (!intermissionPending_ || intermissionPending_->kind != online_intermission::Kind::Purchase ||
             intermissionPending_->request != request) return false;
         declinedPurchase_ = {intermissionPending_->choice, doesNotFit
-            ? "The bundle does not fit in your inventory. You kept your Naira."
+            ? "There is no room for it in your inventory or your storage. You kept your Naira."
             : "Your inventory could not be read. Try again or choose another action. You kept your Naira."};
         intermissionPending_.reset();
         return true;
@@ -511,15 +511,16 @@ public:
         return organizer_.Update(grid, std::move(labels), resolved, changed, std::move(icons), info);
     }
     // A sale or a Store the game thread found stale before sending it (the cell changed): withdrawn, the player told (M11b B5).
-    bool DeclineUnsentSale(std::uint32_t request) {
+    bool DeclineUnsentSale(std::uint32_t request, const std::string& why = "Your inventory changed. Select the item again.") {
         std::lock_guard lock(mutex_);
         if (!intermissionPending_ || (intermissionPending_->kind != online_intermission::Kind::Sell &&
-                                      intermissionPending_->kind != online_intermission::Kind::Store) ||
+                                      intermissionPending_->kind != online_intermission::Kind::Store &&
+                                      intermissionPending_->kind != online_intermission::Kind::Keep) ||
             intermissionPending_->request != request) return false;
-        const bool store = intermissionPending_->kind == online_intermission::Kind::Store;
+        const bool store = intermissionPending_->kind != online_intermission::Kind::Sell;
         intermissionPending_.reset();
-        if (store) organizer_.BoxSettled(false, false, "Your inventory changed. Select the item again.");
-        else organizer_.SaleSettled(false, "Your inventory changed. Select the item again.");
+        if (store) organizer_.BoxSettled(false, false, why);
+        else organizer_.SaleSettled(false, why);
         return true;
     }
     // A stop's vote or pick the game thread could not send (the grid could not be read, the choice's item is not held).
@@ -545,13 +546,25 @@ public:
         std::lock_guard lock(mutex_);
         return std::exchange(gifts_, 0);
     }
-    // The team box's items in the latest view, for the game thread to name; and their names (and icons) back.
+    // The player's own storage while ORGANIZE is open (K1 "own"), for the game thread to price; and the prices back.
+    std::vector<online_intermission::OwnEntry> OwnStorage() const {
+        std::lock_guard lock(mutex_);
+        if (!organizer_.open || !intermissionView_) return {};
+        return {intermissionView_->own.begin(), intermissionView_->own.begin() + std::min<std::size_t>(intermissionView_->ownCount, intermissionView_->own.size())};
+    }
+    bool PriceOwnStorage(const std::map<std::uint8_t, std::int64_t>& prices) {
+        std::lock_guard lock(mutex_);
+        return organizer_.open && organizer_.PriceOwn(prices);
+    }
+    // The team box's and the storage's items in the latest view, for the game thread to name; and their names (and icons) back.
     std::vector<std::uint16_t> TeamBoxItems() const {
         std::lock_guard lock(mutex_);
         std::vector<std::uint16_t> items;
         if (!organizer_.open || !intermissionView_) return items;
         for (std::size_t i = 0; i < intermissionView_->boxCount && i < intermissionView_->box.size(); ++i)
             items.push_back(intermissionView_->box[i].item);
+        for (std::size_t i = 0; i < intermissionView_->ownCount && i < intermissionView_->own.size(); ++i)
+            items.push_back(intermissionView_->own[i].item);
         return items;
     }
     bool NameTeamBox(const std::map<std::uint16_t, std::pair<std::string, std::string>>& names) {
@@ -588,9 +601,10 @@ public:
                         QueueRefineCard(row.title, row.gameItem, OfferedHeld(row), row.refined);
                 }
             }
-            if (intermissionPending_->kind == online_intermission::Kind::Sell)
+            if (intermissionPending_->kind == online_intermission::Kind::Sell || intermissionPending_->kind == online_intermission::Kind::SellKept)
                 organizer_.SaleSettled(view.receipt == Receipt::Accepted, view.status);
-            else if (intermissionPending_->kind == online_intermission::Kind::Store || intermissionPending_->kind == online_intermission::Kind::Take)
+            else if (intermissionPending_->kind == online_intermission::Kind::Store || intermissionPending_->kind == online_intermission::Kind::Take ||
+                     intermissionPending_->kind == online_intermission::Kind::Keep)
                 organizer_.BoxSettled(intermissionPending_->kind == online_intermission::Kind::Take, view.receipt == Receipt::Accepted, view.status);
             intermissionPending_.reset();
         }
@@ -766,7 +780,30 @@ public:
             }
             const bool waitForShop = !intermissionView_ || intermissionPending_ || intermissionView_->phase != online_intermission::Phase::Shop ||
                                      intermissionRequest_ == std::numeric_limits<std::uint32_t>::max();
-            if (organizer_.storeRequest) {
+            if (organizer_.keepRequest) {
+                // The player's own storage (2026-12-21, K1 "own"): the picked cell as the grid was seen, as a Store.
+                const int cell = *organizer_.keepRequest;
+                organizer_.keepRequest.reset();
+                if (waitForShop) {
+                    organizer_.BoxSettled(false, false, "Wait for your last choice to finish, then try again.");
+                } else {
+                    const std::uint32_t request = ++intermissionRequest_;
+                    intermissionPending_ = online_intermission::Action{epoch_, intermissionView_->revision, request,
+                                                                       online_intermission::Kind::Keep, static_cast<std::uint8_t>(cell),
+                                                                       request, organizer_.grid};
+                    intermissionRefused_ = false;
+                }
+            } else if (organizer_.sellKeptRequest) {
+                const std::uint8_t id = *organizer_.sellKeptRequest;
+                organizer_.sellKeptRequest.reset();
+                if (waitForShop) {
+                    organizer_.SaleSettled(false, "Wait for your last choice to finish, then sell.");
+                } else {
+                    intermissionPending_ = online_intermission::Action{epoch_, intermissionView_->revision, ++intermissionRequest_,
+                                                                       online_intermission::Kind::SellKept, id, 0};
+                    intermissionRefused_ = false;
+                }
+            } else if (organizer_.storeRequest) {
                 // M11b B5, the team box: the picked cell as the grid was seen; the owner takes it out once the host keeps it.
                 const int cell = *organizer_.storeRequest;
                 organizer_.storeRequest.reset();
@@ -892,8 +929,9 @@ private:
         const int organize = OrganizeIndex(view);
         for (int i = 0; i <= view.count; ++i) {
             if (i == organize) {
-                nativemenu::Item item{"ORGANIZE INVENTORY", "Move, combine or sell your items, and share them through the team box.",
+                nativemenu::Item item{"ORGANIZE INVENTORY", "Move, combine or sell your items, keep them in your storage or share them through the team box.",
                                       intermissionPending_.has_value()};
+                if (view.ownCount) item.detail = std::to_string(view.ownCount) + " IN STORAGE";
                 item.key = "shop:organize";
                 item.icon = "box";
                 item.button = "Y";

@@ -24,12 +24,13 @@
 
 namespace rmre5::online_restock {
 
-// The record ids of the seat's guns that come back at every arena, from its view (the guest's PC).
+// The record ids of the seat's guns that come back at every arena, from its view (the guest's PC). One in the player's own
+// storage stays there.
 inline std::vector<std::uint16_t> Guns(const rm::Content& content, const online_intermission::View& view) {
     std::vector<std::uint16_t> out;
     for (std::size_t i = 0; i < view.gunTierCount && i < view.gunTiers.size(); ++i) {
         const auto* base = start_items::WeaponFor(content, 0x0100u | view.gunTiers[i].gun);
-        if (base != nullptr && base->restocks)
+        if (base != nullptr && base->restocks && !view.gunTiers[i].kept)
             out.push_back(static_cast<std::uint16_t>(start_items::RecordItemId(static_cast<std::uint32_t>(base->game_item))));
     }
     return out;
