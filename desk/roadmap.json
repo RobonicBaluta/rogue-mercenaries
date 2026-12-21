@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-21T22:31:36+01:00",
+ "updated": "2026-12-22T00:03:33+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -20701,7 +20701,7 @@
    "rank": 106,
    "stage": "building",
    "created": "2026-12-20T22:50:32+01:00",
-   "updated": "2026-12-21T21:09:44+01:00",
+   "updated": "2026-12-22T00:03:33+01:00",
    "history": [
     {
      "at": "2026-12-20T22:50:32+01:00",
@@ -20720,9 +20720,15 @@
      "by": "claude",
      "stage": "building",
      "text": "Champion titles, affixes and enrage online, Aheri's ammo, Wesker's Uroboros Mkono, and the rescue of a stuck last add"
+    },
+    {
+     "at": "2026-12-22T00:03:33+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "The 2026-12-21 night run's three breaks fixed first (main 2b784971: nothing left standing fights on after an online arena, a gun reward's rounds, the results screen's log); B's work moved onto main 79ca8a69 and goes on: its tests, Aheri's ammo, Mkono's adds, the stuck-add rescue"
     }
    ],
-   "progress": "Champion titles, affixes and enrage online, Aheri's ammo, Wesker's Uroboros Mkono, and the rescue of a stuck last add",
+   "progress": "The 2026-12-21 night run's three breaks fixed first (main 2b784971: nothing left standing fights on after an online arena, a gun reward's rounds, the results screen's log); B's work moved onto main 79ca8a69 and goes on: its tests, Aheri's ammo, Mkono's adds, the stuck-add rescue",
    "links": [
     "https://claude.ai/artifact/VAmcKTfqYNKWdALzMfm3mG"
    ],
