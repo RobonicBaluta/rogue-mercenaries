@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-21T03:26:43+01:00",
+ "updated": "2026-12-21T05:51:26+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -19803,9 +19803,9 @@
    "area": "online",
    "priority": "next",
    "rank": 104,
-   "stage": "decided",
+   "stage": "testing",
    "created": "2026-12-20T22:50:32+01:00",
-   "updated": "2026-12-20T22:50:45+01:00",
+   "updated": "2026-12-21T05:51:26+01:00",
    "history": [
     {
      "at": "2026-12-20T22:50:32+01:00",
@@ -19818,13 +19818,61 @@
      "by": "claude",
      "stage": "decided",
      "text": "Decided on the Online: the same run as solo page: starts now (G1 safe), after the shop and refine"
+    },
+    {
+     "at": "2026-12-21T03:31:54+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading how a solo run's record reaches the boards (receipt, outbox, submit, BOUNTY, the run end's place) and what online lacks: no record at all, no run-end achievements, no headshot/melee/explosive counts; planning one record per PC with the pair's key, a CO-OP row once both arrive, held if either is"
+    },
+    {
+     "at": "2026-12-21T05:51:26+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Online runs go on the boards. When an online run ends, each PC posts its own record of it, and the server joins the two into ONE row on the CO-OP board (and the run's length board): the host's name first, both busts. BOUNTY pays online runs +10% and counts towards each player's weekly online goal. The run-end feats solo gives (handgun only, no hits taken, the marathons) and CAREER's headshot, melee and explosive kill counts now count online play too, each PC for its own player. Server: migration online_pairs and submit v16 are live. Both PCs have test DLL 6535CFD6 (main 41045a47); both PCs nee",
+     "commit": "41045a47"
     }
    ],
-   "progress": "Decided on the Online: the same run as solo page: starts now (G1 safe), after the shop and refine",
+   "progress": "Online runs go on the boards. When an online run ends, each PC posts its own record of it, and the server joins the two into ONE row on the CO-OP board (and the run's length board): the host's name first, both busts. BOUNTY pays online runs +10% and counts towards each player's weekly online goal. The run-end feats solo gives (handgun only, no hits taken, the marathons) and CAREER's headshot, melee and explosive kill counts now count online play too, each PC for its own player. Server: migration online_pairs and submit v16 are live. Both PCs have test DLL 6535CFD6 (main 41045a47); both PCs nee",
    "links": [
     "https://claude.ai/artifact/VAmcKTfqYNKWdALzMfm3mG"
    ],
-   "waiting": ""
+   "waiting": "",
+   "checks": [
+    {
+     "text": "Play an online run to its end on your two PCs, both signed in to the boards. On each PC the run end first says 'Posted. It shows on CO-OP once your partner's run is there too.', then within a minute or two shows the run's place.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "LEADERBOARDS > CO-OP (and the run's length board): ONE row for the two of you, the host's name first (HOST & GUEST) with both busts. Opening it shows the run's cards, and it counts as yours on either PC.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "BOUNTY: the online run's BOUNTY pays +10% for two players and counts towards the weekly online goal on each PC.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Feats: play an online run with a handgun only, or take no hits. Each PC gets the feat solo would give, for its own play. CAREER's headshot, melee and explosive kills go up after online kills.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "adapter.log on both PCs: after each arena an 'online record: arena N, stage S: ...' line, the same on both PCs except each player's own kill numbers. At the end, 'leaderboards: online run online_..., this PC's record as the host (...): queued' ('guest' on the other PC).",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Solo: a solo run's board landing and the boards work as before.",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "41045a47"
+   ]
   },
   {
    "id": "online-your-own-naira-and-your-own-stora",
