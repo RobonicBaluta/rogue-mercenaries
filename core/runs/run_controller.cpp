@@ -75,6 +75,7 @@ RunController::RunController(std::shared_ptr<const Content> content, Profile pro
       boss_champion_(options.boss_champion ? std::make_shared<const EconomyConfig::Champions::Class>(*options.boss_champion) : nullptr),
       boss_stages_(options.boss_stages),
       elites_(options.elites),
+      own_wallets_(options.own_wallets),
       break_ins_(options.break_ins),
       named_guns_(options.named_guns),
       online_run_(options.online),
@@ -411,37 +412,149 @@ int SeatBit(const RunState& run) { return 1 << std::clamp(run.active_seat, 0, 3)
 }  // namespace
 
 bool RunController::CreditSupplies(const std::string& seat_tx, std::int64_t amount, std::string_view reason, bool build_mult) {
-    const std::string tx = SeatTx(run_, seat_tx);
     if (build_mult) amount = RoundAmount(static_cast<double>(amount) * run_.character.build.supplies_mult * (1.0 + run_.stats.supplies));
-    if (amount <= 0) return false;
-    const TxResult r = run_.supplies.Credit(tx, amount);
+    return amount > 0 && CreditWallet(run_.active_seat, SeatTx(run_, seat_tx), amount, reason);
+}
+
+RunController::Wallet RunController::WalletOf(int seat) {
+    if (run_.own_wallets && seat != run_.active_seat && seat >= 0 && static_cast<std::size_t>(seat) < run_.seats.size()) {
+        PlayerSeat& s = run_.seats[static_cast<std::size_t>(seat)];
+        return {s.supplies, s.supplies_earned, s.supplies_spent};
+    }
+    return {run_.supplies, run_.supplies_earned, run_.supplies_spent};
+}
+
+bool RunController::CreditWallet(int seat, const std::string& tx, std::int64_t amount, std::string_view reason) {
+    const Wallet w = WalletOf(seat);
+    const TxResult r = w.ledger.Credit(tx, amount);
     if (r != TxResult::Applied) {
         EmitError("credit_supplies", Status::Error(ErrorCode::AlreadyApplied,
                                                    tx + ": " + std::string(TxResultName(r))));
         return false;
     }
-    run_.supplies_earned += amount;
+    w.earned += amount;
     if (run_.phase == Phase::ArenaActive) {
-        if (ArenaMetrics* a = CurrentArena()) a->supplies_awarded += amount;
+        if (ArenaMetrics* a = CurrentArena()) {
+            a->supplies_awarded += amount;
+            if (run_.own_wallets) a->seat_supplies[static_cast<std::size_t>(std::clamp(seat, 0, 3))] += amount;
+        }
     }
     Event e = MakeEvent(EventType::CurrencyChanged);
-    e.Add("currency", "supplies").Add("delta", amount).Add("balance", run_.supplies.balance())
+    e.Add("currency", "supplies").Add("delta", amount).Add("balance", w.ledger.balance())
         .Add("tx", tx).Add("reason", reason);
+    if (run_.own_wallets) e.Add("wallet", seat);
     Emit(std::move(e));
     return true;
 }
 
+bool RunController::CreditTeam(const std::string& seat_tx, std::int64_t amount, std::string_view reason, bool build_mult) {
+    const int seats = SeatCount();
+    if (!run_.own_wallets || seats < 2) return CreditSupplies(seat_tx, amount, reason, build_mult);
+    if (build_mult) amount = RoundAmount(static_cast<double>(amount) * run_.character.build.supplies_mult * (1.0 + run_.stats.supplies));
+    if (amount <= 0) return false;
+    const std::string tx = SeatTx(run_, seat_tx);  // each wallet logs it as its own: the same id twice pays nobody twice
+    bool paid = false;
+    for (int seat = 0; seat < seats; ++seat) {
+        const std::int64_t share = amount / seats + (seat == run_.active_seat ? amount % seats : 0);
+        if (share > 0) paid = CreditWallet(seat, tx, share, reason) || paid;
+    }
+    return paid;
+}
+
+std::int64_t RunController::TeamSupplies() const {
+    if (!run_.own_wallets) return run_.supplies.balance();
+    std::int64_t total = 0;
+    for (int seat = 0; seat < SeatCount(); ++seat) total += PurseOf(run_, seat).balance;
+    return total;
+}
+
+// A change's own id. The count starts again when the run is resumed, and the saved wallets still hold the ids from before it
+// ("sold:1"): one of those would refuse the change (a sale took the item and paid nothing).
+std::string RunController::NextSupplyTx(std::string_view reason) {
+    const auto used = [this](const std::string& tx) {
+        const std::string seat_tx = SeatTx(run_, tx);
+        for (int seat = 0; seat < std::max(1, SeatCount()); ++seat) {
+            const Ledger& wallet = WalletOf(seat).ledger;
+            if (wallet.Contains(tx) || wallet.Contains(seat_tx)) return true;
+        }
+        return false;
+    };
+    std::string tx;
+    do tx = std::string(reason) + ":" + std::to_string(++external_supply_changes_);
+    while (used(tx));
+    return tx;
+}
+
+Status RunController::GiveSupplies(int to, std::int64_t amount) {
+    constexpr std::string_view op = "give_supplies";
+    if (!run_.active) return Fail(op, ErrorCode::NoActiveRun, "no active run");
+    if (!run_.own_wallets) return Fail(op, ErrorCode::NotEligible, "the players share one purse");
+    if (!CanShop()) return Fail(op, ErrorCode::WrongPhase, "phase is " + std::string(PhaseName(run_.phase)));
+    const int from = run_.active_seat;
+    if (to < 0 || to >= SeatCount() || from == to) return Fail(op, ErrorCode::InvalidIndex, "no such player");
+    if (amount <= 0) return Fail(op, ErrorCode::InvalidAmount, "amount must be positive");
+    const Wallet giver = WalletOf(from);
+    if (giver.ledger.balance() < amount) {
+        return Fail(op, ErrorCode::InsufficientFunds, "balance " + std::to_string(giver.ledger.balance()) + ", " + std::to_string(amount) + " to give");
+    }
+    // Neither earned nor spent: it only changes hands.
+    const std::string tx = NextSupplyTx("give:" + std::to_string(from));
+    if (giver.ledger.Debit(tx, amount) != TxResult::Applied) return Fail(op, ErrorCode::AlreadyApplied, "refused");
+    if (WalletOf(to).ledger.Credit(tx, amount) != TxResult::Applied) {
+        giver.ledger.Rollback(tx);
+        return Fail(op, ErrorCode::AlreadyApplied, "refused");
+    }
+    Event e = MakeEvent(EventType::CurrencyChanged);
+    e.Add("currency", "supplies").Add("delta", amount).Add("balance", WalletOf(to).ledger.balance()).Add("tx", tx).Add("reason", "give")
+        .Add("wallet", to).Add("from", from).Add("from_balance", giver.ledger.balance());
+    Emit(std::move(e));
+    UpdateCheckpoint();
+    return Status::Success();
+}
+
 TxResult RunController::DebitSupplies(const std::string& seat_tx, std::int64_t amount, std::string_view reason) {
-    const std::string tx = SeatTx(run_, seat_tx);
-    const TxResult r = run_.supplies.Debit(tx, amount);
+    return DebitWallet(run_.active_seat, SeatTx(run_, seat_tx), amount, reason);
+}
+
+TxResult RunController::DebitWallet(int seat, const std::string& tx, std::int64_t amount, std::string_view reason) {
+    const Wallet w = WalletOf(seat);
+    const TxResult r = w.ledger.Debit(tx, amount);
     if (r == TxResult::Applied) {
-        run_.supplies_spent += amount;
+        w.spent += amount;
         Event e = MakeEvent(EventType::CurrencyChanged);
-        e.Add("currency", "supplies").Add("delta", -amount).Add("balance", run_.supplies.balance())
+        e.Add("currency", "supplies").Add("delta", -amount).Add("balance", w.ledger.balance())
             .Add("tx", tx).Add("reason", reason);
+        if (run_.own_wallets) e.Add("wallet", seat);
         Emit(std::move(e));
     }
     return r;
+}
+
+TxResult RunController::DebitTeam(const std::string& seat_tx, std::int64_t amount, std::string_view reason) {
+    const int seats = SeatCount();
+    if (!run_.own_wallets || seats < 2) return DebitSupplies(seat_tx, amount, reason);
+    if (amount <= 0) return TxResult::InvalidAmount;
+    if (amount > TeamSupplies()) return TxResult::InsufficientFunds;
+    const std::string tx = SeatTx(run_, seat_tx);
+    std::vector<std::int64_t> share(static_cast<std::size_t>(seats));
+    std::int64_t rest = amount;
+    for (int seat = 0; seat < seats; ++seat) {
+        const Ledger& wallet = WalletOf(seat).ledger;
+        if (wallet.Contains(tx)) return TxResult::AlreadyApplied;
+        auto& pays = share[static_cast<std::size_t>(seat)];
+        pays = std::min(amount / seats + (seat == run_.active_seat ? amount % seats : 0), wallet.balance());
+        rest -= pays;
+    }
+    for (int seat = 0; seat < seats && rest > 0; ++seat) {  // who has less than their share: the others pay the rest
+        auto& pays = share[static_cast<std::size_t>(seat)];
+        const std::int64_t more = std::min(rest, WalletOf(seat).ledger.balance() - pays);
+        pays += more;
+        rest -= more;
+    }
+    for (int seat = 0; seat < seats; ++seat) {
+        if (const std::int64_t pays = share[static_cast<std::size_t>(seat)]; pays > 0) (void)DebitWallet(seat, tx, pays, reason);
+    }
+    return TxResult::Applied;
 }
 
 Status RunController::GrantPerk(std::string_view perk_id, std::string_view source, CursePolicy curses,
@@ -1921,6 +2034,7 @@ Status RunController::StartRunWith(std::string_view op, std::string_view charact
     fresh.run_id = RunIdFor(profile_.next_run_number);
     fresh.seed = seed;
     fresh.phase = Phase::Idle;
+    fresh.own_wallets = own_wallets_;
     // The finale's arena is added when the run earns it (CompleteArena).
     // Endless: its map reaches its first boss; it grows as the run goes (ExtendEndless).
     fresh.arena_count = style      ? std::max(1, eco.style.stages)
@@ -2117,11 +2231,13 @@ void RunController::SetUpSeat(const CharacterDef& ch, const SkinDef& skin) {
 void RunController::EquipSeat(const CharacterDef& character) {
     const CharacterDef* ch = &character;
     const EconomyConfig& eco = content_->economy();
-    // Unspent loadout points become supplies (the run's starting supplies once, with the first seat). Ascension's Empty
-    // start: none at all.
+    // Unspent loadout points become supplies (the run's starting supplies once, with the first seat; with own wallets each
+    // player has their part of it). Ascension's Empty start: none at all.
+    const std::int64_t team_start = run_.own_wallets ? eco.run.starting_supplies / std::max(1, eco.coop.max_players)
+                                    : run_.active_seat == 0 ? eco.run.starting_supplies : 0;
     const std::int64_t starting_supplies = Ascension().empty_start
                                                ? 0
-                                               : (run_.active_seat == 0 ? eco.run.starting_supplies : 0) +
+                                               : team_start +
                                                      std::max<std::int64_t>(run_.loadout.budget - run_.loadout.spent, 0) +
                                                      std::max<std::int64_t>(run_.character.build.starting_supplies, 0);
     const std::string start_tx = SeatTx(run_, "start");
@@ -3477,7 +3593,7 @@ void RunController::BonusDone(ArenaMetrics& a, double now) {
     // the clear, lost in the stage's own Naira). The next reward a rarity better, both players', at the clear.
     const std::int64_t chest = eco.chests.supplies_base + eco.chests.supplies_per_arena * (std::max(1, run_.arena_index) - 1);
     const auto naira = static_cast<std::int64_t>(std::llround(static_cast<double>(chest) * bt.naira_chest_mult));
-    const bool paid = naira > 0 && CreditSupplies(ArenaTx(a.arena, "bonus_time" + std::to_string(a.bonus_done)), naira, "bonus_time", false);
+    const bool paid = naira > 0 && CreditTeam(ArenaTx(a.arena, "bonus_time" + std::to_string(a.bonus_done)), naira, "bonus_time", false);
     if (paid) a.bonus_naira[owner] += naira;
     a.bonus_last_naira = paid ? naira : 0;
     if (bt.reward_tier_up > 0.0) {
@@ -3934,7 +4050,7 @@ KillOutcome RunController::OnEnemyKilled(const KillEvent& kill, std::vector<Heal
             // Ascension's Thin wallet: kills pay less.
             const std::int64_t base = KillShare(eco.supplies.per_kill * reward_mult * build_mult * elite_mult * stop_mult *
                                                     Ascension().supplies_mult, kill_index);
-            if (CreditSupplies(ArenaTx(a.arena, kill_tx + ":base"), base, "kill", false)) out.supplies_awarded += base;
+            if (CreditTeam(ArenaTx(a.arena, kill_tx + ":base"), base, "kill", false)) out.supplies_awarded += base;
 
             if (kill.grant_seat_effects) {
                 for (const auto& [id, stacks] : run_.perks) {
@@ -3952,7 +4068,7 @@ KillOutcome RunController::OnEnemyKilled(const KillEvent& kill, std::vector<Heal
                             const bool hit = p.chance >= 1.0 || streams_->loot.NextDouble() < p.chance;
                             if (!hit) continue;
                             const std::int64_t amount = KillShare(p.amount * build_mult, kill_index);
-                            if (CreditSupplies(ArenaTx(a.arena, kill_tx + ":perk:" + id), amount, id, false)) {
+                            if (CreditTeam(ArenaTx(a.arena, kill_tx + ":perk:" + id), amount, id, false)) {
                                 out.supplies_awarded += amount;
                                 out.triggered.push_back(id);
                             }
@@ -3980,7 +4096,7 @@ KillOutcome RunController::OnEnemyKilled(const KillEvent& kill, std::vector<Heal
                 }
                 if (own.kill_supplies > 0) {
                     const std::int64_t amount = KillShare(static_cast<double>(own.kill_supplies), kill_index);
-                    if (CreditSupplies(ArenaTx(a.arena, kill_tx + ":build"), amount, "build", false)) out.supplies_awarded += amount;
+                    if (CreditTeam(ArenaTx(a.arena, kill_tx + ":build"), amount, "build", false)) out.supplies_awarded += amount;
                 }
                 // Krauser's arrows back from a melee kill (the user: "including mutated arm": the adapter reports its kills as melee).
                 if (own.bow_arrows.Any() && own.bow_arrows.per_melee_kill > 0 && kill.was_melee.value_or(false)) {
@@ -3998,7 +4114,7 @@ KillOutcome RunController::OnEnemyKilled(const KillEvent& kill, std::vector<Heal
                     per_kill += gun->per_level.supplies_per_kill * std::max(0, weapon->level - 1);
                 }
                 const std::int64_t amount = KillShare(per_kill * build_mult, kill_index);
-                if (amount > 0 && CreditSupplies(ArenaTx(a.arena, kill_tx + ":weapon"), amount, weapon->instance_id, false)) {
+                if (amount > 0 && CreditTeam(ArenaTx(a.arena, kill_tx + ":weapon"), amount, weapon->instance_id, false)) {
                     out.supplies_awarded += amount;
                 }
             }
@@ -4729,9 +4845,9 @@ Result<ArenaResult> RunController::CompleteArena(double now, ArenaEnd end) {
     }
 
     if (!cut) {
-        CreditSupplies(ArenaTx(a.arena, "clear"),
-                       RoundAmount(static_cast<double>(eco.supplies.per_arena_clear) * RewardMult(&route) * Ascension().supplies_mult),
-                       "arena_clear");
+        CreditTeam(ArenaTx(a.arena, "clear"),
+                   RoundAmount(static_cast<double>(eco.supplies.per_arena_clear) * RewardMult(&route) * Ascension().supplies_mult),
+                   "arena_clear");
     }
     // (Bonus Time cards done paid their Naira when they were done: BonusDone.)
     if (!cut) ForEachSeat([&](int) {
@@ -4759,7 +4875,7 @@ Result<ArenaResult> RunController::CompleteArena(double now, ArenaEnd end) {
                 // Clean Sweep, a stop's Clean Hands: split screen by the team's hits; online by the player's own (2026-12-21, the
                 // "Online: the next steps" workshop: "Clean Sweep goes by the hits you take yourself").
                 if (ef.require_no_damage && !(online_run_ ? a.SeatUntouched(ActiveSeat()) : a.Untouched())) continue;
-                if (CreditSupplies(ArenaTx(a.arena, "clear:perk:" + id), RoundAmount(ef.AtStacks(stacks).amount), id)) {
+                if (CreditTeam(ArenaTx(a.arena, "clear:perk:" + id), RoundAmount(ef.AtStacks(stacks).amount), id)) {
                     Event t = MakeEvent(EventType::PerkTriggered);
                     t.Add("source", id).Add("trigger", "arena_clear");
                     Emit(std::move(t));
@@ -4791,6 +4907,7 @@ Result<ArenaResult> RunController::CompleteArena(double now, ArenaEnd end) {
     result.deaths = a.deaths;
     result.rating = rating;
     result.supplies_awarded = a.supplies_awarded;
+    result.seat_supplies = a.seat_supplies;
     result.credits_accrued = a.credits_accrued;
     result.score = a.score;
     result.plus = grade.plus;
@@ -6290,7 +6407,7 @@ bool RunController::StopChoiceOpen(std::size_t index, bool has_item) const {
     const StopDef* stop = CurrentStop();
     if (stop == nullptr || index >= stop->choices.size()) return false;
     const StopChoice& c = stop->choices[index];
-    if (c.cost_naira > 0 && run_.supplies.balance() < c.cost_naira) return false;
+    if (c.cost_naira > 0 && TeamSupplies() < c.cost_naira) return false;
     if (c.needs_item >= 0 && !has_item) return false;
     // One loan at a time: none while one is owed or its collectors are still to come.
     if ((c.win.loan.Any() || c.lose.loan.Any()) && (run_.loan.Any() || run_.loan_collectors > 0)) return false;
@@ -6304,7 +6421,7 @@ Status RunController::ChooseStop(std::size_t index, bool has_item, double now) {
     if (stop == nullptr) return Fail(op, ErrorCode::WrongPhase, "phase is " + std::string(PhaseName(run_.phase)));
     if (index >= stop->choices.size()) return Fail(op, ErrorCode::InvalidIndex, "no choice at index " + std::to_string(index));
     const StopChoice& choice = stop->choices[index];
-    if (choice.cost_naira > 0 && run_.supplies.balance() < choice.cost_naira) {
+    if (choice.cost_naira > 0 && TeamSupplies() < choice.cost_naira) {
         return Fail(op, ErrorCode::InsufficientFunds, "it costs " + std::to_string(choice.cost_naira) + " Naira");
     }
     if (choice.needs_item >= 0 && !has_item) return Fail(op, ErrorCode::NotEligible, "it needs " + choice.needs_item_name);
@@ -6312,7 +6429,7 @@ Status RunController::ChooseStop(std::size_t index, bool has_item, double now) {
         return Fail(op, ErrorCode::NotEligible, "a loan is still open (" + LoanLine(run_.loan, run_.loan_collectors) + ")");
     }
     const std::string tx = ArenaTx(run_.map_layer + 1, "stop:" + stop->id);
-    if (choice.cost_naira > 0 && DebitSupplies(tx + ":cost", choice.cost_naira, "stop") != TxResult::Applied) {
+    if (choice.cost_naira > 0 && DebitTeam(tx + ":cost", choice.cost_naira, "stop") != TxResult::Applied) {
         return Fail(op, ErrorCode::InsufficientFunds, "the cost could not be paid");
     }
     if (choice.needs_item >= 0) {
@@ -6405,7 +6522,7 @@ Status RunController::ChooseStop(std::size_t index, bool has_item, double now) {
 
 void RunController::ApplyStopOutcome(const StopOutcome& o, std::string_view source) {
     const std::string tx = ArenaTx(run_.map_layer + 1, std::string(source) + ":" + std::to_string(run_.results.size()));
-    if (o.naira > 0) CreditSupplies(tx + ":naira", o.naira, source, false);
+    if (o.naira > 0) CreditTeam(tx + ":naira", o.naira, source, false);
     if (o.credits > 0) run_.credits_pending += o.credits;
     if (o.reroll_tokens > 0) ForEachSeat([&](int) { run_.reroll_tokens += o.reroll_tokens; });
     if (o.next_reward_choices > 0) run_.next_reward_choices = std::max(run_.next_reward_choices, o.next_reward_choices);
@@ -6703,10 +6820,10 @@ std::string RunController::HunterLine(const std::string& unit_class) const {
 void RunController::CollectLoan() {
     if (!run_.loan.Any() || run_.loan.arenas > 0) return;
     const StopLoan loan = run_.loan;
-    const std::int64_t have = run_.supplies.balance();
+    const std::int64_t have = TeamSupplies();  // lent to the team, owed by the team
     const bool paid = have >= loan.due;
     const std::int64_t take = paid ? loan.due : have;
-    if (take > 0 && DebitSupplies(ArenaTx(run_.arena_index, "loan"), take, "loan") != TxResult::Applied) {
+    if (take > 0 && DebitTeam(ArenaTx(run_.arena_index, "loan"), take, "loan") != TxResult::Applied) {
         EmitError("collect_loan", Status::Error(ErrorCode::InsufficientFunds, "the loan's " + std::to_string(take) + " Naira could not be taken"));
         return;
     }
@@ -6721,7 +6838,7 @@ void RunController::CollectLoan() {
     if (!r.text.empty()) run_.stop_requests.push_back(std::move(r));
     Event e = MakeEvent(EventType::PerkTriggered);
     e.Add("source", "stop").Add("trigger", paid ? "loan_paid" : "loan_unpaid").Add("lender", loan.lender).Add("due", loan.due)
-        .Add("taken", take).Add("balance", run_.supplies.balance()).Add("collectors", run_.loan_collectors).Add("arena", run_.arena_index);
+        .Add("taken", take).Add("balance", TeamSupplies()).Add("collectors", run_.loan_collectors).Add("arena", run_.arena_index);
     Emit(std::move(e));
 }
 
@@ -7211,7 +7328,7 @@ Result<ChestReward> RunController::OpenChest(double now, std::optional<std::stri
             }
         }
     }
-    if (supplies > 0 && CreditSupplies(ArenaTx(run_.arena_index, "chest" + std::to_string(out.number)), supplies, "chest")) {
+    if (supplies > 0 && CreditTeam(ArenaTx(run_.arena_index, "chest" + std::to_string(out.number)), supplies, "chest")) {
         out.supplies = supplies;
     }
     Event e = MakeEvent(EventType::ChestOpened);
@@ -7228,7 +7345,7 @@ Result<ChestReward> RunController::OpenChest(double now, std::optional<std::stri
 bool RunController::CreditChestOverflow(int chestNumber, std::int64_t amount) {
     if (!run_.active || chestNumber <= 0 || chestNumber > run_.chests_opened || amount <= 0 ||
         amount > INT64_MAX - run_.supplies.balance() || amount > INT64_MAX - run_.supplies_earned) return false;
-    return CreditSupplies("chest_overflow:" + std::to_string(chestNumber), amount, "chest", false);
+    return CreditTeam("chest_overflow:" + std::to_string(chestNumber), amount, "chest", false);
 }
 
 Status RunController::SwapStartingWeapon(std::string_view base_id, bool own_stays) {
@@ -7690,7 +7807,7 @@ Status RunController::StartAtArena(int arena, int stage) {
         (void)ReadyStartAtGuns();
     });
     const std::int64_t naira = StartAtNaira(eco, SeatCount());
-    const bool paid = naira > 0 && CreditSupplies("start_at", naira, "start_at", false);
+    const bool paid = naira > 0 && CreditTeam("start_at", naira, "start_at", false);
     MarkDeveloperRun();  // a test's run: it posts nothing
     Event e = MakeEvent(EventType::PerkTriggered);
     e.Add("source", "start_at").Add("trigger", "start_at").Add("arena", arena).Add("map", stage).Add("route", route->id)
@@ -7800,7 +7917,7 @@ Status RunController::AdjustSupplies(std::int64_t delta, std::string_view reason
         return Fail(op, ErrorCode::WrongPhase, "phase is " + std::string(PhaseName(run_.phase)));
     }
     if (delta == 0) return Status::Success();
-    const std::string tx = std::string(reason) + ":" + std::to_string(++external_supply_changes_);
+    const std::string tx = NextSupplyTx(reason);
     if (delta > 0) {
         if (!CreditSupplies(tx, delta, reason, false)) return Fail(op, ErrorCode::AlreadyApplied, "credit refused");
     } else if (DebitSupplies(tx, -delta, reason) != TxResult::Applied) {

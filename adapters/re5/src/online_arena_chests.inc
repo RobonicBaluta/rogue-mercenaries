@@ -13,6 +13,7 @@ struct OnlineArenaChests {
     unsigned localSite = 0;
     int generation = -1;
     bool host = false;
+    bool ownWallets = false;  // each player has their own Naira (the host's heartbeat says so)
     std::uintptr_t owner = 0;
     int stage = 0;
     std::array<std::uintptr_t, 64> statues{};
@@ -143,6 +144,8 @@ struct OnlineArenaChests {
 
     void Notice(unsigned site, const Loot& loot, std::uint32_t received, std::int64_t totalSupplies) const {
         const auto outcome = loot.outcome;
+        // With own wallets a chest's Naira is split between the two players: the card says this one's part.
+        if (ownWallets) totalSupplies = (totalSupplies + 1) / 2;
         // The chest card (the QoL Ideas workshop, 2026-12-14): this PC's opener's, as offline; the partner's chests later.
         if (outcome == Outcome::Locked) PushLoot(0, LockedCard(), Now());
         else if (outcome == Outcome::AlreadyOpened) OnlinePickupNotice("Your partner opened that chest.", Now());
@@ -265,6 +268,8 @@ struct OnlineArenaChests {
             if (host) { state.revision = 1; state.sites = session->ChestSites(); }
         }
         Collect(*map, active || closingProgress < 0, now); // pickups from the last simulation frame
+        // Kept from the fight: the arena's numbers are gone once it is won, and a chest broken with the last kill settles after.
+        if (const auto hud = OnlineCombatHud()) ownWallets = hud->guestSupplies.has_value();
         const auto acknowledged = state.acknowledged;
         const bool ok = host ? Host(*session, active, now) : Guest(active, now);
         if (!active && (closingProgress < 0 || acknowledged != state.acknowledged)) closingProgress = now;

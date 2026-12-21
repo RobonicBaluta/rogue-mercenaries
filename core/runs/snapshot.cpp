@@ -141,6 +141,8 @@ RunSnapshot RunController::Snapshot(double now) const {
     }
     s.remaining = RemainingEnemies();
     s.supplies = run_.supplies.balance();
+    s.own_wallets = run_.own_wallets;
+    s.team_supplies = TeamSupplies();
     s.credits = profile_.credits.balance();
     s.credits_pending = run_.credits_pending;
     s.reroll_tokens = run_.reroll_tokens;

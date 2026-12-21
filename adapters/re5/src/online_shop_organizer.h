@@ -51,6 +51,7 @@ struct ShopOrganizer {
     std::array<online_intermission::BoxEntry, online_intermission::kBoxSlots> box{};
     std::map<std::uint16_t, std::pair<std::string, std::string>> boxNames;  // item -> name, icon
     std::string notice;
+    bool ownNaira = false;  // a sale pays this player's own Naira (own wallets), else the two players' purse
 
     bool Update(const online_inventory::Inventory& current, decltype(names) labels, bool resolved,
                 bool changed, decltype(icons) art, OrganizerCellInfo cells = {}) {
@@ -89,6 +90,7 @@ struct ShopOrganizer {
     void SetBox(const online_intermission::View& view) {
         boxCount = std::min<std::uint8_t>(view.boxCount, static_cast<std::uint8_t>(online_intermission::kBoxSlots));
         box = view.box;
+        ownNaira = view.ownWallets;
     }
     // The items the box holds now, to be named on the game thread.
     std::vector<std::uint16_t> BoxItems() const {
@@ -203,7 +205,7 @@ struct ShopOrganizer {
             if (const int sell = SellIndex(); sell >= 0) {
                 const auto i = static_cast<std::size_t>(pick);
                 const std::string price = rm::NairaText(info.prices[i]) + (info.atLeast[i] ? "+" : "");
-                Item row{"SELL   " + names[i], "Hold to sell it for " + price + " to the shared Naira." +
+                Item row{"SELL   " + names[i], "Hold to sell it for " + price + (ownNaira ? "." : " to the shared Naira.") +
                                                   (info.atLeast[i] ? "\nA rarer gun sells for more." : ""), false};
                 row.icon = "supplies";
                 row.key = "inventory:sell";

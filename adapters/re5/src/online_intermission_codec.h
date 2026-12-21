@@ -51,13 +51,14 @@ constexpr std::size_t kRarityOffset = kStopOffset + kStopSize;  // each row's ti
 constexpr std::size_t kFreeRestocksOffset = kRarityOffset + kMaxRows;
 constexpr std::size_t kGunTiersOffset = kFreeRestocksOffset + 1;  // count, then (gun, rarity) pairs
 constexpr std::size_t kSalePercentOffset = kGunTiersOffset + 1 + kMaxGunTiers * 2;
-constexpr std::size_t kTraitsOffset = kSalePercentOffset + 1;
+constexpr std::size_t kWalletsOffset = kSalePercentOffset + 1;  // own wallets, gifts, the partner's Naira
+constexpr std::size_t kTraitsOffset = kWalletsOffset + 10;
 // The rows' traits, in row order: each row's mask (1 its gun, 2 its refined gun), then those guns (online_traits::Put); then
 // the run map (online_screens::PutMap: one zero byte without one) and the run's end (PutEnd: one zero byte without one); zero
 // after them up to the destination byte.
 constexpr std::size_t kTraitsRoom = kBodySize - 1 - kTraitsOffset;
 constexpr std::uint8_t kTraitGun = 1, kTraitRefined = 2;
-constexpr std::uint8_t kViewFormat = 14;
+constexpr std::uint8_t kViewFormat = 15;  // 14 until each player's own Naira (2026-12-21)
 static_assert(kTraitsOffset + 512 <= kBodySize - 1, "room for the rows' traits before the destination byte");
 static_assert(10 + online_inventory::kPacketSize <= kChunk);
 using Packet = std::array<std::uint8_t, kPacketSize>;
@@ -69,7 +70,7 @@ inline bool Printable(const std::string& s, std::size_t max) { return s.size() <
 inline bool ValidKind(Kind k) {
     return k == Kind::Purchase || k == Kind::Reroll || k == Kind::LeaveShop || k == Kind::VoteRoute || k == Kind::ReadyForMap ||
            k == Kind::BuyRewardToken || k == Kind::BuyHeal || k == Kind::Upgrade || k == Kind::ChooseElement || k == Kind::Sell ||
-           k == Kind::Store || k == Kind::Take || k == Kind::VoteStop || k == Kind::PickStop;
+           k == Kind::Store || k == Kind::Take || k == Kind::VoteStop || k == Kind::PickStop || k == Kind::Give;
 }
 // A route row's look (kLookRoutePrefix and a name of the run map's tag).
 inline bool ValidLookRoute(const std::string& catalogId) {
@@ -159,6 +160,7 @@ inline bool ValidView(const View& v) {
     if (!online_screens::ValidEnd(v.runEnd) || (v.runEnd.known && v.phase != Phase::Finished)) return false;
     if (v.freeRestocks && v.phase != Phase::Shop) return false;
     if (v.salePercent && (v.salePercent < 50 || v.salePercent > 100)) return false;
+    if (!v.ownWallets && (v.gifts || v.partnerSupplies)) return false;
     for (std::size_t i = 0; i < kMaxGunSteps; ++i) {
         const auto& step = v.gunSteps[i];
         if (i >= v.gunStepCount ? !(step == GunStep{}) : (!step.gun || !step.steps || step.steps > 60)) return false;
@@ -209,6 +211,10 @@ inline bool ValidView(const View& v) {
             if ((v.phase != Phase::Shop && v.phase != Phase::Pick) || row.choice > kRandomElement || (row.gameItem && (row.gameItem < 0x0100 || row.gameItem > 0x01FF)) ||
                 (random ? row.quantity != 0 : (element < 0 || element >= kElementKinds || (row.quantity & ~(kEvolvedElement | 0xFF)))) ||
                 row.price || row.purchased || !Printable(row.catalogId, kCatalogLimit)) return false;
+        } else if (row.kind == Kind::Give) {
+            // What it gives in its price; only with own wallets.
+            if (v.phase != Phase::Shop || !v.ownWallets || row.choice || !row.price || row.gameItem || row.quantity || row.purchased || !row.catalogId.empty())
+                return false;
         } else if (row.gameItem || row.quantity || row.purchased ||
                    (!row.catalogId.empty() && !(row.kind == Kind::VoteRoute && (row.catalogId == kStopRouteId || ValidLookRoute(row.catalogId)))) ||
                    (row.kind != Kind::Reroll && row.price)) return false;
@@ -227,7 +233,7 @@ inline bool ValidAction(const Action& a) {
            (a.kind != Kind::Store || (a.choice < online_inventory::kCells && a.buyerGrid[a.choice].count != 0 &&
                                       online_inventory::ShopConsumable(a.buyerGrid[a.choice].item))) &&
            // What comes out of it is an entry by its id.
-           (a.kind != Kind::Take || a.choice != 0);
+           (a.kind != Kind::Take || a.choice != 0) && (a.kind != Kind::Give || a.choice == 0);
 }
 inline bool PutText(std::uint8_t* p, const std::string& s, std::size_t limit) {
     if (!Printable(s, limit)) return false;
@@ -279,6 +285,9 @@ inline bool EncodeBody(const View& v, Body& body) {
         body[kGunTiersOffset + 2 + i * 2] = v.gunTiers[i].rarity;
     }
     body[kSalePercentOffset] = v.salePercent;
+    body[kWalletsOffset] = v.ownWallets ? 1 : 0;
+    body[kWalletsOffset + 1] = v.gifts;
+    Write64(body.data() + kWalletsOffset + 2, v.partnerSupplies);
     {
         std::uint8_t* t = body.data() + kTraitsOffset;
         const std::uint8_t* end = body.data() + kBodySize - 1;
@@ -349,6 +358,10 @@ inline bool DecodeBody(const Body& body, std::uint64_t epoch, std::uint32_t revi
     if (v.gunTierCount > kMaxGunTiers) return false;
     for (std::size_t i = 0; i < kMaxGunTiers; ++i) v.gunTiers[i] = {body[kGunTiersOffset + 1 + i * 2], body[kGunTiersOffset + 2 + i * 2]};
     v.salePercent = body[kSalePercentOffset];
+    if (body[kWalletsOffset] > 1) return false;
+    v.ownWallets = body[kWalletsOffset] != 0;
+    v.gifts = body[kWalletsOffset + 1];
+    v.partnerSupplies = Read64(body.data() + kWalletsOffset + 2);
     {
         const std::uint8_t* t = body.data() + kTraitsOffset;
         const std::uint8_t* end = body.data() + kBodySize - 1;

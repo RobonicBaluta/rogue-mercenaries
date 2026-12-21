@@ -155,6 +155,7 @@ struct Callbacks {
     std::vector<int> bossStages;
     // Elites (M11b B6, 2026-11-30): the host's session makes them as offline's run does (its profile opens them).
     bool elites = false;
+    bool ownWallets = false;  // each player's own Naira (HostSession::SetOwnWallets)
     // The Ascension level a new run's first arena plays at (FirstCoopBudget): the host's pick (its session's profile is the
     // host's, OnlineRunProfile), on the guest the level that makes the host's advertised budget (FirstCoopAscension).
     int ascension = 0;
@@ -538,6 +539,7 @@ private:
             refused("the boss champion", session_->SetBossChampion(callbacks_.bossChampion)) ||
             refused("the online bosses", session_->SetBosses(callbacks_.bossStages)) ||
             refused("elites", session_->SetElites(callbacks_.elites)) ||
+            refused("the wallets", session_->SetOwnWallets(callbacks_.ownWallets)) ||
             refused("START AT", session_->SetStartAt(callbacks_.continued ? 0 : callbacks_.startAt, loadedStage_)) ||
             refused("DAILY FOR TWO", session_->SetDaily(callbacks_.continued ? std::string() : callbacks_.daily))) {
             return false;

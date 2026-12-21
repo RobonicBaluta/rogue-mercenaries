@@ -76,12 +76,31 @@ inline void PutGunTraits(Row& row, const rm::OfferView& offer) {
     }
 }
 
+// A "?" stop's choice's line: its odds, what it costs, what it needs. With own wallets what it costs and what it wins is both
+// players', half each (RunController::DebitTeam, CreditTeam), and the line says so.
+inline std::string StopChoiceDetail(const rm::StopChoice& c, bool ownWallets) {
+    std::string detail = c.odds;
+    const auto add = [&](const std::string& what) { detail += (detail.empty() ? "" : ", ") + what; };
+    const auto pays = [](const rm::StopOutcome& o) { return o.naira > 0 || o.next.contract_naira > 0; };
+    const bool wins = pays(c.win) || pays(c.lose) || pays(c.fight_win);
+    if (c.cost_naira > 0)
+        add("costs " + std::to_string(c.cost_naira) + " Naira" + (!ownWallets ? "" : wins ? ", paid and won in halves" : " between you"));
+    else if (wins && ownWallets) add("the Naira is split between you");
+    if (c.needs_item >= 0) add("needs " + c.needs_item_name);
+    return detail;
+}
+
 inline std::optional<View> RunView(online_run::HostSession& session, int seat, double now,
                                    std::optional<int> loadedStage = std::nullopt) {
     const auto run = session.SnapshotForSeat(seat, now);
     if (!run) return std::nullopt;
     View view;
     view.supplies = static_cast<std::uint64_t>(std::max<std::int64_t>(0, run->supplies));
+    view.ownWallets = run->own_wallets;  // each player's own Naira (2026-12-21)
+    if (view.ownWallets) {
+        view.partnerSupplies = static_cast<std::uint64_t>(std::max<std::int64_t>(0, session.SeatSupplies(1 - seat)));
+        view.gifts = session.Gifts(seat);
+    }
     view.owner = MenuText("P" + std::to_string(seat + 1) + " - " + run->character_name, kOwnerLimit);
     const auto add = [&](Kind kind, std::size_t choice, bool enabled, std::string_view title, std::string_view detail) {
         if (view.count >= view.rows.size() || choice > UINT8_MAX) return false;
@@ -138,11 +157,8 @@ inline std::optional<View> RunView(online_run::HostSession& session, int seat, d
         const auto mine = session.StopVoteState().Vote(seat), theirs = session.StopVoteState().Vote(1 - seat);
         for (std::size_t i = 0; i < stop->choices.size(); ++i) {
             const auto& c = stop->choices[i];
-            std::string detail;
-            if (!c.odds.empty()) detail = c.odds;
-            if (c.cost_naira > 0) detail += (detail.empty() ? "" : ", ") + std::string("costs ") + std::to_string(c.cost_naira) + " Naira";
-            if (c.needs_item >= 0) detail += (detail.empty() ? "" : ", ") + std::string("needs ") + c.needs_item_name;
-            const bool affordable = c.cost_naira <= 0 || run->supplies >= c.cost_naira;
+            const std::string detail = StopChoiceDetail(c, run->own_wallets);
+            const bool affordable = c.cost_naira <= 0 || run->team_supplies >= c.cost_naira;
             if (!add(Kind::VoteStop, i, !mine && affordable, c.label, detail)) return std::nullopt;
             auto& row = view.rows[view.count - 1];
             row.price = static_cast<std::uint64_t>(std::max<std::int64_t>(0, c.cost_naira));
@@ -274,6 +290,10 @@ inline std::optional<View> RunView(online_run::HostSession& session, int seat, d
             if (!add(Kind::Reroll, 0, run->restock_price <= run->supplies, "NEW STOCK",
                      "Replace your current offers.")) return std::nullopt;
             view.rows[view.count - 1].price = static_cast<std::uint64_t>(run->restock_price);
+        }
+        if (view.ownWallets && view.count + 1u < view.rows.size()) {  // (LEAVE SHOP always has its row)
+            if (!add(Kind::Give, 0, run->supplies >= online_run::kGiveNaira, "GIVE YOUR PARTNER", "Your Naira to theirs.")) return std::nullopt;
+            view.rows[view.count - 1].price = static_cast<std::uint64_t>(online_run::kGiveNaira);
         }
         if (!add(Kind::LeaveShop, 0, true, "LEAVE SHOP", "Ready to vote for the next route.")) return std::nullopt;
     } else if (run->phase == rm::Phase::RouteSelection && session.ResolvedRouteVote()) {
@@ -435,6 +455,7 @@ inline online_run::CommandKind CommandFor(Kind kind) {
         case Kind::VoteRoute: return online_run::CommandKind::VoteRoute;
         case Kind::VoteStop: return online_run::CommandKind::VoteStop;
         case Kind::PickStop: return online_run::CommandKind::PickStop;
+        case Kind::Give: return online_run::CommandKind::GiveNaira;
         case Kind::ReadyForMap: break; // handled by the native map handoff
         case Kind::Sell:
         case Kind::Store:

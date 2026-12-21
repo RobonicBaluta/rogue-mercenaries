@@ -126,7 +126,14 @@ inline bool GetMap(const std::uint8_t*& t, const std::uint8_t* end, RunMap& m) {
 // ---- the run's end -----------------------------------------------------------------------------------------------------
 constexpr std::size_t kEndArenas = 24;
 constexpr std::uint8_t kArenaBoss = 1, kArenaClean = 2, kArenaPlus = 4, kArenaCut = 8;
-constexpr std::uint8_t kEndEndless = 1, kEndCompleted = 2;
+constexpr std::uint8_t kEndEndless = 1, kEndCompleted = 2, kEndWallets = 4;
+
+// What the run earned and spent and what was left, the team's or one player's.
+struct EndPurse {
+    std::uint64_t earned = 0, spent = 0;
+    std::uint32_t left = 0;
+    bool operator==(const EndPurse&) const = default;
+};
 
 struct EndArena {
     int stage = -1;               // the map it was played on (-1: unknown, a stop's)
@@ -150,15 +157,21 @@ struct RunEnd {
     std::array<std::uint8_t, 2> curses{};
     std::uint32_t nairaLeft = 0;
     std::vector<EndArena> arenas;        // each cleared arena's result, in order
+    // Each player's own Naira (2026-12-21, own wallets; kEndWallets): naira, spent and nairaLeft are the two together then.
+    std::optional<std::array<EndPurse, 2>> wallets;
+    EndPurse PurseOf(int seat) const {
+        return wallets && (seat == 0 || seat == 1) ? (*wallets)[static_cast<std::size_t>(seat)] : EndPurse{naira, spent, nairaLeft};
+    }
     bool operator==(const RunEnd&) const = default;
 };
-constexpr std::size_t kEndHead = 1 + 4 + 8 + 16 + 7, kEndArenaBytes = 17;
+constexpr std::size_t kEndHead = 1 + 4 + 8 + 16 + 7, kEndArenaBytes = 17, kEndWalletBytes = 2 * 20;
 
-inline std::size_t EndBytes(const RunEnd& e) { return e.known ? kEndHead + e.arenas.size() * kEndArenaBytes : 1; }
+inline std::size_t EndBytes(const RunEnd& e) { return e.known ? kEndHead + e.arenas.size() * kEndArenaBytes + (e.wallets ? kEndWalletBytes : 0) : 1; }
 
 inline bool ValidEnd(const RunEnd& e) {
     if (!e.known) return e == RunEnd{};
-    if (e.arenas.size() > kEndArenas || (e.flags & ~(kEndEndless | kEndCompleted)) || (e.bought & ~3u)) return false;
+    if (e.arenas.size() > kEndArenas || (e.flags & ~(kEndEndless | kEndCompleted | kEndWallets)) || (e.bought & ~3u) ||
+        ((e.flags & kEndWallets) != 0) != e.wallets.has_value()) return false;
     for (const EndArena& a : e.arenas) {
         if (a.stage < -1 || a.stage >= kNoStage || (a.flags & ~(kArenaBoss | kArenaClean | kArenaPlus | kArenaCut)) ||
             a.rating < 1 || a.rating > 4) return false;
@@ -194,6 +207,9 @@ inline bool PutEnd(std::uint8_t*& t, const std::uint8_t* end, const RunEnd& e) {
         *t++ = static_cast<std::uint8_t>(a.seconds & 0xFF); *t++ = static_cast<std::uint8_t>(a.seconds >> 8);
         *t++ = static_cast<std::uint8_t>(a.kills & 0xFF); *t++ = static_cast<std::uint8_t>(a.kills >> 8);
     }
+    if (e.wallets) {
+        for (const EndPurse& w : *e.wallets) { Put64(t, w.earned); Put64(t, w.spent); Put32(t, w.left); }
+    }
     return true;
 }
 
@@ -220,6 +236,10 @@ inline bool GetEnd(const std::uint8_t*& t, const std::uint8_t* end, RunEnd& e) {
         a.kills = static_cast<std::uint16_t>(t[2] | (t[3] << 8));
         t += 4;
         e.arenas.push_back(a);
+    }
+    if (e.flags & kEndWallets) {
+        if (static_cast<std::size_t>(end - t) < kEndWalletBytes) return false;
+        for (EndPurse& w : e.wallets.emplace()) { w.earned = Get64(t); w.spent = Get64(t); w.left = Get32(t); }
     }
     return true;
 }
@@ -346,9 +366,20 @@ inline RunEnd EndOf(const rm::Content& c, const rm::RunState& st, const std::vec
     }
     e.seconds = u32(std::round(seconds));
     e.kills = u32(kills);
-    e.naira = static_cast<std::uint64_t>(std::max<std::int64_t>(0, st.supplies_earned));
-    e.spent = static_cast<std::uint64_t>(std::max<std::int64_t>(0, st.supplies_spent));
-    e.nairaLeft = static_cast<std::uint32_t>(std::clamp<std::int64_t>(st.supplies.balance(), 0, UINT32_MAX));
+    const auto purse = [&](int seat) {
+        const rm::Purse p = rm::PurseOf(st, seat);
+        return EndPurse{static_cast<std::uint64_t>(std::max<std::int64_t>(0, p.earned)), static_cast<std::uint64_t>(std::max<std::int64_t>(0, p.spent)),
+                        static_cast<std::uint32_t>(std::clamp<std::int64_t>(p.balance, 0, UINT32_MAX))};
+    };
+    const EndPurse one = purse(0);
+    e.naira = one.earned; e.spent = one.spent; e.nairaLeft = one.left;
+    if (st.own_wallets) {
+        const EndPurse two = purse(1);
+        e.flags |= kEndWallets;
+        e.wallets = {{one, two}};
+        e.naira += two.earned; e.spent += two.spent;
+        e.nairaLeft = static_cast<std::uint32_t>(std::min<std::uint64_t>(std::uint64_t{one.left} + two.left, UINT32_MAX));
+    }
     for (const rm::ArenaResult& r : st.results) {
         EndArena a;
         const int stage = StageOf(c, layers, r);
@@ -429,8 +460,9 @@ inline MapInputs InputsOf(const RunMap& m, const rm::Content& c) {
 }
 
 // runend::Build's summary from a sent run's end: the run's results and totals; the Credits, unlocks, daily and record are
-// this PC's own (its banking, BankOnlineEarnings), added by the caller. `names`: each arena's map name as shown.
-inline rm::RunSummary SummaryOf(const RunEnd& e, const rm::Content& c, std::vector<std::string>* names = nullptr) {
+// this PC's own (its banking, BankOnlineEarnings), added by the caller. `names`: each arena's map name as shown. `seat`: this
+// PC's player, whose own Naira it says (-1: the team's).
+inline rm::RunSummary SummaryOf(const RunEnd& e, const rm::Content& c, std::vector<std::string>* names = nullptr, int seat = -1) {
     rm::RunSummary s;
     s.completed = (e.flags & kEndCompleted) != 0;
     s.end_reason = s.completed ? "complete" : "died";
@@ -439,8 +471,9 @@ inline rm::RunSummary SummaryOf(const RunEnd& e, const rm::Content& c, std::vect
     s.arenas_cleared = static_cast<int>(e.arenas.size());
     s.time_seconds = e.seconds;
     s.total_kills = e.kills;
-    s.supplies_earned = static_cast<std::int64_t>(std::min<std::uint64_t>(e.naira, INT64_MAX));
-    s.supplies_spent = static_cast<std::int64_t>(std::min<std::uint64_t>(e.spent, INT64_MAX));
+    const EndPurse purse = e.PurseOf(seat);
+    s.supplies_earned = static_cast<std::int64_t>(std::min<std::uint64_t>(purse.earned, INT64_MAX));
+    s.supplies_spent = static_cast<std::int64_t>(std::min<std::uint64_t>(purse.spent, INT64_MAX));
     s.ascension = e.ascension;
     for (std::size_t i = 0; i < e.arenas.size(); ++i) {
         const EndArena& a = e.arenas[i];

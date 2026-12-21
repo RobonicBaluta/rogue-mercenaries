@@ -67,7 +67,10 @@ public:
         owner_ = std::move(owner);
         arena_ = arena;
         objective_ = std::move(objective);
-        if (arena <= 1) road_.clear();
+        if (arena <= 1) {
+            road_.clear();
+            giftsSeen_ = 0;  // a new run's host counts from none
+        }
         if (arena >= 1 && arena <= 64) {
             if (road_.size() < static_cast<std::size_t>(arena)) road_.resize(static_cast<std::size_t>(arena));
             road_[static_cast<std::size_t>(arena - 1)].stage = stage;
@@ -326,7 +329,7 @@ public:
         std::lock_guard lock(mutex_);
         phase_ = Phase::Hidden; epoch_ = resultsId_ = offerId_ = 0; ownerSlot_ = 0xFF;
         offerCount_ = 0; rerollTokens_ = 0; offers_ = {}; pending_.reset(); resultsAcked_ = false; finishAllowed_ = false; summary_.clear(); error_.clear();
-        intermissionEnabled_ = false; intermissionView_.reset(); intermissionPending_.reset();
+        intermissionEnabled_ = false; intermissionView_.reset(); intermissionPending_.reset(); gifts_ = 0;
         intermissionRequest_ = 0; intermissionRefused_ = false;
         declinedPurchase_.reset();
         displayedIntermissionRevision_ = 0;
@@ -537,6 +540,11 @@ public:
         organizer_.BoxSettled(true, false, why);
         return true;
     }
+    // How many times the partner gave this player Naira since the last call (own wallets), for the toast.
+    int TakeGifts() {
+        std::lock_guard lock(mutex_);
+        return std::exchange(gifts_, 0);
+    }
     // The team box's items in the latest view, for the game thread to name; and their names (and icons) back.
     std::vector<std::uint16_t> TeamBoxItems() const {
         std::lock_guard lock(mutex_);
@@ -563,6 +571,10 @@ public:
             if (view.revision == intermissionView_->revision) return view == *intermissionView_;
         }
         const std::optional<online_intermission::View> before = std::move(intermissionView_);
+        // The partner's GIVEs since this PC last saw the count (TakeGifts): one can come before this player's own shop opens.
+        if (view.gifts < giftsSeen_) giftsSeen_ = 0;  // another session's count
+        gifts_ += view.gifts - giftsSeen_;
+        giftsSeen_ = view.gifts;
         intermissionView_ = view;
         if (view.phase != online_intermission::Phase::Shop) organizer_ = {};
         if (intermissionPending_ && view.acknowledged == intermissionPending_->request && view.receipt != Receipt::None) {
@@ -846,7 +858,7 @@ private:
         using online_intermission::Kind;
         screen.panel = nativemenu::Panel::Shop;
         screen.owner = view.owner;
-        screen.header = "SHOP   SHARED";
+        screen.header = view.ownWallets ? "SHOP" : "SHOP   SHARED";
         screen.money = view.supplies;
         if (health_) {
             const healthbar::Reading own = health_();
@@ -971,6 +983,13 @@ private:
                             (row.price == 0 && view.freeRestocks
                                  ? std::to_string(view.freeRestocks) + (view.freeRestocks == 1 ? " free restock" : " free restocks") + " left at this shop."
                                  : std::string("Dearer each time at this shop."));
+            } else if (row.kind == Kind::Give) {
+                // The partner's balance beside the gift (own wallets, 2026-12-21).
+                item.key = "shop:give";
+                item.icon = "supplies";
+                item.detail = rm::NairaText(row.price);
+                item.help = "Gives your partner " + rm::NairaText(row.price) + " of yours each time. They have " + rm::NairaText(view.partnerSupplies) + " now.";
+                if (view.supplies < row.price) item.help += "\nYou have less than that.";
             } else if (row.kind == Kind::LeaveShop) {
                 item.key = "shop:leave";
                 item.icon = "flag";
@@ -1168,6 +1187,7 @@ private:
         r.id = static_cast<std::uint32_t>((epoch_ * 2246822519u) ^ (view.stop.serial * 3266489917u)) | 1u;
         r.label = Upper(c.label);
         r.text = (won ? c.win.text : c.lose.text);
+        if (view.ownWallets && (won ? c.win : c.lose).naira > 0) r.text += " Split between you.";
         if (view.stop.flags & online_intermission::kStopDrawn) r.text = "Split vote, drawn at random. " + r.text;
         r.chance = static_cast<float>(c.chance);
         r.won = won;
@@ -1230,6 +1250,8 @@ private:
     Phase phase_ = Phase::Hidden;
     std::uint64_t epoch_ = 0, resultsId_ = 0, offerId_ = 0;
     std::uint8_t ownerSlot_ = 0xFF, offerCount_ = 0;
+    int gifts_ = 0;       // TakeGifts
+    int giftsSeen_ = 0;   // the host's count this PC has told already, kept from shop to shop
     std::uint32_t rerollTokens_ = 0;
     std::string summary_, error_;
     std::array<online_reward::Offer, online_reward::kMaxChoices> offers_{};

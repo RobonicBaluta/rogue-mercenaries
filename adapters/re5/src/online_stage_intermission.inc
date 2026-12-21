@@ -487,6 +487,10 @@ private:
         // A refine bought or taken (2026-12-20, desk next-online-work): its REFINED card, once on this machine (a reward's comes
         // with the first view after it).
         if (const auto note = model.TakeRefineNote()) RM_LOGI("online refine: %s: %s", session_ ? "host" : "guest", note->c_str());
+        if (const std::int64_t given = model.TakeGifts() * online_run::kGiveNaira; given > 0) {  // the partner's GIVE (own wallets)
+            g->toasts.Push("Your partner gave you " + rm::NairaText(given));
+            RM_LOGI("online shop: %s: the partner gave %lld Naira here", session_ ? "host" : "guest", static_cast<long long>(given));
+        }
         if (view.phase == online_intermission::Phase::Shop && !shopTraitsTold_) {  // the shop's look, said once an intermission
             shopTraitsTold_ = true;
             int guns = 0, refines = 0, tinted = 0;
@@ -746,7 +750,7 @@ private:
         std::string chosenTitle;
         for (std::size_t i = 0; i < views_[seat].count; ++i)
             if (views_[seat].rows[i].kind == action.kind && views_[seat].rows[i].choice == action.choice) chosenTitle = views_[seat].rows[i].title;
-        const std::int64_t balanceBefore = session_->controller() ? session_->controller()->state().supplies.balance() : 0;
+        const std::int64_t balanceBefore = session_->SeatSupplies(seat);  // the buyer's own
         const auto result = session_->ApplyCommand({seat, *revision, CommandFor(action.kind), action.choice});
         if (!result.status.ok()) {
             Finish(seat, action.request, false, result.status.message);
@@ -755,16 +759,20 @@ private:
         if (action.kind == Kind::Purchase) {
             const auto batch = session_->PendingGrantsForSeat(seat);
             if (!batch) return false;
-            const std::int64_t price = std::max<std::int64_t>(0, balanceBefore - session_->controller()->state().supplies.balance());
+            const std::int64_t price = std::max<std::int64_t>(0, balanceBefore - session_->SeatSupplies(seat));
             const Purchase bought{action.request, batch->revision, price};
             if (!inventory_.Begin(seat, action.inventoryRevision, *batch)) return Refund(seat, bought);  // M11b A2
             purchases_[seat] = bought;
-            dirty_ = true; // publish the shared debit even while the buyer confirms delivery
+            dirty_ = true; // publish the debit even while the buyer confirms delivery
         } else {
             Finish(seat, action.request, true, {}, result.healFraction);
             if (action.kind == Kind::Upgrade) {
                 RM_LOGI("online shop: seat=%d bought \"%s\" for %lld Naira", seat, chosenTitle.c_str(),
-                        static_cast<long long>(balanceBefore - session_->controller()->state().supplies.balance()));
+                        static_cast<long long>(balanceBefore - session_->SeatSupplies(seat)));
+            }
+            if (action.kind == Kind::Give) {
+                RM_LOGI("online shop: seat=%d gave seat %d %lld Naira (now %lld and %lld)", seat, 1 - seat, static_cast<long long>(online_run::kGiveNaira),
+                        static_cast<long long>(session_->SeatSupplies(seat)), static_cast<long long>(session_->SeatSupplies(1 - seat)));
             }
             if (action.kind == Kind::ChooseElement && waiting) {
                 const auto gun = session_->SeatWeapon(seat, waiting->instance_id);

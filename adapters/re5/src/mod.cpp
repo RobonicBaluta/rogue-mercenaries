@@ -22598,7 +22598,7 @@ std::optional<PanelReading> ReadPanel(double now) {
     if (data.online) {
         const auto state = OnlineCombatHud();
         if (!state) return std::nullopt;
-        data.supplies = state->supplies;
+        data.supplies = state->Naira(g->onlineWave.isHost);
         data.credits = state->creditsPending;
         data.keys = state->keys;
         data.elapsed = state->elapsedSeconds;
@@ -22628,7 +22628,7 @@ std::optional<PanelReading> ReadPanel(double now) {
         // Bonus Time's card, the same on both screens (the Hourglasses online workshop, 2026-12-17; online_arena_bonus.inc).
         if (auto card = g_onlineBonus.View(now)) {
             data.bonusCard = true;
-            data.bonusNaira = g_onlineBonus.shown.card.naira;
+            data.bonusNaira = g_onlineBonus.shown.card.naira / (state->guestSupplies ? 2 : 1);  // own wallets: this player's half
             data.bonusOwner = card->owner;
             data.bonusNext = card->next;
             data.missions[0] = std::move(card);
@@ -22651,10 +22651,15 @@ std::optional<PanelReading> ReadPanel(double now) {
                 termsTarget = st.contractTarget;
                 terms = contract::OnlineTerms(g->content->stops(), kind, st.contractTarget);
             }
-            data.contract = terms;
+            contract::Terms own = terms;
+            if (state->guestSupplies) {  // own wallets: this player's half, as the stage's end says it (ClearFor)
+                own.naira /= 2;
+                own.deposit /= 2;
+            }
+            data.contract = own;
             data.contractMelee = st.contractCount;
             data.contractHits = st.contractLost ? 1 : 0;
-            NoteContract(terms, data.contractMelee, data.contractHits, g->onlineWave.isHost ? "online, host" : "online, guest");
+            NoteContract(own, data.contractMelee, data.contractHits, g->onlineWave.isHost ? "online, host" : "online, guest");
         }
         // Both players' curses, as the host's run has them (its supply message on the guest's PC).
         if (std::array<std::uint32_t, 2> wire{}; OnlineSeatCurses(wire)) {
@@ -36113,7 +36118,7 @@ void UpdateMatchStatus() {
             if (Now() < wave.pickupNoticeUntil) hud.notice = wave.pickupNotice;
             if (!CombatIntelEnabled()) {
                 if (const auto intel = OnlineCombatHud()) {
-                    hud.right = rm::FormatNaira(intel->supplies) + " NAIRA";
+                    hud.right = rm::FormatNaira(intel->Naira(wave.isHost)) + " NAIRA";
                     if (intel->seats[wave.isHost ? 0 : 1].keysNeeded)
                         hud.right += "   " + Upper(Plural(intel->keys, "key"));
                 }
@@ -40666,7 +40671,7 @@ void DrawHud(const rm::RunSnapshot& s) {
         tag.cardTitle = "ROGUE ARENA " + std::to_string(g->onlineWave.arenaNumber) + "   " +
                         (boss ? boss->name + " " + std::to_string(boss->percent) + "%" : std::to_string(g->onlineWave.displayRemaining) + " ENEMIES LEFT");
         if (const auto resources = OnlineCombatHud()) {
-            std::string l = rm::NairaText(resources->supplies) + "   CREDITS +" + std::to_string(resources->creditsPending);
+            std::string l = rm::NairaText(resources->Naira(g->onlineWave.isHost)) + "   CREDITS +" + std::to_string(resources->creditsPending);
             if (resources->seats[g->onlineWave.isHost ? 0 : 1].keysNeeded) l += "   KEYS " + std::to_string(resources->keys);
             tag.cardLines.push_back(l);
         }
@@ -40780,7 +40785,7 @@ void DrawIdle(const rm::RunSnapshot& s) {
     ImGui::SeparatorText("Run");
     const bool onlineMode = IsOnlineMercenaries();
     if (onlineMode) {
-        ImGui::TextWrapped("Choose your starting map under HOST ARENA. Clear the run's arenas (RUN LENGTH), shop with shared Naira and vote for the next map with both inventories.");
+        ImGui::TextWrapped("Choose your starting map under HOST ARENA. Clear the run's arenas (RUN LENGTH), shop with your own Naira and vote for the next map with both inventories.");
     } else {
         ImGui::TextWrapped(
             "Easiest: choose ROGUE MERCENARIES in the game's Play menu - the run starts with your first match. "

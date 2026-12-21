@@ -114,6 +114,7 @@ struct ArenaMetrics {
     int damage_events = 0;
     double damage_taken = 0.0;
     std::array<double, 4> seat_damage_taken{};
+    std::array<std::int64_t, 4> seat_supplies{};  // with own wallets: each player's part of supplies_awarded
     double hp_max_seen = 0.0;
     int deaths = 0;
     std::int64_t supplies_awarded = 0;
@@ -216,6 +217,7 @@ struct ArenaResult {
     int deaths = 0;
     Rating rating = Rating::C;
     std::int64_t supplies_awarded = 0;
+    std::array<std::int64_t, 4> seat_supplies{};  // ArenaMetrics::seat_supplies
     std::int64_t credits_accrued = 0;
     std::string arena_name;  // the maps.json name of the map it was played on, empty when unknown
     bool boss = false;       // a boss arena
@@ -476,6 +478,10 @@ struct PlayerSeat {
     int overcharge_kills = 0;
     bool overcharged = false;
     int arrows_owed = 0;
+    // With RunState::own_wallets: this player's own Naira, what it earned and spent. Else the run's is the players' together.
+    Ledger supplies;
+    std::int64_t supplies_earned = 0;
+    std::int64_t supplies_spent = 0;
 };
 
 /// What a run's FEATS and SECRETS read (rm/achievements.h; RunController's achievements part), the team's in local co-op.
@@ -549,6 +555,9 @@ struct RunState {
     int map_layer = 0;  // the run map node of the current arena, or of the next once chosen
     int map_node = 0;
 
+    // Each player's own Naira (online since 2026-12-21, the "same run as solo" workshop's M1 "give": what the team earns is split
+    // as it is earned, RunController::CreditTeam); off: one purse for the players together, `supplies` below.
+    bool own_wallets = false;
     Ledger supplies;
     std::int64_t supplies_earned = 0;
     std::int64_t supplies_spent = 0;
@@ -743,6 +752,25 @@ inline void SwapSeat(RunState& run, PlayerSeat& seat) {
     swap(run.overcharge_kills, seat.overcharge_kills);
     swap(run.overcharged, seat.overcharged);
     swap(run.arrows_owed, seat.arrows_owed);
+    if (run.own_wallets) {
+        swap(run.supplies, seat.supplies);
+        swap(run.supplies_earned, seat.supplies_earned);
+        swap(run.supplies_spent, seat.supplies_spent);
+    }
+}
+
+/// What `seat` has to spend, has earned and has spent: its own with own wallets, else the players' one purse.
+struct Purse {
+    std::int64_t balance = 0;
+    std::int64_t earned = 0;
+    std::int64_t spent = 0;
+};
+inline Purse PurseOf(const RunState& run, int seat) {
+    if (run.own_wallets && seat != run.active_seat && seat >= 0 && static_cast<std::size_t>(seat) < run.seats.size()) {
+        const PlayerSeat& s = run.seats[static_cast<std::size_t>(seat)];
+        return {s.supplies.balance(), s.supplies_earned, s.supplies_spent};
+    }
+    return {run.supplies.balance(), run.supplies_earned, run.supplies_spent};
 }
 
 struct PerkView {
@@ -890,6 +918,8 @@ struct RunSnapshot {
     std::vector<std::string> style_tiers;
     int style_rank = 0;
     std::int64_t supplies = 0;
+    bool own_wallets = false;          // `supplies` is the active player's own (RunState::own_wallets)
+    std::int64_t team_supplies = 0;    // the players' Naira together (a stop's cost is the team's); `supplies` with one purse
     std::int64_t credits = 0;          // profile balance
     std::int64_t credits_pending = 0;  // earned this run, banked at EndRun
     int reroll_tokens = 0;

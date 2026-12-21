@@ -49,7 +49,9 @@ struct Player {
 // VoteStop and PickStop ("?" stops online, 2026-12-09, the Online: What's Next workshop, q-stops "next", N3 "vote"): a seat's
 // vote for one of the stop's choices (`holds`: that player holds the item the choice hands over), and its own pick after it.
 enum class CommandKind { ResultsReady, ChooseReward, Purchase, RerollShop, LeaveShop, VoteRoute, RerollReward, ChooseElement, VoteStop,
-                         PickStop };
+                         PickStop, GiveNaira };
+// What one press of the shop's GIVE hands the partner (the workshop's M1: "1,000 at a time").
+constexpr std::int64_t kGiveNaira = 1000;
 struct Command {
     int seat = -1;
     std::uint32_t revision = 0; // starts at one and advances per seat, including refusals
@@ -247,6 +249,19 @@ public:
         return rm::Status::Success();
     }
 
+    // Each player's own Naira (2026-12-21, the "Online: the same run as solo" workshop's M1 "give"): what the team earns is
+    // split as it is earned, each spends their own half (RunControllerOptions::own_wallets). Before Start; a run saved with
+    // one purse goes on with it.
+    rm::Status SetOwnWallets(bool on) {
+        if (run_) return rm::Status::Error(rm::ErrorCode::InvalidArgument, "set the wallets before starting");
+        ownWallets_ = on;
+        return rm::Status::Success();
+    }
+    // What `seat` can spend (the one purse without own wallets).
+    std::int64_t SeatSupplies(int seat) const { return run_ ? rm::PurseOf(run_->state(), seat).balance : 0; }
+    // How many times the partner gave this seat Naira since the session began (its shop says so once each).
+    std::uint8_t Gifts(int seat) const { return seat == 0 || seat == 1 ? gifts_[static_cast<std::size_t>(seat)] : 0; }
+
     // Optional per-player eligibility and equipped perks, supplied only after
     // validating each peer's session-bound claims against the live actor.
     rm::Status SetSeatContext(int seat, rm::OnlineSeatContext context) {
@@ -295,6 +310,7 @@ public:
         options.champions = champions_;
         options.boss_champion = bossChampion_;
         options.elites = elites_;  // SetElites (M11b B6): off until the adapter's arena plays them
+        options.own_wallets = ownWallets_;
         options.break_ins = false;  // no planned big ones breaking in online (Hunted's hunter: the map's own heavyweight)
         // Named guns as solo's (2026-12-11, the Online: Next Moves workshop): after a boss half the time, a champion about a
         // third; each seat's own offer, never a gun it holds; only those whose traits work online (rm::NamedWorksOnline).
@@ -413,6 +429,7 @@ public:
         options.champions = champions_;
         options.boss_champion = bossChampion_;
         options.elites = elites_;  // as Start
+        options.own_wallets = ownWallets_;  // (a run saved with one purse keeps it)
         options.break_ins = false;
         options.named_guns = true;  // as Start
         options.online = true;  // as Start: its stops are the online pool's, so the same stop comes back (2026-12-09)
@@ -530,8 +547,8 @@ public:
         if (!scope.ok() || !run_->CanShop()) return std::nullopt;
         const std::int64_t value = run_->SaleValue(item, count);
         if (value <= 0) return std::nullopt;
-        if (IsGunItem(item)) (void)run_->DropWeapon(item, "online_sold");
         if (!run_->AdjustSupplies(value, "online_sold").ok()) return std::nullopt;
+        if (IsGunItem(item)) (void)run_->DropWeapon(item, "online_sold");  // once it is paid
         return value;
     }
 
@@ -829,6 +846,10 @@ public:
         const auto& arena = run_->state().arenas.back();
         netprobe::ArenaHud hud;
         hud.supplies = snapshot.supplies;
+        if (run_->state().own_wallets) {  // each player's by seat, whoever's turn it is
+            hud.supplies = SeatSupplies(0);
+            hud.guestSupplies = SeatSupplies(1);
+        }
         hud.creditsPending = snapshot.credits_pending;
         hud.keys = snapshot.keys;
         hud.elapsedSeconds = toUint(snapshot.arena_seconds);
@@ -1150,9 +1171,9 @@ public:
             (command.kind != CommandKind::ResultsReady && command.kind != CommandKind::ChooseReward && command.kind != CommandKind::RerollReward &&
              command.kind != CommandKind::Purchase && command.kind != CommandKind::RerollShop &&
              command.kind != CommandKind::LeaveShop && command.kind != CommandKind::VoteRoute && command.kind != CommandKind::ChooseElement &&
-             command.kind != CommandKind::VoteStop && command.kind != CommandKind::PickStop) ||
+             command.kind != CommandKind::VoteStop && command.kind != CommandKind::PickStop && command.kind != CommandKind::GiveNaira) ||
             ((command.kind == CommandKind::ResultsReady || command.kind == CommandKind::RerollShop || command.kind == CommandKind::RerollReward ||
-              command.kind == CommandKind::LeaveShop) && command.choice != 0) ||
+              command.kind == CommandKind::LeaveShop || command.kind == CommandKind::GiveNaira) && command.choice != 0) ||
             (command.kind == CommandKind::ChooseElement && command.choice > 2))
             return {rm::Status::Error(rm::ErrorCode::InvalidArgument, "invalid online command"), false};
         auto& receipt = receipts_[static_cast<std::size_t>(command.seat)];
@@ -1195,6 +1216,10 @@ public:
                     break;
                 case CommandKind::RerollShop: result = run_->RerollShop(); break;
                 case CommandKind::LeaveShop: result = run_->LeaveShop(); break;
+                case CommandKind::GiveNaira:
+                    result = run_->GiveSupplies(1 - command.seat, kGiveNaira);
+                    if (result.ok()) ++gifts_[static_cast<std::size_t>(1 - command.seat)];
+                    break;
                 case CommandKind::VoteRoute: result = RecordRouteVote(command.seat, command.choice); break;
                 case CommandKind::VoteStop: result = RecordStopVote(command.seat, command.choice, command.holds); break;
                 case CommandKind::PickStop: result = PickAtStop(command.seat, command.choice); break;
@@ -1424,8 +1449,8 @@ public:
             rm::SeatScope scope(*run_, seat);
             if (!scope.ok()) return std::nullopt;
             const std::int64_t value = run_->SaleValue(item.game_item, item.count);
-            if (IsGunItem(item.game_item)) (void)run_->DropWeapon(item.game_item, "online_stop_overflow", item.weapon_instance);
             if (value > 0 && !run_->AdjustSupplies(value, "online_stop_overflow").ok()) return std::nullopt;
+            if (IsGunItem(item.game_item)) (void)run_->DropWeapon(item.game_item, "online_stop_overflow", item.weapon_instance);
             went = std::to_string(value) + " Naira";
         }
         state.lastAcknowledged = revision;
@@ -1874,6 +1899,8 @@ private:
         return false;
     }
     bool elites_ = false;  // SetElites
+    bool ownWallets_ = false;  // SetOwnWallets
+    std::array<std::uint8_t, 2> gifts_{};  // Gifts
     // What the run's "?" stops may field (rm::RunControllerOptions::online_limits, 2026-12-20): the allowlist (with the boss
     // probe's boss), an empty list without one. Their maps: the run's arena pool (RunController::SetArenaPool, the pool or
     // the one stage).

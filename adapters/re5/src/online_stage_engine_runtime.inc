@@ -449,7 +449,7 @@ void SettleOnlineProfile() {
         facts.arena_count = end->arenaCount;  // the record's (13 with the finale; an endless run's so far)
         facts.bought = ((end->bought >> seat) & 1u) != 0;
         facts.curses = end->curses[static_cast<std::size_t>(seat)];
-        facts.naira_left = end->nairaLeft;
+        facts.naira_left = end->PurseOf(seat).left;
     } else if (const auto published = startup.host ? std::optional<int>(online_sessions::HostRunArenas()) : online_sessions::HostLobbyRunArenas()) {
         arenas = *published;
     }
@@ -499,7 +499,7 @@ void ServiceOnlineRunEnd() {
     const rm::RunSummary* bank = g_onlineBanked && g_onlineBanked->firstEpoch == startup.firstEpoch ? &g_onlineBanked->summary : nullptr;
     if (!bank && !startAt) return;  // its banking first (ServiceOnlineProfileWrites)
     std::vector<std::string> names;
-    const rm::RunSummary s = online_screens::WithBank(online_screens::SummaryOf(*run, *g->content, &names), bank);
+    const rm::RunSummary s = online_screens::WithBank(online_screens::SummaryOf(*run, *g->content, &names, startup.host ? 0 : 1), bank);
     const std::string dailyNext = s.daily_date.empty() ? std::string()
         : dailyclock::AfterRun(s.daily_date, DailyToday(), static_cast<std::int64_t>(std::time(nullptr)));
     const auto id = static_cast<std::uint32_t>(std::hash<std::string>{}("online-end/" + std::to_string(startup.firstEpoch)));
@@ -1586,7 +1586,7 @@ void DriveOnlineStage(double now) {
         }
         CheckpointOnlineArena(startup, exchange);
         OnlineRunCardSaveWon(now);  // the run saved as the arena is won, each PC's bag before its reward (online_save_mark.h)
-        if (exchange.snapshot.result && g_onlineStageUiHost.ViewModel().ShowClear(startup.epoch, *exchange.snapshot.result)) {
+        if (exchange.snapshot.result && g_onlineStageUiHost.ViewModel().ShowClear(startup.epoch, netprobe::ClearFor(*exchange.snapshot.result, wave.isHost))) {
             g_onlineStageUiHost.RequestRefresh();
             // The stage's end as solo's (2026-12-21): this PC's own achievements from recording the arena (just above), and the
             // host's numbers in the log once a clear.

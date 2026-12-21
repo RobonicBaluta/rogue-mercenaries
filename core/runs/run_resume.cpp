@@ -109,6 +109,7 @@ json MetricsToJson(const ArenaMetrics& a) {
             {"hp_max_seen", Fin(a.hp_max_seen)},
             {"deaths", a.deaths},
             {"supplies_awarded", a.supplies_awarded},
+            {"seat_supplies", a.seat_supplies},
             {"credits_accrued", a.credits_accrued},
             {"cheat_death_used", a.cheat_death_used},
             {"cult", a.cult},
@@ -133,6 +134,7 @@ ArenaMetrics MetricsFromJson(const json& j) {
     a.hp_max_seen = Get(j, "hp_max_seen", 0.0);
     a.deaths = Get(j, "deaths", 0);
     a.supplies_awarded = Get(j, "supplies_awarded", std::int64_t{0});
+    a.seat_supplies = Get(j, "seat_supplies", std::array<std::int64_t, 4>{});
     a.credits_accrued = Get(j, "credits_accrued", std::int64_t{0});
     a.cheat_death_used = Get(j, "cheat_death_used", 0);
     a.cult = Get(j, "cult", false);
@@ -150,6 +152,7 @@ json ResultToJson(const ArenaResult& r) {
             {"deaths", r.deaths},
             {"rating", static_cast<int>(r.rating)},
             {"supplies_awarded", r.supplies_awarded},
+            {"seat_supplies", r.seat_supplies},
             {"credits_accrued", r.credits_accrued},
             {"arena_name", r.arena_name},
             {"boss", r.boss},
@@ -379,6 +382,7 @@ ArenaResult ResultFromJson(const json& j) {
     r.deaths = Get(j, "deaths", 0);
     r.rating = static_cast<Rating>(std::clamp(Get(j, "rating", 3), 0, 3));
     r.supplies_awarded = Get(j, "supplies_awarded", std::int64_t{0});
+    r.seat_supplies = Get(j, "seat_supplies", std::array<std::int64_t, 4>{});
     r.credits_accrued = Get(j, "credits_accrued", std::int64_t{0});
     r.arena_name = Get(j, "arena_name", std::string());
     r.boss = Get(j, "boss", false);
@@ -563,6 +567,7 @@ void PlayerFromJson(const json& j, RunState& r) {
 // Seat `i`'s player on a RunState of their own (for a seat that is not the active one).
 RunState SeatView(const RunState& run, std::size_t i) {
     RunState view;
+    view.own_wallets = run.own_wallets;  // its Naira comes with it
     PlayerSeat copy = run.seats[i];
     SwapSeat(view, copy);
     return view;
@@ -691,6 +696,19 @@ std::string SerializeRunResume(const RunState& run) {
     j["supplies"] = {{"balance", run.supplies.balance()}, {"transactions", std::move(txs)}};
     j["supplies_earned"] = run.supplies_earned;
     j["supplies_spent"] = run.supplies_spent;
+    if (run.own_wallets) {  // each player's own, in the seats' order (the active one's is the run's fields)
+        json wallets = json::array();
+        for (std::size_t i = 0; i < std::max<std::size_t>(1, run.seats.size()); ++i) {
+            const bool active = run.seats.empty() || static_cast<int>(i) == run.active_seat;
+            const Ledger& ledger = active ? run.supplies : run.seats[i].supplies;
+            json log = json::object();
+            for (const auto& [id, amount] : ledger.transactions()) log[id] = amount;
+            wallets.push_back({{"balance", ledger.balance()}, {"transactions", std::move(log)},
+                               {"earned", active ? run.supplies_earned : run.seats[i].supplies_earned},
+                               {"spent", active ? run.supplies_spent : run.seats[i].supplies_spent}});
+        }
+        j["wallets"] = std::move(wallets);
+    }
     j["credits_pending"] = run.credits_pending;
     j["next_weapon_serial"] = run.next_weapon_serial;
     json arenas = json::array();
@@ -823,15 +841,32 @@ Status ParseRunResume(std::string_view text, RunState& out) {
             }
             r.run_map.layers.push_back(std::move(nodes));
         }
-        const json& sup = Get(j, "supplies", json::object());
-        StringMap<std::int64_t> txs;
-        const json transactions = Get(sup, "transactions", json::object());  // kept: items() of a temporary dangles
-        for (const auto& [id, amount] : transactions.items()) {
-            if (amount.is_number_integer()) txs[id] = amount.get<std::int64_t>();
-        }
-        r.supplies = Ledger::Restore(std::max<std::int64_t>(0, Get(sup, "balance", std::int64_t{0})), std::move(txs));
+        const auto ledgerOf = [](const json& sup) {
+            StringMap<std::int64_t> txs;
+            const json transactions = Get(sup, "transactions", json::object());  // kept: items() of a temporary dangles
+            for (const auto& [id, amount] : transactions.items()) {
+                if (amount.is_number_integer()) txs[id] = amount.get<std::int64_t>();
+            }
+            return Ledger::Restore(std::max<std::int64_t>(0, Get(sup, "balance", std::int64_t{0})), std::move(txs));
+        };
+        r.supplies = ledgerOf(Get(j, "supplies", json::object()));
         r.supplies_earned = Get(j, "supplies_earned", std::int64_t{0});
         r.supplies_spent = Get(j, "supplies_spent", std::int64_t{0});
+        // Each player's own Naira; without it (a run from before own wallets, solo, split screen) one purse, as it was saved.
+        const json wallets = Get(j, "wallets", json::array());
+        r.own_wallets = !wallets.empty() && wallets.size() == std::max<std::size_t>(1, r.seats.size());
+        for (std::size_t i = 0; r.own_wallets && i < wallets.size(); ++i) {
+            const std::int64_t earned = Get(wallets[i], "earned", std::int64_t{0}), spent = Get(wallets[i], "spent", std::int64_t{0});
+            if (i == 0) {
+                r.supplies = ledgerOf(wallets[i]);
+                r.supplies_earned = earned;
+                r.supplies_spent = spent;
+            } else {
+                r.seats[i].supplies = ledgerOf(wallets[i]);
+                r.seats[i].supplies_earned = earned;
+                r.seats[i].supplies_spent = spent;
+            }
+        }
         r.credits_pending = Get(j, "credits_pending", std::int64_t{0});
         r.next_weapon_serial = Get(j, "next_weapon_serial", 1);
         for (const json& a : Get(j, "arenas", json::array())) r.arenas.push_back(MetricsFromJson(a));

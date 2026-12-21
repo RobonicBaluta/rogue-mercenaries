@@ -261,6 +261,7 @@ struct OnlineExperimentalStartup {
         callbacks.bossChampion = OnlineBossChampion();
         callbacks.champions = g->settings.onlineBosses || callbacks.bossChampion.has_value();
         callbacks.elites = g->settings.onlineElites;  // M11b B6: the host's profile opens them, as offline
+        callbacks.ownWallets = true;  // each player's own Naira (2026-12-21, M1 "give")
         callbacks.ascension = ascension;  // the first arena's Ascension level (FirstCoopBudget), as reckoned above
         // Real bosses online (2026-12-09, the Online: What's Next workshop, q-bosses "first", N1 "own"): with Settings::onlineBosses
         // the boss arenas fight the bosses made to work online; the rest stay champion fights (the probe's boss, if on).

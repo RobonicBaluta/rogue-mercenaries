@@ -403,6 +403,9 @@ struct RunControllerOptions {
     /// and with none left a regular arena, a champion fight with `champions` (online, 2026-12-09, the Online: What's Next
     /// workshop, q-bosses "first", N1 "own": the bosses not made to work online yet are their arena's champion fight).
     std::vector<int> boss_stages;
+    /// Each player of the run has their own Naira (RunState::own_wallets): online (online_run_session.h). A run resumed keeps
+    /// what it was saved with.
+    bool own_wallets = false;
     /// False: no elites, whatever the profile has opened (online, until elites are seen on both machines: M11b B6; the
     /// online combat stops an arena on an elite request).
     bool elites = true;
@@ -1385,6 +1388,13 @@ public:
     /// Organize/Buy screen between arenas). Each call is its own transaction; a debit larger
     /// than the balance is refused.
     Status AdjustSupplies(std::int64_t delta, std::string_view reason);
+    /// With own wallets (RunControllerOptions::own_wallets), in the shop: `amount` of the active player's Naira to `to`. Neither earned nor spent.
+    Status GiveSupplies(int to, std::int64_t amount);
+    /// The players' Naira together (the purse with one).
+    [[nodiscard]] std::int64_t TeamSupplies() const;
+    /// What the players pay together (a stop's cost, a loan): equal shares; who has less pays what they have, the others the
+    /// rest. `tx`: once each.
+    TxResult DebitTeam(const std::string& tx, std::int64_t amount, std::string_view reason);
     /// The adapter found another gun in the player's hands at match start: it becomes the
     /// run's starting weapon (replacing the rolled one), so upgrades and the shop follow it.
     /// `own_stays`: the gun is the build's own, in the hands as the run starts (online, where an only_build_weapons outfit
@@ -1671,6 +1681,19 @@ private:
     /// G-Virus Surge's untouchable), at `power` (SkillPower).
     void ApplySkillEffects(const SkinSpecial& sp, double now, double power);
     TxResult DebitSupplies(const std::string& tx, std::int64_t amount, std::string_view reason);
+    /// What the players earn together (kills, clears, chests, Bonus Time, a stop's): the purse, or with own wallets an equal
+    /// share for each, the odd ones the active player's. As CreditSupplies otherwise.
+    bool CreditTeam(const std::string& tx, std::int64_t amount, std::string_view reason, bool build_mult = true);
+    bool CreditWallet(int seat, const std::string& full_tx, std::int64_t amount, std::string_view reason);
+    TxResult DebitWallet(int seat, const std::string& full_tx, std::int64_t amount, std::string_view reason);
+    /// `seat`'s Naira: the run's own fields for the active one (and for everybody with one purse), else its PlayerSeat's.
+    struct Wallet {
+        Ledger& ledger;
+        std::int64_t& earned;
+        std::int64_t& spent;
+    };
+    Wallet WalletOf(int seat);
+    std::string NextSupplyTx(std::string_view reason);
     Status GrantPerk(std::string_view perk_id, std::string_view source, CursePolicy curses,
                      bool ignore_unlock, bool allow_run_only = false);
     /// Queues an inventory item (loadouts.json equipment) for the adapter; needs the inventory capability.
@@ -1828,6 +1851,7 @@ private:
     bool bosses_ = true;  // RunControllerOptions::bosses
     bool champions_ = false;  // RunControllerOptions::champions
     bool elites_ = true;      // RunControllerOptions::elites
+    bool own_wallets_ = false;  // RunControllerOptions::own_wallets, for the next run started
     bool break_ins_ = true;   // RunControllerOptions::break_ins
     bool named_guns_ = true;  // RunControllerOptions::named_guns
     bool online_run_ = false;  // RunControllerOptions::online

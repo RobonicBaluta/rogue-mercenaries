@@ -33,7 +33,7 @@ inline bool EndsSession(Phase phase) {
 // ChooseElement: a gun refined to Epic takes its element first, as offline (MatchElement): choice 0 and 1 the two offered,
 // kRandomElement a random one. Its row's quantity names the element (ElementCode), zero for the random one.
 // Sell (2026-11-29, M11b B5): the item of the seller's grid cell `choice`, as its own grid had it (the action carries it, as a
-// purchase does): the host pays its run value (half the shop's price) to the shared Naira and a sold gun leaves the seat's
+// purchase does): the host pays its run value (half the shop's price) to the seller's Naira and a sold gun leaves the seat's
 // run; the seller takes it out of its grid once the host accepts. No view row offers it (ORGANIZE does).
 // Store and Take (2026-11-29, M11b B5, the user's pick "one team storage"): ORGANIZE's team box, one box both players share,
 // as couch co-op's storage is. Store: the item of the owner's grid cell `choice`, as its grid had it (as a sale): the host
@@ -42,8 +42,10 @@ inline bool EndsSession(Phase phase) {
 // box takes ammo, healing items and grenades (online_inventory::ShopConsumable): a gun's upgrades stay with its owner's run.
 // VoteStop (2026-12-09): one vote for the stop's choice `choice` (the voter's grid rides along: the host checks the choice's
 // item there and plans what the stop gives that player against it). PickStop: the seat's own pick `choice` after the stop.
+// Give (2026-12-21, the "Online: the same run as solo" workshop's M1 "give"): online_run::kGiveNaira of the player's own Naira to
+// the partner, in the shop.
 enum class Kind : std::uint8_t { Purchase = 1, Reroll, LeaveShop, VoteRoute, ReadyForMap, BuyRewardToken, BuyHeal, Upgrade, ChooseElement, Sell,
-                                 Store, Take, VoteStop, PickStop };
+                                 Store, Take, VoteStop, PickStop, Give };
 // The actions that carry the player's grid (its revision non-zero).
 constexpr bool CarriesGrid(Kind k) {
     return k == Kind::Purchase || k == Kind::Sell || k == Kind::Store || k == Kind::Take || k == Kind::VoteStop || k == Kind::PickStop;
@@ -169,6 +171,11 @@ struct View {
     std::uint8_t gunTierCount = 0;  // the seat's guns' tiers (2026-12-20)
     std::array<GunTier, kMaxGunTiers> gunTiers{};
     std::uint8_t salePercent = 0;   // the seat's share of a price its sales pay, in percent (The Merchant's 75; 0: not said, 50)
+    // Each player's own Naira (2026-12-21, format 15): `supplies` is this seat's own then, `partnerSupplies` the other's, and
+    // `gifts` how many times the partner gave it kGiveNaira (its PC says so once for each).
+    bool ownWallets = false;
+    std::uint8_t gifts = 0;
+    std::uint64_t partnerSupplies = 0;
     // Solo's screens online (2026-12-21, format 13): the whole run map on the vote (Route), the run's summary at its end
     // (Finished); each PC names them from its own content (online_run_screens.h).
     online_screens::RunMap map;

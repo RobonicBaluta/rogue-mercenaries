@@ -53,7 +53,7 @@ im::View ThroughTheWire(im::View view) {
     view.revision = 1;
     im::wire::Body body{};
     REQUIRE(im::wire::EncodeBody(view, body));
-    CHECK(body[3] == 14);  // 14: the run end's seats (L)
+    CHECK(body[3] == 15);  // 14: the run end's seats (L)
     im::View got;
     REQUIRE(im::wire::DecodeBody(body, 10, 1, got));
     CHECK(got == view);

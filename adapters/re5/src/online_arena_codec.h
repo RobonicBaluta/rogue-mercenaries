@@ -239,6 +239,10 @@ inline bool ValidTraits(const ArenaTraits& t) {
 }
 struct ArenaHud {
     std::int64_t supplies = 0, creditsPending = 0;
+    // 2026-12-21: with own wallets the guest's Naira (`supplies` is the host's then); none: `supplies` is both players' purse.
+    std::optional<std::int64_t> guestSupplies;
+    /// What this PC's player has.
+    std::int64_t Naira(bool host) const { return host ? supplies : guestSupplies.value_or(supplies); }
     std::int32_t keys = 0;
     std::uint32_t elapsedSeconds = 0, parSeconds = 0;
     std::optional<rm::Rating> rating;
@@ -315,8 +319,23 @@ struct ArenaClear {
     bool cut = false;
     std::optional<ArenaClearBonus> bonus;  // bytes 77..87 of the result block, zero until 2026-12-17
     std::optional<ArenaClearDetail> detail;  // bytes 132..175 (arena_wire::kClearDetailAt), zero until 2026-12-21
+    // With own wallets: each player's part of `supplies` (bytes 176..184, arena_wire::kClearOwnAt), zero until 2026-12-21.
+    std::optional<std::array<std::uint32_t, 2>> own;
     bool operator==(const ArenaClear&) const = default;
 };
+
+// The clear as this PC's player sees it: with own wallets its Naira is their part (the arena's, Bonus Time's cards' and a
+// contract's pay: each was split as it was earned).
+inline ArenaClear ClearFor(ArenaClear clear, bool host) {
+    if (!clear.own) return clear;
+    clear.supplies = (*clear.own)[host ? 0 : 1];
+    if (clear.bonus) clear.bonus->naira /= 2;
+    if (clear.detail) {
+        clear.detail->contractNaira /= 2;
+        clear.detail->contractDeposit /= 2;
+    }
+    return clear;
+}
 
 struct ArenaWipe {
     std::uint32_t kills = 0;
@@ -386,7 +405,13 @@ constexpr std::size_t kClearDetailAt = kIncomingAt;
 constexpr std::size_t kClearSeatsAt = 24;
 constexpr std::size_t kClearSeatSize = 10;
 constexpr std::size_t kClearDetailSize = kClearSeatsAt + 2 * kClearSeatSize;
-static_assert(kClearDetailAt + kClearDetailSize <= kScoreAt);
+// Each player's part of a clear's Naira (own wallets): one, then the host's and the guest's.
+constexpr std::size_t kClearOwnAt = kClearDetailAt + kClearDetailSize;
+constexpr std::size_t kClearOwnSize = 9;
+static_assert(kClearOwnAt + kClearOwnSize <= kScoreAt);
+// The heartbeat's flag byte (92): own wallets, so the purse's eight bytes are the host's four and the guest's four.
+constexpr std::uint8_t kOwnWallets = 32;
+constexpr std::int64_t kMostOwnNaira = INT32_MAX;
 static_assert(36 + ArenaIncoming::kLowHp * 4 + 12 == kIncomingSize, "the incoming block's last field ends it");
 constexpr std::uint32_t kMaxEnemies = 1000;
 // A boss's or a champion's arena is over with that one's death (its target is 1), but the adds it calls are kills too, for who
@@ -507,6 +532,7 @@ inline bool Valid(const Message& m) {
         if (h.specials && !ValidAllySlot(h.specials->ally)) return false;
         if (h.look && !wesker::Valid(*h.look)) return false;
         if (!skillcue::Valid(h.cue)) return false;
+        if (h.guestSupplies && (*h.guestSupplies < 0 || *h.guestSupplies > kMostOwnNaira || h.supplies > kMostOwnNaira)) return false;
         if (s.phase != ArenaPhase::Active || h.keys < 0 || h.supplies < 0 || h.creditsPending < 0 ||
             (h.rating && (*h.rating < rm::Rating::S || *h.rating > rm::Rating::C)) ||
             static_cast<std::uint64_t>(h.seats[0].creditedKills) + h.seats[1].creditedKills > mostKills) return false;
@@ -557,12 +583,17 @@ inline bool Encode(const Message& m, Packet& out) {
     Write32(out.data() + 128, m.snapshot.earnedHealHp[1]);
     if (m.snapshot.hud) {
         const auto& h = *m.snapshot.hud;
-        Write64(out.data() + 48, h.supplies);
+        if (h.guestSupplies) {
+            Write32(out.data() + 48, static_cast<std::uint32_t>(h.supplies));
+            Write32(out.data() + 52, static_cast<std::uint32_t>(*h.guestSupplies));
+        } else {
+            Write64(out.data() + 48, h.supplies);
+        }
         Write64(out.data() + 56, h.creditsPending);
         Write32(out.data() + 64, h.keys);
         Write32(out.data() + 68, h.elapsedSeconds);
         Write32(out.data() + 72, h.parSeconds);
-        out[92] = 1;
+        out[92] = static_cast<std::uint8_t>(1 | (h.guestSupplies ? kOwnWallets : 0));
         for (std::size_t i = 0; i < h.seats.size(); ++i) {
             Write32(out.data() + 76 + i * 8, h.seats[i].creditedKills);
             Write32(out.data() + 80 + i * 8, h.seats[i].damageTaken);
@@ -741,6 +772,11 @@ inline bool Encode(const Message& m, Packet& out) {
             Write32(out.data() + 80, r.bonus->points);
             Write32(out.data() + 84, r.bonus->naira);
         }
+        if (r.own) {
+            out[kClearOwnAt] = 1;
+            Write32(out.data() + kClearOwnAt + 1, (*r.own)[0]);
+            Write32(out.data() + kClearOwnAt + 5, (*r.own)[1]);
+        }
         if (r.detail) {
             const auto& d = *r.detail;
             auto* p = out.data() + kClearDetailAt;
@@ -791,7 +827,7 @@ inline bool Decode(const std::uint8_t* bytes, std::size_t size, Message& out) {
     if (!bytes || size != kPacketSize || bytes[0] != 15 || bytes[2] != 4 || bytes[3] != 0 ||
         bytes[4] != 'R' || bytes[5] != 'M' || bytes[6] != 'A' || bytes[7] != '2' ||
         (bytes[45] & 0xF8) != 0 || bytes[47] > 1 ||
-        ((bytes[92] & ~7u) && bytes[92] != 8 && bytes[92] != 16) || bytes[93] > 4 ||
+        ((bytes[92] & ~(7u | kOwnWallets)) && bytes[92] != 8 && bytes[92] != 16) || ((bytes[92] & kOwnWallets) && !(bytes[92] & 1u)) || bytes[93] > 4 ||
         bytes[94] > 3) return false;
     Message value;
     value.slot = bytes[1];
@@ -824,15 +860,19 @@ inline bool Decode(const std::uint8_t* bytes, std::size_t size, Message& out) {
         for (std::size_t i = 96; i < 124; ++i) if (bytes[i]) return false;
         // A clear's details (2026-12-21) where the HUD's incoming block goes: checked with the clear below.
         const bool detail = bytes[92] == 8 && bytes[kClearDetailAt] == 1;
-        for (std::size_t i = detail ? kClearDetailAt + kClearDetailSize : kIncomingAt; i < kScoreAt; ++i) if (bytes[i]) return false;
+        const bool own = bytes[92] == 8 && bytes[kClearOwnAt] == 1;
+        for (std::size_t i = detail ? kClearOwnAt : kIncomingAt; i < kScoreAt; ++i)
+            if (bytes[i] && !(own && i >= kClearOwnAt && i < kClearOwnAt + kClearOwnSize)) return false;
         for (std::size_t i = kSpecialsAt; i < kPacketSize; ++i) if (bytes[i]) return false;  // the specials' block is the HUD's
     }
     if (bytes[92] & 1u) {
         auto& h = value.snapshot.hud.emplace();
-        const auto supplies = Read64(bytes + 48), credits = Read64(bytes + 56);
+        const bool own = (bytes[92] & kOwnWallets) != 0;
+        const auto supplies = own ? Read32(bytes + 48) : Read64(bytes + 48), credits = Read64(bytes + 56);
         const auto keys = Read32(bytes + 64);
         if (supplies > INT64_MAX || credits > INT64_MAX || keys > INT32_MAX) return false;
         h.supplies = static_cast<std::int64_t>(supplies);
+        if (own) h.guestSupplies = static_cast<std::int64_t>(Read32(bytes + 52));
         h.creditsPending = static_cast<std::int64_t>(credits);
         h.keys = static_cast<std::int32_t>(keys);
         h.elapsedSeconds = Read32(bytes + 68);
@@ -1003,6 +1043,7 @@ inline bool Decode(const std::uint8_t* bytes, std::size_t size, Message& out) {
             }
             value.snapshot.result->detail = d;
         }
+        if (bytes[kClearOwnAt] == 1) value.snapshot.result->own = {{Read32(bytes + kClearOwnAt + 1), Read32(bytes + kClearOwnAt + 5)}};
     } else if (bytes[92] == 16) {
         const auto credits = Read64(bytes + 48);
         if (credits > INT64_MAX || bytes[93]) return false;

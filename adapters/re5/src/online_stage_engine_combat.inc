@@ -428,6 +428,12 @@ struct OnlineStageCombat {
                     static_cast<std::uint32_t>(r.kills), static_cast<std::uint32_t>(std::ceil(r.damage_taken)),
                     r.supplies_awarded, r.credits_accrued};
                 snapshot.result->cut = r.cut;  // END THIS ARENA online (2026-12-09): the guest's earnings say so too
+                if (session->controller()->state().own_wallets) {  // each player's part of the Naira
+                    const auto part = [&](std::size_t seat) {
+                        return static_cast<std::uint32_t>(std::clamp<std::int64_t>(r.seat_supplies[seat], 0, UINT32_MAX));
+                    };
+                    snapshot.result->own = {{part(0), part(1)}};
+                }
                 if (r.score > 0) {
                     const auto u32 = [](std::int64_t v) { return static_cast<std::uint32_t>(std::clamp<std::int64_t>(v, 0, UINT32_MAX)); };
                     snapshot.result->score = netprobe::ArenaClearScore{u32(r.score), u32(r.score_par), u32(r.bonus_untouched),
