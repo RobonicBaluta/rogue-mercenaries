@@ -685,6 +685,56 @@ TEST_CASE("an online guest keeps its part before the newest until one goes on", 
     }
 }
 
+// Card E (2026-12-22, "CONTINUE after a drop mid-fight with health and ammo"): each PC keeps its player's health and bag in its
+// part as the fight goes (RecordOnlineFight); the arena is still played again from the host's save before it, and a guest's
+// part before the newest (for the arena its host's save may be at) stays.
+TEST_CASE("an online fight kept as it goes takes the newest part's place; the part before and the host's save stay",
+          "[persistence][online_resume]") {
+    test::TempDir dir("online-fight");
+    const auto content = test::LoadFixture();
+    test::Harness simulation(content);
+    REQUIRE(simulation.rc.StartRun("alpha", 42).ok());
+    const auto clear = test::ClearArena(simulation.rc, 0);
+    const auto award = OnlineArenaEarnings{clear.kills, clear.kills, clear.credits_accrued, clear.rating, clear.no_damage};
+    constexpr std::uint64_t epoch = 9150;
+    const std::string arena2 = R"({"arena":2})", arena3 = R"({"arena":3,"hp":1000})";
+    const std::string fight3 = R"({"arena":3,"hp":640,"fight":true})", fight3b = R"({"arena":3,"hp":410,"fight":true})";
+    ProfileStore store(dir.path() / "host.json");
+    {
+        test::Harness h(content, {}, Capabilities::All(), &store);
+        CHECK_FALSE(h.rc.RecordOnlineFight(epoch, fight3).ok());  // no checkpoint
+        REQUIRE(h.rc.RecordOnlineEarnings(epoch, "alpha", 1, award).ok());
+        CHECK_FALSE(h.rc.RecordOnlineFight(epoch, fight3).ok());  // no part to keep it in
+        REQUIRE(h.rc.RecordOnlineResume(epoch, true, "Sheva", "save2", arena2).ok());
+        REQUIRE(h.rc.RecordOnlineEarnings(epoch, "alpha", 2, award).ok());
+        REQUIRE(h.rc.RecordOnlineResume(epoch, true, "Sheva", "save3", arena3).ok());
+        REQUIRE(h.rc.OnlineContinue()->previous_own == arena2);
+        CHECK_FALSE(h.rc.RecordOnlineFight(epoch + 1, fight3).ok());  // another run's
+        CHECK_FALSE(h.rc.RecordOnlineFight(epoch, "").ok());
+        REQUIRE(h.rc.RecordOnlineFight(epoch, fight3).ok());
+        REQUIRE(h.rc.RecordOnlineFight(epoch, fight3b).ok());
+        const auto* cp = h.rc.OnlineContinue();
+        REQUIRE(cp != nullptr);
+        CHECK(cp->own == fight3b);
+        CHECK(cp->previous_own == arena2);  // neither the fight's earlier look nor arena 3's save before it
+        CHECK(cp->resume == "save3");
+        CHECK(cp->host);
+        CHECK(cp->partner == "Sheva");
+    }
+    {
+        test::Harness h(content, store.Load().profile, Capabilities::All(), &store);  // through the profile file
+        const auto* cp = h.rc.OnlineContinue();
+        REQUIRE(cp != nullptr);
+        CHECK(cp->own == fight3b);
+        CHECK(cp->previous_own == arena2);
+        CHECK(cp->resume == "save3");
+        REQUIRE(h.rc.RecordOnlineFight(epoch, fight3b).ok());  // the same again: nothing changes
+        CHECK(h.rc.OnlineContinue()->own == fight3b);
+        REQUIRE(h.rc.BankOnlineEarnings(epoch, false).ok());
+        CHECK_FALSE(h.rc.RecordOnlineFight(epoch, fight3).ok());  // banked: its checkpoint is gone, nothing to keep it in
+    }
+}
+
 // A saved run that went on plays an arena again (it stopped after that arena's clear, before the next map's save): the
 // replay's earnings replace that arena's and any after it; without the replay a changed award is still refused.
 TEST_CASE("a replayed online arena's earnings replace it and the arenas after it", "[persistence][online_resume]") {

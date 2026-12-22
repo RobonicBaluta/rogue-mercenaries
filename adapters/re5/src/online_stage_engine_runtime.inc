@@ -811,6 +811,46 @@ std::function<online_startup::Prepare()> OnlineSameMapRestock(OnlineExperimental
     };
 }
 
+// CONTINUE after a drop mid-fight (card E, 2026-12-22, online_fight_keep.h): this PC's own player's health and bag kept in its
+// part of the saved run as the fight goes, as solo's (SaveFightAsItGoes): from 6 s into it, looked at every 3 s, written when
+// it changed (its guns due back each arena in it, as a map travel's save has them). Only into this arena's own save (none:
+// nothing kept, CONTINUE starts it as saved), never while this player is down, dying or fallen (the last one stands), nor while
+// the soldier's gift is still on its way into the bag (the arena played again does not give it again), nor ahead of the
+// profile's earlier writes. A START AT run keeps nothing (it is never saved).
+fightkeep::Cadence g_onlineFightKeep;
+OnlineProfileWrite::Continuation OnlineContinuationPart(const OnlineExperimentalStartup& startup, const OnlineMapGear& gear, int stage, int arena,
+                                                        bool won);  // below
+
+void KeepOnlineFight(OnlineExperimentalStartup& startup, double now) {
+    auto& k = g_onlineFightKeep;
+    if (!g->run || !g->content || !startup.bridge || !startup.firstEpoch || startup.startAt > 1 || startup.confirmedWipe) return;
+    if (!k.Due(startup.epoch, now) || !g_onlineProfileWrites.empty() || engine::LocalPlayer() != startup.owner) return;
+    const auto& cp = g->run->profile().online_run;
+    const int arena = g->onlineWave.arenaNumber;
+    if (!cp || cp->first_epoch != startup.firstEpoch || !fightkeep::PartOf(cp->own, arena, startup.stage)) return;
+    const auto health = engine::ReadHp(startup.owner);
+    const auto exchange = netprobe::GetArenaExchangeStatus();
+    if (!health || health->hp <= re5::off::kPlayerDownAtHp || (exchange.snapshot.fallenSeats & (1u << (startup.host ? 0 : 1))) != 0) return;
+    if (const auto hud = OnlineCombatHud(); hud && hud->stop && hud->stop->gift && g_onlineTraits.owed.Any()) return;
+    OnlineMapGear gear;
+    if (!gear.Capture(startup.owner, false)) return;
+    gear.Restock(OnlineRestockGuns(startup), false);
+    const std::string own = fightkeep::Marked(OnlineContinuationPart(startup, gear, startup.stage, arena, false).own);
+    if (own.empty() || own == cp->own) return;
+    if (const rm::Status saved = g->run->RecordOnlineFight(startup.firstEpoch, own); !saved.ok()) {
+        if (!std::exchange(k.failedSaid, true))
+            RM_LOGW("fight: online: %s: arena %d not kept as it goes (%s): CONTINUE ONLINE RUN starts it with the save's health and bag",
+                    startup.host ? "host" : "guest", arena, saved.message.c_str());
+        return;
+    }
+    if (++k.saves > 1) return;
+    auto* session = startup.host ? startup.bridge->Session() : nullptr;
+    RM_LOGI("fight: online: %s: arena %d kept as it goes (health %d of %d, %d items): leaving it, CONTINUE ONLINE RUN plays it again "
+            "with the health and ammo of then, no Untouched%s", startup.host ? "host" : "guest", arena, gear.hp, gear.hpMax,
+            static_cast<int>(std::count_if(gear.cells.begin(), gear.cells.end(), [](const auto& c) { return c.item != 0; })),
+            session && session->ResumedRedone() ? "; this arena is one played again (its fight was left before)" : "");
+}
+
 // A START AT run's guns are fully upgraded from its first fight (online_restock.h StartAtSteps), on this PC's own player.
 void DriveOnlineStartAtGuns(OnlineExperimentalStartup& startup, double now) {
     static double next = 0.0;
@@ -1567,6 +1607,7 @@ void DriveOnlineStage(double now) {
         if (fighting) {
             DriveOnlineStartAtGuns(startup, now);
             DriveOnlineExtraRockets(startup, now);
+            KeepOnlineFight(startup, now);  // CONTINUE after a drop mid-fight: this player's health and bag as the fight goes
             TellOnlineBossWaits(startup, currentHud, now);
         }
         DriveCurseBlood(now);                                     // ... and this PC's player pays (Frailty, curse_toll.h)

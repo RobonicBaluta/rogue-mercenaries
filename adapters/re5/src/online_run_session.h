@@ -454,6 +454,15 @@ public:
         cp.credits_pending = j.value("credits_pending", std::int64_t{0});
         cp.resume = j["run"].get<std::string>();
         cp.resume_adapter = j.value("session", std::string());
+        // A drop mid-fight (card E, 2026-12-22, "CONTINUE after a drop mid-fight with health and ammo"): the arena `redo` is played
+        // again from each player's own state of its fight (the host's part was kept as it went, online_fight_keep.h), as solo's
+        // fight left (RunController::ResumeRun): marked redone (no Untouched), and what its start gave (the soldier's gift) is in
+        // the bags already. Never for a won arena's save.
+        const int redo = !j.contains("cleared") && j.contains("redo") && j["redo"].is_number_integer() ? j["redo"].get<int>() : 0;
+        if (redo > 0) {
+            cp.fight_arena = redo;
+            cp.fight_adapter = cp.resume_adapter;
+        }
         rm::Profile profile = profile_;
         profile.active_run = std::move(cp);
         rm::RunControllerOptions options;
@@ -547,6 +556,8 @@ public:
         TakeLook();
         return rm::Status::Success();
     }
+    // Resume with a fight's own state (`redo`): the arena it opened on is one played again, its start's items not given again.
+    bool ResumedRedone() const { return run_ && !run_->state().arenas.empty() && run_->state().arenas.back().redone; }
     // Resume from SaveCleared: the arena this session opened on is won already. Until FinishArena gives its result.
     bool ResumedCleared() const { return run_ && resumedCleared_ && !resultTaken_; }
     // The enemies the host announces for it (the won arena's own, as it was announced).

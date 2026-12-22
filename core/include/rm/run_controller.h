@@ -788,6 +788,11 @@ public:
     /// The part (`own`, or the `previous_own` before it) the online run goes on with, the other dropped and the profile saved:
     /// a saved run that went on with one of them, or the next arena reached (the host's save holds the newest too).
     Status KeepOnlinePart(std::uint64_t first_epoch, const std::string& own);
+    /// The fight under way online (card E, 2026-12-22, "CONTINUE after a drop mid-fight with health and ammo"): this PC's own
+    /// part for the arena it fights, as it goes (its health and bag), in place of the newest part. The part before it stays,
+    /// and so does where the run goes on from (the host's save): the arena is still played again from its start, with this.
+    /// The profile is saved; the same part again changes nothing. Refused without a part to take the place of.
+    Status RecordOnlineFight(std::uint64_t first_epoch, std::string own);
     /// The online run the profile can go on with (a checkpoint with its own part, and the host's save when it hosted);
     /// nullptr otherwise.
     [[nodiscard]] const OnlineRunCheckpoint* OnlineContinue() const {

@@ -427,6 +427,7 @@ if(RM_BUILD_TESTS)
         tests/test_online_wire_limit.cpp
         tests/test_online_lobby_role.cpp
         tests/test_online_save_mark.cpp
+        tests/test_online_fight_keep.cpp
         tests/test_online_room_units.cpp
         tests/test_online_join_reason.cpp
         tests/test_online_ask.cpp

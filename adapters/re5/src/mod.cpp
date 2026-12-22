@@ -173,6 +173,7 @@
 #include "online_lobby_role.h"
 #include "online_save_mark.h"
 #include "online_saved_board.h"
+#include "online_fight_keep.h"
 #include "online_stage_ui_host.h"
 #include "autopilot.h"
 #include "native_menu.h"

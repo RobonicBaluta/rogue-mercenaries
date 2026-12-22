@@ -299,7 +299,8 @@ struct OnlineExperimentalStartup {
                                                                   dailySeat ? &online_daily::SeatPerks(dailyPlan, host) : nullptr));
         if (going) {
             callbacks.continued = true;
-            callbacks.resume = host ? going->resume : std::string();
+            // A part kept during its fight (online_fight_keep.h): the session plays that arena again from it.
+            callbacks.resume = host ? fightkeep::RedoResume(going->resume, going->own) : std::string();
             callbacks.prepareOwnInventory = std::move(restoreOwn);
         }
         callbacks.startAt = opensAt;
@@ -347,6 +348,14 @@ struct OnlineExperimentalStartup {
             if (wonStart) checkpointArena = g->onlineWave.arenaNumber;
             RM_LOGI("online resume: the saved run %llu goes on at %s on %s (budget %u%s)", static_cast<unsigned long long>(going->id),
                     savemark::Name(mark).c_str(), online_maps::Name(stage), budget, wonStart ? "; nothing to fight, the same reward cards" : "");
+            // Left during its fight (card E, 2026-12-22): played again with this player's health and bag of then, as solo's.
+            if (fightkeep::Fight(going->own)) {
+                RM_LOGI("online resume: %s: arena %d is played again with this player's health and bag of when it was left (%d health; "
+                        "its fight was kept as it went), no Untouched bonus%s", host ? "host" : "guest", g->onlineWave.arenaNumber,
+                        ownInt("hp", 0), host ? "; the session plays it as one played again" : "");
+                g->toasts.Push("Arena " + std::to_string(g->onlineWave.arenaNumber) +
+                               " again, with the health and ammo you left it with. No Untouched bonus.");
+            }
             // The part going on is the one kept: a guest's other part (an arena its host's save never reached) goes.
             if (const auto kept = g->run->KeepOnlinePart(going->id, going->own); !kept.ok())
                 RM_LOGW("online resume: the part going on could not be kept: %s", kept.message.c_str());

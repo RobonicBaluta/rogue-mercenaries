@@ -546,6 +546,7 @@ void OrcObserve(const orc::AskView& before, const orc::AskView& now_, double now
         // The host leaves once the guest has seen it (or after a moment); the guest goes with the host's stop, or after 3 s.
         g_orc.leaveAt = now + (g_orc.host ? orc::kLeaveGraceSeconds : 3.0);
         g_orc.nextSend = 0.0;
+        g_onlineFightKeep.Soon();  // a fight left: kept as it is now, before both leave (CONTINUE plays it again with it)
         RM_LOGI("online run card: SAVE AND LEAVE agreed (arena %d): both leave; CONTINUE ONLINE RUN %s", arena,
                 savemark::GoesOn(OrcKeptMark()).c_str());
         if (g->runCardOpen && matchui::IsOpen()) {

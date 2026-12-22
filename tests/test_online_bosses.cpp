@@ -10,6 +10,7 @@
 #include "../adapters/re5/src/online_arena_codec.h"
 #include "../adapters/re5/src/online_arena_pool.h"
 #include "../adapters/re5/src/online_bosses.h"
+#include "../adapters/re5/src/online_fight_keep.h"
 #include "../adapters/re5/src/online_run_session.h"
 #include "../adapters/re5/src/online_specials_codec.h"
 #include "rm/content.h"
@@ -1063,3 +1064,77 @@ TEST_CASE("The soldier's gift online: each player's spray and grenades at the bo
     aw::Message refused;
     CHECK_FALSE(aw::Decode(past.data(), past.size(), refused));
 }
+
+TEST_CASE("CONTINUE after a drop mid-fight online: the host's session plays the arena again as one redone, its start's items "
+          "not given twice", "[online][online_bosses][online_fight_keep]") {
+    // Card E (2026-12-22, "CONTINUE after a drop mid-fight with health and ammo"): the parts were kept during the boss arena's
+    // fight (the gift in the bags by then), so the run goes on from the host's save before it with `redo`, as solo's fight left.
+    const auto loaded = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(loaded.ok());
+    const auto& content = *loaded.content;
+    REQUIRE(content.stops().gifts.size() == 1);
+    const StopGift& gift = content.stops().gifts.front();
+    auto host = OnlineRun(loaded.content, "short");
+    double now = 2.0;
+    for (int arena = 1; arena < 3; ++arena) PlayArena(*host, now);
+    KillAll(*host, now);
+    REQUIRE(host->FinishArena(now).ok());
+    for (int seat = 0; seat < 2; ++seat) SeatCommand(*host, seat, CommandKind::ResultsReady);
+    for (int seat = 0; seat < 2; ++seat) SeatCommand(*host, seat, CommandKind::ChooseReward);
+    for (int seat = 0; seat < 2; ++seat) {
+        if (const auto grants = host->PendingGrantsForSeat(seat)) REQUIRE(host->AcknowledgeGrants(seat, grants->revision));
+    }
+    for (int seat = 0; seat < 2; ++seat) SeatCommand(*host, seat, CommandKind::LeaveShop);
+    REQUIRE(host->controller()->RouteChoices().size() == 1);
+    REQUIRE(host->controller()->RouteChoices()[0].map_key == 103);
+    for (int seat = 0; seat < 2; ++seat) SeatCommand(*host, seat, CommandKind::VoteRoute, 0);
+    REQUIRE(host->ResolvedRouteVote());
+    const auto saved = host->SaveResume();
+    REQUIRE(saved);
+    auto j = nlohmann::json::parse(*saved);
+    auto run = nlohmann::json::parse(j["run"].get<std::string>());
+    run["stop_flags"] = std::vector<std::string>{gift.flag};
+    j["run"] = run.dump();
+    const std::string save = j.dump();
+    const auto resumed = [&](const std::string& part) {
+        auto s = std::make_unique<HostSession>(loaded.content, Profile{}, Capabilities::All());
+        REQUIRE(s->SetArenaPool(rmre5::online_maps::ArenaPool(content)).ok());
+        REQUIRE(s->AllowOnlyClasses(MoreEnemies(content)).ok());
+        REQUIRE(s->SetChampions(true).ok());
+        REQUIRE(s->SetBosses(ob::SupportedStages()).ok());
+        REQUIRE(s->Resume(rmre5::fightkeep::RedoResume(save, part), now + 5.0).ok());
+        REQUIRE(s->controller()->state().arena_index == 4);
+        return s;
+    };
+    // The host's part of arena 4 kept during its fight (online_fight_keep.h): played again, no Untouched for either player, and
+    // the soldier's gift is not given again (it is in the bags kept), nor its notice; his flag is gone all the same.
+    const std::string fight = rmre5::fightkeep::Marked(R"({"stage":103,"arena":4,"character":"chris","hp":420})");
+    REQUIRE_FALSE(fight.empty());
+    {
+        const auto again = resumed(fight);
+        CHECK(again->ResumedRedone());
+        const auto& arenas = again->controller()->state().arenas;
+        REQUIRE_FALSE(arenas.empty());
+        CHECK(arenas.back().redone);
+        CHECK_FALSE(arenas.back().SeatUntouched(0));
+        CHECK_FALSE(arenas.back().SeatUntouched(1));
+        for (int seat = 0; seat < 2; ++seat) CHECK(again->TakeArenaGifts(seat).empty());
+        CHECK_FALSE(again->GiftArena());
+        const auto hud = again->CombatHud(now + 6.0);
+        REQUIRE(hud);
+        CHECK_FALSE((hud->stop && hud->stop->gift));
+        CHECK(again->controller()->state().stop_flags.count(gift.flag) == 0);
+        CHECK(again->remaining() > 0);  // the boss arena is fought again from its start
+    }
+    // Its save from before the arena (no fight kept, or a part of another arena): the arena as a new one, the gift given.
+    for (const std::string& part : {std::string(R"({"stage":103,"arena":4,"character":"chris"})"),
+                                    rmre5::fightkeep::Marked(R"({"stage":103,"arena":5,"character":"chris"})")}) {
+        INFO(part);
+        const auto again = resumed(part);
+        CHECK_FALSE(again->ResumedRedone());
+        CHECK_FALSE(again->controller()->state().arenas.back().redone);
+        for (int seat = 0; seat < 2; ++seat) CHECK(again->TakeArenaGifts(seat).size() == gift.items.size());
+        CHECK(again->GiftArena());
+    }
+}
+
