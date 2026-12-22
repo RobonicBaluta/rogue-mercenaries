@@ -219,7 +219,8 @@ public:
     // daily (RunController::StartCoopDailyRun: the day's seed and length, seat 0 the day's character, seat 1 the partner's,
     // each with the day's perks), on the day's first map of the pool (rm::DailyFirstStage), when the two players are the
     // day's pair; anything else is refused. Empty: a normal run. Before Start; never with START AT. The first map is drawn from
-    // online_maps::ArenaPool (the maps an online run starts on), whatever the session's route pool.
+    // online_maps::ArenaPool without more enemy types (the five Duo stages of the Town Majini, the same with every build),
+    // whatever the session's route pool and HOST ARENA's list.
     rm::Status SetDaily(std::string_view date) {
         if (run_) return rm::Status::Error(rm::ErrorCode::InvalidArgument, "set the daily before starting");
         if (date.empty()) {
@@ -288,8 +289,8 @@ public:
         std::optional<rm::DailyPlan> day;
         if (!daily_.empty()) {
             day = rm::PlanDaily(*content_, daily_);
-            // The day's first map: one of the maps an online run starts on (HOST ARENA's list, online_maps::ArenaPool), as the
-            // host's ONLINE CO-OP row draws it; the route pool (campaign areas too) is where later arenas go.
+            // The day's first map: one of the five Duo stages of the Town Majini (online_maps::ArenaPool), as the host's ONLINE
+            // CO-OP row draws it; the route pool (campaign areas too) is where later arenas go.
             const std::vector<int> pool = online_maps::ArenaPool(*content_);
             if (startAt || !day->has_partner() || host.character != day->character_id || host.skin != day->skin_id ||
                 guest.character != day->partner_character_id || guest.skin != day->partner_skin_id ||

@@ -99,9 +99,9 @@ TEST_CASE("The host gates only its requested arena and reads back the native sta
     CHECK(gate.StageKey(401) == -1);
     REQUIRE(gate.Setup(6, 400, true));
     CHECK(gate.StageKey(400) == 0);
-    gate.Arm(7, 2);
-    CHECK_FALSE(gate.Setup(8, 402, true));
-    CHECK(gate.StageKey(402) == -1);
+    gate.Arm(7, 8);  // row 8: no Duo stage
+    CHECK_FALSE(gate.Setup(8, 408, true));
+    CHECK(gate.StageKey(408) == -1);
 }
 
 TEST_CASE("Guest stage identity belongs to one managed native setup", "[host_early_gate]") {
@@ -118,6 +118,6 @@ TEST_CASE("Guest stage identity belongs to one managed native setup", "[host_ear
     CHECK(gate.StageKey(400) == -1);
     CHECK_FALSE(gate.Setup(4, 407, false, true));
     CHECK(gate.StageKey(407) == 7);
-    CHECK_FALSE(gate.Setup(5, 404, false, true));
-    CHECK(gate.StageKey(404) == -1);
+    CHECK_FALSE(gate.Setup(5, 408, false, true));
+    CHECK(gate.StageKey(408) == -1);
 }

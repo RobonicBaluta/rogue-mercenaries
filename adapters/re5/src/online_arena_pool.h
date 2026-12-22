@@ -12,15 +12,21 @@ namespace detail {
 inline bool HasMajini(const rm::MapDef& map) {
     return std::any_of(map.roster.begin(), map.roster.end(), [](const auto& enemy) { return enemy.unit_class == "uEm10" && enemy.weight > 0; });
 }
+// A class of its roster the online director may spawn with more enemy types (OnlineEnemyClasses: not offline-only).
+inline bool HasRegular(const rm::MapDef& map) {
+    return std::any_of(map.roster.begin(), map.roster.end(), [](const auto& enemy) { return enemy.weight > 0 && !enemy.offline; });
+}
 }  // namespace detail
 
-// The maps an online run may START on (the host's HOST ARENA list): the Duo stages whose roster has the Town Majini. A run
-// starts where RE5's own lobby takes both players.
-inline std::vector<int> ArenaPool(const rm::Content& content) {
+// The Duo stages an online run goes to: those whose roster has the Town Majini, or with more enemy types (`moreEnemies`, on
+// for every host since 2026-12-09) any regular class of its own, which the stage loads itself (Village, Ancient Ruins and
+// Experimental Facility since 2026-12-22, card E). Without it, the five of the Town Majini: DAILY FOR TWO's first map is
+// drawn from those, so a day's pair starts on the same map with every build (rm::DailyFirstStage).
+inline std::vector<int> ArenaPool(const rm::Content& content, bool moreEnemies = false) {
     std::vector<int> result;
     for (const auto& stage : kStages) {
         const auto* map = content.FindMapByStage(stage.key);
-        if (map && !map->boss && detail::HasMajini(*map)) result.push_back(stage.key);
+        if (map && !map->boss && (detail::HasMajini(*map) || (moreEnemies && detail::HasRegular(*map)))) result.push_back(stage.key);
     }
     return result;
 }
@@ -44,13 +50,20 @@ inline bool OnlineCampaignArea(const rm::MapDef& map, bool moreEnemies) {
 // The maps an online run's routes go to: the Duo stages it may start on, then (`campaign`: the host's campaign_arenas
 // setting) the campaign areas that work online, in maps.json's order.
 inline std::vector<int> RoutePool(const rm::Content& content, bool campaign, bool moreEnemies) {
-    std::vector<int> result = ArenaPool(content);
+    std::vector<int> result = ArenaPool(content, moreEnemies);
     if (!campaign) return result;
     for (const auto& map : content.maps()) {
         if (OnlineCampaignArea(map, moreEnemies) && std::find(result.begin(), result.end(), map.stage) == result.end())
             result.push_back(map.stage);
     }
     return result;
+}
+
+// The maps an online run may START on (the host's HOST ARENA list): any map of its routes (2026-12-22, card E's "any first
+// arena", as a solo run's), the Duo stages first. A campaign area rides its carrier row's match, as a saved run going on at
+// one has since 2026-12-06 (host.cpp; the lobby names its stage number for the guest).
+inline std::vector<int> HostArenas(const rm::Content& content, bool campaign, bool moreEnemies) {
+    return RoutePool(content, campaign, moreEnemies);
 }
 
 // Every campaign area's name, so both machines name a key the same way (logs, the route's map, the loading card), and the

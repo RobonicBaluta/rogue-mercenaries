@@ -141,7 +141,7 @@ struct Callbacks {
     // the adapter widens it.
     std::vector<std::string> enemyClasses{"uEm10"};
     // The maps the run's routes go to (online_maps::RoutePool: the Duo stages, then the campaign areas that work online;
-    // 2026-12-06). Empty: the Duo stages alone (online_maps::ArenaPool).
+    // 2026-12-06). Empty: the five Duo stages of the Town Majini (online_maps::ArenaPool).
     std::vector<int> arenaPool;
     // The run length the host chose in ONLINE CO-OP (M11b B1; economy.json ladder id, empty = the first).
     std::string runLength;

@@ -663,7 +663,7 @@ TEST_CASE("arena frames reject malformed or unsafe values", "[online]") {
     SECTION("unknown version") { packet[2] = 5; }
     SECTION("bad magic") { packet[4] = 'X'; }
     SECTION("unrecognized flags") { packet[45] |= 0x80; }
-    SECTION("unknown stage") { packet[46] = 2; }
+    SECTION("unknown stage") { packet[46] = 8; }  // row 8: no Duo stage (2..4 are since 2026-12-22)
     SECTION("unexpected death in active combat") { packet[47] = 1; }
     SECTION("unknown death flag") { packet[47] = 2; }
     SECTION("invalid role") { packet[45] &= ~1; }
@@ -871,7 +871,7 @@ TEST_CASE("a map travel acknowledgement is bound to the selected destination and
     REQUIRE(host.Accept(IntermissionHostBinding(), packet));
     REQUIRE(host.Latest());
     CHECK(*host.Latest() == ready);
-    ready.choice = 2;
+    ready.choice = 8;  // row 8: no Duo stage
     CHECK_FALSE(w::EncodeAction(IntermissionGuestBinding(), ready, packet));
 }
 

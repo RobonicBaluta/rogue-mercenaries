@@ -734,7 +734,7 @@ TEST_CASE("The partner's vote rides in the view while the route is voted on or c
     auto unknown = settled;
     unknown.voteStages[0] = 430;  // a Mercenaries stage number, not a map key
     CHECK_FALSE(oi::wire::ValidView(unknown));
-    unknown.voteStages[0] = 2;  // Village's row: no Duo world online
+    unknown.voteStages[0] = 8;  // row 8: no Duo stage (Village's row 2 is one since 2026-12-22)
     CHECK_FALSE(oi::wire::ValidView(unknown));
     auto campaign = settled;  // a campaign area (2026-12-06): its stage number
     campaign.voteStages[0] = 200;

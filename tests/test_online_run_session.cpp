@@ -570,7 +570,7 @@ TEST_CASE("online session continues the same core run through shop route and a s
     const auto fromPrison = intermission::RunView(host, 1, 204.0, 7);
     REQUIRE(fromPrison);
     CHECK(fromPrison->destination == 0);
-    const auto unavailable = intermission::RunView(host, 1, 204.0, 4);
+    const auto unavailable = intermission::RunView(host, 1, 204.0, 8);  // row 8: no Duo stage
     REQUIRE(unavailable);
     CHECK(unavailable->phase == intermission::Phase::Unavailable);
     CHECK(unavailable->status.find("Public Assembly") != std::string::npos);

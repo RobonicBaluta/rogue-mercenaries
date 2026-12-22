@@ -42,7 +42,8 @@ std::optional<OnlinePick> OnlineSavedDailySeat() {
     return OnlinePick{part->character, part->skin};
 }
 
-// The day's first map among the online arenas (-1 none).
+// The day's first map among the five Duo stages of the Town Majini (-1 none): the same with every build since card E widened
+// HOST ARENA's list (2026-12-22).
 int OnlineDailyStage(const rm::DailyPlan& plan) { return rm::DailyFirstStage(plan, online_maps::ArenaPool(*g->content)); }
 
 // The day's run length as the lobby publishes it (its arenas; 0 endless) and as RUN LENGTH writes it ("4 ARENAS").

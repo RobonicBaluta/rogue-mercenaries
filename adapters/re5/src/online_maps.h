@@ -20,9 +20,12 @@ namespace rmre5::online_maps {
 // against the key the match was set up with, never turned back into a key by its number alone.
 
 struct Stage { int key; const char* name; };
-// Native Duo stages that carry the Town Majini used by the network director.
-inline constexpr std::array<Stage, 5> kStages{{
-    {0, "Public Assembly"}, {1, "The Mines"}, {5, "Missile Area"}, {6, "Ship Deck"}, {7, "Prison"}
+// The native Duo stages, the Mercenaries' rows 0..7. Until 2026-12-22 only the five with the Town Majini, the network
+// director's one class then; Village, Ancient Ruins and Experimental Facility since (card E, "Online: the rest of the run"):
+// their own classes spawn online with more enemy types, as on the campaign areas that field them (online_arena_pool.h).
+inline constexpr std::array<Stage, 8> kStages{{
+    {0, "Public Assembly"}, {1, "The Mines"}, {2, "Village"}, {3, "Ancient Ruins"}, {4, "Experimental Facility"},
+    {5, "Missile Area"}, {6, "Ship Deck"}, {7, "Prison"}
 }};
 // The Duo row a campaign area's match is set up with (Public Assembly, as offline runs use row 0 for theirs).
 inline constexpr int kCampaignCarrierRow = 0;

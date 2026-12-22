@@ -39,15 +39,24 @@ TEST_CASE("Online map keys: Duo rows and campaign areas, their native rows and s
         CHECK(om::FromNativeStage(key) == key);
         CHECK(om::FromWire(om::WireCode(key)) == key);
     }
-    // The Mercenaries' own s4xx, rows without a Duo world, numbers past the byte: none.
-    for (const int key : {-1, 2, 3, 4, 8, 99, 400, 407, 430, 130, 800, 1000}) {
+    // Village, Ancient Ruins and Experimental Facility are Duo rows since 2026-12-22 (card E), by their names too.
+    for (const auto& [key, name] : {std::pair<int, const char*>{2, "Village"}, {3, "Ancient Ruins"}, {4, "Experimental Facility"}}) {
+        INFO(key);
+        CHECK(om::IsDuo(key));
+        CHECK(std::string(om::Name(key)) == name);
+        CHECK(om::FromName(name) == key);
+        CHECK(om::FromNativeStage(400 + key) == key);
+    }
+    CHECK(om::kStages.size() == 8);
+    // The Mercenaries' own s4xx, rows past the eight, numbers past the byte: none.
+    for (const int key : {-1, 8, 9, 99, 400, 407, 430, 130, 800, 1000}) {
         INFO(key);
         CHECK_FALSE(om::Supported(key));
         CHECK(om::NativeRow(key) == -1);
         CHECK(om::NativeStage(key) == -1);
         CHECK(om::WireCode(key) == 0xFF);
     }
-    CHECK(om::FromNativeStage(402) == -1);
+    CHECK(om::FromNativeStage(408) == -1);
     CHECK(om::FromNativeStage(130) == -1);
     // Every byte names at most one key, and every key one byte under 0xFF (the intermission view adds one to it).
     std::set<int> keys;
@@ -84,9 +93,12 @@ TEST_CASE("The online route pool: the Duo stages, then the campaign areas whose 
     const auto& content = *loaded.content;
     const auto duo = om::ArenaPool(content);
     CHECK(duo == std::vector<int>{0, 1, 5, 6, 7});
+    // With more enemy types the three Duo stages without the Town Majini join (2026-12-22, card E): their own classes.
+    const auto all = om::ArenaPool(content, true);
+    CHECK(all == std::vector<int>{0, 1, 2, 3, 4, 5, 6, 7});
     // campaign_arenas false: the Duo stages alone.
     CHECK(om::RoutePool(content, false, false) == duo);
-    CHECK(om::RoutePool(content, false, true) == duo);
+    CHECK(om::RoutePool(content, false, true) == all);
 
     const auto pool = om::RoutePool(content, true, false);
     REQUIRE(pool.size() > duo.size());
@@ -114,6 +126,7 @@ TEST_CASE("The online route pool: the Duo stages, then the campaign areas whose 
     }
     // With adapter.json online_more_enemies the areas of other classes join (their own roster loads with them).
     const auto wider = om::RoutePool(content, true, true);
+    CHECK(std::equal(all.begin(), all.end(), wider.begin()));  // the eight Duo stages first
     const std::set<int> more(wider.begin(), wider.end());
     for (const int key : {202, 300, 302, 310}) CHECK(more.count(key) == 1);
     CHECK(more.count(113) == 0);
@@ -151,7 +164,7 @@ TEST_CASE("A campaign area's key crosses the heartbeat and the intermission view
     m.snapshot.epoch = 99;
     m.snapshot.target = 30;
     m.snapshot.remaining = 30;
-    for (const int stage : {0, 7, 100, 505, 704}) {
+    for (const int stage : {0, 2, 4, 7, 100, 505, 704}) {
         INFO(stage);
         m.snapshot.stage = stage;
         aw::Packet packet{};
@@ -161,7 +174,7 @@ TEST_CASE("A campaign area's key crosses the heartbeat and the intermission view
         REQUIRE(aw::Decode(packet.data(), packet.size(), copy));
         CHECK(copy.snapshot.stage == stage);
     }
-    for (const int stage : {2, 113 + 300, 400, 900}) {
+    for (const int stage : {8, 113 + 300, 400, 900}) {
         m.snapshot.stage = stage;
         aw::Packet packet{};
         CHECK_FALSE(aw::Encode(m, packet));
@@ -183,7 +196,7 @@ TEST_CASE("A campaign area's key crosses the heartbeat and the intermission view
     bad.back() = 0xFF;  // code 0xFE: 7 * 32 + 30, past the areas
     CHECK_FALSE(w::DecodeBody(bad, v.epoch, v.revision, copy));
     bad = body;
-    bad.back() = 3 + 1;  // row 3: Ancient Ruins, no Duo world online
+    bad.back() = 8 + 1;  // row 8: no Duo stage
     CHECK_FALSE(w::DecodeBody(bad, v.epoch, v.revision, copy));
     // The guest's ready for that map: its wire code.
     im::Action ready{30, 7, 8, im::Kind::ReadyForMap, om::WireCode(704)};
@@ -269,4 +282,52 @@ TEST_CASE("An online run travels from a Duo stage to a campaign area and fights 
         travelled = true;
     }
     CHECK(travelled);
+}
+
+TEST_CASE("Any first arena online: HOST ARENA lists every map of the routes, and a run starts on any of them",
+          "[online][online_campaign]") {
+    // Card E (2026-12-22, "Online: the rest of the run"): the first arena is any map a solo run's routes may go to, not one
+    // of five; a campaign area rides its carrier row's match as a saved run going on at one does (host.cpp).
+    using rmre5::online_run::HostSession;
+    const auto loaded = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(loaded.ok());
+    const auto content = loaded.content;
+    const auto routes = om::RoutePool(*content, true, true);
+    CHECK(om::HostArenas(*content, true, true) == routes);
+    CHECK(om::HostArenas(*content, false, true) == om::ArenaPool(*content, true));
+    CHECK(om::HostArenas(*content, false, false) == om::ArenaPool(*content));
+    // The classes an online run may spawn with more enemy types (mod.cpp OnlineEnemyClasses).
+    std::vector<std::string> classes{"uEm10"};
+    for (const int key : routes) {
+        for (const auto& e : content->FindMapByStage(key)->roster)
+            if (e.weight > 0 && !e.offline && std::find(classes.begin(), classes.end(), e.unit_class) == classes.end())
+                classes.push_back(e.unit_class);
+    }
+    // A run starts on each new Duo stage and on campaign areas, and fights that map's own enemies there.
+    for (const int stage : {2, 3, 4, 202, 310, 704}) {
+        INFO(stage);
+        REQUIRE(std::find(routes.begin(), routes.end(), stage) != routes.end());
+        std::set<std::string> roster;
+        for (const auto& e : content->FindMapByStage(stage)->roster)
+            if (e.weight > 0 && !e.offline) roster.insert(e.unit_class);
+        HostSession host(content, Profile{}, Capabilities::All());
+        REQUIRE(host.SetArenaPool(routes).ok());
+        REQUIRE(host.AllowOnlyClasses(classes).ok());
+        REQUIRE(host.Start({"chris", "chris_bsaa"}, {"sheva", "sheva_bsaa"}, 108, stage, 1.0, "short").ok());
+        CHECK(host.controller()->director()->map().stage == stage);
+        double now = 2.0;
+        const auto spawned = ClearArena(host, now);
+        CHECK_FALSE(spawned.empty());
+        for (const auto& cls : spawned) {
+            INFO(cls);
+            CHECK(roster.count(cls) == 1);
+        }
+    }
+    // A map off the routes is refused: the Port (its own computer partner), a boss arena.
+    for (const int stage : {113, 308}) {
+        INFO(stage);
+        HostSession host(content, Profile{}, Capabilities::All());
+        REQUIRE(host.SetArenaPool(routes).ok());
+        CHECK_FALSE(host.Start({"chris", "chris_bsaa"}, {"sheva", "sheva_bsaa"}, 108, stage, 1.0, "short").ok());
+    }
 }

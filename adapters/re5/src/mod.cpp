@@ -616,6 +616,7 @@ nativemenu::Decision OnlineRunCardDecide(int index);
 // The RUN cards' THIS ARENA (after hud_modules.inc): the fight's numbers the quiet HUD leaves out; `seat`: whose in split screen.
 nativemenu::Item ThisArenaItem(double now, int seat);
 bool OnlineRunCardSaveBeforeNext(double now);  // SAVE AND LEAVE's save before the next arena on one map
+std::vector<int> OnlineHostArenas();  // HOST ARENA's list: any map of the online routes (with OnlineRoutePool)
 void OnlineRunCardSaveWon(double now);          // the run saved as an arena is won, before its reward is taken
 void OnlineRunCardSaveAtStop(const char* why);  // ... the host's, when the match stops before the partner's was heard of
 void OnlineRunCardWonIsPast(std::uint64_t epoch);  // ... and none once the next arena is here
@@ -9784,7 +9785,7 @@ private:
                 break;
             case ScreenId::OnlineHostArena: OwnFrame([&] {
                 screen.header = "CHOOSE THE STARTING ARENA";
-                for (const int stage : online_maps::ArenaPool(*g->content)) {
+                for (const int stage : OnlineHostArenas()) {
                     Item row{Upper(online_maps::Name(stage)), "Start your next online run here.", false, 0, "flag"};
                     row.stage = stage;  // its panorama instead of the flag (2026-11-29)
                     row.key = "host-arena/" + std::to_string(stage);
@@ -11270,7 +11271,7 @@ private:
                 break;
             }
             case ScreenId::OnlineHostArena: {
-                const auto stages = online_maps::ArenaPool(*g->content);
+                const auto stages = OnlineHostArenas();
                 if (index >= 0 && static_cast<std::size_t>(index) < stages.size()) {
                     autopilot::SetOnlineHostStage(stages[index]);
                     // A HOST ARENA chosen ends a START AT (test builds' B1: its boss's stage was the HOST ARENA).
@@ -18873,6 +18874,12 @@ director::SpawnSpec NativeDirectorSpawn(const rm::SpawnRequest& request, std::sp
 std::vector<int> OnlineRoutePool() {
     if (!g->content) return {};
     return online_maps::RoutePool(*g->content, g->settings.campaignArenas && host::Available(), g->settings.onlineMoreEnemies);
+}
+
+// HOST ARENA's list (2026-12-22, card E's "any first arena"): every map the routes go to, the Duo stages first.
+std::vector<int> OnlineHostArenas() {
+    if (!g->content) return {};
+    return online_maps::HostArenas(*g->content, g->settings.campaignArenas && host::Available(), g->settings.onlineMoreEnemies);
 }
 
 std::vector<std::string> OnlineEnemyClasses() {
