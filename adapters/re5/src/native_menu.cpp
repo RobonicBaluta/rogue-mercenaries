@@ -433,6 +433,7 @@ std::atomic<bool> g_titleViewReady{false};
 std::atomic<bool> g_refreshRequested{false};
 std::atomic<bool> g_startNativeRequested{false};
 bool g_buttonLatch = false;  // decide/cancel acted on; wait for a release
+std::uint64_t g_autoGoneAt = 0;  // the Screen::goAt last pressed by itself (each once)
 // The mod menu was just left by a press (back, a BACK or CLOSE row): the Play menu is drawn but
 // not moved until that press is over, so the game does not take it as its own (a second back,
 // out of the Play menu, or a decide that reopened the mod menu).
@@ -1155,13 +1156,20 @@ bool ModMenuFrame(std::uintptr_t self, bool readInput) {
         const bool keyDecide = !typedNow && (input & PadMask(re5::off::kPadDecideMask)) != 0;
         const bool keyCancel = !typedNow && (input & PadMask(re5::off::kPadCancelMask)) != 0;
         matchui::ObserveMenuInput(-2, true, click || mouse.rightPresses || (mouse.moved && over >= 0), keyDecide, keyCancel);
-        const bool decide = keyDecide || (click && clickStep == 0) || shortcut;
+        bool decide = keyDecide || (click && clickStep == 0) || shortcut;
         const bool cancel = keyCancel || mouse.rightPresses > 0;
         // One action per press, whichever device: the latch opens once nothing is held.
         if (!decide && !cancel && !mouse.leftHeld && !mouse.rightHeld) g_buttonLatch = false;
         // The run's end still playing (2026-12-02): A or a click ends it; the next press goes on (X and Y go on at once).
         // The one the panel draws now: the run's end, the stage's end, a refine's card (A or B) or a stop's reveal.
         const std::uint32_t playing = intermissionnav::PressTarget(g_screen, matchui::PlayingNow(0));
+        // RANDOM's reveal goes on by itself once its reel has rested (Screen::goAt): A, once, with nothing held.
+        if (!decide && !cancel && !screenChanged && !g_buttonLatch && showPanel && g_screen.goAt != 0 && g_autoGoneAt != g_screen.goAt &&
+            GetTickCount64() >= g_screen.goAt && !matchui::AnimationPlaying(0, playing)) {
+            g_autoGoneAt = g_screen.goAt;
+            decide = true;
+            RM_LOGI("native menu: RANDOM's reveal went on by itself");
+        }
         const bool cardBack = cancel && playing != 0 && playing == g_screen.refineReveal.id;
         if (screenChanged) {
             // This frame's press went to the screen's own button (above).

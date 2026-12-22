@@ -338,6 +338,21 @@ void RunController::AchievementRunEnd(const RunSummary& s) {
         const WeaponBaseDef* gun = content_->FindWeapon(w.base_id);
         if (gun != nullptr && build.Uncapped(w.base_id, WeaponCategoryName(gun->category))) f.top_level = std::max(f.top_level, w.level);
     }
+    // RANDOM (rm/random_pick.h): a won run as its hidden pick (ROLL THE DICE), each character won as once drawn counted once
+    // (WHEEL OF FORTUNE).
+    f.random = run_.random_seats != 0;
+    if (completed && f.random) {
+        const int seats = run_.seats.empty() ? 1 : static_cast<int>(run_.seats.size());
+        for (int i = 0; i < seats && i < 31; ++i) {
+            if ((run_.random_seats & (1 << i)) == 0) continue;
+            const std::string who = SeatCharacter(i);
+            if (who.empty()) continue;
+            const std::string key = "random_win:" + who;
+            if (profile_.achievements.counters.count(key) != 0) continue;
+            CountAchievement(key);
+            CountAchievement("random_wins");
+        }
+    }
     AwardAchievementsNow(achievements::RunFeats(f));
 }
 

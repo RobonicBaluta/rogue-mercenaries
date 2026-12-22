@@ -135,7 +135,7 @@ struct ViewRow {
     int portrait = -1;           // nativemenu::Item's portrait and badge (a portrait screen's tile)
     std::string badge;
     std::string ascension;       // nativemenu::Item's: a portrait tile's Ascension badge ("A3")
-    std::uint32_t tint = 0;      // nativemenu::Item's: a SHOP tile's icon colour (0xAARRGGBB; 0 white)
+    std::uint32_t tint = 0;      // nativemenu::Item's: a SHOP tile's icon colour, a portrait tile's picture (0xAARRGGBB; 0 white)
     int metal = 0;               // nativemenu::Item's: an ACHIEVEMENTS row's metal (1 bronze .. 4 platinum), cast when earned
     bool cast = false;
     std::vector<int> pips;       // nativemenu::Item's: CAREER's tiers, each its metal, negative while not earned
@@ -188,6 +188,7 @@ struct View {
     nativemenu::RunEnd runEnd;          // the run's end (nativemenu::Screen::runEnd), played over the panel
     nativemenu::StopScene stopScene;    // a "?" stop's screen (nativemenu::Screen::stopScene)
     nativemenu::StopReveal stopReveal;  // a stop choice's reveal (nativemenu::Screen::stopReveal), over the panel
+    nativemenu::RandomDraw randomDraw;  // RANDOM's reveal (nativemenu::Screen::randomDraw), the panel's whole body
     nativemenu::RefineReveal refineReveal;  // a refine's reveal (nativemenu::Screen::refineReveal), over the panel
     std::vector<nativemenu::StatSection> sections;  // the cursor item's upgrade or refine lines (nativemenu::Item::sections)
     std::vector<healthbar::MaxRow> healthRows;      // the cursor item's health (nativemenu::Item::healthRows)

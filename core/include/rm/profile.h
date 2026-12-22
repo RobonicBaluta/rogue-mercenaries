@@ -257,6 +257,10 @@ struct Profile {
     /// Perks chosen in the menu, per character id: at most one per category (style, supply,
     /// support); a missing style slot means the character's own starting trait.
     StringMap<std::vector<std::string>> equipped_perks;
+    /// RANDOM on CHARACTERS (rm/random_pick.h): the characters X left out of its draw, and the one it drew for the last run
+    /// it started (the next draw lands on someone else when it can).
+    StringSet random_left_out;
+    std::string random_last;
     StringSet cosmetics;  // reserved
     StringSet emotes;     // reserved
     ProfileStats stats;

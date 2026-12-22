@@ -25,6 +25,7 @@
 #include <exception>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <sstream>
 #include <memory>
 #include <mutex>
@@ -222,6 +223,7 @@
 #include "rm/gun_models.h"
 #include "rm/inventory_plan.h"
 #include "rm/profile.h"
+#include "rm/random_pick.h"
 #include "rm/rosters.h"
 #include "rm/rule_files.h"
 #include "rm/run_controller.h"
@@ -468,6 +470,12 @@ struct ModState {
     std::uint64_t seedInput = 0;
     int selectedCharacter = 0;
     std::string selectedSkin;  // skin id for the selected character (empty = default)
+    // RANDOM on CHARACTERS (rm/random_pick.h; the Random Character and Skin workshop, 2026-12-22): the pick is RANDOM, drawn
+    // as a run starts and hidden until then (the selection above holds the last draw). `randomDrawn`: a draw made for the next
+    // run and shown, not started yet: it stays until a run starts with it, so backing out of the reveal never draws again.
+    // Split screen's player 2 has their own (p2Random, p2RandomDrawn); MenuPlayerScope swaps them with these.
+    bool random = false;
+    bool randomDrawn = false;
     std::string selectedLength;  // the ladder length of the next run (empty = the first)
     std::string dailyPending;    // DAILY RUN armed (rm/daily.h): its day; the run starts as the day's with the match
     std::string dailyCharacterId, dailySkinId;  // the day's character and skin when it fixes who ("": the menu's pick)
@@ -495,6 +503,8 @@ struct ModState {
     int coopPlayers = 1;         // M10 local co-op: 1 solo, 2 split screen (the Play menu's PLAYERS)
     std::string p2Skin;          // M10: player 2's chosen skin id (empty: their character's first outfit that fits)
     int p2Character = -1;        // M10: player 2's chosen character (index in Characters(); -1: their outfit's)
+    bool p2Random = false;       // RANDOM: player 2's pick is RANDOM (as `random`)
+    bool p2RandomDrawn = false;
     int menuPlayer = 0;          // M10: whose choices CHARACTERS, SKINS and PERKS show and change (0 or 1)
     std::string menuOtherSkin;   // M10: the other player's outfit while those screens run (clashes)
     int p2Costume = -1;          // M10: player 2's costume slot in the run's first match
@@ -3903,6 +3913,8 @@ private:
     static void Swap() {
         std::swap(g->selectedCharacter, g->p2Character);
         std::swap(g->selectedSkin, g->p2Skin);
+        std::swap(g->random, g->p2Random);
+        std::swap(g->randomDrawn, g->p2RandomDrawn);
     }
     bool swapped_ = false;
 };
@@ -3914,11 +3926,38 @@ bool SplitPickOn() {
            (g->onlineMenuMode < 1 || g->onlineMenuMode > 6);
 }
 
+// RANDOM on CHARACTERS (rm/random_pick.h; desk random-character-and-skin): its tile's picture, a portrait slot of its own
+// (configs\portraits\random.png, Men10doh_Mike's; random_gold.png, the workshop's gold one, when that file is not there: the
+// user, "keep this one as a backup if there's no good visibility"), and the tile's key.
+constexpr int kRandomPortrait = portraits::kModPortraitBase + 900;
+constexpr const char* kRandomKey = "random";
+void RegisterRandomPortrait(const std::filesystem::path& configDir) {
+    for (const wchar_t* name : {L"random.png", L"random_gold.png"}) {
+        const std::filesystem::path file = configDir / L"portraits" / name;
+        std::error_code ec;
+        if (!std::filesystem::is_regular_file(file, ec)) continue;
+        portraits::ModPortrait pic;
+        pic.file = file;
+        portraits::SetModPortrait(kRandomPortrait, std::move(pic));
+        RM_LOGI("random: RANDOM's picture is %s", rm::PathText(file).c_str());
+        return;
+    }
+    RM_LOGW("random: no picture for RANDOM in configs\\portraits (random.png, random_gold.png)");
+}
+// Online (the Rogue lobby, ONLINE CO-OP's screens) RANDOM draws as it is picked and shows the draw (the workshop's "lobby":
+// both PCs see it before READY); offline it is drawn as the run starts, hidden until then.
+bool RandomDrawsAtOnce() { return autopilot::RogueLobbyActive() || (g->onlineMenuMode >= 1 && g->onlineMenuMode <= 6); }
+// The menu's pick is RANDOM, hidden: this scope's player (MenuPlayerScope), or player `player` (0 or 1) outside one. A run
+// going on plays its draw.
+bool RandomPickNow() { return g->random && !g->run->HasActiveRun() && !RandomDrawsAtOnce(); }
+bool RandomPickOf(int player) { return (player == 1 ? g->p2Random : g->random) && !g->run->HasActiveRun() && !RandomDrawsAtOnce(); }
+
 struct PlayerRow {
     std::string label;  // "PLAYER 2   LEON"
     std::string who;    // "Leon S. Kennedy, Jacket."
     int portrait = -1;
     bool none = true;
+    bool random = false;  // RANDOM: drawn as the run starts
 };
 int SelectedPortrait(rm::RunController& run);
 std::string Upper(std::string s);
@@ -3934,8 +3973,16 @@ std::string StyleLine(const rm::Content& content, const rm::CharacterDef* def) {
 }
 
 PlayerRow PlayerRowOf(rm::RunController& run, int player) {
-    const auto characters = run.Characters();
     PlayerRow out;
+    if (RandomPickOf(player)) {
+        out.label = "PLAYER " + std::to_string(player + 1) + "   RANDOM";
+        out.who = "Random: drawn as the run starts.";
+        out.portrait = kRandomPortrait;
+        out.none = false;
+        out.random = true;
+        return out;
+    }
+    const auto characters = run.Characters();
     out.label = "PLAYER " + std::to_string(player + 1) + "   NONE";
     out.who = "No character is open for this player.";
     std::string id, name, skin;
@@ -6019,6 +6066,7 @@ int PortraitOf(const std::string& skinId, int costume) {
 
 // The selected character's picture (its chosen skin's: a mod skin's own; -1 = none selected).
 int SelectedPortrait(rm::RunController& run) {
+    if (RandomPickNow()) return kRandomPortrait;  // RANDOM: drawn as the run starts
     const auto characters = run.Characters();
     if (g->selectedCharacter < 0 || g->selectedCharacter >= static_cast<int>(characters.size())) return -1;
     const auto index = static_cast<std::size_t>(g->selectedCharacter);
@@ -6050,6 +6098,147 @@ int CharacterFace(const std::vector<rm::CharacterAvailability>& characters, std:
         if (worn == nullptr && pictured(s.id)) worn = &s;
     }
     return worn != nullptr && pictured(worn->id) ? g_modPortraits.at(worn->id) : costume;
+}
+
+// ---- RANDOM's draw (rm/random_pick.h; the Random Character and Skin workshop, 2026-12-22) ----
+// The draw's own dice (the workshop: "the draw has its own dice"): the clock and a count, never a run's seed.
+rm::Rng RandomDice() {
+    static std::uint64_t serial = 0;
+    LARGE_INTEGER counter;
+    QueryPerformanceCounter(&counter);
+    return rm::Rng(static_cast<std::uint64_t>(counter.QuadPart) ^ (++serial * 0x9E3779B97F4A7C15ull) ^ 0x52414E444F4Dull);
+}
+std::string g_randomLastP2;  // player 2's last draw this session (player 1's is the profile's, Profile::random_last)
+
+// The reveal's lane of a draw: the reel's faces, the drawn outfit's bust, its name, outfit, build and line.
+nativemenu::RandomDraw::Lane RandomLane(rm::RunController& run, const std::vector<rm::CharacterAvailability>& characters,
+                                        const std::vector<rm::randompick::Candidate>& pool, const rm::randompick::Draw& d, rm::Rng& dice,
+                                        const std::string& who) {
+    nativemenu::RandomDraw::Lane lane;
+    lane.who = who;
+    for (const std::size_t f : rm::randompick::Reel(pool, d, 16, dice))
+        lane.faces.push_back(f < characters.size() ? CharacterFace(characters, f, true) : -1);
+    const rm::CharacterAvailability& c = characters[d.index];
+    int costume = static_cast<int>(c.costume_index);
+    std::string outfit;
+    for (const auto& s : c.skins) {
+        if (s.id != d.skin) continue;
+        if (s.costume_index >= 0) costume = static_cast<int>(s.costume_index);
+        outfit = s.name;
+    }
+    lane.portrait = PortraitOf(d.skin, costume);
+    lane.name = Upper(Plain(c.name));
+    if (c.skins.size() > 1) lane.outfit = Upper(Plain(outfit));
+    const rm::CharacterDef* def = run.content().FindCharacter(c.id);
+    const rm::SkinDef* skin = def != nullptr ? rm::FindSkin(*def, d.skin) : nullptr;
+    if (skin != nullptr && !skin->build.name.empty()) {
+        lane.build = Upper(Plain(skin->build.name));
+        lane.line = Plain(skin->build.summary);
+    }
+    if (lane.line.empty()) {  // no build: the style trait it plays with
+        const std::string traitId = skin != nullptr && !skin->starting_passive.empty() ? skin->starting_passive
+                                    : def != nullptr                                    ? def->starting_passive
+                                                                                        : std::string();
+        if (const rm::PerkDef* trait = traitId.empty() ? nullptr : run.content().FindPerk(traitId))
+            lane.line = "Style   " + Plain(trait->name) + ". " + Plain(trait->description);
+    }
+    return lane;
+}
+
+// One draw: a character of the pool (each as likely; not `last` when someone else is in it) in one of their outfits, never in
+// costume slot `avoidSlot` (the other player's: split screen's, online the partner's; -1 none). Nothing: nobody to draw.
+std::optional<rm::randompick::Draw> DrawRandomFor(rm::RunController& run, int avoidSlot, const std::string& last,
+                                                  nativemenu::RandomDraw::Lane* lane, const std::string& who) {
+    const auto characters = run.Characters();
+    const auto blocked = [avoidSlot](const rm::SkinAvailability& s) { return avoidSlot >= 0 && s.costume_index == avoidSlot; };
+    const auto pool = rm::randompick::Pool(characters, run.profile().random_left_out, blocked, rm::randompick::Skipped(run.content()));
+    rm::Rng dice = RandomDice();
+    const auto d = rm::randompick::DrawOne(pool, last, dice);
+    if (!d) {
+        RM_LOGW("random: nobody to draw from (%zu characters, slot %d kept for the other player)", characters.size(), avoidSlot);
+        return std::nullopt;
+    }
+    if (lane != nullptr) *lane = RandomLane(run, characters, pool, *d, dice, who);
+    RM_LOGI("random: drew %s in %s (%zu in the draw, the last one %s, slot %d kept for the other player)", d->character.c_str(),
+            d->skin.c_str(), pool.size(), last.empty() ? "none" : last.c_str(), avoidSlot);
+    return d;
+}
+
+// The costume slot of outfit `skin` among `characters` (-1: not found).
+int SlotOfSkin(const std::vector<rm::CharacterAvailability>& characters, const std::string& skin) {
+    for (const auto& c : characters) {
+        for (const auto& s : c.skins) {
+            if (s.id == skin) return static_cast<int>(s.costume_index >= 0 ? s.costume_index : c.costume_index);
+        }
+    }
+    return -1;
+}
+
+// Before a run of the menu's pick starts (START RUN, STYLE RUN, a DAILY that leaves who plays to the menu): each player whose
+// pick is RANDOM is drawn for, once (a draw shown and not started yet is kept: backing out of the reveal never draws again),
+// and `reveal` shows who plays. False: nothing to show (no RANDOM pick here, or nobody to draw from).
+bool DrawForStart(rm::RunController& run, nativemenu::RandomDraw& reveal) {
+    static std::uint32_t serial = 0;
+    static std::array<nativemenu::RandomDraw::Lane, 2> kept;  // each player's lane of the draw kept
+    reveal = {};
+    if (run.HasActiveRun() || RandomDrawsAtOnce()) return false;
+    const bool two = g->coopPlayers == 2 && engine::Caps().splitScreen;
+    for (int p = 0; p < (two ? 2 : 1); ++p) {
+        bool& random = p == 0 ? g->random : g->p2Random;
+        bool& drawn = p == 0 ? g->randomDrawn : g->p2RandomDrawn;
+        if (!random) continue;
+        if (!drawn) {
+            const auto characters = run.Characters();
+            // Split screen: never the other player's costume slot (player 1's drawn first, then player 2's away from it).
+            const int other = !two ? -1 : p == 0 ? PlayerTwoChoice(characters).costume : SlotOfSkin(characters, PlayerOneSkin(characters));
+            nativemenu::RandomDraw::Lane lane;
+            const auto d = DrawRandomFor(run, other, p == 0 ? run.profile().random_last : g_randomLastP2, &lane,
+                                         two ? "PLAYER " + std::to_string(p + 1) : std::string());
+            if (!d) continue;  // nobody to draw: the pick as it was
+            if (p == 0) {
+                g->selectedCharacter = static_cast<int>(d->index);
+                g->selectedSkin = d->skin;
+            } else {
+                g->p2Character = static_cast<int>(d->index);
+                g->p2Skin = d->skin;
+                g_randomLastP2 = d->character;
+            }
+            drawn = true;
+            kept[static_cast<std::size_t>(p)] = std::move(lane);
+        }
+        reveal.lanes.push_back(kept[static_cast<std::size_t>(p)]);
+    }
+    if (reveal.lanes.empty()) return false;
+    reveal.id = 0x52000000u | (++serial & 0xFFFFFFu);
+    return true;
+}
+
+// RANDOM picked on CHARACTERS (its tile; this scope's player, MenuPlayerScope). Offline the pick is RANDOM, drawn as the run
+// starts; online (the lobby) it is drawn now and shown, never in the partner's costume slot, and picked again it draws again.
+nativemenu::Decision PickRandom(rm::RunController& run) {
+    nativemenu::Decision d;
+    g->random = true;
+    g->randomDrawn = false;
+    if (RandomDrawsAtOnce()) {
+        const auto drawn = DrawRandomFor(run, autopilot::RogueLobbyPartnerCostume(), SelectedCharacterId(run), nullptr, std::string());
+        if (!drawn) {
+            d.outcome = nativemenu::Outcome::Denied;
+            return d;
+        }
+        g->selectedCharacter = static_cast<int>(drawn->index);
+        g->selectedSkin = drawn->skin;
+        const auto characters = run.Characters();
+        const rm::CharacterAvailability& c = characters[drawn->index];
+        std::string outfit;
+        for (const auto& s : c.skins) {
+            if (s.id == drawn->skin && c.skins.size() > 1) outfit = ", " + Plain(s.name);
+        }
+        g->toasts.Push("RANDOM drew " + Plain(c.name) + outfit + ".");
+    }
+    RM_LOGI("menu: player %d picks RANDOM%s", g->menuPlayer + 1, RandomDrawsAtOnce() ? " (online: drawn at once)" : "");
+    d.outcome = nativemenu::Outcome::BackPast;
+    d.next = nativemenu::ScreenId::Characters;
+    return d;
 }
 
 // The selected character's costume slot (-1 = none selected).
@@ -6814,6 +7003,11 @@ perkpicker::Inputs PerkInputs(rm::RunController& run, bool list) {
     perkpicker::Inputs in;
     const rm::Content& content = run.content();
     in.credits = run.profile().credits.balance();
+    if (RandomPickNow()) {  // RANDOM: who plays is drawn as the run starts, in their own perks
+        in.random = true;
+        in.portrait = kRandomPortrait;
+        return in;
+    }
     const std::string me = SelectedCharacterId(run);
     const rm::CharacterDef* def = me.empty() ? nullptr : content.FindCharacter(me);
     if (def == nullptr) return in;
@@ -7926,6 +8120,12 @@ bool ArmStyle(rm::RunController& run) {
     return true;
 }
 
+// A RANDOM pick's line for the run's end (RunSummary::random_seats): "Chris, Safari" when player 1's was drawn ("" else).
+std::string RandomWho(const rm::RunSummary& s, const std::string& character, const std::string& look) {
+    if ((s.random_seats & 1) == 0 || character.empty()) return {};
+    return Plain(character) + (look.empty() || look == character ? "" : ", " + Plain(look));
+}
+
 // The run's rows, arena by arena: the run's end's EVERY ARENA (Y) since the run's end became its own screen (2026-12-02).
 nativemenu::Screen RunDetailsScreen(rm::RunController& run) {
     nativemenu::Screen screen;
@@ -7976,6 +8176,13 @@ nativemenu::Screen RunDetailsScreen(rm::RunController& run) {
             std::string(s.end_reason == "died" ? "Killed" : "Ended") + " in arena " + std::to_string(reached) +
                 (s.final_arena.empty() ? "." : ", " + Plain(s.final_arena) + "."),
             "last_stand");
+    }
+    // RANDOM (the Random Character and Skin workshop): who plays was drawn as the run started.
+    if (s.random_seats != 0) {
+        const std::string who = RandomWho(s, character, look);
+        add("RANDOM PICK", "Drawn as the run started" + (who.empty() ? std::string(".") : ": " + who + ".") +
+                               ((s.random_seats & 2) != 0 ? "\nPlayer 2's pick was drawn too." : ""),
+            "dice");
     }
     // A daily run (rm/daily.h): its score, and whether it is the best daily run yet.
     if (!s.daily_date.empty()) {
@@ -8269,6 +8476,7 @@ nativemenu::Screen RunResultsScreen(rm::RunController& run) {
     in.balance = run.profile().credits.balance();
     if (!s.daily_date.empty())
         in.dailyNext = dailyclock::AfterRun(s.daily_date, DailyToday(), static_cast<std::int64_t>(std::time(nullptr)));
+    in.randomWho = RandomWho(s, character, look);
     screen.runEnd = runend::Build(s, in);
     // Where it landed on its board (the Leaderboards Refined canvas's AfterRun), else the boards' chip.
     StartLanding(s);
@@ -8343,7 +8551,11 @@ std::vector<const rm::MapDef*> EditorMaps() {
     return out;
 }
 
+// RANDOM's reveal starting the run (MenuModel's RandomDraw): the input that pressed START RUN before it was kept; the reveal's
+// own A (or its going on by itself) is not that input.
+bool g_keepStartRunInput = false;
 void CaptureStartRunInput() {
+    if (g_keepStartRunInput) return;
     const bool keyboard = RawKeyDown(0x1C) || RawKeyDown(0x9C);
     int pad = -1;
     // A is the game's normal pad confirm button. If another configured button starts the run,
@@ -8612,6 +8824,26 @@ private:
     enum class ConfirmKind { None, NewRun, NewRunLength, Daily, Style, AbandonOnline, DiscordLobby };
     ConfirmKind confirmKind_ = ConfirmKind::None;
     std::string confirmLength_;
+    // RANDOM's reveal (ScreenId::RandomDraw): what it shows, when it goes on by itself, and the start it goes on with.
+    nativemenu::RandomDraw randomReveal_;
+    std::uint64_t randomGoAt_ = 0;
+    std::function<nativemenu::Decision(rm::RunController&)> randomGo_;
+    bool randomGoing_ = false;
+    // RANDOM first (rm/random_pick.h): a start that plays the menu's pick draws who plays and shows it (ScreenId::RandomDraw);
+    // `go` starts the run from there. Nothing (go on at once) without a RANDOM pick, while `go` runs, or with nobody to draw.
+    std::optional<nativemenu::Decision> DrawFirst(rm::RunController& run, std::function<nativemenu::Decision(rm::RunController&)> go) {
+        if (randomGoing_) return std::nullopt;
+        nativemenu::RandomDraw reveal;
+        if (!DrawForStart(run, reveal)) return std::nullopt;
+        CaptureStartRunInput();  // the press that asked for the run: the reveal's own A is not it
+        randomReveal_ = std::move(reveal);
+        randomGoAt_ = GetTickCount64() + static_cast<std::uint64_t>(nativemenu::kRandomReelSeconds * 1000.0f) + 1300u;
+        randomGo_ = std::move(go);
+        nativemenu::Decision d;
+        d.outcome = Outcome::Push;
+        d.next = ScreenId::RandomDraw;
+        return d;
+    }
 
     nativemenu::Decision AskFirst(ConfirmKind kind, std::string length = {}) {
         confirmKind_ = kind;
@@ -8740,6 +8972,7 @@ private:
 
     // A new run on the first length open (START RUN with one length).
     nativemenu::Decision StartFirstOpenLength(rm::RunController& run) {
+        if (auto first = DrawFirst(run, [this](rm::RunController& r) { return StartFirstOpenLength(r); })) return *first;
         nativemenu::Decision d;
         const auto lengths = run.LadderLengths();
         const auto first = std::find_if(lengths.begin(), lengths.end(), [](const auto& l) { return l.open; });
@@ -8750,6 +8983,7 @@ private:
     }
     // A new run on RUN LENGTH's pick.
     nativemenu::Decision StartLength(rm::RunController& run, const std::string& length) {
+        if (auto first = DrawFirst(run, [this, length](rm::RunController& r) { return StartLength(r, length); })) return *first;
         nativemenu::Decision d;
         g->selectedLength = length;
         CaptureStartRunInput();
@@ -8758,6 +8992,10 @@ private:
         return d;
     }
     nativemenu::Decision StartDailyNow(rm::RunController& run) {
+        // A day that fixes who plays (the economy's daily.fixed_character): the day's, RANDOM or not (DAILY unchanged).
+        if (!g->content->economy().daily.fixed_character && run.DailyOpen(DailyToday())) {
+            if (auto first = DrawFirst(run, [this](rm::RunController& r) { return StartDailyNow(r); })) return *first;
+        }
         nativemenu::Decision d;
         const std::string today = DailyToday();
         CaptureStartRunInput();
@@ -8765,6 +9003,9 @@ private:
         return d;
     }
     nativemenu::Decision StartStyleNow(rm::RunController& run) {
+        if (g->content->economy().style.enabled && !run.HasActiveRun()) {
+            if (auto first = DrawFirst(run, [this](rm::RunController& r) { return StartStyleNow(r); })) return *first;
+        }
         nativemenu::Decision d;
         CaptureStartRunInput();
         d.outcome = ArmStyle(run) ? Outcome::StartRun : Outcome::Denied;
@@ -9000,6 +9241,27 @@ private:
         rm::RunController& run = *g->run;
         nativemenu::Decision d;
         if (id == ScreenId::Characters && SplitPickPress(button, index, d)) return d;  // both players' CHARACTERS
+        if (id == ScreenId::Characters && button == "X") {
+            // RANDOM's draw (rm/random_pick.h): X on a character's tile takes them out of it or puts them back (saved); never
+            // the last one in it. RANDOM's own tile (the first) has nothing to leave out.
+            const auto characters = run.Characters();
+            if (index <= 0 || index > static_cast<int>(characters.size())) {
+                d.outcome = Outcome::Denied;
+                return d;
+            }
+            const std::string& who = characters[static_cast<std::size_t>(index - 1)].id;
+            const bool out = run.profile().random_left_out.count(who) == 0;
+            if (!run.SetRandomLeftOut(who, out)) {
+                RM_LOGI("random: %s stays in the draw (the last one in it)", who.c_str());
+                g->toasts.Push("RANDOM needs someone to draw: " + Plain(characters[static_cast<std::size_t>(index - 1)].name) + " stays in.");
+                d.outcome = Outcome::Denied;
+                return d;
+            }
+            RM_LOGI("random: %s %s the draw", who.c_str(), out ? "left out of" : "back in");
+            d.outcome = Outcome::Refresh;
+            d.focus = who;
+            return d;
+        }
         if (id == ScreenId::ModSettings && (button == "LEFT" || button == "RIGHT") && !SettingRowNow(index)) {
             d.outcome = Outcome::Refresh;
             return d;
@@ -9362,8 +9624,9 @@ private:
             MenuPlayerScope scope(ScreenId::Skins);  // player 2's picks in player 1's place for the call
             if (p == 0) screen = BuildLocked(ScreenId::Characters);
             nativemenu::SplitPick::Player& player = pick->players[static_cast<std::size_t>(p)];
-            player.character = g->selectedCharacter;
-            player.skins = BuildLocked(ScreenId::Skins).items;
+            // The tile of their pick: RANDOM's (the first, no skins to show) or their character's after it.
+            player.character = RandomPickNow() ? 0 : g->selectedCharacter >= 0 ? g->selectedCharacter + 1 : -1;
+            if (!RandomPickNow()) player.skins = BuildLocked(ScreenId::Skins).items;
             for (std::size_t i = 0; i < player.skins.size(); ++i) {
                 if (player.skins[i].detail == "WEARING") player.wearing = static_cast<int>(i);
             }
@@ -9553,7 +9816,10 @@ private:
                             Item item{"CHARACTERS", p.none ? std::string("Choose who you play. Locked characters show\nhow to unlock them.")
                                                            : p.who + "\nPress to choose who you play.",
                                       false, 0, "person"};
-                            if (!p.none && p.who.size() > 1) {
+                            if (p.random) {  // RANDOM: drawn as the run starts
+                                item.detail = "RANDOM";
+                                item.portrait = p.portrait;
+                            } else if (!p.none && p.who.size() > 1) {
                                 item.detail = Upper(p.who.substr(0, p.who.size() - 1));  // "CHRIS REDFIELD, SAFARI"
                                 item.portrait = p.portrait;
                             }
@@ -9567,6 +9833,7 @@ private:
                             const perkpicker::Inputs perks = split ? perkpicker::Inputs{} : PerkInputs(run, false);
                             const int empty = perkpicker::EmptySlots(perks);
                             Item item{"PERKS", split ? std::string("Each player's three perks and skin's build:\nchoose whose first.")
+                                               : perks.random ? std::string("RANDOM's pick wears their own three perks,\nas you left them in PERKS.")
                                                : perks.who.empty() ? std::string("Your three perks: choose a character first.")
                                                : "Your three perks and your skin's build. Choose a slot\nto see its perks: A wears one." +
                                                      (empty > 0 ? "\n" + std::to_string(empty) + (empty == 1 ? " slot is" : " slots are") + " empty: a perk left behind." : std::string()),
@@ -10256,6 +10523,17 @@ private:
             case ScreenId::RunDetails:
                 OwnFrame([&] { screen = RunDetailsScreen(run); });
                 break;
+            case ScreenId::RandomDraw: OwnFrame([&] {
+                // RANDOM's reveal (DrawFirst): the reel, then A (or the screen by itself, goAt) starts the run.
+                screen.header = "RANDOM";
+                screen.motion = "random";
+                screen.randomDraw = randomReveal_;
+                screen.goAt = randomGoAt_;
+                Item go{"GO", "The run starts with who RANDOM drew.", false, 0, "flag"};
+                go.key = "random/go";
+                screen.items.push_back(std::move(go));
+                screen.chooseWord = "Go";
+            }); break;
             case ScreenId::RunLength:
                 OwnFrame([&] { screen = RunLengthScreen(run); });
                 break;
@@ -10271,6 +10549,24 @@ private:
                 const auto characters = run.Characters();
                 if (g->selectedCharacter >= 0 && g->selectedCharacter < static_cast<int>(characters.size()))
                     screen.focus = characters[static_cast<std::size_t>(g->selectedCharacter)].id;
+                // RANDOM first (rm/random_pick.h; the Random Character and Skin workshop, 2026-12-22, "tile"): A picks it like a
+                // character; X on a character's tile takes them out of its draw or puts them back.
+                {
+                    const auto pool = rm::randompick::Pool(characters, profile.random_left_out, {}, rm::randompick::Skipped(run.content()));
+                    Item item;
+                    item.label = "RANDOM";
+                    item.key = kRandomKey;
+                    item.portrait = kRandomPortrait;
+                    item.detail = RandomPickNow()                      ? "SELECTED"
+                                  : g->random && RandomDrawsAtOnce() ? "DRAW AGAIN"
+                                                                     : std::to_string(pool.size()) + " IN THE DRAW";
+                    item.help = RandomDrawsAtOnce()
+                                    ? "RANDOM\nDraws one now: a character you own, in one of their outfits. Again draws again."
+                                    : "RANDOM\nWho you play is drawn as the run starts, in one of their outfits. X on a character leaves them out.";
+                    if (RandomPickNow()) screen.focus = kRandomKey;
+                    screen.items.push_back(std::move(item));
+                    screen.xWord = "In or out of RANDOM";
+                }
                 for (std::size_t i = 0; i < characters.size(); ++i) {
                     const auto& c = characters[i];
                     Item item;
@@ -10302,7 +10598,7 @@ private:
                         item.help = (mod.author.empty() ? std::string("A free mod on Nexus Mods.") : "A free mod by " + Plain(mod.author) + ".") +
                                     "\nPress to set it up: its page, where it goes, a check.";
                     } else if (c.gate == rm::CharacterGate::Selectable) {
-                        const bool selected = static_cast<int>(i) == g->selectedCharacter;
+                        const bool selected = static_cast<int>(i) == g->selectedCharacter && !RandomPickNow();
                         int open = 0;
                         for (const auto& s : c.skins) open += s.gate == rm::CharacterGate::Selectable ? 1 : 0;
                         item.detail = selected ? "SELECTED" : std::to_string(open) + " OF " + std::to_string(c.skins.size()) + " SKINS";
@@ -10339,6 +10635,12 @@ private:
                         item.help = "Not available in this version.";
                     }
                     item.help = Upper(Plain(c.name)) + "\n" + item.help;  // the strip's title: the full name
+                    if (profile.random_left_out.count(c.id) != 0) {
+                        // Left out of RANDOM's draw (X): the tile dimmed with OUT on it.
+                        item.badge = "OUT";
+                        item.tint = 0xFF7A736Cu;
+                        if (c.gate == rm::CharacterGate::Selectable && item.detail != "SELECTED") item.detail = "OUT OF RANDOM";
+                    }
                     screen.items.push_back(std::move(item));
                 }
             }); break;
@@ -11776,6 +12078,11 @@ private:
                 d = RunCardDecide(run, index);
                 break;
             case ScreenId::Characters: {
+                if (index == 0) {  // RANDOM (rm/random_pick.h)
+                    d = PickRandom(run);
+                    break;
+                }
+                --index;  // the characters' tiles follow RANDOM's
                 const auto characters = run.Characters();
                 if (index < 0 || index >= static_cast<int>(characters.size())) break;
                 const auto& c = characters[index];
@@ -11794,8 +12101,10 @@ private:
                     break;
                 }
                 if (c.gate == rm::CharacterGate::Selectable) {
-                    if (g->selectedCharacter != index) g->selectedSkin.clear();
+                    if (g->selectedCharacter != index || g->random) g->selectedSkin.clear();
                     g->selectedCharacter = index;
+                    g->random = false;  // a character of their own: RANDOM no longer
+                    g->randomDrawn = false;
                     d.outcome = Outcome::Push;
                     d.next = ScreenId::Skins;
                 } else if (c.gate == rm::CharacterGate::Locked && c.unlock_cost_credits > 0) {
@@ -12361,6 +12670,23 @@ private:
             case ScreenId::RunDetails:
                 d.outcome = Outcome::Back;
                 break;
+            case ScreenId::RandomDraw: {
+                // RANDOM's reveal goes on: the start it was shown for (DrawFirst), with the draw in the selection.
+                auto go = std::move(randomGo_);
+                randomGo_ = nullptr;
+                if (!go) {
+                    d.outcome = Outcome::Back;
+                    break;
+                }
+                randomGoing_ = true;
+                g_keepStartRunInput = true;
+                d = go(run);
+                g_keepStartRunInput = false;
+                randomGoing_ = false;
+                if (d.outcome == Outcome::Denied) randomGo_ = std::move(go);  // A again tries again
+                RM_LOGI("random: the reveal goes on (outcome %d)", static_cast<int>(d.outcome));
+                break;
+            }
             case ScreenId::Skins: {
                 const auto characters = run.Characters();
                 if (g->selectedCharacter < 0 || g->selectedCharacter >= static_cast<int>(characters.size())) break;
@@ -12370,6 +12696,8 @@ private:
                     d.outcome = Outcome::Denied;  // the other player's outfit takes its costume slot
                 } else if (skins[index].gate == rm::CharacterGate::Selectable) {
                     g->selectedSkin = skins[index].id;
+                    g->random = false;  // an outfit worn by hand: its character is the pick, RANDOM no longer
+                    g->randomDrawn = false;
                     // Back to the screen that opened CHARACTERS (the user, 2026-11-30: "when you select it should bring you
                     // back to the main menu (before selecting character, because you already did)"); from PERKS, to PERKS.
                     d.outcome = Outcome::BackPast;
@@ -12988,6 +13316,24 @@ void HandleNativeMenu(double now) {
     const auto seed = static_cast<std::uint64_t>(counter.QuadPart) ^ 0x9E3779B97F4A7C15ull;
     run.SetArenaPool(RotationMaps(), MatchMapKey());  // the run map starts where the match is
     std::string runCharacter = MatchRunCharacter(g->match.localCharacter);  // Leon in Chris's costume
+    // RANDOM (rm/random_pick.h): each seat whose pick was drawn for this start (and plays it: a day's fixed character never
+    // counts) marks the run, for its end's chip and ROLL THE DICE / WHEEL OF FORTUNE. The draws are spent either way.
+    {
+        const auto characters = run.Characters();
+        const bool fixedDaily = !g->dailyPending.empty() && g->content->economy().daily.fixed_character;
+        const bool two = g->coopPlayers == 2 && engine::Caps().splitScreen;
+        int seats = 0;
+        if (!fixedDaily && g->random && g->randomDrawn && g->selectedCharacter >= 0 &&
+            g->selectedCharacter < static_cast<int>(characters.size()) &&
+            characters[static_cast<std::size_t>(g->selectedCharacter)].id == runCharacter) {
+            seats |= 1;
+        }
+        if (!fixedDaily && two && g->p2Random && g->p2RandomDrawn) seats |= 2;
+        g->randomDrawn = false;
+        g->p2RandomDrawn = false;
+        run.SetNextRunRandom(seats, (seats & 1) != 0 ? runCharacter : std::string());
+        if (seats != 0) RM_LOGI("random: the run starts with a drawn pick (seats %d, %s)", seats, runCharacter.c_str());
+    }
     rm::Status status;
     if (const std::string day = std::exchange(g->dailyPending, std::string()); !day.empty()) {
         // The daily run (rm/daily.h): the day's seed and length; its character and outfit when the day fixes them.
@@ -13012,6 +13358,7 @@ void HandleNativeMenu(double now) {
         Report(status, ("start run (" + runCharacter + ")").c_str());
     }
     if (!status.ok()) {
+        run.SetNextRunRandom(0, {});  // a start refused before the run took its mark
         g->toasts.Push("Rogue Mercenaries: " + status.message);
         return;
     }
@@ -42920,6 +43267,7 @@ void ModInit(const Paths& paths, const Settings& settings) {
     gunlooks::SetOptions({settings.gunPictures, settings.gunModels, settings.gunPictureTint, settings.gunModelTint, settings.gunEvolvedExtra});
     portraits::SetGameDirectory(paths.gameDir);
     portraits::LoadStagePictures(paths.configDir / L"map_pictures.json");
+    RegisterRandomPortrait(paths.configDir);
     LoadHudLayout(paths.configDir / L"hud.json");
     LoadAlbums(paths);
     // MERCENARIES REUNION comes on once beside a MUSIC selection saved before it (the Reunion Music answers, 2026-12-22: "on,
@@ -44110,12 +44458,14 @@ void DriveRogueLobby(std::uintptr_t menu) {
     int pointerRow = -1;
     bool pointerChoose = false, pointerBack = false;
     std::string pointerPress, focus;
+    bool opened = false;
     {
         std::lock_guard lock(g_rogueLobby.mutex);
         if (g_rogueLobby.stack.empty()) {
             g_rogueLobby.stack.push_back(LobbyLevel{});
             g_rogueLobby.latch = true;
             g_lobbyHeardPartner = -2;
+            opened = true;
             RM_LOGI("online lobby: the Rogue lobby is up (host %d)", autopilot::OnlineEntryIsHost() ? 1 : 0);
             onlinetry::Note(autopilot::OnlineEntryIsHost() ? "the lobby up (hosting)" : "in the host's lobby");
         }
@@ -44125,6 +44475,22 @@ void DriveRogueLobby(std::uintptr_t menu) {
         pointerBack = std::exchange(g_rogueLobby.pointerBack, false);
         pointerPress = std::exchange(g_rogueLobby.pointerPress, std::string());
         focus = std::exchange(g_rogueLobby.focus, std::string());
+    }
+    // RANDOM online (the Random Character and Skin workshop: "in the lobby, drawn as you pick it, both PCs see it before
+    // READY"): a RANDOM pick brought into the lobby is drawn as it opens, away from the partner's costume slot (when there is
+    // one yet), and worn below like any pick: the partner's PC sees who it is through the lobby's costume. Never over a saved
+    // run's character or a day's seat.
+    if (opened) {
+        std::lock_guard lock(g->mutex);
+        if (g->random && !g->run->HasActiveRun() && !g->onlineContinue && !OnlineDailySeat(autopilot::OnlineEntryIsHost()) && !OnlineSavedDailySeat()) {
+            if (const auto d = DrawRandomFor(*g->run, autopilot::RogueLobbyPartnerCostume(), SelectedCharacterId(*g->run), nullptr,
+                                             std::string())) {
+                g->selectedCharacter = static_cast<int>(d->index);
+                g->selectedSkin = d->skin;
+                g->randomDrawn = false;
+                RM_LOGI("online lobby: RANDOM drew %s (%s) as the lobby opened", d->character.c_str(), d->skin.c_str());
+            }
+        }
     }
     WearLobbyPick();
     // q-sound (2026-12-10): the host hears its partner come into the lobby and get ready (the menus' decide sound).

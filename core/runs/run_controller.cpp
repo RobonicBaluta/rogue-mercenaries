@@ -1477,6 +1477,7 @@ Result<std::string> RunController::ResumeRun() {
     constexpr std::string_view op = "resume_run";
     if (run_.active) return Fail(op, ErrorCode::RunInProgress, "run " + run_.run_id + " is active");
     if (!CanResumeRun()) return Fail(op, ErrorCode::NoActiveRun, "no run to go on with");
+    SetNextRunRandom(0, {});  // a run gone on with keeps its own (RunState::random_seats)
     RunState r;
     const Status parsed = ParseRunResume(profile_.active_run->resume, r);
     if (!parsed.ok()) return Fail(op, parsed.code, parsed.message);
@@ -2050,6 +2051,10 @@ Status RunController::StartRunWith(std::string_view op, std::string_view charact
     fresh.route_id = start->id;
     fresh.route_chosen = true;  // the first arena uses the starting route
     fresh.rules_changed = !rules_changed_.empty();  // the Cheaters workshop: changed rule files keep it off the boards
+    // RANDOM (rm/random_pick.h): the seats it drew for this start, and the next draw's "not this one again".
+    fresh.random_seats = std::exchange(next_random_seats_, 0);
+    if (fresh.random_seats != 0 && !next_random_drawn_.empty()) profile_.random_last = next_random_drawn_;
+    next_random_drawn_.clear();
     run_ = std::move(fresh);
     run_developer_ = false;  // MarkDeveloperRun: each run its own
     run_start_at_ = 0;       // StartAtArena: each run its own
@@ -8155,6 +8160,7 @@ Result<RunSummary> RunController::EndRun() {
     s.save_mismatch = run_.save_mismatch;
     s.rules_changed = run_.rules_changed || !rules_changed_.empty();
     s.marks = run_.marks;
+    s.random_seats = run_.random_seats;
     RecordDaily(s);
     RecordStyle(s);
     // Its record for the boards (rm/receipt.h); one that may post waits in the profile's outbox, saved with it below.

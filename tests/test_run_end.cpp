@@ -270,3 +270,25 @@ TEST_CASE("a run with a \"?\" stop: its cell named, no letter, out of the no-hit
     CHECK(e.tiles[3].number == 2);   // the stop is no no-hit arena
     CHECK(e.credits[0].label == "EARNED IN 7 ARENAS");
 }
+
+TEST_CASE("a run with a RANDOM pick: its chip says who was drawn; a run of a chosen character has none", "[run_end][random]") {
+    rm::RunSummary s = CompleteRun();
+    const auto chip = [](const nativemenu::RunEnd& e) -> const nativemenu::RunEnd::Chip* {
+        for (const auto& c : e.badges) {
+            if (c.title == "RANDOM PICK") return &c;
+        }
+        return nullptr;
+    };
+    CHECK(chip(runend::Build(s, Names(s))) == nullptr);
+    s.random_seats = 1;
+    runend::Inputs in = Names(s);
+    in.randomWho = "Chris, Safari";
+    const nativemenu::RunEnd e = runend::Build(s, in);
+    REQUIRE(chip(e) != nullptr);
+    CHECK(chip(e)->sub == "Drawn as the run started: Chris, Safari.");
+    CHECK(chip(e)->icon == "dice");
+    s.random_seats = 2;  // only player 2's drawn: no name for player 1
+    const nativemenu::RunEnd two = runend::Build(s, Names(s));
+    REQUIRE(chip(two) != nullptr);
+    CHECK(chip(two)->sub == "Drawn as the run started.");
+}

@@ -113,7 +113,8 @@ inline int CategoryFirst(const nativemenu::Screen& screen, int tab) {
 // boss").
 inline std::uint32_t PressTarget(const nativemenu::Screen& screen, std::uint32_t drawn) {
     if (drawn == 0) return 0;
-    for (const std::uint32_t id : {screen.runEnd.id, screen.stageClear.id, screen.roulette.id, screen.refineReveal.id, screen.stopReveal.id}) {
+    for (const std::uint32_t id : {screen.runEnd.id, screen.stageClear.id, screen.roulette.id, screen.refineReveal.id, screen.stopReveal.id,
+                                     screen.randomDraw.id}) {
         if (id == drawn) return id;
     }
     return 0;

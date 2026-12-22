@@ -92,7 +92,10 @@ enum class ScreenId {
     OnlineLogsAsk,
     // A test build's questions after an online run (the Questions out of the shop workshop, 2026-12-20, run_questions.h; opened
     // by OpenAbove): YOUR ONLINE RUN, ALL OF IT WORKED first.
-    OnlineRunAsk
+    OnlineRunAsk,
+    // RANDOM's reveal (the Random Character and Skin workshop, 2026-12-22, "reel"): START RUN with RANDOM as the pick draws who
+    // plays and shows it here (Screen::randomDraw); A, or the screen by itself once the reel rests (Screen::goAt), starts the run.
+    RandomDraw
 };
 
 // A style stage's boxes (rm/style.h; the user, 2026-12-01: "the better the rank less worst boxes are in the roulette and on
@@ -356,6 +359,24 @@ struct StopScene {
     std::uint32_t id = 0;  // 0: not a stop's screen
     std::vector<float> chances;  // by item: its chance (1: sure)
 };
+// RANDOM's reveal (ScreenId::RandomDraw; the Random Character and Skin workshop, 2026-12-22, "reel": "a reel of faces
+// slowing onto the pick, then the outfit and its build, about 2 s, A skips"): one lane a player RANDOM drew for (split screen:
+// both), each its faces rolling by and resting on the drawn one, then its name, outfit and build landing.
+struct RandomDraw {
+    struct Lane {
+        std::string who;          // "PLAYER 2" in split screen ("" alone)
+        std::vector<int> faces;   // the portraits the reel rolls past, the drawn character's last
+        int portrait = -1;        // the drawn outfit's bust (the reel rests on it)
+        std::string name;         // "CHRIS REDFIELD"
+        std::string outfit;       // "SAFARI" ("" one outfit)
+        std::string build;        // the outfit's build: "MINE LAYER" ("" none)
+        std::string line;         // the build's (else the style trait's) line
+    };
+    std::uint32_t id = 0;  // 0: none; a new id plays the reel again
+    std::vector<Lane> lanes;
+};
+inline constexpr float kRandomReelSeconds = 2.4f;  // the reel, then the name and outfit land (RandomDraw)
+
 struct StopReveal {
     std::uint32_t id = 0;  // 0: none
     std::string label;     // the choice
@@ -823,6 +844,9 @@ struct Screen {
     StopScene stopScene;      // a "?" stop's screen (id 0: not one)
     StopReveal stopReveal;    // a stop choice's reveal, over the screen that follows it (id 0: none)
     RefineReveal refineReveal;  // a refine's reveal, over the screen after it was bought or picked (id 0: none)
+    RandomDraw randomDraw;      // RANDOM's reveal (ScreenId::RandomDraw; id 0: none)
+    // A press of A by itself at this GetTickCount64 time (0: never; RANDOM's reveal goes on once its reel rests), once.
+    std::uint64_t goAt = 0;
     // Every item is the player's (a style stage's boxes; the user, 2026-12-01: "make it so you understand you get
     // everything"): no row stands out as a choice, A takes them all.
     bool takeAll = false;

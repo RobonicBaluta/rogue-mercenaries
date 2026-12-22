@@ -687,6 +687,17 @@ public:
     /// must be enabled, unlocked (or free), usable by the character and not a skin trait or
     /// curse; it replaces the perk held in its category. Saved to the profile.
     Status EquipPerk(std::string_view character_id, std::string_view perk_id);
+    /// RANDOM on CHARACTERS (rm/random_pick.h; desk random-character-and-skin). X takes a character out of RANDOM's draw or
+    /// puts it back (saved); false when the character is unknown, or when it is the last one left in the draw.
+    bool SetRandomLeftOut(std::string_view character_id, bool out);
+    /// The next StartRun's seats whose character RANDOM drew (bit i: seat i) and the character it drew for this player (the
+    /// next draw's "not twice in a row"); StartRun takes them (RunState::random_seats), any other start forgets them.
+    void SetNextRunRandom(int seats, std::string_view drawn) {
+        next_random_seats_ = seats;
+        next_random_drawn_ = seats != 0 ? std::string(drawn) : std::string();
+    }
+    /// The run's seats RANDOM drew (0: none, or no run).
+    [[nodiscard]] int RandomSeats() const { return run_.active ? run_.random_seats : 0; }
     /// The online leaderboards (rm/receipt.h): the mod's version and the unlocked package, told once by the adapter; a run
     /// during which developer settings were on is marked (until the next run starts) and never posts.
     void SetReceiptContext(ReceiptContext context) { receipt_context_ = std::move(context); }
@@ -1565,6 +1576,8 @@ private:
                             RunSummary& s) const;
     [[nodiscard]] std::string SeatCharacter(int seat) const;
     bool run_developer_ = false;      // MarkDeveloperRun: this run had developer settings on
+    int next_random_seats_ = 0;       // SetNextRunRandom: for the next StartRun
+    std::string next_random_drawn_;
     std::vector<std::string> rules_changed_;  // SetRulesChanged: the rule files that are not the shipped ones
     int run_start_at_ = 0;            // StartAtArena: the arena this run opened at (0: its first)
     std::vector<std::string> ApplyCharacterUnlocks(std::vector<Event>& events);

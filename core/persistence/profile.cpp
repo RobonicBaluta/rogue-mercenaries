@@ -151,6 +151,12 @@ json Body(const Profile& p) {
         }
         j["equipped_perks"] = std::move(equipped);
     }
+    if (!p.random_left_out.empty() || !p.random_last.empty()) {  // RANDOM (rm/random_pick.h)
+        json random = json::object();
+        if (!p.random_left_out.empty()) random["left_out"] = SetToJson(p.random_left_out);
+        if (!p.random_last.empty()) random["last"] = p.random_last;
+        j["random"] = std::move(random);
+    }
     j["cosmetics"] = SetToJson(p.cosmetics);
     j["emotes"] = SetToJson(p.emotes);
     j["stats"] = {
@@ -388,6 +394,20 @@ Result<ParsedProfile> ParseV1(const json& doc) {
                 perks.push_back(v.get<std::string>());
             }
             if (!perks.empty()) p.equipped_perks[character] = std::move(perks);
+        }
+    }
+    if (const auto random = doc.find("random"); random != doc.end()) {
+        if (!random->is_object()) {
+            err = "field 'random' must be an object";
+            return fail();
+        }
+        if (!StringSetField(*random, "left_out", p.random_left_out, err, false)) return fail();
+        if (const auto last = random->find("last"); last != random->end()) {
+            if (!last->is_string()) {
+                err = "field 'random.last' must be a string";
+                return fail();
+            }
+            p.random_last = last->get<std::string>();
         }
     }
     const auto stats = doc.find("stats");

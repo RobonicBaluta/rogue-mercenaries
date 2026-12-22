@@ -277,7 +277,7 @@ TEST_CASE("CREDITS lists the makers, those who gave their permission, every supp
 
 TEST_CASE("The shipped credits.json reads: its maker, who gave permission, the libraries, the fonts and the game", "[menu]") {
     const auto file = metamenus::ParseCredits(rm::test::ReadText(rm::test::ConfigDir() / "credits.json"));
-    REQUIRE(file.madeBy.size() == 3);
+    REQUIRE(file.madeBy.size() == 4);
     CHECK(file.madeBy[0].name == "OsoLibertoso");  // the user's MADE BY name (their to-do page, 2026-12-02)
     // The user, 2026-12-07: "you have portraits made by MrPatriot (credit him for the portraits from now on)".
     CHECK(file.madeBy[1].name == "MrPatriot");
@@ -286,6 +286,9 @@ TEST_CASE("The shipped credits.json reads: its maker, who gave permission, the l
     // "music" line from CREDITS while the package has no album.
     CHECK(file.madeBy[2].name == "Stanley Cooper");  // the user, 2026-12-12: "change the credits name from Chelas to Stanley Cooper"
     CHECK(file.madeBy[2].kind == "music");
+    // The Random Character and Skin workshop (2026-12-22): RANDOM came from Men10doh_Mike's suggestion, with its picture.
+    CHECK(file.madeBy[3].name == "Men10doh_Mike");
+    CHECK(file.madeBy[3].kind == "icon");
     const auto rows = metamenus::CreditsItems(*Shipped(), file);
     REQUIRE(rows.size() >= 2);
     CHECK(rows[0].detail == "MADE BY");

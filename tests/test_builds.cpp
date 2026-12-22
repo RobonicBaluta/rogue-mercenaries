@@ -1876,7 +1876,10 @@ TEST_CASE("every mod skin's picture ships in configs/portraits under its id: MrP
         }
     }
     CHECK(his == 28);
-    // Every picture shipped is a skin's (none left over).
+    // Every picture shipped is a skin's (none left over), but the RANDOM tile's on CHARACTERS (the Random Character and Skin
+    // workshop, 2026-12-22: Men10doh_Mike's picture, the gold one its backup).
+    named.insert("random.png");
+    named.insert("random_gold.png");
     for (const auto& e : std::filesystem::directory_iterator(test::ConfigDir() / "portraits")) {
         INFO(e.path().filename().string());
         CHECK(named.count(e.path().filename().string()) == 1);

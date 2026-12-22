@@ -59,7 +59,9 @@ struct Perk {
 };
 
 struct Inputs {
-    std::string who;        // "Chris Redfield" (empty: no character chosen)
+    std::string who;        // "Chris Redfield" (empty: no character chosen, or RANDOM)
+    // RANDOM is the pick (rm/random_pick.h): who plays is drawn as the run starts, in their own three perks as last worn here.
+    bool random = false;
     std::string shortName;  // "Chris"
     int portrait = -1;
     std::vector<Perk> perks;  // every slot's, in the content's order
@@ -170,17 +172,18 @@ inline Screen Slots(const Inputs& in) {
     p.who = detail::Upper(in.who);
     p.portrait = in.portrait;
     if (in.who.empty()) {
-        p.who = "NO CHARACTER YET";
-        p.line = "CHOOSE WHO YOU PLAY FIRST";
+        p.who = in.random ? "RANDOM" : "NO CHARACTER YET";
+        p.line = in.random ? "DRAWN AS THE RUN STARTS" : "CHOOSE WHO YOU PLAY FIRST";
         nativemenu::Item item;
         item.key = kCharactersKey;
         item.label = "CHOOSE A CHARACTER";
         item.icon = "person";
-        item.help = "Perks are each character's own: choose who you play,\nthen their three slots show here.";
+        item.help = in.random ? "RANDOM's pick wears their own three perks, as you\nleft them here. Choose a character to set theirs."
+                              : "Perks are each character's own: choose who you play,\nthen their three slots show here.";
         out.items.push_back(std::move(item));
         nativemenu::PerkPicker::Card card;
         card.kind = "CHARACTER";
-        card.line = "Each character wears their own three perks.";
+        card.line = in.random ? "RANDOM's pick wears their own three, as last worn." : "Each character wears their own three perks.";
         card.action = "Characters";
         p.cards.push_back(std::move(card));
         // Named, so the Play menu keeps it as the cursor's key: once a character is chosen from it, the rebuilt PERKS puts the

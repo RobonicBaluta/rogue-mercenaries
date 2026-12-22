@@ -14,15 +14,16 @@ using json = nlohmann::json;
 
 namespace {
 
-constexpr std::array<const char*, 18> kGlobalCounters = {
+constexpr std::array<const char*, 19> kGlobalCounters = {
     "kills", "runs", "arenas", "clean_arenas", "s_ratings", "headshot_kills", "melee_kills", "explosive_kills",
     "bosses", "credits", "dailies", "style_runs", "online_arenas", "ascension", "characters", "stops", "bonus_maps",
-    "nightmare_bosses"};
+    "nightmare_bosses", "random_wins"};
 constexpr std::array<const char*, 5> kCharacterCounters = {"runs_as", "kills_as", "splus_as", "bosses_as", "marathons_as"};
-constexpr std::array<const char*, 23> kFeats = {
+constexpr std::array<const char*, 24> kFeats = {
     "flawless_short", "chain_30", "grenade_5", "melee_arena", "handgun_short", "no_heal_long", "no_shop", "all_splus",
     "boss_no_hit", "half_par", "marathon", "three_curses", "endless_30", "low_health_clear", "duo_perfect", "zero_naira",
-    "quick_death", "boss_knife", "excella_full", "rebecca_heals_25", "barry_m29_10", "night_shift", "partner_all_kills"};
+    "quick_death", "boss_knife", "excella_full", "rebecca_heals_25", "barry_m29_10", "night_shift", "partner_all_kills",
+    "random_win"};
 constexpr std::array<const char*, 6> kMissionKinds = {"kills", "clean_arenas", "dailies", "online_arenas", "bosses", "style_score"};
 
 template <std::size_t N>
@@ -733,6 +734,7 @@ std::string NearText(const Near& goal) {
     else if (c == "stops") word = one ? "STOP" : "STOPS";
     else if (c == "bonus_maps") word = one ? "MAP" : "MAPS";
     else if (c == "nightmare_bosses") word = one ? "NIGHTMARE" : "NIGHTMARES";
+    else if (c == "random_wins") word = one ? "DRAWN CHARACTER" : "DRAWN CHARACTERS";
     else if (c == "marathons_as") word = one ? "MARATHON" : "MARATHONS";
     else word = "MORE";
     return Commas(goal.left) + " " + word + " TO GO";
@@ -767,6 +769,7 @@ StringSet RunFeats(const RunFacts& f) {
         if (f.curses >= 3) s.insert("three_curses");
         if (f.naira_left == 0) s.insert("zero_naira");
     }
+    if (f.completed && f.random) s.insert("random_win");  // ROLL THE DICE: a won run as RANDOM's hidden pick
     if (f.length == "endless" && f.arenas_cleared >= 30) s.insert("endless_30");
     if (f.died && f.arenas_cleared == 0 && f.first_arena_seconds > 0.0 && f.first_arena_seconds <= 30.0) s.insert("quick_death");
     if (f.character == "excella" && f.stats_full) s.insert("excella_full");

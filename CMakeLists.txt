@@ -114,6 +114,7 @@ add_library(rm_core STATIC
     core/runs/achievement_looks.cpp
     core/runs/run_achievements.cpp
     core/runs/style.cpp
+    core/runs/random_pick.cpp
     core/runs/stops.cpp
     core/runs/missions.cpp
     core/runs/ascension.cpp
@@ -349,6 +350,7 @@ if(RM_BUILD_TESTS)
         tests/test_costume_looks.cpp
         tests/test_motion_edits.cpp
         tests/test_style.cpp
+        tests/test_random_pick.cpp
         tests/test_build_weapons.cpp
         tests/test_hands_hold.cpp
         tests/test_back_gun.cpp

@@ -165,7 +165,8 @@ std::optional<Catalogue> LoadCatalogue(std::string_view json_text, const std::ve
 /// The counters CAREER and CHARACTERS read (CounterValue) and the ones the profile keeps itself (Profile::achievements
 /// .counters): "arenas", "headshot_kills", "melee_kills", "explosive_kills", "bosses", "dailies", "online_arenas",
 /// "stops", "bonus_maps" (maps a Bonus Time card was done on; which: "bonus_map:<map id>"), "nightmare_bosses" (the Nightmare
-/// bosses beaten, each once: ProfileStats::bosses_beaten's "nightmare:<class>"), and per character "kills_as:<id>", "splus_as:<id>", "bosses_as:<id>", "marathons_as:<id>".
+/// bosses beaten, each once: ProfileStats::bosses_beaten's "nightmare:<class>"), "random_wins" (the characters a run was won
+/// as after RANDOM drew them, each once; which: "random_win:<character>"), and per character "kills_as:<id>", "splus_as:<id>", "bosses_as:<id>", "marathons_as:<id>".
 bool KnownCounter(std::string_view name);
 bool KnownFeat(std::string_view feat);
 
@@ -268,6 +269,7 @@ struct RunFacts {
     double first_arena_seconds = 0.0;  // how long the first arena had gone when the run died in it
     bool stats_full = false;       // a melee-stat build's every stat at its cap
     int top_level = 0;             // the highest level of the build's uncapped gun (Barry's M29)
+    bool random = false;           // a seat's character was RANDOM's hidden draw (rm/random_pick.h)
 };
 StringSet RunFeats(const RunFacts& f);
 

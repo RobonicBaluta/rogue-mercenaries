@@ -33,6 +33,7 @@ struct Inputs {
     double deathRate = 0.5;               // the economy's credits.death_rate
     std::int64_t balance = -1;            // the Credits after it (-1 unknown)
     std::string dailyNext;                // a daily run's: "Next daily in 8H 54M." (daily_clock.h; "" none)
+    std::string randomWho;                // a RANDOM pick's (RunSummary::random_seats): "Chris, Safari" ("" none or unknown)
 };
 
 // "41:37", "1:28:14".
@@ -225,6 +226,13 @@ inline nativemenu::RunEnd Build(const rm::RunSummary& s, const Inputs& in) {
                                                                    : std::string("Your first style run."))
                                         : "Your best: " + rm::score::FormatPoints(s.style_best_before) + " points.",
                                 "star", newBest ? kGreen : kGold});
+    }
+    // RANDOM (the Random Character and Skin workshop's "a chip on the run's end"): who plays was drawn as the run started.
+    if (s.random_seats != 0) {
+        e.badges.push_back(Chip{"RANDOM PICK",
+                                in.randomWho.empty() ? std::string("Drawn as the run started.")
+                                                     : "Drawn as the run started: " + in.randomWho + ".",
+                                "dice", kGold});
     }
 
     // How it ended.

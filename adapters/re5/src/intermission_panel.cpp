@@ -2558,7 +2558,8 @@ void DrawPortraitTile(const Canvas& c, const intermissionlayout::PortraitGrid& g
         if (const auto p = portraits::Get(overlay::FrameDevice(), row.portrait); p.texture) {
             const Rect uv = intermissionlayout::SquarePortraitUV(static_cast<float>(p.width), static_cast<float>(p.height));
             c.draw->AddImage(static_cast<ImTextureID>(p.texture), c.At(in.left, in.top), c.At(in.right, in.bottom), {uv.left, uv.top},
-                             {uv.right, uv.bottom}, row.locked ? IM_COL32(130, 122, 114, 255) : IM_COL32(255, 255, 255, 255));
+                             {uv.right, uv.bottom},
+                             row.locked ? IM_COL32(130, 122, 114, 255) : FromArgb(row.tint, IM_COL32(255, 255, 255, 255)));  // tint: OUT of RANDOM
             pictured = true;
         }
     }
@@ -5647,6 +5648,103 @@ void DrawStopRevealOver(const Canvas& c, const Layout& layout, const View& v, in
     }
 }
 
+// ---- RANDOM's reveal (nativemenu::RandomDraw; the Random Character and Skin workshop, 2026-12-22, "reel") ----
+// The panel's body: each lane's faces roll by right to left, slowing, and rest on the drawn one under the gold frame; it pops,
+// then the name, the outfit with its build and the build's line land under it. kRandomReelSeconds in all; A ends it at once.
+ClearClock g_randomClock[2];
+
+void DrawRandomLane(const Canvas& c, const Layout& layout, const nativemenu::RandomDraw::Lane& lane, Rect area, float t, bool two) {
+    constexpr float kRoll = 1.6f;  // the reel's roll; the words land after it
+    const float tile = std::min(two ? area.Height() * 0.56f : area.Height() * 0.5f, 210.0f);
+    const float pitch = tile + 14.0f;
+    const float cx = (area.left + area.right) * 0.5f;
+    const float top = area.top + (two ? 6.0f : area.Height() * 0.1f);
+    const Rect strip{area.left, top - 6.0f, area.right, top + tile + 6.0f};
+    const int n = static_cast<int>(lane.faces.size());
+    // Where the reel is, in faces: it rolls from the first to the last, slowing as it comes (an ease out of the fourth power).
+    const float k = Progress(t, 0.0f, kRoll);
+    const float ease = 1.0f - (1.0f - k) * (1.0f - k) * (1.0f - k) * (1.0f - k);
+    const float at = n > 1 ? static_cast<float>(n - 1) * ease : 0.0f;
+    c.Fill(strip, IM_COL32(0, 0, 0, 90));
+    c.draw->PushClipRect(c.At(strip.left, strip.top), c.At(strip.right, strip.bottom), true);
+    // The reel goes on past the drawn one (its first faces again), so the strip right of the frame is never empty.
+    const int past = n > 1 ? std::min(n - 1, 4) : 0;
+    for (int i = 0; i < n + past; ++i) {
+        const float x = cx + (static_cast<float>(i) - at) * pitch;
+        if (x + tile * 0.5f < strip.left || x - tile * 0.5f > strip.right) continue;
+        const bool last = i == n - 1;
+        int face = last && lane.portrait >= 0 ? lane.portrait : lane.faces[static_cast<std::size_t>(i < n ? i : i - n)];
+        if (i >= n && face == lane.faces.back()) face = lane.faces[static_cast<std::size_t>((i - n + 1) % (n - 1))];  // not the drawn one beside itself
+        const float off = std::min(1.0f, std::fabs(x - cx) / (pitch * 2.5f));  // the ones away from the frame dim
+        const Rect r{x - tile * 0.5f, top, x + tile * 0.5f, top + tile};
+        c.Fill(r, kCell);
+        const int v = static_cast<int>(255.0f - 150.0f * off);
+        if (!DrawBust(c, face, {r.left + 2.0f, r.top + 2.0f, r.right - 2.0f, r.bottom - 2.0f}, IM_COL32(v, v, v, 255)))
+            c.Centred("?", r, tile * 0.4f, kRule);
+        c.Frame(r, kRowLine);
+    }
+    c.draw->PopClipRect();
+    // The frame the reel rests in; it pops once the reel has stopped.
+    const float rest = Progress(t, kRoll, 0.3f);
+    const float grow = rest > 0.0f ? 1.0f + 0.07f * std::sin(rest * 3.14159f) : 1.0f;
+    const float half = tile * 0.5f * grow + 4.0f;
+    const Rect frame{cx - half, top + tile * 0.5f - half, cx + half, top + tile * 0.5f + half};
+    if (rest > 0.0f && n > 0) {
+        // Stopped: the drawn one again over the strip, larger for the pop.
+        const Rect r{frame.left + 4.0f, frame.top + 4.0f, frame.right - 4.0f, frame.bottom - 4.0f};
+        c.Fill(r, kCell);
+        DrawBust(c, lane.portrait >= 0 ? lane.portrait : lane.faces.back(), r);
+    }
+    c.draw->AddRect(c.At(frame.left, frame.top), c.At(frame.right, frame.bottom), kGold, 0.0f, 0, 3.0f * c.scale);
+    c.draw->AddTriangleFilled(c.At(cx - 10.0f, frame.top - 12.0f), c.At(cx + 10.0f, frame.top - 12.0f), c.At(cx, frame.top - 2.0f), kGold);
+    if (!lane.who.empty()) {
+        const float size = layout.detailSize;
+        const float w = c.Width(lane.who, size) + 24.0f;
+        const Rect chip{area.left + 6.0f, strip.top + 8.0f, area.left + 6.0f + w, strip.top + 8.0f + size + 10.0f};
+        c.Slab(chip, kInk, kChipSlant);
+        c.SlabFrame(chip, kGold, kChipSlant);
+        c.Centred(lane.who, chip, size, kGold);
+    }
+    // The words: the name, then the outfit and its build, then the line.
+    float y = frame.bottom + (two ? 8.0f : 18.0f);
+    const float nameSize = two ? layout.titleSize : layout.titleSize * 1.25f;
+    if (t >= kRoll + 0.05f && !lane.name.empty()) {
+        const float kk = Progress(t, kRoll + 0.05f, 0.3f);
+        const int start = c.draw->VtxBuffer.Size;
+        ImFont* font = c.Display(nameSize);
+        const float w = std::min(font->CalcTextSizeA(nameSize, FLT_MAX, 0, lane.name.c_str()).x, area.Width());
+        c.Title(lane.name, {cx - w * 0.5f, y, cx + w * 0.5f + 1.0f, y + nameSize + 4.0f}, nameSize, kPaper);
+        const float pop = 1.0f + 0.35f * (1.0f - EaseOutBack(kk));
+        TransformVertices(c.draw, start, c.At(cx, y + nameSize * 0.5f), pop, pop, 0.0f, 0.0f, 0.0f, std::clamp(kk * 2.0f, 0.0f, 1.0f));
+    }
+    y += nameSize + 8.0f;
+    const std::string outfit = lane.outfit.empty() ? lane.build : lane.build.empty() ? lane.outfit : lane.outfit + "   " + lane.build;
+    if (t >= kRoll + 0.3f && !outfit.empty()) {
+        const float kk = Progress(t, kRoll + 0.3f, 0.3f);
+        const int start = c.draw->VtxBuffer.Size;
+        c.Centred(outfit, {area.left, y, area.right, y + layout.rowSize + 4.0f}, layout.rowSize, kGold);
+        MoveVertices(c, start, 0.0f, (1.0f - EaseOut3(kk)) * 8.0f * c.scale, kk);
+    }
+    y += layout.rowSize + 8.0f;
+    if (t >= kRoll + 0.5f && !lane.line.empty() && !two) {
+        const float kk = Progress(t, kRoll + 0.5f, 0.4f);
+        const int start = c.draw->VtxBuffer.Size;
+        c.CentredLines(lane.line, {area.left + 90.0f, y, area.right - 90.0f, y + layout.helpSize * 2.6f}, layout.helpSize, kDust, 2);
+        MoveVertices(c, start, 0.0f, (1.0f - EaseOut3(kk)) * 8.0f * c.scale, kk);
+    }
+}
+
+void DrawRandomDraw(const Canvas& c, const Layout& layout, const nativemenu::RandomDraw& r, float t) {
+    const Rect body{layout.header.left, layout.header.bottom + 18.0f, layout.header.right, layout.footer.top - 8.0f};
+    const int lanes = static_cast<int>(r.lanes.size());
+    if (lanes == 0) return;
+    const float h = body.Height() / static_cast<float>(lanes);
+    for (int i = 0; i < lanes; ++i) {
+        const Rect area{body.left, body.top + h * static_cast<float>(i), body.right, body.top + h * static_cast<float>(i + 1) - (lanes > 1 ? 6.0f : 0.0f)};
+        DrawRandomLane(c, layout, r.lanes[static_cast<std::size_t>(i)], area, t, lanes > 1);
+    }
+}
+
 // ---- a refine's reveal (nativemenu::RefineReveal; the user's Shop Upgrade workshop, 2026-12-07: "refinement, when open should
 // have a small animation revealing the affix", their pick "Card") ----
 // Over the screen after a refine is bought or picked: the card rises with the gun, REFINED and its name; its rarity chip turns
@@ -6709,6 +6807,29 @@ void DrawIntermissionPanel(const View& v, int seat) {
     if (v.achievements && v.totalItems > 0) {
         DrawAchievements(c, layout, v, motion, now);  // its own footer
         DrawMessageStrip(c, layout);
+        c.draw->PopClipRect();
+        return;
+    }
+    // RANDOM's reveal (nativemenu::RandomDraw): the reel over the panel's body; a press ends it, the next one (or the screen by
+    // itself, Screen::goAt) starts the run.
+    if (v.randomDraw.id != 0) {
+        ClearClock& clock = g_randomClock[seat == 1 ? 1 : 0];
+        if (clock.id != v.randomDraw.id) clock = {v.randomDraw.id, now};
+        const float total = nativemenu::kRandomReelSeconds;
+        if (EndRequested(seat, v.randomDraw.id)) clock.at = std::min(clock.at, now - static_cast<double>(total) - 1.0);
+        const float t = static_cast<float>(now - clock.at);
+        const bool busy = t < total;
+        MarkPlaying(seat, busy ? v.randomDraw.id : 0u);
+        DrawRandomDraw(c, layout, v.randomDraw, t);
+        prompts::Footer f;
+        f.confirmIsB = v.confirmIsB;
+        f.input = v.input;
+        f.confirmKey = v.confirmKey;
+        f.backKey = v.backKey;
+        f.choose = busy ? "Skip" : "Go";
+        Rect footer = layout.footer;
+        footer.right -= kPanelSlant * 1.25f;
+        c.Prompts(prompts::Build(f), footer, layout.detailSize * 0.85f, kMuted);
         c.draw->PopClipRect();
         return;
     }

@@ -52,6 +52,7 @@ inline View MenuView(const nativemenu::Screen& screen, int cursor, int& offset, 
     view.runEnd = screen.runEnd;
     view.stopScene = screen.stopScene;
     view.stopReveal = screen.stopReveal;
+    view.randomDraw = screen.randomDraw;
     view.refineReveal = screen.refineReveal;
     view.takeAll = screen.takeAll;
     view.board = screen.board;

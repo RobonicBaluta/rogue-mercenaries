@@ -355,6 +355,7 @@ struct RunSummary {
     bool save_mismatch = false;
     bool rules_changed = false;
     std::map<std::string, int> marks;
+    int random_seats = 0;  // RANDOM drew these seats' characters (RunState::random_seats)
     std::int64_t unfinished_points = 0;
     int unfinished_kills = 0;
     double unfinished_seconds = 0.0;
@@ -685,6 +686,9 @@ struct RunState {
     bool save_mismatch = false;
     bool rules_changed = false;
     std::map<std::string, int> marks;
+    // RANDOM (rm/random_pick.h): the seats whose character was drawn at random, hidden until the run began (bit i: seat i;
+    // 0 none). The run's end shows it; a won run counts for ROLL THE DICE and WHEEL OF FORTUNE.
+    int random_seats = 0;
 
     // M10 local co-op. One player: `seats` is empty. Two or more: seats[i] holds seat i's own
     // state (PlayerSeat) while another seat is active; the active seat's entry is empty, its state
