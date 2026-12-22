@@ -502,6 +502,11 @@ private:
             RM_LOGI("bet: online %s: no %s drops in the next arena, from now on (its own items too)", who,
                     outcome->next.no_herb_drops ? (outcome->next.no_ammo_drops ? "ammo or herb" : "herb") : "ammo");
         }
+        // Wesker's Test online (2026-12-22, card E; online_weapons_rule.h): said here, kept in the next arena's heartbeat.
+        if (outcome && !outcome->next.weapons.empty()) {
+            RM_LOGI("rule: online %s: %s only in the next arena: the hands keep off the rest, the guns stay in the bag%s", who,
+                    outcome->next.weapons.c_str(), outcome->next.flash_every > 0.0 ? ", flash grenades on their clock" : "");
+        }
         RM_LOGI("online stop: %s settled on choice %u \"%s\" (P1 %u, P2 %u: %s; %s)", who,
                 static_cast<unsigned>(s.chosen), choice ? choice->label.c_str() : "?", static_cast<unsigned>(s.votes[0]),
                 static_cast<unsigned>(s.votes[1]), (s.flags & online_intermission::kStopDrawn) ? "split, drawn at random" : "agreed",

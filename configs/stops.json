@@ -236,10 +236,14 @@
       "choices": [
         {"label": "Prove him wrong - knife and flash grenades only",
          "win": {"next": {"weapons": "knife", "flash_every": 15, "flash_most": 5, "clear_perk": "stop_weskers_approval"},
-                 "text": "Your guns wait out the next arena. The knife, and a flash grenade every 15 seconds. Clear it and Wesker approves: a melee kill will reload the gun in your hands."}},
+                 "text": "Your guns wait out the next arena. The knife, and a flash grenade every 15 seconds. Clear it and Wesker approves: a melee kill will reload the gun in your hands."},
+         "online": {"win": {"next": {"weapons": "knife", "flash_every": 15, "flash_most": 5, "clear_perk": "stop_weskers_approval"},
+                            "text": "Your guns stay in your bag, but your hands will not hold one in the next arena. The knife, and a flash grenade every 15 seconds. Clear it and Wesker approves you both: a melee kill will reload the gun in your hands."}}},
         {"label": "Handguns only - 8,000 Naira",
          "win": {"next": {"weapons": "handguns", "clear_naira": 8000},
-                 "text": "Next arena, handguns only. Your other guns come back when it is cleared, with 8,000 Naira."}},
+                 "text": "Next arena, handguns only. Your other guns come back when it is cleared, with 8,000 Naira."},
+         "online": {"win": {"next": {"weapons": "handguns", "clear_naira": 8000},
+                            "text": "Next arena, your hands hold handguns only: your other guns stay in your bag. Clear it for 8,000 Naira between you."}}},
         {"label": "Hang up", "win": {"text": "You hang up on him."}}
       ]
     },

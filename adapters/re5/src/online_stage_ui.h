@@ -28,6 +28,7 @@
 #include "contract_card.h"
 #include "native_menu.h"
 #include "round_bet.h"
+#include "online_weapons_rule.h"
 #include "online_arena_codec.h"
 #include "intermission_item_icons.h"
 #include "rm/economy.h"
@@ -215,6 +216,23 @@ public:
             t.reward = std::string(rm::RarityName(rm::kAllRarities[d.contractReward - 1u]));
         return contract::ClearLine(contract::Settle(t, d.contractDone, d.meleeKills, d.hits, cut, d.contractPick));
     }
+    // Wesker's Test on the stage's end (2026-12-22, card E): PASSED and what its clear paid, or FAILED, as solo's AddRuleLine
+    // writes it, from the host's clear; its name and perk from this PC's own stops.json (online_rule::OnlineTerms).
+    static nativemenu::StageClear::Line RuleLine(const netprobe::ArenaClearDetail& d, const rm::Content* content) {
+        const auto rule = online_rule::FromWire(static_cast<std::uint8_t>(d.contractTarget));
+        weaponsrule::Terms t;
+        if (content != nullptr) {
+            t = online_rule::OnlineTerms(content->stops(), rule, [content](const std::string& id) {
+                const rm::PerkDef* p = content->FindPerk(id);
+                return p != nullptr ? p->name : id;
+            });
+        } else {
+            t.rule = rule;
+            t.kept = true;
+        }
+        t.naira = d.contractNaira;
+        return weaponsrule::ClearLine(weaponsrule::Settle(t, d.contractDone));
+    }
     // The run's end as solo's (2026-12-21): runend::Build on the host's run and this PC's banking (online_screens::WithBank),
     // each arena named from this PC's content. `id`: the screen's, non-zero.
     static nativemenu::RunEnd RunEndOf(const rm::RunSummary& s, const std::vector<std::string>& names, const rm::Content& content,
@@ -315,6 +333,8 @@ public:
             if (result.detail && result.detail->contract == netprobe::kBetDetail)  // the Quartermaster's Bet (2026-12-22)
                 stageClear_.did.push_back(roundbet::ClearLine(roundbet::Settle(result.detail->contractDeposit, result.detail->contractTarget,
                                                                                result.detail->contractNaira, result.cut)));
+            else if (result.detail && result.detail->contract == netprobe::kRuleDetail)  // Wesker's Test (2026-12-22)
+                stageClear_.did.push_back(RuleLine(*result.detail, content_.get()));
             else if (result.detail && result.detail->contract) stageClear_.did.push_back(ContractLine(*result.detail, result.cut));
         }
         return true;

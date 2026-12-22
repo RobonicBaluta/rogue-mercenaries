@@ -351,7 +351,9 @@ TEST_CASE("Online stage clear: the host's best chain, hits, deaths and contract 
     CHECK(*back.snapshot.result->detail == detail);
     // A contract's numbers without a contract, or a kind it does not know, refused.
     auto odd = m;
-    odd.snapshot.result->detail->contract = 4;
+    odd.snapshot.result->detail->contract = 5;
+    CHECK_FALSE(netprobe::arena_wire::Encode(odd, packet));
+    odd.snapshot.result->detail->contract = netprobe::kRuleDetail;  // the rule's has no pick, no deposit, no target past 2
     CHECK_FALSE(netprobe::arena_wire::Encode(odd, packet));
     odd.snapshot.result->detail->contract = netprobe::kBetDetail;  // the bet's has no "done", no pick
     CHECK_FALSE(netprobe::arena_wire::Encode(odd, packet));
@@ -446,4 +448,58 @@ TEST_CASE("Online stage clear: the host's best chain, hits, deaths and contract 
     noRate.snapshot.result->detail->contractDeposit = 0;
     noRate.snapshot.result->detail->contractNaira = 0;
     CHECK_FALSE(netprobe::arena_wire::Encode(noRate, packet));
+
+    // Wesker's Test (2026-12-22, card E): its PASSED line on both screens with what its clear paid (this player's half with own
+    // wallets), FAILED for an arena ended early; its name and perk from this PC's stops.json.
+    auto rule = clear;
+    rule.detail = netprobe::ArenaClearDetail{};
+    rule.detail->contract = netprobe::kRuleDetail;
+    rule.detail->contractTarget = 2;  // handguns
+    rule.detail->contractDone = true;
+    rule.detail->contractNaira = 8000;
+    auto sentRule = m;
+    sentRule.snapshot.result = rule;
+    REQUIRE(netprobe::arena_wire::Encode(sentRule, packet));
+    REQUIRE(netprobe::arena_wire::Decode(packet.data(), packet.size(), back));
+    CHECK(*back.snapshot.result->detail == *rule.detail);
+    const auto ruleRows = rows(rule);
+    const auto passed = std::find_if(ruleRows.did.begin(), ruleRows.did.end(), [](const auto& l) { return l.label == "WESKERS TEST PASSED"; });
+    REQUIRE(passed != ruleRows.did.end());
+    CHECK(passed->number == 8000);
+    CHECK(passed->sub == "Handguns only.");
+    CHECK(std::none_of(ruleRows.did.begin(), ruleRows.did.end(), [](const auto& l) { return l.label.rfind("CONTRACT", 0) == 0; }));
+    auto ownRule = rule;
+    ownRule.own = std::array<std::uint32_t, 2>{4000, 4000};
+    CHECK(netprobe::ClearFor(ownRule, true).detail->contractNaira == 4000);
+    auto knifeRule = rule;
+    knifeRule.detail->contractTarget = 1;
+    knifeRule.detail->contractNaira = 0;
+    const auto knifeRows = rows(knifeRule);
+    const auto k = std::find_if(knifeRows.did.begin(), knifeRows.did.end(), [](const auto& l) { return l.label == "WESKERS TEST PASSED"; });
+    REQUIRE(k != knifeRows.did.end());
+    CHECK(k->value == "DONE");
+    CHECK(k->sub == "Knife and flash grenades only. Weskers Approval is yours.");
+    auto cutRule = rule;
+    cutRule.cut = true;
+    cutRule.rating = Rating::C;
+    cutRule.detail->contractDone = false;
+    cutRule.detail->contractNaira = 0;
+    const auto cutRuleRows = rows(cutRule);
+    const auto fr = std::find_if(cutRuleRows.did.begin(), cutRuleRows.did.end(), [](const auto& l) { return l.label == "WESKERS TEST FAILED"; });
+    REQUIRE(fr != cutRuleRows.did.end());
+    CHECK(fr->value == "FAILED");
+    CHECK(fr->sub == "The arena was ended early. No prize.");
+    // Its Naira only when passed, and only the two rules.
+    auto unpaid = sentRule;
+    unpaid.snapshot.result->detail->contractDone = false;
+    CHECK_FALSE(netprobe::arena_wire::Encode(unpaid, packet));
+    auto noRule = sentRule;
+    noRule.snapshot.result->detail->contractTarget = 0;
+    CHECK_FALSE(netprobe::arena_wire::Encode(noRule, packet));
+    auto thirdRule = sentRule;
+    thirdRule.snapshot.result->detail->contractTarget = 3;
+    CHECK_FALSE(netprobe::arena_wire::Encode(thirdRule, packet));
+    auto ruleDeposit = sentRule;
+    ruleDeposit.snapshot.result->detail->contractDeposit = 1;
+    CHECK_FALSE(netprobe::arena_wire::Encode(ruleDeposit, packet));
 }

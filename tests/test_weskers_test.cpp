@@ -16,6 +16,7 @@
 #include <catch_amalgamated.hpp>
 #include <nlohmann/json.hpp>
 
+#include "../adapters/re5/src/online_weapons_rule.h"
 #include "../adapters/re5/src/weapons_rule.h"
 #include "rm/run_resume.h"
 #include "rm/stops.h"
@@ -209,7 +210,43 @@ TEST_CASE("the shipped Wesker's Test: the knife's rule and its perk, handguns fo
     CHECK(approval->stop_prize);
     REQUIRE(approval->effects.size() == 1);
     CHECK(approval->effects[0].kind == EffectKind::ReloadOnMeleeKill);
-    CHECK_FALSE(StopOnlineGap(*shipped.content, s).empty());  // solo and split screen only
+    // Online since 2026-12-22 (card E): the same rules, the guns kept in the bag (its online text says so), Wesker's Approval
+    // for both (a melee kill is told apart online).
+    CHECK(StopOnlineGap(*shipped.content, s).empty());
+    CHECK(PerkWorksOnline(*approval));
+    const StopDef online = OnlineVersion(s);
+    REQUIRE(online.choices.size() == 3);
+    for (std::size_t i = 0; i < 2; ++i) {
+        INFO("choice " << i);
+        CHECK(online.choices[i].label == s.choices[i].label);
+        CHECK(online.choices[i].win.next.weapons == s.choices[i].win.next.weapons);
+        CHECK(online.choices[i].win.next.flash_every == s.choices[i].win.next.flash_every);
+        CHECK(online.choices[i].win.next.flash_most == s.choices[i].win.next.flash_most);
+        CHECK(online.choices[i].win.next.clear_naira == s.choices[i].win.next.clear_naira);
+        CHECK(online.choices[i].win.next.clear_perk == s.choices[i].win.next.clear_perk);
+        CHECK(online.choices[i].win.text.find("stay in your bag") != std::string::npos);
+    }
+    // The online card's and stage end's terms from the stops (online_rule::OnlineTerms): by the rule, the stop's own.
+    const auto name = [&](const std::string& id) { return shipped.content->FindPerk(id)->name; };
+    const weaponsrule::Terms knife = rmre5::online_rule::OnlineTerms(stops, weaponsrule::Rule::Knife, name);
+    CHECK(knife.rule == weaponsrule::Rule::Knife);
+    CHECK(knife.kept);
+    CHECK(knife.title == "Wesker's Test");
+    CHECK(knife.perk == "Wesker's Approval");
+    CHECK(knife.naira == 0);
+    CHECK(knife.flash_every == Catch::Approx(15.0));
+    CHECK(knife.flash_most == prove.flash_most);
+    const weaponsrule::Terms hand = rmre5::online_rule::OnlineTerms(stops, weaponsrule::Rule::Handguns, name);
+    CHECK(hand.naira == 8000);
+    CHECK(hand.perk.empty());
+    CHECK(hand.flash_every == 0.0);
+    CHECK(rmre5::online_rule::OnlineTerms(stops, weaponsrule::Rule::None, name).title.empty());
+    // The wire's byte both ways.
+    for (const auto r : {weaponsrule::Rule::None, weaponsrule::Rule::Knife, weaponsrule::Rule::Handguns})
+        CHECK(rmre5::online_rule::FromWire(rmre5::online_rule::Wire(r)) == r);
+    CHECK(rmre5::online_rule::Wire(weaponsrule::Rule::Knife) == 1);
+    CHECK(rmre5::online_rule::Wire(weaponsrule::Rule::Handguns) == 2);
+    CHECK(rmre5::online_rule::FromWire(3) == weaponsrule::Rule::None);
 }
 
 TEST_CASE("a weapons rule: the next arena takes it, its clear pays the perk, the save keeps it", "[stops][wesker_test]") {
@@ -641,4 +678,17 @@ TEST_CASE("weapons_rule.h: the arena's card and the stage's end in the menu font
         CHECK(s.find('\'') == std::string::npos);
         CHECK((s.find(':') == std::string::npos || s == card.status));  // the HUD's clock has its colon
     }
+    // Online (Terms::kept, 2026-12-22): the guns never left the bag, so nothing says they come back.
+    weaponsrule::Terms keptHand = handguns;
+    keptHand.kept = true;
+    CHECK(weaponsrule::Live(keptHand, {}, 0).status == "YOUR OTHER GUNS STAY IN THE BAG");
+    weaponsrule::Terms keptKnife = knife;
+    keptKnife.kept = true;
+    CHECK(weaponsrule::Live(keptKnife, clock, 1).status == "NEXT FLASH 0:09");  // the flash clock as solo's
+    CHECK(weaponsrule::Settle(keptKnife, true).sub == "Knife and flash grenades only. Weskers Approval is yours.");
+    CHECK(weaponsrule::Settle(keptHand, true).sub == "Handguns only.");
+    CHECK(weaponsrule::Settle(keptHand, false).sub == "The arena was ended early. No prize.");
+    CHECK(weaponsrule::Settle(keptHand, true).label == "WESKERS TEST PASSED");
+    for (const std::string& s : {weaponsrule::Live(keptHand, {}, 0).status, weaponsrule::Settle(keptHand, false).sub})
+        CHECK(s.find('\'') == std::string::npos);
 }

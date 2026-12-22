@@ -17,6 +17,7 @@
 #include "../adapters/re5/src/guards_card.h"
 #include "../adapters/re5/src/online_arena_codec.h"
 #include "../adapters/re5/src/online_round_bet.h"
+#include "../adapters/re5/src/online_weapons_rule.h"
 #include "../adapters/re5/src/online_run_session.h"
 #include "rm/content.h"
 #include "rm/stops.h"
@@ -237,8 +238,8 @@ TEST_CASE("Online stop fights: a fight's swarm and map keep to what the online r
     CHECK(StopOnlineGap(*shipped.content, *chela, &assembly).find("stage 1") != std::string::npos);
     const OnlineLimits both{{"uEm10", "uEm34"}, {0, 1}};
     CHECK(StopOnlineGap(*shipped.content, *chela, &both).empty());
-    // Not wired online: Wesker's Test's guns, the Signal Flare's hold.
-    for (const char* id : {"wesker", "flare", "irving"}) {
+    // Not wired online: the Signal Flare's hold, Irving's men. Wesker's Test since 2026-12-22 (card E).
+    for (const char* id : {"flare", "irving"}) {
         INFO(id);
         CHECK_FALSE(StopOnlineGap(*shipped.content, *shipped.content->stops().Find(id)).empty());
     }
@@ -373,8 +374,32 @@ TEST_CASE("Online stop fights: the stop block crosses in the heartbeat", "[onlin
         tooMany.contractCount = 1001;
         CHECK_FALSE(rmre5::netprobe::ValidStop(tooMany));
     }
+    // Wesker's Test (2026-12-22, card E): what the hands may hold, the flags byte's 32 (the knife) or 64 (handguns).
+    {
+        ArenaStop rule;
+        for (const std::uint8_t r : {std::uint8_t{1}, std::uint8_t{2}}) {
+            INFO("rule " << int(r));
+            rule.rule = r;
+            CHECK(rmre5::netprobe::ValidStop(rule));
+            auto sent = m;
+            sent.snapshot.hud->stop = rule;
+            aw::Packet out{};
+            REQUIRE(aw::Encode(sent, out));
+            CHECK(out[aw::kStopAt + 3] == (r == 1 ? 32 : 64));
+            aw::Message back;
+            REQUIRE(aw::Decode(out.data(), out.size(), back));
+            REQUIRE(back.snapshot.hud->stop);
+            CHECK(*back.snapshot.hud->stop == rule);
+            CHECK(rmre5::online_rule::FromWire(back.snapshot.hud->stop->rule) ==
+                  (r == 1 ? rmre5::weaponsrule::Rule::Knife : rmre5::weaponsrule::Rule::Handguns));
+            out[aw::kStopAt + 3] = 96;  // both rules at once
+            CHECK_FALSE(aw::Decode(out.data(), out.size(), back));
+        }
+        rule.rule = 3;
+        CHECK_FALSE(rmre5::netprobe::ValidStop(rule));
+    }
     auto stray = packet;
-    stray[aw::kStopAt + 3] = 32;  // an unknown flag (4 the soldier's gift, 8 and 16 the Quartermaster's Bet since 2026-12-22)
+    stray[aw::kStopAt + 3] = 128;  // an unknown flag (4 the gift, 8 and 16 the Quartermaster's Bet, 32 and 64 Wesker's Test)
     CHECK_FALSE(aw::Decode(stray.data(), stray.size(), copy));
     stray = packet;
     stray[aw::kStopAt + 1] = 9;  // an unknown fight
@@ -986,6 +1011,88 @@ TEST_CASE("Online stop fights: the Quartermaster's Bet's drops on each PC: armed
     CHECK(heard.Note(9, -1) == -1);
     CHECK(heard.Note(9, 12) == 12);
     CHECK(heard.Note(10, 7) == 7);
+}
+
+// Wesker's Test online (2026-12-22, card E): the choice puts the rule on the next arena, the heartbeat says it to both PCs (each
+// keeps its own hands off the rest), the host's run pays the clear as solo's (Wesker's Approval for both players, the
+// handguns' Naira); an arena ended early pays nothing.
+TEST_CASE("Online stop fights: Wesker's Test, its rule in the heartbeat, its clear paid as solo's", "[online-stops][online-stop-fights][wesker_test]") {
+    for (const std::size_t choice : {std::size_t{0}, std::size_t{1}}) {
+        for (const bool cut : {false, true}) {
+            INFO("choice " << choice << (cut ? ", ended early" : ""));
+            OnlineStopRun run(OnlyStop("wesker"));
+            auto& host = *run.host;
+            run.Choose(choice);
+            run.NextArena();
+            const StopArenaMods* stop = host.ArenaStop();
+            REQUIRE(stop);
+            const std::string weapons = stop->weapons;
+            CHECK(weapons == (choice == 0 ? "knife" : "handguns"));
+            const auto hud = host.CombatHud(run.now);
+            REQUIRE(hud);
+            REQUIRE(hud->stop);
+            CHECK(hud->stop->rule == (choice == 0 ? 1 : 2));
+            CHECK(rmre5::online_rule::FromWire(hud->stop->rule) == rmre5::weaponsrule::Parse(weapons));
+            CHECK(hud->stop->contract == ArenaStop::kNoContract);
+            CHECK(hud->stop->fight == ArenaStop::kNoFight);
+            CHECK(rmre5::netprobe::ValidStop(*hud->stop));
+            const std::int64_t before = host.controller()->state().supplies.balance();
+            if (cut) REQUIRE(host.CutArena());
+            else run.ClearAll();
+            const auto done = host.FinishArena(run.now);
+            REQUIRE(done.ok());
+            CHECK(done->rule == weapons);
+            CHECK(done->rule_done == !cut);
+            for (int seat = 0; seat < 2; ++seat) {
+                INFO("seat " << seat);
+                CHECK(host.SeatPerks(seat).count("stop_weskers_approval") == (choice == 0 && !cut ? 1u : 0u));
+            }
+            if (choice == 1) {
+                CHECK(done->rule_naira == (cut ? 0 : 8000));
+                if (!cut) CHECK(host.controller()->state().supplies.balance() >= before + 8000);
+            } else {
+                CHECK(done->rule_naira == 0);
+                CHECK(done->rule_perk == (cut ? "" : "stop_weskers_approval"));
+            }
+        }
+    }
+}
+
+// Wesker's Test's flash grenades on each PC (online_rule::Arena): solo's clock, one at the start, one owed is tried again
+// until given or for 5 s, a new arena from the start; each grant its own revision past the chests' and the crates'.
+TEST_CASE("Online stop fights: Wesker's Test's flash grenades on each PC, on solo's clock", "[online-stops][online-stop-fights][wesker_test]") {
+    rmre5::online_rule::Arena a;
+    CHECK(a.At(8));
+    CHECK_FALSE(a.At(8));
+    CHECK(a.FlashNow(10.0, 0.0, 0, 15.0, 5));  // one at the arena's start
+    CHECK(a.FlashNow(10.1, 0.1, 0, 15.0, 5));  // not given yet (busy hands): still owed
+    a.Given(1);
+    CHECK(a.granted == 1);
+    CHECK(a.flashes == 1);
+    CHECK_FALSE(a.owed);
+    CHECK_FALSE(a.FlashNow(10.2, 0.1, 1, 15.0, 5));
+    bool due = false;
+    double t = 10.2;
+    for (int i = 0; i < 200 && !due; ++i) {
+        t += 0.1;
+        due = a.FlashNow(t, 0.1, 1, 15.0, 5);
+    }
+    CHECK(due);
+    CHECK(t - 10.2 == Catch::Approx(15.0).margin(0.15));  // 15 s of play
+    CHECK(a.FlashNow(t + 4.9, 0.0, 1, 15.0, 5));          // owed, never given ...
+    CHECK_FALSE(a.FlashNow(t + 5.0, 0.0, 1, 15.0, 5));    // ... dropped after 5 s: the clock goes on
+    CHECK(a.granted == 1);
+    CHECK_FALSE(a.FlashNow(t + 30.0, 20.0, 5, 15.0, 5));  // five held: none
+    CHECK(a.flashes == 5);
+    a.Given(0);  // no room: the next revision all the same
+    CHECK(a.granted == 2);
+    CHECK(a.flashes == 5);
+    CHECK(a.At(9));  // the next arena: from the start
+    CHECK(a.granted == 0);
+    CHECK(a.FlashNow(50.0, 0.0, 2, 15.0, 5));
+    CHECK_FALSE(rmre5::online_rule::Arena{}.FlashNow(1.0, 1.0, 0, 0.0, 0));  // the handguns' rule: no flash grenades
+    CHECK(rmre5::online_rule::FlashRevision(0) == 0x400u);
+    CHECK(rmre5::online_rule::FlashRevision(3) == 0x403u);
 }
 
 // A game whose item maker's hook is missing cannot keep drops out: the host's online run then offers no stop that turns them

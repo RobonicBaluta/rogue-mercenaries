@@ -105,6 +105,7 @@
 #include "guards_card.h"
 #include "round_bet.h"
 #include "online_round_bet.h"
+#include "online_weapons_rule.h"
 #include "weapons_rule.h"
 #include "bag_reload.h"
 #include "twin_boss.h"
@@ -15375,11 +15376,16 @@ int FlashGrenadesHeld() {
     return n;
 }
 
+void DriveOnlineWeaponsRule(double now);  // online: the hands keep off the rule's guns (below)
+
 // Each tick: the rule's arena holds what it does not allow (a scan four times a second) and hands out its flash grenades;
-// once it is over the held items come back.
+// once it is over the held items come back. Online: DriveOnlineWeaponsRule.
 void DriveWeaponsRule(double now) {
     rm::RunController& run = *g->run;
-    if (InRogueOnlineMatch()) return;
+    if (InRogueOnlineMatch() || (g->onlineMenuMode >= 1 && g->onlineMenuMode <= 6)) {
+        DriveOnlineWeaponsRule(now);
+        return;
+    }
     const rm::StopArenaMods* mods = run.HasActiveRun() ? run.ArenaStopMods() : nullptr;
     const weaponsrule::Rule rule = mods != nullptr ? weaponsrule::Parse(mods->weapons) : weaponsrule::Rule::None;
     if (rule == weaponsrule::Rule::None) {
@@ -20654,6 +20660,86 @@ void DriveRoundBet(double now) {
     }
 }
 
+// Wesker's Test online (2026-12-22, card E, "Online: the rest of the run"; online_weapons_rule.h): while its arena runs (the
+// host's heartbeat says the rule) this PC's hands keep off what the rule does not allow: to a gun it allows, else the knife,
+// else bare hands (RuleHandsCell), through the game's own change of weapon as solo's rule takes a gun from the hands
+// (TakeOutOfHand; not while a weapon change, a reload or an item's use runs, nor under the item screen). The guns stay in
+// the bag. The knife's flash grenades come on solo's clock (weaponsrule::FlashDue) through the crates' grant, each its own
+// revision. Logged at the arena's start, the first time the hands were sent off a gun and every 10th after, each flash.
+online_rule::Arena g_onlineRule;
+online_inventory::Journal g_onlineRuleGrants;
+
+std::string OnlinePerkName(const std::string& id) {
+    const rm::PerkDef* p = g->content->FindPerk(id);
+    return p != nullptr ? p->name : id;
+}
+
+void DriveOnlineWeaponsRule(double now) {
+    const auto& wave = g->onlineWave;
+    const auto hud = OnlineCombatHud();  // an arena runs and its heartbeat came (this PC's own on the host)
+    const netprobe::ArenaStop* st = hud && hud->stop ? &*hud->stop : nullptr;
+    const weaponsrule::Rule rule = st ? online_rule::FromWire(st->rule) : weaponsrule::Rule::None;
+    if (!g_onlineStageStartup || rule == weaponsrule::Rule::None || g->disabled.load()) return;
+    online_rule::Arena& s = g_onlineRule;
+    const char* side = wave.isHost ? "host" : "guest";
+    static weaponsrule::Terms terms;
+    if (s.At(g_onlineStageStartup->epoch)) {
+        g_onlineRuleGrants = {};
+        terms = online_rule::OnlineTerms(g->content->stops(), rule, OnlinePerkName);
+        RM_LOGI("rule: online %s: arena epoch=%llu: %s, %s%s: the hands keep off the rest, the guns stay in the bag", side,
+                static_cast<unsigned long long>(s.epoch), terms.title.empty() ? "a weapons rule" : terms.title.c_str(),
+                LowerAscii(weaponsrule::Goal(rule)).c_str(),
+                terms.flash_every > 0.0 ? Fmt(", a flash grenade every %d s up to %d", static_cast<int>(terms.flash_every), terms.flash_most).c_str() : "");
+    }
+    const auto player = engine::LocalPlayer();
+    if (!player || ItemScreenOpen()) return;
+    const double dt = s.tickAt < 0.0 || GamePaused() ? 0.0 : std::clamp(now - s.tickAt, 0.0, 0.5);
+    s.tickAt = now;
+    // The hands: not while the game's own change of hands runs (as the crates' grant waits).
+    const std::string action = engine::CurrentActionName(player);
+    const bool busy = !(ReadOr<std::uint32_t>(player + re5::off::kPlayerActionFlags, 0) & re5::off::kActionDone) &&
+                      (action.find("reload") != std::string::npos || action.find("item_use") != std::string::npos ||
+                       action.find("weapon_change") != std::string::npos);
+    static double nextTry = 0.0;
+    if (const std::uintptr_t hands = EquippedGunSlot(); hands && !busy && now >= nextTry) {
+        const std::uint32_t id = SlotItemId(hands);
+        if (weaponsrule::Held(rule, RuleItem(id))) {
+            nextTry = now + 0.2;
+            const int to = RuleHandsCell(rule);
+            if (TakeOutOfHand(player, hands, to)) {
+                SyncHandCell();
+                ++s.bounces;
+                if (s.bounces == 1 || s.bounces % 10 == 0)
+                    RM_LOGI("rule: online %s: the hands let go of %04X for cell %d (%d time%s this arena)", side, id, to + 1, s.bounces,
+                            s.bounces == 1 ? "" : "s");
+                if (!s.told) {
+                    s.told = true;
+                    g->toasts.Push(rule == weaponsrule::Rule::Knife ? std::string("Wesker says knife only until the clear")
+                                                                    : std::string("Handguns only until the clear"));
+                }
+            } else {
+                static std::uint64_t warned = 0;
+                if (warned != s.epoch) {
+                    warned = s.epoch;
+                    RM_LOGW("rule: online %s: the hands did not let go of %04X (to cell %d)", side, id, to + 1);
+                }
+            }
+        }
+    }
+    // The knife's flash grenades, on solo's clock.
+    if (terms.flash_every > 0.0 && terms.flash_most > 0 &&
+        s.FlashNow(now, dt, FlashGrenadesHeld(), terms.flash_every, terms.flash_most)) {
+        const auto got = g_onlineChests.Grant(online_rule::FlashRevision(s.granted), static_cast<std::uint16_t>(weaponsrule::kFlashGrenade), 1,
+                                              g_onlineRuleGrants, "Wesker's Test");
+        if (got) {
+            const int given = std::max(0, *got);
+            RM_LOGI("rule: online %s: a flash grenade: %s (%d held before)", side,
+                    given > 0 ? "given" : *got < 0 ? "not checked after" : "no room", s.flashes);
+            s.Given(given);
+        }
+    }
+}
+
 void DriveArena(double now) {
     rm::RunController& run = *g->run;
     if (run.phase() != rm::Phase::ArenaActive) return;
@@ -23045,6 +23131,22 @@ std::optional<PanelReading> ReadPanel(double now) {
             if (state->guestSupplies) t.pay /= 2;
             data.bet = t;
             data.betRounds = st.contractCount;
+        }
+        // Wesker's Test online (2026-12-22, card E): solo's card, its terms from this PC's own stops.json by the heartbeat's rule
+        // (online_rule::OnlineTerms), the flash grenades' clock this PC's own (DriveOnlineWeaponsRule); own wallets: this
+        // player's half of the Naira, as the run splits it.
+        if (state->stop && state->stop->rule != 0) {
+            const weaponsrule::Rule rule = online_rule::FromWire(state->stop->rule);
+            static weaponsrule::Rule termsRule = weaponsrule::Rule::None;
+            static weaponsrule::Terms terms;
+            if (termsRule != rule) {
+                termsRule = rule;
+                terms = online_rule::OnlineTerms(g->content->stops(), rule, OnlinePerkName);
+            }
+            weaponsrule::Terms own = terms;
+            if (state->guestSupplies) own.naira /= 2;
+            const bool here = g_onlineStageStartup != nullptr && g_onlineRule.epoch == g_onlineStageStartup->epoch;
+            data.ruleCards[0] = weaponsrule::Live(own, here ? g_onlineRule.clock : weaponsrule::FlashClock{}, here ? g_onlineRule.flashes : 0);
         }
         // Both players' curses, as the host's run has them (its supply message on the guest's PC).
         if (std::array<std::uint32_t, 2> wire{}; OnlineSeatCurses(wire)) {
@@ -37049,6 +37151,8 @@ void UpdateMatchStatus() {
                     contract = st.contractCount > 0 ? "MEN LEFT " + std::to_string(st.contractCount) + "   HE CANT BE HURT" : "ONE HIT LEFT";
                 else if (st.contract == netprobe::ArenaStop::kRounds)  // The Quartermaster's Bet (2026-12-22, card E)
                     contract = "ROUNDS KEPT " + std::to_string(st.contractCount);
+                else if (st.rule != 0)  // Wesker's Test (2026-12-22, card E)
+                    contract = weaponsrule::Goal(online_rule::FromWire(st.rule));
                 // Solo's CONTRACT card says it when the fight HUD draws it (2026-12-20, desk next-online-work's fixes).
                 if (!contract.empty() && (!CombatIntelEnabled() || !g_hudLayout.contract.on)) hud.right += (hud.right.empty() ? "" : "   ") + contract;
             }

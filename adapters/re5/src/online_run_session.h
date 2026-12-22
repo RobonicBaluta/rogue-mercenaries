@@ -1025,6 +1025,8 @@ public:
         // ... its drops off, which each PC keeps out of its own ground items.
         st.noAmmo = stop.no_ammo_drops;
         st.noHerbs = stop.no_herb_drops;
+        // ... Wesker's Test's rule (2026-12-22, card E): what each PC's hands may hold (online_rule::Wire's byte).
+        st.rule = stop.weapons == "knife" ? 1 : stop.weapons == "handguns" ? 2 : 0;
         st.hunterIn = hunterIn_;
         st.gift = giftArena_;
         for (int seat = 0; seat < 2; ++seat)

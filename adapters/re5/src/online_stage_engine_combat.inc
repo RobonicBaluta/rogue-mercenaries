@@ -502,6 +502,15 @@ struct OnlineStageCombat {
                     RM_LOGI("bet: online host: arena %d's clear: %d rounds kept by both, %lld Naira a round: %lld Naira%s", r.arena,
                             r.rounds_kept, static_cast<long long>(r.round_pay), static_cast<long long>(r.rounds_naira),
                             r.rounds_naira > 0 ? "" : " (ended early or none kept)");
+                } else if (const std::uint8_t rule = online_rule::Wire(weaponsrule::Parse(r.rule)); rule != 0) {
+                    // Wesker's Test (2026-12-22, card E): its PASSED or FAILED line on both screens, what its clear paid.
+                    detail.contract = netprobe::kRuleDetail;
+                    detail.contractTarget = rule;
+                    detail.contractDone = r.rule_done;
+                    detail.contractNaira = r.rule_done ? paid(r.rule_naira) : 0;
+                    RM_LOGI("rule: online host: arena %d's clear: %s %s: %lld Naira%s%s", r.arena, r.rule.c_str(),
+                            r.rule_done ? "passed" : "failed (ended early)", static_cast<long long>(r.rule_naira),
+                            r.rule_perk.empty() ? "" : ", perk ", r.rule_perk.c_str());
                 }
                 // Each player's kills by kind and whether they were hit (the workshop's L): their CAREER's counts and the run's
                 // end's feats on their own PC.

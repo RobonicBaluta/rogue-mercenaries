@@ -1060,7 +1060,7 @@ TEST_CASE("The soldier's gift online: each player's spray and grenades at the bo
     CHECK_FALSE(copy.snapshot.hud->stop->contractLost);
     CHECK(packet[aw::kStopAt + 3] == 4);  // the flags byte: 1 a lost contract, 2 the hunter in, 4 the gift (8, 16 the bet's)
     aw::Packet past = packet;
-    past[aw::kStopAt + 3] |= 32;
+    past[aw::kStopAt + 3] |= 128;  // past Wesker's Test's 32 and 64 (2026-12-22)
     aw::Message refused;
     CHECK_FALSE(aw::Decode(past.data(), past.size(), refused));
 }

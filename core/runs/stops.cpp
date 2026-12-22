@@ -123,8 +123,10 @@ bool PerkWorksOnline(const PerkDef& perk) {
             // off, each PC takes its own player's health (online_supply.h, guestToll). Empty Pockets (SuppliesPerDamage) since
             // 2026-12-22 (card E, "Online: the rest of the run"): the host's run of the seat takes its own Naira for each hit
             // (GunDamageToll in its seat's scope, each player's own wallet), the heartbeat carries the guest's balance.
+            // Wesker's Approval (ReloadOnMeleeKill) since 2026-12-22 (card E, "Online: the rest of the run"): the host tells a
+            // melee kill of either player apart (the adapter's NativeKillEvent: the killer in a melee move; held in a player's
+            // move, 2026-12-21) and each seat's reload reaches its own PC (OnlineKillPays, the heartbeat's traits for the guest).
             case EffectKind::BreakInEachArena:   // online runs have no planned break-ins (RunControllerOptions::break_ins)
-            case EffectKind::ReloadOnMeleeKill:  // a melee kill is told apart online only for Krauser's arm
             case EffectKind::ItemOnKill:         // items mid-arena reach no player online
             case EffectKind::ItemOnArenaClear:
             case EffectKind::ItemOnRunStart:
@@ -170,7 +172,9 @@ std::string OutcomeOnlineGap(const Content& content, const StopsConfig& config, 
     if (o.loan.Any()) return "a loan's collectors break in when it goes unpaid, and big ones never break in online";
     // The Quartermaster's Bet comes online since 2026-12-22 (card E): each PC keeps its own drops out and counts its own
     // player's rounds, the guest's reach the host with its crate, the host's run pays both (adapters/re5 online_round_bet.h).
-    if (!o.next.weapons.empty()) return "the guns held for an arena are the solo adapter's (" + o.next.weapons + " only)";
+    // Wesker's Test comes online since 2026-12-22 (card E): the guns stay in each player's bag and that PC's hands keep off what
+    // the rule does not allow, the knife's flash grenades on solo's clock (adapters/re5 online_weapons_rule.h); the host's run
+    // pays the clear as solo's.
     if (o.next.crate || o.crate) return "the Signal Flare's crate is the solo adapter's (its statue, its elite, its pick after the reward)";
     if (o.next.blind_seconds > 0.0) return "the blinding at an arena's start is the solo adapter's (each PC flashes its own enemies)";
     if (!o.next.clear_perk.empty()) {

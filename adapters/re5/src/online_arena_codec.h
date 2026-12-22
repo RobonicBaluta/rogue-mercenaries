@@ -197,12 +197,13 @@ struct ArenaStop {
     std::array<std::uint16_t, 2> maxHealth{kFullHealth, kFullHealth};
     bool noAmmo = false;                 // the Quartermaster's Bet: no ammo drops in this arena
     bool noHerbs = false;                // ... no herb drops (Double or nothing)
+    std::uint8_t rule = 0;               // Wesker's Test: what the hands may hold (online_rule::Wire: 1 the knife, 2 handguns)
     bool operator==(const ArenaStop&) const = default;
 };
 inline bool ValidStop(const ArenaStop& s) {
     const bool timed = s.fight == ArenaStop::kAmbush || s.fight == ArenaStop::kSwarm;
     if (s.fight > ArenaStop::kSwarm || s.contract > ArenaStop::kRounds || timed != (s.timeLimit > 0) || s.timeLimit > 600 ||
-        s.timeLeftTenths > s.timeLimit * 10u) return false;
+        s.timeLeftTenths > s.timeLimit * 10u || s.rule > 2) return false;
     const bool counted = s.contract == ArenaStop::kMelee || s.contract == ArenaStop::kGuards || s.contract == ArenaStop::kRounds;
     if (counted != (s.contractTarget > 0) || s.contractTarget > 500 || s.contractCount > 1000 || (!counted && s.contractCount) ||
         (s.contractLost && s.contract != ArenaStop::kNoHit)) return false;
@@ -316,10 +317,14 @@ struct ArenaSeatKills {
 // contract 3, contractTarget the team's rounds kept, contractNaira what they paid (0 for an arena ended early), contractDeposit
 // the Naira a round (so ClearFor's own-wallet half is this player's half of each).
 inline constexpr std::uint8_t kBetDetail = 3;
+// Wesker's Test on the stage's end (2026-12-22, card E), in the contract's place too: contract 4, contractTarget its rule
+// (online_rule::Wire: 1 the knife, 2 handguns), contractDone passed (the arena not ended early), contractNaira what its clear
+// paid (0 unless passed). Its perk is the stop's own (this PC's stops.json).
+inline constexpr std::uint8_t kRuleDetail = 4;
 struct ArenaClearDetail {
     std::uint16_t bestChain = 0, hits = 0, meleeKills = 0;
     std::uint8_t deaths = 0;
-    std::uint8_t contract = 0;  // 0 none, 1 "melee", 2 "no_hit", 3 the Quartermaster's Bet (kBetDetail)
+    std::uint8_t contract = 0;  // 0 none, 1 "melee", 2 "no_hit", 3 the Quartermaster's Bet (kBetDetail), 4 Wesker's Test (kRuleDetail)
     bool contractDone = false, contractPick = false;
     std::uint16_t contractTarget = 0;
     std::uint8_t contractReward = 0;  // its pick's rm::Rarity plus one (0: none)
@@ -407,7 +412,7 @@ constexpr std::size_t kElitesSize = 4 + ArenaElites::kMax * 6;  // flag, count, 
 constexpr std::size_t kSkillsAt = kElitesAt + kElitesSize;  // 380 until 2026-12-10 (440 since sixteen elites); then the guest's skill:
 constexpr std::size_t kSkillsSize = 8;                      // flag, charges, fill, level, long seconds, heal serial, percent, 0
 constexpr std::size_t kStopAt = kSkillsAt + kSkillsSize;    // 388 until 2026-12-20 (448 since sixteen elites); then the stop (ArenaStop):
-constexpr std::size_t kStopSize = 16;  // flag, fight, contract, lost 1 | hunter 2 | gift 4 | no ammo 8 | no herbs 16; time limit 2, time left 2, melee kills 2, target 2, max health 2 x 2
+constexpr std::size_t kStopSize = 16;  // flag, fight, contract, lost 1 | hunter 2 | gift 4 | no ammo 8 | no herbs 16 | knife 32 | handguns 64; time limit 2, time left 2, melee kills 2, target 2, max health 2 x 2
 constexpr std::size_t kGunsAt = kStopAt + kStopSize;  // 464 until 2026-12-20 (o-looks); then each seat's named guns:
 constexpr std::size_t kGunsSize = 8;                  // the host's mask 4, the guest's 4 (online_gun_looks.h)
 constexpr std::size_t kPerksAt = kGunsAt + kGunsSize;  // 472 until 2026-12-20 (the Custom UI workshop); then the guest's perks at work:
@@ -523,13 +528,16 @@ inline bool Valid(const Message& m) {
     }
     if (s.result && s.result->detail) {  // the stage's end's details (2026-12-21): a contract's numbers only with a contract
         const ArenaClearDetail& d = *s.result->detail;
-        if (d.contract > kBetDetail || d.contractReward > rm::kRarityCount ||
+        if (d.contract > kRuleDetail || d.contractReward > rm::kRarityCount ||
             (!d.contract && (d.contractDone || d.contractPick || d.contractTarget || d.contractReward || d.contractNaira ||
                              d.contractDeposit))) return false;
         // The bet's: its rounds, their pay and the Naira a round; nothing of a contract's (no pick, no "done").
         if (d.contract == kBetDetail &&
             (d.contractDone || d.contractPick || d.contractReward || !d.contractDeposit ||
              (d.contractNaira != 0 && d.contractNaira != static_cast<std::uint64_t>(d.contractTarget) * d.contractDeposit))) return false;
+        // The rule's: which one, passed or not, its Naira only when passed; nothing of a contract's pick or deposit.
+        if (d.contract == kRuleDetail && (d.contractTarget < 1 || d.contractTarget > 2 || d.contractPick || d.contractReward ||
+                                          d.contractDeposit || (!d.contractDone && d.contractNaira))) return false;
         for (const ArenaSeatKills& k : d.seats)  // each player's kinds of kill: none above the team's kills
             if (k.headshots > s.result->kills || k.melee > s.result->kills || k.explosive > s.result->kills ||
                 k.handgun > s.result->kills) return false;
@@ -721,7 +729,7 @@ inline bool Encode(const Message& m, Packet& out) {
             p[1] = st.fight;
             p[2] = st.contract;
             p[3] = static_cast<std::uint8_t>((st.contractLost ? 1 : 0) | (st.hunterIn ? 2 : 0) | (st.gift ? 4 : 0) | (st.noAmmo ? 8 : 0) |
-                                             (st.noHerbs ? 16 : 0));
+                                             (st.noHerbs ? 16 : 0) | (st.rule == 1 ? 32 : 0) | (st.rule == 2 ? 64 : 0));
             Write16(p + 4, st.timeLimit);
             Write16(p + 6, st.timeLeftTenths);
             Write16(p + 8, st.contractCount);
@@ -971,9 +979,10 @@ inline bool Decode(const std::uint8_t* bytes, std::size_t size, Message& out) {
         } else if (std::any_of(kp, kp + kSkillsSize, [](std::uint8_t b) { return b != 0; })) {
             return false;
         }
-        if (const auto* tp = bytes + kStopAt; tp[0] == 1 && tp[3] <= 31) {
+        if (const auto* tp = bytes + kStopAt; tp[0] == 1 && tp[3] <= 127 && (tp[3] & 96) != 96) {
             h.stop = ArenaStop{tp[1], tp[2], (tp[3] & 1) != 0, (tp[3] & 2) != 0, (tp[3] & 4) != 0, Read16(tp + 4), Read16(tp + 6),
-                               Read16(tp + 8), Read16(tp + 10), {Read16(tp + 12), Read16(tp + 14)}, (tp[3] & 8) != 0, (tp[3] & 16) != 0};
+                               Read16(tp + 8), Read16(tp + 10), {Read16(tp + 12), Read16(tp + 14)}, (tp[3] & 8) != 0, (tp[3] & 16) != 0,
+                               static_cast<std::uint8_t>((tp[3] & 32) ? 1 : (tp[3] & 64) ? 2 : 0)};
             if (!ValidStop(*h.stop)) return false;
         } else if (std::any_of(tp, tp + kStopSize, [](std::uint8_t b) { return b != 0; })) {
             return false;
@@ -1052,7 +1061,7 @@ inline bool Decode(const std::uint8_t* bytes, std::size_t size, Message& out) {
         }
         if (const auto* p = bytes + kClearDetailAt; p[0] == 1) {
             // Its kind and flags known, the pick's tier one of the content's, no contract's numbers without one.
-            if (p[2] > kBetDetail || (p[3] & ~3u) || p[12] > rm::kRarityCount || p[13] || p[14] || p[15] ||
+            if (p[2] > kRuleDetail || (p[3] & ~3u) || p[12] > rm::kRarityCount || p[13] || p[14] || p[15] ||
                 (!p[2] && (p[3] || Read16(p + 10) || p[12] || Read32(p + 16) || Read32(p + 20)))) return false;
             ArenaClearDetail d;
             d.deaths = p[1];

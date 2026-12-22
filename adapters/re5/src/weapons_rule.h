@@ -4,8 +4,9 @@
 // Improvements workshop, 2026-12-10: "Prove him wrong: guns put away for the next arena, knife and a flash grenade every
 // 15 s"; "Handguns only: no shotguns, rifles or magnums next arena; 8,000 Naira". What the rule holds, where held items go
 // back at the arena's end, the flash grenades' clock, the arena's card on the HUD and the stage's end line. The run decides
-// the prize (rm::ArenaResult::rule_done); solo and split screen only, as Wesker's Test is left out of online runs
-// (rm::StopOnlineGap). No engine or drawing here: mod.cpp holds and gives back, hud_modules.inc draws the card.
+// the prize (rm::ArenaResult::rule_done). Online since 2026-12-22 (card E, online_weapons_rule.h): the guns stay in the bag
+// there and the hands keep off them (Terms::kept). No engine or drawing here: mod.cpp holds and gives back, hud_modules.inc
+// draws the card.
 
 #include <algorithm>
 #include <array>
@@ -184,6 +185,7 @@ struct Terms {
     std::string perk;       // the clear's perk's name ("Wesker's Approval")
     double flash_every = 0.0;
     int flash_most = 0;
+    bool kept = false;      // online: the guns stayed in the bag, the hands kept off them (online_weapons_rule.h)
 };
 
 // The menu fonts have no apostrophe or colon (mod.cpp's Plain): "Wesker's Test" shows as WESKERS TEST.
@@ -224,7 +226,7 @@ inline contract::Card Live(const Terms& t, const FlashClock& clock, int flashes_
             c.progress = std::clamp(static_cast<int>(std::lround(clock.owed * 10.0)), 0, c.target);
         }
     } else {
-        c.status = "YOUR GUNS COME BACK AT THE CLEAR";
+        c.status = t.kept ? "YOUR OTHER GUNS STAY IN THE BAG" : "YOUR GUNS COME BACK AT THE CLEAR";
     }
     return c;
 }
@@ -244,13 +246,13 @@ inline End Settle(const Terms& t, bool done) {
     e.naira = done ? std::max<std::int64_t>(0, t.naira) : 0;
     const std::string what = t.rule == Rule::Knife ? "Knife and flash grenades only." : "Handguns only.";
     if (done) {
-        e.sub = what + " Your guns are back.";
+        e.sub = t.kept ? what : what + " Your guns are back.";
         if (!t.perk.empty()) e.sub += " " + Shown(t.perk) + " is yours.";
         e.toast = Shown(t.title) + " passed";
         if (e.naira > 0) e.toast += ", plus " + rm::NairaText(e.naira);
         if (!t.perk.empty()) e.toast += ", " + Shown(t.perk);
     } else {
-        e.sub = "The arena was ended early. Your guns are back, no prize.";
+        e.sub = t.kept ? "The arena was ended early. No prize." : "The arena was ended early. Your guns are back, no prize.";
         e.toast = Shown(t.title) + " failed, no prize";
     }
     return e;
