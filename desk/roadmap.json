@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-22T00:03:33+01:00",
+ "updated": "2026-12-22T09:35:58+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -20699,9 +20699,9 @@
    "area": "online",
    "priority": "next",
    "rank": 106,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-20T22:50:32+01:00",
-   "updated": "2026-12-22T00:03:33+01:00",
+   "updated": "2026-12-22T09:35:53+01:00",
    "history": [
     {
      "at": "2026-12-20T22:50:32+01:00",
@@ -20726,13 +20726,50 @@
      "by": "claude",
      "stage": "building",
      "text": "The 2026-12-21 night run's three breaks fixed first (main 2b784971: nothing left standing fights on after an online arena, a gun reward's rounds, the results screen's log); B's work moved onto main 79ca8a69 and goes on: its tests, Aheri's ammo, Mkono's adds, the stuck-add rescue"
+    },
+    {
+     "at": "2026-12-22T09:35:53+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Built and landed b5fccef2 (test DLL 2795F201, main 671dbbbc, on this PC and the Deck; desktop-rjc1qut refused while RE5 ran there and gets it once RE5 is closed. All machines need this DLL before you play online: the champion block's layout changed). Online with bosses on: route champions as solo's (some forks from arena 2 on, never at a boss), every champion fight titled with its affixes, enrage and pauses on both bars, Uroboros Mkono in Wesker's finale, Aheri's rounds on each PC, a stuck add after a champion's or boss's fall taken away. Bosses stay off in public versions until you say this p",
+     "commit": "b5fccef2"
     }
    ],
-   "progress": "The 2026-12-21 night run's three breaks fixed first (main 2b784971: nothing left standing fights on after an online arena, a gun reward's rounds, the results screen's log); B's work moved onto main 79ca8a69 and goes on: its tests, Aheri's ammo, Mkono's adds, the stuck-add rescue",
+   "progress": "Built and landed b5fccef2 (test DLL 2795F201, main 671dbbbc, on this PC and the Deck; desktop-rjc1qut refused while RE5 ran there and gets it once RE5 is closed. All machines need this DLL before you play online: the champion block's layout changed). Online with bosses on: route champions as solo's (some forks from arena 2 on, never at a boss), every champion fight titled with its affixes, enrage and pauses on both bars, Uroboros Mkono in Wesker's finale, Aheri's rounds on each PC, a stuck add after a champion's or boss's fall taken away. Bosses stay off in public versions until you say this p",
    "links": [
     "https://claude.ai/artifact/VAmcKTfqYNKWdALzMfm3mG"
    ],
-   "waiting": ""
+   "waiting": "",
+   "checks": [
+    {
+     "text": "Online with bosses on: from arena 2 on, some forks offer 'Champion fight, the <heavyweight>, rewards x...' (never two arenas in a row, never at 4, 8 or 12). Take one: both boss bars name its title (THE BRUTE, ...), from arena 6 an affix after it; after each chunk of its health it stands still and unhurt for 4 s (INVULNERABLE on both screens); under a third IS ENRAGED.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Any online champion fight at arena 4 (bosses off, or a boss that falls back to the Big Man) has its title on both bars and its pauses, as a route champion.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Wesker's finale online (START AT 13 or a Marathon): in his second phase Uroboros Mkono comes among the adds. Hurt him down: he dives into the floor and is gone on both PCs, no death scene, your camera stays yours; Wesker's fall still ends the arena.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Uroboros Aheri online (START AT 8 or a Long): each slime or tentacle killed near you gives you rounds ('+N ...' on your screen, the nearer player gets them), and each break of her cores gives both players some.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Safety net, only if it happens: an add stuck after its champion's fall no longer holds the arena: it ends within about 10 s (log: rescue: stuck_enemy: online ...).",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "b5fccef2"
+   ]
   },
   {
    "id": "online-the-rest-of-the-run",
@@ -20742,9 +20779,9 @@
    "area": "online",
    "priority": "next",
    "rank": 107,
-   "stage": "decided",
+   "stage": "building",
    "created": "2026-12-20T22:50:32+01:00",
-   "updated": "2026-12-20T22:50:44+01:00",
+   "updated": "2026-12-22T09:35:58+01:00",
    "history": [
     {
      "at": "2026-12-20T22:50:32+01:00",
@@ -20757,9 +20794,15 @@
      "by": "claude",
      "stage": "decided",
      "text": "Decided on the Online: the same run as solo page; waits for your two-PC run past the arena 4 boss (G1 safe)"
+    },
+    {
+     "at": "2026-12-22T09:35:58+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Building E. Landed 671dbbbc (test DLL 2795F201): Village, Ancient Ruins and Experimental Facility in the online routes, and HOST ARENA lists every map of the routes (any first arena; The Port stays out: the game brings Josh as a computer partner). Built, tested, waiting to land: Empty Pockets online (each player's own Naira), the soldier's gift at the boss arena, Ascension's Swift on both PCs, and CONTINUE after a drop mid-fight with the health and ammo of then. Next: the four stops left out (Executioner, Quartermaster, Wesker's Test, Signal Flare) and the named guns; Marked and Irving's Loan "
     }
    ],
-   "progress": "Decided on the Online: the same run as solo page; waits for your two-PC run past the arena 4 boss (G1 safe)",
+   "progress": "Building E. Landed 671dbbbc (test DLL 2795F201): Village, Ancient Ruins and Experimental Facility in the online routes, and HOST ARENA lists every map of the routes (any first arena; The Port stays out: the game brings Josh as a computer partner). Built, tested, waiting to land: Empty Pockets online (each player's own Naira), the soldier's gift at the boss arena, Ascension's Swift on both PCs, and CONTINUE after a drop mid-fight with the health and ammo of then. Next: the four stops left out (Executioner, Quartermaster, Wesker's Test, Signal Flare) and the named guns; Marked and Irving's Loan ",
    "links": [
     "https://claude.ai/artifact/VAmcKTfqYNKWdALzMfm3mG"
    ],
