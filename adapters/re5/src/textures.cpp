@@ -6,6 +6,7 @@
 #include <cctype>
 
 #include "engine.h"
+#include "log.h"
 #include "memory.h"
 #include "re5_layout.h"
 
@@ -26,11 +27,14 @@ D3DRESOURCETYPE ResourceType(IDirect3DResource9* r) {
     }
 }
 
+// A pointer worth following: up to the process's top, above 2 GB too in a large-address-aware game (memory.h).
+bool Plausible(std::uintptr_t p) { return p >= 0x10000 && p <= HighestUserAddress() && (p & 3) == 0; }
+
 // The first field of `object` (up to `bytes`) whose DTI is named `name`.
 std::uintptr_t FieldOfClass(std::uintptr_t object, std::size_t bytes, const char* name, std::uintptr_t& dtiCache) {
     for (std::size_t off = 4; off < bytes; off += 4) {
         const auto p = ReadOr<std::uintptr_t>(object + off, 0);
-        if (p < 0x10000 || p >= 0x7FFF0000 || (p & 3)) continue;
+        if (!Plausible(p)) continue;
         const std::uintptr_t dti = engine::DtiOf(p);
         if (!dti) continue;
         if (dti == dtiCache || (!dtiCache && engine::DtiName(dti) == name)) {
@@ -49,11 +53,21 @@ IDirect3DTexture9* D3DTextureOf(std::uintptr_t resource) {
     if (!wrapper) return nullptr;
     for (std::size_t off = 4; off < 0x40; off += 4) {
         const auto p = ReadOr<std::uintptr_t>(wrapper + off, 0);
-        if (p < 0x10000 || p >= 0x7FFF0000 || (p & 3)) continue;
+        if (!Plausible(p)) continue;
         const auto vtable = ReadOr<std::uintptr_t>(p, 0);
         if (!vtable || !InImage(vtable) || !InImage(ReadOr<std::uintptr_t>(vtable, 0))) continue;
         auto* r = reinterpret_cast<IDirect3DResource9*>(p);
-        if (ResourceType(r) == D3DRTYPE_TEXTURE) return static_cast<IDirect3DTexture9*>(r);
+        if (ResourceType(r) == D3DRTYPE_TEXTURE) {
+            // Told once: the proof that a texture above 2 GB is found (a 2 GB filter skipped it, and the mod's pictures
+            // and HUD names went back to the game's after the first arena).
+            static bool toldHigh = false;
+            if (!toldHigh && (p >= 0x80000000u || wrapper >= 0x80000000u)) {
+                toldHigh = true;
+                RM_LOGI("textures: a texture above 2 GB found (rTexture %08X, its cTrans::Texture %08X, Direct3D %08X)",
+                        static_cast<unsigned>(resource), static_cast<unsigned>(wrapper), static_cast<unsigned>(p));
+            }
+            return static_cast<IDirect3DTexture9*>(r);
+        }
     }
     return nullptr;
 }

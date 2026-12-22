@@ -29,6 +29,12 @@ bool SafeStore(std::uintptr_t address, const T& value) {
     return address >= 0x10000 && SafeWrite(address, &value, sizeof(T));
 }
 
+// The highest address a pointer in the game's process can hold (GetSystemInfo's lpMaximumApplicationAddress): 0x7FFEFFFF
+// in 2 GB, 0xFFFEFFFF when re5dx9.exe is large address aware (the 4GB Patch). A pointer filter that stops at 2 GB skips
+// what Direct3D and the heaps allocate once the game uses its upper 2 GB (Discord "Visual Bug With Grappling Hook",
+// 2026-12-21: every texture loaded after the first arena was "not found").
+std::uintptr_t HighestUserAddress();
+
 // Reads a NUL-terminated ASCII string of at most maxLength characters.
 std::string ReadCString(std::uintptr_t address, std::size_t maxLength = 96);
 

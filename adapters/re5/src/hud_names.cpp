@@ -417,7 +417,7 @@ void Search(const std::vector<std::uintptr_t>& roots, bool log) {
         for (std::size_t off = 0; off + 4 <= buffer.size(); off += 4) {
             std::uintptr_t p = 0;
             std::memcpy(&p, buffer.data() + off, 4);
-            if (p < 0x10000 || p >= 0x7FFF0000 || (p & 3) || !readable.Has(p) || visited.count(p)) continue;
+            if (p < 0x10000 || p > HighestUserAddress() || (p & 3) || !readable.Has(p) || visited.count(p)) continue;
             const std::uintptr_t dti = DtiOfGuess(readable, p);
             if (dti && (dti == textureDti || (!textureDti && engine::DtiName(dti) == "rTexture"))) {
                 textureDti = dti;

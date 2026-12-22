@@ -49,6 +49,15 @@ bool SafeWrite(std::uintptr_t dst, const void* src, std::size_t size) {
     return ok;
 }
 
+std::uintptr_t HighestUserAddress() {
+    static const std::uintptr_t top = [] {
+        SYSTEM_INFO si{};
+        GetSystemInfo(&si);
+        return reinterpret_cast<std::uintptr_t>(si.lpMaximumApplicationAddress);
+    }();
+    return top;
+}
+
 std::string ReadCString(std::uintptr_t address, std::size_t maxLength) {
     std::string out;
     for (std::size_t i = 0; i < maxLength; ++i) {
