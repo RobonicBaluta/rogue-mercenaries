@@ -157,8 +157,9 @@ std::string OutcomeOnlineGap(const Content& content, const StopsConfig& config, 
     if (!o.next.fight.empty()) {
         if (o.next.fight != "ambush" && o.next.fight != "champion" && o.next.fight != "swarm")
             return "its " + o.next.fight + " fight is not wired online";
-        if (o.next.fight == "champion" && (o.next.guards > 0 || o.next.no_adds || o.next.champion_hp_mult != 1.0))
-            return "a champion with his men, alone or with more health is not wired online";
+        // A champion with his men, alone or with more health (The Executioner's Promise) comes online since 2026-12-22 (card E,
+        // "Online: the rest of the run"): the host's session counts his men and refuses his hits while one stands (every hit
+        // lands on the host's PC), drops him to one hit after, and the heartbeat's stop block counts them for the guest.
         if (limits != nullptr && o.next.map >= 0 && !Holds(limits->maps, o.next.map))
             return "its fight's map (stage " + std::to_string(o.next.map) + ") is not in the online map pool";
         if (limits != nullptr && o.next.fight == "swarm" && !Holds(limits->classes, o.next.swarm_class))

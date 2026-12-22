@@ -14,6 +14,7 @@
 #include <string>
 #include <vector>
 
+#include "../adapters/re5/src/guards_card.h"
 #include "../adapters/re5/src/online_arena_codec.h"
 #include "../adapters/re5/src/online_run_session.h"
 #include "rm/content.h"
@@ -235,11 +236,21 @@ TEST_CASE("Online stop fights: a fight's swarm and map keep to what the online r
     CHECK(StopOnlineGap(*shipped.content, *chela, &assembly).find("stage 1") != std::string::npos);
     const OnlineLimits both{{"uEm10", "uEm34"}, {0, 1}};
     CHECK(StopOnlineGap(*shipped.content, *chela, &both).empty());
-    // Not wired online: a champion with his guards, Wesker's Test's guns, the Signal Flare's hold.
-    for (const char* id : {"executioner", "wesker", "flare", "irving", "quartermaster"}) {
+    // Not wired online: Wesker's Test's guns, the Signal Flare's hold.
+    for (const char* id : {"wesker", "flare", "irving", "quartermaster"}) {
         INFO(id);
         CHECK_FALSE(StopOnlineGap(*shipped.content, *shipped.content->stops().Find(id)).empty());
     }
+    // The Executioner's Promise (2026-12-22, card E): online, as its online versions say; solo's "he follows you" would not go
+    // (a named hunter from another stage), nor would it before his men, him alone and his health were wired.
+    const StopDef* promise = shipped.content->stops().Find("executioner");
+    REQUIRE(promise);
+    CHECK(StopOnlineGap(*shipped.content, *promise).empty());
+    StopDef soloPromise = *promise;
+    for (auto& c : soloPromise.choices) c.online.reset();
+    CHECK(StopOnlineGap(*shipped.content, soloPromise).find("named hunter") != std::string::npos);
+    soloPromise.choices.pop_back();
+    CHECK(StopOnlineGap(*shipped.content, soloPromise).empty());
 }
 
 TEST_CASE("Online stop fights: the stop block crosses in the heartbeat", "[online][online-stop-fights]") {
@@ -300,6 +311,36 @@ TEST_CASE("Online stop fights: the stop block crosses in the heartbeat", "[onlin
     CHECK(refused([](ArenaStop& s) { s.maxHealth[1] = 99; }));
     CHECK(refused([](ArenaStop& s) { s.maxHealth[0] = 4001; }));
     CHECK(refused([](ArenaStop& s) { s.fight = 4; }));
+    CHECK(refused([](ArenaStop& s) { s.contract = 4; s.contractLost = false; }));
+    // The Executioner's Promise (2026-12-22, card E): his men left and in all, in a champion fight's block only.
+    {
+        ArenaStop men;
+        men.fight = ArenaStop::kChampion;
+        men.contract = ArenaStop::kGuards;
+        men.contractTarget = 18;
+        men.contractCount = 5;
+        CHECK(rmre5::netprobe::ValidStop(men));
+        auto sent = m;
+        sent.snapshot.hud->stop = men;
+        aw::Packet out{};
+        REQUIRE(aw::Encode(sent, out));
+        aw::Message back;
+        REQUIRE(aw::Decode(out.data(), out.size(), back));
+        REQUIRE(back.snapshot.hud->stop);
+        CHECK(*back.snapshot.hud->stop == men);
+        men.contractCount = 0;  // his men down: one hit
+        CHECK(rmre5::netprobe::ValidStop(men));
+        const auto bad = [&](auto&& change) {
+            ArenaStop s = men;
+            change(s);
+            return !rmre5::netprobe::ValidStop(s);
+        };
+        CHECK(bad([](ArenaStop& s) { s.contractCount = 19; }));                  // more left than he had
+        CHECK(bad([](ArenaStop& s) { s.contractTarget = 0; }));                  // no men in all
+        CHECK(bad([](ArenaStop& s) { s.fight = ArenaStop::kNoFight; }));         // no champion fight
+        CHECK(bad([](ArenaStop& s) { s.contractLost = true; }));                 // a no-hit's flag
+        CHECK(bad([](ArenaStop& s) { s.contract = ArenaStop::kNoHit; }));        // a no-hit contract with a count
+    }
     auto stray = packet;
     stray[aw::kStopAt + 3] = 8;  // an unknown flag (4 is the soldier's gift since 2026-12-22)
     CHECK_FALSE(aw::Decode(stray.data(), stray.size(), copy));
@@ -694,4 +735,120 @@ TEST_CASE("Online stops: a fight-less stop keeps its arena's place, so the arena
     CHECK(receipt->arenas_cleared == 4);
     CHECK(receipt->credits_pending == 3 * credits + 30);
     CHECK(h.rc.profile().stats.best_arena == 4);
+}
+
+// The Executioner's Promise online (2026-12-22, card E, "Online: the rest of the run": the user's "whatever is left from the
+// solo so it is more like it"). Take the bet: 18 men between you (12 times 1.5, as the Bounty Board's melee kills), counted by
+// the host's run and sent in the heartbeat's stop block (its kGuards count) for the guest's card and its guard on its copy of
+// him; the last one down, he falls to one hit (the adapter's) and his prize is solo's.
+TEST_CASE("Online stop fights: The Executioner's Promise, his 18 men guard him on both PCs, then one hit and solo's prize",
+          "[online-stops][online-stop-fights][promise]") {
+    OnlineStopRun run(OnlyStop("executioner"));
+    auto& host = *run.host;
+    const StopDef online = OnlineVersion(*run.content->stops().Find("executioner"));
+    CHECK(online.choices[0].label == "Take the bet - kill his 18 men between you, then he falls to one hit");
+    CHECK(online.choices[0].fight_win.naira == 9000);
+    CHECK(online.choices[0].fight_win.reward == "epic");
+    run.Choose(0);
+    REQUIRE(host.LastStop()->fight == "champion");
+    run.NextArena();
+    const StopArenaMods* stop = host.ArenaStop();
+    REQUIRE(stop);
+    CHECK(stop->guards == 18);
+    REQUIRE(host.Champion() != nullptr);
+    CHECK(host.ChampionGuardsLeft() == 18);
+    CHECK(host.ChampionDamageScale() == 1.0);
+    double now = run.now;
+    auto hud = host.CombatHud(now);
+    REQUIRE(hud);
+    REQUIRE(hud->stop);
+    CHECK(hud->stop->fight == ArenaStop::kChampion);
+    CHECK(hud->stop->contract == ArenaStop::kGuards);
+    CHECK(hud->stop->contractTarget == 18);
+    CHECK(hud->stop->contractCount == 18);
+    CHECK(rmre5::netprobe::ValidStop(*hud->stop));
+    // His men as they come, killed by the players in turn; him never while one stands. The count falls with each.
+    std::uint64_t champion = 0;
+    int killed = 0;
+    for (int n = 0; n < 600 && host.ChampionGuardsLeft() > 0; ++n, now += 1.0) {
+        for (const auto& request : host.Tick(now, kPlayers)) {
+            REQUIRE(host.Spawned(request.ticket));
+            if (request.boss) {
+                champion = request.ticket;
+                continue;
+            }
+            CHECK(request.add);
+            KillEvent kill;
+            kill.now = now + 0.1;
+            kill.by_player = true;
+            kill.enemy_class = request.unit_class;
+            REQUIRE(host.Killed(request.ticket, killed % 2, kill).counted);
+            ++killed;
+            const auto beat = host.CombatHud(now + 0.2);
+            REQUIRE(beat);
+            REQUIRE(beat->stop);
+            CHECK(beat->stop->contract == ArenaStop::kGuards);
+            CHECK(static_cast<int>(beat->stop->contractCount) == std::max(0, host.ChampionGuardsLeft()));
+        }
+    }
+    CHECK(killed == 18);
+    REQUIRE(champion != 0);
+    CHECK(host.ChampionGuardsLeft() == 0);
+    hud = host.CombatHud(now);
+    REQUIRE(hud);
+    REQUIRE(hud->stop);
+    CHECK(hud->stop->contract == ArenaStop::kGuards);
+    CHECK(hud->stop->contractCount == 0);  // his men down: the guest's guard lifts, its card says ONE HIT LEFT
+    CHECK(rmre5::netprobe::ValidStop(*hud->stop));
+    CHECK(host.remaining() == 1);  // him alone
+    // The card's prize on both PCs: the online version of the choice with that many men.
+    const rmre5::guards::Terms terms = rmre5::guards::OnlineTerms(run.content->stops(), 18);
+    CHECK(terms.naira == 9000);
+    CHECK(terms.reward == "epic");
+    CHECK(rmre5::guards::OnlineTerms(run.content->stops(), 12).naira == 0);  // solo's 12 are no online choice's
+    // His one hit: the arena is done and the stop's prize is paid.
+    const std::int64_t before = host.controller()->state().supplies.balance();
+    KillEvent kill;
+    kill.now = now + 0.5;
+    kill.by_player = true;
+    kill.enemy_class = host.Champion()->unit_class;
+    REQUIRE(host.Killed(champion, 1, kill).counted);
+    REQUIRE(host.FinishArena(now + 1.0).ok());
+    CHECK(host.controller()->state().supplies.balance() >= before + 9000);
+}
+
+TEST_CASE("Online stop fights: The Executioner alone at double health, and one of his kind breaking in if you slip away",
+          "[online-stops][online-stop-fights][promise]") {
+    {
+        OnlineStopRun run(OnlyStop("executioner"));
+        auto& host = *run.host;
+        run.Choose(1);
+        run.NextArena();
+        REQUIRE(host.Champion() != nullptr);
+        CHECK(host.ArenaStop()->no_adds);
+        CHECK(host.ArenaStop()->champion_hp_mult == 2.0);
+        CHECK(host.ChampionGuardsLeft() == -1);  // no men: he can be hurt from the start
+        CHECK(host.ChampionDamageScale() <= 1.0);
+        const auto hud = host.CombatHud(run.now);
+        REQUIRE(hud);
+        REQUIRE(hud->stop);
+        CHECK(hud->stop->fight == ArenaStop::kChampion);
+        CHECK(hud->stop->contract == ArenaStop::kNoContract);
+        // Past his add shares nobody comes.
+        double now = run.now;
+        for (int n = 0; n < 5; ++n, now += 1.0)
+            for (const auto& request : host.Tick(now, kPlayers)) REQUIRE(host.Spawned(request.ticket));
+        CHECK(host.ObserveChampion(100, 1000, now) == 0);
+        CHECK(host.ObserveChampion(10, 1000, now + 1.0) == 0);
+    }
+    OnlineStopRun run(OnlyStop("executioner"));
+    auto& host = *run.host;
+    run.Choose(2);
+    REQUIRE(host.LastStop());
+    CHECK(host.LastStop()->fight.empty());
+    run.NextArena();
+    REQUIRE(host.ArenaStop());
+    CHECK(host.ArenaStop()->break_in_start);
+    CHECK(host.ArenaStop()->break_in_class.empty());  // not him: the arena map's own heavyweight, as Hunted's
+    CHECK(host.Champion() == nullptr);
 }

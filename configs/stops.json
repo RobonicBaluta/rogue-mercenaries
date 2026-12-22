@@ -266,14 +266,20 @@
         {"label": "Take the bet - kill his 12 men, then he falls to one hit",
          "win": {"next": {"fight": "champion", "guards": 12, "map": 0},
                  "text": "His 12 men come at you in Public Assembly. While one of them stands he cannot be hurt. When the last one falls, so does he, to one hit."},
-         "fight_win": {"naira": 9000, "reward": "epic", "text": "The promise is broken. 9,000 Naira and an Epic pick."}},
+         "fight_win": {"naira": 9000, "reward": "epic", "text": "The promise is broken. 9,000 Naira and an Epic pick."},
+         "online": {"label": "Take the bet - kill his 18 men between you, then he falls to one hit",
+                    "win": {"next": {"fight": "champion", "guards": 18, "map": 0},
+                            "text": "His 18 men come at you both in Public Assembly. While one of them stands he cannot be hurt. When the last one falls, so does he, to one hit."}}},
         {"label": "Go for him alone - no men, double health",
          "win": {"next": {"fight": "champion", "no_adds": true, "champion_hp_mult": 2.0, "map": 0},
                  "text": "Just you and him in Public Assembly. Nobody comes to help him, but he has twice the health."},
          "fight_win": {"reward": "legendary", "credits": 45, "text": "The Executioner falls alone. 45 Credits and a Legendary pick."}},
         {"label": "Slip away - he breaks into your next arena",
          "win": {"next": {"break_in_class": "uEm20"},
-                 "text": "You slip out of the square, but he follows. The Executioner will break into your next arena."}}
+                 "text": "You slip out of the square, but he follows. The Executioner will break into your next arena."},
+         "online": {"label": "Slip away - one of his kind breaks into your next arena",
+                    "win": {"next": {"break_in_start": true},
+                            "text": "You slip out of the square, but he sends one after you. A big one breaks into your next arena as it starts."}}}
       ]
     }
   ]

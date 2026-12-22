@@ -48,6 +48,14 @@ struct OnlineStageCombat {
     std::uint16_t championId = 0;  // its network id, for the guest's copy (HostChampionBlock)
     int championHp = 0;
     bool championPaused = false;   // a champion boss's pause said (ObserveChampion)
+    // The Executioner's Promise (2026-12-22, card E; WatchPromise): his men left as the log last said them, his refused hits
+    // not said yet, when they were, and his fall to one hit.
+    struct PromiseWatch {
+        int left = -2;
+        bool fell = false;
+        int refused = 0, refusedDamage = 0;
+        double saidAt = 0.0;
+    } promise;
     double championSpawnedAt = 0.0, championFellAt = -1.0;
     double championAddsSince = -1.0;  // its fall's first try at its adds (online_bosses::TakeStuckAdd)
     std::uintptr_t championKiller = 0;          // who the hit that felled it named (the scan that counts it later cannot)
@@ -117,7 +125,10 @@ struct OnlineStageCombat {
     void RescueEnemies(online_run::HostSession& session, double now) {
         if (!tracker || now < nextRescue) return;
         nextRescue = now + kStuckCheckEvery;
-        const int remaining = session.remaining();
+        // The Executioner's Promise (2026-12-22, card E), as solo's: his men left are the count while one stands (they are adds
+        // outside the arena's, which is him alone), so only the very last of them is ever finished as "the last one", him never.
+        const int men = session.ChampionGuardsLeft();
+        const int remaining = guards::RescueCount(men, session.remaining());
         if (remaining != rescueRemaining) {
             rescueRemaining = remaining;
             rescueQuietSince = now;
@@ -214,7 +225,8 @@ struct OnlineStageCombat {
             }
             const auto [nearestIndex, away] = NearestWatcher(watchers, pos);
             const std::array<double, 3> nearest = watchers.players[nearestIndex];
-            const bool lone = remaining == 1 && session.Champion() == nullptr;  // a champion fight has no last-one rescue
+            // A champion fight has no last-one rescue, but for his men's very last (guards_card.h LastOne).
+            const bool lone = guards::LastOne(men, remaining, session.Champion() != nullptr, unit == championUnit);
             const double unhurt = now - std::max(r.hurtAt, rescueQuietSince);
             const bool otherFloor = std::fabs(pos[1] - static_cast<float>(nearest[1])) > static_cast<float>(kSameFloor);
             const LoneStep step = lone ? LastEnemyStep(unhurt, away, otherFloor, r.pulls, now - r.lastStep) : LoneStep::Wait;
@@ -1025,6 +1037,8 @@ struct OnlineStageCombat {
                     championFellAt = -1.0;
                     championAddsSince = -1.0;
                     championPaused = false;
+                    promise = {};
+                    TakeGuardedRefusals();  // an earlier champion's refused hits are no part of his
                     // A champion boss's title, affixes and enrage as solo's (2026-12-21, the workshop's B).
                     if (const auto* run = session->controller()) RegisterChampionTraits(unit, now, std::min(request.hp, 32767), *run);
                     RM_LOGI("online combat: champion %s (%s) ticket=%llu, health %d", request.unit_class.c_str(), champion->name.c_str(),
@@ -1071,6 +1085,50 @@ struct OnlineStageCombat {
             }
             RM_LOGI("online combat: the champion %s at %d of %d health", paused ? "pauses, unhurt," : "moves again", hp->hp, hp->max);
         }
+        WatchPromise(session, hp->hp, hp->max, now);
+    }
+
+    // The Executioner's Promise online (2026-12-22, card E, "Online: the rest of the run"), as solo's DriveGuardedChampion: while
+    // one of his men stands his hits are refused (every hit of both players lands on this PC's hook: the tick's SetGuardedUnit,
+    // OnlineGuardedChampion), said every few seconds with the men left; the last one gone, his health drops to one hit, once.
+    // The guest's PC learns both from the heartbeat's stop block (its kGuards count: HostSession::StopHud).
+    void WatchPromise(online_run::HostSession& session, int hp, int max, double now) {
+        const int left = session.ChampionGuardsLeft();
+        const auto* run = session.controller();
+        const auto* champion = session.Champion();
+        if (left < 0 || !run || !champion || !championUnit) return;
+        const char* name = champion->name.c_str();
+        const int total = run->ChampionGuards();
+        PromiseWatch& w = promise;
+        const auto [refused, refusedDamage] = TakeGuardedRefusals();
+        if (w.left == -2) {
+            w.saidAt = now;
+            RM_LOGI("promise: host: the %s %08X cannot be hurt while his %d men stand (on both PCs)", name,
+                    static_cast<unsigned>(championUnit), total);
+        }
+        w.refused += refused;
+        w.refusedDamage += refusedDamage;
+        if (left != w.left) {
+            if (w.left > left) RM_LOGI("promise: host: %d of %d men left", left, total);
+            w.left = left;
+        }
+        if (w.refused > 0 && (now - w.saidAt >= 5.0 || left == 0)) {
+            RM_LOGI("promise: host: the %s turned away %d hits (%d damage) with %d men left", name, w.refused, w.refusedDamage, left);
+            w.refused = 0;
+            w.refusedDamage = 0;
+            w.saidAt = now;
+        }
+        if (left > 0 || w.fell || now - championSpawnedAt < 3.0 || hp <= 0) return;  // his health is set in his first 3 s
+        const int to = guards::FallTo(hp);
+        if (to < hp && !engine::WriteHp(championUnit, to)) {
+            static int failed = 0;
+            if (failed++ < 3) RM_LOGW("promise: host: the %s's health could not be set to %d (%d of %d)", name, to, hp, max);
+            return;
+        }
+        w.fell = true;
+        RM_LOGI("promise: host: his men are down: the %s falls from %d of %d health to %d, one hit (the guest's PC told by the "
+                "heartbeat)", name, hp, max, to);
+        g->toasts.Push("His men are down. One hit finishes him.");
     }
 
     // Real bosses online (2026-12-09, the Online: What's Next workshop, q-bosses "first", N1 "own"): the host's boss as solo's

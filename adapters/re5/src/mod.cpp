@@ -15448,7 +15448,7 @@ std::array<std::optional<contract::Card>, 2> WeaponsRuleCards(const rm::RunContr
 }
 
 // The Executioner's Promise on the arena's card (guards_card.h): his men left and the fight's prize, then one hit. Solo and
-// split screen (a stop's fight is left out of online runs).
+// split screen; online the card comes from the host's heartbeat (ReadPanel's kGuards, 2026-12-22).
 std::optional<contract::Card> GuardsCard(const rm::RunController& run) {
     const int left = run.ChampionGuardsLeft();
     const rm::StopArenaMods* mods = run.ArenaStopMods();
@@ -18388,6 +18388,7 @@ void HostChampionBlock(netprobe::ArenaChampion& block, std::uintptr_t unit, std:
 std::uintptr_t g_guestChampion = 0;
 int g_guestChampionGeneration = -1;
 bool g_guestChampionPaused = false;
+guards::GuestMen g_guestMen;  // The Executioner's Promise: his men as the host's stop block counts them (WatchGuestMen)
 std::uintptr_t GuestChampionCopy() { return g->match.inMatch && g_guestChampionGeneration == g->matchGeneration ? g_guestChampion : 0; }
 std::uintptr_t OnlineChampionUnit();  // the arena's champion online: the host's own or the guest's copy (below the online combat)
 const char* PlagaClass(int type);  // below
@@ -19327,11 +19328,28 @@ std::uintptr_t OnlineChampionUnit() {
     if (g->onlineWave.isHost) return g_onlineStageCombat.started && !g_onlineStageCombat.cleared ? g_onlineStageCombat.championUnit : 0;
     return GuestChampionCopy();
 }
-// ... while it pauses after a chunk of its health (a champion boss): its hits refused on this PC (hooks_combat SetGuardedUnit).
+// ... while it pauses after a chunk of its health (a champion boss), or while one of his men stands (The Executioner's Promise,
+// 2026-12-22, card E: the host's session counts them, the guest's PC from its stop block): its hits refused on this PC
+// (hooks_combat SetGuardedUnit). The host's refusal is the one that counts (every hit lands on its hook); the guest's keeps its
+// copy's own health as the host's.
 std::uintptr_t OnlineGuardedChampion() {
     const std::uintptr_t unit = OnlineChampionUnit();
     if (!unit) return 0;
-    return (g->onlineWave.isHost ? g_onlineStageCombat.championPaused : g_guestChampionPaused) ? unit : 0;
+    if (g->onlineWave.isHost) {
+        const auto* session = OnlineHostSpecialsSession();
+        return g_onlineStageCombat.championPaused || (session && session->ChampionGuardsLeft() > 0) ? unit : 0;
+    }
+    return g_guestChampionPaused || g_guestMen.Guarded() ? unit : 0;
+}
+// "Go for him alone: double health" online (2026-12-22, card E): the host's champion with more health than the game's can hold
+// takes its hits' share (RunController::ChampionDamageScale), every hit landing on the host's hook; none on the guest's copy,
+// whose health is the host's. {0, 1}: none.
+std::pair<std::uintptr_t, float> OnlineToughChampion() {
+    if (!g->onlineWave.isHost) return {0, 1.0f};
+    const std::uintptr_t unit = OnlineChampionUnit();
+    const auto* session = OnlineHostSpecialsSession();
+    if (!unit || !session) return {0, 1.0f};
+    return {unit, static_cast<float>(session->ChampionDamageScale())};
 }
 
 // A boss's adds that are bosses themselves online (2026-12-22, the workshop's B: Uroboros Mkono in Wesker's finale,
@@ -22905,7 +22923,7 @@ std::optional<PanelReading> ReadPanel(double now) {
         // A stop's contract online (2026-12-20, desk next-online-work's fixes: solo's card in place of a line of text): the
         // host's heartbeat's kind, count and target, its pay from this PC's own stops.json (contract::OnlineTerms, kept for the
         // arena: it reads every stop's online version).
-        if (state->stop && state->stop->contract != netprobe::ArenaStop::kNoContract) {
+        if (state->stop && (state->stop->contract == netprobe::ArenaStop::kMelee || state->stop->contract == netprobe::ArenaStop::kNoHit)) {
             const auto& st = *state->stop;
             const std::string kind = st.contract == netprobe::ArenaStop::kMelee ? "melee" : "no_hit";
             static std::string termsKind;
@@ -22925,6 +22943,20 @@ std::optional<PanelReading> ReadPanel(double now) {
             data.contractMelee = st.contractCount;
             data.contractHits = st.contractLost ? 1 : 0;
             NoteContract(own, data.contractMelee, data.contractHits, g->onlineWave.isHost ? "online, host" : "online, guest");
+        }
+        // The Executioner's Promise online (2026-12-22, card E): solo's card, his men from the host's heartbeat, the prize from this
+        // PC's own stops.json (guards::OnlineTerms); own wallets: this player's half of the Naira, as the stage's end pays it.
+        if (state->stop && state->stop->contract == netprobe::ArenaStop::kGuards) {
+            const auto& st = *state->stop;
+            static int termsTotal = -1;
+            static guards::Terms terms;
+            if (termsTotal != st.contractTarget) {
+                termsTotal = st.contractTarget;
+                terms = guards::OnlineTerms(g->content->stops(), st.contractTarget);
+            }
+            guards::Terms own = terms;
+            if (state->guestSupplies) own.naira /= 2;
+            data.ruleCards[0] = guards::Live(own, st.contractCount, st.contractTarget);
         }
         // Both players' curses, as the host's run has them (its supply message on the guest's PC).
         if (std::array<std::uint32_t, 2> wire{}; OnlineSeatCurses(wire)) {
@@ -28764,15 +28796,31 @@ void HostChampionBlock(netprobe::ArenaChampion& block, std::uintptr_t unit, std:
 // its traits as the host's (its speed, a swift one's, enraged's; vampiric hits on this PC's player heal the host's; a
 // volatile one's blast hurts this player), the notices solo shows (its title, IS ENRAGED, ARMOR BROKEN, INVULNERABLE), held
 // still in the host's pauses. Its health, regeneration and armor are the host's.
+// The Executioner's Promise on the guest's PC (2026-12-22, card E, "Online: the rest of the run"): his men as the host's stop
+// block counts them (its kGuards count). While one stands this PC's copy of him takes nothing either (OnlineGuardedChampion);
+// the last one down is said as solo says it. The host drops him to one hit.
+void WatchGuestMen(const std::optional<netprobe::ArenaHud>& hud) {
+    const netprobe::ArenaStop* st = hud && hud->stop && hud->stop->contract == netprobe::ArenaStop::kGuards ? &*hud->stop : nullptr;
+    const auto seen = g_guestMen.Observe(st ? st->contractCount : -1, st ? st->contractTarget : 0);
+    if (seen.start) RM_LOGI("promise: guest: the host's champion cannot be hurt while his %d men stand (%d left)", g_guestMen.total, g_guestMen.left);
+    if (seen.changed && !seen.down) RM_LOGI("promise: guest: %d of %d men left", g_guestMen.left, g_guestMen.total);
+    if (seen.down) {
+        RM_LOGI("promise: guest: his men are down (the host's count): one hit finishes him");
+        g->toasts.Push("His men are down. One hit finishes him.");
+    }
+}
+
 void DriveGuestChampion(double now) {
     static online_champion::GuestWatch watch;
     if (g_guestChampionGeneration != g->matchGeneration) {
         g_guestChampionGeneration = g->matchGeneration;
         g_guestChampion = 0;
         g_guestChampionPaused = false;
+        g_guestMen = {};
         watch.Reset();
     }
     const auto hud = OnlineCombatHud();
+    WatchGuestMen(hud);
     const auto& classes = g->content->economy().champions.classes;
     const netprobe::ArenaChampion* c = hud && hud->champion ? &*hud->champion : nullptr;
     if (!c || c->kind >= classes.size() || !c->enemy || !c->hp) {  // none, a real boss, the probe's, not named yet, or dead
@@ -36909,6 +36957,8 @@ void UpdateMatchStatus() {
                                (st.contractCount >= st.contractTarget ? " DONE" : "");
                 else if (st.contract == netprobe::ArenaStop::kNoHit)
                     contract = st.contractLost ? "NO HIT CONTRACT LOST" : "NO HIT CONTRACT";
+                else if (st.contract == netprobe::ArenaStop::kGuards)  // The Executioner's Promise (2026-12-22, card E)
+                    contract = st.contractCount > 0 ? "MEN LEFT " + std::to_string(st.contractCount) + "   HE CANT BE HURT" : "ONE HIT LEFT";
                 // Solo's CONTRACT card says it when the fight HUD draws it (2026-12-20, desk next-online-work's fixes).
                 if (!contract.empty() && (!CombatIntelEnabled() || !g_hudLayout.contract.on)) hud.right += (hud.right.empty() ? "" : "   ") + contract;
             }
@@ -41300,9 +41350,14 @@ private:
         // Online (2026-12-21, the workshop's B): the host's champion boss in its pause, and the guest's copy of it.
         SetGuardedUnit(g->boss.unit && !g->boss.dead && (g->run->ChampionGuardsLeft() > 0 || g->run->ChampionPaused(Now())) ? g->boss.unit
                                                                                                                        : OnlineGuardedChampion());
-        // "Go for him alone: double health" past what the game's health holds: his hits take their share.
-        SetToughUnit(g->boss.unit && !g->boss.dead && g->run->Champion() != nullptr ? g->boss.unit : 0,
-                     static_cast<float>(g->run->ChampionDamageScale()));
+        // "Go for him alone: double health" past what the game's health holds: his hits take their share. Online the host's
+        // champion (OnlineToughChampion).
+        if (g->boss.unit && !g->boss.dead && g->run->Champion() != nullptr) {
+            SetToughUnit(g->boss.unit, static_cast<float>(g->run->ChampionDamageScale()));
+        } else {
+            const auto [toughUnit, toughScale] = OnlineToughChampion();
+            SetToughUnit(toughUnit, toughScale);
+        }
         {
             // Mkono's refill lifted too, alive or dying: only the adds that are bosses themselves (the
             // hook holds 8; with every add listed Mkono was past its 4 and kept its refill, 2026-11-22).

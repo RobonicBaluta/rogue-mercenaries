@@ -143,13 +143,14 @@ TEST_CASE("Online stops: the pool is the stops whose every choice works between 
     }
     // The other 8 stops online (2026-12-20, the Online: Next Moves workshop's o-stops): Uroboros Sample, Elite Ambush, The
     // Champion, Shade in the Ruins, The Bounty Board, Josh on the Radio, Hunted and Chela's Dream join the first 8.
+    // The Executioner's Promise (2026-12-22, card E): his men between you, him alone, or one of his kind breaking in.
     CHECK(in == std::set<std::string>{"cache", "merchant", "stranger", "soldier", "dice", "bench", "case", "nest", "sample",
-                                      "ambush", "champion", "ruins", "bounty", "radio", "hunted", "chela"});
+                                      "ambush", "champion", "ruins", "bounty", "radio", "hunted", "chela", "executioner"});
     // Irving's Loan (2026-12-13): unpaid, his men break in: solo only. The Quartermaster's Bet (2026-12-13): the host makes an
     // online arena's drops and each PC counts its own rounds, so it stays solo and split screen. Wesker's Test (2026-12-13)
     // holds guns: the solo adapter's. The Signal Flare (2026-12-13): a hold fight, a crate with its elite and a blinding, all
-    // the solo adapter's. The Executioner's Promise (2026-12-13) is two fights and a break-in: solo only.
-    CHECK(left == std::set<std::string>{"irving", "quartermaster", "wesker", "flare", "executioner"});
+    // the solo adapter's.
+    CHECK(left == std::set<std::string>{"irving", "quartermaster", "wesker", "flare"});
     CHECK(in.size() + left.size() == content->stops().stops.size());
     // Perks the solo adapter's run alone applies are left out online (a hit's own Naira, break-ins, a melee kill online); a max
     // health change works since the o-stops (each PC sets its own player's from the heartbeat), and Frailty since its rework

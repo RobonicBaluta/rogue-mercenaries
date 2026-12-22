@@ -856,6 +856,11 @@ public:
         championHealth_ = {std::min(hp, max), max};
         return run_->ChampionHealth(static_cast<double>(championHealth_.first) / max, now);
     }
+    // The Executioner's Promise (2026-12-22, card E): his men still standing or to come (RunController::ChampionGuardsLeft);
+    // -1 when no champion fight with men runs. Above 0 his hits are refused on both PCs; at 0 the host drops him to one hit.
+    int ChampionGuardsLeft() const { return active() ? run_->ChampionGuardsLeft() : -1; }
+    // "Go for him alone" past the game's health: the share his hits take on the host's PC (RunController::ChampionDamageScale).
+    double ChampionDamageScale() const { return active() ? run_->ChampionDamageScale() : 1.0; }
 
     // Real bosses online (SetBosses): the arena's own boss while it runs and is no champion fight (BossFellBack), nullptr
     // otherwise; its health as the host reads it, for both players' boss bar (CombatHud).
@@ -993,6 +998,12 @@ public:
         } else if (stop.contract == "no_hit") {
             st.contract = S::kNoHit;
             st.contractLost = ContractLost();
+        } else if (const int men = ChampionGuardsLeft(); st.fight == S::kChampion && men >= 0) {
+            // The Executioner's Promise (2026-12-22, card E): his men left and in all, for the guest's card and its guard on
+            // its copy of him (OnlineGuardedChampion); 0 left: he has fallen to one hit.
+            st.contract = S::kGuards;
+            st.contractTarget = static_cast<std::uint16_t>(std::clamp(run_->ChampionGuards(), 1, 500));
+            st.contractCount = static_cast<std::uint16_t>(std::clamp(men, 0, static_cast<int>(st.contractTarget)));
         }
         st.hunterIn = hunterIn_;
         st.gift = giftArena_;

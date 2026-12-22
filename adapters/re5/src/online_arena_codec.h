@@ -176,11 +176,13 @@ inline bool ValidSkills(const ArenaSkills& s) {
 // The "?" stops online (2026-12-20, the Online: Next Moves workshop, "the other 8 '?' stops online"): the arena's stop fight
 // (its kind, its time limit and the time left when sent: the host's clock ends it on both PCs), its contract (the team's melee
 // kills toward the target, or a no-hit one lost), Hunted's big one in, and each seat's max health as a share of the game's
-// (per mille: a stop's Uroboros Strain), which each PC sets on its own player.
+// (per mille: a stop's Uroboros Strain), which each PC sets on its own player. The Executioner's Promise (2026-12-22, card E)
+// rides in the contract's place, which its arena never has: kGuards, the count his men left (standing or still to come; 0
+// once they are down and he falls to one hit), the target his men in all.
 struct ArenaStop {
     static constexpr std::uint16_t kFullHealth = 1000;
     enum Fight : std::uint8_t { kNoFight = 0, kAmbush = 1, kChampion = 2, kSwarm = 3 };
-    enum Contract : std::uint8_t { kNoContract = 0, kMelee = 1, kNoHit = 2 };
+    enum Contract : std::uint8_t { kNoContract = 0, kMelee = 1, kNoHit = 2, kGuards = 3 };
     std::uint8_t fight = kNoFight;
     std::uint8_t contract = kNoContract;
     bool contractLost = false;           // a no-hit contract: a player was hit
@@ -188,17 +190,20 @@ struct ArenaStop {
     bool gift = false;                   // a boss arena's gift came with it (the soldier you helped; its text is stops.json's)
     std::uint16_t timeLimit = 0;         // seconds; a timed fight's (an ambush, a swarm)
     std::uint16_t timeLeftTenths = 0;    // its time left when sent
-    std::uint16_t contractCount = 0;     // a melee contract: both players' melee kills so far
-    std::uint16_t contractTarget = 0;    // ... and its target
+    std::uint16_t contractCount = 0;     // a melee contract: both players' melee kills so far; kGuards: his men left
+    std::uint16_t contractTarget = 0;    // ... and its target; kGuards: his men in all
     std::array<std::uint16_t, 2> maxHealth{kFullHealth, kFullHealth};
     bool operator==(const ArenaStop&) const = default;
 };
 inline bool ValidStop(const ArenaStop& s) {
     const bool timed = s.fight == ArenaStop::kAmbush || s.fight == ArenaStop::kSwarm;
-    if (s.fight > ArenaStop::kSwarm || s.contract > ArenaStop::kNoHit || timed != (s.timeLimit > 0) || s.timeLimit > 600 ||
+    if (s.fight > ArenaStop::kSwarm || s.contract > ArenaStop::kGuards || timed != (s.timeLimit > 0) || s.timeLimit > 600 ||
         s.timeLeftTenths > s.timeLimit * 10u) return false;
-    if ((s.contract == ArenaStop::kMelee) != (s.contractTarget > 0) || s.contractTarget > 500 || s.contractCount > 1000 ||
-        (s.contract != ArenaStop::kMelee && s.contractCount) || (s.contractLost && s.contract != ArenaStop::kNoHit)) return false;
+    const bool counted = s.contract == ArenaStop::kMelee || s.contract == ArenaStop::kGuards;
+    if (counted != (s.contractTarget > 0) || s.contractTarget > 500 || s.contractCount > 1000 || (!counted && s.contractCount) ||
+        (s.contractLost && s.contract != ArenaStop::kNoHit)) return false;
+    // His men: a champion fight's, never more left than he had.
+    if (s.contract == ArenaStop::kGuards && (s.fight != ArenaStop::kChampion || s.contractCount > s.contractTarget)) return false;
     return std::all_of(s.maxHealth.begin(), s.maxHealth.end(), [](std::uint16_t h) { return h >= 100 && h <= 4000; });
 }
 // The guest's perks at work (the Custom UI workshop, 2026-12-20: "a perk's icon shows beside your health while it's doing

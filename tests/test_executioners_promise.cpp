@@ -241,8 +241,14 @@ TEST_CASE("the shipped Executioner's Promise: appended, on Public Assembly, 12 m
     CHECK(heavy->unit_class == "uEm20");
     const auto& big = c.economy().break_ins.classes;
     CHECK(std::find(big.begin(), big.end(), "uEm20") != big.end());
-    // Never online: two fights and a break-in.
-    CHECK_FALSE(StopOnlineGap(c, *stop).empty());
+    // Online since 2026-12-22 (card E): his 18 men between you, him alone, or one of his kind breaking in (an online run loads no
+    // hunter from another stage).
+    CHECK(StopOnlineGap(c, *stop).empty());
+    const StopDef online = OnlineVersion(*stop);
+    CHECK(online.choices[0].win.next.guards == 18);
+    CHECK(online.choices[1].win.next.no_adds);
+    CHECK(online.choices[2].win.next.break_in_class.empty());
+    CHECK(online.choices[2].win.next.break_in_start);
 }
 
 TEST_CASE("Take the bet: his 12 men from the map's regulars, refilled to the alive cap; he takes nothing until the last falls",
@@ -633,4 +639,52 @@ TEST_CASE("the Executioner's Promise's card: MEN LEFT and a bar of the men down,
     CHECK(guards::FallTo(2) == 2);
     CHECK(guards::FallTo(1) == 1);
     CHECK(guards::kOneHitHealth == 2);
+}
+
+// Online (2026-12-22, card E): the host's stuck rules count his men as solo's do, and the guest's PC reads them from the host's
+// stop block.
+TEST_CASE("the Executioner's Promise online: the stuck rules' count and last one, the guest's men", "[stops][promise][online]") {
+    // While his men stand they are the count and only the very last of them is "the last one"; him never.
+    CHECK(guards::RescueCount(5, 1) == 5);
+    CHECK(guards::RescueCount(0, 1) == 1);
+    CHECK(guards::RescueCount(-1, 7) == 7);
+    CHECK(guards::LastOne(1, 1, true, false));
+    CHECK_FALSE(guards::LastOne(1, 1, true, true));   // him
+    CHECK_FALSE(guards::LastOne(2, 1, true, false));  // another still stands or is to come
+    CHECK_FALSE(guards::LastOne(0, 1, true, false));  // his men down: a champion fight has no last-one rescue
+    CHECK_FALSE(guards::LastOne(-1, 1, true, false));
+    CHECK(guards::LastOne(-1, 1, false, false));      // any other arena's last enemy
+    CHECK_FALSE(guards::LastOne(-1, 2, false, false));
+    // The guest: the fight's start once, each change, his men down once; a fight first seen with none left says nothing.
+    guards::GuestMen men;
+    CHECK_FALSE(men.Guarded());
+    auto seen = men.Observe(18, 18);
+    CHECK(seen.start);
+    CHECK_FALSE(seen.down);
+    CHECK(men.Guarded());
+    seen = men.Observe(18, 18);
+    CHECK_FALSE(seen.start);
+    CHECK_FALSE(seen.changed);
+    seen = men.Observe(17, 18);
+    CHECK(seen.changed);
+    CHECK(men.Guarded());
+    seen = men.Observe(0, 18);
+    CHECK(seen.down);
+    CHECK_FALSE(men.Guarded());
+    seen = men.Observe(0, 18);
+    CHECK_FALSE(seen.down);  // once
+    seen = men.Observe(-1, 0);  // the block gone: the next fight starts over
+    CHECK_FALSE(men.Guarded());
+    CHECK(men.left == -1);
+    seen = men.Observe(0, 18);
+    CHECK_FALSE(seen.start);
+    CHECK_FALSE(seen.down);
+    seen = men.Observe(3, 12);  // another fight's men
+    CHECK(seen.start);
+    CHECK(men.Guarded());
+    // The prize on the card: the online version of the choice with that many men.
+    const auto content = PromiseContent();
+    CHECK(guards::OnlineTerms(content->stops(), 18).naira == 9000);
+    CHECK(guards::OnlineTerms(content->stops(), 18).reward == "epic");
+    CHECK(guards::OnlineTerms(content->stops(), 12).naira == 0);
 }

@@ -52,4 +52,61 @@ inline contract::Card Live(const Terms& t, int left, int total) {
 // The health to set once his men are down: kOneHitHealth, or nothing when he is already at or under it.
 inline int FallTo(int hp) { return hp > kOneHitHealth ? kOneHitHealth : hp; }
 
+// An online arena's promise (2026-12-22, card E): the host's heartbeat counts his men only, so the prize comes from this PC's
+// own stops (both PCs have the same file: the handshake's content hash), the online version of the choice that sets that many
+// men. None found: no prize said.
+inline Terms OnlineTerms(const rm::StopsConfig& stops, int total) {
+    for (const rm::StopDef& def : stops.stops) {
+        const rm::StopDef online = rm::OnlineVersion(def);
+        for (const rm::StopChoice& choice : online.choices) {
+            for (const rm::StopOutcome* outcome : {&choice.win, &choice.lose}) {
+                if (outcome->next.fight == "champion" && outcome->next.guards == total)
+                    return Terms{choice.fight_win.naira, choice.fight_win.reward};
+            }
+        }
+    }
+    return {};
+}
+
+// Online (2026-12-22, card E, "Online: the rest of the run"): the host's stuck rules as solo's RescueStuckEnemies. The count
+// their quiet clock follows: his men left while one stands (they are adds outside the arena's count, the champion alone),
+// else the arena's own.
+inline int RescueCount(int men, int remaining) { return men > 0 ? men : remaining; }
+// ... and whether this enemy is "the last one" a stuck rule pulls in and finishes: while his men stand the very last of them,
+// never him; in any other champion fight none (he is its boss); else the arena's last enemy.
+inline bool LastOne(int men, int remaining, bool championFight, bool isChampion) {
+    if (men > 0) return men == 1 && !isChampion;
+    return remaining == 1 && !championFight;
+}
+
+// The guest's side of his men (the host's heartbeat's stop block, its kGuards count): what changed since its last look.
+// `left` his men left (-1: no such fight), `total` in all. Says once when the fight's men are first seen and once when the
+// last is down (the toast solo shows on the host's PC), and each change in between for the log.
+struct GuestMen {
+    int left = -1, total = 0;
+    bool fell = false;
+    struct Seen {
+        bool start = false, down = false, changed = false;
+    };
+    Seen Observe(int nowLeft, int nowTotal) {
+        Seen s;
+        if (nowLeft < 0 || nowTotal <= 0) {  // no fight with men (or its block gone): the next one starts over
+            *this = {};
+            return s;
+        }
+        if (left < 0 || nowTotal != total) {
+            *this = {};
+            total = nowTotal;
+            s.start = nowLeft > 0;
+            fell = nowLeft == 0;  // first seen with none left: nothing to say
+        } else {
+            s.changed = nowLeft != left;
+        }
+        left = nowLeft;
+        if (left == 0 && !fell) s.down = fell = true;
+        return s;
+    }
+    [[nodiscard]] bool Guarded() const { return left > 0; }
+};
+
 }  // namespace rmre5::guards
