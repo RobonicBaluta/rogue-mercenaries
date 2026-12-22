@@ -851,6 +851,14 @@ public:
                 static_cast<double>(prior.first), static_cast<double>(hp), static_cast<double>(max)});
         }
         prior = {hp, max};
+        // Hurt as its player has it: below the share's clamp of a maximum without it (a share under 1 is put on later, as the
+        // fight's HUD runs: 875 of the game's 1,000 is full then), below the maximum otherwise (a raise not seen yet comes
+        // filled on its player's PC, OnlineMaxHealth). Since when, for the waiting heals (SettleKillHeals).
+        const auto at = static_cast<std::size_t>(seat);
+        const int top = shared ? max : static_cast<int>(std::lround(max * std::min(1.0, share)));
+        if (hp <= 0 || hp >= top) hurtSince_[at] = -1.0;
+        else if (hurtSince_[at] < 0.0) hurtSince_[at] = now;
+        seenAt_[at] = now;
         SettleKillHeals(seat);
     }
 
@@ -1504,13 +1512,11 @@ public:
         resultsReady_.fill(false);
         championHealth_ = {};
         health_ = {};
+        hurtSince_ = {-1.0, -1.0};
+        seenAt_ = {};
         tolls_ = {};
         earnedHealHp_ = {};
         unpricedKillHeals_ = {};
-        // A perk's heal on taking it (the Signal Flare's Field Medkit) heals its player in this arena, as a kill's heal does
-        // (SettleKillHeals: priced by the seat's maximum, then each PC heals its own player, ServiceOnlineHeals).
-        for (std::size_t seat = 0; seat < takeHeals_.size(); ++seat)
-            if (!takeHeals_[seat].empty()) unpricedKillHeals_[seat].push_back(std::exchange(takeHeals_[seat], {}));
         ringIn_ = false;
         flareCrate_ = online_flare::Crate::Coming;
         flareBlinded_ = 0;
@@ -2168,6 +2174,16 @@ private:
     }
     void SettleKillHeals(int seat) {
         const int maximum = health_[seat].second;
+        // A perk's heal on taking it (the Signal Flare's Field Medkit, KeepTakeHeals) waits for its player hurt in an arena (health
+        // is seen only in a live one: ObserveHealth), as solo's ApplyHeals keeps it; then it is priced as a kill's heal and each
+        // PC heals its own player (ServiceOnlineHeals). A kill's is now or never: the owner's PC lets go of what it hears at full
+        // health (OwnerHeals::LetGoCombatAtFull).
+        // Hurt for a second: the partner's PC raising its player's maximum (the Field Medkit's own, a melee kill's) shows
+        // here a moment as health under it, until that PC's filled room is heard (the heal would be let go there at full).
+        auto& waiting = takeHeals_[static_cast<std::size_t>(seat)];
+        const auto at = static_cast<std::size_t>(seat);
+        if (!waiting.empty() && hurtSince_[at] >= 0.0 && seenAt_[at] - hurtSince_[at] >= kWaitingHealHurtFor)
+            unpricedKillHeals_[seat].push_back(std::exchange(waiting, {}));
         if (maximum <= 0 || unpricedKillHeals_[seat].empty()) return;
         for (const auto& kill : unpricedKillHeals_[seat]) {
             int amount = 0;
@@ -2208,6 +2224,9 @@ private:
     std::array<std::optional<rm::OnlineSeatContext>, 2> seatContexts_{};
     std::unique_ptr<rm::RunController> run_;
     std::array<std::pair<int, int>, 2> health_{};
+    std::array<double, 2> hurtSince_{-1.0, -1.0};  // each seat seen hurt since (ObserveHealth's clock), -1 not hurt
+    std::array<double, 2> seenAt_{};               // ... and its health last seen
+    static constexpr double kWaitingHealHurtFor = 1.0;
     std::array<cursetoll::Expected, 2> tolls_{};  // what Frailty is about to take from each
     struct PendingChest {
         unsigned site = 0;

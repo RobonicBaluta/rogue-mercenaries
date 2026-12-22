@@ -83,15 +83,28 @@ struct OnlineStopRun {
     std::size_t stopRoute = 0;
     double now = 2.0;
 
-    explicit OnlineStopRun(std::shared_ptr<const Content> c, std::vector<int> pool = {}) : content(std::move(c)) {
+    explicit OnlineStopRun(std::shared_ptr<const Content> c, std::vector<int> pool = {},
+                           std::pair<std::string, std::string> guest = {"sheva", "sheva_bsaa"})
+        : content(std::move(c)) {
         bool found = false;
+        std::string refused;  // the last start refused, for a failure's message
         for (std::uint64_t seed = 1; seed < 400 && !found; ++seed) {
             host = std::make_unique<HostSession>(content, Profile{}, Capabilities::All());
             if (!pool.empty()) REQUIRE(host->SetArenaPool(pool).ok());
-            if (!host->Start({"chris", "chris_bsaa"}, {"sheva", "sheva_bsaa"}, seed, 0, 1).ok()) continue;
+            if (guest.first != "sheva") {  // a skin opened by a challenge (Midnight Wesker): the guest has it
+                rm::OnlineSeatContext seat;
+                seat.unlocked_characters.insert(guest.first);
+                seat.unlocked_characters.insert(guest.second);
+                REQUIRE(host->SetSeatContext(1, std::move(seat)).ok());
+            }
+            if (const auto started = host->Start({"chris", "chris_bsaa"}, {guest.first, guest.second}, seed, 0, 1); !started.ok()) {
+                refused = started.message;
+                continue;
+            }
             const auto& layers = host->controller()->state().run_map.layers;
             found = layers.size() > 2 && HasStop(layers[1]);
         }
+        INFO(refused);
         REQUIRE(found);
         ClearAll();
         REQUIRE(host->FinishArena(now).ok());
@@ -1463,12 +1476,19 @@ TEST_CASE("Online stop fights: the Signal Flare's crate thrown to the next arena
 }
 
 TEST_CASE("Online stop fights: the crate's Field Medkit heals its player in their next arena", "[online-stops][online-stop-fights][flare]") {
-    OnlineStopRun run(OnlyStop("flare"), {0, 5});
+    // The guest's build: its full maximum, or Midnight Wesker's 0.7 (with the medkit's 1.25, 875 of the game's 1,000 is full
+    // until the share is put on).
+    const bool midnight = GENERATE(false, true);
+    INFO((midnight ? "Midnight Wesker" : "Sheva"));
+    OnlineStopRun run(OnlyStop("flare"), {0, 5},
+                      midnight ? std::pair<std::string, std::string>{"wesker", "wesker_midnight"} : std::pair<std::string, std::string>{"sheva", "sheva_bsaa"});
     auto& host = *run.host;
     run.Choose(1);
     run.NextArena();
     host.NoteFlareCrate(rmre5::online_flare::Crate::Standing);
     REQUIRE(host.TakeFlareCrate());
+    host.ObserveHealth(1, 1000, 1000, run.now);
+    host.ObserveHealth(1, 500, 1000, run.now + 0.1);  // hurt in this arena: no start of the next one's second
     run.ClearAll();
     REQUIRE(host.FinishArena(run.now).ok());
     REQUIRE(run.Do(0, CommandKind::ResultsReady).status.ok());
@@ -1487,6 +1507,7 @@ TEST_CASE("Online stop fights: the crate's Field Medkit heals its player in thei
     while (other < mine.size() && mine[other].kind == "perk") ++other;
     REQUIRE(other < mine.size());
     REQUIRE(run.Do(0, CommandKind::PickStop, other).status.ok());
+    host.ObserveHealth(1, 300, 1000, run.now);  // hurt between arenas: not paid into the arena that is over
     run.Deliver();
     for (int s = 0; s < 2; ++s) {
         if (const auto rewards = host.PendingGrantsForSeat(s)) REQUIRE(host.AcknowledgeGrants(s, rewards->revision));
@@ -1494,16 +1515,40 @@ TEST_CASE("Online stop fights: the crate's Field Medkit heals its player in thei
     REQUIRE(run.Do(0, CommandKind::LeaveShop).status.ok());
     REQUIRE(run.Do(1, CommandKind::LeaveShop).status.ok());
     run.NextArena();
-    // Its heal waits for the guest's health on the host's PC, then is the whole of it; the host's player gets none.
+    // Its heal waits for the guest hurt (RE5 starts the arena at full: a kill's heal heard at full is let go on the owner's PC,
+    // this one is not sent until then), then is the whole of it; the host's player gets none.
+    CHECK(host.MaxHealthShare(1) == Catch::Approx(midnight ? 0.875 : 1.25));
     CHECK(host.EarnedHealHp() == std::array<std::uint32_t, 2>{0, 0});
-    host.ObserveHealth(0, 400, 1000, run.now + 1.0);
-    host.ObserveHealth(1, 300, 1000, run.now + 1.0);
+    // A new map's arena can start hurt (online_survivors.h RestoredHp): a second of it still.
+    host.ObserveHealth(1, 700, 1000, run.now + 0.2);
+    CHECK(host.EarnedHealHp() == std::array<std::uint32_t, 2>{0, 0});
+    // Full, before the share is put on: the game's 1,000, or Midnight's 875 of it.
+    const int full = midnight ? 875 : 1000;
+    for (const double t : {0.5, 1.0, 1.7}) {
+        host.ObserveHealth(0, 1000, 1000, run.now + t);
+        host.ObserveHealth(1, full, 1000, run.now + t);
+    }
+    CHECK(host.EarnedHealHp() == std::array<std::uint32_t, 2>{0, 0});
+    // The partner's PC raising its player's maximum (put on here first, its filled room heard a moment later): no hurt.
+    const int top = static_cast<int>(std::lround(1000 * host.MaxHealthShare(1)));
+    host.ObserveHealth(1, full, top, run.now + 2.0, true);
+    host.ObserveHealth(1, full, top, run.now + 2.6, true);
+    host.ObserveHealth(1, top, top, run.now + 2.8, true);
+    CHECK(host.EarnedHealHp() == std::array<std::uint32_t, 2>{0, 0});
+    // Hurt: paid once that lasts a second.
+    host.ObserveHealth(0, 400, 1000, run.now + 3.0);
+    host.ObserveHealth(1, 300, top, run.now + 3.0, true);
+    host.ObserveHealth(1, 300, top, run.now + 3.5, true);
+    CHECK(host.EarnedHealHp()[1] == 0);
+    host.ObserveHealth(0, 400, 1000, run.now + 4.1);
+    host.ObserveHealth(1, 300, top, run.now + 4.1, true);
     CHECK(host.EarnedHealHp()[0] == 0);
-    CHECK(host.EarnedHealHp()[1] == 1000);
+    CHECK(host.EarnedHealHp()[1] == static_cast<std::uint32_t>(top));
     // Once: healed, nothing more comes of it.
-    host.ObserveHealth(1, 1000, 1000, run.now + 2.0);
-    host.ObserveHealth(1, 600, 1000, run.now + 3.0);
-    CHECK(host.EarnedHealHp()[1] == 1000);
+    host.ObserveHealth(1, top, top, run.now + 5.0, true);
+    host.ObserveHealth(1, 600, top, run.now + 6.0, true);
+    host.ObserveHealth(1, 600, top, run.now + 7.5, true);
+    CHECK(host.EarnedHealHp()[1] == static_cast<std::uint32_t>(top));
 }
 
 TEST_CASE("Online stop fights: the Signal Flare's blinding, counted for the guest's notice", "[online-stops][online-stop-fights][flare]") {
