@@ -34,7 +34,8 @@ bool OnlineNamedInfinite(std::uint32_t item) {
     return it != a.own.end() && it->second.infinite;
 }
 
-// Our own write to the gun in hand's magazine (a kill's round, RefillHeldRounds; the host's headshot rounds, DriveGuestRounds):
+// Our own write to the gun in hand's magazine (a kill's round, RefillHeldRounds; a kill's refill, RefillHeldGun; Twin Fury's
+// reload from the grid, ReloadHeldGunFromGrid; the host's headshot rounds, DriveGuestRounds):
 // the count it rose to is no reload of the game's, so no rounds more after it.
 void NoteNamedCountWritten(std::uintptr_t slot, int count) {
     auto& a = g_onlineNamedAmmo;

@@ -13280,6 +13280,7 @@ void RefillHeldGun(double fraction, double now, const rm::SkinBuild& build) {
     const int add = std::max(1, static_cast<int>(std::ceil(max * fraction)));
     const int to = std::min(max, count + add);
     if (!SafeStore<std::int32_t>(slot + re5::off::kSlotCount, to)) return;
+    NoteNamedCountWritten(slot, to);  // no reload of the game's (the Striker's rounds more online come after those only)
     const std::uint32_t item = ReadOr<std::uint32_t>(slot + re5::off::kSlotItemId, 0);
     g_refillNotes[static_cast<std::size_t>(std::clamp(g_adapterSeat, 0, 3))] = RefillNote{g->matchGeneration, now, item, count, to, max};
     if (g_refillLogGeneration != g->matchGeneration) {
@@ -23913,6 +23914,7 @@ void ReloadHeldGunFromGrid(const char* why) {
         return;
     }
     if (!SafeStore<std::int32_t>(slot + re5::off::kSlotCount, count + plan.loaded)) return;
+    NoteNamedCountWritten(slot, count + plan.loaded);
     int left = 0;
     for (std::size_t i = 0; i < records.size(); ++i) {
         const int rest = stacks[i] - plan.take[i];
