@@ -89,7 +89,11 @@ The user: "carried shotgun and pistol, cloned pistol, shotgun model took over th
   magazine bonus, infinite ammo, level perks and named traits are its own; `DriveBesideModels` puts the unique's model on
   its record's object (`engine::LoadedModel` + `SetModel`) from the load after its archive was built (the next stage). The
   ORGANIZE rows name the unique; the game's ring and grid show the item's picture for both records (the unique's picture is
-  painted on its base gun's cut only while it is the only gun of its base).
+  painted on its base gun's cut only while it is the only gun of its base). The run's storage keeps which gun each stored
+  record is too (`RunInBox::stashGuns`, the resume's `stash_guns`): out of ORGANIZE beside its base gun it is itself again,
+  and when the game's item box closes each gun record, the grid's and the storage's, is the gun record it opened with that
+  it matches (box_guns.h: same place, rounds and levels first; a record that changed side, the other side's with its rounds).
+  Before 2026-12-22 a stored unique came back as the plain gun (Discord "Missing RPG and striker").
 - Not yet: a unique's element tint on its model (gun_looks tints a gun folder's textures; its picture has it since the
   pictures below), its own sounds beside its base gun.
 

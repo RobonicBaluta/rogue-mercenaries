@@ -353,6 +353,7 @@ if(RM_BUILD_TESTS)
         tests/test_hands_hold.cpp
         tests/test_back_gun.cpp
         tests/test_restock_reload.cpp
+        tests/test_box_guns.cpp
         tests/test_shared_hooks.cpp
         tests/test_em_bingo.cpp
         tests/test_stage_clear.cpp

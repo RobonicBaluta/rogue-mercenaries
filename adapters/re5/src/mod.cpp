@@ -73,6 +73,7 @@
 #include "hands_hold.h"
 #include "back_gun.h"
 #include "restock_reload.h"
+#include "box_guns.h"
 #include "online_character_pick.h"
 #include "online_costume_watch.h"
 #include "online_daily_two.h"
@@ -14591,7 +14592,8 @@ void SnapshotInventory(const char* why = "stage change") {
     RM_LOGI("%s: inventory snapshot (%zu records): %s", why, g->transition.carry.size(), text.c_str());
 }
 
-int KeepInRunStash(std::uint32_t id, int count, const char* why);
+// `gun`: which of the run's guns a stored gun is (rm::WeaponInstance::instance_id; "" not known), kept with its record.
+int KeepInRunStash(std::uint32_t id, int count, const char* why, const std::string& gun = {});
 // The adapter's part of a run's resume point (defined with the run's storage).
 std::string AdapterResumeState();
 bool RestoreAdapterResumeState(const std::string& text);
@@ -15000,14 +15002,14 @@ void ApplyCarriedInventory() {
             record = MakeStackRecord(player, what.item);
         }
         if (!record) {
-            KeepInRunStash(what.item, std::max(0, what.count), "could not be made in its cell");
+            KeepInRunStash(what.item, std::max(0, what.count), "could not be made in its cell", what.gun);
             continue;
         }
         SafeStore<std::int32_t>(record + kSlotCell, cell);
         SafeStore<std::int32_t>(record + re5::off::kSlotCount, what.count);
         ++made;
     }
-    for (const rm::WantedCell& extra : plan.surplus) KeepInRunStash(extra.item, std::max(0, extra.count), "is a second of a gun");
+    for (const rm::WantedCell& extra : plan.surplus) KeepInRunStash(extra.item, std::max(0, extra.count), "is a second of a gun", extra.gun);
     RM_LOGI("inventory: layout applied: %zu gone, %zu left the hands, %zu moved, %zu recounted, %d made of %zu, %zu to the storage", plan.clear.size(),
             plan.out_of_hand.size(), plan.move.size(), plan.set_count.size(), made, plan.create.size(), plan.surplus.size());
     // Each cell's record is the run's gun the layout names: a unique beside its base gun is itself again (its rounds above,
@@ -15292,12 +15294,14 @@ void ReturnHeldForRule(WeaponsRuleSeat& st, const char* why) {
     }
     const weaponsrule::Return plan = weaponsrule::PlanReturn(RuleGrid(ReadGrid()), held);
     if (!LayOutGrid(plan.grid, "the held items back")) {
-        for (const weaponsrule::HeldItem& h : held) KeepInRunStash(h.what.id, std::max(0, h.what.count), "held by a weapons rule (no layout now)");
+        for (const weaponsrule::HeldItem& h : held) {
+            KeepInRunStash(h.what.id, std::max(0, h.what.count), "held by a weapons rule (no layout now)", h.what.gun);
+        }
         RM_LOGW("weapons rule: player %d's held items to the run's storage, the grid could not be laid out (%s): %s", g_adapterSeat + 1, why,
                 text.c_str());
         return;
     }
-    for (const weaponsrule::Cell& c : plan.storage) KeepInRunStash(c.id, std::max(0, c.count), "no room when a weapons rule gave it back");
+    for (const weaponsrule::Cell& c : plan.storage) KeepInRunStash(c.id, std::max(0, c.count), "no room when a weapons rule gave it back", c.gun);
     RM_LOGI("weapons rule: player %d's held items back (%s): %s; %zu to the run's storage", g_adapterSeat + 1, why, text.c_str(),
             plan.storage.size());
     // A held gun the run no longer has is back as a plain one (its level, rarity and unique gone): said on a line of its own.
@@ -15594,7 +15598,7 @@ int GiveRunGun(const rm::WeaponInstance& weapon, std::int64_t gameItem, const ch
     if (placed > 0) return placed;
     const auto record = ItemRecord(static_cast<std::uint32_t>(MakeItemId(item)));
     const int magazine = record ? std::max(1, ReadOr<std::int32_t>(record + 8, 1)) : 1;
-    return KeepInRunStash(item, magazine, "did not fit") > 0 ? 1 : 0;
+    return KeepInRunStash(item, magazine, "did not fit", weapon.instance_id) > 0 ? 1 : 0;
 }
 
 // The hands take the gun of `cell` the way the weapon ring has them: the game's own weapon_change
@@ -15872,8 +15876,9 @@ private:
 InventoryBridge g_inventoryBridge;
 
 // A restocking gun the carried grid brought back empty (restock_reload.h: its rocket fired as the last arena ended) is
-// loaded again where it is, for the player the mod acts for now (a SeatTurn's). True when it was.
-bool ReloadEmptyRestock(std::int64_t item) {
+// loaded again where it is, for the player the mod acts for now (a SeatTurn's). True when it was. `forWhat`: the arena
+// it is for, as the log and the toast say it.
+bool ReloadEmptyRestock(std::int64_t item, const char* forWhat) {
     const auto player = engine::LocalPlayer();
     if (!player || item < 0 || !engine::Caps().inventory || RunInItemBox()) return false;
     const std::uint32_t record = RecordItemId(static_cast<std::uint32_t>(item));
@@ -15891,24 +15896,47 @@ bool ReloadEmptyRestock(std::int64_t item) {
     const std::uintptr_t table = ItemRecord(MakeItemId(record));
     const int magazine = std::max(1, table ? ReadOr<std::int32_t>(table + 8, 1) : 1);  // as GiveItem makes one
     if (!SafeStore<std::int32_t>(slots[static_cast<std::size_t>(at)] + re5::off::kSlotCount, magazine)) return false;
-    RM_LOGI("restock: %04X was carried over empty (fired as the last arena ended); loaded with %d in place for this arena", record,
-            magazine);
-    g->toasts.Push(GridItemName(record) + " is loaded for this arena");
+    RM_LOGI("restock: %04X was left empty (fired as an arena ended); loaded with %d in place for %s", record, magazine, forWhat);
+    g->toasts.Push(GridItemName(record) + " is loaded for " + forWhat);
     return true;
 }
 
 // A one-use gun the run owns (the rocket launcher: weapons.json "restocks") is back at the start of
 // every arena, in the grid or the run's storage (the user, 2026-11-10: "you get one per stage once
 // you buy it"). Selling it in ORGANIZE gives it up (TakeRunFromSave).
-void RestockWeapons() {
+void RestockWeapons(const char* forWhat = "this arena") {
     for (const std::int64_t item : g->run->RestockWeaponItems()) {
-        if (ReloadEmptyRestock(item)) continue;
+        if (ReloadEmptyRestock(item, forWhat)) continue;
         if (g_inventoryBridge.HoldsHere(item).value_or(true)) continue;
+        if (WeaponsRuleHolds(static_cast<std::uint32_t>(item))) continue;  // a stop's weapons rule gives it back itself
         const int placed = GiveOrStash("restock", item, 1);
         const std::string name = GridItemName(static_cast<std::uint32_t>(item));
-        RM_LOGI("restock: %04X %s", static_cast<unsigned>(item), placed > 0 ? "back for this arena" : "no room in the grid or the storage");
-        g->toasts.Push(name + (placed > 0 ? " is back for this arena" : ": no room for it this arena"));
+        RM_LOGI("restock: %04X %s%s", static_cast<unsigned>(item), placed > 0 ? "back for " : "no room in the grid or the storage for ",
+                forWhat);
+        g->toasts.Push(name + (placed > 0 ? " is back for " : ": no room for it for ") + forWhat);
     }
+}
+
+// ...and back as soon as the arena is cleared, for the next one: in the grid between the arenas (the SHOP, ORGANIZE, the
+// item box, the resume point), its cell its own. A tester's rocket launcher (Discord 1584656777176289382, "Missing RPG and
+// striker") fired its last rocket as arena 11 ended (21:14:55, "arena 11 cleared" 21:14:58): the game throws a fired
+// launcher away, so their grid had none between the arenas, the reward's Matilda took its cell (21:15:05), and arena 12's
+// restock found no room and put it in the storage (21:16:11): "after arena 11 my RPG turned into a shotgun". Twice: as the
+// results begin (DriveArena's clear; an empty launcher still in the hands is loaded where it is) and as the stage's end
+// opens after the pose (one the game threw away meanwhile). Offline only: online each PC puts it in the bag it carries to the
+// next arena (online_restock.h).
+void RestockAtClear(const char* when) {
+    if (IsOnlineMercenaries() || OnlineArenaOwnsMatch() || !g->run->HasActiveRun() || g->run->phase() != rm::Phase::ArenaResults ||
+        !g->match.inMatch || g->transition.pending || RunInItemBox() || ItemScreenOpen()) {
+        return;  // the grid never changes under the item screen: the pose's end, or the next arena's start, gives it
+    }
+    // The run's last arena has no next one (the run ends after its results; an endless run's grew at its clear).
+    if (g->run->state().arena_index >= g->run->state().arena_count) return;
+    ForEachSeatTurn([when] {
+        if (g->run->RestockWeaponItems().empty()) return;  // each player's own guns (the SeatTurn's)
+        RM_LOGI("restock: player %d's one-use guns at the clear (%s)", g_adapterSeat + 1, when);
+        RestockWeapons("the next arena");
+    });
 }
 
 constexpr float kStartTolerance = 1000.0f;  // engine units (10 m) from the map's start
@@ -37052,12 +37080,31 @@ struct RunInBox {
     // The run's stash: the storage records (12 bytes: u16 item, u16 count, upgrade bytes) the
     // player left there (bought, or moved out of the grid); back in the storage next visit.
     std::vector<std::array<std::uint8_t, 12>> stash;
+    // Which of the run's guns each stash record is (rm::WeaponInstance::instance_id; "" none known), entry for entry with
+    // `stash` (StashPush, StashClear, EraseStashRecord): a unique beside its base gun shares its item with the plain one, so
+    // the record alone cannot say (box_guns.h: a tester's Striker went into the storage and would have come back plain).
+    std::vector<std::string> stashGuns;
     std::array<std::uint32_t, kGridCells> cells{};  // the grid written
     std::array<std::string, kGridCells> guns{};     // and the run's gun of each cell's record (a unique beside its base gun)
+    std::array<int, kGridCells> counts{};           // and its rounds and levels as written (which gun moved where, box_guns.h)
+    std::array<std::array<std::uint32_t, 2>, kGridCells> levels{};
+    std::vector<boxguns::Record> storedGuns;  // the gun records the storage was written with
     std::vector<std::int64_t> restockBefore;  // restocking guns held when the screen opened
     std::int64_t worth = 0;  // what the grid and the stash sold for when the screen opened (SaleWorth)
 };
 RunInBox g_runInBox;
+
+void StashClear() {
+    g_runInBox.stash.clear();
+    g_runInBox.stashGuns.clear();
+}
+void StashPush(const std::array<std::uint8_t, 12>& record, const std::string& gun = {}) {
+    g_runInBox.stashGuns.resize(g_runInBox.stash.size());
+    g_runInBox.stash.push_back(record);
+    g_runInBox.stashGuns.push_back(gun);
+}
+// The run's gun a stash record was stored as ("" none known).
+std::string StashGunAt(std::size_t index) { return index < g_runInBox.stashGuns.size() ? g_runInBox.stashGuns[index] : std::string(); }
 
 // What the records (item, count) sell for in supplies (RunController::SaleValue: half the shop price;
 // a gun once, whatever its rounds).
@@ -37095,7 +37142,7 @@ bool RunInItemBox() { return g_itemBox != 0 && g_runInBox.active; }
 // 54 records).
 constexpr std::size_t kStashRecords = (kSaveStorageTo - kSaveStorageFrom) / 12;
 
-int KeepInRunStash(std::uint32_t id, int count, const char* why) {
+int KeepInRunStash(std::uint32_t id, int count, const char* why, const std::string& gun) {
     if (id == 0 || count < 0) return 0;
     const bool weapon = IsWeaponItem(id);
     const int rounds = count;
@@ -37106,7 +37153,7 @@ int KeepInRunStash(std::uint32_t id, int count, const char* why) {
     if (g_runInBox.runId != g->run->state().run_id) {
         g_runInBox.runId = g->run->state().run_id;
         g_runInBox.remainder = 0;
-        g_runInBox.stash.clear();
+        StashClear();
     }
     const int total = count;
     if (!weapon) {
@@ -37134,12 +37181,13 @@ int KeepInRunStash(std::uint32_t id, int count, const char* why) {
         record[1] = static_cast<std::uint8_t>(id >> 8);
         record[2] = static_cast<std::uint8_t>(storedCount & 0xFF);
         record[3] = static_cast<std::uint8_t>((storedCount >> 8) & 0xFF);
-        g_runInBox.stash.push_back(record);
+        StashPush(record, weapon ? gun : std::string());
         count -= put;
     }
     const int kept = total - count;
     if (kept <= 0) return 0;
-    RM_LOGW("inventory: %04X x%d %s; kept in the run's storage (ORGANIZE)", id, kept, why);
+    RM_LOGW("inventory: %04X x%d %s; kept in the run's storage (ORGANIZE)%s", id, kept, why,
+            weapon && !gun.empty() ? (" as " + gun).c_str() : "");
     g->toasts.Push(GridItemName(id) + " is in the storage (ORGANIZE)");
     g_stashNote = Upper(Plain(GridItemName(id))) + " IN STORAGE";
     g_stashNoteAt = Now();
@@ -37163,10 +37211,59 @@ std::vector<std::pair<std::uint32_t, int>> StashRecords() {
 // A couch partner may still be holding a selection in this shared storage.
 void EraseStashRecord(int index) {
     g_runInBox.stash.erase(g_runInBox.stash.begin() + index);
+    if (index < static_cast<int>(g_runInBox.stashGuns.size())) g_runInBox.stashGuns.erase(g_runInBox.stashGuns.begin() + index);
     for (int seat = 0; seat < static_cast<int>(g_adapterSeats.size()); ++seat) {
         int& selection = seat == g_adapterSeat ? g->organizePick : g_adapterSeats[seat].organizePick;
         selection = AfterStashRemoval(selection, index);
     }
+}
+
+// The run's gun each stash record is, for the active player ("" for an item): the one it went in as while that is still
+// one of the run's guns of its base that no record of the grid is (AssignGuns) and no earlier stored record is; each of the
+// others the first of its base's guns left (the plain one first, HoldsRunGun's way).
+std::vector<std::string> StoredGuns() {
+    std::vector<std::string> out(g_runInBox.stash.size());
+    if (!g->run->HasActiveRun() || g_runInBox.runId != g->run->state().run_id) return out;
+    const rm::RunState& state = g->run->state();
+    std::map<std::string, std::vector<const rm::WeaponInstance*>> left;  // by base: its guns no grid record is
+    const auto leftOf = [&](std::uint32_t recordId) -> std::vector<const rm::WeaponInstance*>* {
+        const rm::WeaponBaseDef* base = WeaponForItem(recordId);
+        if (base == nullptr) return nullptr;
+        if (const auto it = left.find(base->id); it != left.end()) return &it->second;
+        std::vector<const rm::WeaponInstance*> rest = RunGunsOfBase(state, base->id);
+        for (const auto& [record, gun] : AssignGuns(state, engine::LocalPlayer(), recordId)) {
+            rest.erase(std::remove(rest.begin(), rest.end(), gun), rest.end());
+        }
+        return &left.emplace(base->id, std::move(rest)).first->second;
+    };
+    const auto itemAt = [](std::size_t i) {
+        const auto& r = g_runInBox.stash[i];
+        return RecordItemId(static_cast<std::uint32_t>(r[0] | (r[1] << 8)));
+    };
+    std::vector<std::size_t> unknown;
+    for (std::size_t i = 0; i < g_runInBox.stash.size(); ++i) {
+        auto* rest = leftOf(itemAt(i));
+        if (rest == nullptr) continue;
+        const std::string kept = StashGunAt(i);
+        const auto it = std::find_if(rest->begin(), rest->end(), [&kept](const rm::WeaponInstance* w) { return !kept.empty() && w->instance_id == kept; });
+        if (it == rest->end()) {
+            unknown.push_back(i);
+            continue;
+        }
+        out[i] = kept;
+        rest->erase(it);
+    }
+    for (const std::size_t i : unknown) {
+        auto* rest = leftOf(itemAt(i));
+        if (rest == nullptr || rest->empty()) continue;
+        out[i] = rest->front()->instance_id;
+        rest->erase(rest->begin());
+    }
+    return out;
+}
+std::string StoredGunAt(int index) {
+    const std::vector<std::string> guns = StoredGuns();
+    return index >= 0 && index < static_cast<int>(guns.size()) ? guns[static_cast<std::size_t>(index)] : std::string();
 }
 
 // A storage record into the active player's grid (wherever there is room).
@@ -37176,19 +37273,26 @@ bool TakeFromStash(int index, std::string& why) {
     const auto id = static_cast<std::uint32_t>(record[0] | (record[1] << 8));
     const int count = record[2] | (record[3] << 8);
     const auto local = engine::LocalPlayer();
-    // A gun is one record: a second of one in the hands would not be made (and was lost here).
-    if (IsWeaponItem(id) && local && FindRecord(local, id)) {
+    const std::string gun = IsWeaponItem(id) ? StoredGunAt(index) : std::string();
+    // A gun is one record: a second of one in the hands would not be made (and was lost here). A unique beside its base gun
+    // is a record of its own (GiveRunGun): the stored one comes out beside the other of its item, as itself.
+    const bool held = IsWeaponItem(id) && local && FindRecord(local, id);
+    const bool beside = held && GunsBeside() && !gun.empty();
+    if (held && !beside) {
         why = "You have one already";
         return false;
     }
-    const int placed = GiveItem("storage", MakeItemId(id), std::max(1, count));
+    std::uintptr_t made = 0;
+    const int placed = GiveItem("storage", MakeItemId(id), std::max(1, count), beside, &made);
     if (placed <= 0) {
         why = "No room in your grid";
         return false;
     }
     // A gun comes with a full magazine: it gets back the rounds (the fuel) it went in with.
     if (IsWeaponItem(id) && local) {
-        if (const auto made = FindRecord(local, id)) SafeStore<std::int32_t>(made + re5::off::kSlotCount, std::max(0, count));
+        if (!made) made = FindRecord(local, id);
+        if (made) SafeStore<std::int32_t>(made + re5::off::kSlotCount, std::max(0, count));
+        if (made && !gun.empty()) TagRecord(made, gun);
     }
     if (IsWeaponItem(id) || placed >= count) {
         EraseStashRecord(index);
@@ -37298,7 +37402,8 @@ int PlaceStashInCell(int index, int cell, std::string& why) {
     const auto local = engine::LocalPlayer();
     if (IsWeaponItem(id)) {
         const std::uintptr_t held = local ? FindRecord(local, id) : 0;
-        if (held && held != target.record) {
+        // A unique beside its base gun comes out beside the other of its item (TakeFromStash).
+        if (held && held != target.record && !(GunsBeside() && !StoredGunAt(index).empty())) {
             why = "You have one already";
             return -1;
         }
@@ -37346,7 +37451,7 @@ bool PutCellInStash(int cell, std::string& why) {
     const GridCell& c = grid[static_cast<std::size_t>(cell)];
     if (c.id == re5::addr::kItemKnife || c.id == re5::addr::kItemUnarmed) return false;
     if (!FreeHands(c.record, why)) return false;  // the hands' gun: they take another weapon first
-    const int kept = KeepInRunStash(c.id, c.count, "moved to the storage");
+    const int kept = KeepInRunStash(c.id, c.count, "moved to the storage", IsWeaponItem(c.id) ? RecordGunId(c.record) : std::string());
     if (kept <= 0) {
         why = "The storage is full";
         return false;
@@ -37364,7 +37469,7 @@ bool PutCellInStash(int cell, std::string& why) {
 
 // What a sale pays: the run's shop's value (half its price), credited to the shared supplies; a
 // sold gun leaves the run.
-// `gun`: which of the run's guns (a unique beside its base gun: RecordGunId of the record sold, StashedGunId); "" any.
+// `gun`: which of the run's guns (a unique beside its base gun: RecordGunId of the record sold, StoredGunAt); "" any.
 std::int64_t PaySale(std::uint32_t id, int count, const std::string& gun = {}) {
     const std::int64_t value = g->run->SaleValue(MakeItemId(RecordItemId(id)), std::max(0, count));
     if (IsWeaponItem(id)) Report(g->run->DropWeapon(MakeItemId(RecordItemId(id)), "sold", gun), "gun sold");
@@ -37390,24 +37495,13 @@ std::int64_t SellCell(int cell) {
     return PaySale(c.id, c.count, gun);
 }
 
-// The run's gun a stored gun of `recordId` is: the first of its base's guns no record of the player's is (HoldsRunGun).
-std::string StashedGunId(std::uint32_t recordId) {
-    const rm::WeaponBaseDef* base = WeaponForItem(recordId);
-    if (base == nullptr || !g->run->HasActiveRun()) return {};
-    std::vector<const rm::WeaponInstance*> rest = RunGunsOfBase(g->run->state(), base->id);
-    for (const auto& [record, gun] : AssignGuns(g->run->state(), engine::LocalPlayer(), recordId)) {
-        rest.erase(std::remove(rest.begin(), rest.end(), gun), rest.end());
-    }
-    return rest.empty() ? std::string() : rest.front()->instance_id;
-}
-
 std::int64_t SellStash(int index) {
     if (g_runInBox.runId != g->run->state().run_id || index < 0 || index >= static_cast<int>(g_runInBox.stash.size())) return 0;
     const auto record = g_runInBox.stash[static_cast<std::size_t>(index)];
     const auto id = static_cast<std::uint32_t>(record[0] | (record[1] << 8));
     const int count = record[2] | (record[3] << 8);
     if (g->run->SaleValue(MakeItemId(RecordItemId(id)), count) <= 0) return 0;
-    const std::string gun = IsWeaponItem(id) ? StashedGunId(RecordItemId(id)) : std::string();
+    const std::string gun = IsWeaponItem(id) ? StoredGunAt(index) : std::string();
     EraseStashRecord(index);
     return PaySale(id, count, gun);
 }
@@ -37439,6 +37533,10 @@ std::string AdapterResumeState() {
         stash.push_back(hex);
     }
     j["stash"] = std::move(stash);
+    // Which of the run's guns each stored record is (entry for entry; a unique beside its base gun, box_guns.h).
+    nlohmann::json stashGuns = nlohmann::json::array();
+    for (std::size_t i = 0; ownStash && i < g_runInBox.stash.size(); ++i) stashGuns.push_back(StashGunAt(i));
+    j["stash_guns"] = std::move(stashGuns);
     j["remainder"] = ownStash ? g_runInBox.remainder : 0;
     nlohmann::json levels = nlohmann::json::object();
     for (const auto& [id, l] : RunLevels()) levels[std::to_string(id)] = {l[0], l[1]};
@@ -37478,14 +37576,16 @@ bool RestoreAdapterResumeState(const std::string& text) {
                      j.contains("own_cells") ? j.at("own_cells").get<std::array<unsigned, 2>>() : std::array<unsigned, 2>{});
         g_runInBox.runId = g->run->state().run_id;
         g_runInBox.remainder = j.value("remainder", std::int64_t{0});
-        g_runInBox.stash.clear();
+        StashClear();
+        const nlohmann::json stashGuns = j.value("stash_guns", nlohmann::json::array());  // none in a save before 0.3.9k
         for (const auto& hexValue : j.value("stash", nlohmann::json::array())) {
             const std::string hex = hexValue.get<std::string>();
             std::array<std::uint8_t, 12> record{};
             for (std::size_t i = 0; i < record.size() && i * 2 + 1 < hex.size(); ++i) {
                 record[i] = static_cast<std::uint8_t>(std::strtoul(hex.substr(i * 2, 2).c_str(), nullptr, 16));
             }
-            g_runInBox.stash.push_back(record);
+            const std::size_t at = g_runInBox.stash.size();
+            StashPush(record, at < stashGuns.size() && stashGuns[at].is_string() ? stashGuns[at].get<std::string>() : std::string());
         }
         RunLevels().clear();
         const nlohmann::json levels = j.value("levels", nlohmann::json::object());  // kept: items() of a temporary dangles
@@ -37616,6 +37716,10 @@ std::uint64_t InventoryFingerprint() {
     if (g_runInBox.runId == g->run->state().run_id) {
         for (const auto& record : g_runInBox.stash) {
             for (const std::uint8_t b : record) mix(b);
+        }
+        for (const std::string& gun : g_runInBox.stashGuns) {
+            for (const char c : gun) mix(static_cast<std::uint8_t>(c));
+            mix(0xFFull);
         }
         mix(static_cast<std::uint64_t>(g_runInBox.remainder));
     }
@@ -38079,6 +38183,8 @@ void PutRunInSave(std::uintptr_t save) {
         const GridCell& cell = grid[static_cast<std::size_t>(c)];
         g_runInBox.cells[static_cast<std::size_t>(c)] = cell.record ? cell.id : 0;
         g_runInBox.guns[static_cast<std::size_t>(c)] = cell.record && WeaponForItem(cell.id) != nullptr ? RecordGunId(cell.record) : std::string();
+        g_runInBox.counts[static_cast<std::size_t>(c)] = cell.record ? cell.count : 0;
+        g_runInBox.levels[static_cast<std::size_t>(c)] = cell.record ? WithoutInfinite(SlotLevels(cell.record)) : WeaponLevels{};  // as written
     }
     g_runInBox.checked = false;
     for (std::size_t at = kSaveStorageFrom; at < kSaveStorageTo; ++at) SafeStore<std::uint8_t>(save + at, 0);
@@ -38086,14 +38192,22 @@ void PutRunInSave(std::uintptr_t save) {
     if (g_runInBox.runId != g->run->state().run_id) {
         g_runInBox.runId = g->run->state().run_id;
         g_runInBox.remainder = 0;
-        g_runInBox.stash.clear();
+        StashClear();
     }
-    // The run's stash in the storage (as many records as fit).
+    // The run's stash in the storage (as many records as fit), and which gun each stored gun is.
     std::size_t at = kSaveStorageFrom;
-    for (const auto& record : g_runInBox.stash) {
+    g_runInBox.storedGuns.clear();
+    const std::vector<std::string> stored = StoredGuns();
+    for (std::size_t i = 0; i < g_runInBox.stash.size(); ++i) {
+        const auto& record = g_runInBox.stash[i];
         if (at + 12 > kSaveStorageTo) break;
         SafeWrite(save + at, record.data(), record.size());
         at += 12;
+        const std::uint32_t id = RecordItemId(static_cast<std::uint32_t>(record[0] | (record[1] << 8)));
+        if (WeaponForItem(id) != nullptr) {
+            g_runInBox.storedGuns.push_back(
+                boxguns::Record{false, static_cast<int>(i), id, record[2] | (record[3] << 8), boxguns::StorageLevels(record), stored[i]});
+        }
     }
     g_runInBox.restockBefore.clear();
     for (const std::int64_t item : g->run->RestockWeaponItems()) {
@@ -38137,22 +38251,6 @@ void TakeRunFromSave(std::uintptr_t save) {
     g->transition.cells = {};
     g->transition.counts = {};
     g->transition.guns = {};
-    // Which gun each record is: the screen's record r was cell r's when it opened (WriteSaveGrid); a record of a gun's item
-    // that is not where its own was takes the first of that item's guns not taken yet (a unique beside its base gun).
-    std::array<bool, kGridCells> gunTaken{};
-    const auto gunOfRecord = [&gunTaken](int r, std::uint32_t id) -> std::string {
-        const auto take = [&gunTaken](std::size_t c) {
-            gunTaken[c] = true;
-            return g_runInBox.guns[c];
-        };
-        if (r >= 0 && r < kGridCells && !gunTaken[static_cast<std::size_t>(r)] && g_runInBox.cells[static_cast<std::size_t>(r)] == id) {
-            return take(static_cast<std::size_t>(r));
-        }
-        for (std::size_t c = 0; c < g_runInBox.cells.size(); ++c) {
-            if (!gunTaken[c] && g_runInBox.cells[c] == id) return take(c);
-        }
-        return {};
-    };
     // What is not in the nine cells (the knife, unarmed) stays as it is.
     if (const auto player = engine::LocalPlayer()) {
         const auto inv = player + re5::off::kPlayerInventory;
@@ -38164,58 +38262,33 @@ void TakeRunFromSave(std::uintptr_t save) {
             g->transition.carry.emplace_back(SlotItemId(slot), ReadOr<std::int32_t>(slot + re5::off::kSlotCount, 0));
         }
     }
-    std::string text;
+    // What the screen left: the grid's records, the storage's, and what went to the partner ("Dar": a solo run has none, so it
+    // goes to the stash too).
+    struct GridRead {
+        std::uintptr_t rec = 0;
+        int r = 0;
+        std::uint32_t id = 0;
+        int count = 0;
+        int cell = -1;
+    };
+    std::vector<GridRead> grid;
     for (int r = 0; r < kSaveGridRecords; ++r) {
         const auto rec = save + kSaveGridChris + static_cast<std::size_t>(r) * kSaveRecordSize;
         const auto id = ReadOr<std::uint32_t>(rec + kSaveRecordItem, 0);
         const int count = ReadOr<std::int32_t>(rec + kSaveRecordCount, 0);
         const int cell = ReadOr<std::int32_t>(rec + kSaveRecordCell, -1);
         if (id == 0 || cell < 0 || cell >= kGridCells || (id != re5::addr::kItemKnife && count <= 0 && ItemStackMax(id) > 0)) continue;
-        g->transition.carry.emplace_back(id, count);
-        g->transition.cells[static_cast<std::size_t>(cell)] = id;
-        g->transition.counts[static_cast<std::size_t>(cell)] = count;
-        const std::string gun = WeaponForItem(id) != nullptr ? gunOfRecord(r, RecordItemId(id)) : std::string();
-        g->transition.guns[static_cast<std::size_t>(cell)] = gun;
-        char buf[64];
-        std::snprintf(buf, sizeof(buf), " %d:%04Xx%d", cell, id, count);
-        text += buf;
-        if (ItemStackMax(id) == 0) {  // a weapon: its levels as the screen left them
-            WeaponLevels levels = WithoutInfinite(SlotLevels(rec));
-            // Out of the storage with none (a gun the stage change could not place goes there
-            // without its levels): the run's levels for it stay, they never go down in a run.
-            // A unique beside its base gun keeps its own (by its named id, GunLevelKey).
-            const rm::WeaponInstance* w = gun.empty() ? nullptr : RunGunById(g->run->state(), gun);
-            const std::string key = w != nullptr ? w->named_id : std::string();
-            auto& items = RunLevels();
-            const WeaponLevels* known = nullptr;
-            if (key.empty()) {
-                if (const auto it = items.find(id); it != items.end()) known = &it->second;
-            } else if (const auto it = g_weaponLevels.byGun.find(key); it != g_weaponLevels.byGun.end()) {
-                known = &it->second;
-            }
-            if (levels == WeaponLevels{} && known != nullptr) levels = *known;
-            StoreLevels(id, key, levels);
-            std::snprintf(buf, sizeof(buf), "[%08X %08X]", levels[0], levels[1]);
-            text += buf;
-            if (!key.empty()) text += "(" + key + ")";
-        }
+        grid.push_back({rec, r, id, count, cell});
     }
-    RM_LOGI("itembox: the run's grid from the screen:%s", text.c_str());
-    // The storage becomes the run's stash.
-    g_runInBox.stash.clear();
-    std::string stashed;
+    std::vector<std::array<std::uint8_t, 12>> storage;
+    std::vector<std::size_t> storageAt;  // its offset in the save data (0: the partner's)
     for (std::size_t at = kSaveStorageFrom; at + 12 <= kSaveStorageTo; at += 12) {
         std::array<std::uint8_t, 12> record{};
         if (!SafeCopy(record.data(), save + at, record.size())) continue;
-        const std::uint16_t id = static_cast<std::uint16_t>(record[0] | (record[1] << 8));
-        if (id == 0) continue;
-        g_runInBox.stash.push_back(record);
-        char buf[64];
-        std::snprintf(buf, sizeof(buf), " %04X x%u @+%zX [%02X%02X%02X%02X %02X%02X%02X%02X]", id, static_cast<unsigned>(record[2] | (record[3] << 8)),
-                      at, record[4], record[5], record[6], record[7], record[8], record[9], record[10], record[11]);
-        stashed += buf;
+        if ((record[0] | (record[1] << 8)) == 0) continue;
+        storage.push_back(record);
+        storageAt.push_back(at);
     }
-    // Items given to the partner ("Dar"): a solo run has none, so they go to the stash too.
     for (int r = 0; r < kSaveGridRecords; ++r) {
         const auto rec = save + kSaveGridSheva + static_cast<std::size_t>(r) * kSaveRecordSize;
         const auto id = ReadOr<std::uint32_t>(rec + kSaveRecordItem, 0);
@@ -38226,10 +38299,93 @@ void TakeRunFromSave(std::uintptr_t save) {
         record[1] = static_cast<std::uint8_t>(id >> 8);
         record[2] = static_cast<std::uint8_t>(count & 0xFF);
         record[3] = static_cast<std::uint8_t>((count >> 8) & 0xFF);
-        g_runInBox.stash.push_back(record);
-        char buf[40];
-        std::snprintf(buf, sizeof(buf), " %04X x%d (from the partner)", id, count);
+        storage.push_back(record);
+        storageAt.push_back(0);
+    }
+    // Which of the run's guns each gun record is, the grid's and the storage's (box_guns.h): the gun record the screen opened
+    // with that it is (the grid's record r was cell r's then, WriteSaveGrid; the storage's guns as PutRunInSave wrote them).
+    std::vector<boxguns::Record> gunsBefore = g_runInBox.storedGuns, gunsAfter;
+    for (int c = 0; c < kGridCells; ++c) {
+        const std::uint32_t id = RecordItemId(g_runInBox.cells[static_cast<std::size_t>(c)]);
+        if (id == 0 || WeaponForItem(id) == nullptr) continue;
+        gunsBefore.push_back(boxguns::Record{true, c, id, g_runInBox.counts[static_cast<std::size_t>(c)], g_runInBox.levels[static_cast<std::size_t>(c)],
+                                         g_runInBox.guns[static_cast<std::size_t>(c)]});
+    }
+    std::vector<std::size_t> afterGrid, afterStorage;  // `gunsAfter`'s entries: the grid read's, the storage's
+    for (std::size_t i = 0; i < grid.size(); ++i) {
+        const std::uint32_t id = RecordItemId(grid[i].id);
+        if (WeaponForItem(id) == nullptr) continue;
+        afterGrid.push_back(gunsAfter.size());
+        gunsAfter.push_back(boxguns::Record{true, grid[i].r, id, grid[i].count, WithoutInfinite(SlotLevels(grid[i].rec)), {}});
+    }
+    for (std::size_t i = 0; i < storage.size(); ++i) {
+        const std::uint32_t id = RecordItemId(static_cast<std::uint32_t>(storage[i][0] | (storage[i][1] << 8)));
+        if (WeaponForItem(id) == nullptr) continue;
+        afterStorage.push_back(gunsAfter.size());
+        // One given to the partner moved (it has no levels here to tell it by): never the stored record that stayed.
+        boxguns::Record inStorage{false, static_cast<int>(i), id, storage[i][2] | (storage[i][3] << 8), boxguns::StorageLevels(storage[i]), {}};
+        inStorage.partner = storageAt[i] == 0;
+        gunsAfter.push_back(inStorage);
+    }
+    const std::vector<std::string> matched = boxguns::Match(gunsBefore, gunsAfter);
+    std::string text;
+    for (std::size_t i = 0, gun = 0; i < grid.size(); ++i) {
+        const GridRead& read = grid[i];
+        const std::uintptr_t rec = read.rec;
+        const std::uint32_t id = read.id;
+        const int count = read.count, cell = read.cell;
+        g->transition.carry.emplace_back(id, count);
+        g->transition.cells[static_cast<std::size_t>(cell)] = id;
+        g->transition.counts[static_cast<std::size_t>(cell)] = count;
+        const bool isGun = WeaponForItem(RecordItemId(id)) != nullptr;
+        const std::string gunId = isGun && gun < afterGrid.size() ? matched[afterGrid[gun++]] : std::string();
+        g->transition.guns[static_cast<std::size_t>(cell)] = gunId;
+        char buf[64];
+        std::snprintf(buf, sizeof(buf), " %d:%04Xx%d", cell, id, count);
+        text += buf;
+        if (ItemStackMax(id) == 0) {  // a weapon: its levels as the screen left them
+            WeaponLevels levels = WithoutInfinite(SlotLevels(rec));
+            // Out of the storage the levels it kept, and fewer of them (box_guns.h HigherLevels: the storage has no fire speed
+            // level; a gun the stage change could not place went there with none): the run's levels for it stay, they never
+            // go down in a run. A unique beside its base gun keeps its own (by its named id, GunLevelKey).
+            const rm::WeaponInstance* w = gunId.empty() ? nullptr : RunGunById(g->run->state(), gunId);
+            const std::string key = w != nullptr ? w->named_id : std::string();
+            auto& items = RunLevels();
+            const WeaponLevels* known = nullptr;
+            if (key.empty()) {
+                if (const auto it = items.find(id); it != items.end()) known = &it->second;
+            } else if (const auto it = g_weaponLevels.byGun.find(key); it != g_weaponLevels.byGun.end()) {
+                known = &it->second;
+            }
+            if (known != nullptr) levels = boxguns::HigherLevels(levels, *known);
+            StoreLevels(id, key, levels);
+            std::snprintf(buf, sizeof(buf), "[%08X %08X]", levels[0], levels[1]);
+            text += buf;
+            if (!key.empty()) text += "(" + key + ")";
+        }
+    }
+    RM_LOGI("itembox: the run's grid from the screen:%s", text.c_str());
+    // The storage becomes the run's stash, each stored gun the one it is.
+    StashClear();
+    std::string stashed;
+    for (std::size_t i = 0, gun = 0; i < storage.size(); ++i) {
+        const auto& record = storage[i];
+        const std::uint32_t id = static_cast<std::uint32_t>(record[0] | (record[1] << 8));
+        const bool isGun = WeaponForItem(RecordItemId(id)) != nullptr;
+        const std::string gunId = isGun && gun < afterStorage.size() ? matched[afterStorage[gun++]] : std::string();
+        StashPush(record, gunId);
+        char buf[96];
+        if (storageAt[i] == 0) {
+            std::snprintf(buf, sizeof(buf), " %04X x%d (from the partner)", id, record[2] | (record[3] << 8));
+        } else {
+            std::snprintf(buf, sizeof(buf), " %04X x%u @+%zX [%02X%02X%02X%02X %02X%02X%02X%02X]", id, static_cast<unsigned>(record[2] | (record[3] << 8)),
+                          storageAt[i], record[4], record[5], record[6], record[7], record[8], record[9], record[10], record[11]);
+        }
         stashed += buf;
+        if (!gunId.empty()) {
+            const rm::WeaponInstance* w = RunGunById(g->run->state(), gunId);
+            stashed += "(" + (w != nullptr && !w->named_id.empty() ? w->named_id : gunId) + ")";
+        }
     }
     RM_LOGI("itembox: stash (%zu):%s", g_runInBox.stash.size(), stashed.c_str());
     // A restocking gun that went in the screen was sold: given up for good, or it would come back
@@ -40688,6 +40844,7 @@ private:
         // (offline here; online the gateway's TryOpen sees it).
         if (DriveClearPose(now) && !g_clearPose.online && g->run->phase() == rm::Phase::ArenaResults && g->match.inMatch &&
             matchui::Available() && !matchui::IsOpen()) {
+            RestockAtClear("the pose is over");  // a launcher the game threw away during the pose
             g->matchUiOpenRequested = true;
         }
         const auto entryPhase = autopilot::OnlineEntryStatus();
@@ -41188,6 +41345,7 @@ private:
             RM_LOGI("phase %s -> %s", std::string(rm::PhaseName(g->lastPhase)).c_str(),
                     std::string(rm::PhaseName(phase)).c_str());
             if (phase == rm::Phase::ArenaResults) {
+                RestockAtClear("the results begin");  // a fired rocket launcher back in its cell for the next arena
                 // The pose at the stage clear (clear_pose.h) first: the panel opens as it ends (below). Not for an arena ended
                 // from the RUN card (no clear).
                 const auto& results = g->run->state().results;
