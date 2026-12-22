@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-22T14:22:50+01:00",
+ "updated": "2026-12-22T14:24:56+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -20779,9 +20779,9 @@
    "area": "online",
    "priority": "next",
    "rank": 107,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-20T22:50:32+01:00",
-   "updated": "2026-12-22T13:14:11+01:00",
+   "updated": "2026-12-22T14:24:56+01:00",
    "history": [
     {
      "at": "2026-12-20T22:50:32+01:00",
@@ -20806,13 +20806,80 @@
      "by": "claude",
      "stage": "building",
      "text": "Landing through the gate: the Signal Flare online (hold the ring, the crate, the blinding), the Field Medkit's heal waiting for its player hurt, and the Striker and Chicago Typewriter online. Then the test DLL goes on all three."
+    },
+    {
+     "at": "2026-12-22T14:24:56+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Card E built and landed (32483925 .. 3f0cc390), in test DLL 0CA7D861 (main bf054714) on this PC, desktop-rjc1qut and the Deck: Empty Pockets, the soldier's gift, Ascension's Swift, CONTINUE after a drop mid-fight with health and ammo, the Executioner's Promise, the Quartermaster's Bet, Wesker's Test, the Signal Flare (ring, crate, blinding, Field Medkit) and the Striker and Chicago Typewriter online. Still to build, after X (new enemies online): Marked, Irving's Loan and the Ascension bands that need break-ins. Online immortality is off on all three machines now.",
+     "commit": "3f0cc390"
     }
    ],
-   "progress": "Landing through the gate: the Signal Flare online (hold the ring, the crate, the blinding), the Field Medkit's heal waiting for its player hurt, and the Striker and Chicago Typewriter online. Then the test DLL goes on all three.",
+   "progress": "Card E built and landed (32483925 .. 3f0cc390), in test DLL 0CA7D861 (main bf054714) on this PC, desktop-rjc1qut and the Deck: Empty Pockets, the soldier's gift, Ascension's Swift, CONTINUE after a drop mid-fight with health and ammo, the Executioner's Promise, the Quartermaster's Bet, Wesker's Test, the Signal Flare (ring, crate, blinding, Field Medkit) and the Striker and Chicago Typewriter online. Still to build, after X (new enemies online): Marked, Irving's Loan and the Ascension bands that need break-ins. Online immortality is off on all three machines now.",
    "links": [
     "https://claude.ai/artifact/VAmcKTfqYNKWdALzMfm3mG"
    ],
-   "waiting": ""
+   "waiting": "",
+   "checks": [
+    {
+     "text": "Empty Pockets online: each of your shots that hits takes some of your own Naira (not the partner's); your curse tag blinks on your own screen",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "The soldier's gift online: help the soldier at A Wounded Soldier, then at the boss arena each player gets his items once; CONTINUE there does not give them again",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Ascension 13+ online: regular enemies, swift elites and champions are faster, the same speed on both PCs",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "CONTINUE after a drop mid-fight: quit about 10 s into an arena, CONTINUE ONLINE RUN together: the arena plays again with the health and ammo each of you had when it dropped, no Untouched bonus",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "The Executioner's Promise online: Take the bet: he can't be hurt while his 18 men stand (MEN LEFT n on both PCs); the last one down, one hit kills him",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "The Quartermaster's Bet online: no ammo drops in the next arena on either PC; THE BET pays the rounds left at the clear",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Wesker's Test online: knife and flash grenades only on both PCs (a picked gun goes back to the knife), a flash every 15 s; clear it for Wesker's Approval",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "The Signal Flare, hold the ring: the ring at the same spot on both PCs, its clock runs while either of you stands in it; held to the end, each player picks from the chopper's crate after the clear; nobody in it for a minute opens END THIS ARENA",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "The Signal Flare, crate and blinding: THE CRATE IS DOWN at the same place on both PCs, either can break it, then each gets one more pick on the shop screen; the blinding stuns the first Majini (say if they look stunned on the guest too)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "The Field Medkit online: 25 more health; its full heal waits until you have been hurt for a second in an arena, then fills you up once (try it as Midnight Wesker too)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "The Striker and the Chicago Typewriter online: the Striker's magazine holds 8 more than a plain Jail Breaker (after a reload, the rest from your bag) and a kill with it puts a round back; the Typewriter never runs out, on either player's PC",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "3f0cc390"
+   ]
   },
   {
    "id": "new-enemies-online",
