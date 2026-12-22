@@ -918,3 +918,50 @@ TEST_CASE("The Sewers' empty cells' walk mesh: the press's top shut, the floor o
         CHECK(ground.halfX == 290.0f);
     }
 }
+
+TEST_CASE("Online, The Sewers' players stand on its floor: the start is looked at again as the fight begins (Discord 1584566990960464023)",
+          "[softlocks][sewers][online]") {
+    // maps.json lin_sewers: the start (the host's) and start2 (the guest's). The game's own spot as the area loads is about
+    // the origin: within 10 m of both and on their level, so the look as the match started found nothing to do.
+    const float start[3] = {222.9f, 0.0f, 105.9f}, start2[3] = {301.8f, 0.0f, 314.0f};
+    const auto at = [](const float (&s)[3], float x, float y, float z) { return StandsAtStart(x - s[0], y - s[1], z - s[2], kStartTolerance); };
+    CHECK(at(start, 0, 0, 0));
+    CHECK(at(start2, 0, 0, 0));
+    // Two seconds on they are under the level: every solo log's "arena start: player 12.0 m from the start (11.7 m below)",
+    // the report's MOVE MEs, the host's "from 0 -1490 0" and the guest's "from 28 -1260 10". A second look moves them.
+    CHECK_FALSE(at(start, 0, -1170, 0));
+    CHECK_FALSE(at(start, 0, -1490, 0));
+    CHECK_FALSE(at(start2, 28, -1260, 10));
+    CHECK_FALSE(at(start, 222.9f, -41.0f, 105.9f));  // a step down is another level
+    CHECK(at(start, 222.9f, -40.0f, 105.9f));
+    CHECK_FALSE(at(start, 222.9f + 1001.0f, 0, 105.9f));  // another entrance of the area
+
+    // The looks of the report's arena 3 on the host (adapter.log 14:29:49.558 match detected, 14:29:51.665 the continuation's
+    // phase 0, 14:29:52.927 the fight's phase 1).
+    OnlineStartChecks c;
+    CHECK(OnlineStartCheckDue(c, 12, 2) == OnlineStartCheck::MatchStart);  // arena 2's won phase still shown
+    OnlineStartCheckDone(c, OnlineStartCheck::MatchStart);                  // at the game's spot: nothing to do
+    CHECK(OnlineStartCheckDue(c, 12, 2) == OnlineStartCheck::None);
+    CHECK(OnlineStartCheckDue(c, 12, 0) == OnlineStartCheck::None);
+    CHECK(OnlineStartCheckDue(c, 12, 1) == OnlineStartCheck::ArenaStart);  // the fight begins: under the level, moved
+    CHECK(OnlineStartCheckDue(c, 12, 1) == OnlineStartCheck::ArenaStart);  // not placed yet: again on the next tick
+    OnlineStartCheckDone(c, OnlineStartCheck::ArenaStart);
+    for (const int phase : {1, 2, 3, 1}) CHECK(OnlineStartCheckDue(c, 12, phase) == OnlineStartCheck::None);  // once a match
+
+    // The next match: a fight phase left over from the last arena is not its beginning.
+    CHECK(OnlineStartCheckDue(c, 13, 1) == OnlineStartCheck::MatchStart);
+    OnlineStartCheckDone(c, OnlineStartCheck::MatchStart);
+    CHECK(OnlineStartCheckDue(c, 13, 1) == OnlineStartCheck::None);
+    CHECK(OnlineStartCheckDue(c, 13, 0) == OnlineStartCheck::None);
+    CHECK(OnlineStartCheckDue(c, 13, 1) == OnlineStartCheck::ArenaStart);
+
+    // A player the game has not placed by the fight's start: the match's look first, then the fight's at once.
+    CHECK(OnlineStartCheckDue(c, 14, 0) == OnlineStartCheck::MatchStart);
+    CHECK(OnlineStartCheckDue(c, 14, 1) == OnlineStartCheck::MatchStart);
+    OnlineStartCheckDone(c, OnlineStartCheck::MatchStart);
+    CHECK(OnlineStartCheckDue(c, 14, 1) == OnlineStartCheck::ArenaStart);
+
+    // Not a campaign area (the match's look never done): no look as the fight begins either.
+    CHECK(OnlineStartCheckDue(c, 15, 0) == OnlineStartCheck::MatchStart);
+    CHECK(OnlineStartCheckDue(c, 15, 1) == OnlineStartCheck::MatchStart);
+}

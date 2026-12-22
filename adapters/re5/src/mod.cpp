@@ -15975,10 +15975,6 @@ void RestockAtClear(const char* when) {
     });
 }
 
-constexpr float kStartTolerance = 1000.0f;  // engine units (10 m) from the map's start
-constexpr float kStartLevel = 40.0f;        // or another level there (s204: the boat under the ledge)
-constexpr float kEditedStartTolerance = 150.0f;  // a start set in the map editor: where it was set
-
 // The skin build's maximum health (M8: Barry, Midnight Wesker) times the health a run gained
 // (Excella). Applied at an arena's start (health then full; a stage change restores the carried
 // health after this) and whenever the gains change: a rise also adds to the current health.
@@ -16083,7 +16079,7 @@ bool MoveUnitToStart(std::uintptr_t unit, const std::array<double, 3>& start, fl
     const float dy = ReadOr<float>(unit + re5::off::kUnitPosition + 4, 0.0f) - to[1];
     const float dz = ReadOr<float>(unit + re5::off::kUnitPosition + 8, 0.0f) - to[2];
     const float distance = std::sqrt(dx * dx + dy * dy + dz * dz);
-    if (distance <= tolerance && std::fabs(dy) <= kStartLevel) return true;
+    if (StandsAtStart(dx, dy, dz, tolerance)) return true;  // player_rescues.h
     const int copies = engine::WarpUnit(unit, to);
     if (copies == 0) {
         // Not placed by the game yet (or not safely movable): tried again on the next tick.
@@ -16145,8 +16141,9 @@ const rm::MapDef* OnlineCampaignMap() {
 
 // An online campaign area puts each player at one of its entrances, as the campaign does: each machine moves its own player
 // to the map's start (its partner's copy follows over the network), the host to the start, the guest to player 2's (else the
-// host's), as maps.json has them on both machines. True when there is nothing more to do.
-int g_onlineStartMovedGeneration = -1;
+// host's), as maps.json has them on both machines. True when there is nothing more to do. Looked at as the match starts and
+// again as its arena's fight begins (player_rescues.h OnlineStartChecks: The Sewers' own spot has no floor under it).
+OnlineStartChecks g_onlineStartChecks;
 bool MoveOnlineToCampaignStart(const rm::MapDef& map, const char* when) {
     const auto work = engine::ReadGameWork();
     if (!work || !work->object) return false;
@@ -41322,9 +41319,13 @@ private:
             MoveToMapStart("match start")) {
             g_startMovedGeneration = g->matchGeneration;
         }
-        if (g->match.inMatch && !g->run->HasActiveRun() && g_onlineStartMovedGeneration != g->matchGeneration) {
-            if (const rm::MapDef* area = OnlineCampaignMap(); area && MoveOnlineToCampaignStart(*area, "online match start"))
-                g_onlineStartMovedGeneration = g->matchGeneration;
+        if (g->match.inMatch && !g->run->HasActiveRun()) {
+            const OnlineStartCheck due = OnlineStartCheckDue(g_onlineStartChecks, g->matchGeneration, g->onlineWave.displayPhase);
+            if (due != OnlineStartCheck::None) {
+                const char* when = due == OnlineStartCheck::MatchStart ? "online match start" : "online arena start";
+                if (const rm::MapDef* area = OnlineCampaignMap(); area && MoveOnlineToCampaignStart(*area, when))
+                    OnlineStartCheckDone(g_onlineStartChecks, due);
+            }
         }
         if (!OnlineMapTravelOn() && !autopilot::ReturningFromOnlineMatch() && autopilot::OnlineEntryStatus() != autopilot::OnlineEntryPhase::Idle &&
             g->match.inMatch && IsOnlineMercenaries()) {

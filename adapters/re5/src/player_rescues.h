@@ -164,4 +164,48 @@ inline CheatDeathStep CheatDeathOutcome(int hp, int hpMax, int scaled, int leave
     return {0, share > hp ? share : 0};
 }
 
+// ---- An online campaign area's start (Discord "The Sewers Coop Glitch" 1584566990960464023, MrPatriot, 0.3.9j) -----------
+// "You go through the floor constantly even when it respawns you, you just fall through the floor again. We had to use the
+// 'move me' option to fix it." A campaign area puts both players at the game's own spot as it loads; on The Sewers that spot
+// is 2.5 m from the map's start at its level, over no floor: the player drops 12 to 22 m under the level within two seconds
+// (every solo log: "arena start: player 12.0 m from the start (11.7 m below)"). Solo looks twice, as the match starts and as
+// the arena starts, and the second look moved the player. Online looked only as the match started, while both still stood at
+// that spot: "near the start" and done, then both fell (the host's MOVE ME "from 0 -1490 0", the guest's "from 28 -1260 10").
+// Online now looks twice as well: as the match starts, and again as the arena's fight begins (its phase turns to the fight's
+// after being anything else in this match: a phase left over from the last arena is not a beginning). Each PC moves its own
+// player (mod.cpp MoveOnlineToCampaignStart); the partner's copy follows over the network as for MOVE ME.
+inline constexpr int kOnlineFightPhase = 1;  // the online arena's display phase while its fight is on (mod.cpp onlineWave)
+
+// Where a player counts as at a map's start (mod.cpp MoveUnitToStart; `dx dy dz` their position less the start's).
+inline constexpr float kStartTolerance = 1000.0f;       // engine units (10 m) from the map's start
+inline constexpr float kStartLevel = 40.0f;             // or another level there (s204: the boat under the ledge)
+inline constexpr float kEditedStartTolerance = 150.0f;  // a start set in the map editor: where it was set
+inline bool StandsAtStart(float dx, float dy, float dz, float tolerance) {
+    return std::sqrt(dx * dx + dy * dy + dz * dz) <= tolerance && std::fabs(dy) <= kStartLevel;
+}
+
+enum class OnlineStartCheck { None, MatchStart, ArenaStart };
+
+struct OnlineStartChecks {
+    int generation = -1;     // the match these are for
+    bool matchDone = false;  // the look as the match started is made (or found nothing to do)
+    bool waited = false;     // this match had a phase other than the fight's: the arena had not begun yet
+    bool arenaDone = false;  // the look as the fight began is made
+};
+
+// The look due at this tick of match `generation` with the arena's display phase `phase` (None: none). It stays due until
+// OnlineStartCheckDone (a player the game has not placed yet is looked at again on the next tick).
+inline OnlineStartCheck OnlineStartCheckDue(OnlineStartChecks& c, int generation, int phase) {
+    if (c.generation != generation) c = {generation};
+    if (phase != kOnlineFightPhase) c.waited = true;
+    if (!c.matchDone) return OnlineStartCheck::MatchStart;
+    if (!c.arenaDone && c.waited && phase == kOnlineFightPhase) return OnlineStartCheck::ArenaStart;
+    return OnlineStartCheck::None;
+}
+
+inline void OnlineStartCheckDone(OnlineStartChecks& c, OnlineStartCheck which) {
+    if (which == OnlineStartCheck::MatchStart) c.matchDone = true;
+    if (which == OnlineStartCheck::ArenaStart) c.arenaDone = true;
+}
+
 }  // namespace rmre5
