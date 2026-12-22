@@ -28,6 +28,7 @@
 #include "contract_card.h"
 #include "native_menu.h"
 #include "round_bet.h"
+#include "online_flare.h"
 #include "online_weapons_rule.h"
 #include "online_arena_codec.h"
 #include "intermission_item_icons.h"
@@ -233,6 +234,13 @@ public:
         t.naira = d.contractNaira;
         return weaponsrule::ClearLine(weaponsrule::Settle(t, d.contractDone));
     }
+    // The Signal Flare's line as solo's (2026-12-22, card E; signal_flare.h HoldLine, CrateLine): the ring held or lost, the
+    // crate taken, left or never down; its title from this PC's stops.json.
+    static nativemenu::StageClear::Line FlareLine(const netprobe::ArenaClearDetail& d, const rm::Content* content) {
+        const std::string title = content != nullptr ? online_flare::Title(content->stops()) : std::string();
+        if (d.contractTarget == 1) return flare::HoldLine(title, d.contractDone ? 1.0 : 0.0, 1.0);
+        return flare::CrateLine("", d.contractDone, d.contractTarget != 3);
+    }
     // The run's end as solo's (2026-12-21): runend::Build on the host's run and this PC's banking (online_screens::WithBank),
     // each arena named from this PC's content. `id`: the screen's, non-zero.
     static nativemenu::RunEnd RunEndOf(const rm::RunSummary& s, const std::vector<std::string>& names, const rm::Content& content,
@@ -335,6 +343,8 @@ public:
                                                                                result.detail->contractNaira, result.cut)));
             else if (result.detail && result.detail->contract == netprobe::kRuleDetail)  // Wesker's Test (2026-12-22)
                 stageClear_.did.push_back(RuleLine(*result.detail, content_.get()));
+            else if (result.detail && result.detail->contract == netprobe::kFlareDetail)  // the Signal Flare (2026-12-22)
+                stageClear_.did.push_back(FlareLine(*result.detail, content_.get()));
             else if (result.detail && result.detail->contract) stageClear_.did.push_back(ContractLine(*result.detail, result.cut));
         }
         return true;

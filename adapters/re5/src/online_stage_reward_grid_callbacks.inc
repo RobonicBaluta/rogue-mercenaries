@@ -69,15 +69,17 @@ online_stage::RewardGridCallbacks MakeOnlineRewardGridCallbacks(OnlineRewardGrid
     };
     callbacks.verifyEffects = [ctx](int seat, const online_reward::Offer& offer, const rm::RunSnapshot& selected,
                                     const std::optional<online_run::GrantBatch>& grants) {
-        if (seat < 0 || seat > 1 || !selected.reward_chosen) return false;
+        // Chosen; or chosen with the Signal Flare's crate's pick next (2026-12-22, card E: the core's NextPickOrShop offers it
+        // at once, on the shop's screen online).
+        if (seat < 0 || seat > 1 || (!selected.reward_chosen && !selected.crate_pick)) return false;
         // The stock run can queue an item from a perk or arena clear before
         // the reward is chosen. Those items use the same owner delivery as
         // the reward's own item and must stay in the pending batch until ACK.
         const bool itemReward = grants && std::any_of(grants->items.begin(), grants->items.end(),
             [](const rm::ItemGrant& item) { return item.source == "reward"; });
         if (grants && (!grants->revision || grants->items.empty())) return false;
-        const bool gun = offer.kind == "weapon" || offer.kind == "named";  // a named gun: its base gun's item (2026-12-11)
-        if (offer.kind == "named" && itemReward && ctx) {  // once a seat an arena (this runs each poll)
+        // A named gun: its base gun's item (2026-12-11). Logged once a seat an arena (this runs each poll).
+        if (offer.kind == "named" && itemReward && ctx) {
             static std::uint64_t toldEpoch = 0;
             static unsigned told = 0;
             if (toldEpoch != ctx->epoch) {
@@ -90,8 +92,7 @@ online_stage::RewardGridCallbacks MakeOnlineRewardGridCallbacks(OnlineRewardGrid
                         seat, offer.id.c_str());
             }
         }
-        // Naira and a refine (the host's run changed the gun) put nothing in the grid; an item and a gun do.
-        return ((offer.kind == "supplies" || offer.kind == "refine") && !itemReward) || ((offer.kind == "item" || gun) && itemReward);
+        return online_reward::EffectsMatch(offer.kind, itemReward);
     };
     callbacks.makePlan = [ctx](int seat, const online_inventory::Inventory& grid, const rm::RunSnapshot&,
                                  const std::optional<online_run::GrantBatch>& grants)

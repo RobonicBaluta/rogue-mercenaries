@@ -146,6 +146,9 @@ inline std::optional<View> RunView(online_run::HostSession& session, int seat, d
     }
     // A stop's pick is no shop (2026-12-09): no shop after a stop, as offline.
     const bool stopPick = session.controller()->state().stop_pick;
+    // The Signal Flare's crate broken open in the arena (2026-12-22, card E): each player's pick from it after their reward, on
+    // this screen as a stop's pick is (RunState::crate_picking; the host's PickAtStop).
+    const bool cratePick = run->crate_pick;
     const bool hasShop = run->phase == rm::Phase::Shop || (run->phase == rm::Phase::RewardSelection && run->reward_chosen && !stopPick);
     // After a stop (its bench's element re-pick): the gun's element before the route vote.
     const bool afterStop = session.LastStop().has_value() && run->phase == rm::Phase::RouteSelection && !session.RouteVoteForSeat(seat);
@@ -173,8 +176,8 @@ inline std::optional<View> RunView(online_run::HostSession& session, int seat, d
     } else if (session.StopGrantsPending(seat)) {
         view.phase = Phase::Waiting;
         view.status = "What the stop gives you is on its way.";
-    } else if (stopPick && run->phase == rm::Phase::RewardSelection && !run->reward_chosen) {
-        // The seat's own pick after the stop (its own offer: its perks, guns and build decide it).
+    } else if ((stopPick || cratePick) && run->phase == rm::Phase::RewardSelection && !run->reward_chosen) {
+        // The seat's own pick after the stop (its own offer: its perks, guns and build decide it), or from the crate.
         view.phase = Phase::Pick;
         for (std::size_t i = 0; i < run->reward_offers.size(); ++i) {
             const auto& o = run->reward_offers[i];
@@ -192,7 +195,7 @@ inline std::optional<View> RunView(online_run::HostSession& session, int seat, d
             PutGunTraits(row, o);
         }
         if (!view.count) return std::nullopt;
-        view.status = "Your own pick from the stop.";
+        view.status = cratePick ? "Your pick from the chopper's crate." : "Your own pick from the stop.";
     } else if (stopPick && run->phase == rm::Phase::RewardSelection) {
         view.phase = Phase::Waiting;
         view.status = "Your partner is making their pick.";

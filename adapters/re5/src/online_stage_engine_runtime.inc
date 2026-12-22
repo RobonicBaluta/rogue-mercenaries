@@ -1589,12 +1589,15 @@ void DriveOnlineStage(double now) {
     if (!wave.isHost) {
         static struct {
             std::uint64_t epoch = 0;
-            bool hunter = false, timed = false, timeUp = false;
+            bool hunter = false, timed = false, timeUp = false, hold = false;
+            int left = 0;  // the clock's last tenths (a hold ends on time only held to the end)
         } seen;
         if (seen.epoch != startup.epoch) seen = {startup.epoch};
         if (currentHud && currentHud->stop) {
             const auto& st = *currentHud->stop;
             seen.timed = st.timeLimit > 0;
+            seen.hold = st.fight == netprobe::ArenaStop::kHold;
+            seen.left = st.timeLeftTenths;
             if (st.hunterIn && !seen.hunter) {
                 seen.hunter = true;
                 const auto* map = g->content ? g->content->FindMapByStage(host::OnlineStageKey()) : nullptr;
@@ -1606,8 +1609,11 @@ void DriveOnlineStage(double now) {
         }
         if (wave.displayPhase == 2 && seen.timed && !seen.timeUp) {
             seen.timeUp = true;
-            OnlinePickupNotice("TIME UP   FIGHT SURVIVED", now);
-            RM_LOGI("online stop: guest: the timed fight ended on the host's time");
+            // The Signal Flare's hold (2026-12-22, card E) ends on time only once held: the host's own notice; ended otherwise, none.
+            if (!seen.hold) OnlinePickupNotice("TIME UP   FIGHT SURVIVED", now);
+            else if (seen.left <= 10) OnlinePickupNotice("RING HELD   THE CHOPPER IS HERE", now);
+            RM_LOGI("online stop: guest: the %s ended %s", seen.hold ? "hold" : "timed fight",
+                    !seen.hold || seen.left <= 10 ? "on the host's time" : Fmt("with %.1f s left to hold (ended early)", seen.left / 10.0).c_str());
         }
     }
     const bool fighting = wave.displayPhase == 1 && !startup.wonStart;  // a won arena's reward coming back: nothing placed
@@ -1710,9 +1716,12 @@ void DriveOnlineStage(double now) {
                 RM_LOGI("online stage clear: %s: arena %d, best chain %u, hits %u, deaths %u, contract %s%s, %zu achievement lines",
                         wave.isHost ? "host" : "guest", wave.arenaNumber, d->bestChain, d->hits, d->deaths,
                         d->contract == 1 ? "melee" : d->contract == 2 ? "no hit" : d->contract == netprobe::kBetDetail ? "none, the bet"
-                        : d->contract == netprobe::kRuleDetail ? (d->contractTarget == 1 ? "none, the knife's rule" : "none, the handguns' rule") : "none",
+                        : d->contract == netprobe::kRuleDetail ? (d->contractTarget == 1 ? "none, the knife's rule" : "none, the handguns' rule")
+                        : d->contract == netprobe::kFlareDetail ? (d->contractTarget == 1 ? "none, the flare's ring" : "none, the flare's crate") : "none",
                         d->contract == netprobe::kBetDetail ? Fmt(" (%u rounds kept, %u Naira)", d->contractTarget, d->contractNaira).c_str()
                         : d->contract == netprobe::kRuleDetail ? Fmt(" (%s, %u Naira)", d->contractDone ? "passed" : "failed", d->contractNaira).c_str()
+                        : d->contract == netprobe::kFlareDetail
+                            ? (d->contractTarget == 3 ? " (it never stood)" : d->contractDone ? (d->contractPick ? " (done, its pick next)" : " (done)") : " (missed)")
                         : d->contract ? (d->contractDone ? " (met)" : " (failed)") : "",
                         mine.did.size());
             } else {

@@ -117,6 +117,7 @@ struct OnlineSupply {
         partner = m->crate;
         if (host) {
             guestRounds = m->rounds;
+            if (m->flareCrate) OnlineFlareGuestBroke(epoch);  // the Signal Flare's crate, broken open on the guest's PC
             return;
         }
         heard = true;
@@ -140,7 +141,7 @@ struct OnlineSupply {
             }
             const auto bit = UINT64_C(1) << i;
             out[i] = ((g_onlineChests.state.sites & bit) && !(g_onlineChests.state.opened & bit)) ||
-                     (partner.state != State::None && partner.spot == i);
+                     (partner.state != State::None && partner.spot == i) || OnlineFlareKeepsFree(spots[i]);
             for (std::size_t s = 0; s < std::min<std::size_t>(glasses.siteCount, glasses.sites.size()); ++s) {
                 const auto& at = glasses.sites[s].at;
                 out[i] = out[i] || std::hypot(at[0] - spots[i][0], at[2] - spots[i][2]) < 100.0;
@@ -331,8 +332,10 @@ struct OnlineSupply {
             m.guestToll = cursetoll::ToWire(guestOwes);  // with the next message: three times a second, not one a shot
         } else {
             m.rounds = std::clamp(ownRounds, -1, 0xFFFF);  // with the next message too: a shot changes it
+            m.flareCrate = OnlineFlareBrokenHere(epoch);
         }
         const bool changed = !sent.sequence || m.crate.state != sent.crate.state || m.crate.spot != sent.crate.spot ||
+                             m.flareCrate != sent.flareCrate ||
                              m.fightArena != sent.fightArena || m.guestSupplyLine != sent.guestSupplyLine ||
                              m.noAmmoDrops != sent.noAmmoDrops || m.guestTakePercent != sent.guestTakePercent || m.curses != sent.curses;
         if (now < retryAt || (!changed && now < nextSend)) return;

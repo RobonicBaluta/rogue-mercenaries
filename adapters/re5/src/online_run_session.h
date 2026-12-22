@@ -28,6 +28,7 @@
 #include "online_arena_pool.h"
 #include "online_bosses.h"
 #include "online_chest_codec.h"
+#include "online_flare.h"
 #include "online_inventory_codec.h"
 #include "online_start_at.h"
 #include "online_stop_vote.h"
@@ -736,10 +737,13 @@ public:
         return std::nullopt;
     }
 
+    // The director's chests by their place on the content's map, the one both PCs stand them at (online_arena_chests.inc): the
+    // director's own list can lack a spot (the Signal Flare's ring or crate, RunController::BeginArena), which would shift the rest.
     std::uint64_t ChestSites() const {
         if (!run_ || !run_->director()) return 0;
         const auto& director = *run_->director();
-        const auto& points = director.map().chests;
+        const rm::MapDef* shared = content_ ? content_->FindMapByStage(director.map().stage) : nullptr;
+        const auto& points = shared ? shared->chests : director.map().chests;
         std::uint64_t sites = 0;
         for (const auto& selected : director.chests()) {
             const auto it = std::find(points.begin(), points.end(), selected);
@@ -996,9 +1000,13 @@ public:
         S st;
         const auto& arena = run_->state().arenas.back();
         const rm::StopArenaMods& stop = arena.stop;
-        st.fight = stop.fight == "ambush" ? S::kAmbush : stop.fight == "champion" ? S::kChampion : stop.fight == "swarm" ? S::kSwarm : S::kNoFight;
-        if (st.fight == S::kAmbush || st.fight == S::kSwarm) {
-            st.timeLimit = static_cast<std::uint16_t>(std::clamp<long>(std::lround(arena.time_limit), 1L, 600L));
+        st.fight = stop.fight == "ambush" ? S::kAmbush : stop.fight == "champion" ? S::kChampion : stop.fight == "swarm" ? S::kSwarm
+                 : stop.fight == "hold" && stop.hold_seconds > 0.0 ? S::kHold : S::kNoFight;
+        if (st.fight == S::kAmbush || st.fight == S::kSwarm || st.fight == S::kHold) {
+            // The flare's hold: its clock in all, what is left of it (RunController::ArenaTimeLeft: it runs while someone
+            // stands in the ring).
+            const double limit = st.fight == S::kHold ? stop.hold_seconds : arena.time_limit;
+            st.timeLimit = static_cast<std::uint16_t>(std::clamp<long>(std::lround(limit), 1L, 600L));
             const double left = TimeLeft(now).value_or(0.0);
             st.timeLeftTenths = static_cast<std::uint16_t>(std::clamp<long>(std::lround(left * 10.0), 0L, static_cast<long>(st.timeLimit) * 10L));
         }
@@ -1015,6 +1023,16 @@ public:
             st.contract = S::kGuards;
             st.contractTarget = static_cast<std::uint16_t>(std::clamp(run_->ChampionGuards(), 1, 500));
             st.contractCount = static_cast<std::uint16_t>(std::clamp(men, 0, static_cast<int>(st.contractTarget)));
+        } else if (const auto flare = FlareHud(arena); flare && st.fight == S::kHold) {
+            // The Signal Flare (2026-12-22, card E; online_flare.h): the ring's spot and whether someone stands in it.
+            st.contract = S::kFlare;
+            st.contractTarget = static_cast<std::uint16_t>(flare->first);
+            st.contractCount = static_cast<std::uint16_t>(flare->second);
+        } else if (flare && st.fight == S::kNoFight) {
+            // ... the crate's spot and state, or the Majini blinded at the start.
+            st.contract = S::kFlare;
+            st.contractTarget = static_cast<std::uint16_t>(flare->first);
+            st.contractCount = static_cast<std::uint16_t>(flare->second);
         } else if (stop.round_pay > 0) {
             // The Quartermaster's Bet (2026-12-22, card E): the Naira a round and the team's rounds at the last count, for both
             // PCs' card.
@@ -1035,6 +1053,46 @@ public:
         if (st == S{}) return std::nullopt;
         return st;
     }
+
+    // The Signal Flare's part of the stop block (online_flare.h): a hold's ring spot and 1 while someone stands in it; the
+    // crate's spot and state; 0 and the Majini blinded for the blinding at the start. None when the arena has none of them, or
+    // a hold's or crate's spot is not one of the map's own (a map editor's point: the guest could not find it).
+    std::optional<std::pair<int, int>> FlareHud(const rm::ArenaMetrics& arena) const {
+        const rm::StopArenaMods& stop = arena.stop;
+        const rm::MapDef* director = DirectorMap();
+        const rm::MapDef* map = director && content_ ? content_->FindMapByStage(director->stage) : nullptr;
+        if (stop.hold_seconds > 0.0 && stop.fight == "hold")
+            return std::pair<int, int>{map && arena.ring ? online_flare::SpotCode(*map, *arena.ring) : 0, ringIn_ ? 1 : 0};
+        if (stop.crate) {
+            const int code = map && arena.crate_spot ? online_flare::SpotCode(*map, *arena.crate_spot) : 0;
+            if (code <= 0) return std::nullopt;
+            const auto state = arena.crate_taken ? online_flare::Crate::Taken : flareCrate_;
+            return std::pair<int, int>{code, static_cast<int>(state)};
+        }
+        if (stop.blind_seconds > 0.0) return std::pair<int, int>{0, std::clamp(flareBlinded_, 0, 1000)};
+        return std::nullopt;
+    }
+    // The hold: whether either player stands in the ring as the host's PC sees them, and the step its clock runs (the adapter's
+    // frame, flare::HoldStep); none outside a hold.
+    void NoteRing(bool someoneIn, double step) {
+        const auto* stop = ArenaStop();
+        if (!stop || stop->fight != "hold" || stop->hold_seconds <= 0.0) return;
+        ringIn_ = someoneIn;
+        if (step > 0.0) run_->NoteHold(step);
+    }
+    bool RingIn() const { return ringIn_; }
+    // The crate: its statue on the host's PC stood, or never will (online_flare::HostCrate); broken open on either PC, taken
+    // for both (RunController::TakeStopCrate: each player's pick after their reward). False when it was not there to take.
+    void NoteFlareCrate(online_flare::Crate state) {
+        if (state == online_flare::Crate::Standing || state == online_flare::Crate::Lost) flareCrate_ = state;
+    }
+    bool TakeFlareCrate() { return active() && run_->TakeStopCrate(); }
+    online_flare::Crate FlareCrate() const {
+        return active() && !run_->state().arenas.empty() && run_->state().arenas.back().crate_taken ? online_flare::Crate::Taken : flareCrate_;
+    }
+    // The blinding at the start: the Majini the host's PC blinded so far, for the guest's notice.
+    void NoteBlinded(int count) { flareBlinded_ = std::max(flareBlinded_, count); }
+    int FlareBlinded() const { return flareBlinded_; }
 
     // A seat's incoming damage for the wire, while its arena runs.
     std::optional<netprobe::ArenaIncoming> SeatIncoming(int seat) const {
@@ -1223,10 +1281,11 @@ public:
     const rm::StopArenaMods* ArenaStop() const {
         return active() && !run_->state().arenas.empty() ? &run_->state().arenas.back().stop : nullptr;
     }
-    // A timed fight's time left (an ambush, a swarm), by the run's own clock; none for any other arena.
+    // A timed fight's time left (an ambush, a swarm; the Signal Flare's hold: what is left of its ring's clock), by the run's
+    // own clock; none for any other arena.
     std::optional<double> TimeLeft(double now) const {
         const auto* stop = ArenaStop();
-        if (!stop || (stop->fight != "ambush" && stop->fight != "swarm") || !std::isfinite(now)) return std::nullopt;
+        if (!stop || (stop->fight != "ambush" && stop->fight != "swarm" && stop->fight != "hold") || !std::isfinite(now)) return std::nullopt;
         return run_->ArenaTimeLeft(now);
     }
     // A timed fight's time is up: its next FinishArena ends it as cleared (its prize paid, as solo's: the enemies left
@@ -1317,6 +1376,7 @@ public:
                 case CommandKind::ChooseReward:
                     result = ResultsReady(command.seat) ? run_->ChooseReward(command.choice)
                         : rm::Status::Error(rm::ErrorCode::WrongPhase, "this player is viewing results");
+                    if (result.ok()) KeepTakeHeals(command.seat);
                     break;
                 case CommandKind::RerollReward:
                     result = ResultsReady(command.seat) ? run_->RerollReward()
@@ -1447,6 +1507,13 @@ public:
         tolls_ = {};
         earnedHealHp_ = {};
         unpricedKillHeals_ = {};
+        // A perk's heal on taking it (the Signal Flare's Field Medkit) heals its player in this arena, as a kill's heal does
+        // (SettleKillHeals: priced by the seat's maximum, then each PC heals its own player, ServiceOnlineHeals).
+        for (std::size_t seat = 0; seat < takeHeals_.size(); ++seat)
+            if (!takeHeals_[seat].empty()) unpricedKillHeals_[seat].push_back(std::exchange(takeHeals_[seat], {}));
+        ringIn_ = false;
+        flareCrate_ = online_flare::Crate::Coming;
+        flareBlinded_ = 0;
         openedChests_ = 0;
         routeVotes_.fill(-1);
         resolvedRouteVote_ = -1;
@@ -1574,6 +1641,14 @@ public:
         return went;
     }
 
+    // Under the seat's scope: its reward chosen, the shop next; or chosen with the Signal Flare's thrown crate's pick next (the
+    // core's NextPickOrShop offers it at once: RewardSelection again, the seat's crate_picking bit set; 2026-12-22, card E).
+    bool RewardSettles() const {
+        const auto& s = run_->state();
+        return run_->CanShop() ||
+               (s.active && s.phase == rm::Phase::RewardSelection && ((s.crate_picking >> std::clamp(s.active_seat, 0, 3)) & 1) != 0);
+    }
+
     // Grants are selected by the core, but have not been applied to game
     // inventory. This stable batch may be resent until acknowledged; the
     // receiving device must also deduplicate by session, seat and revision.
@@ -1586,8 +1661,12 @@ public:
         if (!scope.ok()) return std::nullopt;
         auto items = run_->ConsumeItemGrants();
         if (items.empty()) return std::nullopt;
+        // The Signal Flare's hold: its crate's pick is the arena's reward (RunController::BuildStopPick), delivered as one (a
+        // thrown crate's pick never gets here: PickAtStop queues it for the stop's delivery at once).
+        for (auto& item : items)
+            if (item.source == "stop_crate") item.source = "reward";
         state.pending = GrantBatch{++state.lastRevision, std::move(items)};
-        state.rewardSettlementEligible = run_->CanShop() &&
+        state.rewardSettlementEligible = RewardSettles() &&
             std::none_of(state.pending->items.begin(), state.pending->items.end(),
                          [](const rm::ItemGrant& item) { return item.source == "shop" || item.source == "start"; });
         return state.pending;
@@ -1629,7 +1708,7 @@ public:
         if (!state.pending || state.pending->revision != revision || !state.rewardSettlementEligible ||
             (!overflowCounts.empty() && overflowCounts.size() != state.pending->items.size())) return false;
         rm::SeatScope scope(*run_, seat);
-        if (!scope.ok() || !run_->CanShop()) return false;
+        if (!scope.ok() || !RewardSettles()) return false;
         std::vector<int> counts = overflowCounts.empty() ? std::vector<int>(state.pending->items.size(), 0) : overflowCounts;
         auto kept = kept_[static_cast<std::size_t>(seat)];  // (put in place once the rest is paid)
         std::vector<bool> stored(counts.size(), false);
@@ -1997,16 +2076,32 @@ private:
         return rm::Status::Success();
     }
 
-    // The active seat's pick after the stop (its own offer).
+    // The active seat's pick after the stop (its own offer), or from the Signal Flare's crate after its reward (2026-12-22,
+    // card E: RunState::crate_picking, the core's NextPickOrShop).
     rm::Status PickAtStop(int seat, std::size_t choice) {
-        if (!run_->state().stop_pick || run_->phase() != rm::Phase::RewardSelection)
+        const bool crate = (run_->state().crate_picking >> std::clamp(run_->state().active_seat, 0, 3) & 1) != 0;
+        if ((!run_->state().stop_pick && !crate) || run_->phase() != rm::Phase::RewardSelection)
             return rm::Status::Error(rm::ErrorCode::WrongPhase, "no pick after a stop is open");
         const auto status = run_->ChooseReward(choice);
         if (status.ok()) {
+            KeepTakeHeals(seat);
             const std::size_t queued = QueueSeatGrants(seat);
-            if (lastStop_) lastStop_->items[static_cast<std::size_t>(seat)] += queued;
+            if (lastStop_ && !crate) lastStop_->items[static_cast<std::size_t>(seat)] += queued;
         }
         return status;
+    }
+    // What a pick's perk heals on taking it (the crate's Field Medkit), kept for the seat's next arena (BeginNextArena), with
+    // any other heal still waiting in the seat's run then. Only once such a perk was taken: nothing else changes. In the seat's
+    // scope.
+    void KeepTakeHeals(int seat) {
+        if (seat < 0 || seat >= 2 || !content_) return;
+        const auto& waiting = run_->state().heal_requests;
+        if (std::none_of(waiting.begin(), waiting.end(), [&](const rm::HealRequest& h) {
+                const rm::PerkDef* p = content_->FindPerk(h.source);
+                return p != nullptr && p->heal_on_take > 0.0;
+            }))
+            return;
+        for (auto& h : run_->ConsumeHealRequests()) takeHeals_[static_cast<std::size_t>(seat)].push_back(std::move(h));
     }
 
     // The seat's items the core gave since (a stop's or its pick's) into its stop queue; how many.
@@ -2098,6 +2193,12 @@ private:
     std::array<std::vector<rm::ItemGrant>, 2> killGrants_;  // each seat's kills' items not taken yet (TakeKillGrants)
     std::array<std::vector<rm::ItemGrant>, 2> arenaGifts_;  // each seat's gift at this arena's start (TakeArenaGifts)
     bool giftArena_ = false;  // this arena brought the gift (the heartbeat's stop block)
+    // The Signal Flare (online_flare.h): someone in the hold's ring (NoteRing), the crate's statue on the host's PC, the Majini
+    // blinded at the start; each player's heal on taking a perk, for their next arena (KeepTakeHeals).
+    bool ringIn_ = false;
+    online_flare::Crate flareCrate_ = online_flare::Crate::Coming;
+    int flareBlinded_ = 0;
+    std::array<std::vector<rm::HealRequest>, 2> takeHeals_;
     std::array<std::uint32_t, 2> earnedHealHp_{};
     std::shared_ptr<const rm::Content> content_;
     rm::Profile profile_;  // copy, with no persistence sink

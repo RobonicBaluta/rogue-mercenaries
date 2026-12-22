@@ -97,6 +97,20 @@ inline std::string Clip(std::string s, std::size_t limit) {
     return s + "...";
 }
 
+// A chosen reward's effects as its owner's grid must show them (the reward screen's verifyEffects): Naira, a refine (the host's
+// run changed the gun) and a perk (the Signal Flare's crate's, 2026-12-22) put nothing in the grid; an item and a gun (a named
+// gun its base gun) do.
+inline bool EffectsMatch(const std::string& kind, bool itemReward) {
+    if (kind == "supplies" || kind == "refine" || kind == "perk") return !itemReward;
+    return (kind == "item" || kind == "weapon" || kind == "named") && itemReward;
+}
+// The online reward screen's kinds (its delivery's Supports): items, Naira and guns (M11b B5; a named gun, 2026-12-11, its base
+// gun's item in the grid, the host playing its traits) and the refine card (2026-12-19: the host's run refines the gun, as the
+// online shop's refine). Perks stay off it, save the Signal Flare's crate's (ResultsBridge::PublishOffers).
+inline bool OnRewardScreen(const std::string& kind) {
+    return kind == "item" || kind == "supplies" || kind == "weapon" || kind == "named" || kind == "refine";
+}
+
 // The wire's offer of one of the core's reward choices (rm::OfferView's fields). A named gun (weapons.json "named", 2026-12-11,
 // the Online: Next Moves workshop: "Named guns online come as solo's") goes as kind "named" with its named id, so each
 // screen shows it as solo's: its base gun's item and picture, its own name, WEAPON under it. A gun's bonuses (its detail) are

@@ -60,7 +60,8 @@ struct OnlineArenaChests {
             if (!TakeTimeBonusPosition(pos, &unit) || !active || !unit) continue;
             const auto found = std::find(statues.begin(), statues.end(), unit);
             if (found == statues.end()) {
-                (void)OnlineSupplyBroken(unit, now);  // a supply crate's (online_supply_drive.inc), or nothing of ours
+                // The Signal Flare's crate (online_flare_drive.inc), a supply crate's (online_supply_drive.inc), or nothing of ours.
+                if (!OnlineFlareCrateBroken(unit, now)) (void)OnlineSupplyBroken(unit, now);
                 continue;
             }
             const auto site = static_cast<unsigned>(found - statues.begin());

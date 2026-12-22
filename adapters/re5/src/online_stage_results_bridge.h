@@ -93,7 +93,9 @@ public:
             for (std::size_t i = 0; i < s->reward_offers.size(); ++i) {
                 const auto& v = s->reward_offers[i];
                 online_reward::Offer o = online_reward::OfferOf(v.kind, v.id, v.title, v.detail, v.rarity, v.named_id, v.base_id);
-                if (!net_.Supports(o)) continue;
+                // The Signal Flare's crate's pick (2026-12-22, card E) offers its perk too (the Field Medkit), as solo's: no other
+                // offer on this screen has one.
+                if (!net_.Supports(o) && !(s->crate_pick && o.kind == "perk")) continue;
                 if (!online_reward::Text(o.kind, 16, true) || !online_reward::Text(o.id, 32, true) ||
                     !online_reward::Text(o.title, 64, true) || !online_reward::Text(o.detail, 128, false) ||
                     !online_reward::Text(o.rarity, 16, false)) return Fail();
@@ -106,10 +108,12 @@ public:
             // detail cut to it (the guest's screen fills a cut perk's detail back from its own perks.json).
             if (seat == 1)
                 for (std::size_t i = 0; i < count_[seat]; ++i) offers_[seat][i] = online_reward::Fit(std::move(offers_[seat][i]), count_[seat]);
+            // The Signal Flare's crate (2026-12-22, card E): its pick is never rerolled (RunController::RerollReward refuses it).
+            const int tokens = s->crate_pick ? 0 : s->reroll_tokens;
             if (seat == 0) {
-                if (!ui_.ViewModel().SetOffers(epoch_, slots_[0], offerId_[0], offers_[0], count_[0], s->reroll_tokens)) return Fail();
+                if (!ui_.ViewModel().SetOffers(epoch_, slots_[0], offerId_[0], offers_[0], count_[0], tokens)) return Fail();
                 ui_.RequestRefresh();
-            } else if (!net_.Offer(offerId_[1], offers_[1], count_[1], s->reroll_tokens)) return Fail();
+            } else if (!net_.Offer(offerId_[1], offers_[1], count_[1], tokens)) return Fail();
             offered_[seat] = true;
         }
         return true;

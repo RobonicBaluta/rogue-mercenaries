@@ -183,14 +183,18 @@ inline bool ValidSkills(const ArenaSkills& s) {
 // drops off in the flags (8 no ammo, 16 no herbs), which each PC keeps out of its own ground items.
 struct ArenaStop {
     static constexpr std::uint16_t kFullHealth = 1000;
-    enum Fight : std::uint8_t { kNoFight = 0, kAmbush = 1, kChampion = 2, kSwarm = 3 };
-    enum Contract : std::uint8_t { kNoContract = 0, kMelee = 1, kNoHit = 2, kGuards = 3, kRounds = 4 };
+    enum Fight : std::uint8_t { kNoFight = 0, kAmbush = 1, kChampion = 2, kSwarm = 3, kHold = 4 };
+    // kFlare (the Signal Flare, 2026-12-22, card E; online_flare.h): in a hold (kHold) contractTarget is the ring's spot
+    // (online_flare::SpotCode, 0 none known) and contractCount 1 while someone stands in it; with no fight, contractTarget is
+    // the crate's spot (1 and up) and contractCount its state (online_flare::Crate), or contractTarget 0 for the blinding at
+    // the start and contractCount the Majini blinded so far.
+    enum Contract : std::uint8_t { kNoContract = 0, kMelee = 1, kNoHit = 2, kGuards = 3, kRounds = 4, kFlare = 5 };
     std::uint8_t fight = kNoFight;
     std::uint8_t contract = kNoContract;
     bool contractLost = false;           // a no-hit contract: a player was hit
     bool hunterIn = false;               // Hunted's big one has broken in
     bool gift = false;                   // a boss arena's gift came with it (the soldier you helped; its text is stops.json's)
-    std::uint16_t timeLimit = 0;         // seconds; a timed fight's (an ambush, a swarm)
+    std::uint16_t timeLimit = 0;         // seconds; a timed fight's (an ambush, a swarm; the flare's hold: its clock in all)
     std::uint16_t timeLeftTenths = 0;    // its time left when sent
     std::uint16_t contractCount = 0;     // a melee contract: both players' melee kills so far; kGuards: his men left; kRounds: rounds kept
     std::uint16_t contractTarget = 0;    // ... and its target; kGuards: his men in all; kRounds: Naira a round
@@ -201,12 +205,21 @@ struct ArenaStop {
     bool operator==(const ArenaStop&) const = default;
 };
 inline bool ValidStop(const ArenaStop& s) {
-    const bool timed = s.fight == ArenaStop::kAmbush || s.fight == ArenaStop::kSwarm;
-    if (s.fight > ArenaStop::kSwarm || s.contract > ArenaStop::kRounds || timed != (s.timeLimit > 0) || s.timeLimit > 600 ||
+    const bool timed = s.fight == ArenaStop::kAmbush || s.fight == ArenaStop::kSwarm || s.fight == ArenaStop::kHold;
+    if (s.fight > ArenaStop::kHold || s.contract > ArenaStop::kFlare || timed != (s.timeLimit > 0) || s.timeLimit > 600 ||
         s.timeLeftTenths > s.timeLimit * 10u || s.rule > 2) return false;
     const bool counted = s.contract == ArenaStop::kMelee || s.contract == ArenaStop::kGuards || s.contract == ArenaStop::kRounds;
-    if (counted != (s.contractTarget > 0) || s.contractTarget > 500 || s.contractCount > 1000 || (!counted && s.contractCount) ||
-        (s.contractLost && s.contract != ArenaStop::kNoHit)) return false;
+    if (s.contract == ArenaStop::kFlare) {
+        // The flare's (online_flare.h): a hold's ring and whether someone stands in it, the crate's spot and state, or the
+        // blinding's count.
+        if (s.contractLost || s.contractTarget > 500 ||
+            (s.fight == ArenaStop::kHold ? s.contractCount > 1
+                                         : s.fight != ArenaStop::kNoFight || s.contractCount > (s.contractTarget > 0 ? 3 : 1000)))
+            return false;
+    } else if (s.fight == ArenaStop::kHold || counted != (s.contractTarget > 0) || s.contractTarget > 500 || s.contractCount > 1000 ||
+               (!counted && s.contractCount) || (s.contractLost && s.contract != ArenaStop::kNoHit)) {
+        return false;  // a hold always says its ring (kFlare)
+    }
     // His men: a champion fight's, never more left than he had.
     if (s.contract == ArenaStop::kGuards && (s.fight != ArenaStop::kChampion || s.contractCount > s.contractTarget)) return false;
     return std::all_of(s.maxHealth.begin(), s.maxHealth.end(), [](std::uint16_t h) { return h >= 100 && h <= 4000; });
@@ -321,10 +334,15 @@ inline constexpr std::uint8_t kBetDetail = 3;
 // (online_rule::Wire: 1 the knife, 2 handguns), contractDone passed (the arena not ended early), contractNaira what its clear
 // paid (0 unless passed). Its perk is the stop's own (this PC's stops.json).
 inline constexpr std::uint8_t kRuleDetail = 4;
+// The Signal Flare on the stage's end (2026-12-22, card E), in the contract's place too: contract 5, contractTarget what it
+// was (1 the ring's hold, 2 the crate that stood, 3 the crate that never did), contractDone the ring held or the crate taken,
+// contractPick its pick comes (the hold's in place of the reward, the crate's after it). No Naira, no deposit, no tier.
+inline constexpr std::uint8_t kFlareDetail = 5;
 struct ArenaClearDetail {
     std::uint16_t bestChain = 0, hits = 0, meleeKills = 0;
     std::uint8_t deaths = 0;
-    std::uint8_t contract = 0;  // 0 none, 1 "melee", 2 "no_hit", 3 the Quartermaster's Bet (kBetDetail), 4 Wesker's Test (kRuleDetail)
+    std::uint8_t contract = 0;  // 0 none, 1 "melee", 2 "no_hit", 3 the Quartermaster's Bet (kBetDetail), 4 Wesker's Test (kRuleDetail),
+                                // 5 the Signal Flare (kFlareDetail)
     bool contractDone = false, contractPick = false;
     std::uint16_t contractTarget = 0;
     std::uint8_t contractReward = 0;  // its pick's rm::Rarity plus one (0: none)
@@ -528,7 +546,7 @@ inline bool Valid(const Message& m) {
     }
     if (s.result && s.result->detail) {  // the stage's end's details (2026-12-21): a contract's numbers only with a contract
         const ArenaClearDetail& d = *s.result->detail;
-        if (d.contract > kRuleDetail || d.contractReward > rm::kRarityCount ||
+        if (d.contract > kFlareDetail || d.contractReward > rm::kRarityCount ||
             (!d.contract && (d.contractDone || d.contractPick || d.contractTarget || d.contractReward || d.contractNaira ||
                              d.contractDeposit))) return false;
         // The bet's: its rounds, their pay and the Naira a round; nothing of a contract's (no pick, no "done").
@@ -538,6 +556,10 @@ inline bool Valid(const Message& m) {
         // The rule's: which one, passed or not, its Naira only when passed; nothing of a contract's pick or deposit.
         if (d.contract == kRuleDetail && (d.contractTarget < 1 || d.contractTarget > 2 || d.contractPick || d.contractReward ||
                                           d.contractDeposit || (!d.contractDone && d.contractNaira))) return false;
+        // The flare's: the hold or the crate, done or not, a pick only when done; no Naira, tier or deposit.
+        if (d.contract == kFlareDetail && (d.contractTarget < 1 || d.contractTarget > 3 || d.contractReward || d.contractNaira ||
+                                           d.contractDeposit || (d.contractPick && !d.contractDone) ||
+                                           (d.contractTarget == 3 && d.contractDone))) return false;
         for (const ArenaSeatKills& k : d.seats)  // each player's kinds of kill: none above the team's kills
             if (k.headshots > s.result->kills || k.melee > s.result->kills || k.explosive > s.result->kills ||
                 k.handgun > s.result->kills) return false;
@@ -1061,7 +1083,7 @@ inline bool Decode(const std::uint8_t* bytes, std::size_t size, Message& out) {
         }
         if (const auto* p = bytes + kClearDetailAt; p[0] == 1) {
             // Its kind and flags known, the pick's tier one of the content's, no contract's numbers without one.
-            if (p[2] > kRuleDetail || (p[3] & ~3u) || p[12] > rm::kRarityCount || p[13] || p[14] || p[15] ||
+            if (p[2] > kFlareDetail || (p[3] & ~3u) || p[12] > rm::kRarityCount || p[13] || p[14] || p[15] ||
                 (!p[2] && (p[3] || Read16(p + 10) || p[12] || Read32(p + 16) || Read32(p + 20)))) return false;
             ArenaClearDetail d;
             d.deaths = p[1];

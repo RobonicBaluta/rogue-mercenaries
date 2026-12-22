@@ -157,8 +157,11 @@ bool Holds(const std::vector<T>& list, const T& value) {
 std::string OutcomeOnlineGap(const Content& content, const StopsConfig& config, const StopOutcome& o, const OnlineLimits* limits) {
     if (o.next.partner) return "the computer partner cannot join an online match";
     if (!o.next.fight.empty()) {
-        if (o.next.fight != "ambush" && o.next.fight != "champion" && o.next.fight != "swarm")
+        if (o.next.fight != "ambush" && o.next.fight != "champion" && o.next.fight != "swarm" && o.next.fight != "hold")
             return "its " + o.next.fight + " fight is not wired online";
+        // The Signal Flare's hold comes online since 2026-12-22 (card E): the host's run keeps the ring's clock for either
+        // player in it and the heartbeat's stop block carries the ring and the clock to both PCs (adapters/re5
+        // online_flare.h); it ends on the host's clock as a timed fight does.
         // A champion with his men, alone or with more health (The Executioner's Promise) comes online since 2026-12-22 (card E,
         // "Online: the rest of the run"): the host's session counts his men and refuses his hits while one stands (every hit
         // lands on the host's PC), drops him to one hit after, and the heartbeat's stop block counts them for the guest.
@@ -175,8 +178,9 @@ std::string OutcomeOnlineGap(const Content& content, const StopsConfig& config, 
     // Wesker's Test comes online since 2026-12-22 (card E): the guns stay in each player's bag and that PC's hands keep off what
     // the rule does not allow, the knife's flash grenades on solo's clock (adapters/re5 online_weapons_rule.h); the host's run
     // pays the clear as solo's.
-    if (o.next.crate || o.crate) return "the Signal Flare's crate is the solo adapter's (its statue, its elite, its pick after the reward)";
-    if (o.next.blind_seconds > 0.0) return "the blinding at an arena's start is the solo adapter's (each PC flashes its own enemies)";
+    // The Signal Flare's crate and its blinding come online since 2026-12-22 (card E): the crate's spot and state go in the
+    // heartbeat's stop block, each PC stands its own statue and either breaking it takes it for both, each player picks from it
+    // (the hold's in place of the reward, the thrown one's after it); the host's PC blinds the Majini it makes.
     if (!o.next.clear_perk.empty()) {
         const PerkDef* p = content.FindPerk(o.next.clear_perk);
         if (p == nullptr || !PerkWorksOnline(*p)) return "the perk " + (p ? p->name : o.next.clear_perk) + " only works in a solo run";

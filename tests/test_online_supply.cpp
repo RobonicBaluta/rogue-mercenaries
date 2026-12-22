@@ -117,8 +117,11 @@ TEST_CASE("online supply: a message that is not one whole is refused", "[online-
     supply::Packet p{};
     CHECK_FALSE(supply::Encode(kGuest, guest, p));
     REQUIRE(supply::Encode(kGuest, GuestMessage(), p));
-    p[52] = 2;
+    p[52] = 4;  // the host's no-ammo bit (2 is the guest's own: the flare's crate broken, since 2026-12-22)
     CHECK_FALSE(supply::Decode(kHost, p, out));
+    p[52] = 2;
+    REQUIRE(supply::Decode(kHost, p, out));
+    CHECK(out.flareCrate);
     // The guest's rounds: the guest's alone, within two bytes; a count's bytes without its flag are refused.
     supply::Message hostCounted = HostMessage();
     hostCounted.rounds = 12;

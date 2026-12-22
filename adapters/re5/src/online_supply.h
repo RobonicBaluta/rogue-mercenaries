@@ -56,6 +56,8 @@ struct Message {
     // The guest's only (2026-12-22, card E): its player's rounds kept under the Quartermaster's Bet (round_bet.h Rounds), which
     // the host's run pays with its own; -1 not counted.
     std::int32_t rounds = -1;
+    // ... and the Signal Flare's crate broken open on its PC this arena (online_flare.h): taken for both by the host's run.
+    bool flareCrate = false;
     bool operator==(const Message&) const = default;
 };
 
@@ -70,7 +72,7 @@ inline bool Valid(const Crate& c) {
 inline bool Valid(const Message& m) {
     if (!m.epoch || !m.sequence || !Valid(m.crate)) return false;
     if (m.fromHost) {
-        return m.rounds == -1 && m.guestTakePercent != 0 && std::all_of(m.curses.begin(), m.curses.end(), [](std::uint32_t c) {
+        return m.rounds == -1 && !m.flareCrate && m.guestTakePercent != 0 && std::all_of(m.curses.begin(), m.curses.end(), [](std::uint32_t c) {
                    return c < (1u << 31) && cursecard::Valid(cursecard::Unpack(c));
                });
     }
@@ -94,8 +96,8 @@ inline float Float(std::uint32_t b) {
 /// The wire: 15, the slot, protocol 23, 0, "RMU1", the two challenges, the arena's epoch, the sequence; the direction (1 the
 /// host's, 2 the guest's), the crate's state, spot and progress, its position; the host's flags (1 a fight, 2 the guest's Supply
 /// Line, 4 the Bet), the guest's take percent, each seat's curses in four bytes (54-57 the host's, 58-61 the guest's), and
-/// what the guest's guns cost it in two (62-63). The guest's message: its flags (1 its rounds counted) and its rounds kept in
-/// 62-63 (the Quartermaster's Bet, 2026-12-22).
+/// what the guest's guns cost it in two (62-63). The guest's message: its flags (1 its rounds counted, 2 the Signal Flare's
+/// crate broken open there) and its rounds kept in 62-63 (the Quartermaster's Bet, 2026-12-22).
 /// Every other byte is 0 (Decode encodes again and compares).
 inline bool Encode(const Binding& b, const Message& m, Packet& p) {
     using namespace online_inventory;
@@ -118,6 +120,7 @@ inline bool Encode(const Binding& b, const Message& m, Packet& p) {
             p[62] = static_cast<std::uint8_t>(m.rounds & 0xFF);
             p[63] = static_cast<std::uint8_t>((m.rounds >> 8) & 0xFF);
         }
+        if (m.flareCrate) p[52] = static_cast<std::uint8_t>(p[52] | 2);
         return true;
     }
     p[52] = static_cast<std::uint8_t>((m.fightArena ? 1 : 0) | (m.guestSupplyLine ? 2 : 0) | (m.noAmmoDrops ? 4 : 0));
@@ -144,7 +147,8 @@ inline bool Decode(const Binding& b, const Packet& p, Message& out) {
     m.crate.progress = p[39];
     for (std::size_t i = 0; i < 3; ++i) m.crate.at[i] = detail::Float(Read32(p.data() + 40 + i * 4));
     if (!m.fromHost) {  // the guest's: its rounds kept, if counted (every other byte 0, as Encode checks)
-        m.rounds = p[52] == 1 ? static_cast<std::int32_t>(p[62] | (p[63] << 8)) : -1;
+        m.rounds = (p[52] & 1) != 0 ? static_cast<std::int32_t>(p[62] | (p[63] << 8)) : -1;
+        m.flareCrate = (p[52] & 2) != 0;
     } else {
         m.fightArena = (p[52] & 1) != 0;
         m.guestSupplyLine = (p[52] & 2) != 0;

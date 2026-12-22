@@ -110,14 +110,18 @@ int OrcKeptMark() {
 
 bool OrcPeerFresh(double now) { return g_orc.peer && g_orc.peerHeardAt >= 0.0 && now - g_orc.peerHeardAt <= kOrcStaleSeconds; }
 
-// Seconds until END THIS ARENA opens: a minute with no kill by either player (the host's run), as offline.
+// Seconds until END THIS ARENA opens: a minute with no kill by either player (the host's run), as offline; in the Signal Flare's
+// hold also a minute with nobody in its ring (its enemies keep coming: ended, it gives no crate), as solo's EndArenaWait.
 int OrcEndWait(double now) {
     if (!g_orc.host) return g_orc.guestDesk.Seen() ? g_orc.guestDesk.View().endWait : static_cast<int>(runcard::kEndArenaSeconds);
     auto* session = g_onlineStageStartup && g_onlineStageStartup->bridge ? g_onlineStageStartup->bridge->Session() : nullptr;
     const auto* run = session ? session->controller() : nullptr;
     if (run == nullptr || run->state().arenas.empty()) return static_cast<int>(runcard::kEndArenaSeconds);
     const auto& a = run->state().arenas.back();
-    return runcard::EndArenaWait(now, std::max(a.start_time, a.last_kill_time));
+    const int noKill = runcard::EndArenaWait(now, std::max(a.start_time, a.last_kill_time));
+    const double ringIdle = OnlineFlareRingIdleSince();
+    if (ringIdle < 0.0) return noKill;
+    return std::min(noKill, runcard::EndArenaWait(now, std::max(a.start_time, ringIdle)));
 }
 
 // What the card and the rows read now.
@@ -849,7 +853,9 @@ nativemenu::Screen OnlineRunCardScreen() {
     } else if (s.endWait > 0) {
         end.locked = true;
         end.detail = "IN " + std::to_string(s.endWait) + " S";
-        end.help = "Opens after a minute with no kill by either of you (in " + std::to_string(s.endWait) + " s): for an\narena that can't be finished. It asks " + partner + " first.";
+        end.help = OnlineFlareHolding()
+                       ? "Opens after a minute with no kill or nobody in the ring (in " + std::to_string(s.endWait) + " s):\nends it with no crate. It asks " + partner + " first."
+                       : "Opens after a minute with no kill by either of you (in " + std::to_string(s.endWait) + " s): for an\narena that can't be finished. It asks " + partner + " first.";
     } else {
         end.help = "Asks " + partner + " to end the arena now: the kills pay as they did, no clear\nbonus, no clear supplies and a C. Both agree, or nothing changes.";
     }

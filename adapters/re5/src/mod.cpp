@@ -105,6 +105,7 @@
 #include "guards_card.h"
 #include "round_bet.h"
 #include "online_round_bet.h"
+#include "online_flare.h"
 #include "online_weapons_rule.h"
 #include "weapons_rule.h"
 #include "bag_reload.h"
@@ -19123,6 +19124,15 @@ void DriveOnlineSupply(OnlineExperimentalStartup& startup, bool active, double n
 void HoldOnlineLeftovers(std::uint64_t epoch, int stage, bool host, double now);  // below: the arena over, nothing left fights on
 void ReleaseOnlineLeftovers(const char* why);                                     // below: the next arena, the held ones let go
 bool OnlineSupplyBroken(std::uintptr_t unit, double now);
+// The Signal Flare online (online_flare_drive.inc, below with solo's flare): a statue broken, the guest's break heard, this
+// PC's break for its supply message, the arena's card.
+bool OnlineFlareCrateBroken(std::uintptr_t unit, double now);
+void OnlineFlareGuestBroke(std::uint64_t epoch);
+bool OnlineFlareBrokenHere(std::uint64_t epoch);
+std::optional<contract::Card> OnlineFlareCard();
+double OnlineFlareRingIdleSince();                        // the hold's ring: since when nobody stood in it (the host's; -1 none)
+bool OnlineFlareHolding();                                // this PC's arena is the flare's hold
+bool OnlineFlareKeepsFree(const std::array<double, 3>& at);  // a chest spot the flare's ring or crate keeps free of supply crates
 void ClearOnlineSupply(bool retire);
 bool OnlineSupplyActive();
 bool OnlineSupplyGiving();
@@ -23197,6 +23207,9 @@ std::optional<PanelReading> ReadPanel(double now) {
             const bool here = g_onlineStageStartup != nullptr && g_onlineRule.epoch == g_onlineStageStartup->epoch;
             data.ruleCards[0] = weaponsrule::Live(own, here ? g_onlineRule.clock : weaponsrule::FlashClock{}, here ? g_onlineRule.flashes : 0);
         }
+        // The Signal Flare online (2026-12-22, card E): solo's card, the hold's clock as the host's heartbeat has it, or the
+        // crate's place and guard (online_flare_drive.inc).
+        if (!data.ruleCards[0]) data.ruleCards[0] = OnlineFlareCard();
         // Both players' curses, as the host's run has them (its supply message on the guest's PC).
         if (std::array<std::uint32_t, 2> wire{}; OnlineSeatCurses(wire)) {
             data.cursesKnown = true;
@@ -29366,6 +29379,7 @@ netprobe::ArenaElites HostElites() {
 }
 
 #include "signal_flare_drive.inc"
+#include "online_flare_drive.inc"
 #include "yard_edge_drive.inc"
 #include "map_look_drive.inc"
 
@@ -37184,11 +37198,17 @@ void UpdateMatchStatus() {
             if (const auto intel = OnlineCombatHud(); intel && intel->stop) {
                 const auto& st = *intel->stop;
                 if (st.timeLimit > 0) {
-                    const double left = std::max(0.0, st.timeLeftTenths / 10.0 - std::max(0.0, Now() - wave.hudReceivedAt));
+                    // The flare's hold (2026-12-22, card E): its clock waits while nobody stands in the ring.
+                    const bool hold = st.fight == netprobe::ArenaStop::kHold;
+                    const bool in = !hold || g_onlineFlare.someoneIn;
+                    const double left = hold ? online_flare::ShownLeft(st.timeLeftTenths, in, Now() - wave.hudReceivedAt)
+                                             : std::max(0.0, st.timeLeftTenths / 10.0 - std::max(0.0, Now() - wave.hudReceivedAt));
                     onlineCounter = digits ? static_cast<int>(std::ceil(left)) : -1;
                     clocks = true;
                     percents = false;
-                    hud.center = digits ? std::string("SECONDS LEFT") : Clock(left) + " LEFT";
+                    hud.center = hold ? (digits ? std::string(in ? "HOLD THE RING" : "GET TO THE RING")
+                                                : flare::HoldTopLine(st.timeLimit - left, st.timeLimit, in))
+                                      : digits ? std::string("SECONDS LEFT") : Clock(left) + " LEFT";
                 }
                 std::string contract;
                 if (st.contract == netprobe::ArenaStop::kMelee)
@@ -41410,6 +41430,7 @@ private:
         { ProfileScope p("tick:DriveEmptyAmmo"); DriveEmptyAmmo(now); }
         { ProfileScope p("tick:DriveSupplyCrates"); DriveSupplyCrates(now); }
         { ProfileScope p("tick:DriveSignalFlare"); DriveSignalFlare(now); }
+        { ProfileScope p("tick:DriveOnlineFlare"); DriveOnlineFlare(now); }
         { ProfileScope p("tick:DriveYardEdge"); DriveYardEdge(now); }
         { ProfileScope p("tick:DriveMapLook"); DriveMapLook(now); }
         { ProfileScope p("tick:SettleStartingGunSwaps"); SettleStartingGunSwaps(now); }
@@ -43536,12 +43557,19 @@ void DrawFlareRingIn(const engine::CameraView& cam, float x0, float y0, float wi
 // The Signal Flare on screen (signal_flare_drive.inc): a hold's ring and, from outside it, the flare's marker ("FLARE 14 M");
 // the crate's marker while it stands ("CRATE 23 M"). Each split screen view its own player's distance.
 void DrawSignalFlare() {
-    if (g_flare.key == ~0ull || !g->match.inMatch || !g->run->HasActiveRun()) return;
+    // Online (2026-12-22, card E): the ring and the crate as the host's heartbeat has them (online_flare_drive.inc).
+    const auto online = OnlineFlareToDraw();
+    if (!online && (g_flare.key == ~0ull || !g->match.inMatch || !g->run->HasActiveRun())) return;
     const rm::RunController& run = *g->run;
-    const rm::StopArenaMods* mods = run.ArenaStopMods();
-    if (mods == nullptr) return;
-    const auto ring = mods->hold_seconds > 0.0 ? run.HoldRing() : std::nullopt;
-    if (!ring && !g_flare.crateStood) return;
+    const rm::StopArenaMods* mods = online ? nullptr : run.ArenaStopMods();
+    if (!online && mods == nullptr) return;
+    std::optional<flare::Ring> ring;
+    if (online) ring = online->ring;
+    else if (const auto at = mods->hold_seconds > 0.0 ? run.HoldRing() : std::nullopt) ring = FlareRing(*at, mods->ring_radius);
+    const bool someoneIn = online ? online->someoneIn : g_flare.someoneIn;
+    std::optional<std::array<double, 3>> crate = online ? online->crate : std::nullopt;
+    if (!online && g_flare.crateStood) crate = g_flare.crateSpot;
+    if (!ring && !crate) return;
     const auto views = engine::ReadCameraViews();
     const ImVec2 display = ImGui::GetIO().DisplaySize;
     ImDrawList* list = ImGui::GetBackgroundDrawList();
@@ -43566,13 +43594,12 @@ void DrawSignalFlare() {
         std::vector<PointMarker> marks;
         list->PushClipRect(ImVec2(x0, y0), ImVec2(x0 + w, y0 + h), true);
         if (ring) {
-            const flare::Ring r = FlareRing(*ring, mods->ring_radius);
-            DrawFlareRingIn(cam, x0, y0, w, h, r, g_flare.someoneIn);
+            const flare::Ring& r = *ring;
+            DrawFlareRingIn(cam, x0, y0, w, h, r, someoneIn);
             if (!flare::InRing(r, from)) marks.push_back({{r.at[0], r.at[1] + 200.0f, r.at[2]}, arenalook::kGold, "FLARE "});
         }
-        if (g_flare.crateStood) {
-            marks.push_back({{static_cast<float>(g_flare.crateSpot[0]), static_cast<float>(g_flare.crateSpot[1]) + 150.0f,
-                              static_cast<float>(g_flare.crateSpot[2])},
+        if (crate) {
+            marks.push_back({{static_cast<float>((*crate)[0]), static_cast<float>((*crate)[1]) + 150.0f, static_cast<float>((*crate)[2])},
                              arenalook::kGold, "CRATE "});
         }
         if (!marks.empty()) DrawPointMarkersIn(cam, x0, y0, w, h, marks, from);

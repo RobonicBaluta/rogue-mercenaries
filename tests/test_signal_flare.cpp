@@ -182,7 +182,7 @@ TEST_CASE("the shipped Signal Flare: a 45 s hold on Missile Area for the crate, 
         CHECK(e->Offerable());
         CHECK(count > e->bundle - 1);  // at least a shop bundle: a rare one
     }
-    CHECK_FALSE(StopOnlineGap(*shipped.content, s).empty());  // solo and split screen only
+    CHECK(StopOnlineGap(*shipped.content, s).empty());  // online too since 2026-12-22 (card E; test_online_stop_fights.cpp)
 }
 
 TEST_CASE("Light it: on its map, the ring at the middle, a clock that runs only while held, the crate's pick", "[stops][flare]") {
@@ -419,17 +419,22 @@ TEST_CASE("the flare's loader checks: a hold's clock, its ring, the crate's conf
     CHECK(AnyError(LoadErrors(with(R"({"crate": true})", R"("crate": {"items": [["grenade", 0]]},)")), "count 1..9"));
 }
 
-TEST_CASE("the flare online: each of its choices is the solo adapter's", "[stops][flare]") {
+TEST_CASE("the flare online: each of its choices works between two PCs since 2026-12-22 (card E)", "[stops][flare]") {
     const auto content = test::Load(FlareSources());
     const StopDef* s = content->stops().Find("flare");
     REQUIRE(s != nullptr);
-    CHECK_FALSE(StopOnlineGap(*content, *s).empty());
-    StopDef throwOnly = *s;
-    throwOnly.choices = {s->choices[1]};
-    CHECK(StopOnlineGap(*content, throwOnly).find("crate") != std::string::npos);
-    StopDef keepOnly = *s;
-    keepOnly.choices = {s->choices[2]};
-    CHECK(StopOnlineGap(*content, keepOnly).find("blinding") != std::string::npos);
+    CHECK(StopOnlineGap(*content, *s).empty());
+    for (std::size_t i = 0; i < s->choices.size(); ++i) {
+        INFO("choice " << i);
+        StopDef one = *s;
+        one.choices = {s->choices[i]};
+        CHECK(StopOnlineGap(*content, one).empty());
+    }
+    // The hold's map out of the online pool: left out.
+    const OnlineLimits assembly{{}, {0}};
+    CHECK(StopOnlineGap(*content, *s, &assembly).find("stage 5") != std::string::npos);
+    // The crate's perk works between two PCs (its heal on taking it reaches its player in the next arena).
+    CHECK(PerkWorksOnline(*content->FindPerk(content->stops().crate.perk)));
 }
 
 TEST_CASE("the director's guard: the first spawn at its own spot, an elite, three tries", "[stops][flare][director]") {

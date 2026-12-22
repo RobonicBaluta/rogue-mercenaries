@@ -351,7 +351,9 @@ TEST_CASE("Online stage clear: the host's best chain, hits, deaths and contract 
     CHECK(*back.snapshot.result->detail == detail);
     // A contract's numbers without a contract, or a kind it does not know, refused.
     auto odd = m;
-    odd.snapshot.result->detail->contract = 5;
+    odd.snapshot.result->detail->contract = 6;
+    CHECK_FALSE(netprobe::arena_wire::Encode(odd, packet));
+    odd.snapshot.result->detail->contract = netprobe::kFlareDetail;  // the flare's has no Naira, deposit, tier, target past 3
     CHECK_FALSE(netprobe::arena_wire::Encode(odd, packet));
     odd.snapshot.result->detail->contract = netprobe::kRuleDetail;  // the rule's has no pick, no deposit, no target past 2
     CHECK_FALSE(netprobe::arena_wire::Encode(odd, packet));
@@ -502,4 +504,46 @@ TEST_CASE("Online stage clear: the host's best chain, hits, deaths and contract 
     auto ruleDeposit = sentRule;
     ruleDeposit.snapshot.result->detail->contractDeposit = 1;
     CHECK_FALSE(netprobe::arena_wire::Encode(ruleDeposit, packet));
+
+    // The Signal Flare (2026-12-22, card E): RING HELD or LOST, CRATE TAKEN, LEFT or LOST on both screens, as solo's.
+    const auto flareRow = [&](std::uint16_t what, bool done, bool pick, const std::string& label) {
+        auto f = clear;
+        f.detail = netprobe::ArenaClearDetail{};
+        f.detail->contract = netprobe::kFlareDetail;
+        f.detail->contractTarget = what;
+        f.detail->contractDone = done;
+        f.detail->contractPick = pick;
+        auto sent = m;
+        sent.snapshot.result = f;
+        REQUIRE(netprobe::arena_wire::Encode(sent, packet));
+        REQUIRE(netprobe::arena_wire::Decode(packet.data(), packet.size(), back));
+        CHECK(*back.snapshot.result->detail == *f.detail);
+        const auto got = rows(f);
+        const auto it = std::find_if(got.did.begin(), got.did.end(), [&](const auto& l) { return l.label == label; });
+        CHECK(std::none_of(got.did.begin(), got.did.end(), [](const auto& l) { return l.label.rfind("CONTRACT", 0) == 0; }));
+        return it != got.did.end() ? it->value : std::string("(no row)");
+    };
+    CHECK(flareRow(1, true, true, "THE SIGNAL FLARE   RING HELD") == "DONE");
+    CHECK(flareRow(1, false, false, "THE SIGNAL FLARE   RING LOST") == "MISSED");
+    CHECK(flareRow(2, true, true, "THE SIGNAL FLARE   CRATE TAKEN") == "DONE");
+    CHECK(flareRow(2, false, false, "THE SIGNAL FLARE   CRATE LEFT") == "MISSED");
+    CHECK(flareRow(3, false, false, "THE SIGNAL FLARE   CRATE LOST") == "MISSED");
+    const auto flareBad = [&](auto&& change) {
+        auto f = clear;
+        f.detail = netprobe::ArenaClearDetail{};
+        f.detail->contract = netprobe::kFlareDetail;
+        f.detail->contractTarget = 2;
+        f.detail->contractDone = true;
+        change(*f.detail);
+        auto sent = m;
+        sent.snapshot.result = f;
+        return !netprobe::arena_wire::Encode(sent, packet);
+    };
+    CHECK(flareBad([](netprobe::ArenaClearDetail& d) { d.contractTarget = 0; }));
+    CHECK(flareBad([](netprobe::ArenaClearDetail& d) { d.contractTarget = 4; }));
+    CHECK(flareBad([](netprobe::ArenaClearDetail& d) { d.contractNaira = 1; }));
+    CHECK(flareBad([](netprobe::ArenaClearDetail& d) { d.contractDeposit = 1; }));
+    CHECK(flareBad([](netprobe::ArenaClearDetail& d) { d.contractReward = 1; }));
+    CHECK(flareBad([](netprobe::ArenaClearDetail& d) { d.contractDone = false; d.contractPick = true; }));  // a pick needs it done
+    CHECK(flareBad([](netprobe::ArenaClearDetail& d) { d.contractTarget = 3; }));                           // a lost crate taken
 }

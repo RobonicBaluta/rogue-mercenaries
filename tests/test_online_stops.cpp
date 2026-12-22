@@ -146,12 +146,13 @@ TEST_CASE("Online stops: the pool is the stops whose every choice works between 
     // The Executioner's Promise (2026-12-22, card E): his men between you, him alone, or one of his kind breaking in. The
     // Quartermaster's Bet (2026-12-22, card E): each PC its own drops and its own player's rounds, the host's run pays both.
     // Wesker's Test (2026-12-22, card E): the guns stay in the bags, each PC's hands keep off what the rule does not allow.
+    // The Signal Flare (2026-12-22, card E): the ring's clock on the host's run, the crate's statue on each PC, the host's
+    // blinding.
     CHECK(in == std::set<std::string>{"cache", "merchant", "stranger", "soldier", "dice", "bench", "case", "nest", "sample",
                                       "ambush", "champion", "ruins", "bounty", "radio", "hunted", "chela", "executioner",
-                                      "quartermaster", "wesker"});
-    // Irving's Loan (2026-12-13): unpaid, his men break in: solo only. The Signal Flare (2026-12-13): a hold fight, a crate
-    // with its elite and a blinding, all the solo adapter's.
-    CHECK(left == std::set<std::string>{"irving", "flare"});
+                                      "quartermaster", "wesker", "flare"});
+    // Irving's Loan (2026-12-13): unpaid, his men break in: solo only.
+    CHECK(left == std::set<std::string>{"irving"});
     CHECK(in.size() + left.size() == content->stops().stops.size());
     // Perks the solo adapter's run alone applies are left out online (a hit's own Naira, break-ins, a melee kill online); a max
     // health change works since the o-stops (each PC sets its own player's from the heartbeat), and Frailty since its rework
@@ -178,6 +179,12 @@ TEST_CASE("Online stops: an online run marks them from its own pool, never on it
     const StopsConfig online = OnlineStops(*content, content->stops(), &out, &majini);
     CHECK(std::any_of(out.begin(), out.end(), [](const auto& o) { return o.first == "chela"; }));
     CHECK(OnlineStops(*content, content->stops()).stops.size() == online.stops.size() + 1);
+    // A session without a map pool plays its first stage alone: the Signal Flare's hold (Missile Area) stays out there too.
+    const OnlineLimits lone{{"uEm10"}, {0}};
+    std::vector<std::pair<std::string, std::string>> loneOut;
+    const StopsConfig hosted = OnlineStops(*content, content->stops(), &loneOut, &lone);
+    CHECK(hosted.stops.size() + 1 == online.stops.size());
+    CHECK(std::any_of(loneOut.begin(), loneOut.end(), [](const auto& o) { return o.first == "flare" && o.second.find("stage 5") != std::string::npos; }));
     int withStops = 0;
     for (std::uint64_t seed = 1; seed <= 60; ++seed) {
         HostSession host(content, Profile{}, Capabilities::All());
@@ -189,8 +196,8 @@ TEST_CASE("Online stops: an online run marks them from its own pool, never on it
         CHECK_FALSE(HasStop(layers.back()));
         for (std::size_t d = 1; d < layers.size(); ++d) CHECK_FALSE((HasStop(layers[d]) && HasStop(layers[d - 1])));
         withStops += std::any_of(layers.begin(), layers.end(), HasStop) ? 1 : 0;
-        CHECK(host.controller()->Stops().stops.size() == online.stops.size());
-        CHECK(host.controller()->StopsLeftOut().size() == content->stops().stops.size() - online.stops.size());
+        CHECK(host.controller()->Stops().stops.size() == hosted.stops.size());
+        CHECK(host.controller()->StopsLeftOut().size() == content->stops().stops.size() - hosted.stops.size());
     }
     CHECK(withStops > 0);
 }

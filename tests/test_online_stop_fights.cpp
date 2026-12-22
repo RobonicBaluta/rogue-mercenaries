@@ -16,9 +16,13 @@
 
 #include "../adapters/re5/src/guards_card.h"
 #include "../adapters/re5/src/online_arena_codec.h"
+#include "../adapters/re5/src/online_flare.h"
+#include "../adapters/re5/src/online_intermission_run.h"
 #include "../adapters/re5/src/online_round_bet.h"
+#include "../adapters/re5/src/online_supply.h"
 #include "../adapters/re5/src/online_weapons_rule.h"
 #include "../adapters/re5/src/online_run_session.h"
+#include "../adapters/re5/src/online_stage_results_bridge.h"
 #include "rm/content.h"
 #include "rm/stops.h"
 #include "test_support.h"
@@ -177,7 +181,9 @@ struct OnlineStopRun {
         }
         REQUIRE(host->ResolvedRouteVote());
         now += 10.0;
-        REQUIRE(host->BeginNextArena(host->controller()->PlannedMapKey(), now).ok());
+        const auto begun = host->BeginNextArena(host->controller()->PlannedMapKey(), now);
+        INFO(begun.message);
+        REQUIRE(begun.ok());
     }
 };
 
@@ -238,8 +244,9 @@ TEST_CASE("Online stop fights: a fight's swarm and map keep to what the online r
     CHECK(StopOnlineGap(*shipped.content, *chela, &assembly).find("stage 1") != std::string::npos);
     const OnlineLimits both{{"uEm10", "uEm34"}, {0, 1}};
     CHECK(StopOnlineGap(*shipped.content, *chela, &both).empty());
-    // Not wired online: the Signal Flare's hold, Irving's men. Wesker's Test since 2026-12-22 (card E).
-    for (const char* id : {"flare", "irving"}) {
+    // Not wired online: Irving's men. Wesker's Test and the Signal Flare since 2026-12-22 (card E).
+    CHECK(StopOnlineGap(*shipped.content, *shipped.content->stops().Find("flare")).empty());
+    for (const char* id : {"irving"}) {
         INFO(id);
         CHECK_FALSE(StopOnlineGap(*shipped.content, *shipped.content->stops().Find(id)).empty());
     }
@@ -1115,4 +1122,614 @@ TEST_CASE("Online stop fights: the Quartermaster's Bet needs this game's item ma
         REQUIRE(host.Start({"chris", "chris_bsaa"}, {"sheva", "sheva_bsaa"}, 1, 0, 1).ok());
         CHECK(host.controller()->StopAvailable(*bet) == works);
     }
+}
+
+// ---- The Signal Flare online (2026-12-22, card E; adapters/re5 online_flare.h) ----------------------------------------------
+
+TEST_CASE("Online stop fights: the Signal Flare's spots, its crate's landing and its clock between heartbeats", "[online-stops][online-stop-fights][flare]") {
+    namespace of = rmre5::online_flare;
+    const auto content = OnlyStop("flare");
+    // Every map's chest spots and spawn points cross as their own index and come back the same.
+    std::size_t crossed = 0;
+    for (const MapDef& map : content->maps()) {
+        INFO(map.id);
+        for (std::size_t i = 0; i < map.chests.size() && i < 200; ++i) {
+            const int code = of::SpotCode(map, map.chests[i]);
+            REQUIRE(code >= 1);
+            REQUIRE(code < of::kPointCodes);
+            CHECK(of::SpotAt(map, code) == map.chests[i]);
+            ++crossed;
+        }
+        for (std::size_t i = 0; i < map.points.size() && of::kPointCodes + static_cast<int>(i) <= of::kMostCode; ++i) {
+            const int code = of::SpotCode(map, map.points[i]);
+            REQUIRE(code >= 1);
+            CHECK(of::SpotAt(map, code) == map.points[i]);
+        }
+        CHECK_FALSE(of::SpotAt(map, 0));
+        CHECK_FALSE(of::SpotAt(map, of::kMostCode + 1));
+        CHECK(of::SpotCode(map, {1.5e6, 0.0, -1.5e6}) == 0);  // not one of the map's
+    }
+    CHECK(crossed > 0);
+    // Its ring is solo's, its name the stop's.
+    CHECK(of::RingRadius(content->stops()) == Catch::Approx(rmre5::flare::kRingRadius));
+    CHECK(of::Title(content->stops()) == "The Signal Flare");
+    // The host's crate: down 4 s after the start, tried again 2.5 s later, lost after the fifth try; once stood it stays.
+    of::HostCrate c;
+    CHECK(c.At(7, 100.0));
+    CHECK_FALSE(c.At(7, 101.0));
+    CHECK_FALSE(c.TryNow(103.9));
+    REQUIRE(c.TryNow(104.0));
+    for (int i = 1; i < of::kTries; ++i) {
+        c.Placed(false, 104.0 + 2.5 * (i - 1));
+        CHECK(c.state == of::Crate::Coming);
+        CHECK_FALSE(c.TryNow(104.0 + 2.5 * i - 0.1));
+        CHECK(c.TryNow(104.0 + 2.5 * i));
+    }
+    c.Placed(false, 120.0);
+    CHECK(c.state == of::Crate::Lost);
+    CHECK_FALSE(c.TryNow(1000.0));
+    c.Placed(true, 121.0);  // too late: lost stays lost
+    CHECK(c.state == of::Crate::Lost);
+    REQUIRE(c.At(8, 200.0));
+    CHECK(c.state == of::Crate::Coming);
+    c.Placed(true, 204.0);
+    CHECK(c.state == of::Crate::Standing);
+    c.Placed(false, 205.0);
+    CHECK(c.state == of::Crate::Standing);
+    // The cards: none for a crate that never stood; the guest's statue only while the host's stands.
+    CHECK(of::CardState(of::Crate::Coming) == rmre5::flare::Crate::Coming);
+    CHECK(of::CardState(of::Crate::Standing) == rmre5::flare::Crate::Standing);
+    CHECK(of::CardState(of::Crate::Taken) == rmre5::flare::Crate::Taken);
+    CHECK_FALSE(of::CardState(of::Crate::Lost));
+    CHECK(of::GuestStands(of::Crate::Standing));
+    CHECK_FALSE(of::GuestStands(of::Crate::Coming));
+    CHECK_FALSE(of::GuestStands(of::Crate::Taken));
+    // The clock between heartbeats: it waits with nobody in the ring, runs on at most a second past the last one.
+    CHECK(of::ShownLeft(450, false, 0.7) == Catch::Approx(45.0));
+    CHECK(of::ShownLeft(450, true, 0.5) == Catch::Approx(44.5));
+    CHECK(of::ShownLeft(450, true, 5.0) == Catch::Approx(44.0));
+    CHECK(of::ShownLeft(5, true, 1.0) == Catch::Approx(0.0));
+    CHECK(of::ShownLeft(450, true, -3.0) == Catch::Approx(45.0));
+}
+
+TEST_CASE("Online stop fights: the Signal Flare's blocks cross in the heartbeat", "[online][online-stop-fights][flare]") {
+    aw::Message m;
+    m.slot = 0;
+    m.senderIsHost = true;
+    m.resourcesReady = true;
+    m.senderChallenge = 21;
+    m.recipientChallenge = 42;
+    m.snapshot.phase = rmre5::netprobe::ArenaPhase::Active;
+    m.snapshot.sequence = 1;
+    m.snapshot.epoch = 99;
+    m.snapshot.target = 30;
+    m.snapshot.remaining = 30;
+    m.snapshot.hud = rmre5::netprobe::ArenaHud{};
+    const auto crosses = [&](const ArenaStop& st) {
+        auto sent = m;
+        sent.snapshot.hud->stop = st;
+        aw::Packet out{};
+        if (!aw::Encode(sent, out)) return false;
+        aw::Message back;
+        return aw::Decode(out.data(), out.size(), back) && back.snapshot.hud && back.snapshot.hud->stop && *back.snapshot.hud->stop == st;
+    };
+    // The hold: its clock, the ring's spot, someone in it.
+    ArenaStop hold;
+    hold.fight = ArenaStop::kHold;
+    hold.timeLimit = 45;
+    hold.timeLeftTenths = 312;
+    hold.contract = ArenaStop::kFlare;
+    hold.contractTarget = 3;
+    hold.contractCount = 1;
+    CHECK(rmre5::netprobe::ValidStop(hold));
+    CHECK(crosses(hold));
+    hold.contractTarget = 0;  // no ring known: its clock alone
+    hold.contractCount = 0;
+    CHECK(crosses(hold));
+    // The crate: its spot and each state; the blinding: its count.
+    ArenaStop crate;
+    crate.contract = ArenaStop::kFlare;
+    crate.contractTarget = 205;
+    for (std::uint16_t s = 0; s <= 3; ++s) {
+        crate.contractCount = s;
+        CHECK(crosses(crate));
+    }
+    ArenaStop blind;
+    blind.contract = ArenaStop::kFlare;
+    blind.contractCount = 14;
+    CHECK(crosses(blind));
+    const auto bad = [](ArenaStop s, auto&& change) {
+        change(s);
+        return !rmre5::netprobe::ValidStop(s);
+    };
+    CHECK(bad(hold, [](ArenaStop& s) { s.contractCount = 2; }));                   // in the ring is yes or no
+    CHECK(bad(hold, [](ArenaStop& s) { s.contract = ArenaStop::kNoContract; }));   // a hold says its ring
+    CHECK(bad(hold, [](ArenaStop& s) { s.timeLimit = 0; s.timeLeftTenths = 0; })); // a hold has its clock
+    CHECK(bad(hold, [](ArenaStop& s) { s.contractTarget = 501; }));
+    CHECK(bad(hold, [](ArenaStop& s) { s.contractLost = true; }));
+    CHECK(bad(crate, [](ArenaStop& s) { s.contractCount = 4; }));                  // no fifth state
+    CHECK(bad(crate, [](ArenaStop& s) { s.fight = ArenaStop::kAmbush; s.timeLimit = 60; }));  // a crate in no fight
+    CHECK(bad(blind, [](ArenaStop& s) { s.contractCount = 1001; }));
+    CHECK(bad(blind, [](ArenaStop& s) { s.fight = ArenaStop::kChampion; }));
+    ArenaStop five;
+    five.fight = 5;  // past the hold
+    CHECK_FALSE(rmre5::netprobe::ValidStop(five));
+    ArenaStop six;
+    six.contract = 6;
+    six.contractTarget = 1;
+    CHECK_FALSE(rmre5::netprobe::ValidStop(six));
+}
+
+TEST_CASE("Online stop fights: the guest's break of the flare's crate in its supply message", "[online][online-stop-fights][flare]") {
+    namespace os = rmre5::online_supply;
+    const rmre5::online_inventory::Binding guest{1, 0, 42, 21, 99};
+    const rmre5::online_inventory::Binding host{0, 1, 21, 42, 99};
+    os::Message m;
+    m.epoch = 99;
+    m.sequence = 3;
+    m.flareCrate = true;
+    m.rounds = 120;
+    os::Packet p{};
+    REQUIRE(os::Encode(guest, m, p));
+    CHECK(p[52] == 3);
+    os::Message back;
+    REQUIRE(os::Decode(host, p, back));
+    CHECK(back.flareCrate);
+    CHECK(back.rounds == 120);
+    m.rounds = -1;  // broken with no rounds counted
+    REQUIRE(os::Encode(guest, m, p));
+    CHECK(p[52] == 2);
+    REQUIRE(os::Decode(host, p, back));
+    CHECK(back.flareCrate);
+    CHECK(back.rounds == -1);
+    // The host's message never says it.
+    os::Message fromHost;
+    fromHost.epoch = 99;
+    fromHost.sequence = 4;
+    fromHost.fromHost = true;
+    fromHost.guestTakePercent = 100;
+    REQUIRE(os::Valid(fromHost));
+    fromHost.flareCrate = true;
+    CHECK_FALSE(os::Valid(fromHost));
+}
+
+TEST_CASE("Online stop fights: the Signal Flare's hold, its ring and clock in the heartbeat, the crate's pick as the reward",
+          "[online-stops][online-stop-fights][flare]") {
+    for (const bool cut : {false, true}) {
+        INFO((cut ? "ended early" : "held to the end"));
+        OnlineStopRun run(OnlyStop("flare"), {0, 5});
+        auto& host = *run.host;
+        run.Choose(0);
+        REQUIRE(host.LastStop()->fight == "hold");
+        CHECK(host.controller()->PlannedMapKey() == 5);
+        run.NextArena();
+        const StopArenaMods* stop = host.ArenaStop();
+        REQUIRE(stop);
+        CHECK(stop->fight == "hold");
+        const auto ring = host.controller()->HoldRing();
+        REQUIRE(ring);
+        REQUIRE(host.DirectorMap());
+        const MapDef* map = run.content->FindMapByStage(host.DirectorMap()->stage);
+        REQUIRE(map);
+        // The heartbeat: the hold, its clock in all and what is left of it, the ring's spot on the map, nobody in it.
+        auto hud = host.CombatHud(run.now + 5.0);
+        REQUIRE(hud);
+        REQUIRE(hud->stop);
+        CHECK(hud->stop->fight == ArenaStop::kHold);
+        CHECK(hud->stop->timeLimit == 45);
+        CHECK(hud->stop->timeLeftTenths == 450);
+        CHECK(hud->stop->contract == ArenaStop::kFlare);
+        CHECK(hud->stop->contractCount == 0);
+        CHECK(rmre5::online_flare::SpotAt(*map, hud->stop->contractTarget) == *ring);
+        CHECK(rmre5::netprobe::ValidStop(*hud->stop));
+        // Someone in the ring: its clock runs and the heartbeat says so; out of it, the clock waits however long.
+        for (int i = 0; i < 40; ++i) host.NoteRing(true, 0.25);
+        CHECK(host.RingIn());
+        hud = host.CombatHud(run.now + 6.0);
+        CHECK(hud->stop->contractCount == 1);
+        CHECK(hud->stop->timeLeftTenths == Catch::Approx(350).margin(1));
+        host.NoteRing(false, 0.0);
+        hud = host.CombatHud(run.now + 60.0);
+        CHECK(hud->stop->contractCount == 0);
+        CHECK(hud->stop->timeLeftTenths == Catch::Approx(350).margin(1));
+        CHECK_FALSE(host.EndOnTime(run.now + 600.0));
+        const double end = run.now + 61.0;
+        if (cut) {
+            REQUIRE(host.CutArena());
+        } else {
+            for (int i = 0; i < 400 && !host.EndOnTime(end); ++i) host.NoteRing(true, 0.25);
+            REQUIRE(host.endingOnTime());
+            CHECK(host.CombatHud(end)->stop->timeLeftTenths == 0);
+        }
+        const auto done = host.FinishArena(end);
+        REQUIRE(done.ok());
+        CHECK(done->hold_seconds == Catch::Approx(45.0));
+        CHECK((done->held >= 45.0) == !cut);
+        // The pick: the chopper's crate, each seat's own, in place of the reward (none for an arena ended early).
+        REQUIRE(run.Do(0, CommandKind::ResultsReady).status.ok());
+        REQUIRE(run.Do(1, CommandKind::ResultsReady).status.ok());
+        for (int seat = 0; seat < 2; ++seat) {
+            INFO("seat " << seat);
+            const auto snap = host.SnapshotForSeat(seat, end + 1.0);
+            REQUIRE(snap);
+            CHECK(snap->crate_pick == !cut);
+            REQUIRE_FALSE(snap->reward_offers.empty());
+            if (!cut) CHECK(snap->reward_offers.size() <= 3);
+            REQUIRE(run.Do(seat, CommandKind::ChooseReward).status.ok());
+            const auto after = host.SnapshotForSeat(seat, end + 2.0);
+            REQUIRE(after);
+            CHECK(after->reward_chosen);
+            CHECK_FALSE(after->crate_pick);
+        }
+        // The next arena: nobody in a ring.
+        run.Deliver();
+        for (int s = 0; s < 2; ++s) {
+            if (const auto rewards = host.PendingGrantsForSeat(s)) REQUIRE(host.AcknowledgeGrants(s, rewards->revision));
+        }
+        REQUIRE(run.Do(0, CommandKind::LeaveShop).status.ok());
+        REQUIRE(run.Do(1, CommandKind::LeaveShop).status.ok());
+        CHECK(host.RingIn() == !cut);
+        run.now = end + 5.0;
+        run.NextArena();
+        CHECK_FALSE(host.RingIn());
+    }
+}
+
+TEST_CASE("Online stop fights: the Signal Flare's crate thrown to the next arena, taken by either PC, its pick after the reward",
+          "[online-stops][online-stop-fights][flare]") {
+    namespace of = rmre5::online_flare;
+    namespace im = rmre5::online_intermission;
+    for (const bool taken : {true, false}) {
+        INFO((taken ? "taken" : "left standing"));
+        OnlineStopRun run(OnlyStop("flare"), {0, 5});
+        auto& host = *run.host;
+        run.Choose(1);
+        run.NextArena();
+        const StopArenaMods* stop = host.ArenaStop();
+        REQUIRE(stop);
+        REQUIRE(stop->crate);
+        REQUIRE(host.DirectorMap());
+        const MapDef* map = run.content->FindMapByStage(host.DirectorMap()->stage);
+        REQUIRE(map);
+        // The heartbeat: the crate's spot on the map, coming down; then standing once the host's statue stood.
+        auto hud = host.CombatHud(run.now + 1.0);
+        REQUIRE(hud);
+        REQUIRE(hud->stop);
+        CHECK(hud->stop->fight == ArenaStop::kNoFight);
+        CHECK(hud->stop->contract == ArenaStop::kFlare);
+        REQUIRE(hud->stop->contractTarget > 0);
+        CHECK(of::SpotAt(*map, hud->stop->contractTarget) == host.controller()->state().arenas.back().crate_spot);
+        CHECK(hud->stop->contractCount == static_cast<int>(of::Crate::Coming));
+        CHECK(rmre5::netprobe::ValidStop(*hud->stop));
+        host.NoteFlareCrate(of::Crate::Taken);  // only the run takes it
+        CHECK(host.FlareCrate() == of::Crate::Coming);
+        CHECK(host.CombatHud(run.now + 5.0)->stop->contractCount == static_cast<int>(of::Crate::Coming));
+        host.NoteFlareCrate(of::Crate::Standing);
+        host.NoteFlareCrate(of::Crate::Coming);  // never back
+        CHECK(host.FlareCrate() == of::Crate::Standing);
+        CHECK(host.CombatHud(run.now + 6.0)->stop->contractCount == static_cast<int>(of::Crate::Standing));
+        if (taken) {
+            REQUIRE(host.TakeFlareCrate());
+            CHECK_FALSE(host.TakeFlareCrate());  // the other PC's break a moment later
+            CHECK(host.FlareCrate() == of::Crate::Taken);
+            CHECK(host.CombatHud(run.now + 7.0)->stop->contractCount == static_cast<int>(of::Crate::Taken));
+        }
+        run.ClearAll();
+        const auto done = host.FinishArena(run.now);
+        REQUIRE(done.ok());
+        CHECK(done->crate);
+        CHECK(done->crate_taken == taken);
+        REQUIRE(run.Do(0, CommandKind::ResultsReady).status.ok());
+        REQUIRE(run.Do(1, CommandKind::ResultsReady).status.ok());
+        // No pick from it before the reward.
+        CHECK(run.Do(1, CommandKind::PickStop, 0).status.code == ErrorCode::WrongPhase);
+        for (int seat = 0; seat < 2; ++seat) {
+            INFO("seat " << seat);
+            REQUIRE(run.Do(seat, CommandKind::ChooseReward).status.ok());
+            const auto after = host.SnapshotForSeat(seat, run.now + 1.0);
+            REQUIRE(after);
+            CHECK(after->crate_pick == taken);
+            CHECK(after->reward_chosen == !taken);
+            if (!taken) continue;
+            REQUIRE_FALSE(after->reward_offers.empty());
+            CHECK(after->reward_offers.size() <= 3);
+            // On the shop's screen: the crate's own pick, then the shop.
+            const auto view = im::RunView(host, seat, run.now + 1.0);
+            REQUIRE(view);
+            CHECK(view->phase == im::Phase::Pick);
+            CHECK(view->status == "Your pick from the chopper's crate.");
+            REQUIRE(view->count == after->reward_offers.size());
+            CHECK(view->rows[0].kind == im::Kind::PickStop);
+            REQUIRE(run.Do(seat, CommandKind::PickStop, 0).status.ok());
+            const auto picked = host.SnapshotForSeat(seat, run.now + 2.0);
+            CHECK(picked->reward_chosen);
+            CHECK_FALSE(picked->crate_pick);
+            CHECK(run.Do(seat, CommandKind::PickStop, 0).status.code == ErrorCode::WrongPhase);  // once
+            const auto shop = im::RunView(host, seat, run.now + 2.0);
+            REQUIRE(shop);
+            CHECK(shop->phase != im::Phase::Pick);
+        }
+        run.Deliver();
+        for (int s = 0; s < 2; ++s) {
+            if (const auto rewards = host.PendingGrantsForSeat(s)) REQUIRE(host.AcknowledgeGrants(s, rewards->revision));
+        }
+        REQUIRE(run.Do(0, CommandKind::LeaveShop).status.ok());
+        REQUIRE(run.Do(1, CommandKind::LeaveShop).status.ok());
+        CHECK(host.phase() == Phase::RouteSelection);
+        // The next arena's crate starts over.
+        run.NextArena();
+        CHECK(host.FlareCrate() == of::Crate::Coming);
+    }
+}
+
+TEST_CASE("Online stop fights: the crate's Field Medkit heals its player in their next arena", "[online-stops][online-stop-fights][flare]") {
+    OnlineStopRun run(OnlyStop("flare"), {0, 5});
+    auto& host = *run.host;
+    run.Choose(1);
+    run.NextArena();
+    host.NoteFlareCrate(rmre5::online_flare::Crate::Standing);
+    REQUIRE(host.TakeFlareCrate());
+    run.ClearAll();
+    REQUIRE(host.FinishArena(run.now).ok());
+    REQUIRE(run.Do(0, CommandKind::ResultsReady).status.ok());
+    REQUIRE(run.Do(1, CommandKind::ResultsReady).status.ok());
+    for (int seat = 0; seat < 2; ++seat) REQUIRE(run.Do(seat, CommandKind::ChooseReward).status.ok());
+    // The guest takes the medkit from the crate, the host something else.
+    const auto offer = host.SnapshotForSeat(1, run.now)->reward_offers;
+    std::size_t medkit = offer.size();
+    for (std::size_t i = 0; i < offer.size(); ++i)
+        if (offer[i].kind == "perk" && offer[i].id == "stop_field_medkit") medkit = i;
+    REQUIRE(medkit < offer.size());
+    REQUIRE(run.Do(1, CommandKind::PickStop, medkit).status.ok());
+    CHECK(host.SeatPerks(1).count("stop_field_medkit") == 1);
+    const auto mine = host.SnapshotForSeat(0, run.now)->reward_offers;
+    std::size_t other = 0;
+    while (other < mine.size() && mine[other].kind == "perk") ++other;
+    REQUIRE(other < mine.size());
+    REQUIRE(run.Do(0, CommandKind::PickStop, other).status.ok());
+    run.Deliver();
+    for (int s = 0; s < 2; ++s) {
+        if (const auto rewards = host.PendingGrantsForSeat(s)) REQUIRE(host.AcknowledgeGrants(s, rewards->revision));
+    }
+    REQUIRE(run.Do(0, CommandKind::LeaveShop).status.ok());
+    REQUIRE(run.Do(1, CommandKind::LeaveShop).status.ok());
+    run.NextArena();
+    // Its heal waits for the guest's health on the host's PC, then is the whole of it; the host's player gets none.
+    CHECK(host.EarnedHealHp() == std::array<std::uint32_t, 2>{0, 0});
+    host.ObserveHealth(0, 400, 1000, run.now + 1.0);
+    host.ObserveHealth(1, 300, 1000, run.now + 1.0);
+    CHECK(host.EarnedHealHp()[0] == 0);
+    CHECK(host.EarnedHealHp()[1] == 1000);
+    // Once: healed, nothing more comes of it.
+    host.ObserveHealth(1, 1000, 1000, run.now + 2.0);
+    host.ObserveHealth(1, 600, 1000, run.now + 3.0);
+    CHECK(host.EarnedHealHp()[1] == 1000);
+}
+
+TEST_CASE("Online stop fights: the Signal Flare's blinding, counted for the guest's notice", "[online-stops][online-stop-fights][flare]") {
+    OnlineStopRun run(OnlyStop("flare"), {0, 5});
+    auto& host = *run.host;
+    run.Choose(2);
+    run.NextArena();
+    REQUIRE(host.ArenaStop());
+    CHECK(host.ArenaStop()->blind_seconds == Catch::Approx(5.0));
+    auto hud = host.CombatHud(run.now + 1.0);
+    REQUIRE(hud);
+    REQUIRE(hud->stop);
+    CHECK(hud->stop->contract == ArenaStop::kFlare);
+    CHECK(hud->stop->fight == ArenaStop::kNoFight);
+    CHECK(hud->stop->contractTarget == 0);
+    CHECK(hud->stop->contractCount == 0);
+    host.NoteBlinded(3);
+    host.NoteBlinded(1);  // never fewer
+    hud = host.CombatHud(run.now + 2.0);
+    CHECK(hud->stop->contractCount == 3);
+    CHECK(rmre5::netprobe::ValidStop(*hud->stop));
+    // The next arena has none of it.
+    run.ClearAll();
+    REQUIRE(host.FinishArena(run.now).ok());
+    run.ToRoute();
+    run.NextArena();
+    const auto plain = host.CombatHud(run.now + 1.0);
+    CHECK((!plain || !plain->stop || plain->stop->contract != ArenaStop::kFlare));
+    CHECK(host.FlareBlinded() == 0);
+}
+
+namespace {
+namespace stage = rmre5::online_stage;
+// The reward screen's transport as the game's (online_stage_reward_inventory.h): its kinds, the guest's offers and deliveries kept.
+struct FlareResults : stage::ResultsTransport {
+    std::array<rmre5::online_reward::Offer, rmre5::online_reward::kMaxChoices> guestOffers{};
+    std::uint8_t guestCount = 0;
+    std::uint32_t guestTokens = 99;
+    std::array<std::optional<GrantBatch>, 2> items{};
+    std::array<stage::Delivery, 2> deliveries{stage::Delivery::Pending, stage::Delivery::Pending};
+    std::array<std::vector<int>, 2> overflow{};
+    bool Live(std::uint64_t, std::uint8_t, std::uint8_t) override { return true; }
+    bool Arm(std::uint64_t) override { return true; }
+    bool Supports(const rmre5::online_reward::Offer& offer) override { return rmre5::online_reward::OnRewardScreen(offer.kind); }
+    bool AckResults(std::uint64_t) override { return true; }
+    bool Offer(std::uint64_t, const std::array<rmre5::online_reward::Offer, rmre5::online_reward::kMaxChoices>& offers, std::uint8_t count,
+               std::uint32_t tokens) override {
+        guestOffers = offers;
+        guestCount = count;
+        guestTokens = tokens;
+        return true;
+    }
+    bool BeginDelivery(int seat, const rmre5::online_reward::Offer&, const RunSnapshot&, const std::optional<GrantBatch>& batch,
+                       std::uint32_t& rev) override {
+        items[static_cast<std::size_t>(seat)] = batch;
+        rev = static_cast<std::uint32_t>(seat + 2);
+        return true;
+    }
+    stage::Delivery PollDelivery(int seat, std::uint32_t) override { return deliveries[static_cast<std::size_t>(seat)]; }
+    std::vector<int> Overflow(int seat, std::uint32_t) const override { return overflow[static_cast<std::size_t>(seat)]; }
+    bool AckChoice(std::uint64_t, std::uint64_t) override { return true; }
+};
+// The results after an arena, as the game's stage runs them (its gate through the arena, then the bridge).
+struct FlareScreen {
+    stage::Coordinator gate{312, 2, 5};
+    rmre5::online_stage_ui::HostCoordinator ui;
+    FlareResults net;
+    std::optional<stage::ResultsBridge> bridge;
+    explicit FlareScreen(HostSession& host) {
+        REQUIRE(gate.Peer({312, 1, stage::PeerKind::Ready, 0}, 2) == stage::Result::Applied);
+        REQUIRE(gate.Peer({312, 1, stage::PeerKind::Ready, 1}, 5) == stage::Result::Applied);
+        REQUIRE(gate.Control({312, 1, stage::ControlKind::RunCreated, -1, 0}, 2) == stage::Result::Applied);
+        REQUIRE(gate.Control({312, 2, stage::ControlKind::LoadoutIssued, 0, 1}, 2) == stage::Result::Applied);
+        REQUIRE(gate.Control({312, 3, stage::ControlKind::LoadoutIssued, 1, 1}, 2) == stage::Result::Applied);
+        REQUIRE(gate.Peer({312, 2, stage::PeerKind::LoadoutResult, 0, 1}, 2) == stage::Result::Applied);
+        REQUIRE(gate.Peer({312, 2, stage::PeerKind::LoadoutResult, 1, 1}, 5) == stage::Result::Applied);
+        bridge.emplace(312, 2, 5, 990, host, gate, ui, net);
+    }
+    // The guest's offer of that kind, its place on the screen.
+    std::optional<std::uint8_t> Find(const std::string& kind) const {
+        for (std::uint8_t i = 0; i < net.guestCount; ++i)
+            if (net.guestOffers[i].kind == kind) return i;
+        return std::nullopt;
+    }
+};
+bool ItemReward(const std::optional<GrantBatch>& batch) {  // as the game's verifyEffects reads a batch
+    return batch && std::any_of(batch->items.begin(), batch->items.end(), [](const ItemGrant& item) { return item.source == "reward"; });
+}
+}  // namespace
+
+TEST_CASE("Online stop fights: the held ring's crate pick on the reward screen, its perk, gun and item delivered as the reward",
+          "[online-stops][online-stop-fights][flare]") {
+    const std::string kind = GENERATE(std::string("refine"), std::string("perk"), std::string("item"));
+    INFO("the crate's " << kind);
+    OnlineStopRun run(OnlyStop("flare"), {0, 5});
+    auto& host = *run.host;
+    run.Choose(0);
+    run.NextArena();
+    const double end = run.now + 61.0;
+    for (int i = 0; i < 400 && !host.EndOnTime(end); ++i) host.NoteRing(true, 0.25);
+    REQUIRE(host.endingOnTime());
+    FlareScreen screen(host);
+    auto& bridge = *screen.bridge;
+    REQUIRE(bridge.Begin(end, "Ring held"));
+    REQUIRE(bridge.Ready(1, 42));
+    REQUIRE(bridge.PublishOffers(end + 1.0));
+    // The crate's three: a gun's refine, its perk (no other online reward has one), a rare item; never rerolled.
+    CHECK(screen.net.guestCount == 3);
+    CHECK(screen.net.guestTokens == 0);
+    const auto perk = screen.Find("perk");
+    REQUIRE(perk);
+    CHECK(screen.net.guestOffers[*perk].id == run.content->stops().crate.perk);
+    const auto at = screen.Find(kind);
+    REQUIRE(at);
+    REQUIRE(bridge.Choose(1, *at, 72, end + 2.0));
+    REQUIRE(bridge.ServiceDelivery());
+    // What the owner's PC is given: the item as the reward's (the game's verifyEffects), nothing for the refine and the perk.
+    const auto& batch = screen.net.items[1];
+    CHECK(ItemReward(batch) == (kind == "item"));
+    if (batch) {
+        for (const auto& item : batch->items) CHECK(item.source != "stop_crate");
+    }
+    CHECK(rmre5::online_reward::EffectsMatch(kind, ItemReward(batch)));
+    screen.net.deliveries[1] = stage::Delivery::Confirmed;
+    REQUIRE(bridge.ServiceDelivery());
+    CHECK(bridge.Delivered(1));
+    CHECK_FALSE(bridge.failed());
+    const auto after = host.SnapshotForSeat(1, end + 3.0);
+    REQUIRE(after);
+    CHECK(after->reward_chosen);
+    CHECK_FALSE(after->crate_pick);
+    if (kind == "perk") {  // the guest's run holds it
+        rm::SeatScope scope(const_cast<RunController&>(*host.controller()), 1);
+        REQUIRE(scope.ok());
+        CHECK(host.controller()->state().perks.count(run.content->stops().crate.perk) == 1);
+    }
+}
+
+TEST_CASE("Online stop fights: the thrown crate's pick after a reward that did not fit: the reward paid, then the pick",
+          "[online-stops][online-stop-fights][flare]") {
+    OnlineStopRun run(OnlyStop("flare"), {0, 5});
+    auto& host = *run.host;
+    run.Choose(1);
+    run.NextArena();
+    host.NoteFlareCrate(rmre5::online_flare::Crate::Standing);
+    REQUIRE(host.TakeFlareCrate());
+    run.ClearAll();
+    FlareScreen screen(host);
+    auto& bridge = *screen.bridge;
+    REQUIRE(bridge.Begin(run.now, "Arena cleared"));
+    REQUIRE(bridge.Ready(1, 42));
+    REQUIRE(bridge.PublishOffers(run.now + 1.0));
+    CHECK(screen.net.guestTokens == static_cast<std::uint32_t>(host.SnapshotForSeat(1, run.now + 1.0)->reroll_tokens));  // as ever
+    // The guest's reward with something for its grid (an item, else a gun), none of which fits there.
+    auto at = screen.Find("item");
+    if (!at) at = screen.Find("weapon");
+    REQUIRE(at);
+    REQUIRE(bridge.Choose(1, *at, 72, run.now + 2.0));
+    REQUIRE(bridge.ServiceDelivery());
+    const auto& batch = screen.net.items[1];
+    REQUIRE(batch);
+    REQUIRE_FALSE(batch->items.empty());
+    CHECK(ItemReward(batch));
+    // The crate's pick is next (the core's NextPickOrShop): the reward still pays what did not fit.
+    REQUIRE(host.SnapshotForSeat(1, run.now + 2.0)->crate_pick);
+    for (const auto& item : batch->items) screen.net.overflow[1].push_back(item.count);
+    screen.net.deliveries[1] = stage::Delivery::Confirmed;
+    REQUIRE(bridge.ServiceDelivery());
+    CHECK_FALSE(bridge.failed());
+    CHECK(bridge.Delivered(1));
+    // Then the crate's own pick on the shop's screen.
+    const auto view = rmre5::online_intermission::RunView(host, 1, run.now + 3.0);
+    REQUIRE(view);
+    CHECK(view->phase == rmre5::online_intermission::Phase::Pick);
+    const auto revision = host.NextCommandRevision(1);  // past the bridge's own commands
+    REQUIRE(revision);
+    const auto picked = host.ApplyCommand({1, *revision, CommandKind::PickStop, 0});
+    INFO(picked.status.message);
+    REQUIRE(picked.status.ok());
+    CHECK(host.SnapshotForSeat(1, run.now + 4.0)->reward_chosen);
+}
+
+TEST_CASE("Online stop fights: the flare arena's chests stand where the director put them, numbered on the shared map",
+          "[online-stops][online-stop-fights][flare]") {
+    const int choice = GENERATE(0, 1);
+    INFO((choice == 0 ? "the hold" : "the crate"));
+    OnlineStopRun run(OnlyStop("flare"), {0, 5});
+    auto& host = *run.host;
+    run.Choose(static_cast<std::size_t>(choice));
+    run.NextArena();
+    const Director* director = host.controller()->director();
+    REQUIRE(director);
+    const MapDef* map = run.content->FindMapByStage(director->map().stage);
+    REQUIRE(map);
+    // The flare's spot is out of the director's chests (RunController::BeginArena), not out of the map both PCs index.
+    CHECK(director->map().chests.size() + 1 == map->chests.size());
+    const std::uint64_t sites = host.ChestSites();
+    std::size_t count = 0;
+    for (std::size_t i = 0; i < map->chests.size() && i < 64; ++i) {
+        if (!(sites & (UINT64_C(1) << i))) continue;
+        ++count;
+        INFO("site " << i);
+        CHECK(std::find(director->chests().begin(), director->chests().end(), map->chests[i]) != director->chests().end());
+    }
+    CHECK(count == director->chests().size());
+    const auto& arena = host.controller()->state().arenas.back();
+    const auto flareSpot = choice == 0 ? arena.ring : arena.crate_spot;
+    REQUIRE(flareSpot);
+    const auto flareAt = std::find(map->chests.begin(), map->chests.end(), *flareSpot);
+    if (flareAt != map->chests.end()) CHECK_FALSE(sites & (UINT64_C(1) << (flareAt - map->chests.begin())));
+}
+
+TEST_CASE("Online reward screen: what each reward puts in its owner's grid", "[online][flare]") {
+    namespace orw = rmre5::online_reward;
+    for (const char* none : {"supplies", "refine", "perk"}) {
+        INFO(none);
+        CHECK(orw::EffectsMatch(none, false));
+        CHECK_FALSE(orw::EffectsMatch(none, true));
+    }
+    for (const char* some : {"item", "weapon", "named"}) {
+        INFO(some);
+        CHECK(orw::EffectsMatch(some, true));
+        CHECK_FALSE(orw::EffectsMatch(some, false));
+    }
+    CHECK_FALSE(orw::EffectsMatch("box", false));
+    CHECK_FALSE(orw::EffectsMatch("box", true));
+    CHECK_FALSE(orw::OnRewardScreen("perk"));
+    CHECK(orw::OnRewardScreen("refine"));
 }

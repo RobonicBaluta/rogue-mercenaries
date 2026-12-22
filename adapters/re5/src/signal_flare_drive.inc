@@ -57,10 +57,11 @@ flare::Ring FlareRing(const std::array<double, 3>& at, double radius) {
 }
 
 // Keep it: each enemy out within `seconds` of the arena's first is flashed as soon as it can take it (not while it climbs
-// in), and flashed again as the stun ends until `seconds` from its first stun. Not the boss (React's own rule).
+// in), and flashed again as the stun ends until `seconds` from its first stun. Not the boss (React's own rule), nor online the
+// host's boss or champion (2026-12-22, card E: online_flare_drive.inc runs this on the host).
 void DriveFlareBlind(double now, double seconds) {
     for (const engine::EnemyState& e : engine::ReadEnemyStates()) {
-        if (e.hp <= 0 || e.object == 0 || e.object == g->boss.unit) continue;
+        if (e.hp <= 0 || e.object == 0 || e.object == g->boss.unit || (IsOnlineMercenaries() && IsArenaBoss(e.object))) continue;
         if (g_flare.firstEnemyAt < 0.0) g_flare.firstEnemyAt = now;
         const auto [it, fresh] = g_flare.blind.try_emplace(e.object);
         FlareBlindMark& b = it->second;

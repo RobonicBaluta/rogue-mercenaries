@@ -511,6 +511,20 @@ struct OnlineStageCombat {
                     RM_LOGI("rule: online host: arena %d's clear: %s %s: %lld Naira%s%s", r.arena, r.rule.c_str(),
                             r.rule_done ? "passed" : "failed (ended early)", static_cast<long long>(r.rule_naira),
                             r.rule_perk.empty() ? "" : ", perk ", r.rule_perk.c_str());
+                } else if (r.hold_seconds > 0.0 || r.crate) {
+                    // The Signal Flare (2026-12-22, card E; online_flare.h): its RING HELD or LOST, CRATE TAKEN, LEFT or LOST line
+                    // on both screens, and whether its pick comes.
+                    const bool hold = r.hold_seconds > 0.0;
+                    const bool lost = !hold && !r.crate_taken && session->FlareCrate() == online_flare::Crate::Lost;
+                    const auto* run = session->controller();
+                    detail.contract = netprobe::kFlareDetail;
+                    detail.contractTarget = hold ? 1 : lost ? 3 : 2;
+                    detail.contractDone = hold ? r.held >= r.hold_seconds : r.crate_taken;
+                    detail.contractPick = detail.contractDone && run && r.arena < run->state().arena_count;
+                    RM_LOGI("flare: online host: arena %d's clear: %s%s", r.arena,
+                            hold ? (detail.contractDone ? "the ring held" : Fmt("the ring lost (%.0f of %.0f s held)", r.held, r.hold_seconds).c_str())
+                                 : r.crate_taken ? "the crate taken" : lost ? "the crate never stood" : "the crate left",
+                            detail.contractPick ? ", its pick comes" : "");
                 }
                 // Each player's kills by kind and whether they were hit (the workshop's L): their CAREER's counts and the run's
                 // end's feats on their own PC.
@@ -1452,6 +1466,7 @@ struct OnlineStageCombat {
         }
         const auto* stop = session.ArenaStop();
         const std::string fight = stop ? stop->fight : std::string("timed");
+        const bool hold = stop && stop->fight == "hold";  // the Signal Flare's ring held to the end (online_flare.h)
         const auto& arena = session.controller()->state().arenas.back();
         std::uint8_t incapacitated = 0;  // as CountDeath's clear: a player at zero health goes into the next arena's recovery
         for (int seat = 0; seat < 2; ++seat) {
@@ -1475,10 +1490,11 @@ struct OnlineStageCombat {
             ++standing;
             if (const auto hp = engine::ReadHp(unit); hp && hp->hp > 0 && director::Kill(unit)) ++downed;
         }
-        OnlinePickupNotice("TIME UP   FIGHT SURVIVED", now);
-        RM_LOGI("online stop: host: the %s fight ends on its time (%.0f s): %d kills (seat 1 %d, seat 2 %d), %d enemies left standing, "
+        OnlinePickupNotice(hold ? "RING HELD   THE CHOPPER IS HERE" : "TIME UP   FIGHT SURVIVED", now);
+        RM_LOGI("online stop: host: the %s fight ends on its time (%.0f s%s): %d kills (seat 1 %d, seat 2 %d), %d enemies left standing, "
                 "%d put down; its prize is paid with the results",
-                fight.c_str(), arena.time_limit, arena.player_kills, arena.seat_kills[0], arena.seat_kills[1], standing, downed);
+                fight.c_str(), hold ? stop->hold_seconds : arena.time_limit, hold ? " held in the ring" : "", arena.player_kills,
+                arena.seat_kills[0], arena.seat_kills[1], standing, downed);
     }
 
     void RefreshActiveSnapshot(OnlineExperimentalStartup& startup, const online_run::HostSession& session, double now) {
