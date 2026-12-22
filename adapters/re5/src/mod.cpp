@@ -40500,6 +40500,7 @@ private:
             mc.modDir = g->paths.modDir;
             mc.inRun = g->run->HasActiveRun() || OnlineArenaOwnsMatch() || OnlineMapTravelOn();
             mc.inMatch = g->match.inMatch;
+            mc.stageUp = engine::ReadPlayers().count > 0;  // an ended match's stage closes as its players go (music_handover.h)
             mc.dataDir = g->paths.dataDir;
             mc.characters = MusicCharacters();
             mc.now = now;

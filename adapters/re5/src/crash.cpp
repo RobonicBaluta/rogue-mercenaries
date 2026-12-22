@@ -131,6 +131,8 @@ wchar_t g_dumpDir[MAX_PATH] = {};
 std::atomic<int> g_dumps{0};
 HANDLE g_dumpGo = nullptr;    // set by the crashing thread
 HANDLE g_dumpDone = nullptr;  // set by the writer
+DWORD g_writerThread = 0;     // the writer's thread id
+std::atomic<DWORD> g_firstCrash{0};  // the thread whose crash is being dumped
 
 struct DumpJob {
     EXCEPTION_POINTERS* info = nullptr;
@@ -175,8 +177,21 @@ DWORD WINAPI DumpWriter(LPVOID) {
 }
 
 // Once per start (the first crash says the most): crash-<local time>.dmp in the logs folder, and its name in the log.
+// A second thread's crash waits (up to 20 s) for the first one's dump: going on, it ended the game before the dump was
+// written (2026-12-21, the WANC log: the sound thread's crash 54 ms after the main thread's, no dump; Doro's 2026-12-11
+// dump 0 bytes).
 void WriteCrashDump(EXCEPTION_POINTERS* info, const char* why) {
-    if (!g_writeDump || !g_dumpGo || !g_dumpDir[0] || g_dumps.fetch_add(1) != 0) return;
+    if (!g_writeDump || !g_dumpGo || !g_dumpDir[0]) return;
+    if (g_dumps.fetch_add(1) != 0) {
+        // The writer itself crashed, or the first crash's own thread again (before its dump began): nothing to wait for.
+        if (GetCurrentThreadId() == g_writerThread || GetCurrentThreadId() == g_firstCrash.load()) return;
+        const DWORD from = GetTickCount();
+        const DWORD waited = WaitForSingleObject(g_dumpDone, 20000);
+        RM_LOGE("crash dump (%s): another thread's crash came first; %s after %lu ms", why,
+                waited == WAIT_OBJECT_0 ? "its dump finished" : "its dump still not finished", GetTickCount() - from);
+        return;
+    }
+    g_firstCrash = GetCurrentThreadId();
     SYSTEMTIME t{};
     GetLocalTime(&t);
     wchar_t name[64];
@@ -454,7 +469,7 @@ void InstallCrashDiagnostics(const std::filesystem::path& dumpDir) {
     if (!off && g_createFile) {
         g_dumpGo = CreateEventW(nullptr, TRUE, FALSE, nullptr);
         g_dumpDone = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-        HANDLE writer = g_dumpGo && g_dumpDone ? CreateThread(nullptr, 64 * 1024, &DumpWriter, nullptr, 0, nullptr) : nullptr;
+        HANDLE writer = g_dumpGo && g_dumpDone ? CreateThread(nullptr, 64 * 1024, &DumpWriter, nullptr, 0, &g_writerThread) : nullptr;
         if (writer) {
             CloseHandle(writer);
         } else {

@@ -1,12 +1,25 @@
 // When the track in the Mercenaries theme's place has given way (adapters/re5/src/music_handover.h). Chelas's Discord
 // report "Game Crashes at arena 6 in Style Mode" (0.3.6e, 2026-12-08) and the user's style run the same night (00:50:32):
 // the run's last stage ended, the match was over (the countdown set to 0), and the theme's own numbers went back at once
-// under the album song still playing. The game's music decoders faulted 0.17 s later.
+// under the album song still playing. The game's music decoders faulted 0.17 s later. TarantulaFudge's "Nightmare
+// Popokarimu Crashes when loading" (0.3.9k, 2026-12-21, the WANC log): stage 3's time-up jingle opened 0.04 s after the
+// match, three times, and counted as two other tracks: the swap under the playing track, the crash 0.44 s later.
 #include <catch_amalgamated.hpp>
 
 #include "../adapters/re5/src/music_handover.h"
 
 using rmre5::music::Handover;
+using Open = rmre5::music::Handover::Open;
+
+namespace {
+// The game opens each stream three times at once.
+Open OpenedThrice(Handover& h, const char* track) {
+    const Open first = h.OtherTrackOpened(track);
+    CHECK(h.OtherTrackOpened(track) == Open::Ignored);
+    CHECK(h.OtherTrackOpened(track) == Open::Ignored);
+    return first;
+}
+}  // namespace
 
 TEST_CASE("the theme's place may change before any match", "[music]") {
     Handover h;
@@ -19,7 +32,8 @@ TEST_CASE("no change while a match is on", "[music]") {
     h.MatchBegan();
     CHECK(h.MatchOn());
     CHECK_FALSE(h.GivenWay(10.0));
-    h.OtherTrackOpened(11.0);  // a match's own sounds do not count
+    CHECK_FALSE(h.StageSeen(false, 10.5));
+    CHECK(h.OtherTrackOpened("sound\\bgm\\oto\\bgm\\bgm\\bgm008") == Open::Ignored);  // a match's own sounds do not count
     CHECK_FALSE(h.GivenWay(500.0));
 }
 
@@ -27,47 +41,100 @@ TEST_CASE("a run's end: the last stage's track still plays as the match ends", "
     // 00:50:32.134 countdown forced to 0, .139 "match ended", .140 the theme's own numbers back: the crash at .305.
     Handover h;
     h.MatchBegan();
-    h.MatchEnded(1000.0);
+    h.MatchEnded(1000.0, true);
     CHECK_FALSE(h.GivenWay(1000.0));
     CHECK_FALSE(h.GivenWay(1000.17));
     CHECK_FALSE(h.GivenWay(1005.0));
-    // The results screen's track (bgm008), opened three times at once as the game does: given way.
-    h.OtherTrackOpened(1005.4);
-    CHECK_FALSE(h.GivenWay(1005.4));
-    h.OtherTrackOpened(1005.4);
-    h.OtherTrackOpened(1005.4);
+    // The stage closes, then the results screen's track (bgm008) opens: given way at once.
+    CHECK(h.StageSeen(false, 1005.0));
+    CHECK(OpenedThrice(h, "sound\\bgm\\oto\\bgm\\bgm\\bgm008") == Open::Counted);
     CHECK(h.GivenWay(1005.4));
-    CHECK(h.Others() == 3);
+    CHECK(h.Others() == 1);
     CHECK(h.SinceEnd(1005.4) == Catch::Approx(5.4));
+    CHECK(h.StageGoneAfter() == Catch::Approx(5.0));
 }
 
-TEST_CASE("one other track gives way a second after it opens", "[music]") {
+TEST_CASE("a stage's time-up jingle as the match ends is no other track (2026-12-21's crash)", "[music]") {
+    // WANC: 19:00:50.306 "match ended" (stage 3 -> 108, the countdown forced to 0), 50.348 bgm002 (once) opened three
+    // times, "0.0 s after the match, 3 other tracks opened: the swap", the crash at 50.789. The stage still stood.
     Handover h;
     h.MatchBegan();
-    h.MatchEnded(0.0);
-    h.OtherTrackOpened(4.8);
-    CHECK_FALSE(h.GivenWay(5.7));
-    CHECK(h.GivenWay(5.8));
+    h.MatchEnded(50.306, true);
+    CHECK_FALSE(h.StageSeen(true, 50.348));
+    CHECK(OpenedThrice(h, "sound\\bgm\\oto\\bgm\\bgm\\bgm002") == Open::StageStands);
+    CHECK_FALSE(h.GivenWay(50.348));
+    CHECK_FALSE(h.GivenWay(50.789));
+    CHECK_FALSE(h.GivenWay(54.0));
+    CHECK(h.Others() == 0);
+    CHECK(h.HeldBack() == 1);
+    // As the other stage changes of that session: the players gone 4.5 s on, the results screen's track 0.3 s later.
+    CHECK_FALSE(h.StageSeen(true, 54.5));
+    CHECK(h.StageSeen(false, 54.85));
+    CHECK_FALSE(h.StageSeen(false, 54.9));  // once
+    CHECK_FALSE(h.GivenWay(55.0));
+    CHECK(OpenedThrice(h, "sound\\bgm\\oto\\bgm\\bgm\\bgm008") == Open::Counted);
+    CHECK(h.GivenWay(55.16));
+    CHECK(h.Others() == 1);
+    CHECK(h.FirstOther() == "sound\\bgm\\oto\\bgm\\bgm\\bgm008");
+    CHECK(h.SinceEnd(55.16) < 7.0);  // the next match began 7.0 to 8.1 s after the match in those logs: still in time
+}
+
+TEST_CASE("a campaign area's own track as the match ends is no other track", "[music]") {
+    // Cherri's "Sherry's G-virus" (2026-12-10 20:28:04): stage 100 -> 104, a_bgm013 (loops) opened 0.05 s after the match,
+    // the swap, the crash 0.53 s later. The sessions that lived on: players gone at 4.5 to 5.3 s, bgm008 or bgm007 next.
+    Handover h;
+    h.MatchBegan();
+    h.MatchEnded(0.0, true);
+    CHECK(OpenedThrice(h, "sound\\bgm\\oto\\bgm\\a_bgm\\a_bgm013") == Open::StageStands);
+    CHECK_FALSE(h.GivenWay(0.6));
+    CHECK(h.StageSeen(false, 5.25));
+    // The same area track opened again once its stage has closed counts (it is not the stage's any more).
+    CHECK(OpenedThrice(h, "sound\\bgm\\oto\\bgm\\a_bgm\\a_bgm013") == Open::Counted);
+    CHECK(h.GivenWay(5.3));
+}
+
+TEST_CASE("a stage that closed before the match's end: the first other track gives way", "[music]") {
+    // 2026-12-04 18:16:52.919: "probe players count=0" and "match ended" together (left from the pause menu), bgm007 0.2 s on.
+    Handover h;
+    h.MatchBegan();
+    h.MatchEnded(10.0, false);
+    CHECK(h.StageGone());
+    CHECK_FALSE(h.StageSeen(false, 10.1));  // already closed: nothing new
+    CHECK_FALSE(h.GivenWay(10.1));
+    CHECK(OpenedThrice(h, "sound\\bgm\\oto\\bgm\\bgm\\bgm007") == Open::Counted);
+    CHECK(h.GivenWay(10.21));
+    CHECK(h.StageGoneAfter() == Catch::Approx(0.0));
 }
 
 TEST_CASE("thirty seconds after the match with no other track", "[music]") {
     Handover h;
     h.MatchBegan();
-    h.MatchEnded(100.0);
+    h.MatchEnded(100.0, true);
     CHECK_FALSE(h.GivenWay(129.9));
-    CHECK(h.GivenWay(130.0));
+    CHECK(h.GivenWay(130.0));  // an online carrier stage stands 30 s and more: given way all the same
+    Handover g;
+    g.MatchBegan();
+    g.MatchEnded(100.0, true);
+    CHECK(OpenedThrice(g, "sound\\bgm\\oto\\bgm\\bgm\\bgm002") == Open::StageStands);
+    CHECK_FALSE(g.GivenWay(129.9));
+    CHECK(g.GivenWay(130.0));
 }
 
 TEST_CASE("the next match starts the wait again", "[music]") {
     Handover h;
     h.MatchBegan();
-    h.MatchEnded(0.0);
-    h.OtherTrackOpened(5.0);
-    h.OtherTrackOpened(5.0);
+    h.MatchEnded(0.0, true);
+    CHECK(h.OtherTrackOpened("sound\\bgm\\oto\\bgm\\bgm\\bgm002") == Open::StageStands);
+    CHECK(h.StageSeen(false, 4.5));
+    CHECK(h.OtherTrackOpened("sound\\bgm\\oto\\bgm\\bgm\\bgm008") == Open::Counted);
     CHECK(h.GivenWay(5.0));
     h.MatchBegan();
     CHECK_FALSE(h.GivenWay(6.0));
-    h.MatchEnded(200.0);
+    CHECK_FALSE(h.StageGone());
+    h.MatchEnded(200.0, true);
     CHECK(h.Others() == 0);
+    CHECK(h.HeldBack() == 0);
+    CHECK_FALSE(h.StageGone());
+    CHECK(h.OtherTrackOpened("sound\\bgm\\oto\\bgm\\bgm\\bgm002") == Open::StageStands);  // seen again after the new end
     CHECK_FALSE(h.GivenWay(200.1));
 }

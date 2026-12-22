@@ -581,6 +581,11 @@ void Tick(const Context& c) {
         ReadTheme();
         ResolveSlots();
     }
+    // The ended match's stage closed (no players on it any more): its track with it (music_handover.h).
+    if (g_handover.StageSeen(c.stageUp, c.now)) {
+        RM_LOGI("music: the match's stage closed %.1f s after the match (%d tracks opened before that, not counted)", g_handover.SinceEnd(c.now),
+                g_handover.HeldBack());
+    }
     const Slot& themeSlot = g_slots[kTheme];
     for (const std::wstring& w : opens) {
         // Only the game's own streams: a file of the mod's folder (an album song its player opened) is not the game's music
@@ -613,7 +618,12 @@ void Tick(const Context& c) {
         g_last.at = c.now;
         ++g_last.opens;
         // Another track of the lists after the match: the one in the theme's place is giving way.
-        if (f && !theTheme && !c.inMatch) g_handover.OtherTrackOpened(c.now);
+        // Counted once the ended match's stage has closed: a stage's own track (the time-up jingle, a campaign area's) opens
+        // as the countdown reaches 0, under the track in the theme's place still playing (2026-12-21's crash).
+        if (f && !theTheme && !c.inMatch && g_handover.OtherTrackOpened(path) == Handover::Open::StageStands) {
+            RM_LOGI("music: %s opened %.1f s after the match, its stage still up: the track in the theme's place may still play (not counted)",
+                    path.c_str(), g_handover.SinceEnd(c.now));
+        }
     }
     // Between matches only, once the track in the theme's place has given way (music_handover.h): the armed
     // track, and the theme's own numbers back once no run is on (two minutes after the last arena was armed).
@@ -627,7 +637,7 @@ void Tick(const Context& c) {
         }
     }
     if (!c.inMatch && g_inMatch) {
-        g_handover.MatchEnded(c.now);
+        g_handover.MatchEnded(c.now, c.stageUp);
         if (g_pending.on) g_pending.sawEnd = true;
     }
     g_inMatch = c.inMatch;
@@ -636,7 +646,15 @@ void Tick(const Context& c) {
     if (g_pending.on && g_pending.sawEnd && givenWay) {
         const std::string pick = g_pending.pick;
         g_pending = {};
-        RM_LOGI("music: %.1f s after the match, %d other tracks opened: the swap", g_handover.SinceEnd(c.now), g_handover.Others());
+        if (!g_handover.StageGone()) {
+            RM_LOGI("music: %.1f s after the match (its stage still up): the swap", g_handover.SinceEnd(c.now));
+        } else if (g_handover.Others() == 0) {
+            RM_LOGI("music: %.1f s after the match (its stage closed at %.1f s, no track since): the swap", g_handover.SinceEnd(c.now),
+                    g_handover.StageGoneAfter());
+        } else {
+            RM_LOGI("music: %.1f s after the match (its stage closed at %.1f s, then %s opened): the swap", g_handover.SinceEnd(c.now),
+                    g_handover.StageGoneAfter(), g_handover.FirstOther().c_str());
+        }
         ApplyPick(pick);
     }
     Slot& theme = g_slots[kTheme];

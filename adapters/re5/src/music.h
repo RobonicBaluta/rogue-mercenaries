@@ -27,6 +27,7 @@ struct Context {
     rm::music::Selection selection;                // the MUSIC screen's tiles that play (rm::music::EffectiveSelection)
     bool inRun = false;                            // a run is active
     bool inMatch = false;                          // a match is on (its track may be playing: no swap of the theme's then)
+    bool stageUp = false;                          // players on the stage: an ended match's stage (and its track) still up
     std::filesystem::path dataDir;
     std::filesystem::path musicDir;                // <mod>\music: the albums' files
     std::filesystem::path modDir;                  // <game>\RogueMercenaries: a file in it is never the game's music
