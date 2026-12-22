@@ -960,3 +960,106 @@ TEST_CASE("The dead boss: its fall if it fights on at zero, again when it attack
     CHECK(d.Step(43.5, jill, "cEm84ActWalk", true) == ob::AfterDeath::Nothing);
     CHECK_FALSE(d.Watching());
 }
+
+TEST_CASE("The soldier's gift online: each player's spray and grenades at the boss arena's start, its notice on both PCs",
+          "[online][online_bosses][online-stops]") {
+    // Card E (2026-12-22, "Online: the rest of the run": "the soldier's gift never comes back" online): the soldier helped at a
+    // stop, his gift at the next boss arena's start as solo's, each player's own, handed out by the host once.
+    const auto loaded = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(loaded.ok());
+    const auto& content = *loaded.content;
+    REQUIRE(content.stops().gifts.size() == 1);
+    const StopGift& gift = content.stops().gifts.front();
+    CHECK(rm::OnlineStops(content, content.stops()).gifts.size() == 1);  // online keeps it now
+    auto host = OnlineRun(loaded.content, "short");
+    double now = 2.0;
+    for (int arena = 1; arena < 3; ++arena) PlayArena(*host, now);
+    KillAll(*host, now);
+    REQUIRE(host->FinishArena(now).ok());
+    for (int seat = 0; seat < 2; ++seat) SeatCommand(*host, seat, CommandKind::ResultsReady);
+    for (int seat = 0; seat < 2; ++seat) SeatCommand(*host, seat, CommandKind::ChooseReward);
+    for (int seat = 0; seat < 2; ++seat) {
+        if (const auto grants = host->PendingGrantsForSeat(seat)) REQUIRE(host->AcknowledgeGrants(seat, grants->revision));
+    }
+    for (int seat = 0; seat < 2; ++seat) SeatCommand(*host, seat, CommandKind::LeaveShop);
+    REQUIRE(host->controller()->RouteChoices().size() == 1);
+    REQUIRE(host->controller()->RouteChoices()[0].map_key == 103);
+    for (int seat = 0; seat < 2; ++seat) SeatCommand(*host, seat, CommandKind::VoteRoute, 0);
+    REQUIRE(host->ResolvedRouteVote());
+    const auto saved = host->SaveResume();
+    REQUIRE(saved);
+    // The soldier helped: his flag in the run, as the stop's choice remembers it (a saved run going on at its boss arena).
+    auto j = nlohmann::json::parse(*saved);
+    auto run = nlohmann::json::parse(j["run"].get<std::string>());
+    run["stop_flags"] = std::vector<std::string>{gift.flag};
+    j["run"] = run.dump();
+    const auto expectGift = [&](HostSession& s) {
+        for (int seat = 0; seat < 2; ++seat) {
+            INFO(seat);
+            const auto given = s.TakeArenaGifts(seat);
+            REQUIRE(given.size() == gift.items.size());
+            for (std::size_t i = 0; i < given.size(); ++i) {
+                CHECK(given[i].game_item == gift.items[i].first);
+                CHECK(given[i].count == gift.items[i].second);
+                CHECK(given[i].source == "stop_gift");
+            }
+            CHECK(s.TakeArenaGifts(seat).empty());  // once
+        }
+        CHECK(s.GiftArena());
+        const auto hud = s.CombatHud(now);
+        REQUIRE(hud);
+        REQUIRE(hud->stop);
+        CHECK(hud->stop->gift);
+    };
+    {
+        HostSession again(loaded.content, Profile{}, Capabilities::All());
+        REQUIRE(again.SetArenaPool(rmre5::online_maps::ArenaPool(content)).ok());
+        REQUIRE(again.AllowOnlyClasses(MoreEnemies(content)).ok());
+        REQUIRE(again.SetChampions(true).ok());
+        REQUIRE(again.SetBosses(ob::SupportedStages()).ok());
+        REQUIRE(again.Resume(j.dump(), now + 5.0).ok());
+        REQUIRE(again.controller()->state().arena_index == 4);
+        expectGift(again);
+        // Given once: its flag is gone with it, so a save of the run after has none.
+        CHECK(again.controller()->state().stop_flags.count(gift.flag) == 0);
+    }
+    // Without the soldier: nothing at the boss arena, and no gift on the wire.
+    now += 10.0;
+    REQUIRE(host->BeginNextArena(103, now).ok());
+    for (int seat = 0; seat < 2; ++seat) CHECK(host->TakeArenaGifts(seat).empty());
+    CHECK_FALSE(host->GiftArena());
+    const auto plain = host->CombatHud(now);
+    REQUIRE(plain);
+    CHECK_FALSE((plain->stop && plain->stop->gift));
+    // The gift's bit crosses the heartbeat's stop block; a bit past it is refused.
+    namespace aw = np::arena_wire;
+    aw::Message m;
+    m.slot = 0;
+    m.senderIsHost = true;
+    m.resourcesReady = true;
+    m.senderChallenge = 21;
+    m.recipientChallenge = 42;
+    m.snapshot.phase = np::ArenaPhase::Active;
+    m.snapshot.sequence = 1;
+    m.snapshot.epoch = 99;
+    m.snapshot.target = 30;
+    m.snapshot.remaining = 30;
+    m.snapshot.hud = np::ArenaHud{};
+    np::ArenaStop st;
+    st.gift = true;
+    m.snapshot.hud->stop = st;
+    aw::Packet packet{};
+    REQUIRE(aw::Encode(m, packet));
+    aw::Message copy;
+    REQUIRE(aw::Decode(packet.data(), packet.size(), copy));
+    REQUIRE(copy.snapshot.hud);
+    REQUIRE(copy.snapshot.hud->stop);
+    CHECK(copy.snapshot.hud->stop->gift);
+    CHECK_FALSE(copy.snapshot.hud->stop->hunterIn);
+    CHECK_FALSE(copy.snapshot.hud->stop->contractLost);
+    CHECK(packet[aw::kStopAt + 3] == 4);  // the flags byte: 1 a lost contract, 2 the hunter in, 4 the gift
+    aw::Packet past = packet;
+    past[aw::kStopAt + 3] |= 8;
+    aw::Message refused;
+    CHECK_FALSE(aw::Decode(past.data(), past.size(), refused));
+}

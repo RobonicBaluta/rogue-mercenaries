@@ -185,6 +185,7 @@ struct ArenaStop {
     std::uint8_t contract = kNoContract;
     bool contractLost = false;           // a no-hit contract: a player was hit
     bool hunterIn = false;               // Hunted's big one has broken in
+    bool gift = false;                   // a boss arena's gift came with it (the soldier you helped; its text is stops.json's)
     std::uint16_t timeLimit = 0;         // seconds; a timed fight's (an ambush, a swarm)
     std::uint16_t timeLeftTenths = 0;    // its time left when sent
     std::uint16_t contractCount = 0;     // a melee contract: both players' melee kills so far
@@ -702,7 +703,7 @@ inline bool Encode(const Message& m, Packet& out) {
             p[0] = 1;
             p[1] = st.fight;
             p[2] = st.contract;
-            p[3] = static_cast<std::uint8_t>((st.contractLost ? 1 : 0) | (st.hunterIn ? 2 : 0));
+            p[3] = static_cast<std::uint8_t>((st.contractLost ? 1 : 0) | (st.hunterIn ? 2 : 0) | (st.gift ? 4 : 0));
             Write16(p + 4, st.timeLimit);
             Write16(p + 6, st.timeLeftTenths);
             Write16(p + 8, st.contractCount);
@@ -952,9 +953,9 @@ inline bool Decode(const std::uint8_t* bytes, std::size_t size, Message& out) {
         } else if (std::any_of(kp, kp + kSkillsSize, [](std::uint8_t b) { return b != 0; })) {
             return false;
         }
-        if (const auto* tp = bytes + kStopAt; tp[0] == 1 && tp[3] <= 3) {
-            h.stop = ArenaStop{tp[1], tp[2], (tp[3] & 1) != 0, (tp[3] & 2) != 0, Read16(tp + 4), Read16(tp + 6), Read16(tp + 8),
-                               Read16(tp + 10), {Read16(tp + 12), Read16(tp + 14)}};
+        if (const auto* tp = bytes + kStopAt; tp[0] == 1 && tp[3] <= 7) {
+            h.stop = ArenaStop{tp[1], tp[2], (tp[3] & 1) != 0, (tp[3] & 2) != 0, (tp[3] & 4) != 0, Read16(tp + 4), Read16(tp + 6),
+                               Read16(tp + 8), Read16(tp + 10), {Read16(tp + 12), Read16(tp + 14)}};
             if (!ValidStop(*h.stop)) return false;
         } else if (std::any_of(tp, tp + kStopSize, [](std::uint8_t b) { return b != 0; })) {
             return false;

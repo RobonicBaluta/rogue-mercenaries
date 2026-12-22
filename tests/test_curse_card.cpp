@@ -177,8 +177,7 @@ TEST_CASE("Curse card: an online run's Cursed start gives each player a curse th
             CHECK(held[0].source == "ascension");
             CHECK(cc::From(held[0], 11) == "ASCENSION 11");
             seen.insert(held[0].id);
-            // Empty Pockets and Marked do nothing online (PerkWorksOnline): never drawn there.
-            CHECK(held[0].id != "curse_empty_pockets");
+            // Marked does nothing online (no break-ins there: PerkWorksOnline): never drawn. Empty Pockets is since 2026-12-22.
             CHECK(held[0].id != "curse_marked");
             REQUIRE(host.controller()->phase() == Phase::ArenaActive);
             CHECK(held[0].fresh);  // arena 1 is its first fight: the card
@@ -195,8 +194,9 @@ TEST_CASE("Curse card: an online run's Cursed start gives each player a curse th
             CHECK(back[0].fresh == held[0].fresh);
         }
     }
-    CHECK(seen.size() >= 3);  // Frailty, Dull Blades' and Shaky Hands all come
+    CHECK(seen.size() >= 4);  // Frailty, Empty Pockets, Dull Blades' and Shaky Hands all come
     CHECK(seen.count("curse_frailty") == 1);
+    CHECK(seen.count("curse_empty_pockets") == 1);  // card E: each player's own Naira for their guns
 }
 
 TEST_CASE("Curse card: offline, Cursed start draws from all nine, Ascension's first in the card", "[curse_card]") {
@@ -295,4 +295,30 @@ TEST_CASE("Curse card: the wire carries the first nine of the list, a fresh one 
     CHECK_FALSE(cc::Valid({1, 0, 1, 1}));  // Ascension's and a stop's at once
     CHECK(cc::Valid({3, 0, 1, 2}));
     CHECK(cc::Valid({}));
+}
+
+TEST_CASE("Ascension's Swift online: the host's run and the guest's lobby level make the same enemy speed", "[curse_card][online][ascension]") {
+    // Card E (2026-12-22, "Online: the rest of the run": "faster enemies are missing" online): both PCs speed up every regular
+    // enemy by the run's level (mod.cpp OnlineSwiftMult), the host from its session's run, the guest from its host's lobby level.
+    const ContentLoadResult shipped = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(shipped.ok());
+    const auto& ladder = shipped.content->economy().ascension;
+    bool faster = false;
+    for (const int level : {0, 5, 12, 13, 15}) {
+        INFO(level);
+        Profile p;
+        UnlockEverything(p, *shipped.content);
+        p.ascension.pick = level;
+        rmre5::online_run::HostSession host(shipped.content, p, Capabilities::All());
+        REQUIRE(host.AllowOnlyClasses({"uEm10"}).ok());
+        REQUIRE(host.Start({"chris", ""}, {"sheva", ""}, 7, 0, 1.0).ok());
+        const int run = host.controller()->RunAscension();
+        const double hostSpeed = host.controller()->Ascension().enemy_speed;
+        const double guestSpeed = ResolveAscension(ladder, run).enemy_speed;
+        CHECK(guestSpeed == hostSpeed);
+        if (level >= 13) CHECK(hostSpeed > 1.0);
+        if (level < 13) CHECK(hostSpeed == 1.0);
+        faster = faster || hostSpeed > 1.0;
+    }
+    CHECK(faster);
 }

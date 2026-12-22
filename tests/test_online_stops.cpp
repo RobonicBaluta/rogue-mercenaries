@@ -157,16 +157,15 @@ TEST_CASE("Online stops: the pool is the stops whose every choice works between 
     CHECK(PerkWorksOnline(*content->FindPerk("stop_uroboros_strain")));
     CHECK_FALSE(PerkWorksOnline(*content->FindPerk("stop_brawler")));
     CHECK(PerkWorksOnline(*content->FindPerk("curse_frailty")));
-    CHECK_FALSE(PerkWorksOnline(*content->FindPerk("curse_empty_pockets")));
+    CHECK(PerkWorksOnline(*content->FindPerk("curse_empty_pockets")));  // card E, 2026-12-22: each player's own Naira
     CHECK_FALSE(PerkWorksOnline(*content->FindPerk("curse_marked")));
     CHECK(PerkWorksOnline(*content->FindPerk("stop_last_breath")));
     CHECK(PerkWorksOnline(*content->FindPerk("curse_dull_rifle")));
-    CHECK(std::none_of(online.curses.begin(), online.curses.end(), [](const std::string& c) {
-        return c == "curse_empty_pockets" || c == "curse_marked";
-    }));
+    CHECK(std::none_of(online.curses.begin(), online.curses.end(), [](const std::string& c) { return c == "curse_marked"; }));
     CHECK(std::find(online.curses.begin(), online.curses.end(), "curse_frailty") != online.curses.end());
+    CHECK(std::find(online.curses.begin(), online.curses.end(), "curse_empty_pockets") != online.curses.end());
     CHECK_FALSE(online.curses.empty());
-    CHECK(online.gifts.empty());  // a remembered gift comes at a boss arena: none online
+    CHECK(online.gifts.size() == content->stops().gifts.size());  // a remembered gift at a boss arena: online too (card E)
 }
 
 TEST_CASE("Online stops: an online run marks them from its own pool, never on its first or last layer", "[online-stops]") {
@@ -578,4 +577,47 @@ TEST_CASE("Online stops: the stop on the intermission's wire", "[online-stops]")
     CHECK_FALSE(ValidAction(action));
     CHECK(CommandFor(im::Kind::VoteStop) == CommandKind::VoteStop);
     CHECK(CommandFor(im::Kind::PickStop) == CommandKind::PickStop);
+}
+
+TEST_CASE("Empty Pockets online: each player's guns cost their own Naira, the partner's untouched", "[online][online-stops][curse_toll]") {
+    // Card E (2026-12-22, "Online: the rest of the run": "the Empty Pockets and Marked curses" left out online): the host's run
+    // of the seat takes its own Naira for each hit (each player's own wallet); Marked waits for break-ins online.
+    const auto loaded = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(loaded.ok());
+    const auto& content = *loaded.content;
+    const PerkDef* pockets = content.FindPerk("curse_empty_pockets");
+    const PerkDef* marked = content.FindPerk("curse_marked");
+    REQUIRE(pockets);
+    REQUIRE(marked);
+    CHECK(PerkWorksOnline(*pockets));
+    CHECK_FALSE(PerkWorksOnline(*marked));
+    const auto online = OnlineStops(content, content.stops());
+    CHECK(std::count(online.curses.begin(), online.curses.end(), "curse_empty_pockets") == 1);
+    CHECK(std::count(online.curses.begin(), online.curses.end(), "curse_marked") == 0);
+    HostSession host(loaded.content, Profile{}, Capabilities::All());
+    REQUIRE(host.AllowOnlyClasses({"uEm10"}).ok());
+    REQUIRE(host.SetOwnWallets(true).ok());
+    REQUIRE(host.Start({"chris", "chris_bsaa"}, {"sheva", "sheva_bsaa"}, 108, 0, 1.0).ok());
+    REQUIRE(host.controller()->phase() == Phase::ArenaActive);
+    REQUIRE(host.WithSeatRun(0, [&](RunController& r) { REQUIRE(r.DevGrantSupplies(500).ok()); }));
+    REQUIRE(host.WithSeatRun(1, [&](RunController& r) {
+        REQUIRE(r.DevGrantSupplies(700).ok());
+        REQUIRE(r.DevGrantPerk("curse_empty_pockets", true).ok());
+    }));
+    const std::int64_t host0 = host.SeatSupplies(0), guest0 = host.SeatSupplies(1);
+    REQUIRE(guest0 != host0);  // two wallets
+    RunController::GunToll guestToll, hostToll;
+    REQUIRE(host.WithSeatRun(1, [&](RunController& r) { guestToll = r.GunDamageToll(100); }));
+    REQUIRE(host.WithSeatRun(0, [&](RunController& r) { hostToll = r.GunDamageToll(100); }));
+    CHECK(guestToll.naira == 10);  // solo's 10 a 100 taken (test_curse_toll)
+    CHECK(guestToll.health == 0.0);
+    CHECK(hostToll.naira == 0);
+    CHECK(host.SeatSupplies(1) == guest0 - 10);
+    CHECK(host.SeatSupplies(0) == host0);
+    // The heartbeat carries the guest's balance: its PC sees it go down and blinks its curse tag.
+    const auto hud = host.CombatHud(2.0);
+    REQUIRE(hud);
+    REQUIRE(hud->guestSupplies);
+    CHECK(*hud->guestSupplies == guest0 - 10);
+    CHECK(hud->supplies == host0);
 }

@@ -89,6 +89,36 @@ void DeliverOwedItems(double now) {
     t.nextGive = now + (busy ? 0.25 : 2.0);
 }
 
+// The soldier's gift online (card E, 2026-12-22), the host, once its arena has begun (HostSession::BeginNextArena, or Resume for
+// a saved run going on at it; DriveOnlineTraits asks each tick, TakeArenaGifts hands each out once): a boss arena's items from a
+// choice remembered, each player's own as solo's at its start: the host's player's through its own grant, the
+// guest's in the heartbeat's items (its PC gives them as a kill's). The text is each PC's own (SayOnlineGift).
+void OnlineGiveArenaGifts(online_run::HostSession& session, std::uint64_t run) {
+    auto& t = OnlineTraitsOf(run);
+    t.guest.At(run);
+    for (int seat = 0; seat < 2; ++seat) {
+        for (const rm::ItemGrant& grant : session.TakeArenaGifts(seat)) {
+            if (seat == 0) OweOnlineItem(grant.game_item, grant.count, "the soldier's gift");
+            else t.guest.Item(start_items::DeliveredRecord(grant.game_item), grant.count);
+            RM_LOGI("stop: online: host: the soldier's gift: %d of %04X for the %s", grant.count, static_cast<unsigned>(grant.game_item & 0xFFFF),
+                    seat == 0 ? "host's player" : "guest (in the heartbeat's items)");
+        }
+    }
+}
+
+// ... and its text on each PC, once an arena, when the heartbeat's stop block says the gift came (stops.json's, the same file on
+// both PCs; there is one gift).
+void SayOnlineGift() {
+    static std::uint64_t said = 0;
+    const auto hud = OnlineCombatHud();
+    if (!hud || !hud->stop || !hud->stop->gift || !g_onlineStageStartup || g_onlineStageStartup->epoch == said) return;
+    said = g_onlineStageStartup->epoch;
+    const auto& gifts = g->content->stops().gifts;
+    if (gifts.empty()) return;
+    g->toasts.Push(Plain(gifts.front().text));
+    RM_LOGI("stop: online: %s: %s", g->onlineWave.isHost ? "host" : "guest", gifts.front().text.c_str());
+}
+
 // What a kill gives its player, as the host counts it (OnlineStageCombat::CountDeath): solo's refills, reload and items.
 void OnlineKillPays(online_run::HostSession& session, std::uint64_t run, int seat, const rm::KillOutcome& result, double now) {
     auto& t = OnlineTraitsOf(run);
@@ -300,6 +330,8 @@ void DriveOnlineTraits(double now) {
     if (run == 0) return;
     OnlineTraitsOf(run);
     if (!g->onlineWave.isHost) HearOnlineTraits(run, now);
+    else if (auto* session = OnlineHostSpecialsSession()) OnlineGiveArenaGifts(*session, run);
+    SayOnlineGift();
     // The build's stack sizes in the item table, once an arena: the slots held are raised with them, in the fight and each tick of
     // it (SyncBuildStackSlots). A saved run back at a won arena's reward has no fight: before its reward is laid out by them.
     const bool wonBack = g_onlineStageStartup->wonStart && g->onlineWave.displayPhase == 2;

@@ -19047,6 +19047,7 @@ struct OnlineTraitsState {
 };
 OnlineTraitsState g_onlineTraits;
 void OnlineKillPays(online_run::HostSession& session, std::uint64_t run, int seat, const rm::KillOutcome& result, double now);
+void OnlineGiveArenaGifts(online_run::HostSession& session, std::uint64_t run);  // the soldier's gift (online_traits_drive.inc)
 netprobe::ArenaTraits OnlineTraitsForHeartbeat(online_run::HostSession& session, std::uint64_t run);
 #include "online_boss_runtime.inc"
 #include "online_arena_runtime.inc"
@@ -28315,10 +28316,45 @@ std::unordered_map<std::uintptr_t, SwiftMotion> g_swiftUnits;
 int g_swiftGeneration = -1;
 bool g_swiftLogged = false;
 
+// Ascension's Swift online (card E, 2026-12-22, "Online: the rest of the run"): the run's level's speed on both PCs, the host's
+// units and the guest's copies alike (as a champion's enrage plays on both), so a copy plays its moves at its host's pace: the
+// host's level from its session's run, the guest's from the level its host's lobby names. 1 outside an online fight.
+double OnlineSwiftMult() {
+    if (!OnlineArenaOwnsMatch() || !g_onlineStageStartup || g->onlineWave.displayPhase != 1) return 1.0;
+    if (g->onlineWave.isHost) {
+        auto* session = OnlineHostSpecialsSession();
+        const rm::RunController* run = session ? session->controller() : nullptr;
+        return run && run->HasActiveRun() ? std::max(1.0, run->Ascension().enemy_speed) : 1.0;
+    }
+    return std::max(1.0, rm::ResolveAscension(g->content->economy().ascension, online_sessions::HostLobbyAscension()).enemy_speed);
+}
+
 void DriveSwift(double now) {
     if (g_swiftGeneration != g->matchGeneration) {
         g_swiftUnits.clear();
         g_swiftGeneration = g->matchGeneration;
+    }
+    if (OnlineArenaOwnsMatch()) {
+        // Online: every enemy this PC lists but the arena's boss, a champion (DriveTraits) and a swift mini-boss (DriveElites).
+        const double mult = GamePaused() ? 1.0 : OnlineSwiftMult();
+        if (!g->match.inMatch || !(mult > 1.0001)) return;
+        std::set<std::uintptr_t> listed;
+        for (const engine::EnemyState& e : engine::ReadEnemyStates()) {
+            const std::uintptr_t unit = e.object;
+            listed.insert(unit);
+            if (unit == 0 || IsArenaBoss(unit) || unit == OnlineBossCopy() || g_traits.count(unit) != 0) continue;
+            if (const auto el = g_elites.find(unit); el != g_elites.end() && el->second.affix == "swift") continue;
+            const auto hp = engine::ReadHp(unit);
+            if (!hp || hp->hp <= 0 || FrozenNow(unit, now)) continue;
+            SwiftMotion& s = g_swiftUnits[unit];
+            if (ScaleMotions(unit, s.base, s.wrote, mult) > 0 && !g_swiftLogged) {
+                g_swiftLogged = true;
+                RM_LOGI("ascension: online: %s: swift enemies at x%.2f (first %s %08X, layer 0 the game's %.2f)", g->onlineWave.isHost ? "host" : "guest",
+                        mult, engine::ClassName(unit).c_str(), static_cast<unsigned>(unit), s.base[0]);
+            }
+        }
+        for (auto it = g_swiftUnits.begin(); it != g_swiftUnits.end();) it = listed.count(it->first) ? std::next(it) : g_swiftUnits.erase(it);
+        return;
     }
     const bool offline = g->run->HasActiveRun() && g->run->phase() == rm::Phase::ArenaActive && !GamePaused() && !ItemScreenOpen();
     const double mult = offline ? g->run->Ascension().enemy_speed : 1.0;
@@ -28396,7 +28432,8 @@ void DriveElites(double now) {
             e.lastTick = now;
             // Ascension's Swift on top (DriveSwift leaves a swift mini-boss to this, so one writer sets its speed).
             if (e.affix == "swift" && !FrozenNow(unit, now))
-                SpeedUpElite(unit, e, el.swift_speed * (offline ? std::max(1.0, g->run->Ascension().enemy_speed) : 1.0));
+                SpeedUpElite(unit, e, el.swift_speed * (onlineHost || onlineGuest ? OnlineSwiftMult()
+                                                        : offline ? std::max(1.0, g->run->Ascension().enemy_speed) : 1.0));
             if (e.affix == "regenerating" && !e.remote) {  // its health is the host's (M11b B6)
                 if (e.lastHp >= 0 && hp->hp < e.lastHp) e.lastHurt = now;
                 if (now - e.lastHurt >= el.regen_after && hp->hp < hp->max && dt > 0.0) {
@@ -28877,7 +28914,8 @@ void DriveTraits(double now) {
     if (!g->match.inMatch || !(offline || onlineHost || onlineGuest)) return;
     const rm::RunController* run = onlineHost ? hostSession->controller() : offline ? &*g->run : nullptr;
     const auto& el = g->content->economy().elites;
-    const double swift = offline ? std::max(1.0, g->run->Ascension().enemy_speed) : 1.0;  // Ascension's Swift (DriveSwift leaves these here)
+    // Ascension's Swift (DriveSwift leaves these here); online the run's level on both PCs (card E, 2026-12-22).
+    const double swift = offline ? std::max(1.0, g->run->Ascension().enemy_speed) : OnlineSwiftMult();
     for (auto it = g_traits.begin(); it != g_traits.end();) {
         const std::uintptr_t unit = it->first;
         TraitState& t = it->second;
@@ -30180,12 +30218,52 @@ const rm::WeaponBaseDef* OnlineGunOf(int seat, std::uintptr_t unit) {
 
 void OnlineChargeSeat(online_run::HostSession& session, int seat, const std::string& gun, int taken) {
     rm::RunController::GunToll toll;
-    session.WithSeatRun(seat, [&](rm::RunController& run) { toll = run.GunDamageToll(taken); });
-    if (toll.health <= 0.0) return;
-    if (seat == 0) g_curseBlood[0].Add(toll.health);
-    else OnlineGuestOwes(toll.health);
-    session.ExpectToll(seat, toll.health, Now());  // the drop to come is no hit on them
-    LogGunToll("online: host: ", seat, gun, taken, toll, 0);
+    std::int64_t left = 0;
+    session.WithSeatRun(seat, [&](rm::RunController& run) {
+        toll = run.GunDamageToll(taken);
+        left = run.state().supplies.balance();
+    });
+    // Empty Pockets (card E, 2026-12-22): the seat's run took its own Naira (each player's own wallet); the heartbeat carries
+    // the guest's balance and its PC blinks its tag (WatchOnlinePockets), the host's player's blinks here.
+    if (toll.naira > 0 && seat == 0) g_curseTolls[0].Touch(Now());
+    if (toll.health > 0.0) {
+        if (seat == 0) g_curseBlood[0].Add(toll.health);
+        else OnlineGuestOwes(toll.health);
+        session.ExpectToll(seat, toll.health, Now());  // the drop to come is no hit on them
+    }
+    if (toll.health > 0.0 || toll.naira > 0) LogGunToll("online: host: ", seat, gun, taken, toll, left);
+}
+
+// Empty Pockets online (card E, 2026-12-22), the guest's PC: the host's run of this seat takes its Naira for its guns
+// (OnlineChargeSeat), and the heartbeat carries the balance. A drop mid-fight blinks the curse tag as solo's charge does: in a
+// fight nothing else takes Naira (the shop's are between arenas, when there is no combat HUD).
+void WatchOnlinePockets(double now) {
+    static std::int64_t seen = -1;
+    static int generation = -1;
+    const auto hud = OnlineCombatHud();
+    std::array<std::uint32_t, 2> wire{};
+    if (generation != g->matchGeneration || !hud || !hud->guestSupplies || !OnlineSeatCurses(wire)) {
+        generation = g->matchGeneration;
+        seen = hud && hud->guestSupplies ? *hud->guestSupplies : -1;
+        return;
+    }
+    const std::int64_t balance = *hud->guestSupplies;
+    if (seen >= 0 && balance < seen) {
+        const auto held = cursecard::FromWire(cursecard::Unpack(wire[1]), g->content->stops().curses, *g->content);
+        const bool pockets = std::any_of(held.begin(), held.end(), [](const cursecard::Held& c) {
+            const rm::PerkDef* def = g->content->FindPerk(c.id);
+            return def != nullptr && std::any_of(def->effects.begin(), def->effects.end(),
+                                                 [](const rm::EffectDef& e) { return e.kind == rm::EffectKind::SuppliesPerDamage; });
+        });
+        if (pockets) {
+            g_curseTolls[1].Touch(now);
+            static int logged = 0;
+            if (logged++ < 12)
+                RM_LOGI("curse: online: guest: Empty Pockets took %lld Naira here (%lld left)", static_cast<long long>(seen - balance),
+                        static_cast<long long>(balance));
+        }
+    }
+    seen = balance;
 }
 
 // Online, the host: a hit of either player's landed (`taken`: what OnlineStageCombat credits them). The seat's run says what
@@ -30230,6 +30308,7 @@ void DriveCurseBlood(double now) {
         }
     }
     const std::size_t own = online && !g->onlineWave.isHost ? 1 : 0;
+    if (online && !g->onlineWave.isHost) WatchOnlinePockets(now);
     for (std::size_t seat = 0; seat < g_curseBlood.size(); ++seat) {
         cursetoll::Blood& blood = g_curseBlood[seat];
         if (blood.owed <= 0.0) continue;

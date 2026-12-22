@@ -120,8 +120,9 @@ bool PerkWorksOnline(const PerkDef& perk) {
             // are online since 31ab404c (online_supply_drive.inc reads each seat's), the workshop's "Supply Line joins the
             // online stops' perks once crates are online".
             // Frailty (HealthPerDamage) works online since its rework (2026-12-20): the host counts what each seat's guns take
-            // off, each PC takes its own player's health (online_supply.h, guestToll). Empty Pockets' Naira stays solo's.
-            case EffectKind::SuppliesPerDamage:  // the solo adapter charges a gun hit in Naira
+            // off, each PC takes its own player's health (online_supply.h, guestToll). Empty Pockets (SuppliesPerDamage) since
+            // 2026-12-22 (card E, "Online: the rest of the run"): the host's run of the seat takes its own Naira for each hit
+            // (GunDamageToll in its seat's scope, each player's own wallet), the heartbeat carries the guest's balance.
             case EffectKind::BreakInEachArena:   // online runs have no planned break-ins (RunControllerOptions::break_ins)
             case EffectKind::ReloadOnMeleeKill:  // a melee kill is told apart online only for Krauser's arm
             case EffectKind::ItemOnKill:         // items mid-arena reach no player online
@@ -246,8 +247,9 @@ StopsConfig OnlineStops(const Content& content, const StopsConfig& config,
         const PerkDef* c = content.FindPerk(id);
         return c == nullptr || !PerkWorksOnline(*c);
     });
-    // No gift online: its items would come at an arena's start, which online runs deliver only at the first one.
-    online.gifts.clear();
+    // A gift (the soldier you helped) comes online too since 2026-12-22 (card E, "Online: the rest of the run"): its items at
+    // its boss arena's start reach each player through the host (online_run::HostSession::TakeArenaGifts), its text on both PCs
+    // (the heartbeat's stop block). Until then it was left out: online runs delivered an arena's items only at the first one.
     return online;
 }
 

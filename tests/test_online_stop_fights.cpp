@@ -301,7 +301,7 @@ TEST_CASE("Online stop fights: the stop block crosses in the heartbeat", "[onlin
     CHECK(refused([](ArenaStop& s) { s.maxHealth[0] = 4001; }));
     CHECK(refused([](ArenaStop& s) { s.fight = 4; }));
     auto stray = packet;
-    stray[aw::kStopAt + 3] = 4;  // an unknown flag
+    stray[aw::kStopAt + 3] = 8;  // an unknown flag (4 is the soldier's gift since 2026-12-22)
     CHECK_FALSE(aw::Decode(stray.data(), stray.size(), copy));
     stray = packet;
     stray[aw::kStopAt + 1] = 9;  // an unknown fight

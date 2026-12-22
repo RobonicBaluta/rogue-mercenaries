@@ -387,6 +387,32 @@ public:
     }
 
 private:
+    // Each seat's items queued before an arena begins (GrantsQueued), then those its start queued taken (TakeGifts): the soldier's
+    // gift (card E, 2026-12-22), a boss arena's items from a choice remembered, queued by the core's BeginArena for each seat (the
+    // only items it queues online: a stop's supply drop never comes online), handed out by the adapter (TakeArenaGifts); the
+    // heartbeat's stop block says it came, and each PC shows its text, which is its notice.
+    static std::array<std::size_t, 2> GrantsQueued(rm::RunController& run) {
+        std::array<std::size_t, 2> queued{};
+        for (int seat = 0; seat < 2; ++seat) {
+            rm::SeatScope scope(run, seat);
+            if (scope.ok()) queued[static_cast<std::size_t>(seat)] = run.state().item_grants.size();
+        }
+        return queued;
+    }
+    void TakeGifts(rm::RunController& run, const std::array<std::size_t, 2>& before) {
+        giftArena_ = false;
+        for (int seat = 0; seat < 2; ++seat) {
+            auto& gifts = arenaGifts_[static_cast<std::size_t>(seat)];
+            gifts.clear();
+            rm::SeatScope scope(run, seat);
+            if (!scope.ok()) continue;
+            for (auto& grant : run.TakeItemGrantsFrom(before[static_cast<std::size_t>(seat)]))
+                if (grant.source == "stop_gift") gifts.push_back(std::move(grant));
+            giftArena_ = giftArena_ || !gifts.empty();
+        }
+        (void)run.ConsumeStopRequests();
+    }
+
     std::optional<std::string> WriteResume(const nlohmann::json& more) {
         nlohmann::json own = {{"box", nlohmann::json::array()}, {"kept", nlohmann::json::array()}};
         for (const auto& b : box_) own["box"].push_back({{"item", b.item}, {"count", b.count}});
@@ -463,6 +489,7 @@ public:
         candidate->SetMapStage(stage);
         // A save made as its arena was won (SaveCleared): back at that arena's results, no fight and no director.
         const int cleared = j.contains("cleared") && j["cleared"].is_number_integer() ? j["cleared"].get<int>() : 0;
+        const auto grantsBefore = GrantsQueued(*candidate);
         const auto budget = j.contains("budget") && j["budget"].is_number_unsigned() ? j["budget"].get<std::uint32_t>() : 0u;
         if (cleared > 0) {
             const auto& results = candidate->state().results;
@@ -481,6 +508,7 @@ public:
                     if (!Allowed(enemy.unit_class)) candidate->DirectorClassUnavailable(enemy.unit_class);
         }
         if (cleared == 0) LeaveOutBossAdds(*candidate);
+        if (cleared == 0) TakeGifts(*candidate, grantsBefore);  // a saved run going on at its boss arena: the gift as a new one's
         std::vector<BoxItem> box;
         const nlohmann::json session = nlohmann::json::parse(own.value(), nullptr, false);
         if (session.is_object() && session.contains("box") && session["box"].is_array()) {
@@ -956,6 +984,7 @@ public:
             st.contractLost = ContractLost();
         }
         st.hunterIn = hunterIn_;
+        st.gift = giftArena_;
         for (int seat = 0; seat < 2; ++seat)
             st.maxHealth[static_cast<std::size_t>(seat)] =
                 static_cast<std::uint16_t>(std::clamp<long>(std::lround(MaxHealthShare(seat) * 1000.0), 100L, 4000L));
@@ -1105,6 +1134,13 @@ public:
         if (outcome.counted) live_.erase(it);
         return outcome;
     }
+    // The soldier's gift for `seat` at this arena's start (BeginNextArena, Resume), once: into its player's bag as a kill's go.
+    std::vector<rm::ItemGrant> TakeArenaGifts(int seat) {
+        if (seat < 0 || seat >= 2) return {};
+        return std::exchange(arenaGifts_[static_cast<std::size_t>(seat)], {});
+    }
+    bool GiftArena() const { return giftArena_; }
+
     // The items `seat`'s kills gave since it was last asked (a perk's grenade, a chain's, the Reloading Tool's rounds): solo has
     // them in the bag at once, and an online player got them with the arena's reward until 2026-12-21.
     std::vector<rm::ItemGrant> TakeKillGrants(int seat) {
@@ -1349,10 +1385,12 @@ public:
             if (!eligible) return rm::Status::Error(rm::ErrorCode::InvalidEncounter, "stage has no allowed enemy class");
         }
         run_->SetMapStage(stage);
+        const auto grantsBefore = GrantsQueued(*run_);
         const auto status = run_->BeginArena(now);
         if (!status.ok()) return status;
         if (!run_->DirectorActive())
             return rm::Status::Error(rm::ErrorCode::InvalidEncounter, "online arena director was not created");
+        TakeGifts(*run_, grantsBefore);
         // A champion fight's director holds its champion alone: its map's own classes (the adds) are marked too.
         if (allowedClasses_)
             for (const auto* roster : {&run_->director()->map().roster, &map->roster})
@@ -2014,6 +2052,8 @@ private:
     std::array<std::vector<rm::ItemGrant>, 2> stopQueue_;
     std::array<std::vector<std::vector<rm::HealRequest>>, 2> unpricedKillHeals_;
     std::array<std::vector<rm::ItemGrant>, 2> killGrants_;  // each seat's kills' items not taken yet (TakeKillGrants)
+    std::array<std::vector<rm::ItemGrant>, 2> arenaGifts_;  // each seat's gift at this arena's start (TakeArenaGifts)
+    bool giftArena_ = false;  // this arena brought the gift (the heartbeat's stop block)
     std::array<std::uint32_t, 2> earnedHealHp_{};
     std::shared_ptr<const rm::Content> content_;
     rm::Profile profile_;  // copy, with no persistence sink

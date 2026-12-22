@@ -496,7 +496,7 @@ TEST_CASE("Curse toll online: what Frailty takes is no hit on its player, an ene
 TEST_CASE("Curse toll online: the host counts each player's shots, each PC takes its own player's health", "[curse_toll][online]") {
     const auto content = Shipped();
     CHECK(PerkWorksOnline(*content->FindPerk("curse_frailty")));
-    CHECK_FALSE(PerkWorksOnline(*content->FindPerk("curse_empty_pockets")));
+    CHECK(PerkWorksOnline(*content->FindPerk("curse_empty_pockets")));  // since 2026-12-22 (card E): test_online_stops
     Profile p = Open(*content, 11);
     p.ascension.kept_curse = {"curse_marked"};  // the host's own, from a solo run: not an online run's
     int seen = 0;
