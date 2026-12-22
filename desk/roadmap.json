@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-22T09:35:58+01:00",
+ "updated": "2026-12-22T14:22:50+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -20781,7 +20781,7 @@
    "rank": 107,
    "stage": "building",
    "created": "2026-12-20T22:50:32+01:00",
-   "updated": "2026-12-22T09:35:58+01:00",
+   "updated": "2026-12-22T13:14:11+01:00",
    "history": [
     {
      "at": "2026-12-20T22:50:32+01:00",
@@ -20800,9 +20800,15 @@
      "by": "claude",
      "stage": "building",
      "text": "Building E. Landed 671dbbbc (test DLL 2795F201): Village, Ancient Ruins and Experimental Facility in the online routes, and HOST ARENA lists every map of the routes (any first arena; The Port stays out: the game brings Josh as a computer partner). Built, tested, waiting to land: Empty Pockets online (each player's own Naira), the soldier's gift at the boss arena, Ascension's Swift on both PCs, and CONTINUE after a drop mid-fight with the health and ammo of then. Next: the four stops left out (Executioner, Quartermaster, Wesker's Test, Signal Flare) and the named guns; Marked and Irving's Loan "
+    },
+    {
+     "at": "2026-12-22T13:14:11+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Landing through the gate: the Signal Flare online (hold the ring, the crate, the blinding), the Field Medkit's heal waiting for its player hurt, and the Striker and Chicago Typewriter online. Then the test DLL goes on all three."
     }
    ],
-   "progress": "Building E. Landed 671dbbbc (test DLL 2795F201): Village, Ancient Ruins and Experimental Facility in the online routes, and HOST ARENA lists every map of the routes (any first arena; The Port stays out: the game brings Josh as a computer partner). Built, tested, waiting to land: Empty Pockets online (each player's own Naira), the soldier's gift at the boss arena, Ascension's Swift on both PCs, and CONTINUE after a drop mid-fight with the health and ammo of then. Next: the four stops left out (Executioner, Quartermaster, Wesker's Test, Signal Flare) and the named guns; Marked and Irving's Loan ",
+   "progress": "Landing through the gate: the Signal Flare online (hold the ring, the crate, the blinding), the Field Medkit's heal waiting for its player hurt, and the Striker and Chicago Typewriter online. Then the test DLL goes on all three.",
    "links": [
     "https://claude.ai/artifact/VAmcKTfqYNKWdALzMfm3mG"
    ],
@@ -21254,9 +21260,137 @@
     "title": "Birthday gift"
    },
    "waiting": ""
+  },
+  {
+   "id": "add-mercenaries-reunion-music-to-the-mus",
+   "title": "add mercenaries reunion music to the music selector posibility",
+   "ask": "add mercenaries reunion music to the music selector posibility",
+   "source": "You, 2026-12-22",
+   "area": "gameplay",
+   "priority": "next",
+   "rank": 112,
+   "stage": "testing",
+   "created": "2026-12-22T12:52:21+01:00",
+   "updated": "2026-12-22T14:22:50+01:00",
+   "history": [
+    {
+     "at": "2026-12-22T12:52:21+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-22T12:52:21+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Claude: make a workshop"
+    },
+    {
+     "at": "2026-12-22T13:05:19+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "Found the Reunion's three tracks in the game's Gold files (s_bgm025 theme, bgm015 Colors -Reunion Mix-, bgm016 Dreamy Loops -Reunion Mix-), with clips to check by ear. Asks: are they the right tracks, what plays where, its own tile or inside MERCENARIES THEME / BATTLE THEMES, the tile's picture, free / bought / earned, on or off after the update, and whether the Reunion four's runs bring the theme"
+    },
+    {
+     "at": "2026-12-22T13:10:22+01:00",
+     "by": "you",
+     "stage": "workshop",
+     "text": "Answered the workshop: sent to Claude to build"
+    },
+    {
+     "at": "2026-12-22T13:10:40+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "A MERCENARIES REUNION tile of the game's own music, free and on for everyone after the update, with the Reunion art; the other two game tiles get pictures too"
+    },
+    {
+     "at": "2026-12-22T13:10:56+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading the music code: the game tiles, the menu and shop songs' player, the MUSIC screen"
+    },
+    {
+     "at": "2026-12-22T13:22:59+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "MERCENARIES REUNION tile written (arenas, menu and shop songs from the game's files, on once, pictures from the game's art for all three game tiles); building and testing"
+    },
+    {
+     "at": "2026-12-22T13:57:03+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Built and tested in a worktree (all tests pass; negative control catches each piece); landing through the gate (queued behind another landing), then the test DLL goes on all three"
+    },
+    {
+     "at": "2026-12-22T14:22:50+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "MERCENARIES REUNION is the MUSIC screen's third game tile: free, switched on once beside what you had. It plays the Reunion theme in the arenas and boss fights, Colors -Reunion Mix- in the menus and Dreamy Loops -Reunion Mix- in the shops, all from the game's own files. The three game tiles now show pictures from the game's art, and a song with loop points goes round without a break. Test DLL 0CA7D861 is on this PC, desktop-rjc1qut and the Steam Deck.",
+     "commit": "bf054714"
+    }
+   ],
+   "progress": "MERCENARIES REUNION is the MUSIC screen's third game tile: free, switched on once beside what you had. It plays the Reunion theme in the arenas and boss fights, Colors -Reunion Mix- in the menus and Dreamy Loops -Reunion Mix- in the shops, all from the game's own files. The three game tiles now show pictures from the game's art, and a song with loop points goes round without a break. Test DLL 0CA7D861 is on this PC, desktop-rjc1qut and the Steam Deck.",
+   "workshop": {
+    "url": "https://claude.ai/artifact/QfiekLaQ11Sfc8E7m3zLN7",
+    "title": "Reunion Music"
+   },
+   "waiting": "",
+   "decisions": [
+    "The tracks: yes, these three: The Mercenaries Reunion (Gold s_bgm025), Colors -Reunion Mix- (bgm015), Dreamy Loops -Reunion Mix- (bgm016)",
+    "What it plays: all three, each in its place: the Reunion theme in the arenas and boss fights, Colors -Reunion Mix- as the menu song, Dreamy Loops -Reunion Mix- in the shops",
+    "Where: its own tile, the third of the game's, after BATTLE THEMES, switched on and off by itself",
+    "Picture: the Reunion art and logo (Chris and Sheva in Reunion outfits, the game's THE MERCENARIES REUNION lettering)",
+    "How a player gets it: free, like the game's two tiles",
+    "After the update: on, taking turns beside what each player already has (not my pick: off marked NEW)",
+    "The Reunion four's runs: only through the tile (a Josh run sounds like anyone else's)",
+    "Your idea: \"add icons for the other two default albums too\": MERCENARIES THEME and BATTLE THEMES get pictures from the game's art as well",
+    "Decided without asking, no note: tracks read from each player's own game (left out if missing), same switch rules as the other tiles, X taste and Y songs, the theme in the theme's place, mixes through the mod's own player, online each PC its own"
+   ],
+   "checks": [
+    {
+     "text": "Main menu > MUSIC (View, or M on the keyboard): a third game tile, MERCENARIES REUNION, sits after BATTLE THEMES and is already ON beside what you had on. The three game tiles show pictures: the Mercenaries cast with THE MERCENARIES logo, Chris and Sheva for BATTLE THEMES, and the Reunion art with its logo.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "On MERCENARIES REUNION, press X: you hear 20 s each of the Reunion theme, Colors -Reunion Mix- and Dreamy Loops -Reunion Mix-. The panel lists THE MERCENARIES REUNION (BATTLE, BOSS), COLORS -REUNION MIX- (MENU) and DREAMY LOOPS -REUNION MIX- (SHOP).",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Switch off everything but MERCENARIES REUNION and play a run past arena 4: every arena and the boss fight play the Reunion theme.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "In a SHOP between arenas: Dreamy Loops -Reunion Mix- plays with its name on the SHOP's header line. It goes round its 24-second loop with no dip or fade, and fades only after about two and a half minutes before it comes back.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "After the run, on the results and the menus: Colors -Reunion Mix- plays instead of the game's own menu music.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Switch MERCENARIES REUNION off and restart the game: it stays off.",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "bf054714"
+   ]
   }
  ],
  "workshops": [
+  {
+   "url": "https://claude.ai/artifact/QfiekLaQ11Sfc8E7m3zLN7",
+   "title": "Reunion Music",
+   "date": "2026-12-22",
+   "state": "answered",
+   "about": "Found the Reunion's three tracks in the game's Gold files (s_bgm025 theme, bgm015 Colors -Reunion Mix-, bgm016 Dreamy Loops -Reunion Mix-), with clips to check by ear. Asks: are they the right tracks, what plays where, its own tile or inside MERCENARIES THEME / BATTLE THEMES, the tile's picture, free / bought / earned, on or off after the update, and whether the Reunion four's runs bring the theme"
+  },
   {
    "url": "https://claude.ai/artifact/6uJ5NC66unBMdrCdY7i2Fh",
    "title": "Birthday gift",
