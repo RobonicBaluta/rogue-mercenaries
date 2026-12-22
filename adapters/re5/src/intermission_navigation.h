@@ -203,4 +203,23 @@ std::size_t KeepAfterBackPast(const Levels& stack, nativemenu::ScreenId next) {
     return stack.size() - 1;
 }
 
+// Outcome::BackTo: how many of a stack's levels stay, `next` the top of them (the nearest one); 0 when `next` is not open (the
+// top level then becomes `next`).
+template <class Levels>
+std::size_t KeepAfterBackTo(const Levels& stack, nativemenu::ScreenId next) {
+    for (std::size_t i = stack.size(); i-- > 0;) {
+        if (stack[i].id == next) return i + 1;
+    }
+    return 0;
+}
+
+// Outcome::BackTo on a stack: back to `next`, or the top level replaced by it. False for an empty stack.
+template <class Levels>
+bool ApplyBackTo(Levels& stack, nativemenu::ScreenId next) {
+    if (stack.empty()) return false;
+    if (const std::size_t keep = KeepAfterBackTo(stack, next); keep > 0) stack.resize(keep);
+    else stack.back() = typename Levels::value_type{next};
+    return true;
+}
+
 }  // namespace rmre5::intermissionnav

@@ -984,6 +984,155 @@ TEST_CASE("online route votes are per seat, retried once and resolve a split to 
     CHECK(host.ResolvedRouteVote() == picked);
 }
 
+TEST_CASE("online: B on the run map takes a player back to their own shop until their vote is in", "[online][online_run][online_continuation]") {
+    // 2026-12-22, the user: "you should be able to go back from the map to the shop in case you missclicked".
+    namespace oi = rmre5::online_intermission;
+    const auto loaded = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(loaded.ok());
+    HostSession host(loaded.content, {}, Capabilities::All());
+    REQUIRE(host.SetArenaPool({0, 1, 2, 3}).ok());
+    REQUIRE(host.Start({"chris", ""}, {"sheva", ""}, 1234, 0, 1.0).ok());
+    const std::vector<PlayerSpot> players{{0, {0.0, 0.0, 0.0}}, {1, {200.0, 0.0, 0.0}}};
+    for (double now = 2.0; now < 200.0 && host.remaining(); ++now) {
+        for (const auto& request : host.Tick(now, players)) {
+            REQUIRE(host.Spawned(request.ticket));
+            KillEvent kill; kill.now = now + 0.1; kill.by_player = true; kill.enemy_class = request.unit_class;
+            REQUIRE(host.Killed(request.ticket, 0, kill).counted);
+        }
+    }
+    REQUIRE(host.remaining() == 0);
+    REQUIRE(host.FinishArena(201.0).ok());
+    REQUIRE(host.ApplyCommand({0, 1, CommandKind::ResultsReady, 0}).status.ok());
+    REQUIRE(host.ApplyCommand({1, 1, CommandKind::ResultsReady, 0}).status.ok());
+    REQUIRE(host.ApplyCommand({0, 2, CommandKind::ChooseReward, 0}).status.ok());
+    REQUIRE(host.ApplyCommand({1, 2, CommandKind::ChooseReward, 0}).status.ok());
+    const auto hasKind = [](const oi::View& v, oi::Kind kind) {
+        return std::any_of(v.rows.begin(), v.rows.begin() + v.count, [&](const oi::Row& r) { return r.kind == kind; });
+    };
+    // In the shop: no way back to offer, and the host refuses one.
+    auto shopView = oi::RunView(host, 1, 202.0);
+    REQUIRE(shopView);
+    REQUIRE(shopView->phase == oi::Phase::Shop);
+    CHECK_FALSE(hasKind(*shopView, oi::Kind::ReturnToShop));
+    CHECK(host.ApplyCommand({1, 3, CommandKind::ReturnToShop, 0}).status.code == rm::ErrorCode::WrongPhase);
+    // P1 leaves first while P2 still shops: P1's way back is there already (the last row, on the map shown early or on the wait
+    // while the routes wait for both), and takes P1 back.
+    REQUIRE(host.ApplyCommand({0, 3, CommandKind::LeaveShop, 0}).status.ok());
+    {
+        const auto early = oi::RunView(host, 0, 202.0);
+        REQUIRE(early);
+        CHECK((early->phase == oi::Phase::Route || early->phase == oi::Phase::Waiting));
+        REQUIRE(early->count > 0);
+        CHECK(early->rows[early->count - 1].kind == oi::Kind::ReturnToShop);
+        // The wait in its place (routes this PC can't travel to from the stage loaded): the way back is its only row.
+        const auto waiting = oi::RunView(host, 0, 202.0, 999);
+        REQUIRE(waiting);
+        CHECK(waiting->phase == oi::Phase::Waiting);
+        REQUIRE(waiting->count == 1);
+        CHECK(waiting->rows[0].kind == oi::Kind::ReturnToShop);
+        // P2, still shopping, has none.
+        const auto p2 = oi::RunView(host, 1, 202.0);
+        REQUIRE(p2);
+        CHECK(p2->phase == oi::Phase::Shop);
+        CHECK_FALSE(hasKind(*p2, oi::Kind::ReturnToShop));
+    }
+    REQUIRE(host.ApplyCommand({0, 4, CommandKind::ReturnToShop, 0}).status.ok());
+    CHECK(host.phase() == rm::Phase::Shop);
+    REQUIRE(oi::RunView(host, 0, 202.0)->phase == oi::Phase::Shop);
+    REQUIRE(host.ApplyCommand({0, 5, CommandKind::LeaveShop, 0}).status.ok());
+    REQUIRE(host.ApplyCommand({1, 4, CommandKind::LeaveShop, 0}).status.ok());
+    REQUIRE(host.phase() == rm::Phase::RouteSelection);
+    const auto choices = host.controller()->RouteChoices();
+    REQUIRE(choices.size() >= 2);
+
+    // On the map: each player's view has its way back as the last row, after the routes (the map made from those alone).
+    std::optional<oi::View> guestRoute;
+    for (int seat = 0; seat < 2; ++seat) {
+        const auto view = oi::RunView(host, seat, 202.0);
+        REQUIRE(view);
+        REQUIRE(view->phase == oi::Phase::Route);
+        REQUIRE(view->count == choices.size() + 1);
+        const auto& last = view->rows[view->count - 1];
+        CHECK(last.kind == oi::Kind::ReturnToShop);
+        CHECK(last.enabled);
+        CHECK(last.choice == 0);
+        for (std::size_t i = 0; i + 1 < view->count; ++i) CHECK(view->rows[i].kind == oi::Kind::VoteRoute);
+        if (seat == 1) guestRoute = view;
+    }
+    // The wire: the route view with its way back, and its action, both ways; never in a shop's view, never with a choice.
+    {
+        oi::View v = *guestRoute;
+        v.epoch = 31;
+        v.revision = 4;
+        REQUIRE(oi::wire::ValidView(v));
+        oi::wire::Body body{};
+        REQUIRE(oi::wire::EncodeBody(v, body));
+        CHECK(body[3] == oi::wire::kViewFormat);
+        oi::View back;
+        REQUIRE(oi::wire::DecodeBody(body, v.epoch, v.revision, back));
+        CHECK(back == v);
+        const oi::Action action{v.epoch, v.revision, 1, oi::Kind::ReturnToShop, 0, 0};
+        CHECK(oi::wire::ValidAction(action));
+        CHECK(oi::AllowsAction(v, action));
+        CHECK(oi::CommandFor(oi::Kind::ReturnToShop) == CommandKind::ReturnToShop);
+        auto withChoice = action;
+        withChoice.choice = 1;
+        CHECK_FALSE(oi::wire::ValidAction(withChoice));
+        CHECK_FALSE(oi::AllowsAction(v, withChoice));
+        oi::View shop = *shopView;
+        shop.epoch = 31;
+        shop.revision = 2;
+        REQUIRE(oi::wire::ValidView(shop));
+        REQUIRE(shop.count < shop.rows.size());
+        shop.rows[shop.count++] = oi::Row{oi::Kind::ReturnToShop, 0, true, "BACK TO SHOP", ""};
+        CHECK_FALSE(oi::wire::ValidView(shop));
+        // The wait for the partner's shop may carry it (its only row).
+        oi::View wait;
+        wait.epoch = 31;
+        wait.revision = 5;
+        wait.phase = oi::Phase::Waiting;
+        wait.status = "The other player is choosing a reward or shopping.";
+        wait.count = 1;
+        wait.rows[0] = oi::Row{oi::Kind::ReturnToShop, 0, true, "BACK TO SHOP", "Your shop as you left it."};
+        CHECK(oi::wire::ValidView(wait));
+        oi::wire::Body waitBody{};
+        REQUIRE(oi::wire::EncodeBody(wait, waitBody));
+        oi::View waitBack;
+        REQUIRE(oi::wire::DecodeBody(waitBody, wait.epoch, wait.revision, waitBack));
+        CHECK(waitBack == wait);
+        CHECK(oi::AllowsAction(wait, oi::Action{wait.epoch, wait.revision, 1, oi::Kind::ReturnToShop, 0, 0}));
+    }
+
+    // P1 votes: their way back is gone (the host refuses it); P2 still has theirs.
+    REQUIRE(host.ApplyCommand({0, 6, CommandKind::VoteRoute, 0}).status.ok());
+    CHECK(host.ApplyCommand({0, 7, CommandKind::ReturnToShop, 0}).status.code == rm::ErrorCode::AlreadyChosen);
+    CHECK(host.phase() == rm::Phase::RouteSelection);
+    const auto p2Voting = oi::RunView(host, 1, 202.0);
+    REQUIRE(p2Voting);
+    CHECK(p2Voting->phase == oi::Phase::Route);
+    CHECK(hasKind(*p2Voting, oi::Kind::ReturnToShop));
+    // P2 goes back: their own shop as they left it, P1's vote kept, P1 waiting.
+    REQUIRE(host.ApplyCommand({1, 5, CommandKind::ReturnToShop, 0}).status.ok());
+    CHECK(host.ApplyCommand({1, 5, CommandKind::ReturnToShop, 0}).duplicate);
+    CHECK(host.phase() == rm::Phase::Shop);
+    CHECK(host.RouteVoteForSeat(0) == 0);
+    const auto p2Shop = oi::RunView(host, 1, 203.0);
+    REQUIRE(p2Shop);
+    CHECK(p2Shop->phase == oi::Phase::Shop);
+    CHECK(hasKind(*p2Shop, oi::Kind::LeaveShop));
+    CHECK_FALSE(hasKind(*p2Shop, oi::Kind::ReturnToShop));
+    const auto p1Waits = oi::RunView(host, 0, 203.0);
+    REQUIRE(p1Waits);
+    CHECK(p1Waits->phase == oi::Phase::Waiting);
+    // P2 leaves again and votes: the route goes, and no way back after it.
+    REQUIRE(host.ApplyCommand({1, 6, CommandKind::LeaveShop, 0}).status.ok());
+    REQUIRE(host.ApplyCommand({1, 7, CommandKind::VoteRoute, 0}).status.ok());
+    REQUIRE(host.ResolvedRouteVote() == 0);
+    CHECK(host.controller()->state().route_chosen);
+    CHECK_FALSE(host.ApplyCommand({1, 8, CommandKind::ReturnToShop, 0}).status.ok());
+    CHECK(host.ApplyCommand({1, 9, CommandKind::ReturnToShop, 1}).status.code == rm::ErrorCode::InvalidArgument);
+}
+
 namespace {
 namespace stage = rmre5::online_stage;
 struct FakeResultsTransport : stage::ResultsTransport {

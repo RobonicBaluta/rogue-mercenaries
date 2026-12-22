@@ -956,6 +956,11 @@ private:
                 RM_LOGI("online shop: seat=%d bought \"%s\" for %lld Naira", seat, chosenTitle.c_str(),
                         static_cast<long long>(balanceBefore - session_->SeatSupplies(seat)));
             }
+            if (action.kind == Kind::ReturnToShop) {
+                const auto partnerVote = session_->RouteVoteForSeat(1 - seat);
+                RM_LOGI("online shop: seat=%d back in its shop from the run map (B), phase %s, the partner's vote %s", seat,
+                        std::string(rm::PhaseName(session_->phase())).c_str(), partnerVote ? "kept" : "not in");
+            }
             if (action.kind == Kind::Give) {
                 RM_LOGI("online shop: seat=%d gave seat %d %lld Naira (now %lld and %lld)", seat, 1 - seat, static_cast<long long>(online_run::kGiveNaira),
                         static_cast<long long>(session_->SeatSupplies(seat)), static_cast<long long>(session_->SeatSupplies(1 - seat)));

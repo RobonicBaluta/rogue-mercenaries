@@ -63,7 +63,7 @@ constexpr std::size_t kTraitsRoom = kBodySize - 1 - kTraitsOffset;
 constexpr std::uint8_t kTraitGun = 1, kTraitRefined = 2;
 constexpr std::size_t kOwnItemSize = 5, kOwnGunSize = 14;
 constexpr std::uint8_t kKeptGun = 0x80;  // GunTier::kept, in its rarity's byte
-constexpr std::uint8_t kViewFormat = 16;  // 15 until the own storage (2026-12-21)
+constexpr std::uint8_t kViewFormat = 17;  // 16 until the run map's way back to the shop (Kind::ReturnToShop, 2026-12-22)
 static_assert(kTraitsOffset + 512 + 1 + kOwnGuns * kOwnGunSize + (kOwnSlots - kOwnGuns) * kOwnItemSize <= kBodySize - 1,
               "room for the rows' traits and a full storage before the destination byte");
 static_assert(10 + online_inventory::kPacketSize <= kChunk);
@@ -77,7 +77,7 @@ inline bool ValidKind(Kind k) {
     return k == Kind::Purchase || k == Kind::Reroll || k == Kind::LeaveShop || k == Kind::VoteRoute || k == Kind::ReadyForMap ||
            k == Kind::BuyRewardToken || k == Kind::BuyHeal || k == Kind::Upgrade || k == Kind::ChooseElement || k == Kind::Sell ||
            k == Kind::Store || k == Kind::Take || k == Kind::VoteStop || k == Kind::PickStop || k == Kind::Give || k == Kind::Keep ||
-           k == Kind::SellKept;
+           k == Kind::SellKept || k == Kind::ReturnToShop;
 }
 // A route row's look (kLookRoutePrefix and a name of the run map's tag).
 inline bool ValidLookRoute(const std::string& catalogId) {
@@ -251,6 +251,11 @@ inline bool ValidView(const View& v) {
             // What it gives in its price; only with own wallets.
             if (v.phase != Phase::Shop || !v.ownWallets || row.choice || !row.price || row.gameItem || row.quantity || row.purchased || !row.catalogId.empty())
                 return false;
+        } else if (row.kind == Kind::ReturnToShop) {
+            // B on the run map (2026-12-22): the route view's own or the wait for the partner's shop, choice 0, nothing priced or
+            // pictured.
+            if ((v.phase != Phase::Route && v.phase != Phase::Waiting) || row.choice || row.price || row.gameItem || row.quantity || row.purchased || !row.catalogId.empty())
+                return false;
         } else if (row.gameItem || row.quantity || row.purchased ||
                    (!row.catalogId.empty() && !(row.kind == Kind::VoteRoute && (row.catalogId == kStopRouteId || ValidLookRoute(row.catalogId)))) ||
                    (row.kind != Kind::Reroll && row.price)) return false;
@@ -261,6 +266,7 @@ inline bool ValidAction(const Action& a) {
     return a.epoch && a.request && a.viewRevision && ValidKind(a.kind) &&
            // ReadyForMap's choice: the destination's wire code (online_maps::WireCode).
            (a.kind != Kind::ReadyForMap || online_maps::Supported(online_maps::FromWire(a.choice))) &&
+           (a.kind != Kind::ReturnToShop || a.choice == 0) &&
            // (a Purchase for the storage has no grid)
            (CarriesGrid(a.kind) == (a.inventoryRevision != 0) || (a.kind == Kind::Purchase && !a.inventoryRevision)) &&
            (a.inventoryRevision || a.buyerGrid == online_inventory::Inventory{}) &&

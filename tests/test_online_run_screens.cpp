@@ -53,7 +53,7 @@ im::View ThroughTheWire(im::View view) {
     view.revision = 1;
     im::wire::Body body{};
     REQUIRE(im::wire::EncodeBody(view, body));
-    CHECK(body[3] == 16);  // 14: the run end's seats (L)
+    CHECK(body[3] == 17);  // 17: the run map's way back to the shop (2026-12-22); 14: the run end's seats (L)
     im::View got;
     REQUIRE(im::wire::DecodeBody(body, 10, 1, got));
     CHECK(got == view);
@@ -99,8 +99,13 @@ TEST_CASE("Online vote: the host's whole run map reaches the other PC and draws 
     const auto& st = host.controller()->state();
     const nativemenu::RunMap solo = runmapview::Make(snapshot->run_map, st.results, host.controller()->RouteChoices());
     nativemenu::Screen screen = intermission::ArenaVote(true, "P2 - Sheva");
-    for (std::size_t i = 0; i < got.count; ++i)
+    // The way back to the shop (2026-12-22) is the last row, B's, drawn as no route (online_stage_ui's BuildIntermission).
+    REQUIRE(got.count == host.controller()->RouteChoices().size() + 1);
+    CHECK(got.rows[got.count - 1].kind == im::Kind::ReturnToShop);
+    for (std::size_t i = 0; i < got.count; ++i) {
+        if (got.rows[i].kind == im::Kind::ReturnToShop) continue;
         screen.items.push_back(intermission::ArenaOption(got.rows[i].title, got.rows[i].detail, static_cast<int>(i)));
+    }
     online_stage_ui::Model::AddRunMap(screen, got, *loaded.content);
     const nativemenu::RunMap& online = screen.map;
     REQUIRE(online.layers.size() == solo.layers.size());
@@ -134,7 +139,7 @@ TEST_CASE("Online vote: the host's whole run map reaches the other PC and draws 
     CHECK_FALSE(online.layers[0][0].rating.empty());  // the first arena's letter
     // Each row as solo's names it: its tier or BOSS (or a "?" stop), warmer for harder tiers.
     for (std::size_t i = 0; i < got.count; ++i) {
-        if (!got.rows[i].enabled) continue;
+        if (!got.rows[i].enabled || got.rows[i].kind == im::Kind::ReturnToShop) continue;
         const std::string& d = screen.items[i].detail;
         CHECK((d.rfind("TIER ", 0) == 0 || d.rfind("BOSS", 0) == 0 || d == "?"));
     }

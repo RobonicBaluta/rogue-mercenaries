@@ -657,6 +657,13 @@ bool ApplyPress(std::uintptr_t self, const Decision& d) {
             SetBallIndex(self, std::min(g_stack.back().cursor, kMaxRows - 1));
             return false;
         }
+        case Outcome::BackTo:
+            PlaySound(re5::addr::kFnMenuSoundCancel, self);
+            if (intermissionnav::ApplyBackTo(g_stack, d.next)) {
+                Rebuild();
+                SetBallIndex(self, std::min(g_stack.back().cursor, kMaxRows - 1));
+            }
+            return false;
         case Outcome::Denied: PlaySound(re5::addr::kFnMenuSoundDeny, self); return false;
         case Outcome::Close:
             PlaySound(re5::addr::kFnMenuSoundCancel, self);
@@ -1228,6 +1235,13 @@ bool ModMenuFrame(std::uintptr_t self, bool readInput) {
                         MoveWithMercenariesOpen(self);
                         return true;
                     case Outcome::Denied: PlaySound(re5::addr::kFnMenuSoundDeny, self); break;
+                    case Outcome::BackTo:
+                        PlaySound(re5::addr::kFnMenuSoundCancel, self);
+                        if (intermissionnav::ApplyBackTo(g_stack, d.next)) {
+                            Rebuild();
+                            SetBallIndex(self, std::min(g_stack.back().cursor, kMaxRows - 1));
+                        }
+                        break;
                     case Outcome::BackPast: {
                         // A skin picked: back past CHARACTERS to the screen that opened it (the user, 2026-11-30).
                         PlaySound(re5::addr::kFnMenuSoundDecide, self);

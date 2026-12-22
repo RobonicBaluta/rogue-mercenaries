@@ -48,8 +48,11 @@ inline bool EndsSession(Phase phase) {
 // of the owner's grid cell `choice` into it, as a Store; SellKept: the entry whose id is `choice` sold out of it. A Take names an
 // entry of either (the ids are one series).
 // A Purchase without a grid (its revision zero) is for the buyer's own storage: its bag has no room for it.
+// ReturnToShop (2026-12-22, the user: "you should be able to go back from the map to the shop in case you missclicked"): B on
+// the run map, back to the player's own shop as they left it; the route view's last row while it may (its choice 0), drawn as no
+// route.
 enum class Kind : std::uint8_t { Purchase = 1, Reroll, LeaveShop, VoteRoute, ReadyForMap, BuyRewardToken, BuyHeal, Upgrade, ChooseElement, Sell,
-                                 Store, Take, VoteStop, PickStop, Give, Keep, SellKept };
+                                 Store, Take, VoteStop, PickStop, Give, Keep, SellKept, ReturnToShop };
 // The actions that carry the player's grid (its revision non-zero).
 constexpr bool CarriesGrid(Kind k) {
     return k == Kind::Purchase || k == Kind::Sell || k == Kind::Store || k == Kind::Take || k == Kind::VoteStop || k == Kind::PickStop || k == Kind::Keep;

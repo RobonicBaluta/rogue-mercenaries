@@ -284,6 +284,65 @@ TEST_CASE("shop purchases validate phase, index, stock and balance", "[shop]") {
     (void)saw_insufficient;
 }
 
+TEST_CASE("the run map's way back to the shop: the shop as it was left, until a route is chosen", "[shop]") {
+    // 2026-12-22, the user: "you should be able to go back from the map to the shop in case you missclicked".
+    test::Harness h;
+    CHECK_FALSE(h.rc.CanReturnToShop());
+    CHECK(h.rc.ReturnToShop().code == ErrorCode::NoActiveRun);
+    ToShop(h, 21);
+    CHECK_FALSE(h.rc.CanReturnToShop());  // still in it
+    CHECK(h.rc.ReturnToShop().code == ErrorCode::WrongPhase);
+    const std::size_t reroll = FindOffer(h.rc, ShopOfferKind::RerollToken);
+    REQUIRE(reroll < h.rc.ShopOffers().size());
+    REQUIRE(h.rc.Purchase(reroll).ok());
+    const std::vector<ShopOffer> offers = h.rc.ShopOffers();
+    const std::int64_t balance = h.rc.state().supplies.balance();
+    const std::int64_t restock = h.rc.ShopRestockPrice();
+    REQUIRE(h.rc.LeaveShop().ok());
+    REQUIRE(h.rc.phase() == Phase::RouteSelection);
+    const std::vector<RouteChoice> routes = h.rc.RouteChoices();
+    REQUIRE_FALSE(routes.empty());
+    CHECK(h.rc.CanReturnToShop());
+    CHECK(h.rc.Snapshot(0.0).can_return_to_shop);
+
+    REQUIRE(h.rc.ReturnToShop().ok());
+    CHECK(h.rc.phase() == Phase::Shop);
+    CHECK(h.rc.CanShop());
+    CHECK_FALSE(h.rc.CanReturnToShop());
+    CHECK_FALSE(h.rc.Snapshot(0.0).can_return_to_shop);
+    // The same shop: its offers (what was bought stays bought), the Naira, NEW STOCK's price; no new stock drawn.
+    REQUIRE(h.rc.ShopOffers().size() == offers.size());
+    for (std::size_t i = 0; i < offers.size(); ++i) {
+        INFO("offer " << i);
+        CHECK(h.rc.ShopOffers()[i].kind == offers[i].kind);
+        CHECK(h.rc.ShopOffers()[i].price == offers[i].price);
+        CHECK(h.rc.ShopOffers()[i].purchased == offers[i].purchased);
+        CHECK(h.rc.ShopOffers()[i].perk_id == offers[i].perk_id);
+        CHECK(h.rc.ShopOffers()[i].item_id == offers[i].item_id);
+    }
+    CHECK(h.rc.Purchase(reroll).code == ErrorCode::AlreadyBought);
+    CHECK(h.rc.state().supplies.balance() == balance);
+    CHECK(h.rc.ShopRestockPrice() == restock);
+
+    // Leaving again: the same route choices, their curses drawn once (going back and forth never draws them again).
+    REQUIRE(h.rc.LeaveShop().ok());
+    REQUIRE(h.rc.RouteChoices().size() == routes.size());
+    for (std::size_t i = 0; i < routes.size(); ++i) {
+        INFO("route " << i);
+        CHECK(h.rc.RouteChoices()[i].route_id == routes[i].route_id);
+        CHECK(h.rc.RouteChoices()[i].map_key == routes[i].map_key);
+        CHECK(h.rc.RouteChoices()[i].node == routes[i].node);
+        CHECK(h.rc.RouteChoices()[i].curse_perk_id == routes[i].curse_perk_id);
+    }
+    // As often as wanted; a route chosen ends it.
+    REQUIRE(h.rc.ReturnToShop().ok());
+    REQUIRE(h.rc.LeaveShop().ok());
+    REQUIRE(h.rc.ChooseRoute(0).ok());
+    CHECK_FALSE(h.rc.CanReturnToShop());
+    CHECK(h.rc.ReturnToShop().code == ErrorCode::AlreadyChosen);
+    CHECK(h.rc.phase() == Phase::RouteSelection);
+}
+
 TEST_CASE("shop heal offer requires the heal capability", "[shop]") {
     Capabilities caps = Capabilities::All();
     caps.Remove(cap::kHeal);

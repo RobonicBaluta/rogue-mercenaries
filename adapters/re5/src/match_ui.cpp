@@ -434,6 +434,7 @@ void PublishView(int h, Host& host, int keyboardSeat) {
     }
     if (view.panel == Panel::Inventory) view.backAction = "Back";
     else if (view.panel == Panel::Shop && !g_ownedModel.load()) view.backAction = "Leave shop";
+    if (!host.screen.backWord.empty()) view.backAction = host.screen.backWord;  // the run map's "Shop" (2026-12-22)
     view.musicButton = g_musicModel.load() != nullptr && !host.stack.empty() && host.stack.back().id != ScreenId::Music &&
                        host.stack.back().id != ScreenId::Jukebox;
     ApplyControlHints(view);
@@ -533,6 +534,10 @@ bool ApplyDecision(std::uintptr_t self, int h, const Decision& d, ScreenId id) {
                 host.stack.resize(std::max<std::size_t>(1, intermissionnav::KeepAfterBackPast(host.stack, d.next)));
                 Rebuild(h);
             }
+            break;
+        case Outcome::BackTo:
+            nativemenu::Sound(nativemenu::SoundKind::Cancel, self);
+            if (intermissionnav::ApplyBackTo(host.stack, d.next)) Rebuild(h);
             break;
         case Outcome::Close:
         case Outcome::StartRun:

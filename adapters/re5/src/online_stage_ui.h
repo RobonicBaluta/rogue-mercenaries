@@ -864,6 +864,20 @@ public:
             }
             return decision;
         }
+        // B on the run map: back to this player's shop (2026-12-22, the user: "you should be able to go back from the map to the
+        // shop in case you missclicked"), while the host's view offers it (its own row, until this player's vote is in).
+        if (index < 0 && phase_ == Phase::Done && intermissionEnabled_ && intermissionView_ && !intermissionPending_ &&
+            (intermissionView_->phase == online_intermission::Phase::Route || intermissionView_->phase == online_intermission::Phase::Waiting)) {
+            const auto& view = *intermissionView_;
+            if (view.revision != displayedIntermissionRevision_) return {Outcome::Refresh};
+            const int back = ReturnToShopRow(view);
+            if (back < 0 || intermissionRequest_ == std::numeric_limits<std::uint32_t>::max()) return {Outcome::Denied};
+            intermissionPending_ = online_intermission::Action{epoch_, view.revision, ++intermissionRequest_,
+                                                               online_intermission::Kind::ReturnToShop, 0, 0};
+            intermissionRefused_ = false;
+            declinedPurchase_.reset();
+            return {Outcome::Refresh};
+        }
         if (index < 0) return {Outcome::Stay};  // no unconfirmed reward cancellation
         if (phase_ == Phase::Results && index == 0) {
             pending_ = Action{ActionKind::ResultsReady, epoch_, resultsId_, 0, ownerSlot_, 0xFF};
@@ -919,6 +933,13 @@ public:
         return {Outcome::Denied};
     }
 private:
+    // The route view's way back to the shop (Kind::ReturnToShop), open; -1 without one.
+    static int ReturnToShopRow(const online_intermission::View& view) {
+        for (int i = 0; i < view.count && i < static_cast<int>(view.rows.size()); ++i)
+            if (view.rows[static_cast<std::size_t>(i)].kind == online_intermission::Kind::ReturnToShop && view.rows[static_cast<std::size_t>(i)].enabled)
+                return i;
+        return -1;
+    }
     static int OrganizeIndex(const online_intermission::View& view) {
         for (int i = 0; i < view.count; ++i)
             if (view.rows[i].kind == online_intermission::Kind::LeaveShop) return i;
@@ -1124,9 +1145,11 @@ private:
         } else {
             for (std::size_t i = 0; i < view.count; ++i) {
                 const auto& offer = view.rows[i];
+                if (offer.kind == online_intermission::Kind::ReturnToShop) continue;  // B's, no route (the last row)
                 auto row = intermission::ArenaOption(offer.title, offer.detail, offer.choice);
                 row.locked = intermissionPending_.has_value() || !offer.enabled;
-                if (intermissionPending_ && intermissionPending_->choice == offer.choice) row.detail = "VOTE SENT";
+                if (intermissionPending_ && intermissionPending_->kind == offer.kind && intermissionPending_->choice == offer.choice)
+                    row.detail = "VOTE SENT";
                 else if (view.phase == online_intermission::Phase::Route && view.partnerVote == offer.choice) row.detail = "PARTNER VOTED";
                 if (intermissionRefused_ && !view.status.empty()) row.help = view.status;
                 screen.items.push_back(std::move(row));
@@ -1137,6 +1160,9 @@ private:
                 if (content_ && !view.map.layers.empty()) AddRunMap(screen, view, *content_, newMaps_);
                 else AddRoadMap(screen, view, road_, newMaps_);
             }
+            if ((view.phase == online_intermission::Phase::Route || view.phase == online_intermission::Phase::Waiting) &&
+                ReturnToShopRow(view) >= 0 && !intermissionPending_)
+                screen.backWord = "Shop";
         }
         if (intermissionRefused_) screen.empty_help = "The host could not accept that choice. Please try again.";
         else if (!view.status.empty()) screen.empty_help = view.status;

@@ -257,6 +257,22 @@ TEST_CASE("A skin picked closes SKINS and CHARACTERS; from PERKS just SKINS; a n
     CHECK(KeepAfterBackPast(std::vector<L>{{ScreenId::Main}, {ScreenId::Characters}, {ScreenId::Skins}, {ScreenId::ModSetup}},
                             ScreenId::Characters) == 1);
     CHECK(KeepAfterBackPast(std::vector<L>{{ScreenId::Skins}}, ScreenId::Characters) == 1);  // the host leaves instead
+
+    // Outcome::BackTo (the run map's B back to the shop, 2026-12-22): the shop under the map, or the map giving way to it.
+    using intermissionnav::ApplyBackTo;
+    using intermissionnav::KeepAfterBackTo;
+    CHECK(KeepAfterBackTo(std::vector<L>{{ScreenId::MatchResults}, {ScreenId::MatchShop}, {ScreenId::MatchRoute}}, ScreenId::MatchShop) == 2);
+    CHECK(KeepAfterBackTo(std::vector<L>{{ScreenId::MatchRoute}}, ScreenId::MatchShop) == 0);
+    std::vector<L> fromShop{{ScreenId::MatchResults}, {ScreenId::MatchShop}, {ScreenId::MatchRoute}};
+    REQUIRE(ApplyBackTo(fromShop, ScreenId::MatchShop));
+    REQUIRE(fromShop.size() == 2);
+    CHECK(fromShop.back().id == ScreenId::MatchShop);
+    std::vector<L> resumed{{ScreenId::MatchRoute}};  // a resumed run's map alone
+    REQUIRE(ApplyBackTo(resumed, ScreenId::MatchShop));
+    REQUIRE(resumed.size() == 1);
+    CHECK(resumed.back().id == ScreenId::MatchShop);
+    std::vector<L> none;
+    CHECK_FALSE(ApplyBackTo(none, ScreenId::MatchShop));
     nativemenu::Screen screen;
     for (const char* key : {"chris_bsaa", "chris_safari", "chris_stars"}) {
         nativemenu::Item item;

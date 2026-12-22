@@ -2501,6 +2501,11 @@ RunState::SeatStatus* RunController::ActiveSeatStatus() {
     return i < run_.seat_status.size() ? &run_.seat_status[i] : nullptr;
 }
 
+const RunState::SeatStatus* RunController::ActiveSeatStatus() const {
+    const auto i = static_cast<std::size_t>(run_.active_seat);
+    return i < run_.seat_status.size() ? &run_.seat_status[i] : nullptr;
+}
+
 bool RunController::EverySeatChoseReward() const {
     if (!run_.reward_chosen) return false;
     for (std::size_t i = 0; i < run_.seats.size(); ++i) {
@@ -6115,6 +6120,31 @@ Status RunController::LeaveShop() {
     const bool all_done = EverySeatLeftShop();
     if (run_.route_choices.empty()) PrepareRouteChoices(all_done);
     if (all_done) run_.phase = Phase::RouteSelection;
+    return Status::Success();
+}
+
+bool RunController::CanReturnToShop() const {
+    if (!run_.active || run_.route_chosen || run_.stop_pick || !run_.reward_chosen) return false;
+    if (run_.phase != Phase::RouteSelection && run_.phase != Phase::Shop && run_.phase != Phase::RewardSelection) return false;
+    // The last layer was a fight whose shop this was: after a "?" stop's result (its own entry in the results, a stop's id)
+    // the seat's shop_done is still the earlier shop's and its offers still stand, but the run has gone past it.
+    if (run_.results.empty() || !run_.results.back().stop_id.empty()) return false;
+    // One player has no seats' list (AddSeat makes it): leaving the shop was the phase's change (LeaveShop, CanShop).
+    const RunState::SeatStatus* status = ActiveSeatStatus();
+    if (status == nullptr) return run_.seat_status.empty() && run_.phase == Phase::RouteSelection;
+    return status->shop_done;
+}
+
+Status RunController::ReturnToShop() {
+    constexpr std::string_view op = "return_to_shop";
+    if (!run_.active) return Fail(op, ErrorCode::NoActiveRun, "no active run");
+    if (run_.route_chosen) return Fail(op, ErrorCode::AlreadyChosen, "route already chosen");
+    if (!CanReturnToShop()) return Fail(op, ErrorCode::WrongPhase, "no shop to go back to (phase " + std::string(PhaseName(run_.phase)) + ")");
+    if (RunState::SeatStatus* status = ActiveSeatStatus()) status->shop_done = false;
+    if (run_.phase == Phase::RouteSelection) run_.phase = Phase::Shop;  // Shop or RewardSelection: the others still there
+    Event e = MakeEvent(EventType::ShopEntered);
+    e.Add("offers", run_.shop_offers.size()).Add("supplies", run_.supplies.balance()).Add("returned", true);
+    Emit(std::move(e));
     return Status::Success();
 }
 

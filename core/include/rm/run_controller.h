@@ -1242,6 +1242,14 @@ public:
     [[nodiscard]] std::int64_t ShopRestockPrice() const;
     /// Shop -> RouteSelection (route choices are generated here).
     Status LeaveShop();
+    /// The way back from the run map to the shop (2026-12-22, the user: "you should be able to go back from the map to the
+    /// shop in case you missclicked"): the active seat left this arena's shop and no route is chosen yet. Not after a "?"
+    /// stop's result (the run has moved past that shop) nor at a stop's pick (no shop after it).
+    [[nodiscard]] bool CanReturnToShop() const;
+    /// RouteSelection -> Shop for the active seat (CanReturnToShop): its shop as it left it (the same offers, what it bought,
+    /// its NEW STOCK count and free rerolls; no new stock, no loan again). The route choices drawn on leaving stay, their
+    /// curses too, so going back and forth never draws them again. WrongPhase otherwise.
+    Status ReturnToShop();
 
     [[nodiscard]] const std::vector<RouteChoice>& RouteChoices() const { return run_.route_choices; }
     /// Once per RouteSelection; grants the route's curse if it carries one and moves the run
@@ -1764,6 +1772,7 @@ private:
     [[nodiscard]] bool EverySeatChoseReward() const;
     [[nodiscard]] bool EverySeatLeftShop() const;
     RunState::SeatStatus* ActiveSeatStatus();
+    [[nodiscard]] const RunState::SeatStatus* ActiveSeatStatus() const;
     // Bonus Time in a normal arena (OnBonusTime): the card's events. A kill of any seat's counts, a hit on the one who picked
     // it up fails an Untouched one, the active seat's taunt counts.
     void BonusOnKill(ArenaMetrics& a, KillEvent kill, const WeaponInstance* weapon);

@@ -457,8 +457,10 @@ TEST_CASE("an online run keeps the fought arena's look while the next is voted o
     REQUIRE(oi::wire::EncodeBody(*view, *body));
     REQUIRE(oi::wire::DecodeBody(*body, view->epoch, view->revision, *back));
     rmre5::nativemenu::Screen screen = rmre5::intermission::ArenaVote(true, "P2 - Sheva");
-    for (std::size_t i = 0; i < back->count; ++i)
+    for (std::size_t i = 0; i < back->count; ++i) {
+        if (back->rows[i].kind == oi::Kind::ReturnToShop) continue;  // B's way back to the shop (2026-12-22): no route
         screen.items.push_back(rmre5::intermission::ArenaOption(back->rows[i].title, back->rows[i].detail, static_cast<int>(i)));
+    }
     rmre5::online_stage_ui::Model model;
     model.SetArenaContext(content, "P2 - Sheva", 1, "Village", 2, "Night");
     rmre5::online_stage_ui::Model::AddRoadMap(screen, *back, model.Road());
@@ -466,7 +468,8 @@ TEST_CASE("an online run keeps the fought arena's look while the next is voted o
     CHECK(screen.map.layers[0][0].look == "NIGHT");  // the one fought keeps its tag
     const auto& state = host.controller()->state();
     const auto& choices = host.controller()->RouteChoices();
-    REQUIRE(back->count == choices.size());
+    REQUIRE(back->count == choices.size() + 1);  // the routes, then the way back to the shop
+    CHECK(back->rows[back->count - 1].kind == oi::Kind::ReturnToShop);
     int tagged = 0;
     std::size_t pick = 0;
     for (std::size_t i = 0; i < choices.size(); ++i) {

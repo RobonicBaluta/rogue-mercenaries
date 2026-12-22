@@ -125,6 +125,25 @@ TEST_CASE("co-op: the shop opens once every player chose, the route once every p
         REQUIRE(h.rc.LeaveShop().ok());
     }
     CHECK(h.rc.state().phase == Phase::RouteSelection);
+
+    // The run map's way back (2026-12-22): one player back in their shop, the other still on the map; the route once both
+    // left again.
+    {
+        SeatScope beta(h.rc, 1);
+        REQUIRE(h.rc.ReturnToShop().ok());
+        CHECK(h.rc.CanShop());
+        CHECK_FALSE(h.rc.Snapshot(0.0).shop_done);
+    }
+    CHECK(h.rc.state().phase == Phase::Shop);
+    CHECK_FALSE(h.rc.CanShop());  // alpha stays out of it
+    CHECK(h.rc.Snapshot(0.0).shop_done);
+    CHECK(h.rc.ChooseRoute(0).code == ErrorCode::WrongPhase);
+    {
+        SeatScope beta(h.rc, 1);
+        REQUIRE(h.rc.LeaveShop().ok());
+    }
+    CHECK(h.rc.state().phase == Phase::RouteSelection);
+    REQUIRE(h.rc.ChooseRoute(0).ok());
 }
 
 TEST_CASE("co-op: the players' shops and rewards hold different things", "[run]") {

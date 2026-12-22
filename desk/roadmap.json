@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-22T22:35:21+01:00",
+ "updated": "2026-12-22T23:52:08+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -7486,7 +7486,7 @@
    "rank": 16,
    "stage": "testing",
    "created": "2026-12-10T00:04:58+01:00",
-   "updated": "2026-12-22T17:52:43+01:00",
+   "updated": "2026-12-22T23:08:47+01:00",
    "history": [
     {
      "at": "2026-12-10T00:04:58+01:00",
@@ -7604,17 +7604,17 @@
    "checks": [
     {
      "text": "Your Deck as HUNK (RE2R skin) joins the PC: HUNK shows on both screens from arena 1, not Chris S.T.A.R.S.",
-     "result": "",
+     "result": "pass",
      "note": ""
     },
     {
      "text": "As HUNK, picked-up ammo is for the gun in hand (machine gun rounds or shells), never magnum rounds, all run.",
-     "result": "",
+     "result": "pass",
      "note": ""
     },
     {
      "text": "At the session's end the PC's log names the partner (no \"partner not known\"), and a pick line says published \"hunk/hunk_re2r\", not published \"\".",
-     "result": "",
+     "result": "pass",
      "note": ""
     }
    ],
@@ -9184,9 +9184,9 @@
    "area": "gameplay",
    "priority": "now",
    "rank": 17,
-   "stage": "testing",
+   "stage": "done",
    "created": "2026-12-10T12:16:23+01:00",
-   "updated": "2026-12-22T17:52:47+01:00",
+   "updated": "2026-12-22T23:08:37+01:00",
    "history": [
     {
      "at": "2026-12-10T12:16:23+01:00",
@@ -9303,6 +9303,12 @@
      "stage": "testing",
      "text": "In 0.3.9l",
      "version": "0.3.9l"
+    },
+    {
+     "at": "2026-12-22T23:08:37+01:00",
+     "by": "you",
+     "stage": "done",
+     "text": "Moved to Done"
     }
    ],
    "progress": "In 0.3.9l",
@@ -9313,12 +9319,12 @@
    "checks": [
     {
      "text": "Split screen (two pads), arena 1: the ENEMIES counter starts at 50 where solo starts at 20, and more are on the field at once than before",
-     "result": "",
+     "result": "pass",
      "note": ""
     },
     {
      "text": "Solo: unchanged (arena 1 still 20)",
-     "result": "",
+     "result": "pass",
      "note": ""
     }
    ],
@@ -22210,9 +22216,9 @@
    "area": "menus",
    "priority": "next",
    "rank": 113,
-   "stage": "workshop",
+   "stage": "building",
    "created": "2026-12-22T22:19:48+01:00",
-   "updated": "2026-12-22T22:34:56+01:00",
+   "updated": "2026-12-22T23:05:21+01:00",
    "history": [
     {
      "at": "2026-12-22T22:19:48+01:00",
@@ -22231,14 +22237,38 @@
      "by": "claude",
      "stage": "workshop",
      "text": "8 questions + 10 quick picks: which volumes the SOUND tab gets (the game's five sound kinds split, STYLE VOICE), how a row steps, cue sounds; a KEYS tab (rows or a keyboard picture), which keys, controller combos, what a clash does, which game keys it checks (RE5 keeps its keyboard keys in the game, not config.ini)"
+    },
+    {
+     "at": "2026-12-22T23:01:02+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Answered on the page (all my picks but the sound rows: split with a MASTER on top); no notes, no ideas"
+    },
+    {
+     "at": "2026-12-22T23:05:21+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Building the SOUND tab first: the game's five sound kinds (effects, voices, ambience, menu sounds, music) on top of RE5 OPTIONS, MASTER, the mod's own sounds mixed live; the KEYS tab next"
     }
    ],
-   "progress": "8 questions + 10 quick picks: which volumes the SOUND tab gets (the game's five sound kinds split, STYLE VOICE), how a row steps, cue sounds; a KEYS tab (rows or a keyboard picture), which keys, controller combos, what a clash does, which game keys it checks (RE5 keeps its keyboard keys in the game, not config.ini)",
+   "progress": "Building the SOUND tab first: the game's five sound kinds (effects, voices, ambience, menu sounds, music) on top of RE5 OPTIONS, MASTER, the mod's own sounds mixed live; the KEYS tab next",
    "workshop": {
     "url": "https://claude.ai/artifact/5KtvUaeGT1MtWtcUx1tLd7",
     "title": "Sound and keys in MOD SETTINGS"
    },
-   "waiting": ""
+   "waiting": "",
+   "decisions": [
+    "SOUND tab: MASTER on top, then MUSIC, MUSIC VOLUME, EFFECTS, CHARACTER VOICES, AMBIENCE, MENU SOUNDS (each the game's own kind, on top of RE5's OPTIONS), MERCHANT VOICE, ANNOUNCER, STYLE VOICE (s-rows: master)",
+    "Volume rows step OFF, 1 to 10, like MERCHANT VOICE (s-steps: ten)",
+    "Four cue sounds of the mod's own (sounds\\cues): skill ready, the arena's last enemy, a Bonus Time hourglass shows, a curse lands; one CUES row (s-cues: four)",
+    "A KEYS tab after GAME, one row per key: A then the new key (k-place: rows)",
+    "Every key a fight uses: SKILL Q, SECOND X, THIRD C, FOURTH V, FORM ATTACKS 1-4, TAUNT T, SNIPER SCOPE Z, RUN CARD F7 (k-which: fight)",
+    "Controller: X on a row picks its combo from LB + RB, R3, L3, A, B, X or Y, each taken once (k-pad: list)",
+    "A clash: another mod key swaps; a game key asks KEEP IT or PICK ANOTHER (k-clash: swap)",
+    "Checked against the player's own RE5 keys, read from the game; RE5's defaults if they can't be read, and the tab says so (k-game: yours)",
+    "Quick picks do: SOUND rows on the RUN card, a sample on each step, the mod's sounds quiet when alt-tabbed, music dips under the Merchant and announcer, mouse side buttons and wheel click as keys, a ! while keys clash, RESET rows; later: a next-song key; leave: a mute key, hold to use a skill",
+    "Decided on the page, not questioned: rows only turn down from OPTIONS; saved in menu_settings.json (adapter.json's keys count until changed in the menu); every key shown is yours; keys named by the keyboard's layout; only same-moment uses clash (the form's 1-4 SHARED with the bag); Esc, Enter, Windows, Alt, Print Screen can't be picked; online nothing new on the wire; split screen: keyboard keys a"
+   ]
   },
   {
    "id": "random-character-and-skin",
@@ -22248,7 +22278,7 @@
    "area": "characters",
    "priority": "next",
    "rank": 114,
-   "stage": "workshop",
+   "stage": "building",
    "created": "2026-12-22T22:20:07+01:00",
    "links": [
     "https://discord.com/channels/1573994989816381571/1584237510580641873"
@@ -22256,7 +22286,7 @@
    "suggestions": [
     "1584237510580641873"
    ],
-   "updated": "2026-12-22T22:35:21+01:00",
+   "updated": "2026-12-22T23:11:09+01:00",
    "history": [
     {
      "at": "2026-12-22T22:20:07+01:00",
@@ -22275,29 +22305,150 @@
      "by": "claude",
      "stage": "workshop",
      "text": "Nine questions: where RANDOM lives (a first tile on CHARACTERS, Y, or a RANDOM RUN row), hidden until the run or shown at once, who's in the draw (X leaves a character out, Mike's 'except Sherry'), which outfit (builds included), the perks (Mike's 'style': the STYLE slot), how the draw is shown (a reel of faces), the tile's picture (Mike's icon), online co-op, and a RANDOM chip or more for playing random; plus the decisions made without asking"
+    },
+    {
+     "at": "2026-12-22T23:06:24+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Answered 2026-12-22 (eight of my picks; the RANDOM chip plus two achievements for Q9; Mike's portrait first, gold as backup)"
+    },
+    {
+     "at": "2026-12-22T23:11:09+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "the draw (core), the RANDOM tile on CHARACTERS with X to leave characters out, the reveal reel at START RUN"
     }
    ],
-   "progress": "Nine questions: where RANDOM lives (a first tile on CHARACTERS, Y, or a RANDOM RUN row), hidden until the run or shown at once, who's in the draw (X leaves a character out, Mike's 'except Sherry'), which outfit (builds included), the perks (Mike's 'style': the STYLE slot), how the draw is shown (a reel of faces), the tile's picture (Mike's icon), online co-op, and a RANDOM chip or more for playing random; plus the decisions made without asking",
+   "progress": "the draw (core), the RANDOM tile on CHARACTERS with X to leave characters out, the reveal reel at START RUN",
    "workshop": {
     "url": "https://claude.ai/artifact/1rVjFVsEedRjFaRKX3TVgv",
     "title": "Random Character and Skin"
    },
+   "waiting": "",
+   "decisions": [
+    "Where: a RANDOM tile, first on CHARACTERS (A picks it like a character)",
+    "When: hidden until the run starts; RANDOM stays the pick and each START RUN draws again",
+    "Who: everyone playable, minus those left out with X on CHARACTERS (tile says OUT, saved with the profile)",
+    "Outfit: any unlocked outfit, its build too",
+    "Perks: that character's own three as last worn in PERKS (their own STYLE trait if never set)",
+    "Reveal: a reel of faces slowing onto the pick, then the outfit and its build, about 2 s, A skips",
+    "Tile picture: gold silhouette picked; the user's note: 'you have the portrait on the portraits folder, but keep this one as a backup if there's no good visibility' (Mike's own portrait first, the gold one as the backup)",
+    "Online: in the lobby, drawn as you pick it, both PCs see it before READY; pick again to draw again; never the partner's costume slot",
+    "Extra: a RANDOM chip on the run's end and its EVERY ARENA rows, plus achievements ROLL THE DICE (win a run with a hidden random pick) and WHEEL OF FORTUNE (win as five different drawn characters)",
+    "Decided without asking, no objection: only playable picks, each character equally likely then an outfit, no repeat in a row, DAILY unchanged, split screen avoids a costume clash, Men10doh_Mike credited, the draw's own dice"
+   ]
+  },
+  {
+   "id": "daily-run-menu",
+   "title": "Daily run menu",
+   "ask": "It is a bit confusing to have the last performances and the one from to day and the online one and all that at the same time in rows, come up with some other menu layout that shows the information and doens't overcrowd everything",
+   "source": "You, 2026-12-22",
+   "area": "menus",
+   "priority": "next",
+   "rank": 115,
+   "stage": "workshop",
+   "created": "2026-12-22T23:06:40+01:00",
+   "updated": "2026-12-22T23:51:41+01:00",
+   "history": [
+    {
+     "at": "2026-12-22T23:06:40+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-22T23:06:40+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Claude: make a workshop"
+    },
+    {
+     "at": "2026-12-22T23:51:41+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "Five questions on a calmer DAILY RUN screen: the layout (A rows with a card, my pick; B tabs; C big numbers; D today's big card), where DAILY FOR TWO goes, how your past days show, where tomorrow's peek goes, and what today's spot shows once played; five quick picks (your place on today's board, Y opens today's board, NEW BEST, today's first map, days in a row). Pictures drawn by the mod's own menu code (offline preview). Nothing built."
+    }
+   ],
+   "progress": "Five questions on a calmer DAILY RUN screen: the layout (A rows with a card, my pick; B tabs; C big numbers; D today's big card), where DAILY FOR TWO goes, how your past days show, where tomorrow's peek goes, and what today's spot shows once played; five quick picks (your place on today's board, Y opens today's board, NEW BEST, today's first map, days in a row). Pictures drawn by the mod's own menu code (offline preview). Nothing built.",
+   "workshop": {
+    "url": "https://claude.ai/artifact/BT8pB5Q5rcsYA4oXaTwbuz",
+    "title": "Daily Run Menu"
+   },
+   "waiting": ""
+  },
+  {
+   "id": "you-should-be-able-to-go-back-from-the-m",
+   "title": "you should be able to go back from the map to the shop in case you missclicked",
+   "ask": "you should be able to go back from the map to the shop in case you missclicked",
+   "source": "You, 2026-12-22",
+   "area": "menus",
+   "priority": "next",
+   "rank": 116,
+   "stage": "building",
+   "created": "2026-12-22T23:07:14+01:00",
+   "updated": "2026-12-22T23:52:08+01:00",
+   "history": [
+    {
+     "at": "2026-12-22T23:07:14+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-22T23:07:14+01:00",
+     "by": "you",
+     "stage": "building",
+     "text": "Sent to Claude: build it"
+    },
+    {
+     "at": "2026-12-22T23:07:23+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading the shop -> map step: how the run map opens after the shop and how B/back could reopen the shop"
+    },
+    {
+     "at": "2026-12-22T23:30:03+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Built: B on the run map goes back to your shop as you left it (solo, couch, online), until your vote is in; not after a ? stop; route curses not rerolled. All tests pass, 6 negative controls caught. Now: a cold second read, then the gate and the install"
+    },
+    {
+     "at": "2026-12-22T23:31:10+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Second read of the change (a cold reviewer) before the gate and the install on the three machines"
+    },
+    {
+     "at": "2026-12-22T23:52:08+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Second read done: it caught that a player who left the shop first (partner still shopping) waited with no way back; fixed (B on the wait screen too, solo/split/online). Tests and 8 negative controls pass. Waiting for the gate (another chat's landing holds it), then the install on the three machines"
+    }
+   ],
+   "progress": "Second read done: it caught that a player who left the shop first (partner still shopping) waited with no way back; fixed (B on the wait screen too, solo/split/online). Tests and 8 negative controls pass. Waiting for the gate (another chat's landing holds it), then the install on the three machines",
    "waiting": ""
   }
  ],
  "workshops": [
   {
+   "url": "https://claude.ai/artifact/BT8pB5Q5rcsYA4oXaTwbuz",
+   "title": "Daily Run Menu",
+   "date": "2026-12-22",
+   "state": "open",
+   "about": "Five questions on a calmer DAILY RUN screen: the layout (A rows with a card, my pick; B tabs; C big numbers; D today's big card), where DAILY FOR TWO goes, how your past days show, where tomorrow's peek goes, and what today's spot shows once played; five quick picks (your place on today's board, Y opens today's board, NEW BEST, today's first map, days in a row). Pictures drawn by the mod's own menu code (offline preview). Nothing built."
+  },
+  {
    "url": "https://claude.ai/artifact/1rVjFVsEedRjFaRKX3TVgv",
    "title": "Random Character and Skin",
    "date": "2026-12-22",
-   "state": "open",
+   "state": "answered",
    "about": "Nine questions: where RANDOM lives (a first tile on CHARACTERS, Y, or a RANDOM RUN row), hidden until the run or shown at once, who's in the draw (X leaves a character out, Mike's 'except Sherry'), which outfit (builds included), the perks (Mike's 'style': the STYLE slot), how the draw is shown (a reel of faces), the tile's picture (Mike's icon), online co-op, and a RANDOM chip or more for playing random; plus the decisions made without asking"
   },
   {
    "url": "https://claude.ai/artifact/5KtvUaeGT1MtWtcUx1tLd7",
    "title": "Sound and keys in MOD SETTINGS",
    "date": "2026-12-22",
-   "state": "open",
+   "state": "answered",
    "about": "8 questions + 10 quick picks: which volumes the SOUND tab gets (the game's five sound kinds split, STYLE VOICE), how a row steps, cue sounds; a KEYS tab (rows or a keyboard picture), which keys, controller combos, what a clash does, which game keys it checks (RE5 keeps its keyboard keys in the game, not config.ini)"
   },
   {

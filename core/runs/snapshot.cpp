@@ -77,6 +77,7 @@ RunSnapshot RunController::Snapshot(double now) const {
         s.seat_down = run_.seat_status[static_cast<std::size_t>(run_.active_seat)].down;
         s.shop_done = run_.seat_status[static_cast<std::size_t>(run_.active_seat)].shop_done;
     }
+    s.can_return_to_shop = CanReturnToShop();
     if (run_.active) s.loadout = FormatLoadout(run_.loadout, c);
     s.route_id = run_.route_id;
     if (const RouteDef* r = Route()) s.route_name = r->name;

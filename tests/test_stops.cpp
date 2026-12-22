@@ -126,8 +126,10 @@ TEST_CASE("a stop: its scene, a choice paid or refused, its outcome in the layer
     ToRouteChoice(h, t);
     const int toStop = StopChoiceIndex(h.rc);
     REQUIRE(toStop >= 0);
+    CHECK(h.rc.CanReturnToShop());  // the arena's shop, left
     REQUIRE(h.rc.ChooseRoute(static_cast<std::size_t>(toStop), t).ok());
     CHECK(h.rc.phase() == Phase::Stop);
+    CHECK_FALSE(h.rc.CanReturnToShop());
     const StopDef* stop = h.rc.CurrentStop();
     REQUIRE(stop != nullptr);
     CHECK(stop->id == "gift");
@@ -152,6 +154,9 @@ TEST_CASE("a stop: its scene, a choice paid or refused, its outcome in the layer
     CHECK(h.rc.state().arena_index == 2);
     CHECK(h.rc.phase() == Phase::RouteSelection);
     CHECK_FALSE(h.rc.RouteChoices().empty());
+    // The run map after a stop: its shop_done and offers are still the earlier shop's, but the run has gone past it.
+    CHECK_FALSE(h.rc.CanReturnToShop());
+    CHECK(h.rc.ReturnToShop().code == ErrorCode::WrongPhase);
     // The next arena is arena 3, on the layer after the stop's.
     REQUIRE(h.rc.ChooseRoute(0, t).ok());
     REQUIRE(h.rc.BeginArena(t).ok());
@@ -169,10 +174,12 @@ TEST_CASE("a stop's pick: its offer, then the next route without the shop", "[st
     CHECK(h.rc.phase() == Phase::RewardSelection);
     CHECK_FALSE(h.rc.state().reward_offer.empty());
     CHECK(h.rc.RerollReward().code != ErrorCode::Ok);  // a stop's pick is not rerolled
+    CHECK_FALSE(h.rc.CanReturnToShop());  // no shop after a stop
     REQUIRE(h.rc.ChooseReward(0).ok());
     CHECK(h.rc.phase() == Phase::RouteSelection);
     CHECK_FALSE(h.rc.state().route_chosen);
     CHECK_FALSE(h.rc.RouteChoices().empty());
+    CHECK_FALSE(h.rc.CanReturnToShop());
 }
 
 TEST_CASE("a stop's fight: its arena on the stop's map with its time, the prize when it is cleared", "[stops]") {

@@ -385,6 +385,10 @@ inline std::optional<View> RunView(online_run::HostSession& session, int seat, d
             const auto* host = session.controller();
             view.map = online_screens::MapOf(host->content(), run->run_map, host->state().results, choices, host->RunAscension(),
                                              view.count);
+            // B: back to this player's own shop until its vote is in (2026-12-22, the user: "you should be able to go back from the
+            // map to the shop in case you missclicked"), as solo's (RunController::CanReturnToShop): the last row, after the
+            // routes and the map made from them, so no screen draws it as a route.
+            if (run->can_return_to_shop && !add(Kind::ReturnToShop, 0, true, "BACK TO SHOP", "Your shop as you left it.")) return std::nullopt;
         }
     } else if (hasShop || run->phase == rm::Phase::RouteSelection) {
         view.phase = Phase::Waiting;
@@ -398,6 +402,10 @@ inline std::optional<View> RunView(online_run::HostSession& session, int seat, d
         view.runEnd = online_screens::EndOf(session.controller()->content(), session.controller()->state(), run->run_map, run->endless);
         online_screens::AddSeats(view.runEnd, session);  // each player's shopping and curses (L)
     } else return std::nullopt;
+    // B back to the shop from the wait for the partner's shop too (2026-12-22): a player who left first waits here while the
+    // routes wait for both (a cursed route's curse is drawn once both left) or are outside the online pool.
+    if (view.phase == Phase::Waiting && run->can_return_to_shop && !session.RouteVoteForSeat(seat) &&
+        !add(Kind::ReturnToShop, 0, true, "BACK TO SHOP", "Your shop as you left it.")) return std::nullopt;
     // What this player got from the stop that no screen shows (2026-12-09): its perks and curses, on the screens after it.
     if (view.stop.chosen && view.status.empty() && session.LastStop()) {
         std::string gained;
@@ -481,6 +489,7 @@ inline online_run::CommandKind CommandFor(Kind kind) {
         case Kind::VoteStop: return online_run::CommandKind::VoteStop;
         case Kind::PickStop: return online_run::CommandKind::PickStop;
         case Kind::Give: return online_run::CommandKind::GiveNaira;
+        case Kind::ReturnToShop: return online_run::CommandKind::ReturnToShop;
         case Kind::ReadyForMap: break; // handled by the native map handoff
         case Kind::Sell:
         case Kind::Store:

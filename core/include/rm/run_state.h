@@ -955,6 +955,7 @@ struct RunSnapshot {
     int seat_count = 1;
     bool seat_down = false;
     bool shop_done = false;  // this seat left the shop; the others are still in it
+    bool can_return_to_shop = false;  // RunController::CanReturnToShop: B on the run map opens this seat's shop again
 };
 
 }  // namespace rm

@@ -50,7 +50,7 @@ struct Player {
 // VoteStop and PickStop ("?" stops online, 2026-12-09, the Online: What's Next workshop, q-stops "next", N3 "vote"): a seat's
 // vote for one of the stop's choices (`holds`: that player holds the item the choice hands over), and its own pick after it.
 enum class CommandKind { ResultsReady, ChooseReward, Purchase, RerollShop, LeaveShop, VoteRoute, RerollReward, ChooseElement, VoteStop,
-                         PickStop, GiveNaira };
+                         PickStop, GiveNaira, ReturnToShop };
 // What one press of the shop's GIVE hands the partner (the workshop's M1: "1,000 at a time").
 constexpr std::int64_t kGiveNaira = 1000;
 struct Command {
@@ -1350,9 +1350,11 @@ public:
             (command.kind != CommandKind::ResultsReady && command.kind != CommandKind::ChooseReward && command.kind != CommandKind::RerollReward &&
              command.kind != CommandKind::Purchase && command.kind != CommandKind::RerollShop &&
              command.kind != CommandKind::LeaveShop && command.kind != CommandKind::VoteRoute && command.kind != CommandKind::ChooseElement &&
-             command.kind != CommandKind::VoteStop && command.kind != CommandKind::PickStop && command.kind != CommandKind::GiveNaira) ||
+             command.kind != CommandKind::VoteStop && command.kind != CommandKind::PickStop && command.kind != CommandKind::GiveNaira &&
+             command.kind != CommandKind::ReturnToShop) ||
             ((command.kind == CommandKind::ResultsReady || command.kind == CommandKind::RerollShop || command.kind == CommandKind::RerollReward ||
-              command.kind == CommandKind::LeaveShop || command.kind == CommandKind::GiveNaira) && command.choice != 0) ||
+              command.kind == CommandKind::LeaveShop || command.kind == CommandKind::GiveNaira || command.kind == CommandKind::ReturnToShop) &&
+             command.choice != 0) ||
             (command.kind == CommandKind::ChooseElement && command.choice > 2))
             return {rm::Status::Error(rm::ErrorCode::InvalidArgument, "invalid online command"), false};
         auto& receipt = receipts_[static_cast<std::size_t>(command.seat)];
@@ -1396,6 +1398,12 @@ public:
                     break;
                 case CommandKind::RerollShop: result = run_->RerollShop(); break;
                 case CommandKind::LeaveShop: result = run_->LeaveShop(); break;
+                case CommandKind::ReturnToShop:
+                    // B on the run map (2026-12-22): not once this player's vote is in (the partner's stays as it was).
+                    result = routeVotes_[static_cast<std::size_t>(command.seat)] >= 0
+                        ? rm::Status::Error(rm::ErrorCode::AlreadyChosen, "your route vote is in")
+                        : run_->ReturnToShop();
+                    break;
                 case CommandKind::GiveNaira:
                     result = run_->GiveSupplies(1 - command.seat, kGiveNaira);
                     if (result.ok()) ++gifts_[static_cast<std::size_t>(1 - command.seat)];

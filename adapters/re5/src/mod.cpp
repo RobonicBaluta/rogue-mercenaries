@@ -9237,6 +9237,36 @@ private:
 
     bool splitDecide_ = false;  // M10: deciding on a player's own screens (match_ui follows the run itself)
 
+    // B back to the active player's shop as they left it (2026-12-22, the user: "you should be able to go back from the map to
+    // the shop in case you missclicked"): from the run map, and from split screen's wait for the partner's shop (a player who
+    // left first waits there, not on the map). Not once their vote is in, nor after a "?" stop's result
+    // (RunController::CanReturnToShop).
+    bool CanGoBackToShop(rm::RunController& run) {
+        const int seat = std::clamp(run.ActiveSeat(), 0, 3);
+        return run.CanReturnToShop() && (run.SeatCount() <= 1 || RouteVotes(run).picks[static_cast<std::size_t>(seat)] < 0);
+    }
+    nativemenu::Decision BackToShop(rm::RunController& run, ScreenId from) {
+        nativemenu::Decision d;
+        const int seat = std::clamp(run.ActiveSeat(), 0, 3);
+        if (!CanGoBackToShop(run)) {
+            d.outcome = Outcome::Denied;
+            return d;
+        }
+        const rm::Status st = run.ReturnToShop();
+        Report(st, "return to shop");
+        if (!st.ok()) {
+            RM_LOGW("shop: player %d could not go back to the shop (B): %s", seat + 1, st.message.c_str());
+            d.outcome = Outcome::Denied;
+            return d;
+        }
+        RM_LOGI("shop: player %d back in the shop from the %s (B): %zu offers, %lld Naira, layer %d", seat + 1,
+                from == ScreenId::MatchWait ? "wait for the partner" : "run map", run.ShopOffers().size(),
+                static_cast<long long>(run.state().supplies.balance()), run.state().map_layer);
+        d.outcome = Outcome::BackTo;  // the shop under this screen, or this screen giving way to it (a resumed run's map)
+        d.next = ScreenId::MatchShop;
+        return d;
+    }
+
     std::string CreditsLine() const { return Plural(g->run->profile().credits.balance(), "credit"); }
 
     // M10: where a player's own screens stand, by the run: their element to choose, the arena's
@@ -10621,7 +10651,7 @@ private:
                 leave.key = "leave";
                 leave.label = "LEAVE SHOP";
                 leave.icon = "flag";
-                leave.help = "On to the next route.";
+                leave.help = "On to the next route. Back on the map brings you here again.";
                 screen.items.push_back(std::move(leave));
                 // The tiles, four to a row (Shop B); past twelve the rest are listed beside them.
                 screen.gridColumns = 4;
@@ -10905,6 +10935,8 @@ private:
                     if (static_cast<std::size_t>(pick) < offers.size())
                         screen.empty_help = "You voted for " + Plain(offers[pick].title) + ".\n" + screen.empty_help;
                 }
+                // B: back to this player's shop while the partner is still in theirs (2026-12-22).
+                if (run.phase() != rm::Phase::RouteSelection && CanGoBackToShop(run)) screen.backWord = "Shop";
             }); break;
             case ScreenId::MatchRunOver: OwnFrame([&] {
                 const rm::RunSnapshot s = run.Snapshot(Now());
@@ -10921,6 +10953,9 @@ private:
                 const bool voting = run.SeatCount() > 1;
                 screen = intermission::ArenaVote(voting, InventoryOwner(run));
                 screen.empty_help = "No route to choose.";
+                // B: back to this player's shop (2026-12-22, the user: "you should be able to go back from the map to the shop in
+                // case you missclicked"), until their vote is in.
+                if (CanGoBackToShop(run)) screen.backWord = "Shop";
                 // The run map's next arenas (M5.3): the arena and its tier, warmer for harder
                 // tiers; the help names the route, its rewards and where it leads.
                 int row = 0;
@@ -12040,7 +12075,11 @@ private:
                 break;
             }
             case ScreenId::MatchRoute: {
-                if (index < 0 || static_cast<std::size_t>(index) >= run.RouteChoices().size()) break;
+                if (index < 0) {
+                    d = BackToShop(run, id);  // B: back to this player's shop as they left it (2026-12-22)
+                    break;
+                }
+                if (static_cast<std::size_t>(index) >= run.RouteChoices().size()) break;
                 int pick = index;
                 if (run.SeatCount() > 1) {
                     // M10: this player's vote; the next player's turn until everyone voted.
@@ -12302,7 +12341,10 @@ private:
                 break;
             }
             case ScreenId::MatchWait:
-                break;  // M10: nothing to choose while the other player chooses
+                // M10: nothing to choose while the other player chooses; B back to this player's shop while the partner is
+                // still in theirs (2026-12-22: one who left first waits here, not on the map).
+                if (index < 0 && run.phase() != rm::Phase::RouteSelection) d = BackToShop(run, id);
+                break;
             case ScreenId::RunResults:
                 // The run's end: A goes on; Y (row 1) the run's rows, X (row 2) the boards, on the run's own board.
                 if (index == 1 && run.last_summary()) {
@@ -44214,6 +44256,7 @@ void DriveRogueLobby(std::uintptr_t menu) {
                     pushed.push_back(LobbyLevel{d.next});
                     break;
                 case Outcome::Back:
+                case Outcome::BackTo:  // the run map's alone (no lobby screen gives it): as Back
                     nativemenu::Sound(nativemenu::SoundKind::Cancel, menu);
                     pops = 1;
                     break;

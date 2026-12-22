@@ -867,6 +867,9 @@ enum class Outcome {
     // Close this screen and the ones above `next`, `next` too; this screen alone when `next` is not open (a skin picked
     // closes SKINS and CHARACTERS: the user, 2026-11-30, "when you select it should bring you back to the main menu").
     BackPast,
+    // Close the screens above `next` (it stays, rebuilt); when `next` is not open, this screen gives way to it (the run map's
+    // B back to the shop, 2026-12-22: the shop under it, or a resumed run's map alone).
+    BackTo,
 };
 
 struct Decision {
