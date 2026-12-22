@@ -21861,7 +21861,22 @@ void ApplyHeals() {
     const auto hp = local ? engine::ReadHp(local) : std::nullopt;
     // Mercenaries refills HP at every match start, so a heal is kept until the
     // player is alive and hurt; a shop heal therefore carries into the fight.
-    if (!hp || hp->hp <= 0 || hp->hp >= hp->max) return;
+    if (!hp || hp->hp <= 0) return;
+    if (hp->hp >= hp->max) {
+        // A kill's heal is now or never (Discord "jill battlesuit no animation online", 2026-12-21): kept at full health, Field
+        // Medic's +20 a kill grew into a store that put the next hits back at once. The others (the shop's, a stop's) wait.
+        if (const int gone = run.DropKillHeals(); gone > 0) {
+            static int letGoGeneration = -1, letGoLines = 0, letGoTotal = 0;
+            if (letGoGeneration != g->matchGeneration) {
+                letGoGeneration = g->matchGeneration;
+                letGoLines = letGoTotal = 0;
+            }
+            letGoTotal += gone;
+            if (letGoLines++ < 3)
+                RM_LOGI("heal: %d kill heal(s) let go at full health (%d this match): a kill's heal is now or never", gone, letGoTotal);
+        }
+        return;
+    }
     for (const auto& request : run.ConsumeHealRequests()) {
         const auto current = engine::ReadHp(local);
         if (!current) break;

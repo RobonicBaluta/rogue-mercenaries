@@ -197,6 +197,34 @@ TEST_CASE("heal_on_kill queues heal requests for the adapter", "[perks]") {
     CHECK(h.rc.ConsumeHealRequests().empty());
 }
 
+// Discord "jill battlesuit no animation online" (2026-12-21): Field Medic's heals kept while she stood at full health put the
+// next hits back at once. A kill's heal is now or never: the adapter lets it go at full health; a perk's heal on taking it
+// (the Field Medkit), the shop's and a stop's still wait for a hurt player.
+TEST_CASE("a kill's heal is let go at full health, a heal on taking a perk waits", "[perks]") {
+    test::Harness h(test::Load(test::EditFixture([](nlohmann::json& perks, nlohmann::json&, nlohmann::json&, nlohmann::json&, nlohmann::json&) {
+        perks["perks"].push_back({{"id", "taken_heal_test"}, {"name", "Kit"}, {"category", "support"}, {"rarity", "rare"},
+                                  {"run_only", true}, {"heal_on_take", 0.5},
+                                  {"effects", {{{"kind", "max_health_mult"}, {"value", 0.25}}}}});
+    })));
+    StartArena(h);
+    REQUIRE(h.rc.DevGrantPerk("taken_heal_test", true).ok());
+    REQUIRE(h.rc.DevGrantPerk("medic").ok());
+    (void)test::KillN(h.rc, 2, 1.0);
+    CHECK(h.rc.PendingHeal() == Approx(0.6));
+    CHECK(h.rc.DropKillHeals() == 2);
+    CHECK(h.rc.DropKillHeals() == 0);
+    CHECK(h.rc.PendingHeal() == Approx(0.5));
+    const std::vector<HealRequest> left = h.rc.ConsumeHealRequests();
+    REQUIRE(left.size() == 1);
+    CHECK(left[0].source == "taken_heal_test");
+    CHECK_FALSE(left[0].on_kill);
+    // A kill's heal while hurt is the adapter's to apply at once: marked, consumed as before.
+    (void)test::KillN(h.rc, 1, 5.0);
+    const std::vector<HealRequest> kill = h.rc.ConsumeHealRequests();
+    REQUIRE(kill.size() == 1);
+    CHECK(kill[0].on_kill);
+}
+
 TEST_CASE("supplies_on_kill rolls the loot stream", "[perks]") {
     test::Harness h;
     REQUIRE(h.rc.StartRun("alpha", 9).ok());

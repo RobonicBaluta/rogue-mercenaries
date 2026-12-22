@@ -383,6 +383,47 @@ TEST_CASE("A purchased shop heal follows its owner through travel and retransmis
     CHECK_FALSE(heals.Observe(receipt, action, 0.5));
 }
 
+// Discord "jill battlesuit no animation online" (2026-12-21): the guest's Field Medic (+20 a kill) piled up while she stood at
+// full health, and the first hit (196, 1000 -> 804) was put back at once: "online: owner healed 804 -> 1000/1000". A kill's
+// heal is now or never; a bought heal still waits for a hurt owner.
+TEST_CASE("Kill heals seen at full health are let go, a bought heal still waits", "[online][online_shop_heals]") {
+    namespace im = online_intermission;
+    im::OwnerHeals heals;
+    const std::uint64_t epoch = 7;
+    // Fifteen kills at full health, the host's cumulative total heard in each heartbeat (twice: a repeat changes nothing).
+    for (std::uint32_t kills = 1; kills <= 15; ++kills) {
+        REQUIRE(heals.ObserveCombat(epoch, kills * 20));
+        REQUIRE(heals.ObserveCombat(epoch, kills * 20));
+        CHECK_FALSE(heals.Target(1000, 1000));
+        CHECK(heals.LetGoCombatAtFull(1000, 1000) == 20);
+    }
+    CHECK_FALSE(heals.Pending());
+    // The hit lands and stays: nothing kept to put it back.
+    REQUIRE(heals.ObserveCombat(epoch, 300));
+    CHECK_FALSE(heals.Target(804, 1000));
+    // A kill while hurt heals at once, its own 20 only.
+    REQUIRE(heals.ObserveCombat(epoch, 320));
+    CHECK(heals.LetGoCombatAtFull(804, 1000) == 0);
+    CHECK(heals.Target(804, 1000) == 824);
+    heals.Applied();
+    // A downed owner lets nothing go (it waits until alive and hurt, as before).
+    REQUIRE(heals.ObserveCombat(epoch, 340));
+    CHECK(heals.LetGoCombatAtFull(0, 1000) == 0);
+    CHECK(heals.Target(500, 1000) == 520);
+    heals.Applied();
+    // A bought heal at full health stays; the kills' HP beside it goes.
+    im::View receipt;
+    receipt.epoch = 42; receipt.revision = 5; receipt.acknowledged = 2;
+    receipt.receipt = im::Receipt::Accepted;
+    receipt.healFraction = 0.5;
+    const im::Action action{42, 4, 2, im::Kind::BuyHeal};
+    REQUIRE(heals.Observe(receipt, action, 0.5));
+    REQUIRE(heals.ObserveCombat(epoch, 400));
+    CHECK(heals.LetGoCombatAtFull(1000, 1000) == 60);
+    CHECK(heals.Pending());
+    CHECK(heals.Target(300, 1000) == 800);
+}
+
 TEST_CASE("Online stage screen reports failure without applying or retrying choice", "[online][online_stage_ui]") {
     Model ui;
     REQUIRE(ui.BeginResults(1, 1, 2, "VICTORY"));

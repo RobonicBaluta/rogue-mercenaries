@@ -52,6 +52,10 @@ struct KillRecord {
 struct HealRequest {
     double fraction_of_max = 0.0;
     std::string source;  // perk id or "shop"
+    // A kill's (a perk's heal_on_kill, the build's melee kill heal, a gun's Bloodthirst): now or never, as any heal at full
+    // health; RunController::DropKillHeals lets it go while the player is at full. The others (the shop's, a stop's, a perk
+    // taken) wait for a hurt player.
+    bool on_kill = false;
 };
 
 /// What a run starts with, rolled from the loadout point budget (see LoadoutConfig).

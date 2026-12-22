@@ -961,6 +961,8 @@ TEST_CASE("paired online owners carry one run and both inventories through selec
         session->ObserveHealth(0, 1000, 1000, now);
         REQUIRE(healing.ObserveCombat(epoch, 0));
         if (arenaNumber > 1) {
+            // The last arena's kills' HP, not applied before the map change (the owner hurt at its end), land here; an owner
+            // at full then would have let them go (OwnerHeals::LetGoCombatAtFull, tests/test_online_stage_ui.cpp).
             CHECK(healing.Target(350, 1234) == 375);
             healing.Applied();
         }

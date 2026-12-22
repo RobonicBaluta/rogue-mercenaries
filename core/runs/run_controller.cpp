@@ -4047,7 +4047,7 @@ KillOutcome RunController::OnEnemyKilled(const KillEvent& kill, std::vector<Heal
                         const EffectParams p = ef.AtStacks(stacks);
                         if (ef.kind == EffectKind::HealOnKill && caps_.Has(cap::kHeal)) {
                             auto& heals = owner_heals ? *owner_heals : run_.heal_requests;
-                            heals.push_back(HealRequest{p.amount_fraction_of_max, id});
+                            heals.push_back(HealRequest{p.amount_fraction_of_max, id, true});
                             out.heal_fraction_queued += p.amount_fraction_of_max;
                             out.triggered.push_back(id);
                         } else if (ef.kind == EffectKind::SuppliesOnKill) {
@@ -4078,7 +4078,7 @@ KillOutcome RunController::OnEnemyKilled(const KillEvent& kill, std::vector<Heal
                 const SkinBuild& own = run_.character.build;
                 if (own.melee_kill_heal > 0.0 && kill.was_melee.value_or(false) && caps_.Has(cap::kHeal)) {
                     auto& heals = owner_heals ? *owner_heals : run_.heal_requests;
-                    heals.push_back(HealRequest{own.melee_kill_heal, "build"});
+                    heals.push_back(HealRequest{own.melee_kill_heal, "build", true});
                     out.heal_fraction_queued += own.melee_kill_heal;
                 }
                 if (own.kill_supplies > 0) {
@@ -4328,6 +4328,14 @@ std::vector<HealRequest> RunController::ConsumeHealRequests() {
     std::vector<HealRequest> out;
     out.swap(run_.heal_requests);
     return out;
+}
+
+int RunController::DropKillHeals() {
+    const auto before = run_.heal_requests.size();
+    run_.heal_requests.erase(std::remove_if(run_.heal_requests.begin(), run_.heal_requests.end(),
+                                            [](const HealRequest& h) { return h.on_kill; }),
+                             run_.heal_requests.end());
+    return static_cast<int>(before - run_.heal_requests.size());
 }
 
 bool RunController::IsArenaComplete() const {

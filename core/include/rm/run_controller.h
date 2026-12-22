@@ -47,6 +47,7 @@ namespace rm {
 //  * Heals: the core never heals directly. heal_on_kill and shop heals queue HealRequests
 //    (fraction of max hp). Poll PendingHeal() / ConsumeHealRequests() and apply them in game;
 //    consumed requests are gone, so apply exactly once.
+//    A kill's heal is now or never: DropKillHeals() while the player is at full health.
 //  * Damage hooks: call ComputeOutgoingMultiplier once per player hit (it may roll a crit) and
 //    ComputeIncoming once per incoming hit before applying it (it may consume a cheat-death
 //    charge). Then report the actual result with OnPlayerDamaged. Outside ArenaActive both
@@ -1204,6 +1205,10 @@ public:
     /// Only those queued from place `first` on (online: what one kill gave its player), the others left for ConsumeItemGrants.
     std::vector<ItemGrant> TakeItemGrantsFrom(std::size_t first);
     std::vector<HealRequest> ConsumeHealRequests();
+    /// Lets go of the kills' heals waiting (HealRequest::on_kill), the others kept: the adapter calls it while the player is
+    /// alive at full health, so a kill's heal is now or never (Discord "jill battlesuit no animation online", 2026-12-21:
+    /// Field Medic's heals kept at full health put the next hits back at once). Returns how many went.
+    int DropKillHeals();
 
     [[nodiscard]] bool IsArenaComplete() const;
     [[nodiscard]] int RemainingEnemies() const;

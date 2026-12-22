@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <optional>
+#include <utility>
 
 namespace rmre5::online_intermission {
 
@@ -49,6 +50,14 @@ public:
         return static_cast<int>(std::min<std::int64_t>(maximum, hp + combatPending_ + count_ * amount));
     }
     void Applied() { count_ = 0; combatPending_ = 0; }
+    // A kill's heal is now or never, as any heal at full health (Discord "jill battlesuit no animation online", 2026-12-21):
+    // kept while the owner stood at full, Field Medic's +20 a kill grew into a store that put the next hits back at once, so
+    // they seemed to do nothing. The owner alive at full lets go of the kills' HP seen so far; a bought heal (count_) still
+    // waits for a hurt owner (RE5 refills the new actor on load). Returns the HP let go.
+    int LetGoCombatAtFull(int hp, int maximum) {
+        if (hp <= 0 || maximum <= 0 || hp < maximum || combatPending_ <= 0) return 0;
+        return std::exchange(combatPending_, 0);
+    }
 private:
     std::uint64_t combatEpoch_ = 0;
     std::uint32_t combatTotal_ = 0;

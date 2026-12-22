@@ -687,6 +687,17 @@ bool ServiceOnlineHeals(OnlineExperimentalStartup& startup, const netprobe::Aren
         (ReadOr<std::uint32_t>(owner + re5::off::kPlayerActionFlags, 0) & re5::off::kPlayerDeathMark)) return true;
     const auto hp = engine::ReadHp(owner);
     if (!hp) return true;
+    // The kills' heals seen while the owner stands at full go (OwnerHeals::LetGoCombatAtFull: now or never).
+    if (const int gone = startup.heals.LetGoCombatAtFull(hp->hp, hp->max); gone > 0) {
+        static int letGoGeneration = -1, letGoLines = 0, letGoTotal = 0;
+        if (letGoGeneration != g->matchGeneration) {
+            letGoGeneration = g->matchGeneration;
+            letGoLines = letGoTotal = 0;
+        }
+        letGoTotal += gone;
+        if (letGoLines++ < 3)
+            RM_LOGI("online: %d HP of kill heals let go at full health (%d this match): a kill's heal is now or never", gone, letGoTotal);
+    }
     const auto target = startup.heals.Target(hp->hp, hp->max);
     if (!target) return true;
     if (engine::LocalPlayer() != owner || !engine::WriteHp(owner, *target)) return true;

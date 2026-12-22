@@ -549,7 +549,7 @@ void RunController::AddKillProcs(const KillEvent& kill, const WeaponInstance* we
             out.procs.push_back(std::move(p));
             out.triggered.push_back(u->id);
         } else if (af.kind == AffixKind::UniqueBloodthirst && caps_.Has(cap::kHeal) && u->value > 0.0) {
-            run_.heal_requests.push_back(HealRequest{u->value, u->id});
+            run_.heal_requests.push_back(HealRequest{u->value, u->id, true});
             out.heal_fraction_queued += u->value;
             out.triggered.push_back(u->id);
         }
